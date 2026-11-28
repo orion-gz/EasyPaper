@@ -1717,13 +1717,18 @@
   </div>
 
 
-  <!-- Google Drive 스타일 업로드 팝업 -->
-  <div id="upload-popup" class="upload-popup hidden">
+  <!-- 업로드 큐 팝업 -->
+  <div id="upload-popup" class="upload-popup hidden" role="region" aria-labelledby="upload-popup-title">
     <div class="upload-popup-header">
       <span class="upload-popup-title" id="upload-popup-title" data-i18n="common:upload.inProgress">파일 업로드 중...</span>
       <div class="upload-popup-controls">
-        <button id="upload-popup-minimize" class="popup-control-btn" title="최소화">−</button>
-        <button id="upload-popup-close" class="popup-control-btn" title="닫기">&times;</button>
+        <button type="button" id="upload-popup-minimize" class="popup-control-btn" title="최소화" aria-label="Minimize" data-i18n-aria-label="common:legacy.ui.0684" aria-expanded="true">
+          <svg class="popup-icon-minimize" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          <svg class="popup-icon-expand" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>
+        </button>
+        <button type="button" id="upload-popup-close" class="popup-control-btn" title="닫기" aria-label="Close" data-i18n-aria-label="onboarding:close">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
     </div>
     <div class="upload-popup-body" id="upload-popup-body"></div>

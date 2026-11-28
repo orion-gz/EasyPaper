@@ -1485,13 +1485,13 @@ function createUploadPopupRow(file) {
   const row = document.createElement('div')
   row.className = 'upload-item-row'
   row.innerHTML = `
-    <div class="upload-item-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></div>
+    <div class="upload-item-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></div>
     <div class="upload-item-info">
       <div class="upload-item-name"></div>
       <div class="upload-item-status">준비 중...</div>
       <div class="upload-item-progress-container"><div class="upload-item-progress-bar-wrap"><div class="upload-item-progress-bar"></div></div></div>
     </div>
-    <div class="upload-item-circle-progress"><div class="spinner" style="width:16px;height:16px"></div><span class="upload-success-icon hidden">✓</span><span class="upload-error-icon hidden">!</span></div>`
+    <div class="upload-item-circle-progress"><div class="spinner" style="width:15px;height:15px"></div><span class="upload-success-icon hidden" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span><span class="upload-error-icon hidden" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></span></div>`
   row.querySelector('.upload-item-name').textContent = file.name
   return {
     element: row,
@@ -1506,7 +1506,7 @@ function createUploadPopupRow(file) {
 async function handleFiles(uploadItems, targetFolderId = null) {
   const isLibraryActive = libraryScreen.classList.contains('active')
   uploadPopup.classList.remove('hidden', 'minimized')
-  if (uploadPopupMinimize) uploadPopupMinimize.textContent = '−'
+  if (uploadPopupMinimize) uploadPopupMinimize.setAttribute('aria-expanded', 'true')
   uploadPopupBody.replaceChildren()
 
   const rows = uploadItems.map(({ file }) => {
@@ -18257,7 +18257,7 @@ document.addEventListener('katex-ready', () => {
 if (uploadPopupMinimize) {
   uploadPopupMinimize.addEventListener('click', () => {
     const isMinimized = uploadPopup.classList.toggle('minimized')
-    uploadPopupMinimize.textContent = isMinimized ? '+' : '−'
+    uploadPopupMinimize.setAttribute('aria-expanded', String(!isMinimized))
   })
 }
 
@@ -20538,7 +20538,7 @@ async function loadPDFOutline({ preparing = false } = {}) {
     }
 
     const infoMsg = document.createElement('div')
-    infoMsg.style.cssText = 'font-size:11px; color:var(--text-muted); padding:4px 10px 12px; border-bottom:1px dashed var(--border); margin-bottom:8px; line-height:1.4;'
+    infoMsg.style.cssText = 'font-size:11px; color:var(--text-muted); padding:4px 10px 12px; border-bottom:1px solid var(--border); margin-bottom:8px; line-height:1.4;'
     infoMsg.innerHTML = `${icon('info', 12, 'style="vertical-align:-2px;margin-right:3px"')}${t('viewer:outline.noToc')} ${t('viewer:chapter.unavailable')}`
     if (!outline?.length) outlineContent.appendChild(infoMsg)
     const flat = outline?.length ? outline : Array.from({ length: state.totalPages }, (_, index) => ({ title: t('viewer:pageLabel', { page: index + 1 }), pageNum: index + 1 }))
@@ -20751,6 +20751,7 @@ $('url-import-form')?.addEventListener('submit', async event => {
   const classification = selected[0].classification
   const targetFolderId = state.currentWorkspacePage === 'library' ? activeLibraryFolderId : null
   uploadPopup.classList.remove('hidden', 'minimized')
+  if (uploadPopupMinimize) uploadPopupMinimize.setAttribute('aria-expanded', 'true')
   uploadPopupBody.replaceChildren()
   const row = createUploadPopupRow({ name: url })
   uploadPopupBody.appendChild(row.element)

@@ -155,7 +155,9 @@ body[data-theme-id] :is(#pdf-parser-inline-log, #pdf-parser-install-log) { backg
 .theme-sample-tab { background: var(--topbar-selected); border-radius: .8cqw .8cqw 0 0; }
 .theme-sample-top-search { margin-left: auto; }
 .theme-sample-library { position: relative; flex: 1; padding: 3cqw; background: var(--bg-base); }
+.theme-sample-library-head { display: flex; align-items: center; justify-content: space-between; gap: 1.5cqw; margin-bottom: 1.8cqw; }
 .theme-preview h4 { font-size: 2cqw; line-height: 1.5; margin: 0 0 1.8cqw; font-weight: 600; }
+.theme-preview .theme-sample-library-head h4 { margin: 0; }
 .theme-preview p { font-size: inherit; line-height: 1.7; margin: 0 0 2cqw; }
 .theme-preview small { font-size: 1.4cqw; }
 .theme-sample-search { padding: 1.5cqw; border: 1px solid var(--border); border-radius: 1.2cqw; background: var(--bg-elevated); color: var(--text-muted); }
@@ -172,7 +174,7 @@ body[data-theme-id] :is(#pdf-parser-inline-log, #pdf-parser-install-log) { backg
 .theme-sample-card:nth-child(2) .theme-sample-progress { color: var(--accent-mid); }
 .theme-sample-card:nth-child(2) .theme-sample-progress i { background: linear-gradient(to right, var(--accent-mid) 48%, var(--border) 48%); }
 .theme-sample-card-footer { display: flex; justify-content: space-between; padding: 1.5cqw 2cqw; border-top: 1px solid var(--card-border); color: var(--control-accent-text); }
-.theme-sample-add { position: absolute; right: 3cqw; bottom: 3cqw; display: grid; place-items: center; width: 6cqw; height: 6cqw; border-radius: 50%; background: var(--accent-mid); color: var(--on-accent); font-size: 3cqw; }
+.theme-sample-add { flex: 0 0 auto; padding: .6cqw 1.5cqw; border-radius: 1cqw; background: var(--control-accent); color: var(--on-accent); font-size: 1.45cqw; font-weight: 600; }
 .theme-sample-viewer { position: relative; display: flex; flex: 1; flex-direction: column; padding: 1cqw; overflow: hidden; }
 .theme-sample-toolbar { display: flex; gap: 2cqw; align-items: center; padding: 1.5cqw; border: 1px solid var(--viewer-border); border-radius: 1cqw; margin-bottom: 1cqw; }
 .theme-sample-toolbar > :first-child { flex: 1; }
