@@ -7044,17 +7044,26 @@
   "onboarding:local": {
     "description": "First-run translation setup. Set up an engine here"
   },
+  "onboarding:localPrep": {
+    "description": "Requirements for the local connection option during onboarding."
+  },
   "onboarding:localHelp": {
     "description": "First-run translation setup. Install on the EasyPaper host. CLI tools send content to their provider."
   },
   "onboarding:remote": {
     "description": "First-run translation setup. Connect a model server"
   },
+  "onboarding:remotePrep": {
+    "description": "Requirements for the remote connection option during onboarding."
+  },
   "onboarding:remoteHelp": {
     "description": "First-run translation setup. Keep documents here and send text to the model server for translation."
   },
   "onboarding:team": {
     "description": "First-run translation setup. Open your team's EasyPaper"
+  },
+  "onboarding:teamPrep": {
+    "description": "Requirements for the team connection option during onboarding."
   },
   "onboarding:teamHelp": {
     "description": "First-run translation setup. Sign in to your team's server to store and translate documents there."
