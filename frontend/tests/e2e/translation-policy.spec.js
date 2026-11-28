@@ -182,7 +182,12 @@ test('설정 카테고리를 키보드로 전환하고 좁은 화면에서 상�
   await expect(page.locator('#settings-nav-shortcuts')).toHaveText('단축키')
   await expect(page.locator('#settings-nav-general')).toHaveAttribute('aria-selected', 'true')
 
+  await expect(page.locator('.settings-nav-group-label')).toHaveText(['읽기', 'AI·번역', '관리'])
   await page.locator('#settings-nav-general').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('#settings-nav-viewer')).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('#settings-nav-shortcuts')).toBeFocused()
   await page.keyboard.press('ArrowRight')
   await expect(page.locator('#settings-nav-translation')).toBeFocused()
   await expect(page.locator('#settings-nav-translation')).toHaveAttribute('aria-selected', 'true')
