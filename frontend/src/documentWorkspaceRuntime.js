@@ -17,6 +17,29 @@ export function notifyWorkspace(type, payload) {
   if (isDocumentRuntime) window.parent.postMessage({ channel: 'easypaper-document', type, payload }, location.origin)
 }
 
+export async function syncParentAppearance() {
+  if (!isDocumentRuntime) return
+  try {
+    const host = window.parent?.document
+    if (!host?.body || !host.defaultView) return
+    const light = host.body.classList.contains('light-theme')
+    document.body.classList.toggle('light-theme', light)
+    if (host.body.dataset.uiStyle) document.body.dataset.uiStyle = host.body.dataset.uiStyle
+    const computed = host.defaultView.getComputedStyle(host.body)
+    applyTheme(document.body, {
+      id: host.body.dataset.themeId || '',
+      scheme: light ? 'light' : 'dark',
+      tokens: Object.fromEntries(THEME_TOKEN_NAMES.map(name => [name, computed.getPropertyValue(`--${name}`).trim()])),
+    })
+    const hostLocale = host.documentElement?.lang
+    if (hostLocale && getLocale() !== hostLocale) await changeLocale(hostLocale)
+  } catch {}
+}
+
+if (isDocumentRuntime) {
+  window.__easypaperSyncAppearance = syncParentAppearance
+}
+
 export function installDocumentRuntime(adapter) {
   const $ = id => document.getElementById(id)
   document.body.classList.add('document-workspace-runtime')

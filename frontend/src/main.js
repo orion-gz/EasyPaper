@@ -33,7 +33,7 @@ import { installProximitySpotlight, bindSlidingIndicator, enableAutoAnimate, wit
 
 initUiStyleSync(document)
 installProximitySpotlight(document)
-import { isDocumentRuntime, installDocumentRuntime, notifyWorkspace } from './documentWorkspaceRuntime.js'
+import { isDocumentRuntime, installDocumentRuntime, notifyWorkspace, syncParentAppearance } from './documentWorkspaceRuntime.js'
 import { suspendPDFRendering, resumePDFRendering, renderPDFThumbnail, getPDFPageText, getPDFPageWidth, isActivelyScrolling, waitForScrollSettled } from './pdfViewer.js'
 import { translationFeedback } from './translationFeedback.js'
 import './style.css'
@@ -712,7 +712,7 @@ function initializeSettingsInformationArchitecture() {
     }
   }
 
-  $('clear-cache-btn')?.closest('.form-group')?.classList.add('settings-action-card', 'settings-action-card-danger')
+  $('clear-cache-btn')?.closest('.form-group')?.classList.add('settings-action-card')
   $('system-update-section')?.classList.add('settings-action-card')
   $('tauri-update-section')?.classList.add('settings-action-card')
   $('setting-skip-login-checkbox')?.closest('.form-group')?.classList.add('settings-action-card', 'settings-action-card-danger')
@@ -1345,12 +1345,18 @@ function showCompareScreen() {
   viewerScreen.classList.remove('active')
   closeChatDrawer()
   if (compareScreen) compareScreen.classList.add('active')
-  // 라이브러리 화면과 동일하게 글로벌 테마/로그아웃/설정 버튼을 표시한다
-  // (비교 화면 자체에는 별도의 테마 버튼이 없음)
+  // 탭 워크스페이스 활성 시에는 사이드바/미니멀 셸이 테마·설정·로그아웃 버튼을 제공하므로
+  // 플로팅 글로벌 버튼 묶음을 숨기고, 단독(비-워크스페이스) 비교 화면에서만 표시한다.
   const globalToggle = $('global-theme-toggle')
-  if (globalToggle) globalToggle.classList.remove('hidden')
-  globalLogoutBtn.classList.remove('hidden')
-  globalSettingsBtn.classList.remove('hidden')
+  if (tabWorkspace || document.body.classList.contains('has-tab-workspace')) {
+    if (globalToggle) globalToggle.classList.add('hidden')
+    globalLogoutBtn.classList.add('hidden')
+    globalSettingsBtn.classList.add('hidden')
+  } else {
+    if (globalToggle) globalToggle.classList.remove('hidden')
+    globalLogoutBtn.classList.remove('hidden')
+    globalSettingsBtn.classList.remove('hidden')
+  }
 }
 
 function resetState() {
@@ -1485,13 +1491,13 @@ function createUploadPopupRow(file) {
   const row = document.createElement('div')
   row.className = 'upload-item-row'
   row.innerHTML = `
-    <div class="upload-item-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></div>
+    <div class="upload-item-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></div>
     <div class="upload-item-info">
       <div class="upload-item-name"></div>
       <div class="upload-item-status">준비 중...</div>
       <div class="upload-item-progress-container"><div class="upload-item-progress-bar-wrap"><div class="upload-item-progress-bar"></div></div></div>
     </div>
-    <div class="upload-item-circle-progress"><div class="spinner" style="width:16px;height:16px"></div><span class="upload-success-icon hidden">✓</span><span class="upload-error-icon hidden">!</span></div>`
+    <div class="upload-item-circle-progress"><div class="spinner" style="width:15px;height:15px"></div><span class="upload-success-icon hidden" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span><span class="upload-error-icon hidden" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></span></div>`
   row.querySelector('.upload-item-name').textContent = file.name
   return {
     element: row,
@@ -1506,7 +1512,7 @@ function createUploadPopupRow(file) {
 async function handleFiles(uploadItems, targetFolderId = null) {
   const isLibraryActive = libraryScreen.classList.contains('active')
   uploadPopup.classList.remove('hidden', 'minimized')
-  if (uploadPopupMinimize) uploadPopupMinimize.textContent = '−'
+  if (uploadPopupMinimize) uploadPopupMinimize.setAttribute('aria-expanded', 'true')
   uploadPopupBody.replaceChildren()
 
   const rows = uploadItems.map(({ file }) => {
@@ -3517,8 +3523,15 @@ async function checkAuthentication() {
     void readingOutbox?.flush()
     await syncLanguageSettingsFromServer()
     loginScreen.classList.remove('active')
-    globalLogoutBtn.classList.remove('hidden')
-    globalSettingsBtn.classList.remove('hidden')
+    if (isDocumentRuntime) {
+      globalLogoutBtn.classList.add('hidden')
+      globalSettingsBtn.classList.add('hidden')
+      $('global-theme-toggle')?.classList.add('hidden')
+      await syncParentAppearance()
+    } else {
+      globalLogoutBtn.classList.remove('hidden')
+      globalSettingsBtn.classList.remove('hidden')
+    }
     if (!isDocumentRuntime) {
       await workspaceModeController.initialize()
       lastWorkspaceMode = workspaceModeController.getMode()
@@ -4888,7 +4901,7 @@ function openPdfParserInstallModal(parser) {
   if (inlineLogElem) inlineLogElem.textContent = ''
   if (doneBtn) doneBtn.classList.add('hidden')
 
-  const initialMsg = `<svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> 백엔드 가상환경에 [${parser.name}] 설치 진행 중...`
+  const initialMsg = `<svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span>백엔드 가상환경에 [${parser.name}] 설치 진행 중...</span>`
   if (statusText) statusText.innerHTML = initialMsg
   if (inlineStatusText) inlineStatusText.innerHTML = initialMsg
 
@@ -4907,7 +4920,7 @@ function openPdfParserInstallModal(parser) {
       }
     },
     async (successMsg) => {
-      const succMsg = `<span style="color: var(--accent-mid); font-weight:600;">✓ [${parser.name}] 설치가 성공적으로 완료되었습니다!</span>`
+      const succMsg = `<span class="parser-status-msg is-success"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>[${parser.name}] 설치가 성공적으로 완료되었습니다!</span></span>`
       if (statusText) statusText.innerHTML = succMsg
       if (inlineStatusText) inlineStatusText.innerHTML = succMsg
       if (doneBtn) doneBtn.classList.remove('hidden')
@@ -4921,7 +4934,7 @@ function openPdfParserInstallModal(parser) {
       if (!restarting) await refreshSystemSettings()
     },
     (err) => {
-      const errMsg = `<span style="color: var(--danger, #ef4444); font-weight:600;">✕ 설치 중 오류 발생: ${escapeHtml(err.message)}</span>`
+      const errMsg = `<span class="parser-status-msg is-error"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><span>설치 중 오류 발생: ${escapeHtml(err.message)}</span></span>`
       if (statusText) statusText.innerHTML = errMsg
       if (inlineStatusText) inlineStatusText.innerHTML = errMsg
       if (doneBtn) doneBtn.classList.remove('hidden')
@@ -7071,7 +7084,9 @@ function renderCompareChatMessage(role, content, isHtml = false) {
 
   if (content) appendCompareActionButtons(msgEl, role, content)
 
-  compareChatMessages?.querySelector('[data-compare-starter]')?.remove()
+  if (compareChatMessages?.querySelector('[data-compare-starter]')) {
+    withoutAutoAnimate(compareChatMessages, () => compareChatMessages.querySelector('[data-compare-starter]')?.remove())
+  }
   compareChatMessages.appendChild(msgEl)
   compareChatMessages.scrollTop = compareChatMessages.scrollHeight
   return msgEl
@@ -7107,21 +7122,30 @@ function appendCompareActionButtons(msgEl, role, content) {
   msgEl.appendChild(actionsEl)
 }
 
+function createChatTypingBubble() {
+  const bubbleEl = document.createElement('div')
+  bubbleEl.className = 'message-bubble'
+  const label = escapeHtml(t('common:legacy.ui.1046') || 'AI is preparing a response')
+  bubbleEl.innerHTML = `<div class="typing-container" role="status" aria-live="polite"><svg class="typing-spinner" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span class="typing-text" data-i18n="common:legacy.ui.1046">${label}</span></div>`
+  return bubbleEl
+}
+
 function appendCompareTypingIndicator() {
   const msgEl = document.createElement('div')
   msgEl.className = 'chat-message assistant temp-typing'
-  const bubbleEl = document.createElement('div')
-  bubbleEl.className = 'message-bubble'
-  bubbleEl.innerHTML = `<div class="typing-container" style="display: flex; align-items: center; gap: 8px;"><span class="typing-text" style="font-size: 12px; color: var(--text-secondary);">AI가 답변을 준비하고 있습니다</span><div class="typing-indicator" style="display: flex; gap: 3px; align-items: center;"><span></span><span></span><span></span></div></div>`
-  msgEl.appendChild(bubbleEl)
-  compareChatMessages?.querySelector('[data-compare-starter]')?.remove()
+  msgEl.appendChild(createChatTypingBubble())
+  if (compareChatMessages?.querySelector('[data-compare-starter]')) {
+    withoutAutoAnimate(compareChatMessages, () => compareChatMessages.querySelector('[data-compare-starter]')?.remove())
+  }
   compareChatMessages.appendChild(msgEl)
   compareChatMessages.scrollTop = compareChatMessages.scrollHeight
   return msgEl
 }
 
 function removeCompareTypingIndicator() {
-  compareChatMessages.querySelectorAll('.temp-typing').forEach(el => el.remove())
+  withoutAutoAnimate(compareChatMessages, () => {
+    compareChatMessages?.querySelectorAll('.temp-typing').forEach(el => el.remove())
+  })
 }
 
 function setPromptSubmitBtnState(btn, isGenerating) {
@@ -7349,7 +7373,9 @@ if (compareBackBtn) {
 let chatDrawerState = { docId: null, doc: null, history: [], activeStream: null, currentText: '' }
 
 function renderChatDrawerMessage(role, content, isHtml = false, showActions = true) {
-  chatDrawerMessages?.querySelector('[data-drawer-starter]')?.remove()
+  if (chatDrawerMessages?.querySelector('[data-drawer-starter]')) {
+    withoutAutoAnimate(chatDrawerMessages, () => chatDrawerMessages.querySelector('[data-drawer-starter]')?.remove())
+  }
   const msgEl = document.createElement('div')
   msgEl.className = `chat-message ${role}`
 
@@ -7420,17 +7446,19 @@ function appendChatDrawerActionButtons(msgEl, role, content) {
 function appendChatDrawerTypingIndicator() {
   const msgEl = document.createElement('div')
   msgEl.className = 'chat-message assistant temp-typing'
-  const bubbleEl = document.createElement('div')
-  bubbleEl.className = 'message-bubble'
-  bubbleEl.innerHTML = `<div class="typing-container" style="display: flex; align-items: center; gap: 8px;"><span class="typing-text" style="font-size: 12px; color: var(--text-secondary);">AI가 답변을 준비하고 있습니다</span><div class="typing-indicator" style="display: flex; gap: 3px; align-items: center;"><span></span><span></span><span></span></div></div>`
-  msgEl.appendChild(bubbleEl)
+  msgEl.appendChild(createChatTypingBubble())
+  if (chatDrawerMessages?.querySelector('[data-drawer-starter]')) {
+    withoutAutoAnimate(chatDrawerMessages, () => chatDrawerMessages.querySelector('[data-drawer-starter]')?.remove())
+  }
   chatDrawerMessages.appendChild(msgEl)
   chatDrawerMessages.scrollTop = chatDrawerMessages.scrollHeight
   return msgEl
 }
 
 function removeChatDrawerTypingIndicator() {
-  chatDrawerMessages.querySelectorAll('.temp-typing').forEach(el => el.remove())
+  withoutAutoAnimate(chatDrawerMessages, () => {
+    chatDrawerMessages?.querySelectorAll('.temp-typing').forEach(el => el.remove())
+  })
 }
 
 function updateChatDrawerSendBtnIcon(isGenerating) {
@@ -8929,38 +8957,54 @@ function ensureGraphLayout() {
   enableAutoAnimate(libraryHeatmapList)
   enableAutoAnimate(libraryRecommendationsList)
 
-  // 기존 추천 박스(안내 문구용 테두리 박스)를 해체하고, 그 안의 버튼/목록
-  // (id 보유, 리스너가 이미 달려 있음)만 새 툴바로 옮긴다.
+  // 기존 추천 박스(안내 문구용 테두리 박스) 또는 정적 툴바 슬롯을 재사용/정리한다.
   const recoWrapEl = libraryRecommendationsBtn ? libraryRecommendationsBtn.parentElement : null
 
-  // 검색창 자리에 툴바를 만들고 검색창을 그 안으로 옮긴다.
-  const toolbar = document.createElement('div')
-  toolbar.className = 'rg-toolbar'
-  libraryGraphSearchInput.parentElement.insertBefore(toolbar, libraryGraphSearchInput)
+  // 이미 정적 마크업에 .rg-toolbar가 있으면 중첩 생성하지 않고 그대로 업그레이드한다.
+  const existingToolbar = libraryGraphSearchInput.closest('.rg-toolbar')
+  const toolbar = existingToolbar || document.createElement('div')
+  if (!existingToolbar) {
+    toolbar.className = 'rg-toolbar'
+    libraryGraphSearchInput.parentElement.insertBefore(toolbar, libraryGraphSearchInput)
+  }
   libraryGraphSearchInput.removeAttribute('style')
   libraryGraphSearchInput.classList.add('rg-search-input')
-  const searchWrap = document.createElement('div')
-  searchWrap.className = 'rg-search-wrap'
+
+  const existingSearchWrap = libraryGraphSearchInput.closest('.rg-search-wrap')
+  const searchWrap = existingSearchWrap || document.createElement('div')
+  if (!existingSearchWrap) {
+    searchWrap.className = 'rg-search-wrap'
+    toolbar.appendChild(searchWrap)
+  }
   searchWrap.innerHTML = icon('search', 15)
   searchWrap.appendChild(libraryGraphSearchInput)
-  toolbar.appendChild(searchWrap)
+
+  const existingToolbarRight = toolbar.querySelector('.rg-toolbar-right')
+  const toolbarRight = existingToolbarRight || document.createElement('div')
+  if (!existingToolbarRight) {
+    toolbarRight.className = 'rg-toolbar-right'
+  }
 
   const typeSelect = document.createElement('select')
   typeSelect.id = 'rg-filter-type'
   typeSelect.className = 'rg-filter-select'
   typeSelect.innerHTML = `<option value="all">모든 타입</option>` +
     Object.entries(GRAPH_NODE_TYPE_META).map(([t, m]) => `<option value="${t}">${escapeHtml(m.label)}</option>`).join('')
-  toolbar.appendChild(typeSelect)
 
   const tagSelect = document.createElement('select')
   tagSelect.id = 'rg-filter-tag'
   tagSelect.className = 'rg-filter-select'
   tagSelect.innerHTML = `<option value="all">모든 태그</option>`
-  toolbar.appendChild(tagSelect)
 
-  const toolbarRight = document.createElement('div')
-  toolbarRight.className = 'rg-toolbar-right'
-  toolbar.appendChild(toolbarRight)
+  if (existingToolbarRight) {
+    toolbar.insertBefore(typeSelect, existingToolbarRight)
+    toolbar.insertBefore(tagSelect, existingToolbarRight)
+  } else {
+    toolbar.appendChild(typeSelect)
+    toolbar.appendChild(tagSelect)
+    toolbar.appendChild(toolbarRight)
+  }
+
   if (libraryRecommendationsBtn) {
     libraryRecommendationsBtn.removeAttribute('style')
     libraryRecommendationsBtn.className = 'rg-recommend-btn'
@@ -8987,7 +9031,7 @@ function ensureGraphLayout() {
     recoPanel.appendChild(libraryRecommendationsList)
   }
   toolbar.insertAdjacentElement('afterend', recoPanel)
-  if (recoWrapEl && recoWrapEl.parentElement) recoWrapEl.remove()
+  if (recoWrapEl && recoWrapEl !== toolbarRight && recoWrapEl.parentElement) recoWrapEl.remove()
 
   typeSelect.addEventListener('change', applyGraphFilters)
   tagSelect.addEventListener('change', applyGraphFilters)
@@ -9065,7 +9109,7 @@ function renderGraphDetailHeader(nodeData, titleOverride) {
   const meta = GRAPH_NODE_TYPE_META[nodeData.type] || { label: '노드', color: 'var(--text-tertiary)', icon: 'fileText' }
   return `
     <div class="rg-detail-header">
-      <div class="rg-detail-icon" style="background:color-mix(in srgb, ${meta.color} 16%, transparent); color:${meta.color}">${icon(meta.icon, 20)}</div>
+      <div class="rg-detail-icon" style="color:${meta.color}">${icon(meta.icon, 16)}</div>
       <div class="rg-detail-header-text">
         <h4 class="rg-detail-title">${escapeHtml(titleOverride || nodeData.label || '')}</h4>
         <span class="rg-detail-type-badge" style="color:${meta.color}">${escapeHtml(meta.label)}</span>
@@ -11163,14 +11207,13 @@ function showDocPreview(doc) {
   const displayTitle = (doc.metadata && doc.metadata.title) ? doc.metadata.title : doc.filename
   docPreviewTitle.textContent = displayTitle
 
-  // 표지 이미지 생성 실패(손상된 PDF 등) 시 깨진 이미지 아이콘 대신 중립 그라디언트로
-  // 자연스럽게 대체한다 (카테고리 색을 쓰지 않아 다른 곳과 톤이 일관됨).
+  // 표지 이미지 생성 실패(손상된 PDF 등) 시 깨진 이미지 아이콘 대신 정돈된 문서 아이콘 플레이스홀더를 표시한다.
   const hero = docPreviewCoverImg.closest('.doc-preview-hero')
   docPreviewCoverImg.classList.remove('hidden')
-  if (hero) hero.style.background = ''
+  hero?.classList.remove('is-fallback')
   docPreviewCoverImg.onerror = () => {
     docPreviewCoverImg.classList.add('hidden')
-    if (hero) hero.style.background = 'linear-gradient(160deg, var(--bg-elevated), var(--bg-card))'
+    hero?.classList.add('is-fallback')
   }
   docPreviewCoverImg.src = `/api/library/${doc.id}/cover`
   docPreviewPages.textContent = `${doc.total_pages || 1}p`
@@ -11230,7 +11273,9 @@ if (docPreviewOpenBtn) {
 let primerResolve = null
 
 function hidePrimerModal(result) {
+  const wasGate = primerCurrentMode === 'gate'
   closeOverlayModal(primerModal)
+  if (wasGate) notifyWorkspace('gate-modal', { open: false })
   if (primerResolve) {
     const resolve = primerResolve
     primerResolve = null
@@ -11513,6 +11558,8 @@ function _loadPrimerInto(doc, mode, dataPromise) {
 async function showPrimerModal(doc, { mode = 'gate' } = {}) {
   primerCurrentDoc = doc
   primerCurrentMode = mode
+  if (isDocumentRuntime) await syncParentAppearance()
+  if (mode === 'gate') notifyWorkspace('gate-modal', { open: true })
   return new Promise((resolve) => {
     primerResolve = resolve
     openOverlayModal(primerModal)
@@ -17386,7 +17433,8 @@ async function renderSuggestedQuestions(msgEl) {
     if (!questions.length) return
     // 응답을 기다리는 사이 사용자가 이미 다음 질문을 보냈다면(이 메시지가 더
     // 이상 마지막 어시스턴트 메시지가 아니라면) 뒤늦게 붙이지 않는다.
-    if (!msgEl.isConnected || msgEl !== chatMessages.lastElementChild) return
+    const lastRealMessage = [...chatMessages.querySelectorAll('.chat-message:not(.temp-typing)')].at(-1)
+    if (!msgEl.isConnected || msgEl !== lastRealMessage) return
 
     renderSuggestedQuestionChips(msgEl, questions)
     saveSuggestedQuestionsCache(state.sessionId, questions)
@@ -17396,7 +17444,9 @@ async function renderSuggestedQuestions(msgEl) {
 }
 
 function appendChatMessage(role, content, isHtml = false, quotedMemoContext = null) {
-  chatMessages?.querySelector('[data-chat-starter]')?.remove()
+  if (chatMessages?.querySelector('[data-chat-starter]')) {
+    withoutAutoAnimate(chatMessages, () => chatMessages.querySelector('[data-chat-starter]')?.remove())
+  }
   const msgEl = document.createElement('div')
   msgEl.className = `chat-message ${role}`
 
@@ -17427,26 +17477,20 @@ function appendChatMessage(role, content, isHtml = false, quotedMemoContext = nu
 function appendTypingIndicator() {
   const msgEl = document.createElement('div')
   msgEl.className = 'chat-message assistant temp-typing'
-
-  const bubbleEl = document.createElement('div')
-  bubbleEl.className = 'message-bubble'
-  bubbleEl.innerHTML = `<div class="typing-container" style="display: flex; align-items: center; gap: 8px;"><span class="typing-text" style="font-size: 12px; color: var(--text-secondary);">AI가 답변을 준비하고 있습니다</span><div class="typing-indicator" style="display: flex; gap: 3px; align-items: center;"><span></span><span></span><span></span></div></div>`
-
-  msgEl.appendChild(bubbleEl)
+  msgEl.appendChild(createChatTypingBubble())
+  if (chatMessages?.querySelector('[data-chat-starter]')) {
+    withoutAutoAnimate(chatMessages, () => chatMessages.querySelector('[data-chat-starter]')?.remove())
+  }
   chatMessages.appendChild(msgEl)
   chatMessages.scrollTop = chatMessages.scrollHeight
-
-  const loadingProgress = $('chat-loading-progress')
-  if (loadingProgress) {
-    loadingProgress.classList.add('active')
-  }
-
   return msgEl
 }
 
 function removeTypingIndicator() {
-  const indicators = chatMessages.querySelectorAll('.temp-typing')
-  indicators.forEach(el => el.remove())
+  withoutAutoAnimate(chatMessages, () => {
+    const indicators = chatMessages.querySelectorAll('.temp-typing')
+    indicators.forEach(el => el.remove())
+  })
 
   const loadingProgress = $('chat-loading-progress')
   if (loadingProgress) {
@@ -18231,7 +18275,7 @@ document.addEventListener('katex-ready', () => {
 if (uploadPopupMinimize) {
   uploadPopupMinimize.addEventListener('click', () => {
     const isMinimized = uploadPopup.classList.toggle('minimized')
-    uploadPopupMinimize.textContent = isMinimized ? '+' : '−'
+    uploadPopupMinimize.setAttribute('aria-expanded', String(!isMinimized))
   })
 }
 
@@ -20512,7 +20556,7 @@ async function loadPDFOutline({ preparing = false } = {}) {
     }
 
     const infoMsg = document.createElement('div')
-    infoMsg.style.cssText = 'font-size:11px; color:var(--text-muted); padding:4px 10px 12px; border-bottom:1px dashed var(--border); margin-bottom:8px; line-height:1.4;'
+    infoMsg.style.cssText = 'font-size:11px; color:var(--text-muted); padding:4px 10px 12px; border-bottom:1px solid var(--border); margin-bottom:8px; line-height:1.4;'
     infoMsg.innerHTML = `${icon('info', 12, 'style="vertical-align:-2px;margin-right:3px"')}${t('viewer:outline.noToc')} ${t('viewer:chapter.unavailable')}`
     if (!outline?.length) outlineContent.appendChild(infoMsg)
     const flat = outline?.length ? outline : Array.from({ length: state.totalPages }, (_, index) => ({ title: t('viewer:pageLabel', { page: index + 1 }), pageNum: index + 1 }))
@@ -20725,6 +20769,7 @@ $('url-import-form')?.addEventListener('submit', async event => {
   const classification = selected[0].classification
   const targetFolderId = state.currentWorkspacePage === 'library' ? activeLibraryFolderId : null
   uploadPopup.classList.remove('hidden', 'minimized')
+  if (uploadPopupMinimize) uploadPopupMinimize.setAttribute('aria-expanded', 'true')
   uploadPopupBody.replaceChildren()
   const row = createUploadPopupRow({ name: url })
   uploadPopupBody.appendChild(row.element)

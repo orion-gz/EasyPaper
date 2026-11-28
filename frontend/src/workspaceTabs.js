@@ -126,14 +126,18 @@ export function createWorkspaceTabs(adapter) {
     const scale = Number(document.documentElement.style.zoom) || 1
     shell.style.setProperty('--workspace-ui-scale', scale)
     syncDocumentUiStyle(undefined, document)
+    const light = document.body.classList.contains('light-theme')
+    const locale = adapter.locale()
     for (const [, record] of allFrames()) {
       const runtime = record.frame.contentWindow?.__easypaperDocument
       runtime?.syncScale(scale)
-      runtime?.syncAppearance(document.body.classList.contains('light-theme'), adapter.locale())
+      if (runtime?.syncAppearance) runtime.syncAppearance(light, locale)
+      else record.frame.contentWindow?.__easypaperSyncAppearance?.()
     }
   }
   const scaleObserver = new MutationObserver(syncScale)
   scaleObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
+  scaleObserver.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-theme-id'] })
   syncScale()
   const icons = { dashboard: 'home', library: 'bookOpen', chats: 'messageCircle', notes: 'fileText', history: 'clock', graph: 'network' }
   function title(tab) { return tab.kind === 'page' ? adapter.pageLabel(tab.target) : tab.title }
@@ -377,7 +381,7 @@ export function createWorkspaceTabs(adapter) {
       record.closed = false
       record.frame.hidden = false
       renderLoading(record)
-      loading.hidden = Boolean(record.loaded || record.loadFailed)
+      loading.hidden = Boolean(record.loaded || record.loadFailed || record.gateOpen)
       const runtime = record.frame.contentWindow?.__easypaperDocument
       if (runtime?.ready) {
         // PDF resumption belongs to this document, not the navigation queue.
@@ -558,6 +562,12 @@ export function createWorkspaceTabs(adapter) {
       record.frame.title = String(payload || '')
       record.store.update(id, { title: record.frame.title })
     }
+    if (type === 'gate-modal') {
+      record.gateOpen = Boolean(payload?.open)
+      if (record.store === store && id === visibleId) {
+        loading.hidden = Boolean(record.loaded || record.loadFailed || record.gateOpen)
+      }
+    }
     if (type === 'load-progress') {
       const stages = ['preparing', 'metadata', 'loading', 'extracting', 'rendering', 'restoring']
       if (stages.includes(payload?.stage) && Number.isFinite(payload.percent)) {
@@ -568,7 +578,10 @@ export function createWorkspaceTabs(adapter) {
           total: payload.total,
           detail: payload.detail,
         }
-        if (record.store === store && id === visibleId) renderLoading(record)
+        if (record.store === store && id === visibleId) {
+          renderLoading(record)
+          loading.hidden = Boolean(record.loaded || record.loadFailed || record.gateOpen)
+        }
       }
     }
     if (type === 'ready') {

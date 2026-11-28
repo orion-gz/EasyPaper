@@ -1,8 +1,89 @@
 .prompt-editor { min-width: 0; border: 0; padding: 0; margin: 0; color: var(--text-primary); }
-.prompt-editor legend { font-weight: 600; }
-.prompt-editor .prompt-row { display: flex; flex-wrap: wrap; gap: .45rem; margin: .65rem 0; }
-.prompt-editor button:not(.btn) { background: var(--bg-elevated); color: inherit; border: 1px solid var(--border-strong); border-radius: 1rem; padding: .35rem .8rem; cursor: pointer; }
-.prompt-editor button[aria-pressed=true] { border-color: var(--accent-mid); box-shadow: inset 0 0 0 1px var(--accent-mid); font-weight: 600; }
+.prompt-editor legend { font-size: 13.5px; font-weight: 650; color: var(--text-primary); margin-bottom: .35rem; }
+.prompt-editor [data-role="simple"] > p,
+.prompt-editor [data-role="advanced"] > p {
+  margin: .6rem 0 .4rem;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.prompt-editor .prompt-row { display: flex; flex-wrap: wrap; gap: .4rem; margin: .55rem 0; }
+
+/* Mode switch (Simple / Advanced): segmented hairline control */
+.prompt-editor [data-role="modes"] {
+  display: inline-flex;
+  width: fit-content;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+.prompt-editor [data-role="modes"] button {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  padding: .32rem .75rem;
+  font: 550 .8125rem/1.35 var(--font-body);
+  cursor: pointer;
+  transition: background-color .14s ease, color .14s ease, border-color .14s ease;
+}
+.prompt-editor [data-role="modes"] button:hover {
+  color: var(--text-primary);
+}
+.prompt-editor [data-role="modes"] button[aria-pressed=true] {
+  background: var(--bg-elevated);
+  border-color: var(--border);
+  color: var(--text-primary);
+  font-weight: 650;
+  box-shadow: var(--shadow-minimal);
+}
+
+/* Preset & Token chips: flat 1px hairline tags without circular + badges or gradients */
+.prompt-editor :is([data-role="presets"], [data-role="tokens"]) button {
+  display: inline-flex;
+  align-items: center;
+  gap: .42rem;
+  padding: .34rem .7rem;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font: 520 .8125rem/1.4 var(--font-body);
+  cursor: pointer;
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease;
+}
+.prompt-editor :is([data-role="presets"], [data-role="tokens"]) button:hover {
+  border-color: var(--border-control, var(--border-strong));
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.prompt-editor [data-role="presets"] button::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  border: 1.5px solid var(--text-tertiary);
+  box-sizing: border-box;
+  transition: background-color .14s ease, border-color .14s ease;
+}
+.prompt-editor [data-role="presets"] button[aria-pressed=true] {
+  border-color: color-mix(in srgb, var(--control-accent) 55%, var(--border-strong));
+  background: var(--control-accent-soft);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.prompt-editor [data-role="presets"] button[aria-pressed=true]::before {
+  border-color: var(--control-accent);
+  background: var(--control-accent);
+}
+.prompt-editor [data-role="tokens"] button {
+  font-family: var(--font-mono);
+  font-size: .775rem;
+}
+
 .prompt-editor .prompt-input-row {
   display: flex;
   align-items: stretch;
@@ -12,91 +93,60 @@
 .prompt-input-row input { flex: 1; min-width: 0; }
 .prompt-editor :is([data-role="input"], [data-role="template"], [data-role="result"]) {
   box-sizing: border-box;
-  padding: .75rem 1rem;
-  background: var(--bg-elevated);
+  padding: .62rem .85rem;
+  background: var(--bg-surface);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
 }
-.prompt-editor [data-role="input"] { font: 400 .875rem/1.5 var(--font-body); }
+.prompt-editor [data-role="input"] { font: 400 .85rem/1.45 var(--font-body); }
 .prompt-editor :is([data-role="input"], [data-role="template"]):focus {
   outline: 2px solid transparent;
   border-color: var(--control-accent);
-  box-shadow: 0 0 0 3px var(--control-accent-soft);
+  box-shadow: var(--focus-ring-minimal, 0 0 0 2px var(--control-accent-soft));
 }
 .prompt-editor :is([data-role="template"], [data-role="result"]) {
   display: block;
   width: 100%;
-  padding: 1rem 1.125rem;
-  font: 400 .875rem/1.7 var(--font-mono);
+  padding: .85rem 1rem;
+  font: 400 .825rem/1.68 var(--font-mono);
   overflow-wrap: anywhere;
   tab-size: 2;
 }
 .prompt-editor [data-role="template"] { min-height: 9rem; resize: vertical; }
 .prompt-editor [data-role="result"] {
   max-height: 18rem;
-  margin: .75rem 0 0;
+  margin: .65rem 0 0;
   overflow: auto;
   white-space: pre-wrap;
   background: var(--bg-surface);
-  border-inline-start: 3px solid var(--control-accent);
+  border: 1px solid var(--border-strong);
 }
 .prompt-editor [hidden] { display: none; }
 
-.prompt-editor [data-role="presets"] button {
-  display: inline-flex;
-  align-items: center;
-  gap: .5rem;
-  padding: .35rem .8rem .35rem .4rem;
-  border-radius: 999px;
-  font: 500 .85rem/1.4 var(--font-body);
-  box-shadow: var(--shadow-sm);
-}
-.prompt-editor [data-role="presets"] button::before {
-  content: "+" / "";
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 1.35rem;
-  height: 1.35rem;
-  border-radius: 50%;
-  background: var(--control-accent-soft);
-  color: var(--control-accent-text);
-  font: 600 .95rem/1 system-ui;
-}
-.prompt-editor [data-role="presets"] button:hover {
-  border-color: var(--control-accent);
-  background: var(--bg-hover);
-}
-.prompt-editor [data-role="presets"] button[aria-pressed=true] {
-  border-color: var(--control-accent);
-  background: linear-gradient(110deg, var(--control-accent-soft), var(--bg-elevated));
-  color: var(--control-accent-text);
-}
-.prompt-editor [data-role="presets"] button[aria-pressed=true]::before {
-  content: "✓" / "";
-  background: var(--control-accent-text);
-  color: var(--bg-base);
-}
-.prompt-editor button:focus-visible { outline: 2px solid var(--accent-mid); outline-offset: 2px; }
+.prompt-editor button:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 2px; }
+
+/* Custom instruction tags: 1px hairline rectangular chips without 3px left bar or gradient */
 .prompt-editor [data-role="custom"] > span {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
   box-sizing: border-box;
-  padding-inline-end: .25rem;
-  background: linear-gradient(110deg, var(--control-accent-soft), var(--bg-elevated));
+  padding: 2px 3px 2px 8px;
+  gap: 4px;
+  background: var(--bg-surface);
   border: 1px solid var(--border-strong);
-  border-inline-start: 3px solid var(--control-accent);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-sm);
 }
 .prompt-editor [data-role="custom"] button {
   border: 0;
   background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
 }
 .prompt-editor [data-role="custom"] button:first-child {
-  font: 500 .85rem/1.5 var(--font-body);
+  padding: 3px 2px;
+  font: 500 .8125rem/1.45 var(--font-body);
   min-width: 0;
   overflow-wrap: anywhere;
   text-align: start;
@@ -105,23 +155,24 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 22px;
+  height: 22px;
   padding: 0;
-  background: var(--control-accent-soft);
-  color: var(--control-accent-text);
-  border-radius: 50%;
+  color: var(--text-tertiary);
+  border-radius: var(--radius-xs, 4px);
+  transition: background-color .14s ease, color .14s ease;
 }
 .prompt-editor [data-role="custom"] button:last-child::before,
 .prompt-editor [data-role="custom"] button:last-child::after {
   content: "";
   grid-area: 1 / 1;
-  width: .7rem;
+  width: .62rem;
   height: 1.5px;
   background: currentColor;
   transform: rotate(45deg);
 }
 .prompt-editor [data-role="custom"] button:last-child::after { transform: rotate(-45deg); }
 .prompt-editor [data-role="custom"] button:last-child:hover {
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }

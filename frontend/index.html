@@ -30,11 +30,6 @@
 
   <!-- 로그인 화면 -->
   <div id="login-screen" class="screen active">
-    <div class="upload-bg">
-      <div class="orb orb-1"></div>
-      <div class="orb orb-2"></div>
-      <div class="orb orb-3"></div>
-    </div>
     <label class="login-language-selector">
       <span data-i18n="ui.language">화면 언어</span>
       <select id="login-ui-locale" class="form-select">
@@ -43,21 +38,25 @@
       </select>
     </label>
     <div class="upload-container">
-      <div class="logo">
-        <span class="logo-icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 9 Q12 13 16 13 Q12 13 12 17 Q12 13 8 13 Q12 13 12 9 Z" fill="currentColor"/></svg></span>
-        <span class="logo-text">EasyPaper</span>
-      </div>
-      <h1 class="upload-title"><span data-i18n="login.heading">Academic paper translation</span><br /><span data-i18n="login.secure">Secure sign-in</span></h1>
-      
       <div class="login-card">
+        <div class="login-card-header">
+          <div class="logo">
+            <span class="logo-icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 9 Q12 13 16 13 Q12 13 12 17 Q12 13 8 13 Q12 13 12 9 Z" fill="currentColor"/></svg></span>
+            <span class="logo-text">EasyPaper</span>
+          </div>
+          <h1 class="upload-title">
+            <span class="login-heading-main" data-i18n="login.heading">Academic paper translation</span>
+            <span class="login-heading-sub" data-i18n="login.secure">Secure sign-in</span>
+          </h1>
+        </div>
         <form id="login-form" class="login-form">
           <div class="login-field">
             <label for="login-username" data-i18n="login.username">아이디</label>
-            <input type="text" id="login-username" placeholder="아이디 입력" data-i18n-placeholder="login.usernamePlaceholder" required />
+            <input type="text" id="login-username" autocomplete="username" placeholder="아이디 입력" data-i18n-placeholder="login.usernamePlaceholder" required />
           </div>
           <div class="login-field">
             <label for="login-password" data-i18n="login.password">비밀번호</label>
-            <input type="password" id="login-password" placeholder="••••••••" required />
+            <input type="password" id="login-password" autocomplete="current-password" placeholder="••••••••" required />
           </div>
           <label class="login-remember">
             <input type="checkbox" id="login-remember-checkbox" />
@@ -304,24 +303,28 @@
           <!-- Research Graph (논문 + LLM 추출 개념/메모/Figure 노드, 인용/카테고리/유사개념 엣지) -->
           <section id="page-graph" class="workspace-page">
             <div id="library-graph-section">
-              <div style="display: flex; gap: 8px; margin-bottom: 12px;">
+              <div class="rg-view-tabs">
                 <button id="library-graph-view-toggle-graph" class="library-tab-btn active" data-view="graph">그래프</button>
                 <button id="library-graph-view-toggle-heatmap" class="library-tab-btn" data-view="heatmap">히트맵</button>
               </div>
-              <div id="library-graph-pending-banner" class="hidden" style="margin-bottom: 12px; padding: 10px 14px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 10px; font-size: 13px; color: var(--text-secondary);">
+              <div id="library-graph-pending-banner" class="rg-pending-banner hidden">
                 일부 논문의 그래프 데이터를 준비 중입니다. 잠시 후 자동으로 갱신됩니다...
               </div>
               <div id="library-graph-view">
-                <div style="margin-bottom: 12px; padding: 12px 14px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 10px;">
-                  <button id="library-recommendations-btn" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border-strong);background:var(--bg-primary);color:var(--text-primary);font-size:12px;cursor:pointer">다음에 읽을 논문 추천받기</button>
-                  <div id="library-recommendations-list" style="margin-top:10px"></div>
+                <div class="rg-toolbar">
+                  <div class="rg-search-wrap">
+                    <input id="library-graph-search-input" class="rg-search-input" type="text" placeholder="논문/개념/메모/질문 검색" />
+                  </div>
+                  <div class="rg-toolbar-right">
+                    <button id="library-recommendations-btn" class="rg-recommend-btn" type="button">다음에 읽을 논문 추천받기</button>
+                  </div>
                 </div>
-                <input id="library-graph-search-input" type="text" placeholder="논문/개념/메모/질문 검색" style="width: 100%; margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg-elevated); color: var(--text-primary); font-size: 13px;" />
-                <div id="library-graph-row" style="display: flex; align-items: stretch;">
-                  <div id="library-graph-canvas" style="flex: 1 1 auto; min-width: 0; height: 600px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 12px;"></div>
-                  <div id="library-graph-resizer" class="chat-resizer" style="border-radius: 3px;" role="separator" tabindex="0" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="720" aria-valuenow="260" aria-label="Resize graph details panel" data-i18n-aria-label="viewer:a11y.graphResizer"></div>
-                  <div id="library-graph-detail-panel" style="flex: 0 0 auto; width: 260px; max-width: 70%; overflow-y: auto; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 12px; padding: 16px; font-size: 13px; color: var(--text-secondary);">
-                    <p>노드를 클릭하면 상세 정보가 여기에 표시됩니다.</p>
+                <div id="library-recommendations-list"></div>
+                <div id="library-graph-row" class="rg-initial-row">
+                  <div id="library-graph-canvas" class="rg-initial-canvas"></div>
+                  <div id="library-graph-resizer" class="chat-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="720" aria-valuenow="260" aria-label="Resize graph details panel" data-i18n-aria-label="viewer:a11y.graphResizer"></div>
+                  <div id="library-graph-detail-panel" class="rg-detail-panel rg-initial-detail">
+                    <p class="rg-detail-empty">노드를 클릭하면 상세 정보가 여기에 표시됩니다.</p>
                   </div>
                 </div>
               </div>
@@ -577,7 +580,7 @@
       <div class="modal-content viewer-document-info-dialog">
         <div class="modal-header">
           <h2 id="viewer-document-info-title" data-i18n="viewer:documentInfo.title">문서 정보</h2>
-          <button type="button" id="viewer-document-info-close-btn" class="close-btn" aria-label="닫기">&times;</button>
+          <button type="button" id="viewer-document-info-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
         </div>
         <div class="viewer-document-info-body">
           <dl class="viewer-document-info-list">
@@ -606,7 +609,7 @@
     <aside class="outline-sidebar hidden" id="outline-sidebar" aria-label="Document outline" data-i18n-aria-label="viewer:a11y.outlinePanel">
       <div class="outline-header">
         <span class="outline-title"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px"><path d="M3 5h.01"/><path d="M3 12h.01"/><path d="M3 19h.01"/><path d="M8 5h13"/><path d="M8 12h13"/><path d="M8 19h13"/></svg><span data-document-copy="legacy.documentCopy.outline">논문 목차</span></span>
-        <button id="outline-close-btn" class="outline-close-btn" title="목차 닫기">&times;</button>
+        <button type="button" id="outline-close-btn" class="outline-close-btn" title="목차 닫기" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
       </div>
       <nav class="outline-content" id="outline-content" aria-label="Document outline items" data-i18n-aria-label="viewer:a11y.outlineItems">
         <!-- 목차 트리가 여기에 렌더링됨 -->
@@ -654,7 +657,7 @@
             <span class="chat-header-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/></svg></span>
             <span class="chat-title">AI 어시스턴트</span>
           </div>
-          <button type="button" id="chat-close-btn" class="chat-close-btn" title="Close" aria-label="Close" data-i18n-title="viewer:figurePreview.close" data-i18n-aria-label="viewer:figurePreview.close">&times;</button>
+          <button type="button" id="chat-close-btn" class="chat-close-btn" title="Close" aria-label="Close" data-i18n-title="viewer:figurePreview.close" data-i18n-aria-label="viewer:figurePreview.close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
         </div>
         <!-- AI Chat Loading Progress Bar -->
         <div class="chat-loading-progress" id="chat-loading-progress">
@@ -714,34 +717,34 @@
   <!-- 공통 테마 토글/설정/로그아웃 버튼 (로그인 & 비교 화면용 - 라이브러리/워크스페이스 화면은
        상단 탑네비의 아바타 버튼 및 사이드바 Settings/로그아웃이 같은 핸들러를 대신 호출한다) -->
   <div class="global-theme-toggle" id="global-theme-toggle">
-    <button id="global-theme-toggle-btn" title="화이트/다크 모드 전환">
-      <svg class="sun-icon hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-      <svg class="moon-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    <button type="button" id="global-theme-toggle-btn" title="화이트/다크 모드 전환" aria-label="화이트/다크 모드 전환">
+      <svg class="sun-icon hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+      <svg class="moon-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
     </button>
-    <button id="global-settings-btn" title="비밀번호 변경" class="hidden">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>
+    <button type="button" id="global-settings-btn" title="비밀번호 변경" aria-label="비밀번호 변경" class="hidden">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>
     </button>
-    <button id="global-logout-btn" title="로그아웃" class="hidden">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+    <button type="button" id="global-logout-btn" title="로그아웃" aria-label="로그아웃" class="hidden">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
     </button>
   </div>
 
   <div id="document-source-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="document-source-title">
     <div class="modal-content document-source-modal-content">
-      <div class="modal-header"><h2 id="document-source-title">문서 추가</h2><button type="button" id="document-source-close" class="close-btn" aria-label="닫기">&times;</button></div>
+      <div class="modal-header"><h2 id="document-source-title">문서 추가</h2><button type="button" id="document-source-close" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
       <div class="document-source-body"><button type="button" id="document-source-local" class="document-source-card"><strong data-i18n="library:source.local">로컬 파일</strong><span data-i18n="library:source.localHelp">기기에서 PDF 선택</span></button><button type="button" id="document-source-web" class="document-source-card"><strong data-i18n="library:source.web">웹에서 가져오기</strong><span data-i18n="library:source.webHelp">PDF 또는 아티클 URL</span></button></div>
     </div>
   </div>
   <div id="url-import-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="url-import-title">
     <div class="modal-content document-source-modal-content">
-      <div class="modal-header"><h2 id="url-import-title">웹에서 가져오기</h2><button type="button" id="url-import-close" class="close-btn" aria-label="닫기">&times;</button></div>
+      <div class="modal-header"><h2 id="url-import-title">웹에서 가져오기</h2><button type="button" id="url-import-close" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
       <form id="url-import-form" class="url-import-form"><label for="url-import-input" data-i18n="library:source.urlLabel">문서 URL</label><input id="url-import-input" type="url" required inputmode="url" autocomplete="url" placeholder="https://example.com/article" aria-describedby="url-import-error"><p id="url-import-error" class="url-import-error hidden" role="alert" aria-live="assertive" tabindex="-1"></p><div class="document-type-modal-actions"><button type="button" id="url-import-cancel" class="btn btn-secondary">취소</button><button type="submit" class="btn btn-primary">다음</button></div></form>
     </div>
   </div>
 
   <div id="document-type-modal" class="modal-overlay hidden">
     <div class="modal-content document-type-modal-content">
-      <div class="modal-header"><h2>PDF 업로드</h2><button id="document-type-close-btn" class="close-btn">&times;</button></div>
+      <div class="modal-header"><h2>PDF 업로드</h2><button type="button" id="document-type-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
       <div class="document-type-modal-body">
         <div class="document-upload-mode-row">
           <span id="upload-mode-chip" class="document-mode-chip">연구 모드</span>
@@ -821,25 +824,25 @@
 
   <!-- 새 버전 업데이트 안내 모달 -->
   <div id="update-available-modal" class="modal-overlay hidden">
-    <div class="modal-content" style="max-width: 440px;">
+    <div class="modal-content utility-modal-sm">
       <div class="modal-header">
-        <h2><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:6px"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>새 업데이트가 있습니다</h2>
-        <button id="update-available-close-btn" class="close-btn">&times;</button>
+        <h2><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="modal-header-icon"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>새 업데이트가 있습니다</h2>
+        <button type="button" id="update-available-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
       </div>
-      <div style="padding: 24px; max-height: 70vh; overflow-y: auto;">
-        <div class="update-changelog-box" style="margin-bottom: 18px;">
+      <div class="utility-modal-body">
+        <div class="update-changelog-box utility-modal-changelog">
           <div id="update-available-version-line" class="update-changelog-version-line"></div>
           <ul id="update-available-changelog" class="update-changelog-list"></ul>
         </div>
 
-        <div id="update-available-progress-area" class="hidden">
-          <div id="update-available-status" style="font-size: 12.5px; color: var(--text-secondary); margin-bottom: 8px;">업데이트 진행 중...</div>
-          <div class="spinner" style="width: 20px; height: 20px; border-width: 2px; margin: 0 auto;"></div>
+        <div id="update-available-progress-area" class="utility-modal-progress hidden">
+          <div id="update-available-status" class="utility-modal-status">업데이트 진행 중...</div>
+          <div class="spinner utility-modal-spinner"></div>
         </div>
 
-        <div id="update-available-actions" style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px;">
-          <button type="button" id="update-available-later-btn" style="background: none; border: none; color: var(--text-muted); font-size: 12.5px; cursor: pointer; text-decoration: underline; padding: 9px 6px;">나중에</button>
-          <button type="button" id="update-available-now-btn" class="btn btn-primary" style="padding: 9px 20px; font-size: 13px;">지금 업데이트</button>
+        <div id="update-available-actions" class="utility-modal-actions">
+          <button type="button" id="update-available-later-btn" class="btn btn-secondary">나중에</button>
+          <button type="button" id="update-available-now-btn" class="btn btn-primary">지금 업데이트</button>
         </div>
       </div>
     </div>
@@ -847,19 +850,19 @@
 
   <!-- 업데이트 완료 안내 모달 (업데이트 직후 1회만 표시) -->
   <div id="update-complete-modal" class="modal-overlay hidden">
-    <div class="modal-content" style="max-width: 440px;">
+    <div class="modal-content utility-modal-sm">
       <div class="modal-header">
-        <h2><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:6px; color: var(--success);"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>새 버전으로 업데이트되었습니다</h2>
-        <button id="update-complete-close-btn" class="close-btn">&times;</button>
+        <h2><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="modal-header-icon is-success"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>새 버전으로 업데이트되었습니다</h2>
+        <button type="button" id="update-complete-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
       </div>
-      <div style="padding: 24px; max-height: 70vh; overflow-y: auto;">
-        <p id="update-complete-version-line" style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;"></p>
-        <div id="update-complete-changelog-wrap" class="update-changelog-box" style="margin-bottom: 18px;">
+      <div class="utility-modal-body">
+        <p id="update-complete-version-line" class="utility-modal-lead"></p>
+        <div id="update-complete-changelog-wrap" class="update-changelog-box utility-modal-changelog">
           <div class="update-changelog-heading">이번 업데이트에서 바뀐 점</div>
           <ul id="update-complete-changelog" class="update-changelog-list"></ul>
         </div>
-        <div style="text-align: right;">
-          <button type="button" id="update-complete-confirm-btn" class="btn btn-primary" style="padding: 9px 20px; font-size: 13px;">확인</button>
+        <div class="utility-modal-actions">
+          <button type="button" id="update-complete-confirm-btn" class="btn btn-primary">확인</button>
         </div>
       </div>
     </div>
@@ -867,13 +870,13 @@
 
   <!-- 전체 변경 이력(CHANGELOG.md) 모달 - 설정 화면의 버전 텍스트 클릭 시 표시 -->
   <div id="full-changelog-modal" class="modal-overlay hidden">
-    <div class="modal-content" style="max-width: 520px;">
+    <div class="modal-content utility-modal-md">
       <div class="modal-header">
-        <h2><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:6px"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>전체 변경 이력</h2>
-        <button id="full-changelog-close-btn" class="close-btn">&times;</button>
+        <h2><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="modal-header-icon"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>전체 변경 이력</h2>
+        <button type="button" id="full-changelog-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
       </div>
-      <div style="padding: 24px; max-height: 70vh; overflow-y: auto;">
-        <div id="full-changelog-loading" style="font-size: 12.5px; color: var(--text-muted); text-align: center; padding: 20px 0;">불러오는 중...</div>
+      <div class="utility-modal-body">
+        <div id="full-changelog-loading" class="utility-modal-empty">불러오는 중...</div>
         <div id="full-changelog-content" class="full-changelog-content hidden"></div>
       </div>
     </div>
@@ -883,9 +886,9 @@
   <div id="settings-modal" class="modal-overlay hidden">
     <div class="modal-content settings-dialog">
       <div class="modal-header">
-        <h2><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:6px"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>EasyPaper 설정</h2>
+        <h2><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="modal-header-icon"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>EasyPaper 설정</h2>
         <span id="settings-mode-badge" class="settings-mode-badge" aria-live="polite">연구 모드</span>
-        <button id="close-settings-btn" class="close-btn">&times;</button>
+        <button type="button" id="close-settings-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
       </div>
       
       <div class="settings-shell">
@@ -1171,22 +1174,36 @@
             <p style="font-size: 11px; color: var(--text-secondary); margin: 8px 0 0; line-height: 1.5;">기본값은 꺼짐입니다. 자동 생성은 AI 토큰을 추가로 사용합니다.</p>
           </div>
 
-          <div class="form-group" style="margin-top: 10px; border-top: 1px solid var(--border); padding-top: 15px;">
+          <div class="form-group settings-cache-group">
             <label>캐시 관리</label>
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; margin-bottom: 10px; border-radius: var(--radius-sm); background: var(--bg-surface); border: 1px solid var(--border);">
-              <span style="font-size: 12.5px; font-weight: 600; color: var(--text-primary);" data-i18n="settings:pageBitmapCache.label">PDF page render cache (IndexedDB)</span>
-              <span id="page-bitmap-cache-status" style="font-size: 12px; font-family: var(--font-mono); color: var(--text-secondary);" role="status" aria-live="polite">0.0 MB / 150 MB</span>
+            <div class="settings-cache-list">
+              <div class="settings-cache-row">
+                <div class="settings-cache-info">
+                  <span class="settings-cache-title" data-i18n="settings:pageBitmapCache.label">PDF page render cache (IndexedDB)</span>
+                  <span id="page-bitmap-cache-status" class="settings-cache-meta" role="status" aria-live="polite">0.0 MB / 150 MB</span>
+                </div>
+                <button type="button" id="clear-page-bitmap-cache-btn" class="btn btn-secondary settings-cache-clear-btn" aria-label="Clear browser PDF page render cache" data-i18n-aria-label="settings:pageBitmapCache.clearBtn">
+                  <span data-i18n="settings:pageBitmapCache.confirmAction">Clear</span>
+                </button>
+              </div>
+              <div class="settings-cache-row">
+                <div class="settings-cache-info">
+                  <span class="settings-cache-title" data-i18n="common:legacy.ui.0335">브라우저 번역 캐시 비우기</span>
+                </div>
+                <button type="button" id="clear-cache-btn" class="btn btn-secondary settings-cache-clear-btn" aria-label="Clear browser translation cache" data-i18n-aria-label="common:legacy.ui.0335">
+                  <span data-i18n="settings:pageBitmapCache.confirmAction">Clear</span>
+                </button>
+              </div>
+              <div class="settings-cache-row">
+                <div class="settings-cache-info">
+                  <span class="settings-cache-title" data-i18n="common:legacy.ui.0389">서버 PDF 추출 캐시 비우기</span>
+                </div>
+                <button type="button" id="clear-pages-cache-btn" class="btn btn-secondary settings-cache-clear-btn" aria-label="Clear server PDF extraction cache" data-i18n-aria-label="common:legacy.ui.0389">
+                  <span data-i18n="settings:pageBitmapCache.confirmAction">Clear</span>
+                </button>
+              </div>
             </div>
-            <button type="button" id="clear-page-bitmap-cache-btn" class="btn btn-secondary" style="width: 100%; margin-bottom: 8px; color: var(--error); border-color: rgba(239, 68, 68, 0.2); background: rgba(239, 68, 68, 0.05); font-weight: 600;">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span data-i18n="settings:pageBitmapCache.clearBtn">Clear browser PDF page render cache</span>
-            </button>
-            <button type="button" id="clear-cache-btn" class="btn btn-secondary" style="width: 100%; color: var(--error); border-color: rgba(239, 68, 68, 0.2); background: rgba(239, 68, 68, 0.05); font-weight: 600;">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>브라우저 번역 캐시 비우기
-            </button>
-            <button type="button" id="clear-pages-cache-btn" class="btn btn-secondary" style="width: 100%; margin-top: 8px; color: var(--error); border-color: rgba(239, 68, 68, 0.2); background: rgba(239, 68, 68, 0.05); font-weight: 600;">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>서버 PDF 추출 캐시 비우기
-            </button>
-            <p style="font-size: 11px; color: var(--text-secondary); margin: 6px 0 0; line-height: 1.5;">서버(또는 앱) 재시작 후 문서를 처음 열 때 빠르게 뜨도록 저장해두는 캐시입니다. 비워도 데이터가 사라지지 않고, 다음에 열람할 때 자동으로 다시 채워집니다.</p>
+            <p class="settings-help-note">서버(또는 앱) 재시작 후 문서를 처음 열 때 빠르게 뜨도록 저장해두는 캐시입니다. 비워도 데이터가 사라지지 않고, 다음에 열람할 때 자동으로 다시 채워집니다.</p>
           </div>
           
         </form>
@@ -1289,83 +1306,81 @@
         </form>
 
         <!-- 시스템 설정 폼 (Ollama, OpenAI, Gemini, Claude 통합 및 번역/대화 분리) -->
-        <form id="system-settings-form" class="modal-form" style="border-bottom: 1px solid var(--border); padding-bottom: 24px; margin-bottom: 10px;">
-          <h3 style="font-size: 14px; font-weight: 600; color: var(--text-primary); margin-bottom: 12px; display: flex; align-items: center; gap: 6px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20v2"/><path d="M12 2v2"/><path d="M17 20v2"/><path d="M17 2v2"/><path d="M2 12h2"/><path d="M2 17h2"/><path d="M2 7h2"/><path d="M20 12h2"/><path d="M20 17h2"/><path d="M20 7h2"/><path d="M7 20v2"/><path d="M7 2v2"/><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>AI 엔진 및 서버 설정</h3>
+        <form id="system-settings-form" class="modal-form settings-system-form">
+          <h3 class="settings-block-heading">AI 엔진 및 서버 설정</h3>
           
           <!-- 공통 Ollama 주소 -->
           <div class="form-group" id="setting-ollama-host-group" style="display: none;">
             <label for="setting-ollama-host">Ollama API 주소 (로컬 AI 사용 시)</label>
-            <input type="text" id="setting-ollama-host" placeholder="http://localhost:11434" style="width: 100%; padding: 12px 16px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 12px; color: var(--text-primary); outline: none; font-size: 14px;" />
+            <input type="text" id="setting-ollama-host" class="settings-input" placeholder="http://localhost:11434" />
           </div>
 
           <!-- API Key 관리 -->
-          <div id="setting-apikeys-section" style="border-top: 1px solid var(--border); padding-top: 15px; margin-top: 15px; display: none;">
-            <h4 style="font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 10px; display: flex; align-items: center; gap: 4px;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg>클라우드 API Key 설정</h4>
+          <div id="setting-apikeys-section" class="settings-divider-block" style="display: none;">
+            <h4 class="settings-subblock-heading">클라우드 API Key 설정</h4>
             <div class="form-group" id="setting-openai-key-group" style="display: none;">
               <label for="setting-openai-key">OpenAI API Key</label>
-              <input type="password" id="setting-openai-key" placeholder="sk-..." style="width: 100%; padding: 12px 16px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 12px; color: var(--text-primary); outline: none; font-size: 14px;" />
+              <input type="password" id="setting-openai-key" class="settings-input" placeholder="sk-..." />
               <button type="button" class="api-key-delete-btn" data-api-key-delete="openai" data-i18n="settings:deleteApiKey">저장된 키 삭제</button>
             </div>
             <div class="form-group" id="setting-gemini-key-group" style="display: none;">
               <label for="setting-gemini-key">Gemini API Key</label>
-              <input type="password" id="setting-gemini-key" placeholder="AIzaSy..." style="width: 100%; padding: 12px 16px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 12px; color: var(--text-primary); outline: none; font-size: 14px;" />
+              <input type="password" id="setting-gemini-key" class="settings-input" placeholder="AIzaSy..." />
               <button type="button" class="api-key-delete-btn" data-api-key-delete="gemini" data-i18n="settings:deleteApiKey">저장된 키 삭제</button>
             </div>
             <div class="form-group" id="setting-claude-key-group" style="display: none;">
               <label for="setting-claude-key">Claude API Key</label>
-              <input type="password" id="setting-claude-key" placeholder="sk-ant-..." style="width: 100%; padding: 12px 16px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 12px; color: var(--text-primary); outline: none; font-size: 14px;" />
+              <input type="password" id="setting-claude-key" class="settings-input" placeholder="sk-ant-..." />
               <button type="button" class="api-key-delete-btn" data-api-key-delete="claude" data-i18n="settings:deleteApiKey">저장된 키 삭제</button>
             </div>
           </div>
 
           <!-- 참고문헌 링크 조회(OpenAlex) 설정 -->
-          <div style="border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-surface); padding: 14px; margin-top: 15px;">
-            <h4 style="font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 10px; display: flex; align-items: center; gap: 4px;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>참고문헌 링크 조회 설정</h4>
+          <div class="settings-subcard">
+            <h4 class="settings-subblock-heading">참고문헌 링크 조회 설정</h4>
             <div class="form-group">
               <label for="setting-openalex-mailto">연락 가능한 이메일 (선택 사항)</label>
-              <input type="email" id="setting-openalex-mailto" placeholder="you@example.com" style="width: 100%; padding: 12px 16px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 12px; color: var(--text-primary); outline: none; font-size: 14px;" />
-              <p style="font-size: 12px; color: var(--text-secondary); margin-top: 6px; line-height: 1.5;">
-                본문 인용 오버레이와 읽기 전 브리핑의 참고문헌 링크 조회는 <a href="https://openalex.org" target="_blank" rel="noopener" style="color: var(--accent-mid);">OpenAlex</a>를 사용합니다. 별도 가입이나 API 키 발급 없이 이메일만 입력해도 더 넉넉한 요청 한도("polite pool")가 적용됩니다 — 자세한 내용은 <a href="https://docs.openalex.org/how-to-use-the-api/rate-limits-and-authentication" target="_blank" rel="noopener" style="color: var(--accent-mid);">공식 문서</a>를 참고하세요.
+              <input type="email" id="setting-openalex-mailto" class="settings-input" placeholder="you@example.com" />
+              <p class="settings-help-note">
+                본문 인용 오버레이와 읽기 전 브리핑의 참고문헌 링크 조회는 <a href="https://openalex.org" target="_blank" rel="noopener" class="settings-inline-link">OpenAlex</a>를 사용합니다. 별도 가입이나 API 키 발급 없이 이메일만 입력해도 더 넉넉한 요청 한도("polite pool")가 적용됩니다 — 자세한 내용은 <a href="https://docs.openalex.org/how-to-use-the-api/rate-limits-and-authentication" target="_blank" rel="noopener" class="settings-inline-link">공식 문서</a>를 참고하세요.
               </p>
             </div>
           </div>
 
           <!-- PDF 파서 엔진 설정 -->
-          <div style="border-top: 1px solid var(--border); padding-top: 15px; margin-top: 15px;">
-            <h4 style="font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 10px; display: flex; align-items: center; gap: 4px;">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>PDF 파서 엔진 (PDF Parser Engine) 설정
-            </h4>
+          <div class="settings-divider-block">
+            <h4 class="settings-subblock-heading">PDF 파서 엔진 (PDF Parser Engine) 설정</h4>
             <div class="form-group">
               <label>파서 엔진 선택</label>
               <div id="setting-pdf-parser-picker"></div>
-              <div id="pdf-parser-info-card" style="margin-top: 10px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 10px; padding: 12px 14px; font-size: 12.5px; line-height: 1.5; color: var(--text-primary);">
-                <div style="font-weight: 600; margin-bottom: 4px; color: var(--accent-mid);" id="pdf-parser-card-name">PyMuPDF (fitz)</div>
-                <div style="color: var(--text-secondary); margin-bottom: 6px;" id="pdf-parser-card-desc">기본 제공 파서 - 텍스트 중심 문서에서 초고속으로 작동합니다.</div>
-                <div style="display: flex; gap: 12px; font-size: 12px; border-top: 1px dashed var(--border); padding-top: 6px;">
-                  <div style="flex: 1;"><strong style="color: var(--accent-mid);">장점:</strong> <span id="pdf-parser-card-pros">초고속 (몇 ms 내 처리), 별도 설치 필요 없음</span></div>
-                  <div style="flex: 1;"><strong style="color: var(--text-muted);">단점:</strong> <span id="pdf-parser-card-cons">2단 복잡 구조, 수식 텍스트 엉킴 발생 가능</span></div>
+              <div id="pdf-parser-info-card" class="parser-info-card">
+                <div class="parser-info-title" id="pdf-parser-card-name">PyMuPDF (fitz)</div>
+                <div class="parser-info-desc" id="pdf-parser-card-desc">기본 제공 파서 - 텍스트 중심 문서에서 초고속으로 작동합니다.</div>
+                <div class="parser-pros-cons">
+                  <div class="parser-pros-cons-cell"><strong>장점:</strong> <span id="pdf-parser-card-pros">초고속 (몇 ms 내 처리), 별도 설치 필요 없음</span></div>
+                  <div class="parser-pros-cons-cell"><strong>단점:</strong> <span id="pdf-parser-card-cons">2단 복잡 구조, 수식 텍스트 엉킴 발생 가능</span></div>
                 </div>
                 <!-- 미설치 파서 설치 버튼 -->
-                <div id="pdf-parser-install-row" class="hidden" style="margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end;">
-                  <button id="pdf-parser-install-btn" type="button" style="display:inline-flex;align-items:center;gap:5px;background:rgba(99,102,241,0.12);border:1px solid rgba(99,102,241,0.4);color:var(--accent-mid, #6366f1);border-radius:6px;padding:4px 12px;font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s ease;">
+                <div id="pdf-parser-install-row" class="parser-info-actions hidden">
+                  <button id="pdf-parser-install-btn" type="button" class="btn btn-secondary parser-action-btn">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="8 17 12 21 16 17"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.88 18.09A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.29"/></svg>
                     패키지 설치
                   </button>
                 </div>
                 <!-- 설치된 파서 삭제 버튼 -->
-                <div id="pdf-parser-uninstall-row" class="hidden" style="margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end;">
-                  <button id="pdf-parser-uninstall-btn" type="button" style="display:inline-flex;align-items:center;gap:5px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.4);color:#ef4444;border-radius:6px;padding:4px 12px;font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s ease;">
+                <div id="pdf-parser-uninstall-row" class="parser-info-actions hidden">
+                  <button id="pdf-parser-uninstall-btn" type="button" class="btn btn-secondary parser-action-btn is-danger">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                     패키지 삭제
                   </button>
                 </div>
                 <!-- 설정 카드 내부 직관적 인라인 다운로드 진행 화면 -->
-                <div id="pdf-parser-inline-progress" class="hidden" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);">
-                  <div style="font-size: 12.5px; font-weight: 600; color: var(--accent-mid); margin-bottom: 6px; display: flex; align-items: center; gap: 6px;" id="pdf-parser-inline-status">
+                <div id="pdf-parser-inline-progress" class="parser-inline-progress hidden">
+                  <div class="parser-inline-status" id="pdf-parser-inline-status">
                     <svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
                     가상환경(.venv)에 설치 중입니다...
                   </div>
-                  <pre id="pdf-parser-inline-log" style="width: 100%; height: 140px; background: #0d1117; color: #c9d1d9; border-radius: 6px; padding: 10px; font-family: var(--font-mono); font-size: 11px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; margin: 0; border: 1px solid var(--border-strong); box-sizing: border-box;"></pre>
+                  <pre id="pdf-parser-inline-log" class="parser-log-output"></pre>
                 </div>
               </div>
             </div>
@@ -1486,20 +1501,20 @@
           </div>
 
           <div class="form-group">
-            <label for="setting-pull-model-name" style="margin-bottom: 6px;">Ollama 모델명 직접 입력</label>
-            <div style="display: flex; gap: 8px; align-items: center;">
-              <input type="text" id="setting-pull-model-name" placeholder="예: qwen2.5:7b, llama3, gemma2" style="flex: 1; height: 42px; padding: 0 16px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 12px; color: var(--text-primary); outline: none; font-size: 14px; box-sizing: border-box;" />
-              <button type="button" id="setting-pull-model-btn" class="btn btn-primary" style="height: 42px; padding: 0 18px; font-size: 13px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;">다운로드</button>
+            <label for="setting-pull-model-name">Ollama 모델명 직접 입력</label>
+            <div class="settings-inline-field-row">
+              <input type="text" id="setting-pull-model-name" class="settings-input" placeholder="예: qwen2.5:7b, llama3, gemma2" />
+              <button type="button" id="setting-pull-model-btn" class="btn btn-primary settings-inline-submit-btn">다운로드</button>
             </div>
           </div>
           
-          <div id="pull-model-progress-area" class="hidden" style="margin-top: 15px; background: var(--bg-elevated); border: 1px solid var(--border-strong); padding: 12px; border-radius: var(--radius-md);">
-            <div style="display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; align-items: center;">
-              <span id="pull-status-text" style="color: var(--text-secondary);">대기 중...</span>
-              <span id="pull-pct-text" style="font-weight: 600; color: var(--accent-mid);">0%</span>
+          <div id="pull-model-progress-area" class="settings-subcard hidden">
+            <div class="settings-progress-head">
+              <span id="pull-status-text">대기 중...</span>
+              <span id="pull-pct-text">0%</span>
             </div>
-            <div class="progress-bar-wrap" style="height: 6px; background: rgba(255, 255, 255, 0.05); border-radius: 3px; overflow: hidden;">
-              <div id="pull-progress-bar" style="width: 0%; height: 100%; background: var(--control-accent); transition: width 0.2s;"></div>
+            <div class="progress-bar-wrap">
+              <div id="pull-progress-bar" class="settings-solid-progress"></div>
             </div>
           </div>
         </div>
@@ -1532,9 +1547,9 @@
           </div>
 
           <!-- 로그인 생략 설정 -->
-          <div class="form-group" style="margin-top: 10px; border-top: 1px solid var(--border); padding-top: 15px;">
-            <h3 style="font-size: 14px; font-weight: 600; color: var(--text-primary); margin-bottom: 12px; display: flex; align-items: center; gap: 6px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>로그인 생략</h3>
-            <div style="background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.32); padding: 12px 14px; border-radius: var(--radius-sm); margin-bottom: 12px; font-size: 12.5px; color: var(--text-primary); line-height: 1.6;">
+          <div class="form-group">
+            <h3 class="settings-block-heading">로그인 생략</h3>
+            <div class="settings-callout settings-callout-danger">
               <strong>보안 경고:</strong> 켜면 이 서버에 네트워크로 접근 가능한 모든 사람이 로그인 없이 전체 기능을 쓸 수 있습니다.
               여기에는 논문 열람뿐 아니라 시스템 업데이트(서버 재시작)와 Ollama/CLI 원격 설치처럼 서버에 소프트웨어를 설치·재시작시킬 수 있는 관리 기능도 포함됩니다.
               다른 사람이 접근할 수 없는 개인 PC/로컬 환경에서만 켜세요.
@@ -1607,22 +1622,22 @@
           <button type="button" id="restart-onboarding" class="btn btn-secondary" data-i18n="onboarding:restart">온보딩</button>
           <div class="form-group">
             <label>EasyPaper 프로젝트</label>
-            <div style="background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: var(--radius-md); padding: 14px 16px; margin-bottom: 12px;">
-              <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 12px;">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" style="flex-shrink: 0; color: var(--text-primary);"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.084-.729.084-.729 1.205.084 1.838 1.238 1.838 1.238 1.07 1.834 2.809 1.304 3.495.997.108-.775.42-1.305.763-1.605-2.665-.303-5.467-1.334-5.467-5.93 0-1.31.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23a11.5 11.5 0 0 1 3.003-.404c1.02.005 2.047.138 3.005.404 2.29-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.814 1.103.814 2.222 0 1.606-.015 2.898-.015 3.293 0 .32.216.694.825.576C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
-                <div style="min-width: 0;">
-                  <div style="font-size: 14px; font-weight: 600; color: var(--text-primary);">orion-gz / EasyPaper</div>
-                  <div style="font-size: 12px; color: var(--text-secondary); margin-top: 2px;">학술 PDF 논문을 AI로 번역하고, 논문 내용을 바탕으로 바로 대화하는 통합 웹 서비스</div>
+            <div class="settings-repo-card">
+              <div class="settings-repo-head">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.084-.729.084-.729 1.205.084 1.838 1.238 1.838 1.238 1.07 1.834 2.809 1.304 3.495.997.108-.775.42-1.305.763-1.605-2.665-.303-5.467-1.334-5.467-5.93 0-1.31.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23a11.5 11.5 0 0 1 3.003-.404c1.02.005 2.047.138 3.005.404 2.29-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.814 1.103.814 2.222 0 1.606-.015 2.898-.015 3.293 0 .32.216.694.825.576C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
+                <div class="settings-repo-copy">
+                  <strong>orion-gz / EasyPaper</strong>
+                  <span>학술 PDF 논문을 AI로 번역하고, 논문 내용을 바탕으로 바로 대화하는 통합 웹 서비스</span>
                 </div>
               </div>
-              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                <a href="https://github.com/orion-gz/EasyPaper" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px; padding: 8px 14px; font-size: 12.5px;">
+              <div class="settings-repo-links">
+                <a href="https://github.com/orion-gz/EasyPaper" target="_blank" rel="noopener noreferrer" class="btn btn-secondary settings-repo-link">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>저장소 방문
                 </a>
-                <a href="https://github.com/orion-gz/EasyPaper/issues" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px; padding: 8px 14px; font-size: 12.5px;">
+                <a href="https://github.com/orion-gz/EasyPaper/issues" target="_blank" rel="noopener noreferrer" class="btn btn-secondary settings-repo-link">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>버그 제보
                 </a>
-                <a href="https://github.com/orion-gz/EasyPaper/pulls" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px; padding: 8px 14px; font-size: 12.5px;">
+                <a href="https://github.com/orion-gz/EasyPaper/pulls" target="_blank" rel="noopener noreferrer" class="btn btn-secondary settings-repo-link">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/></svg>기여하기
                 </a>
               </div>
@@ -1631,66 +1646,66 @@
 
           <div id="system-update-section" class="form-group">
             <label>시스템 업데이트 (System Update)</label>
-            <div style="background: var(--control-accent-soft); border: 1px solid color-mix(in srgb, var(--control-accent) 32%, var(--border-strong)); padding: 12px 14px; border-radius: var(--radius-sm); margin-bottom: 12px; font-size: 12.5px; color: var(--text-primary); line-height: 1.6;">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><strong>GitHub 최신 업데이트 확인 및 자동 빌드:</strong><br>
+            <div class="settings-callout">
+              <strong>GitHub 최신 업데이트 확인 및 자동 빌드:</strong><br>
               아래 버튼을 누르면 GitHub 저장소로부터 최신 코드를 풀(Pull) 받고,<br>
               변경된 내용이 있을 경우 프론트엔드를 자동 빌드한 뒤 EasyPaper 데몬 서비스를 즉시 재기동합니다.
             </div>
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px;">
-              <div style="display: flex; align-items: center; gap: 8px;">
-                <span style="font-size: 12.5px; color: var(--text-secondary); white-space: nowrap;">자동 업데이트 확인</span>
-                <select id="setting-update-check-interval" class="form-select" style="width: auto; min-width: 110px;">
+            <div class="settings-update-toolbar">
+              <div class="settings-update-interval">
+                <span>자동 업데이트 확인</span>
+                <select id="setting-update-check-interval" class="form-select settings-compact-select">
                   <option value="daily">매일</option>
                   <option value="weekly">매주</option>
                   <option value="never">사용 안 함</option>
                 </select>
               </div>
-              <span id="current-version-label" class="current-version-label" title="전체 변경 이력 보기" style="font-size: 11.5px; color: var(--text-muted); font-family: var(--font-mono); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px;"></span>
+              <span id="current-version-label" class="current-version-label" title="전체 변경 이력 보기"></span>
             </div>
-            <div id="system-update-changelog-box" class="update-changelog-box hidden" style="margin-bottom: 12px;">
+            <div id="system-update-changelog-box" class="update-changelog-box hidden">
               <div id="system-update-version-line" class="update-changelog-version-line"></div>
               <ul id="system-update-changelog" class="update-changelog-list"></ul>
             </div>
-            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-              <button type="button" id="system-update-check-btn" class="btn btn-secondary" style="background: var(--bg-hover); border: 1px solid var(--border-strong); padding: 10px 18px; border-radius: var(--radius-md); font-size: 13px; font-weight: 600; cursor: pointer; color: var(--text-primary); transition: all 0.2s; height: 38px; white-space: nowrap; flex-shrink: 0;">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>업데이트 확인
+            <div class="settings-update-actions">
+              <button type="button" id="system-update-check-btn" class="btn btn-secondary settings-update-btn">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>업데이트 확인
               </button>
-              <button type="button" id="system-update-run-btn" class="btn btn-secondary" disabled style="background: var(--bg-hover); border: 1px solid var(--border-strong); padding: 10px 18px; border-radius: var(--radius-md); font-size: 13px; font-weight: 600; cursor: pointer; color: var(--text-primary); transition: all 0.2s; height: 38px; white-space: nowrap; flex-shrink: 0;">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>최신 업데이트 실행
+              <button type="button" id="system-update-run-btn" class="btn btn-secondary settings-update-btn" disabled>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>최신 업데이트 실행
               </button>
-              <span id="system-update-status" style="font-size: 12.5px; color: var(--text-secondary); min-width: 0; overflow-wrap: break-word;"></span>
+              <span id="system-update-status" class="settings-update-status"></span>
             </div>
           </div>
 
           <div id="tauri-update-section" class="form-group hidden">
             <label>앱 업데이트 (App Update)</label>
-            <div style="background: var(--control-accent-soft); border: 1px solid color-mix(in srgb, var(--control-accent) 32%, var(--border-strong)); padding: 12px 14px; border-radius: var(--radius-sm); margin-bottom: 12px; font-size: 12.5px; color: var(--text-primary); line-height: 1.6;">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><strong>데스크탑 앱 업데이트:</strong><br>
+            <div class="settings-callout">
+              <strong>데스크탑 앱 업데이트:</strong><br>
               아래 버튼을 누르면 새 버전이 있는지 확인합니다. 새 버전이 있으면 다운로드 후 설치하고 앱을 자동으로 재시작합니다.
             </div>
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px;">
-              <div style="display: flex; align-items: center; gap: 8px;">
-                <span style="font-size: 12.5px; color: var(--text-secondary); white-space: nowrap;">자동 업데이트 확인</span>
-                <select id="setting-tauri-update-check-interval" class="form-select" style="width: auto; min-width: 110px;">
+            <div class="settings-update-toolbar">
+              <div class="settings-update-interval">
+                <span>자동 업데이트 확인</span>
+                <select id="setting-tauri-update-check-interval" class="form-select settings-compact-select">
                   <option value="daily">매일</option>
                   <option value="weekly">매주</option>
                   <option value="never">사용 안 함</option>
                 </select>
               </div>
-              <span id="tauri-current-version-label" style="font-size: 11.5px; color: var(--text-muted); font-family: var(--font-mono);"></span>
+              <span id="tauri-current-version-label" class="current-version-label is-static"></span>
             </div>
-            <div id="tauri-update-notes-box" class="update-changelog-box hidden" style="margin-bottom: 12px;">
+            <div id="tauri-update-notes-box" class="update-changelog-box hidden">
               <div id="tauri-update-version-line" class="update-changelog-version-line"></div>
-              <div id="tauri-update-notes" class="release-notes-content" style="max-height: 240px; overflow-y: auto;"></div>
+              <div id="tauri-update-notes" class="release-notes-content"></div>
             </div>
-            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-              <button type="button" id="tauri-update-check-btn" class="btn btn-secondary" style="background: var(--bg-hover); border: 1px solid var(--border-strong); padding: 10px 18px; border-radius: var(--radius-md); font-size: 13px; font-weight: 600; cursor: pointer; color: var(--text-primary); transition: all 0.2s; height: 38px; white-space: nowrap; flex-shrink: 0;">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>업데이트 확인
+            <div class="settings-update-actions">
+              <button type="button" id="tauri-update-check-btn" class="btn btn-secondary settings-update-btn">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>업데이트 확인
               </button>
-              <button type="button" id="tauri-update-install-btn" class="btn btn-secondary hidden" disabled style="background: var(--bg-hover); border: 1px solid var(--border-strong); padding: 10px 18px; border-radius: var(--radius-md); font-size: 13px; font-weight: 600; cursor: pointer; color: var(--text-primary); transition: all 0.2s; height: 38px; white-space: nowrap; flex-shrink: 0;">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>설치 후 재시작
+              <button type="button" id="tauri-update-install-btn" class="btn btn-secondary settings-update-btn hidden" disabled>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>설치 후 재시작
               </button>
-              <span id="tauri-update-status" style="font-size: 12.5px; color: var(--text-secondary); min-width: 0; overflow-wrap: break-word;"></span>
+              <span id="tauri-update-status" class="settings-update-status"></span>
             </div>
           </div>
         </div>
@@ -1701,37 +1716,46 @@
   </div>
 
 
-  <!-- Google Drive 스타일 업로드 팝업 -->
-  <div id="upload-popup" class="upload-popup hidden">
+  <!-- 업로드 큐 팝업 -->
+  <div id="upload-popup" class="upload-popup hidden" role="region" aria-labelledby="upload-popup-title">
     <div class="upload-popup-header">
       <span class="upload-popup-title" id="upload-popup-title" data-i18n="common:upload.inProgress">파일 업로드 중...</span>
       <div class="upload-popup-controls">
-        <button id="upload-popup-minimize" class="popup-control-btn" title="최소화">−</button>
-        <button id="upload-popup-close" class="popup-control-btn" title="닫기">&times;</button>
+        <button type="button" id="upload-popup-minimize" class="popup-control-btn" title="최소화" aria-label="Minimize" data-i18n-aria-label="common:legacy.ui.0684" aria-expanded="true">
+          <svg class="popup-icon-minimize" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          <svg class="popup-icon-expand" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>
+        </button>
+        <button type="button" id="upload-popup-close" class="popup-control-btn" title="닫기" aria-label="Close" data-i18n-aria-label="onboarding:close">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
     </div>
     <div class="upload-popup-body" id="upload-popup-body"></div>
   </div>
 
   <!-- 논문 미리보기(빠른 보기) 팝업 -->
-  <div id="doc-preview-overlay" class="doc-preview-overlay hidden">
+  <div id="doc-preview-overlay" class="doc-preview-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="doc-preview-title">
     <div class="doc-preview-card">
-      <button id="doc-preview-close" class="doc-preview-close" title="닫기">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      <button type="button" id="doc-preview-close" class="doc-preview-close" title="닫기" aria-label="닫기">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
       </button>
       <div class="doc-preview-hero">
         <img id="doc-preview-cover-img" class="doc-preview-cover-img" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="" />
-        <div class="doc-preview-gradient"></div>
-        <div class="doc-preview-hero-content">
-          <div class="doc-preview-title-row">
-            <div id="doc-preview-title" class="doc-preview-title"></div>
-            <div id="doc-preview-pages" class="doc-preview-pages-badge"></div>
-          </div>
-          <div id="doc-preview-tags" class="doc-preview-tags"></div>
-          <div id="doc-preview-meta" class="doc-preview-meta"></div>
+        <div class="doc-preview-cover-fallback" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>
         </div>
       </div>
-      <button id="doc-preview-open-btn" class="doc-preview-open-btn">열기</button>
+      <div class="doc-preview-body">
+        <div class="doc-preview-title-row">
+          <h3 id="doc-preview-title" class="doc-preview-title"></h3>
+          <div id="doc-preview-pages" class="doc-preview-pages-badge"></div>
+        </div>
+        <div id="doc-preview-tags" class="doc-preview-tags"></div>
+        <div class="doc-preview-footer">
+          <div id="doc-preview-meta" class="doc-preview-meta"></div>
+          <button type="button" id="doc-preview-open-btn" class="doc-preview-open-btn">열기</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1742,7 +1766,9 @@
         <button id="primer-regenerate-btn" class="close-btn primer-regenerate-btn" title="다시 생성하기">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/></svg>
         </button>
-        <button id="primer-close-btn" class="close-btn primer-close-btn" title="닫기">&times;</button>
+        <button id="primer-close-btn" class="close-btn primer-close-btn" title="닫기" aria-label="닫기">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
 
       <div id="primer-loading" class="primer-loading">
@@ -1751,17 +1777,14 @@
       </div>
 
       <div id="primer-error" class="primer-error hidden" role="alert">
-        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10.3 3.9-8 14a2 2 0 0 0 1.7 3h16a2 2 0 0 0 1.7-3l-8-14a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg>
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m10.3 3.9-8 14a2 2 0 0 0 1.7 3h16a2 2 0 0 0 1.7-3l-8-14a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg>
         <p>브리핑을 불러오지 못했습니다.</p>
       </div>
 
       <div id="primer-body" class="primer-body hidden">
         <div class="primer-header">
-          <div class="primer-header-badge">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1.3.5 2.6 1.5 3.5.8.8 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>
-          </div>
           <div class="primer-header-text">
-            <span id="primer-eyebrow" class="primer-eyebrow">읽기 전 브리핑</span>
+            <span id="primer-eyebrow" class="primer-eyebrow sr-only">읽기 전 브리핑</span>
             <h2 id="primer-title" class="primer-title"></h2>
           </div>
         </div>
@@ -1779,13 +1802,11 @@
           <div id="primer-adaptive-sections" class="primer-adaptive-sections hidden"></div>
           <div class="primer-tab-panel active" data-panel="overview">
             <div id="primer-hook-section" class="primer-hook-section hidden">
-              <span class="primer-hook-quote">&ldquo;</span>
               <p id="primer-hook-text" class="primer-hook-text"></p>
             </div>
 
             <div id="primer-questions-section" class="hidden">
               <div class="primer-label">
-                <span class="primer-label-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg></span>
                 <span>읽기 전에 스스로 답해보기</span>
               </div>
               <ol id="primer-questions" class="primer-list"></ol>
@@ -1793,7 +1814,6 @@
 
             <div id="primer-figure-section" class="hidden">
               <div class="primer-label">
-                <span class="primer-label-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg></span>
                 <span>핵심 그림 먼저 보기</span>
               </div>
               <img id="primer-figure-img" class="primer-figure-img" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="대표 Figure" />
@@ -1801,7 +1821,6 @@
 
             <div id="primer-checklist-section" class="hidden">
               <div class="primer-label">
-                <span class="primer-label-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg></span>
                 <span>읽으면서 확인할 것</span>
               </div>
               <ul id="primer-checklist" class="primer-checklist"></ul>
@@ -1811,7 +1830,6 @@
           <div class="primer-tab-panel" data-panel="lineage">
             <div id="primer-lineage-section" class="hidden">
               <div class="primer-label">
-                <span class="primer-label-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg></span>
                 <span>이 논문의 연구 계보</span>
               </div>
               <p id="primer-lineage-text" class="primer-lineage-text"></p>
@@ -1821,7 +1839,6 @@
           <div class="primer-tab-panel" data-panel="feynman">
             <div id="primer-feynman-section" class="hidden">
               <div class="primer-label">
-                <span class="primer-label-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 15s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/></svg></span>
                 <span>파인만 기법으로 쉽게 이해하기</span>
               </div>
               <p id="primer-feynman-text" class="primer-feynman-text"></p>
@@ -1831,7 +1848,6 @@
           <div class="primer-tab-panel" data-panel="experiment">
             <div id="primer-experiment-section" class="hidden">
               <div class="primer-label">
-                <span class="primer-label-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6l-6 10a2 2 0 0 0 2 3h14a2 2 0 0 0 2-3l-6-10V2"/><path d="M9 2h6"/></svg></span>
                 <span>가설 → 실험 → 결과 흐름</span>
               </div>
               <ol id="primer-experiment-flow" class="primer-experiment-flow"></ol>
@@ -1841,7 +1857,6 @@
           <div class="primer-tab-panel" data-panel="glossary">
             <div id="primer-glossary-section" class="hidden">
               <div class="primer-label">
-                <span class="primer-label-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
                 <span>이 논문이 새로 정의한 용어</span>
               </div>
               <div id="primer-glossary" class="primer-glossary"></div>
@@ -1851,7 +1866,6 @@
           <div class="primer-tab-panel" data-panel="graph">
             <div id="primer-graph-section" class="hidden">
               <div class="primer-label">
-                <span class="primer-label-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4"/><path d="M12 12H5v4"/><path d="M12 12h7v4"/></svg></span>
                 <span>이 논문과 연결된 논문</span>
               </div>
               <div id="primer-graph" class="primer-graph"></div>
@@ -1865,64 +1879,52 @@
         <button id="primer-continue-btn" class="btn btn-primary">읽으러 가기</button>
       </div>
     </div>
-  <!-- PDF 파서 설치 동의 및 진행 상황 모달 (이모지 대신 SVG 벡터 아이콘 적용) -->
-  <div id="pdf-parser-install-modal" class="modal-overlay hidden" tabindex="-1" style="z-index: 12000;">
-    <div class="modal-content" style="max-width: 520px; border-radius: var(--radius-lg); padding: 24px; background: var(--bg-surface); border: 1px solid var(--border-strong); color: var(--text-primary); box-shadow: 0 20px 40px rgba(0,0,0,0.3);">
-      <!-- 헤더 -->
-      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;">
-        <h3 style="font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-primary);">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-mid)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="7 10 12 15 17 10"/>
-            <line x1="12" y1="15" x2="12" y2="3"/>
-          </svg>
-          PDF 파서 패키지 추가 설치 안내
-        </h3>
-        <button type="button" id="pdf-parser-install-close-btn" class="modal-close" style="background: none; border: none; cursor: pointer; color: var(--text-muted); font-size: 20px;">&times;</button>
+  </div>
+
+  <!-- PDF 파서 설치 동의 및 진행 상황 모달 -->
+  <div id="pdf-parser-install-modal" class="modal-overlay parser-install-overlay hidden" tabindex="-1">
+    <div class="modal-content utility-modal-md parser-install-dialog">
+      <div class="modal-header">
+        <h2>PDF 파서 패키지 추가 설치 안내</h2>
+        <button type="button" id="pdf-parser-install-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
       </div>
 
-      <!-- 안내 및 장단점 본문 -->
-      <div id="pdf-parser-install-intro">
-        <div style="background: rgba(139, 92, 246, 0.08); border: 1px solid rgba(139, 92, 246, 0.2); border-radius: var(--radius-md); padding: 14px 16px; margin-bottom: 16px; font-size: 13px; line-height: 1.6;">
-          <p id="pdf-parser-install-target-text" style="margin: 0 0 8px 0; font-weight: 600; color: var(--text-primary);"></p>
-          <p id="pdf-parser-install-desc-text" style="margin: 0 0 8px 0; color: var(--text-secondary);"></p>
-          <div style="display: flex; gap: 12px; font-size: 12px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border);">
-            <div style="flex: 1;"><strong style="color: var(--accent-mid);">장점:</strong> <span id="pdf-parser-install-pros"></span></div>
-            <div style="flex: 1;"><strong style="color: var(--text-muted);">단점:</strong> <span id="pdf-parser-install-cons"></span></div>
+      <div class="utility-modal-body">
+        <!-- 안내 및 장단점 본문 -->
+        <div id="pdf-parser-install-intro">
+          <div class="parser-install-card">
+            <p id="pdf-parser-install-target-text" class="parser-install-target"></p>
+            <p id="pdf-parser-install-desc-text" class="parser-install-desc"></p>
+            <div class="parser-pros-cons">
+              <div class="parser-pros-cons-cell"><strong>장점:</strong> <span id="pdf-parser-install-pros"></span></div>
+              <div class="parser-pros-cons-cell"><strong>단점:</strong> <span id="pdf-parser-install-cons"></span></div>
+            </div>
+          </div>
+
+          <p class="parser-install-env-note">
+            <span>설치는 현재 백엔드가 사용하는 가상환경(<code>.venv</code>)에 진행되며, 기존 환경을 훼손하지 않습니다.</span>
+          </p>
+
+          <div class="utility-modal-actions">
+            <button type="button" id="pdf-parser-install-cancel-btn" class="btn btn-secondary">취소</button>
+            <button type="button" id="pdf-parser-install-confirm-btn" class="btn btn-primary">
+              가상환경에 설치 및 적용
+            </button>
           </div>
         </div>
 
-        <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 20px; line-height: 1.5; display: flex; align-items: flex-start; gap: 6px;">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; margin-top:2px;">
-            <circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>
-          </svg>
-          <span>설치는 현재 백엔드가 사용하는 가상환경(<code>.venv</code>)에 진행되며, 기존 환경을 훼손하지 않습니다.</span>
-        </div>
-
-        <div style="display: flex; justify-content: flex-end; gap: 10px;">
-          <button type="button" id="pdf-parser-install-cancel-btn" class="btn btn-secondary" style="padding: 8px 16px;">취소</button>
-          <button type="button" id="pdf-parser-install-confirm-btn" class="btn btn-primary" style="padding: 8px 18px; display: inline-flex; align-items: center; gap: 6px;">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-              <polyline points="7 10 12 15 17 10"/>
-              <line x1="12" y1="15" x2="12" y2="3"/>
-            </svg>
-            가상환경에 설치 및 적용
-          </button>
-        </div>
-      </div>
-
-      <!-- 진행 상황 (터미널 로그 스트리밍 & Progress Bar) -->
-      <div id="pdf-parser-install-progress-area" class="hidden">
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-          <span id="pdf-parser-install-status-text" style="font-size: 13px; font-weight: 500; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
-            <svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
-            패키지 다운로드 및 설치 중...
-          </span>
-        </div>
-        <pre id="pdf-parser-install-log" style="width: 100%; height: 160px; background: #1e1e2e; color: #a6adc8; border-radius: var(--radius-md); padding: 12px; font-family: var(--font-mono); font-size: 11.5px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; margin: 0 0 16px 0; border: 1px solid var(--border);"></pre>
-        <div style="display: flex; justify-content: flex-end;">
-          <button type="button" id="pdf-parser-install-done-btn" class="btn btn-primary hidden" style="padding: 8px 18px;">확인</button>
+        <!-- 진행 상황 (터미널 로그 스트리밍) -->
+        <div id="pdf-parser-install-progress-area" class="hidden">
+          <div class="parser-install-progress-head">
+            <span id="pdf-parser-install-status-text" class="parser-inline-status">
+              <svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+              패키지 다운로드 및 설치 중...
+            </span>
+          </div>
+          <pre id="pdf-parser-install-log" class="parser-log-output is-tall"></pre>
+          <div class="utility-modal-actions">
+            <button type="button" id="pdf-parser-install-done-btn" class="btn btn-primary hidden">확인</button>
+          </div>
         </div>
       </div>
     </div>

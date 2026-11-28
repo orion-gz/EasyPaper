@@ -38,11 +38,11 @@ function renderStatCard(type, count) {
   const definition = DOCUMENT_TYPES[type]
   return `
     <div class="document-home-stat-card">
-      <span class="document-home-stat-icon" aria-hidden="true">${icon(definition.icon, 18)}</span>
-      <span class="document-home-stat-copy">
-        <span>${documentTypeName(definition)}</span>
-        <strong>${count.toLocaleString('ko-KR')}</strong>
-      </span>
+      <div class="document-home-stat-top">
+        <span class="document-home-stat-label">${documentTypeName(definition)}</span>
+        <span class="document-home-stat-icon" aria-hidden="true">${icon(definition.icon, 14)}</span>
+      </div>
+      <strong>${count.toLocaleString('ko-KR')}</strong>
     </div>`
 }
 
@@ -105,7 +105,6 @@ export async function renderGeneralDocumentHomePage() {
   root.innerHTML = `
     <div class="document-home">
       <header class="document-home-hero">
-        <span class="document-home-hero-icon" aria-hidden="true">${icon('bookOpen', 22)}</span>
         <div>
           <h2>내 문서 한눈에 보기</h2>
           <p>최근 문서를 이어 읽고, 문서 종류별 자료를 빠르게 찾아보세요.</p>

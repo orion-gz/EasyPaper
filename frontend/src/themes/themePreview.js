@@ -46,7 +46,9 @@ export function renderThemePreview(host, { labels, t, mode, tab }) {
   workspace.append(top)
   if (tab === 'library') {
     const content = node('div', 'theme-sample-library')
-    content.append(node('h4', '', library), item('search', search, 'theme-sample-search'))
+    const head = node('div', 'theme-sample-library-head')
+    head.append(node('h4', '', library), item('plus', t('library:addAction'), 'theme-sample-add'))
+    content.append(head, item('search', search, 'theme-sample-search'))
     const filters = node('div', 'theme-sample-filters')
     filters.append(item('bookOpen', library, 'selected'), item('star', ''), item('grid', ''), item('list', ''))
     content.append(filters)
@@ -66,7 +68,7 @@ export function renderThemePreview(host, { labels, t, mode, tab }) {
       card.append(heading, node('small', 'theme-sample-meta', '2026.10.07 · 12p'), progress, actions)
       cards.append(card)
     }
-    content.append(cards, node('span', 'theme-sample-add', '+'))
+    content.append(cards)
     workspace.append(content)
   } else {
     const viewer = node('div', 'theme-sample-viewer')
