@@ -1,0 +1,26 @@
+import {test, expect} from '@playwright/test'
+import {gotoApp,mockBaseRoutes} from './helpers.js'
+for(const width of [390,1440]) test('library '+width,async({page})=>{
+await page.setViewportSize({width,height:900})
+const doc={id:'sample',filename:'paper.pdf',total_pages:5,created_at:'2026-08-01',metadata:{title:'Sample long paper title to review in the research library'},translated_pages:[]}
+await mockBaseRoutes(page,{documents:[doc]})
+await page.route('**/api/library/search*',r=>r.fulfill({json:{documents:[doc],total:1}}))
+await gotoApp(page)
+await page.locator('.sidebar-nav-item[data-page=library]').click()
+const card=page.locator('.doc-card[data-id=sample]')
+await expect(card).toBeVisible()
+console.log(width,'first result y', (await card.boundingBox()).y)
+await page.screenshot({path:'/tmp/lib-independent-'+width+'.png'})
+await expect(card.locator('.lib-card-progress')).toHaveCount(0)
+await card.locator('.doc-card-kebab-btn').click()
+await page.locator('.library-row-action-menu:visible .doc-edit-btn').click()
+await expect(card.locator('input')).toBeFocused()
+await card.locator('input').press('Escape')
+for(const view of ['compact','list','card'])await page.locator('.view-toggle-btn[data-view='+view+']').click()
+await page.locator('.lib-status-tab').nth(1).click()
+await expect(card).toBeVisible()
+await page.locator('#library-search-input').fill('sample')
+await expect(page.locator('#library-search-status')).toBeVisible()
+await page.locator('#library-search-clear-btn').click()
+await expect(card).toBeVisible()
+})

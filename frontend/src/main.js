@@ -9847,7 +9847,7 @@ function prepareDocItemHtml(doc) {
   `
 
   let progressHtml = ''
-  if (!isDone) {
+  if (!isDone && pct > 0) {
     const lastPage = Number.isInteger(doc.metadata?.last_page) ? doc.metadata.last_page : 0
     const totalPages = doc.total_pages || 0
     progressHtml = `
@@ -9987,7 +9987,7 @@ function wireDocItemEvents(container, doc, displayTitle) {
 
   const kebabBtn = container.querySelector('.doc-card-kebab-btn')
   const kebabMenu = container.querySelector('.doc-card-kebab-menu')
-  if (kebabBtn && kebabMenu && !container.classList.contains('doc-list-row')) {
+  if (kebabBtn && kebabMenu && container.classList.contains('minimal-doc-card')) {
     kebabBtn.addEventListener('click', (e) => {
       e.stopPropagation()
       const isHidden = kebabMenu.classList.contains('hidden')
@@ -10170,11 +10170,10 @@ function wireDocItemEvents(container, doc, displayTitle) {
   })
 }
 
-function documentTypeChipHtml(doc, includeMode = false) {
+function documentTypeChipHtml(doc) {
   const docMode = doc.document_mode || "research"
   const docType = doc.document_type || "research_paper"
-  const typeLabel = workspaceModeController.getTypeLabel(docMode, docType)
-  const label = includeMode ? `${docMode === "research" ? "연구" : "일반"} · ${typeLabel}` : typeLabel
+  const label = workspaceModeController.getTypeLabel(docMode, docType)
   if (docMode === 'general' && state.currentWorkspacePage === 'library') {
     return `<button type="button" class="document-type-chip ${docMode}" data-document-type-filter="${escapeHtml(docType)}" title="${escapeHtml(label)} 유형만 보기">${escapeHtml(label)}</button>`
   }
@@ -10293,9 +10292,6 @@ function createDocCard(doc) {
   const isFav = isFavoriteDoc(doc.id)
   const docMode = doc.document_mode || 'research'
 
-  // 카드 뷰는 리스트 뷰의 압축 진행률(d.progressHtml)과는 별도로, 전체 너비 바 +
-  // 퍼센트를 보여주는 새 레이아웃을 쓴다(리스트 뷰는 손대지 않는다 - createDocListRow는
-  // 편집 허용 범위 밖).
   let cardProgressHtml = ''
   if (d.isDone) {
     cardProgressHtml = `
@@ -10303,7 +10299,7 @@ function createDocCard(doc) {
         <span class="doc-meta-chip done">${icon('checkCircle', 11)}완료</span>
       </div>
     `
-  } else {
+  } else if (d.pct > 0) {
     cardProgressHtml = `
       <div class="lib-card-progress">
         <div class="lib-card-progress-bar-wrap"><div class="lib-card-progress-bar" style="width:${d.pct}%"></div></div>
@@ -10336,7 +10332,7 @@ function createDocCard(doc) {
         </div>
         <div class="lib-card-top-body">
           <div class="doc-card-title" title="${escapeHtml(doc.filename)}">${escapeHtml(d.displayTitle)}</div>
-          ${documentTypeChipHtml(doc, true)}
+          ${documentTypeChipHtml(doc)}
         </div>
       </div>
       ${d.tagsHtml}
@@ -10376,6 +10372,7 @@ function createDocCard(doc) {
 
 
   wireDocItemEvents(card, doc, d.displayTitle)
+  enhanceLibraryRow(card)
 
   const expandBtn = card.querySelector('.doc-card-expand-btn')
   if (expandBtn) {
@@ -11184,7 +11181,7 @@ function createDocListRow(doc) {
     ${d.compareCheckHtml}
     ${d.checkBtnHtml}
     <div class="doc-list-title" title="${escapeHtml(doc.filename)}">${escapeHtml(d.displayTitle)}</div>
-    ${documentTypeChipHtml(doc, true)}
+    ${documentTypeChipHtml(doc)}
     ${listTagsHtml}
     <div class="doc-card-meta">
       ${d.dateHtml}<span class="meta-dot"></span><span class="doc-meta-chip">${doc.total_pages || 0}p</span>

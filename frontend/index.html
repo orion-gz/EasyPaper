@@ -169,6 +169,16 @@
               <p class="library-header-subtitle" data-i18n="library:subtitle">Manage all saved papers in one place.</p>
             </div>
 
+            <!-- 라이브러리 전체 검색 (파일명/제목/카테고리 + 번역된 본문 텍스트) -->
+            <div id="library-search-box" class="library-search-box">
+              <svg class="library-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="text" id="library-search-input" class="library-search-input" placeholder="논문 제목, 파일명, 번역된 내용 검색..." aria-label="Search library" data-i18n-aria-label="library:searchAria" />
+              <button type="button" id="library-search-clear-btn" class="library-search-clear-btn hidden" title="검색 지우기" aria-label="검색 지우기">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+              </button>
+            </div>
+            <div id="library-search-status" class="library-search-status hidden" role="status" aria-live="polite"></div>
+
             <!-- 상태 필터 탭 + 비교하기/휴지통/추가 버튼 툴바 -->
             <div class="library-toolbar-row">
               <div id="library-status-tabs" class="lib-status-tabs" role="group" aria-label="Status filters" data-i18n-aria-label="library:statusFiltersAria"></div>
@@ -203,16 +213,6 @@
                 </div>
               </div>
             </div>
-
-            <!-- 라이브러리 전체 검색 (파일명/제목/카테고리 + 번역된 본문 텍스트) -->
-            <div id="library-search-box" class="library-search-box">
-              <svg class="library-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-              <input type="text" id="library-search-input" class="library-search-input" placeholder="논문 제목, 파일명, 번역된 내용 검색..." aria-label="Search library" data-i18n-aria-label="library:searchAria" />
-              <button type="button" id="library-search-clear-btn" class="library-search-clear-btn hidden" title="검색 지우기" aria-label="검색 지우기">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-              </button>
-            </div>
-            <div id="library-search-status" class="library-search-status hidden" role="status" aria-live="polite"></div>
 
             <!-- 카테고리 필터 + 보기 방식 전환 영역 -->
             <div id="library-filter-row" class="library-filter-row">
