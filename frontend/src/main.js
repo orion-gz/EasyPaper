@@ -33,7 +33,7 @@ import { installProximitySpotlight, bindSlidingIndicator, enableAutoAnimate, wit
 
 initUiStyleSync(document)
 installProximitySpotlight(document)
-import { isDocumentRuntime, installDocumentRuntime, notifyWorkspace } from './documentWorkspaceRuntime.js'
+import { isDocumentRuntime, installDocumentRuntime, notifyWorkspace, syncParentAppearance } from './documentWorkspaceRuntime.js'
 import { suspendPDFRendering, resumePDFRendering, renderPDFThumbnail, getPDFPageText, getPDFPageWidth, isActivelyScrolling, waitForScrollSettled } from './pdfViewer.js'
 import { translationFeedback } from './translationFeedback.js'
 import './style.css'
@@ -3517,8 +3517,15 @@ async function checkAuthentication() {
     void readingOutbox?.flush()
     await syncLanguageSettingsFromServer()
     loginScreen.classList.remove('active')
-    globalLogoutBtn.classList.remove('hidden')
-    globalSettingsBtn.classList.remove('hidden')
+    if (isDocumentRuntime) {
+      globalLogoutBtn.classList.add('hidden')
+      globalSettingsBtn.classList.add('hidden')
+      $('global-theme-toggle')?.classList.add('hidden')
+      await syncParentAppearance()
+    } else {
+      globalLogoutBtn.classList.remove('hidden')
+      globalSettingsBtn.classList.remove('hidden')
+    }
     if (!isDocumentRuntime) {
       await workspaceModeController.initialize()
       lastWorkspaceMode = workspaceModeController.getMode()
@@ -11246,7 +11253,9 @@ if (docPreviewOpenBtn) {
 let primerResolve = null
 
 function hidePrimerModal(result) {
+  const wasGate = primerCurrentMode === 'gate'
   closeOverlayModal(primerModal)
+  if (wasGate) notifyWorkspace('gate-modal', { open: false })
   if (primerResolve) {
     const resolve = primerResolve
     primerResolve = null
@@ -11529,6 +11538,8 @@ function _loadPrimerInto(doc, mode, dataPromise) {
 async function showPrimerModal(doc, { mode = 'gate' } = {}) {
   primerCurrentDoc = doc
   primerCurrentMode = mode
+  if (isDocumentRuntime) await syncParentAppearance()
+  if (mode === 'gate') notifyWorkspace('gate-modal', { open: true })
   return new Promise((resolve) => {
     primerResolve = resolve
     openOverlayModal(primerModal)

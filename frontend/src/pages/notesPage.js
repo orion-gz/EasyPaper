@@ -366,11 +366,10 @@ function primerHasAnyContent(data) {
   )
 }
 
-function renderPrimerSection(labelIcon, labelText, innerHtml) {
+function renderPrimerSection(_labelIcon, labelText, innerHtml) {
   return `
     <div class="notes-primer-section">
       <div class="primer-label">
-        <span class="primer-label-icon">${icon(labelIcon, 13)}</span>
         <span>${labelText}</span>
       </div>
       ${innerHtml}
@@ -399,7 +398,6 @@ function renderSummaryTabContent(docId) {
   if (data.hook) {
     parts.push(`
       <div class="primer-hook-section">
-        <span class="primer-hook-quote">&ldquo;</span>
         <p class="primer-hook-text">${formatTranslationHtml(data.hook)}</p>
       </div>
     `)

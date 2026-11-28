@@ -46,7 +46,7 @@ function renderItems(section) {
 
 export function renderAdaptiveBriefingHtml(data, labels = {}) {
   const headline = data.headline
-    ? `<div class="primer-hook-section"><span class="primer-hook-quote">&ldquo;</span><p class="primer-hook-text">${escape(data.headline)}</p></div>`
+    ? `<div class="primer-hook-section"><p class="primer-hook-text">${escape(data.headline)}</p></div>`
     : ''
   const sections = data.sections.map(section => `
     <section class="primer-adaptive-section" data-kind="${escape(section.kind || 'prose')}">
