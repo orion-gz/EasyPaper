@@ -304,24 +304,28 @@
           <!-- Research Graph (논문 + LLM 추출 개념/메모/Figure 노드, 인용/카테고리/유사개념 엣지) -->
           <section id="page-graph" class="workspace-page">
             <div id="library-graph-section">
-              <div style="display: flex; gap: 8px; margin-bottom: 12px;">
+              <div class="rg-view-tabs">
                 <button id="library-graph-view-toggle-graph" class="library-tab-btn active" data-view="graph">그래프</button>
                 <button id="library-graph-view-toggle-heatmap" class="library-tab-btn" data-view="heatmap">히트맵</button>
               </div>
-              <div id="library-graph-pending-banner" class="hidden" style="margin-bottom: 12px; padding: 10px 14px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 10px; font-size: 13px; color: var(--text-secondary);">
+              <div id="library-graph-pending-banner" class="rg-pending-banner hidden">
                 일부 논문의 그래프 데이터를 준비 중입니다. 잠시 후 자동으로 갱신됩니다...
               </div>
               <div id="library-graph-view">
-                <div style="margin-bottom: 12px; padding: 12px 14px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 10px;">
-                  <button id="library-recommendations-btn" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border-strong);background:var(--bg-primary);color:var(--text-primary);font-size:12px;cursor:pointer">다음에 읽을 논문 추천받기</button>
-                  <div id="library-recommendations-list" style="margin-top:10px"></div>
+                <div class="rg-toolbar">
+                  <div class="rg-search-wrap">
+                    <input id="library-graph-search-input" class="rg-search-input" type="text" placeholder="논문/개념/메모/질문 검색" />
+                  </div>
+                  <div class="rg-toolbar-right">
+                    <button id="library-recommendations-btn" class="rg-recommend-btn" type="button">다음에 읽을 논문 추천받기</button>
+                  </div>
                 </div>
-                <input id="library-graph-search-input" type="text" placeholder="논문/개념/메모/질문 검색" style="width: 100%; margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg-elevated); color: var(--text-primary); font-size: 13px;" />
-                <div id="library-graph-row" style="display: flex; align-items: stretch;">
-                  <div id="library-graph-canvas" style="flex: 1 1 auto; min-width: 0; height: 600px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 12px;"></div>
-                  <div id="library-graph-resizer" class="chat-resizer" style="border-radius: 3px;" role="separator" tabindex="0" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="720" aria-valuenow="260" aria-label="Resize graph details panel" data-i18n-aria-label="viewer:a11y.graphResizer"></div>
-                  <div id="library-graph-detail-panel" style="flex: 0 0 auto; width: 260px; max-width: 70%; overflow-y: auto; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 12px; padding: 16px; font-size: 13px; color: var(--text-secondary);">
-                    <p>노드를 클릭하면 상세 정보가 여기에 표시됩니다.</p>
+                <div id="library-recommendations-list"></div>
+                <div id="library-graph-row" class="rg-initial-row">
+                  <div id="library-graph-canvas" class="rg-initial-canvas"></div>
+                  <div id="library-graph-resizer" class="chat-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="720" aria-valuenow="260" aria-label="Resize graph details panel" data-i18n-aria-label="viewer:a11y.graphResizer"></div>
+                  <div id="library-graph-detail-panel" class="rg-detail-panel rg-initial-detail">
+                    <p class="rg-detail-empty">노드를 클릭하면 상세 정보가 여기에 표시됩니다.</p>
                   </div>
                 </div>
               </div>

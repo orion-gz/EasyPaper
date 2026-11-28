@@ -29,7 +29,7 @@ function renderReadingAnalyticsSummaryCard(analyticsSummary) {
   const emaMinPerPage = Math.round((profile.ema_seconds_per_page || 600.0) / 60)
 
   return `
-    <div class="rh-card" style="margin-top: 16px;">
+    <div class="rh-card">
       <div class="rh-card-head">
         <span class="rh-card-title">${icon('activity', 15)} Reading Analytics Summary</span>
         <span class="reading-depth-badge depth-reading">Score Engine Active</span>
@@ -773,12 +773,11 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
       <div class="rh-stat-grid" id="rh-stat-grid">
         ${initialCards.map(c => `
           <div class="rh-stat-card">
-            <div class="rh-stat-icon" style="--rh-stat-color:${c.color}">${icon(c.icon, 17)}</div>
-            <div class="rh-stat-body">
+            <div class="rh-stat-top">
               <div class="rh-stat-label">${escapeHtml(c.label)}</div>
-              <div class="rh-stat-value">${c.value}</div>
-              <div>${c.sub}</div>
             </div>
+            <div class="rh-stat-value">${c.value}</div>
+            <div class="rh-stat-sub">${c.sub}</div>
           </div>
         `).join('')}
       </div>
@@ -862,20 +861,14 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
 
           <div class="rh-callout-row">
             <div class="rh-callout">
-              <div class="rh-callout-icon" style="--rh-callout-color:var(--rh-c4)">${icon('award', 16)}</div>
-              <div class="rh-callout-body">
-                <div class="rh-callout-label">가장 활발했던 날</div>
-                <div class="rh-callout-value">${bestDayScore ? `${bestDayScore}pt` : '&mdash;'}</div>
-                <div class="rh-callout-sub">${bestDayKey ? `${formatShortDate(bestDayKey)}${bestDayDetail ? ' (' + escapeHtml(bestDayDetail) + ')' : ''}` : '아직 활동 없음'}</div>
-              </div>
+              <div class="rh-callout-label">${icon('award', 13)}<span>가장 활발했던 날</span></div>
+              <div class="rh-callout-value">${bestDayScore ? `${bestDayScore}pt` : '&mdash;'}</div>
+              <div class="rh-callout-sub">${bestDayKey ? `${formatShortDate(bestDayKey)}${bestDayDetail ? ' (' + escapeHtml(bestDayDetail) + ')' : ''}` : '아직 활동 없음'}</div>
             </div>
             <div class="rh-callout">
-              <div class="rh-callout-icon" style="--rh-callout-color:var(--success)">${icon('checkCircle', 16)}</div>
-              <div class="rh-callout-body">
-                <div class="rh-callout-label">최장 연속 기록</div>
-                <div class="rh-callout-value">${t('dashboard:daysCount', { count: streaks.longest })}</div>
-                <div class="rh-callout-sub">${streaks.longestStart ? `${formatShortDate(streaks.longestStart)} &ndash; ${formatShortDate(streaks.longestEnd)}` : '아직 활동 없음'}</div>
-              </div>
+              <div class="rh-callout-label">${icon('checkCircle', 13)}<span>최장 연속 기록</span></div>
+              <div class="rh-callout-value">${t('dashboard:daysCount', { count: streaks.longest })}</div>
+              <div class="rh-callout-sub">${streaks.longestStart ? `${formatShortDate(streaks.longestStart)} &ndash; ${formatShortDate(streaks.longestEnd)}` : '아직 활동 없음'}</div>
             </div>
           </div>
         </div>
@@ -898,12 +891,11 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
     const cards = getStatCards(period)
     gridEl.innerHTML = cards.map(c => `
       <div class="rh-stat-card">
-        <div class="rh-stat-icon" style="--rh-stat-color:${c.color}">${icon(c.icon, 17)}</div>
-        <div class="rh-stat-body">
+        <div class="rh-stat-top">
           <div class="rh-stat-label">${escapeHtml(c.label)}</div>
-          <div class="rh-stat-value">${c.value}</div>
-          <div>${c.sub}</div>
         </div>
+        <div class="rh-stat-value">${c.value}</div>
+        <div class="rh-stat-sub">${c.sub}</div>
       </div>
     `).join('')
   }

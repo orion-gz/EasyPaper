@@ -55,10 +55,23 @@
 
 .dash-stat-top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+}
+
+.dash-stat-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  transition: color 160ms ease;
+}
+
+.dash-stat-card:hover .dash-stat-icon {
+  color: var(--text-secondary);
 }
 
 .dash-stat-label {
@@ -856,18 +869,29 @@ body.light-theme .dash-stat-delta.is-up {
 
 .dash-analytics-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border-strong);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
 }
 
 .dash-analytics-metric {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 14px;
+  padding: 14px 16px;
   background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border: 0;
+  border-radius: 0;
+  min-width: 0;
+}
+
+@media (max-width: 860px) {
+  .dash-analytics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .dash-analytics-metric-label {

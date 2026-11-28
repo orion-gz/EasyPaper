@@ -8929,38 +8929,54 @@ function ensureGraphLayout() {
   enableAutoAnimate(libraryHeatmapList)
   enableAutoAnimate(libraryRecommendationsList)
 
-  // 기존 추천 박스(안내 문구용 테두리 박스)를 해체하고, 그 안의 버튼/목록
-  // (id 보유, 리스너가 이미 달려 있음)만 새 툴바로 옮긴다.
+  // 기존 추천 박스(안내 문구용 테두리 박스) 또는 정적 툴바 슬롯을 재사용/정리한다.
   const recoWrapEl = libraryRecommendationsBtn ? libraryRecommendationsBtn.parentElement : null
 
-  // 검색창 자리에 툴바를 만들고 검색창을 그 안으로 옮긴다.
-  const toolbar = document.createElement('div')
-  toolbar.className = 'rg-toolbar'
-  libraryGraphSearchInput.parentElement.insertBefore(toolbar, libraryGraphSearchInput)
+  // 이미 정적 마크업에 .rg-toolbar가 있으면 중첩 생성하지 않고 그대로 업그레이드한다.
+  const existingToolbar = libraryGraphSearchInput.closest('.rg-toolbar')
+  const toolbar = existingToolbar || document.createElement('div')
+  if (!existingToolbar) {
+    toolbar.className = 'rg-toolbar'
+    libraryGraphSearchInput.parentElement.insertBefore(toolbar, libraryGraphSearchInput)
+  }
   libraryGraphSearchInput.removeAttribute('style')
   libraryGraphSearchInput.classList.add('rg-search-input')
-  const searchWrap = document.createElement('div')
-  searchWrap.className = 'rg-search-wrap'
+
+  const existingSearchWrap = libraryGraphSearchInput.closest('.rg-search-wrap')
+  const searchWrap = existingSearchWrap || document.createElement('div')
+  if (!existingSearchWrap) {
+    searchWrap.className = 'rg-search-wrap'
+    toolbar.appendChild(searchWrap)
+  }
   searchWrap.innerHTML = icon('search', 15)
   searchWrap.appendChild(libraryGraphSearchInput)
-  toolbar.appendChild(searchWrap)
+
+  const existingToolbarRight = toolbar.querySelector('.rg-toolbar-right')
+  const toolbarRight = existingToolbarRight || document.createElement('div')
+  if (!existingToolbarRight) {
+    toolbarRight.className = 'rg-toolbar-right'
+  }
 
   const typeSelect = document.createElement('select')
   typeSelect.id = 'rg-filter-type'
   typeSelect.className = 'rg-filter-select'
   typeSelect.innerHTML = `<option value="all">모든 타입</option>` +
     Object.entries(GRAPH_NODE_TYPE_META).map(([t, m]) => `<option value="${t}">${escapeHtml(m.label)}</option>`).join('')
-  toolbar.appendChild(typeSelect)
 
   const tagSelect = document.createElement('select')
   tagSelect.id = 'rg-filter-tag'
   tagSelect.className = 'rg-filter-select'
   tagSelect.innerHTML = `<option value="all">모든 태그</option>`
-  toolbar.appendChild(tagSelect)
 
-  const toolbarRight = document.createElement('div')
-  toolbarRight.className = 'rg-toolbar-right'
-  toolbar.appendChild(toolbarRight)
+  if (existingToolbarRight) {
+    toolbar.insertBefore(typeSelect, existingToolbarRight)
+    toolbar.insertBefore(tagSelect, existingToolbarRight)
+  } else {
+    toolbar.appendChild(typeSelect)
+    toolbar.appendChild(tagSelect)
+    toolbar.appendChild(toolbarRight)
+  }
+
   if (libraryRecommendationsBtn) {
     libraryRecommendationsBtn.removeAttribute('style')
     libraryRecommendationsBtn.className = 'rg-recommend-btn'
@@ -8987,7 +9003,7 @@ function ensureGraphLayout() {
     recoPanel.appendChild(libraryRecommendationsList)
   }
   toolbar.insertAdjacentElement('afterend', recoPanel)
-  if (recoWrapEl && recoWrapEl.parentElement) recoWrapEl.remove()
+  if (recoWrapEl && recoWrapEl !== toolbarRight && recoWrapEl.parentElement) recoWrapEl.remove()
 
   typeSelect.addEventListener('change', applyGraphFilters)
   tagSelect.addEventListener('change', applyGraphFilters)
@@ -9065,7 +9081,7 @@ function renderGraphDetailHeader(nodeData, titleOverride) {
   const meta = GRAPH_NODE_TYPE_META[nodeData.type] || { label: '노드', color: 'var(--text-tertiary)', icon: 'fileText' }
   return `
     <div class="rg-detail-header">
-      <div class="rg-detail-icon" style="background:color-mix(in srgb, ${meta.color} 16%, transparent); color:${meta.color}">${icon(meta.icon, 20)}</div>
+      <div class="rg-detail-icon" style="color:${meta.color}">${icon(meta.icon, 16)}</div>
       <div class="rg-detail-header-text">
         <h4 class="rg-detail-title">${escapeHtml(titleOverride || nodeData.label || '')}</h4>
         <span class="rg-detail-type-badge" style="color:${meta.color}">${escapeHtml(meta.label)}</span>

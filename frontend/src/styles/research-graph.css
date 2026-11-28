@@ -13,6 +13,7 @@
   align-items: center;
   gap: 2px;
   padding: 3px;
+  margin-bottom: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-elevated);
@@ -33,9 +34,10 @@
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 .rg-view-tabs .library-tab-btn:hover { color: var(--text-primary); }
-.rg-view-tabs .library-tab-btn.active {
+.rg-view-tabs .library-tab-btn.active,
+body.light-theme .rg-view-tabs .library-tab-btn.active {
   background: var(--bg-surface);
-  color: var(--text-primary);
+  color: var(--text-primary) !important;
 }
 
 /* ── 검색 + 필터 툴바 ── */
@@ -305,13 +307,11 @@
 .rg-detail-empty-state svg { opacity: 0.5; }
 .rg-detail-empty-state p { margin: 0; font-size: 12.5px; max-width: 20ch; line-height: 1.5; }
 
-.rg-detail-header { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.rg-detail-header { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
 .rg-detail-icon {
   flex-shrink: 0;
-  width: 38px;
-  height: 38px;
-  border-radius: var(--radius-md);
-  display: flex;
+  padding-top: 2px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
 }
@@ -461,21 +461,64 @@
 .rg-related-type-tag { flex-shrink: 0; font-size: 10px; font-weight: 650; }
 .rg-related-more { margin: 6px 0 0; font-size: 11.5px; color: var(--text-tertiary); }
 
-.rg-activity-stats { display: flex; gap: 8px; }
+.rg-activity-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border-strong);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
 .rg-activity-stat {
-  flex: 1;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px;
-  padding: 10px 6px;
+  padding: 9px 10px;
   background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border: 0;
+  border-radius: 0;
   color: var(--text-tertiary);
+  min-width: 0;
 }
 .rg-activity-stat-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 700; color: var(--text-primary); }
 .rg-activity-stat-label { font-size: 10.5px; font-weight: 600; color: var(--text-tertiary); }
+
+.rg-pending-banner {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.rg-initial-row {
+  display: flex;
+  align-items: stretch;
+  min-height: 0;
+}
+.rg-initial-canvas {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 600px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+.rg-initial-detail {
+  flex: 0 0 auto;
+  width: 260px;
+  max-width: 70%;
+  overflow-y: auto;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
 
 .rg-detail-question-btn {
   display: inline-flex;

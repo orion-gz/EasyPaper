@@ -6493,15 +6493,15 @@ body.light-theme .floating-memo.color-red .floating-memo-render {
   color: var(--text-primary);
   background: var(--bg-hover);
 }
-.library-tab-btn.active {
+.library-tab-btn:not(.rg-view-tabs .library-tab-btn).active {
   color: #fff !important;
   background: var(--control-accent);
 }
-body.light-theme .library-tab-btn.active {
+body.light-theme .library-tab-btn:not(.rg-view-tabs .library-tab-btn).active {
   color: #fff !important;
 }
 
-/* ── 지식 그래프 대시보드 (Knowledge Graph Dashboard) ── */
+/* ── 지식 그래프 대시보드 (Knowledge Graph Dashboard — 1px 헤어라인 원장) ── */
 .kg-dashboard {
   display: flex;
   flex-direction: column;
@@ -6510,49 +6510,50 @@ body.light-theme .library-tab-btn.active {
 
 .kg-stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--surface-hairline);
 }
 
 .kg-stat-card {
   position: relative;
-  padding: 16px 12px 14px;
+  padding: 14px 15px;
   background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  text-align: center;
+  border: 0;
+  border-radius: 0;
+  box-shadow: 1px 0 0 var(--border-strong), 0 1px 0 var(--border-strong);
+  text-align: left;
   overflow: hidden;
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
+  transition: background-color 150ms ease;
 }
 .kg-stat-card:hover {
-  transform: translateY(-1px);
-  border-color: color-mix(in srgb, var(--control-accent) 36%, var(--border-strong));
+  background: var(--bg-hover);
 }
 .kg-stat-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  margin-bottom: 8px;
-  border-radius: 8px;
-  background: var(--control-accent-soft);
-  color: var(--control-accent-text);
+  margin-bottom: 6px;
+  color: var(--text-tertiary);
 }
 .kg-stat-value {
   font-family: var(--font-mono);
-  font-size: 22px;
-  font-weight: 700;
+  font-size: 21px;
+  font-weight: 680;
   line-height: 1.1;
+  letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
 }
 .kg-stat-label {
-  margin-top: 5px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-tertiary);
-  letter-spacing: 0.02em;
+  margin-top: 4px;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--text-secondary);
 }
 
 .kg-section {
@@ -6567,24 +6568,24 @@ body.light-theme .library-tab-btn.active {
   gap: 6px;
   margin: 0 0 12px;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 650;
   color: var(--text-primary);
 }
-.kg-section-title svg { color: var(--control-accent-text); flex-shrink: 0; }
+.kg-section-title svg { color: var(--text-tertiary); flex-shrink: 0; }
 
-.kg-insight-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.kg-insight-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .kg-insight-item {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 8px 10px;
-  background: var(--control-accent-soft);
-  border-radius: var(--radius-sm);
+  gap: 9px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--border);
   font-size: 12.5px;
   color: var(--text-secondary);
-  line-height: 1.5;
+  line-height: 1.55;
 }
-.kg-insight-item svg { flex-shrink: 0; margin-top: 2px; color: var(--control-accent-text); }
+.kg-insight-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.kg-insight-item svg { flex-shrink: 0; margin-top: 2px; color: var(--text-tertiary); }
 
 /* ── Research Graph · 개념 히트맵 (논문 x 개념 2D 매트릭스, seaborn류) ──
    셀 색 진하기는 서버가 LLM으로 채점한 0.0~1.0 관련도 점수를 accent 색

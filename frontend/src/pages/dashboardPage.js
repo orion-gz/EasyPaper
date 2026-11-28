@@ -90,22 +90,22 @@ function truncateLabel(s, n) {
 
 // ── 통계 카드 ──────────────────────────────────────────────────────────
 const STAT_DEFS = [
-  { key: 'total_papers', label: '논문', weekly: (c7) => c7?.uploadedPapers || 0 },
-  { key: 'read_papers', label: '읽은 논문', weekly: (c7) => c7?.papersRead || 0 },
-  { key: 'read_pages', label: '읽은 페이지 수', weekly: (c7, wp) => wp || 0 },
+  { key: 'total_papers', label: '논문', iconName: 'bookOpen', weekly: (c7) => c7?.uploadedPapers || 0 },
+  { key: 'read_papers', label: '읽은 논문', iconName: 'checkCircle', weekly: (c7) => c7?.papersRead || 0 },
+  { key: 'read_pages', label: '읽은 페이지 수', iconName: 'fileText', weekly: (c7, wp) => wp || 0 },
   // 개념은 생성 시각이 저장되지 않아 "이번 주 신규 개념 수"를 계산할 근거가
   // 없다 - 지어내지 않고 주간 델타 자체를 생략한다.
-  { key: 'total_concepts', label: '개념', weekly: null },
-  { key: 'total_questions', label: '질문', weekly: (c7) => c7?.questions || 0 },
-  { key: 'total_notes', label: '메모', weekly: (c7) => c7?.notes || 0 },
+  { key: 'total_concepts', label: '개념', iconName: 'layers', weekly: null },
+  { key: 'total_questions', label: '질문', iconName: 'messageCircle', weekly: (c7) => c7?.questions || 0 },
+  { key: 'total_notes', label: '메모', iconName: 'edit3', weekly: (c7) => c7?.notes || 0 },
 ]
 
 const GENERAL_STAT_DEFS = [
-  { key: 'total_papers', label: '문서', weekly: (c7) => c7?.uploadedPapers || 0 },
-  { key: 'read_papers', label: '읽은 문서', weekly: (c7) => c7?.papersRead || 0 },
-  { key: 'read_pages', label: '읽은 페이지 수', weekly: (c7, wp) => wp || 0 },
-  { key: 'total_questions', label: '질문', weekly: (c7) => c7?.questions || 0 },
-  { key: 'total_notes', label: '메모', weekly: (c7) => c7?.notes || 0 },
+  { key: 'total_papers', label: '문서', iconName: 'bookOpen', weekly: (c7) => c7?.uploadedPapers || 0 },
+  { key: 'read_papers', label: '읽은 문서', iconName: 'checkCircle', weekly: (c7) => c7?.papersRead || 0 },
+  { key: 'read_pages', label: '읽은 페이지 수', iconName: 'fileText', weekly: (c7, wp) => wp || 0 },
+  { key: 'total_questions', label: '질문', iconName: 'messageCircle', weekly: (c7) => c7?.questions || 0 },
+  { key: 'total_notes', label: '메모', iconName: 'edit3', weekly: (c7) => c7?.notes || 0 },
 ]
 
 function renderStatCard(def, value, curr7, weeklyPagesRead) {
@@ -120,6 +120,7 @@ function renderStatCard(def, value, curr7, weeklyPagesRead) {
     <div class="dash-stat-card">
       <div class="dash-stat-top">
         <div class="dash-stat-label">${escapeHtml(def.label)}</div>
+        ${def.iconName ? `<span class="dash-stat-icon" aria-hidden="true">${icon(def.iconName, 14)}</span>` : ''}
       </div>
       <div class="dash-stat-value">${formatNumber(value)}</div>
       ${deltaHtml}
