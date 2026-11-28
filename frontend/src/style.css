@@ -141,17 +141,32 @@ button, input, select, textarea {
 }
 
 /* ============================================================
-   업로드 화면
+   로그인 & 업로드 화면
    ============================================================ */
-.upload-bg {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
+#login-screen {
   background: var(--bg-base);
+  overflow-y: auto;
 }
 
-/* 미니멀 리디자인 - 떠다니는 장식용 그라데이션 오브 제거 */
-.orb { display: none; }
+#login-screen::before {
+  content: "";
+  position: fixed;
+  inset: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  pointer-events: none;
+  z-index: 0;
+}
+
+body.desktop-window #login-screen::before {
+  top: calc(48px / var(--desktop-ui-scale, 1) + 8px);
+}
+
+@media (max-width: 640px) {
+  #login-screen::before {
+    display: none;
+  }
+}
 
 .upload-container {
   position: relative;
@@ -160,97 +175,188 @@ button, input, select, textarea {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 100%;
-  padding: 40px 20px;
-  gap: 28px;
+  min-height: 100%;
+  padding: 76px 20px 36px;
+  gap: 24px;
 }
 
 .logo {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 12px;
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: -0.04em;
+  gap: 10px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
   font-family: var(--font-body);
 }
-.logo-icon { display: inline-flex; color: var(--text-primary); }
-.logo-text { color: var(--text-primary); }
+.logo-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--control-accent);
+  flex-shrink: 0;
+}
+.logo-icon svg {
+  width: 22px;
+  height: 22px;
+}
+.logo-text {
+  color: var(--text-primary);
+}
 
 .upload-title {
   text-align: center;
-  font-size: clamp(24px, 3.6vw, 34px);
-  font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: -0.03em;
+  font-size: clamp(22px, 3vw, 28px);
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
   color: var(--text-primary);
   font-family: var(--font-body);
-}
-
-#login-screen .upload-bg {
-  display: none;
 }
 
 .login-card {
   width: 100%;
-  max-width: 390px;
-  border: 1px solid var(--border-strong);
+  max-width: 412px;
+  border: 1px solid color-mix(in srgb, var(--border-control, #8592a3) 34%, var(--border-strong));
   border-radius: var(--radius-lg);
-  background: var(--bg-elevated);
+  background: var(--bg-panel);
+  box-shadow: var(--surface-hairline, 0 0 0 transparent), var(--shadow-md);
+  overflow: hidden;
 }
+
+.login-card-header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 28px 28px 22px;
+  border-bottom: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--bg-elevated) 48%, var(--bg-panel));
+}
+
+.login-card-header .upload-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  text-align: left;
+  width: 100%;
+}
+
+.login-heading-main {
+  font-family: var(--font-reading, var(--font-body));
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.32;
+  letter-spacing: -0.022em;
+  color: var(--text-primary);
+}
+
+.login-heading-sub {
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  color: var(--text-secondary);
+}
+
 .login-form {
   display: flex;
   flex-direction: column;
-  padding: 28px 26px;
-  gap: 16px;
+  padding: 24px 28px 28px;
+  gap: 18px;
   width: 100%;
+  background: var(--bg-panel);
 }
+
 .login-field {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
+
 .login-field label {
   font-size: 12.5px;
-  color: var(--text-secondary);
+  line-height: 1.35;
+  color: var(--text-primary);
   font-weight: 600;
   text-align: left;
   width: 100%;
 }
+
 .login-field input {
   width: 100%;
-  padding: 10px 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
+  height: 40px;
+  padding: 0 12px;
+  background: var(--bg-base);
+  border: 1px solid color-mix(in srgb, var(--border-control, #8592a3) 40%, var(--border-strong));
   border-radius: var(--radius-md);
   color: var(--text-primary);
   outline: none;
   font-size: 13.5px;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
+
+.login-field input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.login-field input:hover {
+  border-color: color-mix(in srgb, var(--text-primary) 26%, var(--border-strong));
+}
+
 .login-field input:focus {
   border-color: var(--control-accent);
+  box-shadow: 0 0 0 3px var(--control-accent-soft);
 }
+
 .login-remember {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
+  min-height: 24px;
   font-size: 12.5px;
+  line-height: 1.4;
   color: var(--text-secondary);
   cursor: pointer;
+  user-select: none;
 }
+
 .login-remember input {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  margin: 0;
   accent-color: var(--control-accent);
   cursor: pointer;
 }
+
 .login-submit-btn {
   width: 100%;
+  height: 40px;
+  padding: 0 18px;
   justify-content: center;
-  margin-top: 6px;
+  margin-top: 2px;
+  color: var(--on-accent, #ffffff);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.login-submit-btn:active {
+  transform: none;
+}
+
+@media (max-width: 480px) {
+  .login-card-header {
+    padding: 22px 20px 18px;
+  }
+  .login-form {
+    padding: 20px;
+  }
 }
 
 .gradient-text {
@@ -2507,36 +2613,81 @@ body.light-theme .doc-preview-overlay {
   color: var(--accent-mid) !important;
 }
 
-/* ── 글로벌 테마 토글 버튼 ── */
+/* ── 글로벌 테마 토글 및 로그인 언어 선택 바 ── */
 .global-theme-toggle {
   position: fixed;
   top: 24px;
   right: 24px;
   z-index: 150;
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
 }
 
 .login-language-selector {
   position: fixed;
   top: 24px;
-  right: 78px;
+  right: 68px;
+  height: 36px;
   z-index: 150;
   display: flex;
   align-items: center;
   gap: 8px;
   color: var(--text-secondary);
   font-size: 12px;
+  font-weight: 500;
   white-space: nowrap;
 }
 
 .login-language-selector .form-select {
   width: auto;
   min-width: 104px;
-  padding: 11px 36px 11px 12px;
-  background-position: right 12px center;
-  box-shadow: var(--shadow-md);
+  height: 36px;
+  padding: 0 32px 0 12px;
+  background-position: right 10px center;
+  box-shadow: var(--shadow-sm);
+}
+
+.login-language-selector .custom-select-picker {
+  width: auto;
+  height: 36px;
+}
+
+.login-language-selector .provider-picker-btn.picker-full {
+  width: auto;
+  min-width: 108px;
+  height: 36px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  border: 1px solid color-mix(in srgb, var(--border-control, #8592a3) 34%, var(--border-strong));
+  box-shadow: var(--surface-hairline, 0 0 0 transparent), var(--shadow-sm);
+}
+
+body.desktop-window .global-theme-toggle,
+body.desktop-window .login-language-selector {
+  top: calc(48px / var(--desktop-ui-scale, 1) + 14px);
+}
+
+body.has-tab-workspace:not(:has(#login-screen.active)) .global-theme-toggle {
+  display: none !important;
+}
+
+#compare-screen.active ~ .global-theme-toggle,
+body:has(#compare-screen.active):not(.has-tab-workspace) .global-theme-toggle {
+  top: 6px;
+  right: 16px;
+  gap: 6px;
+}
+
+body.desktop-window:has(#compare-screen.active):not(.has-tab-workspace) .global-theme-toggle {
+  top: calc(48px / var(--desktop-ui-scale, 1) + 6px);
+}
+
+body:not(.has-tab-workspace) #compare-screen.active .compare-topbar {
+  padding-right: 144px;
 }
 
 @media (max-width: 480px) {
@@ -2547,7 +2698,12 @@ body.light-theme .doc-preview-overlay {
 
   .login-language-selector {
     top: 16px;
-    right: 70px;
+    right: 60px;
+  }
+
+  body.desktop-window .global-theme-toggle,
+  body.desktop-window .login-language-selector {
+    top: calc(48px / var(--desktop-ui-scale, 1) + 10px);
   }
 }
 
@@ -2557,24 +2713,27 @@ body.light-theme .doc-preview-overlay {
   box-shadow: 0 0 0 3px var(--control-accent-soft) !important;
 }
 .global-theme-toggle button {
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  border: 1px solid color-mix(in srgb, var(--border-control, #8592a3) 34%, var(--border-strong));
   color: var(--text-secondary);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--shadow-md);
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: var(--surface-hairline, 0 0 0 transparent), var(--shadow-sm);
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .global-theme-toggle button:hover {
   color: var(--text-primary);
-  border-color: var(--accent-mid);
-  transform: scale(1.05);
-  box-shadow: var(--shadow-glow);
+  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--control-accent) 45%, var(--border-strong));
+}
+.global-theme-toggle button:focus-visible {
+  outline: 2px solid var(--control-accent);
+  outline-offset: 2px;
 }
 
 /* ── PDF 텍스트 하이라이트 & 밑줄 스타일 ── */
@@ -3805,80 +3964,51 @@ body.light-theme .chat-send-btn:hover:not(:disabled) {
   .chat-input-expand-btn,
   .chat-send-btn,
   .chat-starter-chip,
+  .suggested-question-chip,
   .chat-quote-close-btn {
     transition: none;
   }
   .chat-input-footer .provider-picker-panel {
     animation: none !important;
   }
-  .typing-indicator span {
-    animation: none;
-    opacity: 0.7;
-  }
 }
 
-/* Typing Indicator Style */
-.typing-indicator {
-  display: flex;
-  gap: 5px;
+/* Calm Inline Chat Status Indicator (single loader across Viewer / Compare / Drawer) */
+.typing-container {
+  display: inline-flex;
   align-items: center;
-  padding: 6px 10px;
-}
-.typing-indicator span {
-  width: 7px;
-  height: 7px;
-  background-color: var(--text-secondary);
-  border-radius: 50%;
-  animation: typing 1s infinite alternate;
-}
-.typing-indicator span:nth-child(2) {
-  animation-delay: 0.2s;
-}
-.typing-indicator span:nth-child(3) {
-  animation-delay: 0.4s;
-}
-@keyframes typing {
-  from { opacity: 0.3; transform: translateY(0); }
-  to { opacity: 1; transform: translateY(-5px); }
+  gap: 8px;
+  padding: 4px 0;
 }
 
-/* AI Chat Loading Progress Bar */
-.chat-loading-progress {
-  width: 100%;
-  height: 2px;
-  background: rgba(255, 255, 255, 0.05);
-  position: relative;
-  overflow: hidden;
-  display: none;
+.typing-spinner {
+  width: 13px;
+  height: 13px;
   flex-shrink: 0;
+  color: var(--control-accent);
+  animation: typingSpinnerRotate 0.9s linear infinite;
 }
-body.light-theme .chat-loading-progress {
-  background: rgba(0, 0, 0, 0.05);
+
+.typing-text {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
 }
+
+@keyframes typingSpinnerRotate {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .typing-spinner {
+    animation: none;
+  }
+}
+
+/* AI Chat Loading Progress Bar (kept hidden so chat never runs two loaders simultaneously) */
+.chat-loading-progress,
 .chat-loading-progress.active {
-  display: block;
-}
-.chat-loading-progress-bar {
-  width: 40%;
-  height: 100%;
-  background: var(--control-accent);
-  position: absolute;
-  top: 0;
-  left: 0;
-  border-radius: 1px;
-  animation: chatLoadingScan 1.2s infinite ease-in-out;
-  box-shadow: none;
-}
-@keyframes chatLoadingScan {
-  0% {
-    left: -40%;
-  }
-  50% {
-    left: 60%;
-  }
-  100% {
-    left: 140%;
-  }
+  display: none;
 }
 
 /* Selection Tooltip Style */
@@ -3942,36 +4072,46 @@ body.light-theme .chat-loading-progress {
   transform: scale(0.92);
 }
 
-/* 추천 질문 칩 - 어시스턴트 답변 아래에 붙는 후속 질문 제안 */
+/* 추천 질문 칩 - 어시스턴트 답변 아래에 붙는 후속 질문 제안 (.chat-starter-chip과 직사각형 프롬프트 행으로 통일) */
 .suggested-questions {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 10px;
+  width: 100%;
   max-width: 100%;
 }
 .suggested-question-chip {
-  display: block;
-  max-width: 100%;
-  padding: 7px 12px;
-  background: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 11px;
+  background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   color: var(--text-secondary);
-  font-size: 12px;
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 500;
   line-height: 1.4;
   text-align: left;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 .suggested-question-chip:hover {
-  background: var(--accent-soft, rgba(74, 135, 181, 0.12));
-  border-color: var(--accent-mid);
+  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--control-accent) 45%, var(--border-strong));
   color: var(--text-primary);
 }
-.suggested-question-chip:active {
-  transform: scale(0.98);
+.suggested-question-chip:focus-visible {
+  outline: 2px solid var(--control-accent);
+  outline-offset: 2px;
 }
 
 /* ── 수식 렌더링 스타일 ───────────────────────────── */

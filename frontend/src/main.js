@@ -1345,12 +1345,18 @@ function showCompareScreen() {
   viewerScreen.classList.remove('active')
   closeChatDrawer()
   if (compareScreen) compareScreen.classList.add('active')
-  // 라이브러리 화면과 동일하게 글로벌 테마/로그아웃/설정 버튼을 표시한다
-  // (비교 화면 자체에는 별도의 테마 버튼이 없음)
+  // 탭 워크스페이스 활성 시에는 사이드바/미니멀 셸이 테마·설정·로그아웃 버튼을 제공하므로
+  // 플로팅 글로벌 버튼 묶음을 숨기고, 단독(비-워크스페이스) 비교 화면에서만 표시한다.
   const globalToggle = $('global-theme-toggle')
-  if (globalToggle) globalToggle.classList.remove('hidden')
-  globalLogoutBtn.classList.remove('hidden')
-  globalSettingsBtn.classList.remove('hidden')
+  if (tabWorkspace || document.body.classList.contains('has-tab-workspace')) {
+    if (globalToggle) globalToggle.classList.add('hidden')
+    globalLogoutBtn.classList.add('hidden')
+    globalSettingsBtn.classList.add('hidden')
+  } else {
+    if (globalToggle) globalToggle.classList.remove('hidden')
+    globalLogoutBtn.classList.remove('hidden')
+    globalSettingsBtn.classList.remove('hidden')
+  }
 }
 
 function resetState() {
@@ -7078,7 +7084,9 @@ function renderCompareChatMessage(role, content, isHtml = false) {
 
   if (content) appendCompareActionButtons(msgEl, role, content)
 
-  compareChatMessages?.querySelector('[data-compare-starter]')?.remove()
+  if (compareChatMessages?.querySelector('[data-compare-starter]')) {
+    withoutAutoAnimate(compareChatMessages, () => compareChatMessages.querySelector('[data-compare-starter]')?.remove())
+  }
   compareChatMessages.appendChild(msgEl)
   compareChatMessages.scrollTop = compareChatMessages.scrollHeight
   return msgEl
@@ -7114,21 +7122,30 @@ function appendCompareActionButtons(msgEl, role, content) {
   msgEl.appendChild(actionsEl)
 }
 
+function createChatTypingBubble() {
+  const bubbleEl = document.createElement('div')
+  bubbleEl.className = 'message-bubble'
+  const label = escapeHtml(t('common:legacy.ui.1046') || 'AI is preparing a response')
+  bubbleEl.innerHTML = `<div class="typing-container" role="status" aria-live="polite"><svg class="typing-spinner" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span class="typing-text" data-i18n="common:legacy.ui.1046">${label}</span></div>`
+  return bubbleEl
+}
+
 function appendCompareTypingIndicator() {
   const msgEl = document.createElement('div')
   msgEl.className = 'chat-message assistant temp-typing'
-  const bubbleEl = document.createElement('div')
-  bubbleEl.className = 'message-bubble'
-  bubbleEl.innerHTML = `<div class="typing-container" style="display: flex; align-items: center; gap: 8px;"><span class="typing-text" style="font-size: 12px; color: var(--text-secondary);">AI가 답변을 준비하고 있습니다</span><div class="typing-indicator" style="display: flex; gap: 3px; align-items: center;"><span></span><span></span><span></span></div></div>`
-  msgEl.appendChild(bubbleEl)
-  compareChatMessages?.querySelector('[data-compare-starter]')?.remove()
+  msgEl.appendChild(createChatTypingBubble())
+  if (compareChatMessages?.querySelector('[data-compare-starter]')) {
+    withoutAutoAnimate(compareChatMessages, () => compareChatMessages.querySelector('[data-compare-starter]')?.remove())
+  }
   compareChatMessages.appendChild(msgEl)
   compareChatMessages.scrollTop = compareChatMessages.scrollHeight
   return msgEl
 }
 
 function removeCompareTypingIndicator() {
-  compareChatMessages.querySelectorAll('.temp-typing').forEach(el => el.remove())
+  withoutAutoAnimate(compareChatMessages, () => {
+    compareChatMessages?.querySelectorAll('.temp-typing').forEach(el => el.remove())
+  })
 }
 
 function setPromptSubmitBtnState(btn, isGenerating) {
@@ -7356,7 +7373,9 @@ if (compareBackBtn) {
 let chatDrawerState = { docId: null, doc: null, history: [], activeStream: null, currentText: '' }
 
 function renderChatDrawerMessage(role, content, isHtml = false, showActions = true) {
-  chatDrawerMessages?.querySelector('[data-drawer-starter]')?.remove()
+  if (chatDrawerMessages?.querySelector('[data-drawer-starter]')) {
+    withoutAutoAnimate(chatDrawerMessages, () => chatDrawerMessages.querySelector('[data-drawer-starter]')?.remove())
+  }
   const msgEl = document.createElement('div')
   msgEl.className = `chat-message ${role}`
 
@@ -7427,17 +7446,19 @@ function appendChatDrawerActionButtons(msgEl, role, content) {
 function appendChatDrawerTypingIndicator() {
   const msgEl = document.createElement('div')
   msgEl.className = 'chat-message assistant temp-typing'
-  const bubbleEl = document.createElement('div')
-  bubbleEl.className = 'message-bubble'
-  bubbleEl.innerHTML = `<div class="typing-container" style="display: flex; align-items: center; gap: 8px;"><span class="typing-text" style="font-size: 12px; color: var(--text-secondary);">AI가 답변을 준비하고 있습니다</span><div class="typing-indicator" style="display: flex; gap: 3px; align-items: center;"><span></span><span></span><span></span></div></div>`
-  msgEl.appendChild(bubbleEl)
+  msgEl.appendChild(createChatTypingBubble())
+  if (chatDrawerMessages?.querySelector('[data-drawer-starter]')) {
+    withoutAutoAnimate(chatDrawerMessages, () => chatDrawerMessages.querySelector('[data-drawer-starter]')?.remove())
+  }
   chatDrawerMessages.appendChild(msgEl)
   chatDrawerMessages.scrollTop = chatDrawerMessages.scrollHeight
   return msgEl
 }
 
 function removeChatDrawerTypingIndicator() {
-  chatDrawerMessages.querySelectorAll('.temp-typing').forEach(el => el.remove())
+  withoutAutoAnimate(chatDrawerMessages, () => {
+    chatDrawerMessages?.querySelectorAll('.temp-typing').forEach(el => el.remove())
+  })
 }
 
 function updateChatDrawerSendBtnIcon(isGenerating) {
@@ -17412,7 +17433,8 @@ async function renderSuggestedQuestions(msgEl) {
     if (!questions.length) return
     // 응답을 기다리는 사이 사용자가 이미 다음 질문을 보냈다면(이 메시지가 더
     // 이상 마지막 어시스턴트 메시지가 아니라면) 뒤늦게 붙이지 않는다.
-    if (!msgEl.isConnected || msgEl !== chatMessages.lastElementChild) return
+    const lastRealMessage = [...chatMessages.querySelectorAll('.chat-message:not(.temp-typing)')].at(-1)
+    if (!msgEl.isConnected || msgEl !== lastRealMessage) return
 
     renderSuggestedQuestionChips(msgEl, questions)
     saveSuggestedQuestionsCache(state.sessionId, questions)
@@ -17422,7 +17444,9 @@ async function renderSuggestedQuestions(msgEl) {
 }
 
 function appendChatMessage(role, content, isHtml = false, quotedMemoContext = null) {
-  chatMessages?.querySelector('[data-chat-starter]')?.remove()
+  if (chatMessages?.querySelector('[data-chat-starter]')) {
+    withoutAutoAnimate(chatMessages, () => chatMessages.querySelector('[data-chat-starter]')?.remove())
+  }
   const msgEl = document.createElement('div')
   msgEl.className = `chat-message ${role}`
 
@@ -17453,26 +17477,20 @@ function appendChatMessage(role, content, isHtml = false, quotedMemoContext = nu
 function appendTypingIndicator() {
   const msgEl = document.createElement('div')
   msgEl.className = 'chat-message assistant temp-typing'
-
-  const bubbleEl = document.createElement('div')
-  bubbleEl.className = 'message-bubble'
-  bubbleEl.innerHTML = `<div class="typing-container" style="display: flex; align-items: center; gap: 8px;"><span class="typing-text" style="font-size: 12px; color: var(--text-secondary);">AI가 답변을 준비하고 있습니다</span><div class="typing-indicator" style="display: flex; gap: 3px; align-items: center;"><span></span><span></span><span></span></div></div>`
-
-  msgEl.appendChild(bubbleEl)
+  msgEl.appendChild(createChatTypingBubble())
+  if (chatMessages?.querySelector('[data-chat-starter]')) {
+    withoutAutoAnimate(chatMessages, () => chatMessages.querySelector('[data-chat-starter]')?.remove())
+  }
   chatMessages.appendChild(msgEl)
   chatMessages.scrollTop = chatMessages.scrollHeight
-
-  const loadingProgress = $('chat-loading-progress')
-  if (loadingProgress) {
-    loadingProgress.classList.add('active')
-  }
-
   return msgEl
 }
 
 function removeTypingIndicator() {
-  const indicators = chatMessages.querySelectorAll('.temp-typing')
-  indicators.forEach(el => el.remove())
+  withoutAutoAnimate(chatMessages, () => {
+    const indicators = chatMessages.querySelectorAll('.temp-typing')
+    indicators.forEach(el => el.remove())
+  })
 
   const loadingProgress = $('chat-loading-progress')
   if (loadingProgress) {
