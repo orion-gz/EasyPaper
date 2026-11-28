@@ -19,7 +19,7 @@
   "location": "Where would you like to translate?",
   "local": "Set up an engine here",
   "localHelp": "Translate on the EasyPaper host. CLI and API providers process text on their own servers.",
-  "localPrep": "Choose an engine or configure a provider account during setup.",
+  "localPrep": "Choose an engine next. Have your provider sign-in ready if using a CLI.",
   "remote": "Connect a model server",
   "remoteHelp": "Keep documents here and send text to the model server for translation.",
   "remotePrep": "Have an Ollama or vLLM server address and its API key, if required.",

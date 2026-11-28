@@ -19,7 +19,7 @@
   "location": "어디에서 번역할까요?",
   "local": "이 컴퓨터에 엔진 설치",
   "localHelp": "EasyPaper 호스트에서 번역해요. CLI나 API를 선택하면 해당 서비스가 번역해요.",
-  "localPrep": "사용할 엔진이나 서비스 계정을 다음 단계에서 설정하세요.",
+  "localPrep": "다음 단계에서 엔진을 선택하세요. CLI를 쓰려면 서비스 계정을 준비하세요.",
   "remote": "모델 서버에 연결",
   "remoteHelp": "문서는 여기에 두고 번역할 텍스트를 모델 서버로 보내요.",
   "remotePrep": "Ollama 또는 vLLM 서버 주소와 필요한 경우 API 키를 준비하세요.",
