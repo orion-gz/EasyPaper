@@ -974,3 +974,8 @@ body.light-theme .dash-stat-delta.is-up {
   background: var(--control-accent);
   transition: width 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
+
+.dash-entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-block: 16px; }
+.dash-entry h2 { margin: 0; font-size: 1.35rem; overflow-wrap: anywhere; }
+.dash-entry span { color: var(--text-secondary); }
+.dash-entry a { text-decoration: none; }

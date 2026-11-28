@@ -7355,5 +7355,20 @@
   },
   "onboarding:close": {
     "description": "Accessible label for the close button on the first-run onboarding dialog."
+  },
+  "dashboard:firstPaper": {
+    "description": "Empty research home heading"
+  },
+  "dashboard:addPdf": {
+    "description": "Open the PDF picker"
+  },
+  "dashboard:entryPage": {
+    "description": "Last saved page on research home"
+  },
+  "dashboard:resumePaper": {
+    "description": "Resume reading from saved position"
+  },
+  "dashboard:openPaper": {
+    "description": "Open a paper from research home"
   }
 }
