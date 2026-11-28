@@ -1718,24 +1718,28 @@
   </div>
 
   <!-- 논문 미리보기(빠른 보기) 팝업 -->
-  <div id="doc-preview-overlay" class="doc-preview-overlay hidden">
+  <div id="doc-preview-overlay" class="doc-preview-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="doc-preview-title">
     <div class="doc-preview-card">
-      <button id="doc-preview-close" class="doc-preview-close" title="닫기">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      <button type="button" id="doc-preview-close" class="doc-preview-close" title="닫기" aria-label="닫기">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
       </button>
       <div class="doc-preview-hero">
         <img id="doc-preview-cover-img" class="doc-preview-cover-img" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="" />
-        <div class="doc-preview-gradient"></div>
-        <div class="doc-preview-hero-content">
-          <div class="doc-preview-title-row">
-            <div id="doc-preview-title" class="doc-preview-title"></div>
-            <div id="doc-preview-pages" class="doc-preview-pages-badge"></div>
-          </div>
-          <div id="doc-preview-tags" class="doc-preview-tags"></div>
-          <div id="doc-preview-meta" class="doc-preview-meta"></div>
+        <div class="doc-preview-cover-fallback" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>
         </div>
       </div>
-      <button id="doc-preview-open-btn" class="doc-preview-open-btn">열기</button>
+      <div class="doc-preview-body">
+        <div class="doc-preview-title-row">
+          <h3 id="doc-preview-title" class="doc-preview-title"></h3>
+          <div id="doc-preview-pages" class="doc-preview-pages-badge"></div>
+        </div>
+        <div id="doc-preview-tags" class="doc-preview-tags"></div>
+        <div class="doc-preview-footer">
+          <div id="doc-preview-meta" class="doc-preview-meta"></div>
+          <button type="button" id="doc-preview-open-btn" class="doc-preview-open-btn">열기</button>
+        </div>
+      </div>
     </div>
   </div>
 

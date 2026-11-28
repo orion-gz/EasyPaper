@@ -11186,14 +11186,13 @@ function showDocPreview(doc) {
   const displayTitle = (doc.metadata && doc.metadata.title) ? doc.metadata.title : doc.filename
   docPreviewTitle.textContent = displayTitle
 
-  // 표지 이미지 생성 실패(손상된 PDF 등) 시 깨진 이미지 아이콘 대신 중립 그라디언트로
-  // 자연스럽게 대체한다 (카테고리 색을 쓰지 않아 다른 곳과 톤이 일관됨).
+  // 표지 이미지 생성 실패(손상된 PDF 등) 시 깨진 이미지 아이콘 대신 정돈된 문서 아이콘 플레이스홀더를 표시한다.
   const hero = docPreviewCoverImg.closest('.doc-preview-hero')
   docPreviewCoverImg.classList.remove('hidden')
-  if (hero) hero.style.background = ''
+  hero?.classList.remove('is-fallback')
   docPreviewCoverImg.onerror = () => {
     docPreviewCoverImg.classList.add('hidden')
-    if (hero) hero.style.background = 'linear-gradient(160deg, var(--bg-elevated), var(--bg-card))'
+    hero?.classList.add('is-fallback')
   }
   docPreviewCoverImg.src = `/api/library/${doc.id}/cover`
   docPreviewPages.textContent = `${doc.total_pages || 1}p`
