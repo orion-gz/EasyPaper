@@ -37,5 +37,13 @@
   "code.label": "코드",
   "code.copy": "코드 복사",
   "code.copied": "복사됨",
-  "code.failed": "복사 실패 — 재시도"
+  "code.failed": "복사 실패 — 재시도",
+  "readerScope.page": "현재 페이지 · {{page}}쪽",
+  "readerScope.section": "현재 절 · {{page}}",
+  "readerScope.quote": "선택한 문장",
+  "readerScope.image": "선택한 이미지",
+  "readerPrompt.page": "이 페이지의 핵심 내용을 설명해줘.",
+  "readerPrompt.section": "이 절의 핵심 내용을 설명해줘.",
+  "readerPrompt.quote": "이 문장을 설명해줘.",
+  "readerPrompt.image": "이 이미지를 설명해줘."
 }

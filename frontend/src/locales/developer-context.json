@@ -7355,5 +7355,29 @@
   },
   "onboarding:close": {
     "description": "Accessible label for the close button on the first-run onboarding dialog."
+  },
+  "chat:readerScope.page": {
+    "description": "Context label above the reader chat input when asking about the page."
+  },
+  "chat:readerPrompt.page": {
+    "description": "Suggested first question about the page in reader chat."
+  },
+  "chat:readerScope.section": {
+    "description": "Context label above the reader chat input when asking about the section."
+  },
+  "chat:readerPrompt.section": {
+    "description": "Suggested first question about the section in reader chat."
+  },
+  "chat:readerScope.quote": {
+    "description": "Context label above the reader chat input when asking about the quote."
+  },
+  "chat:readerPrompt.quote": {
+    "description": "Suggested first question about the quote in reader chat."
+  },
+  "chat:readerScope.image": {
+    "description": "Context label above the reader chat input when asking about the image."
+  },
+  "chat:readerPrompt.image": {
+    "description": "Suggested first question about the image in reader chat."
   }
 }
