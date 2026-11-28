@@ -2776,14 +2776,17 @@ body.light-theme .pdf-annotation-underline {
   background: none;
   border: none;
   color: var(--text-secondary);
-  font-size: 24px;
+  font-size: 20px;
   cursor: pointer;
-  padding: 4px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  flex-shrink: 0;
   border-radius: var(--radius-sm);
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .close-btn:hover {
@@ -8946,6 +8949,519 @@ body.light-theme .chat-drawer {
 
 #setting-prompt-template {
   box-sizing: border-box;
+}
+
+/* ── Settings Inner Sections, Parser Modal & Utility Modals Craft (Task 4) ── */
+.modal-header-icon {
+  vertical-align: -3px;
+  margin-right: 6px;
+  color: var(--text-secondary);
+}
+.modal-header-icon.is-success {
+  color: var(--success);
+}
+.utility-modal-sm {
+  max-width: 440px;
+}
+.utility-modal-md {
+  max-width: 520px;
+}
+.utility-modal-body {
+  padding: 20px 24px 22px;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+.utility-modal-changelog {
+  margin-bottom: 16px;
+}
+.utility-modal-lead {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+.utility-modal-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0 12px;
+}
+.utility-modal-status {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.utility-modal-spinner {
+  width: 20px;
+  height: 20px;
+  border-width: 2px;
+}
+.utility-modal-empty {
+  padding: 20px 0;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.utility-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.settings-system-form {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 24px;
+  margin-bottom: 10px;
+}
+.settings-block-heading {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.settings-subblock-heading {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.settings-divider-block {
+  border-top: 1px solid var(--border);
+  padding-top: 15px;
+  margin-top: 15px;
+}
+.settings-subcard {
+  margin-top: 15px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+.settings-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.settings-input:focus {
+  border-color: var(--control-accent);
+  box-shadow: var(--focus-ring-minimal);
+}
+.settings-inline-field-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-inline-field-row .settings-input {
+  flex: 1;
+  min-width: 0;
+}
+.settings-inline-submit-btn {
+  height: 38px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.settings-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.settings-progress-head #pull-pct-text {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.settings-solid-progress {
+  width: 0%;
+  height: 100%;
+  background: var(--control-accent);
+  transition: width 0.2s ease;
+}
+.settings-inline-link {
+  color: var(--control-accent-text, var(--control-accent));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.settings-help-note {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+/* Cache Management 3-Row Ledger */
+.settings-cache-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+.settings-cache-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.settings-cache-row:last-child {
+  border-bottom: 0;
+}
+.settings-cache-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settings-cache-title {
+  font-size: 12.8px;
+  font-weight: 560;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+.settings-cache-meta {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.settings-cache-clear-btn {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--error) 36%, var(--border-strong)) !important;
+  background: transparent !important;
+  color: var(--danger-text, var(--error)) !important;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.settings-cache-clear-btn:hover {
+  background: color-mix(in srgb, var(--error) 10%, transparent) !important;
+  border-color: var(--error) !important;
+}
+
+/* PDF Parser Info Card & Install Modal */
+.parser-install-overlay {
+  z-index: 12000;
+}
+.parser-info-card,
+.parser-install-card {
+  margin-top: 10px;
+  padding: 13px 15px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+.parser-install-card {
+  margin-top: 0;
+  margin-bottom: 14px;
+  background: var(--bg-elevated);
+}
+.parser-info-title,
+.parser-install-target {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.parser-info-desc,
+.parser-install-desc {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.parser-pros-cons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border-strong);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  font-size: 12px;
+}
+.parser-pros-cons-cell {
+  padding: 9px 11px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.parser-install-card .parser-pros-cons-cell {
+  background: var(--bg-surface);
+}
+.parser-pros-cons-cell strong {
+  color: var(--text-primary);
+  font-weight: 650;
+  margin-right: 4px;
+}
+.parser-info-actions {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: flex-end;
+}
+.parser-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+}
+.parser-action-btn.is-danger {
+  color: var(--danger-text, var(--error)) !important;
+  border-color: color-mix(in srgb, var(--error) 36%, var(--border-strong)) !important;
+  background: transparent !important;
+}
+.parser-action-btn.is-danger:hover {
+  background: color-mix(in srgb, var(--error) 10%, transparent) !important;
+  border-color: var(--error) !important;
+}
+.parser-install-env-note {
+  margin: 0 0 18px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.parser-inline-progress {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.parser-install-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.parser-inline-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.parser-install-progress-head .parser-inline-status {
+  margin-bottom: 0;
+}
+.parser-status-msg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.parser-status-msg.is-success {
+  color: var(--success);
+}
+.parser-status-msg.is-error {
+  color: var(--danger-text, var(--error));
+}
+.parser-log-output {
+  width: 100%;
+  height: 140px;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  box-sizing: border-box;
+}
+.parser-log-output.is-tall {
+  height: 168px;
+  margin-bottom: 16px;
+}
+
+/* Settings Callouts, Repo Card & Update Sections (Single-Layer — No Nested Card-in-Card) */
+.settings-callout {
+  padding: 10px 13px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.settings-callout strong {
+  color: var(--text-primary);
+}
+.settings-callout-danger {
+  border-color: color-mix(in srgb, var(--error) 34%, var(--border-strong));
+  background: color-mix(in srgb, var(--error) 6%, var(--bg-surface));
+  color: var(--text-primary);
+}
+/* Flatten inner callouts & repo card when already wrapped by .settings-action-card */
+.settings-action-card .settings-callout,
+.settings-action-card .settings-callout-danger {
+  padding: 0 0 12px;
+  margin-bottom: 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+.settings-repo-card {
+  padding: 14px 16px;
+  margin-top: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+.settings-action-card .settings-repo-card {
+  padding: 6px 0 0;
+  margin-top: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.settings-repo-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  color: var(--text-primary);
+}
+.settings-repo-head svg {
+  flex-shrink: 0;
+}
+.settings-repo-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settings-repo-copy strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.settings-repo-copy span {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+.settings-repo-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-repo-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  font-size: 12px;
+  text-decoration: none;
+}
+.settings-update-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.settings-update-interval {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.settings-compact-select {
+  width: auto !important;
+  min-width: 112px;
+}
+.current-version-label {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.current-version-label.is-static {
+  cursor: default;
+  text-decoration: none;
+}
+#system-update-changelog-box,
+#tauri-update-notes-box {
+  margin-bottom: 12px;
+}
+#tauri-update-notes {
+  max-height: 240px;
+  overflow-y: auto;
+}
+.settings-update-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-update-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.settings-update-status {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 560px) {
+  .parser-pros-cons {
+    grid-template-columns: 1fr;
+  }
+  .settings-cache-row {
+    flex-wrap: wrap;
+  }
 }
 
 #system-update-run-btn:not(:disabled),

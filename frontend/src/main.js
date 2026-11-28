@@ -712,7 +712,7 @@ function initializeSettingsInformationArchitecture() {
     }
   }
 
-  $('clear-cache-btn')?.closest('.form-group')?.classList.add('settings-action-card', 'settings-action-card-danger')
+  $('clear-cache-btn')?.closest('.form-group')?.classList.add('settings-action-card')
   $('system-update-section')?.classList.add('settings-action-card')
   $('tauri-update-section')?.classList.add('settings-action-card')
   $('setting-skip-login-checkbox')?.closest('.form-group')?.classList.add('settings-action-card', 'settings-action-card-danger')
@@ -4895,7 +4895,7 @@ function openPdfParserInstallModal(parser) {
   if (inlineLogElem) inlineLogElem.textContent = ''
   if (doneBtn) doneBtn.classList.add('hidden')
 
-  const initialMsg = `<svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> 백엔드 가상환경에 [${parser.name}] 설치 진행 중...`
+  const initialMsg = `<svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span>백엔드 가상환경에 [${parser.name}] 설치 진행 중...</span>`
   if (statusText) statusText.innerHTML = initialMsg
   if (inlineStatusText) inlineStatusText.innerHTML = initialMsg
 
@@ -4914,7 +4914,7 @@ function openPdfParserInstallModal(parser) {
       }
     },
     async (successMsg) => {
-      const succMsg = `<span style="color: var(--accent-mid); font-weight:600;">✓ [${parser.name}] 설치가 성공적으로 완료되었습니다!</span>`
+      const succMsg = `<span class="parser-status-msg is-success"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>[${parser.name}] 설치가 성공적으로 완료되었습니다!</span></span>`
       if (statusText) statusText.innerHTML = succMsg
       if (inlineStatusText) inlineStatusText.innerHTML = succMsg
       if (doneBtn) doneBtn.classList.remove('hidden')
@@ -4928,7 +4928,7 @@ function openPdfParserInstallModal(parser) {
       if (!restarting) await refreshSystemSettings()
     },
     (err) => {
-      const errMsg = `<span style="color: var(--danger, #ef4444); font-weight:600;">✕ 설치 중 오류 발생: ${escapeHtml(err.message)}</span>`
+      const errMsg = `<span class="parser-status-msg is-error"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><span>설치 중 오류 발생: ${escapeHtml(err.message)}</span></span>`
       if (statusText) statusText.innerHTML = errMsg
       if (inlineStatusText) inlineStatusText.innerHTML = errMsg
       if (doneBtn) doneBtn.classList.remove('hidden')
