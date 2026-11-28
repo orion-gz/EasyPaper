@@ -12313,6 +12313,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
       pageInput.max = doc.total_units || doc.total_pages
       pageInput.value = 1
       state.currentPage = 1
+      updateReaderChatContext()
       showViewer()
       hideOutlineSidebar()
       notifyWorkspace('load-progress', { stage: 'rendering', percent: 70 })
@@ -17562,6 +17563,7 @@ async function sendChatMessage({ verifyEvidence = false } = {}) {
     // 실제 이미지 데이터는 DB에 저장되지 않으므로, 새로고침 후에도 복원할 수
     // 있도록 로컬 스토리지에 별도 보관하고 메시지에는 참조 ID만 남긴다.
     const quoteId = `qimg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    if (Number.isInteger(state.quotedImagePage) && state.quotedImagePage > 0) contextPageForThisTurn = state.quotedImagePage
     saveChatQuoteImage(state.sessionId, quoteId, state.quotedImage)
     const fullPayload = `[인용된 이미지 (Page ${state.quotedImagePage})|${quoteId}]\n\n질문:\n${text}`
     imageForThisTurn = state.quotedImage.replace(/^data:image\/\w+;base64,/, '')
