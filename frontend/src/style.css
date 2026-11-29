@@ -8954,7 +8954,8 @@ body.light-theme .chat-drawer {
 }
 .settings-dialog .toggle-switch-group > .toggle-switch,
 .settings-dialog .toggle-switch-group > .settings-subsection-label,
-.settings-dialog .toggle-switch-group > .focus-settings {
+.settings-dialog .toggle-switch-group > .focus-settings,
+.settings-dialog .toggle-switch-group > .settings-row {
   grid-column: 1 / -1;
 }
 .settings-dialog .toggle-switch-group > .toggle-switch,
@@ -8973,13 +8974,21 @@ body.light-theme .chat-drawer {
   padding-block: 19px;
 }
 
-#tab-viewer .toggle-switch-group > label[for],
-#tab-viewer label[for="setting-figure-overlay-trigger"] + :is(select, .custom-select-picker) {
-  margin-block: 19px;
+#tab-viewer .settings-preview-trigger {
+  padding-block: 19px;
+  border-block: 1px solid var(--border);
 }
 
-#tab-viewer .toggle-switch-group > label[for] {
-  padding-block: 0;
+#tab-viewer .settings-preview-trigger > label {
+  color: var(--text-primary);
+}
+
+#tab-viewer .settings-preview-trigger + .toggle-switch {
+  border-block-start: 0;
+}
+
+#tab-translation .settings-switch-section {
+  padding-block-end: 0;
 }
 
 .settings-reading-options .settings-subsection-label {
@@ -8996,19 +9005,6 @@ body.light-theme .chat-drawer {
 .settings-dialog .settings-switch-section > label:first-child {
   margin-bottom: 10px;
   font-weight: 600;
-}
-.settings-dialog .toggle-switch-group > label[for] {
-  grid-column: 1;
-  align-self: center;
-  padding: 10px 0;
-  color: var(--text-primary);
-}
-.settings-dialog .toggle-switch-group > select,
-.settings-dialog .toggle-switch-group > .custom-select-picker {
-  grid-column: 2;
-  width: 100%;
-  min-width: 0;
-  align-self: center;
 }
 .settings-dialog .focus-mode-controls {
   padding-left: 16px;
@@ -9823,17 +9819,7 @@ body.light-theme .chat-drawer {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
-  .settings-dialog .toggle-switch-group > label[for],
-  .settings-dialog .toggle-switch-group > select,
-  .settings-dialog .toggle-switch-group > .custom-select-picker {
-    grid-column: 1;
-  }
-  .settings-dialog .toggle-switch-group > label[for] { padding-bottom: 0; }
-  #tab-viewer .toggle-switch-group { row-gap: 0; }
-  #tab-viewer .toggle-switch-group > label[for] { margin-block-end: 8px; }
-  #tab-viewer label[for="setting-figure-overlay-trigger"] + :is(select, .custom-select-picker) {
-    margin-block-start: 0;
-  }
+  :is(#tab-translation, #tab-viewer) .toggle-switch-group { row-gap: 0; }
   .settings-dialog .focus-range {
     grid-template-columns: minmax(0, 1fr) minmax(100px, 2fr) 46px;
   }
