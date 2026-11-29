@@ -1,4 +1,9 @@
 {
+  "firstPaper": "Add your first paper",
+  "addPdf": "Add PDF",
+  "entryPage": "Page {{page}}",
+  "resumePaper": "Continue reading",
+  "openPaper": "Open paper",
   "generalDocumentsEmpty": "No general documents yet.",
   "thisWeekDelta": "This week: {{value}}",
   "comparedLastWeek": "Compared with last week",
