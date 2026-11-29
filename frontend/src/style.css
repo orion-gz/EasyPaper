@@ -8751,12 +8751,11 @@ body.light-theme .chat-drawer {
 }
 
 .settings-nav-group-label {
-  padding: 4px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
+  padding: 2px 12px 6px;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
+  line-height: 1.4;
 }
 
 .settings-nav .tab-btn {
