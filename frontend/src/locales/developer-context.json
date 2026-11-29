@@ -7407,6 +7407,12 @@
   "dashboard:entryPage": {
     "description": "Last saved page on research home"
   },
+  "dashboard:showResumeNotice": {
+    "description": "Checkbox preference to show the continue-reading card on the research home."
+  },
+  "dashboard:dismissResumeNotice": {
+    "description": "Accessible button label to dismiss the continue-reading card for the current session."
+  },
   "dashboard:resumePaper": {
     "description": "Resume reading from saved position"
   },

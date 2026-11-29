@@ -2,6 +2,8 @@
   "firstPaper": "첫 논문을 추가하세요",
   "addPdf": "PDF 추가",
   "entryPage": "{{page}}쪽",
+  "showResumeNotice": "이어 읽기 카드 표시",
+  "dismissResumeNotice": "이번 세션에서 닫기",
   "resumePaper": "이어 읽기",
   "openPaper": "논문 열기",
   "generalDocumentsEmpty": "일반 문서가 없습니다.",
