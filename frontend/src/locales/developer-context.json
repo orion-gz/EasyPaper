@@ -4211,6 +4211,15 @@
   "settings:categoryNavigation": {
     "description": "Settings information architecture label or description for categoryNavigation."
   },
+  "settings:navGroupReading": {
+    "description": "Settings navigation group label for general reading preferences, viewer and shortcuts."
+  },
+  "settings:navGroupAi": {
+    "description": "Settings navigation group label for translation, generation and models."
+  },
+  "settings:navGroupManagement": {
+    "description": "Settings navigation group label for account, lab, data and system."
+  },
   "settings:categoryGeneral": {
     "description": "Settings information architecture label or description for categoryGeneral."
   },

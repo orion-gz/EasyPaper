@@ -8740,6 +8740,22 @@ body.light-theme .chat-drawer {
   background: color-mix(in srgb, var(--bg-elevated) 55%, transparent);
 }
 
+.settings-nav-group {
+  display: grid;
+  gap: 2px;
+}
+
+.settings-nav-group + .settings-nav-group {
+  margin-block-start: 10px;
+}
+
+.settings-nav-group-label {
+  padding: 2px 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .settings-nav .tab-btn {
   width: 100%;
   min-height: 40px;
@@ -9671,6 +9687,27 @@ body.light-theme .chat-drawer {
     border-bottom: 1px solid var(--border);
     overflow-x: auto;
     overflow-y: hidden;
+  }
+
+  .settings-nav-group {
+    flex: none;
+    grid-template-rows: auto auto;
+    grid-auto-flow: column;
+  }
+
+  .settings-nav-group + .settings-nav-group {
+    margin-block-start: 0;
+    border-inline-start: 1px solid var(--border);
+    padding-inline-start: 8px;
+  }
+
+  .settings-nav-group-label {
+    grid-column: 1 / -1;
+  }
+
+  .settings-nav-group .tab-btn {
+    grid-row: 2;
+    white-space: nowrap;
   }
 
   .settings-nav .tab-btn {
