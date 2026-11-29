@@ -315,6 +315,7 @@ body.light-theme .library-search-input::placeholder {
   width: 100%;
   box-sizing: border-box;
   padding-right: 28px;
+  -webkit-line-clamp: 3;
 }
 
 /* 즐겨찾기 배지 - 카드 썸네일 오른쪽 위 모서리에 겹쳐 배치해 기존
@@ -995,10 +996,21 @@ body.library-marquee-selecting { cursor:crosshair!important; }
 .library-row-action-menu .doc-card-kebab-item { height: auto; white-space: normal; text-align: start; }
 
 @media (max-width: 720px) {
+  #page-library .library-toolbar-row { gap: 6px; margin-bottom: 8px; }
+  #page-library .library-search-box { margin-bottom: 8px; }
+  #page-library .lib-status-tabs { flex-wrap: nowrap; overflow-x: auto; }
+  #page-library .lib-status-tab { flex: 0 0 auto; }
+  #library-filter-row { margin-bottom: 10px; gap: 6px; }
+  .lib-card-top-body .doc-card-title { -webkit-line-clamp: 4; }
   .doc-list-row { gap: 8px; padding-inline: 12px; }
   .doc-list-row > .document-type-chip,
   .doc-list-row > .doc-card-meta { display: none; }
-  .doc-list-row .doc-list-title { flex: 1 1 0; }
+  .doc-list-row .doc-list-title {
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
