@@ -2,6 +2,24 @@
 
 EasyPaper의 변경 이력입니다. 데스크톱 릴리스는 버전별로, 이전 변경 사항은 병합된 날짜별로 정리합니다.
 
+## 1.6.8 - 2026-11-29
+
+### 한국어 (1.6.7 → 1.6.8)
+
+- 연구 홈에서 읽기 작업을 앞에 배치하고 이어 읽기 카드와 활동 히트맵을 정리했으며, 라이브러리와 읽기 목록 탐색을 간소화
+- 문서와 이미지의 현재 읽기 맥락을 AI 채팅에 표시하고, 반복 인용을 개별적으로 유지하며 출처 라벨과 인용 구절 이동을 개선
+- 좁은 화면에서 뷰어 패널 전환을 개선하고, 노트 목록에 Markdown과 메모 색상을 표시하며, 뷰어 도구 모음을 간소화
+- 설정을 작업별로 묶고 데스크톱·뷰어 설정 레이아웃을 다듬었으며, 온보딩 연결 옵션과 CLI 로그인 선행 조건을 명확히 안내
+- 웹 업데이트에서 npm 실행 경로를 찾고 프런트엔드 빌드를 원자적으로 교체하도록 개선
+
+### English (1.6.7 → 1.6.8)
+
+- Put reading actions first on Research Home, refine the resume card and activity heatmap, and simplify browsing the library and reading list.
+- Show the current reading context in AI chat for articles and images. Preserve repeated citations, clarify source labels, and keep cited passages visible when navigating to them.
+- Improve pane switching at narrow widths, render Markdown and memo colors in the reader's notes list, and simplify the viewer toolbar.
+- Group settings by task, refine desktop and viewer settings layouts, and clarify onboarding connection options and the CLI sign-in prerequisite.
+- Resolve the npm executable during web updates and rebuild the frontend atomically.
+
 ## 1.6.7 - 2026-11-27
 
 ### 한국어 (1.6.6 → 1.6.7)
