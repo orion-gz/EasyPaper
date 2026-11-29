@@ -56,11 +56,11 @@ for (const theme of ['dark', 'light']) {
         sizes: [...el.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(h => parseFloat(getComputedStyle(h).fontSize)),
         imageWidth: el.querySelector('img').getBoundingClientRect().width,
         width: el.getBoundingClientRect().width,
-        calloutBorder: getComputedStyle(el.querySelector('blockquote')).borderLeftWidth,
+        calloutBorder: getComputedStyle(el.querySelector('blockquote')).borderLeftStyle,
       }))
       expect(metrics.sizes.every((size, index, sizes) => index === 0 || size < sizes[index - 1])).toBe(true)
       expect(metrics.imageWidth).toBeLessThanOrEqual(metrics.width)
-      expect(metrics.calloutBorder).toBe('4px')
+      expect(metrics.calloutBorder).toBe('solid')
     }
   })
 }

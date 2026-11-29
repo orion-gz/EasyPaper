@@ -15788,17 +15788,23 @@ function renderCitationOverlayLayer(textLayerDiv, pageNum) {
   // Keep new markers detached until every range has been measured. Appending
   // each marker immediately forces layout again for the next range.
   const markers = document.createDocumentFragment()
-  overlay.querySelectorAll('.citation-marker-box').forEach(el => el.remove())
-  if (state.disableCitationOverlay) return
-
+  const previousMarkers = new Map()
+  overlay.querySelectorAll('.citation-marker-box').forEach(marker => {
+    previousMarkers.set(marker.dataset.markerKey, marker)
+  })
+  const removeOldMarkers = () => {
+    for (const marker of previousMarkers.values()) {
+      if (marker === citationTooltipBoxEl) hideCitationTooltip()
+      marker.remove()
+    }
+  }
   const refMap = state.referenceMap || {}
-  if (Object.keys(refMap).length === 0) return
-
-  const vtm = state.virtualTextMaps && state.virtualTextMaps[pageNum]
-  if (!vtm || !vtm.fullText) return
-
+  const vtm = state.virtualTextMaps?.[pageNum]
   const docId = state.currentDocId
-  if (!docId) return
+  if (state.disableCitationOverlay || !Object.keys(refMap).length || !vtm?.fullText || !docId) {
+    removeOldMarkers()
+    return
+  }
 
   const referencesSectionStart = detectReferencesSectionStart(vtm, pageNum)
 
@@ -15818,13 +15824,20 @@ function renderCitationOverlayLayer(textLayerDiv, pageNum) {
     const validKeys = refKeys.filter(k => refMap[k])
     if (validKeys.length === 0) return
     const rects = getSentenceRects({ charStart, charEnd }, vtm, textLayerDiv)
-    rects.forEach(r => {
-      const box = document.createElement('div')
-      box.className = 'citation-marker-box'
+    rects.forEach((r, index) => {
+      const key = JSON.stringify([charStart, charEnd, validKeys, index])
+      const existing = previousMarkers.get(key)
+      const box = existing || document.createElement('div')
       box.style.left   = `${r.left}px`
       box.style.top    = `${r.top}px`
       box.style.width  = `${r.width}px`
       box.style.height = `${r.height}px`
+      if (existing) {
+        previousMarkers.delete(key)
+        return
+      }
+      box.className = 'citation-marker-box'
+      box.dataset.markerKey = key
       box.dataset.refNum = validKeys.join(',')
       Object.assign(box.dataset, { focusPage: pageNum, focusStart: charStart, focusEnd: charEnd })
       box.tabIndex = 0
@@ -15833,13 +15846,13 @@ function renderCitationOverlayLayer(textLayerDiv, pageNum) {
       box.setAttribute('aria-expanded', 'false')
       box.setAttribute('aria-label', t('viewer:a11y.citationTrigger', { references: validKeys.join(', ') }))
       box.addEventListener('mouseenter', () => {
-        if (state.figureOverlayTrigger === 'hover') showCitationTooltip(docId, validKeys, refMap, box)
+        if (state.figureOverlayTrigger === 'hover') showCitationTooltip(docId, validKeys, state.referenceMap, box)
       })
       box.addEventListener('mouseleave', scheduleCitationTooltipHide)
       box.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault(); event.stopPropagation()
-          showCitationTooltip(docId, validKeys, refMap, box, { focus: true })
+          showCitationTooltip(docId, validKeys, state.referenceMap, box, { focus: true })
         } else if (event.key === 'Escape') {
           event.preventDefault(); hideCitationTooltip(); box.focus()
         }
@@ -15853,7 +15866,7 @@ function renderCitationOverlayLayer(textLayerDiv, pageNum) {
         e.preventDefault()
         e.stopPropagation()
         globalAnalyticsTracker.trackInteraction('citationClick', pageNum)
-        showCitationTooltip(docId, validKeys, refMap, box, { focus: state.figureOverlayTrigger === 'click' })
+        showCitationTooltip(docId, validKeys, state.referenceMap, box, { focus: state.figureOverlayTrigger === 'click' })
       })
       markers.appendChild(box)
     })
@@ -15918,6 +15931,7 @@ function renderCitationOverlayLayer(textLayerDiv, pageNum) {
       }
     }
   }
+  removeOldMarkers()
   overlay.appendChild(markers)
 }
 

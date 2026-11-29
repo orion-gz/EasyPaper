@@ -28,6 +28,7 @@ function multipagePdf(count, contentForPage) {
 test('long PDF loads lazily, bounds canvases and retains rendered pages', async ({ page }) => {
   test.setTimeout(180000)
   await page.addInitScript(() => {
+    localStorage.setItem('easypaper_translation_mode_research', 'pane')
     window.easyEnglishTabWrites = 0
     new MutationObserver(records => {
       window.easyEnglishTabWrites += records.filter(record => record.target.matches('[data-tab="easy-english"]')).length
