@@ -8536,8 +8536,7 @@ body.light-theme .chat-drawer {
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 9px;
-  border-bottom: 1px solid var(--border);
+  padding-block: 20px 8px;
 }
 
 .settings-section-heading strong {
@@ -8558,7 +8557,7 @@ body.light-theme .chat-drawer {
 
 .settings-subsection-label {
   display: block;
-  padding: 4px 0 2px;
+  padding-block: 12px 8px;
   color: var(--text-muted);
   font-size: 10.5px;
   font-weight: 700;
@@ -8742,12 +8741,12 @@ body.light-theme .chat-drawer {
 
 .settings-nav-group {
   display: grid;
-  gap: 2px;
+  gap: 6px;
 }
 
 .settings-nav-group + .settings-nav-group {
-  margin-block-start: 8px;
-  padding-block-start: 12px;
+  margin-block-start: 12px;
+  padding-block-start: 16px;
   border-block-start: 1px solid var(--border-strong);
 }
 
@@ -8795,7 +8794,7 @@ body.light-theme .chat-drawer {
 }
 
 .settings-category-header {
-  padding: 20px 28px 14px;
+  padding: 20px 28px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -8836,7 +8835,6 @@ body.light-theme .chat-drawer {
 
 .settings-content .modal-form > .form-group,
 .settings-content .modal-form > .settings-mode-context,
-.settings-content .modal-form > .settings-section-heading,
 .settings-content .modal-form > .settings-action-card,
 .settings-content .modal-form > #lab-shared-models,
 .settings-content .modal-form > .ssh-connection-form > .form-group,
@@ -8846,6 +8844,10 @@ body.light-theme .chat-drawer {
   padding-top: 14px;
   padding-bottom: 14px;
   border-bottom: 1px solid var(--border);
+}
+
+.settings-content .modal-form > .settings-reading-options {
+  padding-block-start: 20px;
 }
 
 .settings-content .modal-form > .lab-advanced > .form-group:last-child {
@@ -9230,8 +9232,8 @@ body.light-theme .chat-drawer {
 }
 .settings-divider-block {
   border-top: 1px solid var(--border);
-  padding-top: 15px;
-  margin-top: 15px;
+  padding-block-start: 20px;
+  margin-block-start: 20px;
 }
 .settings-subcard {
   margin-top: 15px;
@@ -9708,7 +9710,8 @@ body.light-theme .chat-drawer {
     padding-block-start: 0;
     border-block-start: 0;
     border-inline-start: 1px solid var(--border-strong);
-    padding-inline-start: 8px;
+    margin-inline-start: 4px;
+    padding-inline-start: 12px;
   }
 
   .settings-nav-group-label {
@@ -9732,7 +9735,7 @@ body.light-theme .chat-drawer {
   }
 
   .settings-category-header {
-    padding: 20px 18px 14px;
+    padding: 20px 18px;
   }
 
   .shortcut-group dl > div { flex-direction: column; gap: 5px; }
