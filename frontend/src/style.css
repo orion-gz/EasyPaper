@@ -8968,6 +8968,10 @@ body.light-theme .chat-drawer {
   padding-block-start: 20px;
 }
 
+#tab-viewer label[for="setting-figure-overlay-trigger"] + :is(select, .custom-select-picker) {
+  margin-block-end: 18px;
+}
+
 .settings-reading-options .settings-subsection-label {
   padding-block: 0 4px;
 }
