@@ -11,6 +11,7 @@ EasyPaper의 변경 이력입니다. 데스크톱 릴리스는 버전별로, 이
 - 좁은 화면에서 뷰어 패널 전환을 개선하고, 노트 목록에 Markdown과 메모 색상을 표시하며, 뷰어 도구 모음을 간소화
 - 설정을 작업별로 묶고 데스크톱·뷰어 설정 레이아웃을 다듬었으며, 온보딩 연결 옵션과 CLI 로그인 선행 조건을 명확히 안내
 - 웹 업데이트에서 npm 실행 경로를 찾고 프런트엔드 빌드를 원자적으로 교체하도록 개선
+- 인용 오버레이가 갱신될 때 키보드 포커스를 유지하고 긴 PDF를 열 때 불필요한 렌더링 작업을 줄임
 
 ### English (1.6.7 → 1.6.8)
 
@@ -19,6 +20,7 @@ EasyPaper의 변경 이력입니다. 데스크톱 릴리스는 버전별로, 이
 - Improve pane switching at narrow widths, render Markdown and memo colors in the reader's notes list, and simplify the viewer toolbar.
 - Group settings by task, refine desktop and viewer settings layouts, and clarify onboarding connection options and the CLI sign-in prerequisite.
 - Resolve the npm executable during web updates and rebuild the frontend atomically.
+- Keep keyboard focus on citation controls when overlays refresh and reduce rendering work for long PDFs.
 
 ## 1.6.7 - 2026-11-27
 
