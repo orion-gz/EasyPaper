@@ -9022,6 +9022,16 @@ body.light-theme .chat-drawer {
   border-bottom: 1px solid var(--border);
   border-radius: 0;
 }
+#tab-viewer .modal-form > :is(.reader-preferences, .memo-layout-preferences) {
+  margin-block-start: 16px;
+}
+#tab-viewer .reader-preferences > .toggle-switch {
+  padding-block: 16px;
+}
+#tab-viewer .reader-preferences > legend + .toggle-switch {
+  border-block-start: 0;
+  padding-block-start: 0;
+}
 .settings-dialog .reader-preferences legend,
 .settings-dialog .memo-layout-preferences legend {
   padding: 0;
