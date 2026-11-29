@@ -37,5 +37,13 @@
   "code.label": "Code",
   "code.copy": "Copy code",
   "code.copied": "Copied",
-  "code.failed": "Copy failed — retry"
+  "code.failed": "Copy failed — retry",
+  "readerScope.page": "Current page · {{page}}",
+  "readerScope.section": "Current section · {{page}}",
+  "readerScope.quote": "Selected passage",
+  "readerScope.image": "Selected image",
+  "readerPrompt.page": "Explain the main point of this page.",
+  "readerPrompt.section": "Explain this section.",
+  "readerPrompt.quote": "Explain this passage.",
+  "readerPrompt.image": "Explain this image."
 }

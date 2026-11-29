@@ -665,16 +665,11 @@
         </div>
         <div class="chat-messages" id="chat-messages">
           <div class="chat-empty-starter" data-chat-starter>
-            <p class="chat-empty-lead" data-i18n="chat:welcome.research">Ask directly about findings, equations, or experimental evidence.</p>
-            <span class="chat-empty-label" data-i18n="chat:suggestions.label">Quick prompts</span>
-            <div class="chat-starter-chips">
-              <button type="button" class="chat-starter-chip" data-chat-prompt-key="chat:suggestions.research.summary" data-i18n="chat:suggestions.research.summary">Summarize the main findings and contributions.</button>
-              <button type="button" class="chat-starter-chip" data-chat-prompt-key="chat:suggestions.research.method" data-i18n="chat:suggestions.research.method">Explain the proposed methodology.</button>
-              <button type="button" class="chat-starter-chip" data-chat-prompt-key="chat:suggestions.research.results" data-i18n="chat:suggestions.research.results">What are the key results and why do they matter?</button>
-            </div>
+            <button type="button" class="chat-starter-chip" data-chat-prompt-key="chat:readerPrompt.page" data-i18n="chat:readerPrompt.page">Explain this page.</button>
           </div>
         </div>
         <div class="chat-input-area">
+          <div id="reader-chat-scope" class="reader-chat-scope"></div>
           <div class="chat-input-box" data-slot="prompt-input">
             <!-- 인용 컨텍스트 칩 (21st.dev PromptInputAttachment 패턴) -->
             <div id="chat-quote-area" class="chat-quote-area hidden" data-slot="prompt-input-attachment">

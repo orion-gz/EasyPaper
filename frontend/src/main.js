@@ -2451,6 +2451,7 @@ function renderTransContent(pageNum, text, cached = false) {
 function updatePageDisplay(pageNum) {
   if (pageNum === state.currentPage) return
   state.currentPage = pageNum
+  updateReaderChatContext()
   if (imageWindow) loadDocumentImages(state.currentDocId, pageNum)
   easyEnglishController?.schedule()
   pageInput.value = pageNum
@@ -12309,6 +12310,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
       pageInput.max = doc.total_units || doc.total_pages
       pageInput.value = 1
       state.currentPage = 1
+      updateReaderChatContext()
       showViewer()
       hideOutlineSidebar()
       notifyWorkspace('load-progress', { stage: 'rendering', percent: 70 })
@@ -12338,6 +12340,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
       : 1
     pageInput.value = restorePage
     state.currentPage = restorePage
+    updateReaderChatContext()
     if (doc.content_kind !== "html_article") loadDocumentImages(doc.id, restorePage)
 
     showViewer()
@@ -16885,21 +16888,35 @@ function openChatSidebar() {
   }, 100)
 }
 
+function readerChatContext() {
+  if (state.quotedText) return { scope: t('chat:readerScope.quote'), prompt: t('chat:readerPrompt.quote') }
+  if (state.quotedImage) return { scope: t('chat:readerScope.image'), prompt: t('chat:readerPrompt.image') }
+  const location = { page: state.currentPage }
+  if (state.currentContentKind === 'html_article') {
+    return { scope: t('chat:readerScope.section', location), prompt: t('chat:readerPrompt.section') }
+  }
+  return { scope: t('chat:readerScope.page', location), prompt: t('chat:readerPrompt.page') }
+}
+
 function buildChatWelcomeHtml() {
-  const isResearch = state.currentDocumentMode === 'research'
-  const examples = isResearch
-    ? [t('chat:suggestions.research.summary'), t('chat:suggestions.research.method'), t('chat:suggestions.research.results')]
-    : [t('chat:suggestions.general.summary'), t('chat:suggestions.general.procedure'), t('chat:suggestions.general.cautions')]
-  const welcome = isResearch ? t('chat:welcome.research') : t('chat:welcome.general')
-  return `
-    <div class="chat-empty-starter" data-chat-starter>
-      <p class="chat-empty-lead">${escapeHtml(welcome)}</p>
-      <span class="chat-empty-label">${escapeHtml(t('chat:suggestions.label'))}</span>
-      <div class="chat-starter-chips">
-        ${examples.map(item => `<button type="button" class="chat-starter-chip" data-chat-prompt="${escapeHtml(item)}">${escapeHtml(item)}</button>`).join('')}
-      </div>
-    </div>
-  `
+  const { prompt } = readerChatContext()
+  return `<div class="chat-empty-starter" data-chat-starter><button type="button" class="chat-starter-chip" data-chat-prompt="${escapeHtml(prompt)}">${escapeHtml(prompt)}</button></div>`
+}
+
+function updateReaderChatContext() {
+  const scope = $('reader-chat-scope')
+  if (!scope) return
+  const context = readerChatContext()
+  scope.textContent = context.scope
+  const starter = chatMessages?.querySelector('[data-chat-starter]')
+  if (starter) {
+    const button = starter.querySelector('button')
+    const prompt = context.prompt
+    if (button) {
+      button.dataset.chatPrompt = prompt
+      button.textContent = prompt
+    }
+  }
 }
 
 function attachEvidenceToBubble(bubble, evidenceItems = []) {
@@ -17543,6 +17560,7 @@ async function sendChatMessage({ verifyEvidence = false } = {}) {
     // 실제 이미지 데이터는 DB에 저장되지 않으므로, 새로고침 후에도 복원할 수
     // 있도록 로컬 스토리지에 별도 보관하고 메시지에는 참조 ID만 남긴다.
     const quoteId = `qimg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    if (Number.isInteger(state.quotedImagePage) && state.quotedImagePage > 0) contextPageForThisTurn = state.quotedImagePage
     saveChatQuoteImage(state.sessionId, quoteId, state.quotedImage)
     const fullPayload = `[인용된 이미지 (Page ${state.quotedImagePage})|${quoteId}]\n\n질문:\n${text}`
     imageForThisTurn = state.quotedImage.replace(/^data:image\/\w+;base64,/, '')
@@ -17566,6 +17584,7 @@ async function sendChatMessage({ verifyEvidence = false } = {}) {
     state.chatHistory.push({ role: 'user', content: text })
   }
 
+  updateReaderChatContext()
   appendTypingIndicator()
 
   chatInput.disabled = true
@@ -17876,6 +17895,7 @@ function initChatListeners() {
       state.quotedText = null
       state.quotedImage = null
       state.quotedImagePage = null
+      updateReaderChatContext()
       const quoteArea = $('chat-quote-area')
       if (quoteArea) quoteArea.classList.add('hidden')
       const quoteImgEl = $('chat-quote-img')
@@ -17909,6 +17929,7 @@ function askAIAssistant(text, { sourcePage = null, charStart = null, charEnd = n
 
   const quoteTextEl = $('chat-quote-text');
   const quoteImgEl = $('chat-quote-img');
+  updateReaderChatContext()
   const quoteArea = $('chat-quote-area');
 
   if (quoteImgEl) quoteImgEl.classList.add('hidden');
@@ -17943,6 +17964,7 @@ function askAIAssistantImage(base64Img, pageNum) {
 
   const quoteTextEl = $('chat-quote-text');
   const quoteImgEl = $('chat-quote-img');
+  updateReaderChatContext()
   const quoteArea = $('chat-quote-area');
 
   if (quoteTextEl) quoteTextEl.classList.add('hidden');
@@ -20839,7 +20861,7 @@ async function renderArticleDocument(doc) {
       underline: t('library:article.underline'), memo: t('library:article.memo'), memoPrompt: t('library:article.memoPrompt'), capture: t('library:article.capture'),
     },
     onZoom: zoom => { state.zoom = zoom },
-    onCurrentUnit: index => { state.currentPage = index; pageInput.value = index; easyEnglishController?.schedule() },
+    onCurrentUnit: index => { state.currentPage = index; updateReaderChatContext(); pageInput.value = index; easyEnglishController?.schedule() },
     onQuickAction: (action, text, page) => {
       if (state.chatActiveStream) return
       const draft = chatInput.value
