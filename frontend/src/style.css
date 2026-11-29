@@ -8967,9 +8967,14 @@ body.light-theme .chat-drawer {
   padding-block: 20px 18px;
 }
 
+#tab-viewer .modal-form > .settings-row:not(:has(> small, > p, > .parser-info-card)),
+#tab-viewer .toggle-switch-group > .toggle-switch:not(:has(small)) {
+  padding-block: 19px;
+}
+
 #tab-viewer .toggle-switch-group > label[for],
 #tab-viewer label[for="setting-figure-overlay-trigger"] + :is(select, .custom-select-picker) {
-  margin-block: 20px 18px;
+  margin-block: 19px;
 }
 
 #tab-viewer .toggle-switch-group > label[for] {
@@ -9033,12 +9038,12 @@ body.light-theme .chat-drawer {
 #tab-viewer .modal-form > :is(.reader-preferences, .memo-layout-preferences) {
   margin-block-start: 16px;
 }
+#tab-viewer .reader-preferences {
+  row-gap: 0;
+  padding-block: 12px 0;
+}
 #tab-viewer .reader-preferences > .toggle-switch {
   padding-block: 16px;
-}
-#tab-viewer .reader-preferences > legend + .toggle-switch {
-  border-block-start: 0;
-  padding-block-start: 0;
 }
 .settings-dialog .reader-preferences legend,
 .settings-dialog .memo-layout-preferences legend {
@@ -9823,7 +9828,8 @@ body.light-theme .chat-drawer {
     grid-column: 1;
   }
   .settings-dialog .toggle-switch-group > label[for] { padding-bottom: 0; }
-  #tab-viewer .toggle-switch-group > label[for] { margin-block-end: 0; }
+  #tab-viewer .toggle-switch-group { row-gap: 0; }
+  #tab-viewer .toggle-switch-group > label[for] { margin-block-end: 8px; }
   #tab-viewer label[for="setting-figure-overlay-trigger"] + :is(select, .custom-select-picker) {
     margin-block-start: 0;
   }
