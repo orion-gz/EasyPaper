@@ -4211,6 +4211,15 @@
   "settings:categoryNavigation": {
     "description": "Settings information architecture label or description for categoryNavigation."
   },
+  "settings:navGroupReading": {
+    "description": "Settings navigation group label for general reading preferences, viewer and shortcuts."
+  },
+  "settings:navGroupAi": {
+    "description": "Settings navigation group label for translation, generation and models."
+  },
+  "settings:navGroupManagement": {
+    "description": "Settings navigation group label for account, lab, data and system."
+  },
   "settings:categoryGeneral": {
     "description": "Settings information architecture label or description for categoryGeneral."
   },
@@ -7044,17 +7053,26 @@
   "onboarding:local": {
     "description": "First-run translation setup. Set up an engine here"
   },
+  "onboarding:localPrep": {
+    "description": "Requirements for the local connection option during onboarding."
+  },
   "onboarding:localHelp": {
     "description": "First-run translation setup. Install on the EasyPaper host. CLI tools send content to their provider."
   },
   "onboarding:remote": {
     "description": "First-run translation setup. Connect a model server"
   },
+  "onboarding:remotePrep": {
+    "description": "Requirements for the remote connection option during onboarding."
+  },
   "onboarding:remoteHelp": {
     "description": "First-run translation setup. Keep documents here and send text to the model server for translation."
   },
   "onboarding:team": {
     "description": "First-run translation setup. Open your team's EasyPaper"
+  },
+  "onboarding:teamPrep": {
+    "description": "Requirements for the team connection option during onboarding."
   },
   "onboarding:teamHelp": {
     "description": "First-run translation setup. Sign in to your team's server to store and translate documents there."
@@ -7379,5 +7397,20 @@
   },
   "chat:readerPrompt.image": {
     "description": "Suggested first question about the image in reader chat."
+  },
+  "dashboard:firstPaper": {
+    "description": "Empty research home heading"
+  },
+  "dashboard:addPdf": {
+    "description": "Open the PDF picker"
+  },
+  "dashboard:entryPage": {
+    "description": "Last saved page on research home"
+  },
+  "dashboard:resumePaper": {
+    "description": "Resume reading from saved position"
+  },
+  "dashboard:openPaper": {
+    "description": "Open a paper from research home"
   }
 }

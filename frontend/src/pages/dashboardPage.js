@@ -420,6 +420,16 @@ function renderProgressSummaryCard(events, heatmap, weeklySeconds, prevWeeklySec
 // 고정되어 보이는 문제가 있었다.
 
 
+function renderResearchEntry(docs) {
+  const byActivity = [...docs].sort((a, b) => Date.parse(lastActivityIso(b.metadata, b.created_at)) - Date.parse(lastActivityIso(a.metadata, a.created_at)))
+  const ongoing = byActivity.find(doc => !doc.metadata?.read && Number.isInteger(doc.metadata?.last_page))
+  const doc = ongoing || byActivity[0]
+  if (!doc) return `<section class="dash-entry"><h2>${t('dashboard:firstPaper')}</h2><button type="button" class="btn btn-primary" data-add-pdf>${t('dashboard:addPdf')}</button></section>`
+  return `<section class="dash-entry"><div><h2>${escapeHtml(doc.metadata?.title || doc.filename)}</h2>
+    ${ongoing ? `<span>${t('dashboard:entryPage', { page: Math.max(1, ongoing.metadata.last_page) })}</span>` : ''}</div>
+    <a class="btn btn-primary" href="#viewer?id=${encodeURIComponent(doc.id)}">${ongoing ? t('dashboard:resumePaper') : t('dashboard:openPaper')}</a></section>`
+}
+
 function renderRecentPapersCard(docs, isGeneralDocumentMode = false) {
   const read = docs
     .filter(d => (d.metadata && d.metadata.read) || Number.isInteger(d.metadata?.last_page))
@@ -707,6 +717,7 @@ function goToGraphNode(nodeId) {
 
 // ── 이벤트 바인딩 ──────────────────────────────────────────────────────
 function attachHandlers(root) {
+  root.querySelector('[data-add-pdf]')?.addEventListener('click', () => document.getElementById('file-input')?.click())
   root.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return
     const target = event.target.closest(".dash-paper-item, .dash-question-item, .dash-timeline-item, .dash-heat-cell, .dash-graph-node")
@@ -881,7 +892,7 @@ export async function renderDashboardPage(documentMode = 'research') {
     const results = await Promise.all([
       isGeneralDocumentMode ? Promise.resolve(null) : fetchLibraryDashboard().catch(() => null),
       fetchLibraryTimeline().catch(() => ({ events: [] })),
-      fetchLibrary({ documentMode }).catch(() => ({ documents: [] })),
+      fetchLibrary({ documentMode }).catch(() => null),
       isGeneralDocumentMode ? Promise.resolve(null) : fetchLibraryGraph().catch(() => null),
       fetchReadingTimeStats(null, documentMode).catch(() => null),
       isGeneralDocumentMode ? Promise.resolve({ recommendations: null }) : fetchCachedReadingRecommendations().catch(() => ({ recommendations: null })),
@@ -908,6 +919,11 @@ export async function renderDashboardPage(documentMode = 'research') {
 
   try {
     const docs = (libraryData && Array.isArray(libraryData.documents)) ? libraryData.documents : []
+    if (!isGeneralDocumentMode && Array.isArray(libraryData?.documents) && docs.length === 0) {
+      el.innerHTML = `<div class="dash-root">${renderResearchEntry(docs)}</div>`
+      attachHandlers(el)
+      return
+    }
     const visibleDocIds = new Set(docs.map(doc => doc.id))
     const events = ((timelineData && Array.isArray(timelineData.events)) ? timelineData.events : [])
       .filter(event => !isGeneralDocumentMode || !event.doc_id || visibleDocIds.has(event.doc_id))
@@ -940,6 +956,7 @@ export async function renderDashboardPage(documentMode = 'research') {
 
     el.innerHTML = `
       <div class="dash-root ${isGeneralDocumentMode ? 'is-general' : ''}">
+        ${!isGeneralDocumentMode && docs.length ? renderResearchEntry(docs) : ''}
         ${renderStatGrid(stats, curr7, weeklyPagesRead, isGeneralDocumentMode)}
         <div class="dash-row dash-row-3">
           ${isGeneralDocumentMode ? '' : renderInsightsCard(insights)}

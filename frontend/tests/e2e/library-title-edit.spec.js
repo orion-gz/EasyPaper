@@ -28,7 +28,8 @@ test('card title edit persists after reload', async ({ page }) => {
   const card = page.locator('.doc-card[data-id="doc-title"]')
   await expect(card.locator('.doc-card-title')).toHaveText('Original title')
 
-  await card.locator('.doc-edit-btn').click()
+  await card.locator('.doc-card-kebab-btn').click()
+  await page.locator('.library-row-action-menu:visible .doc-edit-btn').click()
   const input = card.locator('.doc-card-title input')
   await input.fill('Persisted title')
   await input.press('Enter')

@@ -169,6 +169,16 @@
               <p class="library-header-subtitle" data-i18n="library:subtitle">Manage all saved papers in one place.</p>
             </div>
 
+            <!-- 라이브러리 전체 검색 (파일명/제목/카테고리 + 번역된 본문 텍스트) -->
+            <div id="library-search-box" class="library-search-box">
+              <svg class="library-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="text" id="library-search-input" class="library-search-input" placeholder="논문 제목, 파일명, 번역된 내용 검색..." aria-label="Search library" data-i18n-aria-label="library:searchAria" />
+              <button type="button" id="library-search-clear-btn" class="library-search-clear-btn hidden" title="검색 지우기" aria-label="검색 지우기">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+              </button>
+            </div>
+            <div id="library-search-status" class="library-search-status hidden" role="status" aria-live="polite"></div>
+
             <!-- 상태 필터 탭 + 비교하기/휴지통/추가 버튼 툴바 -->
             <div class="library-toolbar-row">
               <div id="library-status-tabs" class="lib-status-tabs" role="group" aria-label="Status filters" data-i18n-aria-label="library:statusFiltersAria"></div>
@@ -203,16 +213,6 @@
                 </div>
               </div>
             </div>
-
-            <!-- 라이브러리 전체 검색 (파일명/제목/카테고리 + 번역된 본문 텍스트) -->
-            <div id="library-search-box" class="library-search-box">
-              <svg class="library-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-              <input type="text" id="library-search-input" class="library-search-input" placeholder="논문 제목, 파일명, 번역된 내용 검색..." aria-label="Search library" data-i18n-aria-label="library:searchAria" />
-              <button type="button" id="library-search-clear-btn" class="library-search-clear-btn hidden" title="검색 지우기" aria-label="검색 지우기">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-              </button>
-            </div>
-            <div id="library-search-status" class="library-search-status hidden" role="status" aria-live="polite"></div>
 
             <!-- 카테고리 필터 + 보기 방식 전환 영역 -->
             <div id="library-filter-row" class="library-filter-row">
@@ -888,16 +888,25 @@
       
       <div class="settings-shell">
         <nav class="modal-tabs settings-nav" aria-label="Settings categories" data-i18n-aria-label="settings:categoryNavigation" role="tablist" aria-orientation="vertical">
-          <button class="tab-btn active" id="settings-nav-general" data-tab="tab-general" data-i18n="settings:categoryGeneral" role="tab" aria-controls="tab-general" aria-selected="true">General</button>
-          <button class="tab-btn" id="settings-nav-translation" data-tab="tab-translation" data-i18n="settings:categoryTranslation" role="tab" aria-controls="tab-translation" aria-selected="false" tabindex="-1">Translation</button>
-          <button class="tab-btn" id="settings-nav-viewer" data-tab="tab-viewer" data-i18n="settings:categoryViewer" role="tab" aria-controls="tab-viewer" aria-selected="false" tabindex="-1">Viewer</button>
-          <button class="tab-btn" id="settings-nav-shortcuts" data-tab="tab-shortcuts" data-i18n="settings:categoryShortcuts" role="tab" aria-controls="tab-shortcuts" aria-selected="false" tabindex="-1">Shortcuts</button>
-          <button class="tab-btn" id="settings-nav-automation" data-tab="tab-automation" data-i18n="settings:categoryAutomation" role="tab" aria-controls="tab-automation" aria-selected="false" tabindex="-1">Generation &amp; Automation</button>
-          <button class="tab-btn" id="settings-nav-model" data-tab="tab-model" data-i18n="settings:categoryModel" role="tab" aria-controls="tab-model" aria-selected="false" tabindex="-1">AI &amp; Models</button>
-          <button class="tab-btn" id="settings-nav-account" data-tab="tab-account" data-i18n="settings:categoryAccount" role="tab" aria-controls="tab-account" aria-selected="false" tabindex="-1">Account &amp; Security</button>
-          <button class="tab-btn" id="settings-nav-lab" data-tab="tab-lab" role="tab" aria-controls="tab-lab" aria-selected="false" tabindex="-1">Lab Mode</button>
-          <button class="tab-btn" id="settings-nav-data-system" data-tab="tab-data-system" data-i18n="settings:categoryDataSystem" role="tab" aria-controls="tab-data-system" aria-selected="false" tabindex="-1">Data</button>
-          <button class="tab-btn" id="settings-nav-info" data-tab="tab-info" data-i18n="settings:categoryInfo" role="tab" aria-controls="tab-info" aria-selected="false" tabindex="-1">About &amp; System</button>
+          <div class="settings-nav-group" role="presentation">
+            <span class="settings-nav-group-label" id="settings-group-reading" aria-hidden="true" data-i18n="settings:navGroupReading">Reading</span>
+            <button class="tab-btn active" id="settings-nav-general" data-tab="tab-general" data-i18n="settings:categoryGeneral" role="tab" aria-describedby="settings-group-reading" aria-controls="tab-general" aria-selected="true">General</button>
+            <button class="tab-btn" id="settings-nav-viewer" data-tab="tab-viewer" data-i18n="settings:categoryViewer" role="tab" aria-describedby="settings-group-reading" aria-controls="tab-viewer" aria-selected="false" tabindex="-1">Viewer</button>
+            <button class="tab-btn" id="settings-nav-shortcuts" data-tab="tab-shortcuts" data-i18n="settings:categoryShortcuts" role="tab" aria-describedby="settings-group-reading" aria-controls="tab-shortcuts" aria-selected="false" tabindex="-1">Shortcuts</button>
+          </div>
+          <div class="settings-nav-group" role="presentation">
+            <span class="settings-nav-group-label" id="settings-group-ai" aria-hidden="true" data-i18n="settings:navGroupAi">AI &amp; translation</span>
+            <button class="tab-btn" id="settings-nav-translation" data-tab="tab-translation" data-i18n="settings:categoryTranslation" role="tab" aria-describedby="settings-group-ai" aria-controls="tab-translation" aria-selected="false" tabindex="-1">Translation</button>
+            <button class="tab-btn" id="settings-nav-automation" data-tab="tab-automation" data-i18n="settings:categoryAutomation" role="tab" aria-describedby="settings-group-ai" aria-controls="tab-automation" aria-selected="false" tabindex="-1">Generation &amp; Automation</button>
+            <button class="tab-btn" id="settings-nav-model" data-tab="tab-model" data-i18n="settings:categoryModel" role="tab" aria-describedby="settings-group-ai" aria-controls="tab-model" aria-selected="false" tabindex="-1">AI &amp; Models</button>
+          </div>
+          <div class="settings-nav-group" role="presentation">
+            <span class="settings-nav-group-label" id="settings-group-management" aria-hidden="true" data-i18n="settings:navGroupManagement">Management</span>
+            <button class="tab-btn" id="settings-nav-account" data-tab="tab-account" data-i18n="settings:categoryAccount" role="tab" aria-describedby="settings-group-management" aria-controls="tab-account" aria-selected="false" tabindex="-1">Account &amp; Security</button>
+            <button class="tab-btn" id="settings-nav-lab" data-tab="tab-lab" role="tab" aria-describedby="settings-group-management" aria-controls="tab-lab" aria-selected="false" tabindex="-1">Lab Mode</button>
+            <button class="tab-btn" id="settings-nav-data-system" data-tab="tab-data-system" data-i18n="settings:categoryDataSystem" role="tab" aria-describedby="settings-group-management" aria-controls="tab-data-system" aria-selected="false" tabindex="-1">Data</button>
+            <button class="tab-btn" id="settings-nav-info" data-tab="tab-info" data-i18n="settings:categoryInfo" role="tab" aria-describedby="settings-group-management" aria-controls="tab-info" aria-selected="false" tabindex="-1">About &amp; System</button>
+          </div>
         </nav>
 
         <main class="settings-content">
