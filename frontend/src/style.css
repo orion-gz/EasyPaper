@@ -8958,6 +8958,16 @@ body.light-theme .chat-drawer {
   padding: 10px 0;
   border-top: 1px solid var(--border);
 }
+#tab-viewer .modal-form > .settings-row,
+#tab-viewer .toggle-switch-group > .toggle-switch,
+#tab-viewer .toggle-switch-group > .focus-settings {
+  padding-block: 20px 18px;
+}
+
+#tab-viewer .toggle-switch-group > label[for] {
+  padding-block-start: 20px;
+}
+
 .settings-reading-options .settings-subsection-label {
   padding-block: 0 4px;
 }
