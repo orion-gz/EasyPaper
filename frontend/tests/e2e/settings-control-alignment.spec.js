@@ -44,6 +44,26 @@ for (const width of [1280, 500]) {
       'setting-disable-bookmark', 'setting-disable-figure-overlay', 'setting-reader-commandSearch',
       'setting-reader-referenceReturn',
     ]) await assertAligned(() => switchEdge(id), zoomEdge)
+    const readerRows = await page.locator('#tab-viewer .reader-preferences > .toggle-switch').evaluateAll(rows => {
+      return rows.map((row, index) => {
+        const upperDivider = row.getBoundingClientRect().top + parseFloat(getComputedStyle(row).borderTopWidth)
+        const nextRow = rows[index + 1]
+        const group = row.parentElement
+        const lowerDivider = nextRow
+          ? nextRow.getBoundingClientRect().top
+          : group.getBoundingClientRect().bottom - parseFloat(getComputedStyle(group).borderBottomWidth)
+        const track = row.querySelector('.toggle-switch-track').getBoundingClientRect()
+        return {
+          borderWidth: parseFloat(getComputedStyle(row).borderTopWidth),
+          imbalance: Math.abs((track.top - upperDivider) - (lowerDivider - track.bottom)),
+        }
+      })
+    })
+    expect(readerRows).toHaveLength(4)
+    for (const row of readerRows) {
+      expect(row.borderWidth).toBeGreaterThan(0)
+      expect(row.imbalance).toBeLessThan(1)
+    }
     const viewerSwitches = await page.locator('#tab-viewer .toggle-switch-track:visible').evaluateAll(tracks =>
       tracks.map(track => track.getBoundingClientRect().right))
     expect(viewerSwitches.length).toBeGreaterThan(10)
