@@ -26,14 +26,23 @@ export function releaseMemoAlignment(wrapper, options) {
   controllers.delete(wrapper)
 }
 
+function clearMemoAlignmentSpace(pair) {
+  pair.classList.remove('has-aligned-memos')
+  for (const name of ['paddingLeft', 'paddingRight', 'paddingBottom', 'columnGap']) pair.style[name] = ''
+}
+
 export function installMemoAlignment(wrapper, memos, ranges, updateConnector) {
   releaseMemoAlignment(wrapper)
   const pair = wrapper.closest('.page-pair')
   if (!pair) return
+  const cards = [...wrapper.querySelectorAll('.floating-memo')]
+  if (!cards.length) {
+    if (pair.classList.contains('has-aligned-memos')) clearMemoAlignmentSpace(pair)
+    return
+  }
   const lanes = {}
   let frame = 0
   const schedule = () => { if (!frame) frame = requestAnimationFrame(layout) }
-  const cards = [...wrapper.querySelectorAll('.floating-memo')]
   memos = cards.map(card => card._memoData || memos.find(memo => memo.id === card.dataset.id)).filter(Boolean)
   const byId = new Map(memos.map(memo => [memo.id, memo]))
   function layout() {
@@ -122,10 +131,7 @@ export function installMemoAlignment(wrapper, memos, ranges, updateConnector) {
     window.removeEventListener('resize', schedule)
     for (const lane of Object.values(lanes)) { for (const card of [...lane.children]) wrapper.append(card); lane.remove() }
     // Evicted PDF pages retain their full footprint until their cards remount.
-    if (!preserveSpace) {
-      pair.classList.remove('has-aligned-memos')
-      for (const name of ['paddingLeft', 'paddingRight', 'paddingBottom', 'columnGap']) pair.style[name] = ''
-    }
+    if (!preserveSpace) clearMemoAlignmentSpace(pair)
   } })
   wrapper._scheduleMemoAlignment = schedule
   schedule()
