@@ -2102,10 +2102,16 @@ function createTransBlock(pageNum) {
     <div class="trans-resizer-handle"></div>
     <button class="trans-collapse-btn" title="${btnTitle}">${chevron}</button>`
 
-  block.querySelectorAll('.trans-tab-btn').forEach(btn => {
-    btn.addEventListener('click', () => switchTransTab(pageNum, btn.dataset.tab))
+  const tabs = block.querySelector('.trans-tabs')
+  // Avoid observing every offscreen translation tab while a long PDF opens.
+  const installIndicator = () => bindSlidingIndicator(tabs, { itemSelector: '.trans-tab-btn', variant: 'pill' })
+  if (!isLongDocument()) installIndicator()
+  tabs.querySelectorAll('.trans-tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (!tabs.classList.contains('ui-sliding-host')) installIndicator()
+      switchTransTab(pageNum, btn.dataset.tab)
+    })
   })
-  bindSlidingIndicator(block.querySelector('.trans-tabs'), { itemSelector: '.trans-tab-btn', variant: 'pill' })
   block.querySelector('.trans-tab-refresh-btn').addEventListener('click', (e) => {
     const tab = e.currentTarget.dataset.tab
     if (tab) loadPageInsight(pageNum, tab, true)
@@ -2127,7 +2133,6 @@ function createTransBlock(pageNum) {
       })
     })
   }
-  const tabs = block.querySelector('.trans-tabs')
   tabs.setAttribute('role', 'tablist')
   tabs.querySelectorAll('.trans-tab-btn').forEach(button => {
     const tab = button.dataset.tab
