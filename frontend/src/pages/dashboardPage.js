@@ -420,14 +420,30 @@ function renderProgressSummaryCard(events, heatmap, weeklySeconds, prevWeeklySec
 // 고정되어 보이는 문제가 있었다.
 
 
+const resumeNoticeKey = 'easypaper:show-resume-notice'
+let resumeNoticeDismissed = false
+
 function renderResearchEntry(docs) {
   const byActivity = [...docs].sort((a, b) => Date.parse(lastActivityIso(b.metadata, b.created_at)) - Date.parse(lastActivityIso(a.metadata, a.created_at)))
   const ongoing = byActivity.find(doc => !doc.metadata?.read && Number.isInteger(doc.metadata?.last_page))
   const doc = ongoing || byActivity[0]
   if (!doc) return `<section class="dash-entry"><h2>${t('dashboard:firstPaper')}</h2><button type="button" class="btn btn-primary" data-add-pdf>${t('dashboard:addPdf')}</button></section>`
-  return `<section class="dash-entry"><div><h2>${escapeHtml(doc.metadata?.title || doc.filename)}</h2>
-    ${ongoing ? `<span>${t('dashboard:entryPage', { page: Math.max(1, ongoing.metadata.last_page) })}</span>` : ''}</div>
-    <a class="btn btn-primary" href="#viewer?id=${encodeURIComponent(doc.id)}">${ongoing ? t('dashboard:resumePaper') : t('dashboard:openPaper')}</a></section>`
+  const title = escapeHtml(doc.metadata?.title || doc.filename)
+  const viewerHref = `#viewer?id=${encodeURIComponent(doc.id)}`
+  if (!ongoing) return `<section class="dash-entry"><h2>${title}</h2>
+    <a class="btn btn-primary" href="${viewerHref}">${t('dashboard:openPaper')}</a></section>`
+
+  const enabled = localStorage.getItem(resumeNoticeKey) !== 'false'
+  return `<section class="dash-resume" data-resume-notice>
+    <div class="dash-resume-controls">
+      <label><input type="checkbox" data-show-resume ${enabled ? 'checked' : ''}> ${t('dashboard:showResumeNotice')}</label>
+      <button type="button" class="btn btn-secondary" data-dismiss-resume aria-label="${t('dashboard:dismissResumeNotice')}" ${enabled && !resumeNoticeDismissed ? '' : 'hidden'}>${icon('x', 16)}</button>
+    </div>
+    <div class="dash-entry" data-resume-content ${enabled && !resumeNoticeDismissed ? '' : 'hidden'}>
+      <div><h2>${title}</h2><span>${t('dashboard:entryPage', { page: Math.max(1, ongoing.metadata.last_page) })}</span></div>
+      <a class="btn btn-primary" href="${viewerHref}">${t('dashboard:resumePaper')}</a>
+    </div>
+  </section>`
 }
 
 function renderRecentPapersCard(docs, isGeneralDocumentMode = false) {
@@ -717,6 +733,29 @@ function goToGraphNode(nodeId) {
 
 // ── 이벤트 바인딩 ──────────────────────────────────────────────────────
 function attachHandlers(root) {
+  const notice = root.querySelector('[data-resume-notice]')
+  if (notice) {
+    const preference = notice.querySelector('[data-show-resume]')
+    const dismiss = notice.querySelector('[data-dismiss-resume]')
+    const content = notice.querySelector('[data-resume-content]')
+    const updateVisibility = () => {
+      const visible = preference.checked && !resumeNoticeDismissed
+      content.hidden = dismiss.hidden = !visible
+      notice.classList.toggle('is-dismissed', !visible)
+    }
+    preference.addEventListener('change', () => {
+      localStorage.setItem(resumeNoticeKey, String(preference.checked))
+      resumeNoticeDismissed = false
+      updateVisibility()
+    })
+    dismiss.addEventListener('click', () => {
+      resumeNoticeDismissed = true
+      updateVisibility()
+      preference.focus()
+    })
+    updateVisibility()
+  }
+
   root.querySelector('[data-add-pdf]')?.addEventListener('click', () => document.getElementById('file-input')?.click())
   root.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return

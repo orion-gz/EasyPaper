@@ -2,6 +2,8 @@
   "firstPaper": "Add your first paper",
   "addPdf": "Add PDF",
   "entryPage": "Page {{page}}",
+  "showResumeNotice": "Show continue-reading card",
+  "dismissResumeNotice": "Dismiss for this session",
   "resumePaper": "Continue reading",
   "openPaper": "Open paper",
   "generalDocumentsEmpty": "No general documents yet.",

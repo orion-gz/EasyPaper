@@ -979,3 +979,36 @@ body.light-theme .dash-stat-delta.is-up {
 .dash-entry h2 { margin: 0; font-size: 1.35rem; overflow-wrap: anywhere; }
 .dash-entry span { color: var(--text-secondary); }
 .dash-entry a { text-decoration: none; }
+
+.dash-resume {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+.dash-resume.is-dismissed {
+  padding-block: 0;
+  border-color: transparent;
+  background: transparent;
+}
+.dash-resume-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.dash-resume-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.875rem;
+}
+.dash-resume-controls button {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 4px;
+}
+.dash-resume .dash-entry { padding-block-end: 0; }
+.dash-resume [hidden] { display: none; }

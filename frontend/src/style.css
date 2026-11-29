@@ -8746,14 +8746,18 @@ body.light-theme .chat-drawer {
 }
 
 .settings-nav-group + .settings-nav-group {
-  margin-block-start: 10px;
+  margin-block-start: 8px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--border-strong);
 }
 
 .settings-nav-group-label {
-  padding: 2px 12px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .settings-nav .tab-btn {
@@ -9021,6 +9025,10 @@ body.light-theme .chat-drawer {
 .settings-content .modal-form > .settings-action-card,
 .settings-content .modal-form > .settings-stack-card {
   margin: 0;
+}
+
+.settings-content .modal-form > .settings-skip-login-card {
+  margin-block: 14px;
 }
 
 .settings-action-card > label:first-child,
@@ -9697,7 +9705,9 @@ body.light-theme .chat-drawer {
 
   .settings-nav-group + .settings-nav-group {
     margin-block-start: 0;
-    border-inline-start: 1px solid var(--border);
+    padding-block-start: 0;
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--border-strong);
     padding-inline-start: 8px;
   }
 
