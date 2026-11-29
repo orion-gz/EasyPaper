@@ -14,10 +14,13 @@ const messages = {
   location: () => t('onboarding:location'),
   local: () => t('onboarding:local'),
   localHelp: () => t('onboarding:localHelp'),
+  localPrep: () => t('onboarding:localPrep'),
   remote: () => t('onboarding:remote'),
   remoteHelp: () => t('onboarding:remoteHelp'),
+  remotePrep: () => t('onboarding:remotePrep'),
   team: () => t('onboarding:team'),
   teamHelp: () => t('onboarding:teamHelp'),
+  teamPrep: () => t('onboarding:teamPrep'),
   tools: () => t('onboarding:tools'),
   installed: () => t('onboarding:installed'),
   install: () => t('onboarding:install'),
@@ -99,12 +102,13 @@ export function createOnboarding({ openOverlayModal, closeOverlayModal, provider
     }
     finally { busy = fields.inert = action.disabled = back.disabled = false }
   }
-  function card(title, help, callback) {
+  function card(title, help, callback, preparation = '') {
     const button = node('button')
     button.type = 'button'
     button.className = 'onboarding-card'
     button.append(node('strong', title))
     if (help) button.append(node('small', help))
+    if (preparation) button.append(node('small', preparation))
     button.onclick = () => run(callback)
     fields.append(button)
   }
@@ -285,7 +289,7 @@ export function createOnboarding({ openOverlayModal, closeOverlayModal, provider
         }
         else if (id === 'remote') go('endpoint')
         else go('team')
-      })
+      }, label(id + 'Prep'))
     } else if (next === 'tools') {
       for (const [id, name] of Object.entries(names)) card(name, available[id] ? label('installed') :
         label(id === 'ollama' ? 'localOllama' : id === 'vllm' ? 'gpu' : 'cliHelp'), () => chooseTool(id))
