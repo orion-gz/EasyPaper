@@ -8958,6 +8958,17 @@ body.light-theme .chat-drawer {
   padding: 10px 0;
   border-top: 1px solid var(--border);
 }
+.settings-reading-options .settings-subsection-label {
+  padding-block: 0 4px;
+}
+.settings-reading-options #settings-reading-tools-label {
+  margin-block-start: 10px;
+  padding-block-start: 16px;
+  border-block-start: 1px solid var(--border);
+}
+.settings-dialog .settings-reading-options .settings-subsection-label + .toggle-switch {
+  border-block-start: 0;
+}
 .settings-dialog .settings-switch-section > label:first-child {
   margin-bottom: 10px;
   font-weight: 600;
