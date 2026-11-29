@@ -21,6 +21,29 @@ for (const width of [1280, 500]) {
     const pickerEdge = async id => rightEdge(picker(id))
     const assertAligned = async (left, right) => expect(Math.abs(await left() - await right())).toBeLessThan(3)
 
+    const assertSwitchDividerSpacing = async (rows, sectionSelector, count) => {
+      const measurements = await rows.evaluateAll((rows, sectionSelector) => {
+        return rows.map((row, index) => {
+          const upperDivider = row.getBoundingClientRect().top + parseFloat(getComputedStyle(row).borderTopWidth)
+          const nextRow = rows[index + 1]
+          const group = row.closest(sectionSelector)
+          const lowerDivider = nextRow
+            ? nextRow.getBoundingClientRect().top
+            : group.getBoundingClientRect().bottom - parseFloat(getComputedStyle(group).borderBottomWidth)
+          const track = row.querySelector('.toggle-switch-track').getBoundingClientRect()
+          return {
+            borderWidth: parseFloat(getComputedStyle(row).borderTopWidth),
+            imbalance: Math.abs((track.top - upperDivider) - (lowerDivider - track.bottom)),
+          }
+        })
+      }, sectionSelector)
+      expect(measurements).toHaveLength(count)
+      for (const row of measurements) {
+        expect(row.borderWidth).toBeGreaterThan(0)
+        expect(row.imbalance).toBeLessThan(1)
+      }
+    }
+
     await assertAligned(() => switchEdge('setting-minimal-ui'), () => pickerEdge('setting-ui-scale'))
     if (width === 1280) {
       await assertCentered(page.locator('label[for="setting-ui-locale"]'), picker('setting-ui-locale'))
@@ -36,6 +59,9 @@ for (const width of [1280, 500]) {
     }
     await page.locator('#settings-nav-translation').click()
     await assertAligned(() => switchEdge('setting-ignore-math'), () => pickerEdge('setting-target-lang'))
+    await assertSwitchDividerSpacing(
+      page.locator('#tab-translation .settings-switch-section .toggle-switch'), '.settings-switch-section', 3,
+    )
     await page.locator('#settings-nav-viewer').click()
     await page.locator('#setting-focus-mode').locator('..').click()
     const zoomEdge = () => pickerEdge('setting-default-zoom')
@@ -44,31 +70,25 @@ for (const width of [1280, 500]) {
       'setting-disable-bookmark', 'setting-disable-figure-overlay', 'setting-reader-commandSearch',
       'setting-reader-referenceReturn',
     ]) await assertAligned(() => switchEdge(id), zoomEdge)
-    const readerRows = await page.locator('#tab-viewer .reader-preferences > .toggle-switch').evaluateAll(rows => {
-      return rows.map((row, index) => {
-        const upperDivider = row.getBoundingClientRect().top + parseFloat(getComputedStyle(row).borderTopWidth)
-        const nextRow = rows[index + 1]
-        const group = row.parentElement
-        const lowerDivider = nextRow
-          ? nextRow.getBoundingClientRect().top
-          : group.getBoundingClientRect().bottom - parseFloat(getComputedStyle(group).borderBottomWidth)
-        const track = row.querySelector('.toggle-switch-track').getBoundingClientRect()
-        return {
-          borderWidth: parseFloat(getComputedStyle(row).borderTopWidth),
-          imbalance: Math.abs((track.top - upperDivider) - (lowerDivider - track.bottom)),
-        }
-      })
-    })
-    expect(readerRows).toHaveLength(4)
-    for (const row of readerRows) {
-      expect(row.borderWidth).toBeGreaterThan(0)
-      expect(row.imbalance).toBeLessThan(1)
-    }
+    await assertSwitchDividerSpacing(
+      page.locator('#tab-viewer .reader-preferences > .toggle-switch'), '.reader-preferences', 4,
+    )
     const viewerSwitches = await page.locator('#tab-viewer .toggle-switch-track:visible').evaluateAll(tracks =>
       tracks.map(track => track.getBoundingClientRect().right))
     expect(viewerSwitches.length).toBeGreaterThan(10)
     for (const edge of viewerSwitches) expect(Math.abs(edge - await zoomEdge())).toBeLessThan(3)
     await assertAligned(() => pickerEdge('setting-figure-overlay-trigger'), zoomEdge)
+    const previewSpacing = await page.locator('.settings-preview-trigger').evaluate(row => {
+      const { top, bottom } = row.getBoundingClientRect()
+      const { borderTopWidth, borderBottomWidth } = getComputedStyle(row)
+      const label = row.querySelector('label').getBoundingClientRect()
+      const picker = row.querySelector('.provider-picker-btn').getBoundingClientRect()
+      return [
+        Math.min(label.top, picker.top) - top - parseFloat(borderTopWidth),
+        bottom - Math.max(label.bottom, picker.bottom) - parseFloat(borderBottomWidth),
+      ]
+    })
+    expect(Math.abs(previewSpacing[0] - previewSpacing[1])).toBeLessThan(1)
     if (width === 1280) {
       await assertCentered(page.locator('label[for="setting-figure-overlay-trigger"]'), picker('setting-figure-overlay-trigger'))
     }
