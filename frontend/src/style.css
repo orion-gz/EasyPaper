@@ -8875,6 +8875,9 @@ body.light-theme .chat-drawer {
 .settings-row > :first-child:not(.custom-select-picker) {
   grid-column: 1;
   grid-row: 1;
+}
+
+.settings-row:has(> small) > :first-child:not(.custom-select-picker) {
   align-self: end;
 }
 
@@ -8891,11 +8894,12 @@ body.light-theme .chat-drawer {
   line-height: 1.5;
 }
 
-.settings-row > input,
-.settings-row > select,
-.settings-row > .custom-select-picker {
+.settings-row > :first-child + :not(small, p) {
+  grid-row: 1;
+}
+
+.settings-row:has(> small) > :is(input, select, .custom-select-picker) {
   grid-row: 1 / span 2;
-  align-self: center;
 }
 
 .settings-row .form-select,
@@ -8964,12 +8968,13 @@ body.light-theme .chat-drawer {
   padding-block: 20px 18px;
 }
 
-#tab-viewer .toggle-switch-group > label[for] {
-  padding-block-start: 20px;
+#tab-viewer .toggle-switch-group > label[for],
+#tab-viewer label[for="setting-figure-overlay-trigger"] + :is(select, .custom-select-picker) {
+  margin-block: 20px 18px;
 }
 
-#tab-viewer label[for="setting-figure-overlay-trigger"] + :is(select, .custom-select-picker) {
-  margin-block-end: 18px;
+#tab-viewer .toggle-switch-group > label[for] {
+  padding-block: 0;
 }
 
 .settings-reading-options .settings-subsection-label {
@@ -9786,7 +9791,8 @@ body.light-theme .chat-drawer {
   }
 
   .settings-row > *,
-  .settings-row > :first-child {
+  .settings-row > :first-child,
+  .settings-row > :first-child + :not(small, p) {
     grid-column: 1;
     grid-row: auto;
     width: 100%;
@@ -9818,6 +9824,10 @@ body.light-theme .chat-drawer {
     grid-column: 1;
   }
   .settings-dialog .toggle-switch-group > label[for] { padding-bottom: 0; }
+  #tab-viewer .toggle-switch-group > label[for] { margin-block-end: 0; }
+  #tab-viewer label[for="setting-figure-overlay-trigger"] + :is(select, .custom-select-picker) {
+    margin-block-start: 0;
+  }
   .settings-dialog .focus-range {
     grid-template-columns: minmax(0, 1fr) minmax(100px, 2fr) 46px;
   }

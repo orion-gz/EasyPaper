@@ -702,7 +702,7 @@ function initializeSettingsInformationArchitecture() {
     'setting-ollama-host', 'setting-openai-key', 'setting-gemini-key',
     'setting-claude-key', 'setting-openalex-mailto', 'change-current-password',
     'change-new-username', 'change-new-password', 'change-new-password-confirm',
-    'setting-default-ai-provider',
+    'setting-default-ai-provider', 'setting-pull-model-name',
   ]
   for (const id of rowControlIds) $(id)?.closest('.form-group')?.classList.add('settings-row')
   $('setting-pdf-parser-picker')?.closest('.form-group')?.classList.add('settings-row', 'settings-parser-row')

@@ -9,11 +9,22 @@ for (const width of [1280, 500]) {
     await page.locator('#sidebar-settings-btn').click()
 
     const rightEdge = async locator => locator.evaluate(el => el.getBoundingClientRect().right)
+    const centerY = async locator => locator.evaluate(el => {
+      const { top, height } = el.getBoundingClientRect()
+      return top + height / 2
+    })
+    const assertCentered = async (label, control) => {
+      expect(Math.abs(await centerY(label) - await centerY(control))).toBeLessThan(1)
+    }
+    const picker = id => page.locator(`#${id}`).locator('..').locator('.provider-picker-btn')
     const switchEdge = async id => rightEdge(page.locator(`#${id} + .toggle-switch-track`))
-    const pickerEdge = async id => rightEdge(page.locator(`#${id}`).locator('..').locator('.provider-picker-btn'))
+    const pickerEdge = async id => rightEdge(picker(id))
     const assertAligned = async (left, right) => expect(Math.abs(await left() - await right())).toBeLessThan(3)
 
     await assertAligned(() => switchEdge('setting-minimal-ui'), () => pickerEdge('setting-ui-scale'))
+    if (width === 1280) {
+      await assertCentered(page.locator('label[for="setting-ui-locale"]'), picker('setting-ui-locale'))
+    }
     if (width === 500) {
       const scaleSpacing = await page.locator('#setting-ui-scale-group').evaluate(row => {
         const label = row.querySelector('label').getBoundingClientRect()
@@ -38,6 +49,9 @@ for (const width of [1280, 500]) {
     expect(viewerSwitches.length).toBeGreaterThan(10)
     for (const edge of viewerSwitches) expect(Math.abs(edge - await zoomEdge())).toBeLessThan(3)
     await assertAligned(() => pickerEdge('setting-figure-overlay-trigger'), zoomEdge)
+    if (width === 1280) {
+      await assertCentered(page.locator('label[for="setting-figure-overlay-trigger"]'), picker('setting-figure-overlay-trigger'))
+    }
     await assertAligned(() => pickerEdge('setting-reader-memoRightPosition'), zoomEdge)
     await assertAligned(() => pickerEdge('setting-reader-memoOverflow'), zoomEdge)
     await expect(page.locator('#tab-viewer')).toBeVisible()
@@ -46,6 +60,9 @@ for (const width of [1280, 500]) {
     await page.locator('#settings-nav-model').click()
     const modelEdge = () => rightEdge(page.locator('#setting-default-ai-provider .provider-picker-btn'))
     await assertAligned(() => rightEdge(page.locator('#setting-ollama-host')), modelEdge)
+    if (width === 1280) {
+      await assertCentered(page.locator('label[for="setting-ollama-host"]'), page.locator('#setting-ollama-host'))
+    }
     await assertAligned(() => rightEdge(page.locator('#setting-pdf-parser-picker .provider-picker-btn')), modelEdge)
     await page.locator('#tab-model details').first().evaluate(el => { el.open = true })
     for (const name of ['trans', 'analysis', 'chat', 'library']) {
