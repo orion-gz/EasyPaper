@@ -981,6 +981,12 @@ body.light-theme .dash-stat-delta.is-up {
 .dash-entry a { text-decoration: none; }
 
 .dash-resume {
+  position: relative;
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+  align-items: start;
+  gap: 8px 16px;
   padding: 14px 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -992,6 +998,8 @@ body.light-theme .dash-stat-delta.is-up {
   background: transparent;
 }
 .dash-resume-controls {
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -1010,5 +1018,34 @@ body.light-theme .dash-stat-delta.is-up {
   min-height: 32px;
   padding: 4px;
 }
-.dash-resume .dash-entry { padding-block-end: 0; }
+.dash-resume-content { display: contents; }
+.dash-resume-details {
+  grid-column: 1;
+  grid-row: 1 / 3;
+}
+.dash-resume-content > a {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: end;
+}
+
+@container (max-width: 420px) {
+  .dash-resume-controls { display: contents; }
+  .dash-resume-controls label {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: center;
+  }
+  .dash-resume.is-dismissed label { grid-column: 1 / -1; justify-self: end; }
+  .dash-resume-controls button {
+    position: absolute;
+    inset-block-start: 14px;
+    inset-inline-end: 16px;
+  }
+  .dash-resume-details {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    padding-inline-end: 44px;
+  }
+}
 .dash-resume [hidden] { display: none; }

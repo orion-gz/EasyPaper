@@ -439,8 +439,8 @@ function renderResearchEntry(docs) {
       <label><input type="checkbox" data-show-resume ${enabled ? 'checked' : ''}> ${t('dashboard:showResumeNotice')}</label>
       <button type="button" class="btn btn-secondary" data-dismiss-resume aria-label="${t('dashboard:dismissResumeNotice')}" ${enabled && !resumeNoticeDismissed ? '' : 'hidden'}>${icon('x', 16)}</button>
     </div>
-    <div class="dash-entry" data-resume-content ${enabled && !resumeNoticeDismissed ? '' : 'hidden'}>
-      <div><h2>${title}</h2><span>${t('dashboard:entryPage', { page: Math.max(1, ongoing.metadata.last_page) })}</span></div>
+    <div class="dash-entry dash-resume-content" data-resume-content ${enabled && !resumeNoticeDismissed ? '' : 'hidden'}>
+      <div class="dash-resume-details"><h2>${title}</h2><span>${t('dashboard:entryPage', { page: Math.max(1, ongoing.metadata.last_page) })}</span></div>
       <a class="btn btn-primary" href="${viewerHref}">${t('dashboard:resumePaper')}</a>
     </div>
   </section>`
