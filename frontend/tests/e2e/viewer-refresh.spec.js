@@ -137,6 +137,8 @@ test('refresh leaves an active manual translation running', async ({ page }) => 
   await open(page)
   const frame = reader(page)
   await frame.locator('body').evaluate(() => { window.__beforeRefresh = true })
+  const translationPane = frame.getByRole('button', { name: '번역', exact: true })
+  if (await translationPane.isVisible()) await translationPane.click()
   await frame.locator('.translate-page-btn').click()
   await expect.poll(() => started).toBe(true)
   await frame.locator('#viewer-refresh-btn').click()

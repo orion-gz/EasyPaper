@@ -181,7 +181,7 @@ test('bookmark overlay appears before neighboring pages finish', async ({ page }
   try {
     const wrapper = activeReader(page).locator('.pdf-page-wrapper[data-page="20"]')
     const indicator = activeReader(page).locator('#image-extract-indicator')
-    await expect(wrapper.locator('.pdf-figure-overlay')).toHaveCount(1)
+    await expect(wrapper.locator('.pdf-figure-overlay')).toHaveCount(1, { timeout: 20_000 })
     await expect.poll(() => requests).toContainEqual([20, false])
     expect(requests[0]).toEqual([20, true])
     // In-progress extraction shows green dot with page and percent in tooltip

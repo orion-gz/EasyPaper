@@ -14,5 +14,5 @@ test('라이브러리에 저장된 문서 카드가 표시된다', async ({ page
   await mockBaseRoutes(page, { documents: [doc] })
   await gotoApp(page)
 
-  await expect(page.getByText('A Great Paper')).toBeVisible()
+  await expect(page.locator('#library-grid').getByText('A Great Paper')).toBeVisible()
 })

@@ -18,22 +18,22 @@ test('검색어 입력 시 서버 검색 결과가 표시되고, 지우면 원�
   })
 
   await gotoApp(page)
-  await expect(page.getByText('Attention Is All You Need')).toBeVisible()
-  await expect(page.getByText('GAN Paper')).toBeVisible()
+  await expect(page.locator('#library-grid').getByText('Attention Is All You Need')).toBeVisible()
+  await expect(page.locator('#library-grid').getByText('GAN Paper')).toBeVisible()
 
   await page.fill('#library-search-input', 'Attention')
   await page.waitForTimeout(500) // 디바운스 대기
 
   expect(searchQuery).toBe('Attention')
-  await expect(page.getByText('Attention Is All You Need')).toBeVisible()
-  await expect(page.getByText('GAN Paper')).not.toBeVisible()
+  await expect(page.locator('#library-grid').getByText('Attention Is All You Need')).toBeVisible()
+  await expect(page.locator('#library-grid').getByText('GAN Paper')).not.toBeVisible()
   await expect(page.locator('#library-search-status')).toContainText('검색 결과 1건')
 
   // 검색 지우기 -> 원래 전체 목록으로 복귀
   await page.click('#library-search-clear-btn')
   await page.waitForTimeout(300)
-  await expect(page.getByText('Attention Is All You Need')).toBeVisible()
-  await expect(page.getByText('GAN Paper')).toBeVisible()
+  await expect(page.locator('#library-grid').getByText('Attention Is All You Need')).toBeVisible()
+  await expect(page.locator('#library-grid').getByText('GAN Paper')).toBeVisible()
   await expect(page.locator('#library-search-status')).toHaveClass(/hidden/)
 })
 

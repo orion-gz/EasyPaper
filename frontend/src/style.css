@@ -7402,10 +7402,13 @@ body.light-theme .citation-tooltip {
 .citation-tooltip.hidden {
   display: none;
 }
-.citation-tooltip-text {
+.citation-tooltip-text,
+.reference-analysis-card {
   font-size: 12.5px;
   line-height: 1.55;
   color: color-mix(in srgb, var(--text-secondary) 55%, var(--text-primary));
+}
+.citation-tooltip-text {
   margin-bottom: 10px;
 }
 .citation-tooltip-multi-item + .citation-tooltip-multi-item {
@@ -10039,9 +10042,6 @@ body.light-theme .chat-drawer {
   flex-direction: column;
   gap: 8px;
   font-family: var(--font-body);
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--text-secondary);
   border-top: 1px solid var(--border);
   margin-top: 10px;
   padding-top: 10px;
