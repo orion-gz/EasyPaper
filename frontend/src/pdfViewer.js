@@ -62,10 +62,11 @@ function markScrollingActive() {
 }
 
 function waitForScrollSettleOrImmediate(isUrgent, signal) {
-  if (isUrgent || !activeScrolling) return Promise.resolve()
+  if (isUrgent || !activeScrolling || signal?.aborted) return Promise.resolve()
   return new Promise(resolve => {
     const done = () => {
       scrollSettleListeners.delete(done)
+      signal?.removeEventListener('abort', done)
       resolve()
     }
     scrollSettleListeners.add(done)
@@ -393,7 +394,7 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
   }
 
   function scheduleDetails() {
-    if (!isCurrent() || detailing.size >= 2) return
+    if (!isCurrent() || detailing.size >= (requestedTextPage ? 2 : 1)) return
     const pages = new Set([requestedTextPage])
     for (let page = renderPriorityPage; page <= visibleEnd; page++) pages.add(page)
     for (const page of [visibleEnd + 1, renderPriorityPage - 1]) pages.add(page)
@@ -417,10 +418,11 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
         detailing.delete(job)
         if (!isCurrent() || job.cancelled) return
         if (requestedTextPage === page) requestedTextPage = 0
+        job.interactive = false
         updateCanvasBytes(job)
         scheduleIdle()
       })
-      if (detailing.size >= 2) break
+      break
     }
   }
 
@@ -428,6 +430,8 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
     const wrapper = event.target.closest?.('.pdf-page-wrapper')
     if (!wrapper) return
     requestedTextPage = Number(wrapper.dataset.page)
+    const job = jobs.get(requestedTextPage)
+    if (job) job.interactive = true
     scheduleDetails()
   }
 
@@ -703,6 +707,9 @@ async function _mountDeferredTextLayer(job, generation) {
       if (textContent) pdfNativeTextContentCache.set(pageNum, textContent)
     }
     if (stale()) return
+    // A recovery response can arrive in the middle of a new scroll gesture.
+    await waitForScrollSettleOrImmediate(job.interactive, job.controller.signal)
+    if (stale()) return
     const textLayer = new pdfjsLib.TextLayer({
       textContentSource: textContent,
       container: textLayerDiv,
@@ -712,6 +719,8 @@ async function _mountDeferredTextLayer(job, generation) {
     await textLayer.render()
     textLayerDiv.style.width = `${viewport.rawDims.pageWidth * viewport.scale * viewport.userUnit}px`
     textLayerDiv.style.height = `${viewport.rawDims.pageHeight * viewport.scale * viewport.userUnit}px`
+    if (stale()) return
+    await waitForScrollSettleOrImmediate(job.interactive, job.controller.signal)
     if (stale()) return
     alignTextLayer(textLayer, textContent, viewport, textLayerDiv)
     job.textLayerMounted = true
@@ -826,7 +835,8 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
     const viewport = page.getViewport({ scale: currentScale })
     job.viewport = viewport
 
-    if (earlyCacheRendered && dimMismatch) {
+    if (earlyCacheRendered && (canvas.width !== Math.floor(viewport.width * firstPassRatio)
+      || canvas.height !== Math.floor(viewport.height * firstPassRatio))) {
       // Page dimensions differed from fallback page 1 dimension; sync layout & re-render at exact viewport
       earlyCacheRendered = false
     }
@@ -871,7 +881,10 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
       targetCanvas.style.width = `${viewport.width}px`
       targetCanvas.style.height = `${viewport.height}px`
 
-      if (docId) {
+      const triedPreviewSize = cachedDim && pixelRatio === firstPassRatio
+        && Math.floor(cachedDim.width * currentScale * pixelRatio) === targetW
+        && Math.floor(cachedDim.height * currentScale * pixelRatio) === targetH
+      if (docId && !triedPreviewSize) {
         const cachedHit = await drawCachedPageToCanvas(docId, pageNum, targetCanvas, targetW, targetH)
         if (stale()) return false
         if (cachedHit) return true
