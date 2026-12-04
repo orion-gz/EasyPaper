@@ -2441,6 +2441,16 @@ function renderTransContent(pageNum, text, cached = false) {
   const statusEl  = $(`trans-status-${pageNum}`)
   if (!contentEl) return
 
+  if (isActivelyScrolling() && state.currentContentKind !== 'html_article') {
+    const revision = translationRevision
+    void waitForScrollSettled().then(() => {
+      if (contentEl.isConnected && revision === translationRevision && state.translationCache[pageNum] === text) {
+        renderTransContent(pageNum, text, cached)
+      }
+    })
+    return
+  }
+
   // IntersectionObserver의 현재 페이지 콜백은 스크롤 중 노출 비율이 바뀔 때마다
   // 여러 번 실행된다. 이미 같은 번역을 그린 상태에서 DOM을 다시 만들면 아래의
   // 재세그멘테이션 경로가 메모 카드까지 제거/재생성해 메모가 깜빡이거나 편집
