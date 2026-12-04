@@ -3712,7 +3712,7 @@ const PROVIDER_CONFIG = [
   {
     id: 'antigravity', label: 'Antigravity', icon: icon('zap', 13),
     models: [
-      // https://antigravity.google/docs/models and agy models (2026-11-19)
+      // https://antigravity.google/docs/cli/headless and agy models (2026-12-04)
       { value: 'gemini-4-neon-low', label: 'Neon · Low', group: 'Gemini 4 Neon' },
       { value: 'gemini-4-neon-medium', label: 'Neon · Medium', group: 'Gemini 4 Neon' },
       { value: 'gemini-4-neon-high', label: 'Neon · High', group: 'Gemini 4 Neon' },
@@ -3729,11 +3729,17 @@ const PROVIDER_CONFIG = [
       { value: 'gemini-4-hydrogen-xhigh', label: 'Hydrogen · xHigh', group: 'Gemini 4 Hydrogen' },
       { value: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)', group: 'Orchestrator' },
       { value: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon)', group: 'Orchestrator' },
-      { value: 'gemini-pro-orchestrator-g1-pro', label: 'Orchestrator (Argon)', group: 'Orchestrator' },
+      { value: 'gemini-pro-orchestrator-argon', label: 'Orchestrator (Argon)', group: 'Orchestrator' },
       // Gemini 3.8 Flash
       { value: 'Gemini 3.8 Flash (Low)',    label: 'Flash · Low',    group: 'Gemini 3.8 Flash' },
       { value: 'Gemini 3.8 Flash (Medium)', label: 'Flash · Medium', group: 'Gemini 3.8 Flash' },
       { value: 'Gemini 3.8 Flash (High)',   label: 'Flash · High',   group: 'Gemini 3.8 Flash' },
+      // https://antigravity.google/docs/enterprise
+      { value: 'gemini-3.7-flash-medium', label: 'Flash · Medium', group: 'Gemini 3.7 Flash' },
+      { value: 'gemini-3.7-flash-high', label: 'Flash · High', group: 'Gemini 3.7 Flash' },
+      { value: 'gemini-3.6-flash-medium', label: 'Flash · Medium', group: 'Gemini 3.6 Flash' },
+      { value: 'gemini-3.6-flash-high', label: 'Flash · High', group: 'Gemini 3.6 Flash' },
+      { value: 'gemini-3.1-pro-high', label: 'Gemini 3.1 Pro · High' },
       { value: 'Claude Sonnet 5.5 (Low)', label: 'Sonnet · Low', group: 'Claude Sonnet 5.5' },
       { value: 'Claude Sonnet 5.5 (Medium)', label: 'Sonnet · Medium', group: 'Claude Sonnet 5.5' },
       { value: 'Claude Sonnet 5.5 (High)', label: 'Sonnet · High', group: 'Claude Sonnet 5.5' },
@@ -3746,7 +3752,7 @@ const PROVIDER_CONFIG = [
   },
   {
     id: 'claude_code', label: 'Claude Code', icon: icon('terminal', 13),
-    // https://code.claude.com/docs/en/model-config (2026-11-19)
+    // https://code.claude.com/docs/en/model-config (2026-12-04)
     models: [
       { value: 'sonnet|low', label: 'Sonnet · Low', group: 'Sonnet 5.5' },
       { value: 'sonnet|medium', label: 'Sonnet · Medium', group: 'Sonnet 5.5' },
@@ -3758,6 +3764,16 @@ const PROVIDER_CONFIG = [
       { value: 'claude-fable-5-2|high', label: 'Fable · High', group: 'Fable 5.2' },
       { value: 'claude-fable-5-2|xhigh', label: 'Fable · xHigh', group: 'Fable 5.2' },
       { value: 'claude-fable-5-2|max', label: 'Fable · Max', group: 'Fable 5.2' },
+      { value: 'claude-fable-5-1|low', label: 'Fable · Low', group: 'Fable 5.1' },
+      { value: 'claude-fable-5-1|medium', label: 'Fable · Medium', group: 'Fable 5.1' },
+      { value: 'claude-fable-5-1|high', label: 'Fable · High', group: 'Fable 5.1' },
+      { value: 'claude-fable-5-1|xhigh', label: 'Fable · xHigh', group: 'Fable 5.1' },
+      { value: 'claude-fable-5-1|max', label: 'Fable · Max', group: 'Fable 5.1' },
+      { value: 'claude-fable-5|low', label: 'Fable · Low', group: 'Fable 5' },
+      { value: 'claude-fable-5|medium', label: 'Fable · Medium', group: 'Fable 5' },
+      { value: 'claude-fable-5|high', label: 'Fable · High', group: 'Fable 5' },
+      { value: 'claude-fable-5|xhigh', label: 'Fable · xHigh', group: 'Fable 5' },
+      { value: 'claude-fable-5|max', label: 'Fable · Max', group: 'Fable 5' },
       { value: 'opus|low', label: 'Opus · Low', group: 'Opus 5.5' },
       { value: 'opus|medium', label: 'Opus · Medium', group: 'Opus 5.5' },
       { value: 'opus|high', label: 'Opus · High', group: 'Opus 5.5' },
@@ -3772,18 +3788,20 @@ const PROVIDER_CONFIG = [
   },
   {
     id: 'codex', label: 'Codex', icon: icon('code', 13),
-    // https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex (2026-11-19)
+    // https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json (2026-12-04)
     models: [
       { value: 'gpt-6.2-astra|low', label: 'GPT-6.2 Astra · Low', group: 'GPT-6.2 Astra' },
       { value: 'gpt-6.2-astra|medium', label: 'GPT-6.2 Astra · Medium', group: 'GPT-6.2 Astra' },
       { value: 'gpt-6.2-astra|high', label: 'GPT-6.2 Astra · High', group: 'GPT-6.2 Astra' },
       { value: 'gpt-6.2-astra|xhigh', label: 'GPT-6.2 Astra · xHigh', group: 'GPT-6.2 Astra' },
       { value: 'gpt-6.2-astra|max', label: 'GPT-6.2 Astra · Max', group: 'GPT-6.2 Astra' },
+      { value: 'gpt-6.2-astra|ultra', label: 'GPT-6.2 Astra · Ultra', group: 'GPT-6.2 Astra' },
       { value: 'gpt-6.2-sol|low', label: 'GPT-6.2 Sol · Low', group: 'GPT-6.2 Sol' },
       { value: 'gpt-6.2-sol|medium', label: 'GPT-6.2 Sol · Medium', group: 'GPT-6.2 Sol' },
       { value: 'gpt-6.2-sol|high', label: 'GPT-6.2 Sol · High', group: 'GPT-6.2 Sol' },
       { value: 'gpt-6.2-sol|xhigh', label: 'GPT-6.2 Sol · xHigh', group: 'GPT-6.2 Sol' },
       { value: 'gpt-6.2-sol|max', label: 'GPT-6.2 Sol · Max', group: 'GPT-6.2 Sol' },
+      { value: 'gpt-6.2-sol|ultra', label: 'GPT-6.2 Sol · Ultra', group: 'GPT-6.2 Sol' },
       // GPT-6.1 Terra
       { value: 'gpt-6.1-terra|low',    label: 'Terra · Low',    group: 'GPT-6.1 Terra' },
       { value: 'gpt-6.1-terra|medium', label: 'Terra · Medium', group: 'GPT-6.1 Terra' },
@@ -3838,6 +3856,10 @@ const PROVIDER_CONFIG = [
       { value: 'gpt-5.6-luna|high',   label: 'Luna · High',   group: 'GPT-5.6 Luna' },
       { value: 'gpt-5.6-luna|xhigh',  label: 'Luna · xHigh',  group: 'GPT-5.6 Luna' },
       { value: 'gpt-5.6-luna|max',    label: 'Luna · Max',    group: 'GPT-5.6 Luna' },
+      { value: 'gpt-5.5|low', label: 'GPT-5.5 · Low', group: 'GPT-5.5' },
+      { value: 'gpt-5.5|medium', label: 'GPT-5.5 · Medium', group: 'GPT-5.5' },
+      { value: 'gpt-5.5|high', label: 'GPT-5.5 · High', group: 'GPT-5.5' },
+      { value: 'gpt-5.5|xhigh', label: 'GPT-5.5 · xHigh', group: 'GPT-5.5' },
     ]
   },
   {

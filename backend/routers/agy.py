@@ -28,12 +28,6 @@ async def get_agy_models():
     """agy models 명령으로 실제 지원 모델 목록 반환"""
     from config import get_agy_path, get_agy_env, windows_safe_exec_args
     agy_path = get_agy_path()
-    # https://antigravity.google/docs/models
-    enterprise_only_prefixes = (
-        "gemini-3.7-flash", "gemini 3.7 flash",
-        "gemini-3.6-flash", "gemini 3.6 flash",
-        "gemini-3.1-pro", "gemini 3.1 pro",
-    )
     try:
         proc = await asyncio.create_subprocess_exec(
             *windows_safe_exec_args([agy_path, "models"]),
@@ -45,7 +39,6 @@ async def get_agy_models():
         models = [
             line.strip() for line in stdout.decode("utf-8", errors="replace").splitlines()
             if line.strip() and not line.startswith("\r")
-            and not line.strip().casefold().startswith(enterprise_only_prefixes)
         ]
         # https://antigravity.google/docs/models (retired November 18, 2026)
         retired_prefixes = (
