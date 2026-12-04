@@ -163,6 +163,55 @@ test('jumping within a short paper paints the destination while text recovery is
   } finally { release() }
 })
 
+test('an unloaded sheet visibly moves before its bitmap is available', async ({ page }) => {
+  const doc = { id: 'empty-sheet', filename: 'Sheets.pdf', total_pages: 60, metadata: {}, translated_pages: [] }
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.route('**/api/library/empty-sheet/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(60) }))
+  await page.addInitScript(() => {
+    const open = IDBFactory.prototype.open
+    IDBFactory.prototype.open = function(name, ...args) {
+      // Keep the bitmap cache cold and pending for every page in this frame.
+      if (name === 'easypaper_pdf_page_cache_v1') return {}
+      return open.call(this, name, ...args)
+    }
+  })
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=empty-sheet' })
+  await waitForReaderReady(page, { text: false })
+  const reader = activeReader(page)
+  const sheet = reader.locator('.pdf-page-wrapper[data-page="40"] .pdf-page-inner')
+  await sheet.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await expect(sheet.locator('canvas')).toHaveCount(0)
+  const box = await sheet.boundingBox()
+  const viewport = await reader.locator('#viewer-scroll-container').boundingBox()
+  const clip = {
+    x: Math.round(Math.max(box.x, viewport.x) + 20),
+    y: Math.round(Math.max(box.y, viewport.y) + Math.min(box.height, viewport.height) / 2),
+    width: 10, height: 80,
+  }
+  const before = await page.screenshot({ clip })
+  await sheet.evaluate(node => { node.closest('#viewer-scroll-container').scrollTop += 13 })
+  const after = await page.screenshot({ clip })
+  // Sample actual screen pixels midway down the paper, far from its edges.
+  const readColumn = buffer => page.evaluate(async data => {
+    const img = new Image()
+    img.src = 'data:image/png;base64,' + data
+    await img.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = 1
+    canvas.height = img.height
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(img, 0, 0)
+    const pixels = ctx.getImageData(0, 0, 1, img.height).data
+    return Array.from({ length: img.height }, (_, y) => Array.from(pixels.slice(y * 4, y * 4 + 3)).join(','))
+  }, buffer.toString('base64'))
+  const first = await readColumn(before)
+  const second = await readColumn(after)
+  expect(new Set(first).size).toBeGreaterThan(1)
+  expect(new Set(second).size).toBeGreaterThan(1)
+  expect(second).not.toEqual(first)
+})
+
 test('dense page overlays batch layout and page hover keeps reading geometry stable', async ({ page, context, browserName }) => {
   const doc = { id: 'dense', filename: 'Dense.pdf', total_pages: 4, metadata: { title: 'Dense PDF' }, translated_pages: [] }
   await mockBaseRoutes(page, { documents: [doc] })
@@ -177,6 +226,7 @@ test('dense page overlays batch layout and page hover keeps reading geometry sta
   ] } }))
   await gotoApp(page)
   await page.evaluate(() => { location.hash = '#viewer?id=dense' })
+  await waitForReaderReady(page, { text: false })
   // Exercise a newly rendered page reached by scrolling, not just startup.
   const wrapper = activeReader(page).locator('.pdf-page-wrapper[data-page="4"]')
   await wrapper.evaluate(node => node.scrollIntoView({ block: 'start', behavior: 'instant' }))
@@ -377,6 +427,7 @@ test('expanded memo margins retain their footprint while scrolling away and back
     location.hash = '#viewer?id=margin-pages'
   })
   const reader = activeReader(page)
+  await waitForReaderReady(page, { text: false })
   const first = reader.locator('.page-pair[data-page="1"]')
   await expect(first.locator('.memo-margin-left .floating-memo')).toHaveCount(12)
   const height = await first.evaluate(el => el.offsetHeight)
