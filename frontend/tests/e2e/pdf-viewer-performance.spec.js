@@ -143,6 +143,26 @@ test('rapid jumps cancel stale text requests and finish the destination page', a
   expect(errors).toEqual([])
 })
 
+test('jumping within a short paper paints the destination while text recovery is pending', async ({ page }) => {
+  const doc = { id: 'short-jump', filename: 'Short.pdf', total_pages: 24, metadata: {}, translated_pages: [] }
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.route('**/api/library/short-jump/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(24) }))
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  await page.route('**/api/pdf-text/**', async route => {
+    await gate
+    await route.fulfill({ json: { recovery: null } }).catch(() => {})
+  })
+  try {
+    await gotoApp(page)
+    await page.evaluate(() => { location.hash = '#viewer?id=short-jump' })
+    await waitForReaderReady(page, { text: false })
+    const destination = activeReader(page).locator('.pdf-page-wrapper[data-page="20"]')
+    await destination.evaluate(node => node.scrollIntoView({ block: 'start', behavior: 'instant' }))
+    await expect(destination.locator('canvas[data-rendered]')).toBeVisible()
+  } finally { release() }
+})
+
 test('dense page overlays batch layout and page hover keeps reading geometry stable', async ({ page, context, browserName }) => {
   const doc = { id: 'dense', filename: 'Dense.pdf', total_pages: 4, metadata: { title: 'Dense PDF' }, translated_pages: [] }
   await mockBaseRoutes(page, { documents: [doc] })

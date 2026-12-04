@@ -32,8 +32,6 @@ const pdfNativeTextContentCache = new Map()
 const renderedTextLayers = new Map()
 let currentScale = 1.5
 let pageObserver = null
-let pageVisibilityObserver = null
-let visiblePageHeights = {}
 let loadGeneration = 0
 let disposeScrollView = () => {}
 let suspended = false
@@ -236,14 +234,11 @@ export async function renderScrollView(container, zoom, { onPageVisible, preserv
 
   const numPages = pdfDoc.numPages
   const jobs = new Map()
-  const nearby = new Set()
   const queue = new Map()
-  let active = 0
   let pumpTimer = null
   let reconcileFrame = null
   let renderTargets = []
   let resizeObserver
-  let currentPage = 1
   let renderPriorityPage = 1
   let lastNotifiedPage = null
   const isCurrent = () => myGeneration === renderGeneration
@@ -267,13 +262,26 @@ export async function renderScrollView(container, zoom, { onPageVisible, preserv
       })
       inner.replaceChildren(...(retained ? [retained] : []))
     }
+    retainedBytes -= job.bytes || 0
     jobs.delete(job.pageNum)
   }
 
-  const isLargeDocument = numPages > 48
-  const preRenderRadius = isLargeDocument ? 15 : numPages
-  const maxRetainedPages = isLargeDocument ? 250 : numPages
-  const eagerRenderAll = !isLargeDocument
+  const painting = new Set()
+  const detailing = new Set()
+  const canvasBudget = 192 * 1024 * 1024
+  let retainedBytes = 0
+  let previousWindow = ''
+  let visibleEnd = 1
+  let direction = 1
+  let idleTimer = null
+  let requestedTextPage = 0
+
+  function updateCanvasBytes(job) {
+    const canvas = job.wrapper.querySelector('canvas[data-rendered]')
+    const bytes = canvas ? canvas.width * canvas.height * 4 : 0
+    retainedBytes += bytes - (job.bytes || 0)
+    job.bytes = bytes
+  }
   let initialPageReadyResolve = null
   const initialPageReadyPromise = new Promise(resolve => {
     initialPageReadyResolve = resolve
@@ -291,6 +299,7 @@ export async function renderScrollView(container, zoom, { onPageVisible, preserv
     if (!job || !job.textLayerMounted) return
     job.textLayer?.cancel()
     job.textLayer = null
+    job.textAttempted = false
     job.textLayerMounted = false
     renderedTextLayers.delete(job.pageNum)
     const inner = job.wrapper.querySelector('.pdf-page-inner')
@@ -317,6 +326,7 @@ export async function renderScrollView(container, zoom, { onPageVisible, preserv
     const h1x = Math.floor(job.viewport.height)
     if (currentCanvas.width <= w1x && currentCanvas.height <= h1x) {
       job.hiResRendered = false
+      job.hiResAttempted = false
       job.needsHiResUpgrade = (job.dpr || 1) > 1.15
       return
     }
@@ -334,193 +344,175 @@ export async function renderScrollView(container, zoom, { onPageVisible, preserv
         currentCanvas.width = 0
         currentCanvas.height = 0
         job.hiResRendered = false
+        job.hiResAttempted = false
         job.needsHiResUpgrade = (job.dpr || 1) > 1.15
       }
     } catch {}
   }
 
-  function trimPages() {
+  function protectedPage(job) {
+    if (job.wrapper.contains(document.activeElement)) return true
     const selection = window.getSelection()
-    if (isLargeDocument) {
-      // Only cancel in-flight canvas renders if the user jumped far away (beyond the
-      // ±15 page pre-render window), so background pre-rendering around the current page
-      // completes without interruption!
-      for (const job of jobs.values()) {
-        if (!job.canvasRendered && Math.abs(job.pageNum - renderPriorityPage) > preRenderRadius) {
-          release(job)
-        }
-      }
-      // In textbook-sized documents, strip heavy textLayer/overlay DOM (thousands of spans)
-      // from pages that are more than 3 pages away from the current reading position,
-      // and downgrade off-screen Retina (2x) canvases to 1x to save 75% VRAM while keeping
-      // the rendered <canvas> bitmap alive across the session (up to 250 pages)!
-      for (const job of jobs.values()) {
-        if (!job.done) continue
-        const dist = Math.abs(job.pageNum - renderPriorityPage)
-        if (job.hiResRendered && dist > 2) {
-          downgradeCanvasTo1x(job)
-        }
-        if (!job.textLayerMounted || dist <= 3) continue
-        if (job.wrapper.contains(document.activeElement)) continue
-        if (selection?.rangeCount && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(job.wrapper)) continue
-        const hasMemos = Boolean(job.wrapper.querySelector('.floating-memo'))
-        if (hasMemos) continue
+    return selection?.rangeCount && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(job.wrapper)
+  }
+
+  function idleWork() {
+    idleTimer = null
+    if (!isCurrent() || activeScrolling) return
+    // Only one expensive operation per task, including bitmap downsampling.
+    for (const job of jobs.values()) {
+      if (!job.done || detailing.has(job) || protectedPage(job)) continue
+      const distance = Math.max(renderPriorityPage - job.pageNum, job.pageNum - visibleEnd)
+      if (distance <= 2) continue
+      if ((jobs.size > 250 || retainedBytes > canvasBudget) && !job.wrapper.querySelector('.floating-memo')) {
+        release(job)
+      } else if (job.hiResRendered) {
+        downgradeCanvasTo1x(job)
+        updateCanvasBytes(job)
+        if (job.hiResRendered) continue
+      } else if (distance > 3 && job.textLayerMounted && !job.wrapper.querySelector('.floating-memo')) {
         releaseTextLayerOnly(job)
-      }
+      } else continue
+      scheduleIdle()
+      break
     }
-    if (eagerRenderAll) return
-    const candidates = [...jobs.values()]
-      .filter(job => Math.abs(job.pageNum - renderPriorityPage) > preRenderRadius && !nearby.has(job.pageNum) && !job.wrapper.contains(document.activeElement) && !(
-        selection?.rangeCount && !selection.isCollapsed
-        && selection.getRangeAt(0).intersectsNode(job.wrapper)
-      ))
-      .sort((a, b) => Math.abs(b.pageNum - renderPriorityPage) - Math.abs(a.pageNum - renderPriorityPage))
-    for (const job of candidates) {
-      if (jobs.size <= maxRetainedPages && job.done) continue
-      release(job)
+    scheduleDetails()
+  }
+
+  function scheduleIdle() {
+    if (idleTimer === null && isCurrent() && !activeScrolling) idleTimer = setTimeout(idleWork, 16)
+  }
+
+  function scheduleDetails() {
+    if (!isCurrent() || detailing.size >= 2) return
+    const pages = new Set([requestedTextPage])
+    for (let page = renderPriorityPage; page <= visibleEnd; page++) pages.add(page)
+    for (const page of [visibleEnd + 1, renderPriorityPage - 1]) pages.add(page)
+    for (const page of pages) {
+      const job = jobs.get(page)
+      if (!job?.done || !job.canvasRendered || detailing.has(job)) continue
+      if (activeScrolling && requestedTextPage !== page) continue
+      const wantText = !job.textLayerMounted && !job.textAttempted
+      const wantHiRes = !activeScrolling && job.needsHiResUpgrade && !job.hiResAttempted && page >= renderPriorityPage && page <= visibleEnd
+      if (!wantText && !wantHiRes) continue
+      detailing.add(job)
+      let task
+      if (wantText) {
+        job.textAttempted = true
+        task = _mountDeferredTextLayer(job, myGeneration)
+      } else {
+        job.hiResAttempted = true
+        task = _upgradeDeferredHiResCanvas(job, myGeneration)
+      }
+      task.finally(() => {
+        detailing.delete(job)
+        if (!isCurrent() || job.cancelled) return
+        if (requestedTextPage === page) requestedTextPage = 0
+        updateCanvasBytes(job)
+        scheduleIdle()
+      })
+      if (detailing.size >= 2) break
     }
   }
 
+  function requestText(event) {
+    const wrapper = event.target.closest?.('.pdf-page-wrapper')
+    if (!wrapper) return
+    requestedTextPage = Number(wrapper.dataset.page)
+    scheduleDetails()
+  }
+
   function scheduleRender() {
-    if (pumpTimer !== null || !isCurrent()) return
-    // Yield between pages, leaving input/scroll events a chance to run.
-    const maxConcurrent = isLargeDocument ? 3 : 2
+    if (pumpTimer !== null || !queue.size || !isCurrent()) return
     pumpTimer = setTimeout(() => {
       pumpTimer = null
-      if (!isCurrent()) return
-      while (active < maxConcurrent && queue.size) {
-        const pageNum = [...queue.keys()].sort((a, b) => {
-          const aNear = nearby.has(a) ? 0 : 1
-          const bNear = nearby.has(b) ? 0 : 1
-          if (aNear !== bNear) return aNear - bNear
-          const da = Math.abs(a - renderPriorityPage)
-          const db = Math.abs(b - renderPriorityPage)
-          if (da !== db) return da - db
-          // Prefer forward reading direction (+1 before -1)
-          return (a >= renderPriorityPage ? 0 : 1) - (b >= renderPriorityPage ? 0 : 1)
-        })[0]
-        const wrapper = queue.get(pageNum)
+      while (painting.size < 2 && queue.size && isCurrent()) {
+        const [pageNum, wrapper] = queue.entries().next().value
         queue.delete(pageNum)
-        const withinPreRenderWindow = Math.abs(pageNum - renderPriorityPage) <= preRenderRadius
-        if ((!eagerRenderAll && !nearby.has(pageNum) && !withinPreRenderWindow) || jobs.has(pageNum)) continue
-        const job = { wrapper, pageNum, controller: new AbortController(), cancelled: false, done: false, textLayerMounted: false }
+        if (jobs.has(pageNum)) continue
+        if (retainedBytes >= canvasBudget && (pageNum < renderPriorityPage || pageNum > visibleEnd)) continue
+        const job = { wrapper, pageNum, controller: new AbortController() }
         jobs.set(pageNum, job)
-        active++
-        _renderPage(wrapper, pageNum, myGeneration, job, {
-          isLargeDocument,
-          isPriorityPage: () => Math.abs(pageNum - renderPriorityPage) <= 3,
-          isImmediateVisiblePage: () => Math.abs(pageNum - renderPriorityPage) <= 1,
-          onCanvasReady: () => {
-            if (Math.abs(pageNum - renderPriorityPage) <= 1) markInitialPageReady()
-          },
+        painting.add(job)
+        _renderPage(wrapper, pageNum, myGeneration, job, () => {
+          if (pageNum >= renderPriorityPage && pageNum <= visibleEnd) markInitialPageReady()
         }).finally(() => {
-          active--
-          job.done = true
+          painting.delete(job)
           if (job.cancelled) job.page?.cleanup()
           if (!isCurrent()) return
-          trimPages()
-          if (queue.size) scheduleRender()
+          if (!job.cancelled) {
+            job.done = true
+            updateCanvasBytes(job)
+            scheduleIdle()
+          }
+          scheduleRender()
         })
       }
     }, 0)
   }
 
-  // Intersection notifications can lag behind instant jumps and fit/zoom layout
-  // changes (especially in WebKit). Reconcile from current geometry as well.
-  // Binary search keeps long PDFs from measuring every page on each scroll.
   function reconcileRenderWindow() {
     reconcileFrame = null
     if (!isCurrent() || !renderTargets.length) return
     const viewport = container.getBoundingClientRect()
     if (!viewport.height) return
-    const top = viewport.top - 2400
-    const bottom = viewport.bottom + 2400
     let low = 0
-    let high = renderTargets.length
+    let high = renderTargets.length - 1
     while (low < high) {
       const middle = (low + high) >>> 1
-      if (renderTargets[middle].getBoundingClientRect().bottom < top) low = middle + 1
+      if (renderTargets[middle].getBoundingClientRect().bottom <= viewport.top) low = middle + 1
       else high = middle
     }
-    const next = new Set()
-    let firstVisible = null
-    for (let index = low; index < renderTargets.length; index++) {
-      const target = renderTargets[index]
-      const rect = target.getBoundingClientRect()
-      if (rect.top > bottom) break
-      if (firstVisible === null && rect.bottom > viewport.top && rect.top < viewport.bottom) firstVisible = Number(target.dataset.page)
-      const pageNum = Number(target.dataset.page)
-      next.add(pageNum)
-      if (!jobs.has(pageNum)) {
-        const wrapperEl = target.matches('.pdf-page-wrapper') ? target : target.querySelector('.pdf-page-wrapper')
-        if (wrapperEl && !wrapperEl.querySelector('canvas[data-rendered]')) {
-          wrapperEl.querySelector('.pdf-page-inner')?.replaceChildren()
-        }
-        queue.set(pageNum, wrapperEl)
-      } else if (isLargeDocument) {
-        const existingJob = jobs.get(pageNum)
-        const distFromVisible = Math.abs(pageNum - (firstVisible ?? currentPage))
-        if (existingJob && existingJob.done && distFromVisible <= 3) {
-          if (distFromVisible <= 1 && existingJob.needsHiResUpgrade && !existingJob.upgradingHiRes) {
-            existingJob.upgradingHiRes = true
-            _upgradeDeferredHiResCanvas(existingJob, myGeneration).finally(() => {
-              existingJob.upgradingHiRes = false
-            })
-          }
-          if (!existingJob.textLayerMounted && !existingJob.mountingTextLayer) {
-            existingJob.mountingTextLayer = true
-            _mountDeferredTextLayer(existingJob, myGeneration).finally(() => {
-              existingJob.mountingTextLayer = false
-            })
-          }
-        }
-      }
+    const first = low + 1
+    let last = first
+    while (last < numPages && renderTargets[last].getBoundingClientRect().top < viewport.bottom) last++
+    if (first !== renderPriorityPage) direction = Math.sign(first - renderPriorityPage)
+    const key = first + '/' + last + '/' + direction
+    if (key === previousWindow) return
+    previousWindow = key
+    renderPriorityPage = first
+    visibleEnd = last
+    const firstQueued = Math.max(1, first - (direction < 0 ? 3 : 1))
+    const lastQueued = Math.min(numPages, last + (direction > 0 ? 3 : 1))
+    queue.clear()
+    function enqueue(page) {
+      if (!jobs.has(page)) queue.set(page, wrappers[page - 1])
     }
-    renderPriorityPage = firstVisible ?? currentPage
-    nearby.clear()
-    next.forEach(pageNum => nearby.add(pageNum))
-    if (eagerRenderAll) {
-      for (let i = 0; i < renderTargets.length; i++) {
-        const target = renderTargets[i]
-        const pageNum = Number(target.dataset.page)
-        if (!jobs.has(pageNum) && !queue.has(pageNum)) {
-          queue.set(pageNum, target.matches('.pdf-page-wrapper') ? target : target.querySelector('.pdf-page-wrapper'))
-        }
-      }
-    } else {
-      // Pre-render ±preRenderRadius (±15 pages) outward from renderPriorityPage so
-      // scrolling up or down through a textbook finds pages already rendered!
-      const minPage = Math.max(1, renderPriorityPage - preRenderRadius)
-      const maxPage = Math.min(numPages, renderPriorityPage + preRenderRadius)
-      for (let pageNum = minPage; pageNum <= maxPage; pageNum++) {
-        nearby.add(pageNum)
-        if (!jobs.has(pageNum) && !queue.has(pageNum)) {
-          const target = renderTargets[pageNum - 1]
-          if (target) {
-            queue.set(pageNum, target.matches('.pdf-page-wrapper') ? target : target.querySelector('.pdf-page-wrapper'))
-          }
-        }
-      }
-      for (const pageNum of queue.keys()) {
-        if (!nearby.has(pageNum) && Math.abs(pageNum - renderPriorityPage) > preRenderRadius) {
-          queue.delete(pageNum)
-        }
-      }
+    for (let page = first; page <= last; page++) enqueue(page)
+    for (let step = 1; step <= 3; step++) {
+      if (direction > 0 && last + step <= lastQueued) enqueue(last + step)
+      if (direction < 0 && first - step >= firstQueued) enqueue(first - step)
     }
-    trimPages()
+    if (direction > 0 && firstQueued < first) enqueue(firstQueued)
+    if (direction < 0 && lastQueued > last) enqueue(lastQueued)
+    for (const job of [...painting, ...detailing]) {
+      if (!job.cancelled && (job.pageNum < firstQueued || job.pageNum > lastQueued) && !protectedPage(job)) release(job)
+    }
     scheduleRender()
+    scheduleIdle()
+    if (first !== lastNotifiedPage) {
+      lastNotifiedPage = first
+      onPageVisible?.(first)
+    }
   }
+
   function requestReconcile() {
-    markScrollingActive()
     if (reconcileFrame === null && isCurrent()) reconcileFrame = requestAnimationFrame(reconcileRenderWindow)
+  }
+  function onScroll() {
+    markScrollingActive()
+    scrollSettleListeners.add(scheduleIdle)
+    requestReconcile()
   }
 
   disposeScrollView = (preserveCanvas = false) => {
     pageObserver?.disconnect()
-    pageVisibilityObserver?.disconnect()
+    clearTimeout(idleTimer)
+    scrollSettleListeners.delete(scheduleIdle)
+    container.removeEventListener('pointerdown', requestText)
     clearTimeout(pumpTimer)
     cancelAnimationFrame(reconcileFrame)
-    container.removeEventListener('scroll', requestReconcile)
+    container.removeEventListener('scroll', onScroll)
     resizeObserver?.disconnect()
     queue.clear()
     for (const job of jobs.values()) release(job, preserveCanvas)
@@ -626,72 +618,10 @@ export async function renderScrollView(container, zoom, { onPageVisible, preserv
     if (transBlock) transBlock.style.height = `${Math.floor(height)}px`
   })
 
-  if (pageVisibilityObserver) { pageVisibilityObserver.disconnect(); pageVisibilityObserver = null }
-  visiblePageHeights = {}
-
-  // ─── IntersectionObserver (페이지 렌더링용: 미리 2400px 앞서 로딩) ───
-  pageObserver = new IntersectionObserver((entries) => {
-    if (!isCurrent()) return
-    entries.forEach(entry => {
-      const pageNum = parseInt(entry.target.dataset.page)
-      if (entry.isIntersecting) {
-        nearby.add(pageNum)
-        if (!jobs.has(pageNum)) queue.set(pageNum, entry.target.matches('.pdf-page-wrapper') ? entry.target : entry.target.querySelector('.pdf-page-wrapper'))
-      } else {
-        nearby.delete(pageNum)
-        if (!eagerRenderAll) {
-          queue.delete(pageNum)
-        }
-      }
-    })
-    reconcileRenderWindow()
-  }, {
-    root: container,
-    rootMargin: '2400px 0px',
-    threshold: 0.01,
-  })
-
-  // ─── IntersectionObserver (현재 보고 있는 페이지 추적용: 마진 없이 실시간 감지) ───
-  pageVisibilityObserver = new IntersectionObserver((entries) => {
-    if (!isCurrent()) return
-    entries.forEach(entry => {
-      const pageNum = parseInt(entry.target.dataset.page)
-      if (entry.isIntersecting) {
-        visiblePageHeights[pageNum] = entry.intersectionRect.height
-      } else {
-        delete visiblePageHeights[pageNum]
-      }
-    })
-
-    // Track the first page entering from the top of the reader. A taller next
-    // page can occupy more pixels than a short page even while the short page
-    // remains anchored at the top (for example, mixed-size PDFs).
-    const viewportTop = container.getBoundingClientRect().top
-    let currentPageNum = -1
-    let currentPageTop = Infinity
-    for (const page of Object.keys(visiblePageHeights)) {
-      const pageNum = Number(page)
-      const element = renderTargets[pageNum - 1]
-      if (!element) continue
-      const rect = element.getBoundingClientRect()
-      if (rect.bottom <= viewportTop || rect.top >= currentPageTop) continue
-      currentPageTop = rect.top
-      currentPageNum = pageNum
-    }
-
-    if (currentPageNum !== -1 && currentPageNum !== lastNotifiedPage) {
-      currentPage = currentPageNum
-      lastNotifiedPage = currentPageNum
-      onPageVisible?.(currentPageNum)
-    }
-  }, {
-    root: container,
-    rootMargin: '0px 0px',
-    threshold: [0.0, 0.25, 0.5],
-  })
-
+  pageObserver = new IntersectionObserver(requestReconcile, { root: container, threshold: [0, 0.01, 1] })
   renderTargets = Array.from(wrappers, wrapper => wrapper.closest('.page-pair') || wrapper)
-  container.addEventListener('scroll', requestReconcile, { passive: true })
+  container.addEventListener('scroll', onScroll, { passive: true })
+  container.addEventListener('pointerdown', requestText, { passive: true })
   resizeObserver = new ResizeObserver(requestReconcile)
   resizeObserver.observe(container)
   requestReconcile()
@@ -699,7 +629,6 @@ export async function renderScrollView(container, zoom, { onPageVisible, preserv
     // Margin memos may extend below or beside the PDF itself. Keep the page
     // alive while any part of its reading row is in the render window.
     pageObserver.observe(w.closest('.page-pair') || w)
-    pageVisibilityObserver.observe(w.closest('.page-pair') || w)
   })
   await initialPageReadyPromise
 }
@@ -812,7 +741,7 @@ async function _upgradeDeferredHiResCanvas(job, generation) {
   } catch {}
 }
 
-async function _renderPage(wrapper, pageNum, generation, job, { isLargeDocument = false, isPriorityPage = () => true, isImmediateVisiblePage = () => true, onCanvasReady } = {}) {
+async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
   const stale = () => generation !== renderGeneration || job.cancelled
   if (stale()) return
   const inner = wrapper.querySelector('.pdf-page-inner')
@@ -820,7 +749,7 @@ async function _renderPage(wrapper, pageNum, generation, job, { isLargeDocument 
   // Paint offscreen; the previous bitmap remains visible until replacement.
   try {
     const dpr = window.devicePixelRatio || 1
-    const useTwoStagePreview = isLargeDocument && dpr > 1.15
+    const useTwoStagePreview = dpr > 1.15
     const firstPassRatio = useTwoStagePreview ? 1 : dpr
     const cachedDim = pageDimensions.get(pageNum) || pageDimensions.get(1)
     let earlyCacheRendered = false
@@ -895,8 +824,6 @@ async function _renderPage(wrapper, pageNum, generation, job, { isLargeDocument 
     if (!earlyCacheRendered) {
       // 캔버스
       canvas = document.createElement('canvas')
-      canvas.width  = Math.floor(viewport.width  * dpr)
-      canvas.height = Math.floor(viewport.height * dpr)
       canvas.style.width  = `${viewport.width}px`
       canvas.style.height = `${viewport.height}px`
 
@@ -993,18 +920,6 @@ async function _renderPage(wrapper, pageNum, generation, job, { isLargeDocument 
       onCanvasReady?.()
     }
 
-    // 전공서적 등 대형 문서(>48p)에서는 ±15페이지 전체는 1x 해상도로 초고속 프리렌더링만 해두고,
-    // 스크롤이 멈춘 뒤 현재 실제로 눈앞에 보이는 페이지(±1p)만 Retina(dpr) 고해상도 업그레이드하고
-    // 주변 페이지(±3p)에만 텍스트 레이어를 마운트한다.
-    if (isLargeDocument) {
-      await waitForScrollSettleOrImmediate(false, job.controller.signal)
-      if (stale() || !isPriorityPage()) return
-      if (useTwoStagePreview && isImmediateVisiblePage()) {
-        await _upgradeDeferredHiResCanvas(job, generation)
-        if (stale()) return
-      }
-    }
-    await _mountDeferredTextLayer(job, generation)
 
   } catch (e) {
     if (stale()) return
