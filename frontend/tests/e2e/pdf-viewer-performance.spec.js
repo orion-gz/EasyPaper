@@ -57,6 +57,13 @@ test('long PDF loads lazily, bounds canvases and retains rendered pages', async 
   await expect(activeReader(page).locator('.pdf-page-wrapper')).toHaveCount(500)
   expect(await evaluateReader(page, () => window.easyEnglishTabWrites)).toBeLessThan(5000)
   expect(await activeReader(page).locator('.pdf-page-wrapper canvas').count()).toBeLessThanOrEqual(16)
+  const emptySheet = wrapper(350).locator('.pdf-page-inner')
+  await expect(emptySheet).toHaveAttribute('data-page', '350')
+  expect(await emptySheet.evaluate(node => {
+    const bounds = node.getBoundingClientRect()
+    return bounds.width > 0 && bounds.height > 0 &&
+      getComputedStyle(node).backgroundImage.includes('repeating-linear-gradient')
+  })).toBe(true)
   const originalHeight = await wrapper(1).evaluate(node => node.getBoundingClientRect().height)
 
   for (const number of [4, 70, 150, 250, 350, 450, 499, 500]) {

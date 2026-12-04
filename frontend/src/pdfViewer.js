@@ -602,6 +602,7 @@ export async function renderScrollView(container, zoom, { onPageVisible, preserv
 
       const inner = document.createElement('div')
       inner.className = 'pdf-page-inner'
+      inner.dataset.page = i
       wrapper.appendChild(inner)
       container.appendChild(wrapper)
     }
@@ -1153,6 +1154,10 @@ export async function getPDFPageText(pageNumber, signal) {
   const content = await page.getTextContent()
   return content.items.map(item => item.str + (item.hasEOL ? ' ' : '')).join('')
 }
+export function getPDFPageDimensions(pageNumber) {
+  return pageDimensions.get(pageNumber) || pageDimensions.get(1) || { width: 595, height: 841 }
+}
+
 export async function getPDFPageWidth(pageNumber = 1) {
   if (!pdfDoc) return null
   return widestPageWidth || (await pdfDoc.getPage(pageNumber)).getViewport({ scale: 1 }).width
