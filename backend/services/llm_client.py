@@ -2078,6 +2078,9 @@ async def stream_antigravity(
     usage_label: str = None,
     effort_override: str = None
 ) -> AsyncGenerator[str, None]:
+    if model and model.strip() == "gemini-pro-orchestrator-g1-pro":
+        model = "gemini-pro-orchestrator-argon"
+
     from services.lab import settings as lab_settings
     if lab_settings()['enabled']:
         from services.lab_runner import stream
