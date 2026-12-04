@@ -895,6 +895,21 @@ body.toolbar-hidden .panels {
   border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
+/* The sheet scrolls with the document even before its first bitmap is ready. */
+.pdf-page-inner:empty {
+  background-color: var(--bg-surface);
+  background-image: repeating-linear-gradient(to bottom, transparent 0 31px, var(--border-strong) 31px 32px);
+}
+.pdf-page-inner:empty::before {
+  content: attr(data-page);
+  position: absolute;
+  inset: 12px auto auto 16px;
+  padding: 2px 6px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 /* 다크 모드일 때 PDF 원문 페이지 색상 반전 (눈 보호) */
 body:not(.light-theme) .pdf-page-inner canvas {
   filter: invert(0.93) hue-rotate(180deg) contrast(1.05);
