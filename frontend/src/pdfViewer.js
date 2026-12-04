@@ -380,7 +380,9 @@ export async function renderScrollView(container, zoom, { onPageVisible, preserv
   }
 
   function scheduleIdle() {
-    if (idleTimer === null && isCurrent() && !activeScrolling) idleTimer = setTimeout(idleWork, 16)
+    if (!isCurrent()) return
+    if (activeScrolling) scrollSettleListeners.add(scheduleIdle)
+    else if (idleTimer === null) idleTimer = setTimeout(idleWork, 16)
   }
 
   function scheduleDetails() {
