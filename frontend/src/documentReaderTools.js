@@ -34,9 +34,15 @@ export function installReaderTools(adapter, { scroll, toolbar, floating, changed
     return element
   }
   const fitButton = button('document-fit-width', t('navigation:tabs.fitWidth'), '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"><path d="M3 4v16M21 4v16M5 12h14M8 9l-3 3 3 3M16 9l3 3-3 3"/></svg>', floating, () => {
-    fit = true; scheduleFit(); changed()
+    setFit(true); scheduleFit(); changed()
   })
   fitButton.dataset.i18nAriaLabel = fitButton.dataset.i18nTitle = 'navigation:tabs.fitWidth'
+  function setFit(value) {
+    fit = value
+    fitButton.setAttribute('aria-pressed', String(fit))
+    scroll.classList.toggle('manual-zoom', !fit)
+  }
+  setFit(fit)
   const tools = document.createElement('div')
   tools.className = 'document-pointer-tools'
   floating.prepend(tools)
@@ -82,7 +88,7 @@ export function installReaderTools(adapter, { scroll, toolbar, floating, changed
         const zoom = Math.max(0.5, Math.min(3, available / (width * (parallel ? 2 : 1))))
         if (Math.abs(adapter.state.zoom - zoom) > 0.015) await adapter.zoom(zoom)
       } catch (error) { console.warn('Document fit failed:', error) }
-      finally { fitting = null; fitButton.setAttribute('aria-pressed', String(fit)); changed() }
+      finally { fitting = null; changed() }
     })()
     return fitting
   }
@@ -92,7 +98,7 @@ export function installReaderTools(adapter, { scroll, toolbar, floating, changed
     if (event.type === 'change' && event.target.id !== 'setting-default-zoom') return
     if (event.type === 'wheel' && !event.ctrlKey) return
     if (event.type === 'touchstart' && event.touches.length < 2) return
-    fit = false; clearTimeout(fitTimer); fitButton.setAttribute('aria-pressed', 'false'); changed()
+    clearTimeout(fitTimer); setFit(false); changed()
   }
   document.addEventListener('click', manualZoom, true)
   document.addEventListener('change', manualZoom, true)
@@ -227,7 +233,7 @@ export function installReaderTools(adapter, { scroll, toolbar, floating, changed
   return {
     openFind: () => toggle(true),
     fit: () => fit,
-    restore(value) { fit = value; fitButton.setAttribute('aria-pressed', String(fit)) },
+    restore: setFit,
     fitNow: applyFit,
     refresh: scheduleFit,
     setActive(value) {
