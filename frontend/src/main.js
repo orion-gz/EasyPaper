@@ -3247,6 +3247,7 @@ async function resetViewerTranslations(sessionId) {
   try {
     await clearTranslationCacheAPI(sessionId)
     if (state.sessionId !== sessionId) return false
+    state.articleViewer?.invalidateTranslations()
     state.translationCache = {}
     state.translationSentences = {}
     state.translationWarnings = {}

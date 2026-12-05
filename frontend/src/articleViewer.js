@@ -188,27 +188,30 @@ export async function mountArticleViewer(options) {
   })
   let currentUnit = 1
   const visible = new Map()
-  const loaded = new Set()
+  const lastTranslations = new Map()
   const attempted = new Set()
   const requests = new Map()
   const lifetime = new AbortController()
   let pollTimer = null
-  let polling = false
+  let checkingJob = false
   let pollDelay = 3000
 
   async function loadVisible(index) {
-    if (lifetime.signal.aborted || loaded.has(index) || requests.has(index)) return
+    if (lifetime.signal.aborted || requests.has(index)) return
     const pane = visible.get(index)?.querySelector('.article-translation')
     if (!pane) return
+    const content = pane.querySelector('.trans-page-content') || pane
+    const previousChild = content.firstChild
     attempted.add(index)
     const request = new AbortController()
     requests.set(index, request)
     try {
       const data = await getTranslation(index, request.signal)
-      if (request.signal.aborted || !data?.translation) return
-      const content = pane.querySelector('.trans-page-content') || pane
-      content.textContent = data.translation
-      loaded.add(index)
+      if (request.signal.aborted || !data?.translation || content.firstChild !== previousChild) return
+      if (lastTranslations.get(index) !== data.translation) {
+        content.textContent = data.translation
+        lastTranslations.set(index, data.translation)
+      }
     } catch (error) {
       if (!request.signal.aborted) console.warn('Article translation:', error)
     } finally {
@@ -240,34 +243,54 @@ export async function mountArticleViewer(options) {
   root.querySelectorAll('.article-unit').forEach(unit => observer.observe(unit))
 
   function schedulePoll() {
-    if (lifetime.signal.aborted || polling || pollTimer !== null) return
-    if ([...visible.keys()].some(index => !loaded.has(index))) {
+    if (lifetime.signal.aborted || pollTimer !== null) return
+    if (visible.size) {
       pollTimer = setTimeout(pollVisible, pollDelay)
     }
   }
 
-  async function pollVisible() {
+  function pollVisible() {
     pollTimer = null
-    if (![...visible.keys()].some(index => !loaded.has(index))) return
-    polling = true
+    if (!visible.size) return
+    const missing = []
+    for (const index of visible.keys()) {
+      // A saved translation can change independently of the background job.
+      if (lastTranslations.has(index)) void loadVisible(index)
+      else missing.push(index)
+    }
+    if (!missing.length) pollDelay = Math.min(30000, pollDelay * 2)
+    else if (!checkingJob) void pollMissing(missing)
+    schedulePoll()
+  }
+
+  async function pollMissing(missing) {
+    checkingJob = true
     try {
       const job = await options.getTranslationJob?.(lifetime.signal)
       if (lifetime.signal.aborted) return
       const running = job && options.isJobRunning(job)
       const complete = running && Array.isArray(job.completed_pages) ? new Set(job.completed_pages) : null
-      // A manual translation can finish without an active background job.
-      // Retry missing visible sections with backoff while the job is idle.
-      await Promise.all([...visible.keys()].filter(index => !complete || complete.has(index)).map(loadVisible))
+      for (const index of missing) {
+        if (!complete || complete.has(index)) void loadVisible(index)
+      }
       pollDelay = running ? 3000 : Math.min(30000, pollDelay * 2)
     } catch (error) {
       if (!lifetime.signal.aborted) console.warn('Article translation status:', error)
       pollDelay = Math.min(30000, pollDelay * 2)
     } finally {
-      polling = false
-      schedulePoll()
+      checkingJob = false
     }
   }
   return { root,
+    invalidateTranslations() {
+      for (const request of requests.values()) request.abort()
+      lastTranslations.clear()
+      requests.clear()
+      pollDelay = 3000
+      clearTimeout(pollTimer)
+      pollTimer = null
+      schedulePoll()
+    },
     setZoom(value) { zoom = value; root.style.setProperty('--article-zoom', String(zoom)); onZoom(zoom) },
     addPageMemo(page, content) {
       const block = root.querySelector(`.article-unit[data-unit-index="${page}"] [data-block-id]`)
