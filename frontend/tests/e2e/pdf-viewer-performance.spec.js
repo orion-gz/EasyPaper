@@ -4,7 +4,7 @@ import { activeReader, evaluateReader, readerPoint, mockBaseRoutes, gotoApp, wai
 test.use({ deviceScaleFactor: 2 })
 
 // Generate a real multipage PDF without an additional fixture dependency.
-function multipagePdf(count, contentForPage) {
+function multipagePdf(count, contentForPage, pageHeight = 792) {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     `<< /Type /Pages /Count ${count} /Kids [${Array.from({ length: count }, (_, i) => `${4 + i * 2} 0 R`).join(' ')}] >>`,
@@ -12,7 +12,7 @@ function multipagePdf(count, contentForPage) {
   ]
   for (let i = 0; i < count; i++) {
     const content = contentForPage?.(i + 1) ?? `BT /F1 18 Tf 50 700 Td (Performance page ${i + 1}) Tj ET`
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`)
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 ${pageHeight}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`)
     objects.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`)
   }
   let pdf = '%PDF-1.4\n'
@@ -101,6 +101,106 @@ test('long PDF loads lazily, bounds canvases and retains rendered pages', async 
   expect(errors).toEqual([])
 })
 
+async function openSchedulingPdf(page, id, count, { mode = 'research', textHandler, pageHeight } = {}) {
+  const doc = { id, filename: 'Pages.pdf', document_mode: mode, total_pages: count, metadata: { primer_shown: true }, translated_pages: [] }
+  await mockBaseRoutes(page, { documents: [doc], workspaceSettings: { preferred_workspace_mode: mode } })
+  await page.route(/^https:\/\/(?:cdn\.jsdelivr\.net|fonts\.googleapis\.com|fonts\.gstatic\.com)\//, route => route.abort())
+  await page.route('**/api/library/' + id + '/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(count, undefined, pageHeight) }))
+  if (textHandler) await page.route('**/api/pdf-text/**', textHandler)
+  await gotoApp(page)
+  await page.evaluate(id => { location.hash = '#viewer?id=' + id }, id)
+  await waitForReaderReady(page, { text: false })
+}
+
+test('obsolete page fetches cannot occupy both destination paint slots', async ({ page }) => {
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage
+    window.heldPageRequests = []
+    Worker.prototype.postMessage = function(message, ...rest) {
+      const index = message.data?.pageIndex
+      if (message.action === 'GetPage' && index >= 26 && index <= 34 && !window.releasePageRequests) {
+        window.heldPageRequests.push(() => post.call(this, message, ...rest))
+        return
+      }
+      return post.call(this, message, ...rest)
+    }
+  })
+  await openSchedulingPdf(page, 'stale-paints', 80)
+  const sheet = number => activeReader(page).locator('.pdf-page-wrapper[data-page="' + number + '"]')
+  const jump = number => sheet(number).evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await expect(sheet(1).locator('canvas[data-rendered]')).toBeVisible()
+  await jump(30)
+  await expect.poll(() => evaluateReader(page, () => window.heldPageRequests.length)).toBeGreaterThanOrEqual(2)
+  try {
+    await jump(60)
+    await expect(sheet(60).locator('canvas[data-rendered]')).toBeVisible({ timeout: 10000 })
+  } finally {
+    await evaluateReader(page, () => {
+      window.releasePageRequests = true
+      window.heldPageRequests.forEach(send => send())
+    })
+  }
+  await expect(sheet(30).locator('canvas')).toHaveCount(0)
+  await jump(30)
+  await expect(sheet(30).locator('canvas[data-rendered]')).toBeVisible()
+})
+
+for (const mode of ['general', 'research']) {
+  test('visible Retina bitmap sharpens during pending text recovery in ' + mode, async ({ page }) => {
+    let releaseText
+    let requests = 0
+    const gate = new Promise(resolve => { releaseText = resolve })
+    const holdText = async route => {
+      requests++
+      await gate
+      await route.fulfill({ json: { recovery: null } }).catch(() => {})
+    }
+    try {
+      await openSchedulingPdf(page, 'retina-' + mode, 60, { mode, textHandler: holdText })
+      await expect.poll(() => requests).toBeGreaterThan(0)
+      const first = activeReader(page).locator('.pdf-page-wrapper[data-page="1"]')
+      await expect.poll(() => first.locator('canvas[data-rendered]').evaluate(canvas =>
+        canvas.width / parseFloat(canvas.style.width))).toBeGreaterThan(1.9)
+      releaseText()
+      await expect(first.locator('.textLayer')).toContainText('Performance page 1')
+    } finally { releaseText() }
+  })
+}
+
+test('sustained scrolling reclaims offscreen bitmaps before the gesture ends', async ({ page }) => {
+  test.setTimeout(120_000)
+  await openSchedulingPdf(page, 'scroll-budget', 180, { mode: 'general', pageHeight: 2376 })
+  const reader = activeReader(page)
+  const first = reader.locator('.pdf-page-wrapper[data-page="1"]')
+  await expect(first.locator('canvas[data-rendered]')).toBeVisible()
+  const result = await evaluateReader(page, async () => {
+    const scroll = document.querySelector('#viewer-scroll-container')
+    const sheets = scroll.querySelectorAll('.pdf-page-wrapper')
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+    const mib = canvas => canvas.width * canvas.height * 4 / (1024 * 1024)
+    let visitedMiB = 0
+    let peakMiB = 0
+    for (const sheet of sheets) {
+      sheet.scrollIntoView({ behavior: 'instant', block: 'center' })
+      let canvas
+      do {
+        await frame()
+        canvas = sheet.querySelector('canvas[data-rendered]')
+      } while (!canvas)
+      visitedMiB += mib(canvas)
+      const retained = [...scroll.querySelectorAll('canvas[data-rendered]')].reduce((sum, item) => sum + mib(item), 0)
+      peakMiB = Math.max(peakMiB, retained)
+      if (visitedMiB > 220) break
+    }
+    return { visitedMiB, peakMiB }
+  })
+  expect(result.visitedMiB).toBeGreaterThan(220)
+  expect(result.peakMiB).toBeLessThanOrEqual(192)
+  await expect(first.locator('canvas')).toHaveCount(0)
+  await first.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await expect(first.locator('canvas[data-rendered]')).toBeVisible()
+})
+
 test('rapid jumps cancel stale text requests and finish the destination page', async ({ page }) => {
   const doc = { id: 'rapid', filename: 'Rapid.pdf', total_pages: 60, metadata: { title: 'Rapid PDF' }, translated_pages: [] }
   await mockBaseRoutes(page, { documents: [doc] })
@@ -129,6 +229,7 @@ test('rapid jumps cancel stale text requests and finish the destination page', a
   page.on('pageerror', error => errors.push(error.message))
   await gotoApp(page)
   await page.evaluate(() => { location.hash = '#viewer?id=rapid' })
+  await waitForReaderReady(page, { text: false })
   await expect.poll(() => evaluateReader(page, () => window.pdfTextRequests.active)).toBeGreaterThan(0)
   for (const number of [20, 40, 60]) {
     await activeReader(page).locator(`.pdf-page-wrapper[data-page="${number}"]`).evaluate(node => node.scrollIntoView({ block: 'start', behavior: 'instant' }))
@@ -344,6 +445,7 @@ test('translation scrolling pauses hover repaint and hover resumes after scrolli
   } }))
   await gotoApp(page)
   await page.evaluate(() => { location.hash = '#viewer?id=hover-scroll' })
+  await waitForReaderReady(page, { text: false })
   const sentence = activeReader(page).locator('.trans-sentence').first()
   const pane = activeReader(page).locator('#trans-content-1')
   await expect(sentence).toBeVisible()
