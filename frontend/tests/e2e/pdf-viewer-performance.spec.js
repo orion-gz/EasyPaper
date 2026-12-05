@@ -172,8 +172,11 @@ test('an unloaded sheet visibly moves before its bitmap is available', async ({ 
     // Hold the destination's PDF data until its unloaded sheet has been sampled.
     const post = Worker.prototype.postMessage
     Worker.prototype.postMessage = function(message, ...rest) {
-      if (message.action === 'GetPage' && message.data?.pageIndex === 39) {
-        window.releaseSheet = () => post.call(this, message, ...rest)
+      if (message.action === 'GetPage' && message.data?.pageIndex === 39 && !this.sheetReleased) {
+        window.releaseSheet = () => {
+          this.sheetReleased = true
+          post.call(this, message, ...rest)
+        }
         return
       }
       return post.call(this, message, ...rest)
