@@ -248,6 +248,8 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
 
   function release(job, preserveCanvas = false) {
     job.cancelled = true
+    painting.delete(job)
+    job.hiResController?.abort()
     job.controller.abort()
     job.renderTask?.cancel()
     job.textLayer?.cancel()
@@ -265,13 +267,17 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
       })
       inner.replaceChildren(...(retained ? [retained] : []))
     }
-    retainedBytes -= job.bytes || 0
+    if (!preserveCanvas) recordCanvas(job.pageNum, null)
     jobs.delete(job.pageNum)
   }
 
   const painting = new Set()
-  const detailing = new Set()
+  const textJobs = new Set()
+  let hiResJob = null
+  let evictionFrame = null
+  const canvasBytes = new Map()
   const canvasBudget = 192 * 1024 * 1024
+  const reclaimThreshold = canvasBudget - 12 * 1024 * 1024
   let retainedBytes = 0
   let previousWindow = ''
   let visibleEnd = 1
@@ -279,11 +285,40 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
   let idleTimer = null
   let requestedTextPage = 0
 
-  function updateCanvasBytes(job) {
-    const canvas = job.wrapper.querySelector('canvas[data-rendered]')
+  function recordCanvas(pageNum, canvas) {
     const bytes = canvas ? canvas.width * canvas.height * 4 : 0
-    retainedBytes += bytes - (job.bytes || 0)
-    job.bytes = bytes
+    retainedBytes += bytes - (canvasBytes.get(pageNum) || 0)
+    if (bytes) canvasBytes.set(pageNum, bytes)
+    else canvasBytes.delete(pageNum)
+  }
+
+  // Leave room for incoming visible pages. Reclaim at most one backing store
+  // per frame, including old-scale bitmaps still displayed after a zoom.
+  function scheduleEviction() {
+    if (evictionFrame !== null || (retainedBytes <= reclaimThreshold && canvasBytes.size <= 250)) return
+    evictionFrame = requestAnimationFrame(() => {
+      evictionFrame = null
+      if (!isCurrent()) return
+      for (const pageNum of canvasBytes.keys()) {
+        if (pageNum >= renderPriorityPage - 2 && pageNum <= visibleEnd + 2) continue
+        const wrapper = wrappers[pageNum - 1]
+        const job = jobs.get(pageNum)
+        if ((job && (!job.done || textJobs.has(job) || job === hiResJob)) ||
+            protectedPage(wrapper) || wrapper.querySelector('.floating-memo')) continue
+        if (job) release(job)
+        else {
+          const canvas = wrapper.querySelector('canvas[data-rendered]')
+          if (canvas) {
+            canvas.width = 0
+            canvas.height = 0
+            canvas.remove()
+          }
+          recordCanvas(pageNum, null)
+        }
+        scheduleEviction()
+        break
+      }
+    })
   }
   let initialPageReadyResolve = null
   const initialPageReadyPromise = new Promise(resolve => {
@@ -353,10 +388,10 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
     } catch {}
   }
 
-  function protectedPage(job) {
-    if (job.wrapper.contains(document.activeElement)) return true
+  function protectedPage(wrapper) {
+    if (wrapper.contains(document.activeElement)) return true
     const selection = window.getSelection()
-    return selection?.rangeCount && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(job.wrapper)
+    return selection?.rangeCount && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(wrapper)
   }
 
   let lastToolsWindow = ''
@@ -369,14 +404,12 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
     }
     // Only one expensive operation per task, including bitmap downsampling.
     for (const job of jobs.values()) {
-      if (!job.done || detailing.has(job) || protectedPage(job)) continue
+      if (!job.done || textJobs.has(job) || job === hiResJob || protectedPage(job.wrapper)) continue
       const distance = Math.max(renderPriorityPage - job.pageNum, job.pageNum - visibleEnd)
       if (distance <= 2) continue
-      if ((jobs.size > 250 || retainedBytes > canvasBudget) && !job.wrapper.querySelector('.floating-memo')) {
-        release(job)
-      } else if (job.hiResRendered) {
+      if (job.hiResRendered) {
         downgradeCanvasTo1x(job)
-        updateCanvasBytes(job)
+        recordCanvas(job.pageNum, job.wrapper.querySelector('canvas[data-rendered]'))
         if (job.hiResRendered) continue
       } else if (distance > 3 && job.textLayerMounted && !job.wrapper.querySelector('.floating-memo')) {
         releaseTextLayerOnly(job)
@@ -394,45 +427,50 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
   }
 
   function scheduleDetails() {
-    if (!isCurrent() || detailing.size >= (requestedTextPage ? 2 : 1)) return
+    if (!isCurrent()) return
     const pages = new Set([requestedTextPage])
     for (let page = renderPriorityPage; page <= visibleEnd; page++) pages.add(page)
     for (const page of [visibleEnd + 1, renderPriorityPage - 1]) pages.add(page)
     for (const page of pages) {
       const job = jobs.get(page)
-      if (!job?.done || !job.canvasRendered || detailing.has(job)) continue
-      if (activeScrolling && requestedTextPage !== page) continue
-      const wantText = !job.textLayerMounted && !job.textAttempted
-      const wantHiRes = !activeScrolling && job.needsHiResUpgrade && !job.hiResAttempted && page >= renderPriorityPage && page <= visibleEnd
-      if (!wantText && !wantHiRes) continue
-      detailing.add(job)
-      let task
-      if (wantText) {
-        job.textAttempted = true
-        task = _mountDeferredTextLayer(job, myGeneration)
-      } else {
+      if (!job?.done || !job.canvasRendered) continue
+      if (!activeScrolling && !hiResJob && job.needsHiResUpgrade && !job.hiResAttempted &&
+          page >= renderPriorityPage && page <= visibleEnd) {
+        hiResJob = job
         job.hiResAttempted = true
-        task = _upgradeDeferredHiResCanvas(job, myGeneration)
+        const controller = new AbortController()
+        job.hiResController = controller
+        _upgradeDeferredHiResCanvas(job, myGeneration, controller.signal).finally(() => {
+          hiResJob = null
+          job.hiResController = null
+          if (!isCurrent()) return
+          if (!job.cancelled) {
+            if (controller.signal.aborted) job.hiResAttempted = false
+            recordCanvas(page, job.wrapper.querySelector('canvas[data-rendered]'))
+          }
+          scheduleEviction()
+          scheduleIdle()
+        })
       }
-      task.finally(() => {
-        detailing.delete(job)
+      if (job.textLayerMounted || job.textAttempted || (activeScrolling && requestedTextPage !== page)) continue
+      if (textJobs.size >= (requestedTextPage === page ? 2 : 1)) continue
+      textJobs.add(job)
+      job.textAttempted = true
+      _mountDeferredTextLayer(job, myGeneration).finally(() => {
+        textJobs.delete(job)
         if (!isCurrent() || job.cancelled) return
         if (job.controller.signal.aborted) {
-          // The preview remains usable when only the text or Retina pass was interrupted.
           job.controller = new AbortController()
-          if (wantText) {
-            job.textLayerDiv.replaceChildren()
-            job.textLayer = null
-            job.textAttempted = false
-            job.wrapper.querySelectorAll('.pdf-text-recovery-notice').forEach(notice => notice.remove())
-          } else job.hiResAttempted = false
+          job.textLayerDiv.replaceChildren()
+          job.textLayer = null
+          job.textAttempted = false
+          job.wrapper.querySelectorAll('.pdf-text-recovery-notice').forEach(notice => notice.remove())
         }
         if (requestedTextPage === page) requestedTextPage = 0
         job.interactive = false
-        updateCanvasBytes(job)
+        scheduleEviction()
         scheduleIdle()
       })
-      break
     }
   }
 
@@ -461,15 +499,17 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
         const job = { wrapper, pageNum, controller: new AbortController() }
         jobs.set(pageNum, job)
         painting.add(job)
-        _renderPage(wrapper, pageNum, myGeneration, job, () => {
+        _renderPage(wrapper, pageNum, myGeneration, job, canvas => {
+          recordCanvas(pageNum, canvas)
+          scheduleEviction()
           if (pageNum >= renderPriorityPage && pageNum <= visibleEnd) markInitialPageReady()
         }).finally(() => {
           painting.delete(job)
-          if (job.cancelled) job.page?.cleanup()
+          if (job.cancelled && !jobs.has(pageNum)) job.page?.cleanup()
           if (!isCurrent()) return
           if (!job.cancelled) {
             job.done = true
-            updateCanvasBytes(job)
+            scheduleEviction()
             scheduleIdle()
           }
           scheduleRender()
@@ -506,6 +546,7 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
       if (!jobs.has(page)) queue.set(page, wrappers[page - 1])
     }
     for (let page = first; page <= last; page++) enqueue(page)
+    const waitingForVisible = queue.size > 0
     for (let step = 1; step <= 3; step++) {
       if (direction > 0 && last + step <= lastQueued) enqueue(last + step)
       if (direction < 0 && first - step >= firstQueued) enqueue(first - step)
@@ -514,14 +555,25 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
     if (direction < 0 && lastQueued > last) enqueue(lastQueued)
     const outside = job => job.pageNum < firstQueued || job.pageNum > lastQueued
     for (const job of painting) {
-      if (outside(job) && !job.cancelled && !job.canvasRendered && !protectedPage(job)) release(job)
+      const visible = job.pageNum >= first && job.pageNum <= last
+      if (visible || protectedPage(job.wrapper)) continue
+      if (outside(job) || (waitingForVisible && painting.size >= 2)) {
+        // PDF.js getPage() is shared and cannot be aborted. Its late result is
+        // ignored, and the destination can use the slot immediately.
+        release(job, true)
+        if (!outside(job)) enqueue(job.pageNum)
+      }
     }
-    for (const job of detailing) {
-      if (!outside(job) || job.controller.signal.aborted || protectedPage(job)) continue
+    for (const job of textJobs) {
+      if (!outside(job) || job.controller.signal.aborted || protectedPage(job.wrapper)) continue
       job.controller.abort()
-      if (job.textLayerMounted) job.renderTask?.cancel()
-      else job.textLayer?.cancel()
+      job.textLayer?.cancel()
     }
+    if (hiResJob && (hiResJob.pageNum < first || hiResJob.pageNum > last)) {
+      hiResJob.hiResController.abort()
+      hiResJob.renderTask?.cancel()
+    }
+    scheduleEviction()
     scheduleRender()
     scheduleIdle()
     if (first !== lastNotifiedPage) {
@@ -546,6 +598,7 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
     container.removeEventListener('pointerdown', requestText)
     clearTimeout(pumpTimer)
     cancelAnimationFrame(reconcileFrame)
+    cancelAnimationFrame(evictionFrame)
     container.removeEventListener('scroll', onScroll)
     resizeObserver?.disconnect()
     queue.clear()
@@ -642,6 +695,7 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
     const retained = preserveCanvas ? inner.querySelector('canvas[data-rendered]') : null
     inner.replaceChildren(...(retained ? [retained] : []))
     if (retained) {
+      recordCanvas(index + 1, retained)
       retained.style.width = `${width}px`
       retained.style.height = `${height}px`
     }
@@ -756,14 +810,14 @@ async function _mountDeferredTextLayer(job, generation) {
   }
 }
 
-async function _upgradeDeferredHiResCanvas(job, generation) {
-  const stale = () => generation !== renderGeneration || job.cancelled || job.controller.signal.aborted
+async function _upgradeDeferredHiResCanvas(job, generation, signal) {
+  const stale = () => generation !== renderGeneration || job.cancelled || signal.aborted
   if (stale() || !job.needsHiResUpgrade || !job.renderCanvasAtScale || !job.dpr) return
   const inner = job.wrapper?.querySelector('.pdf-page-inner')
   if (!inner) return
   try {
     const hiResCanvas = document.createElement('canvas')
-    const hiOk = await job.renderCanvasAtScale(hiResCanvas, job.dpr)
+    const hiOk = await job.renderCanvasAtScale(hiResCanvas, job.dpr, signal)
     if (!hiOk || stale()) {
       hiResCanvas.width = 0
       hiResCanvas.height = 0
@@ -837,7 +891,7 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
         window.onTextLayerReleased?.(inner.querySelector('.textLayer'), pageNum)
         inner.querySelectorAll('canvas').forEach(previous => { previous.width = 0; previous.height = 0 })
         inner.replaceChildren(canvas, textLayerDiv)
-        onCanvasReady?.()
+        onCanvasReady?.(canvas)
       }
     }
 
@@ -894,7 +948,7 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
     // 캔버스 렌더링: 전공서적 등 대형 문서에서는 1x 해상도(픽셀 수 1/4, 약 4배 빠른 속도)로
     // 먼저 즉시 화면에 띄워 빈 페이지 대기 시간을 없애고, 스크롤이 멈춘 뒤 현재 보고 있는
     // 페이지일 때만 Retina(dpr) 고해상도로 조용히 업그레이드한다 (네이티브 PDF 뷰어 2단계 타일링 원리).
-    const renderCanvasAtScale = async (targetCanvas, pixelRatio) => {
+    const renderCanvasAtScale = async (targetCanvas, pixelRatio, signal = job.controller.signal) => {
       const targetW = Math.floor(viewport.width * pixelRatio)
       const targetH = Math.floor(viewport.height * pixelRatio)
       targetCanvas.width = targetW
@@ -907,7 +961,7 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
         && Math.floor(cachedDim.height * currentScale * pixelRatio) === targetH
       if (docId && !triedPreviewSize) {
         const cachedHit = await drawCachedPageToCanvas(docId, pageNum, targetCanvas, targetW, targetH)
-        if (stale() || job.controller.signal.aborted) return false
+        if (stale() || signal.aborted) return false
         if (cachedHit) return true
       }
 
@@ -935,7 +989,7 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
           renderedOffscreen = false
         }
       }
-      if (stale() || job.controller.signal.aborted) return false
+      if (stale() || signal.aborted) return false
       if (!renderedOffscreen) {
         const ctx = targetCanvas.getContext('2d')
         ctx.scale(pixelRatio, pixelRatio)
@@ -962,7 +1016,7 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
       window.onTextLayerReleased?.(inner.querySelector('.textLayer'), pageNum)
       inner.querySelectorAll('canvas').forEach(previous => { previous.width = 0; previous.height = 0 })
       inner.replaceChildren(canvas, textLayerDiv)
-      onCanvasReady?.()
+      onCanvasReady?.(canvas)
     }
 
 
