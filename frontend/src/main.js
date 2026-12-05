@@ -2500,18 +2500,11 @@ function renderTransContent(pageNum, text, cached = false) {
 
   // PDF 텍스트 레이어가 이미 로드되어 있는 경우, 최신 문장 정렬 매핑을 바탕으로 재세그멘테이션 실행
   const textLayerDiv = document.querySelector(`.pdf-page-wrapper[data-page="${pageNum}"] .textLayer`)
-  if (textLayerDiv) {
+  if (textLayerDiv && state.sessionId) {
+    const editing = textLayerDiv.closest('.pdf-page-wrapper')?.querySelector('.floating-memo-textarea')
+    reRenderPageAnnotations(textLayerDiv, pageNum, { anchorsOnly: Boolean(editing) })
+  } else if (textLayerDiv) {
     segmentElementIntoSentences(textLayerDiv, pageNum, 'pdf-sentence')
-
-    // 주석(하이라이트/언더라인) 및 메모 하이라이트 복원 - 위 재세그멘테이션으로
-    // VirtualTextMap/문장 매핑이 통째로 새로 만들어지기 때문에, 이 페이지에 저장된
-    // 하이라이트/언더라인이 없더라도(메모만 있는 경우) 반드시 다시 그려줘야 한다.
-    // 예전에는 annotations[page_N]이 있을 때만 재렌더링해서, 메모만 있고 하이라이트/
-    // 언더라인은 없는 페이지에서 번역 로딩이 끝나면 메모 하이라이트가 사라지는
-    // 버그가 있었다.
-    if (state.sessionId) {
-      reRenderPageAnnotations(textLayerDiv, pageNum)
-    }
   }
 
   if (statusEl) { statusEl.textContent = '✓ 완료'; statusEl.classList.add('done') }
@@ -13263,22 +13256,24 @@ function updateMemoConnectorLine(pageWrapper, memo) {
   path.setAttribute('d', `M ${anchorX} ${anchorY} C ${cpX1} ${cpY1}, ${cpX2} ${cpY2}, ${targetX} ${targetY}`)
 }
 
-function renderPageMemos(pageNum) {
+function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
   const pageWrapper = viewerScrollContainer.querySelector(`.pdf-page-wrapper[data-page="${pageNum}"]`)
   if (!pageWrapper) return
 
-  const hasMemos = Boolean(loadMemos(state.sessionId)[`page_${pageNum}`]?.length)
+  const pageMemos = loadMemos(state.sessionId)[`page_${pageNum}`] || []
   pageWrapper.closest('.page-pair')?.querySelectorAll('[data-page-memo-align]').forEach(button => {
-    button.disabled = !hasMemos
+    button.disabled = !pageMemos.length
   })
-  releaseMemoAlignment(pageWrapper)
-  pageWrapper.querySelectorAll('.floating-memo').forEach(el => {
-    el._memoResizeObserver?.disconnect()
-    if (el._memoResizeSaveTimer) clearTimeout(el._memoResizeSaveTimer)
-    el.remove()
-  })
-  const svg = pageWrapper.querySelector('.memo-connector-svg')
-  if (svg) svg.innerHTML = ''
+  if (!anchorsOnly) {
+    releaseMemoAlignment(pageWrapper)
+    pageWrapper.querySelectorAll('.floating-memo').forEach(el => {
+      el._memoResizeObserver?.disconnect()
+      if (el._memoResizeSaveTimer) clearTimeout(el._memoResizeSaveTimer)
+      el.remove()
+    })
+    const svg = pageWrapper.querySelector('.memo-connector-svg')
+    if (svg) svg.innerHTML = ''
+  }
 
   // Clear any existing sentence has-memo highlights (VTM 오버레이 및 폴백 스팬)
   const overlay = pageWrapper.querySelector('.pdf-highlight-overlay')
@@ -13317,8 +13312,6 @@ function renderPageMemos(pageNum) {
   }
 
   if (!state.sessionId) return
-  const allMemos = loadMemos(state.sessionId)
-  const pageMemos = allMemos[`page_${pageNum}`] || []
 
   pageMemos.forEach(memo => {
     if (!Number.isFinite(memo.x)) memo.x = 10
@@ -13401,7 +13394,7 @@ function renderPageMemos(pageNum) {
       }
     }
 
-    if (isHidden) return // 카드/커넥터는 그리지 않고 하이라이트만 남긴다
+    if (isHidden || anchorsOnly) return
 
     // 높이를 저장한 기존 메모는 사용자가 직접 조절한 것으로 간주해 그대로
     // 복원한다. 높이 저장값이 없는 기존/신규 메모는 자동 크기 모드로 시작한다.
@@ -14099,7 +14092,8 @@ function renderPageMemos(pageNum) {
       updateMemoConnectorLine(pageWrapper, memo)
     }, 50)
   })
-  installMemoAlignment(pageWrapper, pageMemos, () => state.pdfPageSentences?.[pageNum] || [], updateMemoConnectorLine)
+  if (anchorsOnly) pageWrapper._scheduleMemoAlignment?.()
+  else installMemoAlignment(pageWrapper, pageMemos, () => state.pdfPageSentences?.[pageNum] || [], updateMemoConnectorLine)
 }
 
 function createMemoFromQuotedAnswer(context, answer, button) {
@@ -15092,7 +15086,7 @@ function clearAnnotationsInRange(range, textLayerDiv, pageNum) {
   window.getSelection().removeAllRanges()
 }
 
-function reRenderPageAnnotations(textLayerDiv, pageNum) {
+function reRenderPageAnnotations(textLayerDiv, pageNum, memoOptions) {
   const spans = textLayerDiv.querySelectorAll('.pdf-annotation-highlight, .pdf-annotation-underline')
   spans.forEach(span => {
     const parent = span.parentNode
@@ -15110,8 +15104,7 @@ function reRenderPageAnnotations(textLayerDiv, pageNum) {
   const annotations = loadAnnotations(state.sessionId)
   applyAnnotationsFromOffsets(textLayerDiv, annotations["page_" + pageNum] || [], pageNum)
 
-  // Restore floating memos for the page
-  renderPageMemos(pageNum)
+  renderPageMemos(pageNum, memoOptions)
 }
 
 function showSelectionMenu(rect, showAnnotateGroup, hasExistingAnnotation = true) {
@@ -15383,11 +15376,7 @@ window.onTextLayerRendered = (textLayerDiv, pageNum) => {
   // state and keyboard actions survive. Recalculate their connector geometry.
   if (zoomPreservedMemoPages.get(pageNum) === state.sessionId || geometryPreservedMemoPages.delete(pageNum)) {
     zoomPreservedMemoPages.delete(pageNum)
-    const wrapper = textLayerDiv.closest('.pdf-page-wrapper')
-    wrapper?._scheduleMemoAlignment?.()
-    for (const memo of loadMemos(state.sessionId)[`page_${pageNum}`] || []) {
-      updateMemoConnectorLine(wrapper, memo)
-    }
+    renderPageMemos(pageNum, { anchorsOnly: true })
     return
   }
 
@@ -15403,13 +15392,12 @@ window.onTextLayerRendered = (textLayerDiv, pageNum) => {
     !(state.translationSentences[pageNum] && state.translationSentences[pageNum].length)
   if (pendingRetranslationSegmentation) return
 
-  // Geometry refresh also calls this hook. With cached fallback segmentation,
-  // keep existing cards (and editing state); an evicted page has none to retain.
-  if (!state.translationSentences[pageNum]?.length
-    && textLayerDiv.closest('.pdf-page-wrapper')?.querySelector('.floating-memo')) return
-
-  // Render floating memos
-  renderPageMemos(pageNum)
+  // Bitmap-first rendering lets users open or edit a memo before native text arrives.
+  // Refresh its anchors without replacing the mounted editor or losing its selection.
+  const wrapper = textLayerDiv.closest('.pdf-page-wrapper')
+  const preserveCards = wrapper?.querySelector('.floating-memo-textarea')
+    || (!state.translationSentences[pageNum]?.length && wrapper?.querySelector('.floating-memo'))
+  renderPageMemos(pageNum, { anchorsOnly: Boolean(preserveCards) })
 }
 
 function cropFigureFromCanvas(canvas, imgPercent) {
@@ -19032,24 +19020,6 @@ function segmentPdfElements(container, pageNum) {
     if (pageWrapper) {
       const overlay = getOrCreateOverlay(pageWrapper);
       clearOverlayBoxes(overlay, 'sentence-hover-box', 'sentence-active-box', 'sentence-memo-box', 'sentence-equation-box', 'sentence-pulse-box');
-      // 메모 카드/하이라이트 재렌더링 - 바로 위에서 방금 sentence-memo-box를
-      // 지웠기 때문에, segmentPdfElements를 호출하는 곳(번역 완료, 최초 텍스트
-      // 레이어 렌더링 등) 어디서든 이 시점에 반드시 다시 그려줘야 한다. 예전에는
-      // easypaper_annotations_*(하이라이트/언더라인)에만 있는 "memos" 필드를
-      // 잘못 참조하는 죽은 코드(renderMemoOverlay)가 대신 호출되고 있어서,
-      // 이 함수를 호출하는 경로 중 memo 재호출을 별도로 챙기지 않는 곳에서는
-      // 메모 하이라이트가 그대로 사라진 채 복구되지 않는 버그가 있었다.
-      //
-      // 다만 이미 번역된 적 있는 페이지인데 아직 번역 문장 데이터가 로드되지
-      // 않아 위 2단계에서 정규식 기반 폴백(splitIntoSentences)으로 분할한
-      // 상태라면, 여기서 그리는 위치는 번역이 로드된 뒤 alignSentencesToText로
-      // 재분할되면서 곧 달라진다. 이 상태로 지금 그리면 메모가 잘못된 위치에
-      // 표시됐다가 번역 로딩 완료 시 원래 위치로 튀어 보이므로, 이 경우엔
-      // 건너뛰고 최종(정렬된) 세그멘테이션이 나온 뒤에만 그린다.
-      const usedFallbackSegmentation = !(sentences && sentences.length > 0)
-      if (!(usedFallbackSegmentation && state.translatedPages.has(pageNum))) {
-        renderPageMemos(pageNum);
-      }
     }
   } catch (err) {
     console.warn(`segmentPdfElements failed for p.${pageNum}:`, err);
