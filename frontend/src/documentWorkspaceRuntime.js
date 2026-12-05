@@ -371,7 +371,9 @@ export function installDocumentRuntime(adapter) {
   let previousOpen = { panel: false, outline: false }
   const updateLayout = () => {
     const narrow = window.parent.innerWidth < 1100
-    const panelWidth = sidebar.classList.contains('hidden') || narrow ? 0 : sidebar.offsetWidth + 14
+    const panelOpen = !sidebar.classList.contains('hidden')
+    floating.classList.toggle('panel-open', panelOpen)
+    const panelWidth = panelOpen && !narrow ? sidebar.offsetWidth + 14 : 0
     const outlineWidth = outline.classList.contains('hidden') || narrow ? 0 : 220
     viewer.style.setProperty('--document-panel-space', `${panelWidth}px`)
     viewer.style.setProperty('--document-outline-space', `${outlineWidth}px`)
