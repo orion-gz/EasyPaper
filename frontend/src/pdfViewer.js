@@ -91,8 +91,9 @@ async function loadPDFJS() {
   return pdfjsLib
 }
 
-export async function loadPDF(url, onProgress) {
+export async function loadPDF(url, onProgress, signal) {
   await loadPDFJS()
+  if (signal?.aborted) return null
   const myGeneration = ++loadGeneration
   // WebKit은 파괴된 worker의 진행 중인 렌더를 즉시 reject할 수 있다.
   // 새 문서가 로드되기 시작한 시점부터 기존 렌더를 오래된 작업으로 표시해
@@ -105,6 +106,7 @@ export async function loadPDF(url, onProgress) {
     if (myGeneration === loadGeneration) onProgress?.(progress)
   }
   pdfLoadingTask = loadingTask
+  signal?.addEventListener('abort', () => { void loadingTask.destroy().catch(() => {}) }, { once: true })
 
   if (previousLoadingTask && previousLoadingTask !== loadingTask) {
     previousLoadingTask.destroy().catch(() => {})
@@ -114,7 +116,7 @@ export async function loadPDF(url, onProgress) {
   try {
     nextPdfDoc = await loadingTask.promise
   } catch (error) {
-    if (myGeneration !== loadGeneration) return null
+    if (myGeneration !== loadGeneration || signal?.aborted) return null
     throw error
   }
   if (myGeneration !== loadGeneration) {
@@ -222,8 +224,8 @@ export async function renderPinnedCapture(pageNum, region) {
  * @param {Object}      callbacks
  *   onPageVisible(pageNum)  - 페이지가 뷰포트에 들어올 때마다 호출
  */
-export async function renderScrollView(container, zoom, { onPageVisible, preserveCanvas = false } = {}) {
-  lastScrollView = { container, zoom, onPageVisible }
+export async function renderScrollView(container, zoom, { onPageVisible, onWindowSettled, initialPage, preserveCanvas = false } = {}) {
+  lastScrollView = { container, zoom, onPageVisible, onWindowSettled }
   if (!pdfDoc || suspended) return
   disposeScrollView(preserveCanvas)
   currentScale = zoom
@@ -357,9 +359,14 @@ export async function renderScrollView(container, zoom, { onPageVisible, preserv
     return selection?.rangeCount && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(job.wrapper)
   }
 
+  let lastToolsWindow = ''
   function idleWork() {
     idleTimer = null
     if (!isCurrent() || activeScrolling) return
+    if (lastToolsWindow !== previousWindow) {
+      lastToolsWindow = previousWindow
+      onWindowSettled?.(renderPriorityPage, visibleEnd)
+    }
     // Only one expensive operation per task, including bitmap downsampling.
     for (const job of jobs.values()) {
       if (!job.done || detailing.has(job) || protectedPage(job)) continue
@@ -645,6 +652,7 @@ export async function renderScrollView(container, zoom, { onPageVisible, preserv
     if (transBlock) transBlock.style.height = `${Math.floor(height)}px`
   })
 
+  if (initialPage > 1) scrollToPage(container, initialPage, { instant: true })
   pageObserver = new IntersectionObserver(requestReconcile, { root: container, threshold: [0, 0.01, 1] })
   renderTargets = Array.from(wrappers, wrapper => wrapper.closest('.page-pair') || wrapper)
   container.addEventListener('scroll', onScroll, { passive: true })
@@ -1068,9 +1076,9 @@ export async function resumePDFRendering() {
   if (!suspended) return
   suspended = false
   if (!lastScrollView) return
-  const { container, zoom, onPageVisible } = lastScrollView
+  const { container, zoom, onPageVisible, onWindowSettled } = lastScrollView
   const top = container.scrollTop
-  const resuming = renderScrollView(container, zoom, { onPageVisible })
+  const resuming = renderScrollView(container, zoom, { onPageVisible, onWindowSettled })
   const token = renderGeneration
   await resuming
   if (token !== renderGeneration || suspended) return
