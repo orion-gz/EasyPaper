@@ -149,7 +149,14 @@ test('zoom, fit width, outline and fullscreen update the active reader', async (
 })
 
 test('bookmark toggles persist without replacing unrelated metadata and memo content survives reopening', async ({ page }) => {
-  const doc = await setup(page); await openReader(page)
+  const doc = await setup(page)
+  let releaseText
+  const textGate = new Promise(resolve => { releaseText = resolve })
+  await page.route('**/api/pdf-text/commands/2?**', async route => {
+    await textGate
+    await route.fulfill({ json: { recovery: null } }).catch(() => {})
+  })
+  await openReader(page)
   await run(page, '/page 2')
   await expect.poll(async () => (await snapshot(page)).page).toBe(2)
   await run(page, '/bookmark')
@@ -159,8 +166,15 @@ test('bookmark toggles persist without replacing unrelated metadata and memo con
   await expect.poll(() => doc.metadata.bookmarks).toEqual([])
   await run(page, '/memo')
   const textarea = reader(page).locator('.floating-memo-textarea')
-  await expect(textarea).toBeVisible()
-  await textarea.fill('Spotlight page note')
+  try {
+    await expect(textarea).toBeFocused()
+    await textarea.fill('Spotlight page note')
+    await textarea.evaluate(el => el.setSelectionRange(0, 'Spotlight'.length))
+    releaseText()
+    await expect(reader(page).locator('.pdf-page-wrapper[data-page="2"] .textLayer')).toHaveAttribute('data-segmented', 'true')
+    await expect(textarea).toBeFocused()
+    expect(await textarea.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe('Spotlight')
+  } finally { releaseText() }
   await textarea.evaluate(el => el.blur())
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('easypaper_memos_commands'))?.page_2?.at(-1)?.content)).toBe('Spotlight page note')
   await run(page, '/close-tab')
