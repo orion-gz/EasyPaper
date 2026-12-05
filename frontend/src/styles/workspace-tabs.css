@@ -43,7 +43,7 @@ body[data-ui-style="editorial"] .workspace-tab.active::before { content: ''; pos
 .document-workspace-runtime .panels { position: absolute; inset: 58px 10px 10px; padding: 0; height: auto; border: 1px solid var(--border); border-radius: 0 0 10px 10px; overflow: hidden; }
 .document-workspace-runtime #outline-sidebar { position: absolute; top: 58px; bottom: 10px; left: 10px; width: 220px; border-radius: 0 0 0 10px; z-index: 20; }
 .document-workspace-runtime #outline-sidebar.hidden { display: none !important; }
-.document-workspace-runtime #viewer-screen:has(#outline-sidebar:not(.hidden)) .panels { left: 230px; }
+.document-workspace-runtime #outline-sidebar:not(.hidden) ~ .panels { left: 230px; }
 .document-workspace-runtime #chat-sidebar { width: 360px; min-width: 300px; max-width: 480px; border-left: 1px solid var(--border); background: var(--bg-surface); }
 .document-workspace-runtime .viewer-scroll-container { min-width: 0; background: var(--bg-primary); }
 .document-workspace-runtime .page-pair { --page-pair-gap: 18px; --page-pair-padding: 12px; gap: var(--page-pair-gap); padding: 64px var(--page-pair-padding) 10px; }
@@ -78,7 +78,7 @@ body.light-theme #tab-workspace .workspace-topnav { background: var(--topbar-bg,
 .document-workspace-runtime.light-theme #viewer-screen, .document-workspace-runtime.light-theme .viewer-scroll-container { background: var(--viewer-bg, #f5f8fd); }
 .workspace-load-error { padding: 32px; color: var(--text-primary); }
 @media (max-width: 859px) {
-  .document-workspace-runtime #viewer-screen:has(#outline-sidebar:not(.hidden)) .panels { left: 10px; }
+  .document-workspace-runtime #outline-sidebar:not(.hidden) ~ .panels { left: 10px; }
   .document-workspace-runtime #chat-sidebar:not(.hidden) { position: absolute; top: 0; right: 0; bottom: 0; max-width: min(480px, 95%); z-index: 30; box-shadow: -8px 0 24px #0002; }
   .document-workspace-runtime #chat-resizer { display: none; }
   .document-workspace-runtime #doc-title { max-width: 150px !important; }
@@ -90,7 +90,7 @@ body.light-theme #tab-workspace .workspace-topnav { background: var(--topbar-bg,
 .document-workspace-runtime .document-outline-tabs { flex: 1; gap: 4px; }
 .document-workspace-runtime #floating-scroll-nav .page-display { color: white; font-size: 12px; }
 .document-workspace-runtime #floating-scroll-nav #page-input { color: white; background: #ffffff12; width: 38px; }
-.document-workspace-runtime.document-narrow #viewer-screen:has(#outline-sidebar:not(.hidden)) .panels { left: 10px; }
+.document-workspace-runtime.document-narrow #outline-sidebar:not(.hidden) ~ .panels { left: 10px; }
 .document-workspace-runtime.document-narrow #chat-sidebar:not(.hidden) { position: absolute; top: 0; right: 0; bottom: 0; max-width: min(480px, 95%); z-index: 30; box-shadow: -8px 0 24px #0002; }
 .document-workspace-runtime.document-narrow #chat-resizer { display: none; }
 .document-workspace-runtime.document-narrow #floating-scroll-nav { right: 24px; }
@@ -121,12 +121,12 @@ body.sidebar-collapsed #tab-workspace .workspace-mode-switch-compact { display: 
 .document-workspace-runtime #floating-scroll-nav button:hover,
 .document-workspace-runtime #floating-scroll-nav #viewer-focus-toggle[aria-pressed=true] { background: var(--bg-hover); }
 .document-workspace-runtime #floating-scroll-nav #page-input { border-color: var(--border-strong); color: var(--text-primary); }
-.document-workspace-runtime.document-narrow #viewer-screen:has(#chat-sidebar:not(.hidden)) #floating-scroll-nav { display: none; }
+.document-workspace-runtime.document-narrow #floating-scroll-nav.panel-open { display: none; }
 
 /* Large originals must remain reachable from the left edge when panels are open. */
 .document-workspace-runtime .viewer-scroll-container { align-items: safe center; }
 .document-workspace-runtime .page-pair { justify-content: safe center; }
-.document-workspace-runtime #viewer-screen:has(#document-fit-width[aria-pressed="false"]) .page-pair { max-width: none; flex-shrink: 0; }
+.document-workspace-runtime #viewer-scroll-container.manual-zoom > .page-pair { max-width: none; flex-shrink: 0; }
 
 /* Reading tools remain within the visible page area, independently of zoom. */
 .document-pointer-tools { display: flex; border-right: 1px solid var(--border-strong); padding-right: 4px; margin-right: 4px; }
