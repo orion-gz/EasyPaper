@@ -169,6 +169,15 @@ test('an unloaded sheet visibly moves before its bitmap is available', async ({ 
   await mockBaseRoutes(page, { documents: [doc] })
   await page.route('**/api/library/empty-sheet/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(60) }))
   await page.addInitScript(() => {
+    // Hold the destination's PDF data until its unloaded sheet has been sampled.
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function(message, ...rest) {
+      if (message.action === 'GetPage' && message.data?.pageIndex === 39) {
+        window.releaseSheet = () => post.call(this, message, ...rest)
+        return
+      }
+      return post.call(this, message, ...rest)
+    }
     const open = IDBFactory.prototype.open
     IDBFactory.prototype.open = function(name, ...args) {
       // Keep the bitmap cache cold and pending for every page in this frame.
@@ -211,6 +220,10 @@ test('an unloaded sheet visibly moves before its bitmap is available', async ({ 
   expect(new Set(first).size).toBeGreaterThan(1)
   expect(new Set(second).size).toBeGreaterThan(1)
   expect(second).not.toEqual(first)
+  await expect.poll(() => evaluateReader(page, () => typeof window.releaseSheet)).toBe('function')
+  await evaluateReader(page, () => window.releaseSheet())
+  // The PDF should still paint if the persistent bitmap cache never answers.
+  await expect(sheet.locator('canvas[data-rendered]')).toBeVisible()
 })
 
 test('dense page overlays batch layout and page hover keeps reading geometry stable', async ({ page, context, browserName }) => {
