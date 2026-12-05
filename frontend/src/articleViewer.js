@@ -192,7 +192,9 @@ export async function mountArticleViewer(options) {
   const attempted = new Set()
   const requests = new Map()
   const lifetime = new AbortController()
-  let pollTimer
+  let pollTimer = null
+  let polling = false
+  let pollDelay = 3000
 
   async function loadVisible(index) {
     if (lifetime.signal.aborted || loaded.has(index) || requests.has(index)) return
@@ -233,23 +235,38 @@ export async function mountArticleViewer(options) {
       if (!attempted.has(currentUnit)) void loadVisible(currentUnit)
     }
     for (const index of visible.keys()) if (!attempted.has(index)) void loadVisible(index)
+    schedulePoll()
   }, { root: container, threshold: [0, .25, .5, .75] })
   root.querySelectorAll('.article-unit').forEach(unit => observer.observe(unit))
 
-  async function pollRunningJob() {
-    try {
-      const job = await options.getTranslationJob?.(lifetime.signal)
-      if (!job || lifetime.signal.aborted) return
-      const complete = new Set(job.completed_pages || [])
-      for (const index of visible.keys()) {
-        if (complete.has(index) && !loaded.has(index)) await loadVisible(index)
-      }
-      if (!lifetime.signal.aborted && options.isJobRunning(job)) pollTimer = setTimeout(pollRunningJob, 3000)
-    } catch (error) {
-      if (!lifetime.signal.aborted) console.warn('Article translation status:', error)
+  function schedulePoll() {
+    if (lifetime.signal.aborted || polling || pollTimer !== null) return
+    if ([...visible.keys()].some(index => !loaded.has(index))) {
+      pollTimer = setTimeout(pollVisible, pollDelay)
     }
   }
-  void pollRunningJob()
+
+  async function pollVisible() {
+    pollTimer = null
+    if (![...visible.keys()].some(index => !loaded.has(index))) return
+    polling = true
+    try {
+      const job = await options.getTranslationJob?.(lifetime.signal)
+      if (lifetime.signal.aborted) return
+      const running = job && options.isJobRunning(job)
+      const complete = running && Array.isArray(job.completed_pages) ? new Set(job.completed_pages) : null
+      // A manual translation can finish without an active background job.
+      // Retry missing visible sections with backoff while the job is idle.
+      await Promise.all([...visible.keys()].filter(index => !complete || complete.has(index)).map(loadVisible))
+      pollDelay = running ? 3000 : Math.min(30000, pollDelay * 2)
+    } catch (error) {
+      if (!lifetime.signal.aborted) console.warn('Article translation status:', error)
+      pollDelay = Math.min(30000, pollDelay * 2)
+    } finally {
+      polling = false
+      schedulePoll()
+    }
+  }
   return { root,
     setZoom(value) { zoom = value; root.style.setProperty('--article-zoom', String(zoom)); onZoom(zoom) },
     addPageMemo(page, content) {
