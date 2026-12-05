@@ -2686,18 +2686,17 @@ body.desktop-window .login-language-selector {
   top: calc(48px / var(--desktop-ui-scale, 1) + 14px);
 }
 
-body.has-tab-workspace:not(:has(#login-screen.active)) .global-theme-toggle {
+body.has-tab-workspace > #login-screen:not(.active) ~ .global-theme-toggle {
   display: none !important;
 }
 
-#compare-screen.active ~ .global-theme-toggle,
-body:has(#compare-screen.active):not(.has-tab-workspace) .global-theme-toggle {
+body:not(.has-tab-workspace) > #compare-screen.active ~ .global-theme-toggle {
   top: 6px;
   right: 16px;
   gap: 6px;
 }
 
-body.desktop-window:has(#compare-screen.active):not(.has-tab-workspace) .global-theme-toggle {
+body.desktop-window:not(.has-tab-workspace) > #compare-screen.active ~ .global-theme-toggle {
   top: calc(48px / var(--desktop-ui-scale, 1) + 6px);
 }
 
@@ -5721,12 +5720,12 @@ body.toolbar-pos-right .extract-status-tooltip {
 }
 /* 상·하단 툴바에서 채팅 패널과 케밥 메뉴가 같은 우측 영역을 쓰면
    메뉴 안의 선택기와 채팅 닫기 버튼이 겹친다. 실측 패널 폭만큼 메뉴를 옮긴다. */
-body:not(.toolbar-pos-left):not(.toolbar-pos-right):has(.chat-sidebar:not(.hidden)) .kebab-menu {
+body:not(.toolbar-pos-left):not(.toolbar-pos-right) .topbar:has(#chat-toggle-btn.active) .kebab-menu {
   right: calc(var(--chat-sidebar-offset, 0px) + 8px);
 }
 @media (max-width: 480px) {
   .kebab-menu,
-  body:not(.toolbar-pos-left):not(.toolbar-pos-right):has(.chat-sidebar:not(.hidden)) .kebab-menu {
+  body:not(.toolbar-pos-left):not(.toolbar-pos-right) .topbar:has(#chat-toggle-btn.active) .kebab-menu {
     position: fixed;
     top: 58px;
     left: 8px;
