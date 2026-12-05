@@ -16255,6 +16255,21 @@ function renderFigureRefOverlayLayer(textLayerDiv, pageNum) {
     })
   }
   overlay.appendChild(markers)
+  // Layout and late image metadata can replace the trigger while its preview is open.
+  for (const preview of [...pinnedFigurePreviews, figurePreviewTooltipEl]) {
+    const previous = preview?.previewAnchor
+    if (!previous || previous.isConnected || Number(previous.dataset.focusPage) !== pageNum) continue
+    const trigger = overlay.querySelector(
+      `.figure-ref-marker-box[data-focus-start="${previous.dataset.focusStart}"][data-focus-end="${previous.dataset.focusEnd}"]`
+    )
+    if (!trigger) continue
+    preview.previewAnchor = trigger
+    if (figurePreviewBoxEl === previous) {
+      figurePreviewBoxEl = trigger
+      trigger.setAttribute('aria-expanded', 'true')
+      focusModeController?.registerPreview(preview, trigger, hideFigurePreviewTooltip)
+    }
+  }
 }
 
 // ── Figure/Table/Equation 참조 호버 미리보기 툴팁 ──────────

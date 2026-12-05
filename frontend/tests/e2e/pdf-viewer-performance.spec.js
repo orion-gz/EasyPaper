@@ -95,7 +95,7 @@ test('long PDF loads lazily, bounds canvases and retains rendered pages', async 
 
   await wrapper(1).evaluate(node => node.scrollIntoView({ block: 'start', behavior: 'instant' }))
   await expect(text(1)).toContainText('Performance page 1', { timeout: 20000 })
-  expect(await wrapper(1).locator('canvas').evaluate(canvas => canvas.width)).toBeGreaterThan(0)
+  expect(await wrapper(1).evaluate(node => node.querySelector('canvas[data-rendered]')?.width || 0)).toBeGreaterThan(0)
   await expect(activeReader(page).locator('.floating-memo[data-id="retained-memo"]')).toContainText('Keep this memo')
   await expect(activeReader(page).locator('.page-render-error')).toHaveCount(0)
   expect(errors).toEqual([])
