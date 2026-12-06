@@ -671,14 +671,19 @@ async def stream_claude(messages: list, model: str, temperature: float = 0.5) ->
         "max_tokens": 8192,
         "temperature": temperature
     }
-    # Current Claude models use adaptive thinking and default sampling settings.
+    # Claude Opus 4.7+ and Claude 5 models use adaptive thinking and reject sampling parameters.
     # https://platform.claude.com/docs/en/models/opus-5-5/migration-guide
     if model in {
-        "claude-opus-5-5",
         "claude-fable-5-2",
         "claude-fable-5-1",
+        "claude-fable-5",
+        "claude-opus-5-5",
+        "claude-opus-5",
         "claude-sonnet-5-5",
+        "claude-sonnet-5",
         "claude-haiku-5-5",
+        "claude-opus-4-8",
+        "claude-opus-4-7",
     }:
         payload.pop("temperature")
     if system_prompt:
