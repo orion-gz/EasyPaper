@@ -116,13 +116,12 @@ export async function mountArticleViewer(options) {
     const source = document.createElement('div'); source.className = 'article-pane article-original'; source.innerHTML = sanitize(unit.block_ids.map(id => blocks.get(id)?.html || '').join(''))
     source.querySelectorAll('img[src^="assets/"]').forEach(image => { image.src = `/api/library/${encodeURIComponent(doc.id)}/article/${image.getAttribute('src')}` })
     const translation = document.createElement('div'); translation.className = 'article-pane article-translation'; translation.dataset.unitIndex = unit.index
-    const cached = await getTranslation(unit.index)
     if (options.createTranslationPanel) {
       const panel = options.createTranslationPanel(unit.index)
       const content = panel.querySelector(`#trans-content-${unit.index}`)
-      if (content) content.textContent = cached?.translation || labels.translationPending
+      if (content) content.textContent = labels.translationPending
       translation.append(panel)
-    } else translation.textContent = cached?.translation || labels.translationPending
+    } else translation.textContent = labels.translationPending
     pair.append(title, source, translation); snapshot.appendChild(pair); syncPanes(pair)
   }
   container.replaceChildren(root); onOutline(manifest.toc || [])
@@ -188,10 +187,110 @@ export async function mountArticleViewer(options) {
     root.querySelectorAll('[data-block-id]').forEach(block => { if ((block.textContent || '').toLocaleLowerCase().includes(query)) block.classList.add('article-search-hit') }); root.querySelector('.article-search-hit')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   })
   let currentUnit = 1
-  const observer = new IntersectionObserver(entries => { const visible = entries.filter(entry => entry.isIntersecting).sort((a,b) => b.intersectionRatio-a.intersectionRatio)[0]; if (visible) { currentUnit = Number(visible.target.dataset.unitIndex); onCurrentUnit(currentUnit) } }, { root: container, threshold: [.25,.5,.75] })
+  const visible = new Map()
+  const lastTranslations = new Map()
+  const attempted = new Set()
+  const requests = new Map()
+  const lifetime = new AbortController()
+  let pollTimer = null
+  let checkingJob = false
+  let pollDelay = 3000
+
+  async function loadVisible(index) {
+    if (lifetime.signal.aborted || requests.has(index)) return
+    const pane = visible.get(index)?.querySelector('.article-translation')
+    if (!pane) return
+    const content = pane.querySelector('.trans-page-content') || pane
+    const previousChild = content.firstChild
+    attempted.add(index)
+    const request = new AbortController()
+    requests.set(index, request)
+    try {
+      const data = await getTranslation(index, request.signal)
+      if (request.signal.aborted || !data?.translation || content.firstChild !== previousChild) return
+      if (lastTranslations.get(index) !== data.translation) {
+        content.textContent = data.translation
+        lastTranslations.set(index, data.translation)
+      }
+    } catch (error) {
+      if (!request.signal.aborted) console.warn('Article translation:', error)
+    } finally {
+      if (requests.get(index) === request) requests.delete(index)
+    }
+  }
+
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      const index = Number(entry.target.dataset.unitIndex)
+      if (entry.isIntersecting) visible.set(index, entry.target)
+      else {
+        visible.delete(index)
+        attempted.delete(index)
+        requests.get(index)?.abort()
+        requests.delete(index)
+      }
+    }
+    const top = container.getBoundingClientRect().top
+    const first = [...visible].sort((a, b) => a[0] - b[0]).find(([, unit]) => unit.getBoundingClientRect().bottom > top)
+    if (first) {
+      currentUnit = first[0]
+      onCurrentUnit(currentUnit)
+      if (!attempted.has(currentUnit)) void loadVisible(currentUnit)
+    }
+    for (const index of visible.keys()) if (!attempted.has(index)) void loadVisible(index)
+    schedulePoll()
+  }, { root: container, threshold: [0, .25, .5, .75] })
   root.querySelectorAll('.article-unit').forEach(unit => observer.observe(unit))
-  const timer = setInterval(async () => { for (const pane of root.querySelectorAll('.article-translation')) { const data = await getTranslation(Number(pane.dataset.unitIndex)); const content = pane.querySelector('.trans-page-content') || pane; if (data?.translation && content.textContent !== data.translation) content.textContent = data.translation } }, 3000)
+
+  function schedulePoll() {
+    if (lifetime.signal.aborted || pollTimer !== null) return
+    if (visible.size) {
+      pollTimer = setTimeout(pollVisible, pollDelay)
+    }
+  }
+
+  function pollVisible() {
+    pollTimer = null
+    if (!visible.size) return
+    const missing = []
+    for (const index of visible.keys()) {
+      // A saved translation can change independently of the background job.
+      if (lastTranslations.has(index)) void loadVisible(index)
+      else missing.push(index)
+    }
+    if (!missing.length) pollDelay = Math.min(30000, pollDelay * 2)
+    else if (!checkingJob) void pollMissing(missing)
+    schedulePoll()
+  }
+
+  async function pollMissing(missing) {
+    checkingJob = true
+    try {
+      const job = await options.getTranslationJob?.(lifetime.signal)
+      if (lifetime.signal.aborted) return
+      const running = job && options.isJobRunning(job)
+      const complete = running && Array.isArray(job.completed_pages) ? new Set(job.completed_pages) : null
+      for (const index of missing) {
+        if (!complete || complete.has(index)) void loadVisible(index)
+      }
+      pollDelay = running ? 3000 : Math.min(30000, pollDelay * 2)
+    } catch (error) {
+      if (!lifetime.signal.aborted) console.warn('Article translation status:', error)
+      pollDelay = Math.min(30000, pollDelay * 2)
+    } finally {
+      checkingJob = false
+    }
+  }
   return { root,
+    invalidateTranslations() {
+      for (const request of requests.values()) request.abort()
+      lastTranslations.clear()
+      requests.clear()
+      pollDelay = 3000
+      clearTimeout(pollTimer)
+      pollTimer = null
+      schedulePoll()
+    },
     setZoom(value) { zoom = value; root.style.setProperty('--article-zoom', String(zoom)); onZoom(zoom) },
     addPageMemo(page, content) {
       const block = root.querySelector(`.article-unit[data-unit-index="${page}"] [data-block-id]`)
@@ -203,5 +302,13 @@ export async function mountArticleViewer(options) {
       saveMemos(all); appendMemoCard(block, key, memo, renderMarkdown, deleteMemo)
       return true
     },
-    destroy() { unsubscribePreferences(); clearInterval(timer); observer.disconnect(); selectionTools.remove(); referencePreview.remove() } }
+    destroy() {
+      lifetime.abort()
+      clearTimeout(pollTimer)
+      for (const request of requests.values()) request.abort()
+      observer.disconnect()
+      unsubscribePreferences()
+      selectionTools.remove()
+      referencePreview.remove()
+    } }
 }

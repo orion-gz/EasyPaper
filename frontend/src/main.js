@@ -59,7 +59,7 @@ import { defaultDocumentType, loadDocumentTypeOptions, saveDocumentTypeOptions, 
 import DOMPurify from 'dompurify'
 import { mountArticleViewer } from './articleViewer.js'
 import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, streamChatAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, getChatHistoryAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, streamCompareChatAPI, getCompareChatHistoryAPI, getFullChangelogAPI, getChatSessionsAPI, getCompareChatSessionsAPI, getSuggestedQuestionsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
-import { sourceMappingRects, refreshTextLayerGeometry, loadPDF, renderScrollView, scrollToPage, reRenderAll, clearPdfTextRecoveryCache, getScale, getTotalPages, getPDFOutline, renderFigureCrop } from './pdfViewer.js'
+import { sourceMappingRects, refreshTextLayerGeometry, loadPDF, renderScrollView, scrollToPage, reRenderAll, clearPdfTextRecoveryCache, getScale, getTotalPages, getPDFOutline, getPDFPageDimensions, renderFigureCrop } from './pdfViewer.js'
 import { getPageCacheStats, clearAllPageCaches } from './pdfPageCache.js'
 import { invalidateLibraryGetCache, fetchLibrary, fetchLibraryDoc, fetchLibraryFolders, createLibraryFolder, updateLibraryFolder, deleteLibraryFolder, moveLibraryDocuments, deleteLibraryDoc, fetchLibraryTranslation, fetchLibraryDocImages, resolveFigureReference, updateLibraryDocMetadata, updateLibraryDocTitle, updateLibraryTranslation, fetchLibraryTrash, restoreLibraryDoc, emptyLibraryTrash, deleteLibraryDocPermanently, searchLibrary, exportAnnotatedPdf, fetchLibraryReferences, resolveLibraryReference, fetchPrimer, regeneratePrimer, fetchLibraryBibliography, fetchLibraryGraph, fetchGraphNodeQuestions, searchGraphNodes, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibraryHeatmapMatrix, sendReadingHeartbeat, fetchPaperTagOntology, updatePaperTags, reclassifyPaperTags } from './library.js'
 import { ensureLocalResourceIds, hasPendingAnnotationSync, recordLocalResourceChange, syncDocumentAnnotations } from './annotationSync.js'
@@ -1657,17 +1657,26 @@ function createPagePair(pageNum) {
   const pdfWrapper = document.createElement('div')
   pdfWrapper.className = 'pdf-page-wrapper'
   pdfWrapper.dataset.page = pageNum
-  const initialHeight = Math.round(841 * state.zoom)
+  const dimensions = getPDFPageDimensions(pageNum)
+  const initialHeight = dimensions.height * state.zoom
   pdfWrapper.style.minHeight = `${initialHeight}px`
 
   const pdfInner = document.createElement('div')
   pdfInner.className = 'pdf-page-inner'
+  pdfInner.dataset.page = pageNum
+  pdfInner.style.width = dimensions.width * state.zoom + 'px'
+  pdfInner.style.height = initialHeight + 'px'
   pdfWrapper.appendChild(pdfInner)
 
   // 우측: 번역 블록
-  const transBlock = createTransBlock(pageNum)
-  transBlock.style.height = `${initialHeight}px`
+  const panel = document.createElement('div')
+  panel.className = 'trans-page-block'
+  panel.style.height = initialHeight + 'px'
+  pair.append(pdfWrapper, panel)
+  return pair
+}
 
+function createPageMemoToolbar(pageNum, hasMemos) {
   const memoToolbar = document.createElement('div')
   memoToolbar.className = 'page-memo-toolbar'
   memoToolbar.setAttribute('role', 'group')
@@ -1683,7 +1692,7 @@ function createPagePair(pageNum) {
     button.innerHTML = icon('panelLeft', 13, 'aria-hidden="true"')
     button.title = side === 'left' ? t('viewer:memoAlignment.pageLeft') : t('viewer:memoAlignment.pageRight')
     button.setAttribute('aria-label', button.title)
-    button.disabled = !(loadMemos(state.sessionId)[`page_${pageNum}`]?.length)
+    button.disabled = !hasMemos
     button.addEventListener('click', event => {
       event.stopPropagation()
       const allMemos = loadMemos(state.sessionId)
@@ -1695,10 +1704,48 @@ function createPagePair(pageNum) {
     })
     memoToolbar.append(button)
   }
-  pair.appendChild(memoToolbar)
-  pair.appendChild(pdfWrapper)
-  pair.appendChild(transBlock)
-  return pair
+  return memoToolbar
+}
+
+const mountedPageTools = new Set()
+let memoPageIndex = null
+document.addEventListener('easypaper:resources-changed', () => { memoPageIndex = null })
+window.addEventListener('storage', event => {
+  if (!event.key || event.key === 'easypaper_memos_' + state.sessionId) memoPageIndex = null
+})
+
+function updatePageTools(first, last) {
+  const start = Math.max(1, first - 1)
+  const end = Math.min(state.totalPages, last + 1)
+  const selection = window.getSelection()
+  for (const page of mountedPageTools) {
+    if (page >= start && page <= end) continue
+    const pair = pagePairByNum.get(page)
+    const panel = pair.querySelector('.trans-page-block')
+    if (pair.contains(document.activeElement) || state.translatingPages.has(page) ||
+        !panel.querySelector('[data-tab="translation"].active') ||
+        (selection?.rangeCount && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(pair))) continue
+    panel._tabIndicator?.destroy()
+    const shell = document.createElement('div')
+    shell.className = 'trans-page-block'
+    shell.style.height = panel.style.height
+    panel.replaceWith(shell)
+    pair.querySelector('.page-memo-toolbar')?.remove()
+    mountedPageTools.delete(page)
+  }
+  for (let page = start; page <= end; page++) {
+    const pair = pagePairByNum.get(page)
+    if (!pair || mountedPageTools.has(page)) continue
+    memoPageIndex ??= loadMemos(state.sessionId)
+    const shell = pair.querySelector('.trans-page-block')
+    const panel = createTransBlock(page)
+    panel.style.height = shell.style.height
+    shell.replaceWith(panel)
+    pair.prepend(createPageMemoToolbar(page, Boolean(memoPageIndex['page_' + page]?.length)))
+    mountedPageTools.add(page)
+    const cached = state.translationCache[page]
+    if (cached && cached !== '__fetching__') renderTransContent(page, cached, true)
+  }
 }
 
 const visibleTranslationTimers = new Map()
@@ -1809,6 +1856,8 @@ async function initScrollViewer() {
   easyEnglishController?.reset()
   viewerScrollContainer.innerHTML = ''
   installCompactReadingSwitch()
+  mountedPageTools.clear()
+  memoPageIndex = null
   pagePairByNum.clear()
   pageWrapperByNum.clear()
   visibleTranslationTimers.forEach(timer => clearTimeout(timer))
@@ -1874,6 +1923,8 @@ async function initScrollViewer() {
   }
   if (generation !== scrollViewerGeneration || state.sessionId !== sessionId) return
 
+  updatePageTools(state.currentPage || 1, state.currentPage || 1)
+
   // In document workspace tabs, pre-calculate the initial fit-to-width zoom BEFORE
   // calling renderScrollView() the first time, so the document renders once at its
   // final size instead of visibly painting at zoom=1.5 and immediately re-rendering.
@@ -1906,7 +1957,7 @@ async function initScrollViewer() {
     scrollToPage(viewerScrollContainer, state.currentPage, { instant: true })
   }
 
-  await renderScrollView(viewerScrollContainer, state.zoom, { onPageVisible: handleReaderPageVisible })
+  await renderScrollView(viewerScrollContainer, state.zoom, { onPageVisible: handleReaderPageVisible, onWindowSettled: updatePageTools, initialPage: state.currentPage })
   if (generation !== scrollViewerGeneration || state.sessionId !== sessionId) return
 
   // 이미 번역 완료된 페이지들은 첫 화면이 뜬 뒤 백그라운드에서 미리 로드해 두어,
@@ -1957,6 +2008,10 @@ async function handleReaderPageVisible(pageNum) {
   globalAnalyticsTracker.setCurrentPage(pageNum)
   const visiblePageEl = getCachedPageWrapper(pageNum)
   globalAnalyticsTracker.trackScroll(pageNum, visiblePageEl, viewerScrollContainer, true, false)
+
+  const visibleSession = state.sessionId
+  if (isActivelyScrolling()) await waitForScrollSettled()
+  if (state.sessionId !== visibleSession || state.currentPage !== pageNum || revision !== translationRevision) return
 
   // 페이지가 가시화되었을 때 번역 완료된 페이지인데 캐시가 없는 경우 레이지 로딩 적용
   if (state.translationCache[pageNum]) {
@@ -2104,7 +2159,7 @@ function createTransBlock(pageNum) {
 
   const tabs = block.querySelector('.trans-tabs')
   // Avoid observing every offscreen translation tab while a long PDF opens.
-  const installIndicator = () => bindSlidingIndicator(tabs, { itemSelector: '.trans-tab-btn', variant: 'pill' })
+  const installIndicator = () => { block._tabIndicator = bindSlidingIndicator(tabs, { itemSelector: '.trans-tab-btn', variant: 'pill' }) }
   if (!isLongDocument()) installIndicator()
   tabs.querySelectorAll('.trans-tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -2386,6 +2441,16 @@ function renderTransContent(pageNum, text, cached = false) {
   const statusEl  = $(`trans-status-${pageNum}`)
   if (!contentEl) return
 
+  if (isActivelyScrolling() && state.currentContentKind !== 'html_article') {
+    const revision = translationRevision
+    void waitForScrollSettled().then(() => {
+      if (contentEl.isConnected && revision === translationRevision && state.translationCache[pageNum] === text) {
+        renderTransContent(pageNum, text, cached)
+      }
+    })
+    return
+  }
+
   // IntersectionObserver의 현재 페이지 콜백은 스크롤 중 노출 비율이 바뀔 때마다
   // 여러 번 실행된다. 이미 같은 번역을 그린 상태에서 DOM을 다시 만들면 아래의
   // 재세그멘테이션 경로가 메모 카드까지 제거/재생성해 메모가 깜빡이거나 편집
@@ -2435,18 +2500,11 @@ function renderTransContent(pageNum, text, cached = false) {
 
   // PDF 텍스트 레이어가 이미 로드되어 있는 경우, 최신 문장 정렬 매핑을 바탕으로 재세그멘테이션 실행
   const textLayerDiv = document.querySelector(`.pdf-page-wrapper[data-page="${pageNum}"] .textLayer`)
-  if (textLayerDiv) {
+  if (textLayerDiv && state.sessionId) {
+    const editing = textLayerDiv.closest('.pdf-page-wrapper')?.querySelector('.floating-memo-textarea')
+    reRenderPageAnnotations(textLayerDiv, pageNum, { anchorsOnly: Boolean(editing) })
+  } else if (textLayerDiv) {
     segmentElementIntoSentences(textLayerDiv, pageNum, 'pdf-sentence')
-
-    // 주석(하이라이트/언더라인) 및 메모 하이라이트 복원 - 위 재세그멘테이션으로
-    // VirtualTextMap/문장 매핑이 통째로 새로 만들어지기 때문에, 이 페이지에 저장된
-    // 하이라이트/언더라인이 없더라도(메모만 있는 경우) 반드시 다시 그려줘야 한다.
-    // 예전에는 annotations[page_N]이 있을 때만 재렌더링해서, 메모만 있고 하이라이트/
-    // 언더라인은 없는 페이지에서 번역 로딩이 끝나면 메모 하이라이트가 사라지는
-    // 버그가 있었다.
-    if (state.sessionId) {
-      reRenderPageAnnotations(textLayerDiv, pageNum)
-    }
   }
 
   if (statusEl) { statusEl.textContent = '✓ 완료'; statusEl.classList.add('done') }
@@ -2713,7 +2771,7 @@ async function setZoom(newZoom) {
   })
   try {
     await reRenderAll(viewerScrollContainer, newZoom, {
-      onPageVisible: handleReaderPageVisible
+      onPageVisible: handleReaderPageVisible, onWindowSettled: updatePageTools
     })
   } finally {
     for (const [pageNum, cards] of detachedMemoCards) {
@@ -3189,6 +3247,7 @@ async function resetViewerTranslations(sessionId) {
   try {
     await clearTranslationCacheAPI(sessionId)
     if (state.sessionId !== sessionId) return false
+    state.articleViewer?.invalidateTranslations()
     state.translationCache = {}
     state.translationSentences = {}
     state.translationWarnings = {}
@@ -3611,7 +3670,7 @@ async function checkAuthentication() {
       await workspaceModeController.initialize()
       lastWorkspaceMode = workspaceModeController.getMode()
       await handleRouting()
-      await loadLibraryCount()
+      if (!isDocumentRuntime) await loadLibraryCount()
     } else {
       // showLibraryScreen() -> renderLibrary()가 이미 문서 목록을 받아와
       // 배지/휴지통 탭까지 갱신하므로, 여기서 loadLibraryCount()를 또 불러
@@ -3623,11 +3682,12 @@ async function checkAuthentication() {
       await showLibraryScreen()
     }
     applyModeTheme(workspaceModeController.getMode())
-    await refreshSystemSettings()
     if (isDocumentRuntime) {
       if (!documentLoadFailed && state.sessionId && !window.__easypaperDocument) installReaderWorkspaceRuntime()
+      void refreshSystemSettings()
       return
     }
+    await refreshSystemSettings()
     await maybeShowOnboarding()
     lastKnownServerBootId = auth.boot_id || lastKnownServerBootId
     systemUpdateAllowed = !isTauriDesktop && auth.is_admin !== false && auth.system_update_supported !== false
@@ -12089,18 +12149,16 @@ const annotationSyncInFlight = new Map()
 let deferredAnnotationRefresh = false
 let annotationSyncDelayNotified = false
 
-function refreshSyncedAnnotationView() {
+function refreshSyncedAnnotationView(changedPages) {
   const active = document.activeElement
   if (active?.classList?.contains('floating-memo-textarea')) {
     deferredAnnotationRefresh = true
     return
   }
   deferredAnnotationRefresh = false
-  document.querySelectorAll('.pdf-page-wrapper[data-page]').forEach(wrapper => {
-    const pageNum = Number(wrapper.dataset.page)
-    const textLayer = wrapper.querySelector('.textLayer')
-    if (textLayer) reRenderPageAnnotations(textLayer, pageNum)
-    renderPageMemos(pageNum)
+  viewerScrollContainer.querySelectorAll('.pdf-page-wrapper .textLayer[data-segmented]').forEach(textLayer => {
+    const pageNum = Number(textLayer.closest('.pdf-page-wrapper').dataset.page)
+    if (!changedPages || changedPages.has('page_' + pageNum)) reRenderPageAnnotations(textLayer, pageNum)
   })
   document.dispatchEvent(new CustomEvent('easypaper:annotations-synced'))
 }
@@ -12114,10 +12172,10 @@ function getAnnotationViewFingerprint(docId) {
       return value
     }),
   ]))
-  return JSON.stringify({
-    annotations: withoutVersions(loadAnnotations(docId)),
-    memos: withoutVersions(loadMemos(docId)),
-  })
+  const annotations = withoutVersions(loadAnnotations(docId))
+  const memos = withoutVersions(loadMemos(docId))
+  const keys = new Set([...Object.keys(annotations), ...Object.keys(memos)])
+  return new Map(Array.from(keys, key => [key, JSON.stringify([annotations[key], memos[key]])]))
 }
 
 async function syncAnnotationsNow(docId, { keepalive = false, refresh = true } = {}) {
@@ -12142,8 +12200,12 @@ async function syncAnnotationsNow(docId, { keepalive = false, refresh = true } =
       const annotationViewAfterSync = annotationViewBeforeSync === null
         ? null
         : getAnnotationViewFingerprint(docId)
-      if (refresh && state.sessionId === docId && annotationViewBeforeSync !== annotationViewAfterSync) {
-        refreshSyncedAnnotationView()
+      if (annotationViewBeforeSync && state.sessionId === docId) {
+        const changed = new Set([...annotationViewBeforeSync.keys(), ...annotationViewAfterSync.keys()])
+        for (const key of changed) {
+          if (annotationViewBeforeSync.get(key) === annotationViewAfterSync.get(key)) changed.delete(key)
+        }
+        if (changed.size) refreshSyncedAnnotationView(changed)
       }
       return result
     })
@@ -12246,6 +12308,14 @@ async function openFromLibrary(doc, shouldPushState = true) {
     // 배포 전 업로드분)는 "이미 열람한 적 있는지"(독서완료 표시 또는 마지막
     // 읽던 페이지 존재)로 판단해, 이미 여러 번 읽은 논문에 갑자기 브리핑이
     // 뜨지 않도록 그 자리에서 primer_shown을 백필한다.
+    const pdfAbort = new AbortController()
+    let pdfOpen
+    function startPdf() {
+      pdfOpen ??= loadPDF('/api/library/' + doc.id + '/pdf', ({ loaded, total }) => {
+        if (isCurrentOpen() && total > 0) notifyWorkspace('load-progress', { stage: 'loading', percent: 25 + Math.min(1, loaded / total) * 40 })
+      }, pdfAbort.signal)
+      return pdfOpen
+    }
     const isResearchDocument = (doc.document_mode || "research") === "research"
     if (outlineToggleBtn) outlineToggleBtn.title = isResearchDocument ? '논문 목차 보기' : '문서 목차 보기'
     if (viewerPrimerBtn) {
@@ -12261,6 +12331,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
           state.currentDocMetadata.primer_shown = true
           updateLibraryDocMetadata(doc.id, { primer_shown: true }).catch(() => {})
         } else {
+          if (doc.content_kind !== 'html_article') void startPdf().catch(() => {})
           const gateResult = await showPrimerModal(doc, { mode: 'gate' })
           if (!isCurrentOpen()) return
           state.currentDocMetadata.primer_shown = true
@@ -12270,20 +12341,13 @@ async function openFromLibrary(doc, shouldPushState = true) {
           // 이어서 로딩하지 않고, 대신 그 논문을 새로 연다 (finally에서
           // docOpeningId가 정리된 뒤에 호출해야 재진입 가드에 걸리지 않는다).
           if (gateResult && gateResult.redirect) {
+            pdfAbort.abort()
             docOpeningId = null
             return openFromLibrary(gateResult.redirect)
           }
         }
       }
     }
-
-    // 이 지점 이후로는 gating 리다이렉트 없이 실제로 이 문서를 열 것이 확정된
-    // 상태다. loadAnnotations/loadMemos가 이 문서 데이터를 처음 읽기 전에
-    // (아래 initScrollViewer에서 페이지를 렌더링하며 바로 참조한다) 서버 미러 데이터를
-    // 끌어와야 다른 기기에서 저장한 하이라이트/메모가 반영된다.
-    // PDF 파일 로딩(loadPDF)과 서로 독립된 네트워크 요청이므로 병렬(Promise.all)로
-    // 동시에 시작해 문서 오픈 대기 시간을 단축한다.
-    const hydrateAnnotationsPromise = hydrateAnnotationsAndMemosFromServer(doc.id)
 
     // 논문을 여는 시점 자체를 "마지막으로 읽은 시각"으로 기록한다(fire-and-forget).
     // 스크롤로 페이지가 바뀔 때만 last_read_at이 갱신되면, 열자마자 바로 나가거나
@@ -12323,13 +12387,16 @@ async function openFromLibrary(doc, shouldPushState = true) {
 
     // 채팅 기록 조회는 PDF 로딩과 서로 무관한 별개의 요청이므로, 기다리지 않고
     // 병렬로 시작해 전체 대기 시간을 줄인다 (완료되면 아래에서 반영).
-    const chatHistoryPromise = getChatHistoryAPI(doc.id).catch(err => {
+    const openingHistory = state.chatHistory
+    pendingChatHistory = getChatHistoryAPI(doc.id).then(result => {
+      if (isCurrentOpen() && state.chatHistory === openingHistory) return restoreReaderChatHistory(result, doc)
+    }).catch(err => {
       console.error('채팅 기록 로드 실패:', err)
       return null
     })
 
     if (doc.content_kind === "html_article") {
-      await hydrateAnnotationsPromise
+      await hydrateAnnotationsAndMemosFromServer(doc.id)
       if (!isCurrentOpen()) return
       docTitle.textContent = displayTitle
       docTitle.title = doc.filename
@@ -12342,17 +12409,11 @@ async function openFromLibrary(doc, shouldPushState = true) {
       hideOutlineSidebar()
       notifyWorkspace('load-progress', { stage: 'rendering', percent: 70 })
       await renderArticleDocument(doc)
-      await restoreArticleChatHistory(await chatHistoryPromise, doc)
       return
     }
 
     notifyWorkspace('load-progress', { stage: 'loading', percent: 25 })
-    const [loadedPages] = await Promise.all([
-      loadPDF(`/api/library/${doc.id}/pdf`, ({ loaded, total }) => {
-        if (isCurrentOpen() && total > 0) notifyWorkspace('load-progress', { stage: 'loading', percent: 25 + Math.min(1, loaded / total) * 40 })
-      }),
-      hydrateAnnotationsPromise,
-    ])
+    const loadedPages = await startPdf()
     if (!isCurrentOpen() || loadedPages === null) return
     docTitle.textContent  = displayTitle
     docTitle.title        = doc.filename
@@ -12385,41 +12446,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
     if (preparing) void finishDocumentPreparation(doc, isCurrentOpen)
     if (!isCurrentOpen()) return
 
-    // 채팅 기록 반영 (PDF 로딩과 병렬로 이미 완료됐을 가능성이 높음)
-    // 주의: 변수명을 "history"로 쓰면 이 함수 맨 위에서 쓰는 전역 history(window.history)
-    // 객체를 가려버려("Cannot access 'history' before initialization") 함수 전체가
-    // 조용히 실패하므로 반드시 다른 이름을 사용해야 한다.
-    const chatRes = await chatHistoryPromise
-    if (!isCurrentOpen()) return
-    const chatHistoryList = chatRes?.history || []
-    if (chatHistoryList.length > 0) {
-      for (const msg of chatHistoryList) {
-        state.chatHistory.push({ role: msg.role, content: msg.content })
-        const isAssistant = msg.role === 'assistant'
-        let renderedContent = isAssistant ? formatChatHtml(msg.content, undefined, msg.verification) : formatUserChatHtml(msg.content)
-        if (isAssistant && msg.stale) {
-          renderedContent = `<span class="chat-stale-revision-badge">${t("chat:staleRevision")}</span>${renderedContent}`
-        }
-        const quotedMemoContext = isAssistant ? null : parseQuotedTextChatPayload(msg.content)
-        const messageElement = appendChatMessage(msg.role, renderedContent, true, quotedMemoContext)
-        if (isAssistant && msg.evidence?.length) {
-          attachEvidenceToBubble(messageElement.querySelector(".message-bubble"), msg.evidence)
-        }
-        if (isAssistant && msg.verification) {
-          renderVerificationBadge(messageElement, msg.verification)
-        }
-      }
-
-      // 마지막 답변이 여전히 어시스턴트 것이라면(그 뒤로 새 질문을 보내지
-      // 않았다면) 새로고침 전에 붙어 있던 추천 질문 칩을 캐시에서 복원한다.
-      const lastMsg = chatHistoryList[chatHistoryList.length - 1]
-      if (lastMsg.role === 'assistant') {
-        const cachedQuestions = loadSuggestedQuestionsCache(doc.id)
-        if (!state.disableSuggestedQuestions && cachedQuestions?.length) {
-          renderSuggestedQuestionChips(chatMessages.lastElementChild, cachedQuestions)
-        }
-      }
-    }
+    void syncAnnotationsNow(doc.id)
   } catch (err) {
     console.error('논문 열기 실패:', err)
     if (isDocumentRuntime) showDocumentLoadError(err)
@@ -13230,22 +13257,24 @@ function updateMemoConnectorLine(pageWrapper, memo) {
   path.setAttribute('d', `M ${anchorX} ${anchorY} C ${cpX1} ${cpY1}, ${cpX2} ${cpY2}, ${targetX} ${targetY}`)
 }
 
-function renderPageMemos(pageNum) {
+function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
   const pageWrapper = viewerScrollContainer.querySelector(`.pdf-page-wrapper[data-page="${pageNum}"]`)
   if (!pageWrapper) return
 
-  const hasMemos = Boolean(loadMemos(state.sessionId)[`page_${pageNum}`]?.length)
+  const pageMemos = loadMemos(state.sessionId)[`page_${pageNum}`] || []
   pageWrapper.closest('.page-pair')?.querySelectorAll('[data-page-memo-align]').forEach(button => {
-    button.disabled = !hasMemos
+    button.disabled = !pageMemos.length
   })
-  releaseMemoAlignment(pageWrapper)
-  pageWrapper.querySelectorAll('.floating-memo').forEach(el => {
-    el._memoResizeObserver?.disconnect()
-    if (el._memoResizeSaveTimer) clearTimeout(el._memoResizeSaveTimer)
-    el.remove()
-  })
-  const svg = pageWrapper.querySelector('.memo-connector-svg')
-  if (svg) svg.innerHTML = ''
+  if (!anchorsOnly) {
+    releaseMemoAlignment(pageWrapper)
+    pageWrapper.querySelectorAll('.floating-memo').forEach(el => {
+      el._memoResizeObserver?.disconnect()
+      if (el._memoResizeSaveTimer) clearTimeout(el._memoResizeSaveTimer)
+      el.remove()
+    })
+    const svg = pageWrapper.querySelector('.memo-connector-svg')
+    if (svg) svg.innerHTML = ''
+  }
 
   // Clear any existing sentence has-memo highlights (VTM 오버레이 및 폴백 스팬)
   const overlay = pageWrapper.querySelector('.pdf-highlight-overlay')
@@ -13284,8 +13313,6 @@ function renderPageMemos(pageNum) {
   }
 
   if (!state.sessionId) return
-  const allMemos = loadMemos(state.sessionId)
-  const pageMemos = allMemos[`page_${pageNum}`] || []
 
   pageMemos.forEach(memo => {
     if (!Number.isFinite(memo.x)) memo.x = 10
@@ -13368,7 +13395,7 @@ function renderPageMemos(pageNum) {
       }
     }
 
-    if (isHidden) return // 카드/커넥터는 그리지 않고 하이라이트만 남긴다
+    if (isHidden || anchorsOnly) return
 
     // 높이를 저장한 기존 메모는 사용자가 직접 조절한 것으로 간주해 그대로
     // 복원한다. 높이 저장값이 없는 기존/신규 메모는 자동 크기 모드로 시작한다.
@@ -14066,7 +14093,8 @@ function renderPageMemos(pageNum) {
       updateMemoConnectorLine(pageWrapper, memo)
     }, 50)
   })
-  installMemoAlignment(pageWrapper, pageMemos, () => state.pdfPageSentences?.[pageNum] || [], updateMemoConnectorLine)
+  if (anchorsOnly) pageWrapper._scheduleMemoAlignment?.()
+  else installMemoAlignment(pageWrapper, pageMemos, () => state.pdfPageSentences?.[pageNum] || [], updateMemoConnectorLine)
 }
 
 function createMemoFromQuotedAnswer(context, answer, button) {
@@ -15059,7 +15087,7 @@ function clearAnnotationsInRange(range, textLayerDiv, pageNum) {
   window.getSelection().removeAllRanges()
 }
 
-function reRenderPageAnnotations(textLayerDiv, pageNum) {
+function reRenderPageAnnotations(textLayerDiv, pageNum, memoOptions) {
   const spans = textLayerDiv.querySelectorAll('.pdf-annotation-highlight, .pdf-annotation-underline')
   spans.forEach(span => {
     const parent = span.parentNode
@@ -15077,8 +15105,7 @@ function reRenderPageAnnotations(textLayerDiv, pageNum) {
   const annotations = loadAnnotations(state.sessionId)
   applyAnnotationsFromOffsets(textLayerDiv, annotations["page_" + pageNum] || [], pageNum)
 
-  // Restore floating memos for the page
-  renderPageMemos(pageNum)
+  renderPageMemos(pageNum, memoOptions)
 }
 
 function showSelectionMenu(rect, showAnnotateGroup, hasExistingAnnotation = true) {
@@ -15350,11 +15377,7 @@ window.onTextLayerRendered = (textLayerDiv, pageNum) => {
   // state and keyboard actions survive. Recalculate their connector geometry.
   if (zoomPreservedMemoPages.get(pageNum) === state.sessionId || geometryPreservedMemoPages.delete(pageNum)) {
     zoomPreservedMemoPages.delete(pageNum)
-    const wrapper = textLayerDiv.closest('.pdf-page-wrapper')
-    wrapper?._scheduleMemoAlignment?.()
-    for (const memo of loadMemos(state.sessionId)[`page_${pageNum}`] || []) {
-      updateMemoConnectorLine(wrapper, memo)
-    }
+    renderPageMemos(pageNum, { anchorsOnly: true })
     return
   }
 
@@ -15370,13 +15393,12 @@ window.onTextLayerRendered = (textLayerDiv, pageNum) => {
     !(state.translationSentences[pageNum] && state.translationSentences[pageNum].length)
   if (pendingRetranslationSegmentation) return
 
-  // Geometry refresh also calls this hook. With cached fallback segmentation,
-  // keep existing cards (and editing state); an evicted page has none to retain.
-  if (!state.translationSentences[pageNum]?.length
-    && textLayerDiv.closest('.pdf-page-wrapper')?.querySelector('.floating-memo')) return
-
-  // Render floating memos
-  renderPageMemos(pageNum)
+  // Bitmap-first rendering lets users open or edit a memo before native text arrives.
+  // Refresh its anchors without replacing the mounted editor or losing its selection.
+  const wrapper = textLayerDiv.closest('.pdf-page-wrapper')
+  const preserveCards = wrapper?.querySelector('.floating-memo-textarea')
+    || (!state.translationSentences[pageNum]?.length && wrapper?.querySelector('.floating-memo'))
+  renderPageMemos(pageNum, { anchorsOnly: Boolean(preserveCards) })
 }
 
 function cropFigureFromCanvas(canvas, imgPercent) {
@@ -16222,6 +16244,21 @@ function renderFigureRefOverlayLayer(textLayerDiv, pageNum) {
     })
   }
   overlay.appendChild(markers)
+  // Layout and late image metadata can replace the trigger while its preview is open.
+  for (const preview of [...pinnedFigurePreviews, figurePreviewTooltipEl]) {
+    const previous = preview?.previewAnchor
+    if (!previous || previous.isConnected || Number(previous.dataset.focusPage) !== pageNum) continue
+    const trigger = overlay.querySelector(
+      `.figure-ref-marker-box[data-focus-start="${previous.dataset.focusStart}"][data-focus-end="${previous.dataset.focusEnd}"]`
+    )
+    if (!trigger) continue
+    preview.previewAnchor = trigger
+    if (figurePreviewBoxEl === previous) {
+      figurePreviewBoxEl = trigger
+      trigger.setAttribute('aria-expanded', 'true')
+      focusModeController?.registerPreview(preview, trigger, hideFigurePreviewTooltip)
+    }
+  }
 }
 
 // ── Figure/Table/Equation 참조 호버 미리보기 툴팁 ──────────
@@ -17553,7 +17590,11 @@ function removeTypingIndicator() {
   }
 }
 
+let pendingChatHistory = null
 async function sendChatMessage({ verifyEvidence = false } = {}) {
+  const session = state.sessionId
+  if (pendingChatHistory) await pendingChatHistory
+  if (session !== state.sessionId) return
   if (!state.sessionId) return
   if (state.chatActiveStream) return
 
@@ -18980,24 +19021,6 @@ function segmentPdfElements(container, pageNum) {
     if (pageWrapper) {
       const overlay = getOrCreateOverlay(pageWrapper);
       clearOverlayBoxes(overlay, 'sentence-hover-box', 'sentence-active-box', 'sentence-memo-box', 'sentence-equation-box', 'sentence-pulse-box');
-      // 메모 카드/하이라이트 재렌더링 - 바로 위에서 방금 sentence-memo-box를
-      // 지웠기 때문에, segmentPdfElements를 호출하는 곳(번역 완료, 최초 텍스트
-      // 레이어 렌더링 등) 어디서든 이 시점에 반드시 다시 그려줘야 한다. 예전에는
-      // easypaper_annotations_*(하이라이트/언더라인)에만 있는 "memos" 필드를
-      // 잘못 참조하는 죽은 코드(renderMemoOverlay)가 대신 호출되고 있어서,
-      // 이 함수를 호출하는 경로 중 memo 재호출을 별도로 챙기지 않는 곳에서는
-      // 메모 하이라이트가 그대로 사라진 채 복구되지 않는 버그가 있었다.
-      //
-      // 다만 이미 번역된 적 있는 페이지인데 아직 번역 문장 데이터가 로드되지
-      // 않아 위 2단계에서 정규식 기반 폴백(splitIntoSentences)으로 분할한
-      // 상태라면, 여기서 그리는 위치는 번역이 로드된 뒤 alignSentencesToText로
-      // 재분할되면서 곧 달라진다. 이 상태로 지금 그리면 메모가 잘못된 위치에
-      // 표시됐다가 번역 로딩 완료 시 원래 위치로 튀어 보이므로, 이 경우엔
-      // 건너뛰고 최종(정렬된) 세그멘테이션이 나온 뒤에만 그린다.
-      const usedFallbackSegmentation = !(sentences && sentences.length > 0)
-      if (!(usedFallbackSegmentation && state.translatedPages.has(pageNum))) {
-        renderPageMemos(pageNum);
-      }
     }
   } catch (err) {
     console.warn(`segmentPdfElements failed for p.${pageNum}:`, err);
@@ -20863,7 +20886,7 @@ $('url-import-form')?.addEventListener('submit', async event => {
   }
 })
 
-async function restoreArticleChatHistory(chatRes, doc) {
+function restoreReaderChatHistory(chatRes, doc) {
   const messages = chatRes?.history || []
   for (const msg of messages) {
     state.chatHistory.push({ role: msg.role, content: msg.content })
@@ -20890,7 +20913,9 @@ async function renderArticleDocument(doc) {
     container: viewerScrollContainer, doc, manifest, readerFeatureEnabled, onReaderPreferences,
     sanitize: html => DOMPurify.sanitize(html, { ADD_ATTR: ['data-block-id', 'data-original-url'] }),
     createTranslationPanel: page => createTransBlock(page),
-    getTranslation: page => getPageTranslation(doc.id, page, getTranslationOptions(doc.document_mode || 'research')).catch(() => null),
+    getTranslation: (page, signal) => getPageTranslation(doc.id, page, getTranslationOptions(doc.document_mode || 'research'), signal),
+    getTranslationJob: signal => getJobStatus(doc.id, signal),
+    isJobRunning: isTranslationTaskRunning,
     loadAnnotations: () => loadAnnotations(doc.id), saveAnnotations: value => saveAnnotations(doc.id, value),
     loadMemos: () => loadMemos(doc.id), saveMemos: value => saveMemos(doc.id, value),
     renderMarkdown: value => sanitizeMarkedHtml(marked.parse(value)),
