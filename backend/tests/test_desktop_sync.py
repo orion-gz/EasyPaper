@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from services import library_sync as sync
-from services.desktop_connection import DesktopConnections, remote_cookie_name
+from services.desktop_connection import DesktopConnections, RemoteGateway, remote_cookie_name
 from test_user_data_transfer import dataset
 
 HEADERS = {'X-EasyPaper-Desktop': '1'}
@@ -125,3 +125,41 @@ def test_server_exchange_rejects_browser_cross_origin_requests(dataset):
         response = client.post('/user-data/sync/exchange', content=b'not a zip',
                                headers={'X-EasyPaper-Sync': '1', 'Origin': 'https://evil.example'})
         assert response.status_code == 403
+
+
+def test_timed_out_local_apply_resumes_confirmed_response(dataset, tmp_path, monkeypatch):
+    from services.document_tasks import create_task, update_task
+
+    manager = setup_manager(tmp_path)
+    requests = mock_server(monkeypatch, tmp_path)
+    monkeypatch.setattr('services.desktop_sync.BUSY_TIMEOUT_SECONDS', 0)
+    with TestClient(manager.app, base_url='http://127.0.0.1:8000') as client:
+        client.cookies.set(remote_cookie_name(TARGET), 'server-session')
+        preview = client.post('/desktop/sync/preview', headers=HEADERS, json={'action': 'merge'}).json()
+        pending = create_task('private-b', 'parse', {'username': 'bob'})
+        confirm = {'plan_id': preview['plan_id'], 'confirmed': True}
+        assert client.post('/desktop/sync', headers=HEADERS, json=confirm).status_code == 202
+        client.portal.call(lambda: manager.download_task)
+        assert manager.job['reason'] == 'busy_timeout'
+        assert len(dataset['db'].db_list_documents('bob', include_deleted=True)) == 1
+        assert len(dataset['db'].db_list_documents('alice', include_deleted=True)) == 3
+
+        update_task(pending['id'], status='succeeded')
+        resumed = client.post('/desktop/sync/preview', headers=HEADERS, json={'action': 'merge'}).json()
+        assert resumed['resume'] and resumed['plan_id'] == preview['plan_id']
+        assert client.post('/desktop/sync', headers=HEADERS, json=confirm).status_code == 202
+        client.portal.call(lambda: manager.download_task)
+        assert manager.job['status'] == 'completed', manager.job
+        assert len(dataset['db'].db_list_documents('bob', include_deleted=True)) == 3
+        assert sum(r.url.path.endswith('/exchange') for r in requests) == 1
+
+
+def test_preview_retry_from_previous_gateway_stops_after_server_switch(tmp_path):
+    manager = setup_manager(tmp_path)
+    gateway = RemoteGateway(manager, TARGET)
+    manager.config['server_url'] = 'https://another.example.com'
+    with TestClient(gateway, base_url='http://127.0.0.1:8000') as client:
+        response = client.post('/desktop/sync/preview', headers=HEADERS, json={'action': 'replace_remote'})
+        assert response.status_code == 409
+        assert 'Retry-After' not in response.headers
+        assert 'connection changed' in response.json()['detail']

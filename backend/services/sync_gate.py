@@ -7,6 +7,21 @@ from fastapi import HTTPException
 from starlette.responses import JSONResponse
 
 
+class SyncBusy(HTTPException):
+    retry_seconds = 2
+
+    ACTIVE_REQUEST = 'Library requests are still running. Retry after current work finishes.'
+    PENDING_TASK = 'Document processing is pending. Finish or cancel it before synchronizing.'
+    MAINTENANCE = 'Document maintenance is running. Retry when it finishes.'
+    ACTIVE_WORKER = 'Document processing is running. Wait for it to finish before synchronizing.'
+
+    # Older servers return the same reasons without a Retry-After header.
+    legacy_details = (ACTIVE_REQUEST, PENDING_TASK, MAINTENANCE, ACTIVE_WORKER)
+
+    def __init__(self, detail):
+        super().__init__(409, detail, headers={'Retry-After': str(self.retry_seconds)})
+
+
 class SyncGate:
     def __init__(self):
         self.requests = {}
@@ -23,7 +38,7 @@ class SyncGate:
     @asynccontextmanager
     async def exclusive(self, username):
         if self.busy or self.requests.get(username, 0) or self.requests.get(None, 0):
-            raise HTTPException(409, 'Library requests are still running. Retry after current work finishes.')
+            raise SyncBusy(SyncBusy.ACTIVE_REQUEST)
         self.commits.add(username)
         guarded = set()
         try:
@@ -31,19 +46,21 @@ class SyncGate:
             from services.document_workers import workers_for_document, _mutating
             from routers.upload import wait_for_session_restoration
             with closing(get_db()) as conn:
-                pending = conn.execute('''SELECT 1 FROM document_tasks t JOIN documents d ON d.id=t.doc_id
-                    WHERE d.username=? AND t.status IN ('queued','running','retry_wait') LIMIT 1''', (username,)).fetchone()
+                pending = conn.execute('''SELECT 1 FROM document_tasks t LEFT JOIN documents d ON d.id=t.doc_id
+                    WHERE t.status IN ('queued','running','retry_wait') AND
+                      (d.username=? OR (d.id IS NULL AND t.kind='parse' AND json_extract(t.options,'$.username')=?))
+                    LIMIT 1''', (username, username)).fetchone()
                 if pending:
-                    raise HTTPException(409, 'Document processing is pending. Finish or cancel it before synchronizing.')
+                    raise SyncBusy(SyncBusy.PENDING_TASK)
             documents = db_list_documents(username, include_deleted=True)
             ids = {document['id'] for document in documents}
             if ids & _mutating:
-                raise HTTPException(409, 'Document maintenance is running. Retry when it finishes.')
+                raise SyncBusy(SyncBusy.MAINTENANCE)
             guarded = ids
             _mutating.update(guarded)
             for document in documents:
                 if workers_for_document(document['id']):
-                    raise HTTPException(409, 'Document processing is running. Wait for it to finish before synchronizing.')
+                    raise SyncBusy(SyncBusy.ACTIVE_WORKER)
                 await asyncio.to_thread(wait_for_session_restoration, document['id'])
             yield
         finally:

@@ -21,7 +21,11 @@ export async function connectionRequest(path, options = {}) {
     headers: { 'X-EasyPaper-Desktop': '1', 'Content-Type': 'application/json', ...options.headers },
   })
   const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : t('desktop:failed'))
+  if (!response.ok) {
+    const error = new Error(typeof data.detail === 'string' ? data.detail : t('desktop:failed'))
+    error.libraryBusy = response.status === 409 && response.headers.has('Retry-After')
+    throw error
+  }
   return data
 }
 
@@ -91,18 +95,31 @@ function setBusy(value) {
   if (!value) sshEditor?.storage(connection?.credential_storage)
 }
 
+function completedMessage(job) {
+  const count = { count: job.documents }
+  if (job.kind !== 'sync') return t('desktop:completed', count)
+  if (job.action === 'replace_local') {
+    return job.scope === 'user-data' ? t('desktop:replacedLocalUserData') : t('desktop:replacedLocalLibrary', count)
+  }
+  if (job.action === 'replace_remote') {
+    return job.scope === 'user-data' ? t('desktop:replacedServerUserData') : t('desktop:replacedServerLibrary', count)
+  }
+  return t('desktop:syncCompleted', count)
+}
+
 async function pollDownload() {
   clearTimeout(pollTimer)
   try {
     const job = await connectionRequest('download')
-    const running = ['uploading', 'downloading', 'importing'].includes(job.status)
+    const running = ['waiting', 'uploading', 'downloading', 'importing'].includes(job.status)
     setSyncProgress('desktop-transfer', running)
     setBusy(running)
+    if (job.status === 'waiting') status(t('desktop:syncWaiting'))
     if (job.status === 'uploading') status(t('desktop:syncUploading'))
     if (job.status === 'downloading') status(t('desktop:downloading', { size: (job.bytes / 1024 ** 2).toFixed(1) }))
     if (job.status === 'importing') status(t('desktop:importing'))
     if (job.status === 'completed') {
-      status(job.kind === 'sync' ? t('desktop:syncCompleted', { count: job.documents }) : t('desktop:completed', { count: job.documents }), 'success')
+      status(completedMessage(job), 'success')
       dialog.querySelector('[data-reload]').hidden = job.kind !== 'sync'
       if (job.kind === 'sync') {
         if (connection.access_mode === 'offline' && !connection.sync?.offline_ready) {
@@ -123,7 +140,7 @@ async function pollDownload() {
       showConflicts(job.conflicts)
       if (!dialog.open) dialog.showModal()
     }
-    if (job.status === 'failed') status(job.error, 'error')
+    if (job.status === 'failed') status(job.reason === 'busy_timeout' ? t('desktop:syncWaitExpired') : job.error, 'error')
     if (running) pollTimer = setTimeout(pollDownload, 1000)
   } catch (error) {
     // A lost response does not mean the import stopped. Keep mode changes
@@ -201,6 +218,7 @@ function makeDialog(onboarding = false) {
       </section>
       <progress data-progress hidden aria-label="${t('desktop:transferProgress')}"></progress>
       <p data-status role="status" aria-live="polite"></p>
+      <button type="button" hidden data-cancel-wait data-i18n="desktop:cancelSync"></button>
       <button type="button" data-reload hidden data-i18n="desktop:reload"></button>
       <footer>
         <button type="button" data-close data-i18n="desktop:close"></button>
@@ -287,6 +305,41 @@ function makeDialog(onboarding = false) {
   return dialog
 }
 
+async function requestSyncPreview(action, automatic) {
+  const controller = new AbortController()
+  const { signal } = controller
+  const options = { method: 'POST', body: JSON.stringify({ action, automatic }), signal }
+  const cancel = dialog.querySelector('[data-cancel-wait]')
+  const deadline = Date.now() + 5 * 60 * 1000
+  cancel.onclick = () => controller.abort()
+  try {
+    while (!signal.aborted) {
+      try {
+        const preview = await connectionRequest('sync/preview', options)
+        return signal.aborted ? null : preview
+      } catch (error) {
+        if (signal.aborted) break
+        if (automatic || !error.libraryBusy) throw error
+        if (Date.now() >= deadline) throw new Error(t('desktop:syncWaitExpired'))
+      }
+      if (cancel.hidden) {
+        status(t('desktop:syncWaiting'))
+        cancel.hidden = false
+        cancel.focus()
+      }
+      await new Promise(resolve => {
+        const timer = setTimeout(resolve, 2000)
+        signal.onabort = () => { clearTimeout(timer); resolve() }
+      })
+      signal.onabort = null
+    }
+    return null
+  } finally {
+    cancel.hidden = true
+    cancel.onclick = null
+  }
+}
+
 async function prepareSync(automatic = false) {
   if (busy || syncPreview) return
   if (!dialog) { makeDialog(); populate() }
@@ -304,7 +357,13 @@ async function prepareSync(automatic = false) {
       enabled: true, server_url: connection.server_url,
       sync: { action, automatic: action === 'merge' && (automatic || connection.sync?.automatic === true) },
     }) })
-    syncPreview = await connectionRequest('sync/preview', { method: 'POST', body: JSON.stringify({ action, automatic }) })
+    syncPreview = await requestSyncPreview(action, automatic)
+    if (!syncPreview) {
+      setBusy(false)
+      status(t('desktop:syncCancelled'))
+      dialog.querySelector('[data-sync]').focus()
+      return
+    }
     if (automatic && syncPreview.action !== 'merge') {
       syncPreview = null
       setBusy(false)
@@ -468,6 +527,7 @@ export async function prepareDesktopConnection() {
     card.append(title, address, summary)
     const jobLabels = {
       idle: () => t('desktop:jobs.idle'),
+      waiting: () => t('desktop:jobs.waiting'),
       uploading: () => t('desktop:jobs.uploading'),
       downloading: () => t('desktop:jobs.downloading'),
       importing: () => t('desktop:jobs.importing'),

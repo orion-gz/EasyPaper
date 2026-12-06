@@ -191,14 +191,45 @@ for (const action of ['merge', 'replace_local', 'replace_remote']) {
     await dialog.locator('[data-confirm-sync]').click()
     await expect(dialog.locator('[data-status]')).toContainText('서버로 보내는 중')
     await expect(dialog.locator('[data-action]')).toBeDisabled()
-    job = { kind: 'sync', status: 'completed', documents: 7 }
-    await expect(dialog.locator('[data-status]')).toContainText('양방향 동기화를 완료')
+    job = { kind: 'sync', action, scope: 'library', status: 'completed', documents: 7 }
+    const message = {
+      merge: '양방향 동기화를 완료',
+      replace_local: '서버 문서 7개로 이 컴퓨터의 라이브러리를 대체',
+      replace_remote: '이 컴퓨터의 문서 7개로 서버 라이브러리를 대체',
+    }
+    await expect(dialog.locator('[data-status]')).toContainText(message[action])
     await expect(dialog.locator('[data-action]')).toHaveValue('merge')
     await expect(dialog.locator('[data-policy] .provider-picker-btn')).toContainText('병합')
     await expect(dialog.locator('[data-reload]')).toBeVisible()
     expect(started).toBe(1)
   })
 }
+
+test('a busy preview can be cancelled or retried without confirming a replacement', async ({ page }) => {
+  await desktop(page, { onboarded: true, enabled: true, server_url: 'https://papers.example.com' })
+  let ready = false
+  let started = 0
+  await page.route('**/desktop/sync/preview', route => ready
+    ? route.fulfill({ json: { plan_id: 'after-upload', action: 'replace_remote', local_documents: 2, remote_documents: 1 } })
+    : route.fulfill({ status: 409, headers: { 'Retry-After': '2' }, json: { detail: 'Document processing is pending.' } }))
+  await page.route('**/desktop/sync', route => { started++; return route.fulfill({ status: 202, json: {} }) })
+  await page.goto(remoteOrigin + '/index.html')
+  await page.locator('.desktop-connection-badge').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.locator('[data-action]').selectOption('replace_remote')
+  await dialog.locator('[data-sync]').click()
+  await expect(dialog.locator('[data-cancel-wait]')).toBeFocused()
+  await dialog.locator('[data-cancel-wait]').click()
+  await expect(dialog.locator('[data-sync]')).toBeFocused()
+  await expect(dialog.locator('[data-preview]')).toBeHidden()
+  await dialog.locator('[data-sync]').click()
+  await expect(dialog.locator('[data-status]')).toContainText('자동으로 다시 시도')
+  ready = true
+  await expect(dialog.locator('[data-local-count]')).toHaveText('2')
+  await expect(dialog.locator('[data-acknowledge]')).toBeFocused()
+  await expect(dialog.locator('[data-confirm-sync]')).toBeDisabled()
+  expect(started).toBe(0)
+})
 
 test('sync conflicts stop automatic progress and preserve an explicit choice', async ({ page }) => {
   await desktop(page, { onboarded: true, enabled: true, server_url: 'https://papers.example.com', sync: { action: 'merge', automatic: true } })
@@ -291,6 +322,9 @@ for (const action of ['replace_local', 'replace_remote']) {
       sync: { action: 'merge', automatic: false, offline_ready: true },
     })
     let started = 0
+    await page.route('**/desktop/download', route => route.fulfill({ json: started
+      ? { kind: 'sync', status: 'completed', scope: 'user-data', action, documents: 2 }
+      : { status: 'idle' } }))
     await page.route('**/desktop/sync/preview', route => {
       expect(route.request().postDataJSON().action).toBe(action)
       return route.fulfill({ json: { plan_id: 'offline-resolution', action, local_documents: 2, remote_documents: 2 } })
@@ -311,6 +345,8 @@ for (const action of ['replace_local', 'replace_remote']) {
     await dialog.locator('[data-acknowledge]').check()
     await dialog.locator('[data-confirm-sync]').click()
     await expect.poll(() => started).toBe(1)
+    await expect(dialog.locator('[data-status]')).toContainText(action === 'replace_local'
+      ? '이 컴퓨터의 오프라인 사용자 데이터를 대체' : '서버의 사용자 데이터를 대체')
   })
 }
 
