@@ -77,6 +77,7 @@ for (const action of ['replace_local', 'replace_remote']) {
     const calls = []
     const context = vm.createContext({
       t: key => key,
+      AbortController,
       fakeDialog: { querySelector: node, querySelectorAll: () => [] },
       request: async (path, options) => {
         const body = JSON.parse(options.body)

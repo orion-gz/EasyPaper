@@ -13,10 +13,11 @@ from starlette.concurrency import run_in_threadpool
 
 from services import library_sync as sync, data_transfer, db
 from services.atomic_io import atomic_write_text
-from services.sync_gate import gate
+from services.sync_gate import SyncBusy, gate
 
 POLICIES = {'merge', 'replace_local', 'replace_remote', 'defer'}
 logger = logging.getLogger(__name__)
+BUSY_TIMEOUT_SECONDS = 300
 
 
 async def small_body(request):
@@ -47,6 +48,9 @@ async def checked(response):
             detail = ''
         if isinstance(detail, dict) and detail.get('conflicts'):
             raise sync.SyncConflict(detail['conflicts'])
+        if response.status_code == 409 and isinstance(detail, str) and (
+                response.headers.get('Retry-After') or detail in SyncBusy.legacy_details):
+            raise SyncBusy(detail)
         raise ValueError(detail if isinstance(detail, str) and detail else f'Synchronization failed (HTTP {response.status_code}).')
 
 
@@ -75,10 +79,13 @@ class DesktopSync:
     def options(self, target):
         return self.manager.config.get('sync_options', {}).get(target, {'action': 'defer', 'automatic': False})
 
-    def check_available(self):
+    def check_available(self, request):
         manager = self.manager
         if not manager.config['enabled']:
             raise HTTPException(409, 'Connect to a remote server first.')
+        origin_target = request.scope.get('desktop_remote_target')
+        if origin_target and origin_target != manager.config['server_url']:
+            raise HTTPException(409, 'The server connection changed. Open the current server before synchronizing.')
         if manager.offline(manager.config['server_url']) and self.options(manager.config['server_url']).get('offline_locked'):
             raise HTTPException(401, 'Sign in to unlock the offline library.')
         if manager.download_task and not manager.download_task.done():
@@ -96,7 +103,7 @@ class DesktopSync:
         if action == 'defer':
             return {'action': 'defer'}
         async with manager.lock:
-            self.check_available()
+            self.check_available(request)
             target, username = manager.config['server_url'], get_app_username()
             root = self.directory(target, username)
             headers = upstream_headers(request, target)
@@ -172,7 +179,7 @@ class DesktopSync:
         manager.guard(request)
         body = await small_body(request)
         async with manager.lock:
-            self.check_available()
+            self.check_available(request)
             target, username = manager.config['server_url'], get_app_username()
             if manager.offline(target):
                 username = manager.local_user(target)
@@ -197,6 +204,24 @@ class DesktopSync:
             return JSONResponse(manager.job, status_code=202)
 
     async def run(self, target, username, root, headers):
+        # A confirmed plan has a stable request ID. If the server already applied
+        # it, resume from response.zip without sending the library again.
+        loop = asyncio.get_running_loop()
+        deadline = None
+        while True:
+            try:
+                await self.run_transfer(target, username, root, headers)
+                return
+            except SyncBusy as exc:
+                if deadline is None:
+                    deadline = loop.time() + BUSY_TIMEOUT_SECONDS
+                if loop.time() + SyncBusy.retry_seconds > deadline:
+                    self.manager.job.update(status='failed', reason='busy_timeout', error=exc.detail)
+                    return
+                self.manager.job['status'] = 'waiting'
+                await asyncio.sleep(SyncBusy.retry_seconds)
+
+    async def run_transfer(self, target, username, root, headers):
         manager = self.manager
         plan_file = root / 'plan.json'
         plan = json.loads(plan_file.read_text())
@@ -220,6 +245,7 @@ class DesktopSync:
                         while chunk := await run_in_threadpool(source.read, 1024 * 1024):
                             yield chunk
 
+                manager.job['status'] = 'uploading'
                 async with manager.connection_client(target, timeout=httpx.Timeout(600, connect=10), follow_redirects=False, trust_env=False) as client:
                     async with client.stream('POST', target + '/api/user-data/sync/exchange', headers=headers, content=upload()) as response:
                         await checked(response)
@@ -262,7 +288,8 @@ class DesktopSync:
                 options['offline_ready'] = True
             options['action'] = 'merge'  # Never repeat a destructive initial policy automatically.
             manager.save()
-            manager.job.update(status='completed', documents=result['documents'])
+            manager.job.update(status='completed', action=action, documents=result['documents'],
+                               scope=sent['sync'].get('scope', 'library'))
             plan_file.unlink(missing_ok=True)
             for name in ('request.zip', 'response.zip', 'response.tmp', 'current.zip', 'local.zip', 'merged.zip', 'hydrated.zip'):
                 (root / name).unlink(missing_ok=True)
@@ -272,6 +299,8 @@ class DesktopSync:
             manager.job.update(status='conflict', error=str(exc), conflicts=exc.conflicts)
             manager.config.setdefault('sync_options', {}).setdefault(target, {})['automatic'] = False
             manager.save()
+        except SyncBusy:
+            raise
         except (httpx.HTTPError, ValueError, OSError, HTTPException) as exc:
             manager.job.update(status='failed', error=str(getattr(exc, 'detail', exc)) or 'Synchronization failed. Retry to resume.')
         except Exception:

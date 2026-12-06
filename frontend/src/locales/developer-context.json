@@ -6044,6 +6044,27 @@
   "desktop:syncCompleted": {
     "description": "Two-way desktop library synchronization: Two-way synchronization completed. Local library: {{count}} documents. Reload to see the latest data."
   },
+  "desktop:syncWaiting": {
+    "description": "Waiting for library requests and document processing to finish. Synchronization will retry automatically."
+  },
+  "desktop:syncWaitExpired": {
+    "description": "The library is still busy. Try again after the current work finishes."
+  },
+  "desktop:replacedLocalLibrary": {
+    "description": "Replaced the local library with {{count}} documents from the server."
+  },
+  "desktop:replacedServerLibrary": {
+    "description": "Replaced the server library with {{count}} documents from this computer."
+  },
+  "desktop:replacedLocalUserData": {
+    "description": "Replaced offline user data with the server’s user data."
+  },
+  "desktop:replacedServerUserData": {
+    "description": "Replaced server user data with this computer’s offline user data."
+  },
+  "desktop:jobs.waiting": {
+    "description": "Waiting for library"
+  },
   "desktop:syncConflict": {
     "description": "Two-way desktop library synchronization: Changes conflict. Automatic overwriting has stopped. Review both libraries, then retry or explicitly select which side should replace the other."
   },

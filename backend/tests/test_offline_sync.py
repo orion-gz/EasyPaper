@@ -43,6 +43,8 @@ def test_offline_download_edit_reconnect_and_delta(dataset, tmp_path, monkeypatc
             assert response.status_code == 202, response.text
             client.portal.call(lambda: manager.download_task)
             assert manager.job['status'] == expected, manager.job
+            if expected == 'completed':
+                assert (manager.job['action'], manager.job['scope']) == (action, 'user-data')
 
         exchange()
         user = manager.local_user(TARGET)

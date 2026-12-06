@@ -174,3 +174,46 @@ def test_snapshot_excludes_active_requests_and_restores_access(dataset):
             assert not gate.busy and gate.active == 0
 
     asyncio.run(scenario())
+
+
+def test_new_upload_waits_before_preview_and_after_confirmation(dataset, tmp_path, monkeypatch):
+    from services.document_tasks import create_task, update_task
+
+    monkeypatch.setattr(auth, 'get_skip_login', lambda: False)
+    monkeypatch.setattr('config.get_app_username', lambda: 'bob')
+    monkeypatch.setattr('config._get_config_dir', lambda: str(tmp_path / 'config'))
+    remote = FastAPI()
+    remote.include_router(router, prefix='/api')
+    remote.add_middleware(SyncGateMiddleware)
+    with server(remote) as target:
+        manager = manager_at(tmp_path / 'desktop.json', target)
+        with TestClient(manager.app, base_url='http://127.0.0.1:8000') as client:
+            client.cookies.set(remote_cookie_name(target), auth.create_session_token('alice'))
+            # A new parse task exists before the upload creates its document row.
+            pending = create_task('new-paper', 'parse', {'username': 'alice'})
+            preview_url = '/desktop/sync/preview'
+            busy = client.post(preview_url, headers=HEADERS, json={'action': 'merge'})
+            assert busy.status_code == 409 and 'Retry-After' in busy.headers
+            original = dataset['library_dir'] / 'new-paper' / 'document.pdf'
+            original.parent.mkdir()
+            original.write_bytes(b'%PDF-1.7 new upload')
+            dataset['db'].db_save_document('new-paper', 'alice', 'new.pdf', str(original), 1, {})
+            update_task(pending['id'], status='succeeded')
+            plan = client.post(preview_url, headers=HEADERS, json={'action': 'merge'}).json()
+            assert plan['remote_documents'] == 3
+            # New work can also start between preview and confirmation.
+            pending = create_task('new-paper', 'parse', {'username': 'alice'})
+            result = client.post('/desktop/sync', headers=HEADERS, json={'plan_id': plan['plan_id'], 'confirmed': True})
+            assert result.status_code == 202
+            deadline = time.monotonic() + 5
+            while manager.job['status'] != 'waiting' and time.monotonic() < deadline:
+                time.sleep(.01)
+            assert manager.job['status'] == 'waiting', manager.job
+            update_task(pending['id'], status='succeeded')
+            client.portal.call(lambda: manager.download_task)
+            assert manager.job['status'] == 'completed', manager.job
+            assert manager.job['action'] == 'merge'
+            local = dataset['db'].db_list_documents('bob', include_deleted=True)
+            copies = [row for row in local if row['filename'] == 'new.pdf']
+            assert len(copies) == 1
+            assert (dataset['library_dir'] / copies[0]['id'] / 'document.pdf').read_bytes() == original.read_bytes()
