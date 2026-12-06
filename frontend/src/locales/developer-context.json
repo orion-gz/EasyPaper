@@ -4718,6 +4718,30 @@
   "navigation:tabs.content": {
     "description": "Accessible name of the keyboard-scrollable document region."
   },
+  "navigation:tabs.splitLeft": {
+    "description": "Drop-zone label shown when dragging a workspace tab to open it in the left split pane."
+  },
+  "navigation:tabs.splitRight": {
+    "description": "Drop-zone label shown when dragging a workspace tab to open it in the right split pane."
+  },
+  "navigation:tabs.splitSwap": {
+    "description": "Button label and drop-zone label for swapping the left and right split-view panes."
+  },
+  "navigation:tabs.splitExpand": {
+    "description": "Button label on a split pane header to exit split view and keep that pane full screen."
+  },
+  "navigation:tabs.splitClosePane": {
+    "description": "Button label on a split pane header to close that pane from split view and keep the other pane."
+  },
+  "navigation:tabs.splitResizer": {
+    "description": "Accessible label for the draggable divider between left and right split-view panes."
+  },
+  "navigation:tabs.splitLeftBadge": {
+    "description": "Tooltip and accessible label on a tab badge indicating it is currently displayed in the left split pane."
+  },
+  "navigation:tabs.splitRightBadge": {
+    "description": "Tooltip and accessible label on a tab badge indicating it is currently displayed in the right split pane."
+  },
   "settings:categoryShortcuts": {
     "description": "Settings navigation label for the shortcut reference."
   },

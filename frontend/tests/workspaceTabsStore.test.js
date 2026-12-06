@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createTabsStore, sanitizeReading, workspaceStorageKey } from '../src/workspaceTabsStore.js'
+import { createTabsStore, sanitizeReading, sanitizeSplitRatio, workspaceStorageKey } from '../src/workspaceTabsStore.js'
 function setup(saved, options = {}) {
   const data = new Map(saved ? [['test', JSON.stringify(saved)]] : [])
   const storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value) }
@@ -191,4 +191,139 @@ test('manually opening a closed document removes its stale reopen entry', () => 
   assert.equal(store.canReopen, false)
   assert.equal(store.reopenTab(), null)
   assert.equal(store.active.reading.page, 5)
+})
+
+test('splitTab splits inactive or active tabs left/right, swaps, replaces, and ignores single tab', () => {
+  const { store } = setup()
+  store.restoreWorkspace()
+  // Single tab cannot be split.
+  assert.equal(store.splitTab('page:dashboard', 'right'), null)
+  assert.equal(store.split, null)
+
+  store.openTab('document', 'a', 'A.pdf')
+  store.openTab('document', 'b', 'B.pdf')
+  store.activateTab('document:a')
+
+  // Dragging inactive tab B to right splits [A | B] with B focused.
+  const split1 = store.splitTab('document:b', 'right')
+  assert.deepEqual(split1, { leftId: 'document:a', rightId: 'document:b', focused: 'right', ratio: 0.5 })
+  assert.equal(store.activeTabId, 'document:b')
+  assert.equal(store.getPaneOf('document:a'), 'left')
+  assert.equal(store.getPaneOf('document:b'), 'right')
+
+  // Dragging right tab B to left swaps [B | A] with B focused on left.
+  const swapped = store.splitTab('document:b', 'left')
+  assert.deepEqual(swapped, { leftId: 'document:b', rightId: 'document:a', focused: 'left', ratio: 0.5 })
+  assert.equal(store.activeTabId, 'document:b')
+
+  // Dragging a 3rd tab to right replaces right pane only.
+  const replaced = store.splitTab('page:dashboard', 'right')
+  assert.deepEqual(replaced, { leftId: 'document:b', rightId: 'page:dashboard', focused: 'right', ratio: 0.5 })
+  assert.equal(store.activeTabId, 'page:dashboard')
+
+  // Dragging currently active tab in single mode splits with previously active tab.
+  store.closeSplit('right')
+  assert.equal(store.split, null)
+  assert.equal(store.activeTabId, 'page:dashboard')
+  store.activateTab('document:a')
+  store.activateTab('document:b')
+  const fromActive = store.splitTab('document:b', 'left')
+  assert.deepEqual(fromActive, { leftId: 'document:b', rightId: 'document:a', focused: 'left', ratio: 0.5 })
+})
+
+test('split view focus, swap, ratio clamping, closeSplit, activateTab, and closeTab invariants', () => {
+  const { store } = setup()
+  const changes = []
+  store.subscribe(change => changes.push(change))
+  store.restoreWorkspace()
+  store.openTab('document', 'a', 'A.pdf')
+  store.openTab('document', 'b', 'B.pdf')
+  store.openTab('document', 'c', 'C.pdf')
+  store.activateTab('document:a')
+  store.splitTab('document:b', 'right')
+
+  // Focus left without changing panes.
+  store.focusPane('left')
+  assert.equal(store.activeTabId, 'document:a')
+  assert.equal(store.split.focused, 'left')
+
+  // Swap keeps the same tab active on the opposite side.
+  store.swapSplit()
+  assert.deepEqual(store.split, { leftId: 'document:b', rightId: 'document:a', focused: 'right', ratio: 0.5 })
+  assert.equal(store.activeTabId, 'document:a')
+
+  // Ratio clamps to [0.25, 0.75] and emits split-ratio change tag.
+  changes.length = 0
+  store.setSplitRatio(0.95)
+  assert.equal(store.split.ratio, 0.75)
+  assert.deepEqual(changes, ['split-ratio'])
+  store.setSplitRatio(0.1)
+  assert.equal(store.split.ratio, 0.25)
+  assert.equal(sanitizeSplitRatio('bad'), 0.5)
+
+  // Activating an already split tab only focuses its pane.
+  store.activateTab('document:b')
+  assert.equal(store.split.leftId, 'document:b')
+  assert.equal(store.split.rightId, 'document:a')
+  assert.equal(store.split.focused, 'left')
+
+  // Activating a 3rd tab replaces the focused pane.
+  store.activateTab('document:c')
+  assert.deepEqual(store.split, { leftId: 'document:c', rightId: 'document:a', focused: 'left', ratio: 0.25 })
+
+  // Closing an unrelated tab preserves split view.
+  store.closeTab('document:b')
+  assert.deepEqual(store.split, { leftId: 'document:c', rightId: 'document:a', focused: 'left', ratio: 0.25 })
+
+  // Closing a split tab collapses split view and activates the surviving pane.
+  store.closeTab('document:c')
+  assert.equal(store.split, null)
+  assert.equal(store.activeTabId, 'document:a')
+})
+
+test('split view persists across restore and sanitizes invalid, mode-blocked, and minimal-blocked panes', () => {
+  const { store, data } = setup()
+  store.restoreWorkspace()
+  store.openTab('page', 'graph', 'Graph')
+  store.openTab('document', 'a', 'A.pdf')
+  store.openTab('document', 'b', 'B.pdf')
+  store.activateTab('document:a')
+  store.splitTab('document:b', 'right')
+  store.setSplitRatio(0.62)
+
+  // Persists and restores split state cleanly.
+  const restored = setup(JSON.parse(data.get('test'))).store
+  restored.restoreWorkspace()
+  assert.deepEqual(restored.split, { leftId: 'document:a', rightId: 'document:b', focused: 'right', ratio: 0.62 })
+  assert.equal(restored.activeTabId, 'document:b')
+
+  // Minimal mode preserves split when both tabs are allowed.
+  restored.setMinimal(true)
+  assert.deepEqual(restored.split, { leftId: 'document:a', rightId: 'document:b', focused: 'right', ratio: 0.62 })
+
+  // Minimal mode collapses split when one pane is hidden by minimal policy.
+  restored.setMinimal(false)
+  restored.splitTab('page:graph', 'left')
+  assert.equal(restored.split.leftId, 'page:graph')
+  restored.setMinimal(true)
+  assert.equal(restored.split, null)
+  assert.equal(restored.activeTabId, 'document:b')
+
+  // General mode discards split referencing page:graph on restore.
+  const savedWithGraph = JSON.parse(data.get('test'))
+  savedWithGraph.split = { leftId: 'page:graph', rightId: 'document:b', focused: 'left', ratio: 0.9 }
+  const generalStore = setup(savedWithGraph, { mode: 'general' }).store
+  generalStore.restoreWorkspace()
+  assert.equal(generalStore.split, null)
+  assert.equal(generalStore.activeTabId, 'document:b')
+
+  // Invalid duplicate split IDs are discarded on restore.
+  const dupStore = setup({
+    version: 1,
+    activeTabId: 'document:a',
+    split: { leftId: 'document:a', rightId: 'document:a', focused: 'left', ratio: 0.5 },
+    tabs: [{ kind: 'document', target: 'a' }],
+  }).store
+  dupStore.restoreWorkspace()
+  assert.equal(dupStore.split, null)
 })

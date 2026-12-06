@@ -1393,9 +1393,17 @@ function resetState() {
 // ── 드래그 앤 드롭 ────────────────────────────────
 // libraryScreen에 직접 드래그 앤 드롭 이벤트 바인딩
 if (libraryScreen) {
-  libraryScreen.addEventListener('dragover', (e) => { e.preventDefault(); libraryScreen.classList.add('drag-over') })
-  libraryScreen.addEventListener('dragleave', () => libraryScreen.classList.remove('drag-over'))
+  const isWorkspaceTabDrag = (e) => Boolean(e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes('text/x-easypaper-tab'))
+  libraryScreen.addEventListener('dragover', (e) => {
+    if (isWorkspaceTabDrag(e)) return
+    e.preventDefault(); libraryScreen.classList.add('drag-over')
+  })
+  libraryScreen.addEventListener('dragleave', (e) => {
+    if (isWorkspaceTabDrag(e)) return
+    libraryScreen.classList.remove('drag-over')
+  })
   libraryScreen.addEventListener('drop', (e) => {
+    if (isWorkspaceTabDrag(e)) return
     e.preventDefault(); libraryScreen.classList.remove('drag-over')
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       beginClassifiedUpload(e.dataTransfer.files, activeLibraryFolderId)
@@ -3625,15 +3633,26 @@ async function checkAuthentication() {
           }
           await Promise.all([flushSaveLastReadPage(), flushReadingHeartbeat()])
         },
-        showPage: async (page, preserve, isCurrent) => {
+        showPage: async (page, preserve, isCurrent, options = {}) => {
           loginScreen.classList.remove('active')
           libraryScreen.classList.add('active')
           viewerScreen.classList.remove('active')
           globalLogoutBtn.classList.add('hidden')
           globalSettingsBtn.classList.add('hidden')
           $('global-theme-toggle')?.classList.add('hidden')
-          await renderWorkspacePage(page, { pushState: false, preserve, isCurrent })
+          await renderWorkspacePage(page, { pushState: false, preserve, isCurrent, activePages: options.activePages })
           if (isCurrent()) startLibraryPolling()
+        },
+        focusPage: (page) => {
+          if (!WORKSPACE_PAGES.includes(page)) return
+          if (state.currentWorkspacePage === 'library' && page !== 'library') {
+            const saved = workspaceLibraryState[workspaceModeController.getMode()]
+            saved.tab = state.currentLibraryTab
+            saved.category = activeCategoryFilter
+            saved.status = activeStatusFilter
+            saved.search = librarySearchInput?.value || ''
+          }
+          state.currentWorkspacePage = page
         },
         openChat: async (id, isCurrent) => {
           if (!id) return
@@ -6694,7 +6713,7 @@ async function showWorkspacePage(pageId, options = {}) {
   if (tabWorkspace) return tabWorkspace.openPage(pageId, options)
   return renderWorkspacePage(pageId, options)
 }
-async function renderWorkspacePage(pageId, { pushState = true, preserve = false, isCurrent = () => true } = {}) {
+async function renderWorkspacePage(pageId, { pushState = true, preserve = false, isCurrent = () => true, activePages = null } = {}) {
   if (isMinimalUi() && !isDocumentRuntime) pageId = 'library'
   if (!WORKSPACE_PAGES.includes(pageId)) pageId = 'dashboard'
   if (state.currentWorkspacePage === 'library' && pageId !== 'library') {
@@ -6716,7 +6735,12 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
       btn.classList.toggle('active', btn.dataset.page === pageId)
     })
   }
-  if (pageOutlet) {
+  if (activePages instanceof Set && activePages.size > 0) {
+    document.querySelectorAll('.workspace-page').forEach(sec => {
+      const id = sec.id.replace(/^page-/, '')
+      sec.classList.toggle('active', activePages.has(id))
+    })
+  } else if (pageOutlet) {
     pageOutlet.querySelectorAll('.workspace-page').forEach(sec => {
       sec.classList.toggle('active', sec.id === `page-${pageId}`)
     })

@@ -1,6 +1,15 @@
 import { installCommandSearch } from './commandSearch.js'
 import { isMinimalUi, isMinimalTabAllowed } from './minimalUi.js'
-import { createTabsStore, tabKey, WORKSPACE_PAGES, workspaceStorageKey } from './workspaceTabsStore.js'
+import {
+  createTabsStore,
+  sanitizeSplitRatio,
+  SPLIT_RATIO_DEFAULT,
+  SPLIT_RATIO_MAX,
+  SPLIT_RATIO_MIN,
+  tabKey,
+  WORKSPACE_PAGES,
+  workspaceStorageKey,
+} from './workspaceTabsStore.js'
 import { t } from './i18n.js'
 import { icon } from './icons.js'
 import './styles/workspace-tabs.css'
@@ -25,50 +34,219 @@ export function createWorkspaceTabs(adapter) {
   }
   const library = $('library-screen')
   const compare = $('compare-screen')
+  const chatDrawer = $('chat-drawer')
+  const primaryPageOutlet = $('page-outlet')
   const outlet = document.createElement('div')
   outlet.id = 'workspace-tab-panel'
   outlet.setAttribute('role', 'tabpanel')
   outlet.tabIndex = -1
-  const loading = document.createElement('div')
-  loading.className = 'workspace-document-loading'
-  loading.setAttribute('role', 'status')
-  loading.hidden = true
-  const card = document.createElement('div')
-  card.className = 'workspace-loading-card'
-  const heading = document.createElement('strong')
-  heading.textContent = t('navigation:loadProgress.title')
-  const filename = document.createElement('div')
-  filename.className = 'workspace-loading-filename'
-  const info = document.createElement('div')
-  info.className = 'workspace-loading-info'
-  const loadingText = document.createElement('span')
-  const percentage = document.createElement('span')
-  const bar = document.createElement('progress')
-  bar.max = 100
-  bar.setAttribute('aria-label', t('navigation:loadProgress.title'))
-  const hint = document.createElement('small')
-  hint.textContent = t('navigation:loadProgress.hint')
-  info.append(loadingText, percentage)
-  card.append(heading, filename, info, bar, hint)
-  loading.append(card)
-  function renderLoading(record) {
-    const progress = record.progress || { stage: 'preparing', percent: 0 }
-    filename.textContent = record.frame.title
-    const labels = {
-      preparing: t('navigation:loadProgress.preparing'),
-      metadata: t('navigation:loadProgress.metadata'),
-      loading: t('navigation:loadProgress.loading'),
-      extracting: progress.total > 0
-        ? t('navigation:loadProgress.extractingPages', { current: progress.current || 0, total: progress.total })
-        : t('navigation:loadProgress.extracting'),
-      rendering: t('navigation:loadProgress.rendering'),
-      restoring: t('navigation:loadProgress.restoring'),
-    }
-    loadingText.textContent = progress.detail || labels[progress.stage]
-    percentage.textContent = `${progress.percent}%`
-    bar.value = progress.percent
+
+  // Secondary page host enables Page + Page split views without cloning page state.
+  const secondaryPageHost = document.createElement('div')
+  secondaryPageHost.className = 'workspace-split-page-host'
+  secondaryPageHost.hidden = true
+  const secondaryLibContainer = document.createElement('div')
+  secondaryLibContainer.className = 'library-container'
+  const secondaryMain = document.createElement('div')
+  secondaryMain.className = 'workspace-main'
+  const secondaryPageOutlet = document.createElement('div')
+  secondaryPageOutlet.className = 'page-outlet workspace-secondary-page-outlet'
+  secondaryMain.append(secondaryPageOutlet)
+  secondaryLibContainer.append(secondaryMain)
+  secondaryPageHost.append(secondaryLibContainer)
+  let movedPageSection = null
+  function restoreMovedPage() {
+    if (!movedPageSection) return
+    movedPageSection.classList.remove('active')
+    primaryPageOutlet?.append(movedPageSection)
+    movedPageSection = null
   }
-  outlet.append(loading)
+
+  function createLoadingOverlay() {
+    const root = document.createElement('div')
+    root.className = 'workspace-document-loading'
+    root.setAttribute('role', 'status')
+    root.hidden = true
+    const card = document.createElement('div')
+    card.className = 'workspace-loading-card'
+    const heading = document.createElement('strong')
+    const filename = document.createElement('div')
+    filename.className = 'workspace-loading-filename'
+    const info = document.createElement('div')
+    info.className = 'workspace-loading-info'
+    const loadingText = document.createElement('span')
+    const percentage = document.createElement('span')
+    const bar = document.createElement('progress')
+    bar.max = 100
+    const hint = document.createElement('small')
+    info.append(loadingText, percentage)
+    card.append(heading, filename, info, bar, hint)
+    root.append(card)
+    function render(record) {
+      const progress = record.progress || { stage: 'preparing', percent: 0 }
+      heading.textContent = t('navigation:loadProgress.title')
+      bar.setAttribute('aria-label', t('navigation:loadProgress.title'))
+      hint.textContent = t('navigation:loadProgress.hint')
+      filename.textContent = record.frame.title
+      const labels = {
+        preparing: t('navigation:loadProgress.preparing'),
+        metadata: t('navigation:loadProgress.metadata'),
+        loading: t('navigation:loadProgress.loading'),
+        extracting: progress.total > 0
+          ? t('navigation:loadProgress.extractingPages', { current: progress.current || 0, total: progress.total })
+          : t('navigation:loadProgress.extracting'),
+        rendering: t('navigation:loadProgress.rendering'),
+        restoring: t('navigation:loadProgress.restoring'),
+      }
+      loadingText.textContent = progress.detail || labels[progress.stage]
+      percentage.textContent = `${progress.percent}%`
+      bar.value = progress.percent
+    }
+    return { root, render }
+  }
+  const loadingPrimary = createLoadingOverlay()
+  const loadingRight = createLoadingOverlay()
+
+  // Split pane headers (shown only when split view is active).
+  function createSplitHeader(side) {
+    const header = document.createElement('div')
+    header.className = 'workspace-split-pane-header'
+    header.dataset.splitPane = side
+    header.hidden = true
+    const titleWrap = document.createElement('div')
+    titleWrap.className = 'workspace-split-pane-title-wrap'
+    titleWrap.draggable = true
+    const iconEl = document.createElement('span')
+    iconEl.className = 'workspace-split-pane-icon'
+    iconEl.setAttribute('aria-hidden', 'true')
+    const titleEl = document.createElement('span')
+    titleEl.className = 'workspace-split-pane-title'
+    titleWrap.append(iconEl, titleEl)
+    const actions = document.createElement('div')
+    actions.className = 'workspace-split-pane-actions'
+    const makeBtn = (action, glyph) => {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'workspace-split-pane-btn'
+      btn.dataset.splitAction = action
+      btn.innerHTML = icon(glyph, 13, 'aria-hidden="true"')
+      return btn
+    }
+    const swapBtn = makeBtn('swap', 'arrowLeftRight')
+    const expandBtn = makeBtn('expand', 'expand')
+    const closeBtn = makeBtn('close-split', 'x')
+    actions.append(swapBtn, expandBtn, closeBtn)
+    header.append(titleWrap, actions)
+    header.addEventListener('pointerdown', event => {
+      if (event.target.closest('.workspace-split-pane-btn')) return
+      focusSplitPane(side)
+    })
+    swapBtn.addEventListener('click', () => enqueue(() => swapSplitPanes()))
+    expandBtn.addEventListener('click', () => enqueue(() => exitSplit(side)))
+    closeBtn.addEventListener('click', () => enqueue(() => exitSplit(side === 'left' ? 'right' : 'left')))
+    titleWrap.addEventListener('dragstart', event => {
+      const currentSplit = store?.split
+      const tabId = side === 'left' ? currentSplit?.leftId : currentSplit?.rightId
+      if (!tabId) { event.preventDefault(); return }
+      beginTabDrag(tabId, event, null)
+    })
+    titleWrap.addEventListener('dragend', () => { if (dragId) { endDrag(); render() } })
+    return { header, iconEl, titleEl, swapBtn, expandBtn, closeBtn }
+  }
+  const splitHeaders = { left: createSplitHeader('left'), right: createSplitHeader('right') }
+
+  // Draggable & keyboard-accessible vertical resizer between split panes.
+  const resizer = document.createElement('div')
+  resizer.className = 'workspace-split-resizer'
+  resizer.setAttribute('role', 'separator')
+  resizer.setAttribute('aria-orientation', 'vertical')
+  resizer.setAttribute('aria-valuemin', String(Math.round(SPLIT_RATIO_MIN * 100)))
+  resizer.setAttribute('aria-valuemax', String(Math.round(SPLIT_RATIO_MAX * 100)))
+  resizer.setAttribute('aria-valuenow', String(Math.round(SPLIT_RATIO_DEFAULT * 100)))
+  resizer.tabIndex = 0
+  resizer.hidden = true
+  const resizerHandle = document.createElement('span')
+  resizerHandle.className = 'workspace-split-resizer-handle'
+  resizerHandle.setAttribute('aria-hidden', 'true')
+  resizer.append(resizerHandle)
+
+  function applySplitRatioVisual(ratio) {
+    const clamped = sanitizeSplitRatio(ratio)
+    outlet.style.setProperty('--split-ratio', String(clamped))
+    resizer.setAttribute('aria-valuenow', String(Math.round(clamped * 100)))
+    return clamped
+  }
+  let activeResizePointer = null
+  let pendingRatio = SPLIT_RATIO_DEFAULT
+  resizer.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !store?.split) return
+    event.preventDefault()
+    activeResizePointer = event.pointerId
+    pendingRatio = store.split.ratio
+    resizer.setPointerCapture?.(event.pointerId)
+    resizer.classList.add('dragging')
+    outlet.classList.add('is-resizing-split')
+  })
+  resizer.addEventListener('pointermove', event => {
+    if (activeResizePointer !== event.pointerId || !store?.split) return
+    const rect = outlet.getBoundingClientRect()
+    if (!rect.width) return
+    pendingRatio = applySplitRatioVisual((event.clientX - rect.left) / rect.width)
+  })
+  function finishSplitResize(event) {
+    if (activeResizePointer !== event.pointerId) return
+    activeResizePointer = null
+    if (resizer.hasPointerCapture?.(event.pointerId)) resizer.releasePointerCapture(event.pointerId)
+    resizer.classList.remove('dragging')
+    outlet.classList.remove('is-resizing-split')
+    store?.setSplitRatio(pendingRatio)
+  }
+  resizer.addEventListener('pointerup', finishSplitResize)
+  resizer.addEventListener('pointercancel', finishSplitResize)
+  resizer.addEventListener('dblclick', () => {
+    if (!store?.split) return
+    const next = applySplitRatioVisual(SPLIT_RATIO_DEFAULT)
+    store.setSplitRatio(next)
+  })
+  resizer.addEventListener('keydown', event => {
+    if (!store?.split) return
+    let next = null
+    if (event.key === 'ArrowLeft') next = store.split.ratio - 0.05
+    else if (event.key === 'ArrowRight') next = store.split.ratio + 0.05
+    else if (event.key === 'Home') next = SPLIT_RATIO_MIN
+    else if (event.key === 'End') next = SPLIT_RATIO_MAX
+    else if (event.key === 'Enter' || event.key === '0') next = SPLIT_RATIO_DEFAULT
+    if (next === null) return
+    event.preventDefault()
+    const applied = applySplitRatioVisual(next)
+    store.setSplitRatio(applied)
+  })
+
+  // Drag-to-split overlay covering the workspace content area while dragging a tab.
+  const dropOverlay = document.createElement('div')
+  dropOverlay.className = 'workspace-split-drop-overlay'
+  dropOverlay.hidden = true
+  dropOverlay.setAttribute('aria-hidden', 'true')
+  const dropZones = {}
+  for (const side of ['left', 'right']) {
+    const zone = document.createElement('div')
+    zone.className = 'workspace-split-drop-zone'
+    zone.dataset.dropSide = side
+    const zoneCard = document.createElement('div')
+    zoneCard.className = 'workspace-split-drop-card'
+    const zoneIcon = document.createElement('span')
+    zoneIcon.className = 'workspace-split-drop-icon'
+    zoneIcon.setAttribute('aria-hidden', 'true')
+    const zoneLabel = document.createElement('span')
+    zoneLabel.className = 'workspace-split-drop-label'
+    const zoneTab = document.createElement('span')
+    zoneTab.className = 'workspace-split-drop-tab'
+    zoneCard.append(zoneIcon, zoneLabel, zoneTab)
+    zone.append(zoneCard)
+    dropOverlay.append(zone)
+    dropZones[side] = { zone, iconEl: zoneIcon, labelEl: zoneLabel, tabEl: zoneTab }
+  }
+
   $('workspace-page-title').hidden = true
   const controls = document.createElement('div')
   controls.className = 'workspace-tab-controls'
@@ -81,7 +259,31 @@ export function createWorkspaceTabs(adapter) {
   shell.append(sidebar, main)
   main.append(topnav, outlet)
   document.body.append(shell)
-  outlet.append(library, compare, $('chat-drawer'))
+  outlet.append(
+    library,
+    secondaryPageHost,
+    compare,
+    chatDrawer,
+    loadingPrimary.root,
+    loadingRight.root,
+    splitHeaders.left.header,
+    splitHeaders.right.header,
+    resizer,
+    dropOverlay,
+  )
+  const bindPagePaneFocus = element => {
+    const onInteract = () => {
+      const side = element.dataset.splitPane
+      if (side === 'left' || side === 'right') focusSplitPane(side)
+    }
+    element.addEventListener('pointerdown', onInteract, true)
+    element.addEventListener('focusin', onInteract, true)
+  }
+  bindPagePaneFocus(library)
+  bindPagePaneFocus(secondaryPageHost)
+  bindPagePaneFocus(compare)
+  bindPagePaneFocus(chatDrawer)
+
   const tabResize = new ResizeObserver(() => {
     if (!shell.hidden && !dragId) tablist.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   })
@@ -103,10 +305,12 @@ export function createWorkspaceTabs(adapter) {
   let initializedPages = new Set()
   const scopes = new Map()
   const allFrames = () => [...scopes.values()].flatMap(value => [...value.frames])
-  let visibleId = null
+  let visibleIds = new Set()
+  let focusedId = null
+
   const commandSearch = installCommandSearch({
     shell, mode: adapter.mode,
-    runtime: () => frames.get(visibleId)?.frame.contentWindow?.__easypaperDocument,
+    runtime: () => frames.get(focusedId)?.frame.contentWindow?.__easypaperDocument,
     navigate: hash => { location.hash = hash }, toast: adapter.toast,
     actions: {
       upload: adapter.uploadFile, importUrl: adapter.importUrl, theme: adapter.theme,
@@ -116,9 +320,15 @@ export function createWorkspaceTabs(adapter) {
       closeTab: () => enqueue(() => closeTab(store.activeTabId)),
       canReopen: () => Boolean(store?.canReopen),
       reopenTab: () => enqueue(async () => {
-        await leaveCurrent()
         const tab = store.reopenTab()
-        if (tab) { visibleId = null; await activate(tab.id, { push: true }) }
+        if (tab) {
+          await syncView({
+            push: true,
+            routeTabId: tab.id,
+            route: tab.route,
+            refreshPageIds: tab.kind === 'page' ? new Set([tab.id]) : null,
+          })
+        }
       }),
     },
   })
@@ -139,7 +349,9 @@ export function createWorkspaceTabs(adapter) {
   scaleObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
   scaleObserver.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-theme-id'] })
   syncScale()
+
   const icons = { dashboard: 'home', library: 'bookOpen', chats: 'messageCircle', notes: 'fileText', history: 'clock', graph: 'network' }
+  function tabIconName(tab) { return tab.kind === 'document' ? 'fileText' : icons[tab.target] }
   function title(tab) { return tab.kind === 'page' ? adapter.pageLabel(tab.target) : tab.title }
   function report(error) { adapter.toast(error?.message || t('navigation:tabs.loadError'), 'error') }
   function enqueue(action) {
@@ -153,15 +365,34 @@ export function createWorkspaceTabs(adapter) {
       if (runtime?.ready) record.store.update(id, { reading: runtime.snapshot(), title: runtime.title() })
     }
   }
+  function loaderForTab(id) {
+    return store?.getPaneOf(id) === 'right' ? loadingRight : loadingPrimary
+  }
+  function syncLoadingFor(id, record) {
+    if (record.store !== store || !visibleIds.has(id)) return
+    const loader = loaderForTab(id)
+    const side = store.getPaneOf(id)
+    if (side) loader.root.dataset.splitPane = side
+    else delete loader.root.dataset.splitPane
+    loader.render(record)
+    loader.root.hidden = Boolean(record.loaded || record.loadFailed || record.gateOpen)
+  }
+
   let readingRefreshTimer
   function refreshReadingPages() {
     adapter.invalidateReadData?.()
     clearTimeout(readingRefreshTimer)
     readingRefreshTimer = setTimeout(() => {
-      if (shell.hidden || !['page:history', 'page:dashboard', 'page:library'].includes(visibleId)) return
+      if (shell.hidden) return
+      const refreshIds = new Set(['page:history', 'page:dashboard', 'page:library'].filter(id => visibleIds.has(id)))
+      if (!refreshIds.size) return
       // Reuse navigation's generation guard; a late save must not reopen a page.
-      const id = visibleId
-      enqueue(() => { if (id === visibleId && !shell.hidden) return activate(id, { push: false }) })
+      const snapshotVisible = new Set(visibleIds)
+      enqueue(() => {
+        if (shell.hidden) return
+        const stillVisible = new Set([...refreshIds].filter(id => visibleIds.has(id) && snapshotVisible.has(id)))
+        if (stillVisible.size) return syncView({ push: false, refreshPageIds: stillVisible })
+      })
     }, 50)
   }
   document.addEventListener('easypaper:reading-saved', refreshReadingPages)
@@ -173,32 +404,115 @@ export function createWorkspaceTabs(adapter) {
     pending.then(() => { clear(); refreshReadingPages() }, error => { clear(); report(error) })
     return pending
   }
-  async function leaveCurrent() {
-    const record = frames.get(visibleId)
+  async function leaveTab(id) {
+    if (!id) return
+    const record = frames.get(id)
     if (record) {
       const runtime = record.frame.contentWindow?.__easypaperDocument
       if (runtime?.ready) {
         // Leaving a document tab ends this visit; returning starts a new session.
         flushFrame(record, runtime, true)
-        store.update(visibleId, { reading: runtime.snapshot(), title: runtime.title() })
+        store.update(id, { reading: runtime.snapshot(), title: runtime.title() })
+        runtime.attention(false)
         await runtime.setActive(false)
       }
       record.frame.hidden = true
-    } else if (visibleId) {
-      const page = document.querySelector('.workspace-page.active')
-      if (page) pageScroll.set(visibleId, page.scrollTop)
+      record.slot.hidden = true
+      delete record.slot.dataset.splitPane
+      record.slot.classList.remove('focused')
+      delete record.frame.dataset.focusedPane
+    } else if (id.startsWith('page:')) {
+      const page = document.getElementById(`page-${id.slice(5)}`)
+      if (page) pageScroll.set(id, page.scrollTop)
       Promise.resolve(adapter.flushPage()).catch(report)
     }
   }
+
+  function applyFocusMarkers() {
+    const currentSplit = store?.split
+    for (const id of visibleIds) {
+      const record = frames.get(id)
+      const isFocused = id === focusedId
+      if (record) {
+        record.slot.classList.toggle('focused', Boolean(currentSplit) && isFocused)
+        record.frame.dataset.focusedPane = String(isFocused)
+        record.frame.contentWindow?.__easypaperDocument?.attention?.(isFocused && !document.hidden)
+      }
+    }
+    const updateHostFocus = host => {
+      const side = host.dataset.splitPane
+      if (!currentSplit || !side) { host.classList.remove('focused'); return }
+      host.classList.toggle('focused', currentSplit.focused === side)
+    }
+    updateHostFocus(library)
+    updateHostFocus(secondaryPageHost)
+    updateHostFocus(compare)
+    updateHostFocus(chatDrawer)
+    if (currentSplit) {
+      splitHeaders.left.header.classList.toggle('focused', currentSplit.focused === 'left')
+      splitHeaders.right.header.classList.toggle('focused', currentSplit.focused === 'right')
+    }
+  }
+
+  function focusSplitPane(side) {
+    if (!store?.split || (side !== 'left' && side !== 'right')) return
+    if (store.split.focused === side && focusedId === store.activeTabId) return
+    const tab = store.focusPane(side)
+    if (!tab) return
+    focusedId = tab.id
+    applyFocusMarkers()
+    if (tab.kind === 'page') adapter.focusPage?.(tab.target)
+    writeHistory(tab, false)
+    render()
+  }
+
   let dragId = null
   let dragX = 0
   let dragScrollFrame = null
   let dragScrollTime = 0
   let dropBeforeId
   let dropTarget = null
+  let splitDropSide = null
   function clearDropTarget() {
     dropTarget?.classList.remove('drop-before', 'drop-after')
     dropTarget = null
+  }
+  function setSplitDropSide(side) {
+    if (splitDropSide === side) return
+    splitDropSide = side
+    if (side) dropOverlay.dataset.activeSide = side
+    else delete dropOverlay.dataset.activeSide
+    dropZones.left.zone.classList.toggle('active', side === 'left')
+    dropZones.right.zone.classList.toggle('active', side === 'right')
+  }
+  function updateSplitDropContent(tabId) {
+    const draggedTab = store?.visibleTabs.find(tab => tab.id === tabId)
+    const tabName = draggedTab ? title(draggedTab) : ''
+    const currentSplit = store?.split
+    for (const side of ['left', 'right']) {
+      const otherSide = side === 'left' ? 'right' : 'left'
+      const isSwap = Boolean(currentSplit && (otherSide === 'left' ? currentSplit.leftId : currentSplit.rightId) === tabId)
+      const glyph = isSwap ? 'arrowLeftRight' : side === 'left' ? 'splitLeft' : 'splitRight'
+      const labelText = isSwap
+        ? t('navigation:tabs.splitSwap')
+        : side === 'left'
+          ? t('navigation:tabs.splitLeft')
+          : t('navigation:tabs.splitRight')
+      dropZones[side].iconEl.innerHTML = icon(glyph, 20, 'aria-hidden="true"')
+      dropZones[side].labelEl.textContent = labelText
+      dropZones[side].tabEl.textContent = tabName
+    }
+  }
+  function beginTabDrag(tabId, event, tabItem) {
+    dragId = tabId
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/x-easypaper-tab', tabId)
+    tabItem?.classList.add('dragging')
+    if (store && store.visibleTabs.length >= 2) {
+      updateSplitDropContent(tabId)
+      outlet.classList.add('is-tab-dragging')
+      dropOverlay.hidden = false
+    }
   }
   function updateDropTarget() {
     clearDropTarget()
@@ -228,6 +542,9 @@ export function createWorkspaceTabs(adapter) {
     cancelAnimationFrame(dragScrollFrame)
     dragScrollFrame = null
     clearDropTarget()
+    setSplitDropSide(null)
+    outlet.classList.remove('is-tab-dragging')
+    dropOverlay.hidden = true
     tablist.querySelector('.dragging')?.classList.remove('dragging')
     dragId = null
   }
@@ -235,6 +552,7 @@ export function createWorkspaceTabs(adapter) {
     if (!dragId) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'move'
+    setSplitDropSide(null)
     dragX = event.clientX
     updateDropTarget()
     if (dragScrollFrame === null) {
@@ -267,6 +585,68 @@ export function createWorkspaceTabs(adapter) {
       }
     }
   })
+  function splitDropBoundary(rect) {
+    const ratio = store?.split ? store.split.ratio : 0.5
+    return rect.left + rect.width * ratio
+  }
+  outlet.addEventListener('dragover', event => {
+    if (!dragId || !store || store.visibleTabs.length < 2) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    cancelAnimationFrame(dragScrollFrame)
+    dragScrollFrame = null
+    clearDropTarget()
+    const rect = outlet.getBoundingClientRect()
+    const side = event.clientX < splitDropBoundary(rect) ? 'left' : 'right'
+    setSplitDropSide(side)
+  })
+  outlet.addEventListener('dragleave', event => {
+    if (!dragId || outlet.contains(event.relatedTarget)) return
+    setSplitDropSide(null)
+  })
+  outlet.addEventListener('drop', event => {
+    if (!dragId || !store || store.visibleTabs.length < 2) return
+    event.preventDefault()
+    const rect = outlet.getBoundingClientRect()
+    const side = event.clientX < splitDropBoundary(rect) ? 'left' : 'right'
+    const id = dragId
+    endDrag()
+    enqueue(() => splitTab(id, side))
+  })
+
+  function renderSplitChrome() {
+    const currentSplit = store?.split
+    resizer.hidden = !currentSplit
+    resizer.setAttribute('aria-label', t('navigation:tabs.splitResizer'))
+    if (!currentSplit) {
+      splitHeaders.left.header.hidden = true
+      splitHeaders.right.header.hidden = true
+      return
+    }
+    applySplitRatioVisual(currentSplit.ratio)
+    for (const side of ['left', 'right']) {
+      const paneTabId = side === 'left' ? currentSplit.leftId : currentSplit.rightId
+      const tab = store.visibleTabs.find(item => item.id === paneTabId)
+      const ui = splitHeaders[side]
+      if (!tab) { ui.header.hidden = true; continue }
+      ui.header.hidden = false
+      ui.header.classList.toggle('focused', currentSplit.focused === side)
+      ui.header.dataset.tabId = tab.id
+      ui.iconEl.innerHTML = icon(tabIconName(tab), 14, 'aria-hidden="true"')
+      ui.titleEl.textContent = title(tab)
+      ui.titleEl.title = title(tab)
+      const swapLabel = t('navigation:tabs.splitSwap')
+      const expandLabel = t('navigation:tabs.splitExpand')
+      const closeLabel = t('navigation:tabs.splitClosePane')
+      ui.swapBtn.title = swapLabel
+      ui.swapBtn.setAttribute('aria-label', swapLabel)
+      ui.expandBtn.title = expandLabel
+      ui.expandBtn.setAttribute('aria-label', expandLabel)
+      ui.closeBtn.title = closeLabel
+      ui.closeBtn.setAttribute('aria-label', closeLabel)
+    }
+  }
+
   let revealedTabId = null
   function render() {
     // Preserve the native drag source when background document status changes.
@@ -275,27 +655,45 @@ export function createWorkspaceTabs(adapter) {
       // A deleted or newly hidden document can no longer be a drag source.
       endDrag()
     }
-    const focusedId = tablist.contains(document.activeElement) ? document.activeElement.closest('[data-tab-id]')?.dataset.tabId : null
+    const focusedTabElId = tablist.contains(document.activeElement) ? document.activeElement.closest('[data-tab-id]')?.dataset.tabId : null
     tablist.replaceChildren()
     for (const [index, tab] of store.visibleTabs.entries()) {
+      const paneSide = store.getPaneOf(tab.id)
+      const isActive = tab.id === store.activeTabId
+      const isCompanion = Boolean(paneSide && !isActive)
       const item = document.createElement('div')
-      item.className = 'workspace-tab' + (tab.id === store.activeTabId ? ' active' : '')
+      item.className = 'workspace-tab'
+        + (isActive ? ' active' : '')
+        + (paneSide ? ' split-pane-tab' : '')
+        + (isCompanion ? ' split-companion' : '')
       item.dataset.tabId = tab.id
+      if (paneSide) item.dataset.splitSide = paneSide
       item.draggable = true
       const button = document.createElement('button')
       button.type = 'button'
       button.id = `workspace-tab-${encodeURIComponent(tab.id)}`
       button.setAttribute('role', 'tab')
       if (index < 9) button.setAttribute('aria-keyshortcuts', `Control+${index + 1} Meta+${index + 1}`)
-      button.setAttribute('aria-selected', String(tab.id === store.activeTabId))
+      button.setAttribute('aria-selected', String(isActive))
       button.setAttribute('aria-controls', outlet.id)
-      button.tabIndex = tab.id === store.activeTabId ? 0 : -1
+      button.tabIndex = isActive ? 0 : -1
       button.title = title(tab)
-      button.innerHTML = icon(tab.kind === 'document' ? 'fileText' : icons[tab.target], 16)
+      button.innerHTML = icon(tabIconName(tab), 16)
       const label = document.createElement('span')
       label.className = 'workspace-tab-title'
       label.textContent = title(tab)
       button.append(label)
+      if (paneSide) {
+        const badge = document.createElement('span')
+        badge.className = `workspace-tab-split-badge ${paneSide}`
+        const badgeLabel = paneSide === 'left'
+          ? t('navigation:tabs.splitLeftBadge')
+          : t('navigation:tabs.splitRightBadge')
+        badge.setAttribute('aria-label', badgeLabel)
+        badge.title = badgeLabel
+        badge.innerHTML = icon(paneSide === 'left' ? 'splitLeft' : 'splitRight', 13, 'aria-hidden="true"')
+        button.append(badge)
+      }
       if (tab.status) {
         const status = document.createElement('span')
         status.className = `workspace-tab-status ${tab.status}`
@@ -309,136 +707,285 @@ export function createWorkspaceTabs(adapter) {
       close.className = 'workspace-tab-close'
       close.textContent = '×'
       close.setAttribute('aria-label', t('navigation:tabs.close', { title: title(tab) }))
-      if (tab.id === store.activeTabId) close.setAttribute('aria-keyshortcuts', 'Control+W Meta+W')
+      if (isActive) close.setAttribute('aria-keyshortcuts', 'Control+W Meta+W')
       close.addEventListener('click', () => enqueue(() => closeTab(tab.id)))
       item.append(button)
       if (!isMinimalUi() || tab.id !== 'page:library') item.append(close)
       item.addEventListener('dragstart', event => {
         if (event.target.closest('.workspace-tab-close')) { event.preventDefault(); return }
-        dragId = tab.id
-        event.dataTransfer.effectAllowed = 'move'
-        event.dataTransfer.setData('text/x-easypaper-tab', tab.id)
-        item.classList.add('dragging')
+        beginTabDrag(tab.id, event, item)
       })
       item.addEventListener('dragend', () => { if (dragId) { endDrag(); render() } })
       tablist.append(item)
     }
     if (store.active) outlet.setAttribute('aria-labelledby', `workspace-tab-${encodeURIComponent(store.activeTabId)}`)
     const active = tablist.querySelector('[aria-selected="true"]')
-    if (focusedId) tablist.querySelector(`[data-tab-id="${CSS.escape(focusedId)}"] [role="tab"]`)?.focus({ preventScroll: true })
+    if (focusedTabElId) tablist.querySelector(`[data-tab-id="${CSS.escape(focusedTabElId)}"] [role="tab"]`)?.focus({ preventScroll: true })
     if (revealedTabId !== store.activeTabId) active?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     revealedTabId = store.activeTabId
+    const activePage = store.active?.kind === 'document' ? 'library' : store.active?.target
     sidebar.querySelectorAll('[data-page]').forEach(button => {
-      button.classList.toggle('active', button.dataset.page === (store.active?.kind === 'document' ? 'library' : store.active?.target))
+      button.classList.toggle('active', button.dataset.page === activePage)
     })
+    renderSplitChrome()
   }
   function writeHistory(tab, push) {
+    if (!tab) return
     const hash = tab.route || (tab.kind === 'document' ? `#viewer?id=${encodeURIComponent(tab.target)}` : `#${tab.target}`)
     if (push && location.hash !== hash) history.pushState({ screen: tab.kind === 'document' ? 'viewer' : 'library', page: tab.target, docId: tab.kind === 'document' ? tab.target : undefined }, '', hash)
   }
   function makeFrame(tab) {
     const existing = frames.get(tab.id)
     if (existing) return existing
+    const slot = document.createElement('div')
+    slot.className = 'workspace-frame-slot'
+    slot.hidden = true
     const frame = document.createElement('iframe')
     frame.className = 'workspace-document-frame'
     frame.dataset.documentId = tab.target
     frame.title = title(tab)
     frame.hidden = true
-    const record = { frame, busy: false, closed: false, status: null, store, ownerFrames: frames }
+    slot.append(frame)
+    const record = { slot, frame, busy: false, closed: false, status: null, store, ownerFrames: frames }
     frames.set(tab.id, record)
     const url = new URL(location.href)
     url.searchParams.set('documentRuntime', '1')
     url.searchParams.set('workspaceMode', adapter.mode())
     url.hash = tab.route || `#viewer?id=${encodeURIComponent(tab.target)}`
-    // Keyboard events inside a document iframe do not bubble to the host.
+    // Keyboard and focus events inside a document iframe do not bubble to the host.
     frame.addEventListener('load', () => {
+      const focusThisPane = () => {
+        if (record.closed || record.store !== store || !store.split) return
+        const side = store.getPaneOf(tab.id)
+        if (side) focusSplitPane(side)
+      }
+      frame.contentDocument?.addEventListener('pointerdown', focusThisPane, true)
+      frame.contentDocument?.addEventListener('focusin', focusThisPane, true)
       frame.contentDocument?.addEventListener('keydown', event => {
-        if (record.closed || record.store !== store || visibleId !== tab.id) return
+        if (record.closed || record.store !== store || !visibleIds.has(tab.id)) return
+        focusThisPane()
         commandSearch.handleShortcut(event)
         handleTabShortcut(event)
       })
     })
     frame.src = url.href
-    outlet.append(frame)
+    outlet.insertBefore(slot, loadingPrimary.root)
     return record
   }
-  async function activate(id, { push = true, route } = {}) {
-    const tab = store.visibleTabs.find(item => item.id === id)
-    if (!tab || (isMinimalUi() && !isMinimalTabAllowed(tab))) return
-    if (visibleId !== id) await leaveCurrent()
-    store.activateTab(id)
-    if (isMinimalUi() && tab.kind === 'page') store.update(id, { route: '#library' })
-    else if (route) store.update(id, { route })
+
+  async function syncView({ push = true, routeTabId = null, route = null, refreshPageIds = null } = {}) {
+    if (!store) return
+    const currentSplit = store.split
+    const desiredPanes = currentSplit
+      ? [{ side: 'left', id: currentSplit.leftId }, { side: 'right', id: currentSplit.rightId }]
+      : store.activeTabId ? [{ side: 'single', id: store.activeTabId }] : []
+    const nextVisible = new Set(desiredPanes.map(pane => pane.id))
+    const nextFocusedId = store.activeTabId
+
+    const leaving = [...visibleIds].filter(id => !nextVisible.has(id))
+    for (const id of leaving) await leaveTab(id)
+
     const token = ++generation
-    visibleId = id
-    loading.hidden = true
-    library.classList.remove('active')
-    compare.classList.remove('active')
-    adapter.hideChatDrawer()
-    for (const record of frames.values()) record.frame.hidden = true
-    if (tab.kind === 'document') {
-      const record = makeFrame(tab)
-      record.closed = false
-      record.frame.hidden = false
-      renderLoading(record)
-      loading.hidden = Boolean(record.loaded || record.loadFailed || record.gateOpen)
-      const runtime = record.frame.contentWindow?.__easypaperDocument
-      if (runtime?.ready) {
-        // PDF resumption belongs to this document, not the navigation queue.
-        runtime.setActive(true).then(async () => {
-          if (token !== generation || record.closed) return
-          if (route) await runtime.navigate(route)
-        }).catch(report)
+    const prevVisible = new Set(visibleIds)
+    visibleIds = nextVisible
+    focusedId = nextFocusedId
+
+    outlet.classList.toggle('is-split', Boolean(currentSplit))
+    if (currentSplit) applySplitRatioVisual(currentSplit.ratio)
+    else outlet.style.removeProperty('--split-ratio')
+
+    loadingPrimary.root.hidden = true
+    loadingRight.root.hidden = true
+    for (const [id, record] of frames) {
+      if (!nextVisible.has(id)) {
+        record.frame.hidden = true
+        record.slot.hidden = true
+        delete record.slot.dataset.splitPane
+        record.slot.classList.remove('focused')
+        delete record.frame.dataset.focusedPane
       }
-    } else {
-      library.classList.add('active')
-      const restored = initializedPages.has(tab.id) && document.getElementById(`page-${tab.target}`)?.dataset.renderedMode === adapter.mode()
-      const ownerStore = store
-      const ownerPages = initializedPages
-      const mode = adapter.mode()
-      const isCurrent = () => token === generation && ownerStore === store && !shell.hidden
-      // Loading must never occupy the navigation queue. Only the current
-      // activation may restore scroll or open a route-specific overlay.
-      Promise.resolve(adapter.showPage(tab.target, restored, isCurrent)).then(async () => {
-        if (!isCurrent()) return
-        ownerPages.add(tab.id)
-        const page = document.getElementById(`page-${tab.target}`)
-        if (page) {
-          page.dataset.renderedMode = mode
-          page.scrollTop = pageScroll.get(tab.id) || 0
-        }
-        if (tab.route?.startsWith('#chat?')) await adapter.openChat(new URLSearchParams(tab.route.split('?')[1]).get('id'), isCurrent)
-        if (isCurrent() && tab.route?.startsWith('#compare?')) await adapter.openCompare(tab.route, isCurrent)
-      }).catch(error => { if (isCurrent()) report(error) })
     }
-    writeHistory(tab, push)
+
+    const resolvedPanes = desiredPanes
+      .map(pane => ({ ...pane, tab: store.visibleTabs.find(item => item.id === pane.id) }))
+      .filter(pane => pane.tab)
+    const pagePanes = resolvedPanes.filter(pane => pane.tab.kind === 'page')
+    let primaryPagePane = null
+    let secondaryPagePane = null
+    if (pagePanes.length === 1) {
+      primaryPagePane = pagePanes[0]
+    } else if (pagePanes.length === 2) {
+      primaryPagePane = pagePanes.find(pane => pane.id === 'page:library') || pagePanes[0]
+      secondaryPagePane = pagePanes.find(pane => pane !== primaryPagePane)
+    }
+
+    const nextSecondarySection = secondaryPagePane ? document.getElementById(`page-${secondaryPagePane.tab.target}`) : null
+    if (movedPageSection && movedPageSection !== nextSecondarySection) restoreMovedPage()
+
+    const chatsPane = pagePanes.find(pane => pane.tab.target === 'chats')
+    const chatsRoute = chatsPane?.tab.route || ''
+    if (!chatsPane || !chatsRoute.startsWith('#compare?')) compare.classList.remove('active')
+    if (!chatsPane || !chatsRoute.startsWith('#chat?')) adapter.hideChatDrawer()
+    if (!primaryPagePane) {
+      library.classList.remove('active')
+      delete library.dataset.splitPane
+      library.classList.remove('focused')
+    }
+    if (!secondaryPagePane) {
+      secondaryPageHost.hidden = true
+      delete secondaryPageHost.dataset.splitPane
+      secondaryPageHost.classList.remove('focused')
+    }
+    if (!chatsPane) {
+      delete compare.dataset.splitPane
+      compare.classList.remove('focused')
+      delete chatDrawer.dataset.splitPane
+      chatDrawer.classList.remove('focused')
+    }
+
+    const activePages = new Set(pagePanes.map(pane => pane.tab.target))
+    const ownerStore = store
+    const ownerPages = initializedPages
+    const mode = adapter.mode()
+
+    for (const pane of resolvedPanes) {
+      const { tab, side } = pane
+      const isFocused = tab.id === focusedId
+      if (tab.kind === 'document') {
+        const record = makeFrame(tab)
+        record.closed = false
+        record.slot.hidden = false
+        record.frame.hidden = false
+        if (currentSplit) record.slot.dataset.splitPane = side
+        else delete record.slot.dataset.splitPane
+        record.slot.classList.toggle('focused', Boolean(currentSplit) && isFocused)
+        record.frame.dataset.focusedPane = String(isFocused)
+        syncLoadingFor(tab.id, record)
+        const runtime = record.frame.contentWindow?.__easypaperDocument
+        if (runtime?.ready) {
+          runtime.attention(isFocused && !document.hidden)
+          // PDF resumption belongs to this document, not the navigation queue.
+          runtime.setActive(true).then(async () => {
+            if (token !== generation || record.closed || !visibleIds.has(tab.id)) return
+            if (routeTabId === tab.id && route) await runtime.navigate(route)
+          }).catch(report)
+        }
+      } else {
+        const isSecondary = pane === secondaryPagePane
+        const host = isSecondary ? secondaryPageHost : library
+        if (isSecondary) {
+          secondaryPageHost.hidden = false
+          if (nextSecondarySection && nextSecondarySection.parentElement !== secondaryPageOutlet) {
+            secondaryPageOutlet.append(nextSecondarySection)
+            movedPageSection = nextSecondarySection
+          }
+          nextSecondarySection?.classList.add('active')
+        } else {
+          library.classList.add('active')
+        }
+        if (currentSplit) host.dataset.splitPane = side
+        else delete host.dataset.splitPane
+        host.classList.toggle('focused', Boolean(currentSplit) && isFocused)
+        if (tab.target === 'chats') {
+          if (currentSplit) {
+            compare.dataset.splitPane = side
+            chatDrawer.dataset.splitPane = side
+          } else {
+            delete compare.dataset.splitPane
+            delete chatDrawer.dataset.splitPane
+          }
+          compare.classList.toggle('focused', Boolean(currentSplit) && isFocused)
+          chatDrawer.classList.toggle('focused', Boolean(currentSplit) && isFocused)
+        }
+        const section = document.getElementById(`page-${tab.target}`)
+        const alreadyRendered = prevVisible.has(tab.id)
+          && ownerPages.has(tab.id)
+          && section?.dataset.renderedMode === mode
+          && !refreshPageIds?.has(tab.id)
+          && !(routeTabId === tab.id && route)
+        if (!alreadyRendered) {
+          const restored = ownerPages.has(tab.id) && section?.dataset.renderedMode === mode
+          const isCurrent = () => token === generation && ownerStore === store && !shell.hidden && visibleIds.has(tab.id)
+          // Loading must never occupy the navigation queue. Only visible
+          // activations may restore scroll or open a route-specific overlay.
+          Promise.resolve(adapter.showPage(tab.target, restored, isCurrent, { activePages })).then(async () => {
+            if (!isCurrent()) return
+            ownerPages.add(tab.id)
+            const page = document.getElementById(`page-${tab.target}`)
+            if (page) {
+              page.dataset.renderedMode = mode
+              page.scrollTop = pageScroll.get(tab.id) || 0
+            }
+            if (tab.route?.startsWith('#chat?')) await adapter.openChat(new URLSearchParams(tab.route.split('?')[1]).get('id'), isCurrent)
+            if (isCurrent() && tab.route?.startsWith('#compare?')) {
+              await adapter.openCompare(tab.route, isCurrent)
+              if (primaryPagePane && isCurrent()) library.classList.add('active')
+            }
+            if (isCurrent() && store.active?.kind === 'page') adapter.focusPage?.(store.active.target)
+          }).catch(error => { if (isCurrent()) report(error) })
+        }
+      }
+    }
+
+    if (store.active?.kind === 'page') adapter.focusPage?.(store.active.target)
+    writeHistory(store.active, push)
     render()
     if (!dragId) tablist.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
+
+  async function activate(id, { push = true, route } = {}) {
+    const tab = store.visibleTabs.find(item => item.id === id)
+    if (!tab || (isMinimalUi() && !isMinimalTabAllowed(tab))) return
+    store.activateTab(id)
+    if (isMinimalUi() && tab.kind === 'page') store.update(id, { route: '#library' })
+    else if (route) store.update(id, { route })
+    await syncView({ push, routeTabId: tab.id, route })
+  }
+  async function splitTab(id, side) {
+    const next = store.splitTab(id, side)
+    if (!next) return
+    await syncView({ push: true })
+  }
+  async function swapSplitPanes() {
+    if (!store.swapSplit()) return
+    await syncView({ push: false })
+  }
+  async function exitSplit(keepSide) {
+    if (!store.split) return
+    store.closeSplit(keepSide)
+    await syncView({ push: true })
+  }
   async function closeTab(id, { remember = true } = {}) {
     if (isMinimalUi() && id === 'page:library') return
-    const active = store.activeTabId === id
+    const wasVisible = visibleIds.has(id)
+    const wasSplit = Boolean(store.split)
     const record = frames.get(id)
     const runtime = record?.frame.contentWindow?.__easypaperDocument
-    if (active) await leaveCurrent()
-    if (runtime?.ready) flushFrame(record, runtime, true)
+    if (wasVisible) {
+      await leaveTab(id)
+      visibleIds.delete(id)
+    } else if (runtime?.ready) {
+      flushFrame(record, runtime, true)
+    }
     store.closeTab(id, { remember })
     if (record) {
       record.closed = true
       record.frame.hidden = true
+      record.slot.hidden = true
       const release = () => {
         if (record.closed && !record.pendingFlush && !runtime?.busy()) {
-          record.frame.remove()
+          record.slot.remove()
           record.ownerFrames.delete(id)
         }
       }
       if (record.pendingFlush) record.pendingFlush.then(release, release)
       else release()
     }
-    if (active) { visibleId = null; await activate(store.activeTabId) }
-    render()
+    if (wasVisible || wasSplit !== Boolean(store.split)) await syncView({ push: true })
+    else render()
     tablist.querySelector('[aria-selected="true"]')?.focus()
   }
+
   tablist.addEventListener('keydown', event => {
     const item = event.target.closest('[data-tab-id]')
     if (!item) return
@@ -451,6 +998,10 @@ export function createWorkspaceTabs(adapter) {
     if (event.key === 'Delete') { event.preventDefault(); enqueue(() => closeTab(item.dataset.tabId)); return }
     if (next !== undefined) {
       event.preventDefault()
+      if (event.altKey && event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        enqueue(() => splitTab(item.dataset.tabId, event.key === 'ArrowLeft' ? 'left' : 'right'))
+        return
+      }
       if (event.altKey) {
         if (event.key === 'ArrowLeft' && index === 0 || event.key === 'ArrowRight' && index === store.visibleTabs.length - 1) return
         const destination = event.key === 'ArrowRight' ? index + 2 : next
@@ -499,10 +1050,13 @@ export function createWorkspaceTabs(adapter) {
   document.addEventListener('keydown', handleTabShortcut)
   document.addEventListener('keydown', event => {
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'f' || shell.hidden) return
-    const runtime = frames.get(visibleId)?.frame.contentWindow?.__easypaperDocument
+    const runtime = frames.get(focusedId)?.frame.contentWindow?.__easypaperDocument
     if (runtime?.ready) { event.preventDefault(); runtime.find?.() }
   })
-  document.addEventListener('easypaper:locale-changed', () => store && render())
+  document.addEventListener('easypaper:locale-changed', () => {
+    tablist.setAttribute('aria-label', t('navigation:tabs.label'))
+    if (store) render()
+  })
   const appearance = new MutationObserver(() => {
     for (const [, record] of allFrames()) record.frame.contentWindow?.__easypaperDocument?.syncAppearance?.(document.body.classList.contains('light-theme'), adapter.locale())
   })
@@ -515,17 +1069,32 @@ export function createWorkspaceTabs(adapter) {
     for (const [, record] of allFrames()) record.frame.contentWindow?.__easypaperDocument?.attention(false)
   })
   window.addEventListener('blur', () => {
-    // Focusing an iframe also emits blur on the shell; it is still focused.
-    if (!document.hasFocus()) frames.get(visibleId)?.frame.contentWindow?.__easypaperDocument?.attention(false)
+    // Focusing an iframe also emits blur on the shell; detect split pane switch or true blur.
+    if (document.hasFocus()) {
+      const activeEl = document.activeElement
+      if (activeEl?.matches?.('.workspace-document-frame') && store?.split) {
+        for (const [id, record] of frames) {
+          if (record.frame === activeEl) {
+            const side = store.getPaneOf(id)
+            if (side) focusSplitPane(side)
+            break
+          }
+        }
+      }
+      return
+    }
+    for (const id of visibleIds) frames.get(id)?.frame.contentWindow?.__easypaperDocument?.attention(false)
   })
   window.addEventListener('focus', () => {
-    frames.get(visibleId)?.frame.contentWindow?.__easypaperDocument?.attention(true)
+    frames.get(focusedId)?.frame.contentWindow?.__easypaperDocument?.attention(true)
   })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) snapshotFrames()
-    const runtime = frames.get(visibleId)?.frame.contentWindow?.__easypaperDocument
-    runtime?.attention(!document.hidden)
-    runtime?.setActive(!document.hidden)
+    for (const id of visibleIds) {
+      const runtime = frames.get(id)?.frame.contentWindow?.__easypaperDocument
+      runtime?.attention(!document.hidden && id === focusedId)
+      runtime?.setActive(!document.hidden)
+    }
   })
   // Only trusted child runtimes can publish status or request navigation.
   window.addEventListener('message', event => {
@@ -538,7 +1107,7 @@ export function createWorkspaceTabs(adapter) {
     if (type === 'auth-expired') { adapter.authExpired(); return }
     if (type === 'refresh') {
       enqueue(async () => {
-        if (record.closed || record.store !== store || id !== visibleId) return
+        if (record.closed || record.store !== store || !visibleIds.has(id)) return
         const runtime = record.frame.contentWindow?.__easypaperDocument
         if (!runtime?.ready) return
         const context = await runtime.prepareRefresh()
@@ -550,8 +1119,8 @@ export function createWorkspaceTabs(adapter) {
           record.frame.contentWindow.location.reload()
         } catch (error) {
           record.loaded = true
-        if (record.store === store && id === visibleId) loading.hidden = true
-        delete record.refreshContext
+          syncLoadingFor(id, record)
+          delete record.refreshContext
           runtime.cancelRefresh()
           throw error
         }
@@ -564,9 +1133,7 @@ export function createWorkspaceTabs(adapter) {
     }
     if (type === 'gate-modal') {
       record.gateOpen = Boolean(payload?.open)
-      if (record.store === store && id === visibleId) {
-        loading.hidden = Boolean(record.loaded || record.loadFailed || record.gateOpen)
-      }
+      syncLoadingFor(id, record)
     }
     if (type === 'load-progress') {
       const stages = ['preparing', 'metadata', 'loading', 'extracting', 'rendering', 'restoring']
@@ -578,15 +1145,12 @@ export function createWorkspaceTabs(adapter) {
           total: payload.total,
           detail: payload.detail,
         }
-        if (record.store === store && id === visibleId) {
-          renderLoading(record)
-          loading.hidden = Boolean(record.loaded || record.loadFailed || record.gateOpen)
-        }
+        syncLoadingFor(id, record)
       }
     }
     if (type === 'ready') {
       record.progress = { stage: 'restoring', percent: 95 }
-      if (record.store === store && id === visibleId) renderLoading(record)
+      syncLoadingFor(id, record)
       const runtime = record.frame.contentWindow.__easypaperDocument
       runtime.syncScale(Number(document.documentElement.style.zoom) || 1)
       const tab = record.store.visibleTabs.find(tab => tab.id === id)
@@ -595,11 +1159,13 @@ export function createWorkspaceTabs(adapter) {
         if (refreshContext) runtime.restoreDraft(refreshContext.draft)
         else await runtime.navigate(tab?.route || '')
         record.loaded = true
-        if (record.store === store && id === visibleId) loading.hidden = true
+        syncLoadingFor(id, record)
         delete record.refreshContext
-        await runtime.setActive(record.store === store && id === visibleId && !document.hidden)
+        const isVis = record.store === store && visibleIds.has(id) && !document.hidden
+        await runtime.setActive(isVis)
+        runtime.attention(isVis && id === focusedId)
         await runtime.syncAppearance?.(document.body.classList.contains('light-theme'), adapter.locale())
-        if (refreshContext && record.store === store && id === visibleId && !document.hidden) {
+        if (refreshContext && record.store === store && id === focusedId && !document.hidden) {
           record.frame.contentDocument?.getElementById('viewer-refresh-btn')?.focus({ preventScroll: true })
         }
       }).catch(report)
@@ -609,19 +1175,19 @@ export function createWorkspaceTabs(adapter) {
     if (type === 'status') {
       if (payload.error) {
         record.loadFailed = true
-        if (record.store === store && id === visibleId) loading.hidden = true
+        syncLoadingFor(id, record)
       }
       const finished = record.busy && !payload.busy
       record.busy = payload.busy
-      const unviewed = record.store !== store || id !== visibleId
+      const unviewed = record.store !== store || !visibleIds.has(id)
       const status = payload.error ? 'error' : payload.busy ? 'busy' : unviewed && (finished || record.status === 'complete') ? 'complete' : undefined
       if (record.status !== status) { record.status = status; record.store.update(id, { status }) }
-      if (record.closed && !record.pendingFlush && !payload.busy) { record.frame.remove(); record.ownerFrames.delete(id) }
+      if (record.closed && !record.pendingFlush && !payload.busy) { record.slot.remove(); record.ownerFrames.delete(id) }
     }
     if (type === 'unavailable') enqueue(async () => {
       adapter.toast(t('navigation:tabs.unavailable'), 'warning')
       if (record.store === store) await closeTab(id, { remember: false })
-      else { record.store.closeTab(id, { remember: false }); record.frame.remove(); record.ownerFrames.delete(id) }
+      else { record.store.closeTab(id, { remember: false }); record.slot.remove(); record.ownerFrames.delete(id) }
     })
   })
   const api = {
@@ -634,7 +1200,7 @@ export function createWorkspaceTabs(adapter) {
         }
         if (!store) return
         adapter.hideChatDrawer()
-        await activate(store.activeTabId, { push: false })
+        await syncView({ push: false, refreshPageIds: new Set(['page:library']) })
         const tab = store.active
         history.replaceState({ screen: tab.kind === 'document' ? 'viewer' : 'library' }, '', tab.route || (tab.kind === 'document' ? `#viewer?id=${encodeURIComponent(tab.target)}` : `#${tab.target}`))
       })
@@ -643,10 +1209,15 @@ export function createWorkspaceTabs(adapter) {
       const nextScope = workspaceStorageKey(location.origin, user, mode)
       if (scope !== nextScope) {
         endDrag()
-        if (store) { await leaveCurrent(); snapshotFrames() }
-        for (const record of frames.values()) record.frame.hidden = true
+        if (store) {
+          for (const id of [...visibleIds]) await leaveTab(id)
+          snapshotFrames()
+        }
+        restoreMovedPage()
+        for (const record of frames.values()) { record.frame.hidden = true; record.slot.hidden = true }
         scope = nextScope
-        visibleId = null
+        visibleIds = new Set()
+        focusedId = null
         const previous = scopes.get(scope)
         if (previous) {
           ;({ store, frames, initializedPages, pageScroll } = previous)
@@ -658,7 +1229,7 @@ export function createWorkspaceTabs(adapter) {
             if (!saveWarningShown) { saveWarningShown = true; adapter.toast(t('navigation:tabs.storageError'), 'warning') }
           } })
           store.restoreWorkspace()
-          store.subscribe(change => { if (change !== 'reading') render() })
+          store.subscribe(change => { if (change !== 'reading' && change !== 'split-ratio') render() })
           scopes.set(scope, { store, frames, initializedPages, pageScroll })
         }
       }
@@ -667,28 +1238,28 @@ export function createWorkspaceTabs(adapter) {
       render()
       const hash = location.hash
       if (hash && hash !== '#') await api.route(hash, { push: false })
-      else await enqueue(() => activate(store.activeTabId, { push: true }))
+      else await enqueue(() => syncView({ push: true }))
     },
     openPage(page, { pushState = true } = {}) {
       return enqueue(async () => {
         if (isMinimalUi() && page !== 'library') page = 'library'
         if (!WORKSPACE_PAGES.includes(page) || (adapter.mode() === 'general' && page === 'graph')) page = 'dashboard'
-        await leaveCurrent()
         const tab = store.openTab('page', page, adapter.pageLabel(page))
         // Explicit sidebar navigation returns to the page root.
         store.update(tab.id, { route: `#${page}` })
-        visibleId = null
-        await activate(tab.id, { push: pushState })
+        await syncView({ push: pushState, refreshPageIds: new Set([tab.id]) })
       })
     },
     openDocument(doc, push = true, route) {
       return enqueue(async () => {
-        // Re-routing the active document does not end its reading session.
-        if (visibleId !== tabKey('document', doc.id)) await leaveCurrent()
-        const tab = store.openTab('document', doc.id, doc.metadata?.title || doc.filename || doc.id)
+        const id = tabKey('document', doc.id)
+        let pane
+        if (store.split && !store.getPaneOf(id) && store.active?.kind === 'page') {
+          pane = store.split.focused === 'left' ? 'right' : 'left'
+        }
+        const tab = store.openTab('document', doc.id, doc.metadata?.title || doc.filename || doc.id, { pane })
         if (route) store.update(tab.id, { route })
-        visibleId = null
-        await activate(tab.id, { push, route })
+        await syncView({ push, routeTabId: tab.id, route })
       })
     },
     route(hash, { push = false } = {}) {
@@ -705,11 +1276,9 @@ export function createWorkspaceTabs(adapter) {
       }
       if (path === 'chat' || path === 'compare') {
         return enqueue(async () => {
-          await leaveCurrent()
           const tab = store.openTab('page', 'chats', adapter.pageLabel('chats'))
           store.update(tab.id, { route: hash })
-          visibleId = null
-          await activate(tab.id, { push })
+          await syncView({ push, routeTabId: tab.id, route: hash, refreshPageIds: new Set([tab.id]) })
         })
       }
       const subview = params.get('subview') || params.get('view') || (path === 'heatmap' ? 'heatmap' : null)
@@ -720,19 +1289,30 @@ export function createWorkspaceTabs(adapter) {
       endDrag()
       ++generation
       snapshotFrames()
+      restoreMovedPage()
       for (const [, record] of allFrames()) {
         const runtime = record.frame.contentWindow?.__easypaperDocument
         runtime?.attention(false)
         if (runtime?.ready) {
           // Keep saves alive even when the workspace is being hidden.
-          flushFrame(record, runtime, true).then(() => record.frame.remove(), () => record.frame.remove())
+          flushFrame(record, runtime, true).then(() => record.slot.remove(), () => record.slot.remove())
           record.frame.hidden = true
-        } else record.frame.remove()
+          record.slot.hidden = true
+        } else record.slot.remove()
       }
       scopes.clear()
       frames.clear()
+      outlet.classList.remove('is-split', 'is-resizing-split', 'is-tab-dragging')
+      outlet.style.removeProperty('--split-ratio')
+      splitHeaders.left.header.hidden = true
+      splitHeaders.right.header.hidden = true
+      resizer.hidden = true
+      secondaryPageHost.hidden = true
+      loadingPrimary.root.hidden = true
+      loadingRight.root.hidden = true
       shell.hidden = true
-      visibleId = null
+      visibleIds = new Set()
+      focusedId = null
       scope = null
     },
     invalidate() { initializedPages.clear() },
