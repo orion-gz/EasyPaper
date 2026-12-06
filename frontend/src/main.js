@@ -3772,7 +3772,9 @@ const PROVIDER_CONFIG = [
   {
     id: 'antigravity', label: 'Antigravity', icon: icon('zap', 13),
     models: [
-      // https://antigravity.google/docs/cli/headless and agy models (2026-12-04)
+      // https://antigravity.google/docs/models and agy models (2026-12-06)
+      // Excludes consumer-retired/enterprise-only models (Gemini 4 Argon, Gemini 3.8/3.7/3.6 Flash, Gemini 3.1 Pro)
+      // and unsupported Claude Max effort variants.
       { value: 'gemini-4-neon-low', label: 'Neon · Low', group: 'Gemini 4 Neon' },
       { value: 'gemini-4-neon-medium', label: 'Neon · Medium', group: 'Gemini 4 Neon' },
       { value: 'gemini-4-neon-high', label: 'Neon · High', group: 'Gemini 4 Neon' },
@@ -3780,9 +3782,6 @@ const PROVIDER_CONFIG = [
       { value: 'gemini-4-carbon-low', label: 'Carbon · Low', group: 'Gemini 4 Carbon' },
       { value: 'gemini-4-carbon-medium', label: 'Carbon · Medium', group: 'Gemini 4 Carbon' },
       { value: 'gemini-4-carbon-high', label: 'Carbon · High', group: 'Gemini 4 Carbon' },
-      { value: 'gemini-4-argon-low', label: 'Argon · Low', group: 'Gemini 4 Argon' },
-      { value: 'gemini-4-argon-medium', label: 'Argon · Medium', group: 'Gemini 4 Argon' },
-      { value: 'gemini-4-argon-high', label: 'Argon · High', group: 'Gemini 4 Argon' },
       { value: 'gemini-4-hydrogen-low', label: 'Hydrogen · Low', group: 'Gemini 4 Hydrogen' },
       { value: 'gemini-4-hydrogen-medium', label: 'Hydrogen · Medium', group: 'Gemini 4 Hydrogen' },
       { value: 'gemini-4-hydrogen-high', label: 'Hydrogen · High', group: 'Gemini 4 Hydrogen' },
@@ -3790,29 +3789,17 @@ const PROVIDER_CONFIG = [
       { value: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)', group: 'Orchestrator' },
       { value: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon)', group: 'Orchestrator' },
       { value: 'gemini-pro-orchestrator-argon', label: 'Orchestrator (Argon)', group: 'Orchestrator' },
-      // Gemini 3.8 Flash
-      { value: 'Gemini 3.8 Flash (Low)',    label: 'Flash · Low',    group: 'Gemini 3.8 Flash' },
-      { value: 'Gemini 3.8 Flash (Medium)', label: 'Flash · Medium', group: 'Gemini 3.8 Flash' },
-      { value: 'Gemini 3.8 Flash (High)',   label: 'Flash · High',   group: 'Gemini 3.8 Flash' },
-      // https://antigravity.google/docs/enterprise
-      { value: 'gemini-3.7-flash-medium', label: 'Flash · Medium', group: 'Gemini 3.7 Flash' },
-      { value: 'gemini-3.7-flash-high', label: 'Flash · High', group: 'Gemini 3.7 Flash' },
-      { value: 'gemini-3.6-flash-medium', label: 'Flash · Medium', group: 'Gemini 3.6 Flash' },
-      { value: 'gemini-3.6-flash-high', label: 'Flash · High', group: 'Gemini 3.6 Flash' },
-      { value: 'gemini-3.1-pro-high', label: 'Gemini 3.1 Pro · High' },
       { value: 'Claude Sonnet 5.5 (Low)', label: 'Sonnet · Low', group: 'Claude Sonnet 5.5' },
       { value: 'Claude Sonnet 5.5 (Medium)', label: 'Sonnet · Medium', group: 'Claude Sonnet 5.5' },
       { value: 'Claude Sonnet 5.5 (High)', label: 'Sonnet · High', group: 'Claude Sonnet 5.5' },
-      { value: 'claude-sonnet-5-5-max', label: 'Sonnet · Max', group: 'Claude Sonnet 5.5' },
       { value: 'Claude Opus 5.5 (Low)', label: 'Opus · Low', group: 'Claude Opus 5.5' },
       { value: 'Claude Opus 5.5 (Medium)', label: 'Opus · Medium', group: 'Claude Opus 5.5' },
       { value: 'Claude Opus 5.5 (High)', label: 'Opus · High', group: 'Claude Opus 5.5' },
-      { value: 'claude-opus-5-5-max', label: 'Opus · Max', group: 'Claude Opus 5.5' },
     ]
   },
   {
     id: 'claude_code', label: 'Claude Code', icon: icon('terminal', 13),
-    // https://code.claude.com/docs/en/model-config (2026-12-04)
+    // https://code.claude.com/docs/en/model-config (2026-12-06)
     models: [
       { value: 'sonnet|low', label: 'Sonnet · Low', group: 'Sonnet 5.5' },
       { value: 'sonnet|medium', label: 'Sonnet · Medium', group: 'Sonnet 5.5' },
@@ -3848,7 +3835,8 @@ const PROVIDER_CONFIG = [
   },
   {
     id: 'codex', label: 'Codex', icon: icon('code', 13),
-    // https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json (2026-12-04)
+    // https://developers.openai.com/codex/models (2026-12-06)
+    // Excludes retired GPT-5.5 (2026-10-14) and removed GPT-5.6 models (2026-12-02).
     models: [
       { value: 'gpt-6.2-astra|low', label: 'GPT-6.2 Astra · Low', group: 'GPT-6.2 Astra' },
       { value: 'gpt-6.2-astra|medium', label: 'GPT-6.2 Astra · Medium', group: 'GPT-6.2 Astra' },
@@ -3896,30 +3884,6 @@ const PROVIDER_CONFIG = [
       { value: 'gpt-6-luna|high',   label: 'Luna · High',   group: 'GPT-6 Luna' },
       { value: 'gpt-6-luna|xhigh',  label: 'Luna · xHigh',  group: 'GPT-6 Luna' },
       { value: 'gpt-6-luna|max',    label: 'Luna · Max',    group: 'GPT-6 Luna' },
-      // GPT-5.6 Sol
-      { value: 'gpt-5.6-sol|low',    label: 'Sol · Low',    group: 'GPT-5.6 Sol' },
-      { value: 'gpt-5.6-sol|medium', label: 'Sol · Medium', group: 'GPT-5.6 Sol' },
-      { value: 'gpt-5.6-sol|high',   label: 'Sol · High',   group: 'GPT-5.6 Sol' },
-      { value: 'gpt-5.6-sol|xhigh',  label: 'Sol · xHigh',  group: 'GPT-5.6 Sol' },
-      { value: 'gpt-5.6-sol|max',    label: 'Sol · Max',    group: 'GPT-5.6 Sol' },
-      { value: 'gpt-5.6-sol|ultra',  label: 'Sol · Ultra',  group: 'GPT-5.6 Sol' },
-      // GPT-5.6 Terra
-      { value: 'gpt-5.6-terra|low',    label: 'Terra · Low',    group: 'GPT-5.6 Terra' },
-      { value: 'gpt-5.6-terra|medium', label: 'Terra · Medium', group: 'GPT-5.6 Terra' },
-      { value: 'gpt-5.6-terra|high',   label: 'Terra · High',   group: 'GPT-5.6 Terra' },
-      { value: 'gpt-5.6-terra|xhigh',  label: 'Terra · xHigh',  group: 'GPT-5.6 Terra' },
-      { value: 'gpt-5.6-terra|max',    label: 'Terra · Max',    group: 'GPT-5.6 Terra' },
-      { value: 'gpt-5.6-terra|ultra',  label: 'Terra · Ultra',  group: 'GPT-5.6 Terra' },
-      // GPT-5.6 Luna
-      { value: 'gpt-5.6-luna|low',    label: 'Luna · Low',    group: 'GPT-5.6 Luna' },
-      { value: 'gpt-5.6-luna|medium', label: 'Luna · Medium', group: 'GPT-5.6 Luna' },
-      { value: 'gpt-5.6-luna|high',   label: 'Luna · High',   group: 'GPT-5.6 Luna' },
-      { value: 'gpt-5.6-luna|xhigh',  label: 'Luna · xHigh',  group: 'GPT-5.6 Luna' },
-      { value: 'gpt-5.6-luna|max',    label: 'Luna · Max',    group: 'GPT-5.6 Luna' },
-      { value: 'gpt-5.5|low', label: 'GPT-5.5 · Low', group: 'GPT-5.5' },
-      { value: 'gpt-5.5|medium', label: 'GPT-5.5 · Medium', group: 'GPT-5.5' },
-      { value: 'gpt-5.5|high', label: 'GPT-5.5 · High', group: 'GPT-5.5' },
-      { value: 'gpt-5.5|xhigh', label: 'GPT-5.5 · xHigh', group: 'GPT-5.5' },
     ]
   },
   {
@@ -3938,10 +3902,10 @@ const PROVIDER_CONFIG = [
   },
   {
     id: 'openai', label: 'OpenAI', icon: '✦',
-    // Text-generation API models verified 2026-11-21:
+    // Text-generation Chat Completions API models verified 2026-12-06:
     // https://developers.openai.com/api/docs/models
     // https://developers.openai.com/api/docs/deprecations
-    // Excludes deprecated o3, GPT-4o and GPT-4o Mini aliases.
+    // Excludes Responses-only Pro models and deprecated GPT-5/o3/GPT-4o/GPT-4.1 models.
     models: [
       { value: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' },
       { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
@@ -3955,30 +3919,39 @@ const PROVIDER_CONFIG = [
       { value: 'gpt-5.6-luna', label: 'GPT-5.6 Luna' },
       { value: 'gpt-5.5', label: 'GPT-5.5' },
       { value: 'gpt-5.4', label: 'GPT-5.4' },
-      { value: 'gpt-5.4-mini', label: 'GPT-5.4 Mini' }
+      { value: 'gpt-5.4-mini', label: 'GPT-5.4 Mini' },
+      { value: 'gpt-5.2', label: 'GPT-5.2' }
     ]
   },
   {
     id: 'claude', label: 'Anthropic Claude', icon: icon('cpu', 13),
-    // https://platform.claude.com/docs/en/models/overview (2026-11-21)
+    // https://platform.claude.com/docs/en/models/overview (2026-12-06)
     // https://platform.claude.com/docs/en/about-claude/model-deprecations
+    // Excludes deprecated Claude Opus 4.5 and retired Claude Sonnet 4.5 / 4 / 3.x models.
     models: [
-      { value: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
       { value: 'claude-fable-5-2', label: 'Claude Fable 5.2' },
       { value: 'claude-fable-5-1', label: 'Claude Fable 5.1' },
+      { value: 'claude-fable-5', label: 'Claude Fable 5' },
+      { value: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+      { value: 'claude-opus-5', label: 'Claude Opus 5' },
       { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
-      { value: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' }
+      { value: 'claude-sonnet-5', label: 'Claude Sonnet 5' },
+      { value: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
+      { value: 'claude-opus-4-8', label: 'Claude Opus 4.8' },
+      { value: 'claude-opus-4-7', label: 'Claude Opus 4.7' },
+      { value: 'claude-opus-4-6', label: 'Claude Opus 4.6' },
+      { value: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
+      { value: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' }
     ]
   },
   {
     id: 'gemini', label: 'Google Gemini', icon: icon('star', 13),
-    // https://aistudio.google.com/docs/models (2026-11-21)
+    // https://aistudio.google.com/docs/models (2026-12-06)
     // https://aistudio.google.com/docs/deprecations
-    // Excludes Gemini 3.1 Flash-Lite (shutdown scheduled for 2027-05-07).
+    // Excludes deprecated Gemini 4 Argon (2026-12-15) and Gemini 3.1 Flash-Lite (2027-05-07).
     models: [
       { value: 'gemini-4-neon', label: 'Gemini 4 Neon' },
       { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
-      { value: 'gemini-4-argon', label: 'Gemini 4 Argon' },
       { value: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
       { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
       { value: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
@@ -4002,7 +3975,7 @@ class ProviderModelPicker {
     this.compact = compact
     this.onChange = onChange || (() => {})
     this._provider = 'antigravity'
-    this._model = 'Gemini 3.8 Flash (Medium)'
+    this._model = 'gemini-4-hydrogen-medium'
     this._build()
     this._updateBtn()
     this._bindClose()

@@ -40,11 +40,16 @@ async def get_agy_models():
             line.strip() for line in stdout.decode("utf-8", errors="replace").splitlines()
             if line.strip() and not line.startswith("\r")
         ]
-        # https://antigravity.google/docs/models (retired November 18, 2026)
+        # https://antigravity.google/docs/models (retired November 18 & November 30, 2026)
         retired_prefixes = (
             "gpt-oss-120b", "gpt-oss 120b",
             "claude-opus-4-6", "claude opus 4.6",
             "claude-sonnet-4-6", "claude sonnet 4.6",
+            "gemini-4-argon", "gemini 4 argon",
+            "gemini-3.8-flash", "gemini 3.8 flash",
+            "gemini-3.7-flash", "gemini 3.7 flash",
+            "gemini-3.6-flash", "gemini 3.6 flash",
+            "gemini-3.1-pro", "gemini 3.1 pro",
         )
         models = [model for model in models if not model.casefold().startswith(retired_prefixes)]
         return {"ok": True, "models": models}
@@ -53,12 +58,21 @@ async def get_agy_models():
         return {
             "ok": True,
             "models": [
-                "Gemini 3.8 Flash (Medium)",
-                "Gemini 3.8 Flash (High)",
-                "Gemini 3.8 Flash (Low)",
-                # https://antigravity.google/docs/cli/headless/ (2026-10-14)
-                "Gemini 4 Argon (Medium)",
-                "Gemini 4 Argon (High)",
+                # https://antigravity.google/docs/models and agy models (2026-12-06)
+                "Gemini 4 Neon (Low)",
+                "Gemini 4 Neon (Medium)",
+                "Gemini 4 Neon (High)",
+                "Gemini 4 Neon (XHigh)",
+                "Gemini 4 Carbon (Low)",
+                "Gemini 4 Carbon (Medium)",
+                "Gemini 4 Carbon (High)",
+                "Gemini 4 Hydrogen (Low)",
+                "Gemini 4 Hydrogen (Medium)",
+                "Gemini 4 Hydrogen (High)",
+                "Gemini 4 Hydrogen (XHigh)",
+                "Orchestrator (Neon)",
+                "Orchestrator (Carbon)",
+                "Orchestrator (Argon)",
                 "Claude Sonnet 5.5 (Low)",
                 "Claude Sonnet 5.5 (Medium)",
                 "Claude Sonnet 5.5 (High)",
