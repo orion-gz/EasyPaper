@@ -434,10 +434,16 @@ test('bottom tools annotate the hovered sentence and follow theme and scroll vis
   await expect.poll(() => frame.locator('body').evaluate(() => JSON.parse(localStorage.getItem('easypaper_memos_tab-a') || '{}').page_1?.length || 0)).toBe(1)
 
   await frame.locator('#setting-toolbar-autohide').evaluate(input => { input.checked = true; input.dispatchEvent(new Event('change', { bubbles: true })) })
-  await frame.locator('#zoom-in-btn').click({ clickCount: 4, delay: 100 })
-  await frame.locator('#viewer-scroll-container').evaluate(el => { el.scrollTop = 300; el.dispatchEvent(new Event('scroll')) })
+  // Make the PDF scrollable without waiting for an asynchronous zoom to settle.
+  await page.setViewportSize({ width: 1280, height: 400 })
+  const scroll = frame.locator('#viewer-scroll-container')
+  await expect.poll(() => scroll.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThanOrEqual(300)
+  await scroll.evaluate(el => el.scrollTo({ top: 0, behavior: 'instant' }))
+  await expect(toolbar).toBeVisible()
+  await scroll.evaluate(el => el.scrollTo({ top: 300, behavior: 'instant' }))
+  await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(64)
   await expect(toolbar).toBeHidden()
-  await frame.locator('#viewer-scroll-container').evaluate(el => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')) })
+  await scroll.evaluate(el => el.scrollTo({ top: 0, behavior: 'instant' }))
   await expect(toolbar).toBeVisible()
 })
 
