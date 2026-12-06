@@ -230,7 +230,13 @@ export async function evictIfNeeded(maxBytes = MAX_CACHE_BYTES) {
 
 export async function drawCachedPageToCanvas(docId, pageNum, targetCanvas, width, height) {
   if (!docId || !targetCanvas) return false
-  const blob = await getCachedPageBlob(docId, pageNum, width, height)
+  // A busy IndexedDB transaction must not hold a visible page's first paint.
+  // Only race the lookup so a late hit cannot paint over PDF.js on this canvas.
+  let timer
+  const blob = await Promise.race([
+    getCachedPageBlob(docId, pageNum, width, height),
+    new Promise(resolve => { timer = setTimeout(() => resolve(null), 32) }),
+  ]).finally(() => clearTimeout(timer))
   if (!blob) return false
 
   try {

@@ -40,7 +40,7 @@ export function createReaderCommandActions(adapter) {
       const card = wrapper.querySelector(`[data-id="${memo.id}"]`)
       if (!card) throw new Error(t('viewer:commands.pageLoading'))
       card.scrollIntoView({ block: 'nearest' })
-      card.querySelector('.edit-btn')?.click()
+      card.querySelector('.floating-memo-textarea')?.focus({ preventScroll: true })
       return
     }
     if (['ask', 'new-chat', 'summarize'].includes(name)) {

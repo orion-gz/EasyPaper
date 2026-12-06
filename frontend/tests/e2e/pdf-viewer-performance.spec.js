@@ -55,6 +55,7 @@ test('long PDF loads lazily, bounds canvases and retains rendered pages', async 
   await expect(text(1)).toContainText('Performance page 1', { timeout: 20000 })
   await expect(activeReader(page).locator('.floating-memo[data-id="retained-memo"]')).toBeVisible()
   await expect(activeReader(page).locator('.pdf-page-wrapper')).toHaveCount(500)
+  expect(await activeReader(page).locator('.trans-page-block .trans-tabs').count()).toBeLessThan(10)
   expect(await evaluateReader(page, () => window.easyEnglishTabWrites)).toBeLessThan(5000)
   expect(await activeReader(page).locator('.pdf-page-wrapper canvas').count()).toBeLessThanOrEqual(16)
   const emptySheet = wrapper(350).locator('.pdf-page-inner')
@@ -94,7 +95,7 @@ test('long PDF loads lazily, bounds canvases and retains rendered pages', async 
 
   await wrapper(1).evaluate(node => node.scrollIntoView({ block: 'start', behavior: 'instant' }))
   await expect(text(1)).toContainText('Performance page 1', { timeout: 20000 })
-  expect(await wrapper(1).locator('canvas').evaluate(canvas => canvas.width)).toBeGreaterThan(0)
+  expect(await wrapper(1).evaluate(node => node.querySelector('canvas[data-rendered]')?.width || 0)).toBeGreaterThan(0)
   await expect(activeReader(page).locator('.floating-memo[data-id="retained-memo"]')).toContainText('Keep this memo')
   await expect(activeReader(page).locator('.page-render-error')).toHaveCount(0)
   expect(errors).toEqual([])
@@ -143,6 +144,91 @@ test('rapid jumps cancel stale text requests and finish the destination page', a
   expect(errors).toEqual([])
 })
 
+test('jumping within a short paper paints the destination while text recovery is pending', async ({ page }) => {
+  const doc = { id: 'short-jump', filename: 'Short.pdf', total_pages: 24, metadata: {}, translated_pages: [] }
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.route('**/api/library/short-jump/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(24) }))
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  await page.route('**/api/pdf-text/**', async route => {
+    await gate
+    await route.fulfill({ json: { recovery: null } }).catch(() => {})
+  })
+  try {
+    await gotoApp(page)
+    await page.evaluate(() => { location.hash = '#viewer?id=short-jump' })
+    await waitForReaderReady(page, { text: false })
+    const destination = activeReader(page).locator('.pdf-page-wrapper[data-page="20"]')
+    await destination.evaluate(node => node.scrollIntoView({ block: 'start', behavior: 'instant' }))
+    await expect(destination.locator('canvas[data-rendered]')).toBeVisible()
+  } finally { release() }
+})
+
+test('an unloaded sheet visibly moves before its bitmap is available', async ({ page }) => {
+  const doc = { id: 'empty-sheet', filename: 'Sheets.pdf', total_pages: 60, metadata: {}, translated_pages: [] }
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.route('**/api/library/empty-sheet/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(60) }))
+  await page.addInitScript(() => {
+    // Hold the destination's PDF data until its unloaded sheet has been sampled.
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function(message, ...rest) {
+      if (message.action === 'GetPage' && message.data?.pageIndex === 39 && !this.sheetReleased) {
+        window.releaseSheet = () => {
+          this.sheetReleased = true
+          post.call(this, message, ...rest)
+        }
+        return
+      }
+      return post.call(this, message, ...rest)
+    }
+    const open = IDBFactory.prototype.open
+    IDBFactory.prototype.open = function(name, ...args) {
+      // Keep the bitmap cache cold and pending for every page in this frame.
+      if (name === 'easypaper_pdf_page_cache_v1') return {}
+      return open.call(this, name, ...args)
+    }
+  })
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=empty-sheet' })
+  await waitForReaderReady(page, { text: false })
+  const reader = activeReader(page)
+  const sheet = reader.locator('.pdf-page-wrapper[data-page="40"] .pdf-page-inner')
+  await sheet.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await expect(sheet.locator('canvas')).toHaveCount(0)
+  const box = await sheet.boundingBox()
+  const viewport = await reader.locator('#viewer-scroll-container').boundingBox()
+  const clip = {
+    x: Math.round(Math.max(box.x, viewport.x) + 20),
+    y: Math.round(Math.max(box.y, viewport.y) + Math.min(box.height, viewport.height) / 2),
+    width: 10, height: 80,
+  }
+  const before = await page.screenshot({ clip })
+  await sheet.evaluate(node => { node.closest('#viewer-scroll-container').scrollTop += 13 })
+  const after = await page.screenshot({ clip })
+  // Sample actual screen pixels midway down the paper, far from its edges.
+  const readColumn = buffer => page.evaluate(async data => {
+    const img = new Image()
+    img.src = 'data:image/png;base64,' + data
+    await img.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = 1
+    canvas.height = img.height
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(img, 0, 0)
+    const pixels = ctx.getImageData(0, 0, 1, img.height).data
+    return Array.from({ length: img.height }, (_, y) => Array.from(pixels.slice(y * 4, y * 4 + 3)).join(','))
+  }, buffer.toString('base64'))
+  const first = await readColumn(before)
+  const second = await readColumn(after)
+  expect(new Set(first).size).toBeGreaterThan(1)
+  expect(new Set(second).size).toBeGreaterThan(1)
+  expect(second).not.toEqual(first)
+  await expect.poll(() => evaluateReader(page, () => typeof window.releaseSheet)).toBe('function')
+  await evaluateReader(page, () => window.releaseSheet())
+  // The PDF should still paint if the persistent bitmap cache never answers.
+  await expect(sheet.locator('canvas[data-rendered]')).toBeVisible()
+})
+
 test('dense page overlays batch layout and page hover keeps reading geometry stable', async ({ page, context, browserName }) => {
   const doc = { id: 'dense', filename: 'Dense.pdf', total_pages: 4, metadata: { title: 'Dense PDF' }, translated_pages: [] }
   await mockBaseRoutes(page, { documents: [doc] })
@@ -157,6 +243,7 @@ test('dense page overlays batch layout and page hover keeps reading geometry sta
   ] } }))
   await gotoApp(page)
   await page.evaluate(() => { location.hash = '#viewer?id=dense' })
+  await waitForReaderReady(page, { text: false })
   // Exercise a newly rendered page reached by scrolling, not just startup.
   const wrapper = activeReader(page).locator('.pdf-page-wrapper[data-page="4"]')
   await wrapper.evaluate(node => node.scrollIntoView({ block: 'start', behavior: 'instant' }))
@@ -357,6 +444,7 @@ test('expanded memo margins retain their footprint while scrolling away and back
     location.hash = '#viewer?id=margin-pages'
   })
   const reader = activeReader(page)
+  await waitForReaderReady(page, { text: false })
   const first = reader.locator('.page-pair[data-page="1"]')
   await expect(first.locator('.memo-margin-left .floating-memo')).toHaveCount(12)
   const height = await first.evaluate(el => el.offsetHeight)
