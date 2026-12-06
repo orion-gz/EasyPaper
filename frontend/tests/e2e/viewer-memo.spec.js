@@ -55,6 +55,28 @@ async function openViewerWithMemo(page, memoOverrides = {}, extraMemos = []) {
   await expect(activeReader(page).locator('#trans-content-1 .trans-text')).toContainText('Cached translation')
 }
 
+test('원격 메모와 채팅 기록 대기 중에도 PDF 원본을 읽을 수 있다', async ({ page }) => {
+  const doc = { id: 'slow-attachments', filename: 'Memo.pdf', total_pages: 1, metadata: {}, translated_pages: [] }
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.route('**/api/library/slow-attachments/pdf', route => route.fulfill({ contentType: 'application/pdf', body: SAMPLE_PDF_A }))
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  await page.route('**/api/chat/slow-attachments/history', async route => {
+    await gate
+    await route.fulfill({ json: { history: [] } }).catch(() => {})
+  })
+  await page.route('**/api/library/slow-attachments/memos', async route => {
+    await gate
+    await route.fulfill({ json: { data: {}, revision: 1 } }).catch(() => {})
+  })
+  try {
+    await gotoApp(page)
+    await page.evaluate(() => { location.hash = '#viewer?id=slow-attachments' })
+    await waitForReaderReady(page, { text: false })
+    await expect(activeReader(page).locator('.pdf-page-inner canvas[data-rendered]')).toBeVisible()
+  } finally { release() }
+})
+
 test('메모 도구를 서식 바에 표시하고 본문 클릭으로 편집한다', async ({ page }) => {
   await openViewerWithMemo(page)
   const memo = activeReader(page).locator('.floating-memo[data-id="memo-regression"]')

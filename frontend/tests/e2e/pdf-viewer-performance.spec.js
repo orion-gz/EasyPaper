@@ -55,6 +55,7 @@ test('long PDF loads lazily, bounds canvases and retains rendered pages', async 
   await expect(text(1)).toContainText('Performance page 1', { timeout: 20000 })
   await expect(activeReader(page).locator('.floating-memo[data-id="retained-memo"]')).toBeVisible()
   await expect(activeReader(page).locator('.pdf-page-wrapper')).toHaveCount(500)
+  expect(await activeReader(page).locator('.trans-page-block .trans-tabs').count()).toBeLessThan(10)
   expect(await evaluateReader(page, () => window.easyEnglishTabWrites)).toBeLessThan(5000)
   expect(await activeReader(page).locator('.pdf-page-wrapper canvas').count()).toBeLessThanOrEqual(16)
   const emptySheet = wrapper(350).locator('.pdf-page-inner')
