@@ -1,0 +1,532 @@
+// Pure data model, visual specs, enrichment, summary, and heatmap sorting helpers
+// for Research Mode's Research Graph and Concept Heatmap.
+
+export const NODE_TYPE_ORDER = ['paper', 'concept', 'tag', 'note', 'figure']
+
+export const NODE_TYPE_SPECS = {
+  paper: {
+    type: 'paper',
+    shape: 'ellipse',
+    colorVar: '--rg-node-paper',
+    fallback: '#3987e5',
+    icon: 'fileText',
+    defaultVisible: true,
+    labelKey: 'common:researchGraph.nodeType.paper',
+  },
+  concept: {
+    type: 'concept',
+    shape: 'diamond',
+    colorVar: '--rg-node-concept',
+    fallback: '#d97706',
+    icon: 'lightbulb',
+    defaultVisible: true,
+    labelKey: 'common:researchGraph.nodeType.concept',
+  },
+  tag: {
+    type: 'tag',
+    shape: 'pill',
+    colorVar: '--rg-node-tag',
+    fallback: '#b86b52',
+    icon: 'tag',
+    defaultVisible: true,
+    labelKey: 'common:researchGraph.nodeType.tag',
+  },
+  note: {
+    type: 'note',
+    shape: 'round-rectangle',
+    colorVar: '--rg-node-note',
+    fallback: '#5b7aa6',
+    icon: 'edit3',
+    defaultVisible: false,
+    labelKey: 'common:researchGraph.nodeType.note',
+  },
+  figure: {
+    type: 'figure',
+    shape: 'triangle',
+    colorVar: '--rg-node-figure',
+    fallback: '#199e70',
+    icon: 'image',
+    defaultVisible: false,
+    labelKey: 'common:researchGraph.nodeType.figure',
+  },
+}
+
+export const EDGE_TYPE_ORDER = [
+  'citation',
+  'category',
+  'similar_to',
+  'has_concept',
+  'tagged_with',
+  'notes_on',
+  'shows_figure',
+]
+
+export const EDGE_TYPE_SPECS = {
+  citation: {
+    type: 'citation',
+    lineStyle: 'solid',
+    arrow: true,
+    curved: false,
+    colorVar: '--rg-edge-citation',
+    fallback: '#64748b',
+    labelKey: 'common:researchGraph.edgeType.citation',
+  },
+  category: {
+    type: 'category',
+    lineStyle: 'dashed',
+    arrow: false,
+    curved: false,
+    colorVar: '--rg-edge-category',
+    fallback: '#64748b',
+    labelKey: 'common:researchGraph.edgeType.category',
+  },
+  similar_to: {
+    type: 'similar_to',
+    lineStyle: 'dashed',
+    arrow: false,
+    curved: true,
+    colorVar: '--rg-node-concept',
+    fallback: '#d97706',
+    labelKey: 'common:researchGraph.edgeType.similar_to',
+  },
+  has_concept: {
+    type: 'has_concept',
+    lineStyle: 'dotted',
+    arrow: false,
+    curved: false,
+    colorVar: '--rg-edge-default',
+    fallback: '#94a3b8',
+    labelKey: 'common:researchGraph.edgeType.has_concept',
+  },
+  tagged_with: {
+    type: 'tagged_with',
+    lineStyle: 'dotted',
+    arrow: false,
+    curved: false,
+    colorVar: '--rg-node-tag',
+    fallback: '#b86b52',
+    labelKey: 'common:researchGraph.edgeType.tagged_with',
+  },
+  notes_on: {
+    type: 'notes_on',
+    lineStyle: 'dotted',
+    arrow: false,
+    curved: false,
+    colorVar: '--rg-node-note',
+    fallback: '#5b7aa6',
+    labelKey: 'common:researchGraph.edgeType.notes_on',
+  },
+  shows_figure: {
+    type: 'shows_figure',
+    lineStyle: 'dotted',
+    arrow: false,
+    curved: false,
+    colorVar: '--rg-node-figure',
+    fallback: '#199e70',
+    labelKey: 'common:researchGraph.edgeType.shows_figure',
+  },
+}
+
+export function createDefaultNodeTypeVisibility() {
+  return Object.fromEntries(
+    NODE_TYPE_ORDER.map(type => [type, Boolean(NODE_TYPE_SPECS[type].defaultVisible)]),
+  )
+}
+
+export function truncateNodeLabel(label, maxLen = 24) {
+  const clean = String(label || '').replace(/\s+/g, ' ').trim()
+  if (!clean) return ''
+  if (clean.length <= maxLen) return clean
+  return `${clean.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`
+}
+
+function parseHexToRgba(hex) {
+  const raw = String(hex || '').trim()
+  if (!raw.startsWith('#')) return null
+  const h = raw.slice(1)
+  if (h.length === 3 || h.length === 4) {
+    const r = parseInt(h[0] + h[0], 16)
+    const g = parseInt(h[1] + h[1], 16)
+    const b = parseInt(h[2] + h[2], 16)
+    const a = h.length === 4 ? parseInt(h[3] + h[3], 16) / 255 : 1
+    return [r, g, b, a]
+  }
+  if (h.length === 6 || h.length === 8) {
+    const r = parseInt(h.slice(0, 2), 16)
+    const g = parseInt(h.slice(2, 4), 16)
+    const b = parseInt(h.slice(4, 6), 16)
+    const a = h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1
+    return [r, g, b, a]
+  }
+  return null
+}
+
+function parseRgbString(str) {
+  const match = String(str || '')
+    .trim()
+    .match(/^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i)
+  if (!match) return null
+  const r = Math.max(0, Math.min(255, Math.round(Number(match[1]))))
+  const g = Math.max(0, Math.min(255, Math.round(Number(match[2]))))
+  const b = Math.max(0, Math.min(255, Math.round(Number(match[3]))))
+  let a = 1
+  if (match[4] !== undefined) {
+    a = match[4].endsWith('%') ? parseFloat(match[4]) / 100 : parseFloat(match[4])
+    if (!Number.isFinite(a)) a = 1
+  }
+  return [r, g, b, Math.max(0, Math.min(1, a))]
+}
+
+function rgbToHex(r, g, b) {
+  const clamp = n => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0')
+  return `#${clamp(r)}${clamp(g)}${clamp(b)}`
+}
+
+/**
+ * Convert CSS color strings (including 8-digit #rrggbbaa / 4-digit #rgba / rgba())
+ * into an opaque 6-digit #rrggbb color guaranteed valid in Cytoscape 3.x.
+ * Semi-transparent colors are alpha-composited over bgBaseHex.
+ */
+export function normalizeCytoscapeColor(value, fallback = '#64748b', bgBaseHex = '#ffffff') {
+  const parsed = parseHexToRgba(value) || parseRgbString(value)
+  if (!parsed || parsed.some(v => !Number.isFinite(v))) {
+    const fb = parseHexToRgba(fallback) || parseRgbString(fallback)
+    return fb ? rgbToHex(fb[0], fb[1], fb[2]) : '#64748b'
+  }
+  const [r, g, b, a] = parsed
+  if (a >= 0.995) return rgbToHex(r, g, b)
+  const bg = parseHexToRgba(bgBaseHex) || parseRgbString(bgBaseHex) || [255, 255, 255, 1]
+  return rgbToHex(
+    r * a + bg[0] * (1 - a),
+    g * a + bg[1] * (1 - a),
+    b * a + bg[2] * (1 - a),
+  )
+}
+
+export function nodeShapeSvg(shape, color, size = 12) {
+  const safeColor = color || 'currentColor'
+  const s = Number(size) || 12
+  if (shape === 'diamond') {
+    return `<svg class="rg-shape-svg" width="${s}" height="${s}" viewBox="0 0 14 14" aria-hidden="true"><polygon points="7,1 13,7 7,13 1,7" fill="${safeColor}"/></svg>`
+  }
+  if (shape === 'triangle') {
+    return `<svg class="rg-shape-svg" width="${s}" height="${s}" viewBox="0 0 14 14" aria-hidden="true"><polygon points="7,1.5 13,12.5 1,12.5" fill="${safeColor}"/></svg>`
+  }
+  if (shape === 'round-rectangle') {
+    return `<svg class="rg-shape-svg" width="${s}" height="${s}" viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="2" width="10" height="10" rx="2.5" fill="${safeColor}"/></svg>`
+  }
+  if (shape === 'pill') {
+    return `<svg class="rg-shape-svg" width="${Math.round(s * 1.25)}" height="${s}" viewBox="0 0 18 14" aria-hidden="true"><rect x="1" y="3" width="16" height="8" rx="4" fill="${safeColor}"/></svg>`
+  }
+  return `<svg class="rg-shape-svg" width="${s}" height="${s}" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="${safeColor}"/></svg>`
+}
+
+export function edgeSampleSvg(spec, color) {
+  const safeColor = color || 'currentColor'
+  const dash = spec.lineStyle === 'dashed' ? '4 2.5' : spec.lineStyle === 'dotted' ? '1.5 2.5' : ''
+  const dashAttr = dash ? ` stroke-dasharray="${dash}"` : ''
+  if (spec.curved) {
+    return `<svg class="rg-edge-svg" width="24" height="12" viewBox="0 0 24 12" fill="none" aria-hidden="true"><path d="M2 9 Q12 1 22 9" stroke="${safeColor}" stroke-width="1.6" stroke-linecap="round"${dashAttr}/></svg>`
+  }
+  if (spec.arrow) {
+    return `<svg class="rg-edge-svg" width="24" height="12" viewBox="0 0 24 12" fill="none" aria-hidden="true"><line x1="2" y1="6" x2="17" y2="6" stroke="${safeColor}" stroke-width="1.6" stroke-linecap="round"${dashAttr}/><polygon points="22,6 16,2.8 16,9.2" fill="${safeColor}"/></svg>`
+  }
+  return `<svg class="rg-edge-svg" width="24" height="12" viewBox="0 0 24 12" fill="none" aria-hidden="true"><line x1="2" y1="6" x2="22" y2="6" stroke="${safeColor}" stroke-width="1.6" stroke-linecap="round"${dashAttr}/></svg>`
+}
+
+/**
+ * Enrich raw graph nodes/edges with semantic degree, normalized importance (0..10),
+ * hub markers for semantic zoom, concise labels, and reading/favorite state.
+ */
+export function enrichGraphElements(graphData, { favoriteIds = new Set(), memoCountByDoc = {} } = {}) {
+  const rawNodes = Array.isArray(graphData?.nodes) ? graphData.nodes : []
+  const rawEdges = Array.isArray(graphData?.edges) ? graphData.edges : []
+
+  const semanticDegree = new Map()
+  const totalDegree = new Map()
+  const conceptPaperCount = new Map()
+  const citationDegree = new Map()
+
+  const inc = (map, key, delta = 1) => map.set(key, (map.get(key) || 0) + delta)
+
+  for (const edge of rawEdges) {
+    if (!edge?.source || !edge?.target) continue
+    inc(totalDegree, edge.source)
+    inc(totalDegree, edge.target)
+    if (edge.type === 'shows_figure' || edge.type === 'notes_on') continue
+    inc(semanticDegree, edge.source)
+    inc(semanticDegree, edge.target)
+    if (edge.type === 'citation') {
+      inc(citationDegree, edge.source)
+      inc(citationDegree, edge.target)
+    }
+    if (edge.type === 'has_concept') {
+      if (String(edge.target).startsWith('concept:')) inc(conceptPaperCount, edge.target)
+      else if (String(edge.source).startsWith('concept:')) inc(conceptPaperCount, edge.source)
+    }
+  }
+
+  const rawPaperScores = []
+  const rawConceptScores = []
+
+  const interimNodes = rawNodes.map(node => {
+    const id = node.id
+    const deg = semanticDegree.get(id) || 0
+    const allDeg = totalDegree.get(id) || 0
+    let rawScore = deg
+
+    if (node.type === 'paper') {
+      rawScore = deg + (citationDegree.get(id) || 0) * 1.5
+      rawPaperScores.push({ id, score: rawScore })
+    } else if (node.type === 'concept') {
+      const papers = conceptPaperCount.get(id) || 0
+      const questions = Number(node.question_count || 0)
+      rawScore = papers * 2 + questions + deg * 0.5
+      rawConceptScores.push({ id, score: rawScore })
+    }
+
+    const isRead = node.type === 'paper' ? Boolean(node.read) : false
+    const isFavorite = node.type === 'paper' && node.doc_id ? favoriteIds.has(node.doc_id) : false
+    const hasNotes = node.type === 'paper' && node.doc_id ? Number(memoCountByDoc[node.doc_id] || 0) > 0 : false
+
+    return {
+      ...node,
+      semanticDegree: deg,
+      totalDegree: allDeg,
+      paperCount: node.type === 'concept' ? (conceptPaperCount.get(id) || 0) : undefined,
+      rawImportance: rawScore,
+      shortLabel: truncateNodeLabel(node.label, node.type === 'paper' ? 24 : 20),
+      isRead,
+      isFavorite,
+      hasNotes,
+    }
+  })
+
+  const maxPaper = Math.max(1, ...rawPaperScores.map(p => p.score))
+  const maxConcept = Math.max(1, ...rawConceptScores.map(c => c.score))
+
+  // Top hub papers (up to 6) and hub concepts (up to 6) get low-zoom labels.
+  const hubPaperIds = new Set(
+    [...rawPaperScores]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, Math.min(6, rawPaperScores.length))
+      .map(p => p.id),
+  )
+  const hubConceptIds = new Set(
+    [...rawConceptScores]
+      .filter(c => c.score >= 2)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 6)
+      .map(c => c.id),
+  )
+
+  const nodes = interimNodes.map(node => {
+    let importance = 0
+    let isHub = false
+    if (node.type === 'paper') {
+      importance = Math.round((node.rawImportance / maxPaper) * 10 * 10) / 10
+      isHub = hubPaperIds.has(node.id)
+    } else if (node.type === 'concept') {
+      importance = Math.round((node.rawImportance / maxConcept) * 10 * 10) / 10
+      isHub = hubConceptIds.has(node.id)
+    } else if (node.type === 'tag') {
+      importance = Math.min(10, node.semanticDegree * 2)
+    }
+    return {
+      ...node,
+      importance,
+      isHub,
+    }
+  })
+
+  return {
+    nodes,
+    edges: rawEdges.map(edge => ({ ...edge })),
+  }
+}
+
+/**
+ * Compute graph-wide summary metrics for the left Overview card and unselected
+ * right-panel Graph Summary Brief.
+ */
+export function computeGraphSummary(graphData) {
+  const nodes = Array.isArray(graphData?.nodes) ? graphData.nodes : []
+  const edges = Array.isArray(graphData?.edges) ? graphData.edges : []
+
+  const nodeCounts = Object.fromEntries(NODE_TYPE_ORDER.map(t => [t, 0]))
+  const edgeCounts = Object.fromEntries(EDGE_TYPE_ORDER.map(t => [t, 0]))
+  const clusterTopics = new Set()
+
+  const semanticDegree = new Map()
+  const paperToPaperDegree = new Map()
+  const conceptPapers = new Map()
+
+  const inc = (map, key) => map.set(key, (map.get(key) || 0) + 1)
+
+  for (const node of nodes) {
+    if (nodeCounts[node.type] !== undefined) nodeCounts[node.type]++
+  }
+
+  for (const edge of edges) {
+    if (edgeCounts[edge.type] !== undefined) edgeCounts[edge.type]++
+    if (edge.type === 'category' && edge.category) clusterTopics.add(edge.category)
+    if (edge.type !== 'shows_figure' && edge.type !== 'notes_on') {
+      inc(semanticDegree, edge.source)
+      inc(semanticDegree, edge.target)
+    }
+    if (edge.type === 'citation' || edge.type === 'category') {
+      inc(paperToPaperDegree, edge.source)
+      inc(paperToPaperDegree, edge.target)
+    }
+    if (edge.type === 'has_concept') {
+      if (String(edge.target).startsWith('concept:')) inc(conceptPapers, edge.target)
+      else if (String(edge.source).startsWith('concept:')) inc(conceptPapers, edge.source)
+    }
+  }
+
+  const hubConcepts = nodes
+    .filter(n => n.type === 'concept')
+    .map(n => {
+      const paperCount = conceptPapers.get(n.id) || 0
+      const questionCount = Number(n.question_count || 0)
+      return {
+        id: n.id,
+        label: n.label,
+        paperCount,
+        questionCount,
+        score: paperCount * 2 + questionCount,
+      }
+    })
+    .sort((a, b) => b.score - a.score || b.paperCount - a.paperCount || String(a.label || '').localeCompare(String(b.label || '')))
+    .slice(0, 5)
+
+  const hubPapers = nodes
+    .filter(n => n.type === 'paper' && (semanticDegree.get(n.id) || 0) > 0)
+    .map(n => ({
+      id: n.id,
+      docId: n.doc_id,
+      label: n.label,
+      degree: semanticDegree.get(n.id) || 0,
+      paperLinks: paperToPaperDegree.get(n.id) || 0,
+      isRead: Boolean(n.read || n.isRead),
+    }))
+    .sort((a, b) => b.degree - a.degree || b.paperLinks - a.paperLinks || String(a.label || '').localeCompare(String(b.label || '')))
+    .slice(0, 3)
+
+  const isolatedPapers = nodes
+    .filter(n => n.type === 'paper' && (semanticDegree.get(n.id) || 0) === 0)
+    .map(n => ({ id: n.id, docId: n.doc_id, label: n.label }))
+
+  return {
+    nodeCounts,
+    edgeCounts,
+    totalEdges: edges.length,
+    clusterCount: clusterTopics.size,
+    hubConcepts,
+    hubPapers,
+    isolatedPapers,
+  }
+}
+
+function cosineSimilarity(vecA, vecB) {
+  let dot = 0
+  let magA = 0
+  let magB = 0
+  for (let i = 0; i < vecA.length; i++) {
+    const a = vecA[i] || 0
+    const b = vecB[i] || 0
+    dot += a * b
+    magA += a * a
+    magB += b * b
+  }
+  if (magA === 0 || magB === 0) return 0
+  return dot / (Math.sqrt(magA) * Math.sqrt(magB))
+}
+
+function greedySimilarityOrder(items, vectorForItem) {
+  if (items.length <= 2) return [...items]
+  const vectors = items.map(vectorForItem)
+  const totals = vectors.map(v => v.reduce((sum, x) => sum + x, 0))
+  let startIdx = 0
+  for (let i = 1; i < totals.length; i++) {
+    if (totals[i] > totals[startIdx]) startIdx = i
+  }
+  const visited = new Set([startIdx])
+  const order = [startIdx]
+  while (order.length < items.length) {
+    const prevVec = vectors[order[order.length - 1]]
+    let bestIdx = -1
+    let bestSim = -1
+    for (let i = 0; i < items.length; i++) {
+      if (visited.has(i)) continue
+      const sim = cosineSimilarity(prevVec, vectors[i])
+      if (sim > bestSim || (sim === bestSim && (bestIdx === -1 || totals[i] > totals[bestIdx]))) {
+        bestSim = sim
+        bestIdx = i
+      }
+    }
+    visited.add(bestIdx)
+    order.push(bestIdx)
+  }
+  return order.map(idx => items[idx])
+}
+
+/**
+ * Sort Concept Heatmap rows/columns non-destructively.
+ * sortMode: 'default' | 'cluster' | 'category' | 'concept'
+ */
+export function sortHeatmapMatrix(data, { sortMode = 'default', sortConceptId = null } = {}) {
+  const concepts = Array.isArray(data?.concepts) ? [...data.concepts] : []
+  const papers = Array.isArray(data?.papers) ? [...data.papers] : []
+  const cells = Array.isArray(data?.cells) ? data.cells : []
+
+  const scoreMap = new Map()
+  const paperTotal = new Map()
+  for (const cell of cells) {
+    const key = `${cell.doc_id}:${cell.concept_id}`
+    const val = Number(cell.score || 0)
+    scoreMap.set(key, val)
+    paperTotal.set(cell.doc_id, (paperTotal.get(cell.doc_id) || 0) + val)
+  }
+
+  if (sortMode === 'concept' && sortConceptId != null) {
+    const targetId = String(sortConceptId)
+    papers.sort((a, b) => {
+      const sa = scoreMap.get(`${a.doc_id}:${targetId}`) || 0
+      const sb = scoreMap.get(`${b.doc_id}:${targetId}`) || 0
+      if (sb !== sa) return sb - sa
+      const ta = paperTotal.get(a.doc_id) || 0
+      const tb = paperTotal.get(b.doc_id) || 0
+      if (tb !== ta) return tb - ta
+      return String(a.title || '').localeCompare(String(b.title || ''))
+    })
+    return { concepts, papers, cells }
+  }
+
+  if (sortMode === 'category') {
+    papers.sort((a, b) => {
+      const ca = (a.category || '').trim()
+      const cb = (b.category || '').trim()
+      if (ca && !cb) return -1
+      if (!ca && cb) return 1
+      const cmp = ca.localeCompare(cb)
+      if (cmp !== 0) return cmp
+      return (paperTotal.get(b.doc_id) || 0) - (paperTotal.get(a.doc_id) || 0)
+    })
+    return { concepts, papers, cells }
+  }
+
+  if (sortMode === 'cluster') {
+    const orderedPapers = greedySimilarityOrder(
+      papers,
+      paper => concepts.map(c => scoreMap.get(`${paper.doc_id}:${c.concept_id}`) || 0),
+    )
+    const orderedConcepts = greedySimilarityOrder(
+      concepts,
+      concept => orderedPapers.map(p => scoreMap.get(`${p.doc_id}:${concept.concept_id}`) || 0),
+    )
+    return { concepts: orderedConcepts, papers: orderedPapers, cells }
+  }
+
+  return { concepts, papers, cells }
+}

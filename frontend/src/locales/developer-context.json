@@ -7451,5 +7451,170 @@
   },
   "dashboard:openPaper": {
     "description": "Open a paper from research home"
+  },
+  "common:researchGraph.nodeType.paper": {
+    "description": "Research Graph node type label for academic papers."
+  },
+  "common:researchGraph.nodeType.concept": {
+    "description": "Research Graph node type label for extracted concepts."
+  },
+  "common:researchGraph.nodeType.tag": {
+    "description": "Research Graph node type label for structured paper tags."
+  },
+  "common:researchGraph.nodeType.note": {
+    "description": "Research Graph node type label for user memos."
+  },
+  "common:researchGraph.nodeType.figure": {
+    "description": "Research Graph node type label for figures and tables."
+  },
+  "common:researchGraph.edgeType.citation": {
+    "description": "Research Graph edge legend label for paper citations."
+  },
+  "common:researchGraph.edgeType.category": {
+    "description": "Research Graph edge legend label for shared primary topics."
+  },
+  "common:researchGraph.edgeType.similar_to": {
+    "description": "Research Graph edge legend label for AI-linked similar concepts."
+  },
+  "common:researchGraph.edgeType.has_concept": {
+    "description": "Research Graph edge legend label for paper-to-concept edges."
+  },
+  "common:researchGraph.edgeType.tagged_with": {
+    "description": "Research Graph edge legend label for paper-to-tag edges."
+  },
+  "common:researchGraph.edgeType.notes_on": {
+    "description": "Research Graph edge legend label for note-to-paper edges."
+  },
+  "common:researchGraph.edgeType.shows_figure": {
+    "description": "Research Graph edge legend label for figure-to-paper edges."
+  },
+  "common:researchGraph.legend.nodeTypes": {
+    "description": "Heading for the Research Graph node types legend card."
+  },
+  "common:researchGraph.legend.edgeTypes": {
+    "description": "Heading for the Research Graph edge types legend card."
+  },
+  "common:researchGraph.legend.paperStatus": {
+    "description": "Heading for the Research Graph paper status ring legend."
+  },
+  "common:researchGraph.legend.statusRead": {
+    "description": "Legend label for read paper border ring."
+  },
+  "common:researchGraph.legend.statusFavorite": {
+    "description": "Legend label for favorited paper double ring."
+  },
+  "common:researchGraph.legend.statusUnread": {
+    "description": "Legend label for unread paper node style."
+  },
+  "common:researchGraph.legend.layerHint": {
+    "description": "Helper caption explaining default collapsed figure and note layers."
+  },
+  "common:researchGraph.legend.togglePanel": {
+    "description": "Button label to open the Research Graph legend drawer on narrow viewports."
+  },
+  "common:researchGraph.legend.closePanel": {
+    "description": "Accessible label for closing the Research Graph legend drawer."
+  },
+  "common:researchGraph.overview.title": {
+    "description": "Heading for the Research Graph overview stats card."
+  },
+  "common:researchGraph.overview.papers": {
+    "description": "Stat row label for paper count in Graph Overview."
+  },
+  "common:researchGraph.overview.connections": {
+    "description": "Stat row label for edge count in Graph Overview."
+  },
+  "common:researchGraph.overview.clusters": {
+    "description": "Stat row label for shared topic cluster count in Graph Overview."
+  },
+  "common:researchGraph.overview.updated": {
+    "description": "Stat row label for when graph data was last loaded."
+  },
+  "common:researchGraph.overview.refresh": {
+    "description": "Button label to reload Research Graph data."
+  },
+  "common:researchGraph.inspector.collapse": {
+    "description": "Tooltip and accessible label to collapse the Research Graph right inspector panel."
+  },
+  "common:researchGraph.inspector.expand": {
+    "description": "Tooltip and accessible label to expand the collapsed Research Graph inspector panel."
+  },
+  "common:researchGraph.brief.title": {
+    "description": "Heading for the Research Graph right panel when no node is selected."
+  },
+  "common:researchGraph.brief.subtitle": {
+    "description": "Instruction subtitle in the unselected Research Graph summary brief."
+  },
+  "common:researchGraph.brief.hubConcepts": {
+    "description": "Section title for top hub concepts in Graph Summary Brief."
+  },
+  "common:researchGraph.brief.hubPapers": {
+    "description": "Section title for most connected papers in Graph Summary Brief."
+  },
+  "common:researchGraph.brief.isolatedPapers": {
+    "description": "Section title for papers with zero semantic connections."
+  },
+  "common:researchGraph.brief.noHubs": {
+    "description": "Empty state message in Graph Summary Brief when no concepts exist."
+  },
+  "common:researchGraph.brief.conceptMeta": {
+    "description": "Compact metadata for a hub concept row in Graph Summary Brief."
+  },
+  "common:researchGraph.brief.paperMeta": {
+    "description": "Compact metadata for a hub paper row in Graph Summary Brief."
+  },
+  "common:researchGraph.heatmap.sortLabel": {
+    "description": "Label for the Concept Heatmap sort dropdown."
+  },
+  "common:researchGraph.heatmap.sortDefault": {
+    "description": "Concept Heatmap sort option preserving activity order."
+  },
+  "common:researchGraph.heatmap.sortCluster": {
+    "description": "Concept Heatmap sort option grouping similar papers and concepts."
+  },
+  "common:researchGraph.heatmap.sortCategory": {
+    "description": "Concept Heatmap sort option grouping papers by category."
+  },
+  "common:researchGraph.heatmap.sortByConceptTooltip": {
+    "description": "Tooltip on Concept Heatmap column headers."
+  },
+  "common:researchGraph.heatmap.sortedByConcept": {
+    "description": "Active badge text when Concept Heatmap is sorted by a concept column."
+  },
+  "common:researchGraph.heatmap.resetSort": {
+    "description": "Button label to reset Concept Heatmap column sorting."
+  },
+  "common:researchGraph.heatmap.questionDotLegend": {
+    "description": "Legend text for the question indicator dot on Concept Heatmap cells."
+  },
+  "common:researchGraph.heatmap.presentLegend": {
+    "description": "Legend text for the extracted-concept marker on Concept Heatmap cells."
+  },
+  "common:researchGraph.overview.justNow": {
+    "description": "Relative time text for a graph loaded less than a minute ago."
+  },
+  "common:researchGraph.heatmap.cellDetail": {
+    "description": "Accessible label and tooltip describing a Concept Heatmap cell."
+  },
+  "common:researchGraph.heatmap.cellNoRelation": {
+    "description": "Accessible label and tooltip for an empty Concept Heatmap cell."
+  },
+  "common:researchGraph.heatmap.presencePresent": {
+    "description": "Presence state label when a concept was extracted from the paper."
+  },
+  "common:researchGraph.heatmap.presenceAbsent": {
+    "description": "Presence state label when a concept was not directly extracted from the paper."
+  },
+  "common:researchGraph.heatmap.caption": {
+    "description": "Summary caption below the Concept Heatmap table."
+  },
+  "common:researchGraph.heatmap.shownConcepts": {
+    "description": "Side panel heading listing visible concepts in Concept Heatmap."
+  },
+  "common:researchGraph.heatmap.shownPapers": {
+    "description": "Side panel heading listing visible papers in Concept Heatmap."
+  },
+  "common:researchGraph.heatmap.sortCustomOption": {
+    "description": "Hidden select option label shown when Concept Heatmap is sorted by a specific concept column."
   }
 }

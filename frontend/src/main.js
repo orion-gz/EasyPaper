@@ -79,6 +79,18 @@ import { applyUiScale, loadUiScale, saveUiScale, syncSelectValue, syncUiScaleCon
 import { adaptiveBriefingSummary, hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from './adaptiveBriefing.js'
 import { classificationModalMarkup, recommendedClassification } from './classificationConfirmationView.js'
 import { renderChapterSummaryHtml, renderFullSummaryHtml } from './chapterSummaryView.js'
+import {
+  NODE_TYPE_ORDER,
+  NODE_TYPE_SPECS,
+  EDGE_TYPE_ORDER,
+  EDGE_TYPE_SPECS,
+  createDefaultNodeTypeVisibility,
+  nodeShapeSvg,
+  edgeSampleSvg,
+  enrichGraphElements,
+  computeGraphSummary,
+  sortHeatmapMatrix,
+} from './researchGraphModel.js'
 
 let tabWorkspace = null
 // The host owns shell policy; storage events also cover settings in reader frames.
@@ -8725,6 +8737,7 @@ const GRAPH_SUBVIEWS = {
 }
 
 function switchGraphSubView(view) {
+  setGraphLegendDrawerOpen(false)
   for (const [key, cfg] of Object.entries(GRAPH_SUBVIEWS)) {
     const btn = cfg.btn()
     const el = cfg.el()
@@ -8748,25 +8761,72 @@ for (const [view, cfg] of Object.entries(GRAPH_SUBVIEWS)) {
 // 절대값의 의미를 왜곡하므로, 점수를 그대로 색 진하기(accent 색 sequential
 // 램프, color-mix가 --control-accent 기준이라 테마/다크모드에 자동으로
 // 맞춰짐)와 셀 텍스트에 쓴다.
-function renderHeatmapMatrix(data) {
+let rgLastHeatmapData = null
+let rgHeatmapSortMode = 'default'
+let rgHeatmapSortConceptId = null
+
+function renderHeatmapMatrix(rawData) {
+  const rawConcepts = Array.isArray(rawData?.concepts) ? rawData.concepts : []
+  if (
+    rgHeatmapSortMode === 'concept' &&
+    !rawConcepts.some(c => String(c.concept_id) === String(rgHeatmapSortConceptId))
+  ) {
+    rgHeatmapSortMode = 'default'
+    rgHeatmapSortConceptId = null
+  }
+  const data = sortHeatmapMatrix(rawData, {
+    sortMode: rgHeatmapSortMode,
+    sortConceptId: rgHeatmapSortConceptId,
+  })
   const { concepts, papers, cells } = data
   const cellByKey = {}
   for (const c of cells) cellByKey[`${c.doc_id}:${c.concept_id}`] = c
 
-  const headerCells = concepts.map(c => `<th class="rg-heatmap-col-head"><span>${escapeHtml(c.name)}</span></th>`).join('')
+  const activeConceptObj = rgHeatmapSortMode === 'concept' && rgHeatmapSortConceptId != null
+    ? concepts.find(c => String(c.concept_id) === String(rgHeatmapSortConceptId))
+    : null
+
+  const headerCells = concepts.map(c => {
+    const isSorted = activeConceptObj && String(activeConceptObj.concept_id) === String(c.concept_id)
+    const tip = t('common:researchGraph.heatmap.sortByConceptTooltip', { concept: c.name })
+    return `<th class="rg-heatmap-col-head${isSorted ? ' is-sorted' : ''}" title="${escapeHtml(tip)}" aria-sort="${isSorted ? 'descending' : 'none'}"><button type="button" class="rg-heatmap-col-btn" data-sort-concept-id="${escapeHtml(String(c.concept_id))}" aria-label="${escapeHtml(tip)}"><span>${escapeHtml(c.name)}</span></button></th>`
+  }).join('')
+
   const bodyRows = papers.map(p => {
     const rowCells = concepts.map(c => {
       const cell = cellByKey[`${p.doc_id}:${c.concept_id}`]
-      const val = cell ? cell.score : 0
+      const val = cell ? Number(cell.score || 0) : 0
       const pct = Math.round(val * 100)
+      const isZero = val < 0.05
+      const isDark = val >= 0.55
+      const hasQuestions = Boolean(cell && Number(cell.question_count || 0) > 0)
+      const isPresent = Boolean(cell && cell.present)
+      const isSortedCol = activeConceptObj && String(activeConceptObj.concept_id) === String(c.concept_id)
       const detail = cell
-        ? `${escapeHtml(p.title)} · ${escapeHtml(c.name)} · 관련도 ${val.toFixed(2)} · ${cell.present ? '개념 등장' : '개념 미등장'} · 관련 질문 ${cell.question_count}개`
-        : `${escapeHtml(p.title)} · ${escapeHtml(c.name)} · 연관 없음`
-      return `<td class="rg-heatmap-cell${val >= 0.55 ? ' rg-heatmap-cell-dark' : ''}" style="background:color-mix(in srgb, var(--control-accent) ${pct}%, var(--bg-elevated))" title="${detail}">${val.toFixed(2)}</td>`
+        ? t('common:researchGraph.heatmap.cellDetail', {
+            paper: p.title,
+            concept: c.name,
+            score: val.toFixed(2),
+            presence: cell.present
+              ? t('common:researchGraph.heatmap.presencePresent')
+              : t('common:researchGraph.heatmap.presenceAbsent'),
+            questions: cell.question_count || 0,
+          })
+        : t('common:researchGraph.heatmap.cellNoRelation', { paper: p.title, concept: c.name })
+      const classes = [
+        'rg-heatmap-cell',
+        isZero ? 'rg-heatmap-cell-zero' : '',
+        isDark ? 'rg-heatmap-cell-dark' : '',
+        isPresent ? 'rg-heatmap-cell-present' : '',
+        isSortedCol ? 'is-sorted-col' : '',
+      ].filter(Boolean).join(' ')
+      const cellText = isZero ? '<span class="rg-heatmap-zero-mark">·</span>' : val.toFixed(2)
+      const qDot = hasQuestions ? '<span class="rg-heatmap-qdot" aria-hidden="true"></span>' : ''
+      return `<td class="${classes}" style="background:color-mix(in srgb, var(--control-accent) ${pct}%, var(--bg-elevated))" title="${escapeHtml(detail)}" aria-label="${escapeHtml(detail)}">${cellText}${qDot}</td>`
     }).join('')
     return `
       <tr>
-        <th class="rg-heatmap-row-head" data-doc-id="${escapeHtml(p.doc_id)}" title="클릭하면 이 논문을 엽니다">
+        <th class="rg-heatmap-row-head" data-doc-id="${escapeHtml(p.doc_id)}" title="${escapeHtml(p.title)}">
           <span class="rg-heatmap-row-title">${escapeHtml(truncateForList(p.title, 28))}</span>
           ${p.category ? `<span class="rg-heatmap-row-tag">${escapeHtml(p.category)}</span>` : ''}
         </th>
@@ -8782,14 +8842,37 @@ function renderHeatmapMatrix(data) {
           <h4>개념 히트맵</h4>
           <p>선택된 논문의 본문을 AI가 읽고, 각 개념을 얼마나 깊이 다루는지 0~1 관련도로 채점한 값입니다.</p>
         </div>
-        <button type="button" id="rg-heatmap-refresh-btn" class="rg-refresh-btn">${icon('refreshCw', 13)}<span>다시 계산</span></button>
+        <div class="rg-heatmap-toolbar-actions">
+          ${activeConceptObj ? `
+            <span class="rg-heatmap-active-sort">
+              <span>${escapeHtml(t('common:researchGraph.heatmap.sortedByConcept', { concept: activeConceptObj.name }))}</span>
+              <button type="button" class="rg-heatmap-sort-reset" id="rg-heatmap-sort-reset-btn">${escapeHtml(t('common:researchGraph.heatmap.resetSort'))}</button>
+            </span>
+          ` : ''}
+          <label class="rg-heatmap-sort-wrap">
+            <span>${escapeHtml(t('common:researchGraph.heatmap.sortLabel'))}</span>
+            <select id="rg-heatmap-sort-select" class="rg-filter-select rg-heatmap-sort-select">
+              ${activeConceptObj ? `<option value="concept" selected hidden>${escapeHtml(t('common:researchGraph.heatmap.sortCustomOption', { concept: activeConceptObj.name }))}</option>` : ''}
+              <option value="default"${rgHeatmapSortMode === 'default' ? ' selected' : ''}>${escapeHtml(t('common:researchGraph.heatmap.sortDefault'))}</option>
+              <option value="cluster"${rgHeatmapSortMode === 'cluster' ? ' selected' : ''}>${escapeHtml(t('common:researchGraph.heatmap.sortCluster'))}</option>
+              <option value="category"${rgHeatmapSortMode === 'category' ? ' selected' : ''}>${escapeHtml(t('common:researchGraph.heatmap.sortCategory'))}</option>
+            </select>
+          </label>
+          <button type="button" id="rg-heatmap-refresh-btn" class="rg-refresh-btn">${icon('refreshCw', 13)}<span>다시 계산</span></button>
+        </div>
       </div>
       <div class="rg-heatmap-body">
         <div class="rg-heatmap-main">
-          <div class="rg-heatmap-legend">
-            <span>낮음</span>
-            <div class="rg-heatmap-legend-bar"></div>
-            <span>높음</span>
+          <div class="rg-heatmap-legend-row">
+            <div class="rg-heatmap-legend">
+              <span>낮음</span>
+              <div class="rg-heatmap-legend-bar"></div>
+              <span>높음</span>
+            </div>
+            <div class="rg-heatmap-legend-markers">
+              <span class="rg-heatmap-legend-marker"><span class="rg-heatmap-legend-dot" aria-hidden="true"></span>${escapeHtml(t('common:researchGraph.heatmap.questionDotLegend'))}</span>
+              <span class="rg-heatmap-legend-marker"><span class="rg-heatmap-legend-ring" aria-hidden="true"></span>${escapeHtml(t('common:researchGraph.heatmap.presentLegend'))}</span>
+            </div>
           </div>
           <div class="rg-heatmap-scroll">
             <table class="rg-heatmap-table">
@@ -8797,16 +8880,16 @@ function renderHeatmapMatrix(data) {
               <tbody>${bodyRows}</tbody>
             </table>
           </div>
-          <p class="rg-heatmap-caption">${papers.length}개 논문 × ${concepts.length}개 개념 · 칸에 마우스를 올리면 자세한 값을 볼 수 있습니다.</p>
+          <p class="rg-heatmap-caption">${escapeHtml(t('common:researchGraph.heatmap.caption', { papers: papers.length, concepts: concepts.length }))}</p>
         </div>
         <div class="rg-heatmap-side">
-          <h4>표시 중인 개념 (${concepts.length})</h4>
+          <h4>${escapeHtml(t('common:researchGraph.heatmap.shownConcepts', { count: concepts.length }))}</h4>
           <div class="rg-heatmap-concept-chips">
-            ${concepts.map(c => `<span class="rg-heatmap-chip">${escapeHtml(c.name)}</span>`).join('')}
+            ${concepts.map(c => `<span class="rg-heatmap-chip" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</span>`).join('')}
           </div>
-          <h4>표시 중인 논문 (${papers.length})</h4>
+          <h4>${escapeHtml(t('common:researchGraph.heatmap.shownPapers', { count: papers.length }))}</h4>
           <ul class="rg-heatmap-paper-list">
-            ${papers.map(p => `<li data-doc-id="${escapeHtml(p.doc_id)}" title="클릭하면 이 논문을 엽니다">${escapeHtml(truncateForList(p.title, 40))}</li>`).join('')}
+            ${papers.map(p => `<li data-doc-id="${escapeHtml(p.doc_id)}" title="${escapeHtml(p.title)}">${escapeHtml(truncateForList(p.title, 40))}</li>`).join('')}
           </ul>
         </div>
       </div>
@@ -8825,9 +8908,11 @@ async function renderLibraryHeatmapView(force = false) {
     const data = await fetchLibraryHeatmapMatrix({ force })
     if (state.currentWorkspacePage !== 'graph') return
     if (!data.concepts?.length || !data.papers?.length) {
+      rgLastHeatmapData = null
       libraryHeatmapList.innerHTML = '<div class="lib-empty"><p>아직 히트맵을 그릴 만큼 개념/논문 데이터가 쌓이지 않았습니다.</p></div>'
       return
     }
+    rgLastHeatmapData = data
     libraryHeatmapList.innerHTML = renderHeatmapMatrix(data)
   } catch (err) {
     console.error('개념 히트맵 로드 실패:', err)
@@ -8835,13 +8920,38 @@ async function renderLibraryHeatmapView(force = false) {
   }
 }
 
-// "다시 계산" 버튼과 행 헤더/사이드 패널의 논문 클릭은 매번 innerHTML로 새로
-// 그려지는 요소라, 항목마다 리스너를 다는 대신 컨테이너에 위임 리스너를
-// 한 번만 건다.
+// "다시 계산" 버튼, 열 정렬 클릭, 행 헤더/사이드 패널의 논문 클릭은 매번
+// innerHTML로 새로 그려지는 요소라 컨테이너에 위임 리스너를 한 번만 건다.
 if (libraryHeatmapList) {
+  libraryHeatmapList.addEventListener('change', (event) => {
+    const selectEl = event.target.closest('#rg-heatmap-sort-select')
+    if (!selectEl || !rgLastHeatmapData) return
+    rgHeatmapSortMode = selectEl.value || 'default'
+    rgHeatmapSortConceptId = null
+    libraryHeatmapList.innerHTML = renderHeatmapMatrix(rgLastHeatmapData)
+  })
   libraryHeatmapList.addEventListener('click', async (event) => {
     if (event.target.closest('#rg-heatmap-refresh-btn')) {
       renderLibraryHeatmapView(true)
+      return
+    }
+    if (event.target.closest('#rg-heatmap-sort-reset-btn')) {
+      rgHeatmapSortMode = 'default'
+      rgHeatmapSortConceptId = null
+      if (rgLastHeatmapData) libraryHeatmapList.innerHTML = renderHeatmapMatrix(rgLastHeatmapData)
+      return
+    }
+    const sortColBtn = event.target.closest('[data-sort-concept-id]')
+    if (sortColBtn && rgLastHeatmapData) {
+      const cid = sortColBtn.dataset.sortConceptId
+      if (rgHeatmapSortMode === 'concept' && String(rgHeatmapSortConceptId) === String(cid)) {
+        rgHeatmapSortMode = 'default'
+        rgHeatmapSortConceptId = null
+      } else {
+        rgHeatmapSortMode = 'concept'
+        rgHeatmapSortConceptId = cid
+      }
+      libraryHeatmapList.innerHTML = renderHeatmapMatrix(rgLastHeatmapData)
       return
     }
     const target = event.target.closest('[data-doc-id]')
@@ -8858,82 +8968,189 @@ if (libraryHeatmapList) {
 }
 
 // ============================================================
-// Research Graph 페이지 재설계 - 노드 타입 메타(범례/상세 패널 공용)
-// 색상은 knowledgeGraph.js의 cytoscape 스타일(off-limits, 직접 수정하지
-// 않음)과 반드시 같은 값을 유지해야 하므로 그쪽 파일이 바뀌면 여기도
-// 맞춰 갱신해야 한다.
+// Research Graph 노드/엣지 메타 — researchGraphModel.js + CSS 토큰 단일 소스.
+// Cytoscape(knowledgeGraph.js)와 범례/상세 패널이 동일한 CSS 변수를 읽으므로
+// 라이트/다크/커스텀 테마 전환 시 색과 도형이 항상 일치한다.
 // ============================================================
-const GRAPH_NODE_TYPE_META = {
-  paper:   { label: '논문',          color: '#4f8ef7', icon: 'fileText' },
-  concept: { label: '개념',          color: '#f7b34f', icon: 'lightbulb' },
-  note:    { label: '메모',          color: '#8b5cf6', icon: 'edit3' },
-  figure:  { label: 'Figure/Table',  color: '#10b981', icon: 'image' },
-  tag:     { label: '연구 태그',       color: '#ec4899', icon: 'tag' },
+const RG_NODE_TYPE_LABELS = {
+  paper: () => t('common:researchGraph.nodeType.paper'),
+  concept: () => t('common:researchGraph.nodeType.concept'),
+  tag: () => t('common:researchGraph.nodeType.tag'),
+  note: () => t('common:researchGraph.nodeType.note'),
+  figure: () => t('common:researchGraph.nodeType.figure'),
+}
+
+const RG_EDGE_TYPE_LABELS = {
+  citation: () => t('common:researchGraph.edgeType.citation'),
+  category: () => t('common:researchGraph.edgeType.category'),
+  similar_to: () => t('common:researchGraph.edgeType.similar_to'),
+  has_concept: () => t('common:researchGraph.edgeType.has_concept'),
+  tagged_with: () => t('common:researchGraph.edgeType.tagged_with'),
+  notes_on: () => t('common:researchGraph.edgeType.notes_on'),
+  shows_figure: () => t('common:researchGraph.edgeType.shows_figure'),
+}
+
+function getGraphNodeTypeMeta(type) {
+  const spec = NODE_TYPE_SPECS[type]
+  if (!spec) {
+    return { type, label: type || '', color: 'var(--text-tertiary)', shape: 'ellipse', icon: 'fileText' }
+  }
+  const labelFn = RG_NODE_TYPE_LABELS[type]
+  return {
+    type: spec.type,
+    label: labelFn ? labelFn() : type,
+    color: `var(${spec.colorVar}, ${spec.fallback})`,
+    shape: spec.shape,
+    icon: spec.icon,
+  }
+}
+
+function getGraphEdgeTypeLabel(type) {
+  const labelFn = RG_EDGE_TYPE_LABELS[type]
+  return labelFn ? labelFn() : (type || '')
 }
 
 const RG_ZOOM_IN_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>'
 const RG_ZOOM_OUT_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>'
 const RG_MORE_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>'
 
-// 왼쪽 "노드 타입" 범례 + "Graph Overview" 통계 카드. 전부 fetchLibraryGraph()가
-// 이미 내려준 nodes/edges 배열을 클라이언트에서 집계한 값이다 - 별도 API 호출이나
-// 데이터 모델 변경 없음. "Clusters"는 mockup처럼 별도 클러스터링 알고리즘이 있는
-// 게 아니라, 논문끼리 공유 태그로 연결된(category 엣지) 서로 다른 태그 수를
-// 쓴다 - "2편 이상의 논문이 실제로 공유하는 주제"라는 점에서 정직한 근사치.
-// "업데이트"는 서버가 그래프를 마지막으로 재계산한 시각이 아니라(그런 타임스탬프가
-// 없음), 지금 이 화면이 데이터를 마지막으로 불러온 시각이다 - 그렇게 라벨을 붙여
-// 오해가 없게 한다.
 let rgGraphLoadedAt = null
-function relativeTimeShortKo(date) {
+let rgNodeLayerVisibility = createDefaultNodeTypeVisibility()
+let rgLastGraphData = null
+let rgInspectorCollapsed = false
+let rgLegendDrawerOpen = false
+let rgSelectedNodeId = null
+
+function formatGraphLoadedRelativeTime(date) {
   if (!date) return ''
   const diffSec = Math.max(0, Math.round((Date.now() - date.getTime()) / 1000))
-  if (diffSec < 60) return '방금 전'
+  if (diffSec < 60) return t('common:researchGraph.overview.justNow')
+  const locale = getLocale() || 'en'
+  const rtf = typeof Intl !== 'undefined' && Intl.RelativeTimeFormat
+    ? new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+    : null
   const diffMin = Math.round(diffSec / 60)
-  if (diffMin < 60) return `${diffMin}분 전`
+  if (diffMin < 60) return rtf ? rtf.format(-diffMin, 'minute') : `${diffMin}m`
   const diffHour = Math.round(diffMin / 60)
-  if (diffHour < 24) return `${diffHour}시간 전`
-  return `${Math.round(diffHour / 24)}일 전`
+  if (diffHour < 24) return rtf ? rtf.format(-diffHour, 'hour') : `${diffHour}h`
+  const diffDay = Math.round(diffHour / 24)
+  return rtf ? rtf.format(-diffDay, 'day') : `${diffDay}d`
 }
 
-function renderGraphLegend(nodes, edges) {
+function setGraphLegendDrawerOpen(open, { restoreFocus = false } = {}) {
+  rgLegendDrawerOpen = Boolean(open)
+  if (libraryGraphRow) libraryGraphRow.classList.toggle('rg-legend-drawer-open', rgLegendDrawerOpen)
+  const triggerBtn = $('rg-legend-drawer-btn')
+  if (triggerBtn) {
+    triggerBtn.setAttribute('aria-expanded', String(rgLegendDrawerOpen))
+    if (!rgLegendDrawerOpen && restoreFocus) triggerBtn.focus()
+  }
+}
+
+function setGraphInspectorCollapsed(collapsed) {
+  rgInspectorCollapsed = Boolean(collapsed)
+  if (libraryGraphRow) libraryGraphRow.classList.toggle('rg-inspector-collapsed', rgInspectorCollapsed)
+  const toggleBtn = $('rg-inspector-toggle-btn')
+  if (toggleBtn) {
+    const label = rgInspectorCollapsed
+      ? t('common:researchGraph.inspector.expand')
+      : t('common:researchGraph.inspector.collapse')
+    toggleBtn.title = label
+    toggleBtn.setAttribute('aria-label', label)
+    toggleBtn.setAttribute('aria-expanded', String(!rgInspectorCollapsed))
+    toggleBtn.innerHTML = `${icon('panelRight', 13)}<span>${escapeHtml(label)}</span>`
+  }
+  if (libraryGraphCyInstance && !libraryGraphCyInstance.destroyed()) {
+    requestAnimationFrame(() => {
+      if (libraryGraphCyInstance && !libraryGraphCyInstance.destroyed()) {
+        libraryGraphCyInstance.resize()
+      }
+    })
+  }
+}
+
+function renderGraphLegend(graphData) {
   const legendEl = $('rg-legend-panel')
   if (!legendEl) return
-  const counts = { paper: 0, concept: 0, note: 0, figure: 0, tag: 0 }
-  for (const n of nodes || []) {
-    if (counts[n.type] !== undefined) counts[n.type]++
-  }
-  const connectionCount = (edges || []).length
-  const clusterTags = new Set()
-  for (const e of edges || []) {
-    if (e.type === 'category' && e.category) clusterTags.add(e.category)
-  }
+  const summary = computeGraphSummary(graphData)
+  const counts = summary.nodeCounts
+  const edgeCounts = summary.edgeCounts
+  const hasCollapsedSatellites = !rgNodeLayerVisibility.figure || !rgNodeLayerVisibility.note
 
   legendEl.innerHTML = `
+    <div class="rg-legend-drawer-head">
+      <span class="rg-legend-drawer-title">${escapeHtml(t('common:researchGraph.legend.togglePanel'))}</span>
+      <button type="button" id="rg-legend-drawer-close" class="rg-legend-drawer-close" aria-label="${escapeHtml(t('common:researchGraph.legend.closePanel'))}">${icon('x', 14)}</button>
+    </div>
     <div class="rg-legend-card">
-      <h4 class="rg-legend-title">노드 타입</h4>
+      <h4 class="rg-legend-title">${escapeHtml(t('common:researchGraph.legend.nodeTypes'))}</h4>
       <ul class="rg-legend-list">
-        ${Object.entries(GRAPH_NODE_TYPE_META).map(([type, meta]) => `
-          <li class="rg-legend-item">
-            <span class="rg-legend-dot" style="background:${meta.color}"></span>
-            <span class="rg-legend-label">${escapeHtml(meta.label)}</span>
-            <span class="rg-legend-count">${counts[type] || 0}</span>
-          </li>
-        `).join('')}
+        ${NODE_TYPE_ORDER.map(type => {
+          const meta = getGraphNodeTypeMeta(type)
+          const visible = rgNodeLayerVisibility[type] !== false
+          return `
+            <li class="rg-legend-item">
+              <button type="button" class="rg-legend-toggle" data-rg-node-layer="${type}" aria-pressed="${visible}">
+                <span class="rg-shape-wrap">${nodeShapeSvg(meta.shape, meta.color, 12)}</span>
+                <span class="rg-legend-label">${escapeHtml(meta.label)}</span>
+                <span class="rg-legend-count">${counts[type] || 0}</span>
+              </button>
+            </li>
+          `
+        }).join('')}
+      </ul>
+      ${hasCollapsedSatellites ? `<p class="rg-legend-hint">${escapeHtml(t('common:researchGraph.legend.layerHint'))}</p>` : ''}
+      <div class="rg-status-key">
+        <h5 class="rg-legend-title">${escapeHtml(t('common:researchGraph.legend.paperStatus'))}</h5>
+        <ul class="rg-status-key-list">
+          <li class="rg-status-key-item"><span class="rg-status-swatch is-read" aria-hidden="true"></span><span>${escapeHtml(t('common:researchGraph.legend.statusRead'))}</span></li>
+          <li class="rg-status-key-item"><span class="rg-status-swatch is-favorite" aria-hidden="true"></span><span>${escapeHtml(t('common:researchGraph.legend.statusFavorite'))}</span></li>
+          <li class="rg-status-key-item"><span class="rg-status-swatch is-unread" aria-hidden="true"></span><span>${escapeHtml(t('common:researchGraph.legend.statusUnread'))}</span></li>
+        </ul>
+      </div>
+    </div>
+    <div class="rg-legend-card">
+      <h4 class="rg-legend-title">${escapeHtml(t('common:researchGraph.legend.edgeTypes'))}</h4>
+      <ul class="rg-edge-legend-list">
+        ${EDGE_TYPE_ORDER.map(type => {
+          const spec = EDGE_TYPE_SPECS[type]
+          const color = `var(${spec.colorVar}, ${spec.fallback})`
+          return `
+            <li class="rg-edge-legend-item">
+              ${edgeSampleSvg(spec, color)}
+              <span class="rg-edge-legend-label">${escapeHtml(getGraphEdgeTypeLabel(type))}</span>
+              <span class="rg-legend-count">${edgeCounts[type] || 0}</span>
+            </li>
+          `
+        }).join('')}
       </ul>
     </div>
     <div class="rg-overview-card">
-      <h4 class="rg-legend-title">Graph Overview</h4>
+      <h4 class="rg-legend-title">${escapeHtml(t('common:researchGraph.overview.title'))}</h4>
       <ul class="rg-overview-list">
-        <li class="rg-overview-row"><span>${icon('fileText', 13)}Papers</span><b>${counts.paper}</b></li>
-        <li class="rg-overview-row"><span>${icon('network', 13)}Connections</span><b>${connectionCount}</b></li>
-        <li class="rg-overview-row"><span>${icon('layers', 13)}Clusters</span><b>${clusterTags.size}</b></li>
-        <li class="rg-overview-row"><span>${icon('clock', 13)}Updated</span><b id="rg-overview-updated">${escapeHtml(relativeTimeShortKo(rgGraphLoadedAt))}</b></li>
+        <li class="rg-overview-row"><span>${icon('fileText', 13)}${escapeHtml(t('common:researchGraph.overview.papers'))}</span><b>${counts.paper}</b></li>
+        <li class="rg-overview-row"><span>${icon('network', 13)}${escapeHtml(t('common:researchGraph.overview.connections'))}</span><b>${summary.totalEdges}</b></li>
+        <li class="rg-overview-row"><span>${icon('layers', 13)}${escapeHtml(t('common:researchGraph.overview.clusters'))}</span><b>${summary.clusterCount}</b></li>
+        <li class="rg-overview-row"><span>${icon('clock', 13)}${escapeHtml(t('common:researchGraph.overview.updated'))}</span><b id="rg-overview-updated">${escapeHtml(formatGraphLoadedRelativeTime(rgGraphLoadedAt))}</b></li>
       </ul>
-      <button type="button" id="rg-refresh-btn" class="rg-refresh-btn">${icon('refreshCw', 13)}<span>Refresh Graph</span></button>
+      <button type="button" id="rg-refresh-btn" class="rg-refresh-btn">${icon('refreshCw', 13)}<span>${escapeHtml(t('common:researchGraph.overview.refresh'))}</span></button>
     </div>
   `
-  const refreshBtn = $('rg-refresh-btn')
-  if (refreshBtn) refreshBtn.addEventListener('click', () => renderLibraryGraphTab())
+
+  $('rg-legend-drawer-close')?.addEventListener('click', () => setGraphLegendDrawerOpen(false, { restoreFocus: true }))
+  $('rg-refresh-btn')?.addEventListener('click', () => renderLibraryGraphTab())
+  legendEl.querySelectorAll('[data-rg-node-layer]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const type = btn.dataset.rgNodeLayer
+      if (!type) return
+      const nextVal = !(rgNodeLayerVisibility[type] !== false)
+      rgNodeLayerVisibility = { ...rgNodeLayerVisibility, [type]: nextVal }
+      if (libraryGraphCyInstance && typeof libraryGraphCyInstance._rgSetNodeLayerVisibility === 'function') {
+        libraryGraphCyInstance._rgSetNodeLayerVisibility(rgNodeLayerVisibility, { relayout: nextVal })
+      }
+      renderGraphLegend(rgLastGraphData)
+    })
+  })
 }
 
 // 그래프 탭의 DOM 뼈대(범례/툴바/캔버스 래퍼/줌 컨트롤)를 한 번만 구성한다.
@@ -9087,17 +9304,28 @@ function ensureGraphLayout() {
   typeSelect.id = 'rg-filter-type'
   typeSelect.className = 'rg-filter-select'
   typeSelect.innerHTML = `<option value="all">모든 타입</option>` +
-    Object.entries(GRAPH_NODE_TYPE_META).map(([t, m]) => `<option value="${t}">${escapeHtml(m.label)}</option>`).join('')
+    NODE_TYPE_ORDER.map(type => `<option value="${type}">${escapeHtml(getGraphNodeTypeMeta(type).label)}</option>`).join('')
 
   const tagSelect = document.createElement('select')
   tagSelect.id = 'rg-filter-tag'
   tagSelect.className = 'rg-filter-select'
   tagSelect.innerHTML = `<option value="all">모든 태그</option>`
 
+  const legendDrawerBtn = document.createElement('button')
+  legendDrawerBtn.id = 'rg-legend-drawer-btn'
+  legendDrawerBtn.type = 'button'
+  legendDrawerBtn.className = 'rg-legend-drawer-btn'
+  legendDrawerBtn.setAttribute('aria-expanded', 'false')
+  legendDrawerBtn.setAttribute('aria-controls', 'rg-legend-panel')
+  legendDrawerBtn.innerHTML = `${icon('layers', 13)}<span>${escapeHtml(t('common:researchGraph.legend.togglePanel'))}</span>`
+  legendDrawerBtn.addEventListener('click', () => setGraphLegendDrawerOpen(!rgLegendDrawerOpen))
+
   if (existingToolbarRight) {
+    toolbar.insertBefore(legendDrawerBtn, searchWrap)
     toolbar.insertBefore(typeSelect, existingToolbarRight)
     toolbar.insertBefore(tagSelect, existingToolbarRight)
   } else {
+    toolbar.insertBefore(legendDrawerBtn, searchWrap)
     toolbar.appendChild(typeSelect)
     toolbar.appendChild(tagSelect)
     toolbar.appendChild(toolbarRight)
@@ -9136,6 +9364,12 @@ function ensureGraphLayout() {
 
   // 3열 레이아웃: 범례(신규) / 캔버스 래퍼(신규, 기존 canvas를 감쌈) / 상세
   // 패널(기존 요소 재사용). library-graph-row의 flex 자식 순서만 바뀐다.
+  const legendBackdrop = document.createElement('div')
+  legendBackdrop.id = 'rg-legend-backdrop'
+  legendBackdrop.className = 'rg-legend-backdrop'
+  legendBackdrop.addEventListener('click', () => setGraphLegendDrawerOpen(false))
+  libraryGraphRow.insertBefore(legendBackdrop, libraryGraphCanvas)
+
   const legendPanel = document.createElement('div')
   legendPanel.id = 'rg-legend-panel'
   legendPanel.className = 'rg-legend-col'
@@ -9147,6 +9381,14 @@ function ensureGraphLayout() {
   libraryGraphCanvas.removeAttribute('style')
   libraryGraphCanvas.classList.add('rg-canvas')
   canvasWrap.appendChild(libraryGraphCanvas)
+
+  const inspectorToggleBtn = document.createElement('button')
+  inspectorToggleBtn.id = 'rg-inspector-toggle-btn'
+  inspectorToggleBtn.type = 'button'
+  inspectorToggleBtn.className = 'rg-inspector-toggle-btn'
+  inspectorToggleBtn.addEventListener('click', () => setGraphInspectorCollapsed(!rgInspectorCollapsed))
+  canvasWrap.appendChild(inspectorToggleBtn)
+  setGraphInspectorCollapsed(rgInspectorCollapsed)
 
   const zoomControls = document.createElement('div')
   zoomControls.className = 'rg-zoom-controls'
@@ -9160,14 +9402,65 @@ function ensureGraphLayout() {
   $('rg-zoom-in-btn').addEventListener('click', () => { if (libraryGraphCyInstance) libraryGraphCyInstance.zoom(libraryGraphCyInstance.zoom() * 1.25) })
   $('rg-zoom-out-btn').addEventListener('click', () => { if (libraryGraphCyInstance) libraryGraphCyInstance.zoom(libraryGraphCyInstance.zoom() / 1.25) })
   $('rg-zoom-fit-btn').addEventListener('click', () => { if (libraryGraphCyInstance) libraryGraphCyInstance.fit(undefined, 40) })
-  $('rg-relayout-btn').addEventListener('click', () => {
-    if (libraryGraphCyInstance) libraryGraphCyInstance.layout({ name: 'fcose', quality: 'proof', animate: true }).run()
+  $('rg-relayout-btn').addEventListener('click', async () => {
+    if (!libraryGraphCyInstance) return
+    const { runGraphLayout } = await import('./knowledgeGraph.js')
+    runGraphLayout(libraryGraphCyInstance, { quality: 'proof', animate: true, fit: true })
   })
 
   const savedWidth = libraryGraphDetailPanel.style.width
   libraryGraphDetailPanel.removeAttribute('style')
   libraryGraphDetailPanel.classList.add('rg-detail-panel')
   libraryGraphDetailPanel.style.width = savedWidth || '300px'
+
+  // 상세 패널 안의 그래프 요약 브리프 행 클릭 시 해당 노드로 포커스.
+  libraryGraphDetailPanel.addEventListener('click', (event) => {
+    const focusBtn = event.target.closest('[data-rg-focus-node]')
+    if (!focusBtn || !libraryGraphCyInstance) return
+    const nodeId = focusBtn.dataset.rgFocusNode
+    const node = libraryGraphCyInstance.getElementById(nodeId)
+    if (!node || !node.length) return
+    if (node.hasClass('kg-layer-hidden')) {
+      const nodeType = node.data('type')
+      if (nodeType) {
+        rgNodeLayerVisibility = { ...rgNodeLayerVisibility, [nodeType]: true }
+        libraryGraphCyInstance._rgSetNodeLayerVisibility?.(rgNodeLayerVisibility, { relayout: false })
+        renderGraphLegend(rgLastGraphData)
+      }
+    }
+    node.trigger('tap')
+    libraryGraphCyInstance.animate({ center: { eles: node }, zoom: Math.max(1.2, libraryGraphCyInstance.zoom()) }, { duration: 300 })
+  })
+
+  // 언어 전환 시 Research Graph 범례/브리프/히트맵 문구를 즉시 동기화한다.
+  document.addEventListener('easypaper:locale-changed', () => {
+    const drawerBtn = $('rg-legend-drawer-btn')
+    if (drawerBtn) drawerBtn.innerHTML = `${icon('layers', 13)}<span>${escapeHtml(t('common:researchGraph.legend.togglePanel'))}</span>`
+    setGraphInspectorCollapsed(rgInspectorCollapsed)
+    const typeSelectEl = $('rg-filter-type')
+    if (typeSelectEl) {
+      const cur = typeSelectEl.value
+      typeSelectEl.innerHTML = `<option value="all">모든 타입</option>` +
+        NODE_TYPE_ORDER.map(type => `<option value="${type}">${escapeHtml(getGraphNodeTypeMeta(type).label)}</option>`).join('')
+      typeSelectEl.value = cur
+    }
+    if (rgLastGraphData) {
+      renderGraphLegend(rgLastGraphData)
+      if (!rgSelectedNodeId && libraryGraphDetailPanel) {
+        libraryGraphDetailPanel.innerHTML = renderGraphDetailEmptyState(rgLastGraphData)
+      }
+    }
+    if (rgLastHeatmapData && libraryHeatmapList && !libraryHeatmapView?.classList.contains('hidden')) {
+      libraryHeatmapList.innerHTML = renderHeatmapMatrix(rgLastHeatmapData)
+    }
+  })
+
+  // 좁은 화면에서 범례 드로어가 열려 있을 때 Escape 키로 닫고 포커스를 복원한다.
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && rgLegendDrawerOpen) {
+      setGraphLegendDrawerOpen(false, { restoreFocus: true })
+    }
+  })
 
   // 상세 패널 안에서 열리는 "더보기" 드롭다운은 매 클릭마다 innerHTML로
   // 새로 그려지므로(showGraphDetailPanel), 여기서는 위임 방식으로 한 번만
@@ -9178,65 +9471,174 @@ function ensureGraphLayout() {
 }
 
 // 타입/태그 드롭다운을 조합해 cytoscape 노드의 표시 여부를 결정한다.
-// 노드/엣지 데이터 자체는 건드리지 않고 화면 표시(style('display', ...))만
-// 바꾸므로 "데이터 모델은 그대로" 제약을 지킨다. 태그는 논문 노드의
-// categories 필드에만 있으므로, 논문이 아닌 노드는 태그 필터의 영향을
-// 받지 않는다(타입 필터로만 걸러진다).
-function applyGraphFilters() {
+// 레이어 가시성(.kg-layer-hidden)과 충돌하지 않도록 별도 클래스(.kg-filter-hidden)를 사용한다.
+async function applyGraphFilters() {
   if (!libraryGraphCyInstance) return
   const typeVal = $('rg-filter-type')?.value || 'all'
   const tagVal = $('rg-filter-tag')?.value || 'all'
-  libraryGraphCyInstance.nodes().forEach(n => {
-    const data = n.data()
-    const typeOk = typeVal === 'all' || data.type === typeVal
-    const tagOk = tagVal === 'all' || data.type !== 'paper' || (data.categories || []).includes(tagVal)
-    n.style('display', (typeOk && tagOk) ? 'element' : 'none')
+
+  // 접혀 있던 레이어(note/figure 등)를 타입 드롭다운으로 직접 선택한 경우
+  // 빈 화면이 되지 않도록 해당 레이어를 자동으로 켠다.
+  let autoEnabledLayer = false
+  if (typeVal !== 'all' && rgNodeLayerVisibility[typeVal] === false) {
+    rgNodeLayerVisibility = { ...rgNodeLayerVisibility, [typeVal]: true }
+    autoEnabledLayer = true
+    if (rgLastGraphData) renderGraphLegend(rgLastGraphData)
+  }
+
+  libraryGraphCyInstance.batch(() => {
+    const hiddenPaperDocIds = new Set()
+    libraryGraphCyInstance.nodes().forEach(n => {
+      const data = n.data()
+      const typeOk = typeVal === 'all' || data.type === typeVal
+      const tagOk = tagVal === 'all' || data.type !== 'paper' || (data.categories || []).includes(tagVal)
+      if (typeOk && tagOk) {
+        n.removeClass('kg-filter-hidden')
+      } else {
+        n.addClass('kg-filter-hidden')
+        if (data.type === 'paper' && data.doc_id) hiddenPaperDocIds.add(data.doc_id)
+      }
+    })
+    // 필터로 숨겨진 논문에 딸린 focus-revealed 위성(figure/note)은 공중에 남기지 않는다.
+    if (hiddenPaperDocIds.size > 0) {
+      libraryGraphCyInstance.nodes('.kg-focus-revealed').forEach(n => {
+        if (hiddenPaperDocIds.has(n.data('doc_id'))) n.addClass('kg-filter-hidden')
+      })
+    }
   })
+
+  if (autoEnabledLayer && typeof libraryGraphCyInstance._rgSetNodeLayerVisibility === 'function') {
+    libraryGraphCyInstance._rgSetNodeLayerVisibility(rgNodeLayerVisibility, { relayout: true })
+  } else {
+    const { flushGraphStyles, updateSemanticLabels } = await import('./knowledgeGraph.js')
+    if (libraryGraphCyInstance && !libraryGraphCyInstance.destroyed()) {
+      flushGraphStyles(libraryGraphCyInstance)
+      updateSemanticLabels(libraryGraphCyInstance)
+    }
+  }
 }
 
-function renderGraphDetailEmptyState() {
+function renderGraphDetailEmptyState(graphData = rgLastGraphData) {
+  const nodes = graphData?.nodes || []
+  if (nodes.length === 0) {
+    return `
+      <div class="rg-detail-empty-state">
+        ${icon('network', 26)}
+        <p>${escapeHtml(t('common:researchGraph.brief.noHubs'))}</p>
+      </div>
+    `
+  }
+  const summary = computeGraphSummary(graphData)
+  const conceptMeta = getGraphNodeTypeMeta('concept')
+  const paperMeta = getGraphNodeTypeMeta('paper')
+
+  const hubConceptsHtml = summary.hubConcepts.length
+    ? `
+      <div class="rg-brief-section">
+        <h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.brief.hubConcepts'))}</h5>
+        <ul class="rg-brief-list">
+          ${summary.hubConcepts.map(c => `
+            <li>
+              <button type="button" class="rg-brief-row" data-rg-focus-node="${escapeHtml(c.id)}">
+                <span class="rg-shape-wrap">${nodeShapeSvg(conceptMeta.shape, conceptMeta.color, 11)}</span>
+                <span class="rg-brief-row-text">
+                  <span class="rg-brief-row-title">${escapeHtml(c.label)}</span>
+                  <span class="rg-brief-row-meta">${escapeHtml(t('common:researchGraph.brief.conceptMeta', { papers: c.paperCount, questions: c.questionCount }))}</span>
+                </span>
+              </button>
+            </li>
+          `).join('')}
+        </ul>
+      </div>
+    `
+    : ''
+
+  const hubPapersHtml = summary.hubPapers.length
+    ? `
+      <div class="rg-brief-section">
+        <h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.brief.hubPapers'))}</h5>
+        <ul class="rg-brief-list">
+          ${summary.hubPapers.map(p => `
+            <li>
+              <button type="button" class="rg-brief-row" data-rg-focus-node="${escapeHtml(p.id)}">
+                <span class="rg-shape-wrap">${nodeShapeSvg(paperMeta.shape, paperMeta.color, 11)}</span>
+                <span class="rg-brief-row-text">
+                  <span class="rg-brief-row-title">${escapeHtml(p.label)}</span>
+                  <span class="rg-brief-row-meta">${escapeHtml(t('common:researchGraph.brief.paperMeta', { degree: p.degree }))}</span>
+                </span>
+              </button>
+            </li>
+          `).join('')}
+        </ul>
+      </div>
+    `
+    : ''
+
+  const isolatedHtml = summary.isolatedPapers.length
+    ? `
+      <div class="rg-brief-section">
+        <h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.brief.isolatedPapers', { count: summary.isolatedPapers.length }))}</h5>
+        <ul class="rg-brief-list">
+          ${summary.isolatedPapers.slice(0, 4).map(p => `
+            <li>
+              <button type="button" class="rg-brief-row" data-rg-focus-node="${escapeHtml(p.id)}">
+                <span class="rg-shape-wrap">${nodeShapeSvg(paperMeta.shape, paperMeta.color, 11)}</span>
+                <span class="rg-brief-row-text">
+                  <span class="rg-brief-row-title">${escapeHtml(p.label)}</span>
+                </span>
+              </button>
+            </li>
+          `).join('')}
+        </ul>
+      </div>
+    `
+    : ''
+
   return `
-    <div class="rg-detail-empty-state">
-      ${icon('network', 26)}
-      <p>노드를 클릭하면 상세 정보가 여기에 표시됩니다.</p>
+    <div class="rg-brief">
+      <div class="rg-brief-head">
+        <h4>${escapeHtml(t('common:researchGraph.brief.title'))}</h4>
+        <p>${escapeHtml(t('common:researchGraph.brief.subtitle'))}</p>
+      </div>
+      ${hubConceptsHtml}
+      ${hubPapersHtml}
+      ${isolatedHtml}
     </div>
   `
 }
 
 function renderGraphDetailHeader(nodeData, titleOverride) {
-  const meta = GRAPH_NODE_TYPE_META[nodeData.type] || { label: '노드', color: 'var(--text-tertiary)', icon: 'fileText' }
+  const meta = getGraphNodeTypeMeta(nodeData.type)
   return `
     <div class="rg-detail-header">
       <div class="rg-detail-icon" style="color:${meta.color}">${icon(meta.icon, 16)}</div>
       <div class="rg-detail-header-text">
         <h4 class="rg-detail-title">${escapeHtml(titleOverride || nodeData.label || '')}</h4>
-        <span class="rg-detail-type-badge" style="color:${meta.color}">${escapeHtml(meta.label)}</span>
+        <span class="rg-detail-type-badge" style="color:${meta.color}">${nodeShapeSvg(meta.shape, meta.color, 10)}<span>${escapeHtml(meta.label)}</span></span>
       </div>
     </div>
   `
 }
 
-// 1촌 이웃 노드를 타입별로 집계한 "연결 관계" 요약. 실제 엣지 타입(인용/
-// 카테고리/개념 보유 등)은 knowledgeGraph.js의 tap 핸들러가 이웃 "노드"만
-// 넘겨주고 엣지 자체는 넘기지 않아 여기서는 알 수 없다 - 그 파일은 손대지
-// 않기로 했으므로, 대신 이웃 노드의 타입(논문/개념/메모/Figure)별 개수로
-// 보여준다.
 function renderGraphConnectionsSummary(neighborNodes) {
-  const counts = { paper: 0, concept: 0, note: 0, figure: 0, tag: 0 }
+  const counts = Object.fromEntries(NODE_TYPE_ORDER.map(t => [t, 0]))
   for (const n of neighborNodes || []) {
     if (counts[n.type] !== undefined) counts[n.type]++
   }
-  const rows = Object.entries(GRAPH_NODE_TYPE_META).filter(([type]) => counts[type] > 0)
+  const rows = NODE_TYPE_ORDER.filter(type => counts[type] > 0)
   if (rows.length === 0) return `<p class="rg-detail-empty">연결된 노드가 없습니다.</p>`
   return `
     <ul class="rg-connections-list">
-      ${rows.map(([type, meta]) => `
-        <li class="rg-connections-item">
-          <span class="rg-connections-dot" style="background:${meta.color}"></span>
-          <span class="rg-connections-label">${escapeHtml(meta.label)}</span>
-          <span class="rg-connections-count">${counts[type]}</span>
-        </li>
-      `).join('')}
+      ${rows.map(type => {
+        const meta = getGraphNodeTypeMeta(type)
+        return `
+          <li class="rg-connections-item">
+            <span class="rg-shape-wrap">${nodeShapeSvg(meta.shape, meta.color, 10)}</span>
+            <span class="rg-connections-label">${escapeHtml(meta.label)}</span>
+            <span class="rg-connections-count">${counts[type]}</span>
+          </li>
+        `
+      }).join('')}
     </ul>
   `
 }
@@ -9248,10 +9650,10 @@ function renderGraphRelatedNodesList(neighborNodes, emptyText = '관련 노드�
   return `
     <ul class="rg-related-list">
       ${shown.map(n => {
-        const meta = GRAPH_NODE_TYPE_META[n.type] || { label: n.type, color: 'var(--text-tertiary)' }
+        const meta = getGraphNodeTypeMeta(n.type)
         return `
           <li class="rg-related-item">
-            <span class="rg-related-dot" style="background:${meta.color}"></span>
+            <span class="rg-shape-wrap">${nodeShapeSvg(meta.shape, meta.color, 10)}</span>
             <span class="rg-related-label">${escapeHtml(n.label || '')}</span>
             <span class="rg-related-type-tag" style="color:${meta.color}">${escapeHtml(meta.label)}</span>
           </li>
@@ -9290,6 +9692,7 @@ function renderGraphMyActivityStats(docId) {
 }
 
 function stopLibraryGraphPolling() {
+  setGraphLegendDrawerOpen(false)
   if (libraryGraphPollTimeout) {
     clearTimeout(libraryGraphPollTimeout)
     libraryGraphPollTimeout = null
@@ -9321,13 +9724,31 @@ async function renderLibraryGraphTab() {
       libraryGraphCyInstance.destroy()
       libraryGraphCyInstance = null
     }
+    rgSelectedNodeId = null
     libraryGraphCanvas.innerHTML = ''
+    const enrichedData = enrichGraphElements(data, {
+      favoriteIds: getFavoriteIds(),
+    })
+    rgLastGraphData = enrichedData
+
     const { renderKnowledgeGraph } = await import('./knowledgeGraph.js')
     if (isMinimalUi() || state.currentWorkspacePage !== 'graph') return
-    libraryGraphCyInstance = renderKnowledgeGraph(libraryGraphCanvas, data, { onNodeClick: showGraphDetailPanel })
+    libraryGraphCyInstance = renderKnowledgeGraph(libraryGraphCanvas, enrichedData, {
+      onNodeClick: showGraphDetailPanel,
+      onCanvasClear: () => {
+        rgSelectedNodeId = null
+        if (libraryGraphDetailPanel) {
+          libraryGraphDetailPanel.innerHTML = renderGraphDetailEmptyState(rgLastGraphData)
+        }
+      },
+      visibleNodeTypes: rgNodeLayerVisibility,
+    })
 
     rgGraphLoadedAt = new Date()
-    renderGraphLegend(data.nodes, data.edges)
+    renderGraphLegend(enrichedData)
+    if (libraryGraphDetailPanel) {
+      libraryGraphDetailPanel.innerHTML = renderGraphDetailEmptyState(enrichedData)
+    }
 
     // Dashboard(개념 히트맵/연구 그래프 미리보기)에서 특정 노드를 보려고 넘어온
     // 경우, sessionStorage로 넘겨받은 노드 id를 실제 클릭과 동일하게 처리한다
@@ -9397,6 +9818,8 @@ function renderRelatedQuestionsList(questions) {
 // 로 이미 계산해 넘겨준 1촌 이웃 노드 목록(별도 API 조회 불필요)이다.
 function showGraphDetailPanel(nodeData, neighborNodes = []) {
   if (!libraryGraphDetailPanel) return
+  rgSelectedNodeId = nodeData?.id || null
+  if (rgInspectorCollapsed) setGraphInspectorCollapsed(false)
   if (nodeData.type === 'paper') {
     const categories = nodeData.categories || []
     libraryGraphDetailPanel.innerHTML = `
@@ -9435,6 +9858,8 @@ function showGraphDetailPanel(nodeData, neighborNodes = []) {
     $('rg-fav-paper-btn')?.addEventListener('click', () => {
       const nowFav = toggleFavoriteDoc(nodeData.doc_id)
       $('rg-fav-paper-btn')?.classList.toggle('active', nowFav)
+      const cyNode = libraryGraphCyInstance?.getElementById(nodeData.id)
+      if (cyNode && cyNode.length) cyNode.data('isFavorite', nowFav)
     })
     $('rg-open-paper-btn')?.addEventListener('click', async () => {
       try {

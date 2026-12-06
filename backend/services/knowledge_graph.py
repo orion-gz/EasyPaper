@@ -383,6 +383,7 @@ async def get_graph_data(username: str) -> dict:
             "doc_id": doc["id"],
             "categories": meta.get("categories", []),
             "paper_tags": meta.get("paper_tags"),
+            "read": bool(meta.get("read")),
         })
 
     edges = []
