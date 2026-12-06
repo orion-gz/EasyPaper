@@ -1,3 +1,4 @@
+import { renderGuideStepper } from './guideStepper.js'
 import { CURRENT_ONBOARDING_VERSION, ONBOARDING_VERSION_KEY, WORKSPACE_PURPOSE_SELECTED_KEY } from './documentModes.js'
 import { getLocale, t } from './i18n.js'
 import { desktopServerUrl, isRemoteDesktop, openSettings } from './desktopConnection.js'
@@ -239,29 +240,13 @@ export function createOnboarding({ openOverlayModal, closeOverlayModal, provider
     step = next
     purpose.classList.toggle('hidden', next !== 'purpose')
     guide.classList.toggle('hidden', next === 'purpose')
-    const stepIndex = next === 'purpose' ? 1 : ['location', 'team'].includes(next) ? 2 : ['model', 'ready'].includes(next) ? 4 : 3
+    const stepIndex = next === 'purpose' ? 0 : ['location', 'team'].includes(next) ? 1 : next === 'model' ? 3 : next === 'ready' ? 4 : 2
     const footer = modal.querySelector('.onboarding-footer')
     if (footer) footer.hidden = next === 'ready'
-    const stepper = $('onboarding-stepper')
-    if (stepper) {
-      for (const item of stepper.querySelectorAll('.onboarding-step')) {
-        const num = Number(item.dataset.step)
-        const isCompleted = num < stepIndex || (next === 'ready' && num === 4)
-        const isActive = num === stepIndex && !isCompleted
-        item.classList.toggle('is-completed', isCompleted)
-        item.classList.toggle('is-active', isActive)
-        if (isActive) item.setAttribute('aria-current', 'step')
-        else item.removeAttribute('aria-current')
-        const statusEl = item.querySelector('.onboarding-step-status')
-        if (statusEl) statusEl.textContent = isCompleted ? ' (' + t('onboarding:stepCompleted') + ')' : ''
-        const indicator = item.querySelector('.onboarding-step-indicator')
-        if (indicator) {
-          indicator.innerHTML = isCompleted
-            ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>'
-            : String(num)
-        }
-      }
-    }
+    renderGuideStepper($('onboarding-stepper'), [
+      t('onboarding:stepPurpose'), t('onboarding:stepLocation'),
+      t('onboarding:stepEngine'), t('onboarding:stepModel'),
+    ], stepIndex)
     if (next === 'purpose') {
       $('onboarding-purpose-error').textContent = ''
       purpose.querySelector('h3').focus()

@@ -10153,12 +10153,47 @@ body.light-theme .chat-drawer {
   #lab-status { margin-inline: 16px; }
 }
 
+/* Exclusive choices in settings and setup guides. */
+.segmented-control {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+.segmented-control button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  padding: .32rem .75rem;
+  font: 550 .8125rem/1.35 var(--font-body);
+  cursor: pointer;
+  transition: background-color .14s ease, color .14s ease, border-color .14s ease;
+}
+.segmented-control button:hover {
+  color: var(--text-primary);
+}
+.segmented-control button[aria-pressed=true] {
+  background: var(--bg-elevated);
+  border-color: var(--border-control);
+  color: var(--text-primary);
+  font-weight: 650;
+  box-shadow: var(--shadow-minimal);
+}
+
 /* Lab onboarding keeps optional controls out of the primary flow. */
 #tab-lab .lab-introduction { padding: 26px 28px 0; }
 .lab-introduction p { margin: 0 0 14px; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
 .lab-field-heading { display: flex; align-items: center; gap: 6px; }
 .lab-field-heading label { margin: 0; }
-.lab-help-button { display: inline-flex; align-items: center; justify-content: center; border: 1px solid currentColor; border-radius: 50%; width: 16px; height: 16px; padding: 0; background: transparent; color: var(--text-muted); font: 11px/1 var(--font-body); cursor: pointer; flex-shrink: 0; }
+.lab-help-button { display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-sm); width: 28px; height: 28px; padding: 0; background: transparent; color: var(--text-muted); font: 11px/1 var(--font-body); cursor: pointer; flex-shrink: 0; }
 .lab-help-button:hover { color: var(--text-primary); }
 .lab-help-button:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 3px; }
 .lab-field-help { position: fixed; inset: auto; box-sizing: border-box; width: max-content; max-width: min(320px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; margin: 0; padding: 12px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-elevated); box-shadow: var(--shadow-md); font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
@@ -10176,6 +10211,7 @@ body.light-theme .chat-drawer {
   --lab-control-height: 36px;
 }
 .lab-guide-dialog {
+  background: var(--bg-base);
   width: min(720px, calc(100vw - 32px));
   max-width: 720px;
   max-height: calc(100dvh - 48px);
@@ -10209,16 +10245,10 @@ body.light-theme .chat-drawer {
   overflow-y: auto;
   min-height: 0;
 }
-.lab-guide-body p,
-.lab-guide-body h3 { margin: 0; }
-.lab-guide-body h3 { font-size: 20px; font-weight: 700; line-height: 1.6; }
+.lab-guide-body p { margin: 0; }
 .lab-guide-dialog p { color: var(--text-secondary); line-height: inherit; }
-.lab-guide-body .lab-guide-progress {
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: .08em;
-}
+.lab-guide-dialog > .guide-stepper { flex-shrink: 0; padding: 14px var(--lab-inset); }
+.lab-guide-dialog .segmented-control button { min-height: var(--lab-control-height); }
 .lab-guide-demo { display: grid; gap: var(--lab-space-md); min-width: 0; }
 .lab-guide-demo > p { font-size: 12px; }
 .lab-guide-screen {
@@ -10355,8 +10385,6 @@ body.light-theme .chat-drawer {
   .lab-guide-controls > .btn { flex: 0 0 36px; }
 }
 .lab-guide-body { gap: 24px; padding: 24px var(--lab-inset); }
-.lab-guide-step-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.lab-guide-step-header .lab-guide-progress { flex-shrink: 0; }
 .lab-guide-demo { gap: 16px; }
 .lab-guide-screen > .lab-scene-canvas { min-height: 220px; padding: 12px; }
 .lab-demo-transcript { height: 220px; }
@@ -10364,8 +10392,6 @@ body.light-theme .chat-drawer {
 @media (max-width: 480px) {
   .lab-demo-grid { grid-template-columns: 1fr 1fr; gap: 4px 10px; }
   .lab-demo-grid .lab-demo-field:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
-  .lab-guide-step-header { align-items: baseline; }
-  .lab-guide-body h3 { font-size: 18px; }
 }
 .lab-guide-prerequisites p { margin-top: 12px; }
 .lab-guide-tunnel { display: block; padding: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -10373,7 +10399,6 @@ body.light-theme .chat-drawer {
 .lab-introduction { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lab-space-sm); }
 .lab-introduction > p { flex-basis: 100%; margin: 0; }
 .lab-guide-choices { display: flex; flex-wrap: wrap; gap: var(--lab-space-sm); }
-.lab-guide-choices [aria-pressed="true"] { border-color: var(--control-accent); color: var(--control-accent-text); background: var(--control-accent-soft); }
 .lab-guide-commands { display: grid; gap: var(--lab-space-sm); min-width: 0; }
 .lab-guide-parameters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--lab-space-sm); }
 .lab-guide-parameters .form-group { min-width: 0; gap: var(--lab-space-sm); }
@@ -10747,7 +10772,7 @@ body.light-theme .chat-drawer {
 .lab-guide-body > p,
 .lab-guide-demo > #lab-guide-scene-note,
 .lab-guide-commands > p { white-space: pre-line; overflow-wrap: anywhere; }
-.lab-guide-demo > #lab-guide-scene-note { padding: 16px 20px; border: 1px solid color-mix(in srgb, var(--control-accent) 34%, var(--border-strong)); border-radius: var(--radius-md); background: var(--control-accent-soft); color: var(--text-primary); font-size: 15px; font-weight: 600; line-height: 1.8; }
+.lab-guide-demo > #lab-guide-scene-note { padding-top: var(--lab-space-lg); border-top: 1px solid var(--border-strong); color: var(--text-primary); font-size: 15px; line-height: 1.75; }
 .lab-guide-commands { gap: 16px; }
 .lab-guide-parameters { gap: 16px; }
 .lab-guide-parameters .form-group { display: flex; flex-direction: column; gap: 8px; margin: 0; }

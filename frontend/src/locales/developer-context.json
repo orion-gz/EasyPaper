@@ -6558,13 +6558,22 @@
     "description": "Finish the installation guide to unlock the connection guide."
   },
   "settings:labInstallStep": {
-    "description": "1. Download and install"
+    "description": "Download and install"
   },
   "settings:labMethodStep": {
-    "description": "2. Choose a connection"
+    "description": "Choose a connection"
   },
   "settings:labAccessStep": {
-    "description": "3. Prepare access"
+    "description": "Prepare access"
+  },
+  "settings:labSshTunnelStep": {
+    "description": "Connection guide step to establish the SSH tunnel."
+  },
+  "settings:labSignInStep": {
+    "description": "Connection guide step to open EasyPaper and sign in."
+  },
+  "settings:labSceneCount": {
+    "description": "Position of the current demonstration scene within the guide step."
   },
   "settings:labInstallIntro": {
     "description": "Download the repository to your server and open the EasyPaper project folder. Select your deployment environment and run its script with sudo. Internet access is required."

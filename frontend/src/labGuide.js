@@ -1,3 +1,4 @@
+import { renderGuideStepper } from './guideStepper.js'
 import { mountLabScene } from './labGuideScenes.js'
 import { t } from './i18n.js'
 import { icon } from './icons.js'
@@ -164,7 +165,7 @@ export function initializeLabGuide() {
     help.setAttribute('popover', 'auto')
     const button = node('button')
     button.type = 'button'
-    button.textContent = '?'
+    button.innerHTML = icon('helpCircle', 16, 'aria-hidden="true"')
     button.className = 'lab-help-button'
     const label = document.querySelector(`label[for="${input.id}"]`)
       || input.closest('label')?.querySelector('.toggle-switch-label')
@@ -206,7 +207,7 @@ export function initializeLabGuide() {
   close.type = 'button'
   close.className = 'close-btn'
   close.removeAttribute('data-i18n')
-  close.textContent = '×'
+  close.innerHTML = icon('x', 16, 'aria-hidden="true"')
   close.dataset.i18nAriaLabel = 'settings:labCloseGuide'
   close.setAttribute('aria-label', t('settings:labCloseGuide'))
   close.onclick = () => dialog.close()
@@ -215,7 +216,11 @@ export function initializeLabGuide() {
   header.append(title, close)
   const body = node('div')
   body.className = 'lab-guide-body'
-  dialog.append(header, body)
+  const stepper = node('ol')
+  stepper.className = 'guide-stepper'
+  stepper.dataset.i18nAriaLabel = 'onboarding:stepperAria'
+  stepper.setAttribute('aria-label', t('onboarding:stepperAria'))
+  dialog.append(header, stepper, body)
 
   let mode = 'install'
   let deployment = 'docker'
@@ -247,11 +252,6 @@ export function initializeLabGuide() {
   let animation
   let followedElement
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-  const progress = node('p')
-  progress.className = 'lab-guide-progress'
-  progress.setAttribute('role', 'status')
-  const heading = node('h3')
-  heading.tabIndex = -1
   const description = node('p')
   const prerequisites = node('details')
   prerequisites.className = 'lab-guide-prerequisites'
@@ -285,6 +285,7 @@ export function initializeLabGuide() {
   const sceneNote = node('p')
   sceneNote.id = 'lab-guide-scene-note'
   const caption = node('p')
+  caption.setAttribute('role', 'status')
   caption.className = 'lab-guide-caption'
   const controls = node('div')
   controls.className = 'lab-guide-controls'
@@ -349,7 +350,12 @@ export function initializeLabGuide() {
     animation.update(animation.duration, true)
     screen.setAttribute('aria-label', `${scene.title}. ${scene.note}. ${canvas.textContent}`)
     elapsed = reducedMotion.matches ? animation.duration : 0
-    caption.textContent = `${frame + 1} / ${scenes[step].length}`
+    caption.textContent = t('settings:labSceneCount', { current: frame + 1, total: scenes[step].length })
+    if (mode === 'connect') {
+      const labels = scenes[step].map(scene => scene.kind === 'terminal'
+        ? t('settings:labSshTunnelStep') : t('settings:labSignInStep'))
+      renderGuideStepper(stepper, labels, frame)
+    }
     backFrame.disabled = frame === 0
     const valid = validGuideParameters(parameters, scene.parameters || [])
     nextFrame.disabled = frame === scenes[step].length - 1 || !valid
@@ -383,11 +389,9 @@ export function initializeLabGuide() {
   reference.href = 'https://github.com/orion-gz/EasyPaper/blob/main/docs/lab-mode.md'
   reference.target = '_blank'
   reference.rel = 'noopener noreferrer'
-  const stepHeader = node('div')
-  stepHeader.className = 'lab-guide-step-header'
-  stepHeader.append(heading, progress)
   const choices = node('div')
-  choices.className = 'lab-guide-choices'
+  choices.className = 'segmented-control'
+  choices.setAttribute('role', 'group')
   const commandArea = node('div')
   commandArea.className = 'lab-guide-commands'
   const parameterFields = node('div')
@@ -516,8 +520,12 @@ export function initializeLabGuide() {
       : mode === 'install' && step === 1
         ? [['ssh', t('settings:labSshChoice')], ['https', t('settings:labHttpsChoice')]] : []
     choices.hidden = !options.length
+    choices.setAttribute('aria-label', t(step === 0 ? 'settings:labDeployChoice' : 'settings:labMethodStep'))
     for (const [value, text] of options) {
-      const choice = button(null, () => {
+      const choice = node('button')
+      choice.type = 'button'
+      choice.onclick = () => {
+        if (value === (step === 0 ? deployment : method)) return
         if (step === 0) deployment = value
         else method = value
         // Changing the installation path requires reviewing it before reconnecting.
@@ -527,13 +535,14 @@ export function initializeLabGuide() {
         try { localStorage.removeItem('easypaper.labGuide.v1') } catch { /* optional persistence */ }
         refreshScenes()
         renderStep()
-      })
+        choices.querySelector('[aria-pressed="true"]').focus()
+      }
       choice.textContent = text
       choice.setAttribute('aria-pressed', String(value === (step === 0 ? deployment : method)))
       choices.append(choice)
     }
   }
-  body.append(stepHeader, description, choices, prerequisites, demo, commandArea, maintenance, reference)
+  body.append(description, choices, prerequisites, demo, commandArea, maintenance, reference)
   const footer = node('div')
   footer.className = 'lab-guide-footer'
   const previous = button('labWizardPrevious', () => { step -= 1; renderStep() })
@@ -555,8 +564,9 @@ export function initializeLabGuide() {
   const renderStep = () => {
     frame = 0
     paused = false
-    progress.textContent = `STEP ${step + 1} / ${scenes.length}`
-    heading.textContent = t(`settings:${mode === 'install' ? steps[step].title : 'labConnectionGuide'}`)
+    if (mode === 'install') {
+      renderGuideStepper(stepper, steps.map(item => t(`settings:${item.title}`)), step)
+    }
     description.textContent = t(`settings:${mode === 'install' ? steps[step].text : 'labConnectIntro'}`)
     if (mode === 'install' && step === 0) {
       renderPrerequisites()
@@ -574,7 +584,9 @@ export function initializeLabGuide() {
     if (hasScenes) renderFrame()
     else stop()
     body.scrollTop = 0
-    heading.focus()
+    const current = stepper.querySelector('[aria-current="step"]')
+    current.tabIndex = -1
+    current.focus({ preventScroll: true })
   }
   reducedMotion.addEventListener('change', () => {
     updateToggle()

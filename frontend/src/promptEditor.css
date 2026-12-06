@@ -8,37 +8,7 @@
 }
 .prompt-editor .prompt-row { display: flex; flex-wrap: wrap; gap: .4rem; margin: .55rem 0; }
 
-/* Mode switch (Simple / Advanced): segmented hairline control */
-.prompt-editor [data-role="modes"] {
-  display: inline-flex;
-  width: fit-content;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-}
-.prompt-editor [data-role="modes"] button {
-  appearance: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  padding: .32rem .75rem;
-  font: 550 .8125rem/1.35 var(--font-body);
-  cursor: pointer;
-  transition: background-color .14s ease, color .14s ease, border-color .14s ease;
-}
-.prompt-editor [data-role="modes"] button:hover {
-  color: var(--text-primary);
-}
-.prompt-editor [data-role="modes"] button[aria-pressed=true] {
-  background: var(--bg-elevated);
-  border-color: var(--border);
-  color: var(--text-primary);
-  font-weight: 650;
-  box-shadow: var(--shadow-minimal);
-}
+.prompt-editor .segmented-control { margin: .55rem 0; }
 
 /* Preset & Token chips: flat 1px hairline tags without circular + badges or gradients */
 .prompt-editor :is([data-role="presets"], [data-role="tokens"]) button {

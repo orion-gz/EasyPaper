@@ -767,28 +767,7 @@
       </div>
 
       <div class="onboarding-body">
-        <ol id="onboarding-stepper" class="onboarding-stepper" aria-label="Setup steps" data-i18n-aria-label="onboarding:stepperAria">
-          <li class="onboarding-step is-active" data-step="1" aria-current="step">
-            <span class="onboarding-step-indicator" aria-hidden="true">1</span>
-            <span class="onboarding-step-label" data-i18n="onboarding:stepPurpose">Workspace</span>
-            <span class="sr-only onboarding-step-status"></span>
-          </li>
-          <li class="onboarding-step" data-step="2">
-            <span class="onboarding-step-indicator" aria-hidden="true">2</span>
-            <span class="onboarding-step-label" data-i18n="onboarding:stepLocation">Connection</span>
-            <span class="sr-only onboarding-step-status"></span>
-          </li>
-          <li class="onboarding-step" data-step="3">
-            <span class="onboarding-step-indicator" aria-hidden="true">3</span>
-            <span class="onboarding-step-label" data-i18n="onboarding:stepEngine">Engine</span>
-            <span class="sr-only onboarding-step-status"></span>
-          </li>
-          <li class="onboarding-step" data-step="4">
-            <span class="onboarding-step-indicator" aria-hidden="true">4</span>
-            <span class="onboarding-step-label" data-i18n="onboarding:stepModel">Model</span>
-            <span class="sr-only onboarding-step-status"></span>
-          </li>
-        </ol>
+        <ol id="onboarding-stepper" class="guide-stepper" aria-label="Setup steps" data-i18n-aria-label="onboarding:stepperAria"></ol>
         <div id="onboarding-purpose" class="hidden">
           <h3 id="onboarding-purpose-heading" tabindex="-1" data-i18n="onboarding:purpose.heading">EasyPaper를 어떤 용도로 사용하시나요?</h3>
           <p class="onboarding-purpose-help" data-i18n="onboarding:purpose.help">기본 작업공간만 정하며 문서를 자동 분류하지 않습니다. 나중에 사이드바에서 언제든 변경할 수 있습니다.</p>
@@ -1575,7 +1554,7 @@
           <div class="form-group">
             <fieldset id="setting-prompt-template" class="prompt-editor" disabled>
               <legend data-i18n="settings:prompt.title">Translation prompt</legend>
-              <div data-role="modes" class="prompt-row"></div>
+              <div data-role="modes" class="segmented-control"></div>
               <section data-role="simple">
                 <p data-i18n="settings:prompt.choose">Choose translation instructions</p>
                 <div data-role="presets" class="prompt-row"></div>

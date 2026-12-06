@@ -1,0 +1,115 @@
+.guide-stepper {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.guide-step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text-subtle-readable, var(--text-secondary));
+}
+.guide-step:not(:last-child) {
+  flex: 1 1 auto;
+}
+.guide-step:last-child {
+  flex: 0 0 auto;
+}
+.guide-step:not(:last-child)::after {
+  content: '';
+  flex: 1 1 10px;
+  min-width: 8px;
+  height: 1px;
+  background: var(--border-control, var(--border-strong));
+  transition: background-color 0.16s ease;
+}
+.guide-step.is-completed:not(:last-child)::after {
+  background: var(--control-accent-border, var(--control-accent));
+}
+.guide-step-indicator {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--border-control, var(--border-strong));
+  background: var(--bg-elevated);
+  color: var(--text-subtle-readable, var(--text-secondary));
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.guide-step.is-active .guide-step-indicator {
+  border-width: 1.5px;
+  border-color: var(--control-accent-border, var(--control-accent));
+  background: color-mix(in srgb, var(--control-accent) 14%, var(--bg-panel));
+  color: var(--text-primary);
+}
+.guide-step.is-completed .guide-step-indicator {
+  border-color: var(--control-accent-border, var(--control-accent));
+  background: var(--control-accent);
+  color: var(--on-accent, #ffffff);
+}
+.guide-step-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  flex-shrink: 0;
+  word-break: keep-all;
+}
+.guide-step.is-active .guide-step-label {
+  color: var(--text-primary);
+  font-weight: 650;
+}
+.guide-step.is-completed .guide-step-label {
+  color: var(--text-primary);
+}
+
+@media (max-width: 480px) {
+  .guide-stepper {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    align-items: start;
+    gap: 6px;
+  }
+  .guide-step {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  .guide-step:not(:last-child)::after {
+    position: absolute;
+    top: 11px;
+    left: 26px;
+    right: -2px;
+    flex: none;
+    min-width: 0;
+  }
+  .guide-step-label {
+    font-size: 10.5px;
+    line-height: 1.25;
+    max-width: 100%;
+    white-space: normal;
+    flex-shrink: 1;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-step::after,
+  .guide-step-indicator {
+    transition: none;
+  }
+}
