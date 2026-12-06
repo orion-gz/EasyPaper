@@ -58,7 +58,7 @@ import { parseStructuredVocabulary, renderStructuredVocabulary } from "./vocabul
 import { defaultDocumentType, loadDocumentTypeOptions, saveDocumentTypeOptions, CURRENT_ONBOARDING_VERSION, ONBOARDING_VERSION_KEY } from "./documentModes.js"
 import DOMPurify from 'dompurify'
 import { mountArticleViewer } from './articleViewer.js'
-import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, streamChatAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, getChatHistoryAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, streamCompareChatAPI, getCompareChatHistoryAPI, getFullChangelogAPI, getChatSessionsAPI, getCompareChatSessionsAPI, getSuggestedQuestionsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
+import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, streamChatAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, getChatHistoryAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, streamCompareChatAPI, getCompareChatHistoryAPI, getFullChangelogAPI, getChatSessionsAPI, getCompareChatSessionsAPI, getSuggestedQuestionsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
 import { sourceMappingRects, refreshTextLayerGeometry, loadPDF, renderScrollView, scrollToPage, reRenderAll, clearPdfTextRecoveryCache, getScale, getTotalPages, getPDFOutline, getPDFPageDimensions, renderFigureCrop } from './pdfViewer.js'
 import { getPageCacheStats, clearAllPageCaches } from './pdfPageCache.js'
 import { invalidateLibraryGetCache, fetchLibrary, fetchLibraryDoc, fetchLibraryFolders, createLibraryFolder, updateLibraryFolder, deleteLibraryFolder, moveLibraryDocuments, deleteLibraryDoc, fetchLibraryTranslation, fetchLibraryDocImages, resolveFigureReference, updateLibraryDocMetadata, updateLibraryDocTitle, updateLibraryTranslation, fetchLibraryTrash, restoreLibraryDoc, emptyLibraryTrash, deleteLibraryDocPermanently, searchLibrary, exportAnnotatedPdf, fetchLibraryReferences, resolveLibraryReference, fetchPrimer, regeneratePrimer, fetchLibraryBibliography, fetchLibraryGraph, fetchGraphNodeQuestions, searchGraphNodes, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibraryHeatmapMatrix, sendReadingHeartbeat, fetchPaperTagOntology, updatePaperTags, reclassifyPaperTags } from './library.js'
@@ -5648,6 +5648,8 @@ const systemUpdateStatus = $('system-update-status')
 const systemUpdateChangelogBox = $('system-update-changelog-box')
 const systemUpdateVersionLine = $('system-update-version-line')
 const systemUpdateChangelogList = $('system-update-changelog')
+const systemUpdateDevComment = $('system-update-dev-comment')
+const systemUpdateDevCommentText = $('system-update-dev-comment-text')
 
 let pendingSystemUpdateAvailable = false
 
@@ -5655,6 +5657,7 @@ function resetSystemUpdateCheckState() {
   pendingSystemUpdateAvailable = false
   if (systemUpdateRunBtn) systemUpdateRunBtn.disabled = true
   if (systemUpdateChangelogBox) systemUpdateChangelogBox.classList.add('hidden')
+  renderUpdateDeveloperComment(systemUpdateDevComment, systemUpdateDevCommentText, '')
 }
 
 // 이 섹션의 "업데이트 확인/실행"은 git pull + npm build + systemctl(또는 자체
@@ -5684,6 +5687,8 @@ const tauriUpdateStatus = $('tauri-update-status')
 const tauriUpdateNotesBox = $('tauri-update-notes-box')
 const tauriUpdateVersionLine = $('tauri-update-version-line')
 const tauriUpdateNotes = $('tauri-update-notes')
+const tauriUpdateDevComment = $('tauri-update-dev-comment')
+const tauriUpdateDevCommentText = $('tauri-update-dev-comment-text')
 installReleaseNotesLinks(tauriUpdateNotes, openExternalUrl)
 const settingTauriUpdateCheckInterval = $('setting-tauri-update-check-interval')
 
@@ -5760,6 +5765,7 @@ function resetTauriUpdateState() {
     tauriUpdateInstallBtn.classList.add('hidden')
   }
   if (tauriUpdateNotesBox) tauriUpdateNotesBox.classList.add('hidden')
+  renderUpdateDeveloperComment(tauriUpdateDevComment, tauriUpdateDevCommentText, '')
 }
 
 async function checkTauriUpdate({ silent = false } = {}) {
@@ -5780,6 +5786,7 @@ async function checkTauriUpdate({ silent = false } = {}) {
     const update = await check()
     if (update) {
       pendingTauriUpdate = update
+      const developerComment = await fetchUpdateDeveloperCommentSafe()
       if (tauriUpdateVersionLine) {
         tauriUpdateVersionLine.textContent = `v${update.currentVersion} → v${update.version}`
       }
@@ -5787,6 +5794,7 @@ async function checkTauriUpdate({ silent = false } = {}) {
         renderReleaseNotes(tauriUpdateNotes, update.body)
       }
       if (tauriUpdateNotesBox) tauriUpdateNotesBox.classList.remove('hidden')
+      renderUpdateDeveloperComment(tauriUpdateDevComment, tauriUpdateDevCommentText, developerComment)
       if (tauriUpdateInstallBtn) {
         tauriUpdateInstallBtn.disabled = false
         tauriUpdateInstallBtn.classList.remove('hidden')
@@ -5800,7 +5808,7 @@ async function checkTauriUpdate({ silent = false } = {}) {
       // 그 자리에 보이므로 팝업까지 겹쳐 띄우지 않는다.
       if (silent && update.version !== lastNotifiedTauriUpdateVersion) {
         lastNotifiedTauriUpdateVersion = update.version
-        showTauriUpdateAvailableModal(update)
+        showTauriUpdateAvailableModal(update, developerComment)
       }
     } else if (tauriUpdateStatus) {
       tauriUpdateStatus.style.color = 'var(--text-secondary)'
@@ -5893,7 +5901,7 @@ async function installTauriUpdate() {
 // 들어가지 않아도 알 수 있도록 "업데이트 발견" 팝업(update-available-modal)을
 // 띄운다. 이 팝업은 원래 웹(git 기반) 배포판 전용이었는데, "지금 업데이트"
 // 버튼 핸들러를 데스크탑 분기로 나눠 재사용한다.
-function showTauriUpdateAvailableModal(update) {
+function showTauriUpdateAvailableModal(update, developerComment = '') {
   if (!updateAvailableModal) return
   pendingTauriUpdate = update
   if (updateAvailableVersionLine) {
@@ -5904,6 +5912,7 @@ function showTauriUpdateAvailableModal(update) {
     renderReleaseNotes(notes, update.body)
     updateAvailableChangelog.replaceChildren(notes)
   }
+  renderUpdateDeveloperComment(updateAvailableDevComment, updateAvailableDevCommentText, developerComment)
   if (updateAvailableProgressArea) updateAvailableProgressArea.classList.add('hidden')
   if (updateAvailableActions) updateAvailableActions.style.display = 'flex'
   if (updateAvailableNowBtn) updateAvailableNowBtn.disabled = false
@@ -5926,7 +5935,7 @@ if (systemUpdateCheckBtn && !isTauriDesktop) {
     if (systemUpdateStatus) { systemUpdateStatus.style.color = 'var(--text-secondary)'; systemUpdateStatus.textContent = '' }
 
     try {
-      const result = await checkForUpdateAPI()
+      const result = await checkForUpdateAPI(getLocale())
       if (currentVersionLabel && result.current_version) {
         currentVersionLabel.textContent = `현재 버전: ${formatVersionLabel(result.current_version, result.current_version_date)}`
       }
@@ -5940,6 +5949,7 @@ if (systemUpdateCheckBtn && !isTauriDesktop) {
         }
         renderChangelogList(systemUpdateChangelogList, result.changelog)
         if (systemUpdateChangelogBox) systemUpdateChangelogBox.classList.remove('hidden')
+        renderUpdateDeveloperComment(systemUpdateDevComment, systemUpdateDevCommentText, result.developer_comment)
         if (systemUpdateRunBtn) systemUpdateRunBtn.disabled = false
         systemUpdateStatus.style.color = '#10b981'
         systemUpdateStatus.textContent = '새 업데이트가 있습니다.'
@@ -6013,6 +6023,8 @@ const updateAvailableModal = $('update-available-modal')
 const updateAvailableCloseBtn = $('update-available-close-btn')
 const updateAvailableVersionLine = $('update-available-version-line')
 const updateAvailableChangelog = $('update-available-changelog')
+const updateAvailableDevComment = $('update-available-dev-comment')
+const updateAvailableDevCommentText = $('update-available-dev-comment-text')
 installReleaseNotesLinks(updateAvailableChangelog, openExternalUrl)
 const updateAvailableProgressArea = $('update-available-progress-area')
 const updateAvailableStatus = $('update-available-status')
@@ -6024,6 +6036,8 @@ const updateCompleteModal = $('update-complete-modal')
 const updateCompleteCloseBtn = $('update-complete-close-btn')
 const updateCompleteVersionLine = $('update-complete-version-line')
 const updateCompleteChangelog = $('update-complete-changelog')
+const updateCompleteDevComment = $('update-complete-dev-comment')
+const updateCompleteDevCommentText = $('update-complete-dev-comment-text')
 const updateCompleteConfirmBtn = $('update-complete-confirm-btn')
 
 const fullChangelogModal   = $('full-changelog-modal')
@@ -6087,6 +6101,27 @@ const UPDATE_CHECK_INTERVAL_MS = {
 function formatVersionLabel(sha, date) {
   if (!sha) return ''
   return date ? `${date} · ${sha}` : sha
+}
+
+function renderUpdateDeveloperComment(boxEl, textEl, comment) {
+  if (!boxEl || !textEl) return
+  const normalized = typeof comment === 'string' ? comment.trim() : ''
+  if (!normalized) {
+    textEl.textContent = ''
+    boxEl.classList.add('hidden')
+    return
+  }
+  textEl.textContent = normalized
+  boxEl.classList.remove('hidden')
+}
+
+async function fetchUpdateDeveloperCommentSafe() {
+  try {
+    const res = await getUpdateDeveloperCommentAPI(getLocale())
+    return typeof res?.comment === 'string' ? res.comment.trim() : ''
+  } catch (_) {
+    return ''
+  }
 }
 
 function renderChangelogList(ulEl, changelog) {
@@ -6238,7 +6273,7 @@ async function maybeAutoCheckForUpdate() {
     const dueNow = !lastCheckedAt || (Date.now() - lastCheckedAt) >= intervalMs
     if (!dueNow) return
 
-    const result = await checkForUpdateAPI()
+    const result = await checkForUpdateAPI(getLocale())
     if (currentVersionLabel && result.current_version) {
       currentVersionLabel.textContent = `현재 버전: ${formatVersionLabel(result.current_version, result.current_version_date)}`
     }
@@ -6248,6 +6283,7 @@ async function maybeAutoCheckForUpdate() {
       updateAvailableVersionLine.textContent = `${formatVersionLabel(result.current_version, result.current_version_date)} → ${formatVersionLabel(result.latest_version, result.latest_version_date)}`
     }
     renderChangelogList(updateAvailableChangelog, result.changelog)
+    renderUpdateDeveloperComment(updateAvailableDevComment, updateAvailableDevCommentText, result.developer_comment)
     if (updateAvailableProgressArea) updateAvailableProgressArea.classList.add('hidden')
     if (updateAvailableActions) updateAvailableActions.style.display = 'flex'
     if (updateAvailableNowBtn) updateAvailableNowBtn.disabled = false
@@ -6263,7 +6299,7 @@ async function maybeAutoCheckForUpdate() {
 // 반환해, 호출부가 "새 업데이트 확인" 팝업과 동시에 겹쳐 뜨지 않게 조율한다.
 async function checkPostUpdateNoticeOnce() {
   try {
-    const notice = await getPostUpdateNoticeAPI()
+    const notice = await getPostUpdateNoticeAPI(getLocale())
     if (currentVersionLabel && notice.version) {
       currentVersionLabel.textContent = `현재 버전: ${formatVersionLabel(notice.version, notice.version_date)}`
     }
@@ -6273,6 +6309,7 @@ async function checkPostUpdateNoticeOnce() {
       updateCompleteVersionLine.textContent = `버전 ${formatVersionLabel(notice.version, notice.version_date)}로 업데이트되었습니다.`
     }
     renderChangelogList(updateCompleteChangelog, notice.changelog)
+    renderUpdateDeveloperComment(updateCompleteDevComment, updateCompleteDevCommentText, notice.developer_comment)
     if (updateCompleteModal) openOverlayModal(updateCompleteModal)
     return true
   } catch (err) {

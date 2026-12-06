@@ -50,6 +50,7 @@
   "login.usernamePlaceholder": "Enter username",
   "login.remember": "Keep me signed in on this device",
   "upload.inProgress": "Uploading files…",
+  "update.developerComment": "Developer note",
   "legacy.ui.0001": "- * * Terminology * *: interpretation",
   "legacy.ui.0002": "- When translating, ensure that the mother is consistently translated (~ I do, ~).",
   "legacy.ui.0003": "— Concept Connections · Recommendations · Heatmaps · Dashboards",

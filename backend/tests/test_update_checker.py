@@ -16,8 +16,18 @@ from services.update_checker import (
     get_post_update_notice,
     _get_changelog,
     get_repository_changelog_markdown,
+    parse_developer_comment,
+    fetch_developer_comment,
     VALID_INTERVALS,
 )
+
+
+@pytest.fixture(autouse=True)
+def _disable_live_developer_comment_fetch(monkeypatch):
+    """단위 테스트가 외부 GitHub Gist 네트워크에 의존하지 않도록 기본 URL을 비워둔다."""
+    import services.update_checker as uc
+
+    monkeypatch.setattr(uc, "get_developer_comment_url", lambda: "")
 
 
 @pytest.mark.asyncio
@@ -246,3 +256,128 @@ async def test_check_for_update_detects_stale_frontend_build_commit(tmp_path, mo
 
 async def _async_return(value):
     return value
+
+
+def test_parse_developer_comment_handles_plain_text_and_json():
+    assert parse_developer_comment("") == ""
+    assert parse_developer_comment("   \n\t  ") == ""
+    assert parse_developer_comment("  이번 업데이트는   빠릅니다!\n즐겁게 사용하세요. ") == "이번 업데이트는 빠릅니다! 즐겁게 사용하세요."
+
+    json_i18n = '{"ko": "한국어 코멘트", "en": "English comment"}'
+    assert parse_developer_comment(json_i18n, locale="ko-KR") == "한국어 코멘트"
+    assert parse_developer_comment(json_i18n, locale="en") == "English comment"
+    assert parse_developer_comment(json_i18n, locale="ja") == "English comment"
+
+    assert parse_developer_comment('{"enabled": false, "ko": "숨김"}', locale="ko") == ""
+    assert parse_developer_comment('{"comment": "한줄 공지"}') == "한줄 공지"
+    assert parse_developer_comment('{"comment": {"ko": "중첩 한국어", "en": "Nested EN"}}', locale="ko") == "중첩 한국어"
+    assert parse_developer_comment('{"updated_at": "2026-12-06"}', locale="ko") == ""
+    assert parse_developer_comment("{not valid json}") == "{not valid json}"
+
+    long_text = "a" * 400
+    parsed_long = parse_developer_comment(long_text)
+    assert len(parsed_long) == 280
+    assert parsed_long.endswith("…")
+
+
+@pytest.mark.asyncio
+async def test_fetch_developer_comment_returns_empty_when_unconfigured(monkeypatch):
+    import services.update_checker as uc
+
+    monkeypatch.setattr(uc, "get_developer_comment_url", lambda: "")
+    assert await fetch_developer_comment(locale="ko") == ""
+
+
+@pytest.mark.asyncio
+async def test_fetch_developer_comment_handles_gist_responses_and_errors(monkeypatch):
+    import services.update_checker as uc
+
+    monkeypatch.setattr(
+        uc,
+        "get_developer_comment_url",
+        lambda: "https://gist.githubusercontent.com/orion-gz/abc/raw/comment.txt",
+    )
+
+    class FakeResponse:
+        def __init__(self, status_code=200, text="", content_type="text/plain; charset=utf-8"):
+            self.status_code = status_code
+            self.text = text
+            self.content = text.encode("utf-8")
+            self.headers = {"content-type": content_type}
+
+    next_response = FakeResponse(200, '{"ko": "Gist 코멘트", "en": "Gist note"}')
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url):
+            if isinstance(next_response, Exception):
+                raise next_response
+            return next_response
+
+    monkeypatch.setattr(uc.httpx, "AsyncClient", FakeAsyncClient)
+
+    assert await fetch_developer_comment(locale="ko") == "Gist 코멘트"
+    assert await fetch_developer_comment(locale="en") == "Gist note"
+
+    # HTML 에러 페이지는 코멘트로 오인하지 않고 빈 문자열로 무시한다
+    next_response = FakeResponse(200, "<html>Not Found</html>", content_type="text/html")
+    assert await fetch_developer_comment(locale="ko") == ""
+
+    # 404 / 네트워크 오류도 예외 없이 빈 문자열 반환
+    next_response = FakeResponse(404, "Not Found")
+    assert await fetch_developer_comment(locale="ko") == ""
+
+    next_response = RuntimeError("network down")
+    assert await fetch_developer_comment(locale="ko") == ""
+
+
+@pytest.mark.asyncio
+async def test_check_for_update_includes_developer_comment_only_when_update_available(monkeypatch):
+    import services.update_checker as uc
+
+    called = []
+
+    async def fake_fetch_comment(locale=None, timeout=3.0):
+        called.append(locale)
+        return "개발자 한마디 테스트"
+
+    async def fake_run_git(*args, timeout=30.0):
+        if args[0] == "fetch":
+            return 0, "", ""
+        if args == ("rev-parse", "--short", "origin/main"):
+            return 0, "def5678", ""
+        if args[0] == "log" and args[1] == "-1":
+            return 0, "2026-07-21", ""
+        if args[0] == "log" and "--no-merges" in args:
+            return 0, "aaa1111|feat: update", ""
+        return 0, "", ""
+
+    monkeypatch.setattr(uc, "_run_git", fake_run_git)
+    monkeypatch.setattr(uc, "db_set_meta", lambda k, v: None)
+    monkeypatch.setattr(uc, "fetch_developer_comment", fake_fetch_comment)
+
+    result = await check_for_update(locale="ko")
+    assert result["update_available"] is True
+    assert result["developer_comment"] == "개발자 한마디 테스트"
+    assert called == ["ko"]
+
+
+def test_update_developer_comment_endpoint(test_client, monkeypatch):
+    import services.update_checker as uc
+
+    monkeypatch.setattr(
+        uc,
+        "fetch_developer_comment",
+        lambda locale=None: _async_return(f"hello-{locale or 'default'}"),
+    )
+    res = test_client.get("/api/settings/update-developer-comment?locale=ko")
+    assert res.status_code == 200
+    assert res.json() == {"comment": "hello-ko"}

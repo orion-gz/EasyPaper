@@ -1,4 +1,7 @@
 {
+  "common:update.developerComment": {
+    "description": "Label shown next to the optional one-line developer comment below the changelog in update dialogs and settings update panels."
+  },
   "viewer:sourceLocation.missing": {
     "description": "Message shown when a quoted passage cannot be located. Includes the page number and the quote for manual comparison."
   },
