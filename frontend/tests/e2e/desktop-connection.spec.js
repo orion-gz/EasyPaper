@@ -21,7 +21,9 @@ async function desktop(page, initial = {}, { onboardingVersion = 1 } = {}) {
     if (route.request().method() === 'PUT') {
       const body = route.request().postDataJSON()
       saves.push(body)
-      Object.assign(state, body, { onboarded: true })
+      // Saving the policy preserves the backend's account-bound offline state.
+      const sync = { ...state.sync, ...body.sync }
+      Object.assign(state, body, { sync, onboarded: true })
     }
     const remote = new URL(route.request().url()).origin === remoteOrigin
     await route.fulfill({ json: {
