@@ -952,10 +952,11 @@ export async function setUpdateCheckConfigAPI(interval) {
 }
 
 /**
- * 원격 저장소를 확인해 새 버전이 있는지 조회합니다 (변경 로그 포함).
+ * 원격 저장소를 확인해 새 버전이 있는지 조회합니다 (변경 로그 및 개발자 코멘트 포함).
  */
-export async function checkForUpdateAPI() {
-  const res = await fetch(`${API_BASE}/settings/update-check`, { cache: 'no-store' })
+export async function checkForUpdateAPI(locale = '') {
+  const headers = locale ? { 'Accept-Language': locale } : undefined
+  const res = await fetch(`${API_BASE}/settings/update-check`, { cache: 'no-store', headers })
   if (!res.ok) throw await apiError(res)
   return res.json()
 }
@@ -963,8 +964,19 @@ export async function checkForUpdateAPI() {
 /**
  * 방금 업데이트가 적용되어 재시작된 직후라면(1회 한정) 안내 정보를 조회합니다.
  */
-export async function getPostUpdateNoticeAPI() {
-  const res = await fetch(`${API_BASE}/settings/post-update-notice`, { cache: 'no-store' })
+export async function getPostUpdateNoticeAPI(locale = '') {
+  const headers = locale ? { 'Accept-Language': locale } : undefined
+  const res = await fetch(`${API_BASE}/settings/post-update-notice`, { cache: 'no-store', headers })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
+}
+
+/**
+ * 업데이트 다이얼로그 하단에 표시할 원격 한줄 개발자 코멘트를 조회합니다.
+ */
+export async function getUpdateDeveloperCommentAPI(locale = '') {
+  const headers = locale ? { 'Accept-Language': locale } : undefined
+  const res = await fetch(`${API_BASE}/settings/update-developer-comment`, { cache: 'no-store', headers })
   if (!res.ok) throw await apiError(res)
   return res.json()
 }
