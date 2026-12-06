@@ -2,6 +2,26 @@
 
 EasyPaper의 변경 이력입니다. 데스크톱 릴리스는 버전별로, 이전 변경 사항은 병합된 날짜별로 정리합니다.
 
+## 1.6.9 - 2026-12-06
+
+### 한국어 (1.6.8 → 1.6.9)
+
+- PDF 열기 및 스크롤 시 현재 보이는 페이지 렌더링을 우선 처리하고, 비트맵 페인팅 전에 페이지 시트를 먼저 표시하며 캐시 조회 지연 제한과 미리보기 유지로 반응성을 개선
+- 가시 영역의 읽기 도구를 필요 시점에 생성하고 스크롤·제스처 중 번역 DOM과 텍스트 레이아웃 작업을 지연 처리하며, 텍스트 레이아웃 갱신 중에도 메모 편집기를 유지
+- HTML 문서에서 원문을 먼저 표시하고 현재 보이는 영역의 번역을 지연 로딩·자동 갱신하도록 개선
+- 문서 업로드 직후 데스크톱 동기화를 자동으로 재시도하고 완료 문구를 수정
+- 랩 모드 가이드 전반에 온보딩 단계 바와 공통 선택기를 적용
+- Antigravity, Claude Code, Codex CLI 제공자의 모델 목록을 최신화
+
+### English (1.6.8 → 1.6.9)
+
+- Prioritize visible PDF page rendering, display page sheets before bitmap painting, bound bitmap cache lookup latency, and preserve previews across detail updates for smoother opening and scrolling.
+- Mount reading tools on demand, defer translation DOM and text-layout work during scroll and gestures, and keep active memo editors intact through text layout updates.
+- Display original HTML article content first while loading and refreshing visible translations progressively.
+- Retry desktop sync automatically after document uploads and fix sync completion messages.
+- Apply the shared onboarding step bar and option selectors across Lab Mode setup guide flows.
+- Refresh the Antigravity, Claude Code, and Codex CLI provider model catalogs.
+
 ## 1.6.8 - 2026-11-29
 
 ### 한국어 (1.6.7 → 1.6.8)
