@@ -31,6 +31,26 @@ test('저장된 HTML 원문과 번역, 목차, 검색, 원본 폴백을 표시�
   await activeReader(page).locator('[data-tab="original"]').click(); await expect(activeReader(page).locator('.article-original-site')).toContainText('브라우저에서 원본을 열어주세요')
 })
 
+test('번역 요청이 끝나기 전에 저장한 HTML 원문을 읽을 수 있다', async ({ page }) => {
+  await mockBaseRoutes(page, { documents: [doc], workspaceSettings: { preferred_workspace_mode: 'general' } })
+  await page.route('**/api/library/web-1/article', route => route.fulfill({ json: manifest }))
+  let releaseTranslation
+  const gate = new Promise(resolve => { releaseTranslation = resolve })
+  await page.route('**/api/jobs/web-1/page/**', async route => {
+    await gate
+    await route.fulfill({ json: { translation: 'Ready to read' } }).catch(() => {})
+  })
+  try {
+    await gotoApp(page)
+    await page.evaluate(() => { location.hash = '#viewer?id=web-1' })
+    const reader = activeReader(page)
+    await expect(reader.locator('.article-original').first()).toBeVisible()
+    await expect(reader.locator('.article-original').first()).toContainText('Unique searchable source text')
+    releaseTranslation()
+    await expect(reader.locator('.article-translation').first()).toContainText('Ready to read')
+  } finally { releaseTranslation() }
+})
+
 test('HTML 선택 하이라이트를 section anchor로 저장하고 다시 열 때 복원한다', async ({ page }) => {
   await openArticle(page)
   const paragraph = activeReader(page).locator('[data-block-id="block-1"]')

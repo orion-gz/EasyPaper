@@ -380,8 +380,8 @@ export function streamPageInsightAPI(sessionId, pageNum, kind, targetLang, sourc
 /**
  * 백그라운드 번역 잡 상태를 조회합니다.
  */
-export async function getJobStatus(sessionId) {
-  const res = await fetch(`${API_BASE}/jobs/${sessionId}/status`, { cache: 'no-store' })
+export async function getJobStatus(sessionId, signal) {
+  const res = await fetch(`${API_BASE}/jobs/${sessionId}/status`, { cache: 'no-store', signal })
   if (!res.ok) return null
   return res.json()
 }
@@ -389,10 +389,10 @@ export async function getJobStatus(sessionId) {
 /**
  * 특정 페이지의 번역 결과를 조회합니다 (MD 기반).
  */
-export async function getPageTranslation(sessionId, pageNum, options) {
+export async function getPageTranslation(sessionId, pageNum, options, signal) {
   const { targetLang, sourceLang = "auto", style, ignoreMath, ignoreTable, ignoreRefs } = options
   const query = `?target_lang=${encodeURIComponent(targetLang)}&source_lang=${encodeURIComponent(sourceLang)}&style=${style}&ignore_math=${ignoreMath}&ignore_table=${ignoreTable}&ignore_refs=${ignoreRefs}`
-  const res = await fetch(`${API_BASE}/jobs/${sessionId}/page/${pageNum}${query}`, { cache: 'no-store' })
+  const res = await fetch(`${API_BASE}/jobs/${sessionId}/page/${pageNum}${query}`, { cache: 'no-store', signal })
   if (!res.ok) return null
   return res.json()
 }
