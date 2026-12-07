@@ -166,6 +166,8 @@ export function computePaperLayout({
   color = 'blue',
   pageNumbers = null,
   allowLargeStack = false,
+  stackWidth = DEFAULT_STACK_WIDTH,
+  pageWidth = DEFAULT_PAGE_WIDTH,
 }) {
   const mode = LAYOUT_MODES.includes(layoutMode) ? layoutMode : 'grid'
   const count = Math.max(1, Math.floor(Number(totalPages) || 1))
@@ -194,7 +196,7 @@ export function computePaperLayout({
       chunks.push(orderedPages.slice(i, i + n))
     }
     let cursorX = startX
-    const stackW = DEFAULT_STACK_WIDTH
+    const stackW = Math.max(220, Math.round(Number(stackWidth) || DEFAULT_STACK_WIDTH))
     chunks.forEach((chunk, chunkIdx) => {
       const size = pageSizeForDimension(getDim(chunk[0]), stackW)
       items.push({
@@ -217,9 +219,10 @@ export function computePaperLayout({
     })
   } else if (mode === 'horizontal') {
     let cursorX = startX
+    const cardW = Math.max(200, Math.round(Number(pageWidth) || DEFAULT_PAGE_WIDTH))
     for (const pageNum of orderedPages) {
       const existing = existingPageItemsByNum?.get(pageNum)
-      const size = existing ? { w: existing.w, h: existing.h } : pageSizeForDimension(getDim(pageNum))
+      const size = existing ? { w: existing.w, h: existing.h } : pageSizeForDimension(getDim(pageNum), cardW)
       items.push({
         ...(existing || {}),
         id: existing?.id || createId('pg'),
@@ -316,6 +319,9 @@ export function addPaperToState(state, doc, options = {}) {
   const color = options.color || GROUP_COLOR_CYCLE[existingGroupCount % GROUP_COLOR_CYCLE.length]
   const totalPages = Math.max(1, Number(doc.total_pages || doc.totalPages || 1))
   const title = doc.metadata?.title || doc.title || doc.filename || doc.id
+  const collapsed = Boolean(options.collapsed)
+  const layoutMode = collapsed ? 'stack' : (options.layoutMode || 'grid')
+  const allowLargeStack = collapsed || Boolean(options.allowLargeStack)
   const { group, items } = computePaperLayout({
     docId: doc.id,
     title,
@@ -323,14 +329,25 @@ export function addPaperToState(state, doc, options = {}) {
     totalPages,
     originX: options.originX ?? 0,
     originY: options.originY ?? 0,
-    layoutMode: options.layoutMode || 'grid',
+    layoutMode,
     countN: options.countN ?? DEFAULT_GROUP_COUNT_N,
     pageGap: options.pageGap ?? PAGE_GAP,
     pageDimensions: options.pageDimensions || null,
     startZ: nextZIndex(state),
     color,
     pageNumbers: options.pageNumbers || null,
+    allowLargeStack,
+    stackWidth: options.stackWidth ?? DEFAULT_STACK_WIDTH,
+    pageWidth: options.pageWidth ?? DEFAULT_PAGE_WIDTH,
   })
+  if (collapsed) {
+    group.collapsed = true
+    group.preCollapseLayoutMode = options.preCollapseLayoutMode || 'grid'
+    group.preCollapseCountN = clampGroupCountN(options.preCollapseCountN ?? DEFAULT_GROUP_COUNT_N)
+  }
+  if (Array.isArray(options.pageNumbers) && options.pageNumbers.length > 0 && options.pageNumbers.length < totalPages) {
+    group.visiblePages = [...new Set(options.pageNumbers.filter(p => Number.isInteger(p) && p >= 1 && p <= totalPages))].sort((a, b) => a - b)
+  }
   state.groups[group.id] = group
   for (const item of items) {
     state.items[item.id] = item
@@ -1126,12 +1143,13 @@ export function searchBoard(state, rawQuery) {
     }
   }
   for (const conn of Object.values(state.connectors || {})) {
-    if ((conn.label || '').toLowerCase().includes(q)) {
+    const connHay = `${conn.label || ''} ${conn.description || ''}`.toLowerCase()
+    if (connHay.includes(q)) {
       const geom = buildConnectorGeometry(state, conn)
       matches.push({
         kind: 'connector',
         id: conn.id,
-        label: conn.label,
+        label: conn.label || conn.description || conn.relationType || 'Connector',
         bounds: geom ? { x: geom.labelX - 100, y: geom.labelY - 50, w: 200, h: 100 } : null,
       })
     }

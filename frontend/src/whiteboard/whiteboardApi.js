@@ -129,3 +129,66 @@ export async function fetchDocAnnotationsAPI(docId) {
   if (!res.ok) return { data: {} }
   return res.json()
 }
+
+export async function fetchAutoBuildCandidatesAPI(payload = {}) {
+  const res = await fetch(`${API_BASE}/whiteboards/ai-auto-build/candidates`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!res.ok) throw await parseError(res, 'Failed to analyze candidate papers')
+  return res.json()
+}
+
+export async function streamAutoBuildWhiteboardAPI(
+  payload,
+  { onStage, onCommand, onWarning, onDone, signal } = {},
+) {
+  const res = await fetch(`${API_BASE}/whiteboards/ai-auto-build`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  })
+  if (!res.ok) throw await parseError(res, 'Failed to auto-build whiteboard')
+  if (!res.body) return null
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let doneSummary = null
+
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() || ''
+    for (const rawLine of lines) {
+      const line = rawLine.trim()
+      if (!line.startsWith('data:')) continue
+      const jsonText = line.slice(5).trim()
+      if (!jsonText) continue
+      let event
+      try {
+        event = JSON.parse(jsonText)
+      } catch {
+        continue
+      }
+      if (event.type === 'error' || event.error) {
+        throw new Error(event.error || event.message || 'Auto-build failed')
+      }
+      if (event.type === 'stage') {
+        onStage?.(event)
+      } else if (event.type === 'command' && event.command) {
+        onCommand?.(event.command)
+      } else if (event.type === 'warning') {
+        onWarning?.(event)
+      } else if (event.type === 'done') {
+        doneSummary = event.summary || {}
+        onDone?.(doneSummary)
+      }
+    }
+  }
+  return doneSummary
+}

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -19,6 +19,12 @@ from services.whiteboards import (
     list_whiteboards,
     stream_whiteboard_synthesis,
     update_whiteboard,
+)
+from services.whiteboard_ai_builder import (
+    DEFAULT_AUTO_BUILD_PAPERS,
+    MAX_AUTO_BUILD_PAPERS,
+    get_auto_build_candidates,
+    stream_whiteboard_auto_build,
 )
 
 router = APIRouter()
@@ -59,6 +65,28 @@ class WhiteboardSynthesizeRequest(BaseModel):
     prompt: str = Field(default="", max_length=4000)
     docs: List[SynthesisDocSelection] = Field(default_factory=list, max_length=12)
     notes: List[SynthesisNoteItem] = Field(default_factory=list, max_length=24)
+    language: str = Field(default="ko", max_length=16)
+
+
+class WhiteboardAutoBuildCandidatesRequest(BaseModel):
+    folder_id: Optional[str] = Field(default=None, max_length=128)
+    existing_doc_ids: List[str] = Field(default_factory=list, max_length=100)
+    max_papers: int = Field(default=DEFAULT_AUTO_BUILD_PAPERS, ge=1, le=MAX_AUTO_BUILD_PAPERS)
+    language: str = Field(default="ko", max_length=16)
+
+
+class WhiteboardAutoBuildRequest(BaseModel):
+    prompt: str = Field(default="", max_length=4000)
+    scope: str = Field(default="auto", max_length=24)
+    doc_ids: List[str] = Field(default_factory=list, max_length=MAX_AUTO_BUILD_PAPERS)
+    folder_id: Optional[str] = Field(default=None, max_length=128)
+    existing_doc_ids: List[str] = Field(default_factory=list, max_length=100)
+    expand_board_related: bool = True
+    max_papers: int = Field(default=DEFAULT_AUTO_BUILD_PAPERS, ge=1, le=MAX_AUTO_BUILD_PAPERS)
+    include_notes: bool = True
+    include_relations: bool = True
+    include_matrix: bool = True
+    include_synthesis: bool = True
     language: str = Field(default="ko", max_length=16)
 
 
@@ -119,6 +147,70 @@ async def api_whiteboard_ai_synthesize(
             yield f"data: {json.dumps({'done': True})}\n\n"
         except Exception as exc:
             yield f"data: {json.dumps({'error': str(exc)}, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/whiteboards/ai-auto-build/candidates")
+async def api_whiteboard_ai_auto_build_candidates(
+    body: WhiteboardAutoBuildCandidatesRequest = WhiteboardAutoBuildCandidatesRequest(),
+    current_user: str = Depends(get_current_user),
+):
+    return get_auto_build_candidates(
+        current_user,
+        folder_id=body.folder_id,
+        existing_doc_ids=body.existing_doc_ids,
+        max_papers=body.max_papers,
+        language=body.language,
+    )
+
+
+@router.post("/whiteboards/ai-auto-build")
+async def api_whiteboard_ai_auto_build(
+    request: Request,
+    body: WhiteboardAutoBuildRequest = WhiteboardAutoBuildRequest(),
+    current_user: str = Depends(get_current_user),
+):
+    stream = stream_whiteboard_auto_build(
+        current_user,
+        prompt=body.prompt,
+        scope=body.scope,
+        doc_ids=body.doc_ids,
+        folder_id=body.folder_id,
+        existing_doc_ids=body.existing_doc_ids,
+        expand_board_related=body.expand_board_related,
+        max_papers=body.max_papers,
+        include_notes=body.include_notes,
+        include_relations=body.include_relations,
+        include_matrix=body.include_matrix,
+        include_synthesis=body.include_synthesis,
+        language=body.language,
+    )
+    # Prime generator so validation / ownership / rate-limit errors return proper HTTP status before streaming
+    try:
+        first_event = await anext(stream)
+    except StopAsyncIteration:
+        first_event = None
+    except HTTPException:
+        await stream.aclose()
+        raise
+
+    async def event_generator():
+        try:
+            if first_event is not None:
+                yield f"data: {json.dumps(first_event, ensure_ascii=False)}\n\n"
+            async for event in stream:
+                if await request.is_disconnected():
+                    break
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        except Exception as exc:
+            yield f"data: {json.dumps({'type': 'error', 'error': str(exc)}, ensure_ascii=False)}\n\n"
+        finally:
+            await stream.aclose()
 
     return StreamingResponse(
         event_generator(),

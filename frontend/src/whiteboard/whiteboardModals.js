@@ -622,3 +622,400 @@ export function openPageFilterModal({ groupTitle, totalPages = 1, currentPages =
   })
   document.body.appendChild(overlay)
 }
+
+// ── 5. AI Auto-Whiteboard Builder Modal ────────────────────────────────────
+
+export function openAiAutoBuildModal({
+  papers = [],
+  folders = [],
+  boardDocIds = [],
+  isBoardEmpty = true,
+  fetchCandidates = null,
+  onStartBuild,
+}) {
+  const MAX_PAPERS_LIMIT = 10
+  const MIN_PAPERS_LIMIT = 5
+  const hasPapers = Array.isArray(papers) && papers.length > 0
+  const boardSet = new Set(boardDocIds || [])
+  const hasBoardPapers = boardSet.size > 0
+
+  let activeScope = hasBoardPapers ? 'board' : 'auto' // 'auto' | 'board' | 'folder' | 'manual'
+  let maxPapers = Math.max(MIN_PAPERS_LIMIT, Math.min(MAX_PAPERS_LIMIT, 8))
+  let selectedGroupId = null // null = AI auto-select from all
+  const defaultFolder = folders.find(f => papers.some(p => p.folder_id === f.id)) || folders[0]
+  let selectedFolderId = defaultFolder?.id || ''
+  let manualSelectedIds = new Set(
+    (hasBoardPapers ? [...boardSet] : papers.map(p => p.id)).slice(0, maxPapers)
+  )
+  let manualSearch = ''
+  let expandBoardRelated = true
+  let targetMode = isBoardEmpty ? 'append' : 'new-board' // 'new-board' | 'append'
+  let paperDisplayMode = 'cover-stack' // 'cover-stack' | 'first-pages'
+  let includeNotes = true
+  let includeRelations = true
+  let includeMatrixAndSynthesis = true
+  let candidatesState = { loading: hasPapers, data: null, error: null }
+
+  const overlay = document.createElement('div')
+  overlay.className = 'wb-modal-overlay'
+  overlay.innerHTML = `
+    <div class="wb-ai-build-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('whiteboard:autoBuild.modalTitle'))}">
+      <div class="wb-picker-header">
+        <div class="wb-ai-build-header-title">
+          <h3>${icon('sparkles', 16)}<span>${escapeHtml(t('whiteboard:autoBuild.modalTitle'))}</span></h3>
+          <p class="wb-ai-build-subtitle">${escapeHtml(t('whiteboard:autoBuild.modalSubtitle'))}</p>
+        </div>
+        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+      </div>
+
+      <div class="wb-ai-build-body">
+        ${!hasPapers ? `
+          <div class="wb-ai-build-empty">
+            <div class="wb-ai-build-empty-icon">${icon('bookOpen', 24)}</div>
+            <p>${escapeHtml(t('whiteboard:autoBuild.noPapers'))}</p>
+          </div>
+        ` : `
+          <div class="wb-ai-build-section">
+            <div class="wb-ai-build-section-head">
+              <span class="wb-ai-build-label">${escapeHtml(t('whiteboard:autoBuild.scopeLabel'))}</span>
+              <span class="wb-ai-build-count-pill" id="wb-ab-total-pill">${escapeHtml(t('whiteboard:autoBuild.libraryCount', { count: papers.length }))}</span>
+            </div>
+            <div class="wb-ai-scope-tabs" role="tablist">
+              <button type="button" class="wb-ai-scope-tab${activeScope === 'auto' ? ' active' : ''}" data-ab-scope="auto" role="tab">${icon('sparkles', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.scopeAuto'))}</span></button>
+              ${hasBoardPapers ? `<button type="button" class="wb-ai-scope-tab${activeScope === 'board' ? ' active' : ''}" data-ab-scope="board" role="tab">${icon('layers', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.scopeBoard', { count: boardSet.size }))}</span></button>` : ''}
+              ${folders.length > 0 ? `<button type="button" class="wb-ai-scope-tab${activeScope === 'folder' ? ' active' : ''}" data-ab-scope="folder" role="tab">${icon('folder', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.scopeFolder'))}</span></button>` : ''}
+              <button type="button" class="wb-ai-scope-tab${activeScope === 'manual' ? ' active' : ''}" data-ab-scope="manual" role="tab">${icon('listChecks', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.scopeManual'))}</span></button>
+            </div>
+            <div class="wb-ai-scope-panel" id="wb-ab-scope-panel"></div>
+          </div>
+
+          <div class="wb-ai-build-row-grid">
+            <div class="wb-ai-build-section" id="wb-ab-limit-section">
+              <label class="wb-ai-build-label">${escapeHtml(t('whiteboard:autoBuild.maxPapersLabel'))}</label>
+              <div class="wb-ai-limit-pills" id="wb-ab-limit-pills">
+                ${[5, 6, 7, 8, 9, 10].map(n => `
+                  <button type="button" class="wb-ai-limit-pill${n === maxPapers ? ' active' : ''}" data-ab-limit="${n}">${n}</button>
+                `).join('')}
+              </div>
+              <span class="wb-ai-build-hint">${escapeHtml(t('whiteboard:autoBuild.maxPapersHint'))}</span>
+            </div>
+
+            <div class="wb-ai-build-section">
+              <label class="wb-ai-build-label">${escapeHtml(t('whiteboard:autoBuild.paperLayoutLabel'))}</label>
+              <div class="wb-ai-seg-group" id="wb-ab-display-group">
+                <button type="button" class="wb-ai-seg-btn active" data-ab-display="cover-stack">${escapeHtml(t('whiteboard:autoBuild.layoutCoverStack'))}</button>
+                <button type="button" class="wb-ai-seg-btn" data-ab-display="first-pages">${escapeHtml(t('whiteboard:autoBuild.layoutFirstPages'))}</button>
+              </div>
+              <span class="wb-ai-build-hint">${escapeHtml(t('whiteboard:autoBuild.paperLayoutHint'))}</span>
+            </div>
+          </div>
+
+          ${!isBoardEmpty ? `
+            <div class="wb-ai-build-section">
+              <label class="wb-ai-build-label">${escapeHtml(t('whiteboard:autoBuild.targetLabel'))}</label>
+              <div class="wb-ai-seg-group" id="wb-ab-target-group">
+                <button type="button" class="wb-ai-seg-btn${targetMode === 'new-board' ? ' active' : ''}" data-ab-target="new-board">${icon('plus', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.targetNewBoard'))}</span></button>
+                <button type="button" class="wb-ai-seg-btn${targetMode === 'append' ? ' active' : ''}" data-ab-target="append">${icon('layoutGrid', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.targetAppend'))}</span></button>
+              </div>
+            </div>
+          ` : ''}
+
+          <div class="wb-ai-build-section">
+            <label class="wb-ai-build-label" for="wb-ab-prompt-input">${escapeHtml(t('whiteboard:autoBuild.promptLabel'))}</label>
+            <textarea id="wb-ab-prompt-input" class="wb-synth-prompt-input" rows="2" placeholder="${escapeHtml(t('whiteboard:autoBuild.promptPlaceholder'))}"></textarea>
+          </div>
+
+          <div class="wb-ai-build-checks">
+            <label class="wb-picker-option-check">
+              <input type="checkbox" id="wb-ab-opt-notes" checked />
+              <span>${escapeHtml(t('whiteboard:autoBuild.optNotes'))}</span>
+            </label>
+            <label class="wb-picker-option-check">
+              <input type="checkbox" id="wb-ab-opt-relations" checked />
+              <span>${escapeHtml(t('whiteboard:autoBuild.optRelations'))}</span>
+            </label>
+            <label class="wb-picker-option-check">
+              <input type="checkbox" id="wb-ab-opt-matrix" checked />
+              <span>${escapeHtml(t('whiteboard:autoBuild.optMatrixSynth'))}</span>
+            </label>
+          </div>
+        `}
+      </div>
+
+      <div class="wb-picker-footer">
+        <span class="wb-ai-build-footer-note">${escapeHtml(t('whiteboard:autoBuild.undoHint'))}</span>
+        <div class="wb-picker-footer-btns">
+          <button type="button" class="wb-btn-outline wb-picker-cancel">${escapeHtml(t('whiteboard:common.cancel'))}</button>
+          <button type="button" class="wb-btn-primary wb-ab-run-btn"${!hasPapers ? ' disabled' : ''}>${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.startBtn'))}</span></button>
+        </div>
+      </div>
+    </div>
+  `
+
+  const scopePanel = overlay.querySelector('#wb-ab-scope-panel')
+  const limitSection = overlay.querySelector('#wb-ab-limit-section')
+  const runBtn = overlay.querySelector('.wb-ab-run-btn')
+
+  function updateRunButtonState() {
+    if (!hasPapers || !runBtn) return
+    if (activeScope === 'manual') {
+      runBtn.disabled = manualSelectedIds.size === 0
+    } else if (activeScope === 'folder') {
+      const count = papers.filter(p => p.folder_id === selectedFolderId).length
+      runBtn.disabled = count === 0
+    } else {
+      runBtn.disabled = false
+    }
+  }
+
+  function renderScopePanel() {
+    if (!scopePanel) return
+    if (limitSection) {
+      limitSection.classList.toggle('is-muted', activeScope === 'manual')
+    }
+
+    if (activeScope === 'auto') {
+      const groups = candidatesState.data?.recommended_groups || []
+      if (candidatesState.loading) {
+        scopePanel.innerHTML = `<div class="wb-ai-scope-loading">${escapeHtml(t('whiteboard:autoBuild.analyzingCandidates'))}</div>`
+      } else if (groups.length > 0) {
+        scopePanel.innerHTML = `
+          <div class="wb-ai-rec-list">
+            <button type="button" class="wb-ai-rec-chip${selectedGroupId === null ? ' active' : ''}" data-rec-group="">
+              <span class="wb-ai-rec-title">${escapeHtml(t('whiteboard:autoBuild.recAutoAll', { count: Math.min(papers.length, maxPapers) }))}</span>
+              <span class="wb-ai-rec-meta">${escapeHtml(t('whiteboard:autoBuild.recAutoAllDesc'))}</span>
+            </button>
+            ${groups.map(grp => {
+              const effectiveCount = Math.min(grp.doc_ids.length, maxPapers)
+              return `
+              <button type="button" class="wb-ai-rec-chip${selectedGroupId === grp.id ? ' active' : ''}" data-rec-group="${escapeHtml(grp.id)}">
+                <span class="wb-ai-rec-title">${escapeHtml(grp.label)} <em>(${effectiveCount})</em></span>
+                <span class="wb-ai-rec-meta">${escapeHtml(grp.reason || '')}</span>
+              </button>
+            `
+            }).join('')}
+          </div>
+        `
+        scopePanel.querySelectorAll('[data-rec-group]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            selectedGroupId = btn.dataset.recGroup || null
+            renderScopePanel()
+          })
+        })
+      } else {
+        scopePanel.innerHTML = `<div class="wb-ai-scope-desc">${escapeHtml(t('whiteboard:autoBuild.autoFallbackDesc', { count: Math.min(papers.length, maxPapers) }))}</div>`
+      }
+      updateRunButtonState()
+      return
+    }
+
+    if (activeScope === 'board') {
+      const rawRelated = Math.max(0, (candidatesState.data?.board_related_doc_ids?.length || boardSet.size) - boardSet.size)
+      const relatedCount = Math.min(rawRelated, Math.max(0, maxPapers - boardSet.size))
+      scopePanel.innerHTML = `
+        <div class="wb-ai-board-scope-box">
+          <p class="wb-ai-scope-desc">${escapeHtml(t('whiteboard:autoBuild.boardScopeDesc', { count: boardSet.size }))}</p>
+          <label class="wb-picker-option-check">
+            <input type="checkbox" id="wb-ab-expand-board"${expandBoardRelated ? ' checked' : ''} />
+            <span>${escapeHtml(
+              relatedCount > 0
+                ? t('whiteboard:autoBuild.expandBoardRelatedFound', { count: relatedCount, max: maxPapers })
+                : t('whiteboard:autoBuild.expandBoardRelated', { max: maxPapers })
+            )}</span>
+          </label>
+        </div>
+      `
+      scopePanel.querySelector('#wb-ab-expand-board')?.addEventListener('change', e => {
+        expandBoardRelated = Boolean(e.target.checked)
+      })
+      updateRunButtonState()
+      return
+    }
+
+    if (activeScope === 'folder') {
+      scopePanel.innerHTML = `
+        <div class="wb-ai-folder-scope-box">
+          <select class="wb-ai-folder-select" id="wb-ab-folder-select">
+            ${folders.map(f => {
+              const cnt = papers.filter(p => p.folder_id === f.id).length
+              return `<option value="${escapeHtml(f.id)}"${f.id === selectedFolderId ? ' selected' : ''}>${escapeHtml(f.name)} (${cnt})</option>`
+            }).join('')}
+          </select>
+          <span class="wb-ai-build-hint">${escapeHtml(t('whiteboard:autoBuild.folderScopeHint', { max: maxPapers }))}</span>
+        </div>
+      `
+      scopePanel.querySelector('#wb-ab-folder-select')?.addEventListener('change', e => {
+        selectedFolderId = e.target.value
+        updateRunButtonState()
+      })
+      updateRunButtonState()
+      return
+    }
+
+    // activeScope === 'manual' — keep search input DOM stable for Korean/CJK IME composition
+    const renderManualRows = () => {
+      const q = manualSearch.trim().toLowerCase()
+      const filtered = papers.filter(p => {
+        if (!q) return true
+        const title = (p.metadata?.title || p.filename || p.id).toLowerCase()
+        const cats = (p.metadata?.categories || []).join(' ').toLowerCase()
+        return title.includes(q) || cats.includes(q)
+      })
+      const counterEl = scopePanel.querySelector('.wb-ai-manual-counter')
+      const listEl = scopePanel.querySelector('.wb-ai-manual-list')
+      if (counterEl) {
+        counterEl.textContent = t('whiteboard:autoBuild.manualSelectedCount', { count: manualSelectedIds.size, max: MAX_PAPERS_LIMIT })
+      }
+      if (!listEl) return
+      listEl.innerHTML = filtered.length === 0
+        ? `<div class="wb-ai-scope-desc">${escapeHtml(t('whiteboard:drawer.noMatches'))}</div>`
+        : filtered.map(p => {
+          const title = p.metadata?.title || p.filename || p.id
+          const checked = manualSelectedIds.has(p.id)
+          const disabled = !checked && manualSelectedIds.size >= MAX_PAPERS_LIMIT
+          const onBoard = boardSet.has(p.id)
+          return `
+            <label class="wb-ai-manual-row${checked ? ' is-checked' : ''}${disabled ? ' is-disabled' : ''}">
+              <input type="checkbox" value="${escapeHtml(p.id)}"${checked ? ' checked' : ''}${disabled ? ' disabled' : ''} />
+              <span class="wb-ai-manual-title">${escapeHtml(title)}</span>
+              ${onBoard ? `<span class="wb-ai-manual-badge">${escapeHtml(t('whiteboard:drawer.onBoardBadge'))}</span>` : ''}
+            </label>
+          `
+        }).join('')
+      listEl.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+        cb.addEventListener('change', () => {
+          if (cb.checked) {
+            if (manualSelectedIds.size < MAX_PAPERS_LIMIT) manualSelectedIds.add(cb.value)
+          } else {
+            manualSelectedIds.delete(cb.value)
+          }
+          renderManualRows()
+          updateRunButtonState()
+        })
+      })
+    }
+
+    if (!scopePanel.querySelector('#wb-ab-manual-search')) {
+      scopePanel.innerHTML = `
+        <div class="wb-ai-manual-toolbar">
+          <input type="search" class="wb-ai-manual-search" id="wb-ab-manual-search" value="${escapeHtml(manualSearch)}" placeholder="${escapeHtml(t('whiteboard:drawer.searchPlaceholder'))}" />
+          <span class="wb-ai-manual-counter"></span>
+        </div>
+        <div class="wb-ai-manual-list"></div>
+      `
+      scopePanel.querySelector('#wb-ab-manual-search')?.addEventListener('input', e => {
+        manualSearch = e.target.value
+        renderManualRows()
+      })
+    }
+    renderManualRows()
+    updateRunButtonState()
+  }
+
+  overlay.querySelectorAll('[data-ab-scope]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeScope = btn.dataset.abScope
+      overlay.querySelectorAll('[data-ab-scope]').forEach(b => b.classList.toggle('active', b === btn))
+      renderScopePanel()
+    })
+  })
+
+  overlay.querySelectorAll('[data-ab-limit]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      maxPapers = Math.max(MIN_PAPERS_LIMIT, Math.min(MAX_PAPERS_LIMIT, Number(btn.dataset.abLimit) || 8))
+      overlay.querySelectorAll('[data-ab-limit]').forEach(b => b.classList.toggle('active', b === btn))
+      renderScopePanel()
+    })
+  })
+
+  overlay.querySelectorAll('[data-ab-display]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      paperDisplayMode = btn.dataset.abDisplay
+      overlay.querySelectorAll('[data-ab-display]').forEach(b => b.classList.toggle('active', b === btn))
+    })
+  })
+
+  overlay.querySelectorAll('[data-ab-target]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      targetMode = btn.dataset.abTarget
+      overlay.querySelectorAll('[data-ab-target]').forEach(b => b.classList.toggle('active', b === btn))
+    })
+  })
+
+  overlay.querySelector('#wb-ab-opt-notes')?.addEventListener('change', e => { includeNotes = Boolean(e.target.checked) })
+  overlay.querySelector('#wb-ab-opt-relations')?.addEventListener('change', e => { includeRelations = Boolean(e.target.checked) })
+  overlay.querySelector('#wb-ab-opt-matrix')?.addEventListener('change', e => { includeMatrixAndSynthesis = Boolean(e.target.checked) })
+
+  const close = () => {
+    window.removeEventListener('keydown', onKey, true)
+    overlay.remove()
+  }
+  const onKey = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+    }
+  }
+  window.addEventListener('keydown', onKey, true)
+  overlay.querySelector('.wb-picker-close').addEventListener('click', close)
+  overlay.querySelector('.wb-picker-cancel').addEventListener('click', close)
+  overlay.addEventListener('click', e => { if (e.target === overlay) close() })
+
+  runBtn?.addEventListener('click', () => {
+    if (!hasPapers) return
+    const prompt = (overlay.querySelector('#wb-ab-prompt-input')?.value || '').trim()
+    let docIds = []
+    let scope = activeScope
+    let folderId = null
+
+    if (activeScope === 'manual') {
+      docIds = [...manualSelectedIds].slice(0, MAX_PAPERS_LIMIT)
+      if (docIds.length === 0) return
+    } else if (activeScope === 'auto' && selectedGroupId) {
+      const grp = (candidatesState.data?.recommended_groups || []).find(g => g.id === selectedGroupId)
+      if (grp?.doc_ids?.length) {
+        docIds = grp.doc_ids.slice(0, maxPapers)
+      }
+    } else if (activeScope === 'folder') {
+      folderId = selectedFolderId || null
+    }
+
+    close()
+    onStartBuild?.({
+      scope,
+      docIds,
+      folderId,
+      existingDocIds: [...boardSet],
+      expandBoardRelated,
+      maxPapers,
+      prompt,
+      targetMode: isBoardEmpty ? 'append' : targetMode,
+      paperDisplayMode,
+      includeNotes,
+      includeRelations,
+      includeMatrix: includeMatrixAndSynthesis,
+      includeSynthesis: includeMatrixAndSynthesis,
+    })
+  })
+
+  document.body.appendChild(overlay)
+  if (hasPapers) {
+    renderScopePanel()
+    if (typeof fetchCandidates === 'function') {
+      Promise.resolve(fetchCandidates({
+        existing_doc_ids: [...boardSet],
+        max_papers: MAX_PAPERS_LIMIT,
+      })).then(data => {
+        candidatesState = { loading: false, data, error: null }
+        if (overlay.isConnected) renderScopePanel()
+      }).catch(err => {
+        candidatesState = { loading: false, data: null, error: err }
+        if (overlay.isConnected) renderScopePanel()
+      })
+    } else {
+      candidatesState = { loading: false, data: null, error: null }
+      renderScopePanel()
+    }
+  }
+}
