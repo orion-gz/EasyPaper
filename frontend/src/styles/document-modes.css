@@ -35,6 +35,7 @@
 body.sidebar-collapsed .workspace-mode-switch:not(.workspace-mode-switch-compact) { display: none; }
 body.sidebar-collapsed .workspace-mode-switch-compact { display: grid; width: 128px; }
 body[data-workspace-mode="general"] [data-page="graph"],
+body[data-workspace-mode="general"] [data-page="whiteboard"],
 body[data-workspace-mode="general"] #lib-compare-toggle-btn,
 body[data-workspace-mode="general"] #lib-select-compare-btn,
 body[data-workspace-mode="general"] #chat-subtab-compare { display: none !important; }

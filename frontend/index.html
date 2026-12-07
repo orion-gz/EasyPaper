@@ -122,6 +122,11 @@
             <span class="sidebar-nav-label">Research Graph</span>
             <span class="sidebar-tooltip">Research Graph</span>
           </button>
+          <button type="button" class="sidebar-nav-item" data-page="whiteboard">
+            <span class="sidebar-nav-icon" data-icon="whiteboard"></span>
+            <span class="sidebar-nav-label" data-i18n="navigation:whiteboard">Whiteboard</span>
+            <span class="sidebar-tooltip" data-i18n="navigation:whiteboard">Whiteboard</span>
+          </button>
         </nav>
 
         <div class="app-sidebar-footer">
@@ -307,7 +312,7 @@
                 <button id="library-graph-view-toggle-graph" class="library-tab-btn active" data-view="graph">그래프</button>
                 <button id="library-graph-view-toggle-heatmap" class="library-tab-btn" data-view="heatmap">히트맵</button>
               </div>
-              <div id="library-graph-pending-banner" class="rg-pending-banner hidden">
+              <div id="library-graph-pending-banner" class="rg-pending-banner hidden" role="status" aria-live="polite">
                 일부 논문의 그래프 데이터를 준비 중입니다. 잠시 후 자동으로 갱신됩니다...
               </div>
               <div id="library-graph-view">
@@ -333,6 +338,9 @@
               </div>
             </div>
           </section>
+
+          <!-- Research Whiteboard (무한 캔버스 기반 논문 비교·메모·Markdown 연구 노트·연결·드로잉) -->
+          <section id="page-whiteboard" class="workspace-page"></section>
 
         </div>
       </div>
@@ -808,6 +816,13 @@
           <div id="update-available-version-line" class="update-changelog-version-line"></div>
           <ul id="update-available-changelog" class="update-changelog-list"></ul>
         </div>
+        <div id="update-available-dev-comment" class="update-dev-comment utility-modal-dev-comment hidden" role="note">
+          <div class="update-dev-comment-heading">
+            <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="update-dev-comment-icon"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span class="update-dev-comment-label" data-i18n="common:update.developerComment">Developer note</span>
+          </div>
+          <p id="update-available-dev-comment-text" class="update-dev-comment-text"></p>
+        </div>
 
         <div id="update-available-progress-area" class="utility-modal-progress hidden">
           <div id="update-available-status" class="utility-modal-status">업데이트 진행 중...</div>
@@ -834,6 +849,13 @@
         <div id="update-complete-changelog-wrap" class="update-changelog-box utility-modal-changelog">
           <div class="update-changelog-heading">이번 업데이트에서 바뀐 점</div>
           <ul id="update-complete-changelog" class="update-changelog-list"></ul>
+        </div>
+        <div id="update-complete-dev-comment" class="update-dev-comment utility-modal-dev-comment hidden" role="note">
+          <div class="update-dev-comment-heading">
+            <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="update-dev-comment-icon"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span class="update-dev-comment-label" data-i18n="common:update.developerComment">Developer note</span>
+          </div>
+          <p id="update-complete-dev-comment-text" class="update-dev-comment-text"></p>
         </div>
         <div class="utility-modal-actions">
           <button type="button" id="update-complete-confirm-btn" class="btn btn-primary">확인</button>
@@ -1651,6 +1673,13 @@
               <div id="system-update-version-line" class="update-changelog-version-line"></div>
               <ul id="system-update-changelog" class="update-changelog-list"></ul>
             </div>
+            <div id="system-update-dev-comment" class="update-dev-comment settings-update-dev-comment hidden" role="note">
+              <div class="update-dev-comment-heading">
+                <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="update-dev-comment-icon"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span class="update-dev-comment-label" data-i18n="common:update.developerComment">Developer note</span>
+              </div>
+              <p id="system-update-dev-comment-text" class="update-dev-comment-text"></p>
+            </div>
             <div class="settings-update-actions">
               <button type="button" id="system-update-check-btn" class="btn btn-secondary settings-update-btn">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>업데이트 확인
@@ -1682,6 +1711,13 @@
             <div id="tauri-update-notes-box" class="update-changelog-box hidden">
               <div id="tauri-update-version-line" class="update-changelog-version-line"></div>
               <div id="tauri-update-notes" class="release-notes-content"></div>
+            </div>
+            <div id="tauri-update-dev-comment" class="update-dev-comment settings-update-dev-comment hidden" role="note">
+              <div class="update-dev-comment-heading">
+                <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="update-dev-comment-icon"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span class="update-dev-comment-label" data-i18n="common:update.developerComment">Developer note</span>
+              </div>
+              <p id="tauri-update-dev-comment-text" class="update-dev-comment-text"></p>
             </div>
             <div class="settings-update-actions">
               <button type="button" id="tauri-update-check-btn" class="btn btn-secondary settings-update-btn">

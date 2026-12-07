@@ -6859,6 +6859,47 @@ body.light-theme .library-tab-btn:not(.rg-view-tabs .library-tab-btn).active {
   gap: 16px;
   flex-wrap: wrap;
 }
+.rg-heatmap-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rg-heatmap-sort-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.rg-heatmap-sort-select {
+  height: 32px;
+  padding: 0 26px 0 10px;
+  font-size: 12px;
+}
+.rg-heatmap-active-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--control-accent-soft);
+  color: var(--control-accent-text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.rg-heatmap-sort-reset {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  padding: 0 2px;
+}
 /* .rg-refresh-btn(research-graph.css)은 원래 사이드바 카드용이라 width:100%다 -
    여기 툴바 행에서는 텍스트 폭만큼만 차지하도록 되돌린다. */
 .rg-heatmap-toolbar .rg-refresh-btn { width: auto; flex-shrink: 0; }
@@ -6868,7 +6909,39 @@ body.light-theme .library-tab-btn:not(.rg-view-tabs .library-tab-btn).active {
 .rg-heatmap-body { display: flex; gap: 20px; min-height: 0; flex: 1; }
 .rg-heatmap-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 
+.rg-heatmap-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
 .rg-heatmap-legend { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-muted); }
+.rg-heatmap-legend-markers {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.rg-heatmap-legend-marker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.rg-heatmap-legend-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+.rg-heatmap-legend-ring {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1.5px solid var(--control-accent);
+  background: transparent;
+}
 .rg-heatmap-legend-bar {
   width: 120px;
   height: 8px;
@@ -6892,18 +6965,38 @@ body.light-theme .library-tab-btn:not(.rg-view-tabs .library-tab-btn).active {
   top: 0;
   z-index: 3;
   background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-strong);
+  border-right: 1px solid var(--border-strong);
 }
 .rg-heatmap-col-head {
   position: sticky;
   top: 0;
   z-index: 1;
   background: var(--bg-elevated);
-  padding: 10px 4px 12px;
-  min-width: 46px;
-  max-width: 46px;
+  padding: 8px 4px 10px;
+  min-width: 48px;
+  max-width: 48px;
   border-bottom: 1px solid var(--border-strong);
   vertical-align: bottom;
 }
+.rg-heatmap-col-head.is-sorted {
+  background: color-mix(in srgb, var(--control-accent) 10%, var(--bg-elevated));
+  border-bottom-color: var(--control-accent);
+}
+.rg-heatmap-col-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: inherit;
+  font-family: inherit;
+}
+.rg-heatmap-col-btn:hover span { color: var(--control-accent-text); }
 .rg-heatmap-col-head span {
   display: inline-block;
   writing-mode: vertical-rl;
@@ -6915,6 +7008,10 @@ body.light-theme .library-tab-btn:not(.rg-view-tabs .library-tab-btn).active {
   font-weight: 600;
   color: var(--text-secondary);
 }
+.rg-heatmap-col-head.is-sorted span {
+  color: var(--control-accent-text);
+  font-weight: 700;
+}
 .rg-heatmap-row-head {
   position: sticky;
   left: 0;
@@ -6925,7 +7022,10 @@ body.light-theme .library-tab-btn:not(.rg-view-tabs .library-tab-btn).active {
   border-right: 1px solid var(--border-strong);
   border-bottom: 1px solid var(--border);
   cursor: pointer;
-  max-width: 200px;
+  max-width: 210px;
+}
+.rg-heatmap-table tbody tr:hover .rg-heatmap-row-head {
+  background: var(--bg-hover);
 }
 .rg-heatmap-row-head:hover .rg-heatmap-row-title { color: var(--control-accent-text); }
 .rg-heatmap-row-title {
@@ -6939,15 +7039,56 @@ body.light-theme .library-tab-btn:not(.rg-view-tabs .library-tab-btn).active {
 }
 .rg-heatmap-row-tag { font-size: 10.5px; color: var(--text-tertiary); font-weight: 400; }
 .rg-heatmap-cell {
-  min-width: 46px;
+  position: relative;
+  min-width: 48px;
   text-align: center;
   padding: 8px 4px;
   border-bottom: 1px solid var(--border);
+  border-right: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
-  transition: transform 0.1s ease;
+  font-weight: 550;
+  cursor: pointer;
+  transition: box-shadow 0.12s ease, filter 0.12s ease;
 }
-.rg-heatmap-cell-dark { color: #fff; }
+.rg-heatmap-cell.is-selected-cell {
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
+  z-index: 1;
+}
+.rg-heatmap-cell.rg-heatmap-cell-zero {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.rg-heatmap-zero-mark {
+  opacity: 0.42;
+}
+.rg-heatmap-cell.rg-heatmap-cell-present {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--control-accent) 42%, transparent);
+}
+.rg-heatmap-cell.is-sorted-col {
+  border-left: 1.5px solid color-mix(in srgb, var(--control-accent) 55%, transparent);
+  border-right: 1.5px solid color-mix(in srgb, var(--control-accent) 55%, transparent);
+}
+.rg-heatmap-table tbody tr:hover .rg-heatmap-cell {
+  filter: brightness(1.04);
+}
+.rg-heatmap-cell-dark { color: #fff; font-weight: 650; }
+.rg-heatmap-cell-dark.rg-heatmap-cell-present {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+.rg-heatmap-qdot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+.rg-heatmap-cell-dark .rg-heatmap-qdot {
+  background: #fde047;
+}
 
 .rg-heatmap-caption { margin: 0; font-size: 11.5px; color: var(--text-tertiary); }
 
@@ -6964,19 +7105,97 @@ body.light-theme .library-tab-btn:not(.rg-view-tabs .library-tab-btn).active {
   font-size: 11px;
   font-weight: 600;
   padding: 4px 10px;
+  border: 1px solid transparent;
   border-radius: 100px;
   background: var(--control-accent-soft);
   color: var(--control-accent-text);
+  font-family: var(--font-body);
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
-.rg-heatmap-paper-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.rg-heatmap-paper-list li {
-  padding: 7px 8px;
-  border-radius: 8px;
-  font-size: 12px;
+.rg-heatmap-chip:hover {
+  border-color: var(--control-accent);
+  background: color-mix(in srgb, var(--control-accent) 22%, transparent);
+}
+.rg-heatmap-cell-inspector {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+}
+.rg-heatmap-cell-inspector-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.rg-heatmap-cell-inspector-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.rg-heatmap-cell-inspector-meta {
+  font-size: 11.5px;
   color: var(--text-secondary);
+}
+.rg-heatmap-cell-inspector-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rg-heatmap-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
 }
-.rg-heatmap-paper-list li:hover { background: var(--control-accent-soft); color: var(--control-accent-text); }
+.rg-heatmap-mini-btn:hover { border-color: var(--control-accent); color: var(--control-accent-text); }
+.rg-heatmap-paper-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.rg-heatmap-paper-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rg-heatmap-paper-check {
+  flex-shrink: 0;
+  accent-color: var(--control-accent);
+  cursor: pointer;
+}
+.rg-heatmap-paper-open-btn {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rg-heatmap-paper-open-btn:hover { background: var(--control-accent-soft); color: var(--control-accent-text); }
+.rg-heatmap-compare-btn {
+  margin-top: 8px;
+}
 
 .kg-recent-grid {
   display: grid;
@@ -7757,6 +7976,36 @@ body.light-theme .figure-preview-tooltip {
   gap: 4px;
   max-height: 240px;
   overflow-y: auto;
+}
+.update-dev-comment {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--control-accent) 26%, var(--border-strong));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--control-accent) 7%, var(--bg-elevated));
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+.update-dev-comment-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--control-accent-text, var(--control-accent));
+}
+.update-dev-comment-icon {
+  flex-shrink: 0;
+}
+.update-dev-comment-text {
+  margin: 0;
+  min-width: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
 .current-version-label:hover {
@@ -9234,6 +9483,10 @@ body.light-theme .chat-drawer {
 .utility-modal-changelog {
   margin-bottom: 16px;
 }
+.utility-modal-dev-comment {
+  margin-top: -6px;
+  margin-bottom: 16px;
+}
 .utility-modal-lead {
   margin: 0 0 12px;
   font-size: 13px;
@@ -9685,6 +9938,10 @@ body.light-theme .chat-drawer {
 }
 #system-update-changelog-box,
 #tauri-update-notes-box {
+  margin-bottom: 12px;
+}
+.settings-update-dev-comment {
+  margin-top: -4px;
   margin-bottom: 12px;
 }
 #tauri-update-notes {

@@ -211,6 +211,19 @@
 .workspace-page { display: none; }
 .workspace-page.active { display: block; height: 100%; }
 
+/* Research Whiteboard occupies the full bleed of page-outlet without scroll padding */
+.page-outlet:has(#page-whiteboard.active) {
+  padding: 0;
+  overflow: hidden;
+}
+#page-whiteboard.active {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
 /* Library 페이지는 자체적으로 세로 flex 레이아웃(헤더/검색/그리드)을 유지한다 */
 #page-library.active {
   display: flex;

@@ -57,6 +57,7 @@ from routers import languages as languages_router
 from routers import workspace as workspace_router
 from routers import tasks as tasks_router
 from routers import chapters as chapters_router
+from routers import whiteboards as whiteboards_router
 from services.auth import get_current_user
 
 @asynccontextmanager
@@ -163,6 +164,7 @@ app.include_router(insight_router.router, prefix="/api", dependencies=[Depends(g
 app.include_router(workspace_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Workspace"])
 app.include_router(languages_router.router, prefix="/api", tags=["Languages"])
 app.include_router(primer_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Primer"])
+app.include_router(whiteboards_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Whiteboards"])
 
 
 

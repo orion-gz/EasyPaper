@@ -1,4 +1,7 @@
 {
+  "common:update.developerComment": {
+    "description": "Label shown next to the optional one-line developer comment below the changelog in update dialogs and settings update panels."
+  },
   "viewer:sourceLocation.missing": {
     "description": "Message shown when a quoted passage cannot be located. Includes the page number and the quote for manual comparison."
   },
@@ -7472,5 +7475,995 @@
   },
   "dashboard:openPaper": {
     "description": "Open a paper from research home"
+  },
+  "common:researchGraph.nodeType.paper": {
+    "description": "Research Graph node type label for academic papers."
+  },
+  "common:researchGraph.nodeType.concept": {
+    "description": "Research Graph node type label for extracted concepts."
+  },
+  "common:researchGraph.nodeType.tag": {
+    "description": "Research Graph node type label for structured paper tags."
+  },
+  "common:researchGraph.nodeType.note": {
+    "description": "Research Graph node type label for user memos."
+  },
+  "common:researchGraph.nodeType.figure": {
+    "description": "Research Graph node type label for figures and tables."
+  },
+  "common:researchGraph.edgeType.citation": {
+    "description": "Research Graph edge legend label for paper citations."
+  },
+  "common:researchGraph.edgeType.category": {
+    "description": "Research Graph edge legend label for shared primary topics."
+  },
+  "common:researchGraph.edgeType.similar_to": {
+    "description": "Research Graph edge legend label for AI-linked similar concepts."
+  },
+  "common:researchGraph.edgeType.has_concept": {
+    "description": "Research Graph edge legend label for paper-to-concept edges."
+  },
+  "common:researchGraph.edgeType.tagged_with": {
+    "description": "Research Graph edge legend label for paper-to-tag edges."
+  },
+  "common:researchGraph.edgeType.notes_on": {
+    "description": "Research Graph edge legend label for note-to-paper edges."
+  },
+  "common:researchGraph.edgeType.shows_figure": {
+    "description": "Research Graph edge legend label for figure-to-paper edges."
+  },
+  "common:researchGraph.legend.nodeTypes": {
+    "description": "Heading for the Research Graph node types legend card."
+  },
+  "common:researchGraph.legend.edgeTypes": {
+    "description": "Heading for the Research Graph edge types legend card."
+  },
+  "common:researchGraph.legend.paperStatus": {
+    "description": "Heading for the Research Graph paper status ring legend."
+  },
+  "common:researchGraph.legend.statusRead": {
+    "description": "Legend label for read paper border ring."
+  },
+  "common:researchGraph.legend.statusFavorite": {
+    "description": "Legend label for favorited paper double ring."
+  },
+  "common:researchGraph.legend.statusUnread": {
+    "description": "Legend label for unread paper node style."
+  },
+  "common:researchGraph.legend.layerHint": {
+    "description": "Helper caption explaining default collapsed figure and note layers."
+  },
+  "common:researchGraph.legend.togglePanel": {
+    "description": "Button label to open the Research Graph legend drawer on narrow viewports."
+  },
+  "common:researchGraph.legend.closePanel": {
+    "description": "Accessible label for closing the Research Graph legend drawer."
+  },
+  "common:researchGraph.overview.title": {
+    "description": "Heading for the Research Graph overview stats card."
+  },
+  "common:researchGraph.overview.papers": {
+    "description": "Stat row label for paper count in Graph Overview."
+  },
+  "common:researchGraph.overview.connections": {
+    "description": "Stat row label for edge count in Graph Overview."
+  },
+  "common:researchGraph.overview.clusters": {
+    "description": "Stat row label for shared topic cluster count in Graph Overview."
+  },
+  "common:researchGraph.overview.updated": {
+    "description": "Stat row label for when graph data was last loaded."
+  },
+  "common:researchGraph.overview.refresh": {
+    "description": "Button label to reload Research Graph data."
+  },
+  "common:researchGraph.inspector.collapse": {
+    "description": "Tooltip and accessible label to collapse the Research Graph right inspector panel."
+  },
+  "common:researchGraph.inspector.expand": {
+    "description": "Tooltip and accessible label to expand the collapsed Research Graph inspector panel."
+  },
+  "common:researchGraph.brief.title": {
+    "description": "Heading for the Research Graph right panel when no node is selected."
+  },
+  "common:researchGraph.brief.subtitle": {
+    "description": "Instruction subtitle in the unselected Research Graph summary brief."
+  },
+  "common:researchGraph.brief.hubConcepts": {
+    "description": "Section title for top hub concepts in Graph Summary Brief."
+  },
+  "common:researchGraph.brief.hubPapers": {
+    "description": "Section title for most connected papers in Graph Summary Brief."
+  },
+  "common:researchGraph.brief.isolatedPapers": {
+    "description": "Section title for papers with zero semantic connections."
+  },
+  "common:researchGraph.brief.noHubs": {
+    "description": "Empty state message in Graph Summary Brief when no concepts exist."
+  },
+  "common:researchGraph.brief.conceptMeta": {
+    "description": "Compact metadata for a hub concept row in Graph Summary Brief."
+  },
+  "common:researchGraph.brief.paperMeta": {
+    "description": "Compact metadata for a hub paper row in Graph Summary Brief."
+  },
+  "common:researchGraph.heatmap.sortLabel": {
+    "description": "Label for the Concept Heatmap sort dropdown."
+  },
+  "common:researchGraph.heatmap.sortDefault": {
+    "description": "Concept Heatmap sort option preserving activity order."
+  },
+  "common:researchGraph.heatmap.sortCluster": {
+    "description": "Concept Heatmap sort option grouping similar papers and concepts."
+  },
+  "common:researchGraph.heatmap.sortCategory": {
+    "description": "Concept Heatmap sort option grouping papers by category."
+  },
+  "common:researchGraph.heatmap.sortByConceptTooltip": {
+    "description": "Tooltip on Concept Heatmap column headers."
+  },
+  "common:researchGraph.heatmap.sortedByConcept": {
+    "description": "Active badge text when Concept Heatmap is sorted by a concept column."
+  },
+  "common:researchGraph.heatmap.resetSort": {
+    "description": "Button label to reset Concept Heatmap column sorting."
+  },
+  "common:researchGraph.heatmap.questionDotLegend": {
+    "description": "Legend text for the question indicator dot on Concept Heatmap cells."
+  },
+  "common:researchGraph.heatmap.presentLegend": {
+    "description": "Legend text for the extracted-concept marker on Concept Heatmap cells."
+  },
+  "common:researchGraph.overview.justNow": {
+    "description": "Relative time text for a graph loaded less than a minute ago."
+  },
+  "common:researchGraph.heatmap.cellDetail": {
+    "description": "Accessible label and tooltip describing a Concept Heatmap cell."
+  },
+  "common:researchGraph.heatmap.cellNoRelation": {
+    "description": "Accessible label and tooltip for an empty Concept Heatmap cell."
+  },
+  "common:researchGraph.heatmap.presencePresent": {
+    "description": "Presence state label when a concept was extracted from the paper."
+  },
+  "common:researchGraph.heatmap.presenceAbsent": {
+    "description": "Presence state label when a concept was not directly extracted from the paper."
+  },
+  "common:researchGraph.heatmap.caption": {
+    "description": "Summary caption below the Concept Heatmap table."
+  },
+  "common:researchGraph.heatmap.shownConcepts": {
+    "description": "Side panel heading listing visible concepts in Concept Heatmap."
+  },
+  "common:researchGraph.heatmap.shownPapers": {
+    "description": "Side panel heading listing visible papers in Concept Heatmap."
+  },
+  "common:researchGraph.heatmap.sortCustomOption": {
+    "description": "Hidden select option label shown when Concept Heatmap is sorted by a specific concept column."
+  },
+  "common:researchGraph.nodeType.recommendation": {
+    "description": "Node type label for temporary AI recommended paper ghost nodes."
+  },
+  "common:researchGraph.edgeType.recommended_for": {
+    "description": "Edge label linking an AI recommended candidate paper to library papers."
+  },
+  "common:researchGraph.tagGroup.primary_topic": {
+    "description": "Optgroup label for primary_topic structured tags in Research Graph filter."
+  },
+  "common:researchGraph.tagGroup.domain": {
+    "description": "Optgroup label for domain structured tags in Research Graph filter."
+  },
+  "common:researchGraph.tagGroup.method": {
+    "description": "Optgroup label for method structured tags in Research Graph filter."
+  },
+  "common:researchGraph.tagGroup.legacy": {
+    "description": "Optgroup label for legacy category tags in Research Graph filter."
+  },
+  "common:researchGraph.filter.allTags": {
+    "description": "Default option in the Research Graph structured tag filter."
+  },
+  "common:researchGraph.filter.resetAll": {
+    "description": "Button label to clear active node/edge/tag/isolate filters."
+  },
+  "common:researchGraph.layout.label": {
+    "description": "Accessible label for Research Graph layout selector."
+  },
+  "common:researchGraph.layout.fcose": {
+    "description": "Default force-directed fCoSE layout option."
+  },
+  "common:researchGraph.layout.lineage": {
+    "description": "Directed hierarchical layout emphasizing citation lineage."
+  },
+  "common:researchGraph.layout.concentric": {
+    "description": "Concentric radial layout centered on the focused node or top hub."
+  },
+  "common:researchGraph.tools.pathFinder": {
+    "description": "Toolbar toggle button to find shortest path between two graph nodes."
+  },
+  "common:researchGraph.tools.gaps": {
+    "description": "Toolbar toggle button to highlight knowledge gaps on the graph."
+  },
+  "common:researchGraph.tools.ghostRecs": {
+    "description": "Toggle button to overlay AI recommended papers as ghost nodes on the canvas."
+  },
+  "common:researchGraph.tools.exportPng": {
+    "description": "Tooltip and accessible label for exporting the graph canvas as PNG."
+  },
+  "common:researchGraph.tools.fullscreen": {
+    "description": "Tooltip and accessible label for toggling Research Graph fullscreen mode."
+  },
+  "common:researchGraph.tools.pinNode": {
+    "description": "Button label to lock a node's position during layout."
+  },
+  "common:researchGraph.tools.unpinNode": {
+    "description": "Button label to unlock a pinned node's position."
+  },
+  "common:researchGraph.tools.findPathFrom": {
+    "description": "Action button in detail panel to start path finding from the current node."
+  },
+  "common:researchGraph.hop.one": {
+    "description": "1-hop neighborhood depth toggle button."
+  },
+  "common:researchGraph.hop.two": {
+    "description": "2-hop neighborhood depth toggle button."
+  },
+  "common:researchGraph.hop.isolate": {
+    "description": "Toggle button to isolate only the current node's N-hop subgraph."
+  },
+  "common:researchGraph.hop.exitIsolate": {
+    "description": "Button label to exit isolated subgraph mode."
+  },
+  "common:researchGraph.hop.isolatedBanner": {
+    "description": "Banner text when Research Graph is in isolated subgraph mode."
+  },
+  "common:researchGraph.nav.back": {
+    "description": "Tooltip and aria-label for graph navigation back button."
+  },
+  "common:researchGraph.nav.forward": {
+    "description": "Tooltip and aria-label for graph navigation forward button."
+  },
+  "common:researchGraph.related.showMore": {
+    "description": "Expand button for truncated related nodes list."
+  },
+  "common:researchGraph.related.showLess": {
+    "description": "Collapse button for expanded related nodes list."
+  },
+  "common:researchGraph.relation.cites": {
+    "description": "Detail section title for outgoing citation paper neighbors."
+  },
+  "common:researchGraph.relation.citedBy": {
+    "description": "Detail section title for incoming citation paper neighbors."
+  },
+  "common:researchGraph.relation.sharedTopic": {
+    "description": "Detail section title for papers sharing a primary topic."
+  },
+  "common:researchGraph.relation.concepts": {
+    "description": "Detail section title for concepts linked to a paper."
+  },
+  "common:researchGraph.relation.tags": {
+    "description": "Detail section title for tag nodes linked to a paper."
+  },
+  "common:researchGraph.relation.notesAndFigures": {
+    "description": "Detail section title for notes and figures belonging to a paper."
+  },
+  "common:researchGraph.edge.title": {
+    "description": "Header title when an edge is selected in Research Graph."
+  },
+  "common:researchGraph.edge.from": {
+    "description": "Label for source node in Edge Inspector."
+  },
+  "common:researchGraph.edge.to": {
+    "description": "Label for target node in Edge Inspector."
+  },
+  "common:researchGraph.edge.evidence": {
+    "description": "Section heading for edge evidence details."
+  },
+  "common:researchGraph.edge.citationRef": {
+    "description": "Citation reference number evidence string."
+  },
+  "common:researchGraph.edge.citationGeneric": {
+    "description": "Generic citation evidence when ref number is unavailable."
+  },
+  "common:researchGraph.edge.sharedTopicDetail": {
+    "description": "Shared primary topic evidence string."
+  },
+  "common:researchGraph.edge.similarConceptDetail": {
+    "description": "Explanation text for similar_to concept edges."
+  },
+  "common:researchGraph.edge.tagDetail": {
+    "description": "Tag edge evidence string showing role and confidence."
+  },
+  "common:researchGraph.actions.aiChat": {
+    "description": "Button label to open the AI chat drawer for a paper from Research Graph."
+  },
+  "common:researchGraph.actions.comparePapers": {
+    "description": "Button label to start multi-paper compare chat from Research Graph."
+  },
+  "common:researchGraph.actions.compareTwo": {
+    "description": "Button label to compare two connected papers from Edge or Path inspector."
+  },
+  "common:researchGraph.actions.compareConnected": {
+    "description": "Action menu item to compare a paper with its connected papers."
+  },
+  "common:researchGraph.actions.openChatForQuestion": {
+    "description": "Tooltip on clickable related question rows."
+  },
+  "common:researchGraph.actions.importUrl": {
+    "description": "Button label to import a recommended paper URL into EasyPaper library."
+  },
+  "common:researchGraph.actions.importing": {
+    "description": "Loading state text while importing a recommended paper URL."
+  },
+  "common:researchGraph.actions.openExternal": {
+    "description": "Button label to open external recommendation link in a new tab."
+  },
+  "common:researchGraph.selection.count": {
+    "description": "Floating multi-select bar text showing how many papers are selected."
+  },
+  "common:researchGraph.selection.clear": {
+    "description": "Button label to clear multi-selected papers on canvas."
+  },
+  "common:researchGraph.selection.hint": {
+    "description": "Hint text in floating multi-select bar when fewer than 2 or more than 5 papers are selected."
+  },
+  "common:researchGraph.path.pickStart": {
+    "description": "Status prompt when waiting for the start node in Path Finder mode."
+  },
+  "common:researchGraph.path.pickEnd": {
+    "description": "Status prompt when waiting for the end node in Path Finder mode."
+  },
+  "common:researchGraph.path.cancel": {
+    "description": "Button label to cancel Path Finder mode."
+  },
+  "common:researchGraph.path.title": {
+    "description": "Inspector title showing the discovered shortest path between two nodes."
+  },
+  "common:researchGraph.path.notFound": {
+    "description": "Message when Dijkstra finds no visible path between two nodes."
+  },
+  "common:researchGraph.path.clear": {
+    "description": "Button label to clear highlighted path."
+  },
+  "common:researchGraph.gaps.title": {
+    "description": "Inspector heading when Knowledge Gaps overlay is active."
+  },
+  "common:researchGraph.gaps.empty": {
+    "description": "Empty state message when Knowledge Gaps API returns zero items."
+  },
+  "common:researchGraph.gaps.loading": {
+    "description": "Loading state while fetching knowledge gaps."
+  },
+  "common:researchGraph.gaps.error": {
+    "description": "Error message when knowledge gaps request fails."
+  },
+  "common:researchGraph.gaps.lowQuestionBadge": {
+    "description": "Badge label for a multi-paper concept with zero questions."
+  },
+  "common:researchGraph.gaps.noNotesBadge": {
+    "description": "Badge label for a read paper with zero notes."
+  },
+  "common:researchGraph.search.clear": {
+    "description": "Accessible label for clearing the graph search input."
+  },
+  "common:researchGraph.search.prev": {
+    "description": "Accessible label for cycling to the previous search match."
+  },
+  "common:researchGraph.search.next": {
+    "description": "Accessible label for cycling to the next search match."
+  },
+  "common:researchGraph.search.noMatches": {
+    "description": "Empty state inside Research Graph search dropdown."
+  },
+  "common:researchGraph.heatmap.openInGraph": {
+    "description": "Action button to jump from a Heatmap concept to the Research Graph node."
+  },
+  "common:researchGraph.heatmap.cellInspectorTitle": {
+    "description": "Heading for the inline cell inspector strip in Concept Heatmap."
+  },
+  "common:researchGraph.heatmap.compareSelected": {
+    "description": "Button in Concept Heatmap sidebar to compare checked papers."
+  },
+  "common:researchGraph.heatmap.selectForCompare": {
+    "description": "Accessible checkbox label for selecting a paper to compare from Concept Heatmap."
+  },
+  "common:researchGraph.actions.importSuccess": {
+    "description": "Success toast after importing a recommended paper URL from Research Graph."
+  },
+  "common:researchGraph.actions.importError": {
+    "description": "Error toast when importing a recommended paper URL fails."
+  },
+  "common:researchGraph.gaps.lowQuestionMsg": {
+    "description": "Localized gap description for a multi-paper concept with zero Q&A."
+  },
+  "common:researchGraph.gaps.noNotesMsg": {
+    "description": "Localized gap description for a read paper with zero notes."
+  },
+  "common:researchGraph.filter.tagAriaLabel": {
+    "description": "Accessible aria-label for the structured tag filter select in Research Graph."
+  },
+  "common:researchGraph.zoom.in": {
+    "description": "Accessible label and tooltip for graph zoom-in button."
+  },
+  "common:researchGraph.zoom.out": {
+    "description": "Accessible label and tooltip for graph zoom-out button."
+  },
+  "common:researchGraph.zoom.fit": {
+    "description": "Accessible label and tooltip for graph fit-to-view button."
+  },
+  "common:researchGraph.zoom.relayout": {
+    "description": "Accessible label and tooltip for graph relayout button."
+  },
+  "common:researchGraph.pending.preparing": {
+    "description": "Pending banner text while papers are still syncing graph concepts/tags."
+  },
+  "common:researchGraph.pending.ready": {
+    "description": "Non-destructive banner text notifying the user that background graph sync finished without resetting their view."
+  },
+  "common:researchGraph.pending.apply": {
+    "description": "Action button on the pending graph banner to reload updated graph data on user demand."
+  },
+  "common:researchGraph.note.pageLabel": {
+    "description": "Page subtitle displayed in the Note node detail panel."
+  },
+  "navigation:whiteboard": {
+    "description": "Sidebar navigation item and workspace tab label for Research Mode Whiteboard."
+  },
+  "whiteboard:ai.comparePapers": {
+    "description": "Research Whiteboard UI string (ai.comparePapers): Compare {{count}} papers"
+  },
+  "whiteboard:ai.contextSummary": {
+    "description": "Research Whiteboard UI string (ai.contextSummary): Synthesizing from {{papers}} paper(s) and {{notes}} note(s)."
+  },
+  "whiteboard:ai.generateFailed": {
+    "description": "Research Whiteboard UI string (ai.generateFailed): Failed to generate synthesis note."
+  },
+  "whiteboard:ai.generateNote": {
+    "description": "Research Whiteboard UI string (ai.generateNote): Generate Markdown Note"
+  },
+  "whiteboard:ai.generatedNoteTitle": {
+    "description": "Research Whiteboard UI string (ai.generatedNoteTitle): AI Synthesis Note"
+  },
+  "whiteboard:ai.generatedSuccess": {
+    "description": "Research Whiteboard UI string (ai.generatedSuccess): AI research note created on the board."
+  },
+  "whiteboard:ai.generating": {
+    "description": "Research Whiteboard UI string (ai.generating): Generating synthesis note..."
+  },
+  "whiteboard:ai.promptPlaceholder": {
+    "description": "Research Whiteboard UI string (ai.promptPlaceholder): Optional instruction (e.g. Compare methods, datasets, and limitations in a table)..."
+  },
+  "whiteboard:ai.synthModalTitle": {
+    "description": "Research Whiteboard UI string (ai.synthModalTitle): AI Research Note Synthesis"
+  },
+  "whiteboard:ai.synthesize": {
+    "description": "Research Whiteboard UI string (ai.synthesize): AI Synthesis Note"
+  },
+  "whiteboard:align.distributeH": {
+    "description": "Research Whiteboard UI string (align.distributeH): Distribute horizontally"
+  },
+  "whiteboard:align.left": {
+    "description": "Research Whiteboard UI string (align.left): Align left"
+  },
+  "whiteboard:align.top": {
+    "description": "Research Whiteboard UI string (align.top): Align top"
+  },
+  "whiteboard:board.confirmDelete": {
+    "description": "Research Whiteboard UI string (board.confirmDelete): Delete whiteboard \"{{title}}\"?"
+  },
+  "whiteboard:board.createError": {
+    "description": "Research Whiteboard UI string (board.createError): Failed to create whiteboard."
+  },
+  "whiteboard:board.created": {
+    "description": "Research Whiteboard UI string (board.created): Created a new whiteboard."
+  },
+  "whiteboard:board.defaultName": {
+    "description": "Research Whiteboard UI string (board.defaultName): Research Board {{index}}"
+  },
+  "whiteboard:board.delete": {
+    "description": "Research Whiteboard UI string (board.delete): Delete whiteboard"
+  },
+  "whiteboard:board.deleteError": {
+    "description": "Research Whiteboard UI string (board.deleteError): Failed to delete whiteboard."
+  },
+  "whiteboard:board.deleted": {
+    "description": "Research Whiteboard UI string (board.deleted): Whiteboard deleted."
+  },
+  "whiteboard:board.duplicate": {
+    "description": "Research Whiteboard UI string (board.duplicate): Duplicate whiteboard"
+  },
+  "whiteboard:board.duplicateError": {
+    "description": "Research Whiteboard UI string (board.duplicateError): Failed to duplicate whiteboard."
+  },
+  "whiteboard:board.duplicated": {
+    "description": "Research Whiteboard UI string (board.duplicated): Whiteboard duplicated."
+  },
+  "whiteboard:board.loadError": {
+    "description": "Research Whiteboard UI string (board.loadError): Failed to load whiteboard."
+  },
+  "whiteboard:board.newBoard": {
+    "description": "Research Whiteboard UI string (board.newBoard): New whiteboard"
+  },
+  "whiteboard:board.rename": {
+    "description": "Research Whiteboard UI string (board.rename): Rename whiteboard"
+  },
+  "whiteboard:board.selectBoard": {
+    "description": "Research Whiteboard UI string (board.selectBoard): Select whiteboard"
+  },
+  "whiteboard:canvas.dropPaperHere": {
+    "description": "Research Whiteboard UI string (canvas.dropPaperHere): Drop to place paper on board"
+  },
+  "whiteboard:canvas.paperAdded": {
+    "description": "Research Whiteboard UI string (canvas.paperAdded): Added \"{{title}}\" to the board."
+  },
+  "whiteboard:common.cancel": {
+    "description": "Research Whiteboard UI string (common.cancel): Cancel"
+  },
+  "whiteboard:common.close": {
+    "description": "Research Whiteboard UI string (common.close): Close"
+  },
+  "whiteboard:common.delete": {
+    "description": "Research Whiteboard UI string (common.delete): Delete"
+  },
+  "whiteboard:common.done": {
+    "description": "Research Whiteboard UI string (common.done): Done"
+  },
+  "whiteboard:connector.addLabel": {
+    "description": "Research Whiteboard UI string (connector.addLabel): Double-click to label"
+  },
+  "whiteboard:connector.bidirectional": {
+    "description": "Research Whiteboard UI string (connector.bidirectional): Bidirectional"
+  },
+  "whiteboard:connector.curved": {
+    "description": "Research Whiteboard UI string (connector.curved): Curved"
+  },
+  "whiteboard:connector.dashed": {
+    "description": "Research Whiteboard UI string (connector.dashed): Dashed"
+  },
+  "whiteboard:connector.dragToConnect": {
+    "description": "Research Whiteboard UI string (connector.dragToConnect): Drag to connect"
+  },
+  "whiteboard:connector.labelPlaceholder": {
+    "description": "Research Whiteboard UI string (connector.labelPlaceholder): Relation label..."
+  },
+  "whiteboard:connector.orthogonal": {
+    "description": "Research Whiteboard UI string (connector.orthogonal): Elbow"
+  },
+  "whiteboard:connector.relation": {
+    "description": "Research Whiteboard UI string (connector.relation): Relation type"
+  },
+  "whiteboard:connector.straight": {
+    "description": "Research Whiteboard UI string (connector.straight): Straight"
+  },
+  "whiteboard:drawer.addToBoard": {
+    "description": "Research Whiteboard UI string (drawer.addToBoard): Add to whiteboard"
+  },
+  "whiteboard:drawer.allFolders": {
+    "description": "Research Whiteboard UI string (drawer.allFolders): All folders"
+  },
+  "whiteboard:drawer.ariaLabel": {
+    "description": "Research Whiteboard UI string (drawer.ariaLabel): Research papers drawer"
+  },
+  "whiteboard:drawer.collapse": {
+    "description": "Research Whiteboard UI string (drawer.collapse): Collapse papers drawer"
+  },
+  "whiteboard:drawer.decreaseCount": {
+    "description": "Research Whiteboard UI string (drawer.decreaseCount): Decrease pages per group"
+  },
+  "whiteboard:drawer.dropPreset": {
+    "description": "Research Whiteboard UI string (drawer.dropPreset): Initial Drop Layout"
+  },
+  "whiteboard:drawer.filterAll": {
+    "description": "Research Whiteboard UI string (drawer.filterAll): All"
+  },
+  "whiteboard:drawer.filterFavorite": {
+    "description": "Research Whiteboard UI string (drawer.filterFavorite): Bookmarked"
+  },
+  "whiteboard:drawer.filterOnBoard": {
+    "description": "Research Whiteboard UI string (drawer.filterOnBoard): On board"
+  },
+  "whiteboard:drawer.focusOnBoard": {
+    "description": "Research Whiteboard UI string (drawer.focusOnBoard): Focus this paper on the board"
+  },
+  "whiteboard:drawer.folderFilter": {
+    "description": "Research Whiteboard UI string (drawer.folderFilter): Filter by folder"
+  },
+  "whiteboard:drawer.freeMoveHint": {
+    "description": "Research Whiteboard UI string (drawer.freeMoveHint): Free move after drop"
+  },
+  "whiteboard:drawer.increaseCount": {
+    "description": "Research Whiteboard UI string (drawer.increaseCount): Increase pages per group"
+  },
+  "whiteboard:drawer.noMatches": {
+    "description": "Research Whiteboard UI string (drawer.noMatches): No papers match the current filter."
+  },
+  "whiteboard:drawer.noPapers": {
+    "description": "Research Whiteboard UI string (drawer.noPapers): No research papers saved yet. Upload PDFs in Library."
+  },
+  "whiteboard:drawer.onBoardBadge": {
+    "description": "Research Whiteboard UI string (drawer.onBoardBadge): On board"
+  },
+  "whiteboard:drawer.pagesCount": {
+    "description": "Research Whiteboard UI string (drawer.pagesCount): {{count}}p"
+  },
+  "whiteboard:drawer.pagesPerGroup": {
+    "description": "Research Whiteboard UI string (drawer.pagesPerGroup): Pages per row / stack (N)"
+  },
+  "whiteboard:drawer.searchPlaceholder": {
+    "description": "Research Whiteboard UI string (drawer.searchPlaceholder): Search papers, authors, tags..."
+  },
+  "whiteboard:drawer.title": {
+    "description": "Research Whiteboard UI string (drawer.title): Research Papers"
+  },
+  "whiteboard:drawer.toggle": {
+    "description": "Research Whiteboard UI string (drawer.toggle): Toggle papers drawer ([)"
+  },
+  "whiteboard:empty.description": {
+    "description": "Research Whiteboard UI string (empty.description): Drag any research paper from the left drawer onto this infinite canvas, or pick a tool below to start mapping ideas."
+  },
+  "whiteboard:empty.tipDrag": {
+    "description": "Research Whiteboard UI string (empty.tipDrag): Drag papers from the left drawer in Horizontal, Vertical, N-Grid, or N-Stack layout."
+  },
+  "whiteboard:empty.tipFreeMove": {
+    "description": "Research Whiteboard UI string (empty.tipFreeMove): Every page card can be dragged and rearranged freely after placement."
+  },
+  "whiteboard:empty.tipPan": {
+    "description": "Research Whiteboard UI string (empty.tipPan): Scroll or hold Space + drag to pan infinitely in all directions; Ctrl+Scroll to zoom."
+  },
+  "whiteboard:empty.title": {
+    "description": "Research Whiteboard UI string (empty.title): Your infinite research whiteboard"
+  },
+  "whiteboard:export.emptyBoard": {
+    "description": "Research Whiteboard UI string (export.emptyBoard): Add items to the board before exporting."
+  },
+  "whiteboard:export.exportedJson": {
+    "description": "Research Whiteboard UI string (export.exportedJson): Exported board JSON backup."
+  },
+  "whiteboard:export.exportedMd": {
+    "description": "Research Whiteboard UI string (export.exportedMd): Exported Markdown research summary."
+  },
+  "whiteboard:export.exportedPng": {
+    "description": "Research Whiteboard UI string (export.exportedPng): Exported whiteboard PNG image."
+  },
+  "whiteboard:export.json": {
+    "description": "Research Whiteboard UI string (export.json): Export JSON Backup"
+  },
+  "whiteboard:export.markdown": {
+    "description": "Research Whiteboard UI string (export.markdown): Export Markdown Summary"
+  },
+  "whiteboard:export.menu": {
+    "description": "Research Whiteboard UI string (export.menu): Export"
+  },
+  "whiteboard:export.png": {
+    "description": "Research Whiteboard UI string (export.png): Export PNG Image"
+  },
+  "whiteboard:frame.defaultTitle": {
+    "description": "Research Whiteboard UI string (frame.defaultTitle): Research Zone"
+  },
+  "whiteboard:frame.titlePlaceholder": {
+    "description": "Research Whiteboard UI string (frame.titlePlaceholder): Zone title..."
+  },
+  "whiteboard:graphLinks.accept": {
+    "description": "Research Whiteboard UI string (graphLinks.accept): Accept connection"
+  },
+  "whiteboard:graphLinks.button": {
+    "description": "Research Whiteboard UI string (graphLinks.button): Suggest Links"
+  },
+  "whiteboard:graphLinks.buttonTitle": {
+    "description": "Research Whiteboard UI string (graphLinks.buttonTitle): Find citation and shared-concept links from Research Graph"
+  },
+  "whiteboard:graphLinks.dismiss": {
+    "description": "Research Whiteboard UI string (graphLinks.dismiss): Dismiss suggestion"
+  },
+  "whiteboard:graphLinks.failed": {
+    "description": "Research Whiteboard UI string (graphLinks.failed): Failed to fetch Research Graph links."
+  },
+  "whiteboard:graphLinks.foundCount": {
+    "description": "Research Whiteboard UI string (graphLinks.foundCount): Found {{count}} suggested paper link(s)."
+  },
+  "whiteboard:graphLinks.needTwoPapers": {
+    "description": "Research Whiteboard UI string (graphLinks.needTwoPapers): Place at least two papers on the board to suggest links."
+  },
+  "whiteboard:graphLinks.noneFound": {
+    "description": "Research Whiteboard UI string (graphLinks.noneFound): No citation or shared-concept links found between these papers."
+  },
+  "whiteboard:grid.toggle": {
+    "description": "Research Whiteboard UI string (grid.toggle): Cycle background grid (dots / lines / blank)"
+  },
+  "whiteboard:group.importFigures": {
+    "description": "Research Whiteboard UI string (group.importFigures): Import Figures / Tables"
+  },
+  "whiteboard:group.importMemos": {
+    "description": "Research Whiteboard UI string (group.importMemos): Import existing memos & highlights"
+  },
+  "whiteboard:group.openViewer": {
+    "description": "Research Whiteboard UI string (group.openViewer): Open paper in viewer"
+  },
+  "whiteboard:layout.grid": {
+    "description": "Research Whiteboard UI string (layout.grid): N-Column Grid (N pages per row)"
+  },
+  "whiteboard:layout.gridShort": {
+    "description": "Research Whiteboard UI string (layout.gridShort): N-Grid"
+  },
+  "whiteboard:layout.horizontal": {
+    "description": "Research Whiteboard UI string (layout.horizontal): Horizontal Strip"
+  },
+  "whiteboard:layout.horizontalShort": {
+    "description": "Research Whiteboard UI string (layout.horizontalShort): Row"
+  },
+  "whiteboard:layout.stack": {
+    "description": "Research Whiteboard UI string (layout.stack): N-Page Stacks (bundled)"
+  },
+  "whiteboard:layout.stackShort": {
+    "description": "Research Whiteboard UI string (layout.stackShort): N-Stack"
+  },
+  "whiteboard:layout.vertical": {
+    "description": "Research Whiteboard UI string (layout.vertical): Vertical Strip"
+  },
+  "whiteboard:layout.verticalShort": {
+    "description": "Research Whiteboard UI string (layout.verticalShort): Col"
+  },
+  "whiteboard:markdown.clickToEdit": {
+    "description": "Research Whiteboard UI string (markdown.clickToEdit): Double-click to write Markdown research notes with LaTeX math..."
+  },
+  "whiteboard:markdown.contentPlaceholder": {
+    "description": "Research Whiteboard UI string (markdown.contentPlaceholder): Write Markdown research notes, checklists, tables, or LaTeX math ($...$ / $$...$$)..."
+  },
+  "whiteboard:markdown.defaultTitle": {
+    "description": "Research Whiteboard UI string (markdown.defaultTitle): Research Note"
+  },
+  "whiteboard:markdown.downloadMd": {
+    "description": "Research Whiteboard UI string (markdown.downloadMd): Download Markdown (.md)"
+  },
+  "whiteboard:markdown.editorTitle": {
+    "description": "Research Whiteboard UI string (markdown.editorTitle): Markdown Research Note Editor"
+  },
+  "whiteboard:markdown.emptyPreview": {
+    "description": "Research Whiteboard UI string (markdown.emptyPreview): Preview will appear here."
+  },
+  "whiteboard:markdown.fmtBold": {
+    "description": "Research Whiteboard UI string (markdown.fmtBold): Bold"
+  },
+  "whiteboard:markdown.fmtCallout": {
+    "description": "Research Whiteboard UI string (markdown.fmtCallout): Callout block"
+  },
+  "whiteboard:markdown.fmtChecklist": {
+    "description": "Research Whiteboard UI string (markdown.fmtChecklist): Checklist"
+  },
+  "whiteboard:markdown.fmtHeading": {
+    "description": "Research Whiteboard UI string (markdown.fmtHeading): Heading"
+  },
+  "whiteboard:markdown.fmtItalic": {
+    "description": "Research Whiteboard UI string (markdown.fmtItalic): Italic"
+  },
+  "whiteboard:markdown.fmtMath": {
+    "description": "Research Whiteboard UI string (markdown.fmtMath): LaTeX math block"
+  },
+  "whiteboard:markdown.fmtTable": {
+    "description": "Research Whiteboard UI string (markdown.fmtTable): Comparison table"
+  },
+  "whiteboard:markdown.insertPaperRef": {
+    "description": "Research Whiteboard UI string (markdown.insertPaperRef): + Insert paper reference..."
+  },
+  "whiteboard:markdown.jumpToRef": {
+    "description": "Research Whiteboard UI string (markdown.jumpToRef): Jump to referenced paper on board"
+  },
+  "whiteboard:markdown.modeEdit": {
+    "description": "Research Whiteboard UI string (markdown.modeEdit): Edit"
+  },
+  "whiteboard:markdown.modePreview": {
+    "description": "Research Whiteboard UI string (markdown.modePreview): Preview"
+  },
+  "whiteboard:markdown.modeSplit": {
+    "description": "Research Whiteboard UI string (markdown.modeSplit): Split"
+  },
+  "whiteboard:markdown.openFullEditor": {
+    "description": "Research Whiteboard UI string (markdown.openFullEditor): Expand editor"
+  },
+  "whiteboard:markdown.tagsPlaceholder": {
+    "description": "Research Whiteboard UI string (markdown.tagsPlaceholder): Tags (comma-separated, e.g. method, ablation)"
+  },
+  "whiteboard:markdown.titlePlaceholder": {
+    "description": "Research Whiteboard UI string (markdown.titlePlaceholder): Note title..."
+  },
+  "whiteboard:minimap.title": {
+    "description": "Research Whiteboard UI string (minimap.title): Minimap"
+  },
+  "whiteboard:minimap.toggle": {
+    "description": "Research Whiteboard UI string (minimap.toggle): Toggle minimap"
+  },
+  "whiteboard:page.detach": {
+    "description": "Research Whiteboard UI string (page.detach): Detach page from group"
+  },
+  "whiteboard:page.loadingTranslation": {
+    "description": "Research Whiteboard UI string (page.loadingTranslation): Loading translation..."
+  },
+  "whiteboard:page.noTranslation": {
+    "description": "Research Whiteboard UI string (page.noTranslation): No translation saved for this page yet."
+  },
+  "whiteboard:page.openInViewer": {
+    "description": "Research Whiteboard UI string (page.openInViewer): Open this page in viewer"
+  },
+  "whiteboard:page.reattach": {
+    "description": "Research Whiteboard UI string (page.reattach): Re-attach page to group"
+  },
+  "whiteboard:page.toggleTranslation": {
+    "description": "Research Whiteboard UI string (page.toggleTranslation): Toggle translated text"
+  },
+  "whiteboard:picker.addSelected": {
+    "description": "Research Whiteboard UI string (picker.addSelected): Add Selected"
+  },
+  "whiteboard:picker.figuresLoadFailed": {
+    "description": "Research Whiteboard UI string (picker.figuresLoadFailed): Failed to load paper figures."
+  },
+  "whiteboard:picker.figuresTitle": {
+    "description": "Research Whiteboard UI string (picker.figuresTitle): Import Figures — {{title}}"
+  },
+  "whiteboard:picker.importAsMarkdown": {
+    "description": "Research Whiteboard UI string (picker.importAsMarkdown): Combine into a single Markdown research note"
+  },
+  "whiteboard:picker.importedNotesTitle": {
+    "description": "Research Whiteboard UI string (picker.importedNotesTitle): Imported Notes"
+  },
+  "whiteboard:picker.kindHighlight": {
+    "description": "Research Whiteboard UI string (picker.kindHighlight): Highlight"
+  },
+  "whiteboard:picker.kindMemo": {
+    "description": "Research Whiteboard UI string (picker.kindMemo): Memo"
+  },
+  "whiteboard:picker.memosTitle": {
+    "description": "Research Whiteboard UI string (picker.memosTitle): Import Memos & Highlights — {{title}}"
+  },
+  "whiteboard:picker.noFigures": {
+    "description": "Research Whiteboard UI string (picker.noFigures): No extracted figures or tables found for this paper."
+  },
+  "whiteboard:picker.noMemos": {
+    "description": "Research Whiteboard UI string (picker.noMemos): No memos or highlights saved for this paper yet."
+  },
+  "whiteboard:relations.cites": {
+    "description": "Research Whiteboard UI string (relations.cites): Cites"
+  },
+  "whiteboard:relations.compares": {
+    "description": "Research Whiteboard UI string (relations.compares): Compares"
+  },
+  "whiteboard:relations.contradicts": {
+    "description": "Research Whiteboard UI string (relations.contradicts): Contradicts"
+  },
+  "whiteboard:relations.extends": {
+    "description": "Research Whiteboard UI string (relations.extends): Extends"
+  },
+  "whiteboard:relations.related": {
+    "description": "Research Whiteboard UI string (relations.related): Related"
+  },
+  "whiteboard:relations.supports": {
+    "description": "Research Whiteboard UI string (relations.supports): Supports"
+  },
+  "whiteboard:save.conflict": {
+    "description": "Research Whiteboard UI string (save.conflict): Sync conflict"
+  },
+  "whiteboard:save.conflictWarning": {
+    "description": "Research Whiteboard UI string (save.conflictWarning): This board was updated elsewhere. Reload to get the latest version."
+  },
+  "whiteboard:save.error": {
+    "description": "Research Whiteboard UI string (save.error): Save failed"
+  },
+  "whiteboard:save.saved": {
+    "description": "Research Whiteboard UI string (save.saved): Saved"
+  },
+  "whiteboard:save.saving": {
+    "description": "Research Whiteboard UI string (save.saving): Saving..."
+  },
+  "whiteboard:save.unsaved": {
+    "description": "Research Whiteboard UI string (save.unsaved): Unsaved"
+  },
+  "whiteboard:search.noResults": {
+    "description": "Research Whiteboard UI string (search.noResults): No matching items on this board."
+  },
+  "whiteboard:search.paperNotOnBoard": {
+    "description": "Research Whiteboard UI string (search.paperNotOnBoard): That paper is not currently placed on this board."
+  },
+  "whiteboard:search.placeholder": {
+    "description": "Research Whiteboard UI string (search.placeholder): Search board (Ctrl+F)..."
+  },
+  "whiteboard:selection.count": {
+    "description": "Research Whiteboard UI string (selection.count): {{count}} selected"
+  },
+  "whiteboard:selection.wrapFrame": {
+    "description": "Research Whiteboard UI string (selection.wrapFrame): Group in Zone"
+  },
+  "whiteboard:shape.ellipse": {
+    "description": "Research Whiteboard UI string (shape.ellipse): Ellipse"
+  },
+  "whiteboard:shape.labelPlaceholder": {
+    "description": "Research Whiteboard UI string (shape.labelPlaceholder): Label..."
+  },
+  "whiteboard:shape.rect": {
+    "description": "Research Whiteboard UI string (shape.rect): Rectangle"
+  },
+  "whiteboard:stack.expandAll": {
+    "description": "Research Whiteboard UI string (stack.expandAll): Expand all pages in stack"
+  },
+  "whiteboard:stack.nextPage": {
+    "description": "Research Whiteboard UI string (stack.nextPage): Next page in stack"
+  },
+  "whiteboard:stack.popOut": {
+    "description": "Research Whiteboard UI string (stack.popOut): Pop current page out as free card"
+  },
+  "whiteboard:stack.prevPage": {
+    "description": "Research Whiteboard UI string (stack.prevPage): Previous page in stack"
+  },
+  "whiteboard:sticky.placeholder": {
+    "description": "Research Whiteboard UI string (sticky.placeholder): Write a quick memo..."
+  },
+  "whiteboard:text.placeholder": {
+    "description": "Research Whiteboard UI string (text.placeholder): Type text..."
+  },
+  "whiteboard:tools.connector": {
+    "description": "Research Whiteboard UI string (tools.connector): Connector"
+  },
+  "whiteboard:tools.dockAria": {
+    "description": "Research Whiteboard UI string (tools.dockAria): Whiteboard tools"
+  },
+  "whiteboard:tools.eraser": {
+    "description": "Research Whiteboard UI string (tools.eraser): Eraser"
+  },
+  "whiteboard:tools.frame": {
+    "description": "Research Whiteboard UI string (tools.frame): Zone Frame"
+  },
+  "whiteboard:tools.hand": {
+    "description": "Research Whiteboard UI string (tools.hand): Pan Hand"
+  },
+  "whiteboard:tools.highlighter": {
+    "description": "Research Whiteboard UI string (tools.highlighter): Highlighter (anchors to pages)"
+  },
+  "whiteboard:tools.markdown": {
+    "description": "Research Whiteboard UI string (tools.markdown): Markdown Research Note"
+  },
+  "whiteboard:tools.pen": {
+    "description": "Research Whiteboard UI string (tools.pen): Pen (anchors to pages)"
+  },
+  "whiteboard:tools.redo": {
+    "description": "Research Whiteboard UI string (tools.redo): Redo"
+  },
+  "whiteboard:tools.select": {
+    "description": "Research Whiteboard UI string (tools.select): Select"
+  },
+  "whiteboard:tools.shape": {
+    "description": "Research Whiteboard UI string (tools.shape): Shape"
+  },
+  "whiteboard:tools.sticky": {
+    "description": "Research Whiteboard UI string (tools.sticky): Sticky Note"
+  },
+  "whiteboard:tools.text": {
+    "description": "Research Whiteboard UI string (tools.text): Text"
+  },
+  "whiteboard:tools.undo": {
+    "description": "Research Whiteboard UI string (tools.undo): Undo"
+  },
+  "whiteboard:views.bookmarks": {
+    "description": "Research Whiteboard UI string (views.bookmarks): Saved Views"
+  },
+  "whiteboard:views.defaultName": {
+    "description": "Research Whiteboard UI string (views.defaultName): View {{index}}"
+  },
+  "whiteboard:views.empty": {
+    "description": "Research Whiteboard UI string (views.empty): No saved camera views yet."
+  },
+  "whiteboard:views.saveCurrent": {
+    "description": "Research Whiteboard UI string (views.saveCurrent): Save view"
+  },
+  "whiteboard:views.savedToast": {
+    "description": "Research Whiteboard UI string (views.savedToast): Saved camera view \"{{name}}\"."
+  },
+  "whiteboard:zoom.fit": {
+    "description": "Research Whiteboard UI string (zoom.fit): Fit content (Shift+1)"
+  },
+  "whiteboard:zoom.in": {
+    "description": "Research Whiteboard UI string (zoom.in): Zoom in"
+  },
+  "whiteboard:zoom.out": {
+    "description": "Research Whiteboard UI string (zoom.out): Zoom out"
+  },
+  "whiteboard:zoom.reset": {
+    "description": "Research Whiteboard UI string (zoom.reset): Reset zoom to 100%"
   }
 }

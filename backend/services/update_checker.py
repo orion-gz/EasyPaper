@@ -8,18 +8,27 @@
 
 import asyncio
 import json
+import logging
 from pathlib import Path
 import subprocess
 import sys
 from datetime import datetime, timezone
 from typing import Optional
+from urllib.parse import urlparse
 
-from config import get_project_root
+import httpx
+
+from config import get_developer_comment_url, get_project_root
 from services.db import db_get_meta, db_set_meta
+
+logger = logging.getLogger(__name__)
 
 VALID_INTERVALS = ("daily", "weekly", "never")
 DEFAULT_INTERVAL = "weekly"
 FRONTEND_BUILD_COMMIT_FILENAME = ".build-commit"
+DEVELOPER_COMMENT_TIMEOUT_SECONDS = 3.0
+DEVELOPER_COMMENT_MAX_BYTES = 16384
+DEVELOPER_COMMENT_MAX_LENGTH = 280
 
 _current_version_cache: Optional[str] = None
 _current_version_date_cache: Optional[str] = None
@@ -125,11 +134,107 @@ async def _get_commit_date(ref: str) -> Optional[str]:
     return out if code == 0 and out else None
 
 
-async def check_for_update() -> dict:
+def _normalize_comment_line(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    cleaned = " ".join(value.split()).strip()
+    if not cleaned:
+        return ""
+    if len(cleaned) > DEVELOPER_COMMENT_MAX_LENGTH:
+        return cleaned[: DEVELOPER_COMMENT_MAX_LENGTH - 1].rstrip() + "…"
+    return cleaned
+
+
+def parse_developer_comment(raw_text: str, locale: Optional[str] = None) -> str:
+    """GitHub Gist 등의 원격 텍스트(일반 한줄 텍스트 또는 선택적 JSON)에서
+    표시할 개발자 한줄 코멘트를 추출합니다.
+
+    지원 형식:
+    - 일반 텍스트: 그대로 한 줄로 정규화해 반환 (비어 있으면 "")
+    - JSON 객체:
+      - {"enabled": false, ...} -> ""
+      - {"ko": "...", "en": "..."} -> 요청 locale에 맞는 문구 선택
+      - {"comment": "..."} / {"comment": {"ko": "...", "en": "..."}} / {"message": ...}
+    """
+    if not isinstance(raw_text, str):
+        return ""
+    stripped = raw_text.strip()
+    if not stripped:
+        return ""
+
+    norm_locale = (locale or "").strip().lower().split("-", 1)[0].split("_", 1)[0]
+
+    if stripped.startswith("{"):
+        try:
+            payload = json.loads(stripped)
+        except ValueError:
+            payload = None
+        if isinstance(payload, dict):
+            if payload.get("enabled") is False:
+                return ""
+            for direct_key in ("comment", "message", "text"):
+                val = payload.get(direct_key)
+                if isinstance(val, str):
+                    return _normalize_comment_line(val)
+                if isinstance(val, dict):
+                    payload = val
+                    break
+            candidate_keys = []
+            if norm_locale:
+                candidate_keys.append(norm_locale)
+            for fallback_key in ("default", "en", "ko"):
+                if fallback_key not in candidate_keys:
+                    candidate_keys.append(fallback_key)
+            for key in candidate_keys:
+                normalized = _normalize_comment_line(payload.get(key))
+                if normalized:
+                    return normalized
+            return ""
+
+    return _normalize_comment_line(stripped)
+
+
+async def fetch_developer_comment(
+    locale: Optional[str] = None,
+    timeout: float = DEVELOPER_COMMENT_TIMEOUT_SECONDS,
+) -> str:
+    """설정된 원격 URL(예: GitHub Gist Raw URL)에서 한줄 개발자 코멘트를 가져옵니다.
+
+    URL이 미설정이거나, 응답이 비어 있거나, 네트워크/HTTP 오류가 발생해도 예외를
+    내지 않고 빈 문자열("")을 반환해 업데이트 흐름을 방해하지 않습니다.
+    """
+    url = get_developer_comment_url()
+    if not url:
+        return ""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return ""
+
+    try:
+        async with httpx.AsyncClient(
+            timeout=timeout,
+            follow_redirects=True,
+            headers={"Cache-Control": "no-cache"},
+        ) as client:
+            resp = await client.get(url)
+        if resp.status_code != 200:
+            return ""
+        content_type = (resp.headers.get("content-type") or "").lower()
+        if "text/html" in content_type:
+            return ""
+        if len(resp.content) > DEVELOPER_COMMENT_MAX_BYTES:
+            return ""
+        return parse_developer_comment(resp.text, locale=locale)
+    except Exception as exc:
+        logger.debug("개발자 코멘트 조회 실패(무시됨): %s", exc)
+        return ""
+
+
+async def check_for_update(locale: Optional[str] = None) -> dict:
     """원격 origin/main을 fetch해 현재 버전과 비교합니다.
 
     반환값: {ok, current_version, current_version_date, latest_version,
-    latest_version_date, update_available, changelog, error?}
+    latest_version_date, update_available, changelog, developer_comment, error?}
     changelog는 현재 버전에는 없고 최신 버전에는 있는 커밋들의 {sha, subject} 목록
     (오래된 순 → 최신 순). *_version_date는 해시 자체는 그대로 두고 화면에 표시할
     때 사람이 읽기 쉽도록 덧붙이는 커밋 날짜(YYYY-MM-DD)다.
@@ -147,6 +252,7 @@ async def check_for_update() -> dict:
             "latest_version_date": current_version_date,
             "update_available": False,
             "changelog": [],
+            "developer_comment": "",
             "error": f"원격 저장소 확인 실패: {fetch_err or '알 수 없는 오류'}",
         }
 
@@ -160,6 +266,7 @@ async def check_for_update() -> dict:
             "latest_version_date": current_version_date,
             "update_available": False,
             "changelog": [],
+            "developer_comment": "",
             "error": f"최신 버전 확인 실패: {latest_err or '알 수 없는 오류'}",
         }
     latest_version = latest_out
@@ -188,10 +295,14 @@ async def check_for_update() -> dict:
             "latest_version_date": effective_current_date,
             "update_available": False,
             "changelog": [],
+            "developer_comment": "",
         }
 
-    latest_version_date = await _get_commit_date("origin/main")
-    changelog = await _get_changelog(changelog_base, "origin/main")
+    latest_version_date, changelog, developer_comment = await asyncio.gather(
+        _get_commit_date("origin/main"),
+        _get_changelog(changelog_base, "origin/main"),
+        fetch_developer_comment(locale=locale),
+    )
     return {
         "ok": True,
         "current_version": effective_current,
@@ -200,6 +311,7 @@ async def check_for_update() -> dict:
         "latest_version_date": latest_version_date,
         "update_available": True,
         "changelog": changelog,
+        "developer_comment": developer_comment,
     }
 
 
@@ -278,7 +390,7 @@ def set_update_check_interval(interval: str) -> dict:
     return get_update_check_config()
 
 
-async def get_post_update_notice() -> dict:
+async def get_post_update_notice(locale: Optional[str] = None) -> dict:
     """직전 재시작으로 버전이 바뀌었다면(=방금 업데이트됨) 딱 한 번만 안내 정보를
     반환합니다. 이미 안내한 버전이면 show=False를 반환하고, 최초 실행(기록이
     아예 없는 경우)에는 지금 버전을 기준값으로만 저장해두고 안내하지 않습니다
@@ -290,11 +402,32 @@ async def get_post_update_notice() -> dict:
 
     if last_shown is None:
         db_set_meta("last_shown_update_version", current_version)
-        return {"show": False, "version": current_version, "version_date": current_version_date, "changelog": []}
+        return {
+            "show": False,
+            "version": current_version,
+            "version_date": current_version_date,
+            "changelog": [],
+            "developer_comment": "",
+        }
 
     if last_shown == current_version:
-        return {"show": False, "version": current_version, "version_date": current_version_date, "changelog": []}
+        return {
+            "show": False,
+            "version": current_version,
+            "version_date": current_version_date,
+            "changelog": [],
+            "developer_comment": "",
+        }
 
-    changelog = await _get_changelog(last_shown, "HEAD")
+    changelog, developer_comment = await asyncio.gather(
+        _get_changelog(last_shown, "HEAD"),
+        fetch_developer_comment(locale=locale),
+    )
     db_set_meta("last_shown_update_version", current_version)
-    return {"show": True, "version": current_version, "version_date": current_version_date, "changelog": changelog}
+    return {
+        "show": True,
+        "version": current_version,
+        "version_date": current_version_date,
+        "changelog": changelog,
+        "developer_comment": developer_comment,
+    }

@@ -1,0 +1,413 @@
+"""Research Whiteboard persistence, validation, graph link suggestions, and AI synthesis."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+from typing import Any, AsyncGenerator, Dict, List, Optional
+
+from fastapi import HTTPException
+
+from services.db import (
+    db_create_whiteboard,
+    db_delete_whiteboard,
+    db_get_paper_edges_for_docs,
+    db_get_shared_concepts_for_docs,
+    db_get_whiteboard,
+    db_list_whiteboards,
+    db_update_whiteboard,
+)
+from services.ownership import require_owned_documents
+
+MAX_WHITEBOARD_STATE_BYTES = 10 * 1024 * 1024  # 10 MiB
+MAX_SYNTHESIS_DOCS = 8
+SYNTHESIS_TOTAL_CONTEXT_CHARS = 32_000
+
+DEFAULT_VIEWPORT: Dict[str, float] = {"x": 0.0, "y": 0.0, "zoom": 1.0}
+
+
+def default_whiteboard_state() -> Dict[str, Any]:
+    return {
+        "schemaVersion": 1,
+        "gridStyle": "dots",
+        "groups": {},
+        "items": {},
+        "frames": {},
+        "connectors": {},
+        "strokes": [],
+        "savedViews": [],
+    }
+
+
+def normalize_viewport(raw: Any) -> Dict[str, float]:
+    if not isinstance(raw, dict):
+        return dict(DEFAULT_VIEWPORT)
+    try:
+        x = float(raw.get("x", 0.0))
+        y = float(raw.get("y", 0.0))
+        zoom = float(raw.get("zoom", 1.0))
+    except (TypeError, ValueError):
+        return dict(DEFAULT_VIEWPORT)
+    if zoom <= 0:
+        zoom = 1.0
+    zoom = max(0.08, min(4.0, zoom))
+    return {"x": x, "y": y, "zoom": zoom}
+
+
+def normalize_whiteboard_state(raw: Any) -> Dict[str, Any]:
+    base = default_whiteboard_state()
+    if not isinstance(raw, dict):
+        return base
+    base["schemaVersion"] = int(raw.get("schemaVersion") or 1)
+    grid_style = raw.get("gridStyle")
+    base["gridStyle"] = grid_style if grid_style in ("dots", "grid", "none") else "dots"
+    for dict_field in ("groups", "items", "frames", "connectors"):
+        val = raw.get(dict_field)
+        base[dict_field] = val if isinstance(val, dict) else {}
+    for list_field in ("strokes", "savedViews"):
+        val = raw.get(list_field)
+        base[list_field] = val if isinstance(val, list) else []
+    return base
+
+
+def encode_and_validate_state(state: Any) -> str:
+    normalized = normalize_whiteboard_state(state)
+    encoded = json.dumps(normalized, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > MAX_WHITEBOARD_STATE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="화이트보드 상태 데이터는 10MiB 이하여야 합니다.",
+        )
+    return encoded
+
+
+def _parse_json(raw: Optional[str], fallback: Any) -> Any:
+    if not raw:
+        return fallback
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, type(fallback)) else fallback
+    except (TypeError, json.JSONDecodeError):
+        return fallback
+
+
+def summarize_state(state: Dict[str, Any]) -> Dict[str, int]:
+    doc_ids = set()
+    groups = state.get("groups") or {}
+    items = state.get("items") or {}
+    if isinstance(groups, dict):
+        for group in groups.values():
+            if isinstance(group, dict) and isinstance(group.get("docId"), str) and group["docId"]:
+                doc_ids.add(group["docId"])
+    if isinstance(items, dict):
+        for item in items.values():
+            if isinstance(item, dict) and isinstance(item.get("docId"), str) and item["docId"]:
+                doc_ids.add(item["docId"])
+    return {
+        "paper_count": len(doc_ids),
+        "item_count": len(items) if isinstance(items, dict) else 0,
+        "connector_count": len(state.get("connectors") or {}) if isinstance(state.get("connectors"), dict) else 0,
+    }
+
+
+def serialize_whiteboard_summary(row: Dict[str, Any]) -> Dict[str, Any]:
+    state = normalize_whiteboard_state(_parse_json(row.get("state_json"), {}))
+    counts = summarize_state(state)
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "version": int(row.get("version") or 1),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        **counts,
+    }
+
+
+def serialize_whiteboard_detail(row: Dict[str, Any]) -> Dict[str, Any]:
+    viewport = normalize_viewport(_parse_json(row.get("viewport_json"), {}))
+    state = normalize_whiteboard_state(_parse_json(row.get("state_json"), {}))
+    counts = summarize_state(state)
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "viewport": viewport,
+        "state": state,
+        "version": int(row.get("version") or 1),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        **counts,
+    }
+
+
+def list_whiteboards(username: str) -> List[Dict[str, Any]]:
+    rows = db_list_whiteboards(username)
+    return [serialize_whiteboard_summary(row) for row in rows]
+
+
+def get_whiteboard(board_id: str, username: str) -> Dict[str, Any]:
+    row = db_get_whiteboard(board_id, username)
+    if not row:
+        raise HTTPException(status_code=404, detail="화이트보드를 찾을 수 없습니다.")
+    return serialize_whiteboard_detail(row)
+
+
+def create_whiteboard(
+    username: str,
+    title: str,
+    viewport: Optional[Dict[str, Any]] = None,
+    state: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    clean_title = (title or "").strip()[:120] or "Untitled Whiteboard"
+    board_id = f"wb_{uuid.uuid4().hex[:16]}"
+    viewport_json = json.dumps(normalize_viewport(viewport), ensure_ascii=False, separators=(",", ":"))
+    state_json = encode_and_validate_state(state or default_whiteboard_state())
+    row = db_create_whiteboard(board_id, username, clean_title, viewport_json, state_json)
+    return serialize_whiteboard_detail(row)
+
+
+def update_whiteboard(
+    board_id: str,
+    username: str,
+    *,
+    title: Optional[str] = None,
+    viewport: Optional[Dict[str, Any]] = None,
+    state: Optional[Dict[str, Any]] = None,
+    expected_version: Optional[int] = None,
+) -> Dict[str, Any]:
+    clean_title = None
+    if title is not None:
+        clean_title = title.strip()[:120] or "Untitled Whiteboard"
+    viewport_json = (
+        json.dumps(normalize_viewport(viewport), ensure_ascii=False, separators=(",", ":"))
+        if viewport is not None
+        else None
+    )
+    state_json = encode_and_validate_state(state) if state is not None else None
+    row, conflict = db_update_whiteboard(
+        board_id,
+        username,
+        title=clean_title,
+        viewport_json=viewport_json,
+        state_json=state_json,
+        expected_version=expected_version,
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="화이트보드를 찾을 수 없습니다.")
+    if conflict:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "화이트보드가 다른 탭이나 기기에서 수정되었습니다.",
+                "server_version": row["version"],
+                "updated_at": row["updated_at"],
+            },
+        )
+    return serialize_whiteboard_detail(row)
+
+
+def duplicate_whiteboard(board_id: str, username: str, new_title: Optional[str] = None) -> Dict[str, Any]:
+    source = db_get_whiteboard(board_id, username)
+    if not source:
+        raise HTTPException(status_code=404, detail="화이트보드를 찾을 수 없습니다.")
+    title = (new_title or "").strip()[:120] or f"{source['title']} (Copy)"[:120]
+    new_id = f"wb_{uuid.uuid4().hex[:16]}"
+    row = db_create_whiteboard(new_id, username, title, source["viewport_json"], source["state_json"])
+    return serialize_whiteboard_detail(row)
+
+
+def delete_whiteboard(board_id: str, username: str) -> bool:
+    deleted = db_delete_whiteboard(board_id, username)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="화이트보드를 찾을 수 없습니다.")
+    return True
+
+
+def get_suggested_links(username: str, doc_ids: List[str]) -> List[Dict[str, Any]]:
+    """Suggest connections between papers on the board using Research Graph data."""
+    deduped = list(dict.fromkeys(d for d in doc_ids if isinstance(d, str) and d))
+    if len(deduped) < 2:
+        return []
+    docs = require_owned_documents(deduped, username)
+    doc_map = {doc["id"]: doc for doc in docs}
+    suggestions: List[Dict[str, Any]] = []
+    seen_pairs: set[tuple[str, str, str]] = set()
+
+    # 1. Persisted citation / graph edges from paper_edges
+    for edge in db_get_paper_edges_for_docs(deduped):
+        a = edge.get("doc_id_a")
+        b = edge.get("doc_id_b")
+        if not a or not b or a == b:
+            continue
+        edge_type = edge.get("edge_type") or "related"
+        relation_type = "cites" if "cit" in edge_type.lower() else "related"
+        pair_key = (a, b, relation_type)
+        if pair_key in seen_pairs:
+            continue
+        seen_pairs.add(pair_key)
+        detail = edge.get("detail") if isinstance(edge.get("detail"), dict) else {}
+        label = detail.get("label") or ("Cites" if relation_type == "cites" else "Related")
+        suggestions.append({
+            "id": f"sug_{a}_{b}_{relation_type}",
+            "from_doc_id": a,
+            "to_doc_id": b,
+            "relation_type": relation_type,
+            "label": label,
+            "reason": detail.get("reason") or detail.get("matched_title") or edge_type,
+            "strength": float(detail.get("score") or 0.9),
+            "source": "citation" if relation_type == "cites" else "paper_edge",
+        })
+
+    # 2. Shared concepts extracted into paper_concepts
+    shared_concepts = db_get_shared_concepts_for_docs(deduped)
+    for (a, b), concepts in shared_concepts.items():
+        if not concepts:
+            continue
+        pair_key = (a, b, "compares")
+        if pair_key in seen_pairs:
+            continue
+        seen_pairs.add(pair_key)
+        top_concepts = sorted(set(concepts))[:3]
+        suggestions.append({
+            "id": f"sug_{a}_{b}_concepts",
+            "from_doc_id": a,
+            "to_doc_id": b,
+            "relation_type": "compares",
+            "label": ", ".join(top_concepts),
+            "reason": f"Shared concepts ({len(concepts)}): {', '.join(top_concepts)}",
+            "strength": min(1.0, 0.4 + 0.15 * len(concepts)),
+            "source": "shared_concepts",
+            "concepts": top_concepts,
+        })
+
+    # 3. Fallback shared categories from document metadata when no citation/concept link exists
+    for i in range(len(deduped)):
+        for j in range(i + 1, len(deduped)):
+            a, b = deduped[i], deduped[j]
+            if any(
+                (s["from_doc_id"] == a and s["to_doc_id"] == b)
+                or (s["from_doc_id"] == b and s["to_doc_id"] == a)
+                for s in suggestions
+            ):
+                continue
+            cats_a = set((doc_map[a].get("metadata") or {}).get("categories") or [])
+            cats_b = set((doc_map[b].get("metadata") or {}).get("categories") or [])
+            common = sorted(cats_a & cats_b)
+            if not common:
+                continue
+            suggestions.append({
+                "id": f"sug_{a}_{b}_category",
+                "from_doc_id": a,
+                "to_doc_id": b,
+                "relation_type": "related",
+                "label": common[0],
+                "reason": f"Shared category: {', '.join(common[:3])}",
+                "strength": 0.45,
+                "source": "shared_category",
+            })
+
+    suggestions.sort(key=lambda item: item["strength"], reverse=True)
+    return suggestions[:40]
+
+
+async def stream_whiteboard_synthesis(
+    username: str,
+    *,
+    prompt: str,
+    doc_selections: List[Dict[str, Any]],
+    notes: List[Dict[str, Any]],
+    language: str = "ko",
+) -> AsyncGenerator[str, None]:
+    """Build grounded context from selected board items and stream a Markdown research note."""
+    from routers.upload import ensure_session, sessions
+    from services.llm_client import stream_chat
+    from services.processing_policy import ensure_documents_processing_allowed
+    from services.rate_limiter import enforce_rate_limit
+
+    doc_ids: List[str] = []
+    pages_by_doc: Dict[str, List[int]] = {}
+    for entry in doc_selections:
+        doc_id = entry.get("doc_id")
+        if not isinstance(doc_id, str) or not doc_id:
+            continue
+        if doc_id not in pages_by_doc:
+            doc_ids.append(doc_id)
+            pages_by_doc[doc_id] = []
+        for p in entry.get("pages") or []:
+            if isinstance(p, int) and p >= 1 and p not in pages_by_doc[doc_id]:
+                pages_by_doc[doc_id].append(p)
+
+    doc_ids = doc_ids[:MAX_SYNTHESIS_DOCS]
+    if not doc_ids and not notes:
+        raise HTTPException(
+            status_code=400,
+            detail="종합 노트를 생성할 논문, 페이지 또는 메모를 하나 이상 선택해 주세요.",
+        )
+
+    docs = require_owned_documents(doc_ids, username) if doc_ids else []
+    if docs:
+        ensure_documents_processing_allowed(docs, "chat")
+    enforce_rate_limit("chat", username)
+
+    paper_blocks: List[str] = []
+    per_doc_budget = (SYNTHESIS_TOTAL_CONTEXT_CHARS // max(1, len(docs))) if docs else 0
+    for idx, (doc_id, doc) in enumerate(zip(doc_ids, docs), start=1):
+        title = (doc.get("metadata") or {}).get("title") or doc.get("filename") or doc_id
+        loaded = await asyncio.to_thread(ensure_session, doc_id)
+        selected_pages = sorted(pages_by_doc.get(doc_id) or [])
+        chunks: List[str] = []
+        if loaded and doc_id in sessions:
+            all_pages = sessions[doc_id].get("pages") or []
+            if selected_pages:
+                wanted = set(selected_pages)
+                target_pages = [p for p in all_pages if p.get("page_num") in wanted]
+            else:
+                target_pages = all_pages[:5]
+            for page in target_pages:
+                text = (page.get("text") or "").strip()
+                if text:
+                    chunks.append(f"--- Page {page.get('page_num', 0)} ---\n{text}")
+        body = "\n\n".join(chunks)
+        if len(body) > per_doc_budget > 0:
+            body = body[:per_doc_budget] + "\n\n[이하 생략]"
+        page_hint = f" (Selected pages: {', '.join(map(str, selected_pages))})" if selected_pages else ""
+        paper_blocks.append(f"===== Paper {idx}: {title} [doc_id={doc_id}]{page_hint} =====\n{body}")
+
+    note_blocks: List[str] = []
+    for idx, note in enumerate(notes[:20], start=1):
+        note_title = str(note.get("title") or "").strip()
+        note_text = str(note.get("content") or "").strip()
+        if not note_text:
+            continue
+        header = f"Note {idx}: {note_title}" if note_title else f"Note {idx}"
+        note_blocks.append(f"--- {header} ---\n{note_text[:3000]}")
+
+    lang_instruction = (
+        "응답은 한국어 Markdown 연구 노트로 작성하세요."
+        if language == "ko"
+        else "Write the response as a concise, structured Markdown research note in English."
+    )
+    system_prompt = (
+        "You are a research synthesis assistant integrated into EasyPaper's Research Whiteboard.\n"
+        "Synthesize the selected papers, pages, and researcher notes into a crisp, well-structured "
+        "Markdown research note (use headings, bullet points, comparison tables when appropriate, "
+        "and LaTeX math $...$ / $$...$$ when referencing equations). Stay strictly grounded in the provided context.\n"
+        f"{lang_instruction}\n\n"
+    )
+    if paper_blocks:
+        system_prompt += "[Selected Papers & Pages]\n" + "\n\n".join(paper_blocks) + "\n\n"
+    if note_blocks:
+        system_prompt += "[Selected Researcher Notes]\n" + "\n\n".join(note_blocks) + "\n\n"
+
+    user_message = (prompt or "").strip() or (
+        "선택된 논문·페이지·메모의 핵심 내용, 공통점과 차이점, 그리고 후속 연구 질문을 구조화된 연구 노트로 정리해 주세요."
+        if language == "ko"
+        else "Synthesize the selected papers, pages, and notes into key takeaways, comparisons, and open research questions."
+    )
+
+    async for token in stream_chat(
+        system_prompt=system_prompt,
+        history_messages=[{"role": "user", "content": user_message}],
+        session_id=f"wb_synth_{uuid.uuid4().hex[:12]}",
+    ):
+        yield token
