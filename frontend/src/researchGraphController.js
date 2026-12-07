@@ -198,6 +198,7 @@ export function createResearchGraphController(deps) {
     COMPARE_MIN_DOCS,
     COMPARE_MAX_DOCS,
     // API & chat formatting functions
+    mountChatModelPicker,
     streamGraphChatAPI,
     formatChatHtml,
     decorateCodeBlocks,
@@ -520,33 +521,31 @@ export function createResearchGraphController(deps) {
     if ((ctx.userLinks?.length || 0) > 0) dataBadges.push(t('common:researchGraph.chat.dataLinks', { count: ctx.userLinks.length }))
 
     const canClear = thread.messages.length > 0 && !graphChatActiveStream
-    const sourcesOpen = Boolean(thread.sourcesExpanded)
 
-    const primaryRowHtml = ctx.primaryPaper
+    const primaryChipHtml = ctx.primaryPaper
       ? `
-        <li class="rg-chat-source-row is-primary">
+        <span class="rg-chat-source-chip is-primary" role="listitem" title="${escapeHtml(ctx.primaryPaper.label || '')}">
           <span class="rg-chat-source-primary-tag">${escapeHtml(t('common:researchGraph.chat.primaryBadge'))}</span>
-          <span class="rg-chat-source-title" title="${escapeHtml(ctx.primaryPaper.label || '')}">${escapeHtml(ctx.primaryPaper.label || '')}</span>
-        </li>
+          <span class="rg-chat-source-chip-title">${escapeHtml(ctx.primaryPaper.label || '')}</span>
+        </span>
       `
       : ''
 
-    const relatedRowsHtml = (ctx.relatedPapers || []).map(rp => {
+    const relatedChipsHtml = (ctx.relatedPapers || []).map(rp => {
       const checked = !thread.excludedDocIds.has(rp.docId)
       const relBadge = formatGraphChatRelationBadge(rp)
+      const chipTooltip = relBadge ? `${rp.label} (${relBadge})` : rp.label
       return `
-        <li class="rg-chat-source-row${checked ? '' : ' is-excluded'}">
-          <label class="rg-chat-source-check">
-            <input type="checkbox" data-rg-chat-toggle-doc="${escapeHtml(rp.docId)}" aria-label="${escapeHtml(t('common:researchGraph.chat.excludePaperAria'))}"${checked ? ' checked' : ''}>
-            <span class="rg-chat-source-title" title="${escapeHtml(rp.label)}">${escapeHtml(rp.label)}</span>
-          </label>
-          <span class="rg-chat-source-rel">${escapeHtml(relBadge)}</span>
-          <button type="button" class="rg-chat-source-focus-btn" data-rg-focus-node="${escapeHtml(rp.nodeId)}" title="${escapeHtml(t('common:researchGraph.chat.focusPaperBtn'))}" aria-label="${escapeHtml(t('common:researchGraph.chat.focusPaperBtn'))}">${icon('target', 12)}</button>
-        </li>
+        <span class="rg-chat-source-chip${checked ? '' : ' is-excluded'}" role="listitem">
+          <button type="button" class="rg-chat-source-chip-toggle" data-rg-chat-toggle-doc="${escapeHtml(rp.docId)}" aria-pressed="${checked}" aria-label="${escapeHtml(t('common:researchGraph.chat.excludePaperAria'))}" title="${escapeHtml(chipTooltip)}">
+            <span class="rg-chat-source-chip-title">${escapeHtml(rp.label)}</span>
+          </button>
+          <button type="button" class="rg-chat-source-focus-btn" data-rg-focus-node="${escapeHtml(rp.nodeId)}" title="${escapeHtml(t('common:researchGraph.chat.focusPaperBtn'))}" aria-label="${escapeHtml(t('common:researchGraph.chat.focusPaperBtn'))}">${icon('target', 11)}</button>
+        </span>
       `
     }).join('')
 
-    const hasSourceItems = Boolean(primaryRowHtml || relatedRowsHtml || dataBadges.length)
+    const hasPaperChips = Boolean(primaryChipHtml || relatedChipsHtml)
 
     card.innerHTML = `
       <div class="rg-chat-context-head">
@@ -561,27 +560,13 @@ export function createResearchGraphController(deps) {
         ` : ''}
       </div>
       <div class="rg-chat-context-meta-row">
-        <button type="button" id="rg-chat-sources-toggle" class="rg-chat-sources-toggle" aria-expanded="${sourcesOpen}"${hasSourceItems ? '' : ' disabled'}>
-          <span class="rg-chat-summary-pill">${escapeHtml(summaryText)}</span>
-          ${dataBadges.length ? `<span class="rg-chat-data-inline">${escapeHtml(dataBadges.slice(0, 3).join(' · '))}</span>` : ''}
-          ${hasSourceItems ? icon(sourcesOpen ? 'chevronUp' : 'chevronDown', 13) : ''}
-        </button>
+        <span class="rg-chat-summary-pill">${escapeHtml(summaryText)}</span>
+        ${dataBadges.length ? `<span class="rg-chat-data-inline" aria-label="${escapeHtml(t('common:researchGraph.chat.dataHeading'))}" title="${escapeHtml(dataBadges.join(' · '))}">${escapeHtml(dataBadges.slice(0, 3).join(' · '))}</span>` : ''}
       </div>
-      ${sourcesOpen && hasSourceItems ? `
-        <div class="rg-chat-sources-drawer">
-          ${primaryRowHtml || relatedRowsHtml ? `
-            <div class="rg-chat-sources-label">${escapeHtml(t('common:researchGraph.chat.sourcesHeading'))}</div>
-            <ul class="rg-chat-sources-list">
-              ${primaryRowHtml}
-              ${relatedRowsHtml}
-            </ul>
-          ` : ''}
-          ${dataBadges.length ? `
-            <div class="rg-chat-sources-label">${escapeHtml(t('common:researchGraph.chat.dataHeading'))}</div>
-            <div class="rg-chat-data-pills">
-              ${dataBadges.map(b => `<span class="rg-chat-data-pill">${escapeHtml(b)}</span>`).join('')}
-            </div>
-          ` : ''}
+      ${hasPaperChips ? `
+        <div class="rg-chat-source-chips" role="list" aria-label="${escapeHtml(t('common:researchGraph.chat.sourcesHeading'))}">
+          ${primaryChipHtml}
+          ${relatedChipsHtml}
         </div>
       ` : ''}
     `
@@ -595,16 +580,11 @@ export function createResearchGraphController(deps) {
       renderGraphChatMessages()
     })
 
-    $('rg-chat-sources-toggle')?.addEventListener('click', () => {
-      thread.sourcesExpanded = !thread.sourcesExpanded
-      renderGraphChatContextCard()
-    })
-
-    card.querySelectorAll('[data-rg-chat-toggle-doc]').forEach(cb => {
-      cb.addEventListener('change', () => {
-        const docId = cb.dataset.rgChatToggleDoc
+    card.querySelectorAll('[data-rg-chat-toggle-doc]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const docId = btn.dataset.rgChatToggleDoc
         if (!docId) return
-        if (cb.checked) thread.excludedDocIds.delete(docId)
+        if (thread.excludedDocIds.has(docId)) thread.excludedDocIds.delete(docId)
         else thread.excludedDocIds.add(docId)
         renderGraphChatContextCard()
       })
@@ -3447,8 +3427,8 @@ export function createResearchGraphController(deps) {
         <div class="rg-chat-composer">
           <div class="rg-chat-input-box">
             <textarea id="rg-chat-input" class="rg-chat-textarea" rows="1" placeholder="${escapeHtml(t('common:researchGraph.chat.placeholderOverview'))}"></textarea>
-            <div class="rg-chat-input-footer">
-              <span id="rg-chat-hint" class="rg-chat-hint">${escapeHtml(t('common:researchGraph.chat.shortcutHint'))}</span>
+            <div class="rg-chat-input-footer chat-input-footer" data-slot="prompt-input-toolbar">
+              <div id="rg-chat-provider"></div>
               <button type="button" id="rg-chat-send-btn" class="chat-send-btn rg-chat-send-btn" data-state="idle" title="${escapeHtml(t('chat:composer.send') || 'Send')}" aria-label="${escapeHtml(t('chat:composer.send') || 'Send')}">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
               </button>
@@ -3459,6 +3439,10 @@ export function createResearchGraphController(deps) {
     `
     inspectorDetailsPane = $('rg-inspector-details-pane')
     inspectorChatPane = $('rg-inspector-chat-pane')
+    const rgChatProviderEl = $('rg-chat-provider')
+    if (rgChatProviderEl && typeof mountChatModelPicker === 'function') {
+      mountChatModelPicker(rgChatProviderEl)
+    }
     const rgChatMessagesEl = $('rg-chat-messages')
     if (rgChatMessagesEl && installCodeCopy) installCodeCopy(rgChatMessagesEl)
 
