@@ -2050,11 +2050,12 @@ def db_search_graph_nodes(doc_ids: List[str], query: str) -> Dict[str, List[str]
     """이 사용자가 소유한 doc_ids 범위 안에서 논문/개념/메모(Note)/질문을
     검색해 매칭된 그래프 노드 id를 타입별로 반환한다. 질문은 그래프 노드가
     아니므로, 매칭되면 그 질문이 연결된 concept/paper 노드로 대체 매핑한다."""
-    if not doc_ids or not (query or "").strip():
+    trimmed = (query or "").strip()
+    if not doc_ids or not trimmed:
         return {"paper": [], "concept": [], "note": []}
 
-    like_query = f"%{_escape_like(query)}%"
-    needle = query.strip().lower()
+    like_query = f"%{_escape_like(trimmed)}%"
+    needle = trimmed.lower()
     paper_ids: set = set()
     concept_ids: set = set()
     note_ids: set = set()
@@ -2092,11 +2093,18 @@ def db_search_graph_nodes(doc_ids: List[str], query: str) -> Dict[str, List[str]
                 blob = json.loads(r["data"])
             except (TypeError, ValueError):
                 continue
-            for items in (blob or {}).values():
-                for item in items or []:
-                    if not isinstance(item, dict):
+            if not isinstance(blob, dict):
+                continue
+            for items in blob.values():
+                if not isinstance(items, list):
+                    continue
+                for item in items:
+                    if not isinstance(item, dict) or not item.get("id"):
                         continue
-                    if needle in (item.get("text") or "").lower() and item.get("id"):
+                    if any(
+                        isinstance(item.get(field), str) and needle in item.get(field).lower()
+                        for field in ("content", "text", "sentenceText")
+                    ):
                         note_ids.add(f"{r['doc_id']}:{item['id']}")
 
         cursor.execute(

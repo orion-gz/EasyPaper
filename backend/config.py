@@ -50,6 +50,24 @@ CLAUDE_API_KEY = os.getenv("CLAUDE_API_KEY", "")
 # pool"로 분류된다. 선택 사항이라 비워둬도 정상 동작한다.
 OPENALEX_MAILTO = os.getenv("OPENALEX_MAILTO", "")
 
+# 업데이트 다이얼로그 하단에 표시할 한줄 개발자 코멘트를 불러오는 원격 URL.
+# GitHub Gist의 해시 없는 raw URL(https://gist.githubusercontent.com/<user>/<id>/raw/<file>)을
+# 기본값(DEFAULT_DEVELOPER_COMMENT_URL)에 한 번 지정해 두면, 이후에는 프로젝트 저장소를
+# 건드리지 않고 Gist만 수정해 웹·Tauri 앱 양쪽에 즉시 반영할 수 있다.
+# 비어 있거나 응답이 비어 있으면 UI 자체가 표시되지 않는다.
+DEFAULT_DEVELOPER_COMMENT_URL = (
+    "https://gist.githubusercontent.com/orion-gz/"
+    "c113a917dfd01a8242d73b3efa782de0/raw/easypaper-comment.json"
+)
+DEVELOPER_COMMENT_URL = os.getenv("DEVELOPER_COMMENT_URL", DEFAULT_DEVELOPER_COMMENT_URL).strip()
+
+
+def get_developer_comment_url() -> str:
+    env_url = os.getenv("DEVELOPER_COMMENT_URL")
+    if env_url is not None:
+        return env_url.strip()
+    return (DEVELOPER_COMMENT_URL or DEFAULT_DEVELOPER_COMMENT_URL).strip()
+
 PDF_PARSER_ENGINE = os.getenv("PDF_PARSER_ENGINE", "pymupdf")
 
 MAX_FILE_SIZE_MB = int(os.getenv("MAX_FILE_SIZE_MB", "50"))

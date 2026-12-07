@@ -86,7 +86,10 @@ export async function mockBaseRoutes(page, {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ interval: 'never', last_checked_at: null }) })
     }
     if (url.includes('/api/settings/post-update-notice')) {
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ show: false, version: 'test0000', version_date: '2026-01-01', changelog: [] }) })
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ show: false, version: 'test0000', version_date: '2026-01-01', changelog: [], developer_comment: '' }) })
+    }
+    if (url.includes('/api/settings/update-developer-comment')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ comment: '' }) })
     }
     const emptyLibraryViews = {
       '/api/library/dashboard': { stats: {}, recent_papers: [] },

@@ -1595,18 +1595,51 @@ async def set_update_check_config_endpoint(
         raise HTTPException(status_code=400, detail=str(e))
 
 
+def _resolve_request_locale(request: Request, locale: str | None = None) -> str | None:
+    if locale and locale.strip():
+        return locale.strip()
+    accept_lang = request.headers.get("accept-language", "").strip()
+    if not accept_lang:
+        return None
+    primary = accept_lang.split(",", 1)[0].split(";", 1)[0].strip()
+    return primary or None
+
+
 @router.get("/settings/update-check")
-async def check_for_update_endpoint(current_user: str = Depends(require_admin_user)):
-    """원격 저장소를 확인해 새 버전이 있는지, 있다면 변경 로그를 반환합니다."""
+async def check_for_update_endpoint(
+    request: Request,
+    locale: str | None = None,
+    current_user: str = Depends(require_admin_user),
+):
+    """원격 저장소를 확인해 새 버전이 있는지, 있다면 변경 로그와 개발자 코멘트를 반환합니다."""
     from services.update_checker import check_for_update
-    return await check_for_update()
+    return await check_for_update(locale=_resolve_request_locale(request, locale))
 
 
 @router.get("/settings/post-update-notice")
-async def post_update_notice_endpoint(current_user: str = Depends(require_admin_user)):
+async def post_update_notice_endpoint(
+    request: Request,
+    locale: str | None = None,
+    current_user: str = Depends(require_admin_user),
+):
     """직전 재시작으로 버전이 바뀌었다면(방금 업데이트 완료) 1회에 한해 안내 정보를 반환합니다."""
     from services.update_checker import get_post_update_notice
-    return await get_post_update_notice()
+    return await get_post_update_notice(locale=_resolve_request_locale(request, locale))
+
+
+@router.get("/settings/update-developer-comment")
+async def get_update_developer_comment_endpoint(
+    request: Request,
+    locale: str | None = None,
+    current_user: str = Depends(get_current_user),
+):
+    """업데이트 다이얼로그 하단에 표시할 원격 한줄 개발자 코멘트를 조회합니다.
+
+    Tauri 데스크탑 앱은 CSP로 외부 도메인 직접 요청이 제한되어 있으므로,
+    로컬 백엔드를 경유해 GitHub Gist 등의 원격 코멘트를 안전하게 받아옵니다.
+    """
+    from services.update_checker import fetch_developer_comment
+    return {"comment": await fetch_developer_comment(locale=_resolve_request_locale(request, locale))}
 
 
 @router.get("/settings/changelog")
