@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { EditorState } from '@codemirror/state'
+import { EditorState, Compartment } from '@codemirror/state'
+import { undo, undoDepth, redoDepth } from '@codemirror/commands'
 import {
   resolveLanguageExtension,
   clampLineRange,
@@ -8,6 +9,7 @@ import {
   extractLineChangesFromTransaction,
   getSelectionRangeForState,
   createPaper2CodeEditorState,
+  createPaper2CodeDocumentState,
   createPaper2CodeEditor,
   buildCommentCardElement,
   buildCommentComposerElement,
@@ -368,4 +370,67 @@ test('getSelectionRangeForState, multi-change line deltas, and missing container
   assert.deepEqual(extractLineChangesFromTransaction(joinTr), [
     { fromLine: 1, removedLines: 2, insertedLines: 1 },
   ])
+})
+
+test('createPaper2CodeDocumentState resets undo/redo history across programmatic document switches', () => {
+  const editorStateBundle = createPaper2CodeEditorState({
+    initialKeyLines: [1],
+    initialComments: [{ id: 'cA', line_start: 1, line_end: 1, content: 'Concept A note' }],
+  })
+  const languageCompartment = new Compartment()
+
+  // Initial Concept A state with a user edit recorded in undo history and an open composer
+  let state = createPaper2CodeDocumentState({
+    code: 'def concept_a():\n  return 1',
+    language: 'python',
+    keyLines: [1],
+    comments: [{ id: 'cA', line_start: 1, line_end: 1, content: 'Concept A note' }],
+    editorStateBundle,
+    languageCompartment,
+  })
+  state = state.update({
+    changes: { from: 0, to: state.doc.length, insert: 'def concept_a_edited():\n  return 42' },
+    effects: editorStateBundle.setComposerEffect.of({ lineStart: 1, lineEnd: 1 }),
+  }).state
+  assert.equal(undoDepth(state), 1)
+  assert.ok(editorStateBundle.getSnapshot(state).activeComposer !== null)
+
+  // Programmatic switch to Concept B via the same state builder used by setDocument
+  let nextState = createPaper2CodeDocumentState({
+    code: 'def concept_b():\n  return 2',
+    language: 'python',
+    keyLines: [2],
+    comments: [{ id: 'cB', line_start: 2, line_end: 2, content: 'Concept B note' }],
+    editorStateBundle,
+    languageCompartment,
+  })
+
+  assert.equal(nextState.doc.toString(), 'def concept_b():\n  return 2')
+  assert.equal(undoDepth(nextState), 0)
+  assert.equal(redoDepth(nextState), 0)
+  assert.equal(editorStateBundle.getSnapshot(nextState).activeComposer, null)
+  assert.equal(editorStateBundle.getSnapshot(nextState).editingCommentId, null)
+  assert.deepEqual(editorStateBundle.getSnapshot(nextState).keyLines, [2])
+  assert.deepEqual(
+    editorStateBundle.getSnapshot(nextState).comments.map((c) => c.id),
+    ['cB'],
+  )
+
+  // Running undo on the new document must be a no-op and never revert to Concept A
+  const revertedBeforeEdit = undo({ state: nextState, dispatch: (tr) => { nextState = tr.state } })
+  assert.equal(revertedBeforeEdit, false)
+  assert.equal(nextState.doc.toString(), 'def concept_b():\n  return 2')
+
+  // Subsequent user edits on Concept B undo cleanly back to Concept B's baseline and stop
+  nextState = nextState.update({
+    changes: { from: 0, to: nextState.doc.length, insert: 'def concept_b_v2():\n  return 99' },
+  }).state
+  assert.equal(undoDepth(nextState), 1)
+  const revertedToB = undo({ state: nextState, dispatch: (tr) => { nextState = tr.state } })
+  assert.equal(revertedToB, true)
+  assert.equal(nextState.doc.toString(), 'def concept_b():\n  return 2')
+  assert.equal(undoDepth(nextState), 0)
+  const revertedPastB = undo({ state: nextState, dispatch: (tr) => { nextState = tr.state } })
+  assert.equal(revertedPastB, false)
+  assert.equal(nextState.doc.toString(), 'def concept_b():\n  return 2')
 })

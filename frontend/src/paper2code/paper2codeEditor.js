@@ -5,7 +5,7 @@
  * StateField logic can be unit tested directly in Node.
  */
 
-import { Annotation, Compartment, EditorState, StateEffect, StateField } from '@codemirror/state'
+import { Annotation, Compartment, EditorState, StateEffect, StateField, Transaction } from '@codemirror/state'
 import {
   Decoration,
   EditorView,
@@ -638,27 +638,40 @@ export function createPaper2CodeEditorState(options = {}) {
   const initialLabels = resolveLabels(options.labels)
   const handlers = options.handlers || {}
 
-  const stateField = StateField.define({
-    create(state) {
-      const lineCount = state.doc.lines
-      const keyLines = sanitizeKeyLines(options.initialKeyLines, lineCount)
-      const comments = clampComments(options.initialComments, lineCount)
-      const activeComposer = clampComposer(options.initialComposer, lineCount)
-      const editingCommentId = null
-      return {
+  const createInitialValue = (state, overrideOpts = {}) => {
+    const lineCount = state.doc.lines
+    const keyLines = sanitizeKeyLines(
+      overrideOpts.keyLines !== undefined ? overrideOpts.keyLines : options.initialKeyLines,
+      lineCount,
+    )
+    const comments = clampComments(
+      overrideOpts.comments !== undefined ? overrideOpts.comments : options.initialComments,
+      lineCount,
+    )
+    const activeComposer = clampComposer(
+      overrideOpts.composer !== undefined ? overrideOpts.composer : options.initialComposer,
+      lineCount,
+    )
+    const editingCommentId = null
+    return {
+      keyLines,
+      comments,
+      activeComposer,
+      editingCommentId,
+      decorations: buildDecorationsForDoc(state.doc, {
         keyLines,
         comments,
         activeComposer,
         editingCommentId,
-        decorations: buildDecorationsForDoc(state.doc, {
-          keyLines,
-          comments,
-          activeComposer,
-          editingCommentId,
-          labels: initialLabels,
-          handlers,
-        }),
-      }
+        labels: initialLabels,
+        handlers,
+      }),
+    }
+  }
+
+  const stateField = StateField.define({
+    create(state) {
+      return createInitialValue(state)
     },
     update(value, tr) {
       let { keyLines, comments, activeComposer, editingCommentId } = value
@@ -725,6 +738,9 @@ export function createPaper2CodeEditorState(options = {}) {
   return {
     extension: stateField,
     stateField,
+    initExtension(overrideOpts = {}) {
+      return stateField.init((state) => createInitialValue(state, overrideOpts))
+    },
     setCommentsEffect,
     setKeyLinesEffect,
     setComposerEffect,
@@ -733,6 +749,32 @@ export function createPaper2CodeEditorState(options = {}) {
       return state.field(stateField)
     },
   }
+}
+
+/**
+ * Create a fresh CodeMirror `EditorState` with an empty undo/redo `history()`
+ * stack so programmatic document switches never leak undo history across concepts.
+ */
+export function createPaper2CodeDocumentState({
+  code = '',
+  language = '',
+  keyLines = [],
+  comments = [],
+  editorStateBundle,
+  languageCompartment,
+  extraExtensions = [],
+} = {}) {
+  const bundle = editorStateBundle || createPaper2CodeEditorState({ initialKeyLines: keyLines, initialComments: comments })
+  const langCompartment = languageCompartment || new Compartment()
+  return EditorState.create({
+    doc: String(code ?? ''),
+    extensions: [
+      history(),
+      langCompartment.of(resolveLanguageExtension(language)),
+      bundle.initExtension({ keyLines, comments, composer: null }),
+      ...extraExtensions,
+    ],
+  })
 }
 
 function getPaper2CodeTheme() {
@@ -1142,24 +1184,37 @@ export function createPaper2CodeEditor(containerEl, options = {}) {
     }
   })
 
-  const state = EditorState.create({
-    doc: String(options.code ?? ''),
-    extensions: [
-      lineNumbers(),
-      highlightActiveLineGutter(),
-      highlightSpecialChars(),
-      history(),
-      drawSelection(),
-      indentOnInput(),
-      bracketMatching(),
-      highlightActiveLine(),
-      keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
-      languageCompartment.of(resolveLanguageExtension(currentLanguage)),
-      getPaper2CodeTheme(),
-      editorStateBundle.extension,
-      commentGutter,
-      updateListener,
-    ],
+  const refreshPendingCommentAnchors = () => {
+    if (!pendingSave || !view) return
+    const snapshot = editorStateBundle.getSnapshot(view.state)
+    pendingSave = {
+      code: view.state.doc.toString(),
+      commentAnchors: snapshot.comments.map((c) => ({ ...c })),
+    }
+  }
+
+  const baseExtensions = [
+    lineNumbers(),
+    highlightActiveLineGutter(),
+    highlightSpecialChars(),
+    drawSelection(),
+    indentOnInput(),
+    bracketMatching(),
+    highlightActiveLine(),
+    keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+    getPaper2CodeTheme(),
+    commentGutter,
+    updateListener,
+  ]
+
+  const state = createPaper2CodeDocumentState({
+    code: options.code ?? '',
+    language: currentLanguage,
+    keyLines: options.keyLines,
+    comments: options.comments,
+    editorStateBundle,
+    languageCompartment,
+    extraExtensions: baseExtensions,
   })
 
   if (typeof containerEl.replaceChildren === 'function') {
@@ -1170,14 +1225,31 @@ export function createPaper2CodeEditor(containerEl, options = {}) {
   return {
     setDocument({ code, language, keyLines, comments } = {}) {
       if (!view || destroyed) return
-      clearPendingSave()
 
-      const nextCode = code !== undefined ? String(code ?? '') : view.state.doc.toString()
+      if (code !== undefined) {
+        clearPendingSave()
+        const prevSnapshot = editorStateBundle.getSnapshot(view.state)
+        if (language !== undefined) {
+          currentLanguage = String(language ?? '')
+        }
+        const nextState = createPaper2CodeDocumentState({
+          code: String(code ?? ''),
+          language: currentLanguage,
+          keyLines: keyLines !== undefined ? keyLines : prevSnapshot.keyLines,
+          comments: comments !== undefined ? comments : prevSnapshot.comments,
+          editorStateBundle,
+          languageCompartment,
+          extraExtensions: baseExtensions,
+        })
+        view.setState(nextState)
+        options.onSelectionChange?.(getSelectionRangeForState(view.state))
+        return
+      }
+
       const effects = [
         editorStateBundle.setComposerEffect.of(null),
         editorStateBundle.setEditingCommentEffect.of(null),
       ]
-
       if (language !== undefined && String(language ?? '') !== currentLanguage) {
         currentLanguage = String(language ?? '')
         effects.push(languageCompartment.reconfigure(resolveLanguageExtension(currentLanguage)))
@@ -1189,29 +1261,20 @@ export function createPaper2CodeEditor(containerEl, options = {}) {
         effects.push(editorStateBundle.setCommentsEffect.of(comments))
       }
 
-      const currentCode = view.state.doc.toString()
-      const spec = {
+      view.dispatch({
         effects,
-        annotations: programmaticDocAnnotation.of(true),
-      }
-      if (nextCode !== currentCode) {
-        spec.changes = { from: 0, to: view.state.doc.length, insert: nextCode }
-      }
-      view.dispatch(spec)
+        annotations: [programmaticDocAnnotation.of(true), Transaction.addToHistory.of(false)],
+      })
+      refreshPendingCommentAnchors()
     },
 
     setComments(comments) {
       if (!view || destroyed) return
       view.dispatch({
         effects: editorStateBundle.setCommentsEffect.of(comments),
+        annotations: Transaction.addToHistory.of(false),
       })
-      if (pendingSave) {
-        const snapshot = editorStateBundle.getSnapshot(view.state)
-        pendingSave = {
-          code: view.state.doc.toString(),
-          commentAnchors: snapshot.comments.map((c) => ({ ...c })),
-        }
-      }
+      refreshPendingCommentAnchors()
     },
 
     getCode() {
