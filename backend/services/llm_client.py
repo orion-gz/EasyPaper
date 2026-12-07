@@ -23,6 +23,10 @@ from config import (
     get_analysis_model,
     get_library_provider,
     get_library_model,
+    get_graph_provider,
+    get_graph_model,
+    get_whiteboard_provider,
+    get_whiteboard_model,
     get_openai_api_key,
     get_gemini_api_key,
     get_claude_api_key,
@@ -763,7 +767,8 @@ async def stream_chat(
     system_prompt: str,
     history_messages: list,
     session_id: str = None,
-    page_image_b64: str = None
+    page_image_b64: str = None,
+    config_group: str = "chat",
 ) -> AsyncGenerator[str, None]:
     """
     논문 관련 질문 답변 결과를 스트리밍합니다. (선택된 AI Provider에 따름)
@@ -777,8 +782,17 @@ async def stream_chat(
     """
     messages = [{"role": "system", "content": system_prompt}] + history_messages
 
-    provider = get_chat_provider()
-    model = get_chat_model()
+    if config_group == "graph":
+        provider = get_graph_provider()
+        model = get_graph_model()
+    elif config_group == "whiteboard":
+        provider = get_whiteboard_provider()
+        model = get_whiteboard_model()
+    elif config_group == "chat":
+        provider = get_chat_provider()
+        model = get_chat_model()
+    else:
+        raise ValueError(f"지원하지 않는 채팅 LLM 설정 그룹입니다: {config_group}")
     if provider == "openai":
         chat_messages = _messages_with_trailing_image(
             messages, page_image_b64,

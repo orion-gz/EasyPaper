@@ -856,6 +856,8 @@ const settingTransSameAsDefault = $('setting-trans-same-as-default')
 const settingAnalysisSameAsDefault = $('setting-analysis-same-as-default')
 const settingChatSameAsDefault = $('setting-chat-same-as-default')
 const settingLibrarySameAsDefault = $('setting-library-same-as-default')
+const settingGraphSameAsDefault = $('setting-graph-same-as-default')
+const settingWhiteboardSameAsDefault = $('setting-whiteboard-same-as-default')
 
 // (provider/model selects are now custom ProviderModelPicker instances – see below)
 
@@ -3990,13 +3992,14 @@ let labModelCatalog = { enabled: false, models: [] }
 window.addEventListener('lab-model-catalog', event => { labModelCatalog = event.detail })
 
 class ProviderModelPicker {
-  constructor(containerEl, { compact = false, onChange } = {}) {
+  constructor(containerEl, { compact = false, defaultEffortOpen = false, onChange } = {}) {
     if (!containerEl) {
       console.error('[ProviderModelPicker] containerEl is null, skipping init')
       return
     }
     this.container = containerEl
     this.compact = compact
+    this.defaultEffortOpen = defaultEffortOpen
     this.onChange = onChange || (() => {})
     this._provider = 'antigravity'
     this._model = 'gemini-4-hydrogen-medium'
@@ -4040,12 +4043,14 @@ class ProviderModelPicker {
 
     this._btn.addEventListener('click', (e) => {
       e.stopPropagation()
-      this._effort.open = false
       const isOpen = c.classList.contains('open')
       document.querySelectorAll('.provider-picker.open').forEach(p => p.classList.remove('open'))
       if (!isOpen) {
+        this._effort.open = false
         this._rebuildPanel()
         c.classList.add('open')
+      } else if (this.defaultEffortOpen && !this._effort.hidden) {
+        this._effort.open = true
       }
     })
   }
@@ -4298,6 +4303,7 @@ class ProviderModelPicker {
           this._slider.max = String(this._variants.length - 1)
           this._slider.value = String(this._variants.indexOf(found))
           this._effort.hidden = false
+          if (this.defaultEffortOpen) this._effort.open = true
           this._updateEffortCaption()
           modelLabel = found.group
         }
@@ -4311,7 +4317,12 @@ class ProviderModelPicker {
   _bindClose() {
     document.addEventListener('click', (e) => {
       if (!this.container.contains(e.target)) {
-        this.container.classList.remove('open')
+        if (this.container.classList.contains('open')) {
+          this.container.classList.remove('open')
+          if (this.defaultEffortOpen && !this._effort.hidden) {
+            this._effort.open = true
+          }
+        }
       }
     })
   }
@@ -4346,6 +4357,7 @@ const chatSidebarPicker = new ProviderModelPicker($('chat-sidebar-provider'), {
 })
 
 let graphChatPicker = null
+let whiteboardAiPicker = null
 
 const _PDF_DOC_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>`
 const _TRASH_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`
@@ -4440,7 +4452,12 @@ class PdfParserPicker {
   _bindClose() {
     document.addEventListener('click', (e) => {
       if (!this.container.contains(e.target)) {
-        this.container.classList.remove('open')
+        if (this.container.classList.contains('open')) {
+          this.container.classList.remove('open')
+          if (this.defaultEffortOpen && !this._effort.hidden) {
+            this._effort.open = true
+          }
+        }
       }
     })
   }
@@ -4478,6 +4495,16 @@ const settingAnalysisPicker = new ProviderModelPicker($('setting-analysis-provid
 })
 
 const settingLibraryPicker = new ProviderModelPicker($('setting-library-provider'), {
+  compact: false,
+  onChange: () => { updateSettingsUIVisibility(); autoSaveSystemSettings() }
+})
+
+const settingGraphPicker = new ProviderModelPicker($('setting-graph-provider'), {
+  compact: false,
+  onChange: () => { updateSettingsUIVisibility(); autoSaveSystemSettings() }
+})
+
+const settingWhiteboardPicker = new ProviderModelPicker($('setting-whiteboard-provider'), {
   compact: false,
   onChange: () => { updateSettingsUIVisibility(); autoSaveSystemSettings() }
 })
@@ -4548,6 +4575,8 @@ const modelSettingChildren = [
   { checkbox: settingAnalysisSameAsDefault, picker: settingAnalysisPicker, containerId: 'setting-analysis-provider' },
   { checkbox: settingChatSameAsDefault, picker: settingChatPicker, containerId: 'setting-chat-provider' },
   { checkbox: settingLibrarySameAsDefault, picker: settingLibraryPicker, containerId: 'setting-library-provider' },
+  { checkbox: settingGraphSameAsDefault, picker: settingGraphPicker, containerId: 'setting-graph-provider' },
+  { checkbox: settingWhiteboardSameAsDefault, picker: settingWhiteboardPicker, containerId: 'setting-whiteboard-provider' },
 ]
 
 function applyDefaultModelToChild(child) {
@@ -4631,8 +4660,10 @@ function updateSettingsUIVisibility() {
   const chatVal = settingChatPicker ? settingChatPicker.getValue() : { provider: 'antigravity' }
   const analysisVal = settingAnalysisPicker ? settingAnalysisPicker.getValue() : chatVal
   const libraryVal = settingLibraryPicker ? settingLibraryPicker.getValue() : analysisVal
+  const graphVal = settingGraphPicker ? settingGraphPicker.getValue() : chatVal
+  const whiteboardVal = settingWhiteboardPicker ? settingWhiteboardPicker.getValue() : chatVal
 
-  const providers = new Set([defaultVal.provider, transVal.provider, chatVal.provider, analysisVal.provider, libraryVal.provider])
+  const providers = new Set([defaultVal.provider, transVal.provider, chatVal.provider, analysisVal.provider, libraryVal.provider, graphVal.provider, whiteboardVal.provider])
 
   // 1. Ollama 주소 (로컬 AI 사용 시) 표시 여부
   const hostGroup = $('setting-ollama-host-group')
@@ -4722,14 +4753,22 @@ async function refreshSystemSettings() {
     settingDefaultAiPicker.setValue(defaultProvider, defaultModel)
     viewerTransPicker.setValue(sys.trans_provider || defaultProvider, sys.trans_model || defaultModel)
     settingTransPicker.setValue(sys.trans_provider || 'antigravity', sys.trans_model)
+    const graphProvider = sys.graph_provider || sys.chat_provider || 'antigravity'
+    const graphModel = sys.graph_model || sys.chat_model
+    const whiteboardProvider = sys.whiteboard_provider || sys.chat_provider || 'antigravity'
+    const whiteboardModel = sys.whiteboard_model || sys.chat_model
+
     chatSidebarPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
-    graphChatPicker?.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
+    graphChatPicker?.setValue(graphProvider, graphModel)
+    whiteboardAiPicker?.setValue(whiteboardProvider, whiteboardModel)
     settingChatPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
     settingAnalysisPicker.setValue(sys.analysis_provider || sys.chat_provider || 'antigravity', sys.analysis_model || sys.chat_model)
     settingLibraryPicker.setValue(
       sys.library_provider || sys.analysis_provider || sys.chat_provider || 'antigravity',
       sys.library_model || sys.analysis_model || sys.chat_model
     )
+    settingGraphPicker.setValue(graphProvider, graphModel)
+    settingWhiteboardPicker.setValue(whiteboardProvider, whiteboardModel)
 
     const sameAsDefault = (provider, model) =>
       !!defaultModel && provider === defaultProvider && model === defaultModel
@@ -4737,6 +4776,8 @@ async function refreshSystemSettings() {
     settingAnalysisSameAsDefault.checked = sameAsDefault(sys.analysis_provider, sys.analysis_model)
     settingChatSameAsDefault.checked = sameAsDefault(sys.chat_provider, sys.chat_model)
     settingLibrarySameAsDefault.checked = sameAsDefault(sys.library_provider, sys.library_model)
+    if (settingGraphSameAsDefault) settingGraphSameAsDefault.checked = sameAsDefault(graphProvider, graphModel)
+    if (settingWhiteboardSameAsDefault) settingWhiteboardSameAsDefault.checked = sameAsDefault(whiteboardProvider, whiteboardModel)
     applyDefaultModelToChildren()
 
     promptEditor.load(sys)
@@ -4767,6 +4808,8 @@ function renderOllamaInstalledModels() {
   const chatVal = settingChatPicker ? settingChatPicker.getValue() : {}
   const analysisVal = settingAnalysisPicker ? settingAnalysisPicker.getValue() : {}
   const libraryVal = settingLibraryPicker ? settingLibraryPicker.getValue() : {}
+  const graphVal = settingGraphPicker ? settingGraphPicker.getValue() : {}
+  const whiteboardVal = settingWhiteboardPicker ? settingWhiteboardPicker.getValue() : {}
 
   container.innerHTML = ''
   actualModels.forEach(modelName => {
@@ -4779,6 +4822,8 @@ function renderOllamaInstalledModels() {
       ['채팅', chatVal],
       ['분석', analysisVal],
       ['라이브러리', libraryVal],
+      ['그래프', graphVal],
+      [t('settings:modelGroup.whiteboardShort'), whiteboardVal],
     ].filter(([, value]) => value.provider === 'ollama' && value.model === modelName)
       .map(([label]) => label)
     const inUseBadge = activeGroups.length
@@ -5075,6 +5120,14 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       provider: type === 'chat' ? newProvider : (sys.chat_provider || 'antigravity'),
       model: type === 'chat' ? newModel : (sys.chat_model || '')
     }
+    const nextGraph = {
+      provider: type === 'graph' ? newProvider : (sys.graph_provider || sys.chat_provider || 'antigravity'),
+      model: type === 'graph' ? newModel : (sys.graph_model || sys.chat_model || '')
+    }
+    const nextWhiteboard = {
+      provider: type === 'whiteboard' ? newProvider : (sys.whiteboard_provider || sys.chat_provider || 'antigravity'),
+      model: type === 'whiteboard' ? newModel : (sys.whiteboard_model || sys.chat_model || '')
+    }
     const payload = {
       ollama_host: sys.ollama_host || '',
       default_ai_provider: sys.default_ai_provider || sys.trans_provider || 'antigravity',
@@ -5087,6 +5140,10 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       analysis_model: sys.analysis_model || sys.chat_model || '',
       library_provider: sys.library_provider || sys.analysis_provider || sys.chat_provider || 'antigravity',
       library_model: sys.library_model || sys.analysis_model || sys.chat_model || '',
+      graph_provider: nextGraph.provider,
+      graph_model: nextGraph.model,
+      whiteboard_provider: nextWhiteboard.provider,
+      whiteboard_model: nextWhiteboard.model,
       openai_api_key: '',
       gemini_api_key: '',
       claude_api_key: '',
@@ -5102,15 +5159,23 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       viewerTransPicker.setValue(newProvider, newModel)
       settingTransPicker.setValue(newProvider, newModel)
       if (settingTransSameAsDefault) settingTransSameAsDefault.checked = false
+    } else if (type === 'graph') {
+      graphChatPicker?.setValue(newProvider, newModel)
+      settingGraphPicker.setValue(newProvider, newModel)
+      if (settingGraphSameAsDefault) settingGraphSameAsDefault.checked = false
+    } else if (type === 'whiteboard') {
+      whiteboardAiPicker?.setValue(newProvider, newModel)
+      settingWhiteboardPicker.setValue(newProvider, newModel)
+      if (settingWhiteboardSameAsDefault) settingWhiteboardSameAsDefault.checked = false
     } else {
       chatSidebarPicker.setValue(newProvider, newModel)
-      graphChatPicker?.setValue(newProvider, newModel)
       settingChatPicker.setValue(newProvider, newModel)
       if (settingChatSameAsDefault) settingChatSameAsDefault.checked = false
     }
-    updateSettingsUIVisibility()
+    applyDefaultModelToChildren()
     await checkAIStatus()
-    showToast(`${type === 'trans' ? '번역' : '어시스턴트'} AI가 변경되었습니다.`, 'success')
+    const toastLabels = { trans: '번역', chat: '어시스턴트', graph: 'Research Graph', whiteboard: t('settings:modelGroup.whiteboardShort') }
+    showToast(`${toastLabels[type] || '어시스턴트'} AI가 변경되었습니다.`, 'success')
     if (type === 'trans' && state.sessionId) {
       await retranslateAfterModelChange()
     }
@@ -5595,6 +5660,16 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     libraryProvider = defaultProvider
     libraryModel = defaultModel
   }
+  let { provider: graphProvider, model: graphModel } = settingGraphPicker.getValue()
+  if (settingGraphSameAsDefault && settingGraphSameAsDefault.checked) {
+    graphProvider = defaultProvider
+    graphModel = defaultModel
+  }
+  let { provider: whiteboardProvider, model: whiteboardModel } = settingWhiteboardPicker.getValue()
+  if (settingWhiteboardSameAsDefault && settingWhiteboardSameAsDefault.checked) {
+    whiteboardProvider = defaultProvider
+    whiteboardModel = defaultModel
+  }
 
   const pdfParserEngine = (typeof settingPdfParserPicker !== 'undefined' && settingPdfParserPicker) ? settingPdfParserPicker.getValue() : 'pymupdf'
 
@@ -5610,6 +5685,10 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     analysis_model: analysisModel || chatModel || '',
     library_provider: libraryProvider || analysisProvider || chatProvider || 'antigravity',
     library_model: libraryModel || analysisModel || chatModel || '',
+    graph_provider: graphProvider || chatProvider || 'antigravity',
+    graph_model: graphModel || chatModel || '',
+    whiteboard_provider: whiteboardProvider || chatProvider || 'antigravity',
+    whiteboard_model: whiteboardModel || chatModel || '',
     openai_api_key: settingOpenAIKey ? settingOpenAIKey.value.trim() : '',
     gemini_api_key: settingGeminiKey ? settingGeminiKey.value.trim() : '',
     claude_api_key: settingClaudeKey ? settingClaudeKey.value.trim() : '',
@@ -5628,10 +5707,9 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     easyEnglishController?.schedule()
     // sync compact pickers
     if (transProvider && transModel) viewerTransPicker.setValue(transProvider, transModel)
-    if (chatProvider && chatModel) {
-      chatSidebarPicker.setValue(chatProvider, chatModel)
-      graphChatPicker?.setValue(chatProvider, chatModel)
-    }
+    if (chatProvider && chatModel) chatSidebarPicker.setValue(chatProvider, chatModel)
+    if (graphProvider && graphModel) graphChatPicker?.setValue(graphProvider, graphModel)
+    if (whiteboardProvider && whiteboardModel) whiteboardAiPicker?.setValue(whiteboardProvider, whiteboardModel)
     if (!silent) showToast('설정이 저장되었습니다.', 'success')
     checkAIStatus()
     return res
@@ -6867,6 +6945,17 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
         else location.hash = hash
       },
       getTranslationOptions: () => getTranslationOptions('research'),
+      mountAiModelPicker: (containerEl) => {
+        if (!containerEl) return null
+        whiteboardAiPicker = new ProviderModelPicker(containerEl, {
+          compact: true,
+          defaultEffortOpen: true,
+          onChange: (provider, model) => changeProviderAndModel('whiteboard', provider, model),
+        })
+        const { provider, model } = settingWhiteboardPicker.getValue()
+        whiteboardAiPicker.setValue(provider, model)
+        return whiteboardAiPicker
+      },
     })
   } else if (pageId === 'dashboard') {
     const { renderDashboardPage } = await import('./pages/dashboardPage.js')
@@ -9219,9 +9308,9 @@ researchGraphController = createResearchGraphController({
     if (!containerEl) return null
     graphChatPicker = new ProviderModelPicker(containerEl, {
       compact: true,
-      onChange: (provider, model) => changeProviderAndModel('chat', provider, model),
+      onChange: (provider, model) => changeProviderAndModel('graph', provider, model),
     })
-    const { provider, model } = chatSidebarPicker.getValue()
+    const { provider, model } = settingGraphPicker.getValue()
     graphChatPicker.setValue(provider, model)
     return graphChatPicker
   },

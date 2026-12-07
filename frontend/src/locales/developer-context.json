@@ -9575,5 +9575,50 @@
   },
   "whiteboard:zoom.reset": {
     "description": "Research Whiteboard UI string (zoom.reset): Reset zoom to 100%"
+  },
+  "settings:modelGroup.graphTitle": {
+    "description": "Section title for Research Graph AI model override inside Settings -> AI Model -> Detailed Settings."
+  },
+  "settings:modelGroup.graphDesc": {
+    "description": "Short feature summary next to the Research Graph AI model override title in Detailed Settings."
+  },
+  "settings:modelGroup.whiteboardTitle": {
+    "description": "Section title for Whiteboard AI auto-generation model override inside Settings -> AI Model -> Detailed Settings."
+  },
+  "settings:modelGroup.whiteboardDesc": {
+    "description": "Short feature summary next to the Whiteboard AI model override title in Detailed Settings."
+  },
+  "settings:modelGroup.whiteboardShort": {
+    "description": "Short badge/toast label for the Whiteboard AI model group."
+  },
+  "whiteboard:grid.dots": {
+    "description": "Short label for the dot-grid canvas background mode in the Whiteboard kebab menu."
+  },
+  "whiteboard:grid.label": {
+    "description": "Menu item label for cycling the canvas background grid style in the Whiteboard kebab menu."
+  },
+  "whiteboard:grid.lines": {
+    "description": "Short label for the line-grid canvas background mode in the Whiteboard kebab menu."
+  },
+  "whiteboard:grid.none": {
+    "description": "Short label for the blank (no-grid) canvas background mode in the Whiteboard kebab menu."
+  },
+  "whiteboard:menu.aiModelLabel": {
+    "description": "Field label above the AI model dropdown and reasoning effort slider inside the Whiteboard kebab menu."
+  },
+  "whiteboard:menu.open": {
+    "description": "Tooltip and accessible label for the Whiteboard top-bar kebab tools menu button."
+  },
+  "whiteboard:menu.sectionBoard": {
+    "description": "Section header for board management actions (new, rename, duplicate, export, delete) inside the Whiteboard kebab menu."
+  },
+  "whiteboard:menu.sectionHelp": {
+    "description": "Section header for guide and keyboard shortcuts inside the Whiteboard kebab menu."
+  },
+  "whiteboard:menu.sectionTools": {
+    "description": "Section header for board tools (templates, suggest links, presentation, grid) inside the Whiteboard kebab menu."
+  },
+  "whiteboard:search.open": {
+    "description": "Tooltip and accessible label for the collapsed search toggle button in the Whiteboard top bar."
   }
 }
