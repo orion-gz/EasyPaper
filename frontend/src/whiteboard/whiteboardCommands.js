@@ -1,0 +1,387 @@
+/**
+ * Declarative Whiteboard Command Executor.
+ *
+ * This module is the official manipulation layer between EasyPaper's AI backend
+ * and the Research Whiteboard domain model (`whiteboardModel.js`).
+ *
+ * Instead of fragile DOM clicking or raw pixel coordinate generation, the AI
+ * streams high-level semantic commands (`create_zone`, `add_paper`, `add_paper_note`,
+ * `connect_papers`, `add_matrix`, `add_synthesis`, `set_title`), and this executor
+ * safely mutates `boardState` while delegating all 2D coordinates to
+ * `whiteboardAutoLayout.js`.
+ */
+
+import {
+  RELATION_TYPES,
+  addPaperToState,
+  createId,
+  createMatrixItem,
+  nextFrameZIndex,
+  nextZIndex,
+} from './whiteboardModel.js'
+import {
+  AI_CARD_WIDTH,
+  AI_NOTE_HEIGHT,
+  AI_NOTE_WIDTH,
+  computeSessionBounds,
+  createAutoBuildLayoutSession,
+  reflowAutoBuildSession,
+} from './whiteboardAutoLayout.js'
+
+const VALID_FRAME_COLORS = new Set(['blue', 'emerald', 'amber', 'violet', 'rose', 'neutral'])
+const FRAME_COLOR_CYCLE = ['blue', 'violet', 'emerald', 'amber', 'rose', 'neutral']
+const VALID_NOTE_COLORS = new Set(['blue', 'emerald', 'amber', 'violet', 'rose', 'neutral', 'mint', 'sky'])
+
+function normalizeZoneColor(raw, idx = 0) {
+  const c = String(raw || '').trim().toLowerCase()
+  return VALID_FRAME_COLORS.has(c) ? c : FRAME_COLOR_CYCLE[idx % FRAME_COLOR_CYCLE.length]
+}
+
+function normalizeNoteColor(zoneColor) {
+  if (VALID_NOTE_COLORS.has(zoneColor)) return zoneColor
+  return 'neutral'
+}
+
+function findExistingGroupForDoc(state, docId) {
+  for (const grp of Object.values(state.groups || {})) {
+    if (grp.docId === docId) return grp
+  }
+  return null
+}
+
+function hasConnectorBetweenTargets(state, fromType, fromId, toType, toId) {
+  for (const conn of Object.values(state.connectors || {})) {
+    const aMatch =
+      conn.from?.targetType === fromType &&
+      conn.from?.targetId === fromId &&
+      conn.to?.targetType === toType &&
+      conn.to?.targetId === toId
+    const bMatch =
+      conn.from?.targetType === toType &&
+      conn.from?.targetId === toId &&
+      conn.to?.targetType === fromType &&
+      conn.to?.targetId === fromId
+    if (aMatch || bMatch) return true
+  }
+  return false
+}
+
+export function createWhiteboardCommandExecutor(
+  state,
+  {
+    papersById = new Map(),
+    pageDimensionsByDoc = new Map(),
+    paperDisplayMode = 'cover-stack', // 'cover-stack' | 'first-pages'
+    firstPagesCount = 3,
+    reuseExistingPapers = true,
+    originMode = 'auto',
+    originX = null,
+    originY = null,
+  } = {},
+) {
+  const session = createAutoBuildLayoutSession(state, { originMode, originX, originY })
+  const groupIdByDoc = new Map()
+  const noteItemIdByDoc = new Map()
+  let suggestedTitle = null
+
+  const resolveDoc = docId => {
+    if (papersById instanceof Map) return papersById.get(docId) || null
+    if (papersById && typeof papersById === 'object') return papersById[docId] || null
+    return null
+  }
+
+  const resolveDims = docId => {
+    if (pageDimensionsByDoc instanceof Map) return pageDimensionsByDoc.get(docId) || null
+    if (pageDimensionsByDoc && typeof pageDimensionsByDoc === 'object') return pageDimensionsByDoc[docId] || null
+    return null
+  }
+
+  function ensureZone(zoneId, fallbackTitle = 'Research Zone') {
+    const key = String(zoneId || '').trim() || `z${session.zoneOrder.length + 1}`
+    if (session.zonesByLogicalId.has(key)) {
+      return session.zonesByLogicalId.get(key)
+    }
+    const idx = session.zoneOrder.length
+    const color = normalizeZoneColor(null, idx)
+    const frameId = createId('frm')
+    state.frames[frameId] = {
+      id: frameId,
+      title: fallbackTitle,
+      x: session.baseX,
+      y: session.baseY,
+      w: 460,
+      h: 340,
+      color,
+      zIndex: nextFrameZIndex(state),
+    }
+    const zone = { zoneId: key, frameId, color, slots: [] }
+    session.zoneOrder.push(key)
+    session.zonesByLogicalId.set(key, zone)
+    session.createdFrameIds.push(frameId)
+    return zone
+  }
+
+  function applyCommand(cmd) {
+    if (!cmd || typeof cmd !== 'object') return { applied: false }
+    const op = String(cmd.op || '').trim().toLowerCase()
+
+    if (op === 'set_title') {
+      const title = String(cmd.title || '').trim().slice(0, 120)
+      if (!title) return { applied: false }
+      suggestedTitle = title
+      return { applied: true, op, title }
+    }
+
+    if (op === 'create_zone') {
+      const zoneKey = String(cmd.zone_id || `z${session.zoneOrder.length + 1}`).trim()
+      if (session.zonesByLogicalId.has(zoneKey)) {
+        return { applied: false, op }
+      }
+      const idx = session.zoneOrder.length
+      const color = normalizeZoneColor(cmd.color, idx)
+      const title = String(cmd.title || `Zone ${idx + 1}`).trim().slice(0, 96)
+      const frameId = createId('frm')
+      state.frames[frameId] = {
+        id: frameId,
+        title,
+        description: String(cmd.description || '').trim().slice(0, 260),
+        x: session.baseX,
+        y: session.baseY,
+        w: 460,
+        h: 340,
+        color,
+        zIndex: nextFrameZIndex(state),
+      }
+      const zone = { zoneId: zoneKey, frameId, color, slots: [] }
+      session.zoneOrder.push(zoneKey)
+      session.zonesByLogicalId.set(zoneKey, zone)
+      session.createdFrameIds.push(frameId)
+      const bounds = reflowAutoBuildSession(state, session)
+      return { applied: true, op, frameId, bounds }
+    }
+
+    if (op === 'add_paper') {
+      const docId = String(cmd.doc_id || '').trim()
+      if (!docId || session.slotByDocId.has(docId)) return { applied: false, op }
+      const doc = resolveDoc(docId)
+      const existingGroup = reuseExistingPapers ? findExistingGroupForDoc(state, docId) : null
+      if (!doc && !existingGroup) return { applied: false, op }
+
+      const zone = ensureZone(cmd.zone_id)
+      let slot
+      if (existingGroup) {
+        groupIdByDoc.set(docId, existingGroup.id)
+        slot = {
+          docId,
+          zoneId: zone.zoneId,
+          groupId: existingGroup.id,
+          paperItemIds: [],
+          noteItemId: null,
+          reusedExisting: true,
+        }
+      } else {
+        const totalPages = Math.max(1, Number(doc.total_pages || doc.totalPages || 1))
+        const dims = resolveDims(docId)
+        let added
+        if (paperDisplayMode === 'first-pages') {
+          const count = Math.min(totalPages, Math.max(1, Number(firstPagesCount) || 3))
+          const pageNumbers = Array.from({ length: count }, (_, i) => i + 1)
+          added = addPaperToState(state, doc, {
+            originX: session.baseX,
+            originY: session.baseY,
+            layoutMode: 'horizontal',
+            pageGap: 18,
+            pageWidth: 260,
+            pageNumbers,
+            pageDimensions: dims,
+            color: zone.color === 'neutral' ? 'blue' : zone.color,
+          })
+        } else {
+          added = addPaperToState(state, doc, {
+            originX: session.baseX,
+            originY: session.baseY,
+            collapsed: true,
+            allowLargeStack: true,
+            stackWidth: AI_CARD_WIDTH,
+            pageDimensions: dims,
+            color: zone.color === 'neutral' ? 'blue' : zone.color,
+          })
+        }
+        groupIdByDoc.set(docId, added.group.id)
+        session.createdGroupIds.push(added.group.id)
+        const itemIds = added.items.map(i => i.id)
+        session.createdItemIds.push(...itemIds)
+        slot = {
+          docId,
+          zoneId: zone.zoneId,
+          groupId: added.group.id,
+          paperItemIds: itemIds,
+          noteItemId: null,
+          reusedExisting: false,
+        }
+      }
+
+      zone.slots.push(slot)
+      session.slotByDocId.set(docId, slot)
+      const bounds = reflowAutoBuildSession(state, session)
+      return { applied: true, op, docId, groupId: slot.groupId, reusedExisting: slot.reusedExisting, bounds }
+    }
+
+    if (op === 'add_paper_note') {
+      const docId = String(cmd.doc_id || '').trim()
+      if (!docId || noteItemIdByDoc.has(docId)) return { applied: false, op }
+      const content = String(cmd.content || '').trim()
+      if (!content) return { applied: false, op }
+
+      let slot = session.slotByDocId.get(docId)
+      if (!slot) {
+        const lastZoneId = session.zoneOrder[session.zoneOrder.length - 1] || 'z1'
+        const autoAdd = applyCommand({ op: 'add_paper', zone_id: lastZoneId, doc_id: docId })
+        if (!autoAdd.applied) return { applied: false, op }
+        slot = session.slotByDocId.get(docId)
+      }
+      const zone = session.zonesByLogicalId.get(slot.zoneId)
+      const doc = resolveDoc(docId)
+      const title = String(cmd.title || doc?.metadata?.title || doc?.filename || docId).trim().slice(0, 110)
+      const tags = Array.isArray(cmd.tags)
+        ? cmd.tags.filter(t => typeof t === 'string' && t.trim()).map(t => t.trim().slice(0, 32)).slice(0, 6)
+        : ['ai-note']
+
+      const noteId = createId('md')
+      state.items[noteId] = {
+        id: noteId,
+        type: 'markdown',
+        title,
+        content,
+        mode: 'preview',
+        color: normalizeNoteColor(zone?.color || 'neutral'),
+        tags,
+        sourceDocId: docId,
+        x: session.baseX,
+        y: session.baseY,
+        w: AI_NOTE_WIDTH,
+        h: AI_NOTE_HEIGHT,
+        zIndex: nextZIndex(state),
+      }
+      slot.noteItemId = noteId
+      noteItemIdByDoc.set(docId, noteId)
+      session.createdItemIds.push(noteId)
+      const bounds = reflowAutoBuildSession(state, session)
+      return { applied: true, op, docId, itemId: noteId, bounds }
+    }
+
+    if (op === 'connect_papers') {
+      const fromDocId = String(cmd.from_doc_id || '').trim()
+      const toDocId = String(cmd.to_doc_id || '').trim()
+      if (!fromDocId || !toDocId || fromDocId === toDocId) return { applied: false, op }
+
+      const resolveEndpoint = docId => {
+        const gid = groupIdByDoc.get(docId) || findExistingGroupForDoc(state, docId)?.id
+        if (gid && state.groups?.[gid]) return { targetType: 'group', targetId: gid }
+        const nid = noteItemIdByDoc.get(docId)
+        if (nid && state.items?.[nid]) return { targetType: 'item', targetId: nid }
+        return null
+      }
+
+      const fromTarget = resolveEndpoint(fromDocId)
+      const toTarget = resolveEndpoint(toDocId)
+      if (!fromTarget || !toTarget) return { applied: false, op }
+      if (
+        hasConnectorBetweenTargets(
+          state,
+          fromTarget.targetType,
+          fromTarget.targetId,
+          toTarget.targetType,
+          toTarget.targetId,
+        )
+      ) {
+        return { applied: false, op }
+      }
+
+      const relType = RELATION_TYPES.includes(cmd.relation_type) ? cmd.relation_type : 'related'
+      const label = String(cmd.label || '').trim().slice(0, 56)
+      const description = String(cmd.explanation || cmd.description || '').trim().slice(0, 600)
+      const connId = createId('con')
+      state.connectors[connId] = {
+        id: connId,
+        from: { ...fromTarget, anchor: 'auto' },
+        to: { ...toTarget, anchor: 'auto' },
+        label,
+        description,
+        relationType: relType,
+        style: 'curved',
+        strokeStyle: 'solid',
+        arrow: relType === 'compares' || relType === 'related' ? 'both' : 'end',
+        color: 'accent',
+        source: 'ai',
+      }
+      session.createdConnectorIds.push(connId)
+      return { applied: true, op, connectorId: connId }
+    }
+
+    if (op === 'add_matrix') {
+      if (session.matrixItemId) return { applied: false, op }
+      const columns = Array.isArray(cmd.columns) ? cmd.columns : null
+      const rows = Array.isArray(cmd.rows) ? cmd.rows : null
+      if (!columns || columns.length < 2 || !rows || rows.length === 0) return { applied: false, op }
+      const mtx = createMatrixItem(state, {
+        title: String(cmd.title || 'Comparison Matrix').trim().slice(0, 110),
+        columns,
+        rows,
+        originX: session.baseX,
+        originY: session.baseY,
+      })
+      session.matrixItemId = mtx.id
+      session.createdItemIds.push(mtx.id)
+      const bounds = reflowAutoBuildSession(state, session)
+      return { applied: true, op, itemId: mtx.id, bounds }
+    }
+
+    if (op === 'add_synthesis') {
+      if (session.synthesisItemId) return { applied: false, op }
+      const content = String(cmd.content || '').trim()
+      if (!content) return { applied: false, op }
+      const itemId = createId('md')
+      state.items[itemId] = {
+        id: itemId,
+        type: 'markdown',
+        title: String(cmd.title || 'Synthesis Insights').trim().slice(0, 110),
+        content,
+        mode: 'preview',
+        color: 'emerald',
+        tags: ['ai-synthesis'],
+        x: session.baseX,
+        y: session.baseY,
+        w: 480,
+        h: 340,
+        zIndex: nextZIndex(state),
+      }
+      session.synthesisItemId = itemId
+      session.createdItemIds.push(itemId)
+      const bounds = reflowAutoBuildSession(state, session)
+      return { applied: true, op, itemId, bounds }
+    }
+
+    return { applied: false, op }
+  }
+
+  function getSummary() {
+    return {
+      suggestedTitle,
+      zones: session.createdFrameIds.length,
+      papers: session.slotByDocId.size,
+      newPapers: session.createdGroupIds.length,
+      notes: noteItemIdByDoc.size,
+      connectors: session.createdConnectorIds.length,
+      hasMatrix: Boolean(session.matrixItemId),
+      hasSynthesis: Boolean(session.synthesisItemId),
+      bounds: computeSessionBounds(state, session),
+    }
+  }
+
+  return {
+    applyCommand,
+    getSummary,
+    getSession: () => session,
+  }
+}

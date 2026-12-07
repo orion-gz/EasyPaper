@@ -115,6 +115,9 @@ export function buildBoardMarkdown(title, state) {
       const rel = conn.relationType ? `[${conn.relationType}]` : ''
       const label = conn.label ? ` — ${conn.label}` : ''
       lines.push(`- ${left} ${arrow} ${right} ${rel}${label}`.trim())
+      if (conn.description && String(conn.description).trim()) {
+        lines.push(`  - ${String(conn.description).trim().replace(/\r?\n+/g, ' ')}`)
+      }
     }
     lines.push('')
   }

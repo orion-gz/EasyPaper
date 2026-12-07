@@ -109,6 +109,7 @@ export function createWhiteboardCanvas({
   onStartCropTool,
   onContextMenu,
   onDropImageFiles,
+  onOpenAiAutoBuild,
   onApplyExample,
   onOpenGuide,
   getAvailablePapers,
@@ -156,7 +157,8 @@ export function createWhiteboardCanvas({
           <span>${escapeHtml(t('whiteboard:empty.tipFreeMove'))}</span>
         </div>
         <div class="wb-empty-canvas-actions">
-          <button type="button" class="wb-btn-primary wb-empty-example-btn">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:guide.loadExampleBtn'))}</span></button>
+          <button type="button" class="wb-btn-primary wb-empty-ai-build-btn">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.emptyCta'))}</span></button>
+          <button type="button" class="wb-btn-outline wb-empty-example-btn">${icon('layoutTemplate', 14)}<span>${escapeHtml(t('whiteboard:guide.loadExampleBtn'))}</span></button>
           <button type="button" class="wb-btn-outline wb-empty-guide-btn">${icon('bookOpen', 14)}<span>${escapeHtml(t('whiteboard:guide.openGuideBtn'))}</span></button>
         </div>
       </div>
@@ -618,12 +620,16 @@ export function createWhiteboardCanvas({
       el.style.width = `${frame.w}px`
       el.style.height = `${frame.h}px`
       el.style.zIndex = String(frame.zIndex || 1)
+      const titleLen = (frame.title || '').length
+      const titleCh = Math.max(12, Math.min(44, titleLen + 3))
+      const descText = (frame.description || '').trim()
       el.innerHTML = `
         <div class="wb-frame-header" data-drag-kind="frame" data-frame-id="${escapeHtml(frame.id)}">
           <span class="wb-frame-icon">${icon('frame', 13)}</span>
-          <input type="text" class="wb-frame-title-input" value="${escapeHtml(frame.title || '')}" placeholder="${escapeHtml(t('whiteboard:frame.titlePlaceholder'))}" readonly title="${escapeHtml(t('whiteboard:frame.doubleClickRename'))}" />
+          <input type="text" class="wb-frame-title-input" style="width:${titleCh}ch" value="${escapeHtml(frame.title || '')}" placeholder="${escapeHtml(t('whiteboard:frame.titlePlaceholder'))}" readonly title="${escapeHtml(t('whiteboard:frame.doubleClickRename'))}" />
           <button type="button" class="wb-frame-delete-btn" data-frame-action="delete" title="${escapeHtml(t('whiteboard:common.delete'))}" aria-label="${escapeHtml(t('whiteboard:common.delete'))}">${icon('trash2', 12)}</button>
         </div>
+        ${descText ? `<div class="wb-frame-desc" title="${escapeHtml(descText)}">${escapeHtml(descText)}</div>` : ''}
         ${renderPortsHtml('frame', frame.id)}
         <div class="wb-resize-handle" data-resize-kind="frame" data-frame-id="${escapeHtml(frame.id)}"></div>
       `
@@ -1462,13 +1468,16 @@ export function createWhiteboardCanvas({
         supports: t('whiteboard:relations.supports'),
       }
       const labelText = (conn.label || '').trim() || (conn.relationType && conn.relationType !== 'related' ? (relLabels[conn.relationType] || conn.relationType) : '')
-      if (labelText || selected) {
+      const hasDescription = Boolean((conn.description || '').trim())
+      if (labelText || hasDescription || selected) {
         const fo = document.createElementNS(SVG_NS, 'foreignObject')
-        fo.setAttribute('x', String(geom.labelX - 95))
+        fo.setAttribute('x', String(geom.labelX - 104))
         fo.setAttribute('y', String(geom.labelY - 15))
-        fo.setAttribute('width', '190')
+        fo.setAttribute('width', '208')
         fo.setAttribute('height', '30')
-        fo.innerHTML = `<div xmlns="http://www.w3.org/1999/xhtml" class="wb-connector-label-wrap"><span class="wb-connector-label${selected ? ' is-selected' : ''}" data-connector-id="${escapeHtml(conn.id)}">${escapeHtml(labelText || t('whiteboard:connector.addLabel'))}</span></div>`
+        const descDot = hasDescription ? '<span class="wb-connector-desc-dot" aria-hidden="true"></span>' : ''
+        const titleAttr = hasDescription ? ` title="${escapeHtml(conn.description)}"` : ''
+        fo.innerHTML = `<div xmlns="http://www.w3.org/1999/xhtml" class="wb-connector-label-wrap"><span class="wb-connector-label${selected ? ' is-selected' : ''}${hasDescription ? ' has-description' : ''}" data-connector-id="${escapeHtml(conn.id)}"${titleAttr}>${descDot}<span class="wb-connector-label-text">${escapeHtml(labelText || t('whiteboard:connector.addLabel'))}</span></span></div>`
         const labelEl = fo.querySelector('.wb-connector-label')
         labelEl.addEventListener('pointerdown', e => {
           e.stopPropagation()
@@ -2816,6 +2825,10 @@ export function createWhiteboardCanvas({
     }
   })
 
+  emptyHintEl.querySelector('.wb-empty-ai-build-btn')?.addEventListener('click', e => {
+    e.stopPropagation()
+    onOpenAiAutoBuild?.()
+  })
   emptyHintEl.querySelector('.wb-empty-example-btn')?.addEventListener('click', e => {
     e.stopPropagation()
     onApplyExample?.()
