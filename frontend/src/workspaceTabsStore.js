@@ -56,37 +56,110 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
   function allowed(kind, target) {
     return kind === 'document' || (kind === 'page' && WORKSPACE_PAGES.includes(target) && !(mode === 'general' && (target === 'graph' || target === 'whiteboard')))
   }
+  function syncTabsOrderFromSplit() {
+    if (!split) return
+    const byId = new Map(tabs.map(tab => [tab.id, tab]))
+    const ordered = []
+    const seen = new Set()
+    for (const id of [...split.leftIds, ...split.rightIds]) {
+      const tab = byId.get(id)
+      if (tab && !seen.has(id)) {
+        seen.add(id)
+        ordered.push(tab)
+      }
+    }
+    for (const tab of tabs) {
+      if (!seen.has(tab.id)) ordered.push(tab)
+    }
+    tabs = ordered
+  }
+  function groupList(side) {
+    return side === 'left' ? split.leftIds : split.rightIds
+  }
+  function setGroupActive(side, id) {
+    if (side === 'left') split.leftActiveId = id
+    else split.rightActiveId = id
+  }
+  function getGroupActive(side) {
+    return side === 'left' ? split.leftActiveId : split.rightActiveId
+  }
   function reconcileSplit() {
     if (!split) return
+    const allIds = new Set(tabs.map(tab => tab.id))
+    const seen = new Set()
+    const clean = list => (Array.isArray(list) ? list : []).filter(id => {
+      if (typeof id !== 'string' || !allIds.has(id) || seen.has(id)) return false
+      seen.add(id)
+      return true
+    })
+    split.leftIds = clean(split.leftIds)
+    split.rightIds = clean(split.rightIds)
+    const targetForOrphans = split.focused === 'right' ? split.rightIds : split.leftIds
+    for (const tab of tabs) {
+      if (!seen.has(tab.id)) targetForOrphans.push(tab.id)
+    }
     const visibleIds = new Set(api.visibleTabs.map(tab => tab.id))
-    const leftVisible = visibleIds.has(split.leftId)
-    const rightVisible = visibleIds.has(split.rightId)
-    if (!leftVisible || !rightVisible || split.leftId === split.rightId) {
-      const focusedId = split.focused === 'right' ? split.rightId : split.leftId
-      const otherId = split.focused === 'right' ? split.leftId : split.rightId
-      const survivor = visibleIds.has(focusedId) ? focusedId : visibleIds.has(otherId) ? otherId : null
+    const leftVisible = split.leftIds.filter(id => visibleIds.has(id))
+    const rightVisible = split.rightIds.filter(id => visibleIds.has(id))
+    if (!leftVisible.length || !rightVisible.length) {
+      const focusedActive = split.focused === 'right' ? split.rightActiveId : split.leftActiveId
+      const otherActive = split.focused === 'right' ? split.leftActiveId : split.rightActiveId
+      const survivor = visibleIds.has(focusedActive)
+        ? focusedActive
+        : visibleIds.has(otherActive)
+          ? otherActive
+          : (leftVisible[0] || rightVisible[0] || null)
+      syncTabsOrderFromSplit()
       split = null
       if (survivor) setActiveId(survivor)
       return
     }
+    if (!leftVisible.includes(split.leftActiveId)) split.leftActiveId = leftVisible[0]
+    if (!rightVisible.includes(split.rightActiveId)) split.rightActiveId = rightVisible[0]
     split.ratio = sanitizeSplitRatio(split.ratio)
-    if (activeTabId === split.leftId) split.focused = 'left'
-    else if (activeTabId === split.rightId) split.focused = 'right'
+    if (activeTabId === split.leftActiveId) split.focused = 'left'
+    else if (activeTabId === split.rightActiveId) split.focused = 'right'
     else {
       split.focused = split.focused === 'right' ? 'right' : 'left'
-      setActiveId(split.focused === 'right' ? split.rightId : split.leftId)
+      setActiveId(getGroupActive(split.focused))
     }
+    syncTabsOrderFromSplit()
   }
   const api = {
     get tabs() { return tabs },
     get visibleTabs() { return minimal ? tabs.filter(isMinimalTabAllowed) : tabs },
-    get split() { return split ? { ...split } : null },
-    get splitTabIds() { return split ? [split.leftId, split.rightId] : activeTabId ? [activeTabId] : [] },
-    getPaneOf(id) { return !split ? null : split.leftId === id ? 'left' : split.rightId === id ? 'right' : null },
+    get split() {
+      if (!split) return null
+      return {
+        leftIds: [...split.leftIds],
+        rightIds: [...split.rightIds],
+        leftActiveId: split.leftActiveId,
+        rightActiveId: split.rightActiveId,
+        leftId: split.leftActiveId,
+        rightId: split.rightActiveId,
+        focused: split.focused,
+        ratio: split.ratio,
+      }
+    },
+    get splitTabIds() { return split ? [split.leftActiveId, split.rightActiveId] : activeTabId ? [activeTabId] : [] },
+    getGroupTabs(side) {
+      if (!split) return side === 'left' ? api.visibleTabs : []
+      const ids = side === 'left' ? split.leftIds : side === 'right' ? split.rightIds : []
+      const byId = new Map(api.visibleTabs.map(tab => [tab.id, tab]))
+      return ids.map(id => byId.get(id)).filter(Boolean)
+    },
+    getGroupOf(id) {
+      if (!split) return null
+      if (split.leftIds.includes(id)) return 'left'
+      if (split.rightIds.includes(id)) return 'right'
+      return null
+    },
+    getPaneOf(id) { return !split ? null : split.leftActiveId === id ? 'left' : split.rightActiveId === id ? 'right' : null },
     setMinimal(enabled) {
       minimal = enabled
       if (minimal && !tabs.some(tab => tab.id === 'page:library')) {
         tabs.unshift({ id: 'page:library', kind: 'page', target: 'library', title: 'Library' })
+        if (split) split.leftIds.unshift('page:library')
       }
       reconcileSplit()
       if (minimal && !isMinimalTabAllowed(api.active || {})) setActiveId('page:library')
@@ -115,14 +188,29 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
             route: typeof tab.route === 'string' && /^#(?:viewer\?|chat\?|compare\?|dashboard|library|chats|notes|history|graph|whiteboard)/.test(tab.route) ? tab.route : undefined,
           }))
           activeTabId = tabs.some(tab => tab.id === saved.activeTabId) ? saved.activeTabId : tabs[0]?.id
-          if (saved.split && typeof saved.split === 'object'
-            && typeof saved.split.leftId === 'string' && typeof saved.split.rightId === 'string'
-            && saved.split.leftId !== saved.split.rightId) {
-            split = {
-              leftId: saved.split.leftId,
-              rightId: saved.split.rightId,
-              focused: saved.split.focused === 'right' ? 'right' : 'left',
-              ratio: sanitizeSplitRatio(saved.split.ratio),
+          if (saved.split && typeof saved.split === 'object') {
+            if (Array.isArray(saved.split.leftIds) && Array.isArray(saved.split.rightIds)) {
+              split = {
+                leftIds: [...saved.split.leftIds],
+                rightIds: [...saved.split.rightIds],
+                leftActiveId: typeof saved.split.leftActiveId === 'string' ? saved.split.leftActiveId : saved.split.leftIds[0],
+                rightActiveId: typeof saved.split.rightActiveId === 'string' ? saved.split.rightActiveId : saved.split.rightIds[0],
+                focused: saved.split.focused === 'right' ? 'right' : 'left',
+                ratio: sanitizeSplitRatio(saved.split.ratio),
+              }
+            } else if (typeof saved.split.leftId === 'string' && typeof saved.split.rightId === 'string'
+              && saved.split.leftId !== saved.split.rightId
+              && tabs.some(tab => tab.id === saved.split.leftId)
+              && tabs.some(tab => tab.id === saved.split.rightId)) {
+              // Migrate legacy split snapshot ({ leftId, rightId }) into tab groups.
+              split = {
+                leftIds: tabs.map(tab => tab.id).filter(id => id !== saved.split.rightId),
+                rightIds: [saved.split.rightId],
+                leftActiveId: saved.split.leftId,
+                rightActiveId: saved.split.rightId,
+                focused: saved.split.focused === 'right' ? 'right' : 'left',
+                ratio: sanitizeSplitRatio(saved.split.ratio),
+              }
             }
           }
         }
@@ -142,13 +230,16 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
         tabs.push(tab)
       } else if (title) tab.title = title
       if (split) {
-        if (id === split.leftId) split.focused = 'left'
-        else if (id === split.rightId) split.focused = 'right'
-        else {
+        const existingGroup = api.getGroupOf(id)
+        if (existingGroup) {
+          setGroupActive(existingGroup, id)
+          split.focused = existingGroup
+        } else {
           const targetPane = pane === 'left' || pane === 'right' ? pane : split.focused
-          if (targetPane === 'left') split.leftId = id
-          else split.rightId = id
+          groupList(targetPane).push(id)
+          setGroupActive(targetPane, id)
           split.focused = targetPane
+          syncTabsOrderFromSplit()
         }
       }
       setActiveId(id)
@@ -156,17 +247,14 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
       notify()
       return tab
     },
-    activateTab(id, { pane } = {}) {
+    activateTab(id) {
       const tab = tabs.find(item => item.id === id)
       if (!tab || (minimal && !isMinimalTabAllowed(tab))) return null
       if (split) {
-        if (id === split.leftId) split.focused = 'left'
-        else if (id === split.rightId) split.focused = 'right'
-        else {
-          const targetPane = pane === 'left' || pane === 'right' ? pane : split.focused
-          if (targetPane === 'left') split.leftId = id
-          else split.rightId = id
-          split.focused = targetPane
+        const group = api.getGroupOf(id)
+        if (group) {
+          setGroupActive(group, id)
+          split.focused = group
         }
       }
       setActiveId(id)
@@ -180,15 +268,33 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
       const tab = visible.find(item => item.id === id)
       if (!tab || visible.length < 2) return null
       if (split) {
-        if ((side === 'left' && split.leftId === id) || (side === 'right' && split.rightId === id)) {
-          split.focused = side
-        } else if ((side === 'left' && split.rightId === id) || (side === 'right' && split.leftId === id)) {
-          ;[split.leftId, split.rightId] = [split.rightId, split.leftId]
+        const sourceSide = api.getGroupOf(id)
+        if (!sourceSide) return null
+        if (sourceSide === side) {
+          setGroupActive(side, id)
           split.focused = side
         } else {
-          if (side === 'left') split.leftId = id
-          else split.rightId = id
-          split.focused = side
+          const sourceVisible = api.getGroupTabs(sourceSide)
+          if (sourceVisible.length <= 1) {
+            ;[split.leftIds, split.rightIds] = [split.rightIds, split.leftIds]
+            ;[split.leftActiveId, split.rightActiveId] = [split.rightActiveId, split.leftActiveId]
+            split.focused = side
+          } else {
+            const prevIdx = sourceVisible.findIndex(item => item.id === id)
+            const sourceList = groupList(sourceSide)
+            const targetList = groupList(side)
+            const removeAt = sourceList.indexOf(id)
+            if (removeAt >= 0) sourceList.splice(removeAt, 1)
+            targetList.push(id)
+            if (getGroupActive(sourceSide) === id) {
+              const remaining = api.getGroupTabs(sourceSide)
+              const nextActive = (remaining[prevIdx] || remaining[prevIdx - 1] || remaining[0]).id
+              setGroupActive(sourceSide, nextActive)
+            }
+            setGroupActive(side, id)
+            split.focused = side
+          }
+          syncTabsOrderFromSplit()
         }
       } else {
         let companion = null
@@ -200,21 +306,67 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
           companion = (visible[index - 1] || visible[index + 1])?.id || null
         }
         if (!companion) return null
+        const remainingIds = tabs.map(item => item.id).filter(itemId => itemId !== id)
         split = side === 'left'
-          ? { leftId: id, rightId: companion, focused: 'left', ratio: SPLIT_RATIO_DEFAULT }
-          : { leftId: companion, rightId: id, focused: 'right', ratio: SPLIT_RATIO_DEFAULT }
+          ? { leftIds: [id], rightIds: remainingIds, leftActiveId: id, rightActiveId: companion, focused: 'left', ratio: SPLIT_RATIO_DEFAULT }
+          : { leftIds: remainingIds, rightIds: [id], leftActiveId: companion, rightActiveId: id, focused: 'right', ratio: SPLIT_RATIO_DEFAULT }
+        syncTabsOrderFromSplit()
       }
       setActiveId(id)
-      for (const tabId of [split.leftId, split.rightId]) {
+      for (const tabId of [split.leftActiveId, split.rightActiveId]) {
         const entry = tabs.find(item => item.id === tabId)
         if (entry?.status === 'complete') entry.status = undefined
       }
       notify()
-      return { ...split }
+      return api.split
+    },
+    moveTabToGroup(id, targetSide, beforeId) {
+      if (!split) { api.reorderTabs(id, beforeId); return }
+      if (targetSide !== 'left' && targetSide !== 'right') return
+      const sourceSide = api.getGroupOf(id)
+      if (!sourceSide) return
+      if (sourceSide === targetSide) {
+        if (id === beforeId) return
+        const list = groupList(targetSide)
+        const from = list.indexOf(id)
+        if (from < 0) return
+        list.splice(from, 1)
+        const to = beforeId ? list.indexOf(beforeId) : -1
+        list.splice(to < 0 ? list.length : to, 0, id)
+        syncTabsOrderFromSplit()
+        notify()
+        return
+      }
+      const prevVisibleIdx = api.getGroupTabs(sourceSide).findIndex(item => item.id === id)
+      const sourceList = groupList(sourceSide)
+      const targetList = groupList(targetSide)
+      const from = sourceList.indexOf(id)
+      if (from < 0) return
+      sourceList.splice(from, 1)
+      const to = beforeId ? targetList.indexOf(beforeId) : -1
+      targetList.splice(to < 0 ? targetList.length : to, 0, id)
+      const remainingSourceVisible = api.getGroupTabs(sourceSide)
+      if (!remainingSourceVisible.length) {
+        syncTabsOrderFromSplit()
+        split = null
+        setActiveId(id)
+      } else {
+        if (getGroupActive(sourceSide) === id) {
+          const nextActive = (remainingSourceVisible[prevVisibleIdx] || remainingSourceVisible[prevVisibleIdx - 1] || remainingSourceVisible[0]).id
+          setGroupActive(sourceSide, nextActive)
+        }
+        setGroupActive(targetSide, id)
+        split.focused = targetSide
+        setActiveId(id)
+        syncTabsOrderFromSplit()
+      }
+      const moved = tabs.find(item => item.id === id)
+      if (moved?.status === 'complete') moved.status = undefined
+      notify()
     },
     focusPane(side) {
       if (!split || (side !== 'left' && side !== 'right')) return null
-      const id = side === 'left' ? split.leftId : split.rightId
+      const id = getGroupActive(side)
       const tab = tabs.find(item => item.id === id)
       if (!tab) return null
       split.focused = side
@@ -225,22 +377,25 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
     },
     swapSplit() {
       if (!split) return null
-      ;[split.leftId, split.rightId] = [split.rightId, split.leftId]
+      ;[split.leftIds, split.rightIds] = [split.rightIds, split.leftIds]
+      ;[split.leftActiveId, split.rightActiveId] = [split.rightActiveId, split.leftActiveId]
       split.focused = split.focused === 'left' ? 'right' : 'left'
+      syncTabsOrderFromSplit()
       notify()
-      return { ...split }
+      return api.split
     },
     setSplitRatio(ratio) {
       if (!split) return null
       const next = sanitizeSplitRatio(ratio)
-      if (split.ratio === next) return { ...split }
+      if (split.ratio === next) return api.split
       split.ratio = next
       notify('split-ratio')
-      return { ...split }
+      return api.split
     },
     closeSplit(keepSide) {
       if (!split) return api.active
-      const keepId = keepSide === 'left' ? split.leftId : keepSide === 'right' ? split.rightId : activeTabId
+      const keepId = keepSide === 'left' ? split.leftActiveId : keepSide === 'right' ? split.rightActiveId : activeTabId
+      syncTabsOrderFromSplit()
       split = null
       if (keepId) setActiveId(keepId)
       notify()
@@ -260,15 +415,34 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
       const index = tabs.findIndex(tab => tab.id === id)
       if (index < 0) return api.active
       const visibleIndex = api.visibleTabs.findIndex(tab => tab.id === id)
+      const sourceSide = split ? api.getGroupOf(id) : null
+      const groupVisibleIndex = sourceSide ? api.getGroupTabs(sourceSide).findIndex(tab => tab.id === id) : -1
       if (remember) {
         closedTabs.push(structuredClone(tabs[index]))
         if (closedTabs.length > 20) closedTabs.shift()
       }
       tabs.splice(index, 1)
-      if (split && (split.leftId === id || split.rightId === id)) {
-        const survivor = split.leftId === id ? split.rightId : split.leftId
-        split = null
-        setActiveId(survivor)
+      if (split && sourceSide) {
+        const list = groupList(sourceSide)
+        const at = list.indexOf(id)
+        if (at >= 0) list.splice(at, 1)
+        const remaining = api.getGroupTabs(sourceSide)
+        if (!remaining.length) {
+          const survivor = getGroupActive(sourceSide === 'left' ? 'right' : 'left')
+          syncTabsOrderFromSplit()
+          split = null
+          setActiveId(survivor)
+        } else {
+          const wasPaneActive = getGroupActive(sourceSide) === id
+          if (wasPaneActive) {
+            const nextId = (remaining[groupVisibleIndex] || remaining[groupVisibleIndex - 1] || remaining[0]).id
+            setGroupActive(sourceSide, nextId)
+            if (activeTabId === id) setActiveId(nextId)
+          } else if (activeTabId === id) {
+            setActiveId(getGroupActive(sourceSide))
+          }
+          syncTabsOrderFromSplit()
+        }
       } else if (activeTabId === id) {
         setActiveId((api.visibleTabs[visibleIndex] || api.visibleTabs[visibleIndex - 1])?.id || null)
       }
@@ -278,6 +452,11 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
       return api.active
     },
     reorderTabs(id, beforeId) {
+      if (split) {
+        const targetSide = beforeId ? api.getGroupOf(beforeId) : api.getGroupOf(id)
+        if (targetSide) api.moveTabToGroup(id, targetSide, beforeId)
+        return
+      }
       if (id === beforeId) return
       const index = tabs.findIndex(tab => tab.id === id)
       if (index < 0) return

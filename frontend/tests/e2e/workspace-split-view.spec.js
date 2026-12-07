@@ -17,6 +17,7 @@ async function setup(page) {
 
 const tabEl = (page, id) => page.locator(`.workspace-tab[data-tab-id="${id}"]`)
 const tabBtn = (page, id) => page.locator(`.workspace-tab[data-tab-id="${id}"] [role="tab"]`)
+const tabGroup = (page, side) => page.locator(`.workspace-tab-group[data-split-group="${side}"]`)
 const reader = (page, id) => page.frameLocator(`iframe[data-document-id="${id}"]`)
 
 async function openDoc(page, id) {
@@ -44,8 +45,22 @@ async function dragTabToSplitSide(page, tabId, side, { cancel = false } = {}) {
   }
 }
 
-test('dragging a tab left or right opens split view without reloading documents', async ({ page, browserName }) => {
-  if (browserName === 'webkit') test.slow()
+async function dragTabToGroup(page, tabId, side) {
+  const source = tabEl(page, tabId)
+  const targetList = tabGroup(page, side).locator('.workspace-tab-strip')
+  const from = await source.boundingBox()
+  const to = await targetList.boundingBox()
+  const targetX = to.x + Math.max(12, to.width - 24)
+  const targetY = to.y + to.height / 2
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(targetX, targetY, { steps: 10 })
+  await page.mouse.move(targetX + 2, targetY)
+  await page.mouse.up()
+}
+
+test('dragging a tab left or right splits the top tab bar without extra topbar or reloading documents', async ({ page }) => {
+  test.slow()
   await page.setViewportSize({ width: 1440, height: 900 })
   await setup(page)
   await openDoc(page, 'split-a')
@@ -55,15 +70,32 @@ test('dragging a tab left or right opens split view without reloading documents'
   await openDoc(page, 'split-b')
   await tabBtn(page, 'document:split-a').click()
 
-  // Drag inactive tab B to the right half -> [A | B].
+  // Drag inactive tab B to the right half -> [Dashboard, Library, A | B].
   await dragTabToSplitSide(page, 'document:split-b', 'right')
   await expect(page.locator('#workspace-tab-panel')).toHaveClass(/is-split/)
+  await expect(page.locator('.workspace-tab-groups')).toHaveClass(/is-split/)
+  await expect(page.locator('.workspace-split-pane-header')).toHaveCount(0)
 
+  const panelBox = await page.locator('#workspace-tab-panel').boundingBox()
   const boxA = await page.locator('iframe[data-document-id="split-a"]').boundingBox()
   const boxB = await page.locator('iframe[data-document-id="split-b"]').boundingBox()
+  const tabDividerBox = await page.locator('.workspace-tab-split-divider').boundingBox()
+  const paneResizerBox = await page.locator('.workspace-split-resizer').boundingBox()
   expect(boxA.width).toBeGreaterThan(300)
   expect(boxB.width).toBeGreaterThan(300)
   expect(boxA.x + boxA.width).toBeLessThanOrEqual(boxB.x + 1)
+  // Zero extra pane header bar: content starts flush with the workspace panel top.
+  expect(Math.abs(boxA.y - panelBox.y)).toBeLessThanOrEqual(2)
+  expect(Math.abs(boxB.y - panelBox.y)).toBeLessThanOrEqual(2)
+  // Top tab bar divider aligns cleanly with the pane resizer (both expanded and collapsed sidebar).
+  expect(Math.abs(tabDividerBox.x - paneResizerBox.x)).toBeLessThanOrEqual(2)
+  await page.keyboard.press('Control+b')
+  await expect(page.locator('body')).toHaveClass(/sidebar-collapsed/)
+  const collapsedTabDivider = await page.locator('.workspace-tab-split-divider').boundingBox()
+  const collapsedResizer = await page.locator('.workspace-split-resizer').boundingBox()
+  expect(Math.abs(collapsedTabDivider.x - collapsedResizer.x)).toBeLessThanOrEqual(2)
+  await page.keyboard.press('Control+b')
+  await expect(page.locator('body')).not.toHaveClass(/sidebar-collapsed/)
 
   // Both documents stay active and rendered, and A kept its live draft without reload.
   await expect(reader(page, 'split-a').locator('body')).toHaveAttribute('data-workspace-inactive', 'false')
@@ -72,58 +104,71 @@ test('dragging a tab left or right opens split view without reloading documents'
   await expect(reader(page, 'split-b').locator('.pdf-page-wrapper canvas')).toBeAttached()
   await expect(reader(page, 'split-a').locator('#chat-input')).toHaveValue('Live draft in A')
 
-  // Split badges appear on both tabs, and right pane is focused.
+  // Tabs are physically split into left and right tab groups, with right group focused.
+  await expect(tabGroup(page, 'left').locator('.workspace-tab[data-tab-id="document:split-a"]')).toHaveCount(1)
+  await expect(tabGroup(page, 'right').locator('.workspace-tab[data-tab-id="document:split-b"]')).toHaveCount(1)
   await expect(tabEl(page, 'document:split-a')).toHaveAttribute('data-split-side', 'left')
   await expect(tabEl(page, 'document:split-b')).toHaveAttribute('data-split-side', 'right')
   await expect(tabBtn(page, 'document:split-b')).toHaveAttribute('aria-selected', 'true')
-  await expect(page.locator('.workspace-split-pane-header[data-split-pane="right"]')).toHaveClass(/focused/)
+  await expect(tabGroup(page, 'right')).toHaveClass(/focused/)
 
-  // Clicking inside left iframe focuses left pane.
+  // Clicking inside left iframe focuses left tab group.
   await reader(page, 'split-a').locator('#viewer-scroll-container').click({ position: { x: 40, y: 80 } })
   await expect(tabBtn(page, 'document:split-a')).toHaveAttribute('aria-selected', 'true')
-  await expect(page.locator('.workspace-split-pane-header[data-split-pane="left"]')).toHaveClass(/focused/)
+  await expect(tabGroup(page, 'left')).toHaveClass(/focused/)
 
-  // Dragging right tab B to the left half swaps panes without reloading A.
+  // Dragging sole right tab B to the left half swaps tab groups without reloading A.
   await dragTabToSplitSide(page, 'document:split-b', 'left')
-  await expect(tabEl(page, 'document:split-b')).toHaveAttribute('data-split-side', 'left')
-  await expect(tabEl(page, 'document:split-a')).toHaveAttribute('data-split-side', 'right')
+  await expect(tabGroup(page, 'left').locator('.workspace-tab[data-tab-id="document:split-b"]')).toHaveCount(1)
+  await expect(tabGroup(page, 'right').locator('.workspace-tab[data-tab-id="document:split-a"]')).toHaveCount(1)
   const swappedB = await page.locator('iframe[data-document-id="split-b"]').boundingBox()
   const swappedA = await page.locator('iframe[data-document-id="split-a"]').boundingBox()
   expect(swappedB.x + swappedB.width).toBeLessThanOrEqual(swappedA.x + 1)
   await expect(reader(page, 'split-a').locator('#chat-input')).toHaveValue('Live draft in A')
 
-  // Dragging a 3rd tab into the left pane replaces left while keeping right live.
+  // Opening a 3rd tab adds it to the focused left group; dragging it across the top tab bar moves it to the right group.
   await openDoc(page, 'split-c')
-  // split-c opened in focused left pane; drag split-b back to left to verify 3rd-tab drag replacement.
-  await dragTabToSplitSide(page, 'document:split-b', 'left')
+  await expect(tabGroup(page, 'left').locator('.workspace-tab[data-tab-id="document:split-c"]')).toHaveCount(1)
+  await dragTabToGroup(page, 'document:split-c', 'right')
+  await expect(tabGroup(page, 'right').locator('.workspace-tab[data-tab-id="document:split-c"]')).toHaveCount(1)
   await expect(tabEl(page, 'document:split-b')).toHaveAttribute('data-split-side', 'left')
+  await expect(tabEl(page, 'document:split-c')).toHaveAttribute('data-split-side', 'right')
+
+  // Clicking tab A in the right group brings back A with its live draft intact.
+  await tabBtn(page, 'document:split-a').click()
   await expect(tabEl(page, 'document:split-a')).toHaveAttribute('data-split-side', 'right')
   await expect(reader(page, 'split-a').locator('#chat-input')).toHaveValue('Live draft in A')
 
   // Cancelling a drag with Escape leaves split view untouched and cleans up the overlay.
-  await dragTabToSplitSide(page, 'document:split-c', 'right', { cancel: true })
+  await dragTabToSplitSide(page, 'document:split-c', 'left', { cancel: true })
   await expect(page.locator('.workspace-split-drop-overlay')).toBeHidden()
   await expect(tabEl(page, 'document:split-a')).toHaveAttribute('data-split-side', 'right')
+
+  // Dragging the last remaining tab out of the left tab bar collapses split cleanly into single mode.
+  await dragTabToGroup(page, 'document:split-b', 'right')
+  await expect(page.locator('#workspace-tab-panel')).not.toHaveClass(/is-split/)
+  await expect(tabGroup(page, 'right')).toBeHidden()
+  await expect(tabBtn(page, 'document:split-b')).toHaveAttribute('aria-selected', 'true')
 })
 
-test('split pane controls swap, expand, close split, resize, and persist across reload', async ({ page, browserName }) => {
-  if (browserName === 'webkit') test.slow()
+test('split tab group controls swap, expand, close tab, resize, and persist across reload', async ({ page }) => {
+  test.slow()
   await page.setViewportSize({ width: 1440, height: 900 })
   await setup(page)
   await openDoc(page, 'split-a')
   await openDoc(page, 'split-b')
 
-  // Drag active tab B to left half -> [B | A].
+  // Drag active tab B to left half -> [B | Dashboard, Library, A].
   await dragTabToSplitSide(page, 'document:split-b', 'left')
   await expect(tabEl(page, 'document:split-b')).toHaveAttribute('data-split-side', 'left')
   await expect(tabEl(page, 'document:split-a')).toHaveAttribute('data-split-side', 'right')
 
-  // Swap button switches panes.
-  await page.locator('.workspace-split-pane-header[data-split-pane="left"] [data-split-action="swap"]').click()
+  // Swap button in the left tab group switches both tab groups.
+  await tabGroup(page, 'left').locator('[data-split-action="swap"]').click()
   await expect(tabEl(page, 'document:split-a')).toHaveAttribute('data-split-side', 'left')
   await expect(tabEl(page, 'document:split-b')).toHaveAttribute('data-split-side', 'right')
 
-  // Drag resizer to widen the left pane.
+  // Drag resizer to widen the left pane and verify top tab divider stays aligned.
   const resizer = page.locator('.workspace-split-resizer')
   const beforeLeft = (await page.locator('iframe[data-document-id="split-a"]').boundingBox()).width
   const rBox = await resizer.boundingBox()
@@ -133,6 +178,17 @@ test('split pane controls swap, expand, close split, resize, and persist across 
   await page.mouse.up()
   const afterLeft = (await page.locator('iframe[data-document-id="split-a"]').boundingBox()).width
   expect(afterLeft).toBeGreaterThan(beforeLeft + 100)
+  const alignedTabDiv = await page.locator('.workspace-tab-split-divider').boundingBox()
+  const alignedResizer = await resizer.boundingBox()
+  expect(Math.abs(alignedTabDiv.x - alignedResizer.x)).toBeLessThanOrEqual(2)
+
+  // Dragging the top tab bar divider itself also resizes both tab bar and panes.
+  await page.mouse.move(alignedTabDiv.x + alignedTabDiv.width / 2, alignedTabDiv.y + alignedTabDiv.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(alignedTabDiv.x - 60, alignedTabDiv.y + alignedTabDiv.height / 2, { steps: 6 })
+  await page.mouse.up()
+  const afterTabDividerDrag = (await page.locator('iframe[data-document-id="split-a"]').boundingBox()).width
+  expect(afterTabDividerDrag).toBeLessThan(afterLeft - 30)
 
   // Keyboard resize on separator updates aria-valuenow.
   await resizer.focus()
@@ -141,11 +197,13 @@ test('split pane controls swap, expand, close split, resize, and persist across 
   const valAfter = Number(await resizer.getAttribute('aria-valuenow'))
   expect(valAfter).toBe(valBefore - 5)
 
-  // Reload restores both split panes and the saved ratio.
+  // Reload restores both split tab groups and the saved ratio.
   await page.reload()
   await expect(page.locator('#workspace-tab-panel')).toHaveClass(/is-split/)
   await expect(reader(page, 'split-a').locator('#document-find')).toBeVisible({ timeout: 20000 })
   await expect(reader(page, 'split-b').locator('#document-find')).toBeVisible({ timeout: 20000 })
+  await expect(tabGroup(page, 'left').locator('.workspace-tab[data-tab-id="document:split-a"]')).toHaveCount(1)
+  await expect(tabGroup(page, 'right').locator('.workspace-tab[data-tab-id="document:split-b"]')).toHaveCount(1)
   await expect(tabEl(page, 'document:split-a')).toHaveAttribute('data-split-side', 'left')
   await expect(tabEl(page, 'document:split-b')).toHaveAttribute('data-split-side', 'right')
   expect(Number(await resizer.getAttribute('aria-valuenow'))).toBe(valAfter)
@@ -154,36 +212,34 @@ test('split pane controls swap, expand, close split, resize, and persist across 
   await resizer.dblclick()
   await expect(resizer).toHaveAttribute('aria-valuenow', '50')
 
-  // Expand button exits split keeping that pane open without closing any tab.
-  await page.locator('.workspace-split-pane-header[data-split-pane="left"] [data-split-action="expand"]').click()
-  await expect(page.locator('#workspace-tab-panel')).not.toHaveClass(/is-split/)
-  await expect(tabBtn(page, 'document:split-a')).toHaveAttribute('aria-selected', 'true')
-  await expect(tabEl(page, 'document:split-b')).toHaveCount(1)
+  // Closing a tab in a multi-tab group keeps split open on the adjacent tab in that group.
+  await page.locator('.workspace-tab[data-tab-id="document:split-a"] .workspace-tab-close').click()
+  await expect(page.locator('#workspace-tab-panel')).toHaveClass(/is-split/)
+  await expect(tabEl(page, 'document:split-a')).toHaveCount(0)
+  await expect(tabEl(page, 'document:split-b')).toHaveAttribute('data-split-side', 'right')
 
-  // Close split button on right pane removes right pane from split and keeps left full screen.
-  await dragTabToSplitSide(page, 'document:split-b', 'right')
-  await page.locator('.workspace-split-pane-header[data-split-pane="right"] [data-split-action="close-split"]').click()
+  // Expand button in the right tab group exits split keeping that tab active without closing tabs.
+  await tabGroup(page, 'right').locator('[data-split-action="expand"]').click()
   await expect(page.locator('#workspace-tab-panel')).not.toHaveClass(/is-split/)
-  await expect(tabBtn(page, 'document:split-a')).toHaveAttribute('aria-selected', 'true')
-  await expect(tabEl(page, 'document:split-b')).toHaveCount(1)
+  await expect(tabBtn(page, 'document:split-b')).toHaveAttribute('aria-selected', 'true')
+  await expect(tabEl(page, 'page:library')).toHaveCount(1)
 
-  // Closing a split tab via tab bar collapses split to the surviving pane.
+  // Closing the sole tab in a split group collapses split to the surviving pane.
   await dragTabToSplitSide(page, 'document:split-b', 'right')
   await page.locator('.workspace-tab[data-tab-id="document:split-b"] .workspace-tab-close').click()
   await expect(page.locator('#workspace-tab-panel')).not.toHaveClass(/is-split/)
   await expect(tabEl(page, 'document:split-b')).toHaveCount(0)
-  await expect(tabBtn(page, 'document:split-a')).toHaveAttribute('aria-selected', 'true')
 })
 
-test('supports Page + Document and Page + Page split views and opens library papers in the opposite pane', async ({ page, browserName }) => {
-  if (browserName === 'webkit') test.slow()
+test('supports Page + Document and Page + Page split views and opens library papers in the opposite pane', async ({ page }) => {
+  test.slow()
   await page.setViewportSize({ width: 1440, height: 900 })
   await setup(page)
   await openDoc(page, 'split-a')
   await tabBtn(page, 'page:library').click()
   await expect(page.locator('#page-library.active')).toBeVisible()
 
-  // Drag document tab A to the right half while on Library -> [Library | A].
+  // Drag document tab A to the right half while on Library -> [Dashboard, Library | A].
   await dragTabToSplitSide(page, 'document:split-a', 'right')
   await expect(page.locator('#page-library.active')).toBeVisible()
   await expect(page.locator('iframe[data-document-id="split-a"]')).toBeVisible()
@@ -191,15 +247,16 @@ test('supports Page + Document and Page + Page split views and opens library pap
   const docBox = await page.locator('iframe[data-document-id="split-a"]').boundingBox()
   expect(libBox.x + libBox.width).toBeLessThanOrEqual(docBox.x + 1)
 
-  // Clicking open on a paper card in Library while Library is focused opens it on the right pane, keeping Library on the left.
+  // Clicking open on a paper card in Library while Library is focused opens it in the right tab group, keeping Library on the left.
   await page.locator('#page-library').click({ position: { x: 40, y: 40 } })
   await expect(tabBtn(page, 'page:library')).toHaveAttribute('aria-selected', 'true')
   await page.locator('#page-library .doc-card', { hasText: 'BERT.pdf' }).getByRole('button', { name: '열기' }).click()
   await expect(reader(page, 'split-b').locator('#document-find')).toBeVisible({ timeout: 20000 })
   await expect(tabEl(page, 'page:library')).toHaveAttribute('data-split-side', 'left')
   await expect(tabEl(page, 'document:split-b')).toHaveAttribute('data-split-side', 'right')
+  await expect(tabGroup(page, 'right').locator('.workspace-tab[data-tab-id="document:split-b"]')).toHaveCount(1)
 
-  // Page + Page split: open Notes and drag it to the right half -> [Library | Notes].
+  // Page + Page split: open Notes in the focused right group -> [Library | Notes].
   await page.locator('.sidebar-nav-item[data-page="notes"]').click()
   await expect(tabEl(page, 'page:notes')).toHaveAttribute('data-split-side', 'right')
   await expect(page.locator('#page-library.active')).toBeVisible()
@@ -216,8 +273,8 @@ test('supports Page + Document and Page + Page split views and opens library pap
   await expect(tabEl(page, 'page:library')).toHaveAttribute('data-split-side', 'left')
   await expect(tabEl(page, 'page:notes')).toHaveAttribute('data-split-side', 'right')
 
-  // Expanding the secondary pane (Notes) keeps Notes visible and hides Library (no blank or stale screen).
-  await page.locator('.workspace-split-pane-header[data-split-pane="right"] [data-split-action="expand"]').click()
+  // Expanding the right tab group (Notes) keeps Notes visible and hides Library (no blank or stale screen).
+  await tabGroup(page, 'right').locator('[data-split-action="expand"]').click()
   await expect(page.locator('#workspace-tab-panel')).not.toHaveClass(/is-split/)
   await expect(page.locator('#page-notes.active')).toBeVisible()
   await expect(page.locator('#page-library.active')).toHaveCount(0)
@@ -227,21 +284,21 @@ test('supports Page + Document and Page + Page split views and opens library pap
   await dragTabToSplitSide(page, 'page:dashboard', 'left')
   await expect(page.locator('#page-dashboard.active')).toBeVisible()
   await expect(page.locator('#page-notes.active')).toBeVisible()
-  await page.locator('.workspace-split-pane-header[data-split-pane="left"] [data-split-action="swap"]').click()
+  await tabGroup(page, 'left').locator('[data-split-action="swap"]').click()
   await expect(tabEl(page, 'page:notes')).toHaveAttribute('data-split-side', 'left')
   await expect(tabEl(page, 'page:dashboard')).toHaveAttribute('data-split-side', 'right')
   await expect(page.locator('#page-notes.active')).toBeVisible()
   await expect(page.locator('#page-dashboard.active')).toBeVisible()
 })
 
-test('keyboard split shortcut, header drag swap, and workspace mode isolation', async ({ page, browserName }) => {
+test('keyboard split shortcut and workspace mode isolation', async ({ page, browserName }) => {
   if (browserName === 'webkit') test.slow()
   await page.setViewportSize({ width: 1440, height: 900 })
   await setup(page)
   await openDoc(page, 'split-a')
   await openDoc(page, 'split-b')
 
-  // Alt+Shift+ArrowRight splits the focused tab to the right pane.
+  // Alt+Shift+ArrowRight splits the focused tab to the right tab group.
   await tabBtn(page, 'document:split-b').focus()
   await page.keyboard.press('Alt+Shift+ArrowRight')
   await expect(page.locator('#workspace-tab-panel')).toHaveClass(/is-split/)
@@ -257,7 +314,7 @@ test('keyboard split shortcut, header drag swap, and workspace mode isolation', 
   await expect(tabEl(page, 'document:split-b')).toHaveAttribute('data-split-side', 'right')
 })
 
-test('single tab cannot open split overlay and split geometry holds at 0.8 UI scale', async ({ page, browserName }) => {
+test('single tab cannot open split overlay and split tab bar geometry holds at 0.8 UI scale', async ({ page, browserName }) => {
   if (browserName === 'webkit') test.slow()
   await page.addInitScript(() => localStorage.setItem('easypaper_ui_scale', '0.8'))
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -276,16 +333,17 @@ test('single tab cannot open split overlay and split geometry holds at 0.8 UI sc
   await expect(page.locator('.workspace-split-drop-overlay')).toBeHidden()
   await page.mouse.up()
 
-  // Open two documents and split at 0.8 UI scale -> slots match headers accurately.
+  // Open two documents and split at 0.8 UI scale -> tab groups align with content frames cleanly.
   await openDoc(page, 'split-a')
   await openDoc(page, 'split-b')
   await dragTabToSplitSide(page, 'document:split-b', 'right')
-  const leftHeader = await page.locator('.workspace-split-pane-header[data-split-pane="left"]').boundingBox()
+  const leftGroupBox = await tabGroup(page, 'left').boundingBox()
+  const rightGroupBox = await tabGroup(page, 'right').boundingBox()
   const leftFrame = await page.locator('iframe[data-document-id="split-a"]').boundingBox()
-  const rightHeader = await page.locator('.workspace-split-pane-header[data-split-pane="right"]').boundingBox()
   const rightFrame = await page.locator('iframe[data-document-id="split-b"]').boundingBox()
-  expect(Math.abs(leftFrame.width - leftHeader.width)).toBeLessThanOrEqual(2)
-  expect(Math.abs(rightFrame.width - rightHeader.width)).toBeLessThanOrEqual(2)
-  expect(Math.abs(leftFrame.y - (leftHeader.y + leftHeader.height))).toBeLessThanOrEqual(2)
-  expect(Math.abs(rightFrame.y - (rightHeader.y + rightHeader.height))).toBeLessThanOrEqual(2)
+  const panelBox = await page.locator('#workspace-tab-panel').boundingBox()
+  expect(Math.abs(leftFrame.width - leftGroupBox.width)).toBeLessThanOrEqual(2)
+  expect(Math.abs(rightFrame.width - rightGroupBox.width)).toBeLessThanOrEqual(2)
+  expect(Math.abs(leftFrame.y - panelBox.y)).toBeLessThanOrEqual(2)
+  expect(Math.abs(rightFrame.y - panelBox.y)).toBeLessThanOrEqual(2)
 })
