@@ -334,6 +334,41 @@ export async function searchGraphNodes(query) {
   return res.json()
 }
 
+export async function upsertLibraryGraphLink({ sourceDocId, targetDocId, relation = 'related', note = '' }) {
+  const res = await fetch(`${API_BASE}/library/graph/links`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      source_doc_id: sourceDocId,
+      target_doc_id: targetDocId,
+      relation,
+      note,
+    }),
+  })
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}))
+    throw new Error(errBody.detail || 'Failed to save paper link')
+  }
+  invalidateLibraryGetCache()
+  return res.json()
+}
+
+export async function deleteLibraryGraphLink({ sourceDocId, targetDocId }) {
+  const params = new URLSearchParams({
+    source_doc_id: sourceDocId,
+    target_doc_id: targetDocId,
+  })
+  const res = await fetch(`${API_BASE}/library/graph/links?${params.toString()}`, {
+    method: 'DELETE',
+  })
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}))
+    throw new Error(errBody.detail || 'Failed to delete paper link')
+  }
+  invalidateLibraryGetCache()
+  return res.json()
+}
+
 export async function fetchLibraryTimeline() {
   return fetchJsonWithSharedTtl(`${API_BASE}/library/timeline`, '타임라인 조회 실패')
 }

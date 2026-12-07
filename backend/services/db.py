@@ -1826,6 +1826,18 @@ def db_upsert_paper_edge(doc_id_a: str, doc_id_b: str, edge_type: str, detail: O
         conn.commit()
 
 
+def db_delete_paper_edge(doc_id_a: str, doc_id_b: str, edge_type: str) -> bool:
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "DELETE FROM paper_edges WHERE doc_id_a = ? AND doc_id_b = ? AND edge_type = ?",
+            (doc_id_a, doc_id_b, edge_type),
+        )
+        deleted = cursor.rowcount > 0
+        conn.commit()
+        return deleted
+
+
 def db_get_paper_edges_for_docs(doc_ids: List[str]) -> List[Dict[str, Any]]:
     """양쪽 doc_id가 모두 주어진 집합에 속하는 엣지만 반환한다(다른 사용자
     소유 문서로 향하는 엣지가 섞여 나오지 않도록 호출부에서 doc_ids를
@@ -1837,7 +1849,7 @@ def db_get_paper_edges_for_docs(doc_ids: List[str]) -> List[Dict[str, Any]]:
         placeholders = ",".join("?" for _ in doc_ids)
         cursor.execute(
             f"""
-            SELECT doc_id_a, doc_id_b, edge_type, detail
+            SELECT doc_id_a, doc_id_b, edge_type, detail, created_at
             FROM paper_edges
             WHERE doc_id_a IN ({placeholders}) AND doc_id_b IN ({placeholders})
             """,
@@ -1846,9 +1858,150 @@ def db_get_paper_edges_for_docs(doc_ids: List[str]) -> List[Dict[str, Any]]:
         edges = []
         for r in cursor.fetchall():
             row = dict(r)
-            row["detail"] = json.loads(row["detail"]) if row["detail"] else None
+            raw_detail = row.get("detail")
+            if raw_detail:
+                try:
+                    parsed = json.loads(raw_detail)
+                    row["detail"] = parsed if isinstance(parsed, dict) else None
+                except (TypeError, ValueError):
+                    row["detail"] = None
+            else:
+                row["detail"] = None
             edges.append(row)
         return edges
+
+
+def _extract_insight_summary(raw_content: Any) -> str:
+    """Extract a concise human-readable summary snippet from cached primer/overview JSON."""
+    if not isinstance(raw_content, str) or not raw_content.strip():
+        return ""
+    text = raw_content.strip()
+    try:
+        parsed = json.loads(text)
+    except (TypeError, ValueError):
+        parsed = None
+    if isinstance(parsed, dict):
+        for key in ("hook", "summary", "one_line_summary", "feynman", "overview"):
+            val = parsed.get(key)
+            if isinstance(val, str) and val.strip():
+                clean = " ".join(val.strip().split())
+                return clean[:260]
+    return ""
+
+
+def db_get_graph_paper_enrichment(username: str, doc_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    """Batch-fetch lightweight reading stats, cached primer summaries, Q&A counts,
+    and highlight counts for Research Graph hover/inspector quick previews."""
+    if not doc_ids:
+        return {}
+    result: Dict[str, Dict[str, Any]] = {
+        doc_id: {
+            "summary": "",
+            "reading_seconds": 0,
+            "reading_depth": None,
+            "reading_score": 0.0,
+            "pages_read": 0,
+            "question_count": 0,
+            "highlight_count": 0,
+        }
+        for doc_id in doc_ids
+    }
+    placeholders = ",".join("?" for _ in doc_ids)
+    with get_db() as conn:
+        cursor = conn.cursor()
+
+        # 1. Cached primer / overview summary (page_num = 0, current content_revision)
+        cursor.execute(
+            f"""
+            SELECT pi.doc_id, pi.kind, pi.content, pi.saved_at
+            FROM page_insights pi
+            JOIN documents d ON d.id = pi.doc_id
+            WHERE pi.doc_id IN ({placeholders})
+              AND pi.page_num = 0
+              AND pi.content_revision = COALESCE(d.content_revision, 1)
+              AND pi.kind IN ('primer_v2', 'adaptive_briefing_v3', 'document_overview_v2')
+            ORDER BY pi.saved_at DESC
+            """,
+            doc_ids,
+        )
+        for r in cursor.fetchall():
+            did = r["doc_id"]
+            if did in result and not result[did]["summary"]:
+                snippet = _extract_insight_summary(r["content"])
+                if snippet:
+                    result[did]["summary"] = snippet
+
+        # 2. Reading analytics stats
+        cursor.execute(
+            f"""
+            SELECT paper_id, reading_score, reading_depth, verified_pages_count,
+                   meaningful_pages_count, active_reading_time
+            FROM paper_reading_stats
+            WHERE username = ? AND paper_id IN ({placeholders})
+            """,
+            [username, *doc_ids],
+        )
+        for r in cursor.fetchall():
+            did = r["paper_id"]
+            if did not in result:
+                continue
+            result[did]["reading_score"] = float(r["reading_score"] or 0.0)
+            result[did]["reading_depth"] = r["reading_depth"]
+            result[did]["pages_read"] = int(max(r["verified_pages_count"] or 0, r["meaningful_pages_count"] or 0))
+            result[did]["reading_seconds"] = int(r["active_reading_time"] or 0)
+
+        # 3. Fallback total reading time from reading_time table
+        cursor.execute(
+            f"""
+            SELECT doc_id, SUM(seconds) AS total_sec
+            FROM reading_time
+            WHERE username = ? AND doc_id IN ({placeholders})
+            GROUP BY doc_id
+            """,
+            [username, *doc_ids],
+        )
+        for r in cursor.fetchall():
+            did = r["doc_id"]
+            if did in result:
+                result[did]["reading_seconds"] = max(result[did]["reading_seconds"], int(r["total_sec"] or 0))
+
+        # 4. User AI questions count per paper
+        cursor.execute(
+            f"""
+            SELECT doc_id, COUNT(*) AS cnt
+            FROM chats
+            WHERE doc_id IN ({placeholders}) AND role = 'user'
+            GROUP BY doc_id
+            """,
+            doc_ids,
+        )
+        for r in cursor.fetchall():
+            did = r["doc_id"]
+            if did in result:
+                result[did]["question_count"] = int(r["cnt"] or 0)
+
+        # 5. Highlight/underline counts from mirrored annotations
+        cursor.execute(
+            f"SELECT doc_id, data FROM annotations WHERE doc_id IN ({placeholders})",
+            doc_ids,
+        )
+        for r in cursor.fetchall():
+            did = r["doc_id"]
+            if did not in result:
+                continue
+            try:
+                blob = json.loads(r["data"]) if r["data"] else None
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(blob, dict):
+                continue
+            count = 0
+            for items in blob.values():
+                if isinstance(items, list):
+                    count += sum(1 for item in items if isinstance(item, dict))
+            result[did]["highlight_count"] = count
+
+    return result
 
 
 def db_upsert_concept_edge(concept_id_x: int, concept_id_y: int) -> None:

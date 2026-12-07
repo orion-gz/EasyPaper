@@ -32,7 +32,7 @@ import logging
 import math
 import os
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -330,12 +330,16 @@ def _extract_memo_text(item: dict) -> str:
     return ""
 
 
-def _queue_note_nodes(doc_ids: List[str], nodes: list, edges: list) -> None:
+ALLOWED_USER_LINK_RELATIONS = ("related", "extends", "contrasts", "baseline")
+
+
+def _queue_note_nodes(doc_ids: List[str], nodes: list, edges: list) -> Dict[str, Dict[str, Any]]:
     """이 사용자 소유 문서들의 메모(memos)를 Note 노드로 노출한다. LLM 호출이
     필요 없는 순수 데이터 노출이라 백필/pending 개념이 없다 - annotations/memos
     서버 미러(1차)가 이미 최신 상태를 best-effort로 유지하고 있으므로 그걸
-    그대로 읽기만 한다."""
+    그대로 읽기만 한다. 논문 호버/클릭 미리보기용 메모 요약도 함께 집계한다."""
     from services.db import db_get_memos
+    memo_summary_by_doc: Dict[str, Dict[str, Any]] = {}
     for doc_id in doc_ids:
         try:
             mirrored = db_get_memos(doc_id)
@@ -345,6 +349,8 @@ def _queue_note_nodes(doc_ids: List[str], nodes: list, edges: list) -> None:
         data_blob = mirrored.get("data") if isinstance(mirrored, dict) else None
         if not isinstance(data_blob, dict):
             continue
+        doc_count = 0
+        recent: List[Dict[str, Any]] = []
         for page_key, items in data_blob.items():
             if not isinstance(items, list):
                 continue
@@ -372,6 +378,15 @@ def _queue_note_nodes(doc_ids: List[str], nodes: list, edges: list) -> None:
                     "target": f"paper:{doc_id}",
                     "type": "notes_on",
                 })
+                doc_count += 1
+                if full_text and len(recent) < 3:
+                    snippet = {"id": note_id, "content": full_text[:180]}
+                    if page_num is not None:
+                        snippet["page"] = page_num
+                    recent.append(snippet)
+        if doc_count > 0:
+            memo_summary_by_doc[doc_id] = {"count": doc_count, "recent": recent}
+    return memo_summary_by_doc
 
 
 def _queue_figure_nodes(doc_ids: List[str], nodes: list, edges: list) -> None:
@@ -415,27 +430,89 @@ def _queue_figure_nodes(doc_ids: List[str], nodes: list, edges: list) -> None:
             })
 
 
+def _extract_doc_bib_fields(meta: dict) -> tuple[str, str]:
+    bib = meta.get("bibliography") if isinstance(meta.get("bibliography"), dict) else {}
+    raw_year = bib.get("year") or meta.get("year") or ""
+    year = str(raw_year).strip()[:8] if raw_year else ""
+    raw_authors = bib.get("authors") or meta.get("authors")
+    authors = ""
+    if isinstance(raw_authors, list):
+        clean_list = [str(a).strip() for a in raw_authors if isinstance(a, str) and a.strip()]
+        if len(clean_list) > 3:
+            authors = ", ".join(clean_list[:3]) + " et al."
+        else:
+            authors = ", ".join(clean_list)
+    elif isinstance(raw_authors, str):
+        authors = raw_authors.strip()[:120]
+    return year, authors
+
+
 async def get_graph_data(username: str) -> dict:
     """현재 로그인한 사용자가 소유한 문서만으로 그래프를 구성한다.
     list_documents(username=username)로 소유 문서만 가져오는 것 자체가
     보안 경계다(routers/library.py의 _require_owned_document 패턴과 동일한
     "존재 자체를 노출하지 않는다" 원칙 - 여기서는 다른 사용자 문서는 애초에
     쿼리 결과에 들어오지도 않는다)."""
+    from services.db import (
+        db_get_document_folder_map,
+        db_get_graph_paper_enrichment,
+        db_get_paper_edges_for_docs,
+        db_list_folders,
+    )
+
     docs = _list_research_documents(username)
     doc_ids = [d["id"] for d in docs]
 
+    raw_folders = db_list_folders(username) or []
+    folders_by_id = {
+        f["id"]: {"id": f["id"], "name": f["name"], "color": f.get("color") or "#6b7280"}
+        for f in raw_folders
+        if isinstance(f, dict) and f.get("id")
+    }
+    doc_folder_map = db_get_document_folder_map(username) or {}
+    paper_enrichment = db_get_graph_paper_enrichment(username, doc_ids)
+
     nodes = []
+    paper_node_by_doc: Dict[str, Dict[str, Any]] = {}
     for doc in docs:
         meta = doc.get("metadata", {}) or {}
-        nodes.append({
-            "id": f"paper:{doc['id']}",
+        doc_id = doc["id"]
+        fid = doc_folder_map.get(doc_id)
+        folder = folders_by_id.get(fid) if fid else None
+        enrich = paper_enrichment.get(doc_id, {})
+        year, authors = _extract_doc_bib_fields(meta)
+        fallback_summary = ""
+        for key in ("summary", "tldr", "abstract"):
+            val = meta.get(key)
+            if isinstance(val, str) and val.strip():
+                fallback_summary = " ".join(val.strip().split())[:260]
+                break
+        paper_node = {
+            "id": f"paper:{doc_id}",
             "type": "paper",
             "label": meta.get("title") or doc["filename"],
-            "doc_id": doc["id"],
+            "doc_id": doc_id,
             "categories": meta.get("categories", []),
             "paper_tags": meta.get("paper_tags"),
             "read": bool(meta.get("read")),
-        })
+            "total_pages": int(doc.get("total_pages") or 0),
+            "folder_id": folder["id"] if folder else None,
+            "folder_name": folder["name"] if folder else None,
+            "folder_color": folder["color"] if folder else None,
+            "year": year or None,
+            "authors": authors or None,
+            "summary": enrich.get("summary") or fallback_summary,
+            "reading_seconds": int(enrich.get("reading_seconds") or 0),
+            "reading_depth": enrich.get("reading_depth"),
+            "reading_score": float(enrich.get("reading_score") or 0.0),
+            "pages_read": int(enrich.get("pages_read") or 0),
+            "question_count": int(enrich.get("question_count") or 0),
+            "highlight_count": int(enrich.get("highlight_count") or 0),
+            "memo_count": 0,
+            "recent_memos": [],
+        }
+        nodes.append(paper_node)
+        paper_node_by_doc[doc_id] = paper_node
 
     edges = []
 
@@ -444,20 +521,27 @@ async def get_graph_data(username: str) -> dict:
     edges.extend(_build_category_edges(docs))
     _queue_tag_nodes(docs, nodes, edges)
 
-    # 인용 엣지: sync_document_for_graph가 미리 계산해 저장해둔 것을 그대로 읽는다.
-    from services.db import db_get_paper_edges_for_docs
+    # 인용 및 사용자 직접 연결 엣지(paper_edges).
     paper_edges = db_get_paper_edges_for_docs(doc_ids)
     for e in paper_edges:
         detail = e.get("detail") if isinstance(e.get("detail"), dict) else None
+        raw_edge_type = e.get("edge_type") or "citation"
         edge_payload = {
             "source": f"paper:{e['doc_id_a']}",
             "target": f"paper:{e['doc_id_b']}",
-            "type": "citation",
+            "type": raw_edge_type,
         }
         if detail:
             edge_payload["detail"] = detail
-            if detail.get("ref_num") is not None:
+            if raw_edge_type == "citation" and detail.get("ref_num") is not None:
                 edge_payload["ref_num"] = detail["ref_num"]
+        if raw_edge_type == "user_link":
+            rel = (detail or {}).get("relation")
+            edge_payload["relation"] = rel if rel in ALLOWED_USER_LINK_RELATIONS else "related"
+            note_val = (detail or {}).get("note")
+            edge_payload["note"] = note_val.strip() if isinstance(note_val, str) else ""
+            if e.get("created_at"):
+                edge_payload["created_at"] = e["created_at"]
         edges.append(edge_payload)
 
     # 개념 노드/엣지 (+ 질문 연결 수)
@@ -494,8 +578,13 @@ async def get_graph_data(username: str) -> dict:
             "type": "similar_to",
         })
 
-    # Note 노드: LLM 호출 불필요, memos 서버 미러를 그대로 노출.
-    _queue_note_nodes(doc_ids, nodes, edges)
+    # Note 노드: LLM 호출 불필요, memos 서버 미러를 그대로 노출 + 논문별 요약 통계 병합.
+    memo_summary_by_doc = _queue_note_nodes(doc_ids, nodes, edges)
+    for doc_id, summary_info in memo_summary_by_doc.items():
+        pnode = paper_node_by_doc.get(doc_id)
+        if pnode is not None:
+            pnode["memo_count"] = summary_info["count"]
+            pnode["recent_memos"] = summary_info["recent"]
 
     # Figure 노드: LLM 호출 불필요, 이미 캐시된 것만 노출(강제 파싱 트리거 안 함).
     _queue_figure_nodes(doc_ids, nodes, edges)
@@ -534,12 +623,72 @@ async def get_graph_data(username: str) -> dict:
         _syncing_questions.add(q["id"])
         asyncio.create_task(_backfill_question(q["id"], q["doc_id"], q["content"]))
 
+    used_folder_ids = {n.get("folder_id") for n in paper_node_by_doc.values() if n.get("folder_id")}
+    folders_payload = [
+        f for f in folders_by_id.values()
+        if f["id"] in used_folder_ids
+    ]
+
     return {
         "nodes": nodes,
         "edges": edges,
+        "folders": folders_payload,
         "pending_docs": pending_docs,
         "pending_tag_docs": pending_tag_docs,
     }
+
+
+def upsert_user_paper_link(
+    username: str,
+    source_doc_id: str,
+    target_doc_id: str,
+    relation: str = "related",
+    note: str = "",
+) -> dict:
+    """사용자가 그래프에서 두 논문을 직접 연결(또는 관계/메모 수정)한다."""
+    from services.db import db_upsert_paper_edge
+
+    src = str(source_doc_id or "").strip()
+    tgt = str(target_doc_id or "").strip()
+    if not src or not tgt:
+        raise ValueError("source_doc_id and target_doc_id are required")
+    if src == tgt:
+        raise ValueError("Cannot link a paper to itself")
+
+    owned_ids = {d["id"] for d in _list_research_documents(username)}
+    if src not in owned_ids or tgt not in owned_ids:
+        raise PermissionError("Document not found")
+
+    clean_relation = str(relation or "related").strip().lower()
+    if clean_relation not in ALLOWED_USER_LINK_RELATIONS:
+        raise ValueError(f"Unsupported relation type: {clean_relation}")
+    clean_note = str(note or "").strip()[:500]
+    detail = {"relation": clean_relation, "note": clean_note}
+    db_upsert_paper_edge(src, tgt, "user_link", detail)
+    return {
+        "source": f"paper:{src}",
+        "target": f"paper:{tgt}",
+        "type": "user_link",
+        "relation": clean_relation,
+        "note": clean_note,
+        "detail": detail,
+    }
+
+
+def delete_user_paper_link(username: str, source_doc_id: str, target_doc_id: str) -> bool:
+    """사용자가 직접 만든 논문 연결 엣지를 삭제한다."""
+    from services.db import db_delete_paper_edge
+
+    src = str(source_doc_id or "").strip()
+    tgt = str(target_doc_id or "").strip()
+    if not src or not tgt:
+        raise ValueError("source_doc_id and target_doc_id are required")
+
+    owned_ids = {d["id"] for d in _list_research_documents(username)}
+    if src not in owned_ids or tgt not in owned_ids:
+        raise PermissionError("Document not found")
+
+    return db_delete_paper_edge(src, tgt, "user_link")
 
 
 async def get_related_questions(username: str, node_id: str) -> List[dict]:
