@@ -193,7 +193,7 @@ def test_graph_search_empty_query_returns_empty(test_client, isolated_dirs):
     res = test_client.get("/api/library/graph/search?q=")
     assert res.status_code == 200
     data = res.json()
-    assert data == {"paper": [], "concept": [], "note": []}
+    assert data == {"paper": [], "concept": [], "note": [], "tag": [], "figure": []}
 
 
 # ── 관련 질문 상세 패널 ────────────────────────────────────────────────────

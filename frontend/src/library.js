@@ -4,10 +4,12 @@ const API_BASE = '/api'
 const SHARED_GET_TTL_MS = 5000
 const sharedGetCache = new Map()
 
-async function fetchJsonWithSharedTtl(url, errorMessage) {
+async function fetchJsonWithSharedTtl(url, errorMessage, { fresh = false } = {}) {
   const now = Date.now()
-  const cached = sharedGetCache.get(url)
-  if (cached && now - cached.createdAt < SHARED_GET_TTL_MS) return cached.promise
+  if (!fresh) {
+    const cached = sharedGetCache.get(url)
+    if (cached && now - cached.createdAt < SHARED_GET_TTL_MS) return cached.promise
+  }
 
   const promise = fetch(url).then(async res => {
     if (!res.ok) throw new Error(errorMessage)
@@ -316,8 +318,8 @@ export async function resolveLibraryReference(docId, refNum) {
   return res.json()
 }
 
-export async function fetchLibraryGraph() {
-  return fetchJsonWithSharedTtl(`${API_BASE}/library/graph`, '지식 그래프 조회 실패')
+export async function fetchLibraryGraph({ fresh = false } = {}) {
+  return fetchJsonWithSharedTtl(`${API_BASE}/library/graph`, '지식 그래프 조회 실패', { fresh })
 }
 
 export async function fetchGraphNodeQuestions(nodeId) {
