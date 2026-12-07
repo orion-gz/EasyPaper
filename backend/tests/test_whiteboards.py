@@ -100,8 +100,47 @@ def test_whiteboard_ownership_isolation(test_client, isolated_dirs):
 def test_whiteboard_suggested_links_citations_and_concepts(test_client, isolated_dirs):
     db = isolated_dirs["db"]
     _ensure_user(db, "testuser")
-    db.db_save_document("doc_a", "testuser", "a.pdf", "/x/a.pdf", 4, {"title": "Paper A", "categories": ["LLM"]})
-    db.db_save_document("doc_b", "testuser", "b.pdf", "/x/b.pdf", 5, {"title": "Paper B", "categories": ["LLM"]})
+    db.db_save_document(
+        "doc_a",
+        "testuser",
+        "a.pdf",
+        "/x/a.pdf",
+        4,
+        {
+            "title": "Paper A",
+            "categories": ["LLM"],
+            "paper_tags": {
+                "version": 3,
+                "source": "ai",
+                "primary_topics": [{"name": "Language Modeling", "confidence": 0.9}],
+                "domains": [{"name": "Systems & Hardware ML", "confidence": 0.9}],
+                "subdomains": [{"name": "GPU Attention Kernels", "confidence": 0.9}],
+                "methods": [{"name": "Attention & Sequence Architecture", "confidence": 0.9}],
+                "specific_methods": [],
+            },
+        },
+    )
+    db.db_save_document(
+        "doc_b",
+        "testuser",
+        "b.pdf",
+        "/x/b.pdf",
+        5,
+        {
+            "title": "Paper B",
+            "categories": ["LLM"],
+            "paper_tags": {
+                "version": 3,
+                "source": "ai",
+                "primary_topics": [{"name": "Language Modeling", "confidence": 0.9}],
+                "domains": [{"name": "Systems & Hardware ML", "confidence": 0.9}],
+                "subdomains": [{"name": "GPU Attention Kernels", "confidence": 0.9}],
+                "methods": [{"name": "Quantization & Compression", "confidence": 0.9}],
+                "specific_methods": [],
+            },
+        },
+    )
+    # doc_c only shares a broad legacy "LLM" category -> MUST NOT be spuriously linked
     db.db_save_document("doc_c", "testuser", "c.pdf", "/x/c.pdf", 6, {"title": "Paper C", "categories": ["LLM"]})
 
     with db.get_db() as conn:
@@ -127,8 +166,9 @@ def test_whiteboard_suggested_links_citations_and_concepts(test_client, isolated
     links = res.json()["links"]
     sources = {link["source"] for link in links}
     assert "citation" in sources
-    assert "shared_concepts" in sources
-    assert "shared_category" in sources
+    assert "domain_and_method" in sources
+    assert "shared_category" not in sources
+    assert not any(link["from_doc_id"] == "doc_c" or link["to_doc_id"] == "doc_c" for link in links)
 
 
 def test_whiteboard_ai_synthesize_streams_markdown(test_client, isolated_dirs, monkeypatch):

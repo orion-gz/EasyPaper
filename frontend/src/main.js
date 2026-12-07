@@ -10755,8 +10755,23 @@ async function openPaperTagEditor(doc) {
 function renderStructuredPaperTags(metadata) {
   const tags = metadata?.paper_tags
   if (!tags) return (metadata?.categories || []).map(name => `<span class="lib-detail-tag">${escapeHtml(name)}</span>`).join('')
+  const dedupeItems = lists => {
+    const seen = new Set()
+    const out = []
+    for (const list of lists) {
+      for (const item of list || []) {
+        const name = String(item?.name || item || '').trim()
+        if (!name || seen.has(name.toLowerCase())) continue
+        seen.add(name.toLowerCase())
+        out.push(item)
+      }
+    }
+    return out
+  }
   const groups = [
-    ['핵심', tags.primary_topics || []], ['분야', tags.domains || []], ['방법', tags.methods || []],
+    ['핵심', tags.primary_topics || []],
+    ['분야', dedupeItems([tags.domains, tags.subdomains])],
+    ['방법', dedupeItems([tags.methods, tags.specific_methods])],
   ]
   return groups.flatMap(([label, items]) => items.map(item => {
     const name = item.name || item

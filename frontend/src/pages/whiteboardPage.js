@@ -1537,6 +1537,7 @@ function mountWhiteboardPage(root, initialHost) {
             doc_ids: config.docIds || [],
             folder_id: config.folderId || null,
             seed_doc_id: config.seedDocId || null,
+            relation_mode: config.relationMode || 'all',
             existing_doc_ids: config.existingDocIds || [],
             expand_board_related: config.expandBoardRelated !== false,
             max_papers: config.maxPapers || 8,

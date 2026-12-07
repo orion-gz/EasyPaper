@@ -74,6 +74,7 @@ class WhiteboardAutoBuildCandidatesRequest(BaseModel):
     seed_doc_id: Optional[str] = Field(default=None, max_length=128)
     max_papers: int = Field(default=DEFAULT_AUTO_BUILD_PAPERS, ge=1, le=MAX_AUTO_BUILD_PAPERS)
     language: str = Field(default="ko", max_length=16)
+    relation_mode: str = Field(default="all", max_length=24)
 
 
 class WhiteboardAutoBuildRequest(BaseModel):
@@ -91,6 +92,7 @@ class WhiteboardAutoBuildRequest(BaseModel):
     include_synthesis: bool = True
     include_external_recommendations: bool = False
     language: str = Field(default="ko", max_length=16)
+    relation_mode: str = Field(default="all", max_length=24)
 
 
 @router.get("/whiteboards")
@@ -170,6 +172,7 @@ async def api_whiteboard_ai_auto_build_candidates(
         seed_doc_id=body.seed_doc_id,
         max_papers=body.max_papers,
         language=body.language,
+        relation_mode=body.relation_mode,
     )
 
 
@@ -195,6 +198,7 @@ async def api_whiteboard_ai_auto_build(
         include_synthesis=body.include_synthesis,
         include_external_recommendations=body.include_external_recommendations,
         language=body.language,
+        relation_mode=body.relation_mode,
     )
     # Prime generator so validation / ownership / rate-limit errors return proper HTTP status before streaming
     try:

@@ -6,8 +6,10 @@ import {
   enrichGraphElements,
   categorizePaperRelations,
   buildPaperColorGroups,
+  collectGraphChatContext,
   computeCitationLineage,
   computeLocalSubgraph,
+  computeTagFilteredSubgraphIds,
   placeLabelsWithoutOverlap,
   getLensPreset,
 } from '../src/researchGraphModel.js'
@@ -231,4 +233,110 @@ test('clientPointToCanvasLocal maps viewport pointer coordinates accurately unde
     assert.ok(Math.abs(pt.x - 900) < 1e-6, `pt.x mismatch at uiScale=${uiScale}: ${pt.x}`)
     assert.ok(Math.abs(pt.y - 200) < 1e-6, `pt.y mismatch at uiScale=${uiScale}: ${pt.y}`)
   }
+})
+
+test('categorizePaperRelations separates bothAxes, sameDomain, sameMethod, and bibCoupling without duplication', () => {
+  const neighbors = [
+    { id: 'paper:bvae', type: 'paper', doc_id: 'bvae', label: 'Beta-VAE' },
+    { id: 'paper:ddpm', type: 'paper', doc_id: 'ddpm', label: 'DDPM' },
+    { id: 'paper:biovi', type: 'paper', doc_id: 'biovi', label: 'Clinical VI' },
+    { id: 'paper:bib', type: 'paper', doc_id: 'bib', label: 'Shared Ref Peer' },
+  ]
+  const edges = [
+    { source: 'paper:vae', target: 'paper:bvae', type: 'same_domain', axis: 'both', verified: true, shared_domain: 'Generative Modeling', reason: 'Verified both' },
+    { source: 'paper:vae', target: 'paper:bvae', type: 'same_method', axis: 'both', verified: true, shared_method: 'Variational Inference', reason: 'Verified both' },
+    { source: 'paper:vae', target: 'paper:ddpm', type: 'same_domain', axis: 'domain', verified: false, shared_domain: 'Generative Modeling' },
+    { source: 'paper:vae', target: 'paper:biovi', type: 'same_method', axis: 'method', verified: false, shared_method: 'Variational Inference' },
+    { source: 'paper:vae', target: 'paper:bib', type: 'bib_coupling', shared_ref_count: 3, score: 0.82 },
+  ]
+
+  const rel = categorizePaperRelations('paper:vae', neighbors, edges)
+  assert.deepEqual(rel.bothAxes.map(r => r.node.doc_id), ['bvae'])
+  assert.equal(rel.bothAxes[0].domain, 'Generative Modeling')
+  assert.equal(rel.bothAxes[0].method, 'Variational Inference')
+  assert.equal(rel.bothAxes[0].verified, true)
+  assert.deepEqual(rel.sameDomain.map(r => r.node.doc_id), ['ddpm'])
+  assert.deepEqual(rel.sameMethod.map(r => r.node.doc_id), ['biovi'])
+  assert.deepEqual(rel.bibCoupling.map(r => r.node.doc_id), ['bib'])
+  assert.equal(rel.bibCoupling[0].sharedRefCount, 3)
+})
+
+test('buildPaperColorGroups supports domain and method modes, and collectGraphChatContext prioritizes domain+method & bib_coupling', () => {
+  const nodes = [
+    {
+      id: 'paper:vae', type: 'paper', doc_id: 'vae', label: 'VAE',
+      paper_tags: { version: 3, domains: [{ name: 'Probabilistic & Generative Modeling' }], methods: [{ name: 'Variational Inference' }] },
+    },
+    {
+      id: 'paper:bvae', type: 'paper', doc_id: 'bvae', label: 'Beta-VAE',
+      paper_tags: { version: 3, domains: [{ name: 'Probabilistic & Generative Modeling' }], methods: [{ name: 'Variational Inference' }] },
+    },
+    {
+      id: 'paper:ddpm', type: 'paper', doc_id: 'ddpm', label: 'DDPM',
+      paper_tags: { version: 3, domains: [{ name: 'Probabilistic & Generative Modeling' }], methods: [{ name: 'Diffusion & Flow Matching' }] },
+    },
+    {
+      id: 'paper:bib', type: 'paper', doc_id: 'bib', label: 'Lineage Paper',
+      paper_tags: { version: 3, domains: [{ name: 'Other' }], methods: [{ name: 'Other' }] },
+    },
+  ]
+  const edges = [
+    { source: 'paper:vae', target: 'paper:bvae', type: 'same_domain', axis: 'both', verified: true, shared_domain: 'Generative Modeling' },
+    { source: 'paper:vae', target: 'paper:bvae', type: 'same_method', axis: 'both', verified: true, shared_method: 'Variational Inference' },
+    { source: 'paper:vae', target: 'paper:ddpm', type: 'same_domain', axis: 'domain', verified: false, shared_domain: 'Generative Modeling' },
+    { source: 'paper:vae', target: 'paper:bib', type: 'bib_coupling', shared_ref_count: 4 },
+  ]
+
+  const domGroups = buildPaperColorGroups(nodes, { colorBy: 'domain' })
+  assert.ok(domGroups.groups.some(g => g.filterType === 'domain' && g.label === 'Probabilistic & Generative Modeling' && g.count === 3))
+
+  const methGroups = buildPaperColorGroups(nodes, { colorBy: 'method' })
+  assert.ok(methGroups.groups.some(g => g.filterType === 'method' && g.label === 'Variational Inference' && g.count === 2))
+  assert.ok(methGroups.groups.some(g => g.filterType === 'method' && g.label === 'Diffusion & Flow Matching' && g.count === 1))
+
+  const ctx = collectGraphChatContext({ nodes, edges }, 'paper:vae')
+  assert.deepEqual(ctx.relatedPapers.map(p => p.docId), ['bvae', 'bib', 'ddpm'])
+  assert.equal(ctx.relatedPapers[0].relationType, 'domain_and_method')
+  assert.equal(ctx.relatedPapers[1].relationType, 'bib_coupling')
+  assert.equal(ctx.relatedPapers[2].relationType, 'same_domain')
+})
+
+test('enrichGraphElements exposes paperDomain/paperMethod and computeTagFilteredSubgraphIds matches subdomains and specific_methods', () => {
+  const graphData = {
+    nodes: [
+      {
+        id: 'paper:p1', type: 'paper', doc_id: 'p1', label: 'Bio Prime Editing',
+        paper_tags: {
+          version: 3,
+          domains: [{ name: 'Other' }],
+          subdomains: [{ name: 'Prime Editing Hemoglobin' }],
+          methods: [{ name: 'Other' }],
+          specific_methods: [{ name: 'pegRNA Optimization' }],
+        },
+      },
+      {
+        id: 'paper:p2', type: 'paper', doc_id: 'p2', label: 'Unrelated Judge Paper',
+        paper_tags: {
+          version: 3,
+          domains: [{ name: 'LLM Evaluation & Alignment' }],
+          subdomains: [{ name: 'LLM-as-a-Judge' }],
+          methods: [{ name: 'LLM-as-a-Judge' }],
+          specific_methods: [{ name: 'Pairwise Calibration' }],
+        },
+      },
+    ],
+    edges: [],
+  }
+  const enriched = enrichGraphElements(graphData)
+  const p1 = enriched.nodes.find(n => n.id === 'paper:p1')
+  assert.equal(p1.paperDomain, 'Prime Editing Hemoglobin')
+  assert.equal(p1.paperMethod, 'pegRNA Optimization')
+
+  const domIds = computeTagFilteredSubgraphIds(enriched, 'domain::Prime Editing Hemoglobin')
+  assert.equal(domIds.has('paper:p1'), true)
+  assert.equal(domIds.has('paper:p2'), false)
+
+  const methIds = computeTagFilteredSubgraphIds(enriched, 'method::pegRNA Optimization')
+  assert.equal(methIds.has('paper:p1'), true)
+  assert.equal(methIds.has('paper:p2'), false)
 })

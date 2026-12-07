@@ -9,6 +9,9 @@
   --rg-node-note: #6e8cb8;
   --rg-node-figure: var(--success, #199e70);
   --rg-edge-citation: var(--text-tertiary, #94a3b8);
+  --rg-edge-bib-coupling: #22d3ee;
+  --rg-edge-domain: #2dd4bf;
+  --rg-edge-method: #fbbf24;
   --rg-edge-category: #7b8aa0;
   --rg-edge-suggested: #a78bfa;
   --rg-edge-default: #64748b;
@@ -21,6 +24,9 @@ body.light-theme {
   --rg-node-note: #5b7aa6;
   --rg-node-figure: var(--success, #15803d);
   --rg-edge-citation: #64748b;
+  --rg-edge-bib-coupling: #0891b2;
+  --rg-edge-domain: #0d9488;
+  --rg-edge-method: #d97706;
   --rg-edge-category: #64748b;
   --rg-edge-suggested: #7c3aed;
   --rg-edge-default: #94a3b8;

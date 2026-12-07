@@ -9620,5 +9620,89 @@
   },
   "whiteboard:search.open": {
     "description": "Tooltip and accessible label for the collapsed search toggle button in the Whiteboard top bar."
+  },
+  "common:researchGraph.edgeType.bib_coupling": {
+    "description": "Edge type label for papers linked by bibliographic coupling (shared references)."
+  },
+  "common:researchGraph.edgeType.same_domain": {
+    "description": "Edge type label for papers linked by sharing a specific research domain or problem."
+  },
+  "common:researchGraph.edgeType.same_method": {
+    "description": "Edge type label for papers linked by sharing a specific methodology or algorithm."
+  },
+  "common:researchGraph.groups.byDomain": {
+    "description": "Color-by segmented button label to color paper nodes by domain."
+  },
+  "common:researchGraph.groups.byMethod": {
+    "description": "Color-by segmented button label to color paper nodes by methodology."
+  },
+  "common:researchGraph.relation.bibCoupling": {
+    "description": "Inspector section heading listing papers that share references with the selected paper."
+  },
+  "common:researchGraph.relation.bothAxes": {
+    "description": "Inspector section heading listing core peer papers matching both domain and methodology."
+  },
+  "common:researchGraph.relation.sameDomain": {
+    "description": "Inspector section heading listing papers in the same domain using alternative methodologies."
+  },
+  "common:researchGraph.relation.sameMethod": {
+    "description": "Inspector section heading listing papers sharing the same methodology across domains."
+  },
+  "common:researchGraph.edge.bibCouplingDetail": {
+    "description": "Evidence text for a bibliographic coupling edge showing count of shared references."
+  },
+  "common:researchGraph.edge.sameDomainDetail": {
+    "description": "Evidence text for a same_domain edge showing the shared domain name."
+  },
+  "common:researchGraph.edge.sameMethodDetail": {
+    "description": "Evidence text for a same_method edge showing the shared methodology name."
+  },
+  "common:researchGraph.edge.verifiedBadge": {
+    "description": "Badge shown on LLM-verified domain or methodology paper edges."
+  },
+  "common:researchGraph.chat.relBibCoupling": {
+    "description": "Short relation badge for bibliographic coupling in Research Graph AI Q&A context."
+  },
+  "common:researchGraph.chat.relBothAxes": {
+    "description": "Short relation badge for papers matching both domain and methodology in Research Graph AI Q&A."
+  },
+  "common:researchGraph.chat.relSameDomain": {
+    "description": "Short relation badge for same-domain papers in Research Graph AI Q&A."
+  },
+  "common:researchGraph.chat.relSameMethod": {
+    "description": "Short relation badge for same-methodology papers in Research Graph AI Q&A."
+  },
+  "whiteboard:autoBuild.axisAll": {
+    "description": "Axis filter pill label showing all related papers in Whiteboard seed-paper discovery."
+  },
+  "whiteboard:autoBuild.axisBoth": {
+    "description": "Axis filter pill label showing papers matching both domain and methodology."
+  },
+  "whiteboard:autoBuild.axisDomain": {
+    "description": "Axis filter pill label showing papers matching the anchor paper's domain."
+  },
+  "whiteboard:autoBuild.axisMethod": {
+    "description": "Axis filter pill label showing papers matching the anchor paper's methodology."
+  },
+  "whiteboard:autoBuild.axisLineage": {
+    "description": "Axis filter pill label showing papers linked by direct citation or shared references."
+  },
+  "whiteboard:autoBuild.badgeBoth": {
+    "description": "Compact badge for a paper or cluster matching both domain and methodology."
+  },
+  "whiteboard:autoBuild.badgeDomain": {
+    "description": "Compact badge for a paper or cluster matching on domain."
+  },
+  "whiteboard:autoBuild.badgeMethod": {
+    "description": "Compact badge for a paper or cluster matching on methodology."
+  },
+  "whiteboard:autoBuild.badgeLineage": {
+    "description": "Compact badge for a paper or cluster linked by citation or bibliographic coupling."
+  },
+  "whiteboard:autoBuild.badgeVerified": {
+    "description": "Compact badge indicating an LLM-verified domain/methodology relationship."
+  },
+  "whiteboard:autoBuild.seedNoMatchesForAxis": {
+    "description": "Empty-state message when no related papers match the active domain/method axis filter tab."
   }
 }

@@ -3800,6 +3800,86 @@
   font-weight: 600;
   color: var(--text-secondary);
 }
+.wb-ai-seed-axis-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.wb-ai-seed-axis-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.wb-ai-seed-axis-pill:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.wb-ai-seed-axis-pill.active {
+  border-color: var(--control-accent);
+  background: color-mix(in srgb, var(--control-accent) 14%, var(--bg-surface));
+  color: var(--control-accent);
+  font-weight: 600;
+}
+.wb-ai-seed-axis-pill em {
+  font-style: normal;
+  font-size: 10px;
+  opacity: 0.8;
+}
+.wb-ai-seed-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.wb-ai-axis-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.45;
+  margin-right: 4px;
+  white-space: nowrap;
+}
+.wb-ai-axis-badge.is-both {
+  background: color-mix(in srgb, #10b981 18%, transparent);
+  color: #059669;
+  border: 1px solid color-mix(in srgb, #10b981 38%, transparent);
+}
+.wb-ai-axis-badge.is-domain {
+  background: color-mix(in srgb, #0d9488 16%, transparent);
+  color: #0f766e;
+  border: 1px solid color-mix(in srgb, #0d9488 35%, transparent);
+}
+.wb-ai-axis-badge.is-method {
+  background: color-mix(in srgb, #d97706 16%, transparent);
+  color: #b45309;
+  border: 1px solid color-mix(in srgb, #d97706 35%, transparent);
+}
+.wb-ai-axis-badge.is-lineage {
+  background: color-mix(in srgb, #0891b2 16%, transparent);
+  color: #0e7490;
+  border: 1px solid color-mix(in srgb, #0891b2 35%, transparent);
+}
+.wb-ai-axis-badge.is-verified {
+  background: color-mix(in srgb, var(--control-accent) 14%, transparent);
+  color: var(--control-accent);
+  border: 1px solid color-mix(in srgb, var(--control-accent) 32%, transparent);
+}
+body:not(.light-theme) .wb-ai-axis-badge.is-both { color: #34d399; }
+body:not(.light-theme) .wb-ai-axis-badge.is-domain { color: #2dd4bf; }
+body:not(.light-theme) .wb-ai-axis-badge.is-method { color: #fbbf24; }
+body:not(.light-theme) .wb-ai-axis-badge.is-lineage { color: #22d3ee; }
 .wb-ai-seed-related-head {
   display: flex;
   align-items: center;

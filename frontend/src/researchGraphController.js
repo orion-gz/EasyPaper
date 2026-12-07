@@ -42,6 +42,9 @@ const RG_NODE_TYPE_LABELS = {
 const RG_EDGE_TYPE_LABELS = {
   user_link: () => t('common:researchGraph.edgeType.user_link'),
   citation: () => t('common:researchGraph.edgeType.citation'),
+  bib_coupling: () => t('common:researchGraph.edgeType.bib_coupling'),
+  same_domain: () => t('common:researchGraph.edgeType.same_domain'),
+  same_method: () => t('common:researchGraph.edgeType.same_method'),
   suggested_link: () => t('common:researchGraph.edgeType.suggested_link'),
   category: () => t('common:researchGraph.edgeType.category'),
   similar_to: () => t('common:researchGraph.edgeType.similar_to'),
@@ -68,6 +71,8 @@ const RG_LENS_LABELS = {
 
 const RG_COLOR_BY_LABELS = {
   folder: () => t('common:researchGraph.groups.byFolder'),
+  domain: () => t('common:researchGraph.groups.byDomain'),
+  method: () => t('common:researchGraph.groups.byMethod'),
   topic: () => t('common:researchGraph.groups.byTopic'),
   status: () => t('common:researchGraph.groups.byStatus'),
 }
@@ -112,6 +117,9 @@ function getAllRelationLabelsMap() {
     extends: getUserLinkRelationLabel('extends'),
     contrasts: getUserLinkRelationLabel('contrasts'),
     baseline: getUserLinkRelationLabel('baseline'),
+    same_domain: getGraphEdgeTypeLabel('same_domain'),
+    same_method: getGraphEdgeTypeLabel('same_method'),
+    bib_coupling: getGraphEdgeTypeLabel('bib_coupling'),
   }
 }
 
@@ -162,10 +170,10 @@ function computeGraphDataSignature(data) {
   const edges = Array.isArray(data?.edges) ? data.edges : []
   const nodeIds = nodes.map(n => String(n?.id ?? '')).sort()
   const edgeKeys = edges
-    .map(e => `${e?.source ?? ''}|${e?.target ?? ''}|${e?.type ?? ''}|${e?.ref_num ?? ''}|${e?.category ?? ''}|${e?.relation ?? ''}`)
+    .map(e => `${e?.source ?? ''}|${e?.target ?? ''}|${e?.type ?? ''}|${e?.ref_num ?? ''}|${e?.category ?? ''}|${e?.shared_domain ?? ''}|${e?.shared_method ?? ''}|${e?.shared_ref_count ?? ''}|${e?.verified ? 'v' : ''}|${e?.relation ?? ''}`)
     .sort()
   const syncKey = data?.sync_status
-    ? `${data.sync_status.synced_papers ?? 0}/${data.sync_status.total_papers ?? 0}/${data.sync_status.pending_papers ?? 0}/${data.sync_status.suggested_edges ?? 0}`
+    ? `${data.sync_status.synced_papers ?? 0}/${data.sync_status.total_papers ?? 0}/${data.sync_status.pending_papers ?? 0}/${data.sync_status.pending_tags ?? 0}/${data.sync_status.pending_relations ?? 0}/${data.sync_status.domain_edges ?? 0}/${data.sync_status.method_edges ?? 0}/${data.sync_status.bib_coupling_edges ?? 0}/${data.sync_status.verified_edges ?? 0}/${data.sync_status.suggested_edges ?? 0}`
     : ''
   return `${nodeIds.length}:${edgeKeys.length}:${syncKey}:${nodeIds.join(',')}|${edgeKeys.join(',')}`
 }
@@ -371,6 +379,22 @@ export function createResearchGraphController(deps) {
         return paper.relationDetail
           ? `${t('common:researchGraph.chat.relCitedBy')} ${paper.relationDetail}`
           : t('common:researchGraph.chat.relCitedBy')
+      case 'bib_coupling':
+        return paper.relationDetail
+          ? `${t('common:researchGraph.chat.relBibCoupling')} (${paper.relationDetail})`
+          : t('common:researchGraph.chat.relBibCoupling')
+      case 'domain_and_method':
+        return paper.relationDetail
+          ? `${t('common:researchGraph.chat.relBothAxes')}: ${paper.relationDetail}`
+          : t('common:researchGraph.chat.relBothAxes')
+      case 'same_domain':
+        return paper.relationDetail
+          ? `${t('common:researchGraph.chat.relSameDomain')}: ${paper.relationDetail}`
+          : t('common:researchGraph.chat.relSameDomain')
+      case 'same_method':
+        return paper.relationDetail
+          ? `${t('common:researchGraph.chat.relSameMethod')}: ${paper.relationDetail}`
+          : t('common:researchGraph.chat.relSameMethod')
       case 'category':
         return paper.relationDetail || t('common:researchGraph.chat.relSharedTopic')
       case 'suggested_link':
@@ -921,9 +945,12 @@ export function createResearchGraphController(deps) {
       const srcNodeId = `paper:${sourceDocId}`
       const tgtNodeId = `paper:${targetDocId}`
       if (lastGraphData) {
+        const removableTypes = action === 'dismiss'
+          ? new Set(['suggested_link', 'same_domain', 'same_method', 'bib_coupling'])
+          : new Set(['suggested_link'])
         lastGraphData.edges = (lastGraphData.edges || []).filter(
           e => !(
-            e.type === 'suggested_link' && (
+            removableTypes.has(e.type) && (
               (e.source === srcNodeId && e.target === tgtNodeId) ||
               (e.source === tgtNodeId && e.target === srcNodeId)
             )
@@ -940,10 +967,18 @@ export function createResearchGraphController(deps) {
             0,
             (lastGraphData.edges || []).filter(e => e.type === 'suggested_link').length,
           )
+          lastGraphData.sync_status.domain_edges = (lastGraphData.edges || []).filter(e => e.type === 'same_domain').length
+          lastGraphData.sync_status.method_edges = (lastGraphData.edges || []).filter(e => e.type === 'same_method').length
+          lastGraphData.sync_status.bib_coupling_edges = (lastGraphData.edges || []).filter(e => e.type === 'bib_coupling').length
         }
         lastGraphSignature = computeGraphDataSignature(lastGraphData)
       }
       graphEngine?.removeEdge?.(srcNodeId, tgtNodeId, 'suggested_link')
+      if (action === 'dismiss') {
+        graphEngine?.removeEdge?.(srcNodeId, tgtNodeId, 'same_domain')
+        graphEngine?.removeEdge?.(srcNodeId, tgtNodeId, 'same_method')
+        graphEngine?.removeEdge?.(srcNodeId, tgtNodeId, 'bib_coupling')
+      }
       if (action === 'accept' && res?.edge) {
         graphEngine?.upsertEdge?.(res.edge)
       }
@@ -1357,6 +1392,12 @@ export function createResearchGraphController(deps) {
         if (group.filterType === 'folder') {
           return group.filterValue === '__none__' ? !p.folder_id : p.folder_id === group.filterValue
         }
+        if (group.filterType === 'domain') {
+          return group.filterValue === '__none__' ? !p.paperDomain : p.paperDomain === group.filterValue
+        }
+        if (group.filterType === 'method') {
+          return group.filterValue === '__none__' ? !p.paperMethod : p.paperMethod === group.filterValue
+        }
         if (group.filterType === 'topic') {
           return group.filterValue === '__none__' ? !p.primaryTopic : p.primaryTopic === group.filterValue
         }
@@ -1425,9 +1466,14 @@ export function createResearchGraphController(deps) {
                 const docIds = getClusterDocIdsForGroup(g)
                 const canCompare = docIds.length >= COMPARE_MIN_DOCS
                 const label = formatGroupDisplayName(g)
-                const isActiveFolder = g.filterType === 'folder' && folderFilter === g.filterValue
+                const isActiveGroup =
+                  (g.filterType === 'folder' && folderFilter === g.filterValue) ||
+                  (g.filterType === 'domain' && g.filterValue !== '__none__' && tagFilter === `domain::${g.filterValue}`) ||
+                  (g.filterType === 'method' && g.filterValue !== '__none__' && tagFilter === `method::${g.filterValue}`) ||
+                  (g.filterType === 'topic' && g.filterValue !== '__none__' && tagFilter === `primary_topic::${g.filterValue}`) ||
+                  (g.filterType === 'status' && g.filterValue === 'unread' && unreadOnly)
                 return `
-                  <li class="rg-group-item${isActiveFolder ? ' is-active' : ''}">
+                  <li class="rg-group-item${isActiveGroup ? ' is-active' : ''}">
                     <button type="button" class="rg-group-filter-btn" data-rg-group-idx="${idx}" title="${escapeHtml(t('common:researchGraph.groups.filterCluster'))}">
                       <span class="rg-group-dot" style="background:${escapeHtml(g.color)}"></span>
                       <span class="rg-group-name">${escapeHtml(label)}</span>
@@ -1505,7 +1551,7 @@ export function createResearchGraphController(deps) {
             </div>
             <div class="rg-pop-subhead">${escapeHtml(t('common:researchGraph.legend.edgeTypes'))}</div>
             <div class="rg-chip-grid">
-              ${EDGE_TYPE_ORDER.map(type => {
+              ${EDGE_TYPE_ORDER.filter(type => type !== 'category' || (summary.edgeCounts[type] || 0) > 0).map(type => {
                 const spec = EDGE_TYPE_SPECS[type]
                 const color = `var(${spec.colorVar}, ${spec.fallback})`
                 const on = edgeVisibility[type] !== false
@@ -1572,6 +1618,16 @@ export function createResearchGraphController(deps) {
         if (!g) return
         if (g.filterType === 'folder') {
           folderFilter = folderFilter === g.filterValue ? 'all' : g.filterValue
+          applyTagAndFolderFilters()
+          renderSettingsPopover()
+        } else if (g.filterType === 'domain' && g.filterValue !== '__none__') {
+          const val = `domain::${g.filterValue}`
+          tagFilter = tagFilter === val ? 'all' : val
+          applyTagAndFolderFilters()
+          renderSettingsPopover()
+        } else if (g.filterType === 'method' && g.filterValue !== '__none__') {
+          const val = `method::${g.filterValue}`
+          tagFilter = tagFilter === val ? 'all' : val
           applyTagAndFolderFilters()
           renderSettingsPopover()
         } else if (g.filterType === 'topic' && g.filterValue !== '__none__') {
@@ -2547,6 +2603,32 @@ export function createResearchGraphController(deps) {
         ${(relPillHtml || methodPillHtml) ? `<div class="rg-citation-pills">${relPillHtml}${methodPillHtml}</div>` : ''}
         ${citCtx ? `<blockquote class="rg-citation-quote">“${escapeHtml(citCtx)}”</blockquote>` : ''}
       `
+    } else if (edgeData.type === 'bib_coupling') {
+      evidenceText = t('common:researchGraph.edge.bibCouplingDetail', {
+        count: Number(edgeData.shared_ref_count || 0),
+      })
+    } else if (edgeData.type === 'same_domain') {
+      const domLabel = edgeData.shared_domain || (Array.isArray(edgeData.shared_domains) ? edgeData.shared_domains.join(', ') : '')
+      const baseText = domLabel
+        ? t('common:researchGraph.edge.sameDomainDetail', { domain: domLabel })
+        : getGraphEdgeTypeLabel('same_domain')
+      evidenceText = edgeData.reason && edgeData.reason !== `Domain: ${domLabel}`
+        ? `${baseText} · ${edgeData.reason}`
+        : baseText
+      if (edgeData.verified) {
+        citationMetaHtml = `<div class="rg-citation-pills"><span class="rg-citation-method-pill">${escapeHtml(t('common:researchGraph.edge.verifiedBadge'))}</span></div>`
+      }
+    } else if (edgeData.type === 'same_method') {
+      const methLabel = edgeData.shared_method || (Array.isArray(edgeData.shared_methods) ? edgeData.shared_methods.join(', ') : '')
+      const baseText = methLabel
+        ? t('common:researchGraph.edge.sameMethodDetail', { method: methLabel })
+        : getGraphEdgeTypeLabel('same_method')
+      evidenceText = edgeData.reason && edgeData.reason !== `Method: ${methLabel}`
+        ? `${baseText} · ${edgeData.reason}`
+        : baseText
+      if (edgeData.verified) {
+        citationMetaHtml = `<div class="rg-citation-pills"><span class="rg-citation-method-pill">${escapeHtml(t('common:researchGraph.edge.verifiedBadge'))}</span></div>`
+      }
     } else if (edgeData.type === 'suggested_link') {
       const pct = Math.round(Number(edgeData.score || 0) * 100)
       evidenceText = edgeData.reason
@@ -2570,6 +2652,9 @@ export function createResearchGraphController(deps) {
       ...(Array.isArray(edgeData.shared_concepts) ? edgeData.shared_concepts : []),
       ...(Array.isArray(edgeData.shared_terms) ? edgeData.shared_terms : []),
     ].slice(0, 6)
+
+    const isDismissableAutoEdge =
+      bothPapers && (edgeData.type === 'same_domain' || edgeData.type === 'same_method' || edgeData.type === 'bib_coupling')
 
     const userLinkEditorHtml = isUserLink
       ? `
@@ -2617,6 +2702,11 @@ export function createResearchGraphController(deps) {
             <h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.edge.evidence'))}</h5>
             <div class="rg-edge-evidence-box">${escapeHtml(evidenceText)}</div>
             ${citationMetaHtml}
+            ${isDismissableAutoEdge ? `
+              <div class="rg-user-link-editor-actions" style="margin-top:8px">
+                <button type="button" id="rg-dismiss-axis-edge-btn" class="rg-detail-danger-btn">${icon('x', 13)}<span>${escapeHtml(t('common:researchGraph.suggestion.dismiss'))}</span></button>
+              </div>
+            ` : ''}
           </div>
         `
 
@@ -2656,6 +2746,15 @@ export function createResearchGraphController(deps) {
 
     $('rg-edge-compare-btn')?.addEventListener('click', () => {
       launchCompareByDocIds([sourceData.doc_id, targetData.doc_id])
+    })
+
+    $('rg-dismiss-axis-edge-btn')?.addEventListener('click', async () => {
+      if (!bothPapers) return
+      await handleSuggestionAction({
+        sourceDocId: sourceData.doc_id,
+        targetDocId: targetData.doc_id,
+        action: 'dismiss',
+      })
     })
 
     if (isSuggestedLink) {
@@ -2844,6 +2943,10 @@ export function createResearchGraphController(deps) {
         ...relations.userLinks.map(r => r.node.doc_id),
         ...relations.cites.map(r => r.node.doc_id),
         ...relations.citedBy.map(r => r.node.doc_id),
+        ...relations.bibCoupling.map(r => r.node.doc_id),
+        ...relations.bothAxes.map(r => r.node.doc_id),
+        ...relations.sameDomain.map(r => r.node.doc_id),
+        ...relations.sameMethod.map(r => r.node.doc_id),
         ...relations.sharedTopic.map(r => r.node.doc_id),
       ].filter(Boolean)
       const compareCandidateIds = [nodeData.doc_id, ...new Set(connectedPaperIds)].slice(0, COMPARE_MAX_DOCS)
@@ -2929,6 +3032,18 @@ export function createResearchGraphController(deps) {
       const citedByHtml = relations.citedBy.length
         ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.citedBy', { count: relations.citedBy.length }))}</h5>${renderRelatedNodesList(relations.citedBy.map(r => ({ node: r.node, badge: [r.relation && r.relation !== 'background' ? formatCitationRelationLabel(r.relation) : null, r.refNum != null ? `[${r.refNum}]` : null].filter(Boolean).join(' ') || null })))}</div>`
         : ''
+      const bibCouplingHtml = relations.bibCoupling.length
+        ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.bibCoupling', { count: relations.bibCoupling.length }))}</h5>${renderRelatedNodesList(relations.bibCoupling.map(r => ({ node: r.node, badge: r.sharedRefCount ? `${r.sharedRefCount} refs` : null })))}</div>`
+        : ''
+      const bothAxesHtml = relations.bothAxes.length
+        ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.bothAxes', { count: relations.bothAxes.length }))}</h5>${renderRelatedNodesList(relations.bothAxes.map(r => ({ node: r.node, badge: [r.domain, r.method].filter(Boolean).join(' · ') || null })))}</div>`
+        : ''
+      const sameDomainHtml = relations.sameDomain.length
+        ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.sameDomain', { count: relations.sameDomain.length }))}</h5>${renderRelatedNodesList(relations.sameDomain.map(r => ({ node: r.node, badge: r.domain || null })))}</div>`
+        : ''
+      const sameMethodHtml = relations.sameMethod.length
+        ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.sameMethod', { count: relations.sameMethod.length }))}</h5>${renderRelatedNodesList(relations.sameMethod.map(r => ({ node: r.node, badge: r.method || null })))}</div>`
+        : ''
       const sharedTopicHtml = relations.sharedTopic.length
         ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.sharedTopic', { count: relations.sharedTopic.length }))}</h5>${renderRelatedNodesList(relations.sharedTopic.map(r => ({ node: r.node, badge: r.topic || null })))}</div>`
         : ''
@@ -2969,6 +3084,10 @@ export function createResearchGraphController(deps) {
         ${recentMemosHtml}
         ${citesHtml}
         ${citedByHtml}
+        ${bibCouplingHtml}
+        ${bothAxesHtml}
+        ${sameDomainHtml}
+        ${sameMethodHtml}
         ${sharedTopicHtml}
         ${conceptsHtml}
         ${tagsHtml}
@@ -3233,7 +3352,13 @@ export function createResearchGraphController(deps) {
         const nextData = await fetchLibraryGraph({ fresh: true })
         if (epoch !== requestEpoch || isMinimalUi() || !isWorkspacePageVisible('graph')) return
         pollErrorStreak = 0
-        const nextPending = [...new Set([...(nextData.pending_docs || []), ...(nextData.pending_tag_docs || [])])]
+        const nextPending = [
+          ...new Set([
+            ...(nextData.pending_docs || []),
+            ...(nextData.pending_tag_docs || []),
+            ...(nextData.pending_relation_docs || []),
+          ]),
+        ]
         pendingDocCount = nextPending.length
         const nextSig = computeGraphDataSignature(nextData)
         if (nextSig !== lastGraphSignature) {
@@ -3894,9 +4019,9 @@ export function createResearchGraphController(deps) {
       lastGraphData = enrichedData
       lastGraphSignature = computeGraphDataSignature(data)
 
-      // Default to folder color groups when folders exist, else topic color groups
+      // Default to folder color groups when folders exist, else domain color groups
       if (!colorByUserChosen) {
-        colorBy = (enrichedData.folders && enrichedData.folders.length > 0) ? 'folder' : 'topic'
+        colorBy = (enrichedData.folders && enrichedData.folders.length > 0) ? 'folder' : 'domain'
       }
 
       const { createForceGraphEngine } = await import('./forceGraphEngine.js')
@@ -3992,7 +4117,13 @@ export function createResearchGraphController(deps) {
         }, 380)
       }
 
-      const pending = [...new Set([...(data.pending_docs || []), ...(data.pending_tag_docs || [])])]
+      const pending = [
+        ...new Set([
+          ...(data.pending_docs || []),
+          ...(data.pending_tag_docs || []),
+          ...(data.pending_relation_docs || []),
+        ]),
+      ]
       pendingDocCount = pending.length
       renderPendingBanner()
       if (pending.length > 0 && epoch === requestEpoch) {
