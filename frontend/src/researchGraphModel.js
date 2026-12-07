@@ -591,13 +591,55 @@ function greedySimilarityOrder(items, vectorForItem) {
 }
 
 /**
- * Sort Concept Heatmap rows/columns non-destructively.
- * sortMode: 'default' | 'cluster' | 'category' | 'concept'
+ * Classify a Concept Heatmap concept into Research Graph's Domain vs Methodology axis.
+ * Returns 'domain' | 'method' | 'other'.
  */
-export function sortHeatmapMatrix(data, { sortMode = 'default', sortConceptId = null } = {}) {
-  const concepts = Array.isArray(data?.concepts) ? [...data.concepts] : []
+export function classifyHeatmapConceptAxis(concept) {
+  const axis = String(concept?.axis || '').trim().toLowerCase()
+  if (axis === 'domain' || axis === 'method') return axis
+  const kind = String(concept?.kind || '').trim().toLowerCase()
+  if (kind === 'task' || kind === 'dataset') return 'domain'
+  if (kind === 'method' || kind === 'theory') return 'method'
+  return 'other'
+}
+
+function readHeatmapPaperAxis(paper, axis) {
+  if (!paper) return ''
+  if (axis === 'domain') {
+    return String(paper.domain || paper.domains?.[0] || '').trim()
+  }
+  if (axis === 'method') {
+    return String(paper.method || paper.methods?.[0] || '').trim()
+  }
+  return ''
+}
+
+function compareOptionalLabel(a, b) {
+  if (a && !b) return -1
+  if (!a && b) return 1
+  return a.localeCompare(b)
+}
+
+/**
+ * Sort and optionally axis-filter Concept Heatmap rows/columns non-destructively.
+ * sortMode: 'default' | 'cluster' | 'domain' | 'method' | 'category' | 'concept'
+ * axisFilter: 'all' | 'domain' | 'method'
+ */
+export function sortHeatmapMatrix(
+  data,
+  { sortMode = 'default', sortConceptId = null, axisFilter = 'all' } = {},
+) {
+  const normalizedAxis = (axisFilter === 'domain' || axisFilter === 'method') ? axisFilter : 'all'
+  const allConcepts = Array.isArray(data?.concepts) ? [...data.concepts] : []
+  const concepts = normalizedAxis === 'all'
+    ? allConcepts
+    : allConcepts.filter(c => classifyHeatmapConceptAxis(c) === normalizedAxis)
   const papers = Array.isArray(data?.papers) ? [...data.papers] : []
-  const cells = Array.isArray(data?.cells) ? data.cells : []
+  const rawCells = Array.isArray(data?.cells) ? data.cells : []
+  const visibleConceptIds = new Set(concepts.map(c => String(c.concept_id)))
+  const cells = normalizedAxis === 'all'
+    ? rawCells
+    : rawCells.filter(cell => visibleConceptIds.has(String(cell.concept_id)))
 
   const scoreMap = new Map()
   const paperTotal = new Map()
@@ -619,6 +661,36 @@ export function sortHeatmapMatrix(data, { sortMode = 'default', sortConceptId = 
       if (tb !== ta) return tb - ta
       return String(a.title || '').localeCompare(String(b.title || ''))
     })
+    return { concepts, papers, cells }
+  }
+
+  if (sortMode === 'domain' || sortMode === 'method') {
+    const primaryAxis = sortMode
+    const secondaryAxis = sortMode === 'domain' ? 'method' : 'domain'
+    papers.sort((a, b) => {
+      const primaryCmp = compareOptionalLabel(
+        readHeatmapPaperAxis(a, primaryAxis),
+        readHeatmapPaperAxis(b, primaryAxis),
+      )
+      if (primaryCmp !== 0) return primaryCmp
+      const secondaryCmp = compareOptionalLabel(
+        readHeatmapPaperAxis(a, secondaryAxis),
+        readHeatmapPaperAxis(b, secondaryAxis),
+      )
+      if (secondaryCmp !== 0) return secondaryCmp
+      const totalDiff = (paperTotal.get(b.doc_id) || 0) - (paperTotal.get(a.doc_id) || 0)
+      if (totalDiff !== 0) return totalDiff
+      return String(a.title || '').localeCompare(String(b.title || ''))
+    })
+    if (normalizedAxis === 'all') {
+      const axisRank = primaryAxis === 'domain'
+        ? { domain: 0, method: 1, other: 2 }
+        : { method: 0, domain: 1, other: 2 }
+      concepts.sort((a, b) => (
+        (axisRank[classifyHeatmapConceptAxis(a)] ?? 2) -
+        (axisRank[classifyHeatmapConceptAxis(b)] ?? 2)
+      ))
+    }
     return { concepts, papers, cells }
   }
 

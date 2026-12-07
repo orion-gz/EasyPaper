@@ -79,7 +79,7 @@ import { applyUiScale, loadUiScale, saveUiScale, syncSelectValue, syncUiScaleCon
 import { adaptiveBriefingSummary, hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from './adaptiveBriefing.js'
 import { classificationModalMarkup, recommendedClassification } from './classificationConfirmationView.js'
 import { renderChapterSummaryHtml, renderFullSummaryHtml } from './chapterSummaryView.js'
-import { sortHeatmapMatrix } from './researchGraphModel.js'
+import { classifyHeatmapConceptAxis, sortHeatmapMatrix } from './researchGraphModel.js'
 import { createResearchGraphController } from './researchGraphController.js'
 
 let tabWorkspace = null
@@ -8903,6 +8903,7 @@ for (const [view, cfg] of Object.entries(GRAPH_SUBVIEWS)) {
 let rgLastHeatmapData = null
 let rgHeatmapSortMode = 'default'
 let rgHeatmapSortConceptId = null
+let rgHeatmapAxisFilter = 'all' // 'all' | 'domain' | 'method'
 let rgHeatmapSelectedCell = null // { docId, conceptId }
 let rgHeatmapCompareDocIds = new Set()
 
@@ -8963,9 +8964,24 @@ function renderHeatmapMatrix(rawData) {
   for (const id of [...rgHeatmapCompareDocIds]) {
     if (!rawPaperIds.has(id)) rgHeatmapCompareDocIds.delete(id)
   }
+
+  const axisCounts = { all: rawConcepts.length, domain: 0, method: 0 }
+  for (const c of rawConcepts) {
+    const ax = classifyHeatmapConceptAxis(c)
+    if (ax === 'domain') axisCounts.domain += 1
+    else if (ax === 'method') axisCounts.method += 1
+  }
+  if (rgHeatmapAxisFilter !== 'all' && axisCounts[rgHeatmapAxisFilter] === 0) {
+    rgHeatmapAxisFilter = 'all'
+  }
+
+  const visibleRawConcepts = rgHeatmapAxisFilter === 'all'
+    ? rawConcepts
+    : rawConcepts.filter(c => classifyHeatmapConceptAxis(c) === rgHeatmapAxisFilter)
+
   if (
     rgHeatmapSortMode === 'concept' &&
-    !rawConcepts.some(c => String(c.concept_id) === String(rgHeatmapSortConceptId))
+    !visibleRawConcepts.some(c => String(c.concept_id) === String(rgHeatmapSortConceptId))
   ) {
     rgHeatmapSortMode = 'default'
     rgHeatmapSortConceptId = null
@@ -8973,6 +8989,7 @@ function renderHeatmapMatrix(rawData) {
   const data = sortHeatmapMatrix(rawData, {
     sortMode: rgHeatmapSortMode,
     sortConceptId: rgHeatmapSortConceptId,
+    axisFilter: rgHeatmapAxisFilter,
   })
   const { concepts, papers, cells } = data
   const cellByKey = {}
@@ -8984,8 +9001,12 @@ function renderHeatmapMatrix(rawData) {
 
   const headerCells = concepts.map(c => {
     const isSorted = activeConceptObj && String(activeConceptObj.concept_id) === String(c.concept_id)
+    const axis = classifyHeatmapConceptAxis(c)
+    const axisDot = (axis === 'domain' || axis === 'method')
+      ? `<i class="rg-heatmap-axis-dot is-${axis}" aria-hidden="true"></i>`
+      : ''
     const tip = t('common:researchGraph.heatmap.sortByConceptTooltip', { concept: c.name })
-    return `<th class="rg-heatmap-col-head${isSorted ? ' is-sorted' : ''}" title="${escapeHtml(tip)}" aria-sort="${isSorted ? 'descending' : 'none'}"><button type="button" class="rg-heatmap-col-btn" data-sort-concept-id="${escapeHtml(String(c.concept_id))}" aria-label="${escapeHtml(tip)}"><span>${escapeHtml(c.name)}</span></button></th>`
+    return `<th class="rg-heatmap-col-head${isSorted ? ' is-sorted' : ''}" title="${escapeHtml(tip)}" aria-sort="${isSorted ? 'descending' : 'none'}"><button type="button" class="rg-heatmap-col-btn" data-sort-concept-id="${escapeHtml(String(c.concept_id))}" aria-label="${escapeHtml(tip)}"><span>${escapeHtml(c.name)}</span>${axisDot}</button></th>`
   }).join('')
 
   const bodyRows = papers.map(p => {
@@ -9025,11 +9046,31 @@ function renderHeatmapMatrix(rawData) {
       const qDot = hasQuestions ? '<span class="rg-heatmap-qdot" aria-hidden="true"></span>' : ''
       return `<td class="${classes}" data-hm-cell-doc="${escapeHtml(p.doc_id)}" data-hm-cell-concept="${escapeHtml(String(c.concept_id))}" tabindex="0" role="button" aria-pressed="${isSelectedCell}" style="background:color-mix(in srgb, var(--control-accent) ${pct}%, var(--bg-elevated))" title="${escapeHtml(detail)}" aria-label="${escapeHtml(detail)}">${cellText}${qDot}</td>`
     }).join('')
+
+    const domainLabel = String(p.domain || p.domains?.[0] || '').trim()
+    const methodLabel = String(p.method || p.methods?.[0] || '').trim()
+    const domainAll = (Array.isArray(p.domains) && p.domains.length ? p.domains : (domainLabel ? [domainLabel] : [])).join(', ')
+    const methodAll = (Array.isArray(p.methods) && p.methods.length ? p.methods : (methodLabel ? [methodLabel] : [])).join(', ')
+    const rowTitleParts = [p.title]
+    if (domainAll) rowTitleParts.push(t('common:researchGraph.heatmap.axisDomainBadgeTitle', { label: domainAll }))
+    if (methodAll) rowTitleParts.push(t('common:researchGraph.heatmap.axisMethodBadgeTitle', { label: methodAll }))
+    const axisBadgesHtml = (domainLabel || methodLabel)
+      ? `<div class="rg-heatmap-row-axes">${
+          domainLabel
+            ? `<span class="rg-heatmap-axis-pill is-domain" title="${escapeHtml(t('common:researchGraph.heatmap.axisDomainBadgeTitle', { label: domainAll }))}">${escapeHtml(truncateForList(domainLabel, 18))}</span>`
+            : ''
+        }${
+          methodLabel
+            ? `<span class="rg-heatmap-axis-pill is-method" title="${escapeHtml(t('common:researchGraph.heatmap.axisMethodBadgeTitle', { label: methodAll }))}">${escapeHtml(truncateForList(methodLabel, 18))}</span>`
+            : ''
+        }</div>`
+      : (p.category ? `<span class="rg-heatmap-row-tag">${escapeHtml(p.category)}</span>` : '')
+
     return `
       <tr>
-        <th class="rg-heatmap-row-head" data-doc-id="${escapeHtml(p.doc_id)}" title="${escapeHtml(p.title)}">
+        <th class="rg-heatmap-row-head" data-doc-id="${escapeHtml(p.doc_id)}" title="${escapeHtml(rowTitleParts.join(' · '))}">
           <span class="rg-heatmap-row-title">${escapeHtml(truncateForList(p.title, 28))}</span>
-          ${p.category ? `<span class="rg-heatmap-row-tag">${escapeHtml(p.category)}</span>` : ''}
+          ${axisBadgesHtml}
         </th>
         ${rowCells}
       </tr>
@@ -9054,10 +9095,20 @@ function renderHeatmapMatrix(rawData) {
             questions: selCell.question_count || 0,
           })
         : t('common:researchGraph.heatmap.cellNoRelation', { paper: selPaper.title, concept: selConcept.name })
+      const selDomain = String(selPaper.domain || selPaper.domains?.[0] || '').trim()
+      const selMethod = String(selPaper.method || selPaper.methods?.[0] || '').trim()
+      const selAxesHtml = (selDomain || selMethod)
+        ? `<div class="rg-heatmap-row-axes">${
+            selDomain ? `<span class="rg-heatmap-axis-pill is-domain">${escapeHtml(selDomain)}</span>` : ''
+          }${
+            selMethod ? `<span class="rg-heatmap-axis-pill is-method">${escapeHtml(selMethod)}</span>` : ''
+          }</div>`
+        : ''
       cellInspectorHtml = `
         <div class="rg-heatmap-cell-inspector" aria-label="${escapeHtml(t('common:researchGraph.heatmap.cellInspectorTitle'))}">
           <div class="rg-heatmap-cell-inspector-info">
             <span class="rg-heatmap-cell-inspector-title">${escapeHtml(selPaper.title)} · ${escapeHtml(selConcept.name)}</span>
+            ${selAxesHtml}
             <span class="rg-heatmap-cell-inspector-meta">${escapeHtml(selDetail)}</span>
           </div>
           <div class="rg-heatmap-cell-inspector-actions">
@@ -9073,6 +9124,14 @@ function renderHeatmapMatrix(rawData) {
   const compareCount = rgHeatmapCompareDocIds.size
   const canCompare = compareCount >= COMPARE_MIN_DOCS && compareCount <= COMPARE_MAX_DOCS
 
+  const axisFilterHtml = `
+    <div class="rg-heatmap-axis-filter" role="group" aria-label="${escapeHtml(t('common:researchGraph.heatmap.axisFilterLabel'))}">
+      <button type="button" class="rg-heatmap-axis-btn${rgHeatmapAxisFilter === 'all' ? ' is-active' : ''}" data-hm-axis-filter="all" aria-pressed="${rgHeatmapAxisFilter === 'all'}">${escapeHtml(t('common:researchGraph.heatmap.axisAll', { count: axisCounts.all }))}</button>
+      <button type="button" class="rg-heatmap-axis-btn is-domain${rgHeatmapAxisFilter === 'domain' ? ' is-active' : ''}" data-hm-axis-filter="domain" aria-pressed="${rgHeatmapAxisFilter === 'domain'}"${axisCounts.domain === 0 ? ' disabled' : ''}><i class="rg-heatmap-axis-dot is-domain" aria-hidden="true"></i><span>${escapeHtml(t('common:researchGraph.heatmap.axisDomain', { count: axisCounts.domain }))}</span></button>
+      <button type="button" class="rg-heatmap-axis-btn is-method${rgHeatmapAxisFilter === 'method' ? ' is-active' : ''}" data-hm-axis-filter="method" aria-pressed="${rgHeatmapAxisFilter === 'method'}"${axisCounts.method === 0 ? ' disabled' : ''}><i class="rg-heatmap-axis-dot is-method" aria-hidden="true"></i><span>${escapeHtml(t('common:researchGraph.heatmap.axisMethod', { count: axisCounts.method }))}</span></button>
+    </div>
+  `
+
   return `
     <div class="rg-heatmap">
       <div class="rg-heatmap-toolbar">
@@ -9081,6 +9140,7 @@ function renderHeatmapMatrix(rawData) {
           <p>선택된 논문의 본문을 AI가 읽고, 각 개념을 얼마나 깊이 다루는지 0~1 관련도로 채점한 값입니다.</p>
         </div>
         <div class="rg-heatmap-toolbar-actions">
+          ${axisFilterHtml}
           ${activeConceptObj ? `
             <span class="rg-heatmap-active-sort">
               <span>${escapeHtml(t('common:researchGraph.heatmap.sortedByConcept', { concept: activeConceptObj.name }))}</span>
@@ -9093,7 +9153,8 @@ function renderHeatmapMatrix(rawData) {
               ${activeConceptObj ? `<option value="concept" selected hidden>${escapeHtml(t('common:researchGraph.heatmap.sortCustomOption', { concept: activeConceptObj.name }))}</option>` : ''}
               <option value="default"${rgHeatmapSortMode === 'default' ? ' selected' : ''}>${escapeHtml(t('common:researchGraph.heatmap.sortDefault'))}</option>
               <option value="cluster"${rgHeatmapSortMode === 'cluster' ? ' selected' : ''}>${escapeHtml(t('common:researchGraph.heatmap.sortCluster'))}</option>
-              <option value="category"${rgHeatmapSortMode === 'category' ? ' selected' : ''}>${escapeHtml(t('common:researchGraph.heatmap.sortCategory'))}</option>
+              <option value="domain"${rgHeatmapSortMode === 'domain' ? ' selected' : ''}>${escapeHtml(t('common:researchGraph.heatmap.sortDomain'))}</option>
+              <option value="method"${rgHeatmapSortMode === 'method' ? ' selected' : ''}>${escapeHtml(t('common:researchGraph.heatmap.sortMethod'))}</option>
             </select>
           </label>
           <button type="button" id="rg-heatmap-refresh-btn" class="rg-refresh-btn">${icon('refreshCw', 13)}<span>다시 계산</span></button>
@@ -9124,7 +9185,13 @@ function renderHeatmapMatrix(rawData) {
         <div class="rg-heatmap-side">
           <h4>${escapeHtml(t('common:researchGraph.heatmap.shownConcepts', { count: concepts.length }))}</h4>
           <div class="rg-heatmap-concept-chips">
-            ${concepts.map(c => `<button type="button" class="rg-heatmap-chip" data-hm-graph-node="concept:${escapeHtml(String(c.concept_id))}" title="${escapeHtml(t('common:researchGraph.heatmap.openInGraph'))}: ${escapeHtml(c.name)}">${escapeHtml(c.name)}</button>`).join('')}
+            ${concepts.map(c => {
+              const ax = classifyHeatmapConceptAxis(c)
+              const dot = (ax === 'domain' || ax === 'method')
+                ? `<i class="rg-heatmap-axis-dot is-${ax}" aria-hidden="true"></i>`
+                : ''
+              return `<button type="button" class="rg-heatmap-chip${ax === 'domain' || ax === 'method' ? ` is-${ax}` : ''}" data-hm-graph-node="concept:${escapeHtml(String(c.concept_id))}" title="${escapeHtml(t('common:researchGraph.heatmap.openInGraph'))}: ${escapeHtml(c.name)}">${dot}<span>${escapeHtml(c.name)}</span></button>`
+            }).join('')}
           </div>
           <h4>${escapeHtml(t('common:researchGraph.heatmap.shownPapers', { count: papers.length }))}</h4>
           <ul class="rg-heatmap-paper-list">
@@ -9156,6 +9223,7 @@ async function renderLibraryHeatmapView(force = false) {
     if (!isWorkspacePageVisible('graph')) return
     if (!data.concepts?.length || !data.papers?.length) {
       rgLastHeatmapData = null
+      rgHeatmapAxisFilter = 'all'
       rgHeatmapSelectedCell = null
       rgHeatmapCompareDocIds.clear()
       libraryHeatmapList.innerHTML = '<div class="lib-empty"><p>아직 히트맵을 그릴 만큼 개념/논문 데이터가 쌓이지 않았습니다.</p></div>'
@@ -9212,6 +9280,15 @@ if (libraryHeatmapList) {
       rgHeatmapSortMode = 'default'
       rgHeatmapSortConceptId = null
       rerenderHeatmapPreservingUi('#rg-heatmap-sort-select')
+      return
+    }
+    const axisBtn = event.target.closest('[data-hm-axis-filter]')
+    if (axisBtn && rgLastHeatmapData) {
+      const nextAxis = axisBtn.dataset.hmAxisFilter || 'all'
+      if (nextAxis !== rgHeatmapAxisFilter) {
+        rgHeatmapAxisFilter = nextAxis
+        rerenderHeatmapPreservingUi(`[data-hm-axis-filter="${CSS.escape(nextAxis)}"]`)
+      }
       return
     }
     if (event.target.closest('#rg-heatmap-compare-btn')) {
