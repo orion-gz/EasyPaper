@@ -24,6 +24,7 @@ USER_TABLES = (
     'user_workspace_settings', 'user_language_settings', 'user_reading_profiles',
     'document_mode_metrics', 'reading_time', 'reading_time_receipts',
     'reading_sessions', 'reading_page_evidence', 'paper_reading_stats', 'folders',
+    'research_whiteboards',
 )
 DOC_TABLES = (
     'translations', 'chats', 'page_insights', 'document_tasks', 'parsing_diagnostics',
@@ -32,6 +33,7 @@ DOC_TABLES = (
 )
 TABLES = ('documents', 'compare_sessions', *USER_TABLES, *DOC_TABLES,
           'document_task_pages', 'question_concepts', 'concepts', 'concept_edges', 'paper_edges')
+OPTIONAL_TABLES = frozenset({'research_whiteboards'})
 SAFE_ID = re.compile(r'^[A-Za-z0-9_-]+$')
 
 
@@ -168,8 +170,12 @@ def _read_archive(archive):
     if not isinstance(manifest, dict) or manifest.get('format') != FORMAT or manifest.get('version') != VERSION:
         raise InvalidArchive('Unsupported backup format or version.')
     tables, files = manifest.get('tables'), manifest.get('files')
-    if not isinstance(tables, dict) or set(tables) != set(TABLES) or not isinstance(files, dict):
+    required_tables = set(TABLES) - OPTIONAL_TABLES
+    if (not isinstance(tables, dict) or not (required_tables <= set(tables) <= set(TABLES))
+            or not isinstance(files, dict)):
         raise InvalidArchive('Invalid backup manifest.')
+    for opt_table in OPTIONAL_TABLES:
+        tables.setdefault(opt_table, [])
     if set(names) != set(files) | {'manifest.json'}:
         raise InvalidArchive('Archive file inventory does not match.')
     for rows in tables.values():
@@ -215,6 +221,39 @@ def _remap_insight_references(kind, content, document_ids):
     return json.dumps(value, ensure_ascii=False)
 
 
+_WB_MD_DOC_REF_RE = re.compile(r'\[\[([A-Za-z0-9_-]+)(#p\d+)?(\|[^\]]*)?\]\]')
+
+
+def _remap_whiteboard_state(state_json, document_ids):
+    """Remap document IDs embedded inside a whiteboard's JSON state on import."""
+    try:
+        state = json.loads(state_json)
+    except (TypeError, ValueError):
+        return state_json
+    if not isinstance(state, dict):
+        return state_json
+    groups = state.get('groups')
+    if isinstance(groups, dict):
+        for group in groups.values():
+            if isinstance(group, dict) and isinstance(group.get('docId'), str):
+                if group['docId'] in document_ids:
+                    group['docId'] = document_ids[group['docId']]
+    items = state.get('items')
+    if isinstance(items, dict):
+        for item in items.values():
+            if not isinstance(item, dict):
+                continue
+            for key in ('docId', 'sourceDocId'):
+                if isinstance(item.get(key), str) and item[key] in document_ids:
+                    item[key] = document_ids[item[key]]
+            if item.get('type') == 'markdown' and isinstance(item.get('content'), str):
+                item['content'] = _WB_MD_DOC_REF_RE.sub(
+                    lambda m: f"[[{document_ids.get(m.group(1), m.group(1))}{m.group(2) or ''}{m.group(3) or ''}]]",
+                    item['content'],
+                )
+    return json.dumps(state, ensure_ascii=False, separators=(',', ':'))
+
+
 def import_archive(username, source, *, preserve_user_settings=False, sync_context=None):
     """Validate and stage before writing. On failure roll back DB and new files."""
     published = []
@@ -229,9 +268,9 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                 if any(not required <= set(row) or not set(row) <= columns for row in rows):
                     raise InvalidArchive('Backup uses an unsupported database schema.')
             maps = {}
-            for table in ('documents', 'folders', 'document_tasks', 'reparse_previews', 'reading_sessions'):
+            for table in ('documents', 'folders', 'document_tasks', 'reparse_previews', 'reading_sessions', 'research_whiteboards'):
                 mapping = {}
-                for row in tables[table]:
+                for row in tables.get(table, []):
                     old = row['id']
                     if not isinstance(old, str) or not SAFE_ID.fullmatch(old) or old in mapping:
                         raise InvalidArchive('Invalid or duplicate identifier.')
@@ -267,7 +306,7 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
             # Deleted documents may still have reading history. Give those IDs one
             # consistent mapping without recreating deleted documents.
             for table in USER_TABLES:
-                for row in tables[table]:
+                for row in tables.get(table, []):
                     old = row.get('paper_id', row.get('doc_id'))
                     if old and old not in sessions:
                         sessions[old] = map_document_id(old)
@@ -314,7 +353,7 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
             order = ('documents', 'compare_sessions', 'folders', 'chats', 'document_tasks', 'reading_sessions',
                      *[t for t in TABLES if t not in ('documents', 'compare_sessions', 'folders', 'chats', 'document_tasks', 'reading_sessions', 'concepts')])
             for table in order:
-                for original in tables[table]:
+                for original in tables.get(table, []):
                     row = dict(original)
                     old_id = row.get('id')
                     if 'username' in row:
@@ -339,6 +378,8 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                                 row[column] = mapping[row[column]]
                     if table == 'page_insights':
                         row['content'] = _remap_insight_references(row['kind'], row['content'], live_document_ids)
+                    if table == 'research_whiteboards':
+                        row['state_json'] = _remap_whiteboard_state(row.get('state_json'), live_document_ids)
                     if table == 'documents':
                         filename = 'article/article.json' if row.get('content_kind') == 'html_article' else 'document.pdf'
                         row['pdf_path'] = str(Path(library.LIBRARY_DIR) / row['id'] / filename)
@@ -378,7 +419,7 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
             conn.commit()
             if sync_context:
                 sync_context.finish()
-            return {'documents': document_count, 'id_map': {**sessions, **maps['folders'], **maps['reading_sessions'], **maps['receipts']},
+            return {'documents': document_count, 'id_map': {**sessions, **maps['folders'], **maps['reading_sessions'], **maps['receipts'], **maps['research_whiteboards']},
                     'browser_data': manifest.get('browser_data', {}),
                     'system_settings': {k: v for k, v in manifest.get('system_settings', {}).items() if k in SYSTEM_KEYS and isinstance(v, str)}}
     except Exception as exc:

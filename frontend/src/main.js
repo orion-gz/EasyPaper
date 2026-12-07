@@ -3623,6 +3623,7 @@ async function checkAuthentication() {
               search: librarySearchInput?.value || '', detail: libraryDetailDoc,
             })
           }
+          await import('./pages/whiteboardPage.js').then(m => m.flushWhiteboardPage?.()).catch(() => {})
           await Promise.all([flushSaveLastReadPage(), flushReadingHeartbeat()])
         },
         showPage: async (page, preserve, isCurrent) => {
@@ -6689,7 +6690,7 @@ async function showLibraryScreen(shouldPushState = true, targetPage) {
 // ── 워크스페이스 셸: 사이드바 / 탑네비 / 최상위 페이지 라우팅 ──────────────
 // 6개 페이지(Dashboard/Library/Reading History/AI Chats/Notes/Research Graph)는
 // 각각 #page-<id> 섹션으로 존재하며, 사이드바 클릭이나 해시 변경 시 이 함수 하나로 전환한다.
-const WORKSPACE_PAGES = ['dashboard', 'library', 'history', 'chats', 'notes', 'graph']
+const WORKSPACE_PAGES = ['dashboard', 'library', 'history', 'chats', 'notes', 'graph', 'whiteboard']
 async function showWorkspacePage(pageId, options = {}) {
   if (tabWorkspace) return tabWorkspace.openPage(pageId, options)
   return renderWorkspacePage(pageId, options)
@@ -6704,7 +6705,7 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     saved.status = activeStatusFilter
     saved.search = librarySearchInput?.value || ''
   }
-  if (workspaceModeController.getMode() === "general" && pageId === "graph") pageId = "dashboard"
+  if (workspaceModeController.getMode() === "general" && (pageId === "graph" || pageId === "whiteboard")) pageId = "dashboard"
   // 채팅 드로어가 열린 채로 다른 워크스페이스 페이지로 이동하면(사이드바 클릭 등)
   // 드로어를 닫아준다. '#chat?id=' 라우팅 분기가 이 함수 호출 직후 다시
   // openChatDrawer()를 부르는 경우엔 그냥 무해한 no-op이다.
@@ -6757,6 +6758,24 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     await renderNotesPage(workspaceModeController.getMode())
   } else if (pageId === 'graph') {
     await renderLibraryGraphTab()
+  } else if (pageId === 'whiteboard') {
+    const { renderWhiteboardPage } = await import('./pages/whiteboardPage.js')
+    if (!isCurrent()) return
+    await renderWhiteboardPage({
+      mode: workspaceModeController.getMode(),
+      showToast,
+      openDocumentPage: (docId, pageNum) => {
+        const hash = `#viewer?id=${encodeURIComponent(docId)}${pageNum ? `&page=${encodeURIComponent(pageNum)}` : ''}`
+        if (tabWorkspace) tabWorkspace.route(hash, { push: true })
+        else location.hash = hash
+      },
+      openCompareDocs: docIds => {
+        const hash = `#compare?ids=${docIds.map(encodeURIComponent).join(',')}`
+        if (tabWorkspace) tabWorkspace.route(hash, { push: true })
+        else location.hash = hash
+      },
+      getTranslationOptions: () => getTranslationOptions('research'),
+    })
   } else if (pageId === 'dashboard') {
     const { renderDashboardPage } = await import('./pages/dashboardPage.js')
     if (!isCurrent()) return

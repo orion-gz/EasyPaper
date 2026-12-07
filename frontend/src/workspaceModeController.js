@@ -21,6 +21,7 @@ function modeCopy(mode) {
       history: ['navigation:history', t('navigation:history')],
       chats: ['navigation:chats', t('navigation:chats')],
       notes: ['navigation:notes', t('navigation:notes')],
+      whiteboard: ['navigation:whiteboard', t('navigation:whiteboard')],
       search: ['navigation:researchSearch', t('navigation:researchSearch')],
       add: ['navigation:addPaper', t('navigation:addPaper')],
     },
@@ -62,6 +63,7 @@ export function createWorkspaceModeController({
     return {
       dashboard: copy.title.value, library: copy.library.value, history: copy.history.value,
       chats: copy.chats.value, notes: copy.notes.value, graph: 'Research Graph',
+      whiteboard: copy.whiteboard?.value || t('navigation:whiteboard'),
     }[pageId] || ''
   }
 

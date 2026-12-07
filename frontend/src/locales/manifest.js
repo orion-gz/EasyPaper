@@ -10,5 +10,6 @@ export const FEATURE_NAMESPACES = {
   library: ['library', 'errors'],
   viewer: ['viewer', 'chat', 'errors'],
   chat: ['chat', 'errors'],
+  whiteboard: ['whiteboard', 'library', 'errors'],
   updates: ['updates', 'errors'],
 }

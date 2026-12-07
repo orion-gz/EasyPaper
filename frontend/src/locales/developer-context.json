@@ -7448,5 +7448,566 @@
   },
   "dashboard:openPaper": {
     "description": "Open a paper from research home"
+  },
+  "navigation:whiteboard": {
+    "description": "Sidebar navigation item and workspace tab label for Research Mode Whiteboard."
+  },
+  "whiteboard:ai.comparePapers": {
+    "description": "Research Whiteboard UI string (ai.comparePapers): Compare {{count}} papers"
+  },
+  "whiteboard:ai.contextSummary": {
+    "description": "Research Whiteboard UI string (ai.contextSummary): Synthesizing from {{papers}} paper(s) and {{notes}} note(s)."
+  },
+  "whiteboard:ai.generateFailed": {
+    "description": "Research Whiteboard UI string (ai.generateFailed): Failed to generate synthesis note."
+  },
+  "whiteboard:ai.generateNote": {
+    "description": "Research Whiteboard UI string (ai.generateNote): Generate Markdown Note"
+  },
+  "whiteboard:ai.generatedNoteTitle": {
+    "description": "Research Whiteboard UI string (ai.generatedNoteTitle): AI Synthesis Note"
+  },
+  "whiteboard:ai.generatedSuccess": {
+    "description": "Research Whiteboard UI string (ai.generatedSuccess): AI research note created on the board."
+  },
+  "whiteboard:ai.generating": {
+    "description": "Research Whiteboard UI string (ai.generating): Generating synthesis note..."
+  },
+  "whiteboard:ai.promptPlaceholder": {
+    "description": "Research Whiteboard UI string (ai.promptPlaceholder): Optional instruction (e.g. Compare methods, datasets, and limitations in a table)..."
+  },
+  "whiteboard:ai.synthModalTitle": {
+    "description": "Research Whiteboard UI string (ai.synthModalTitle): AI Research Note Synthesis"
+  },
+  "whiteboard:ai.synthesize": {
+    "description": "Research Whiteboard UI string (ai.synthesize): AI Synthesis Note"
+  },
+  "whiteboard:align.distributeH": {
+    "description": "Research Whiteboard UI string (align.distributeH): Distribute horizontally"
+  },
+  "whiteboard:align.left": {
+    "description": "Research Whiteboard UI string (align.left): Align left"
+  },
+  "whiteboard:align.top": {
+    "description": "Research Whiteboard UI string (align.top): Align top"
+  },
+  "whiteboard:board.confirmDelete": {
+    "description": "Research Whiteboard UI string (board.confirmDelete): Delete whiteboard \"{{title}}\"?"
+  },
+  "whiteboard:board.createError": {
+    "description": "Research Whiteboard UI string (board.createError): Failed to create whiteboard."
+  },
+  "whiteboard:board.created": {
+    "description": "Research Whiteboard UI string (board.created): Created a new whiteboard."
+  },
+  "whiteboard:board.defaultName": {
+    "description": "Research Whiteboard UI string (board.defaultName): Research Board {{index}}"
+  },
+  "whiteboard:board.delete": {
+    "description": "Research Whiteboard UI string (board.delete): Delete whiteboard"
+  },
+  "whiteboard:board.deleteError": {
+    "description": "Research Whiteboard UI string (board.deleteError): Failed to delete whiteboard."
+  },
+  "whiteboard:board.deleted": {
+    "description": "Research Whiteboard UI string (board.deleted): Whiteboard deleted."
+  },
+  "whiteboard:board.duplicate": {
+    "description": "Research Whiteboard UI string (board.duplicate): Duplicate whiteboard"
+  },
+  "whiteboard:board.duplicateError": {
+    "description": "Research Whiteboard UI string (board.duplicateError): Failed to duplicate whiteboard."
+  },
+  "whiteboard:board.duplicated": {
+    "description": "Research Whiteboard UI string (board.duplicated): Whiteboard duplicated."
+  },
+  "whiteboard:board.loadError": {
+    "description": "Research Whiteboard UI string (board.loadError): Failed to load whiteboard."
+  },
+  "whiteboard:board.newBoard": {
+    "description": "Research Whiteboard UI string (board.newBoard): New whiteboard"
+  },
+  "whiteboard:board.rename": {
+    "description": "Research Whiteboard UI string (board.rename): Rename whiteboard"
+  },
+  "whiteboard:board.selectBoard": {
+    "description": "Research Whiteboard UI string (board.selectBoard): Select whiteboard"
+  },
+  "whiteboard:canvas.dropPaperHere": {
+    "description": "Research Whiteboard UI string (canvas.dropPaperHere): Drop to place paper on board"
+  },
+  "whiteboard:canvas.paperAdded": {
+    "description": "Research Whiteboard UI string (canvas.paperAdded): Added \"{{title}}\" to the board."
+  },
+  "whiteboard:common.cancel": {
+    "description": "Research Whiteboard UI string (common.cancel): Cancel"
+  },
+  "whiteboard:common.close": {
+    "description": "Research Whiteboard UI string (common.close): Close"
+  },
+  "whiteboard:common.delete": {
+    "description": "Research Whiteboard UI string (common.delete): Delete"
+  },
+  "whiteboard:common.done": {
+    "description": "Research Whiteboard UI string (common.done): Done"
+  },
+  "whiteboard:connector.addLabel": {
+    "description": "Research Whiteboard UI string (connector.addLabel): Double-click to label"
+  },
+  "whiteboard:connector.bidirectional": {
+    "description": "Research Whiteboard UI string (connector.bidirectional): Bidirectional"
+  },
+  "whiteboard:connector.curved": {
+    "description": "Research Whiteboard UI string (connector.curved): Curved"
+  },
+  "whiteboard:connector.dashed": {
+    "description": "Research Whiteboard UI string (connector.dashed): Dashed"
+  },
+  "whiteboard:connector.dragToConnect": {
+    "description": "Research Whiteboard UI string (connector.dragToConnect): Drag to connect"
+  },
+  "whiteboard:connector.labelPlaceholder": {
+    "description": "Research Whiteboard UI string (connector.labelPlaceholder): Relation label..."
+  },
+  "whiteboard:connector.orthogonal": {
+    "description": "Research Whiteboard UI string (connector.orthogonal): Elbow"
+  },
+  "whiteboard:connector.relation": {
+    "description": "Research Whiteboard UI string (connector.relation): Relation type"
+  },
+  "whiteboard:connector.straight": {
+    "description": "Research Whiteboard UI string (connector.straight): Straight"
+  },
+  "whiteboard:drawer.addToBoard": {
+    "description": "Research Whiteboard UI string (drawer.addToBoard): Add to whiteboard"
+  },
+  "whiteboard:drawer.allFolders": {
+    "description": "Research Whiteboard UI string (drawer.allFolders): All folders"
+  },
+  "whiteboard:drawer.ariaLabel": {
+    "description": "Research Whiteboard UI string (drawer.ariaLabel): Research papers drawer"
+  },
+  "whiteboard:drawer.collapse": {
+    "description": "Research Whiteboard UI string (drawer.collapse): Collapse papers drawer"
+  },
+  "whiteboard:drawer.decreaseCount": {
+    "description": "Research Whiteboard UI string (drawer.decreaseCount): Decrease pages per group"
+  },
+  "whiteboard:drawer.dropPreset": {
+    "description": "Research Whiteboard UI string (drawer.dropPreset): Initial Drop Layout"
+  },
+  "whiteboard:drawer.filterAll": {
+    "description": "Research Whiteboard UI string (drawer.filterAll): All"
+  },
+  "whiteboard:drawer.filterFavorite": {
+    "description": "Research Whiteboard UI string (drawer.filterFavorite): Bookmarked"
+  },
+  "whiteboard:drawer.filterOnBoard": {
+    "description": "Research Whiteboard UI string (drawer.filterOnBoard): On board"
+  },
+  "whiteboard:drawer.focusOnBoard": {
+    "description": "Research Whiteboard UI string (drawer.focusOnBoard): Focus this paper on the board"
+  },
+  "whiteboard:drawer.folderFilter": {
+    "description": "Research Whiteboard UI string (drawer.folderFilter): Filter by folder"
+  },
+  "whiteboard:drawer.freeMoveHint": {
+    "description": "Research Whiteboard UI string (drawer.freeMoveHint): Free move after drop"
+  },
+  "whiteboard:drawer.increaseCount": {
+    "description": "Research Whiteboard UI string (drawer.increaseCount): Increase pages per group"
+  },
+  "whiteboard:drawer.noMatches": {
+    "description": "Research Whiteboard UI string (drawer.noMatches): No papers match the current filter."
+  },
+  "whiteboard:drawer.noPapers": {
+    "description": "Research Whiteboard UI string (drawer.noPapers): No research papers saved yet. Upload PDFs in Library."
+  },
+  "whiteboard:drawer.onBoardBadge": {
+    "description": "Research Whiteboard UI string (drawer.onBoardBadge): On board"
+  },
+  "whiteboard:drawer.pagesCount": {
+    "description": "Research Whiteboard UI string (drawer.pagesCount): {{count}}p"
+  },
+  "whiteboard:drawer.pagesPerGroup": {
+    "description": "Research Whiteboard UI string (drawer.pagesPerGroup): Pages per row / stack (N)"
+  },
+  "whiteboard:drawer.searchPlaceholder": {
+    "description": "Research Whiteboard UI string (drawer.searchPlaceholder): Search papers, authors, tags..."
+  },
+  "whiteboard:drawer.title": {
+    "description": "Research Whiteboard UI string (drawer.title): Research Papers"
+  },
+  "whiteboard:drawer.toggle": {
+    "description": "Research Whiteboard UI string (drawer.toggle): Toggle papers drawer ([)"
+  },
+  "whiteboard:empty.description": {
+    "description": "Research Whiteboard UI string (empty.description): Drag any research paper from the left drawer onto this infinite canvas, or pick a tool below to start mapping ideas."
+  },
+  "whiteboard:empty.tipDrag": {
+    "description": "Research Whiteboard UI string (empty.tipDrag): Drag papers from the left drawer in Horizontal, Vertical, N-Grid, or N-Stack layout."
+  },
+  "whiteboard:empty.tipFreeMove": {
+    "description": "Research Whiteboard UI string (empty.tipFreeMove): Every page card can be dragged and rearranged freely after placement."
+  },
+  "whiteboard:empty.tipPan": {
+    "description": "Research Whiteboard UI string (empty.tipPan): Scroll or hold Space + drag to pan infinitely in all directions; Ctrl+Scroll to zoom."
+  },
+  "whiteboard:empty.title": {
+    "description": "Research Whiteboard UI string (empty.title): Your infinite research whiteboard"
+  },
+  "whiteboard:export.emptyBoard": {
+    "description": "Research Whiteboard UI string (export.emptyBoard): Add items to the board before exporting."
+  },
+  "whiteboard:export.exportedJson": {
+    "description": "Research Whiteboard UI string (export.exportedJson): Exported board JSON backup."
+  },
+  "whiteboard:export.exportedMd": {
+    "description": "Research Whiteboard UI string (export.exportedMd): Exported Markdown research summary."
+  },
+  "whiteboard:export.exportedPng": {
+    "description": "Research Whiteboard UI string (export.exportedPng): Exported whiteboard PNG image."
+  },
+  "whiteboard:export.json": {
+    "description": "Research Whiteboard UI string (export.json): Export JSON Backup"
+  },
+  "whiteboard:export.markdown": {
+    "description": "Research Whiteboard UI string (export.markdown): Export Markdown Summary"
+  },
+  "whiteboard:export.menu": {
+    "description": "Research Whiteboard UI string (export.menu): Export"
+  },
+  "whiteboard:export.png": {
+    "description": "Research Whiteboard UI string (export.png): Export PNG Image"
+  },
+  "whiteboard:frame.defaultTitle": {
+    "description": "Research Whiteboard UI string (frame.defaultTitle): Research Zone"
+  },
+  "whiteboard:frame.titlePlaceholder": {
+    "description": "Research Whiteboard UI string (frame.titlePlaceholder): Zone title..."
+  },
+  "whiteboard:graphLinks.accept": {
+    "description": "Research Whiteboard UI string (graphLinks.accept): Accept connection"
+  },
+  "whiteboard:graphLinks.button": {
+    "description": "Research Whiteboard UI string (graphLinks.button): Suggest Links"
+  },
+  "whiteboard:graphLinks.buttonTitle": {
+    "description": "Research Whiteboard UI string (graphLinks.buttonTitle): Find citation and shared-concept links from Research Graph"
+  },
+  "whiteboard:graphLinks.dismiss": {
+    "description": "Research Whiteboard UI string (graphLinks.dismiss): Dismiss suggestion"
+  },
+  "whiteboard:graphLinks.failed": {
+    "description": "Research Whiteboard UI string (graphLinks.failed): Failed to fetch Research Graph links."
+  },
+  "whiteboard:graphLinks.foundCount": {
+    "description": "Research Whiteboard UI string (graphLinks.foundCount): Found {{count}} suggested paper link(s)."
+  },
+  "whiteboard:graphLinks.needTwoPapers": {
+    "description": "Research Whiteboard UI string (graphLinks.needTwoPapers): Place at least two papers on the board to suggest links."
+  },
+  "whiteboard:graphLinks.noneFound": {
+    "description": "Research Whiteboard UI string (graphLinks.noneFound): No citation or shared-concept links found between these papers."
+  },
+  "whiteboard:grid.toggle": {
+    "description": "Research Whiteboard UI string (grid.toggle): Cycle background grid (dots / lines / blank)"
+  },
+  "whiteboard:group.importFigures": {
+    "description": "Research Whiteboard UI string (group.importFigures): Import Figures / Tables"
+  },
+  "whiteboard:group.importMemos": {
+    "description": "Research Whiteboard UI string (group.importMemos): Import existing memos & highlights"
+  },
+  "whiteboard:group.openViewer": {
+    "description": "Research Whiteboard UI string (group.openViewer): Open paper in viewer"
+  },
+  "whiteboard:layout.grid": {
+    "description": "Research Whiteboard UI string (layout.grid): N-Column Grid (N pages per row)"
+  },
+  "whiteboard:layout.gridShort": {
+    "description": "Research Whiteboard UI string (layout.gridShort): N-Grid"
+  },
+  "whiteboard:layout.horizontal": {
+    "description": "Research Whiteboard UI string (layout.horizontal): Horizontal Strip"
+  },
+  "whiteboard:layout.horizontalShort": {
+    "description": "Research Whiteboard UI string (layout.horizontalShort): Row"
+  },
+  "whiteboard:layout.stack": {
+    "description": "Research Whiteboard UI string (layout.stack): N-Page Stacks (bundled)"
+  },
+  "whiteboard:layout.stackShort": {
+    "description": "Research Whiteboard UI string (layout.stackShort): N-Stack"
+  },
+  "whiteboard:layout.vertical": {
+    "description": "Research Whiteboard UI string (layout.vertical): Vertical Strip"
+  },
+  "whiteboard:layout.verticalShort": {
+    "description": "Research Whiteboard UI string (layout.verticalShort): Col"
+  },
+  "whiteboard:markdown.clickToEdit": {
+    "description": "Research Whiteboard UI string (markdown.clickToEdit): Double-click to write Markdown research notes with LaTeX math..."
+  },
+  "whiteboard:markdown.contentPlaceholder": {
+    "description": "Research Whiteboard UI string (markdown.contentPlaceholder): Write Markdown research notes, checklists, tables, or LaTeX math ($...$ / $$...$$)..."
+  },
+  "whiteboard:markdown.defaultTitle": {
+    "description": "Research Whiteboard UI string (markdown.defaultTitle): Research Note"
+  },
+  "whiteboard:markdown.downloadMd": {
+    "description": "Research Whiteboard UI string (markdown.downloadMd): Download Markdown (.md)"
+  },
+  "whiteboard:markdown.editorTitle": {
+    "description": "Research Whiteboard UI string (markdown.editorTitle): Markdown Research Note Editor"
+  },
+  "whiteboard:markdown.emptyPreview": {
+    "description": "Research Whiteboard UI string (markdown.emptyPreview): Preview will appear here."
+  },
+  "whiteboard:markdown.fmtBold": {
+    "description": "Research Whiteboard UI string (markdown.fmtBold): Bold"
+  },
+  "whiteboard:markdown.fmtCallout": {
+    "description": "Research Whiteboard UI string (markdown.fmtCallout): Callout block"
+  },
+  "whiteboard:markdown.fmtChecklist": {
+    "description": "Research Whiteboard UI string (markdown.fmtChecklist): Checklist"
+  },
+  "whiteboard:markdown.fmtHeading": {
+    "description": "Research Whiteboard UI string (markdown.fmtHeading): Heading"
+  },
+  "whiteboard:markdown.fmtItalic": {
+    "description": "Research Whiteboard UI string (markdown.fmtItalic): Italic"
+  },
+  "whiteboard:markdown.fmtMath": {
+    "description": "Research Whiteboard UI string (markdown.fmtMath): LaTeX math block"
+  },
+  "whiteboard:markdown.fmtTable": {
+    "description": "Research Whiteboard UI string (markdown.fmtTable): Comparison table"
+  },
+  "whiteboard:markdown.insertPaperRef": {
+    "description": "Research Whiteboard UI string (markdown.insertPaperRef): + Insert paper reference..."
+  },
+  "whiteboard:markdown.jumpToRef": {
+    "description": "Research Whiteboard UI string (markdown.jumpToRef): Jump to referenced paper on board"
+  },
+  "whiteboard:markdown.modeEdit": {
+    "description": "Research Whiteboard UI string (markdown.modeEdit): Edit"
+  },
+  "whiteboard:markdown.modePreview": {
+    "description": "Research Whiteboard UI string (markdown.modePreview): Preview"
+  },
+  "whiteboard:markdown.modeSplit": {
+    "description": "Research Whiteboard UI string (markdown.modeSplit): Split"
+  },
+  "whiteboard:markdown.openFullEditor": {
+    "description": "Research Whiteboard UI string (markdown.openFullEditor): Expand editor"
+  },
+  "whiteboard:markdown.tagsPlaceholder": {
+    "description": "Research Whiteboard UI string (markdown.tagsPlaceholder): Tags (comma-separated, e.g. method, ablation)"
+  },
+  "whiteboard:markdown.titlePlaceholder": {
+    "description": "Research Whiteboard UI string (markdown.titlePlaceholder): Note title..."
+  },
+  "whiteboard:minimap.title": {
+    "description": "Research Whiteboard UI string (minimap.title): Minimap"
+  },
+  "whiteboard:minimap.toggle": {
+    "description": "Research Whiteboard UI string (minimap.toggle): Toggle minimap"
+  },
+  "whiteboard:page.detach": {
+    "description": "Research Whiteboard UI string (page.detach): Detach page from group"
+  },
+  "whiteboard:page.loadingTranslation": {
+    "description": "Research Whiteboard UI string (page.loadingTranslation): Loading translation..."
+  },
+  "whiteboard:page.noTranslation": {
+    "description": "Research Whiteboard UI string (page.noTranslation): No translation saved for this page yet."
+  },
+  "whiteboard:page.openInViewer": {
+    "description": "Research Whiteboard UI string (page.openInViewer): Open this page in viewer"
+  },
+  "whiteboard:page.reattach": {
+    "description": "Research Whiteboard UI string (page.reattach): Re-attach page to group"
+  },
+  "whiteboard:page.toggleTranslation": {
+    "description": "Research Whiteboard UI string (page.toggleTranslation): Toggle translated text"
+  },
+  "whiteboard:picker.addSelected": {
+    "description": "Research Whiteboard UI string (picker.addSelected): Add Selected"
+  },
+  "whiteboard:picker.figuresLoadFailed": {
+    "description": "Research Whiteboard UI string (picker.figuresLoadFailed): Failed to load paper figures."
+  },
+  "whiteboard:picker.figuresTitle": {
+    "description": "Research Whiteboard UI string (picker.figuresTitle): Import Figures — {{title}}"
+  },
+  "whiteboard:picker.importAsMarkdown": {
+    "description": "Research Whiteboard UI string (picker.importAsMarkdown): Combine into a single Markdown research note"
+  },
+  "whiteboard:picker.importedNotesTitle": {
+    "description": "Research Whiteboard UI string (picker.importedNotesTitle): Imported Notes"
+  },
+  "whiteboard:picker.kindHighlight": {
+    "description": "Research Whiteboard UI string (picker.kindHighlight): Highlight"
+  },
+  "whiteboard:picker.kindMemo": {
+    "description": "Research Whiteboard UI string (picker.kindMemo): Memo"
+  },
+  "whiteboard:picker.memosTitle": {
+    "description": "Research Whiteboard UI string (picker.memosTitle): Import Memos & Highlights — {{title}}"
+  },
+  "whiteboard:picker.noFigures": {
+    "description": "Research Whiteboard UI string (picker.noFigures): No extracted figures or tables found for this paper."
+  },
+  "whiteboard:picker.noMemos": {
+    "description": "Research Whiteboard UI string (picker.noMemos): No memos or highlights saved for this paper yet."
+  },
+  "whiteboard:relations.cites": {
+    "description": "Research Whiteboard UI string (relations.cites): Cites"
+  },
+  "whiteboard:relations.compares": {
+    "description": "Research Whiteboard UI string (relations.compares): Compares"
+  },
+  "whiteboard:relations.contradicts": {
+    "description": "Research Whiteboard UI string (relations.contradicts): Contradicts"
+  },
+  "whiteboard:relations.extends": {
+    "description": "Research Whiteboard UI string (relations.extends): Extends"
+  },
+  "whiteboard:relations.related": {
+    "description": "Research Whiteboard UI string (relations.related): Related"
+  },
+  "whiteboard:relations.supports": {
+    "description": "Research Whiteboard UI string (relations.supports): Supports"
+  },
+  "whiteboard:save.conflict": {
+    "description": "Research Whiteboard UI string (save.conflict): Sync conflict"
+  },
+  "whiteboard:save.conflictWarning": {
+    "description": "Research Whiteboard UI string (save.conflictWarning): This board was updated elsewhere. Reload to get the latest version."
+  },
+  "whiteboard:save.error": {
+    "description": "Research Whiteboard UI string (save.error): Save failed"
+  },
+  "whiteboard:save.saved": {
+    "description": "Research Whiteboard UI string (save.saved): Saved"
+  },
+  "whiteboard:save.saving": {
+    "description": "Research Whiteboard UI string (save.saving): Saving..."
+  },
+  "whiteboard:save.unsaved": {
+    "description": "Research Whiteboard UI string (save.unsaved): Unsaved"
+  },
+  "whiteboard:search.noResults": {
+    "description": "Research Whiteboard UI string (search.noResults): No matching items on this board."
+  },
+  "whiteboard:search.paperNotOnBoard": {
+    "description": "Research Whiteboard UI string (search.paperNotOnBoard): That paper is not currently placed on this board."
+  },
+  "whiteboard:search.placeholder": {
+    "description": "Research Whiteboard UI string (search.placeholder): Search board (Ctrl+F)..."
+  },
+  "whiteboard:selection.count": {
+    "description": "Research Whiteboard UI string (selection.count): {{count}} selected"
+  },
+  "whiteboard:selection.wrapFrame": {
+    "description": "Research Whiteboard UI string (selection.wrapFrame): Group in Zone"
+  },
+  "whiteboard:shape.ellipse": {
+    "description": "Research Whiteboard UI string (shape.ellipse): Ellipse"
+  },
+  "whiteboard:shape.labelPlaceholder": {
+    "description": "Research Whiteboard UI string (shape.labelPlaceholder): Label..."
+  },
+  "whiteboard:shape.rect": {
+    "description": "Research Whiteboard UI string (shape.rect): Rectangle"
+  },
+  "whiteboard:stack.expandAll": {
+    "description": "Research Whiteboard UI string (stack.expandAll): Expand all pages in stack"
+  },
+  "whiteboard:stack.nextPage": {
+    "description": "Research Whiteboard UI string (stack.nextPage): Next page in stack"
+  },
+  "whiteboard:stack.popOut": {
+    "description": "Research Whiteboard UI string (stack.popOut): Pop current page out as free card"
+  },
+  "whiteboard:stack.prevPage": {
+    "description": "Research Whiteboard UI string (stack.prevPage): Previous page in stack"
+  },
+  "whiteboard:sticky.placeholder": {
+    "description": "Research Whiteboard UI string (sticky.placeholder): Write a quick memo..."
+  },
+  "whiteboard:text.placeholder": {
+    "description": "Research Whiteboard UI string (text.placeholder): Type text..."
+  },
+  "whiteboard:tools.connector": {
+    "description": "Research Whiteboard UI string (tools.connector): Connector"
+  },
+  "whiteboard:tools.dockAria": {
+    "description": "Research Whiteboard UI string (tools.dockAria): Whiteboard tools"
+  },
+  "whiteboard:tools.eraser": {
+    "description": "Research Whiteboard UI string (tools.eraser): Eraser"
+  },
+  "whiteboard:tools.frame": {
+    "description": "Research Whiteboard UI string (tools.frame): Zone Frame"
+  },
+  "whiteboard:tools.hand": {
+    "description": "Research Whiteboard UI string (tools.hand): Pan Hand"
+  },
+  "whiteboard:tools.highlighter": {
+    "description": "Research Whiteboard UI string (tools.highlighter): Highlighter (anchors to pages)"
+  },
+  "whiteboard:tools.markdown": {
+    "description": "Research Whiteboard UI string (tools.markdown): Markdown Research Note"
+  },
+  "whiteboard:tools.pen": {
+    "description": "Research Whiteboard UI string (tools.pen): Pen (anchors to pages)"
+  },
+  "whiteboard:tools.redo": {
+    "description": "Research Whiteboard UI string (tools.redo): Redo"
+  },
+  "whiteboard:tools.select": {
+    "description": "Research Whiteboard UI string (tools.select): Select"
+  },
+  "whiteboard:tools.shape": {
+    "description": "Research Whiteboard UI string (tools.shape): Shape"
+  },
+  "whiteboard:tools.sticky": {
+    "description": "Research Whiteboard UI string (tools.sticky): Sticky Note"
+  },
+  "whiteboard:tools.text": {
+    "description": "Research Whiteboard UI string (tools.text): Text"
+  },
+  "whiteboard:tools.undo": {
+    "description": "Research Whiteboard UI string (tools.undo): Undo"
+  },
+  "whiteboard:views.bookmarks": {
+    "description": "Research Whiteboard UI string (views.bookmarks): Saved Views"
+  },
+  "whiteboard:views.defaultName": {
+    "description": "Research Whiteboard UI string (views.defaultName): View {{index}}"
+  },
+  "whiteboard:views.empty": {
+    "description": "Research Whiteboard UI string (views.empty): No saved camera views yet."
+  },
+  "whiteboard:views.saveCurrent": {
+    "description": "Research Whiteboard UI string (views.saveCurrent): Save view"
+  },
+  "whiteboard:views.savedToast": {
+    "description": "Research Whiteboard UI string (views.savedToast): Saved camera view \"{{name}}\"."
+  },
+  "whiteboard:zoom.fit": {
+    "description": "Research Whiteboard UI string (zoom.fit): Fit content (Shift+1)"
+  },
+  "whiteboard:zoom.in": {
+    "description": "Research Whiteboard UI string (zoom.in): Zoom in"
+  },
+  "whiteboard:zoom.out": {
+    "description": "Research Whiteboard UI string (zoom.out): Zoom out"
+  },
+  "whiteboard:zoom.reset": {
+    "description": "Research Whiteboard UI string (zoom.reset): Reset zoom to 100%"
   }
 }

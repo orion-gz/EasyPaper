@@ -192,3 +192,15 @@ test('manually opening a closed document removes its stale reopen entry', () => 
   assert.equal(store.reopenTab(), null)
   assert.equal(store.active.reading.page, 5)
 })
+
+test('whiteboard tab is allowed in research mode and rejected in general document mode', () => {
+  const { store: researchStore } = setup(null, { mode: 'research' })
+  researchStore.restoreWorkspace()
+  const wbTab = researchStore.openTab('page', 'whiteboard', 'Whiteboard')
+  assert.equal(wbTab.id, 'page:whiteboard')
+  assert.equal(researchStore.activeTabId, 'page:whiteboard')
+
+  const { store: generalStore } = setup(null, { mode: 'general' })
+  generalStore.restoreWorkspace()
+  assert.throws(() => generalStore.openTab('page', 'whiteboard', 'Whiteboard'), /Unsupported workspace tab/)
+})
