@@ -42,6 +42,12 @@ function normalizeNoteColor(zoneColor) {
   return 'neutral'
 }
 
+function sanitizeSafeHttpUrl(raw) {
+  const s = String(raw || '').trim()
+  if (/^https?:\/\/\S+/i.test(s)) return s.slice(0, 1000)
+  return ''
+}
+
 function findExistingGroupForDoc(state, docId) {
   for (const grp of Object.values(state.groups || {})) {
     if (grp.docId === docId) return grp
@@ -82,6 +88,7 @@ export function createWhiteboardCommandExecutor(
   const session = createAutoBuildLayoutSession(state, { originMode, originX, originY })
   const groupIdByDoc = new Map()
   const noteItemIdByDoc = new Map()
+  const externalItemIdByExtId = new Map()
   let suggestedTitle = null
 
   const resolveDoc = docId => {
@@ -104,7 +111,7 @@ export function createWhiteboardCommandExecutor(
     const idx = session.zoneOrder.length
     const color = normalizeZoneColor(null, idx)
     const frameId = createId('frm')
-    state.frames[frameId] = {
+    const frameSpec = {
       id: frameId,
       title: fallbackTitle,
       x: session.baseX,
@@ -114,7 +121,8 @@ export function createWhiteboardCommandExecutor(
       color,
       zIndex: nextFrameZIndex(state),
     }
-    const zone = { zoneId: key, frameId, color, slots: [] }
+    state.frames[frameId] = { ...frameSpec }
+    const zone = { zoneId: key, frameId, frameSpec, color, slots: [] }
     session.zoneOrder.push(key)
     session.zonesByLogicalId.set(key, zone)
     session.createdFrameIds.push(frameId)
@@ -141,7 +149,7 @@ export function createWhiteboardCommandExecutor(
       const color = normalizeZoneColor(cmd.color, idx)
       const title = String(cmd.title || `Zone ${idx + 1}`).trim().slice(0, 96)
       const frameId = createId('frm')
-      state.frames[frameId] = {
+      const frameSpec = {
         id: frameId,
         title,
         description: String(cmd.description || '').trim().slice(0, 260),
@@ -152,7 +160,8 @@ export function createWhiteboardCommandExecutor(
         color,
         zIndex: nextFrameZIndex(state),
       }
-      const zone = { zoneId: zoneKey, frameId, color, slots: [] }
+      state.frames[frameId] = { ...frameSpec }
+      const zone = { zoneId: zoneKey, frameId, frameSpec, color, slots: [] }
       session.zoneOrder.push(zoneKey)
       session.zonesByLogicalId.set(zoneKey, zone)
       session.createdFrameIds.push(frameId)
@@ -270,6 +279,58 @@ export function createWhiteboardCommandExecutor(
       return { applied: true, op, docId, itemId: noteId, bounds }
     }
 
+    if (op === 'add_external_paper') {
+      const extId = String(cmd.ext_id || '').trim()
+      if (!extId || externalItemIdByExtId.has(extId)) return { applied: false, op }
+      const title = String(cmd.title || '').trim().slice(0, 140)
+      const content = String(cmd.content || cmd.summary || '').trim()
+      if (!title || !content) return { applied: false, op }
+
+      const zone = ensureZone(cmd.zone_id, 'Recommended External Papers')
+      const tags = Array.isArray(cmd.tags)
+        ? cmd.tags.filter(t => typeof t === 'string' && t.trim()).map(t => t.trim().slice(0, 32)).slice(0, 6)
+        : ['external-rec']
+      if (!tags.includes('external-rec')) tags.push('external-rec')
+
+      const externalUrl = sanitizeSafeHttpUrl(cmd.url)
+      const externalScholarUrl = sanitizeSafeHttpUrl(cmd.scholar_url)
+      const itemId = createId('md')
+      state.items[itemId] = {
+        id: itemId,
+        type: 'markdown',
+        title,
+        content,
+        mode: 'preview',
+        color: normalizeNoteColor(zone?.color || 'amber'),
+        tags: tags.slice(0, 6),
+        isExternalRecommendation: true,
+        externalPaperId: extId,
+        externalUrl,
+        externalScholarUrl,
+        externalVerified: Boolean(cmd.url_verified && externalUrl),
+        x: session.baseX,
+        y: session.baseY,
+        w: 380,
+        h: 340,
+        zIndex: nextZIndex(state),
+      }
+
+      const slot = {
+        docId: extId,
+        zoneId: zone.zoneId,
+        groupId: null,
+        paperItemIds: [],
+        noteItemId: itemId,
+        reusedExisting: false,
+        isExternal: true,
+      }
+      zone.slots.push(slot)
+      externalItemIdByExtId.set(extId, itemId)
+      session.createdItemIds.push(itemId)
+      const bounds = reflowAutoBuildSession(state, session)
+      return { applied: true, op, extId, itemId, bounds }
+    }
+
     if (op === 'connect_papers') {
       const fromDocId = String(cmd.from_doc_id || '').trim()
       const toDocId = String(cmd.to_doc_id || '').trim()
@@ -278,6 +339,8 @@ export function createWhiteboardCommandExecutor(
       const resolveEndpoint = docId => {
         const gid = groupIdByDoc.get(docId) || findExistingGroupForDoc(state, docId)?.id
         if (gid && state.groups?.[gid]) return { targetType: 'group', targetId: gid }
+        const extItemId = externalItemIdByExtId.get(docId)
+        if (extItemId && state.items?.[extItemId]) return { targetType: 'item', targetId: extItemId }
         const nid = noteItemIdByDoc.get(docId)
         if (nid && state.items?.[nid]) return { targetType: 'item', targetId: nid }
         return null
@@ -301,6 +364,7 @@ export function createWhiteboardCommandExecutor(
       const relType = RELATION_TYPES.includes(cmd.relation_type) ? cmd.relation_type : 'related'
       const label = String(cmd.label || '').trim().slice(0, 56)
       const description = String(cmd.explanation || cmd.description || '').trim().slice(0, 600)
+      const touchesExternal = externalItemIdByExtId.has(fromDocId) || externalItemIdByExtId.has(toDocId)
       const connId = createId('con')
       state.connectors[connId] = {
         id: connId,
@@ -310,7 +374,7 @@ export function createWhiteboardCommandExecutor(
         description,
         relationType: relType,
         style: 'curved',
-        strokeStyle: 'solid',
+        strokeStyle: touchesExternal ? 'dashed' : 'solid',
         arrow: relType === 'compares' || relType === 'related' ? 'both' : 'end',
         color: 'accent',
         source: 'ai',
@@ -371,6 +435,7 @@ export function createWhiteboardCommandExecutor(
       zones: session.createdFrameIds.length,
       papers: session.slotByDocId.size,
       newPapers: session.createdGroupIds.length,
+      externalPapers: externalItemIdByExtId.size,
       notes: noteItemIdByDoc.size,
       connectors: session.createdConnectorIds.length,
       hasMatrix: Boolean(session.matrixItemId),
