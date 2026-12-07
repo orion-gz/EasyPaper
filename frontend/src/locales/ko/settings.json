@@ -537,5 +537,10 @@
   "pageBitmapCache.confirmMessage": "브라우저에 저장된 PDF 페이지 이미지 캐시와 페이지 크기 정보를 모두 삭제하시겠습니까?\n원본 문서나 하이라이트·메모는 영향을 받지 않으며, 다음 열람 시 자동으로 다시 저장됩니다.",
   "pageBitmapCache.confirmAction": "비우기",
   "pageBitmapCache.clearedToast": "PDF 화면 캐시 {{pages}}페이지를 비웠습니다. ({{freedMb}}MB 확보)",
-  "pageBitmapCache.clearFailed": "PDF 화면 캐시 삭제에 실패했습니다."
+  "pageBitmapCache.clearFailed": "PDF 화면 캐시 삭제에 실패했습니다.",
+  "modelGroup.graphTitle": "Research Graph",
+  "modelGroup.graphDesc": "— 그래프 AI 질문·연결 논문 분석",
+  "modelGroup.whiteboardTitle": "화이트보드 AI 자동 생성",
+  "modelGroup.whiteboardDesc": "— AI 종합 노트 생성",
+  "modelGroup.whiteboardShort": "화이트보드"
 }

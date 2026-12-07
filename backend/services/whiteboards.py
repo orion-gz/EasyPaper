@@ -346,7 +346,7 @@ async def stream_whiteboard_synthesis(
 
     docs = require_owned_documents(doc_ids, username) if doc_ids else []
     if docs:
-        ensure_documents_processing_allowed(docs, "chat")
+        ensure_documents_processing_allowed(docs, "whiteboard")
     enforce_rate_limit("chat", username)
 
     paper_blocks: List[str] = []
@@ -409,5 +409,6 @@ async def stream_whiteboard_synthesis(
         system_prompt=system_prompt,
         history_messages=[{"role": "user", "content": user_message}],
         session_id=f"wb_synth_{uuid.uuid4().hex[:12]}",
+        config_group="whiteboard",
     ):
         yield token

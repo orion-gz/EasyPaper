@@ -489,7 +489,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
         )
 
     docs = require_owned_documents(doc_ids, current_user)
-    ensure_documents_processing_allowed(docs, "chat")
+    ensure_documents_processing_allowed(docs, "graph_chat")
     enforce_rate_limit("chat", current_user)
 
     latest_question = data.messages[-1].content if data.messages else ""
@@ -734,7 +734,12 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
     async def event_generator():
         yield " "
         try:
-            async for token in stream_chat(system_prompt, history_messages, session_id=graph_session_id):
+            async for token in stream_chat(
+                system_prompt,
+                history_messages,
+                session_id=graph_session_id,
+                config_group="graph",
+            ):
                 yield token
         except Exception as e:
             yield f"\n[오류 발생: {str(e)}]"

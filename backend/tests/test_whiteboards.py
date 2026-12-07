@@ -145,7 +145,10 @@ def test_whiteboard_ai_synthesize_streams_markdown(test_client, isolated_dirs, m
     }
     monkeypatch.setattr(upload_router, "ensure_session", lambda doc_id: doc_id in upload_router.sessions)
 
-    async def fake_stream_chat(system_prompt, history_messages, session_id=None, page_image_b64=None):
+    captured = {}
+
+    async def fake_stream_chat(system_prompt, history_messages, session_id=None, page_image_b64=None, config_group="chat"):
+        captured["config_group"] = config_group
         assert "Sparse attention reduces quadratic complexity" in system_prompt
         assert "My sticky note insight" in system_prompt
         yield "## Synthesis\n"
@@ -164,6 +167,7 @@ def test_whiteboard_ai_synthesize_streams_markdown(test_client, isolated_dirs, m
         },
     )
     assert res.status_code == 200
+    assert captured["config_group"] == "whiteboard"
     assert "text/event-stream" in res.headers["content-type"]
     body = res.text
     assert "## Synthesis" in body
@@ -298,7 +302,8 @@ def test_whiteboard_ai_auto_build_streams_ndjson_and_blocks_hallucinated_ids(tes
         json.dumps({"op": "add_synthesis", "title": "종합 인사이트", "content": "### 종합\n- 메모리와 연산 효율화 비교"}) + "\n",
     ]
 
-    async def fake_stream_chat(system_prompt, history_messages, session_id=None, page_image_b64=None):
+    async def fake_stream_chat(system_prompt, history_messages, session_id=None, page_image_b64=None, config_group="chat"):
+        assert config_group == "whiteboard"
         assert "doc_1" in system_prompt and "doc_2" in system_prompt and "doc_3" in system_prompt
         assert "doc_secret" not in system_prompt
         for line in ndjson_lines:
@@ -645,7 +650,8 @@ def test_whiteboard_ai_auto_build_external_recommendations_verify_links_and_dedu
         }) + "\n",
     ]
 
-    async def fake_stream(system_prompt, history_messages, session_id=None, page_image_b64=None):
+    async def fake_stream(system_prompt, history_messages, session_id=None, page_image_b64=None, config_group="chat"):
+        assert config_group == "whiteboard"
         for line in ndjson:
             yield line
 
@@ -711,7 +717,8 @@ def test_whiteboard_ai_auto_build_external_recommendations_verify_links_and_dedu
     assert done_evt["summary"]["external_papers"] == 2
 
     # 3. Seed mode completeness safety net connects unlinked external recommendations to anchor paper
-    async def fake_seed_ext_stream(system_prompt, history_messages, session_id=None, page_image_b64=None):
+    async def fake_seed_ext_stream(system_prompt, history_messages, session_id=None, page_image_b64=None, config_group="chat"):
+        assert config_group == "whiteboard"
         assert "add_external_paper" in system_prompt
         for obj in [
             {"op": "create_zone", "zone_id": "z1", "title": "1. 기준 논문", "color": "blue"},

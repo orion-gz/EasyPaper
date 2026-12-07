@@ -2090,7 +2090,7 @@ async def stream_whiteboard_auto_build(
         max_papers=max_papers,
         language=language,
     )
-    ensure_documents_processing_allowed(docs, "chat")
+    ensure_documents_processing_allowed(docs, "whiteboard")
     enforce_rate_limit("chat", username)
 
     yield {
@@ -2175,6 +2175,7 @@ async def stream_whiteboard_auto_build(
             system_prompt=system_prompt,
             history_messages=[{"role": "user", "content": user_message}],
             session_id=f"wb_auto_{uuid.uuid4().hex[:12]}",
+            config_group="whiteboard",
         ):
             raw_chunks.append(token)
             for obj in extractor.feed(token):
