@@ -289,3 +289,184 @@ def _parse_author_year_entries(body_text: str) -> Dict[str, str]:
         if key not in entries:
             entries[key] = text[:_MAX_ENTRY_LENGTH]
     return entries
+
+
+# ── 논문 식별자(DOI / arXiv ID) 및 본문 인용 문맥 추출 ─────────────────────
+_DOI_RE = re.compile(r"\b(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)", re.IGNORECASE)
+_ARXIV_RE = re.compile(
+    r"(?:arxiv\s*[:.]\s*|arxiv\.org/(?:abs|pdf)/)(\d{4}\.\d{4,5})(?:v\d+)?",
+    re.IGNORECASE,
+)
+_SENTENCE_SPLIT_RE = re.compile(
+    r"(?<!\bal\.)(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bfig\.)(?<!\beq\.)(?<!\bsec\.)(?<!\btab\.)(?<!\bdr\.)(?<=[.!?。])\s+",
+    re.IGNORECASE,
+)
+
+_EXTENDS_CUES_RE = re.compile(
+    r"\b(?:extend(?:s|ed|ing)?|build(?:s|ing)?\s+(?:on|upon)|built\s+(?:on|upon)|"
+    r"based\s+on|inspired\s+by|following|adopt(?:s|ed|ing)?|adapt(?:s|ed|ing)?|"
+    r"generaliz(?:e|es|ed|ing)|improv(?:e|es|ed|ing)\s+(?:on|upon)|"
+    r"modify|modifies|modified)\b|(?:기반으로|확장|발전시|개선하|따라|영감을)",
+    re.IGNORECASE,
+)
+_CONTRASTS_CUES_RE = re.compile(
+    r"\b(?:however|unlike|in\s+contrast|contrary\s+to|whereas|limitation(?:s)?|"
+    r"drawback(?:s)?|shortcoming(?:s)?|suffer(?:s|ed|ing)?\s+from|fail(?:s|ed)?\s+to|"
+    r"outperform(?:s|ed|ing)?|overcome(?:s)?|rather\s+than|instead\s+of|bottleneck)\b|"
+    r"(?:반면|달리|한계|단점|극복|능가|대조적|비해)",
+    re.IGNORECASE,
+)
+_BASELINE_CUES_RE = re.compile(
+    r"\b(?:baseline(?:s)?|compar(?:e|es|ed|ing)|comparison|benchmark(?:s|ed|ing)?|"
+    r"evaluat(?:e|es|ed|ing)\s+against|state-of-the-art|sota|prior\s+methods?)\b|"
+    r"(?:베이스라인|비교|벤치마크|기존\s*방법)",
+    re.IGNORECASE,
+)
+
+
+def extract_doi(text: str) -> Optional[str]:
+    """텍스트에서 정규화된 DOI(소문자)를 추출한다."""
+    if not text:
+        return None
+    m = _DOI_RE.search(text)
+    if not m:
+        return None
+    doi = m.group(1).rstrip(".,;)]}\"'").lower()
+    return doi if len(doi) >= 8 else None
+
+
+def extract_arxiv_id(text: str) -> Optional[str]:
+    """텍스트에서 버전 접미사(vN)를 제거한 정규 arXiv ID를 추출한다."""
+    if not text:
+        return None
+    m = _ARXIV_RE.search(text)
+    if not m:
+        return None
+    return m.group(1).strip()
+
+
+def extract_paper_identifiers(pages: Optional[List[dict]] = None, metadata: Optional[dict] = None) -> Dict[str, Optional[str]]:
+    """문서 메타데이터와 앞 2페이지에서 DOI / arXiv ID를 추출한다."""
+    doi: Optional[str] = None
+    arxiv_id: Optional[str] = None
+    meta = metadata if isinstance(metadata, dict) else {}
+    bib = meta.get("bibliography") if isinstance(meta.get("bibliography"), dict) else {}
+
+    meta_candidates = [
+        meta.get("doi"),
+        bib.get("doi"),
+        meta.get("arxiv_id"),
+        bib.get("arxiv_id"),
+        meta.get("source_url"),
+        meta.get("url"),
+        bib.get("url"),
+    ]
+    for raw in meta_candidates:
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        if not doi:
+            doi = extract_doi(raw)
+        if not arxiv_id:
+            arxiv_id = extract_arxiv_id(raw)
+
+    if (not doi or not arxiv_id) and pages:
+        head_text = "\n".join((p.get("text") or "") for p in pages[:2])
+        if not doi:
+            doi = extract_doi(head_text)
+        if not arxiv_id:
+            arxiv_id = extract_arxiv_id(head_text)
+
+    return {"doi": doi, "arxiv_id": arxiv_id}
+
+
+def _bracket_group_contains_ref(group_text: str, ref_key: str) -> bool:
+    """'[1, 3-5, 12]' 같은 대괄호 인용 표기 안에 ref_key가 포함되는지 확인한다."""
+    clean_key = str(ref_key).strip()
+    if not clean_key:
+        return False
+    is_num = clean_key.isdigit()
+    target_num = int(clean_key) if is_num else None
+    for part in re.split(r"[,;]", group_text):
+        token = part.strip()
+        if not token:
+            continue
+        if token.lower() == clean_key.lower():
+            return True
+        if is_num and target_num is not None:
+            range_m = re.match(r"^(\d{1,3})\s*[-–—]\s*(\d{1,3})$", token)
+            if range_m:
+                lo, hi = int(range_m.group(1)), int(range_m.group(2))
+                if lo <= target_num <= hi and hi - lo <= 30:
+                    return True
+    return False
+
+
+def extract_citation_context(pages: List[dict], ref_num: object, max_chars: int = 260) -> Optional[str]:
+    """본문(References 섹션 이전)에서 ref_num이 실제로 인용된 문장을 찾아 반환한다."""
+    if not pages or ref_num is None:
+        return None
+    ref_key = str(ref_num).strip()
+    if not ref_key:
+        return None
+
+    ref_start = find_reference_start_page_index(pages)
+    body_pages = pages[:ref_start] if ref_start is not None else pages
+    if not body_pages:
+        return None
+
+    # Author-Year 키("vaswani2017")와 번호/알파 키("12", "BCV13")를 구분해 탐색한다.
+    author_year_m = re.match(r"^([a-zà-ö][a-zà-öø-ÿ\-']+)(\d{4})$", ref_key.lower())
+    author_year_re = None
+    if author_year_m:
+        surname, year = author_year_m.group(1), author_year_m.group(2)
+        author_year_re = re.compile(
+            rf"\b{re.escape(surname)}\b[^\n]{{0,45}}\b{re.escape(year)}\b",
+            re.IGNORECASE,
+        )
+
+    bracket_re = re.compile(r"\[([^\[\]\n]{1,48})\]")
+
+    for page in body_pages:
+        raw_text = (page.get("text") or "").replace(_INDENT_SENTINEL, " ")
+        compact = re.sub(r"\s+", " ", raw_text).strip()
+        if not compact:
+            continue
+        sentences = _SENTENCE_SPLIT_RE.split(compact)
+        for sent in sentences:
+            s = sent.strip()
+            if len(s) < 20:
+                continue
+            matched = False
+            if author_year_re is not None:
+                if author_year_re.search(s):
+                    matched = True
+            else:
+                for bm in bracket_re.finditer(s):
+                    if _bracket_group_contains_ref(bm.group(1), ref_key):
+                        matched = True
+                        break
+            if matched:
+                if len(s) > max_chars:
+                    return s[: max_chars - 1].rstrip() + "…"
+                return s
+    return None
+
+
+def classify_citation_relation(context_sentence: Optional[str]) -> str:
+    """인용 문맥 문장을 기반으로 관계 유형(extends/contrasts/baseline/background)을 분류한다."""
+    if not context_sentence or not context_sentence.strip():
+        return "background"
+    text = context_sentence.strip()
+    has_contrast = bool(_CONTRASTS_CUES_RE.search(text))
+    has_extends = bool(_EXTENDS_CUES_RE.search(text))
+    has_baseline = bool(_BASELINE_CUES_RE.search(text))
+    # 대조/한계 지적이 함께 있으면 연구 계보상 가장 변별력 높은 신호로 우선한다.
+    if has_contrast and not has_baseline:
+        return "contrasts"
+    if has_extends:
+        return "extends"
+    if has_baseline:
+        return "baseline"
+    if has_contrast:
+        return "contrasts"
+    return "background"

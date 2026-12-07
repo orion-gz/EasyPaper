@@ -918,12 +918,16 @@ export function createWorkspaceTabs(adapter) {
 
     const chatsPane = pagePanes.find(pane => pane.tab.target === 'chats')
     const chatsRoute = chatsPane?.tab.route || ''
-    if (!chatsPane || !chatsRoute.startsWith('#compare?')) compare.classList.remove('active')
+    const chatsShowingCompare = Boolean(chatsPane && chatsRoute.startsWith('#compare?'))
+    if (!chatsShowingCompare) compare.classList.remove('active')
     if (!chatsPane || !chatsRoute.startsWith('#chat?')) adapter.hideChatDrawer()
-    if (!primaryPagePane) {
+    const primaryHiddenByCompare = Boolean(chatsShowingCompare && primaryPagePane === chatsPane)
+    if (!primaryPagePane || primaryHiddenByCompare) {
       library.classList.remove('active')
-      delete library.dataset.splitPane
-      library.classList.remove('focused')
+      if (!primaryPagePane) {
+        delete library.dataset.splitPane
+        library.classList.remove('focused')
+      }
     } else {
       library.classList.add('active')
     }
@@ -1018,7 +1022,7 @@ export function createWorkspaceTabs(adapter) {
             if (tab.route?.startsWith('#chat?')) await adapter.openChat(new URLSearchParams(tab.route.split('?')[1]).get('id'), isCurrent)
             if (isCurrent() && tab.route?.startsWith('#compare?')) {
               await adapter.openCompare(tab.route, isCurrent)
-              if (primaryPagePane && isCurrent()) library.classList.add('active')
+              if (primaryPagePane && primaryPagePane !== chatsPane && isCurrent()) library.classList.add('active')
             }
             if (isCurrent() && store.active?.kind === 'page') adapter.focusPage?.(store.active.target)
           }).catch(error => { if (isCurrent()) report(error) })

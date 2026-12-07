@@ -2415,9 +2415,9 @@ async def _llm_json_array_with_retry(
 
 
 async def extract_paper_concepts(title: str, text: str, session_id: str = None) -> List[dict]:
-    """논문 제목과 서두 텍스트에서 핵심 개념 3~7개를 추출한다.
+    """논문 제목과 핵심 섹션(초록·서론·방법·실험·결론) 텍스트에서 핵심 개념 3~7개를 추출한다.
     반환값: [{"concept": str, "kind": str|None}, ...]"""
-    prompt = f"""You are an academic paper analyst. Analyze the following paper title and beginning text (abstract/introduction) and extract 3 to 7 core concepts (methods, tasks, datasets, metrics, or theories) discussed in the paper.
+    prompt = f"""You are an academic paper analyst. Analyze the following paper title and key excerpts (abstract, introduction, method/experiments/conclusion highlights) and extract 3 to 7 core concepts (methods, tasks, datasets, metrics, or theories) discussed in the paper.
 
 Output ONLY a pure JSON array, with no markdown code fences, no explanations, and no extra prose. Each element must be an object with a "concept" key (the concept name, in a few words) and a "kind" key (one of: "method", "task", "dataset", "metric", "theory", or null if unclear).
 
@@ -2425,8 +2425,8 @@ Example output:
 [{{"concept": "Attention Mechanism", "kind": "method"}}, {{"concept": "Machine Translation", "kind": "task"}}]
 
 Title: {title}
-Beginning Text:
-{text[:2000]}
+Paper Excerpts:
+{text[:4200]}
 
 JSON Array:"""
     return await _llm_json_array_with_retry(

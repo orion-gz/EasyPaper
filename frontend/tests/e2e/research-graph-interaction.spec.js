@@ -93,3 +93,273 @@ for (const uiScale of [0.8, 1, 1.25]) {
     await expect(hoverPreview).toContainText('Attention Is All You Need')
   })
 }
+
+const MULTI_PAPER_GRAPH = {
+  folders: [{ id: 'f1', name: 'Transformers', color: '#3b82f6' }],
+  nodes: [
+    {
+      id: 'paper:p1',
+      type: 'paper',
+      doc_id: 'p1',
+      label: 'Sparse Attention Transformer',
+      read: true,
+      folder_id: 'f1',
+      folder_name: 'Transformers',
+      folder_color: '#3b82f6',
+      importance: 9,
+      memo_count: 1,
+      recent_memos: [{ id: 'note:p1:m1', content: 'Block sparsity lowers memory cost', page: 2 }],
+    },
+    {
+      id: 'paper:p2',
+      type: 'paper',
+      doc_id: 'p2',
+      label: 'Attention Is All You Need',
+      read: true,
+      folder_id: 'f1',
+      folder_name: 'Transformers',
+      folder_color: '#3b82f6',
+      importance: 8,
+    },
+    {
+      id: 'concept:c1',
+      type: 'concept',
+      label: 'Self-Attention',
+      kind: 'method',
+    },
+    {
+      id: 'note:p1:m1',
+      type: 'note',
+      doc_id: 'p1',
+      label: 'Block sparsity lowers memory cost',
+      content: 'Block sparsity lowers memory cost',
+      page: 2,
+    },
+  ],
+  edges: [
+    { source: 'paper:p1', target: 'paper:p2', type: 'citation', ref_num: 3 },
+    { source: 'paper:p1', target: 'paper:p2', type: 'user_link', relation: 'extends', note: 'Reduces quadratic cost' },
+    { source: 'paper:p1', target: 'concept:c1', type: 'has_concept' },
+    { source: 'paper:p2', target: 'concept:c1', type: 'has_concept' },
+    { source: 'note:p1:m1', target: 'paper:p1', type: 'notes_on' },
+  ],
+  pending_docs: [],
+  pending_tag_docs: [],
+}
+
+test('research graph banner radius, right-sidebar AI Q&A with node context, and compare chat without list overlap', async ({ page }) => {
+  const docs = [
+    { id: 'p1', filename: 'sparse.pdf', total_pages: 6, metadata: { title: 'Sparse Attention Transformer' }, translated_pages: [] },
+    { id: 'p2', filename: 'attention.pdf', total_pages: 8, metadata: { title: 'Attention Is All You Need' }, translated_pages: [] },
+  ]
+  await mockBaseRoutes(page, { documents: docs })
+  await page.route('**/api/library/graph**', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(MULTI_PAPER_GRAPH),
+    }),
+  )
+  await page.route('**/api/library/recommendations/cached', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ recommendations: [] }) }),
+  )
+  await page.route('**/api/chat/sessions**', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        sessions: [{ doc_id: 'p1', title: 'Sparse Attention Transformer', message_count: 2, last_message_at: '2026-12-07T00:00:00Z' }],
+      }),
+    }),
+  )
+  await page.route('**/api/chat/compare-sessions', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [] }) }),
+  )
+  await page.route('**/api/chat/compare/history*', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ history: [], compare_id: 'cmp_rg' }) }),
+  )
+
+  let graphChatPayload = null
+  await page.route('**/api/chat/graph/stream', route => {
+    graphChatPayload = route.request().postDataJSON()
+    return route.fulfill({
+      status: 200,
+      contentType: 'text/plain',
+      body: ' **Sparse Attention Transformer** extends **Attention Is All You Need** with block sparsity.',
+    })
+  })
+
+  await gotoApp(page)
+  await page.locator('[data-page="graph"]').click()
+  await expect(page.locator('.rg-physics-canvas')).toBeVisible()
+  await page.waitForTimeout(300)
+
+  // 1. Connect mode top-left banner uses restrained border-radius (not excessive 999px pill)
+  await page.locator('#rg-connect-mode-btn').click()
+  const banner = page.locator('#rg-canvas-banner')
+  await expect(banner).toBeVisible()
+  const connectRadius = await banner.evaluate(el => parseFloat(getComputedStyle(el).borderTopLeftRadius))
+  expect(connectRadius).toBeLessThanOrEqual(14)
+  await page.locator('#rg-banner-cancel-connect').click()
+  await expect(banner).toBeHidden()
+
+  // Focus p1 via search so selection is deterministic regardless of physics settle positions
+  await page.route('**/api/library/graph/search**', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ paper: ['paper:p1'], concept: [], tag: [], note: [], figure: [] }),
+    }),
+  )
+  await page.fill('#library-graph-search-input', 'Sparse')
+  const pickResult = page.locator('[data-rg-search-pick="paper:p1"]')
+  await expect(pickResult).toBeVisible()
+  await pickResult.click()
+
+  // Local graph banner also uses restrained border-radius
+  await page.locator('#rg-local-graph-btn').click()
+  await expect(banner).toBeVisible()
+  const localRadius = await banner.evaluate(el => parseFloat(getComputedStyle(el).borderTopLeftRadius))
+  expect(localRadius).toBeLessThanOrEqual(14)
+  await page.locator('#rg-banner-exit-local').click()
+
+  // 2. Right-sidebar AI Q&A references selected paper + connected paper & graph data
+  await page.locator('#rg-ask-node-ai-btn').click()
+  await expect(page.locator('#rg-inspector-chat-pane')).toBeVisible()
+  await expect(page.locator('#rg-chat-context-card')).toContainText('Sparse Attention Transformer')
+
+  await page.locator('#rg-chat-sources-toggle').click()
+  await expect(page.locator('.rg-chat-sources-drawer')).toContainText('Attention Is All You Need')
+  await expect(page.locator('.rg-chat-sources-drawer')).toContainText('Sparse Attention Transformer')
+
+  await page.fill('#rg-chat-input', '이 논문과 연결된 논문의 차이는?')
+  await page.click('#rg-chat-send-btn')
+  await expect(page.locator('#rg-chat-messages')).toContainText('Sparse Attention Transformer extends Attention Is All You Need')
+  expect(graphChatPayload).not.toBeNull()
+  expect(graphChatPayload.primary_doc_id).toBe('p1')
+  expect(graphChatPayload.related_doc_ids).toContain('p2')
+
+  // 3. Opening compare chat from Research Graph hides library/chat-list and renders opaque compare screen
+  await page.locator('#rg-inspector-tab-details').click()
+  await page.locator('#rg-paper-compare-btn').click()
+  await expect(page.locator('#compare-screen')).toHaveClass(/active/)
+  await expect(page.locator('#library-screen')).not.toHaveClass(/active/)
+  const compareBg = await page.locator('#compare-screen').evaluate(el => getComputedStyle(el).backgroundColor)
+  expect(compareBg).not.toBe('rgba(0, 0, 0, 0)')
+  expect(compareBg).not.toBe('transparent')
+})
+
+test('research graph v5: sync status, AI suggested links accept, perspective subgraph, and paper resync', async ({ page }) => {
+  const graphV5 = {
+    ...MULTI_PAPER_GRAPH,
+    nodes: [
+      ...MULTI_PAPER_GRAPH.nodes,
+      {
+        id: 'paper:p3',
+        type: 'paper',
+        doc_id: 'p3',
+        label: 'FlashAttention IO-Aware Kernel',
+        read: false,
+        folder_id: 'f1',
+        folder_name: 'Transformers',
+        folder_color: '#3b82f6',
+        importance: 7,
+        is_synced: true,
+      },
+    ],
+    edges: [
+      { source: 'paper:p1', target: 'paper:p2', type: 'citation', ref_num: 3, relation: 'extends', context: 'We extend [3] with block sparsity.' },
+      { source: 'paper:p1', target: 'paper:p3', type: 'suggested_link', score: 0.76, shared_concepts: ['Self-Attention'], shared_terms: ['attention', 'memory'], reason: 'Self-Attention' },
+      { source: 'paper:p1', target: 'concept:c1', type: 'has_concept' },
+      { source: 'paper:p2', target: 'concept:c1', type: 'has_concept' },
+      { source: 'note:p1:m1', target: 'paper:p1', type: 'notes_on' },
+    ],
+    sync_status: {
+      total_papers: 3,
+      synced_papers: 3,
+      pending_papers: 0,
+      pending_tags: 0,
+      citation_edges: 1,
+      suggested_edges: 1,
+      is_syncing: false,
+    },
+  }
+
+  await mockBaseRoutes(page, { documents: [] })
+  await page.route('**/api/library/graph**', route => {
+    const url = route.request().url()
+    if (url.includes('/search')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ paper: ['paper:p1'], concept: ['concept:c1'], tag: [], note: [], figure: [] }),
+      })
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(graphV5),
+    })
+  })
+  await page.route('**/api/library/recommendations/cached', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ recommendations: [] }) }),
+  )
+
+  let respondPayload = null
+  await page.route('**/api/library/graph/suggestions/respond', route => {
+    respondPayload = route.request().postDataJSON()
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        action: 'accepted',
+        edge: {
+          source: `paper:${respondPayload.source_doc_id}`,
+          target: `paper:${respondPayload.target_doc_id}`,
+          type: 'user_link',
+          relation: respondPayload.relation || 'related',
+          note: respondPayload.note || '',
+        },
+      }),
+    })
+  })
+
+  let resyncPayload = null
+  await page.route('**/api/library/graph/resync', route => {
+    resyncPayload = route.request().postDataJSON()
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ synced: [resyncPayload.doc_id], queued: [] }),
+    })
+  })
+
+  await gotoApp(page)
+  await page.locator('[data-page="graph"]').click()
+  await expect(page.locator('.rg-physics-canvas')).toBeVisible()
+  await page.waitForTimeout(300)
+
+  // 1. Overview shows sync status card and AI suggested link with 1-click accept
+  await page.locator('#rg-inspector-toggle-btn').click()
+  await expect(page.locator('.rg-sync-status-card')).toContainText('3/3')
+  await expect(page.locator('.rg-suggestion-card')).toContainText('76%')
+  await page.locator('[data-rg-accept-suggestion="p1"]').first().click()
+  await expect.poll(() => respondPayload?.action).toBe('accept')
+  expect(respondPayload.target_doc_id).toBe('p3')
+
+  // 2. Search Perspective Subgraph button isolates search matches with top-left banner
+  await page.fill('#library-graph-search-input', 'Self-Attention')
+  await expect(page.locator('#rg-search-subgraph-btn')).toBeEnabled()
+  await page.locator('#rg-search-subgraph-btn').click()
+  await expect(page.locator('#rg-canvas-banner')).toBeVisible()
+  await expect(page.locator('#rg-canvas-banner')).toContainText('Self-Attention')
+  await page.locator('#rg-banner-exit-perspective').click()
+  await expect(page.locator('#rg-canvas-banner')).toBeHidden()
+
+  // 3. Single paper re-analyze button calls POST /api/library/graph/resync
+  await page.locator('#library-graph-search-input').focus()
+  await page.locator('[data-rg-search-pick="paper:p1"]').click()
+  await expect(page.locator('#rg-resync-paper-btn')).toBeVisible()
+  await page.locator('#rg-resync-paper-btn').click()
+  await expect.poll(() => resyncPayload?.doc_id).toBe('p1')
+})

@@ -70,6 +70,7 @@ export function getGraphPalette(targetEl = null) {
       tag: '#c97a63',
       edgeCitation: '#94a3b8',
       edgeCategory: '#7b8aa0',
+      edgeSuggested: '#8b5cf6',
       edgeDefault: '#64748b',
     }
   }
@@ -108,6 +109,7 @@ export function getGraphPalette(targetEl = null) {
     tag: norm('--rg-node-tag', isLight ? '#b86b52' : '#c97a63'),
     edgeCitation: norm('--rg-edge-citation', isLight ? '#64748b' : '#94a3b8'),
     edgeCategory: norm('--rg-edge-category', isLight ? '#64748b' : '#7b8aa0'),
+    edgeSuggested: norm('--rg-edge-suggested', isLight ? '#7c3aed' : '#a78bfa'),
     edgeDefault: norm('--rg-edge-default', isLight ? '#94a3b8' : '#64748b'),
   }
 }
@@ -334,13 +336,15 @@ export function stepPhysicsSimulation(
     let restLen = baseLinkDist
     if (etype === 'citation' || etype === 'user_link') restLen = baseLinkDist * 1.15
     else if (etype === 'category') restLen = baseLinkDist * 1.1
+    else if (etype === 'suggested_link') restLen = baseLinkDist * 1.25
     else if (etype === 'has_concept' || etype === 'tagged_with') restLen = baseLinkDist * 0.88
     else if (etype === 'notes_on' || etype === 'shows_figure') restLen = baseLinkDist * 0.58
     else if (etype === 'recommended_for') restLen = baseLinkDist * 0.82
 
     const degA = Math.max(1, (degreeMap?.get(a.id) || 1))
     const degB = Math.max(1, (degreeMap?.get(b.id) || 1))
-    const k = (linkStrengthBase / Math.sqrt(Math.min(degA, degB))) * (etype === 'user_link' ? 1.25 : 1)
+    const weightMul = etype === 'user_link' ? 1.25 : etype === 'suggested_link' ? 0.35 : 1
+    const k = (linkStrengthBase / Math.sqrt(Math.min(degA, degB))) * weightMul
     const stretch = ((dist - restLen) / dist) * k * alpha
 
     const massA = a.data.type === 'paper' ? 1.35 : 0.85
@@ -594,6 +598,7 @@ export function createForceGraphEngine(
   let colorBy = initialColorBy || 'folder'
   let physicsConfig = { ...DEFAULT_PHYSICS_CONFIG, ...initialPhysics }
   let localGraph = { active: false, centerId: null, depth: 1 }
+  let customFocusNodeIds = null // Set<string> | null (for Search Perspective Subgraph)
   let connectMode = false
 
   let selectedNodeId = null
@@ -751,6 +756,8 @@ export function createForceGraphEngine(
         e.curveOffset = sign * mag * (a < b ? 1 : -1)
       } else if (e.data.type === 'user_link') {
         e.curveOffset = 20
+      } else if (e.data.type === 'suggested_link') {
+        e.curveOffset = -18
       } else if (e.data.type === 'similar_to') {
         e.curveOffset = 18
       } else {
@@ -919,10 +926,23 @@ export function createForceGraphEngine(
       return edgeVisibility[e.data.type] !== false
     })
 
-    // Local Graph scoping (Obsidian 1/2/3-hop ego subgraph)
+    // Perspective Subgraph (custom focus set from search) & Local Graph scoping
     let finalNodeIds = baseVisibleNodeIds
     let finalEdges = baseVisibleEdges
-    if (localGraph.active && localGraph.centerId && baseVisibleNodeIds.has(localGraph.centerId)) {
+    if (customFocusNodeIds && customFocusNodeIds.size > 0) {
+      const scoped = new Set()
+      for (const id of customFocusNodeIds) {
+        if (nodeMap.has(id)) scoped.add(id)
+      }
+      if (scoped.size > 0) {
+        finalNodeIds = scoped
+        finalEdges = allEdges.filter(e => {
+          if (!scoped.has(e.sourceNode.id) || !scoped.has(e.targetNode.id)) return false
+          if (e.data.isGhost) return true
+          return edgeVisibility[e.data.type] !== false
+        })
+      }
+    } else if (localGraph.active && localGraph.centerId && baseVisibleNodeIds.has(localGraph.centerId)) {
       const sub = computeLocalSubgraph(
         allNodes.filter(n => baseVisibleNodeIds.has(n.id)).map(n => n.data),
         baseVisibleEdges.map(e => e.data),
@@ -1330,9 +1350,17 @@ export function createForceGraphEngine(
         baseWidth = 2.0
         baseAlpha = 0.85
       } else if (etype === 'citation') {
-        baseColor = palette.edgeCitation
+        const citRel = e.data.relation || e.data.detail?.relation
+        baseColor = (citRel && citRel !== 'background')
+          ? getUserLinkColor(citRel, palette)
+          : palette.edgeCitation
         baseWidth = 1.35
-        baseAlpha = palette.isLight ? 0.55 : 0.5
+        baseAlpha = palette.isLight ? 0.58 : 0.52
+      } else if (etype === 'suggested_link') {
+        baseColor = palette.edgeSuggested
+        baseWidth = 1.45
+        baseAlpha = palette.isLight ? 0.56 : 0.52
+        dash = [5, 4]
       } else if (etype === 'category') {
         baseColor = palette.edgeCategory
         baseWidth = 1.2
@@ -1360,12 +1388,17 @@ export function createForceGraphEngine(
         dash = [4, 4]
       }
 
+      const hasSemanticEdgeColor =
+        etype === 'user_link' ||
+        etype === 'suggested_link' ||
+        (etype === 'citation' && Boolean(e.data.relation || e.data.detail?.relation) && (e.data.relation || e.data.detail?.relation) !== 'background')
+
       if (isSelected || isPath) {
-        baseColor = etype === 'user_link' ? baseColor : palette.accent
+        baseColor = (!isPath && hasSemanticEdgeColor) ? baseColor : palette.accent
         baseWidth = 2.8
         baseAlpha = 1
       } else if (isHovered || isFocused) {
-        if (etype !== 'user_link') baseColor = palette.accent
+        if (!hasSemanticEdgeColor) baseColor = palette.accent
         baseWidth = Math.max(baseWidth + 0.6, 1.8)
         baseAlpha = 0.94
       }
@@ -1409,12 +1442,15 @@ export function createForceGraphEngine(
         }
       }
 
-      // Inline relation pill on user_link when focused/hovered/selected or zoomed in
-      if (etype === 'user_link' && (isSelected || isHovered || isFocused || camZoom >= 0.92)) {
+      // Inline relation pill on user_link (always when focused/zoomed) or classified citation (on hover/select)
+      const citRel = etype === 'citation' ? (e.data.relation || e.data.detail?.relation) : null
+      const showUserRelPill = etype === 'user_link' && (isSelected || isHovered || isFocused || camZoom >= 0.92)
+      const showCitationRelPill = etype === 'citation' && citRel && citRel !== 'background' && (isSelected || isHovered || isFocused)
+      if (showUserRelPill || showCitationRelPill) {
         const mid = ctrl
           ? quadBezierPoint(0.5, pA.x, pA.y, ctrl.x, ctrl.y, pB.x, pB.y)
           : { x: (pA.x + pB.x) / 2, y: (pA.y + pB.y) / 2 }
-        const relKey = e.data.relation || 'related'
+        const relKey = showUserRelPill ? (e.data.relation || 'related') : citRel
         const relLabel = relationLabels[relKey] || relKey
         targetCtx.font = '600 9.5px Inter, -apple-system, BlinkMacSystemFont, sans-serif'
         const tw = targetCtx.measureText(relLabel).width
@@ -1427,7 +1463,9 @@ export function createForceGraphEngine(
         drawRoundedRectPath(targetCtx, mid.x - pw / 2, mid.y - ph / 2, pw, ph, 8)
         targetCtx.fill()
         targetCtx.stroke()
-        targetCtx.fillStyle = hexToRgba(baseColor, Math.min(1, e.visualOpacity + 0.1))
+        targetCtx.fillStyle = palette.isLight
+          ? hexToRgba(baseColor, Math.min(1, e.visualOpacity + 0.1))
+          : hexToRgba(palette.textPrimary, Math.min(1, e.visualOpacity + 0.1))
         targetCtx.textAlign = 'center'
         targetCtx.textBaseline = 'middle'
         targetCtx.fillText(relLabel, mid.x, mid.y + 0.5)
@@ -2247,6 +2285,13 @@ export function createForceGraphEngine(
 
     getLocalGraph: () => ({ ...localGraph }),
 
+    setCustomFocusIds(nodeIds) {
+      customFocusNodeIds = nodeIds && nodeIds.size > 0 ? new Set(nodeIds) : null
+      recomputeVisibility({ reheat: 0.45, fit: true })
+    },
+
+    getCustomFocusIds: () => (customFocusNodeIds ? new Set(customFocusNodeIds) : null),
+
     setConnectMode(active) {
       connectMode = Boolean(active)
       if (!connectMode) {
@@ -2284,7 +2329,12 @@ export function createForceGraphEngine(
 
     removeEdge(sourceId, targetId, type = 'user_link') {
       allEdges = allEdges.filter(
-        e => !(e.data.source === sourceId && e.data.target === targetId && e.data.type === type),
+        e => !(
+          e.data.type === type && (
+            (e.data.source === sourceId && e.data.target === targetId) ||
+            (type === 'suggested_link' && e.data.source === targetId && e.data.target === sourceId)
+          )
+        ),
       )
       selectedEdgeKey = null
       recomputeVisibility({ reheat: 0.25 })

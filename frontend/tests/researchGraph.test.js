@@ -19,6 +19,8 @@ import {
   categorizePaperRelations,
   buildRecommendationGhostElements,
   collectGapNodeIds,
+  collectGraphChatContext,
+  computeSearchSubgraph,
   pushNavHistory,
 } from '../src/researchGraphModel.js'
 import cytoscape from 'cytoscape'
@@ -558,4 +560,102 @@ test('Citation Lineage places foundational cited papers above newer citing paper
   } finally {
     cy.destroy()
   }
+})
+
+test('collectGraphChatContext ranks related papers and gathers paper, concept, note, and overview data', () => {
+  const graph = {
+    nodes: [
+      { id: 'paper:p1', type: 'paper', doc_id: 'p1', label: 'Primary Paper', importance: 8 },
+      { id: 'paper:p2', type: 'paper', doc_id: 'p2', label: 'User Linked Paper', importance: 5 },
+      { id: 'paper:p3', type: 'paper', doc_id: 'p3', label: 'Cited Foundation', importance: 9 },
+      { id: 'paper:p4', type: 'paper', doc_id: 'p4', label: 'Shared Concept Paper', importance: 4 },
+      { id: 'paper:p5', type: 'paper', doc_id: 'p5', label: 'Similar Concept Paper', importance: 3 },
+      { id: 'concept:1', type: 'concept', label: 'Attention', kind: 'method' },
+      { id: 'concept:2', type: 'concept', label: 'Self-Attention', kind: 'method' },
+      { id: 'tag:t1', type: 'tag', label: 'Language Modeling', role: 'primary_topic' },
+      { id: 'note:p1:n1', type: 'note', doc_id: 'p1', label: 'Key takeaway', content: 'Key takeaway on scaling', page: 3 },
+      { id: 'figure:p1:0', type: 'figure', doc_id: 'p1', label: 'Figure 1', caption: 'Model architecture', page: 2 },
+    ],
+    edges: [
+      { source: 'paper:p1', target: 'paper:p2', type: 'user_link', relation: 'extends', note: 'Improves efficiency' },
+      { source: 'paper:p1', target: 'paper:p3', type: 'citation', ref_num: 12 },
+      { source: 'paper:p1', target: 'concept:1', type: 'has_concept' },
+      { source: 'paper:p4', target: 'concept:1', type: 'has_concept' },
+      { source: 'concept:1', target: 'concept:2', type: 'similar_to' },
+      { source: 'paper:p5', target: 'concept:2', type: 'has_concept' },
+      { source: 'paper:p1', target: 'tag:t1', type: 'tagged_with', role: 'primary_topic' },
+      { source: 'note:p1:n1', target: 'paper:p1', type: 'notes_on' },
+      { source: 'figure:p1:0', target: 'paper:p1', type: 'shows_figure' },
+    ],
+  }
+
+  // Paper node context ranks user_link > citation > shared_concept > similar_concept
+  const paperCtx = collectGraphChatContext(graph, 'paper:p1')
+  assert.equal(paperCtx.scope, 'paper')
+  assert.equal(paperCtx.primaryDocId, 'p1')
+  assert.deepEqual(
+    paperCtx.relatedPapers.map(p => p.docId),
+    ['p2', 'p3', 'p4', 'p5'],
+  )
+  assert.equal(paperCtx.relatedPapers[0].relationType, 'user_link')
+  assert.equal(paperCtx.relatedPapers[1].relationType, 'cites')
+  assert.equal(paperCtx.concepts.length, 1)
+  assert.equal(paperCtx.notes.length, 1)
+  assert.equal(paperCtx.figures.length, 1)
+
+  // Concept node collects both direct and similar_to concept papers
+  const conceptCtx = collectGraphChatContext(graph, 'concept:1')
+  assert.equal(conceptCtx.scope, 'concept')
+  assert.equal(conceptCtx.primaryDocId, null)
+  assert.ok(conceptCtx.relatedPapers.some(p => p.docId === 'p1'))
+  assert.ok(conceptCtx.relatedPapers.some(p => p.docId === 'p4'))
+  assert.ok(conceptCtx.relatedPapers.some(p => p.docId === 'p5'))
+
+  // Note node inherits parent paper as primaryDocId and parent's related papers
+  const noteCtx = collectGraphChatContext(graph, 'note:p1:n1')
+  assert.equal(noteCtx.scope, 'note')
+  assert.equal(noteCtx.primaryDocId, 'p1')
+  assert.ok(noteCtx.relatedPapers.some(p => p.docId === 'p2'))
+  assert.match(noteCtx.graphContextText, /Key takeaway on scaling/)
+
+  // Overview mode returns hub papers when no node is selected
+  const overviewCtx = collectGraphChatContext(graph, null, { maxRelatedPapers: 3 })
+  assert.equal(overviewCtx.scope, 'overview')
+  assert.equal(overviewCtx.primaryDocId, null)
+  assert.equal(overviewCtx.relatedPapers.length, 3)
+  assert.equal(overviewCtx.relatedPapers[0].docId, 'p3')
+
+  // computeSearchSubgraph pulls matched concept + connected papers + bridge tags
+  const sub = computeSearchSubgraph(graph.nodes, graph.edges, ['concept:1'])
+  assert.ok(sub.has('concept:1'))
+  assert.ok(sub.has('paper:p1'))
+  assert.ok(sub.has('paper:p4'))
+  assert.ok(!sub.has('paper:p2'))
+
+  // categorizePaperRelations buckets suggested_link and preserves citation relation/context
+  const rels = categorizePaperRelations(
+    'paper:p1',
+    graph.nodes,
+    [
+      { source: 'paper:p1', target: 'paper:p3', type: 'citation', ref_num: 12, relation: 'extends', context: 'We extend [12].' },
+      { source: 'paper:p1', target: 'paper:p4', type: 'suggested_link', score: 0.72, reason: 'Attention' },
+    ],
+  )
+  assert.equal(rels.cites[0].relation, 'extends')
+  assert.equal(rels.cites[0].context, 'We extend [12].')
+  assert.equal(rels.suggestedLinks.length, 1)
+  assert.equal(rels.suggestedLinks[0].score, 0.72)
+
+  // enrichGraphElements preserves sync_status for Overview / Settings UI
+  const enrichedWithSync = enrichGraphElements({
+    nodes: graph.nodes,
+    edges: graph.edges,
+    sync_status: { total_papers: 5, synced_papers: 4, pending_papers: 1, suggested_edges: 2 },
+  })
+  assert.deepEqual(enrichedWithSync.sync_status, {
+    total_papers: 5,
+    synced_papers: 4,
+    pending_papers: 1,
+    suggested_edges: 2,
+  })
 })

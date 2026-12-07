@@ -369,6 +369,40 @@ export async function deleteLibraryGraphLink({ sourceDocId, targetDocId }) {
   return res.json()
 }
 
+export async function respondLibraryGraphSuggestion({ sourceDocId, targetDocId, action, relation = 'related', note = '' }) {
+  const res = await fetch(`${API_BASE}/library/graph/suggestions/respond`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      source_doc_id: sourceDocId,
+      target_doc_id: targetDocId,
+      action,
+      relation,
+      note,
+    }),
+  })
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}))
+    throw new Error(errBody.detail || 'Failed to respond to link suggestion')
+  }
+  invalidateLibraryGetCache()
+  return res.json()
+}
+
+export async function resyncLibraryGraph(docId = null) {
+  const res = await fetch(`${API_BASE}/library/graph/resync`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ doc_id: docId || null }),
+  })
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}))
+    throw new Error(errBody.detail || 'Failed to resync research graph')
+  }
+  invalidateLibraryGetCache()
+  return res.json()
+}
+
 export async function fetchLibraryTimeline() {
   return fetchJsonWithSharedTtl(`${API_BASE}/library/timeline`, '타임라인 조회 실패')
 }
