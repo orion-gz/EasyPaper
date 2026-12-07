@@ -431,3 +431,66 @@ def test_verify_snippet_and_static_syntax():
     assert gh.check_static_syntax("fn foo<'a>(s: &'a str) -> usize { s.len() }", "rust")["ok"] is True
     assert gh.check_static_syntax("func main() { arr := []int{1, 2} }", "go")["ok"] is True
     assert gh.check_static_syntax("function f() { return [1, 2; }", "typescript")["ok"] is False
+
+
+def test_check_static_syntax_js_ts_single_quotes_and_template_literals():
+    assert gh.check_static_syntax("const s = '{';", "javascript")["ok"] is True
+    assert gh.check_static_syntax("const parts = line.split('(');", "typescript")["ok"] is True
+    assert gh.check_static_syntax("const s = 'hello { world }';\nfunction ok(x) { return [x]; }", "tsx")["ok"] is True
+    assert gh.check_static_syntax("const msg = `val=${fn('(')} and {ok}`;", "typescript")["ok"] is True
+    assert gh.check_static_syntax("const bad = `val=${(1 + 2}`;", "javascript")["ok"] is False
+    assert gh.check_static_syntax("const s = 'ok';\nfunction broken() { return (1; }", "js")["ok"] is False
+
+
+def test_is_authentic_paper_repo_rejects_weak_author_substrings_and_requires_high_signal():
+    # Rejects surname substring inside owner ("ross" in "cross-attention", "ward" in "forward-lab")
+    assert gh._is_authentic_paper_repo(
+        {"owner": "cross-attention", "repo": "toolkit", "description": "Attention utilities", "readme": "General helpers"},
+        title="Vision Transformer Scaling",
+        arxiv_id=None,
+        authors=["Bob Ross"],
+    ) is None
+    assert gh._is_authentic_paper_repo(
+        {"owner": "forward-lab", "repo": "demo", "description": "Demo repo", "readme": "Sample code"},
+        title="Vision Transformer Scaling",
+        arxiv_id=None,
+        authors=["Jane Ward"],
+    ) is None
+
+    # Rejects standalone common surname in README without full name or owner+title match
+    assert gh._is_authentic_paper_repo(
+        {"owner": "random-org", "repo": "seq-kit", "description": "Sequence utilities", "readme": "Supports long context windows and park benchmarks."},
+        title="Sparse Mixture Routing",
+        arxiv_id=None,
+        authors=["Alex Long", "Minho Park"],
+    ) is None
+
+    # Rejects whole-token owner match when title has zero overlap
+    assert gh._is_authentic_paper_repo(
+        {"owner": "ross-lab", "repo": "unrelated-tool", "description": "Data loader", "readme": "CSV loader"},
+        title="Sparse Mixture Routing",
+        arxiv_id=None,
+        authors=["Bob Ross"],
+    ) is None
+
+    # Accepts full author name match in README/description
+    assert gh._is_authentic_paper_repo(
+        {"owner": "my-org", "repo": "paper-code", "description": "Official repo by Tri Dao", "readme": "Code release"},
+        title="FlashAttention",
+        arxiv_id=None,
+        authors=["Tri Dao"],
+    ) == "author_match"
+
+    # Accepts whole-token/exact owner match paired with partial title overlap (< 0.65 so author_match branch is exercised)
+    assert gh._is_authentic_paper_repo(
+        {"owner": "ross-lab", "repo": "sparse-kernel", "description": "Sparse model implementation", "readme": "Fast sparse kernels"},
+        title="Sparse Mixture Routing",
+        arxiv_id=None,
+        authors=["Bob Ross"],
+    ) == "author_match"
+    assert gh._is_authentic_paper_repo(
+        {"owner": "tridao", "repo": "flash-attn", "description": "Fast kernels", "readme": "Attention implementation"},
+        title="FlashAttention: Fast and Memory-Efficient Exact Attention",
+        arxiv_id=None,
+        authors=["Tri Dao"],
+    ) == "author_match"

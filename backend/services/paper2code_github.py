@@ -211,6 +211,7 @@ _BRACE_LANGUAGES = {
     "tsx",
     "typescript",
 }
+_JS_TS_LANGUAGES = {"javascript", "js", "jsx", "ts", "tsx", "typescript"}
 _PYTHON_LANGUAGES = {"py", "py3", "python", "python3"}
 
 
@@ -853,26 +854,46 @@ def _is_authentic_paper_repo(
         return "arxiv_id_match"
 
     title_tokens = _normalize_tokens(title)
-    if len(title_tokens) >= 2:
-        repo_tokens = _normalize_tokens(combined, drop_stopwords=False)
-        overlap = len(title_tokens & repo_tokens) / len(title_tokens)
-        if overlap >= 0.65:
-            return "title_overlap"
+    repo_tokens = _normalize_tokens(combined, drop_stopwords=False)
+    title_overlap = (len(title_tokens & repo_tokens) / len(title_tokens)) if len(title_tokens) >= 2 else 0.0
+    if len(title_tokens) >= 2 and title_overlap >= 0.65:
+        return "title_overlap"
+
+    has_partial_title_overlap = (
+        title_overlap >= 0.30
+        if len(title_tokens) >= 2
+        else (bool(title_tokens & repo_tokens) if title_tokens else False)
+    )
 
     combined_lower = combined.lower()
     owner_lower = (repo_info.get("owner") or "").lower()
+    owner_tokens = set(re.findall(r"[a-z0-9]+", owner_lower))
+    owner_collapsed = re.sub(r"[^a-z0-9]", "", owner_lower)
+
     for author in authors:
-        clean_author = re.sub(r"[^a-zA-Z\s-]", " ", author).strip().lower()
-        parts = [p for p in clean_author.split() if len(p) >= 2]
-        if not parts:
+        parts = [p for p in re.findall(r"[a-z]+", author.lower()) if len(p) >= 2]
+        if len(parts) < 2:
             continue
-        if len(clean_author) >= 4 and clean_author in combined_lower:
-            return "author_match"
-        surname = parts[-1]
-        if len(surname) >= 4 and (
-            re.search(rf"\b{re.escape(surname)}\b", combined_lower) or surname in owner_lower
+        full_pat = r"\b" + r"[\s.\-]+".join(re.escape(p) for p in parts) + r"\b"
+        first_mid_last_pat = rf"\b{re.escape(parts[0])}[\s-]+(?:[a-z]\.?\s+)?{re.escape(parts[-1])}\b"
+        last_first_pat = rf"\b{re.escape(parts[-1])},\s*{re.escape(parts[0])}\b"
+        if (
+            re.search(full_pat, combined_lower)
+            or re.search(first_mid_last_pat, combined_lower)
+            or re.search(last_first_pat, combined_lower)
         ):
             return "author_match"
+
+        if has_partial_title_overlap:
+            author_collapsed = "".join(parts)
+            surname = parts[-1]
+            owner_matches = (
+                (len(author_collapsed) >= 4 and owner_collapsed == author_collapsed)
+                or (len(surname) >= 4 and surname in owner_tokens)
+                or (len(parts[0]) >= 4 and parts[0] in owner_tokens and surname in owner_tokens)
+            )
+            if owner_matches:
+                return "author_match"
 
     return None
 
@@ -1234,12 +1255,62 @@ def verify_snippet_against_file(snippet: str, file_content: str) -> Dict[str, An
     }
 
 
-def _check_balanced_delimiters(code: str) -> List[str]:
+def _consume_quoted_string(code: str, start: int, quote_char: str, line_num: int) -> Tuple[int, int]:
+    """Advance past a single-line quoted string literal starting at `start`, handling backslash escapes."""
+    i = start + 1
+    n = len(code)
+    while i < n:
+        c = code[i]
+        if c == "\\":
+            if i + 1 < n and code[i + 1] == "\n":
+                line_num += 1
+            i += 2
+            continue
+        if c == "\n":
+            line_num += 1
+            i += 1
+            break
+        if c == quote_char:
+            i += 1
+            break
+        i += 1
+    return i, line_num
+
+
+def _consume_js_template(code: str, start: int, line_num: int) -> Tuple[int, int, bool]:
+    """Scan a JS/TS template literal segment from `start` until closing backtick or `${` interpolation."""
+    i = start
+    n = len(code)
+    while i < n:
+        c = code[i]
+        if c == "\\":
+            if i + 1 < n and code[i + 1] == "\n":
+                line_num += 1
+            i += 2
+            continue
+        if c == "\n":
+            line_num += 1
+            i += 1
+            continue
+        if c == "$" and i + 1 < n and code[i + 1] == "{":
+            return i + 2, line_num, True
+        if c == "`":
+            return i + 1, line_num, False
+        i += 1
+    return n, line_num, False
+
+
+def _check_balanced_delimiters(code: str, *, language: str = "") -> List[str]:
     """Check balanced (), [], {} ignoring C-style comments and string/char literals."""
     issues: List[str] = []
     stack: List[Tuple[str, int]] = []
+    template_expr_depths: List[int] = []
     matching = {")": "(", "]": "[", "}": "{"}
     openers = set(matching.values())
+
+    lang = (language or "").strip().lower()
+    is_js_ts = lang in _JS_TS_LANGUAGES or "javascript" in lang or "typescript" in lang
+    is_go = lang in {"go", "golang"}
 
     i = 0
     n = len(code)
@@ -1273,26 +1344,16 @@ def _check_balanced_delimiters(code: str) -> List[str]:
 
         # Double-quoted string literal
         if ch == '"':
-            i += 1
-            while i < n:
-                c = code[i]
-                if c == "\\":
-                    i += 2
-                    continue
-                if c == "\n":
-                    line_num += 1
-                    i += 1
-                    break
-                if c == '"':
-                    i += 1
-                    break
-                i += 1
+            i, line_num = _consume_quoted_string(code, i, '"', line_num)
             continue
 
-        # Single-quoted char literal (avoid consuming Rust lifetimes like 'a or C++ 1'000)
+        # Single-quoted literal: full string in JS/TS; short char literal in C/C++/CUDA/Rust/Java/Go
         if ch == "'":
+            if is_js_ts:
+                i, line_num = _consume_quoted_string(code, i, "'", line_num)
+                continue
             end_line = code.find("\n", i + 1)
-            limit = min(n, i + 10 if end_line == -1 else min(end_line, i + 10))
+            limit = min(n, i + 12 if end_line == -1 else min(end_line, i + 12))
             j = i + 1
             closed = False
             while j < limit:
@@ -1312,12 +1373,20 @@ def _check_balanced_delimiters(code: str) -> List[str]:
             i += 1
             continue
 
-        # Backtick raw/template literal (Go / JS / TS)
+        # Backtick template literal (JS/TS with ${...}) or raw string (Go)
         if ch == "`":
+            if is_js_ts:
+                i, line_num, entered = _consume_js_template(code, i + 1, line_num)
+                if entered:
+                    template_expr_depths.append(len(stack))
+                    stack.append(("{", line_num))
+                continue
             i += 1
             while i < n:
                 c = code[i]
-                if c == "\\":
+                if not is_go and c == "\\":
+                    if i + 1 < n and code[i + 1] == "\n":
+                        line_num += 1
                     i += 2
                     continue
                 if c == "\n":
@@ -1335,6 +1404,13 @@ def _check_balanced_delimiters(code: str) -> List[str]:
                 issues.append(f"Unmatched '{ch}' at line {line_num}")
             else:
                 stack.pop()
+                if is_js_ts and ch == "}" and template_expr_depths and len(stack) == template_expr_depths[-1]:
+                    template_expr_depths.pop()
+                    i, line_num, entered = _consume_js_template(code, i + 1, line_num)
+                    if entered:
+                        template_expr_depths.append(len(stack))
+                        stack.append(("{", line_num))
+                    continue
         i += 1
 
     for open_ch, open_line in stack:
@@ -1357,7 +1433,7 @@ def check_static_syntax(code: str, language: str) -> Dict[str, Any]:
             return {"ok": False, "issues": [f"Python syntax error at line {exc.lineno}: {exc.msg}"]}
 
     if lang in _BRACE_LANGUAGES or any(tok in lang for tok in ("c++", "cpp", "cuda", "rust", "typescript", "javascript")):
-        issues = _check_balanced_delimiters(code)
+        issues = _check_balanced_delimiters(code, language=lang)
         return {"ok": len(issues) == 0, "issues": issues}
 
     return {"ok": True, "issues": []}
