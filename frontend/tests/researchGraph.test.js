@@ -13,11 +13,28 @@ import {
   computeGraphSummary,
   sortHeatmapMatrix,
   normalizeCytoscapeColor,
+  createDefaultEdgeTypeVisibility,
+  extractStructuredTagGroups,
+  computeTagFilteredSubgraphIds,
+  categorizePaperRelations,
+  buildRecommendationGhostElements,
+  collectGapNodeIds,
+  pushNavHistory,
 } from '../src/researchGraphModel.js'
 import cytoscape from 'cytoscape'
 import {
   buildGraphStylesheet,
   applyNodeLayerVisibility,
+  applyEdgeLayerVisibility,
+  applySubgraphFocus,
+  clearSubgraphIsolate,
+  findAndHighlightShortestPath,
+  clearPathHighlight,
+  applyKnowledgeGapsHighlight,
+  clearKnowledgeGapsHighlight,
+  setRecommendationGhostElements,
+  toggleNodePin,
+  runGraphLayout,
   highlightSearchMatches,
 } from '../src/knowledgeGraph.js'
 
@@ -258,4 +275,262 @@ test('headless Cytoscape styleCache flushes synchronously on progressive disclos
   }
 
   assert.deepEqual(warnings, [], `Expected zero Cytoscape style warnings, got: ${warnings.join('; ')}`)
+})
+
+test('extractStructuredTagGroups and computeTagFilteredSubgraphIds isolate matching papers and direct neighbors', () => {
+  const graph = {
+    nodes: [
+      {
+        id: 'paper:p1',
+        type: 'paper',
+        doc_id: 'p1',
+        label: 'Muon Paper',
+        categories: ['Training Optimizer'],
+        paper_tags: {
+          primary_topics: [{ name: 'Training Optimizer' }],
+          domains: [{ name: 'LLM Training' }],
+          methods: [{ name: 'Matrix Orthogonalization' }],
+        },
+      },
+      {
+        id: 'paper:p2',
+        type: 'paper',
+        doc_id: 'p2',
+        label: 'Legacy Diffusion Paper',
+        categories: ['Diffusion Models'],
+      },
+      { id: 'concept:c1', type: 'concept', label: 'Orthogonalization' },
+      { id: 'concept:c2', type: 'concept', label: 'Denoising' },
+      { id: 'tag:t1', type: 'tag', label: 'Training Optimizer', role: 'primary_topic' },
+    ],
+    edges: [
+      { source: 'paper:p1', target: 'concept:c1', type: 'has_concept' },
+      { source: 'paper:p1', target: 'tag:t1', type: 'tagged_with', role: 'primary_topic' },
+      { source: 'paper:p2', target: 'concept:c2', type: 'has_concept' },
+    ],
+  }
+
+  const groups = extractStructuredTagGroups(graph.nodes)
+  assert.deepEqual(groups.primary_topic, ['Training Optimizer'])
+  assert.deepEqual(groups.domain, ['LLM Training'])
+  assert.deepEqual(groups.method, ['Matrix Orthogonalization'])
+  assert.deepEqual(groups.legacy, ['Diffusion Models'])
+
+  const sub = computeTagFilteredSubgraphIds(graph, 'primary_topic::Training Optimizer')
+  assert.ok(sub.has('paper:p1'))
+  assert.ok(sub.has('concept:c1'))
+  assert.ok(sub.has('tag:t1'))
+  assert.equal(sub.has('paper:p2'), false)
+  assert.equal(sub.has('concept:c2'), false)
+  assert.equal(computeTagFilteredSubgraphIds(graph, 'all'), null)
+})
+
+test('categorizePaperRelations distinguishes cites, citedBy, sharedTopic, concepts, and tags', () => {
+  const neighbors = [
+    { id: 'paper:p2', type: 'paper', doc_id: 'p2', label: 'Referenced Paper' },
+    { id: 'paper:p3', type: 'paper', doc_id: 'p3', label: 'Follow-up Paper' },
+    { id: 'paper:p4', type: 'paper', doc_id: 'p4', label: 'Topic Peer' },
+    { id: 'concept:c1', type: 'concept', label: 'Attention' },
+    { id: 'tag:t1', type: 'tag', label: 'Language Modeling', role: 'primary_topic' },
+  ]
+  const edges = [
+    { source: 'paper:p1', target: 'paper:p2', type: 'citation', ref_num: 12 },
+    { source: 'paper:p3', target: 'paper:p1', type: 'citation', detail: { ref_num: 4 } },
+    { source: 'paper:p1', target: 'paper:p4', type: 'category', category: 'Language Modeling' },
+    { source: 'paper:p1', target: 'concept:c1', type: 'has_concept' },
+    { source: 'paper:p1', target: 'tag:t1', type: 'tagged_with', role: 'primary_topic' },
+  ]
+  const rel = categorizePaperRelations('paper:p1', neighbors, edges)
+  assert.equal(rel.cites.length, 1)
+  assert.equal(rel.cites[0].refNum, 12)
+  assert.equal(rel.citedBy.length, 1)
+  assert.equal(rel.citedBy[0].refNum, 4)
+  assert.equal(rel.sharedTopic.length, 1)
+  assert.equal(rel.sharedTopic[0].topic, 'Language Modeling')
+  assert.equal(rel.concepts.length, 1)
+  assert.equal(rel.tags.length, 1)
+})
+
+test('buildRecommendationGhostElements, collectGapNodeIds, and pushNavHistory work cleanly', () => {
+  const graph = {
+    nodes: [
+      { id: 'paper:p1', type: 'paper', doc_id: 'p1', label: 'EEG Conformer Transformer', categories: ['EEG'], importance: 9 },
+      { id: 'paper:p2', type: 'paper', doc_id: 'p2', label: 'Muon Optimizer for LLMs', categories: ['Optimizer'], importance: 4 },
+    ],
+    edges: [],
+  }
+  const ghost = buildRecommendationGhostElements(
+    [{ title: 'EEGNet Compact CNN', reason: 'Strong baseline for EEG decoding', url: 'https://example.org/eegnet' }],
+    graph,
+  )
+  assert.equal(ghost.nodes.length, 1)
+  assert.equal(ghost.nodes[0].type, 'recommendation')
+  assert.equal(ghost.edges[0].target, 'paper:p1')
+
+  const { nodeIds, items } = collectGapNodeIds([
+    { type: 'low_question_concept', concept_id: 7, message: 'No Qs' },
+    { type: 'no_notes_paper', doc_id: 'p2', message: 'No notes' },
+  ])
+  assert.ok(nodeIds.has('concept:7'))
+  assert.ok(nodeIds.has('paper:p2'))
+  assert.equal(items.length, 2)
+
+  let nav = pushNavHistory([], -1, 'paper:p1')
+  nav = pushNavHistory(nav.history, nav.index, 'concept:7')
+  nav = pushNavHistory(nav.history, nav.index, 'concept:7')
+  assert.deepEqual(nav.history, ['paper:p1', 'concept:7'])
+  assert.equal(nav.index, 1)
+  // Branching from earlier index discards forward tail.
+  nav = pushNavHistory(nav.history, 0, 'paper:p2')
+  assert.deepEqual(nav.history, ['paper:p1', 'paper:p2'])
+  assert.equal(nav.index, 1)
+})
+
+test('headless Cytoscape supports Stage 2 edge filters, 2-hop/isolate, shortest path, gaps, ghost recs, pinning, and layouts', () => {
+  const palette = {
+    bgBase: '#ffffff',
+    bgCanvas: '#f3f6fa',
+    bgPanel: '#ffffff',
+    borderStrong: '#cbd5e1',
+    textPrimary: '#0f172a',
+    textSecondary: '#475569',
+    accent: '#2563eb',
+    success: '#15803d',
+    warning: '#d97706',
+    error: '#dc2626',
+    paper: '#2563eb',
+    concept: '#d97706',
+    note: '#5b7aa6',
+    figure: '#15803d',
+    tag: '#b86b52',
+    edgeCitation: '#64748b',
+    edgeCategory: '#64748b',
+    edgeDefault: '#94a3b8',
+  }
+
+  const warnings = []
+  const origWarn = console.warn
+  console.warn = (...args) => warnings.push(args.join(' '))
+  let cy = null
+  try {
+    cy = cytoscape({
+      headless: true,
+      styleEnabled: true,
+      elements: [
+        { data: { id: 'paper:p1', type: 'paper', doc_id: 'p1', label: 'Paper 1', shortLabel: 'Paper 1', importance: 9, isHub: true } },
+        { data: { id: 'paper:p2', type: 'paper', doc_id: 'p2', label: 'Paper 2', shortLabel: 'Paper 2', importance: 5 } },
+        { data: { id: 'paper:p3', type: 'paper', doc_id: 'p3', label: 'Isolated', shortLabel: 'Isolated', importance: 1 } },
+        { data: { id: 'concept:c1', type: 'concept', label: 'Bridge Concept', shortLabel: 'Bridge Concept', importance: 7, isHub: true } },
+        { data: { id: 'e1', source: 'paper:p1', target: 'concept:c1', type: 'has_concept' } },
+        { data: { id: 'e2', source: 'paper:p2', target: 'concept:c1', type: 'has_concept' } },
+      ],
+      style: buildGraphStylesheet(palette),
+      layout: { name: 'preset' },
+    })
+
+    // 1. 2-hop focus reaches Paper 2 from Paper 1 via Bridge Concept; isolate hides Paper 3.
+    applySubgraphFocus(cy, cy.getElementById('paper:p1'), { hops: 2, isolate: true })
+    assert.equal(cy.getElementById('paper:p2').visible(), true)
+    assert.equal(cy.getElementById('paper:p3').visible(), false)
+    clearSubgraphIsolate(cy)
+    assert.equal(cy.getElementById('paper:p3').visible(), true)
+
+    // 2. Shortest path finds Paper 1 -> Bridge Concept -> Paper 2, and reports not-found for Paper 3.
+    const foundPath = findAndHighlightShortestPath(cy, 'paper:p1', 'paper:p2')
+    assert.equal(foundPath.found, true)
+    assert.deepEqual(foundPath.nodes.map(n => n.id), ['paper:p1', 'concept:c1', 'paper:p2'])
+    assert.equal(foundPath.edges.length, 2)
+    const missingPath = findAndHighlightShortestPath(cy, 'paper:p1', 'paper:p3')
+    assert.equal(missingPath.found, false)
+    clearPathHighlight(cy)
+
+    // 3. Edge layer toggle hides has_concept edges cleanly.
+    applyEdgeLayerVisibility(cy, { ...createDefaultEdgeTypeVisibility(), has_concept: false })
+    assert.equal(cy.getElementById('e1').visible(), false)
+    applyEdgeLayerVisibility(cy, createDefaultEdgeTypeVisibility())
+    assert.equal(cy.getElementById('e1').visible(), true)
+
+    // 4. Knowledge gaps highlight & cleanup.
+    applyKnowledgeGapsHighlight(cy, new Set(['concept:c1']))
+    assert.equal(cy.getElementById('concept:c1').hasClass('kg-gap-highlight'), true)
+    clearKnowledgeGapsHighlight(cy)
+    assert.equal(cy.getElementById('concept:c1').hasClass('kg-gap-highlight'), false)
+
+    // 5. Ghost recommendation overlay adds and removes cleanly without touching real nodes.
+    setRecommendationGhostElements(cy, {
+      nodes: [{ id: 'rec:0', type: 'recommendation', label: 'Rec Paper', shortLabel: 'Rec Paper', isGhost: true }],
+      edges: [{ id: 'rec-edge:0:0', source: 'rec:0', target: 'paper:p1', type: 'recommended_for', isGhost: true }],
+    })
+    assert.equal(cy.getElementById('rec:0').length, 1)
+    setRecommendationGhostElements(cy, { nodes: [], edges: [] })
+    assert.equal(cy.getElementById('rec:0').length, 0)
+    assert.equal(cy.getElementById('paper:p1').length, 1)
+
+    // 6. Pinning locks and unlocks node position.
+    assert.equal(toggleNodePin(cy, 'paper:p1'), true)
+    assert.equal(cy.getElementById('paper:p1').locked(), true)
+    assert.equal(toggleNodePin(cy, 'paper:p1'), false)
+    assert.equal(cy.getElementById('paper:p1').locked(), false)
+
+    // 7. Lineage and concentric layouts execute without warnings.
+    runGraphLayout(cy, { name: 'lineage', animate: false })
+    runGraphLayout(cy, { name: 'concentric', animate: false, focusNodeId: 'paper:p1' })
+  } finally {
+    console.warn = origWarn
+    if (cy) cy.destroy()
+  }
+
+  assert.deepEqual(warnings, [], `Expected zero Cytoscape style warnings in Stage 2, got: ${warnings.join('; ')}`)
+})
+
+test('Citation Lineage places foundational cited papers above newer citing papers, and ghost removal clears dimming', () => {
+  const palette = {
+    bgBase: '#ffffff', bgCanvas: '#f3f6fa', bgPanel: '#ffffff', borderStrong: '#cbd5e1',
+    textPrimary: '#0f172a', textSecondary: '#475569', accent: '#2563eb', success: '#15803d',
+    warning: '#d97706', error: '#dc2626', paper: '#2563eb', concept: '#d97706', note: '#5b7aa6',
+    figure: '#15803d', tag: '#b86b52', edgeCitation: '#64748b', edgeCategory: '#64748b', edgeDefault: '#94a3b8',
+  }
+  assert.match(nodeShapeSvg('hexagon', '#2563eb', 12), /<polygon\b/)
+
+  const cy = cytoscape({
+    headless: true,
+    styleEnabled: true,
+    elements: [
+      { data: { id: 'paper:p2017', type: 'paper', doc_id: 'p2017', label: 'Transformer 2017', shortLabel: 'Transformer 2017', importance: 10 } },
+      { data: { id: 'paper:p2020', type: 'paper', doc_id: 'p2020', label: 'ViT 2020', shortLabel: 'ViT 2020', importance: 7 } },
+      { data: { id: 'paper:p2024', type: 'paper', doc_id: 'p2024', label: 'FollowUp 2024', shortLabel: 'FollowUp 2024', importance: 4 } },
+      // p2024 cites p2020, p2020 cites p2017
+      { data: { id: 'c1', source: 'paper:p2020', target: 'paper:p2017', type: 'citation' } },
+      { data: { id: 'c2', source: 'paper:p2024', target: 'paper:p2020', type: 'citation' } },
+    ],
+    style: buildGraphStylesheet(palette),
+    layout: { name: 'preset' },
+  })
+  try {
+    runGraphLayout(cy, { name: 'lineage', animate: false })
+    const y2017 = cy.getElementById('paper:p2017').position('y')
+    const y2020 = cy.getElementById('paper:p2020').position('y')
+    const y2024 = cy.getElementById('paper:p2024').position('y')
+    assert.ok(y2017 < y2020 && y2020 < y2024, `Expected foundational->follow-up y order, got ${y2017}, ${y2020}, ${y2024}`)
+
+    // Ghost removal when selected clears dimming & triggers callback.
+    setRecommendationGhostElements(cy, {
+      nodes: [{ id: 'rec:0', type: 'recommendation', label: 'Rec', shortLabel: 'Rec', isGhost: true }],
+      edges: [{ id: 'rec-edge:0:0', source: 'rec:0', target: 'paper:p2017', type: 'recommended_for', isGhost: true }],
+    })
+    cy.getElementById('rec:0').addClass('kg-selected')
+    cy.getElementById('paper:p2024').addClass('kg-dimmed')
+    let removedSelectedCb = false
+    setRecommendationGhostElements(cy, { nodes: [], edges: [] }, { onSelectedRemoved: () => { removedSelectedCb = true } })
+    assert.equal(removedSelectedCb, true)
+    assert.equal(cy.elements('.kg-dimmed').length, 0)
+
+    // Clearing search preserves active node selection dimming.
+    cy.getElementById('paper:p2017').addClass('kg-selected')
+    cy.getElementById('paper:p2024').addClass('kg-dimmed')
+    highlightSearchMatches(cy, [])
+    assert.equal(cy.getElementById('paper:p2024').hasClass('kg-dimmed'), true)
+  } finally {
+    cy.destroy()
+  }
 })

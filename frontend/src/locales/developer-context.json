@@ -7616,5 +7616,257 @@
   },
   "common:researchGraph.heatmap.sortCustomOption": {
     "description": "Hidden select option label shown when Concept Heatmap is sorted by a specific concept column."
+  },
+  "common:researchGraph.nodeType.recommendation": {
+    "description": "Node type label for temporary AI recommended paper ghost nodes."
+  },
+  "common:researchGraph.edgeType.recommended_for": {
+    "description": "Edge label linking an AI recommended candidate paper to library papers."
+  },
+  "common:researchGraph.tagGroup.primary_topic": {
+    "description": "Optgroup label for primary_topic structured tags in Research Graph filter."
+  },
+  "common:researchGraph.tagGroup.domain": {
+    "description": "Optgroup label for domain structured tags in Research Graph filter."
+  },
+  "common:researchGraph.tagGroup.method": {
+    "description": "Optgroup label for method structured tags in Research Graph filter."
+  },
+  "common:researchGraph.tagGroup.legacy": {
+    "description": "Optgroup label for legacy category tags in Research Graph filter."
+  },
+  "common:researchGraph.filter.allTags": {
+    "description": "Default option in the Research Graph structured tag filter."
+  },
+  "common:researchGraph.filter.resetAll": {
+    "description": "Button label to clear active node/edge/tag/isolate filters."
+  },
+  "common:researchGraph.layout.label": {
+    "description": "Accessible label for Research Graph layout selector."
+  },
+  "common:researchGraph.layout.fcose": {
+    "description": "Default force-directed fCoSE layout option."
+  },
+  "common:researchGraph.layout.lineage": {
+    "description": "Directed hierarchical layout emphasizing citation lineage."
+  },
+  "common:researchGraph.layout.concentric": {
+    "description": "Concentric radial layout centered on the focused node or top hub."
+  },
+  "common:researchGraph.tools.pathFinder": {
+    "description": "Toolbar toggle button to find shortest path between two graph nodes."
+  },
+  "common:researchGraph.tools.gaps": {
+    "description": "Toolbar toggle button to highlight knowledge gaps on the graph."
+  },
+  "common:researchGraph.tools.ghostRecs": {
+    "description": "Toggle button to overlay AI recommended papers as ghost nodes on the canvas."
+  },
+  "common:researchGraph.tools.exportPng": {
+    "description": "Tooltip and accessible label for exporting the graph canvas as PNG."
+  },
+  "common:researchGraph.tools.fullscreen": {
+    "description": "Tooltip and accessible label for toggling Research Graph fullscreen mode."
+  },
+  "common:researchGraph.tools.pinNode": {
+    "description": "Button label to lock a node's position during layout."
+  },
+  "common:researchGraph.tools.unpinNode": {
+    "description": "Button label to unlock a pinned node's position."
+  },
+  "common:researchGraph.tools.findPathFrom": {
+    "description": "Action button in detail panel to start path finding from the current node."
+  },
+  "common:researchGraph.hop.one": {
+    "description": "1-hop neighborhood depth toggle button."
+  },
+  "common:researchGraph.hop.two": {
+    "description": "2-hop neighborhood depth toggle button."
+  },
+  "common:researchGraph.hop.isolate": {
+    "description": "Toggle button to isolate only the current node's N-hop subgraph."
+  },
+  "common:researchGraph.hop.exitIsolate": {
+    "description": "Button label to exit isolated subgraph mode."
+  },
+  "common:researchGraph.hop.isolatedBanner": {
+    "description": "Banner text when Research Graph is in isolated subgraph mode."
+  },
+  "common:researchGraph.nav.back": {
+    "description": "Tooltip and aria-label for graph navigation back button."
+  },
+  "common:researchGraph.nav.forward": {
+    "description": "Tooltip and aria-label for graph navigation forward button."
+  },
+  "common:researchGraph.related.showMore": {
+    "description": "Expand button for truncated related nodes list."
+  },
+  "common:researchGraph.related.showLess": {
+    "description": "Collapse button for expanded related nodes list."
+  },
+  "common:researchGraph.relation.cites": {
+    "description": "Detail section title for outgoing citation paper neighbors."
+  },
+  "common:researchGraph.relation.citedBy": {
+    "description": "Detail section title for incoming citation paper neighbors."
+  },
+  "common:researchGraph.relation.sharedTopic": {
+    "description": "Detail section title for papers sharing a primary topic."
+  },
+  "common:researchGraph.relation.concepts": {
+    "description": "Detail section title for concepts linked to a paper."
+  },
+  "common:researchGraph.relation.tags": {
+    "description": "Detail section title for tag nodes linked to a paper."
+  },
+  "common:researchGraph.relation.notesAndFigures": {
+    "description": "Detail section title for notes and figures belonging to a paper."
+  },
+  "common:researchGraph.edge.title": {
+    "description": "Header title when an edge is selected in Research Graph."
+  },
+  "common:researchGraph.edge.from": {
+    "description": "Label for source node in Edge Inspector."
+  },
+  "common:researchGraph.edge.to": {
+    "description": "Label for target node in Edge Inspector."
+  },
+  "common:researchGraph.edge.evidence": {
+    "description": "Section heading for edge evidence details."
+  },
+  "common:researchGraph.edge.citationRef": {
+    "description": "Citation reference number evidence string."
+  },
+  "common:researchGraph.edge.citationGeneric": {
+    "description": "Generic citation evidence when ref number is unavailable."
+  },
+  "common:researchGraph.edge.sharedTopicDetail": {
+    "description": "Shared primary topic evidence string."
+  },
+  "common:researchGraph.edge.similarConceptDetail": {
+    "description": "Explanation text for similar_to concept edges."
+  },
+  "common:researchGraph.edge.tagDetail": {
+    "description": "Tag edge evidence string showing role and confidence."
+  },
+  "common:researchGraph.actions.aiChat": {
+    "description": "Button label to open the AI chat drawer for a paper from Research Graph."
+  },
+  "common:researchGraph.actions.comparePapers": {
+    "description": "Button label to start multi-paper compare chat from Research Graph."
+  },
+  "common:researchGraph.actions.compareTwo": {
+    "description": "Button label to compare two connected papers from Edge or Path inspector."
+  },
+  "common:researchGraph.actions.compareConnected": {
+    "description": "Action menu item to compare a paper with its connected papers."
+  },
+  "common:researchGraph.actions.openChatForQuestion": {
+    "description": "Tooltip on clickable related question rows."
+  },
+  "common:researchGraph.actions.importUrl": {
+    "description": "Button label to import a recommended paper URL into EasyPaper library."
+  },
+  "common:researchGraph.actions.importing": {
+    "description": "Loading state text while importing a recommended paper URL."
+  },
+  "common:researchGraph.actions.openExternal": {
+    "description": "Button label to open external recommendation link in a new tab."
+  },
+  "common:researchGraph.selection.count": {
+    "description": "Floating multi-select bar text showing how many papers are selected."
+  },
+  "common:researchGraph.selection.clear": {
+    "description": "Button label to clear multi-selected papers on canvas."
+  },
+  "common:researchGraph.selection.hint": {
+    "description": "Hint text in floating multi-select bar when fewer than 2 or more than 5 papers are selected."
+  },
+  "common:researchGraph.path.pickStart": {
+    "description": "Status prompt when waiting for the start node in Path Finder mode."
+  },
+  "common:researchGraph.path.pickEnd": {
+    "description": "Status prompt when waiting for the end node in Path Finder mode."
+  },
+  "common:researchGraph.path.cancel": {
+    "description": "Button label to cancel Path Finder mode."
+  },
+  "common:researchGraph.path.title": {
+    "description": "Inspector title showing the discovered shortest path between two nodes."
+  },
+  "common:researchGraph.path.notFound": {
+    "description": "Message when Dijkstra finds no visible path between two nodes."
+  },
+  "common:researchGraph.path.clear": {
+    "description": "Button label to clear highlighted path."
+  },
+  "common:researchGraph.gaps.title": {
+    "description": "Inspector heading when Knowledge Gaps overlay is active."
+  },
+  "common:researchGraph.gaps.empty": {
+    "description": "Empty state message when Knowledge Gaps API returns zero items."
+  },
+  "common:researchGraph.gaps.loading": {
+    "description": "Loading state while fetching knowledge gaps."
+  },
+  "common:researchGraph.gaps.error": {
+    "description": "Error message when knowledge gaps request fails."
+  },
+  "common:researchGraph.gaps.lowQuestionBadge": {
+    "description": "Badge label for a multi-paper concept with zero questions."
+  },
+  "common:researchGraph.gaps.noNotesBadge": {
+    "description": "Badge label for a read paper with zero notes."
+  },
+  "common:researchGraph.search.clear": {
+    "description": "Accessible label for clearing the graph search input."
+  },
+  "common:researchGraph.search.prev": {
+    "description": "Accessible label for cycling to the previous search match."
+  },
+  "common:researchGraph.search.next": {
+    "description": "Accessible label for cycling to the next search match."
+  },
+  "common:researchGraph.search.noMatches": {
+    "description": "Empty state inside Research Graph search dropdown."
+  },
+  "common:researchGraph.heatmap.openInGraph": {
+    "description": "Action button to jump from a Heatmap concept to the Research Graph node."
+  },
+  "common:researchGraph.heatmap.cellInspectorTitle": {
+    "description": "Heading for the inline cell inspector strip in Concept Heatmap."
+  },
+  "common:researchGraph.heatmap.compareSelected": {
+    "description": "Button in Concept Heatmap sidebar to compare checked papers."
+  },
+  "common:researchGraph.heatmap.selectForCompare": {
+    "description": "Accessible checkbox label for selecting a paper to compare from Concept Heatmap."
+  },
+  "common:researchGraph.actions.importSuccess": {
+    "description": "Success toast after importing a recommended paper URL from Research Graph."
+  },
+  "common:researchGraph.actions.importError": {
+    "description": "Error toast when importing a recommended paper URL fails."
+  },
+  "common:researchGraph.gaps.lowQuestionMsg": {
+    "description": "Localized gap description for a multi-paper concept with zero Q&A."
+  },
+  "common:researchGraph.gaps.noNotesMsg": {
+    "description": "Localized gap description for a read paper with zero notes."
+  },
+  "common:researchGraph.filter.tagAriaLabel": {
+    "description": "Accessible aria-label for the structured tag filter select in Research Graph."
+  },
+  "common:researchGraph.zoom.in": {
+    "description": "Accessible label and tooltip for graph zoom-in button."
+  },
+  "common:researchGraph.zoom.out": {
+    "description": "Accessible label and tooltip for graph zoom-out button."
+  },
+  "common:researchGraph.zoom.fit": {
+    "description": "Accessible label and tooltip for graph fit-to-view button."
+  },
+  "common:researchGraph.zoom.relayout": {
+    "description": "Accessible label and tooltip for graph relayout button."
   }
 }

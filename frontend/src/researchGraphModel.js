@@ -133,6 +133,10 @@ export function createDefaultNodeTypeVisibility() {
   )
 }
 
+export function createDefaultEdgeTypeVisibility() {
+  return Object.fromEntries(EDGE_TYPE_ORDER.map(type => [type, true]))
+}
+
 export function truncateNodeLabel(label, maxLen = 24) {
   const clean = String(label || '').replace(/\s+/g, ' ').trim()
   if (!clean) return ''
@@ -217,6 +221,9 @@ export function nodeShapeSvg(shape, color, size = 12) {
   }
   if (shape === 'pill') {
     return `<svg class="rg-shape-svg" width="${Math.round(s * 1.25)}" height="${s}" viewBox="0 0 18 14" aria-hidden="true"><rect x="1" y="3" width="16" height="8" rx="4" fill="${safeColor}"/></svg>`
+  }
+  if (shape === 'hexagon') {
+    return `<svg class="rg-shape-svg" width="${s}" height="${s}" viewBox="0 0 14 14" aria-hidden="true"><polygon points="7,1 12.5,4 12.5,10 7,13 1.5,10 1.5,4" fill="none" stroke="${safeColor}" stroke-width="1.6" stroke-dasharray="2.2 1.4"/></svg>`
   }
   return `<svg class="rg-shape-svg" width="${s}" height="${s}" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="${safeColor}"/></svg>`
 }
@@ -529,4 +536,312 @@ export function sortHeatmapMatrix(data, { sortMode = 'default', sortConceptId = 
   }
 
   return { concepts, papers, cells }
+}
+
+const ROLE_TO_PAPER_TAGS_FIELD = {
+  primary_topic: 'primary_topics',
+  domain: 'domains',
+  method: 'methods',
+}
+
+function readTagItemName(item) {
+  if (!item) return ''
+  if (typeof item === 'string') return item.trim()
+  if (typeof item === 'object' && typeof item.name === 'string') return item.name.trim()
+  return ''
+}
+
+/**
+ * Extract structured paper tags grouped by ontology role (`primary_topic`,
+ * `domain`, `method`) plus legacy `categories` fallback for papers without v2 tags.
+ */
+export function extractStructuredTagGroups(nodes) {
+  const groups = {
+    primary_topic: new Set(),
+    domain: new Set(),
+    method: new Set(),
+    legacy: new Set(),
+  }
+
+  for (const node of nodes || []) {
+    if (node.type === 'tag' && node.label) {
+      const role = groups[node.role] ? node.role : 'legacy'
+      groups[role].add(String(node.label).trim())
+      continue
+    }
+    if (node.type !== 'paper') continue
+    const pt = node.paper_tags
+    let hasStructured = false
+    if (pt && typeof pt === 'object') {
+      for (const [role, field] of Object.entries(ROLE_TO_PAPER_TAGS_FIELD)) {
+        for (const item of pt[field] || []) {
+          const name = readTagItemName(item)
+          if (name) {
+            groups[role].add(name)
+            hasStructured = true
+          }
+        }
+      }
+    }
+    if (!hasStructured) {
+      for (const cat of node.categories || []) {
+        const name = String(cat || '').trim()
+        if (name) groups.legacy.add(name)
+      }
+    }
+  }
+
+  const sortAlpha = set => [...set].sort((a, b) => a.localeCompare(b))
+  return {
+    primary_topic: sortAlpha(groups.primary_topic),
+    domain: sortAlpha(groups.domain),
+    method: sortAlpha(groups.method),
+    legacy: sortAlpha(groups.legacy),
+  }
+}
+
+/**
+ * Compute visible node IDs for a structured tag filter (`"role::name"` or legacy `"name"`).
+ * Keeps matching papers AND their direct 1-hop neighbors so unrelated concepts/tags/figures
+ * never float orphaned on canvas. Returns null when no tag filter is active.
+ */
+export function computeTagFilteredSubgraphIds(graphData, filterValue) {
+  if (!filterValue || filterValue === 'all') return null
+  const nodes = Array.isArray(graphData?.nodes) ? graphData.nodes : []
+  const edges = Array.isArray(graphData?.edges) ? graphData.edges : []
+
+  let role = 'legacy'
+  let name = String(filterValue)
+  if (name.includes('::')) {
+    const idx = name.indexOf('::')
+    role = name.slice(0, idx)
+    name = name.slice(idx + 2)
+  }
+
+  const matchingTagNodeIds = new Set(
+    nodes
+      .filter(n => n.type === 'tag' && n.label === name && (role === 'legacy' || n.role === role))
+      .map(n => n.id),
+  )
+
+  const matchingPaperIds = new Set()
+  for (const node of nodes) {
+    if (node.type !== 'paper') continue
+    const pt = node.paper_tags
+    if (role !== 'legacy' && pt && typeof pt === 'object') {
+      const field = ROLE_TO_PAPER_TAGS_FIELD[role]
+      const list = (field && pt[field]) || []
+      if (list.some(item => readTagItemName(item) === name)) {
+        matchingPaperIds.add(node.id)
+        continue
+      }
+    }
+    if (role === 'legacy' && (node.categories || []).includes(name)) {
+      matchingPaperIds.add(node.id)
+    }
+  }
+
+  // Also match papers directly linked to a matching Tag node.
+  if (matchingTagNodeIds.size > 0) {
+    for (const edge of edges) {
+      if (edge.type !== 'tagged_with') continue
+      if (matchingTagNodeIds.has(edge.target) && String(edge.source).startsWith('paper:')) {
+        matchingPaperIds.add(edge.source)
+      } else if (matchingTagNodeIds.has(edge.source) && String(edge.target).startsWith('paper:')) {
+        matchingPaperIds.add(edge.target)
+      }
+    }
+  }
+
+  const visibleIds = new Set(matchingPaperIds)
+  for (const edge of edges) {
+    if (matchingPaperIds.has(edge.source)) visibleIds.add(edge.target)
+    if (matchingPaperIds.has(edge.target)) visibleIds.add(edge.source)
+  }
+  return visibleIds
+}
+
+/**
+ * Group a paper node's neighbors by actual edge semantics so the detail panel
+ * distinguishes outgoing citations, incoming citations, shared primary topics,
+ * concepts, tags, notes, and figures.
+ */
+export function categorizePaperRelations(paperId, neighborNodes, connectedEdges) {
+  const nodeById = new Map((neighborNodes || []).map(n => [n.id, n]))
+  const buckets = {
+    cites: [],
+    citedBy: [],
+    sharedTopic: [],
+    concepts: [],
+    tags: [],
+    notes: [],
+    figures: [],
+  }
+  const seen = Object.fromEntries(Object.keys(buckets).map(k => [k, new Set()]))
+
+  for (const edge of connectedEdges || []) {
+    const otherId = edge.source === paperId ? edge.target : edge.target === paperId ? edge.source : null
+    if (!otherId) continue
+    const node = nodeById.get(otherId)
+    if (!node) continue
+
+    if (edge.type === 'citation') {
+      const bucketKey = edge.source === paperId ? 'cites' : 'citedBy'
+      if (seen[bucketKey].has(node.id)) continue
+      seen[bucketKey].add(node.id)
+      const refNum = edge.ref_num ?? edge.detail?.ref_num ?? null
+      buckets[bucketKey].push({ node, edge, refNum })
+    } else if (edge.type === 'category') {
+      if (seen.sharedTopic.has(node.id)) continue
+      seen.sharedTopic.add(node.id)
+      buckets.sharedTopic.push({ node, edge, topic: edge.category || '' })
+    } else if (edge.type === 'has_concept') {
+      if (seen.concepts.has(node.id)) continue
+      seen.concepts.add(node.id)
+      buckets.concepts.push({ node, edge })
+    } else if (edge.type === 'tagged_with') {
+      if (seen.tags.has(node.id)) continue
+      seen.tags.add(node.id)
+      buckets.tags.push({ node, edge, role: edge.role || node.role || '' })
+    } else if (edge.type === 'notes_on') {
+      if (seen.notes.has(node.id)) continue
+      seen.notes.add(node.id)
+      buckets.notes.push({ node, edge })
+    } else if (edge.type === 'shows_figure') {
+      if (seen.figures.has(node.id)) continue
+      seen.figures.add(node.id)
+      buckets.figures.push({ node, edge })
+    }
+  }
+
+  return buckets
+}
+
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'over', 'using',
+  'based', 'via', 'towards', 'toward', 'paper', 'papers', 'study', 'method',
+  'approach', 'model', 'models', 'learning', 'neural', 'network', 'networks',
+])
+
+function extractKeywords(text) {
+  const words = String(text || '')
+    .toLowerCase()
+    .match(/[a-z0-9가-힣]{2,}/g) || []
+  const tokens = new Set()
+  for (const w of words) {
+    if (w.length >= 3 && !STOP_WORDS.has(w)) tokens.add(w)
+  }
+  return tokens
+}
+
+/**
+ * Build temporary ghost recommendation nodes and soft edges linking each AI
+ * recommended paper to the 1-2 closest papers in the user's library.
+ */
+export function buildRecommendationGhostElements(recommendations, graphData) {
+  const recs = Array.isArray(recommendations) ? recommendations : []
+  const nodes = Array.isArray(graphData?.nodes) ? graphData.nodes : []
+  const edges = Array.isArray(graphData?.edges) ? graphData.edges : []
+  const papers = nodes.filter(n => n.type === 'paper')
+  if (recs.length === 0 || papers.length === 0) return { nodes: [], edges: [] }
+
+  const conceptLabelById = new Map(
+    nodes.filter(n => n.type === 'concept' || n.type === 'tag').map(n => [n.id, n.label || '']),
+  )
+  const paperContextTokens = new Map()
+  for (const paper of papers) {
+    const pieces = [paper.label || '', ...(paper.categories || [])]
+    for (const edge of edges) {
+      if (edge.source === paper.id && conceptLabelById.has(edge.target)) {
+        pieces.push(conceptLabelById.get(edge.target))
+      } else if (edge.target === paper.id && conceptLabelById.has(edge.source)) {
+        pieces.push(conceptLabelById.get(edge.source))
+      }
+    }
+    paperContextTokens.set(paper.id, extractKeywords(pieces.join(' ')))
+  }
+
+  const fallbackPaper = [...papers].sort(
+    (a, b) => Number(b.importance || 0) - Number(a.importance || 0),
+  )[0]
+
+  const ghostNodes = []
+  const ghostEdges = []
+
+  recs.forEach((rec, idx) => {
+    const title = String(rec?.title || '').trim()
+    if (!title) return
+    const recId = `rec:${idx}`
+    ghostNodes.push({
+      id: recId,
+      type: 'recommendation',
+      label: title,
+      shortLabel: truncateNodeLabel(title, 22),
+      reason: rec.reason || '',
+      url: rec.url || '',
+      year: rec.year ?? null,
+      venue: rec.venue || '',
+      authors: rec.authors || '',
+      isGhost: true,
+      importance: 5,
+    })
+
+    const recTokens = extractKeywords(`${title} ${rec.reason || ''}`)
+    const scored = papers
+      .map(paper => {
+        const tokens = paperContextTokens.get(paper.id) || new Set()
+        let overlap = 0
+        recTokens.forEach(tok => { if (tokens.has(tok)) overlap++ })
+        return { paper, overlap }
+      })
+      .filter(s => s.overlap > 0)
+      .sort((a, b) => b.overlap - a.overlap || Number(b.paper.importance || 0) - Number(a.paper.importance || 0))
+      .slice(0, 2)
+
+    const targets = scored.length > 0 ? scored.map(s => s.paper) : [fallbackPaper]
+    targets.forEach((targetPaper, tIdx) => {
+      ghostEdges.push({
+        id: `rec-edge:${idx}:${tIdx}`,
+        source: recId,
+        target: targetPaper.id,
+        type: 'recommended_for',
+        isGhost: true,
+      })
+    })
+  })
+
+  return { nodes: ghostNodes, edges: ghostEdges }
+}
+
+/**
+ * Map backend `/library/graph/gaps` items to concrete Cytoscape node IDs.
+ */
+export function collectGapNodeIds(gaps) {
+  const nodeIds = new Set()
+  const items = []
+  for (const gap of gaps || []) {
+    if (!gap || typeof gap !== 'object') continue
+    let nodeId = null
+    if (gap.type === 'low_question_concept' && gap.concept_id != null) {
+      nodeId = `concept:${gap.concept_id}`
+    } else if (gap.type === 'no_notes_paper' && gap.doc_id) {
+      nodeId = `paper:${gap.doc_id}`
+    }
+    if (nodeId) {
+      nodeIds.add(nodeId)
+      items.push({ ...gap, nodeId })
+    }
+  }
+  return { nodeIds, items }
+}
+
+export function pushNavHistory(history, index, nodeId, maxLen = 24) {
+  if (!nodeId) return { history, index }
+  if (index >= 0 && history[index] === nodeId) return { history, index }
+  const next = history.slice(0, index + 1)
+  next.push(nodeId)
+  if (next.length > maxLen) {
+    next.splice(0, next.length - maxLen)
+  }
+  return { history: next, index: next.length - 1 }
 }

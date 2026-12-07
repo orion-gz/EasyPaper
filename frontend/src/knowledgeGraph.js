@@ -1,6 +1,10 @@
 import cytoscape from 'cytoscape'
 import fcose from 'cytoscape-fcose'
-import { createDefaultNodeTypeVisibility, normalizeCytoscapeColor } from './researchGraphModel.js'
+import {
+  createDefaultNodeTypeVisibility,
+  createDefaultEdgeTypeVisibility,
+  normalizeCytoscapeColor,
+} from './researchGraphModel.js'
 
 cytoscape.use(fcose)
 
@@ -22,6 +26,7 @@ export function getGraphPalette(targetEl = null) {
   const accent = norm('--control-accent', '#3987e5')
   const success = norm('--success', '#199e70')
   const warning = norm('--warning', '#d97706')
+  const error = norm('--error', '#dc2626')
   const borderStrong = norm('--border-strong', isLight ? '#cbd5e1' : '#334155')
 
   return {
@@ -34,6 +39,7 @@ export function getGraphPalette(targetEl = null) {
     accent,
     success,
     warning,
+    error,
     paper: norm('--rg-node-paper', accent),
     concept: norm('--rg-node-concept', warning),
     note: norm('--rg-node-note', isLight ? '#5b7aa6' : '#6e8cb8'),
@@ -131,6 +137,33 @@ export function buildGraphStylesheet(palette) {
       },
     },
     {
+      selector: 'node[type="recommendation"]',
+      style: {
+        shape: 'hexagon',
+        'background-color': palette.bgPanel,
+        'background-opacity': 0.92,
+        width: 24,
+        height: 24,
+        'border-width': 2,
+        'border-style': 'dashed',
+        'border-color': palette.accent,
+        label: 'data(shortLabel)',
+        'font-size': 10,
+        'font-weight': 600,
+        color: palette.accent,
+        'text-valign': 'bottom',
+        'text-halign': 'center',
+        'text-margin-y': 5,
+        'text-max-width': '124px',
+        'text-wrap': 'ellipsis',
+        'text-background-color': palette.bgCanvas,
+        'text-background-opacity': 0.9,
+        'text-background-padding': '2.5px',
+        'text-background-shape': 'roundrectangle',
+        'z-index': 15,
+      },
+    },
+    {
       selector: 'edge',
       style: {
         'curve-style': 'bezier',
@@ -208,19 +241,28 @@ export function buildGraphStylesheet(palette) {
       },
     },
     {
+      selector: 'edge[type="recommended_for"]',
+      style: {
+        'line-style': 'dashed',
+        width: 1.3,
+        'line-color': palette.accent,
+        opacity: 0.65,
+      },
+    },
+    {
       selector: 'node.kg-layer-hidden, edge.kg-layer-hidden',
       style: {
         display: 'none',
       },
     },
     {
-      selector: 'node.kg-layer-hidden.kg-focus-revealed, edge.kg-layer-hidden.kg-focus-revealed, node.kg-layer-hidden.kg-search-revealed, edge.kg-layer-hidden.kg-search-revealed',
+      selector: 'node.kg-layer-hidden.kg-focus-revealed, edge.kg-layer-hidden.kg-focus-revealed, node.kg-layer-hidden.kg-search-revealed, edge.kg-layer-hidden.kg-search-revealed, node.kg-layer-hidden.kg-gap-revealed',
       style: {
         display: 'element',
       },
     },
     {
-      selector: 'node.kg-filter-hidden, edge.kg-filter-hidden',
+      selector: 'node.kg-filter-hidden, edge.kg-filter-hidden, edge.kg-edge-layer-hidden, node.kg-isolate-hidden, edge.kg-isolate-hidden',
       style: {
         display: 'none',
       },
@@ -284,6 +326,108 @@ export function buildGraphStylesheet(palette) {
       selector: 'node.kg-dimmed',
       style: {
         'text-opacity': 0.12,
+      },
+    },
+    {
+      selector: 'node.kg-gap-highlight',
+      style: {
+        'border-width': 3.5,
+        'border-style': 'dashed',
+        'border-color': palette.error,
+        'underlay-color': palette.warning,
+        'underlay-padding': 6,
+        'underlay-opacity': 0.24,
+        label: 'data(shortLabel)',
+        'font-size': 10.5,
+        'font-weight': 600,
+        color: palette.textPrimary,
+        'text-valign': 'bottom',
+        'text-halign': 'center',
+        'text-margin-y': 5,
+        'text-background-color': palette.bgPanel,
+        'text-background-opacity': 0.95,
+        'text-background-padding': '3px',
+        'text-background-shape': 'roundrectangle',
+        'z-index': 35,
+      },
+    },
+    {
+      selector: 'node.kg-pinned',
+      style: {
+        'underlay-color': palette.textPrimary,
+        'underlay-padding': 4,
+        'underlay-opacity': 0.18,
+      },
+    },
+    {
+      selector: 'node[type="paper"]:selected',
+      style: {
+        'border-width': 3,
+        'border-style': 'solid',
+        'border-color': palette.accent,
+        'underlay-color': palette.accent,
+        'underlay-padding': 4,
+        'underlay-opacity': 0.16,
+      },
+    },
+    {
+      selector: 'node.kg-multi-selected',
+      style: {
+        opacity: 1,
+        'text-opacity': 1,
+        'border-width': 3.5,
+        'border-style': 'solid',
+        'border-color': palette.accent,
+        'underlay-color': palette.accent,
+        'underlay-padding': 6,
+        'underlay-opacity': 0.24,
+        'z-index': 45,
+      },
+    },
+    {
+      selector: 'edge.kg-edge-selected',
+      style: {
+        width: 3,
+        'line-color': palette.accent,
+        'target-arrow-color': palette.accent,
+        opacity: 1,
+        'z-index': 45,
+      },
+    },
+    {
+      selector: 'node.kg-path-node',
+      style: {
+        'border-width': 3.2,
+        'border-style': 'solid',
+        'border-color': palette.accent,
+        'underlay-color': palette.accent,
+        'underlay-padding': 5,
+        'underlay-opacity': 0.2,
+        label: 'data(shortLabel)',
+        'font-size': 10.5,
+        'font-weight': 700,
+        color: palette.textPrimary,
+        'text-valign': 'bottom',
+        'text-halign': 'center',
+        'text-margin-y': 5,
+        'text-background-color': palette.bgPanel,
+        'text-background-opacity': 0.96,
+        'text-background-padding': '3px',
+        'text-background-shape': 'roundrectangle',
+        'text-border-width': 1,
+        'text-border-color': palette.accent,
+        'text-border-opacity': 0.9,
+        'z-index': 55,
+      },
+    },
+    {
+      selector: 'edge.kg-path-edge',
+      style: {
+        width: 3,
+        'line-color': palette.accent,
+        'target-arrow-color': palette.accent,
+        opacity: 1,
+        'z-index': 50,
       },
     },
     {
@@ -376,7 +520,7 @@ export function updateSemanticLabels(cy) {
   const zoom = cy.zoom()
   cy.batch(() => {
     cy.nodes().forEach(node => {
-      if (!node.visible()) {
+      if (!node.visible() || node.data('isGhost')) {
         node.removeClass('kg-label-visible')
         return
       }
@@ -395,7 +539,7 @@ export function updateSemanticLabels(cy) {
   })
 }
 
-function positionRevealedSatellites(anchorNode, hiddenChildren) {
+function positionRevealedSatellites(anchorNode, hiddenChildren, baseRadius = 56) {
   if (!anchorNode || !hiddenChildren || hiddenChildren.length === 0) return
   const center = anchorNode.position()
   const count = hiddenChildren.length
@@ -404,13 +548,25 @@ function positionRevealedSatellites(anchorNode, hiddenChildren) {
     const ring = Math.floor(idx / perRing)
     const indexInRing = idx % perRing
     const totalInRing = Math.min(perRing, count - ring * perRing)
-    const radius = 56 + ring * 26
+    const radius = baseRadius + ring * 26
     const angle = (Math.PI * 2 * indexInRing) / Math.max(1, totalInRing) - Math.PI / 2 + ring * 0.3
     child.position({
       x: center.x + radius * Math.cos(angle),
       y: center.y + radius * Math.sin(angle),
     })
   })
+}
+
+function collectVisibleHopNeighborhood(node, hops = 1) {
+  let frontier = node.collection()
+  let visited = node.collection()
+  for (let step = 0; step < Math.max(1, hops); step++) {
+    const incidentEdges = frontier.connectedEdges().filter(e => e.visible())
+    const nextNodes = incidentEdges.connectedNodes().filter(n => n.visible())
+    visited = visited.union(incidentEdges).union(nextNodes)
+    frontier = nextNodes
+  }
+  return visited
 }
 
 export function applyNodeLayerVisibility(
@@ -425,14 +581,13 @@ export function applyNodeLayerVisibility(
   cy.batch(() => {
     cy.elements().removeClass('kg-focus-revealed')
     cy.nodes().forEach(node => {
+      if (node.data('isGhost')) return
       const type = node.data('type')
       const isVisible = visibility[type] !== false
       if (isVisible) node.removeClass('kg-layer-hidden')
       else node.addClass('kg-layer-hidden')
     })
 
-    // Progressive disclosure: reveal direct hidden note/figure satellites ONLY
-    // if the focused paper itself is visible (neither layer-hidden nor filter-hidden).
     const focusPaperVisible =
       focusedPaperNode &&
       focusedPaperNode.length &&
@@ -456,15 +611,13 @@ export function applyNodeLayerVisibility(
       }
     }
 
-    // If hiding a layer hid the currently selected node, clear stale dimming/selection.
     const selected = cy.nodes('.kg-selected')
     if (selected.length && selected.every(n => n.hasClass('kg-layer-hidden') && !n.hasClass('kg-focus-revealed'))) {
-      cy.elements().removeClass('kg-dimmed kg-selected kg-neighbor-label kg-focus-revealed')
+      cy.elements().removeClass('kg-dimmed kg-selected kg-neighbor-label kg-focus-revealed kg-isolate-hidden')
       selectionCleared = true
     }
   })
 
-  // Flush styleCache synchronously so :visible and ele.visible() reflect class changes immediately.
   flushGraphStyles(cy)
 
   if (selectionCleared && typeof onSelectedHidden === 'function') {
@@ -478,34 +631,410 @@ export function applyNodeLayerVisibility(
   }
 }
 
-export function runGraphLayout(cy, { name = 'fcose', quality = 'default', animate = true, fit = true } = {}) {
+export function applyEdgeLayerVisibility(cy, visibleEdgeTypes) {
+  if (!cy || cy.destroyed()) return
+  const visibility = { ...createDefaultEdgeTypeVisibility(), ...(visibleEdgeTypes || {}) }
+  cy.batch(() => {
+    cy.edges().forEach(edge => {
+      if (edge.data('isGhost')) return
+      const type = edge.data('type')
+      if (visibility[type] !== false) edge.removeClass('kg-edge-layer-hidden')
+      else edge.addClass('kg-edge-layer-hidden')
+    })
+  })
+  flushGraphStyles(cy)
+}
+
+export function applySubgraphFocus(cy, node, { hops = 1, isolate = false } = {}) {
+  if (!cy || cy.destroyed() || !node || !node.length) return
+  flushGraphStyles(cy)
+  const neighborhood = collectVisibleHopNeighborhood(node, hops)
+
+  cy.batch(() => {
+    cy.elements().removeClass('kg-selected kg-edge-selected kg-neighbor-label kg-dimmed kg-isolate-hidden kg-path-node kg-path-edge')
+    if (isolate) {
+      cy.elements().difference(neighborhood).addClass('kg-isolate-hidden')
+    } else {
+      cy.elements().addClass('kg-dimmed')
+      neighborhood.removeClass('kg-dimmed')
+    }
+    node.addClass('kg-selected')
+    neighborhood.nodes().filter(n => n.id() !== node.id()).addClass('kg-neighbor-label')
+  })
+
+  flushGraphStyles(cy)
+  if (isolate) {
+    cy.fit(neighborhood, 54)
+  }
+  updateSemanticLabels(cy)
+}
+
+export function clearSubgraphIsolate(cy) {
+  if (!cy || cy.destroyed()) return
+  cy.batch(() => {
+    cy.elements().removeClass('kg-isolate-hidden')
+  })
+  flushGraphStyles(cy)
+  updateSemanticLabels(cy)
+}
+
+export function findAndHighlightShortestPath(cy, startId, endId) {
+  if (!cy || cy.destroyed() || !startId || !endId || startId === endId) {
+    return { found: false, nodes: [], edges: [] }
+  }
+  flushGraphStyles(cy)
+  const startNode = cy.getElementById(startId)
+  const endNode = cy.getElementById(endId)
+  if (!startNode.length || !endNode.length || !startNode.visible() || !endNode.visible()) {
+    clearPathHighlight(cy)
+    return { found: false, nodes: [], edges: [] }
+  }
+
+  const realVisible = cy.elements(':visible').filter(ele => !ele.data('isGhost'))
+  const dijkstra = realVisible.dijkstra(startNode, () => 1, false)
+  const dist = dijkstra.distanceTo(endNode)
+  if (!Number.isFinite(dist) || dist === Infinity) {
+    clearPathHighlight(cy)
+    return { found: false, nodes: [], edges: [] }
+  }
+
+  const path = dijkstra.pathTo(endNode)
+  const orderedNodes = []
+  const orderedEdges = []
+  path.forEach(ele => {
+    if (ele.isNode()) orderedNodes.push(ele.data())
+    else if (ele.isEdge()) orderedEdges.push(ele.data())
+  })
+
+  cy.batch(() => {
+    cy.elements().removeClass('kg-selected kg-edge-selected kg-neighbor-label kg-path-node kg-path-edge').addClass('kg-dimmed')
+    path.removeClass('kg-dimmed')
+    path.nodes().addClass('kg-path-node')
+    path.edges().addClass('kg-path-edge')
+  })
+  flushGraphStyles(cy)
+  cy.fit(path, 68)
+  return { found: true, nodes: orderedNodes, edges: orderedEdges }
+}
+
+export function clearPathHighlight(cy) {
+  if (!cy || cy.destroyed()) return
+  cy.batch(() => {
+    cy.elements().removeClass('kg-path-node kg-path-edge kg-dimmed kg-selected kg-edge-selected kg-neighbor-label')
+  })
+  flushGraphStyles(cy)
+  updateSemanticLabels(cy)
+}
+
+export function applyKnowledgeGapsHighlight(cy, gapNodeIds) {
+  if (!cy || cy.destroyed()) return
+  const idSet = gapNodeIds instanceof Set ? gapNodeIds : new Set(gapNodeIds || [])
+  cy.batch(() => {
+    cy.elements().removeClass('kg-gap-highlight kg-gap-revealed')
+    if (idSet.size === 0) return
+    idSet.forEach(id => {
+      const node = cy.getElementById(id)
+      if (!node || !node.length) return
+      if (node.hasClass('kg-layer-hidden')) node.addClass('kg-gap-revealed')
+      node.addClass('kg-gap-highlight')
+    })
+  })
+  flushGraphStyles(cy)
+  const highlighted = cy.nodes('.kg-gap-highlight:visible')
+  if (highlighted.length > 0) {
+    cy.fit(highlighted, 68)
+  }
+}
+
+export function clearKnowledgeGapsHighlight(cy) {
+  if (!cy || cy.destroyed()) return
+  cy.batch(() => {
+    cy.elements().removeClass('kg-gap-highlight kg-gap-revealed')
+  })
+  flushGraphStyles(cy)
+  updateSemanticLabels(cy)
+}
+
+export function repositionGhostNodes(cy) {
+  if (!cy || cy.destroyed()) return
+  const ghostNodes = cy.nodes('[?isGhost]')
+  if (ghostNodes.length === 0) return
+  const byAnchor = new Map()
+  ghostNodes.forEach(node => {
+    const firstTarget = node.connectedEdges().connectedNodes().filter(n => !n.data('isGhost')).first()
+    if (firstTarget && firstTarget.length) {
+      const list = byAnchor.get(firstTarget.id()) || { anchor: firstTarget, nodes: [] }
+      list.nodes.push(node)
+      byAnchor.set(firstTarget.id(), list)
+    }
+  })
+  byAnchor.forEach(({ anchor, nodes }) => {
+    positionRevealedSatellites(anchor, nodes, 88)
+  })
+}
+
+export function setRecommendationGhostElements(cy, ghostData, { onSelectedRemoved = null } = {}) {
+  if (!cy || cy.destroyed()) return
+  const removedSelected = cy.nodes('[?isGhost].kg-selected').length > 0
+  cy.batch(() => {
+    cy.elements('[?isGhost]').remove()
+    if (removedSelected) {
+      cy.elements().removeClass('kg-dimmed kg-selected kg-edge-selected kg-neighbor-label kg-isolate-hidden')
+    }
+  })
+  const ghostNodes = Array.isArray(ghostData?.nodes) ? ghostData.nodes : []
+  const ghostEdges = Array.isArray(ghostData?.edges) ? ghostData.edges : []
+  if (ghostNodes.length === 0) {
+    flushGraphStyles(cy)
+    updateSemanticLabels(cy)
+    if (removedSelected && typeof onSelectedRemoved === 'function') onSelectedRemoved()
+    return
+  }
+
+  cy.add([
+    ...ghostNodes.map(n => ({ data: n })),
+    ...ghostEdges.map(e => ({ data: e })),
+  ])
+
+  repositionGhostNodes(cy)
+  flushGraphStyles(cy)
+  cy.fit(cy.elements(':visible'), 48)
+}
+
+export function toggleNodePin(cy, nodeId) {
+  if (!cy || cy.destroyed() || !nodeId) return false
+  const node = cy.getElementById(nodeId)
+  if (!node || !node.length) return false
+  if (node.locked()) {
+    node.unlock()
+    node.removeClass('kg-pinned')
+    return false
+  }
+  node.lock()
+  node.addClass('kg-pinned')
+  return true
+}
+
+export function exportGraphPng(cy, container = null) {
+  if (!cy || cy.destroyed()) return null
+  const palette = getGraphPalette(container || document.body)
+  return cy.png({ full: true, scale: 2, bg: palette.bgCanvas })
+}
+
+export function runGraphLayout(
+  cy,
+  { name = 'fcose', quality = 'default', animate = true, fit = true, focusNodeId = null } = {},
+) {
   if (!cy || cy.destroyed()) return null
   flushGraphStyles(cy)
-  const visibleElements = cy.elements(':visible')
+  const visibleElements = cy.elements(':visible').filter(ele => !ele.data('isGhost'))
   const target = visibleElements.length > 0 ? visibleElements : cy.elements()
   if (target.length === 0) return null
 
-  const opts =
-    name === 'fcose'
-      ? {
-          name: 'fcose',
-          quality,
-          animate,
-          animationDuration: animate ? 420 : 0,
-          fit,
-          padding: 44,
-          nodeRepulsion: () => 5600,
-          idealEdgeLength: edge => {
-            const type = edge.data('type')
-            if (type === 'citation' || type === 'category') return 95
-            if (type === 'shows_figure' || type === 'notes_on') return 58
-            return 76
-          },
+  let opts
+  if (name === 'lineage') {
+    // Citation edges are directed `citing_paper (newer) -> cited_paper (older)`.
+    // Place foundational (older/cited) papers at the top (level 0) and follow-up
+    // citing papers below (선행 → 후속), anchoring non-paper nodes around their papers.
+    const visibleNodes = target.nodes()
+    const visiblePapers = visibleNodes.filter('[type="paper"]')
+    const citationEdges = target.edges('[type="citation"]')
+
+    const citedBy = new Map() // foundational paperId -> Set<citing paperId>
+    const citesCount = new Map() // paperId -> number of visible papers it cites
+    visiblePapers.forEach(p => {
+      citedBy.set(p.id(), new Set())
+      citesCount.set(p.id(), 0)
+    })
+    citationEdges.forEach(e => {
+      const citingId = e.source().id()
+      const citedId = e.target().id()
+      if (citedBy.has(citedId) && citesCount.has(citingId) && citingId !== citedId) {
+        citedBy.get(citedId).add(citingId)
+        citesCount.set(citingId, (citesCount.get(citingId) || 0) + 1)
+      }
+    })
+
+    const citedPaperIds = new Set()
+    citationEdges.forEach(e => {
+      citedPaperIds.add(e.source().id())
+      citedPaperIds.add(e.target().id())
+    })
+
+    const levels = new Map()
+    const roots = [...citedPaperIds].filter(id => (citesCount.get(id) || 0) === 0)
+    const seedRoots = roots.length > 0 ? roots : [...citedPaperIds].sort((a, b) => (citesCount.get(a) || 0) - (citesCount.get(b) || 0)).slice(0, 1)
+
+    const queue = []
+    seedRoots.forEach(id => {
+      levels.set(id, 0)
+      queue.push(id)
+    })
+    while (queue.length > 0) {
+      const curId = queue.shift()
+      const curLvl = levels.get(curId) || 0
+      const followUps = citedBy.get(curId) || new Set()
+      followUps.forEach(nextId => {
+        const nextLvl = curLvl + 1
+        if (!levels.has(nextId) || (nextLvl > levels.get(nextId) && nextLvl <= visiblePapers.length)) {
+          levels.set(nextId, nextLvl)
+          queue.push(nextId)
         }
-      : { name, animate, fit, padding: 44 }
+      })
+    }
+
+    const maxCitedLevel = levels.size > 0 ? Math.max(...levels.values()) : -1
+    const unlinkedLevel = maxCitedLevel + 1
+    visiblePapers.forEach(p => {
+      if (!levels.has(p.id())) levels.set(p.id(), unlinkedLevel)
+    })
+
+    const rowsByLevel = new Map()
+    visiblePapers.forEach(p => {
+      const lvl = levels.get(p.id()) ?? unlinkedLevel
+      if (!rowsByLevel.has(lvl)) rowsByLevel.set(lvl, [])
+      rowsByLevel.get(lvl).push(p)
+    })
+
+    const positions = {}
+    const rowSpacing = 155
+    const colSpacing = 165
+    ;[...rowsByLevel.keys()].sort((a, b) => a - b).forEach(lvl => {
+      const row = rowsByLevel.get(lvl)
+      row.sort((a, b) => Number(b.data('importance') || 0) - Number(a.data('importance') || 0))
+      const startX = -((row.length - 1) * colSpacing) / 2
+      row.forEach((paper, idx) => {
+        positions[paper.id()] = paper.locked()
+          ? { ...paper.position() }
+          : { x: startX + idx * colSpacing, y: lvl * rowSpacing }
+      })
+    })
+
+    const otherNodes = visibleNodes.filter('[type!="paper"]')
+    const satellitesByPaper = new Map()
+    const detachedOthers = []
+    otherNodes.forEach(n => {
+      if (n.locked()) {
+        positions[n.id()] = { ...n.position() }
+        return
+      }
+      const linkedPapers = n.connectedEdges().connectedNodes().filter(p => p.data('type') === 'paper' && positions[p.id()])
+      if (linkedPapers.length === 1) {
+        const pid = linkedPapers[0].id()
+        if (!satellitesByPaper.has(pid)) satellitesByPaper.set(pid, [])
+        satellitesByPaper.get(pid).push(n)
+      } else if (linkedPapers.length > 1) {
+        let sx = 0
+        let sy = 0
+        linkedPapers.forEach(p => {
+          sx += positions[p.id()].x
+          sy += positions[p.id()].y
+        })
+        positions[n.id()] = {
+          x: sx / linkedPapers.length + ((n.id().length % 5) - 2) * 14,
+          y: sy / linkedPapers.length + 44,
+        }
+      } else {
+        detachedOthers.push(n)
+      }
+    })
+
+    satellitesByPaper.forEach((sats, pid) => {
+      const anchor = positions[pid]
+      sats.forEach((sat, idx) => {
+        const spread = Math.min(Math.PI * 1.4, sats.length * 0.48)
+        const angle = sats.length === 1 ? Math.PI / 2 : (Math.PI / 2 - spread / 2) + (spread * idx) / (sats.length - 1)
+        const radius = 58 + Math.floor(idx / 6) * 24
+        positions[sat.id()] = {
+          x: anchor.x + radius * Math.cos(angle),
+          y: anchor.y + radius * Math.sin(angle),
+        }
+      })
+    })
+
+    detachedOthers.forEach((n, idx) => {
+      positions[n.id()] = {
+        x: (idx - (detachedOthers.length - 1) / 2) * 90,
+        y: (unlinkedLevel + 1) * rowSpacing,
+      }
+    })
+
+    opts = {
+      name: 'preset',
+      positions: node => positions[node.id()] || node.position(),
+      animate,
+      animationDuration: animate ? 380 : 0,
+      fit,
+      padding: 48,
+    }
+  } else if (name === 'concentric') {
+    let centerNode = focusNodeId ? target.nodes().getElementById(focusNodeId) : null
+    if (!centerNode || !centerNode.length) {
+      let best = null
+      target.nodes().forEach(n => {
+        if (!best || Number(n.data('importance') || 0) > Number(best.data('importance') || 0)) {
+          best = n
+        }
+      })
+      centerNode = best
+    }
+    const distanceMap = new Map()
+    if (centerNode && centerNode.length) {
+      distanceMap.set(centerNode.id(), 0)
+      const queue = [centerNode]
+      while (queue.length > 0) {
+        const current = queue.shift()
+        const d = distanceMap.get(current.id())
+        if (d >= 3) continue
+        current.neighborhood('node').forEach(nb => {
+          if (!distanceMap.has(nb.id())) {
+            distanceMap.set(nb.id(), d + 1)
+            queue.push(nb)
+          }
+        })
+      }
+    }
+    opts = {
+      name: 'concentric',
+      animate,
+      animationDuration: animate ? 380 : 0,
+      fit,
+      padding: 48,
+      minNodeSpacing: 34,
+      concentric: node => {
+        const d = distanceMap.get(node.id())
+        if (d === 0) return 100
+        if (d === 1) return 70
+        if (d === 2) return 40
+        if (d === 3) return 20
+        return 5 + Number(node.data('importance') || 0)
+      },
+      levelWidth: () => 15,
+    }
+  } else {
+    opts = {
+      name: 'fcose',
+      quality,
+      animate,
+      animationDuration: animate ? 420 : 0,
+      fit,
+      padding: 44,
+      nodeRepulsion: () => 5600,
+      idealEdgeLength: edge => {
+        const type = edge.data('type')
+        if (type === 'citation' || type === 'category') return 95
+        if (type === 'shows_figure' || type === 'notes_on') return 58
+        return 76
+      },
+    }
+  }
 
   const layout = target.layout(opts)
-  layout.one('layoutstop', () => updateSemanticLabels(cy))
+  layout.one('layoutstop', () => {
+    repositionGhostNodes(cy)
+    updateSemanticLabels(cy)
+    cy.emit('rg:zoomchange')
+  })
   layout.run()
   return layout
 }
@@ -522,9 +1051,17 @@ export function renderKnowledgeGraph(
   graphData,
   {
     onNodeClick,
+    onEdgeClick,
     onCanvasClear,
     onThemeChange,
+    onZoomChange,
+    onMultiSelectionChange,
+    isPathFinderActive,
+    onPathNodePick,
     visibleNodeTypes = createDefaultNodeTypeVisibility(),
+    visibleEdgeTypes = createDefaultEdgeTypeVisibility(),
+    initialHops = 1,
+    initialLayout = 'fcose',
   } = {},
 ) {
   const palette = getGraphPalette(container || document.body)
@@ -540,28 +1077,68 @@ export function renderKnowledgeGraph(
     ],
     style: buildGraphStylesheet(palette),
     layout: { name: 'preset' },
+    boxSelectionEnabled: true,
     minZoom: 0.25,
     maxZoom: 3.5,
     wheelSensitivity: 0.28,
   })
 
-  let currentVisibility = { ...createDefaultNodeTypeVisibility(), ...visibleNodeTypes }
+  let currentNodeVisibility = { ...createDefaultNodeTypeVisibility(), ...visibleNodeTypes }
+  let currentEdgeVisibility = { ...createDefaultEdgeTypeVisibility(), ...visibleEdgeTypes }
   let activeFocusedPaper = null
+  let currentHops = initialHops
+  let isIsolated = false
 
-  applyNodeLayerVisibility(cy, currentVisibility, { relayout: false })
-  runGraphLayout(cy, { quality: 'default', animate: true, fit: true })
+  applyNodeLayerVisibility(cy, currentNodeVisibility, { relayout: false })
+  applyEdgeLayerVisibility(cy, currentEdgeVisibility)
+  runGraphLayout(cy, { name: initialLayout || 'fcose', quality: 'default', animate: true, fit: true })
 
   let zoomRaf = null
+  const notifyZoom = () => {
+    if (cy.destroyed()) return
+    onZoomChange && onZoomChange(Math.round(cy.zoom() * 100))
+  }
   cy.on('zoom', () => {
     if (zoomRaf != null) return
     zoomRaf = requestAnimationFrame(() => {
       zoomRaf = null
       updateSemanticLabels(cy)
+      notifyZoom()
     })
   })
+  cy.on('rg:zoomchange', notifyZoom)
+
+  let multiSelectScheduled = false
+  const syncMultiSelection = () => {
+    if (multiSelectScheduled) return
+    multiSelectScheduled = true
+    queueMicrotask(() => {
+      multiSelectScheduled = false
+      if (cy.destroyed()) return
+      const selectedPapers = cy.nodes('node[type="paper"]:selected')
+      cy.batch(() => {
+        cy.nodes('.kg-multi-selected').removeClass('kg-multi-selected')
+        if (selectedPapers.length >= 2) {
+          selectedPapers.addClass('kg-multi-selected')
+        }
+      })
+      onMultiSelectionChange && onMultiSelectionChange(
+        selectedPapers.length >= 2 ? selectedPapers.map(n => n.data()) : [],
+      )
+    })
+  }
+  cy.on('select unselect', 'node', syncMultiSelection)
 
   cy.on('tap', 'node', evt => {
     const node = evt.target
+    // Let Shift+click manage multi-paper selection without hijacking focus/dimming.
+    if (evt.originalEvent?.shiftKey) return
+
+    if (typeof isPathFinderActive === 'function' && isPathFinderActive()) {
+      onPathNodePick && onPathNodePick(node.data())
+      return
+    }
+
     const type = node.data('type')
     if (type === 'paper') {
       activeFocusedPaper = node
@@ -571,28 +1148,39 @@ export function renderKnowledgeGraph(
     } else {
       activeFocusedPaper = null
     }
-    applyNodeLayerVisibility(cy, currentVisibility, { focusedPaperNode: activeFocusedPaper, relayout: false })
+    applyNodeLayerVisibility(cy, currentNodeVisibility, { focusedPaperNode: activeFocusedPaper, relayout: false })
+    applySubgraphFocus(cy, node, { hops: currentHops, isolate: isIsolated })
 
-    const neighborhood = node.closedNeighborhood().filter(ele => ele.visible())
-    cy.batch(() => {
-      cy.elements().removeClass('kg-selected kg-neighbor-label').addClass('kg-dimmed')
-      neighborhood.removeClass('kg-dimmed')
-      node.addClass('kg-selected')
-      neighborhood.nodes().filter(n => n.id() !== node.id()).addClass('kg-neighbor-label')
-    })
-
+    const connectedEdges = node.connectedEdges().map(e => e.data())
     const neighborNodes = node
       .closedNeighborhood('node')
       .filter(n => n.id() !== node.id())
       .map(n => n.data())
-    onNodeClick && onNodeClick(node.data(), neighborNodes)
+    onNodeClick && onNodeClick(node.data(), neighborNodes, connectedEdges)
+  })
+
+  cy.on('tap', 'edge', evt => {
+    if (typeof isPathFinderActive === 'function' && isPathFinderActive()) return
+    const edge = evt.target
+    const endpoints = edge.connectedNodes()
+    cy.batch(() => {
+      cy.elements().removeClass('kg-selected kg-edge-selected kg-neighbor-label kg-path-node kg-path-edge').addClass('kg-dimmed')
+      edge.removeClass('kg-dimmed').addClass('kg-edge-selected')
+      endpoints.removeClass('kg-dimmed').addClass('kg-neighbor-label')
+    })
+    onEdgeClick && onEdgeClick(edge.data(), edge.source().data(), edge.target().data())
   })
 
   cy.on('tap', evt => {
     if (evt.target === cy) {
       activeFocusedPaper = null
-      applyNodeLayerVisibility(cy, currentVisibility, { focusedPaperNode: null, relayout: false })
-      cy.elements().removeClass('kg-dimmed kg-selected kg-neighbor-label')
+      isIsolated = false
+      applyNodeLayerVisibility(cy, currentNodeVisibility, { focusedPaperNode: null, relayout: false })
+      cy.batch(() => {
+        cy.elements().removeClass('kg-dimmed kg-selected kg-edge-selected kg-neighbor-label kg-isolate-hidden kg-path-node kg-path-edge kg-search-match kg-search-revealed')
+      })
+      flushGraphStyles(cy)
+      updateSemanticLabels(cy)
       onCanvasClear && onCanvasClear()
     }
   })
@@ -605,7 +1193,6 @@ export function renderKnowledgeGraph(
     evt.target.removeClass('kg-hover')
   })
 
-  // Keep Cytoscape palette synchronized only when resolved theme colors actually change.
   let themeObserver = null
   if (typeof MutationObserver !== 'undefined' && document.body) {
     themeObserver = new MutationObserver(() => {
@@ -635,15 +1222,43 @@ export function renderKnowledgeGraph(
   })
 
   cy._rgSetNodeLayerVisibility = (nextVisibility, { relayout = false } = {}) => {
-    currentVisibility = { ...createDefaultNodeTypeVisibility(), ...nextVisibility }
-    applyNodeLayerVisibility(cy, currentVisibility, {
+    currentNodeVisibility = { ...createDefaultNodeTypeVisibility(), ...nextVisibility }
+    applyNodeLayerVisibility(cy, currentNodeVisibility, {
       focusedPaperNode: activeFocusedPaper,
       relayout,
       onSelectedHidden: () => {
         activeFocusedPaper = null
+        isIsolated = false
         onCanvasClear && onCanvasClear()
       },
     })
+  }
+
+  cy._rgSetEdgeLayerVisibility = (nextVisibility) => {
+    currentEdgeVisibility = { ...createDefaultEdgeTypeVisibility(), ...nextVisibility }
+    applyEdgeLayerVisibility(cy, currentEdgeVisibility)
+    const selectedEdge = cy.edges('.kg-edge-selected')
+    if (selectedEdge.length && selectedEdge.every(e => e.hasClass('kg-edge-layer-hidden'))) {
+      cy.elements().removeClass('kg-dimmed kg-edge-selected kg-neighbor-label')
+      flushGraphStyles(cy)
+      onCanvasClear && onCanvasClear()
+      return
+    }
+    const selectedNode = cy.nodes('.kg-selected').first()
+    if (selectedNode && selectedNode.length) {
+      applySubgraphFocus(cy, selectedNode, { hops: currentHops, isolate: isIsolated })
+    }
+  }
+
+  cy._rgSetFocusOptions = ({ hops, isolate } = {}) => {
+    if (hops != null) currentHops = hops
+    if (isolate != null) isIsolated = Boolean(isolate)
+    const selected = cy.nodes('.kg-selected').first()
+    if (selected && selected.length) {
+      applySubgraphFocus(cy, selected, { hops: currentHops, isolate: isIsolated })
+    } else if (!isIsolated) {
+      clearSubgraphIsolate(cy)
+    }
   }
 
   cy._rgGetActiveFocusedPaper = () => activeFocusedPaper
@@ -653,8 +1268,12 @@ export function renderKnowledgeGraph(
 
 export function highlightSearchMatches(cy, nodeIds) {
   if (!cy || cy.destroyed()) return
+  const hasActiveFocus = cy.elements('.kg-selected, .kg-edge-selected, .kg-path-node').length > 0
   cy.batch(() => {
-    cy.elements().removeClass('kg-dimmed kg-search-match kg-search-revealed')
+    cy.elements().removeClass('kg-search-match kg-search-revealed')
+    if (!hasActiveFocus || (nodeIds && nodeIds.length > 0)) {
+      cy.elements().removeClass('kg-dimmed')
+    }
   })
   if (!nodeIds || nodeIds.length === 0) {
     flushGraphStyles(cy)
@@ -672,7 +1291,6 @@ export function highlightSearchMatches(cy, nodeIds) {
     return
   }
 
-  // Reveal hidden matches via dedicated class so clearing search cleans them up cleanly.
   cy.batch(() => {
     const hiddenMatches = matched.filter('.kg-layer-hidden')
     const byPaper = new Map()
