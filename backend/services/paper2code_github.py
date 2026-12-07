@@ -1029,8 +1029,13 @@ async def discover_official_repo(
             async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT, follow_redirects=True) as client:
                 hf_resp = await client.get(hf_url, headers=_unauth_headers())
             if getattr(hf_resp, "status_code", 0) == 200:
-                hf_data = hf_resp.json() or {}
-                raw_hf_repo = hf_data.get("githubRepo") or (hf_data.get("paper") or {}).get("githubRepo")
+                hf_data = hf_resp.json()
+                raw_hf_repo = None
+                if isinstance(hf_data, dict):
+                    paper_obj = hf_data.get("paper")
+                    raw_hf_repo = hf_data.get("githubRepo") or (
+                        paper_obj.get("githubRepo") if isinstance(paper_obj, dict) else None
+                    )
                 sanitized_hf = _hf_repo_to_sanitized(raw_hf_repo)
                 if sanitized_hf:
                     owner, repo, _ = sanitized_hf

@@ -917,3 +917,163 @@ async def test_prestart_cancellation_and_stale_task_event_isolation(tmp_path, mo
     assert proj_race["overview_summary"] == "T2 ok"
     assert t1["id"] not in paper2code._running
     assert t2["id"] not in paper2code._running
+
+
+@pytest.mark.asyncio
+async def test_regeneration_and_full_example_clear_stale_state_and_comments(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "stale_clear.db"))
+    db.init_db()
+    _seed_user_and_doc(tmp_path, "doc_regen", filename="paper.pdf")
+    doc = db.db_get_document("doc_regen")
+    pages = [{"page_num": 1, "text": "Method\nAlgorithm 1"}]
+
+    # Seed existing project with old full example + full_example comments
+    db.db_upsert_paper2code_project(
+        "doc_regen",
+        status="ready",
+        full_example_code="old_full_example()",
+        full_example_user_code="user_edited_full_example()",
+        full_example_verification={"status": "verified", "summary": "Old summary", "notes": []},
+        full_example_language="python",
+    )
+    old_concepts = db.db_replace_paper2code_concepts(
+        "doc_regen",
+        [{"title": "Old Concept", "original_code": "old = 1"}],
+    )
+    db.db_create_paper2code_comment("doc_regen", "concept", old_concepts[0]["id"], 1, 1, "old concept cmt")
+    db.db_create_paper2code_comment("doc_regen", "full_example", None, 1, 1, "stale full_example cmt")
+
+    async def fake_regen_json(sys_p, user_p, **kw):
+        label = kw.get("usage_label")
+        if label == "paper2code_generate":
+            return {
+                "overview_summary": "New overview",
+                "language": "python",
+                "framework": "",
+                "concepts": [{"title": "New Concept", "summary": "fresh", "code": "x = 10\ny = 20", "key_lines": [1]}],
+            }
+        if label == "paper2code_verify":
+            return {"summary": "Verified new", "concepts": [{"index": 0, "status": "verified", "notes": []}]}
+        if label == "paper2code_full_example":
+            return {"language": "python", "code": "def run():\n    return 20\n"}
+        if label == "paper2code_verify_full_example":
+            return {"status": "verified", "summary": "Runnable OK", "notes": []}
+        return {}
+
+    monkeypatch.setattr("services.paper2code.complete_json_with_override", fake_regen_json)
+
+    # 1. Full project regeneration resets all full_example_* fields & clears full_example comments
+    gen_task = paper2code.start_generation_task(
+        "doc_regen", doc, pages, str(tmp_path / "paper.pdf"),
+        provider="openai", model="gpt-6.2-astra", effort="low",
+        language="python", framework="", repo_url_override=None, force_ai_only=True,
+    )
+    await asyncio.gather(paper2code._running[gen_task["id"]], return_exceptions=True)
+
+    proj_after_regen = db.db_get_paper2code_project("doc_regen")
+    assert proj_after_regen["status"] == "ready"
+    assert proj_after_regen["full_example_code"] is None
+    assert proj_after_regen["full_example_user_code"] is None
+    assert proj_after_regen["full_example_verification"] is None
+    assert proj_after_regen["full_example_language"] is None
+    assert db.db_list_paper2code_comments("doc_regen") == []
+
+    # 2. Add a concept comment and a full_example comment after first full-example, then regenerate full-example
+    new_concepts = db.db_list_paper2code_concepts("doc_regen")
+    db.db_create_paper2code_comment("doc_regen", "concept", new_concepts[0]["id"], 1, 1, "keep concept comment")
+    db.db_upsert_paper2code_project("doc_regen", full_example_code="v1()")
+    db.db_create_paper2code_comment("doc_regen", "full_example", None, 1, 1, "overwrite me")
+
+    fe_task = paper2code.start_full_example_task(
+        "doc_regen", doc, pages,
+        provider="openai", model="gpt-6.2-astra", effort="low", include_user_edits=False,
+    )
+    await asyncio.gather(paper2code._running[fe_task["id"]], return_exceptions=True)
+
+    comments_after_fe = db.db_list_paper2code_comments("doc_regen")
+    assert [c["target_type"] for c in comments_after_fe] == ["concept"]
+    assert db.db_get_paper2code_project("doc_regen")["full_example_code"] == "def run():\n    return 20\n"
+
+
+@pytest.mark.asyncio
+async def test_worker_failures_preserve_classified_error_codes_and_lab_eligibility_binds_owner(tmp_path, monkeypatch):
+    import httpx
+    from services import lab_context
+
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "err_cls.db"))
+    db.init_db()
+    _seed_user_and_doc(tmp_path, "doc_err", username="alice", filename="paper.pdf")
+    doc = db.db_get_document("doc_err")
+    pages = [{"page_num": 1, "text": "Algorithm 1: x = x + 1"}]
+
+    # 1. Timeout error classifies to "timeout" across generation, full_example, and eligibility
+    async def fail_timeout(*a, **kw):
+        raise httpx.ReadTimeout("read timed out")
+
+    monkeypatch.setattr("services.paper2code.complete_json_with_override", fail_timeout)
+    t_gen = paper2code.start_generation_task(
+        "doc_err", doc, pages, str(tmp_path / "paper.pdf"),
+        provider="openai", model="gpt-6.2-astra", effort="low",
+        language="python", framework="", repo_url_override=None, force_ai_only=True,
+    )
+    gen_worker = paper2code._running[t_gen["id"]]
+    events_gen = [ev async for ev in paper2code.subscribe_events("doc_err")]
+    await asyncio.gather(gen_worker, return_exceptions=True)
+    assert document_tasks.get_task(t_gen["id"])["last_error_code"] == "timeout"
+    assert events_gen[-1]["type"] == "failed"
+    assert events_gen[-1]["error_code"] == "timeout"
+    assert db.db_get_paper2code_project("doc_err")["error"] == "timeout"
+
+    # Seed concepts so full_example can run, then fail with HTTP 429 -> rate_limited
+    db.db_replace_paper2code_concepts("doc_err", [{"title": "C1", "original_code": "x = 1"}])
+    db.db_upsert_paper2code_project("doc_err", status="ready", error=None)
+
+    class Http429Error(RuntimeError):
+        status_code = 429
+
+    async def fail_429(*a, **kw):
+        raise Http429Error("too many requests")
+
+    monkeypatch.setattr("services.paper2code.complete_json_with_override", fail_429)
+    t_fe = paper2code.start_full_example_task(
+        "doc_err", doc, pages,
+        provider="openai", model="gpt-6.2-astra", effort="low", include_user_edits=False,
+    )
+    fe_worker = paper2code._running[t_fe["id"]]
+    events_fe = [ev async for ev in paper2code.subscribe_events("doc_err")]
+    await asyncio.gather(fe_worker, return_exceptions=True)
+    assert document_tasks.get_task(t_fe["id"])["last_error_code"] == "rate_limited"
+    assert events_fe[-1]["error_code"] == "rate_limited"
+    assert db.db_get_paper2code_project("doc_err")["error"] == "rate_limited"
+
+    # 2. Background start_eligibility_task binds lab_context.identity from document["username"] when unset
+    monkeypatch.setattr("services.lab.settings", lambda: {"enabled": True})
+    seen_identities = []
+
+    def fake_selection():
+        ident = lab_context.identity.get()
+        if not ident:
+            raise RuntimeError("Lab inference requires an explicit user identity.")
+        seen_identities.append(ident)
+        return {"id": "srv1", "provider": "openai", "model": "lab-model"}
+
+    monkeypatch.setattr("services.lab.selection", fake_selection)
+
+    async def ok_elig(*a, **kw):
+        seen_identities.append(("worker", lab_context.identity.get()))
+        return {
+            "eligible": True, "domain_category": "cs_sw",
+            "reason": "OK", "suggested_language": "python", "suggested_framework": "",
+        }
+
+    monkeypatch.setattr("services.paper2code.complete_json_with_override", ok_elig)
+    unset_tok = lab_context.identity.set(None)
+    try:
+        elig_task = paper2code.start_eligibility_task("doc_err", doc, pages, str(tmp_path / "paper.pdf"))
+        assert lab_context.identity.get() is None  # Caller context restored cleanly
+        await asyncio.gather(paper2code._running[elig_task["id"]], return_exceptions=True)
+        assert "alice" in seen_identities
+        assert ("worker", "alice") in seen_identities
+        assert db.db_get_paper2code_eligibility("doc_err")["status"] == "ready"
+    finally:
+        lab_context.identity.reset(unset_tok)

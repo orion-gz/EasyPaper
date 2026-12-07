@@ -227,6 +227,13 @@ def _document_summary(doc: dict) -> dict:
     }
 
 
+def _has_paper2code_project(doc_id: str, proj: Optional[dict] = None) -> bool:
+    project = proj if proj is not None else db.db_get_paper2code_project(doc_id)
+    if not project:
+        return False
+    return project.get("status") == "ready" or bool(db.db_list_paper2code_concepts(doc_id))
+
+
 def _apply_atomic_code_and_anchors(
     doc_id: str,
     *,
@@ -234,17 +241,21 @@ def _apply_atomic_code_and_anchors(
     concept_id: Optional[str],
     user_code: Optional[str],
     anchors: Optional[List[CommentAnchorUpdate]],
+    reset: bool = False,
 ) -> None:
     """Persist edited/reset code and shifted comment anchors in one SQLite transaction."""
     now = db._p2c_now()
     with db.get_db() as conn:
         if target_type == "concept":
             row = conn.execute(
-                "SELECT id FROM paper2code_concepts WHERE doc_id = ? AND id = ?",
+                "SELECT id, original_code FROM paper2code_concepts WHERE doc_id = ? AND id = ?",
                 (doc_id, concept_id),
             ).fetchone()
             if not row:
                 raise HTTPException(status_code=404, detail="Concept not found.")
+            effective_code = (row["original_code"] or "") if reset else (
+                user_code if user_code is not None else (row["original_code"] or "")
+            )
         else:
             row = conn.execute(
                 "SELECT full_example_code FROM paper2code_projects WHERE doc_id = ?",
@@ -252,6 +263,9 @@ def _apply_atomic_code_and_anchors(
             ).fetchone()
             if not row or row["full_example_code"] is None:
                 raise HTTPException(status_code=404, detail="Full example not found.")
+            effective_code = (row["full_example_code"] or "") if reset else (
+                user_code if user_code is not None else (row["full_example_code"] or "")
+            )
 
         for anchor in anchors or []:
             cmt = conn.execute(
@@ -281,6 +295,31 @@ def _apply_atomic_code_and_anchors(
                 "UPDATE paper2code_comments SET line_start = ?, line_end = ?, updated_at = ? WHERE doc_id = ? AND id = ?",
                 (int(anchor.line_start), int(anchor.line_end), now, doc_id, anchor.id),
             )
+
+        if reset and not anchors:
+            max_line = max(1, len(effective_code.splitlines()))
+            if target_type == "concept":
+                target_comments = conn.execute(
+                    "SELECT id, line_start, line_end FROM paper2code_comments "
+                    "WHERE doc_id = ? AND target_type = 'concept' AND p2c_concept_id = ?",
+                    (doc_id, concept_id),
+                ).fetchall()
+            else:
+                target_comments = conn.execute(
+                    "SELECT id, line_start, line_end FROM paper2code_comments "
+                    "WHERE doc_id = ? AND target_type = 'full_example'",
+                    (doc_id,),
+                ).fetchall()
+            for cmt in target_comments:
+                orig_start = int(cmt["line_start"])
+                orig_end = int(cmt["line_end"])
+                clamped_start = max(1, min(orig_start, max_line))
+                clamped_end = max(clamped_start, min(orig_end, max_line))
+                if clamped_start != orig_start or clamped_end != orig_end:
+                    conn.execute(
+                        "UPDATE paper2code_comments SET line_start = ?, line_end = ?, updated_at = ? WHERE doc_id = ? AND id = ?",
+                        (clamped_start, clamped_end, now, doc_id, cmt["id"]),
+                    )
         conn.commit()
 
 
@@ -572,23 +611,26 @@ async def get_paper2code_eligibility(
     """Return cached Paper2Code eligibility for the active revision or start lightweight background check."""
     doc = _require_doc(doc_id, current_user)
     request_locale = _resolve_request_locale(current_user, request, locale)
+    has_project = _has_paper2code_project(doc_id)
     if doc.get("document_mode", "research") != "research":
-        return _non_implementable_eligibility(doc_id, doc, paper2code.resolve_prose_language(doc, request_locale))
+        payload = _non_implementable_eligibility(doc_id, doc, paper2code.resolve_prose_language(doc, request_locale))
+        return {**payload, "has_project": has_project}
 
     rev = int(doc.get("content_revision") or 1)
     existing = db.db_get_paper2code_eligibility(doc_id)
     if existing and existing.get("content_revision") == rev and existing.get("status") == "ready":
-        return existing
+        return {**existing, "has_project": has_project}
 
     session = await asyncio.to_thread(require_session_owner, doc_id, current_user)
     merged_doc = {**doc, **session, "id": doc_id}
-    return paper2code.get_or_start_eligibility(
+    payload = paper2code.get_or_start_eligibility(
         doc_id,
         merged_doc,
         session.get("pages", []),
         session.get("pdf_path", ""),
         request_locale=request_locale,
     )
+    return {**payload, "has_project": has_project}
 
 
 @router.get("/paper2code/{doc_id}")
@@ -602,11 +644,12 @@ async def get_paper2code_project(
     proj = db.db_get_paper2code_project(doc_id)
     concepts = db.db_list_paper2code_concepts(doc_id)
     comments = db.db_list_paper2code_comments(doc_id)
-    elig = db.db_get_paper2code_eligibility(doc_id)
-    if doc.get("document_mode", "research") != "research" and elig is None:
+    if doc.get("document_mode", "research") != "research":
         elig = _non_implementable_eligibility(
             doc_id, doc, paper2code.resolve_prose_language(doc, _resolve_request_locale(current_user, request)),
         )
+    else:
+        elig = db.db_get_paper2code_eligibility(doc_id)
 
     active_task = get_task(proj["active_task_id"]) if (proj and proj.get("active_task_id")) else None
     progress = None
@@ -783,6 +826,7 @@ async def patch_paper2code_concept_code(
         concept_id=concept_id,
         user_code=next_code,
         anchors=body.comment_anchors,
+        reset=body.reset,
     )
     updated = next((c for c in db.db_list_paper2code_concepts(doc_id) if c["id"] == concept_id), None)
     if not updated:
@@ -809,6 +853,7 @@ async def patch_paper2code_full_example_code(
         concept_id=None,
         user_code=next_code,
         anchors=body.comment_anchors,
+        reset=body.reset,
     )
     updated = db.db_get_paper2code_project(doc_id)
     if not updated:

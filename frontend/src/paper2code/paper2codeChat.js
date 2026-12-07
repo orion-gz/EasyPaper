@@ -176,7 +176,7 @@ export function renderCodeChatAnswerHtml(
       if (!match || !/^[A-Za-z0-9_-]+$/.test(id)) continue
       const page = parsePositiveInt(match[1])
       if (!page) continue
-      const index = linkedCitations.push({ page, id }) - 1
+      const index = linkedCitations.push({ page, id, raw: match[0] }) - 1
       chars[start] = `${marker}${index}END`
       chars.fill('', start + 1, start + match[0].length)
     }
@@ -187,7 +187,7 @@ export function renderCodeChatAnswerHtml(
     const item = byId.get(id)
     const page = parsePositiveInt(item?.page_num)
     if (!page) return full
-    const index = linkedCitations.push({ page, id }) - 1
+    const index = linkedCitations.push({ page, id, raw: full }) - 1
     return `${marker}${index}END`
   })
 
@@ -201,17 +201,28 @@ export function renderCodeChatAnswerHtml(
     0,
   )
   const effectiveMaxPage = Math.max(parsePositiveInt(totalPages) || 0, maxEvidencePage)
-  if (effectiveMaxPage >= 1) {
-    html = linkPageCitations(html, effectiveMaxPage)
-  }
+  const markerRe = linkedCitations.length > 0 ? new RegExp(`${marker}(\\d+)END`, 'g') : null
 
-  if (linkedCitations.length > 0) {
-    const markerRe = new RegExp(`${marker}(\\d+)END`, 'g')
-    html = html.replace(markerRe, (_, indexStr) => {
-      const entry = linkedCitations[Number(indexStr)]
-      if (!entry) return ''
-      return buildCitationButtonHtml(entry.page, entry.id)
-    })
+  if (effectiveMaxPage >= 1 || markerRe) {
+    html = html
+      .split(/(<pre\b[^>]*>[\s\S]*?<\/pre>|<code\b[^>]*>[\s\S]*?<\/code>)/gi)
+      .map((segment, index) => {
+        if (!segment) return segment
+        if (index % 2 === 1) {
+          if (!markerRe) return segment
+          return segment.replace(markerRe, (_, indexStr) => linkedCitations[Number(indexStr)]?.raw ?? '')
+        }
+        let updated = effectiveMaxPage >= 1 ? linkPageCitations(segment, effectiveMaxPage) : segment
+        if (markerRe) {
+          updated = updated.replace(markerRe, (_, indexStr) => {
+            const entry = linkedCitations[Number(indexStr)]
+            if (!entry) return ''
+            return buildCitationButtonHtml(entry.page, entry.id)
+          })
+        }
+        return updated
+      })
+      .join('')
   }
 
   return safeDecorateCodeBlocks(html, decorateCode)

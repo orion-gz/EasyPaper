@@ -5150,6 +5150,9 @@
   "errors:challenge_page": {
     "description": "The remote site requires browser verification and cannot be imported."
   },
+  "errors:chat_stream_failed": {
+    "description": "Shown when an AI chat SSE stream fails with an unexpected server or provider error."
+  },
   "errors:cli_execution_failed": {
     "description": "The CLI exited with code {{exit_code}}. Check the server logs for details."
   },
@@ -5174,6 +5177,9 @@
   "errors:generation_failed": {
     "description": "Generation failed. Please try again."
   },
+  "errors:interrupted_by_restart": {
+    "description": "Shown when a durable background task or Paper2Code generation run was interrupted by a server restart."
+  },
   "errors:invalid_processing_policy": {
     "description": "Invalid document processing policy value."
   },
@@ -5182,6 +5188,24 @@
   },
   "errors:network_error": {
     "description": "Could not connect to the model provider. Check the connection."
+  },
+  "errors:paper2code_empty_concepts": {
+    "description": "Shown when Paper2Code AI generation returned no usable core concepts."
+  },
+  "errors:paper2code_empty_full_example": {
+    "description": "Shown when Paper2Code full-example synthesis produced empty code."
+  },
+  "errors:paper2code_generation_in_progress": {
+    "description": "HTTP 409 error when starting Paper2Code generation or full-example synthesis while another run is active."
+  },
+  "errors:paper2code_invalid_generation_output": {
+    "description": "Shown when Paper2Code AI generation output is not a valid structured JSON object."
+  },
+  "errors:paper2code_project_required": {
+    "description": "HTTP 400 error when requesting full-example generation before core concepts exist."
+  },
+  "errors:paper2code_research_only": {
+    "description": "HTTP 400 error when invoking Paper2Code on a non-research document."
   },
   "errors:pdf_ocr_failed": {
     "description": "Local OCR could not recover usable page text."

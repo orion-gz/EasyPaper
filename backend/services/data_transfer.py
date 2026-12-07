@@ -434,9 +434,12 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         row['status'] = 'cancelled'
                     if table in ('document_tasks', 'document_task_pages') and row.get('status') in ('queued', 'running', 'retry_wait'):
                         row['status'] = 'cancelled'
-                    if table == 'paper2code_projects' and row.get('status') == 'generating':
-                        row['status'] = 'failed'
+                    if table == 'paper2code_projects':
+                        if row.get('status') == 'generating':
+                            row['status'] = 'failed'
                         row['active_task_id'] = None
+                    if table == 'paper2code_eligibility' and row.get('status') in ('pending', 'running'):
+                        row['status'] = 'failed'
                     if table in ('user_workspace_settings', 'user_language_settings', 'user_reading_profiles'):
                         if preserve_user_settings:
                             continue

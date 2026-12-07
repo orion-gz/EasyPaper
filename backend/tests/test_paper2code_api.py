@@ -762,3 +762,68 @@ def test_research_eligibility_endpoint_and_auth_required(tmp_path, monkeypatch):
     assert second.status_code == 200
     assert second.json()["eligible"] is True
     assert second.json()["suggested_framework"] == "NumPy"
+    assert second.json()["has_project"] is False
+
+    # Once a project exists, /eligibility returns has_project=True across ready and non-research modes
+    db.db_upsert_paper2code_project("doc1", status="ready")
+    with_proj = client.get("/api/paper2code/doc1/eligibility")
+    assert with_proj.status_code == 200
+    assert with_proj.json()["has_project"] is True
+
+
+def test_patch_reset_clamps_out_of_bounds_comments_and_general_mode_hides_stale_eligibility(tmp_path, monkeypatch):
+    _setup_isolated_db(tmp_path, monkeypatch, "reset_clamp.db")
+    db.create_user("alice", "hash")
+    db.db_save_document("doc1", "alice", "alg.pdf", str(tmp_path / "alg.pdf"), 2, {"title": "Alg"})
+    db.db_upsert_paper2code_eligibility(
+        "doc1", content_revision=1, status="ready", eligible=True, domain_category="cs_sw",
+    )
+    db.db_upsert_paper2code_project(
+        "doc1",
+        status="ready",
+        full_example_code="a = 1\nb = 2",
+        full_example_user_code="a = 1\nb = 2\nc = 3\nd = 4\ne = 5\nf = 6",
+    )
+    concepts = db.db_replace_paper2code_concepts(
+        "doc1",
+        [{"id": "c1", "title": "Core", "original_code": "line1\nline2", "user_code": "1\n2\n3\n4\n5\n6"}],
+    )
+    cmt_concept = db.db_create_paper2code_comment("doc1", "concept", concepts[0]["id"], 5, 6, "Out of bounds note")
+    cmt_partial = db.db_create_paper2code_comment("doc1", "concept", concepts[0]["id"], 1, 5, "Spanning note")
+    cmt_fe = db.db_create_paper2code_comment("doc1", "full_example", None, 4, 6, "Full example OOB note")
+
+    app.dependency_overrides[auth.get_current_user] = lambda: "alice"
+    client = TestClient(app)
+
+    # Reset concept code without explicit comment_anchors -> clamps to max_line = 2
+    res_concept = client.patch(f"/api/paper2code/doc1/concepts/{concepts[0]['id']}", json={"reset": True})
+    assert res_concept.status_code == 200
+    body_c = res_concept.json()
+    assert body_c["user_code"] is None
+    by_id_c = {c["id"]: c for c in body_c["comments"]}
+    assert by_id_c[cmt_concept["id"]]["line_start"] == 2
+    assert by_id_c[cmt_concept["id"]]["line_end"] == 2
+    assert by_id_c[cmt_partial["id"]]["line_start"] == 1
+    assert by_id_c[cmt_partial["id"]]["line_end"] == 2
+
+    # Reset full example without explicit comment_anchors -> clamps to max_line = 2
+    res_fe = client.patch("/api/paper2code/doc1/full-example", json={"reset": True})
+    assert res_fe.status_code == 200
+    body_fe = res_fe.json()
+    assert body_fe["full_example_user_code"] is None
+    assert body_fe["comments"][0]["id"] == cmt_fe["id"]
+    assert body_fe["comments"][0]["line_start"] == 2
+    assert body_fe["comments"][0]["line_end"] == 2
+
+    # Switching document to general mode must NOT return stale eligible=True on GET /api/paper2code/{doc_id}
+    db.db_update_document_classification("doc1", "general", "article", "confirmed")
+    proj_resp = client.get("/api/paper2code/doc1")
+    assert proj_resp.status_code == 200
+    elig_payload = proj_resp.json()["eligibility"]
+    assert elig_payload["eligible"] is False
+    assert elig_payload["domain_category"] == "non_implementable"
+
+    elig_resp = client.get("/api/paper2code/doc1/eligibility")
+    assert elig_resp.status_code == 200
+    assert elig_resp.json()["eligible"] is False
+    assert elig_resp.json()["has_project"] is True

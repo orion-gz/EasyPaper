@@ -938,10 +938,10 @@ async def stream_gemini(
 
                         try:
                             data = json.loads(json_str)
-                            candidates = data.get("candidates", [])
-                            if candidates:
-                                content = candidates[0].get("content", {})
-                                parts = content.get("parts", [])
+                            candidates = data.get("candidates") or []
+                            if candidates and isinstance(candidates[0], dict):
+                                content = candidates[0].get("content") or {}
+                                parts = content.get("parts") or []
                                 for part in parts:
                                     if not isinstance(part, dict) or part.get("thought"):
                                         continue
@@ -2242,6 +2242,9 @@ def _chat_context_already_sent(session_id: str, provider: str) -> bool:
 def _mark_chat_context_sent(session_id: str, provider: str) -> None:
     """방금 이 provider 세션에 채팅 풀 컨텍스트를 보냈음을 기록한다. 기존
     provider/conversation_id는 그대로 보존한다."""
+    from services.lab import settings
+    if settings()['enabled']:
+        return
     if not session_id or not provider:
         return
     try:
@@ -2711,7 +2714,7 @@ async def _dispatch_stream_with_override(
 
         async for token in streamer:
             yield token
-        if is_chat and first_cli_turn and session_id:
+        if is_chat and first_cli_turn and session_id and not use_lab_selection and not lab.settings()["enabled"]:
             _mark_chat_context_sent(session_id, active_provider)
         return
 
@@ -2847,15 +2850,19 @@ def _parse_json_response(raw: str) -> Any:
     """Strip optional reasoning tags / markdown code fences and parse JSON."""
     text = (raw or "").strip()
     text = re.sub(r"^\s*<think>.*?</think>\s*", "", text, flags=re.DOTALL | re.IGNORECASE).strip()
-    if text.startswith("```"):
-        text = re.sub(r"^```(?:[a-zA-Z0-9_-]+)?\s*", "", text)
-        text = re.sub(r"\s*```\s*$", "", text).strip()
     try:
         return json.loads(text)
     except json.JSONDecodeError:
         fenced = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text, flags=re.IGNORECASE)
         if fenced:
-            return json.loads(fenced.group(1).strip())
+            try:
+                return json.loads(fenced.group(1).strip())
+            except json.JSONDecodeError:
+                pass
+        if text.startswith("```"):
+            stripped = re.sub(r"^```(?:[a-zA-Z0-9_-]+)?\s*", "", text)
+            stripped = re.sub(r"\s*```\s*$", "", stripped).strip()
+            return json.loads(stripped)
         raise
 
 

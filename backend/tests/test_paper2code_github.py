@@ -494,3 +494,38 @@ def test_is_authentic_paper_repo_rejects_weak_author_substrings_and_requires_hig
         arxiv_id=None,
         authors=["Tri Dao"],
     ) == "author_match"
+
+
+@pytest.mark.asyncio
+async def test_discover_official_repo_handles_non_dict_huggingface_payload_gracefully(monkeypatch):
+    hf_payloads = iter([
+        ["unexpected", "list"],
+        {"paper": ["not-a-dict"]},
+        None,
+    ])
+
+    class FakeResp:
+        def __init__(self, status_code, json_data):
+            self.status_code = status_code
+            self._json = json_data
+
+        def json(self):
+            return self._json
+
+    class FakeClient:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def get(self, url, headers=None, **kw):
+            if "huggingface.co/api/papers" in url:
+                return FakeResp(200, next(hf_payloads))
+            if "api.github.com/search/repositories" in url:
+                return FakeResp(200, {"items": []})
+            return FakeResp(404, {})
+
+    monkeypatch.setattr(gh.httpx, "AsyncClient", lambda **kw: FakeClient())
+    pages = [{"page_num": 1, "text": "arXiv:2401.12345v1\nSome paper without repo"}]
+
+    for _ in range(3):
+        result = await gh.discover_official_repo("Test Paper", pages, "", allow_external_network=True)
+        assert result["found"] is False
+        assert result["reason"] == "not_found"

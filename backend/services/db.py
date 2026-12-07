@@ -3785,6 +3785,17 @@ def db_delete_paper2code_comment(doc_id: str, comment_id: str) -> bool:
     return cur.rowcount > 0
 
 
+def db_delete_paper2code_comments_by_target(doc_id: str, target_type: str) -> int:
+    """Delete all Paper2Code comments for a document matching target_type."""
+    with get_db() as conn:
+        cur = conn.execute(
+            "DELETE FROM paper2code_comments WHERE doc_id = ? AND target_type = ?",
+            (doc_id, target_type),
+        )
+        conn.commit()
+    return cur.rowcount
+
+
 def db_list_paper2code_chats(doc_id: str) -> List[Dict[str, Any]]:
     """List Paper2Code chat messages for a document in insertion order."""
     with get_db() as conn:
@@ -3841,13 +3852,21 @@ def db_clear_paper2code_chats(doc_id: str) -> int:
 
 
 def db_recover_stale_paper2code_projects() -> int:
-    """Mark orphaned generating Paper2Code projects as failed after server restart."""
+    """Recover orphaned generating Paper2Code projects after server restart, preserving existing concepts."""
     now = _p2c_now()
     with get_db() as conn:
         cur = conn.execute(
             """
             UPDATE paper2code_projects
-            SET status = 'failed', error = 'interrupted_by_restart', active_task_id = NULL, updated_at = ?
+            SET status = CASE
+                    WHEN EXISTS (
+                        SELECT 1 FROM paper2code_concepts c WHERE c.doc_id = paper2code_projects.doc_id
+                    ) THEN 'ready'
+                    ELSE 'failed'
+                END,
+                error = 'interrupted_by_restart',
+                active_task_id = NULL,
+                updated_at = ?
             WHERE status = 'generating'
             """,
             (now,),

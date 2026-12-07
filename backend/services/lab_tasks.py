@@ -87,10 +87,11 @@ def scoped(function):
             return
         bound = signature.bind(*args, **kwargs).arguments
         session = bound.get('session_id')
+        base_doc_id = str(session).split('/', 1)[0] if session else None
         username = identity.get()
         revision = 0
-        if session:
-            document = db.db_get_document(session)
+        if base_doc_id:
+            document = db.db_get_document(base_doc_id)
             if document:
                 if username and document['username'] != username:
                     raise RuntimeError('Document belongs to another account.')
@@ -100,7 +101,7 @@ def scoped(function):
             raise RuntimeError('Lab inference requires a document owner.')
         lab.require_access(username)
         token = identity.set(username)
-        scope_token = cache_scope.set((session, revision) if session else None)
+        scope_token = cache_scope.set((base_doc_id, revision) if base_doc_id else None)
         depth_token = _depth.set(1)
         task = asyncio.current_task()
         _running[username].add(task)

@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import i18next from 'i18next'
 import {
   renderPaper2CodePage,
   resumePaper2CodePage,
@@ -1038,4 +1040,243 @@ test('background full-example completion flushes edits and preserves active conc
   assert.equal(editors.length, editorCountBeforeComplete, 'active concept editor should not be destroyed on background full-example completion')
   assert.equal(conceptEditor.destroyed, false)
   assert.equal(toasts.some((x) => x.kind === 'success'), true)
+})
+
+test('GitHub URL validators reject userinfo/ports, accept trailing slash before .git, and validate detected_repos', () => {
+  assert.equal(safeGithubHref('https://user:pass@github.com/org/repo'), null)
+  assert.equal(safeGithubHref('https://user@github.com/org/repo'), null)
+  assert.equal(safeGithubHref('https://github.com:8443/org/repo'), null)
+  assert.equal(safeGithubHref('https://github.com/org/..'), null)
+
+  assert.equal(isValidPublicGithubRepoUrl('https://user:pass@github.com/org/repo'), false)
+  assert.equal(isValidPublicGithubRepoUrl('https://github.com:8443/org/repo'), false)
+  assert.equal(isValidPublicGithubRepoUrl('https://github.com/org/repo.git/'), true)
+  assert.equal(isValidPublicGithubRepoUrl('https://github.com/org/repo/'), true)
+  assert.equal(isValidPublicGithubRepoUrl('https://github.com/org/..'), false)
+
+  assert.equal(
+    computePreGenLanguageDisabled({
+      eligibility: { detected_repos: ['https://evil.example/org/repo', 'javascript:alert(1)'] },
+      manualRepoUrl: '',
+      forceAiOnly: false,
+      processingPolicy: 'inherit',
+    }),
+    false,
+  )
+})
+
+test('Pre-Gen eligibility polling preserves input DOM and Model Picker while pending/running', async (t) => {
+  const docId = 'doc-elig-poll'
+  let eligPollCount = 0
+  let releasePoll3
+  const poll3Gate = new Promise((resolve) => { releasePoll3 = resolve })
+  const origSetTimeout = globalThis.setTimeout
+  globalThis.setTimeout = (fn, ms, ...args) => origSetTimeout(fn, ms === 1500 ? 1 : ms, ...args)
+  t.after(() => { globalThis.setTimeout = origSetTimeout })
+
+  const { doc, session, pickerMounts, host } = setupControllerHarness(t, {
+    fetchImpl: async (url) => {
+      const s = String(url)
+      if (s.endsWith('/api/paper2code/papers')) {
+        return jsonResponse({
+          papers: [{ doc_id: docId, title: 'Polling Paper', eligible: null, has_project: false }],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}`)) {
+        return jsonResponse({
+          doc_id: docId,
+          document: { id: docId, title: 'Polling Paper', content_revision: 1, processing_policy: 'inherit' },
+          eligibility: null,
+          project: null,
+          concepts: [],
+          comments: [],
+        })
+      }
+      if (s.includes(`/api/paper2code/${docId}/eligibility`)) {
+        eligPollCount += 1
+        if (eligPollCount <= 2) {
+          return jsonResponse({
+            doc_id: docId, content_revision: 1, status: 'running', eligible: false, detected_repos: [],
+          })
+        }
+        await poll3Gate
+        return jsonResponse({
+          doc_id: docId, content_revision: 1, status: 'ready', eligible: true,
+          domain_category: 'cs_sw', suggested_language: 'python', detected_repos: [],
+        })
+      }
+      return jsonResponse({})
+    },
+  })
+
+  session.setItem('easypaper_paper2code_doc', docId)
+  await renderPaper2CodePage(host)
+
+  // Capture DOM input & pregen picker mount count right after initial pregen render (while polls 1 & 2 return running)
+  const initialRepoInput = doc.rootPage.querySelector('#p2c-manual-repo-input')
+  assert.ok(initialRepoInput)
+  initialRepoInput.value = 'https://github.com/org/typing'
+  await initialRepoInput.dispatchEvent({ type: 'input', target: initialRepoInput })
+  const baselineMounts = pickerMounts.filter((m) => m.containerEl.id === 'p2c-pregen-model-picker').length
+  assert.ok(baselineMounts >= 1)
+
+  // Wait for polls 1 & 2 (running) and poll 3 to pause on poll3Gate -> input DOM identity & picker mount count must NOT reset
+  await flushAsync(20)
+  assert.equal(eligPollCount, 3)
+  assert.equal(
+    pickerMounts.filter((m) => m.containerEl.id === 'p2c-pregen-model-picker').length,
+    baselineMounts,
+    'pregen picker must NOT be recreated while eligibility stays pending/running',
+  )
+  assert.strictEqual(doc.rootPage.querySelector('#p2c-manual-repo-input'), initialRepoInput)
+
+  // Release poll 3 (ready) -> transitions once out of running -> ready with preserved typed value
+  releasePoll3()
+  await flushAsync(20)
+  assert.equal(
+    pickerMounts.filter((m) => m.containerEl.id === 'p2c-pregen-model-picker').length,
+    baselineMounts + 1,
+    'pregen picker should re-render only once upon transitioning out of running -> ready',
+  )
+  assert.equal(doc.rootPage.querySelector('#p2c-manual-repo-input').value, 'https://github.com/org/typing')
+  assert.ok(doc.rootPage.querySelector('#p2c-elig-box.is-eligible'))
+})
+
+test('workspace failure banner surfaces failed regeneration/full-example errors even when project.status is ready', async (t) => {
+  assert.equal(
+    resolveFailureBannerError({ lastRunError: null, project: { status: 'ready', error: 'timeout' } }),
+    'timeout',
+  )
+  assert.equal(
+    resolveFailureBannerError({ lastRunError: null, project: { status: 'ready', error: 'cancelled' } }),
+    null,
+  )
+
+  const enErrors = JSON.parse(readFileSync(new URL('../src/locales/en/errors.json', import.meta.url), 'utf8'))
+  const enP2c = JSON.parse(readFileSync(new URL('../src/locales/en/paper2code.json', import.meta.url), 'utf8'))
+  if (!i18next.isInitialized) {
+    await i18next.init({
+      lng: 'en',
+      fallbackLng: 'en',
+      resources: { en: { errors: enErrors, paper2code: enP2c } },
+      interpolation: { escapeValue: false },
+      returnNull: false,
+      returnEmptyString: false,
+    })
+  } else {
+    i18next.addResourceBundle('en', 'errors', enErrors, true, true)
+    i18next.addResourceBundle('en', 'paper2code', enP2c, true, true)
+  }
+
+  const docId = 'doc-ws-err'
+  const { doc, session, host } = setupControllerHarness(t, {
+    fetchImpl: async (url) => {
+      const s = String(url)
+      if (s.endsWith('/api/paper2code/papers')) {
+        return jsonResponse({ papers: [{ doc_id: docId, title: 'Err Paper', has_project: true }] })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}`)) {
+        return jsonResponse({
+          doc_id: docId,
+          document: { id: docId, title: 'Err Paper', content_revision: 1, processing_policy: 'inherit' },
+          eligibility: { doc_id: docId, content_revision: 1, status: 'ready', eligible: true, detected_repos: [] },
+          project: {
+            doc_id: docId, status: 'ready', source_type: 'ai_generated', language: 'python',
+            error: 'rate_limited', verification_summary: { total: 1, verified: 1, warning: 0, discrepancy: 0 },
+          },
+          concepts: [{ id: 'c1', title: 'Core', original_code: 'x = 1', user_code: null, verification_status: 'verified', verification_notes: [], key_lines: [] }],
+          comments: [],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}/chat/history`)) {
+        return jsonResponse({ doc_id: docId, messages: [] })
+      }
+      return jsonResponse({})
+    },
+  })
+  session.setItem('easypaper_paper2code_doc', docId)
+  await renderPaper2CodePage(host)
+
+  const centerErr = doc.rootPage.querySelector('#p2c-center-pane .p2c-alert-error')
+  assert.ok(centerErr, 'workspace center pane should show prior-run failure banner when project.status === ready and project.error is set')
+  assert.match(centerErr.textContent, /rate limit|limit was reached/i)
+})
+
+test('handleResetCode syncs clamped comments, jump menu, and resets #p2c-save-status back to saved', async (t) => {
+  const docId = 'doc-reset-sync'
+  let patchCount = 0
+  const { doc, session, editors, host } = setupControllerHarness(t, {
+    fetchImpl: async (url, init = {}) => {
+      const s = String(url)
+      if (s.endsWith('/api/paper2code/papers')) {
+        return jsonResponse({ papers: [{ doc_id: docId, title: 'Reset Paper', has_project: true }] })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}`)) {
+        return jsonResponse({
+          doc_id: docId,
+          document: { id: docId, title: 'Reset Paper', content_revision: 1, processing_policy: 'inherit' },
+          eligibility: { doc_id: docId, content_revision: 1, status: 'ready', eligible: true, detected_repos: [] },
+          project: {
+            doc_id: docId, status: 'ready', source_type: 'ai_generated', language: 'python',
+            verification_summary: { total: 1, verified: 1, warning: 0, discrepancy: 0 },
+          },
+          concepts: [{
+            id: 'c1',
+            title: 'Core',
+            original_code: 'a = 1\nb = 2',
+            user_code: 'a = 1\nb = 2\nc = 3\nd = 4\ne = 5',
+            verification_status: 'verified',
+            verification_notes: [],
+            key_lines: [],
+          }],
+          comments: [{
+            id: 'cmt1', doc_id: docId, target_type: 'concept', p2c_concept_id: 'c1',
+            line_start: 4, line_end: 5, content: 'Out of bounds note',
+          }],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}/chat/history`)) {
+        return jsonResponse({ doc_id: docId, messages: [] })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}/concepts/c1`) && init.method === 'PATCH') {
+        patchCount += 1
+        const body = JSON.parse(init.body)
+        if (!body.reset) {
+          return new Response(JSON.stringify({ detail: 'Simulated save error' }), { status: 500 })
+        }
+        return jsonResponse({
+          id: 'c1',
+          user_code: null,
+          comments: [{
+            id: 'cmt1', doc_id: docId, target_type: 'concept', p2c_concept_id: 'c1',
+            line_start: 2, line_end: 2, content: 'Out of bounds note',
+          }],
+        })
+      }
+      return jsonResponse({})
+    },
+  })
+
+  session.setItem('easypaper_paper2code_doc', docId)
+  await renderPaper2CodePage(host)
+
+  // Trigger a failing autosave so #p2c-save-status enters 'error' state
+  const ed = editors[editors.length - 1]
+  ed.setCodeFromTest('a = 1\nb = 2\nc = 3\nd = 4\ne = 99')
+  ed.flush()
+  await flushAsync()
+  const saveStatus = doc.rootPage.querySelector('#p2c-save-status')
+  assert.equal(saveStatus.dataset.state, 'error')
+
+  // Click Reset Code -> succeeds with clamped comment [L2] and clears save error state
+  const resetBtn = doc.rootPage.querySelector('#p2c-reset-code-btn')
+  await resetBtn.click()
+  await flushAsync()
+
+  assert.equal(patchCount, 2)
+  assert.equal(ed.getCode(), 'a = 1\nb = 2')
+  assert.equal(saveStatus.dataset.state, 'saved')
+  const jumpMenuText = doc.rootPage.querySelector('#p2c-comments-jump-menu').textContent
+  assert.match(jumpMenuText, /L2/)
+  assert.equal(/L4/.test(jumpMenuText), false)
 })

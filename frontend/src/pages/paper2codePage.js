@@ -68,8 +68,14 @@ export function safeGithubHref(rawUrl) {
     if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'github.com') {
       return null
     }
+    if (parsed.username || parsed.password || parsed.port) {
+      return null
+    }
     const segments = parsed.pathname.split('/').filter(Boolean)
     if (segments.length < 2) return null
+    if (segments[0] === '.' || segments[0] === '..' || segments[1] === '.' || segments[1] === '..') {
+      return null
+    }
     if (!GITHUB_SEGMENT_RE.test(segments[0]) || !GITHUB_SEGMENT_RE.test(segments[1])) {
       return null
     }
@@ -91,8 +97,14 @@ export function isValidPublicGithubRepoUrl(rawUrl) {
     if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'github.com') {
       return false
     }
-    const segments = parsed.pathname.replace(/\.git$/i, '').split('/').filter(Boolean)
+    if (parsed.username || parsed.password || parsed.port) {
+      return false
+    }
+    const segments = parsed.pathname.replace(/\/+$/, '').replace(/\.git$/i, '').split('/').filter(Boolean)
     if (segments.length !== 2) return false
+    if (segments[0] === '.' || segments[0] === '..' || segments[1] === '.' || segments[1] === '..') {
+      return false
+    }
     return GITHUB_SEGMENT_RE.test(segments[0]) && GITHUB_SEGMENT_RE.test(segments[1])
   } catch {
     return false
@@ -112,7 +124,7 @@ export function computePreGenLanguageDisabled({
   if (processingPolicy === 'local_only') return false
   if (forceAiOnly) return false
   const detectedRepos = Array.isArray(eligibility?.detected_repos) ? eligibility.detected_repos : []
-  const hasDetected = detectedRepos.some((url) => typeof url === 'string' && url.trim().length > 0)
+  const hasDetected = detectedRepos.some((url) => Boolean(safeGithubHref(url)))
   const hasManual = String(manualRepoUrl || '').trim().length > 0
   return hasDetected || hasManual
 }
@@ -178,7 +190,7 @@ export function resolveFailureBannerError({ lastRunError = null, project = null 
   if (normalizedLast && normalizedLast.toLowerCase() !== 'cancelled') {
     return normalizedLast
   }
-  if (project?.status === 'failed' && typeof project.error === 'string') {
+  if (typeof project?.error === 'string') {
     const normalizedProj = project.error.trim()
     if (normalizedProj && normalizedProj.toLowerCase() !== 'cancelled') {
       return normalizedProj
@@ -1078,6 +1090,7 @@ function mountPaper2CodePage(root, initialHost) {
 
     // Eligibility status box
     const eligBox = doc.createElement('div')
+    eligBox.id = 'p2c-elig-box'
     const isCheckingElig = !elig || elig.status === 'pending' || elig.status === 'running'
     const isEligibleReady = elig?.status === 'ready'
     const isIneligible = isEligibleReady && elig.eligible === false
@@ -1087,10 +1100,7 @@ function mountPaper2CodePage(root, initialHost) {
       : (isIneligible ? 'p2c-elig-box is-ineligible' : 'p2c-elig-box is-eligible')
 
     if (isCheckingElig) {
-      eligBox.innerHTML = `<span class="p2c-spinner" aria-hidden="true"></span>`
-      const text = doc.createElement('span')
-      text.textContent = t('paper2code:pregen.eligibilityChecking')
-      eligBox.append(text)
+      setEligCheckingContent(eligBox)
     } else if (isIneligible) {
       const top = doc.createElement('div')
       top.className = 'p2c-elig-head'
@@ -2095,7 +2105,7 @@ function mountPaper2CodePage(root, initialHost) {
     }
 
     // Prior-run error notice (if regenerating failed while preserving existing concepts)
-    const priorError = resolveFailureBannerError({ project })
+    const priorError = resolveFailureBannerError({ lastRunError, project })
     if (priorError) {
       const errBanner = doc.createElement('div')
       errBanner.className = 'p2c-alert p2c-alert-error'
@@ -2382,6 +2392,26 @@ function mountPaper2CodePage(root, initialHost) {
     }
   }
 
+  function setEligCheckingContent(eligBox) {
+    if (!eligBox) return
+    eligBox.className = 'p2c-elig-box is-checking'
+    eligBox.replaceChildren()
+    eligBox.innerHTML = '<span class="p2c-spinner" aria-hidden="true"></span>'
+    const text = doc.createElement('span')
+    text.textContent = t('paper2code:pregen.eligibilityChecking')
+    eligBox.append(text)
+  }
+
+  function updateSaveBadge(state) {
+    saveState = state
+    const statusEl = stageAreaEl.querySelector('#p2c-save-status')
+    if (!statusEl) return
+    statusEl.dataset.state = state
+    statusEl.textContent = state === 'saving'
+      ? t('paper2code:center.saving')
+      : (state === 'error' ? t('paper2code:center.saveFailed') : t('paper2code:center.saved'))
+  }
+
   async function handleEditorSave(nextCode, anchors) {
     const targetDocId = selectedDocId
     const target = getActiveTargetData()
@@ -2401,16 +2431,6 @@ function mountPaper2CodePage(root, initialHost) {
     const patchOpts = isReset
       ? { reset: true, commentAnchors: filteredAnchors }
       : { userCode: nextCode, commentAnchors: filteredAnchors }
-
-    const updateSaveBadge = (state) => {
-      saveState = state
-      const statusEl = stageAreaEl.querySelector('#p2c-save-status')
-      if (!statusEl) return
-      statusEl.dataset.state = state
-      statusEl.textContent = state === 'saving'
-        ? t('paper2code:center.saving')
-        : (state === 'error' ? t('paper2code:center.saveFailed') : t('paper2code:center.saved'))
-    }
 
     updateSaveBadge('saving')
 
@@ -2510,8 +2530,17 @@ function mountPaper2CodePage(root, initialHost) {
         ))
       }
 
+      if (Array.isArray(res.comments)) {
+        const otherComments = (projectState.comments || []).filter((c) => (
+          target.type === 'full_example'
+            ? c.target_type !== 'full_example'
+            : !(c.target_type === 'concept' && c.p2c_concept_id === target.conceptId)
+        ))
+        projectState.comments = [...otherComments, ...res.comments]
+      }
+
       dirtyLive = false
-      saveState = 'saved'
+      updateSaveBadge('saved')
       const refreshedTarget = getActiveTargetData()
       if (editor && refreshedTarget) {
         editor.setDocument({
@@ -2521,6 +2550,7 @@ function mountPaper2CodePage(root, initialHost) {
           comments: refreshedTarget.comments,
         })
       }
+      populateCommentsJumpMenu(refreshedTarget?.comments || [])
       const editedEl = stageAreaEl.querySelector('#p2c-edited-badge')
       const resetEl = stageAreaEl.querySelector('#p2c-reset-code-btn')
       if (editedEl) editedEl.classList.add('hidden')
@@ -2915,8 +2945,9 @@ function mountPaper2CodePage(root, initialHost) {
       ) {
         if (projectState) {
           projectState = { ...projectState, eligibility: current }
-          if (derivePageViewMode({ selectedDocId, projectState, isStreamingProgress, showConfigure }) === 'pregen') {
-            renderCurrentStage()
+          const eligBox = stageAreaEl.querySelector('#p2c-elig-box')
+          if (eligBox && !eligBox.classList.contains('is-checking')) {
+            setEligCheckingContent(eligBox)
           }
         }
         polls += 1
@@ -2925,9 +2956,21 @@ function mountPaper2CodePage(root, initialHost) {
         current = await fetchPaper2CodeEligibilityAPI(docId, getLocale())
       }
       if (destroyed || seq !== loadSequence || selectedDocId !== docId) return
+      const transitioned = Boolean(current && current.status !== 'pending' && current.status !== 'running')
       if (projectState && current) {
         projectState = { ...projectState, eligibility: current }
-        renderCurrentStage()
+        if (
+          transitioned
+          && derivePageViewMode({
+            selectedDocId,
+            projectState,
+            isStreamingProgress,
+            activeRunKind: progressState.kind,
+            showConfigure,
+          }) === 'pregen'
+        ) {
+          renderCurrentStage()
+        }
       }
     } catch {
       // Eligibility background check errors shouldn't block Pre-Gen UI.

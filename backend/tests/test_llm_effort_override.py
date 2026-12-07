@@ -722,3 +722,120 @@ async def test_complete_json_with_override_strips_fences_and_retries(monkeypatch
     with pytest.raises(json.JSONDecodeError):
         await llm_client.complete_json_with_override("SYS", "USER", max_retries=2)
     assert len(always_bad_calls) == 3
+
+
+def test_parse_json_response_handles_trailing_prose_after_leading_fence():
+    raw_trailing = '```json\n{"eligible": true, "score": 1}\n```\nHere is a brief explanation of the JSON above.'
+    assert llm_client._parse_json_response(raw_trailing) == {"eligible": True, "score": 1}
+
+    raw_think_and_trailing = (
+        '<think>internal reasoning</think>\n'
+        '```json\n{"concepts": [{"title": "Attention"}]}\n```\n'
+        'Note: extracted from Section 3.'
+    )
+    assert llm_client._parse_json_response(raw_think_and_trailing) == {
+        "concepts": [{"title": "Attention"}]
+    }
+
+    # Valid raw JSON containing triple backticks inside a string value still parses directly
+    raw_embedded = '{"summary": "Example:\\n```python\\nx = 1\\n```"}'
+    assert llm_client._parse_json_response(raw_embedded) == {
+        "summary": "Example:\n```python\nx = 1\n```"
+    }
+
+
+@pytest.mark.asyncio
+async def test_stream_gemini_handles_null_parts_gracefully(monkeypatch):
+    monkeypatch.setattr(llm_client, "get_gemini_api_key", lambda: "gem-test-key")
+    payload_bytes = (
+        '[{"candidates":[{"content":{"parts":null}}]},'
+        '{"candidates":[{"content":null}]},'
+        '{"candidates":[{"content":{"parts":[{"text":"Hello "},{"thought":true,"text":"secret"},{"text":"world"}]}}]}]'
+    ).encode("utf-8")
+
+    def handler(request):
+        return httpx.Response(200, content=payload_bytes)
+
+    real_client = httpx.AsyncClient
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(llm_client.httpx, "AsyncClient", lambda **kw: real_client(transport=transport, **kw))
+
+    tokens = [
+        tok
+        async for tok in llm_client.stream_gemini(
+            [{"role": "user", "content": "hi"}],
+            model="gemini-2.5-flash",
+        )
+    ]
+    assert "".join(tokens) == "Hello world"
+
+
+@pytest.mark.asyncio
+async def test_lab_scoped_handles_slash_session_id_and_skips_chat_context_marker(monkeypatch):
+    from services import db, lab, lab_context, lab_tasks
+
+    monkeypatch.setattr("services.lab.settings", lambda: {"enabled": True})
+    monkeypatch.setattr(
+        "services.lab.selection",
+        lambda: {"id": "srv1", "provider": "claude_code", "model": "sonnet"},
+    )
+    checked_users = []
+    monkeypatch.setattr("services.lab.require_access", lambda u: checked_users.append(u) or {"username": u})
+    monkeypatch.setattr(
+        db,
+        "db_get_document",
+        lambda doc_id: {"id": "doc_base", "username": "alice", "content_revision": 4} if doc_id == "doc_base" else None,
+    )
+
+    observed_scopes = []
+    marked_calls = []
+
+    async def fake_claude_code(prompt, **kw):
+        observed_scopes.append((lab_context.identity.get(), lab_tasks.cache_scope.get()))
+        yield "ok"
+
+    monkeypatch.setattr(llm_client, "stream_claude_code", fake_claude_code)
+    monkeypatch.setattr(llm_client, "_mark_chat_context_sent", lambda sid, prov: marked_calls.append((sid, prov)))
+
+    # 1. Background owner lookup works for slash-delimited session_id ("doc_base/paper2code")
+    prev_token = lab_context.identity.set(None)
+    try:
+        tokens = [
+            tok
+            async for tok in llm_client.stream_with_override(
+                "SYS",
+                [{"role": "user", "content": "hi"}],
+                session_id="doc_base/paper2code",
+                is_chat=True,
+            )
+        ]
+        assert tokens == ["ok"]
+        assert observed_scopes == [("alice", ("doc_base", 4))]
+        assert "alice" in checked_users
+        assert marked_calls == []
+    finally:
+        lab_context.identity.reset(prev_token)
+
+    # 2. Cross-account ownership check triggers even for slash-delimited session_id
+    bob_token = lab_context.identity.set("bob")
+    try:
+        with pytest.raises(RuntimeError, match="Document belongs to another account"):
+            async for _ in llm_client.stream_with_override(
+                "SYS",
+                [{"role": "user", "content": "hi"}],
+                session_id="doc_base/paper2code",
+                is_chat=True,
+            ):
+                pass
+    finally:
+        lab_context.identity.reset(bob_token)
+
+    # 3. Direct _mark_chat_context_sent is also a no-op when Lab Mode is enabled
+    monkeypatch.undo()
+    monkeypatch.setattr("services.lab.settings", lambda: {"enabled": True})
+    monkeypatch.setattr(
+        llm_client,
+        "_write_session_meta",
+        lambda *a, **k: pytest.fail("_mark_chat_context_sent must not write ai_session.json in Lab Mode"),
+    )
+    llm_client._mark_chat_context_sent("doc_base/paper2code", "claude_code")

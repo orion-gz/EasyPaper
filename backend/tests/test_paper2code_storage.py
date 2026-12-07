@@ -461,3 +461,128 @@ def test_github_token_config_and_settings_endpoints(tmp_path, monkeypatch, test_
     )
     assert save_del.status_code == 200
     assert cfg.get_github_token() == ""
+
+
+def test_recover_stale_preserves_ready_with_concepts_and_target_comment_delete(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "recover_ready.db"))
+    db.init_db()
+    db.create_user("alice", "hash")
+    db.db_save_document("doc_with_concepts", "alice", "a.pdf", str(tmp_path / "a.pdf"), 2, {})
+    db.db_save_document("doc_no_concepts", "alice", "b.pdf", str(tmp_path / "b.pdf"), 2, {})
+
+    db.db_upsert_paper2code_project("doc_with_concepts", status="generating", active_task_id="t1")
+    concepts = db.db_replace_paper2code_concepts(
+        "doc_with_concepts",
+        [{"id": "c1", "title": "Existing", "original_code": "x = 1\ny = 2"}],
+    )
+    db.db_upsert_paper2code_project("doc_no_concepts", status="generating", active_task_id="t2")
+
+    # Target-scoped comment deletion removes only matching target_type
+    db.db_create_paper2code_comment("doc_with_concepts", "concept", concepts[0]["id"], 1, 1, "keep concept note")
+    db.db_create_paper2code_comment("doc_with_concepts", "full_example", None, 1, 1, "remove full example note")
+
+    assert db.db_recover_stale_paper2code_projects() == 2
+    rec_ready = db.db_get_paper2code_project("doc_with_concepts")
+    assert rec_ready["status"] == "ready"
+    assert rec_ready["error"] == "interrupted_by_restart"
+    assert rec_ready["active_task_id"] is None
+
+    rec_failed = db.db_get_paper2code_project("doc_no_concepts")
+    assert rec_failed["status"] == "failed"
+    assert rec_failed["error"] == "interrupted_by_restart"
+    assert rec_failed["active_task_id"] is None
+
+    deleted = db.db_delete_paper2code_comments_by_target("doc_with_concepts", "full_example")
+    assert deleted == 1
+    remaining = db.db_list_paper2code_comments("doc_with_concepts")
+    assert len(remaining) == 1
+    assert remaining[0]["target_type"] == "concept"
+
+
+def test_data_transfer_clears_dangling_active_task_id_and_pending_eligibility(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "dt_src.db"))
+    monkeypatch.setattr("services.library.LIBRARY_DIR", str(tmp_path / "lib"))
+    monkeypatch.setattr("services.library.UPLOAD_DIR", str(tmp_path / "up"))
+    monkeypatch.setattr("services.cache.CACHE_DIR", str(tmp_path / "cache"))
+    (tmp_path / "up").mkdir()
+    (tmp_path / "cache").mkdir()
+    db.init_db()
+    db.create_user("alice", "hash")
+    pdf = tmp_path / "lib" / "doc_dt" / "document.pdf"
+    pdf.parent.mkdir(parents=True)
+    pdf.write_bytes(b"%PDF-1.4\n")
+    db.db_save_document("doc_dt", "alice", "paper.pdf", str(pdf), 2, {}, document_mode="research")
+
+    task = document_tasks.create_task("doc_dt", "paper2code_full_example", {}, status="running")
+    db.db_upsert_paper2code_eligibility("doc_dt", status="running", eligible=False)
+    db.db_upsert_paper2code_project(
+        "doc_dt",
+        status="ready",
+        active_task_id=task["id"],
+        full_example_code="print('prior')",
+    )
+
+    archive_path = tmp_path / "export.zip"
+    data_transfer.export_archive("alice", {}, str(archive_path))
+
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "dt_dst.db"))
+    monkeypatch.setattr("services.library.LIBRARY_DIR", str(tmp_path / "lib2"))
+    monkeypatch.setattr("services.library.UPLOAD_DIR", str(tmp_path / "up2"))
+    monkeypatch.setattr("services.cache.CACHE_DIR", str(tmp_path / "cache2"))
+    (tmp_path / "lib2").mkdir()
+    (tmp_path / "up2").mkdir()
+    (tmp_path / "cache2").mkdir()
+    db.init_db()
+    db.create_user("bob", "hash")
+
+    data_transfer.import_archive("bob", str(archive_path))
+    docs = db.db_list_documents("bob")
+    assert len(docs) == 1
+    new_id = docs[0]["id"]
+
+    imported_proj = db.db_get_paper2code_project(new_id)
+    assert imported_proj["status"] == "ready"
+    assert imported_proj["active_task_id"] is None
+
+    imported_elig = db.db_get_paper2code_eligibility(new_id)
+    assert imported_elig["status"] == "failed"
+
+
+def test_permanent_delete_removes_nested_paper2code_cli_sessions(tmp_path, monkeypatch):
+    from pathlib import Path
+    from services import library
+
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "del.db"))
+    monkeypatch.setattr(library, "LIBRARY_DIR", str(tmp_path / "lib"))
+    monkeypatch.setattr(library, "UPLOAD_DIR", str(tmp_path / "up"))
+    monkeypatch.setattr("services.cache.CACHE_DIR", str(tmp_path / "cache"))
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "up").mkdir()
+    (tmp_path / "cache").mkdir()
+    db.init_db()
+    db.create_user("admin", "hash")
+
+    doc_id = "doc-with-p2c-chat"
+    db.db_save_document(doc_id, "admin", "p.pdf", "/x", 1, {})
+    home = tmp_path / "home"
+    monkeypatch.setattr(library.os.path, "expanduser", lambda value: str(home / value.removeprefix("~/")))
+    cli_home = home / ".gemini" / "antigravity-cli"
+
+    for session, conv in [(doc_id, "conv-main"), (f"{doc_id}/paper2code", "conv-p2c"), ("other-doc", "conv-other")]:
+        folder = Path(library.LIBRARY_DIR) / session
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "ai_session.json").write_text(
+            json.dumps({"providers": {"antigravity": {"conversation_id": conv}}}),
+            encoding="utf-8",
+        )
+        (cli_home / "conversations").mkdir(parents=True, exist_ok=True)
+        (cli_home / "conversations" / f"{conv}.db").write_text("conv", encoding="utf-8")
+        (cli_home / "brain" / conv).mkdir(parents=True, exist_ok=True)
+
+    assert library.permanently_delete_document(doc_id)
+    assert not (cli_home / "conversations" / "conv-main.db").exists()
+    assert not (cli_home / "brain" / "conv-main").exists()
+    assert not (cli_home / "conversations" / "conv-p2c.db").exists()
+    assert not (cli_home / "brain" / "conv-p2c").exists()
+    assert (cli_home / "conversations" / "conv-other.db").exists()
+    assert (cli_home / "brain" / "conv-other").exists()

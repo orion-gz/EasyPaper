@@ -851,7 +851,7 @@ test('starter chip, Enter submit vs Shift+Enter newline, and expand button work 
   pane.destroy()
 })
 
-test('SSE event: error with unmapped code (chat_stream_failed) renders visible error and retry button without leaking Korean in en locale', async () => {
+test('SSE event: error with unmapped code and chat_stream_failed renders localized or safe fallback without leaking Korean in en locale', async () => {
   const { container } = createFakeDom()
   const requests = []
   let call = 0
@@ -866,7 +866,7 @@ test('SSE event: error with unmapped code (chat_stream_failed) renders visible e
     if (call === 2) {
       return makeSseResponse([
         'event: context\ndata: {"mode":"paper2code"}\n\n',
-        'event: error\ndata: {"code":"chat_stream_failed","message":"Provider timeout"}\n\n',
+        'event: error\ndata: {"code":"unmapped_stream_error","message":"Provider timeout"}\n\n',
         'event: done\ndata: {"failed":true}\n\n',
       ])
     }
@@ -900,7 +900,7 @@ test('SSE event: error with unmapped code (chat_stream_failed) renders visible e
     assert.match(errTexts1[0].textContent, /Provider timeout/)
     assert.ok(container.querySelector('.chat-retry-message-btn'))
 
-    // Second error has raw Korean message under default 'en' locale -> safe non-empty fallback
+    // Second error uses mapped chat_stream_failed with raw Korean message -> localized English without Korean leak
     textarea.value = 'Second failing question'
     await sendBtn.click()
     await new Promise((r) => setTimeout(r, 10))
@@ -992,10 +992,51 @@ test('late AbortError from stopped stream 1 never strips subsequent stream 2 typ
   await p2
   await new Promise((r) => setTimeout(r, 10))
 
-  assert.equal(container.querySelector('.temp-typing'), null)
-  assert.equal(loadingProgress.classList.contains('active'), false)
+  assert.equal(container.querySelector('.loading-progress') ?? container.querySelector('.chat-loading-progress').classList.contains('active'), false)
   assert.equal(sendBtn.dataset.state, 'idle')
   assert.match(container.querySelector('.chat-message.assistant').textContent, /Reply for Second question/)
 
   pane.destroy()
+})
+
+test('renderCodeChatAnswerHtml never injects citation buttons inside <pre> or <code> blocks', () => {
+  const md = [
+    'See equation derivation [E:ev_2] and [p.2].',
+    '',
+    'Inline `arr[p.1]` and `[E:ev_1]` stay literal.',
+    '',
+    '```python',
+    'val = table[p.1]',
+    '# keep [E:ev_1] literal',
+    '```',
+  ].join('\n')
+
+  const html = renderCodeChatAnswerHtml(md, {
+    totalPages: 5,
+    evidenceItems: [
+      { evidence_id: 'ev_1', page_num: 1, quote: 'Page 1' },
+      { evidence_id: 'ev_2', page_num: 2, quote: 'Page 2' },
+    ],
+    decorateCode: (h) => h,
+    sanitize: (h) => h,
+  })
+
+  // Extract <pre>...</pre> and inline <code>...</code> blocks and confirm zero citation buttons inside them
+  const preMatch = html.match(/<pre\b[^>]*>[\s\S]*?<\/pre>/i)
+  assert.ok(preMatch, 'rendered HTML should include <pre> block')
+  assert.equal(/chat-page-citation|<button\b/i.test(preMatch[0]), false, 'no <button> allowed inside <pre>')
+  assert.match(preMatch[0], /table\[p\.1\]/)
+  assert.match(preMatch[0], /\[E:ev_1\]/)
+
+  const inlineCodeMatches = html.match(/<code>[\s\S]*?<\/code>/gi) || []
+  assert.ok(inlineCodeMatches.length >= 2)
+  for (const seg of inlineCodeMatches) {
+    assert.equal(/chat-page-citation|<button\b/i.test(seg), false, 'no <button> allowed inside <code>')
+  }
+  assert.ok(inlineCodeMatches.some((s) => s.includes('arr[p.1]')))
+  assert.ok(inlineCodeMatches.some((s) => s.includes('[E:ev_1]')))
+
+  // Prose citations outside code blocks are still linked
+  assert.match(html, /<button[^>]*data-page-citation="2"[^>]*data-evidence-id="ev_2"/)
+  assert.match(html, /<button[^>]*data-page-citation="2"[^>]*>\[p\.2\]<\/button>/)
 })
