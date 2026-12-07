@@ -8,7 +8,7 @@ import re
 import time
 from collections import Counter
 from pathlib import PurePosixPath
-from typing import Any, AsyncGenerator, Optional
+from typing import Any, AsyncGenerator, Coroutine, Optional
 from urllib.parse import quote
 
 from fastapi import HTTPException
@@ -48,6 +48,12 @@ _EXT_TO_LANGUAGE = {
     ".rs": "rust", ".jl": "julia", ".ts": "typescript", ".tsx": "typescript",
     ".js": "javascript", ".jsx": "javascript", ".java": "java",
     ".go": "go", ".r": "r", ".m": "matlab",
+}
+_SYNTAX_EXT_TO_LANGUAGE = {
+    **_EXT_TO_LANGUAGE,
+    ".sh": "bash",
+    ".yaml": "yaml",
+    ".yml": "yaml",
 }
 _METHOD_CUE_RE = re.compile(
     r"\b(?:algorithm\s*\d+|method|methodology|architecture|approach|framework|model|equation|eq\.\s*\(?\d+|"
@@ -177,6 +183,17 @@ def build_paper_context(
 def _emit_event(doc_id: str, event: dict[str, Any]) -> None:
     payload = {"doc_id": doc_id, **event}
     prev = _active_state.get(doc_id) or {}
+    event_task_id = payload.get("task_id")
+    current_task_id = prev.get("task_id")
+    if event_task_id is not None and current_task_id is not None and event_task_id != current_task_id:
+        return
+    if (
+        event_task_id is not None
+        and event_task_id == current_task_id
+        and prev.get("last_type") in {"complete", "failed", "cancelled"}
+    ):
+        return
+
     warnings = list(prev.get("warnings") or [])
     if payload.get("type") == "warning":
         warnings.append({"code": payload.get("code"), "message": payload.get("message")})
@@ -343,6 +360,15 @@ def _resolve_provider_and_model(provider: Optional[str], model: Optional[str]) -
     return default_provider, explicit_model or (get_analysis_model() or "").strip() or None
 
 
+def _spawn_worker(task_id: str, coro: Coroutine[Any, Any, None]) -> asyncio.Task:
+    worker_task = asyncio.create_task(coro)
+    _running[task_id] = worker_task
+    worker_task.add_done_callback(
+        lambda done: _running.pop(task_id, None) if _running.get(task_id) is done else None
+    )
+    return worker_task
+
+
 def cleanup_aborted_task(
     doc_id: str,
     task_id: str,
@@ -367,9 +393,11 @@ def cleanup_aborted_task(
                     fields["status"] = "ready" if db.db_list_paper2code_concepts(doc_id) else "failed"
                 db.db_upsert_paper2code_project(doc_id, **fields)
 
-        if get_task(task_id):
-            if cancelled:
-                update_task(task_id, status="cancelled", cancel_requested=True)
+        existing_task = get_task(task_id)
+        if existing_task:
+            if cancelled or existing_task["cancel_requested"] or existing_task["status"] == "cancelled":
+                if existing_task["status"] != "cancelled" or not existing_task["cancel_requested"]:
+                    update_task(task_id, status="cancelled", cancel_requested=True)
             else:
                 update_task(task_id, status="failed", last_error_code=error_code)
 
@@ -557,7 +585,7 @@ def start_eligibility_task(
         finally:
             _running.pop(task["id"], None)
 
-    _running[task["id"]] = asyncio.create_task(worker())
+    _spawn_worker(task["id"], worker())
     return task
 
 
@@ -704,7 +732,12 @@ def _normalize_concepts(
                     "message": f"Referenced source file '{raw_path or '(missing)'}' was not found in fetched repository files.",
                 })
 
-        syntax = paper2code_github.check_static_syntax(code, default_language)
+        concept_lang = (
+            _SYNTAX_EXT_TO_LANGUAGE.get(PurePosixPath(source_file_path).suffix.lower(), default_language)
+            if (is_github and source_file_path)
+            else default_language
+        )
+        syntax = paper2code_github.check_static_syntax(code, concept_lang)
         if not syntax.get("ok"):
             for issue in syntax.get("issues") or ["Static syntax check failed"]:
                 det_notes.append({
@@ -730,6 +763,7 @@ def _normalize_concepts(
             "verification_status": "verified",
             "verification_notes": det_notes,
             "_syntax_ok": bool(syntax.get("ok")),
+            "_syntax_language": concept_lang,
             "_provenance_ok": provenance_matched,
             "_missing_repo_file": missing_repo_file,
         })
@@ -773,7 +807,7 @@ async def _verify_concepts_semantic(
         concept_blocks.append(
             f"[Concept {idx}] {c['title']}\n"
             f"Section: {c['paper_section']} | Equations: {', '.join(c['paper_equations']) or 'None'}\n"
-            f"Static syntax ({language}): {syntax_note}\nSummary: {c['summary']}\n"
+            f"Static syntax ({c.get('_syntax_language') or language}): {syntax_note}\nSummary: {c['summary']}\n"
             f"Code:\n{_wrap_untrusted('untrusted_code', c['original_code'])}"
         )
     user_prompt = f"Source type: {source_type} | Language: {language}\n\n" + "\n\n".join(concept_blocks) + f"\n\n{paper_ctx}"
@@ -1175,7 +1209,7 @@ def start_generation_task(
         finally:
             _running.pop(task["id"], None)
 
-    _running[task["id"]] = asyncio.create_task(worker())
+    _spawn_worker(task["id"], worker())
     return task
 
 
@@ -1235,15 +1269,25 @@ def start_full_example_task(
 ) -> dict:
     """Start detached durable worker generating a self-contained runnable example from project concepts."""
     policy_doc = {**(document or {}), "id": doc_id}
-    ensure_processing_allowed(policy_doc, "paper2code", provider=provider)
+    if provider:
+        ensure_processing_allowed(policy_doc, "paper2code", provider=provider)
 
     project = db.db_get_paper2code_project(doc_id)
     concepts = db.db_list_paper2code_concepts(doc_id)
     if not project or not concepts:
+        if not provider:
+            ensure_processing_allowed(policy_doc, "paper2code", provider=None)
         raise HTTPException(
             status_code=400,
             detail={"code": "paper2code_project_required", "params": {}, "fallback": "Generate core concepts before creating a full runnable example."},
         )
+
+    active_provider, active_model = _resolve_provider_and_model(
+        provider or project.get("provider"),
+        model if provider else (model or project.get("model")),
+    )
+    ensure_processing_allowed(policy_doc, "paper2code", provider=active_provider)
+
     if _has_active_generation_task(doc_id):
         raise HTTPException(
             status_code=409,
@@ -1253,10 +1297,6 @@ def start_full_example_task(
     target_language = _normalize_code_language(project.get("language"), fallback="python")
     target_framework = str(project.get("framework") or "").strip()
     prose_language = resolve_prose_language(document, request_locale)
-    active_provider, active_model = _resolve_provider_and_model(
-        provider or project.get("provider"),
-        model if provider else (model or project.get("model")),
-    )
 
     task = create_task(
         doc_id, "paper2code_full_example",
@@ -1376,7 +1416,7 @@ def start_full_example_task(
         finally:
             _running.pop(task["id"], None)
 
-    _running[task["id"]] = asyncio.create_task(worker())
+    _spawn_worker(task["id"], worker())
     return task
 
 
@@ -1386,11 +1426,10 @@ def cancel_active_task(doc_id: str) -> bool:
     for task in list_tasks(doc_id):
         if task["kind"] in _P2C_ALL_TASK_KINDS and task["status"] in _ACTIVE_TASK_STATUSES:
             request_cancel(task["id"])
+            cleanup_aborted_task(doc_id, task["id"], task["kind"], cancelled=True, emit_event=True)
             worker = _running.get(task["id"])
             if worker is not None and not worker.done():
                 worker.cancel()
-            else:
-                cleanup_aborted_task(doc_id, task["id"], task["kind"], cancelled=True, emit_event=True)
             cancelled = True
     return cancelled
 

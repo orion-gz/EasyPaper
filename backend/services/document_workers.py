@@ -57,7 +57,7 @@ def cancel_document_now(doc_id: str, *, deleted: bool = False) -> set[asyncio.Ta
                 db_update_document_classification_recommendation(doc_id, 'failed', error='classification_cancelled')
             elif not deleted and task['kind'] in {'paper2code_generate', 'paper2code_full_example', 'paper2code_eligibility'}:
                 from services import paper2code
-                paper2code.cleanup_aborted_task(doc_id, task['id'], task['kind'], cancelled=True, emit_event=False)
+                paper2code.cleanup_aborted_task(doc_id, task['id'], task['kind'], cancelled=True, emit_event=True)
     for worker in workers:
         worker.cancel()
     return workers

@@ -656,3 +656,264 @@ async def test_github_fallback_emits_warning_and_unmatched_snippet_drops_permali
     assert prov_concepts[0]["github_permalink"] is None
     assert prov_concepts[0]["verification_status"] == "warning"
     assert any(n["category"] == "provenance" for n in prov_concepts[0]["verification_notes"])
+
+
+@pytest.mark.asyncio
+async def test_full_example_blocks_stale_external_project_provider_under_local_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fe_policy.db"))
+    db.init_db()
+    _seed_user_and_doc(tmp_path, "doc_fe_loc")
+    db.db_upsert_paper2code_project(
+        "doc_fe_loc",
+        status="ready",
+        language="python",
+        provider="openai",
+        model="gpt-6.2-astra",
+        overview_summary="Prior external run",
+    )
+    db.db_replace_paper2code_concepts(
+        "doc_fe_loc",
+        [{"id": "c1", "position": 0, "title": "Core", "original_code": "x = 1"}],
+    )
+
+    # Switch document to local_only while global analysis provider is local ollama
+    db.db_update_processing_policy("doc_fe_loc", "local_only")
+    doc = db.db_get_document("doc_fe_loc")
+    monkeypatch.setattr("services.paper2code.get_analysis_provider", lambda: "ollama")
+    monkeypatch.setattr("services.processing_policy.provider_is_local", lambda p, *a: p == "ollama")
+
+    llm_calls = []
+
+    async def fake_fe_json(*a, **kw):
+        llm_calls.append(kw.get("provider"))
+        if kw.get("usage_label") == "paper2code_full_example":
+            return {"language": "python", "code": "x = 1\nprint(x)\n"}
+        return {"status": "verified", "summary": "ok", "notes": []}
+
+    monkeypatch.setattr("services.paper2code.complete_json_with_override", fake_fe_json)
+
+    # Stale project["provider"] == "openai" must be blocked when provider=None
+    with pytest.raises(HTTPException) as exc_info:
+        paper2code.start_full_example_task(
+            "doc_fe_loc",
+            doc,
+            [{"page_num": 1, "text": "Method"}],
+            provider=None,
+            model=None,
+            effort="low",
+            include_user_edits=False,
+        )
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail["code"] == "external_processing_blocked"
+    assert llm_calls == []
+    assert document_tasks.latest_task("doc_fe_loc", "paper2code_full_example") is None
+
+    # Explicit local ollama override is permitted
+    task = paper2code.start_full_example_task(
+        "doc_fe_loc",
+        doc,
+        [{"page_num": 1, "text": "Method"}],
+        provider="ollama",
+        model="qwen3.5:9b",
+        effort="low",
+        include_user_edits=False,
+    )
+    await paper2code._running[task["id"]]
+    assert llm_calls == ["ollama", "ollama"]
+    assert db.db_get_paper2code_project("doc_fe_loc")["full_example_code"] == "x = 1\nprint(x)\n"
+
+
+@pytest.mark.asyncio
+async def test_official_github_mixed_language_repo_validates_syntax_per_source_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "mixed_lang.db"))
+    db.init_db()
+    _seed_user_and_doc(tmp_path, "doc_mix")
+    doc = db.db_get_document("doc_mix")
+    pages = [{"page_num": 1, "text": "Abstract\nMixed Python and C++ kernels."}]
+
+    py_a = "def launch_kernel(x):\n    return x * 2\n"
+    py_b = "def helper(y):\n    return y + 1\n"
+    cpp_kernel = "float fast_op(float x) {\n    return x * 2.0f;\n}\n"
+
+    monkeypatch.setattr(
+        "services.paper2code_github.discover_official_repo",
+        lambda *a, **k: asyncio.sleep(0, result={
+            "found": True,
+            "owner": "lab",
+            "repo": "hybrid",
+            "url": "https://github.com/lab/hybrid",
+            "default_branch": "main",
+            "language": "Python",
+            "tree": ["python/ops.py", "python/helper.py", "csrc/kernel.cpp"],
+            "readme": "Hybrid Python + C++ repo",
+            "source": "pdf_front_matter",
+            "verified": True,
+        }),
+    )
+    monkeypatch.setattr(
+        "services.paper2code_github.fetch_raw_repo_files",
+        lambda *a, **k: asyncio.sleep(0, result={
+            "python/ops.py": py_a,
+            "python/helper.py": py_b,
+            "csrc/kernel.cpp": cpp_kernel,
+        }),
+    )
+
+    async def fake_mixed_json(sys_p, user_p, **kw):
+        label = kw.get("usage_label")
+        if label == "paper2code_select_files":
+            return {"files": ["python/ops.py", "python/helper.py", "csrc/kernel.cpp"]}
+        if label == "paper2code_extract_concepts":
+            return {
+                "overview_summary": "Hybrid Python wrapper + C++ kernel",
+                "language": "python",
+                "framework": "PyTorch",
+                "concepts": [
+                    {
+                        "title": "Python Launcher",
+                        "summary": "Calls kernel",
+                        "source_file_path": "python/ops.py",
+                        "code": py_a.strip(),
+                        "key_lines": [1, 2],
+                    },
+                    {
+                        "title": "C++ Kernel",
+                        "summary": "Core compute",
+                        "source_file_path": "csrc/kernel.cpp",
+                        "code": cpp_kernel.strip(),
+                        "key_lines": [1, 2],
+                    },
+                ],
+            }
+        return {
+            "summary": "Both Python and C++ snippets match paper",
+            "concepts": [
+                {"index": 0, "status": "verified", "notes": []},
+                {"index": 1, "status": "verified", "notes": []},
+            ],
+        }
+
+    monkeypatch.setattr("services.paper2code.complete_json_with_override", fake_mixed_json)
+
+    task = paper2code.start_generation_task(
+        "doc_mix",
+        doc,
+        pages,
+        str(tmp_path / "paper.pdf"),
+        provider="openai",
+        model="gpt-6.2-astra",
+        effort="medium",
+        language="python",
+        framework="",
+        repo_url_override=None,
+        force_ai_only=False,
+    )
+    await paper2code._running[task["id"]]
+    concepts = db.db_list_paper2code_concepts("doc_mix")
+    assert len(concepts) == 2
+    assert concepts[0]["verification_status"] == "verified"
+    assert concepts[1]["verification_status"] == "verified"
+    assert not any(n["category"] == "syntax" for n in concepts[1]["verification_notes"])
+
+
+@pytest.mark.asyncio
+async def test_prestart_cancellation_and_stale_task_event_isolation(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "race.db"))
+    db.init_db()
+    _seed_user_and_doc(tmp_path, "doc_pre")
+    doc_pre = db.db_get_document("doc_pre")
+
+    async def unused_json(*a, **kw):
+        return {"overview_summary": "x", "language": "python", "framework": "", "concepts": [{"title": "C", "code": "x=1"}]}
+
+    monkeypatch.setattr("services.paper2code.complete_json_with_override", unused_json)
+
+    # Part A: cancel synchronously BEFORE worker coroutine even enters try:
+    t_pre = paper2code.start_generation_task(
+        "doc_pre",
+        doc_pre,
+        [{"page_num": 1, "text": "Method"}],
+        str(tmp_path / "paper.pdf"),
+        provider="openai",
+        model="gpt-6.2-astra",
+        effort="low",
+        language="python",
+        framework="",
+        repo_url_override=None,
+        force_ai_only=True,
+    )
+    pre_worker = paper2code._running[t_pre["id"]]
+    assert paper2code.cancel_active_task("doc_pre") is True
+    proj_pre = db.db_get_paper2code_project("doc_pre")
+    assert proj_pre["status"] == "failed"
+    assert proj_pre["active_task_id"] is None
+    assert proj_pre["error"] == "cancelled"
+    assert document_tasks.get_task(t_pre["id"])["status"] == "cancelled"
+
+    pre_events = [ev async for ev in paper2code.subscribe_events("doc_pre")]
+    assert pre_events[-1]["type"] == "cancelled"
+
+    await asyncio.gather(pre_worker, return_exceptions=True)
+    await asyncio.sleep(0)
+    assert t_pre["id"] not in paper2code._running
+
+    # Part B: T1 cancelled and T2 starts immediately; T1's late cleanup/events must not clobber T2
+    _seed_user_and_doc(tmp_path, "doc_race", username="bob")
+    doc_race = db.db_get_document("doc_race")
+    t1_id_holder = {}
+    t2_gate = asyncio.Event()
+
+    async def race_json(sys_p, user_p, **kw):
+        label = kw.get("usage_label")
+        if label == "paper2code_generate" and not t1_id_holder.get("t2_started"):
+            try:
+                await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                # Delay T1 unwinding until T2 is already active
+                await t2_gate.wait()
+                raise
+        if label == "paper2code_verify":
+            return {"summary": "T2 verified", "concepts": [{"index": 0, "status": "verified", "notes": []}]}
+        await asyncio.sleep(0.02)
+        return {
+            "overview_summary": "T2 ok",
+            "language": "python",
+            "framework": "",
+            "concepts": [{"title": "T2 Concept", "summary": "ok", "code": "val = 42", "key_lines": [1]}],
+        }
+
+    monkeypatch.setattr("services.paper2code.complete_json_with_override", race_json)
+    t1 = paper2code.start_generation_task(
+        "doc_race", doc_race, [{"page_num": 1, "text": "Method"}], str(tmp_path / "paper.pdf"),
+        provider="openai", model="gpt-6.2-astra", effort="low",
+        language="python", framework="", repo_url_override=None, force_ai_only=True,
+    )
+    t1_worker = paper2code._running[t1["id"]]
+    t1_id_holder["id"] = t1["id"]
+    await asyncio.sleep(0)  # let T1 enter sleep(10)
+
+    assert paper2code.cancel_active_task("doc_race") is True
+    t1_id_holder["t2_started"] = True
+
+    t2 = paper2code.start_generation_task(
+        "doc_race", doc_race, [{"page_num": 1, "text": "Method"}], str(tmp_path / "paper.pdf"),
+        provider="openai", model="gpt-6.2-astra", effort="low",
+        language="python", framework="", repo_url_override=None, force_ai_only=True,
+    )
+    t2_worker = paper2code._running[t2["id"]]
+
+    # Explicitly inject stale T1 events AND let T1 unwind while T2 is streaming
+    paper2code._emit_event("doc_race", {"type": "cancelled", "task_id": t1["id"], "kind": "paper2code_generate", "stage": "cancelled", "status": "cancelled"})
+    t2_gate.set()
+
+    race_events = [ev async for ev in paper2code.subscribe_events("doc_race")]
+    await asyncio.gather(t1_worker, t2_worker, return_exceptions=True)
+
+    assert race_events[-1]["type"] == "complete"
+    assert race_events[-1]["task_id"] == t2["id"]
+    assert not any(ev.get("task_id") == t1["id"] and ev.get("type") == "cancelled" for ev in race_events)
+    proj_race = db.db_get_paper2code_project("doc_race")
+    assert proj_race["status"] == "ready"
+    assert proj_race["overview_summary"] == "T2 ok"
+    assert t1["id"] not in paper2code._running
+    assert t2["id"] not in paper2code._running
