@@ -46,6 +46,9 @@ export function getGraphPalette(targetEl = null) {
     figure: norm('--rg-node-figure', success),
     tag: norm('--rg-node-tag', isLight ? '#b86b52' : '#c97a63'),
     edgeCitation: norm('--rg-edge-citation', isLight ? '#64748b' : '#94a3b8'),
+    edgeBibCoupling: norm('--rg-edge-bib-coupling', isLight ? '#0891b2' : '#22d3ee'),
+    edgeDomain: norm('--rg-edge-domain', isLight ? '#0d9488' : '#2dd4bf'),
+    edgeMethod: norm('--rg-edge-method', isLight ? '#d97706' : '#fbbf24'),
     edgeCategory: norm('--rg-edge-category', isLight ? '#64748b' : '#7b8aa0'),
     edgeDefault: norm('--rg-edge-default', isLight ? '#94a3b8' : '#64748b'),
   }
@@ -182,6 +185,33 @@ export function buildGraphStylesheet(palette) {
         'line-color': palette.edgeCitation,
         'target-arrow-color': palette.edgeCitation,
         opacity: 0.88,
+      },
+    },
+    {
+      selector: 'edge[type="bib_coupling"]',
+      style: {
+        'line-style': 'dashed',
+        width: 1.5,
+        'line-color': palette.edgeBibCoupling,
+        opacity: 0.82,
+      },
+    },
+    {
+      selector: 'edge[type="same_domain"]',
+      style: {
+        'line-style': 'dashed',
+        width: 1.6,
+        'line-color': palette.edgeDomain,
+        opacity: 0.84,
+      },
+    },
+    {
+      selector: 'edge[type="same_method"]',
+      style: {
+        'line-style': 'dashed',
+        width: 1.6,
+        'line-color': palette.edgeMethod,
+        opacity: 0.84,
       },
     },
     {

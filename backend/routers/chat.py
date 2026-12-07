@@ -427,10 +427,11 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
     """Research Graph 우측 사이드바에서 선택한 노드와 연결된 관련 논문·개념·
     태그·메모·Figure·인용/사용자 연결 데이터를 함께 참조해 답변을 스트리밍한다."""
     from services.knowledge_graph import (
-        _build_category_edges,
+        _build_axis_relation_edges,
         _extract_memo_text,
         _list_research_documents,
         _parse_memo_page_number,
+        compute_bibliographic_coupling_edges,
     )
     from services.db import (
         db_get_concept_edges_for_concepts,
@@ -495,8 +496,9 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
     latest_question = data.messages[-1].content if data.messages else ""
     paper_enrichment = db_get_graph_paper_enrichment(current_user, doc_ids)
     paper_edges = db_get_paper_edges_for_docs(doc_ids)
-    category_edges = _build_category_edges(docs)
     concept_links = db_get_concepts_for_docs(doc_ids)
+    axis_edges, _, _ = _build_axis_relation_edges(docs, paper_edges, concept_links)
+    bib_coupling_edges = compute_bibliographic_coupling_edges(docs, paper_edges)
 
     titles_by_doc: dict[str, str] = {}
     doc_index_by_id: dict[str, int] = {}
@@ -540,6 +542,8 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
             continue
         detail = edge.get("detail") if isinstance(edge.get("detail"), dict) else {}
         etype = edge.get("edge_type") or "citation"
+        if etype in {"dismissed_link", "verified_relation"}:
+            continue
         src_label = f"[논문 {doc_index_by_id[src]}] {titles_by_doc[src]}"
         tgt_label = f"[논문 {doc_index_by_id[tgt]}] {titles_by_doc[tgt]}"
         if etype == "user_link":
@@ -547,20 +551,37 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
             note = (detail.get("note") or "").strip()
             note_part = f" (사용자 메모: {note})" if note else ""
             relation_lines.append(f"- 사용자 연결({rel}): {src_label} -> {tgt_label}{note_part}")
-        else:
+        elif etype == "citation":
             ref_num = detail.get("ref_num")
             ref_part = f" [Ref #{ref_num}]" if ref_num is not None else ""
             relation_lines.append(f"- 인용 관계: {src_label} 이(가) {tgt_label} 을(를) 인용{ref_part}")
 
-    for edge in category_edges:
+    for edge in bib_coupling_edges:
         src = str(edge.get("source") or "").removeprefix("paper:")
         tgt = str(edge.get("target") or "").removeprefix("paper:")
         if src in doc_index_by_id and tgt in doc_index_by_id:
-            topic = edge.get("category") or ""
+            ref_cnt = edge.get("shared_ref_count", 0)
             relation_lines.append(
-                f"- 공유 핵심 주제({topic}): [논문 {doc_index_by_id[src]}] {titles_by_doc[src]} <-> "
+                f"- 공통 참고문헌({ref_cnt}편): [논문 {doc_index_by_id[src]}] {titles_by_doc[src]} <-> "
                 f"[논문 {doc_index_by_id[tgt]}] {titles_by_doc[tgt]}"
             )
+
+    for edge in axis_edges:
+        src = str(edge.get("source") or "").removeprefix("paper:")
+        tgt = str(edge.get("target") or "").removeprefix("paper:")
+        if src in doc_index_by_id and tgt in doc_index_by_id:
+            if edge["type"] == "same_domain":
+                lbl = edge.get("shared_domain") or ""
+                relation_lines.append(
+                    f"- 같은 도메인({lbl}): [논문 {doc_index_by_id[src]}] {titles_by_doc[src]} <-> "
+                    f"[논문 {doc_index_by_id[tgt]}] {titles_by_doc[tgt]}"
+                )
+            elif edge["type"] == "same_method":
+                lbl = edge.get("shared_method") or ""
+                relation_lines.append(
+                    f"- 같은 방법론({lbl}): [논문 {doc_index_by_id[src]}] {titles_by_doc[src]} <-> "
+                    f"[논문 {doc_index_by_id[tgt]}] {titles_by_doc[tgt]}"
+                )
 
     for concept_name, linked_doc_ids in docs_by_concept.items():
         if len(linked_doc_ids) >= 2:

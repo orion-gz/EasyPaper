@@ -1529,5 +1529,22 @@
   "researchGraph.perspective.toggleTooltip": "View perspective subgraph from search matches",
   "researchGraph.perspective.banner": "Perspective subgraph for '{{query}}' ({{count}} nodes)",
   "researchGraph.brief.prereqQueue": "Recommended Reading Order",
-  "researchGraph.brief.clusterQuickCompare": "Cluster Quick-Compare"
+  "researchGraph.brief.clusterQuickCompare": "Cluster Quick-Compare",
+  "researchGraph.edgeType.bib_coupling": "Shared References",
+  "researchGraph.edgeType.same_domain": "Same Domain",
+  "researchGraph.edgeType.same_method": "Same Methodology",
+  "researchGraph.groups.byDomain": "By Domain",
+  "researchGraph.groups.byMethod": "By Method",
+  "researchGraph.relation.bibCoupling": "Shared references ({{count}})",
+  "researchGraph.relation.bothAxes": "Core peers · Domain + Method ({{count}})",
+  "researchGraph.relation.sameDomain": "Same domain · Alternative methods ({{count}})",
+  "researchGraph.relation.sameMethod": "Same methodology · Cross-domain ({{count}})",
+  "researchGraph.edge.bibCouplingDetail": "Both papers share {{count}} common references.",
+  "researchGraph.edge.sameDomainDetail": "Shared domain: {{domain}}",
+  "researchGraph.edge.sameMethodDetail": "Shared methodology: {{method}}",
+  "researchGraph.edge.verifiedBadge": "AI Verified",
+  "researchGraph.chat.relBibCoupling": "Shared Refs",
+  "researchGraph.chat.relBothAxes": "Domain + Method",
+  "researchGraph.chat.relSameDomain": "Same Domain",
+  "researchGraph.chat.relSameMethod": "Same Method"
 }

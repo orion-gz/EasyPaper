@@ -1838,6 +1838,27 @@ def db_delete_paper_edge(doc_id_a: str, doc_id_b: str, edge_type: str) -> bool:
         return deleted
 
 
+def db_delete_paper_edges_by_type_for_docs(doc_ids: List[str], edge_type: str) -> int:
+    """주어진 사용자 소유 문서 집합 내부의 특정 edge_type 엣지를 일괄 삭제한다(재분석 초기화용)."""
+    if not doc_ids or not edge_type:
+        return 0
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholders = ",".join("?" for _ in doc_ids)
+        cursor.execute(
+            f"""
+            DELETE FROM paper_edges
+            WHERE edge_type = ?
+              AND doc_id_a IN ({placeholders})
+              AND doc_id_b IN ({placeholders})
+            """,
+            [edge_type] + list(doc_ids) + list(doc_ids),
+        )
+        count = cursor.rowcount or 0
+        conn.commit()
+        return count
+
+
 def db_get_paper_edges_for_docs(doc_ids: List[str]) -> List[Dict[str, Any]]:
     """양쪽 doc_id가 모두 주어진 집합에 속하는 엣지만 반환한다(다른 사용자
     소유 문서로 향하는 엣지가 섞여 나오지 않도록 호출부에서 doc_ids를

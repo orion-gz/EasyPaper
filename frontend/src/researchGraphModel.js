@@ -54,6 +54,9 @@ export const NODE_TYPE_SPECS = {
 export const EDGE_TYPE_ORDER = [
   'user_link',
   'citation',
+  'bib_coupling',
+  'same_domain',
+  'same_method',
   'suggested_link',
   'category',
   'similar_to',
@@ -67,7 +70,7 @@ export const USER_LINK_RELATIONS = ['related', 'extends', 'contrasts', 'baseline
 
 export const GRAPH_LENS_ORDER = ['landscape', 'lineage', 'activity', 'full']
 
-export const COLOR_BY_MODES = ['folder', 'topic', 'status']
+export const COLOR_BY_MODES = ['folder', 'domain', 'method', 'status']
 
 export const DEFAULT_PHYSICS_CONFIG = {
   centerForce: 0.34,
@@ -97,6 +100,33 @@ export const EDGE_TYPE_SPECS = {
     colorVar: '--rg-edge-citation',
     fallback: '#64748b',
     labelKey: 'common:researchGraph.edgeType.citation',
+  },
+  bib_coupling: {
+    type: 'bib_coupling',
+    lineStyle: 'dashed',
+    arrow: false,
+    curved: false,
+    colorVar: '--rg-edge-bib-coupling',
+    fallback: '#0891b2',
+    labelKey: 'common:researchGraph.edgeType.bib_coupling',
+  },
+  same_domain: {
+    type: 'same_domain',
+    lineStyle: 'dashed',
+    arrow: false,
+    curved: false,
+    colorVar: '--rg-edge-domain',
+    fallback: '#0d9488',
+    labelKey: 'common:researchGraph.edgeType.same_domain',
+  },
+  same_method: {
+    type: 'same_method',
+    lineStyle: 'dashed',
+    arrow: false,
+    curved: true,
+    colorVar: '--rg-edge-method',
+    fallback: '#d97706',
+    labelKey: 'common:researchGraph.edgeType.same_method',
   },
   suggested_link: {
     type: 'suggested_link',
@@ -354,6 +384,8 @@ export function enrichGraphElements(graphData, { favoriteIds = new Set(), memoCo
         })
       : 0
     const primaryTopic = node.type === 'paper' ? extractPrimaryTopic(node) : null
+    const paperDomain = node.type === 'paper' ? extractPaperDomain(node) : null
+    const paperMethod = node.type === 'paper' ? extractPaperMethod(node) : null
     const isUnreadPrerequisite = node.type === 'paper' && !isRead && citedByOthers.has(id)
     const isBridge = node.type === 'concept' || node.type === 'tag'
       ? (node.type === 'concept' ? (conceptPaperCount.get(id) || 0) >= 2 : deg >= 2)
@@ -368,6 +400,8 @@ export function enrichGraphElements(graphData, { favoriteIds = new Set(), memoCo
       rawImportance: rawScore,
       activityScore,
       primaryTopic,
+      paperDomain,
+      paperMethod,
       isBridge,
       isUnreadPrerequisite,
       shortLabel: truncateNodeLabel(node.label, node.type === 'paper' ? 24 : 20),
@@ -447,11 +481,19 @@ export function computeGraphSummary(graphData) {
   for (const edge of edges) {
     if (edgeCounts[edge.type] !== undefined) edgeCounts[edge.type]++
     if (edge.type === 'category' && edge.category) clusterTopics.add(edge.category)
+    if (edge.type === 'same_domain' && edge.shared_domain) clusterTopics.add(`domain:${edge.shared_domain}`)
+    if (edge.type === 'same_method' && edge.shared_method) clusterTopics.add(`method:${edge.shared_method}`)
     if (edge.type !== 'shows_figure' && edge.type !== 'notes_on') {
       inc(semanticDegree, edge.source)
       inc(semanticDegree, edge.target)
     }
-    if (edge.type === 'citation' || edge.type === 'category') {
+    if (
+      edge.type === 'citation' ||
+      edge.type === 'bib_coupling' ||
+      edge.type === 'same_domain' ||
+      edge.type === 'same_method' ||
+      edge.type === 'category'
+    ) {
       inc(paperToPaperDegree, edge.source)
       inc(paperToPaperDegree, edge.target)
     }
@@ -699,12 +741,26 @@ export function computeTagFilteredSubgraphIds(graphData, filterValue) {
     if (node.type !== 'paper') continue
     const pt = node.paper_tags
     if (role !== 'legacy' && pt && typeof pt === 'object') {
-      const field = ROLE_TO_PAPER_TAGS_FIELD[role]
-      const list = (field && pt[field]) || []
-      if (list.some(item => readTagItemName(item) === name)) {
+      const fields = role === 'domain'
+        ? ['domains', 'subdomains']
+        : role === 'method'
+          ? ['methods', 'specific_methods']
+          : [ROLE_TO_PAPER_TAGS_FIELD[role]].filter(Boolean)
+      const matched = fields.some(field =>
+        (pt[field] || []).some(item => readTagItemName(item) === name),
+      )
+      if (matched) {
         matchingPaperIds.add(node.id)
         continue
       }
+    }
+    if (role === 'domain' && (node.paperDomain || extractPaperDomain(node)) === name) {
+      matchingPaperIds.add(node.id)
+      continue
+    }
+    if (role === 'method' && (node.paperMethod || extractPaperMethod(node)) === name) {
+      matchingPaperIds.add(node.id)
+      continue
     }
     if (role === 'legacy' && (node.categories || []).includes(name)) {
       matchingPaperIds.add(node.id)
@@ -743,6 +799,10 @@ export function categorizePaperRelations(paperId, neighborNodes, connectedEdges)
     suggestedLinks: [],
     cites: [],
     citedBy: [],
+    bibCoupling: [],
+    bothAxes: [],
+    sameDomain: [],
+    sameMethod: [],
     sharedTopic: [],
     concepts: [],
     tags: [],
@@ -750,6 +810,8 @@ export function categorizePaperRelations(paperId, neighborNodes, connectedEdges)
     figures: [],
   }
   const seen = Object.fromEntries(Object.keys(buckets).map(k => [k, new Set()]))
+  const domainByOther = new Map()
+  const methodByOther = new Map()
 
   for (const edge of connectedEdges || []) {
     const otherId = edge.source === paperId ? edge.target : edge.target === paperId ? edge.source : null
@@ -774,8 +836,11 @@ export function categorizePaperRelations(paperId, neighborNodes, connectedEdges)
       buckets.suggestedLinks.push({
         node,
         edge,
+        axis: edge.axis || 'lexical',
         score: Number(edge.score || 0),
         reason: edge.reason || '',
+        sharedDomains: Array.isArray(edge.shared_domains) ? edge.shared_domains : [],
+        sharedMethods: Array.isArray(edge.shared_methods) ? edge.shared_methods : [],
         sharedConcepts: Array.isArray(edge.shared_concepts) ? edge.shared_concepts : [],
         sharedTerms: Array.isArray(edge.shared_terms) ? edge.shared_terms : [],
       })
@@ -787,6 +852,44 @@ export function categorizePaperRelations(paperId, neighborNodes, connectedEdges)
       const relation = edge.relation || edge.detail?.relation || null
       const context = edge.context || edge.detail?.context || ''
       buckets[bucketKey].push({ node, edge, refNum, relation, context })
+    } else if (edge.type === 'bib_coupling') {
+      if (seen.bibCoupling.has(node.id)) continue
+      seen.bibCoupling.add(node.id)
+      buckets.bibCoupling.push({
+        node,
+        edge,
+        sharedRefCount: Number(edge.shared_ref_count || 0),
+        score: Number(edge.score || 0),
+        reason: edge.reason || '',
+      })
+    } else if (edge.type === 'same_domain') {
+      if (!domainByOther.has(node.id)) {
+        domainByOther.set(node.id, {
+          node,
+          edge,
+          domain: edge.shared_domain || (Array.isArray(edge.shared_domains) ? edge.shared_domains[0] : '') || '',
+          domains: Array.isArray(edge.shared_domains) ? edge.shared_domains : [],
+          methods: Array.isArray(edge.shared_methods) ? edge.shared_methods : [],
+          axis: edge.axis || 'domain',
+          verified: Boolean(edge.verified),
+          score: Number(edge.score || 0),
+          reason: edge.reason || '',
+        })
+      }
+    } else if (edge.type === 'same_method') {
+      if (!methodByOther.has(node.id)) {
+        methodByOther.set(node.id, {
+          node,
+          edge,
+          method: edge.shared_method || (Array.isArray(edge.shared_methods) ? edge.shared_methods[0] : '') || '',
+          methods: Array.isArray(edge.shared_methods) ? edge.shared_methods : [],
+          domains: Array.isArray(edge.shared_domains) ? edge.shared_domains : [],
+          axis: edge.axis || 'method',
+          verified: Boolean(edge.verified),
+          score: Number(edge.score || 0),
+          reason: edge.reason || '',
+        })
+      }
     } else if (edge.type === 'category') {
       if (seen.sharedTopic.has(node.id)) continue
       seen.sharedTopic.add(node.id)
@@ -807,6 +910,42 @@ export function categorizePaperRelations(paperId, neighborNodes, connectedEdges)
       if (seen.figures.has(node.id)) continue
       seen.figures.add(node.id)
       buckets.figures.push({ node, edge })
+    }
+  }
+
+  // Promote papers matching BOTH domain and methodology into `bothAxes` so they aren't duplicated
+  const bothIds = new Set()
+  for (const [otherId, domEntry] of domainByOther.entries()) {
+    const methEntry = methodByOther.get(otherId)
+    if (methEntry || domEntry.axis === 'both') {
+      bothIds.add(otherId)
+      buckets.bothAxes.push({
+        node: domEntry.node,
+        edge: domEntry.edge,
+        domain: domEntry.domain,
+        method: methEntry?.method || domEntry.methods[0] || '',
+        verified: Boolean(domEntry.verified || methEntry?.verified),
+        score: Math.max(domEntry.score, methEntry?.score || 0),
+        reason: domEntry.reason || methEntry?.reason || '',
+      })
+    } else {
+      buckets.sameDomain.push(domEntry)
+    }
+  }
+  for (const [otherId, methEntry] of methodByOther.entries()) {
+    if (bothIds.has(otherId)) continue
+    if (methEntry.axis === 'both') {
+      buckets.bothAxes.push({
+        node: methEntry.node,
+        edge: methEntry.edge,
+        domain: methEntry.domains[0] || '',
+        method: methEntry.method,
+        verified: Boolean(methEntry.verified),
+        score: methEntry.score,
+        reason: methEntry.reason || '',
+      })
+    } else {
+      buckets.sameMethod.push(methEntry)
     }
   }
 
@@ -942,6 +1081,38 @@ export function pushNavHistory(history, index, nodeId, maxLen = 24) {
   return { history: next, index: next.length - 1 }
 }
 
+export function extractPaperDomain(paperNode) {
+  const pt = paperNode?.paper_tags
+  if (pt && typeof pt === 'object') {
+    for (const field of ['domains', 'subdomains', 'primary_topics']) {
+      if (Array.isArray(pt[field]) && pt[field].length > 0) {
+        const first = pt[field][0]
+        const name = typeof first === 'string' ? first : first?.name
+        if (name && String(name).trim() && String(name).trim() !== 'Other') return String(name).trim()
+      }
+    }
+  }
+  if (Array.isArray(paperNode?.categories) && paperNode.categories.length > 0) {
+    const first = String(paperNode.categories[0] || '').trim()
+    if (first && first !== 'Other') return first
+  }
+  return null
+}
+
+export function extractPaperMethod(paperNode) {
+  const pt = paperNode?.paper_tags
+  if (pt && typeof pt === 'object') {
+    for (const field of ['methods', 'specific_methods']) {
+      if (Array.isArray(pt[field]) && pt[field].length > 0) {
+        const first = pt[field][0]
+        const name = typeof first === 'string' ? first : first?.name
+        if (name && String(name).trim() && String(name).trim() !== 'Other') return String(name).trim()
+      }
+    }
+  }
+  return null
+}
+
 export function extractPrimaryTopic(paperNode) {
   const pt = paperNode?.paper_tags
   if (pt && typeof pt === 'object' && Array.isArray(pt.primary_topics) && pt.primary_topics.length > 0) {
@@ -975,6 +1146,9 @@ export function getLensPreset(lens) {
       edgeTypes: {
         user_link: true,
         citation: true,
+        bib_coupling: true,
+        same_domain: false,
+        same_method: false,
         suggested_link: false,
         category: false,
         similar_to: false,
@@ -992,8 +1166,11 @@ export function getLensPreset(lens) {
       edgeTypes: {
         user_link: true,
         citation: true,
+        bib_coupling: true,
+        same_domain: true,
+        same_method: true,
         suggested_link: false,
-        category: true,
+        category: false,
         similar_to: false,
         has_concept: false,
         tagged_with: false,
@@ -1010,7 +1187,7 @@ export function getLensPreset(lens) {
       hideLeafNodes: false,
     }
   }
-  // 'landscape' (default Obsidian Paper Map): clean papers + bridge concepts/tags + direct links
+  // 'landscape' (default Obsidian Paper Map): clean papers + bridge concepts/tags + domain/method/lineage links
   return {
     nodeTypes: { paper: true, concept: true, tag: true, note: false, figure: false },
     edgeTypes: createDefaultEdgeTypeVisibility(),
@@ -1092,6 +1269,30 @@ export function buildPaperColorGroups(nodes, { colorBy = 'folder', palette = {} 
         colorByNodeId.set(p.id, mutedNeutral)
         groupKeyByNodeId.set(p.id, 'status:unread')
         registerGroup('status:unread', '__status_unread__', mutedNeutral, 'status', 'unread')
+      }
+    } else if (colorBy === 'method') {
+      const method = p.paperMethod || extractPaperMethod(p)
+      if (method) {
+        const col = TOPIC_COLOR_PALETTE[hashStringIdx(`m:${method}`, TOPIC_COLOR_PALETTE.length)]
+        colorByNodeId.set(p.id, col)
+        groupKeyByNodeId.set(p.id, `method:${method}`)
+        registerGroup(`method:${method}`, method, col, 'method', method)
+      } else {
+        colorByNodeId.set(p.id, mutedNeutral)
+        groupKeyByNodeId.set(p.id, 'method:__none__')
+        registerGroup('method:__none__', '__untagged__', mutedNeutral, 'method', '__none__')
+      }
+    } else if (colorBy === 'domain') {
+      const domain = p.paperDomain || extractPaperDomain(p)
+      if (domain) {
+        const col = TOPIC_COLOR_PALETTE[hashStringIdx(`d:${domain}`, TOPIC_COLOR_PALETTE.length)]
+        colorByNodeId.set(p.id, col)
+        groupKeyByNodeId.set(p.id, `domain:${domain}`)
+        registerGroup(`domain:${domain}`, domain, col, 'domain', domain)
+      } else {
+        colorByNodeId.set(p.id, mutedNeutral)
+        groupKeyByNodeId.set(p.id, 'domain:__none__')
+        registerGroup('domain:__none__', '__untagged__', mutedNeutral, 'domain', '__none__')
       }
     } else {
       const topic = p.primaryTopic || extractPrimaryTopic(p)
@@ -1310,7 +1511,15 @@ export function collectGraphChatContext(graphData, nodeId = null, { maxRelatedPa
     } else if (type === 'shows_figure') {
       const figNode = nodeById.get(source)
       if (figNode) pushMapList(paperToFigures, target, figNode)
-    } else if (type === 'user_link' || type === 'citation' || type === 'category' || type === 'suggested_link') {
+    } else if (
+      type === 'user_link' ||
+      type === 'citation' ||
+      type === 'bib_coupling' ||
+      type === 'same_domain' ||
+      type === 'same_method' ||
+      type === 'category' ||
+      type === 'suggested_link'
+    ) {
       pushMapList(directPaperEdges, source, { otherId: target, edge: e, direction: 'out' })
       pushMapList(directPaperEdges, target, { otherId: source, edge: e, direction: 'in' })
     }
@@ -1350,7 +1559,9 @@ export function collectGraphChatContext(graphData, nodeId = null, { maxRelatedPa
       }
     }
 
-    // 1. Direct edges: user_link, citation, category
+    // 1. Direct edges: user_link, citation, bib_coupling, same_domain, same_method, category, suggested_link
+    const directDomainSeen = new Set()
+    const directMethodSeen = new Set()
     for (const item of directPaperEdges.get(centerPaperId) || []) {
       const { otherId, edge, direction } = item
       if (edge.type === 'user_link') {
@@ -1362,10 +1573,31 @@ export function collectGraphChatContext(graphData, nodeId = null, { maxRelatedPa
           direction === 'out' ? 'cites' : 'cited_by',
           edge.ref_num != null ? `[${edge.ref_num}]` : '',
         )
+      } else if (edge.type === 'bib_coupling') {
+        addCandidate(otherId, 78, 'bib_coupling', edge.shared_ref_count ? `${edge.shared_ref_count}` : '')
+      } else if (edge.type === 'same_domain') {
+        directDomainSeen.add(otherId)
+        const baseScore = edge.axis === 'both' ? 82 : (edge.verified ? 74 : 68)
+        const relType = edge.axis === 'both' ? 'domain_and_method' : 'same_domain'
+        addCandidate(otherId, baseScore, relType, edge.shared_domain || '')
+      } else if (edge.type === 'same_method') {
+        directMethodSeen.add(otherId)
+        const baseScore = edge.axis === 'both' ? 82 : (edge.verified ? 70 : 64)
+        const relType = edge.axis === 'both' ? 'domain_and_method' : 'same_method'
+        addCandidate(otherId, baseScore, relType, edge.shared_method || '')
       } else if (edge.type === 'category') {
-        addCandidate(otherId, 65, 'category', edge.category || '')
+        addCandidate(otherId, 52, 'category', edge.category || '')
       } else if (edge.type === 'suggested_link') {
-        addCandidate(otherId, 58, 'suggested_link', edge.reason || '')
+        addCandidate(otherId, 55, 'suggested_link', edge.reason || '')
+      }
+    }
+    for (const pid of directDomainSeen) {
+      if (directMethodSeen.has(pid)) {
+        const entry = candidates.get(pid)
+        if (entry && entry.score < 84 && entry.relationType !== 'user_link' && entry.relationType !== 'cites' && entry.relationType !== 'cited_by') {
+          entry.score = Math.max(entry.score, 82)
+          entry.relationType = 'domain_and_method'
+        }
       }
     }
 
@@ -1401,13 +1633,15 @@ export function collectGraphChatContext(graphData, nodeId = null, { maxRelatedPa
       }
     }
 
-    // 3. Shared structured tags (primary_topic / method)
+    // 3. Shared structured tags (specific method tags only — never vague primary_topic or broad domain)
     for (const { tagId, role } of paperToTagEntries.get(centerPaperId) || []) {
-      if (role !== 'primary_topic' && role !== 'method') continue
+      if (role !== 'method') continue
       const tNode = nodeById.get(tagId)
+      const label = (tNode?.label || '').trim()
+      if (!label || label === 'Other' || label === 'Supervised Learning' || label === 'Self-Supervised Learning') continue
       for (const pid of tagToPaperIds.get(tagId) || []) {
         if (pid === centerPaperId) continue
-        addCandidate(pid, role === 'primary_topic' ? 42 : 30, 'shared_tag', tNode?.label || '')
+        addCandidate(pid, 34, 'same_method', label)
       }
     }
 

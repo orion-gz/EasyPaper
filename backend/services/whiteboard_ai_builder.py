@@ -125,20 +125,40 @@ def _extract_bib_fields(meta: Dict[str, Any]) -> Tuple[str, str]:
     return year, authors
 
 
+ALLOWED_RELATION_MODES = frozenset({"all", "both", "domain", "method", "lineage"})
+
+
+def normalize_relation_mode(value: Optional[str]) -> str:
+    clean = str(value or "all").strip().lower()
+    return clean if clean in ALLOWED_RELATION_MODES else "all"
+
+
 def _build_graph_signals(username: str, docs: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Gather fast, local Research Graph signals (citations, user links, concepts, tags, TF-IDF)."""
+    """Gather fast, local Research Graph signals separated cleanly by Lineage, Domain, and Methodology."""
     from services.db import (
         db_get_concepts_for_docs,
         db_get_graph_paper_enrichment,
         db_get_paper_edges_for_docs,
     )
-    from services.knowledge_graph import _build_category_edges, compute_semantic_paper_suggestions
+    from services.knowledge_graph import (
+        _build_axis_relation_edges,
+        _parse_verified_relation_map,
+        compute_bibliographic_coupling_edges,
+        compute_bibliographic_coupling_map,
+        compute_semantic_paper_suggestions,
+    )
+    from services.paper_tags import extract_paper_axes
 
     doc_ids = [d["id"] for d in docs]
     if not doc_ids:
         return {
             "enrichment": {},
             "concepts_by_doc": {},
+            "concept_records_by_doc": {},
+            "axes_by_doc": {},
+            "coupling_map": {},
+            "verified_map": {},
+            "rejected_pairs": set(),
             "edges": [],
             "adjacency": {},
         }
@@ -148,22 +168,52 @@ def _build_graph_signals(username: str, docs: List[Dict[str, Any]]) -> Dict[str,
     concept_links = db_get_concepts_for_docs(doc_ids)
 
     concepts_by_doc: Dict[str, List[str]] = {did: [] for did in doc_ids}
+    concept_records_by_doc: Dict[str, List[Dict[str, Any]]] = {did: [] for did in doc_ids}
     docs_by_concept: Dict[str, List[str]] = {}
+    concept_kind_by_name: Dict[str, str] = {}
     for link in concept_links or []:
         did = link.get("doc_id")
         name = (link.get("name") or "").strip()
+        kind = str(link.get("kind") or "").strip().lower()
         if did in concepts_by_doc and name:
             if name not in concepts_by_doc[did]:
                 concepts_by_doc[did].append(name)
+                concept_records_by_doc[did].append({"name": name, "kind": kind or None})
+            if kind and name not in concept_kind_by_name:
+                concept_kind_by_name[name] = kind
             docs_by_concept.setdefault(name, [])
             if did not in docs_by_concept[name]:
                 docs_by_concept[name].append(did)
+
+    axes_by_doc = {
+        d["id"]: extract_paper_axes(d.get("metadata") or {}, concept_records_by_doc.get(d["id"]))
+        for d in docs
+    }
+    verified_map = _parse_verified_relation_map(paper_edges)
+    coupling_map = compute_bibliographic_coupling_map(docs, min_shared=2)
+    axis_edges, covered_axis_pairs, rejected_pairs = _build_axis_relation_edges(
+        docs, paper_edges, concept_links,
+    )
 
     # Deduplicated weighted pair signals for clustering & LLM grounding
     pair_best: Dict[Tuple[str, str], Dict[str, Any]] = {}
     adjacency: Dict[str, List[Tuple[str, float, str]]] = {did: [] for did in doc_ids}
 
-    def _record_edge(a: str, b: str, *, relation_type: str, weight: float, label: str, reason: str, source: str) -> None:
+    def _record_edge(
+        a: str,
+        b: str,
+        *,
+        relation_type: str,
+        weight: float,
+        label: str,
+        reason: str,
+        source: str,
+        match_axis: str = "lexical",
+        shared_domains: Optional[List[str]] = None,
+        shared_methods: Optional[List[str]] = None,
+        shared_ref_count: int = 0,
+        verified: bool = False,
+    ) -> None:
         if not a or not b or a == b or a not in concepts_by_doc or b not in concepts_by_doc:
             return
         key = (a, b) if relation_type == "cites" else (min(a, b), max(a, b))
@@ -177,12 +227,17 @@ def _build_graph_signals(username: str, docs: List[Dict[str, Any]]) -> Dict[str,
                 "label": _clean_text(label, 60),
                 "reason": _clean_text(reason, 220),
                 "source": source,
+                "match_axis": match_axis,
+                "shared_domains": list(shared_domains or []),
+                "shared_methods": list(shared_methods or []),
+                "shared_ref_count": int(shared_ref_count or 0),
+                "verified": bool(verified),
             }
 
     # 1. Persisted citations and user links
     for edge in paper_edges or []:
         etype = edge.get("edge_type") or "citation"
-        if etype == "dismissed_link":
+        if etype in {"dismissed_link", "verified_relation"}:
             continue
         a = str(edge.get("doc_id_a") or "")
         b = str(edge.get("doc_id_b") or "")
@@ -197,8 +252,10 @@ def _build_graph_signals(username: str, docs: List[Dict[str, Any]]) -> Dict[str,
                 label=note[:42] if note else rel,
                 reason=note or f"User-linked relationship ({rel})",
                 source="user_link",
+                match_axis="lineage",
+                verified=True,
             )
-        else:
+        elif etype == "citation":
             ctx = str(detail.get("context") or "").strip()
             ref_num = detail.get("ref_num")
             label = str(detail.get("label") or (f"Cites [#{ref_num}]" if ref_num is not None else "Cites"))
@@ -209,9 +266,100 @@ def _build_graph_signals(username: str, docs: List[Dict[str, Any]]) -> Dict[str,
                 label=label,
                 reason=ctx or str(detail.get("matched_title") or "Direct citation in references"),
                 source="citation",
+                match_axis="lineage",
+                verified=True,
             )
 
-    # 2. Shared concepts
+    # 2. Bibliographic coupling (shared references >= 2)
+    for edge in compute_bibliographic_coupling_edges(docs, paper_edges, min_shared=2):
+        a = str(edge.get("source") or "").removeprefix("paper:")
+        b = str(edge.get("target") or "").removeprefix("paper:")
+        ref_cnt = int(edge.get("shared_ref_count") or 0)
+        score = float(edge.get("score") or 0.72)
+        _record_edge(
+            a, b,
+            relation_type="related",
+            weight=min(0.92, score),
+            label=f"Shared {ref_cnt} refs",
+            reason=f"Shared {ref_cnt} references (bibliographic coupling)",
+            source="bib_coupling",
+            match_axis="lineage",
+            shared_ref_count=ref_cnt,
+            verified=True,
+        )
+
+    # 3. Domain & Methodology 2-axis relations (LLM-verified + strict structured matching)
+    axis_by_pair: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for edge in axis_edges:
+        a = str(edge.get("source") or "").removeprefix("paper:")
+        b = str(edge.get("target") or "").removeprefix("paper:")
+        if not a or not b or a == b:
+            continue
+        pair = (min(a, b), max(a, b))
+        entry = axis_by_pair.setdefault(pair, {
+            "has_domain": False,
+            "has_method": False,
+            "domains": [],
+            "methods": [],
+            "verified": False,
+            "score": 0.0,
+            "relation": "related",
+            "reason": "",
+        })
+        if edge["type"] == "same_domain":
+            entry["has_domain"] = True
+            for d in edge.get("shared_domains") or ([edge["shared_domain"]] if edge.get("shared_domain") else []):
+                if d and d not in entry["domains"]:
+                    entry["domains"].append(d)
+        elif edge["type"] == "same_method":
+            entry["has_method"] = True
+            for m in edge.get("shared_methods") or ([edge["shared_method"]] if edge.get("shared_method") else []):
+                if m and m not in entry["methods"]:
+                    entry["methods"].append(m)
+        entry["verified"] = entry["verified"] or bool(edge.get("verified"))
+        entry["score"] = max(entry["score"], float(edge.get("score") or 0.0))
+        if edge.get("relation") and edge["relation"] != "none":
+            entry["relation"] = _normalize_relation_type(edge["relation"])
+        if edge.get("reason") and (edge.get("verified") or not entry["reason"]):
+            entry["reason"] = str(edge["reason"])
+
+    for (a, b), info in axis_by_pair.items():
+        if info["has_domain"] and info["has_method"]:
+            m_axis = "both"
+            base_w = 0.94 if info["verified"] else 0.86
+            label = ", ".join((info["domains"][:1] + info["methods"][:1])) or "Domain + Method"
+            source = "verified_both" if info["verified"] else "domain_and_method"
+            rel_type = info["relation"] if info["relation"] != "related" else "compares"
+            reason = info["reason"] or f"Domain ({', '.join(info['domains'][:2])}) & Method ({', '.join(info['methods'][:2])})"
+        elif info["has_domain"]:
+            m_axis = "domain"
+            base_w = 0.84 if info["verified"] else 0.68
+            label = ", ".join(info["domains"][:2]) or "Same Domain"
+            source = "verified_domain" if info["verified"] else "same_domain"
+            rel_type = info["relation"] if info["relation"] != "related" else "compares"
+            reason = info["reason"] or f"Same domain: {', '.join(info['domains'][:2])}"
+        else:
+            m_axis = "method"
+            base_w = 0.80 if info["verified"] else 0.64
+            label = ", ".join(info["methods"][:2]) or "Same Method"
+            source = "verified_method" if info["verified"] else "same_method"
+            rel_type = info["relation"]
+            reason = info["reason"] or f"Same methodology: {', '.join(info['methods'][:2])}"
+        weight = min(0.95, max(base_w, info["score"] * (0.95 if info["verified"] else 0.85)))
+        _record_edge(
+            a, b,
+            relation_type=rel_type,
+            weight=weight,
+            label=label,
+            reason=reason,
+            source=source,
+            match_axis=m_axis,
+            shared_domains=info["domains"],
+            shared_methods=info["methods"],
+            verified=info["verified"],
+        )
+
+    # 4. Shared concepts (respecting rejected_pairs and concept kind -> domain vs method)
     pair_concepts: Dict[Tuple[str, str], List[str]] = {}
     for cname, linked in docs_by_concept.items():
         if len(linked) < 2:
@@ -219,12 +367,24 @@ def _build_graph_signals(username: str, docs: List[Dict[str, Any]]) -> Dict[str,
         for i in range(len(linked)):
             for j in range(i + 1, len(linked)):
                 pair = (min(linked[i], linked[j]), max(linked[i], linked[j]))
+                if pair in rejected_pairs:
+                    continue
                 pair_concepts.setdefault(pair, [])
                 if cname not in pair_concepts[pair]:
                     pair_concepts[pair].append(cname)
     for (a, b), shared in pair_concepts.items():
         top = shared[:3]
-        weight = min(0.92, 0.42 + 0.16 * len(shared))
+        dom_c = [c for c in shared if concept_kind_by_name.get(c) in {"task", "dataset"}]
+        meth_c = [c for c in shared if concept_kind_by_name.get(c) in {"method", "theory"}]
+        if dom_c and meth_c:
+            c_axis = "both"
+        elif dom_c:
+            c_axis = "domain"
+        elif meth_c:
+            c_axis = "method"
+        else:
+            c_axis = "lexical"
+        weight = min(0.88, 0.46 + 0.14 * len(shared))
         _record_edge(
             a, b,
             relation_type="compares",
@@ -232,9 +392,12 @@ def _build_graph_signals(username: str, docs: List[Dict[str, Any]]) -> Dict[str,
             label=", ".join(top),
             reason=f"Shared concepts ({len(shared)}): {', '.join(shared[:5])}",
             source="shared_concepts",
+            match_axis=c_axis,
+            shared_domains=dom_c[:3],
+            shared_methods=meth_c[:3],
         )
 
-    # 3. Local TF-IDF semantic similarity suggestions
+    # 5. Local TF-IDF semantic similarity fallback (blocks rejected & already axis-covered pairs)
     try:
         semantic = compute_semantic_paper_suggestions(
             docs,
@@ -244,6 +407,7 @@ def _build_graph_signals(username: str, docs: List[Dict[str, Any]]) -> Dict[str,
             max_per_paper=3,
             max_total=48,
             min_score=0.22,
+            extra_blocked_pairs=rejected_pairs | covered_axis_pairs,
         )
     except Exception as exc:
         logger.debug("Semantic paper suggestion failed during auto-build signal gathering: %s", exc)
@@ -256,24 +420,13 @@ def _build_graph_signals(username: str, docs: List[Dict[str, Any]]) -> Dict[str,
         _record_edge(
             a, b,
             relation_type="related",
-            weight=min(0.85, score),
+            weight=min(0.75, score),
             label=reason[:44] or "Related",
             reason=f"Semantic similarity ({score:.2f}): {reason}",
             source="semantic_tfidf",
-        )
-
-    # 4. Shared primary topic edges
-    for edge in _build_category_edges(docs):
-        a = str(edge.get("source") or "").removeprefix("paper:")
-        b = str(edge.get("target") or "").removeprefix("paper:")
-        topic = str(edge.get("category") or "Related topic")
-        _record_edge(
-            a, b,
-            relation_type="related",
-            weight=0.45,
-            label=topic,
-            reason=f"Shared primary topic: {topic}",
-            source="primary_topic",
+            match_axis=str(item.get("axis") or "lexical"),
+            shared_domains=item.get("shared_domains") or [],
+            shared_methods=item.get("shared_methods") or [],
         )
 
     edges = sorted(pair_best.values(), key=lambda e: e["weight"], reverse=True)
@@ -287,6 +440,11 @@ def _build_graph_signals(username: str, docs: List[Dict[str, Any]]) -> Dict[str,
     return {
         "enrichment": enrichment,
         "concepts_by_doc": concepts_by_doc,
+        "concept_records_by_doc": concept_records_by_doc,
+        "axes_by_doc": axes_by_doc,
+        "coupling_map": coupling_map,
+        "verified_map": verified_map,
+        "rejected_pairs": rejected_pairs,
         "edges": edges,
         "adjacency": adjacency,
     }
@@ -299,109 +457,166 @@ def _discover_candidate_clusters(
     max_papers: int,
     language: str = "ko",
 ) -> List[Dict[str, Any]]:
-    """Group papers into candidate clusters using graph connected components + topic fallback."""
-    from services.paper_tags import iter_tag_records
-
+    """Group papers into axis-coherent candidate clusters (Core/Lineage, Domain, and Methodology)."""
+    is_ko = language != "en"
     doc_map = {d["id"]: d for d in docs}
-    adjacency: Dict[str, List[Tuple[str, float, str]]] = signals["adjacency"]
-    concepts_by_doc: Dict[str, List[str]] = signals["concepts_by_doc"]
-    edges: List[Dict[str, Any]] = signals["edges"]
+    edges: List[Dict[str, Any]] = signals.get("edges") or []
+    axes_by_doc: Dict[str, Dict[str, Any]] = signals.get("axes_by_doc") or {}
+    concepts_by_doc: Dict[str, List[str]] = signals.get("concepts_by_doc") or {}
 
-    # Connected components over edges
-    visited: Set[str] = set()
-    raw_components: List[List[str]] = []
-    for doc in docs:
-        did = doc["id"]
-        if did in visited:
-            continue
-        if not adjacency.get(did):
-            continue
-        comp: List[str] = []
-        queue = [did]
-        visited.add(did)
-        while queue:
-            cur = queue.pop(0)
-            comp.append(cur)
-            for nb, _w, _lbl in adjacency.get(cur, []):
-                if nb not in visited:
-                    visited.add(nb)
-                    queue.append(nb)
-        if len(comp) >= 2:
-            raw_components.append(comp)
+    def _components_from_edges(filtered_edges: List[Dict[str, Any]]) -> List[List[str]]:
+        adj: Dict[str, List[Tuple[str, float]]] = {}
+        for e in filtered_edges:
+            a, b, w = e["from_doc_id"], e["to_doc_id"], float(e.get("weight") or 0.5)
+            adj.setdefault(a, []).append((b, w))
+            adj.setdefault(b, []).append((a, w))
+        visited: Set[str] = set()
+        comps: List[List[str]] = []
+        for doc in docs:
+            did = doc["id"]
+            if did in visited or not adj.get(did):
+                continue
+            comp: List[str] = []
+            queue = [did]
+            visited.add(did)
+            while queue:
+                cur = queue.pop(0)
+                comp.append(cur)
+                for nb, _w in adj.get(cur, []):
+                    if nb not in visited:
+                        visited.add(nb)
+                        queue.append(nb)
+            if len(comp) >= 2:
+                comp_set = set(comp)
+                comp_sorted = sorted(
+                    comp,
+                    key=lambda x: (
+                        -sum(w for nb, w in adj.get(x, []) if nb in comp_set),
+                        doc_map[x].get("created_at") or "",
+                    ),
+                )
+                comps.append(comp_sorted[:max_papers])
+        return comps
+
+    def _top_label(member_ids: List[str], axis_kind: str) -> str:
+        freq: Dict[str, int] = {}
+        member_set = set(member_ids)
+        for e in edges:
+            if e["from_doc_id"] in member_set and e["to_doc_id"] in member_set:
+                if axis_kind in {"domain", "both"}:
+                    for d in e.get("shared_domains") or []:
+                        freq[d] = freq.get(d, 0) + 2
+                if axis_kind in {"method", "both"}:
+                    for m in e.get("shared_methods") or []:
+                        freq[m] = freq.get(m, 0) + 2
+        for mid in member_ids:
+            ax = axes_by_doc.get(mid) or {}
+            if axis_kind in {"domain", "both"}:
+                for d in ax.get("specific_domains") or []:
+                    freq[d] = freq.get(d, 0) + 1
+            if axis_kind in {"method", "both"}:
+                for m in ax.get("specific_methods") or []:
+                    freq[m] = freq.get(m, 0) + 1
+            if axis_kind == "lineage":
+                for c in concepts_by_doc.get(mid, []):
+                    freq[c] = freq.get(c, 0) + 1
+        ranked = [k for k, v in sorted(freq.items(), key=lambda kv: (-kv[1], kv[0])) if v >= 2][:2]
+        if ranked:
+            return ", ".join(ranked)
+        fallback = [k for k, _v in sorted(freq.items(), key=lambda kv: (-kv[1], kv[0]))][:2]
+        return ", ".join(fallback) or _clean_text(_doc_title(doc_map[member_ids[0]]), 34)
 
     groups: List[Dict[str, Any]] = []
+    seen_sets: Set[frozenset] = set()
 
-    def _summarize_cluster(member_ids: List[str]) -> Tuple[str, int, str]:
+    def _add_group(member_ids: List[str], cluster_axis: str) -> None:
+        key = frozenset(member_ids)
+        if len(member_ids) < 2 or key in seen_sets:
+            return
+        seen_sets.add(key)
         member_set = set(member_ids)
-        internal_edges = [
-            e for e in edges if e["from_doc_id"] in member_set and e["to_doc_id"] in member_set
-        ]
-        # Rank concepts & topics appearing across members
-        concept_freq: Dict[str, int] = {}
-        topic_freq: Dict[str, int] = {}
-        for mid in member_ids:
-            for c in concepts_by_doc.get(mid, []):
-                concept_freq[c] = concept_freq.get(c, 0) + 1
-            meta = (doc_map.get(mid) or {}).get("metadata") or {}
-            for tag in iter_tag_records(meta):
-                if tag.get("role") in {"primary_topic", "method"} and tag.get("name"):
-                    tname = tag["name"]
-                    topic_freq[tname] = topic_freq.get(tname, 0) + 1
-            for cat in (meta.get("categories") or [])[:2]:
-                if isinstance(cat, str) and cat.strip():
-                    topic_freq[cat.strip()] = topic_freq.get(cat.strip(), 0) + 1
+        internal = [e for e in edges if e["from_doc_id"] in member_set and e["to_doc_id"] in member_set]
+        cit_count = sum(1 for e in internal if e["source"] in {"citation", "user_link"})
+        bib_count = sum(1 for e in internal if e["source"] == "bib_coupling")
+        dom_count = sum(1 for e in internal if e.get("match_axis") in {"both", "domain"})
+        meth_count = sum(1 for e in internal if e.get("match_axis") in {"both", "method"})
 
-        top_concepts = [k for k, v in sorted(concept_freq.items(), key=lambda kv: (-kv[1], kv[0])) if v >= 2][:2]
-        top_topics = [k for k, _v in sorted(topic_freq.items(), key=lambda kv: (-kv[1], kv[0]))][:2]
-        label = ", ".join(top_concepts or top_topics)
-        if not label:
-            first_title = _doc_title(doc_map[member_ids[0]])
-            label = _clean_text(first_title, 34)
-
-        cit_count = sum(1 for e in internal_edges if e["source"] == "citation")
-        shared_c_count = sum(1 for e in internal_edges if e["source"] == "shared_concepts")
-        sem_count = sum(1 for e in internal_edges if e["source"] == "semantic_tfidf")
         parts: List[str] = []
-        if language == "en":
-            if cit_count:
-                parts.append(f"{cit_count} citation(s)")
-            if shared_c_count:
-                parts.append(f"{shared_c_count} shared-concept link(s)")
-            if sem_count:
-                parts.append(f"{sem_count} semantic link(s)")
-            reason = " · ".join(parts) or f"{len(internal_edges)} graph link(s)"
-        else:
+        if is_ko:
+            if dom_count:
+                parts.append(f"도메인 {dom_count}건")
+            if meth_count:
+                parts.append(f"방법론 {meth_count}건")
             if cit_count:
                 parts.append(f"인용 {cit_count}건")
-            if shared_c_count:
-                parts.append(f"공유 개념 {shared_c_count}건")
-            if sem_count:
-                parts.append(f"유사도 {sem_count}건")
-            reason = " · ".join(parts) or f"관련 연결 {len(internal_edges)}건"
-        return label, len(internal_edges), reason
+            if bib_count:
+                parts.append(f"공통 참고문헌 {bib_count}건")
+            reason = " · ".join(parts) or f"관련 연결 {len(internal)}건"
+        else:
+            if dom_count:
+                parts.append(f"{dom_count} domain link(s)")
+            if meth_count:
+                parts.append(f"{meth_count} method link(s)")
+            if cit_count:
+                parts.append(f"{cit_count} citation(s)")
+            if bib_count:
+                parts.append(f"{bib_count} shared-ref link(s)")
+            reason = " · ".join(parts) or f"{len(internal)} graph link(s)"
 
-    for comp in raw_components:
-        # Sort members by internal degree descending so capping keeps the densest core
-        comp_set = set(comp)
-        comp_sorted = sorted(
-            comp,
-            key=lambda did: (
-                -sum(w for nb, w, _ in adjacency.get(did, []) if nb in comp_set),
-                doc_map[did].get("created_at") or "",
-            ),
-        )
-        trimmed = comp_sorted[:max_papers]
-        label, rel_count, reason = _summarize_cluster(trimmed)
         groups.append({
             "id": f"rec_{len(groups) + 1}",
-            "label": label,
-            "doc_ids": trimmed,
-            "relation_count": rel_count,
+            "label": _top_label(member_ids, cluster_axis),
+            "axis": cluster_axis,
+            "doc_ids": member_ids,
+            "relation_count": len(internal),
             "reason": reason,
         })
 
-    # Sort recommended groups by relation density then paper count
-    groups.sort(key=lambda g: (g["relation_count"], len(g["doc_ids"])), reverse=True)
+    # 1. Domain-axis clusters (coherent papers solving the same research problem)
+    domain_edges = [e for e in edges if e.get("match_axis") in {"both", "domain"}]
+    for comp in _components_from_edges(domain_edges):
+        _add_group(comp, "domain")
+
+    # 2. Methodology-axis clusters (papers sharing a concrete technique/algorithm)
+    method_edges = [e for e in edges if e.get("match_axis") in {"both", "method"}]
+    for comp in _components_from_edges(method_edges):
+        _add_group(comp, "method")
+
+    # 3. Unified high-precision research clusters (citations + bib_coupling + domain/method axes,
+    #    explicitly excluding weak lexical-only edges so unrelated papers never merge)
+    strong_edges = [
+        e for e in edges
+        if e["source"] in {"citation", "user_link", "bib_coupling"}
+        or e.get("match_axis") in {"both", "domain", "method"}
+    ]
+    for comp in _components_from_edges(strong_edges):
+        comp_set = set(comp)
+        comp_edges = [
+            e for e in strong_edges
+            if e["from_doc_id"] in comp_set and e["to_doc_id"] in comp_set
+        ]
+        has_dom = any(e.get("match_axis") in {"both", "domain"} for e in comp_edges)
+        has_meth = any(e.get("match_axis") in {"both", "method"} for e in comp_edges)
+        if has_dom and has_meth:
+            c_axis = "both"
+        elif has_dom:
+            c_axis = "domain"
+        elif has_meth:
+            c_axis = "method"
+        else:
+            c_axis = "lineage"
+        _add_group(comp, c_axis)
+
+    # 4. Fallback for remaining non-ML/untagged papers with semantic links
+    if not groups and edges:
+        for comp in _components_from_edges(edges):
+            _add_group(comp, "lexical")
+
+    axis_priority = {"both": 3, "domain": 2, "method": 2, "lineage": 2, "lexical": 1}
+    groups.sort(
+        key=lambda g: (g["relation_count"], len(g["doc_ids"]), axis_priority.get(g["axis"], 0)),
+        reverse=True,
+    )
     return groups[:6]
 
 
@@ -422,17 +637,18 @@ def _compute_seed_tfidf_scores(
 ) -> Dict[str, Tuple[float, List[str]]]:
     """Compute uncapped pairwise TF-IDF cosine similarity specifically against `seed_doc_id`.
 
-    Unlike `compute_semantic_paper_suggestions` (which caps `max_per_paper=3` for graph clarity),
-    seed-paper expansion needs up to 9 ranked related papers for one anchor paper.
+    Respects rejected/verified-none pairs, filters ambiguous ML buzzwords, and requires
+    at least 2 distinctive shared terms (or a shared concept) with cosine >= 0.16.
     """
     from services.knowledge_graph import _tokenize_for_similarity
-    from services.paper_tags import iter_tag_records
 
     if len(docs) < 2:
         return {}
 
     enrichment = signals.get("enrichment") or {}
     concepts_by_doc = signals.get("concepts_by_doc") or {}
+    axes_by_doc = signals.get("axes_by_doc") or {}
+    rejected_pairs = signals.get("rejected_pairs") or set()
     doc_tf: Dict[str, Dict[str, float]] = {}
     df: Dict[str, int] = {}
 
@@ -454,9 +670,11 @@ def _compute_seed_tfidf_scores(
             clow = cname.lower()
             weights[f"__concept__:{clow}"] = weights.get(f"__concept__:{clow}", 0.0) + 3.2
             _add_terms(_tokenize_for_similarity(cname), 1.6)
-        for tag in iter_tag_records(meta):
-            if tag.get("role") in {"primary_topic", "method"} and tag.get("name") and tag["name"] != "Other":
-                _add_terms(_tokenize_for_similarity(tag["name"]), 1.5)
+        ax = axes_by_doc.get(did) or {}
+        for term in ax.get("specific_domains") or []:
+            _add_terms(_tokenize_for_similarity(term), 1.4)
+        for term in ax.get("specific_methods") or []:
+            _add_terms(_tokenize_for_similarity(term), 1.4)
 
         if weights:
             doc_tf[did] = weights
@@ -486,10 +704,14 @@ def _compute_seed_tfidf_scores(
 
     seed_vec = tfidf_vecs[seed_doc_id]
     seed_norm = norms[seed_doc_id]
+    seed_concepts = {c.lower() for c in concepts_by_doc.get(seed_doc_id, [])}
     scores: Dict[str, Tuple[float, List[str]]] = {}
 
     for did, vec in tfidf_vecs.items():
         if did == seed_doc_id:
+            continue
+        pair = (min(seed_doc_id, did), max(seed_doc_id, did))
+        if pair in rejected_pairs:
             continue
         dot = 0.0
         shared_terms: List[Tuple[float, str]] = []
@@ -504,13 +726,45 @@ def _compute_seed_tfidf_scores(
         if dot <= 0:
             continue
         cosine = dot / (seed_norm * norms[did])
-        if cosine < 0.08:
-            continue
+        other_concepts = {c.lower() for c in concepts_by_doc.get(did, [])}
+        has_shared_concept = bool(seed_concepts & other_concepts)
         shared_terms.sort(key=lambda item: -item[0])
         top_terms = [t for _, t in shared_terms[:4]]
+        if not has_shared_concept and len(top_terms) < 2:
+            continue
+        if cosine < 0.16:
+            continue
         scores[did] = (round(min(0.95, cosine), 3), top_terms)
 
     return scores
+
+
+def summarize_seed_axis_counts(items: List[Dict[str, Any]]) -> Dict[str, int]:
+    """Count seed-related papers across filter axes (`all`, `both`, `domain`, `method`, `lineage`)."""
+    counts = {"all": len(items), "both": 0, "domain": 0, "method": 0, "lineage": 0}
+    for item in items:
+        axes = set(item.get("matched_axes") or [])
+        if "domain" in axes and "method" in axes:
+            counts["both"] += 1
+        if "domain" in axes:
+            counts["domain"] += 1
+        if "method" in axes:
+            counts["method"] += 1
+        if "lineage" in axes:
+            counts["lineage"] += 1
+    return counts
+
+
+def filter_seed_related_by_mode(items: List[Dict[str, Any]], relation_mode: str) -> List[Dict[str, Any]]:
+    mode = normalize_relation_mode(relation_mode)
+    if mode == "all":
+        return list(items)
+    if mode == "both":
+        return [
+            item for item in items
+            if "domain" in (item.get("matched_axes") or []) and "method" in (item.get("matched_axes") or [])
+        ]
+    return [item for item in items if mode in (item.get("matched_axes") or [])]
 
 
 def rank_related_papers_for_seed(
@@ -520,34 +774,45 @@ def rank_related_papers_for_seed(
     *,
     limit: int = MAX_AUTO_BUILD_PAPERS - 1,
     language: str = "ko",
+    relation_mode: str = "all",
 ) -> List[Dict[str, Any]]:
-    """Rank owned PDF papers by multi-signal relatedness to `seed_doc_id`."""
+    """Rank owned PDF papers by explicit Lineage, Domain, and Methodology relatedness to `seed_doc_id`."""
+    from services.knowledge_graph import _RELATION_VERIFY_MIN_CONFIDENCE
+    from services.paper_tags import extract_paper_axes, match_axis_profiles
+
     is_ko = language != "en"
     doc_map = {d["id"]: d for d in docs}
     if seed_doc_id not in doc_map:
         return []
 
-    seed_doc = doc_map[seed_doc_id]
-    seed_meta = seed_doc.get("metadata") or {}
-    seed_cats = {str(c).strip() for c in (seed_meta.get("categories") or []) if str(c).strip()}
     concepts_by_doc = signals.get("concepts_by_doc") or {}
+    concept_records_by_doc = signals.get("concept_records_by_doc") or {}
+    axes_by_doc = signals.get("axes_by_doc") or {
+        d["id"]: extract_paper_axes(d.get("metadata") or {}, concept_records_by_doc.get(d["id"]))
+        for d in docs
+    }
+    verified_map = signals.get("verified_map") or {}
+    coupling_map = signals.get("coupling_map") or {}
+    rejected_pairs = signals.get("rejected_pairs") or set()
+
+    seed_axes = axes_by_doc.get(seed_doc_id) or extract_paper_axes(doc_map[seed_doc_id].get("metadata") or {})
     seed_concepts = {c.lower(): c for c in concepts_by_doc.get(seed_doc_id, [])}
 
-    # Index direct signals touching seed_doc_id
-    direct_by_other: Dict[str, Dict[str, Any]] = {}
+    # Index direct persisted citation/user_link edges touching seed_doc_id
+    lineage_edge_by_other: Dict[str, Dict[str, Any]] = {}
     for edge in signals.get("edges") or []:
+        if edge.get("source") not in {"citation", "user_link"}:
+            continue
         a, b = edge["from_doc_id"], edge["to_doc_id"]
         if a == seed_doc_id and b != seed_doc_id:
-            other = b
-            direction = "from_seed"
+            other, direction = b, "from_seed"
         elif b == seed_doc_id and a != seed_doc_id:
-            other = a
-            direction = "to_seed"
+            other, direction = a, "to_seed"
         else:
             continue
-        prev = direct_by_other.get(other)
+        prev = lineage_edge_by_other.get(other)
         if prev is None or edge["weight"] > prev["weight"]:
-            direct_by_other[other] = {**edge, "direction": direction}
+            lineage_edge_by_other[other] = {**edge, "direction": direction}
 
     tfidf_scores = _compute_seed_tfidf_scores(seed_doc_id, docs, signals)
 
@@ -557,12 +822,21 @@ def rank_related_papers_for_seed(
         if did == seed_doc_id:
             continue
 
-        direct = direct_by_other.get(did)
-        tfidf_entry = tfidf_scores.get(did)
-        other_concepts = {c.lower(): c for c in concepts_by_doc.get(did, [])}
-        shared_concepts = [seed_concepts[k] for k in seed_concepts if k in other_concepts]
-        other_cats = {str(c).strip() for c in ((doc.get("metadata") or {}).get("categories") or []) if str(c).strip()}
-        shared_cats = sorted(seed_cats & other_cats)
+        pair = (min(seed_doc_id, did), max(seed_doc_id, did))
+        direct = lineage_edge_by_other.get(did)
+        coup = coupling_map.get(pair)
+        ver = verified_map.get(pair)
+
+        # If LLM explicitly verified this pair as unrelated (axis='none') or user dismissed it,
+        # suppress unless a direct citation or explicit user link exists.
+        if pair in rejected_pairs and not direct:
+            continue
+
+        matched_axes: List[str] = []
+        shared_domains: List[str] = []
+        shared_methods: List[str] = []
+        shared_ref_count = int(coup["shared_ref_count"]) if coup else 0
+        is_verified = False
 
         score = 0.0
         relation_type = "related"
@@ -571,7 +845,10 @@ def rank_related_papers_for_seed(
         label = ""
         reasons: List[str] = []
 
+        # 1. Direct citation / user link
         if direct:
+            matched_axes.append("lineage")
+            is_verified = True
             score = max(score, float(direct["weight"]))
             relation_type = direct["relation_type"]
             direction = direct["direction"]
@@ -588,62 +865,174 @@ def rank_related_papers_for_seed(
                     label = label or ("기준 논문 인용" if is_ko else "Cites anchor")
             elif source == "user_link":
                 reasons.append(direct.get("reason") or ("사용자 연결 관계" if is_ko else "User-linked paper"))
-            elif source == "shared_concepts":
-                reasons.append(
-                    f"공유 개념: {', '.join(shared_concepts[:3])}"
-                    if is_ko and shared_concepts
-                    else direct.get("reason") or "Shared concepts"
-                )
-            elif direct.get("reason"):
-                reasons.append(direct["reason"])
 
-        if shared_concepts and source != "shared_concepts":
-            c_weight = min(0.92, 0.42 + 0.16 * len(shared_concepts))
-            score = max(score, c_weight) + 0.04
-            if not direct:
-                relation_type = "compares"
-                source = "shared_concepts"
-                label = ", ".join(shared_concepts[:2])
+        # 2. Bibliographic coupling (shared references >= 2)
+        if shared_ref_count >= 2:
+            if "lineage" not in matched_axes:
+                matched_axes.append("lineage")
+            bib_w = float(coup["score"])
+            if bib_w > score:
+                score = bib_w
+                if not direct:
+                    source = "bib_coupling"
+                    relation_type = "related"
+                    label = f"공통 참고문헌 {shared_ref_count}편" if is_ko else f"Shared {shared_ref_count} refs"
+            else:
+                score = min(0.99, score + 0.04)
+            reasons.append(
+                f"공통 참고문헌 {shared_ref_count}편"
+                if is_ko
+                else f"Shares {shared_ref_count} references"
+            )
+
+        # 3. Domain & Methodology 2-axis matching (LLM verified first, else strict structured match)
+        local_match = match_axis_profiles(seed_axes, axes_by_doc.get(did) or {})
+        if ver is not None and ver["axis"] != "none" and ver["confidence"] >= _RELATION_VERIFY_MIN_CONFIDENCE:
+            is_verified = True
+            if ver["same_domain"]:
+                matched_axes.append("domain")
+                if ver["shared_domain"]:
+                    shared_domains.append(ver["shared_domain"])
+                for d in local_match["shared_domains"]:
+                    if d.casefold() not in {x.casefold() for x in shared_domains}:
+                        shared_domains.append(d)
+            if ver["same_method"]:
+                matched_axes.append("method")
+                if ver["shared_method"]:
+                    shared_methods.append(ver["shared_method"])
+                for m in local_match["shared_methods"]:
+                    if m.casefold() not in {x.casefold() for x in shared_methods}:
+                        shared_methods.append(m)
+
+            if ver["axis"] == "both":
+                axis_w = max(0.90, min(0.96, ver["confidence"]))
+                ax_src = "verified_both"
+            elif ver["axis"] == "domain":
+                axis_w = max(0.80, min(0.91, ver["confidence"] * 0.94))
+                ax_src = "verified_domain"
+            else:
+                axis_w = max(0.76, min(0.88, ver["confidence"] * 0.92))
+                ax_src = "verified_method"
+
+            if axis_w > score:
+                score = axis_w
+                if not direct:
+                    source = ax_src
+                    relation_type = _normalize_relation_type(ver["relation"]) if ver["relation"] != "none" else "compares"
+                    label = (
+                        ", ".join(shared_domains[:1] + shared_methods[:1])
+                        or ("도메인+방법론" if ver["axis"] == "both" and is_ko else ver["axis"])
+                    )
+            else:
+                score = min(0.99, score + 0.05)
+
+            if ver["reason"]:
+                reasons.append(ver["reason"])
+            else:
+                if shared_domains:
+                    reasons.append(
+                        f"도메인: {', '.join(shared_domains[:2])}"
+                        if is_ko
+                        else f"Domain: {', '.join(shared_domains[:2])}"
+                    )
+                if shared_methods:
+                    reasons.append(
+                        f"방법론: {', '.join(shared_methods[:2])}"
+                        if is_ko
+                        else f"Method: {', '.join(shared_methods[:2])}"
+                    )
+        elif ver is None and local_match["axis"] != "none":
+            if local_match["shared_domains"]:
+                matched_axes.append("domain")
+                shared_domains.extend(local_match["shared_domains"])
+            if local_match["shared_methods"]:
+                matched_axes.append("method")
+                shared_methods.extend(local_match["shared_methods"])
+
+            if local_match["axis"] == "both":
+                axis_w = min(0.90, max(local_match["domain_score"], local_match["method_score"]) + 0.12)
+                ax_src = "domain_and_method"
+            elif local_match["axis"] == "domain":
+                axis_w = local_match["domain_score"]
+                ax_src = "same_domain"
+            else:
+                axis_w = local_match["method_score"]
+                ax_src = "same_method"
+
+            if axis_w > score:
+                score = axis_w
+                if not direct:
+                    source = ax_src
+                    relation_type = "compares" if local_match["axis"] in {"both", "domain"} else "related"
+                    label = ", ".join((shared_domains[:1] + shared_methods[:1]) or shared_domains[:2] or shared_methods[:2])
+            else:
+                score = min(0.99, score + 0.04)
+
+            if shared_domains:
+                reasons.append(
+                    f"도메인: {', '.join(shared_domains[:2])}"
+                    if is_ko
+                    else f"Domain: {', '.join(shared_domains[:2])}"
+                )
+            if shared_methods:
+                reasons.append(
+                    f"방법론: {', '.join(shared_methods[:2])}"
+                    if is_ko
+                    else f"Method: {', '.join(shared_methods[:2])}"
+                )
+
+        # 4. Shared concepts without kind (legacy concepts not already covered by domain/method concepts)
+        other_concepts = {c.lower(): c for c in concepts_by_doc.get(did, [])}
+        shared_concepts = [seed_concepts[k] for k in seed_concepts if k in other_concepts]
+        if shared_concepts and not shared_domains and not shared_methods:
+            c_weight = min(0.84, 0.44 + 0.14 * len(shared_concepts))
+            if c_weight > score:
+                score = c_weight
+                if not direct:
+                    relation_type = "compares"
+                    source = "shared_concepts"
+                    label = ", ".join(shared_concepts[:2])
+            else:
+                score = min(0.99, score + 0.04)
             reasons.append(
                 f"공유 개념: {', '.join(shared_concepts[:3])}"
                 if is_ko
                 else f"Shared concepts: {', '.join(shared_concepts[:3])}"
             )
 
+        # 5. Tightened TF-IDF fallback for untagged / non-ML papers
+        tfidf_entry = tfidf_scores.get(did)
         if tfidf_entry:
             cos_val, top_terms = tfidf_entry
-            if cos_val > score:
-                score = cos_val
-                if not direct and not shared_concepts:
-                    source = "semantic_tfidf"
-                    relation_type = "related"
-                    label = ", ".join(top_terms[:3]) or ("내용 유사" if is_ko else "Similar topic")
-            else:
-                score = min(0.99, score + cos_val * 0.08)
+            if cos_val > score and not matched_axes and not shared_concepts:
+                score = min(0.75, cos_val)
+                source = "semantic_tfidf"
+                relation_type = "related"
+                label = ", ".join(top_terms[:3]) or ("내용 유사" if is_ko else "Similar content")
+            elif score > 0:
+                score = min(0.99, score + cos_val * 0.06)
             if top_terms and (not reasons or source == "semantic_tfidf"):
                 pct = int(round(cos_val * 100))
                 reasons.append(
-                    f"유사도 {pct}% ({', '.join(top_terms[:3])})"
+                    f"어휘 유사도 {pct}% ({', '.join(top_terms[:3])})"
                     if is_ko
-                    else f"{pct}% similarity ({', '.join(top_terms[:3])})"
-                )
-
-        if shared_cats:
-            cat_w = 0.36
-            if score < cat_w:
-                score = cat_w
-                source = "shared_category"
-                relation_type = "related"
-                label = shared_cats[0]
-            if not reasons:
-                reasons.append(
-                    f"공유 주제: {', '.join(shared_cats[:2])}"
-                    if is_ko
-                    else f"Shared topic: {', '.join(shared_cats[:2])}"
+                    else f"{pct}% lexical similarity ({', '.join(top_terms[:3])})"
                 )
 
         if score <= 0:
             continue
+
+        dedup_axes = list(dict.fromkeys(matched_axes))
+        if "domain" in dedup_axes and "method" in dedup_axes:
+            primary_axis = "both"
+        elif "domain" in dedup_axes:
+            primary_axis = "domain"
+        elif "method" in dedup_axes:
+            primary_axis = "method"
+        elif "lineage" in dedup_axes:
+            primary_axis = "lineage"
+        else:
+            primary_axis = "lexical"
 
         year, _authors = _extract_bib_fields(doc.get("metadata") or {})
         ranked.append({
@@ -654,12 +1043,19 @@ def rank_related_papers_for_seed(
             "relation_type": relation_type,
             "direction": direction,
             "source": source,
+            "match_axis": primary_axis,
+            "matched_axes": dedup_axes,
+            "shared_domains": shared_domains[:3],
+            "shared_methods": shared_methods[:3],
+            "shared_ref_count": shared_ref_count,
+            "verified": is_verified,
             "label": _clean_text(label or ("관련 연구" if is_ko else "Related"), 44),
             "reason": _clean_text(" · ".join(dict.fromkeys(reasons)), 220),
         })
 
     ranked.sort(key=lambda item: (-item["score"], item["title"]))
-    return ranked[: max(0, limit)]
+    filtered = filter_seed_related_by_mode(ranked, relation_mode)
+    return filtered[: max(0, limit)]
 
 
 def get_auto_build_candidates(
@@ -670,11 +1066,13 @@ def get_auto_build_candidates(
     seed_doc_id: Optional[str] = None,
     max_papers: int = DEFAULT_AUTO_BUILD_PAPERS,
     language: str = "ko",
+    relation_mode: str = "all",
 ) -> Dict[str, Any]:
     """Return owned research PDF papers + instant Research Graph cluster & seed-paper recommendations."""
     from services.db import db_get_document_folder_map
 
     cap = clamp_max_papers(max_papers)
+    clean_mode = normalize_relation_mode(relation_mode)
     all_docs = _list_pdf_research_documents(username)
     doc_folder_map = db_get_document_folder_map(username) or {}
     if folder_id:
@@ -691,6 +1089,7 @@ def get_auto_build_candidates(
         meta = doc.get("metadata") or {}
         year, authors = _extract_bib_fields(meta)
         enrich = signals["enrichment"].get(did) or {}
+        ax = signals["axes_by_doc"].get(did) or {}
         papers_payload.append({
             "doc_id": did,
             "title": _doc_title(doc),
@@ -700,6 +1099,8 @@ def get_auto_build_candidates(
             "total_pages": int(doc.get("total_pages") or 1),
             "folder_id": doc_folder_map.get(did),
             "categories": list(meta.get("categories") or [])[:4],
+            "domains": (ax.get("specific_domains") or ax.get("all_domains") or [])[:3],
+            "methods": (ax.get("specific_methods") or ax.get("all_methods") or [])[:3],
             "concepts": signals["concepts_by_doc"].get(did, [])[:5],
             "has_summary": bool(enrich.get("summary") or meta.get("summary") or meta.get("abstract")),
             "relation_degree": len(signals["adjacency"].get(did, [])),
@@ -730,15 +1131,27 @@ def get_auto_build_candidates(
     seed_related = None
     clean_seed = (seed_doc_id or "").strip()
     if clean_seed and clean_seed in owned_id_set:
+        all_ranked_seed = rank_related_papers_for_seed(
+            clean_seed,
+            docs,
+            signals,
+            limit=max(40, len(docs)),
+            language=language,
+            relation_mode="all",
+        )
+        if clean_mode == "all":
+            # Keep returned list & axis_counts 100% consistent so UI tab pill counts match displayed rows
+            returned_seed = all_ranked_seed[:40]
+            axis_counts = summarize_seed_axis_counts(returned_seed)
+            filtered_seed = returned_seed
+        else:
+            axis_counts = summarize_seed_axis_counts(all_ranked_seed)
+            filtered_seed = filter_seed_related_by_mode(all_ranked_seed, clean_mode)[: MAX_AUTO_BUILD_PAPERS - 1]
         seed_related = {
             "seed_doc_id": clean_seed,
-            "related_papers": rank_related_papers_for_seed(
-                clean_seed,
-                docs,
-                signals,
-                limit=MAX_AUTO_BUILD_PAPERS - 1,
-                language=language,
-            ),
+            "relation_mode": clean_mode,
+            "axis_counts": axis_counts,
+            "related_papers": filtered_seed,
         }
 
     return {
@@ -763,6 +1176,7 @@ def _select_target_documents(
     expand_board_related: bool = True,
     max_papers: int = DEFAULT_AUTO_BUILD_PAPERS,
     language: str = "ko",
+    relation_mode: str = "all",
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], List[Dict[str, Any]]]:
     """Resolve and validate the exact owned PDF research documents for an auto-build run."""
     from services.db import db_get_document_folder_map
@@ -770,6 +1184,7 @@ def _select_target_documents(
 
     is_ko = language != "en"
     cap = clamp_max_papers(max_papers)
+    clean_mode = normalize_relation_mode(relation_mode)
     explicit_ids = list(dict.fromkeys(str(d).strip() for d in (doc_ids or []) if isinstance(d, str) and d.strip()))
     clean_seed = (seed_doc_id or "").strip()
 
@@ -801,6 +1216,7 @@ def _select_target_documents(
             all_signals,
             limit=max(MAX_AUTO_BUILD_PAPERS - 1, len(all_docs)),
             language=language,
+            relation_mode=clean_mode,
         )
         if explicit_ids:
             ordered = [clean_seed] + [did for did in explicit_ids if did != clean_seed and did in pool_map]
@@ -1019,6 +1435,7 @@ def _collect_paper_digests(
 
         excerpt = _load_fast_page_excerpt(doc, per_doc_excerpt_budget)
 
+        ax = (signals.get("axes_by_doc") or {}).get(did) or {}
         digests.append({
             "doc_id": did,
             "title": _doc_title(doc),
@@ -1026,6 +1443,8 @@ def _collect_paper_digests(
             "authors": authors,
             "total_pages": int(doc.get("total_pages") or 1),
             "categories": list(meta.get("categories") or [])[:4],
+            "domains": (ax.get("specific_domains") or ax.get("all_domains") or [])[:4],
+            "methods": (ax.get("specific_methods") or ax.get("all_methods") or [])[:4],
             "tags": tags,
             "concepts": concepts,
             "summary": summary,
@@ -1049,6 +1468,7 @@ def _build_auto_build_prompts(
     language: str,
     seed_doc_id: Optional[str] = None,
     seed_related: Optional[List[Dict[str, Any]]] = None,
+    relation_mode: str = "all",
 ) -> Tuple[str, str]:
     """Construct the provider-agnostic NDJSON command protocol prompt."""
     is_ko = language != "en"
@@ -1068,14 +1488,17 @@ def _build_auto_build_prompts(
         lines.append(f"- Title: {d['title']}")
         if seed_doc_id and d["doc_id"] in seed_rel_by_id:
             rel_info = seed_rel_by_id[d["doc_id"]]
+            axis_tag = rel_info.get("match_axis") or "related"
             lines.append(
-                f"- Detected Anchor Relation: [{rel_info['relation_type']}] {rel_info['reason']} (score={rel_info['score']})"
+                f"- Detected Anchor Relation: [{rel_info['relation_type']} | axis={axis_tag}] {rel_info['reason']} (score={rel_info['score']})"
             )
         if d["year"] or d["authors"]:
             lines.append(f"- Bib: {d['authors']} ({d['year']})" if d["year"] else f"- Authors: {d['authors']}")
         lines.append(f"- Pages: {d['total_pages']}")
-        if d["categories"]:
-            lines.append(f"- Categories: {', '.join(d['categories'])}")
+        if d.get("domains"):
+            lines.append(f"- Domain / Research Problem: {', '.join(d['domains'])}")
+        if d.get("methods"):
+            lines.append(f"- Methodology / Techniques: {', '.join(d['methods'])}")
         if d["tags"]:
             lines.append(f"- Tags: {', '.join(d['tags'])}")
         if d["concepts"]:
@@ -1123,14 +1546,21 @@ def _build_auto_build_prompts(
 
     seed_rules = ""
     if seed_doc_id:
+        mode_guidance = {
+            "both": "- ACTIVE FOCUS AXIS = CORE PEERS (Domain + Methodology): Emphasize how each related paper extends, refines, or ablates the SAME methodology within the SAME research problem.\n",
+            "domain": "- ACTIVE FOCUS AXIS = SAME DOMAIN: Emphasize how these papers tackle the SAME research problem/domain using competing or complementary methodologies.\n",
+            "method": "- ACTIVE FOCUS AXIS = SAME METHODOLOGY: Emphasize how the SAME core technique/algorithm transfers across different domains or applications.\n",
+            "lineage": "- ACTIVE FOCUS AXIS = CITATIONS & SHARED REFERENCES: Emphasize chronological intellectual lineage, prerequisites, and direct extensions.\n",
+        }.get(normalize_relation_mode(relation_mode), "")
         seed_rules = (
             f"- ANCHOR PAPER MODE: The paper `{seed_doc_id}` is the researcher's chosen ANCHOR (seed) paper.\n"
             f"- Put `{seed_doc_id}` in Zone 1 (color `blue`, titled e.g. '1. 기준 논문' / '1. Anchor Paper').\n"
-            "- Organize the remaining related papers into Zones 2..K according to HOW they relate to the anchor paper "
-            "(e.g., direct extensions/improvements, alternative/competing methods, foundational prerequisites, or supporting evaluations).\n"
-            f"- You MUST emit a `connect_papers` command linking EVERY related paper directly with `{seed_doc_id}` "
+            "- Organize the remaining related papers into Zones 2..K by CLEARLY distinguishing **Domain (research problem)** vs **Methodology (technique/algorithm)** relationships "
+            "(e.g., direct citations/extensions, same domain + same method core peers, same domain with alternative methods, or cross-domain shared methodology).\n"
+            + mode_guidance
+            + f"- You MUST emit a `connect_papers` command linking EVERY related paper directly with `{seed_doc_id}` "
             "(choosing the right direction and `relation_type`), plus notable secondary links among related papers.\n"
-            "- In each related paper's `add_paper_note`, explicitly highlight how it extends, compares with, supports, or differs from the anchor paper.\n"
+            "- In each related paper's `add_paper_note`, explicitly highlight whether it shares the anchor's domain, methodology, or both, and how it extends, compares with, supports, or differs from the anchor paper.\n"
         )
 
     external_rules = ""
@@ -1822,22 +2252,62 @@ def _build_deterministic_fallback_commands(
             })
 
         related_ids = [d["doc_id"] for d in digests if d["doc_id"] != seed_doc_id]
-        direct_bucket = [did for did in related_ids if (seed_rel_by_id.get(did) or {}).get("source") in {"citation", "cited_by", "user_link"}]
-        semantic_bucket = [did for did in related_ids if did not in direct_bucket]
+        lineage_bucket = [
+            did for did in related_ids
+            if (seed_rel_by_id.get(did) or {}).get("source") in {"citation", "cited_by", "user_link", "bib_coupling"}
+        ]
+        lineage_set = set(lineage_bucket)
+        both_bucket = [
+            did for did in related_ids
+            if did not in lineage_set and (seed_rel_by_id.get(did) or {}).get("match_axis") == "both"
+        ]
+        both_set = set(both_bucket)
+        domain_bucket = [
+            did for did in related_ids
+            if did not in lineage_set and did not in both_set and (seed_rel_by_id.get(did) or {}).get("match_axis") == "domain"
+        ]
+        domain_set = set(domain_bucket)
+        method_bucket = [
+            did for did in related_ids
+            if did not in lineage_set and did not in both_set and did not in domain_set and (seed_rel_by_id.get(did) or {}).get("match_axis") == "method"
+        ]
+        method_set = set(method_bucket)
+        other_bucket = [
+            did for did in related_ids
+            if did not in lineage_set and did not in both_set and did not in domain_set and did not in method_set
+        ]
 
         zone_idx = 1
         seed_buckets: List[Tuple[str, str, List[str]]] = []
-        if direct_bucket:
+        if lineage_bucket:
             seed_buckets.append((
-                "직접 인용 · 연결 논문" if is_ko else "Direct Citations & Links",
+                "직접 인용 · 공통 참고문헌" if is_ko else "Direct Citations & Shared References",
                 "violet",
-                direct_bucket,
+                lineage_bucket,
             ))
-        if semantic_bucket:
+        if both_bucket:
+            seed_buckets.append((
+                "도메인 + 방법론 핵심 연관" if is_ko else "Same Domain & Methodology (Core Peers)",
+                "emerald",
+                both_bucket,
+            ))
+        if domain_bucket:
+            seed_buckets.append((
+                "같은 도메인 (대안·비교 접근)" if is_ko else "Same Domain (Alternative Approaches)",
+                "amber",
+                domain_bucket,
+            ))
+        if method_bucket:
+            seed_buckets.append((
+                "같은 방법론 (교차 도메인 기법)" if is_ko else "Same Methodology (Cross-Domain)",
+                "rose",
+                method_bucket,
+            ))
+        if other_bucket:
             seed_buckets.append((
                 "핵심 개념 · 내용 유사 논문" if is_ko else "Shared Concepts & Semantically Related",
-                "emerald",
-                semantic_bucket,
+                "neutral",
+                other_bucket,
             ))
 
         for label, color, member_ids in seed_buckets:
@@ -2071,6 +2541,7 @@ async def stream_whiteboard_auto_build(
     include_synthesis: bool = True,
     include_external_recommendations: bool = False,
     language: str = "ko",
+    relation_mode: str = "all",
 ) -> AsyncGenerator[Dict[str, Any], None]:
     """Stream validated declarative whiteboard commands over SSE."""
     from services.llm_client import stream_chat
@@ -2089,6 +2560,7 @@ async def stream_whiteboard_auto_build(
         expand_board_related=expand_board_related,
         max_papers=max_papers,
         language=language,
+        relation_mode=relation_mode,
     )
     ensure_documents_processing_allowed(docs, "whiteboard")
     enforce_rate_limit("chat", username)
@@ -2148,6 +2620,7 @@ async def stream_whiteboard_auto_build(
         language=language,
         seed_doc_id=effective_seed,
         seed_related=seed_related,
+        relation_mode=relation_mode,
     )
 
     validator = _CommandValidator(
