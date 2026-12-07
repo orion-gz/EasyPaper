@@ -4238,6 +4238,24 @@
   "common:researchGraph.groups.untagged": {
     "description": "Group label for papers without primary topic"
   },
+  "common:researchGraph.heatmap.axisAll": {
+    "description": "Concept Heatmap axis filter button showing all concepts."
+  },
+  "common:researchGraph.heatmap.axisDomain": {
+    "description": "Concept Heatmap axis filter button showing only domain/task/dataset concepts."
+  },
+  "common:researchGraph.heatmap.axisDomainBadgeTitle": {
+    "description": "Tooltip on a paper's domain badge in Concept Heatmap."
+  },
+  "common:researchGraph.heatmap.axisFilterLabel": {
+    "description": "Accessible group label for the Concept Heatmap domain/methodology axis filter buttons."
+  },
+  "common:researchGraph.heatmap.axisMethod": {
+    "description": "Concept Heatmap axis filter button showing only methodology/theory concepts."
+  },
+  "common:researchGraph.heatmap.axisMethodBadgeTitle": {
+    "description": "Tooltip on a paper's methodology badge in Concept Heatmap."
+  },
   "common:researchGraph.heatmap.caption": {
     "description": "Summary caption below the Concept Heatmap table."
   },
@@ -4283,9 +4301,6 @@
   "common:researchGraph.heatmap.sortByConceptTooltip": {
     "description": "Tooltip on Concept Heatmap column headers."
   },
-  "common:researchGraph.heatmap.sortCategory": {
-    "description": "Concept Heatmap sort option grouping papers by category."
-  },
   "common:researchGraph.heatmap.sortCluster": {
     "description": "Concept Heatmap sort option grouping similar papers and concepts."
   },
@@ -4295,11 +4310,17 @@
   "common:researchGraph.heatmap.sortDefault": {
     "description": "Concept Heatmap sort option preserving activity order."
   },
+  "common:researchGraph.heatmap.sortDomain": {
+    "description": "Concept Heatmap sort option grouping papers by primary domain and ordering domain concepts first."
+  },
   "common:researchGraph.heatmap.sortedByConcept": {
     "description": "Active badge text when Concept Heatmap is sorted by a concept column."
   },
   "common:researchGraph.heatmap.sortLabel": {
     "description": "Label for the Concept Heatmap sort dropdown."
+  },
+  "common:researchGraph.heatmap.sortMethod": {
+    "description": "Concept Heatmap sort option grouping papers by primary methodology and ordering method concepts first."
   },
   "common:researchGraph.inspector.chatTab": {
     "description": "Tab button for asking AI questions in the Research Graph right sidebar"

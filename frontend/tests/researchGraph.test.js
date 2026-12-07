@@ -11,6 +11,7 @@ import {
   edgeSampleSvg,
   enrichGraphElements,
   computeGraphSummary,
+  classifyHeatmapConceptAxis,
   sortHeatmapMatrix,
   normalizeCytoscapeColor,
   createDefaultEdgeTypeVisibility,
@@ -171,6 +172,76 @@ test('sortHeatmapMatrix supports concept, category, and similarity cluster order
   const idxP1 = ids.indexOf('p1')
   const idxP3 = ids.indexOf('p3')
   assert.equal(Math.abs(idxP1 - idxP3), 1)
+})
+
+test('classifyHeatmapConceptAxis and sortHeatmapMatrix support domain/method sorting and axis filtering', () => {
+  assert.equal(classifyHeatmapConceptAxis({ kind: 'task' }), 'domain')
+  assert.equal(classifyHeatmapConceptAxis({ kind: 'dataset' }), 'domain')
+  assert.equal(classifyHeatmapConceptAxis({ kind: 'method' }), 'method')
+  assert.equal(classifyHeatmapConceptAxis({ kind: 'theory' }), 'method')
+  assert.equal(classifyHeatmapConceptAxis({ kind: 'metric' }), 'other')
+  assert.equal(classifyHeatmapConceptAxis({ kind: 'metric', axis: 'domain' }), 'domain')
+
+  const data = {
+    concepts: [
+      { concept_id: 1, name: 'ELBO', kind: 'method', axis: 'method' },
+      { concept_id: 2, name: 'MT-Bench', kind: 'dataset', axis: 'domain' },
+      { concept_id: 3, name: 'KL Divergence', kind: 'theory', axis: 'method' },
+      { concept_id: 4, name: 'Pairwise Judging', kind: 'task', axis: 'domain' },
+      { concept_id: 5, name: 'Agreement', kind: 'metric', axis: 'other' },
+    ],
+    papers: [
+      {
+        doc_id: 'p-none',
+        title: 'Untagged Paper',
+        domain: null,
+        method: null,
+      },
+      {
+        doc_id: 'p-jev',
+        title: 'Jev-as-a-Judge',
+        domain: 'LLM Evaluation',
+        method: 'Prompting',
+      },
+      {
+        doc_id: 'p-vae',
+        title: 'Auto-Encoding VB',
+        domain: 'Generative Modeling',
+        method: 'Variational Inference',
+      },
+    ],
+    cells: [
+      { doc_id: 'p-none', concept_id: 1, score: 0.2 },
+      { doc_id: 'p-jev', concept_id: 2, score: 0.9 },
+      { doc_id: 'p-jev', concept_id: 4, score: 0.95 },
+      { doc_id: 'p-vae', concept_id: 1, score: 0.95 },
+      { doc_id: 'p-vae', concept_id: 3, score: 0.85 },
+    ],
+  }
+
+  const byDomain = sortHeatmapMatrix(data, { sortMode: 'domain' })
+  assert.deepEqual(byDomain.papers.map(p => p.doc_id), ['p-vae', 'p-jev', 'p-none'])
+  // Domain-axis concepts are placed first when sorting by domain in 'all' view.
+  assert.deepEqual(
+    byDomain.concepts.map(c => c.axis),
+    ['domain', 'domain', 'method', 'method', 'other'],
+  )
+
+  const byMethod = sortHeatmapMatrix(data, { sortMode: 'method' })
+  assert.deepEqual(byMethod.papers.map(p => p.doc_id), ['p-jev', 'p-vae', 'p-none'])
+  // Method-axis concepts are placed first when sorting by method in 'all' view.
+  assert.deepEqual(
+    byMethod.concepts.map(c => c.axis),
+    ['method', 'method', 'domain', 'domain', 'other'],
+  )
+
+  const domainOnly = sortHeatmapMatrix(data, { sortMode: 'default', axisFilter: 'domain' })
+  assert.deepEqual(domainOnly.concepts.map(c => c.concept_id), [2, 4])
+  assert.ok(domainOnly.cells.every(cell => cell.concept_id === 2 || cell.concept_id === 4))
+
+  const methodOnly = sortHeatmapMatrix(data, { sortMode: 'default', axisFilter: 'method' })
+  assert.deepEqual(methodOnly.concepts.map(c => c.concept_id), [1, 3])
+  assert.ok(methodOnly.cells.every(cell => cell.concept_id === 1 || cell.concept_id === 3))
 })
 
 test('normalizeCytoscapeColor converts 8-digit hex and rgba into opaque 6-digit hex', () => {

@@ -2263,6 +2263,129 @@ async def get_reading_recommendations(username: str, force: bool = False) -> Lis
     return results
 
 
+def _concept_kind_to_axis(kind: str | None) -> str:
+    """Map concept kind to Research Graph's Domain vs Methodology axis."""
+    norm = str(kind or "").strip().lower()
+    if norm in {"task", "dataset"}:
+        return "domain"
+    if norm in {"method", "theory"}:
+        return "method"
+    return "other"
+
+
+def _paper_heatmap_axes(metadata: dict, doc_concepts: List[dict] | None = None) -> dict:
+    """Extract concise Domain and Methodology labels for Concept Heatmap display & sorting."""
+    from services.paper_tags import extract_paper_axes
+
+    axes = extract_paper_axes(metadata or {}, doc_concepts)
+
+    def _merge_unique(*groups: List[str], limit: int = 3) -> List[str]:
+        out: List[str] = []
+        seen = set()
+        for group in groups:
+            for item in group or ():
+                val = str(item or "").strip()
+                if not val:
+                    continue
+                key = val.casefold()
+                if key not in seen:
+                    seen.add(key)
+                    out.append(val)
+                    if len(out) >= limit:
+                        return out
+        return out
+
+    domains = _merge_unique(
+        axes.get("focused_domains") or [],
+        axes.get("subdomains") or [],
+        axes.get("broad_domains") or [],
+        limit=3,
+    )
+    if not domains:
+        domains = _merge_unique(axes.get("domain_concepts") or [], limit=2)
+
+    methods = _merge_unique(
+        axes.get("focused_methods") or [],
+        axes.get("open_methods") or [],
+        axes.get("all_methods") or [],
+        limit=3,
+    )
+    if not methods:
+        methods = _merge_unique(axes.get("method_concepts") or [], limit=2)
+
+    return {
+        "domain": domains[0] if domains else None,
+        "method": methods[0] if methods else None,
+        "domains": domains,
+        "methods": methods,
+    }
+
+
+def _enrich_heatmap_matrix_axes(
+    matrix: dict,
+    username: str,
+    *,
+    docs: Dict[str, dict] | None = None,
+    concept_links: List[dict] | None = None,
+) -> dict:
+    """Attach live Domain/Methodology metadata to papers and axis labels to concepts.
+
+    Called on both cache hits and fresh builds so cached 24h matrices immediately
+    reflect v3 paper_tags updates without triggering LLM re-scoring.
+    """
+    from services.db import db_get_concepts_for_docs
+
+    raw_papers = matrix.get("papers") or []
+    raw_concepts = matrix.get("concepts") or []
+    paper_doc_ids = [p.get("doc_id") for p in raw_papers if p.get("doc_id")]
+
+    if docs is None:
+        docs = {d["id"]: d for d in _list_research_documents(username)}
+    if concept_links is None and paper_doc_ids:
+        concept_links = db_get_concepts_for_docs(paper_doc_ids)
+
+    concepts_by_doc: Dict[str, List[dict]] = {}
+    for link in concept_links or ():
+        did = link.get("doc_id")
+        if did:
+            concepts_by_doc.setdefault(did, []).append(link)
+
+    enriched_concepts = [
+        {
+            **c,
+            "axis": _concept_kind_to_axis(c.get("kind")),
+        }
+        for c in raw_concepts
+    ]
+    enriched_papers = []
+    for p in raw_papers:
+        did = p.get("doc_id")
+        doc = docs.get(did) if did else None
+        meta = (doc.get("metadata") or {}) if doc else {}
+        if doc:
+            axis_info = _paper_heatmap_axes(meta, concepts_by_doc.get(did))
+            category = (meta.get("categories") or [None])[0]
+        else:
+            axis_info = {
+                "domain": p.get("domain"),
+                "method": p.get("method"),
+                "domains": list(p.get("domains") or []),
+                "methods": list(p.get("methods") or []),
+            }
+            category = p.get("category")
+        enriched_papers.append({
+            **p,
+            "category": category,
+            **axis_info,
+        })
+
+    return {
+        "concepts": enriched_concepts,
+        "papers": enriched_papers,
+        "cells": matrix.get("cells") or [],
+    }
+
+
 async def get_concept_heatmap(username: str) -> List[dict]:
     """개념별로 몇 편의 논문에 등장했고 몇 개의 질문과 연결됐는지 집계해
     활동량(paper_count + question_count) 순으로 정렬한다. 1차의
@@ -2289,6 +2412,7 @@ async def get_concept_heatmap(username: str) -> List[dict]:
             "concept_id": cid,
             "name": entry["name"],
             "kind": entry["kind"],
+            "axis": _concept_kind_to_axis(entry["kind"]),
             "paper_count": paper_count,
             "question_count": question_count,
             "score": paper_count + question_count,
@@ -2384,7 +2508,7 @@ async def get_concept_paper_matrix(username: str, concept_limit: int = 12, paper
                 cached = json.loads(cached_raw)
                 generated_at = datetime.fromisoformat(cached["generated_at"])
                 if datetime.now(timezone.utc) - generated_at < timedelta(hours=HEATMAP_MATRIX_CACHE_HOURS):
-                    return cached["matrix"]
+                    return _enrich_heatmap_matrix_axes(cached["matrix"], username)
             except Exception:
                 pass  # 캐시가 손상됐으면 무시하고 새로 계산
 
@@ -2468,11 +2592,16 @@ async def get_concept_paper_matrix(username: str, concept_limit: int = 12, paper
                 "score": round(score, 3),
             })
 
-    matrix = {
-        "concepts": [{"concept_id": c["concept_id"], "name": c["name"], "kind": c["kind"]} for c in ranked_concepts],
-        "papers": papers,
-        "cells": cells,
-    }
+    matrix = _enrich_heatmap_matrix_axes(
+        {
+            "concepts": [{"concept_id": c["concept_id"], "name": c["name"], "kind": c["kind"]} for c in ranked_concepts],
+            "papers": papers,
+            "cells": cells,
+        },
+        username,
+        docs=docs,
+        concept_links=concept_links,
+    )
     db_set_meta(cache_key, json.dumps({
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "matrix": matrix,
