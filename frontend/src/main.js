@@ -81,6 +81,9 @@ import { classificationModalMarkup, recommendedClassification } from './classifi
 import { renderChapterSummaryHtml, renderFullSummaryHtml } from './chapterSummaryView.js'
 import { sortHeatmapMatrix } from './researchGraphModel.js'
 import { createResearchGraphController } from './researchGraphController.js'
+import { createToastController } from './toastController.js'
+import { checkPaper2CodeEligibilityAndNotify, navigateToPaper2Code, PAPER2CODE_DOC_HANDOFF_KEY } from './paper2code/paper2codeNav.js'
+import { getApiEffortTiers, normalizeApiEffort, formatEffortTierLabel, extractVariantEffort, findVariantForEffort } from './paper2code/paper2codeEffort.js'
 
 let tabWorkspace = null
 let researchGraphController = null
@@ -703,7 +706,7 @@ function initializeSettingsInformationArchitecture() {
     'setting-target-lang', 'setting-trans-style', 'setting-translation-mode', 'setting-easy-english-mode',
     'setting-default-zoom', 'setting-toolbar-position',
     'setting-ollama-host', 'setting-openai-key', 'setting-gemini-key',
-    'setting-claude-key', 'setting-openalex-mailto', 'change-current-password',
+    'setting-claude-key', 'setting-github-token', 'setting-openalex-mailto', 'change-current-password',
     'change-new-username', 'change-new-password', 'change-new-password-confirm',
     'setting-default-ai-provider', 'setting-pull-model-name',
   ]
@@ -851,6 +854,7 @@ const settingOllamaHost    = $('setting-ollama-host')
 const settingOpenAIKey     = $('setting-openai-key')
 const settingGeminiKey     = $('setting-gemini-key')
 const settingClaudeKey     = $('setting-claude-key')
+const settingGithubToken   = $('setting-github-token')
 const settingOpenAlexMailto = $('setting-openalex-mailto')
 const settingTransSameAsDefault = $('setting-trans-same-as-default')
 const settingAnalysisSameAsDefault = $('setting-analysis-same-as-default')
@@ -1294,12 +1298,15 @@ function syncModeSettings(documentMode) {
 }
 
 // ── 토스트 ────────────────────────────────────────
-let toastTimer = null
+const toastController = createToastController({
+  toastEl: toast,
+  getDismissLabel: () => t('viewer:paper2codeToastDismiss') || 'Dismiss',
+})
 function showToast(msg, type = '') {
-  toast.textContent = msg
-  toast.className = `toast ${type} show`
-  clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => { toast.className = 'toast' }, 3000)
+  toastController.showToast(msg, type)
+}
+function showActionToast(msg, options = {}) {
+  toastController.showActionToast(msg, options)
 }
 
 // ── AI 상태 확인 ──────────────────────────────────
@@ -3990,21 +3997,32 @@ let labModelCatalog = { enabled: false, models: [] }
 window.addEventListener('lab-model-catalog', event => { labModelCatalog = event.detail })
 
 class ProviderModelPicker {
-  constructor(containerEl, { compact = false, onChange } = {}) {
+  constructor(containerEl, { compact = false, enableApiEffort = false, initialProvider, initialModel, initialEffort, onChange } = {}) {
     if (!containerEl) {
       console.error('[ProviderModelPicker] containerEl is null, skipping init')
       return
     }
     this.container = containerEl
     this.compact = compact
+    this.enableApiEffort = Boolean(enableApiEffort)
     this.onChange = onChange || (() => {})
     this._provider = 'antigravity'
     this._model = 'gemini-4-hydrogen-medium'
+    this._effortValue = null
+    this._effortMode = null
+    this._variants = []
+    this._apiTiers = []
     this._build()
-    this._updateBtn()
+    if (initialProvider || initialModel || initialEffort !== undefined) {
+      this.setValue(initialProvider, initialModel, initialEffort)
+    } else {
+      this._updateBtn()
+    }
     this._bindClose()
-    window.addEventListener('lab-model-catalog', () => { this._updateBtn(); this.container.classList.remove('open') })
-    document.addEventListener('easypaper:locale-changed', () => this._updateBtn())
+    this._onLabCatalog = () => { this._updateBtn(); this.container.classList.remove('open') }
+    this._onLocaleChanged = () => this._updateBtn()
+    window.addEventListener('lab-model-catalog', this._onLabCatalog)
+    document.addEventListener('easypaper:locale-changed', this._onLocaleChanged)
   }
 
   _build() {
@@ -4034,8 +4052,19 @@ class ProviderModelPicker {
     this._effortSummary.addEventListener('click', () => c.classList.remove('open'))
     this._slider.addEventListener('input', () => this._updateEffortCaption())
     this._slider.addEventListener('change', () => {
-      this._model = this._variants[this._slider.valueAsNumber].value
-      this.onChange(this._provider, this._model)
+      if (this._effortMode === 'api') {
+        this._effortValue = this._apiTiers[this._slider.valueAsNumber] || null
+        this._updateEffortCaption()
+        this.onChange(this._provider, this._model, this._effortValue)
+      } else if (this._variants?.length) {
+        this._model = this._variants[this._slider.valueAsNumber].value
+        if (this.enableApiEffort) {
+          this._effortValue = extractVariantEffort(this._variants[this._slider.valueAsNumber])
+          this.onChange(this._provider, this._model, this._effortValue)
+        } else {
+          this.onChange(this._provider, this._model)
+        }
+      }
     })
 
     this._btn.addEventListener('click', (e) => {
@@ -4076,10 +4105,11 @@ class ProviderModelPicker {
       return
     }
 
-    // API Key가 입력되었는지 확인 (비어있지 않은지 여부)
-    const hasOpenAIKey = !!settingOpenAIKey.value.trim()
-    const hasGeminiKey = !!settingGeminiKey.value.trim()
-    const hasClaudeKey = !!settingClaudeKey.value.trim()
+    // API Key가 입력되었거나 서버에 저장되었는지 확인
+    const isKeyAvailable = el => Boolean(el && (el.value.trim() || (el.dataset.configured === 'true' && el.dataset.deleteRequested !== 'true')))
+    const hasOpenAIKey = isKeyAvailable(settingOpenAIKey)
+    const hasGeminiKey = isKeyAvailable(settingGeminiKey)
+    const hasClaudeKey = isKeyAvailable(settingClaudeKey)
     const downloaded = state.availableOllamaModels || []
 
     // Ollama 다운로드 모델 매칭을 처리하기 위한 헬퍼 함수
@@ -4254,9 +4284,16 @@ class ProviderModelPicker {
 
             this._provider = prov.id
             this._model = m.value
+            if (this.enableApiEffort) {
+              this._effortValue = this._syncEffortForSelection(prov.id, m.value, this._effortValue)
+            }
             this._updateBtn()
             this.container.classList.remove('open')
-            this.onChange(prov.id, m.value)
+            if (this.enableApiEffort) {
+              this.onChange(prov.id, m.value, this._getEffectiveEffort())
+            } else {
+              this.onChange(prov.id, m.value)
+            }
           })
         }
         group.appendChild(item)
@@ -4266,6 +4303,29 @@ class ProviderModelPicker {
     })
   }
 
+  _syncEffortForSelection(provider, model, preferredEffort) {
+    const prov = PROVIDER_CONFIG.find(p => p.id === provider)
+    const found = prov?.models.find(m => m.value === model)
+    if (found && found.group && found.label.includes(' · ')) {
+      return extractVariantEffort(found)
+    }
+    if (this.enableApiEffort) {
+      return normalizeApiEffort(preferredEffort, getApiEffortTiers(provider, model))
+    }
+    return null
+  }
+
+  _getEffectiveEffort() {
+    if (!this.enableApiEffort || labModelCatalog.enabled) return null
+    if (this._effortMode === 'variant') {
+      return extractVariantEffort(this._variants?.[this._slider.valueAsNumber])
+    }
+    if (this._effortMode === 'api') {
+      return this._effortValue
+    }
+    return null
+  }
+
   _updateEffortCaption() {
     const rawTitle = t('settings:reasoningEffort')
     if (rawTitle === 'reasoningEffort' && !this._settingsNsRequested) {
@@ -4273,7 +4333,9 @@ class ProviderModelPicker {
       loadNamespaces(['settings']).then(() => this._updateBtn())
     }
     const title = rawTitle && rawTitle !== 'reasoningEffort' ? rawTitle : 'Reasoning effort'
-    const level = this._variants[this._slider.valueAsNumber].label.split(' · ').pop()
+    const level = this._effortMode === 'api'
+      ? formatEffortTierLabel(this._apiTiers[this._slider.valueAsNumber])
+      : this._variants[this._slider.valueAsNumber]?.label.split(' · ').pop() || ''
     this._effortSummary.textContent = title + ' · ' + level
     this._slider.setAttribute('aria-label', title)
     this._slider.setAttribute('aria-valuetext', level)
@@ -4281,6 +4343,9 @@ class ProviderModelPicker {
 
   _updateBtn() {
     this._effort.hidden = true
+    this._effortMode = null
+    this._variants = []
+    this._apiTiers = []
     if (labModelCatalog.enabled) {
       this._btn.querySelector('.picker-label').textContent = labModelCatalog.preference?.model || t('settings:labChooseModel')
       return
@@ -4289,18 +4354,31 @@ class ProviderModelPicker {
     const provIcon = prov ? prov.icon : '?'
     const provShort = prov ? (prov.label === 'Google Gemini' ? 'Gemini' : prov.label === 'Anthropic Claude' ? 'Claude' : prov.label.split(' ')[0]) : this._provider
     let modelLabel = this._model || '(선택 안 됨)'
-    if (prov) {
-      const found = prov.models.find(m => m.value === this._model)
-      if (found) {
-        modelLabel = found.label.replace(' (설치됨)', '').replace(' (미설치 - 클릭 시 다운로드)', '')
-        if (found.group && found.label.includes(' · ')) {
-          this._variants = prov.models.filter(model => model.group === found.group)
-          this._slider.max = String(this._variants.length - 1)
-          this._slider.value = String(this._variants.indexOf(found))
-          this._effort.hidden = false
-          this._updateEffortCaption()
-          modelLabel = found.group
-        }
+    const found = prov?.models.find(m => m.value === this._model)
+    if (found) {
+      modelLabel = found.label.replace(' (설치됨)', '').replace(' (미설치 - 클릭 시 다운로드)', '')
+      if (found.group && found.label.includes(' · ')) {
+        this._effortMode = 'variant'
+        this._variants = prov.models.filter(model => model.group === found.group)
+        this._slider.max = String(this._variants.length - 1)
+        this._slider.value = String(this._variants.indexOf(found))
+        this._effort.hidden = false
+        this._updateEffortCaption()
+        modelLabel = found.group
+      }
+    }
+    if (this.enableApiEffort && this._effortMode !== 'variant') {
+      const tiers = getApiEffortTiers(this._provider, this._model)
+      if (tiers.length > 0) {
+        this._effortMode = 'api'
+        this._apiTiers = tiers
+        this._effortValue = normalizeApiEffort(this._effortValue, tiers)
+        this._slider.max = String(tiers.length - 1)
+        this._slider.value = String(tiers.indexOf(this._effortValue))
+        this._effort.hidden = false
+        this._updateEffortCaption()
+      } else {
+        this._effortValue = null
       }
     }
     this._btn.querySelector('.picker-icon').innerHTML = provIcon
@@ -4309,18 +4387,40 @@ class ProviderModelPicker {
   }
 
   _bindClose() {
-    document.addEventListener('click', (e) => {
+    this._onDocClick = (e) => {
       if (!this.container.contains(e.target)) {
         this.container.classList.remove('open')
       }
-    })
+    }
+    document.addEventListener('click', this._onDocClick)
+  }
+
+  destroy() {
+    if (this._onLabCatalog) window.removeEventListener('lab-model-catalog', this._onLabCatalog)
+    if (this._onLocaleChanged) document.removeEventListener('easypaper:locale-changed', this._onLocaleChanged)
+    if (this._onDocClick) document.removeEventListener('click', this._onDocClick)
+    this.container?.replaceChildren()
   }
 
   getValue() {
-    return { provider: this._provider, model: this._model }
+    if (!this.enableApiEffort) {
+      return { provider: this._provider, model: this._model }
+    }
+    if (labModelCatalog.enabled) {
+      return {
+        provider: labModelCatalog.preference?.provider || this._provider,
+        model: labModelCatalog.preference?.model || this._model,
+        effort: null,
+      }
+    }
+    return {
+      provider: this._provider,
+      model: this._model,
+      effort: this._getEffectiveEffort(),
+    }
   }
 
-  setValue(provider, model) {
+  setValue(provider, model, effort) {
     this._provider = provider || 'antigravity'
     const prov = PROVIDER_CONFIG.find(p => p.id === this._provider)
     if (model) {
@@ -4330,7 +4430,46 @@ class ProviderModelPicker {
     } else {
       this._model = ''
     }
+    if (this.enableApiEffort) {
+      if (prov && effort !== undefined && effort !== null) {
+        const found = prov.models.find(m => m.value === this._model)
+        if (found?.group && found.label.includes(' · ')) {
+          const variants = prov.models.filter(m => m.group === found.group)
+          const matched = findVariantForEffort(variants, effort)
+          if (matched) this._model = matched.value
+        }
+      }
+      this._effortValue = this._syncEffortForSelection(this._provider, this._model, effort)
+    }
     this._updateBtn()
+  }
+}
+
+function mountPaper2CodeModelPicker(containerEl, {
+  compact = true,
+  initialProvider,
+  initialModel,
+  initialEffort,
+  enableApiEffort = true,
+  onChange,
+} = {}) {
+  if (!containerEl) return null
+  const chatVal = settingChatPicker?.getValue?.() || {}
+  const defVal = settingDefaultAiPicker?.getValue?.() || {}
+  const resolvedProvider = initialProvider || chatVal.provider || defVal.provider || 'antigravity'
+  const resolvedModel = initialModel || (initialProvider ? undefined : (chatVal.model || defVal.model))
+  const picker = new ProviderModelPicker(containerEl, {
+    compact,
+    enableApiEffort,
+    initialProvider: resolvedProvider,
+    initialModel: resolvedModel,
+    initialEffort,
+    onChange,
+  })
+  return {
+    getValue: () => picker.getValue(),
+    setValue: (provider, model, effort) => picker.setValue(provider, model, effort),
+    destroy: () => picker.destroy(),
   }
 }
 
@@ -4653,6 +4792,7 @@ function updateSettingsUIVisibility() {
   const openaiGroup = $('setting-openai-key-group')
   const geminiGroup = $('setting-gemini-key-group')
   const claudeGroup = $('setting-claude-key-group')
+  const githubGroup = $('setting-github-token-group')
 
   let showSection = false
 
@@ -4683,6 +4823,11 @@ function updateSettingsUIVisibility() {
     }
   }
 
+  if (githubGroup) {
+    githubGroup.style.display = 'grid'
+    showSection = true
+  }
+
   if (keysSection) {
     keysSection.style.display = showSection ? 'block' : 'none'
   }
@@ -4703,7 +4848,13 @@ async function refreshSystemSettings() {
     }
 
     settingOllamaHost.value = sys.ollama_host || ''
-    const keyInputs = { openai: settingOpenAIKey, gemini: settingGeminiKey, claude: settingClaudeKey }
+    const keyInputs = { openai: settingOpenAIKey, gemini: settingGeminiKey, claude: settingClaudeKey, github: settingGithubToken }
+    const keyPlaceholders = {
+      openai: 'sk-...',
+      gemini: 'AIzaSy...',
+      claude: 'sk-ant-...',
+      github: t('settings:githubTokenPlaceholder') || 'ghp_...',
+    }
     Object.entries(keyInputs).forEach(([provider, input]) => {
       if (!input) return
       const status = sys.api_keys?.[provider] || { configured: false, masked: '' }
@@ -4712,7 +4863,7 @@ async function refreshSystemSettings() {
       input.dataset.deleteRequested = 'false'
       input.placeholder = status.configured
         ? t('settings:apiKeyConfigured', { masked: status.masked })
-        : ({ openai: 'sk-...', gemini: 'AIzaSy...', claude: 'sk-ant-...' }[provider] || '')
+        : (keyPlaceholders[provider] || '')
       document.querySelector(`[data-api-key-delete="${provider}"]`)?.classList.toggle('hidden', !status.configured)
     })
     settingOpenAlexMailto.value = sys.openalex_mailto || ''
@@ -5090,6 +5241,7 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       openai_api_key: '',
       gemini_api_key: '',
       claude_api_key: '',
+      github_token: '',
       openalex_mailto: sys.openalex_mailto || '',
       pdf_parser_engine: sys.pdf_parser_engine || 'pymupdf'
     }
@@ -5613,9 +5765,11 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     openai_api_key: settingOpenAIKey ? settingOpenAIKey.value.trim() : '',
     gemini_api_key: settingGeminiKey ? settingGeminiKey.value.trim() : '',
     claude_api_key: settingClaudeKey ? settingClaudeKey.value.trim() : '',
+    github_token: settingGithubToken ? settingGithubToken.value.trim() : '',
     delete_openai_api_key: settingOpenAIKey?.dataset.deleteRequested === 'true',
     delete_gemini_api_key: settingGeminiKey?.dataset.deleteRequested === 'true',
     delete_claude_api_key: settingClaudeKey?.dataset.deleteRequested === 'true',
+    delete_github_token: settingGithubToken?.dataset.deleteRequested === 'true',
     openalex_mailto: settingOpenAlexMailto ? settingOpenAlexMailto.value.trim() : '',
     ...prompt,
     pdf_parser_engine: pdfParserEngine
@@ -5641,16 +5795,17 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
   }
 }
 
-;[settingOllamaHost, settingOpenAIKey, settingGeminiKey, settingClaudeKey, settingOpenAlexMailto].forEach(el => {
+;[settingOllamaHost, settingOpenAIKey, settingGeminiKey, settingClaudeKey, settingGithubToken, settingOpenAlexMailto].forEach(el => {
   if (el) el.addEventListener('change', () => autoSaveSystemSettings())
 })
 
-;[settingOpenAIKey, settingGeminiKey, settingClaudeKey].forEach(input => {
+;[settingOpenAIKey, settingGeminiKey, settingClaudeKey, settingGithubToken].forEach(input => {
   input?.addEventListener('input', () => { if (input.value.trim()) input.dataset.deleteRequested = 'false' })
 })
 document.querySelectorAll('[data-api-key-delete]').forEach(button => {
   button.addEventListener('click', async () => {
-    const input = $(`setting-${button.dataset.apiKeyDelete}-key`)
+    const provider = button.dataset.apiKeyDelete
+    const input = $(provider === 'github' ? 'setting-github-token' : `setting-${provider}-key`)
     if (!input) return
     input.value = ''
     input.dataset.deleteRequested = 'true'
@@ -6765,7 +6920,7 @@ async function showLibraryScreen(shouldPushState = true, targetPage) {
 // ── 워크스페이스 셸: 사이드바 / 탑네비 / 최상위 페이지 라우팅 ──────────────
 // 6개 페이지(Dashboard/Library/Reading History/AI Chats/Notes/Research Graph)는
 // 각각 #page-<id> 섹션으로 존재하며, 사이드바 클릭이나 해시 변경 시 이 함수 하나로 전환한다.
-const WORKSPACE_PAGES = ['dashboard', 'library', 'history', 'chats', 'notes', 'graph', 'whiteboard']
+const WORKSPACE_PAGES = ['dashboard', 'library', 'history', 'chats', 'notes', 'graph', 'whiteboard', 'paper2code']
 async function showWorkspacePage(pageId, options = {}) {
   if (tabWorkspace) return tabWorkspace.openPage(pageId, options)
   return renderWorkspacePage(pageId, options)
@@ -6787,7 +6942,7 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     saved.status = activeStatusFilter
     saved.search = librarySearchInput?.value || ''
   }
-  if (workspaceModeController.getMode() === "general" && (pageId === "graph" || pageId === "whiteboard")) pageId = "dashboard"
+  if (workspaceModeController.getMode() === "general" && (pageId === "graph" || pageId === "whiteboard" || pageId === "paper2code")) pageId = "dashboard"
   // 채팅 드로어가 열린 채로 다른 워크스페이스 페이지로 이동하면(사이드바 클릭 등)
   // 드로어를 닫아준다. '#chat?id=' 라우팅 분기가 이 함수 호출 직후 다시
   // openChatDrawer()를 부르는 경우엔 그냥 무해한 no-op이다.
@@ -11902,6 +12057,45 @@ async function hydrateAnnotationsAndMemosFromServer(docId) {
   await syncAnnotationsNow(docId, { refresh: false })
 }
 
+async function triggerViewerPaper2CodeEligibilityCheck(doc, isCurrentOpen) {
+  if (!doc?.id || (doc.document_mode || 'research') !== 'research') return
+  try {
+    await checkPaper2CodeEligibilityAndNotify({
+      docId: doc.id,
+      documentMode: doc.document_mode || 'research',
+      locale: getLocale(),
+      fetchEligibility: async (docId, locale) => {
+        const qs = locale ? `?locale=${encodeURIComponent(locale)}` : ''
+        const response = await fetch(`/api/paper2code/${encodeURIComponent(docId)}/eligibility${qs}`, { cache: 'no-store' })
+        if (!response.ok) return null
+        return response.json()
+      },
+      isCurrent: () => Boolean(
+        isCurrentOpen?.()
+        && state.sessionId === doc.id
+        && viewerScreen.classList.contains('active')
+        && (!isDocumentRuntime || document.body.dataset.workspaceInactive !== 'true')
+      ),
+      sessionStorage: window.sessionStorage,
+      showActionToast,
+      labels: {
+        repoMsg: t('viewer:paper2codeToastRepo'),
+        aiMsg: t('viewer:paper2codeToastAi'),
+        actionOpen: t('viewer:paper2codeToastActionOpen'),
+        actionSaved: t('viewer:paper2codeToastActionSaved'),
+      },
+      navigate: targetDocId => navigateToPaper2Code(targetDocId, {
+        isDocumentRuntime,
+        notifyWorkspace,
+        tabWorkspace,
+        setHash: hash => { location.hash = hash },
+      }),
+    })
+  } catch (err) {
+    console.warn('[Paper2Code] Eligibility check skipped:', err)
+  }
+}
+
 async function openFromLibrary(doc, shouldPushState = true) {
   if (tabWorkspace) return tabWorkspace.openDocument(doc, shouldPushState)
   if (isDocumentRuntime && window.__easypaperDocument?.ready && state.sessionId !== doc.id) {
@@ -12076,6 +12270,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
       hideOutlineSidebar()
       notifyWorkspace('load-progress', { stage: 'rendering', percent: 70 })
       await renderArticleDocument(doc)
+      void triggerViewerPaper2CodeEligibilityCheck(doc, isCurrentOpen)
       return
     }
 
@@ -12110,7 +12305,13 @@ async function openFromLibrary(doc, shouldPushState = true) {
     if (restorePage > 1) {
       scrollToPage(viewerScrollContainer, restorePage, { instant: true })
     }
-    if (preparing) void finishDocumentPreparation(doc, isCurrentOpen)
+    if (preparing) {
+      void finishDocumentPreparation(doc, isCurrentOpen).then(() => {
+        if (doc.preparation?.status === 'ready') void triggerViewerPaper2CodeEligibilityCheck(doc, isCurrentOpen)
+      })
+    } else {
+      void triggerViewerPaper2CodeEligibilityCheck(doc, isCurrentOpen)
+    }
     if (!isCurrentOpen()) return
 
     void syncAnnotationsNow(doc.id)
@@ -20146,11 +20347,13 @@ async function handleRouting() {
       let rawPage = hash.replace('#', '') || 'dashboard'
       const queryIdx = rawPage.indexOf('?')
       let subviewParam = null
+      let paper2codeDocParam = null
       if (queryIdx !== -1) {
         const queryStr = rawPage.slice(queryIdx + 1)
         rawPage = rawPage.slice(0, queryIdx)
         const params = new URLSearchParams(queryStr)
         subviewParam = params.get('subview') || params.get('view')
+        if (rawPage === 'paper2code') paper2codeDocParam = params.get('doc')
       }
       if (rawPage === 'heatmap') {
         rawPage = 'graph'
@@ -20158,6 +20361,9 @@ async function handleRouting() {
       }
       if (subviewParam) {
         sessionStorage.setItem('easypaper_graph_subview', subviewParam)
+      }
+      if (paper2codeDocParam) {
+        sessionStorage.setItem(PAPER2CODE_DOC_HANDOFF_KEY, paper2codeDocParam)
       }
       const pageId = rawPage
       if (pageId === 'library' && history.state?.screen === 'library' && history.state?.page === 'library') {
@@ -20167,7 +20373,7 @@ async function handleRouting() {
       console.log("[Router] Routing to workspace page:", pageId, "Viewer active:", viewerScreen.classList.contains('active'), "Library active:", libraryScreen.classList.contains('active'))
       if (viewerScreen.classList.contains('active') || !libraryScreen.classList.contains('active')) {
         await showLibraryScreen(false, WORKSPACE_PAGES.includes(pageId) ? pageId : 'dashboard')
-      } else if (WORKSPACE_PAGES.includes(pageId) && (state.currentWorkspacePage !== pageId || subviewParam)) {
+      } else if (WORKSPACE_PAGES.includes(pageId) && (state.currentWorkspacePage !== pageId || subviewParam || paper2codeDocParam)) {
         await showWorkspacePage(pageId, { pushState: false })
       }
     }

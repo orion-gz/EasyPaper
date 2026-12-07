@@ -1,7 +1,7 @@
 import { readerFeatureEnabled } from './readerPreferenceStore.js'
 import { isMinimalTabAllowed } from './minimalUi.js'
 // Persist only navigation and reading preferences, never document/chat contents.
-export const WORKSPACE_PAGES = ['dashboard', 'library', 'chats', 'notes', 'history', 'graph', 'whiteboard']
+export const WORKSPACE_PAGES = ['dashboard', 'library', 'chats', 'notes', 'history', 'graph', 'whiteboard', 'paper2code']
 export const SPLIT_RATIO_MIN = 0.25
 export const SPLIT_RATIO_MAX = 0.75
 export const SPLIT_RATIO_DEFAULT = 0.5
@@ -54,7 +54,7 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
   }
   function notify(change) { save(); for (const listener of listeners) listener(change) }
   function allowed(kind, target) {
-    return kind === 'document' || (kind === 'page' && WORKSPACE_PAGES.includes(target) && !(mode === 'general' && (target === 'graph' || target === 'whiteboard')))
+    return kind === 'document' || (kind === 'page' && WORKSPACE_PAGES.includes(target) && !(mode === 'general' && (target === 'graph' || target === 'whiteboard' || target === 'paper2code')))
   }
   function syncTabsOrderFromSplit() {
     if (!split) return
@@ -185,7 +185,7 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
           }).map(tab => ({ id: tabKey(tab.kind, tab.target), kind: tab.kind, target: tab.target,
             title: typeof tab.title === 'string' ? tab.title : tab.target,
             reading: tab.kind === 'document' ? sanitizeReading(tab.reading) : undefined,
-            route: typeof tab.route === 'string' && /^#(?:viewer\?|chat\?|compare\?|dashboard|library|chats|notes|history|graph|whiteboard)/.test(tab.route) ? tab.route : undefined,
+            route: typeof tab.route === 'string' && /^#(?:viewer\?|chat\?|compare\?|dashboard|library|chats|notes|history|graph|whiteboard|paper2code(?:\?|$))/.test(tab.route) ? tab.route : undefined,
           }))
           activeTabId = tabs.some(tab => tab.id === saved.activeTabId) ? saved.activeTabId : tabs[0]?.id
           if (saved.split && typeof saved.split === 'object') {

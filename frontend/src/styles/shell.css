@@ -211,12 +211,14 @@
 .workspace-page { display: none; }
 .workspace-page.active { display: block; height: 100%; }
 
-/* Research Whiteboard occupies the full bleed of page-outlet without scroll padding */
-.page-outlet:has(#page-whiteboard.active) {
+/* Research Whiteboard and Paper2Code occupy the full bleed of page-outlet without scroll padding */
+.page-outlet:has(#page-whiteboard.active),
+.page-outlet:has(#page-paper2code.active) {
   padding: 0;
   overflow: hidden;
 }
-#page-whiteboard.active {
+#page-whiteboard.active,
+#page-paper2code.active {
   display: flex;
   flex-direction: column;
   height: 100%;

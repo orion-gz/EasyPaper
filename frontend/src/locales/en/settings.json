@@ -537,5 +537,8 @@
   "pageBitmapCache.confirmMessage": "Delete all cached PDF page bitmaps and page dimensions stored in browser IndexedDB?\nYour documents, highlights, and memos are not affected, and pages will be cached again automatically when opened.",
   "pageBitmapCache.confirmAction": "Clear",
   "pageBitmapCache.clearedToast": "Cleared {{pages}} cached PDF pages ({{freedMb}} MB freed).",
-  "pageBitmapCache.clearFailed": "Failed to clear PDF page render cache."
+  "pageBitmapCache.clearFailed": "Failed to clear PDF page render cache.",
+  "githubTokenLabel": "GitHub Token (Optional · Paper2Code)",
+  "githubTokenPlaceholder": "ghp_... or github_pat_...",
+  "githubTokenHelp": "Optional personal access token used strictly to raise GitHub API rate limits (60 to 5,000 req/hr) when Paper2Code checks public repositories."
 }

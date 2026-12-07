@@ -5531,6 +5531,9 @@
   "navigation:notes": {
     "description": "Paper notes"
   },
+  "navigation:paper2code": {
+    "description": "Sidebar navigation item and workspace tab label for Research Mode Paper2Code."
+  },
   "navigation:research": {
     "description": "Research"
   },
@@ -6427,6 +6430,15 @@
   },
   "settings:focusScale": {
     "description": "Label for the focused sentence scale slider."
+  },
+  "settings:githubTokenHelp": {
+    "description": "Helper note under the optional GitHub Token field in Settings API Keys explaining rate-limit elevation for public Paper2Code repositories."
+  },
+  "settings:githubTokenLabel": {
+    "description": "Field label for the optional GitHub Token setting in Settings API Keys."
+  },
+  "settings:githubTokenPlaceholder": {
+    "description": "Placeholder text for an unconfigured GitHub Token input in Settings API Keys."
   },
   "settings:labAccessIntro": {
     "description": "Complete each instruction, then select Next."
@@ -8138,6 +8150,21 @@
   },
   "viewer:pageLabel": {
     "description": "PDF viewer outline or page navigation label."
+  },
+  "viewer:paper2codeToastActionOpen": {
+    "description": "Viewer action toast CTA button navigating to Paper2Code when no project has been generated yet."
+  },
+  "viewer:paper2codeToastActionSaved": {
+    "description": "Viewer action toast CTA button navigating to Paper2Code when a saved project already exists."
+  },
+  "viewer:paper2codeToastAi": {
+    "description": "Viewer action toast message when an eligible paper can be implemented via AI code generation."
+  },
+  "viewer:paper2codeToastDismiss": {
+    "description": "Accessible dismiss button label on viewer action toasts."
+  },
+  "viewer:paper2codeToastRepo": {
+    "description": "Viewer action toast message when an eligible paper has a detected official GitHub repository."
   },
   "viewer:preparation.failed": {
     "description": "Reader status after background parsing fails; explains that PDF reading still works and refreshing retries."

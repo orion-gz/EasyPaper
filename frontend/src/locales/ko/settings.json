@@ -537,5 +537,8 @@
   "pageBitmapCache.confirmMessage": "브라우저에 저장된 PDF 페이지 이미지 캐시와 페이지 크기 정보를 모두 삭제하시겠습니까?\n원본 문서나 하이라이트·메모는 영향을 받지 않으며, 다음 열람 시 자동으로 다시 저장됩니다.",
   "pageBitmapCache.confirmAction": "비우기",
   "pageBitmapCache.clearedToast": "PDF 화면 캐시 {{pages}}페이지를 비웠습니다. ({{freedMb}}MB 확보)",
-  "pageBitmapCache.clearFailed": "PDF 화면 캐시 삭제에 실패했습니다."
+  "pageBitmapCache.clearFailed": "PDF 화면 캐시 삭제에 실패했습니다.",
+  "githubTokenLabel": "GitHub Token (선택 사항 · Paper2Code)",
+  "githubTokenPlaceholder": "ghp_... 또는 github_pat_...",
+  "githubTokenHelp": "Paper2Code가 공개 GitHub 저장소를 조회할 때 API 요청 한도(시간당 60회 → 5,000회)를 높이는 데만 사용되는 선택적 토큰입니다."
 }
