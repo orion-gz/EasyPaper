@@ -8462,5 +8462,353 @@
   },
   "whiteboard:zoom.reset": {
     "description": "Research Whiteboard UI string (zoom.reset): Reset zoom to 100%"
+  },
+  "whiteboard:align.tidyUp": {
+    "description": "Research Whiteboard UI string (align.tidyUp): Tidy up into grid"
+  },
+  "whiteboard:canvas.dropImageHere": {
+    "description": "Research Whiteboard UI string (canvas.dropImageHere): Drop image to add to whiteboard"
+  },
+  "whiteboard:clipboard.copied": {
+    "description": "Research Whiteboard UI string (clipboard.copied): Copied {{count}} item(s)."
+  },
+  "whiteboard:ctx.bringFront": {
+    "description": "Research Whiteboard UI string (ctx.bringFront): Bring to front"
+  },
+  "whiteboard:ctx.copy": {
+    "description": "Research Whiteboard UI string (ctx.copy): Copy"
+  },
+  "whiteboard:ctx.duplicate": {
+    "description": "Research Whiteboard UI string (ctx.duplicate): Duplicate"
+  },
+  "whiteboard:ctx.lock": {
+    "description": "Research Whiteboard UI string (ctx.lock): Lock position"
+  },
+  "whiteboard:ctx.paste": {
+    "description": "Research Whiteboard UI string (ctx.paste): Paste here"
+  },
+  "whiteboard:ctx.sendBack": {
+    "description": "Research Whiteboard UI string (ctx.sendBack): Send to back"
+  },
+  "whiteboard:ctx.unlock": {
+    "description": "Research Whiteboard UI string (ctx.unlock): Unlock"
+  },
+  "whiteboard:group.collapseCover": {
+    "description": "Research Whiteboard UI string (group.collapseCover): Collapse to cover page"
+  },
+  "whiteboard:group.coverShort": {
+    "description": "Research Whiteboard UI string (group.coverShort): Cover"
+  },
+  "whiteboard:group.expandCover": {
+    "description": "Research Whiteboard UI string (group.expandCover): Expand all pages"
+  },
+  "whiteboard:group.filterPages": {
+    "description": "Research Whiteboard UI string (group.filterPages): Filter visible pages"
+  },
+  "whiteboard:image.addedToast": {
+    "description": "Research Whiteboard UI string (image.addedToast): Added image to the board."
+  },
+  "whiteboard:image.defaultTitle": {
+    "description": "Research Whiteboard UI string (image.defaultTitle): Image"
+  },
+  "whiteboard:image.loadError": {
+    "description": "Research Whiteboard UI string (image.loadError): Failed to load image."
+  },
+  "whiteboard:laser.hint": {
+    "description": "Research Whiteboard UI string (laser.hint): Drag anywhere to point with a fading laser trail (not saved)."
+  },
+  "whiteboard:matrix.addCol": {
+    "description": "Research Whiteboard UI string (matrix.addCol): Add column"
+  },
+  "whiteboard:matrix.addRow": {
+    "description": "Research Whiteboard UI string (matrix.addRow): Add row"
+  },
+  "whiteboard:matrix.colDataset": {
+    "description": "Research Whiteboard UI string (matrix.colDataset): Dataset"
+  },
+  "whiteboard:matrix.colLimitations": {
+    "description": "Research Whiteboard UI string (matrix.colLimitations): Limitations"
+  },
+  "whiteboard:matrix.colMethod": {
+    "description": "Research Whiteboard UI string (matrix.colMethod): Method"
+  },
+  "whiteboard:matrix.colMetric": {
+    "description": "Research Whiteboard UI string (matrix.colMetric): Metric"
+  },
+  "whiteboard:matrix.colPaper": {
+    "description": "Research Whiteboard UI string (matrix.colPaper): Paper"
+  },
+  "whiteboard:matrix.colShort": {
+    "description": "Research Whiteboard UI string (matrix.colShort): Col"
+  },
+  "whiteboard:matrix.defaultTitle": {
+    "description": "Research Whiteboard UI string (matrix.defaultTitle): Comparison Matrix"
+  },
+  "whiteboard:matrix.pickPaper": {
+    "description": "Research Whiteboard UI string (matrix.pickPaper): Insert paper title"
+  },
+  "whiteboard:matrix.removeCol": {
+    "description": "Research Whiteboard UI string (matrix.removeCol): Remove column"
+  },
+  "whiteboard:matrix.removeRow": {
+    "description": "Research Whiteboard UI string (matrix.removeRow): Remove row"
+  },
+  "whiteboard:matrix.rowShort": {
+    "description": "Research Whiteboard UI string (matrix.rowShort): Row"
+  },
+  "whiteboard:matrix.titlePlaceholder": {
+    "description": "Research Whiteboard UI string (matrix.titlePlaceholder): Matrix title..."
+  },
+  "whiteboard:outline.empty": {
+    "description": "Research Whiteboard UI string (outline.empty): Items, papers, zones, and notes will appear here."
+  },
+  "whiteboard:outline.matrices": {
+    "description": "Research Whiteboard UI string (outline.matrices): Matrices"
+  },
+  "whiteboard:outline.notes": {
+    "description": "Research Whiteboard UI string (outline.notes): Research Notes"
+  },
+  "whiteboard:outline.papers": {
+    "description": "Research Whiteboard UI string (outline.papers): Papers"
+  },
+  "whiteboard:outline.snippets": {
+    "description": "Research Whiteboard UI string (outline.snippets): Snippets"
+  },
+  "whiteboard:outline.title": {
+    "description": "Research Whiteboard UI string (outline.title): Board Outline"
+  },
+  "whiteboard:outline.toggle": {
+    "description": "Research Whiteboard UI string (outline.toggle): Toggle board outline (])"
+  },
+  "whiteboard:outline.zones": {
+    "description": "Research Whiteboard UI string (outline.zones): Zones"
+  },
+  "whiteboard:pageFilter.apply": {
+    "description": "Research Whiteboard UI string (pageFilter.apply): Apply Page Filter"
+  },
+  "whiteboard:pageFilter.coverOnly": {
+    "description": "Research Whiteboard UI string (pageFilter.coverOnly): Cover only"
+  },
+  "whiteboard:pageFilter.placeholder": {
+    "description": "Research Whiteboard UI string (pageFilter.placeholder): e.g. 1, 3-5, 8"
+  },
+  "whiteboard:pageFilter.selectAll": {
+    "description": "Research Whiteboard UI string (pageFilter.selectAll): All pages"
+  },
+  "whiteboard:pageFilter.title": {
+    "description": "Research Whiteboard UI string (pageFilter.title): Filter Pages"
+  },
+  "whiteboard:present.exit": {
+    "description": "Research Whiteboard UI string (present.exit): Exit"
+  },
+  "whiteboard:present.noSlides": {
+    "description": "Research Whiteboard UI string (present.noSlides): Save camera views or add Zone Frames / Papers to start a presentation tour."
+  },
+  "whiteboard:present.startTitle": {
+    "description": "Research Whiteboard UI string (present.startTitle): Presentation Tour Mode"
+  },
+  "whiteboard:quicklook.next": {
+    "description": "Research Whiteboard UI string (quicklook.next): Next"
+  },
+  "whiteboard:quicklook.open": {
+    "description": "Research Whiteboard UI string (quicklook.open): Quick Look"
+  },
+  "whiteboard:quicklook.pdfPane": {
+    "description": "Research Whiteboard UI string (quicklook.pdfPane): Original PDF Page"
+  },
+  "whiteboard:quicklook.prev": {
+    "description": "Research Whiteboard UI string (quicklook.prev): Prev"
+  },
+  "whiteboard:quicklook.title": {
+    "description": "Research Whiteboard UI string (quicklook.title): Page Quick Look"
+  },
+  "whiteboard:quicklook.translationPane": {
+    "description": "Research Whiteboard UI string (quicklook.translationPane): Translation"
+  },
+  "whiteboard:selection.locked": {
+    "description": "Research Whiteboard UI string (selection.locked): Locked"
+  },
+  "whiteboard:selection.lockedCannotDelete": {
+    "description": "Research Whiteboard UI string (selection.lockedCannotDelete): Unlock selected items before deleting."
+  },
+  "whiteboard:selection.lockedToast": {
+    "description": "Research Whiteboard UI string (selection.lockedToast): Locked selected items."
+  },
+  "whiteboard:selection.unlockedToast": {
+    "description": "Research Whiteboard UI string (selection.unlockedToast): Unlocked selected items."
+  },
+  "whiteboard:shape.arrow": {
+    "description": "Research Whiteboard UI string (shape.arrow): Arrow"
+  },
+  "whiteboard:shape.callout": {
+    "description": "Research Whiteboard UI string (shape.callout): Callout"
+  },
+  "whiteboard:shape.diamond": {
+    "description": "Research Whiteboard UI string (shape.diamond): Diamond"
+  },
+  "whiteboard:shape.divider": {
+    "description": "Research Whiteboard UI string (shape.divider): Divider"
+  },
+  "whiteboard:shape.dividerPlaceholder": {
+    "description": "Research Whiteboard UI string (shape.dividerPlaceholder): Section..."
+  },
+  "whiteboard:shortcuts.copyPaste": {
+    "description": "Research Whiteboard UI string (shortcuts.copyPaste): Copy / Paste items or image"
+  },
+  "whiteboard:shortcuts.delete": {
+    "description": "Research Whiteboard UI string (shortcuts.delete): Delete selected"
+  },
+  "whiteboard:shortcuts.disableSnap": {
+    "description": "Research Whiteboard UI string (shortcuts.disableSnap): Temporarily disable snapping"
+  },
+  "whiteboard:shortcuts.duplicate": {
+    "description": "Research Whiteboard UI string (shortcuts.duplicate): Duplicate selected"
+  },
+  "whiteboard:shortcuts.escape": {
+    "description": "Research Whiteboard UI string (shortcuts.escape): Exit editor / Deselect"
+  },
+  "whiteboard:shortcuts.fitViews": {
+    "description": "Research Whiteboard UI string (shortcuts.fitViews): Fit all / Fit selection"
+  },
+  "whiteboard:shortcuts.groupEditing": {
+    "description": "Research Whiteboard UI string (shortcuts.groupEditing): Editing & Organization"
+  },
+  "whiteboard:shortcuts.groupNavigation": {
+    "description": "Research Whiteboard UI string (shortcuts.groupNavigation): Navigation & View"
+  },
+  "whiteboard:shortcuts.groupTools": {
+    "description": "Research Whiteboard UI string (shortcuts.groupTools): Tools"
+  },
+  "whiteboard:shortcuts.layerOrder": {
+    "description": "Research Whiteboard UI string (shortcuts.layerOrder): Bring forward / Send backward"
+  },
+  "whiteboard:shortcuts.nudge": {
+    "description": "Research Whiteboard UI string (shortcuts.nudge): Nudge selected items"
+  },
+  "whiteboard:shortcuts.openHelp": {
+    "description": "Research Whiteboard UI string (shortcuts.openHelp): Keyboard shortcuts (?)"
+  },
+  "whiteboard:shortcuts.quickLook": {
+    "description": "Research Whiteboard UI string (shortcuts.quickLook): Quick Look selected page"
+  },
+  "whiteboard:shortcuts.searchBoard": {
+    "description": "Research Whiteboard UI string (shortcuts.searchBoard): Search board"
+  },
+  "whiteboard:shortcuts.selectAll": {
+    "description": "Research Whiteboard UI string (shortcuts.selectAll): Select all items"
+  },
+  "whiteboard:shortcuts.title": {
+    "description": "Research Whiteboard UI string (shortcuts.title): Whiteboard Keyboard Shortcuts"
+  },
+  "whiteboard:shortcuts.toggleLock": {
+    "description": "Research Whiteboard UI string (shortcuts.toggleLock): Lock / Unlock selected"
+  },
+  "whiteboard:shortcuts.togglePanels": {
+    "description": "Research Whiteboard UI string (shortcuts.togglePanels): Toggle Papers / Outline panel"
+  },
+  "whiteboard:shortcuts.undoRedo": {
+    "description": "Research Whiteboard UI string (shortcuts.undoRedo): Undo / Redo"
+  },
+  "whiteboard:shortcuts.zoomControls": {
+    "description": "Research Whiteboard UI string (shortcuts.zoomControls): Reset / Zoom in / Zoom out"
+  },
+  "whiteboard:snippet.captionPlaceholder": {
+    "description": "Research Whiteboard UI string (snippet.captionPlaceholder): Add snippet note..."
+  },
+  "whiteboard:snippet.dragHint": {
+    "description": "Research Whiteboard UI string (snippet.dragHint): Drag over any PDF page to crop an independent snippet card."
+  },
+  "whiteboard:templates.ablationDesc": {
+    "description": "Research Whiteboard UI string (templates.ablationDesc): Organize experimental setups, main result figures, and an ablation study tracker table."
+  },
+  "whiteboard:templates.ablationTitle": {
+    "description": "Research Whiteboard UI string (templates.ablationTitle): Experiment & Ablation"
+  },
+  "whiteboard:templates.appliedToast": {
+    "description": "Research Whiteboard UI string (templates.appliedToast): Research template added to the board."
+  },
+  "whiteboard:templates.button": {
+    "description": "Research Whiteboard UI string (templates.button): Templates"
+  },
+  "whiteboard:templates.buttonTitle": {
+    "description": "Research Whiteboard UI string (templates.buttonTitle): Insert a structured research whiteboard template"
+  },
+  "whiteboard:templates.colDelta": {
+    "description": "Research Whiteboard UI string (templates.colDelta): Delta"
+  },
+  "whiteboard:templates.colTakeaway": {
+    "description": "Research Whiteboard UI string (templates.colTakeaway): Takeaway"
+  },
+  "whiteboard:templates.colVariant": {
+    "description": "Research Whiteboard UI string (templates.colVariant): Variant"
+  },
+  "whiteboard:templates.colYear": {
+    "description": "Research Whiteboard UI string (templates.colYear): Year"
+  },
+  "whiteboard:templates.litReviewDesc": {
+    "description": "Research Whiteboard UI string (templates.litReviewDesc): Map problem framing, key approaches, open gaps, and a multi-paper survey matrix."
+  },
+  "whiteboard:templates.litReviewTitle": {
+    "description": "Research Whiteboard UI string (templates.litReviewTitle): Literature Review"
+  },
+  "whiteboard:templates.methodCompareDesc": {
+    "description": "Research Whiteboard UI string (templates.methodCompareDesc): Place baseline vs. proposed methods side by side with a structured comparison matrix."
+  },
+  "whiteboard:templates.methodCompareTitle": {
+    "description": "Research Whiteboard UI string (templates.methodCompareTitle): Method Comparison"
+  },
+  "whiteboard:templates.modalTitle": {
+    "description": "Research Whiteboard UI string (templates.modalTitle): Research Board Templates"
+  },
+  "whiteboard:templates.rebuttalDesc": {
+    "description": "Research Whiteboard UI string (templates.rebuttalDesc): Track reviewer concerns, link supporting paper evidence, and draft revision actions."
+  },
+  "whiteboard:templates.rebuttalTitle": {
+    "description": "Research Whiteboard UI string (templates.rebuttalTitle): Paper Revision / Rebuttal"
+  },
+  "whiteboard:templates.synthesisTitle": {
+    "description": "Research Whiteboard UI string (templates.synthesisTitle): Synthesis Takeaways"
+  },
+  "whiteboard:templates.zoneAblation": {
+    "description": "Research Whiteboard UI string (templates.zoneAblation): Ablations & Error Analysis"
+  },
+  "whiteboard:templates.zoneAction": {
+    "description": "Research Whiteboard UI string (templates.zoneAction): Revision & Rebuttal Draft"
+  },
+  "whiteboard:templates.zoneApproach": {
+    "description": "Research Whiteboard UI string (templates.zoneApproach): 2. Key Approaches"
+  },
+  "whiteboard:templates.zoneBaseline": {
+    "description": "Research Whiteboard UI string (templates.zoneBaseline): Baseline Papers"
+  },
+  "whiteboard:templates.zoneEvidence": {
+    "description": "Research Whiteboard UI string (templates.zoneEvidence): Supporting Paper Evidence"
+  },
+  "whiteboard:templates.zoneGaps": {
+    "description": "Research Whiteboard UI string (templates.zoneGaps): 3. Open Gaps & Future Ideas"
+  },
+  "whiteboard:templates.zoneProblem": {
+    "description": "Research Whiteboard UI string (templates.zoneProblem): 1. Problem & Motivation"
+  },
+  "whiteboard:templates.zoneProposed": {
+    "description": "Research Whiteboard UI string (templates.zoneProposed): Target / New Methods"
+  },
+  "whiteboard:templates.zoneResults": {
+    "description": "Research Whiteboard UI string (templates.zoneResults): Main Results & Figures"
+  },
+  "whiteboard:templates.zoneReviewer": {
+    "description": "Research Whiteboard UI string (templates.zoneReviewer): Reviewer Concerns & Questions"
+  },
+  "whiteboard:templates.zoneSetup": {
+    "description": "Research Whiteboard UI string (templates.zoneSetup): Experimental Setup & Datasets"
+  },
+  "whiteboard:tools.crop": {
+    "description": "Research Whiteboard UI string (tools.crop): PDF Region Crop (Snippet)"
+  },
+  "whiteboard:tools.laser": {
+    "description": "Research Whiteboard UI string (tools.laser): Laser Pointer"
+  },
+  "whiteboard:tools.matrix": {
+    "description": "Research Whiteboard UI string (tools.matrix): Comparison Matrix"
   }
 }

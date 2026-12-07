@@ -6,24 +6,42 @@ import {
   DEFAULT_STACK_WIDTH,
   addPaperToState,
   alignItemsInState,
+  buildBoardOutline,
   buildConnectorGeometry,
   computeContentBounds,
   computeFitViewport,
+  computeSnapGuides,
+  createBoardTemplateInState,
   createEmptyBoardState,
   createHistoryManager,
+  createImageItem,
+  createMatrixItem,
+  createSnippetItem,
+  deleteItemsInState,
+  duplicateItemsInState,
   expandStackToPages,
+  filterGroupPagesInState,
   findAnchorItemAtWorldPoint,
   moveFrameWithContents,
   moveGroupInState,
   moveItemInState,
+  nudgeItemsInState,
+  parsePageRangeSpec,
+  pasteItemsIntoState,
   popPageFromStack,
   relayoutGroupInState,
+  reorderItemsInState,
   screenToWorld,
   searchBoard,
+  serializeItemsForClipboard,
   strokeHitsPoint,
+  tidyUpItemsInState,
   toggleDetachItem,
+  toggleGroupCoverCollapseInState,
+  toggleLockItemsInState,
   worldToItemNormalized,
   worldToScreen,
+  wrapSelectionInFrame,
   zoomAtScreenPoint,
 } from '../src/whiteboard/whiteboardModel.js'
 import { buildBoardMarkdown } from '../src/whiteboard/whiteboardExport.js'
@@ -256,4 +274,122 @@ test('frame movement drags interior items, connectors update, and history undo/r
   assert.equal(undone.items.n1.x, 100)
   const redone = history.redo()
   assert.equal(redone.frames.f1.x, 250)
+})
+
+test('clipboard copy/paste, duplicate, lock protection, z-order layering, nudge, snap guides, and tidyUp work cleanly', () => {
+  const state = createEmptyBoardState()
+  state.items.a = { id: 'a', type: 'sticky', x: 0, y: 0, w: 200, h: 150, zIndex: 10, text: 'Alpha' }
+  state.items.b = { id: 'b', type: 'sticky', x: 300, y: 20, w: 200, h: 150, zIndex: 11, text: 'Beta' }
+  state.connectors.c1 = {
+    id: 'c1',
+    from: { targetType: 'item', targetId: 'a', anchor: 'auto' },
+    to: { targetType: 'item', targetId: 'b', anchor: 'auto' },
+    style: 'curved',
+  }
+  state.strokes.push({ id: 'st1', tool: 'pen', anchorItemId: 'a', points: [[0.1, 0.1], [0.9, 0.9]] })
+
+  // Copy & Paste preserves internal connectors & anchored strokes
+  const clip = serializeItemsForClipboard(state, ['a', 'b'])
+  assert.equal(clip.items.length, 2)
+  assert.equal(clip.connectors.length, 1)
+  assert.equal(clip.strokes.length, 1)
+  const pasted = pasteItemsIntoState(state, clip, { targetWorld: { x: 1000, y: 800 } })
+  assert.equal(pasted.length, 2)
+  assert.equal(Object.keys(state.connectors).length, 2)
+  assert.equal(state.strokes.length, 2)
+
+  // Duplicate
+  const dup = duplicateItemsInState(state, ['a'], { offsetX: 40, offsetY: 40 })
+  assert.equal(dup.length, 1)
+  assert.equal(state.items[dup[0]].x, 40)
+
+  // Lock protects against nudge and delete
+  assert.equal(toggleLockItemsInState(state, ['a']), true)
+  assert.equal(nudgeItemsInState(state, ['a'], 20, 20), 0)
+  assert.equal(state.items.a.x, 0)
+  assert.deepEqual(deleteItemsInState(state, ['a']), [])
+  assert.ok(state.items.a)
+  assert.equal(toggleLockItemsInState(state, ['a']), false)
+  assert.equal(nudgeItemsInState(state, ['a'], 10, -10), 1)
+  assert.equal(state.items.a.x, 10)
+
+  // Layer ordering
+  assert.equal(reorderItemsInState(state, ['a'], 'front'), true)
+  const maxZ = Math.max(...Object.values(state.items).map(i => i.zIndex))
+  assert.equal(state.items.a.zIndex, maxZ)
+  assert.equal(reorderItemsInState(state, ['a'], 'back'), true)
+  const minZ = Math.min(...Object.values(state.items).map(i => i.zIndex))
+  assert.equal(state.items.a.zIndex, minZ)
+
+  // Snap guides detect edge alignment within threshold
+  const snap = computeSnapGuides(state, ['b'], { x: 14, y: 200, w: 200, h: 150 }, 8)
+  assert.equal(snap.dx, -4) // snaps left=14 to item a left=10
+  assert.ok(snap.guides.some(g => g.axis === 'x' && g.pos === 10))
+
+  // Tidy up + wrap in zone
+  assert.equal(tidyUpItemsInState(state, ['a', 'b', dup[0]], { gap: 24 }), true)
+  const frame = wrapSelectionInFrame(state, ['a', 'b'], { title: 'Cluster' })
+  assert.ok(frame && state.frames[frame.id])
+})
+
+test('page range filter, cover collapse/expand, snippets, images, matrices, templates, and outline work end-to-end', () => {
+  assert.deepEqual(parsePageRangeSpec('1, 3-5, 8', 10), [1, 3, 4, 5, 8])
+  assert.deepEqual(parsePageRangeSpec('all', 4), [1, 2, 3, 4])
+  assert.deepEqual(parsePageRangeSpec('6-4, 99', 7), [4, 5, 6])
+
+  const state = createEmptyBoardState()
+  const doc = { id: 'doc_pf', filename: 'long.pdf', total_pages: 8, metadata: { title: 'Long Paper' } }
+  const { group, items } = addPaperToState(state, doc, { originX: 0, originY: 0, layoutMode: 'horizontal' })
+  assert.equal(items.length, 8)
+  state.strokes.push({ id: 'str_p3', tool: 'pen', anchorItemId: items[2].id, points: [[0.2, 0.2], [0.7, 0.7]] })
+
+  // Collapse to cover-only stack & expand back preserving layout and stroke
+  const collapsed = toggleGroupCoverCollapseInState(state, group.id)
+  assert.equal(collapsed.group.collapsed, true)
+  assert.equal(collapsed.items.length, 1)
+  assert.equal(collapsed.items[0].type, 'stack')
+  assert.equal(collapsed.items[0].pages.length, 8)
+  assert.equal(state.strokes[0].anchorPageNum, 3)
+
+  const expanded = toggleGroupCoverCollapseInState(state, group.id)
+  assert.equal(expanded.group.collapsed, false)
+  assert.equal(expanded.group.layoutMode, 'horizontal')
+  assert.equal(expanded.items.length, 8)
+
+  // Filter visible pages to [1, 3, 6]
+  const filtered = filterGroupPagesInState(state, group.id, [1, 3, 6])
+  assert.equal(filtered.items.length, 3)
+  assert.deepEqual(filtered.group.visiblePages, [1, 3, 6])
+
+  // Snippet, Image, Matrix, Templates & Outline
+  const snp = createSnippetItem(state, { docId: 'doc_pf', pageNum: 3, cropRect: { nx: 0.1, ny: 0.2, nw: 0.6, nh: 0.3 }, originX: 500, originY: 100 })
+  assert.equal(snp.type, 'snippet')
+  const img = createImageItem(state, { imageDataUrl: 'data:image/png;base64,AA==', width: 800, height: 600, originX: 200, originY: 400, title: 'Chart' })
+  assert.equal(img.type, 'image')
+  const mtx = createMatrixItem(state, {
+    title: 'Benchmark Matrix',
+    columns: ['Paper', 'Metric'],
+    rows: [['Attention', '28.4 BLEU']],
+    originX: 0,
+    originY: 900,
+  })
+  assert.equal(mtx.type, 'matrix')
+
+  const md = buildBoardMarkdown('Research Board', state)
+  assert.ok(md.includes('## Comparison Matrices'))
+  assert.ok(md.includes('| Paper | Metric |'))
+  assert.ok(md.includes('| Attention | 28.4 BLEU |'))
+
+  for (const key of ['lit-review', 'method-compare', 'experiment-ablation', 'paper-rebuttal']) {
+    const tState = createEmptyBoardState()
+    const stamped = createBoardTemplateInState(tState, key, 0, 0)
+    assert.ok(stamped.frameIds.length >= 2)
+    assert.ok(stamped.itemIds.length >= 1)
+  }
+
+  const outline = buildBoardOutline(state)
+  assert.equal(outline.groups.length, 1)
+  assert.equal(outline.matrices.length, 1)
+  assert.equal(outline.snippets.length, 1)
+  assert.ok(searchBoard(state, 'BLEU').some(m => m.id === mtx.id))
 })

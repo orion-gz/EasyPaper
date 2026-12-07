@@ -18,6 +18,8 @@ export const DEFAULT_GROUP_COUNT_N = 5
 
 export const LAYOUT_MODES = ['horizontal', 'vertical', 'grid', 'stack']
 
+export const SHAPE_KINDS = ['rect', 'ellipse', 'diamond', 'callout', 'arrow', 'divider']
+
 export const RELATION_TYPES = ['related', 'cites', 'extends', 'compares', 'contradicts', 'supports']
 
 let idCounter = 0
@@ -153,13 +155,16 @@ export function computePaperLayout({
   startZ = 10,
   color = 'blue',
   pageNumbers = null,
+  allowLargeStack = false,
 }) {
   const mode = LAYOUT_MODES.includes(layoutMode) ? layoutMode : 'grid'
-  const n = clampGroupCountN(countN)
   const count = Math.max(1, Math.floor(Number(totalPages) || 1))
   const orderedPages = Array.isArray(pageNumbers) && pageNumbers.length > 0
     ? [...new Set(pageNumbers.filter(p => Number.isInteger(p) && p >= 1))].sort((a, b) => a - b)
     : Array.from({ length: count }, (_, idx) => idx + 1)
+  const n = allowLargeStack && mode === 'stack'
+    ? Math.max(1, orderedPages.length)
+    : clampGroupCountN(countN)
 
   const contentTop = Math.round(originY + GROUP_HEADER_HEIGHT + GROUP_HEADER_GAP)
   const startX = Math.round(originX)
@@ -359,7 +364,7 @@ export function toggleDetachItem(state, itemId) {
  * (horizontal / vertical / grid / stack) while preserving existing page IDs,
  * item-anchored ink strokes, and connector references wherever possible.
  */
-export function relayoutGroupInState(state, groupId, layoutMode, countN, pageDimensions = null) {
+export function relayoutGroupInState(state, groupId, layoutMode, countN, pageDimensions = null, options = {}) {
   const group = state.groups[groupId]
   if (!group) return null
   const attached = Object.values(state.items).filter(
@@ -381,11 +386,17 @@ export function relayoutGroupInState(state, groupId, layoutMode, countN, pageDim
     }
   }
 
-  const normalizedPages = pageNumbers.length > 0
+  const explicit = Array.isArray(options?.explicitPages) && options.explicitPages.length > 0
+    ? [...new Set(options.explicitPages.filter(p => Number.isInteger(p) && p >= 1 && p <= Math.max(1, group.totalPages || 1)))].sort((a, b) => a - b)
+    : null
+  const normalizedPages = explicit || (pageNumbers.length > 0
     ? [...new Set(pageNumbers)].sort((a, b) => a - b)
-    : Array.from({ length: Math.max(1, group.totalPages || 1) }, (_, i) => i + 1)
+    : Array.from({ length: Math.max(1, group.totalPages || 1) }, (_, i) => i + 1))
 
-  const n = clampGroupCountN(countN ?? (layoutMode === 'stack' ? group.stackSize : group.gridColumns))
+  const allowLargeStack = Boolean(options?.allowLargeStack)
+  const n = allowLargeStack && layoutMode === 'stack'
+    ? Math.max(1, normalizedPages.length)
+    : clampGroupCountN(countN ?? (layoutMode === 'stack' ? group.stackSize : group.gridColumns))
   const { group: nextGroup, items: nextItems } = computePaperLayout({
     docId: group.docId,
     title: group.title,
@@ -401,6 +412,7 @@ export function relayoutGroupInState(state, groupId, layoutMode, countN, pageDim
     startZ: nextZIndex(state),
     color: group.color,
     pageNumbers: normalizedPages,
+    allowLargeStack,
   })
 
   // Map old attached item IDs to replacement item IDs for connectors
@@ -438,7 +450,8 @@ export function relayoutGroupInState(state, groupId, layoutMode, countN, pageDim
     ...group,
     ...nextGroup,
     gridColumns: layoutMode === 'grid' ? n : group.gridColumns || DEFAULT_GROUP_COUNT_N,
-    stackSize: layoutMode === 'stack' ? n : group.stackSize || DEFAULT_GROUP_COUNT_N,
+    stackSize: layoutMode === 'stack' && !allowLargeStack ? n : group.stackSize || DEFAULT_GROUP_COUNT_N,
+    collapsed: Boolean(options?.collapsed),
   }
 
   // Redirect connectors referencing replaced IDs
@@ -600,11 +613,16 @@ export function deleteGroupInState(state, groupId, includeDetached = false) {
   cleanupOrphanedReferences(state, removedItemIds, new Set([groupId]), new Set())
 }
 
-export function deleteItemsInState(state, itemIds) {
-  const removed = new Set(itemIds)
-  for (const id of removed) {
+export function deleteItemsInState(state, itemIds, { force = false } = {}) {
+  const removed = new Set()
+  for (const id of itemIds) {
+    const item = state.items[id]
+    if (!item) continue
+    if (item.locked && !force) continue
+    removed.add(id)
     delete state.items[id]
   }
+  if (removed.size === 0) return []
   // Remove paper groups that have no remaining items
   const emptyGroups = new Set()
   for (const groupId of Object.keys(state.groups)) {
@@ -615,6 +633,7 @@ export function deleteItemsInState(state, itemIds) {
     }
   }
   cleanupOrphanedReferences(state, removed, emptyGroups, new Set())
+  return [...removed]
 }
 
 export function deleteFrameInState(state, frameId) {
@@ -854,7 +873,7 @@ export function buildConnectorGeometry(state, connector) {
 
 // ── Item-Anchored Ink Helpers ──────────────────────────────────────────────
 
-const ANCHORABLE_INK_TYPES = new Set(['page', 'figure', 'stack'])
+const ANCHORABLE_INK_TYPES = new Set(['page', 'figure', 'stack', 'snippet', 'image'])
 
 export function findAnchorItemAtWorldPoint(state, wx, wy) {
   let winner = null
@@ -1039,6 +1058,16 @@ export function searchBoard(state, rawQuery) {
     } else if (item.type === 'figure') {
       hay = `${item.label || ''} ${item.caption || ''}`
       label = item.label || item.caption || 'Figure'
+    } else if (item.type === 'snippet') {
+      hay = `${item.label || ''} ${item.caption || ''} p.${item.pageNum || ''}`
+      label = item.label || `Snippet · p.${item.pageNum || '?'}`
+    } else if (item.type === 'image') {
+      hay = item.title || 'Image'
+      label = item.title || 'Image'
+    } else if (item.type === 'matrix') {
+      const cells = (item.rows || []).flat().join(' ')
+      hay = `${item.title || ''} ${(item.columns || []).join(' ')} ${cells}`
+      label = item.title || 'Comparison Matrix'
     } else if (item.type === 'shape') {
       hay = item.label || ''
       label = hay
@@ -1131,4 +1160,557 @@ export function getPlacedDocIds(state) {
     if (item.docId) ids.add(item.docId)
   }
   return ids
+}
+
+// ── Power Editing: Duplicate, Clipboard, Lock, Layering, Nudge, Snap, Tidy ──
+
+export function serializeItemsForClipboard(state, itemIds) {
+  const idSet = new Set(itemIds)
+  const items = [...idSet].map(id => state.items[id]).filter(Boolean).map(i => structuredClone(i))
+  if (items.length === 0) return null
+  const connectors = Object.values(state.connectors || {})
+    .filter(c => c.from?.targetType === 'item' && c.to?.targetType === 'item' && idSet.has(c.from.targetId) && idSet.has(c.to.targetId))
+    .map(c => structuredClone(c))
+  const strokes = (state.strokes || [])
+    .filter(s => s.anchorItemId && idSet.has(s.anchorItemId))
+    .map(s => structuredClone(s))
+  return { items, connectors, strokes }
+}
+
+export function pasteItemsIntoState(state, clipboard, { targetWorld = null, offsetX = 32, offsetY = 32 } = {}) {
+  if (!clipboard || !Array.isArray(clipboard.items) || clipboard.items.length === 0) return []
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const item of clipboard.items) {
+    if (item.x < minX) minX = item.x
+    if (item.y < minY) minY = item.y
+    if (item.x + item.w > maxX) maxX = item.x + item.w
+    if (item.y + item.h > maxY) maxY = item.y + item.h
+  }
+  const cx = (minX + maxX) / 2
+  const cy = (minY + maxY) / 2
+  const dx = targetWorld ? Math.round(targetWorld.x - cx) : offsetX
+  const dy = targetWorld ? Math.round(targetWorld.y - cy) : offsetY
+
+  const idMap = new Map()
+  const createdIds = []
+  let z = nextZIndex(state)
+
+  for (const src of clipboard.items) {
+    const copy = structuredClone(src)
+    const newId = createId((copy.type || 'itm').slice(0, 3))
+    idMap.set(src.id, newId)
+    copy.id = newId
+    copy.x = Math.round(copy.x + dx)
+    copy.y = Math.round(copy.y + dy)
+    copy.zIndex = z++
+    copy.locked = false
+    if (copy.groupId) {
+      copy.detached = true
+      copy.manuallyPositioned = true
+    }
+    state.items[newId] = copy
+    createdIds.push(newId)
+  }
+
+  for (const srcConn of clipboard.connectors || []) {
+    const fromId = idMap.get(srcConn.from?.targetId)
+    const toId = idMap.get(srcConn.to?.targetId)
+    if (!fromId || !toId) continue
+    const conn = structuredClone(srcConn)
+    conn.id = createId('con')
+    conn.from.targetId = fromId
+    conn.to.targetId = toId
+    state.connectors[conn.id] = conn
+  }
+
+  for (const srcStroke of clipboard.strokes || []) {
+    const newAnchor = idMap.get(srcStroke.anchorItemId)
+    if (!newAnchor) continue
+    const stroke = structuredClone(srcStroke)
+    stroke.id = createId('str')
+    stroke.anchorItemId = newAnchor
+    state.strokes.push(stroke)
+  }
+
+  return createdIds
+}
+
+export function duplicateItemsInState(state, itemIds, { offsetX = 32, offsetY = 32 } = {}) {
+  const payload = serializeItemsForClipboard(state, itemIds)
+  if (!payload) return []
+  return pasteItemsIntoState(state, payload, { offsetX, offsetY })
+}
+
+export function toggleLockItemsInState(state, itemIds) {
+  const items = [...itemIds].map(id => state.items[id]).filter(Boolean)
+  if (items.length === 0) return null
+  const allLocked = items.every(i => Boolean(i.locked))
+  const nextLocked = !allLocked
+  for (const item of items) {
+    item.locked = nextLocked
+  }
+  return nextLocked
+}
+
+export function reorderItemsInState(state, itemIds, direction) {
+  const targetSet = new Set(itemIds)
+  const all = Object.values(state.items || {}).sort((a, b) => (a.zIndex || 10) - (b.zIndex || 10))
+  if (all.length < 2 || targetSet.size === 0) return false
+
+  const selected = all.filter(i => targetSet.has(i.id))
+  if (selected.length === 0) return false
+
+  let ordered = all.slice()
+  if (direction === 'front') {
+    ordered = all.filter(i => !targetSet.has(i.id)).concat(selected)
+  } else if (direction === 'back') {
+    ordered = selected.concat(all.filter(i => !targetSet.has(i.id)))
+  } else if (direction === 'forward') {
+    for (let idx = ordered.length - 2; idx >= 0; idx--) {
+      if (targetSet.has(ordered[idx].id) && !targetSet.has(ordered[idx + 1].id)) {
+        const tmp = ordered[idx]
+        ordered[idx] = ordered[idx + 1]
+        ordered[idx + 1] = tmp
+      }
+    }
+  } else if (direction === 'backward') {
+    for (let idx = 1; idx < ordered.length; idx++) {
+      if (targetSet.has(ordered[idx].id) && !targetSet.has(ordered[idx - 1].id)) {
+        const tmp = ordered[idx]
+        ordered[idx] = ordered[idx - 1]
+        ordered[idx - 1] = tmp
+      }
+    }
+  } else {
+    return false
+  }
+
+  ordered.forEach((item, idx) => {
+    item.zIndex = 10 + idx
+  })
+  return true
+}
+
+export function nudgeItemsInState(state, itemIds, dx, dy) {
+  let moved = 0
+  for (const id of itemIds) {
+    const item = state.items[id]
+    if (!item || item.locked) continue
+    moveItemInState(state, id, dx, dy)
+    moved += 1
+  }
+  return moved
+}
+
+export function computeSnapGuides(state, movingItemIds, proposedRect, threshold = 8) {
+  const skip = new Set(movingItemIds)
+  const mLeft = proposedRect.x
+  const mCenterX = proposedRect.x + proposedRect.w / 2
+  const mRight = proposedRect.x + proposedRect.w
+  const mTop = proposedRect.y
+  const mCenterY = proposedRect.y + proposedRect.h / 2
+  const mBottom = proposedRect.y + proposedRect.h
+
+  let bestDx = null
+  let bestDistX = threshold + 0.001
+  let guideX = null
+
+  let bestDy = null
+  let bestDistY = threshold + 0.001
+  let guideY = null
+
+  const candidates = []
+  for (const item of Object.values(state.items || {})) {
+    if (!skip.has(item.id)) candidates.push(item)
+  }
+  for (const frame of Object.values(state.frames || {})) {
+    candidates.push(frame)
+  }
+
+  const mXs = [mLeft, mCenterX, mRight]
+  const mYs = [mTop, mCenterY, mBottom]
+
+  for (const other of candidates) {
+    const oXs = [other.x, other.x + other.w / 2, other.x + other.w]
+    const oYs = [other.y, other.y + other.h / 2, other.y + other.h]
+
+    for (const mx of mXs) {
+      for (const ox of oXs) {
+        const dist = Math.abs(ox - mx)
+        if (dist < bestDistX) {
+          bestDistX = dist
+          bestDx = ox - mx
+          guideX = {
+            axis: 'x',
+            pos: ox,
+            start: Math.min(mTop, other.y) - 24,
+            end: Math.max(mBottom, other.y + other.h) + 24,
+          }
+        }
+      }
+    }
+
+    for (const my of mYs) {
+      for (const oy of oYs) {
+        const dist = Math.abs(oy - my)
+        if (dist < bestDistY) {
+          bestDistY = dist
+          bestDy = oy - my
+          guideY = {
+            axis: 'y',
+            pos: oy,
+            start: Math.min(mLeft, other.x) - 24,
+            end: Math.max(mRight, other.x + other.w) + 24,
+          }
+        }
+      }
+    }
+  }
+
+  const guides = []
+  if (guideX) guides.push(guideX)
+  if (guideY) guides.push(guideY)
+  return {
+    dx: bestDx ?? 0,
+    dy: bestDy ?? 0,
+    guides,
+  }
+}
+
+export function tidyUpItemsInState(state, itemIds, { gap = 28 } = {}) {
+  const items = [...itemIds].map(id => state.items[id]).filter(i => i && !i.locked)
+  if (items.length < 2) return false
+
+  // Sort by reading order (coarse Y bands, then X)
+  const avgH = items.reduce((sum, i) => sum + i.h, 0) / items.length
+  const band = Math.max(80, avgH * 0.45)
+  items.sort((a, b) => {
+    const rowA = Math.round(a.y / band)
+    const rowB = Math.round(b.y / band)
+    if (rowA !== rowB) return rowA - rowB
+    return a.x - b.x
+  })
+
+  const originX = Math.round(Math.min(...items.map(i => i.x)))
+  const originY = Math.round(Math.min(...items.map(i => i.y)))
+  const cols = Math.max(2, Math.ceil(Math.sqrt(items.length)))
+
+  let cursorY = originY
+  for (let rowStart = 0; rowStart < items.length; rowStart += cols) {
+    const row = items.slice(rowStart, rowStart + cols)
+    let cursorX = originX
+    let maxH = 0
+    for (const item of row) {
+      item.x = cursorX
+      item.y = cursorY
+      if (item.groupId) item.manuallyPositioned = true
+      cursorX += Math.round(item.w) + gap
+      if (item.h > maxH) maxH = item.h
+    }
+    cursorY += Math.round(maxH) + gap
+  }
+  return true
+}
+
+export function wrapSelectionInFrame(state, itemIds, { title = 'Research Zone', color = 'blue', padding = 44 } = {}) {
+  const bounds = computeContentBounds(state, [...itemIds])
+  if (!bounds) return null
+  const frameId = createId('frm')
+  const frame = {
+    id: frameId,
+    title,
+    x: Math.round(bounds.x - padding),
+    y: Math.round(bounds.y - padding - 24),
+    w: Math.round(bounds.w + padding * 2),
+    h: Math.round(bounds.h + padding * 2 + 24),
+    color,
+    zIndex: nextFrameZIndex(state),
+  }
+  state.frames[frameId] = frame
+  return frame
+}
+
+// ── PDF Deep Research Helpers (Page Range Filter, Cover Collapse, Snippet, Image) ──
+
+export function parsePageRangeSpec(spec, totalPages) {
+  const maxPage = Math.max(1, Math.floor(Number(totalPages) || 1))
+  const trimmed = String(spec || '').trim().toLowerCase()
+  if (!trimmed || trimmed === 'all' || trimmed === '*') {
+    return Array.from({ length: maxPage }, (_, i) => i + 1)
+  }
+  const pages = new Set()
+  const tokens = trimmed.split(/[\s,;]+/).filter(Boolean)
+  for (const token of tokens) {
+    const rangeMatch = token.match(/^(\d+)\s*[-–~]\s*(\d+)$/)
+    if (rangeMatch) {
+      const a = Math.max(1, Math.min(maxPage, Number(rangeMatch[1])))
+      const b = Math.max(1, Math.min(maxPage, Number(rangeMatch[2])))
+      const lo = Math.min(a, b)
+      const hi = Math.max(a, b)
+      for (let p = lo; p <= hi; p++) pages.add(p)
+    } else if (/^\d+$/.test(token)) {
+      const p = Number(token)
+      if (p >= 1 && p <= maxPage) pages.add(p)
+    }
+  }
+  return [...pages].sort((a, b) => a - b)
+}
+
+export function filterGroupPagesInState(state, groupId, pageNumbers, pageDimensions = null) {
+  const group = state.groups[groupId]
+  if (!group) return null
+  const valid = [...new Set((pageNumbers || []).filter(p => Number.isInteger(p) && p >= 1 && p <= Math.max(1, group.totalPages || 1)))].sort((a, b) => a - b)
+  if (valid.length === 0) return null
+  const targetMode = group.collapsed ? (group.preCollapseLayoutMode || 'grid') : group.layoutMode
+  const targetN = group.collapsed ? (group.preCollapseCountN || DEFAULT_GROUP_COUNT_N) : null
+  const result = relayoutGroupInState(state, groupId, targetMode, targetN, pageDimensions, {
+    explicitPages: valid,
+    collapsed: false,
+  })
+  if (result?.group) {
+    result.group.visiblePages = valid.length === (group.totalPages || 1) ? null : valid
+    delete result.group.preCollapseLayoutMode
+    delete result.group.preCollapseCountN
+  }
+  return result
+}
+
+export function toggleGroupCoverCollapseInState(state, groupId, pageDimensions = null) {
+  const group = state.groups[groupId]
+  if (!group) return null
+  if (!group.collapsed) {
+    const prevMode = group.layoutMode || 'grid'
+    const prevN = prevMode === 'stack' ? (group.stackSize || DEFAULT_GROUP_COUNT_N) : (group.gridColumns || DEFAULT_GROUP_COUNT_N)
+    const result = relayoutGroupInState(state, groupId, 'stack', null, pageDimensions, {
+      allowLargeStack: true,
+      collapsed: true,
+    })
+    if (result?.group) {
+      result.group.preCollapseLayoutMode = prevMode
+      result.group.preCollapseCountN = prevN
+    }
+    return result
+  }
+  const restoreMode = group.preCollapseLayoutMode || 'grid'
+  const restoreN = group.preCollapseCountN || DEFAULT_GROUP_COUNT_N
+  const result = relayoutGroupInState(state, groupId, restoreMode, restoreN, pageDimensions, {
+    collapsed: false,
+  })
+  if (result?.group) {
+    delete result.group.preCollapseLayoutMode
+    delete result.group.preCollapseCountN
+  }
+  return result
+}
+
+export function createSnippetItem(state, { docId, pageNum, cropRect, originX, originY, w = 320, h = 220, label = '' }) {
+  const id = createId('snp')
+  const nx = Math.max(0, Math.min(0.98, Number(cropRect?.nx) || 0))
+  const ny = Math.max(0, Math.min(0.98, Number(cropRect?.ny) || 0))
+  const nw = Math.max(0.02, Math.min(1 - nx, Number(cropRect?.nw) || 0.5))
+  const nh = Math.max(0.02, Math.min(1 - ny, Number(cropRect?.nh) || 0.3))
+  const item = {
+    id,
+    type: 'snippet',
+    docId,
+    pageNum: Math.max(1, Math.floor(Number(pageNum) || 1)),
+    cropRect: {
+      nx: Math.round(nx * 10000) / 10000,
+      ny: Math.round(ny * 10000) / 10000,
+      nw: Math.round(nw * 10000) / 10000,
+      nh: Math.round(nh * 10000) / 10000,
+    },
+    label: label || `Snippet · p.${pageNum || 1}`,
+    caption: '',
+    x: Math.round(originX),
+    y: Math.round(originY),
+    w: Math.max(140, Math.round(w)),
+    h: Math.max(96, Math.round(h)),
+    zIndex: nextZIndex(state),
+  }
+  state.items[id] = item
+  return item
+}
+
+export function createImageItem(state, { imageDataUrl, width = 360, height = 260, originX = 0, originY = 0, title = 'Image' }) {
+  const id = createId('img')
+  const maxW = 460
+  const maxH = 380
+  const scale = Math.min(1, maxW / Math.max(1, width), maxH / Math.max(1, height))
+  const w = Math.max(160, Math.round(width * scale))
+  const h = Math.max(120, Math.round(height * scale) + 28)
+  const item = {
+    id,
+    type: 'image',
+    imageDataUrl,
+    title: title || 'Image',
+    x: Math.round(originX - w / 2),
+    y: Math.round(originY - h / 2),
+    w,
+    h,
+    zIndex: nextZIndex(state),
+  }
+  state.items[id] = item
+  return item
+}
+
+// ── Comparison Matrix & Research Board Templates ───────────────────────────
+
+export function createMatrixItem(state, { title = 'Comparison Matrix', columns = null, rows = null, originX = 0, originY = 0 }) {
+  const id = createId('mtx')
+  const cols = Array.isArray(columns) && columns.length > 0
+    ? [...columns]
+    : ['Paper', 'Method', 'Dataset', 'Key Metric', 'Limitations']
+  const initRows = Array.isArray(rows) && rows.length > 0
+    ? rows.map(r => cols.map((_, idx) => String(r[idx] ?? '')))
+    : [cols.map(() => ''), cols.map(() => '')]
+  const w = Math.max(540, Math.min(820, cols.length * 136))
+  const h = Math.max(230, 86 + initRows.length * 52)
+  const item = {
+    id,
+    type: 'matrix',
+    title,
+    columns: cols,
+    rows: initRows,
+    x: Math.round(originX - w / 2),
+    y: Math.round(originY - h / 2),
+    w,
+    h,
+    zIndex: nextZIndex(state),
+  }
+  state.items[id] = item
+  return item
+}
+
+export function createBoardTemplateInState(state, templateKey, originX = 0, originY = 0, copy = {}) {
+  const createdFrameIds = []
+  const createdItemIds = []
+  const ox = Math.round(originX)
+  const oy = Math.round(originY)
+
+  const addFrame = (title, x, y, w, h, color) => {
+    const id = createId('frm')
+    state.frames[id] = { id, title, x, y, w, h, color, zIndex: nextFrameZIndex(state) }
+    createdFrameIds.push(id)
+    return state.frames[id]
+  }
+  const addMd = (title, content, x, y, w = 340, h = 250, color = 'neutral') => {
+    const id = createId('md')
+    state.items[id] = { id, type: 'markdown', title, content, mode: 'preview', color, tags: [], x, y, w, h, zIndex: nextZIndex(state) }
+    createdItemIds.push(id)
+    return state.items[id]
+  }
+
+  if (templateKey === 'method-compare') {
+    addFrame(copy.baselineZone || 'Baseline Papers', ox - 740, oy - 380, 680, 440, 'blue')
+    addFrame(copy.proposedZone || 'Target / New Methods', ox + 40, oy - 380, 680, 440, 'emerald')
+    const mtx = createMatrixItem(state, {
+      title: copy.matrixTitle || 'Method Comparison Matrix',
+      columns: copy.matrixColumns || ['Paper', 'Architecture / Method', 'Dataset', 'Metric / Score', 'Trade-offs'],
+      rows: [['', '', '', '', ''], ['', '', '', '', ''], ['', '', '', '', '']],
+      originX: ox - 10,
+      originY: oy + 260,
+    })
+    createdItemIds.push(mtx.id)
+  } else if (templateKey === 'experiment-ablation') {
+    addFrame(copy.setupZone || 'Experimental Setup & Datasets', ox - 760, oy - 360, 480, 440, 'blue')
+    addFrame(copy.resultsZone || 'Main Results & Figures', ox - 240, oy - 360, 520, 440, 'amber')
+    addFrame(copy.ablationZone || 'Ablations & Error Analysis', ox + 320, oy - 360, 480, 440, 'rose')
+    const mtx = createMatrixItem(state, {
+      title: copy.ablationMatrixTitle || 'Ablation Study Tracker',
+      columns: copy.ablationColumns || ['Variant', 'Changed Component', 'Primary Metric', 'Delta', 'Takeaway'],
+      rows: [['Full Model', '-', '', '-', ''], ['w/o Component A', '', '', '', '']],
+      originX: ox + 20,
+      originY: oy + 250,
+    })
+    createdItemIds.push(mtx.id)
+  } else if (templateKey === 'paper-rebuttal') {
+    addFrame(copy.reviewerZone || 'Reviewer Concerns & Questions', ox - 760, oy - 340, 480, 460, 'rose')
+    addFrame(copy.evidenceZone || 'Supporting Paper Evidence', ox - 240, oy - 340, 520, 460, 'amber')
+    addFrame(copy.actionZone || 'Revision & Rebuttal Draft', ox + 320, oy - 340, 480, 460, 'emerald')
+    addMd(
+      copy.rebuttalNoteTitle || 'Rebuttal Checklist',
+      copy.rebuttalNoteContent || '## Reviewer #1\n- [ ] Clarify assumption in Sec. 3\n- [ ] Add runtime comparison table\n\n## Reviewer #2\n- [ ] Cite related work',
+      ox + 380,
+      oy - 260,
+      360,
+      280,
+      'emerald',
+    )
+  } else {
+    // Default: 'lit-review'
+    addFrame(copy.problemZone || '1. Problem & Motivation', ox - 780, oy - 360, 480, 440, 'blue')
+    addFrame(copy.approachZone || '2. Key Approaches', ox - 260, oy - 360, 520, 440, 'violet')
+    addFrame(copy.gapsZone || '3. Open Gaps & Future Ideas', ox + 300, oy - 360, 480, 440, 'emerald')
+    const mtx = createMatrixItem(state, {
+      title: copy.litMatrixTitle || 'Literature Survey Matrix',
+      columns: copy.litColumns || ['Paper', 'Year', 'Core Idea', 'Benchmark', 'Open Gap'],
+      rows: [['', '', '', '', ''], ['', '', '', '', '']],
+      originX: ox,
+      originY: oy + 250,
+    })
+    createdItemIds.push(mtx.id)
+    addMd(
+      copy.litNoteTitle || 'Synthesis Takeaways',
+      copy.litNoteContent || '## Key Trends\n- \n\n## Research Questions\n- ',
+      ox + 360,
+      oy - 280,
+      340,
+      250,
+      'emerald',
+    )
+  }
+
+  return { frameIds: createdFrameIds, itemIds: createdItemIds }
+}
+
+// ── Board Outline Tree ─────────────────────────────────────────────────────
+
+export function buildBoardOutline(state) {
+  const groups = Object.values(state.groups || {}).map(g => ({
+    id: g.id,
+    docId: g.docId,
+    title: g.title || g.filename || g.docId,
+    totalPages: g.totalPages || 1,
+    visibleCount: Array.isArray(g.visiblePages) ? g.visiblePages.length : (g.totalPages || 1),
+    collapsed: Boolean(g.collapsed),
+    color: g.color || 'blue',
+    bounds: getGroupHeaderBounds(state, g.id),
+  }))
+
+  const frames = Object.values(state.frames || {})
+    .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
+    .map(f => ({
+      id: f.id,
+      title: f.title || 'Zone',
+      color: f.color || 'blue',
+      bounds: { x: f.x, y: f.y, w: f.w, h: f.h },
+    }))
+
+  const markdowns = []
+  const matrices = []
+  const snippets = []
+  for (const item of Object.values(state.items || {})) {
+    const bounds = { x: item.x, y: item.y, w: item.w, h: item.h }
+    if (item.type === 'markdown') {
+      markdowns.push({ id: item.id, title: item.title || 'Research Note', bounds })
+    } else if (item.type === 'matrix') {
+      matrices.push({ id: item.id, title: item.title || 'Comparison Matrix', rowCount: (item.rows || []).length, bounds })
+    } else if (item.type === 'snippet') {
+      snippets.push({ id: item.id, title: item.label || `Snippet · p.${item.pageNum || '?'}`, pageNum: item.pageNum, bounds })
+    }
+  }
+
+  const savedViews = (state.savedViews || []).map(v => ({
+    id: v.id,
+    name: v.name,
+    x: v.x,
+    y: v.y,
+    zoom: v.zoom,
+  }))
+
+  return { groups, frames, markdowns, matrices, snippets, savedViews }
 }
