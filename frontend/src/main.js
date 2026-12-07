@@ -1412,9 +1412,17 @@ function resetState() {
 // ── 드래그 앤 드롭 ────────────────────────────────
 // libraryScreen에 직접 드래그 앤 드롭 이벤트 바인딩
 if (libraryScreen) {
-  libraryScreen.addEventListener('dragover', (e) => { e.preventDefault(); libraryScreen.classList.add('drag-over') })
-  libraryScreen.addEventListener('dragleave', () => libraryScreen.classList.remove('drag-over'))
+  const isWorkspaceTabDrag = (e) => Boolean(e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes('text/x-easypaper-tab'))
+  libraryScreen.addEventListener('dragover', (e) => {
+    if (isWorkspaceTabDrag(e)) return
+    e.preventDefault(); libraryScreen.classList.add('drag-over')
+  })
+  libraryScreen.addEventListener('dragleave', (e) => {
+    if (isWorkspaceTabDrag(e)) return
+    libraryScreen.classList.remove('drag-over')
+  })
   libraryScreen.addEventListener('drop', (e) => {
+    if (isWorkspaceTabDrag(e)) return
     e.preventDefault(); libraryScreen.classList.remove('drag-over')
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       beginClassifiedUpload(e.dataTransfer.files, activeLibraryFolderId)
@@ -3646,15 +3654,26 @@ async function checkAuthentication() {
           await import('./pages/whiteboardPage.js').then(m => m.flushWhiteboardPage?.()).catch(() => {})
           await Promise.all([flushSaveLastReadPage(), flushReadingHeartbeat()])
         },
-        showPage: async (page, preserve, isCurrent) => {
+        showPage: async (page, preserve, isCurrent, options = {}) => {
           loginScreen.classList.remove('active')
           libraryScreen.classList.add('active')
           viewerScreen.classList.remove('active')
           globalLogoutBtn.classList.add('hidden')
           globalSettingsBtn.classList.add('hidden')
           $('global-theme-toggle')?.classList.add('hidden')
-          await renderWorkspacePage(page, { pushState: false, preserve, isCurrent })
+          await renderWorkspacePage(page, { pushState: false, preserve, isCurrent, activePages: options.activePages, isFocused: options.isFocused })
           if (isCurrent()) startLibraryPolling()
+        },
+        focusPage: (page) => {
+          if (!WORKSPACE_PAGES.includes(page)) return
+          if (state.currentWorkspacePage === 'library' && page !== 'library') {
+            const saved = workspaceLibraryState[workspaceModeController.getMode()]
+            saved.tab = state.currentLibraryTab
+            saved.category = activeCategoryFilter
+            saved.status = activeStatusFilter
+            saved.search = librarySearchInput?.value || ''
+          }
+          state.currentWorkspacePage = page
         },
         openChat: async (id, isCurrent) => {
           if (!id) return
@@ -6752,13 +6771,17 @@ async function showWorkspacePage(pageId, options = {}) {
   if (tabWorkspace) return tabWorkspace.openPage(pageId, options)
   return renderWorkspacePage(pageId, options)
 }
-async function renderWorkspacePage(pageId, { pushState = true, preserve = false, isCurrent = () => true } = {}) {
+function isWorkspacePageVisible(pageId) {
+  return state.currentWorkspacePage === pageId || Boolean(document.getElementById(`page-${pageId}`)?.classList.contains('active'))
+}
+async function renderWorkspacePage(pageId, { pushState = true, preserve = false, isCurrent = () => true, activePages = null, isFocused = true } = {}) {
   if (isMinimalUi() && !isDocumentRuntime) pageId = 'library'
   if (!WORKSPACE_PAGES.includes(pageId)) pageId = 'dashboard'
-  if (state.currentWorkspacePage === 'graph' && pageId !== 'graph') {
+  const updateCurrent = isFocused !== false
+  if (updateCurrent && state.currentWorkspacePage === 'graph' && pageId !== 'graph' && !(activePages instanceof Set && activePages.has('graph'))) {
     stopLibraryGraphPolling()
   }
-  if (state.currentWorkspacePage === 'library' && pageId !== 'library') {
+  if (updateCurrent && state.currentWorkspacePage === 'library' && pageId !== 'library') {
     const saved = workspaceLibraryState[workspaceModeController.getMode()]
     saved.tab = state.currentLibraryTab
     saved.category = activeCategoryFilter
@@ -6770,19 +6793,24 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
   // 드로어를 닫아준다. '#chat?id=' 라우팅 분기가 이 함수 호출 직후 다시
   // openChatDrawer()를 부르는 경우엔 그냥 무해한 no-op이다.
   if (!tabWorkspace && (pageId !== 'chats' || state.currentWorkspacePage !== 'chats')) closeChatDrawer()
-  state.currentWorkspacePage = pageId
+  if (updateCurrent) state.currentWorkspacePage = pageId
 
-  if (sidebarNav) {
+  if (updateCurrent && sidebarNav) {
     sidebarNav.querySelectorAll('.sidebar-nav-item[data-page]').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.page === pageId)
     })
   }
-  if (pageOutlet) {
+  if (activePages instanceof Set && activePages.size > 0) {
+    document.querySelectorAll('.workspace-page').forEach(sec => {
+      const id = sec.id.replace(/^page-/, '')
+      sec.classList.toggle('active', activePages.has(id))
+    })
+  } else if (pageOutlet) {
     pageOutlet.querySelectorAll('.workspace-page').forEach(sec => {
       sec.classList.toggle('active', sec.id === `page-${pageId}`)
     })
   }
-  if (workspacePageTitle) {
+  if (updateCurrent && workspacePageTitle) {
     workspacePageTitle.textContent = workspaceModeController.getPageLabel(pageId)
   }
 
@@ -9065,7 +9093,7 @@ async function renderLibraryHeatmapView(force = false) {
     : '<div class="lib-empty"><p>불러오는 중...</p></div>'
   try {
     const data = await fetchLibraryHeatmapMatrix({ force })
-    if (state.currentWorkspacePage !== 'graph') return
+    if (!isWorkspacePageVisible('graph')) return
     if (!data.concepts?.length || !data.papers?.length) {
       rgLastHeatmapData = null
       rgHeatmapSelectedCell = null
@@ -10894,7 +10922,7 @@ async function renderLibraryGraphTab({ fresh = false, preloadedData = null } = {
 
   try {
     const data = preloadedData || (await fetchLibraryGraph({ fresh }))
-    if (epoch !== rgGraphRequestEpoch || isMinimalUi() || state.currentWorkspacePage !== 'graph') return
+    if (epoch !== rgGraphRequestEpoch || isMinimalUi() || !isWorkspacePageVisible('graph')) return
 
     if (libraryGraphCyInstance) {
       libraryGraphCyInstance.destroy()
@@ -10908,7 +10936,7 @@ async function renderLibraryGraphTab({ fresh = false, preloadedData = null } = {
     rgLastGraphSignature = computeGraphDataSignature(data)
 
     const { renderKnowledgeGraph } = await import('./knowledgeGraph.js')
-    if (epoch !== rgGraphRequestEpoch || isMinimalUi() || state.currentWorkspacePage !== 'graph') return
+    if (epoch !== rgGraphRequestEpoch || isMinimalUi() || !isWorkspacePageVisible('graph')) return
     libraryGraphCyInstance = renderKnowledgeGraph(libraryGraphCanvas, enrichedData, {
       onNodeClick: showGraphDetailPanel,
       onEdgeClick: showGraphEdgeDetailPanel,
@@ -10962,7 +10990,7 @@ async function renderLibraryGraphTab({ fresh = false, preloadedData = null } = {
     if (focusNodeId) {
       sessionStorage.removeItem('easypaper_graph_focus_node')
       setTimeout(() => {
-        if (epoch !== rgGraphRequestEpoch || isMinimalUi() || state.currentWorkspacePage !== 'graph' || !libraryGraphCyInstance) return
+        if (epoch !== rgGraphRequestEpoch || isMinimalUi() || !isWorkspacePageVisible('graph') || !libraryGraphCyInstance) return
         focusGraphNodeById(focusNodeId)
       }, 450)
     }
@@ -10974,7 +11002,7 @@ async function renderLibraryGraphTab({ fresh = false, preloadedData = null } = {
       schedulePendingGraphPoll()
     }
   } catch (err) {
-    if (epoch !== rgGraphRequestEpoch || isMinimalUi() || state.currentWorkspacePage !== 'graph') return
+    if (epoch !== rgGraphRequestEpoch || isMinimalUi() || !isWorkspacePageVisible('graph')) return
     console.error('지식 그래프 로드 실패:', err)
     libraryGraphCanvas.innerHTML = `<div class="lib-empty" role="alert">${icon('alertTriangle', 24, 'aria-hidden="true"')}<p>지식 그래프를 불러오지 못했습니다</p></div>`
   }

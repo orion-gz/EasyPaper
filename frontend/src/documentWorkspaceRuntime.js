@@ -369,8 +369,9 @@ export function installDocumentRuntime(adapter) {
   document.addEventListener('click', publishSnapshot)
   document.addEventListener('input', publishSnapshot)
   let previousOpen = { panel: false, outline: false }
+  const isNarrow = () => window.parent.innerWidth < 1100 || window.innerWidth < 860
   const updateLayout = () => {
-    const narrow = window.parent.innerWidth < 1100
+    const narrow = isNarrow()
     const panelOpen = !sidebar.classList.contains('hidden')
     floating.classList.toggle('panel-open', panelOpen)
     const panelWidth = panelOpen && !narrow ? sidebar.offsetWidth + 14 : 0
@@ -386,7 +387,7 @@ export function installDocumentRuntime(adapter) {
     updateLayout()
     if (!restoring && active) {
       desiredOpen = { panel: !sidebar.classList.contains('hidden'), outline: !outline.classList.contains('hidden') }
-      if (window.parent.innerWidth < 1100 && desiredOpen.panel && desiredOpen.outline) {
+      if (isNarrow() && desiredOpen.panel && desiredOpen.outline) {
         const openedOutline = !previousOpen.outline
         desiredOpen = { panel: !openedOutline, outline: openedOutline }
         adapter.setPanels(desiredOpen)
@@ -402,9 +403,10 @@ export function installDocumentRuntime(adapter) {
     if (!active && event.target instanceof HTMLElement) event.target.blur()
   })
   const syncViewport = () => {
-    document.body.classList.toggle('document-narrow', window.parent.innerWidth < 1100)
+    const narrow = isNarrow()
+    document.body.classList.toggle('document-narrow', narrow)
     updateLayout()
-    if (window.parent.innerWidth < 1100 && !sidebar.classList.contains('hidden') && !outline.classList.contains('hidden')) adapter.setPanels({ panel: true, outline: false })
+    if (narrow && !sidebar.classList.contains('hidden') && !outline.classList.contains('hidden')) adapter.setPanels({ panel: true, outline: false })
   }
   window.addEventListener('resize', syncViewport)
   syncViewport()
@@ -582,7 +584,7 @@ export function installDocumentRuntime(adapter) {
           setPanel('chat'); setNavigation('outline')
           if (!readerFeatureEnabled('restoreReading')) adapter.goToPage(1)
         }
-        if (window.parent.innerWidth < 1100 && desiredOpen.panel) desiredOpen.outline = false
+        if (isNarrow() && desiredOpen.panel) desiredOpen.outline = false
         adapter.setPanels(desiredOpen)
       } finally {
         updateLayout()
