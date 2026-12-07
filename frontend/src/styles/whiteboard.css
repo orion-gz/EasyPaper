@@ -409,6 +409,9 @@
   text-align: center;
   outline: none;
 }
+.wb-stepper-input-wide {
+  width: 44px;
+}
 .wb-stepper-input::-webkit-inner-spin-button,
 .wb-stepper-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 
@@ -718,6 +721,39 @@
   font-weight: 650;
   outline: none;
   min-width: 90px;
+  cursor: grab;
+  user-select: none;
+}
+.wb-frame-title-input.is-editing {
+  cursor: text;
+  user-select: text;
+  background: var(--bg-base);
+  border-radius: 4px;
+  padding: 1px 5px;
+  box-shadow: 0 0 0 1px var(--control-accent);
+}
+.wb-frame-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.72;
+  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+.wb-frame:hover .wb-frame-delete-btn,
+.wb-frame.is-selected .wb-frame-delete-btn {
+  opacity: 1;
+}
+.wb-frame-delete-btn:hover {
+  background: color-mix(in srgb, #ef4444 15%, transparent);
+  color: #ef4444;
 }
 
 /* ── Paper Group Header ── */
@@ -1451,13 +1487,22 @@
   z-index: 5;
 }
 .wb-empty-canvas-card {
-  max-width: 380px;
+  max-width: 440px;
   padding: 24px 28px;
   border-radius: 16px;
-  background: color-mix(in srgb, var(--bg-surface) 90%, transparent);
+  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
   border: 1px solid var(--border);
   text-align: center;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.08);
+}
+.wb-empty-canvas-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+  pointer-events: auto;
 }
 .wb-empty-canvas-icon {
   display: inline-flex;
@@ -2703,18 +2748,51 @@
 
 /* ── Research Templates Modal ── */
 .wb-templates-modal {
-  width: min(680px, 92vw);
+  width: min(720px, 92vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
   background: var(--bg-panel, var(--bg-surface));
   border: 1px solid var(--border-strong);
   border-radius: 14px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42);
   overflow: hidden;
 }
+.wb-picker-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.wb-template-featured-wrap {
+  padding: 16px 16px 0;
+}
+.wb-template-featured {
+  width: 100%;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--control-accent) 11%, var(--bg-elevated)),
+    color-mix(in srgb, #8b5cf6 8%, var(--bg-elevated))
+  );
+  border-color: color-mix(in srgb, var(--control-accent) 42%, var(--border-strong));
+}
+.wb-template-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--control-accent) 18%, var(--bg-surface));
+  color: var(--control-accent);
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
 .wb-templates-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   padding: 16px;
+  overflow-y: auto;
 }
 .wb-template-card {
   display: flex;
@@ -2826,6 +2904,173 @@
   color: var(--control-accent);
 }
 
+/* ── Whiteboard Usage Guide Modal ── */
+.wb-guide-modal {
+  width: min(860px, 94vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel, var(--bg-surface));
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42);
+  overflow: hidden;
+}
+.wb-guide-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.wb-guide-hero {
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--control-accent) 32%, var(--border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--control-accent) 9%, var(--bg-elevated)),
+    color-mix(in srgb, #8b5cf6 6%, var(--bg-elevated))
+  );
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.wb-guide-hero-text h4 {
+  margin: 8px 0 4px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.wb-guide-hero-text p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.wb-guide-flow-diagram {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wb-guide-flow-node {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px dashed color-mix(in srgb, var(--wb-tint-accent, var(--control-accent)) 65%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.wb-guide-flow-node small {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--wb-tint-accent, var(--control-accent));
+}
+.wb-guide-flow-node strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-guide-flow-node span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.wb-guide-flow-arrow {
+  color: var(--text-muted);
+  flex-shrink: 0;
+  display: inline-flex;
+}
+.wb-guide-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wb-guide-step {
+  display: flex;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+.wb-guide-step-num {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--wb-tint-accent, var(--control-accent)) 16%, var(--bg-surface));
+  color: var(--wb-tint-accent, var(--control-accent));
+  flex-shrink: 0;
+}
+.wb-guide-step-content {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.wb-guide-step-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.wb-guide-step-content p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.wb-guide-step-example {
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--bg-surface);
+  border-left: 3px solid var(--wb-tint-accent, var(--control-accent));
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+.wb-guide-shortcuts-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--bg-base);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.wb-guide-shortcuts-strip strong {
+  font-family: var(--font-mono, monospace);
+  color: var(--text-primary);
+  margin-right: 4px;
+}
+.wb-guide-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.wb-guide-footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* Container-responsive floating bars: never collide with bottom-right minimap/zoom HUD when side panels are open */
 @container (max-width: 980px) {
   .wb-tool-dock,
@@ -2850,4 +3095,7 @@
   .wb-minimap-wrap { display: none; }
   .wb-shortcuts-grid { grid-template-columns: 1fr; }
   .wb-quicklook-body { grid-template-columns: 1fr; }
+  .wb-guide-flow-diagram { flex-direction: column; align-items: stretch; }
+  .wb-guide-flow-arrow { transform: rotate(90deg); align-self: center; }
+  .wb-templates-grid { grid-template-columns: 1fr; }
 }

@@ -12,6 +12,8 @@ export const DEFAULT_PAGE_WIDTH = 440
 export const DEFAULT_PAGE_HEIGHT = 622
 export const DEFAULT_STACK_WIDTH = 460
 export const PAGE_GAP = 28
+export const MIN_PAGE_GAP = 0
+export const MAX_PAGE_GAP = 240
 export const GROUP_HEADER_HEIGHT = 44
 export const GROUP_HEADER_GAP = 14
 export const DEFAULT_GROUP_COUNT_N = 5
@@ -124,6 +126,13 @@ export function clampGroupCountN(value) {
   return Math.max(2, Math.min(20, num))
 }
 
+export function clampPageGap(value) {
+  if (value === null || value === undefined || value === '') return PAGE_GAP
+  const num = Math.round(Number(value))
+  if (!Number.isFinite(num)) return PAGE_GAP
+  return Math.max(MIN_PAGE_GAP, Math.min(MAX_PAGE_GAP, num))
+}
+
 export function pageSizeForDimension(dim, baseWidth = DEFAULT_PAGE_WIDTH) {
   if (dim && Number(dim.width) > 0 && Number(dim.height) > 0) {
     const ratio = Number(dim.height) / Number(dim.width)
@@ -149,6 +158,7 @@ export function computePaperLayout({
   originY = 0,
   layoutMode = 'grid',
   countN = DEFAULT_GROUP_COUNT_N,
+  pageGap = PAGE_GAP,
   pageDimensions = null,
   groupId = createId('grp'),
   existingPageItemsByNum = null,
@@ -165,6 +175,7 @@ export function computePaperLayout({
   const n = allowLargeStack && mode === 'stack'
     ? Math.max(1, orderedPages.length)
     : clampGroupCountN(countN)
+  const gap = clampPageGap(pageGap)
 
   const contentTop = Math.round(originY + GROUP_HEADER_HEIGHT + GROUP_HEADER_GAP)
   const startX = Math.round(originX)
@@ -202,7 +213,7 @@ export function computePaperLayout({
         showTranslation: false,
         detached: false,
       })
-      cursorX += size.w + PAGE_GAP + 14
+      cursorX += size.w + gap + 14
     })
   } else if (mode === 'horizontal') {
     let cursorX = startX
@@ -224,7 +235,7 @@ export function computePaperLayout({
         showTranslation: Boolean(existing?.showTranslation),
         detached: false,
       })
-      cursorX += size.w + PAGE_GAP
+      cursorX += size.w + gap
     }
   } else if (mode === 'vertical') {
     let cursorY = contentTop
@@ -246,7 +257,7 @@ export function computePaperLayout({
         showTranslation: Boolean(existing?.showTranslation),
         detached: false,
       })
-      cursorY += size.h + PAGE_GAP
+      cursorY += size.h + gap
     }
   } else {
     // 'grid': N pages per row
@@ -273,10 +284,10 @@ export function computePaperLayout({
           showTranslation: Boolean(existing?.showTranslation),
           detached: false,
         })
-        cursorX += size.w + PAGE_GAP
+        cursorX += size.w + gap
         if (size.h > maxRowH) maxRowH = size.h
       }
-      rowY += maxRowH + PAGE_GAP
+      rowY += maxRowH + gap
     }
   }
 
@@ -289,6 +300,7 @@ export function computePaperLayout({
     layoutMode: mode,
     gridColumns: n,
     stackSize: n,
+    pageGap: gap,
     x: startX,
     y: Math.round(originY),
     color,
@@ -313,6 +325,7 @@ export function addPaperToState(state, doc, options = {}) {
     originY: options.originY ?? 0,
     layoutMode: options.layoutMode || 'grid',
     countN: options.countN ?? DEFAULT_GROUP_COUNT_N,
+    pageGap: options.pageGap ?? PAGE_GAP,
     pageDimensions: options.pageDimensions || null,
     startZ: nextZIndex(state),
     color,
@@ -397,6 +410,9 @@ export function relayoutGroupInState(state, groupId, layoutMode, countN, pageDim
   const n = allowLargeStack && layoutMode === 'stack'
     ? Math.max(1, normalizedPages.length)
     : clampGroupCountN(countN ?? (layoutMode === 'stack' ? group.stackSize : group.gridColumns))
+  const gap = options?.pageGap !== undefined
+    ? clampPageGap(options.pageGap)
+    : clampPageGap(group.pageGap)
   const { group: nextGroup, items: nextItems } = computePaperLayout({
     docId: group.docId,
     title: group.title,
@@ -406,6 +422,7 @@ export function relayoutGroupInState(state, groupId, layoutMode, countN, pageDim
     originY: group.y,
     layoutMode,
     countN: n,
+    pageGap: gap,
     pageDimensions,
     groupId,
     existingPageItemsByNum,
@@ -504,13 +521,14 @@ export function popPageFromStack(state, stackItemId, pageIndex = null) {
     : Math.max(0, Math.min(stack.pages.length - 1, pageIndex))
   const [pageNum] = stack.pages.splice(idx, 1)
 
+  const gap = clampPageGap(stack.groupId ? state.groups?.[stack.groupId]?.pageGap : PAGE_GAP)
   const popped = {
     id: createId('pg'),
     type: 'page',
     docId: stack.docId,
     groupId: stack.groupId || null,
     pageNum,
-    x: stack.x + stack.w + PAGE_GAP,
+    x: stack.x + stack.w + gap,
     y: stack.y,
     w: DEFAULT_PAGE_WIDTH,
     h: Math.round((stack.h / Math.max(1, stack.w)) * DEFAULT_PAGE_WIDTH),
@@ -550,6 +568,7 @@ export function expandStackToPages(state, stackItemId, direction = 'horizontal')
   let cy = stack.y
   const pageW = DEFAULT_PAGE_WIDTH
   const pageH = Math.round((stack.h / Math.max(1, stack.w)) * pageW)
+  const gap = clampPageGap(stack.groupId ? state.groups?.[stack.groupId]?.pageGap : PAGE_GAP)
   let z = nextZIndex(state)
 
   for (const pageNum of stack.pages) {
@@ -569,8 +588,8 @@ export function expandStackToPages(state, stackItemId, direction = 'horizontal')
     }
     state.items[item.id] = item
     created.push(item)
-    if (direction === 'vertical') cy += pageH + PAGE_GAP
-    else cx += pageW + PAGE_GAP
+    if (direction === 'vertical') cy += pageH + gap
+    else cx += pageW + gap
   }
 
   // Re-point connectors targeting the stack to the first expanded page,
@@ -637,9 +656,19 @@ export function deleteItemsInState(state, itemIds, { force = false } = {}) {
 }
 
 export function deleteFrameInState(state, frameId) {
-  if (!state.frames[frameId]) return
-  delete state.frames[frameId]
-  cleanupOrphanedReferences(state, new Set(), new Set(), new Set([frameId]))
+  return deleteFramesInState(state, [frameId]).length > 0
+}
+
+export function deleteFramesInState(state, frameIds) {
+  const removed = new Set()
+  for (const frameId of frameIds || []) {
+    if (!frameId || !state.frames?.[frameId]) continue
+    removed.add(frameId)
+    delete state.frames[frameId]
+  }
+  if (removed.size === 0) return []
+  cleanupOrphanedReferences(state, new Set(), new Set(), removed)
+  return [...removed]
 }
 
 function cleanupOrphanedReferences(state, removedItemIds, removedGroupIds, removedFrameIds) {
@@ -1588,6 +1617,7 @@ export function createMatrixItem(state, { title = 'Comparison Matrix', columns =
 export function createBoardTemplateInState(state, templateKey, originX = 0, originY = 0, copy = {}) {
   const createdFrameIds = []
   const createdItemIds = []
+  const createdConnectorIds = []
   const ox = Math.round(originX)
   const oy = Math.round(originY)
 
@@ -1597,14 +1627,130 @@ export function createBoardTemplateInState(state, templateKey, originX = 0, orig
     createdFrameIds.push(id)
     return state.frames[id]
   }
-  const addMd = (title, content, x, y, w = 340, h = 250, color = 'neutral') => {
+  const addMd = (title, content, x, y, w = 340, h = 250, color = 'neutral', tags = []) => {
     const id = createId('md')
-    state.items[id] = { id, type: 'markdown', title, content, mode: 'preview', color, tags: [], x, y, w, h, zIndex: nextZIndex(state) }
+    state.items[id] = { id, type: 'markdown', title, content, mode: 'preview', color, tags, x, y, w, h, zIndex: nextZIndex(state) }
     createdItemIds.push(id)
     return state.items[id]
   }
+  const addSticky = (text, x, y, w = 240, h = 140, color = 'amber') => {
+    const id = createId('stk')
+    state.items[id] = { id, type: 'sticky', text, color, x, y, w, h, zIndex: nextZIndex(state) }
+    createdItemIds.push(id)
+    return state.items[id]
+  }
+  const addConnector = (fromId, toId, relationType, label) => {
+    const id = createId('con')
+    state.connectors[id] = {
+      id,
+      from: { targetType: 'item', targetId: fromId, anchor: 'auto' },
+      to: { targetType: 'item', targetId: toId, anchor: 'auto' },
+      label: label || '',
+      relationType: relationType || 'related',
+      style: 'curved',
+      strokeStyle: 'solid',
+      arrow: 'end',
+      color: 'accent',
+      source: 'user',
+    }
+    createdConnectorIds.push(id)
+    return state.connectors[id]
+  }
 
-  if (templateKey === 'method-compare') {
+  if (templateKey === 'example-guide') {
+    addFrame(copy.exampleZoneBaseline || '1. Baseline Paper & Problem', ox - 920, oy - 420, 470, 530, 'blue')
+    addFrame(copy.exampleZoneApproaches || '2. Efficient Sequence Approaches', ox - 400, oy - 420, 840, 530, 'violet')
+    addFrame(copy.exampleZoneSynthesis || '3. Synthesis & Research Questions', ox + 490, oy - 420, 460, 530, 'emerald')
+
+    const paper1 = addMd(
+      copy.examplePaper1Title || 'Vaswani et al. (NeurIPS 2017) — Attention Is All You Need',
+      copy.examplePaper1Content || '### Core Idea\nReplaces recurrence/convolution with **Scaled Dot-Product & Multi-Head Self-Attention**.\n\n$$\\text{Attention}(Q,K,V)=\\text{softmax}\\!\\left(\\frac{QK^T}{\\sqrt{d_k}}\\right)V$$\n\n- **Result:** WMT14 EN-DE `28.4 BLEU`\n- **Bottleneck:** $O(N^2)$ time & HBM memory with sequence length $N$',
+      ox - 890,
+      oy - 355,
+      410,
+      280,
+      'blue',
+      ['Transformer', 'NeurIPS 2017', 'Baseline'],
+    )
+    addSticky(
+      copy.exampleTip1 || '💡 Tip 1 (PDF & Snippet): Drag a real PDF from the left drawer into this zone. Press S to crop key equations/figures as independent snippet cards, or O for side-by-side PDF + translation Quick Look.',
+      ox - 890,
+      oy - 55,
+      410,
+      140,
+      'amber',
+    )
+
+    const paper2 = addMd(
+      copy.examplePaper2Title || 'Dao et al. (NeurIPS 2022) — FlashAttention',
+      copy.examplePaper2Content || '### IO-Aware Exact Attention\nComputes **exact** self-attention without materializing the $N\\times N$ attention matrix in HBM.\n\n- **Method:** SRAM block tiling + online softmax + backward recomputation\n- **Impact:** $O(N)$ HBM memory, **2–4× faster** GPT-2 training\n- **Trade-off:** FLOPs remain $O(N^2)$ for ultra-long contexts',
+      ox - 370,
+      oy - 355,
+      380,
+      280,
+      'violet',
+      ['IO-Aware', 'NeurIPS 2022', 'Exact'],
+    )
+    const paper3 = addMd(
+      copy.examplePaper3Title || 'Gu & Dao (2023) — Mamba (Selective SSM)',
+      copy.examplePaper3Content || '### Linear-Time Sequence Modeling\nReplaces attention with **input-dependent Selective State Space Models** ($\\Delta, B, C$ conditioned on $x_t$).\n\n- **Method:** Hardware-aware parallel scan in SRAM\n- **Impact:** $O(N)$ scaling, **5× higher inference throughput**\n- **Trade-off:** Fixed-size recurrent state weakens exact copy/recall',
+      ox + 30,
+      oy - 355,
+      380,
+      280,
+      'violet',
+      ['SSM', 'Linear-Time', '2023'],
+    )
+    addSticky(
+      copy.exampleTip2 || '💡 Tip 2 (Connectors & Zones): Press C (or drag edge ports) to link papers with Extends / Compares / Contradicts labels. Drag a zone header to move all cards inside together, or click the × button / Delete to remove a zone.',
+      ox - 370,
+      oy - 55,
+      780,
+      140,
+      'mint',
+    )
+
+    const synth = addMd(
+      copy.exampleSynthTitle || 'Synthesis & Next Research Ideas',
+      copy.exampleSynthContent || '### Key Takeaways\n- **FlashAttention** optimizes memory I/O while keeping exact retrieval quality.\n- **Mamba** breaks the $O(N^2)$ compute wall via selective state compression.\n\n### Follow-up Checklist\n- [ ] Compare Hybrid Attention + SSM models (e.g., Jamba)\n- [ ] Benchmark needle-in-a-haystack recall at 128K context\n- [ ] Select these cards and click **AI Synthesis Note**',
+      ox + 520,
+      oy - 355,
+      400,
+      280,
+      'emerald',
+      ['Synthesis', 'Next-Step'],
+    )
+    addSticky(
+      copy.exampleTip3 || '💡 Tip 3 (AI & Present): Marquee-select multiple papers & notes → click "AI Synthesis Note" on the top bar to draft a literature summary. Click ▶ (Presentation Mode) to tour zones slide-by-slide with a laser pointer.',
+      ox + 520,
+      oy - 55,
+      400,
+      140,
+      'sky',
+    )
+
+    addConnector(paper1.id, paper2.id, 'extends', copy.exampleConnExtends || 'Solves HBM I/O bottleneck')
+    addConnector(paper1.id, paper3.id, 'compares', copy.exampleConnCompares || 'O(N²) → O(N) architecture')
+    addConnector(paper2.id, synth.id, 'supports', copy.exampleConnFlash || 'Exact long-context')
+    addConnector(paper3.id, synth.id, 'supports', copy.exampleConnMamba || '5× inference throughput')
+
+    const mtx = createMatrixItem(state, {
+      title: copy.exampleMatrixTitle || 'Example Comparison Matrix: Transformer vs. FlashAttention vs. Mamba',
+      columns: copy.exampleMatrixColumns || ['Paper', 'Year', 'Core Method', 'Complexity / Metric', 'Key Limitation'],
+      rows: copy.exampleMatrixRows || [
+        ['Attention Is All You Need (Vaswani et al.)', '2017', 'Multi-Head Self-Attention', 'O(N²d), WMT14 28.4 BLEU', 'Quadratic O(N²) HBM & compute cost'],
+        ['FlashAttention (Dao et al.)', '2022', 'SRAM Tiling + Online Softmax', 'O(N) HBM, 3× GPT-2 speedup', 'Compute FLOPs still scale as O(N²)'],
+        ['Mamba (Gu & Dao)', '2023', 'Selective SSM + Parallel Scan', 'O(N) linear, 5× throughput', 'Weaker exact copy / retrieval recall'],
+      ],
+      originX: ox,
+      originY: oy + 320,
+    })
+    mtx.w = 960
+    mtx.h = 300
+    mtx.x = ox - 480
+    mtx.y = oy + 165
+    createdItemIds.push(mtx.id)
+  } else if (templateKey === 'method-compare') {
     addFrame(copy.baselineZone || 'Baseline Papers', ox - 740, oy - 380, 680, 440, 'blue')
     addFrame(copy.proposedZone || 'Target / New Methods', ox + 40, oy - 380, 680, 440, 'emerald')
     const mtx = createMatrixItem(state, {
@@ -1664,7 +1810,7 @@ export function createBoardTemplateInState(state, templateKey, originX = 0, orig
     )
   }
 
-  return { frameIds: createdFrameIds, itemIds: createdItemIds }
+  return { frameIds: createdFrameIds, itemIds: createdItemIds, connectorIds: createdConnectorIds }
 }
 
 // ── Board Outline Tree ─────────────────────────────────────────────────────

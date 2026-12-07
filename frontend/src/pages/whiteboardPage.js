@@ -40,6 +40,7 @@ import {
   createImageItem,
   createMatrixItem,
   deleteFrameInState,
+  deleteFramesInState,
   deleteGroupInState,
   deleteItemsInState,
   duplicateItemsInState,
@@ -70,6 +71,7 @@ import {
   openQuickLookModal,
   openShortcutsModal,
   openTemplatesModal,
+  openWhiteboardGuideModal,
 } from '../whiteboard/whiteboardModals.js'
 import {
   downloadBoardJson,
@@ -89,7 +91,8 @@ function escapeHtml(str) {
 function isEditableTarget(target) {
   if (!target) return false
   const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return !target.readOnly && !target.disabled
+  return tag === 'SELECT' || Boolean(target.isContentEditable)
 }
 
 const PEN_COLORS = ['#ef4444', '#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#18181b']
@@ -188,6 +191,11 @@ function mountWhiteboardPage(root, initialHost) {
             <span>${escapeHtml(t('whiteboard:templates.button'))}</span>
           </button>
 
+          <button type="button" class="wb-action-pill" id="wb-guide-btn" title="${escapeHtml(t('whiteboard:guide.buttonTitle'))}">
+            ${icon('bookOpen', 14)}
+            <span>${escapeHtml(t('whiteboard:guide.button'))}</span>
+          </button>
+
           <button type="button" class="wb-action-pill" id="wb-suggest-links-btn" title="${escapeHtml(t('whiteboard:graphLinks.buttonTitle'))}">
             ${icon('gitBranch', 14)}
             <span>${escapeHtml(t('whiteboard:graphLinks.button'))}</span>
@@ -274,6 +282,7 @@ function mountWhiteboardPage(root, initialHost) {
   const suggestLinksBtn = root.querySelector('#wb-suggest-links-btn')
   const suggestLinksCountEl = root.querySelector('#wb-suggest-links-count')
   const templatesBtn = root.querySelector('#wb-templates-btn')
+  const guideBtn = root.querySelector('#wb-guide-btn')
   const presentBtn = root.querySelector('#wb-present-btn')
   const gridToggleBtn = root.querySelector('#wb-grid-toggle-btn')
   const outlineToggleBtn = root.querySelector('#wb-outline-toggle-btn')
@@ -497,7 +506,10 @@ function mountWhiteboardPage(root, initialHost) {
     outlineBody.querySelectorAll('[data-ol-frame]').forEach(btn => {
       btn.addEventListener('click', () => {
         const frm = boardState.frames[btn.dataset.olFrame]
-        if (frm) canvas.focusBounds({ x: frm.x, y: frm.y, w: frm.w, h: frm.h })
+        if (frm) {
+          canvas.selectFrame(frm.id)
+          canvas.focusBounds({ x: frm.x, y: frm.y, w: frm.w, h: frm.h })
+        }
       })
     })
     outlineBody.querySelectorAll('[data-ol-item]').forEach(btn => {
@@ -591,6 +603,7 @@ function mountWhiteboardPage(root, initialHost) {
         originY: center.y - 160,
         layoutMode: preset.layoutMode,
         countN: preset.countN,
+        pageGap: preset.pageGap,
       })
     },
     onFocusPaper: docId => {
@@ -684,9 +697,20 @@ function mountWhiteboardPage(root, initialHost) {
       const group = boardState.groups[groupId]
       if (!group) return
       const dims = await getWhiteboardDocDimensions(group.docId).catch(() => null)
-      relayoutGroupInState(boardState, groupId, layoutMode, countN, dims)
+      relayoutGroupInState(boardState, groupId, layoutMode, countN, dims, {
+        pageGap: drawer.getPreset().pageGap,
+      })
       canvas.renderAll()
       handleMutate({ recordHistory: true })
+    },
+    onFrameAction: (frameId, action) => {
+      if (!boardState.frames[frameId]) return
+      if (action === 'delete') {
+        deleteFrameInState(boardState, frameId)
+        canvas.clearSelection()
+        canvas.renderAll()
+        handleMutate({ recordHistory: true })
+      }
     },
     onPopStackPage: (stackItemId, activeIdx) => {
       const popped = popPageFromStack(boardState, stackItemId, activeIdx)
@@ -814,6 +838,8 @@ function mountWhiteboardPage(root, initialHost) {
     },
     onContextMenu: info => openContextMenu(info),
     onDropImageFiles: (files, worldPt) => void placeImageFilesOnBoard(files, worldPt),
+    onApplyExample: () => applyResearchTemplate('example-guide'),
+    onOpenGuide: () => openGuide(),
     getAvailablePapers: () => {
       const seen = new Set()
       const list = []
@@ -1071,9 +1097,16 @@ function mountWhiteboardPage(root, initialHost) {
   function tidyUpSelectedItems() {
     const sel = canvas.getSelection()
     if (sel.itemIds.size < 2) return
-    if (!tidyUpItemsInState(boardState, [...sel.itemIds], { gap: 28 })) return
+    if (!tidyUpItemsInState(boardState, [...sel.itemIds], { gap: drawer.getPreset().pageGap })) return
     canvas.renderAll()
     handleMutate({ recordHistory: true })
+  }
+
+  function openGuide() {
+    openWhiteboardGuideModal({
+      onApplyExample: () => applyResearchTemplate('example-guide'),
+      onOpenShortcuts: () => openShortcutsModal(),
+    })
   }
 
   function applyResearchTemplate(templateKey) {
@@ -1116,18 +1149,76 @@ function mountWhiteboardPage(root, initialHost) {
       ],
       litNoteTitle: t('whiteboard:templates.synthesisTitle'),
       rebuttalNoteTitle: t('whiteboard:templates.rebuttalTitle'),
+      exampleZoneBaseline: t('whiteboard:example.zoneBaseline'),
+      exampleZoneApproaches: t('whiteboard:example.zoneApproaches'),
+      exampleZoneSynthesis: t('whiteboard:example.zoneSynthesis'),
+      examplePaper1Title: t('whiteboard:example.paper1Title'),
+      examplePaper1Content: t('whiteboard:example.paper1Content'),
+      examplePaper2Title: t('whiteboard:example.paper2Title'),
+      examplePaper2Content: t('whiteboard:example.paper2Content'),
+      examplePaper3Title: t('whiteboard:example.paper3Title'),
+      examplePaper3Content: t('whiteboard:example.paper3Content'),
+      exampleTip1: t('whiteboard:example.tip1'),
+      exampleTip2: t('whiteboard:example.tip2'),
+      exampleTip3: t('whiteboard:example.tip3'),
+      exampleSynthTitle: t('whiteboard:example.synthTitle'),
+      exampleSynthContent: t('whiteboard:example.synthContent'),
+      exampleConnExtends: t('whiteboard:example.connExtends'),
+      exampleConnCompares: t('whiteboard:example.connCompares'),
+      exampleConnFlash: t('whiteboard:example.connFlash'),
+      exampleConnMamba: t('whiteboard:example.connMamba'),
+      exampleMatrixTitle: t('whiteboard:example.matrixTitle'),
+      exampleMatrixColumns: [
+        t('whiteboard:matrix.colPaper'),
+        t('whiteboard:templates.colYear'),
+        t('whiteboard:matrix.colMethod'),
+        t('whiteboard:matrix.colMetric'),
+        t('whiteboard:matrix.colLimitations'),
+      ],
+      exampleMatrixRows: [
+        [
+          'Attention Is All You Need (Vaswani et al.)',
+          '2017',
+          t('whiteboard:example.row1Method'),
+          t('whiteboard:example.row1Metric'),
+          t('whiteboard:example.row1Limit'),
+        ],
+        [
+          'FlashAttention (Dao et al.)',
+          '2022',
+          t('whiteboard:example.row2Method'),
+          t('whiteboard:example.row2Metric'),
+          t('whiteboard:example.row2Limit'),
+        ],
+        [
+          'Mamba (Gu & Dao)',
+          '2023',
+          t('whiteboard:example.row3Method'),
+          t('whiteboard:example.row3Metric'),
+          t('whiteboard:example.row3Limit'),
+        ],
+      ],
     })
     canvas.renderAll()
     const allBounds = computeContentBounds(boardState)
     if (allBounds) canvas.focusBounds(allBounds)
     handleMutate({ recordHistory: true })
-    toast(t('whiteboard:templates.appliedToast'), 'success')
+    toast(
+      templateKey === 'example-guide'
+        ? t('whiteboard:guide.exampleLoadedToast')
+        : t('whiteboard:templates.appliedToast'),
+      'success',
+    )
     return created
   }
 
   templatesBtn.addEventListener('click', () => {
-    openTemplatesModal({ onApplyTemplate: key => applyResearchTemplate(key) })
+    openTemplatesModal({
+      onApplyTemplate: key => applyResearchTemplate(key),
+      onOpenGuide: () => openGuide(),
+    })
   })
+  guideBtn.addEventListener('click', () => openGuide())
   shortcutsBtn.addEventListener('click', () => openShortcutsModal())
 
   // ── Presentation Tour Mode ───────────────────────────────────────────────
@@ -1407,7 +1498,10 @@ function mountWhiteboardPage(root, initialHost) {
           canvas.selectSingleItem(mtx.id)
           handleMutate({ recordHistory: true })
         } else if (act === 'open-templates') {
-          openTemplatesModal({ onApplyTemplate: key => applyResearchTemplate(key) })
+          openTemplatesModal({
+            onApplyTemplate: key => applyResearchTemplate(key),
+            onOpenGuide: () => openGuide(),
+          })
         } else if (act === 'select-all') {
           canvas.selectAllItems()
         } else if (act === 'fit-all') {
@@ -1472,34 +1566,35 @@ function mountWhiteboardPage(root, initialHost) {
       return
     }
 
-    if (sel.frameId && boardState.frames[sel.frameId]) {
-      const frame = boardState.frames[sel.frameId]
+    const selectedFrameIds = [...(sel.frameIds || (sel.frameId ? [sel.frameId] : []))].filter(id => Boolean(boardState.frames[id]))
+    const ids = [...sel.itemIds].filter(id => Boolean(boardState.items[id]))
+
+    if (selectedFrameIds.length > 0 && ids.length === 0) {
+      const selectedFrames = selectedFrameIds.map(id => boardState.frames[id])
+      const activeColor = selectedFrames.length === 1 ? selectedFrames[0].color : null
       selectionBar.innerHTML = `
+        ${selectedFrames.length > 1 ? `<span class="wb-sel-count">${escapeHtml(t('whiteboard:selection.count', { count: selectedFrames.length }))}</span><div class="wb-subbar-divider"></div>` : ''}
         <div class="wb-subbar-group">
-          ${FRAME_COLORS.map(c => `<button type="button" class="wb-color-dot wb-color-${c}${frame.color === c ? ' active' : ''}" data-fcolor="${c}" aria-label="${c}"></button>`).join('')}
+          ${FRAME_COLORS.map(c => `<button type="button" class="wb-color-dot wb-color-${c}${activeColor === c ? ' active' : ''}" data-fcolor="${c}" aria-label="${c}"></button>`).join('')}
         </div>
         <div class="wb-subbar-divider"></div>
         <button type="button" class="wb-sel-btn danger" data-fdelete="1">${icon('trash2', 13)}<span>${escapeHtml(t('whiteboard:common.delete'))}</span></button>
       `
       selectionBar.querySelectorAll('[data-fcolor]').forEach(btn => {
         btn.addEventListener('click', () => {
-          frame.color = btn.dataset.fcolor
+          for (const frame of selectedFrames) frame.color = btn.dataset.fcolor
           canvas.renderFrames()
-          renderSelectionBar(sel)
+          renderSelectionBar(canvas.getSelection())
           handleMutate({ recordHistory: true })
         })
       })
       selectionBar.querySelector('[data-fdelete]').addEventListener('click', () => {
-        deleteFrameInState(boardState, frame.id)
-        canvas.clearSelection()
-        canvas.renderAll()
-        handleMutate({ recordHistory: true })
+        deleteSelected()
       })
       selectionBar.classList.remove('hidden')
       return
     }
 
-    const ids = [...sel.itemIds].filter(id => Boolean(boardState.items[id]))
     if (ids.length === 0) {
       selectionBar.classList.add('hidden')
       return
@@ -1508,7 +1603,7 @@ function mountWhiteboardPage(root, initialHost) {
     const selectedItems = ids.map(id => boardState.items[id])
     const uniqueDocIds = [...new Set(selectedItems.map(i => i.docId || i.sourceDocId).filter(Boolean))]
 
-    if (ids.length === 1) {
+    if (ids.length === 1 && selectedFrameIds.length === 0) {
       const item = selectedItems[0]
       let extraHtml = ''
       if (item.type === 'sticky') {
@@ -1572,11 +1667,12 @@ function mountWhiteboardPage(root, initialHost) {
       return
     }
 
-    // Multi-selection toolbar
+    // Multi-selection toolbar (items and/or frames)
+    const totalSelected = ids.length + selectedFrameIds.length
     const canCompare = uniqueDocIds.length >= 2 && uniqueDocIds.length <= 5
     const allLocked = selectedItems.every(i => Boolean(i.locked))
     selectionBar.innerHTML = `
-      <span class="wb-sel-count">${escapeHtml(t('whiteboard:selection.count', { count: ids.length }))}</span>
+      <span class="wb-sel-count">${escapeHtml(t('whiteboard:selection.count', { count: totalSelected }))}</span>
       <div class="wb-subbar-divider"></div>
       <button type="button" class="wb-sel-btn" data-align="left" title="${escapeHtml(t('whiteboard:align.left'))}">${icon('alignLeft', 13)}</button>
       <button type="button" class="wb-sel-btn" data-align="top" title="${escapeHtml(t('whiteboard:align.top'))}">${icon('rows', 13)}</button>
@@ -1618,9 +1714,11 @@ function mountWhiteboardPage(root, initialHost) {
       delete boardState.connectors[sel.connectorId]
       changed = true
     }
-    if (sel.frameId && boardState.frames[sel.frameId]) {
-      deleteFrameInState(boardState, sel.frameId)
-      changed = true
+    const frameIdsToDelete = [...(sel.frameIds || (sel.frameId ? [sel.frameId] : []))].filter(id => Boolean(boardState.frames[id]))
+    if (frameIdsToDelete.length > 0) {
+      if (deleteFramesInState(boardState, frameIdsToDelete).length > 0) {
+        changed = true
+      }
     }
     if (sel.groupId && boardState.groups[sel.groupId]) {
       deleteGroupInState(boardState, sel.groupId, false)
@@ -1630,7 +1728,7 @@ function mountWhiteboardPage(root, initialHost) {
       const removed = deleteItemsInState(boardState, [...sel.itemIds])
       if (removed.length > 0) {
         changed = true
-      } else {
+      } else if (!changed) {
         toast(t('whiteboard:selection.lockedCannotDelete'), 'info')
       }
     }
