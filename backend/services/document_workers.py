@@ -22,7 +22,7 @@ def ensure_document_available(doc_id: str) -> None:
 
 def workers_for_document(doc_id: str) -> set[asyncio.Task]:
     from services.document_preparation import workers_for_document as preparation_workers
-    from services import translation_job, insight_job, easy_english, chapter_summaries, document_classification, parse_job, reparse
+    from services import translation_job, insight_job, easy_english, chapter_summaries, document_classification, parse_job, reparse, paper2code
     from routers import primer
     from services.document_tasks import list_tasks
     ids = {task['id'] for task in list_tasks(doc_id)}
@@ -30,7 +30,7 @@ def workers_for_document(doc_id: str) -> set[asyncio.Task]:
     workers.update(preparation_workers(doc_id))
     workers.update(task for (document, _), task in insight_job._running_tasks.items() if document == doc_id)
     workers.update(task for (document, _), task in easy_english._running.items() if document == doc_id)
-    for registry in (chapter_summaries._running, document_classification._running, parse_job._running_parse_tasks):
+    for registry in (chapter_summaries._running, document_classification._running, parse_job._running_parse_tasks, paper2code._running):
         workers.update(task for key, task in registry.items() if key in ids)
     workers.update(task for key, task in primer._pending_generations.items() if key.startswith(f'{doc_id}:'))
     for key, task in reparse._preview_workers.items():
@@ -55,6 +55,9 @@ def cancel_document_now(doc_id: str, *, deleted: bool = False) -> set[asyncio.Ta
             if task['kind'] == 'classification':
                 from services.db import db_update_document_classification_recommendation
                 db_update_document_classification_recommendation(doc_id, 'failed', error='classification_cancelled')
+            elif not deleted and task['kind'] in {'paper2code_generate', 'paper2code_full_example', 'paper2code_eligibility'}:
+                from services import paper2code
+                paper2code.cleanup_aborted_task(doc_id, task['id'], task['kind'], cancelled=True, emit_event=False)
     for worker in workers:
         worker.cancel()
     return workers

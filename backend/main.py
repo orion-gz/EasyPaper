@@ -65,9 +65,11 @@ async def lifespan(_app: FastAPI):
     """Initialize storage, then recover library work without blocking startup."""
     from services.db import init_db
     from services.usage_tracker import init_usage_table
+    from services import paper2code
 
     init_db()
     init_usage_table()
+    paper2code.recover_stale_projects()
     from services import lab, shared_models
     if lab.settings()['enabled']:
         from services.lab_runtime import ensure_owner
