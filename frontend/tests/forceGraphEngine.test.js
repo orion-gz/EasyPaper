@@ -12,6 +12,7 @@ import {
   getLensPreset,
 } from '../src/researchGraphModel.js'
 import {
+  clientPointToCanvasLocal,
   stepPhysicsSimulation,
   findShortestPathInGraph,
 } from '../src/forceGraphEngine.js'
@@ -196,4 +197,38 @@ test('findShortestPathInGraph finds shortest path across visible real nodes and 
   const res = findShortestPathInGraph(nodes, edges, 'paper:a', 'paper:b')
   assert.equal(res.found, true)
   assert.deepEqual(res.nodes.map(n => n.id), ['paper:a', 'concept:x', 'paper:b'])
+})
+
+test('clientPointToCanvasLocal maps viewport pointer coordinates accurately under non-1.0 UI scale zoom', () => {
+  const logicalW = 1200
+  const logicalH = 800
+  for (const uiScale of [0.8, 0.9, 1, 1.1, 1.25]) {
+    const rect = {
+      left: 260 * uiScale,
+      top: 110 * uiScale,
+      width: logicalW * uiScale,
+      height: logicalH * uiScale,
+    }
+    // Center of visual canvas must always map to exact logical center
+    const center = clientPointToCanvasLocal(
+      rect.left + rect.width * 0.5,
+      rect.top + rect.height * 0.5,
+      rect,
+      logicalW,
+      logicalH,
+    )
+    assert.ok(Math.abs(center.x - logicalW * 0.5) < 1e-6, `center.x mismatch at uiScale=${uiScale}: ${center.x}`)
+    assert.ok(Math.abs(center.y - logicalH * 0.5) < 1e-6, `center.y mismatch at uiScale=${uiScale}: ${center.y}`)
+
+    // Arbitrary off-center point (75%, 25%) maps to (900, 200)
+    const pt = clientPointToCanvasLocal(
+      rect.left + rect.width * 0.75,
+      rect.top + rect.height * 0.25,
+      rect,
+      logicalW,
+      logicalH,
+    )
+    assert.ok(Math.abs(pt.x - 900) < 1e-6, `pt.x mismatch at uiScale=${uiScale}: ${pt.x}`)
+    assert.ok(Math.abs(pt.y - 200) < 1e-6, `pt.y mismatch at uiScale=${uiScale}: ${pt.y}`)
+  }
 })
