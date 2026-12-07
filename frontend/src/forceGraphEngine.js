@@ -15,6 +15,23 @@ const MIN_ZOOM = 0.18
 const MAX_ZOOM = 3.8
 const MAX_VELOCITY = 26
 
+/**
+ * Map viewport pointer coordinates (clientX/clientY) into the canvas's logical
+ * drawing coordinate space [0..canvasWidth] x [0..canvasHeight].
+ * Accounts for CSS zoom (e.g. EasyPaper UI scale) and any visual-to-logical scaling.
+ */
+export function clientPointToCanvasLocal(clientX, clientY, rect, canvasWidth, canvasHeight) {
+  if (!rect) return { x: clientX, y: clientY }
+  const rawX = clientX - rect.left
+  const rawY = clientY - rect.top
+  const scaleX = rect.width > 0 && canvasWidth > 0 ? canvasWidth / rect.width : 1
+  const scaleY = rect.height > 0 && canvasHeight > 0 ? canvasHeight / rect.height : 1
+  return {
+    x: rawX * scaleX,
+    y: rawY * scaleY,
+  }
+}
+
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v))
 }
@@ -546,19 +563,22 @@ export function createForceGraphEngine(
   container.appendChild(canvas)
   const ctx = canvas.getContext('2d')
 
-  let width = Math.max(300, container.clientWidth || 800)
-  let height = Math.max(260, container.clientHeight || 560)
+  let width = Math.max(1, container.clientWidth || 800)
+  let height = Math.max(1, container.clientHeight || 560)
   let dpr = Math.min(window.devicePixelRatio || 1, 2)
 
   function resizeCanvas() {
     if (destroyed) return
-    width = Math.max(240, container.clientWidth || width)
-    height = Math.max(220, container.clientHeight || height)
-    dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const cw = container.clientWidth
+    const ch = container.clientHeight
+    if (cw > 0) width = cw
+    if (ch > 0) height = ch
+    const cssZoom = Number(document.documentElement?.style?.zoom) || 1
+    dpr = Math.min((window.devicePixelRatio || 1) * Math.max(1, cssZoom), 2)
     canvas.width = Math.round(width * dpr)
     canvas.height = Math.round(height * dpr)
-    canvas.style.width = `${width}px`
-    canvas.style.height = `${height}px`
+    canvas.style.width = '100%'
+    canvas.style.height = '100%'
     wakeLoop()
   }
 
@@ -1261,7 +1281,9 @@ export function createForceGraphEngine(
   function renderFrame(targetCtx = ctx, { renderW = width, renderH = height, scaleDpr = dpr, solidBg = false } = {}) {
     if (!targetCtx) return
     targetCtx.save()
-    targetCtx.setTransform(scaleDpr, 0, 0, scaleDpr, 0, 0)
+    const scaleX = targetCtx === ctx && renderW > 0 ? canvas.width / renderW : scaleDpr
+    const scaleY = targetCtx === ctx && renderH > 0 ? canvas.height / renderH : scaleDpr
+    targetCtx.setTransform(scaleX, 0, 0, scaleY, 0, 0)
 
     if (solidBg) {
       targetCtx.fillStyle = palette.bgCanvas
@@ -1747,11 +1769,13 @@ export function createForceGraphEngine(
 
   // ── Pointer & Wheel Event Handlers ─────────────────────────────────────────
   function getCanvasLocalPoint(evt) {
-    const rect = canvas.getBoundingClientRect()
-    return {
-      x: evt.clientX - rect.left,
-      y: evt.clientY - rect.top,
-    }
+    return clientPointToCanvasLocal(
+      evt.clientX,
+      evt.clientY,
+      canvas.getBoundingClientRect(),
+      width,
+      height,
+    )
   }
 
   function updateCursor() {
@@ -2027,10 +2051,15 @@ export function createForceGraphEngine(
   function onWheel(evt) {
     evt.preventDefault()
     const pt = getCanvasLocalPoint(evt)
-    const before = screenToWorld(pt.x, pt.y)
+    const before = {
+      x: (pt.x - width / 2) / targetCamZoom + targetCamX,
+      y: (pt.y - height / 2) / targetCamZoom + targetCamY,
+    }
     const zoomFactor = Math.exp(-evt.deltaY * 0.00145)
     const nextZoom = clamp(targetCamZoom * zoomFactor, MIN_ZOOM, MAX_ZOOM)
     // Keep cursor world position anchored under mouse
+    panVelocityX = 0
+    panVelocityY = 0
     targetCamX = before.x - (pt.x - width / 2) / nextZoom
     targetCamY = before.y - (pt.y - height / 2) / nextZoom
     targetCamZoom = nextZoom

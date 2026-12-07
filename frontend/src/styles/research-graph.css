@@ -1577,8 +1577,11 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
   position: relative;
   display: flex;
   align-items: center;
+  flex: 0 0 auto;
   gap: 6px;
-  width: min(300px, calc(100vw - 180px));
+  width: min(280px, calc(100vw - 180px));
+  min-width: 0;
+  max-width: 100%;
   padding: 0 10px;
   height: 34px;
   border-radius: 999px;
@@ -1587,6 +1590,10 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
   backdrop-filter: blur(10px);
   box-shadow: var(--shadow-sm);
   color: var(--text-tertiary);
+}
+
+.rg-hud-search > svg {
+  flex-shrink: 0;
 }
 
 .rg-hud-search:focus-within {
