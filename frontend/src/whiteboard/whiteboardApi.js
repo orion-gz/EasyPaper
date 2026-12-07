@@ -1,0 +1,131 @@
+/**
+ * API client for Research Whiteboard persistence, Research Graph link suggestions,
+ * and AI streaming synthesis into Markdown research notes.
+ */
+
+const API_BASE = '/api'
+
+async function parseError(res, fallback) {
+  const body = await res.json().catch(() => ({}))
+  const detail = typeof body?.detail === 'string'
+    ? body.detail
+    : body?.detail?.message || body?.fallback || fallback
+  const err = new Error(detail)
+  err.status = res.status
+  err.detail = body?.detail
+  return err
+}
+
+export async function listWhiteboardsAPI() {
+  const res = await fetch(`${API_BASE}/whiteboards`, { cache: 'no-store' })
+  if (!res.ok) throw await parseError(res, 'Failed to load whiteboards')
+  return res.json()
+}
+
+export async function createWhiteboardAPI(payload = {}) {
+  const res = await fetch(`${API_BASE}/whiteboards`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!res.ok) throw await parseError(res, 'Failed to create whiteboard')
+  return res.json()
+}
+
+export async function getWhiteboardAPI(boardId) {
+  const res = await fetch(`${API_BASE}/whiteboards/${encodeURIComponent(boardId)}`, { cache: 'no-store' })
+  if (!res.ok) throw await parseError(res, 'Failed to load whiteboard')
+  return res.json()
+}
+
+export async function updateWhiteboardAPI(boardId, payload) {
+  const res = await fetch(`${API_BASE}/whiteboards/${encodeURIComponent(boardId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!res.ok) throw await parseError(res, 'Failed to save whiteboard')
+  return res.json()
+}
+
+export async function duplicateWhiteboardAPI(boardId, title) {
+  const res = await fetch(`${API_BASE}/whiteboards/${encodeURIComponent(boardId)}/duplicate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(title ? { title } : {}),
+  })
+  if (!res.ok) throw await parseError(res, 'Failed to duplicate whiteboard')
+  return res.json()
+}
+
+export async function deleteWhiteboardAPI(boardId) {
+  const res = await fetch(`${API_BASE}/whiteboards/${encodeURIComponent(boardId)}`, {
+    method: 'DELETE',
+  })
+  if (!res.ok) throw await parseError(res, 'Failed to delete whiteboard')
+  return res.json()
+}
+
+export async function fetchSuggestedLinksAPI(docIds) {
+  const res = await fetch(`${API_BASE}/whiteboards/suggested-links`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ doc_ids: docIds }),
+  })
+  if (!res.ok) throw await parseError(res, 'Failed to fetch suggested paper links')
+  return res.json()
+}
+
+export async function streamSynthesizeNoteAPI(payload, { onToken, signal } = {}) {
+  const res = await fetch(`${API_BASE}/whiteboards/ai-synthesize`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  })
+  if (!res.ok) throw await parseError(res, 'Failed to synthesize research note')
+  if (!res.body) return ''
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let accumulated = ''
+
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() || ''
+    for (const rawLine of lines) {
+      const line = rawLine.trim()
+      if (!line.startsWith('data:')) continue
+      const jsonText = line.slice(5).trim()
+      if (!jsonText) continue
+      try {
+        const event = JSON.parse(jsonText)
+        if (event.error) throw new Error(event.error)
+        if (event.token) {
+          accumulated += event.token
+          onToken?.(event.token, accumulated)
+        }
+      } catch (err) {
+        if (err instanceof SyntaxError) continue
+        throw err
+      }
+    }
+  }
+  return accumulated
+}
+
+export async function fetchDocMemosAPI(docId) {
+  const res = await fetch(`${API_BASE}/library/${encodeURIComponent(docId)}/memos`, { cache: 'no-store' })
+  if (!res.ok) return { data: {} }
+  return res.json()
+}
+
+export async function fetchDocAnnotationsAPI(docId) {
+  const res = await fetch(`${API_BASE}/library/${encodeURIComponent(docId)}/annotations`, { cache: 'no-store' })
+  if (!res.ok) return { data: {} }
+  return res.json()
+}

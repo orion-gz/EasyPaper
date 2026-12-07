@@ -692,6 +692,23 @@ def init_db():
                SELECT username, NULL, 'auto', 'ko', ? FROM users""",
             (datetime.now(timezone.utc).isoformat(),),
         )
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS research_whiteboards (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            title TEXT NOT NULL,
+            viewport_json TEXT NOT NULL DEFAULT '{"x":0,"y":0,"zoom":1}',
+            state_json TEXT NOT NULL DEFAULT '{}',
+            version INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (username) REFERENCES users (username) ON DELETE CASCADE ON UPDATE CASCADE
+        )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_research_whiteboards_user_updated "
+            "ON research_whiteboards(username, updated_at DESC)"
+        )
         # foreign_keys 설정이 꺼진 기존 설치에서 영구 삭제된 논문이나 폴더를
         # 가리키는 매핑이 남을 수 있으므로 시작 시 기존 데이터도 정리한다.
         cursor.execute("DELETE FROM document_folders WHERE doc_id NOT IN (SELECT id FROM documents)")
@@ -2847,3 +2864,185 @@ def db_get_all_reading_analytics_summary(username: str, since_days: Optional[int
         "total_active_reading_time": sum(row["active_reading_time"] for row in rows),
         "paper_stats": paper_stats,
     }
+
+
+# ── Research Whiteboards ────────────────────────────────────────────────────
+
+def db_list_whiteboards(username: str) -> List[Dict[str, Any]]:
+    """List whiteboards owned by the user ordered by most recently updated."""
+    with get_db() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, username, title, viewport_json, state_json, version, created_at, updated_at
+            FROM research_whiteboards
+            WHERE username = ?
+            ORDER BY updated_at DESC, created_at DESC
+            """,
+            (username,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def db_get_whiteboard(board_id: str, username: str) -> Optional[Dict[str, Any]]:
+    """Fetch a single whiteboard scoped to its owner."""
+    with get_db() as conn:
+        row = conn.execute(
+            """
+            SELECT id, username, title, viewport_json, state_json, version, created_at, updated_at
+            FROM research_whiteboards
+            WHERE id = ? AND username = ?
+            """,
+            (board_id, username),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def db_create_whiteboard(
+    board_id: str,
+    username: str,
+    title: str,
+    viewport_json: str,
+    state_json: str,
+) -> Dict[str, Any]:
+    """Create and return a new research whiteboard."""
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO research_whiteboards
+                (id, username, title, viewport_json, state_json, version, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+            """,
+            (board_id, username, title, viewport_json, state_json, now, now),
+        )
+        conn.commit()
+    return {
+        "id": board_id,
+        "username": username,
+        "title": title,
+        "viewport_json": viewport_json,
+        "state_json": state_json,
+        "version": 1,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+def db_update_whiteboard(
+    board_id: str,
+    username: str,
+    *,
+    title: Optional[str] = None,
+    viewport_json: Optional[str] = None,
+    state_json: Optional[str] = None,
+    expected_version: Optional[int] = None,
+) -> tuple[Optional[Dict[str, Any]], bool]:
+    """Update a whiteboard and atomically increment version.
+
+    Returns ``(record, conflict)``. When the whiteboard does not exist or is
+    owned by another user, returns ``(None, False)``. When ``expected_version``
+    is provided and differs from the stored version, returns ``(current, True)``
+    without mutating the row.
+    """
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db() as conn:
+        existing = conn.execute(
+            """
+            SELECT id, username, title, viewport_json, state_json, version, created_at, updated_at
+            FROM research_whiteboards
+            WHERE id = ? AND username = ?
+            """,
+            (board_id, username),
+        ).fetchone()
+        if not existing:
+            return None, False
+        current = dict(existing)
+        if expected_version is not None and current["version"] != expected_version:
+            return current, True
+
+        next_title = title if title is not None else current["title"]
+        next_viewport = viewport_json if viewport_json is not None else current["viewport_json"]
+        next_state = state_json if state_json is not None else current["state_json"]
+        next_version = int(current["version"]) + 1
+
+        if expected_version is not None:
+            cur = conn.execute(
+                """
+                UPDATE research_whiteboards
+                SET title = ?, viewport_json = ?, state_json = ?, version = ?, updated_at = ?
+                WHERE id = ? AND username = ? AND version = ?
+                """,
+                (next_title, next_viewport, next_state, next_version, now, board_id, username, expected_version),
+            )
+            if cur.rowcount == 0:
+                latest = conn.execute(
+                    """
+                    SELECT id, username, title, viewport_json, state_json, version, created_at, updated_at
+                    FROM research_whiteboards
+                    WHERE id = ? AND username = ?
+                    """,
+                    (board_id, username),
+                ).fetchone()
+                return (dict(latest) if latest else None), True
+        else:
+            conn.execute(
+                """
+                UPDATE research_whiteboards
+                SET title = ?, viewport_json = ?, state_json = ?, version = ?, updated_at = ?
+                WHERE id = ? AND username = ?
+                """,
+                (next_title, next_viewport, next_state, next_version, now, board_id, username),
+            )
+        conn.commit()
+    return {
+        "id": board_id,
+        "username": username,
+        "title": next_title,
+        "viewport_json": next_viewport,
+        "state_json": next_state,
+        "version": next_version,
+        "created_at": current["created_at"],
+        "updated_at": now,
+    }, False
+
+
+def db_delete_whiteboard(board_id: str, username: str) -> bool:
+    """Delete an owned whiteboard. Returns True if a row was removed."""
+    with get_db() as conn:
+        cur = conn.execute(
+            "DELETE FROM research_whiteboards WHERE id = ? AND username = ?",
+            (board_id, username),
+        )
+        conn.commit()
+    return cur.rowcount > 0
+
+
+def db_get_shared_concepts_for_docs(doc_ids: List[str]) -> Dict[tuple[str, str], List[str]]:
+    """Return shared concept names keyed by ordered ``(doc_a, doc_b)`` pairs."""
+    unique_ids = list(dict.fromkeys(doc_ids))
+    if len(unique_ids) < 2:
+        return {}
+    placeholders = ",".join("?" for _ in unique_ids)
+    with get_db() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT pc.doc_id, c.name
+            FROM paper_concepts pc
+            JOIN concepts c ON c.id = pc.concept_id
+            WHERE pc.doc_id IN ({placeholders})
+            """,
+            unique_ids,
+        ).fetchall()
+    by_concept: Dict[str, List[str]] = {}
+    for row in rows:
+        by_concept.setdefault(row["name"], []).append(row["doc_id"])
+    shared: Dict[tuple[str, str], List[str]] = {}
+    for concept_name, linked_docs in by_concept.items():
+        deduped = sorted(set(linked_docs))
+        if len(deduped) < 2:
+            continue
+        for i in range(len(deduped)):
+            for j in range(i + 1, len(deduped)):
+                pair = (deduped[i], deduped[j])
+                shared.setdefault(pair, []).append(concept_name)
+    return shared

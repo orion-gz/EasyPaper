@@ -1,7 +1,7 @@
 import { readerFeatureEnabled } from './readerPreferenceStore.js'
 import { isMinimalTabAllowed } from './minimalUi.js'
 // Persist only navigation and reading preferences, never document/chat contents.
-export const WORKSPACE_PAGES = ['dashboard', 'library', 'chats', 'notes', 'history', 'graph']
+export const WORKSPACE_PAGES = ['dashboard', 'library', 'chats', 'notes', 'history', 'graph', 'whiteboard']
 export const tabKey = (kind, target) => `${kind}:${target}`
 export const workspaceStorageKey = (origin, user, mode) =>
   `easypaper_workspace_v1:${encodeURIComponent(origin)}:${encodeURIComponent(user)}:${mode}`
@@ -33,7 +33,7 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
   }
   function notify(change) { save(); for (const listener of listeners) listener(change) }
   function allowed(kind, target) {
-    return kind === 'document' || (kind === 'page' && WORKSPACE_PAGES.includes(target) && !(mode === 'general' && target === 'graph'))
+    return kind === 'document' || (kind === 'page' && WORKSPACE_PAGES.includes(target) && !(mode === 'general' && (target === 'graph' || target === 'whiteboard')))
   }
   const api = {
     get tabs() { return tabs },
@@ -64,7 +64,7 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
           }).map(tab => ({ id: tabKey(tab.kind, tab.target), kind: tab.kind, target: tab.target,
             title: typeof tab.title === 'string' ? tab.title : tab.target,
             reading: tab.kind === 'document' ? sanitizeReading(tab.reading) : undefined,
-            route: typeof tab.route === 'string' && /^#(?:viewer\?|chat\?|compare\?|dashboard|library|chats|notes|history|graph)/.test(tab.route) ? tab.route : undefined,
+            route: typeof tab.route === 'string' && /^#(?:viewer\?|chat\?|compare\?|dashboard|library|chats|notes|history|graph|whiteboard)/.test(tab.route) ? tab.route : undefined,
           }))
           activeTabId = tabs.some(tab => tab.id === saved.activeTabId) ? saved.activeTabId : tabs[0]?.id
         }

@@ -1,0 +1,1125 @@
+/**
+ * Pure domain model, infinite world geometry, paper layout engine,
+ * free-movement & group relayout operations, connector geometry,
+ * item-anchored ink math, search, and undo/redo history for Research Whiteboard.
+ *
+ * Intentionally DOM-free so all logic is 100% unit-testable in Node.
+ */
+
+export const MIN_ZOOM = 0.08
+export const MAX_ZOOM = 4.0
+export const DEFAULT_PAGE_WIDTH = 260
+export const DEFAULT_PAGE_HEIGHT = 368
+export const PAGE_GAP = 22
+export const GROUP_HEADER_HEIGHT = 44
+export const GROUP_HEADER_GAP = 14
+export const DEFAULT_GROUP_COUNT_N = 5
+
+export const LAYOUT_MODES = ['horizontal', 'vertical', 'grid', 'stack']
+
+export const RELATION_TYPES = ['related', 'cites', 'extends', 'compares', 'contradicts', 'supports']
+
+let idCounter = 0
+export function createId(prefix = 'wb') {
+  idCounter += 1
+  return `${prefix}_${Date.now().toString(36)}_${idCounter.toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+}
+
+export function createEmptyBoardState() {
+  return {
+    schemaVersion: 1,
+    gridStyle: 'dots',
+    groups: {},
+    items: {},
+    frames: {},
+    connectors: {},
+    strokes: [],
+    savedViews: [],
+  }
+}
+
+export function normalizeBoardState(raw) {
+  const base = createEmptyBoardState()
+  if (!raw || typeof raw !== 'object') return base
+  base.schemaVersion = Number(raw.schemaVersion) || 1
+  base.gridStyle = ['dots', 'grid', 'none'].includes(raw.gridStyle) ? raw.gridStyle : 'dots'
+  base.groups = raw.groups && typeof raw.groups === 'object' && !Array.isArray(raw.groups) ? structuredClone(raw.groups) : {}
+  base.items = raw.items && typeof raw.items === 'object' && !Array.isArray(raw.items) ? structuredClone(raw.items) : {}
+  base.frames = raw.frames && typeof raw.frames === 'object' && !Array.isArray(raw.frames) ? structuredClone(raw.frames) : {}
+  base.connectors = raw.connectors && typeof raw.connectors === 'object' && !Array.isArray(raw.connectors) ? structuredClone(raw.connectors) : {}
+  base.strokes = Array.isArray(raw.strokes) ? structuredClone(raw.strokes) : []
+  base.savedViews = Array.isArray(raw.savedViews) ? structuredClone(raw.savedViews) : []
+  return base
+}
+
+export function cloneBoardState(state) {
+  return structuredClone(state)
+}
+
+export function clampZoom(zoom) {
+  const value = Number(zoom)
+  if (!Number.isFinite(value) || value <= 0) return 1
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, value))
+}
+
+export function screenToWorld(screenX, screenY, containerRect, viewport) {
+  const zoom = clampZoom(viewport.zoom)
+  return {
+    x: (screenX - containerRect.left - viewport.x) / zoom,
+    y: (screenY - containerRect.top - viewport.y) / zoom,
+  }
+}
+
+export function worldToScreen(worldX, worldY, containerRect, viewport) {
+  const zoom = clampZoom(viewport.zoom)
+  return {
+    x: worldX * zoom + viewport.x + containerRect.left,
+    y: worldY * zoom + viewport.y + containerRect.top,
+  }
+}
+
+export function zoomAtScreenPoint(viewport, screenX, screenY, containerRect, nextZoom) {
+  const prevZoom = clampZoom(viewport.zoom)
+  const clampedNext = clampZoom(nextZoom)
+  const worldBefore = screenToWorld(screenX, screenY, containerRect, viewport)
+  const localX = screenX - containerRect.left
+  const localY = screenY - containerRect.top
+  return {
+    x: localX - worldBefore.x * clampedNext,
+    y: localY - worldBefore.y * clampedNext,
+    zoom: clampedNext,
+    changed: Math.abs(clampedNext - prevZoom) > 1e-6,
+  }
+}
+
+export function nextZIndex(state) {
+  let maxZ = 10
+  for (const item of Object.values(state.items || {})) {
+    if (Number.isFinite(item.zIndex) && item.zIndex > maxZ) maxZ = item.zIndex
+  }
+  return maxZ + 1
+}
+
+export function nextFrameZIndex(state) {
+  let maxZ = 1
+  for (const frame of Object.values(state.frames || {})) {
+    if (Number.isFinite(frame.zIndex) && frame.zIndex > maxZ) maxZ = frame.zIndex
+  }
+  return maxZ + 1
+}
+
+export function clampGroupCountN(value) {
+  const num = Math.floor(Number(value) || DEFAULT_GROUP_COUNT_N)
+  return Math.max(2, Math.min(20, num))
+}
+
+export function pageSizeForDimension(dim, baseWidth = DEFAULT_PAGE_WIDTH) {
+  if (dim && Number(dim.width) > 0 && Number(dim.height) > 0) {
+    const ratio = Number(dim.height) / Number(dim.width)
+    return {
+      w: Math.round(baseWidth),
+      h: Math.round(Math.max(160, Math.min(640, baseWidth * ratio))),
+    }
+  }
+  return { w: DEFAULT_PAGE_WIDTH, h: DEFAULT_PAGE_HEIGHT }
+}
+
+/**
+ * Compute initial coordinates for a paper's pages or N-page stacks.
+ * Every produced item receives its own independent (x, y, w, h) so users
+ * can freely drag or resize individual cards after placement.
+ */
+export function computePaperLayout({
+  docId,
+  title,
+  filename = '',
+  totalPages = 1,
+  originX = 0,
+  originY = 0,
+  layoutMode = 'grid',
+  countN = DEFAULT_GROUP_COUNT_N,
+  pageDimensions = null,
+  groupId = createId('grp'),
+  existingPageItemsByNum = null,
+  startZ = 10,
+  color = 'blue',
+  pageNumbers = null,
+}) {
+  const mode = LAYOUT_MODES.includes(layoutMode) ? layoutMode : 'grid'
+  const n = clampGroupCountN(countN)
+  const count = Math.max(1, Math.floor(Number(totalPages) || 1))
+  const orderedPages = Array.isArray(pageNumbers) && pageNumbers.length > 0
+    ? [...new Set(pageNumbers.filter(p => Number.isInteger(p) && p >= 1))].sort((a, b) => a - b)
+    : Array.from({ length: count }, (_, idx) => idx + 1)
+
+  const contentTop = Math.round(originY + GROUP_HEADER_HEIGHT + GROUP_HEADER_GAP)
+  const startX = Math.round(originX)
+  const items = []
+  let z = startZ
+
+  const getDim = pageNum => {
+    if (!pageDimensions) return null
+    if (pageDimensions instanceof Map) return pageDimensions.get(pageNum) || null
+    return pageDimensions[pageNum] || pageDimensions[String(pageNum)] || null
+  }
+
+  if (mode === 'stack') {
+    const chunks = []
+    for (let i = 0; i < orderedPages.length; i += n) {
+      chunks.push(orderedPages.slice(i, i + n))
+    }
+    let cursorX = startX
+    const stackW = 280
+    chunks.forEach((chunk, chunkIdx) => {
+      const size = pageSizeForDimension(getDim(chunk[0]), stackW)
+      items.push({
+        id: createId('stk'),
+        type: 'stack',
+        docId,
+        groupId,
+        pages: chunk,
+        activeIndex: 0,
+        chunkIndex: chunkIdx,
+        x: cursorX,
+        y: contentTop,
+        w: size.w,
+        h: size.h,
+        zIndex: z++,
+        showTranslation: false,
+        detached: false,
+      })
+      cursorX += size.w + PAGE_GAP + 14
+    })
+  } else if (mode === 'horizontal') {
+    let cursorX = startX
+    for (const pageNum of orderedPages) {
+      const existing = existingPageItemsByNum?.get(pageNum)
+      const size = existing ? { w: existing.w, h: existing.h } : pageSizeForDimension(getDim(pageNum))
+      items.push({
+        ...(existing || {}),
+        id: existing?.id || createId('pg'),
+        type: 'page',
+        docId,
+        groupId,
+        pageNum,
+        x: cursorX,
+        y: contentTop,
+        w: size.w,
+        h: size.h,
+        zIndex: existing?.zIndex ?? z++,
+        showTranslation: Boolean(existing?.showTranslation),
+        detached: false,
+      })
+      cursorX += size.w + PAGE_GAP
+    }
+  } else if (mode === 'vertical') {
+    let cursorY = contentTop
+    for (const pageNum of orderedPages) {
+      const existing = existingPageItemsByNum?.get(pageNum)
+      const size = existing ? { w: existing.w, h: existing.h } : pageSizeForDimension(getDim(pageNum))
+      items.push({
+        ...(existing || {}),
+        id: existing?.id || createId('pg'),
+        type: 'page',
+        docId,
+        groupId,
+        pageNum,
+        x: startX,
+        y: cursorY,
+        w: size.w,
+        h: size.h,
+        zIndex: existing?.zIndex ?? z++,
+        showTranslation: Boolean(existing?.showTranslation),
+        detached: false,
+      })
+      cursorY += size.h + PAGE_GAP
+    }
+  } else {
+    // 'grid': N pages per row
+    let rowY = contentTop
+    for (let rowStart = 0; rowStart < orderedPages.length; rowStart += n) {
+      const rowPages = orderedPages.slice(rowStart, rowStart + n)
+      let cursorX = startX
+      let maxRowH = 0
+      for (const pageNum of rowPages) {
+        const existing = existingPageItemsByNum?.get(pageNum)
+        const size = existing ? { w: existing.w, h: existing.h } : pageSizeForDimension(getDim(pageNum))
+        items.push({
+          ...(existing || {}),
+          id: existing?.id || createId('pg'),
+          type: 'page',
+          docId,
+          groupId,
+          pageNum,
+          x: cursorX,
+          y: rowY,
+          w: size.w,
+          h: size.h,
+          zIndex: existing?.zIndex ?? z++,
+          showTranslation: Boolean(existing?.showTranslation),
+          detached: false,
+        })
+        cursorX += size.w + PAGE_GAP
+        if (size.h > maxRowH) maxRowH = size.h
+      }
+      rowY += maxRowH + PAGE_GAP
+    }
+  }
+
+  const group = {
+    id: groupId,
+    docId,
+    title: title || filename || docId,
+    filename,
+    totalPages: count,
+    layoutMode: mode,
+    gridColumns: n,
+    stackSize: n,
+    x: startX,
+    y: Math.round(originY),
+    color,
+  }
+
+  return { group, items }
+}
+
+const GROUP_COLOR_CYCLE = ['blue', 'emerald', 'amber', 'violet', 'rose', 'cyan']
+
+export function addPaperToState(state, doc, options = {}) {
+  const existingGroupCount = Object.keys(state.groups || {}).length
+  const color = options.color || GROUP_COLOR_CYCLE[existingGroupCount % GROUP_COLOR_CYCLE.length]
+  const totalPages = Math.max(1, Number(doc.total_pages || doc.totalPages || 1))
+  const title = doc.metadata?.title || doc.title || doc.filename || doc.id
+  const { group, items } = computePaperLayout({
+    docId: doc.id,
+    title,
+    filename: doc.filename || '',
+    totalPages,
+    originX: options.originX ?? 0,
+    originY: options.originY ?? 0,
+    layoutMode: options.layoutMode || 'grid',
+    countN: options.countN ?? DEFAULT_GROUP_COUNT_N,
+    pageDimensions: options.pageDimensions || null,
+    startZ: nextZIndex(state),
+    color,
+    pageNumbers: options.pageNumbers || null,
+  })
+  state.groups[group.id] = group
+  for (const item of items) {
+    state.items[item.id] = item
+  }
+  return { group, items }
+}
+
+export function moveItemInState(state, itemId, dx, dy) {
+  const item = state.items[itemId]
+  if (!item) return false
+  item.x = Math.round((item.x + dx) * 10) / 10
+  item.y = Math.round((item.y + dy) * 10) / 10
+  if (item.groupId && (item.type === 'page' || item.type === 'stack')) {
+    item.manuallyPositioned = true
+  }
+  return true
+}
+
+export function moveGroupInState(state, groupId, dx, dy) {
+  const group = state.groups[groupId]
+  if (!group) return []
+  group.x = Math.round((group.x + dx) * 10) / 10
+  group.y = Math.round((group.y + dy) * 10) / 10
+  const movedIds = []
+  for (const item of Object.values(state.items)) {
+    if (item.groupId === groupId && !item.detached) {
+      item.x = Math.round((item.x + dx) * 10) / 10
+      item.y = Math.round((item.y + dy) * 10) / 10
+      movedIds.push(item.id)
+    }
+  }
+  return movedIds
+}
+
+export function toggleDetachItem(state, itemId) {
+  const item = state.items[itemId]
+  if (!item || !item.groupId) return false
+  item.detached = !item.detached
+  return item.detached
+}
+
+/**
+ * Relayout all attached items belonging to a paper group into a new pattern
+ * (horizontal / vertical / grid / stack) while preserving existing page IDs,
+ * item-anchored ink strokes, and connector references wherever possible.
+ */
+export function relayoutGroupInState(state, groupId, layoutMode, countN, pageDimensions = null) {
+  const group = state.groups[groupId]
+  if (!group) return null
+  const attached = Object.values(state.items).filter(
+    item => item.groupId === groupId && !item.detached && (item.type === 'page' || item.type === 'stack')
+  )
+  const existingPageItemsByNum = new Map()
+  const pageNumbers = []
+  const oldStackIds = new Map() // pageNum -> oldStackId
+
+  for (const item of attached) {
+    if (item.type === 'page') {
+      existingPageItemsByNum.set(item.pageNum, item)
+      pageNumbers.push(item.pageNum)
+    } else if (item.type === 'stack') {
+      for (const p of item.pages || []) {
+        pageNumbers.push(p)
+        oldStackIds.set(p, item.id)
+      }
+    }
+  }
+
+  const normalizedPages = pageNumbers.length > 0
+    ? [...new Set(pageNumbers)].sort((a, b) => a - b)
+    : Array.from({ length: Math.max(1, group.totalPages || 1) }, (_, i) => i + 1)
+
+  const n = clampGroupCountN(countN ?? (layoutMode === 'stack' ? group.stackSize : group.gridColumns))
+  const { group: nextGroup, items: nextItems } = computePaperLayout({
+    docId: group.docId,
+    title: group.title,
+    filename: group.filename,
+    totalPages: group.totalPages,
+    originX: group.x,
+    originY: group.y,
+    layoutMode,
+    countN: n,
+    pageDimensions,
+    groupId,
+    existingPageItemsByNum,
+    startZ: nextZIndex(state),
+    color: group.color,
+    pageNumbers: normalizedPages,
+  })
+
+  // Map old attached item IDs to replacement item IDs for connectors
+  const idRedirect = new Map()
+  if (layoutMode === 'stack') {
+    for (const oldItem of attached) {
+      const targetPage = oldItem.type === 'page' ? oldItem.pageNum : oldItem.pages?.[0]
+      const targetStack = nextItems.find(stk => stk.pages.includes(targetPage))
+      if (targetStack && oldItem.id !== targetStack.id) {
+        idRedirect.set(oldItem.id, targetStack.id)
+      }
+    }
+  } else {
+    for (const oldItem of attached) {
+      if (oldItem.type === 'stack') {
+        const firstPage = oldItem.pages?.[oldItem.activeIndex || 0] ?? oldItem.pages?.[0]
+        const targetPageItem = nextItems.find(pg => pg.pageNum === firstPage)
+        if (targetPageItem) idRedirect.set(oldItem.id, targetPageItem.id)
+      }
+    }
+  }
+
+  const nextIdSet = new Set(nextItems.map(i => i.id))
+  for (const oldItem of attached) {
+    if (!nextIdSet.has(oldItem.id)) {
+      delete state.items[oldItem.id]
+    }
+  }
+
+  for (const item of nextItems) {
+    delete item.manuallyPositioned
+    state.items[item.id] = item
+  }
+  state.groups[groupId] = {
+    ...group,
+    ...nextGroup,
+    gridColumns: layoutMode === 'grid' ? n : group.gridColumns || DEFAULT_GROUP_COUNT_N,
+    stackSize: layoutMode === 'stack' ? n : group.stackSize || DEFAULT_GROUP_COUNT_N,
+  }
+
+  // Redirect connectors referencing replaced IDs
+  for (const conn of Object.values(state.connectors || {})) {
+    if (conn.from?.targetType === 'item' && idRedirect.has(conn.from.targetId)) {
+      conn.from.targetId = idRedirect.get(conn.from.targetId)
+    }
+    if (conn.to?.targetType === 'item' && idRedirect.has(conn.to.targetId)) {
+      conn.to.targetId = idRedirect.get(conn.to.targetId)
+    }
+  }
+  // Keep strokes attached when converting stack <-> page, preserving per-page stack ink
+  const pageItemByNum = new Map(nextItems.filter(i => i.type === 'page').map(i => [i.pageNum, i]))
+  const oldItemMap = new Map(attached.map(i => [i.id, i]))
+  for (const stroke of state.strokes || []) {
+    if (!stroke.anchorItemId) continue
+    const oldItem = oldItemMap.get(stroke.anchorItemId)
+    if (!oldItem) continue
+    if (layoutMode === 'stack' && oldItem.type === 'page') {
+      const targetStack = nextItems.find(stk => stk.pages.includes(oldItem.pageNum))
+      if (targetStack) {
+        stroke.anchorItemId = targetStack.id
+        stroke.anchorPageNum = oldItem.pageNum
+      }
+    } else if (layoutMode !== 'stack' && oldItem.type === 'stack') {
+      const pageNum = stroke.anchorPageNum ?? oldItem.pages?.[0]
+      const targetPage = pageItemByNum.get(pageNum)
+      if (targetPage) {
+        stroke.anchorItemId = targetPage.id
+        delete stroke.anchorPageNum
+      }
+    } else if (idRedirect.has(stroke.anchorItemId)) {
+      stroke.anchorItemId = idRedirect.get(stroke.anchorItemId)
+    }
+  }
+
+  return { group: state.groups[groupId], items: nextItems }
+}
+
+/**
+ * Pop the currently displayed page out of a stack into an independent, freely movable page card.
+ */
+export function popPageFromStack(state, stackItemId, pageIndex = null) {
+  const stack = state.items[stackItemId]
+  if (!stack || stack.type !== 'stack' || !Array.isArray(stack.pages) || stack.pages.length === 0) {
+    return null
+  }
+  const idx = pageIndex === null
+    ? Math.max(0, Math.min(stack.pages.length - 1, stack.activeIndex || 0))
+    : Math.max(0, Math.min(stack.pages.length - 1, pageIndex))
+  const [pageNum] = stack.pages.splice(idx, 1)
+
+  const popped = {
+    id: createId('pg'),
+    type: 'page',
+    docId: stack.docId,
+    groupId: stack.groupId || null,
+    pageNum,
+    x: stack.x + stack.w + PAGE_GAP,
+    y: stack.y,
+    w: DEFAULT_PAGE_WIDTH,
+    h: Math.round((stack.h / Math.max(1, stack.w)) * DEFAULT_PAGE_WIDTH),
+    zIndex: nextZIndex(state),
+    showTranslation: Boolean(stack.showTranslation),
+    detached: true,
+    manuallyPositioned: true,
+  }
+  state.items[popped.id] = popped
+
+  // Transfer any stack-anchored strokes belonging to the popped page
+  for (const stroke of state.strokes || []) {
+    if (stroke.anchorItemId === stackItemId && stroke.anchorPageNum === pageNum) {
+      stroke.anchorItemId = popped.id
+      delete stroke.anchorPageNum
+    }
+  }
+
+  if (stack.pages.length === 0) {
+    delete state.items[stackItemId]
+  } else {
+    stack.activeIndex = Math.min(stack.activeIndex || 0, stack.pages.length - 1)
+  }
+  return popped
+}
+
+/**
+ * Expand a single N-page stack into individual freely movable page cards.
+ */
+export function expandStackToPages(state, stackItemId, direction = 'horizontal') {
+  const stack = state.items[stackItemId]
+  if (!stack || stack.type !== 'stack' || !Array.isArray(stack.pages) || stack.pages.length === 0) {
+    return []
+  }
+  const created = []
+  let cx = stack.x
+  let cy = stack.y
+  const pageW = DEFAULT_PAGE_WIDTH
+  const pageH = Math.round((stack.h / Math.max(1, stack.w)) * pageW)
+  let z = nextZIndex(state)
+
+  for (const pageNum of stack.pages) {
+    const item = {
+      id: createId('pg'),
+      type: 'page',
+      docId: stack.docId,
+      groupId: stack.groupId || null,
+      pageNum,
+      x: cx,
+      y: cy,
+      w: pageW,
+      h: pageH,
+      zIndex: z++,
+      showTranslation: Boolean(stack.showTranslation),
+      detached: Boolean(stack.detached),
+    }
+    state.items[item.id] = item
+    created.push(item)
+    if (direction === 'vertical') cy += pageH + PAGE_GAP
+    else cx += pageW + PAGE_GAP
+  }
+
+  // Re-point connectors targeting the stack to the first expanded page,
+  // and transfer per-page anchored strokes to their matching expanded page card.
+  if (created.length > 0) {
+    const replacementId = created[0].id
+    const byPage = new Map(created.map(p => [p.pageNum, p.id]))
+    for (const conn of Object.values(state.connectors || {})) {
+      if (conn.from?.targetType === 'item' && conn.from.targetId === stackItemId) {
+        conn.from.targetId = replacementId
+      }
+      if (conn.to?.targetType === 'item' && conn.to.targetId === stackItemId) {
+        conn.to.targetId = replacementId
+      }
+    }
+    for (const stroke of state.strokes || []) {
+      if (stroke.anchorItemId === stackItemId) {
+        const targetId = byPage.get(stroke.anchorPageNum) || replacementId
+        stroke.anchorItemId = targetId
+        delete stroke.anchorPageNum
+      }
+    }
+  }
+  delete state.items[stackItemId]
+  return created
+}
+
+export function deleteGroupInState(state, groupId, includeDetached = false) {
+  if (!state.groups[groupId]) return
+  const removedItemIds = new Set()
+  for (const [id, item] of Object.entries(state.items)) {
+    if (item.groupId === groupId && (includeDetached || !item.detached)) {
+      removedItemIds.add(id)
+      delete state.items[id]
+    } else if (item.groupId === groupId && item.detached) {
+      item.groupId = null
+    }
+  }
+  delete state.groups[groupId]
+  cleanupOrphanedReferences(state, removedItemIds, new Set([groupId]), new Set())
+}
+
+export function deleteItemsInState(state, itemIds) {
+  const removed = new Set(itemIds)
+  for (const id of removed) {
+    delete state.items[id]
+  }
+  // Remove paper groups that have no remaining items
+  const emptyGroups = new Set()
+  for (const groupId of Object.keys(state.groups)) {
+    const hasRemaining = Object.values(state.items).some(item => item.groupId === groupId)
+    if (!hasRemaining) {
+      delete state.groups[groupId]
+      emptyGroups.add(groupId)
+    }
+  }
+  cleanupOrphanedReferences(state, removed, emptyGroups, new Set())
+}
+
+export function deleteFrameInState(state, frameId) {
+  if (!state.frames[frameId]) return
+  delete state.frames[frameId]
+  cleanupOrphanedReferences(state, new Set(), new Set(), new Set([frameId]))
+}
+
+function cleanupOrphanedReferences(state, removedItemIds, removedGroupIds, removedFrameIds) {
+  for (const [connId, conn] of Object.entries(state.connectors || {})) {
+    const invalid = [conn.from, conn.to].some(end => {
+      if (!end) return true
+      if (end.targetType === 'item') return removedItemIds.has(end.targetId) || !state.items[end.targetId]
+      if (end.targetType === 'group') return removedGroupIds.has(end.targetId) || !state.groups[end.targetId]
+      if (end.targetType === 'frame') return removedFrameIds.has(end.targetId) || !state.frames[end.targetId]
+      return false
+    })
+    if (invalid) delete state.connectors[connId]
+  }
+  state.strokes = (state.strokes || []).filter(
+    stroke => !stroke.anchorItemId || (!removedItemIds.has(stroke.anchorItemId) && Boolean(state.items[stroke.anchorItemId]))
+  )
+}
+
+export function getGroupHeaderBounds(state, groupId) {
+  const group = state.groups[groupId]
+  if (!group) return null
+  const attached = Object.values(state.items).filter(item => item.groupId === groupId && !item.detached)
+  let width = 360
+  if (attached.length > 0) {
+    let minX = Infinity
+    let maxX = -Infinity
+    for (const item of attached) {
+      if (item.x < minX) minX = item.x
+      if (item.x + item.w > maxX) maxX = item.x + item.w
+    }
+    width = Math.max(320, Math.min(720, maxX - minX))
+  }
+  return { x: group.x, y: group.y, w: width, h: GROUP_HEADER_HEIGHT }
+}
+
+export function getTargetBounds(state, targetType, targetId) {
+  if (targetType === 'item') {
+    const item = state.items[targetId]
+    return item ? { x: item.x, y: item.y, w: item.w, h: item.h } : null
+  }
+  if (targetType === 'frame') {
+    const frame = state.frames[targetId]
+    return frame ? { x: frame.x, y: frame.y, w: frame.w, h: frame.h } : null
+  }
+  if (targetType === 'group') {
+    return getGroupHeaderBounds(state, targetId)
+  }
+  return null
+}
+
+/**
+ * Move a frame and automatically move every item, group header, and unanchored
+ * world stroke whose center falls inside the frame rectangle.
+ */
+export function moveFrameWithContents(state, frameId, dx, dy) {
+  const frame = state.frames[frameId]
+  if (!frame) return { items: [], groups: [] }
+  const left = frame.x
+  const right = frame.x + frame.w
+  const top = frame.y
+  const bottom = frame.y + frame.h
+
+  const inside = (cx, cy) => cx >= left && cx <= right && cy >= top && cy <= bottom
+
+  const movedItems = []
+  const movedGroups = []
+
+  for (const item of Object.values(state.items)) {
+    const cx = item.x + item.w / 2
+    const cy = item.y + item.h / 2
+    if (inside(cx, cy)) {
+      item.x = Math.round((item.x + dx) * 10) / 10
+      item.y = Math.round((item.y + dy) * 10) / 10
+      movedItems.push(item.id)
+    }
+  }
+  for (const group of Object.values(state.groups)) {
+    const hb = getGroupHeaderBounds(state, group.id)
+    if (hb && inside(hb.x + hb.w / 2, hb.y + hb.h / 2)) {
+      group.x = Math.round((group.x + dx) * 10) / 10
+      group.y = Math.round((group.y + dy) * 10) / 10
+      movedGroups.push(group.id)
+    }
+  }
+  for (const stroke of state.strokes || []) {
+    if (stroke.anchorItemId || !Array.isArray(stroke.points) || stroke.points.length === 0) continue
+    let sx = 0
+    let sy = 0
+    for (const pt of stroke.points) {
+      sx += pt[0]
+      sy += pt[1]
+    }
+    if (inside(sx / stroke.points.length, sy / stroke.points.length)) {
+      stroke.points = stroke.points.map(pt => [pt[0] + dx, pt[1] + dy, ...(pt.length > 2 ? [pt[2]] : [])])
+    }
+  }
+
+  frame.x = Math.round((frame.x + dx) * 10) / 10
+  frame.y = Math.round((frame.y + dy) * 10) / 10
+  return { items: movedItems, groups: movedGroups }
+}
+
+export function alignItemsInState(state, itemIds, alignment) {
+  const items = itemIds.map(id => state.items[id]).filter(Boolean)
+  if (items.length < 2) return false
+  if (alignment === 'left') {
+    const minX = Math.min(...items.map(i => i.x))
+    items.forEach(i => { i.x = minX })
+  } else if (alignment === 'centerX') {
+    const avg = items.reduce((sum, i) => sum + i.x + i.w / 2, 0) / items.length
+    items.forEach(i => { i.x = Math.round(avg - i.w / 2) })
+  } else if (alignment === 'top') {
+    const minY = Math.min(...items.map(i => i.y))
+    items.forEach(i => { i.y = minY })
+  } else if (alignment === 'distributeH' && items.length >= 3) {
+    const sorted = [...items].sort((a, b) => a.x - b.x)
+    const first = sorted[0]
+    const last = sorted[sorted.length - 1]
+    const totalW = sorted.reduce((acc, i) => acc + i.w, 0)
+    const span = (last.x + last.w) - first.x
+    const gap = (span - totalW) / (sorted.length - 1)
+    let cursor = first.x
+    for (const item of sorted) {
+      item.x = Math.round(cursor)
+      cursor += item.w + gap
+    }
+  } else if (alignment === 'distributeV' && items.length >= 3) {
+    const sorted = [...items].sort((a, b) => a.y - b.y)
+    const first = sorted[0]
+    const last = sorted[sorted.length - 1]
+    const totalH = sorted.reduce((acc, i) => acc + i.h, 0)
+    const span = (last.y + last.h) - first.y
+    const gap = (span - totalH) / (sorted.length - 1)
+    let cursor = first.y
+    for (const item of sorted) {
+      item.y = Math.round(cursor)
+      cursor += item.h + gap
+    }
+  }
+  return true
+}
+
+function anchorPointForSide(bounds, side) {
+  switch (side) {
+    case 'top': return { x: bounds.x + bounds.w / 2, y: bounds.y, side: 'top' }
+    case 'bottom': return { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h, side: 'bottom' }
+    case 'left': return { x: bounds.x, y: bounds.y + bounds.h / 2, side: 'left' }
+    case 'right': return { x: bounds.x + bounds.w, y: bounds.y + bounds.h / 2, side: 'right' }
+    default: return { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2, side: 'center' }
+  }
+}
+
+export function resolveConnectorEndpoints(state, connector) {
+  const bFrom = getTargetBounds(state, connector.from?.targetType, connector.from?.targetId)
+  const bTo = getTargetBounds(state, connector.to?.targetType, connector.to?.targetId)
+  if (!bFrom || !bTo) return null
+
+  const cFrom = { x: bFrom.x + bFrom.w / 2, y: bFrom.y + bFrom.h / 2 }
+  const cTo = { x: bTo.x + bTo.w / 2, y: bTo.y + bTo.h / 2 }
+  const dx = cTo.x - cFrom.x
+  const dy = cTo.y - cFrom.y
+
+  let fromSide = connector.from?.anchor && connector.from.anchor !== 'auto' ? connector.from.anchor : null
+  let toSide = connector.to?.anchor && connector.to.anchor !== 'auto' ? connector.to.anchor : null
+
+  if (!fromSide) {
+    if (Math.abs(dx) >= Math.abs(dy)) fromSide = dx >= 0 ? 'right' : 'left'
+    else fromSide = dy >= 0 ? 'bottom' : 'top'
+  }
+  if (!toSide) {
+    if (Math.abs(dx) >= Math.abs(dy)) toSide = dx >= 0 ? 'left' : 'right'
+    else toSide = dy >= 0 ? 'top' : 'bottom'
+  }
+
+  return {
+    from: anchorPointForSide(bFrom, fromSide),
+    to: anchorPointForSide(bTo, toSide),
+  }
+}
+
+export function buildConnectorGeometry(state, connector) {
+  const ends = resolveConnectorEndpoints(state, connector)
+  if (!ends) return null
+  const { from, to } = ends
+  const style = connector.style || 'curved'
+
+  if (style === 'straight') {
+    return {
+      path: `M ${from.x} ${from.y} L ${to.x} ${to.y}`,
+      labelX: (from.x + to.x) / 2,
+      labelY: (from.y + to.y) / 2,
+      from,
+      to,
+    }
+  }
+
+  if (style === 'orthogonal') {
+    const midX = (from.x + to.x) / 2
+    const midY = (from.y + to.y) / 2
+    const horizontalFirst = from.side === 'left' || from.side === 'right'
+    const path = horizontalFirst
+      ? `M ${from.x} ${from.y} L ${midX} ${from.y} L ${midX} ${to.y} L ${to.x} ${to.y}`
+      : `M ${from.x} ${from.y} L ${from.x} ${midY} L ${to.x} ${midY} L ${to.x} ${to.y}`
+    return { path, labelX: midX, labelY: midY, from, to }
+  }
+
+  // Smooth cubic Bezier curved connector
+  const dist = Math.hypot(to.x - from.x, to.y - from.y)
+  const offset = Math.max(40, Math.min(220, dist * 0.38))
+  const controlOffset = (pt, side) => {
+    if (side === 'right') return { x: pt.x + offset, y: pt.y }
+    if (side === 'left') return { x: pt.x - offset, y: pt.y }
+    if (side === 'bottom') return { x: pt.x, y: pt.y + offset }
+    if (side === 'top') return { x: pt.x, y: pt.y - offset }
+    return { x: pt.x, y: pt.y }
+  }
+  const c1 = controlOffset(from, from.side)
+  const c2 = controlOffset(to, to.side)
+  // Midpoint of cubic Bezier at t = 0.5
+  const labelX = 0.125 * from.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * to.x
+  const labelY = 0.125 * from.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * to.y
+
+  return {
+    path: `M ${from.x} ${from.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${to.x} ${to.y}`,
+    labelX,
+    labelY,
+    from,
+    to,
+  }
+}
+
+// ── Item-Anchored Ink Helpers ──────────────────────────────────────────────
+
+const ANCHORABLE_INK_TYPES = new Set(['page', 'figure', 'stack'])
+
+export function findAnchorItemAtWorldPoint(state, wx, wy) {
+  let winner = null
+  for (const item of Object.values(state.items || {})) {
+    if (!ANCHORABLE_INK_TYPES.has(item.type)) continue
+    if (wx >= item.x && wx <= item.x + item.w && wy >= item.y && wy <= item.y + item.h) {
+      if (!winner || (item.zIndex || 0) >= (winner.zIndex || 0)) {
+        winner = item
+      }
+    }
+  }
+  return winner
+}
+
+export function worldToItemNormalized(item, wx, wy) {
+  const nx = (wx - item.x) / Math.max(1, item.w)
+  const ny = (wy - item.y) / Math.max(1, item.h)
+  return [
+    Math.round(Math.max(-0.05, Math.min(1.05, nx)) * 10000) / 10000,
+    Math.round(Math.max(-0.05, Math.min(1.05, ny)) * 10000) / 10000,
+  ]
+}
+
+export function itemNormalizedToWorld(item, nx, ny) {
+  return [item.x + nx * item.w, item.y + ny * item.h]
+}
+
+function perpDistSq(pt, a, b) {
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  if (dx === 0 && dy === 0) {
+    return (pt[0] - a[0]) ** 2 + (pt[1] - a[1]) ** 2
+  }
+  const t = Math.max(0, Math.min(1, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / (dx * dx + dy * dy)))
+  const px = a[0] + t * dx
+  const py = a[1] + t * dy
+  return (pt[0] - px) ** 2 + (pt[1] - py) ** 2
+}
+
+export function simplifyStrokePoints(points, epsilon = 1.4) {
+  if (!Array.isArray(points) || points.length <= 2) return points || []
+  const epsSq = epsilon * epsilon
+  let maxDistSq = 0
+  let maxIndex = 0
+  const last = points.length - 1
+  for (let i = 1; i < last; i++) {
+    const d = perpDistSq(points[i], points[0], points[last])
+    if (d > maxDistSq) {
+      maxDistSq = d
+      maxIndex = i
+    }
+  }
+  if (maxDistSq > epsSq) {
+    const left = simplifyStrokePoints(points.slice(0, maxIndex + 1), epsilon)
+    const right = simplifyStrokePoints(points.slice(maxIndex), epsilon)
+    return left.slice(0, -1).concat(right)
+  }
+  return [points[0], points[last]]
+}
+
+export function pointsToSmoothSvgPath(points, scaleX = 1, scaleY = 1) {
+  if (!Array.isArray(points) || points.length === 0) return ''
+  const sx = p => Math.round(p[0] * scaleX * 10) / 10
+  const sy = p => Math.round(p[1] * scaleY * 10) / 10
+  if (points.length === 1) {
+    const x = sx(points[0])
+    const y = sy(points[0])
+    return `M ${x} ${y} L ${x + 0.1} ${y + 0.1}`
+  }
+  let d = `M ${sx(points[0])} ${sy(points[0])}`
+  for (let i = 1; i < points.length - 1; i++) {
+    const x1 = sx(points[i])
+    const y1 = sy(points[i])
+    const mx = Math.round(((x1 + sx(points[i + 1])) / 2) * 10) / 10
+    const my = Math.round(((y1 + sy(points[i + 1])) / 2) * 10) / 10
+    d += ` Q ${x1} ${y1} ${mx} ${my}`
+  }
+  const end = points[points.length - 1]
+  d += ` L ${sx(end)} ${sy(end)}`
+  return d
+}
+
+export function strokeHitsPoint(state, stroke, wx, wy, radius = 14) {
+  if (!stroke || !Array.isArray(stroke.points) || stroke.points.length === 0) return false
+  let worldPts = stroke.points
+  if (stroke.anchorItemId) {
+    const item = state.items[stroke.anchorItemId]
+    if (!item) return false
+    if (item.type === 'stack' && stroke.anchorPageNum != null) {
+      const activePage = item.pages?.[item.activeIndex || 0] ?? item.pages?.[0]
+      if (activePage !== stroke.anchorPageNum) return false
+    }
+    worldPts = stroke.points.map(pt => itemNormalizedToWorld(item, pt[0], pt[1]))
+  }
+  const hitRadiusSq = (radius + (stroke.width || 3) / 2) ** 2
+  const probe = [wx, wy]
+  if (worldPts.length === 1) {
+    return (worldPts[0][0] - wx) ** 2 + (worldPts[0][1] - wy) ** 2 <= hitRadiusSq
+  }
+  for (let i = 0; i < worldPts.length - 1; i++) {
+    if (perpDistSq(probe, worldPts[i], worldPts[i + 1]) <= hitRadiusSq) return true
+  }
+  return false
+}
+
+// ── Bounds, Fit & Search ───────────────────────────────────────────────────
+
+export function computeContentBounds(state, itemIdsFilter = null) {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+
+  const expand = (x, y, w, h) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return
+    if (x < minX) minX = x
+    if (y < minY) minY = y
+    if (x + w > maxX) maxX = x + w
+    if (y + h > maxY) maxY = y + h
+  }
+
+  const filterSet = itemIdsFilter ? new Set(itemIdsFilter) : null
+  for (const item of Object.values(state.items || {})) {
+    if (filterSet && !filterSet.has(item.id)) continue
+    expand(item.x, item.y, item.w, item.h)
+  }
+  if (!filterSet) {
+    for (const group of Object.values(state.groups || {})) {
+      const hb = getGroupHeaderBounds(state, group.id)
+      if (hb) expand(hb.x, hb.y, hb.w, hb.h)
+    }
+    for (const frame of Object.values(state.frames || {})) {
+      expand(frame.x, frame.y, frame.w, frame.h)
+    }
+    for (const stroke of state.strokes || []) {
+      if (stroke.anchorItemId || !Array.isArray(stroke.points)) continue
+      for (const pt of stroke.points) expand(pt[0], pt[1], 1, 1)
+    }
+  }
+
+  if (!Number.isFinite(minX)) return null
+  return { x: minX, y: minY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) }
+}
+
+export function computeFitViewport(bounds, containerW, containerH, padding = 72) {
+  if (!bounds || containerW <= 0 || containerH <= 0) {
+    return { x: containerW / 2, y: containerH / 2, zoom: 1 }
+  }
+  const availW = Math.max(100, containerW - padding * 2)
+  const availH = Math.max(100, containerH - padding * 2)
+  const zoom = clampZoom(Math.min(1.15, availW / bounds.w, availH / bounds.h))
+  const cx = bounds.x + bounds.w / 2
+  const cy = bounds.y + bounds.h / 2
+  return {
+    x: containerW / 2 - cx * zoom,
+    y: containerH / 2 - cy * zoom,
+    zoom,
+  }
+}
+
+export function searchBoard(state, rawQuery) {
+  const q = String(rawQuery || '').trim().toLowerCase()
+  if (!q) return []
+  const matches = []
+
+  for (const group of Object.values(state.groups || {})) {
+    const hay = `${group.title || ''} ${group.filename || ''}`.toLowerCase()
+    if (hay.includes(q)) {
+      const bounds = getGroupHeaderBounds(state, group.id)
+      matches.push({ kind: 'group', id: group.id, label: group.title || group.filename, bounds })
+    }
+  }
+  for (const item of Object.values(state.items || {})) {
+    let hay = ''
+    let label = ''
+    if (item.type === 'sticky' || item.type === 'text') {
+      hay = item.text || ''
+      label = hay.slice(0, 60)
+    } else if (item.type === 'markdown') {
+      hay = `${item.title || ''} ${item.content || ''} ${(item.tags || []).join(' ')}`
+      label = item.title || (item.content || '').slice(0, 60)
+    } else if (item.type === 'figure') {
+      hay = `${item.label || ''} ${item.caption || ''}`
+      label = item.label || item.caption || 'Figure'
+    } else if (item.type === 'shape') {
+      hay = item.label || ''
+      label = hay
+    } else if (item.type === 'page') {
+      hay = `p.${item.pageNum} page ${item.pageNum}`
+      const grp = item.groupId ? state.groups[item.groupId] : null
+      label = `${grp?.title || 'Paper'} · p.${item.pageNum}`
+    }
+    if (hay.toLowerCase().includes(q)) {
+      matches.push({
+        kind: 'item',
+        itemType: item.type,
+        id: item.id,
+        label,
+        bounds: { x: item.x, y: item.y, w: item.w, h: item.h },
+      })
+    }
+  }
+  for (const frame of Object.values(state.frames || {})) {
+    if ((frame.title || '').toLowerCase().includes(q)) {
+      matches.push({
+        kind: 'frame',
+        id: frame.id,
+        label: frame.title,
+        bounds: { x: frame.x, y: frame.y, w: frame.w, h: frame.h },
+      })
+    }
+  }
+  for (const conn of Object.values(state.connectors || {})) {
+    if ((conn.label || '').toLowerCase().includes(q)) {
+      const geom = buildConnectorGeometry(state, conn)
+      matches.push({
+        kind: 'connector',
+        id: conn.id,
+        label: conn.label,
+        bounds: geom ? { x: geom.labelX - 100, y: geom.labelY - 50, w: 200, h: 100 } : null,
+      })
+    }
+  }
+  return matches
+}
+
+// ── Undo / Redo History ────────────────────────────────────────────────────
+
+export function createHistoryManager(limit = 60) {
+  let stack = []
+  let index = -1
+
+  return {
+    reset(initialState) {
+      stack = [cloneBoardState(initialState)]
+      index = 0
+    },
+    push(nextState) {
+      if (index < stack.length - 1) {
+        stack = stack.slice(0, index + 1)
+      }
+      stack.push(cloneBoardState(nextState))
+      if (stack.length > limit) {
+        stack.shift()
+      } else {
+        index += 1
+      }
+    },
+    undo() {
+      if (index <= 0) return null
+      index -= 1
+      return cloneBoardState(stack[index])
+    },
+    redo() {
+      if (index >= stack.length - 1) return null
+      index += 1
+      return cloneBoardState(stack[index])
+    },
+    canUndo: () => index > 0,
+    canRedo: () => index >= 0 && index < stack.length - 1,
+    size: () => stack.length,
+  }
+}
+
+/**
+ * Collect unique docIds currently placed on the whiteboard (across groups and items).
+ */
+export function getPlacedDocIds(state) {
+  const ids = new Set()
+  for (const group of Object.values(state.groups || {})) {
+    if (group.docId) ids.add(group.docId)
+  }
+  for (const item of Object.values(state.items || {})) {
+    if (item.docId) ids.add(item.docId)
+  }
+  return ids
+}
