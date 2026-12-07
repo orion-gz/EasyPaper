@@ -404,6 +404,168 @@ async def test_stream_with_override_dispatches_api_and_ollama_without_mutating_d
 
 
 @pytest.mark.asyncio
+async def test_cli_effort_clamping_per_provider_and_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "LIBRARY_DIR", str(tmp_path / "library"))
+    monkeypatch.setattr("services.lab.settings", lambda: {"enabled": False})
+    monkeypatch.setattr("services.lab.selection", lambda: None)
+
+    claude_efforts = []
+    codex_efforts = []
+    agy_efforts = []
+
+    async def fake_claude_code(prompt, model=None, session_id=None, is_chat=False, usage_label=None, effort_override=None):
+        claude_efforts.append((model, effort_override))
+        yield "ok"
+
+    async def fake_codex(prompt, model=None, session_id=None, is_chat=False, usage_label=None, effort_override=None, image_path=None):
+        codex_efforts.append((model, effort_override))
+        yield "ok"
+
+    async def fake_agy(prompt, model=None, session_id=None, is_chat=False, usage_label=None, effort_override=None):
+        agy_efforts.append((model, effort_override))
+        yield "ok"
+
+    monkeypatch.setattr(llm_client, "stream_claude_code", fake_claude_code)
+    monkeypatch.setattr(llm_client, "stream_codex", fake_codex)
+    monkeypatch.setattr(llm_client, "stream_antigravity", fake_agy)
+
+    # claude_code: clamps ultra -> max, preserves xhigh/max
+    for eff in ("ultra", "max", "xhigh"):
+        [t async for t in llm_client.stream_with_override("S", [{"role": "user", "content": "u"}], provider="claude_code", model="sonnet|low", effort=eff)]
+    assert claude_efforts == [("sonnet|low", "max"), ("sonnet|low", "max"), ("sonnet|low", "xhigh")]
+
+    # codex: GPT-6 allows ultra/max/xhigh except gpt-6-luna clamps ultra -> max; non-GPT-6 clamps max/ultra -> high
+    for mdl, eff in [
+        ("gpt-6.2-astra|low", "ultra"),
+        ("gpt-6.2-astra|low", "max"),
+        ("gpt-6-luna|low", "ultra"),
+        ("gpt-6-luna|low", "xhigh"),
+        ("gpt-5.6-terra", "ultra"),
+        ("gpt-5.6-terra", "max"),
+        ("gpt-5.6-terra", "high"),
+    ]:
+        [t async for t in llm_client.stream_with_override("S", [{"role": "user", "content": "u"}], provider="codex", model=mdl, effort=eff)]
+    assert codex_efforts == [
+        ("gpt-6.2-astra|low", "ultra"),
+        ("gpt-6.2-astra|low", "max"),
+        ("gpt-6-luna|low", "max"),
+        ("gpt-6-luna|low", "xhigh"),
+        ("gpt-5.6-terra", "high"),
+        ("gpt-5.6-terra", "high"),
+        ("gpt-5.6-terra", "high"),
+    ]
+
+    # antigravity: non-embedded clamps max/ultra -> high; embedded drops effort
+    for mdl, eff in [
+        ("gemini-4-neon", "ultra"),
+        ("gemini-4-neon", "max"),
+        ("gemini-4-neon", "xhigh"),
+        ("gemini-4-neon-medium", "high"),
+    ]:
+        [t async for t in llm_client.stream_with_override("S", [{"role": "user", "content": "u"}], provider="antigravity", model=mdl, effort=eff)]
+    assert agy_efforts == [
+        ("gemini-4-neon", "high"),
+        ("gemini-4-neon", "high"),
+        ("gemini-4-neon", "xhigh"),
+        ("gemini-4-neon-medium", None),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_standalone_explicit_openai_bypasses_local_vllm_and_lab_scoped(monkeypatch):
+    captured = []
+
+    def handler(request):
+        captured.append({
+            "url": str(request.url),
+            "auth": request.headers.get("authorization"),
+            "body": json.loads(request.content),
+        })
+        return httpx.Response(200, content=b'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n')
+
+    real_client = httpx.AsyncClient
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(llm_client.httpx, "AsyncClient", lambda **kw: real_client(transport=transport, **kw))
+    monkeypatch.setattr(llm_client, "get_openai_api_key", lambda: "openai-direct-key")
+    monkeypatch.setattr("services.lab.settings", lambda: {"enabled": False})
+    monkeypatch.setattr(
+        "services.lab.selection",
+        lambda: {
+            "id": "nonexistent-vllm",
+            "provider": "vllm",
+            "model": "Qwen/Qwen3-32B",
+            "url": "http://vllm.local:8000/v1",
+            "api_key": "vllm-secret",
+        },
+    )
+
+    tokens = [
+        tok
+        async for tok in llm_client.stream_with_override(
+            "SYS",
+            [{"role": "user", "content": "hi"}],
+            provider="openai",
+            model="gpt-6.2-astra",
+            effort="high",
+        )
+    ]
+    assert "".join(tokens) == "ok"
+    assert len(captured) == 1
+    assert captured[0]["url"] == "https://api.openai.com/v1/chat/completions"
+    assert captured[0]["auth"] == "Bearer openai-direct-key"
+    assert captured[0]["body"]["model"] == "gpt-6.2-astra"
+    assert captured[0]["body"]["reasoning_effort"] == "high"
+    assert "temperature" not in captured[0]["body"]
+    assert "cache_salt" not in captured[0]["body"]
+
+
+@pytest.mark.asyncio
+async def test_standalone_normalizes_provider_case_and_resolves_or_rejects_missing_model(monkeypatch):
+    monkeypatch.setattr("services.lab.settings", lambda: {"enabled": False})
+    monkeypatch.setattr("services.lab.selection", lambda: None)
+
+    seen = []
+
+    async def fake_openai(messages, model, temperature=0.5, effort_override=None, bypass_local_vllm=False):
+        seen.append(("openai", model, bypass_local_vllm))
+        yield "ok"
+
+    async def fake_claude_code(prompt, model=None, session_id=None, is_chat=False, usage_label=None, effort_override=None):
+        seen.append(("claude_code", model))
+        yield "cli"
+
+    monkeypatch.setattr(llm_client, "stream_openai", fake_openai)
+    monkeypatch.setattr(llm_client, "stream_claude_code", fake_claude_code)
+
+    # Case normalization
+    assert [t async for t in llm_client.stream_with_override("S", [{"role": "user", "content": "u"}], provider="  OpenAI ", model="gpt-6.2-astra")] == ["ok"]
+    assert seen[-1] == ("openai", "gpt-6.2-astra", True)
+
+    # Resolves missing model from matching analysis/chat/trans config when available
+    monkeypatch.setattr(config, "ANALYSIS_PROVIDER", "openai")
+    monkeypatch.setattr(config, "ANALYSIS_MODEL", "gpt-6.2-sol")
+    assert [t async for t in llm_client.stream_with_override("S", [{"role": "user", "content": "u"}], provider="OpenAI", model=None)] == ["ok"]
+    assert seen[-1] == ("openai", "gpt-6.2-sol", True)
+
+    # Does NOT steal vllm model from lab.selection() and raises ValueError when no matching standalone model exists
+    monkeypatch.setattr(config, "ANALYSIS_PROVIDER", "")
+    monkeypatch.setattr(config, "ANALYSIS_MODEL", "")
+    monkeypatch.setattr(config, "CHAT_PROVIDER", "ollama")
+    monkeypatch.setattr(config, "CHAT_MODEL", "qwen3.5:9b")
+    monkeypatch.setattr(config, "TRANS_PROVIDER", "ollama")
+    monkeypatch.setattr(config, "TRANS_MODEL", "qwen3.5:9b")
+    monkeypatch.setattr("services.lab.selection", lambda: {"provider": "vllm", "model": "Qwen/Qwen3-32B", "url": "http://vllm:8000/v1"})
+
+    for prov in ("openai", "gemini", "claude"):
+        with pytest.raises(ValueError, match="model is required"):
+            [t async for t in llm_client.stream_with_override("S", [{"role": "user", "content": "u"}], provider=prov, model=None)]
+
+    # CLI providers still allow model=None
+    assert [t async for t in llm_client.stream_with_override("S", [{"role": "user", "content": "u"}], provider="  Claude_Code ", model=None)] == ["cli"]
+    assert seen[-1] == ("claude_code", None)
+
+
+@pytest.mark.asyncio
 async def test_cli_isolation_and_antigravity_embedded_effort(tmp_path, monkeypatch):
     library_dir = tmp_path / "library"
     library_dir.mkdir()

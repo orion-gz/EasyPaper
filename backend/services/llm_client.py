@@ -4,6 +4,7 @@ from services.lab_tasks import scoped as lab_scoped
 import asyncio
 import functools
 import httpx
+import inspect
 import json
 import logging
 import re
@@ -636,13 +637,22 @@ async def _stream_ollama_chat(
     payload: dict,
     *,
     timeout_msg: str = "답변 생성 시간이 초과되었습니다.",
+    bypass_lab_transport: bool = False,
 ) -> AsyncGenerator[str, None]:
     """Stream tokens from Ollama /api/chat with standardized error handling."""
+    from services import lab
+    import config as _cfg
+
+    selected = None if bypass_lab_transport else lab.selection()
+    use_lab_ollama = bool(selected and selected.get("provider") == "ollama")
+    ollama_host = _cfg.OLLAMA_HOST if bypass_lab_transport else get_ollama_host()
+    client_ctx = connection_client(timeout=360.0) if use_lab_ollama else httpx.AsyncClient(timeout=360.0)
+
     try:
-        async with connection_client(timeout=360.0) as client:
+        async with client_ctx as client:
             async with client.stream(
                 "POST",
-                f"{get_ollama_host()}/api/chat",
+                f"{ollama_host}/api/chat",
                 json=constrain_payload(payload),
             ) as response:
                 if response.status_code != 200:
@@ -672,7 +682,7 @@ async def _stream_ollama_chat(
                         continue
 
     except httpx.ConnectError:
-        raise RuntimeError(f"Ollama 서버에 연결할 수 없습니다. ({get_ollama_host()})")
+        raise RuntimeError(f"Ollama 서버에 연결할 수 없습니다. ({ollama_host})")
     except httpx.TimeoutException:
         raise RuntimeError(timeout_msg)
     except httpx.HTTPStatusError as e:
@@ -692,17 +702,49 @@ def _antigravity_supports_effort(model: Optional[str]) -> bool:
     return not bool(_ANTIGRAVITY_EMBEDDED_EFFORT_RE.search(stripped))
 
 
-@lab_scoped
-async def stream_openai(
+def _map_cli_effort(provider: str, model: Optional[str], effort: Optional[str]) -> Optional[str]:
+    """Clamp normalized effort to each CLI provider and model family's supported tiers."""
+    norm = normalize_effort(effort)
+    if not norm:
+        return None
+    model_base = (model or "").strip().split("|", 1)[0].strip().lower()
+    if provider == "claude_code":
+        return "max" if norm == "ultra" else norm
+    if provider == "codex":
+        is_gpt6 = model_base.startswith(("gpt-6-", "gpt-6.")) or model_base == "gpt-6"
+        if not is_gpt6:
+            return "high" if norm in ("max", "ultra") else norm
+        if model_base.startswith("gpt-6-luna"):
+            return "max" if norm == "ultra" else norm
+        return norm
+    if provider == "antigravity":
+        if not _antigravity_supports_effort(model):
+            return None
+        return "high" if norm in ("max", "ultra") else norm
+    return norm
+
+
+def _accepts_kwarg(fn: Any, kwarg_name: str) -> bool:
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    return kwarg_name in sig.parameters or any(
+        param.kind == inspect.Parameter.VAR_KEYWORD for param in sig.parameters.values()
+    )
+
+
+async def _stream_openai_impl(
     messages: list,
     model: str,
     temperature: float = 0.5,
     effort_override: Optional[str] = None,
+    bypass_local_vllm: bool = False,
 ) -> AsyncGenerator[str, None]:
     from services import lab
     from services.lab_context import identity
-    selected = lab.selection()
-    local_vllm = selected and selected['provider'] == 'vllm'
+    selected = None if bypass_local_vllm else lab.selection()
+    local_vllm = bool(selected and selected['provider'] == 'vllm')
     api_key = selected.get('api_key') if local_vllm else get_openai_api_key()
     endpoint = selected['url'].rstrip('/') + '/chat/completions' if local_vllm else 'https://api.openai.com/v1/chat/completions'
     if local_vllm and not api_key:
@@ -738,8 +780,9 @@ async def stream_openai(
         else:
             payload['cache_salt'] = lab.cache_salt(identity.get(), *document_scope)
 
+    client_ctx = connection_client(timeout=360.0) if local_vllm else httpx.AsyncClient(timeout=360.0)
     try:
-        async with connection_client(timeout=360.0) as client:
+        async with client_ctx as client:
             async with client.stream(
                 "POST",
                 endpoint,
@@ -770,6 +813,49 @@ async def stream_openai(
         _raise_provider_transport_error("OpenAI", exc)
 
 
+@lab_scoped
+async def _stream_openai_scoped(
+    messages: list,
+    model: str,
+    temperature: float = 0.5,
+    effort_override: Optional[str] = None,
+) -> AsyncGenerator[str, None]:
+    async for token in _stream_openai_impl(
+        messages,
+        model,
+        temperature=temperature,
+        effort_override=effort_override,
+        bypass_local_vllm=False,
+    ):
+        yield token
+
+
+async def stream_openai(
+    messages: list,
+    model: str,
+    temperature: float = 0.5,
+    effort_override: Optional[str] = None,
+    bypass_local_vllm: bool = False,
+) -> AsyncGenerator[str, None]:
+    if bypass_local_vllm:
+        async for token in _stream_openai_impl(
+            messages,
+            model,
+            temperature=temperature,
+            effort_override=effort_override,
+            bypass_local_vllm=True,
+        ):
+            yield token
+        return
+    async for token in _stream_openai_scoped(
+        messages,
+        model,
+        temperature=temperature,
+        effort_override=effort_override,
+    ):
+        yield token
+
+
 async def stream_gemini(
     messages: list,
     model: str,
@@ -797,7 +883,7 @@ async def stream_gemini(
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent"
     
     try:
-        async with connection_client(timeout=360.0) as client:
+        async with httpx.AsyncClient(timeout=360.0) as client:
             async with client.stream(
                 "POST",
                 url,
@@ -897,7 +983,7 @@ async def stream_claude(
     )
         
     try:
-        async with connection_client(timeout=360.0) as client:
+        async with httpx.AsyncClient(timeout=360.0) as client:
             async with client.stream(
                 "POST",
                 "https://api.anthropic.com/v1/messages",
@@ -1675,7 +1761,9 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
     # 우선한다(예: primer 생성은 사용자가 설정한 채팅 모델/effort와 무관하게
     # 항상 낮은 effort로 빠르게 생성하고 싶을 때 사용).
     if effort_override:
-        effort_level = effort_override
+        effort_level = _map_cli_effort("claude_code", model_name, effort_override) or effort_override
+    elif effort_level:
+        effort_level = _map_cli_effort("claude_code", model_name, effort_level) or effort_level
 
     if model_name:
         base_cmd.extend(["--model", model_name])
@@ -1908,7 +1996,9 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
 
     # 호출부가 명시적으로 요청한 effort는 모델 문자열에 파이프로 박아둔 값보다 우선한다.
     if effort_override:
-        effort_level = effort_override
+        effort_level = _map_cli_effort("codex", model_name, effort_override) or effort_override
+    elif effort_level:
+        effort_level = _map_cli_effort("codex", model_name, effort_level) or effort_level
 
     def build_cmd(resume_id):
         cmd = [codex_path, "exec"]
@@ -2336,8 +2426,11 @@ async def stream_antigravity(
             init_cmd = [agy_path, "--dangerously-skip-permissions", "--sandbox"]
             if model and model.strip() and model.strip().lower() != "custom":
                 init_cmd.extend(["--model", model.strip()])
-            if effort_override and _antigravity_supports_effort(model):
-                init_cmd.extend(["--effort", effort_override])
+            agy_effort = _map_cli_effort("antigravity", model, effort_override) or (
+                effort_override if (effort_override and _antigravity_supports_effort(model)) else None
+            )
+            if agy_effort:
+                init_cmd.extend(["--effort", agy_effort])
             init_cmd.extend(["--log-file", temp_log_path])
             init_prompt = (
                 "You are a direct-output assistant. Output ONLY 'OK'.\n\n"
@@ -2393,8 +2486,11 @@ async def stream_antigravity(
     cmd = [agy_path, "--dangerously-skip-permissions", "--sandbox"]
     if model and model.strip() and model.strip().lower() != "custom":
         cmd.extend(["--model", model.strip()])
-    if effort_override and _antigravity_supports_effort(model):
-        cmd.extend(["--effort", effort_override])
+    agy_effort = _map_cli_effort("antigravity", model, effort_override) or (
+        effort_override if (effort_override and _antigravity_supports_effort(model)) else None
+    )
+    if agy_effort:
+        cmd.extend(["--effort", agy_effort])
     if target_conv_id:
         cmd.extend(["--conversation", target_conv_id])
 
@@ -2513,8 +2609,36 @@ def _format_cli_override_prompt(
     return "\n".join(parts)
 
 
-@lab_scoped
-async def stream_with_override(
+_CLI_PROVIDERS = frozenset({"antigravity", "claude_code", "codex"})
+
+
+def _resolve_configured_model_for_provider(
+    target_provider: str,
+    *,
+    allow_lab_selection: bool,
+) -> Optional[str]:
+    from services import lab
+    import config as _cfg
+
+    candidates = []
+    if allow_lab_selection or not lab.selection():
+        if not (_cfg.ANALYSIS_PROVIDER and not _cfg.ANALYSIS_MODEL and _cfg.CHAT_PROVIDER != _cfg.ANALYSIS_PROVIDER):
+            candidates.append((get_analysis_provider(), get_analysis_model()))
+        candidates.append((get_chat_provider(), get_chat_model()))
+        candidates.append((get_trans_provider(), get_trans_model()))
+    else:
+        candidates = [
+            (_cfg.ANALYSIS_PROVIDER, _cfg.ANALYSIS_MODEL),
+            (_cfg.CHAT_PROVIDER, _cfg.CHAT_MODEL),
+            (_cfg.TRANS_PROVIDER, _cfg.TRANS_MODEL),
+        ]
+    for prov, mod in candidates:
+        if (prov or "").strip().lower() == target_provider and (mod or "").strip():
+            return mod.strip()
+    return None
+
+
+async def _dispatch_stream_with_override(
     system_prompt: str,
     history_messages: list,
     *,
@@ -2526,30 +2650,39 @@ async def stream_with_override(
     is_chat: bool = False,
     usage_label: str = "paper2code",
     always_include_turn_context: bool = False,
+    use_lab_selection: bool = False,
+    bypass_local_vllm: bool = False,
 ) -> AsyncGenerator[str, None]:
-    """Stream completion using explicit provider/model/effort overrides while respecting Lab Mode."""
     from services import lab
 
-    if lab.settings()["enabled"]:
+    explicit_model = (model or "").strip() or None
+    if use_lab_selection:
         selected = lab.selection()
         if selected:
-            raw_provider = selected["provider"]
+            raw_provider = (selected.get("provider") or "").strip().lower()
             active_provider = "openai" if raw_provider == "vllm" else raw_provider
-            active_model = selected["model"]
+            active_model = (selected.get("model") or "").strip() or None
         else:
-            active_provider = get_chat_provider()
-            active_model = get_chat_model()
+            active_provider = (get_chat_provider() or "").strip().lower()
+            active_model = (get_chat_model() or "").strip() or None
         active_effort = None
     else:
-        active_provider = (provider or "").strip()
-        active_model = (model or "").strip() or None
+        active_provider = (provider or "").strip().lower()
+        active_model = explicit_model
         if not active_provider:
-            active_provider = get_chat_provider()
+            active_provider = (get_chat_provider() or "").strip().lower()
             if not active_model:
-                active_model = get_chat_model()
-        elif not active_model and active_provider == get_chat_provider():
-            active_model = get_chat_model()
+                active_model = (get_chat_model() or "").strip() or None
         active_effort = normalize_effort(effort)
+
+    if active_provider not in _CLI_PROVIDERS:
+        if not active_model:
+            active_model = _resolve_configured_model_for_provider(
+                active_provider,
+                allow_lab_selection=use_lab_selection or not bool((provider or "").strip()),
+            )
+        if not active_model:
+            raise ValueError(f"model is required for provider '{active_provider}'")
 
     cli_streamers = {
         "antigravity": stream_antigravity,
@@ -2566,11 +2699,7 @@ async def stream_with_override(
             include_prior_recap=first_cli_turn,
             is_chat=is_chat,
         )
-        cli_effort = (
-            active_effort
-            if active_provider != "antigravity" or _antigravity_supports_effort(active_model)
-            else None
-        )
+        cli_effort = _map_cli_effort(active_provider, active_model, active_effort)
         streamer = cli_streamers[active_provider](
             cli_prompt,
             model=active_model,
@@ -2587,8 +2716,19 @@ async def stream_with_override(
         return
 
     messages = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + list(history_messages or [])
+    if active_provider == "openai":
+        openai_kwargs: dict[str, Any] = {
+            "model": active_model,
+            "temperature": temperature,
+            "effort_override": active_effort,
+        }
+        if bypass_local_vllm and _accepts_kwarg(stream_openai, "bypass_local_vllm"):
+            openai_kwargs["bypass_local_vllm"] = True
+        async for token in stream_openai(messages, **openai_kwargs):
+            yield token
+        return
+
     api_streamers = {
-        "openai": stream_openai,
         "gemini": stream_gemini,
         "claude": stream_claude,
     }
@@ -2610,9 +2750,95 @@ async def stream_with_override(
         num_predict=4096,
         effort_override=active_effort,
     )
-    async for token in _stream_ollama_chat(
-        payload,
-        timeout_msg="답변 생성 시간이 초과되었습니다.",
+    ollama_kwargs: dict[str, Any] = {
+        "timeout_msg": "답변 생성 시간이 초과되었습니다.",
+    }
+    if not use_lab_selection and bool((provider or "").strip()) and _accepts_kwarg(_stream_ollama_chat, "bypass_lab_transport"):
+        ollama_kwargs["bypass_lab_transport"] = True
+    async for token in _stream_ollama_chat(payload, **ollama_kwargs):
+        yield token
+
+
+@lab_scoped
+async def _stream_with_override_scoped(
+    system_prompt: str,
+    history_messages: list,
+    *,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    effort: Optional[str] = None,
+    temperature: float = 0.4,
+    session_id: Optional[str] = None,
+    is_chat: bool = False,
+    usage_label: str = "paper2code",
+    always_include_turn_context: bool = False,
+    use_lab_selection: bool = True,
+) -> AsyncGenerator[str, None]:
+    async for token in _dispatch_stream_with_override(
+        system_prompt,
+        history_messages,
+        provider=provider,
+        model=model,
+        effort=effort,
+        temperature=temperature,
+        session_id=session_id,
+        is_chat=is_chat,
+        usage_label=usage_label,
+        always_include_turn_context=always_include_turn_context,
+        use_lab_selection=use_lab_selection,
+        bypass_local_vllm=False,
+    ):
+        yield token
+
+
+async def stream_with_override(
+    system_prompt: str,
+    history_messages: list,
+    *,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    effort: Optional[str] = None,
+    temperature: float = 0.4,
+    session_id: Optional[str] = None,
+    is_chat: bool = False,
+    usage_label: str = "paper2code",
+    always_include_turn_context: bool = False,
+) -> AsyncGenerator[str, None]:
+    """Stream completion using explicit provider/model/effort overrides while respecting Lab Mode."""
+    from services import lab
+
+    lab_enabled = bool(lab.settings()["enabled"])
+    explicit_provider = (provider or "").strip().lower()
+    if lab_enabled or not explicit_provider:
+        async for token in _stream_with_override_scoped(
+            system_prompt,
+            history_messages,
+            provider=explicit_provider or None,
+            model=model,
+            effort=effort,
+            temperature=temperature,
+            session_id=session_id,
+            is_chat=is_chat,
+            usage_label=usage_label,
+            always_include_turn_context=always_include_turn_context,
+            use_lab_selection=lab_enabled,
+        ):
+            yield token
+        return
+
+    async for token in _dispatch_stream_with_override(
+        system_prompt,
+        history_messages,
+        provider=explicit_provider,
+        model=model,
+        effort=effort,
+        temperature=temperature,
+        session_id=session_id,
+        is_chat=is_chat,
+        usage_label=usage_label,
+        always_include_turn_context=always_include_turn_context,
+        use_lab_selection=False,
+        bypass_local_vllm=(explicit_provider == "openai"),
     ):
         yield token
 
