@@ -6949,7 +6949,6 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
         if (!containerEl) return null
         whiteboardAiPicker = new ProviderModelPicker(containerEl, {
           compact: true,
-          defaultEffortOpen: true,
           onChange: (provider, model) => changeProviderAndModel('whiteboard', provider, model),
         })
         const { provider, model } = settingWhiteboardPicker.getValue()
