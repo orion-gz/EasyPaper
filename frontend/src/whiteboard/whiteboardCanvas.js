@@ -15,7 +15,10 @@ import {
   clampZoom,
   computeContentBounds,
   computeFitViewport,
+  computeSnapGuides,
   createId,
+  createMatrixItem,
+  createSnippetItem,
   findAnchorItemAtWorldPoint,
   getGroupHeaderBounds,
   moveFrameWithContents,
@@ -30,7 +33,7 @@ import {
   worldToItemNormalized,
   zoomAtScreenPoint,
 } from './whiteboardModel.js'
-import { enqueuePdfPageRender, pickLodPixelWidth } from './whiteboardPdfPool.js'
+import { enqueuePdfPageRender, pickLodPixelWidth, renderPdfSnippetToCanvas } from './whiteboardPdfPool.js'
 import { renderWhiteboardMarkdownHtml } from './whiteboardMarkdownModal.js'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -100,6 +103,11 @@ export function createWhiteboardCanvas({
   onSaveViewBookmark,
   onDeleteViewBookmark,
   onJumpToRef,
+  onOpenQuickLook,
+  onStartCropTool,
+  onContextMenu,
+  onDropImageFiles,
+  getAvailablePapers,
 }) {
   const stage = document.createElement('div')
   stage.className = 'wb-stage'
@@ -121,12 +129,17 @@ export function createWhiteboardCanvas({
         <path class="wb-connector-draft hidden" fill="none"></path>
       </svg>
       <div class="wb-items-layer"></div>
+      <svg class="wb-snap-guides-svg" aria-hidden="true"></svg>
       <svg class="wb-ink-svg" aria-hidden="true">
         <g class="wb-ink-strokes-group"></g>
         <path class="wb-ink-draft hidden" fill="none" stroke-linecap="round" stroke-linejoin="round"></path>
       </svg>
+      <svg class="wb-laser-svg" aria-hidden="true">
+        <g class="wb-laser-group"></g>
+      </svg>
     </div>
     <div class="wb-marquee hidden"></div>
+    <div class="wb-crop-box hidden"></div>
     <div class="wb-drop-ghost hidden"></div>
     <div class="wb-empty-canvas-hint hidden">
       <div class="wb-empty-canvas-card">
@@ -173,9 +186,12 @@ export function createWhiteboardCanvas({
   const connectorsGroup = stage.querySelector('.wb-connectors-group')
   const connectorDraftPath = stage.querySelector('.wb-connector-draft')
   const itemsLayer = stage.querySelector('.wb-items-layer')
+  const snapGuidesSvg = stage.querySelector('.wb-snap-guides-svg')
   const inkStrokesGroup = stage.querySelector('.wb-ink-strokes-group')
   const inkDraftPath = stage.querySelector('.wb-ink-draft')
+  const laserGroup = stage.querySelector('.wb-laser-group')
   const marqueeEl = stage.querySelector('.wb-marquee')
+  const cropBoxEl = stage.querySelector('.wb-crop-box')
   const dropGhostEl = stage.querySelector('.wb-drop-ghost')
   const emptyHintEl = stage.querySelector('.wb-empty-canvas-hint')
   const minimapWrap = stage.querySelector('#wb-minimap-wrap')
@@ -202,6 +218,106 @@ export function createWhiteboardCanvas({
   let activeDrag = null
   let highlightedTargetId = null
   let highlightTimer = null
+  let cameraAnimFrame = null
+  let laserTrail = [] // { x, y, t }
+  let laserFrame = null
+  let lastAltKey = false
+
+  function cancelCameraAnimation() {
+    if (cameraAnimFrame !== null) {
+      cancelAnimationFrame(cameraAnimFrame)
+      cameraAnimFrame = null
+    }
+  }
+
+  function renderSnapGuides(guides = []) {
+    if (!guides || guides.length === 0) {
+      snapGuidesSvg.replaceChildren()
+      return
+    }
+    const frag = document.createDocumentFragment()
+    for (const g of guides) {
+      const line = document.createElementNS(SVG_NS, 'line')
+      line.setAttribute('class', 'wb-snap-guide-line')
+      if (g.axis === 'x') {
+        line.setAttribute('x1', String(g.pos))
+        line.setAttribute('x2', String(g.pos))
+        line.setAttribute('y1', String(g.start))
+        line.setAttribute('y2', String(g.end))
+      } else {
+        line.setAttribute('x1', String(g.start))
+        line.setAttribute('x2', String(g.end))
+        line.setAttribute('y1', String(g.pos))
+        line.setAttribute('y2', String(g.pos))
+      }
+      frag.appendChild(line)
+    }
+    snapGuidesSvg.replaceChildren(frag)
+  }
+
+  function pumpLaserAnimation() {
+    const now = performance.now()
+    const maxAge = 850
+    laserTrail = laserTrail.filter(pt => now - pt.t < maxAge)
+    laserGroup.replaceChildren()
+
+    if (laserTrail.length === 0) {
+      laserFrame = null
+      return
+    }
+    const vp = getViewport()
+    const invZoom = 1 / Math.max(0.25, vp.zoom)
+
+    for (let i = 1; i < laserTrail.length; i++) {
+      const prev = laserTrail[i - 1]
+      const cur = laserTrail[i]
+      if (cur.breakStart) continue
+      const age = (now - cur.t) / maxAge
+      const alpha = Math.max(0, 1 - age)
+      const seg = document.createElementNS(SVG_NS, 'line')
+      seg.setAttribute('x1', String(prev.x))
+      seg.setAttribute('y1', String(prev.y))
+      seg.setAttribute('x2', String(cur.x))
+      seg.setAttribute('y2', String(cur.y))
+      seg.setAttribute('stroke', '#ef4444')
+      seg.setAttribute('stroke-width', String((2.5 + alpha * 5.5) * invZoom))
+      seg.setAttribute('stroke-opacity', String((alpha * 0.88).toFixed(3)))
+      seg.setAttribute('stroke-linecap', 'round')
+      seg.setAttribute('class', 'wb-laser-segment')
+      laserGroup.appendChild(seg)
+    }
+
+    const tip = laserTrail[laserTrail.length - 1]
+    const tipAlpha = Math.max(0, 1 - (now - tip.t) / maxAge)
+    if (tipAlpha > 0.05) {
+      const glow = document.createElementNS(SVG_NS, 'circle')
+      glow.setAttribute('cx', String(tip.x))
+      glow.setAttribute('cy', String(tip.y))
+      glow.setAttribute('r', String(11 * invZoom))
+      glow.setAttribute('fill', '#ef4444')
+      glow.setAttribute('fill-opacity', String((tipAlpha * 0.32).toFixed(3)))
+      laserGroup.appendChild(glow)
+
+      const dot = document.createElementNS(SVG_NS, 'circle')
+      dot.setAttribute('cx', String(tip.x))
+      dot.setAttribute('cy', String(tip.y))
+      dot.setAttribute('r', String(4.5 * invZoom))
+      dot.setAttribute('fill', '#ffffff')
+      dot.setAttribute('stroke', '#ef4444')
+      dot.setAttribute('stroke-width', String(2.5 * invZoom))
+      dot.setAttribute('opacity', String(tipAlpha.toFixed(3)))
+      laserGroup.appendChild(dot)
+    }
+
+    laserFrame = requestAnimationFrame(pumpLaserAnimation)
+  }
+
+  function pushLaserPoint(wx, wy, breakStart = false) {
+    laserTrail.push({ x: wx, y: wy, t: performance.now(), breakStart })
+    if (laserFrame === null) {
+      laserFrame = requestAnimationFrame(pumpLaserAnimation)
+    }
+  }
 
   // Track rendered page canvases to avoid redundant PDF.js work
   // key: `${itemId}:${pageNum}` -> { lodWidth, abortController }
@@ -368,6 +484,41 @@ export function createWhiteboardCanvas({
     const visibleKeys = new Set()
 
     for (const item of Object.values(state.items || {})) {
+      if (item.type === 'snippet') {
+        const cr = item.cropRect || { nx: 0, ny: 0, nw: 1, nh: 1 }
+        const key = `snp:${item.id}:${item.pageNum}:${cr.nx}:${cr.ny}:${cr.nw}:${cr.nh}`
+        const inView = isRectInViewport(item.x, item.y, item.w, item.h)
+        if (!inView) {
+          const existing = renderedPageMap.get(key)
+          if (existing?.abortController) {
+            existing.abortController.abort()
+            renderedPageMap.delete(key)
+          }
+          continue
+        }
+        visibleKeys.add(key)
+        const cardEl = itemsLayer.querySelector(`[data-item-id="${CSS.escape(item.id)}"]`)
+        const canvasEl = cardEl?.querySelector('canvas.wb-snippet-canvas')
+        if (!canvasEl) continue
+        const existing = renderedPageMap.get(key)
+        if (existing && existing.canvas === canvasEl && (existing.done || existing.pending)) continue
+        if (existing?.abortController) existing.abortController.abort()
+        const ac = new AbortController()
+        const record = { lodWidth: 1400, canvas: canvasEl, abortController: ac, pending: true, done: false }
+        renderedPageMap.set(key, record)
+        renderPdfSnippetToCanvas({
+          docId: item.docId,
+          pageNum: item.pageNum,
+          cropRect: cr,
+          canvas: canvasEl,
+          signal: ac.signal,
+        }).then(ok => {
+          record.pending = false
+          record.done = Boolean(ok)
+          if (ok && cardEl.isConnected) cardEl.classList.add('has-rendered-pdf')
+        })
+        continue
+      }
       if (item.type !== 'page' && item.type !== 'stack') continue
       const activePageNum = item.type === 'stack'
         ? (item.pages?.[item.activeIndex || 0] ?? item.pages?.[0])
@@ -504,20 +655,28 @@ export function createWhiteboardCanvas({
       el.style.minWidth = `${Math.min(460, hb.w)}px`
       el.style.height = `${GROUP_HEADER_HEIGHT}px`
       const currentN = group.layoutMode === 'stack' ? (group.stackSize || 5) : (group.gridColumns || 5)
+      const hasFilter = Array.isArray(group.visiblePages) && group.visiblePages.length > 0 && group.visiblePages.length < (group.totalPages || 1)
+      const pagesPillText = group.collapsed
+        ? `${t('whiteboard:group.coverShort')} · ${group.totalPages || 1}p`
+        : hasFilter
+          ? `${group.visiblePages.length}/${group.totalPages || 1}p`
+          : `${group.totalPages || 1}p`
       el.innerHTML = `
         <div class="wb-group-title-area">
           <span class="wb-group-dot"></span>
           <span class="wb-group-title" title="${escapeHtml(group.title)}">${escapeHtml(group.title)}</span>
-          <span class="wb-group-pages-pill">${group.totalPages || 1}p</span>
+          <span class="wb-group-pages-pill">${escapeHtml(pagesPillText)}</span>
         </div>
         <div class="wb-group-actions">
           <div class="wb-group-layout-pills" role="group">
-            <button type="button" class="wb-group-mini-btn${group.layoutMode === 'horizontal' ? ' active' : ''}" data-group-layout="horizontal" title="${escapeHtml(t('whiteboard:layout.horizontal'))}">${icon('columns', 12)}</button>
-            <button type="button" class="wb-group-mini-btn${group.layoutMode === 'vertical' ? ' active' : ''}" data-group-layout="vertical" title="${escapeHtml(t('whiteboard:layout.vertical'))}">${icon('rows', 12)}</button>
-            <button type="button" class="wb-group-mini-btn${group.layoutMode === 'grid' ? ' active' : ''}" data-group-layout="grid" title="${escapeHtml(t('whiteboard:layout.grid'))}">${icon('grid', 12)}</button>
-            <button type="button" class="wb-group-mini-btn${group.layoutMode === 'stack' ? ' active' : ''}" data-group-layout="stack" title="${escapeHtml(t('whiteboard:layout.stack'))}">${icon('layers', 12)}</button>
+            <button type="button" class="wb-group-mini-btn${group.layoutMode === 'horizontal' && !group.collapsed ? ' active' : ''}" data-group-layout="horizontal" title="${escapeHtml(t('whiteboard:layout.horizontal'))}">${icon('columns', 12)}</button>
+            <button type="button" class="wb-group-mini-btn${group.layoutMode === 'vertical' && !group.collapsed ? ' active' : ''}" data-group-layout="vertical" title="${escapeHtml(t('whiteboard:layout.vertical'))}">${icon('rows', 12)}</button>
+            <button type="button" class="wb-group-mini-btn${group.layoutMode === 'grid' && !group.collapsed ? ' active' : ''}" data-group-layout="grid" title="${escapeHtml(t('whiteboard:layout.grid'))}">${icon('grid', 12)}</button>
+            <button type="button" class="wb-group-mini-btn${group.layoutMode === 'stack' && !group.collapsed ? ' active' : ''}" data-group-layout="stack" title="${escapeHtml(t('whiteboard:layout.stack'))}">${icon('layers', 12)}</button>
             <input type="number" class="wb-group-n-input" min="2" max="20" value="${currentN}" title="${escapeHtml(t('whiteboard:drawer.pagesPerGroup'))}" aria-label="${escapeHtml(t('whiteboard:drawer.pagesPerGroup'))}" />
           </div>
+          <button type="button" class="wb-group-mini-btn${hasFilter ? ' active' : ''}" data-group-action="filter" title="${escapeHtml(t('whiteboard:group.filterPages'))}">${icon('filter', 12)}</button>
+          <button type="button" class="wb-group-mini-btn${group.collapsed ? ' active' : ''}" data-group-action="collapse" title="${escapeHtml(group.collapsed ? t('whiteboard:group.expandCover') : t('whiteboard:group.collapseCover'))}">${icon(group.collapsed ? 'maximize2' : 'minimize2', 12)}</button>
           <button type="button" class="wb-group-mini-btn" data-group-action="figures" title="${escapeHtml(t('whiteboard:group.importFigures'))}">${icon('image', 12)}</button>
           <button type="button" class="wb-group-mini-btn" data-group-action="memos" title="${escapeHtml(t('whiteboard:group.importMemos'))}">${icon('stickyNote', 12)}</button>
           <button type="button" class="wb-group-mini-btn" data-group-action="open" title="${escapeHtml(t('whiteboard:group.openViewer'))}">${icon('externalLink', 12)}</button>
@@ -582,6 +741,7 @@ export function createWhiteboardCanvas({
     const classes = ['wb-item', `wb-item-${item.type}`]
     if (selection.itemIds.has(item.id)) classes.push('is-selected')
     if (item.detached) classes.push('is-detached')
+    if (item.locked) classes.push('is-locked')
     if (highlightedTargetId === item.id) classes.push('is-search-flash')
     if (item.color) classes.push(`wb-tint-${item.color}`)
     el.className = classes.join(' ')
@@ -602,6 +762,8 @@ export function createWhiteboardCanvas({
           <span class="wb-page-num-badge">p.${item.pageNum}</span>
           ${item.detached ? `<span class="wb-page-detached-chip" title="${escapeHtml(grpTitle)}">${escapeHtml(grpTitle.slice(0, 22))}</span>` : ''}
           <div class="wb-page-mini-actions">
+            <button type="button" class="wb-mini-icon-btn" data-page-action="quicklook" title="${escapeHtml(t('whiteboard:quicklook.open'))}">${icon('eye', 12)}</button>
+            <button type="button" class="wb-mini-icon-btn" data-page-action="crop" title="${escapeHtml(t('whiteboard:tools.crop'))}">${icon('crop', 12)}</button>
             <button type="button" class="wb-mini-icon-btn${item.showTranslation ? ' active' : ''}" data-page-action="translation" title="${escapeHtml(t('whiteboard:page.toggleTranslation'))}">${icon('languages', 12)}</button>
             <button type="button" class="wb-mini-icon-btn" data-page-action="open" title="${escapeHtml(t('whiteboard:page.openInViewer'))}">${icon('externalLink', 12)}</button>
             ${item.groupId ? `<button type="button" class="wb-mini-icon-btn${item.detached ? ' active' : ''}" data-page-action="detach" title="${escapeHtml(item.detached ? t('whiteboard:page.reattach') : t('whiteboard:page.detach'))}">${icon(item.detached ? 'link2' : 'unlink', 12)}</button>` : ''}
@@ -629,6 +791,8 @@ export function createWhiteboardCanvas({
           e.stopPropagation()
           const action = btn.dataset.pageAction
           if (action === 'open') onOpenDocumentPage?.(item.docId, item.pageNum)
+          else if (action === 'quicklook') onOpenQuickLook?.(item.docId, item.pageNum)
+          else if (action === 'crop') onStartCropTool?.()
           else if (action === 'translation') {
             item.showTranslation = !item.showTranslation
             btn.classList.toggle('active', item.showTranslation)
@@ -660,6 +824,8 @@ export function createWhiteboardCanvas({
           <div class="wb-page-topbar" data-drag-kind="item" data-item-id="${escapeHtml(item.id)}">
             <span class="wb-page-num-badge">${escapeHtml(rangeText)}</span>
             <div class="wb-page-mini-actions">
+              <button type="button" class="wb-mini-icon-btn" data-stack-action="quicklook" title="${escapeHtml(t('whiteboard:quicklook.open'))}">${icon('eye', 12)}</button>
+              <button type="button" class="wb-mini-icon-btn" data-stack-action="crop" title="${escapeHtml(t('whiteboard:tools.crop'))}">${icon('crop', 12)}</button>
               <button type="button" class="wb-mini-icon-btn${item.showTranslation ? ' active' : ''}" data-stack-action="translation" title="${escapeHtml(t('whiteboard:page.toggleTranslation'))}">${icon('languages', 12)}</button>
               <button type="button" class="wb-mini-icon-btn" data-stack-action="pop" title="${escapeHtml(t('whiteboard:stack.popOut'))}">${icon('externalLink', 12)}</button>
               <button type="button" class="wb-mini-icon-btn" data-stack-action="expand" title="${escapeHtml(t('whiteboard:stack.expandAll'))}">${icon('expand', 12)}</button>
@@ -705,7 +871,11 @@ export function createWhiteboardCanvas({
         btn.addEventListener('click', e => {
           e.stopPropagation()
           const act = btn.dataset.stackAction
-          if (act === 'translation') {
+          if (act === 'quicklook') {
+            onOpenQuickLook?.(item.docId, currentPage)
+          } else if (act === 'crop') {
+            onStartCropTool?.()
+          } else if (act === 'translation') {
             item.showTranslation = !item.showTranslation
             btn.classList.toggle('active', item.showTranslation)
             const canvasEl = el.querySelector('.wb-page-canvas')
@@ -832,6 +1002,191 @@ export function createWhiteboardCanvas({
         e.stopPropagation()
         onOpenDocumentPage?.(item.docId, item.pageNum || 1)
       })
+    } else if (item.type === 'snippet') {
+      el.innerHTML = `
+        <div class="wb-figure-header" data-drag-kind="item" data-item-id="${escapeHtml(item.id)}">
+          <span class="wb-snippet-icon">${icon('crop', 12)}</span>
+          <input type="text" class="wb-snippet-label-input" value="${escapeHtml(item.label || `Snippet · p.${item.pageNum || 1}`)}" />
+          <div class="wb-page-mini-actions">
+            <button type="button" class="wb-mini-icon-btn" data-snp-action="quicklook" title="${escapeHtml(t('whiteboard:quicklook.open'))}">${icon('eye', 12)}</button>
+            <button type="button" class="wb-mini-icon-btn" data-snp-action="open" title="${escapeHtml(t('whiteboard:page.openInViewer'))}">${icon('externalLink', 12)}</button>
+          </div>
+        </div>
+        <div class="wb-snippet-body">
+          <canvas class="wb-snippet-canvas"></canvas>
+          <div class="wb-page-placeholder">p.${item.pageNum || 1}</div>
+        </div>
+        <input type="text" class="wb-snippet-caption-input" value="${escapeHtml(item.caption || '')}" placeholder="${escapeHtml(t('whiteboard:snippet.captionPlaceholder'))}" />
+        ${renderAnchoredStrokesSvg(item, state)}
+        ${renderPortsHtml('item', item.id)}
+        <div class="wb-resize-handle" data-resize-kind="item" data-item-id="${escapeHtml(item.id)}"></div>
+      `
+      const lblIn = el.querySelector('.wb-snippet-label-input')
+      lblIn.addEventListener('pointerdown', e => e.stopPropagation())
+      lblIn.addEventListener('input', () => { item.label = lblIn.value; onMutate?.({ recordHistory: false }) })
+      lblIn.addEventListener('blur', () => onMutate?.({ recordHistory: true }))
+
+      const capIn = el.querySelector('.wb-snippet-caption-input')
+      capIn.addEventListener('pointerdown', e => e.stopPropagation())
+      capIn.addEventListener('input', () => { item.caption = capIn.value; onMutate?.({ recordHistory: false }) })
+      capIn.addEventListener('blur', () => onMutate?.({ recordHistory: true }))
+
+      el.querySelectorAll('[data-snp-action]').forEach(btn => {
+        btn.addEventListener('pointerdown', e => e.stopPropagation())
+        btn.addEventListener('click', e => {
+          e.stopPropagation()
+          if (btn.dataset.snpAction === 'quicklook') onOpenQuickLook?.(item.docId, item.pageNum || 1)
+          else onOpenDocumentPage?.(item.docId, item.pageNum || 1)
+        })
+      })
+    } else if (item.type === 'image') {
+      el.innerHTML = `
+        <div class="wb-figure-header" data-drag-kind="item" data-item-id="${escapeHtml(item.id)}">
+          <span class="wb-snippet-icon">${icon('image', 12)}</span>
+          <input type="text" class="wb-snippet-label-input" value="${escapeHtml(item.title || t('whiteboard:image.defaultTitle'))}" />
+        </div>
+        <div class="wb-figure-body">
+          <img class="wb-image-el" src="${escapeHtml(item.imageDataUrl || '')}" alt="${escapeHtml(item.title || 'Image')}" draggable="false" />
+        </div>
+        ${renderAnchoredStrokesSvg(item, state)}
+        ${renderPortsHtml('item', item.id)}
+        <div class="wb-resize-handle" data-resize-kind="item" data-item-id="${escapeHtml(item.id)}"></div>
+      `
+      const titleIn = el.querySelector('.wb-snippet-label-input')
+      titleIn.addEventListener('pointerdown', e => e.stopPropagation())
+      titleIn.addEventListener('input', () => { item.title = titleIn.value; onMutate?.({ recordHistory: false }) })
+      titleIn.addEventListener('blur', () => onMutate?.({ recordHistory: true }))
+    } else if (item.type === 'matrix') {
+      const cols = Array.isArray(item.columns) && item.columns.length > 0 ? item.columns : ['Paper', 'Method', 'Dataset', 'Metric']
+      const rows = Array.isArray(item.rows) ? item.rows : []
+      const paperChoices = getAvailablePapers?.() || []
+      el.innerHTML = `
+        <div class="wb-matrix-header" data-drag-kind="item" data-item-id="${escapeHtml(item.id)}">
+          <span class="wb-md-card-icon">${icon('table2', 13)}</span>
+          <input type="text" class="wb-md-card-title" value="${escapeHtml(item.title || t('whiteboard:matrix.defaultTitle'))}" placeholder="${escapeHtml(t('whiteboard:matrix.titlePlaceholder'))}" />
+          <div class="wb-matrix-header-actions">
+            <button type="button" class="wb-matrix-pill-btn" data-mtx-action="add-row" title="${escapeHtml(t('whiteboard:matrix.addRow'))}">${icon('plus', 11)}<span>${escapeHtml(t('whiteboard:matrix.rowShort'))}</span></button>
+            <button type="button" class="wb-matrix-pill-btn" data-mtx-action="add-col" title="${escapeHtml(t('whiteboard:matrix.addCol'))}">${icon('plus', 11)}<span>${escapeHtml(t('whiteboard:matrix.colShort'))}</span></button>
+          </div>
+        </div>
+        <div class="wb-matrix-body">
+          <table class="wb-matrix-table">
+            <thead>
+              <tr>
+                ${cols.map((col, ci) => `
+                  <th>
+                    <div class="wb-matrix-th-inner">
+                      <input type="text" class="wb-matrix-col-input" data-col-idx="${ci}" value="${escapeHtml(col)}" />
+                      ${cols.length > 1 ? `<button type="button" class="wb-matrix-del-btn" data-del-col="${ci}" title="${escapeHtml(t('whiteboard:matrix.removeCol'))}">×</button>` : ''}
+                    </div>
+                  </th>
+                `).join('')}
+                <th class="wb-matrix-row-ctrl-th"></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map((row, ri) => `
+                <tr>
+                  ${cols.map((_, ci) => `
+                    <td>
+                      <div class="wb-matrix-cell-wrap">
+                        <textarea class="wb-matrix-cell-input" data-row-idx="${ri}" data-col-idx="${ci}" rows="2" placeholder="...">${escapeHtml(row?.[ci] ?? '')}</textarea>
+                        ${ci === 0 && paperChoices.length > 0 ? `
+                          <select class="wb-matrix-paper-pick" data-pick-row="${ri}" title="${escapeHtml(t('whiteboard:matrix.pickPaper'))}" aria-label="${escapeHtml(t('whiteboard:matrix.pickPaper'))}">
+                            <option value="">+</option>
+                            ${paperChoices.map(p => `<option value="${escapeHtml(p.title)}">${escapeHtml(p.title.slice(0, 42))}</option>`).join('')}
+                          </select>
+                        ` : ''}
+                      </div>
+                    </td>
+                  `).join('')}
+                  <td class="wb-matrix-row-ctrl-td">
+                    ${rows.length > 1 ? `<button type="button" class="wb-matrix-del-btn" data-del-row="${ri}" title="${escapeHtml(t('whiteboard:matrix.removeRow'))}">×</button>` : ''}
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        ${renderPortsHtml('item', item.id)}
+        <div class="wb-resize-handle" data-resize-kind="item" data-item-id="${escapeHtml(item.id)}"></div>
+      `
+      const titleInput = el.querySelector('.wb-md-card-title')
+      titleInput.addEventListener('pointerdown', e => e.stopPropagation())
+      titleInput.addEventListener('input', () => { item.title = titleInput.value; onMutate?.({ recordHistory: false }) })
+      titleInput.addEventListener('blur', () => onMutate?.({ recordHistory: true }))
+
+      el.querySelectorAll('.wb-matrix-col-input').forEach(inp => {
+        inp.addEventListener('pointerdown', e => e.stopPropagation())
+        inp.addEventListener('input', () => {
+          item.columns[Number(inp.dataset.colIdx)] = inp.value
+          onMutate?.({ recordHistory: false })
+        })
+        inp.addEventListener('blur', () => onMutate?.({ recordHistory: true }))
+      })
+      el.querySelectorAll('.wb-matrix-cell-input').forEach(ta => {
+        ta.addEventListener('pointerdown', e => e.stopPropagation())
+        ta.addEventListener('input', () => {
+          const ri = Number(ta.dataset.rowIdx)
+          const ci = Number(ta.dataset.colIdx)
+          if (!Array.isArray(item.rows[ri])) item.rows[ri] = cols.map(() => '')
+          item.rows[ri][ci] = ta.value
+          onMutate?.({ recordHistory: false })
+        })
+        ta.addEventListener('blur', () => onMutate?.({ recordHistory: true }))
+      })
+      el.querySelectorAll('.wb-matrix-paper-pick').forEach(sel => {
+        sel.addEventListener('pointerdown', e => e.stopPropagation())
+        sel.addEventListener('change', () => {
+          const val = sel.value
+          if (!val) return
+          const ri = Number(sel.dataset.pickRow)
+          if (!Array.isArray(item.rows[ri])) item.rows[ri] = cols.map(() => '')
+          item.rows[ri][0] = val
+          sel.value = ''
+          renderItems()
+          onMutate?.({ recordHistory: true })
+        })
+      })
+      el.querySelectorAll('[data-mtx-action]').forEach(btn => {
+        btn.addEventListener('pointerdown', e => e.stopPropagation())
+        btn.addEventListener('click', e => {
+          e.stopPropagation()
+          if (btn.dataset.mtxAction === 'add-row') {
+            item.rows.push(item.columns.map(() => ''))
+            item.h = Math.max(item.h, 90 + item.rows.length * 52)
+          } else if (btn.dataset.mtxAction === 'add-col') {
+            item.columns.push(`${t('whiteboard:matrix.colShort')} ${item.columns.length + 1}`)
+            item.rows.forEach(r => r.push(''))
+            item.w = Math.min(1100, Math.max(item.w, item.columns.length * 136))
+          }
+          renderItems()
+          onMutate?.({ recordHistory: true })
+        })
+      })
+      el.querySelectorAll('[data-del-col]').forEach(btn => {
+        btn.addEventListener('pointerdown', e => e.stopPropagation())
+        btn.addEventListener('click', e => {
+          e.stopPropagation()
+          const ci = Number(btn.dataset.delCol)
+          if (item.columns.length <= 1) return
+          item.columns.splice(ci, 1)
+          item.rows.forEach(r => r.splice(ci, 1))
+          renderItems()
+          onMutate?.({ recordHistory: true })
+        })
+      })
+      el.querySelectorAll('[data-del-row]').forEach(btn => {
+        btn.addEventListener('pointerdown', e => e.stopPropagation())
+        btn.addEventListener('click', e => {
+          e.stopPropagation()
+          const ri = Number(btn.dataset.delRow)
+          if (item.rows.length <= 1) return
+          item.rows.splice(ri, 1)
+          renderItems()
+          onMutate?.({ recordHistory: true })
+        })
+      })
     } else if (item.type === 'text') {
       el.innerHTML = `
         <div class="wb-text-handle" data-drag-kind="item" data-item-id="${escapeHtml(item.id)}"></div>
@@ -847,11 +1202,57 @@ export function createWhiteboardCanvas({
       })
       ta.addEventListener('blur', () => onMutate?.({ recordHistory: true }))
     } else if (item.type === 'shape') {
-      const shapeClass = item.shape === 'ellipse' ? 'wb-shape-ellipse' : 'wb-shape-rect'
+      const strokeC = escapeHtml(item.strokeColor || 'var(--control-accent)')
+      const fillC = escapeHtml(item.fillColor || 'color-mix(in srgb, var(--control-accent) 10%, transparent)')
+      const sw = Number(item.strokeWidth) || 2
+      const kind = item.shape || 'rect'
+      let bodyHtml = ''
+      if (kind === 'diamond') {
+        bodyHtml = `
+          <div class="wb-shape-body wb-shape-svg-wrap">
+            <svg class="wb-shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <polygon points="50,3 97,50 50,97 3,50" fill="${fillC}" stroke="${strokeC}" stroke-width="${sw}" vector-effect="non-scaling-stroke"></polygon>
+            </svg>
+            <input type="text" class="wb-shape-label-input" value="${escapeHtml(item.label || '')}" placeholder="${escapeHtml(t('whiteboard:shape.labelPlaceholder'))}" />
+          </div>
+        `
+      } else if (kind === 'callout') {
+        bodyHtml = `
+          <div class="wb-shape-body wb-shape-svg-wrap wb-shape-callout-wrap">
+            <svg class="wb-shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M 8,4 H 92 Q 96,4 96,10 V 72 Q 96,78 92,78 H 38 L 16,96 L 22,78 H 8 Q 4,78 4,72 V 10 Q 4,4 8,4 Z" fill="${fillC}" stroke="${strokeC}" stroke-width="${sw}" vector-effect="non-scaling-stroke"></path>
+            </svg>
+            <input type="text" class="wb-shape-label-input" value="${escapeHtml(item.label || '')}" placeholder="${escapeHtml(t('whiteboard:shape.labelPlaceholder'))}" />
+          </div>
+        `
+      } else if (kind === 'arrow') {
+        bodyHtml = `
+          <div class="wb-shape-body wb-shape-svg-wrap wb-shape-arrow-wrap">
+            <svg class="wb-shape-svg" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
+              <line x1="2" y1="20" x2="88" y2="20" stroke="${strokeC}" stroke-width="${Math.max(2.5, sw)}" vector-effect="non-scaling-stroke"></line>
+              <polygon points="98,20 84,11 84,29" fill="${strokeC}"></polygon>
+            </svg>
+            <input type="text" class="wb-shape-label-input wb-shape-arrow-label" value="${escapeHtml(item.label || '')}" placeholder="${escapeHtml(t('whiteboard:shape.labelPlaceholder'))}" />
+          </div>
+        `
+      } else if (kind === 'divider') {
+        bodyHtml = `
+          <div class="wb-shape-body wb-shape-divider-wrap">
+            <span class="wb-shape-divider-line" style="border-color:${strokeC}"></span>
+            <input type="text" class="wb-shape-label-input wb-shape-divider-label" value="${escapeHtml(item.label || '')}" placeholder="${escapeHtml(t('whiteboard:shape.dividerPlaceholder'))}" />
+            <span class="wb-shape-divider-line" style="border-color:${strokeC}"></span>
+          </div>
+        `
+      } else {
+        const shapeClass = kind === 'ellipse' ? 'wb-shape-ellipse' : 'wb-shape-rect'
+        bodyHtml = `
+          <div class="wb-shape-body ${shapeClass}" style="border-color:${strokeC};background:${fillC};border-width:${sw}px;">
+            <input type="text" class="wb-shape-label-input" value="${escapeHtml(item.label || '')}" placeholder="${escapeHtml(t('whiteboard:shape.labelPlaceholder'))}" />
+          </div>
+        `
+      }
       el.innerHTML = `
-        <div class="wb-shape-body ${shapeClass}" style="border-color:${escapeHtml(item.strokeColor || 'var(--control-accent)')};background:${escapeHtml(item.fillColor || 'color-mix(in srgb, var(--control-accent) 10%, transparent)')};border-width:${Number(item.strokeWidth) || 2}px;">
-          <input type="text" class="wb-shape-label-input" value="${escapeHtml(item.label || '')}" placeholder="${escapeHtml(t('whiteboard:shape.labelPlaceholder'))}" />
-        </div>
+        ${bodyHtml}
         ${renderPortsHtml('item', item.id)}
         <div class="wb-resize-handle" data-resize-kind="item" data-item-id="${escapeHtml(item.id)}"></div>
       `
@@ -862,6 +1263,14 @@ export function createWhiteboardCanvas({
         onMutate?.({ recordHistory: false })
       })
       labelInput.addEventListener('blur', () => onMutate?.({ recordHistory: true }))
+    }
+
+    if (item.locked) {
+      const lockBadge = document.createElement('span')
+      lockBadge.className = 'wb-lock-badge'
+      lockBadge.title = t('whiteboard:selection.locked')
+      lockBadge.innerHTML = icon('lock', 11)
+      el.appendChild(lockBadge)
     }
 
     return el
@@ -1174,9 +1583,50 @@ export function createWhiteboardCanvas({
 
   // ── Zoom & Saved Views Bar ────────────────────────────────────────────────
 
-  function fitToBounds(bounds) {
+  function animateToViewport(targetVp, durationMs = 360) {
+    cancelCameraAnimation()
+    const startVp = { ...getViewport() }
+    const endVp = {
+      x: Number(targetVp.x) || 0,
+      y: Number(targetVp.y) || 0,
+      zoom: clampZoom(targetVp.zoom),
+    }
+    if (durationMs <= 0) {
+      setViewport(endVp)
+      applyViewportTransform()
+      schedulePdfVisibilityCheck(50)
+      onViewportChanged?.()
+      return
+    }
+    const startTime = performance.now()
+    const tick = now => {
+      const rawT = Math.min(1, (now - startTime) / durationMs)
+      const ease = 1 - Math.pow(1 - rawT, 3)
+      setViewport({
+        x: startVp.x + (endVp.x - startVp.x) * ease,
+        y: startVp.y + (endVp.y - startVp.y) * ease,
+        zoom: startVp.zoom + (endVp.zoom - startVp.zoom) * ease,
+      })
+      applyViewportTransform()
+      if (rawT < 1) {
+        cameraAnimFrame = requestAnimationFrame(tick)
+      } else {
+        cameraAnimFrame = null
+        schedulePdfVisibilityCheck(60)
+        onViewportChanged?.()
+      }
+    }
+    cameraAnimFrame = requestAnimationFrame(tick)
+  }
+
+  function fitToBounds(bounds, { smooth = false } = {}) {
     const metrics = getStageMetrics()
     const next = computeFitViewport(bounds, metrics.localWidth, metrics.localHeight, 72)
+    if (smooth) {
+      animateToViewport(next, 380)
+      return
+    }
+    cancelCameraAnimation()
     setViewport(next)
     applyViewportTransform()
     schedulePdfVisibilityCheck(50)
@@ -1194,9 +1644,9 @@ export function createWhiteboardCanvas({
     fitToBounds(bounds)
   }
 
-  function focusBounds(bounds, flashId = null) {
+  function focusBounds(bounds, flashId = null, { smooth = true } = {}) {
     if (!bounds) return
-    fitToBounds(bounds)
+    fitToBounds(bounds, { smooth })
     if (flashId) {
       highlightedTargetId = flashId
       if (highlightTimer) clearTimeout(highlightTimer)
@@ -1208,25 +1658,19 @@ export function createWhiteboardCanvas({
     }
   }
 
-  stage.querySelector('.wb-zoom-in-btn').addEventListener('click', () => {
+  function zoomByFactor(factor) {
+    cancelCameraAnimation()
     const metrics = getStageMetrics()
     const vp = getViewport()
-    const next = zoomAtScreenPoint(vp, metrics.rect.left + metrics.rect.width / 2, metrics.rect.top + metrics.rect.height / 2, metrics.rect, vp.zoom * 1.25, metrics.scaleX, metrics.scaleY)
+    const next = zoomAtScreenPoint(vp, metrics.rect.left + metrics.rect.width / 2, metrics.rect.top + metrics.rect.height / 2, metrics.rect, vp.zoom * factor, metrics.scaleX, metrics.scaleY)
     setViewport({ x: next.x, y: next.y, zoom: next.zoom })
     applyViewportTransform()
     schedulePdfVisibilityCheck()
     onViewportChanged?.()
-  })
-  stage.querySelector('.wb-zoom-out-btn').addEventListener('click', () => {
-    const metrics = getStageMetrics()
-    const vp = getViewport()
-    const next = zoomAtScreenPoint(vp, metrics.rect.left + metrics.rect.width / 2, metrics.rect.top + metrics.rect.height / 2, metrics.rect, vp.zoom / 1.25, metrics.scaleX, metrics.scaleY)
-    setViewport({ x: next.x, y: next.y, zoom: next.zoom })
-    applyViewportTransform()
-    schedulePdfVisibilityCheck()
-    onViewportChanged?.()
-  })
-  zoomPctBtn.addEventListener('click', () => {
+  }
+
+  function resetZoom() {
+    cancelCameraAnimation()
     const metrics = getStageMetrics()
     const vp = getViewport()
     const next = zoomAtScreenPoint(vp, metrics.rect.left + metrics.rect.width / 2, metrics.rect.top + metrics.rect.height / 2, metrics.rect, 1.0, metrics.scaleX, metrics.scaleY)
@@ -1234,7 +1678,11 @@ export function createWhiteboardCanvas({
     applyViewportTransform()
     schedulePdfVisibilityCheck()
     onViewportChanged?.()
-  })
+  }
+
+  stage.querySelector('.wb-zoom-in-btn').addEventListener('click', () => zoomByFactor(1.25))
+  stage.querySelector('.wb-zoom-out-btn').addEventListener('click', () => zoomByFactor(1 / 1.25))
+  zoomPctBtn.addEventListener('click', resetZoom)
   stage.querySelector('.wb-zoom-fit-btn').addEventListener('click', fitAll)
 
   function renderViewsPopover() {
@@ -1263,10 +1711,7 @@ export function createWhiteboardCanvas({
       btn.addEventListener('click', () => {
         const view = views.find(v => v.id === btn.dataset.viewId)
         if (!view) return
-        setViewport({ x: view.x, y: view.y, zoom: clampZoom(view.zoom) })
-        applyViewportTransform()
-        schedulePdfVisibilityCheck(60)
-        onViewportChanged?.()
+        animateToViewport({ x: view.x, y: view.y, zoom: clampZoom(view.zoom) }, 380)
         viewsPopover.classList.add('hidden')
       })
     })
@@ -1335,6 +1780,7 @@ export function createWhiteboardCanvas({
     if (!event.ctrlKey && !event.metaKey && canConsumeScroll(event.target, event.deltaY, event.deltaX)) {
       return
     }
+    cancelCameraAnimation()
     event.preventDefault()
     const metrics = getStageMetrics()
     const vp = getViewport()
@@ -1357,13 +1803,20 @@ export function createWhiteboardCanvas({
   // ── Drag & Drop from Left Paper Drawer ────────────────────────────────────
 
   stage.addEventListener('dragover', event => {
-    if (!event.dataTransfer?.types?.includes('application/x-easypaper-wb-doc')) return
+    const types = event.dataTransfer?.types || []
+    const isPaperDrag = types.includes('application/x-easypaper-wb-doc')
+    const isFileDrag = !isPaperDrag && types.includes('Files')
+    if (!isPaperDrag && !isFileDrag) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'copy'
     const localPt = clientToLocal(event.clientX, event.clientY)
     dropGhostEl.classList.remove('hidden')
     dropGhostEl.style.left = `${localPt.x + 12}px`
     dropGhostEl.style.top = `${localPt.y + 12}px`
+    if (isFileDrag) {
+      dropGhostEl.textContent = t('whiteboard:canvas.dropImageHere')
+      return
+    }
     const preset = getDropPreset?.()
     const modeLabel = preset ? ({
       horizontal: t('whiteboard:layout.horizontalShort'),
@@ -1384,18 +1837,26 @@ export function createWhiteboardCanvas({
   stage.addEventListener('drop', event => {
     dropGhostEl.classList.add('hidden')
     const raw = event.dataTransfer?.getData('application/x-easypaper-wb-doc')
-    if (!raw) return
-    event.preventDefault()
-    try {
-      const parsed = JSON.parse(raw)
+    if (raw) {
+      event.preventDefault()
+      try {
+        const parsed = JSON.parse(raw)
+        const worldPt = clientToWorld(event.clientX, event.clientY)
+        onDropPaper?.(parsed.docId, {
+          originX: worldPt.x,
+          originY: worldPt.y,
+          layoutMode: parsed.layoutMode,
+          countN: parsed.countN,
+        })
+      } catch {}
+      return
+    }
+    const files = [...(event.dataTransfer?.files || [])].filter(f => f.type?.startsWith('image/'))
+    if (files.length > 0) {
+      event.preventDefault()
       const worldPt = clientToWorld(event.clientX, event.clientY)
-      onDropPaper?.(parsed.docId, {
-        originX: worldPt.x,
-        originY: worldPt.y,
-        layoutMode: parsed.layoutMode,
-        countN: parsed.countN,
-      })
-    } catch {}
+      onDropImageFiles?.(files, worldPt)
+    }
   })
 
   // ── Pointer Interactions (Pan, Move, Resize, Draw, Erase, Connect, Marquee) ──
@@ -1445,15 +1906,40 @@ export function createWhiteboardCanvas({
     }
 
     if (activeDrag.kind === 'item') {
-      const dx = worldPt.x - activeDrag.lastWorldX
-      const dy = worldPt.y - activeDrag.lastWorldY
-      activeDrag.lastWorldX = worldPt.x
-      activeDrag.lastWorldY = worldPt.y
-      if (dx === 0 && dy === 0) return
+      const totalDx = worldPt.x - activeDrag.startWorldX
+      const totalDy = worldPt.y - activeDrag.startWorldY
+      if (Math.abs(totalDx) < 0.5 && Math.abs(totalDy) < 0.5 && !activeDrag.moved) return
       activeDrag.moved = true
+
+      let snapDx = 0
+      let snapDy = 0
+      if (!lastAltKey && activeDrag.startBounds) {
+        const proposed = {
+          x: activeDrag.startBounds.x + totalDx,
+          y: activeDrag.startBounds.y + totalDy,
+          w: activeDrag.startBounds.w,
+          h: activeDrag.startBounds.h,
+        }
+        const snap = computeSnapGuides(state, activeDrag.itemIds, proposed, 8 / Math.max(0.35, vp.zoom))
+        snapDx = snap.dx
+        snapDy = snap.dy
+        renderSnapGuides(snap.guides)
+      } else {
+        renderSnapGuides([])
+      }
+
+      const finalDx = Math.round(totalDx + snapDx)
+      const finalDy = Math.round(totalDy + snapDy)
       for (const id of activeDrag.itemIds) {
-        moveItemInState(state, id, dx, dy)
-        if (state.items[id]) updateDomPositionForItem(state.items[id])
+        const item = state.items[id]
+        const orig = activeDrag.originPositions.get(id)
+        if (!item || !orig) continue
+        const stepX = orig.x + finalDx - item.x
+        const stepY = orig.y + finalDy - item.y
+        if (stepX !== 0 || stepY !== 0) {
+          moveItemInState(state, id, stepX, stepY)
+          updateDomPositionForItem(item)
+        }
       }
       renderConnectors()
       scheduleMinimapDraw()
@@ -1557,6 +2043,29 @@ export function createWhiteboardCanvas({
       return
     }
 
+    if (activeDrag.kind === 'laser') {
+      pushLaserPoint(worldPt.x, worldPt.y, false)
+      return
+    }
+
+    if (activeDrag.kind === 'crop') {
+      const sRect = activeDrag.surfaceRect
+      const clampedX = Math.max(sRect.left, Math.min(sRect.right, clientX))
+      const clampedY = Math.max(sRect.top, Math.min(sRect.bottom, clientY))
+      const localStart = clientToLocal(activeDrag.startClientX, activeDrag.startClientY, metrics)
+      const localCur = clientToLocal(clampedX, clampedY, metrics)
+      const x1 = Math.min(localStart.x, localCur.x)
+      const y1 = Math.min(localStart.y, localCur.y)
+      const w = Math.abs(localCur.x - localStart.x)
+      const h = Math.abs(localCur.y - localStart.y)
+      cropBoxEl.classList.remove('hidden')
+      cropBoxEl.style.left = `${x1}px`
+      cropBoxEl.style.top = `${y1}px`
+      cropBoxEl.style.width = `${w}px`
+      cropBoxEl.style.height = `${h}px`
+      return
+    }
+
     if (activeDrag.kind === 'marquee') {
       const localStart = clientToLocal(activeDrag.startClientX, activeDrag.startClientY, metrics)
       const localCur = clientToLocal(clientX, clientY, metrics)
@@ -1574,6 +2083,7 @@ export function createWhiteboardCanvas({
 
   stage.addEventListener('pointerdown', event => {
     if (event.target.closest('.wb-hud-bottom-right, .wb-suggested-pill')) return
+    cancelCameraAnimation()
     focusStageForShortcuts(event.target)
     const tool = getTool()
     const opts = getToolOptions?.() || {}
@@ -1581,6 +2091,7 @@ export function createWhiteboardCanvas({
     const metrics = getStageMetrics()
     const vp = getViewport()
     const worldPt = clientToWorld(event.clientX, event.clientY, vp, metrics)
+    lastAltKey = Boolean(event.altKey)
 
     // Middle mouse, Space+drag, or Hand tool => infinite pan
     if (event.button === 1 || spacePressed || tool === 'hand') {
@@ -1645,8 +2156,47 @@ export function createWhiteboardCanvas({
       return
     }
 
-    // Creation tools on click (sticky / markdown / text / shape / frame)
-    if (['sticky', 'markdown', 'text', 'shape', 'frame'].includes(tool)) {
+    // Laser Pointer tool (ephemeral presentation trail)
+    if (tool === 'laser') {
+      event.preventDefault()
+      stage.setPointerCapture(event.pointerId)
+      pushLaserPoint(worldPt.x, worldPt.y, true)
+      activeDrag = {
+        kind: 'laser',
+        pointerId: event.pointerId,
+        lastClientX: event.clientX,
+        lastClientY: event.clientY,
+      }
+      return
+    }
+
+    // PDF Region Crop tool (extracts an independent snippet card from a PDF page or stack)
+    if (tool === 'crop') {
+      const surfaceEl = event.target.closest('.wb-page-surface')
+      const itemEl = surfaceEl?.closest('.wb-item')
+      const item = itemEl ? state.items[itemEl.dataset.itemId] : null
+      if (surfaceEl && item && (item.type === 'page' || item.type === 'stack')) {
+        event.preventDefault()
+        stage.setPointerCapture(event.pointerId)
+        const surfaceRect = surfaceEl.getBoundingClientRect()
+        const clampedX = Math.max(surfaceRect.left, Math.min(surfaceRect.right, event.clientX))
+        const clampedY = Math.max(surfaceRect.top, Math.min(surfaceRect.bottom, event.clientY))
+        activeDrag = {
+          kind: 'crop',
+          pointerId: event.pointerId,
+          sourceItemId: item.id,
+          surfaceRect,
+          startClientX: clampedX,
+          startClientY: clampedY,
+          lastClientX: clampedX,
+          lastClientY: clampedY,
+        }
+        return
+      }
+    }
+
+    // Creation tools on click (sticky / markdown / text / shape / frame / matrix)
+    if (['sticky', 'markdown', 'text', 'shape', 'frame', 'matrix'].includes(tool)) {
       event.preventDefault()
       if (tool === 'frame') {
         const frameId = createId('frm')
@@ -1667,6 +2217,24 @@ export function createWhiteboardCanvas({
       }
       const itemId = createId(tool.slice(0, 3))
       const z = nextZIndex(state)
+      if (tool === 'matrix') {
+        const mtx = createMatrixItem(state, {
+          title: t('whiteboard:matrix.defaultTitle'),
+          columns: [
+            t('whiteboard:matrix.colPaper'),
+            t('whiteboard:matrix.colMethod'),
+            t('whiteboard:matrix.colDataset'),
+            t('whiteboard:matrix.colMetric'),
+            t('whiteboard:matrix.colLimitations'),
+          ],
+          originX: worldPt.x,
+          originY: worldPt.y,
+        })
+        renderItems()
+        selectSingleItem(mtx.id)
+        onMutate?.({ recordHistory: true, resetToolToSelect: true })
+        return
+      }
       if (tool === 'sticky') {
         state.items[itemId] = {
           id: itemId,
@@ -1708,14 +2276,18 @@ export function createWhiteboardCanvas({
           color: '',
         }
       } else if (tool === 'shape') {
+        const kind = opts.shapeKind || 'rect'
+        const isLinear = kind === 'arrow' || kind === 'divider'
+        const w = isLinear ? 260 : 180
+        const h = isLinear ? 48 : (kind === 'diamond' ? 140 : 110)
         state.items[itemId] = {
           id: itemId,
           type: 'shape',
-          shape: opts.shapeKind || 'rect',
-          x: Math.round(worldPt.x - 90),
-          y: Math.round(worldPt.y - 55),
-          w: 180,
-          h: 110,
+          shape: kind,
+          x: Math.round(worldPt.x - w / 2),
+          y: Math.round(worldPt.y - h / 2),
+          w,
+          h,
           zIndex: z,
           strokeColor: opts.penColor || '#3b82f6',
           fillColor: 'color-mix(in srgb, var(--control-accent) 10%, transparent)',
@@ -1791,7 +2363,7 @@ export function createWhiteboardCanvas({
       const targetKind = resizeEl.dataset.resizeKind
       const targetId = targetKind === 'frame' ? resizeEl.dataset.frameId : resizeEl.dataset.itemId
       const target = targetKind === 'frame' ? state.frames[targetId] : state.items[targetId]
-      if (!target) return
+      if (!target || target.locked) return
       activeDrag = {
         kind: 'resize',
         pointerId: event.pointerId,
@@ -1848,16 +2420,24 @@ export function createWhiteboardCanvas({
       } else if (!selection.itemIds.has(itemId)) {
         selectSingleItem(itemId, false)
       }
-      // Bring dragged item forward
+      // Bring dragged item forward (if unlocked)
       const item = state.items[itemId]
-      if (item) {
+      if (item && !item.locked) {
         item.zIndex = nextZIndex(state)
         itemEl.style.zIndex = String(item.zIndex)
       }
+      const movableIds = [...selection.itemIds].filter(id => state.items[id] && !state.items[id].locked)
+      if (movableIds.length === 0) return
+      const originPositions = new Map(movableIds.map(id => [id, { x: state.items[id].x, y: state.items[id].y }]))
+      const startBounds = computeContentBounds(state, movableIds)
       activeDrag = {
         kind: 'item',
         pointerId: event.pointerId,
-        itemIds: [...selection.itemIds],
+        itemIds: movableIds,
+        originPositions,
+        startBounds,
+        startWorldX: worldPt.x,
+        startWorldY: worldPt.y,
         lastWorldX: worldPt.x,
         lastWorldY: worldPt.y,
         lastClientX: event.clientX,
@@ -1907,9 +2487,42 @@ export function createWhiteboardCanvas({
 
   stage.addEventListener('pointermove', event => {
     if (!activeDrag || event.pointerId !== activeDrag.pointerId) return
+    lastAltKey = Boolean(event.altKey)
     activeDrag.lastClientX = event.clientX
     activeDrag.lastClientY = event.clientY
     applyDragPointer(event.clientX, event.clientY)
+  })
+
+  stage.addEventListener('contextmenu', event => {
+    if (isEditableElement(event.target)) return
+    if (event.target.closest('.wb-hud-bottom-right')) return
+    event.preventDefault()
+    focusStageForShortcuts(event.target)
+    const worldPt = clientToWorld(event.clientX, event.clientY)
+    const itemEl = event.target.closest('.wb-item')
+    const groupEl = event.target.closest('.wb-group-header')
+    const frameEl = event.target.closest('.wb-frame')
+    const connEl = event.target.closest('[data-connector-id]')
+
+    if (itemEl) {
+      const id = itemEl.dataset.itemId
+      if (!selection.itemIds.has(id)) selectSingleItem(id, false)
+      onContextMenu?.({ kind: 'item', id, clientX: event.clientX, clientY: event.clientY, worldPt })
+    } else if (groupEl) {
+      const id = groupEl.dataset.groupId
+      selectGroup(id)
+      onContextMenu?.({ kind: 'group', id, clientX: event.clientX, clientY: event.clientY, worldPt })
+    } else if (connEl) {
+      const id = connEl.dataset.connectorId
+      selectConnector(id)
+      onContextMenu?.({ kind: 'connector', id, clientX: event.clientX, clientY: event.clientY, worldPt })
+    } else if (frameEl) {
+      const id = frameEl.dataset.frameId
+      selectFrame(id)
+      onContextMenu?.({ kind: 'frame', id, clientX: event.clientX, clientY: event.clientY, worldPt })
+    } else {
+      onContextMenu?.({ kind: 'canvas', id: null, clientX: event.clientX, clientY: event.clientY, worldPt })
+    }
   })
 
   function finishActiveDrag(event) {
@@ -1917,6 +2530,7 @@ export function createWhiteboardCanvas({
     const drag = activeDrag
     activeDrag = null
     stopEdgeAutoPan()
+    renderSnapGuides([])
     stage.classList.remove('is-panning')
     if (drag.pointerId !== undefined) {
       try { stage.releasePointerCapture(drag.pointerId) } catch {}
@@ -2016,6 +2630,51 @@ export function createWhiteboardCanvas({
       return
     }
 
+    if (drag.kind === 'laser') {
+      return
+    }
+
+    if (drag.kind === 'crop') {
+      cropBoxEl.classList.add('hidden')
+      if (!event) return
+      const sRect = drag.surfaceRect
+      const endX = Math.max(sRect.left, Math.min(sRect.right, event.clientX))
+      const endY = Math.max(sRect.top, Math.min(sRect.bottom, event.clientY))
+      const x1 = Math.min(drag.startClientX, endX)
+      const x2 = Math.max(drag.startClientX, endX)
+      const y1 = Math.min(drag.startClientY, endY)
+      const y2 = Math.max(drag.startClientY, endY)
+      if (x2 - x1 < 12 || y2 - y1 < 12) return
+      const srcItem = state.items[drag.sourceItemId]
+      if (!srcItem) return
+      const pageNum = srcItem.type === 'stack'
+        ? (srcItem.pages?.[srcItem.activeIndex || 0] ?? srcItem.pages?.[0] ?? 1)
+        : (srcItem.pageNum || 1)
+      const nx = (x1 - sRect.left) / Math.max(1, sRect.width)
+      const ny = (y1 - sRect.top) / Math.max(1, sRect.height)
+      const nw = (x2 - x1) / Math.max(1, sRect.width)
+      const nh = (y2 - y1) / Math.max(1, sRect.height)
+      const aspect = Math.max(0.25, Math.min(4, (y2 - y1) / Math.max(1, x2 - x1)))
+      const snpW = Math.max(220, Math.min(440, Math.round(srcItem.w * nw * 1.15)))
+      const snpH = Math.max(130, Math.round(snpW * aspect) + 56)
+      const grpTitle = (srcItem.groupId && state.groups?.[srcItem.groupId]?.title) || getDocTitle?.(srcItem.docId) || ''
+      const shortTitle = grpTitle ? `${grpTitle.slice(0, 22)} · p.${pageNum}` : `Snippet · p.${pageNum}`
+      const created = createSnippetItem(state, {
+        docId: srcItem.docId,
+        pageNum,
+        cropRect: { nx, ny, nw, nh },
+        originX: srcItem.x + srcItem.w + 36,
+        originY: srcItem.y + Math.round(ny * srcItem.h),
+        w: snpW,
+        h: snpH,
+        label: shortTitle,
+      })
+      renderItems()
+      selectSingleItem(created.id)
+      onMutate?.({ recordHistory: true, resetToolToSelect: true })
+      return
+    }
+
     if (drag.kind === 'marquee') {
       marqueeEl.classList.add('hidden')
       if (!event) return
@@ -2095,9 +2754,32 @@ export function createWhiteboardCanvas({
     }),
     clearSelection,
     selectSingleItem,
+    selectItems(ids) {
+      selection.itemIds.clear()
+      selection.groupId = null
+      selection.frameId = null
+      selection.connectorId = null
+      for (const id of ids || []) selection.itemIds.add(id)
+      syncSelectionClasses()
+      notifySelection()
+    },
+    selectAllItems() {
+      const state = getState()
+      selection.itemIds.clear()
+      selection.groupId = null
+      selection.frameId = null
+      selection.connectorId = null
+      for (const id of Object.keys(state.items || {})) selection.itemIds.add(id)
+      syncSelectionClasses()
+      notifySelection()
+    },
     fitAll,
     fitSelection,
     focusBounds,
+    animateToViewport,
+    zoomByFactor,
+    resetZoom,
+    getStageMetrics,
     getViewportCenterWorld() {
       const metrics = getStageMetrics()
       return clientToWorld(metrics.rect.left + metrics.rect.width / 2, metrics.rect.top + metrics.rect.height / 2, getViewport(), metrics)
@@ -2108,6 +2790,8 @@ export function createWhiteboardCanvas({
     },
     destroy() {
       stopEdgeAutoPan()
+      cancelCameraAnimation()
+      if (laserFrame) cancelAnimationFrame(laserFrame)
       if (zoomSettleTimer) clearTimeout(zoomSettleTimer)
       if (minimapFrame) cancelAnimationFrame(minimapFrame)
       resizeObserver.disconnect()

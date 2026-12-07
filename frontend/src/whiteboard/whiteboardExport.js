@@ -57,6 +57,9 @@ function describeEndpoint(state, endpoint) {
   if (item.type === 'markdown') return item.title || 'Markdown Note'
   if (item.type === 'sticky') return `Memo: ${(item.text || '').replace(/\s+/g, ' ').slice(0, 40)}`
   if (item.type === 'figure') return item.label || `Figure (p.${item.pageNum || '?'})`
+  if (item.type === 'snippet') return item.label || `Snippet (p.${item.pageNum || '?'})`
+  if (item.type === 'image') return item.title || 'Image'
+  if (item.type === 'matrix') return item.title || 'Comparison Matrix'
   if (item.type === 'text') return (item.text || '').slice(0, 40)
   if (item.type === 'shape') return item.label || item.shape
   return item.id
@@ -127,6 +130,25 @@ export function buildBoardMarkdown(title, state) {
         lines.push('')
       }
       lines.push(note.content || '')
+      lines.push('')
+    }
+  }
+
+  const matrices = Object.values(state.items || {}).filter(item => item.type === 'matrix')
+  if (matrices.length > 0) {
+    lines.push('## Comparison Matrices')
+    lines.push('')
+    for (const mtx of matrices) {
+      lines.push(`### ${mtx.title || 'Comparison Matrix'}`)
+      lines.push('')
+      const cols = Array.isArray(mtx.columns) && mtx.columns.length > 0 ? mtx.columns : ['Column']
+      const escCell = val => String(val ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim()
+      lines.push(`| ${cols.map(escCell).join(' | ')} |`)
+      lines.push(`| ${cols.map(() => '---').join(' | ')} |`)
+      for (const row of mtx.rows || []) {
+        const padded = cols.map((_, idx) => escCell(row?.[idx] ?? ''))
+        lines.push(`| ${padded.join(' | ')} |`)
+      }
       lines.push('')
     }
   }
@@ -323,6 +345,72 @@ export async function downloadBoardPng({ title, state, worldElement, selectedIte
           ctx.drawImage(domImg, item.x + 8, item.y + 28, item.w - 16, item.h - 44)
         } catch {}
       }
+    } else if (item.type === 'snippet') {
+      ctx.fillStyle = isLight ? '#ffffff' : '#1b1d24'
+      ctx.strokeStyle = isLight ? '#d4d4d8' : '#3f3f46'
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.roundRect(item.x, item.y, item.w, item.h, 10)
+      ctx.fill()
+      ctx.stroke()
+      const snpCanvas = worldElement?.querySelector(`[data-item-id="${CSS.escape(item.id)}"] canvas.wb-snippet-canvas`)
+      if (snpCanvas && snpCanvas.width > 0 && snpCanvas.height > 0) {
+        try {
+          ctx.drawImage(snpCanvas, item.x + 6, item.y + 28, item.w - 12, Math.max(10, item.h - 36))
+        } catch {}
+      }
+    } else if (item.type === 'image') {
+      ctx.fillStyle = isLight ? '#ffffff' : '#1b1d24'
+      ctx.strokeStyle = isLight ? '#d4d4d8' : '#3f3f46'
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.roundRect(item.x, item.y, item.w, item.h, 10)
+      ctx.fill()
+      ctx.stroke()
+      const domImg = worldElement?.querySelector(`[data-item-id="${CSS.escape(item.id)}"] img.wb-image-el`)
+      if (domImg && domImg.complete && domImg.naturalWidth > 0) {
+        try {
+          ctx.drawImage(domImg, item.x + 6, item.y + 28, item.w - 12, Math.max(10, item.h - 34))
+        } catch {}
+      }
+    } else if (item.type === 'matrix') {
+      ctx.fillStyle = isLight ? '#ffffff' : '#1b1e27'
+      ctx.strokeStyle = isLight ? '#cbd5e1' : '#334155'
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.roundRect(item.x, item.y, item.w, item.h, 12)
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = isLight ? '#0f172a' : '#f8fafc'
+      ctx.font = '700 13px Pretendard, system-ui, sans-serif'
+      ctx.fillText(item.title || 'Comparison Matrix', item.x + 14, item.y + 24)
+      const cols = item.columns || []
+      const rows = item.rows || []
+      if (cols.length > 0) {
+        const colW = (item.w - 20) / cols.length
+        const headerY = item.y + 38
+        ctx.fillStyle = isLight ? '#f1f5f9' : '#252936'
+        ctx.fillRect(item.x + 10, headerY, item.w - 20, 26)
+        ctx.fillStyle = isLight ? '#0f172a' : '#e2e8f0'
+        ctx.font = '600 11.5px Pretendard, system-ui, sans-serif'
+        cols.forEach((col, ci) => {
+          ctx.fillText(String(col).slice(0, 18), item.x + 16 + ci * colW, headerY + 17)
+        })
+        ctx.font = '400 11px Pretendard, system-ui, sans-serif'
+        rows.forEach((row, ri) => {
+          const ry = headerY + 26 + ri * 28
+          if (ry + 24 > item.y + item.h) return
+          ctx.strokeStyle = isLight ? '#e2e8f0' : '#2e3444'
+          ctx.beginPath()
+          ctx.moveTo(item.x + 10, ry)
+          ctx.lineTo(item.x + item.w - 10, ry)
+          ctx.stroke()
+          cols.forEach((_, ci) => {
+            ctx.fillStyle = isLight ? '#334155' : '#cbd5e1'
+            ctx.fillText(String(row?.[ci] ?? '').slice(0, 18), item.x + 16 + ci * colW, ry + 18)
+          })
+        })
+      }
     } else if (item.type === 'sticky') {
       ctx.fillStyle = STICKY_BG[item.color] || STICKY_BG.amber
       ctx.strokeStyle = 'rgba(0,0,0,0.12)'
@@ -349,17 +437,60 @@ export async function downloadBoardPng({ title, state, worldElement, selectedIte
       ctx.font = '400 12.5px Pretendard, system-ui, sans-serif'
       wrapText(ctx, item.content || '', item.x + 14, item.y + 48, item.w - 28, 18, Math.floor((item.h - 56) / 18))
     } else if (item.type === 'shape') {
-      ctx.fillStyle = item.fillColor || 'rgba(59,130,246,0.12)'
-      ctx.strokeStyle = item.strokeColor || '#3b82f6'
+      const strokeC = item.strokeColor || '#3b82f6'
+      const fillC = item.fillColor || 'rgba(59,130,246,0.12)'
+      ctx.fillStyle = fillC
+      ctx.strokeStyle = strokeC
       ctx.lineWidth = item.strokeWidth || 2
       ctx.beginPath()
       if (item.shape === 'ellipse') {
         ctx.ellipse(item.x + item.w / 2, item.y + item.h / 2, item.w / 2, item.h / 2, 0, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.stroke()
+      } else if (item.shape === 'diamond') {
+        ctx.moveTo(item.x + item.w / 2, item.y)
+        ctx.lineTo(item.x + item.w, item.y + item.h / 2)
+        ctx.lineTo(item.x + item.w / 2, item.y + item.h)
+        ctx.lineTo(item.x, item.y + item.h / 2)
+        ctx.closePath()
+        ctx.fill()
+        ctx.stroke()
+      } else if (item.shape === 'callout') {
+        const bodyH = Math.max(24, item.h - 18)
+        ctx.roundRect(item.x, item.y, item.w, bodyH, 10)
+        ctx.fill()
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.moveTo(item.x + 24, item.y + bodyH)
+        ctx.lineTo(item.x + 14, item.y + item.h)
+        ctx.lineTo(item.x + 42, item.y + bodyH)
+        ctx.closePath()
+        ctx.fill()
+        ctx.stroke()
+      } else if (item.shape === 'arrow') {
+        const cy = item.y + item.h / 2
+        ctx.moveTo(item.x + 8, cy)
+        ctx.lineTo(item.x + item.w - 14, cy)
+        ctx.stroke()
+        ctx.fillStyle = strokeC
+        ctx.beginPath()
+        ctx.moveTo(item.x + item.w - 4, cy)
+        ctx.lineTo(item.x + item.w - 18, cy - 8)
+        ctx.lineTo(item.x + item.w - 18, cy + 8)
+        ctx.closePath()
+        ctx.fill()
+      } else if (item.shape === 'divider') {
+        const cy = item.y + item.h / 2
+        ctx.setLineDash([8, 6])
+        ctx.moveTo(item.x + 4, cy)
+        ctx.lineTo(item.x + item.w - 4, cy)
+        ctx.stroke()
+        ctx.setLineDash([])
       } else {
         ctx.roundRect(item.x, item.y, item.w, item.h, 8)
+        ctx.fill()
+        ctx.stroke()
       }
-      ctx.fill()
-      ctx.stroke()
       if (item.label) {
         ctx.fillStyle = isLight ? '#18181b' : '#f4f4f5'
         ctx.font = '600 13px Pretendard, system-ui, sans-serif'

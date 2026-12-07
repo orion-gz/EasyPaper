@@ -1,0 +1,461 @@
+/**
+ * Dedicated modals for Research Whiteboard power tools:
+ * - Page Quick Look side-by-side lightbox (high-res PDF + EasyPaper translation)
+ * - Keyboard Shortcut Cheatsheet (?)
+ * - Research Board Templates Picker
+ * - Paper Page Range Filter modal
+ */
+
+import { icon } from '../icons.js'
+import { t } from '../i18n.js'
+import { renderMemoMarkdownHtml } from '../memoMarkdown.js'
+import { enqueuePdfPageRender } from './whiteboardPdfPool.js'
+import { parsePageRangeSpec } from './whiteboardModel.js'
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function isMacPlatform() {
+  return typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '')
+}
+
+// ── 1. Page Quick Look Side-by-Side Lightbox ───────────────────────────────
+
+export function openQuickLookModal({
+  docId,
+  docTitle,
+  pageNum = 1,
+  totalPages = 1,
+  onLoadTranslation,
+  onOpenInViewer,
+}) {
+  let currentPage = Math.max(1, Math.min(Math.max(1, totalPages), Number(pageNum) || 1))
+  const maxPages = Math.max(currentPage, Number(totalPages) || 1)
+  let activeAbort = null
+
+  const overlay = document.createElement('div')
+  overlay.className = 'wb-modal-overlay'
+  overlay.innerHTML = `
+    <div class="wb-quicklook-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('whiteboard:quicklook.title'))}">
+      <div class="wb-picker-header">
+        <div class="wb-quicklook-title-wrap">
+          <span class="wb-quicklook-doc-title">${escapeHtml(docTitle || docId)}</span>
+          <span class="wb-quicklook-page-pill">p.${currentPage} / ${maxPages}</span>
+        </div>
+        <div class="wb-quicklook-header-actions">
+          <button type="button" class="wb-btn-outline wb-ql-prev-btn" ${currentPage <= 1 ? 'disabled' : ''}>${icon('chevronLeft', 14)}<span>${escapeHtml(t('whiteboard:quicklook.prev'))}</span></button>
+          <button type="button" class="wb-btn-outline wb-ql-next-btn" ${currentPage >= maxPages ? 'disabled' : ''}><span>${escapeHtml(t('whiteboard:quicklook.next'))}</span>${icon('chevronRight', 14)}</button>
+          <button type="button" class="wb-btn-primary wb-ql-open-viewer-btn">${icon('externalLink', 13)}<span>${escapeHtml(t('whiteboard:page.openInViewer'))}</span></button>
+          <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+        </div>
+      </div>
+      <div class="wb-quicklook-body">
+        <div class="wb-quicklook-pdf-pane">
+          <div class="wb-quicklook-pane-label">${escapeHtml(t('whiteboard:quicklook.pdfPane'))}</div>
+          <div class="wb-quicklook-canvas-scroll">
+            <canvas class="wb-quicklook-canvas"></canvas>
+          </div>
+        </div>
+        <div class="wb-quicklook-trans-pane">
+          <div class="wb-quicklook-pane-label">${icon('languages', 13)}<span>${escapeHtml(t('whiteboard:quicklook.translationPane'))}</span></div>
+          <div class="wb-quicklook-trans-content"></div>
+        </div>
+      </div>
+    </div>
+  `
+
+  const pagePill = overlay.querySelector('.wb-quicklook-page-pill')
+  const prevBtn = overlay.querySelector('.wb-ql-prev-btn')
+  const nextBtn = overlay.querySelector('.wb-ql-next-btn')
+  const canvasEl = overlay.querySelector('.wb-quicklook-canvas')
+  const transEl = overlay.querySelector('.wb-quicklook-trans-content')
+
+  async function renderCurrentPage() {
+    if (activeAbort) activeAbort.abort()
+    activeAbort = new AbortController()
+    const signal = activeAbort.signal
+    const pageToLoad = currentPage
+
+    pagePill.textContent = `p.${pageToLoad} / ${maxPages}`
+    prevBtn.disabled = pageToLoad <= 1
+    nextBtn.disabled = pageToLoad >= maxPages
+
+    enqueuePdfPageRender({
+      docId,
+      pageNum: pageToLoad,
+      canvas: canvasEl,
+      worldWidth: 760,
+      zoom: 1.8,
+      signal,
+    })
+
+    transEl.innerHTML = `<div class="wb-translation-loading">${escapeHtml(t('whiteboard:page.loadingTranslation'))}</div>`
+    try {
+      const text = await Promise.resolve(onLoadTranslation?.(docId, pageToLoad))
+      if (signal.aborted || !transEl.isConnected) return
+      transEl.innerHTML = text
+        ? `<div class="wb-translation-prose">${renderMemoMarkdownHtml(text)}</div>`
+        : `<div class="wb-translation-empty">${escapeHtml(t('whiteboard:page.noTranslation'))}</div>`
+    } catch {
+      if (signal.aborted || !transEl.isConnected) return
+      transEl.innerHTML = `<div class="wb-translation-empty">${escapeHtml(t('whiteboard:page.noTranslation'))}</div>`
+    }
+  }
+
+  const close = () => {
+    if (activeAbort) activeAbort.abort()
+    window.removeEventListener('keydown', onKey, true)
+    overlay.remove()
+  }
+
+  const onKey = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+    } else if (event.key === 'ArrowLeft' && currentPage > 1) {
+      event.preventDefault()
+      event.stopPropagation()
+      currentPage -= 1
+      renderCurrentPage()
+    } else if (event.key === 'ArrowRight' && currentPage < maxPages) {
+      event.preventDefault()
+      event.stopPropagation()
+      currentPage += 1
+      renderCurrentPage()
+    }
+  }
+  window.addEventListener('keydown', onKey, true)
+
+  prevBtn.addEventListener('click', () => {
+    if (currentPage <= 1) return
+    currentPage -= 1
+    renderCurrentPage()
+  })
+  nextBtn.addEventListener('click', () => {
+    if (currentPage >= maxPages) return
+    currentPage += 1
+    renderCurrentPage()
+  })
+  overlay.querySelector('.wb-ql-open-viewer-btn').addEventListener('click', () => {
+    const p = currentPage
+    close()
+    onOpenInViewer?.(docId, p)
+  })
+  overlay.querySelector('.wb-picker-close').addEventListener('click', close)
+  overlay.addEventListener('click', e => { if (e.target === overlay) close() })
+
+  document.body.appendChild(overlay)
+  renderCurrentPage()
+}
+
+// ── 2. Keyboard Shortcut Cheatsheet Modal ──────────────────────────────────
+
+export function openShortcutsModal() {
+  const mod = isMacPlatform() ? '⌘' : 'Ctrl'
+  const groups = [
+    {
+      title: t('whiteboard:shortcuts.groupTools'),
+      rows: [
+        ['V', t('whiteboard:tools.select')],
+        ['H / Space', t('whiteboard:tools.hand')],
+        ['C', t('whiteboard:tools.connector')],
+        ['N', t('whiteboard:tools.sticky')],
+        ['M', t('whiteboard:tools.markdown')],
+        ['T', t('whiteboard:tools.text')],
+        ['R', t('whiteboard:tools.shape')],
+        ['F', t('whiteboard:tools.frame')],
+        ['B', t('whiteboard:tools.matrix')],
+        ['S', t('whiteboard:tools.crop')],
+        ['P', t('whiteboard:tools.pen')],
+        ['G', t('whiteboard:tools.highlighter')],
+        ['E', t('whiteboard:tools.eraser')],
+        ['L', t('whiteboard:tools.laser')],
+      ],
+    },
+    {
+      title: t('whiteboard:shortcuts.groupEditing'),
+      rows: [
+        ['Backspace / Del', t('whiteboard:shortcuts.delete')],
+        [`${mod}+C / ${mod}+V`, t('whiteboard:shortcuts.copyPaste')],
+        [`${mod}+D`, t('whiteboard:shortcuts.duplicate')],
+        [`${mod}+A`, t('whiteboard:shortcuts.selectAll')],
+        [`${mod}+Z / ${mod}+Shift+Z`, t('whiteboard:shortcuts.undoRedo')],
+        [`${mod}+G`, t('whiteboard:selection.wrapFrame')],
+        [`${mod}+L`, t('whiteboard:shortcuts.toggleLock')],
+        [`${mod}+] / ${mod}+[`, t('whiteboard:shortcuts.layerOrder')],
+        ['↑ ↓ ← → (Shift ×4)', t('whiteboard:shortcuts.nudge')],
+        ['Alt + Drag', t('whiteboard:shortcuts.disableSnap')],
+        ['Esc', t('whiteboard:shortcuts.escape')],
+      ],
+    },
+    {
+      title: t('whiteboard:shortcuts.groupNavigation'),
+      rows: [
+        [`${mod}+F`, t('whiteboard:shortcuts.searchBoard')],
+        ['Shift+1 / Shift+2', t('whiteboard:shortcuts.fitViews')],
+        [`${mod}+0 / + / -`, t('whiteboard:shortcuts.zoomControls')],
+        ['[ / ]', t('whiteboard:shortcuts.togglePanels')],
+        ['O', t('whiteboard:shortcuts.quickLook')],
+        ['?', t('whiteboard:shortcuts.openHelp')],
+      ],
+    },
+  ]
+
+  const overlay = document.createElement('div')
+  overlay.className = 'wb-modal-overlay'
+  overlay.innerHTML = `
+    <div class="wb-shortcuts-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('whiteboard:shortcuts.title'))}">
+      <div class="wb-picker-header">
+        <h3>${icon('keyboard', 16)}<span>${escapeHtml(t('whiteboard:shortcuts.title'))}</span></h3>
+        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+      </div>
+      <div class="wb-shortcuts-grid">
+        ${groups.map(grp => `
+          <div class="wb-shortcuts-col">
+            <h4>${escapeHtml(grp.title)}</h4>
+            <div class="wb-shortcuts-list">
+              ${grp.rows.map(([keys, desc]) => `
+                <div class="wb-shortcut-row">
+                  <span class="wb-shortcut-desc">${escapeHtml(desc)}</span>
+                  <kbd class="wb-shortcut-kbd">${escapeHtml(keys)}</kbd>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `
+
+  const close = () => {
+    window.removeEventListener('keydown', onKey, true)
+    overlay.remove()
+  }
+  const onKey = event => {
+    if (event.key === 'Escape' || event.key === '?') {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+    }
+  }
+  window.addEventListener('keydown', onKey, true)
+  overlay.querySelector('.wb-picker-close').addEventListener('click', close)
+  overlay.addEventListener('click', e => { if (e.target === overlay) close() })
+  document.body.appendChild(overlay)
+}
+
+// ── 3. Research Templates Picker Modal ─────────────────────────────────────
+
+export function openTemplatesModal({ onApplyTemplate }) {
+  const templates = [
+    {
+      key: 'lit-review',
+      title: t('whiteboard:templates.litReviewTitle'),
+      desc: t('whiteboard:templates.litReviewDesc'),
+      tags: [t('whiteboard:templates.zoneProblem'), t('whiteboard:templates.zoneApproach'), t('whiteboard:templates.zoneGaps')],
+      accent: 'blue',
+    },
+    {
+      key: 'method-compare',
+      title: t('whiteboard:templates.methodCompareTitle'),
+      desc: t('whiteboard:templates.methodCompareDesc'),
+      tags: [t('whiteboard:templates.zoneBaseline'), t('whiteboard:templates.zoneProposed'), t('whiteboard:tools.matrix')],
+      accent: 'emerald',
+    },
+    {
+      key: 'experiment-ablation',
+      title: t('whiteboard:templates.ablationTitle'),
+      desc: t('whiteboard:templates.ablationDesc'),
+      tags: [t('whiteboard:templates.zoneSetup'), t('whiteboard:templates.zoneResults'), t('whiteboard:templates.zoneAblation')],
+      accent: 'amber',
+    },
+    {
+      key: 'paper-rebuttal',
+      title: t('whiteboard:templates.rebuttalTitle'),
+      desc: t('whiteboard:templates.rebuttalDesc'),
+      tags: [t('whiteboard:templates.zoneReviewer'), t('whiteboard:templates.zoneEvidence'), t('whiteboard:templates.zoneAction')],
+      accent: 'rose',
+    },
+  ]
+
+  const overlay = document.createElement('div')
+  overlay.className = 'wb-modal-overlay'
+  overlay.innerHTML = `
+    <div class="wb-templates-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('whiteboard:templates.modalTitle'))}">
+      <div class="wb-picker-header">
+        <h3>${icon('layoutTemplate', 16)}<span>${escapeHtml(t('whiteboard:templates.modalTitle'))}</span></h3>
+        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+      </div>
+      <div class="wb-templates-grid">
+        ${templates.map(tpl => `
+          <button type="button" class="wb-template-card wb-accent-${tpl.accent}" data-template-key="${tpl.key}">
+            <div class="wb-template-card-head">
+              <span class="wb-template-dot"></span>
+              <strong>${escapeHtml(tpl.title)}</strong>
+            </div>
+            <p>${escapeHtml(tpl.desc)}</p>
+            <div class="wb-template-tags">
+              ${tpl.tags.map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}
+            </div>
+          </button>
+        `).join('')}
+      </div>
+    </div>
+  `
+
+  const close = () => {
+    window.removeEventListener('keydown', onKey, true)
+    overlay.remove()
+  }
+  const onKey = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+    }
+  }
+  window.addEventListener('keydown', onKey, true)
+  overlay.querySelector('.wb-picker-close').addEventListener('click', close)
+  overlay.addEventListener('click', e => { if (e.target === overlay) close() })
+  overlay.querySelectorAll('.wb-template-card').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.templateKey
+      close()
+      onApplyTemplate?.(key)
+    })
+  })
+  document.body.appendChild(overlay)
+}
+
+// ── 4. Paper Page Range Filter Modal ───────────────────────────────────────
+
+export function openPageFilterModal({ groupTitle, totalPages = 1, currentPages = null, onApply }) {
+  const maxPages = Math.max(1, Number(totalPages) || 1)
+  const selected = new Set(
+    Array.isArray(currentPages) && currentPages.length > 0
+      ? currentPages
+      : Array.from({ length: maxPages }, (_, i) => i + 1)
+  )
+
+  const overlay = document.createElement('div')
+  overlay.className = 'wb-modal-overlay'
+  overlay.innerHTML = `
+    <div class="wb-pagefilter-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('whiteboard:pageFilter.title'))}">
+      <div class="wb-picker-header">
+        <h3>${icon('filter', 15)}<span>${escapeHtml(t('whiteboard:pageFilter.title'))} — ${escapeHtml(groupTitle)}</span></h3>
+        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+      </div>
+      <div class="wb-pagefilter-body">
+        <div class="wb-pagefilter-input-row">
+          <input type="text" class="wb-pagefilter-spec-input" placeholder="${escapeHtml(t('whiteboard:pageFilter.placeholder'))}" />
+          <button type="button" class="wb-btn-outline wb-pf-all-btn">${escapeHtml(t('whiteboard:pageFilter.selectAll'))}</button>
+          <button type="button" class="wb-btn-outline wb-pf-cover-btn">${escapeHtml(t('whiteboard:pageFilter.coverOnly'))}</button>
+        </div>
+        <div class="wb-pagefilter-pills">
+          ${Array.from({ length: maxPages }, (_, idx) => {
+            const p = idx + 1
+            return `<button type="button" class="wb-pf-pill${selected.has(p) ? ' active' : ''}" data-page="${p}">p.${p}</button>`
+          }).join('')}
+        </div>
+      </div>
+      <div class="wb-picker-footer">
+        <button type="button" class="wb-btn-outline wb-picker-cancel">${escapeHtml(t('whiteboard:common.cancel'))}</button>
+        <button type="button" class="wb-btn-primary wb-picker-confirm">${escapeHtml(t('whiteboard:pageFilter.apply'))}</button>
+      </div>
+    </div>
+  `
+
+  const specInput = overlay.querySelector('.wb-pagefilter-spec-input')
+  const pills = [...overlay.querySelectorAll('.wb-pf-pill')]
+
+  function syncPillsFromSet() {
+    pills.forEach(btn => {
+      const p = Number(btn.dataset.page)
+      btn.classList.toggle('active', selected.has(p))
+    })
+  }
+
+  function formatCompactSpec() {
+    const sorted = [...selected].sort((a, b) => a - b)
+    if (sorted.length === maxPages) return `1-${maxPages}`
+    const ranges = []
+    let start = null
+    let prev = null
+    for (const p of sorted) {
+      if (start === null) { start = p; prev = p }
+      else if (p === prev + 1) { prev = p }
+      else {
+        ranges.push(start === prev ? `${start}` : `${start}-${prev}`)
+        start = p; prev = p
+      }
+    }
+    if (start !== null) ranges.push(start === prev ? `${start}` : `${start}-${prev}`)
+    return ranges.join(', ')
+  }
+
+  specInput.value = formatCompactSpec()
+
+  pills.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const p = Number(btn.dataset.page)
+      if (selected.has(p)) {
+        if (selected.size > 1) selected.delete(p)
+      } else {
+        selected.add(p)
+      }
+      syncPillsFromSet()
+      specInput.value = formatCompactSpec()
+    })
+  })
+
+  specInput.addEventListener('input', () => {
+    const parsed = parsePageRangeSpec(specInput.value, maxPages)
+    if (parsed.length > 0) {
+      selected.clear()
+      parsed.forEach(p => selected.add(p))
+      syncPillsFromSet()
+    }
+  })
+
+  overlay.querySelector('.wb-pf-all-btn').addEventListener('click', () => {
+    selected.clear()
+    for (let p = 1; p <= maxPages; p++) selected.add(p)
+    syncPillsFromSet()
+    specInput.value = formatCompactSpec()
+  })
+  overlay.querySelector('.wb-pf-cover-btn').addEventListener('click', () => {
+    selected.clear()
+    selected.add(1)
+    syncPillsFromSet()
+    specInput.value = '1'
+  })
+
+  const close = () => {
+    window.removeEventListener('keydown', onKey, true)
+    overlay.remove()
+  }
+  const onKey = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+    }
+  }
+  window.addEventListener('keydown', onKey, true)
+  overlay.querySelector('.wb-picker-close').addEventListener('click', close)
+  overlay.querySelector('.wb-picker-cancel').addEventListener('click', close)
+  overlay.addEventListener('click', e => { if (e.target === overlay) close() })
+  overlay.querySelector('.wb-picker-confirm').addEventListener('click', () => {
+    const pages = [...selected].sort((a, b) => a - b)
+    if (pages.length === 0) return
+    close()
+    onApply?.(pages)
+  })
+  document.body.appendChild(overlay)
+}

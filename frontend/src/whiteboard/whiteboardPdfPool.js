@@ -226,6 +226,61 @@ export function enqueuePdfPageRender({ docId, pageNum, canvas, worldWidth, zoom,
   })
 }
 
+export async function renderPdfSnippetToCanvas({ docId, pageNum, cropRect, canvas, signal }) {
+  if (!canvas || !docId || !cropRect || signal?.aborted) return false
+  try {
+    const pdfDoc = await getPdfDocument(docId)
+    if (signal?.aborted || !canvas.isConnected) return false
+    const page = await pdfDoc.getPage(pageNum)
+    if (signal?.aborted || !canvas.isConnected) return false
+
+    const baseVp = page.getViewport({ scale: 1 })
+    const fullW = 1400
+    const scale = fullW / Math.max(1, baseVp.width)
+    const viewport = page.getViewport({ scale })
+    const targetW = Math.max(1, Math.round(viewport.width))
+    const targetH = Math.max(1, Math.round(viewport.height))
+
+    const offscreen = document.createElement('canvas')
+    offscreen.width = targetW
+    offscreen.height = targetH
+    const hit = await drawCachedPageToCanvas(docId, pageNum, targetW, targetH, offscreen)
+    if (!hit) {
+      const offCtx = offscreen.getContext('2d', { alpha: false })
+      offCtx.fillStyle = '#ffffff'
+      offCtx.fillRect(0, 0, targetW, targetH)
+      const renderTask = page.render({ canvasContext: offCtx, viewport })
+      const onAbort = () => { try { renderTask.cancel() } catch {} }
+      signal?.addEventListener('abort', onAbort, { once: true })
+      try {
+        await renderTask.promise
+      } finally {
+        signal?.removeEventListener('abort', onAbort)
+      }
+      if (signal?.aborted || !canvas.isConnected) return false
+      scheduleStoreRenderedPageCanvas(docId, pageNum, targetW, targetH, offscreen)
+    }
+
+    const sx = Math.max(0, Math.min(targetW - 2, Math.round((cropRect.nx || 0) * targetW)))
+    const sy = Math.max(0, Math.min(targetH - 2, Math.round((cropRect.ny || 0) * targetH)))
+    const sw = Math.max(2, Math.min(targetW - sx, Math.round((cropRect.nw || 0.5) * targetW)))
+    const sh = Math.max(2, Math.min(targetH - sy, Math.round((cropRect.nh || 0.3) * targetH)))
+
+    canvas.width = sw
+    canvas.height = sh
+    const ctx = canvas.getContext('2d', { alpha: false })
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, sw, sh)
+    ctx.drawImage(offscreen, sx, sy, sw, sh, 0, 0, sw, sh)
+    return true
+  } catch (err) {
+    if (err?.name !== 'RenderingCancelledException') {
+      console.warn('[WhiteboardPdfPool] Snippet render error:', docId, pageNum, err)
+    }
+    return false
+  }
+}
+
 export function disposeWhiteboardPdfPool() {
   for (const job of renderQueue) {
     job.cancelled = true

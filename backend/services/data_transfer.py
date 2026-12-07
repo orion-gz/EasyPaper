@@ -251,6 +251,16 @@ def _remap_whiteboard_state(state_json, document_ids):
                     lambda m: f"[[{document_ids.get(m.group(1), m.group(1))}{m.group(2) or ''}{m.group(3) or ''}]]",
                     item['content'],
                 )
+            elif item.get('type') == 'matrix' and isinstance(item.get('rows'), list):
+                for row in item['rows']:
+                    if not isinstance(row, list):
+                        continue
+                    for idx, cell in enumerate(row):
+                        if isinstance(cell, str):
+                            row[idx] = _WB_MD_DOC_REF_RE.sub(
+                                lambda m: f"[[{document_ids.get(m.group(1), m.group(1))}{m.group(2) or ''}{m.group(3) or ''}]]",
+                                cell,
+                            )
     return json.dumps(state, ensure_ascii=False, separators=(',', ':'))
 
 
