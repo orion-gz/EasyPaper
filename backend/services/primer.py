@@ -64,29 +64,51 @@ def _normalize_words(text: str) -> set:
 
 
 def _match_library_references(reference_map: dict, doc_id: str, username: str) -> list:
-    """참고문헌 원문 목록을 내 라이브러리의 다른 논문 제목과 텍스트 매칭한다.
-    외부 API를 쓰지 않아 업로드마다 항상 실행해도 부담이 없다."""
+    """참고문헌 원문 목록을 내 라이브러리의 다른 논문과 매칭한다.
+    DOI → arXiv ID → 정규화 제목 단어 겹침 순으로 매칭하며, 외부 API를 쓰지
+    않아 업로드/동기화마다 실행해도 부담이 없다."""
+    from services.reference_parser import extract_arxiv_id, extract_doi, extract_paper_identifiers
+
     candidates = []
     for doc in list_documents(username=username):
         if doc["id"] == doc_id:
             continue
-        title = (doc.get("metadata") or {}).get("title") or doc.get("filename", "")
+        meta = doc.get("metadata") or {}
+        title = meta.get("title") or doc.get("filename", "")
         words = _normalize_words(title)
-        if len(words) < 2:
+        stored_ids = meta.get("graph_identifiers") if isinstance(meta.get("graph_identifiers"), dict) else {}
+        extracted = extract_paper_identifiers(None, meta)
+        cand_doi = (stored_ids.get("doi") or extracted.get("doi") or "").strip().lower() or None
+        cand_arxiv = (stored_ids.get("arxiv_id") or extracted.get("arxiv_id") or "").strip() or None
+        if len(words) < 2 and not cand_doi and not cand_arxiv:
             continue
-        candidates.append((doc["id"], title, words))
+        candidates.append((doc["id"], title, words, cand_doi, cand_arxiv))
 
     matches = []
     matched_doc_ids = set()
     for ref_num, ref_text in reference_map.items():
+        ref_doi = extract_doi(ref_text)
+        ref_arxiv = extract_arxiv_id(ref_text)
         ref_words = _normalize_words(ref_text)
-        if not ref_words:
+        if not ref_words and not ref_doi and not ref_arxiv:
             continue
-        for cand_doc_id, title, words in candidates:
+        for cand_doc_id, title, words, cand_doi, cand_arxiv in candidates:
             if cand_doc_id in matched_doc_ids:
                 continue
-            if len(words & ref_words) / len(words) >= _LIBRARY_MATCH_THRESHOLD:
-                matches.append({"ref_num": ref_num, "doc_id": cand_doc_id, "title": title})
+            match_method = None
+            if ref_doi and cand_doi and ref_doi == cand_doi:
+                match_method = "doi"
+            elif ref_arxiv and cand_arxiv and ref_arxiv == cand_arxiv:
+                match_method = "arxiv"
+            elif len(words) >= 2 and ref_words and len(words & ref_words) / len(words) >= _LIBRARY_MATCH_THRESHOLD:
+                match_method = "title"
+            if match_method:
+                matches.append({
+                    "ref_num": ref_num,
+                    "doc_id": cand_doc_id,
+                    "title": title,
+                    "match_method": match_method,
+                })
                 matched_doc_ids.add(cand_doc_id)
                 break
     return matches

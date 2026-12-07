@@ -31,8 +31,9 @@ import json
 import logging
 import math
 import os
+import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -122,10 +123,394 @@ def _queue_tag_nodes(docs: list, nodes: list, edges: list) -> None:
             })
 
 
+_SECTION_HEADER_RE = re.compile(
+    r"^\s*(?:\d{1,2}(?:\.\d{1,2})?\.?\s+)?(?:#{1,4}\s*)?"
+    r"(?:abstract|introduction|method(?:ology|s)?|approach|architecture|model|algorithm|"
+    r"experiments?|evaluation|datasets?|results?|discussion|conclusions?|summary|"
+    r"초록|서론|방법론|제안\s*방법|실험|결과|결론)\b",
+    re.IGNORECASE,
+)
+
+_SUGGESTION_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "that", "this", "from", "are", "was", "were", "have",
+    "has", "had", "not", "but", "can", "all", "our", "their", "its", "into", "over",
+    "than", "more", "most", "such", "also", "when", "where", "which", "while", "using",
+    "used", "use", "via", "based", "between", "through", "under", "about", "after",
+    "before", "during", "within", "without", "across", "among", "both", "each", "other",
+    "these", "those", "only", "very", "well", "many", "much", "some", "however", "show",
+    "shows", "shown", "study", "paper", "work", "method", "methods", "approach", "model",
+    "models", "system", "systems", "framework", "result", "results", "analysis", "task",
+    "tasks", "data", "dataset", "datasets", "performance", "learning", "deep", "neural",
+    "network", "networks", "training", "large", "language", "proposed", "propose",
+    "introduce", "present", "evaluate", "evaluation", "experiments", "experimental",
+    "existing", "previous", "prior", "state", "art", "novel", "new", "effective",
+    "efficient", "better", "improve", "improved", "improvement", "problem", "problems",
+    "achieve", "achieves", "demonstrate", "demonstrates", "different", "various",
+    "research", "toward", "towards", "application", "applications", "pdf", "title",
+    "논문", "연구", "제안", "방법", "방법론", "모델", "기반", "분석", "성능", "실험", "결과", "시스템",
+})
+
+_SUGGESTION_TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9\-]{2,}|[가-힣]{2,}")
+
+
+def _build_concept_extraction_input(pages: list, max_chars: int = 4200) -> str:
+    """초록·서론(앞 2페이지)뿐 아니라 본문의 Method/Experiments/Conclusion
+    핵심 섹션 발췌까지 결합해 개념 추출 품질을 높인다."""
+    if not pages:
+        return ""
+    from services.reference_parser import find_reference_start_page_index
+
+    ref_start = find_reference_start_page_index(pages)
+    body_pages = pages[:ref_start] if ref_start is not None else pages
+    if not body_pages:
+        body_pages = pages
+
+    head_budget = min(1900, max_chars)
+    head_text = "\n".join((p.get("text") or "").strip() for p in body_pages[:2]).strip()[:head_budget]
+    sections: List[str] = [head_text] if head_text else []
+    remaining = max_chars - len(head_text)
+
+    if remaining > 300 and len(body_pages) > 2:
+        picked_excerpts: List[str] = []
+        for page in body_pages[2:]:
+            raw = (page.get("text") or "").strip()
+            if not raw:
+                continue
+            lines = raw.splitlines()
+            for idx, line in enumerate(lines):
+                stripped = line.strip()
+                if not stripped or len(stripped) > 95:
+                    continue
+                if _SECTION_HEADER_RE.match(stripped):
+                    snippet_lines = [stripped]
+                    chars = len(stripped)
+                    for next_line in lines[idx + 1 : idx + 14]:
+                        nl = next_line.strip()
+                        if not nl:
+                            continue
+                        if _SECTION_HEADER_RE.match(nl) and chars > 120:
+                            break
+                        snippet_lines.append(nl)
+                        chars += len(nl) + 1
+                        if chars >= 460:
+                            break
+                    excerpt = " ".join(snippet_lines)[:480]
+                    picked_excerpts.append(excerpt)
+                    if len(picked_excerpts) >= 5:
+                        break
+            if len(picked_excerpts) >= 5:
+                break
+
+        if picked_excerpts:
+            extra = "\n\n[Key Body Sections]\n" + "\n".join(f"- {e}" for e in picked_excerpts)
+            sections.append(extra[:remaining])
+
+    return "\n".join(sections)[:max_chars]
+
+
+def _select_similar_concept_candidates(new_name: str, existing_names: List[str], limit: int = 60) -> List[str]:
+    """기존 개념 수가 많을 때 약어·토큰·문자 3-gram 유사도로 후보를 사전 선별해
+    LLM 프롬프트 비용과 노이즈를 제한한다."""
+    if len(existing_names) <= limit:
+        return list(existing_names)
+
+    def _tokens(s: str) -> set:
+        return set(re.findall(r"[a-z0-9]+|[가-힣]+", (s or "").lower()))
+
+    def _acronym(s: str) -> str:
+        words = re.findall(r"[A-Za-z][A-Za-z0-9]*", s or "")
+        return "".join(w[0].lower() for w in words if w)
+
+    def _trigrams(s: str) -> set:
+        clean = re.sub(r"\s+", " ", (s or "").lower().strip())
+        if len(clean) < 3:
+            return {clean} if clean else set()
+        return {clean[i : i + 3] for i in range(len(clean) - 2)}
+
+    new_low = new_name.lower().strip()
+    new_toks = _tokens(new_name)
+    new_acro = _acronym(new_name)
+    new_tri = _trigrams(new_name)
+
+    scored: List[Tuple[float, str]] = []
+    for cand in existing_names:
+        c_low = cand.lower().strip()
+        c_toks = _tokens(cand)
+        c_acro = _acronym(cand)
+        c_tri = _trigrams(cand)
+        score = 0.0
+        if (new_low and new_low == c_acro) or (c_low and c_low == new_acro):
+            score += 2.0
+        if new_toks and c_toks:
+            score += len(new_toks & c_toks) / max(1, len(new_toks | c_toks))
+        if new_tri and c_tri:
+            score += 0.6 * (len(new_tri & c_tri) / max(1, len(new_tri | c_tri)))
+        scored.append((score, cand))
+
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [cand for _, cand in scored[:limit]]
+
+
+def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username: str) -> None:
+    """새 논문(doc_id)의 정방향 인용(doc_id -> 기존 논문)뿐 아니라,
+    기존 라이브러리 논문들의 캐시된 참고문헌에서 doc_id를 인용한 역방향
+    관계(기존 논문 -> doc_id)까지 DOI/arXiv/제목으로 매칭하고, 본문 인용
+    문맥과 관계 유형(extends/contrasts/baseline/background)을 함께 저장한다."""
+    from services.reference_parser import (
+        classify_citation_relation,
+        extract_arxiv_id,
+        extract_citation_context,
+        extract_doi,
+        extract_paper_identifiers,
+        extract_reference_list,
+    )
+    from services.primer import _LIBRARY_MATCH_THRESHOLD, _match_library_references, _normalize_words
+    from services.db import db_upsert_paper_edge
+    from services.library import get_pdf_path, patch_document_metadata
+    from services.cache import get_cached_pages
+
+    meta = doc.get("metadata") or {}
+    identifiers = extract_paper_identifiers(pages, meta)
+    clean_ids = {k: v for k, v in identifiers.items() if v}
+    if clean_ids:
+        patch_document_metadata(doc_id, {"graph_identifiers": clean_ids})
+
+    # 1. Forward citations: doc_id -> existing library papers
+    reference_map = extract_reference_list(pages)
+    if reference_map:
+        matches = _match_library_references(reference_map, doc_id, username)
+        for m in matches:
+            context = extract_citation_context(pages, m["ref_num"])
+            relation = classify_citation_relation(context)
+            detail: Dict[str, Any] = {
+                "ref_num": m["ref_num"],
+                "match_method": m.get("match_method", "title"),
+                "relation": relation,
+            }
+            if context:
+                detail["context"] = context
+            db_upsert_paper_edge(doc_id, m["doc_id"], "citation", detail)
+
+    # 2. Reverse citations: existing library papers -> doc_id (uses cached pages only, zero re-parse cost)
+    target_title = meta.get("title") or doc.get("filename", "")
+    target_words = _normalize_words(target_title)
+    target_doi = (clean_ids.get("doi") or "").lower() or None
+    target_arxiv = clean_ids.get("arxiv_id") or None
+    if len(target_words) < 2 and not target_doi and not target_arxiv:
+        return
+
+    for other in _list_research_documents(username):
+        other_id = other["id"]
+        if other_id == doc_id:
+            continue
+        other_pdf = get_pdf_path(other_id)
+        if not other_pdf:
+            continue
+        other_pages = get_cached_pages(other_id, other_pdf)
+        if not other_pages:
+            continue
+        other_refs = extract_reference_list(other_pages)
+        if not other_refs:
+            continue
+        for ref_num, ref_text in other_refs.items():
+            ref_doi = extract_doi(ref_text)
+            ref_arxiv = extract_arxiv_id(ref_text)
+            match_method = None
+            if target_doi and ref_doi and target_doi == ref_doi:
+                match_method = "doi"
+            elif target_arxiv and ref_arxiv and target_arxiv == ref_arxiv:
+                match_method = "arxiv"
+            elif len(target_words) >= 2:
+                ref_words = _normalize_words(ref_text)
+                if ref_words and len(target_words & ref_words) / len(target_words) >= _LIBRARY_MATCH_THRESHOLD:
+                    match_method = "title"
+            if match_method:
+                context = extract_citation_context(other_pages, ref_num)
+                relation = classify_citation_relation(context)
+                detail = {
+                    "ref_num": ref_num,
+                    "match_method": match_method,
+                    "relation": relation,
+                }
+                if context:
+                    detail["context"] = context
+                db_upsert_paper_edge(other_id, doc_id, "citation", detail)
+                break
+
+
+def _tokenize_for_similarity(text: str) -> List[str]:
+    if not text:
+        return []
+    tokens = []
+    for raw in _SUGGESTION_TOKEN_RE.findall(text.lower()):
+        tok = raw.strip("-")
+        if len(tok) < 2 or tok in _SUGGESTION_STOPWORDS or tok.isdigit():
+            continue
+        tokens.append(tok)
+    return tokens
+
+
+def compute_semantic_paper_suggestions(
+    docs: list,
+    paper_edges: list,
+    concept_links: list,
+    enrichment_by_doc: Dict[str, Dict[str, Any]],
+    *,
+    max_per_paper: int = 2,
+    max_total: int = 18,
+    min_score: float = 0.26,
+) -> List[dict]:
+    """고정 20개 태그(TAG_ONTOLOGY)에 속하지 않는 분야(바이오·물리·HCI 등)나
+    직접 인용이 아직 없는 논문 쌍도 의미적으로 연결할 수 있도록, 제목·추출 개념·
+    구체 방법론 태그·요약을 결합한 로컬 TF-IDF 코사인 유사도 기반 AI 연결 제안을
+    계산한다. 이미 user_link/citation으로 연결됐거나 사용자가 숨긴(dismissed_link)
+    쌍은 제외한다."""
+    if len(docs) < 2:
+        return []
+
+    from services.paper_tags import iter_tag_records
+
+    blocked_pairs = set()
+    for e in paper_edges:
+        etype = e.get("edge_type") or "citation"
+        if etype in {"citation", "user_link", "dismissed_link"}:
+            a, b = str(e.get("doc_id_a") or ""), str(e.get("doc_id_b") or "")
+            if a and b and a != b:
+                blocked_pairs.add((min(a, b), max(a, b)))
+
+    concepts_by_doc: Dict[str, List[str]] = {}
+    for link in concept_links or []:
+        did = link.get("doc_id")
+        name = (link.get("name") or "").strip()
+        if did and name:
+            concepts_by_doc.setdefault(did, [])
+            if name not in concepts_by_doc[did]:
+                concepts_by_doc[did].append(name)
+
+    doc_tf: Dict[str, Dict[str, float]] = {}
+    doc_concepts_norm: Dict[str, Dict[str, str]] = {}
+    df: Dict[str, int] = {}
+
+    for doc in docs:
+        did = doc["id"]
+        meta = doc.get("metadata") or {}
+        enrich = enrichment_by_doc.get(did) or {}
+        title = meta.get("title") or ""
+        summary = enrich.get("summary") or meta.get("summary") or meta.get("abstract") or ""
+        weights: Dict[str, float] = {}
+
+        def _add_terms(tokens: List[str], w: float) -> None:
+            for tok in tokens:
+                weights[tok] = weights.get(tok, 0.0) + w
+
+        _add_terms(_tokenize_for_similarity(title), 2.5)
+        _add_terms(_tokenize_for_similarity(summary), 1.0)
+
+        c_map: Dict[str, str] = {}
+        for cname in concepts_by_doc.get(did, []):
+            clow = cname.lower()
+            c_map[clow] = cname
+            weights[f"__concept__:{clow}"] = weights.get(f"__concept__:{clow}", 0.0) + 3.4
+            _add_terms(_tokenize_for_similarity(cname), 1.8)
+        doc_concepts_norm[did] = c_map
+
+        # 넓은 domain 태그는 직접 관련성 오탐을 막기 위해 제외하고 method/primary_topic만 반영한다.
+        for tag in iter_tag_records(meta):
+            role = tag.get("role")
+            tname = (tag.get("name") or "").strip()
+            if role in {"primary_topic", "method"} and tname and tname != "Other":
+                _add_terms(_tokenize_for_similarity(tname), 1.4)
+
+        if weights:
+            doc_tf[did] = weights
+            for term in weights:
+                df[term] = df.get(term, 0) + 1
+
+    total_docs = max(2, len(docs))
+    tfidf_vecs: Dict[str, Dict[str, float]] = {}
+    norms: Dict[str, float] = {}
+    for did, tf_map in doc_tf.items():
+        vec: Dict[str, float] = {}
+        sq_sum = 0.0
+        for term, tf_val in tf_map.items():
+            idf = math.log((total_docs + 1.0) / (df.get(term, 1) + 1.0)) + 1.0
+            val = (1.0 + math.log(tf_val)) * idf
+            vec[term] = val
+            sq_sum += val * val
+        if sq_sum > 0:
+            tfidf_vecs[did] = vec
+            norms[did] = math.sqrt(sq_sum)
+
+    doc_ids = [d["id"] for d in docs if d["id"] in tfidf_vecs]
+    candidates: List[Tuple[float, str, str, List[str], List[str]]] = []
+
+    for i, a in enumerate(doc_ids):
+        vec_a = tfidf_vecs[a]
+        norm_a = norms[a]
+        for b in doc_ids[i + 1 :]:
+            pair = (min(a, b), max(a, b))
+            if pair in blocked_pairs:
+                continue
+            vec_b = tfidf_vecs[b]
+            dot = 0.0
+            shared_lexical: List[Tuple[float, str]] = []
+            for term, wa in vec_a.items():
+                wb = vec_b.get(term)
+                if wb is None:
+                    continue
+                contrib = wa * wb
+                dot += contrib
+                if not term.startswith("__concept__:"):
+                    shared_lexical.append((contrib, term))
+            if dot <= 0:
+                continue
+            cosine = dot / (norm_a * norms[b])
+            shared_concepts = [
+                doc_concepts_norm[a][k]
+                for k in doc_concepts_norm[a]
+                if k in doc_concepts_norm[b]
+            ]
+            shared_lexical.sort(key=lambda item: -item[0])
+            top_terms = [t for _, t in shared_lexical[:5]]
+            # 단일 일반 단어 우연 일치를 방지: 공유 개념 >= 1 또는 변별 키워드 >= 2 필수
+            if not shared_concepts and len(top_terms) < 2:
+                continue
+            if cosine < min_score:
+                continue
+            candidates.append((cosine, pair[0], pair[1], shared_concepts[:4], top_terms))
+
+    candidates.sort(key=lambda item: -item[0])
+    per_paper_count: Dict[str, int] = {}
+    suggestions: List[dict] = []
+    for score, a, b, shared_concepts, top_terms in candidates:
+        if len(suggestions) >= max_total:
+            break
+        if per_paper_count.get(a, 0) >= max_per_paper or per_paper_count.get(b, 0) >= max_per_paper:
+            continue
+        per_paper_count[a] = per_paper_count.get(a, 0) + 1
+        per_paper_count[b] = per_paper_count.get(b, 0) + 1
+        reason_parts = []
+        if shared_concepts:
+            reason_parts.append(", ".join(shared_concepts[:3]))
+        elif top_terms:
+            reason_parts.append(", ".join(top_terms[:4]))
+        suggestions.append({
+            "source": f"paper:{a}",
+            "target": f"paper:{b}",
+            "type": "suggested_link",
+            "score": round(min(0.99, score), 3),
+            "shared_concepts": shared_concepts,
+            "shared_terms": top_terms,
+            "reason": " · ".join(reason_parts),
+        })
+
+    return suggestions
+
+
 async def sync_document_for_graph(doc_id: str, pages: list, doc_title: str) -> None:
-    """번역 완료 직후 호출되어, 해당 문서의 개념을 추출하고 라이브러리 내
-    다른 논문과의 인용 관계를 매칭해 DB에 저장한다. 실패해도 번역 파이프라인
-    자체는 영향받지 않도록 호출부(translation_job.py)에서 try/except로 감싼다."""
+    """업로드 파싱 완료 또는 번역 완료 직후 호출되어, 해당 문서의 핵심 개념을
+    추출하고 라이브러리 내 다른 논문과의 양방향 인용 관계·인용 문맥을 매칭해
+    DB에 저장한다. 실패해도 상위 파이프라인은 영향받지 않도록 호출부에서 감싼다."""
     from services.library import get_document, patch_document_metadata
     doc = get_document(doc_id)
     if not doc:
@@ -139,15 +524,13 @@ async def sync_document_for_graph(doc_id: str, pages: list, doc_title: str) -> N
 
     from services.llm_client import extract_paper_concepts, find_similar_concepts
     from services.db import db_upsert_concept, db_link_paper_concept, db_get_all_concepts, db_upsert_concept_edge
+    extraction_text = _build_concept_extraction_input(pages)
     concepts = await extract_paper_concepts(
-        doc_title, "\n".join(p.get("text", "") for p in pages[:2]), session_id=doc_id
+        doc_title, extraction_text, session_id=doc_id
     )
 
-    # AI Graph Linking: 새로 만들어진 개념만, 그 시점까지의 전체 개념 이름과
-    # 비교해 유사한 것이 있으면 연결한다. 개념 하나당 LLM 호출 1회로 비용을
-    # 제한한다(쌍마다 호출하지 않음). 같은 배치 안에서 먼저 처리된 개념도
-    # existing_by_normalized에 누적되므로, 한 논문에서 유사/중복 개념이 여러 개
-    # 추출된 경우도 자연히 연결된다.
+    # AI Graph Linking: 새로 만들어진 개념만 기존 개념 후보군(사전 선별 최대 60개)과
+    # 비교해 동의어/약어 관계이면 비파괴적으로 similar_to 엣지를 추가한다.
     existing_by_normalized = {c["normalized_name"]: c for c in db_get_all_concepts()}
 
     for c in concepts:
@@ -162,7 +545,8 @@ async def sync_document_for_graph(doc_id: str, pages: list, doc_title: str) -> N
         if is_new and existing_by_normalized:
             try:
                 ensure_processing_allowed(doc, "recommendation")
-                candidate_names = [c2["name"] for c2 in existing_by_normalized.values()]
+                all_names = [c2["name"] for c2 in existing_by_normalized.values()]
+                candidate_names = _select_similar_concept_candidates(name, all_names, limit=60)
                 matches = await find_similar_concepts(name, candidate_names, session_id=doc_id)
                 for m in matches:
                     matched_name = (m.get("concept") or "").strip()
@@ -175,17 +559,45 @@ async def sync_document_for_graph(doc_id: str, pages: list, doc_title: str) -> N
         existing_by_normalized[normalized] = {"id": concept_id, "name": name, "normalized_name": normalized}
 
     try:
-        from services.reference_parser import extract_reference_list
-        from services.primer import _match_library_references
-        from services.db import db_upsert_paper_edge
-        reference_map = extract_reference_list(pages)
-        matches = _match_library_references(reference_map, doc_id, username)
-        for m in matches:
-            db_upsert_paper_edge(doc_id, m["doc_id"], "citation", {"ref_num": m["ref_num"]})
+        _sync_bidirectional_citations(doc_id, pages, doc, username)
     except Exception:
         pass  # 참고문헌 파싱/매칭 실패는 조용히 무시한다 (primer.py와 동일한 철학)
 
     patch_document_metadata(doc_id, {"graph_synced_at": datetime.now(timezone.utc).isoformat()})
+
+
+def schedule_initial_graph_sync(doc_id: str, pages: list, doc_title: str) -> None:
+    """업로드 파싱이 끝난 연구 논문에 대해 번역 완료를 기다리지 않고
+    개념·태그·양방향 인용 분석을 백그라운드 태스크로 즉시 시작한다."""
+    async def _run() -> None:
+        try:
+            from services.library import get_document
+            doc = get_document(doc_id)
+            if not doc or doc.get("document_mode", "research") != "research":
+                return
+            meta = doc.get("metadata") or {}
+            if not meta.get("graph_synced_at") and doc_id not in _syncing:
+                _syncing.add(doc_id)
+                try:
+                    await sync_document_for_graph(doc_id, pages, doc_title)
+                finally:
+                    _syncing.discard(doc_id)
+            from services.paper_tags import classify_and_store_paper_tags, needs_ai_reclassification
+            fresh_doc = get_document(doc_id) or doc
+            if needs_ai_reclassification(fresh_doc.get("metadata") or {}) and doc_id not in _syncing_tags:
+                _syncing_tags.add(doc_id)
+                try:
+                    await classify_and_store_paper_tags(doc_id, pages, doc_title, force=False)
+                finally:
+                    _syncing_tags.discard(doc_id)
+        except Exception as exc:
+            logger.debug("초기 지식 그래프 동기화 건너뜀/실패 (doc_id=%s): %s", doc_id, exc)
+
+    try:
+        loop = asyncio.get_running_loop()
+        loop.create_task(_run())
+    except RuntimeError:
+        pass
 
 
 async def sync_question_for_graph(chat_id: int, doc_id_or_compare_id: str, question_text: str) -> None:
@@ -272,7 +684,7 @@ async def _backfill_one(doc_id: str) -> None:
         _syncing.discard(doc_id)
 
 
-async def _backfill_paper_tags(doc_id: str) -> None:
+async def _backfill_paper_tags(doc_id: str, force: bool = False) -> None:
     try:
         from services.library import get_document, get_pdf_path
         from services.paper_tags import classify_and_store_paper_tags
@@ -283,7 +695,7 @@ async def _backfill_paper_tags(doc_id: str) -> None:
         from services.reparse import load_document_pages
         pages = await asyncio.to_thread(load_document_pages, doc_id, doc, pdf_path)
         title = (doc.get("metadata") or {}).get("title") or doc.get("filename") or ""
-        await classify_and_store_paper_tags(doc_id, pages, title, force=False)
+        await classify_and_store_paper_tags(doc_id, pages, title, force=force)
     except Exception as e:
         logger.warning(f"논문 태그 백필 실패 (doc_id={doc_id}): {e}")
     finally:
@@ -510,6 +922,8 @@ async def get_graph_data(username: str) -> dict:
             "highlight_count": int(enrich.get("highlight_count") or 0),
             "memo_count": 0,
             "recent_memos": [],
+            "graph_synced_at": meta.get("graph_synced_at"),
+            "is_synced": bool(meta.get("graph_synced_at")),
         }
         nodes.append(paper_node)
         paper_node_by_doc[doc_id] = paper_node
@@ -521,11 +935,14 @@ async def get_graph_data(username: str) -> dict:
     edges.extend(_build_category_edges(docs))
     _queue_tag_nodes(docs, nodes, edges)
 
-    # 인용 및 사용자 직접 연결 엣지(paper_edges).
+    # 인용 및 사용자 직접 연결 엣지(paper_edges). dismissed_link는 제안 숨김 마커로만 쓴다.
     paper_edges = db_get_paper_edges_for_docs(doc_ids)
+    citation_edge_count = 0
     for e in paper_edges:
         detail = e.get("detail") if isinstance(e.get("detail"), dict) else None
         raw_edge_type = e.get("edge_type") or "citation"
+        if raw_edge_type == "dismissed_link":
+            continue
         edge_payload = {
             "source": f"paper:{e['doc_id_a']}",
             "target": f"paper:{e['doc_id_b']}",
@@ -533,8 +950,17 @@ async def get_graph_data(username: str) -> dict:
         }
         if detail:
             edge_payload["detail"] = detail
-            if raw_edge_type == "citation" and detail.get("ref_num") is not None:
-                edge_payload["ref_num"] = detail["ref_num"]
+            if raw_edge_type == "citation":
+                if detail.get("ref_num") is not None:
+                    edge_payload["ref_num"] = detail["ref_num"]
+                if detail.get("relation"):
+                    edge_payload["relation"] = detail["relation"]
+                if detail.get("context"):
+                    edge_payload["context"] = detail["context"]
+                if detail.get("match_method"):
+                    edge_payload["match_method"] = detail["match_method"]
+        if raw_edge_type == "citation":
+            citation_edge_count += 1
         if raw_edge_type == "user_link":
             rel = (detail or {}).get("relation")
             edge_payload["relation"] = rel if rel in ALLOWED_USER_LINK_RELATIONS else "related"
@@ -577,6 +1003,12 @@ async def get_graph_data(username: str) -> dict:
             "target": f"concept:{e['concept_id_b']}",
             "type": "similar_to",
         })
+
+    # 도메인 무관 로컬 의미 유사도(TF-IDF + 개념/방법론) 기반 AI 연결 제안 엣지.
+    suggested_edges = compute_semantic_paper_suggestions(
+        docs, paper_edges, concept_links, paper_enrichment,
+    )
+    edges.extend(suggested_edges)
 
     # Note 노드: LLM 호출 불필요, memos 서버 미러를 그대로 노출 + 논문별 요약 통계 병합.
     memo_summary_by_doc = _queue_note_nodes(doc_ids, nodes, edges)
@@ -629,12 +1061,24 @@ async def get_graph_data(username: str) -> dict:
         if f["id"] in used_folder_ids
     ]
 
+    synced_count = sum(1 for d in docs if (d.get("metadata") or {}).get("graph_synced_at"))
+    sync_status = {
+        "total_papers": len(docs),
+        "synced_papers": synced_count,
+        "pending_papers": len(pending_docs),
+        "pending_tags": len(pending_tag_docs),
+        "citation_edges": citation_edge_count,
+        "suggested_edges": len(suggested_edges),
+        "is_syncing": bool(pending_docs or pending_tag_docs),
+    }
+
     return {
         "nodes": nodes,
         "edges": edges,
         "folders": folders_payload,
         "pending_docs": pending_docs,
         "pending_tag_docs": pending_tag_docs,
+        "sync_status": sync_status,
     }
 
 
@@ -689,6 +1133,91 @@ def delete_user_paper_link(username: str, source_doc_id: str, target_doc_id: str
         raise PermissionError("Document not found")
 
     return db_delete_paper_edge(src, tgt, "user_link")
+
+
+def respond_to_suggested_link(
+    username: str,
+    source_doc_id: str,
+    target_doc_id: str,
+    action: str,
+    relation: str = "related",
+    note: str = "",
+) -> dict:
+    """AI 연결 제안(`suggested_link`)을 수락(user_link로 승격)하거나 숨김(dismissed_link 기록) 처리한다."""
+    from services.db import db_delete_paper_edge, db_upsert_paper_edge
+
+    src = str(source_doc_id or "").strip()
+    tgt = str(target_doc_id or "").strip()
+    act = str(action or "").strip().lower()
+    if not src or not tgt or src == tgt:
+        raise ValueError("Two distinct document IDs are required")
+    if act not in {"accept", "dismiss"}:
+        raise ValueError("action must be 'accept' or 'dismiss'")
+
+    owned_ids = {d["id"] for d in _list_research_documents(username)}
+    if src not in owned_ids or tgt not in owned_ids:
+        raise PermissionError("Document not found")
+
+    lo, hi = (src, tgt) if src < tgt else (tgt, src)
+    if act == "dismiss":
+        db_upsert_paper_edge(lo, hi, "dismissed_link", {"dismissed": True})
+        return {"action": "dismissed", "source": f"paper:{src}", "target": f"paper:{tgt}"}
+
+    db_delete_paper_edge(lo, hi, "dismissed_link")
+    edge = upsert_user_paper_link(username, src, tgt, relation=relation, note=note)
+    return {"action": "accepted", "edge": edge}
+
+
+async def resync_graph_documents(username: str, doc_id: Optional[str] = None) -> dict:
+    """단일 논문 또는 사용자의 전체 연구 논문에 대해 그래프(개념·태그·양방향 인용)를
+    명시적으로 재분석한다."""
+    from services.library import get_document, get_pdf_path
+    from services.reparse import load_document_pages
+    from services.paper_tags import classify_and_store_paper_tags
+
+    docs = _list_research_documents(username)
+    owned_by_id = {d["id"]: d for d in docs}
+
+    if doc_id:
+        clean_id = str(doc_id).strip()
+        target = owned_by_id.get(clean_id)
+        if not target:
+            raise PermissionError("Document not found")
+        pdf_path = get_pdf_path(clean_id)
+        if not pdf_path:
+            raise ValueError("PDF file not found for document")
+        pages = await asyncio.to_thread(load_document_pages, clean_id, target, pdf_path)
+        title = (target.get("metadata") or {}).get("title") or target.get("filename") or ""
+        await sync_document_for_graph(clean_id, pages, title)
+        try:
+            await classify_and_store_paper_tags(clean_id, pages, title, force=True)
+        except Exception as exc:
+            logger.warning("태그 재분류 건너뜀 (doc_id=%s): %s", clean_id, exc)
+        return {"synced": [clean_id], "queued": []}
+
+    # 전체 재분석: 캐시된 페이지가 있는 논문들의 양방향 인용을 즉시 보강하고,
+    # 개념/태그 재추출을 백그라운드로 큐잉한다.
+    from services.cache import get_cached_pages
+    queued: List[str] = []
+    for d in docs:
+        did = d["id"]
+        pdf_path = get_pdf_path(did)
+        if pdf_path:
+            cached = get_cached_pages(did, pdf_path)
+            if cached:
+                try:
+                    _sync_bidirectional_citations(did, cached, d, username)
+                except Exception:
+                    pass
+        queued.append(did)
+        if did not in _syncing:
+            _syncing.add(did)
+            asyncio.create_task(_backfill_one(did))
+        if did not in _syncing_tags:
+            _syncing_tags.add(did)
+            asyncio.create_task(_backfill_paper_tags(did, force=True))
+
+    return {"synced": [], "queued": queued}
 
 
 async def get_related_questions(username: str, node_id: str) -> List[dict]:

@@ -54,6 +54,7 @@ export const NODE_TYPE_SPECS = {
 export const EDGE_TYPE_ORDER = [
   'user_link',
   'citation',
+  'suggested_link',
   'category',
   'similar_to',
   'has_concept',
@@ -96,6 +97,15 @@ export const EDGE_TYPE_SPECS = {
     colorVar: '--rg-edge-citation',
     fallback: '#64748b',
     labelKey: 'common:researchGraph.edgeType.citation',
+  },
+  suggested_link: {
+    type: 'suggested_link',
+    lineStyle: 'dashed',
+    arrow: false,
+    curved: true,
+    colorVar: '--rg-edge-suggested',
+    fallback: '#8b5cf6',
+    labelKey: 'common:researchGraph.edgeType.suggested_link',
   },
   category: {
     type: 'category',
@@ -408,6 +418,7 @@ export function enrichGraphElements(graphData, { favoriteIds = new Set(), memoCo
     nodes,
     edges: rawEdges.map(edge => ({ ...edge })),
     folders: Array.isArray(graphData?.folders) ? graphData.folders.map(f => ({ ...f })) : [],
+    sync_status: graphData?.sync_status ? { ...graphData.sync_status } : null,
   }
 }
 
@@ -729,6 +740,7 @@ export function categorizePaperRelations(paperId, neighborNodes, connectedEdges)
   const nodeById = new Map((neighborNodes || []).map(n => [n.id, n]))
   const buckets = {
     userLinks: [],
+    suggestedLinks: [],
     cites: [],
     citedBy: [],
     sharedTopic: [],
@@ -756,12 +768,25 @@ export function categorizePaperRelations(paperId, neighborNodes, connectedEdges)
         relation: edge.relation || edge.detail?.relation || 'related',
         note: edge.note || edge.detail?.note || '',
       })
+    } else if (edge.type === 'suggested_link') {
+      if (seen.suggestedLinks.has(node.id)) continue
+      seen.suggestedLinks.add(node.id)
+      buckets.suggestedLinks.push({
+        node,
+        edge,
+        score: Number(edge.score || 0),
+        reason: edge.reason || '',
+        sharedConcepts: Array.isArray(edge.shared_concepts) ? edge.shared_concepts : [],
+        sharedTerms: Array.isArray(edge.shared_terms) ? edge.shared_terms : [],
+      })
     } else if (edge.type === 'citation') {
       const bucketKey = edge.source === paperId ? 'cites' : 'citedBy'
       if (seen[bucketKey].has(node.id)) continue
       seen[bucketKey].add(node.id)
       const refNum = edge.ref_num ?? edge.detail?.ref_num ?? null
-      buckets[bucketKey].push({ node, edge, refNum })
+      const relation = edge.relation || edge.detail?.relation || null
+      const context = edge.context || edge.detail?.context || ''
+      buckets[bucketKey].push({ node, edge, refNum, relation, context })
     } else if (edge.type === 'category') {
       if (seen.sharedTopic.has(node.id)) continue
       seen.sharedTopic.add(node.id)
@@ -950,6 +975,7 @@ export function getLensPreset(lens) {
       edgeTypes: {
         user_link: true,
         citation: true,
+        suggested_link: false,
         category: false,
         similar_to: false,
         has_concept: false,
@@ -966,6 +992,7 @@ export function getLensPreset(lens) {
       edgeTypes: {
         user_link: true,
         citation: true,
+        suggested_link: false,
         category: true,
         similar_to: false,
         has_concept: false,
@@ -1234,4 +1261,445 @@ export function placeLabelsWithoutOverlap(candidates, { padX = 10, padY = 6 } = 
     placed.push(cand)
   }
   return placed
+}
+
+/**
+ * Collect the focused node, ranked related papers, and associated graph data
+ * (concepts, tags, notes, figures, user links, citations) for the Research Graph
+ * right-sidebar AI Q&A context.
+ */
+export function collectGraphChatContext(graphData, nodeId = null, { maxRelatedPapers = 5, activeNode = null } = {}) {
+  const nodes = Array.isArray(graphData?.nodes) ? graphData.nodes : []
+  const edges = Array.isArray(graphData?.edges) ? graphData.edges : []
+  const nodeById = new Map(nodes.map(n => [n.id, n]))
+  const paperNodes = nodes.filter(n => n.type === 'paper')
+  const paperByDocId = new Map(paperNodes.map(p => [p.doc_id, p]))
+
+  const focusNode = activeNode || (nodeId ? nodeById.get(nodeId) : null) || null
+
+  // Index edges for fast neighborhood & 2-hop shared concept/tag lookups
+  const conceptToPaperIds = new Map()
+  const paperToConceptIds = new Map()
+  const similarConceptMap = new Map()
+  const tagToPaperIds = new Map()
+  const paperToTagEntries = new Map()
+  const paperToNotes = new Map()
+  const paperToFigures = new Map()
+  const directPaperEdges = new Map() // paperId -> [{ otherId, edge, direction }]
+
+  const pushMapList = (map, key, val) => {
+    if (!map.has(key)) map.set(key, [])
+    map.get(key).push(val)
+  }
+
+  for (const e of edges) {
+    if (!e?.source || !e?.target) continue
+    const { source, target, type } = e
+    if (type === 'has_concept') {
+      pushMapList(conceptToPaperIds, target, source)
+      pushMapList(paperToConceptIds, source, target)
+    } else if (type === 'similar_to') {
+      pushMapList(similarConceptMap, source, target)
+      pushMapList(similarConceptMap, target, source)
+    } else if (type === 'tagged_with') {
+      pushMapList(tagToPaperIds, target, source)
+      pushMapList(paperToTagEntries, source, { tagId: target, role: e.role || 'legacy' })
+    } else if (type === 'notes_on') {
+      const noteNode = nodeById.get(source)
+      if (noteNode) pushMapList(paperToNotes, target, noteNode)
+    } else if (type === 'shows_figure') {
+      const figNode = nodeById.get(source)
+      if (figNode) pushMapList(paperToFigures, target, figNode)
+    } else if (type === 'user_link' || type === 'citation' || type === 'category' || type === 'suggested_link') {
+      pushMapList(directPaperEdges, source, { otherId: target, edge: e, direction: 'out' })
+      pushMapList(directPaperEdges, target, { otherId: source, edge: e, direction: 'in' })
+    }
+  }
+
+  const collectRelatedPapersForPaper = (centerPaperId) => {
+    const candidates = new Map() // paperId -> entry
+    const addCandidate = (otherPaperId, score, relationType, detail = '') => {
+      if (!otherPaperId || otherPaperId === centerPaperId) return
+      const pNode = nodeById.get(otherPaperId)
+      if (!pNode || pNode.type !== 'paper' || !pNode.doc_id) return
+      let entry = candidates.get(otherPaperId)
+      if (!entry) {
+        entry = {
+          docId: pNode.doc_id,
+          nodeId: pNode.id,
+          label: pNode.label || pNode.doc_id,
+          year: pNode.year || null,
+          importance: Number(pNode.importance || 0),
+          score: 0,
+          relationType,
+          relationDetail: detail,
+          reasons: [],
+        }
+        candidates.set(otherPaperId, entry)
+      }
+      if (score > entry.score) {
+        entry.score = score
+        entry.relationType = relationType
+        entry.relationDetail = detail
+      } else {
+        entry.score = Math.min(200, entry.score + Math.round(score * 0.15))
+      }
+      const reasonKey = `${relationType}:${detail}`
+      if (!entry.reasons.some(r => `${r.type}:${r.detail}` === reasonKey)) {
+        entry.reasons.push({ type: relationType, detail })
+      }
+    }
+
+    // 1. Direct edges: user_link, citation, category
+    for (const item of directPaperEdges.get(centerPaperId) || []) {
+      const { otherId, edge, direction } = item
+      if (edge.type === 'user_link') {
+        addCandidate(otherId, 100, 'user_link', edge.relation || 'related')
+      } else if (edge.type === 'citation') {
+        addCandidate(
+          otherId,
+          85,
+          direction === 'out' ? 'cites' : 'cited_by',
+          edge.ref_num != null ? `[${edge.ref_num}]` : '',
+        )
+      } else if (edge.type === 'category') {
+        addCandidate(otherId, 65, 'category', edge.category || '')
+      } else if (edge.type === 'suggested_link') {
+        addCandidate(otherId, 58, 'suggested_link', edge.reason || '')
+      }
+    }
+
+    // 2. Shared concepts (direct + 1-hop similar_to concepts)
+    const centerConceptIds = new Set(paperToConceptIds.get(centerPaperId) || [])
+    const expandedConceptIds = new Set(centerConceptIds)
+    for (const cid of centerConceptIds) {
+      for (const simId of similarConceptMap.get(cid) || []) {
+        expandedConceptIds.add(simId)
+      }
+    }
+    const sharedConceptsByPaper = new Map()
+    for (const cid of expandedConceptIds) {
+      const cNode = nodeById.get(cid)
+      const cLabel = cNode?.label || ''
+      const isDirect = centerConceptIds.has(cid)
+      for (const pid of conceptToPaperIds.get(cid) || []) {
+        if (pid === centerPaperId) continue
+        if (!sharedConceptsByPaper.has(pid)) sharedConceptsByPaper.set(pid, [])
+        if (cLabel && !sharedConceptsByPaper.get(pid).includes(cLabel)) {
+          sharedConceptsByPaper.get(pid).push(cLabel)
+        }
+        addCandidate(pid, isDirect ? 48 : 38, 'shared_concept', cLabel)
+      }
+    }
+    for (const [pid, names] of sharedConceptsByPaper.entries()) {
+      const entry = candidates.get(pid)
+      if (entry && names.length > 1) {
+        entry.score = Math.min(200, entry.score + (names.length - 1) * 8)
+        if (entry.relationType === 'shared_concept') {
+          entry.relationDetail = names.slice(0, 2).join(', ')
+        }
+      }
+    }
+
+    // 3. Shared structured tags (primary_topic / method)
+    for (const { tagId, role } of paperToTagEntries.get(centerPaperId) || []) {
+      if (role !== 'primary_topic' && role !== 'method') continue
+      const tNode = nodeById.get(tagId)
+      for (const pid of tagToPaperIds.get(tagId) || []) {
+        if (pid === centerPaperId) continue
+        addCandidate(pid, role === 'primary_topic' ? 42 : 30, 'shared_tag', tNode?.label || '')
+      }
+    }
+
+    return [...candidates.values()]
+      .sort((a, b) => b.score - a.score || b.importance - a.importance || a.label.localeCompare(b.label))
+      .slice(0, maxRelatedPapers)
+  }
+
+  const collectPaperData = (paperId) => {
+    const concepts = [...new Set(paperToConceptIds.get(paperId) || [])]
+      .map(id => nodeById.get(id))
+      .filter(Boolean)
+    const tags = [...new Map((paperToTagEntries.get(paperId) || []).map(x => [x.tagId, x])).values()]
+      .map(x => {
+        const tn = nodeById.get(x.tagId)
+        return tn ? { ...tn, role: x.role || tn.role } : null
+      })
+      .filter(Boolean)
+    const notes = paperToNotes.get(paperId) || []
+    const figures = paperToFigures.get(paperId) || []
+    const userLinks = []
+    const cites = []
+    const citedBy = []
+    for (const item of directPaperEdges.get(paperId) || []) {
+      const other = nodeById.get(item.otherId)
+      if (!other) continue
+      if (item.edge.type === 'user_link') {
+        userLinks.push({ targetLabel: other.label, relation: item.edge.relation || 'related', note: item.edge.note || '' })
+      } else if (item.edge.type === 'citation') {
+        if (item.direction === 'out') cites.push({ label: other.label, refNum: item.edge.ref_num ?? null })
+        else citedBy.push({ label: other.label, refNum: item.edge.ref_num ?? null })
+      }
+    }
+    return { concepts, tags, notes, figures, userLinks, cites, citedBy }
+  }
+
+  // Case 1: Paper node
+  if (focusNode?.type === 'paper' && focusNode.doc_id) {
+    const relatedPapers = collectRelatedPapersForPaper(focusNode.id)
+    const data = collectPaperData(focusNode.id)
+    const lines = [`Focused Paper: ${focusNode.label || focusNode.doc_id}`]
+    if (relatedPapers.length) {
+      lines.push('Related Papers in Graph:')
+      relatedPapers.forEach(rp => {
+        lines.push(`- ${rp.label} (${rp.relationType}${rp.relationDetail ? `: ${rp.relationDetail}` : ''})`)
+      })
+    }
+    return {
+      scope: 'paper',
+      focusNode,
+      primaryDocId: focusNode.doc_id,
+      primaryPaper: focusNode,
+      relatedPapers,
+      ...data,
+      similarConcepts: [],
+      graphContextText: lines.join('\n'),
+    }
+  }
+
+  // Case 2: Note or Figure node -> focus on its parent paper + that paper's related papers
+  if ((focusNode?.type === 'note' || focusNode?.type === 'figure') && focusNode.doc_id) {
+    const parentPaper = paperByDocId.get(focusNode.doc_id) || nodeById.get(`paper:${focusNode.doc_id}`) || null
+    const relatedPapers = parentPaper ? collectRelatedPapersForPaper(parentPaper.id) : []
+    const data = parentPaper ? collectPaperData(parentPaper.id) : {
+      concepts: [], tags: [], notes: [], figures: [], userLinks: [], cites: [], citedBy: [],
+    }
+    const lines = [
+      focusNode.type === 'note'
+        ? `Focused Note (p.${focusNode.page ?? '?'}): ${focusNode.content || focusNode.label || ''}`
+        : `Focused Figure/Table (${focusNode.label || ''}, p.${focusNode.page ?? '?'}): ${focusNode.caption || ''}`,
+    ]
+    if (focusNode.sentence_text) lines.push(`Highlighted Sentence: ${focusNode.sentence_text}`)
+    if (parentPaper) lines.push(`Parent Paper: ${parentPaper.label}`)
+    return {
+      scope: focusNode.type,
+      focusNode,
+      primaryDocId: focusNode.doc_id,
+      primaryPaper: parentPaper,
+      relatedPapers,
+      ...data,
+      similarConcepts: [],
+      graphContextText: lines.join('\n'),
+    }
+  }
+
+  // Case 3: Concept or Tag node
+  if (focusNode?.type === 'concept' || focusNode?.type === 'tag') {
+    const isConcept = focusNode.type === 'concept'
+    const similarConcepts = isConcept
+      ? [...new Set(similarConceptMap.get(focusNode.id) || [])].map(id => nodeById.get(id)).filter(Boolean)
+      : []
+    const directPids = isConcept
+      ? (conceptToPaperIds.get(focusNode.id) || [])
+      : (tagToPaperIds.get(focusNode.id) || [])
+    const paperMap = new Map()
+    for (const pid of directPids) {
+      const pNode = nodeById.get(pid)
+      if (!pNode || pNode.type !== 'paper' || !pNode.doc_id) continue
+      paperMap.set(pid, {
+        docId: pNode.doc_id,
+        nodeId: pNode.id,
+        label: pNode.label || pNode.doc_id,
+        year: pNode.year || null,
+        importance: Number(pNode.importance || 0),
+        score: 90,
+        relationType: isConcept ? 'has_concept' : 'tagged_with',
+        relationDetail: focusNode.label || '',
+        reasons: [{ type: isConcept ? 'has_concept' : 'tagged_with', detail: focusNode.label || '' }],
+      })
+    }
+    if (isConcept) {
+      for (const sim of similarConcepts) {
+        for (const pid of conceptToPaperIds.get(sim.id) || []) {
+          if (paperMap.has(pid)) continue
+          const pNode = nodeById.get(pid)
+          if (!pNode || pNode.type !== 'paper' || !pNode.doc_id) continue
+          paperMap.set(pid, {
+            docId: pNode.doc_id,
+            nodeId: pNode.id,
+            label: pNode.label || pNode.doc_id,
+            year: pNode.year || null,
+            importance: Number(pNode.importance || 0),
+            score: 60,
+            relationType: 'similar_to',
+            relationDetail: sim.label || '',
+            reasons: [{ type: 'similar_to', detail: sim.label || '' }],
+          })
+        }
+      }
+    }
+    const relatedPapers = [...paperMap.values()]
+      .sort((a, b) => b.score - a.score || b.importance - a.importance)
+      .slice(0, maxRelatedPapers + 1)
+    const notes = relatedPapers.flatMap(rp => paperToNotes.get(rp.nodeId) || [])
+    const figures = relatedPapers.flatMap(rp => paperToFigures.get(rp.nodeId) || [])
+    const lines = [
+      `Focused ${isConcept ? 'Concept' : 'Research Tag'}: ${focusNode.label || ''}${focusNode.kind ? ` (${focusNode.kind})` : ''}${focusNode.role ? ` (${focusNode.role})` : ''}`,
+    ]
+    if (similarConcepts.length) {
+      lines.push(`Similar Concepts: ${similarConcepts.map(c => c.label).join(', ')}`)
+    }
+    return {
+      scope: focusNode.type,
+      focusNode,
+      primaryDocId: null,
+      primaryPaper: null,
+      relatedPapers,
+      concepts: isConcept ? [focusNode, ...similarConcepts] : [],
+      tags: isConcept ? [] : [focusNode],
+      notes,
+      figures,
+      userLinks: [],
+      cites: [],
+      citedBy: [],
+      similarConcepts,
+      graphContextText: lines.join('\n'),
+    }
+  }
+
+  // Case 4: Recommendation ghost node
+  if (focusNode?.type === 'recommendation') {
+    const linkedDocIds = Array.isArray(focusNode.linkedDocIds) ? focusNode.linkedDocIds : []
+    const relatedPapers = linkedDocIds
+      .map(docId => paperByDocId.get(docId))
+      .filter(Boolean)
+      .slice(0, maxRelatedPapers + 1)
+      .map(pNode => ({
+        docId: pNode.doc_id,
+        nodeId: pNode.id,
+        label: pNode.label || pNode.doc_id,
+        year: pNode.year || null,
+        importance: Number(pNode.importance || 0),
+        score: 80,
+        relationType: 'recommended_for',
+        relationDetail: '',
+        reasons: [{ type: 'recommended_for', detail: '' }],
+      }))
+    const lines = [
+      `Focused Recommended Paper (not yet in library): ${focusNode.label || ''}`,
+      focusNode.reason ? `Recommendation Reason: ${focusNode.reason}` : '',
+    ].filter(Boolean)
+    return {
+      scope: 'recommendation',
+      focusNode,
+      primaryDocId: null,
+      primaryPaper: null,
+      relatedPapers,
+      concepts: [],
+      tags: [],
+      notes: [],
+      figures: [],
+      userLinks: [],
+      cites: [],
+      citedBy: [],
+      similarConcepts: [],
+      graphContextText: lines.join('\n'),
+    }
+  }
+
+  // Case 5: Whole graph overview (no node selected)
+  const topPapers = [...paperNodes]
+    .sort((a, b) => Number(b.importance || 0) - Number(a.importance || 0))
+    .slice(0, maxRelatedPapers)
+    .map(pNode => ({
+      docId: pNode.doc_id,
+      nodeId: pNode.id,
+      label: pNode.label || pNode.doc_id,
+      year: pNode.year || null,
+      importance: Number(pNode.importance || 0),
+      score: 50,
+      relationType: 'overview_hub',
+      relationDetail: '',
+      reasons: [],
+    }))
+  const summary = computeGraphSummary(graphData || { nodes: [], edges: [] })
+  const overviewConcepts = summary.hubConcepts.slice(0, 8).map(c => ({ id: c.id, label: c.label }))
+  const allNotes = nodes.filter(n => n.type === 'note')
+  const allFigures = nodes.filter(n => n.type === 'figure')
+  const overviewLines = [
+    `Whole Research Graph Overview: ${paperNodes.length} papers, ${edges.length} edges.`,
+    overviewConcepts.length ? `Top Hub Concepts: ${overviewConcepts.map(c => c.label).join(', ')}` : '',
+    summary.isolatedPapers.length ? `Isolated Papers: ${summary.isolatedPapers.length}` : '',
+  ].filter(Boolean)
+  return {
+    scope: 'overview',
+    focusNode: null,
+    primaryDocId: null,
+    primaryPaper: null,
+    relatedPapers: topPapers,
+    concepts: overviewConcepts,
+    tags: nodes.filter(n => n.type === 'tag').slice(0, 8),
+    notes: allNotes,
+    figures: allFigures,
+    userLinks: [],
+    cites: [],
+    citedBy: [],
+    similarConcepts: [],
+    graphContextText: overviewLines.join('\n'),
+  }
+}
+
+/**
+ * Compute an intent-driven perspective subgraph around a set of matched nodes
+ * (e.g., from search). Includes all matched nodes plus 1-hop connected papers
+ * (so matching a concept/tag/note pulls in its papers) and bridge concepts/tags
+ * connecting those papers.
+ */
+export function computeSearchSubgraph(nodes, edges, matchedNodeIds) {
+  const validIds = new Set((nodes || []).map(n => n.id))
+  const nodeById = new Map((nodes || []).map(n => [n.id, n]))
+  const seeds = new Set((matchedNodeIds || []).filter(id => validIds.has(id)))
+  if (seeds.size === 0) return new Set()
+
+  const included = new Set(seeds)
+  const focusedPapers = new Set()
+  for (const id of seeds) {
+    const n = nodeById.get(id)
+    if (n?.type === 'paper') focusedPapers.add(id)
+  }
+
+  // Pull in papers connected directly to matched concepts/tags/notes/figures
+  for (const e of edges || []) {
+    if (!e?.source || !e?.target) continue
+    if (seeds.has(e.source) && validIds.has(e.target)) {
+      const targetNode = nodeById.get(e.target)
+      if (targetNode?.type === 'paper') {
+        included.add(e.target)
+        focusedPapers.add(e.target)
+      }
+    }
+    if (seeds.has(e.target) && validIds.has(e.source)) {
+      const sourceNode = nodeById.get(e.source)
+      if (sourceNode?.type === 'paper') {
+        included.add(e.source)
+        focusedPapers.add(e.source)
+      }
+    }
+  }
+
+  // Include shared bridge concepts/tags connecting 2+ focused papers
+  if (focusedPapers.size >= 2) {
+    const bridgeCounts = new Map()
+    for (const e of edges || []) {
+      if (e?.type !== 'has_concept' && e?.type !== 'tagged_with') continue
+      if (focusedPapers.has(e.source) && validIds.has(e.target)) {
+        bridgeCounts.set(e.target, (bridgeCounts.get(e.target) || 0) + 1)
+      }
+    }
+    for (const [bridgeId, count] of bridgeCounts.entries()) {
+      if (count >= 2) included.add(bridgeId)
+    }
+  }
+
+  return included
 }

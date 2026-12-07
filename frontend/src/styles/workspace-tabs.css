@@ -97,6 +97,11 @@ body.light-theme #tab-workspace .workspace-topnav { background: var(--topbar-bg,
 
 /* Chat detail is an internal view of the AI Chats tab. */
 .has-tab-workspace #chat-drawer-overlay { display: none !important; }
+#workspace-tab-panel > #compare-screen {
+  z-index: 6;
+  background: var(--bg-base, var(--bg-primary));
+}
+#workspace-tab-panel > #compare-screen:not(.active) { display: none; }
 #workspace-tab-panel > #chat-drawer { position: absolute; inset: 0; width: 100%; max-width: none; height: 100%; border: 0; border-radius: 0; }
 #workspace-tab-panel > #chat-drawer:not(.open) { display: none; }
 #workspace-tab-panel > #chat-drawer.open { transform: none; }

@@ -513,6 +513,13 @@ def start_processing_after_classification(doc_id: str, sessions: dict) -> None:
     if latest_task(doc_id, "primer") is None:
         from routers.primer import _ensure_generation_started
         _ensure_generation_started(doc_id, target, resolved, session, doc["username"])
+    if doc.get("document_mode", "research") == "research":
+        try:
+            from services.knowledge_graph import schedule_initial_graph_sync
+            doc_title = (doc.get("metadata") or {}).get("title") or doc.get("filename") or ""
+            schedule_initial_graph_sync(doc_id, pages, doc_title)
+        except Exception:
+            pass
     title = session.get("metadata", {}).get("title") or session.get("filename", "document.pdf")
     if options.get("keyword_mode") == "auto" and latest_task(doc_id, "keywords") is None:
         from services.insight_job import start_keyword_job

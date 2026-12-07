@@ -870,6 +870,54 @@ export function streamCompareChatAPI(docIds, messages, onToken, onDone, onError)
 }
 
 /**
+ * Research Graph 우측 사이드바에서 선택한 노드와 관련 논문/그래프 데이터를
+ * 함께 참조해 답변을 스트리밍하는 API.
+ */
+export function streamGraphChatAPI(payload, onToken, onDone, onError) {
+  const controller = new AbortController()
+
+  fetch(`${API_BASE}/chat/graph/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      node_id: payload?.nodeId || null,
+      node_type: payload?.nodeType || null,
+      node_label: payload?.nodeLabel || null,
+      primary_doc_id: payload?.primaryDocId || null,
+      related_doc_ids: Array.isArray(payload?.relatedDocIds) ? payload.relatedDocIds : [],
+      graph_context: payload?.graphContext || null,
+      thread_id: payload?.threadId || null,
+      messages: Array.isArray(payload?.messages) ? payload.messages : [],
+    }),
+    signal: controller.signal,
+  })
+    .then(async (res) => {
+      if (!res.ok) { onError(await apiError(res)); return }
+
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+
+        const token = decoder.decode(value, { stream: true })
+        if (token) {
+          onToken(token)
+        }
+      }
+      onDone()
+    })
+    .catch((err) => {
+      if (err.name !== 'AbortError') {
+        onError(err)
+      }
+    })
+
+  return () => controller.abort()
+}
+
+/**
  * 문서 ID 조합에 대한 비교 채팅 히스토리를 반환합니다.
  */
 export async function getCompareChatHistoryAPI(docIds) {

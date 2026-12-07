@@ -277,6 +277,18 @@ class GraphUserLinkRequest(BaseModel):
     note: str = ""
 
 
+class GraphSuggestionResponseRequest(BaseModel):
+    source_doc_id: str
+    target_doc_id: str
+    action: str  # "accept" | "dismiss"
+    relation: str = "related"
+    note: str = ""
+
+
+class GraphResyncRequest(BaseModel):
+    doc_id: Optional[str] = None
+
+
 @router.post("/library/graph/links")
 async def upsert_library_graph_link(
     req: GraphUserLinkRequest,
@@ -314,6 +326,44 @@ async def delete_library_graph_link(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"deleted": deleted}
+
+
+@router.post("/library/graph/suggestions/respond")
+async def respond_library_graph_suggestion(
+    req: GraphSuggestionResponseRequest,
+    current_user: str = Depends(get_current_user),
+):
+    """AI 연결 제안(`suggested_link`)을 수락(내 연결로 승격)하거나 숨깁니다."""
+    from services.knowledge_graph import respond_to_suggested_link
+    try:
+        return respond_to_suggested_link(
+            current_user,
+            req.source_doc_id,
+            req.target_doc_id,
+            req.action,
+            relation=req.relation,
+            note=req.note,
+        )
+    except PermissionError:
+        raise HTTPException(status_code=404, detail="Document not found")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/library/graph/resync")
+async def resync_library_graph(
+    req: Optional[GraphResyncRequest] = None,
+    current_user: str = Depends(get_current_user),
+):
+    """단일 논문 또는 전체 연구 논문의 Research Graph(개념·태그·양방향 인용)를 재분석합니다."""
+    from services.knowledge_graph import resync_graph_documents
+    doc_id = req.doc_id if req else None
+    try:
+        return await resync_graph_documents(current_user, doc_id=doc_id)
+    except PermissionError:
+        raise HTTPException(status_code=404, detail="Document not found")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/library/graph/search")

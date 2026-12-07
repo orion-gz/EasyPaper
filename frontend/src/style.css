@@ -8127,6 +8127,11 @@ body.light-theme .figure-preview-tooltip {
 }
 
 /* ── 비교 채팅 화면 ── */
+#compare-screen {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-base, var(--bg-primary));
+}
 .compare-topbar {
   height: var(--panel-header-h, 52px);
   display: flex;
@@ -8169,6 +8174,11 @@ body.light-theme .figure-preview-tooltip {
   display: flex;
   flex-direction: column;
   height: calc(100% - var(--panel-header-h, 56px));
+}
+#compare-screen .compare-chat-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
 }
 .compare-chat-body .chat-messages {
   max-width: 760px;
