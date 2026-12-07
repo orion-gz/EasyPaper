@@ -7868,5 +7868,17 @@
   },
   "common:researchGraph.zoom.relayout": {
     "description": "Accessible label and tooltip for graph relayout button."
+  },
+  "common:researchGraph.pending.preparing": {
+    "description": "Pending banner text while papers are still syncing graph concepts/tags."
+  },
+  "common:researchGraph.pending.ready": {
+    "description": "Non-destructive banner text notifying the user that background graph sync finished without resetting their view."
+  },
+  "common:researchGraph.pending.apply": {
+    "description": "Action button on the pending graph banner to reload updated graph data on user demand."
+  },
+  "common:researchGraph.note.pageLabel": {
+    "description": "Page subtitle displayed in the Note node detail panel."
   }
 }

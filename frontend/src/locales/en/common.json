@@ -1398,5 +1398,9 @@
   "researchGraph.zoom.in": "Zoom in",
   "researchGraph.zoom.out": "Zoom out",
   "researchGraph.zoom.fit": "Fit graph to view",
-  "researchGraph.zoom.relayout": "Re-run layout"
+  "researchGraph.zoom.relayout": "Re-run layout",
+  "researchGraph.pending.preparing": "Preparing graph data for {{count}} paper(s) in the background…",
+  "researchGraph.pending.ready": "Updated graph data is ready.",
+  "researchGraph.pending.apply": "Apply now",
+  "researchGraph.note.pageLabel": "Page {{page}}"
 }

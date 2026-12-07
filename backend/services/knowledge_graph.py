@@ -100,6 +100,10 @@ def _build_category_edges(docs: list) -> list:
     return edges
 
 
+def _tag_node_id(role: str, name: str) -> str:
+    return "tag:" + hashlib.sha1(f"{role}:{name}".encode()).hexdigest()[:16]
+
+
 def _queue_tag_nodes(docs: list, nodes: list, edges: list) -> None:
     """Expose every tag role as a node without making domain-only paper edges."""
     from services.paper_tags import iter_tag_records
@@ -107,7 +111,7 @@ def _queue_tag_nodes(docs: list, nodes: list, edges: list) -> None:
     for doc in docs:
         for item in iter_tag_records(doc.get("metadata") or {}):
             role, name = item["role"], item["name"]
-            tag_id = "tag:" + hashlib.sha1(f"{role}:{name}".encode()).hexdigest()[:16]
+            tag_id = _tag_node_id(role, name)
             if tag_id not in seen:
                 seen.add(tag_id)
                 nodes.append({"id": tag_id, "type": "tag", "label": name, "role": role})
@@ -295,6 +299,37 @@ async def _backfill_question(chat_id: int, doc_id: str, content: str) -> None:
         _syncing_questions.discard(chat_id)
 
 
+def _parse_memo_page_number(page_key: object, item: dict) -> Optional[int]:
+    """Parse a 1-based page number from memo storage keys like 'page_3' or item['page']."""
+    for field in ("page", "pageNum"):
+        raw = item.get(field)
+        if not isinstance(raw, bool) and isinstance(raw, int) and raw > 0:
+            return raw
+    if not isinstance(page_key, bool) and isinstance(page_key, int) and page_key > 0:
+        return page_key
+    key_str = str(page_key or "").strip()
+    if key_str.startswith("page_"):
+        key_str = key_str[len("page_"):]
+    if key_str.isascii() and key_str.isdigit():
+        try:
+            num = int(key_str)
+            return num if num > 0 else None
+        except ValueError:
+            return None
+    return None
+
+
+def _extract_memo_text(item: dict) -> str:
+    """Return memo body across viewer (`content` / `sentenceText`) and legacy (`text`) schemas."""
+    for field in ("content", "text", "sentenceText"):
+        raw = item.get(field)
+        if isinstance(raw, str):
+            val = raw.strip()
+            if val:
+                return val
+    return ""
+
+
 def _queue_note_nodes(doc_ids: List[str], nodes: list, edges: list) -> None:
     """이 사용자 소유 문서들의 메모(memos)를 Note 노드로 노출한다. LLM 호출이
     필요 없는 순수 데이터 노출이라 백필/pending 개념이 없다 - annotations/memos
@@ -302,20 +337,36 @@ def _queue_note_nodes(doc_ids: List[str], nodes: list, edges: list) -> None:
     그대로 읽기만 한다."""
     from services.db import db_get_memos
     for doc_id in doc_ids:
-        mirrored = db_get_memos(doc_id)
-        if not mirrored or not mirrored.get("data"):
+        try:
+            mirrored = db_get_memos(doc_id)
+        except Exception as e:
+            logger.warning("Failed to read mirrored memos for %s: %s", doc_id, e)
             continue
-        for items in mirrored["data"].values():
-            for item in items or []:
+        data_blob = mirrored.get("data") if isinstance(mirrored, dict) else None
+        if not isinstance(data_blob, dict):
+            continue
+        for page_key, items in data_blob.items():
+            if not isinstance(items, list):
+                continue
+            for item in items:
                 if not isinstance(item, dict) or not item.get("id"):
                     continue
                 note_id = f"note:{doc_id}:{item['id']}"
-                nodes.append({
+                full_text = _extract_memo_text(item)
+                page_num = _parse_memo_page_number(page_key, item)
+                node_payload = {
                     "id": note_id,
                     "type": "note",
-                    "label": (item.get("text") or "")[:80],
+                    "label": full_text[:80],
+                    "content": full_text,
                     "doc_id": doc_id,
-                })
+                }
+                if page_num is not None:
+                    node_payload["page"] = page_num
+                raw_sentence = item.get("sentenceText")
+                if isinstance(raw_sentence, str) and raw_sentence.strip():
+                    node_payload["sentence_text"] = raw_sentence.strip()
+                nodes.append(node_payload)
                 edges.append({
                     "source": note_id,
                     "target": f"paper:{doc_id}",
@@ -397,11 +448,17 @@ async def get_graph_data(username: str) -> dict:
     from services.db import db_get_paper_edges_for_docs
     paper_edges = db_get_paper_edges_for_docs(doc_ids)
     for e in paper_edges:
-        edges.append({
+        detail = e.get("detail") if isinstance(e.get("detail"), dict) else None
+        edge_payload = {
             "source": f"paper:{e['doc_id_a']}",
             "target": f"paper:{e['doc_id_b']}",
             "type": "citation",
-        })
+        }
+        if detail:
+            edge_payload["detail"] = detail
+            if detail.get("ref_num") is not None:
+                edge_payload["ref_num"] = detail["ref_num"]
+        edges.append(edge_payload)
 
     # 개념 노드/엣지 (+ 질문 연결 수)
     from services.db import db_get_concepts_for_docs, db_get_question_count_for_concepts, db_get_concept_edges_for_concepts
@@ -509,11 +566,54 @@ async def get_related_questions(username: str, node_id: str) -> List[dict]:
 
 
 async def search_graph_nodes(username: str, query: str) -> dict:
-    """이 사용자가 소유한 범위 안에서 논문/개념/메모/질문을 검색해 매칭된
-    그래프 노드 id를 반환한다."""
+    """이 사용자가 소유한 범위 안에서 논문/개념/메모/질문/태그/Figure를
+    검색해 매칭된 그래프 노드 id를 타입별로 반환한다."""
     from services.db import db_search_graph_nodes
-    doc_ids = [d["id"] for d in _list_research_documents(username)]
-    return db_search_graph_nodes(doc_ids, query)
+    from services.paper_tags import iter_tag_records
+    from services.library import get_pdf_path
+    from services.cache import get_cached_images
+
+    docs = _list_research_documents(username)
+    doc_ids = [d["id"] for d in docs]
+    result = db_search_graph_nodes(doc_ids, query)
+
+    needle = (query or "").strip().lower()
+    tag_ids = []
+    figure_ids = []
+    if needle and docs:
+        seen_tags = set()
+        for doc in docs:
+            for item in iter_tag_records(doc.get("metadata") or {}):
+                role, name = item["role"], item["name"]
+                if needle in name.lower():
+                    tag_id = _tag_node_id(role, name)
+                    if tag_id not in seen_tags:
+                        seen_tags.add(tag_id)
+                        tag_ids.append(tag_id)
+
+            pdf_path = get_pdf_path(doc["id"])
+            if not pdf_path:
+                continue
+            images = get_cached_images(doc["id"], pdf_path) or []
+            for idx, img in enumerate(images):
+                if not isinstance(img, dict):
+                    continue
+                raw_label = img.get("label")
+                label = raw_label.strip() if isinstance(raw_label, str) else ""
+                if not label:
+                    continue
+                raw_caption = img.get("caption")
+                caption = raw_caption.strip() if isinstance(raw_caption, str) else ""
+                if needle in label.lower() or needle in caption.lower():
+                    figure_ids.append(f"figure:{doc['id']}:{idx}")
+
+    return {
+        "paper": result.get("paper", []),
+        "concept": result.get("concept", []),
+        "note": result.get("note", []),
+        "tag": tag_ids,
+        "figure": figure_ids,
+    }
 
 
 async def get_activity_timeline(username: str, document_mode: Optional[str] = None) -> List[dict]:

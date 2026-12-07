@@ -5,6 +5,8 @@ test_library_ownership_api.py와 동일한 fixture 패턴(test_client/isolated_d
 사용자("otheruser") 소유 문서가 그래프 응답에 절대 섞여 나오지 않는지, 그리고
 개념/인용 데이터가 DB에 저장된 뒤 그래프 응답에 정상적으로 반영되는지 확인한다.
 """
+import sqlite3
+
 import pytest
 
 from services.llm_client import _parse_json_array_response
@@ -174,6 +176,186 @@ def test_graph_exposes_tag_nodes_but_domain_only_does_not_link_papers(test_clien
     data = test_client.get("/api/library/graph").json()
     assert any(node["type"] == "tag" and node["label"] == "LLM Applications" for node in data["nodes"])
     assert not any(edge["type"] == "category" for edge in data["edges"])
+
+
+def test_graph_stage3_note_content_page_and_citation_detail_and_read_flag(test_client, isolated_dirs):
+    db = isolated_dirs["db"]
+    _create_doc_owned_by(
+        isolated_dirs, "doc-s3-1", "testuser",
+        {"title": "Source Paper", "read": True, "graph_synced_at": "2026-01-01T00:00:00+00:00"},
+    )
+    _create_doc_owned_by(
+        isolated_dirs, "doc-s3-2", "testuser",
+        {"title": "Cited Paper", "read": False, "graph_synced_at": "2026-01-01T00:00:00+00:00"},
+    )
+    db.db_upsert_paper_edge("doc-s3-1", "doc-s3-2", "citation", {"ref_num": 12})
+    db.db_put_memos("doc-s3-1", {
+        "page_4": [
+            {"id": "memo_1", "content": "Scaled dot-product insight on page 4", "sentenceText": "Equation 1"},
+            {"id": "memo_2", "sentenceText": "Anchor-only memo fallback"},
+        ],
+    })
+
+    res = test_client.get("/api/library/graph")
+    assert res.status_code == 200
+    data = res.json()
+
+    papers = {n["doc_id"]: n for n in data["nodes"] if n["type"] == "paper"}
+    assert papers["doc-s3-1"]["read"] is True
+    assert papers["doc-s3-2"]["read"] is False
+
+    cit = next(e for e in data["edges"] if e["type"] == "citation" and e["source"] == "paper:doc-s3-1")
+    assert cit["ref_num"] == 12
+    assert cit["detail"] == {"ref_num": 12}
+
+    notes = {n["id"]: n for n in data["nodes"] if n["type"] == "note"}
+    assert notes["note:doc-s3-1:memo_1"]["label"] == "Scaled dot-product insight on page 4"
+    assert notes["note:doc-s3-1:memo_1"]["content"] == "Scaled dot-product insight on page 4"
+    assert notes["note:doc-s3-1:memo_1"]["page"] == 4
+    assert notes["note:doc-s3-1:memo_2"]["label"] == "Anchor-only memo fallback"
+    assert notes["note:doc-s3-1:memo_2"]["page"] == 4
+
+
+def test_graph_search_finds_viewer_content_notes_tags_and_figures_scoped_to_user(test_client, isolated_dirs, monkeypatch):
+    db = isolated_dirs["db"]
+    _create_doc_owned_by(
+        isolated_dirs, "doc-search-1", "testuser",
+        {
+            "title": "Optimizer Study",
+            "graph_synced_at": "2026-01-01T00:00:00+00:00",
+            "paper_tags": {
+                "version": 2,
+                "primary_topics": [{"name": "Training Optimizer", "confidence": 0.9}],
+                "domains": [{"name": "LLM Training", "confidence": 0.8}],
+                "methods": [],
+            },
+        },
+    )
+    _create_doc_owned_by(
+        isolated_dirs, "doc-search-legacy", "testuser",
+        {
+            "title": "Legacy Tagged Paper",
+            "graph_synced_at": "2026-01-01T00:00:00+00:00",
+            "categories": ["Legacy Robotics"],
+        },
+    )
+    _create_doc_owned_by(
+        isolated_dirs, "doc-search-other", "otheruser",
+        {
+            "title": "Other Paper",
+            "graph_synced_at": "2026-01-01T00:00:00+00:00",
+            "paper_tags": {
+                "version": 2,
+                "primary_topics": [{"name": "Secret Other Optimizer", "confidence": 0.9}],
+                "domains": [],
+                "methods": [],
+            },
+        },
+    )
+    db.db_put_memos("doc-search-1", {
+        "page_2": [
+            {"id": "memo_c1", "content": "Muon orthogonalization step", "sentenceText": "Newton-Schulz iteration"},
+            {"id": "memo_legacy", "text": "Legacy text field memo"},
+        ],
+    })
+    db.db_put_memos("doc-search-other", {
+        "page_1": [{"id": "memo_other", "content": "Muon secret memo"}],
+    })
+
+    monkeypatch.setattr("services.library.get_pdf_path", lambda doc_id: f"/fake/{doc_id}.pdf")
+    monkeypatch.setattr(
+        "services.cache.get_cached_images",
+        lambda doc_id, _p: (
+            [{"label": "Figure 3", "caption": "Convergence ablation curve", "page": 5}]
+            if doc_id == "doc-search-1"
+            else (
+                [{"label": "Figure 9", "caption": "Convergence secret curve", "page": 1}]
+                if doc_id == "doc-search-other"
+                else []
+            )
+        ),
+    )
+
+    graph_data = test_client.get("/api/library/graph").json()
+    graph_tag_ids = {n["label"]: n["id"] for n in graph_data["nodes"] if n["type"] == "tag"}
+
+    res_note = test_client.get("/api/library/graph/search?q=orthogonalization")
+    assert res_note.status_code == 200
+    assert "note:doc-search-1:memo_c1" in res_note.json()["note"]
+    assert not any("doc-search-other" in nid for nid in res_note.json()["note"])
+
+    # sentenceText, legacy text, and whitespace-padded queries all resolve cleanly
+    res_sentence = test_client.get("/api/library/graph/search?q=Newton-Schulz")
+    assert res_sentence.status_code == 200
+    assert "note:doc-search-1:memo_c1" in res_sentence.json()["note"]
+
+    res_legacy_text = test_client.get("/api/library/graph/search?q=Legacy+text+field")
+    assert res_legacy_text.status_code == 200
+    assert "note:doc-search-1:memo_legacy" in res_legacy_text.json()["note"]
+
+    res_padded = test_client.get("/api/library/graph/search?q=%20Muon%20")
+    assert res_padded.status_code == 200
+    assert "note:doc-search-1:memo_c1" in res_padded.json()["note"]
+    assert not any("doc-search-other" in nid for nid in res_padded.json()["note"])
+
+    # Exact tag:{sha1} parity between /graph and /graph/search, excluding otheruser-only tags
+    res_tag = test_client.get("/api/library/graph/search?q=%20Optimizer%20")
+    assert res_tag.status_code == 200
+    assert res_tag.json()["tag"] == [graph_tag_ids["Training Optimizer"]]
+    assert test_client.get("/api/library/graph/search?q=Secret+Other").json()["tag"] == []
+
+    # Legacy categories tag search also produces exact graph tag ID
+    res_legacy_tag = test_client.get("/api/library/graph/search?q=Legacy+Robotics")
+    assert res_legacy_tag.status_code == 200
+    assert res_legacy_tag.json()["tag"] == [graph_tag_ids["Legacy Robotics"]]
+
+    # Figure search finds testuser figure only (excludes otheruser figure with same keyword)
+    res_fig = test_client.get("/api/library/graph/search?q=Convergence")
+    assert res_fig.status_code == 200
+    assert res_fig.json()["figure"] == ["figure:doc-search-1:0"]
+
+
+def test_graph_and_search_handle_malformed_memos_and_edge_page_values(test_client, isolated_dirs):
+    db = isolated_dirs["db"]
+    _create_doc_owned_by(
+        isolated_dirs, "doc-edge-1", "testuser",
+        {"title": "Edge Case Paper", "graph_synced_at": "2026-01-01T00:00:00+00:00"},
+    )
+    _create_doc_owned_by(
+        isolated_dirs, "doc-corrupt-list", "testuser",
+        {"title": "Corrupt Memo Root", "graph_synced_at": "2026-01-01T00:00:00+00:00"},
+    )
+    db.db_put_memos("doc-edge-1", {
+        "page_0": [{"id": "m_zero", "content": "Zero page memo", "page": 0}],
+        "page_-3": [{"id": "m_neg", "content": "Negative page memo", "page": -2}],
+        "page_²": [
+            {"id": "m_bool", "content": "Bool page memo", "page": True},
+            {"id": "m_non_str", "content": 12345, "sentenceText": "Fallback string anchor"},
+            {"id": "m_pagenum", "content": "Explicit pageNum memo", "pageNum": 7},
+        ],
+        "not_a_list": "unexpected string payload",
+    })
+    # Write a non-dict JSON root directly into the memos table to ensure neither endpoint crashes.
+    with sqlite3.connect(isolated_dirs["db_path"]) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO memos (doc_id, data, updated_at) VALUES (?, ?, ?)",
+            ("doc-corrupt-list", '["not-a-dict"]', "2026-01-01T00:00:00+00:00"),
+        )
+        conn.commit()
+
+    graph_res = test_client.get("/api/library/graph")
+    assert graph_res.status_code == 200
+    notes = {n["id"]: n for n in graph_res.json()["nodes"] if n["type"] == "note"}
+
+    assert "page" not in notes["note:doc-edge-1:m_zero"]
+    assert "page" not in notes["note:doc-edge-1:m_neg"]
+    assert "page" not in notes["note:doc-edge-1:m_bool"]
+    assert notes["note:doc-edge-1:m_non_str"]["content"] == "Fallback string anchor"
+    assert notes["note:doc-edge-1:m_pagenum"]["page"] == 7
+
+    search_res = test_client.get("/api/library/graph/search?q=Fallback+string")
+    assert search_res.status_code == 200
+    assert "note:doc-edge-1:m_non_str" in search_res.json()["note"]
 
 
 class TestParseJsonArrayResponse:

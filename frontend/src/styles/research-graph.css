@@ -1173,7 +1173,7 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
 .rg-detail-empty, .rg-detail-loading { margin: 0; font-size: 12.5px; color: var(--text-tertiary); }
 .rg-detail-error { margin: 0; font-size: 12.5px; color: var(--error); }
 .rg-detail-summary-text { font-size: 12.5px; line-height: 1.65; color: var(--text-secondary); }
-.rg-detail-note-text { font-size: 13px; line-height: 1.6; color: var(--text-secondary); margin: 0 0 14px; white-space: pre-wrap; }
+.rg-detail-note-text { font-size: 13px; line-height: 1.6; color: var(--text-secondary); margin: 0 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .rg-connections-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .rg-connections-item { display: flex; align-items: center; gap: 8px; }
@@ -1384,6 +1384,11 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
 .rg-activity-stat-label { font-size: 10.5px; font-weight: 600; color: var(--text-tertiary); }
 
 .rg-pending-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   margin-bottom: 10px;
   padding: 9px 14px;
   background: var(--bg-elevated);
@@ -1393,6 +1398,11 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
   color: var(--text-secondary);
   flex-shrink: 0;
 }
+.rg-pending-banner.is-ready {
+  border-color: var(--control-accent);
+  color: var(--text-primary);
+}
+.rg-pending-banner.hidden { display: none !important; }
 
 .rg-detail-question-btn {
   display: inline-flex;

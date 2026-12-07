@@ -815,6 +815,16 @@ export function toggleNodePin(cy, nodeId) {
   return true
 }
 
+export function zoomGraphCentered(cy, factor) {
+  if (!cy || cy.destroyed() || !Number.isFinite(factor) || factor <= 0) return
+  const current = cy.zoom()
+  const next = Math.max(cy.minZoom(), Math.min(cy.maxZoom(), current * factor))
+  cy.zoom({
+    level: next,
+    renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 },
+  })
+}
+
 export function exportGraphPng(cy, container = null) {
   if (!cy || cy.destroyed()) return null
   const palette = getGraphPalette(container || document.body)

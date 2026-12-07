@@ -1398,5 +1398,9 @@
   "researchGraph.zoom.in": "확대",
   "researchGraph.zoom.out": "축소",
   "researchGraph.zoom.fit": "화면에 맞추기",
-  "researchGraph.zoom.relayout": "다시 정렬"
+  "researchGraph.zoom.relayout": "다시 정렬",
+  "researchGraph.pending.preparing": "논문 {{count}}편의 그래프 데이터를 백그라운드에서 준비 중입니다…",
+  "researchGraph.pending.ready": "새로운 그래프 데이터가 준비되었습니다.",
+  "researchGraph.pending.apply": "지금 반영",
+  "researchGraph.note.pageLabel": "{{page}}페이지"
 }

@@ -6793,7 +6793,15 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
   if (!isCurrent()) return
 
   // Notes synchronizes annotations on entry; dashboard and history read fresh activity.
-  if (preserve && !['library', 'chats', 'notes', 'dashboard', 'history'].includes(pageId)) return
+  if (preserve && !['library', 'chats', 'notes', 'dashboard', 'history'].includes(pageId)) {
+    if (pageId === 'graph' && !isMinimalUi()) {
+      renderPendingGraphBanner()
+      if (rgPendingDocCount > 0 && !libraryGraphPollTimeout) {
+        schedulePendingGraphPoll()
+      }
+    }
+    return
+  }
   if (pageId === 'library') {
     const saved = workspaceLibraryState[workspaceModeController.getMode()]
     state.currentLibraryTab = saved.tab
@@ -8753,6 +8761,7 @@ const GRAPH_SUBVIEWS = {
 }
 
 function switchGraphSubView(view) {
+  rgActiveSubView = view
   setGraphLegendDrawerOpen(false)
   for (const [key, cfg] of Object.entries(GRAPH_SUBVIEWS)) {
     const btn = cfg.btn()
@@ -8760,7 +8769,7 @@ function switchGraphSubView(view) {
     if (btn) btn.classList.toggle('active', key === view)
     if (el) el.classList.toggle('hidden', key !== view)
   }
-  if (libraryGraphPendingBanner && view !== 'graph') libraryGraphPendingBanner.classList.add('hidden')
+  renderPendingGraphBanner()
   if (view === 'graph' && libraryGraphCyInstance && !libraryGraphCyInstance.destroyed()) {
     requestAnimationFrame(() => {
       if (libraryGraphCyInstance && !libraryGraphCyInstance.destroyed()) {
@@ -9245,6 +9254,12 @@ let rgSearchMatchIds = []
 let rgSearchMatchIndex = -1
 let rgSearchRequestSeq = 0
 let rgGapsRequestSeq = 0
+let rgLastGraphSignature = ''
+let rgPendingDataReady = null
+let rgPendingDocCount = 0
+let rgActiveSubView = 'graph'
+let rgGraphRequestEpoch = 0
+let rgPollErrorStreak = 0
 
 function formatGraphLoadedRelativeTime(date) {
   if (!date) return ''
@@ -9490,7 +9505,7 @@ function renderGraphLegend(graphData) {
   `
 
   $('rg-legend-drawer-close')?.addEventListener('click', () => setGraphLegendDrawerOpen(false, { restoreFocus: true }))
-  $('rg-refresh-btn')?.addEventListener('click', () => renderLibraryGraphTab())
+  $('rg-refresh-btn')?.addEventListener('click', () => renderLibraryGraphTab({ fresh: true }))
   legendEl.querySelectorAll('[data-rg-node-layer]').forEach(btn => {
     btn.addEventListener('click', () => {
       const type = btn.dataset.rgNodeLayer
@@ -10210,8 +10225,16 @@ function ensureGraphLayout() {
     <button type="button" id="rg-fullscreen-btn" class="rg-zoom-btn" title="${escapeHtml(t('common:researchGraph.tools.fullscreen'))}" aria-label="${escapeHtml(t('common:researchGraph.tools.fullscreen'))}" aria-pressed="false">${icon('expand', 14)}</button>
   `
   canvasWrap.appendChild(zoomControls)
-  $('rg-zoom-in-btn').addEventListener('click', () => { if (libraryGraphCyInstance) libraryGraphCyInstance.zoom(libraryGraphCyInstance.zoom() * 1.25) })
-  $('rg-zoom-out-btn').addEventListener('click', () => { if (libraryGraphCyInstance) libraryGraphCyInstance.zoom(libraryGraphCyInstance.zoom() / 1.25) })
+  $('rg-zoom-in-btn').addEventListener('click', async () => {
+    if (!libraryGraphCyInstance) return
+    const { zoomGraphCentered } = await import('./knowledgeGraph.js')
+    zoomGraphCentered(libraryGraphCyInstance, 1.25)
+  })
+  $('rg-zoom-out-btn').addEventListener('click', async () => {
+    if (!libraryGraphCyInstance) return
+    const { zoomGraphCentered } = await import('./knowledgeGraph.js')
+    zoomGraphCentered(libraryGraphCyInstance, 1 / 1.25)
+  })
   $('rg-zoom-fit-btn').addEventListener('click', () => { if (libraryGraphCyInstance) libraryGraphCyInstance.fit(libraryGraphCyInstance.elements(':visible'), 44) })
   $('rg-relayout-btn').addEventListener('click', async () => {
     if (!libraryGraphCyInstance) return
@@ -10361,6 +10384,7 @@ function ensureGraphLayout() {
     }
     updateGraphCanvasBanner()
     updateGraphMultiSelectionBar()
+    renderPendingGraphBanner()
     if (rgLastHeatmapData && libraryHeatmapList && !libraryHeatmapView?.classList.contains('hidden')) {
       libraryHeatmapList.innerHTML = renderHeatmapMatrix(rgLastHeatmapData)
     }
@@ -10705,7 +10729,107 @@ function renderGraphMyActivityStats(docId) {
   `
 }
 
+function computeGraphDataSignature(data) {
+  const nodes = Array.isArray(data?.nodes) ? data.nodes : []
+  const edges = Array.isArray(data?.edges) ? data.edges : []
+  const nodeIds = nodes.map(n => String(n?.id ?? '')).sort()
+  const edgeKeys = edges
+    .map(e => `${e?.source ?? ''}|${e?.target ?? ''}|${e?.type ?? ''}|${e?.ref_num ?? ''}|${e?.category ?? ''}`)
+    .sort()
+  return `${nodeIds.length}:${edgeKeys.length}:${nodeIds.join(',')}|${edgeKeys.join(',')}`
+}
+
+function isGraphUserActivelyExploring() {
+  const hasSearch = Boolean(libraryGraphSearchInput?.value.trim())
+  const hasTagFilter = ($('rg-filter-tag')?.value || 'all') !== 'all'
+  return Boolean(
+    rgActiveSubView !== 'graph' ||
+    rgFullscreenActive ||
+    rgSelectedNodeId ||
+    rgSelectedEdge ||
+    rgLastPathResult ||
+    rgPathFinderMode ||
+    rgIsolateActive ||
+    rgMultiSelectedPapers.length > 0 ||
+    rgGapsOverlayActive ||
+    hasSearch ||
+    hasTagFilter,
+  )
+}
+
+function renderPendingGraphBanner() {
+  if (!libraryGraphPendingBanner) return
+  if (rgActiveSubView !== 'graph') {
+    libraryGraphPendingBanner.classList.add('hidden')
+    libraryGraphPendingBanner.classList.remove('is-ready')
+    return
+  }
+  if (rgPendingDataReady) {
+    libraryGraphPendingBanner.classList.remove('hidden')
+    libraryGraphPendingBanner.classList.add('is-ready')
+    libraryGraphPendingBanner.innerHTML = `
+      <span>${escapeHtml(t('common:researchGraph.pending.ready'))}</span>
+      <button type="button" id="rg-apply-pending-btn" class="rg-canvas-banner-btn">${escapeHtml(t('common:researchGraph.pending.apply'))}</button>
+    `
+    $('rg-apply-pending-btn')?.addEventListener('click', () => {
+      const nextData = rgPendingDataReady
+      rgPendingDataReady = null
+      renderLibraryGraphTab({ preloadedData: nextData, fresh: true })
+    })
+    return
+  }
+  if (rgPendingDocCount > 0) {
+    libraryGraphPendingBanner.classList.remove('hidden', 'is-ready')
+    libraryGraphPendingBanner.textContent = t('common:researchGraph.pending.preparing', { count: rgPendingDocCount })
+    return
+  }
+  libraryGraphPendingBanner.classList.add('hidden')
+  libraryGraphPendingBanner.classList.remove('is-ready')
+}
+
+function schedulePendingGraphPoll(delayMs = 5000) {
+  if (libraryGraphPollTimeout) {
+    clearTimeout(libraryGraphPollTimeout)
+    libraryGraphPollTimeout = null
+  }
+  const epoch = rgGraphRequestEpoch
+  libraryGraphPollTimeout = setTimeout(async () => {
+    libraryGraphPollTimeout = null
+    if (epoch !== rgGraphRequestEpoch || isMinimalUi() || state.currentWorkspacePage !== 'graph') return
+    try {
+      const nextData = await fetchLibraryGraph({ fresh: true })
+      if (epoch !== rgGraphRequestEpoch || isMinimalUi() || state.currentWorkspacePage !== 'graph') return
+      rgPollErrorStreak = 0
+      const nextPending = [...new Set([...(nextData.pending_docs || []), ...(nextData.pending_tag_docs || [])])]
+      rgPendingDocCount = nextPending.length
+      const nextSig = computeGraphDataSignature(nextData)
+      if (nextSig !== rgLastGraphSignature) {
+        if (isGraphUserActivelyExploring()) {
+          // 사용자가 탐색 중이면 캔버스/검색/선택 상태를 유지하고 수동 반영 배너만 띄운다.
+          rgPendingDataReady = nextData
+          renderPendingGraphBanner()
+        } else {
+          await renderLibraryGraphTab({ preloadedData: nextData })
+          return
+        }
+      } else {
+        renderPendingGraphBanner()
+      }
+      if (nextPending.length > 0 && epoch === rgGraphRequestEpoch) schedulePendingGraphPoll()
+    } catch (err) {
+      console.error('[ResearchGraph] Background pending poll failed:', err)
+      if (epoch !== rgGraphRequestEpoch || isMinimalUi() || state.currentWorkspacePage !== 'graph' || rgPendingDocCount <= 0) return
+      rgPollErrorStreak += 1
+      if (rgPollErrorStreak <= 5) {
+        schedulePendingGraphPoll(5000 * Math.min(6, rgPollErrorStreak + 1))
+      }
+    }
+  }, delayMs)
+}
+
 function stopLibraryGraphPolling() {
+  rgGraphRequestEpoch += 1
+  rgPollErrorStreak = 0
   setGraphLegendDrawerOpen(false)
   if (rgFullscreenActive) setGraphFullscreen(false)
   if (libraryGraphPollTimeout) {
@@ -10714,8 +10838,9 @@ function stopLibraryGraphPolling() {
   }
 }
 
-async function renderLibraryGraphTab() {
+async function renderLibraryGraphTab({ fresh = false, preloadedData = null } = {}) {
   stopLibraryGraphPolling()
+  const epoch = ++rgGraphRequestEpoch
   if (isMinimalUi() || !libraryGraphCanvas) return
   ensureGraphLayout()
   loadCachedGraphRecommendations()
@@ -10727,10 +10852,13 @@ async function renderLibraryGraphTab() {
   rgIsolateActive = false
   rgNavHistory = []
   rgNavIndex = -1
+  rgSelectedNodeId = null
   rgSelectedEdge = null
   rgMultiSelectedPapers = []
   rgSearchMatchIds = []
   rgSearchMatchIndex = -1
+  rgPendingDataReady = null
+  rgPendingDocCount = 0
   $('rg-gaps-btn')?.setAttribute('aria-pressed', 'false')
   $('rg-path-finder-btn')?.setAttribute('aria-pressed', 'false')
   updateGraphCanvasBanner()
@@ -10740,28 +10868,28 @@ async function renderLibraryGraphTab() {
     libraryGraphDetailPanel.innerHTML = renderGraphDetailEmptyState()
   }
   if (libraryGraphSearchInput) libraryGraphSearchInput.value = ''
-  updateGraphSearchControlsUI()
+  updateGraphSearchControlsUI({ openDropdown: false })
   const targetSubView = sessionStorage.getItem('easypaper_graph_subview') || 'graph'
   sessionStorage.removeItem('easypaper_graph_subview')
   switchGraphSubView(targetSubView)
 
   try {
-    const data = await fetchLibraryGraph()
-    if (isMinimalUi() || state.currentWorkspacePage !== 'graph') return
+    const data = preloadedData || (await fetchLibraryGraph({ fresh }))
+    if (epoch !== rgGraphRequestEpoch || isMinimalUi() || state.currentWorkspacePage !== 'graph') return
 
     if (libraryGraphCyInstance) {
       libraryGraphCyInstance.destroy()
       libraryGraphCyInstance = null
     }
-    rgSelectedNodeId = null
     libraryGraphCanvas.innerHTML = ''
     const enrichedData = enrichGraphElements(data, {
       favoriteIds: getFavoriteIds(),
     })
     rgLastGraphData = enrichedData
+    rgLastGraphSignature = computeGraphDataSignature(data)
 
     const { renderKnowledgeGraph } = await import('./knowledgeGraph.js')
-    if (isMinimalUi() || state.currentWorkspacePage !== 'graph') return
+    if (epoch !== rgGraphRequestEpoch || isMinimalUi() || state.currentWorkspacePage !== 'graph') return
     libraryGraphCyInstance = renderKnowledgeGraph(libraryGraphCanvas, enrichedData, {
       onNodeClick: showGraphDetailPanel,
       onEdgeClick: showGraphEdgeDetailPanel,
@@ -10770,10 +10898,16 @@ async function renderLibraryGraphTab() {
         rgSelectedEdge = null
         rgIsolateActive = false
         rgLastPathResult = null
+        rgSearchMatchIndex = -1
         updateGraphCanvasBanner()
         updateFilterResetButtonVisibility()
+        updateGraphSearchControlsUI({ openDropdown: false })
         if (libraryGraphDetailPanel) {
-          libraryGraphDetailPanel.innerHTML = renderGraphDetailEmptyState(rgLastGraphData)
+          if (rgGapsOverlayActive && rgCachedGaps) {
+            renderKnowledgeGapsInspector(collectGapNodeIds(rgCachedGaps).items)
+          } else {
+            libraryGraphDetailPanel.innerHTML = renderGraphDetailEmptyState(rgLastGraphData)
+          }
         }
       },
       onZoomChange: (pct) => {
@@ -10809,22 +10943,19 @@ async function renderLibraryGraphTab() {
     if (focusNodeId) {
       sessionStorage.removeItem('easypaper_graph_focus_node')
       setTimeout(() => {
-        if (isMinimalUi() || state.currentWorkspacePage !== 'graph' || !libraryGraphCyInstance) return
+        if (epoch !== rgGraphRequestEpoch || isMinimalUi() || state.currentWorkspacePage !== 'graph' || !libraryGraphCyInstance) return
         focusGraphNodeById(focusNodeId)
       }, 450)
     }
 
     const pending = [...new Set([...(data.pending_docs || []), ...(data.pending_tag_docs || [])])]
-    if (libraryGraphPendingBanner) {
-      libraryGraphPendingBanner.classList.toggle('hidden', pending.length === 0)
-    }
-    if (pending.length > 0) {
-      libraryGraphPollTimeout = setTimeout(() => {
-        if (!isMinimalUi() && state.currentWorkspacePage === 'graph') renderLibraryGraphTab()
-      }, 5000)
+    rgPendingDocCount = pending.length
+    renderPendingGraphBanner()
+    if (pending.length > 0 && epoch === rgGraphRequestEpoch) {
+      schedulePendingGraphPoll()
     }
   } catch (err) {
-    if (isMinimalUi() || state.currentWorkspacePage !== 'graph') return
+    if (epoch !== rgGraphRequestEpoch || isMinimalUi() || state.currentWorkspacePage !== 'graph') return
     console.error('지식 그래프 로드 실패:', err)
     libraryGraphCanvas.innerHTML = `<div class="lib-empty" role="alert">${icon('alertTriangle', 24, 'aria-hidden="true"')}<p>지식 그래프를 불러오지 못했습니다</p></div>`
   }
@@ -11206,16 +11337,25 @@ function showGraphDetailPanel(nodeData, neighborNodes = [], connectedEdges = [])
     bindGraphFocusControls(nodeData)
     $('rg-group-compare-btn')?.addEventListener('click', () => launchCompareByDocIds(compareDocIds))
   } else if (nodeData.type === 'note') {
+    const noteBody = nodeData.content || nodeData.label || ''
+    const pageSubtitle = nodeData.page != null
+      ? `<p class="rg-detail-subtitle">${escapeHtml(t('common:researchGraph.note.pageLabel', { page: nodeData.page }))}</p>`
+      : ''
     libraryGraphDetailPanel.innerHTML = `
       ${navBarHtml}
       ${renderGraphDetailHeader(nodeData, '메모')}
       ${focusControlsHtml}
-      <p class="rg-detail-note-text">${escapeHtml(nodeData.label || '')}</p>
-      ${nodeData.doc_id ? `<button id="rg-note-open-paper-btn" class="rg-detail-open-btn">${icon('externalLink', 14)}<span>논문에서 보기</span></button>` : ''}
+      ${pageSubtitle}
+      <p class="rg-detail-note-text">${escapeHtml(noteBody)}</p>
+      ${nodeData.doc_id ? `<button type="button" id="rg-note-open-paper-btn" class="rg-detail-open-btn">${icon('externalLink', 14)}<span>논문에서 보기</span></button>` : ''}
     `
     bindGraphFocusControls(nodeData)
     $('rg-note-open-paper-btn')?.addEventListener('click', async () => {
       if (rgFullscreenActive) setGraphFullscreen(false)
+      if (nodeData.page != null) {
+        await openAnnotationTarget({ id: nodeData.doc_id }, nodeData.page)
+        return
+      }
       try {
         const doc = await fetchLibraryDoc(nodeData.doc_id)
         await openFromLibrary(doc)

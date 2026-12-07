@@ -35,6 +35,7 @@ import {
   setRecommendationGhostElements,
   toggleNodePin,
   runGraphLayout,
+  zoomGraphCentered,
   highlightSearchMatches,
 } from '../src/knowledgeGraph.js'
 
@@ -495,6 +496,8 @@ test('Citation Lineage places foundational cited papers above newer citing paper
   const cy = cytoscape({
     headless: true,
     styleEnabled: true,
+    minZoom: 0.25,
+    maxZoom: 3.5,
     elements: [
       { data: { id: 'paper:p2017', type: 'paper', doc_id: 'p2017', label: 'Transformer 2017', shortLabel: 'Transformer 2017', importance: 10 } },
       { data: { id: 'paper:p2020', type: 'paper', doc_id: 'p2020', label: 'ViT 2020', shortLabel: 'ViT 2020', importance: 7 } },
@@ -530,6 +533,28 @@ test('Citation Lineage places foundational cited papers above newer citing paper
     cy.getElementById('paper:p2024').addClass('kg-dimmed')
     highlightSearchMatches(cy, [])
     assert.equal(cy.getElementById('paper:p2024').hasClass('kg-dimmed'), true)
+
+    // Centered zoom clamps to [minZoom, maxZoom] and keeps viewport center fixed.
+    cy.pan({ x: 120, y: 80 })
+    cy.zoom(1)
+    const beforeW = cy.width() / 2
+    const beforeH = cy.height() / 2
+    const modelCenterBefore = {
+      x: (beforeW - cy.pan().x) / cy.zoom(),
+      y: (beforeH - cy.pan().y) / cy.zoom(),
+    }
+    zoomGraphCentered(cy, 1.25)
+    assert.ok(Math.abs(cy.zoom() - 1.25) < 1e-6)
+    const modelCenterAfter = {
+      x: (beforeW - cy.pan().x) / cy.zoom(),
+      y: (beforeH - cy.pan().y) / cy.zoom(),
+    }
+    assert.ok(Math.abs(modelCenterAfter.x - modelCenterBefore.x) < 1e-4)
+    assert.ok(Math.abs(modelCenterAfter.y - modelCenterBefore.y) < 1e-4)
+    zoomGraphCentered(cy, 100)
+    assert.equal(cy.zoom(), cy.maxZoom())
+    zoomGraphCentered(cy, 0.001)
+    assert.equal(cy.zoom(), cy.minZoom())
   } finally {
     cy.destroy()
   }
