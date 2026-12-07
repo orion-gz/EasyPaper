@@ -98,7 +98,10 @@ export function attachDesktopWindow(shell, topnav, tabControls, tablist) {
     const spacer = document.createElement('div')
     spacer.className = 'desktop-workspace-drag'
     tabControls.append(spacer)
-    chrome.bindDrag(topnav, target => [topnav, tabControls, tablist, spacer].includes(target))
+    chrome.bindDrag(topnav, target => [topnav, tabControls, tablist, spacer].includes(target)
+      || target.classList?.contains('workspace-tab-groups')
+      || target.classList?.contains('workspace-tab-group')
+      || target.classList?.contains('workspace-tab-strip'))
     function syncVisibility() {
       chrome.fallback.hidden = !shell.hidden
       if (chrome.platform === 'windows') (shell.hidden ? chrome.fallback : topnav).append(chrome.controls)

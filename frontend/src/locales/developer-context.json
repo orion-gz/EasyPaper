@@ -4731,19 +4731,16 @@
     "description": "Button label and drop-zone label for swapping the left and right split-view panes."
   },
   "navigation:tabs.splitExpand": {
-    "description": "Button label on a split pane header to exit split view and keep that pane full screen."
-  },
-  "navigation:tabs.splitClosePane": {
-    "description": "Button label on a split pane header to close that pane from split view and keep the other pane."
+    "description": "Button label on a split tab group to exit split view and keep that pane full screen."
   },
   "navigation:tabs.splitResizer": {
     "description": "Accessible label for the draggable divider between left and right split-view panes."
   },
   "navigation:tabs.splitLeftBadge": {
-    "description": "Tooltip and accessible label on a tab badge indicating it is currently displayed in the left split pane."
+    "description": "Accessible label for the left tablist in split view."
   },
   "navigation:tabs.splitRightBadge": {
-    "description": "Tooltip and accessible label on a tab badge indicating it is currently displayed in the right split pane."
+    "description": "Accessible label for the right tablist in split view."
   },
   "settings:categoryShortcuts": {
     "description": "Settings navigation label for the shortcut reference."
