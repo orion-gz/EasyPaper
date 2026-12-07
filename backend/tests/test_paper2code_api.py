@@ -34,11 +34,17 @@ def _reset_rate_limiter_and_overrides():
 
 
 def _setup_isolated_db(tmp_path, monkeypatch, name: str = "api.db"):
+    import config
+
     db_path = tmp_path / name
     lib_dir = tmp_path / "library"
+    cache_dir = tmp_path / "cache"
     lib_dir.mkdir(exist_ok=True)
+    cache_dir.mkdir(exist_ok=True)
     monkeypatch.setattr(db, "DB_PATH", str(db_path))
+    monkeypatch.setattr(config, "LIBRARY_DIR", str(lib_dir))
     monkeypatch.setattr("services.library.LIBRARY_DIR", str(lib_dir))
+    monkeypatch.setattr("services.cache.CACHE_DIR", str(cache_dir))
     db.init_db()
     return db_path, lib_dir
 
@@ -203,7 +209,7 @@ def test_code_chat_grounds_paper_and_live_code_isolated_from_general_chat_review
 
 def test_cli_turn2_resume_receives_live_code_context_end_to_end(tmp_path, monkeypatch):
     # Verify real llm_client.stream_with_override forwards live user_code & comments on CLI turn 2+
-    _setup_isolated_db(tmp_path, monkeypatch, "cli_turn2.db")
+    _, lib_dir = _setup_isolated_db(tmp_path, monkeypatch, "cli_turn2.db")
     db.create_user("alice", "hash")
     db.db_save_document("doc_cli", "alice", "alg.pdf", str(tmp_path / "alg.pdf"), 1, {"title": "Alg"})
     db.db_upsert_paper2code_project("doc_cli", status="ready", language="python", overview_summary="Alg")
@@ -266,6 +272,110 @@ def test_cli_turn2_resume_receives_live_code_context_end_to_end(tmp_path, monkey
     assert "y = x + 99" in cli_prompts[1][0]
     assert "Why 99?" in cli_prompts[1][0]
     assert "Method step adds one to x." in cli_prompts[1][0]
+    session_meta = lib_dir / "doc_cli" / "paper2code" / "ai_session.json"
+    assert session_meta.exists()
+
+    delete_calls = []
+    monkeypatch.setattr("services.library.delete_chat_sessions", lambda sid: delete_calls.append(sid))
+    clear_res = client.delete("/api/paper2code/doc_cli/chat/history")
+    assert clear_res.status_code == 200
+    assert delete_calls == ["doc_cli/paper2code"]
+    assert not session_meta.exists()
+
+
+def test_lab_mode_local_only_rejects_client_ollama_override_when_lab_selects_external(tmp_path, monkeypatch):
+    _setup_isolated_db(tmp_path, monkeypatch, "lab_policy.db")
+    db.create_user("alice", "hash")
+    db.db_save_document(
+        "doc_lab_loc", "alice", "private.pdf", str(tmp_path / "p.pdf"), 1, {"title": "Local Lab Paper"},
+        document_mode="research", document_type="research_paper", processing_policy="local_only",
+    )
+    # Prior stored project had provider="ollama", which must be ignored when Lab Mode is active
+    db.db_upsert_paper2code_project("doc_lab_loc", status="ready", language="python", provider="ollama")
+    db.db_replace_paper2code_concepts(
+        "doc_lab_loc",
+        [{"id": "c1", "position": 0, "title": "Core", "original_code": "x = 1"}],
+    )
+    monkeypatch.setattr(
+        "routers.paper2code.require_session_owner",
+        lambda sid, u: {
+            "id": sid, "username": u, "filename": "private.pdf", "document_mode": "research",
+            "document_type": "research_paper", "content_revision": 1, "processing_policy": "local_only",
+            "pages": [{"page_num": 1, "text": "Algorithm 1"}], "pdf_path": str(tmp_path / "p.pdf"),
+        },
+    )
+    monkeypatch.setattr("services.lab.settings", lambda: {"enabled": True})
+    monkeypatch.setattr(
+        "services.lab.selection",
+        lambda: {"provider": "vllm", "model": "meta-llama/Llama-3.3-70B", "url": "http://10.0.0.5:8000"},
+    )
+    monkeypatch.setattr("services.processing_policy.provider_is_local", lambda p, *a: p == "ollama")
+    app.dependency_overrides[auth.get_current_user] = lambda: "alice"
+    client = TestClient(app)
+
+    gen_res = client.post(
+        "/api/paper2code/doc_lab_loc/generate",
+        json={"provider": "ollama", "model": "qwen3.5:9b", "force_ai_only": True},
+    )
+    assert gen_res.status_code == 409
+    assert gen_res.json()["code"] == "external_processing_blocked"
+
+    fe_res = client.post(
+        "/api/paper2code/doc_lab_loc/full-example",
+        json={"provider": "ollama", "model": "qwen3.5:9b"},
+    )
+    assert fe_res.status_code == 409
+    assert fe_res.json()["code"] == "external_processing_blocked"
+
+    chat_res = client.post(
+        "/api/paper2code/doc_lab_loc/chat/stream",
+        json={"question": "Explain", "provider": "ollama", "model": "qwen3.5:9b"},
+    )
+    assert chat_res.status_code == 409
+    assert chat_res.json()["code"] == "external_processing_blocked"
+
+    # Direct service calls under Lab Mode also enforce Lab provider instead of client/project overrides
+    doc_lab = db.db_get_document("doc_lab_loc")
+    pages = [{"page_num": 1, "text": "Algorithm 1"}]
+    with pytest.raises(Exception) as exc_gen:
+        paper2code.start_generation_task(
+            "doc_lab_loc", doc_lab, pages, str(tmp_path / "p.pdf"),
+            provider="ollama", model="qwen3.5:9b", effort="low",
+            language="python", framework="", repo_url_override=None, force_ai_only=True,
+        )
+    assert getattr(exc_gen.value, "status_code", None) == 409
+    with pytest.raises(Exception) as exc_fe:
+        paper2code.start_full_example_task(
+            "doc_lab_loc", doc_lab, pages,
+            provider="ollama", model="qwen3.5:9b", effort="low", include_user_edits=False,
+        )
+    assert getattr(exc_fe.value, "status_code", None) == 409
+
+    # When Lab Mode selects loopback ollama, generation is allowed and ignores external client override
+    monkeypatch.setattr(
+        "services.lab.selection",
+        lambda: {"provider": "ollama", "model": "qwen3.5:9b", "url": "http://127.0.0.1:11434"},
+    )
+    async def fake_lab_json(sys_p, user_p, **kw):
+        if kw.get("usage_label") == "paper2code_generate":
+            return {
+                "overview_summary": "Lab local",
+                "language": "python",
+                "framework": "",
+                "concepts": [{"title": "Local Step", "summary": "ok", "code": "x = 1", "key_lines": [1]}],
+            }
+        return {"summary": "ok", "concepts": [{"index": 0, "status": "verified", "notes": []}]}
+
+    monkeypatch.setattr("services.paper2code.complete_json_with_override", fake_lab_json)
+    ok_res = client.post(
+        "/api/paper2code/doc_lab_loc/generate",
+        json={"provider": "openai", "model": "gpt-6.2-astra", "effort": "high", "force_ai_only": True},
+    )
+    assert ok_res.status_code == 200
+    proj_after = db.db_get_paper2code_project("doc_lab_loc")
+    assert proj_after["provider"] == "ollama"
+    assert proj_after["model"] == "qwen3.5:9b"
+    assert proj_after["effort"] is None
 
 
 def test_ownership_general_mode_and_policy_enforcement(tmp_path, monkeypatch):

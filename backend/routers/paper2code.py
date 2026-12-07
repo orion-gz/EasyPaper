@@ -12,9 +12,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
-from config import LIBRARY_DIR, get_chat_model, get_chat_provider
+import config
+from config import get_chat_model, get_chat_provider
 from routers.upload import require_session_owner
-from services import db, document_workers, lab, paper2code
+from services import db, document_workers, lab, library as library_service, paper2code
 from services.auth import get_current_user
 from services.context_retrieval import retrieve_context, validate_evidence_citations
 from services.document_policy import build_assistant_prompt
@@ -140,6 +141,16 @@ class CodeChatRequest(BaseModel):
 
 def _sse(event: str, payload: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _resolve_lab_selection() -> tuple[Optional[str], Optional[str]]:
+    selected = lab.selection()
+    if selected:
+        raw_provider = (selected.get("provider") or "").strip().lower()
+        active_provider = "openai" if raw_provider == "vllm" else raw_provider
+        active_model = (selected.get("model") or "").strip() or None
+        return (active_provider or None), active_model
+    return (get_chat_provider() or "").strip().lower() or None, (get_chat_model() or "").strip() or None
 
 
 def _require_doc(doc_id: str, current_user: str) -> dict:
@@ -627,13 +638,19 @@ async def generate_paper2code_project(
 ):
     """Start detached durable Paper2Code generation worker and stream live SSE progress."""
     session, merged_doc = await _require_research_session(doc_id, current_user)
-    provider = (body.provider or "").strip() or None
+    provider = (body.provider or "").strip().lower() or None
     model = (body.model or "").strip() or None
     effort = (body.effort or "").strip() or None
     language = (body.language or "").strip() or None
     repo_url_override = (body.repo_url_override or "").strip() or None
 
-    ensure_processing_allowed(merged_doc, "paper2code", provider=provider)
+    if lab.settings()["enabled"]:
+        effective_provider, effective_model = _resolve_lab_selection()
+        effective_effort = None
+    else:
+        effective_provider, effective_model, effective_effort = provider, model, effort
+
+    ensure_processing_allowed(merged_doc, "paper2code", provider=effective_provider)
     if paper2code._has_active_generation_task(doc_id):
         raise HTTPException(
             status_code=409,
@@ -651,9 +668,9 @@ async def generate_paper2code_project(
         merged_doc,
         session.get("pages", []),
         session.get("pdf_path", ""),
-        provider=provider,
-        model=model,
-        effort=effort,
+        provider=effective_provider,
+        model=effective_model,
+        effort=effective_effort,
         language=language,
         framework=body.framework,
         repo_url_override=repo_url_override,
@@ -672,23 +689,40 @@ async def generate_paper2code_full_example(
 ):
     """Start detached durable full-example synthesis worker and stream live SSE progress."""
     session, merged_doc = await _require_research_session(doc_id, current_user)
-    provider = (body.provider or "").strip() or None
+    provider = (body.provider or "").strip().lower() or None
     model = (body.model or "").strip() or None
     effort = (body.effort or "").strip() or None
 
     proj = db.db_get_paper2code_project(doc_id)
     concepts = db.db_list_paper2code_concepts(doc_id)
-    effective_provider = provider or ((proj.get("provider") or "").strip() if (proj and concepts) else None) or None
-    ensure_processing_allowed(merged_doc, "paper2code", provider=effective_provider)
-    if not proj or not concepts:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "code": "paper2code_project_required",
-                "params": {},
-                "fallback": "Generate core concepts before creating a full runnable example.",
-            },
-        )
+    if lab.settings()["enabled"]:
+        effective_provider, effective_model = _resolve_lab_selection()
+        effective_effort = None
+        ensure_processing_allowed(merged_doc, "paper2code", provider=effective_provider)
+        if not proj or not concepts:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "paper2code_project_required",
+                    "params": {},
+                    "fallback": "Generate core concepts before creating a full runnable example.",
+                },
+            )
+        task_provider = effective_provider
+    else:
+        effective_provider = provider or ((proj.get("provider") or "").strip() if (proj and concepts) else None) or None
+        ensure_processing_allowed(merged_doc, "paper2code", provider=effective_provider)
+        if not proj or not concepts:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "paper2code_project_required",
+                    "params": {},
+                    "fallback": "Generate core concepts before creating a full runnable example.",
+                },
+            )
+        task_provider, effective_model, effective_effort = provider, model, effort
+
     if paper2code._has_active_generation_task(doc_id):
         raise HTTPException(
             status_code=409,
@@ -705,9 +739,9 @@ async def generate_paper2code_full_example(
         doc_id,
         merged_doc,
         session.get("pages", []),
-        provider=provider,
-        model=model,
-        effort=effort,
+        provider=task_provider,
+        model=effective_model,
+        effort=effective_effort,
         include_user_edits=body.include_user_edits,
         request_locale=request_locale,
     )
@@ -869,7 +903,12 @@ async def clear_paper2code_chat_history(doc_id: str, current_user: str = Depends
     """Clear isolated Paper2Code chat history for a document."""
     _require_doc(doc_id, current_user)
     deleted = db.db_clear_paper2code_chats(doc_id)
-    meta_path = os.path.join(LIBRARY_DIR, doc_id, "paper2code", "ai_session.json")
+    cli_session_id = f"{doc_id}/paper2code"
+    try:
+        library_service.delete_chat_sessions(cli_session_id)
+    except Exception:
+        pass
+    meta_path = os.path.join(config.LIBRARY_DIR, doc_id, "paper2code", "ai_session.json")
     if os.path.exists(meta_path):
         try:
             os.remove(meta_path)
@@ -891,7 +930,11 @@ async def stream_paper2code_chat(
     req_provider = (req.provider or "").strip().lower() or None
     req_model = (req.model or "").strip() or None
     req_effort = (req.effort or "").strip() or None
-    effective_provider = get_chat_provider() if lab_enabled else (req_provider or get_chat_provider())
+    if lab_enabled:
+        effective_provider, lab_model = _resolve_lab_selection()
+    else:
+        effective_provider = req_provider or get_chat_provider()
+        lab_model = None
     ensure_processing_allowed(merged_doc, "paper2code", provider=effective_provider)
     enforce_rate_limit("chat", current_user)
 
@@ -945,7 +988,7 @@ async def stream_paper2code_chat(
     db.db_save_paper2code_chat(doc_id, "user", clean_question, code_ref=code_ref)
 
     active_provider = effective_provider
-    active_model = get_chat_model() if lab_enabled else (req_model or (get_chat_model() if not req_provider else None))
+    active_model = lab_model if lab_enabled else (req_model or (get_chat_model() if not req_provider else None))
 
     async def event_generator():
         yield _sse("context", {

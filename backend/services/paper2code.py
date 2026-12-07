@@ -13,8 +13,8 @@ from urllib.parse import quote
 
 from fastapi import HTTPException
 
-from config import get_analysis_model, get_analysis_provider
-from services import db, document_workers, paper2code_github
+from config import get_analysis_model, get_analysis_provider, get_chat_model, get_chat_provider
+from services import db, document_workers, lab, paper2code_github
 from services.document_tasks import create_task, get_task, list_tasks, request_cancel, update_task
 from services.llm_client import complete_json_with_override
 from services.processing_policy import ensure_processing_allowed
@@ -352,6 +352,14 @@ def _has_active_generation_task(doc_id: str) -> bool:
 
 
 def _resolve_provider_and_model(provider: Optional[str], model: Optional[str]) -> tuple[str, Optional[str]]:
+    if lab.settings()["enabled"]:
+        selected = lab.selection()
+        if selected:
+            raw = (selected.get("provider") or "").strip().lower()
+            lab_provider = "openai" if raw == "vllm" else raw
+            lab_model = (selected.get("model") or "").strip() or None
+            return lab_provider, lab_model
+        return (get_chat_provider() or "").strip().lower(), (get_chat_model() or "").strip() or None
     explicit_provider = (provider or "").strip().lower()
     explicit_model = (model or "").strip() or None
     if explicit_provider:
@@ -1060,7 +1068,10 @@ def start_generation_task(
         )
 
     policy_doc = {**(document or {}), "id": doc_id}
-    ensure_processing_allowed(policy_doc, "paper2code", provider=provider)
+    lab_enabled = bool(lab.settings()["enabled"])
+    active_provider, active_model = _resolve_provider_and_model(provider, model)
+    effective_effort = None if lab_enabled else effort
+    ensure_processing_allowed(policy_doc, "paper2code", provider=(active_provider if lab_enabled else provider))
     if _has_active_generation_task(doc_id):
         raise HTTPException(
             status_code=409,
@@ -1071,14 +1082,13 @@ def start_generation_task(
     target_language = _normalize_code_language(language or (elig or {}).get("suggested_language"), fallback="python")
     target_framework = framework.strip() if framework is not None else str((elig or {}).get("suggested_framework") or "").strip()
     prose_language = resolve_prose_language(document, request_locale)
-    active_provider, active_model = _resolve_provider_and_model(provider, model)
     rev = int((document or {}).get("content_revision") or 1)
     is_local_only = (document or {}).get("processing_policy") == "local_only"
 
     task = create_task(
         doc_id, "paper2code_generate",
         {
-            "provider": active_provider, "model": active_model, "effort": effort,
+            "provider": active_provider, "model": active_model, "effort": effective_effort,
             "language": target_language, "framework": target_framework,
             "repo_url_override": repo_url_override, "force_ai_only": bool(force_ai_only),
             "prose_language": prose_language,
@@ -1126,7 +1136,7 @@ def start_generation_task(
                 result = await _extract_github_concepts(
                     doc_id, task["id"], paper_ctx, repo_info,
                     requested_language=language, prose_language=prose_language,
-                    provider=active_provider, model=active_model, effort=effort,
+                    provider=active_provider, model=active_model, effort=effective_effort,
                 )
             if result is None:
                 if _is_task_cancelled(task["id"]):
@@ -1135,7 +1145,7 @@ def start_generation_task(
                     doc_id, task["id"], paper_ctx,
                     step=2 if force_ai_only else 3, target_language=target_language,
                     target_framework=target_framework, prose_language=prose_language,
-                    provider=active_provider, model=active_model, effort=effort,
+                    provider=active_provider, model=active_model, effort=effective_effort,
                 )
 
             if _is_task_cancelled(task["id"]):
@@ -1144,7 +1154,7 @@ def start_generation_task(
             verify_summary, concepts = await _verify_concepts_semantic(
                 doc_id, paper_ctx, result["concepts"],
                 language=result["language"], prose_language=prose_language, source_type=result["source_type"],
-                provider=active_provider, model=active_model, effort=effort,
+                provider=active_provider, model=active_model, effort=effective_effort,
             )
 
             # Strictly max 1 repair pass, and ONLY for AI-generated implementations (never rewrite official GitHub code)
@@ -1157,7 +1167,7 @@ def start_generation_task(
                 concepts = await _repair_concepts_once(
                     doc_id, paper_ctx, concepts,
                     language=result["language"], framework=result["framework"],
-                    provider=active_provider, model=active_model, effort=effort,
+                    provider=active_provider, model=active_model, effort=effective_effort,
                 )
                 if _is_task_cancelled(task["id"]):
                     raise asyncio.CancelledError
@@ -1165,7 +1175,7 @@ def start_generation_task(
                 verify_summary, concepts = await _verify_concepts_semantic(
                     doc_id, paper_ctx, concepts,
                     language=result["language"], prose_language=prose_language, source_type="ai_generated",
-                    provider=active_provider, model=active_model, effort=effort,
+                    provider=active_provider, model=active_model, effort=effective_effort,
                 )
 
             if not _can_persist_results(doc_id, task["id"]):
@@ -1190,7 +1200,7 @@ def start_generation_task(
                 source_type=result["source_type"], repo_url=result["repo_url"], repo_branch=result["repo_branch"],
                 repo_verified=result["repo_verified"], repo_files=result["repo_files"],
                 language=result["language"], framework=result["framework"], prose_language=prose_language,
-                provider=active_provider, model=active_model or "", effort=effort,
+                provider=active_provider, model=active_model or "", effort=effective_effort,
                 overview_summary=result["overview_summary"], verification_summary=verification_summary, error=None,
             )
             update_task(task["id"], status="succeeded", last_error_code=None)
@@ -1269,24 +1279,38 @@ def start_full_example_task(
 ) -> dict:
     """Start detached durable worker generating a self-contained runnable example from project concepts."""
     policy_doc = {**(document or {}), "id": doc_id}
-    if provider:
-        ensure_processing_allowed(policy_doc, "paper2code", provider=provider)
+    lab_enabled = bool(lab.settings()["enabled"])
+    if lab_enabled:
+        active_provider, active_model = _resolve_provider_and_model(None, None)
+        effective_effort = None
+        ensure_processing_allowed(policy_doc, "paper2code", provider=active_provider)
+        project = db.db_get_paper2code_project(doc_id)
+        concepts = db.db_list_paper2code_concepts(doc_id)
+        if not project or not concepts:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "paper2code_project_required", "params": {}, "fallback": "Generate core concepts before creating a full runnable example."},
+            )
+    else:
+        if provider:
+            ensure_processing_allowed(policy_doc, "paper2code", provider=provider)
 
-    project = db.db_get_paper2code_project(doc_id)
-    concepts = db.db_list_paper2code_concepts(doc_id)
-    if not project or not concepts:
-        if not provider:
-            ensure_processing_allowed(policy_doc, "paper2code", provider=None)
-        raise HTTPException(
-            status_code=400,
-            detail={"code": "paper2code_project_required", "params": {}, "fallback": "Generate core concepts before creating a full runnable example."},
+        project = db.db_get_paper2code_project(doc_id)
+        concepts = db.db_list_paper2code_concepts(doc_id)
+        if not project or not concepts:
+            if not provider:
+                ensure_processing_allowed(policy_doc, "paper2code", provider=None)
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "paper2code_project_required", "params": {}, "fallback": "Generate core concepts before creating a full runnable example."},
+            )
+
+        active_provider, active_model = _resolve_provider_and_model(
+            provider or project.get("provider"),
+            model if provider else (model or project.get("model")),
         )
-
-    active_provider, active_model = _resolve_provider_and_model(
-        provider or project.get("provider"),
-        model if provider else (model or project.get("model")),
-    )
-    ensure_processing_allowed(policy_doc, "paper2code", provider=active_provider)
+        effective_effort = effort
+        ensure_processing_allowed(policy_doc, "paper2code", provider=active_provider)
 
     if _has_active_generation_task(doc_id):
         raise HTTPException(
@@ -1301,7 +1325,7 @@ def start_full_example_task(
     task = create_task(
         doc_id, "paper2code_full_example",
         {
-            "provider": active_provider, "model": active_model, "effort": effort,
+            "provider": active_provider, "model": active_model, "effort": effective_effort,
             "include_user_edits": bool(include_user_edits), "prose_language": prose_language,
         },
         status="queued",
@@ -1342,7 +1366,7 @@ def start_full_example_task(
             )
             raw = await complete_json_with_override(
                 gen_system, "Core concepts:\n\n" + "\n\n".join(concept_blocks) + f"\n\n{paper_ctx}",
-                provider=active_provider, model=active_model, effort=effort,
+                provider=active_provider, model=active_model, effort=effective_effort,
                 session_id=f"{doc_id}/paper2code_full_example", usage_label="paper2code_full_example",
             )
             if not isinstance(raw, dict) or not str(raw.get("code") or "").strip():
@@ -1356,7 +1380,7 @@ def start_full_example_task(
             _emit_stage(doc_id, task["id"], "paper2code_full_example", "verifying", 2, 2, source_type=project.get("source_type"))
             v_status, v_summary, v_notes, syntax_ok = await _verify_full_example(
                 doc_id, paper_ctx, full_code, language=full_lang, prose_language=prose_language,
-                provider=active_provider, model=active_model, effort=effort,
+                provider=active_provider, model=active_model, effort=effective_effort,
             )
 
             if (not syntax_ok) or v_status == "discrepancy":
@@ -1372,7 +1396,7 @@ def start_full_example_task(
                 repaired = await complete_json_with_override(
                     repair_sys,
                     f"Issues:\n{issues_text or '- Discrepancy flagged'}\n\nCurrent code:\n{_wrap_untrusted('untrusted_code', full_code)}\n\n{paper_ctx}",
-                    provider=active_provider, model=active_model, effort=effort,
+                    provider=active_provider, model=active_model, effort=effective_effort,
                     session_id=f"{doc_id}/paper2code_repair", usage_label="paper2code_repair",
                 )
                 if isinstance(repaired, dict) and str(repaired.get("code") or "").strip():
@@ -1383,7 +1407,7 @@ def start_full_example_task(
                 _emit_stage(doc_id, task["id"], "paper2code_full_example", "verifying", 2, 2, source_type=project.get("source_type"))
                 v_status, v_summary, v_notes, syntax_ok = await _verify_full_example(
                     doc_id, paper_ctx, full_code, language=full_lang, prose_language=prose_language,
-                    provider=active_provider, model=active_model, effort=effort,
+                    provider=active_provider, model=active_model, effort=effective_effort,
                 )
 
             if not _can_persist_results(doc_id, task["id"]):
