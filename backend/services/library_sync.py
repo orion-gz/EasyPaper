@@ -228,6 +228,11 @@ class CanonicalExport:
                 if table == 'page_insights':
                     row['content'] = transfer._remap_insight_references(row['kind'], row['content'],
                         {local: shared for (kind, local), shared in self.ids.items() if kind == 'documents'})
+                if table == 'paper2code_chats':
+                    row['code_ref_json'] = transfer._remap_paper2code_chat_code_ref(
+                        row.get('code_ref_json'),
+                        {local: shared for (kind, local), shared in self.ids.items() if kind == 'paper2code_concepts'},
+                    )
             rows.sort(key=lambda row: record_key(table, row))
         manifest.update(exported_at='', browser_data={}, system_settings={})
         manifest['sync'] = {'protocol': PROTOCOL, 'account': account_id(self.username)}

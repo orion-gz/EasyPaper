@@ -245,7 +245,12 @@ def test_paper2code_data_transfer_roundtrip_remaps_concept_fk(tmp_path, monkeypa
     db.db_replace_paper2code_concepts("doc1", [{"id": "old_c1", "position": 0, "title": "C1", "original_code": "x = 1"}])
     db.db_create_paper2code_comment("doc1", "concept", "old_c1", 1, 1, "Note")
     db.db_create_paper2code_comment("doc1", "full_example", None, 2, 3, "Example note")
-    db.db_save_paper2code_chat("doc1", "user", "Hi")
+    db.db_save_paper2code_chat(
+        "doc1",
+        "user",
+        "Hi",
+        code_ref={"concept_id": "old_c1", "p2c_concept_id": "old_c1", "line_start": 1, "line_end": 1},
+    )
 
     archive_path = tmp_path / "backup.zip"
     data_transfer.export_archive("alice", {}, archive_path)
@@ -269,7 +274,14 @@ def test_paper2code_data_transfer_roundtrip_remaps_concept_fk(tmp_path, monkeypa
     assert concept_comments[0]["p2c_concept_id"] == imported_concepts[0]["id"]
     assert len(example_comments) == 1
     assert example_comments[0]["p2c_concept_id"] is None
-    assert len(db.db_list_paper2code_chats(new_doc_id)) == 1
+    imported_chats = db.db_list_paper2code_chats(new_doc_id)
+    assert len(imported_chats) == 1
+    assert imported_chats[0]["code_ref"] == {
+        "concept_id": imported_concepts[0]["id"],
+        "p2c_concept_id": imported_concepts[0]["id"],
+        "line_start": 1,
+        "line_end": 1,
+    }
 
 
 def test_paper2code_library_sync_canonical_and_offline(tmp_path, monkeypatch):
@@ -300,12 +312,21 @@ def test_paper2code_library_sync_canonical_and_offline(tmp_path, monkeypatch):
     db.db_upsert_paper2code_project("doc_sync", status="ready", language="python", overview_summary="Sync")
     db.db_replace_paper2code_concepts("doc_sync", [{"id": "sync_c1", "position": 0, "title": "C1", "original_code": "x = 1"}])
     db.db_create_paper2code_comment("doc_sync", "concept", "sync_c1", 1, 1, "Sync comment")
-    db.db_save_paper2code_chat("doc_sync", "user", "Sync chat")
+    db.db_save_paper2code_chat(
+        "doc_sync",
+        "user",
+        "Sync chat",
+        code_ref={"concept_id": "sync_c1", "p2c_concept_id": "sync_c1", "line_start": 1, "line_end": 1},
+    )
 
     alice_zip = tmp_path / "alice.zip"
     bob_zip = tmp_path / "bob.zip"
     alice_snap = library_sync.export_snapshot("alice", alice_zip)
     bob_snap = library_sync.export_snapshot("bob", bob_zip)
+    wire_concept_id = alice_snap["tables"]["paper2code_concepts"][0]["id"]
+    assert wire_concept_id != "sync_c1"
+    assert json.loads(alice_snap["tables"]["paper2code_chats"][0]["code_ref_json"])["concept_id"] == wire_concept_id
+    assert json.loads(alice_snap["tables"]["paper2code_chats"][0]["code_ref_json"])["p2c_concept_id"] == wire_concept_id
     merged = library_sync.merge_snapshots(None, alice_snap, bob_snap)
     merged["sync"]["revision"] = uuid.uuid4().hex
     merged_zip = tmp_path / "merged.zip"
@@ -323,7 +344,14 @@ def test_paper2code_library_sync_canonical_and_offline(tmp_path, monkeypatch):
     bob_comments = db.db_list_paper2code_comments(bob_doc_id)
     assert len(bob_concepts) == 1
     assert bob_comments[0]["p2c_concept_id"] == bob_concepts[0]["id"]
-    assert len(db.db_list_paper2code_chats(bob_doc_id)) == 1
+    bob_chats = db.db_list_paper2code_chats(bob_doc_id)
+    assert len(bob_chats) == 1
+    assert bob_chats[0]["code_ref"] == {
+        "concept_id": bob_concepts[0]["id"],
+        "p2c_concept_id": bob_concepts[0]["id"],
+        "line_start": 1,
+        "line_end": 1,
+    }
 
     # Re-export matches merged canonical fingerprint (no duplicate/unstable IDs)
     after_snap = library_sync.export_snapshot("bob", tmp_path / "bob_after.zip")

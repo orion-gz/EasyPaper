@@ -270,6 +270,27 @@ def _remap_whiteboard_state(state_json, document_ids):
     return json.dumps(state, ensure_ascii=False, separators=(',', ':'))
 
 
+def _remap_paper2code_chat_code_ref(code_ref_json, concept_ids):
+    """Remap Paper2Code concept IDs embedded inside paper2code_chats.code_ref_json."""
+    if not code_ref_json:
+        return code_ref_json
+    try:
+        ref = json.loads(code_ref_json)
+    except (TypeError, ValueError):
+        return code_ref_json
+    if not isinstance(ref, dict):
+        return code_ref_json
+    changed = False
+    for key in ('concept_id', 'p2c_concept_id'):
+        old_cid = ref.get(key)
+        if isinstance(old_cid, str) and old_cid in concept_ids:
+            ref[key] = concept_ids[old_cid]
+            changed = True
+    if not changed:
+        return code_ref_json
+    return json.dumps(ref, ensure_ascii=False, separators=(',', ':'))
+
+
 def import_archive(username, source, *, preserve_user_settings=False, sync_context=None):
     """Validate and stage before writing. On failure roll back DB and new files."""
     published = []
@@ -401,6 +422,10 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         row['content'] = _remap_insight_references(row['kind'], row['content'], live_document_ids)
                     if table == 'research_whiteboards':
                         row['state_json'] = _remap_whiteboard_state(row.get('state_json'), live_document_ids)
+                    if table == 'paper2code_chats':
+                        row['code_ref_json'] = _remap_paper2code_chat_code_ref(
+                            row.get('code_ref_json'), maps['paper2code_concepts']
+                        )
                     if table == 'documents':
                         filename = 'article/article.json' if row.get('content_kind') == 'html_article' else 'document.pdf'
                         row['pdf_path'] = str(Path(library.LIBRARY_DIR) / row['id'] / filename)
