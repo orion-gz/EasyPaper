@@ -8972,5 +8972,209 @@
   },
   "common:researchGraph.brief.clusterQuickCompare": {
     "description": "Overview inspector section for 1-click multi-paper cluster compare"
+  },
+  "whiteboard:drawer.decreaseGap": {
+    "description": "Research Whiteboard UI string (drawer.decreaseGap): Decrease paper spacing"
+  },
+  "whiteboard:drawer.increaseGap": {
+    "description": "Research Whiteboard UI string (drawer.increaseGap): Increase paper spacing"
+  },
+  "whiteboard:drawer.pageGap": {
+    "description": "Research Whiteboard UI string (drawer.pageGap): Paper spacing (px)"
+  },
+  "whiteboard:example.connCompares": {
+    "description": "Research Whiteboard UI string (example.connCompares): O(N²) → O(N) architecture"
+  },
+  "whiteboard:example.connExtends": {
+    "description": "Research Whiteboard UI string (example.connExtends): Solves HBM I/O bottleneck (Exact)"
+  },
+  "whiteboard:example.connFlash": {
+    "description": "Research Whiteboard UI string (example.connFlash): Exact long-context attention"
+  },
+  "whiteboard:example.connMamba": {
+    "description": "Research Whiteboard UI string (example.connMamba): Linear inference throughput (5×)"
+  },
+  "whiteboard:example.matrixTitle": {
+    "description": "Research Whiteboard UI string (example.matrixTitle): Example Comparison Matrix: Transformer vs. FlashAttention vs. Mamba"
+  },
+  "whiteboard:example.paper1Content": {
+    "description": "Research Whiteboard UI string (example.paper1Content): ### Core Idea Replaces recurrence and convolution entirely with **Scaled Dot-Product & Multi-Head Self-Attention**. $$\\t"
+  },
+  "whiteboard:example.paper1Title": {
+    "description": "Research Whiteboard UI string (example.paper1Title): Vaswani et al. (NeurIPS 2017) — Attention Is All You Need"
+  },
+  "whiteboard:example.paper2Content": {
+    "description": "Research Whiteboard UI string (example.paper2Content): ### IO-Aware Exact Attention Computes **exact** self-attention without materializing the $N\\times N$ attention matrix in"
+  },
+  "whiteboard:example.paper2Title": {
+    "description": "Research Whiteboard UI string (example.paper2Title): Dao et al. (NeurIPS 2022) — FlashAttention"
+  },
+  "whiteboard:example.paper3Content": {
+    "description": "Research Whiteboard UI string (example.paper3Content): ### Linear-Time Sequence Modeling Replaces attention with **input-dependent Selective State Space Models** ($\\Delta, B, "
+  },
+  "whiteboard:example.paper3Title": {
+    "description": "Research Whiteboard UI string (example.paper3Title): Gu & Dao (2023) — Mamba (Selective SSM)"
+  },
+  "whiteboard:example.row1Limit": {
+    "description": "Research Whiteboard UI string (example.row1Limit): Quadratic O(N²) HBM memory & compute bottleneck"
+  },
+  "whiteboard:example.row1Method": {
+    "description": "Research Whiteboard UI string (example.row1Method): Multi-Head Self-Attention"
+  },
+  "whiteboard:example.row1Metric": {
+    "description": "Research Whiteboard UI string (example.row1Metric): O(N²d), WMT14 28.4 BLEU"
+  },
+  "whiteboard:example.row2Limit": {
+    "description": "Research Whiteboard UI string (example.row2Limit): Compute FLOPs still scale as O(N²)"
+  },
+  "whiteboard:example.row2Method": {
+    "description": "Research Whiteboard UI string (example.row2Method): SRAM Tiling + Online Softmax + Recomputation"
+  },
+  "whiteboard:example.row2Metric": {
+    "description": "Research Whiteboard UI string (example.row2Metric): O(N) HBM, 3× GPT-2 training speedup"
+  },
+  "whiteboard:example.row3Limit": {
+    "description": "Research Whiteboard UI string (example.row3Limit): Weaker exact copy/recall due to fixed state size"
+  },
+  "whiteboard:example.row3Method": {
+    "description": "Research Whiteboard UI string (example.row3Method): Selective SSM (input-dependent Δ,B,C) + Parallel Scan"
+  },
+  "whiteboard:example.row3Metric": {
+    "description": "Research Whiteboard UI string (example.row3Metric): O(N) linear scaling, 5× inference throughput"
+  },
+  "whiteboard:example.synthContent": {
+    "description": "Research Whiteboard UI string (example.synthContent): ### Key Takeaways - **FlashAttention** eliminates the HBM I/O bottleneck while keeping exact retrieval quality. - **Mamb"
+  },
+  "whiteboard:example.synthTitle": {
+    "description": "Research Whiteboard UI string (example.synthTitle): Synthesis Insights & Follow-up Questions"
+  },
+  "whiteboard:example.tip1": {
+    "description": "Research Whiteboard UI string (example.tip1): 💡 Tip 1 (PDF Layout & Snippets): Set layout mode and paper spacing in the left drawer, then drag your PDF into this zon"
+  },
+  "whiteboard:example.tip2": {
+    "description": "Research Whiteboard UI string (example.tip2): 💡 Tip 2 (Connectors & Zones): Press C or drag edge ports to add Extends / Compares / Contradicts links. Drag a zone hea"
+  },
+  "whiteboard:example.tip3": {
+    "description": "Research Whiteboard UI string (example.tip3): 💡 Tip 3 (AI Synthesis & Tour): Drag-select multiple paper cards and notes → click 'AI Synthesis Note' to generate a str"
+  },
+  "whiteboard:example.zoneApproaches": {
+    "description": "Research Whiteboard UI string (example.zoneApproaches): 2. Efficient Sequence Approaches (IO-Aware vs. Linear SSM)"
+  },
+  "whiteboard:example.zoneBaseline": {
+    "description": "Research Whiteboard UI string (example.zoneBaseline): 1. Baseline Paper & Problem Bottleneck"
+  },
+  "whiteboard:example.zoneSynthesis": {
+    "description": "Research Whiteboard UI string (example.zoneSynthesis): 3. Synthesis Insights & Next Research Questions"
+  },
+  "whiteboard:frame.doubleClickRename": {
+    "description": "Research Whiteboard UI string (frame.doubleClickRename): Double-click to rename zone"
+  },
+  "whiteboard:guide.button": {
+    "description": "Research Whiteboard UI string (guide.button): Guide"
+  },
+  "whiteboard:guide.buttonTitle": {
+    "description": "Research Whiteboard UI string (guide.buttonTitle): Whiteboard usage guide with real research paper examples"
+  },
+  "whiteboard:guide.exampleLoadedToast": {
+    "description": "Research Whiteboard UI string (guide.exampleLoadedToast): Loaded real-paper example board (Transformer · FlashAttention · Mamba)."
+  },
+  "whiteboard:guide.flowZone1": {
+    "description": "Research Whiteboard UI string (guide.flowZone1): Zone 1 · Baseline"
+  },
+  "whiteboard:guide.flowZone2": {
+    "description": "Research Whiteboard UI string (guide.flowZone2): Zone 2 · Approaches"
+  },
+  "whiteboard:guide.flowZone3": {
+    "description": "Research Whiteboard UI string (guide.flowZone3): Zone 3 · Synthesis & Matrix"
+  },
+  "whiteboard:guide.flowZone3Meta": {
+    "description": "Research Whiteboard UI string (guide.flowZone3Meta): Matrix · Checklist · AI Summary"
+  },
+  "whiteboard:guide.flowZone3Paper": {
+    "description": "Research Whiteboard UI string (guide.flowZone3Paper): Insights & Comparison Matrix"
+  },
+  "whiteboard:guide.loadExampleBtn": {
+    "description": "Research Whiteboard UI string (guide.loadExampleBtn): Load Real-Paper Example Board"
+  },
+  "whiteboard:guide.modalTitle": {
+    "description": "Research Whiteboard UI string (guide.modalTitle): Whiteboard Usage Guide (Real-Paper Example)"
+  },
+  "whiteboard:guide.openGuideBtn": {
+    "description": "Research Whiteboard UI string (guide.openGuideBtn): View Usage Guide"
+  },
+  "whiteboard:guide.scenarioBadge": {
+    "description": "Research Whiteboard UI string (guide.scenarioBadge): Real-Paper Worked Example"
+  },
+  "whiteboard:guide.scenarioDesc": {
+    "description": "Research Whiteboard UI string (guide.scenarioDesc): Learn the end-to-end whiteboard workflow through 3 landmark papers (Attention Is All You Need → FlashAttention & Mamba):"
+  },
+  "whiteboard:guide.scenarioTitle": {
+    "description": "Research Whiteboard UI string (guide.scenarioTitle): Attention Is All You Need (2017) → FlashAttention (2022) & Mamba (2023)"
+  },
+  "whiteboard:guide.step1Desc": {
+    "description": "Research Whiteboard UI string (guide.step1Desc): In the left Research Papers drawer, pick an initial layout (Row, Col, N-Grid, N-Stack), pages per group (N), and paper s"
+  },
+  "whiteboard:guide.step1Example": {
+    "description": "Research Whiteboard UI string (guide.step1Example): Example: Drop Attention Is All You Need (15p) in a 5-column grid with 36px spacing, then detach key figure pages to comp"
+  },
+  "whiteboard:guide.step1Title": {
+    "description": "Research Whiteboard UI string (guide.step1Title): Step 1 · Choose Paper Layout & Spacing"
+  },
+  "whiteboard:guide.step2Desc": {
+    "description": "Research Whiteboard UI string (guide.step2Desc): Press F (Zone Frame) or open Templates to organize your research narrative into color-coded zones. Drag a zone header to"
+  },
+  "whiteboard:guide.step2Example": {
+    "description": "Research Whiteboard UI string (guide.step2Example): Example: Structure your survey into [1. Baseline & Bottleneck] → [2. IO-Aware vs. Linear SSM] → [3. Synthesis & Next Ide"
+  },
+  "whiteboard:guide.step2Title": {
+    "description": "Research Whiteboard UI string (guide.step2Title): Step 2 · Structure Flow with Research Zones"
+  },
+  "whiteboard:guide.step3Desc": {
+    "description": "Research Whiteboard UI string (guide.step3Desc): Press S (PDF Region Crop) to extract equations or figures into independent snippet cards, and press O (Quick Look) to vi"
+  },
+  "whiteboard:guide.step3Example": {
+    "description": "Research Whiteboard UI string (guide.step3Example): Example: Crop the Scaled Dot-Product equation and FlashAttention tiling diagram onto the same viewport."
+  },
+  "whiteboard:guide.step3Title": {
+    "description": "Research Whiteboard UI string (guide.step3Title): Step 3 · Crop Snippets, Quick Look & Anchored Ink"
+  },
+  "whiteboard:guide.step4Desc": {
+    "description": "Research Whiteboard UI string (guide.step4Desc): Press C or drag edge ports to connect cards with Extends, Compares, Contradicts, or Supports labels. Click Suggest Links"
+  },
+  "whiteboard:guide.step4Example": {
+    "description": "Research Whiteboard UI string (guide.step4Example): Example: Transformer → FlashAttention (Extends: HBM I/O), Transformer → Mamba (Compares: O(N²) → O(N))."
+  },
+  "whiteboard:guide.step4Title": {
+    "description": "Research Whiteboard UI string (guide.step4Title): Step 4 · Connect Ideas & Auto-Suggest Graph Links"
+  },
+  "whiteboard:guide.step5Desc": {
+    "description": "Research Whiteboard UI string (guide.step5Desc): Press B to build a Comparison Matrix, press M for LaTeX-enabled Markdown research notes, select multiple cards to run AI"
+  },
+  "whiteboard:guide.step5Example": {
+    "description": "Research Whiteboard UI string (guide.step5Example): Example: Compare complexity, speed, and limitations across all 3 papers in a matrix and track hybrid Attention+SSM follo"
+  },
+  "whiteboard:guide.step5Title": {
+    "description": "Research Whiteboard UI string (guide.step5Title): Step 5 · Matrix, Markdown Notes, AI Synthesis & Tour"
+  },
+  "whiteboard:guide.tipDelete": {
+    "description": "Research Whiteboard UI string (guide.tipDelete): Delete selected items & zones"
+  },
+  "whiteboard:guide.tipFit": {
+    "description": "Research Whiteboard UI string (guide.tipFit): Fit full board"
+  },
+  "whiteboard:guide.tipPan": {
+    "description": "Research Whiteboard UI string (guide.tipPan): Pan infinite canvas"
+  },
+  "whiteboard:guide.tipZoom": {
+    "description": "Research Whiteboard UI string (guide.tipZoom): Zoom in / out"
+  },
+  "whiteboard:templates.exampleBadge": {
+    "description": "Research Whiteboard UI string (templates.exampleBadge): Real-Paper Example · Guide"
+  },
+  "whiteboard:templates.exampleDesc": {
+    "description": "Research Whiteboard UI string (templates.exampleDesc): Insert a complete worked example featuring Attention Is All You Need (2017), FlashAttention (2022), and Mamba (2023) wit"
+  },
+  "whiteboard:templates.exampleTitle": {
+    "description": "Research Whiteboard UI string (templates.exampleTitle): Real-Paper Worked Example: Transformer → FlashAttention & Mamba"
   }
 }

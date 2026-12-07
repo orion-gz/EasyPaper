@@ -4,10 +4,14 @@ import assert from 'node:assert/strict'
 import {
   DEFAULT_PAGE_WIDTH,
   DEFAULT_STACK_WIDTH,
+  MAX_PAGE_GAP,
+  MIN_PAGE_GAP,
+  PAGE_GAP,
   addPaperToState,
   alignItemsInState,
   buildBoardOutline,
   buildConnectorGeometry,
+  clampPageGap,
   computeContentBounds,
   computeFitViewport,
   computeSnapGuides,
@@ -17,6 +21,8 @@ import {
   createImageItem,
   createMatrixItem,
   createSnippetItem,
+  deleteFrameInState,
+  deleteFramesInState,
   deleteItemsInState,
   duplicateItemsInState,
   expandStackToPages,
@@ -392,4 +398,90 @@ test('page range filter, cover collapse/expand, snippets, images, matrices, temp
   assert.equal(outline.matrices.length, 1)
   assert.equal(outline.snippets.length, 1)
   assert.ok(searchBoard(state, 'BLEU').some(m => m.id === mtx.id))
+})
+
+test('configurable paper spacing (pageGap) applies across all layout modes, relayout, and stack expansion', () => {
+  assert.equal(clampPageGap(undefined), PAGE_GAP)
+  assert.equal(clampPageGap(''), PAGE_GAP)
+  assert.equal(clampPageGap(0), MIN_PAGE_GAP)
+  assert.equal(clampPageGap(-20), MIN_PAGE_GAP)
+  assert.equal(clampPageGap(999), MAX_PAGE_GAP)
+  assert.equal(clampPageGap(64), 64)
+
+  const doc = { id: 'doc_gap', filename: 'gap.pdf', total_pages: 6, metadata: { title: 'Spacing Paper' } }
+
+  // Horizontal custom gap
+  const sH = createEmptyBoardState()
+  const { group: gH, items: hItems } = addPaperToState(sH, doc, { originX: 0, originY: 0, layoutMode: 'horizontal', pageGap: 64 })
+  assert.equal(gH.pageGap, 64)
+  assert.equal(hItems[1].x - (hItems[0].x + hItems[0].w), 64)
+
+  // Vertical custom gap = 0 (zero spacing allowed)
+  const sV = createEmptyBoardState()
+  const { items: vItems } = addPaperToState(sV, doc, { originX: 0, originY: 0, layoutMode: 'vertical', pageGap: 0 })
+  assert.equal(vItems[1].y - (vItems[0].y + vItems[0].h), 0)
+
+  // Grid custom gap (both X and Y)
+  const sG = createEmptyBoardState()
+  const { group: gG, items: gItems } = addPaperToState(sG, doc, { originX: 0, originY: 0, layoutMode: 'grid', countN: 3, pageGap: 80 })
+  assert.equal(gItems[1].x - (gItems[0].x + gItems[0].w), 80)
+  assert.equal(gItems[3].y - (gItems[0].y + gItems[0].h), 80)
+
+  // Relayout overrides gap cleanly
+  const relaid = relayoutGroupInState(sG, gG.id, 'horizontal', 3, null, { pageGap: 16 })
+  assert.equal(relaid.group.pageGap, 16)
+  assert.equal(relaid.items[1].x - (relaid.items[0].x + relaid.items[0].w), 16)
+
+  // Stack mode respects custom gap + deck clearance, and expandStackToPages inherits group gap
+  const sS = createEmptyBoardState()
+  const { group: gS, items: stacks } = addPaperToState(sS, doc, { originX: 0, originY: 0, layoutMode: 'stack', countN: 3, pageGap: 50 })
+  assert.equal(gS.pageGap, 50)
+  assert.equal(stacks[1].x - (stacks[0].x + stacks[0].w), 50 + 14)
+
+  const expanded = expandStackToPages(sS, stacks[0].id, 'horizontal')
+  assert.equal(expanded[1].x - (expanded[0].x + expanded[0].w), 50)
+})
+
+test('research zones (manual and template-created) can be deleted singly or in batch with connector cleanup', () => {
+  const state = createEmptyBoardState()
+  const stamped = createBoardTemplateInState(state, 'lit-review', 0, 0)
+  assert.equal(stamped.frameIds.length, 3)
+
+  // Add a connector referencing the first template zone
+  state.connectors.c_frame = {
+    id: 'c_frame',
+    from: { targetType: 'frame', targetId: stamped.frameIds[0], anchor: 'auto' },
+    to: { targetType: 'frame', targetId: stamped.frameIds[1], anchor: 'auto' },
+  }
+
+  // Delete a single template zone
+  assert.equal(deleteFrameInState(state, stamped.frameIds[0]), true)
+  assert.equal(state.frames[stamped.frameIds[0]], undefined)
+  assert.equal(state.connectors.c_frame, undefined)
+  assert.equal(Object.keys(state.frames).length, 2)
+
+  // Batch delete remaining template zones
+  const removed = deleteFramesInState(state, stamped.frameIds.slice(1))
+  assert.equal(removed.length, 2)
+  assert.equal(Object.keys(state.frames).length, 0)
+})
+
+test('real-paper worked example template populates zones, papers, connectors, matrix, and all zones remain deletable', () => {
+  const state = createEmptyBoardState()
+  const created = createBoardTemplateInState(state, 'example-guide', 100, 100)
+  assert.equal(created.frameIds.length, 3)
+  assert.equal(created.connectorIds.length, 4)
+  assert.ok(created.itemIds.length >= 8)
+
+  const matrix = Object.values(state.items).find(i => i.type === 'matrix')
+  assert.ok(matrix)
+  assert.equal(matrix.rows.length, 3)
+  assert.ok(matrix.rows[0][0].includes('Attention Is All You Need'))
+  assert.ok(matrix.rows[1][0].includes('FlashAttention'))
+  assert.ok(matrix.rows[2][0].includes('Mamba'))
+
+  // Ensure all example zones can be deleted cleanly
+  const removedFrames = deleteFramesInState(state, created.frameIds)
+  assert.equal(removedFrames.length, 3)
+  assert.equal(Object.keys(state.frames).length, 0)
 })

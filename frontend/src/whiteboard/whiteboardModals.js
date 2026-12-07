@@ -252,7 +252,7 @@ export function openShortcutsModal() {
 
 // ── 3. Research Templates Picker Modal ─────────────────────────────────────
 
-export function openTemplatesModal({ onApplyTemplate }) {
+export function openTemplatesModal({ onApplyTemplate, onOpenGuide }) {
   const templates = [
     {
       key: 'lit-review',
@@ -290,7 +290,25 @@ export function openTemplatesModal({ onApplyTemplate }) {
     <div class="wb-templates-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('whiteboard:templates.modalTitle'))}">
       <div class="wb-picker-header">
         <h3>${icon('layoutTemplate', 16)}<span>${escapeHtml(t('whiteboard:templates.modalTitle'))}</span></h3>
-        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+        <div class="wb-picker-header-actions">
+          ${onOpenGuide ? `<button type="button" class="wb-btn-outline wb-tpl-guide-btn">${icon('bookOpen', 13)}<span>${escapeHtml(t('whiteboard:guide.openGuideBtn'))}</span></button>` : ''}
+          <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+        </div>
+      </div>
+      <div class="wb-template-featured-wrap">
+        <button type="button" class="wb-template-card wb-template-featured wb-accent-violet" data-template-key="example-guide">
+          <div class="wb-template-card-head">
+            <span class="wb-template-badge">${icon('sparkles', 12)}<span>${escapeHtml(t('whiteboard:templates.exampleBadge'))}</span></span>
+            <strong>${escapeHtml(t('whiteboard:templates.exampleTitle'))}</strong>
+          </div>
+          <p>${escapeHtml(t('whiteboard:templates.exampleDesc'))}</p>
+          <div class="wb-template-tags">
+            <span>Attention Is All You Need (2017)</span>
+            <span>FlashAttention (2022)</span>
+            <span>Mamba (2023)</span>
+            <span>${escapeHtml(t('whiteboard:tools.connector'))} · ${escapeHtml(t('whiteboard:tools.matrix'))}</span>
+          </div>
+        </button>
       </div>
       <div class="wb-templates-grid">
         ${templates.map(tpl => `
@@ -322,6 +340,10 @@ export function openTemplatesModal({ onApplyTemplate }) {
   }
   window.addEventListener('keydown', onKey, true)
   overlay.querySelector('.wb-picker-close').addEventListener('click', close)
+  overlay.querySelector('.wb-tpl-guide-btn')?.addEventListener('click', () => {
+    close()
+    onOpenGuide?.()
+  })
   overlay.addEventListener('click', e => { if (e.target === overlay) close() })
   overlay.querySelectorAll('.wb-template-card').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -329,6 +351,147 @@ export function openTemplatesModal({ onApplyTemplate }) {
       close()
       onApplyTemplate?.(key)
     })
+  })
+  document.body.appendChild(overlay)
+}
+
+// ── 3b. Whiteboard Usage Guide Modal (Real-Paper Worked Example) ───────────
+
+export function openWhiteboardGuideModal({ onApplyExample, onOpenShortcuts }) {
+  const steps = [
+    {
+      num: '01',
+      iconName: 'bookOpen',
+      accent: 'blue',
+      title: t('whiteboard:guide.step1Title'),
+      desc: t('whiteboard:guide.step1Desc'),
+      example: t('whiteboard:guide.step1Example'),
+    },
+    {
+      num: '02',
+      iconName: 'frame',
+      accent: 'violet',
+      title: t('whiteboard:guide.step2Title'),
+      desc: t('whiteboard:guide.step2Desc'),
+      example: t('whiteboard:guide.step2Example'),
+    },
+    {
+      num: '03',
+      iconName: 'crop',
+      accent: 'amber',
+      title: t('whiteboard:guide.step3Title'),
+      desc: t('whiteboard:guide.step3Desc'),
+      example: t('whiteboard:guide.step3Example'),
+    },
+    {
+      num: '04',
+      iconName: 'gitBranch',
+      accent: 'emerald',
+      title: t('whiteboard:guide.step4Title'),
+      desc: t('whiteboard:guide.step4Desc'),
+      example: t('whiteboard:guide.step4Example'),
+    },
+    {
+      num: '05',
+      iconName: 'sparkles',
+      accent: 'rose',
+      title: t('whiteboard:guide.step5Title'),
+      desc: t('whiteboard:guide.step5Desc'),
+      example: t('whiteboard:guide.step5Example'),
+    },
+  ]
+
+  const overlay = document.createElement('div')
+  overlay.className = 'wb-modal-overlay'
+  overlay.innerHTML = `
+    <div class="wb-guide-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('whiteboard:guide.modalTitle'))}">
+      <div class="wb-picker-header">
+        <h3>${icon('bookOpen', 16)}<span>${escapeHtml(t('whiteboard:guide.modalTitle'))}</span></h3>
+        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+      </div>
+      <div class="wb-guide-body">
+        <div class="wb-guide-hero">
+          <div class="wb-guide-hero-text">
+            <span class="wb-template-badge">${icon('sparkles', 12)}<span>${escapeHtml(t('whiteboard:guide.scenarioBadge'))}</span></span>
+            <h4>${escapeHtml(t('whiteboard:guide.scenarioTitle'))}</h4>
+            <p>${escapeHtml(t('whiteboard:guide.scenarioDesc'))}</p>
+          </div>
+          <div class="wb-guide-flow-diagram" aria-hidden="true">
+            <div class="wb-guide-flow-node wb-accent-blue">
+              <small>${escapeHtml(t('whiteboard:guide.flowZone1'))}</small>
+              <strong>Attention Is All You Need</strong>
+              <span>Vaswani et al., 2017 · O(N²)</span>
+            </div>
+            <span class="wb-guide-flow-arrow">${icon('arrowRight', 15)}</span>
+            <div class="wb-guide-flow-node wb-accent-violet">
+              <small>${escapeHtml(t('whiteboard:guide.flowZone2'))}</small>
+              <strong>FlashAttention · Mamba</strong>
+              <span>Dao 2022 · Gu &amp; Dao 2023</span>
+            </div>
+            <span class="wb-guide-flow-arrow">${icon('arrowRight', 15)}</span>
+            <div class="wb-guide-flow-node wb-accent-emerald">
+              <small>${escapeHtml(t('whiteboard:guide.flowZone3'))}</small>
+              <strong>${escapeHtml(t('whiteboard:guide.flowZone3Paper'))}</strong>
+              <span>${escapeHtml(t('whiteboard:guide.flowZone3Meta'))}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="wb-guide-steps">
+          ${steps.map(step => `
+            <div class="wb-guide-step wb-accent-${step.accent}">
+              <div class="wb-guide-step-num">${step.num}</div>
+              <div class="wb-guide-step-content">
+                <div class="wb-guide-step-head">
+                  ${icon(step.iconName, 14)}
+                  <strong>${escapeHtml(step.title)}</strong>
+                </div>
+                <p>${escapeHtml(step.desc)}</p>
+                <div class="wb-guide-step-example">${escapeHtml(step.example)}</div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="wb-guide-shortcuts-strip">
+          <span><strong>Space + Drag</strong> ${escapeHtml(t('whiteboard:guide.tipPan'))}</span>
+          <span><strong>Ctrl + Scroll</strong> ${escapeHtml(t('whiteboard:guide.tipZoom'))}</span>
+          <span><strong>Shift + 1</strong> ${escapeHtml(t('whiteboard:guide.tipFit'))}</span>
+          <span><strong>Delete</strong> ${escapeHtml(t('whiteboard:guide.tipDelete'))}</span>
+        </div>
+      </div>
+      <div class="wb-picker-footer wb-guide-footer">
+        <button type="button" class="wb-btn-outline wb-guide-shortcuts-btn">${icon('keyboard', 13)}<span>${escapeHtml(t('whiteboard:shortcuts.title'))}</span></button>
+        <div class="wb-guide-footer-right">
+          <button type="button" class="wb-btn-outline wb-picker-cancel">${escapeHtml(t('whiteboard:common.close'))}</button>
+          <button type="button" class="wb-btn-primary wb-guide-apply-btn">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:guide.loadExampleBtn'))}</span></button>
+        </div>
+      </div>
+    </div>
+  `
+
+  const close = () => {
+    window.removeEventListener('keydown', onKey, true)
+    overlay.remove()
+  }
+  const onKey = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+    }
+  }
+  window.addEventListener('keydown', onKey, true)
+  overlay.querySelector('.wb-picker-close').addEventListener('click', close)
+  overlay.querySelector('.wb-picker-cancel').addEventListener('click', close)
+  overlay.addEventListener('click', e => { if (e.target === overlay) close() })
+  overlay.querySelector('.wb-guide-shortcuts-btn').addEventListener('click', () => {
+    close()
+    onOpenShortcuts?.()
+  })
+  overlay.querySelector('.wb-guide-apply-btn').addEventListener('click', () => {
+    close()
+    onApplyExample?.()
   })
   document.body.appendChild(overlay)
 }

@@ -7,7 +7,13 @@
 
 import { icon } from '../icons.js'
 import { t } from '../i18n.js'
-import { clampGroupCountN } from './whiteboardModel.js'
+import {
+  MAX_PAGE_GAP,
+  MIN_PAGE_GAP,
+  PAGE_GAP,
+  clampGroupCountN,
+  clampPageGap,
+} from './whiteboardModel.js'
 
 const DRAWER_OPEN_KEY = 'easypaper_wb_drawer_open'
 const PRESET_KEY = 'easypaper_wb_drop_preset'
@@ -28,9 +34,10 @@ export function loadDropPreset() {
     return {
       layoutMode: ['horizontal', 'vertical', 'grid', 'stack'].includes(parsed.layoutMode) ? parsed.layoutMode : 'grid',
       countN: clampGroupCountN(parsed.countN || 5),
+      pageGap: clampPageGap(parsed.pageGap),
     }
   } catch {
-    return { layoutMode: 'grid', countN: 5 }
+    return { layoutMode: 'grid', countN: 5, pageGap: PAGE_GAP }
   }
 }
 
@@ -104,9 +111,17 @@ export function createWhiteboardDrawer({
       <div class="wb-preset-count-row" id="wb-preset-count-row">
         <label class="wb-preset-count-label" for="wb-preset-count-input">${escapeHtml(t('whiteboard:drawer.pagesPerGroup'))}</label>
         <div class="wb-stepper">
-          <button type="button" class="wb-stepper-btn" data-step="-1" aria-label="${escapeHtml(t('whiteboard:drawer.decreaseCount'))}">−</button>
+          <button type="button" class="wb-stepper-btn" data-count-step="-1" aria-label="${escapeHtml(t('whiteboard:drawer.decreaseCount'))}">−</button>
           <input type="number" id="wb-preset-count-input" class="wb-stepper-input" min="2" max="20" value="${preset.countN}" />
-          <button type="button" class="wb-stepper-btn" data-step="1" aria-label="${escapeHtml(t('whiteboard:drawer.increaseCount'))}">+</button>
+          <button type="button" class="wb-stepper-btn" data-count-step="1" aria-label="${escapeHtml(t('whiteboard:drawer.increaseCount'))}">+</button>
+        </div>
+      </div>
+      <div class="wb-preset-count-row" id="wb-preset-gap-row">
+        <label class="wb-preset-count-label" for="wb-preset-gap-input">${escapeHtml(t('whiteboard:drawer.pageGap'))}</label>
+        <div class="wb-stepper">
+          <button type="button" class="wb-stepper-btn" data-gap-step="-8" aria-label="${escapeHtml(t('whiteboard:drawer.decreaseGap'))}">−</button>
+          <input type="number" id="wb-preset-gap-input" class="wb-stepper-input wb-stepper-input-wide" min="${MIN_PAGE_GAP}" max="${MAX_PAGE_GAP}" step="4" value="${preset.pageGap}" />
+          <button type="button" class="wb-stepper-btn" data-gap-step="8" aria-label="${escapeHtml(t('whiteboard:drawer.increaseGap'))}">+</button>
         </div>
       </div>
     </div>
@@ -137,6 +152,7 @@ export function createWhiteboardDrawer({
   const presetBtns = root.querySelectorAll('.wb-preset-btn')
   const countRow = root.querySelector('#wb-preset-count-row')
   const countInput = root.querySelector('#wb-preset-count-input')
+  const gapInput = root.querySelector('#wb-preset-gap-input')
   const searchInput = root.querySelector('.wb-drawer-search-input')
   const filterChips = root.querySelectorAll('.wb-filter-chip')
   const folderSelect = root.querySelector('.wb-drawer-folder-select')
@@ -151,6 +167,7 @@ export function createWhiteboardDrawer({
     const needsN = preset.layoutMode === 'grid' || preset.layoutMode === 'stack'
     countRow.classList.toggle('muted', !needsN)
     countInput.value = String(preset.countN)
+    gapInput.value = String(preset.pageGap)
     saveDropPreset(preset)
     onPresetChange?.({ ...preset })
   }
@@ -161,15 +178,26 @@ export function createWhiteboardDrawer({
       syncPresetUI()
     })
   })
-  root.querySelectorAll('.wb-stepper-btn').forEach(btn => {
+  root.querySelectorAll('[data-count-step]').forEach(btn => {
     btn.addEventListener('click', () => {
-      const delta = Number(btn.dataset.step) || 0
+      const delta = Number(btn.dataset.countStep) || 0
       preset.countN = clampGroupCountN(preset.countN + delta)
       syncPresetUI()
     })
   })
   countInput.addEventListener('change', () => {
     preset.countN = clampGroupCountN(countInput.value)
+    syncPresetUI()
+  })
+  root.querySelectorAll('[data-gap-step]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const delta = Number(btn.dataset.gapStep) || 0
+      preset.pageGap = clampPageGap(preset.pageGap + delta)
+      syncPresetUI()
+    })
+  })
+  gapInput.addEventListener('change', () => {
+    preset.pageGap = clampPageGap(gapInput.value)
     syncPresetUI()
   })
 
@@ -264,6 +292,7 @@ export function createWhiteboardDrawer({
           docId: doc.id,
           layoutMode: preset.layoutMode,
           countN: preset.countN,
+          pageGap: preset.pageGap,
         }))
         event.dataTransfer.setData('text/plain', title)
       })

@@ -49,7 +49,8 @@ function escapeHtml(str) {
 function isEditableElement(el) {
   if (!el) return false
   const tag = el.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return !el.readOnly && !el.disabled
+  return tag === 'SELECT' || Boolean(el.isContentEditable)
 }
 
 function canConsumeScroll(target, deltaY, deltaX) {
@@ -97,6 +98,7 @@ export function createWhiteboardCanvas({
   onPopStackPage,
   onExpandStack,
   onGroupAction,
+  onFrameAction,
   onLoadPageTranslation,
   onAcceptSuggestedLink,
   onDismissSuggestedLink,
@@ -107,6 +109,8 @@ export function createWhiteboardCanvas({
   onStartCropTool,
   onContextMenu,
   onDropImageFiles,
+  onApplyExample,
+  onOpenGuide,
   getAvailablePapers,
 }) {
   const stage = document.createElement('div')
@@ -150,6 +154,10 @@ export function createWhiteboardCanvas({
           <span>${escapeHtml(t('whiteboard:empty.tipDrag'))}</span>
           <span>${escapeHtml(t('whiteboard:empty.tipPan'))}</span>
           <span>${escapeHtml(t('whiteboard:empty.tipFreeMove'))}</span>
+        </div>
+        <div class="wb-empty-canvas-actions">
+          <button type="button" class="wb-btn-primary wb-empty-example-btn">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:guide.loadExampleBtn'))}</span></button>
+          <button type="button" class="wb-btn-outline wb-empty-guide-btn">${icon('bookOpen', 14)}<span>${escapeHtml(t('whiteboard:guide.openGuideBtn'))}</span></button>
         </div>
       </div>
     </div>
@@ -205,8 +213,12 @@ export function createWhiteboardCanvas({
   const selection = {
     itemIds: new Set(),
     groupId: null,
-    frameId: null,
+    frameIds: new Set(),
     connectorId: null,
+  }
+
+  function getPrimaryFrameId() {
+    return selection.frameIds.size === 1 ? [...selection.frameIds][0] : null
   }
 
   let spacePressed = false
@@ -329,7 +341,8 @@ export function createWhiteboardCanvas({
     onSelectionChanged?.({
       itemIds: new Set(selection.itemIds),
       groupId: selection.groupId,
-      frameId: selection.frameId,
+      frameId: getPrimaryFrameId(),
+      frameIds: new Set(selection.frameIds),
       connectorId: selection.connectorId,
     })
   }
@@ -337,7 +350,7 @@ export function createWhiteboardCanvas({
   function clearSelection(silent = false) {
     selection.itemIds.clear()
     selection.groupId = null
-    selection.frameId = null
+    selection.frameIds.clear()
     selection.connectorId = null
     syncSelectionClasses()
     if (!silent) notifySelection()
@@ -347,7 +360,7 @@ export function createWhiteboardCanvas({
     if (!additive) {
       selection.itemIds.clear()
       selection.groupId = null
-      selection.frameId = null
+      selection.frameIds.clear()
       selection.connectorId = null
     }
     if (additive && selection.itemIds.has(itemId)) {
@@ -361,18 +374,28 @@ export function createWhiteboardCanvas({
 
   function selectGroup(groupId) {
     selection.itemIds.clear()
-    selection.frameId = null
+    selection.frameIds.clear()
     selection.connectorId = null
     selection.groupId = groupId
     syncSelectionClasses()
     notifySelection()
   }
 
-  function selectFrame(frameId) {
-    selection.itemIds.clear()
-    selection.groupId = null
-    selection.connectorId = null
-    selection.frameId = frameId
+  function selectFrame(frameId, additive = false) {
+    if (!additive) {
+      selection.itemIds.clear()
+      selection.groupId = null
+      selection.frameIds.clear()
+      selection.connectorId = null
+    } else {
+      selection.groupId = null
+      selection.connectorId = null
+    }
+    if (additive && selection.frameIds.has(frameId)) {
+      selection.frameIds.delete(frameId)
+    } else if (frameId) {
+      selection.frameIds.add(frameId)
+    }
     syncSelectionClasses()
     notifySelection()
   }
@@ -380,7 +403,7 @@ export function createWhiteboardCanvas({
   function selectConnector(connectorId) {
     selection.itemIds.clear()
     selection.groupId = null
-    selection.frameId = null
+    selection.frameIds.clear()
     selection.connectorId = connectorId
     syncSelectionClasses()
     notifySelection()
@@ -394,7 +417,7 @@ export function createWhiteboardCanvas({
       el.classList.toggle('is-selected', el.dataset.groupId === selection.groupId)
     })
     framesLayer.querySelectorAll('.wb-frame').forEach(el => {
-      el.classList.toggle('is-selected', el.dataset.frameId === selection.frameId)
+      el.classList.toggle('is-selected', selection.frameIds.has(el.dataset.frameId))
     })
     connectorsGroup.querySelectorAll('.wb-connector-hit, .wb-connector-path, .wb-connector-label').forEach(el => {
       el.classList.toggle('is-selected', el.dataset.connectorId === selection.connectorId)
@@ -588,7 +611,7 @@ export function createWhiteboardCanvas({
     const frames = Object.values(state.frames || {}).sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
     for (const frame of frames) {
       const el = document.createElement('div')
-      el.className = `wb-frame wb-tint-${frame.color || 'blue'}` + (selection.frameId === frame.id ? ' is-selected' : '')
+      el.className = `wb-frame wb-tint-${frame.color || 'blue'}` + (selection.frameIds.has(frame.id) ? ' is-selected' : '')
       el.dataset.frameId = frame.id
       el.style.left = `${frame.x}px`
       el.style.top = `${frame.y}px`
@@ -598,17 +621,55 @@ export function createWhiteboardCanvas({
       el.innerHTML = `
         <div class="wb-frame-header" data-drag-kind="frame" data-frame-id="${escapeHtml(frame.id)}">
           <span class="wb-frame-icon">${icon('frame', 13)}</span>
-          <input type="text" class="wb-frame-title-input" value="${escapeHtml(frame.title || '')}" placeholder="${escapeHtml(t('whiteboard:frame.titlePlaceholder'))}" />
+          <input type="text" class="wb-frame-title-input" value="${escapeHtml(frame.title || '')}" placeholder="${escapeHtml(t('whiteboard:frame.titlePlaceholder'))}" readonly title="${escapeHtml(t('whiteboard:frame.doubleClickRename'))}" />
+          <button type="button" class="wb-frame-delete-btn" data-frame-action="delete" title="${escapeHtml(t('whiteboard:common.delete'))}" aria-label="${escapeHtml(t('whiteboard:common.delete'))}">${icon('trash2', 12)}</button>
         </div>
         ${renderPortsHtml('frame', frame.id)}
         <div class="wb-resize-handle" data-resize-kind="frame" data-frame-id="${escapeHtml(frame.id)}"></div>
       `
       const titleInput = el.querySelector('.wb-frame-title-input')
-      titleInput.addEventListener('pointerdown', e => e.stopPropagation())
-      titleInput.addEventListener('change', () => {
-        frame.title = titleInput.value.trim()
-        onMutate?.({ recordHistory: true })
+      const commitTitle = () => {
+        if (titleInput.readOnly) return
+        titleInput.readOnly = true
+        titleInput.classList.remove('is-editing')
+        const nextTitle = titleInput.value.trim()
+        if (nextTitle !== (frame.title || '')) {
+          frame.title = nextTitle
+          onMutate?.({ recordHistory: true })
+        }
+      }
+      titleInput.addEventListener('pointerdown', e => {
+        if (!titleInput.readOnly) e.stopPropagation()
       })
+      titleInput.addEventListener('dblclick', e => {
+        e.stopPropagation()
+        titleInput.readOnly = false
+        titleInput.classList.add('is-editing')
+        titleInput.focus()
+        titleInput.select()
+      })
+      titleInput.addEventListener('keydown', e => {
+        if (titleInput.readOnly) return
+        if (e.key === 'Enter' || e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          if (e.key === 'Escape') {
+            titleInput.value = frame.title || ''
+          }
+          commitTitle()
+          titleInput.blur()
+          focusStageForShortcuts(null)
+        }
+      })
+      titleInput.addEventListener('blur', commitTitle)
+
+      const delBtn = el.querySelector('[data-frame-action="delete"]')
+      delBtn.addEventListener('pointerdown', e => e.stopPropagation())
+      delBtn.addEventListener('click', e => {
+        e.stopPropagation()
+        onFrameAction?.(frame.id, 'delete')
+      })
+
       frag.appendChild(el)
     }
     framesLayer.appendChild(frag)
@@ -1639,9 +1700,28 @@ export function createWhiteboardCanvas({
   }
 
   function fitSelection() {
-    if (selection.itemIds.size === 0) return fitAll()
-    const bounds = computeContentBounds(getState(), [...selection.itemIds])
-    fitToBounds(bounds)
+    const state = getState()
+    if (selection.itemIds.size === 0 && selection.frameIds.size === 0) return fitAll()
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    const expand = (x, y, w, h) => {
+      if (x < minX) minX = x
+      if (y < minY) minY = y
+      if (x + w > maxX) maxX = x + w
+      if (y + h > maxY) maxY = y + h
+    }
+    for (const id of selection.itemIds) {
+      const it = state.items?.[id]
+      if (it) expand(it.x, it.y, it.w, it.h)
+    }
+    for (const id of selection.frameIds) {
+      const f = state.frames?.[id]
+      if (f) expand(f.x, f.y, f.w, f.h)
+    }
+    if (!Number.isFinite(minX)) return fitAll()
+    fitToBounds({ x: minX, y: minY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) })
   }
 
   function focusBounds(bounds, flashId = null, { smooth = true } = {}) {
@@ -1824,8 +1904,9 @@ export function createWhiteboardCanvas({
       grid: `${preset.countN} · ${t('whiteboard:layout.gridShort')}`,
       stack: `${preset.countN} · ${t('whiteboard:layout.stackShort')}`,
     }[preset.layoutMode] || '') : ''
+    const gapSuffix = preset && Number.isFinite(Number(preset.pageGap)) ? ` · ${preset.pageGap}px` : ''
     dropGhostEl.textContent = modeLabel
-      ? `${t('whiteboard:canvas.dropPaperHere')} (${modeLabel})`
+      ? `${t('whiteboard:canvas.dropPaperHere')} (${modeLabel}${gapSuffix})`
       : t('whiteboard:canvas.dropPaperHere')
   })
 
@@ -1847,6 +1928,7 @@ export function createWhiteboardCanvas({
           originY: worldPt.y,
           layoutMode: parsed.layoutMode,
           countN: parsed.countN,
+          pageGap: parsed.pageGap,
         })
       } catch {}
       return
@@ -2082,7 +2164,7 @@ export function createWhiteboardCanvas({
   }
 
   stage.addEventListener('pointerdown', event => {
-    if (event.target.closest('.wb-hud-bottom-right, .wb-suggested-pill')) return
+    if (event.target.closest('.wb-hud-bottom-right, .wb-suggested-pill, .wb-empty-canvas-actions')) return
     cancelCameraAnimation()
     focusStageForShortcuts(event.target)
     const tool = getTool()
@@ -2454,7 +2536,11 @@ export function createWhiteboardCanvas({
       event.preventDefault()
       stage.setPointerCapture(event.pointerId)
       const frameId = frameHeaderEl.dataset.frameId
-      selectFrame(frameId)
+      if (event.shiftKey) {
+        selectFrame(frameId, true)
+      } else if (!selection.frameIds.has(frameId) || selection.itemIds.size > 0) {
+        selectFrame(frameId, false)
+      }
       activeDrag = {
         kind: 'frame',
         pointerId: event.pointerId,
@@ -2469,12 +2555,16 @@ export function createWhiteboardCanvas({
       return
     }
 
-    // Empty canvas -> marquee multi-select
-    clearSelection()
+    // Empty canvas (or frame interior/border) -> click selects frame, drag starts marquee multi-select
+    const clickedFrameEl = event.target.closest('.wb-frame')
+    const clickedFrameId = clickedFrameEl?.dataset?.frameId || null
+    if (!event.shiftKey) clearSelection()
     stage.setPointerCapture(event.pointerId)
     activeDrag = {
       kind: 'marquee',
       pointerId: event.pointerId,
+      clickedFrameId,
+      shiftKey: Boolean(event.shiftKey),
       startClientX: event.clientX,
       startClientY: event.clientY,
       startWorldX: worldPt.x,
@@ -2494,7 +2584,8 @@ export function createWhiteboardCanvas({
   })
 
   stage.addEventListener('contextmenu', event => {
-    if (isEditableElement(event.target)) return
+    const isActivelyEditing = isEditableElement(event.target) && !event.target.readOnly
+    if (isActivelyEditing) return
     if (event.target.closest('.wb-hud-bottom-right')) return
     event.preventDefault()
     focusStageForShortcuts(event.target)
@@ -2518,7 +2609,7 @@ export function createWhiteboardCanvas({
       onContextMenu?.({ kind: 'connector', id, clientX: event.clientX, clientY: event.clientY, worldPt })
     } else if (frameEl) {
       const id = frameEl.dataset.frameId
-      selectFrame(id)
+      if (!selection.frameIds.has(id)) selectFrame(id, false)
       onContextMenu?.({ kind: 'frame', id, clientX: event.clientX, clientY: event.clientY, worldPt })
     } else {
       onContextMenu?.({ kind: 'canvas', id: null, clientX: event.clientX, clientY: event.clientY, worldPt })
@@ -2683,11 +2774,26 @@ export function createWhiteboardCanvas({
       const maxX = Math.max(drag.startWorldX, endWorld.x)
       const minY = Math.min(drag.startWorldY, endWorld.y)
       const maxY = Math.max(drag.startWorldY, endWorld.y)
-      if (maxX - minX < 6 && maxY - minY < 6) return
-      selection.itemIds.clear()
+      if (maxX - minX < 6 && maxY - minY < 6) {
+        if (drag.clickedFrameId && state.frames?.[drag.clickedFrameId]) {
+          selectFrame(drag.clickedFrameId, drag.shiftKey)
+        }
+        return
+      }
+      if (!drag.shiftKey) {
+        selection.itemIds.clear()
+        selection.frameIds.clear()
+      }
+      selection.groupId = null
+      selection.connectorId = null
       for (const item of Object.values(state.items || {})) {
         const intersects = item.x + item.w >= minX && item.x <= maxX && item.y + item.h >= minY && item.y <= maxY
         if (intersects) selection.itemIds.add(item.id)
+      }
+      for (const frame of Object.values(state.frames || {})) {
+        const intersects = frame.x + frame.w >= minX && frame.x <= maxX && frame.y + frame.h >= minY && frame.y <= maxY
+        const strictlyInsideBody = minX > frame.x + 8 && maxX < frame.x + frame.w - 8 && minY > frame.y + 44 && maxY < frame.y + frame.h - 8
+        if (intersects && !strictlyInsideBody) selection.frameIds.add(frame.id)
       }
       syncSelectionClasses()
       notifySelection()
@@ -2705,9 +2811,18 @@ export function createWhiteboardCanvas({
       return
     }
     const frameEl = event.target?.closest?.('.wb-frame')
-    if (frameEl && selection.frameId !== frameEl.dataset.frameId) {
-      selectFrame(frameEl.dataset.frameId)
+    if (frameEl && !selection.frameIds.has(frameEl.dataset.frameId)) {
+      selectFrame(frameEl.dataset.frameId, false)
     }
+  })
+
+  emptyHintEl.querySelector('.wb-empty-example-btn')?.addEventListener('click', e => {
+    e.stopPropagation()
+    onApplyExample?.()
+  })
+  emptyHintEl.querySelector('.wb-empty-guide-btn')?.addEventListener('click', e => {
+    e.stopPropagation()
+    onOpenGuide?.()
   })
 
   // Space-to-pan keyboard listeners
@@ -2749,15 +2864,17 @@ export function createWhiteboardCanvas({
     getSelection: () => ({
       itemIds: new Set(selection.itemIds),
       groupId: selection.groupId,
-      frameId: selection.frameId,
+      frameId: getPrimaryFrameId(),
+      frameIds: new Set(selection.frameIds),
       connectorId: selection.connectorId,
     }),
     clearSelection,
     selectSingleItem,
+    selectFrame,
     selectItems(ids) {
       selection.itemIds.clear()
       selection.groupId = null
-      selection.frameId = null
+      selection.frameIds.clear()
       selection.connectorId = null
       for (const id of ids || []) selection.itemIds.add(id)
       syncSelectionClasses()
@@ -2767,9 +2884,10 @@ export function createWhiteboardCanvas({
       const state = getState()
       selection.itemIds.clear()
       selection.groupId = null
-      selection.frameId = null
+      selection.frameIds.clear()
       selection.connectorId = null
       for (const id of Object.keys(state.items || {})) selection.itemIds.add(id)
+      for (const id of Object.keys(state.frames || {})) selection.frameIds.add(id)
       syncSelectionClasses()
       notifySelection()
     },
