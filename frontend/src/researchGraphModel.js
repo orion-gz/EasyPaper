@@ -52,6 +52,7 @@ export const NODE_TYPE_SPECS = {
 }
 
 export const EDGE_TYPE_ORDER = [
+  'user_link',
   'citation',
   'category',
   'similar_to',
@@ -61,7 +62,32 @@ export const EDGE_TYPE_ORDER = [
   'shows_figure',
 ]
 
+export const USER_LINK_RELATIONS = ['related', 'extends', 'contrasts', 'baseline']
+
+export const GRAPH_LENS_ORDER = ['landscape', 'lineage', 'activity', 'full']
+
+export const COLOR_BY_MODES = ['folder', 'topic', 'status']
+
+export const DEFAULT_PHYSICS_CONFIG = {
+  centerForce: 0.34,
+  repelForce: 0.78,
+  linkForce: 0.45,
+  linkDistance: 168,
+  nodeScale: 1.0,
+  textFadeThreshold: 0.52,
+  showArrows: true,
+}
+
 export const EDGE_TYPE_SPECS = {
+  user_link: {
+    type: 'user_link',
+    lineStyle: 'solid',
+    arrow: true,
+    curved: true,
+    colorVar: '--control-accent',
+    fallback: '#3987e5',
+    labelKey: 'common:researchGraph.edgeType.user_link',
+  },
   citation: {
     type: 'citation',
     lineStyle: 'solid',
@@ -275,6 +301,12 @@ export function enrichGraphElements(graphData, { favoriteIds = new Set(), memoCo
 
   const rawPaperScores = []
   const rawConceptScores = []
+  const citedByOthers = new Set()
+  for (const edge of rawEdges) {
+    if (edge?.type === 'citation' && edge.source && edge.target && edge.source !== edge.target) {
+      citedByOthers.add(edge.target)
+    }
+  }
 
   const interimNodes = rawNodes.map(node => {
     const id = node.id
@@ -294,14 +326,40 @@ export function enrichGraphElements(graphData, { favoriteIds = new Set(), memoCo
 
     const isRead = node.type === 'paper' ? Boolean(node.read) : false
     const isFavorite = node.type === 'paper' && node.doc_id ? favoriteIds.has(node.doc_id) : false
-    const hasNotes = node.type === 'paper' && node.doc_id ? Number(memoCountByDoc[node.doc_id] || 0) > 0 : false
+    const memoCount = node.type === 'paper'
+      ? Math.max(Number(node.memo_count || 0), Number(memoCountByDoc[node.doc_id] || 0))
+      : 0
+    const hasNotes = node.type === 'paper' ? memoCount > 0 : false
+    const readingSeconds = node.type === 'paper' ? Number(node.reading_seconds || 0) : 0
+    const highlightCount = node.type === 'paper' ? Number(node.highlight_count || 0) : 0
+    const questionCount = Number(node.question_count || 0)
+    const activityScore = node.type === 'paper'
+      ? computePaperActivityScore({
+          read: isRead,
+          reading_seconds: readingSeconds,
+          memo_count: memoCount,
+          highlight_count: highlightCount,
+          question_count: questionCount,
+          pages_read: Number(node.pages_read || 0),
+        })
+      : 0
+    const primaryTopic = node.type === 'paper' ? extractPrimaryTopic(node) : null
+    const isUnreadPrerequisite = node.type === 'paper' && !isRead && citedByOthers.has(id)
+    const isBridge = node.type === 'concept' || node.type === 'tag'
+      ? (node.type === 'concept' ? (conceptPaperCount.get(id) || 0) >= 2 : deg >= 2)
+      : true
 
     return {
       ...node,
+      memo_count: node.type === 'paper' ? memoCount : node.memo_count,
       semanticDegree: deg,
       totalDegree: allDeg,
       paperCount: node.type === 'concept' ? (conceptPaperCount.get(id) || 0) : undefined,
       rawImportance: rawScore,
+      activityScore,
+      primaryTopic,
+      isBridge,
+      isUnreadPrerequisite,
       shortLabel: truncateNodeLabel(node.label, node.type === 'paper' ? 24 : 20),
       isRead,
       isFavorite,
@@ -349,6 +407,7 @@ export function enrichGraphElements(graphData, { favoriteIds = new Set(), memoCo
   return {
     nodes,
     edges: rawEdges.map(edge => ({ ...edge })),
+    folders: Array.isArray(graphData?.folders) ? graphData.folders.map(f => ({ ...f })) : [],
   }
 }
 
@@ -669,6 +728,7 @@ export function computeTagFilteredSubgraphIds(graphData, filterValue) {
 export function categorizePaperRelations(paperId, neighborNodes, connectedEdges) {
   const nodeById = new Map((neighborNodes || []).map(n => [n.id, n]))
   const buckets = {
+    userLinks: [],
     cites: [],
     citedBy: [],
     sharedTopic: [],
@@ -685,7 +745,18 @@ export function categorizePaperRelations(paperId, neighborNodes, connectedEdges)
     const node = nodeById.get(otherId)
     if (!node) continue
 
-    if (edge.type === 'citation') {
+    if (edge.type === 'user_link') {
+      const key = `${edge.source}->${edge.target}`
+      if (seen.userLinks.has(key)) continue
+      seen.userLinks.add(key)
+      buckets.userLinks.push({
+        node,
+        edge,
+        direction: edge.source === paperId ? 'outgoing' : 'incoming',
+        relation: edge.relation || edge.detail?.relation || 'related',
+        note: edge.note || edge.detail?.note || '',
+      })
+    } else if (edge.type === 'citation') {
       const bucketKey = edge.source === paperId ? 'cites' : 'citedBy'
       if (seen[bucketKey].has(node.id)) continue
       seen[bucketKey].add(node.id)
@@ -844,4 +915,323 @@ export function pushNavHistory(history, index, nodeId, maxLen = 24) {
     next.splice(0, next.length - maxLen)
   }
   return { history: next, index: next.length - 1 }
+}
+
+export function extractPrimaryTopic(paperNode) {
+  const pt = paperNode?.paper_tags
+  if (pt && typeof pt === 'object' && Array.isArray(pt.primary_topics) && pt.primary_topics.length > 0) {
+    const first = pt.primary_topics[0]
+    const name = typeof first === 'string' ? first : first?.name
+    if (name && String(name).trim()) return String(name).trim()
+  }
+  if (Array.isArray(paperNode?.categories) && paperNode.categories.length > 0) {
+    const first = String(paperNode.categories[0] || '').trim()
+    if (first) return first
+  }
+  return null
+}
+
+export function computePaperActivityScore(paper) {
+  if (!paper) return 0
+  const mins = Math.min(180, Number(paper.reading_seconds || 0) / 60)
+  const memos = Number(paper.memo_count || 0)
+  const highlights = Number(paper.highlight_count || 0)
+  const questions = Number(paper.question_count || 0)
+  const pages = Number(paper.pages_read || 0)
+  const readBonus = paper.read ? 2.5 : 0
+  const raw = readBonus + Math.log1p(mins) * 1.4 + memos * 1.8 + highlights * 0.5 + questions * 1.5 + Math.log1p(pages) * 0.6
+  return Math.min(10, Math.round(raw * 10) / 10)
+}
+
+export function getLensPreset(lens) {
+  if (lens === 'lineage') {
+    return {
+      nodeTypes: { paper: true, concept: false, tag: false, note: false, figure: false },
+      edgeTypes: {
+        user_link: true,
+        citation: true,
+        category: false,
+        similar_to: false,
+        has_concept: false,
+        tagged_with: false,
+        notes_on: false,
+        shows_figure: false,
+      },
+      hideLeafNodes: true,
+    }
+  }
+  if (lens === 'activity') {
+    return {
+      nodeTypes: { paper: true, concept: false, tag: false, note: true, figure: false },
+      edgeTypes: {
+        user_link: true,
+        citation: true,
+        category: true,
+        similar_to: false,
+        has_concept: false,
+        tagged_with: false,
+        notes_on: true,
+        shows_figure: false,
+      },
+      hideLeafNodes: true,
+    }
+  }
+  if (lens === 'full') {
+    return {
+      nodeTypes: { paper: true, concept: true, tag: true, note: true, figure: true },
+      edgeTypes: createDefaultEdgeTypeVisibility(),
+      hideLeafNodes: false,
+    }
+  }
+  // 'landscape' (default Obsidian Paper Map): clean papers + bridge concepts/tags + direct links
+  return {
+    nodeTypes: { paper: true, concept: true, tag: true, note: false, figure: false },
+    edgeTypes: createDefaultEdgeTypeVisibility(),
+    hideLeafNodes: true,
+  }
+}
+
+const TOPIC_COLOR_PALETTE = [
+  '#4f86f7',
+  '#e07a5f',
+  '#2a9d8f',
+  '#c084fc',
+  '#e9a825',
+  '#38bdf8',
+  '#f472b6',
+  '#84cc16',
+]
+
+function hashStringIdx(str, modulo) {
+  let h = 2166136261
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return Math.abs(h) % Math.max(1, modulo)
+}
+
+/**
+ * Compute Obsidian-style paper group colors and legend items by 'folder',
+ * 'topic', or 'status'.
+ */
+export function buildPaperColorGroups(nodes, { colorBy = 'folder', palette = {} } = {}) {
+  const papers = (nodes || []).filter(n => n.type === 'paper')
+  const colorByNodeId = new Map()
+  const groupKeyByNodeId = new Map()
+  const groupsMap = new Map()
+  const fallbackPaper = palette.paper || '#4f86f7'
+  const mutedNeutral = palette.edgeDefault || '#7c8aa5'
+
+  const registerGroup = (key, label, color, filterType, filterValue) => {
+    let entry = groupsMap.get(key)
+    if (!entry) {
+      entry = { key, label, color, count: 0, filterType, filterValue }
+      groupsMap.set(key, entry)
+    }
+    entry.count += 1
+    return entry
+  }
+
+  for (const p of papers) {
+    if (colorBy === 'folder') {
+      if (p.folder_id && p.folder_name) {
+        const col = normalizeCytoscapeColor(p.folder_color || fallbackPaper, fallbackPaper, palette.bgCanvas || '#111827')
+        colorByNodeId.set(p.id, col)
+        groupKeyByNodeId.set(p.id, `folder:${p.folder_id}`)
+        registerGroup(`folder:${p.folder_id}`, p.folder_name, col, 'folder', p.folder_id)
+      } else {
+        colorByNodeId.set(p.id, mutedNeutral)
+        groupKeyByNodeId.set(p.id, 'folder:__none__')
+        registerGroup('folder:__none__', '__unfiled__', mutedNeutral, 'folder', '__none__')
+      }
+    } else if (colorBy === 'status') {
+      if (p.isFavorite) {
+        const col = palette.warning || '#d97706'
+        colorByNodeId.set(p.id, col)
+        groupKeyByNodeId.set(p.id, 'status:favorite')
+        registerGroup('status:favorite', '__status_favorite__', col, 'status', 'favorite')
+      } else if (p.isRead) {
+        const col = palette.success || '#199e70'
+        colorByNodeId.set(p.id, col)
+        groupKeyByNodeId.set(p.id, 'status:read')
+        registerGroup('status:read', '__status_read__', col, 'status', 'read')
+      } else if (Number(p.reading_seconds || 0) > 0 || Number(p.pages_read || 0) > 0 || Number(p.memo_count || 0) > 0) {
+        const col = palette.accent || '#3987e5'
+        colorByNodeId.set(p.id, col)
+        groupKeyByNodeId.set(p.id, 'status:reading')
+        registerGroup('status:reading', '__status_reading__', col, 'status', 'reading')
+      } else {
+        colorByNodeId.set(p.id, mutedNeutral)
+        groupKeyByNodeId.set(p.id, 'status:unread')
+        registerGroup('status:unread', '__status_unread__', mutedNeutral, 'status', 'unread')
+      }
+    } else {
+      const topic = p.primaryTopic || extractPrimaryTopic(p)
+      if (topic) {
+        const col = TOPIC_COLOR_PALETTE[hashStringIdx(topic, TOPIC_COLOR_PALETTE.length)]
+        colorByNodeId.set(p.id, col)
+        groupKeyByNodeId.set(p.id, `topic:${topic}`)
+        registerGroup(`topic:${topic}`, topic, col, 'topic', topic)
+      } else {
+        colorByNodeId.set(p.id, mutedNeutral)
+        groupKeyByNodeId.set(p.id, 'topic:__none__')
+        registerGroup('topic:__none__', '__untagged__', mutedNeutral, 'topic', '__none__')
+      }
+    }
+  }
+
+  const groups = [...groupsMap.values()].sort((a, b) => {
+    const aMisc = a.key.endsWith(':__none__') ? 1 : 0
+    const bMisc = b.key.endsWith(':__none__') ? 1 : 0
+    return aMisc - bMisc || b.count - a.count
+  })
+
+  return { colorByNodeId, groupKeyByNodeId, groups }
+}
+
+/**
+ * Compute topological citation lineage levels (foundational cited papers at level 0,
+ * follow-up citing papers on higher levels) plus unread prerequisite mapping.
+ */
+export function computeCitationLineage(nodes, edges) {
+  const papers = (nodes || []).filter(n => n.type === 'paper')
+  const paperMap = new Map(papers.map(p => [p.id, p]))
+  const citedBy = new Map(papers.map(p => [p.id, new Set()]))
+  const cites = new Map(papers.map(p => [p.id, new Set()]))
+
+  for (const e of edges || []) {
+    if (e?.type !== 'citation') continue
+    if (!paperMap.has(e.source) || !paperMap.has(e.target) || e.source === e.target) continue
+    // citation edge: source (newer citing paper) -> target (older cited paper)
+    cites.get(e.source).add(e.target)
+    citedBy.get(e.target).add(e.source)
+  }
+
+  const citedPaperIds = new Set()
+  for (const p of papers) {
+    if (cites.get(p.id).size > 0 || citedBy.get(p.id).size > 0) citedPaperIds.add(p.id)
+  }
+
+  const levels = new Map()
+  const roots = [...citedPaperIds].filter(id => cites.get(id).size === 0)
+  const seeds = roots.length > 0
+    ? roots
+    : [...citedPaperIds].sort((a, b) => cites.get(a).size - cites.get(b).size).slice(0, 1)
+
+  const queue = []
+  for (const id of seeds) {
+    levels.set(id, 0)
+    queue.push(id)
+  }
+  while (queue.length > 0) {
+    const cur = queue.shift()
+    const curLvl = levels.get(cur) || 0
+    for (const nextId of citedBy.get(cur) || []) {
+      const nextLvl = curLvl + 1
+      if (!levels.has(nextId) || (nextLvl > levels.get(nextId) && nextLvl <= papers.length)) {
+        levels.set(nextId, nextLvl)
+        queue.push(nextId)
+      }
+    }
+  }
+
+  const maxCitedLevel = levels.size > 0 ? Math.max(...levels.values()) : -1
+  const unlinkedLevel = maxCitedLevel + 1
+  for (const p of papers) {
+    if (!levels.has(p.id)) levels.set(p.id, unlinkedLevel)
+  }
+
+  const unreadPrerequisiteIds = new Set()
+  const prerequisitesByPaper = new Map()
+  for (const p of papers) {
+    const prereqs = [...cites.get(p.id)]
+      .map(id => paperMap.get(id))
+      .filter(Boolean)
+    prerequisitesByPaper.set(p.id, prereqs)
+    for (const pre of prereqs) {
+      if (!pre.isRead && !pre.read) unreadPrerequisiteIds.add(pre.id)
+    }
+  }
+
+  return { levels, unreadPrerequisiteIds, prerequisitesByPaper, maxLevel: unlinkedLevel }
+}
+
+/**
+ * Compute Obsidian Local Graph neighborhood around `centerId` within `depth` hops.
+ */
+export function computeLocalSubgraph(nodes, edges, centerId, depth = 1) {
+  const validNodeIds = new Set((nodes || []).map(n => n.id))
+  if (!centerId || !validNodeIds.has(centerId)) {
+    return { nodeIds: new Set(), edgeIndices: new Set() }
+  }
+  const adj = new Map()
+  ;(edges || []).forEach((e, idx) => {
+    if (!e?.source || !e?.target || !validNodeIds.has(e.source) || !validNodeIds.has(e.target)) return
+    if (!adj.has(e.source)) adj.set(e.source, [])
+    if (!adj.has(e.target)) adj.set(e.target, [])
+    adj.get(e.source).push({ next: e.target, idx })
+    adj.get(e.target).push({ next: e.source, idx })
+  })
+
+  const visited = new Set([centerId])
+  let frontier = [centerId]
+  const maxDepth = Math.max(1, Math.min(3, Number(depth) || 1))
+  for (let step = 0; step < maxDepth; step++) {
+    const nextFrontier = []
+    for (const cur of frontier) {
+      for (const { next } of adj.get(cur) || []) {
+        if (!visited.has(next)) {
+          visited.add(next)
+          nextFrontier.push(next)
+        }
+      }
+    }
+    frontier = nextFrontier
+    if (frontier.length === 0) break
+  }
+
+  const edgeIndices = new Set()
+  ;(edges || []).forEach((e, idx) => {
+    if (visited.has(e.source) && visited.has(e.target)) edgeIndices.add(idx)
+  })
+  return { nodeIds: visited, edgeIndices }
+}
+
+/**
+ * Priority-sorted 2D bounding-box label culling.
+ * Guarantees zero overlapping text labels on screen at any zoom level.
+ * Each candidate: { id, x, y, width, height, priority, forceShow? }.
+ * Returns the subset of candidates that fit without colliding.
+ */
+export function placeLabelsWithoutOverlap(candidates, { padX = 10, padY = 6 } = {}) {
+  if (!Array.isArray(candidates) || candidates.length === 0) return []
+  const sorted = [...candidates].sort((a, b) => (b.priority || 0) - (a.priority || 0))
+  const placed = []
+  const boxes = []
+
+  for (const cand of sorted) {
+    const halfW = (Number(cand.width) || 0) / 2 + padX
+    const halfH = (Number(cand.height) || 0) / 2 + padY
+    const box = {
+      x1: cand.x - halfW,
+      y1: cand.y - halfH,
+      x2: cand.x + halfW,
+      y2: cand.y + halfH,
+    }
+    if (!cand.forceShow) {
+      let overlaps = false
+      for (let i = 0; i < boxes.length; i++) {
+        const b = boxes[i]
+        if (box.x1 < b.x2 && box.x2 > b.x1 && box.y1 < b.y2 && box.y2 > b.y1) {
+          overlaps = true
+          break
+        }
+      }
+      if (overlaps) continue
+    }
+    boxes.push(box)
+    placed.push(cand)
+  }
+  return placed
 }

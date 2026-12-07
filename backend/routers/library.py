@@ -270,6 +270,52 @@ async def get_library_graph_questions(node_id: str, current_user: str = Depends(
     return {"questions": await get_related_questions(current_user, node_id)}
 
 
+class GraphUserLinkRequest(BaseModel):
+    source_doc_id: str
+    target_doc_id: str
+    relation: str = "related"
+    note: str = ""
+
+
+@router.post("/library/graph/links")
+async def upsert_library_graph_link(
+    req: GraphUserLinkRequest,
+    current_user: str = Depends(get_current_user),
+):
+    """사용자가 리서치 그래프에서 두 논문을 직접 연결(관계 유형 + 메모)합니다."""
+    from services.knowledge_graph import upsert_user_paper_link
+    try:
+        edge = upsert_user_paper_link(
+            current_user,
+            req.source_doc_id,
+            req.target_doc_id,
+            req.relation,
+            req.note,
+        )
+    except PermissionError:
+        raise HTTPException(status_code=404, detail="Document not found")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"edge": edge}
+
+
+@router.delete("/library/graph/links")
+async def delete_library_graph_link(
+    source_doc_id: str,
+    target_doc_id: str,
+    current_user: str = Depends(get_current_user),
+):
+    """사용자가 직접 생성한 논문 연결 엣지를 삭제합니다."""
+    from services.knowledge_graph import delete_user_paper_link
+    try:
+        deleted = delete_user_paper_link(current_user, source_doc_id, target_doc_id)
+    except PermissionError:
+        raise HTTPException(status_code=404, detail="Document not found")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"deleted": deleted}
+
+
 @router.get("/library/graph/search")
 async def search_library_graph(q: str = "", current_user: str = Depends(get_current_user)):
     """지식 그래프 탭 전용 통합 검색(논문/개념/메모/질문)입니다. 질문은

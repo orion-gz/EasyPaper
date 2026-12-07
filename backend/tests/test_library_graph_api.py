@@ -358,6 +358,112 @@ def test_graph_and_search_handle_malformed_memos_and_edge_page_values(test_clien
     assert "note:doc-edge-1:m_non_str" in search_res.json()["note"]
 
 
+def test_graph_enriches_folders_summary_reading_stats_and_user_links_crud(test_client, isolated_dirs):
+    db = isolated_dirs["db"]
+    folder = db.db_create_folder("fld-agents", "testuser", "Agent Papers", None, "#22c55e")
+    _create_doc_owned_by(
+        isolated_dirs, "doc-u1", "testuser",
+        {
+            "title": "ReAct Paper",
+            "read": False,
+            "graph_synced_at": "2026-01-01T00:00:00+00:00",
+            "bibliography": {"year": 2023, "authors": ["Shunyu Yao", "Jeffrey Zhao"]},
+        },
+    )
+    _create_doc_owned_by(
+        isolated_dirs, "doc-u2", "testuser",
+        {"title": "Reflexion Paper", "read": True, "graph_synced_at": "2026-01-01T00:00:00+00:00"},
+    )
+    _create_doc_owned_by(
+        isolated_dirs, "doc-other", "otheruser",
+        {"title": "Other User Paper", "graph_synced_at": "2026-01-01T00:00:00+00:00"},
+    )
+    db.db_move_documents_to_folder(["doc-u1", "doc-u2"], "testuser", folder["id"])
+    db.db_save_page_insight(
+        "doc-u1", 0, "primer_v2",
+        '{"hook": "Interleaves reasoning traces and actions for LLM agents."}',
+        suffix="default",
+    )
+    db.db_add_reading_time("doc-u1", "testuser", "reading", 420)
+    db.db_put_memos("doc-u1", {
+        "page_2": [{"id": "m1", "content": "Thought-Action-Observation loop"}],
+    })
+    db.db_put_annotations("doc-u1", {
+        "page_2": [{"id": "h1", "type": "highlight", "text": "ReAct"}],
+    })
+    db.db_save_chat_message("doc-u1", "user", "How does ReAct compare to CoT?")
+    db.db_upsert_paper_edge("doc-u2", "doc-u1", "citation", {"ref_num": 5})
+
+    # 1. Create a user_link and verify validation & ownership boundaries
+    assert test_client.post("/api/library/graph/links", json={
+        "source_doc_id": "doc-u2", "target_doc_id": "doc-u2", "relation": "related",
+    }).status_code == 400
+    assert test_client.post("/api/library/graph/links", json={
+        "source_doc_id": "doc-u2", "target_doc_id": "doc-u1", "relation": "invalid_rel",
+    }).status_code == 400
+    assert test_client.post("/api/library/graph/links", json={
+        "source_doc_id": "doc-u2", "target_doc_id": "doc-other", "relation": "extends",
+    }).status_code == 404
+
+    create_res = test_client.post("/api/library/graph/links", json={
+        "source_doc_id": "doc-u2",
+        "target_doc_id": "doc-u1",
+        "relation": "extends",
+        "note": "Adds verbal self-reflection on top of ReAct",
+    })
+    assert create_res.status_code == 200
+    created_edge = create_res.json()["edge"]
+    assert created_edge["type"] == "user_link"
+    assert created_edge["relation"] == "extends"
+    assert created_edge["note"] == "Adds verbal self-reflection on top of ReAct"
+
+    # 2. Verify /api/library/graph returns enriched paper fields, folders, citation AND user_link
+    graph = test_client.get("/api/library/graph").json()
+    assert any(f["id"] == "fld-agents" and f["name"] == "Agent Papers" for f in graph["folders"])
+
+    p1 = next(n for n in graph["nodes"] if n["id"] == "paper:doc-u1")
+    assert p1["folder_id"] == "fld-agents"
+    assert p1["folder_name"] == "Agent Papers"
+    assert p1["folder_color"] == "#22c55e"
+    assert p1["year"] == "2023"
+    assert "Shunyu Yao" in p1["authors"]
+    assert "Interleaves reasoning traces" in p1["summary"]
+    assert p1["reading_seconds"] >= 420
+    assert p1["memo_count"] == 1
+    assert p1["recent_memos"][0]["page"] == 2
+    assert p1["highlight_count"] == 1
+    assert p1["question_count"] == 1
+
+    user_edges = [e for e in graph["edges"] if e["type"] == "user_link"]
+    cit_edges = [e for e in graph["edges"] if e["type"] == "citation"]
+    assert len(user_edges) == 1
+    assert user_edges[0]["relation"] == "extends"
+    assert user_edges[0]["note"] == "Adds verbal self-reflection on top of ReAct"
+    assert len(cit_edges) == 1
+    assert cit_edges[0]["ref_num"] == 5
+
+    # 3. Update existing user_link on conflict and then delete it without affecting citation edge
+    upd_res = test_client.post("/api/library/graph/links", json={
+        "source_doc_id": "doc-u2",
+        "target_doc_id": "doc-u1",
+        "relation": "baseline",
+        "note": "Updated note",
+    })
+    assert upd_res.status_code == 200
+    assert upd_res.json()["edge"]["relation"] == "baseline"
+
+    del_other = test_client.delete("/api/library/graph/links?source_doc_id=doc-u2&target_doc_id=doc-other")
+    assert del_other.status_code == 404
+
+    del_res = test_client.delete("/api/library/graph/links?source_doc_id=doc-u2&target_doc_id=doc-u1")
+    assert del_res.status_code == 200
+    assert del_res.json()["deleted"] is True
+
+    graph_after = test_client.get("/api/library/graph").json()
+    assert not any(e["type"] == "user_link" for e in graph_after["edges"])
+    assert any(e["type"] == "citation" for e in graph_after["edges"])
+
+
 class TestParseJsonArrayResponse:
     def test_clean_json(self):
         result = _parse_json_array_response(
