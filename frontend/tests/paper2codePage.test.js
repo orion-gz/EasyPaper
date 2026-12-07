@@ -11,6 +11,9 @@ import {
   buildDownloadFilename,
   resolveGenerationModelInitial,
   persistGenerationModel,
+  classifyTerminalSseOutcome,
+  resolveFailureBannerError,
+  shouldConfirmFullExampleRegenerate,
 } from '../src/pages/paper2codePage.js'
 
 function createMemoryStorage() {
@@ -21,6 +24,442 @@ function createMemoryStorage() {
     removeItem: (k) => { map.delete(k) },
   }
 }
+
+function parseSimpleSelector(selector) {
+  return String(selector).trim().split(/\s+/).map((part) => {
+    const attrMatches = [...part.matchAll(/\[([^=\]]+)(?:=["']?([^"'\]]*)["']?)?\]/g)]
+    const stripped = part.replace(/\[[^\]]+\]/g, '')
+    const idMatch = stripped.match(/#([A-Za-z0-9_-]+)/)
+    const noId = stripped.replace(/#[A-Za-z0-9_-]+/g, '')
+    const classes = [...noId.matchAll(/\.([A-Za-z0-9_-]+)/g)].map((m) => m[1])
+    const tagMatch = noId.match(/^([A-Za-z0-9_-]+)/)
+    return {
+      tag: tagMatch ? tagMatch[1].toUpperCase() : null,
+      id: idMatch ? idMatch[1] : null,
+      classes,
+      attrs: attrMatches.map((m) => ({ name: m[1], value: m[2] })),
+    }
+  })
+}
+
+function matchesSimplePart(node, part) {
+  if (!node || !node.tagName || node.tagName === '#TEXT') return false
+  if (part.tag && node.tagName !== part.tag) return false
+  if (part.id && node.id !== part.id) return false
+  const nodeClasses = String(node.className || '').split(/\s+/).filter(Boolean)
+  for (const cls of part.classes) {
+    if (!nodeClasses.includes(cls)) return false
+  }
+  for (const attr of part.attrs) {
+    const val = attr.name.startsWith('data-')
+      ? (node.dataset?.[attr.name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] ?? node.attributes.get(attr.name))
+      : node.attributes.get(attr.name)
+    if (attr.value === undefined) {
+      if (val === undefined || val === null) return false
+    } else if (String(val) !== String(attr.value)) {
+      return false
+    }
+  }
+  return true
+}
+
+function matchesSelector(node, selector) {
+  return String(selector).split(',').map((s) => s.trim()).filter(Boolean).some((alt) => {
+    const chain = parseSimpleSelector(alt)
+    if (!chain.length) return false
+    if (!matchesSimplePart(node, chain[chain.length - 1])) return false
+    let cur = node.parentElement
+    for (let i = chain.length - 2; i >= 0; i -= 1) {
+      while (cur && !matchesSimplePart(cur, chain[i])) {
+        cur = cur.parentElement
+      }
+      if (!cur) return false
+      cur = cur.parentElement
+    }
+    return true
+  })
+}
+
+function parseMiniHtml(html, doc) {
+  const nodes = []
+  const stack = [{ children: nodes }]
+  const tokenRe = /<\/([a-zA-Z0-9-]+)>|<([a-zA-Z0-9-]+)([^>]*)>|([^<]+)/g
+  let match
+  while ((match = tokenRe.exec(html)) !== null) {
+    if (match[1]) {
+      if (stack.length > 1) stack.pop()
+    } else if (match[2]) {
+      const el = doc.createElement(match[2])
+      const attrStr = match[3] || ''
+      const selfClosing = attrStr.trim().endsWith('/')
+      for (const attr of attrStr.matchAll(/([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g)) {
+        const [, name, val = ''] = attr
+        if (name === '/') continue
+        if (name === 'class') el.className = val
+        else if (name.startsWith('data-')) {
+          const camel = name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())
+          el.dataset[camel] = val
+          el.attributes.set(name, val)
+        } else {
+          el.setAttribute(name, val)
+        }
+      }
+      const parent = stack[stack.length - 1]
+      if (parent.append) parent.append(el)
+      else parent.children.push(el)
+      if (!selfClosing && !['input', 'br', 'hr', 'img'].includes(match[2].toLowerCase())) {
+        stack.push(el)
+      }
+    } else if (match[4]) {
+      const text = match[4]
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&amp;/g, '&')
+      const parent = stack[stack.length - 1]
+      const textNode = {
+        tagName: '#TEXT',
+        textContent: text,
+        children: [],
+        dataset: {},
+        attributes: new Map(),
+      }
+      if (parent.append) parent.append(textNode)
+      else parent.children.push(textNode)
+    }
+  }
+  return nodes
+}
+
+function createFakeDom() {
+  const docListeners = new Map()
+  const doc = {
+    createElement(tagName) {
+      const listeners = new Map()
+      let innerHtmlValue = ''
+      const node = {
+        tagName: String(tagName).toUpperCase(),
+        id: '',
+        className: '',
+        type: '',
+        value: '',
+        placeholder: '',
+        title: '',
+        checked: false,
+        disabled: false,
+        rows: 1,
+        scrollHeight: 40,
+        scrollTop: 0,
+        parentElement: null,
+        children: [],
+        attributes: new Map(),
+        style: {},
+        _textContent: '',
+        dataset: new Proxy({}, {
+          set(target, prop, value) {
+            target[prop] = String(value)
+            const kebab = String(prop).replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
+            node.attributes.set(`data-${kebab}`, String(value))
+            return true
+          },
+        }),
+        classList: {
+          add(...names) {
+            const set = new Set(String(node.className || '').split(/\s+/).filter(Boolean))
+            for (const n of names) set.add(n)
+            node.className = [...set].join(' ')
+          },
+          remove(...names) {
+            const set = new Set(String(node.className || '').split(/\s+/).filter(Boolean))
+            for (const n of names) set.delete(n)
+            node.className = [...set].join(' ')
+          },
+          toggle(name, force) {
+            const has = this.contains(name)
+            const next = force !== undefined ? Boolean(force) : !has
+            if (next) this.add(name)
+            else this.remove(name)
+            return next
+          },
+          contains(name) {
+            return String(node.className || '').split(/\s+/).filter(Boolean).includes(name)
+          },
+        },
+        setAttribute(name, val) {
+          this.attributes.set(name, String(val))
+          if (name === 'id') this.id = String(val)
+          if (name === 'class') this.className = String(val)
+          if (name === 'title') this.title = String(val)
+          if (name.startsWith('data-')) {
+            const camel = name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())
+            this.dataset[camel] = String(val)
+          }
+        },
+        getAttribute(name) {
+          if (name === 'title' && this.title) return this.title
+          return this.attributes.get(name) ?? null
+        },
+        append(...items) {
+          for (const item of items) {
+            if (item == null) continue
+            if (typeof item === 'string') {
+              this._textContent += item
+            } else {
+              item.parentElement = this
+              this.children.push(item)
+            }
+          }
+        },
+        replaceChildren(...items) {
+          this.children = []
+          this._textContent = ''
+          this.append(...items)
+        },
+        remove() {
+          if (!this.parentElement) return
+          this.parentElement.children = this.parentElement.children.filter((c) => c !== this)
+          this.parentElement = null
+        },
+        closest(selector) {
+          let cur = this
+          while (cur) {
+            if (matchesSelector(cur, selector)) return cur
+            cur = cur.parentElement
+          }
+          return null
+        },
+        querySelectorAll(selector) {
+          const out = []
+          const visit = (cur) => {
+            for (const child of cur.children) {
+              if (matchesSelector(child, selector)) out.push(child)
+              visit(child)
+            }
+          }
+          visit(this)
+          return out
+        },
+        querySelector(selector) {
+          return this.querySelectorAll(selector)[0] ?? null
+        },
+        addEventListener(type, fn) {
+          const list = listeners.get(type) || []
+          list.push(fn)
+          listeners.set(type, list)
+        },
+        removeEventListener(type, fn) {
+          const list = listeners.get(type) || []
+          listeners.set(type, list.filter((item) => item !== fn))
+        },
+        async dispatchEvent(event) {
+          let stopped = false
+          const ev = {
+            type: event.type,
+            target: event.target || this,
+            key: event.key,
+            shiftKey: Boolean(event.shiftKey),
+            isComposing: Boolean(event.isComposing),
+            keyCode: event.keyCode,
+            defaultPrevented: false,
+            preventDefault() { this.defaultPrevented = true },
+            stopPropagation() { stopped = true },
+            ...event,
+          }
+          let cur = ev.target
+          while (cur && !stopped) {
+            const list = (cur === node ? listeners : (cur._listeners || new Map())).get(ev.type) || []
+            for (const fn of list) await fn(ev)
+            cur = cur.parentElement
+          }
+          return ev
+        },
+        click() {
+          return this.dispatchEvent({ type: 'click', target: this })
+        },
+        focus() { this.focused = true },
+        select() { this.selected = true },
+        get ownerDocument() { return doc },
+      }
+      node._listeners = listeners
+      if (String(tagName).toLowerCase() === 'template') {
+        node.content = doc.createElement('div')
+      }
+      Object.defineProperty(node, 'textContent', {
+        get() {
+          if (this.children.length === 0) return this._textContent
+          return this._textContent + this.children.map((c) => c.textContent).join('')
+        },
+        set(val) {
+          this.children = []
+          this._textContent = String(val ?? '')
+        },
+      })
+      Object.defineProperty(node, 'innerHTML', {
+        get() { return innerHtmlValue },
+        set(html) {
+          innerHtmlValue = String(html ?? '')
+          this.children = []
+          this._textContent = ''
+          for (const parsed of parseMiniHtml(innerHtmlValue, doc)) {
+            parsed.parentElement = this
+            this.children.push(parsed)
+          }
+        },
+      })
+      return node
+    },
+    body: null,
+    rootPage: null,
+    getElementById(id) {
+      if (id === 'page-paper2code') return this.rootPage
+      return this.rootPage?.querySelector(`#${id}`) ?? null
+    },
+    addEventListener(type, fn) {
+      const list = docListeners.get(type) || []
+      list.push(fn)
+      docListeners.set(type, list)
+    },
+    removeEventListener(type, fn) {
+      const list = docListeners.get(type) || []
+      docListeners.set(type, list.filter((item) => item !== fn))
+    },
+    async dispatchEvent(event) {
+      const list = [...(docListeners.get(event.type) || [])]
+      for (const fn of list) await fn(event)
+    },
+  }
+  doc.body = doc.createElement('body')
+  doc.rootPage = doc.createElement('section')
+  doc.rootPage.id = 'page-paper2code'
+  return doc
+}
+
+function sseResponse(frames) {
+  const encoder = new TextEncoder()
+  const payload = frames.join('')
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode(payload))
+      controller.close()
+    },
+  })
+  return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+}
+
+function jsonResponse(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function setupControllerHarness(t, { fetchImpl, confirmImpl = async () => true, initialPapers = [], onEditorCreated } = {}) {
+  const prev = {
+    document: globalThis.document,
+    localStorage: globalThis.localStorage,
+    sessionStorage: globalThis.sessionStorage,
+    fetch: globalThis.fetch,
+  }
+  const doc = createFakeDom()
+  const storage = createMemoryStorage()
+  const session = createMemoryStorage()
+  const toasts = []
+  const confirms = []
+  const editors = []
+  const pickerMounts = []
+
+  globalThis.document = doc
+  globalThis.localStorage = storage
+  globalThis.sessionStorage = session
+  globalThis.fetch = fetchImpl || (async (url) => {
+    if (String(url).endsWith('/api/paper2code/papers')) return jsonResponse({ papers: initialPapers })
+    return jsonResponse({})
+  })
+
+  const host = {
+    showToast: (msg, kind) => toasts.push({ msg, kind }),
+    showCustomConfirm: async (msg, opts) => {
+      confirms.push({ msg, opts })
+      return confirmImpl(msg, opts)
+    },
+    openDocumentPage: () => {},
+    getDefaultGenerationModel: () => ({ provider: 'openai', model: 'gpt-5', effort: 'medium' }),
+    mountModelPicker: (containerEl, opts) => {
+      // Simulate real ProviderModelPicker._build() wiping containerEl.className
+      containerEl.className = 'provider-picker'
+      pickerMounts.push({ containerEl, opts })
+      return {
+        getValue: () => ({ provider: opts.initialProvider || 'openai', model: opts.initialModel || 'gpt-5', effort: opts.initialEffort || 'medium' }),
+        setValue: () => {},
+        destroy: () => {},
+      }
+    },
+    createEditor: (containerEl, options) => {
+      let currentCode = String(options.code ?? '')
+      let currentComments = Array.isArray(options.comments) ? [...options.comments] : []
+      let pending = false
+      const instance = {
+        containerEl,
+        options,
+        cancelledSaves: 0,
+        flushes: 0,
+        destroyed: false,
+        setCodeFromTest(nextCode, { triggerSelection = true, markPending = true } = {}) {
+          currentCode = nextCode
+          if (markPending) pending = true
+          if (triggerSelection) {
+            options.onSelectionChange?.({ code: '', lineStart: 1, lineEnd: 1 })
+          }
+        },
+        setDocument({ code, comments } = {}) {
+          if (code !== undefined) {
+            currentCode = String(code ?? '')
+            pending = false
+          }
+          if (comments !== undefined) currentComments = [...comments]
+        },
+        setComments(comments) { currentComments = [...(comments || [])] },
+        getCode: () => currentCode,
+        getSelectedCode: () => ({ code: '', lineStart: 1, lineEnd: 1 }),
+        focusLine: () => {},
+        openComposer: () => {},
+        closeComposer: () => {},
+        flush() {
+          this.flushes += 1
+          if (pending) {
+            pending = false
+            options.onCodeChange?.(currentCode, currentComments)
+          }
+        },
+        cancelPendingSave() {
+          this.cancelledSaves += 1
+          pending = false
+        },
+        destroy() {
+          this.destroyed = true
+          pending = false
+        },
+      }
+      editors.push(instance)
+      onEditorCreated?.(instance)
+      return instance
+    },
+  }
+
+  t.after(() => {
+    globalThis.document = prev.document
+    globalThis.localStorage = prev.localStorage
+    globalThis.sessionStorage = prev.sessionStorage
+    globalThis.fetch = prev.fetch
+  })
+
+  return { doc, storage, session, toasts, confirms, editors, pickerMounts, host }
+}
+
+const flushAsync = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// ── Pure Helper Tests ───────────────────────────────────────────────────────
 
 test('page controller exports expected lifecycle functions', () => {
   assert.equal(typeof renderPaper2CodePage, 'function')
@@ -52,7 +491,6 @@ test('isValidPublicGithubRepoUrl validates root owner/repo URLs strictly', () =>
 })
 
 test('computePreGenLanguageDisabled disables language selector only when targeting public GitHub repo', () => {
-  // Detected repo + forceAiOnly=false -> disabled
   assert.equal(
     computePreGenLanguageDisabled({
       eligibility: { detected_repos: ['https://github.com/org/repo'] },
@@ -62,8 +500,6 @@ test('computePreGenLanguageDisabled disables language selector only when targeti
     }),
     true,
   )
-
-  // Manual repo URL + forceAiOnly=false -> disabled
   assert.equal(
     computePreGenLanguageDisabled({
       eligibility: { detected_repos: [] },
@@ -73,8 +509,6 @@ test('computePreGenLanguageDisabled disables language selector only when targeti
     }),
     true,
   )
-
-  // Toggling forceAiOnly=true re-enables language selector immediately
   assert.equal(
     computePreGenLanguageDisabled({
       eligibility: { detected_repos: ['https://github.com/org/repo'] },
@@ -84,8 +518,6 @@ test('computePreGenLanguageDisabled disables language selector only when targeti
     }),
     false,
   )
-
-  // No repo URL -> AI fallback uses language selector (enabled)
   assert.equal(
     computePreGenLanguageDisabled({
       eligibility: { detected_repos: [] },
@@ -95,8 +527,6 @@ test('computePreGenLanguageDisabled disables language selector only when targeti
     }),
     false,
   )
-
-  // local_only privacy policy skips GitHub lookup -> language selector enabled
   assert.equal(
     computePreGenLanguageDisabled({
       eligibility: { detected_repos: ['https://github.com/org/repo'] },
@@ -110,8 +540,6 @@ test('computePreGenLanguageDisabled disables language selector only when targeti
 
 test('derivePageViewMode selects empty, pregen, progress, or workspace accurately', () => {
   assert.equal(derivePageViewMode({ selectedDocId: null }), 'empty')
-
-  // Paper selected with no project yet -> Pre-Generation Confirmation (never auto-generating)
   assert.equal(
     derivePageViewMode({
       selectedDocId: 'doc-1',
@@ -119,8 +547,6 @@ test('derivePageViewMode selects empty, pregen, progress, or workspace accuratel
     }),
     'pregen',
   )
-
-  // Reconnected generating project -> Progress view
   assert.equal(
     derivePageViewMode({
       selectedDocId: 'doc-1',
@@ -132,8 +558,6 @@ test('derivePageViewMode selects empty, pregen, progress, or workspace accuratel
     }),
     'progress',
   )
-
-  // Full example synthesis keeps 3-pane workspace visible while running inline
   assert.equal(
     derivePageViewMode({
       selectedDocId: 'doc-1',
@@ -147,8 +571,6 @@ test('derivePageViewMode selects empty, pregen, progress, or workspace accuratel
     }),
     'workspace',
   )
-
-  // Ready project with concepts -> 3-pane workspace
   assert.equal(
     derivePageViewMode({
       selectedDocId: 'doc-1',
@@ -159,8 +581,6 @@ test('derivePageViewMode selects empty, pregen, progress, or workspace accuratel
     }),
     'workspace',
   )
-
-  // Configure mode returns to Pre-Generation Confirmation even when project exists
   assert.equal(
     derivePageViewMode({
       selectedDocId: 'doc-1',
@@ -198,4 +618,424 @@ test('generation model persistence uses dedicated Paper2Code key with host defau
     getDefaultGenerationModel: () => ({ provider: 'openai', model: 'gpt-5', effort: 'low' }),
   })
   assert.deepEqual(restored, { provider: 'claude', model: 'claude-opus-4-7', effort: 'max' })
+})
+
+test('classifyTerminalSseOutcome distinguishes complete, cancelled, failed/error, and unexpected EOF', () => {
+  assert.equal(classifyTerminalSseOutcome({ type: 'complete', stage: 'complete' }).status, 'complete')
+  assert.equal(classifyTerminalSseOutcome({ type: 'cancelled', stage: 'cancelled' }).status, 'cancelled')
+  assert.equal(classifyTerminalSseOutcome({ type: 'failed', error: 'boom' }).status, 'failed')
+  assert.equal(classifyTerminalSseOutcome({ type: 'error', code: 'paper2code_stream_failed' }).status, 'failed')
+  assert.equal(classifyTerminalSseOutcome({ type: 'stage', stage: 'verifying' }).status, 'eof')
+  assert.equal(classifyTerminalSseOutcome(null).status, 'eof')
+  assert.equal(classifyTerminalSseOutcome(undefined).status, 'eof')
+})
+
+test('resolveFailureBannerError suppresses benign cancelled state while surfacing real failures', () => {
+  assert.equal(resolveFailureBannerError({ lastRunError: 'cancelled', project: null }), null)
+  assert.equal(
+    resolveFailureBannerError({ lastRunError: null, project: { status: 'failed', error: 'cancelled' } }),
+    null,
+  )
+  assert.equal(
+    resolveFailureBannerError({ lastRunError: null, project: { status: 'failed', error: 'generation_failed' } }),
+    'generation_failed',
+  )
+  assert.equal(
+    resolveFailureBannerError({ lastRunError: 'Timed out', project: { status: 'failed', error: 'cancelled' } }),
+    'Timed out',
+  )
+})
+
+test('shouldConfirmFullExampleRegenerate detects dirtyLive on full_example before debounce save completes', () => {
+  assert.equal(
+    shouldConfirmFullExampleRegenerate({
+      project: { full_example_code: 'print(1)', full_example_user_code: null },
+      comments: [],
+      activeTargetType: 'full_example',
+      dirtyLive: true,
+    }),
+    true,
+  )
+  assert.equal(
+    shouldConfirmFullExampleRegenerate({
+      project: { full_example_code: 'print(1)', full_example_user_code: null },
+      comments: [],
+      activeTargetType: 'concept',
+      dirtyLive: true,
+    }),
+    false,
+  )
+  assert.equal(
+    shouldConfirmFullExampleRegenerate({
+      project: { full_example_code: 'print(1)', full_example_user_code: 'print(2)' },
+      comments: [],
+      activeTargetType: 'full_example',
+      dirtyLive: false,
+    }),
+    true,
+  )
+})
+
+// ── Controller Integration Tests for Review Fixes ───────────────────────────
+
+test('topbar model picker mounts into child node so .p2c-topbar-model-picker class is preserved', async (t) => {
+  const { doc, pickerMounts, host } = setupControllerHarness(t)
+  await renderPaper2CodePage(host)
+
+  const wrapper = doc.rootPage.querySelector('#p2c-topbar-model-picker')
+  assert.ok(wrapper, 'topbar picker wrapper should exist')
+  assert.ok(wrapper.classList.contains('p2c-topbar-model-picker'))
+
+  const topbarMount = pickerMounts.find((m) => m.containerEl !== wrapper && wrapper.querySelector('#p2c-topbar-model-picker-mount') === m.containerEl)
+  assert.ok(topbarMount, 'mountModelPicker should receive inner mount element, not wipe wrapper class')
+  assert.equal(topbarMount.containerEl.className, 'provider-picker')
+  assert.ok(wrapper.classList.contains('p2c-topbar-model-picker'))
+})
+
+test('cancelled first-time generation suppresses error banner in pre-gen view', async (t) => {
+  const docId = 'doc-cancel'
+  const { doc, session, host } = setupControllerHarness(t, {
+    fetchImpl: async (url) => {
+      const s = String(url)
+      if (s.endsWith('/api/paper2code/papers')) {
+        return jsonResponse({
+          papers: [{ doc_id: docId, title: 'Cancelled Paper', eligible: true, has_project: false }],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}`)) {
+        return jsonResponse({
+          doc_id: docId,
+          document: { id: docId, title: 'Cancelled Paper', content_revision: 1, processing_policy: 'inherit' },
+          eligibility: { doc_id: docId, content_revision: 1, status: 'ready', eligible: true, domain_category: 'cs_sw', detected_repos: [] },
+          project: { doc_id: docId, status: 'failed', error: 'cancelled' },
+          concepts: [],
+          comments: [],
+        })
+      }
+      return jsonResponse({})
+    },
+  })
+  session.setItem('easypaper_paper2code_doc', docId)
+
+  await renderPaper2CodePage(host)
+
+  const pregenCard = doc.rootPage.querySelector('.p2c-pregen-card')
+  assert.ok(pregenCard, 'pre-gen card should render for cancelled project with no concepts')
+  assert.equal(doc.rootPage.querySelectorAll('.p2c-alert-error').length, 0)
+})
+
+test('SSE stream ending with error or unexpected EOF never shows completion toast', async (t) => {
+  const docId = 'doc-sse-err'
+  let streamMode = 'error'
+  const { doc, session, toasts, host } = setupControllerHarness(t, {
+    fetchImpl: async (url) => {
+      const s = String(url)
+      if (s.endsWith('/api/paper2code/papers')) {
+        return jsonResponse({
+          papers: [{ doc_id: docId, title: 'SSE Paper', eligible: true, has_project: false }],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}`)) {
+        return jsonResponse({
+          doc_id: docId,
+          document: { id: docId, title: 'SSE Paper', content_revision: 1, processing_policy: 'inherit' },
+          eligibility: { doc_id: docId, content_revision: 1, status: 'ready', eligible: true, domain_category: 'cs_sw', detected_repos: [] },
+          project: null,
+          concepts: [],
+          comments: [],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}/generate`)) {
+        if (streamMode === 'error') {
+          return sseResponse([
+            'event: stage\ndata: {"stage":"discovering_repo","step":1,"total_steps":4}\n\n',
+            'event: error\ndata: {"code":"generation_failed","fallback":"Backend stream broke"}\n\n',
+          ])
+        }
+        return sseResponse([
+          'event: stage\ndata: {"stage":"discovering_repo","step":1,"total_steps":4}\n\n',
+        ])
+      }
+      return jsonResponse({})
+    },
+  })
+  session.setItem('easypaper_paper2code_doc', docId)
+  await renderPaper2CodePage(host)
+
+  const startBtn = doc.rootPage.querySelector('#p2c-pregen-start-btn')
+  assert.ok(startBtn)
+
+  await startBtn.click()
+  await flushAsync()
+  assert.equal(toasts.some((x) => x.kind === 'success'), false, 'error SSE must not show completion toast')
+  assert.equal(toasts.some((x) => x.kind === 'error'), true, 'error SSE must surface error toast')
+
+  toasts.length = 0
+  streamMode = 'eof'
+  const startBtn2 = doc.rootPage.querySelector('#p2c-pregen-start-btn')
+  await startBtn2.click()
+  await flushAsync()
+  assert.equal(toasts.some((x) => x.kind === 'success'), false, 'unexpected EOF must not show completion toast')
+  assert.equal(toasts.some((x) => x.kind === 'warning'), true, 'unexpected EOF should warn rather than claim success')
+})
+
+test('handleResetCode cancels pending debounce and awaits in-flight save before PATCH reset', async (t) => {
+  const docId = 'doc-reset-race'
+  let resolveInFlightSave
+  const patchCalls = []
+  const { doc, session, editors, host } = setupControllerHarness(t, {
+    fetchImpl: async (url, init = {}) => {
+      const s = String(url)
+      if (s.endsWith('/api/paper2code/papers')) {
+        return jsonResponse({
+          papers: [{ doc_id: docId, title: 'Reset Paper', eligible: true, has_project: true }],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}`)) {
+        return jsonResponse({
+          doc_id: docId,
+          document: { id: docId, title: 'Reset Paper', content_revision: 1, processing_policy: 'inherit' },
+          eligibility: { doc_id: docId, content_revision: 1, status: 'ready', eligible: true, detected_repos: [] },
+          project: { doc_id: docId, status: 'ready', source_type: 'ai_generated', language: 'python', verification_summary: { total: 1, verified: 1, warning: 0, discrepancy: 0 } },
+          concepts: [{ id: 'c1', title: 'Core', original_code: 'x = 1', user_code: null, verification_status: 'verified', verification_notes: [], key_lines: [] }],
+          comments: [],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}/chat/history`)) {
+        return jsonResponse({ doc_id: docId, messages: [] })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}/concepts/c1`) && init.method === 'PATCH') {
+        const body = JSON.parse(init.body)
+        patchCalls.push(body)
+        if (!body.reset) {
+          await new Promise((resolve) => { resolveInFlightSave = resolve })
+          return jsonResponse({ id: 'c1', user_code: body.user_code, comments: [] })
+        }
+        return jsonResponse({ id: 'c1', user_code: null, comments: [] })
+      }
+      return jsonResponse({})
+    },
+  })
+  session.setItem('easypaper_paper2code_doc', docId)
+  await renderPaper2CodePage(host)
+
+  const ed = editors[0]
+  assert.ok(ed)
+  // Trigger in-flight save + second pending debounced edit
+  ed.setCodeFromTest('x = 2')
+  ed.flush()
+  ed.setCodeFromTest('x = 3')
+
+  const resetBtn = doc.rootPage.querySelector('#p2c-reset-code-btn')
+  assert.ok(resetBtn)
+  void resetBtn.click()
+  await flushAsync()
+
+  // While in-flight save hasn't resolved, reset PATCH must NOT have fired yet
+  assert.equal(patchCalls.length, 1)
+  assert.equal(patchCalls[0].reset, false)
+  assert.equal(ed.cancelledSaves, 1, 'pending debounce should be cancelled before reset')
+
+  resolveInFlightSave()
+  await flushAsync()
+
+  assert.equal(patchCalls.length, 2)
+  assert.equal(patchCalls[1].reset, true)
+  assert.equal(ed.getCode(), 'x = 1')
+})
+
+test('locale change flushes and awaits unsaved editor edits before re-rendering', async (t) => {
+  const docId = 'doc-locale-flush'
+  const callOrder = []
+  let resolveSave
+  const { doc, session, editors, host } = setupControllerHarness(t, {
+    fetchImpl: async (url, init = {}) => {
+      const s = String(url)
+      if (s.endsWith('/api/paper2code/papers')) {
+        return jsonResponse({
+          papers: [{ doc_id: docId, title: 'Locale Paper', eligible: true, has_project: true }],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}`)) {
+        return jsonResponse({
+          doc_id: docId,
+          document: { id: docId, title: 'Locale Paper', content_revision: 1, processing_policy: 'inherit' },
+          eligibility: { doc_id: docId, content_revision: 1, status: 'ready', eligible: true, detected_repos: [] },
+          project: { doc_id: docId, status: 'ready', source_type: 'ai_generated', language: 'python', verification_summary: { total: 1, verified: 1, warning: 0, discrepancy: 0 } },
+          concepts: [{ id: 'c1', title: 'Core', original_code: 'x = 1', user_code: null, verification_status: 'verified', verification_notes: [], key_lines: [] }],
+          comments: [],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}/chat/history`)) {
+        return jsonResponse({ doc_id: docId, messages: [] })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}/concepts/c1`) && init.method === 'PATCH') {
+        const body = JSON.parse(init.body)
+        callOrder.push(`patch:${body.user_code}`)
+        await new Promise((r) => { resolveSave = r })
+        callOrder.push('patch:resolved')
+        return jsonResponse({ id: 'c1', user_code: body.user_code, comments: [] })
+      }
+      return jsonResponse({})
+    },
+  })
+  session.setItem('easypaper_paper2code_doc', docId)
+  await renderPaper2CodePage(host)
+
+  editors[0].setCodeFromTest('x = 99')
+  const localePromise = doc.dispatchEvent({ type: 'easypaper:locale-changed' })
+  await new Promise((r) => setTimeout(r, 10))
+
+  // Editor must NOT have been recreated yet while PATCH is still awaiting
+  assert.equal(editors.length, 1)
+  assert.deepEqual(callOrder, ['patch:x = 99'])
+
+  resolveSave()
+  await localePromise
+
+  assert.deepEqual(callOrder, ['patch:x = 99', 'patch:resolved'])
+  assert.equal(editors.length, 2, 'editor re-renders after awaited flush completes')
+  assert.equal(editors[1].getCode(), 'x = 99')
+})
+
+test('full example regenerate prompts confirm when dirtyLive is true before autosave', async (t) => {
+  const docId = 'doc-fullex-dirty'
+  const { doc, session, confirms, editors, host } = setupControllerHarness(t, {
+    confirmImpl: async () => false,
+    fetchImpl: async (url) => {
+      const s = String(url)
+      if (s.endsWith('/api/paper2code/papers')) {
+        return jsonResponse({
+          papers: [{ doc_id: docId, title: 'FE Paper', eligible: true, has_project: true }],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}`)) {
+        return jsonResponse({
+          doc_id: docId,
+          document: { id: docId, title: 'FE Paper', content_revision: 1, processing_policy: 'inherit' },
+          eligibility: { doc_id: docId, content_revision: 1, status: 'ready', eligible: true, detected_repos: [] },
+          project: {
+            doc_id: docId,
+            status: 'ready',
+            source_type: 'ai_generated',
+            language: 'python',
+            full_example_code: 'print("orig")',
+            full_example_user_code: null,
+            full_example_verification: { status: 'verified', notes: [] },
+            verification_summary: { total: 1, verified: 1, warning: 0, discrepancy: 0 },
+          },
+          concepts: [{ id: 'c1', title: 'Core', original_code: 'x = 1', user_code: null, verification_status: 'verified', verification_notes: [], key_lines: [] }],
+          comments: [],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}/chat/history`)) {
+        return jsonResponse({ doc_id: docId, messages: [] })
+      }
+      return jsonResponse({})
+    },
+  })
+  session.setItem('easypaper_paper2code_doc', docId)
+  await renderPaper2CodePage(host)
+
+  // Switch to Full Example view
+  await doc.rootPage.querySelector('#p2c-full-example-btn').click()
+  await flushAsync()
+  const feEditor = editors[editors.length - 1]
+  assert.equal(feEditor.getCode(), 'print("orig")')
+
+  // Edit full example without flushing debounce yet -> dirtyLive becomes true
+  feEditor.setCodeFromTest('print("edited unsaved")')
+
+  const regenBtn = doc.rootPage.querySelector('.p2c-concept-chips .p2c-btn')
+  assert.ok(regenBtn, 'Regenerate Example button should exist')
+  await regenBtn.click()
+  await flushAsync()
+
+  assert.equal(confirms.length, 1, 'should prompt overwrite confirmation when dirtyLive is true')
+})
+
+test('background full-example completion flushes edits and preserves active concept editor', async (t) => {
+  const docId = 'doc-bg-fullex'
+  let releaseFullExample
+  let fullExampleGenerated = false
+  const patchBodies = []
+  const { doc, session, editors, toasts, host } = setupControllerHarness(t, {
+    fetchImpl: async (url, init = {}) => {
+      const s = String(url)
+      if (s.endsWith('/api/paper2code/papers')) {
+        return jsonResponse({
+          papers: [{ doc_id: docId, title: 'BG Paper', eligible: true, has_project: true }],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}`)) {
+        return jsonResponse({
+          doc_id: docId,
+          document: { id: docId, title: 'BG Paper', content_revision: 1, processing_policy: 'inherit' },
+          eligibility: { doc_id: docId, content_revision: 1, status: 'ready', eligible: true, detected_repos: [] },
+          project: {
+            doc_id: docId,
+            status: 'ready',
+            source_type: 'ai_generated',
+            language: 'python',
+            full_example_code: fullExampleGenerated ? 'print("done")' : null,
+            full_example_user_code: null,
+            verification_summary: { total: 1, verified: 1, warning: 0, discrepancy: 0 },
+          },
+          concepts: [{ id: 'c1', title: 'Core', original_code: 'x = 1', user_code: null, verification_status: 'verified', verification_notes: [], key_lines: [] }],
+          comments: [],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}/chat/history`)) {
+        return jsonResponse({ doc_id: docId, messages: [] })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}/concepts/c1`) && init.method === 'PATCH') {
+        patchBodies.push(JSON.parse(init.body))
+        return jsonResponse({ id: 'c1', user_code: patchBodies[patchBodies.length - 1].user_code, comments: [] })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}/full-example`) && init.method === 'POST') {
+        const encoder = new TextEncoder()
+        const stream = new ReadableStream({
+          async start(controller) {
+            controller.enqueue(encoder.encode('event: stage\ndata: {"kind":"paper2code_full_example","stage":"extracting_concepts","step":1,"total_steps":2}\n\n'))
+            await new Promise((resolve) => { releaseFullExample = resolve })
+            fullExampleGenerated = true
+            controller.enqueue(encoder.encode('event: complete\ndata: {"kind":"paper2code_full_example","stage":"complete","status":"ready"}\n\n'))
+            controller.close()
+          },
+        })
+        return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+      }
+      return jsonResponse({})
+    },
+  })
+  session.setItem('easypaper_paper2code_doc', docId)
+  await renderPaper2CodePage(host)
+
+  // Open Full Example prompt and start generation
+  await doc.rootPage.querySelector('#p2c-full-example-btn').click()
+  await flushAsync()
+  const genBtn = doc.rootPage.querySelector('.p2c-fullex-card .p2c-btn-primary')
+  assert.ok(genBtn)
+  void genBtn.click()
+  await flushAsync()
+
+  // Navigate back to Concept 1 while full example runs in background and make an unsaved edit
+  const conceptNavBtn = doc.rootPage.querySelector('.p2c-nav-item')
+  assert.ok(conceptNavBtn)
+  await conceptNavBtn.click()
+  await flushAsync()
+
+  const conceptEditor = editors[editors.length - 1]
+  const editorCountBeforeComplete = editors.length
+  conceptEditor.setCodeFromTest('x = 42')
+
+  // Finish background full-example generation
+  releaseFullExample()
+  await flushAsync(40)
+
+  assert.equal(patchBodies.length, 1, 'pending concept edit should flush on completion')
+  assert.equal(patchBodies[0].user_code, 'x = 42')
+  assert.equal(editors.length, editorCountBeforeComplete, 'active concept editor should not be destroyed on background full-example completion')
+  assert.equal(conceptEditor.destroyed, false)
+  assert.equal(toasts.some((x) => x.kind === 'success'), true)
 })

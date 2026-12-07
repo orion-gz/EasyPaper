@@ -500,26 +500,26 @@ body.light-theme .p2c-badge-ineligible { color: #b45309; }
   padding: 0 14px;
 }
 
-#page-paper2code .p2c-chat-sidebar .p2c-chat-picker-host {
+#page-paper2code .p2c-chat-sidebar .chat-input-footer > .provider-picker {
   min-width: 0;
   flex: 1 1 auto;
 }
 
-#page-paper2code .p2c-chat-sidebar .p2c-chat-picker-host .provider-picker:has(> .picker-effort) {
+#page-paper2code .p2c-chat-sidebar .chat-input-footer > .provider-picker:has(> .picker-effort) {
   flex-direction: row;
   align-items: center;
   gap: 4px;
   flex-wrap: wrap;
 }
 
-#page-paper2code .p2c-chat-sidebar .p2c-chat-picker-host .picker-effort {
+#page-paper2code .p2c-chat-sidebar .chat-input-footer > .provider-picker > .picker-effort {
   margin-top: 0;
   padding: 0 4px;
   position: relative;
   font-size: 11px;
 }
 
-#page-paper2code .p2c-chat-sidebar .p2c-chat-picker-host .picker-effort[open] input[type="range"] {
+#page-paper2code .p2c-chat-sidebar .chat-input-footer > .provider-picker > .picker-effort[open] input[type="range"] {
   position: absolute;
   bottom: calc(100% + 6px);
   left: 0;

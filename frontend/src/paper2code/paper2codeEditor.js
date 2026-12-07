@@ -1301,6 +1301,7 @@ export function createPaper2CodeEditor(containerEl, options = {}) {
     openComposer,
     closeComposer,
     flush: emitPendingSave,
+    cancelPendingSave: clearPendingSave,
 
     destroy() {
       if (destroyed) return

@@ -157,6 +157,51 @@ export function buildDownloadFilename(title, language) {
   return `${base}-example.${opt.ext}`
 }
 
+/**
+ * Classify the terminal SSE outcome (`complete`, `cancelled`, `failed`, or `eof`
+ * when a stream ends without an explicit terminal event).
+ */
+export function classifyTerminalSseOutcome(terminalEvent) {
+  const type = terminalEvent?.type ?? null
+  if (type === 'complete') return { status: 'complete', event: terminalEvent }
+  if (type === 'cancelled') return { status: 'cancelled', event: terminalEvent }
+  if (type === 'failed' || type === 'error') return { status: 'failed', event: terminalEvent }
+  return { status: 'eof', event: null }
+}
+
+/**
+ * Resolve the failure banner error string while suppressing benign `'cancelled'`
+ * state persisted when a user cancels a first-time generation.
+ */
+export function resolveFailureBannerError({ lastRunError = null, project = null } = {}) {
+  const normalizedLast = typeof lastRunError === 'string' ? lastRunError.trim() : ''
+  if (normalizedLast && normalizedLast.toLowerCase() !== 'cancelled') {
+    return normalizedLast
+  }
+  if (project?.status === 'failed' && typeof project.error === 'string') {
+    const normalizedProj = project.error.trim()
+    if (normalizedProj && normalizedProj.toLowerCase() !== 'cancelled') {
+      return normalizedProj
+    }
+  }
+  return null
+}
+
+/**
+ * Determine whether regenerating the Full Runnable Example requires user confirmation
+ * because persisted edits, unsaved live editor changes, or comments would be lost.
+ */
+export function shouldConfirmFullExampleRegenerate({
+  project = null,
+  comments = [],
+  activeTargetType = 'concept',
+  dirtyLive = false,
+} = {}) {
+  if (activeTargetType === 'full_example' && dirtyLive) return true
+  if (isFullExampleDirty(project)) return true
+  return commentsForTarget(comments, 'full_example').length > 0
+}
+
 function safeStorageGet(storage, key) {
   try {
     return storage?.getItem?.(key) ?? null
@@ -448,6 +493,7 @@ function mountPaper2CodePage(root, initialHost) {
   let chatOpen = safeStorageGet(storage, P2C_CHAT_OPEN_KEY) !== 'false'
   let saveState = 'saved' // saved | saving | error
   let pendingSavePromise = null
+  let resetEpoch = 0
   let dirtyLive = false
   let selectionSnapshot = { code: '', lineStart: 1, lineEnd: 1 }
 
@@ -532,7 +578,9 @@ function mountPaper2CodePage(root, initialHost) {
           <div class="p2c-topbar-pills" id="p2c-topbar-pills"></div>
         </div>
         <div class="p2c-topbar-right">
-          <div class="p2c-topbar-model-picker" id="p2c-topbar-model-picker" title="${escapeHtml(t('paper2code:topbar.modelPickerTitle'))}" aria-label="${escapeHtml(t('paper2code:topbar.modelPickerTitle'))}"></div>
+          <div class="p2c-topbar-model-picker" id="p2c-topbar-model-picker" title="${escapeHtml(t('paper2code:topbar.modelPickerTitle'))}" aria-label="${escapeHtml(t('paper2code:topbar.modelPickerTitle'))}">
+            <div id="p2c-topbar-model-picker-mount"></div>
+          </div>
           <button type="button" class="p2c-btn p2c-btn-primary" id="p2c-generate-btn">
             ${icon('sparkles', 14)}
             <span id="p2c-generate-btn-label">${escapeHtml(t('paper2code:topbar.generate'))}</span>
@@ -565,6 +613,7 @@ function mountPaper2CodePage(root, initialHost) {
   const refreshBtn = root.querySelector('#p2c-refresh-btn')
   const topbarPillsEl = root.querySelector('#p2c-topbar-pills')
   const topbarModelPickerEl = root.querySelector('#p2c-topbar-model-picker')
+  const topbarModelPickerMountEl = root.querySelector('#p2c-topbar-model-picker-mount')
   const generateBtn = root.querySelector('#p2c-generate-btn')
   const generateBtnLabel = root.querySelector('#p2c-generate-btn-label')
   const fullExampleBtn = root.querySelector('#p2c-full-example-btn')
@@ -601,7 +650,7 @@ function mountPaper2CodePage(root, initialHost) {
   }
 
   if (typeof host.mountModelPicker === 'function') {
-    topbarModelPicker = host.mountModelPicker(topbarModelPickerEl, {
+    topbarModelPicker = host.mountModelPicker(topbarModelPickerMountEl, {
       compact: true,
       enableApiEffort: true,
       initialProvider: generationModel.provider,
@@ -1013,8 +1062,8 @@ function mountPaper2CodePage(root, initialHost) {
     header.append(headerTop, titleEl, subEl)
     card.append(header)
 
-    // Previous error banner if applicable
-    const errorSource = lastRunError || (project?.status === 'failed' ? project.error : null)
+    // Previous error banner if applicable (skip benign user cancellation)
+    const errorSource = resolveFailureBannerError({ lastRunError, project })
     if (errorSource) {
       const errBanner = doc.createElement('div')
       errBanner.className = 'p2c-alert p2c-alert-error'
@@ -1976,7 +2025,8 @@ function mountPaper2CodePage(root, initialHost) {
       return
     }
 
-    editor = createPaper2CodeEditor(editorHostEl, {
+    const makeEditor = typeof host.createEditor === 'function' ? host.createEditor : createPaper2CodeEditor
+    editor = makeEditor(editorHostEl, {
       code: target.code,
       language: target.language,
       keyLines: target.keyLines,
@@ -2045,13 +2095,14 @@ function mountPaper2CodePage(root, initialHost) {
     }
 
     // Prior-run error notice (if regenerating failed while preserving existing concepts)
-    if (project.status === 'failed' && project.error) {
+    const priorError = resolveFailureBannerError({ project })
+    if (priorError) {
       const errBanner = doc.createElement('div')
       errBanner.className = 'p2c-alert p2c-alert-error'
       errBanner.innerHTML = icon('alertTriangle', 15)
       const txt = doc.createElement('span')
       txt.textContent = t('paper2code:pregen.lastRunFailed', {
-        error: resolveTaskErrorMessage(project.error, t('paper2code:progress.failedFallback')),
+        error: resolveTaskErrorMessage(priorError, t('paper2code:progress.failedFallback')),
       })
       errBanner.append(txt)
       centerPaneEl.append(errBanner)
@@ -2335,6 +2386,7 @@ function mountPaper2CodePage(root, initialHost) {
     const targetDocId = selectedDocId
     const target = getActiveTargetData()
     if (!targetDocId || !target || !projectState) return
+    const saveEpoch = resetEpoch
 
     const targetCommentIds = new Set(
       commentsForTarget(projectState.comments || [], target.type, target.conceptId).map((c) => c.id),
@@ -2364,11 +2416,12 @@ function mountPaper2CodePage(root, initialHost) {
 
     const runSave = (async () => {
       try {
+        if (resetEpoch !== saveEpoch) return
         const res = target.type === 'full_example'
           ? await saveFullExampleCodeAPI(targetDocId, patchOpts)
           : await saveConceptCodeAPI(targetDocId, target.conceptId, patchOpts)
 
-        if (destroyed || selectedDocId !== targetDocId) return
+        if (destroyed || selectedDocId !== targetDocId || resetEpoch !== saveEpoch) return
 
         // Update in-memory concept or project + comments
         if (target.type === 'full_example') {
@@ -2430,6 +2483,18 @@ function mountPaper2CodePage(root, initialHost) {
     if (!ok || destroyed) return
 
     const targetDocId = selectedDocId
+    const resetBtnEl = stageAreaEl.querySelector('#p2c-reset-code-btn')
+    if (resetBtnEl) resetBtnEl.disabled = true
+    editor?.cancelPendingSave?.()
+    resetEpoch += 1
+    if (pendingSavePromise) {
+      try {
+        await pendingSavePromise
+      } catch {
+        // Error already handled by in-flight save; continue with explicit reset.
+      }
+    }
+    if (destroyed || selectedDocId !== targetDocId) return
     try {
       const res = target.type === 'full_example'
         ? await saveFullExampleCodeAPI(targetDocId, { reset: true })
@@ -2465,6 +2530,8 @@ function mountPaper2CodePage(root, initialHost) {
       toast(t('paper2code:center.resetSuccess'), 'success')
     } catch (err) {
       if (!destroyed) toast(resolveTaskErrorMessage(err, t('paper2code:center.saveFailed')), 'error')
+    } finally {
+      if (resetBtnEl) resetBtnEl.disabled = false
     }
   }
 
@@ -2638,8 +2705,9 @@ function mountPaper2CodePage(root, initialHost) {
 
     let terminalEvent = null
     try {
-      terminalEvent = await streamFn(ctrl.signal, (event) => {
-        if (event?.type === 'complete' || event?.type === 'failed' || event?.type === 'cancelled') {
+      await streamFn(ctrl.signal, (event) => {
+        const tType = event?.type
+        if (tType === 'complete' || tType === 'failed' || tType === 'cancelled' || tType === 'error') {
           terminalEvent = event
         }
         handleSseEvent(event, docId)
@@ -2651,7 +2719,9 @@ function mountPaper2CodePage(root, initialHost) {
       const msg = resolveTaskErrorMessage(err, t('paper2code:progress.failedFallback'))
       lastRunError = msg
       toast(msg, 'error')
-      await refreshSelectedProjectAndPapers(docId)
+      await flushActiveEditorSave()
+      if (destroyed || selectedDocId !== docId) return
+      await refreshSelectedProjectAndPapers(docId, { runKind: initialKind })
       return
     }
 
@@ -2659,14 +2729,14 @@ function mountPaper2CodePage(root, initialHost) {
     isStreamingProgress = false
     if (streamAbortController === ctrl) streamAbortController = null
 
-    const termType = terminalEvent?.type
-    if (termType === 'cancelled') {
+    const outcome = classifyTerminalSseOutcome(terminalEvent)
+    if (outcome.status === 'cancelled') {
       toast(t('paper2code:progress.cancelledToast'), 'info')
-    } else if (termType === 'failed') {
-      const errMsg = resolveTaskErrorMessage(terminalEvent, t('paper2code:progress.failedFallback'))
+    } else if (outcome.status === 'failed') {
+      const errMsg = resolveTaskErrorMessage(outcome.event, t('paper2code:progress.failedFallback'))
       lastRunError = errMsg
       toast(errMsg, 'error')
-    } else {
+    } else if (outcome.status === 'complete') {
       lastRunError = null
       toast(
         initialKind === 'paper2code_full_example'
@@ -2674,10 +2744,18 @@ function mountPaper2CodePage(root, initialHost) {
           : t('paper2code:progress.completedToast'),
         'success',
       )
+    } else {
+      toast(t('errors:network'), 'warning')
     }
 
+    await flushActiveEditorSave()
+    if (destroyed || selectedDocId !== docId) return
+
     await refreshSelectedProjectAndPapers(docId, {
-      preferTarget: initialKind === 'paper2code_full_example' ? 'full_example' : 'first_concept',
+      preferTarget: outcome.status === 'complete'
+        ? (initialKind === 'paper2code_full_example' ? 'full_example' : 'first_concept')
+        : null,
+      runKind: initialKind,
     })
   }
 
@@ -2770,8 +2848,12 @@ function mountPaper2CodePage(root, initialHost) {
   async function handleRegenerateFullExample() {
     const project = projectState?.project
     const comments = projectState?.comments || []
-    const feComments = commentsForTarget(comments, 'full_example')
-    if (isFullExampleDirty(project) || feComments.length > 0) {
+    if (shouldConfirmFullExampleRegenerate({
+      project,
+      comments,
+      activeTargetType: activeTarget.type,
+      dirtyLive,
+    })) {
       const ok = await confirmDialog(t('paper2code:fullExample.confirmRegenerateMessage'), {
         title: t('paper2code:fullExample.confirmRegenerateTitle'),
         confirmText: t('paper2code:confirm.regenerateConfirm'),
@@ -2852,7 +2934,7 @@ function mountPaper2CodePage(root, initialHost) {
     }
   }
 
-  async function refreshSelectedProjectAndPapers(docId, { preferTarget = null } = {}) {
+  async function refreshSelectedProjectAndPapers(docId, { preferTarget = null, runKind = null } = {}) {
     const seq = ++loadSequence
     try {
       const [projData, papersRes] = await Promise.all([
@@ -2863,15 +2945,25 @@ function mountPaper2CodePage(root, initialHost) {
       if (papersRes && Array.isArray(papersRes.papers)) {
         papers = papersRes.papers
       }
-      projectState = projData
+      const hadActiveConceptEditor = Boolean(editor) && activeTarget.type === 'concept' && runKind === 'paper2code_full_example'
       const concepts = projData?.concepts || []
+      const stillHasConcept = activeTarget.conceptId && concepts.some((c) => c.id === activeTarget.conceptId)
+      if (hadActiveConceptEditor && stillHasConcept) {
+        // Keep the user's active concept editor intact while updating full-example status in left nav & topbar.
+        projectState = projData
+        renderTopbarState()
+        const leftPane = stageAreaEl.querySelector('#p2c-left-pane')
+        if (leftPane) renderLeftPane(leftPane)
+        syncChatContext()
+        return
+      }
+      projectState = projData
       if (preferTarget === 'full_example') {
         activeTarget = { type: 'full_example', conceptId: null }
       } else if (preferTarget === 'first_concept' || activeTarget.type !== 'full_example') {
-        const stillExists = activeTarget.conceptId && concepts.some((c) => c.id === activeTarget.conceptId)
         activeTarget = {
           type: 'concept',
-          conceptId: stillExists ? activeTarget.conceptId : (concepts[0]?.id ?? null),
+          conceptId: stillHasConcept ? activeTarget.conceptId : (concepts[0]?.id ?? null),
         }
       }
       renderCurrentStage()
@@ -3002,9 +3094,10 @@ function mountPaper2CodePage(root, initialHost) {
       paperPickerBtn.focus()
     }
   }
-  const onLocaleChanged = () => {
+  const onLocaleChanged = async () => {
     if (destroyed) return
-    editor?.flush?.()
+    await flushActiveEditorSave()
+    if (destroyed) return
     navToggleBtn.title = t('paper2code:topbar.toggleNav')
     navToggleBtn.setAttribute('aria-label', t('paper2code:topbar.toggleNav'))
     paperPickerBtn.setAttribute('aria-label', t('paper2code:topbar.selectPaperAria'))
