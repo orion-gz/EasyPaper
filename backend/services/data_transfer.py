@@ -30,10 +30,16 @@ DOC_TABLES = (
     'translations', 'chats', 'page_insights', 'document_tasks', 'parsing_diagnostics',
     'reparse_previews', 'chat_evidence', 'paper_concepts', 'annotations', 'memos',
     'annotation_mutations', 'question_papers', 'document_folders',
+    'paper2code_eligibility', 'paper2code_projects', 'paper2code_concepts',
+    'paper2code_comments', 'paper2code_chats',
 )
 TABLES = ('documents', 'compare_sessions', *USER_TABLES, *DOC_TABLES,
           'document_task_pages', 'question_concepts', 'concepts', 'concept_edges', 'paper_edges')
-OPTIONAL_TABLES = frozenset({'research_whiteboards'})
+OPTIONAL_TABLES = frozenset({
+    'research_whiteboards',
+    'paper2code_eligibility', 'paper2code_projects', 'paper2code_concepts',
+    'paper2code_comments', 'paper2code_chats',
+})
 SAFE_ID = re.compile(r'^[A-Za-z0-9_-]+$')
 
 
@@ -278,7 +284,11 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                 if any(not required <= set(row) or not set(row) <= columns for row in rows):
                     raise InvalidArchive('Backup uses an unsupported database schema.')
             maps = {}
-            for table in ('documents', 'folders', 'document_tasks', 'reparse_previews', 'reading_sessions', 'research_whiteboards'):
+            for table in (
+                'documents', 'folders', 'document_tasks', 'reparse_previews',
+                'reading_sessions', 'research_whiteboards',
+                'paper2code_concepts', 'paper2code_comments',
+            ):
                 mapping = {}
                 for row in tables.get(table, []):
                     old = row['id']
@@ -379,6 +389,7 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         ('chat_id', maps['chats']), ('answer_message_id', maps['chats']),
                         ('concept_id', maps['concepts']), ('concept_id_a', maps['concepts']),
                         ('concept_id_b', maps['concepts']), ('source_session_id', maps['reading_sessions']),
+                        ('p2c_concept_id', maps['paper2code_concepts']),
                     ):
                         if column in row and row[column] is not None:
                             # Historical reading rows can outlive permanently deleted documents.
@@ -398,6 +409,9 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         row['status'] = 'cancelled'
                     if table in ('document_tasks', 'document_task_pages') and row.get('status') in ('queued', 'running', 'retry_wait'):
                         row['status'] = 'cancelled'
+                    if table == 'paper2code_projects' and row.get('status') == 'generating':
+                        row['status'] = 'failed'
+                        row['active_task_id'] = None
                     if table in ('user_workspace_settings', 'user_language_settings', 'user_reading_profiles'):
                         if preserve_user_settings:
                             continue

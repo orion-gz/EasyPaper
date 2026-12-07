@@ -82,13 +82,14 @@ KEYS = {
     'annotation_mutations': ('resource', 'doc_id', 'client_id', 'mutation_id'),
     'document_folders': ('doc_id',), 'reading_time_receipts': ('request_id',),
     'reading_page_evidence': ('paper_id', 'page_number'), 'paper_reading_stats': ('paper_id',),
+    'paper2code_eligibility': ('doc_id',), 'paper2code_projects': ('doc_id',),
 }
 REFERENCES = {
     'doc_id': 'documents', 'doc_id_a': 'documents', 'doc_id_b': 'documents', 'paper_id': 'documents',
     'folder_id': 'folders', 'parent_id': 'folders', 'task_id': 'document_tasks',
     'chat_id': 'chats', 'answer_message_id': 'chats', 'concept_id': 'concepts',
     'concept_id_a': 'concepts', 'concept_id_b': 'concepts', 'source_session_id': 'reading_sessions',
-    'request_id': 'receipts',
+    'request_id': 'receipts', 'p2c_concept_id': 'paper2code_concepts',
 }
 
 

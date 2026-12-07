@@ -44,6 +44,7 @@ LIBRARY_MODEL = os.getenv("LIBRARY_MODEL", "")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 CLAUDE_API_KEY = os.getenv("CLAUDE_API_KEY", "")
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 
 # OpenAlex(참고문헌 링크 연결 기능)는 API 키가 아예 필요 없지만, 요청에 연락
 # 가능한 이메일을 mailto 파라미터로 실어 보내면 더 여유로운 한도의 "polite
@@ -432,6 +433,9 @@ def get_gemini_api_key() -> str:
 def get_claude_api_key() -> str:
     return CLAUDE_API_KEY
 
+def get_github_token() -> str:
+    return GITHUB_TOKEN
+
 def get_openalex_mailto() -> str:
     return OPENALEX_MAILTO
 
@@ -455,8 +459,9 @@ def update_system_settings(
     library_model: str = "",
     default_ai_provider: str = "",
     default_ai_model: str = "",
+    github_token: str = "",
 ):
-    global OLLAMA_HOST, TRANS_PROVIDER, TRANS_MODEL, CHAT_PROVIDER, CHAT_MODEL, DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL, ANALYSIS_PROVIDER, ANALYSIS_MODEL, LIBRARY_PROVIDER, LIBRARY_MODEL, OPENAI_API_KEY, GEMINI_API_KEY, CLAUDE_API_KEY, OPENALEX_MAILTO, PDF_PARSER_ENGINE
+    global OLLAMA_HOST, TRANS_PROVIDER, TRANS_MODEL, CHAT_PROVIDER, CHAT_MODEL, DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL, ANALYSIS_PROVIDER, ANALYSIS_MODEL, LIBRARY_PROVIDER, LIBRARY_MODEL, OPENAI_API_KEY, GEMINI_API_KEY, CLAUDE_API_KEY, GITHUB_TOKEN, OPENALEX_MAILTO, PDF_PARSER_ENGINE
 
     global TRANS_SERVER_ID
     if (trans_provider, trans_model) != (TRANS_PROVIDER, TRANS_MODEL):
@@ -475,6 +480,7 @@ def update_system_settings(
     OPENAI_API_KEY = openai_api_key
     GEMINI_API_KEY = gemini_api_key
     CLAUDE_API_KEY = claude_api_key
+    GITHUB_TOKEN = github_token
     OPENALEX_MAILTO = openalex_mailto
     PDF_PARSER_ENGINE = pdf_parser_engine
 
@@ -494,6 +500,7 @@ def update_system_settings(
         "OPENAI_API_KEY": openai_api_key,
         "GEMINI_API_KEY": gemini_api_key,
         "CLAUDE_API_KEY": claude_api_key,
+        "GITHUB_TOKEN": github_token,
         "OPENALEX_MAILTO": openalex_mailto,
         "PDF_PARSER_ENGINE": pdf_parser_engine
     }

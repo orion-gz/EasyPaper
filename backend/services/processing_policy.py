@@ -18,6 +18,7 @@ _TRANSFER_ITEMS = {
     "recommendation": ["document_metadata", "notes", "chat_history"],
     "classification": ["document_text", "document_metadata"],
     "reparse": ["document_file"],
+    "paper2code": ["document_text", "document_metadata", "code_snippets"],
 }
 
 
@@ -61,7 +62,7 @@ def provider_for_operation(operation: str) -> str:
         return get_trans_provider()
     if operation == "chat":
         return get_chat_provider()
-    if operation in {"insight", "primer"}:
+    if operation in {"insight", "primer", "paper2code"}:
         return get_analysis_provider()
     if operation == "recommendation":
         return get_library_provider()
