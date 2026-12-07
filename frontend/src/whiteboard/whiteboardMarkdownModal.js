@@ -145,6 +145,13 @@ export function openMarkdownNoteModal({
   function refreshPreview() {
     previewEl.innerHTML = renderWhiteboardMarkdownHtml(content, { docTitleResolver }) ||
       `<p class="wb-md-preview-empty">${escapeHtml(t('whiteboard:markdown.emptyPreview'))}</p>`
+    previewEl.querySelectorAll('a[href]').forEach(a => {
+      const href = a.getAttribute('href') || ''
+      if (/^https?:\/\//i.test(href)) {
+        a.setAttribute('target', '_blank')
+        a.setAttribute('rel', 'noopener noreferrer')
+      }
+    })
   }
 
   let dirtyInModal = false

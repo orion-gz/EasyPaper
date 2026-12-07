@@ -744,6 +744,7 @@ export function createWhiteboardCanvas({
           </div>
           <button type="button" class="wb-group-mini-btn${hasFilter ? ' active' : ''}" data-group-action="filter" title="${escapeHtml(t('whiteboard:group.filterPages'))}">${icon('filter', 12)}</button>
           <button type="button" class="wb-group-mini-btn${group.collapsed ? ' active' : ''}" data-group-action="collapse" title="${escapeHtml(group.collapsed ? t('whiteboard:group.expandCover') : t('whiteboard:group.collapseCover'))}">${icon(group.collapsed ? 'maximize2' : 'minimize2', 12)}</button>
+          <button type="button" class="wb-group-mini-btn wb-group-ai-btn" data-group-action="ai-expand" title="${escapeHtml(t('whiteboard:group.findRelatedAi'))}">${icon('sparkles', 12)}</button>
           <button type="button" class="wb-group-mini-btn" data-group-action="figures" title="${escapeHtml(t('whiteboard:group.importFigures'))}">${icon('image', 12)}</button>
           <button type="button" class="wb-group-mini-btn" data-group-action="memos" title="${escapeHtml(t('whiteboard:group.importMemos'))}">${icon('stickyNote', 12)}</button>
           <button type="button" class="wb-group-mini-btn" data-group-action="open" title="${escapeHtml(t('whiteboard:group.openViewer'))}">${icon('externalLink', 12)}</button>
@@ -809,6 +810,7 @@ export function createWhiteboardCanvas({
     if (selection.itemIds.has(item.id)) classes.push('is-selected')
     if (item.detached) classes.push('is-detached')
     if (item.locked) classes.push('is-locked')
+    if (item.isExternalRecommendation) classes.push('is-external-rec')
     if (highlightedTargetId === item.id) classes.push('is-search-flash')
     if (item.color) classes.push(`wb-tint-${item.color}`)
     el.className = classes.join(' ')
@@ -980,11 +982,18 @@ export function createWhiteboardCanvas({
     } else if (item.type === 'markdown') {
       const isEditing = item.mode === 'edit'
       const tags = Array.isArray(item.tags) ? item.tags : []
+      const safeExternalUrl = typeof item.externalUrl === 'string' && /^https?:\/\//i.test(item.externalUrl) ? item.externalUrl : ''
+      const isArxivUrl = /arxiv\.org/i.test(safeExternalUrl)
+      const externalBadgeLabel = item.isExternalRecommendation
+        ? (item.externalVerified && isArxivUrl ? 'arXiv' : t('whiteboard:autoBuild.externalBadge'))
+        : ''
       el.innerHTML = `
         <div class="wb-md-card-header" data-drag-kind="item" data-item-id="${escapeHtml(item.id)}">
-          <span class="wb-md-card-icon">${icon('fileCode', 13)}</span>
+          <span class="wb-md-card-icon">${icon(item.isExternalRecommendation ? 'bookOpen' : 'fileCode', 13)}</span>
+          ${externalBadgeLabel ? `<span class="wb-md-ext-badge${item.externalVerified ? ' is-verified' : ''}">${escapeHtml(externalBadgeLabel)}</span>` : ''}
           <input type="text" class="wb-md-card-title" value="${escapeHtml(item.title || '')}" placeholder="${escapeHtml(t('whiteboard:markdown.titlePlaceholder'))}" />
           <div class="wb-md-card-actions">
+            ${safeExternalUrl ? `<button type="button" class="wb-mini-icon-btn wb-md-ext-open-btn" data-md-action="open-external" title="${escapeHtml(t('whiteboard:autoBuild.openExternalLink'))}">${icon('externalLink', 12)}</button>` : ''}
             <button type="button" class="wb-mini-icon-btn${isEditing ? ' active' : ''}" data-md-action="toggle-edit" title="${escapeHtml(isEditing ? t('whiteboard:markdown.modePreview') : t('whiteboard:markdown.modeEdit'))}">${icon(isEditing ? 'eye' : 'edit3', 12)}</button>
             <button type="button" class="wb-mini-icon-btn" data-md-action="expand" title="${escapeHtml(t('whiteboard:markdown.openFullEditor'))}">${icon('maximize2', 12)}</button>
             <button type="button" class="wb-mini-icon-btn" data-md-action="download" title="${escapeHtml(t('whiteboard:markdown.downloadMd'))}">${icon('download', 12)}</button>
@@ -1018,7 +1027,23 @@ export function createWhiteboardCanvas({
       }
       const renderedEl = el.querySelector('.wb-md-card-rendered')
       if (renderedEl) {
+        renderedEl.querySelectorAll('a[href]').forEach(a => {
+          const href = a.getAttribute('href') || ''
+          if (/^https?:\/\//i.test(href)) {
+            a.setAttribute('target', '_blank')
+            a.setAttribute('rel', 'noopener noreferrer')
+          }
+        })
+        renderedEl.addEventListener('pointerdown', e => {
+          if (e.target.closest('a[href], .wb-md-ref-chip')) {
+            e.stopPropagation()
+          }
+        })
         renderedEl.addEventListener('click', e => {
+          if (e.target.closest('a[href]')) {
+            e.stopPropagation()
+            return
+          }
           const chip = e.target.closest('.wb-md-ref-chip')
           if (chip) {
             e.stopPropagation()
@@ -1026,7 +1051,7 @@ export function createWhiteboardCanvas({
           }
         })
         renderedEl.addEventListener('dblclick', e => {
-          if (e.target.closest('.wb-md-ref-chip')) return
+          if (e.target.closest('.wb-md-ref-chip, a[href]')) return
           e.stopPropagation()
           onOpenMarkdownModal?.(item.id)
         })
@@ -1036,7 +1061,9 @@ export function createWhiteboardCanvas({
         btn.addEventListener('click', e => {
           e.stopPropagation()
           const act = btn.dataset.mdAction
-          if (act === 'toggle-edit') {
+          if (act === 'open-external' && safeExternalUrl) {
+            window.open(safeExternalUrl, '_blank', 'noopener,noreferrer')
+          } else if (act === 'toggle-edit') {
             item.mode = item.mode === 'edit' ? 'preview' : 'edit'
             renderItems()
             if (item.mode === 'edit') {

@@ -26,7 +26,7 @@ export const AI_NOTE_WIDTH = 340
 export const AI_NOTE_HEIGHT = 290
 export const AI_NOTE_GAP_X = 20
 export const AI_NOTE_GAP_Y = 20
-export const AI_GROUP_HEADER_MIN_W = 590
+export const AI_GROUP_HEADER_MIN_W = 620
 export const AI_SLOT_GAP_X = 48
 export const AI_SLOT_GAP_Y = 48
 export const AI_ZONE_PAD_X = 44
@@ -302,8 +302,23 @@ export function reflowAutoBuildSession(state, session) {
   const measuredZones = []
   for (const zid of session.zoneOrder) {
     const zone = session.zonesByLogicalId.get(zid)
-    if (!zone || !state.frames?.[zone.frameId]) continue
-    measuredZones.push(measureZoneLayout(state, zone))
+    if (!zone) continue
+    const measured = measureZoneLayout(state, zone)
+    // Suppress redundant empty frame while all slots in this zone are reused on-board with no new notes,
+    // and automatically restore it if a note or newly placed paper arrives in this zone later.
+    if (measured.placements.length === 0 && zone.slots.length > 0 && zone.slots.every(s => s.reusedExisting)) {
+      if (state.frames?.[zone.frameId]) delete state.frames[zone.frameId]
+      session.createdFrameIds = session.createdFrameIds.filter(id => id !== zone.frameId)
+      continue
+    }
+    if (!state.frames?.[zone.frameId]) {
+      if (!zone.frameSpec) continue
+      state.frames[zone.frameId] = { ...zone.frameSpec }
+      if (!session.createdFrameIds.includes(zone.frameId)) {
+        session.createdFrameIds.push(zone.frameId)
+      }
+    }
+    measuredZones.push(measured)
   }
 
   // Pack zones into balanced horizontal rows

@@ -82,8 +82,10 @@ async function setupWhiteboardMocks(page, { initialBoards = null, sseEvents = nu
     route.fulfill({ status: 404, body: '' }),
   )
 
-  await page.route('**/api/whiteboards/ai-auto-build/candidates', route =>
-    route.fulfill({
+  await page.route('**/api/whiteboards/ai-auto-build/candidates', route => {
+    const reqBody = route.request().postDataJSON() || {}
+    const seedId = reqBody.seed_doc_id || null
+    return route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
@@ -101,9 +103,34 @@ async function setupWhiteboardMocks(page, { initialBoards = null, sseEvents = nu
           },
         ],
         board_related_doc_ids: ['doc_1', 'doc_2', 'doc_3'],
+        seed_related: seedId ? {
+          seed_doc_id: seedId,
+          related_papers: [
+            {
+              doc_id: 'doc_2',
+              title: 'FlashAttention: IO-Aware Exact Attention',
+              score: 0.96,
+              relation_type: 'extends',
+              direction: 'to_seed',
+              source: 'cited_by',
+              label: '기준 논문 인용',
+              reason: '기준 논문을 인용 · 공유 개념: Self-Attention',
+            },
+            {
+              doc_id: 'doc_3',
+              title: 'Mamba: Linear-Time Sequence Modeling with Selective State Spaces',
+              score: 0.72,
+              relation_type: 'compares',
+              direction: 'undirected',
+              source: 'semantic_tfidf',
+              label: '선형 시퀀스 비교',
+              reason: '유사도 72% (attention, sequence)',
+            },
+          ].filter(item => item.doc_id !== seedId),
+        } : null,
       }),
-    }),
-  )
+    })
+  })
 
   const defaultEvents = sseEvents || [
     { type: 'stage', stage: 'collecting', paper_count: 3, signal_count: 2, message: '논문 3편을 수집했습니다.' },
@@ -155,10 +182,58 @@ async function setupWhiteboardMocks(page, { initialBoards = null, sseEvents = nu
   await page.route('**/api/whiteboards/ai-auto-build', async route => {
     const body = route.request().postDataJSON()
     autoBuildRequests.push(body)
+    let events = defaultEvents
+    if (body?.include_external_recommendations) {
+      const externalEvents = [
+        {
+          type: 'command',
+          command: {
+            op: 'create_zone',
+            zone_id: 'z_external_rec',
+            title: '추천 외부 논문 (미보유)',
+            color: 'amber',
+            description: '라이브러리에 아직 없지만 함께 읽으면 좋은 연관 논문',
+          },
+        },
+        {
+          type: 'command',
+          command: {
+            op: 'add_external_paper',
+            ext_id: 'ext_1',
+            zone_id: 'z_external_rec',
+            title: 'FlashAttention-2: Faster Attention with Better Parallelism',
+            url: 'https://arxiv.org/abs/2307.08691',
+            scholar_url: 'https://scholar.google.com/scholar?q=FlashAttention-2',
+            url_verified: true,
+            content: '> 🌐 **라이브러리 외 추천 논문** · 🔗 [arXiv 원문 보기](https://arxiv.org/abs/2307.08691) · [Google Scholar](https://scholar.google.com/scholar?q=FlashAttention-2)\n\n**Tri Dao · 2023**\n\n### 추천 이유\nFlashAttention의 GPU 점유율과 시퀀스 차원 병렬화를 대폭 개선한 직접 후속 논문입니다.',
+            tags: ['arXiv', 'external-rec'],
+          },
+        },
+        {
+          type: 'command',
+          command: {
+            op: 'connect_papers',
+            from_doc_id: 'doc_2',
+            to_doc_id: 'ext_1',
+            relation_type: 'extends',
+            label: '병렬화 개선',
+            explanation: '시퀀스 차원 워크 파티셔닝을 도입한 직접 후속 연구입니다.',
+          },
+        },
+      ]
+      events = [
+        ...defaultEvents.slice(0, -1),
+        ...externalEvents,
+        {
+          type: 'done',
+          summary: { zones: 3, papers: 3, external_papers: 1, notes: 3, connectors: 2, has_matrix: true, has_synthesis: true, used_fallback: false },
+        },
+      ]
+    }
     return route.fulfill({
       status: 200,
       contentType: 'text/event-stream; charset=utf-8',
-      body: buildSseBody(defaultEvents),
+      body: buildSseBody(events),
     })
   })
 
@@ -365,4 +440,128 @@ test('top bar AI button on non-empty board succeeds in "Create new whiteboard" m
   expect(boards.size).toBe(2)
   expect(getAutoBuildRequests().length).toBe(1)
   expect(getAutoBuildRequests()[0].scope).toBe('board')
+})
+
+test('group header AI button opens anchor-paper seed mode, previews related papers, and links them onto the board', async ({ page }) => {
+  const prePopulatedBoard = {
+    id: 'wb_seed_board',
+    title: '기준 논문 테스트 보드',
+    version: 1,
+    viewport: { x: 80, y: 60, zoom: 1 },
+    state: {
+      schemaVersion: 1,
+      gridStyle: 'dots',
+      groups: {
+        g_seed: { id: 'g_seed', docId: 'doc_1', title: 'Attention Is All You Need', totalPages: 15, layoutMode: 'stack', collapsed: true, x: 0, y: 0, color: 'blue' },
+      },
+      items: {
+        stk_seed: { id: 'stk_seed', type: 'stack', docId: 'doc_1', groupId: 'g_seed', pages: [1, 2, 3], activeIndex: 0, x: 0, y: 58, w: 340, h: 465, zIndex: 10 },
+      },
+      frames: {},
+      connectors: {},
+      strokes: [],
+      savedViews: [],
+    },
+    created_at: '2026-12-07T00:00:00Z',
+    updated_at: '2026-12-07T00:00:00Z',
+  }
+
+  const { getAutoBuildRequests } = await setupWhiteboardMocks(page, {
+    initialBoards: [prePopulatedBoard],
+  })
+  await gotoApp(page)
+  await page.locator('[data-page="whiteboard"]').click()
+
+  // Click the AI sparkles button directly on the anchor paper's group header
+  const aiExpandBtn = page.locator('.wb-group-header [data-group-action="ai-expand"]')
+  await expect(aiExpandBtn).toBeVisible()
+  await aiExpandBtn.click()
+
+  const modal = page.locator('.wb-ai-build-modal')
+  await expect(modal).toBeVisible()
+  await expect(modal.locator('[data-ab-scope="seed"]')).toHaveClass(/active/)
+  await expect(modal.locator('#wb-ab-seed-select')).toHaveValue('doc_1')
+  // Triggered from an on-board paper defaults to appending onto the current board
+  await expect(modal.locator('[data-ab-target="append"]')).toHaveClass(/active/)
+
+  // Related paper preview rows with connection reasons load automatically
+  await expect(modal.locator('.wb-ai-seed-row')).toHaveCount(2)
+  await expect(modal.locator('.wb-ai-seed-reason').first()).toContainText('기준 논문을 인용')
+
+  // Run AI expansion
+  await modal.locator('.wb-ab-run-btn').click()
+  await expect(modal).toHaveCount(0)
+
+  // Existing anchor paper reused (total 3 paper groups, NOT 4), connector links anchor -> related paper
+  await expect(page.locator('.wb-group-header')).toHaveCount(3)
+  await expect(page.locator('.wb-connector-label.has-description')).toHaveCount(1)
+
+  const reqs = getAutoBuildRequests()
+  expect(reqs.length).toBe(1)
+  expect(reqs[0].scope).toBe('seed')
+  expect(reqs[0].seed_doc_id).toBe('doc_1')
+  expect(reqs[0].doc_ids).toEqual(['doc_1', 'doc_2', 'doc_3'])
+})
+
+test('opt-in external paper recommendations render arXiv Markdown cards with clickable links and dashed connectors', async ({ page }) => {
+  const { getAutoBuildRequests } = await setupWhiteboardMocks(page)
+  await gotoApp(page)
+
+  await page.locator('[data-page="whiteboard"]').click()
+  await page.locator('.wb-empty-ai-build-btn').click()
+
+  const modal = page.locator('.wb-ai-build-modal')
+  await expect(modal).toBeVisible()
+
+  // External recommendation option is opt-in (unchecked by default)
+  const extCheckbox = modal.locator('#wb-ab-opt-external')
+  await expect(extCheckbox).toBeVisible()
+  await expect(extCheckbox).not.toBeChecked()
+  await extCheckbox.check()
+  await expect(extCheckbox).toBeChecked()
+
+  await modal.locator('.wb-ab-run-btn').click()
+  await expect(modal).toHaveCount(0)
+
+  // Verify request flag forwarded cleanly
+  const reqs = getAutoBuildRequests()
+  expect(reqs.length).toBe(1)
+  expect(reqs[0].include_external_recommendations).toBe(true)
+
+  // External Markdown card renders with arXiv badge, open-external action button, and safe target="_blank" link
+  const extCard = page.locator('.wb-item-markdown.is-external-rec')
+  await expect(extCard).toHaveCount(1)
+  await expect(extCard.locator('.wb-md-ext-badge.is-verified')).toHaveText('arXiv')
+  await expect(extCard.locator('[data-md-action="open-external"]')).toBeVisible()
+
+  const arxivLink = extCard.locator('.wb-md-card-rendered a[href="https://arxiv.org/abs/2307.08691"]')
+  await expect(arxivLink).toBeVisible()
+  await expect(arxivLink).toHaveAttribute('target', '_blank')
+  await expect(arxivLink).toHaveAttribute('rel', /noopener/)
+
+  // Dashed connector links library paper to external recommendation card
+  await expect(page.locator('path.wb-connector-path[stroke-dasharray="7 5"]')).toHaveCount(1)
+
+  // Audit zero frame / header collisions with the extra external recommendation zone included
+  const audit = await page.evaluate(() => {
+    const overlap = (a, b) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1
+    const frames = [...document.querySelectorAll('.wb-frame')].map(el => el.getBoundingClientRect())
+    const headers = [...document.querySelectorAll('.wb-group-header')].map(el => el.getBoundingClientRect())
+    let frameCollisions = 0
+    for (let i = 0; i < frames.length; i++) {
+      for (let j = i + 1; j < frames.length; j++) {
+        if (overlap(frames[i], frames[j])) frameCollisions += 1
+      }
+    }
+    let headerCollisions = 0
+    for (let i = 0; i < headers.length; i++) {
+      for (let j = i + 1; j < headers.length; j++) {
+        if (overlap(headers[i], headers[j])) headerCollisions += 1
+      }
+    }
+    return { frameCollisions, headerCollisions, frames: frames.length }
+  })
+  expect(audit.frames).toBe(3)
+  expect(audit.frameCollisions).toBe(0)
+  expect(audit.headerCollisions).toBe(0)
 })

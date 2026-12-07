@@ -751,6 +751,8 @@ function mountWhiteboardPage(root, initialHost) {
         canvas.clearSelection()
         canvas.renderAll()
         handleMutate({ recordHistory: true })
+      } else if (action === 'ai-expand') {
+        openAutoBuildFlow({ scope: 'seed', seedDocId: group.docId, targetMode: 'append' })
       } else if (action === 'figures') {
         void openFigurePickerModal(group)
       } else if (action === 'memos') {
@@ -1263,12 +1265,22 @@ function mountWhiteboardPage(root, initialHost) {
     }
     aiBuildBtn.disabled = true
     const countsHtml = summary
-      ? `<span class="wb-ai-hud-counts">${escapeHtml(t('whiteboard:autoBuild.hudCounts', {
-          zones: summary.zones || 0,
-          papers: summary.papers || 0,
-          notes: summary.notes || 0,
-          connectors: summary.connectors || 0,
-        }))}</span>`
+      ? `<span class="wb-ai-hud-counts">${escapeHtml(
+          (summary.externalPapers || 0) > 0
+            ? t('whiteboard:autoBuild.hudCountsWithExt', {
+                zones: summary.zones || 0,
+                papers: summary.papers || 0,
+                external: summary.externalPapers || 0,
+                notes: summary.notes || 0,
+                connectors: summary.connectors || 0,
+              })
+            : t('whiteboard:autoBuild.hudCounts', {
+                zones: summary.zones || 0,
+                papers: summary.papers || 0,
+                notes: summary.notes || 0,
+                connectors: summary.connectors || 0,
+              }),
+        )}</span>`
       : ''
     aiBuildHudEl.innerHTML = `
       <span class="wb-ai-hud-spinner" aria-hidden="true">${icon('sparkles', 14)}</span>
@@ -1284,7 +1296,7 @@ function mountWhiteboardPage(root, initialHost) {
     aiBuildHudEl.classList.remove('hidden')
   }
 
-  function openAutoBuildFlow() {
+  function openAutoBuildFlow({ scope = null, seedDocId = null, targetMode = null } = {}) {
     if (isAutoBuilding || activeAutoBuildAbort) {
       toast(t('whiteboard:autoBuild.alreadyRunning'), 'info')
       return
@@ -1298,6 +1310,9 @@ function mountWhiteboardPage(root, initialHost) {
       folders,
       boardDocIds,
       isBoardEmpty: isCurrentBoardEmpty(),
+      initialScope: scope,
+      initialSeedDocId: seedDocId,
+      initialTargetMode: targetMode,
       fetchCandidates: payload => fetchAutoBuildCandidatesAPI({ ...payload, language: locale }),
       onStartBuild: config => void runAiAutoBuild(config),
     })
@@ -1394,6 +1409,7 @@ function mountWhiteboardPage(root, initialHost) {
             scope: config.scope || 'auto',
             doc_ids: config.docIds || [],
             folder_id: config.folderId || null,
+            seed_doc_id: config.seedDocId || null,
             existing_doc_ids: config.existingDocIds || [],
             expand_board_related: config.expandBoardRelated !== false,
             max_papers: config.maxPapers || 8,
@@ -1401,6 +1417,7 @@ function mountWhiteboardPage(root, initialHost) {
             include_relations: config.includeRelations !== false,
             include_matrix: config.includeMatrix !== false,
             include_synthesis: config.includeSynthesis !== false,
+            include_external_recommendations: Boolean(config.includeExternalRecommendations),
             language: locale,
           },
           {
@@ -1450,6 +1467,17 @@ function mountWhiteboardPage(root, initialHost) {
         handleMutate({ recordHistory: true })
         if (wasAborted) {
           toast(t('whiteboard:autoBuild.stoppedToast'), 'info')
+        } else if ((summary.externalPapers || 0) > 0) {
+          toast(
+            t('whiteboard:autoBuild.completedToastWithExt', {
+              zones: summary.zones,
+              papers: summary.papers,
+              external: summary.externalPapers,
+              notes: summary.notes,
+              connectors: summary.connectors,
+            }),
+            'success',
+          )
         } else {
           toast(
             t('whiteboard:autoBuild.completedToast', {
@@ -1604,6 +1632,9 @@ function mountWhiteboardPage(root, initialHost) {
         addItem('quicklook', 'eye', t('whiteboard:quicklook.open'), 'O')
         if (item.type === 'page' || item.type === 'stack') {
           addItem('crop', 'crop', t('whiteboard:tools.crop'), 'S')
+          if (item.docId) {
+            addItem('item-ai-expand', 'sparkles', t('whiteboard:group.findRelatedAi'))
+          }
         }
         addSep()
       }
@@ -1621,6 +1652,8 @@ function mountWhiteboardPage(root, initialHost) {
     } else if (kind === 'group') {
       const grp = boardState.groups[id]
       if (!grp) return
+      addItem('group-ai-expand', 'sparkles', t('whiteboard:group.findRelatedAi'))
+      addSep()
       addItem('group-filter', 'filter', t('whiteboard:group.filterPages'))
       addItem('group-collapse', grp.collapsed ? 'maximize2' : 'minimize2', grp.collapsed ? t('whiteboard:group.expandCover') : t('whiteboard:group.collapseCover'))
       addItem('group-open', 'externalLink', t('whiteboard:group.openViewer'))
@@ -1690,6 +1723,16 @@ function mountWhiteboardPage(root, initialHost) {
         } else if (act === 'crop') {
           setTool('crop')
           toast(t('whiteboard:snippet.dragHint'), 'info')
+        } else if (act === 'item-ai-expand') {
+          const it = boardState.items[id]
+          if (it?.docId) {
+            openAutoBuildFlow({ scope: 'seed', seedDocId: it.docId, targetMode: 'append' })
+          }
+        } else if (act === 'group-ai-expand') {
+          const grp = boardState.groups[id]
+          if (grp?.docId) {
+            openAutoBuildFlow({ scope: 'seed', seedDocId: grp.docId, targetMode: 'append' })
+          }
         } else if (act === 'group-filter') {
           const grp = boardState.groups[id]
           if (grp) {
@@ -1904,6 +1947,7 @@ function mountWhiteboardPage(root, initialHost) {
         <button type="button" class="wb-sel-btn" data-front-sel="1" title="${escapeHtml(t('whiteboard:ctx.bringFront'))}">${icon('bringToFront', 13)}</button>
         <button type="button" class="wb-sel-btn" data-back-sel="1" title="${escapeHtml(t('whiteboard:ctx.sendBack'))}">${icon('sendToBack', 13)}</button>
         <div class="wb-subbar-divider"></div>
+        ${(item.type === 'page' || item.type === 'stack') && item.docId ? `<button type="button" class="wb-sel-btn wb-sel-accent" data-ai-expand="1">${icon('gitBranch', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.expandFromPaper'))}</span></button>` : ''}
         <button type="button" class="wb-sel-btn" data-ai-synth="1">${icon('sparkles', 13)}<span>${escapeHtml(t('whiteboard:ai.synthesize'))}</span></button>
         <div class="wb-subbar-divider"></div>
         <button type="button" class="wb-sel-btn danger" data-idelete="1" title="${escapeHtml(t('whiteboard:common.delete'))}" aria-label="${escapeHtml(t('whiteboard:common.delete'))}">${icon('trash2', 13)}</button>
@@ -1938,6 +1982,9 @@ function mountWhiteboardPage(root, initialHost) {
       selectionBar.querySelector('[data-lock-sel]')?.addEventListener('click', () => toggleLockSelected())
       selectionBar.querySelector('[data-front-sel]')?.addEventListener('click', () => reorderSelected('front'))
       selectionBar.querySelector('[data-back-sel]')?.addEventListener('click', () => reorderSelected('back'))
+      selectionBar.querySelector('[data-ai-expand]')?.addEventListener('click', () => {
+        if (item.docId) openAutoBuildFlow({ scope: 'seed', seedDocId: item.docId, targetMode: 'append' })
+      })
       selectionBar.querySelector('[data-ai-synth]')?.addEventListener('click', () => openAiSynthesizeModal(selectedItems))
       selectionBar.querySelector('[data-idelete]')?.addEventListener('click', () => deleteSelected())
       selectionBar.classList.remove('hidden')

@@ -8343,6 +8343,9 @@
   "whiteboard:autoBuild.completedToast": {
     "description": "Research Whiteboard UI string (autoBuild.completedToast): AI whiteboard ready: {{zones}} zone(s) · {{papers}} paper(s) · {{notes}} note(s) · {{connectors}} link(s)"
   },
+  "whiteboard:autoBuild.completedToastWithExt": {
+    "description": "Research Whiteboard UI string (autoBuild.completedToastWithExt): AI whiteboard ready: {{zones}} zone(s) · {{papers}} paper(s) · {{external}} external rec(s) · {{notes}} note(s) · {{connectors}} link(s)"
+  },
   "whiteboard:autoBuild.emptyCta": {
     "description": "Research Whiteboard UI string (autoBuild.emptyCta): Create with AI"
   },
@@ -8355,6 +8358,12 @@
   "whiteboard:autoBuild.expandBoardRelatedFound": {
     "description": "Research Whiteboard UI string (autoBuild.expandBoardRelatedFound): Also enrich with {{count}} related paper(s) from Library (up to {{max}})"
   },
+  "whiteboard:autoBuild.expandFromPaper": {
+    "description": "Research Whiteboard UI string (autoBuild.expandFromPaper): Find Related"
+  },
+  "whiteboard:autoBuild.externalBadge": {
+    "description": "Research Whiteboard UI string (autoBuild.externalBadge): External"
+  },
   "whiteboard:autoBuild.failed": {
     "description": "Research Whiteboard UI string (autoBuild.failed): Failed to auto-build whiteboard with AI."
   },
@@ -8363,6 +8372,9 @@
   },
   "whiteboard:autoBuild.hudCounts": {
     "description": "Research Whiteboard UI string (autoBuild.hudCounts): {{zones}} zones · {{papers}} papers · {{notes}} notes · {{connectors}} links"
+  },
+  "whiteboard:autoBuild.hudCountsWithExt": {
+    "description": "Research Whiteboard UI string (autoBuild.hudCountsWithExt): {{zones}} zones · {{papers}} papers · {{external}} external · {{notes}} notes · {{connectors}} links"
   },
   "whiteboard:autoBuild.layoutCoverStack": {
     "description": "Research Whiteboard UI string (autoBuild.layoutCoverStack): Cover stack (Recommended)"
@@ -8390,6 +8402,12 @@
   },
   "whiteboard:autoBuild.noPapers": {
     "description": "Research Whiteboard UI string (autoBuild.noPapers): No research papers saved yet. Upload PDFs in Library first."
+  },
+  "whiteboard:autoBuild.openExternalLink": {
+    "description": "Research Whiteboard UI string (autoBuild.openExternalLink): Open external paper link (new tab)"
+  },
+  "whiteboard:autoBuild.optExternalRecs": {
+    "description": "Research Whiteboard UI string (autoBuild.optExternalRecs): Also recommend external papers outside Library (arXiv links & Markdown notes)"
   },
   "whiteboard:autoBuild.optMatrixSynth": {
     "description": "Research Whiteboard UI string (autoBuild.optMatrixSynth): Add comparison matrix & synthesis note"
@@ -8432,6 +8450,24 @@
   },
   "whiteboard:autoBuild.scopeManual": {
     "description": "Research Whiteboard UI string (autoBuild.scopeManual): Pick Papers"
+  },
+  "whiteboard:autoBuild.scopeSeed": {
+    "description": "Research Whiteboard UI string (autoBuild.scopeSeed): By Anchor Paper"
+  },
+  "whiteboard:autoBuild.seedAnchorLabel": {
+    "description": "Research Whiteboard UI string (autoBuild.seedAnchorLabel): Select anchor paper"
+  },
+  "whiteboard:autoBuild.seedLoading": {
+    "description": "Research Whiteboard UI string (autoBuild.seedLoading): Finding papers related to this anchor paper..."
+  },
+  "whiteboard:autoBuild.seedNoRelated": {
+    "description": "Research Whiteboard UI string (autoBuild.seedNoRelated): No other closely related PDF papers were found in your Library yet. You can still generate notes for the anchor paper or upload related papers."
+  },
+  "whiteboard:autoBuild.seedRelatedHeader": {
+    "description": "Research Whiteboard UI string (autoBuild.seedRelatedHeader): Found {{count}} related paper(s) (checked papers will connect to the anchor)"
+  },
+  "whiteboard:autoBuild.seedSelectedCount": {
+    "description": "Research Whiteboard UI string (autoBuild.seedSelectedCount): Linking {{count}} / {{max}}"
   },
   "whiteboard:autoBuild.stageStarting": {
     "description": "Research Whiteboard UI string (autoBuild.stageStarting): Preparing AI whiteboard plan..."
@@ -8825,6 +8861,9 @@
   },
   "whiteboard:group.filterPages": {
     "description": "Research Whiteboard UI string (group.filterPages): Filter visible pages"
+  },
+  "whiteboard:group.findRelatedAi": {
+    "description": "Research Whiteboard UI string (group.findRelatedAi): Find & link related papers from this paper (AI)"
   },
   "whiteboard:group.importFigures": {
     "description": "Research Whiteboard UI string (group.importFigures): Import Figures / Tables"
