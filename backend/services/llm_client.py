@@ -9,7 +9,7 @@ import logging
 import re
 import threading
 import weakref
-from typing import AsyncGenerator
+from typing import Any, AsyncGenerator, Optional
 from services.atomic_io import atomic_write_text
 from services.generation_errors import GenerationError
 from config import (
@@ -366,60 +366,19 @@ async def _stream_translation(
             yield token
         return
 
-    payload = {
-        "model": model,
-        "messages": messages,
-        "stream": True,
-        "think": False,  # thinking 모드 비활성화 (속도 향상)
-        "options": {
-            "temperature": 0.3,
-            "top_p": 0.9,
-            "num_ctx": 8192,
-            "num_predict": 4096,
-        },
-    }
+    payload = _build_ollama_payload(
+        messages,
+        model,
+        temperature=0.3,
+        num_ctx=8192,
+        num_predict=4096,
+    )
 
-    try:
-        async with connection_client(timeout=360.0) as client:
-            async with client.stream(
-                "POST",
-                f"{get_ollama_host()}/api/chat",
-                json=constrain_payload(payload),
-            ) as response:
-                if response.status_code != 200:
-                    body = await response.aread()
-                    raise RuntimeError(
-                        f"Ollama API 오류 (HTTP {response.status_code}): {body.decode()[:200]}"
-                    )
-
-                async for line in response.aiter_lines():
-                    if not line.strip():
-                        continue
-                    try:
-                        data = json.loads(line)
-
-                        # 에러 응답 처리
-                        if data.get("error"):
-                            raise RuntimeError(f"Ollama 오류: {data['error']}")
-
-                        # 번역 결과 추출
-                        message = data.get("message", {})
-                        token = message.get("content", "")
-                        if token:
-                            yield token
-
-                        if data.get("done", False):
-                            break
-
-                    except json.JSONDecodeError:
-                        continue
-
-    except httpx.ConnectError:
-        raise RuntimeError(f"Ollama 서버에 연결할 수 없습니다. ({get_ollama_host()})")
-    except httpx.TimeoutException:
-        raise RuntimeError("번역 시간이 초과되었습니다. 텍스트가 너무 길 수 있습니다.")
-    except httpx.HTTPStatusError as e:
-        raise RuntimeError(f"Ollama HTTP 오류: {e.response.status_code}")
+    async for token in _stream_ollama_chat(
+        payload,
+        timeout_msg="번역 시간이 초과되었습니다. 텍스트가 너무 길 수 있습니다.",
+    ):
+        yield token
 
 
 class _ProviderResponseError(RuntimeError):
@@ -446,8 +405,300 @@ def _raise_provider_transport_error(provider: str, exc: Exception) -> None:
     raise exc
 
 
+_VALID_EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max", "ultra"})
+
+_CLAUDE_ADAPTIVE_MODELS = (
+    "claude-fable-5",
+    "claude-opus-5",
+    "claude-sonnet-5",
+    "claude-haiku-5",
+    "claude-opus-4-8",
+    "claude-opus-4-7",
+)
+
+_CLAUDE_EXTENDED_THINKING_MODELS = (
+    "claude-opus-4-6",
+    "claude-sonnet-4-6",
+    "claude-haiku-4-5",
+    "claude-opus-4-5",
+    "claude-sonnet-4-5",
+    "claude-3-7",
+)
+
+_CLAUDE_EXTENDED_BUDGETS = {
+    "low": 2048,
+    "medium": 6144,
+    "high": 12288,
+    "xhigh": 12288,
+    "max": 12288,
+    "ultra": 12288,
+}
+
+_OLLAMA_REASONING_PREFIXES = (
+    "deepseek-r1",
+    "deepseek-reasoner",
+    "qwen3",
+    "phi4-reasoning",
+    "qwq",
+    "gemma4",
+    "gpt-oss",
+)
+
+_ANTIGRAVITY_EMBEDDED_EFFORT_RE = re.compile(
+    r"(?:-(?:low|medium|high|xhigh|max|ultra)|\((?:low|medium|high|xhigh|max|ultra)\))\s*$",
+    re.IGNORECASE,
+)
+
+
+def normalize_effort(effort: Optional[str]) -> Optional[str]:
+    """Normalize reasoning effort strings; return None when empty or unsupported."""
+    if not isinstance(effort, str):
+        return None
+    cleaned = effort.strip().lower()
+    return cleaned if cleaned in _VALID_EFFORTS else None
+
+
+def _build_openai_payload(
+    messages: list,
+    model: str,
+    temperature: float = 0.5,
+    effort_override: Optional[str] = None,
+) -> dict:
+    """Build OpenAI Chat Completions payload with model-appropriate reasoning effort."""
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "stream": True,
+        "temperature": temperature,
+    }
+    model_lower = (model or "").strip().lower()
+    is_gpt6 = model_lower.startswith(("gpt-6-", "gpt-6.")) or model_lower == "gpt-6"
+    is_gpt5_or_o = model_lower.startswith(("gpt-5", "o1", "o3", "o4"))
+
+    # GPT-6 reasoning models reject sampling parameters at their default effort.
+    # https://developers.openai.com/api/docs/guides/latest-model
+    if is_gpt6:
+        payload.pop("temperature", None)
+
+    effort = normalize_effort(effort_override)
+    if effort and (is_gpt6 or is_gpt5_or_o):
+        if is_gpt6:
+            mapped = "xhigh" if effort in ("xhigh", "max", "ultra") else effort
+        else:
+            mapped = "high" if effort in ("high", "xhigh", "max", "ultra") else effort
+        payload["reasoning_effort"] = mapped
+        payload.pop("temperature", None)
+
+    return payload
+
+
+def _build_claude_payload(
+    messages: list,
+    model: str,
+    temperature: float = 0.5,
+    effort_override: Optional[str] = None,
+) -> dict:
+    """Build Anthropic Messages payload with adaptive or budget-based thinking."""
+    claude_messages = []
+    system_prompt = ""
+    for msg in messages:
+        if msg["role"] == "system":
+            system_prompt = msg["content"]
+        else:
+            claude_messages.append({
+                "role": msg["role"],
+                "content": msg["content"],
+            })
+
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": claude_messages,
+        "stream": True,
+        "max_tokens": 8192,
+        "temperature": temperature,
+    }
+    model_lower = (model or "").strip().lower()
+    is_adaptive = model_lower.startswith(_CLAUDE_ADAPTIVE_MODELS)
+
+    # Claude Opus 4.7+ and Claude 5 models use adaptive thinking and reject sampling parameters.
+    # https://platform.claude.com/docs/en/models/opus-5-5/migration-guide
+    if is_adaptive:
+        payload.pop("temperature", None)
+
+    effort = normalize_effort(effort_override)
+    if effort:
+        if is_adaptive:
+            mapped = "max" if effort == "ultra" else effort
+            payload["thinking"] = {"type": "adaptive"}
+            payload["output_config"] = {"effort": mapped}
+            payload["max_tokens"] = max(payload["max_tokens"], 16384)
+            payload.pop("temperature", None)
+        elif model_lower.startswith(_CLAUDE_EXTENDED_THINKING_MODELS):
+            budget = _CLAUDE_EXTENDED_BUDGETS[effort]
+            payload["thinking"] = {"type": "enabled", "budget_tokens": budget}
+            payload["max_tokens"] = max(payload["max_tokens"], budget + 4096)
+            payload.pop("temperature", None)
+
+    if system_prompt:
+        payload["system"] = system_prompt
+    return payload
+
+
+def _build_gemini_payload(
+    messages: list,
+    model: str,
+    temperature: float = 0.5,
+    image_b64: Optional[str] = None,
+    effort_override: Optional[str] = None,
+) -> dict:
+    """Build Gemini generateContent payload with thinkingConfig when requested."""
+    gemini_contents = []
+    system_instruction = None
+
+    for msg in messages:
+        role = msg["role"]
+        if role == "system":
+            system_instruction = {"parts": [{"text": msg["content"]}]}
+        else:
+            gemini_role = "model" if role == "assistant" else "user"
+            gemini_contents.append({
+                "role": gemini_role,
+                "parts": [{"text": msg["content"]}],
+            })
+
+    # 번역 시 수식(LaTeX) 재현 정확도를 높이기 위해 페이지 원본 이미지를 함께
+    # 보내는 경우, 마지막 user 메시지의 parts에 inline_data로 첨부한다.
+    if image_b64 and gemini_contents:
+        gemini_contents[-1]["parts"].append({
+            "inline_data": {"mime_type": "image/png", "data": image_b64}
+        })
+
+    generation_config: dict[str, Any] = {
+        "temperature": temperature,
+        "maxOutputTokens": 8192,   # 번역 절단 방지: Gemini 기본값(~2048)이 너무 작음
+    }
+    effort = normalize_effort(effort_override)
+    if effort:
+        model_lower = (model or "").strip().lower()
+        if model_lower.startswith(("gemini-3", "gemini-4")):
+            level = "LOW" if effort == "low" else ("MEDIUM" if effort == "medium" else "HIGH")
+            generation_config["thinkingConfig"] = {"thinkingLevel": level}
+            generation_config["maxOutputTokens"] = max(generation_config["maxOutputTokens"], 16384)
+        elif model_lower.startswith("gemini-2.5"):
+            budget = {"low": 1024, "medium": 4096}.get(effort, 8192)
+            generation_config["thinkingConfig"] = {"thinkingBudget": budget}
+            generation_config["maxOutputTokens"] = max(generation_config["maxOutputTokens"], 16384)
+
+    payload: dict[str, Any] = {
+        "contents": gemini_contents,
+        "generationConfig": generation_config,
+    }
+    if system_instruction:
+        payload["systemInstruction"] = system_instruction
+    return payload
+
+
+def _ollama_think_flag(model: str, effort_override: Optional[str] = None) -> bool:
+    """Return True only when a reasoning-capable Ollama model is asked for medium+ effort."""
+    effort = normalize_effort(effort_override)
+    if not effort or effort == "low":
+        return False
+    base = (model or "").strip().lower().rsplit("/", 1)[-1]
+    return base.startswith(_OLLAMA_REASONING_PREFIXES) or "reasoning" in base
+
+
+def _build_ollama_payload(
+    messages: list,
+    model: str,
+    temperature: float = 0.5,
+    *,
+    num_ctx: int = 16384,
+    num_predict: int = 4096,
+    effort_override: Optional[str] = None,
+) -> dict:
+    """Build Ollama /api/chat payload with reasoning toggle gated by model capability."""
+    think = _ollama_think_flag(model, effort_override)
+    return {
+        "model": model,
+        "messages": messages,
+        "stream": True,
+        "think": think,
+        "options": {
+            "temperature": temperature,
+            "top_p": 0.9,
+            "num_ctx": num_ctx,
+            "num_predict": max(num_predict, 8192) if think else num_predict,
+        },
+    }
+
+
+async def _stream_ollama_chat(
+    payload: dict,
+    *,
+    timeout_msg: str = "답변 생성 시간이 초과되었습니다.",
+) -> AsyncGenerator[str, None]:
+    """Stream tokens from Ollama /api/chat with standardized error handling."""
+    try:
+        async with connection_client(timeout=360.0) as client:
+            async with client.stream(
+                "POST",
+                f"{get_ollama_host()}/api/chat",
+                json=constrain_payload(payload),
+            ) as response:
+                if response.status_code != 200:
+                    body = await response.aread()
+                    raise RuntimeError(
+                        f"Ollama API 오류 (HTTP {response.status_code}): {body.decode()[:200]}"
+                    )
+
+                async for line in response.aiter_lines():
+                    if not line.strip():
+                        continue
+                    try:
+                        data = json.loads(line)
+
+                        if data.get("error"):
+                            raise RuntimeError(f"Ollama 오류: {data['error']}")
+
+                        message = data.get("message", {})
+                        token = message.get("content", "")
+                        if token:
+                            yield token
+
+                        if data.get("done", False):
+                            break
+
+                    except json.JSONDecodeError:
+                        continue
+
+    except httpx.ConnectError:
+        raise RuntimeError(f"Ollama 서버에 연결할 수 없습니다. ({get_ollama_host()})")
+    except httpx.TimeoutException:
+        raise RuntimeError(timeout_msg)
+    except httpx.HTTPStatusError as e:
+        raise RuntimeError(f"Ollama HTTP 오류: {e.response.status_code}")
+
+
+def _antigravity_supports_effort(model: Optional[str]) -> bool:
+    """Return False when an Antigravity model variant already embeds effort or rejects --effort."""
+    if not model or not model.strip():
+        return True
+    stripped = model.strip()
+    lowered = stripped.lower()
+    if lowered == "custom":
+        return True
+    if lowered.startswith(("gemini-pro-orchestrator", "orchestrator")):
+        return False
+    return not bool(_ANTIGRAVITY_EMBEDDED_EFFORT_RE.search(stripped))
+
+
 @lab_scoped
-async def stream_openai(messages: list, model: str, temperature: float = 0.5) -> AsyncGenerator[str, None]:
+async def stream_openai(
+    messages: list,
+    model: str,
+    temperature: float = 0.5,
+    effort_override: Optional[str] = None,
+) -> AsyncGenerator[str, None]:
     from services import lab
     from services.lab_context import identity
     selected = lab.selection()
@@ -463,12 +714,12 @@ async def stream_openai(messages: list, model: str, temperature: float = 0.5) ->
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json"
     }
-    payload = {
-        "model": model,
-        "messages": messages,
-        "stream": True,
-        "temperature": temperature
-    }
+    payload = _build_openai_payload(
+        messages,
+        model,
+        temperature,
+        effort_override=None if local_vllm else effort_override,
+    )
     
     if local_vllm:
         from services.lab_inference import require_cache_salt
@@ -486,11 +737,6 @@ async def stream_openai(messages: list, model: str, temperature: float = 0.5) ->
             payload['cache_salt'] = secrets.token_hex(32)
         else:
             payload['cache_salt'] = lab.cache_salt(identity.get(), *document_scope)
-
-    # GPT-6 reasoning models reject sampling parameters at their default effort.
-    # https://developers.openai.com/api/docs/guides/latest-model
-    if model.startswith(("gpt-6-", "gpt-6.")):
-        payload.pop("temperature")
 
     try:
         async with connection_client(timeout=360.0) as client:
@@ -524,7 +770,13 @@ async def stream_openai(messages: list, model: str, temperature: float = 0.5) ->
         _raise_provider_transport_error("OpenAI", exc)
 
 
-async def stream_gemini(messages: list, model: str, temperature: float = 0.5, image_b64: str = None) -> AsyncGenerator[str, None]:
+async def stream_gemini(
+    messages: list,
+    model: str,
+    temperature: float = 0.5,
+    image_b64: str = None,
+    effort_override: Optional[str] = None,
+) -> AsyncGenerator[str, None]:
     api_key = get_gemini_api_key()
     if not api_key:
         raise RuntimeError("Gemini API Key가 설정되지 않았습니다. 설정에서 입력해 주세요.")
@@ -534,36 +786,13 @@ async def stream_gemini(messages: list, model: str, temperature: float = 0.5, im
         "x-goog-api-key": api_key,
     }
 
-    gemini_contents = []
-    system_instruction = None
-
-    for msg in messages:
-        role = msg["role"]
-        if role == "system":
-            system_instruction = {"parts": [{"text": msg["content"]}]}
-        else:
-            gemini_role = "model" if role == "assistant" else "user"
-            gemini_contents.append({
-                "role": gemini_role,
-                "parts": [{"text": msg["content"]}]
-            })
-
-    # 번역 시 수식(LaTeX) 재현 정확도를 높이기 위해 페이지 원본 이미지를 함께
-    # 보내는 경우, 마지막 user 메시지의 parts에 inline_data로 첨부한다.
-    if image_b64 and gemini_contents:
-        gemini_contents[-1]["parts"].append({
-            "inline_data": {"mime_type": "image/png", "data": image_b64}
-        })
-
-    payload = {
-        "contents": gemini_contents,
-        "generationConfig": {
-            "temperature": temperature,
-            "maxOutputTokens": 8192,   # 번역 절단 방지: Gemini 기본값(~2048)이 너무 작음
-        }
-    }
-    if system_instruction:
-        payload["systemInstruction"] = system_instruction
+    payload = _build_gemini_payload(
+        messages,
+        model,
+        temperature,
+        image_b64=image_b64,
+        effort_override=effort_override,
+    )
         
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent"
     
@@ -627,8 +856,10 @@ async def stream_gemini(messages: list, model: str, temperature: float = 0.5, im
                             if candidates:
                                 content = candidates[0].get("content", {})
                                 parts = content.get("parts", [])
-                                if parts:
-                                    token = parts[0].get("text", "")
+                                for part in parts:
+                                    if not isinstance(part, dict) or part.get("thought"):
+                                        continue
+                                    token = part.get("text", "")
                                     if token:
                                         yield token
                         except json.JSONDecodeError:
@@ -642,7 +873,12 @@ async def stream_gemini(messages: list, model: str, temperature: float = 0.5, im
         raise RuntimeError("Gemini 요청 처리 중 오류가 발생했습니다.")
 
 
-async def stream_claude(messages: list, model: str, temperature: float = 0.5) -> AsyncGenerator[str, None]:
+async def stream_claude(
+    messages: list,
+    model: str,
+    temperature: float = 0.5,
+    effort_override: Optional[str] = None,
+) -> AsyncGenerator[str, None]:
     api_key = get_claude_api_key()
     if not api_key:
         raise RuntimeError("Claude API Key가 설정되지 않았습니다. 설정에서 입력해 주세요.")
@@ -653,41 +889,12 @@ async def stream_claude(messages: list, model: str, temperature: float = 0.5) ->
         "content-type": "application/json"
     }
     
-    claude_messages = []
-    system_prompt = ""
-    for msg in messages:
-        if msg["role"] == "system":
-            system_prompt = msg["content"]
-        else:
-            claude_messages.append({
-                "role": msg["role"],
-                "content": msg["content"]
-            })
-            
-    payload = {
-        "model": model,
-        "messages": claude_messages,
-        "stream": True,
-        "max_tokens": 8192,
-        "temperature": temperature
-    }
-    # Claude Opus 4.7+ and Claude 5 models use adaptive thinking and reject sampling parameters.
-    # https://platform.claude.com/docs/en/models/opus-5-5/migration-guide
-    if model in {
-        "claude-fable-5-2",
-        "claude-fable-5-1",
-        "claude-fable-5",
-        "claude-opus-5-5",
-        "claude-opus-5",
-        "claude-sonnet-5-5",
-        "claude-sonnet-5",
-        "claude-haiku-5-5",
-        "claude-opus-4-8",
-        "claude-opus-4-7",
-    }:
-        payload.pop("temperature")
-    if system_prompt:
-        payload["system"] = system_prompt
+    payload = _build_claude_payload(
+        messages,
+        model,
+        temperature,
+        effort_override=effort_override,
+    )
         
     try:
         async with connection_client(timeout=360.0) as client:
@@ -905,60 +1112,19 @@ async def stream_chat(
         # 전제로 한다.
         ollama_messages = messages[:-1] + [{**messages[-1], "images": [page_image_b64]}]
 
-    payload = {
-        "model": model,
-        "messages": ollama_messages,
-        "stream": True,
-        "think": False,  # thinking 모드 비활성화 (속도 향상)
-        "options": {
-            "temperature": 0.5,
-            "top_p": 0.9,
-            "num_ctx": 16384,  # 논문 컨텍스트가 들어가므로 16k 컨텍스트 윈도우 사용
-            "num_predict": 4096,
-        },
-    }
+    payload = _build_ollama_payload(
+        ollama_messages,
+        model,
+        temperature=0.5,
+        num_ctx=16384,  # 논문 컨텍스트가 들어가므로 16k 컨텍스트 윈도우 사용
+        num_predict=4096,
+    )
 
-    try:
-        async with connection_client(timeout=360.0) as client:
-            async with client.stream(
-                "POST",
-                f"{get_ollama_host()}/api/chat",
-                json=constrain_payload(payload),
-            ) as response:
-                if response.status_code != 200:
-                    body = await response.aread()
-                    raise RuntimeError(
-                        f"Ollama API 오류 (HTTP {response.status_code}): {body.decode()[:200]}"
-                    )
-
-                async for line in response.aiter_lines():
-                    if not line.strip():
-                        continue
-                    try:
-                        data = json.loads(line)
-
-                        # 에러 응답 처리
-                        if data.get("error"):
-                            raise RuntimeError(f"Ollama 오류: {data['error']}")
-
-                        # 결과 토큰 추출
-                        message = data.get("message", {})
-                        token = message.get("content", "")
-                        if token:
-                            yield token
-
-                        if data.get("done", False):
-                            break
-
-                    except json.JSONDecodeError:
-                        continue
-
-    except httpx.ConnectError:
-        raise RuntimeError(f"Ollama 서버에 연결할 수 없습니다. ({get_ollama_host()})")
-    except httpx.TimeoutException:
-        raise RuntimeError("답변 생성 시간이 초과되었습니다.")
-    except httpx.HTTPStatusError as e:
-        raise RuntimeError(f"Ollama HTTP 오류: {e.response.status_code}")
+    async for token in _stream_ollama_chat(
+        payload,
+        timeout_msg="답변 생성 시간이 초과되었습니다.",
+    ):
+        yield token
 
 
 
@@ -1522,12 +1688,19 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
     # 같은 --session-id로 두 번 세션을 생성하려 하면 CLI가 즉시
     # "Session ID ... is already in use" 에러로 죽기 때문에, 최초 1회를 제외하고는
     # 항상 --resume을 써야 한다.
-    # Easy English keeps its own nested document directory, but Claude requires
-    # a UUID rather than that directory name for --session-id/--resume.
+    # Easy English / Paper2Code keep nested document directories, but Claude requires
+    # a UUID rather than a path-like or non-UUID identifier for --session-id/--resume.
     cli_session_id = session_id
-    if usage_label == "easy_english" and session_id:
+    if session_id:
         import uuid
-        cli_session_id = str(uuid.uuid5(uuid.NAMESPACE_URL, session_id))
+        is_valid_uuid = False
+        try:
+            uuid.UUID(session_id)
+            is_valid_uuid = True
+        except ValueError:
+            is_valid_uuid = False
+        if usage_label == "easy_english" or not is_valid_uuid:
+            cli_session_id = str(uuid.uuid5(uuid.NAMESPACE_URL, session_id))
     session_flag = ["--resume", cli_session_id] if cli_session_id else []
 
     lock = _get_claude_code_session_lock(session_id)
@@ -2163,7 +2336,7 @@ async def stream_antigravity(
             init_cmd = [agy_path, "--dangerously-skip-permissions", "--sandbox"]
             if model and model.strip() and model.strip().lower() != "custom":
                 init_cmd.extend(["--model", model.strip()])
-            if effort_override:
+            if effort_override and _antigravity_supports_effort(model):
                 init_cmd.extend(["--effort", effort_override])
             init_cmd.extend(["--log-file", temp_log_path])
             init_prompt = (
@@ -2220,7 +2393,7 @@ async def stream_antigravity(
     cmd = [agy_path, "--dangerously-skip-permissions", "--sandbox"]
     if model and model.strip() and model.strip().lower() != "custom":
         cmd.extend(["--model", model.strip()])
-    if effort_override:
+    if effort_override and _antigravity_supports_effort(model):
         cmd.extend(["--effort", effort_override])
     if target_conv_id:
         cmd.extend(["--conversation", target_conv_id])
@@ -2297,6 +2470,223 @@ async def stream_antigravity(
         # 반드시 예외로 전파해 호출부가 실패로 인식하게 해야 한다.
         logger.error(f"Antigravity CLI 실행 예외: {e}")
         raise
+
+
+def _format_cli_override_prompt(
+    system_prompt: str,
+    history_messages: list,
+    *,
+    include_system: bool,
+    include_prior_recap: bool,
+    is_chat: bool,
+) -> str:
+    """Format system instructions and turn payload for CLI providers."""
+    parts = []
+    if include_system and system_prompt:
+        parts.append(f"System instructions:\n{system_prompt}\n")
+
+    msgs = history_messages or []
+    if not msgs:
+        return "\n".join(parts)
+
+    if is_chat:
+        if include_prior_recap and len(msgs) > 1:
+            prior = msgs[:-1][-6:]
+            recap = []
+            for msg in prior:
+                role_label = "User" if msg.get("role") == "user" else "Assistant"
+                content = (msg.get("content") or "").strip()
+                if content:
+                    recap.append(f"{role_label}:\n{content[:1500]}")
+            if recap:
+                parts.append("Prior Conversation:\n" + "\n\n".join(recap) + "\n")
+        latest_user = next((m for m in reversed(msgs) if m.get("role") == "user"), msgs[-1])
+        parts.append(f"User Question:\n{latest_user.get('content', '')}")
+    else:
+        if len(msgs) == 1:
+            parts.append(msgs[0].get("content", ""))
+        else:
+            for msg in msgs:
+                role_label = "User" if msg.get("role") == "user" else "Assistant"
+                parts.append(f"{role_label}:\n{msg.get('content', '')}")
+
+    return "\n".join(parts)
+
+
+@lab_scoped
+async def stream_with_override(
+    system_prompt: str,
+    history_messages: list,
+    *,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    effort: Optional[str] = None,
+    temperature: float = 0.4,
+    session_id: Optional[str] = None,
+    is_chat: bool = False,
+    usage_label: str = "paper2code",
+    always_include_turn_context: bool = False,
+) -> AsyncGenerator[str, None]:
+    """Stream completion using explicit provider/model/effort overrides while respecting Lab Mode."""
+    from services import lab
+
+    if lab.settings()["enabled"]:
+        selected = lab.selection()
+        if selected:
+            raw_provider = selected["provider"]
+            active_provider = "openai" if raw_provider == "vllm" else raw_provider
+            active_model = selected["model"]
+        else:
+            active_provider = get_chat_provider()
+            active_model = get_chat_model()
+        active_effort = None
+    else:
+        active_provider = (provider or "").strip()
+        active_model = (model or "").strip() or None
+        if not active_provider:
+            active_provider = get_chat_provider()
+            if not active_model:
+                active_model = get_chat_model()
+        elif not active_model and active_provider == get_chat_provider():
+            active_model = get_chat_model()
+        active_effort = normalize_effort(effort)
+
+    cli_streamers = {
+        "antigravity": stream_antigravity,
+        "claude_code": stream_claude_code,
+        "codex": stream_codex,
+    }
+    if active_provider in cli_streamers:
+        first_cli_turn = (not is_chat) or (not _chat_context_already_sent(session_id, active_provider))
+        include_system = first_cli_turn or always_include_turn_context
+        cli_prompt = _format_cli_override_prompt(
+            system_prompt,
+            history_messages,
+            include_system=include_system,
+            include_prior_recap=first_cli_turn,
+            is_chat=is_chat,
+        )
+        cli_effort = (
+            active_effort
+            if active_provider != "antigravity" or _antigravity_supports_effort(active_model)
+            else None
+        )
+        streamer = cli_streamers[active_provider](
+            cli_prompt,
+            model=active_model,
+            session_id=session_id,
+            is_chat=is_chat,
+            usage_label=usage_label,
+            effort_override=cli_effort,
+        )
+
+        async for token in streamer:
+            yield token
+        if is_chat and first_cli_turn and session_id:
+            _mark_chat_context_sent(session_id, active_provider)
+        return
+
+    messages = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + list(history_messages or [])
+    api_streamers = {
+        "openai": stream_openai,
+        "gemini": stream_gemini,
+        "claude": stream_claude,
+    }
+    if active_provider in api_streamers:
+        async for token in api_streamers[active_provider](
+            messages,
+            model=active_model,
+            temperature=temperature,
+            effort_override=active_effort,
+        ):
+            yield token
+        return
+
+    payload = _build_ollama_payload(
+        messages,
+        active_model,
+        temperature=temperature,
+        num_ctx=16384,
+        num_predict=4096,
+        effort_override=active_effort,
+    )
+    async for token in _stream_ollama_chat(
+        payload,
+        timeout_msg="답변 생성 시간이 초과되었습니다.",
+    ):
+        yield token
+
+
+def _parse_json_response(raw: str) -> Any:
+    """Strip optional reasoning tags / markdown code fences and parse JSON."""
+    text = (raw or "").strip()
+    text = re.sub(r"^\s*<think>.*?</think>\s*", "", text, flags=re.DOTALL | re.IGNORECASE).strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:[a-zA-Z0-9_-]+)?\s*", "", text)
+        text = re.sub(r"\s*```\s*$", "", text).strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        fenced = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text, flags=re.IGNORECASE)
+        if fenced:
+            return json.loads(fenced.group(1).strip())
+        raise
+
+
+async def complete_json_with_override(
+    system_prompt: str,
+    user_prompt: str,
+    *,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    effort: Optional[str] = None,
+    session_id: Optional[str] = None,
+    usage_label: str = "paper2code",
+    max_retries: int = 2,
+) -> Any:
+    """Collect streamed output, strip code fences, and parse JSON with repair retries."""
+    attempts = 1 + max(0, max_retries)
+    history = [{"role": "user", "content": user_prompt}]
+    last_error: Optional[json.JSONDecodeError] = None
+
+    for attempt in range(attempts):
+        chunks = []
+        async for token in stream_with_override(
+            system_prompt,
+            history,
+            provider=provider,
+            model=model,
+            effort=effort,
+            temperature=0.1,
+            session_id=session_id,
+            is_chat=False,
+            usage_label=usage_label,
+            always_include_turn_context=False,
+        ):
+            chunks.append(token)
+        raw = "".join(chunks).strip()
+        try:
+            return _parse_json_response(raw)
+        except json.JSONDecodeError as exc:
+            last_error = exc
+            if attempt + 1 >= attempts:
+                raise
+            repair_prompt = (
+                f"Your previous output was not valid JSON ({exc.msg}). "
+                "Output ONLY valid JSON matching the requested schema, "
+                "with no markdown code fences, commentary, or extra text."
+            )
+            if raw:
+                history = [
+                    {"role": "user", "content": user_prompt},
+                    {"role": "assistant", "content": raw[:4000]},
+                    {"role": "user", "content": repair_prompt},
+                ]
+            else:
+                history = [{"role": "user", "content": f"{user_prompt}\n\n{repair_prompt}"}]
+
+    assert last_error is not None
+    raise last_error
 
 from typing import List
 
