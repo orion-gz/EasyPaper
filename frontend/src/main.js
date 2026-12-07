@@ -3642,8 +3642,14 @@ async function checkAuthentication() {
               search: librarySearchInput?.value || '', detail: libraryDetailDoc,
             })
           }
-          await import('./pages/whiteboardPage.js').then(m => m.flushWhiteboardPage?.()).catch(() => {})
-          await Promise.all([flushSaveLastReadPage(), flushReadingHeartbeat()])
+          await Promise.all([
+            import('./pages/whiteboardPage.js').then(m => m.flushWhiteboardPage?.()).catch(() => {}),
+            (state.currentWorkspacePage === 'paper2code' || Boolean(document.getElementById('page-paper2code')?.firstElementChild))
+              ? import('./pages/paper2codePage.js').then(m => m.flushPaper2CodePage?.()).catch(() => {})
+              : Promise.resolve(),
+            flushSaveLastReadPage(),
+            flushReadingHeartbeat(),
+          ])
         },
         showPage: async (page, preserve, isCurrent, options = {}) => {
           loginScreen.classList.remove('active')
@@ -6928,6 +6934,39 @@ async function showWorkspacePage(pageId, options = {}) {
 function isWorkspacePageVisible(pageId) {
   return state.currentWorkspacePage === pageId || Boolean(document.getElementById(`page-${pageId}`)?.classList.contains('active'))
 }
+function buildPaper2CodeHost() {
+  return {
+    showToast,
+    showCustomConfirm,
+    mountModelPicker: mountPaper2CodeModelPicker,
+    openDocumentPage: (docId, pageNum) => {
+      const hash = `#viewer?id=${encodeURIComponent(docId)}${pageNum ? `&page=${encodeURIComponent(pageNum)}` : ''}`
+      if (tabWorkspace) tabWorkspace.route(hash, { push: true })
+      else location.hash = hash
+    },
+    getDefaultGenerationModel: () => {
+      if (labModelCatalog.enabled) {
+        return {
+          provider: labModelCatalog.preference?.provider || '',
+          model: labModelCatalog.preference?.model || '',
+          effort: null,
+        }
+      }
+      const analysisVal = settingAnalysisPicker?.getValue?.()
+      const chatVal = settingChatPicker?.getValue?.()
+      const defaultVal = settingDefaultAiPicker?.getValue?.()
+      const chosen = (analysisVal?.provider && analysisVal?.model)
+        ? analysisVal
+        : ((chatVal?.provider && chatVal?.model) ? chatVal : defaultVal)
+      return {
+        provider: chosen?.provider || 'antigravity',
+        model: chosen?.model || '',
+        effort: chosen?.effort ?? null,
+      }
+    },
+  }
+}
+
 async function renderWorkspacePage(pageId, { pushState = true, preserve = false, isCurrent = () => true, activePages = null, isFocused = true } = {}) {
   if (isMinimalUi() && !isDocumentRuntime) pageId = 'library'
   if (!WORKSPACE_PAGES.includes(pageId)) pageId = 'dashboard'
@@ -6979,6 +7018,9 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
   if (preserve && !['library', 'chats', 'notes', 'dashboard', 'history'].includes(pageId)) {
     if (pageId === 'graph' && !isMinimalUi()) {
       researchGraphController?.onWorkspaceResume()
+    } else if (pageId === 'paper2code' && !isMinimalUi()) {
+      const { resumePaper2CodePage } = await import('./pages/paper2codePage.js')
+      if (isCurrent()) await resumePaper2CodePage(buildPaper2CodeHost())
     }
     return
   }
@@ -7023,6 +7065,10 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
       },
       getTranslationOptions: () => getTranslationOptions('research'),
     })
+  } else if (pageId === 'paper2code') {
+    const { renderPaper2CodePage } = await import('./pages/paper2codePage.js')
+    if (!isCurrent()) return
+    await renderPaper2CodePage(buildPaper2CodeHost())
   } else if (pageId === 'dashboard') {
     const { renderDashboardPage } = await import('./pages/dashboardPage.js')
     if (!isCurrent()) return

@@ -5951,6 +5951,453 @@
   "paper2code:chat.title": {
     "description": "Header title of the Paper2Code AI assistant pane."
   },
+  "paper2code:center.addCommentBtn": {
+    "description": "Editor toolbar button opening the inline line-comment composer."
+  },
+  "paper2code:center.askSelectionBtn": {
+    "description": "Editor toolbar button sending the selected code lines to the AI Assistant quote chip."
+  },
+  "paper2code:center.askSnippetBtn": {
+    "description": "Editor toolbar button sending the active code snippet to the AI Assistant quote chip when no lines are selected."
+  },
+  "paper2code:center.commentsList": {
+    "description": "Dropdown button toggling a quick-jump list of line comments on the active snippet."
+  },
+  "paper2code:center.copiedToast": {
+    "description": "Toast shown after copying code to the clipboard."
+  },
+  "paper2code:center.copyBtn": {
+    "description": "Editor toolbar button copying the active code snippet."
+  },
+  "paper2code:center.copyFailedToast": {
+    "description": "Error toast shown if copying code to the clipboard fails."
+  },
+  "paper2code:center.downloadBtn": {
+    "description": "Editor toolbar button downloading the full runnable example as a source file."
+  },
+  "paper2code:center.editedBadge": {
+    "description": "Badge in the editor toolbar indicating the snippet differs from its verified original code."
+  },
+  "paper2code:center.openPaperPage": {
+    "description": "Clickable paper reference chip tooltip and label jumping to the cited PDF page in the viewer."
+  },
+  "paper2code:center.openPermalink": {
+    "description": "Link label opening the exact GitHub line permalink in a new tab."
+  },
+  "paper2code:center.resetBtn": {
+    "description": "Editor toolbar button restoring the verified original code."
+  },
+  "paper2code:center.resetSuccess": {
+    "description": "Toast shown after restoring the verified original code."
+  },
+  "paper2code:center.saveFailed": {
+    "description": "Autosave status indicator when saving code edits failed."
+  },
+  "paper2code:center.saved": {
+    "description": "Autosave status indicator once code edits are saved."
+  },
+  "paper2code:center.saving": {
+    "description": "Autosave status indicator while saving code edits."
+  },
+  "paper2code:center.sourceAiDirect": {
+    "description": "Source chip indicating the active snippet was implemented directly by AI."
+  },
+  "paper2code:center.sourceGithubFile": {
+    "description": "Source chip showing the official GitHub file path for the active concept."
+  },
+  "paper2code:center.staleBanner": {
+    "description": "Non-blocking banner shown when the document was reparsed after the Paper2Code project was generated."
+  },
+  "paper2code:center.verifyNoNotes": {
+    "description": "Empty verification-notes message when verification passed with no caveats."
+  },
+  "paper2code:center.verifyToggle": {
+    "description": "Toggle button revealing detailed verification notes and paper-vs-code differences."
+  },
+  "paper2code:confirm.deleteCommentConfirm": {
+    "description": "Confirmation button label to delete a line comment."
+  },
+  "paper2code:confirm.deleteCommentMessage": {
+    "description": "Confirmation dialog body before permanently deleting a line comment."
+  },
+  "paper2code:confirm.deleteCommentTitle": {
+    "description": "Confirmation dialog title before deleting a line comment."
+  },
+  "paper2code:confirm.regenerateCancel": {
+    "description": "Cancel button label in Paper2Code confirmation dialogs."
+  },
+  "paper2code:confirm.regenerateConfirm": {
+    "description": "Confirmation button label to proceed with Paper2Code regeneration."
+  },
+  "paper2code:confirm.regenerateMessage": {
+    "description": "Confirmation dialog body warning that regenerating overwrites user edits and concept comments."
+  },
+  "paper2code:confirm.regenerateTitle": {
+    "description": "Confirmation dialog title before regenerating a Paper2Code project that has user work."
+  },
+  "paper2code:confirm.resetCodeConfirm": {
+    "description": "Confirmation button label to reset code back to the original snippet."
+  },
+  "paper2code:confirm.resetCodeMessage": {
+    "description": "Confirmation dialog body before resetting a snippet to its verified original code."
+  },
+  "paper2code:confirm.resetCodeTitle": {
+    "description": "Confirmation dialog title before discarding edits and restoring original code."
+  },
+  "paper2code:editor.addComment": {
+    "description": "CodeMirror editor label for adding a line comment."
+  },
+  "paper2code:editor.askAi": {
+    "description": "Button label on a line comment card sending the anchored code lines to AI Assistant."
+  },
+  "paper2code:editor.cancel": {
+    "description": "Button label cancelling line comment creation or editing."
+  },
+  "paper2code:editor.commentAria": {
+    "description": "Accessible label prefix for inline CodeMirror line comment cards."
+  },
+  "paper2code:editor.commentCreated": {
+    "description": "Toast shown when a line comment is created."
+  },
+  "paper2code:editor.commentDeleted": {
+    "description": "Toast shown when a line comment is deleted."
+  },
+  "paper2code:editor.commentPlaceholder": {
+    "description": "Textarea placeholder inside the inline CodeMirror line comment composer."
+  },
+  "paper2code:editor.commentUpdated": {
+    "description": "Toast shown when a line comment is updated."
+  },
+  "paper2code:editor.delete": {
+    "description": "Button label on a line comment card to delete the note."
+  },
+  "paper2code:editor.edit": {
+    "description": "Button label on a line comment card to edit the note."
+  },
+  "paper2code:editor.gutterAddTitle": {
+    "description": "Tooltip on the CodeMirror gutter + button to add a line comment."
+  },
+  "paper2code:editor.keyLineLabel": {
+    "description": "Data attribute label marking highlighted key algorithmic lines in CodeMirror."
+  },
+  "paper2code:editor.linePrefix": {
+    "description": "Line number prefix used in CodeMirror comment line range badges."
+  },
+  "paper2code:editor.save": {
+    "description": "Button label saving a new or edited line comment."
+  },
+  "paper2code:empty.chooseFromList": {
+    "description": "Prompt above the quick-pick paper cards when no paper is selected yet."
+  },
+  "paper2code:empty.noPapers": {
+    "description": "Message shown when the user has no Research Mode papers in their library."
+  },
+  "paper2code:empty.subtitle": {
+    "description": "Description shown in the empty Paper2Code workspace before any paper is selected."
+  },
+  "paper2code:empty.title": {
+    "description": "Heading shown in the empty Paper2Code workspace before any paper is selected."
+  },
+  "paper2code:fullExample.confirmRegenerateMessage": {
+    "description": "Confirmation dialog body warning that regenerating the full runnable example overwrites existing edits or comments."
+  },
+  "paper2code:fullExample.confirmRegenerateTitle": {
+    "description": "Confirmation dialog title before regenerating the full runnable example when user edits or comments exist."
+  },
+  "paper2code:fullExample.emptyLead": {
+    "description": "Description on the empty Full Runnable Example prompt card before generation."
+  },
+  "paper2code:fullExample.generateBtn": {
+    "description": "Primary button generating the on-demand full runnable example."
+  },
+  "paper2code:fullExample.includeEditsLabel": {
+    "description": "Checkbox label allowing the user to incorporate edited concept snippets into the full example."
+  },
+  "paper2code:fullExample.includesEditsBadge": {
+    "description": "Badge indicating the generated full example incorporated the user edited concept code."
+  },
+  "paper2code:fullExample.regenerateBtn": {
+    "description": "Button regenerating the full runnable example."
+  },
+  "paper2code:fullExample.targetSummary": {
+    "description": "Summary showing the target language and model used to synthesize the full runnable example."
+  },
+  "paper2code:fullExample.title": {
+    "description": "Heading for the Full Runnable Example center view."
+  },
+  "paper2code:nav.commentCountAria": {
+    "description": "Accessible label for the comment count badge on a concept navigator item."
+  },
+  "paper2code:nav.conceptsHeading": {
+    "description": "Heading above the ordered list of Paper2Code core concepts."
+  },
+  "paper2code:nav.configureRegenerate": {
+    "description": "Compact link button in the overview card to open generation options."
+  },
+  "paper2code:nav.editedTooltip": {
+    "description": "Tooltip on the edited indicator dot in the concept navigator."
+  },
+  "paper2code:nav.fullExampleGenerate": {
+    "description": "Badge on the pinned Full Example item prompting the user to generate it."
+  },
+  "paper2code:nav.fullExampleReady": {
+    "description": "Badge on the pinned Full Example item when it has already been generated."
+  },
+  "paper2code:nav.fullExampleTitle": {
+    "description": "Pinned navigator item label for the full runnable example."
+  },
+  "paper2code:nav.overviewTitle": {
+    "description": "Heading on the left-pane project overview card."
+  },
+  "paper2code:nav.pagePrefix": {
+    "description": "Compact page number chip shown in concept navigator items."
+  },
+  "paper2code:nav.repoFilesCount": {
+    "description": "Toggle label showing the count of official GitHub repository files inspected."
+  },
+  "paper2code:paperStatus.eligible": {
+    "description": "Status badge indicating the paper is eligible for code implementation."
+  },
+  "paper2code:paperStatus.generated": {
+    "description": "Status badge on a paper item indicating a Paper2Code project has been generated."
+  },
+  "paper2code:paperStatus.generating": {
+    "description": "Status badge on a paper item indicating Paper2Code generation is currently running."
+  },
+  "paper2code:paperStatus.ineligible": {
+    "description": "Status badge indicating the paper was assessed as not recommended for code implementation."
+  },
+  "paper2code:paperStatus.officialGithub": {
+    "description": "Badge on a paper item indicating an official GitHub repository is linked or detected."
+  },
+  "paper2code:paperStatus.pending": {
+    "description": "Status badge indicating Paper2Code eligibility has not yet been analyzed."
+  },
+  "paper2code:pregen.autoDiscoveryHint": {
+    "description": "Hint explaining automatic official GitHub search with AI fallback when no repo URL is pre-detected."
+  },
+  "paper2code:pregen.backToCode": {
+    "description": "Button returning from generation options to an existing Paper2Code walkthrough."
+  },
+  "paper2code:pregen.badge": {
+    "description": "Badge at the top of the Pre-Generation Confirmation view."
+  },
+  "paper2code:pregen.detectedRepoFound": {
+    "description": "Label introducing official GitHub repository URLs detected in the paper PDF."
+  },
+  "paper2code:pregen.eligibilityChecking": {
+    "description": "Inline status while checking paper eligibility and scanning for official GitHub repositories."
+  },
+  "paper2code:pregen.eligibilityEligibleCs": {
+    "description": "Default eligibility summary for computer science or software papers."
+  },
+  "paper2code:pregen.eligibilityEligibleSci": {
+    "description": "Default eligibility summary for computational natural science papers."
+  },
+  "paper2code:pregen.eligibilityIneligibleFallback": {
+    "description": "Fallback explanation when a paper is marked ineligible without a custom reason."
+  },
+  "paper2code:pregen.eligibilityIneligibleTitle": {
+    "description": "Warning heading shown when a paper is assessed as not recommended for code implementation."
+  },
+  "paper2code:pregen.forceAiOnlyLabel": {
+    "description": "Toggle label to skip GitHub lookup and generate implementations directly with AI."
+  },
+  "paper2code:pregen.frameworkLabel": {
+    "description": "Form label for the optional framework hint input."
+  },
+  "paper2code:pregen.frameworkPlaceholder": {
+    "description": "Placeholder example for the optional framework hint input."
+  },
+  "paper2code:pregen.invalidRepoUrl": {
+    "description": "Validation error shown when the manual GitHub URL is not a valid public https://github.com/owner/repo URL."
+  },
+  "paper2code:pregen.languageAiNote": {
+    "description": "Explanation shown when the language selector applies to AI direct implementation or fallback."
+  },
+  "paper2code:pregen.languageHeading": {
+    "description": "Section heading for target language and framework selection."
+  },
+  "paper2code:pregen.languageLockedNote": {
+    "description": "Explanation shown when the language selector is disabled because an official GitHub repository preserves its original language."
+  },
+  "paper2code:pregen.lastRunFailed": {
+    "description": "Error banner message shown when the previous generation attempt failed."
+  },
+  "paper2code:pregen.localOnlyHint": {
+    "description": "Privacy notice shown when local_only policy disables external GitHub lookup."
+  },
+  "paper2code:pregen.manualRepoLabel": {
+    "description": "Form label for optionally entering a manual public GitHub repository URL."
+  },
+  "paper2code:pregen.manualRepoPlaceholder": {
+    "description": "Placeholder example for the manual public GitHub repository URL input."
+  },
+  "paper2code:pregen.modelHeading": {
+    "description": "Section heading for choosing the Paper2Code generation model and reasoning effort."
+  },
+  "paper2code:pregen.modelNote": {
+    "description": "Note clarifying Paper2Code generation model settings are stored separately from translation and reading chat."
+  },
+  "paper2code:pregen.sourceHeading": {
+    "description": "Section heading for official GitHub discovery vs AI-only code source options."
+  },
+  "paper2code:pregen.startBtn": {
+    "description": "Primary CTA button starting Paper2Code generation."
+  },
+  "paper2code:pregen.subtitle": {
+    "description": "Subheading explaining that users review source and options before starting generation manually."
+  },
+  "paper2code:pregen.tryAnywayToggle": {
+    "description": "Checkbox or toggle label letting users override an ineligible assessment and try generating anyway."
+  },
+  "paper2code:progress.cancelBtn": {
+    "description": "Button label cancelling an in-flight Paper2Code task."
+  },
+  "paper2code:progress.cancelFailed": {
+    "description": "Error toast shown if cancelling the Paper2Code task fails."
+  },
+  "paper2code:progress.cancelledToast": {
+    "description": "Toast notification shown after Paper2Code generation is cancelled."
+  },
+  "paper2code:progress.cancelling": {
+    "description": "Button label shown while task cancellation is in flight."
+  },
+  "paper2code:progress.completedToast": {
+    "description": "Success toast shown when Paper2Code concept generation completes."
+  },
+  "paper2code:progress.failedFallback": {
+    "description": "Fallback error message shown when Paper2Code generation fails."
+  },
+  "paper2code:progress.fullExampleCompletedToast": {
+    "description": "Success toast shown when full runnable example generation completes."
+  },
+  "paper2code:progress.stage.analyzing_paper": {
+    "description": "Progress stage 2 label when analyzing paper methodology for AI direct implementation."
+  },
+  "paper2code:progress.stage.discovering_repo": {
+    "description": "Progress stage 1 label: searching and verifying official GitHub repository."
+  },
+  "paper2code:progress.stage.extracting_concepts": {
+    "description": "Progress stage 3 label: structuring concept-by-concept core code."
+  },
+  "paper2code:progress.stage.fetching_files": {
+    "description": "Progress stage 2 label when selecting and fetching GitHub source files."
+  },
+  "paper2code:progress.stage.fullExampleExtract": {
+    "description": "Full example progress step 1 label: synthesizing self-contained runnable code."
+  },
+  "paper2code:progress.stage.fullExampleVerify": {
+    "description": "Full example progress step 2 label: verifying syntax and paper alignment."
+  },
+  "paper2code:progress.stage.queued": {
+    "description": "Progress label while a Paper2Code task is queued."
+  },
+  "paper2code:progress.stage.repairing": {
+    "description": "Progress stage 4 sub-label when automatically repairing flagged AI code issues."
+  },
+  "paper2code:progress.stage.verifying": {
+    "description": "Progress stage 4 label: verifying paper alignment and static syntax."
+  },
+  "paper2code:progress.stepCounter": {
+    "description": "Badge showing the current step out of total steps during generation."
+  },
+  "paper2code:progress.subtitle": {
+    "description": "Reassuring note explaining generation continues durably on the server if the user switches tabs."
+  },
+  "paper2code:progress.titleFullExample": {
+    "description": "Heading on the live progress view while synthesizing the full runnable example."
+  },
+  "paper2code:progress.titleGenerate": {
+    "description": "Heading on the live SSE progress view during Paper2Code concept generation."
+  },
+  "paper2code:progress.warningsHeading": {
+    "description": "Heading for non-fatal SSE warnings such as GitHub fallback notices."
+  },
+  "paper2code:topbar.aria": {
+    "description": "Accessible landmark label for the Paper2Code top control bar."
+  },
+  "paper2code:topbar.fullExample": {
+    "description": "Topbar shortcut button label to jump to the Full Runnable Example view."
+  },
+  "paper2code:topbar.generate": {
+    "description": "Topbar CTA button label when generating Paper2Code for the first time."
+  },
+  "paper2code:topbar.modelPickerTitle": {
+    "description": "Tooltip and accessible label for the Paper2Code generation model and effort picker."
+  },
+  "paper2code:topbar.noMatchingPapers": {
+    "description": "Empty search state shown inside the Paper2Code paper picker dropdown."
+  },
+  "paper2code:topbar.openRepoTitle": {
+    "description": "Tooltip for the external link opening the official GitHub repository."
+  },
+  "paper2code:topbar.refresh": {
+    "description": "Tooltip and accessible label for refreshing the Research Mode paper list."
+  },
+  "paper2code:topbar.regenerate": {
+    "description": "Topbar CTA button label when regenerating an existing Paper2Code project."
+  },
+  "paper2code:topbar.searchPlaceholder": {
+    "description": "Search input placeholder inside the Paper2Code paper picker dropdown."
+  },
+  "paper2code:topbar.selectPaper": {
+    "description": "Placeholder text on the searchable Research Mode paper picker button."
+  },
+  "paper2code:topbar.selectPaperAria": {
+    "description": "Accessible label for the Paper2Code paper selector."
+  },
+  "paper2code:topbar.sourceAi": {
+    "description": "Source badge text indicating concepts were directly implemented by AI."
+  },
+  "paper2code:topbar.sourceGithub": {
+    "description": "Source badge text indicating concepts were extracted from an official GitHub repository."
+  },
+  "paper2code:topbar.toggleAssistant": {
+    "description": "Topbar toggle button label for the Paper2Code AI Assistant pane."
+  },
+  "paper2code:topbar.toggleAssistantTitle": {
+    "description": "Tooltip for toggling visibility of the Paper2Code AI Assistant pane."
+  },
+  "paper2code:topbar.toggleNav": {
+    "description": "Tooltip and accessible label for collapsing or expanding the left concept navigator pane."
+  },
+  "paper2code:verify.category.equation": {
+    "description": "Verification note category badge for equation alignment."
+  },
+  "paper2code:verify.category.general": {
+    "description": "Fallback verification note category badge."
+  },
+  "paper2code:verify.category.missing_step": {
+    "description": "Verification note category badge for missing algorithmic steps."
+  },
+  "paper2code:verify.category.practical_difference": {
+    "description": "Verification note category badge for practical differences between official code and paper prose."
+  },
+  "paper2code:verify.category.provenance": {
+    "description": "Verification note category badge for official GitHub snippet provenance matching."
+  },
+  "paper2code:verify.category.runnable": {
+    "description": "Verification note category badge for full example runnability."
+  },
+  "paper2code:verify.category.shape": {
+    "description": "Verification note category badge for tensor shapes or types."
+  },
+  "paper2code:verify.category.syntax": {
+    "description": "Verification note category badge for static syntax checks."
+  },
+  "paper2code:verify.discrepancy": {
+    "description": "Verification status badge label when a discrepancy or syntax issue needs review."
+  },
+  "paper2code:verify.summaryCounts": {
+    "description": "Overview verification summary tallying verified, warning, and discrepancy concepts."
+  },
+  "paper2code:verify.verified": {
+    "description": "Verification status badge label when code matches the paper."
+  },
+  "paper2code:verify.warning": {
+    "description": "Verification status badge label when practical differences or minor warnings are noted."
+  },
   "settings:apiKeyConfigured": {
     "description": "Document processing privacy control UI text."
   },
