@@ -285,6 +285,48 @@ export function createWhiteboardCanvas({
     })
   }
 
+  function getStageMetrics() {
+    const rect = stage.getBoundingClientRect()
+    const cssZoom = Number(document.documentElement.style.zoom) || 1
+    const clientW = stage.clientWidth
+    const clientH = stage.clientHeight
+    const scaleX = clientW > 0 && rect.width > 0 ? rect.width / clientW : cssZoom
+    const scaleY = clientH > 0 && rect.height > 0 ? rect.height / clientH : cssZoom
+    return {
+      rect,
+      scaleX: Number.isFinite(scaleX) && scaleX > 0 ? scaleX : 1,
+      scaleY: Number.isFinite(scaleY) && scaleY > 0 ? scaleY : 1,
+      localWidth: clientW > 0 ? clientW : rect.width / (cssZoom || 1),
+      localHeight: clientH > 0 ? clientH : rect.height / (cssZoom || 1),
+    }
+  }
+
+  function clientToLocal(clientX, clientY, metrics = getStageMetrics()) {
+    return {
+      x: (clientX - metrics.rect.left) / metrics.scaleX,
+      y: (clientY - metrics.rect.top) / metrics.scaleY,
+    }
+  }
+
+  function clientToWorld(clientX, clientY, vp = getViewport(), metrics = getStageMetrics()) {
+    return screenToWorld(clientX, clientY, metrics.rect, vp, metrics.scaleX, metrics.scaleY)
+  }
+
+  function focusStageForShortcuts(target = null) {
+    if (target && isEditableElement(target)) return
+    const active = document.activeElement
+    if (active && active !== stage && isEditableElement(active)) {
+      active.blur()
+    }
+    if (document.activeElement !== stage) {
+      try {
+        stage.focus({ preventScroll: true })
+      } catch {
+        stage.focus()
+      }
+    }
+  }
+
   function applyViewportTransform() {
     const vp = getViewport()
     const state = getState()
@@ -311,11 +353,11 @@ export function createWhiteboardCanvas({
   // ── Viewport Culling + LOD PDF Rendering ──────────────────────────────────
 
   function isRectInViewport(x, y, w, h, margin = 420) {
-    const rect = stage.getBoundingClientRect()
-    if (!rect.width || !rect.height) return false
+    const metrics = getStageMetrics()
+    if (!metrics.rect.width || !metrics.rect.height) return false
     const vp = getViewport()
-    const minW = screenToWorld(rect.left - margin, rect.top - margin, rect, vp)
-    const maxW = screenToWorld(rect.right + margin, rect.bottom + margin, rect, vp)
+    const minW = clientToWorld(metrics.rect.left - margin * metrics.scaleX, metrics.rect.top - margin * metrics.scaleY, vp, metrics)
+    const maxW = clientToWorld(metrics.rect.right + margin * metrics.scaleX, metrics.rect.bottom + margin * metrics.scaleY, vp, metrics)
     return x + w >= minW.x && x <= maxW.x && y + h >= minW.y && y <= maxW.y
   }
 
@@ -428,6 +470,8 @@ export function createWhiteboardCanvas({
   }
 
   function renderAnchoredStrokesSvg(item, state, activePageNum = null) {
+    const vw = Math.max(1, Number(item.w) || 1)
+    const vh = Math.max(1, Number(item.h) || 1)
     const strokes = (state.strokes || []).filter(s => {
       if (s.anchorItemId !== item.id) return false
       if (item.type === 'stack' && s.anchorPageNum != null && activePageNum != null) {
@@ -436,12 +480,12 @@ export function createWhiteboardCanvas({
       return true
     })
     const paths = strokes.map(s => {
-      const d = pointsToSmoothSvgPath(s.points, 1000, 1000)
-      const strokeW = Math.max(2, (s.width || 3) * 3.2)
+      const d = pointsToSmoothSvgPath(s.points, vw, vh)
+      const strokeW = Math.max(1, Number(s.width) || (s.tool === 'highlighter' ? 18 : 3))
       const opacity = s.opacity ?? (s.tool === 'highlighter' ? 0.36 : 1)
-      return `<path d="${d}" fill="none" stroke="${escapeHtml(s.color || '#ef4444')}" stroke-width="${strokeW}" stroke-opacity="${opacity}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path>`
+      return `<path d="${d}" fill="none" stroke="${escapeHtml(s.color || '#ef4444')}" stroke-width="${strokeW}" stroke-opacity="${opacity}" stroke-linecap="round" stroke-linejoin="round"></path>`
     }).join('')
-    return `<svg class="wb-item-ink-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">${paths}</svg>`
+    return `<svg class="wb-item-ink-svg" viewBox="0 0 ${vw} ${vh}" preserveAspectRatio="none" aria-hidden="true">${paths}</svg>`
   }
 
   function renderGroupHeaders(state) {
@@ -567,8 +611,8 @@ export function createWhiteboardCanvas({
           <canvas class="wb-page-canvas${item.showTranslation ? ' hidden' : ''}"></canvas>
           <div class="wb-page-placeholder${item.showTranslation ? ' hidden' : ''}">p.${item.pageNum}</div>
           <div class="wb-page-translation-overlay${item.showTranslation ? '' : ' hidden'}"></div>
-          ${renderAnchoredStrokesSvg(item, state, item.pageNum)}
         </div>
+        ${renderAnchoredStrokesSvg(item, state, item.pageNum)}
         ${renderPortsHtml('item', item.id)}
         <div class="wb-resize-handle" data-resize-kind="item" data-item-id="${escapeHtml(item.id)}"></div>
       `
@@ -625,13 +669,13 @@ export function createWhiteboardCanvas({
             <canvas class="wb-page-canvas${item.showTranslation ? ' hidden' : ''}"></canvas>
             <div class="wb-page-placeholder${item.showTranslation ? ' hidden' : ''}">p.${currentPage}</div>
             <div class="wb-page-translation-overlay${item.showTranslation ? '' : ' hidden'}"></div>
-            ${renderAnchoredStrokesSvg(item, state, currentPage)}
           </div>
           <div class="wb-stack-footer">
             <button type="button" class="wb-stack-nav-btn" data-stack-nav="-1" ${activeIdx <= 0 ? 'disabled' : ''} aria-label="${escapeHtml(t('whiteboard:stack.prevPage'))}">${icon('chevronLeft', 13)}</button>
             <span class="wb-stack-indicator">p.${currentPage} <em>(${activeIdx + 1}/${pages.length})</em></span>
             <button type="button" class="wb-stack-nav-btn" data-stack-nav="1" ${activeIdx >= pages.length - 1 ? 'disabled' : ''} aria-label="${escapeHtml(t('whiteboard:stack.nextPage'))}">${icon('chevronRight', 13)}</button>
           </div>
+          ${renderAnchoredStrokesSvg(item, state, currentPage)}
         </div>
         ${renderPortsHtml('item', item.id)}
         <div class="wb-resize-handle" data-resize-kind="item" data-item-id="${escapeHtml(item.id)}"></div>
@@ -777,9 +821,9 @@ export function createWhiteboardCanvas({
         </div>
         <div class="wb-figure-body">
           <img class="wb-figure-img" src="${imgUrl}" alt="${escapeHtml(item.caption || item.label || 'Figure')}" draggable="false" onerror="this.style.display='none'" />
-          ${renderAnchoredStrokesSvg(item, state)}
         </div>
         ${item.caption ? `<div class="wb-figure-caption" title="${escapeHtml(item.caption)}">${escapeHtml(item.caption)}</div>` : ''}
+        ${renderAnchoredStrokesSvg(item, state)}
         ${renderPortsHtml('item', item.id)}
         <div class="wb-resize-handle" data-resize-kind="item" data-item-id="${escapeHtml(item.id)}"></div>
       `
@@ -958,6 +1002,7 @@ export function createWhiteboardCanvas({
         const labelEl = fo.querySelector('.wb-connector-label')
         labelEl.addEventListener('pointerdown', e => {
           e.stopPropagation()
+          focusStageForShortcuts(e.target)
           selectConnector(conn.id)
         })
         labelEl.addEventListener('dblclick', e => {
@@ -1036,9 +1081,9 @@ export function createWhiteboardCanvas({
 
     const state = getState()
     const vp = getViewport()
-    const stageRect = stage.getBoundingClientRect()
-    const viewTopLeft = screenToWorld(stageRect.left, stageRect.top, stageRect, vp)
-    const viewBottomRight = screenToWorld(stageRect.right, stageRect.bottom, stageRect, vp)
+    const metrics = getStageMetrics()
+    const viewTopLeft = clientToWorld(metrics.rect.left, metrics.rect.top, vp, metrics)
+    const viewBottomRight = clientToWorld(metrics.rect.right, metrics.rect.bottom, vp, metrics)
 
     const content = computeContentBounds(state)
     const minX = Math.min(viewTopLeft.x, content ? content.x : viewTopLeft.x) - 180
@@ -1095,11 +1140,11 @@ export function createWhiteboardCanvas({
     const my = (event.clientY - rect.top) * (minimapCanvas.height / rect.height)
     const wx = minimapTransform.minX + (mx - minimapTransform.offsetX) / minimapTransform.scale
     const wy = minimapTransform.minY + (my - minimapTransform.offsetY) / minimapTransform.scale
-    const stageRect = stage.getBoundingClientRect()
+    const metrics = getStageMetrics()
     const vp = getViewport()
     setViewport({
-      x: stageRect.width / 2 - wx * vp.zoom,
-      y: stageRect.height / 2 - wy * vp.zoom,
+      x: metrics.localWidth / 2 - wx * vp.zoom,
+      y: metrics.localHeight / 2 - wy * vp.zoom,
       zoom: vp.zoom,
     })
     applyViewportTransform()
@@ -1130,8 +1175,8 @@ export function createWhiteboardCanvas({
   // ── Zoom & Saved Views Bar ────────────────────────────────────────────────
 
   function fitToBounds(bounds) {
-    const rect = stage.getBoundingClientRect()
-    const next = computeFitViewport(bounds, rect.width, rect.height, 72)
+    const metrics = getStageMetrics()
+    const next = computeFitViewport(bounds, metrics.localWidth, metrics.localHeight, 72)
     setViewport(next)
     applyViewportTransform()
     schedulePdfVisibilityCheck(50)
@@ -1164,27 +1209,27 @@ export function createWhiteboardCanvas({
   }
 
   stage.querySelector('.wb-zoom-in-btn').addEventListener('click', () => {
-    const rect = stage.getBoundingClientRect()
+    const metrics = getStageMetrics()
     const vp = getViewport()
-    const next = zoomAtScreenPoint(vp, rect.left + rect.width / 2, rect.top + rect.height / 2, rect, vp.zoom * 1.25)
+    const next = zoomAtScreenPoint(vp, metrics.rect.left + metrics.rect.width / 2, metrics.rect.top + metrics.rect.height / 2, metrics.rect, vp.zoom * 1.25, metrics.scaleX, metrics.scaleY)
     setViewport({ x: next.x, y: next.y, zoom: next.zoom })
     applyViewportTransform()
     schedulePdfVisibilityCheck()
     onViewportChanged?.()
   })
   stage.querySelector('.wb-zoom-out-btn').addEventListener('click', () => {
-    const rect = stage.getBoundingClientRect()
+    const metrics = getStageMetrics()
     const vp = getViewport()
-    const next = zoomAtScreenPoint(vp, rect.left + rect.width / 2, rect.top + rect.height / 2, rect, vp.zoom / 1.25)
+    const next = zoomAtScreenPoint(vp, metrics.rect.left + metrics.rect.width / 2, metrics.rect.top + metrics.rect.height / 2, metrics.rect, vp.zoom / 1.25, metrics.scaleX, metrics.scaleY)
     setViewport({ x: next.x, y: next.y, zoom: next.zoom })
     applyViewportTransform()
     schedulePdfVisibilityCheck()
     onViewportChanged?.()
   })
   zoomPctBtn.addEventListener('click', () => {
-    const rect = stage.getBoundingClientRect()
+    const metrics = getStageMetrics()
     const vp = getViewport()
-    const next = zoomAtScreenPoint(vp, rect.left + rect.width / 2, rect.top + rect.height / 2, rect, 1.0)
+    const next = zoomAtScreenPoint(vp, metrics.rect.left + metrics.rect.width / 2, metrics.rect.top + metrics.rect.height / 2, metrics.rect, 1.0, metrics.scaleX, metrics.scaleY)
     setViewport({ x: next.x, y: next.y, zoom: next.zoom })
     applyViewportTransform()
     schedulePdfVisibilityCheck()
@@ -1261,15 +1306,17 @@ export function createWhiteboardCanvas({
         edgePanFrame = null
         return
       }
-      const rect = stage.getBoundingClientRect()
-      const edge = 44
+      const metrics = getStageMetrics()
+      const rect = metrics.rect
+      const edgeX = 44 * metrics.scaleX
+      const edgeY = 44 * metrics.scaleY
       const speed = 14
       let panX = 0
       let panY = 0
-      if (activeDrag.lastClientX < rect.left + edge) panX = speed
-      else if (activeDrag.lastClientX > rect.right - edge) panX = -speed
-      if (activeDrag.lastClientY < rect.top + edge) panY = speed
-      else if (activeDrag.lastClientY > rect.bottom - edge) panY = -speed
+      if (activeDrag.lastClientX < rect.left + edgeX) panX = speed
+      else if (activeDrag.lastClientX > rect.right - edgeX) panX = -speed
+      if (activeDrag.lastClientY < rect.top + edgeY) panY = speed
+      else if (activeDrag.lastClientY > rect.bottom - edgeY) panY = -speed
 
       if (panX !== 0 || panY !== 0) {
         const vp = getViewport()
@@ -1289,16 +1336,16 @@ export function createWhiteboardCanvas({
       return
     }
     event.preventDefault()
-    const rect = stage.getBoundingClientRect()
+    const metrics = getStageMetrics()
     const vp = getViewport()
     if (event.ctrlKey || event.metaKey) {
       const factor = Math.exp(-event.deltaY * 0.004)
-      const next = zoomAtScreenPoint(vp, event.clientX, event.clientY, rect, vp.zoom * factor)
+      const next = zoomAtScreenPoint(vp, event.clientX, event.clientY, metrics.rect, vp.zoom * factor, metrics.scaleX, metrics.scaleY)
       setViewport({ x: next.x, y: next.y, zoom: next.zoom })
     } else {
       setViewport({
-        x: vp.x - event.deltaX,
-        y: vp.y - event.deltaY,
+        x: vp.x - event.deltaX / metrics.scaleX,
+        y: vp.y - event.deltaY / metrics.scaleY,
         zoom: vp.zoom,
       })
     }
@@ -1313,10 +1360,10 @@ export function createWhiteboardCanvas({
     if (!event.dataTransfer?.types?.includes('application/x-easypaper-wb-doc')) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'copy'
-    const rect = stage.getBoundingClientRect()
+    const localPt = clientToLocal(event.clientX, event.clientY)
     dropGhostEl.classList.remove('hidden')
-    dropGhostEl.style.left = `${event.clientX - rect.left + 12}px`
-    dropGhostEl.style.top = `${event.clientY - rect.top + 12}px`
+    dropGhostEl.style.left = `${localPt.x + 12}px`
+    dropGhostEl.style.top = `${localPt.y + 12}px`
     const preset = getDropPreset?.()
     const modeLabel = preset ? ({
       horizontal: t('whiteboard:layout.horizontalShort'),
@@ -1341,8 +1388,7 @@ export function createWhiteboardCanvas({
     event.preventDefault()
     try {
       const parsed = JSON.parse(raw)
-      const rect = stage.getBoundingClientRect()
-      const worldPt = screenToWorld(event.clientX, event.clientY, rect, getViewport())
+      const worldPt = clientToWorld(event.clientX, event.clientY)
       onDropPaper?.(parsed.docId, {
         originX: worldPt.x,
         originY: worldPt.y,
@@ -1381,14 +1427,14 @@ export function createWhiteboardCanvas({
 
   function applyDragPointer(clientX, clientY) {
     if (!activeDrag) return
-    const rect = stage.getBoundingClientRect()
+    const metrics = getStageMetrics()
     const vp = getViewport()
     const state = getState()
-    const worldPt = screenToWorld(clientX, clientY, rect, vp)
+    const worldPt = clientToWorld(clientX, clientY, vp, metrics)
 
     if (activeDrag.kind === 'pan') {
-      const dx = clientX - activeDrag.startClientX
-      const dy = clientY - activeDrag.startClientY
+      const dx = (clientX - activeDrag.startClientX) / metrics.scaleX
+      const dy = (clientY - activeDrag.startClientY) / metrics.scaleY
       setViewport({
         x: activeDrag.startVpX + dx,
         y: activeDrag.startVpY + dy,
@@ -1512,10 +1558,12 @@ export function createWhiteboardCanvas({
     }
 
     if (activeDrag.kind === 'marquee') {
-      const x1 = Math.min(activeDrag.startClientX, clientX) - rect.left
-      const y1 = Math.min(activeDrag.startClientY, clientY) - rect.top
-      const w = Math.abs(clientX - activeDrag.startClientX)
-      const h = Math.abs(clientY - activeDrag.startClientY)
+      const localStart = clientToLocal(activeDrag.startClientX, activeDrag.startClientY, metrics)
+      const localCur = clientToLocal(clientX, clientY, metrics)
+      const x1 = Math.min(localStart.x, localCur.x)
+      const y1 = Math.min(localStart.y, localCur.y)
+      const w = Math.abs(localCur.x - localStart.x)
+      const h = Math.abs(localCur.y - localStart.y)
       marqueeEl.classList.remove('hidden')
       marqueeEl.style.left = `${x1}px`
       marqueeEl.style.top = `${y1}px`
@@ -1526,12 +1574,13 @@ export function createWhiteboardCanvas({
 
   stage.addEventListener('pointerdown', event => {
     if (event.target.closest('.wb-hud-bottom-right, .wb-suggested-pill')) return
+    focusStageForShortcuts(event.target)
     const tool = getTool()
     const opts = getToolOptions?.() || {}
     const state = getState()
-    const rect = stage.getBoundingClientRect()
+    const metrics = getStageMetrics()
     const vp = getViewport()
-    const worldPt = screenToWorld(event.clientX, event.clientY, rect, vp)
+    const worldPt = clientToWorld(event.clientX, event.clientY, vp, metrics)
 
     // Middle mouse, Space+drag, or Hand tool => infinite pan
     if (event.button === 1 || spacePressed || tool === 'hand') {
@@ -1622,10 +1671,10 @@ export function createWhiteboardCanvas({
         state.items[itemId] = {
           id: itemId,
           type: 'sticky',
-          x: Math.round(worldPt.x - 110),
-          y: Math.round(worldPt.y - 80),
-          w: 220,
-          h: 170,
+          x: Math.round(worldPt.x - 105),
+          y: Math.round(worldPt.y - 75),
+          w: 210,
+          h: 150,
           zIndex: z,
           color: opts.stickyColor || 'amber',
           text: '',
@@ -1634,10 +1683,10 @@ export function createWhiteboardCanvas({
         state.items[itemId] = {
           id: itemId,
           type: 'markdown',
-          x: Math.round(worldPt.x - 190),
-          y: Math.round(worldPt.y - 150),
-          w: 390,
-          h: 320,
+          x: Math.round(worldPt.x - 170),
+          y: Math.round(worldPt.y - 135),
+          w: 340,
+          h: 270,
           zIndex: z,
           title: t('whiteboard:markdown.defaultTitle'),
           content: '',
@@ -1649,13 +1698,13 @@ export function createWhiteboardCanvas({
         state.items[itemId] = {
           id: itemId,
           type: 'text',
-          x: Math.round(worldPt.x - 90),
-          y: Math.round(worldPt.y - 24),
-          w: 240,
-          h: 64,
+          x: Math.round(worldPt.x - 110),
+          y: Math.round(worldPt.y - 28),
+          w: 220,
+          h: 56,
           zIndex: z,
           text: '',
-          fontSize: 18,
+          fontSize: 16,
           color: '',
         }
       } else if (tool === 'shape') {
@@ -1874,7 +1923,7 @@ export function createWhiteboardCanvas({
     }
 
     const state = getState()
-    const rect = stage.getBoundingClientRect()
+    const metrics = getStageMetrics()
     const vp = getViewport()
 
     if (drag.kind === 'pan') {
@@ -1885,6 +1934,9 @@ export function createWhiteboardCanvas({
 
     if (drag.kind === 'item' || drag.kind === 'group' || drag.kind === 'frame' || drag.kind === 'resize') {
       if (drag.moved) {
+        if (drag.kind === 'resize' && drag.targetKind === 'item' && (state.strokes || []).some(s => s.anchorItemId === drag.targetId)) {
+          renderItems()
+        }
         onMutate?.({ recordHistory: true })
         schedulePdfVisibilityCheck(90)
       }
@@ -1967,7 +2019,7 @@ export function createWhiteboardCanvas({
     if (drag.kind === 'marquee') {
       marqueeEl.classList.add('hidden')
       if (!event) return
-      const endWorld = screenToWorld(event.clientX, event.clientY, rect, vp)
+      const endWorld = clientToWorld(event.clientX, event.clientY, vp, metrics)
       const minX = Math.min(drag.startWorldX, endWorld.x)
       const maxX = Math.max(drag.startWorldX, endWorld.x)
       const minY = Math.min(drag.startWorldY, endWorld.y)
@@ -1986,9 +2038,22 @@ export function createWhiteboardCanvas({
   stage.addEventListener('pointerup', finishActiveDrag)
   stage.addEventListener('pointercancel', finishActiveDrag)
 
+  // Keep item/frame selection synced when focusing an inline editor (sticky, markdown, text, shape, frame)
+  stage.addEventListener('focusin', event => {
+    const itemEl = event.target?.closest?.('.wb-item')
+    if (itemEl && !selection.itemIds.has(itemEl.dataset.itemId)) {
+      selectSingleItem(itemEl.dataset.itemId, false)
+      return
+    }
+    const frameEl = event.target?.closest?.('.wb-frame')
+    if (frameEl && selection.frameId !== frameEl.dataset.frameId) {
+      selectFrame(frameEl.dataset.frameId)
+    }
+  })
+
   // Space-to-pan keyboard listeners
   const onKeyDown = event => {
-    if (event.code === 'Space' && !isEditableElement(document.activeElement) && stage.isConnected && !stage.closest('.workspace-page:not(.active)')) {
+    if (event.code === 'Space' && !isEditableElement(document.activeElement) && stage.isConnected && !stage.closest('.workspace-page:not(.active)') && !stage.closest('#library-screen:not(.active)')) {
       if (!spacePressed) {
         spacePressed = true
         stage.classList.add('space-pan-ready')
@@ -2034,9 +2099,10 @@ export function createWhiteboardCanvas({
     fitSelection,
     focusBounds,
     getViewportCenterWorld() {
-      const rect = stage.getBoundingClientRect()
-      return screenToWorld(rect.left + rect.width / 2, rect.top + rect.height / 2, rect, getViewport())
+      const metrics = getStageMetrics()
+      return clientToWorld(metrics.rect.left + metrics.rect.width / 2, metrics.rect.top + metrics.rect.height / 2, getViewport(), metrics)
     },
+    focusStage: () => focusStageForShortcuts(null),
     setToolClass(tool) {
       stage.dataset.tool = tool
     },

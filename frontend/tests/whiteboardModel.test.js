@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  DEFAULT_PAGE_WIDTH,
+  DEFAULT_STACK_WIDTH,
   addPaperToState,
   alignItemsInState,
   buildConnectorGeometry,
@@ -39,6 +41,34 @@ test('infinite world coordinate round-trip supports negative and huge coordinate
   const afterWorld = screenToWorld(500, 400, rect, zoomed)
   assert.ok(Math.abs(beforeWorld.x - afterWorld.x) < 1e-6)
   assert.ok(Math.abs(beforeWorld.y - afterWorld.y) < 1e-6)
+})
+
+test('screenToWorld, worldToScreen, and zoomAtScreenPoint stay exact under non-1.0 UI scale zoom', () => {
+  for (const uiScale of [0.8, 0.9, 1.1, 1.25]) {
+    const rect = { left: 280 * uiScale, top: 48 * uiScale, width: 1000 * uiScale, height: 700 * uiScale }
+    const vp = { x: 180, y: -95, zoom: 0.75 }
+    const screen = worldToScreen(420, -210, rect, vp, uiScale, uiScale)
+    const back = screenToWorld(screen.x, screen.y, rect, vp, uiScale, uiScale)
+    assert.ok(Math.abs(back.x - 420) < 1e-6, `x mismatch at uiScale=${uiScale}`)
+    assert.ok(Math.abs(back.y - (-210)) < 1e-6, `y mismatch at uiScale=${uiScale}`)
+
+    const clientX = rect.left + 370 * uiScale
+    const clientY = rect.top + 260 * uiScale
+    const zoomed = zoomAtScreenPoint(vp, clientX, clientY, rect, 1.4, uiScale, uiScale)
+    const wBefore = screenToWorld(clientX, clientY, rect, vp, uiScale, uiScale)
+    const wAfter = screenToWorld(clientX, clientY, rect, zoomed, uiScale, uiScale)
+    assert.ok(Math.abs(wBefore.x - wAfter.x) < 1e-6, `zoom x drift at uiScale=${uiScale}`)
+    assert.ok(Math.abs(wBefore.y - wAfter.y) < 1e-6, `zoom y drift at uiScale=${uiScale}`)
+  }
+})
+
+test('paper pages and stacks use enlarged readable default sizing relative to notes', () => {
+  assert.ok(DEFAULT_PAGE_WIDTH >= 420)
+  assert.ok(DEFAULT_STACK_WIDTH >= 440)
+  const s = createEmptyBoardState()
+  const { items } = addPaperToState(s, { id: 'doc_sz', total_pages: 2 }, { originX: 0, originY: 0, layoutMode: 'horizontal' })
+  assert.equal(items[0].w, DEFAULT_PAGE_WIDTH)
+  assert.ok(items[0].h >= 600)
 })
 
 test('paper layouts place horizontal, vertical, N-column grid, and N-page stacks accurately', () => {

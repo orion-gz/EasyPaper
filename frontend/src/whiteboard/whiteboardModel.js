@@ -8,9 +8,10 @@
 
 export const MIN_ZOOM = 0.08
 export const MAX_ZOOM = 4.0
-export const DEFAULT_PAGE_WIDTH = 260
-export const DEFAULT_PAGE_HEIGHT = 368
-export const PAGE_GAP = 22
+export const DEFAULT_PAGE_WIDTH = 440
+export const DEFAULT_PAGE_HEIGHT = 622
+export const DEFAULT_STACK_WIDTH = 460
+export const PAGE_GAP = 28
 export const GROUP_HEADER_HEIGHT = 44
 export const GROUP_HEADER_GAP = 14
 export const DEFAULT_GROUP_COUNT_N = 5
@@ -62,28 +63,36 @@ export function clampZoom(zoom) {
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, value))
 }
 
-export function screenToWorld(screenX, screenY, containerRect, viewport) {
+export function screenToWorld(screenX, screenY, containerRect, viewport, uiScaleX = 1, uiScaleY = uiScaleX) {
   const zoom = clampZoom(viewport.zoom)
+  const sx = Number(uiScaleX) > 0 ? Number(uiScaleX) : 1
+  const sy = Number(uiScaleY) > 0 ? Number(uiScaleY) : 1
+  const localX = (screenX - containerRect.left) / sx
+  const localY = (screenY - containerRect.top) / sy
   return {
-    x: (screenX - containerRect.left - viewport.x) / zoom,
-    y: (screenY - containerRect.top - viewport.y) / zoom,
+    x: (localX - viewport.x) / zoom,
+    y: (localY - viewport.y) / zoom,
   }
 }
 
-export function worldToScreen(worldX, worldY, containerRect, viewport) {
+export function worldToScreen(worldX, worldY, containerRect, viewport, uiScaleX = 1, uiScaleY = uiScaleX) {
   const zoom = clampZoom(viewport.zoom)
+  const sx = Number(uiScaleX) > 0 ? Number(uiScaleX) : 1
+  const sy = Number(uiScaleY) > 0 ? Number(uiScaleY) : 1
   return {
-    x: worldX * zoom + viewport.x + containerRect.left,
-    y: worldY * zoom + viewport.y + containerRect.top,
+    x: (worldX * zoom + viewport.x) * sx + containerRect.left,
+    y: (worldY * zoom + viewport.y) * sy + containerRect.top,
   }
 }
 
-export function zoomAtScreenPoint(viewport, screenX, screenY, containerRect, nextZoom) {
+export function zoomAtScreenPoint(viewport, screenX, screenY, containerRect, nextZoom, uiScaleX = 1, uiScaleY = uiScaleX) {
   const prevZoom = clampZoom(viewport.zoom)
   const clampedNext = clampZoom(nextZoom)
-  const worldBefore = screenToWorld(screenX, screenY, containerRect, viewport)
-  const localX = screenX - containerRect.left
-  const localY = screenY - containerRect.top
+  const sx = Number(uiScaleX) > 0 ? Number(uiScaleX) : 1
+  const sy = Number(uiScaleY) > 0 ? Number(uiScaleY) : 1
+  const worldBefore = screenToWorld(screenX, screenY, containerRect, viewport, sx, sy)
+  const localX = (screenX - containerRect.left) / sx
+  const localY = (screenY - containerRect.top) / sy
   return {
     x: localX - worldBefore.x * clampedNext,
     y: localY - worldBefore.y * clampedNext,
@@ -118,10 +127,10 @@ export function pageSizeForDimension(dim, baseWidth = DEFAULT_PAGE_WIDTH) {
     const ratio = Number(dim.height) / Number(dim.width)
     return {
       w: Math.round(baseWidth),
-      h: Math.round(Math.max(160, Math.min(640, baseWidth * ratio))),
+      h: Math.round(Math.max(240, Math.min(980, baseWidth * ratio))),
     }
   }
-  return { w: DEFAULT_PAGE_WIDTH, h: DEFAULT_PAGE_HEIGHT }
+  return { w: Math.round(baseWidth), h: Math.round(baseWidth * (DEFAULT_PAGE_HEIGHT / DEFAULT_PAGE_WIDTH)) }
 }
 
 /**
@@ -169,7 +178,7 @@ export function computePaperLayout({
       chunks.push(orderedPages.slice(i, i + n))
     }
     let cursorX = startX
-    const stackW = 280
+    const stackW = DEFAULT_STACK_WIDTH
     chunks.forEach((chunk, chunkIdx) => {
       const size = pageSizeForDimension(getDim(chunk[0]), stackW)
       items.push({

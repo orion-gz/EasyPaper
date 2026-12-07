@@ -1088,9 +1088,9 @@ function mountWhiteboardPage(root, initialHost) {
           color: 'neutral',
           tags: ['imported'],
           x: hb.x,
-          y: hb.y - 360,
-          w: 400,
-          h: 320,
+          y: hb.y - 310,
+          w: 340,
+          h: 270,
           zIndex: nextZIndex(boardState),
         }
       } else {
@@ -1105,12 +1105,12 @@ function mountWhiteboardPage(root, initialHost) {
             sourcePage: entry.page,
             text: entry.quote ? `"${entry.quote}"\n\n${entry.text}` : entry.text,
             x: cx,
-            y: hb.y - 210,
-            w: 230,
-            h: 175,
+            y: hb.y - 180,
+            w: 210,
+            h: 150,
             zIndex: nextZIndex(boardState),
           }
-          cx += 248
+          cx += 228
         }
       }
       canvas.renderAll()
@@ -1221,8 +1221,8 @@ function mountWhiteboardPage(root, initialHost) {
         tags: ['ai-synthesis'],
         x: bounds ? Math.round(bounds.x + bounds.w + 48) : 120,
         y: bounds ? Math.round(bounds.y) : 120,
-        w: 440,
-        h: 360,
+        w: 360,
+        h: 300,
         zIndex: nextZIndex(boardState),
       }
       boardState.items[noteId] = noteItem
@@ -1479,73 +1479,89 @@ function mountWhiteboardPage(root, initialHost) {
 
   // ── Keyboard Shortcuts ───────────────────────────────────────────────────
 
-  const TOOL_SHORTCUTS = {
-    v: 'select',
-    h: 'hand',
-    c: 'connector',
-    n: 'sticky',
-    m: 'markdown',
-    t: 'text',
-    r: 'shape',
-    f: 'frame',
-    p: 'pen',
-    g: 'highlighter',
-    e: 'eraser',
+  const TOOL_SHORTCUT_CODES = {
+    KeyV: 'select',
+    KeyH: 'hand',
+    KeyC: 'connector',
+    KeyN: 'sticky',
+    KeyM: 'markdown',
+    KeyT: 'text',
+    KeyR: 'shape',
+    KeyF: 'frame',
+    KeyP: 'pen',
+    KeyG: 'highlighter',
+    KeyE: 'eraser',
   }
 
   const onKeyDown = event => {
-    if (!root.classList.contains('active')) return
-    if (document.querySelector('.wb-modal-overlay')) return
+    if (!root.classList.contains('active') || !root.closest('#library-screen.active')) return
+    if (document.querySelector('.wb-modal-overlay, .modal-overlay.is-visible, #chat-drawer.open')) return
 
     const mod = event.ctrlKey || event.metaKey
-    if (mod && event.key.toLowerCase() === 'f') {
+    if (mod && (event.code === 'KeyF' || event.key.toLowerCase() === 'f')) {
       event.preventDefault()
+      event.stopPropagation()
       searchInput.focus()
       searchInput.select()
       return
     }
-    if (isEditableTarget(event.target)) return
+    if (isEditableTarget(event.target)) {
+      if (event.key === 'Escape' && root.contains(event.target)) {
+        event.preventDefault()
+        event.stopPropagation()
+        event.target.blur?.()
+        canvas.focusStage?.()
+      }
+      return
+    }
 
-    if (mod && event.key.toLowerCase() === 'z') {
+    if (mod && (event.code === 'KeyZ' || event.key.toLowerCase() === 'z')) {
       event.preventDefault()
+      event.stopPropagation()
       if (event.shiftKey) performRedo()
       else performUndo()
       return
     }
-    if (mod && event.key.toLowerCase() === 'y') {
+    if (mod && (event.code === 'KeyY' || event.key.toLowerCase() === 'y')) {
       event.preventDefault()
+      event.stopPropagation()
       performRedo()
       return
     }
-    if (event.key === 'Delete' || event.key === 'Backspace') {
+    if (event.key === 'Delete' || event.key === 'Backspace' || event.code === 'Backspace' || event.code === 'Delete') {
       event.preventDefault()
+      event.stopPropagation()
       deleteSelected()
       return
     }
-    if (event.key === '[') {
+    if (event.key === '[' || event.code === 'BracketLeft') {
       event.preventDefault()
+      event.stopPropagation()
       drawer.toggle()
       return
     }
-    if (event.shiftKey && event.key === '!') {
+    if (event.shiftKey && (event.key === '!' || event.code === 'Digit1')) {
       event.preventDefault()
+      event.stopPropagation()
       canvas.fitAll()
       return
     }
-    if (event.shiftKey && event.key === '@') {
+    if (event.shiftKey && (event.key === '@' || event.code === 'Digit2')) {
       event.preventDefault()
+      event.stopPropagation()
       canvas.fitSelection()
       return
     }
     if (!mod && !event.altKey) {
-      const tool = TOOL_SHORTCUTS[event.key.toLowerCase()]
+      const tool = TOOL_SHORTCUT_CODES[event.code]
       if (tool) {
         event.preventDefault()
+        event.stopPropagation()
         setTool(tool)
       }
     }
   }
-  window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('keydown', onKeyDown, true)
 
   const onBeforeUnload = () => {
     if (dirty && activeBoardId) {
@@ -1618,7 +1634,7 @@ function mountWhiteboardPage(root, initialHost) {
     destroy() {
       if (saveTimer) clearTimeout(saveTimer)
       document.removeEventListener('click', onDocClick)
-      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('beforeunload', onBeforeUnload)
       canvas.destroy()
     },
