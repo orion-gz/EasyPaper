@@ -137,20 +137,28 @@ export function createWorkspaceTabs(adapter) {
     const closeBtn = makeBtn('close-split', 'x')
     actions.append(swapBtn, expandBtn, closeBtn)
     header.append(titleWrap, actions)
-    header.addEventListener('pointerdown', event => {
+    const focusHeader = event => {
       if (event.target.closest('.workspace-split-pane-btn')) return
       focusSplitPane(side)
-    })
+    }
+    header.addEventListener('pointerdown', focusHeader)
+    header.addEventListener('mousedown', focusHeader)
     swapBtn.addEventListener('click', () => enqueue(() => swapSplitPanes()))
     expandBtn.addEventListener('click', () => enqueue(() => exitSplit(side)))
     closeBtn.addEventListener('click', () => enqueue(() => exitSplit(side === 'left' ? 'right' : 'left')))
+    const armHeaderDrag = event => {
+      if (event.button !== 0 || !store || store.visibleTabs.length < 2) return
+      armTabPointerDown()
+    }
+    titleWrap.addEventListener('pointerdown', armHeaderDrag)
+    titleWrap.addEventListener('mousedown', armHeaderDrag)
     titleWrap.addEventListener('dragstart', event => {
       const currentSplit = store?.split
       const tabId = side === 'left' ? currentSplit?.leftId : currentSplit?.rightId
-      if (!tabId) { event.preventDefault(); return }
-      beginTabDrag(tabId, event, null)
+      if (!tabId) { event.preventDefault(); disarmTabPointerDown(); return }
+      beginTabDrag(tabId, event, tablist.querySelector(`[data-tab-id="${CSS.escape(tabId)}"]`))
     })
-    titleWrap.addEventListener('dragend', () => { if (dragId) { endDrag(); render() } })
+    titleWrap.addEventListener('dragend', () => { if (dragId) { endDrag(); render() } else disarmTabPointerDown() })
     return { header, iconEl, titleEl, swapBtn, expandBtn, closeBtn }
   }
   const splitHeaders = { left: createSplitHeader('left'), right: createSplitHeader('right') }
@@ -176,33 +184,60 @@ export function createWorkspaceTabs(adapter) {
     resizer.setAttribute('aria-valuenow', String(Math.round(clamped * 100)))
     return clamped
   }
+  let resizing = false
   let activeResizePointer = null
   let pendingRatio = SPLIT_RATIO_DEFAULT
-  resizer.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || !store?.split) return
-    event.preventDefault()
-    activeResizePointer = event.pointerId
+  function startSplitResize(pointerId = null) {
+    if (resizing || !store?.split) return
+    resizing = true
+    activeResizePointer = pointerId
     pendingRatio = store.split.ratio
-    resizer.setPointerCapture?.(event.pointerId)
+    if (pointerId !== null) resizer.setPointerCapture?.(pointerId)
     resizer.classList.add('dragging')
     outlet.classList.add('is-resizing-split')
-  })
-  resizer.addEventListener('pointermove', event => {
-    if (activeResizePointer !== event.pointerId || !store?.split) return
+  }
+  function moveSplitResize(clientX) {
+    if (!resizing || !store?.split) return
     const rect = outlet.getBoundingClientRect()
     if (!rect.width) return
-    pendingRatio = applySplitRatioVisual((event.clientX - rect.left) / rect.width)
-  })
-  function finishSplitResize(event) {
-    if (activeResizePointer !== event.pointerId) return
+    pendingRatio = applySplitRatioVisual((clientX - rect.left) / rect.width)
+  }
+  function finishSplitResize() {
+    if (!resizing) return
+    const pid = activeResizePointer
+    resizing = false
     activeResizePointer = null
-    if (resizer.hasPointerCapture?.(event.pointerId)) resizer.releasePointerCapture(event.pointerId)
+    if (pid !== null && resizer.hasPointerCapture?.(pid)) resizer.releasePointerCapture(pid)
     resizer.classList.remove('dragging')
     outlet.classList.remove('is-resizing-split')
     store?.setSplitRatio(pendingRatio)
   }
-  resizer.addEventListener('pointerup', finishSplitResize)
-  resizer.addEventListener('pointercancel', finishSplitResize)
+  resizer.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !store?.split) return
+    event.preventDefault()
+    startSplitResize(event.pointerId)
+  })
+  resizer.addEventListener('mousedown', event => {
+    if (event.button !== 0 || !store?.split || resizing) return
+    event.preventDefault()
+    startSplitResize(null)
+  })
+  window.addEventListener('pointermove', event => {
+    if (resizing && activeResizePointer === event.pointerId) moveSplitResize(event.clientX)
+  })
+  window.addEventListener('mousemove', event => {
+    if (resizing && activeResizePointer === null) moveSplitResize(event.clientX)
+  })
+  window.addEventListener('pointerup', event => {
+    if (resizing && activeResizePointer === event.pointerId) finishSplitResize()
+  })
+  window.addEventListener('pointercancel', event => {
+    if (resizing && activeResizePointer === event.pointerId) finishSplitResize()
+  })
+  window.addEventListener('mouseup', () => {
+    if (resizing && activeResizePointer === null) finishSplitResize()
+  })
+  window.addEventListener('blur', finishSplitResize)
   resizer.addEventListener('dblclick', () => {
     if (!store?.split) return
     const next = applySplitRatioVisual(SPLIT_RATIO_DEFAULT)
@@ -277,6 +312,7 @@ export function createWorkspaceTabs(adapter) {
       if (side === 'left' || side === 'right') focusSplitPane(side)
     }
     element.addEventListener('pointerdown', onInteract, true)
+    element.addEventListener('mousedown', onInteract, true)
     element.addEventListener('focusin', onInteract, true)
   }
   bindPagePaneFocus(library)
@@ -473,6 +509,18 @@ export function createWorkspaceTabs(adapter) {
   let dropBeforeId
   let dropTarget = null
   let splitDropSide = null
+  // WebKit transfers mousemoves into an iframe below the 48px tab bar before
+  // dragstart reaches its threshold unless iframes ignore pointer events on press.
+  function armTabPointerDown() {
+    outlet.classList.add('is-tab-pointer-down')
+  }
+  function disarmTabPointerDown() {
+    outlet.classList.remove('is-tab-pointer-down')
+  }
+  window.addEventListener('pointerup', disarmTabPointerDown, true)
+  window.addEventListener('pointercancel', disarmTabPointerDown, true)
+  window.addEventListener('mouseup', disarmTabPointerDown, true)
+  window.addEventListener('blur', disarmTabPointerDown)
   function clearDropTarget() {
     dropTarget?.classList.remove('drop-before', 'drop-after')
     dropTarget = null
@@ -543,6 +591,7 @@ export function createWorkspaceTabs(adapter) {
     dragScrollFrame = null
     clearDropTarget()
     setSplitDropSide(null)
+    disarmTabPointerDown()
     outlet.classList.remove('is-tab-dragging')
     dropOverlay.hidden = true
     tablist.querySelector('.dragging')?.classList.remove('dragging')
@@ -589,6 +638,10 @@ export function createWorkspaceTabs(adapter) {
     const ratio = store?.split ? store.split.ratio : 0.5
     return rect.left + rect.width * ratio
   }
+  outlet.addEventListener('dragenter', event => {
+    if (!dragId || !store || store.visibleTabs.length < 2) return
+    event.preventDefault()
+  })
   outlet.addEventListener('dragover', event => {
     if (!dragId || !store || store.visibleTabs.length < 2) return
     event.preventDefault()
@@ -711,11 +764,17 @@ export function createWorkspaceTabs(adapter) {
       close.addEventListener('click', () => enqueue(() => closeTab(tab.id)))
       item.append(button)
       if (!isMinimalUi() || tab.id !== 'page:library') item.append(close)
+      const armItemDrag = event => {
+        if (event.button !== 0 || event.target.closest('.workspace-tab-close')) return
+        if (store && store.visibleTabs.length >= 2) armTabPointerDown()
+      }
+      item.addEventListener('pointerdown', armItemDrag)
+      item.addEventListener('mousedown', armItemDrag)
       item.addEventListener('dragstart', event => {
-        if (event.target.closest('.workspace-tab-close')) { event.preventDefault(); return }
+        if (event.target.closest('.workspace-tab-close')) { event.preventDefault(); disarmTabPointerDown(); return }
         beginTabDrag(tab.id, event, item)
       })
-      item.addEventListener('dragend', () => { if (dragId) { endDrag(); render() } })
+      item.addEventListener('dragend', () => { if (dragId) { endDrag(); render() } else disarmTabPointerDown() })
       tablist.append(item)
     }
     if (store.active) outlet.setAttribute('aria-labelledby', `workspace-tab-${encodeURIComponent(store.activeTabId)}`)
@@ -760,6 +819,7 @@ export function createWorkspaceTabs(adapter) {
         if (side) focusSplitPane(side)
       }
       frame.contentDocument?.addEventListener('pointerdown', focusThisPane, true)
+      frame.contentDocument?.addEventListener('mousedown', focusThisPane, true)
       frame.contentDocument?.addEventListener('focusin', focusThisPane, true)
       frame.contentDocument?.addEventListener('keydown', event => {
         if (record.closed || record.store !== store || !visibleIds.has(tab.id)) return
@@ -830,11 +890,20 @@ export function createWorkspaceTabs(adapter) {
       library.classList.remove('active')
       delete library.dataset.splitPane
       library.classList.remove('focused')
+    } else {
+      library.classList.add('active')
     }
     if (!secondaryPagePane) {
       secondaryPageHost.hidden = true
       delete secondaryPageHost.dataset.splitPane
       secondaryPageHost.classList.remove('focused')
+    } else {
+      secondaryPageHost.hidden = false
+      if (nextSecondarySection && nextSecondarySection.parentElement !== secondaryPageOutlet) {
+        secondaryPageOutlet.scrollTop = 0
+        secondaryPageOutlet.append(nextSecondarySection)
+        movedPageSection = nextSecondarySection
+      }
     }
     if (!chatsPane) {
       delete compare.dataset.splitPane
@@ -844,6 +913,12 @@ export function createWorkspaceTabs(adapter) {
     }
 
     const activePages = new Set(pagePanes.map(pane => pane.tab.target))
+    if (pagePanes.length > 0) {
+      document.querySelectorAll('.workspace-page').forEach(section => {
+        const pageTarget = section.id.replace(/^page-/, '')
+        section.classList.toggle('active', activePages.has(pageTarget))
+      })
+    }
     const ownerStore = store
     const ownerPages = initializedPages
     const mode = adapter.mode()
@@ -873,16 +948,6 @@ export function createWorkspaceTabs(adapter) {
       } else {
         const isSecondary = pane === secondaryPagePane
         const host = isSecondary ? secondaryPageHost : library
-        if (isSecondary) {
-          secondaryPageHost.hidden = false
-          if (nextSecondarySection && nextSecondarySection.parentElement !== secondaryPageOutlet) {
-            secondaryPageOutlet.append(nextSecondarySection)
-            movedPageSection = nextSecondarySection
-          }
-          nextSecondarySection?.classList.add('active')
-        } else {
-          library.classList.add('active')
-        }
         if (currentSplit) host.dataset.splitPane = side
         else delete host.dataset.splitPane
         host.classList.toggle('focused', Boolean(currentSplit) && isFocused)
@@ -908,7 +973,7 @@ export function createWorkspaceTabs(adapter) {
           const isCurrent = () => token === generation && ownerStore === store && !shell.hidden && visibleIds.has(tab.id)
           // Loading must never occupy the navigation queue. Only visible
           // activations may restore scroll or open a route-specific overlay.
-          Promise.resolve(adapter.showPage(tab.target, restored, isCurrent, { activePages })).then(async () => {
+          Promise.resolve(adapter.showPage(tab.target, restored, isCurrent, { activePages, isFocused })).then(async () => {
             if (!isCurrent()) return
             ownerPages.add(tab.id)
             const page = document.getElementById(`page-${tab.target}`)

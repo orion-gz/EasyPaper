@@ -44,7 +44,8 @@ async function dragTabToSplitSide(page, tabId, side, { cancel = false } = {}) {
   }
 }
 
-test('dragging a tab left or right opens split view without reloading documents', async ({ page }) => {
+test('dragging a tab left or right opens split view without reloading documents', async ({ page, browserName }) => {
+  if (browserName === 'webkit') test.slow()
   await page.setViewportSize({ width: 1440, height: 900 })
   await setup(page)
   await openDoc(page, 'split-a')
@@ -105,7 +106,8 @@ test('dragging a tab left or right opens split view without reloading documents'
   await expect(tabEl(page, 'document:split-a')).toHaveAttribute('data-split-side', 'right')
 })
 
-test('split pane controls swap, expand, close split, resize, and persist across reload', async ({ page }) => {
+test('split pane controls swap, expand, close split, resize, and persist across reload', async ({ page, browserName }) => {
+  if (browserName === 'webkit') test.slow()
   await page.setViewportSize({ width: 1440, height: 900 })
   await setup(page)
   await openDoc(page, 'split-a')
@@ -173,7 +175,8 @@ test('split pane controls swap, expand, close split, resize, and persist across 
   await expect(tabBtn(page, 'document:split-a')).toHaveAttribute('aria-selected', 'true')
 })
 
-test('supports Page + Document and Page + Page split views and opens library papers in the opposite pane', async ({ page }) => {
+test('supports Page + Document and Page + Page split views and opens library papers in the opposite pane', async ({ page, browserName }) => {
+  if (browserName === 'webkit') test.slow()
   await page.setViewportSize({ width: 1440, height: 900 })
   await setup(page)
   await openDoc(page, 'split-a')
@@ -205,13 +208,57 @@ test('supports Page + Document and Page + Page split views and opens library pap
   const leftLibBox = await page.locator('#library-screen').boundingBox()
   expect(leftLibBox.x + leftLibBox.width).toBeLessThanOrEqual(notesBox.x + 1)
 
-  // Exiting Page + Page split restores #page-notes back into #page-outlet cleanly.
-  await page.locator('.workspace-split-pane-header[data-split-pane="left"] [data-split-action="expand"]').click()
+  // Reloading in Page + Page split restores both pages side by side cleanly.
+  await page.reload()
+  await expect(page.locator('#workspace-tab-panel')).toHaveClass(/is-split/)
+  await expect(page.locator('#page-library.active')).toBeVisible()
+  await expect(page.locator('#page-notes.active')).toBeVisible()
+  await expect(tabEl(page, 'page:library')).toHaveAttribute('data-split-side', 'left')
+  await expect(tabEl(page, 'page:notes')).toHaveAttribute('data-split-side', 'right')
+
+  // Expanding the secondary pane (Notes) keeps Notes visible and hides Library (no blank or stale screen).
+  await page.locator('.workspace-split-pane-header[data-split-pane="right"] [data-split-action="expand"]').click()
   await expect(page.locator('#workspace-tab-panel')).not.toHaveClass(/is-split/)
+  await expect(page.locator('#page-notes.active')).toBeVisible()
+  await expect(page.locator('#page-library.active')).toHaveCount(0)
   expect(await page.evaluate(() => document.getElementById('page-notes')?.parentElement?.id)).toBe('page-outlet')
+
+  // Swapping non-Library Page + Page split ([Dashboard | Notes]) keeps both panes active and visible.
+  await dragTabToSplitSide(page, 'page:dashboard', 'left')
+  await expect(page.locator('#page-dashboard.active')).toBeVisible()
+  await expect(page.locator('#page-notes.active')).toBeVisible()
+  await page.locator('.workspace-split-pane-header[data-split-pane="left"] [data-split-action="swap"]').click()
+  await expect(tabEl(page, 'page:notes')).toHaveAttribute('data-split-side', 'left')
+  await expect(tabEl(page, 'page:dashboard')).toHaveAttribute('data-split-side', 'right')
+  await expect(page.locator('#page-notes.active')).toBeVisible()
+  await expect(page.locator('#page-dashboard.active')).toBeVisible()
 })
 
-test('single tab cannot open split overlay and split geometry holds at 0.8 UI scale', async ({ page }) => {
+test('keyboard split shortcut, header drag swap, and workspace mode isolation', async ({ page, browserName }) => {
+  if (browserName === 'webkit') test.slow()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setup(page)
+  await openDoc(page, 'split-a')
+  await openDoc(page, 'split-b')
+
+  // Alt+Shift+ArrowRight splits the focused tab to the right pane.
+  await tabBtn(page, 'document:split-b').focus()
+  await page.keyboard.press('Alt+Shift+ArrowRight')
+  await expect(page.locator('#workspace-tab-panel')).toHaveClass(/is-split/)
+  await expect(tabEl(page, 'document:split-a')).toHaveAttribute('data-split-side', 'left')
+  await expect(tabEl(page, 'document:split-b')).toHaveAttribute('data-split-side', 'right')
+
+  // Switching to general mode clears split for general mode; returning to research restores it.
+  await page.locator('#app-sidebar button[data-workspace-mode="general"]').click()
+  await expect(page.locator('#workspace-tab-panel')).not.toHaveClass(/is-split/)
+  await page.locator('#app-sidebar button[data-workspace-mode="research"]').click()
+  await expect(page.locator('#workspace-tab-panel')).toHaveClass(/is-split/)
+  await expect(tabEl(page, 'document:split-a')).toHaveAttribute('data-split-side', 'left')
+  await expect(tabEl(page, 'document:split-b')).toHaveAttribute('data-split-side', 'right')
+})
+
+test('single tab cannot open split overlay and split geometry holds at 0.8 UI scale', async ({ page, browserName }) => {
+  if (browserName === 'webkit') test.slow()
   await page.addInitScript(() => localStorage.setItem('easypaper_ui_scale', '0.8'))
   await page.setViewportSize({ width: 1440, height: 900 })
   await setup(page)

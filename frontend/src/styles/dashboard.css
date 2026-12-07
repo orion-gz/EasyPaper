@@ -830,12 +830,14 @@ body.light-theme .dash-stat-delta.is-up {
 
 /* ── 대시보드 화면 내 가로/세로 스크롤바 숨김 ── */
 #page-outlet:has(#page-dashboard.active),
+.workspace-secondary-page-outlet:has(#page-dashboard.active),
 #page-dashboard,
 #page-dashboard * {
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
 #page-outlet:has(#page-dashboard.active)::-webkit-scrollbar,
+.workspace-secondary-page-outlet:has(#page-dashboard.active)::-webkit-scrollbar,
 #page-dashboard::-webkit-scrollbar,
 #page-dashboard *::-webkit-scrollbar {
   display: none;

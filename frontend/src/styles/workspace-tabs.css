@@ -194,6 +194,8 @@ body.sidebar-collapsed #tab-workspace .workspace-mode-switch-compact { display: 
 .workspace-split-drop-overlay[hidden] { display: none !important; }
 .workspace-split-page-host { position: absolute; inset: 0; width: 100%; height: 100%; background: var(--bg-primary); overflow: hidden; }
 body.light-theme #tab-workspace .workspace-split-page-host { background: var(--bg-base, #f3f7fc); }
+body[data-theme-id] #tab-workspace .workspace-split-page-host,
+body[data-theme-id] #tab-workspace .workspace-split-resizer { background: var(--bg-base, var(--bg-primary)); }
 
 #workspace-tab-panel.is-split {
   --split-header-height: 34px;
@@ -226,6 +228,7 @@ body.light-theme #tab-workspace .workspace-split-page-host { background: var(--b
   height: auto;
 }
 
+#workspace-tab-panel.is-tab-pointer-down .workspace-document-frame,
 #workspace-tab-panel.is-tab-dragging .workspace-document-frame,
 #workspace-tab-panel.is-resizing-split .workspace-document-frame { pointer-events: none; }
 #workspace-tab-panel.is-resizing-split { user-select: none; cursor: col-resize; }
@@ -234,6 +237,8 @@ body.light-theme #tab-workspace .workspace-split-page-host { background: var(--b
   position: absolute;
   top: 0;
   height: var(--split-header-height, 34px);
+  box-sizing: border-box;
+  overflow: hidden;
   z-index: 15;
   display: flex;
   align-items: center;
