@@ -109,9 +109,10 @@ export async function getWhiteboardDocDimensions(docId) {
 export function pickLodPixelWidth(worldWidth, zoom) {
   const dpr = Math.min(2, window.devicePixelRatio || 1)
   const screenPx = worldWidth * Math.max(0.1, zoom) * dpr
-  if (screenPx <= 280) return 260
-  if (screenPx <= 620) return 560
-  return 1080
+  if (screenPx <= 340) return 360
+  if (screenPx <= 760) return 760
+  if (screenPx <= 1220) return 1200
+  return 1600
 }
 
 function pumpQueue() {
