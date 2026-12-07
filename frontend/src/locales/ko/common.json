@@ -50,7 +50,7 @@
   "login.usernamePlaceholder": "아이디 입력",
   "login.remember": "로그인 상태 유지 (이 기기에서 자동 로그인)",
   "upload.inProgress": "파일 업로드 중…",
-  "update.developerComment": "개발자 한마디",
+  "update.developerComment": "개발자 코멘트",
   "legacy.ui.0001": "- **용어**: 뜻풀이",
   "legacy.ui.0002": "- 번역 시 어미는 무조건 경어체(~합니다, ~입니다)로 일관되게 끝맺으세요.",
   "legacy.ui.0003": "— 개념 연결·추천·히트맵·대시보드",
