@@ -79,7 +79,7 @@
   "empty.tipDrag": "가로, 세로, N열 그리드, N장 묶음 스택 방식으로 논문을 드롭할 수 있습니다.",
   "empty.tipFreeMove": "배치된 이후에는 모든 개별 페이지를 원하는 위치로 자유롭게 이동·정리할 수 있습니다.",
   "empty.tipPan": "스크롤 또는 Space + 드래그로 상하좌우 무한 이동, Ctrl+스크롤로 확대/축소합니다.",
-  "empty.title": "무한 연구 화이트보드",
+  "empty.title": "연구 화이트보드",
   "example.connCompares": "O(N²) → O(N) 구조 대체",
   "example.connExtends": "HBM I/O 병목 해결 (Exact)",
   "example.connFlash": "정확한 Long-Context 어텐션",
