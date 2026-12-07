@@ -821,20 +821,25 @@ test('starter chip, Enter submit vs Shift+Enter newline, and expand button work 
 
   const expandBtn = container.querySelector('.chat-input-expand-btn')
   const inputBox = container.querySelector('.chat-input-box')
+  const textarea = container.querySelector('.chat-input-textarea')
   assert.equal(expandBtn.getAttribute('aria-expanded'), 'false')
   await expandBtn.click()
   assert.equal(expandBtn.getAttribute('aria-expanded'), 'true')
   assert.equal(inputBox.classList.contains('expanded'), true)
+  assert.equal(textarea.style.flex, 'none')
+  assert.equal(textarea.style.height, 'clamp(180px, 40vh, 420px)')
+  assert.equal(textarea.style.maxHeight, 'none')
   await expandBtn.click()
   assert.equal(expandBtn.getAttribute('aria-expanded'), 'false')
   assert.equal(inputBox.classList.contains('expanded'), false)
+  assert.equal(textarea.style.flex, '')
+  assert.equal(textarea.style.maxHeight, '')
 
   const chip = container.querySelector('.chat-starter-chip')
   await chip.click()
   await new Promise((r) => setTimeout(r, 10))
   assert.equal(sentQuestions.length, 1)
 
-  const textarea = container.querySelector('.chat-input-textarea')
   textarea.value = 'Line 1'
   await textarea.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: true })
   assert.equal(sentQuestions.length, 1, 'Shift+Enter must not submit')
@@ -843,5 +848,154 @@ test('starter chip, Enter submit vs Shift+Enter newline, and expand button work 
   await new Promise((r) => setTimeout(r, 10))
   assert.equal(sentQuestions.length, 2)
   assert.equal(sentQuestions[1], 'Line 1')
+  pane.destroy()
+})
+
+test('SSE event: error with unmapped code (chat_stream_failed) renders visible error and retry button without leaking Korean in en locale', async () => {
+  const { container } = createFakeDom()
+  const requests = []
+  let call = 0
+  const origFetch = globalThis.fetch
+
+  globalThis.fetch = async (url, init = {}) => {
+    call += 1
+    if (call === 1) {
+      return { ok: true, status: 200, async json() { return { doc_id: 'doc_err', messages: [] } } }
+    }
+    requests.push(JSON.parse(init.body).question)
+    if (call === 2) {
+      return makeSseResponse([
+        'event: context\ndata: {"mode":"paper2code"}\n\n',
+        'event: error\ndata: {"code":"chat_stream_failed","message":"Provider timeout"}\n\n',
+        'event: done\ndata: {"failed":true}\n\n',
+      ])
+    }
+    if (call === 3) {
+      return makeSseResponse([
+        'event: error\ndata: {"code":"chat_stream_failed","message":"한국어 내부 오류"}\n\n',
+        'event: done\ndata: {"failed":true}\n\n',
+      ])
+    }
+    return makeSseResponse([
+      'event: answer\ndata: {"delta":"Recovered."}\n\n',
+      'event: done\ndata: {"answer_message_id":99}\n\n',
+    ])
+  }
+
+  try {
+    const pane = createPaper2CodeChatPane(container, {
+      mountModelPicker: () => ({ getValue: () => ({ provider: 'openai', model: 'gpt-6.2', effort: 'low' }), destroy() {} }),
+    })
+    await pane.loadDocument('doc_err', { targetType: 'concept', conceptId: 'c1', title: 'Attention' })
+
+    const textarea = container.querySelector('.chat-input-textarea')
+    const sendBtn = container.querySelector('.chat-send-btn')
+
+    textarea.value = 'First failing question'
+    await sendBtn.click()
+    await new Promise((r) => setTimeout(r, 10))
+
+    const errTexts1 = container.querySelectorAll('.chat-error-text')
+    assert.equal(errTexts1.length, 1)
+    assert.match(errTexts1[0].textContent, /Provider timeout/)
+    assert.ok(container.querySelector('.chat-retry-message-btn'))
+
+    // Second error has raw Korean message under default 'en' locale -> safe non-empty fallback
+    textarea.value = 'Second failing question'
+    await sendBtn.click()
+    await new Promise((r) => setTimeout(r, 10))
+
+    const errTexts2 = container.querySelectorAll('.chat-error-text')
+    assert.equal(errTexts2.length, 2)
+    assert.equal(/[가-힣]/.test(errTexts2[1].textContent), false)
+    assert.match(errTexts2[1].textContent, /Failed to generate response/)
+
+    // Clicking retry resends the failed question
+    const retryBtns = container.querySelectorAll('.chat-retry-message-btn')
+    await retryBtns[1].click()
+    await new Promise((r) => setTimeout(r, 10))
+    assert.equal(requests.length, 3)
+    assert.equal(requests[2], 'Second failing question')
+
+    pane.destroy()
+  } finally {
+    globalThis.fetch = origFetch
+  }
+})
+
+test('late AbortError from stopped stream 1 never strips subsequent stream 2 typing indicator or loading state', async () => {
+  const { container } = createFakeDom()
+  let rejectStream1Later = null
+  let resolveStream2 = null
+  let streamCount = 0
+
+  const pane = createPaper2CodeChatPane(container, {
+    mountModelPicker: () => ({ getValue: () => ({ provider: 'openai', model: 'gpt-6.2', effort: 'low' }), destroy() {} }),
+    fetchHistory: async () => ({ doc_id: 'doc_race', messages: [] }),
+    streamChat: async (_docId, payload, { onEvent }) => {
+      streamCount += 1
+      if (streamCount === 1) {
+        // Deliberately reject AFTER stop + stream 2 start
+        return new Promise((_, reject) => {
+          rejectStream1Later = () => {
+            const err = new Error('Aborted')
+            err.name = 'AbortError'
+            reject(err)
+          }
+        })
+      }
+      return new Promise((resolve) => {
+        resolveStream2 = () => {
+          onEvent({ type: 'answer', delta: `Reply for ${payload.question}` })
+          onEvent({ type: 'done', answer_message_id: 2 })
+          resolve()
+        }
+      })
+    },
+  })
+
+  await pane.loadDocument('doc_race', { targetType: 'concept', conceptId: 'c1', title: 'Attention' })
+
+  const textarea = container.querySelector('.chat-input-textarea')
+  const sendBtn = container.querySelector('.chat-send-btn')
+  const loadingProgress = container.querySelector('.chat-loading-progress')
+
+  // Start stream 1, then stop it
+  textarea.value = 'First question'
+  const p1 = sendBtn.click()
+  await new Promise((r) => setTimeout(r, 5))
+  assert.equal(sendBtn.dataset.state, 'streaming')
+  await sendBtn.click()
+  assert.equal(sendBtn.dataset.state, 'idle')
+
+  // Immediately start stream 2 BEFORE stream 1 promise rejects
+  textarea.value = 'Second question'
+  const p2 = sendBtn.click()
+  await new Promise((r) => setTimeout(r, 5))
+  assert.equal(sendBtn.dataset.state, 'streaming')
+  assert.ok(container.querySelector('.temp-typing'), 'stream 2 typing indicator must be visible')
+  assert.equal(loadingProgress.classList.contains('active'), true)
+
+  // Now stream 1's late AbortError rejects
+  rejectStream1Later()
+  await p1
+  await new Promise((r) => setTimeout(r, 10))
+
+  // Stream 2's active typing indicator & loading state must remain intact
+  assert.ok(container.querySelector('.temp-typing'), 'late AbortError from stream 1 must not strip stream 2 typing indicator')
+  assert.equal(loadingProgress.classList.contains('active'), true)
+  assert.equal(sendBtn.dataset.state, 'streaming')
+  assert.equal(container.querySelectorAll('.chat-error-text').length, 0)
+
+  // Complete stream 2 cleanly
+  resolveStream2()
+  await p2
+  await new Promise((r) => setTimeout(r, 10))
+
+  assert.equal(container.querySelector('.temp-typing'), null)
+  assert.equal(loadingProgress.classList.contains('active'), false)
+  assert.equal(sendBtn.dataset.state, 'idle')
+  assert.match(container.querySelector('.chat-message.assistant').textContent, /Reply for Second question/)
+
   pane.destroy()
 })

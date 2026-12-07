@@ -25,7 +25,7 @@ import {
   chatMessageText,
 } from '../chatCodeBlocks.js'
 import { icon } from '../icons.js'
-import { t, errorMessage } from '../i18n.js'
+import { t, errorMessage, getLocale } from '../i18n.js'
 
 function getStarterPrompts() {
   return [
@@ -314,6 +314,25 @@ function buildEvidenceVerificationPrompt(answer) {
   const prompt = t('chat:evidence.verifyPrompt') || 'Verify the evidence for the previous answer.'
   const target = t('chat:evidence.verifyTarget') || 'Answer to verify'
   return `${prompt}\n\n[${target}]:\n${answer}`
+}
+
+function resolveSafeErrorText(rawValue, fallbackText) {
+  const text = typeof rawValue === 'string' ? rawValue.trim() : ''
+  if (!text) return fallbackText
+  if (getLocale() !== 'ko' && /[가-힣]/.test(text)) return fallbackText
+  return text
+}
+
+function resolveStreamErrorMessage(event) {
+  const defaultFallback = t('paper2code:chat.streamError') || 'Failed to generate response.'
+  const safeEventFallback = resolveSafeErrorText(event?.fallback, '')
+  const safeMessage = resolveSafeErrorText(event?.message, '')
+  const fallbackText = safeEventFallback || safeMessage || defaultFallback
+  if (event && typeof event === 'object') {
+    const resolved = errorMessage({ ...event, fallback: fallbackText }, fallbackText)
+    if (resolved) return resolved
+  }
+  return fallbackText
 }
 
 /**
@@ -962,11 +981,13 @@ export function createPaper2CodeChatPane(containerEl, host = {}) {
     let responseVerification = null
     let streamErrorText = null
 
+    const isSuperseded = () => Boolean(activeStreamRun && activeStreamRun !== streamRun)
+
     try {
       await streamChat(targetDocId, payload, {
         signal: abortController.signal,
         onEvent: (event) => {
-          if (destroyed || streamRun.abortedByNav || currentDocId !== targetDocId) return
+          if (destroyed || streamRun.abortedByNav || currentDocId !== targetDocId || isSuperseded()) return
           const eventType = event?.type
           if (eventType === 'context') {
             if (parsePositiveInt(event.total_pages)) {
@@ -993,15 +1014,12 @@ export function createPaper2CodeChatPane(containerEl, host = {}) {
           } else if (eventType === 'verification') {
             responseVerification = event
           } else if (eventType === 'error') {
-            streamErrorText = errorMessage(
-              event,
-              event.message || event.fallback || t('paper2code:chat.streamError') || 'Failed to generate response.',
-            )
+            streamErrorText = resolveStreamErrorMessage(event)
           }
         },
       })
 
-      if (destroyed || streamRun.abortedByNav || currentDocId !== targetDocId) return
+      if (destroyed || streamRun.abortedByNav || currentDocId !== targetDocId || isSuperseded()) return
 
       removeTypingIndicator()
 
@@ -1027,7 +1045,7 @@ export function createPaper2CodeChatPane(containerEl, host = {}) {
         })
       }
     } catch (err) {
-      if (destroyed || streamRun.abortedByNav || currentDocId !== targetDocId) return
+      if (destroyed || streamRun.abortedByNav || currentDocId !== targetDocId || isSuperseded()) return
       removeTypingIndicator()
 
       if (err?.name === 'AbortError' || streamRun.abortedByUser) {
@@ -1041,10 +1059,8 @@ export function createPaper2CodeChatPane(containerEl, host = {}) {
         }
         updateClearButtonState()
       } else {
-        const msg = streamErrorText
-          || err?.message
-          || t('paper2code:chat.streamError')
-          || 'Failed to generate response.'
+        const defaultFallback = t('paper2code:chat.streamError') || 'Failed to generate response.'
+        const msg = streamErrorText || resolveSafeErrorText(err?.message, defaultFallback)
         if (!replyBubble) {
           const created = createAssistantMessage()
           replyMsgEl = created.msgEl
@@ -1163,9 +1179,11 @@ export function createPaper2CodeChatPane(containerEl, host = {}) {
     expandBtnEl.innerHTML = icon(expanded ? 'shrink' : 'expand', 14)
 
     if (expanded) {
+      textareaEl.style.flex = 'none'
       textareaEl.style.height = 'clamp(180px, 40vh, 420px)'
       textareaEl.style.maxHeight = 'none'
     } else {
+      textareaEl.style.flex = ''
       textareaEl.style.maxHeight = ''
       textareaEl.style.height = 'auto'
       if (textareaEl.scrollHeight) {
