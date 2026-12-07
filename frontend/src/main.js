@@ -4004,6 +4004,7 @@ class ProviderModelPicker {
     this._updateBtn()
     this._bindClose()
     window.addEventListener('lab-model-catalog', () => { this._updateBtn(); this.container.classList.remove('open') })
+    document.addEventListener('easypaper:locale-changed', () => this._updateBtn())
   }
 
   _build() {
@@ -4266,7 +4267,12 @@ class ProviderModelPicker {
   }
 
   _updateEffortCaption() {
-    const title = t('settings:reasoningEffort')
+    const rawTitle = t('settings:reasoningEffort')
+    if (rawTitle === 'reasoningEffort' && !this._settingsNsRequested) {
+      this._settingsNsRequested = true
+      loadNamespaces(['settings']).then(() => this._updateBtn())
+    }
+    const title = rawTitle && rawTitle !== 'reasoningEffort' ? rawTitle : 'Reasoning effort'
     const level = this._variants[this._slider.valueAsNumber].label.split(' · ').pop()
     this._effortSummary.textContent = title + ' · ' + level
     this._slider.setAttribute('aria-label', title)
@@ -4338,6 +4344,8 @@ const chatSidebarPicker = new ProviderModelPicker($('chat-sidebar-provider'), {
   compact: true,
   onChange: (provider, model) => changeProviderAndModel('chat', provider, model)
 })
+
+let graphChatPicker = null
 
 const _PDF_DOC_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>`
 const _TRASH_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`
@@ -4715,6 +4723,7 @@ async function refreshSystemSettings() {
     viewerTransPicker.setValue(sys.trans_provider || defaultProvider, sys.trans_model || defaultModel)
     settingTransPicker.setValue(sys.trans_provider || 'antigravity', sys.trans_model)
     chatSidebarPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
+    graphChatPicker?.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
     settingChatPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
     settingAnalysisPicker.setValue(sys.analysis_provider || sys.chat_provider || 'antigravity', sys.analysis_model || sys.chat_model)
     settingLibraryPicker.setValue(
@@ -5090,9 +5099,12 @@ async function changeProviderAndModel(type, newProvider, newModel) {
     easyEnglishController?.schedule()
     // sync settings pickers
     if (type === 'trans') {
+      viewerTransPicker.setValue(newProvider, newModel)
       settingTransPicker.setValue(newProvider, newModel)
       if (settingTransSameAsDefault) settingTransSameAsDefault.checked = false
     } else {
+      chatSidebarPicker.setValue(newProvider, newModel)
+      graphChatPicker?.setValue(newProvider, newModel)
       settingChatPicker.setValue(newProvider, newModel)
       if (settingChatSameAsDefault) settingChatSameAsDefault.checked = false
     }
@@ -5616,7 +5628,10 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     easyEnglishController?.schedule()
     // sync compact pickers
     if (transProvider && transModel) viewerTransPicker.setValue(transProvider, transModel)
-    if (chatProvider && chatModel) chatSidebarPicker.setValue(chatProvider, chatModel)
+    if (chatProvider && chatModel) {
+      chatSidebarPicker.setValue(chatProvider, chatModel)
+      graphChatPicker?.setValue(chatProvider, chatModel)
+    }
     if (!silent) showToast('설정이 저장되었습니다.', 'success')
     checkAIStatus()
     return res
@@ -9200,6 +9215,16 @@ researchGraphController = createResearchGraphController({
   },
   COMPARE_MIN_DOCS,
   COMPARE_MAX_DOCS,
+  mountChatModelPicker: (containerEl) => {
+    if (!containerEl) return null
+    graphChatPicker = new ProviderModelPicker(containerEl, {
+      compact: true,
+      onChange: (provider, model) => changeProviderAndModel('chat', provider, model),
+    })
+    const { provider, model } = chatSidebarPicker.getValue()
+    graphChatPicker.setValue(provider, model)
+    return graphChatPicker
+  },
   streamGraphChatAPI,
   formatChatHtml: (text) => formatChatHtml(text, 0),
   decorateCodeBlocks,

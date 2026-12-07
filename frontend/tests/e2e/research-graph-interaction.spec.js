@@ -223,14 +223,23 @@ test('research graph banner radius, right-sidebar AI Q&A with node context, and 
   expect(localRadius).toBeLessThanOrEqual(14)
   await page.locator('#rg-banner-exit-local').click()
 
-  // 2. Right-sidebar AI Q&A references selected paper + connected paper & graph data
+  // 2. Right-sidebar AI Q&A references selected paper + connected paper as inline chips (no dropdown)
   await page.locator('#rg-ask-node-ai-btn').click()
   await expect(page.locator('#rg-inspector-chat-pane')).toBeVisible()
-  await expect(page.locator('#rg-chat-context-card')).toContainText('Sparse Attention Transformer')
+  await expect(page.locator('#rg-chat-sources-toggle')).toHaveCount(0)
+  const sourceChips = page.locator('.rg-chat-source-chips')
+  await expect(sourceChips).toBeVisible()
+  await expect(sourceChips.locator('.rg-chat-source-chip.is-primary')).toContainText('Sparse Attention Transformer')
+  await expect(sourceChips.locator('.rg-chat-source-chip')).toHaveCount(2)
+  await expect(sourceChips).toContainText('Attention Is All You Need')
 
-  await page.locator('#rg-chat-sources-toggle').click()
-  await expect(page.locator('.rg-chat-sources-drawer')).toContainText('Attention Is All You Need')
-  await expect(page.locator('.rg-chat-sources-drawer')).toContainText('Sparse Attention Transformer')
+  // Clicking a related paper chip toggles its inclusion state
+  const relatedToggle = sourceChips.locator('[data-rg-chat-toggle-doc="p2"]')
+  await expect(relatedToggle).toHaveAttribute('aria-pressed', 'true')
+  await relatedToggle.click()
+  await expect(sourceChips.locator('[data-rg-chat-toggle-doc="p2"]')).toHaveAttribute('aria-pressed', 'false')
+  await sourceChips.locator('[data-rg-chat-toggle-doc="p2"]').click()
+  await expect(sourceChips.locator('[data-rg-chat-toggle-doc="p2"]')).toHaveAttribute('aria-pressed', 'true')
 
   await page.fill('#rg-chat-input', '이 논문과 연결된 논문의 차이는?')
   await page.click('#rg-chat-send-btn')
@@ -362,4 +371,83 @@ test('research graph v5: sync status, AI suggested links accept, perspective sub
   await expect(page.locator('#rg-resync-paper-btn')).toBeVisible()
   await page.locator('#rg-resync-paper-btn').click()
   await expect.poll(() => resyncPayload?.doc_id).toBe('p1')
+})
+
+test('research graph chat composer shows model dropdown and reasoning effort slider synced with chat settings', async ({ page }) => {
+  await mockBaseRoutes(page, { documents: [] })
+
+  let systemSettings = {
+    ollama_host: 'http://localhost:11434',
+    available_models: [],
+    default_ai_provider: 'claude_code',
+    default_ai_model: 'sonnet|medium',
+    trans_provider: 'claude_code',
+    trans_model: 'sonnet|medium',
+    chat_provider: 'claude_code',
+    chat_model: 'sonnet|medium',
+    analysis_provider: 'claude_code',
+    analysis_model: 'sonnet|medium',
+    library_provider: 'claude_code',
+    library_model: 'sonnet|medium',
+    openai_api_key: '',
+    gemini_api_key: '',
+    claude_api_key: '',
+    translation_prompt_template: '',
+  }
+  const savedPayloads = []
+
+  await page.route('**/api/availability', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ antigravity: false, claude_code: true, codex: true }),
+    }),
+  )
+  await page.route('**/api/settings/system', route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON()
+      savedPayloads.push(body)
+      systemSettings = { ...systemSettings, ...body }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'ok' }) })
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(systemSettings) })
+  })
+  await page.route('**/api/library/graph**', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MULTI_PAPER_GRAPH) }),
+  )
+  await page.route('**/api/library/recommendations/cached', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ recommendations: [] }) }),
+  )
+
+  await gotoApp(page)
+  await page.locator('[data-page="graph"]').click()
+  await expect(page.locator('.rg-physics-canvas')).toBeVisible()
+
+  await page.locator('#rg-ask-ai-btn').click()
+  const picker = page.locator('#rg-chat-provider')
+  await expect(picker).toBeVisible()
+  await expect(picker.locator('.picker-label')).toContainText('Sonnet 5.5')
+
+  // Reasoning effort details + slider are shown for effort-capable models
+  const effort = picker.locator('.picker-effort')
+  await expect(effort).toBeVisible()
+  await expect(effort.locator('summary')).toContainText('Medium')
+  await effort.locator('summary').click()
+  const slider = effort.locator('input[type="range"]')
+  await expect(slider).toBeVisible()
+  await slider.evaluate(el => {
+    el.value = '2'
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await expect(effort.locator('summary')).toContainText('High')
+  await expect.poll(() => savedPayloads.at(-1)?.chat_model).toBe('sonnet|high')
+
+  // Changing model via dropdown updates settings and syncs with chatSidebarPicker
+  await picker.locator('.provider-picker-btn').click()
+  await expect(picker.locator('.provider-picker-panel')).toBeVisible()
+  await picker.locator('.picker-model-item', { hasText: 'Opus 5.5' }).click()
+  await expect(picker.locator('.picker-label')).toContainText('Opus 5.5')
+  await expect.poll(() => savedPayloads.at(-1)?.chat_model).toBe('opus|medium')
+  await expect(page.locator('#chat-sidebar-provider .picker-label')).toContainText('Opus 5.5')
 })
