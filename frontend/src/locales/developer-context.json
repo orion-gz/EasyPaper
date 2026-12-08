@@ -6368,6 +6368,15 @@
   "paper2code:topbar.generate": {
     "description": "Topbar CTA button label when generating Paper2Code for the first time."
   },
+  "paper2code:topbar.menuActions": {
+    "description": "Section title for workspace actions inside the Paper2Code topbar kebab menu."
+  },
+  "paper2code:topbar.menuAiModel": {
+    "description": "Section title for the generation model selector inside the Paper2Code topbar kebab menu."
+  },
+  "paper2code:topbar.menuOpen": {
+    "description": "Tooltip and accessible label for the Paper2Code topbar kebab menu trigger and dialog."
+  },
   "paper2code:topbar.modelPickerTitle": {
     "description": "Tooltip and accessible label for the Paper2Code generation model and effort picker."
   },

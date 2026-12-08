@@ -16,44 +16,48 @@
   position: relative;
 }
 
-/* ── Top Control Bar ── */
+/* ── Top Control Bar (Minimal Operate Chrome, matches Research Whiteboard) ── */
 .p2c-topbar {
-  flex: 0 0 auto;
-  min-height: 50px;
+  flex: 0 0 48px;
+  height: 48px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 6px 12px;
+  gap: 12px;
+  padding: 0 12px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border);
   position: relative;
-  z-index: 40;
-  flex-wrap: wrap;
+  z-index: 45;
 }
 
 .p2c-topbar-left,
 .p2c-topbar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
-  flex-wrap: wrap;
+}
+
+.p2c-topbar-left {
+  flex: 1 1 auto;
 }
 
 .p2c-topbar-right {
+  flex-shrink: 0;
   margin-left: auto;
 }
 
 .p2c-icon-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
   flex-shrink: 0;
@@ -63,18 +67,70 @@
 .p2c-icon-btn:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-primary);
-  border-color: var(--border-strong);
+}
+
+.p2c-icon-btn:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--control-accent));
+  outline-offset: -2px;
 }
 
 .p2c-icon-btn.active {
-  color: var(--control-accent);
-  border-color: var(--control-accent);
-  background: color-mix(in srgb, var(--control-accent) 10%, var(--bg-elevated));
+  background: var(--control-accent-soft, var(--bg-elevated));
+  border-color: color-mix(in srgb, var(--control-accent) 28%, var(--border-strong));
+  color: var(--control-accent-text, var(--control-accent));
 }
 
 .p2c-icon-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* Primary AI Action Pill (matches Whiteboard AI build pill) */
+.p2c-action-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.p2c-action-pill:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--control-accent);
+}
+
+.p2c-action-pill:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--control-accent));
+  outline-offset: -2px;
+}
+
+.p2c-action-pill:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.p2c-action-pill-ai {
+  background: color-mix(in srgb, var(--control-accent) 13%, var(--bg-elevated));
+  border-color: color-mix(in srgb, var(--control-accent) 42%, transparent);
+  color: var(--control-accent);
+  font-weight: 600;
+}
+
+.p2c-action-pill-ai:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--control-accent) 20%, var(--bg-elevated));
+  border-color: var(--control-accent);
+  color: var(--control-accent);
 }
 
 /* ── Buttons ── */
@@ -170,27 +226,29 @@
   background: color-mix(in srgb, var(--control-accent) 10%, transparent);
 }
 
-/* ── Searchable Paper Picker ── */
+/* ── Searchable Paper Picker (Minimal Borderless Trigger) ── */
 .p2c-paper-picker {
   position: relative;
-  min-width: 220px;
-  max-width: 390px;
+  min-width: 0;
+  max-width: 320px;
+  flex: 0 1 auto;
 }
 
 .p2c-paper-picker-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  width: 100%;
-  height: 32px;
-  padding: 0 10px;
+  gap: 6px;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 8px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-elevated);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-primary);
   font-family: var(--font-body);
-  font-size: 12.5px;
-  font-weight: 550;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   cursor: pointer;
   text-align: left;
   transition: border-color 140ms ease, background-color 140ms ease;
@@ -198,30 +256,28 @@
 
 .p2c-paper-picker-btn:hover {
   background: var(--bg-hover);
-  border-color: var(--accent-mid, var(--control-accent));
 }
 
-.p2c-paper-picker-icon,
+.p2c-paper-picker-btn.open,
+.p2c-paper-picker-btn:focus-visible {
+  background: var(--bg-elevated);
+  border-color: var(--control-accent);
+  outline: none;
+}
+
 .p2c-caret {
   display: inline-flex;
   align-items: center;
-  color: var(--text-tertiary);
+  color: var(--text-muted);
   flex-shrink: 0;
 }
 
 .p2c-paper-picker-label {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.p2c-paper-picker-badges {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
 }
 
 .p2c-paper-dropdown {
@@ -324,45 +380,45 @@
   flex-wrap: wrap;
 }
 
-/* ── Pills & Badges ── */
-.p2c-topbar-pills {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.p2c-pill {
+/* ── Subtle Topbar Metadata & Badges ── */
+.p2c-topbar-meta {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
-  padding: 0 9px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
+  min-width: 0;
+  padding: 0 6px;
+  color: var(--text-muted);
   font-size: 11.5px;
-  font-weight: 550;
+  font-weight: 500;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.p2c-topbar-meta:empty {
+  display: none;
+}
+
+.p2c-topbar-meta-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.p2c-pill-github {
-  color: var(--text-primary);
-  border-color: color-mix(in srgb, var(--control-accent) 35%, var(--border));
-  background: color-mix(in srgb, var(--control-accent) 8%, var(--bg-elevated));
-}
-
-.p2c-pill-link {
+.p2c-topbar-meta-link {
   display: inline-flex;
   align-items: center;
-  color: var(--control-accent);
-  padding: 2px;
-  border-radius: 4px;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
-.p2c-pill-link:hover {
-  background: color-mix(in srgb, var(--control-accent) 14%, transparent);
+.p2c-topbar-meta-link:hover {
+  background: var(--bg-hover);
+  color: var(--control-accent);
 }
 
 .p2c-badge {
@@ -412,44 +468,149 @@ body.light-theme .p2c-badge-generated { color: #047857; }
 body.light-theme .p2c-badge-eligible { color: #0369a1; }
 body.light-theme .p2c-badge-ineligible { color: #b45309; }
 
-/* ── Topbar Model Picker Compact Layout ── */
-.p2c-topbar-model-picker .provider-picker:has(> .picker-effort) {
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-}
-
-.p2c-topbar-model-picker .picker-effort {
-  margin-top: 0;
-  padding: 0;
+/* ── Topbar Kebab Menu (matches Whiteboard / Viewer Kebab Overlay) ── */
+.p2c-kebab-wrap {
   position: relative;
 }
 
-.p2c-topbar-model-picker .picker-effort summary {
-  height: 32px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 9px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  font-size: 11.5px;
-  white-space: nowrap;
-  list-style: none;
-}
-
-.p2c-topbar-model-picker .picker-effort[open] input[type="range"] {
+.p2c-kebab-menu {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  width: 170px;
-  padding: 10px 12px;
-  height: 38px;
-  background: var(--bg-elevated);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 288px;
+  max-width: calc(100vw - 24px);
+  overflow: visible;
+  padding: 8px;
+  background: linear-gradient(var(--bg-panel, var(--bg-surface)), var(--bg-panel, var(--bg-surface))), var(--bg-base);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
-  z-index: 90;
+  box-shadow: var(--surface-hairline, 0 0 0 1px transparent), var(--shadow-floating, 0 14px 36px rgba(0, 0, 0, 0.28));
+  box-sizing: border-box;
+  animation: p2cMenuReveal 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.p2c-kebab-menu.hidden {
+  display: none;
+}
+
+@keyframes p2cMenuReveal {
+  from { opacity: 0; transform: translateY(-4px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.p2c-kebab-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.p2c-kebab-section-title {
+  padding: 4px 8px 3px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.p2c-kebab-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 5px 4px;
+  flex-shrink: 0;
+}
+
+/* AI Model & Reasoning Effort Block inside Kebab (matches whiteboard/viewer kebab picker) */
+.p2c-kebab-ai-block {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 6px 4px;
+}
+
+.p2c-kebab-ai-block .p2c-topbar-model-picker,
+.p2c-kebab-ai-block .provider-picker {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.p2c-kebab-ai-block .provider-model-dropdown {
+  width: 100%;
+  min-width: 0;
+}
+
+.p2c-kebab-ai-block .provider-picker-btn {
+  width: 100%;
+  min-width: 0;
+}
+
+.p2c-kebab-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.p2c-kebab-item.hidden {
+  display: none;
+}
+
+.p2c-kebab-item:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.p2c-kebab-item:focus-visible {
+  background: var(--bg-hover);
+  outline: 2px solid var(--focus-ring, var(--control-accent));
+  outline-offset: -2px;
+}
+
+.p2c-kebab-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.p2c-kebab-item.active {
+  background: var(--control-accent-soft, var(--bg-elevated));
+  border-color: color-mix(in srgb, var(--control-accent) 28%, var(--border-strong));
+  color: var(--control-accent-text, var(--control-accent));
+}
+
+.p2c-kebab-item svg {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.p2c-kebab-item:hover:not(:disabled) svg,
+.p2c-kebab-item.active svg {
+  color: currentColor;
+}
+
+.p2c-kebab-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ── Main Body & Right Chat Pane ── */
@@ -1819,5 +1980,14 @@ body.light-theme .p2c-verify-badge.is-warning { color: #b45309; }
   }
   .p2c-lang-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .p2c-topbar-meta {
+    display: none;
+  }
+  .p2c-paper-picker {
+    max-width: 200px;
   }
 }

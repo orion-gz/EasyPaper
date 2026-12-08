@@ -231,6 +231,14 @@ function createFakeDom() {
           }
           return null
         },
+        contains(other) {
+          let cur = other
+          while (cur) {
+            if (cur === this) return true
+            cur = cur.parentElement
+          }
+          return false
+        },
         querySelectorAll(selector) {
           const out = []
           const visit = (cur) => {
@@ -1279,4 +1287,87 @@ test('handleResetCode syncs clamped comments, jump menu, and resets #p2c-save-st
   const jumpMenuText = doc.rootPage.querySelector('#p2c-comments-jump-menu').textContent
   assert.match(jumpMenuText, /L2/)
   assert.equal(/L4/.test(jumpMenuText), false)
+})
+
+test('minimal topbar houses model picker and secondary actions inside kebab menu with mutual exclusion and Escape dismissal', async (t) => {
+  const docId = 'doc-kebab'
+  const { doc, session, host } = setupControllerHarness(t, {
+    fetchImpl: async (url) => {
+      const s = String(url)
+      if (s.endsWith('/api/paper2code/papers')) {
+        return jsonResponse({
+          papers: [{ doc_id: docId, title: 'Minimal Chrome Paper', eligible: true, has_project: true }],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}`)) {
+        return jsonResponse({
+          doc_id: docId,
+          document: { id: docId, title: 'Minimal Chrome Paper', content_revision: 1, processing_policy: 'inherit' },
+          eligibility: { doc_id: docId, content_revision: 1, status: 'ready', eligible: true, domain_category: 'cs_sw', detected_repos: ['https://github.com/org/repo'] },
+          project: {
+            doc_id: docId,
+            status: 'ready',
+            source_type: 'official_github',
+            repo_url: 'https://github.com/org/repo',
+            language: 'python',
+            framework: 'PyTorch',
+          },
+          concepts: [{ id: 'c1', title: 'Attention', order_index: 0, original_code: 'x = 1', key_lines: [] }],
+          comments: [],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}/chat/history`)) {
+        return jsonResponse({ doc_id: docId, messages: [] })
+      }
+      return jsonResponse({})
+    },
+  })
+
+  session.setItem('easypaper_paper2code_doc', docId)
+  await renderPaper2CodePage(host)
+
+  const kebabBtn = doc.rootPage.querySelector('#p2c-kebab-btn')
+  const kebabMenu = doc.rootPage.querySelector('#p2c-kebab-menu')
+  const paperPickerBtn = doc.rootPage.querySelector('#p2c-paper-picker-btn')
+  const paperDropdown = doc.rootPage.querySelector('#p2c-paper-dropdown')
+  const repoLink = doc.rootPage.querySelector('#p2c-kebab-repo-link')
+  const metaEl = doc.rootPage.querySelector('#p2c-topbar-pills')
+
+  // Model picker, Full Example, Refresh, and GitHub link live inside the kebab menu
+  assert.ok(kebabMenu.querySelector('#p2c-topbar-model-picker-mount'))
+  assert.ok(kebabMenu.querySelector('#p2c-full-example-btn'))
+  assert.ok(kebabMenu.querySelector('#p2c-refresh-btn'))
+  assert.equal(repoLink.classList.contains('hidden'), false)
+  assert.equal(repoLink.href, 'https://github.com/org/repo')
+  assert.match(metaEl.textContent, /Python · PyTorch/)
+
+  // Initially closed
+  assert.equal(kebabMenu.classList.contains('hidden'), true)
+  assert.equal(kebabBtn.getAttribute('aria-expanded'), 'false')
+
+  // Opening kebab sets aria-expanded & reveals menu
+  await kebabBtn.click()
+  assert.equal(kebabMenu.classList.contains('hidden'), false)
+  assert.equal(kebabBtn.getAttribute('aria-expanded'), 'true')
+
+  // Opening paper picker closes kebab menu (mutual exclusion)
+  await paperPickerBtn.click()
+  assert.equal(paperDropdown.classList.contains('hidden'), false)
+  assert.equal(kebabMenu.classList.contains('hidden'), true)
+
+  // Re-opening kebab closes paper picker
+  await kebabBtn.click()
+  assert.equal(paperDropdown.classList.contains('hidden'), true)
+  assert.equal(kebabMenu.classList.contains('hidden'), false)
+
+  // Escape closes kebab and returns focus to trigger
+  await doc.dispatchEvent({ type: 'keydown', key: 'Escape' })
+  assert.equal(kebabMenu.classList.contains('hidden'), true)
+  assert.equal(kebabBtn.focused, true)
+
+  // Outside click closes kebab
+  await kebabBtn.click()
+  assert.equal(kebabMenu.classList.contains('hidden'), false)
+  await doc.dispatchEvent({ type: 'click', target: doc.rootPage })
+  assert.equal(kebabMenu.classList.contains('hidden'), true)
 })
