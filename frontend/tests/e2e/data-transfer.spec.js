@@ -155,7 +155,7 @@ test('data transfer uses settings typography and keeps recovery actions hidden',
   for (const light of [false, true]) {
     await page.evaluate(light => document.body.classList.toggle('light-theme', light), light)
     const description = page.locator('[data-i18n="settings:dataTransfer.description"]')
-    await expect(description).toHaveCSS('font-size', '12.5px')
+    await expect(description).toHaveCSS('font-size', '13px')
     const color = await description.evaluate(el => getComputedStyle(el).getPropertyValue('--text-secondary').trim())
     expect(await description.evaluate(el => getComputedStyle(el).color)).toBe(await description.evaluate((el, color) => {
       const probe = document.createElement('span'); probe.style.color = color; el.append(probe)

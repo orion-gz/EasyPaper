@@ -1527,13 +1527,15 @@ export function createResearchGraphController(deps) {
               <option value="all"${tagFilter === 'all' ? ' selected' : ''}>${escapeHtml(t('common:researchGraph.filter.allTags'))}</option>
               ${tagOptionsHtml}
             </select>
-            <label class="rg-toggle-row">
+            <label class="rg-toggle-row toggle-switch">
               <input type="checkbox" id="rg-toggle-hide-leaves"${hideLeafNodes ? ' checked' : ''}>
-              <span>${escapeHtml(t('common:researchGraph.settings.hideLeafNodes'))}</span>
+              <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+              <span class="toggle-switch-label">${escapeHtml(t('common:researchGraph.settings.hideLeafNodes'))}</span>
             </label>
-            <label class="rg-toggle-row">
+            <label class="rg-toggle-row toggle-switch">
               <input type="checkbox" id="rg-toggle-unread-only"${unreadOnly ? ' checked' : ''}>
-              <span>${escapeHtml(t('common:researchGraph.settings.unreadOnly'))}</span>
+              <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+              <span class="toggle-switch-label">${escapeHtml(t('common:researchGraph.settings.unreadOnly'))}</span>
             </label>
             <div class="rg-pop-subhead">${escapeHtml(t('common:researchGraph.legend.nodeTypes'))}</div>
             <div class="rg-chip-grid">
@@ -1579,9 +1581,10 @@ export function createResearchGraphController(deps) {
               <span>${escapeHtml(t('common:researchGraph.settings.textFade'))}</span>
               <input type="range" id="rg-slider-text-fade" min="0.15" max="1.25" step="0.05" value="${physicsConfig.textFadeThreshold}">
             </label>
-            <label class="rg-toggle-row">
+            <label class="rg-toggle-row toggle-switch">
               <input type="checkbox" id="rg-toggle-arrows"${physicsConfig.showArrows ? ' checked' : ''}>
-              <span>${escapeHtml(t('common:researchGraph.settings.showArrows'))}</span>
+              <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+              <span class="toggle-switch-label">${escapeHtml(t('common:researchGraph.settings.showArrows'))}</span>
             </label>
             <div class="rg-pop-tools-grid">
               <button type="button" id="rg-path-finder-btn" class="rg-pop-action-btn${pathFinderMode ? ' is-active' : ''}" aria-pressed="${pathFinderMode}">${icon('gitBranch', 12)}<span>${escapeHtml(t('common:researchGraph.tools.pathFinder'))}</span></button>
@@ -2375,7 +2378,7 @@ export function createResearchGraphController(deps) {
       const node = graphEngine?.getNodeData(id)
       const label = truncateForList(node?.label || id, 16)
       const isLast = absIdx === navIndex
-      const sep = offset > 0 ? '<span aria-hidden="true">›</span>' : ''
+      const sep = offset > 0 ? `<span class="rg-nav-crumb-sep" aria-hidden="true">${icon('chevronRight', 10)}</span>` : ''
       return isLast
         ? `${sep}<span class="rg-nav-crumb-current">${escapeHtml(label)}</span>`
         : `${sep}<button type="button" class="rg-nav-crumb-btn" data-rg-nav-idx="${absIdx}">${escapeHtml(label)}</button>`
@@ -2891,7 +2894,7 @@ export function createResearchGraphController(deps) {
 
     const navBarHtml = renderNavBar()
     const focusControlsHtml = renderFocusControls(nodeData)
-    const askNodeBtnHtml = `<button type="button" id="rg-ask-node-ai-btn" class="rg-detail-ask-ai-btn">${icon('sparkles', 13)}<span>${escapeHtml(t('common:researchGraph.chat.askAboutNode'))}</span></button>`
+    const askNodeBtnHtml = `<button type="button" id="rg-ask-node-ai-btn" class="rg-detail-ask-ai-btn ai-action-btn is-block">${icon('sparkles', 14)}<span>${escapeHtml(t('common:researchGraph.chat.askAboutNode'))}</span></button>`
 
     if (nodeData.type === 'recommendation') {
       const linkedPapers = (neighborNodes || []).filter(n => n.type === 'paper')
@@ -3447,7 +3450,7 @@ export function createResearchGraphController(deps) {
 
     const searchWrap = document.createElement('div')
     searchWrap.className = 'rg-search-wrap rg-hud-search'
-    searchWrap.innerHTML = icon('search', 14)
+    searchWrap.innerHTML = icon('search', 15)
     libraryGraphSearchInput.removeAttribute('style')
     libraryGraphSearchInput.className = 'rg-search-input'
     searchWrap.appendChild(libraryGraphSearchInput)
@@ -3482,9 +3485,9 @@ export function createResearchGraphController(deps) {
     hudTopRight.className = 'rg-hud-top-right'
     hudTopRight.innerHTML = `
       <button type="button" id="rg-connect-mode-btn" class="rg-hud-pill-btn" aria-pressed="false" title="${escapeHtml(t('common:researchGraph.userLink.connectTooltip'))}">${icon('link2', 14)}<span>${escapeHtml(t('common:researchGraph.userLink.connectBtn'))}</span></button>
-      <button type="button" id="rg-ask-ai-btn" class="rg-hud-pill-btn" aria-pressed="false" title="${escapeHtml(t('common:researchGraph.chat.hudTooltip'))}">${icon('sparkles', 14)}<span>${escapeHtml(t('common:researchGraph.chat.hudBtn'))}</span></button>
-      <button type="button" id="rg-settings-toggle-btn" class="rg-hud-icon-btn" aria-expanded="false" aria-controls="rg-settings-popover" title="${escapeHtml(t('common:researchGraph.settings.title'))}" aria-label="${escapeHtml(t('common:researchGraph.settings.title'))}">${icon('settings', 15)}</button>
-      <button type="button" id="rg-inspector-toggle-btn" class="rg-hud-icon-btn" aria-expanded="false" title="${escapeHtml(t('common:researchGraph.inspector.expand'))}" aria-label="${escapeHtml(t('common:researchGraph.inspector.expand'))}">${icon('panelRight', 15)}</button>
+      <button type="button" id="rg-ask-ai-btn" class="rg-hud-pill-btn ai-action-btn" aria-pressed="false" title="${escapeHtml(t('common:researchGraph.chat.hudTooltip'))}">${icon('sparkles', 14)}<span>${escapeHtml(t('common:researchGraph.chat.hudBtn'))}</span></button>
+      <button type="button" id="rg-settings-toggle-btn" class="rg-hud-icon-btn" aria-expanded="false" aria-controls="rg-settings-popover" title="${escapeHtml(t('common:researchGraph.settings.title'))}" aria-label="${escapeHtml(t('common:researchGraph.settings.title'))}">${icon('settings', 16)}</button>
+      <button type="button" id="rg-inspector-toggle-btn" class="rg-hud-icon-btn" aria-expanded="false" title="${escapeHtml(t('common:researchGraph.inspector.expand'))}" aria-label="${escapeHtml(t('common:researchGraph.inspector.expand'))}">${icon('panelRight', 16)}</button>
     `
     canvasWrap.appendChild(hudTopRight)
 

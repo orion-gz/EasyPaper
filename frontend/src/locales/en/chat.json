@@ -37,7 +37,7 @@
   "code.label": "Code",
   "code.copy": "Copy code",
   "code.copied": "Copied",
-  "code.failed": "Copy failed — retry",
+  "code.failed": "Copy failed — try again",
   "readerScope.page": "Current page · {{page}}",
   "readerScope.section": "Current section · {{page}}",
   "readerScope.quote": "Selected passage",

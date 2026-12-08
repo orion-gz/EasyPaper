@@ -38,7 +38,7 @@ const DEFAULT_LABELS = Object.freeze({
   save: 'Save',
   cancel: 'Cancel',
   askAi: 'Ask AI',
-  commentPlaceholder: 'Add a comment on this code...',
+  commentPlaceholder: 'Add a comment on this code…',
   linePrefix: 'L',
   commentAria: 'Line comment',
   keyLineLabel: 'Key line',

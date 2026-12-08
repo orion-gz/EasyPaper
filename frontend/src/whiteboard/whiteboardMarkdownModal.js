@@ -79,7 +79,7 @@ export function openMarkdownNoteModal({
             ${icon('download', 14)}<span>.md</span>
           </button>
           <button type="button" class="wb-icon-btn wb-md-close-btn" aria-label="${escapeHtml(t('whiteboard:common.close'))}">
-            ${icon('x', 16)}
+            ${icon('x', 14)}
           </button>
         </div>
       </div>

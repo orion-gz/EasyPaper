@@ -262,7 +262,7 @@ function renderPaperRow(entry) {
           <span class="document-type-chip ${escapeHtml(doc.document_mode || 'research')}">${escapeHtml(documentTypeLabel(null, doc.document_mode || 'research', doc.document_type || 'research_paper'))}</span>
           <div class="notes-paper-row-counts">
             <span class="notes-count-chip" title="하이라이트">${icon('highlighter', 12)}${counts.highlight}</span>
-            <span class="notes-count-chip" title="언더라인">${icon('underline', 12)}${counts.underline}</span>
+            <span class="notes-count-chip" title="${t('library:article.underline')}">${icon('underline', 12)}${counts.underline}</span>
             <span class="notes-count-chip" title="메모">${icon('edit3', 12)}${counts.memo}</span>
           </div>
         </div>
@@ -332,10 +332,10 @@ function bindThumbFallback(container) {
 
 // ── 우측 상세 패널 ────────────────────────────────────────────────────
 const SUBTABS = [
-  { key: 'summary', label: '요약', icon: 'lightbulb' },
+  { key: 'summary', get label() { return t('dashboard:notesBriefingTab') }, icon: 'lightbulb' },
   { key: 'memo', label: '메모', icon: 'edit3' },
   { key: 'highlight', label: '하이라이트', icon: 'highlighter' },
-  { key: 'underline', label: '언더라인', icon: 'underline' },
+  { key: 'underline', get label() { return t('library:article.underline') }, icon: 'underline' },
   { key: 'all', label: '모든 주석', icon: 'layers' },
 ]
 
@@ -380,7 +380,7 @@ function renderPrimerSection(_labelIcon, labelText, innerHtml) {
 function renderSummaryTabContent(docId) {
   const cached = summaryCache.get(summaryCacheKey(docId))
   if (!cached || cached.status === 'loading') {
-    return `<div class="notes-summary-loading">${icon('refreshCw', 15)}<span>읽기 전 브리핑을 불러오는 중...</span></div>`
+    return `<div class="notes-summary-loading">${icon('refreshCw', 20)}<span>읽기 전 브리핑을 불러오는 중…</span></div>`
   }
   if (cached.status === 'error') {
     return `<div class="notes-empty" role="alert">${icon('alertTriangle', 24, 'aria-hidden="true"')}<p>브리핑을 불러오지 못했습니다.</p><button type="button" class="notes-summary-retry">${t('common:briefing.retry')}</button></div>`
@@ -442,7 +442,7 @@ function renderSummaryTabContent(docId) {
         </div>
       </li>
     `).join('')
-    parts.push(renderPrimerSection('flaskConical', '가설 → 실험 → 결과 흐름',
+    parts.push(renderPrimerSection('flaskConical', '가설·실험·결과 흐름',
       `<ol class="primer-experiment-flow">${stepsHtml}</ol>`))
   }
 
@@ -748,7 +748,7 @@ function openAnnotationInViewer(card) {
 function shellHtml() {
   return `
     <div class="notes-page-inner">
-      <p class="notes-page-subtitle">${notesCopy("논문별", "문서별")} 메모, 하이라이트, 언더라인을 확인하세요.</p>
+      <p class="notes-page-subtitle">${notesCopy("논문별", "문서별")} 메모, 하이라이트, 밑줄을 확인하세요.</p>
       <div class="notes-layout">
         <aside class="notes-sidebar">
           <div class="notes-sidebar-header">
@@ -756,11 +756,11 @@ function shellHtml() {
           </div>
           <div class="notes-search-box">
             ${icon('search', 14)}
-            <input type="text" class="notes-search-input" placeholder="${notesCopy("논문 검색...", "문서 검색...")}" />
+            <input type="text" class="notes-search-input" placeholder="${notesCopy("논문 검색…", "문서 검색…")}" />
           </div>
           <div class="notes-sort-box">
             <select class="notes-sort-select" aria-label="${notesCopy("논문 정렬 기준", "문서 정렬 기준")}">
-              <option value="recent">최근 읽은순</option>
+              <option value="recent">최근 읽은 순</option>
               <option value="title">제목순</option>
               <option value="uploaded">업로드순</option>
             </select>
@@ -773,13 +773,13 @@ function shellHtml() {
             <button type="button" class="notes-filter-tab-btn" data-filter="favorites">${icon('star', 12)} 즐겨찾기 <span class="notes-filter-count-fav">0</span></button>
           </div>
           <div class="notes-paper-list-items">
-            <div class="notes-empty"><p>불러오는 중...</p></div>
+            <div class="notes-empty"><p>불러오는 중…</p></div>
           </div>
         </aside>
         <section class="notes-detail">
           <div class="notes-detail-empty">
             ${icon('fileText', 40)}
-            <p>불러오는 중...</p>
+            <p>불러오는 중…</p>
           </div>
         </section>
       </div>

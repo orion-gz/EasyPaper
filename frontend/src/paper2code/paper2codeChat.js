@@ -414,7 +414,7 @@ export function createPaper2CodeChatPane(containerEl, host = {}) {
   headerIconEl.innerHTML = icon('messageCircle', 15)
   const titleEl = el('span', 'chat-title')
   titleEl.dataset.i18n = 'paper2code:chat.title'
-  titleEl.textContent = t('paper2code:chat.title') || 'AI Assistant · Paper2Code'
+  titleEl.textContent = t('paper2code:chat.title') || 'Paper2Code AI assistant'
   titleAreaEl.append(headerIconEl, titleEl)
 
   const headerActionsEl = el('div', 'p2c-chat-header-actions')

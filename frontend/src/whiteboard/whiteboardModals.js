@@ -51,7 +51,7 @@ export function openQuickLookModal({
           <button type="button" class="wb-btn-outline wb-ql-prev-btn" ${currentPage <= 1 ? 'disabled' : ''}>${icon('chevronLeft', 14)}<span>${escapeHtml(t('whiteboard:quicklook.prev'))}</span></button>
           <button type="button" class="wb-btn-outline wb-ql-next-btn" ${currentPage >= maxPages ? 'disabled' : ''}><span>${escapeHtml(t('whiteboard:quicklook.next'))}</span>${icon('chevronRight', 14)}</button>
           <button type="button" class="wb-btn-primary wb-ql-open-viewer-btn">${icon('externalLink', 13)}<span>${escapeHtml(t('whiteboard:page.openInViewer'))}</span></button>
-          <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+          <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 14)}</button>
         </div>
       </div>
       <div class="wb-quicklook-body">
@@ -213,7 +213,7 @@ export function openShortcutsModal() {
     <div class="wb-shortcuts-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('whiteboard:shortcuts.title'))}">
       <div class="wb-picker-header">
         <h3>${icon('keyboard', 16)}<span>${escapeHtml(t('whiteboard:shortcuts.title'))}</span></h3>
-        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 14)}</button>
       </div>
       <div class="wb-shortcuts-grid">
         ${groups.map(grp => `
@@ -292,13 +292,13 @@ export function openTemplatesModal({ onApplyTemplate, onOpenGuide }) {
         <h3>${icon('layoutTemplate', 16)}<span>${escapeHtml(t('whiteboard:templates.modalTitle'))}</span></h3>
         <div class="wb-picker-header-actions">
           ${onOpenGuide ? `<button type="button" class="wb-btn-outline wb-tpl-guide-btn">${icon('bookOpen', 13)}<span>${escapeHtml(t('whiteboard:guide.openGuideBtn'))}</span></button>` : ''}
-          <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+          <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 14)}</button>
         </div>
       </div>
       <div class="wb-template-featured-wrap">
-        <button type="button" class="wb-template-card wb-template-featured wb-accent-violet" data-template-key="example-guide">
+        <button type="button" class="wb-template-card wb-template-featured" data-template-key="example-guide">
           <div class="wb-template-card-head">
-            <span class="wb-template-badge">${icon('sparkles', 12)}<span>${escapeHtml(t('whiteboard:templates.exampleBadge'))}</span></span>
+            <span class="wb-template-badge">${escapeHtml(t('whiteboard:templates.exampleBadge'))}</span>
             <strong>${escapeHtml(t('whiteboard:templates.exampleTitle'))}</strong>
           </div>
           <p>${escapeHtml(t('whiteboard:templates.exampleDesc'))}</p>
@@ -393,7 +393,7 @@ export function openWhiteboardGuideModal({ onApplyExample, onOpenShortcuts }) {
     },
     {
       num: '05',
-      iconName: 'sparkles',
+      iconName: 'layoutGrid',
       accent: 'rose',
       title: t('whiteboard:guide.step5Title'),
       desc: t('whiteboard:guide.step5Desc'),
@@ -407,12 +407,12 @@ export function openWhiteboardGuideModal({ onApplyExample, onOpenShortcuts }) {
     <div class="wb-guide-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('whiteboard:guide.modalTitle'))}">
       <div class="wb-picker-header">
         <h3>${icon('bookOpen', 16)}<span>${escapeHtml(t('whiteboard:guide.modalTitle'))}</span></h3>
-        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 14)}</button>
       </div>
       <div class="wb-guide-body">
         <div class="wb-guide-hero">
           <div class="wb-guide-hero-text">
-            <span class="wb-template-badge">${icon('sparkles', 12)}<span>${escapeHtml(t('whiteboard:guide.scenarioBadge'))}</span></span>
+            <span class="wb-template-badge">${escapeHtml(t('whiteboard:guide.scenarioBadge'))}</span>
             <h4>${escapeHtml(t('whiteboard:guide.scenarioTitle'))}</h4>
             <p>${escapeHtml(t('whiteboard:guide.scenarioDesc'))}</p>
           </div>
@@ -464,7 +464,7 @@ export function openWhiteboardGuideModal({ onApplyExample, onOpenShortcuts }) {
         <button type="button" class="wb-btn-outline wb-guide-shortcuts-btn">${icon('keyboard', 13)}<span>${escapeHtml(t('whiteboard:shortcuts.title'))}</span></button>
         <div class="wb-guide-footer-right">
           <button type="button" class="wb-btn-outline wb-picker-cancel">${escapeHtml(t('whiteboard:common.close'))}</button>
-          <button type="button" class="wb-btn-primary wb-guide-apply-btn">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:guide.loadExampleBtn'))}</span></button>
+          <button type="button" class="wb-btn-primary wb-guide-apply-btn">${icon('layoutTemplate', 14)}<span>${escapeHtml(t('whiteboard:guide.loadExampleBtn'))}</span></button>
         </div>
       </div>
     </div>
@@ -512,7 +512,7 @@ export function openPageFilterModal({ groupTitle, totalPages = 1, currentPages =
     <div class="wb-pagefilter-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('whiteboard:pageFilter.title'))}">
       <div class="wb-picker-header">
         <h3>${icon('filter', 15)}<span>${escapeHtml(t('whiteboard:pageFilter.title'))} — ${escapeHtml(groupTitle)}</span></h3>
-        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 14)}</button>
       </div>
       <div class="wb-pagefilter-body">
         <div class="wb-pagefilter-input-row">
@@ -684,7 +684,7 @@ export function openAiAutoBuildModal({
           <h3>${icon('sparkles', 16)}<span>${escapeHtml(t('whiteboard:autoBuild.modalTitle'))}</span></h3>
           <p class="wb-ai-build-subtitle">${escapeHtml(t('whiteboard:autoBuild.modalSubtitle'))}</p>
         </div>
-        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 14)}</button>
       </div>
 
       <div class="wb-ai-build-body">
@@ -770,7 +770,7 @@ export function openAiAutoBuildModal({
         <span class="wb-ai-build-footer-note">${escapeHtml(t('whiteboard:autoBuild.undoHint'))}</span>
         <div class="wb-picker-footer-btns">
           <button type="button" class="wb-btn-outline wb-picker-cancel">${escapeHtml(t('whiteboard:common.cancel'))}</button>
-          <button type="button" class="wb-btn-primary wb-ab-run-btn"${!hasPapers ? ' disabled' : ''}>${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.startBtn'))}</span></button>
+          <button type="button" class="wb-btn-primary wb-ab-run-btn ai-action-btn"${!hasPapers ? ' disabled' : ''}>${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.startBtn'))}</span></button>
         </div>
       </div>
     </div>

@@ -42,7 +42,7 @@ body[data-ui-style="editorial"]::after {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 9998;
+  z-index: calc(var(--z-popover) - 1);
   opacity: 0.022;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
 }
@@ -53,7 +53,6 @@ body[data-ui-style="editorial"] :is(
   .doc-list-title,
   .trans-text,
   .insight-summary-box,
-  .aic-title,
   .notes-paper-row-title,
   .notes-paper-header-title
 ) {
@@ -96,8 +95,8 @@ kbd {
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.2;
-  padding: 2px 5px;
-  border-radius: 4px;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
   border: 1px solid var(--border-strong);
   background: var(--bg-elevated);
   color: var(--text-secondary);
@@ -126,10 +125,10 @@ kbd {
 }
 
 .ui-sliding-pill {
-  border-radius: calc(var(--radius-md) - 2px);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  box-shadow: var(--surface-hairline), var(--shadow-minimal);
+  border-radius: var(--seg-item-radius);
+  background: var(--seg-active-bg);
+  border: 1px solid var(--seg-active-border);
+  box-shadow: none;
 }
 
 .ui-sliding-underline {
@@ -151,8 +150,6 @@ kbd {
   .btn,
   .file-btn,
   .file-btn-outline,
-  .icon-btn,
-  .floating-nav-btn,
   .doc-open-btn,
   .doc-restore-btn
 ):active:not(:disabled) {
@@ -169,20 +166,6 @@ kbd {
   background-clip: border-box !important;
   -webkit-text-fill-color: currentColor !important;
   color: var(--text-primary);
-}
-
-/* Tactile Minimal Toast */
-.toast {
-  border-radius: var(--radius-md);
-  padding: 10px 16px;
-  font-size: 13px;
-  font-weight: 500;
-  box-shadow: var(--surface-hairline), var(--shadow-floating);
-  transition: transform 200ms var(--ease-out-expo), opacity 160ms ease;
-  opacity: 0;
-}
-.toast.show {
-  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {

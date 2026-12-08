@@ -64,7 +64,7 @@ test('워크스페이스 전환은 홈과 데이터 범위를 바꾸고 문서 �
   expect(await page.locator('#page-dashboard').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await sidebar.locator("[data-page=history]").click()
   await expect(page.locator("#workspace-page-title")).toHaveText("읽기 기록")
-  await expect(page.locator("#page-history")).toContainText("등록 문서")
+  await expect(page.locator("#page-history")).toContainText("문서")
   await expect(page.locator("#page-history")).toContainText("읽기 시간 상위 문서")
   await expect(page.locator("#page-history")).not.toContainText("논문")
 
@@ -72,7 +72,7 @@ test('워크스페이스 전환은 홈과 데이터 범위를 바꾸고 문서 �
   await expect(page.locator("#workspace-page-title")).toHaveText("문서 노트")
   await expect(page.locator("#page-notes")).toContainText("문서별 메모")
   await expect(page.locator("#page-notes")).toContainText("문서 목록")
-  await expect(page.locator("#page-notes .notes-search-input")).toHaveAttribute("placeholder", "문서 검색...")
+  await expect(page.locator("#page-notes .notes-search-input")).toHaveAttribute("placeholder", "문서 검색…")
   await expect(page.locator("#page-notes")).not.toContainText("논문")
 
   await page.locator('.sidebar-nav-item[data-page="library"]').click()

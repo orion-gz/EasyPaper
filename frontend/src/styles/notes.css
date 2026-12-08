@@ -6,7 +6,7 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 20px;
   min-height: 0;
 }
 
@@ -42,7 +42,7 @@
 }
 .notes-sidebar-header h3 {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 650;
   letter-spacing: -0.01em;
   color: var(--text-primary);
@@ -56,20 +56,21 @@
   margin: 10px 14px;
   color: var(--text-muted);
 }
-.notes-search-box svg { position: absolute; left: 10px; pointer-events: none; }
+.notes-search-box svg { position: absolute; left: 11px; width: 15px; height: 15px; pointer-events: none; }
 .notes-search-input {
   width: 100%;
-  padding: 8px 10px 8px 32px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
+  height: var(--field-h-sm);
+  padding: 0 10px 0 36px;
+  border-radius: var(--field-radius);
+  border: 1px solid var(--field-border);
+  background: var(--field-bg);
   color: var(--text-primary);
   font-family: var(--font-body);
-  font-size: 12.5px;
+  font-size: var(--control-font);
   outline: none;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.notes-search-input:focus { border-color: var(--control-accent); }
+.notes-search-input:focus { border-color: var(--control-accent); box-shadow: var(--field-focus-ring); }
 .notes-search-input::placeholder { color: var(--text-muted); }
 
 .notes-sort-box {
@@ -77,24 +78,31 @@
   position: relative;
   margin: 0 14px 10px;
 }
-.notes-sort-select {
+.notes-sort-select,
+.notes-annotation-sort-select {
   width: 100%;
   appearance: none;
-  padding: 7px 30px 7px 10px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
+  -webkit-appearance: none;
+  height: var(--field-h-sm);
+  padding: 0 32px 0 10px;
+  border-radius: var(--field-radius);
+  border: 1px solid var(--field-border);
+  background: var(--field-bg);
+  color: var(--text-primary);
   font-family: var(--font-body);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--control-font);
+  font-weight: 500;
   cursor: pointer;
   outline: none;
-  transition: border-color 0.15s ease, color 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.notes-sort-select:hover,
-.notes-sort-select:focus { border-color: var(--control-accent); color: var(--text-primary); }
-.notes-sort-icon {
+.notes-sort-select:focus,
+.notes-annotation-sort-select:focus { border-color: var(--control-accent); box-shadow: var(--field-focus-ring); }
+/* The app swaps native selects for .custom-select-picker at runtime; it draws its own chevron. */
+:is(.notes-sort-box, .notes-annotation-sort-box) .custom-select-picker { width: 100%; }
+:is(.notes-sort-box, .notes-annotation-sort-box):has(.custom-select-picker) > :is(.notes-sort-icon, .notes-annotation-sort-icon) { display: none; }
+.notes-sort-icon,
+.notes-annotation-sort-icon {
   position: absolute;
   top: 50%;
   right: 10px;
@@ -108,22 +116,24 @@
   flex-shrink: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2px;
+  gap: var(--seg-gap);
   margin: 0 14px 10px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
+  padding: var(--seg-pad);
+  border: 1px solid var(--seg-border);
+  border-radius: var(--seg-radius);
+  background: var(--seg-bg);
 }
+/* Four tabs share the 320px sidebar: padding/font stay below the seg tokens so labels don't clip. */
 .notes-filter-tab-btn {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 3px;
   min-width: 0;
-  padding: 5px 4px;
-  border: none;
-  border-radius: var(--radius-sm);
+  height: var(--seg-item-h);
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--seg-item-radius);
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-body);
@@ -134,14 +144,19 @@
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 .notes-filter-tab-btn:hover { color: var(--text-primary); }
-.notes-filter-tab-btn.active { background: var(--bg-elevated); color: var(--text-primary); }
-.notes-filter-tab-btn span {
-  font-size: 10px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  color: inherit;
-  opacity: 0.78;
+.notes-filter-tab-btn.active {
+  background: var(--seg-active-bg);
+  border-color: var(--seg-active-border);
+  color: var(--seg-active-fg);
 }
+.ui-sliding-host .notes-filter-tab-btn.active { border-color: transparent; }
+.notes-filter-tab-btn span {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.notes-filter-tab-btn.active span { color: var(--text-secondary); }
 
 .notes-paper-list-items {
   flex: 1 1 auto;
@@ -157,7 +172,7 @@
 .notes-paper-row {
   display: flex;
   gap: 10px;
-  padding: 9px 10px;
+  padding: 10px 10px;
   border-radius: var(--radius-md);
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
@@ -170,7 +185,7 @@
 }
 .notes-paper-row-body { min-width: 0; flex: 1 1 auto; }
 .notes-paper-row-title {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 650;
   color: var(--text-primary);
   line-height: 1.35;
@@ -255,25 +270,25 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  color: var(--text-muted);
+  gap: 10px;
+  color: var(--text-secondary);
   text-align: center;
-  padding: 40px;
+  padding: 40px 16px;
 }
-.notes-detail-empty p { margin: 0; font-size: 13px; line-height: 1.6; }
+.notes-detail-empty p { margin: 0; font-size: 13px; line-height: 1.55; }
 
 .notes-paper-header {
   flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 18px 22px;
+  padding: 20px 24px;
   border-bottom: 1px solid var(--border);
 }
 .notes-paper-header-info { min-width: 0; flex: 1 1 auto; }
 .notes-paper-header-title {
   margin: 0;
-  font-size: 15.5px;
+  font-size: 16px;
   font-weight: 680;
   letter-spacing: -0.015em;
   color: var(--text-primary);
@@ -302,37 +317,38 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 11px;
-  border-radius: var(--radius-sm);
+  height: var(--control-h);
+  padding: 0 12px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
+  background: transparent;
   color: var(--text-primary);
   font-family: var(--font-body);
-  font-size: 12px;
+  font-size: var(--control-font);
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+  transition: background-color 0.15s ease;
 }
-.notes-open-viewer-btn:hover { background: var(--bg-hover); border-color: var(--control-accent); color: var(--control-accent-text); }
+.notes-open-viewer-btn:hover { background: var(--bg-hover); }
 
 .notes-tabs {
   flex-shrink: 0;
   display: flex;
   gap: 16px;
-  padding: 0 22px;
+  padding: 0 24px;
   border-bottom: 1px solid var(--border);
 }
 .notes-tab-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 11px 2px;
+  padding: 12px 2px;
   border: none;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-body);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 650;
   cursor: pointer;
   transition: color 0.15s ease, border-color 0.15s ease;
@@ -349,18 +365,18 @@
   border-bottom-color: transparent;
 }
 .notes-tab-count {
-  font-size: 10.5px;
-  font-weight: 650;
+  font-size: 11px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }
-.notes-tab-btn.active .notes-tab-count { color: var(--control-accent-text); }
+.notes-tab-btn.active .notes-tab-count { color: var(--text-secondary); }
 
 .notes-tab-content {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 18px 22px 26px;
+  padding: 20px 24px 28px;
 }
 
 .notes-annotation-toolbar {
@@ -372,38 +388,11 @@
 }
 .notes-annotation-toolbar label {
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 .notes-annotation-sort-box { position: relative; }
-.notes-annotation-sort-select {
-  min-width: 138px;
-  padding: 6px 28px 6px 9px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-family: var(--font-body);
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  appearance: none;
-  outline: none;
-}
-.notes-annotation-sort-select:hover,
-.notes-annotation-sort-select:focus {
-  border-color: var(--control-accent);
-  color: var(--text-primary);
-}
-.notes-annotation-sort-icon {
-  position: absolute;
-  top: 50%;
-  right: 9px;
-  display: inline-flex;
-  color: var(--text-muted);
-  pointer-events: none;
-  transform: translateY(-50%);
-}
+.notes-annotation-sort-select { width: auto; min-width: 138px; }
 
 .notes-card-list {
   display: flex;
@@ -426,8 +415,8 @@
   border-color: color-mix(in srgb, var(--notes-item-accent) 48%, var(--border-strong));
 }
 .notes-card-memo { --notes-item-accent: var(--control-accent); }
-.notes-card-highlight { --notes-item-accent: #eab308; }
-.notes-card-underline { --notes-item-accent: #22c55e; }
+.notes-card-highlight { --notes-item-accent: var(--warning); }
+.notes-card-underline { --notes-item-accent: var(--success); }
 
 .notes-card-top {
   display: flex;
@@ -439,7 +428,7 @@
 .notes-card-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   font-size: 11px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
@@ -499,20 +488,26 @@
   background: none;
   color: var(--control-accent-text);
   font-family: var(--font-body);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .notes-empty {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 10px;
   padding: 40px 16px;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: 13px;
+  line-height: 1.55;
   text-align: center;
 }
+.notes-empty > p { margin: 0; font-size: 13px; line-height: 1.55; }
+.notes-empty > svg,
+.notes-detail-empty > svg { width: 24px; height: 24px; color: var(--text-muted); }
 
 @media (max-width: 900px) {
   .notes-layout { flex-direction: column; }
@@ -525,8 +520,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
   align-self: flex-start;
   border-radius: var(--radius-sm);
   border: none;
@@ -535,16 +530,10 @@
   cursor: pointer;
   transition: color 0.15s ease, background-color 0.15s ease;
 }
-.notes-fav-btn:hover { background: var(--bg-hover); color: var(--text-secondary); }
-.notes-fav-btn.active { color: var(--warning); }
-.notes-fav-btn.active svg { fill: var(--warning); }
-.notes-fav-btn-lg {
-  width: 32px;
-  height: 32px;
-  align-self: center;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
-}
+.notes-fav-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.notes-fav-btn.active { color: var(--control-accent-text); }
+.notes-fav-btn.active svg { fill: currentColor; }
+.notes-fav-btn-lg { align-self: center; }
 
 /* ── 요약 탭 ── */
 .notes-summary-loading {
@@ -555,11 +544,9 @@
   color: var(--text-tertiary);
   font-size: 13px;
 }
-.notes-summary-loading svg { animation: notes-spin 1s linear infinite; }
-@keyframes notes-spin { to { transform: rotate(360deg); } }
 .notes-summary-text {
   padding: 4px;
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.7;
   color: var(--text-primary);
   white-space: pre-wrap;

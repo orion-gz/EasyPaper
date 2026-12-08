@@ -12,7 +12,7 @@
 .article-translation .trans-collapse-btn, .article-translation .trans-resizer-handle { display: none; }
 .article-translation:has(.easy-english-content) { padding: 0; white-space: normal; }
 .article-translation .trans-page-block { width: 100% !important; min-width: 0; max-width: none; border: 0; box-shadow: none; }
-.article-translation .trans-page-content, .article-translation .trans-insight-content { padding: 18px; }
+.article-translation .trans-page-content, .article-translation .trans-insight-content { padding: 20px; }
 .article-viewer:has(.easy-english-content) .article-toolbar { flex-wrap: wrap; }
 .article-viewer:has(.easy-english-content) .article-toolbar button,
 .article-viewer:has(.easy-english-content) .article-toolbar > a { white-space: nowrap; flex-shrink: 0; }

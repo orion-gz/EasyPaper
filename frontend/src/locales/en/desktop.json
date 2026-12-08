@@ -18,7 +18,7 @@
   "completed": "Added {{count}} documents to your local library. Turn off the remote connection to use them locally.",
   "badgeLocal": "Connection: local",
   "badgeRemote": "Connection: remote",
-  "retry": "Retry",
+  "retry": "Try again",
   "connectionError": "Could not load connection settings. Retry before opening your library.",
   "localSettings": "Manage local / remote mode and download server data.",
   "dataAction": "Existing data on both sides",

@@ -4799,9 +4799,6 @@
   "dashboard:firstPaper": {
     "description": "Empty research home heading"
   },
-  "dashboard:generalDocumentsEmpty": {
-    "description": "Empty state for the general-document dashboard."
-  },
   "dashboard:heatmapAriaLabel": {
     "description": "Accessible label for the dashboard daily reading activity contribution heatmap grid."
   },
@@ -10313,5 +10310,38 @@
   },
   "whiteboard:autoBuild.seedNoMatchesForAxis": {
     "description": "Empty-state message when no related papers match the active domain/method axis filter tab."
+  },
+  "viewer:selection.askAi": {
+    "description": "Ask AI button in the text-selection menu and annotation hover."
+  },
+  "navigation:graph": {
+    "description": "Sidebar item, page title and toast label for the Research Graph page."
+  },
+  "dashboard:viewAll": {
+    "description": "Link at the top of a dashboard card that opens the full list."
+  },
+  "dashboard:viewGraph": {
+    "description": "Link on the dashboard graph preview card."
+  },
+  "dashboard:analyticsTitle": {
+    "description": "Title of the reading analytics card on the reading history page."
+  },
+  "dashboard:analyticsAvgScore": {
+    "description": "Reading analytics metric label."
+  },
+  "dashboard:analyticsAvgConfidence": {
+    "description": "Reading analytics metric label."
+  },
+  "dashboard:analyticsVerifiedPages": {
+    "description": "Reading analytics metric label: pages confirmed as actually read."
+  },
+  "dashboard:analyticsPace": {
+    "description": "Reading analytics metric label."
+  },
+  "dashboard:analyticsPaceSub": {
+    "description": "Sub-label under the personal reading pace metric."
+  },
+  "dashboard:notesBriefingTab": {
+    "description": "Notes page tab that shows the pre-reading briefing of the selected paper."
   }
 }

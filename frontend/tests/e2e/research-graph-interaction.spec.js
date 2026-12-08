@@ -373,7 +373,7 @@ test('research graph v5: sync status, AI suggested links accept, perspective sub
   await expect.poll(() => resyncPayload?.doc_id).toBe('p1')
 })
 
-test('research graph chat composer shows model dropdown and reasoning effort slider synced with chat settings', async ({ page }) => {
+test('research graph chat composer shows model dropdown and reasoning effort slider saved as graph model', async ({ page }) => {
   await mockBaseRoutes(page, { documents: [] })
 
   let systemSettings = {
@@ -441,13 +441,12 @@ test('research graph chat composer shows model dropdown and reasoning effort sli
     el.dispatchEvent(new Event('change', { bubbles: true }))
   })
   await expect(effort.locator('summary')).toContainText('High')
-  await expect.poll(() => savedPayloads.at(-1)?.chat_model).toBe('sonnet|high')
+  await expect.poll(() => savedPayloads.at(-1)?.graph_model).toBe('sonnet|high')
 
-  // Changing model via dropdown updates settings and syncs with chatSidebarPicker
+  // Changing model via dropdown saves the graph-specific model
   await picker.locator('.provider-picker-btn').click()
   await expect(picker.locator('.provider-picker-panel')).toBeVisible()
   await picker.locator('.picker-model-item', { hasText: 'Opus 5.5' }).click()
   await expect(picker.locator('.picker-label')).toContainText('Opus 5.5')
-  await expect.poll(() => savedPayloads.at(-1)?.chat_model).toBe('opus|medium')
-  await expect(page.locator('#chat-sidebar-provider .picker-label')).toContainText('Opus 5.5')
+  await expect.poll(() => savedPayloads.at(-1)?.graph_model).toBe('opus|medium')
 })
