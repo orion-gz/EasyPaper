@@ -1135,15 +1135,44 @@ function mountPaper2CodePage(root, initialHost) {
     const eligBox = doc.createElement('div')
     eligBox.id = 'p2c-elig-box'
     const isCheckingElig = !elig || elig.status === 'pending' || elig.status === 'running'
+    const isFailedElig = elig?.status === 'failed'
     const isEligibleReady = elig?.status === 'ready'
     const isIneligible = isEligibleReady && elig.eligible === false
 
     eligBox.className = isCheckingElig
       ? 'p2c-elig-box is-checking'
-      : (isIneligible ? 'p2c-elig-box is-ineligible' : 'p2c-elig-box is-eligible')
+      : (isFailedElig
+        ? 'p2c-elig-box is-failed'
+        : (isIneligible ? 'p2c-elig-box is-ineligible' : 'p2c-elig-box is-eligible'))
 
     if (isCheckingElig) {
       setEligCheckingContent(eligBox)
+    } else if (isFailedElig) {
+      const top = doc.createElement('div')
+      top.className = 'p2c-elig-failed-row'
+      const head = doc.createElement('div')
+      head.className = 'p2c-elig-head'
+      head.innerHTML = icon('alertTriangle', 15)
+      const heading = doc.createElement('strong')
+      heading.textContent = t('paper2code:pregen.eligibilityCheckFailed')
+      head.append(heading)
+
+      const retryBtn = doc.createElement('button')
+      retryBtn.type = 'button'
+      retryBtn.id = 'p2c-retry-elig-btn'
+      retryBtn.className = 'p2c-btn p2c-btn-ghost p2c-btn-sm'
+      retryBtn.textContent = t('paper2code:pregen.retryEligibility')
+      retryBtn.addEventListener('click', () => {
+        if (!selectedDocId || !projectState) return
+        projectState = {
+          ...projectState,
+          eligibility: { ...(projectState.eligibility || {}), status: 'running', error: null },
+        }
+        renderCurrentStage()
+        void ensureEligibilityReady(selectedDocId, loadSequence)
+      })
+      top.append(head, retryBtn)
+      eligBox.append(top)
     } else if (isIneligible) {
       const top = doc.createElement('div')
       top.className = 'p2c-elig-head'
@@ -2976,47 +3005,74 @@ function mountPaper2CodePage(root, initialHost) {
       return
     }
 
-    try {
-      let current = await fetchPaper2CodeEligibilityAPI(docId, getLocale())
-      let polls = 0
-      while (
-        !destroyed
-        && seq === loadSequence
-        && selectedDocId === docId
-        && (current?.status === 'pending' || current?.status === 'running')
-        && polls < 8
-      ) {
-        if (projectState) {
-          projectState = { ...projectState, eligibility: current }
-          const eligBox = stageAreaEl.querySelector('#p2c-elig-box')
-          if (eligBox && !eligBox.classList.contains('is-checking')) {
-            setEligCheckingContent(eligBox)
-          }
-        }
-        polls += 1
-        await new Promise((r) => setTimeout(r, 1500))
-        if (destroyed || seq !== loadSequence || selectedDocId !== docId) return
+    const MAX_ELIGIBILITY_POLLS = 60 // Up to 90s @ 1500ms while LLM/GitHub analysis finishes
+    const MAX_CONSECUTIVE_ERRORS = 3
+    let current = null
+    let polls = 0
+    let consecutiveErrors = 0
+
+    while (!destroyed && seq === loadSequence && selectedDocId === docId) {
+      try {
         current = await fetchPaper2CodeEligibilityAPI(docId, getLocale())
+        consecutiveErrors = 0
+      } catch {
+        consecutiveErrors += 1
+        if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+          current = {
+            ...(projectState?.eligibility || {}),
+            doc_id: docId,
+            content_revision: docRev,
+            status: 'failed',
+            error: 'eligibility_poll_failed',
+          }
+          break
+        }
+        await new Promise((r) => setTimeout(r, 1500))
+        continue
       }
+
       if (destroyed || seq !== loadSequence || selectedDocId !== docId) return
-      const transitioned = Boolean(current && current.status !== 'pending' && current.status !== 'running')
-      if (projectState && current) {
+
+      const stillRunning = current?.status === 'pending' || current?.status === 'running'
+      if (!stillRunning) {
+        break
+      }
+
+      if (projectState) {
         projectState = { ...projectState, eligibility: current }
-        if (
-          transitioned
-          && derivePageViewMode({
-            selectedDocId,
-            projectState,
-            isStreamingProgress,
-            activeRunKind: progressState.kind,
-            showConfigure,
-          }) === 'pregen'
-        ) {
-          renderCurrentStage()
+        const eligBox = stageAreaEl.querySelector('#p2c-elig-box')
+        if (eligBox && !eligBox.classList.contains('is-checking')) {
+          setEligCheckingContent(eligBox)
         }
       }
-    } catch {
-      // Eligibility background check errors shouldn't block Pre-Gen UI.
+
+      polls += 1
+      if (polls >= MAX_ELIGIBILITY_POLLS) {
+        current = {
+          ...current,
+          status: 'failed',
+          error: 'eligibility_timeout',
+        }
+        break
+      }
+
+      await new Promise((r) => setTimeout(r, 1500))
+    }
+
+    if (destroyed || seq !== loadSequence || selectedDocId !== docId) return
+    if (projectState && current) {
+      projectState = { ...projectState, eligibility: current }
+      if (
+        derivePageViewMode({
+          selectedDocId,
+          projectState,
+          isStreamingProgress,
+          activeRunKind: progressState.kind,
+          showConfigure,
+        }) === 'pregen'
+      ) {
+        renderCurrentStage()
+      }
     }
   }
 
@@ -3298,6 +3354,12 @@ function mountPaper2CodePage(root, initialHost) {
         } else {
           renderCurrentStage()
         }
+      } else if (
+        projectState
+        && (!projectState.eligibility || projectState.eligibility.status === 'pending' || projectState.eligibility.status === 'running')
+        && !(projectState.concepts?.length)
+      ) {
+        void ensureEligibilityReady(selectedDocId, loadSequence)
       }
     },
     async flushSave() {
