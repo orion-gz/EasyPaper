@@ -64,7 +64,6 @@
 }
 .wb-icon-btn.active {
   background: var(--control-accent-soft, var(--bg-elevated));
-  border-color: color-mix(in srgb, var(--control-accent) 28%, var(--border-strong));
   color: var(--control-accent-text, var(--control-accent));
 }
 .wb-icon-btn.danger:hover {
@@ -225,8 +224,8 @@
   padding: 0 9px;
   gap: 6px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-elevated);
+  border: 1px solid transparent;
+  background: var(--bg-hover);
   color: var(--text-muted);
   transition: border-color 140ms ease, width 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -237,7 +236,7 @@
   display: flex;
 }
 .wb-board-search-field:focus-within {
-  border-color: var(--control-accent);
+  border-color: transparent;
   color: var(--text-secondary);
 }
 .wb-board-search-icon { display: flex; flex-shrink: 0; }
