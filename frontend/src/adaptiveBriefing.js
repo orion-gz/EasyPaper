@@ -1,3 +1,6 @@
+import { formatTranslationHtml } from './textFormat.js'
+
+const rich = value => formatTranslationHtml(String(value ?? ''))
 const escape = value => String(value ?? '')
   .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;').replaceAll("'", '&#39;')
@@ -18,15 +21,15 @@ export function adaptiveBriefingSummary(data) {
 }
 
 function itemText(item) {
-  if (typeof item === 'string' || typeof item === 'number') return escape(item)
+  if (typeof item === 'string' || typeof item === 'number') return rich(item)
   if (!item || typeof item !== 'object') return ''
   if (item.title && item.focus) {
     const pages = item.pages ? `<small class="primer-adaptive-pages">${escape(item.pages)}</small>` : ''
-    return `<span class="primer-adaptive-roadmap"><strong>${escape(item.title)}</strong>${pages}<span>${escape(item.focus)}</span></span>`
+    return `<span class="primer-adaptive-roadmap"><strong>${rich(item.title)}</strong>${pages}<span>${rich(item.focus)}</span></span>`
   }
   return Object.entries(item)
     .filter(([, value]) => value !== null && value !== undefined && value !== '')
-    .map(([key, value]) => `<span class="primer-adaptive-field"><strong>${escape(key)}</strong> ${escape(value)}</span>`)
+    .map(([key, value]) => `<span class="primer-adaptive-field"><strong>${escape(key)}</strong> ${rich(value)}</span>`)
     .join('')
 }
 
@@ -36,8 +39,8 @@ function renderItems(section) {
   if (section.kind === 'glossary') {
     return `<div class="primer-glossary">${items.map(item => `
       <details class="primer-glossary-item">
-        <summary class="primer-glossary-term">${escape(item?.term ?? item?.name ?? '')}</summary>
-        <p class="primer-glossary-def">${escape(item?.definition ?? item?.description ?? '')}</p>
+        <summary class="primer-glossary-term">${rich(item?.term ?? item?.name ?? '')}</summary>
+        <p class="primer-glossary-def">${rich(item?.definition ?? item?.description ?? '')}</p>
       </details>`).join('')}</div>`
   }
   const className = section.kind === 'triples' ? 'primer-adaptive-triples' : 'primer-checklist'
@@ -46,16 +49,16 @@ function renderItems(section) {
 
 export function renderAdaptiveBriefingHtml(data, labels = {}) {
   const headline = data.headline
-    ? `<div class="primer-hook-section"><p class="primer-hook-text">${escape(data.headline)}</p></div>`
+    ? `<div class="primer-hook-section"><p class="primer-hook-text">${rich(data.headline)}</p></div>`
     : ''
   const sections = data.sections.map(section => `
     <section class="primer-adaptive-section" data-kind="${escape(section.kind || 'prose')}">
       <div class="primer-label"><span>${escape(section.title || section.id)}</span></div>
-      ${section.content ? `<div class="primer-adaptive-content">${escape(section.content)}</div>` : ''}
+      ${section.content ? `<div class="primer-adaptive-content">${rich(section.content)}</div>` : ''}
       ${renderItems(section)}
     </section>`).join('')
   const questions = Array.isArray(data.suggested_questions) && data.suggested_questions.length
-    ? `<section class="primer-adaptive-section"><div class="primer-label"><span>${escape(labels.suggestedQuestions || 'Suggested questions')}</span></div><ol class="primer-list">${data.suggested_questions.map(item => `<li>${escape(item)}</li>`).join('')}</ol></section>`
+    ? `<section class="primer-adaptive-section"><div class="primer-label"><span>${escape(labels.suggestedQuestions || 'Suggested questions')}</span></div><ol class="primer-list">${data.suggested_questions.map(item => `<li>${rich(item)}</li>`).join('')}</ol></section>`
     : ''
   return `${headline}${sections}${questions}`
 }

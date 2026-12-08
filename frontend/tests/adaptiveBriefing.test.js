@@ -45,3 +45,13 @@ test('renders academic book roadmap as title, pages, and focus without raw field
   assert.doesNotMatch(html, />title</)
   assert.doesNotMatch(html, />focus</)
 })
+
+test('renders markdown bold and LaTeX in section content instead of raw text', () => {
+  const html = renderAdaptiveBriefingHtml({
+    schema_version: 3,
+    sections: [{ id: 'x', title: 'T', kind: 'prose', content: '**핵심** $x^2$', items: [] }],
+  })
+  assert.match(html, /<strong>핵심<\/strong>/)
+  assert.match(html, /data-formula="x%5E2"/)
+  assert.doesNotMatch(html, /\$x\^2\$<\/div>/)
+})

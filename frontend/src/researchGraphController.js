@@ -1,4 +1,6 @@
 import { icon } from './icons.js'
+import { formatTranslationHtml } from './textFormat.js'
+import { renderMemoMarkdownHtml } from './memoMarkdown.js'
 import { getLocale, t } from './i18n.js'
 import {
   NODE_TYPE_ORDER,
@@ -1186,8 +1188,8 @@ export function createResearchGraphController(deps) {
           ${prereqBadge}
         </div>
         <div class="rg-preview-title">${escapeHtml(nodeData.label || '')}</div>
-        ${nodeData.summary ? `<p class="rg-preview-summary">${escapeHtml(nodeData.summary)}</p>` : ''}
-        ${latestMemo ? `<div class="rg-preview-memo">${icon('edit3', 11)}<span>${escapeHtml(latestMemo.content)}</span></div>` : ''}
+        ${nodeData.summary ? `<div class="rg-preview-summary">${formatTranslationHtml(nodeData.summary)}</div>` : ''}
+        ${latestMemo ? `<div class="rg-preview-memo">${icon('edit3', 11)}<span>${formatTranslationHtml(latestMemo.content)}</span></div>` : ''}
         ${statChips.length ? `<div class="rg-preview-stats">${statChips.join('')}</div>` : ''}
       `
     } else if (nodeData.type === 'concept' || nodeData.type === 'tag') {
@@ -1207,7 +1209,7 @@ export function createResearchGraphController(deps) {
           <span class="rg-preview-pill">${nodeShapeSvg(meta.shape, meta.color, 10)}${escapeHtml(meta.label)}</span>
           ${nodeData.page != null ? `<span class="rg-preview-meta-txt">${escapeHtml(t('common:researchGraph.note.pageLabel', { page: nodeData.page }))}</span>` : ''}
         </div>
-        <p class="rg-preview-summary">${escapeHtml(nodeData.content || nodeData.label || '')}</p>
+        <div class="rg-preview-summary">${formatTranslationHtml(nodeData.content || nodeData.label || '')}</div>
       `
     } else {
       card.innerHTML = `
@@ -1215,7 +1217,7 @@ export function createResearchGraphController(deps) {
           <span class="rg-preview-pill">${nodeShapeSvg(meta.shape, meta.color, 10)}${escapeHtml(meta.label)}</span>
         </div>
         <div class="rg-preview-title">${escapeHtml(nodeData.label || '')}</div>
-        ${nodeData.caption || nodeData.reason ? `<p class="rg-preview-summary">${escapeHtml(nodeData.caption || nodeData.reason || '')}</p>` : ''}
+        ${nodeData.caption || nodeData.reason ? `<div class="rg-preview-summary">${formatTranslationHtml(nodeData.caption || nodeData.reason || '')}</div>` : ''}
       `
     }
     card.classList.remove('hidden')
@@ -2510,7 +2512,7 @@ export function createResearchGraphController(deps) {
             return `
               <li>
                 <button type="button" class="rg-questions-item-btn" data-rg-open-chat-doc="${escapeHtml(docId)}" title="${escapeHtml(t('common:researchGraph.actions.openChatForQuestion'))}">
-                  <div class="rg-questions-item-text">${escapeHtml(q.content || '')}</div>
+                  <div class="rg-questions-item-text">${formatTranslationHtml(q.content || '')}</div>
                   ${q.doc_title ? `<div class="rg-questions-item-doc">${escapeHtml(q.doc_title)}</div>` : ''}
                 </button>
               </li>
@@ -2518,7 +2520,7 @@ export function createResearchGraphController(deps) {
           }
           return `
             <li class="rg-questions-item">
-              <div class="rg-questions-item-text">${escapeHtml(q.content || '')}</div>
+              <div class="rg-questions-item-text">${formatTranslationHtml(q.content || '')}</div>
               ${q.doc_title ? `<div class="rg-questions-item-doc">${escapeHtml(q.doc_title)}</div>` : ''}
             </li>
           `
@@ -2903,7 +2905,7 @@ export function createResearchGraphController(deps) {
         ${navBarHtml}
         ${renderDetailHeader(nodeData)}
         ${metaLine ? `<p class="rg-detail-subtitle">${escapeHtml(metaLine)}</p>` : ''}
-        ${nodeData.reason ? `<div class="rg-detail-section"><p class="rg-detail-summary-text">${escapeHtml(nodeData.reason)}</p></div>` : ''}
+        ${nodeData.reason ? `<div class="rg-detail-section"><div class="rg-detail-summary-text">${formatTranslationHtml(nodeData.reason)}</div></div>` : ''}
         ${linkedPapers.length ? `<div class="rg-detail-section">${askNodeBtnHtml}</div>` : ''}
         ${nodeData.url ? `
           <div class="rg-detail-section" style="display:flex;flex-direction:column;gap:8px">
@@ -2992,7 +2994,7 @@ export function createResearchGraphController(deps) {
             <ul class="rg-memo-preview-list">
               ${recentMemos.map(m => `
                 <li class="rg-memo-preview-item">
-                  <p class="rg-memo-preview-body">${escapeHtml(m.content || '')}</p>
+                  <div class="rg-memo-preview-body rg-markdown">${renderMemoMarkdownHtml(m.content || '')}</div>
                   ${m.page != null ? `<button type="button" class="rg-memo-jump-btn" data-rg-jump-doc="${escapeHtml(nodeData.doc_id)}" data-rg-jump-page="${m.page}">${icon('externalLink', 11)}<span>${escapeHtml(t('common:researchGraph.preview.jumpPage', { page: m.page }))}</span></button>` : ''}
                 </li>
               `).join('')}
@@ -3079,7 +3081,7 @@ export function createResearchGraphController(deps) {
         ${prereqCalloutHtml}
         <div class="rg-detail-section">
           <div id="rg-detail-summary-text" class="rg-detail-summary-text">
-            ${nodeData.summary ? escapeHtml(nodeData.summary) : `<p class="rg-detail-loading">${escapeHtml(t('common:status.loading'))}</p>`}
+            ${nodeData.summary ? formatTranslationHtml(nodeData.summary) : `<p class="rg-detail-loading">${escapeHtml(t('common:status.loading'))}</p>`}
           </div>
         </div>
         ${userLinksHtml}
@@ -3157,7 +3159,7 @@ export function createResearchGraphController(deps) {
             if (selectedNodeId !== nodeData.id) return
             const text = adaptiveBriefingSummary(primer) || primer.hook || primer.feynman || primer.lineage || ''
             summaryEl.innerHTML = text
-              ? escapeHtml(text).replace(/\n/g, '<br>')
+              ? formatTranslationHtml(text)
               : `<p class="rg-detail-empty">—</p>`
           } catch {
             if (selectedNodeId === nodeData.id) {
@@ -3219,7 +3221,7 @@ export function createResearchGraphController(deps) {
         ${renderDetailHeader(nodeData, t('common:researchGraph.nodeType.note'))}
         ${focusControlsHtml}
         ${pageSubtitle}
-        <p class="rg-detail-note-text">${escapeHtml(noteBody)}</p>
+        <div class="rg-detail-note-text rg-markdown">${renderMemoMarkdownHtml(noteBody)}</div>
         ${nodeData.doc_id ? `<div class="rg-detail-section">${askNodeBtnHtml}</div>` : ''}
         ${nodeData.doc_id ? `<button type="button" id="rg-note-open-paper-btn" class="rg-detail-primary-btn">${icon('externalLink', 14)}<span>${escapeHtml(t('common:legacy.ui.0110'))}</span></button>` : ''}
       `
