@@ -10345,7 +10345,7 @@
     "description": "Notes page tab that shows the pre-reading briefing of the selected paper."
   },
   "common:researchGraph.actions.openWhiteboard": {
-    "description": "Button in the Research Graph paper inspector that opens a new whiteboard built from the selected paper and its linked papers; count is the number of linked papers."
+    "description": "Button in the Research Graph paper inspector that opens a new whiteboard built from the selected paper and its related papers."
   },
   "whiteboard:autoBuild.fillBtn": {
     "description": "Topbar button that lets AI write content onto the current whiteboard without moving anything."
