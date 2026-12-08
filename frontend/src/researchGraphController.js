@@ -3061,7 +3061,7 @@ export function createResearchGraphController(deps) {
           <button type="button" id="rg-add-link-btn" class="rg-detail-icon-btn" title="${escapeHtml(t('common:researchGraph.userLink.addFromPaper'))}" aria-label="${escapeHtml(t('common:researchGraph.userLink.addFromPaper'))}">${icon('link2', 15)}</button>
           <button type="button" id="rg-fav-paper-btn" class="rg-detail-icon-btn" title="${escapeHtml(t('common:researchGraph.legend.statusFavorite'))}" aria-label="${escapeHtml(t('common:researchGraph.legend.statusFavorite'))}">${icon('star', 15)}</button>
         </div>
-        <button type="button" id="rg-paper-whiteboard-btn" class="rg-detail-open-btn" style="margin-bottom:10px">${icon('whiteboard', 13)}<span>${escapeHtml(t('common:researchGraph.actions.openWhiteboard'))}</span></button>
+        <button type="button" id="rg-paper-whiteboard-btn" class="rg-detail-open-btn rg-detail-wide-btn">${icon('whiteboard', 13)}<span>${escapeHtml(t('common:researchGraph.actions.openWhiteboard'))}</span></button>
         ${renderMyActivityCard(nodeData)}
         ${prereqCalloutHtml}
         <div class="rg-detail-section">
