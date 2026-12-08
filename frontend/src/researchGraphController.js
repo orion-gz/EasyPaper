@@ -2897,7 +2897,6 @@ export function createResearchGraphController(deps) {
 
     const navBarHtml = renderNavBar()
     const focusControlsHtml = renderFocusControls(nodeData)
-    const askNodeBtnHtml = `<button type="button" id="rg-ask-node-ai-btn" class="rg-detail-ask-ai-btn ai-action-btn is-block">${icon('sparkles', 14)}<span>${escapeHtml(t('common:researchGraph.chat.askAboutNode'))}</span></button>`
 
     if (nodeData.type === 'recommendation') {
       const linkedPapers = (neighborNodes || []).filter(n => n.type === 'paper')
@@ -2907,7 +2906,6 @@ export function createResearchGraphController(deps) {
         ${renderDetailHeader(nodeData)}
         ${metaLine ? `<p class="rg-detail-subtitle">${escapeHtml(metaLine)}</p>` : ''}
         ${nodeData.reason ? `<div class="rg-detail-section"><div class="rg-detail-summary-text">${formatTranslationHtml(nodeData.reason)}</div></div>` : ''}
-        ${linkedPapers.length ? `<div class="rg-detail-section">${askNodeBtnHtml}</div>` : ''}
         ${nodeData.url ? `
           <div class="rg-detail-section" style="display:flex;flex-direction:column;gap:8px">
             <button type="button" id="rg-rec-import-btn" class="rg-detail-primary-btn">${icon('upload', 13)}<span>${escapeHtml(t('common:researchGraph.actions.importUrl'))}</span></button>
@@ -2945,17 +2943,6 @@ export function createResearchGraphController(deps) {
 
     if (nodeData.type === 'paper') {
       const relations = categorizePaperRelations(nodeData.id, neighborNodes, connectedEdges)
-      const connectedPaperIds = [
-        ...relations.userLinks.map(r => r.node.doc_id),
-        ...relations.cites.map(r => r.node.doc_id),
-        ...relations.citedBy.map(r => r.node.doc_id),
-        ...relations.bibCoupling.map(r => r.node.doc_id),
-        ...relations.bothAxes.map(r => r.node.doc_id),
-        ...relations.sameDomain.map(r => r.node.doc_id),
-        ...relations.sameMethod.map(r => r.node.doc_id),
-        ...relations.sharedTopic.map(r => r.node.doc_id),
-      ].filter(Boolean)
-      const compareCandidateIds = [nodeData.doc_id, ...new Set(connectedPaperIds)].slice(0, COMPARE_MAX_DOCS)
       const unreadPrereqs = relations.cites.map(r => r.node).filter(n => n && !n.isRead && !n.read)
       const recentMemos = Array.isArray(nodeData.recent_memos) ? nodeData.recent_memos : []
 
@@ -3074,11 +3061,7 @@ export function createResearchGraphController(deps) {
           <button type="button" id="rg-add-link-btn" class="rg-detail-icon-btn" title="${escapeHtml(t('common:researchGraph.userLink.addFromPaper'))}" aria-label="${escapeHtml(t('common:researchGraph.userLink.addFromPaper'))}">${icon('link2', 15)}</button>
           <button type="button" id="rg-fav-paper-btn" class="rg-detail-icon-btn" title="${escapeHtml(t('common:researchGraph.legend.statusFavorite'))}" aria-label="${escapeHtml(t('common:researchGraph.legend.statusFavorite'))}">${icon('star', 15)}</button>
         </div>
-        ${askNodeBtnHtml}
         <button type="button" id="rg-paper-whiteboard-btn" class="rg-detail-open-btn" style="margin-bottom:10px">${icon('whiteboard', 13)}<span>${escapeHtml(t('common:researchGraph.actions.openWhiteboard'))}</span></button>
-        ${compareCandidateIds.length >= COMPARE_MIN_DOCS ? `
-          <button type="button" id="rg-paper-compare-btn" class="rg-detail-open-btn" style="margin-bottom:10px">${icon('compare', 13)}<span>${escapeHtml(t('common:researchGraph.actions.compareConnected', { count: compareCandidateIds.length }))}</span></button>
-        ` : ''}
         ${renderMyActivityCard(nodeData)}
         ${prereqCalloutHtml}
         <div class="rg-detail-section">
@@ -3121,7 +3104,6 @@ export function createResearchGraphController(deps) {
       })
       $('rg-chat-paper-btn')?.addEventListener('click', () => openGraphPaperChatDrawer(nodeData.doc_id))
       $('rg-add-link-btn')?.addEventListener('click', () => openPaperLinkModal({ sourceDocId: nodeData.doc_id }))
-      $('rg-paper-compare-btn')?.addEventListener('click', () => launchCompareByDocIds(compareCandidateIds))
       $('rg-paper-whiteboard-btn')?.addEventListener('click', () => openWhiteboardForSeed(nodeData.doc_id))
       $('rg-open-paper-btn')?.addEventListener('click', async () => {
         if (fullscreenActive) setFullscreen(false)
@@ -3186,7 +3168,6 @@ export function createResearchGraphController(deps) {
         ${renderDetailHeader(nodeData)}
         ${focusControlsHtml}
         ${subText ? `<p class="rg-detail-subtitle">${escapeHtml(subText)}</p>` : ''}
-        ${groupPapers.length ? `<div class="rg-detail-section">${askNodeBtnHtml}</div>` : ''}
         ${compareDocIds.length >= COMPARE_MIN_DOCS ? `
           <div class="rg-detail-section">
             <button type="button" id="rg-group-compare-btn" class="rg-detail-primary-btn">${icon('compare', 13)}<span>${escapeHtml(t('common:researchGraph.actions.comparePapers', { count: compareDocIds.length }))}</span></button>
@@ -3225,7 +3206,6 @@ export function createResearchGraphController(deps) {
         ${focusControlsHtml}
         ${pageSubtitle}
         <div class="rg-detail-note-text rg-markdown">${renderMemoMarkdownHtml(noteBody)}</div>
-        ${nodeData.doc_id ? `<div class="rg-detail-section">${askNodeBtnHtml}</div>` : ''}
         ${nodeData.doc_id ? `<button type="button" id="rg-note-open-paper-btn" class="rg-detail-primary-btn">${icon('externalLink', 14)}<span>${escapeHtml(t('common:legacy.ui.0110'))}</span></button>` : ''}
       `
       bindFocusControls(nodeData)
@@ -3254,7 +3234,6 @@ export function createResearchGraphController(deps) {
         ${focusControlsHtml}
         ${hasCrop ? `<img id="kg-figure-img" class="rg-detail-figure-img primer-figure-img" alt="${escapeHtml(nodeData.label || '')}">` : ''}
         ${captionHtml}
-        ${nodeData.doc_id ? `<div class="rg-detail-section">${askNodeBtnHtml}</div>` : ''}
       `
       bindFocusControls(nodeData)
       const figureImg = $('kg-figure-img')
@@ -3750,11 +3729,6 @@ export function createResearchGraphController(deps) {
     libraryGraphDetailPanel.addEventListener('click', async (event) => {
       if (event.target.closest('#rg-inspector-close-btn')) {
         setInspectorCollapsed(true)
-        return
-      }
-      if (event.target.closest('#rg-ask-node-ai-btn')) {
-        setInspectorCollapsed(false)
-        setInspectorTab('chat', { focusInput: true })
         return
       }
       const navBack = event.target.closest('#rg-nav-back-btn')

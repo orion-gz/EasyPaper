@@ -2174,10 +2174,6 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
   border-radius: 999px;
 }
 
-.rg-detail-ask-ai-btn {
-  margin-bottom: 10px;
-}
-
 /* ── Right-Sidebar Graph AI Q&A Pane ── */
 .rg-inspector-chat-pane {
   display: flex;
