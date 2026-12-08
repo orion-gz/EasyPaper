@@ -9572,6 +9572,12 @@ researchGraphController = createResearchGraphController({
   openAnnotationTarget,
   openGraphPaperChatDrawer,
   launchCompareByDocIds,
+  openWhiteboardForSeed: docId => {
+    researchGraphController?.exitFullscreenIfActive()
+    const hash = `#whiteboard?seed=${encodeURIComponent(docId)}`
+    if (tabWorkspace) tabWorkspace.route(hash, { push: true })
+    else location.hash = hash
+  },
   switchGraphSubView,
   onHeatmapLocaleRefresh: () => {
     if (rgLastHeatmapData && libraryHeatmapList && !libraryHeatmapView?.classList.contains('hidden')) {
@@ -20579,12 +20585,14 @@ async function handleRouting() {
       const queryIdx = rawPage.indexOf('?')
       let subviewParam = null
       let paper2codeDocParam = null
+      let whiteboardSeedParam = null
       if (queryIdx !== -1) {
         const queryStr = rawPage.slice(queryIdx + 1)
         rawPage = rawPage.slice(0, queryIdx)
         const params = new URLSearchParams(queryStr)
         subviewParam = params.get('subview') || params.get('view')
         if (rawPage === 'paper2code') paper2codeDocParam = params.get('doc')
+        if (rawPage === 'whiteboard') whiteboardSeedParam = params.get('seed')
       }
       if (rawPage === 'heatmap') {
         rawPage = 'graph'
@@ -20596,6 +20604,9 @@ async function handleRouting() {
       if (paper2codeDocParam) {
         sessionStorage.setItem(PAPER2CODE_DOC_HANDOFF_KEY, paper2codeDocParam)
       }
+      if (whiteboardSeedParam) {
+        sessionStorage.setItem('easypaper_whiteboard_seed', whiteboardSeedParam)
+      }
       const pageId = rawPage
       if (pageId === 'library' && history.state?.screen === 'library' && history.state?.page === 'library') {
         activeLibraryFolderId = history.state.libraryFolderId || null
@@ -20604,7 +20615,7 @@ async function handleRouting() {
       console.log("[Router] Routing to workspace page:", pageId, "Viewer active:", viewerScreen.classList.contains('active'), "Library active:", libraryScreen.classList.contains('active'))
       if (viewerScreen.classList.contains('active') || !libraryScreen.classList.contains('active')) {
         await showLibraryScreen(false, WORKSPACE_PAGES.includes(pageId) ? pageId : 'dashboard')
-      } else if (WORKSPACE_PAGES.includes(pageId) && (state.currentWorkspacePage !== pageId || subviewParam || paper2codeDocParam)) {
+      } else if (WORKSPACE_PAGES.includes(pageId) && (state.currentWorkspacePage !== pageId || subviewParam || paper2codeDocParam || whiteboardSeedParam)) {
         await showWorkspacePage(pageId, { pushState: false })
       }
     }

@@ -77,6 +77,12 @@ class WhiteboardAutoBuildCandidatesRequest(BaseModel):
     relation_mode: str = Field(default="all", max_length=24)
 
 
+class WhiteboardBoardLink(BaseModel):
+    from_doc_id: str = Field(max_length=128)
+    to_doc_id: str = Field(max_length=128)
+    label: str = Field(default="", max_length=120)
+
+
 class WhiteboardAutoBuildRequest(BaseModel):
     prompt: str = Field(default="", max_length=4000)
     scope: str = Field(default="auto", max_length=24)
@@ -93,6 +99,8 @@ class WhiteboardAutoBuildRequest(BaseModel):
     include_external_recommendations: bool = False
     language: str = Field(default="ko", max_length=16)
     relation_mode: str = Field(default="all", max_length=24)
+    skeleton: bool = False
+    board_links: List[WhiteboardBoardLink] = Field(default_factory=list, max_length=60)
 
 
 @router.get("/whiteboards")
@@ -199,6 +207,8 @@ async def api_whiteboard_ai_auto_build(
         include_external_recommendations=body.include_external_recommendations,
         language=body.language,
         relation_mode=body.relation_mode,
+        skeleton=body.skeleton,
+        board_links=[link.model_dump() for link in body.board_links],
     )
     # Prime generator so validation / ownership / rate-limit errors return proper HTTP status before streaming
     try:

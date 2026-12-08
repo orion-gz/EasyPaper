@@ -10343,5 +10343,44 @@
   },
   "dashboard:notesBriefingTab": {
     "description": "Notes page tab that shows the pre-reading briefing of the selected paper."
+  },
+  "common:researchGraph.actions.openWhiteboard": {
+    "description": "Button in the Research Graph paper inspector that opens a new whiteboard built from the selected paper and its linked papers; count is the number of linked papers."
+  },
+  "whiteboard:autoBuild.fillBtn": {
+    "description": "Topbar button that lets AI write content onto the current whiteboard without moving anything."
+  },
+  "whiteboard:autoBuild.fillTitle": {
+    "description": "Tooltip for the fill-with-AI topbar button explaining it keeps the layout and writes notes, link explanations, a matrix and a synthesis."
+  },
+  "whiteboard:autoBuild.fillNoPapers": {
+    "description": "Toast shown when fill-with-AI is pressed on a board with no papers."
+  },
+  "whiteboard:autoBuild.fillTruncated": {
+    "description": "Toast shown when the board has more papers than fill-with-AI accepts; count is the limit."
+  },
+  "whiteboard:autoBuild.fillDoneToast": {
+    "description": "Success toast after fill-with-AI; notes and connectors are counts of written items."
+  },
+  "whiteboard:autoBuild.skeletonDoneToast": {
+    "description": "Success toast after building a link skeleton without AI; papers and connectors are counts."
+  },
+  "whiteboard:autoBuild.skeletonStartBtn": {
+    "description": "Run button label in the auto-build modal when skeleton-only mode is selected."
+  },
+  "whiteboard:autoBuild.writeModeLabel": {
+    "description": "Section label in the auto-build modal for choosing between AI writing and skeleton only."
+  },
+  "whiteboard:autoBuild.writeModeAi": {
+    "description": "Write-mode option: AI groups papers and writes content immediately."
+  },
+  "whiteboard:autoBuild.writeModeSkeleton": {
+    "description": "Write-mode option: place papers and Research Graph links only, without AI."
+  },
+  "whiteboard:autoBuild.writeModeAiHint": {
+    "description": "Hint under the write-mode choice when AI writing is selected."
+  },
+  "whiteboard:autoBuild.writeModeSkeletonHint": {
+    "description": "Hint under the write-mode choice when skeleton-only is selected."
   }
 }

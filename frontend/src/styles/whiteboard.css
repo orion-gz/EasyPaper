@@ -3523,6 +3523,11 @@
   flex-direction: column;
   gap: 14px;
 }
+.wb-ai-build-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
 .wb-ai-build-empty {
   padding: 28px 16px;
   text-align: center;

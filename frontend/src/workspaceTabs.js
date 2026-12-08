@@ -1399,6 +1399,7 @@ export function createWorkspaceTabs(adapter) {
       if (handledPaper2Code) return handledPaper2Code
       const subview = params.get('subview') || params.get('view') || (path === 'heatmap' ? 'heatmap' : null)
       if (subview) { sessionStorage.setItem('easypaper_graph_subview', subview); initializedPages.delete('page:graph') }
+      if (path === 'whiteboard' && params.get('seed')) { sessionStorage.setItem('easypaper_whiteboard_seed', params.get('seed')); initializedPages.delete('page:whiteboard') }
       return api.openPage(path === 'heatmap' ? 'graph' : path, { pushState: push })
     },
     hide() {
