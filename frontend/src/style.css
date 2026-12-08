@@ -6911,6 +6911,62 @@ body.light-theme .library-tab-btn:not(.rg-view-tabs .library-tab-btn).active {
   gap: 8px;
   flex-wrap: wrap;
 }
+.rg-heatmap-axis-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+}
+.rg-heatmap-axis-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: none;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.rg-heatmap-axis-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.rg-heatmap-axis-btn.is-active {
+  background: var(--control-accent-soft);
+  color: var(--control-accent-text);
+}
+.rg-heatmap-axis-btn.is-domain.is-active {
+  background: color-mix(in srgb, var(--rg-edge-domain) 16%, transparent);
+  color: var(--rg-edge-domain);
+}
+.rg-heatmap-axis-btn.is-method.is-active {
+  background: color-mix(in srgb, var(--rg-edge-method) 16%, transparent);
+  color: var(--rg-edge-method);
+}
+.rg-heatmap-axis-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.rg-heatmap-axis-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--text-tertiary);
+}
+.rg-heatmap-axis-dot.is-domain { background: var(--rg-edge-domain); }
+.rg-heatmap-axis-dot.is-method { background: var(--rg-edge-method); }
 .rg-heatmap-sort-wrap {
   display: inline-flex;
   align-items: center;
@@ -7068,7 +7124,7 @@ body.light-theme .library-tab-btn:not(.rg-view-tabs .library-tab-btn).active {
   border-right: 1px solid var(--border-strong);
   border-bottom: 1px solid var(--border);
   cursor: pointer;
-  max-width: 210px;
+  max-width: 244px;
 }
 .rg-heatmap-table tbody tr:hover .rg-heatmap-row-head {
   background: var(--bg-hover);
@@ -7082,6 +7138,35 @@ body.light-theme .library-tab-btn:not(.rg-view-tabs .library-tab-btn).active {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.rg-heatmap-row-axes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.rg-heatmap-axis-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rg-heatmap-axis-pill.is-domain {
+  background: color-mix(in srgb, var(--rg-edge-domain) 14%, transparent);
+  color: var(--rg-edge-domain);
+  border: 1px solid color-mix(in srgb, var(--rg-edge-domain) 32%, transparent);
+}
+.rg-heatmap-axis-pill.is-method {
+  background: color-mix(in srgb, var(--rg-edge-method) 14%, transparent);
+  color: var(--rg-edge-method);
+  border: 1px solid color-mix(in srgb, var(--rg-edge-method) 32%, transparent);
 }
 .rg-heatmap-row-tag { font-size: 10.5px; color: var(--text-tertiary); font-weight: 400; }
 .rg-heatmap-cell {
@@ -7148,6 +7233,9 @@ body.light-theme .library-tab-btn:not(.rg-view-tabs .library-tab-btn).active {
 .rg-heatmap-side h4 { margin: 0 0 8px; font-size: 12.5px; font-weight: 700; color: var(--text-primary); }
 .rg-heatmap-concept-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .rg-heatmap-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 11px;
   font-weight: 600;
   padding: 4px 10px;
@@ -7159,9 +7247,25 @@ body.light-theme .library-tab-btn:not(.rg-view-tabs .library-tab-btn).active {
   cursor: pointer;
   transition: background-color 0.14s ease, border-color 0.14s ease;
 }
+.rg-heatmap-chip.is-domain {
+  background: color-mix(in srgb, var(--rg-edge-domain) 13%, transparent);
+  color: var(--rg-edge-domain);
+}
+.rg-heatmap-chip.is-method {
+  background: color-mix(in srgb, var(--rg-edge-method) 13%, transparent);
+  color: var(--rg-edge-method);
+}
 .rg-heatmap-chip:hover {
   border-color: var(--control-accent);
   background: color-mix(in srgb, var(--control-accent) 22%, transparent);
+}
+.rg-heatmap-chip.is-domain:hover {
+  border-color: var(--rg-edge-domain);
+  background: color-mix(in srgb, var(--rg-edge-domain) 20%, transparent);
+}
+.rg-heatmap-chip.is-method:hover {
+  border-color: var(--rg-edge-method);
+  background: color-mix(in srgb, var(--rg-edge-method) 20%, transparent);
 }
 .rg-heatmap-cell-inspector {
   display: flex;

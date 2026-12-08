@@ -4238,6 +4238,24 @@
   "common:researchGraph.groups.untagged": {
     "description": "Group label for papers without primary topic"
   },
+  "common:researchGraph.heatmap.axisAll": {
+    "description": "Concept Heatmap axis filter button showing all concepts."
+  },
+  "common:researchGraph.heatmap.axisDomain": {
+    "description": "Concept Heatmap axis filter button showing only domain/task/dataset concepts."
+  },
+  "common:researchGraph.heatmap.axisDomainBadgeTitle": {
+    "description": "Tooltip on a paper's domain badge in Concept Heatmap."
+  },
+  "common:researchGraph.heatmap.axisFilterLabel": {
+    "description": "Accessible group label for the Concept Heatmap domain/methodology axis filter buttons."
+  },
+  "common:researchGraph.heatmap.axisMethod": {
+    "description": "Concept Heatmap axis filter button showing only methodology/theory concepts."
+  },
+  "common:researchGraph.heatmap.axisMethodBadgeTitle": {
+    "description": "Tooltip on a paper's methodology badge in Concept Heatmap."
+  },
   "common:researchGraph.heatmap.caption": {
     "description": "Summary caption below the Concept Heatmap table."
   },
@@ -4283,9 +4301,6 @@
   "common:researchGraph.heatmap.sortByConceptTooltip": {
     "description": "Tooltip on Concept Heatmap column headers."
   },
-  "common:researchGraph.heatmap.sortCategory": {
-    "description": "Concept Heatmap sort option grouping papers by category."
-  },
   "common:researchGraph.heatmap.sortCluster": {
     "description": "Concept Heatmap sort option grouping similar papers and concepts."
   },
@@ -4295,11 +4310,17 @@
   "common:researchGraph.heatmap.sortDefault": {
     "description": "Concept Heatmap sort option preserving activity order."
   },
+  "common:researchGraph.heatmap.sortDomain": {
+    "description": "Concept Heatmap sort option grouping papers by primary domain and ordering domain concepts first."
+  },
   "common:researchGraph.heatmap.sortedByConcept": {
     "description": "Active badge text when Concept Heatmap is sorted by a concept column."
   },
   "common:researchGraph.heatmap.sortLabel": {
     "description": "Label for the Concept Heatmap sort dropdown."
+  },
+  "common:researchGraph.heatmap.sortMethod": {
+    "description": "Concept Heatmap sort option grouping papers by primary methodology and ordering method concepts first."
   },
   "common:researchGraph.inspector.chatTab": {
     "description": "Tab button for asking AI questions in the Research Graph right sidebar"
@@ -8916,6 +8937,9 @@
   "whiteboard:autoBuild.completedToast": {
     "description": "Research Whiteboard UI string (autoBuild.completedToast): AI whiteboard ready: {{zones}} zone(s) · {{papers}} paper(s) · {{notes}} note(s) · {{connectors}} link(s)"
   },
+  "whiteboard:autoBuild.completedToastWithExt": {
+    "description": "Research Whiteboard UI string (autoBuild.completedToastWithExt): AI whiteboard ready: {{zones}} zone(s) · {{papers}} paper(s) · {{external}} external rec(s) · {{notes}} note(s) · {{connectors}} link(s)"
+  },
   "whiteboard:autoBuild.emptyCta": {
     "description": "Research Whiteboard UI string (autoBuild.emptyCta): Create with AI"
   },
@@ -8928,6 +8952,12 @@
   "whiteboard:autoBuild.expandBoardRelatedFound": {
     "description": "Research Whiteboard UI string (autoBuild.expandBoardRelatedFound): Also enrich with {{count}} related paper(s) from Library (up to {{max}})"
   },
+  "whiteboard:autoBuild.expandFromPaper": {
+    "description": "Research Whiteboard UI string (autoBuild.expandFromPaper): Find Related"
+  },
+  "whiteboard:autoBuild.externalBadge": {
+    "description": "Research Whiteboard UI string (autoBuild.externalBadge): External"
+  },
   "whiteboard:autoBuild.failed": {
     "description": "Research Whiteboard UI string (autoBuild.failed): Failed to auto-build whiteboard with AI."
   },
@@ -8936,6 +8966,9 @@
   },
   "whiteboard:autoBuild.hudCounts": {
     "description": "Research Whiteboard UI string (autoBuild.hudCounts): {{zones}} zones · {{papers}} papers · {{notes}} notes · {{connectors}} links"
+  },
+  "whiteboard:autoBuild.hudCountsWithExt": {
+    "description": "Research Whiteboard UI string (autoBuild.hudCountsWithExt): {{zones}} zones · {{papers}} papers · {{external}} external · {{notes}} notes · {{connectors}} links"
   },
   "whiteboard:autoBuild.layoutCoverStack": {
     "description": "Research Whiteboard UI string (autoBuild.layoutCoverStack): Cover stack (Recommended)"
@@ -8963,6 +8996,12 @@
   },
   "whiteboard:autoBuild.noPapers": {
     "description": "Research Whiteboard UI string (autoBuild.noPapers): No research papers saved yet. Upload PDFs in Library first."
+  },
+  "whiteboard:autoBuild.openExternalLink": {
+    "description": "Research Whiteboard UI string (autoBuild.openExternalLink): Open external paper link (new tab)"
+  },
+  "whiteboard:autoBuild.optExternalRecs": {
+    "description": "Research Whiteboard UI string (autoBuild.optExternalRecs): Also recommend external papers outside Library (arXiv links & Markdown notes)"
   },
   "whiteboard:autoBuild.optMatrixSynth": {
     "description": "Research Whiteboard UI string (autoBuild.optMatrixSynth): Add comparison matrix & synthesis note"
@@ -9005,6 +9044,24 @@
   },
   "whiteboard:autoBuild.scopeManual": {
     "description": "Research Whiteboard UI string (autoBuild.scopeManual): Pick Papers"
+  },
+  "whiteboard:autoBuild.scopeSeed": {
+    "description": "Research Whiteboard UI string (autoBuild.scopeSeed): By Anchor Paper"
+  },
+  "whiteboard:autoBuild.seedAnchorLabel": {
+    "description": "Research Whiteboard UI string (autoBuild.seedAnchorLabel): Select anchor paper"
+  },
+  "whiteboard:autoBuild.seedLoading": {
+    "description": "Research Whiteboard UI string (autoBuild.seedLoading): Finding papers related to this anchor paper..."
+  },
+  "whiteboard:autoBuild.seedNoRelated": {
+    "description": "Research Whiteboard UI string (autoBuild.seedNoRelated): No other closely related PDF papers were found in your Library yet. You can still generate notes for the anchor paper or upload related papers."
+  },
+  "whiteboard:autoBuild.seedRelatedHeader": {
+    "description": "Research Whiteboard UI string (autoBuild.seedRelatedHeader): Found {{count}} related paper(s) (checked papers will connect to the anchor)"
+  },
+  "whiteboard:autoBuild.seedSelectedCount": {
+    "description": "Research Whiteboard UI string (autoBuild.seedSelectedCount): Linking {{count}} / {{max}}"
   },
   "whiteboard:autoBuild.stageStarting": {
     "description": "Research Whiteboard UI string (autoBuild.stageStarting): Preparing AI whiteboard plan..."
@@ -9398,6 +9455,9 @@
   },
   "whiteboard:group.filterPages": {
     "description": "Research Whiteboard UI string (group.filterPages): Filter visible pages"
+  },
+  "whiteboard:group.findRelatedAi": {
+    "description": "Research Whiteboard UI string (group.findRelatedAi): Find & link related papers from this paper (AI)"
   },
   "whiteboard:group.importFigures": {
     "description": "Research Whiteboard UI string (group.importFigures): Import Figures / Tables"
@@ -10109,5 +10169,134 @@
   },
   "whiteboard:zoom.reset": {
     "description": "Research Whiteboard UI string (zoom.reset): Reset zoom to 100%"
+  },
+  "settings:modelGroup.graphTitle": {
+    "description": "Section title for Research Graph AI model override inside Settings -> AI Model -> Detailed Settings."
+  },
+  "settings:modelGroup.graphDesc": {
+    "description": "Short feature summary next to the Research Graph AI model override title in Detailed Settings."
+  },
+  "settings:modelGroup.whiteboardTitle": {
+    "description": "Section title for Whiteboard AI auto-generation model override inside Settings -> AI Model -> Detailed Settings."
+  },
+  "settings:modelGroup.whiteboardDesc": {
+    "description": "Short feature summary next to the Whiteboard AI model override title in Detailed Settings."
+  },
+  "settings:modelGroup.whiteboardShort": {
+    "description": "Short badge/toast label for the Whiteboard AI model group."
+  },
+  "whiteboard:grid.dots": {
+    "description": "Short label for the dot-grid canvas background mode in the Whiteboard kebab menu."
+  },
+  "whiteboard:grid.label": {
+    "description": "Menu item label for cycling the canvas background grid style in the Whiteboard kebab menu."
+  },
+  "whiteboard:grid.lines": {
+    "description": "Short label for the line-grid canvas background mode in the Whiteboard kebab menu."
+  },
+  "whiteboard:grid.none": {
+    "description": "Short label for the blank (no-grid) canvas background mode in the Whiteboard kebab menu."
+  },
+  "whiteboard:menu.aiModelLabel": {
+    "description": "Field label above the AI model dropdown and reasoning effort slider inside the Whiteboard kebab menu."
+  },
+  "whiteboard:menu.open": {
+    "description": "Tooltip and accessible label for the Whiteboard top-bar kebab tools menu button."
+  },
+  "whiteboard:menu.sectionBoard": {
+    "description": "Section header for board management actions (new, rename, duplicate, export, delete) inside the Whiteboard kebab menu."
+  },
+  "whiteboard:menu.sectionHelp": {
+    "description": "Section header for guide and keyboard shortcuts inside the Whiteboard kebab menu."
+  },
+  "whiteboard:menu.sectionTools": {
+    "description": "Section header for board tools (templates, suggest links, presentation, grid) inside the Whiteboard kebab menu."
+  },
+  "whiteboard:search.open": {
+    "description": "Tooltip and accessible label for the collapsed search toggle button in the Whiteboard top bar."
+  },
+  "common:researchGraph.edgeType.bib_coupling": {
+    "description": "Edge type label for papers linked by bibliographic coupling (shared references)."
+  },
+  "common:researchGraph.edgeType.same_domain": {
+    "description": "Edge type label for papers linked by sharing a specific research domain or problem."
+  },
+  "common:researchGraph.edgeType.same_method": {
+    "description": "Edge type label for papers linked by sharing a specific methodology or algorithm."
+  },
+  "common:researchGraph.groups.byDomain": {
+    "description": "Color-by segmented button label to color paper nodes by domain."
+  },
+  "common:researchGraph.groups.byMethod": {
+    "description": "Color-by segmented button label to color paper nodes by methodology."
+  },
+  "common:researchGraph.relation.bibCoupling": {
+    "description": "Inspector section heading listing papers that share references with the selected paper."
+  },
+  "common:researchGraph.relation.bothAxes": {
+    "description": "Inspector section heading listing core peer papers matching both domain and methodology."
+  },
+  "common:researchGraph.relation.sameDomain": {
+    "description": "Inspector section heading listing papers in the same domain using alternative methodologies."
+  },
+  "common:researchGraph.relation.sameMethod": {
+    "description": "Inspector section heading listing papers sharing the same methodology across domains."
+  },
+  "common:researchGraph.edge.bibCouplingDetail": {
+    "description": "Evidence text for a bibliographic coupling edge showing count of shared references."
+  },
+  "common:researchGraph.edge.sameDomainDetail": {
+    "description": "Evidence text for a same_domain edge showing the shared domain name."
+  },
+  "common:researchGraph.edge.sameMethodDetail": {
+    "description": "Evidence text for a same_method edge showing the shared methodology name."
+  },
+  "common:researchGraph.edge.verifiedBadge": {
+    "description": "Badge shown on LLM-verified domain or methodology paper edges."
+  },
+  "common:researchGraph.chat.relBibCoupling": {
+    "description": "Short relation badge for bibliographic coupling in Research Graph AI Q&A context."
+  },
+  "common:researchGraph.chat.relBothAxes": {
+    "description": "Short relation badge for papers matching both domain and methodology in Research Graph AI Q&A."
+  },
+  "common:researchGraph.chat.relSameDomain": {
+    "description": "Short relation badge for same-domain papers in Research Graph AI Q&A."
+  },
+  "common:researchGraph.chat.relSameMethod": {
+    "description": "Short relation badge for same-methodology papers in Research Graph AI Q&A."
+  },
+  "whiteboard:autoBuild.axisAll": {
+    "description": "Axis filter pill label showing all related papers in Whiteboard seed-paper discovery."
+  },
+  "whiteboard:autoBuild.axisBoth": {
+    "description": "Axis filter pill label showing papers matching both domain and methodology."
+  },
+  "whiteboard:autoBuild.axisDomain": {
+    "description": "Axis filter pill label showing papers matching the anchor paper's domain."
+  },
+  "whiteboard:autoBuild.axisMethod": {
+    "description": "Axis filter pill label showing papers matching the anchor paper's methodology."
+  },
+  "whiteboard:autoBuild.axisLineage": {
+    "description": "Axis filter pill label showing papers linked by direct citation or shared references."
+  },
+  "whiteboard:autoBuild.badgeBoth": {
+    "description": "Compact badge for a paper or cluster matching both domain and methodology."
+  },
+  "whiteboard:autoBuild.badgeDomain": {
+    "description": "Compact badge for a paper or cluster matching on domain."
+  },
+  "whiteboard:autoBuild.badgeMethod": {
+    "description": "Compact badge for a paper or cluster matching on methodology."
+  },
+  "whiteboard:autoBuild.badgeLineage": {
+    "description": "Compact badge for a paper or cluster linked by citation or bibliographic coupling."
+  },
+  "whiteboard:autoBuild.badgeVerified": {
+    "description": "Compact badge indicating an LLM-verified domain/methodology relationship."
+  },
+  "whiteboard:autoBuild.seedNoMatchesForAxis": {
+    "description": "Empty-state message when no related papers match the active domain/method axis filter tab."
   }
 }

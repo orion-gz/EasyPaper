@@ -1376,7 +1376,7 @@ async def update_paper_tags(
     current_user: str = Depends(get_current_user),
 ):
     """Persist an explicit user tag decision and protect it from AI backfills."""
-    require_owned_document(doc_id, current_user)
+    doc = require_owned_document(doc_id, current_user)
     from services.paper_tags import flatten_categories, normalize_tag_items
 
     items = []
@@ -1385,6 +1385,25 @@ async def update_paper_tags(
         if not isinstance(values, list):
             raise HTTPException(status_code=400, detail=f"{field}는 배열이어야 합니다.")
         items.extend({"name": name, "role": role, "confidence": 1.0, "evidence": "사용자 지정"} for name in values)
+
+    existing_tags = ((doc.get("metadata") or {}).get("paper_tags") or {}) if isinstance(doc, dict) else {}
+    for field, role in (("subdomains", "subdomain"), ("specific_methods", "specific_method")):
+        if field in payload:
+            values = payload.get(field, [])
+            if not isinstance(values, list):
+                raise HTTPException(status_code=400, detail=f"{field}는 배열이어야 합니다.")
+            items.extend({"name": name, "role": role, "confidence": 1.0, "evidence": "사용자 지정"} for name in values)
+        else:
+            for existing_item in existing_tags.get(field, []) or []:
+                raw_name = existing_item.get("name") if isinstance(existing_item, dict) else existing_item
+                if isinstance(raw_name, str) and raw_name.strip():
+                    items.append({
+                        "name": raw_name.strip(),
+                        "role": role,
+                        "confidence": existing_item.get("confidence", 0.9) if isinstance(existing_item, dict) else 0.9,
+                        "evidence": existing_item.get("evidence", "") if isinstance(existing_item, dict) else "",
+                    })
+
     paper_tags = normalize_tag_items(items, source="user")
     if not paper_tags.get("primary_topics"):
         raise HTTPException(status_code=400, detail="핵심 주제를 하나 이상 선택해 주세요.")

@@ -224,22 +224,31 @@ def delete_whiteboard(board_id: str, username: str) -> bool:
 
 
 def get_suggested_links(username: str, doc_ids: List[str]) -> List[Dict[str, Any]]:
-    """Suggest connections between papers on the board using Research Graph data."""
+    """Suggest connections between papers on the board separated by Lineage, Domain, and Methodology."""
+    from services.knowledge_graph import (
+        _build_axis_relation_edges,
+        compute_bibliographic_coupling_edges,
+    )
+    from services.db import db_get_concepts_for_docs
+
     deduped = list(dict.fromkeys(d for d in doc_ids if isinstance(d, str) and d))
     if len(deduped) < 2:
         return []
     docs = require_owned_documents(deduped, username)
-    doc_map = {doc["id"]: doc for doc in docs}
     suggestions: List[Dict[str, Any]] = []
     seen_pairs: set[tuple[str, str, str]] = set()
+    paper_edges = db_get_paper_edges_for_docs(deduped)
+    concept_links = db_get_concepts_for_docs(deduped)
 
-    # 1. Persisted citation / graph edges from paper_edges
-    for edge in db_get_paper_edges_for_docs(deduped):
+    # 1. Persisted citation / user_link edges (skip internal dismissed_link / verified_relation)
+    for edge in paper_edges:
         a = edge.get("doc_id_a")
         b = edge.get("doc_id_b")
         if not a or not b or a == b:
             continue
-        edge_type = edge.get("edge_type") or "related"
+        edge_type = edge.get("edge_type") or "citation"
+        if edge_type in {"dismissed_link", "verified_relation"}:
+            continue
         relation_type = "cites" if "cit" in edge_type.lower() else "related"
         pair_key = (a, b, relation_type)
         if pair_key in seen_pairs:
@@ -252,16 +261,105 @@ def get_suggested_links(username: str, doc_ids: List[str]) -> List[Dict[str, Any
             "from_doc_id": a,
             "to_doc_id": b,
             "relation_type": relation_type,
+            "match_axis": "lineage",
             "label": label,
-            "reason": detail.get("reason") or detail.get("matched_title") or edge_type,
-            "strength": float(detail.get("score") or 0.9),
-            "source": "citation" if relation_type == "cites" else "paper_edge",
+            "reason": detail.get("reason") or detail.get("context") or detail.get("matched_title") or edge_type,
+            "strength": float(detail.get("score") or 0.95),
+            "source": "citation" if relation_type == "cites" else "user_link",
         })
 
-    # 2. Shared concepts extracted into paper_concepts
+    # 2. Bibliographic coupling (shared references >= 2)
+    for edge in compute_bibliographic_coupling_edges(docs, paper_edges, min_shared=2):
+        a = str(edge.get("source") or "").removeprefix("paper:")
+        b = str(edge.get("target") or "").removeprefix("paper:")
+        ref_cnt = int(edge.get("shared_ref_count") or 0)
+        pair_key = (min(a, b), max(a, b), "bib_coupling")
+        if pair_key in seen_pairs:
+            continue
+        seen_pairs.add(pair_key)
+        suggestions.append({
+            "id": f"sug_{a}_{b}_bib",
+            "from_doc_id": a,
+            "to_doc_id": b,
+            "relation_type": "related",
+            "match_axis": "lineage",
+            "label": f"Shared {ref_cnt} refs",
+            "reason": f"Shares {ref_cnt} references",
+            "strength": float(edge.get("score") or 0.78),
+            "source": "bib_coupling",
+        })
+
+    # 3. Structured 2-axis relations (Domain & Methodology — LLM-verified + strict axis profile)
+    axis_edges, _covered_pairs, rejected_pairs = _build_axis_relation_edges(docs, paper_edges, concept_links)
+    axis_by_pair: Dict[tuple[str, str], Dict[str, Any]] = {}
+    for edge in axis_edges:
+        a = str(edge.get("source") or "").removeprefix("paper:")
+        b = str(edge.get("target") or "").removeprefix("paper:")
+        pair = (min(a, b), max(a, b))
+        entry = axis_by_pair.setdefault(pair, {
+            "domains": [], "methods": [], "verified": False, "score": 0.0, "reason": "",
+        })
+        if edge["type"] == "same_domain":
+            for d in edge.get("shared_domains") or ([edge["shared_domain"]] if edge.get("shared_domain") else []):
+                if d and d not in entry["domains"]:
+                    entry["domains"].append(d)
+        elif edge["type"] == "same_method":
+            for m in edge.get("shared_methods") or ([edge["shared_method"]] if edge.get("shared_method") else []):
+                if m and m not in entry["methods"]:
+                    entry["methods"].append(m)
+        entry["verified"] = entry["verified"] or bool(edge.get("verified"))
+        entry["score"] = max(entry["score"], float(edge.get("score") or 0.65))
+        if edge.get("reason") and (edge.get("verified") or not entry["reason"]):
+            entry["reason"] = str(edge["reason"])
+
+    for (a, b), info in axis_by_pair.items():
+        if info["domains"] and info["methods"]:
+            m_axis = "both"
+            rel_type = "compares"
+            label = ", ".join((info["domains"][:1] + info["methods"][:1]))
+            src = "verified_both" if info["verified"] else "domain_and_method"
+            strength = min(0.96, max(0.84, info["score"]))
+            reason = info["reason"] or f"Domain ({', '.join(info['domains'][:2])}) & Method ({', '.join(info['methods'][:2])})"
+        elif info["domains"]:
+            m_axis = "domain"
+            rel_type = "compares"
+            label = ", ".join(info["domains"][:2])
+            src = "verified_domain" if info["verified"] else "same_domain"
+            strength = min(0.90, max(0.68, info["score"]))
+            reason = info["reason"] or f"Same domain: {', '.join(info['domains'][:2])}"
+        else:
+            m_axis = "method"
+            rel_type = "related"
+            label = ", ".join(info["methods"][:2])
+            src = "verified_method" if info["verified"] else "same_method"
+            strength = min(0.86, max(0.64, info["score"]))
+            reason = info["reason"] or f"Same methodology: {', '.join(info['methods'][:2])}"
+        pair_key = (a, b, m_axis)
+        if pair_key in seen_pairs:
+            continue
+        seen_pairs.add(pair_key)
+        suggestions.append({
+            "id": f"sug_{a}_{b}_{m_axis}",
+            "from_doc_id": a,
+            "to_doc_id": b,
+            "relation_type": rel_type,
+            "match_axis": m_axis,
+            "shared_domains": info["domains"],
+            "shared_methods": info["methods"],
+            "verified": info["verified"],
+            "label": label or m_axis,
+            "reason": reason,
+            "strength": round(strength, 3),
+            "source": src,
+        })
+
+    # 4. Shared concepts extracted into paper_concepts (respecting rejected_pairs)
     shared_concepts = db_get_shared_concepts_for_docs(deduped)
     for (a, b), concepts in shared_concepts.items():
         if not concepts:
+            continue
+        pair_canon = (min(a, b), max(a, b))
+        if pair_canon in rejected_pairs or pair_canon in axis_by_pair:
             continue
         pair_key = (a, b, "compares")
         if pair_key in seen_pairs:
@@ -273,38 +371,13 @@ def get_suggested_links(username: str, doc_ids: List[str]) -> List[Dict[str, Any
             "from_doc_id": a,
             "to_doc_id": b,
             "relation_type": "compares",
+            "match_axis": "lexical",
             "label": ", ".join(top_concepts),
             "reason": f"Shared concepts ({len(concepts)}): {', '.join(top_concepts)}",
             "strength": min(1.0, 0.4 + 0.15 * len(concepts)),
             "source": "shared_concepts",
             "concepts": top_concepts,
         })
-
-    # 3. Fallback shared categories from document metadata when no citation/concept link exists
-    for i in range(len(deduped)):
-        for j in range(i + 1, len(deduped)):
-            a, b = deduped[i], deduped[j]
-            if any(
-                (s["from_doc_id"] == a and s["to_doc_id"] == b)
-                or (s["from_doc_id"] == b and s["to_doc_id"] == a)
-                for s in suggestions
-            ):
-                continue
-            cats_a = set((doc_map[a].get("metadata") or {}).get("categories") or [])
-            cats_b = set((doc_map[b].get("metadata") or {}).get("categories") or [])
-            common = sorted(cats_a & cats_b)
-            if not common:
-                continue
-            suggestions.append({
-                "id": f"sug_{a}_{b}_category",
-                "from_doc_id": a,
-                "to_doc_id": b,
-                "relation_type": "related",
-                "label": common[0],
-                "reason": f"Shared category: {', '.join(common[:3])}",
-                "strength": 0.45,
-                "source": "shared_category",
-            })
 
     suggestions.sort(key=lambda item: item["strength"], reverse=True)
     return suggestions[:40]
@@ -346,7 +419,7 @@ async def stream_whiteboard_synthesis(
 
     docs = require_owned_documents(doc_ids, username) if doc_ids else []
     if docs:
-        ensure_documents_processing_allowed(docs, "chat")
+        ensure_documents_processing_allowed(docs, "whiteboard")
     enforce_rate_limit("chat", username)
 
     paper_blocks: List[str] = []
@@ -409,5 +482,6 @@ async def stream_whiteboard_synthesis(
         system_prompt=system_prompt,
         history_messages=[{"role": "user", "content": user_message}],
         session_id=f"wb_synth_{uuid.uuid4().hex[:12]}",
+        config_group="whiteboard",
     ):
         yield token

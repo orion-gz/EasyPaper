@@ -60,10 +60,17 @@ _syncing_questions: set = set()
 # 구버전 태그 재분류용 in-flight 집합.
 _syncing_tags: set = set()
 
+# 논문 쌍 도메인/방법론 LLM 검증용 in-flight 집합(doc_id 단위).
+_syncing_relations: set = set()
+
 # 그래프 조회 시점에 한 번에 처리할 미동기화 질문 상한 - 오래된 질문이 아주
 # 많이 쌓여도 그래프 조회 한 번에 LLM 호출이 무한정 늘어나지 않도록 방지.
 _QUESTION_BACKFILL_BATCH_SIZE = 20
 _TAG_BACKFILL_CONCURRENCY = 3
+_RELATION_VERIFY_CONCURRENCY = 2
+_RELATION_VERIFY_MAX_CANDIDATES = 12
+_RELATION_VERIFY_MIN_CONFIDENCE = 0.55
+_VERIFIED_RELATION_VERSION = 1
 
 
 def _list_research_documents(username: str) -> list:
@@ -147,7 +154,14 @@ _SUGGESTION_STOPWORDS = frozenset({
     "efficient", "better", "improve", "improved", "improvement", "problem", "problems",
     "achieve", "achieves", "demonstrate", "demonstrates", "different", "various",
     "research", "toward", "towards", "application", "applications", "pdf", "title",
+    # 도메인 간 우연 충돌을 유발하는 광역 ML 일반어 (예: VAE의 variational inference vs Judge의 efficient inference)
+    "inference", "optimization", "optimize", "benchmark", "benchmarking", "benchmarks",
+    "distribution", "distributions", "sampling", "sample", "samples", "score", "scores",
+    "scoring", "metric", "metrics", "objective", "accuracy", "latency", "throughput",
+    "speedup", "scalable", "scalability", "general", "generic", "empirical", "theoretical",
+    "quality", "output", "outputs", "input", "inputs", "response", "responses",
     "논문", "연구", "제안", "방법", "방법론", "모델", "기반", "분석", "성능", "실험", "결과", "시스템",
+    "추론", "효율적", "최적화", "평가",
 })
 
 _SUGGESTION_TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9\-]{2,}|[가-힣]{2,}")
@@ -262,6 +276,7 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
         extract_citation_context,
         extract_doi,
         extract_paper_identifiers,
+        extract_reference_fingerprints,
         extract_reference_list,
     )
     from services.primer import _LIBRARY_MATCH_THRESHOLD, _match_library_references, _normalize_words
@@ -272,8 +287,14 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
     meta = doc.get("metadata") or {}
     identifiers = extract_paper_identifiers(pages, meta)
     clean_ids = {k: v for k, v in identifiers.items() if v}
+    fingerprints = extract_reference_fingerprints(pages)
+    meta_patch: Dict[str, Any] = {}
     if clean_ids:
-        patch_document_metadata(doc_id, {"graph_identifiers": clean_ids})
+        meta_patch["graph_identifiers"] = clean_ids
+    if fingerprints:
+        meta_patch["ref_fingerprints"] = fingerprints
+    if meta_patch:
+        patch_document_metadata(doc_id, meta_patch)
 
     # 1. Forward citations: doc_id -> existing library papers
     reference_map = extract_reference_list(pages)
@@ -350,6 +371,331 @@ def _tokenize_for_similarity(text: str) -> List[str]:
     return tokens
 
 
+def compute_bibliographic_coupling_map(
+    docs: list,
+    *,
+    min_shared: int = 2,
+) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """문서 메타데이터의 `ref_fingerprints`를 비교해 공통 참고문헌(Bibliographic Coupling) 쌍을 계산한다.
+
+    직접 인용이 없더라도 동일한 선행 연구(DOI/arXiv/정규화 서지)를 2편 이상 공유하면
+    같은 연구 계보일 가능성이 매우 높으며, 라이브러리 전체에 과도하게 흔한 고전 논문
+    (60% 이상 공통 등장)은 자동으로 가중치를 낮춰 오탐을 방지한다.
+    """
+    from services.reference_parser import count_shared_reference_fingerprints, parse_reference_fingerprint
+
+    fps_by_doc: Dict[str, List[str]] = {}
+    fp_doc_freq: Dict[str, int] = {}
+    for doc in docs or []:
+        did = doc.get("id")
+        meta = doc.get("metadata") or {}
+        raw_fps = meta.get("ref_fingerprints")
+        if not did or not isinstance(raw_fps, list) or not raw_fps:
+            continue
+        clean_fps = [str(x).strip() for x in raw_fps if isinstance(x, str) and x.strip()]
+        if not clean_fps:
+            continue
+        fps_by_doc[did] = clean_fps
+        seen_keys = set()
+        for fp in clean_fps:
+            kind, key, _toks = parse_reference_fingerprint(fp)
+            norm_k = f"{kind}:{key}" if kind in {"doi", "arxiv"} and key else fp
+            if norm_k not in seen_keys:
+                seen_keys.add(norm_k)
+                fp_doc_freq[norm_k] = fp_doc_freq.get(norm_k, 0) + 1
+
+    if len(fps_by_doc) < 2:
+        return {}
+
+    total_with_refs = len(fps_by_doc)
+    ubiquitous_keys: set = set()
+    if total_with_refs >= 6:
+        threshold = max(4, int(math.ceil(total_with_refs * 0.6)))
+        ubiquitous_keys = {k for k, cnt in fp_doc_freq.items() if cnt >= threshold}
+
+    doc_ids = list(fps_by_doc.keys())
+    coupling: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for i, a in enumerate(doc_ids):
+        fps_a = fps_by_doc[a]
+        for b in doc_ids[i + 1 :]:
+            fps_b = fps_by_doc[b]
+            shared_count, weighted_sum = count_shared_reference_fingerprints(
+                fps_a, fps_b, ubiquitous_keys=ubiquitous_keys,
+            )
+            if shared_count < min_shared:
+                continue
+            if total_with_refs >= 6 and weighted_sum < 1.5:
+                continue
+            denom = math.sqrt(max(1, len(fps_a)) * max(1, len(fps_b)))
+            cosine_ref = weighted_sum / denom
+            score = min(0.94, 0.56 + 0.08 * min(4, shared_count) + min(0.18, cosine_ref * 0.6))
+            pair = (min(a, b), max(a, b))
+            coupling[pair] = {
+                "shared_ref_count": shared_count,
+                "weighted_shared": weighted_sum,
+                "score": round(score, 3),
+            }
+
+    return coupling
+
+
+def compute_bibliographic_coupling_edges(
+    docs: list,
+    paper_edges: list,
+    *,
+    min_shared: int = 2,
+    max_per_paper: int = 4,
+) -> List[dict]:
+    """서지 결합(공통 참고문헌) 엣지를 생성한다. 이미 직접 인용이나 숨김 처리된 쌍은 제외한다."""
+    blocked_pairs = set()
+    for e in paper_edges or []:
+        etype = e.get("edge_type") or "citation"
+        if etype in {"citation", "dismissed_link"}:
+            a, b = str(e.get("doc_id_a") or ""), str(e.get("doc_id_b") or "")
+            if a and b and a != b:
+                blocked_pairs.add((min(a, b), max(a, b)))
+
+    coupling_map = compute_bibliographic_coupling_map(docs, min_shared=min_shared)
+    ranked = sorted(
+        (
+            (info["score"], info["shared_ref_count"], pair[0], pair[1])
+            for pair, info in coupling_map.items()
+            if pair not in blocked_pairs
+        ),
+        key=lambda item: (-item[0], -item[1], item[2], item[3]),
+    )
+    per_paper: Dict[str, int] = {}
+    edges: List[dict] = []
+    for score, shared_count, a, b in ranked:
+        if per_paper.get(a, 0) >= max_per_paper or per_paper.get(b, 0) >= max_per_paper:
+            continue
+        per_paper[a] = per_paper.get(a, 0) + 1
+        per_paper[b] = per_paper.get(b, 0) + 1
+        edges.append({
+            "source": f"paper:{a}",
+            "target": f"paper:{b}",
+            "type": "bib_coupling",
+            "shared_ref_count": shared_count,
+            "score": score,
+            "reason": f"Shared {shared_count} references",
+        })
+    return edges
+
+
+def _parse_verified_relation_map(paper_edges: list) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """paper_edges에서 캐시된 LLM 도메인/방법론 검증 결과(verified_relation)를 쌍별로 파싱한다."""
+    verified: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for e in paper_edges or []:
+        if (e.get("edge_type") or "") != "verified_relation":
+            continue
+        a, b = str(e.get("doc_id_a") or ""), str(e.get("doc_id_b") or "")
+        if not a or not b or a == b:
+            continue
+        detail = e.get("detail") if isinstance(e.get("detail"), dict) else {}
+        axis = str(detail.get("axis") or "none").strip().lower()
+        if axis not in {"both", "domain", "method", "none"}:
+            same_d = bool(detail.get("same_domain"))
+            same_m = bool(detail.get("same_method"))
+            axis = "both" if (same_d and same_m) else ("domain" if same_d else ("method" if same_m else "none"))
+        try:
+            confidence = max(0.0, min(1.0, float(detail.get("confidence", 0.0))))
+        except (TypeError, ValueError):
+            confidence = 0.0
+        verified[(min(a, b), max(a, b))] = {
+            "axis": axis,
+            "same_domain": bool(detail.get("same_domain")) or axis in {"both", "domain"},
+            "same_method": bool(detail.get("same_method")) or axis in {"both", "method"},
+            "relation": str(detail.get("relation") or "related").strip().lower(),
+            "shared_domain": str(detail.get("shared_domain") or "").strip(),
+            "shared_method": str(detail.get("shared_method") or "").strip(),
+            "confidence": round(confidence, 3),
+            "reason": str(detail.get("reason") or "").strip()[:260],
+        }
+    return verified
+
+
+def _build_axis_relation_edges(
+    docs: list,
+    paper_edges: list,
+    concept_links: list,
+    *,
+    max_per_axis_per_paper: int = 4,
+) -> Tuple[List[dict], set, set]:
+    """도메인(same_domain) 및 방법론(same_method) 2축 기준의 논문 간 연관 엣지를 생성한다.
+
+    1. LLM 검증 캐시(``verified_relation``)가 존재하면 그 결과를 최우선 신뢰한다.
+       - ``axis == "none"`` 또는 신뢰도 미달 쌍은 ``rejected_pairs``에 등록해 모든
+         휴리스틱/TF-IDF 폴백에서 원천 차단한다.
+       - ``axis in {"both", "domain", "method"}``이면 ``same_domain`` / ``same_method``
+         엣지를 ``verified=True``와 검증 근거 문장과 함께 생성한다.
+    2. 아직 LLM 검증이 없는 쌍은 ``extract_paper_axes`` + ``match_axis_profiles`` 기반의
+       엄격한 2축 구조 매칭으로 계산한다(광역 도메인 단독·'Efficient Inference' 같은
+       모호 주제는 절대 연결하지 않음).
+
+    Returns: ``(edges, covered_pairs, rejected_pairs)``
+    """
+    from services.paper_tags import extract_paper_axes, match_axis_profiles
+
+    if len(docs) < 2:
+        return [], set(), set()
+
+    dismissed_pairs: set = set()
+    for e in paper_edges or []:
+        if (e.get("edge_type") or "") == "dismissed_link":
+            a, b = str(e.get("doc_id_a") or ""), str(e.get("doc_id_b") or "")
+            if a and b and a != b:
+                dismissed_pairs.add((min(a, b), max(a, b)))
+
+    verified_map = _parse_verified_relation_map(paper_edges)
+
+    concepts_by_doc: Dict[str, List[dict]] = {}
+    for link in concept_links or []:
+        did = link.get("doc_id")
+        if did:
+            concepts_by_doc.setdefault(did, []).append(link)
+
+    axes_by_doc: Dict[str, Dict[str, Any]] = {
+        doc["id"]: extract_paper_axes(doc.get("metadata") or {}, concepts_by_doc.get(doc["id"]))
+        for doc in docs
+    }
+
+    domain_candidates: List[Tuple[float, bool, str, str, dict]] = []
+    method_candidates: List[Tuple[float, bool, str, str, dict]] = []
+    rejected_pairs: set = set()
+    covered_pairs: set = set()
+
+    doc_ids = [d["id"] for d in docs]
+    for i, a in enumerate(doc_ids):
+        for b in doc_ids[i + 1 :]:
+            pair = (min(a, b), max(a, b))
+            if pair in dismissed_pairs:
+                rejected_pairs.add(pair)
+                continue
+
+            ver = verified_map.get(pair)
+            if ver is not None:
+                if ver["axis"] == "none" or ver["confidence"] < _RELATION_VERIFY_MIN_CONFIDENCE:
+                    rejected_pairs.add(pair)
+                    continue
+                covered_pairs.add(pair)
+                shared_d = ver["shared_domain"]
+                shared_m = ver["shared_method"]
+                # Enrich empty label from local profile if LLM left it blank
+                if not shared_d or not shared_m:
+                    local_m = match_axis_profiles(axes_by_doc[a], axes_by_doc[b])
+                    if not shared_d and local_m["shared_domains"]:
+                        shared_d = ", ".join(local_m["shared_domains"][:2])
+                    if not shared_m and local_m["shared_methods"]:
+                        shared_m = ", ".join(local_m["shared_methods"][:2])
+                if ver["same_domain"]:
+                    domain_candidates.append((
+                        ver["confidence"] + (0.08 if ver["axis"] == "both" else 0.0),
+                        True,
+                        pair[0],
+                        pair[1],
+                        {
+                            "source": f"paper:{pair[0]}",
+                            "target": f"paper:{pair[1]}",
+                            "type": "same_domain",
+                            "axis": ver["axis"],
+                            "verified": True,
+                            "score": ver["confidence"],
+                            "relation": ver["relation"],
+                            "shared_domain": shared_d or "Same Domain",
+                            "shared_domains": [shared_d] if shared_d else [],
+                            "shared_methods": [shared_m] if (ver["same_method"] and shared_m) else [],
+                            "reason": ver["reason"] or (f"Same domain: {shared_d}" if shared_d else "Verified same domain"),
+                        },
+                    ))
+                if ver["same_method"]:
+                    method_candidates.append((
+                        ver["confidence"] + (0.08 if ver["axis"] == "both" else 0.0),
+                        True,
+                        pair[0],
+                        pair[1],
+                        {
+                            "source": f"paper:{pair[0]}",
+                            "target": f"paper:{pair[1]}",
+                            "type": "same_method",
+                            "axis": ver["axis"],
+                            "verified": True,
+                            "score": ver["confidence"],
+                            "relation": ver["relation"],
+                            "shared_method": shared_m or "Same Methodology",
+                            "shared_methods": [shared_m] if shared_m else [],
+                            "shared_domains": [shared_d] if (ver["same_domain"] and shared_d) else [],
+                            "reason": ver["reason"] or (f"Same methodology: {shared_m}" if shared_m else "Verified same methodology"),
+                        },
+                    ))
+                continue
+
+            # Unverified pair: strict 2-axis structured matching
+            matched = match_axis_profiles(axes_by_doc[a], axes_by_doc[b])
+            if matched["axis"] == "none":
+                continue
+            covered_pairs.add(pair)
+            if matched["shared_domains"]:
+                dom_label = ", ".join(matched["shared_domains"][:2])
+                domain_candidates.append((
+                    matched["domain_score"] + (0.06 if matched["axis"] == "both" else 0.0),
+                    False,
+                    pair[0],
+                    pair[1],
+                    {
+                        "source": f"paper:{pair[0]}",
+                        "target": f"paper:{pair[1]}",
+                        "type": "same_domain",
+                        "axis": matched["axis"],
+                        "verified": False,
+                        "score": matched["domain_score"],
+                        "relation": "compares" if matched["axis"] == "domain" else "related",
+                        "shared_domain": dom_label,
+                        "shared_domains": matched["shared_domains"],
+                        "shared_methods": matched["shared_methods"],
+                        "reason": f"Domain: {dom_label}",
+                    },
+                ))
+            if matched["shared_methods"]:
+                meth_label = ", ".join(matched["shared_methods"][:2])
+                method_candidates.append((
+                    matched["method_score"] + (0.06 if matched["axis"] == "both" else 0.0),
+                    False,
+                    pair[0],
+                    pair[1],
+                    {
+                        "source": f"paper:{pair[0]}",
+                        "target": f"paper:{pair[1]}",
+                        "type": "same_method",
+                        "axis": matched["axis"],
+                        "verified": False,
+                        "score": matched["method_score"],
+                        "relation": "related",
+                        "shared_method": meth_label,
+                        "shared_methods": matched["shared_methods"],
+                        "shared_domains": matched["shared_domains"],
+                        "reason": f"Method: {meth_label}",
+                    },
+                ))
+
+    def _cap_candidates(cands: List[Tuple[float, bool, str, str, dict]]) -> List[dict]:
+        # Verified edges always sort ahead of unverified heuristics
+        cands.sort(key=lambda item: (1 if item[1] else 0, item[0]), reverse=True)
+        counts: Dict[str, int] = {}
+        selected: List[dict] = []
+        for _score, is_ver, a, b, payload in cands:
+            # Always keep verified edges up to a generous cap; keep heuristics tighter for readability
+            cap = max_per_axis_per_paper + 2 if is_ver else max_per_axis_per_paper
+            if counts.get(a, 0) >= cap or counts.get(b, 0) >= cap:
+                continue
+            counts[a] = counts.get(a, 0) + 1
+            counts[b] = counts.get(b, 0) + 1
+            selected.append(payload)
+        return selected
+
+    edges = _cap_candidates(domain_candidates) + _cap_candidates(method_candidates)
+    return edges, covered_pairs, rejected_pairs
+
+
 def compute_semantic_paper_suggestions(
     docs: list,
     paper_edges: list,
@@ -359,36 +705,39 @@ def compute_semantic_paper_suggestions(
     max_per_paper: int = 2,
     max_total: int = 18,
     min_score: float = 0.26,
+    extra_blocked_pairs: Optional[set] = None,
 ) -> List[dict]:
-    """고정 20개 태그(TAG_ONTOLOGY)에 속하지 않는 분야(바이오·물리·HCI 등)나
-    직접 인용이 아직 없는 논문 쌍도 의미적으로 연결할 수 있도록, 제목·추출 개념·
-    구체 방법론 태그·요약을 결합한 로컬 TF-IDF 코사인 유사도 기반 AI 연결 제안을
-    계산한다. 이미 user_link/citation으로 연결됐거나 사용자가 숨긴(dismissed_link)
-    쌍은 제외한다."""
+    """고정 태그에 속하지 않는 분야(바이오·물리·HCI 등)나 아직 도메인/방법론 검증이
+    완료되지 않은 논문 쌍을 위해 제목·추출 개념·구체 도메인/방법론·요약을 결합한
+    로컬 TF-IDF 코사인 유사도 기반 AI 연결 제안을 계산한다.
+
+    이미 user_link/citation/dismissed_link이거나 LLM이 ``verified_relation``으로
+    이미 판정한(연관 확정 또는 ``axis="none"`` 비연관 확정) 쌍은 제외한다."""
     if len(docs) < 2:
         return []
 
-    from services.paper_tags import iter_tag_records
+    from services.paper_tags import extract_paper_axes, match_axis_profiles
 
-    blocked_pairs = set()
-    for e in paper_edges:
+    blocked_pairs = set(extra_blocked_pairs or ())
+    for e in paper_edges or []:
         etype = e.get("edge_type") or "citation"
-        if etype in {"citation", "user_link", "dismissed_link"}:
+        if etype in {"citation", "user_link", "dismissed_link", "verified_relation"}:
             a, b = str(e.get("doc_id_a") or ""), str(e.get("doc_id_b") or "")
             if a and b and a != b:
                 blocked_pairs.add((min(a, b), max(a, b)))
 
-    concepts_by_doc: Dict[str, List[str]] = {}
+    concepts_by_doc: Dict[str, List[dict]] = {}
     for link in concept_links or []:
         did = link.get("doc_id")
         name = (link.get("name") or "").strip()
         if did and name:
             concepts_by_doc.setdefault(did, [])
-            if name not in concepts_by_doc[did]:
-                concepts_by_doc[did].append(name)
+            if not any(c["name"] == name for c in concepts_by_doc[did]):
+                concepts_by_doc[did].append({"name": name, "kind": link.get("kind")})
 
     doc_tf: Dict[str, Dict[str, float]] = {}
     doc_concepts_norm: Dict[str, Dict[str, str]] = {}
+    axes_by_doc: Dict[str, Dict[str, Any]] = {}
     df: Dict[str, int] = {}
 
     for doc in docs:
@@ -407,19 +756,22 @@ def compute_semantic_paper_suggestions(
         _add_terms(_tokenize_for_similarity(summary), 1.0)
 
         c_map: Dict[str, str] = {}
-        for cname in concepts_by_doc.get(did, []):
+        for cobj in concepts_by_doc.get(did, []):
+            cname = cobj["name"]
             clow = cname.lower()
             c_map[clow] = cname
             weights[f"__concept__:{clow}"] = weights.get(f"__concept__:{clow}", 0.0) + 3.4
             _add_terms(_tokenize_for_similarity(cname), 1.8)
         doc_concepts_norm[did] = c_map
 
-        # 넓은 domain 태그는 직접 관련성 오탐을 막기 위해 제외하고 method/primary_topic만 반영한다.
-        for tag in iter_tag_records(meta):
-            role = tag.get("role")
-            tname = (tag.get("name") or "").strip()
-            if role in {"primary_topic", "method"} and tname and tname != "Other":
-                _add_terms(_tokenize_for_similarity(tname), 1.4)
+        axes = extract_paper_axes(meta, concepts_by_doc.get(did))
+        axes_by_doc[did] = axes
+        # 넓은 domain과 모호한 primary_topic('Efficient Inference' 등)을 제외하고
+        # 구체 도메인/하위 도메인 + 구체 방법론만 반영한다.
+        for dom_term in axes["specific_domains"]:
+            _add_terms(_tokenize_for_similarity(dom_term), 1.4)
+        for meth_term in axes["specific_methods"]:
+            _add_terms(_tokenize_for_similarity(meth_term), 1.4)
 
         if weights:
             doc_tf[did] = weights
@@ -442,7 +794,7 @@ def compute_semantic_paper_suggestions(
             norms[did] = math.sqrt(sq_sum)
 
     doc_ids = [d["id"] for d in docs if d["id"] in tfidf_vecs]
-    candidates: List[Tuple[float, str, str, List[str], List[str]]] = []
+    candidates: List[Tuple[float, str, str, List[str], List[str], Dict[str, Any]]] = []
 
     for i, a in enumerate(doc_ids):
         vec_a = tfidf_vecs[a]
@@ -477,12 +829,13 @@ def compute_semantic_paper_suggestions(
                 continue
             if cosine < min_score:
                 continue
-            candidates.append((cosine, pair[0], pair[1], shared_concepts[:4], top_terms))
+            axis_match = match_axis_profiles(axes_by_doc[a], axes_by_doc[b])
+            candidates.append((cosine, pair[0], pair[1], shared_concepts[:4], top_terms, axis_match))
 
     candidates.sort(key=lambda item: -item[0])
     per_paper_count: Dict[str, int] = {}
     suggestions: List[dict] = []
-    for score, a, b, shared_concepts, top_terms in candidates:
+    for score, a, b, shared_concepts, top_terms, axis_match in candidates:
         if len(suggestions) >= max_total:
             break
         if per_paper_count.get(a, 0) >= max_per_paper or per_paper_count.get(b, 0) >= max_per_paper:
@@ -490,21 +843,224 @@ def compute_semantic_paper_suggestions(
         per_paper_count[a] = per_paper_count.get(a, 0) + 1
         per_paper_count[b] = per_paper_count.get(b, 0) + 1
         reason_parts = []
-        if shared_concepts:
-            reason_parts.append(", ".join(shared_concepts[:3]))
-        elif top_terms:
-            reason_parts.append(", ".join(top_terms[:4]))
+        if axis_match["shared_domains"]:
+            reason_parts.append(f"Domain: {', '.join(axis_match['shared_domains'][:2])}")
+        if axis_match["shared_methods"]:
+            reason_parts.append(f"Method: {', '.join(axis_match['shared_methods'][:2])}")
+        if not reason_parts:
+            if shared_concepts:
+                reason_parts.append(", ".join(shared_concepts[:3]))
+            elif top_terms:
+                reason_parts.append(", ".join(top_terms[:4]))
+        axis_val = axis_match["axis"] if axis_match["axis"] != "none" else "lexical"
         suggestions.append({
             "source": f"paper:{a}",
             "target": f"paper:{b}",
             "type": "suggested_link",
+            "axis": axis_val,
             "score": round(min(0.99, score), 3),
+            "shared_domains": axis_match["shared_domains"],
+            "shared_methods": axis_match["shared_methods"],
             "shared_concepts": shared_concepts,
             "shared_terms": top_terms,
             "reason": " · ".join(reason_parts),
         })
 
     return suggestions
+
+
+async def verify_relations_for_document(
+    doc_id: str,
+    username: str,
+    *,
+    force: bool = False,
+    max_candidates: int = _RELATION_VERIFY_MAX_CANDIDATES,
+) -> List[dict]:
+    """단일 논문(doc_id)과 라이브러리 내 상위 후보 논문 쌍의 실제 도메인/방법론
+    연관성을 배치 LLM 호출 1회로 검증하고 ``paper_edges(edge_type='verified_relation')``에
+    영구 캐싱한다."""
+    from services.db import (
+        db_get_concepts_for_docs,
+        db_get_graph_paper_enrichment,
+        db_get_paper_edges_for_docs,
+        db_upsert_paper_edge,
+    )
+    from services.llm_client import verify_paper_relations
+    from services.paper_tags import extract_paper_axes, match_axis_profiles
+    from services.processing_policy import ensure_processing_allowed
+
+    docs = _list_research_documents(username)
+    if len(docs) < 2:
+        return []
+    doc_map = {d["id"]: d for d in docs}
+    anchor_doc = doc_map.get(doc_id)
+    if not anchor_doc:
+        return []
+
+    ensure_processing_allowed(anchor_doc, "recommendation")
+
+    doc_ids = [d["id"] for d in docs]
+    paper_edges = db_get_paper_edges_for_docs(doc_ids)
+    concept_links = db_get_concepts_for_docs(doc_ids)
+    enrichment = db_get_graph_paper_enrichment(username, doc_ids)
+
+    already_verified: set = set()
+    dismissed: set = set()
+    for e in paper_edges:
+        etype = e.get("edge_type") or ""
+        a, b = str(e.get("doc_id_a") or ""), str(e.get("doc_id_b") or "")
+        if not a or not b or a == b:
+            continue
+        pair = (min(a, b), max(a, b))
+        if etype == "dismissed_link":
+            dismissed.add(pair)
+        elif etype == "verified_relation" and not force:
+            already_verified.add(pair)
+
+    concepts_by_doc: Dict[str, List[dict]] = {}
+    for link in concept_links or []:
+        did = link.get("doc_id")
+        if did:
+            concepts_by_doc.setdefault(did, []).append(link)
+
+    axes_by_doc = {
+        d["id"]: extract_paper_axes(d.get("metadata") or {}, concepts_by_doc.get(d["id"]))
+        for d in docs
+    }
+    coupling_map = compute_bibliographic_coupling_map(docs, min_shared=1)
+
+    # Pre-rank plausible candidate papers to send in ONE single batch LLM call.
+    # Include both strong axis/coupling overlaps AND moderate lexical/legacy-topic
+    # overlaps so suspicious collisions (e.g. 'Efficient Inference') get explicitly
+    # audited and cached as axis='none' if unrelated!
+    anchor_meta = anchor_doc.get("metadata") or {}
+    anchor_tokens = set(_tokenize_for_similarity(
+        f"{anchor_meta.get('title') or ''} {(enrichment.get(doc_id) or {}).get('summary') or anchor_meta.get('summary') or ''}"
+    ))
+    anchor_cats = {str(c).casefold() for c in (anchor_meta.get("categories") or []) if str(c).strip()}
+    anchor_concepts = {str(c.get("name") or "").casefold() for c in concepts_by_doc.get(doc_id, [])}
+
+    scored_candidates: List[Tuple[float, str, int]] = []
+    for other in docs:
+        oid = other["id"]
+        if oid == doc_id:
+            continue
+        pair = (min(doc_id, oid), max(doc_id, oid))
+        if pair in dismissed or pair in already_verified:
+            continue
+        score = 0.0
+        matched = match_axis_profiles(axes_by_doc[doc_id], axes_by_doc[oid])
+        if matched["axis"] == "both":
+            score += 3.0
+        elif matched["axis"] in {"domain", "method"}:
+            score += 2.0
+
+        coup = coupling_map.get(pair)
+        shared_refs = int(coup["shared_ref_count"]) if coup else 0
+        if shared_refs >= 2:
+            score += 2.4 + min(1.0, shared_refs * 0.2)
+        elif shared_refs == 1:
+            score += 0.6
+
+        other_concepts = {str(c.get("name") or "").casefold() for c in concepts_by_doc.get(oid, [])}
+        shared_c = len(anchor_concepts & other_concepts)
+        if shared_c:
+            score += 1.2 * min(3, shared_c)
+
+        other_meta = other.get("metadata") or {}
+        other_cats = {str(c).casefold() for c in (other_meta.get("categories") or []) if str(c).strip()}
+        if anchor_cats & other_cats:
+            score += 0.7
+
+        other_tokens = set(_tokenize_for_similarity(
+            f"{other_meta.get('title') or ''} {(enrichment.get(oid) or {}).get('summary') or other_meta.get('summary') or ''}"
+        ))
+        if anchor_tokens and other_tokens:
+            overlap = len(anchor_tokens & other_tokens) / max(1, min(len(anchor_tokens), len(other_tokens)))
+            if overlap >= 0.12:
+                score += overlap * 1.5
+
+        # For small libraries (<= max_candidates + 1), verify all unverified peers directly
+        # so cross-vocabulary relations aren't missed either.
+        if score > 0.0 or len(docs) <= max_candidates + 1:
+            scored_candidates.append((score, oid, shared_refs))
+
+    if not scored_candidates:
+        return []
+
+    scored_candidates.sort(key=lambda item: (-item[0], item[1]))
+    picked = scored_candidates[:max_candidates]
+
+    def _build_llm_profile(did: str, shared_refs: int = 0) -> dict:
+        d = doc_map[did]
+        meta = d.get("metadata") or {}
+        enrich = enrichment.get(did) or {}
+        ax = axes_by_doc[did]
+        return {
+            "doc_id": did,
+            "title": meta.get("title") or d.get("filename") or did,
+            "domains": ax["all_domains"],
+            "subdomains": ax["subdomains"],
+            "methods": ax["all_methods"],
+            "specific_methods": ax["open_methods"],
+            "concepts": [c["name"] for c in concepts_by_doc.get(did, [])[:6]],
+            "summary": (enrich.get("summary") or meta.get("summary") or meta.get("abstract") or "")[:320],
+            "shared_ref_count": shared_refs,
+        }
+
+    anchor_profile = _build_llm_profile(doc_id)
+    candidate_profiles = [_build_llm_profile(oid, srefs) for _, oid, srefs in picked]
+    valid_candidate_ids = {oid for _, oid, _ in picked}
+
+    raw_results = await verify_paper_relations(anchor_profile, candidate_profiles, session_id=doc_id)
+    saved: List[dict] = []
+    allowed_relations = {"extends", "compares", "contrasts", "supports", "related", "none"}
+    for item in raw_results or []:
+        if not isinstance(item, dict):
+            continue
+        oid = str(item.get("doc_id") or "").strip()
+        if oid not in valid_candidate_ids or oid == doc_id:
+            continue
+        same_d = bool(item.get("same_domain"))
+        same_m = bool(item.get("same_method"))
+        raw_axis = str(item.get("axis") or "").strip().lower()
+        if raw_axis in {"both", "domain", "method", "none"}:
+            axis = raw_axis
+            if axis == "both":
+                same_d, same_m = True, True
+            elif axis == "domain":
+                same_d, same_m = True, False
+            elif axis == "method":
+                same_d, same_m = False, True
+            else:
+                same_d, same_m = False, False
+        else:
+            axis = "both" if (same_d and same_m) else ("domain" if same_d else ("method" if same_m else "none"))
+
+        try:
+            confidence = max(0.0, min(1.0, float(item.get("confidence", 0.0))))
+        except (TypeError, ValueError):
+            confidence = 0.0
+        rel = str(item.get("relation") or ("none" if axis == "none" else "related")).strip().lower()
+        if rel not in allowed_relations:
+            rel = "none" if axis == "none" else "related"
+
+        detail = {
+            "version": _VERIFIED_RELATION_VERSION,
+            "axis": axis,
+            "same_domain": same_d,
+            "same_method": same_m,
+            "relation": rel,
+            "shared_domain": str(item.get("shared_domain") or "").strip()[:120] if same_d else "",
+            "shared_method": str(item.get("shared_method") or "").strip()[:120] if same_m else "",
+            "confidence": round(confidence, 3),
+            "reason": str(item.get("reason") or "").strip()[:260],
+        }
+        lo, hi = (doc_id, oid) if doc_id < oid else (oid, doc_id)
+        db_upsert_paper_edge(lo, hi, "verified_relation", detail)
+        saved.append({"doc_id_a": lo, "doc_id_b": hi, **detail})
+
+    return saved
 
 
 async def sync_document_for_graph(doc_id: str, pages: list, doc_title: str) -> None:
@@ -590,6 +1146,15 @@ def schedule_initial_graph_sync(doc_id: str, pages: list, doc_title: str) -> Non
                     await classify_and_store_paper_tags(doc_id, pages, doc_title, force=False)
                 finally:
                     _syncing_tags.discard(doc_id)
+            fresh_doc = get_document(doc_id) or fresh_doc
+            if fresh_doc and doc_id not in _syncing_relations:
+                _syncing_relations.add(doc_id)
+                try:
+                    await verify_relations_for_document(doc_id, fresh_doc["username"], force=False)
+                except Exception:
+                    pass
+                finally:
+                    _syncing_relations.discard(doc_id)
         except Exception as exc:
             logger.debug("초기 지식 그래프 동기화 건너뜀/실패 (doc_id=%s): %s", doc_id, exc)
 
@@ -684,7 +1249,12 @@ async def _backfill_one(doc_id: str) -> None:
         _syncing.discard(doc_id)
 
 
-async def _backfill_paper_tags(doc_id: str, force: bool = False) -> None:
+async def _backfill_paper_tags(
+    doc_id: str,
+    force: bool = False,
+    *,
+    verify_relations: bool = True,
+) -> None:
     try:
         from services.library import get_document, get_pdf_path
         from services.paper_tags import classify_and_store_paper_tags
@@ -695,7 +1265,15 @@ async def _backfill_paper_tags(doc_id: str, force: bool = False) -> None:
         from services.reparse import load_document_pages
         pages = await asyncio.to_thread(load_document_pages, doc_id, doc, pdf_path)
         title = (doc.get("metadata") or {}).get("title") or doc.get("filename") or ""
-        await classify_and_store_paper_tags(doc_id, pages, title, force=force)
+        paper_tags = await classify_and_store_paper_tags(doc_id, pages, title, force=force)
+        if verify_relations and paper_tags and doc_id not in _syncing_relations:
+            _syncing_relations.add(doc_id)
+            try:
+                await verify_relations_for_document(doc_id, doc["username"], force=force)
+            except Exception:
+                pass
+            finally:
+                _syncing_relations.discard(doc_id)
     except Exception as e:
         logger.warning(f"논문 태그 백필 실패 (doc_id={doc_id}): {e}")
     finally:
@@ -930,18 +1508,19 @@ async def get_graph_data(username: str) -> dict:
 
     edges = []
 
-    # 직접 논문 엣지는 공유 primary topic에만 생성한다. 모든 역할의 태그는
-    # 별도 노드로 노출해 넓은 domain 공유를 직접 관련성으로 오해하지 않게 한다.
-    edges.extend(_build_category_edges(docs))
+    # 모든 역할의 태그는 별도 Tag 노드로 노출한다.
+    # 모호한 단일 primary_topic 직접 엣지(_build_category_edges)는 폐지하고,
+    # 아래에서 도메인(same_domain) · 방법론(same_method) · 공통 참고문헌(bib_coupling) 축으로 분리한다.
     _queue_tag_nodes(docs, nodes, edges)
 
-    # 인용 및 사용자 직접 연결 엣지(paper_edges). dismissed_link는 제안 숨김 마커로만 쓴다.
+    # 인용 및 사용자 직접 연결 엣지(paper_edges).
+    # dismissed_link와 verified_relation은 내부 판정/캐시 레코드로 직접 노출하지 않는다.
     paper_edges = db_get_paper_edges_for_docs(doc_ids)
     citation_edge_count = 0
     for e in paper_edges:
         detail = e.get("detail") if isinstance(e.get("detail"), dict) else None
         raw_edge_type = e.get("edge_type") or "citation"
-        if raw_edge_type == "dismissed_link":
+        if raw_edge_type in {"dismissed_link", "verified_relation"}:
             continue
         edge_payload = {
             "source": f"paper:{e['doc_id_a']}",
@@ -1004,9 +1583,33 @@ async def get_graph_data(username: str) -> dict:
             "type": "similar_to",
         })
 
-    # 도메인 무관 로컬 의미 유사도(TF-IDF + 개념/방법론) 기반 AI 연결 제안 엣지.
+    # 공통 참고문헌(Bibliographic Coupling) 엣지: 직접 인용이 없어도 같은 선행 문헌을 2편 이상 공유
+    bib_coupling_edges = compute_bibliographic_coupling_edges(docs, paper_edges)
+    edges.extend(bib_coupling_edges)
+
+    # 도메인(same_domain) / 방법론(same_method) 2축 연관 엣지 (LLM 검증 캐시 우선 + 엄격한 2축 구조 매칭)
+    axis_edges, covered_axis_pairs, rejected_axis_pairs = _build_axis_relation_edges(
+        docs, paper_edges, concept_links,
+    )
+    edges.extend(axis_edges)
+    domain_edge_count = sum(1 for e in axis_edges if e["type"] == "same_domain")
+    method_edge_count = sum(1 for e in axis_edges if e["type"] == "same_method")
+    verified_edge_count = sum(1 for e in axis_edges if e.get("verified"))
+
+    # 미분류·비ML 분야를 위한 로컬 의미 유사도(TF-IDF) 기반 AI 연결 제안 엣지.
+    # 이미 도메인/방법론 엣지가 있거나 LLM이 비연관(axis='none')으로 확정한 쌍은 제외한다.
+    extra_blocked = covered_axis_pairs | rejected_axis_pairs
+    for be in bib_coupling_edges:
+        a = str(be.get("source") or "").removeprefix("paper:")
+        b = str(be.get("target") or "").removeprefix("paper:")
+        if a and b:
+            extra_blocked.add((min(a, b), max(a, b)))
     suggested_edges = compute_semantic_paper_suggestions(
-        docs, paper_edges, concept_links, paper_enrichment,
+        docs,
+        paper_edges,
+        concept_links,
+        paper_enrichment,
+        extra_blocked_pairs=extra_blocked,
     )
     edges.extend(suggested_edges)
 
@@ -1062,14 +1665,20 @@ async def get_graph_data(username: str) -> dict:
     ]
 
     synced_count = sum(1 for d in docs if (d.get("metadata") or {}).get("graph_synced_at"))
+    pending_relation_docs = [d["id"] for d in docs if d["id"] in _syncing_relations]
     sync_status = {
         "total_papers": len(docs),
         "synced_papers": synced_count,
         "pending_papers": len(pending_docs),
         "pending_tags": len(pending_tag_docs),
+        "pending_relations": len(pending_relation_docs),
         "citation_edges": citation_edge_count,
+        "bib_coupling_edges": len(bib_coupling_edges),
+        "domain_edges": domain_edge_count,
+        "method_edges": method_edge_count,
+        "verified_edges": verified_edge_count,
         "suggested_edges": len(suggested_edges),
-        "is_syncing": bool(pending_docs or pending_tag_docs),
+        "is_syncing": bool(pending_docs or pending_tag_docs or pending_relation_docs),
     }
 
     return {
@@ -1078,6 +1687,7 @@ async def get_graph_data(username: str) -> dict:
         "folders": folders_payload,
         "pending_docs": pending_docs,
         "pending_tag_docs": pending_tag_docs,
+        "pending_relation_docs": pending_relation_docs,
         "sync_status": sync_status,
     }
 
@@ -1190,15 +1800,19 @@ async def resync_graph_documents(username: str, doc_id: Optional[str] = None) ->
         title = (target.get("metadata") or {}).get("title") or target.get("filename") or ""
         await sync_document_for_graph(clean_id, pages, title)
         try:
-            await classify_and_store_paper_tags(clean_id, pages, title, force=True)
+            paper_tags = await classify_and_store_paper_tags(clean_id, pages, title, force=True)
+            if paper_tags:
+                await verify_relations_for_document(clean_id, username, force=True)
         except Exception as exc:
-            logger.warning("태그 재분류 건너뜀 (doc_id=%s): %s", clean_id, exc)
+            logger.warning("태그/연관성 재분류 건너뜀 (doc_id=%s): %s", clean_id, exc)
         return {"synced": [clean_id], "queued": []}
 
-    # 전체 재분석: 캐시된 페이지가 있는 논문들의 양방향 인용을 즉시 보강하고,
-    # 개념/태그 재추출을 백그라운드로 큐잉한다.
+    # 전체 재분석: 2단계(Stage 1: 개념·참고문헌 지문·v3 태그 갱신 → Stage 2: 쌍별 LLM 관계 검증 1회씩)
+    # 로 실행해 미분류 상태의 낡은 태그로 검증되거나 (A,B)/(B,A) 중복 검증이 발생하는 경합을 원천 차단한다.
     from services.cache import get_cached_pages
-    queued: List[str] = []
+    from services.db import db_delete_paper_edges_by_type_for_docs
+
+    queued: List[str] = [d["id"] for d in docs]
     for d in docs:
         did = d["id"]
         pdf_path = get_pdf_path(did)
@@ -1209,13 +1823,41 @@ async def resync_graph_documents(username: str, doc_id: Optional[str] = None) ->
                     _sync_bidirectional_citations(did, cached, d, username)
                 except Exception:
                     pass
-        queued.append(did)
-        if did not in _syncing:
-            _syncing.add(did)
-            asyncio.create_task(_backfill_one(did))
-        if did not in _syncing_tags:
-            _syncing_tags.add(did)
-            asyncio.create_task(_backfill_paper_tags(did, force=True))
+
+    async def _run_staged_full_resync() -> None:
+        sem = asyncio.Semaphore(_TAG_BACKFILL_CONCURRENCY)
+
+        async def _stage1_one(did: str) -> None:
+            async with sem:
+                if did not in _syncing:
+                    _syncing.add(did)
+                    await _backfill_one(did)
+                if did not in _syncing_tags:
+                    _syncing_tags.add(did)
+                    await _backfill_paper_tags(did, force=True, verify_relations=False)
+
+        await asyncio.gather(*(_stage1_one(did) for did in queued), return_exceptions=True)
+
+        # Stage 2: 기존 verified_relation 캐시를 초기화하고 순차 검증(force=False)해
+        # 각 미정렬 쌍 (A, B)을 정확히 1회만 최신 v3 태그·참고문헌 지문으로 검증한다.
+        try:
+            db_delete_paper_edges_by_type_for_docs(queued, "verified_relation")
+        except Exception as exc:
+            logger.warning("기존 관계 검증 캐시 초기화 건너뜀: %s", exc)
+
+        for did in queued:
+            if did in _syncing_relations:
+                continue
+            _syncing_relations.add(did)
+            try:
+                await verify_relations_for_document(did, username, force=False)
+            except Exception as exc:
+                logger.debug("관계 검증 건너뜀 (doc_id=%s): %s", did, exc)
+            finally:
+                _syncing_relations.discard(did)
+
+    if queued:
+        asyncio.create_task(_run_staged_full_resync())
 
     return {"synced": [], "queued": queued}
 
@@ -1621,6 +2263,129 @@ async def get_reading_recommendations(username: str, force: bool = False) -> Lis
     return results
 
 
+def _concept_kind_to_axis(kind: str | None) -> str:
+    """Map concept kind to Research Graph's Domain vs Methodology axis."""
+    norm = str(kind or "").strip().lower()
+    if norm in {"task", "dataset"}:
+        return "domain"
+    if norm in {"method", "theory"}:
+        return "method"
+    return "other"
+
+
+def _paper_heatmap_axes(metadata: dict, doc_concepts: List[dict] | None = None) -> dict:
+    """Extract concise Domain and Methodology labels for Concept Heatmap display & sorting."""
+    from services.paper_tags import extract_paper_axes
+
+    axes = extract_paper_axes(metadata or {}, doc_concepts)
+
+    def _merge_unique(*groups: List[str], limit: int = 3) -> List[str]:
+        out: List[str] = []
+        seen = set()
+        for group in groups:
+            for item in group or ():
+                val = str(item or "").strip()
+                if not val:
+                    continue
+                key = val.casefold()
+                if key not in seen:
+                    seen.add(key)
+                    out.append(val)
+                    if len(out) >= limit:
+                        return out
+        return out
+
+    domains = _merge_unique(
+        axes.get("focused_domains") or [],
+        axes.get("subdomains") or [],
+        axes.get("broad_domains") or [],
+        limit=3,
+    )
+    if not domains:
+        domains = _merge_unique(axes.get("domain_concepts") or [], limit=2)
+
+    methods = _merge_unique(
+        axes.get("focused_methods") or [],
+        axes.get("open_methods") or [],
+        axes.get("all_methods") or [],
+        limit=3,
+    )
+    if not methods:
+        methods = _merge_unique(axes.get("method_concepts") or [], limit=2)
+
+    return {
+        "domain": domains[0] if domains else None,
+        "method": methods[0] if methods else None,
+        "domains": domains,
+        "methods": methods,
+    }
+
+
+def _enrich_heatmap_matrix_axes(
+    matrix: dict,
+    username: str,
+    *,
+    docs: Dict[str, dict] | None = None,
+    concept_links: List[dict] | None = None,
+) -> dict:
+    """Attach live Domain/Methodology metadata to papers and axis labels to concepts.
+
+    Called on both cache hits and fresh builds so cached 24h matrices immediately
+    reflect v3 paper_tags updates without triggering LLM re-scoring.
+    """
+    from services.db import db_get_concepts_for_docs
+
+    raw_papers = matrix.get("papers") or []
+    raw_concepts = matrix.get("concepts") or []
+    paper_doc_ids = [p.get("doc_id") for p in raw_papers if p.get("doc_id")]
+
+    if docs is None:
+        docs = {d["id"]: d for d in _list_research_documents(username)}
+    if concept_links is None and paper_doc_ids:
+        concept_links = db_get_concepts_for_docs(paper_doc_ids)
+
+    concepts_by_doc: Dict[str, List[dict]] = {}
+    for link in concept_links or ():
+        did = link.get("doc_id")
+        if did:
+            concepts_by_doc.setdefault(did, []).append(link)
+
+    enriched_concepts = [
+        {
+            **c,
+            "axis": _concept_kind_to_axis(c.get("kind")),
+        }
+        for c in raw_concepts
+    ]
+    enriched_papers = []
+    for p in raw_papers:
+        did = p.get("doc_id")
+        doc = docs.get(did) if did else None
+        meta = (doc.get("metadata") or {}) if doc else {}
+        if doc:
+            axis_info = _paper_heatmap_axes(meta, concepts_by_doc.get(did))
+            category = (meta.get("categories") or [None])[0]
+        else:
+            axis_info = {
+                "domain": p.get("domain"),
+                "method": p.get("method"),
+                "domains": list(p.get("domains") or []),
+                "methods": list(p.get("methods") or []),
+            }
+            category = p.get("category")
+        enriched_papers.append({
+            **p,
+            "category": category,
+            **axis_info,
+        })
+
+    return {
+        "concepts": enriched_concepts,
+        "papers": enriched_papers,
+        "cells": matrix.get("cells") or [],
+    }
+
+
 async def get_concept_heatmap(username: str) -> List[dict]:
     """개념별로 몇 편의 논문에 등장했고 몇 개의 질문과 연결됐는지 집계해
     활동량(paper_count + question_count) 순으로 정렬한다. 1차의
@@ -1647,6 +2412,7 @@ async def get_concept_heatmap(username: str) -> List[dict]:
             "concept_id": cid,
             "name": entry["name"],
             "kind": entry["kind"],
+            "axis": _concept_kind_to_axis(entry["kind"]),
             "paper_count": paper_count,
             "question_count": question_count,
             "score": paper_count + question_count,
@@ -1742,7 +2508,7 @@ async def get_concept_paper_matrix(username: str, concept_limit: int = 12, paper
                 cached = json.loads(cached_raw)
                 generated_at = datetime.fromisoformat(cached["generated_at"])
                 if datetime.now(timezone.utc) - generated_at < timedelta(hours=HEATMAP_MATRIX_CACHE_HOURS):
-                    return cached["matrix"]
+                    return _enrich_heatmap_matrix_axes(cached["matrix"], username)
             except Exception:
                 pass  # 캐시가 손상됐으면 무시하고 새로 계산
 
@@ -1826,11 +2592,16 @@ async def get_concept_paper_matrix(username: str, concept_limit: int = 12, paper
                 "score": round(score, 3),
             })
 
-    matrix = {
-        "concepts": [{"concept_id": c["concept_id"], "name": c["name"], "kind": c["kind"]} for c in ranked_concepts],
-        "papers": papers,
-        "cells": cells,
-    }
+    matrix = _enrich_heatmap_matrix_axes(
+        {
+            "concepts": [{"concept_id": c["concept_id"], "name": c["name"], "kind": c["kind"]} for c in ranked_concepts],
+            "papers": papers,
+            "cells": cells,
+        },
+        username,
+        docs=docs,
+        concept_links=concept_links,
+    )
     db_set_meta(cache_key, json.dumps({
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "matrix": matrix,

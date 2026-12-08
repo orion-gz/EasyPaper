@@ -79,7 +79,7 @@ import { applyUiScale, loadUiScale, saveUiScale, syncSelectValue, syncUiScaleCon
 import { adaptiveBriefingSummary, hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from './adaptiveBriefing.js'
 import { classificationModalMarkup, recommendedClassification } from './classificationConfirmationView.js'
 import { renderChapterSummaryHtml, renderFullSummaryHtml } from './chapterSummaryView.js'
-import { sortHeatmapMatrix } from './researchGraphModel.js'
+import { classifyHeatmapConceptAxis, sortHeatmapMatrix } from './researchGraphModel.js'
 import { createResearchGraphController } from './researchGraphController.js'
 import { createToastController } from './toastController.js'
 import { checkPaper2CodeEligibilityAndNotify, navigateToPaper2Code, PAPER2CODE_DOC_HANDOFF_KEY } from './paper2code/paper2codeNav.js'
@@ -860,6 +860,8 @@ const settingTransSameAsDefault = $('setting-trans-same-as-default')
 const settingAnalysisSameAsDefault = $('setting-analysis-same-as-default')
 const settingChatSameAsDefault = $('setting-chat-same-as-default')
 const settingLibrarySameAsDefault = $('setting-library-same-as-default')
+const settingGraphSameAsDefault = $('setting-graph-same-as-default')
+const settingWhiteboardSameAsDefault = $('setting-whiteboard-same-as-default')
 
 // (provider/model selects are now custom ProviderModelPicker instances – see below)
 
@@ -4003,13 +4005,14 @@ let labModelCatalog = { enabled: false, models: [] }
 window.addEventListener('lab-model-catalog', event => { labModelCatalog = event.detail })
 
 class ProviderModelPicker {
-  constructor(containerEl, { compact = false, enableApiEffort = false, initialProvider, initialModel, initialEffort, onChange } = {}) {
+  constructor(containerEl, { compact = false, defaultEffortOpen = false, enableApiEffort = false, initialProvider, initialModel, initialEffort, onChange } = {}) {
     if (!containerEl) {
       console.error('[ProviderModelPicker] containerEl is null, skipping init')
       return
     }
     this.container = containerEl
     this.compact = compact
+    this.defaultEffortOpen = defaultEffortOpen
     this.enableApiEffort = Boolean(enableApiEffort)
     this.onChange = onChange || (() => {})
     this._provider = 'antigravity'
@@ -4075,12 +4078,14 @@ class ProviderModelPicker {
 
     this._btn.addEventListener('click', (e) => {
       e.stopPropagation()
-      this._effort.open = false
       const isOpen = c.classList.contains('open')
       document.querySelectorAll('.provider-picker.open').forEach(p => p.classList.remove('open'))
       if (!isOpen) {
+        this._effort.open = false
         this._rebuildPanel()
         c.classList.add('open')
+      } else if (this.defaultEffortOpen && !this._effort.hidden) {
+        this._effort.open = true
       }
     })
   }
@@ -4369,6 +4374,7 @@ class ProviderModelPicker {
         this._slider.max = String(this._variants.length - 1)
         this._slider.value = String(this._variants.indexOf(found))
         this._effort.hidden = false
+        if (this.defaultEffortOpen) this._effort.open = true
         this._updateEffortCaption()
         modelLabel = found.group
       }
@@ -4382,6 +4388,7 @@ class ProviderModelPicker {
         this._slider.max = String(tiers.length - 1)
         this._slider.value = String(tiers.indexOf(this._effortValue))
         this._effort.hidden = false
+        if (this.defaultEffortOpen) this._effort.open = true
         this._updateEffortCaption()
       } else {
         this._effortValue = null
@@ -4395,7 +4402,12 @@ class ProviderModelPicker {
   _bindClose() {
     this._onDocClick = (e) => {
       if (!this.container.contains(e.target)) {
-        this.container.classList.remove('open')
+        if (this.container.classList.contains('open')) {
+          this.container.classList.remove('open')
+          if (this.defaultEffortOpen && !this._effort.hidden) {
+            this._effort.open = true
+          }
+        }
       }
     }
     document.addEventListener('click', this._onDocClick)
@@ -4491,6 +4503,7 @@ const chatSidebarPicker = new ProviderModelPicker($('chat-sidebar-provider'), {
 })
 
 let graphChatPicker = null
+let whiteboardAiPicker = null
 
 const _PDF_DOC_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>`
 const _TRASH_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`
@@ -4585,7 +4598,12 @@ class PdfParserPicker {
   _bindClose() {
     document.addEventListener('click', (e) => {
       if (!this.container.contains(e.target)) {
-        this.container.classList.remove('open')
+        if (this.container.classList.contains('open')) {
+          this.container.classList.remove('open')
+          if (this.defaultEffortOpen && !this._effort.hidden) {
+            this._effort.open = true
+          }
+        }
       }
     })
   }
@@ -4623,6 +4641,16 @@ const settingAnalysisPicker = new ProviderModelPicker($('setting-analysis-provid
 })
 
 const settingLibraryPicker = new ProviderModelPicker($('setting-library-provider'), {
+  compact: false,
+  onChange: () => { updateSettingsUIVisibility(); autoSaveSystemSettings() }
+})
+
+const settingGraphPicker = new ProviderModelPicker($('setting-graph-provider'), {
+  compact: false,
+  onChange: () => { updateSettingsUIVisibility(); autoSaveSystemSettings() }
+})
+
+const settingWhiteboardPicker = new ProviderModelPicker($('setting-whiteboard-provider'), {
   compact: false,
   onChange: () => { updateSettingsUIVisibility(); autoSaveSystemSettings() }
 })
@@ -4693,6 +4721,8 @@ const modelSettingChildren = [
   { checkbox: settingAnalysisSameAsDefault, picker: settingAnalysisPicker, containerId: 'setting-analysis-provider' },
   { checkbox: settingChatSameAsDefault, picker: settingChatPicker, containerId: 'setting-chat-provider' },
   { checkbox: settingLibrarySameAsDefault, picker: settingLibraryPicker, containerId: 'setting-library-provider' },
+  { checkbox: settingGraphSameAsDefault, picker: settingGraphPicker, containerId: 'setting-graph-provider' },
+  { checkbox: settingWhiteboardSameAsDefault, picker: settingWhiteboardPicker, containerId: 'setting-whiteboard-provider' },
 ]
 
 function applyDefaultModelToChild(child) {
@@ -4776,8 +4806,10 @@ function updateSettingsUIVisibility() {
   const chatVal = settingChatPicker ? settingChatPicker.getValue() : { provider: 'antigravity' }
   const analysisVal = settingAnalysisPicker ? settingAnalysisPicker.getValue() : chatVal
   const libraryVal = settingLibraryPicker ? settingLibraryPicker.getValue() : analysisVal
+  const graphVal = settingGraphPicker ? settingGraphPicker.getValue() : chatVal
+  const whiteboardVal = settingWhiteboardPicker ? settingWhiteboardPicker.getValue() : chatVal
 
-  const providers = new Set([defaultVal.provider, transVal.provider, chatVal.provider, analysisVal.provider, libraryVal.provider])
+  const providers = new Set([defaultVal.provider, transVal.provider, chatVal.provider, analysisVal.provider, libraryVal.provider, graphVal.provider, whiteboardVal.provider])
 
   // 1. Ollama 주소 (로컬 AI 사용 시) 표시 여부
   const hostGroup = $('setting-ollama-host-group')
@@ -4879,14 +4911,22 @@ async function refreshSystemSettings() {
     settingDefaultAiPicker.setValue(defaultProvider, defaultModel)
     viewerTransPicker.setValue(sys.trans_provider || defaultProvider, sys.trans_model || defaultModel)
     settingTransPicker.setValue(sys.trans_provider || 'antigravity', sys.trans_model)
+    const graphProvider = sys.graph_provider || sys.chat_provider || 'antigravity'
+    const graphModel = sys.graph_model || sys.chat_model
+    const whiteboardProvider = sys.whiteboard_provider || sys.chat_provider || 'antigravity'
+    const whiteboardModel = sys.whiteboard_model || sys.chat_model
+
     chatSidebarPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
-    graphChatPicker?.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
+    graphChatPicker?.setValue(graphProvider, graphModel)
+    whiteboardAiPicker?.setValue(whiteboardProvider, whiteboardModel)
     settingChatPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
     settingAnalysisPicker.setValue(sys.analysis_provider || sys.chat_provider || 'antigravity', sys.analysis_model || sys.chat_model)
     settingLibraryPicker.setValue(
       sys.library_provider || sys.analysis_provider || sys.chat_provider || 'antigravity',
       sys.library_model || sys.analysis_model || sys.chat_model
     )
+    settingGraphPicker.setValue(graphProvider, graphModel)
+    settingWhiteboardPicker.setValue(whiteboardProvider, whiteboardModel)
 
     const sameAsDefault = (provider, model) =>
       !!defaultModel && provider === defaultProvider && model === defaultModel
@@ -4894,6 +4934,8 @@ async function refreshSystemSettings() {
     settingAnalysisSameAsDefault.checked = sameAsDefault(sys.analysis_provider, sys.analysis_model)
     settingChatSameAsDefault.checked = sameAsDefault(sys.chat_provider, sys.chat_model)
     settingLibrarySameAsDefault.checked = sameAsDefault(sys.library_provider, sys.library_model)
+    if (settingGraphSameAsDefault) settingGraphSameAsDefault.checked = sameAsDefault(graphProvider, graphModel)
+    if (settingWhiteboardSameAsDefault) settingWhiteboardSameAsDefault.checked = sameAsDefault(whiteboardProvider, whiteboardModel)
     applyDefaultModelToChildren()
 
     promptEditor.load(sys)
@@ -4924,6 +4966,8 @@ function renderOllamaInstalledModels() {
   const chatVal = settingChatPicker ? settingChatPicker.getValue() : {}
   const analysisVal = settingAnalysisPicker ? settingAnalysisPicker.getValue() : {}
   const libraryVal = settingLibraryPicker ? settingLibraryPicker.getValue() : {}
+  const graphVal = settingGraphPicker ? settingGraphPicker.getValue() : {}
+  const whiteboardVal = settingWhiteboardPicker ? settingWhiteboardPicker.getValue() : {}
 
   container.innerHTML = ''
   actualModels.forEach(modelName => {
@@ -4936,6 +4980,8 @@ function renderOllamaInstalledModels() {
       ['채팅', chatVal],
       ['분석', analysisVal],
       ['라이브러리', libraryVal],
+      ['그래프', graphVal],
+      [t('settings:modelGroup.whiteboardShort'), whiteboardVal],
     ].filter(([, value]) => value.provider === 'ollama' && value.model === modelName)
       .map(([label]) => label)
     const inUseBadge = activeGroups.length
@@ -5232,6 +5278,14 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       provider: type === 'chat' ? newProvider : (sys.chat_provider || 'antigravity'),
       model: type === 'chat' ? newModel : (sys.chat_model || '')
     }
+    const nextGraph = {
+      provider: type === 'graph' ? newProvider : (sys.graph_provider || sys.chat_provider || 'antigravity'),
+      model: type === 'graph' ? newModel : (sys.graph_model || sys.chat_model || '')
+    }
+    const nextWhiteboard = {
+      provider: type === 'whiteboard' ? newProvider : (sys.whiteboard_provider || sys.chat_provider || 'antigravity'),
+      model: type === 'whiteboard' ? newModel : (sys.whiteboard_model || sys.chat_model || '')
+    }
     const payload = {
       ollama_host: sys.ollama_host || '',
       default_ai_provider: sys.default_ai_provider || sys.trans_provider || 'antigravity',
@@ -5244,6 +5298,10 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       analysis_model: sys.analysis_model || sys.chat_model || '',
       library_provider: sys.library_provider || sys.analysis_provider || sys.chat_provider || 'antigravity',
       library_model: sys.library_model || sys.analysis_model || sys.chat_model || '',
+      graph_provider: nextGraph.provider,
+      graph_model: nextGraph.model,
+      whiteboard_provider: nextWhiteboard.provider,
+      whiteboard_model: nextWhiteboard.model,
       openai_api_key: '',
       gemini_api_key: '',
       claude_api_key: '',
@@ -5260,15 +5318,23 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       viewerTransPicker.setValue(newProvider, newModel)
       settingTransPicker.setValue(newProvider, newModel)
       if (settingTransSameAsDefault) settingTransSameAsDefault.checked = false
+    } else if (type === 'graph') {
+      graphChatPicker?.setValue(newProvider, newModel)
+      settingGraphPicker.setValue(newProvider, newModel)
+      if (settingGraphSameAsDefault) settingGraphSameAsDefault.checked = false
+    } else if (type === 'whiteboard') {
+      whiteboardAiPicker?.setValue(newProvider, newModel)
+      settingWhiteboardPicker.setValue(newProvider, newModel)
+      if (settingWhiteboardSameAsDefault) settingWhiteboardSameAsDefault.checked = false
     } else {
       chatSidebarPicker.setValue(newProvider, newModel)
-      graphChatPicker?.setValue(newProvider, newModel)
       settingChatPicker.setValue(newProvider, newModel)
       if (settingChatSameAsDefault) settingChatSameAsDefault.checked = false
     }
-    updateSettingsUIVisibility()
+    applyDefaultModelToChildren()
     await checkAIStatus()
-    showToast(`${type === 'trans' ? '번역' : '어시스턴트'} AI가 변경되었습니다.`, 'success')
+    const toastLabels = { trans: '번역', chat: '어시스턴트', graph: 'Research Graph', whiteboard: t('settings:modelGroup.whiteboardShort') }
+    showToast(`${toastLabels[type] || '어시스턴트'} AI가 변경되었습니다.`, 'success')
     if (type === 'trans' && state.sessionId) {
       await retranslateAfterModelChange()
     }
@@ -5753,6 +5819,16 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     libraryProvider = defaultProvider
     libraryModel = defaultModel
   }
+  let { provider: graphProvider, model: graphModel } = settingGraphPicker.getValue()
+  if (settingGraphSameAsDefault && settingGraphSameAsDefault.checked) {
+    graphProvider = defaultProvider
+    graphModel = defaultModel
+  }
+  let { provider: whiteboardProvider, model: whiteboardModel } = settingWhiteboardPicker.getValue()
+  if (settingWhiteboardSameAsDefault && settingWhiteboardSameAsDefault.checked) {
+    whiteboardProvider = defaultProvider
+    whiteboardModel = defaultModel
+  }
 
   const pdfParserEngine = (typeof settingPdfParserPicker !== 'undefined' && settingPdfParserPicker) ? settingPdfParserPicker.getValue() : 'pymupdf'
 
@@ -5768,6 +5844,10 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     analysis_model: analysisModel || chatModel || '',
     library_provider: libraryProvider || analysisProvider || chatProvider || 'antigravity',
     library_model: libraryModel || analysisModel || chatModel || '',
+    graph_provider: graphProvider || chatProvider || 'antigravity',
+    graph_model: graphModel || chatModel || '',
+    whiteboard_provider: whiteboardProvider || chatProvider || 'antigravity',
+    whiteboard_model: whiteboardModel || chatModel || '',
     openai_api_key: settingOpenAIKey ? settingOpenAIKey.value.trim() : '',
     gemini_api_key: settingGeminiKey ? settingGeminiKey.value.trim() : '',
     claude_api_key: settingClaudeKey ? settingClaudeKey.value.trim() : '',
@@ -5788,10 +5868,9 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     easyEnglishController?.schedule()
     // sync compact pickers
     if (transProvider && transModel) viewerTransPicker.setValue(transProvider, transModel)
-    if (chatProvider && chatModel) {
-      chatSidebarPicker.setValue(chatProvider, chatModel)
-      graphChatPicker?.setValue(chatProvider, chatModel)
-    }
+    if (chatProvider && chatModel) chatSidebarPicker.setValue(chatProvider, chatModel)
+    if (graphProvider && graphModel) graphChatPicker?.setValue(graphProvider, graphModel)
+    if (whiteboardProvider && whiteboardModel) whiteboardAiPicker?.setValue(whiteboardProvider, whiteboardModel)
     if (!silent) showToast('설정이 저장되었습니다.', 'success')
     checkAIStatus()
     return res
@@ -7064,6 +7143,16 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
         else location.hash = hash
       },
       getTranslationOptions: () => getTranslationOptions('research'),
+      mountAiModelPicker: (containerEl) => {
+        if (!containerEl) return null
+        whiteboardAiPicker = new ProviderModelPicker(containerEl, {
+          compact: true,
+          onChange: (provider, model) => changeProviderAndModel('whiteboard', provider, model),
+        })
+        const { provider, model } = settingWhiteboardPicker.getValue()
+        whiteboardAiPicker.setValue(provider, model)
+        return whiteboardAiPicker
+      },
     })
   } else if (pageId === 'paper2code') {
     const { renderPaper2CodePage } = await import('./pages/paper2codePage.js')
@@ -9016,6 +9105,7 @@ for (const [view, cfg] of Object.entries(GRAPH_SUBVIEWS)) {
 let rgLastHeatmapData = null
 let rgHeatmapSortMode = 'default'
 let rgHeatmapSortConceptId = null
+let rgHeatmapAxisFilter = 'all' // 'all' | 'domain' | 'method'
 let rgHeatmapSelectedCell = null // { docId, conceptId }
 let rgHeatmapCompareDocIds = new Set()
 
@@ -9076,9 +9166,24 @@ function renderHeatmapMatrix(rawData) {
   for (const id of [...rgHeatmapCompareDocIds]) {
     if (!rawPaperIds.has(id)) rgHeatmapCompareDocIds.delete(id)
   }
+
+  const axisCounts = { all: rawConcepts.length, domain: 0, method: 0 }
+  for (const c of rawConcepts) {
+    const ax = classifyHeatmapConceptAxis(c)
+    if (ax === 'domain') axisCounts.domain += 1
+    else if (ax === 'method') axisCounts.method += 1
+  }
+  if (rgHeatmapAxisFilter !== 'all' && axisCounts[rgHeatmapAxisFilter] === 0) {
+    rgHeatmapAxisFilter = 'all'
+  }
+
+  const visibleRawConcepts = rgHeatmapAxisFilter === 'all'
+    ? rawConcepts
+    : rawConcepts.filter(c => classifyHeatmapConceptAxis(c) === rgHeatmapAxisFilter)
+
   if (
     rgHeatmapSortMode === 'concept' &&
-    !rawConcepts.some(c => String(c.concept_id) === String(rgHeatmapSortConceptId))
+    !visibleRawConcepts.some(c => String(c.concept_id) === String(rgHeatmapSortConceptId))
   ) {
     rgHeatmapSortMode = 'default'
     rgHeatmapSortConceptId = null
@@ -9086,6 +9191,7 @@ function renderHeatmapMatrix(rawData) {
   const data = sortHeatmapMatrix(rawData, {
     sortMode: rgHeatmapSortMode,
     sortConceptId: rgHeatmapSortConceptId,
+    axisFilter: rgHeatmapAxisFilter,
   })
   const { concepts, papers, cells } = data
   const cellByKey = {}
@@ -9097,8 +9203,12 @@ function renderHeatmapMatrix(rawData) {
 
   const headerCells = concepts.map(c => {
     const isSorted = activeConceptObj && String(activeConceptObj.concept_id) === String(c.concept_id)
+    const axis = classifyHeatmapConceptAxis(c)
+    const axisDot = (axis === 'domain' || axis === 'method')
+      ? `<i class="rg-heatmap-axis-dot is-${axis}" aria-hidden="true"></i>`
+      : ''
     const tip = t('common:researchGraph.heatmap.sortByConceptTooltip', { concept: c.name })
-    return `<th class="rg-heatmap-col-head${isSorted ? ' is-sorted' : ''}" title="${escapeHtml(tip)}" aria-sort="${isSorted ? 'descending' : 'none'}"><button type="button" class="rg-heatmap-col-btn" data-sort-concept-id="${escapeHtml(String(c.concept_id))}" aria-label="${escapeHtml(tip)}"><span>${escapeHtml(c.name)}</span></button></th>`
+    return `<th class="rg-heatmap-col-head${isSorted ? ' is-sorted' : ''}" title="${escapeHtml(tip)}" aria-sort="${isSorted ? 'descending' : 'none'}"><button type="button" class="rg-heatmap-col-btn" data-sort-concept-id="${escapeHtml(String(c.concept_id))}" aria-label="${escapeHtml(tip)}"><span>${escapeHtml(c.name)}</span>${axisDot}</button></th>`
   }).join('')
 
   const bodyRows = papers.map(p => {
@@ -9138,11 +9248,31 @@ function renderHeatmapMatrix(rawData) {
       const qDot = hasQuestions ? '<span class="rg-heatmap-qdot" aria-hidden="true"></span>' : ''
       return `<td class="${classes}" data-hm-cell-doc="${escapeHtml(p.doc_id)}" data-hm-cell-concept="${escapeHtml(String(c.concept_id))}" tabindex="0" role="button" aria-pressed="${isSelectedCell}" style="background:color-mix(in srgb, var(--control-accent) ${pct}%, var(--bg-elevated))" title="${escapeHtml(detail)}" aria-label="${escapeHtml(detail)}">${cellText}${qDot}</td>`
     }).join('')
+
+    const domainLabel = String(p.domain || p.domains?.[0] || '').trim()
+    const methodLabel = String(p.method || p.methods?.[0] || '').trim()
+    const domainAll = (Array.isArray(p.domains) && p.domains.length ? p.domains : (domainLabel ? [domainLabel] : [])).join(', ')
+    const methodAll = (Array.isArray(p.methods) && p.methods.length ? p.methods : (methodLabel ? [methodLabel] : [])).join(', ')
+    const rowTitleParts = [p.title]
+    if (domainAll) rowTitleParts.push(t('common:researchGraph.heatmap.axisDomainBadgeTitle', { label: domainAll }))
+    if (methodAll) rowTitleParts.push(t('common:researchGraph.heatmap.axisMethodBadgeTitle', { label: methodAll }))
+    const axisBadgesHtml = (domainLabel || methodLabel)
+      ? `<div class="rg-heatmap-row-axes">${
+          domainLabel
+            ? `<span class="rg-heatmap-axis-pill is-domain" title="${escapeHtml(t('common:researchGraph.heatmap.axisDomainBadgeTitle', { label: domainAll }))}">${escapeHtml(truncateForList(domainLabel, 18))}</span>`
+            : ''
+        }${
+          methodLabel
+            ? `<span class="rg-heatmap-axis-pill is-method" title="${escapeHtml(t('common:researchGraph.heatmap.axisMethodBadgeTitle', { label: methodAll }))}">${escapeHtml(truncateForList(methodLabel, 18))}</span>`
+            : ''
+        }</div>`
+      : (p.category ? `<span class="rg-heatmap-row-tag">${escapeHtml(p.category)}</span>` : '')
+
     return `
       <tr>
-        <th class="rg-heatmap-row-head" data-doc-id="${escapeHtml(p.doc_id)}" title="${escapeHtml(p.title)}">
+        <th class="rg-heatmap-row-head" data-doc-id="${escapeHtml(p.doc_id)}" title="${escapeHtml(rowTitleParts.join(' · '))}">
           <span class="rg-heatmap-row-title">${escapeHtml(truncateForList(p.title, 28))}</span>
-          ${p.category ? `<span class="rg-heatmap-row-tag">${escapeHtml(p.category)}</span>` : ''}
+          ${axisBadgesHtml}
         </th>
         ${rowCells}
       </tr>
@@ -9167,10 +9297,20 @@ function renderHeatmapMatrix(rawData) {
             questions: selCell.question_count || 0,
           })
         : t('common:researchGraph.heatmap.cellNoRelation', { paper: selPaper.title, concept: selConcept.name })
+      const selDomain = String(selPaper.domain || selPaper.domains?.[0] || '').trim()
+      const selMethod = String(selPaper.method || selPaper.methods?.[0] || '').trim()
+      const selAxesHtml = (selDomain || selMethod)
+        ? `<div class="rg-heatmap-row-axes">${
+            selDomain ? `<span class="rg-heatmap-axis-pill is-domain">${escapeHtml(selDomain)}</span>` : ''
+          }${
+            selMethod ? `<span class="rg-heatmap-axis-pill is-method">${escapeHtml(selMethod)}</span>` : ''
+          }</div>`
+        : ''
       cellInspectorHtml = `
         <div class="rg-heatmap-cell-inspector" aria-label="${escapeHtml(t('common:researchGraph.heatmap.cellInspectorTitle'))}">
           <div class="rg-heatmap-cell-inspector-info">
             <span class="rg-heatmap-cell-inspector-title">${escapeHtml(selPaper.title)} · ${escapeHtml(selConcept.name)}</span>
+            ${selAxesHtml}
             <span class="rg-heatmap-cell-inspector-meta">${escapeHtml(selDetail)}</span>
           </div>
           <div class="rg-heatmap-cell-inspector-actions">
@@ -9186,6 +9326,14 @@ function renderHeatmapMatrix(rawData) {
   const compareCount = rgHeatmapCompareDocIds.size
   const canCompare = compareCount >= COMPARE_MIN_DOCS && compareCount <= COMPARE_MAX_DOCS
 
+  const axisFilterHtml = `
+    <div class="rg-heatmap-axis-filter" role="group" aria-label="${escapeHtml(t('common:researchGraph.heatmap.axisFilterLabel'))}">
+      <button type="button" class="rg-heatmap-axis-btn${rgHeatmapAxisFilter === 'all' ? ' is-active' : ''}" data-hm-axis-filter="all" aria-pressed="${rgHeatmapAxisFilter === 'all'}">${escapeHtml(t('common:researchGraph.heatmap.axisAll', { count: axisCounts.all }))}</button>
+      <button type="button" class="rg-heatmap-axis-btn is-domain${rgHeatmapAxisFilter === 'domain' ? ' is-active' : ''}" data-hm-axis-filter="domain" aria-pressed="${rgHeatmapAxisFilter === 'domain'}"${axisCounts.domain === 0 ? ' disabled' : ''}><i class="rg-heatmap-axis-dot is-domain" aria-hidden="true"></i><span>${escapeHtml(t('common:researchGraph.heatmap.axisDomain', { count: axisCounts.domain }))}</span></button>
+      <button type="button" class="rg-heatmap-axis-btn is-method${rgHeatmapAxisFilter === 'method' ? ' is-active' : ''}" data-hm-axis-filter="method" aria-pressed="${rgHeatmapAxisFilter === 'method'}"${axisCounts.method === 0 ? ' disabled' : ''}><i class="rg-heatmap-axis-dot is-method" aria-hidden="true"></i><span>${escapeHtml(t('common:researchGraph.heatmap.axisMethod', { count: axisCounts.method }))}</span></button>
+    </div>
+  `
+
   return `
     <div class="rg-heatmap">
       <div class="rg-heatmap-toolbar">
@@ -9194,6 +9342,7 @@ function renderHeatmapMatrix(rawData) {
           <p>선택된 논문의 본문을 AI가 읽고, 각 개념을 얼마나 깊이 다루는지 0~1 관련도로 채점한 값입니다.</p>
         </div>
         <div class="rg-heatmap-toolbar-actions">
+          ${axisFilterHtml}
           ${activeConceptObj ? `
             <span class="rg-heatmap-active-sort">
               <span>${escapeHtml(t('common:researchGraph.heatmap.sortedByConcept', { concept: activeConceptObj.name }))}</span>
@@ -9206,7 +9355,8 @@ function renderHeatmapMatrix(rawData) {
               ${activeConceptObj ? `<option value="concept" selected hidden>${escapeHtml(t('common:researchGraph.heatmap.sortCustomOption', { concept: activeConceptObj.name }))}</option>` : ''}
               <option value="default"${rgHeatmapSortMode === 'default' ? ' selected' : ''}>${escapeHtml(t('common:researchGraph.heatmap.sortDefault'))}</option>
               <option value="cluster"${rgHeatmapSortMode === 'cluster' ? ' selected' : ''}>${escapeHtml(t('common:researchGraph.heatmap.sortCluster'))}</option>
-              <option value="category"${rgHeatmapSortMode === 'category' ? ' selected' : ''}>${escapeHtml(t('common:researchGraph.heatmap.sortCategory'))}</option>
+              <option value="domain"${rgHeatmapSortMode === 'domain' ? ' selected' : ''}>${escapeHtml(t('common:researchGraph.heatmap.sortDomain'))}</option>
+              <option value="method"${rgHeatmapSortMode === 'method' ? ' selected' : ''}>${escapeHtml(t('common:researchGraph.heatmap.sortMethod'))}</option>
             </select>
           </label>
           <button type="button" id="rg-heatmap-refresh-btn" class="rg-refresh-btn">${icon('refreshCw', 13)}<span>다시 계산</span></button>
@@ -9237,7 +9387,13 @@ function renderHeatmapMatrix(rawData) {
         <div class="rg-heatmap-side">
           <h4>${escapeHtml(t('common:researchGraph.heatmap.shownConcepts', { count: concepts.length }))}</h4>
           <div class="rg-heatmap-concept-chips">
-            ${concepts.map(c => `<button type="button" class="rg-heatmap-chip" data-hm-graph-node="concept:${escapeHtml(String(c.concept_id))}" title="${escapeHtml(t('common:researchGraph.heatmap.openInGraph'))}: ${escapeHtml(c.name)}">${escapeHtml(c.name)}</button>`).join('')}
+            ${concepts.map(c => {
+              const ax = classifyHeatmapConceptAxis(c)
+              const dot = (ax === 'domain' || ax === 'method')
+                ? `<i class="rg-heatmap-axis-dot is-${ax}" aria-hidden="true"></i>`
+                : ''
+              return `<button type="button" class="rg-heatmap-chip${ax === 'domain' || ax === 'method' ? ` is-${ax}` : ''}" data-hm-graph-node="concept:${escapeHtml(String(c.concept_id))}" title="${escapeHtml(t('common:researchGraph.heatmap.openInGraph'))}: ${escapeHtml(c.name)}">${dot}<span>${escapeHtml(c.name)}</span></button>`
+            }).join('')}
           </div>
           <h4>${escapeHtml(t('common:researchGraph.heatmap.shownPapers', { count: papers.length }))}</h4>
           <ul class="rg-heatmap-paper-list">
@@ -9269,6 +9425,7 @@ async function renderLibraryHeatmapView(force = false) {
     if (!isWorkspacePageVisible('graph')) return
     if (!data.concepts?.length || !data.papers?.length) {
       rgLastHeatmapData = null
+      rgHeatmapAxisFilter = 'all'
       rgHeatmapSelectedCell = null
       rgHeatmapCompareDocIds.clear()
       libraryHeatmapList.innerHTML = '<div class="lib-empty"><p>아직 히트맵을 그릴 만큼 개념/논문 데이터가 쌓이지 않았습니다.</p></div>'
@@ -9325,6 +9482,15 @@ if (libraryHeatmapList) {
       rgHeatmapSortMode = 'default'
       rgHeatmapSortConceptId = null
       rerenderHeatmapPreservingUi('#rg-heatmap-sort-select')
+      return
+    }
+    const axisBtn = event.target.closest('[data-hm-axis-filter]')
+    if (axisBtn && rgLastHeatmapData) {
+      const nextAxis = axisBtn.dataset.hmAxisFilter || 'all'
+      if (nextAxis !== rgHeatmapAxisFilter) {
+        rgHeatmapAxisFilter = nextAxis
+        rerenderHeatmapPreservingUi(`[data-hm-axis-filter="${CSS.escape(nextAxis)}"]`)
+      }
       return
     }
     if (event.target.closest('#rg-heatmap-compare-btn')) {
@@ -9420,9 +9586,9 @@ researchGraphController = createResearchGraphController({
     if (!containerEl) return null
     graphChatPicker = new ProviderModelPicker(containerEl, {
       compact: true,
-      onChange: (provider, model) => changeProviderAndModel('chat', provider, model),
+      onChange: (provider, model) => changeProviderAndModel('graph', provider, model),
     })
-    const { provider, model } = chatSidebarPicker.getValue()
+    const { provider, model } = settingGraphPicker.getValue()
     graphChatPicker.setValue(provider, model)
     return graphChatPicker
   },
@@ -10868,8 +11034,23 @@ async function openPaperTagEditor(doc) {
 function renderStructuredPaperTags(metadata) {
   const tags = metadata?.paper_tags
   if (!tags) return (metadata?.categories || []).map(name => `<span class="lib-detail-tag">${escapeHtml(name)}</span>`).join('')
+  const dedupeItems = lists => {
+    const seen = new Set()
+    const out = []
+    for (const list of lists) {
+      for (const item of list || []) {
+        const name = String(item?.name || item || '').trim()
+        if (!name || seen.has(name.toLowerCase())) continue
+        seen.add(name.toLowerCase())
+        out.push(item)
+      }
+    }
+    return out
+  }
   const groups = [
-    ['핵심', tags.primary_topics || []], ['분야', tags.domains || []], ['방법', tags.methods || []],
+    ['핵심', tags.primary_topics || []],
+    ['분야', dedupeItems([tags.domains, tags.subdomains])],
+    ['방법', dedupeItems([tags.methods, tags.specific_methods])],
   ]
   return groups.flatMap(([label, items]) => items.map(item => {
     const name = item.name || item

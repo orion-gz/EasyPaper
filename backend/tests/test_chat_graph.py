@@ -97,10 +97,11 @@ def test_graph_chat_stream_includes_primary_related_edges_concepts_and_memos(tes
 
     captured = {}
 
-    async def fake_stream_chat(system_prompt, history_messages, session_id=None):
+    async def fake_stream_chat(system_prompt, history_messages, session_id=None, config_group="chat"):
         captured["system_prompt"] = system_prompt
         captured["history"] = history_messages
         captured["session_id"] = session_id
+        captured["config_group"] = config_group
         yield "Graph "
         yield "Answer"
 
@@ -131,6 +132,7 @@ def test_graph_chat_stream_includes_primary_related_edges_concepts_and_memos(tes
     assert "Attention Mechanism" in prompt
     assert "핵심 아이디어: 블록 희소성" in prompt
     assert captured["session_id"].startswith("graph_")
+    assert captured["config_group"] == "graph"
 
 
 def test_graph_chat_stream_session_id_changes_when_related_docs_or_thread_change():

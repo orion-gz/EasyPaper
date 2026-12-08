@@ -241,3 +241,135 @@ test('append mode places new AI zones beside existing board content, reuses exis
   assert.equal(Object.keys(undone.groups).length, 1)
   assert.ok(undone.groups[existingGroup.id])
 })
+
+test('seed expansion without notes drops empty reused-only anchor zone while connecting existing anchor to new related papers', () => {
+  const state = createEmptyBoardState()
+  const seed = makeDoc('doc_seed', 'Anchor Paper', 10)
+  const rel = makeDoc('doc_rel', 'Related Paper', 12)
+  const papersById = new Map([[seed.id, seed], [rel.id, rel]])
+
+  const { group: seedGroup } = addPaperToState(state, seed, {
+    originX: 0,
+    originY: 0,
+    collapsed: true,
+    stackWidth: 340,
+  })
+
+  const executor = createWhiteboardCommandExecutor(state, {
+    papersById,
+    paperDisplayMode: 'cover-stack',
+    reuseExistingPapers: true,
+    originMode: 'append',
+  })
+
+  // Zone 1 only contains the already-placed seed paper (no note) -> redundant empty frame must be removed
+  executor.applyCommand({ op: 'create_zone', zone_id: 'z1', title: '1. 기준 논문', color: 'blue' })
+  executor.applyCommand({ op: 'add_paper', zone_id: 'z1', doc_id: 'doc_seed' })
+  executor.applyCommand({ op: 'create_zone', zone_id: 'z2', title: '2. 연관 논문', color: 'violet' })
+  executor.applyCommand({ op: 'add_paper', zone_id: 'z2', doc_id: 'doc_rel' })
+  executor.applyCommand({
+    op: 'connect_papers',
+    from_doc_id: 'doc_seed',
+    to_doc_id: 'doc_rel',
+    relation_type: 'extends',
+    label: 'Extends anchor',
+    explanation: 'Builds directly on the anchor method.',
+  })
+
+  assert.equal(Object.keys(state.frames).length, 1)
+  assert.equal(Object.values(state.frames)[0].title, '2. 연관 논문')
+  assert.equal(Object.keys(state.connectors).length, 1)
+  const [conn] = Object.values(state.connectors)
+  assert.equal(conn.from.targetId, seedGroup.id)
+})
+
+test('external recommended papers create dashed markdown cards connected via dashed connectors without overlap', () => {
+  const state = createEmptyBoardState()
+  const doc1 = makeDoc('doc_1', 'Attention Is All You Need', 15)
+  const papersById = new Map([[doc1.id, doc1]])
+
+  const executor = createWhiteboardCommandExecutor(state, {
+    papersById,
+    paperDisplayMode: 'cover-stack',
+    originMode: 'origin',
+  })
+
+  executor.applyCommand({ op: 'create_zone', zone_id: 'z1', title: '1. 보유 논문', color: 'blue' })
+  executor.applyCommand({ op: 'add_paper', zone_id: 'z1', doc_id: 'doc_1' })
+  executor.applyCommand({ op: 'add_paper_note', doc_id: 'doc_1', title: 'Transformer Note', content: '### Core\nSelf-Attention.' })
+  executor.applyCommand({ op: 'create_zone', zone_id: 'z_external_rec', title: '추천 외부 논문 (미보유)', color: 'amber' })
+  executor.applyCommand({
+    op: 'add_external_paper',
+    ext_id: 'ext_1',
+    zone_id: 'z_external_rec',
+    title: 'FlashAttention-2: Faster Attention',
+    url: 'https://arxiv.org/abs/2307.08691',
+    scholar_url: 'https://scholar.google.com/scholar?q=FlashAttention-2',
+    url_verified: true,
+    content: '> 🌐 **라이브러리 외 추천 논문** · 🔗 [arXiv 원문 보기](https://arxiv.org/abs/2307.08691)\n\n시퀀스 병렬화 개선.',
+    tags: ['arXiv', 'external-rec'],
+  })
+  // Unsafe URL protocol must be rejected while card content still renders safely
+  executor.applyCommand({
+    op: 'add_external_paper',
+    ext_id: 'ext_2',
+    zone_id: 'z_external_rec',
+    title: 'Ring Attention',
+    url: 'javascript:alert(1)',
+    url_verified: true,
+    content: '### 추천 이유\n초장문 분산 어텐션.',
+  })
+  executor.applyCommand({
+    op: 'connect_papers',
+    from_doc_id: 'doc_1',
+    to_doc_id: 'ext_1',
+    relation_type: 'extends',
+    label: 'IO-Aware 확장',
+    explanation: '표준 어텐션의 메모리 병목을 해결합니다.',
+  })
+  executor.applyCommand({
+    op: 'connect_papers',
+    from_doc_id: 'doc_1',
+    to_doc_id: 'ext_2',
+    relation_type: 'related',
+    label: '초장문 확장',
+    explanation: '분산 블록 어텐션으로 확장합니다.',
+  })
+
+  const summary = executor.getSummary()
+  assert.equal(summary.papers, 1)
+  assert.equal(summary.externalPapers, 2)
+  assert.equal(summary.connectors, 2)
+
+  const extCards = Object.values(state.items).filter(it => it.isExternalRecommendation)
+  assert.equal(extCards.length, 2)
+  const ext1 = extCards.find(it => it.externalPaperId === 'ext_1')
+  const ext2 = extCards.find(it => it.externalPaperId === 'ext_2')
+  assert.equal(ext1.type, 'markdown')
+  assert.equal(ext1.externalUrl, 'https://arxiv.org/abs/2307.08691')
+  assert.equal(ext1.externalVerified, true)
+  assert.equal(ext2.externalUrl, '')
+  assert.equal(ext2.externalVerified, false)
+
+  // Connectors touching external papers use dashed stroke style
+  const conns = Object.values(state.connectors)
+  assert.equal(conns.length, 2)
+  for (const c of conns) {
+    assert.equal(c.strokeStyle, 'dashed')
+    assert.equal(c.to.targetType, 'item')
+  }
+
+  // Zero pairwise overlap across all items and frames
+  const allItems = Object.values(state.items)
+  for (let i = 0; i < allItems.length; i++) {
+    for (let j = i + 1; j < allItems.length; j++) {
+      assert.equal(rectsOverlap(allItems[i], allItems[j]), false, 'External card overlapped another item')
+    }
+  }
+  const allFrames = Object.values(state.frames)
+  assert.equal(allFrames.length, 2)
+  assert.equal(rectsOverlap(allFrames[0], allFrames[1]), false, 'External recommendation zone overlapped library zone')
+
+  const exportedMd = buildBoardMarkdown('External Recs', state)
+  assert.ok(exportedMd.includes('https://arxiv.org/abs/2307.08691'))
+})

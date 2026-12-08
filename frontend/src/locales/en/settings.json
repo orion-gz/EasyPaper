@@ -540,5 +540,10 @@
   "pageBitmapCache.clearFailed": "Failed to clear PDF page render cache.",
   "githubTokenLabel": "GitHub Token (Optional · Paper2Code)",
   "githubTokenPlaceholder": "ghp_... or github_pat_...",
-  "githubTokenHelp": "Optional personal access token used strictly to raise GitHub API rate limits (60 to 5,000 req/hr) when Paper2Code checks public repositories."
+  "githubTokenHelp": "Optional personal access token used strictly to raise GitHub API rate limits (60 to 5,000 req/hr) when Paper2Code checks public repositories.",
+  "modelGroup.graphTitle": "Research Graph",
+  "modelGroup.graphDesc": "— Graph AI Q&A & linked paper analysis",
+  "modelGroup.whiteboardTitle": "Whiteboard AI Generation",
+  "modelGroup.whiteboardDesc": "— AI synthesis notes",
+  "modelGroup.whiteboardShort": "Whiteboard"
 }

@@ -100,8 +100,47 @@ def test_whiteboard_ownership_isolation(test_client, isolated_dirs):
 def test_whiteboard_suggested_links_citations_and_concepts(test_client, isolated_dirs):
     db = isolated_dirs["db"]
     _ensure_user(db, "testuser")
-    db.db_save_document("doc_a", "testuser", "a.pdf", "/x/a.pdf", 4, {"title": "Paper A", "categories": ["LLM"]})
-    db.db_save_document("doc_b", "testuser", "b.pdf", "/x/b.pdf", 5, {"title": "Paper B", "categories": ["LLM"]})
+    db.db_save_document(
+        "doc_a",
+        "testuser",
+        "a.pdf",
+        "/x/a.pdf",
+        4,
+        {
+            "title": "Paper A",
+            "categories": ["LLM"],
+            "paper_tags": {
+                "version": 3,
+                "source": "ai",
+                "primary_topics": [{"name": "Language Modeling", "confidence": 0.9}],
+                "domains": [{"name": "Systems & Hardware ML", "confidence": 0.9}],
+                "subdomains": [{"name": "GPU Attention Kernels", "confidence": 0.9}],
+                "methods": [{"name": "Attention & Sequence Architecture", "confidence": 0.9}],
+                "specific_methods": [],
+            },
+        },
+    )
+    db.db_save_document(
+        "doc_b",
+        "testuser",
+        "b.pdf",
+        "/x/b.pdf",
+        5,
+        {
+            "title": "Paper B",
+            "categories": ["LLM"],
+            "paper_tags": {
+                "version": 3,
+                "source": "ai",
+                "primary_topics": [{"name": "Language Modeling", "confidence": 0.9}],
+                "domains": [{"name": "Systems & Hardware ML", "confidence": 0.9}],
+                "subdomains": [{"name": "GPU Attention Kernels", "confidence": 0.9}],
+                "methods": [{"name": "Quantization & Compression", "confidence": 0.9}],
+                "specific_methods": [],
+            },
+        },
+    )
+    # doc_c only shares a broad legacy "LLM" category -> MUST NOT be spuriously linked
     db.db_save_document("doc_c", "testuser", "c.pdf", "/x/c.pdf", 6, {"title": "Paper C", "categories": ["LLM"]})
 
     with db.get_db() as conn:
@@ -127,8 +166,9 @@ def test_whiteboard_suggested_links_citations_and_concepts(test_client, isolated
     links = res.json()["links"]
     sources = {link["source"] for link in links}
     assert "citation" in sources
-    assert "shared_concepts" in sources
-    assert "shared_category" in sources
+    assert "domain_and_method" in sources
+    assert "shared_category" not in sources
+    assert not any(link["from_doc_id"] == "doc_c" or link["to_doc_id"] == "doc_c" for link in links)
 
 
 def test_whiteboard_ai_synthesize_streams_markdown(test_client, isolated_dirs, monkeypatch):
@@ -145,7 +185,10 @@ def test_whiteboard_ai_synthesize_streams_markdown(test_client, isolated_dirs, m
     }
     monkeypatch.setattr(upload_router, "ensure_session", lambda doc_id: doc_id in upload_router.sessions)
 
-    async def fake_stream_chat(system_prompt, history_messages, session_id=None, page_image_b64=None):
+    captured = {}
+
+    async def fake_stream_chat(system_prompt, history_messages, session_id=None, page_image_b64=None, config_group="chat"):
+        captured["config_group"] = config_group
         assert "Sparse attention reduces quadratic complexity" in system_prompt
         assert "My sticky note insight" in system_prompt
         yield "## Synthesis\n"
@@ -164,6 +207,7 @@ def test_whiteboard_ai_synthesize_streams_markdown(test_client, isolated_dirs, m
         },
     )
     assert res.status_code == 200
+    assert captured["config_group"] == "whiteboard"
     assert "text/event-stream" in res.headers["content-type"]
     body = res.text
     assert "## Synthesis" in body
@@ -298,7 +342,8 @@ def test_whiteboard_ai_auto_build_streams_ndjson_and_blocks_hallucinated_ids(tes
         json.dumps({"op": "add_synthesis", "title": "종합 인사이트", "content": "### 종합\n- 메모리와 연산 효율화 비교"}) + "\n",
     ]
 
-    async def fake_stream_chat(system_prompt, history_messages, session_id=None, page_image_b64=None):
+    async def fake_stream_chat(system_prompt, history_messages, session_id=None, page_image_b64=None, config_group="chat"):
+        assert config_group == "whiteboard"
         assert "doc_1" in system_prompt and "doc_2" in system_prompt and "doc_3" in system_prompt
         assert "doc_secret" not in system_prompt
         for line in ndjson_lines:
@@ -467,3 +512,276 @@ def test_whiteboard_ai_auto_build_filters_html_articles_validates_manual_and_clu
     assert "doc_web_1" not in placed
     assert placed == {"doc_pdf_1", "doc_pdf_2", "doc_pdf_3", "doc_pdf_4"}
     assert len(zones) >= 2
+
+
+def test_whiteboard_ai_auto_build_seed_paper_discovery_and_hub_connections(test_client, isolated_dirs, monkeypatch):
+    db = isolated_dirs["db"]
+    _ensure_user(db, "testuser")
+
+    db.db_save_document(
+        "doc_seed", "testuser", "seed.pdf", "/x/seed.pdf", 12,
+        {"title": "Attention Is All You Need", "categories": ["NLP"], "summary": "Transformer self-attention architecture for sequence transduction."},
+    )
+    db.db_save_document(
+        "doc_cite", "testuser", "cite.pdf", "/x/cite.pdf", 14,
+        {"title": "FlashAttention", "categories": ["NLP"], "summary": "IO-aware exact attention with SRAM tiling."},
+    )
+    db.db_save_document(
+        "doc_concept", "testuser", "concept.pdf", "/x/concept.pdf", 11,
+        {"title": "Linear Transformer", "categories": ["NLP"], "summary": "Kernel-based linear attention approximation."},
+    )
+    db.db_save_document(
+        "doc_tfidf", "testuser", "tfidf.pdf", "/x/tfidf.pdf", 10,
+        {"title": "Sparse Self-Attention Transduction", "categories": ["Systems"], "summary": "Sparse transformer architecture reducing self-attention memory."},
+    )
+    db.db_save_document(
+        "doc_unrelated", "testuser", "bio.pdf", "/x/bio.pdf", 9,
+        {"title": "CRISPR Genome Editing in Maize", "categories": ["Biology"], "summary": "Agricultural gene modification protocol."},
+    )
+
+    with db.get_db() as conn:
+        now = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            "INSERT INTO paper_edges (doc_id_a, doc_id_b, edge_type, detail, created_at) VALUES (?, ?, ?, ?, ?)",
+            ("doc_cite", "doc_seed", "citation", json.dumps({"label": "Extends attention"}), now),
+        )
+        cur = conn.execute(
+            "INSERT INTO concepts (name, normalized_name, kind, created_at) VALUES (?, ?, ?, ?)",
+            ("Self-Attention", "self-attention", "method", now),
+        )
+        cid = cur.lastrowid
+        conn.execute("INSERT INTO paper_concepts (doc_id, concept_id, created_at) VALUES (?, ?, ?)", ("doc_seed", cid, now))
+        conn.execute("INSERT INTO paper_concepts (doc_id, concept_id, created_at) VALUES (?, ?, ?)", ("doc_concept", cid, now))
+        conn.commit()
+
+    # 1. Candidates endpoint returns ranked seed_related papers excluding unrelated biology paper
+    cand = test_client.post(
+        "/api/whiteboards/ai-auto-build/candidates",
+        json={"seed_doc_id": "doc_seed", "max_papers": 8, "language": "ko"},
+    )
+    assert cand.status_code == 200
+    seed_related = cand.json()["seed_related"]
+    assert seed_related["seed_doc_id"] == "doc_seed"
+    rel_ids = [r["doc_id"] for r in seed_related["related_papers"]]
+    assert rel_ids[0] == "doc_cite"
+    assert "doc_concept" in rel_ids
+    assert "doc_tfidf" in rel_ids
+    assert "doc_unrelated" not in rel_ids
+
+    # 2. Missing / unknown seed_doc_id returns 400 / 404
+    assert test_client.post("/api/whiteboards/ai-auto-build", json={"scope": "seed", "language": "en"}).status_code == 400
+    assert test_client.post("/api/whiteboards/ai-auto-build", json={"scope": "seed", "seed_doc_id": "no_such", "language": "en"}).status_code == 404
+
+    # 3. Seed streaming guarantees every related paper gets linked to doc_seed even if LLM omits one link
+    ndjson = [
+        json.dumps({"op": "set_title", "title": "Transformer 중심 연관 맵"}) + "\n",
+        json.dumps({"op": "create_zone", "zone_id": "z1", "title": "1. 기준 논문", "color": "blue"}) + "\n",
+        json.dumps({"op": "add_paper", "zone_id": "z1", "doc_id": "doc_seed"}) + "\n",
+        json.dumps({"op": "create_zone", "zone_id": "z2", "title": "2. 효율화 후속 연구", "color": "violet"}) + "\n",
+        json.dumps({"op": "add_paper", "zone_id": "z2", "doc_id": "doc_cite"}) + "\n",
+        json.dumps({"op": "add_paper", "zone_id": "z2", "doc_id": "doc_concept"}) + "\n",
+        json.dumps({"op": "add_paper", "zone_id": "z2", "doc_id": "doc_tfidf"}) + "\n",
+        # LLM only connects doc_cite -> doc_seed; safety net must connect doc_concept and doc_tfidf too
+        json.dumps({"op": "connect_papers", "from_doc_id": "doc_cite", "to_doc_id": "doc_seed", "relation_type": "extends", "label": "IO-Aware", "explanation": "Solves HBM bottleneck."}) + "\n",
+    ]
+
+    async def fake_seed_stream(system_prompt, history_messages, session_id=None, page_image_b64=None):
+        assert "[ANCHOR / SEED PAPER]" in system_prompt
+        for line in ndjson:
+            yield line
+
+    import services.llm_client as llm_client
+    monkeypatch.setattr(llm_client, "stream_chat", fake_seed_stream)
+
+    res = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={"scope": "seed", "seed_doc_id": "doc_seed", "max_papers": 5, "language": "ko"},
+    )
+    assert res.status_code == 200
+    events = _parse_sse_events(res.text)
+    cmds = [e["command"] for e in events if e.get("type") == "command"]
+    conns = [c for c in cmds if c["op"] == "connect_papers"]
+    connected_to_seed = {
+        (c["to_doc_id"] if c["from_doc_id"] == "doc_seed" else c["from_doc_id"])
+        for c in conns
+        if "doc_seed" in (c["from_doc_id"], c["to_doc_id"])
+    }
+    assert {"doc_cite", "doc_concept", "doc_tfidf"}.issubset(connected_to_seed)
+
+    # 4. Seed fallback when LLM fails still builds anchor zone + related zones + hub connectors
+    async def fake_fail(*args, **kwargs):
+        raise RuntimeError("offline")
+        yield ""  # pragma: no cover
+
+    monkeypatch.setattr(llm_client, "stream_chat", fake_fail)
+    res_fb = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={"scope": "seed", "seed_doc_id": "doc_seed", "max_papers": 5, "language": "ko"},
+    )
+    assert res_fb.status_code == 200
+    fb_cmds = [e["command"] for e in _parse_sse_events(res_fb.text) if e.get("type") == "command"]
+    fb_zones = [c for c in fb_cmds if c["op"] == "create_zone"]
+    fb_conns = [c for c in fb_cmds if c["op"] == "connect_papers"]
+    assert fb_zones[0]["title"].startswith("1. 기준 논문")
+    assert len(fb_conns) == 3
+
+
+def test_whiteboard_ai_auto_build_external_recommendations_verify_links_and_dedup(test_client, isolated_dirs, monkeypatch):
+    """Opt-in external recommendations verify arXiv URLs via OpenAlex, dedupe library titles, and enforce opt-in."""
+    db = isolated_dirs["db"]
+    _ensure_user(db, "testuser")
+    db.db_save_document(
+        "doc_1", "testuser", "doc_1.pdf", "/x/doc_1.pdf", 12,
+        {"title": "Attention Is All You Need", "categories": ["NLP"], "summary": "Transformer self-attention architecture."},
+    )
+    db.db_save_document(
+        "doc_2", "testuser", "doc_2.pdf", "/x/doc_2.pdf", 14,
+        {"title": "FlashAttention: Fast and Memory-Efficient Exact Attention", "categories": ["Systems"], "summary": "IO-aware exact attention with SRAM tiling."},
+    )
+
+    ndjson = [
+        json.dumps({"op": "set_title", "title": "어텐션 & 외부 추천 보드"}) + "\n",
+        json.dumps({"op": "create_zone", "zone_id": "z1", "title": "1. 보유 논문", "color": "blue"}) + "\n",
+        json.dumps({"op": "add_paper", "zone_id": "z1", "doc_id": "doc_1"}) + "\n",
+        json.dumps({"op": "add_paper", "zone_id": "z1", "doc_id": "doc_2"}) + "\n",
+        # Valid external recommendation #1 (verified arXiv hit)
+        json.dumps({
+            "op": "add_external_paper",
+            "ext_id": "ext_1",
+            "title": "FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning",
+            "authors": "Tri Dao",
+            "year": "2023",
+            "summary": "### 추천 이유\nFlashAttention의 시퀀스 병렬화와 GPU 점유율을 개선한 후속 논문입니다.",
+            "tags": ["attention", "gpu"],
+        }) + "\n",
+        # Duplicate of library paper doc_2 -> MUST be filtered out
+        json.dumps({
+            "op": "add_external_paper",
+            "ext_id": "ext_dup",
+            "title": "FlashAttention: Fast and Memory-Efficient Exact Attention",
+            "authors": "Tri Dao et al.",
+            "year": "2022",
+            "summary": "Duplicate of an already-owned paper.",
+        }) + "\n",
+        # Valid external recommendation #2 (no OpenAlex hit -> safe search link fallback)
+        json.dumps({
+            "op": "add_external_paper",
+            "ext_id": "ext_2",
+            "title": "Ring Attention with Blockwise Transformers for Near-Infinite Context",
+            "authors": "Hao Liu et al.",
+            "year": "2023",
+            "summary": "### 추천 이유\n다중 디바이스로 초장문 컨텍스트를 분산 처리하는 확장 연구입니다.",
+        }) + "\n",
+        json.dumps({
+            "op": "connect_papers",
+            "from_doc_id": "doc_2",
+            "to_doc_id": "ext_1",
+            "relation_type": "extends",
+            "label": "병렬화 확장",
+            "explanation": "시퀀스 차원 병렬화를 개선한 직접 후속 논문입니다.",
+        }) + "\n",
+        json.dumps({
+            "op": "connect_papers",
+            "from_doc_id": "doc_1",
+            "to_doc_id": "ext_2",
+            "relation_type": "extends",
+            "label": "초장문 확장",
+            "explanation": "분산 블록 단위 어텐션으로 확장합니다.",
+        }) + "\n",
+    ]
+
+    async def fake_stream(system_prompt, history_messages, session_id=None, page_image_b64=None, config_group="chat"):
+        assert config_group == "whiteboard"
+        for line in ndjson:
+            yield line
+
+    async def fake_resolve_reference(query_text: str):
+        if "FlashAttention-2" in query_text:
+            return {
+                "title": "FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning",
+                "url": "https://arxiv.org/abs/2307.08691",
+                "year": 2023,
+            }
+        return None
+
+    import services.llm_client as llm_client
+    import services.reference_linker as reference_linker
+
+    monkeypatch.setattr(llm_client, "stream_chat", fake_stream)
+    monkeypatch.setattr(reference_linker, "resolve_reference", fake_resolve_reference)
+
+    # 1. Default (opt-out): external paper commands & connectors to ext_* must be strictly blocked
+    res_off = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={"scope": "auto", "max_papers": 5, "language": "ko"},
+    )
+    assert res_off.status_code == 200
+    events_off = _parse_sse_events(res_off.text)
+    cmds_off = [e["command"] for e in events_off if e.get("type") == "command"]
+    assert [c for c in cmds_off if c["op"] == "add_external_paper"] == []
+    assert [c for c in cmds_off if c["op"] == "connect_papers"] == []
+
+    # 2. Opt-in enabled: verified arXiv URL, fallback search link, library dedup, and external connectors
+    res_on = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={
+            "scope": "auto",
+            "max_papers": 5,
+            "include_external_recommendations": True,
+            "language": "ko",
+        },
+    )
+    assert res_on.status_code == 200
+    events_on = _parse_sse_events(res_on.text)
+    cmds_on = [e["command"] for e in events_on if e.get("type") == "command"]
+    ext_cmds = [c for c in cmds_on if c["op"] == "add_external_paper"]
+    assert len(ext_cmds) == 2
+
+    ext1 = next(c for c in ext_cmds if c["ext_id"] == "ext_1")
+    assert ext1["url_verified"] is True
+    assert ext1["url"] == "https://arxiv.org/abs/2307.08691"
+    assert "https://arxiv.org/abs/2307.08691" in ext1["content"]
+    assert "arXiv" in ext1["tags"]
+    assert ext1["zone_id"] == "z_external_rec"
+
+    ext2 = next(c for c in ext_cmds if c["ext_id"] == "ext_2")
+    assert ext2["url_verified"] is False
+    assert "arxiv.org/search/" in ext2["url"]
+    assert "scholar.google.com/scholar" in ext2["content"]
+
+    conn_cmds = [c for c in cmds_on if c["op"] == "connect_papers"]
+    assert len(conn_cmds) == 2
+    assert {(c["from_doc_id"], c["to_doc_id"]) for c in conn_cmds} == {("doc_2", "ext_1"), ("doc_1", "ext_2")}
+
+    done_evt = next(e for e in events_on if e.get("type") == "done")
+    assert done_evt["summary"]["external_papers"] == 2
+
+    # 3. Seed mode completeness safety net connects unlinked external recommendations to anchor paper
+    async def fake_seed_ext_stream(system_prompt, history_messages, session_id=None, page_image_b64=None, config_group="chat"):
+        assert config_group == "whiteboard"
+        assert "add_external_paper" in system_prompt
+        for obj in [
+            {"op": "create_zone", "zone_id": "z1", "title": "1. 기준 논문", "color": "blue"},
+            {"op": "add_paper", "zone_id": "z1", "doc_id": "doc_1"},
+            {"op": "add_external_paper", "ext_id": "ext_1", "title": "FlashAttention-2: Faster Attention", "summary": "Extends attention."},
+        ]:
+            yield json.dumps(obj) + "\n"
+
+    monkeypatch.setattr(llm_client, "stream_chat", fake_seed_ext_stream)
+    res_seed = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={
+            "scope": "seed",
+            "seed_doc_id": "doc_1",
+            "max_papers": 5,
+            "include_external_recommendations": True,
+            "language": "ko",
+        },
+    )
+    assert res_seed.status_code == 200
+    seed_cmds = [e["command"] for e in _parse_sse_events(res_seed.text) if e.get("type") == "command"]
+    seed_conns = [c for c in seed_cmds if c["op"] == "connect_papers"]
+    assert any(
+        {c["from_doc_id"], c["to_doc_id"]} == {"doc_1", "ext_1"}
+        for c in seed_conns
+    )

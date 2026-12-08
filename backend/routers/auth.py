@@ -33,6 +33,10 @@ from config import (
     get_analysis_model,
     get_library_provider,
     get_library_model,
+    get_graph_provider,
+    get_graph_model,
+    get_whiteboard_provider,
+    get_whiteboard_model,
     get_openai_api_key,
     get_gemini_api_key,
     get_claude_api_key,
@@ -294,6 +298,10 @@ class SystemSettingsRequest(BaseModel):
     analysis_model: str = ""
     library_provider: str = ""
     library_model: str = ""
+    graph_provider: str = ""
+    graph_model: str = ""
+    whiteboard_provider: str = ""
+    whiteboard_model: str = ""
     openai_api_key: str = ""
     gemini_api_key: str = ""
     claude_api_key: str = ""
@@ -324,8 +332,8 @@ async def get_system_settings(current_user: str = Depends(get_current_user)):
         provider = 'openai' if selected['provider'] == 'vllm' else selected['provider']
         return {
             'ollama_host': '', 'available_models': selected['models'],
-            **{f'{name}_provider': provider for name in ('trans', 'chat', 'default_ai', 'analysis', 'library')},
-            **{f'{name}_model': selected['model'] for name in ('trans', 'chat', 'default_ai', 'analysis', 'library')},
+            **{f'{name}_provider': provider for name in ('trans', 'chat', 'default_ai', 'analysis', 'library', 'graph', 'whiteboard')},
+            **{f'{name}_model': selected['model'] for name in ('trans', 'chat', 'default_ai', 'analysis', 'library', 'graph', 'whiteboard')},
             'api_keys': {}, 'openalex_mailto': '',
             'translation_prompt_template': get_translation_prompt_template(),
             'translation_prompt_editor': get_translation_prompt_editor(),
@@ -349,6 +357,10 @@ async def get_system_settings(current_user: str = Depends(get_current_user)):
         "analysis_model": get_analysis_model(),
         "library_provider": get_library_provider(),
         "library_model": get_library_model(),
+        "graph_provider": get_graph_provider(),
+        "graph_model": get_graph_model(),
+        "whiteboard_provider": get_whiteboard_provider(),
+        "whiteboard_model": get_whiteboard_model(),
         "api_keys": {
             "openai": _masked_key_status(get_openai_api_key()),
             "gemini": _masked_key_status(get_gemini_api_key()),
@@ -369,11 +381,13 @@ async def save_system_settings(data: SystemSettingsRequest, current_user: str = 
     default_ai_provider = data.default_ai_provider.strip().lower()
     analysis_provider = data.analysis_provider.strip().lower()
     library_provider = data.library_provider.strip().lower()
+    graph_provider = data.graph_provider.strip().lower()
+    whiteboard_provider = data.whiteboard_provider.strip().lower()
     pdf_parser_engine = data.pdf_parser_engine.strip().lower() if data.pdf_parser_engine else "pymupdf"
     
     valid_providers = ["ollama", "openai", "gemini", "claude", "antigravity", "claude_code", "codex"]
     providers = [trans_provider, chat_provider]
-    optional_providers = [default_ai_provider, analysis_provider, library_provider]
+    optional_providers = [default_ai_provider, analysis_provider, library_provider, graph_provider, whiteboard_provider]
     if any(provider not in valid_providers for provider in providers) or any(
         provider and provider not in valid_providers for provider in optional_providers
     ):
@@ -425,6 +439,10 @@ async def save_system_settings(data: SystemSettingsRequest, current_user: str = 
         analysis_model=data.analysis_model.strip(),
         library_provider=library_provider,
         library_model=data.library_model.strip(),
+        graph_provider=graph_provider,
+        graph_model=data.graph_model.strip(),
+        whiteboard_provider=whiteboard_provider,
+        whiteboard_model=data.whiteboard_model.strip(),
         openai_api_key=openai_api_key,
         gemini_api_key=gemini_api_key,
         claude_api_key=claude_api_key,
@@ -703,6 +721,10 @@ async def uninstall_pdf_parser(
             analysis_model=cfg.ANALYSIS_MODEL,
             library_provider=cfg.LIBRARY_PROVIDER,
             library_model=cfg.LIBRARY_MODEL,
+            graph_provider=cfg.GRAPH_PROVIDER,
+            graph_model=cfg.GRAPH_MODEL,
+            whiteboard_provider=cfg.WHITEBOARD_PROVIDER,
+            whiteboard_model=cfg.WHITEBOARD_MODEL,
             openai_api_key=cfg.OPENAI_API_KEY,
             gemini_api_key=cfg.GEMINI_API_KEY,
             claude_api_key=cfg.CLAUDE_API_KEY,

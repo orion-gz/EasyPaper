@@ -168,6 +168,152 @@ def test_heatmap_matrix_excludes_other_users_data(test_client, isolated_dirs):
     assert not any(c["concept_id"] == concept_id for c in body["concepts"])
 
 
+def test_heatmap_matrix_exposes_domain_method_axes_and_concept_axis(test_client, isolated_dirs, monkeypatch):
+    import services.llm_client as llm_client
+
+    async def fake_score(title, text, concept_names, session_id=None):
+        return [{"concept": name, "score": 0.6} for name in concept_names]
+
+    monkeypatch.setattr(llm_client, "score_paper_concept_relevance", fake_score)
+
+    db = isolated_dirs["db"]
+    _create_doc_owned_by(
+        isolated_dirs,
+        "doc-axis-vae",
+        "testuser",
+        {
+            "title": "Auto-Encoding Variational Bayes",
+            "categories": ["Efficient Inference", "Generative Modeling"],
+            "paper_tags": {
+                "version": 3,
+                "primary_topics": [{"name": "Efficient Inference", "confidence": 0.9}],
+                "domains": [{"name": "Generative Modeling", "confidence": 0.95}],
+                "subdomains": ["Latent Variable Modeling"],
+                "methods": [{"name": "Variational Inference", "confidence": 0.95}],
+                "specific_methods": ["Reparameterization Trick"],
+            },
+        },
+    )
+    _create_doc_owned_by(
+        isolated_dirs,
+        "doc-axis-jev",
+        "testuser",
+        {
+            "title": "Jev-as-a-Judge",
+            "categories": ["Efficient Inference", "LLM Evaluation"],
+            "paper_tags": {
+                "version": 3,
+                "primary_topics": [{"name": "Efficient Inference", "confidence": 0.9}],
+                "domains": [{"name": "LLM Evaluation", "confidence": 0.92}],
+                "subdomains": ["LLM-as-a-Judge"],
+                "methods": [{"name": "Prompting & In-Context Learning", "confidence": 0.9}],
+                "specific_methods": ["Judge Prompting"],
+            },
+        },
+    )
+    _create_doc_owned_by(
+        isolated_dirs,
+        "doc-axis-bio",
+        "testuser",
+        {
+            "title": "CRISPR Editing Study",
+            "categories": ["Molecular Biology"],
+            "paper_tags": {
+                "version": 3,
+                "domains": [{"name": "Other", "confidence": 0.8}],
+                "subdomains": ["Molecular Biology"],
+                "methods": [{"name": "Other", "confidence": 0.8}],
+                "specific_methods": ["CRISPR-Cas9"],
+            },
+        },
+    )
+
+    c_task = db.db_upsert_concept("Pairwise Evaluation", "pairwise evaluation", "task")
+    c_dataset = db.db_upsert_concept("MT-Bench", "mt-bench", "dataset")
+    c_method = db.db_upsert_concept("ELBO", "elbo", "method")
+    c_theory = db.db_upsert_concept("KL Divergence", "kl divergence", "theory")
+    c_metric = db.db_upsert_concept("Agreement Rate", "agreement rate", "metric")
+
+    db.db_link_paper_concept("doc-axis-vae", c_method)
+    db.db_link_paper_concept("doc-axis-vae", c_theory)
+    db.db_link_paper_concept("doc-axis-jev", c_task)
+    db.db_link_paper_concept("doc-axis-jev", c_dataset)
+    db.db_link_paper_concept("doc-axis-jev", c_metric)
+    db.db_link_paper_concept("doc-axis-bio", c_method)
+
+    res = test_client.get("/api/library/graph/heatmap/matrix")
+    assert res.status_code == 200
+    body = res.json()
+
+    concepts_by_id = {c["concept_id"]: c for c in body["concepts"]}
+    assert concepts_by_id[c_task]["axis"] == "domain"
+    assert concepts_by_id[c_dataset]["axis"] == "domain"
+    assert concepts_by_id[c_method]["axis"] == "method"
+    assert concepts_by_id[c_theory]["axis"] == "method"
+    assert concepts_by_id[c_metric]["axis"] == "other"
+
+    papers_by_id = {p["doc_id"]: p for p in body["papers"]}
+    assert papers_by_id["doc-axis-vae"]["domain"] == "Generative Modeling"
+    assert papers_by_id["doc-axis-vae"]["method"] == "Variational Inference"
+    assert "Efficient Inference" not in papers_by_id["doc-axis-vae"]["domains"]
+    assert "Efficient Inference" not in papers_by_id["doc-axis-vae"]["methods"]
+
+    assert papers_by_id["doc-axis-jev"]["domain"] == "LLM Evaluation"
+    assert papers_by_id["doc-axis-jev"]["method"] == "Prompting & In-Context Learning"
+
+    # Non-ML papers cleanly fall back to open subdomains / specific_methods rather than "Other".
+    assert papers_by_id["doc-axis-bio"]["domain"] == "Molecular Biology"
+    assert papers_by_id["doc-axis-bio"]["method"] == "CRISPR-Cas9"
+
+
+def test_heatmap_matrix_cache_hit_enriches_updated_axes_without_recalling_llm(test_client, isolated_dirs, monkeypatch):
+    import services.llm_client as llm_client
+
+    call_count = {"n": 0}
+
+    async def fake_score(title, text, concept_names, session_id=None):
+        call_count["n"] += 1
+        return [{"concept": name, "score": 0.55} for name in concept_names]
+
+    monkeypatch.setattr(llm_client, "score_paper_concept_relevance", fake_score)
+
+    db = isolated_dirs["db"]
+    _setup_one_paper_one_concept(isolated_dirs, doc_id="doc-cache-axis", title="Cached Paper")
+
+    res1 = test_client.get("/api/library/graph/heatmap/matrix")
+    assert res1.status_code == 200
+    assert call_count["n"] == 1
+    p1 = next(p for p in res1.json()["papers"] if p["doc_id"] == "doc-cache-axis")
+    assert p1["domain"] is None
+
+    # Update paper metadata with v3 domain/method tags without invalidating heatmap cache.
+    db.db_save_document(
+        "doc-cache-axis",
+        "testuser",
+        "doc-cache-axis.pdf",
+        "/x/nonexistent.pdf",
+        3,
+        {
+            "title": "Cached Paper",
+            "categories": ["LLM Evaluation"],
+            "paper_tags": {
+                "version": 3,
+                "domains": [{"name": "LLM Evaluation", "confidence": 0.9}],
+                "subdomains": ["LLM-as-a-Judge"],
+                "methods": [{"name": "Other", "confidence": 0.5}],
+                "specific_methods": ["Judge Prompting"],
+            },
+        },
+    )
+
+    res2 = test_client.get("/api/library/graph/heatmap/matrix")
+    assert res2.status_code == 200
+    assert call_count["n"] == 1  # Still served from cache, zero extra LLM calls
+    p2 = next(p for p in res2.json()["papers"] if p["doc_id"] == "doc-cache-axis")
+    assert p2["domain"] == "LLM Evaluation"
+    assert p2["method"] == "Judge Prompting"
+
+
 # ── Knowledge Gap Detection ──────────────────────────────────────────────
 
 def test_gap_detects_low_question_concept(test_client, isolated_dirs):

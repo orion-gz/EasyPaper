@@ -630,6 +630,9 @@ export function openAiAutoBuildModal({
   folders = [],
   boardDocIds = [],
   isBoardEmpty = true,
+  initialScope = null,
+  initialSeedDocId = null,
+  initialTargetMode = null,
   fetchCandidates = null,
   onStartBuild,
 }) {
@@ -638,10 +641,23 @@ export function openAiAutoBuildModal({
   const hasPapers = Array.isArray(papers) && papers.length > 0
   const boardSet = new Set(boardDocIds || [])
   const hasBoardPapers = boardSet.size > 0
+  const paperIdSet = new Set(papers.map(p => p.id))
 
-  let activeScope = hasBoardPapers ? 'board' : 'auto' // 'auto' | 'board' | 'folder' | 'manual'
+  const validInitialSeed = initialSeedDocId && paperIdSet.has(initialSeedDocId) ? initialSeedDocId : null
+  const defaultSeedDocId = validInitialSeed || [...boardSet].find(id => paperIdSet.has(id)) || papers[0]?.id || ''
+  let activeScope = initialScope && ['auto', 'seed', 'board', 'folder', 'manual'].includes(initialScope)
+    ? initialScope
+    : (validInitialSeed ? 'seed' : (hasBoardPapers ? 'board' : 'auto'))
+  if (activeScope === 'board' && !hasBoardPapers) activeScope = 'auto'
+  if (activeScope === 'folder' && folders.length === 0) activeScope = 'auto'
+
   let maxPapers = Math.max(MIN_PAPERS_LIMIT, Math.min(MAX_PAPERS_LIMIT, 8))
   let selectedGroupId = null // null = AI auto-select from all
+  let selectedSeedDocId = defaultSeedDocId
+  let seedRelationMode = 'all' // 'all' | 'both' | 'domain' | 'method' | 'lineage'
+  let seedRelatedCache = new Map() // seedDocId -> { loading, items: [...], axisCounts: {...} }
+  let seedCheckedIds = new Set()
+  let seedCustomSelection = false
   const defaultFolder = folders.find(f => papers.some(p => p.folder_id === f.id)) || folders[0]
   let selectedFolderId = defaultFolder?.id || ''
   let manualSelectedIds = new Set(
@@ -649,11 +665,14 @@ export function openAiAutoBuildModal({
   )
   let manualSearch = ''
   let expandBoardRelated = true
-  let targetMode = isBoardEmpty ? 'append' : 'new-board' // 'new-board' | 'append'
+  let targetMode = isBoardEmpty
+    ? 'append'
+    : (initialTargetMode === 'append' || initialTargetMode === 'new-board' ? initialTargetMode : 'new-board')
   let paperDisplayMode = 'cover-stack' // 'cover-stack' | 'first-pages'
   let includeNotes = true
   let includeRelations = true
   let includeMatrixAndSynthesis = true
+  let includeExternalRecommendations = false
   let candidatesState = { loading: hasPapers, data: null, error: null }
 
   const overlay = document.createElement('div')
@@ -682,6 +701,7 @@ export function openAiAutoBuildModal({
             </div>
             <div class="wb-ai-scope-tabs" role="tablist">
               <button type="button" class="wb-ai-scope-tab${activeScope === 'auto' ? ' active' : ''}" data-ab-scope="auto" role="tab">${icon('sparkles', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.scopeAuto'))}</span></button>
+              <button type="button" class="wb-ai-scope-tab${activeScope === 'seed' ? ' active' : ''}" data-ab-scope="seed" role="tab">${icon('gitBranch', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.scopeSeed'))}</span></button>
               ${hasBoardPapers ? `<button type="button" class="wb-ai-scope-tab${activeScope === 'board' ? ' active' : ''}" data-ab-scope="board" role="tab">${icon('layers', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.scopeBoard', { count: boardSet.size }))}</span></button>` : ''}
               ${folders.length > 0 ? `<button type="button" class="wb-ai-scope-tab${activeScope === 'folder' ? ' active' : ''}" data-ab-scope="folder" role="tab">${icon('folder', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.scopeFolder'))}</span></button>` : ''}
               <button type="button" class="wb-ai-scope-tab${activeScope === 'manual' ? ' active' : ''}" data-ab-scope="manual" role="tab">${icon('listChecks', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.scopeManual'))}</span></button>
@@ -738,6 +758,10 @@ export function openAiAutoBuildModal({
               <input type="checkbox" id="wb-ab-opt-matrix" checked />
               <span>${escapeHtml(t('whiteboard:autoBuild.optMatrixSynth'))}</span>
             </label>
+            <label class="wb-picker-option-check">
+              <input type="checkbox" id="wb-ab-opt-external" />
+              <span>${escapeHtml(t('whiteboard:autoBuild.optExternalRecs'))}</span>
+            </label>
           </div>
         `}
       </div>
@@ -756,10 +780,99 @@ export function openAiAutoBuildModal({
   const limitSection = overlay.querySelector('#wb-ab-limit-section')
   const runBtn = overlay.querySelector('.wb-ab-run-btn')
 
+  function filterSeedItemsByAxis(items, mode) {
+    const list = Array.isArray(items) ? items : []
+    if (!mode || mode === 'all') return list
+    if (mode === 'both') {
+      return list.filter(item => {
+        const axes = Array.isArray(item.matched_axes) ? item.matched_axes : []
+        return (axes.includes('domain') && axes.includes('method')) || item.match_axis === 'both'
+      })
+    }
+    return list.filter(item => {
+      const axes = Array.isArray(item.matched_axes) ? item.matched_axes : []
+      return axes.includes(mode) || item.match_axis === mode
+    })
+  }
+
+  function computeSeedAxisCounts(items, serverCounts = null) {
+    if (serverCounts && typeof serverCounts === 'object') {
+      return {
+        all: Number(serverCounts.all || 0),
+        both: Number(serverCounts.both || 0),
+        domain: Number(serverCounts.domain || 0),
+        method: Number(serverCounts.method || 0),
+        lineage: Number(serverCounts.lineage || 0),
+      }
+    }
+    const list = Array.isArray(items) ? items : []
+    return {
+      all: list.length,
+      both: filterSeedItemsByAxis(list, 'both').length,
+      domain: filterSeedItemsByAxis(list, 'domain').length,
+      method: filterSeedItemsByAxis(list, 'method').length,
+      lineage: filterSeedItemsByAxis(list, 'lineage').length,
+    }
+  }
+
+  function getAxisBadgeMeta(axis) {
+    if (axis === 'both') return { cls: 'is-both', label: t('whiteboard:autoBuild.badgeBoth') }
+    if (axis === 'domain') return { cls: 'is-domain', label: t('whiteboard:autoBuild.badgeDomain') }
+    if (axis === 'method') return { cls: 'is-method', label: t('whiteboard:autoBuild.badgeMethod') }
+    if (axis === 'lineage') return { cls: 'is-lineage', label: t('whiteboard:autoBuild.badgeLineage') }
+    return null
+  }
+
+  function syncSeedDefaultSelection(items) {
+    const visibleItems = filterSeedItemsByAxis(items, seedRelationMode)
+    const maxRel = Math.max(0, maxPapers - 1)
+    if (!seedCustomSelection) {
+      seedCheckedIds = new Set(visibleItems.slice(0, maxRel).map(r => r.doc_id))
+    } else {
+      const validIds = new Set(visibleItems.map(r => r.doc_id))
+      const trimmed = [...seedCheckedIds].filter(id => validIds.has(id)).slice(0, maxRel)
+      seedCheckedIds = new Set(trimmed)
+    }
+  }
+
+  function loadSeedCandidates(seedId) {
+    if (!seedId || typeof fetchCandidates !== 'function') return
+    const existing = seedRelatedCache.get(seedId)
+    if (existing && !existing.loading) {
+      syncSeedDefaultSelection(existing.items)
+      if (activeScope === 'seed' && overlay.isConnected) renderScopePanel()
+      return
+    }
+    seedRelatedCache.set(seedId, { loading: true, items: [], axisCounts: null })
+    if (activeScope === 'seed' && overlay.isConnected) renderScopePanel()
+    Promise.resolve(fetchCandidates({
+      seed_doc_id: seedId,
+      existing_doc_ids: [...boardSet],
+      max_papers: MAX_PAPERS_LIMIT,
+      relation_mode: 'all',
+    })).then(data => {
+      const items = Array.isArray(data?.seed_related?.related_papers) ? data.seed_related.related_papers : []
+      const axisCounts = data?.seed_related?.axis_counts || null
+      seedRelatedCache.set(seedId, { loading: false, items, axisCounts })
+      if (!candidatesState.data && data) {
+        candidatesState = { loading: false, data, error: null }
+      }
+      if (selectedSeedDocId === seedId) {
+        syncSeedDefaultSelection(items)
+      }
+      if (overlay.isConnected && activeScope === 'seed') renderScopePanel()
+    }).catch(() => {
+      seedRelatedCache.set(seedId, { loading: false, items: [], axisCounts: null })
+      if (overlay.isConnected && activeScope === 'seed') renderScopePanel()
+    })
+  }
+
   function updateRunButtonState() {
     if (!hasPapers || !runBtn) return
     if (activeScope === 'manual') {
       runBtn.disabled = manualSelectedIds.size === 0
+    } else if (activeScope === 'seed') {
+      runBtn.disabled = !selectedSeedDocId
     } else if (activeScope === 'folder') {
       const count = papers.filter(p => p.folder_id === selectedFolderId).length
       runBtn.disabled = count === 0
@@ -787,9 +900,10 @@ export function openAiAutoBuildModal({
             </button>
             ${groups.map(grp => {
               const effectiveCount = Math.min(grp.doc_ids.length, maxPapers)
+              const axisMeta = getAxisBadgeMeta(grp.axis)
               return `
               <button type="button" class="wb-ai-rec-chip${selectedGroupId === grp.id ? ' active' : ''}" data-rec-group="${escapeHtml(grp.id)}">
-                <span class="wb-ai-rec-title">${escapeHtml(grp.label)} <em>(${effectiveCount})</em></span>
+                <span class="wb-ai-rec-title">${axisMeta ? `<span class="wb-ai-axis-badge ${axisMeta.cls}">${escapeHtml(axisMeta.label)}</span>` : ''}${escapeHtml(grp.label)} <em>(${effectiveCount})</em></span>
                 <span class="wb-ai-rec-meta">${escapeHtml(grp.reason || '')}</span>
               </button>
             `
@@ -805,6 +919,116 @@ export function openAiAutoBuildModal({
       } else {
         scopePanel.innerHTML = `<div class="wb-ai-scope-desc">${escapeHtml(t('whiteboard:autoBuild.autoFallbackDesc', { count: Math.min(papers.length, maxPapers) }))}</div>`
       }
+      updateRunButtonState()
+      return
+    }
+
+    if (activeScope === 'seed') {
+      const entry = seedRelatedCache.get(selectedSeedDocId) || { loading: typeof fetchCandidates === 'function', items: [], axisCounts: null }
+      if (!seedRelatedCache.has(selectedSeedDocId) && typeof fetchCandidates === 'function') {
+        loadSeedCandidates(selectedSeedDocId)
+      } else if (!entry.loading) {
+        syncSeedDefaultSelection(entry.items)
+      }
+      const maxRel = Math.max(0, maxPapers - 1)
+      const allRelItems = entry.items || []
+      const axisCounts = computeSeedAxisCounts(allRelItems, entry.axisCounts)
+      const relItems = filterSeedItemsByAxis(allRelItems, seedRelationMode)
+      const axisTabs = [
+        { id: 'all', label: t('whiteboard:autoBuild.axisAll'), count: axisCounts.all },
+        { id: 'both', label: t('whiteboard:autoBuild.axisBoth'), count: axisCounts.both },
+        { id: 'domain', label: t('whiteboard:autoBuild.axisDomain'), count: axisCounts.domain },
+        { id: 'method', label: t('whiteboard:autoBuild.axisMethod'), count: axisCounts.method },
+        { id: 'lineage', label: t('whiteboard:autoBuild.axisLineage'), count: axisCounts.lineage },
+      ]
+      scopePanel.innerHTML = `
+        <div class="wb-ai-seed-scope-box">
+          <div class="wb-ai-seed-picker-row">
+            <label class="wb-ai-seed-sub-label" for="wb-ab-seed-select">${escapeHtml(t('whiteboard:autoBuild.seedAnchorLabel'))}</label>
+            <select class="wb-ai-folder-select" id="wb-ab-seed-select">
+              ${papers.map(p => {
+                const title = p.metadata?.title || p.filename || p.id
+                const onBoardSuffix = boardSet.has(p.id) ? ` (${t('whiteboard:drawer.onBoardBadge')})` : ''
+                return `<option value="${escapeHtml(p.id)}"${p.id === selectedSeedDocId ? ' selected' : ''}>${escapeHtml(title)}${escapeHtml(onBoardSuffix)}</option>`
+              }).join('')}
+            </select>
+          </div>
+          ${entry.loading ? `
+            <div class="wb-ai-scope-loading">${escapeHtml(t('whiteboard:autoBuild.seedLoading'))}</div>
+          ` : allRelItems.length === 0 ? `
+            <div class="wb-ai-scope-desc">${escapeHtml(t('whiteboard:autoBuild.seedNoRelated'))}</div>
+          ` : `
+            <div class="wb-ai-seed-axis-tabs" role="tablist">
+              ${axisTabs.map(tab => `
+                <button type="button" class="wb-ai-seed-axis-pill${seedRelationMode === tab.id ? ' active' : ''}" data-seed-axis="${tab.id}" role="tab" aria-selected="${seedRelationMode === tab.id}">
+                  <span>${escapeHtml(tab.label)}</span>
+                  <em>${tab.count}</em>
+                </button>
+              `).join('')}
+            </div>
+            ${relItems.length === 0 ? `
+              <div class="wb-ai-scope-desc">${escapeHtml(t('whiteboard:autoBuild.seedNoMatchesForAxis'))}</div>
+            ` : `
+              <div class="wb-ai-seed-related-head">
+                <span>${escapeHtml(t('whiteboard:autoBuild.seedRelatedHeader', { count: relItems.length }))}</span>
+                <span class="wb-ai-manual-counter">${escapeHtml(t('whiteboard:autoBuild.seedSelectedCount', { count: seedCheckedIds.size, max: maxRel }))}</span>
+              </div>
+              <div class="wb-ai-seed-related-list">
+                ${relItems.map(item => {
+                  const checked = seedCheckedIds.has(item.doc_id)
+                  const disabled = !checked && seedCheckedIds.size >= maxRel
+                  const onBoard = boardSet.has(item.doc_id)
+                  const axisMeta = getAxisBadgeMeta(item.match_axis)
+                  return `
+                    <label class="wb-ai-seed-row${checked ? ' is-checked' : ''}${disabled ? ' is-disabled' : ''}">
+                      <input type="checkbox" value="${escapeHtml(item.doc_id)}"${checked ? ' checked' : ''}${disabled ? ' disabled' : ''} />
+                      <div class="wb-ai-seed-row-body">
+                        <div class="wb-ai-seed-row-top">
+                          <span class="wb-ai-manual-title">${escapeHtml(item.title)}</span>
+                          <span class="wb-ai-seed-badges">
+                            ${axisMeta ? `<span class="wb-ai-axis-badge ${axisMeta.cls}">${escapeHtml(axisMeta.label)}</span>` : ''}
+                            ${item.verified ? `<span class="wb-ai-axis-badge is-verified">${escapeHtml(t('whiteboard:autoBuild.badgeVerified'))}</span>` : ''}
+                            ${onBoard ? `<span class="wb-ai-manual-badge">${escapeHtml(t('whiteboard:drawer.onBoardBadge'))}</span>` : ''}
+                          </span>
+                        </div>
+                        ${item.reason ? `<span class="wb-ai-seed-reason">${escapeHtml(item.reason)}</span>` : ''}
+                      </div>
+                    </label>
+                  `
+                }).join('')}
+              </div>
+            `}
+          `}
+        </div>
+      `
+      scopePanel.querySelector('#wb-ab-seed-select')?.addEventListener('change', e => {
+        selectedSeedDocId = e.target.value
+        seedRelationMode = 'all'
+        seedCustomSelection = false
+        seedCheckedIds.clear()
+        loadSeedCandidates(selectedSeedDocId)
+        renderScopePanel()
+      })
+      scopePanel.querySelectorAll('[data-seed-axis]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          seedRelationMode = btn.dataset.seedAxis || 'all'
+          seedCustomSelection = false
+          seedCheckedIds.clear()
+          syncSeedDefaultSelection(allRelItems)
+          renderScopePanel()
+        })
+      })
+      scopePanel.querySelectorAll('.wb-ai-seed-related-list input[type="checkbox"]').forEach(cb => {
+        cb.addEventListener('change', () => {
+          seedCustomSelection = true
+          if (cb.checked) {
+            if (seedCheckedIds.size < maxRel) seedCheckedIds.add(cb.value)
+          } else {
+            seedCheckedIds.delete(cb.value)
+          }
+          renderScopePanel()
+        })
+      })
       updateRunButtonState()
       return
     }
@@ -945,6 +1169,7 @@ export function openAiAutoBuildModal({
   overlay.querySelector('#wb-ab-opt-notes')?.addEventListener('change', e => { includeNotes = Boolean(e.target.checked) })
   overlay.querySelector('#wb-ab-opt-relations')?.addEventListener('change', e => { includeRelations = Boolean(e.target.checked) })
   overlay.querySelector('#wb-ab-opt-matrix')?.addEventListener('change', e => { includeMatrixAndSynthesis = Boolean(e.target.checked) })
+  overlay.querySelector('#wb-ab-opt-external')?.addEventListener('change', e => { includeExternalRecommendations = Boolean(e.target.checked) })
 
   const close = () => {
     window.removeEventListener('keydown', onKey, true)
@@ -968,10 +1193,18 @@ export function openAiAutoBuildModal({
     let docIds = []
     let scope = activeScope
     let folderId = null
+    let seedDocId = null
 
     if (activeScope === 'manual') {
       docIds = [...manualSelectedIds].slice(0, MAX_PAPERS_LIMIT)
       if (docIds.length === 0) return
+    } else if (activeScope === 'seed') {
+      if (!selectedSeedDocId) return
+      seedDocId = selectedSeedDocId
+      const entry = seedRelatedCache.get(selectedSeedDocId)
+      if (entry && !entry.loading && entry.items.length > 0) {
+        docIds = [selectedSeedDocId, ...seedCheckedIds].slice(0, maxPapers)
+      }
     } else if (activeScope === 'auto' && selectedGroupId) {
       const grp = (candidatesState.data?.recommended_groups || []).find(g => g.id === selectedGroupId)
       if (grp?.doc_ids?.length) {
@@ -986,6 +1219,8 @@ export function openAiAutoBuildModal({
       scope,
       docIds,
       folderId,
+      seedDocId,
+      relationMode: activeScope === 'seed' ? seedRelationMode : 'all',
       existingDocIds: [...boardSet],
       expandBoardRelated,
       maxPapers,
@@ -996,21 +1231,36 @@ export function openAiAutoBuildModal({
       includeRelations,
       includeMatrix: includeMatrixAndSynthesis,
       includeSynthesis: includeMatrixAndSynthesis,
+      includeExternalRecommendations,
     })
   })
 
   document.body.appendChild(overlay)
   if (hasPapers) {
+    if (activeScope === 'seed' && selectedSeedDocId && typeof fetchCandidates === 'function') {
+      seedRelatedCache.set(selectedSeedDocId, { loading: true, items: [] })
+    }
     renderScopePanel()
     if (typeof fetchCandidates === 'function') {
       Promise.resolve(fetchCandidates({
         existing_doc_ids: [...boardSet],
+        seed_doc_id: activeScope === 'seed' ? selectedSeedDocId : null,
         max_papers: MAX_PAPERS_LIMIT,
+        relation_mode: 'all',
       })).then(data => {
         candidatesState = { loading: false, data, error: null }
+        if (activeScope === 'seed' && selectedSeedDocId && data?.seed_related?.seed_doc_id === selectedSeedDocId) {
+          const items = Array.isArray(data.seed_related.related_papers) ? data.seed_related.related_papers : []
+          const axisCounts = data.seed_related.axis_counts || null
+          seedRelatedCache.set(selectedSeedDocId, { loading: false, items, axisCounts })
+          syncSeedDefaultSelection(items)
+        }
         if (overlay.isConnected) renderScopePanel()
       }).catch(err => {
         candidatesState = { loading: false, data: null, error: err }
+        if (activeScope === 'seed' && selectedSeedDocId) {
+          seedRelatedCache.set(selectedSeedDocId, { loading: false, items: [] })
+        }
         if (overlay.isConnected) renderScopePanel()
       })
     } else {

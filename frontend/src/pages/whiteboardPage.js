@@ -171,25 +171,24 @@ function mountWhiteboardPage(root, initialHost) {
       <header class="wb-topbar">
         <div class="wb-topbar-left">
           <button type="button" class="wb-icon-btn wb-drawer-open-btn" id="wb-drawer-toggle-btn" title="${escapeHtml(t('whiteboard:drawer.toggle'))}" aria-label="${escapeHtml(t('whiteboard:drawer.toggle'))}">
-            ${icon('panelLeft', 17)}
+            ${icon('panelLeft', 16)}
           </button>
           <div class="wb-board-picker">
             <select id="wb-board-select" class="wb-board-select" aria-label="${escapeHtml(t('whiteboard:board.selectBoard'))}"></select>
             <input type="text" id="wb-board-title-input" class="wb-board-title-input hidden" maxlength="120" aria-label="${escapeHtml(t('whiteboard:board.rename'))}" />
           </div>
-          <div class="wb-board-crud-btns">
-            <button type="button" class="wb-icon-btn" id="wb-board-new-btn" title="${escapeHtml(t('whiteboard:board.newBoard'))}" aria-label="${escapeHtml(t('whiteboard:board.newBoard'))}">${icon('plus', 15)}</button>
-            <button type="button" class="wb-icon-btn" id="wb-board-rename-btn" title="${escapeHtml(t('whiteboard:board.rename'))}" aria-label="${escapeHtml(t('whiteboard:board.rename'))}">${icon('edit3', 14)}</button>
-            <button type="button" class="wb-icon-btn" id="wb-board-dup-btn" title="${escapeHtml(t('whiteboard:board.duplicate'))}" aria-label="${escapeHtml(t('whiteboard:board.duplicate'))}">${icon('copy', 14)}</button>
-            <button type="button" class="wb-icon-btn danger" id="wb-board-del-btn" title="${escapeHtml(t('whiteboard:board.delete'))}" aria-label="${escapeHtml(t('whiteboard:board.delete'))}">${icon('trash2', 14)}</button>
-          </div>
           <span class="wb-save-status" id="wb-save-status" role="status" aria-live="polite">${escapeHtml(t('whiteboard:save.saved'))}</span>
         </div>
 
         <div class="wb-topbar-right">
-          <div class="wb-board-search-wrap">
-            <span class="wb-board-search-icon">${icon('search', 14)}</span>
-            <input type="search" id="wb-board-search-input" class="wb-board-search-input" placeholder="${escapeHtml(t('whiteboard:search.placeholder'))}" aria-label="${escapeHtml(t('whiteboard:search.placeholder'))}" />
+          <div class="wb-board-search-wrap" id="wb-board-search-wrap">
+            <button type="button" class="wb-icon-btn wb-board-search-toggle" id="wb-board-search-toggle" title="${escapeHtml(t('whiteboard:search.open'))}" aria-label="${escapeHtml(t('whiteboard:search.open'))}" aria-expanded="false">
+              ${icon('search', 15)}
+            </button>
+            <div class="wb-board-search-field">
+              <span class="wb-board-search-icon" aria-hidden="true">${icon('search', 14)}</span>
+              <input type="search" id="wb-board-search-input" class="wb-board-search-input" placeholder="${escapeHtml(t('whiteboard:search.placeholder'))}" aria-label="${escapeHtml(t('whiteboard:search.placeholder'))}" />
+            </div>
             <div id="wb-board-search-results" class="wb-board-search-results hidden"></div>
           </div>
 
@@ -198,47 +197,96 @@ function mountWhiteboardPage(root, initialHost) {
             <span>${escapeHtml(t('whiteboard:autoBuild.topbarBtn'))}</span>
           </button>
 
-          <button type="button" class="wb-action-pill" id="wb-templates-btn" title="${escapeHtml(t('whiteboard:templates.buttonTitle'))}">
-            ${icon('layoutTemplate', 14)}
-            <span>${escapeHtml(t('whiteboard:templates.button'))}</span>
+          <button type="button" class="wb-icon-btn" id="wb-outline-toggle-btn" title="${escapeHtml(t('whiteboard:outline.toggle'))}" aria-label="${escapeHtml(t('whiteboard:outline.toggle'))}">
+            ${icon('panelRight', 16)}
           </button>
 
-          <button type="button" class="wb-action-pill" id="wb-guide-btn" title="${escapeHtml(t('whiteboard:guide.buttonTitle'))}">
-            ${icon('bookOpen', 14)}
-            <span>${escapeHtml(t('whiteboard:guide.button'))}</span>
-          </button>
-
-          <button type="button" class="wb-action-pill" id="wb-suggest-links-btn" title="${escapeHtml(t('whiteboard:graphLinks.buttonTitle'))}">
-            ${icon('gitBranch', 14)}
-            <span>${escapeHtml(t('whiteboard:graphLinks.button'))}</span>
-            <span class="wb-badge-count hidden" id="wb-suggest-links-count">0</span>
-          </button>
-
-          <button type="button" class="wb-action-pill" id="wb-present-btn" title="${escapeHtml(t('whiteboard:present.startTitle'))}" aria-label="${escapeHtml(t('whiteboard:present.startTitle'))}">
-            ${icon('play', 13)}
-          </button>
-
-          <button type="button" class="wb-action-pill" id="wb-grid-toggle-btn" title="${escapeHtml(t('whiteboard:grid.toggle'))}">
-            ${icon('grid', 14)}
-          </button>
-
-          <button type="button" class="wb-action-pill" id="wb-outline-toggle-btn" title="${escapeHtml(t('whiteboard:outline.toggle'))}" aria-label="${escapeHtml(t('whiteboard:outline.toggle'))}">
-            ${icon('panelRight', 14)}
-          </button>
-
-          <button type="button" class="wb-action-pill" id="wb-shortcuts-btn" title="${escapeHtml(t('whiteboard:shortcuts.openHelp'))}" aria-label="${escapeHtml(t('whiteboard:shortcuts.openHelp'))}">
-            ${icon('helpCircle', 14)}
-          </button>
-
-          <div class="wb-export-menu-wrap">
-            <button type="button" class="wb-action-pill" id="wb-export-btn">
-              ${icon('download', 14)}
-              <span>${escapeHtml(t('whiteboard:export.menu'))}</span>
+          <div class="wb-kebab-wrap" id="wb-kebab-wrap">
+            <button type="button" class="wb-icon-btn wb-kebab-trigger" id="wb-kebab-btn" title="${escapeHtml(t('whiteboard:menu.open'))}" aria-label="${escapeHtml(t('whiteboard:menu.open'))}" aria-haspopup="dialog" aria-expanded="false" aria-controls="wb-kebab-menu">
+              ${icon('moreVertical', 16)}
+              <span class="wb-kebab-dot hidden" id="wb-kebab-dot" aria-hidden="true"></span>
             </button>
-            <div class="wb-dropdown-menu hidden" id="wb-export-menu" role="menu">
-              <button type="button" class="wb-dropdown-item" data-export="png" role="menuitem">${icon('image', 14)}<span>${escapeHtml(t('whiteboard:export.png'))}</span></button>
-              <button type="button" class="wb-dropdown-item" data-export="markdown" role="menuitem">${icon('fileText', 14)}<span>${escapeHtml(t('whiteboard:export.markdown'))}</span></button>
-              <button type="button" class="wb-dropdown-item" data-export="json" role="menuitem">${icon('fileCode', 14)}<span>${escapeHtml(t('whiteboard:export.json'))}</span></button>
+
+            <div class="wb-kebab-menu hidden" id="wb-kebab-menu" role="dialog" aria-modal="false" aria-label="${escapeHtml(t('whiteboard:menu.open'))}">
+              <div class="wb-kebab-section">
+                <div class="wb-kebab-section-title" role="presentation">${escapeHtml(t('whiteboard:menu.aiModelLabel'))}</div>
+                <div class="wb-kebab-ai-block">
+                  <div id="wb-ai-model-picker"></div>
+                </div>
+              </div>
+
+              <div class="wb-kebab-divider"></div>
+
+              <div class="wb-kebab-section">
+                <div class="wb-kebab-section-title" role="presentation">${escapeHtml(t('whiteboard:menu.sectionTools'))}</div>
+                <button type="button" class="wb-kebab-item" id="wb-templates-btn" title="${escapeHtml(t('whiteboard:templates.buttonTitle'))}">
+                  ${icon('layoutTemplate', 15)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:templates.button'))}</span>
+                </button>
+                <button type="button" class="wb-kebab-item" id="wb-suggest-links-btn" title="${escapeHtml(t('whiteboard:graphLinks.buttonTitle'))}">
+                  ${icon('gitBranch', 15)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:graphLinks.button'))}</span>
+                  <span class="wb-badge-count hidden" id="wb-suggest-links-count">0</span>
+                </button>
+                <button type="button" class="wb-kebab-item" id="wb-present-btn" title="${escapeHtml(t('whiteboard:present.startTitle'))}">
+                  ${icon('play', 14)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:present.startTitle'))}</span>
+                </button>
+                <button type="button" class="wb-kebab-item" id="wb-grid-toggle-btn" title="${escapeHtml(t('whiteboard:grid.toggle'))}">
+                  ${icon('grid', 15)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:grid.label'))}</span>
+                  <span class="wb-kebab-meta" id="wb-grid-style-label"></span>
+                </button>
+              </div>
+
+              <div class="wb-kebab-divider"></div>
+
+              <div class="wb-kebab-section">
+                <div class="wb-kebab-section-title" role="presentation">${escapeHtml(t('whiteboard:menu.sectionBoard'))}</div>
+                <button type="button" class="wb-kebab-item" id="wb-board-new-btn">
+                  ${icon('plus', 15)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:board.newBoard'))}</span>
+                </button>
+                <button type="button" class="wb-kebab-item" id="wb-board-rename-btn">
+                  ${icon('edit3', 14)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:board.rename'))}</span>
+                </button>
+                <button type="button" class="wb-kebab-item" id="wb-board-dup-btn">
+                  ${icon('copy', 14)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:board.duplicate'))}</span>
+                </button>
+                <details class="wb-kebab-disclosure" id="wb-export-disclosure">
+                  <summary class="wb-kebab-item" id="wb-export-btn">
+                    ${icon('download', 15)}
+                    <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:export.menu'))}</span>
+                    <span class="wb-kebab-chevron" aria-hidden="true">${icon('chevronDown', 13)}</span>
+                  </summary>
+                  <div class="wb-kebab-sublist" id="wb-export-menu" role="menu">
+                    <button type="button" class="wb-kebab-item wb-kebab-subitem" data-export="png" role="menuitem">${icon('image', 14)}<span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:export.png'))}</span></button>
+                    <button type="button" class="wb-kebab-item wb-kebab-subitem" data-export="markdown" role="menuitem">${icon('fileText', 14)}<span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:export.markdown'))}</span></button>
+                    <button type="button" class="wb-kebab-item wb-kebab-subitem" data-export="json" role="menuitem">${icon('fileCode', 14)}<span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:export.json'))}</span></button>
+                  </div>
+                </details>
+                <button type="button" class="wb-kebab-item wb-kebab-item--danger" id="wb-board-del-btn">
+                  ${icon('trash2', 14)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:board.delete'))}</span>
+                </button>
+              </div>
+
+              <div class="wb-kebab-divider"></div>
+
+              <div class="wb-kebab-section">
+                <div class="wb-kebab-section-title" role="presentation">${escapeHtml(t('whiteboard:menu.sectionHelp'))}</div>
+                <button type="button" class="wb-kebab-item" id="wb-guide-btn" title="${escapeHtml(t('whiteboard:guide.buttonTitle'))}">
+                  ${icon('bookOpen', 15)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:guide.button'))}</span>
+                </button>
+                <button type="button" class="wb-kebab-item" id="wb-shortcuts-btn" title="${escapeHtml(t('whiteboard:shortcuts.openHelp'))}">
+                  ${icon('helpCircle', 15)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:shortcuts.title'))}</span>
+                  <kbd class="wb-kebab-kbd">?</kbd>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -290,8 +338,15 @@ function mountWhiteboardPage(root, initialHost) {
   const boardSelect = root.querySelector('#wb-board-select')
   const boardTitleInput = root.querySelector('#wb-board-title-input')
   const saveStatusEl = root.querySelector('#wb-save-status')
+  const searchWrap = root.querySelector('#wb-board-search-wrap')
+  const searchToggleBtn = root.querySelector('#wb-board-search-toggle')
   const searchInput = root.querySelector('#wb-board-search-input')
   const searchResultsEl = root.querySelector('#wb-board-search-results')
+  const kebabWrap = root.querySelector('#wb-kebab-wrap')
+  const kebabBtn = root.querySelector('#wb-kebab-btn')
+  const kebabMenu = root.querySelector('#wb-kebab-menu')
+  const kebabDot = root.querySelector('#wb-kebab-dot')
+  const aiModelPickerEl = root.querySelector('#wb-ai-model-picker')
   const suggestLinksBtn = root.querySelector('#wb-suggest-links-btn')
   const suggestLinksCountEl = root.querySelector('#wb-suggest-links-count')
   const aiBuildBtn = root.querySelector('#wb-ai-build-btn')
@@ -300,12 +355,13 @@ function mountWhiteboardPage(root, initialHost) {
   const guideBtn = root.querySelector('#wb-guide-btn')
   const presentBtn = root.querySelector('#wb-present-btn')
   const gridToggleBtn = root.querySelector('#wb-grid-toggle-btn')
+  const gridStyleLabelEl = root.querySelector('#wb-grid-style-label')
   const outlineToggleBtn = root.querySelector('#wb-outline-toggle-btn')
   const outlinePanel = root.querySelector('#wb-outline-panel')
   const outlineBody = root.querySelector('#wb-outline-body')
   const outlineCloseBtn = root.querySelector('#wb-outline-close-btn')
   const shortcutsBtn = root.querySelector('#wb-shortcuts-btn')
-  const exportBtn = root.querySelector('#wb-export-btn')
+  const exportDisclosure = root.querySelector('#wb-export-disclosure')
   const exportMenu = root.querySelector('#wb-export-menu')
   const selectionBar = root.querySelector('#wb-selection-bar')
   const contextMenuEl = root.querySelector('#wb-context-menu')
@@ -314,6 +370,67 @@ function mountWhiteboardPage(root, initialHost) {
   const toolDock = root.querySelector('#wb-tool-dock')
   const undoBtn = root.querySelector('#wb-undo-btn')
   const redoBtn = root.querySelector('#wb-redo-btn')
+
+  if (aiModelPickerEl && typeof host.mountAiModelPicker === 'function') {
+    host.mountAiModelPicker(aiModelPickerEl)
+  }
+
+  function closeKebabMenu() {
+    if (!kebabMenu || kebabMenu.classList.contains('hidden')) return
+    kebabMenu.classList.add('hidden')
+    kebabBtn.classList.remove('active')
+    kebabBtn.setAttribute('aria-expanded', 'false')
+    kebabMenu.querySelectorAll('.provider-picker.open').forEach(p => p.classList.remove('open'))
+    if (exportDisclosure) exportDisclosure.open = false
+  }
+
+  function toggleKebabMenu() {
+    const isOpen = !kebabMenu.classList.contains('hidden')
+    if (isOpen) {
+      closeKebabMenu()
+      return
+    }
+    searchResultsEl.classList.add('hidden')
+    kebabMenu.classList.remove('hidden')
+    kebabBtn.classList.add('active')
+    kebabBtn.setAttribute('aria-expanded', 'true')
+  }
+
+  function setSearchExpanded(expanded, { focus = false } = {}) {
+    searchWrap.classList.toggle('expanded', expanded)
+    searchToggleBtn.setAttribute('aria-expanded', String(expanded))
+    if (expanded && focus) {
+      requestAnimationFrame(() => {
+        searchInput.focus()
+        searchInput.select()
+      })
+    } else if (!expanded) {
+      searchResultsEl.classList.add('hidden')
+    }
+  }
+
+  function syncGridStyleLabel() {
+    if (!gridStyleLabelEl) return
+    const style = boardState.gridStyle || 'dots'
+    const map = {
+      dots: t('whiteboard:grid.dots'),
+      grid: t('whiteboard:grid.lines'),
+      none: t('whiteboard:grid.none'),
+    }
+    gridStyleLabelEl.textContent = map[style] || map.dots
+  }
+  syncGridStyleLabel()
+
+  kebabBtn.addEventListener('click', event => {
+    event.stopPropagation()
+    toggleKebabMenu()
+  })
+
+  searchToggleBtn.addEventListener('click', event => {
+    event.stopPropagation()
+    closeKebabMenu()
+    setSearchExpanded(true, { focus: true })
+  })
 
   function toast(msg, kind = 'info') {
     host.showToast?.(msg, kind)
@@ -751,6 +868,8 @@ function mountWhiteboardPage(root, initialHost) {
         canvas.clearSelection()
         canvas.renderAll()
         handleMutate({ recordHistory: true })
+      } else if (action === 'ai-expand') {
+        openAutoBuildFlow({ scope: 'seed', seedDocId: group.docId, targetMode: 'append' })
       } else if (action === 'figures') {
         void openFigurePickerModal(group)
       } else if (action === 'memos') {
@@ -1229,14 +1348,24 @@ function mountWhiteboardPage(root, initialHost) {
   }
 
   templatesBtn.addEventListener('click', () => {
+    closeKebabMenu()
     openTemplatesModal({
       onApplyTemplate: key => applyResearchTemplate(key),
       onOpenGuide: () => openGuide(),
     })
   })
-  aiBuildBtn.addEventListener('click', () => openAutoBuildFlow())
-  guideBtn.addEventListener('click', () => openGuide())
-  shortcutsBtn.addEventListener('click', () => openShortcutsModal())
+  aiBuildBtn.addEventListener('click', () => {
+    closeKebabMenu()
+    openAutoBuildFlow()
+  })
+  guideBtn.addEventListener('click', () => {
+    closeKebabMenu()
+    openGuide()
+  })
+  shortcutsBtn.addEventListener('click', () => {
+    closeKebabMenu()
+    openShortcutsModal()
+  })
 
   // ── AI Auto-Whiteboard Builder (Declarative Command Stream Executor) ────
 
@@ -1263,12 +1392,22 @@ function mountWhiteboardPage(root, initialHost) {
     }
     aiBuildBtn.disabled = true
     const countsHtml = summary
-      ? `<span class="wb-ai-hud-counts">${escapeHtml(t('whiteboard:autoBuild.hudCounts', {
-          zones: summary.zones || 0,
-          papers: summary.papers || 0,
-          notes: summary.notes || 0,
-          connectors: summary.connectors || 0,
-        }))}</span>`
+      ? `<span class="wb-ai-hud-counts">${escapeHtml(
+          (summary.externalPapers || 0) > 0
+            ? t('whiteboard:autoBuild.hudCountsWithExt', {
+                zones: summary.zones || 0,
+                papers: summary.papers || 0,
+                external: summary.externalPapers || 0,
+                notes: summary.notes || 0,
+                connectors: summary.connectors || 0,
+              })
+            : t('whiteboard:autoBuild.hudCounts', {
+                zones: summary.zones || 0,
+                papers: summary.papers || 0,
+                notes: summary.notes || 0,
+                connectors: summary.connectors || 0,
+              }),
+        )}</span>`
       : ''
     aiBuildHudEl.innerHTML = `
       <span class="wb-ai-hud-spinner" aria-hidden="true">${icon('sparkles', 14)}</span>
@@ -1284,7 +1423,7 @@ function mountWhiteboardPage(root, initialHost) {
     aiBuildHudEl.classList.remove('hidden')
   }
 
-  function openAutoBuildFlow() {
+  function openAutoBuildFlow({ scope = null, seedDocId = null, targetMode = null } = {}) {
     if (isAutoBuilding || activeAutoBuildAbort) {
       toast(t('whiteboard:autoBuild.alreadyRunning'), 'info')
       return
@@ -1298,6 +1437,9 @@ function mountWhiteboardPage(root, initialHost) {
       folders,
       boardDocIds,
       isBoardEmpty: isCurrentBoardEmpty(),
+      initialScope: scope,
+      initialSeedDocId: seedDocId,
+      initialTargetMode: targetMode,
       fetchCandidates: payload => fetchAutoBuildCandidatesAPI({ ...payload, language: locale }),
       onStartBuild: config => void runAiAutoBuild(config),
     })
@@ -1394,6 +1536,8 @@ function mountWhiteboardPage(root, initialHost) {
             scope: config.scope || 'auto',
             doc_ids: config.docIds || [],
             folder_id: config.folderId || null,
+            seed_doc_id: config.seedDocId || null,
+            relation_mode: config.relationMode || 'all',
             existing_doc_ids: config.existingDocIds || [],
             expand_board_related: config.expandBoardRelated !== false,
             max_papers: config.maxPapers || 8,
@@ -1401,6 +1545,7 @@ function mountWhiteboardPage(root, initialHost) {
             include_relations: config.includeRelations !== false,
             include_matrix: config.includeMatrix !== false,
             include_synthesis: config.includeSynthesis !== false,
+            include_external_recommendations: Boolean(config.includeExternalRecommendations),
             language: locale,
           },
           {
@@ -1450,6 +1595,17 @@ function mountWhiteboardPage(root, initialHost) {
         handleMutate({ recordHistory: true })
         if (wasAborted) {
           toast(t('whiteboard:autoBuild.stoppedToast'), 'info')
+        } else if ((summary.externalPapers || 0) > 0) {
+          toast(
+            t('whiteboard:autoBuild.completedToastWithExt', {
+              zones: summary.zones,
+              papers: summary.papers,
+              external: summary.externalPapers,
+              notes: summary.notes,
+              connectors: summary.connectors,
+            }),
+            'success',
+          )
         } else {
           toast(
             t('whiteboard:autoBuild.completedToast', {
@@ -1578,7 +1734,10 @@ function mountWhiteboardPage(root, initialHost) {
     renderPresentationHud()
   }
 
-  presentBtn.addEventListener('click', () => startPresentation())
+  presentBtn.addEventListener('click', () => {
+    closeKebabMenu()
+    startPresentation()
+  })
 
   // ── Right-Click Context Menu ─────────────────────────────────────────────
 
@@ -1604,6 +1763,9 @@ function mountWhiteboardPage(root, initialHost) {
         addItem('quicklook', 'eye', t('whiteboard:quicklook.open'), 'O')
         if (item.type === 'page' || item.type === 'stack') {
           addItem('crop', 'crop', t('whiteboard:tools.crop'), 'S')
+          if (item.docId) {
+            addItem('item-ai-expand', 'sparkles', t('whiteboard:group.findRelatedAi'))
+          }
         }
         addSep()
       }
@@ -1621,6 +1783,8 @@ function mountWhiteboardPage(root, initialHost) {
     } else if (kind === 'group') {
       const grp = boardState.groups[id]
       if (!grp) return
+      addItem('group-ai-expand', 'sparkles', t('whiteboard:group.findRelatedAi'))
+      addSep()
       addItem('group-filter', 'filter', t('whiteboard:group.filterPages'))
       addItem('group-collapse', grp.collapsed ? 'maximize2' : 'minimize2', grp.collapsed ? t('whiteboard:group.expandCover') : t('whiteboard:group.collapseCover'))
       addItem('group-open', 'externalLink', t('whiteboard:group.openViewer'))
@@ -1690,6 +1854,16 @@ function mountWhiteboardPage(root, initialHost) {
         } else if (act === 'crop') {
           setTool('crop')
           toast(t('whiteboard:snippet.dragHint'), 'info')
+        } else if (act === 'item-ai-expand') {
+          const it = boardState.items[id]
+          if (it?.docId) {
+            openAutoBuildFlow({ scope: 'seed', seedDocId: it.docId, targetMode: 'append' })
+          }
+        } else if (act === 'group-ai-expand') {
+          const grp = boardState.groups[id]
+          if (grp?.docId) {
+            openAutoBuildFlow({ scope: 'seed', seedDocId: grp.docId, targetMode: 'append' })
+          }
         } else if (act === 'group-filter') {
           const grp = boardState.groups[id]
           if (grp) {
@@ -1904,6 +2078,7 @@ function mountWhiteboardPage(root, initialHost) {
         <button type="button" class="wb-sel-btn" data-front-sel="1" title="${escapeHtml(t('whiteboard:ctx.bringFront'))}">${icon('bringToFront', 13)}</button>
         <button type="button" class="wb-sel-btn" data-back-sel="1" title="${escapeHtml(t('whiteboard:ctx.sendBack'))}">${icon('sendToBack', 13)}</button>
         <div class="wb-subbar-divider"></div>
+        ${(item.type === 'page' || item.type === 'stack') && item.docId ? `<button type="button" class="wb-sel-btn wb-sel-accent" data-ai-expand="1">${icon('gitBranch', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.expandFromPaper'))}</span></button>` : ''}
         <button type="button" class="wb-sel-btn" data-ai-synth="1">${icon('sparkles', 13)}<span>${escapeHtml(t('whiteboard:ai.synthesize'))}</span></button>
         <div class="wb-subbar-divider"></div>
         <button type="button" class="wb-sel-btn danger" data-idelete="1" title="${escapeHtml(t('whiteboard:common.delete'))}" aria-label="${escapeHtml(t('whiteboard:common.delete'))}">${icon('trash2', 13)}</button>
@@ -1938,6 +2113,9 @@ function mountWhiteboardPage(root, initialHost) {
       selectionBar.querySelector('[data-lock-sel]')?.addEventListener('click', () => toggleLockSelected())
       selectionBar.querySelector('[data-front-sel]')?.addEventListener('click', () => reorderSelected('front'))
       selectionBar.querySelector('[data-back-sel]')?.addEventListener('click', () => reorderSelected('back'))
+      selectionBar.querySelector('[data-ai-expand]')?.addEventListener('click', () => {
+        if (item.docId) openAutoBuildFlow({ scope: 'seed', seedDocId: item.docId, targetMode: 'append' })
+      })
       selectionBar.querySelector('[data-ai-synth]')?.addEventListener('click', () => openAiSynthesizeModal(selectedItems))
       selectionBar.querySelector('[data-idelete]')?.addEventListener('click', () => deleteSelected())
       selectionBar.classList.remove('hidden')
@@ -2252,9 +2430,11 @@ function mountWhiteboardPage(root, initialHost) {
     const visible = suggestedLinks.filter(link => !dismissedLinkIds.has(link.id))
     suggestLinksCountEl.textContent = String(visible.length)
     suggestLinksCountEl.classList.toggle('hidden', visible.length === 0)
+    kebabDot?.classList.toggle('hidden', visible.length === 0)
   }
 
   suggestLinksBtn.addEventListener('click', async () => {
+    closeKebabMenu()
     const docIds = [...getPlacedDocIds(boardState)]
     if (docIds.length < 2) {
       toast(t('whiteboard:graphLinks.needTwoPapers'), 'info')
@@ -2422,6 +2602,13 @@ function mountWhiteboardPage(root, initialHost) {
   }
 
   searchInput.addEventListener('input', renderSearchResults)
+  searchInput.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (!searchInput.value.trim() && !searchWrap.contains(document.activeElement)) {
+        setSearchExpanded(false)
+      }
+    }, 120)
+  })
   searchInput.addEventListener('keydown', e => {
     if (e.key === 'Enter') {
       const first = searchResultsEl.querySelector('.wb-search-result-row')
@@ -2429,6 +2616,7 @@ function mountWhiteboardPage(root, initialHost) {
     } else if (e.key === 'Escape') {
       searchInput.value = ''
       searchResultsEl.classList.add('hidden')
+      setSearchExpanded(false)
       searchInput.blur()
     }
   })
@@ -2439,17 +2627,14 @@ function mountWhiteboardPage(root, initialHost) {
     const order = ['dots', 'grid', 'none']
     const idx = order.indexOf(boardState.gridStyle || 'dots')
     boardState.gridStyle = order[(idx + 1) % order.length]
+    syncGridStyleLabel()
     canvas.applyViewportTransform()
     handleMutate({ recordHistory: false })
   })
 
-  exportBtn.addEventListener('click', event => {
-    event.stopPropagation()
-    exportMenu.classList.toggle('hidden')
-  })
   exportMenu.querySelectorAll('[data-export]').forEach(btn => {
     btn.addEventListener('click', async () => {
-      exportMenu.classList.add('hidden')
+      closeKebabMenu()
       const kind = btn.dataset.export
       if (kind === 'markdown') {
         downloadBoardMarkdown(boardTitle, boardState)
@@ -2471,11 +2656,14 @@ function mountWhiteboardPage(root, initialHost) {
   })
 
   const onDocClick = event => {
-    if (!exportMenu.contains(event.target) && event.target !== exportBtn && !exportBtn.contains(event.target)) {
-      exportMenu.classList.add('hidden')
+    if (!kebabWrap.contains(event.target)) {
+      closeKebabMenu()
     }
-    if (!searchResultsEl.contains(event.target) && event.target !== searchInput) {
+    if (!searchWrap.contains(event.target)) {
       searchResultsEl.classList.add('hidden')
+      if (!searchInput.value.trim()) {
+        setSearchExpanded(false)
+      }
     }
     if (!contextMenuEl.contains(event.target)) {
       closeContextMenu()
@@ -2514,6 +2702,7 @@ function mountWhiteboardPage(root, initialHost) {
     canvas.clearSelection()
     canvas.renderAll()
     renderOutlinePanel()
+    syncGridStyleLabel()
     setSaveStatus('saved')
     try { localStorage.setItem('easypaper_last_whiteboard_id', activeBoardId) } catch {}
   }
@@ -2529,6 +2718,7 @@ function mountWhiteboardPage(root, initialHost) {
   })
 
   root.querySelector('#wb-board-new-btn').addEventListener('click', async () => {
+    closeKebabMenu()
     try {
       if (dirty) await flushSave()
       const created = await createWhiteboardAPI({
@@ -2562,6 +2752,7 @@ function mountWhiteboardPage(root, initialHost) {
     }
   }
   renameBtn.addEventListener('click', () => {
+    closeKebabMenu()
     boardTitleInput.value = boardTitle
     boardSelect.classList.add('hidden')
     boardTitleInput.classList.remove('hidden')
@@ -2575,6 +2766,7 @@ function mountWhiteboardPage(root, initialHost) {
   })
 
   root.querySelector('#wb-board-dup-btn').addEventListener('click', async () => {
+    closeKebabMenu()
     if (!activeBoardId) return
     try {
       if (dirty) await flushSave()
@@ -2594,6 +2786,7 @@ function mountWhiteboardPage(root, initialHost) {
   })
 
   root.querySelector('#wb-board-del-btn').addEventListener('click', async () => {
+    closeKebabMenu()
     if (!activeBoardId) return
     if (!window.confirm(t('whiteboard:board.confirmDelete', { title: boardTitle }))) return
     try {
@@ -2695,8 +2888,8 @@ function mountWhiteboardPage(root, initialHost) {
     if (mod && (event.code === 'KeyF' || event.key.toLowerCase() === 'f')) {
       event.preventDefault()
       event.stopPropagation()
-      searchInput.focus()
-      searchInput.select()
+      closeKebabMenu()
+      setSearchExpanded(true, { focus: true })
       return
     }
     if (isEditableTarget(event.target)) {
@@ -2712,7 +2905,15 @@ function mountWhiteboardPage(root, initialHost) {
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
-      if (!contextMenuEl.classList.contains('hidden')) {
+      if (!kebabMenu.classList.contains('hidden')) {
+        const openPicker = kebabMenu.querySelector('.provider-picker.open')
+        if (openPicker) {
+          openPicker.classList.remove('open')
+        } else {
+          closeKebabMenu()
+          kebabBtn.focus()
+        }
+      } else if (!contextMenuEl.classList.contains('hidden')) {
         closeContextMenu()
       } else if (currentTool !== 'select') {
         setTool('select')

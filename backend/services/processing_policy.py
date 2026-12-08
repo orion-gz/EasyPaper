@@ -13,6 +13,8 @@ _TRANSFER_ITEMS = {
     "translate": ["document_text", "page_image"],
     "easy_english": ["document_text"],
     "chat": ["document_text", "chat_history", "page_image"],
+    "graph_chat": ["document_text", "chat_history", "notes"],
+    "whiteboard": ["document_text", "notes"],
     "insight": ["document_text"],
     "primer": ["document_text", "document_metadata", "page_image"],
     "recommendation": ["document_metadata", "notes", "chat_history"],
@@ -55,13 +57,17 @@ def provider_is_local(provider: str, ollama_host: str | None = None) -> bool:
 
 def provider_for_operation(operation: str) -> str:
     from config import (
-        get_analysis_provider, get_chat_provider, get_library_provider,
-        get_trans_provider,
+        get_analysis_provider, get_chat_provider, get_graph_provider,
+        get_library_provider, get_trans_provider, get_whiteboard_provider,
     )
     if operation in {"translate", "easy_english"}:
         return get_trans_provider()
     if operation == "chat":
         return get_chat_provider()
+    if operation == "graph_chat":
+        return get_graph_provider()
+    if operation == "whiteboard":
+        return get_whiteboard_provider()
     if operation in {"insight", "primer", "paper2code"}:
         return get_analysis_provider()
     if operation == "recommendation":

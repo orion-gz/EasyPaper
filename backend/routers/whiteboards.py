@@ -71,8 +71,10 @@ class WhiteboardSynthesizeRequest(BaseModel):
 class WhiteboardAutoBuildCandidatesRequest(BaseModel):
     folder_id: Optional[str] = Field(default=None, max_length=128)
     existing_doc_ids: List[str] = Field(default_factory=list, max_length=100)
+    seed_doc_id: Optional[str] = Field(default=None, max_length=128)
     max_papers: int = Field(default=DEFAULT_AUTO_BUILD_PAPERS, ge=1, le=MAX_AUTO_BUILD_PAPERS)
     language: str = Field(default="ko", max_length=16)
+    relation_mode: str = Field(default="all", max_length=24)
 
 
 class WhiteboardAutoBuildRequest(BaseModel):
@@ -80,6 +82,7 @@ class WhiteboardAutoBuildRequest(BaseModel):
     scope: str = Field(default="auto", max_length=24)
     doc_ids: List[str] = Field(default_factory=list, max_length=MAX_AUTO_BUILD_PAPERS)
     folder_id: Optional[str] = Field(default=None, max_length=128)
+    seed_doc_id: Optional[str] = Field(default=None, max_length=128)
     existing_doc_ids: List[str] = Field(default_factory=list, max_length=100)
     expand_board_related: bool = True
     max_papers: int = Field(default=DEFAULT_AUTO_BUILD_PAPERS, ge=1, le=MAX_AUTO_BUILD_PAPERS)
@@ -87,7 +90,9 @@ class WhiteboardAutoBuildRequest(BaseModel):
     include_relations: bool = True
     include_matrix: bool = True
     include_synthesis: bool = True
+    include_external_recommendations: bool = False
     language: str = Field(default="ko", max_length=16)
+    relation_mode: str = Field(default="all", max_length=24)
 
 
 @router.get("/whiteboards")
@@ -164,8 +169,10 @@ async def api_whiteboard_ai_auto_build_candidates(
         current_user,
         folder_id=body.folder_id,
         existing_doc_ids=body.existing_doc_ids,
+        seed_doc_id=body.seed_doc_id,
         max_papers=body.max_papers,
         language=body.language,
+        relation_mode=body.relation_mode,
     )
 
 
@@ -181,6 +188,7 @@ async def api_whiteboard_ai_auto_build(
         scope=body.scope,
         doc_ids=body.doc_ids,
         folder_id=body.folder_id,
+        seed_doc_id=body.seed_doc_id,
         existing_doc_ids=body.existing_doc_ids,
         expand_board_related=body.expand_board_related,
         max_papers=body.max_papers,
@@ -188,7 +196,9 @@ async def api_whiteboard_ai_auto_build(
         include_relations=body.include_relations,
         include_matrix=body.include_matrix,
         include_synthesis=body.include_synthesis,
+        include_external_recommendations=body.include_external_recommendations,
         language=body.language,
+        relation_mode=body.relation_mode,
     )
     # Prime generator so validation / ownership / rate-limit errors return proper HTTP status before streaming
     try:
