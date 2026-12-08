@@ -189,7 +189,7 @@ function mountWhiteboardPage(root, initialHost) {
         <div class="wb-topbar-right">
           <div class="wb-board-search-wrap" id="wb-board-search-wrap">
             <button type="button" class="wb-icon-btn wb-board-search-toggle" id="wb-board-search-toggle" title="${escapeHtml(t('whiteboard:search.open'))}" aria-label="${escapeHtml(t('whiteboard:search.open'))}" aria-expanded="false">
-              ${icon('search', 15)}
+              ${icon('search', 16)}
             </button>
             <div class="wb-board-search-field">
               <span class="wb-board-search-icon" aria-hidden="true">${icon('search', 14)}</span>
@@ -198,7 +198,7 @@ function mountWhiteboardPage(root, initialHost) {
             <div id="wb-board-search-results" class="wb-board-search-results hidden"></div>
           </div>
 
-          <button type="button" class="wb-action-pill wb-action-pill-ai" id="wb-ai-build-btn" title="${escapeHtml(t('whiteboard:autoBuild.topbarTitle'))}">
+          <button type="button" class="wb-action-pill wb-action-pill-ai ai-action-btn" id="wb-ai-build-btn" title="${escapeHtml(t('whiteboard:autoBuild.topbarTitle'))}">
             ${icon('sparkles', 14)}
             <span>${escapeHtml(t('whiteboard:autoBuild.topbarBtn'))}</span>
           </button>
@@ -235,7 +235,7 @@ function mountWhiteboardPage(root, initialHost) {
                   <span class="wb-badge-count hidden" id="wb-suggest-links-count">0</span>
                 </button>
                 <button type="button" class="wb-kebab-item" id="wb-present-btn" title="${escapeHtml(t('whiteboard:present.startTitle'))}">
-                  ${icon('play', 14)}
+                  ${icon('play', 15)}
                   <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:present.startTitle'))}</span>
                 </button>
                 <button type="button" class="wb-kebab-item" id="wb-grid-toggle-btn" title="${escapeHtml(t('whiteboard:grid.toggle'))}">
@@ -256,13 +256,13 @@ function mountWhiteboardPage(root, initialHost) {
                     <span class="wb-kebab-chevron" aria-hidden="true">${icon('chevronDown', 13)}</span>
                   </summary>
                   <div class="wb-kebab-sublist" id="wb-export-menu" role="menu">
-                    <button type="button" class="wb-kebab-item wb-kebab-subitem" data-export="png" role="menuitem">${icon('image', 14)}<span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:export.png'))}</span></button>
-                    <button type="button" class="wb-kebab-item wb-kebab-subitem" data-export="markdown" role="menuitem">${icon('fileText', 14)}<span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:export.markdown'))}</span></button>
-                    <button type="button" class="wb-kebab-item wb-kebab-subitem" data-export="json" role="menuitem">${icon('fileCode', 14)}<span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:export.json'))}</span></button>
+                    <button type="button" class="wb-kebab-item wb-kebab-subitem" data-export="png" role="menuitem">${icon('image', 15)}<span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:export.png'))}</span></button>
+                    <button type="button" class="wb-kebab-item wb-kebab-subitem" data-export="markdown" role="menuitem">${icon('fileText', 15)}<span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:export.markdown'))}</span></button>
+                    <button type="button" class="wb-kebab-item wb-kebab-subitem" data-export="json" role="menuitem">${icon('fileCode', 15)}<span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:export.json'))}</span></button>
                   </div>
                 </details>
                 <button type="button" class="wb-kebab-item wb-kebab-item--danger" id="wb-board-del-btn">
-                  ${icon('trash2', 14)}
+                  ${icon('trash2', 15)}
                   <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:board.delete'))}</span>
                 </button>
               </div>
@@ -1406,7 +1406,7 @@ function mountWhiteboardPage(root, initialHost) {
         )}</span>`
       : ''
     aiBuildHudEl.innerHTML = `
-      <span class="wb-ai-hud-spinner" aria-hidden="true">${icon('sparkles', 14)}</span>
+      <span class="wb-ai-hud-spinner" aria-hidden="true"><span class="spinner"></span></span>
       <div class="wb-ai-hud-text">
         <strong>${escapeHtml(statusText)}</strong>
         ${countsHtml}
@@ -1747,7 +1747,7 @@ function mountWhiteboardPage(root, initialHost) {
     const rows = []
 
     const addItem = (action, iconName, label, kbd = '', danger = false) => {
-      rows.push(`<button type="button" class="wb-ctx-item${danger ? ' danger' : ''}" data-ctx-action="${action}" role="menuitem">${icon(iconName, 13)}<span class="wb-ctx-label">${escapeHtml(label)}</span>${kbd ? `<kbd class="wb-ctx-kbd">${escapeHtml(kbd)}</kbd>` : ''}</button>`)
+      rows.push(`<button type="button" class="wb-ctx-item${danger ? ' danger' : ''}" data-ctx-action="${action}" role="menuitem">${icon(iconName, 15)}<span class="wb-ctx-label">${escapeHtml(label)}</span>${kbd ? `<kbd class="wb-ctx-kbd">${escapeHtml(kbd)}</kbd>` : ''}</button>`)
     }
     const addSep = () => rows.push('<div class="wb-ctx-sep"></div>')
 
@@ -1961,7 +1961,7 @@ function mountWhiteboardPage(root, initialHost) {
             <button type="button" class="wb-sel-btn danger" data-cdelete="1">${icon('trash2', 13)}</button>
           </div>
           <div class="wb-sel-conn-desc-row">
-            <span class="wb-sel-conn-desc-label">${icon('sparkles', 12)}<span>${escapeHtml(t('whiteboard:connector.descriptionLabel'))}</span></span>
+            <span class="wb-sel-conn-desc-label">${icon('gitBranch', 12)}<span>${escapeHtml(t('whiteboard:connector.descriptionLabel'))}</span></span>
             <input type="text" class="wb-sel-conn-desc-input" id="wb-conn-desc-input" value="${escapeHtml(descText)}" maxlength="600" placeholder="${escapeHtml(t('whiteboard:connector.descriptionPlaceholder'))}" aria-label="${escapeHtml(t('whiteboard:connector.descriptionLabel'))}" />
           </div>
         </div>
@@ -2074,8 +2074,8 @@ function mountWhiteboardPage(root, initialHost) {
         <button type="button" class="wb-sel-btn" data-front-sel="1" title="${escapeHtml(t('whiteboard:ctx.bringFront'))}">${icon('bringToFront', 13)}</button>
         <button type="button" class="wb-sel-btn" data-back-sel="1" title="${escapeHtml(t('whiteboard:ctx.sendBack'))}">${icon('sendToBack', 13)}</button>
         <div class="wb-subbar-divider"></div>
-        ${(item.type === 'page' || item.type === 'stack') && item.docId ? `<button type="button" class="wb-sel-btn wb-sel-accent" data-ai-expand="1">${icon('gitBranch', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.expandFromPaper'))}</span></button>` : ''}
-        <button type="button" class="wb-sel-btn" data-ai-synth="1">${icon('sparkles', 13)}<span>${escapeHtml(t('whiteboard:ai.synthesize'))}</span></button>
+        ${(item.type === 'page' || item.type === 'stack') && item.docId ? `<button type="button" class="wb-sel-btn wb-sel-accent ai-action-btn is-sm" data-ai-expand="1">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.expandFromPaper'))}</span></button>` : ''}
+        <button type="button" class="wb-sel-btn ai-action-btn is-sm" data-ai-synth="1">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:ai.synthesize'))}</span></button>
         <div class="wb-subbar-divider"></div>
         <button type="button" class="wb-sel-btn danger" data-idelete="1" title="${escapeHtml(t('whiteboard:common.delete'))}" aria-label="${escapeHtml(t('whiteboard:common.delete'))}">${icon('trash2', 13)}</button>
       `
@@ -2133,8 +2133,8 @@ function mountWhiteboardPage(root, initialHost) {
       <button type="button" class="wb-sel-btn${allLocked ? ' active' : ''}" data-lock-sel="1" title="${escapeHtml(allLocked ? t('whiteboard:ctx.unlock') : t('whiteboard:ctx.lock'))}">${icon(allLocked ? 'unlock' : 'lock', 13)}</button>
       <button type="button" class="wb-sel-btn" data-wrap-frame="1">${icon('frame', 13)}<span>${escapeHtml(t('whiteboard:selection.wrapFrame'))}</span></button>
       <div class="wb-subbar-divider"></div>
-      ${canCompare ? `<button type="button" class="wb-sel-btn wb-sel-accent" data-ai-compare="1">${icon('compare', 13)}<span>${escapeHtml(t('whiteboard:ai.comparePapers', { count: uniqueDocIds.length }))}</span></button>` : ''}
-      <button type="button" class="wb-sel-btn wb-sel-accent" data-ai-synth="1">${icon('sparkles', 13)}<span>${escapeHtml(t('whiteboard:ai.synthesize'))}</span></button>
+      ${canCompare ? `<button type="button" class="wb-sel-btn wb-sel-accent ai-action-btn is-sm" data-ai-compare="1">${icon('compare', 14)}<span>${escapeHtml(t('whiteboard:ai.comparePapers', { count: uniqueDocIds.length }))}</span></button>` : ''}
+      <button type="button" class="wb-sel-btn wb-sel-accent ai-action-btn is-sm" data-ai-synth="1">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:ai.synthesize'))}</span></button>
       <div class="wb-subbar-divider"></div>
       <button type="button" class="wb-sel-btn danger" data-idelete="1">${icon('trash2', 13)}</button>
     `
@@ -2212,7 +2212,7 @@ function mountWhiteboardPage(root, initialHost) {
       <div class="wb-picker-modal">
         <div class="wb-picker-header">
           <h3>${escapeHtml(t('whiteboard:picker.figuresTitle', { title: group.title }))}</h3>
-          <button type="button" class="wb-icon-btn wb-picker-close">${icon('x', 16)}</button>
+          <button type="button" class="wb-icon-btn wb-picker-close">${icon('x', 14)}</button>
         </div>
         <div class="wb-picker-grid">
           ${images.map((img, idx) => {
@@ -2333,7 +2333,7 @@ function mountWhiteboardPage(root, initialHost) {
       <div class="wb-picker-modal">
         <div class="wb-picker-header">
           <h3>${escapeHtml(t('whiteboard:picker.memosTitle', { title: group.title }))}</h3>
-          <button type="button" class="wb-icon-btn wb-picker-close">${icon('x', 16)}</button>
+          <button type="button" class="wb-icon-btn wb-picker-close">${icon('x', 14)}</button>
         </div>
         <div class="wb-picker-list">
           ${entries.map((entry, idx) => `
@@ -2488,7 +2488,7 @@ function mountWhiteboardPage(root, initialHost) {
       <div class="wb-synth-modal">
         <div class="wb-picker-header">
           <h3>${icon('sparkles', 16)} ${escapeHtml(t('whiteboard:ai.synthModalTitle'))}</h3>
-          <button type="button" class="wb-icon-btn wb-picker-close">${icon('x', 16)}</button>
+          <button type="button" class="wb-icon-btn wb-picker-close">${icon('x', 14)}</button>
         </div>
         <div class="wb-synth-body">
           <p class="wb-synth-context-summary">
@@ -2498,7 +2498,7 @@ function mountWhiteboardPage(root, initialHost) {
         </div>
         <div class="wb-picker-footer">
           <button type="button" class="wb-btn-outline wb-picker-cancel">${escapeHtml(t('whiteboard:common.cancel'))}</button>
-          <button type="button" class="wb-btn-primary wb-synth-run-btn">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:ai.generateNote'))}</span></button>
+          <button type="button" class="wb-btn-primary wb-synth-run-btn ai-action-btn">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:ai.generateNote'))}</span></button>
         </div>
       </div>
     `
@@ -2821,7 +2821,11 @@ function mountWhiteboardPage(root, initialHost) {
   root.querySelector('#wb-board-del-btn').addEventListener('click', async () => {
     closeKebabMenu()
     if (!activeBoardId) return
-    if (!window.confirm(t('whiteboard:board.confirmDelete', { title: boardTitle }))) return
+    const confirmMsg = t('whiteboard:board.confirmDelete', { title: boardTitle })
+    const ok = typeof host.showCustomConfirm === 'function'
+      ? await host.showCustomConfirm(confirmMsg, { title: t('whiteboard:board.delete'), confirmText: t('whiteboard:common.delete'), cancelText: t('whiteboard:common.cancel'), danger: true })
+      : globalThis.confirm?.(confirmMsg) ?? true
+    if (!ok) return
     try {
       const targetId = activeBoardId
       await deleteWhiteboardAPI(targetId)

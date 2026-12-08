@@ -1,7 +1,7 @@
 /* Shared visual treatment for exceptional and empty page states. */
-:is(.workspace-load-error, .dash-error, .document-home-status:where(.is-error),
+:is(.workspace-load-error, .dash-error,
     .aic-state-error, .notes-empty, .notes-detail-empty, .rh-empty,
-    .document-home-empty, .rg-detail-empty-state) {
+    .rg-detail-empty-state) {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -32,12 +32,12 @@
   line-height: 1.7;
 }
 .status-state-icon,
-:is(.dash-error, .aic-state-error, .document-home-status.is-error) > svg {
+:is(.dash-error, .aic-state-error) > svg {
   box-sizing: content-box;
   flex-shrink: 0;
   display: inline-flex;
   padding: 14px;
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--warning) 10%, transparent);
   color: var(--warning);
 }
@@ -46,8 +46,8 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 40px;
-  padding: 9px 16px;
+  min-height: var(--control-h-lg);
+  padding: 0 16px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--bg-elevated);
@@ -73,7 +73,7 @@
 }
 
 /* Embedded states stay quiet: the surrounding panel already provides a card. */
-:is(.notes-empty, .notes-detail-empty, .rh-empty, .document-home-empty,
+:is(.notes-empty, .notes-detail-empty, .rh-empty,
     .rg-detail-empty-state) {
   border: 0;
   background: transparent;
@@ -88,14 +88,13 @@
 :is(.notes-empty, .lib-empty)[role="alert"] > svg,
 .lib-empty:has([style*="var(--error)"]) > svg,
 .rh-empty[role="alert"] > svg { color: var(--warning); }
-:is(.dash-error, .aic-state-error, .document-home-status.is-error) > p,
-.document-home-status.is-error > strong { color: var(--text-primary); }
+:is(.dash-error, .aic-state-error) > p { color: var(--text-primary); }
 :is(.rg-detail-error, .lib-detail-summary-error, .rg-recommend-error, .dash-error-note) > svg {
   vertical-align: -3px;
-  margin-right: 5px;
+  margin-right: 6px;
   color: var(--warning);
 }
-:is(.dash-loading, .document-home-status:not(.is-error), .notes-summary-loading) {
+:is(.dash-loading, .notes-summary-loading) {
   color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.7;
@@ -103,11 +102,10 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .notes-summary-loading svg,
-  .document-home-status > svg,
   .dash-loading svg { animation: none; }
 }
 @media (max-width: 480px) {
-  .workspace-load-error { padding: 24px 18px; }
+  .workspace-load-error { padding: 24px 20px; }
 }
 .lib-empty[role="alert"] > svg { color: var(--warning); }
 .lib-empty[role="alert"] > p { color: var(--text-secondary); }
@@ -118,7 +116,7 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 18px 12px;
+  padding: 20px 12px;
   color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.65;

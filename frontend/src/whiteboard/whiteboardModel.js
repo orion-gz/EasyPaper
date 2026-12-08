@@ -1691,7 +1691,7 @@ export function createBoardTemplateInState(state, templateKey, originX = 0, orig
       ['Transformer', 'NeurIPS 2017', 'Baseline'],
     )
     addSticky(
-      copy.exampleTip1 || '💡 Tip 1 (PDF & Snippet): Drag a real PDF from the left drawer into this zone. Press S to crop key equations/figures as independent snippet cards, or O for side-by-side PDF + translation Quick Look.',
+      copy.exampleTip1 || 'Tip 1 (PDF & Snippet): Drag a real PDF from the left drawer into this zone. Press S to crop key equations/figures as independent snippet cards, or O for side-by-side PDF + translation Quick Look.',
       ox - 890,
       oy - 55,
       410,
@@ -1720,7 +1720,7 @@ export function createBoardTemplateInState(state, templateKey, originX = 0, orig
       ['SSM', 'Linear-Time', '2023'],
     )
     addSticky(
-      copy.exampleTip2 || '💡 Tip 2 (Connectors & Zones): Press C (or drag edge ports) to link papers with Extends / Compares / Contradicts labels. Drag a zone header to move all cards inside together, or click the × button / Delete to remove a zone.',
+      copy.exampleTip2 || 'Tip 2 (Connectors & Zones): Press C (or drag edge ports) to link papers with Extends / Compares / Contradicts labels. Drag a zone header to move all cards inside together, or click the × button / Delete to remove a zone.',
       ox - 370,
       oy - 55,
       780,
@@ -1739,7 +1739,7 @@ export function createBoardTemplateInState(state, templateKey, originX = 0, orig
       ['Synthesis', 'Next-Step'],
     )
     addSticky(
-      copy.exampleTip3 || '💡 Tip 3 (AI & Present): Marquee-select multiple papers & notes → click "AI Synthesis Note" on the top bar to draft a literature summary. Click ▶ (Presentation Mode) to tour zones slide-by-slide with a laser pointer.',
+      copy.exampleTip3 || 'Tip 3 (AI & Present): Marquee-select multiple papers & notes, then click "AI Synthesis Note" on the top bar to draft a literature summary. Click ▶ (Presentation Mode) to tour zones slide-by-slide with a laser pointer.',
       ox + 520,
       oy - 55,
       400,

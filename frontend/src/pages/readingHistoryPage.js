@@ -31,12 +31,11 @@ function renderReadingAnalyticsSummaryCard(analyticsSummary) {
   return `
     <div class="rh-card">
       <div class="rh-card-head">
-        <span class="rh-card-title">${icon('activity', 15)} Reading Analytics Summary</span>
-        <span class="reading-depth-badge depth-reading">Score Engine Active</span>
+        <span class="rh-card-title">${icon('activity', 15)} ${t('dashboard:analyticsTitle')}</span>
       </div>
       <div class="dash-analytics-grid">
         <div class="dash-analytics-metric">
-          <span class="dash-analytics-metric-label">평균 Reading Score</span>
+          <span class="dash-analytics-metric-label">${t('dashboard:analyticsAvgScore')}</span>
           <div class="dash-analytics-metric-value">${avgScore.toFixed(1)} <span style="font-size: 14px; font-weight: normal; color: var(--text-tertiary);">/ 100</span></div>
           <div class="reading-score-bar-bg">
             <div class="reading-score-bar-fill" style="width: ${Math.min(100, avgScore)}%;"></div>
@@ -44,21 +43,21 @@ function renderReadingAnalyticsSummaryCard(analyticsSummary) {
         </div>
 
         <div class="dash-analytics-metric">
-          <span class="dash-analytics-metric-label">평균 Reading Confidence</span>
+          <span class="dash-analytics-metric-label">${t('dashboard:analyticsAvgConfidence')}</span>
           <div class="dash-analytics-metric-value">${avgConfidence.toFixed(1)}%</div>
           <span class="dash-analytics-metric-sub">페이지 정독 확률 기반</span>
         </div>
 
         <div class="dash-analytics-metric">
-          <span class="dash-analytics-metric-label">Verified Pages (검증 페이지)</span>
+          <span class="dash-analytics-metric-label">${t('dashboard:analyticsVerifiedPages')}</span>
           <div class="dash-analytics-metric-value">${verifiedPages.toLocaleString()} <span style="font-size: 13px; font-weight: normal;">p</span></div>
           <span class="dash-analytics-metric-sub">실제 읽기 패턴 인정 페이지</span>
         </div>
 
         <div class="dash-analytics-metric">
-          <span class="dash-analytics-metric-label">개인 EMA 정독 페이스</span>
+          <span class="dash-analytics-metric-label">${t('dashboard:analyticsPace')}</span>
           <div class="dash-analytics-metric-value">~${emaMinPerPage} <span style="font-size: 13px; font-weight: normal;">분/p</span></div>
-          <span class="dash-analytics-metric-sub">EMA 지수이동평균 학습</span>
+          <span class="dash-analytics-metric-sub">${t('dashboard:analyticsPaceSub')}</span>
         </div>
       </div>
     </div>
@@ -72,9 +71,6 @@ function escapeHtml(str) {
 
 const TYPE_LABEL = { uploaded: '업로드', read: '읽음', browsed: '열람', question: '질문', note: '메모' }
 const TYPE_ICON = { uploaded: 'archive', read: 'bookOpen', browsed: 'activity', question: 'messageCircle', note: 'edit3' }
-// 활동 구성 막대(part-to-whole)의 분류 색 - dataviz 팔레트 슬롯을
-// 고정 순서(blue→orange→aqua→yellow)로만 사용해 색맹 인접성 검증을 그대로 유지한다.
-const TYPE_COLOR_VAR = { read: '--rh-c1', browsed: '--rh-c5', question: '--rh-c2', note: '--rh-c3', uploaded: '--rh-c4' }
 const TYPE_ORDER = ['read', 'browsed', 'question', 'note', 'uploaded']
 
 // 읽기 시간 하트비트의 카테고리 3종(PDF 상호작용/채팅 상호작용/논문 비교) - 대시보드
@@ -377,7 +373,7 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
   const isCurrent = () => generation === renderGeneration && el.classList.contains('active')
 
   hideRhTooltip() // 다른 페이지로 이동한 뒤에도 뜬 채로 남아있지 않도록
-  el.innerHTML = `<div class="rh-page"><div class="rh-empty" role="status">${icon('refreshCw', 24, 'aria-hidden="true"')}읽기 기록을 불러오는 중...</div></div>`
+  el.innerHTML = `<div class="rh-page"><div class="rh-empty" role="status">${icon('refreshCw', 20, 'aria-hidden="true"')}읽기 기록을 불러오는 중…</div></div>`
 
   let events = []
   let dashboard = null
@@ -489,37 +485,37 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
     if (period === '7') {
       return [
         {
-          icon: 'bookOpen', color: 'var(--rh-c4)', label: modeCopy("등록 논문", "등록 문서"),
+          icon: 'bookOpen', label: modeCopy("논문", "문서"),
           value: (curr7.uploadedPapers || 0).toLocaleString(),
           sub: deltaHtml(curr7.uploadedPapers, prev7.uploadedPapers, '', t('dashboard:comparedPrevious7Days')),
         },
         {
-          icon: 'checkCircle', color: 'var(--rh-c2)', label: modeCopy("읽은 논문", "읽은 문서"),
+          icon: 'checkCircle', label: modeCopy("읽은 논문", "읽은 문서"),
           value: (curr7.papersRead || 0).toLocaleString(),
           sub: deltaHtml(curr7.papersRead, prev7.papersRead, '', '이전 7일 대비'),
         },
         {
-          icon: 'calendar', color: 'var(--rh-c1)', label: '활동일',
+          icon: 'calendar', label: '활동일',
           value: `${curr7.activeDays || 0} / 7`,
           sub: `<span class="rh-stat-delta">${t('dashboard:activeDaysRatio', { days: 7, percent: activeDaysPct7 })}</span>`,
         },
         {
-          icon: 'clock', color: 'var(--rh-c3)', label: '읽은 시간',
+          icon: 'clock', label: '읽은 시간',
           value: formatDuration(currReadingSeconds7),
           sub: deltaDurationHtml(currReadingSeconds7, prevReadingSeconds7, '이전 7일 대비'),
         },
         {
-          icon: 'layers', color: 'var(--rh-c6)', label: '읽은 페이지',
+          icon: 'layers', label: '읽은 페이지',
           value: currPagesReadDisplay7.toLocaleString(),
           sub: deltaHtml(currPagesReadDisplay7, prevPagesReadDisplay7, '', '이전 7일 대비'),
         },
         {
-          icon: 'messageCircle', color: 'var(--rh-c5)', label: '질문 수',
+          icon: 'messageCircle', label: '질문',
           value: (curr7.questions || 0).toLocaleString(),
           sub: deltaHtml(curr7.questions, prev7.questions, '', '이전 7일 대비'),
         },
         {
-          icon: 'edit3', color: 'var(--rh-c2)', label: '작성한 메모',
+          icon: 'edit3', label: '메모',
           value: (curr7.notes || 0).toLocaleString(),
           sub: deltaHtml(curr7.notes, prev7.notes, '', '이전 7일 대비'),
         },
@@ -529,37 +525,37 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
     if (period === 'all') {
       return [
         {
-          icon: 'bookOpen', color: 'var(--rh-c4)', label: modeCopy("등록 논문", "등록 문서"),
+          icon: 'bookOpen', label: modeCopy("논문", "문서"),
           value: totalUploadedCount.toLocaleString(),
           sub: `<span class="rh-stat-delta">${modeCopy("전체 등록 논문", "전체 등록 문서")}</span>`,
         },
         {
-          icon: 'checkCircle', color: 'var(--rh-c2)', label: modeCopy("읽은 논문", "읽은 문서"),
+          icon: 'checkCircle', label: modeCopy("읽은 논문", "읽은 문서"),
           value: totalReadCount.toLocaleString(),
           sub: `<span class="rh-stat-delta">${modeCopy("전체 완독/읽기 논문", "전체 완독/읽기 문서")}</span>`,
         },
         {
-          icon: 'calendar', color: 'var(--rh-c1)', label: '활동일',
+          icon: 'calendar', label: '활동일',
           value: t('dashboard:daysCount', { count: allActiveKeys.size }),
           sub: `<span class="rh-stat-delta">${t('dashboard:activeTotalDays', { count: allActiveKeys.size })}</span>`,
         },
         {
-          icon: 'clock', color: 'var(--rh-c3)', label: '읽은 시간',
+          icon: 'clock', label: '읽은 시간',
           value: formatDuration(allReadingSeconds),
           sub: `<span class="rh-stat-delta">전체 누적 시간</span>`,
         },
         {
-          icon: 'layers', color: 'var(--rh-c6)', label: '읽은 페이지',
+          icon: 'layers', label: '읽은 페이지',
           value: totalReadPagesDisplay.toLocaleString(),
           sub: `<span class="rh-stat-delta">전체 누적 페이지</span>`,
         },
         {
-          icon: 'messageCircle', color: 'var(--rh-c5)', label: '질문 수',
+          icon: 'messageCircle', label: '질문',
           value: totalQuestions.toLocaleString(),
           sub: `<span class="rh-stat-delta">전체 누적 질문</span>`,
         },
         {
-          icon: 'edit3', color: 'var(--rh-c2)', label: '작성한 메모',
+          icon: 'edit3', label: '메모',
           value: totalNotes.toLocaleString(),
           sub: `<span class="rh-stat-delta">전체 누적 메모</span>`,
         },
@@ -568,37 +564,37 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
 
     return [
       {
-        icon: 'bookOpen', color: 'var(--rh-c4)', label: modeCopy("등록 논문", "등록 문서"),
+        icon: 'bookOpen', label: modeCopy("논문", "문서"),
         value: (curr.uploadedPapers || 0).toLocaleString(),
         sub: deltaHtml(curr.uploadedPapers, prev.uploadedPapers),
       },
       {
-        icon: 'checkCircle', color: 'var(--rh-c2)', label: modeCopy("읽은 논문", "읽은 문서"),
+        icon: 'checkCircle', label: modeCopy("읽은 논문", "읽은 문서"),
         value: (curr.papersRead || 0).toLocaleString(),
         sub: deltaHtml(curr.papersRead, prev.papersRead),
       },
       {
-        icon: 'calendar', color: 'var(--rh-c1)', label: '활동일',
+        icon: 'calendar', label: '활동일',
         value: `${curr.activeDays || 0} / 30`,
         sub: `<span class="rh-stat-delta">${t('dashboard:activeDaysRatio', { days: 30, percent: activeDaysPct })}</span>`,
       },
       {
-        icon: 'clock', color: 'var(--rh-c3)', label: '읽은 시간',
+        icon: 'clock', label: '읽은 시간',
         value: formatDuration(currReadingSeconds),
         sub: deltaDurationHtml(currReadingSeconds, prevReadingSeconds),
       },
       {
-        icon: 'layers', color: 'var(--rh-c6)', label: '읽은 페이지',
+        icon: 'layers', label: '읽은 페이지',
         value: currPagesReadDisplay.toLocaleString(),
         sub: deltaHtml(currPagesReadDisplay, prevPagesReadDisplay),
       },
       {
-        icon: 'messageCircle', color: 'var(--rh-c5)', label: '질문 수',
+        icon: 'messageCircle', label: '질문',
         value: (curr.questions || 0).toLocaleString(),
         sub: deltaHtml(curr.questions, prev.questions),
       },
       {
-        icon: 'edit3', color: 'var(--rh-c2)', label: '작성한 메모',
+        icon: 'edit3', label: '메모',
         value: (curr.notes || 0).toLocaleString(),
         sub: deltaHtml(curr.notes, prev.notes),
       },
@@ -791,11 +787,11 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
               <span class="rh-card-title">${icon('calendar', 15)} 읽기 활동</span>
               <div class="rh-cal-legend" title="검증 페이지와 실측 시간, 메모, 질문, 업로드를 종합 반영한 활동 포인트">
                 적음
-                <span class="rh-cal-legend-swatch rh-heat-0" style="background:color-mix(in srgb, var(--accent-mid) 6%, var(--bg-elevated))"></span>
-                <span class="rh-cal-legend-swatch rh-heat-1" style="background:color-mix(in srgb, var(--accent-mid) 28%, var(--bg-elevated))"></span>
-                <span class="rh-cal-legend-swatch rh-heat-2" style="background:color-mix(in srgb, var(--accent-mid) 50%, var(--bg-elevated))"></span>
-                <span class="rh-cal-legend-swatch rh-heat-3" style="background:color-mix(in srgb, var(--accent-mid) 72%, var(--bg-elevated))"></span>
-                <span class="rh-cal-legend-swatch rh-heat-4" style="background:var(--accent-mid)"></span>
+                <span class="rh-cal-legend-swatch rh-heat-0"></span>
+                <span class="rh-cal-legend-swatch rh-heat-1"></span>
+                <span class="rh-cal-legend-swatch rh-heat-2"></span>
+                <span class="rh-cal-legend-swatch rh-heat-3"></span>
+                <span class="rh-cal-legend-swatch rh-heat-4"></span>
                 많음 (pt)
               </div>
             </div>

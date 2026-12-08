@@ -105,7 +105,6 @@ export async function renderAiChatsPage(documentMode = 'research') {
     </div>
   `
 
-  const searchInput = container.querySelector('#aic-search-input')
   const tabsEl = container.querySelector('#aic-tabs')
   const bodyEl = container.querySelector('#aic-body')
   const paginationEl = container.querySelector('#aic-pagination')
@@ -184,7 +183,7 @@ export async function renderAiChatsPage(documentMode = 'research') {
 
   function previewCellHtml(session) {
     const p = state.previews.get(session.doc_id)
-    if (!p) return `<span class="aic-preview-loading">불러오는 중...</span>`
+    if (!p) return `<span class="aic-preview-loading">불러오는 중…</span>`
     if (p.error || !p.text) return `<span class="aic-preview-empty">-</span>`
     return formatMarkdownLatexHtml(p.text)
   }
@@ -200,8 +199,8 @@ export async function renderAiChatsPage(documentMode = 'research') {
       <button type="button" class="aic-action-btn aic-action-primary" data-action="chat" data-doc="${escapeHtml(session.doc_id)}" title="대화 열기">
         ${icon('messageCircle', 14)} 대화
       </button>
-      <button type="button" class="aic-action-btn" data-action="viewer" data-doc="${escapeHtml(session.doc_id)}" title="뷰어 열기">
-        ${icon('bookOpen', 14)} 뷰어
+      <button type="button" class="aic-action-btn" data-action="viewer" data-doc="${escapeHtml(session.doc_id)}" title="열기">
+        ${icon('bookOpen', 14)} 열기
       </button>
     `
   }
@@ -277,7 +276,7 @@ export async function renderAiChatsPage(documentMode = 'research') {
   function renderBody() {
     rememberView()
     if (state.loading) {
-      bodyEl.innerHTML = `<div class="aic-state"><div class="aic-spinner"></div><p>채팅 세션을 불러오는 중...</p></div>`
+      bodyEl.innerHTML = `<div class="aic-state" role="status">${icon('refreshCw', 20)}<p>채팅 세션을 불러오는 중…</p></div>`
       return
     }
     if (state.loadError) {
@@ -422,15 +421,6 @@ export async function renderAiChatsPage(documentMode = 'research') {
   }
 
   // ── 정적 컨트롤 이벤트 바인딩 ──
-  if (searchInput) {
-    searchInput.addEventListener('input', () => {
-      state.searchQuery = searchInput.value
-      state.currentPage = 1
-      renderBody()
-      renderPagination()
-    })
-  }
-
   sortBtn.addEventListener('click', (e) => {
     e.stopPropagation()
     sortMenu.classList.toggle('hidden')
@@ -467,7 +457,6 @@ export async function renderAiChatsPage(documentMode = 'research') {
     })
   })
 
-  if (searchInput) searchInput.value = state.searchQuery
   sortMenu.querySelectorAll('.aic-sort-option').forEach(option => {
     option.classList.toggle('active', option.dataset.sort === state.sortMode)
     if (option.dataset.sort === state.sortMode) sortLabel.textContent = option.textContent

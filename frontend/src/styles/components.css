@@ -1,0 +1,152 @@
+/* ==========================================================================
+   Shared component contract
+   One definition per control role. Page stylesheets may position these
+   controls but must not restyle their surface, size, border or states.
+   ========================================================================== */
+
+/* Declared on body too: these aliases reference theme tokens that body.light-theme
+   and custom themes override on body, and var() resolves where it is declared. */
+:root,
+body {
+  /* Control sizes */
+  --control-h-sm: 28px;
+  --control-h: 32px;
+  --control-h-lg: 36px;
+  --control-font: 13px;
+
+  /* Tokens referenced across the codebase that were never defined */
+  --radius-xs: 4px;
+  --shadow-lg: var(--shadow-floating);
+  --on-accent: #fff;
+
+  /* Floating menus (kebab, context, sort, picker) */
+  --menu-bg: var(--bg-panel);
+  --menu-border: var(--border-strong);
+  --menu-radius: var(--radius-md);
+  --menu-pad: 6px;
+  --menu-shadow: var(--surface-hairline), var(--shadow-floating);
+  --menu-item-h: 32px;
+  --menu-item-pad-x: 10px;
+  --menu-item-gap: 8px;
+  --menu-section-font: 11px;
+
+  /* Segmented controls: elevated track, surface thumb */
+  --seg-bg: var(--bg-elevated);
+  --seg-border: var(--border-strong);
+  --seg-pad: 3px;
+  --seg-gap: 2px;
+  --seg-radius: var(--radius-md);
+  --seg-item-h: 28px;
+  --seg-item-pad-x: 10px;
+  --seg-item-radius: var(--radius-sm);
+  --seg-item-font: 12px;
+  --seg-active-bg: var(--bg-surface);
+  --seg-active-border: var(--border);
+  --seg-active-fg: var(--text-primary);
+
+  /* Fields: search, select, text input */
+  --field-h: var(--control-h-lg);
+  --field-h-sm: var(--control-h);
+  --field-bg: var(--bg-elevated);
+  --field-border: var(--border-strong);
+  --field-radius: var(--radius-md);
+  --field-font: 13px;
+  --field-focus-ring: 0 0 0 3px color-mix(in srgb, var(--control-accent) 18%, transparent);
+
+  /* Modal layer */
+  --overlay-backdrop: rgba(10, 11, 15, 0.62);
+  --modal-radius: var(--radius-lg);
+  --modal-shadow: var(--shadow-floating);
+  --modal-title-size: 18px;
+  /* Global stacking layers. Values below 1000 are local to a component. */
+  --z-modal: 1000;
+  --z-popover: 9999;   /* menus, dropdowns, pickers, context menus */
+  --z-floating: 10000; /* floating memo windows, citation/figure tooltips, selection menu */
+  --z-confirm: 11000;
+  --z-blocking: 12000; /* full-screen progress overlays */
+  --z-toast: 12500;    /* feedback stays visible above dialogs and overlays */
+
+  /* Scales every stylesheet follows
+     spacing: 4 6 8 10 12 14 16 20 24 28 32 36 40 48 56 64
+     font-size: 10 11 12 13 14 15 16 18 20 22 24 28 32 */
+}
+
+body.light-theme {
+  --overlay-backdrop: rgba(15, 23, 42, 0.38);
+}
+
+/* ── Icon button: borderless everywhere; pressed state is a tint, never a border ── */
+.icon-btn {
+  border-color: transparent;
+  background: transparent;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.icon-btn:hover {
+  border-color: transparent;
+  transform: none;
+}
+.icon-btn:active { transform: none; }
+.icon-btn.active,
+.icon-btn[aria-pressed="true"] {
+  background: var(--control-accent-soft);
+  color: var(--control-accent-text);
+  border-color: transparent;
+}
+
+/* ── Text buttons ── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--control-h-lg);
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 600;
+}
+:is(.btn, .ai-action-btn)[hidden] { display: none; }
+.btn-secondary {
+  background: transparent;
+  color: var(--text-primary);
+}
+
+/* ── AI action button: the one look for every AI entry point ── */
+.ai-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control-h);
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--control-accent) 42%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--control-accent) 13%, transparent);
+  color: var(--control-accent-text);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+.ai-action-btn:hover:not(:disabled),
+.ai-action-btn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--control-accent) 20%, transparent);
+  border-color: color-mix(in srgb, var(--control-accent) 65%, transparent);
+}
+.ai-action-btn:focus-visible {
+  outline: 2px solid var(--control-accent);
+  outline-offset: 2px;
+}
+.ai-action-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.ai-action-btn.is-sm {
+  height: var(--control-h-sm);
+  padding: 0 10px;
+  font-size: 12px;
+}
+.ai-action-btn.is-block { width: 100%; }
+.ai-action-btn svg { flex-shrink: 0; }

@@ -102,7 +102,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
   width: 100%;
   padding: 8px 10px;
   border: 1px solid transparent;
@@ -141,7 +141,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.app-sidebar.collapsed .sidebar-nav-item { justify-content: center; padding: 9px; }
+.app-sidebar.collapsed .sidebar-nav-item { justify-content: center; padding: 10px; }
 .app-sidebar.collapsed .sidebar-nav-label { display: none; }
 
 /* Hover 시 Tooltip - 접힌 상태에서만 노출 (진입 딜레이로 스침 플리커 방지) */
@@ -150,7 +150,7 @@
   left: calc(100% + 10px);
   top: 50%;
   transform: translateY(-50%);
-  padding: 5px 10px;
+  padding: 6px 10px;
   border-radius: var(--radius-sm);
   background: var(--bg-panel);
   border: 1px solid var(--border-strong);
@@ -247,7 +247,7 @@
   .app-sidebar:not(.collapsed) { flex-basis: var(--sidebar-w-collapsed); width: var(--sidebar-w-collapsed); }
   .app-sidebar:not(.collapsed) .sidebar-brand-text,
   .app-sidebar:not(.collapsed) .sidebar-nav-label { display: none; }
-  .app-sidebar:not(.collapsed) .sidebar-nav-item { justify-content: center; padding: 9px; }
+  .app-sidebar:not(.collapsed) .sidebar-nav-item { justify-content: center; padding: 10px; }
   .app-sidebar:not(.collapsed) .sidebar-tooltip { display: block; }
   .app-sidebar:not(.collapsed) .sidebar-nav-item:hover .sidebar-tooltip { opacity: 1; }
 }

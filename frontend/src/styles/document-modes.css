@@ -32,8 +32,9 @@
 }
 
 .workspace-mode-switch-compact { display: none; margin: 0; }
+.workspace-mode-switch-compact button { white-space: nowrap; }
 body.sidebar-collapsed .workspace-mode-switch:not(.workspace-mode-switch-compact) { display: none; }
-body.sidebar-collapsed .workspace-mode-switch-compact { display: grid; width: 128px; }
+body.sidebar-collapsed .workspace-mode-switch-compact { display: grid; width: max-content; }
 body[data-workspace-mode="general"] [data-page="graph"],
 body[data-workspace-mode="general"] [data-page="whiteboard"],
 body[data-workspace-mode="general"] [data-page="paper2code"],
@@ -42,7 +43,7 @@ body[data-workspace-mode="general"] #lib-select-compare-btn,
 body[data-workspace-mode="general"] #chat-subtab-compare { display: none !important; }
 
 .document-type-modal-content { max-width: 620px; }
-.document-type-modal-body { padding: 22px; }
+.document-type-modal-body { padding: 24px; }
 .document-type-modal-body > p { margin: 12px 0 16px; color: var(--text-secondary); font-size: 13px; }
 .document-upload-mode-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .document-upload-switch-mode { border: 0; background: transparent; color: var(--control-accent-text); font-size: 12px; font-weight: 650; cursor: pointer; }
@@ -57,12 +58,12 @@ body[data-workspace-mode="general"] #chat-subtab-compare { display: none !import
   width: max-content;
   max-width: 100%;
   border-radius: var(--radius-xs, 5px);
-  padding: 2px 7px;
+  padding: 2px 8px;
   border: 1px solid var(--border);
   background: var(--bg-surface);
   color: var(--text-secondary);
   font-family: var(--font-body);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1.25;
   white-space: nowrap;
@@ -91,7 +92,7 @@ button.document-type-chip:hover {
   line-height: 1.2;
 }
 .document-mode-legend-title { font-weight: 650; color: var(--text-secondary); }
-.document-mode-legend-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.document-mode-legend-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .document-mode-legend-item.research { --document-mode-color: var(--control-accent); }
 .document-mode-legend-item.general { --document-mode-color: var(--text-secondary); }
 .document-mode-legend-dot {
@@ -102,7 +103,7 @@ button.document-type-chip:hover {
   background: var(--document-mode-color);
 }
 
-.document-type-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.document-type-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .document-type-option {
   padding: 12px;
   border: 1px solid var(--border-strong);
@@ -121,8 +122,8 @@ button.document-type-chip:hover {
 .document-type-option strong, .document-type-option span { display: block; }
 .document-type-option span { margin-top: 4px; color: var(--text-muted); font-size: 11px; }
 .document-upload-summary { margin-top: 14px; min-height: 18px; color: var(--text-secondary); font-size: 12px; }
-.document-type-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-.document-type-modal-actions .document-type-ai-btn { margin-right: auto; color: var(--control-accent-text); }
+.document-type-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.document-type-modal-actions .document-type-ai-btn { margin-right: auto; }
 
 .classification-confirmation-dialog {
   width: min(620px, calc(100vw - 40px));
@@ -150,14 +151,14 @@ button.document-type-chip:hover {
 
 @media (max-width: 1100px) {
   .workspace-mode-switch:not(.workspace-mode-switch-compact) { display: none; }
-  .workspace-mode-switch-compact { display: grid; width: 118px; }
+  .workspace-mode-switch-compact { display: grid; width: max-content; }
 }
 
 @media (max-width: 760px) {
   .document-type-options { grid-template-columns: 1fr; }
 }
 
-.chat-page-citation { display: inline; padding: 0 3px; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--control-accent) 13%, transparent); color: var(--control-accent-text); font: inherit; font-weight: 650; cursor: pointer; }
+.chat-page-citation { display: inline; padding: 0 3px; border: 0; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--control-accent) 13%, transparent); color: var(--control-accent-text); font: inherit; font-weight: 650; cursor: pointer; }
 .chat-page-citation:hover { text-decoration: underline; }
 
 .insight-vocabulary-section .insight-keyword-term {
@@ -177,18 +178,18 @@ button.document-type-chip:hover {
 }
 
 .insight-job-progress {
-  position: fixed; right: 18px; bottom: 18px; z-index: 1200;
+  position: fixed; right: 18px; bottom: 18px; z-index: calc(var(--z-modal) + 200);
   width: min(360px, calc(100vw - 28px)); padding: 14px;
   border: 1px solid var(--border-strong); border-radius: var(--radius-lg);
   background: var(--bg-elevated); color: var(--text-primary);
   box-shadow: var(--shadow-md);
 }
 .insight-job-progress > strong, .insight-job-progress > span { display: block; }
-.insight-job-progress > span { margin-top: 5px; color: var(--text-secondary); font-size: 12px; }
-.insight-job-progress-track { height: 5px; margin: 11px 0; overflow: hidden; border-radius: 3px; background: var(--border-strong); }
+.insight-job-progress > span { margin-top: 6px; color: var(--text-secondary); font-size: 12px; }
+.insight-job-progress-track { height: 5px; margin: 12px 0; overflow: hidden; border-radius: 3px; background: var(--border-strong); }
 .insight-job-progress-track i { display: block; width: 0; height: 100%; background: var(--control-accent); transition: width .2s ease; }
-.insight-job-progress > div:last-child { display: flex; justify-content: flex-end; gap: 7px; }
-.insight-job-progress button { padding: 6px 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-primary); cursor: pointer; }
+.insight-job-progress > div:last-child { display: flex; justify-content: flex-end; gap: 8px; }
+.insight-job-progress button { padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-primary); cursor: pointer; }
 
 @media (max-width: 520px) {
   .workspace-mode-switch-compact { position: static; width: 100%; }

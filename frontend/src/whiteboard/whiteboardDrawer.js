@@ -81,7 +81,7 @@ export function createWhiteboardDrawer({
         <span class="wb-drawer-count" id="wb-drawer-count">0</span>
       </div>
       <button type="button" class="wb-icon-btn wb-drawer-close-btn" title="${escapeHtml(t('whiteboard:drawer.collapse'))}" aria-label="${escapeHtml(t('whiteboard:drawer.collapse'))}">
-        ${icon('chevronLeft', 16)}
+        ${icon('chevronLeft', 14)}
       </button>
     </div>
 
@@ -128,7 +128,7 @@ export function createWhiteboardDrawer({
 
     <div class="wb-drawer-search-section">
       <div class="wb-drawer-search-wrap">
-        <span class="wb-drawer-search-icon">${icon('search', 14)}</span>
+        <span class="wb-drawer-search-icon">${icon('search', 15)}</span>
         <input type="search" class="wb-drawer-search-input" placeholder="${escapeHtml(t('whiteboard:drawer.searchPlaceholder'))}" aria-label="${escapeHtml(t('whiteboard:drawer.searchPlaceholder'))}" />
       </div>
       <div class="wb-drawer-filter-row">

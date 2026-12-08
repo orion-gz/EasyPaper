@@ -6,7 +6,6 @@
   "dismissResumeNotice": "Dismiss for this session",
   "resumePaper": "Continue reading",
   "openPaper": "Open paper",
-  "generalDocumentsEmpty": "No general documents yet.",
   "thisWeekDelta": "This week: {{value}}",
   "comparedLastWeek": "Compared with last week",
   "weekdayMon": "Mon",
@@ -36,5 +35,14 @@
   "heatmapDaySummary": "{{date}} · {{duration}} · {{events}} events",
   "heatmapDayDurationOnly": "{{date}} · {{duration}} read",
   "heatmapDayEventsOnly": "{{date}} · {{events}} events",
-  "heatmapNoActivity": "{{date}} · No recorded activity"
+  "heatmapNoActivity": "{{date}} · No recorded activity",
+  "viewAll": "View all",
+  "viewGraph": "View graph",
+  "analyticsTitle": "Reading analytics summary",
+  "analyticsAvgScore": "Average reading score",
+  "analyticsAvgConfidence": "Average reading confidence",
+  "analyticsVerifiedPages": "Verified pages",
+  "analyticsPace": "Personal reading pace",
+  "analyticsPaceSub": "Based on recent reading",
+  "notesBriefingTab": "Briefing"
 }

@@ -157,7 +157,7 @@ export function createWhiteboardCanvas({
           <span>${escapeHtml(t('whiteboard:empty.tipFreeMove'))}</span>
         </div>
         <div class="wb-empty-canvas-actions">
-          <button type="button" class="wb-btn-primary wb-empty-ai-build-btn">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.emptyCta'))}</span></button>
+          <button type="button" class="wb-btn-primary wb-empty-ai-build-btn ai-action-btn">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.emptyCta'))}</span></button>
           <button type="button" class="wb-btn-outline wb-empty-example-btn">${icon('layoutTemplate', 14)}<span>${escapeHtml(t('whiteboard:guide.loadExampleBtn'))}</span></button>
           <button type="button" class="wb-btn-outline wb-empty-guide-btn">${icon('bookOpen', 14)}<span>${escapeHtml(t('whiteboard:guide.openGuideBtn'))}</span></button>
         </div>

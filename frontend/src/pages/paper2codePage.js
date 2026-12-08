@@ -586,7 +586,7 @@ function mountPaper2CodePage(root, initialHost) {
           <div class="p2c-topbar-meta" id="p2c-topbar-pills"></div>
         </div>
         <div class="p2c-topbar-right">
-          <button type="button" class="p2c-action-pill p2c-action-pill-ai" id="p2c-generate-btn">
+          <button type="button" class="p2c-action-pill p2c-action-pill-ai ai-action-btn" id="p2c-generate-btn">
             ${icon('sparkles', 14)}
             <span id="p2c-generate-btn-label">${escapeHtml(t('paper2code:topbar.generate'))}</span>
           </button>
@@ -610,15 +610,15 @@ function mountPaper2CodePage(root, initialHost) {
               <div class="p2c-kebab-section">
                 <div class="p2c-kebab-section-title" id="p2c-kebab-actions-title" role="presentation">${escapeHtml(t('paper2code:topbar.menuActions'))}</div>
                 <button type="button" class="p2c-kebab-item" id="p2c-full-example-btn">
-                  ${icon('play', 14)}
+                  ${icon('play', 15)}
                   <span class="p2c-kebab-item-label">${escapeHtml(t('paper2code:topbar.fullExample'))}</span>
                 </button>
                 <button type="button" class="p2c-kebab-item" id="p2c-refresh-btn">
-                  ${icon('refreshCw', 14)}
+                  ${icon('refreshCw', 15)}
                   <span class="p2c-kebab-item-label">${escapeHtml(t('paper2code:topbar.refresh'))}</span>
                 </button>
                 <a class="p2c-kebab-item hidden" id="p2c-kebab-repo-link" target="_blank" rel="noopener noreferrer">
-                  ${icon('externalLink', 14)}
+                  ${icon('externalLink', 15)}
                   <span class="p2c-kebab-item-label">${escapeHtml(t('paper2code:topbar.openRepoTitle'))}</span>
                 </a>
               </div>
@@ -1366,8 +1366,8 @@ function mountPaper2CodePage(root, initialHost) {
     const startBtn = doc.createElement('button')
     startBtn.type = 'button'
     startBtn.id = 'p2c-pregen-start-btn'
-    startBtn.className = 'p2c-btn p2c-btn-primary p2c-btn-lg'
-    startBtn.innerHTML = icon('sparkles', 15)
+    startBtn.className = 'p2c-btn p2c-btn-primary p2c-btn-lg ai-action-btn'
+    startBtn.innerHTML = icon('sparkles', 14)
     const startLbl = doc.createElement('span')
     startLbl.textContent = t('paper2code:pregen.startBtn')
     startBtn.append(startLbl)
@@ -2080,8 +2080,8 @@ function mountPaper2CodePage(root, initialHost) {
     const askBtn = doc.createElement('button')
     askBtn.type = 'button'
     askBtn.id = 'p2c-ask-code-btn'
-    askBtn.className = 'p2c-tool-btn p2c-tool-btn-accent'
-    askBtn.innerHTML = icon('messageCircle', 13)
+    askBtn.className = 'p2c-tool-btn p2c-tool-btn-accent ai-action-btn is-sm'
+    askBtn.innerHTML = icon('sparkles', 14)
     const askLbl = doc.createElement('span')
     askLbl.id = 'p2c-ask-code-label'
     askLbl.textContent = selectionSnapshot.code.trim()
@@ -2242,7 +2242,7 @@ function mountPaper2CodePage(root, initialHost) {
 
       const genBtn = doc.createElement('button')
       genBtn.type = 'button'
-      genBtn.className = 'p2c-btn p2c-btn-primary'
+      genBtn.className = 'p2c-btn p2c-btn-primary ai-action-btn'
       genBtn.disabled = isStreamingProgress || project.status === 'generating'
       genBtn.innerHTML = icon('sparkles', 14)
       const genLbl = doc.createElement('span')

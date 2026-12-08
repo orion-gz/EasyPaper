@@ -50,6 +50,7 @@ import './styles/research-graph.css'
 import "./styles/document-modes.css"
 import './styles/ui-archetypes.css'
 import './styles/viewer-minimal.css'
+import './styles/components.css'
 import { marked } from 'marked'
 import { createWorkspaceModeController } from "./workspaceModeController.js"
 import { getModeSetting, normalizeSettingsMode, setModeSetting } from './modeSettings.js'
@@ -286,7 +287,7 @@ class CustomSelectPicker {
     }
     const labelledBy = select.getAttribute('aria-labelledby') || labelId || ''
     this.button.setAttribute('aria-labelledby', [labelledBy, pickerId + '-picker-value'].filter(Boolean).join(' '))
-    this.button.innerHTML = '<span id="' + pickerId + '-picker-value" class="picker-label"></span><span class="picker-arrow" aria-hidden="true">▾</span>'
+    this.button.innerHTML = '<span id="' + pickerId + '-picker-value" class="picker-label"></span><span class="picker-arrow" aria-hidden="true">' + icon('chevronDown', 14) + '</span>'
     this.panel = document.createElement('div')
     this.panel.id = pickerId + '-picker-panel'
     this.panel.className = 'provider-picker-panel'
@@ -1146,7 +1147,7 @@ function showInsightJobProgress(sessionId, kind, title) {
   modal.dataset.insightJob = `${sessionId}:${kind}`
   modal.setAttribute('role', 'status')
   modal.setAttribute('aria-live', 'polite')
-  modal.innerHTML = `<strong>${escapeHtml(title)}</strong><span class="insight-job-progress-text">작업 준비 중...</span><div class="insight-job-progress-track"><i></i></div><div><button type="button" data-action="cancel">취소</button><button type="button" data-action="retry" class="hidden">실패 페이지 재시도</button><button type="button" data-action="close" class="hidden">닫기</button></div>`
+  modal.innerHTML = `<strong>${escapeHtml(title)}</strong><span class="insight-job-progress-text">작업 준비 중…</span><div class="insight-job-progress-track"><i></i></div><div><button type="button" data-action="cancel">취소</button><button type="button" data-action="retry" class="hidden">실패 페이지 다시 시도</button><button type="button" data-action="close" class="hidden">닫기</button></div>`
   document.body.appendChild(modal)
   const text = modal.querySelector('.insight-job-progress-text')
   const bar = modal.querySelector('i')
@@ -1240,7 +1241,7 @@ function getTranslationPlaceholderHtml(pageNum) {
   if (getEffectiveTranslationMode() === 'pane') {
     return `<div class="manual-translation-prompt">
       <span>필요한 페이지만 직접 번역할 수 있습니다.</span>
-      <button type="button" class="translate-page-btn" data-page="${pageNum}">이 페이지 번역하기</button>
+      <button type="button" class="translate-page-btn ai-action-btn" data-page="${pageNum}">${icon('sparkles', 14, 'aria-hidden="true"')}이 페이지 번역하기</button>
     </div>`
   }
   if (getEffectiveTranslationMode() === 'auto') {
@@ -1514,7 +1515,7 @@ function createUploadPopupRow(file) {
     <div class="upload-item-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></div>
     <div class="upload-item-info">
       <div class="upload-item-name"></div>
-      <div class="upload-item-status">준비 중...</div>
+      <div class="upload-item-status">준비 중…</div>
       <div class="upload-item-progress-container"><div class="upload-item-progress-bar-wrap"><div class="upload-item-progress-bar"></div></div></div>
     </div>
     <div class="upload-item-circle-progress"><div class="spinner" style="width:15px;height:15px"></div><span class="upload-success-icon hidden" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span><span class="upload-error-icon hidden" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></span></div>`
@@ -1561,7 +1562,7 @@ async function handleFiles(uploadItems, targetFolderId = null) {
         row.bar.style.width = `${pct}%`
         row.status.textContent = phase === 'verifying'
           ? t('common:legacy.ui.0801')
-          : (pct >= 100 || phase === 'processing' ? '분석 및 저장 중...' : `업로드 중... ${pct}%`)
+          : (pct >= 100 || phase === 'processing' ? '분석 및 저장 중…' : `업로드 중… ${pct}%`)
       })
       if (targetFolderId) {
         try {
@@ -1625,7 +1626,7 @@ async function handleFiles(uploadItems, targetFolderId = null) {
 
   if (successes.length > 0) {
     uploadPopupTitle.textContent = `업로드 완료 (${successes.length}/${uploadItems.length})`
-    showToast(`${successes.length}개의 문서가 라이브러리에 추가되었습니다 ✓`, 'success')
+    showToast(`${successes.length}개의 문서가 라이브러리에 추가되었습니다`, 'success')
     if (successes.length === uploadItems.length) setTimeout(() => uploadPopup.classList.add('hidden'), 1500)
 
     if (tabWorkspace) {
@@ -2305,7 +2306,7 @@ function loadPageInsight(pageNum, kind, force) {
     return
   }
 
-  contentEl.innerHTML = `<div class="trans-waiting"><div class="trans-wait-spinner"></div><span>${kind === 'keywords' ? '키워드' : '요약'} 생성 중...</span></div>`
+  contentEl.innerHTML = `<div class="trans-waiting"><div class="trans-wait-spinner"></div><span>${kind === 'keywords' ? '키워드' : '요약'} 생성 중…</span></div>`
 
   let buffer = ''
   const { targetLang, sourceLang } = getTranslationOptions()
@@ -2396,9 +2397,9 @@ function translatePage(pageNum) {
   contentEl.innerHTML = `
     <div class="trans-waiting">
       <div class="trans-wait-spinner"></div>
-      <span>번역 중...</span>
+      <span>번역 중…</span>
     </div>`
-  if (statusEl) statusEl.textContent = '번역 중...'
+  if (statusEl) statusEl.textContent = '번역 중…'
 
   const currentSessionId = state.sessionId
   const revision = translationRevision
@@ -2425,7 +2426,7 @@ function translatePage(pageNum) {
       if (statusEl) statusEl.textContent = '번역 실패'
       contentEl.innerHTML = `<div class="manual-translation-prompt">
         <div class="trans-error" role="alert">번역 실패: ${escapeHtml(err.message)}</div>
-        <button type="button" class="translate-page-btn" data-page="${pageNum}">${t('common:legacy.ui.0902')}</button>
+        <button type="button" class="translate-page-btn ai-action-btn" data-page="${pageNum}">${icon('sparkles', 14, 'aria-hidden="true"')}${t('common:legacy.ui.0902')}</button>
       </div>`
     }
   )
@@ -2484,12 +2485,12 @@ function renderTransContent(pageNum, text, cached = false) {
     if (cached && !badge) {
       const cachedBadge = document.createElement('div')
       cachedBadge.className = 'cached-badge'
-      cachedBadge.textContent = '✓ 캐시'
+      cachedBadge.textContent = '캐시'
       contentEl.prepend(cachedBadge)
     } else if (!cached && badge) {
       badge.remove()
     }
-    if (statusEl) { statusEl.textContent = '✓ 완료'; statusEl.classList.add('done') }
+    if (statusEl) { statusEl.textContent = '완료'; statusEl.classList.add('done') }
     return
   }
 
@@ -2498,7 +2499,7 @@ function renderTransContent(pageNum, text, cached = false) {
   if (cached) {
     const badge = document.createElement('div')
     badge.className = 'cached-badge'
-    badge.textContent = '✓ 캐시'
+    badge.textContent = '캐시'
     contentEl.appendChild(badge)
   }
   for (const warning of (state.translationWarnings[pageNum] || [])) {
@@ -2527,7 +2528,7 @@ function renderTransContent(pageNum, text, cached = false) {
     segmentElementIntoSentences(textLayerDiv, pageNum, 'pdf-sentence')
   }
 
-  if (statusEl) { statusEl.textContent = '✓ 완료'; statusEl.classList.add('done') }
+  if (statusEl) { statusEl.textContent = '완료'; statusEl.classList.add('done') }
 }
 
 // ── 페이지 표시 업데이트 ──────────────────────────
@@ -2913,7 +2914,7 @@ async function ensureAllTranslationsLoaded() {
   })
   if (missingPages.length === 0) return
 
-  showToast('전체 번역 데이터를 가져오는 중입니다...', 'info')
+  showToast('전체 번역 데이터를 가져오는 중입니다…', 'info')
   const opts = getTranslationOptions()
   await Promise.all(missingPages.map(async (pageNum) => {
     try {
@@ -2943,7 +2944,7 @@ async function exportAsMarkdown() {
   const a    = document.createElement('a')
   a.href = url; a.download = `${state.filename}_번역.md`; a.click()
   URL.revokeObjectURL(url)
-  showToast('번역 파일을 다운로드했습니다 ✓', 'success')
+  showToast('번역 파일을 다운로드했습니다', 'success')
 }
 
 // 하이라이트/밑줄/메모(브라우저 localStorage 보관)를 실제 PDF 주석으로 구워
@@ -2956,7 +2957,7 @@ async function exportAsAnnotatedPdf() {
   const memos = loadMemos(state.sessionId)
   const opts = getTranslationOptions()
 
-  showToast('번역·주석이 포함된 PDF를 생성하는 중입니다. 잠시만 기다려주세요...', 'info')
+  showToast('번역·주석이 포함된 PDF를 생성하는 중입니다. 잠시만 기다려주세요…', 'info')
   try {
     const blob = await exportAnnotatedPdf(state.sessionId, {
       annotations,
@@ -2972,7 +2973,7 @@ async function exportAsAnnotatedPdf() {
     const baseName = (state.filename || 'document').replace(/\.pdf$/i, '')
     a.href = url; a.download = `${baseName}_번역_주석.pdf`; a.click()
     URL.revokeObjectURL(url)
-    showToast('PDF 파일을 다운로드했습니다 ✓', 'success')
+    showToast('PDF 파일을 다운로드했습니다', 'success')
   } catch (err) {
     showToast(err.message || 'PDF 내보내기 실패', 'error')
   }
@@ -2985,17 +2986,13 @@ function createExportFormatMenu() {
   if (exportFormatMenu) return exportFormatMenu
   const menu = document.createElement('div')
   menu.id = 'export-format-menu'
-  menu.className = 'selection-menu hidden'
-  menu.style.flexDirection = 'column'
-  menu.style.alignItems = 'stretch'
-  menu.style.height = 'auto'
-  menu.style.gap = '2px'
+  menu.className = 'selection-menu export-format-menu hidden'
   menu.innerHTML = `
-    <button type="button" class="menu-btn export-format-item" data-format="md" style="justify-content: flex-start; width: 100%; padding: 8px 12px; font-size: 12.5px; font-weight: 600; white-space: nowrap;">
-      ${icon('fileText', 14, 'style="margin-right:6px;vertical-align:-2px"')}마크다운 (.md)
+    <button type="button" class="menu-btn export-format-item" data-format="md">
+      ${icon('fileText', 15)}마크다운 (.md)
     </button>
-    <button type="button" class="menu-btn export-format-item" data-format="pdf" style="justify-content: flex-start; width: 100%; padding: 8px 12px; font-size: 12.5px; font-weight: 600; white-space: nowrap;">
-      ${icon('download', 14, 'style="margin-right:6px;vertical-align:-2px"')}PDF (번역·주석 포함)
+    <button type="button" class="menu-btn export-format-item" data-format="pdf">
+      ${icon('download', 15)}PDF (번역·주석 포함)
     </button>
   `
   document.body.appendChild(menu)
@@ -3365,7 +3362,7 @@ async function retranslateAfterModelChange() {
   }
 
   try {
-    showToast('번역 캐시를 삭제하는 중...', 'info')
+    showToast('번역 캐시를 삭제하는 중…', 'info')
     await clearTranslationCacheAPI(state.sessionId)
 
     const options = getTranslationOptions()
@@ -3387,7 +3384,7 @@ cancelTransBtn.addEventListener('click', async () => {
   const ok = await showCustomConfirm('현재 진행 중인 백그라운드 번역 작업을 중지하시겠습니까?', { title: '번역 작업 중지', confirmText: '중지', danger: true })
   if (ok) {
     try {
-      showToast('번역 중지 요청 중...', 'info')
+      showToast('번역 중지 요청 중…', 'info')
       await cancelJobAPI(state.sessionId)
 
       if (state.pollingTimer) {
@@ -3398,7 +3395,7 @@ cancelTransBtn.addEventListener('click', async () => {
 
       for (let i = 1; i <= state.totalPages; i++) {
         const statusEl = $(`trans-status-${i}`)
-        if (statusEl && statusEl.textContent === '번역 중...') {
+        if (statusEl && statusEl.textContent === '번역 중…') {
           statusEl.textContent = '대기 중 (중단됨)'
         }
       }
@@ -3418,7 +3415,7 @@ resumeTransBtn.addEventListener('click', async () => {
     const retryFailedTask = shouldRetryFailedTranslationTask(
       state.translationTaskId, state.translationTaskStatus,
     )
-    showToast(retryFailedTask ? t('viewer:task.retryingFailed') : '중단된 지점부터 번역을 재개하는 중...', 'info')
+    showToast(retryFailedTask ? t('viewer:task.retryingFailed') : '중단된 지점부터 번역을 재개하는 중…', 'info')
     if (retryFailedTask) await retryDocumentTaskAPI(state.translationTaskId)
     else await restartJobAPI(state.sessionId, { ...getTranslationOptions(), resumeScope: true })
     startJobPolling(state.sessionId)
@@ -4041,7 +4038,7 @@ class ProviderModelPicker {
     this._btn = document.createElement('button')
     this._btn.type = 'button'
     this._btn.className = 'provider-picker-btn' + (this.compact ? '' : ' picker-full')
-    this._btn.innerHTML = `<span class="picker-icon"></span><span class="picker-label"></span><span class="picker-arrow">▾</span>`
+    this._btn.innerHTML = `<span class="picker-icon"></span><span class="picker-label"></span><span class="picker-arrow" aria-hidden="true">${icon('chevronDown', 14)}</span>`
 
     this._panel = document.createElement('div')
     this._panel.className = 'provider-picker-panel'
@@ -4347,7 +4344,7 @@ class ProviderModelPicker {
     const level = this._effortMode === 'api'
       ? formatEffortTierLabel(this._apiTiers[this._slider.valueAsNumber])
       : this._variants[this._slider.valueAsNumber]?.label.split(' · ').pop() || ''
-    this._effortSummary.textContent = title + ' · ' + level
+    this._effortSummary.textContent = [title, level].filter(Boolean).join(' · ')
     this._slider.setAttribute('aria-label', title)
     this._slider.setAttribute('aria-valuetext', level)
   }
@@ -4395,7 +4392,7 @@ class ProviderModelPicker {
       }
     }
     this._btn.querySelector('.picker-icon').innerHTML = provIcon
-    this._btn.querySelector('.picker-label').textContent = `${provShort} · ${modelLabel}`
+    this._btn.querySelector('.picker-label').textContent = [provShort, modelLabel.replace(/\s*·\s*$/, '')].filter(Boolean).join(' · ')
     this._btn.title = `${prov ? prov.label : this._provider} / ${modelLabel}`
   }
 
@@ -4526,7 +4523,7 @@ class PdfParserPicker {
     this._btn = document.createElement('button')
     this._btn.type = 'button'
     this._btn.className = 'provider-picker-btn picker-full'
-    this._btn.innerHTML = `<span class="picker-icon">${_PDF_DOC_SVG}</span><span class="picker-label">PyMuPDF (fitz) - [기본] (0 MB)</span><span class="picker-arrow">▾</span>`
+    this._btn.innerHTML = `<span class="picker-icon">${_PDF_DOC_SVG}</span><span class="picker-label">PyMuPDF (fitz) - [기본] (0 MB)</span><span class="picker-arrow" aria-hidden="true">${icon('chevronDown', 14)}</span>`
 
     this._panel = document.createElement('div')
     this._panel.className = 'provider-picker-panel'
@@ -4665,7 +4662,7 @@ let currentSavedPdfEngine = 'pymupdf'
 async function maybeHandlePdfEngineRestart(res) {
   if (!res || !res.restarting) return false
 
-  showToast(res.message || 'PDF 파서 엔진 적용을 위해 재시작합니다...', 'info')
+  showToast(res.message || 'PDF 파서 엔진 적용을 위해 재시작합니다…', 'info')
   if (res.restart_mode === 'desktop_app' && isTauriDesktop) {
     try {
       // 앱 종료 이벤트에서 현재 sidecar를 정리한 뒤 새 프로세스를 시작한다.
@@ -4773,7 +4770,7 @@ function updateModelDropdown(provider, selectEl, customGroupEl, customInputEl, c
 
   const customOpt = document.createElement('option')
   customOpt.value = 'custom'
-  customOpt.textContent = '직접 입력...'
+  customOpt.textContent = '직접 입력…'
   selectEl.appendChild(customOpt)
 
   if (currentModel) {
@@ -5008,7 +5005,7 @@ function renderOllamaInstalledModels() {
       if (!confirm) return
 
       deleteBtn.disabled = true
-      deleteBtn.textContent = '삭제 중...'
+      deleteBtn.textContent = '삭제 중…'
       try {
         await deleteModelAPI(modelName)
         showToast(`모델 '${modelName}'이(가) 성공적으로 삭제되었습니다.`, 'success')
@@ -5165,7 +5162,7 @@ function updateParserCardInfo(engineId) {
       })
       if (!ok) return
       try {
-        showToast(`[${parser.name}] 패키지 삭제 진행 중...`, 'info')
+        showToast(`[${parser.name}] 패키지 삭제 진행 중…`, 'info')
         await uninstallPdfParserAPI(parser.id)
         showToast(`[${parser.name}] 패키지 삭제가 완료되었습니다.`, 'success')
         clearParserInlineProgress()
@@ -5198,7 +5195,7 @@ function openPdfParserInstallModal(parser) {
   if (inlineLogElem) inlineLogElem.textContent = ''
   if (doneBtn) doneBtn.classList.add('hidden')
 
-  const initialMsg = `<svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span>백엔드 가상환경에 [${parser.name}] 설치 진행 중...</span>`
+  const initialMsg = `<svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span>백엔드 가상환경에 [${parser.name}] 설치 진행 중…</span>`
   if (statusText) statusText.innerHTML = initialMsg
   if (inlineStatusText) inlineStatusText.innerHTML = initialMsg
 
@@ -5333,7 +5330,7 @@ async function changeProviderAndModel(type, newProvider, newModel) {
     }
     applyDefaultModelToChildren()
     await checkAIStatus()
-    const toastLabels = { trans: '번역', chat: '어시스턴트', graph: 'Research Graph', whiteboard: t('settings:modelGroup.whiteboardShort') }
+    const toastLabels = { trans: '번역', chat: '어시스턴트', graph: t('navigation:graph'), whiteboard: t('settings:modelGroup.whiteboardShort') }
     showToast(`${toastLabels[type] || '어시스턴트'} AI가 변경되었습니다.`, 'success')
     if (type === 'trans' && state.sessionId) {
       await retranslateAfterModelChange()
@@ -5448,7 +5445,7 @@ async function refreshOllamaInstallUI() {
 // Ollama 설치
 ollamaInstallBtn.addEventListener('click', () => {
   ollamaInstallBtn.disabled = true
-  ollamaInstallBtn.textContent = '설치 중...'
+  ollamaInstallBtn.textContent = '설치 중…'
   ollamaInstallProgressArea.classList.remove('hidden')
   ollamaInstallLog.textContent = ''
 
@@ -5486,9 +5483,9 @@ settingPullModelBtn.addEventListener('click', () => {
 
   settingPullModelName.disabled = true
   settingPullModelBtn.disabled = true
-  settingPullModelBtn.textContent = '다운로드 중...'
+  settingPullModelBtn.textContent = '다운로드 중…'
   pullModelProgressArea.classList.remove('hidden')
-  pullStatusText.textContent = '다운로드 준비 중...'
+  pullStatusText.textContent = '다운로드 준비 중…'
   pullPctText.textContent = '0%'
   pullProgressBar.style.width = '0%'
 
@@ -6053,7 +6050,7 @@ async function checkTauriUpdate({ silent = false } = {}) {
   resetTauriUpdateState()
   if (!silent && tauriUpdateCheckBtn) {
     tauriUpdateCheckBtn.disabled = true
-    tauriUpdateCheckBtn.innerHTML = icon('refreshCw', 13, 'style="vertical-align:-2px;margin-right:4px"') + '확인 중...'
+    tauriUpdateCheckBtn.innerHTML = icon('refreshCw', 13, 'style="vertical-align:-2px;margin-right:4px"') + '확인 중…'
   }
   if (!silent && tauriUpdateStatus) {
     tauriUpdateStatus.style.color = 'var(--text-secondary)'
@@ -6152,16 +6149,16 @@ async function installTauriUpdate() {
         switch (event.event) {
           case 'Started':
             totalBytes = event.data.contentLength || 0
-            setTauriUpdateStatusText('다운로드 시작...')
+            setTauriUpdateStatusText('다운로드 시작…')
             break
           case 'Progress':
             downloadedBytes += event.data.chunkLength
             setTauriUpdateStatusText(totalBytes
-              ? `다운로드 중... ${Math.min(100, Math.round((downloadedBytes / totalBytes) * 100))}%`
-              : '다운로드 중...')
+              ? `다운로드 중… ${Math.min(100, Math.round((downloadedBytes / totalBytes) * 100))}%`
+              : '다운로드 중…')
             break
           case 'Finished':
-            setTauriUpdateStatusText('설치 중... 곧 앱이 재시작됩니다.')
+            setTauriUpdateStatusText('설치 중… 곧 앱이 재시작됩니다.')
             break
         }
       }
@@ -6209,7 +6206,7 @@ if (tauriUpdateInstallBtn) {
 if (systemUpdateCheckBtn && !isTauriDesktop) {
   systemUpdateCheckBtn.addEventListener('click', async () => {
     systemUpdateCheckBtn.disabled = true
-    systemUpdateCheckBtn.innerHTML = icon('refreshCw', 13, 'style="vertical-align:-2px;margin-right:4px"') + '확인 중...'
+    systemUpdateCheckBtn.innerHTML = icon('refreshCw', 13, 'style="vertical-align:-2px;margin-right:4px"') + '확인 중…'
     resetSystemUpdateCheckState()
     if (systemUpdateStatus) { systemUpdateStatus.style.color = 'var(--text-secondary)'; systemUpdateStatus.textContent = '' }
 
@@ -6254,9 +6251,9 @@ if (systemUpdateRunBtn && !isTauriDesktop) {
 
     systemUpdateRunBtn.disabled = true
     if (systemUpdateCheckBtn) systemUpdateCheckBtn.disabled = true
-    systemUpdateRunBtn.innerHTML = icon('refreshCw', 13, 'style="vertical-align:-2px;margin-right:4px"') + '업데이트 진행 중...'
+    systemUpdateRunBtn.innerHTML = icon('refreshCw', 13, 'style="vertical-align:-2px;margin-right:4px"') + '업데이트 진행 중…'
     systemUpdateStatus.style.color = 'var(--text-secondary)'
-    systemUpdateStatus.textContent = 'GitHub 코드 가져오는 중...'
+    systemUpdateStatus.textContent = 'GitHub 코드 가져오는 중…'
 
     const restoreRunButtonsWithError = (msg) => {
       systemUpdateRunBtn.disabled = false
@@ -6272,7 +6269,7 @@ if (systemUpdateRunBtn && !isTauriDesktop) {
       const prevBootId = res.boot_id || lastKnownServerBootId
       if (res.ok) {
         systemUpdateStatus.style.color = '#10b981' // 초록색
-        systemUpdateStatus.textContent = '업데이트 성공! 서버 재시작을 기다리는 중...'
+        systemUpdateStatus.textContent = '업데이트 성공! 서버 재시작을 기다리는 중…'
         showToast(res.message, 'success')
         await waitForServerRestartAndReload(prevBootId, { onFailure: restoreRunButtonsWithError })
       } else {
@@ -6287,7 +6284,7 @@ if (systemUpdateRunBtn && !isTauriDesktop) {
         return
       }
       systemUpdateStatus.style.color = '#ef4444'
-      systemUpdateStatus.textContent = '서버 재시작을 감지했습니다. 잠시 후 새로고침합니다...'
+      systemUpdateStatus.textContent = '서버 재시작을 감지했습니다. 잠시 후 새로고침합니다…'
       showToast('서버 재기동을 감지했습니다. 잠시 후 새로고침합니다.', 'info')
       await waitForServerRestartAndReload(lastKnownServerBootId, { onFailure: restoreRunButtonsWithError })
     }
@@ -6509,7 +6506,7 @@ if (updateAvailableNowBtn) {
     if (updateAvailableLaterBtn) updateAvailableLaterBtn.disabled = true
     if (updateAvailableProgressArea) updateAvailableProgressArea.classList.remove('hidden')
     if (updateAvailableActions) updateAvailableActions.style.display = 'none'
-    if (updateAvailableStatus) updateAvailableStatus.textContent = 'GitHub 코드 가져오는 중...'
+    if (updateAvailableStatus) updateAvailableStatus.textContent = 'GitHub 코드 가져오는 중…'
 
     const restoreModalActionsWithError = (msg) => {
       if (updateAvailableStatus) updateAvailableStatus.textContent = msg || '업데이트 실패'
@@ -6523,7 +6520,7 @@ if (updateAvailableNowBtn) {
       const res = await triggerSystemUpdateAPI()
       const prevBootId = res.boot_id || lastKnownServerBootId
       if (res.ok) {
-        if (updateAvailableStatus) updateAvailableStatus.textContent = '업데이트 성공! 서버 재시작을 기다리는 중...'
+        if (updateAvailableStatus) updateAvailableStatus.textContent = '업데이트 성공! 서버 재시작을 기다리는 중…'
         await waitForServerRestartAndReload(prevBootId, { onFailure: restoreModalActionsWithError })
       } else {
         restoreModalActionsWithError(res.message)
@@ -6533,7 +6530,7 @@ if (updateAvailableNowBtn) {
         restoreModalActionsWithError(err.message)
         return
       }
-      if (updateAvailableStatus) updateAvailableStatus.textContent = '서버 재시작을 감지했습니다. 잠시 후 새로고침합니다...'
+      if (updateAvailableStatus) updateAvailableStatus.textContent = '서버 재시작을 감지했습니다. 잠시 후 새로고침합니다…'
       await waitForServerRestartAndReload(lastKnownServerBootId, { onFailure: restoreModalActionsWithError })
     }
   })
@@ -7132,6 +7129,7 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     await renderWhiteboardPage({
       mode: workspaceModeController.getMode(),
       showToast,
+      showCustomConfirm,
       openDocumentPage: (docId, pageNum) => {
         const hash = `#viewer?id=${encodeURIComponent(docId)}${pageNum ? `&page=${encodeURIComponent(pageNum)}` : ''}`
         if (tabWorkspace) tabWorkspace.route(hash, { push: true })
@@ -8615,7 +8613,7 @@ function positionFolderCardMenu(menu, trigger) {
   menu.style.left = `${left}px`
   menu.style.top = `${top}px`
   menu.style.right = 'auto'
-  menu.style.zIndex = '100001'
+  menu.style.zIndex = 'var(--z-popover)'
 }
 
 function createFolderCard(folder) {
@@ -8933,8 +8931,8 @@ async function renderLibrary() {
   if (librarySearchInput) {
     librarySearchInput.value = ''
     librarySearchInput.placeholder = workspaceModeController.getMode() === 'general'
-      ? '문서 제목, 파일명, 번역된 내용 검색...'
-      : '논문 제목, 파일명, 번역된 내용 검색...'
+      ? '문서 제목, 파일명, 번역된 내용 검색…'
+      : '논문 제목, 파일명, 번역된 내용 검색…'
   }
   if (librarySearchClearBtn) librarySearchClearBtn.classList.add('hidden')
   if (librarySearchStatus) librarySearchStatus.classList.add('hidden')
@@ -9418,8 +9416,8 @@ function renderHeatmapMatrix(rawData) {
 async function renderLibraryHeatmapView(force = false) {
   if (!libraryHeatmapList) return
   libraryHeatmapList.innerHTML = force
-    ? '<div class="lib-empty"><p>AI가 논문을 다시 읽고 채점하는 중입니다... (다소 시간이 걸릴 수 있어요)</p></div>'
-    : '<div class="lib-empty"><p>불러오는 중...</p></div>'
+    ? '<div class="lib-empty"><p>AI가 논문을 다시 읽고 채점하는 중입니다… (다소 시간이 걸릴 수 있어요)</p></div>'
+    : '<div class="lib-empty"><p>불러오는 중…</p></div>'
   try {
     const data = await fetchLibraryHeatmapMatrix({ force })
     if (!isWorkspacePageVisible('graph')) return
@@ -9926,11 +9924,17 @@ function createEmptyState(variant = 'library') {
 }
 
 
+// created_at이 없거나 잘못된 문서는 'Invalid Date' 대신 대시를 보여준다.
+function formatDocAddedDate(value) {
+  const date = value ? new Date(value) : null
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString('ko-KR', { year: 'numeric', month: 'short', day: 'numeric' }) : '—'
+}
+
 // 카드/리스트 뷰 공용: 문서 데이터로부터 두 뷰가 함께 쓰는 마크업 조각을 미리 계산한다.
 function prepareDocItemHtml(doc) {
   const pct = getLibraryReadProgress(doc)
   const isDone = doc.metadata?.read === true || pct >= 100
-  const date = new Date(doc.created_at).toLocaleDateString('ko-KR', { year:'numeric', month:'short', day:'numeric' })
+  const date = formatDocAddedDate(doc.created_at)
 
   const categories = doc.metadata?.categories || []
   let tagsHtml = ''
@@ -10020,7 +10024,7 @@ function prepareDocItemHtml(doc) {
       </div>
     `
     ctaBtnHtml = `<button class="doc-open-btn doc-cta-compact" data-id="${doc.id}" title="열기">${openIcon}</button>`
-    ctaBtnFullHtml = `<button class="doc-open-btn" data-id="${doc.id}"><span>열기</span>${openIcon}</button>`
+    ctaBtnFullHtml = `<button class="doc-open-btn" data-id="${doc.id}">${openIcon}<span>열기</span></button>`
   }
 
   return { pct, isDone, categories, tagsHtml, displayTitle, isRead, dateHtml, checkBtnHtml, compareCheckHtml, expandBtnHtml, progressHtml, iconActionsHtml, ctaBtnHtml, ctaBtnFullHtml }
@@ -10432,7 +10436,7 @@ function createDocCard(doc) {
 
   // 즐겨찾기는 휴지통 문서에는 의미가 없어(체크/미리보기 버튼과 동일하게) 숨긴다.
   const favBtnHtml = state.currentLibraryTab === 'trash' ? '' : `
-    <button class="doc-card-fav-btn ${isFav ? 'active' : ''}" data-id="${escapeHtml(doc.id)}" title="즐겨찾기">${icon('star', 11)}</button>
+    <button class="doc-card-fav-btn ${isFav ? 'active' : ''}" data-id="${escapeHtml(doc.id)}" title="즐겨찾기">${icon('star', 14)}</button>
   `
 
   const card = document.createElement('div')
@@ -10709,7 +10713,7 @@ function ensureLibraryDetailPanel() {
             <dl id="lib-detail-quickinfo" class="lib-detail-quickinfo"></dl>
           </div>
           <div class="lib-detail-tags-block">
-            <div class="lib-detail-tags-heading"><h3>태그</h3><div><button id="lib-detail-tags-edit-btn" class="lib-detail-tag-action">편집</button><button id="lib-detail-tags-ai-btn" class="lib-detail-tag-action">AI 재분류</button></div></div>
+            <div class="lib-detail-tags-heading"><h3>태그</h3><div><button id="lib-detail-tags-edit-btn" class="lib-detail-tag-action">편집</button><button id="lib-detail-tags-ai-btn" class="lib-detail-tag-action ai-action-btn is-sm">${icon('sparkles', 14)}AI 재분류</button></div></div>
             <div id="lib-detail-tags" class="lib-detail-tags"></div>
           </div>
         </section>
@@ -10855,7 +10859,7 @@ function openLibraryDetailPanel(doc) {
   if (titleEl) titleEl.textContent = displayTitle
   const subtitleEl = $('lib-detail-subtitle')
   if (subtitleEl) {
-    const date = new Date(doc.created_at).toLocaleDateString('ko-KR', { year: 'numeric', month: 'short', day: 'numeric' })
+    const date = formatDocAddedDate(doc.created_at)
     subtitleEl.textContent = `등록 ${date} · ${doc.total_pages || 1}페이지`
   }
   const processingBadge = $('lib-detail-processing-badge')
@@ -11065,7 +11069,7 @@ async function loadLibraryDetailOverview(doc) {
   const pct = Math.round((translated / total) * 100)
   const status = getLibraryDocStatus(doc)
   const statusLabel = { unread: '읽지 않음', reading: '읽는 중', finished: '완료' }[status] || status
-  const addedDate = new Date(doc.created_at).toLocaleDateString('ko-KR', { year: 'numeric', month: 'short', day: 'numeric' })
+  const addedDate = formatDocAddedDate(doc.created_at)
 
   const isGeneralDocument = (doc.document_mode || 'research') === 'general'
   const quickInfoEl = $('lib-detail-quickinfo')
@@ -11077,10 +11081,10 @@ async function loadLibraryDetailOverview(doc) {
       <dt>상태</dt><dd>${escapeHtml(statusLabel)}</dd>`
     quickInfoEl.innerHTML = isGeneralDocument
       ? `<dt>문서 종류</dt><dd>${escapeHtml(workspaceModeController.getTypeLabel('general', doc.document_type || 'other'))}</dd>${commonInfo}`
-      : `<dt>Venue</dt><dd id="lib-detail-qi-venue">불러오는 중...</dd>${commonInfo}
-         <dt>DOI</dt><dd id="lib-detail-qi-doi">불러오는 중...</dd>
-         <dt>ArXiv</dt><dd id="lib-detail-qi-arxiv">불러오는 중...</dd>
-         <dt>Citations</dt><dd id="lib-detail-qi-citations">불러오는 중...</dd>`
+      : `<dt>Venue</dt><dd id="lib-detail-qi-venue">불러오는 중…</dd>${commonInfo}
+         <dt>DOI</dt><dd id="lib-detail-qi-doi">불러오는 중…</dd>
+         <dt>ArXiv</dt><dd id="lib-detail-qi-arxiv">불러오는 중…</dd>
+         <dt>Citations</dt><dd id="lib-detail-qi-citations">불러오는 중…</dd>`
   }
   // Venue/DOI/ArXiv/Citations는 문서 자체에 저장된 필드가 없어 OpenAlex 제목
   // 검색으로 채운다(서버가 첫 조회 때만 검색하고 이후엔 캐시 반환 - services/
@@ -11140,7 +11144,7 @@ async function loadLibraryDetailOverview(doc) {
 
   const myToken = ++libraryDetailSummaryReqToken
   const summaryEl = $('lib-detail-summary-text')
-  if (summaryEl) summaryEl.innerHTML = `<p class="lib-detail-summary-loading">AI 요약을 불러오는 중...</p>`
+  if (summaryEl) summaryEl.innerHTML = `<p class="lib-detail-summary-loading">AI 요약을 불러오는 중…</p>`
   try {
     const targetLang = getTranslationOptions().targetLang
     const data = await fetchPrimer(doc.id, targetLang)
@@ -11205,7 +11209,7 @@ async function loadLibraryDetailQuestions(doc) {
   const section = $('lib-detail-panel-questions')
   const countEl = $('lib-detail-tab-count-questions')
   if (!section) return
-  section.innerHTML = `<p class="lib-detail-empty">불러오는 중...</p>`
+  section.innerHTML = `<p class="lib-detail-empty">불러오는 중…</p>`
   try {
     const data = await getChatSessionsAPI(doc.document_mode || 'research')
     const sessions = (data.sessions || []).filter(s => s.doc_id === doc.id)
@@ -11251,7 +11255,7 @@ async function loadLibraryDetailRelated(doc) {
   const section = $('lib-detail-panel-related')
   const countEl = $('lib-detail-tab-count-related')
   if (!section) return
-  section.innerHTML = `<p class="lib-detail-empty">불러오는 중...</p>`
+  section.innerHTML = `<p class="lib-detail-empty">불러오는 중…</p>`
   try {
     const graph = await getLibraryGraphForDetail()
     const nodeId = `paper:${doc.id}`
@@ -11355,7 +11359,7 @@ function showDocPreview(doc) {
   const categories = doc.metadata?.categories || []
   docPreviewTags.innerHTML = categories.map(cat => `<span>${escapeHtml(cat)}</span>`).join('')
 
-  const date = new Date(doc.created_at).toLocaleDateString('ko-KR', { year: 'numeric', month: 'short', day: 'numeric' })
+  const date = formatDocAddedDate(doc.created_at)
   const translated = doc.translated_pages?.length || 0
   const total = doc.total_pages || 1
   docPreviewMeta.textContent = `등록 ${date} · 번역 ${translated}/${total}p`
@@ -11591,7 +11595,7 @@ function setPrimerModeCopy(isOverview) {
   }
   const loadingText = primerLoading?.querySelector('p')
   const errorText = primerError?.querySelector('p')
-  if (loadingText) loadingText.textContent = isOverview ? '문서 개요를 준비하고 있어요...' : '읽기 전 브리핑을 준비하고 있어요...'
+  if (loadingText) loadingText.textContent = isOverview ? '문서 개요를 준비하고 있어요…' : '읽기 전 브리핑을 준비하고 있어요…'
   if (errorText) errorText.textContent = isOverview ? '문서 개요를 불러오지 못했습니다.' : '브리핑을 불러오지 못했습니다.'
   setSectionLabel(primerQuestionsSection, isOverview ? '문서 유형별 빠른 질문' : '읽기 전에 스스로 답해보기')
   setSectionLabel(primerChecklistSection, isOverview ? '전제 조건·주의사항·핵심 지표' : '읽으면서 확인할 것')
@@ -12761,7 +12765,7 @@ function applyAnnotationToRange(range, type, textLayerDiv, pageNum, color) {
   saveAnnotations(state.sessionId, annotations)
   reRenderPageAnnotations(textLayerDiv, pageNum)
   globalAnalyticsTracker.trackInteraction(type, pageNum)
-  showToast(type === 'highlight' ? '하이라이트가 추가되었습니다 ✓' : '밑줄이 추가되었습니다 ✓', 'success')
+  showToast(type === 'highlight' ? '하이라이트가 추가되었습니다' : '밑줄이 추가되었습니다', 'success')
 }
 
 // 로컬 스토리지에 저장된 캐릭터 오프셋들로부터 어노테이션들을 복원하는 함수
@@ -13162,18 +13166,18 @@ function undoLastAnnotationAction() {
   if (action.kind === 'annotation') {
     restoreAnnotationItems(action.pageNum, action.items)
     if (textLayerDiv) reRenderPageAnnotations(textLayerDiv, action.pageNum)
-    const restoredMsg = action.items.length > 1 ? '선택 영역의 표시가 복원되었습니다 ✓' : (action.items[0].type === 'highlight' ? '하이라이트가 복원되었습니다 ✓' : '밑줄이 복원되었습니다 ✓')
+    const restoredMsg = action.items.length > 1 ? '선택 영역의 표시가 복원되었습니다' : (action.items[0].type === 'highlight' ? '하이라이트가 복원되었습니다' : '밑줄이 복원되었습니다')
     showToast(restoredMsg, 'success')
   } else if (action.kind === 'memo') {
     restoreMemoItems(action.pageNum, [action.memo])
     renderPageMemos(action.pageNum)
-    showToast('메모가 복원되었습니다 ✓', 'success')
+    showToast('메모가 복원되었습니다', 'success')
   } else if (action.kind === 'clear') {
     restoreAnnotationItems(action.pageNum, action.items)
     restoreMemoItems(action.pageNum, action.memos)
     if (textLayerDiv) reRenderPageAnnotations(textLayerDiv, action.pageNum)
     else renderPageMemos(action.pageNum)
-    showToast('삭제한 표시가 복원되었습니다 ✓', 'success')
+    showToast('삭제한 표시가 복원되었습니다', 'success')
   }
   return true
 }
@@ -13761,7 +13765,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
       if (isEditing) {
         const editor = document.createElement('textarea')
         editor.className = 'floating-memo-textarea'
-        editor.placeholder = '메모를 입력하세요 (Markdown 및 LaTeX 지원)...'
+        editor.placeholder = '메모를 입력하세요 (Markdown 및 LaTeX 지원)…'
         editor.value = memo.content || ''
         body.replaceChildren(editor)
         actions.innerHTML = `
@@ -14401,9 +14405,9 @@ function createSelectionMenu() {
 
       <div class="menu-divider" aria-hidden="true"></div>
     </div>
-    <button type="button" class="menu-btn ask-ai-btn" title="AI 어시스턴트에게 질문" aria-label="AI 어시스턴트에게 질문">
+    <button type="button" class="menu-btn ask-ai-btn ai-action-btn is-sm" title="AI 어시스턴트에게 질문" aria-label="AI 어시스턴트에게 질문">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
-      <span>Ask AI</span>
+      <span>${t('viewer:selection.askAi')}</span>
     </button>
   `
   document.body.appendChild(menu)
@@ -14759,9 +14763,9 @@ function createAnnHoverTooltip() {
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>
     </button>
     <div class="menu-divider" aria-hidden="true"></div>
-    <button type="button" class="menu-btn ask-ai-btn ask-ai-ann-btn" title="AI 어시스턴트에게 질문" aria-label="AI 어시스턴트에게 질문">
+    <button type="button" class="menu-btn ask-ai-btn ask-ai-ann-btn ai-action-btn is-sm" title="AI 어시스턴트에게 질문" aria-label="AI 어시스턴트에게 질문">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
-      <span>Ask AI</span>
+      <span>${t('viewer:selection.askAi')}</span>
     </button>
   `
   document.body.appendChild(tooltip)
@@ -14818,7 +14822,7 @@ function createAnnHoverTooltip() {
         if (removed.length > 0) {
           saveAnnotations(state.sessionId, annotations)
           pushAnnotationUndo({ kind: 'annotation', pageNum, items: removed })
-          showToast('표시가 삭제되었습니다 ✓', 'success')
+          showToast('표시가 삭제되었습니다', 'success')
           reRenderPageAnnotations(textLayerDiv, pageNum)
         }
       }
@@ -14859,7 +14863,7 @@ function createAnnHoverTooltip() {
                 if (removed.length > 0) {
                   saveAnnotations(state.sessionId, annotations)
                   pushAnnotationUndo({ kind: 'annotation', pageNum, items: removed })
-                  showToast('표시가 삭제되었습니다 ✓', 'success')
+                  showToast('표시가 삭제되었습니다', 'success')
                   reRenderPageAnnotations(textLayerDiv, pageNum)
                 }
               }
@@ -14882,7 +14886,7 @@ function createAnnHoverTooltip() {
       allMemosObj[`page_${activeHoveredPageNum}`] = pageMemos.filter(m => m.id !== activeHoveredMemo.id)
       saveMemos(state.sessionId, allMemosObj)
       pushAnnotationUndo({ kind: 'memo', pageNum: activeHoveredPageNum, memo: activeHoveredMemo })
-      showToast('메모가 삭제되었습니다 ✓', 'success')
+      showToast('메모가 삭제되었습니다', 'success')
       renderPageMemos(activeHoveredPageNum)
     } else if (activeHoveredSentenceIdx != null && !isNaN(activeHoveredSentenceIdx)) {
       createFloatingMemoForSentence(activeHoveredPageNum, activeHoveredSentenceIdx)
@@ -15176,7 +15180,7 @@ function clearAnnotationsInRange(range, textLayerDiv, pageNum) {
   if (removedAnnotations.length > 0) saveAnnotations(state.sessionId, annotations)
   if (removedMemos.length > 0) saveMemos(state.sessionId, allMemosObj)
   pushAnnotationUndo({ kind: 'clear', pageNum, items: removedAnnotations, memos: removedMemos })
-  showToast('선택 영역의 표시가 삭제되었습니다 ✓', 'success')
+  showToast('선택 영역의 표시가 삭제되었습니다', 'success')
   // 메모 재렌더링까지 포함한다
   reRenderPageAnnotations(textLayerDiv, pageNum)
   window.getSelection().removeAllRanges()
@@ -16596,7 +16600,7 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false } = {}) 
   itemsEl.innerHTML = targets.map((target, idx) => `
     <button type="button" class="figure-preview-tooltip-item" data-idx="${idx}" aria-label="${escapeHtml(t('viewer:a11y.figureItem', { label: target.label, page: target.page }))}">
       <div class="figure-preview-tooltip-label">${escapeHtml(target.label)} · p.${target.page}</div>
-      <div class="figure-preview-tooltip-loading">${icon('refreshCw', 14, 'style="vertical-align:-2px;margin-right:4px"')}불러오는 중...</div>
+      <div class="figure-preview-tooltip-loading">${icon('refreshCw', 14, 'style="vertical-align:-2px;margin-right:4px"')}불러오는 중…</div>
       <img class="figure-preview-tooltip-img hidden" alt="" />
       ${target.caption ? `<div class="figure-preview-tooltip-caption">${renderBoldText(target.caption)}</div>` : ''}
     </button>
@@ -16963,7 +16967,7 @@ async function resolveCitationTooltip() {
     citationTooltipReferences.map(ref => ref.key).join('\u0000') === requestedRefs.map(ref => ref.key).join('\u0000')
 
   resolveBtn.disabled = true
-  resolveBtn.innerHTML = `${icon('refreshCw', 12, 'style="vertical-align:-2px;margin-right:4px"')}찾는 중...`
+  resolveBtn.innerHTML = `${icon('refreshCw', 12, 'style="vertical-align:-2px;margin-right:4px"')}찾는 중…`
 
   try {
     const results = await Promise.all(requestedRefs.map(async ref => {
@@ -17510,13 +17514,13 @@ function appendActionButtons(msgEl, role, content) {
 
     const regenBtn = document.createElement('button')
     regenBtn.className = 'msg-action-btn'
-    regenBtn.innerHTML = `${icon('refreshCw', 12, 'style="vertical-align:-2px;margin-right:3px"')}다시 받기`
+    regenBtn.innerHTML = `${icon('refreshCw', 12, 'style="vertical-align:-2px;margin-right:3px"')}다시 생성`
     regenBtn.style.background = 'none'
     regenBtn.style.border = 'none'
     regenBtn.style.color = 'var(--text-muted)'
     regenBtn.style.fontSize = '11px'
     regenBtn.style.cursor = 'pointer'
-    regenBtn.title = '답변 다시 생성'
+    regenBtn.title = '다시 생성'
     regenBtn.addEventListener('click', () => {
       regenerateResponse(msgEl)
     })
@@ -20643,11 +20647,13 @@ async function loadPDFOutline({ preparing = false } = {}) {
   const docId = state.sessionId
   const generation = documentOpenGeneration
   const isCurrent = () => state.sessionId === docId && documentOpenGeneration === generation
-  outlineContent.innerHTML = '<div style="font-size:12px; color:var(--text-muted); text-align:center; padding:20px;">목차 로드 중...</div>'
+  outlineContent.innerHTML = '<div style="font-size:12px; color:var(--text-muted); text-align:center; padding:20px;">목차 로드 중…</div>'
 
+  // AI summary buttons keep their sparkles icon across label changes.
+  const setAiLabel = (button, label) => { button.innerHTML = icon('sparkles', 14, 'aria-hidden="true"'); button.append(label) }
   const waitForSummary = async (chapter, button, result) => {
     button.disabled = true
-    button.textContent = t('viewer:chapter.summarizing')
+    setAiLabel(button, t('viewer:chapter.summarizing'))
     try {
       let response = await getChapterSummaryAPI(state.sessionId, chapter.id)
       while (response.status !== 'completed') {
@@ -20657,10 +20663,10 @@ async function loadPDFOutline({ preparing = false } = {}) {
       }
       result.hidden = false
       result.innerHTML = renderChapterSummaryHtml(response.summary, { title: chapter.title, keyPoints: t('viewer:chapter.keyPoints'), terms: t('viewer:chapter.terms'), limitations: t('viewer:chapter.limitations') })
-      button.textContent = t('viewer:chapter.viewAgain')
+      setAiLabel(button, t('viewer:chapter.viewAgain'))
     } catch (error) {
       showToast(error.message || t('viewer:chapter.failed'), 'error')
-      button.textContent = t('viewer:chapter.retry')
+      setAiLabel(button, t('viewer:chapter.retry'))
     } finally { button.disabled = false }
   }
 
@@ -20676,8 +20682,8 @@ async function loadPDFOutline({ preparing = false } = {}) {
     if (chapterData.status === 'available') {
       if (outline?.length) renderOutlineTree(outlineContent, outline, page => scrollToPage(viewerScrollContainer, page))
       const fullButton = document.createElement('button')
-      fullButton.type = 'button'; fullButton.className = 'btn btn-secondary outline-full-summary-btn'
-      fullButton.textContent = t('viewer:chapter.full')
+      fullButton.type = 'button'; fullButton.className = 'btn btn-secondary outline-full-summary-btn ai-action-btn is-sm'
+      setAiLabel(fullButton, t('viewer:chapter.full'))
       const cancelFullButton = document.createElement('button')
       cancelFullButton.type = 'button'; cancelFullButton.className = 'btn btn-secondary outline-full-summary-cancel-btn'; cancelFullButton.hidden = true
       cancelFullButton.textContent = t('viewer:chapter.cancel')
@@ -20702,7 +20708,7 @@ async function loadPDFOutline({ preparing = false } = {}) {
             { title: t('viewer:chapter.fullTitle'), confirmText: t('viewer:chapter.fullStart'), danger: false },
           )
           if (!accepted) return
-          fullButton.disabled = true; fullButton.textContent = t('viewer:chapter.fullRunning')
+          fullButton.disabled = true; setAiLabel(fullButton, t('viewer:chapter.fullRunning'))
           let status = await startFullSummaryAPI(state.sessionId)
           activeFullTaskId = status.task_id || null
           cancelFullButton.hidden = !activeFullTaskId
@@ -20714,10 +20720,10 @@ async function loadPDFOutline({ preparing = false } = {}) {
           }
           const panel = document.createElement('div'); panel.className = 'outline-summary-result'
           panel.innerHTML = renderFullSummaryHtml(status.summary, { title: t('viewer:chapter.fullTitle'), keyPoints: t('viewer:chapter.keyPoints'), connections: t('viewer:chapter.connections'), limitations: t('viewer:chapter.limitations') })
-          fullButton.after(panel); fullButton.textContent = t('viewer:chapter.fullView')
+          fullButton.after(panel); setAiLabel(fullButton, t('viewer:chapter.fullView'))
         } catch (error) {
           if (!fullCancelRequested) showToast(error.message || t('viewer:chapter.fullFailed'), 'error')
-          fullButton.textContent = t('viewer:chapter.retry')
+          setAiLabel(fullButton, t('viewer:chapter.retry'))
         } finally {
           fullButton.disabled = false; cancelFullButton.hidden = true; activeFullTaskId = null; fullCancelRequested = false
         }
@@ -20729,8 +20735,8 @@ async function loadPDFOutline({ preparing = false } = {}) {
         nav.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">${escapeHtml(chapter.title)}</span><small class="outline-chapter-pages">${chapter.start_page}–${chapter.end_page}</small>`
         nav.addEventListener('click', () => scrollToPage(viewerScrollContainer, chapter.start_page))
         nav.title = t('viewer:goToPage', { page: chapter.start_page })
-        const summary = document.createElement('button'); summary.type = 'button'; summary.className = 'outline-summary-btn'
-        summary.textContent = chapter.summary_status === 'completed' ? t('viewer:chapter.view') : t('viewer:chapter.summarize')
+        const summary = document.createElement('button'); summary.type = 'button'; summary.className = 'outline-summary-btn ai-action-btn is-sm'
+        setAiLabel(summary, chapter.summary_status === 'completed' ? t('viewer:chapter.view') : t('viewer:chapter.summarize'))
         const result = document.createElement('div'); result.className = 'outline-summary-result'; result.hidden = true
         summary.addEventListener('click', () => waitForSummary(chapter, summary, result))
         row.append(nav, summary, result); outlineContent.appendChild(row)
