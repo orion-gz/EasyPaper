@@ -1554,5 +1554,5 @@
   "researchGraph.chat.relBothAxes": "Domain + Method",
   "researchGraph.chat.relSameDomain": "Same Domain",
   "researchGraph.chat.relSameMethod": "Same Method",
-  "researchGraph.actions.openWhiteboard": "Whiteboard from Linked Papers ({{count}})"
+  "researchGraph.actions.openWhiteboard": "Whiteboard from Linked Papers"
 }

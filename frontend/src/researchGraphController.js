@@ -3075,9 +3075,7 @@ export function createResearchGraphController(deps) {
           <button type="button" id="rg-fav-paper-btn" class="rg-detail-icon-btn" title="${escapeHtml(t('common:researchGraph.legend.statusFavorite'))}" aria-label="${escapeHtml(t('common:researchGraph.legend.statusFavorite'))}">${icon('star', 15)}</button>
         </div>
         ${askNodeBtnHtml}
-        ${connectedPaperIds.length > 0 ? `
-          <button type="button" id="rg-paper-whiteboard-btn" class="rg-detail-open-btn" style="margin-bottom:10px">${icon('whiteboard', 13)}<span>${escapeHtml(t('common:researchGraph.actions.openWhiteboard', { count: new Set(connectedPaperIds).size }))}</span></button>
-        ` : ''}
+        <button type="button" id="rg-paper-whiteboard-btn" class="rg-detail-open-btn" style="margin-bottom:10px">${icon('whiteboard', 13)}<span>${escapeHtml(t('common:researchGraph.actions.openWhiteboard'))}</span></button>
         ${compareCandidateIds.length >= COMPARE_MIN_DOCS ? `
           <button type="button" id="rg-paper-compare-btn" class="rg-detail-open-btn" style="margin-bottom:10px">${icon('compare', 13)}<span>${escapeHtml(t('common:researchGraph.actions.compareConnected', { count: compareCandidateIds.length }))}</span></button>
         ` : ''}

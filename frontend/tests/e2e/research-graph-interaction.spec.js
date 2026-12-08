@@ -250,6 +250,7 @@ test('research graph banner radius, right-sidebar AI Q&A with node context, and 
 
   // 3. Opening compare chat from Research Graph hides library/chat-list and renders opaque compare screen
   await page.locator('#rg-inspector-tab-details').click()
+  await expect(page.locator('#rg-paper-whiteboard-btn')).toBeVisible()
   await page.locator('#rg-paper-compare-btn').click()
   await expect(page.locator('#compare-screen')).toHaveClass(/active/)
   await expect(page.locator('#library-screen')).not.toHaveClass(/active/)
