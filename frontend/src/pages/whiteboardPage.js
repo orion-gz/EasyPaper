@@ -174,9 +174,15 @@ function mountWhiteboardPage(root, initialHost) {
             ${icon('panelLeft', 16)}
           </button>
           <div class="wb-board-picker">
-            <select id="wb-board-select" class="wb-board-select" aria-label="${escapeHtml(t('whiteboard:board.selectBoard'))}"></select>
-            <input type="text" id="wb-board-title-input" class="wb-board-title-input hidden" maxlength="120" aria-label="${escapeHtml(t('whiteboard:board.rename'))}" />
+            <button type="button" class="wb-board-select-btn" id="wb-board-select-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="${escapeHtml(t('whiteboard:board.selectBoard'))}">
+              <span class="wb-board-select-label" id="wb-board-select-label"></span>
+              <span class="wb-board-caret">${icon('chevronDown', 13)}</span>
+            </button>
+            <div class="wb-board-dropdown hidden" id="wb-board-dropdown" role="listbox"></div>
           </div>
+          <button type="button" class="wb-icon-btn" id="wb-board-new-btn" title="${escapeHtml(t('whiteboard:board.newBoard'))}" aria-label="${escapeHtml(t('whiteboard:board.newBoard'))}">
+            ${icon('plus', 16)}
+          </button>
           <span class="wb-save-status" id="wb-save-status" role="status" aria-live="polite">${escapeHtml(t('whiteboard:save.saved'))}</span>
         </div>
 
@@ -243,18 +249,6 @@ function mountWhiteboardPage(root, initialHost) {
 
               <div class="wb-kebab-section">
                 <div class="wb-kebab-section-title" role="presentation">${escapeHtml(t('whiteboard:menu.sectionBoard'))}</div>
-                <button type="button" class="wb-kebab-item" id="wb-board-new-btn">
-                  ${icon('plus', 15)}
-                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:board.newBoard'))}</span>
-                </button>
-                <button type="button" class="wb-kebab-item" id="wb-board-rename-btn">
-                  ${icon('edit3', 14)}
-                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:board.rename'))}</span>
-                </button>
-                <button type="button" class="wb-kebab-item" id="wb-board-dup-btn">
-                  ${icon('copy', 14)}
-                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:board.duplicate'))}</span>
-                </button>
                 <details class="wb-kebab-disclosure" id="wb-export-disclosure">
                   <summary class="wb-kebab-item" id="wb-export-btn">
                     ${icon('download', 15)}
@@ -335,8 +329,10 @@ function mountWhiteboardPage(root, initialHost) {
   const workspaceBody = root.querySelector('#wb-workspace-body')
   const canvasArea = root.querySelector('#wb-canvas-area')
   const drawerToggleBtn = root.querySelector('#wb-drawer-toggle-btn')
-  const boardSelect = root.querySelector('#wb-board-select')
-  const boardTitleInput = root.querySelector('#wb-board-title-input')
+  const boardPicker = root.querySelector('.wb-board-picker')
+  const boardSelectBtn = root.querySelector('#wb-board-select-btn')
+  const boardSelectLabel = root.querySelector('#wb-board-select-label')
+  const boardDropdown = root.querySelector('#wb-board-dropdown')
   const saveStatusEl = root.querySelector('#wb-save-status')
   const searchWrap = root.querySelector('#wb-board-search-wrap')
   const searchToggleBtn = root.querySelector('#wb-board-search-toggle')
@@ -2673,8 +2669,24 @@ function mountWhiteboardPage(root, initialHost) {
 
   // ── Multi-Board Switcher & CRUD ──────────────────────────────────────────
 
+  function setBoardDropdownOpen(open) {
+    boardDropdown.classList.toggle('hidden', !open)
+    boardSelectBtn.classList.toggle('open', open)
+    boardSelectBtn.setAttribute('aria-expanded', String(open))
+  }
+
   function renderBoardSelect() {
-    boardSelect.innerHTML = boards.map(b => `<option value="${escapeHtml(b.id)}"${b.id === activeBoardId ? ' selected' : ''}>${escapeHtml(b.title)}</option>`).join('')
+    const active = boards.find(b => b.id === activeBoardId)
+    boardSelectLabel.textContent = active?.title || boardTitle || ''
+    boardDropdown.innerHTML = boards.map(b => {
+      const isActive = b.id === activeBoardId
+      const actions = isActive ? `
+        <button type="button" class="wb-board-option-action" data-act="rename" title="${escapeHtml(t('whiteboard:board.rename'))}" aria-label="${escapeHtml(t('whiteboard:board.rename'))}">${icon('edit3', 13)}</button>
+        <button type="button" class="wb-board-option-action" data-act="dup" title="${escapeHtml(t('whiteboard:board.duplicate'))}" aria-label="${escapeHtml(t('whiteboard:board.duplicate'))}">${icon('copy', 13)}</button>` : ''
+      return `<div class="wb-board-option${isActive ? ' active' : ''}" role="option" aria-selected="${isActive}" data-board-id="${escapeHtml(b.id)}">
+        <span class="wb-board-option-title">${escapeHtml(b.title)}</span>${actions}
+      </div>`
+    }).join('')
   }
 
   async function loadBoard(boardId, { preserveAutoBuild = false } = {}) {
@@ -2707,8 +2719,25 @@ function mountWhiteboardPage(root, initialHost) {
     try { localStorage.setItem('easypaper_last_whiteboard_id', activeBoardId) } catch {}
   }
 
-  boardSelect.addEventListener('change', async () => {
-    const nextId = boardSelect.value
+  boardSelectBtn.addEventListener('click', () => {
+    setBoardDropdownOpen(boardDropdown.classList.contains('hidden'))
+  })
+  document.addEventListener('click', e => {
+    if (!boardPicker.contains(e.target)) setBoardDropdownOpen(false)
+  })
+
+  boardDropdown.addEventListener('click', async e => {
+    const actBtn = e.target.closest('[data-act]')
+    if (actBtn) {
+      if (actBtn.dataset.act === 'rename') startRename()
+      else if (actBtn.dataset.act === 'dup') { setBoardDropdownOpen(false); await duplicateBoard() }
+      return
+    }
+    if (e.target.closest('.wb-board-option-input')) return
+    const opt = e.target.closest('.wb-board-option')
+    if (!opt) return
+    setBoardDropdownOpen(false)
+    const nextId = opt.dataset.boardId
     if (!nextId || nextId === activeBoardId) return
     try {
       await loadBoard(nextId)
@@ -2718,7 +2747,6 @@ function mountWhiteboardPage(root, initialHost) {
   })
 
   root.querySelector('#wb-board-new-btn').addEventListener('click', async () => {
-    closeKebabMenu()
     try {
       if (dirty) await flushSave()
       const created = await createWhiteboardAPI({
@@ -2738,35 +2766,40 @@ function mountWhiteboardPage(root, initialHost) {
     }
   })
 
-  const renameBtn = root.querySelector('#wb-board-rename-btn')
-  function finishRename(commit) {
-    const next = boardTitleInput.value.trim()
-    boardTitleInput.classList.add('hidden')
-    boardSelect.classList.remove('hidden')
-    if (commit && next && next !== boardTitle) {
-      boardTitle = next
-      const entry = boards.find(b => b.id === activeBoardId)
-      if (entry) entry.title = next
+  function startRename() {
+    const row = boardDropdown.querySelector('.wb-board-option.active')
+    const titleEl = row?.querySelector('.wb-board-option-title')
+    if (!titleEl) return
+    const input = document.createElement('input')
+    input.type = 'text'
+    input.className = 'wb-board-option-input'
+    input.maxLength = 120
+    input.value = boardTitle
+    input.setAttribute('aria-label', t('whiteboard:board.rename'))
+    titleEl.replaceWith(input)
+    let done = false
+    const finish = commit => {
+      if (done) return
+      done = true
+      const next = input.value.trim()
+      if (commit && next && next !== boardTitle) {
+        boardTitle = next
+        const entry = boards.find(b => b.id === activeBoardId)
+        if (entry) entry.title = next
+        scheduleSave(true)
+      }
       renderBoardSelect()
-      scheduleSave(true)
     }
+    input.addEventListener('blur', () => finish(true))
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') finish(true)
+      if (e.key === 'Escape') finish(false)
+    })
+    input.focus()
+    input.select()
   }
-  renameBtn.addEventListener('click', () => {
-    closeKebabMenu()
-    boardTitleInput.value = boardTitle
-    boardSelect.classList.add('hidden')
-    boardTitleInput.classList.remove('hidden')
-    boardTitleInput.focus()
-    boardTitleInput.select()
-  })
-  boardTitleInput.addEventListener('blur', () => finishRename(true))
-  boardTitleInput.addEventListener('keydown', e => {
-    if (e.key === 'Enter') finishRename(true)
-    if (e.key === 'Escape') finishRename(false)
-  })
 
-  root.querySelector('#wb-board-dup-btn').addEventListener('click', async () => {
-    closeKebabMenu()
+  async function duplicateBoard() {
     if (!activeBoardId) return
     try {
       if (dirty) await flushSave()
@@ -2783,7 +2816,7 @@ function mountWhiteboardPage(root, initialHost) {
     } catch (err) {
       toast(err?.message || t('whiteboard:board.duplicateError'), 'error')
     }
-  })
+  }
 
   root.querySelector('#wb-board-del-btn').addEventListener('click', async () => {
     closeKebabMenu()

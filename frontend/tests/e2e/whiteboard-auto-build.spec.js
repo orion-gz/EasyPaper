@@ -351,7 +351,7 @@ test('empty whiteboard AI CTA builds zones, non-overlapping headers/cards, conne
   await expect(page.locator('.wb-connector-label.has-description')).toHaveCount(1)
 
   // Default board title was auto-renamed to AI's suggested title
-  await expect(page.locator('#wb-board-select option:checked')).toHaveText('효율적 시퀀스 모델링 지도')
+  await expect(page.locator('#wb-board-select-label')).toHaveText('효율적 시퀀스 모델링 지도')
 
   // Verify real DOM bounding boxes: ZERO overlap among .wb-group-header elements and each stays inside a .wb-frame
   const overlapAudit = await page.evaluate(() => {
@@ -436,7 +436,7 @@ test('top bar AI button on non-empty board succeeds in "Create new whiteboard" m
   // New board created, NOT aborted, populated with 2 zones & 3 papers, and auto-renamed
   await expect(page.locator('.wb-frame')).toHaveCount(2)
   await expect(page.locator('.wb-group-header')).toHaveCount(3)
-  await expect(page.locator('#wb-board-select option:checked')).toHaveText('효율적 시퀀스 모델링 지도')
+  await expect(page.locator('#wb-board-select-label')).toHaveText('효율적 시퀀스 모델링 지도')
   expect(boards.size).toBe(2)
   expect(getAutoBuildRequests().length).toBe(1)
   expect(getAutoBuildRequests()[0].scope).toBe('board')

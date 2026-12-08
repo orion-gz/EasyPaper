@@ -78,7 +78,7 @@
   "autoBuild.targetAppend": "현재 보드 빈 영역에 추가",
   "autoBuild.targetLabel": "생성 위치",
   "autoBuild.targetNewBoard": "새 화이트보드에 생성",
-  "autoBuild.topbarBtn": "AI 자동 작성",
+  "autoBuild.topbarBtn": "AI 작성",
   "autoBuild.topbarTitle": "업로드된 논문을 AI가 유사 관계별로 분류해 화이트보드를 자동 작성합니다",
   "autoBuild.undoHint": "작성 완료 후 Ctrl+Z 한 번으로 전체 되돌리기가 가능합니다.",
   "board.confirmDelete": "\"{{title}}\" 화이트보드를 삭제할까요?",
