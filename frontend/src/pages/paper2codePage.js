@@ -495,6 +495,7 @@ function mountPaper2CodePage(root, initialHost) {
   let projectState = null
   let loadSequence = 0
   let dropdownOpen = false
+  let kebabOpen = false
   let paperSearchQuery = ''
   let activeTarget = { type: 'concept', conceptId: null }
   let showConfigure = false
@@ -571,9 +572,7 @@ function mountPaper2CodePage(root, initialHost) {
           </button>
           <div class="p2c-paper-picker" id="p2c-paper-picker">
             <button type="button" class="p2c-paper-picker-btn" id="p2c-paper-picker-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="${escapeHtml(t('paper2code:topbar.selectPaperAria'))}">
-              <span class="p2c-paper-picker-icon">${icon('bookOpen', 14)}</span>
               <span class="p2c-paper-picker-label" id="p2c-paper-picker-label">${escapeHtml(t('paper2code:topbar.selectPaper'))}</span>
-              <span class="p2c-paper-picker-badges" id="p2c-paper-picker-badges"></span>
               <span class="p2c-caret">${icon('chevronDown', 13)}</span>
             </button>
             <div class="p2c-paper-dropdown hidden" id="p2c-paper-dropdown">
@@ -584,27 +583,47 @@ function mountPaper2CodePage(root, initialHost) {
               <div class="p2c-paper-list" id="p2c-paper-list" role="listbox"></div>
             </div>
           </div>
-          <button type="button" class="p2c-icon-btn" id="p2c-refresh-btn" title="${escapeHtml(t('paper2code:topbar.refresh'))}" aria-label="${escapeHtml(t('paper2code:topbar.refresh'))}">
-            ${icon('refreshCw', 14)}
-          </button>
-          <div class="p2c-topbar-pills" id="p2c-topbar-pills"></div>
+          <div class="p2c-topbar-meta" id="p2c-topbar-pills"></div>
         </div>
         <div class="p2c-topbar-right">
-          <div class="p2c-topbar-model-picker" id="p2c-topbar-model-picker" title="${escapeHtml(t('paper2code:topbar.modelPickerTitle'))}" aria-label="${escapeHtml(t('paper2code:topbar.modelPickerTitle'))}">
-            <div id="p2c-topbar-model-picker-mount"></div>
-          </div>
-          <button type="button" class="p2c-btn p2c-btn-primary" id="p2c-generate-btn">
+          <button type="button" class="p2c-action-pill p2c-action-pill-ai" id="p2c-generate-btn">
             ${icon('sparkles', 14)}
             <span id="p2c-generate-btn-label">${escapeHtml(t('paper2code:topbar.generate'))}</span>
           </button>
-          <button type="button" class="p2c-btn p2c-btn-ghost" id="p2c-full-example-btn">
-            ${icon('play', 13)}
-            <span>${escapeHtml(t('paper2code:topbar.fullExample'))}</span>
+          <button type="button" class="p2c-icon-btn" id="p2c-assistant-toggle-btn" title="${escapeHtml(t('paper2code:topbar.toggleAssistantTitle'))}" aria-label="${escapeHtml(t('paper2code:topbar.toggleAssistant'))}">
+            ${icon('messageCircle', 16)}
           </button>
-          <button type="button" class="p2c-btn p2c-btn-ghost" id="p2c-assistant-toggle-btn" title="${escapeHtml(t('paper2code:topbar.toggleAssistantTitle'))}">
-            ${icon('messageCircle', 14)}
-            <span>${escapeHtml(t('paper2code:topbar.toggleAssistant'))}</span>
-          </button>
+          <div class="p2c-kebab-wrap" id="p2c-kebab-wrap">
+            <button type="button" class="p2c-icon-btn p2c-kebab-trigger" id="p2c-kebab-btn" title="${escapeHtml(t('paper2code:topbar.menuOpen'))}" aria-label="${escapeHtml(t('paper2code:topbar.menuOpen'))}" aria-haspopup="dialog" aria-expanded="false" aria-controls="p2c-kebab-menu">
+              ${icon('moreVertical', 16)}
+            </button>
+            <div class="p2c-kebab-menu hidden" id="p2c-kebab-menu" role="dialog" aria-modal="false" aria-label="${escapeHtml(t('paper2code:topbar.menuOpen'))}">
+              <div class="p2c-kebab-section">
+                <div class="p2c-kebab-section-title" id="p2c-kebab-ai-title" role="presentation">${escapeHtml(t('paper2code:topbar.menuAiModel'))}</div>
+                <div class="p2c-kebab-ai-block">
+                  <div class="p2c-topbar-model-picker" id="p2c-topbar-model-picker" title="${escapeHtml(t('paper2code:topbar.modelPickerTitle'))}" aria-label="${escapeHtml(t('paper2code:topbar.modelPickerTitle'))}">
+                    <div id="p2c-topbar-model-picker-mount"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="p2c-kebab-divider"></div>
+              <div class="p2c-kebab-section">
+                <div class="p2c-kebab-section-title" id="p2c-kebab-actions-title" role="presentation">${escapeHtml(t('paper2code:topbar.menuActions'))}</div>
+                <button type="button" class="p2c-kebab-item" id="p2c-full-example-btn">
+                  ${icon('play', 14)}
+                  <span class="p2c-kebab-item-label">${escapeHtml(t('paper2code:topbar.fullExample'))}</span>
+                </button>
+                <button type="button" class="p2c-kebab-item" id="p2c-refresh-btn">
+                  ${icon('refreshCw', 14)}
+                  <span class="p2c-kebab-item-label">${escapeHtml(t('paper2code:topbar.refresh'))}</span>
+                </button>
+                <a class="p2c-kebab-item hidden" id="p2c-kebab-repo-link" target="_blank" rel="noopener noreferrer">
+                  ${icon('externalLink', 14)}
+                  <span class="p2c-kebab-item-label">${escapeHtml(t('paper2code:topbar.openRepoTitle'))}</span>
+                </a>
+              </div>
+            </div>
+          </div>
         </div>
       </header>
       <div class="p2c-body">
@@ -618,7 +637,6 @@ function mountPaper2CodePage(root, initialHost) {
   const paperPickerEl = root.querySelector('#p2c-paper-picker')
   const paperPickerBtn = root.querySelector('#p2c-paper-picker-btn')
   const paperPickerLabel = root.querySelector('#p2c-paper-picker-label')
-  const paperPickerBadges = root.querySelector('#p2c-paper-picker-badges')
   const paperDropdownEl = root.querySelector('#p2c-paper-dropdown')
   const paperSearchInput = root.querySelector('#p2c-paper-search-input')
   const paperListEl = root.querySelector('#p2c-paper-list')
@@ -630,6 +648,12 @@ function mountPaper2CodePage(root, initialHost) {
   const generateBtnLabel = root.querySelector('#p2c-generate-btn-label')
   const fullExampleBtn = root.querySelector('#p2c-full-example-btn')
   const assistantToggleBtn = root.querySelector('#p2c-assistant-toggle-btn')
+  const kebabWrapEl = root.querySelector('#p2c-kebab-wrap')
+  const kebabBtn = root.querySelector('#p2c-kebab-btn')
+  const kebabMenuEl = root.querySelector('#p2c-kebab-menu')
+  const kebabAiTitleEl = root.querySelector('#p2c-kebab-ai-title')
+  const kebabActionsTitleEl = root.querySelector('#p2c-kebab-actions-title')
+  const kebabRepoLinkEl = root.querySelector('#p2c-kebab-repo-link')
   const stageAreaEl = root.querySelector('#p2c-stage-area')
   const rightPaneEl = root.querySelector('#p2c-right-pane')
 
@@ -811,66 +835,61 @@ function mountPaper2CodePage(root, initialHost) {
       showConfigure,
     })
 
-    // Paper picker trigger label & badges
+    // Paper picker trigger label
     if (selectedPaper || projectState?.document) {
-      paperPickerLabel.textContent = selectedPaper?.title
+      const titleText = selectedPaper?.title
         || projectState?.document?.title
         || selectedPaper?.filename
         || selectedDocId
-      paperPickerBadges.replaceChildren()
-      if (selectedPaper) {
-        const badges = getPaperBadges(selectedPaper)
-        for (const b of badges.slice(0, 2)) {
-          const span = doc.createElement('span')
-          span.className = `p2c-badge p2c-badge-${b.kind}`
-          span.textContent = b.label
-          paperPickerBadges.append(span)
-        }
-      }
+      paperPickerLabel.textContent = titleText
+      paperPickerBtn.title = titleText
     } else {
       paperPickerLabel.textContent = t('paper2code:topbar.selectPaper')
-      paperPickerBadges.replaceChildren()
+      paperPickerBtn.title = t('paper2code:topbar.selectPaperAria')
     }
 
-    // Source & Language pills
+    // Subtle inline source & language metadata (mirrors whiteboard save-status weight)
     topbarPillsEl.replaceChildren()
-    if (project && (hasProject || project.status === 'ready')) {
-      const sourcePill = doc.createElement('span')
-      sourcePill.className = `p2c-pill ${project.source_type === 'official_github' ? 'p2c-pill-github' : 'p2c-pill-ai'}`
-      if (project.source_type === 'official_github') {
-        sourcePill.innerHTML = icon('gitBranch', 12)
-        const text = doc.createElement('span')
-        text.textContent = t('paper2code:topbar.sourceGithub')
-        sourcePill.append(text)
-        const safeHref = safeGithubHref(project.repo_url)
-        if (safeHref) {
-          const link = doc.createElement('a')
-          link.className = 'p2c-pill-link'
-          link.href = safeHref
-          link.target = '_blank'
-          link.rel = 'noopener noreferrer'
-          link.title = t('paper2code:topbar.openRepoTitle')
-          link.innerHTML = icon('externalLink', 12)
-          sourcePill.append(link)
-        }
+    const safeRepoHref = (project && project.source_type === 'official_github')
+      ? safeGithubHref(project.repo_url)
+      : null
+    if (kebabRepoLinkEl) {
+      if (safeRepoHref && (hasProject || project?.status === 'ready')) {
+        kebabRepoLinkEl.href = safeRepoHref
+        kebabRepoLinkEl.classList.remove('hidden')
       } else {
-        sourcePill.innerHTML = icon('sparkles', 12)
-        const text = doc.createElement('span')
-        text.textContent = t('paper2code:topbar.sourceAi')
-        sourcePill.append(text)
+        kebabRepoLinkEl.classList.add('hidden')
       }
-      topbarPillsEl.append(sourcePill)
+    }
 
+    if (project && (hasProject || project.status === 'ready')) {
+      const sourceText = project.source_type === 'official_github'
+        ? t('paper2code:topbar.sourceGithub')
+        : t('paper2code:topbar.sourceAi')
       const activeLang = (activeTarget.type === 'full_example' && project.full_example_language)
         ? project.full_example_language
         : project.language
       const langOpt = getLanguageOption(activeLang)
-      const langPill = doc.createElement('span')
-      langPill.className = 'p2c-pill p2c-pill-lang'
-      langPill.textContent = (activeTarget.type !== 'full_example' && project.framework)
+      const langText = (activeTarget.type !== 'full_example' && project.framework)
         ? `${langOpt.label} · ${project.framework}`
         : langOpt.label
-      topbarPillsEl.append(langPill)
+
+      const sourceSpan = doc.createElement('span')
+      sourceSpan.className = 'p2c-topbar-meta-text'
+      sourceSpan.textContent = `${sourceText} · ${langText}`
+      topbarPillsEl.append(sourceSpan)
+
+      if (safeRepoHref) {
+        const link = doc.createElement('a')
+        link.className = 'p2c-topbar-meta-link'
+        link.href = safeRepoHref
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+        link.title = t('paper2code:topbar.openRepoTitle')
+        link.setAttribute('aria-label', t('paper2code:topbar.openRepoTitle'))
+        link.innerHTML = icon('externalLink', 12)
+        topbarPillsEl.append(link)
+      }
     }
 
     // Action buttons
@@ -936,9 +955,33 @@ function mountPaper2CodePage(root, initialHost) {
     }
   }
 
+  function closeKebabMenu() {
+    if (!kebabOpen && kebabMenuEl.classList.contains('hidden')) return
+    kebabOpen = false
+    kebabMenuEl.classList.add('hidden')
+    kebabBtn.classList.remove('active')
+    kebabBtn.setAttribute('aria-expanded', 'false')
+    kebabMenuEl.querySelectorAll('.provider-picker.open').forEach((p) => p.classList.remove('open'))
+  }
+
+  function setKebabOpen(nextOpen) {
+    const shouldOpen = Boolean(nextOpen)
+    if (!shouldOpen) {
+      closeKebabMenu()
+      return
+    }
+    setDropdownOpen(false)
+    kebabOpen = true
+    kebabMenuEl.classList.remove('hidden')
+    kebabBtn.classList.add('active')
+    kebabBtn.setAttribute('aria-expanded', 'true')
+  }
+
   function setDropdownOpen(nextOpen) {
     dropdownOpen = Boolean(nextOpen)
+    if (dropdownOpen) closeKebabMenu()
     paperDropdownEl.classList.toggle('hidden', !dropdownOpen)
+    paperPickerBtn.classList.toggle('open', dropdownOpen)
     paperPickerBtn.setAttribute('aria-expanded', String(dropdownOpen))
     if (dropdownOpen) {
       renderPaperDropdownList()
@@ -3126,13 +3169,27 @@ function mountPaper2CodePage(root, initialHost) {
     if (dropdownOpen && !paperPickerEl.contains(e.target)) {
       setDropdownOpen(false)
     }
+    if (kebabOpen && !kebabWrapEl.contains(e.target)) {
+      closeKebabMenu()
+    }
     if (commentsMenuOpen && !e.target?.closest?.('.p2c-comments-jump-wrap')) {
       commentsMenuOpen = false
       stageAreaEl.querySelector('.p2c-comments-jump-menu')?.classList.add('hidden')
     }
   }
   const onDocKeyDown = (e) => {
-    if (e.key === 'Escape' && dropdownOpen) {
+    if (e.key !== 'Escape') return
+    if (kebabOpen) {
+      const openPicker = kebabMenuEl.querySelector('.provider-picker.open')
+      if (openPicker) {
+        openPicker.classList.remove('open')
+      } else {
+        closeKebabMenu()
+        kebabBtn.focus()
+      }
+      return
+    }
+    if (dropdownOpen) {
       setDropdownOpen(false)
       paperPickerBtn.focus()
     }
@@ -3145,12 +3202,22 @@ function mountPaper2CodePage(root, initialHost) {
     navToggleBtn.setAttribute('aria-label', t('paper2code:topbar.toggleNav'))
     paperPickerBtn.setAttribute('aria-label', t('paper2code:topbar.selectPaperAria'))
     paperSearchInput.placeholder = t('paper2code:topbar.searchPlaceholder')
-    refreshBtn.title = t('paper2code:topbar.refresh')
-    refreshBtn.setAttribute('aria-label', t('paper2code:topbar.refresh'))
-    topbarModelPickerEl.title = t('paper2code:topbar.modelPickerTitle')
-    fullExampleBtn.querySelector('span').textContent = t('paper2code:topbar.fullExample')
-    assistantToggleBtn.querySelector('span').textContent = t('paper2code:topbar.toggleAssistant')
+    paperSearchInput.setAttribute('aria-label', t('paper2code:topbar.searchPlaceholder'))
     assistantToggleBtn.title = t('paper2code:topbar.toggleAssistantTitle')
+    assistantToggleBtn.setAttribute('aria-label', t('paper2code:topbar.toggleAssistant'))
+    kebabBtn.title = t('paper2code:topbar.menuOpen')
+    kebabBtn.setAttribute('aria-label', t('paper2code:topbar.menuOpen'))
+    kebabMenuEl.setAttribute('aria-label', t('paper2code:topbar.menuOpen'))
+    if (kebabAiTitleEl) kebabAiTitleEl.textContent = t('paper2code:topbar.menuAiModel')
+    if (kebabActionsTitleEl) kebabActionsTitleEl.textContent = t('paper2code:topbar.menuActions')
+    topbarModelPickerEl.title = t('paper2code:topbar.modelPickerTitle')
+    topbarModelPickerEl.setAttribute('aria-label', t('paper2code:topbar.modelPickerTitle'))
+    const fullExLabel = fullExampleBtn.querySelector('.p2c-kebab-item-label')
+    if (fullExLabel) fullExLabel.textContent = t('paper2code:topbar.fullExample')
+    const refreshLabel = refreshBtn.querySelector('.p2c-kebab-item-label')
+    if (refreshLabel) refreshLabel.textContent = t('paper2code:topbar.refresh')
+    const repoLabel = kebabRepoLinkEl?.querySelector('.p2c-kebab-item-label')
+    if (repoLabel) repoLabel.textContent = t('paper2code:topbar.openRepoTitle')
     renderCurrentStage()
   }
 
@@ -3167,13 +3234,25 @@ function mountPaper2CodePage(root, initialHost) {
     paperSearchQuery = String(e.target.value || '')
     renderPaperDropdownList()
   })
-  refreshBtn.addEventListener('click', () => void refreshPapersList())
-  generateBtn.addEventListener('click', () => void handleTopbarGenerateClick())
+  kebabBtn.addEventListener('click', (e) => {
+    e.stopPropagation()
+    setKebabOpen(!kebabOpen)
+  })
+  refreshBtn.addEventListener('click', () => {
+    closeKebabMenu()
+    void refreshPapersList()
+  })
+  generateBtn.addEventListener('click', () => {
+    closeKebabMenu()
+    void handleTopbarGenerateClick()
+  })
   fullExampleBtn.addEventListener('click', () => {
+    closeKebabMenu()
     if (selectedDocId && projectState?.concepts?.length) {
       void switchTarget({ type: 'full_example', conceptId: null })
     }
   })
+  kebabRepoLinkEl?.addEventListener('click', () => closeKebabMenu())
   assistantToggleBtn.addEventListener('click', () => setChatOpen(!chatOpen))
 
   return {
