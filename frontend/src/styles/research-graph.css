@@ -951,6 +951,8 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
+/* Full-width action between the header action row and the reading card; gap matches .rg-detail-actions */
+.rg-detail-wide-btn { width: 100%; margin-bottom: 16px; }
 .rg-detail-open-btn:hover {
   background: var(--bg-hover);
   border-color: var(--control-accent);
