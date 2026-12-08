@@ -625,6 +625,42 @@ def test_whiteboard_ai_auto_build_seed_paper_discovery_and_hub_connections(test_
     assert fb_zones[0]["title"].startswith("1. 기준 논문")
     assert len(fb_conns) == 3
 
+    # 5. Skeleton mode never calls the LLM: zones + papers + connectors only
+    monkeypatch.setattr(llm_client, "stream_chat", fake_fail)  # would warn if called
+    res_sk = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={"scope": "seed", "seed_doc_id": "doc_seed", "max_papers": 5, "language": "ko", "skeleton": True},
+    )
+    assert res_sk.status_code == 200
+    sk_events = _parse_sse_events(res_sk.text)
+    assert not any(e.get("type") == "warning" for e in sk_events)
+    sk_ops = {e["command"]["op"] for e in sk_events if e.get("type") == "command"}
+    assert sk_ops <= {"set_title", "create_zone", "add_paper", "connect_papers"}
+    assert "connect_papers" in sk_ops
+    assert [e for e in sk_events if e.get("type") == "done"][0]["summary"]["skeleton"] is True
+
+    # 6. Fill mode: connectors already on the board are handed to the LLM
+    seen_prompts = []
+
+    async def fake_fill_stream(system_prompt, history_messages, session_id=None, page_image_b64=None, config_group="chat"):
+        seen_prompts.append(system_prompt)
+        yield json.dumps({"op": "connect_papers", "from_doc_id": "doc_seed", "to_doc_id": "doc_tfidf", "relation_type": "compares", "label": "Sparse", "explanation": "x"}) + "\n"
+
+    monkeypatch.setattr(llm_client, "stream_chat", fake_fill_stream)
+    res_fill = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={
+            "scope": "board",
+            "existing_doc_ids": ["doc_seed", "doc_tfidf"],
+            "expand_board_related": False,
+            "language": "ko",
+            "board_links": [{"from_doc_id": "doc_seed", "to_doc_id": "doc_tfidf", "label": "관련"}],
+        },
+    )
+    assert res_fill.status_code == 200
+    assert "[Connections Already Drawn On The Board]" in seen_prompts[0]
+    assert "doc_seed -> doc_tfidf (current label: 관련)" in seen_prompts[0]
+
 
 def test_whiteboard_ai_auto_build_external_recommendations_verify_links_and_dedup(test_client, isolated_dirs, monkeypatch):
     """Opt-in external recommendations verify arXiv URLs via OpenAlex, dedupe library titles, and enforce opt-in."""

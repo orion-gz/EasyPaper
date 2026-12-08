@@ -1553,5 +1553,6 @@
   "researchGraph.chat.relBibCoupling": "공통 참고문헌",
   "researchGraph.chat.relBothAxes": "도메인+방법론",
   "researchGraph.chat.relSameDomain": "같은 도메인",
-  "researchGraph.chat.relSameMethod": "같은 방법론"
+  "researchGraph.chat.relSameMethod": "같은 방법론",
+  "researchGraph.actions.openWhiteboard": "연결 논문으로 화이트보드 만들기 ({{count}}편)"
 }

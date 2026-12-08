@@ -1469,6 +1469,7 @@ def _build_auto_build_prompts(
     seed_doc_id: Optional[str] = None,
     seed_related: Optional[List[Dict[str, Any]]] = None,
     relation_mode: str = "all",
+    board_links: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[str, str]:
     """Construct the provider-agnostic NDJSON command protocol prompt."""
     is_ko = language != "en"
@@ -1518,6 +1519,19 @@ def _build_auto_build_prompts(
             f"[{edge['relation_type']}] ({edge['source']}): {edge['reason']}"
         )
     signals_block = "\n".join(signal_lines) if signal_lines else "(No pre-recorded citations; infer relationships strictly from paper content.)"
+
+    digest_ids = {d["doc_id"] for d in digests}
+    board_link_lines = [
+        f"- {link['from_doc_id']} -> {link['to_doc_id']}" + (f" (current label: {_clean_text(link.get('label'), 80)})" if link.get("label") else "")
+        for link in (board_links or [])
+        if link.get("from_doc_id") in digest_ids and link.get("to_doc_id") in digest_ids
+    ]
+    if board_link_lines and include_relations:
+        signals_block += (
+            "\n\n[Connections Already Drawn On The Board]\n"
+            "Emit one `connect_papers` command for EVERY pair below (same direction), with a fitting relation_type, label, and explanation:\n"
+            + "\n".join(board_link_lines[:40])
+        )
 
     allowed_ids_csv = ", ".join(d["doc_id"] for d in digests)
 
@@ -2542,8 +2556,15 @@ async def stream_whiteboard_auto_build(
     include_external_recommendations: bool = False,
     language: str = "ko",
     relation_mode: str = "all",
+    skeleton: bool = False,
+    board_links: Optional[List[Dict[str, Any]]] = None,
 ) -> AsyncGenerator[Dict[str, Any], None]:
-    """Stream validated declarative whiteboard commands over SSE."""
+    """Stream validated declarative whiteboard commands over SSE.
+
+    `skeleton=True` skips the LLM and emits only the deterministic Research Graph
+    layout (zones, papers, connectors). `board_links` lists connectors already drawn
+    on the board so the LLM explains them when filling a board in place.
+    """
     from services.llm_client import stream_chat
     from services.processing_policy import ensure_documents_processing_allowed
     from services.rate_limiter import enforce_rate_limit
@@ -2562,8 +2583,9 @@ async def stream_whiteboard_auto_build(
         language=language,
         relation_mode=relation_mode,
     )
-    ensure_documents_processing_allowed(docs, "whiteboard")
-    enforce_rate_limit("chat", username)
+    if not skeleton:
+        ensure_documents_processing_allowed(docs, "whiteboard")
+        enforce_rate_limit("chat", username)
 
     yield {
         "type": "stage",
@@ -2587,6 +2609,34 @@ async def stream_whiteboard_auto_build(
 
     digests = await asyncio.to_thread(_collect_paper_digests, docs, signals)
 
+    effective_seed = active_seed_id if scope == "seed" else None
+
+    if skeleton:
+        validator = _CommandValidator(
+            digests,
+            include_notes=False,
+            include_relations=True,
+            include_matrix=False,
+            include_synthesis=False,
+            include_external_recommendations=False,
+            language=language,
+        )
+        for raw_cmd in _build_deterministic_fallback_commands(
+            digests,
+            signals,
+            include_notes=False,
+            include_relations=True,
+            include_matrix=False,
+            include_synthesis=False,
+            language=language,
+            seed_doc_id=effective_seed,
+            seed_related=seed_related,
+        ):
+            for valid_cmd in validator.process(raw_cmd):
+                yield {"type": "command", "command": valid_cmd}
+        yield {"type": "done", "summary": {**validator.counts, "used_fallback": False, "skeleton": True}}
+        return
+
     yield {
         "type": "stage",
         "stage": "analyzing",
@@ -2607,7 +2657,6 @@ async def stream_whiteboard_auto_build(
         ),
     }
 
-    effective_seed = active_seed_id if scope == "seed" else None
     system_prompt, user_message = _build_auto_build_prompts(
         digests,
         signals["edges"],
@@ -2621,6 +2670,7 @@ async def stream_whiteboard_auto_build(
         seed_doc_id=effective_seed,
         seed_related=seed_related,
         relation_mode=relation_mode,
+        board_links=board_links,
     )
 
     validator = _CommandValidator(

@@ -673,6 +673,7 @@ export function openAiAutoBuildModal({
   let includeRelations = true
   let includeMatrixAndSynthesis = true
   let includeExternalRecommendations = false
+  let writeMode = 'ai' // 'ai' | 'skeleton'
   let candidatesState = { loading: hasPapers, data: null, error: null }
 
   const overlay = document.createElement('div')
@@ -741,6 +742,16 @@ export function openAiAutoBuildModal({
           ` : ''}
 
           <div class="wb-ai-build-section">
+            <label class="wb-ai-build-label">${escapeHtml(t('whiteboard:autoBuild.writeModeLabel'))}</label>
+            <div class="wb-ai-seg-group" id="wb-ab-write-group">
+              <button type="button" class="wb-ai-seg-btn active" data-ab-write="ai">${icon('sparkles', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.writeModeAi'))}</span></button>
+              <button type="button" class="wb-ai-seg-btn" data-ab-write="skeleton">${icon('gitBranch', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.writeModeSkeleton'))}</span></button>
+            </div>
+            <span class="wb-ai-build-hint" id="wb-ab-write-hint">${escapeHtml(t('whiteboard:autoBuild.writeModeAiHint'))}</span>
+          </div>
+
+          <div class="wb-ai-build-group" id="wb-ab-ai-options">
+          <div class="wb-ai-build-section">
             <label class="wb-ai-build-label" for="wb-ab-prompt-input">${escapeHtml(t('whiteboard:autoBuild.promptLabel'))}</label>
             <textarea id="wb-ab-prompt-input" class="wb-synth-prompt-input" rows="2" placeholder="${escapeHtml(t('whiteboard:autoBuild.promptPlaceholder'))}"></textarea>
           </div>
@@ -762,6 +773,7 @@ export function openAiAutoBuildModal({
               <input type="checkbox" id="wb-ab-opt-external" />
               <span>${escapeHtml(t('whiteboard:autoBuild.optExternalRecs'))}</span>
             </label>
+          </div>
           </div>
         `}
       </div>
@@ -1166,6 +1178,17 @@ export function openAiAutoBuildModal({
     })
   })
 
+  overlay.querySelectorAll('[data-ab-write]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      writeMode = btn.dataset.abWrite
+      const isSkeleton = writeMode === 'skeleton'
+      overlay.querySelectorAll('[data-ab-write]').forEach(b => b.classList.toggle('active', b === btn))
+      overlay.querySelector('#wb-ab-ai-options')?.classList.toggle('hidden', isSkeleton)
+      overlay.querySelector('#wb-ab-write-hint').textContent = isSkeleton ? t('whiteboard:autoBuild.writeModeSkeletonHint') : t('whiteboard:autoBuild.writeModeAiHint')
+      runBtn.querySelector('span').textContent = isSkeleton ? t('whiteboard:autoBuild.skeletonStartBtn') : t('whiteboard:autoBuild.startBtn')
+    })
+  })
+
   overlay.querySelector('#wb-ab-opt-notes')?.addEventListener('change', e => { includeNotes = Boolean(e.target.checked) })
   overlay.querySelector('#wb-ab-opt-relations')?.addEventListener('change', e => { includeRelations = Boolean(e.target.checked) })
   overlay.querySelector('#wb-ab-opt-matrix')?.addEventListener('change', e => { includeMatrixAndSynthesis = Boolean(e.target.checked) })
@@ -1232,6 +1255,7 @@ export function openAiAutoBuildModal({
       includeMatrix: includeMatrixAndSynthesis,
       includeSynthesis: includeMatrixAndSynthesis,
       includeExternalRecommendations,
+      skeleton: writeMode === 'skeleton',
     })
   })
 

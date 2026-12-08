@@ -64,7 +64,7 @@ import {
   toggleLockItemsInState,
   wrapSelectionInFrame,
 } from '../whiteboard/whiteboardModel.js'
-import { createWhiteboardCommandExecutor } from '../whiteboard/whiteboardCommands.js'
+import { createWhiteboardCommandExecutor, createWhiteboardFillExecutor } from '../whiteboard/whiteboardCommands.js'
 import { getWhiteboardDocDimensions } from '../whiteboard/whiteboardPdfPool.js'
 import { getCachedDocDimensions } from '../pdfPageCache.js'
 import { createWhiteboardDrawer } from '../whiteboard/whiteboardDrawer.js'
@@ -105,6 +105,7 @@ const HIGHLIGHTER_COLORS = ['#facc15', '#4ade80', '#38bdf8', '#fb7185', '#c084fc
 const STICKY_COLORS = ['amber', 'mint', 'sky', 'rose', 'violet', 'neutral']
 const FRAME_COLORS = ['blue', 'emerald', 'amber', 'violet', 'rose', 'neutral']
 const RELATION_TYPES = ['related', 'cites', 'extends', 'compares', 'contradicts', 'supports']
+const FILL_MAX_PAPERS = 10 // backend MAX_AUTO_BUILD_PAPERS
 
 let activeController = null
 
@@ -119,12 +120,26 @@ export async function renderWhiteboardPage(host = {}) {
   if (activeController && activeController.root === root) {
     activeController.updateHost(host)
     await activeController.refreshLibrary()
+    consumeSeedHandoff()
     return
   }
 
   activeController?.destroy?.()
   activeController = mountWhiteboardPage(root, host)
   await activeController.init()
+  consumeSeedHandoff()
+}
+
+// Set by `#whiteboard?seed=<docId>` (Research Graph → whiteboard).
+const WHITEBOARD_SEED_HANDOFF_KEY = 'easypaper_whiteboard_seed'
+
+function consumeSeedHandoff() {
+  let docId = null
+  try {
+    docId = sessionStorage.getItem(WHITEBOARD_SEED_HANDOFF_KEY)
+    sessionStorage.removeItem(WHITEBOARD_SEED_HANDOFF_KEY)
+  } catch {}
+  if (docId) activeController?.openSeedAutoBuild(docId)
 }
 
 function mountWhiteboardPage(root, initialHost) {
@@ -197,6 +212,11 @@ function mountWhiteboardPage(root, initialHost) {
             </div>
             <div id="wb-board-search-results" class="wb-board-search-results hidden"></div>
           </div>
+
+          <button type="button" class="wb-action-pill wb-action-pill-ai ai-action-btn hidden" id="wb-ai-fill-btn" title="${escapeHtml(t('whiteboard:autoBuild.fillTitle'))}">
+            ${icon('edit3', 14)}
+            <span>${escapeHtml(t('whiteboard:autoBuild.fillBtn'))}</span>
+          </button>
 
           <button type="button" class="wb-action-pill wb-action-pill-ai ai-action-btn" id="wb-ai-build-btn" title="${escapeHtml(t('whiteboard:autoBuild.topbarTitle'))}">
             ${icon('sparkles', 14)}
@@ -346,6 +366,7 @@ function mountWhiteboardPage(root, initialHost) {
   const suggestLinksBtn = root.querySelector('#wb-suggest-links-btn')
   const suggestLinksCountEl = root.querySelector('#wb-suggest-links-count')
   const aiBuildBtn = root.querySelector('#wb-ai-build-btn')
+  const aiFillBtn = root.querySelector('#wb-ai-fill-btn')
   const aiBuildHudEl = root.querySelector('#wb-ai-build-hud')
   const templatesBtn = root.querySelector('#wb-templates-btn')
   const guideBtn = root.querySelector('#wb-guide-btn')
@@ -447,7 +468,9 @@ function mountWhiteboardPage(root, initialHost) {
   }
 
   function syncDrawerPlacedBadges() {
-    drawer.setPlacedDocIds(getPlacedDocIds(boardState))
+    const placed = getPlacedDocIds(boardState)
+    drawer.setPlacedDocIds(placed)
+    aiFillBtn.classList.toggle('hidden', placed.size === 0)
   }
 
   function relationLabel(rel) {
@@ -1354,6 +1377,10 @@ function mountWhiteboardPage(root, initialHost) {
     closeKebabMenu()
     openAutoBuildFlow()
   })
+  aiFillBtn.addEventListener('click', () => {
+    closeKebabMenu()
+    runBoardFill()
+  })
   guideBtn.addEventListener('click', () => {
     closeKebabMenu()
     openGuide()
@@ -1384,9 +1411,11 @@ function mountWhiteboardPage(root, initialHost) {
       aiBuildHudEl.classList.add('hidden')
       aiBuildHudEl.innerHTML = ''
       aiBuildBtn.disabled = false
+      aiFillBtn.disabled = false
       return
     }
     aiBuildBtn.disabled = true
+    aiFillBtn.disabled = true
     const countsHtml = summary
       ? `<span class="wb-ai-hud-counts">${escapeHtml(
           (summary.externalPapers || 0) > 0
@@ -1441,6 +1470,43 @@ function mountWhiteboardPage(root, initialHost) {
     })
   }
 
+  // Write AI content onto the current board as it is (see createWhiteboardFillExecutor).
+  function runBoardFill() {
+    if (isAutoBuilding || activeAutoBuildAbort) {
+      toast(t('whiteboard:autoBuild.alreadyRunning'), 'info')
+      return
+    }
+    const pdfIds = new Set(papers.filter(d => (d.content_kind || 'pdf') === 'pdf').map(d => d.id))
+    const docIds = [...getPlacedDocIds(boardState)].filter(id => pdfIds.has(id))
+    if (docIds.length === 0) {
+      toast(t('whiteboard:autoBuild.fillNoPapers'), 'info')
+      return
+    }
+    if (docIds.length > FILL_MAX_PAPERS) {
+      toast(t('whiteboard:autoBuild.fillTruncated', { count: FILL_MAX_PAPERS }), 'info')
+    }
+    const usedIds = new Set(docIds.slice(0, FILL_MAX_PAPERS))
+    const docByGroup = new Map(Object.values(boardState.groups || {}).map(g => [g.id, g.docId]))
+    const boardLinks = Object.values(boardState.connectors || {})
+      .map(c => ({
+        from_doc_id: docByGroup.get(c.from?.targetId),
+        to_doc_id: docByGroup.get(c.to?.targetId),
+        label: String(c.label || '').slice(0, 120),
+      }))
+      .filter(l => usedIds.has(l.from_doc_id) && usedIds.has(l.to_doc_id) && l.from_doc_id !== l.to_doc_id)
+      .slice(0, 60)
+    void runAiAutoBuild({
+      fill: true,
+      scope: 'board',
+      existingDocIds: [...usedIds],
+      expandBoardRelated: false,
+      maxPapers: FILL_MAX_PAPERS,
+      targetMode: 'append',
+      boardLinks,
+      includeExternalRecommendations: false,
+    })
+  }
+
   async function runAiAutoBuild(config) {
     if (isAutoBuilding || activeAutoBuildAbort) return
     isAutoBuilding = true
@@ -1470,7 +1536,7 @@ function mountWhiteboardPage(root, initialHost) {
       activeAutoBuildAbort = controller
 
       const wasEmpty = isCurrentBoardEmpty()
-      const canAutoRename = config.targetMode === 'new-board' || (wasEmpty && isDefaultBoardTitle(boardTitle))
+      const canAutoRename = config.targetMode === 'new-board' || ((wasEmpty || config.fill) && isDefaultBoardTitle(boardTitle))
 
       // Pre-populate any already-cached PDF page dimensions instantaneously (never block SSE start)
       const dimsByDoc = new Map()
@@ -1479,13 +1545,15 @@ function mountWhiteboardPage(root, initialHost) {
         if (cached && cached.size > 0) dimsByDoc.set(p.id, cached)
       }
 
-      const executor = createWhiteboardCommandExecutor(boardState, {
-        papersById,
-        pageDimensionsByDoc: dimsByDoc,
-        paperDisplayMode: config.paperDisplayMode || 'cover-stack',
-        reuseExistingPapers: config.targetMode !== 'new-board',
-        originMode: wasEmpty ? 'origin' : 'append',
-      })
+      const executor = config.fill
+        ? createWhiteboardFillExecutor(boardState, { papersById, pageDimensionsByDoc: dimsByDoc })
+        : createWhiteboardCommandExecutor(boardState, {
+          papersById,
+          pageDimensionsByDoc: dimsByDoc,
+          paperDisplayMode: config.paperDisplayMode || 'cover-stack',
+          reuseExistingPapers: config.targetMode !== 'new-board',
+          originMode: wasEmpty ? 'origin' : 'append',
+        })
 
       let stageLabel = t('whiteboard:autoBuild.stageStarting')
       renderAiBuildHud(stageLabel, executor.getSummary())
@@ -1542,6 +1610,8 @@ function mountWhiteboardPage(root, initialHost) {
             include_matrix: config.includeMatrix !== false,
             include_synthesis: config.includeSynthesis !== false,
             include_external_recommendations: Boolean(config.includeExternalRecommendations),
+            skeleton: Boolean(config.skeleton),
+            board_links: config.boardLinks || [],
             language: locale,
           },
           {
@@ -1591,6 +1661,10 @@ function mountWhiteboardPage(root, initialHost) {
         handleMutate({ recordHistory: true })
         if (wasAborted) {
           toast(t('whiteboard:autoBuild.stoppedToast'), 'info')
+        } else if (config.fill) {
+          toast(t('whiteboard:autoBuild.fillDoneToast', { notes: summary.notes, connectors: summary.connectors }), 'success')
+        } else if (config.skeleton) {
+          toast(t('whiteboard:autoBuild.skeletonDoneToast', { papers: summary.papers, connectors: summary.connectors }), 'success')
         } else if ((summary.externalPapers || 0) > 0) {
           toast(
             t('whiteboard:autoBuild.completedToastWithExt', {
@@ -3191,6 +3265,7 @@ function mountWhiteboardPage(root, initialHost) {
     root,
     init,
     refreshLibrary,
+    openSeedAutoBuild: docId => openAutoBuildFlow({ scope: 'seed', seedDocId: docId, targetMode: 'new-board' }),
     flushSave,
     updateHost(nextHost) {
       host = nextHost || host
