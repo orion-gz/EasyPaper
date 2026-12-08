@@ -14,6 +14,7 @@ import { t } from './i18n.js'
 import { icon } from './icons.js'
 import './styles/workspace-tabs.css'
 import { attachDesktopWindow } from './desktopWindow.js'
+import { handlePaper2CodeRoute } from './paper2code/paper2codeNav.js'
 import { initUiStyleSync, syncDocumentUiStyle } from './themes/uiStyleEngine.js'
 import { bindSlidingIndicator } from './interactiveUi.js'
 
@@ -383,7 +384,7 @@ export function createWorkspaceTabs(adapter) {
   scaleObserver.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-theme-id'] })
   syncScale()
 
-  const icons = { dashboard: 'home', library: 'bookOpen', chats: 'messageCircle', notes: 'fileText', history: 'clock', graph: 'network', whiteboard: 'whiteboard' }
+  const icons = { dashboard: 'home', library: 'bookOpen', chats: 'messageCircle', notes: 'fileText', history: 'clock', graph: 'network', whiteboard: 'whiteboard', paper2code: 'code2' }
   function tabIconName(tab) { return tab.kind === 'document' ? 'fileText' : icons[tab.target] }
   function title(tab) { return tab.kind === 'page' ? adapter.pageLabel(tab.target) : tab.title }
   function report(error) { adapter.toast(error?.message || t('navigation:tabs.loadError'), 'error') }
@@ -1351,7 +1352,7 @@ export function createWorkspaceTabs(adapter) {
     openPage(page, { pushState = true } = {}) {
       return enqueue(async () => {
         if (isMinimalUi() && page !== 'library') page = 'library'
-        if (!WORKSPACE_PAGES.includes(page) || (adapter.mode() === 'general' && (page === 'graph' || page === 'whiteboard'))) page = 'dashboard'
+        if (!WORKSPACE_PAGES.includes(page) || (adapter.mode() === 'general' && (page === 'graph' || page === 'whiteboard' || page === 'paper2code'))) page = 'dashboard'
         const tab = store.openTab('page', page, adapter.pageLabel(page))
         // Explicit sidebar navigation returns to the page root.
         store.update(tab.id, { route: `#${page}` })
@@ -1389,6 +1390,13 @@ export function createWorkspaceTabs(adapter) {
           await syncView({ push, routeTabId: tab.id, route: hash, refreshPageIds: new Set([tab.id]) })
         })
       }
+      const handledPaper2Code = handlePaper2CodeRoute(hash, {
+        sessionStorage,
+        initializedPages,
+        openPage: (page, opts) => api.openPage(page, opts),
+        push,
+      })
+      if (handledPaper2Code) return handledPaper2Code
       const subview = params.get('subview') || params.get('view') || (path === 'heatmap' ? 'heatmap' : null)
       if (subview) { sessionStorage.setItem('easypaper_graph_subview', subview); initializedPages.delete('page:graph') }
       return api.openPage(path === 'heatmap' ? 'graph' : path, { pushState: push })

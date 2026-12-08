@@ -1455,6 +1455,52 @@ body:not(.light-theme) .pdf-page-inner canvas {
 .toast.success { border-color: rgba(16, 185, 129, 0.4); }
 .toast.error { border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
 body.light-theme .toast.error { color: #dc2626; }
+.toast.toast-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(92vw, 580px);
+  white-space: normal;
+  padding: 10px 14px 10px 16px;
+}
+.toast-message {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.4;
+}
+.toast-action-btn {
+  flex: 0 0 auto;
+  border: 1px solid color-mix(in srgb, var(--control-accent) 45%, var(--border-strong));
+  border-radius: var(--radius-sm, 6px);
+  background: color-mix(in srgb, var(--control-accent) 14%, transparent);
+  color: var(--control-accent-text, var(--control-accent));
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.toast-action-btn:hover {
+  background: color-mix(in srgb, var(--control-accent) 22%, transparent);
+  border-color: var(--control-accent);
+}
+.toast-close-btn {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.toast-close-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
 
 /* ── 유틸리티 ── */
 .hidden { display: none !important; }

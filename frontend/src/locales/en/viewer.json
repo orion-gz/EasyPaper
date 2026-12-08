@@ -246,5 +246,10 @@
   "extractDot.runningRange": "Extracting images · Page {{page}} of {{start}}–{{end}} ({{percent}}%)",
   "extractDot.stoppingSingle": "Stopping extraction · Page {{page}} ({{percent}}%)",
   "extractDot.stoppingRange": "Stopping extraction · Page {{page}} of {{start}}–{{end}} ({{percent}}%)",
-  "extractDot.error": "Image extraction error · Page {{page}} ({{percent}}%)"
+  "extractDot.error": "Image extraction error · Page {{page}} ({{percent}}%)",
+  "paper2codeToastRepo": "This paper has an official GitHub implementation you can explore.",
+  "paper2codeToastAi": "Explore this paper's core algorithms with an AI code implementation.",
+  "paper2codeToastActionOpen": "Open in Paper2Code →",
+  "paper2codeToastActionSaved": "View saved code →",
+  "paper2codeToastDismiss": "Dismiss"
 }

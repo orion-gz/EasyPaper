@@ -520,6 +520,21 @@ def start_processing_after_classification(doc_id: str, sessions: dict) -> None:
             schedule_initial_graph_sync(doc_id, pages, doc_title)
         except Exception:
             pass
+        if (
+            doc.get("classification_status", "confirmed") == "confirmed"
+            and latest_task(doc_id, "paper2code_eligibility") is None
+        ):
+            try:
+                from services.paper2code import start_eligibility_task
+                start_eligibility_task(
+                    doc_id,
+                    doc,
+                    pages,
+                    session.get("pdf_path") or doc.get("pdf_path", ""),
+                    request_locale=target,
+                )
+            except Exception:
+                pass
     title = session.get("metadata", {}).get("title") or session.get("filename", "document.pdf")
     if options.get("keyword_mode") == "auto" and latest_task(doc_id, "keywords") is None:
         from services.insight_job import start_keyword_job

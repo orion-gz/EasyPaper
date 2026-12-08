@@ -30,10 +30,16 @@ DOC_TABLES = (
     'translations', 'chats', 'page_insights', 'document_tasks', 'parsing_diagnostics',
     'reparse_previews', 'chat_evidence', 'paper_concepts', 'annotations', 'memos',
     'annotation_mutations', 'question_papers', 'document_folders',
+    'paper2code_eligibility', 'paper2code_projects', 'paper2code_concepts',
+    'paper2code_comments', 'paper2code_chats',
 )
 TABLES = ('documents', 'compare_sessions', *USER_TABLES, *DOC_TABLES,
           'document_task_pages', 'question_concepts', 'concepts', 'concept_edges', 'paper_edges')
-OPTIONAL_TABLES = frozenset({'research_whiteboards'})
+OPTIONAL_TABLES = frozenset({
+    'research_whiteboards',
+    'paper2code_eligibility', 'paper2code_projects', 'paper2code_concepts',
+    'paper2code_comments', 'paper2code_chats',
+})
 SAFE_ID = re.compile(r'^[A-Za-z0-9_-]+$')
 
 
@@ -264,6 +270,27 @@ def _remap_whiteboard_state(state_json, document_ids):
     return json.dumps(state, ensure_ascii=False, separators=(',', ':'))
 
 
+def _remap_paper2code_chat_code_ref(code_ref_json, concept_ids):
+    """Remap Paper2Code concept IDs embedded inside paper2code_chats.code_ref_json."""
+    if not code_ref_json:
+        return code_ref_json
+    try:
+        ref = json.loads(code_ref_json)
+    except (TypeError, ValueError):
+        return code_ref_json
+    if not isinstance(ref, dict):
+        return code_ref_json
+    changed = False
+    for key in ('concept_id', 'p2c_concept_id'):
+        old_cid = ref.get(key)
+        if isinstance(old_cid, str) and old_cid in concept_ids:
+            ref[key] = concept_ids[old_cid]
+            changed = True
+    if not changed:
+        return code_ref_json
+    return json.dumps(ref, ensure_ascii=False, separators=(',', ':'))
+
+
 def import_archive(username, source, *, preserve_user_settings=False, sync_context=None):
     """Validate and stage before writing. On failure roll back DB and new files."""
     published = []
@@ -278,7 +305,11 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                 if any(not required <= set(row) or not set(row) <= columns for row in rows):
                     raise InvalidArchive('Backup uses an unsupported database schema.')
             maps = {}
-            for table in ('documents', 'folders', 'document_tasks', 'reparse_previews', 'reading_sessions', 'research_whiteboards'):
+            for table in (
+                'documents', 'folders', 'document_tasks', 'reparse_previews',
+                'reading_sessions', 'research_whiteboards',
+                'paper2code_concepts', 'paper2code_comments',
+            ):
                 mapping = {}
                 for row in tables.get(table, []):
                     old = row['id']
@@ -379,6 +410,7 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         ('chat_id', maps['chats']), ('answer_message_id', maps['chats']),
                         ('concept_id', maps['concepts']), ('concept_id_a', maps['concepts']),
                         ('concept_id_b', maps['concepts']), ('source_session_id', maps['reading_sessions']),
+                        ('p2c_concept_id', maps['paper2code_concepts']),
                     ):
                         if column in row and row[column] is not None:
                             # Historical reading rows can outlive permanently deleted documents.
@@ -390,6 +422,10 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         row['content'] = _remap_insight_references(row['kind'], row['content'], live_document_ids)
                     if table == 'research_whiteboards':
                         row['state_json'] = _remap_whiteboard_state(row.get('state_json'), live_document_ids)
+                    if table == 'paper2code_chats':
+                        row['code_ref_json'] = _remap_paper2code_chat_code_ref(
+                            row.get('code_ref_json'), maps['paper2code_concepts']
+                        )
                     if table == 'documents':
                         filename = 'article/article.json' if row.get('content_kind') == 'html_article' else 'document.pdf'
                         row['pdf_path'] = str(Path(library.LIBRARY_DIR) / row['id'] / filename)
@@ -398,6 +434,12 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         row['status'] = 'cancelled'
                     if table in ('document_tasks', 'document_task_pages') and row.get('status') in ('queued', 'running', 'retry_wait'):
                         row['status'] = 'cancelled'
+                    if table == 'paper2code_projects':
+                        if row.get('status') == 'generating':
+                            row['status'] = 'failed'
+                        row['active_task_id'] = None
+                    if table == 'paper2code_eligibility' and row.get('status') in ('pending', 'running'):
+                        row['status'] = 'failed'
                     if table in ('user_workspace_settings', 'user_language_settings', 'user_reading_profiles'):
                         if preserve_user_settings:
                             continue

@@ -2,6 +2,7 @@ import sqlite3
 import os
 import json
 import re
+import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Dict, Any, Tuple
 
@@ -709,6 +710,114 @@ def init_db():
             "CREATE INDEX IF NOT EXISTS idx_research_whiteboards_user_updated "
             "ON research_whiteboards(username, updated_at DESC)"
         )
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS paper2code_eligibility (
+            doc_id TEXT PRIMARY KEY,
+            content_revision INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL DEFAULT 'pending',
+            eligible INTEGER NOT NULL DEFAULT 0,
+            domain_category TEXT NOT NULL DEFAULT 'unknown',
+            reason TEXT NOT NULL DEFAULT '',
+            suggested_language TEXT NOT NULL DEFAULT 'python',
+            suggested_framework TEXT NOT NULL DEFAULT '',
+            prose_language TEXT NOT NULL DEFAULT 'ko',
+            detected_repos_json TEXT NOT NULL DEFAULT '[]',
+            error TEXT,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (doc_id) REFERENCES documents (id) ON DELETE CASCADE
+        )
+        """)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS paper2code_projects (
+            doc_id TEXT PRIMARY KEY,
+            content_revision INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL DEFAULT 'ready',
+            active_task_id TEXT,
+            source_type TEXT NOT NULL DEFAULT 'ai_generated',
+            repo_url TEXT,
+            repo_branch TEXT,
+            repo_verified INTEGER NOT NULL DEFAULT 0,
+            repo_files_json TEXT NOT NULL DEFAULT '[]',
+            language TEXT NOT NULL DEFAULT 'python',
+            framework TEXT NOT NULL DEFAULT '',
+            prose_language TEXT NOT NULL DEFAULT 'ko',
+            provider TEXT NOT NULL DEFAULT '',
+            model TEXT NOT NULL DEFAULT '',
+            effort TEXT,
+            overview_summary TEXT NOT NULL DEFAULT '',
+            verification_summary_json TEXT NOT NULL DEFAULT '{}',
+            full_example_code TEXT,
+            full_example_user_code TEXT,
+            full_example_verification_json TEXT,
+            full_example_language TEXT,
+            error TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (doc_id) REFERENCES documents (id) ON DELETE CASCADE
+        )
+        """)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS paper2code_concepts (
+            id TEXT PRIMARY KEY,
+            doc_id TEXT NOT NULL,
+            position INTEGER NOT NULL DEFAULT 0,
+            title TEXT NOT NULL,
+            summary TEXT NOT NULL DEFAULT '',
+            paper_section TEXT NOT NULL DEFAULT '',
+            paper_page_num INTEGER,
+            paper_equations_json TEXT NOT NULL DEFAULT '[]',
+            source_file_path TEXT,
+            source_line_start INTEGER,
+            source_line_end INTEGER,
+            github_permalink TEXT,
+            key_lines_json TEXT NOT NULL DEFAULT '[]',
+            original_code TEXT NOT NULL DEFAULT '',
+            user_code TEXT,
+            verification_status TEXT NOT NULL DEFAULT 'verified',
+            verification_notes_json TEXT NOT NULL DEFAULT '[]',
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (doc_id) REFERENCES documents (id) ON DELETE CASCADE
+        )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_paper2code_concepts_doc_pos "
+            "ON paper2code_concepts(doc_id, position)"
+        )
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS paper2code_comments (
+            id TEXT PRIMARY KEY,
+            doc_id TEXT NOT NULL,
+            target_type TEXT NOT NULL DEFAULT 'concept',
+            p2c_concept_id TEXT,
+            line_start INTEGER NOT NULL,
+            line_end INTEGER NOT NULL,
+            content TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (doc_id) REFERENCES documents (id) ON DELETE CASCADE,
+            FOREIGN KEY (p2c_concept_id) REFERENCES paper2code_concepts (id) ON DELETE CASCADE
+        )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_paper2code_comments_doc_target "
+            "ON paper2code_comments(doc_id, target_type, p2c_concept_id)"
+        )
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS paper2code_chats (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            doc_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL,
+            code_ref_json TEXT,
+            evidence_verification TEXT,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (doc_id) REFERENCES documents (id) ON DELETE CASCADE
+        )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_paper2code_chats_doc "
+            "ON paper2code_chats(doc_id, id)"
+        )
         # foreign_keys 설정이 꺼진 기존 설치에서 영구 삭제된 논문이나 폴더를
         # 가리키는 매핑이 남을 수 있으므로 시작 시 기존 데이터도 정리한다.
         cursor.execute("DELETE FROM document_folders WHERE doc_id NOT IN (SELECT id FROM documents)")
@@ -1065,6 +1174,11 @@ def db_delete_document(doc_id: str) -> bool:
         cursor.execute("DELETE FROM translations WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM chat_evidence WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM chats WHERE doc_id = ?", (doc_id,))
+        cursor.execute("DELETE FROM paper2code_chats WHERE doc_id = ?", (doc_id,))
+        cursor.execute("DELETE FROM paper2code_comments WHERE doc_id = ?", (doc_id,))
+        cursor.execute("DELETE FROM paper2code_concepts WHERE doc_id = ?", (doc_id,))
+        cursor.execute("DELETE FROM paper2code_projects WHERE doc_id = ?", (doc_id,))
+        cursor.execute("DELETE FROM paper2code_eligibility WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
         cursor.execute("DELETE FROM document_folders WHERE doc_id = ?", (doc_id,))
         conn.commit()
@@ -3220,3 +3334,563 @@ def db_get_shared_concepts_for_docs(doc_ids: List[str]) -> Dict[tuple[str, str],
                 pair = (deduped[i], deduped[j])
                 shared.setdefault(pair, []).append(concept_name)
     return shared
+
+
+# ── Paper2Code ───────────────────────────────────────────────────────────────
+
+
+def _p2c_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _p2c_json_loads(raw: Any, default: Any) -> Any:
+    if raw is None or raw == "":
+        return None if default is None else json.loads(json.dumps(default))
+    if isinstance(raw, (dict, list)):
+        return raw
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return None if default is None else json.loads(json.dumps(default))
+
+
+def _p2c_json_dumps(value: Any, *, default_json: Optional[str] = None) -> Optional[str]:
+    if value is None:
+        return default_json
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _decode_p2c_eligibility(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "doc_id": data["doc_id"],
+        "content_revision": int(data["content_revision"]),
+        "status": data["status"],
+        "eligible": bool(data["eligible"]),
+        "domain_category": data["domain_category"],
+        "reason": data["reason"],
+        "suggested_language": data["suggested_language"],
+        "suggested_framework": data["suggested_framework"],
+        "prose_language": data["prose_language"],
+        "detected_repos": _p2c_json_loads(data.get("detected_repos_json"), []),
+        "error": data.get("error"),
+        "updated_at": data["updated_at"],
+    }
+
+
+def _decode_p2c_project(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "doc_id": data["doc_id"],
+        "content_revision": int(data["content_revision"]),
+        "status": data["status"],
+        "active_task_id": data.get("active_task_id"),
+        "source_type": data["source_type"],
+        "repo_url": data.get("repo_url"),
+        "repo_branch": data.get("repo_branch"),
+        "repo_verified": bool(data["repo_verified"]),
+        "repo_files": _p2c_json_loads(data.get("repo_files_json"), []),
+        "language": data["language"],
+        "framework": data["framework"],
+        "prose_language": data["prose_language"],
+        "provider": data["provider"],
+        "model": data["model"],
+        "effort": data.get("effort"),
+        "overview_summary": data["overview_summary"],
+        "verification_summary": _p2c_json_loads(data.get("verification_summary_json"), {}),
+        "full_example_code": data.get("full_example_code"),
+        "full_example_user_code": data.get("full_example_user_code"),
+        "full_example_verification": _p2c_json_loads(data.get("full_example_verification_json"), None),
+        "full_example_language": data.get("full_example_language"),
+        "error": data.get("error"),
+        "created_at": data["created_at"],
+        "updated_at": data["updated_at"],
+    }
+
+
+def _decode_p2c_concept(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "id": data["id"],
+        "doc_id": data["doc_id"],
+        "position": int(data["position"]),
+        "title": data["title"],
+        "summary": data["summary"],
+        "paper_section": data["paper_section"],
+        "paper_page_num": data.get("paper_page_num"),
+        "paper_equations": _p2c_json_loads(data.get("paper_equations_json"), []),
+        "source_file_path": data.get("source_file_path"),
+        "source_line_start": data.get("source_line_start"),
+        "source_line_end": data.get("source_line_end"),
+        "github_permalink": data.get("github_permalink"),
+        "key_lines": _p2c_json_loads(data.get("key_lines_json"), []),
+        "original_code": data["original_code"],
+        "user_code": data.get("user_code"),
+        "verification_status": data["verification_status"],
+        "verification_notes": _p2c_json_loads(data.get("verification_notes_json"), []),
+        "updated_at": data["updated_at"],
+    }
+
+
+def _decode_p2c_comment(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "id": data["id"],
+        "doc_id": data["doc_id"],
+        "target_type": data["target_type"],
+        "p2c_concept_id": data.get("p2c_concept_id"),
+        "line_start": int(data["line_start"]),
+        "line_end": int(data["line_end"]),
+        "content": data["content"],
+        "created_at": data["created_at"],
+        "updated_at": data["updated_at"],
+    }
+
+
+def _decode_p2c_chat(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "id": int(data["id"]),
+        "doc_id": data["doc_id"],
+        "role": data["role"],
+        "content": data["content"],
+        "code_ref": _p2c_json_loads(data.get("code_ref_json"), None),
+        "evidence_verification": _p2c_json_loads(data.get("evidence_verification"), None),
+        "created_at": data["created_at"],
+    }
+
+
+def _p2c_partial_upsert(
+    table: str,
+    doc_id: str,
+    defaults: Dict[str, Any],
+    updates: Dict[str, Any],
+    now: str,
+) -> None:
+    """Update only provided columns if row exists, else insert with defaults."""
+    with get_db() as conn:
+        exists = conn.execute(
+            f"SELECT 1 FROM {table} WHERE doc_id = ?",
+            (doc_id,),
+        ).fetchone()
+        if exists:
+            assignments = [f"{col} = ?" for col in updates] + ["updated_at = ?"]
+            conn.execute(
+                f"UPDATE {table} SET {', '.join(assignments)} WHERE doc_id = ?",
+                [*updates.values(), now, doc_id],
+            )
+        else:
+            row = {**defaults, **updates, "doc_id": doc_id, "updated_at": now}
+            cols = list(row.keys())
+            placeholders = ", ".join("?" for _ in cols)
+            conn.execute(
+                f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({placeholders})",
+                [row[c] for c in cols],
+            )
+        conn.commit()
+
+
+def db_get_paper2code_eligibility(doc_id: str) -> Optional[Dict[str, Any]]:
+    """Fetch Paper2Code eligibility status for a document."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM paper2code_eligibility WHERE doc_id = ?",
+            (doc_id,),
+        ).fetchone()
+    return _decode_p2c_eligibility(row) if row else None
+
+
+def db_upsert_paper2code_eligibility(doc_id: str, **fields: Any) -> Dict[str, Any]:
+    """Create or partially update a Paper2Code eligibility row."""
+    allowed = {
+        "content_revision", "status", "eligible", "domain_category", "reason",
+        "suggested_language", "suggested_framework", "prose_language",
+        "detected_repos", "detected_repos_json", "error",
+    }
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"Unsupported paper2code_eligibility fields: {sorted(unknown)}")
+
+    updates: Dict[str, Any] = {}
+    for key, value in fields.items():
+        if key == "detected_repos":
+            updates["detected_repos_json"] = _p2c_json_dumps(value, default_json="[]")
+        elif key == "detected_repos_json":
+            updates.setdefault("detected_repos_json", _p2c_json_dumps(value, default_json="[]"))
+        elif key == "eligible":
+            updates["eligible"] = int(bool(value))
+        elif key == "content_revision":
+            updates["content_revision"] = int(value)
+        else:
+            updates[key] = value
+
+    defaults: Dict[str, Any] = {
+        "content_revision": 1,
+        "status": "pending",
+        "eligible": 0,
+        "domain_category": "unknown",
+        "reason": "",
+        "suggested_language": "python",
+        "suggested_framework": "",
+        "prose_language": "ko",
+        "detected_repos_json": "[]",
+        "error": None,
+    }
+    _p2c_partial_upsert("paper2code_eligibility", doc_id, defaults, updates, _p2c_now())
+    return db_get_paper2code_eligibility(doc_id)
+
+
+def db_get_paper2code_project(doc_id: str) -> Optional[Dict[str, Any]]:
+    """Fetch Paper2Code project metadata and full-example state for a document."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM paper2code_projects WHERE doc_id = ?",
+            (doc_id,),
+        ).fetchone()
+    return _decode_p2c_project(row) if row else None
+
+
+def db_upsert_paper2code_project(doc_id: str, **fields: Any) -> Dict[str, Any]:
+    """Create or partially update a Paper2Code project row."""
+    json_map = {
+        "repo_files": ("repo_files_json", "[]"),
+        "verification_summary": ("verification_summary_json", "{}"),
+        "full_example_verification": ("full_example_verification_json", None),
+    }
+    raw_json_cols = {"repo_files_json", "verification_summary_json", "full_example_verification_json"}
+    scalar_cols = {
+        "content_revision", "status", "active_task_id", "source_type", "repo_url",
+        "repo_branch", "repo_verified", "language", "framework", "prose_language",
+        "provider", "model", "effort", "overview_summary", "full_example_code",
+        "full_example_user_code", "full_example_language", "error",
+    }
+    allowed = set(json_map) | raw_json_cols | scalar_cols
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"Unsupported paper2code_projects fields: {sorted(unknown)}")
+
+    updates: Dict[str, Any] = {}
+    for key, value in fields.items():
+        if key in json_map:
+            col, default_json = json_map[key]
+            updates[col] = _p2c_json_dumps(value, default_json=default_json)
+        elif key in raw_json_cols:
+            default_json = "{}" if key == "verification_summary_json" else ("[]" if key == "repo_files_json" else None)
+            updates.setdefault(key, _p2c_json_dumps(value, default_json=default_json))
+        elif key == "repo_verified":
+            updates["repo_verified"] = int(bool(value))
+        elif key == "content_revision":
+            updates["content_revision"] = int(value)
+        else:
+            updates[key] = value
+
+    now = _p2c_now()
+    defaults: Dict[str, Any] = {
+        "content_revision": 1,
+        "status": "ready",
+        "active_task_id": None,
+        "source_type": "ai_generated",
+        "repo_url": None,
+        "repo_branch": None,
+        "repo_verified": 0,
+        "repo_files_json": "[]",
+        "language": "python",
+        "framework": "",
+        "prose_language": "ko",
+        "provider": "",
+        "model": "",
+        "effort": None,
+        "overview_summary": "",
+        "verification_summary_json": "{}",
+        "full_example_code": None,
+        "full_example_user_code": None,
+        "full_example_verification_json": None,
+        "full_example_language": None,
+        "error": None,
+        "created_at": now,
+    }
+    _p2c_partial_upsert("paper2code_projects", doc_id, defaults, updates, now)
+    return db_get_paper2code_project(doc_id)
+
+
+def db_replace_paper2code_concepts(doc_id: str, concepts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Replace all Paper2Code concepts for a document in a single transaction."""
+    now = _p2c_now()
+    rows = []
+    new_ids: List[str] = []
+    for idx, item in enumerate(concepts):
+        concept_id = item.get("id") or f"p2c_{uuid.uuid4().hex[:12]}"
+        new_ids.append(concept_id)
+        original_code = item["original_code"] if item.get("original_code") is not None else (item.get("code") or "")
+        eqs = item["paper_equations"] if "paper_equations" in item else item.get("paper_equations_json")
+        keys = item["key_lines"] if "key_lines" in item else item.get("key_lines_json")
+        notes = item["verification_notes"] if "verification_notes" in item else item.get("verification_notes_json")
+        rows.append((
+            concept_id,
+            doc_id,
+            int(item.get("position", idx)),
+            item.get("title") or "",
+            item.get("summary") or "",
+            item.get("paper_section") or "",
+            int(item["paper_page_num"]) if item.get("paper_page_num") is not None else None,
+            _p2c_json_dumps(eqs, default_json="[]"),
+            item.get("source_file_path"),
+            int(item["source_line_start"]) if item.get("source_line_start") is not None else None,
+            int(item["source_line_end"]) if item.get("source_line_end") is not None else None,
+            item.get("github_permalink"),
+            _p2c_json_dumps(keys, default_json="[]"),
+            original_code,
+            item.get("user_code"),
+            item.get("verification_status") or "verified",
+            _p2c_json_dumps(notes, default_json="[]"),
+            now,
+        ))
+
+    with get_db() as conn:
+        conn.execute("DELETE FROM paper2code_concepts WHERE doc_id = ?", (doc_id,))
+        if rows:
+            conn.executemany(
+                """
+                INSERT INTO paper2code_concepts (
+                    id, doc_id, position, title, summary, paper_section, paper_page_num,
+                    paper_equations_json, source_file_path, source_line_start, source_line_end,
+                    github_permalink, key_lines_json, original_code, user_code,
+                    verification_status, verification_notes_json, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+            placeholders = ", ".join("?" for _ in new_ids)
+            conn.execute(
+                f"DELETE FROM paper2code_comments WHERE doc_id = ? AND p2c_concept_id IS NOT NULL AND p2c_concept_id NOT IN ({placeholders})",
+                [doc_id, *new_ids],
+            )
+        else:
+            conn.execute(
+                "DELETE FROM paper2code_comments WHERE doc_id = ? AND p2c_concept_id IS NOT NULL",
+                (doc_id,),
+            )
+        conn.commit()
+    return db_list_paper2code_concepts(doc_id)
+
+
+def db_list_paper2code_concepts(doc_id: str) -> List[Dict[str, Any]]:
+    """List Paper2Code concepts for a document ordered by position."""
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM paper2code_concepts WHERE doc_id = ? ORDER BY position ASC, id ASC",
+            (doc_id,),
+        ).fetchall()
+    return [_decode_p2c_concept(row) for row in rows]
+
+
+def db_update_paper2code_concept_code(doc_id: str, concept_id: str, user_code: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Save or reset user_code on a Paper2Code concept."""
+    now = _p2c_now()
+    with get_db() as conn:
+        cur = conn.execute(
+            "UPDATE paper2code_concepts SET user_code = ?, updated_at = ? WHERE doc_id = ? AND id = ?",
+            (user_code, now, doc_id, concept_id),
+        )
+        if cur.rowcount == 0:
+            return None
+        conn.commit()
+        row = conn.execute(
+            "SELECT * FROM paper2code_concepts WHERE doc_id = ? AND id = ?",
+            (doc_id, concept_id),
+        ).fetchone()
+    return _decode_p2c_concept(row) if row else None
+
+
+def db_update_paper2code_full_example_code(doc_id: str, user_code: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Save or reset full_example_user_code on a Paper2Code project."""
+    now = _p2c_now()
+    with get_db() as conn:
+        cur = conn.execute(
+            "UPDATE paper2code_projects SET full_example_user_code = ?, updated_at = ? WHERE doc_id = ?",
+            (user_code, now, doc_id),
+        )
+        if cur.rowcount == 0:
+            return None
+        conn.commit()
+    return db_get_paper2code_project(doc_id)
+
+
+def db_list_paper2code_comments(doc_id: str) -> List[Dict[str, Any]]:
+    """List line-anchored Paper2Code comments for a document."""
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM paper2code_comments WHERE doc_id = ? ORDER BY created_at ASC, id ASC",
+            (doc_id,),
+        ).fetchall()
+    return [_decode_p2c_comment(row) for row in rows]
+
+
+def db_create_paper2code_comment(
+    doc_id: str,
+    target_type: str,
+    p2c_concept_id: Optional[str],
+    line_start: int,
+    line_end: int,
+    content: str,
+) -> Dict[str, Any]:
+    """Create a line-anchored comment on a Paper2Code concept or full example."""
+    now = _p2c_now()
+    comment_id = f"p2c_cmt_{uuid.uuid4().hex[:12]}"
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO paper2code_comments
+                (id, doc_id, target_type, p2c_concept_id, line_start, line_end, content, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (comment_id, doc_id, target_type, p2c_concept_id, int(line_start), int(line_end), content, now, now),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT * FROM paper2code_comments WHERE id = ?",
+            (comment_id,),
+        ).fetchone()
+    return _decode_p2c_comment(row)
+
+
+def db_update_paper2code_comment(
+    doc_id: str,
+    comment_id: str,
+    *,
+    content: Optional[str] = None,
+    line_start: Optional[int] = None,
+    line_end: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    """Partially update a Paper2Code comment's text or line range."""
+    updates: Dict[str, Any] = {}
+    if content is not None:
+        updates["content"] = content
+    if line_start is not None:
+        updates["line_start"] = int(line_start)
+    if line_end is not None:
+        updates["line_end"] = int(line_end)
+
+    now = _p2c_now()
+    with get_db() as conn:
+        existing = conn.execute(
+            "SELECT * FROM paper2code_comments WHERE doc_id = ? AND id = ?",
+            (doc_id, comment_id),
+        ).fetchone()
+        if not existing:
+            return None
+        if updates:
+            assignments = [f"{col} = ?" for col in updates] + ["updated_at = ?"]
+            conn.execute(
+                f"UPDATE paper2code_comments SET {', '.join(assignments)} WHERE doc_id = ? AND id = ?",
+                [*updates.values(), now, doc_id, comment_id],
+            )
+            conn.commit()
+        row = conn.execute(
+            "SELECT * FROM paper2code_comments WHERE doc_id = ? AND id = ?",
+            (doc_id, comment_id),
+        ).fetchone()
+    return _decode_p2c_comment(row) if row else None
+
+
+def db_delete_paper2code_comment(doc_id: str, comment_id: str) -> bool:
+    """Delete a Paper2Code comment belonging to doc_id."""
+    with get_db() as conn:
+        cur = conn.execute(
+            "DELETE FROM paper2code_comments WHERE doc_id = ? AND id = ?",
+            (doc_id, comment_id),
+        )
+        conn.commit()
+    return cur.rowcount > 0
+
+
+def db_delete_paper2code_comments_by_target(doc_id: str, target_type: str) -> int:
+    """Delete all Paper2Code comments for a document matching target_type."""
+    with get_db() as conn:
+        cur = conn.execute(
+            "DELETE FROM paper2code_comments WHERE doc_id = ? AND target_type = ?",
+            (doc_id, target_type),
+        )
+        conn.commit()
+    return cur.rowcount
+
+
+def db_list_paper2code_chats(doc_id: str) -> List[Dict[str, Any]]:
+    """List Paper2Code chat messages for a document in insertion order."""
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM paper2code_chats WHERE doc_id = ? ORDER BY id ASC",
+            (doc_id,),
+        ).fetchall()
+    return [_decode_p2c_chat(row) for row in rows]
+
+
+def db_save_paper2code_chat(
+    doc_id: str,
+    role: str,
+    content: str,
+    *,
+    code_ref: Optional[Dict[str, Any]] = None,
+    evidence_verification: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Append a message to the isolated Paper2Code chat history."""
+    now = _p2c_now()
+    with get_db() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO paper2code_chats
+                (doc_id, role, content, code_ref_json, evidence_verification, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                doc_id,
+                role,
+                content,
+                _p2c_json_dumps(code_ref),
+                _p2c_json_dumps(evidence_verification),
+                now,
+            ),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT * FROM paper2code_chats WHERE id = ?",
+            (cur.lastrowid,),
+        ).fetchone()
+    return _decode_p2c_chat(row)
+
+
+def db_clear_paper2code_chats(doc_id: str) -> int:
+    """Delete all Paper2Code chat messages for a document and return removed count."""
+    with get_db() as conn:
+        cur = conn.execute(
+            "DELETE FROM paper2code_chats WHERE doc_id = ?",
+            (doc_id,),
+        )
+        conn.commit()
+    return cur.rowcount
+
+
+def db_recover_stale_paper2code_projects() -> int:
+    """Recover orphaned generating Paper2Code projects after server restart, preserving existing concepts."""
+    now = _p2c_now()
+    with get_db() as conn:
+        cur = conn.execute(
+            """
+            UPDATE paper2code_projects
+            SET status = CASE
+                    WHEN EXISTS (
+                        SELECT 1 FROM paper2code_concepts c WHERE c.doc_id = paper2code_projects.doc_id
+                    ) THEN 'ready'
+                    ELSE 'failed'
+                END,
+                error = 'interrupted_by_restart',
+                active_task_id = NULL,
+                updated_at = ?
+            WHERE status = 'generating'
+            """,
+            (now,),
+        )
+        conn.commit()
+    return cur.rowcount

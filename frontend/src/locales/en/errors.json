@@ -30,5 +30,13 @@
   "pdf_reading_order_review": "Reading order needs review",
   "easy_english_requires_english": "Easy English requires an English source. Check the document language.",
   "easy_english_sentence_too_long": "A source sentence is too long to convert safely.",
-  "easy_english_invalid_mapping": "The result did not preserve source sentence groups or values. Please retry."
+  "easy_english_invalid_mapping": "The result did not preserve source sentence groups or values. Please retry.",
+  "interrupted_by_restart": "The background task was interrupted by a server restart. Please retry.",
+  "paper2code_empty_concepts": "No implementable core concepts could be extracted from the model output. Please retry or try another model.",
+  "paper2code_invalid_generation_output": "The model returned an invalid Paper2Code response format. Please retry or try another model.",
+  "paper2code_empty_full_example": "The model returned an empty full runnable example. Please retry.",
+  "paper2code_generation_in_progress": "Paper2Code generation is already in progress for this document.",
+  "paper2code_research_only": "Paper2Code is only supported for Research Mode documents.",
+  "paper2code_project_required": "Generate core concepts before creating a full runnable example.",
+  "chat_stream_failed": "Failed to generate response. Please try again."
 }

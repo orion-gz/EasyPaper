@@ -110,16 +110,19 @@ def test_system_settings_never_returns_key_material(test_client, monkeypatch):
     monkeypatch.setattr(auth_router, "get_openai_api_key", lambda: "sk-secret-1234")
     monkeypatch.setattr(auth_router, "get_gemini_api_key", lambda: "gem-secret-5678")
     monkeypatch.setattr(auth_router, "get_claude_api_key", lambda: "claude-secret-9012")
+    monkeypatch.setattr(auth_router, "get_github_token", lambda: "ghp-secret-3456")
     response = test_client.get("/api/settings/system")
     assert response.status_code == 200
     payload = response.json()
     assert "openai_api_key" not in payload
     assert "gemini_api_key" not in payload
     assert "claude_api_key" not in payload
+    assert "github_token" not in payload
     assert payload["api_keys"] == {
         "openai": {"configured": True, "masked": "••••1234"},
         "gemini": {"configured": True, "masked": "••••5678"},
         "claude": {"configured": True, "masked": "••••9012"},
+        "github": {"configured": True, "masked": "••••3456"},
     }
     assert "secret" not in response.text
 
@@ -127,10 +130,11 @@ def test_system_settings_never_returns_key_material(test_client, monkeypatch):
 def test_system_settings_empty_keeps_keys_and_delete_flag_removes_one(test_client, monkeypatch):
     import routers.auth as auth_router
 
-    existing = {"openai": "openai-old", "gemini": "gemini-old", "claude": "claude-old"}
+    existing = {"openai": "openai-old", "gemini": "gemini-old", "claude": "claude-old", "github": "github-old"}
     monkeypatch.setattr(auth_router, "get_openai_api_key", lambda: existing["openai"])
     monkeypatch.setattr(auth_router, "get_gemini_api_key", lambda: existing["gemini"])
     monkeypatch.setattr(auth_router, "get_claude_api_key", lambda: existing["claude"])
+    monkeypatch.setattr(auth_router, "get_github_token", lambda: existing["github"])
     monkeypatch.setattr(auth_router.venv_manager, "restart_required_for_engine", lambda _engine: False)
     monkeypatch.setattr(auth_router, "update_translation_prompt_template", lambda _value: None)
     captured = {}
@@ -139,13 +143,14 @@ def test_system_settings_empty_keeps_keys_and_delete_flag_removes_one(test_clien
     body = {
         "ollama_host": "http://localhost:11434", "trans_provider": "ollama", "trans_model": "model",
         "chat_provider": "ollama", "chat_model": "model", "openai_api_key": "",
-        "gemini_api_key": "", "claude_api_key": "", "delete_gemini_api_key": True,
+        "gemini_api_key": "", "claude_api_key": "", "github_token": "", "delete_gemini_api_key": True,
     }
     response = test_client.post("/api/settings/system", json=body)
     assert response.status_code == 200
     assert captured["openai_api_key"] == "openai-old"
     assert captured["gemini_api_key"] == ""
     assert captured["claude_api_key"] == "claude-old"
+    assert captured["github_token"] == "github-old"
 
 
 def test_all_document_ai_entrypoints_block_external_processing(test_client, isolated_dirs, monkeypatch):

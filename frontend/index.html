@@ -127,6 +127,11 @@
             <span class="sidebar-nav-label" data-i18n="navigation:whiteboard">Whiteboard</span>
             <span class="sidebar-tooltip" data-i18n="navigation:whiteboard">Whiteboard</span>
           </button>
+          <button type="button" class="sidebar-nav-item" data-page="paper2code">
+            <span class="sidebar-nav-icon" data-icon="code2"></span>
+            <span class="sidebar-nav-label" data-i18n="navigation:paper2code">Paper2Code</span>
+            <span class="sidebar-tooltip" data-i18n="navigation:paper2code">Paper2Code</span>
+          </button>
         </nav>
 
         <div class="app-sidebar-footer">
@@ -341,6 +346,9 @@
 
           <!-- Research Whiteboard (무한 캔버스 기반 논문 비교·메모·Markdown 연구 노트·연결·드로잉) -->
           <section id="page-whiteboard" class="workspace-page"></section>
+
+          <!-- Paper2Code (Research Mode paper-to-code walkthrough workspace) -->
+          <section id="page-paper2code" class="workspace-page"></section>
 
         </div>
       </div>
@@ -1339,6 +1347,12 @@
               <label for="setting-claude-key">Claude API Key</label>
               <input type="password" id="setting-claude-key" class="settings-input" placeholder="sk-ant-..." />
               <button type="button" class="api-key-delete-btn" data-api-key-delete="claude" data-i18n="settings:deleteApiKey">저장된 키 삭제</button>
+            </div>
+            <div class="form-group" id="setting-github-token-group">
+              <label for="setting-github-token" data-i18n="settings:githubTokenLabel">GitHub Token (Optional · Paper2Code)</label>
+              <input type="password" id="setting-github-token" class="settings-input" placeholder="ghp_... or github_pat_..." data-i18n-placeholder="settings:githubTokenPlaceholder" />
+              <button type="button" class="api-key-delete-btn hidden" data-api-key-delete="github" data-i18n="settings:deleteApiKey">Delete saved key</button>
+              <p class="settings-help-note" data-i18n="settings:githubTokenHelp">Optional personal access token used strictly to raise GitHub API rate limits (60 to 5,000 req/hr) when Paper2Code checks public repositories.</p>
             </div>
           </div>
 

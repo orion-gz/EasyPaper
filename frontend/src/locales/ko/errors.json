@@ -30,5 +30,13 @@
   "pdf_reading_order_review": "읽기 순서 확인 필요",
   "easy_english_requires_english": "Easy English는 영어 원문에서만 사용할 수 있습니다. 문서 언어 설정을 확인하세요.",
   "easy_english_sentence_too_long": "원문 문장이 너무 길어 안전하게 변환할 수 없습니다.",
-  "easy_english_invalid_mapping": "변환된 문장이 원문 문장이나 수치와 정확히 일치하지 않습니다. 다시 시도해 주세요."
+  "easy_english_invalid_mapping": "변환된 문장이 원문 문장이나 수치와 정확히 일치하지 않습니다. 다시 시도해 주세요.",
+  "interrupted_by_restart": "서버 재시작으로 백그라운드 작업이 중단되었습니다. 다시 시도해 주세요.",
+  "paper2code_empty_concepts": "모델 응답에서 구현 가능한 핵심 개념을 추출하지 못했습니다. 다시 시도하거나 다른 모델을 선택해 주세요.",
+  "paper2code_invalid_generation_output": "모델이 올바르지 않은 Paper2Code 응답 형식을 반환했습니다. 다시 시도하거나 다른 모델을 선택해 주세요.",
+  "paper2code_empty_full_example": "모델이 빈 전체 예제 코드를 반환했습니다. 다시 시도해 주세요.",
+  "paper2code_generation_in_progress": "이 문서의 Paper2Code 생성 작업이 이미 진행 중입니다.",
+  "paper2code_research_only": "Paper2Code는 Research Mode 문서에서만 사용할 수 있습니다.",
+  "paper2code_project_required": "전체 실행 가능 예제를 만들기 전에 먼저 핵심 개념 코드를 생성해 주세요.",
+  "chat_stream_failed": "답변 생성에 실패했습니다. 다시 시도해 주세요."
 }

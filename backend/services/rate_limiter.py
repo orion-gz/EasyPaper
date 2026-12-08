@@ -25,6 +25,7 @@ DEFAULT_RATE_POLICIES: Dict[str, RatePolicy] = {
     "chat": (_positive_int_env("CHAT_RATE_LIMIT_REQUESTS", 30), 60.0),
     "translate": (_positive_int_env("TRANSLATE_RATE_LIMIT_REQUESTS", 120), 60.0),
     "upload": (_positive_int_env("UPLOAD_RATE_LIMIT_REQUESTS", 10), 3600.0),
+    "paper2code": (_positive_int_env("PAPER2CODE_RATE_LIMIT_REQUESTS", 20), 60.0),
 }
 
 

@@ -40,6 +40,7 @@ from config import (
     get_openai_api_key,
     get_gemini_api_key,
     get_claude_api_key,
+    get_github_token,
     get_openalex_mailto,
     get_pdf_parser_engine,
     DEFAULT_PROMPT_TEMPLATE, get_translation_prompt_editor, save_prompt_editor,
@@ -304,9 +305,11 @@ class SystemSettingsRequest(BaseModel):
     openai_api_key: str = ""
     gemini_api_key: str = ""
     claude_api_key: str = ""
+    github_token: str = ""
     delete_openai_api_key: bool = False
     delete_gemini_api_key: bool = False
     delete_claude_api_key: bool = False
+    delete_github_token: bool = False
     openalex_mailto: str = ""
     translation_prompt_template: str | None = None
     translation_prompt_editor: str | None = None
@@ -362,6 +365,7 @@ async def get_system_settings(current_user: str = Depends(get_current_user)):
             "openai": _masked_key_status(get_openai_api_key()),
             "gemini": _masked_key_status(get_gemini_api_key()),
             "claude": _masked_key_status(get_claude_api_key()),
+            "github": _masked_key_status(get_github_token()),
         },
         "openalex_mailto": get_openalex_mailto(),
         "translation_prompt_template": get_translation_prompt_template(),
@@ -419,6 +423,7 @@ async def save_system_settings(data: SystemSettingsRequest, current_user: str = 
     openai_api_key = "" if data.delete_openai_api_key else (data.openai_api_key.strip() or get_openai_api_key())
     gemini_api_key = "" if data.delete_gemini_api_key else (data.gemini_api_key.strip() or get_gemini_api_key())
     claude_api_key = "" if data.delete_claude_api_key else (data.claude_api_key.strip() or get_claude_api_key())
+    github_token = "" if data.delete_github_token else (data.github_token.strip() or get_github_token())
 
     if not data.trans_model.isprintable() and data.trans_model:
         raise HTTPException(400, "Invalid translation model name.")
@@ -441,6 +446,7 @@ async def save_system_settings(data: SystemSettingsRequest, current_user: str = 
         openai_api_key=openai_api_key,
         gemini_api_key=gemini_api_key,
         claude_api_key=claude_api_key,
+        github_token=github_token,
         openalex_mailto=data.openalex_mailto.strip(),
         pdf_parser_engine=pdf_parser_engine
     )
@@ -722,6 +728,7 @@ async def uninstall_pdf_parser(
             openai_api_key=cfg.OPENAI_API_KEY,
             gemini_api_key=cfg.GEMINI_API_KEY,
             claude_api_key=cfg.CLAUDE_API_KEY,
+            github_token=cfg.GITHUB_TOKEN,
             openalex_mailto=cfg.OPENALEX_MAILTO,
             pdf_parser_engine="pymupdf",
         )

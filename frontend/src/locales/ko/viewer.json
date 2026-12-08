@@ -246,5 +246,10 @@
   "extractDot.runningRange": "이미지 추출 진행 중 · {{start}}–{{end}}페이지 중 {{page}}페이지 ({{percent}}%)",
   "extractDot.stoppingSingle": "추출 중단 중 · {{page}}페이지 ({{percent}}%)",
   "extractDot.stoppingRange": "추출 중단 중 · {{start}}–{{end}}페이지 중 {{page}}페이지 ({{percent}}%)",
-  "extractDot.error": "이미지 추출 오류 · {{page}}페이지 ({{percent}}%)"
+  "extractDot.error": "이미지 추출 오류 · {{page}}페이지 ({{percent}}%)",
+  "paper2codeToastRepo": "이 논문은 공식 GitHub 기반 코드 구현을 확인할 수 있습니다.",
+  "paper2codeToastAi": "이 논문은 AI 코드 구현으로 핵심 원리를 살펴볼 수 있습니다.",
+  "paper2codeToastActionOpen": "Paper2Code로 이동 →",
+  "paper2codeToastActionSaved": "저장된 코드 보기 →",
+  "paper2codeToastDismiss": "닫기"
 }
