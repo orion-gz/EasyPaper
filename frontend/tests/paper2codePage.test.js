@@ -1371,3 +1371,106 @@ test('minimal topbar houses model picker and secondary actions inside kebab menu
   await doc.dispatchEvent({ type: 'click', target: doc.rootPage })
   assert.equal(kebabMenu.classList.contains('hidden'), true)
 })
+
+test('Pre-Gen eligibility polling continues past 8 polls (>12s) and transitions to ready without page reload', async (t) => {
+  const docId = 'doc-elig-slow'
+  let eligPollCount = 0
+  const origSetTimeout = globalThis.setTimeout
+  globalThis.setTimeout = (fn, ms, ...args) => origSetTimeout(fn, ms === 1500 ? 1 : ms, ...args)
+  t.after(() => { globalThis.setTimeout = origSetTimeout })
+
+  const { doc, session, host } = setupControllerHarness(t, {
+    fetchImpl: async (url) => {
+      const s = String(url)
+      if (s.endsWith('/api/paper2code/papers')) {
+        return jsonResponse({
+          papers: [{ doc_id: docId, title: 'Slow Eligibility Paper', eligible: null, has_project: false }],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}`)) {
+        return jsonResponse({
+          doc_id: docId,
+          document: { id: docId, title: 'Slow Eligibility Paper', content_revision: 1, processing_policy: 'inherit' },
+          eligibility: null,
+          project: null,
+          concepts: [],
+          comments: [],
+        })
+      }
+      if (s.includes(`/api/paper2code/${docId}/eligibility`)) {
+        eligPollCount += 1
+        if (eligPollCount < 12) {
+          return jsonResponse({
+            doc_id: docId, content_revision: 1, status: 'running', eligible: false, detected_repos: [],
+          })
+        }
+        return jsonResponse({
+          doc_id: docId, content_revision: 1, status: 'ready', eligible: true,
+          domain_category: 'cs_sw', suggested_language: 'python', detected_repos: [],
+        })
+      }
+      return jsonResponse({})
+    },
+  })
+
+  session.setItem('easypaper_paper2code_doc', docId)
+  await renderPaper2CodePage(host)
+  await flushAsync(40)
+
+  assert.equal(eligPollCount, 12)
+  assert.ok(doc.rootPage.querySelector('#p2c-elig-box.is-eligible'))
+  assert.equal(doc.rootPage.querySelector('#p2c-elig-box.is-checking'), null)
+})
+
+test('Pre-Gen eligibility polling exits spinner on repeated errors and recovers via Retry Check button', async (t) => {
+  const docId = 'doc-elig-retry'
+  let shouldFail = true
+  const origSetTimeout = globalThis.setTimeout
+  globalThis.setTimeout = (fn, ms, ...args) => origSetTimeout(fn, ms === 1500 ? 1 : ms, ...args)
+  t.after(() => { globalThis.setTimeout = origSetTimeout })
+
+  const { doc, session, host } = setupControllerHarness(t, {
+    fetchImpl: async (url) => {
+      const s = String(url)
+      if (s.endsWith('/api/paper2code/papers')) {
+        return jsonResponse({
+          papers: [{ doc_id: docId, title: 'Retry Paper', eligible: null, has_project: false }],
+        })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}`)) {
+        return jsonResponse({
+          doc_id: docId,
+          document: { id: docId, title: 'Retry Paper', content_revision: 1, processing_policy: 'inherit' },
+          eligibility: null,
+          project: null,
+          concepts: [],
+          comments: [],
+        })
+      }
+      if (s.includes(`/api/paper2code/${docId}/eligibility`)) {
+        if (shouldFail) {
+          throw new Error('network error')
+        }
+        return jsonResponse({
+          doc_id: docId, content_revision: 1, status: 'ready', eligible: true,
+          domain_category: 'cs_sw', suggested_language: 'python', detected_repos: [],
+        })
+      }
+      return jsonResponse({})
+    },
+  })
+
+  session.setItem('easypaper_paper2code_doc', docId)
+  await renderPaper2CodePage(host)
+  await flushAsync(20)
+
+  assert.ok(doc.rootPage.querySelector('#p2c-elig-box.is-failed'))
+  const retryBtn = doc.rootPage.querySelector('#p2c-retry-elig-btn')
+  assert.ok(retryBtn)
+
+  shouldFail = false
+  await retryBtn.click()
+  await flushAsync(20)
+
+  assert.ok(doc.rootPage.querySelector('#p2c-elig-box.is-eligible'))
+})

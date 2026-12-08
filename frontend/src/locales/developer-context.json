@@ -6230,6 +6230,9 @@
   "paper2code:pregen.detectedRepoFound": {
     "description": "Label introducing official GitHub repository URLs detected in the paper PDF."
   },
+  "paper2code:pregen.eligibilityCheckFailed": {
+    "description": "Status message shown in Pre-Gen when automatic eligibility polling fails or times out."
+  },
   "paper2code:pregen.eligibilityChecking": {
     "description": "Inline status while checking paper eligibility and scanning for official GitHub repositories."
   },
@@ -6286,6 +6289,9 @@
   },
   "paper2code:pregen.sourceHeading": {
     "description": "Section heading for official GitHub discovery vs AI-only code source options."
+  },
+  "paper2code:pregen.retryEligibility": {
+    "description": "Retry button label in Pre-Gen to re-run eligibility polling after a check failure or timeout."
   },
   "paper2code:pregen.startBtn": {
     "description": "Primary CTA button starting Paper2Code generation."

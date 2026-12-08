@@ -57,6 +57,8 @@
   "pregen.subtitle": "Review the detected source and generation options before starting. Nothing is generated automatically.",
   "pregen.backToCode": "Back to Code",
   "pregen.eligibilityChecking": "Analyzing paper eligibility and scanning for official GitHub repositories…",
+  "pregen.eligibilityCheckFailed": "Could not complete eligibility check automatically. You can retry or proceed with generation.",
+  "pregen.retryEligibility": "Retry Check",
   "pregen.eligibilityEligibleCs": "Computer Science / Software paper — well-suited for core code walkthrough.",
   "pregen.eligibilityEligibleSci": "Computational Science paper — algorithmic and numerical methods can be implemented.",
   "pregen.eligibilityIneligibleTitle": "Not recommended for code implementation",

@@ -907,9 +907,18 @@ body.light-theme .p2c-badge-ineligible { color: #b45309; }
   background: color-mix(in srgb, #10b981 6%, var(--bg-elevated));
 }
 
-.p2c-elig-box.is-ineligible {
+.p2c-elig-box.is-ineligible,
+.p2c-elig-box.is-failed {
   border-color: color-mix(in srgb, #f59e0b 45%, var(--border));
   background: color-mix(in srgb, #f59e0b 8%, var(--bg-elevated));
+}
+
+.p2c-elig-failed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .p2c-elig-head {
@@ -920,9 +929,11 @@ body.light-theme .p2c-badge-ineligible { color: #b45309; }
 }
 
 .p2c-elig-box.is-eligible .p2c-elig-head { color: #10b981; }
-.p2c-elig-box.is-ineligible .p2c-elig-head { color: #f59e0b; }
+.p2c-elig-box.is-ineligible .p2c-elig-head,
+.p2c-elig-box.is-failed .p2c-elig-head { color: #f59e0b; }
 body.light-theme .p2c-elig-box.is-eligible .p2c-elig-head { color: #047857; }
-body.light-theme .p2c-elig-box.is-ineligible .p2c-elig-head { color: #b45309; }
+body.light-theme .p2c-elig-box.is-ineligible .p2c-elig-head,
+body.light-theme .p2c-elig-box.is-failed .p2c-elig-head { color: #b45309; }
 
 .p2c-elig-reason {
   margin: 0;
