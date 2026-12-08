@@ -263,6 +263,29 @@ body[data-ui-style="editorial"] #doc-title {
   opacity: 0.35;
 }
 
+/* Make viewer topbar buttons borderless */
+.topbar .icon-btn {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.topbar .icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  transform: none;
+}
+.topbar .icon-btn.active,
+.topbar .icon-btn[aria-expanded="true"],
+.topbar .icon-btn[aria-pressed="true"] {
+  background: var(--control-accent-soft);
+  color: var(--control-accent-text);
+}
+.topbar .toolbar-group #chat-toggle-btn.active {
+  background: var(--control-accent-soft, var(--bg-elevated)) !important;
+  border: 1px solid color-mix(in srgb, var(--control-accent) 28%, var(--border-strong)) !important;
+  color: var(--control-accent-text, var(--control-accent)) !important;
+}
+
 /* Unified Minimal Bottom Floating Dock */
 .document-workspace-runtime #floating-scroll-nav {
   padding: 4px 6px;
