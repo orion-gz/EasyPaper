@@ -1006,7 +1006,13 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
 .rg-detail-empty, .rg-detail-loading { margin: 0; font-size: 13px; color: var(--text-tertiary); }
 .rg-detail-error { margin: 0; font-size: 13px; color: var(--error); }
 .rg-detail-summary-text { font-size: 13px; line-height: 1.65; color: var(--text-secondary); }
-.rg-detail-note-text { font-size: 13px; line-height: 1.6; color: var(--text-secondary); margin: 0 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rg-detail-note-text { font-size: 13px; line-height: 1.6; color: var(--text-secondary); margin: 0 0 14px; overflow-wrap: anywhere; }
+.rg-markdown > :first-child { margin-top: 0; }
+.rg-markdown > :last-child { margin-bottom: 0; }
+.rg-markdown :is(p, ul, ol, blockquote, pre) { margin: 0 0 6px; }
+.rg-markdown :is(ul, ol) { padding-left: 18px; }
+.rg-markdown :is(h1, h2, h3, h4, h5, h6) { margin: 0 0 6px; font-size: 1em; }
+.rg-markdown pre { overflow-x: auto; }
 
 .rg-connections-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .rg-connections-item { display: flex; align-items: center; gap: 8px; }

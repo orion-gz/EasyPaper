@@ -1,3 +1,6 @@
+import { formatTranslationHtml } from './textFormat.js'
+
+const rich = value => formatTranslationHtml(String(value ?? ''))
 const escape = value => String(value ?? '')
   .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;').replaceAll("'", '&#39;')
@@ -5,7 +8,7 @@ const escape = value => String(value ?? '')
 const list = (title, items, mapper = item => item) => {
   const values = Array.isArray(items) ? items.filter(Boolean) : []
   if (!values.length) return ''
-  return `<section class="outline-summary-section"><strong>${escape(title)}</strong><ul>${values.map(item => `<li>${escape(mapper(item))}</li>`).join('')}</ul></section>`
+  return `<section class="outline-summary-section"><strong>${escape(title)}</strong><ul>${values.map(item => `<li>${rich(mapper(item))}</li>`).join('')}</ul></section>`
 }
 
 const termText = term => {
@@ -18,8 +21,8 @@ const termText = term => {
 
 export function renderChapterSummaryHtml(summary, labels = {}) {
   return `<article class="outline-summary-detail">
-    <strong>${escape(summary?.headline || summary?.chapter?.title || labels.title || '')}</strong>
-    <p>${escape(summary?.summary || '')}</p>
+    <strong>${rich(summary?.headline || summary?.chapter?.title || labels.title || '')}</strong>
+    <p>${rich(summary?.summary || '')}</p>
     ${list(labels.keyPoints || 'Key points', summary?.key_points)}
     ${list(labels.terms || 'Terms', summary?.terms, termText)}
     ${list(labels.limitations || 'Limitations', summary?.limitations)}
@@ -28,8 +31,8 @@ export function renderChapterSummaryHtml(summary, labels = {}) {
 
 export function renderFullSummaryHtml(summary, labels = {}) {
   return `<article class="outline-summary-detail">
-    <strong>${escape(summary?.headline || labels.title || '')}</strong>
-    <p>${escape(summary?.summary || '')}</p>
+    <strong>${rich(summary?.headline || labels.title || '')}</strong>
+    <p>${rich(summary?.summary || '')}</p>
     ${list(labels.keyPoints || 'Key points', summary?.key_points)}
     ${list(labels.connections || 'Chapter connections', summary?.chapter_connections)}
     ${list(labels.limitations || 'Limitations', summary?.limitations)}
