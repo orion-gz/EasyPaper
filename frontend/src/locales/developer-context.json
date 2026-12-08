@@ -3908,9 +3908,6 @@
   "common:researchGraph.actions.aiChat": {
     "description": "Button label to open the AI chat drawer for a paper from Research Graph."
   },
-  "common:researchGraph.actions.compareConnected": {
-    "description": "Action menu item to compare a paper with its connected papers."
-  },
   "common:researchGraph.actions.comparePapers": {
     "description": "Button label to start multi-paper compare chat from Research Graph."
   },
@@ -3964,9 +3961,6 @@
   },
   "common:researchGraph.brief.title": {
     "description": "Heading for the Research Graph right panel when no node is selected."
-  },
-  "common:researchGraph.chat.askAboutNode": {
-    "description": "CTA button in node details panel to open right-sidebar AI Q&A referencing the node and its related papers"
   },
   "common:researchGraph.chat.clearThread": {
     "description": "Button to start a fresh AI Q&A thread for the current graph node"

@@ -147,7 +147,7 @@ const MULTI_PAPER_GRAPH = {
   pending_tag_docs: [],
 }
 
-test('research graph banner radius, right-sidebar AI Q&A with node context, and compare chat without list overlap', async ({ page }) => {
+test('research graph banner radius, right-sidebar AI Q&A with node context, and whiteboard entry', async ({ page }) => {
   const docs = [
     { id: 'p1', filename: 'sparse.pdf', total_pages: 6, metadata: { title: 'Sparse Attention Transformer' }, translated_pages: [] },
     { id: 'p2', filename: 'attention.pdf', total_pages: 8, metadata: { title: 'Attention Is All You Need' }, translated_pages: [] },
@@ -224,7 +224,7 @@ test('research graph banner radius, right-sidebar AI Q&A with node context, and 
   await page.locator('#rg-banner-exit-local').click()
 
   // 2. Right-sidebar AI Q&A references selected paper + connected paper as inline chips (no dropdown)
-  await page.locator('#rg-ask-node-ai-btn').click()
+  await page.locator('#rg-ask-ai-btn').click()
   await expect(page.locator('#rg-inspector-chat-pane')).toBeVisible()
   await expect(page.locator('#rg-chat-sources-toggle')).toHaveCount(0)
   const sourceChips = page.locator('.rg-chat-source-chips')
@@ -248,15 +248,10 @@ test('research graph banner radius, right-sidebar AI Q&A with node context, and 
   expect(graphChatPayload.primary_doc_id).toBe('p1')
   expect(graphChatPayload.related_doc_ids).toContain('p2')
 
-  // 3. Opening compare chat from Research Graph hides library/chat-list and renders opaque compare screen
+  // 3. Paper inspector offers the whiteboard entry; compare-with-linked-papers was removed
   await page.locator('#rg-inspector-tab-details').click()
   await expect(page.locator('#rg-paper-whiteboard-btn')).toBeVisible()
-  await page.locator('#rg-paper-compare-btn').click()
-  await expect(page.locator('#compare-screen')).toHaveClass(/active/)
-  await expect(page.locator('#library-screen')).not.toHaveClass(/active/)
-  const compareBg = await page.locator('#compare-screen').evaluate(el => getComputedStyle(el).backgroundColor)
-  expect(compareBg).not.toBe('rgba(0, 0, 0, 0)')
-  expect(compareBg).not.toBe('transparent')
+  await expect(page.locator('#rg-paper-compare-btn')).toHaveCount(0)
 })
 
 test('research graph v5: sync status, AI suggested links accept, perspective subgraph, and paper resync', async ({ page }) => {
