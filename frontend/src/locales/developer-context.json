@@ -10376,5 +10376,11 @@
   },
   "whiteboard:autoBuild.writeModeSkeletonHint": {
     "description": "Hint under the write-mode choice when skeleton-only is selected."
+  },
+  "errors:conversation_not_found": {
+    "description": "An AI panel conversation was deleted or its paper was removed; shown when opening or sending into it."
+  },
+  "errors:conversation_target_mismatch": {
+    "description": "An AI panel send named a conversation that belongs to another document or target."
   }
 }
