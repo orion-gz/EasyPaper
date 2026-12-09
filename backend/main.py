@@ -84,6 +84,11 @@ async def lifespan(_app: FastAPI):
         await desktop_connections.start()
     async def recover_library():
         try:
+            from services.library import migrate_cli_sessions_v1
+            await asyncio.to_thread(migrate_cli_sessions_v1)
+        except Exception:
+            logger.exception("CLI session migration failed; the API remains available")
+        try:
             await upload.restore_sessions_from_library()
         except Exception:
             logger.exception("Library task recovery failed; the API remains available")

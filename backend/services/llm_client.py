@@ -36,7 +36,6 @@ from config import (
     get_claude_code_path,
     get_codex_path,
     get_translation_prompt_template,
-    get_project_root,
     windows_safe_exec_args as _exec_args,
 )
 from services.languages import language_name
@@ -291,6 +290,11 @@ async def _stream_translation(
     # provider를 중간에 바꾸면 그 문서는 처음부터 다시 번역해야 하므로(새 세션이라
     # 이전 페이지의 지시사항을 전혀 모름), 그 경우도 page_num이 그대로 1부터
     # 시작되어 자연히 첫 페이지에서 전체 규칙을 다시 받게 된다.
+    # 번역은 채팅 세션이 아니라 문서의 reading 세션(Easy English·insight·요약과
+    # 공유)에서 이어 간다. 그 세션이 전체 규칙을 아직 못 받았다면(새 세션,
+    # 세션 초기화, 중간 페이지부터 재개) 페이지 번호와 무관하게 전체 규칙을 보낸다.
+    if session_id:
+        session_id = reading_session_id(session_id)
     REMINDER_INTERVAL = 5
     is_session_persistent = provider in ("antigravity", "claude_code", "codex")
     is_reminder_page = (
@@ -298,9 +302,19 @@ async def _stream_translation(
         or page_num == 1
         or (page_num - 1) % REMINDER_INTERVAL == 0
     )
-    use_short_prompt = is_session_persistent and session_id and not is_reminder_page
+    # Lab Mode runner는 세션을 쓰지 않아(매 호출 독립) _session_flag가 항상
+    # False이므로 늘 전체 규칙을 보낸다.
+    use_short_prompt = (
+        is_session_persistent and session_id and not is_reminder_page
+        and _session_flag(session_id, provider, "translation_rules_sent")
+    )
+    prompt = build_translation_prompt(
+        text, source_lang, target_lang, style, document_policy_rules,
+        ignore_math=ignore_math, ignore_table=ignore_table, ignore_refs=ignore_refs,
+        doc_title=doc_title, prev_context=prev_context,
+    )
     if use_short_prompt:
-        prompt = build_translation_prompt(
+        short_prompt = build_translation_prompt(
             text, source_lang, target_lang, style, document_policy_rules,
             ignore_math=ignore_math, ignore_table=ignore_table, ignore_refs=ignore_refs,
             doc_title=doc_title, prev_context=prev_context, short=True,
@@ -310,15 +324,11 @@ async def _stream_translation(
             "claude_code": stream_claude_code,
             "codex": stream_codex,
         }[provider]
-        async for token in streamer(prompt, model=model, session_id=session_id):
+        # 이어 붙일 대화가 사라져 새 세션이 열리면 streamer가 전체 규칙(prompt)으로 바꿔 보낸다.
+        async for token in streamer(short_prompt, model=model, session_id=session_id, fresh_prompt=prompt):
             yield token
+        _mark_session_flag(session_id, provider, "translation_rules_sent")
         return
-
-    prompt = build_translation_prompt(
-        text, source_lang, target_lang, style, document_policy_rules,
-        ignore_math=ignore_math, ignore_table=ignore_table, ignore_refs=ignore_refs,
-        doc_title=doc_title, prev_context=prev_context,
-    )
 
     messages = [
         {
@@ -358,17 +368,16 @@ async def _stream_translation(
         async for token in stream_claude(messages, model=model, temperature=0.3):
             yield token
         return
-    elif provider == "antigravity":
-        async for token in stream_antigravity(prompt, model=model, session_id=session_id):
+    elif is_session_persistent:
+        streamer = {
+            "antigravity": stream_antigravity,
+            "claude_code": stream_claude_code,
+            "codex": stream_codex,
+        }[provider]
+        async for token in streamer(prompt, model=model, session_id=session_id):
             yield token
-        return
-    elif provider == "claude_code":
-        async for token in stream_claude_code(prompt, model=model, session_id=session_id):
-            yield token
-        return
-    elif provider == "codex":
-        async for token in stream_codex(prompt, model=model, session_id=session_id):
-            yield token
+        if session_id:
+            _mark_session_flag(session_id, provider, "translation_rules_sent")
         return
 
     payload = _build_ollama_payload(
@@ -1055,6 +1064,15 @@ def _messages_with_trailing_image(messages: list, page_image_b64: str, image_blo
     }]
 
 
+def _with_system_instructions(system_prompt: str, chat_prompt: str, already_included: bool):
+    """CLI 채팅이 짧은 프롬프트(질문만)를 보낼 때, 이어 붙일 대화가 사라져 새
+    세션을 열게 되면 대신 보낼 전체 프롬프트. 성공 뒤 호출부는 그 세션이 이제
+    전체 컨텍스트를 갖고 있다고 기록한다."""
+    if already_included:
+        return None
+    return f"System instructions:\n{system_prompt}\n\n{chat_prompt}"
+
+
 @lab_scoped
 async def stream_chat(
     system_prompt: str,
@@ -1135,10 +1153,12 @@ async def stream_chat(
             formatted_prompt.append(f"User Question:\n{question_text}")
 
         chat_prompt = "\n".join(formatted_prompt)
-        async for token in stream_antigravity(chat_prompt, model=model, session_id=session_id, is_chat=True):
+        async for token in stream_antigravity(
+            chat_prompt, model=model, session_id=session_id, is_chat=True,
+            fresh_prompt=_with_system_instructions(system_prompt, chat_prompt, include_full_context),
+        ):
             yield token
-        if include_full_context:
-            _mark_chat_context_sent(session_id, "antigravity")
+        _mark_chat_context_sent(session_id, "antigravity")
         return
     elif provider == "claude_code":
         # 사용량 기록(record_call)은 stream_claude_code 내부에서 usage_label에
@@ -1170,10 +1190,12 @@ async def stream_chat(
             formatted_prompt.append(f"User Question:\n{question_text}")
 
         chat_prompt = "\n".join(formatted_prompt)
-        async for token in stream_claude_code(chat_prompt, model=model, session_id=session_id, is_chat=True):
+        async for token in stream_claude_code(
+            chat_prompt, model=model, session_id=session_id, is_chat=True,
+            fresh_prompt=_with_system_instructions(system_prompt, chat_prompt, include_full_context),
+        ):
             yield token
-        if include_full_context:
-            _mark_chat_context_sent(session_id, "claude_code")
+        _mark_chat_context_sent(session_id, "claude_code")
         return
     elif provider == "codex":
         # 사용량 기록(record_call)은 stream_codex 내부에서 usage_label에 맞춰
@@ -1196,10 +1218,12 @@ async def stream_chat(
         codex_image_path = _save_chat_capture_image(session_id, page_image_b64) if page_image_b64 else None
 
         chat_prompt = "\n".join(formatted_prompt)
-        async for token in stream_codex(chat_prompt, model=model, session_id=session_id, is_chat=True, image_path=codex_image_path):
+        async for token in stream_codex(
+            chat_prompt, model=model, session_id=session_id, is_chat=True, image_path=codex_image_path,
+            fresh_prompt=_with_system_instructions(system_prompt, chat_prompt, include_full_context),
+        ):
             yield token
-        if include_full_context:
-            _mark_chat_context_sent(session_id, "codex")
+        _mark_chat_context_sent(session_id, "codex")
         return
 
     # Fallback to Ollama:
@@ -1243,10 +1267,12 @@ async def stream_page_insight(
     페이지 원문에서 키워드/전문용어 설명(kind='keywords') 또는 요약(kind='summary')을
     생성합니다. 읽기 분석 프로바이더/모델 설정을 사용한다 - 번역보다는
     "분석/설명" 작업에 가깝고, antigravity/claude_code처럼 세션이 지속되는 provider라면
-    이미 채팅에서 쓰고 있는 문서당 공유 세션을 그대로 활용해 별도 세션을 만들지 않는다.
-    단, 대화창에 노출되는 채팅 기록(chats 테이블)에는 남기지 않고 사용량 통계도
+    번역·Easy English·요약과 공유하는 문서의 reading 세션을 쓴다(채팅 세션과 분리).
+    대화창에 노출되는 채팅 기록(chats 테이블)에는 남기지 않고 사용량 통계도
     "insight"로 별도 기록한다.
     """
+    if session_id:
+        session_id = reading_session_id(session_id)
     from services.languages import language_name
     try:
         source_name = language_name(source_lang)
@@ -1379,8 +1405,8 @@ async def generate_reading_primer(
     브리핑" 콘텐츠를 생성합니다: 훅 문장, 연구 계보(LINEAGE), 파인만 기법 설명(FEYNMAN),
     예측 질문 3개, 체크리스트 3개, 가설/실험/결과 흐름 최대 3세트, 논문 고유 용어집 최대
     5개, 관련 논문 추천 최대 5개. 채팅(Chat) 프로바이더/모델 설정을 재사용하며,
-    stream_page_insight와 마찬가지로 세션이 지속되는 CLI provider는 번역/채팅/인사이트와
-    동일한 문서당 공유 세션(session_id)을 그대로 사용합니다.
+    세션이 지속되는 CLI provider는 호출부가 넘긴 문서의 reading 세션(번역·insight·
+    Easy English와 공유, 채팅과 분리)을 사용합니다.
 
     이전에는 인트로 2페이지(3000자)만 봤지만, 계보(기존 한계→해결)와 실험 흐름을 뽑아
     내려면 서론만으로는 근거가 부족하다. section_parser가 논문 전체를 스캔해 서론/관련
@@ -1579,8 +1605,8 @@ async def generate_suggested_questions(
     """
     직전 어시스턴트 답변까지의 대화 흐름과 논문 본문 일부를 참고해, 사용자가 이어서
     물어볼 만한 후속 질문 3개를 생성합니다. 채팅(Chat) 프로바이더/모델 설정을 그대로
-    재사용하며, generate_reading_primer와 동일하게 세션이 지속되는 CLI provider는
-    채팅과 동일한 문서당 공유 세션(session_id)을 사용합니다. 챗 답변 자체가 아니라
+    재사용합니다. 호출부는 일회용 세션(ephemeral_session_id)을 넘겨 채팅 CLI
+    세션에 추천 질문 생성 내용이 쌓이지 않게 합니다. 챗 답변 자체가 아니라
     보조 UI(추천 질문 칩)용 생성이므로 채팅 기록(chats 테이블)에는 남기지 않습니다.
     """
     convo_lines = []
@@ -1695,7 +1721,8 @@ _claude_code_session_locks: dict = {}
 
 def _get_claude_code_session_lock(session_id: str):
     import asyncio
-    if not session_id:
+    # 일회성 호출은 이어 붙일 대화가 없어 문서별 직렬화가 필요 없다.
+    if not session_id or is_ephemeral_session(session_id):
         return asyncio.Lock()
     if session_id not in _claude_code_session_locks:
         _claude_code_session_locks[session_id] = asyncio.Lock()
@@ -1712,7 +1739,7 @@ def _may_be_claude_code_control_output(text: str) -> bool:
 
 
 @lab_scoped
-async def stream_claude_code(prompt: str, model: str = None, session_id: str = None, is_chat: bool = False, usage_label: str = None, effort_override: str = None) -> AsyncGenerator[str, None]:
+async def stream_claude_code(prompt: str, model: str = None, session_id: str = None, is_chat: bool = False, usage_label: str = None, effort_override: str = None, fresh_prompt: str = None) -> AsyncGenerator[str, None]:
     from services.lab import settings as lab_settings
     if lab_settings()['enabled']:
         from services.lab_runner import stream
@@ -1739,11 +1766,9 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
     # 나간다. LIBRARY_DIR는 Tauri 패키징 앱에서 app_data_dir/library(항상
     # 쓰기 가능한 OS별 사용자 데이터 디렉토리)로 주입되므로, 사실상 폴백 값일
     # 뿐인 project root보다 오히려 더 안전하다.
-    if session_id:
-        session_cwd = os.path.abspath(os.path.join(LIBRARY_DIR, session_id))
-        os.makedirs(session_cwd, exist_ok=True)
-    else:
-        session_cwd = get_project_root()
+    session_id = session_id or ANONYMOUS_SESSION_ID
+    session_cwd = os.path.abspath(os.path.join(LIBRARY_DIR, session_id))
+    os.makedirs(session_cwd, exist_ok=True)
 
     # --print - : stdin으로 프롬프트를 받아 처리 (--print 인자로 넘기면 Claude가 수학 기호를 _MB_N 으로 치환하는 버그 발생)
     #
@@ -1792,21 +1817,33 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
     # 항상 --resume을 써야 한다.
     # Easy English / Paper2Code keep nested document directories, but Claude requires
     # a UUID rather than a path-like or non-UUID identifier for --session-id/--resume.
-    cli_session_id = session_id
-    if session_id:
-        import uuid
-        is_valid_uuid = False
-        try:
-            uuid.UUID(session_id)
-            is_valid_uuid = True
-        except ValueError:
-            is_valid_uuid = False
-        if usage_label == "easy_english" or not is_valid_uuid:
-            cli_session_id = str(uuid.uuid5(uuid.NAMESPACE_URL, session_id))
-    session_flag = ["--resume", cli_session_id] if cli_session_id else []
+    # 일회성 key는 세션을 저장하지도 이어 붙이지도 않는다(--no-session-persistence).
+    ephemeral = is_ephemeral_session(session_id)
 
     lock = _get_claude_code_session_lock(session_id)
     async with lock, _get_claude_code_call_lock():
+        cli_session_id = None
+        if session_id and not ephemeral:
+            import uuid
+            # reset_cli_session이 세대 번호를 올리면 새 UUID가 되어, 이전
+            # transcript 파일을 직접 지우지 않아도 새 대화로 시작한다.
+            generation = _session_generation(session_id)
+            if generation:
+                cli_session_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{session_id}#{generation}"))
+            else:
+                try:
+                    uuid.UUID(session_id)
+                    is_valid_uuid = True
+                except ValueError:
+                    is_valid_uuid = False
+                cli_session_id = session_id
+                if usage_label == "easy_english" or not is_valid_uuid:
+                    cli_session_id = str(uuid.uuid5(uuid.NAMESPACE_URL, session_id))
+        if ephemeral:
+            session_flag = ["--no-session-persistence"]
+        else:
+            session_flag = ["--resume", cli_session_id] if cli_session_id else []
+
         # 락을 기다리는 동안 앞선 호출이 last_provider를 갱신했을 수 있으므로,
         # 실제 요청 직전에 전환 여부와 캐치업 문맥을 계산한다.
         last_provider = get_last_provider(session_id)
@@ -1814,15 +1851,14 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
         catchup_prefix = _build_catchup_prefix(session_id) if (is_chat and provider_switched) else ""
 
         # 프롬프트에 직접 출력 포맷 지시 추가 (뷰어가 markdown+LaTeX를 렌더링하므로 그대로 출력 허용)
-        guided_prompt = (
+        output_guide = (
             "You are a direct-output translation/QA assistant. "
             "Output ONLY the result — no preambles, no explanations, no commentary. "
             "You MAY use markdown and LaTeX ($...$, $$...$$) in your output since the viewer renders them. "
             "Do NOT wrap math variables in placeholder tokens — preserve them as-is or wrap in $...$. "
             "Start the output immediately.\n\n"
-            f"{catchup_prefix}{prompt}"
         )
-        encoded_prompt = guided_prompt.encode("utf-8")
+        encoded_prompt = f"{output_guide}{catchup_prefix}{prompt}".encode("utf-8")
 
         for attempt in range(2):
             cmd = base_cmd + session_flag
@@ -1904,22 +1940,16 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
                     and "No conversation found" in (stderr_out + stdout_tail)
                 ):
                     session_flag = ["--session-id", cli_session_id]
-                    # 위의 provider_switched 캐치업과 동일한 이유: 새로 만드는
-                    # 세션은 이전 대화 내용을 전혀 모르므로, catchup_prefix가
-                    # 아직 안 붙어 있었다면(= provider_switched로는 감지되지
-                    # 않았던 케이스) 여기서 DB 채팅 이력을 붙여 대화가 끊긴
-                    # 것처럼 보이지 않게 한다.
+                    # 새로 만드는 세션은 이전 대화를 전혀 모른다. "이미 보냄"
+                    # 플래그를 버리고, 호출부가 짧은 프롬프트를 보냈다면 함께
+                    # 넘긴 전체 프롬프트(fresh_prompt)로 바꾼다. 채팅이면
+                    # provider_switched 캐치업과 같은 이유로 DB 이력도 붙인다.
+                    _forget_native_session(session_id, "claude_code")
+                    if fresh_prompt:
+                        prompt = fresh_prompt
                     if is_chat and not catchup_prefix:
                         catchup_prefix = _build_catchup_prefix(session_id)
-                        guided_prompt = (
-                            "You are a direct-output translation/QA assistant. "
-                            "Output ONLY the result — no preambles, no explanations, no commentary. "
-                            "You MAY use markdown and LaTeX ($...$, $$...$$) in your output since the viewer renders them. "
-                            "Do NOT wrap math variables in placeholder tokens — preserve them as-is or wrap in $...$. "
-                            "Start the output immediately.\n\n"
-                            f"{catchup_prefix}{prompt}"
-                        )
-                        encoded_prompt = guided_prompt.encode("utf-8")
+                    encoded_prompt = f"{output_guide}{catchup_prefix}{prompt}".encode("utf-8")
                     continue
 
                 logger.error("Claude Code CLI 실패: code=%s stderr=%s", process.returncode, stderr_out)
@@ -1951,7 +1981,7 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
 _codex_session_locks = {}
 
 def _get_codex_session_lock(session_id: str) -> asyncio.Lock:
-    if not session_id:
+    if not session_id or is_ephemeral_session(session_id):
         return asyncio.Lock()
     if session_id not in _codex_session_locks:
         _codex_session_locks[session_id] = asyncio.Lock()
@@ -1959,7 +1989,7 @@ def _get_codex_session_lock(session_id: str) -> asyncio.Lock:
 
 
 @lab_scoped
-async def stream_codex(prompt: str, model: str = None, session_id: str = None, is_chat: bool = False, usage_label: str = None, effort_override: str = None, image_path: str = None) -> AsyncGenerator[str, None]:
+async def stream_codex(prompt: str, model: str = None, session_id: str = None, is_chat: bool = False, usage_label: str = None, effort_override: str = None, image_path: str = None, fresh_prompt: str = None) -> AsyncGenerator[str, None]:
     from services.lab import settings as lab_settings
     if lab_settings()['enabled']:
         from services.lab_runner import stream
@@ -1990,11 +2020,9 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
     # resume은 cwd가 달라져도 대화 내용을 그대로 유지하는 것을 실측으로
     # 확인했으므로 안전하게 바꿀 수 있다. LIBRARY_DIR는 Tauri 패키징 앱에서
     # app_data_dir/library로 주입되므로 이 편이 project root보다 더 안전하다.
-    if session_id:
-        session_cwd = os.path.abspath(os.path.join(LIBRARY_DIR, session_id))
-        os.makedirs(session_cwd, exist_ok=True)
-    else:
-        session_cwd = get_project_root()
+    session_id = session_id or ANONYMOUS_SESSION_ID
+    session_cwd = os.path.abspath(os.path.join(LIBRARY_DIR, session_id))
+    os.makedirs(session_cwd, exist_ok=True)
 
     # model 값이 'gpt-5.6-terra|high'처럼 파이프(|)로 모델과 reasoning effort를 구분할 수 있음
     model_name = None
@@ -2014,10 +2042,14 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
     elif effort_level:
         effort_level = _map_cli_effort("codex", model_name, effort_level) or effort_level
 
-    def build_cmd(resume_id):
+    ephemeral = is_ephemeral_session(session_id)
+
+    def build_cmd(resume_id, use_ephemeral_flag=True):
         cmd = [codex_path, "exec"]
         if resume_id:
             cmd += ["resume", resume_id]
+        elif ephemeral and use_ephemeral_flag:
+            cmd += ["--ephemeral"]
         # 순수 텍스트 생성 용도이므로 파일 수정/명령 실행 권한이 필요 없다 -
         # 혹시라도 모델이 툴을 사용하려 들 경우를 대비해 read-only 샌드박스로 제한한다.
         # (`-s/--sandbox`는 `codex exec resume` 서브커맨드에서는 지원되지 않으므로,
@@ -2046,21 +2078,23 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
         provider_switched = last_provider is not None and last_provider != "codex"
         provider_meta = get_provider_session_meta(session_id, "codex")
         thread_id = provider_meta.get("conversation_id") if provider_meta else None
-        catchup_prefix = _build_catchup_prefix(session_id) if (is_chat and provider_switched) else ""
+        # provider 전환뿐 아니라 세션 초기화(reset_cli_session) 뒤 새 thread를
+        # 만들 때도 이전 대화를 모르므로 DB 채팅 이력을 붙인다.
+        catchup_prefix = _build_catchup_prefix(session_id) if (is_chat and (provider_switched or not thread_id)) else ""
+        use_ephemeral_flag = True
 
         # 프롬프트에 직접 출력 포맷 지시 추가 (뷰어가 markdown+LaTeX를 렌더링하므로 그대로 출력 허용)
-        guided_prompt = (
+        output_guide = (
             "You are a direct-output translation/QA assistant. "
             "Output ONLY the result — no preambles, no explanations, no commentary. "
             "You MAY use markdown and LaTeX ($...$, $$...$$) in your output since the viewer renders them. "
             "Do NOT wrap math variables in placeholder tokens — preserve them as-is or wrap in $...$. "
             "Start the output immediately.\n\n"
-            f"{catchup_prefix}{prompt}"
         )
-        encoded_prompt = guided_prompt.encode("utf-8")
+        encoded_prompt = f"{output_guide}{catchup_prefix}{prompt}".encode("utf-8")
 
         for attempt in range(2):
-            cmd = build_cmd(thread_id)
+            cmd = build_cmd(thread_id, use_ephemeral_flag)
             try:
                 process = await asyncio.create_subprocess_exec(
                     *_exec_args(cmd),
@@ -2129,7 +2163,19 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
                     and thread_id
                     and ("no rollout found" in stderr_out or "thread/resume" in stderr_out)
                 ):
+                    # 새 thread는 이전 대화를 모르므로 Claude Code 경로와 같이
+                    # 플래그를 버리고 전체 프롬프트·채팅 이력으로 시작한다.
                     thread_id = None
+                    _forget_native_session(session_id, "codex")
+                    if fresh_prompt:
+                        prompt = fresh_prompt
+                    if is_chat and not catchup_prefix:
+                        catchup_prefix = _build_catchup_prefix(session_id)
+                    encoded_prompt = f"{output_guide}{catchup_prefix}{prompt}".encode("utf-8")
+                    continue
+                # --ephemeral을 모르는 구버전 codex는 플래그 없이 1회 재시도한다.
+                if not final_text and attempt == 0 and ephemeral and "--ephemeral" in stderr_out:
+                    use_ephemeral_flag = False
                     continue
 
                 logger.error(f"Codex CLI 실패: code={process.returncode} stderr={stderr_out}")
@@ -2144,6 +2190,54 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
             except Exception as e:
                 logger.error(f"Codex CLI 실행 예외: {e}")
                 raise
+
+
+def reading_session_id(doc_id: str) -> str:
+    """번역·Easy English·insight·요약이 함께 쓰는 문서별 CLI 세션 key.
+
+    채팅(doc_id 세션)과 분리해 번역 결과가 채팅 컨텍스트를 키우지 않게 하고,
+    읽기 보조 기능끼리는 용어·문맥을 공유하게 한다. 이미 reading key면 그대로 둔다."""
+    return doc_id if doc_id.endswith("/reading") else f"{doc_id}/reading"
+
+
+EPHEMERAL_SESSION_SUFFIX = "/ephemeral"
+
+
+def ephemeral_session_id(doc_id: str) -> str:
+    """이전 대화가 필요 없는 일회성 호출(분류·태그·개념 추출·추천 질문)용 key.
+
+    cwd는 문서 폴더 아래로 격리하되 CLI 세션은 저장하지도 이어 붙이지도 않는다."""
+    return f"{doc_id}{EPHEMERAL_SESSION_SUFFIX}"
+
+
+def is_ephemeral_session(session_id) -> bool:
+    return isinstance(session_id, str) and session_id.endswith(EPHEMERAL_SESSION_SUFFIX)
+
+
+# 세션 없이 들어온 CLI 호출(참고문헌 분석, 대시보드 등)도 project root(.env 포함)가
+# 아니라 이 격리 폴더에서 일회성으로 실행한다.
+ANONYMOUS_SESSION_ID = ephemeral_session_id("_anonymous")
+
+
+def _session_generation(session_id: str) -> int:
+    return int((get_ai_session_meta(session_id) or {}).get("generation") or 0)
+
+
+def bump_session_generation(session_id: str) -> int:
+    """provider별 세션 기록(conversation_id, 각종 플래그)을 버리고 세대 번호를 올린다.
+
+    Claude Code는 세대 번호로 새 UUID를 만들므로 이전 transcript를 다시 이어
+    붙이지 않고, Codex/Antigravity는 conversation_id가 사라져 새 대화를 만든다."""
+    import os
+    path = _ai_session_meta_path(session_id)
+    with _get_session_meta_lock(session_id):
+        generation = int((_load_session_meta(session_id) or {}).get("generation") or 0) + 1
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        _write_session_meta(path, {"generation": generation, "providers": {}})
+        legacy_path = os.path.join(os.path.dirname(path), "conversation_id.txt")
+        if os.path.exists(legacy_path):
+            os.remove(legacy_path)
+    return generation
 
 
 def _ai_session_meta_path(session_id: str) -> str:
@@ -2177,6 +2271,8 @@ def _normalize_session_meta(meta: dict) -> dict:
         }
         if meta.get("last_provider"):
             result["last_provider"] = meta["last_provider"]
+        if isinstance(meta.get("generation"), int) and meta["generation"] > 0:
+            result["generation"] = meta["generation"]
         return result
 
     provider = meta.get("provider")
@@ -2231,7 +2327,7 @@ def _write_session_meta(path: str, data: dict) -> None:
 
 def save_provider_session_meta(session_id: str, provider: str, conversation_id: str = None) -> None:
     """특정 provider의 세션만 갱신하고 다른 provider 항목은 보존합니다."""
-    if not session_id or not provider:
+    if not session_id or not provider or is_ephemeral_session(session_id):
         return
     try:
         with _get_session_meta_lock(session_id):
@@ -2244,32 +2340,60 @@ def save_provider_session_meta(session_id: str, provider: str, conversation_id: 
     except Exception as e:
         logger.error(f"save_provider_session_meta 실패: {e}")
 
-def _chat_context_already_sent(session_id: str, provider: str) -> bool:
+def _session_flag(session_id: str, provider: str, name: str) -> bool:
+    """이 세션의 provider 네이티브 대화에 한 번만 보내면 되는 내용(채팅 풀
+    컨텍스트, 번역 규칙 등)을 이미 보냈는지 확인한다. Lab Mode는 외부 runner가
+    세션을 관리하므로 항상 False(매번 전체 전송)."""
     from services.lab import settings
     if settings()['enabled']:
         return False
-    """이 문서(session_id)의 현재 provider 네이티브 세션에 이미 채팅 풀 컨텍스트
-    (논문 원문+답변 가이드라인)를 보낸 적이 있는지 확인한다."""
     meta = get_provider_session_meta(session_id, provider)
-    return bool(meta and meta.get("chat_context_sent"))
+    return bool(meta and meta.get(name))
 
-def _mark_chat_context_sent(session_id: str, provider: str) -> None:
-    """방금 이 provider 세션에 채팅 풀 컨텍스트를 보냈음을 기록한다. 기존
-    provider/conversation_id는 그대로 보존한다."""
+
+def _mark_session_flag(session_id: str, provider: str, name: str) -> None:
+    """_session_flag가 볼 플래그를 기록한다. 기존 provider/conversation_id는 보존한다."""
     from services.lab import settings
     if settings()['enabled']:
         return
-    if not session_id or not provider:
+    if not session_id or not provider or is_ephemeral_session(session_id):
         return
     try:
         with _get_session_meta_lock(session_id):
             existing = _load_session_meta(session_id) or {"providers": {}}
             provider_meta = existing.setdefault("providers", {}).setdefault(provider, {})
-            provider_meta["chat_context_sent"] = True
+            provider_meta[name] = True
             existing["last_provider"] = provider
             _write_session_meta(_ai_session_meta_path(session_id), existing)
     except Exception as e:
-        logger.error(f"_mark_chat_context_sent 실패: {e}")
+        logger.error(f"_mark_session_flag({name}) 실패: {e}")
+
+
+def _forget_native_session(session_id: str, provider: str) -> None:
+    """provider 쪽 대화가 사라졌을 때(Claude Code는 기본 30일 지난 transcript를
+    지우고, 사용자가 ~/.codex·~/.gemini를 지울 수도 있다) 그 대화 id와 "이미
+    보냄" 플래그를 버린다. 남겨 두면 새 대화에 짧은 프롬프트만 계속 보내게 된다."""
+    if not session_id or is_ephemeral_session(session_id):
+        return
+    try:
+        with _get_session_meta_lock(session_id):
+            existing = _load_session_meta(session_id)
+            if existing and provider in existing.get("providers", {}):
+                existing["providers"][provider] = {}
+                _write_session_meta(_ai_session_meta_path(session_id), existing)
+    except Exception as e:
+        logger.error(f"_forget_native_session 실패: {e}")
+
+
+def _chat_context_already_sent(session_id: str, provider: str) -> bool:
+    """이 문서(session_id)의 현재 provider 네이티브 세션에 이미 채팅 풀 컨텍스트
+    (논문 원문+답변 가이드라인)를 보낸 적이 있는지 확인한다."""
+    return _session_flag(session_id, provider, "chat_context_sent")
+
+
+def _mark_chat_context_sent(session_id: str, provider: str) -> None:
+    """방금 이 provider 세션에 채팅 풀 컨텍스트를 보냈음을 기록한다."""
+    _mark_session_flag(session_id, provider, "chat_context_sent")
 
 # 하위 호환: 기존 conversation_id.txt만 남아있는 문서를 위한 폴백 판독
 def get_mapped_conversation_id(session_id: str) -> str:
@@ -2301,13 +2425,17 @@ def _build_catchup_prefix(session_id: str) -> str:
     세션 상태를 직접 읽을 수 없으므로, 우리가 이미 갖고 있는(우리 DB에 저장된)
     대화 이력을 대신 활용하는 절충안입니다. 토큰 낭비를 줄이기 위해 최근
     몇 턴만 포함하고, provider가 안 바뀐 평소 호출에는 전혀 쓰이지 않습니다."""
-    if not session_id:
+    if not session_id or is_ephemeral_session(session_id):
         return ""
     try:
         from services.db import db_get_chat_history
         history = db_get_chat_history(session_id)
     except Exception:
         return ""
+    # 채팅 라우터는 스트리밍 전에 현재 질문을 먼저 저장하므로, 마지막 user
+    # 메시지는 프롬프트 본문에 이미 들어가는 현재 질문이다 - 요약에서 뺀다.
+    if history and history[-1].get("role") == "user":
+        history = history[:-1]
     if not history:
         return ""
     recent = history[-8:]
@@ -2328,7 +2456,7 @@ def _build_catchup_prefix(session_id: str) -> str:
 _antigravity_session_locks = {}
 
 def _get_antigravity_lock(session_id: str) -> asyncio.Lock:
-    if not session_id:
+    if not session_id or is_ephemeral_session(session_id):
         return None
     if session_id not in _antigravity_session_locks:
         _antigravity_session_locks[session_id] = asyncio.Lock()
@@ -2361,7 +2489,9 @@ async def stream_antigravity(
     session_id: str = None,
     is_chat: bool = False,
     usage_label: str = None,
-    effort_override: str = None
+    effort_override: str = None,
+    fresh_prompt: str = None,
+    _retrying_lost_conversation: bool = False,
 ) -> AsyncGenerator[str, None]:
     if model and model.strip() == "gemini-pro-orchestrator-g1-pro":
         model = "gemini-pro-orchestrator-argon"
@@ -2391,11 +2521,9 @@ async def stream_antigravity(
     # 실측으로 확인했으므로(claude code의 --resume과 달리 cwd에 묶여있지
     # 않음) 안전하게 바꿀 수 있다. LIBRARY_DIR는 Tauri 패키징 앱에서
     # app_data_dir/library로 주입되므로 이 편이 project root보다 더 안전하다.
-    if session_id:
-        session_cwd = os.path.abspath(os.path.join(LIBRARY_DIR, session_id))
-        os.makedirs(session_cwd, exist_ok=True)
-    else:
-        session_cwd = get_project_root()
+    session_id = session_id or ANONYMOUS_SESSION_ID
+    session_cwd = os.path.abspath(os.path.join(LIBRARY_DIR, session_id))
+    os.makedirs(session_cwd, exist_ok=True)
 
     # 문서(session_id)당 Antigravity 대화(conversation)를 하나만 만들어 재사용한다.
     # 번역뿐 아니라 채팅도 세션이 없으면 만들 수 있어야 한다 - "채팅은 절대 세션을
@@ -2405,7 +2533,9 @@ async def stream_antigravity(
     # 매 메시지가 새 세션을 낭비하는 문제가 실제로 있었다(실측: 채팅 3번에
     # 새 세션 3개). stream_antigravity 전체가 문서별 락으로 보호되므로,
     # 초기화와 실제 요청 사이에 다른 요청이 같은 대화에 끼어들 수 없다.
-    session_meta = get_antigravity_session_meta(session_id)
+    # 일회성 key는 --conversation 없이 호출해 agy가 매번 임시 대화를 쓰게 한다.
+    ephemeral = is_ephemeral_session(session_id)
+    session_meta = None if ephemeral else get_antigravity_session_meta(session_id)
 
     # 이 문서를 마지막으로 쓴 provider가 antigravity가 아니면(예: claude code로
     # 갔다가 다시 돌아온 경우), 캐치업 문맥은 붙이되 provider별로 보존한 기존
@@ -2414,9 +2544,10 @@ async def stream_antigravity(
     provider_switched = last_provider is not None and last_provider != "antigravity"
     target_conv_id = session_meta.get("conversation_id") if session_meta else None
 
-    catchup_prefix = _build_catchup_prefix(session_id) if (is_chat and provider_switched) else ""
+    # 세션 초기화(reset_cli_session) 뒤 새 대화를 만들 때도 이전 대화를 모르므로 이력을 붙인다.
+    catchup_prefix = _build_catchup_prefix(session_id) if (is_chat and (provider_switched or not target_conv_id)) else ""
 
-    if session_id and not target_conv_id:
+    if session_id and not target_conv_id and not ephemeral:
         # 함수 데코레이터가 이미 동일한 세션 락을 보유한다. 락을 기다리는 동안
         # 다른 호출이 먼저 만들었을 수 있으므로 실제 초기화 직전에 재확인한다.
         session_meta = get_antigravity_session_meta(session_id)
@@ -2510,6 +2641,12 @@ async def stream_antigravity(
         cmd.extend(["--effort", agy_effort])
     if target_conv_id:
         cmd.extend(["--conversation", target_conv_id])
+    # agy는 --conversation 없이 호출하면 매번 임시 대화를 ~/.gemini에 남긴다.
+    # 일회성 호출은 로그에서 그 대화 id를 찾아 끝난 뒤 지운다.
+    ephemeral_log_path = None
+    if ephemeral and session_id:
+        ephemeral_log_path = os.path.join(session_cwd, f"agy_ephemeral_{os.urandom(4).hex()}.log")
+        cmd.extend(["--log-file", ephemeral_log_path])
 
     # 충분한 제약을 주어서 확실하게 완전한 출력을 유도
     guided_prompt = (
@@ -2533,6 +2670,7 @@ async def stream_antigravity(
 
         import codecs
         decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        produced_output = False
 
         while True:
             chunk = await _read_chunk_with_timeout(process, label="Antigravity CLI")
@@ -2540,10 +2678,12 @@ async def stream_antigravity(
                 break
             decoded = decoder.decode(chunk)
             if decoded:
+                produced_output = True
                 yield decoded
 
         final_decoded = decoder.decode(b"", final=True)
         if final_decoded:
+            produced_output = True
             yield final_decoded
 
         await _wait_with_timeout(process, label="Antigravity CLI")
@@ -2554,6 +2694,22 @@ async def stream_antigravity(
         # (에러 응답, failed_pages 기록 등)이 실제로 작동하게 한다.
         if process.returncode and process.returncode != 0:
             stderr_out = await _finish_stderr_drain(stderr_task)
+            # 저장해 둔 대화가 ~/.gemini에서 사라졌으면 agy는 stderr에
+            # `conversation "<id>" not found`를 쓰고 끝난다. 그대로 두면 이 문서의
+            # agy 호출이 영영 실패하므로, 기록을 버리고 새 대화로 한 번 다시 시도한다.
+            # 데코레이터가 이 문서의 락을 이미 잡고 있어 락 없는 원래 함수를 부른다.
+            if (
+                target_conv_id and not produced_output and not _retrying_lost_conversation
+                and re.search(r'conversation "[^"]*" not found', stderr_out)
+            ):
+                _forget_native_session(session_id, "antigravity")
+                async for token in stream_antigravity.__wrapped__(
+                    fresh_prompt or prompt, model=model, session_id=session_id, is_chat=is_chat,
+                    usage_label=usage_label, effort_override=effort_override,
+                    _retrying_lost_conversation=True,
+                ):
+                    yield token
+                return
             logger.error(f"Antigravity CLI 실패: code={process.returncode} stderr={stderr_out[:500]}")
             raise GenerationError(
                 "cli_execution_failed",
@@ -2583,6 +2739,29 @@ async def stream_antigravity(
         # 반드시 예외로 전파해 호출부가 실패로 인식하게 해야 한다.
         logger.error(f"Antigravity CLI 실행 예외: {e}")
         raise
+    finally:
+        if ephemeral_log_path:
+            _discard_antigravity_ephemeral_conversation(ephemeral_log_path)
+
+
+def _discard_antigravity_ephemeral_conversation(log_path: str) -> None:
+    import os
+    import re
+    try:
+        if not os.path.exists(log_path):
+            return
+        with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+            match = re.search(r"Created conversation\s+([a-f0-9\-]{36})", f.read())
+        if match:
+            from services.library import delete_antigravity_conversation
+            delete_antigravity_conversation(match.group(1))
+    except Exception as e:
+        logger.warning(f"[stream_antigravity] 임시 대화 정리 실패: {e}")
+    finally:
+        try:
+            os.remove(log_path)
+        except OSError:
+            pass
 
 
 def _format_cli_override_prompt(
@@ -2717,6 +2896,12 @@ async def _dispatch_stream_with_override(
             is_chat=is_chat,
         )
         cli_effort = _map_cli_effort(active_provider, active_model, active_effort)
+        cli_kwargs = {}
+        if not first_cli_turn:
+            # 이어 붙일 대화가 사라져 새 세션을 열면 첫 턴과 같은 전체 프롬프트를 보낸다.
+            cli_kwargs["fresh_prompt"] = _format_cli_override_prompt(
+                system_prompt, history_messages, include_system=True, include_prior_recap=True, is_chat=is_chat,
+            )
         streamer = cli_streamers[active_provider](
             cli_prompt,
             model=active_model,
@@ -2724,11 +2909,14 @@ async def _dispatch_stream_with_override(
             is_chat=is_chat,
             usage_label=usage_label,
             effort_override=cli_effort,
+            **cli_kwargs,
         )
 
         async for token in streamer:
             yield token
-        if is_chat and first_cli_turn and session_id and not use_lab_selection and not lab.settings()["enabled"]:
+        # 첫 턴이 아니어도 기록한다: 대화가 사라져 fresh_prompt로 새로 시작했다면
+        # streamer가 플래그를 지웠고, 이제 다시 전체 컨텍스트를 받은 상태다.
+        if is_chat and session_id and not use_lab_selection and not lab.settings()["enabled"]:
             _mark_chat_context_sent(session_id, active_provider)
         return
 

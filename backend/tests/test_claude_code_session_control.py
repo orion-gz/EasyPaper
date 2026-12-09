@@ -11,8 +11,11 @@ from services.generation_errors import GenerationError
 
 
 class FakeStdin:
+    def __init__(self):
+        self.data = b""
+
     def write(self, data):
-        pass
+        self.data += data
 
     async def drain(self):
         pass
@@ -36,7 +39,6 @@ def cli_env(tmp_path, monkeypatch):
     home_dir = tmp_path / "home"
     home_dir.mkdir()
     monkeypatch.setattr(config, "LIBRARY_DIR", str(library_dir))
-    monkeypatch.setattr(llm_client, "get_project_root", lambda: str(tmp_path / "project"))
     monkeypatch.setattr(llm_client, "get_claude_code_path", lambda: "claude")
     monkeypatch.setattr(llm_client, "save_provider_session_meta", lambda *args, **kwargs: None)
     monkeypatch.setenv("HOME", str(home_dir))
@@ -210,11 +212,11 @@ def test_cancelled_stream_reaps_process_before_next_call(cli_env, monkeypatch):
     assert len(calls) == 2
 
 
-def test_easy_english_keeps_nested_directory_with_valid_distinct_uuid(cli_env, monkeypatch):
+def test_reading_session_keeps_nested_directory_with_valid_distinct_uuid(cli_env, monkeypatch):
     processes = [FakeProcess(returncode=1, stderr=b"No conversation found"), FakeProcess(chunks=[b"[]"])]
     calls = install_fake_cli(monkeypatch, processes)
     doc_id = str(uuid.uuid4())
-    session = f"{doc_id}/easy_english/cli"
+    session = llm_client.reading_session_id(doc_id)
     async def run():
         return [part async for part in llm_client.stream_claude_code("Simplify.", session_id=session, usage_label="easy_english")]
     assert asyncio.run(run()) == ['[]']
@@ -223,3 +225,47 @@ def test_easy_english_keeps_nested_directory_with_valid_distinct_uuid(cli_env, m
     assert calls[0]['args'][-2:] == ('--resume', identifier)
     assert calls[1]['args'][-2:] == ('--session-id', identifier)
     assert calls[0]['kwargs']['cwd'] == str(cli_env['library'] / session)
+
+
+def test_ephemeral_session_never_resumes_or_persists(cli_env, monkeypatch):
+    calls = install_fake_cli(monkeypatch, [FakeProcess(chunks=[b"[]"])])
+    doc_id = str(uuid.uuid4())
+    session = llm_client.ephemeral_session_id(doc_id)
+    assert collect(session) == ["[]"]
+    args = calls[0]["args"]
+    assert "--no-session-persistence" in args
+    assert "--resume" not in args and "--session-id" not in args
+    assert calls[0]["kwargs"]["cwd"] == str(cli_env["library"] / session)
+
+
+def test_bumped_generation_starts_a_new_claude_conversation(cli_env, monkeypatch):
+    processes = [FakeProcess(returncode=1, stderr=b"No conversation found"), FakeProcess(chunks=[b"ok"])]
+    calls = install_fake_cli(monkeypatch, processes)
+    doc_id = str(uuid.uuid4())
+    assert llm_client.bump_session_generation(doc_id) == 1
+    assert collect(doc_id) == ["ok"]
+    identifier = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{doc_id}#1"))
+    assert calls[0]["args"][-2:] == ("--resume", identifier)
+    assert calls[1]["args"][-2:] == ("--session-id", identifier)
+
+
+def test_lost_conversation_restarts_with_fresh_prompt_and_drops_flags(cli_env, monkeypatch):
+    """Claude Code는 기본 30일 지난 transcript를 지운다. 이어 붙일 대화가 없으면
+    짧은 프롬프트 대신 호출부의 전체 프롬프트로 새 세션을 열고, 예전 대화에
+    묶인 "이미 보냄" 플래그를 버린다."""
+    calls = install_fake_cli(monkeypatch, [
+        FakeProcess(returncode=1, stderr=b"No conversation found"),
+        FakeProcess(chunks=[b"ok"]),
+    ])
+    llm_client._mark_session_flag("doc", "claude_code", "chat_context_sent")
+
+    async def run():
+        return [part async for part in llm_client.stream_claude_code(
+            "SHORT-PROMPT", session_id="doc", fresh_prompt="FULL-PROMPT",
+        )]
+
+    assert asyncio.run(run()) == ["ok"]
+    sent = calls[1]["process"].stdin.data.decode()
+    assert "FULL-PROMPT" in sent and "SHORT-PROMPT" not in sent
+    assert calls[1]["args"][-2] == "--session-id"
+    assert not llm_client._session_flag("doc", "claude_code", "chat_context_sent")

@@ -9,7 +9,7 @@ from typing import List, Optional, Literal
 
 from routers.upload import sessions, ensure_session, require_session_owner
 from services.ownership import require_owned_document, require_owned_documents
-from services.llm_client import stream_chat, generate_suggested_questions
+from services.llm_client import stream_chat, generate_suggested_questions, ephemeral_session_id
 from services.db import (
     db_save_chat_message,
     db_get_chat_history,
@@ -172,7 +172,8 @@ async def _semantic_verify_answer(answer: str, evidence: list[dict], session_id:
         async for token in stream_chat(
             "You are an evidence verification model. Do not use outside knowledge.",
             [{"role": "user", "content": prompt}],
-            session_id=f"{session_id}/evidence_verification",
+            # 검증은 매번 독립적이라 이전 검증 내용을 쌓아 둘 필요가 없다.
+            session_id=ephemeral_session_id(session_id),
         ):
             chunks.append(token)
             if sum(len(chunk) for chunk in chunks) > 8000:
@@ -412,7 +413,7 @@ async def chat_suggestions(data: ChatRequest, current_user: str = Depends(get_cu
 
     try:
         questions = await generate_suggested_questions(
-            paper_text, history_messages, doc_title=filename, session_id=session_id,
+            paper_text, history_messages, doc_title=filename, session_id=ephemeral_session_id(session_id),
             document_mode=session.get("document_mode", "research"),
             document_type=session.get("document_type", "research_paper"),
         )

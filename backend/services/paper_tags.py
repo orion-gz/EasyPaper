@@ -567,7 +567,7 @@ async def classify_and_store_paper_tags(
 ) -> dict:
     """Classify and persist tags without overwriting concurrent user edits."""
     from services.library import get_document, patch_document_metadata
-    from services.llm_client import classify_paper_tags
+    from services.llm_client import classify_paper_tags, ephemeral_session_id
 
     before = get_document(doc_id)
     if not before:
@@ -580,7 +580,7 @@ async def classify_and_store_paper_tags(
         return {}
     from services.processing_policy import ensure_processing_allowed
     ensure_processing_allowed(before, "insight")
-    paper_tags = await classify_paper_tags(title, abstract, session_id=doc_id)
+    paper_tags = await classify_paper_tags(title, abstract, session_id=ephemeral_session_id(doc_id))
     if not paper_tags:
         return {}
     latest = get_document(doc_id)

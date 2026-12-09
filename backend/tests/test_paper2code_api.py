@@ -280,7 +280,9 @@ def test_cli_turn2_resume_receives_live_code_context_end_to_end(tmp_path, monkey
     clear_res = client.delete("/api/paper2code/doc_cli/chat/history")
     assert clear_res.status_code == 200
     assert delete_calls == ["doc_cli/paper2code"]
-    assert not session_meta.exists()
+    # Clearing bumps the session generation so Claude Code also starts a new
+    # conversation (a removed meta file alone resumed the same UUID).
+    assert json.loads(session_meta.read_text()) == {"generation": 1, "providers": {}}
 
 
 def test_lab_mode_local_only_rejects_client_ollama_override_when_lab_selects_external(tmp_path, monkeypatch):

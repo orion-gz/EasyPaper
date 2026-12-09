@@ -14,12 +14,18 @@ import services.llm_client as llm_client
 
 
 @pytest.fixture()
-def capture_antigravity_prompt(monkeypatch):
+def capture_antigravity_prompt(monkeypatch, tmp_path):
     """stream_antigravity가 실제로 외부 CLI를 호출하지 않도록 대체하고,
-    전달된 prompt를 캡처해 반환하는 리스트를 제공한다."""
+    전달된 prompt를 캡처해 반환하는 리스트를 제공한다. "sess-1" 세션은 이미
+    전체 번역 규칙을 받은 상태(translation_rules_sent)로 시작한다."""
+    import config
+    monkeypatch.setattr(config, "LIBRARY_DIR", str(tmp_path / "library"))
+    llm_client._mark_session_flag(
+        llm_client.reading_session_id("sess-1"), "antigravity", "translation_rules_sent",
+    )
     captured = []
 
-    async def fake_stream_antigravity(prompt, model=None, session_id=None):
+    async def fake_stream_antigravity(prompt, model=None, session_id=None, fresh_prompt=None):
         captured.append(prompt)
         yield "번역결과"
 
@@ -100,3 +106,52 @@ async def test_custom_template_used_on_followup_pages(tmp_path, monkeypatch, cap
     await _drain(llm_client.stream_translation(text="Example", session_id="s", page_num=2))
     assert capture_antigravity_prompt == ["  Keep original terminology.\nExample  "]
     assert config.get_translation_prompt_editor() == '{"mode":"advanced"}'
+
+
+@pytest.mark.asyncio
+async def test_fresh_reading_session_gets_full_rules_on_any_page(capture_antigravity_prompt):
+    """세션이 전체 규칙을 받은 적 없으면(새 세션·초기화·중간 페이지 재개)
+    리마인드 페이지가 아니어도 전체 규칙을 보내고, 그 뒤부터 짧은 프롬프트를 쓴다."""
+    for _ in range(2):
+        await _drain(llm_client.stream_translation(
+            text="[S0] Body.", ignore_table=True, session_id="fresh-doc", page_num=3,
+        ))
+    first, second = capture_antigravity_prompt
+    assert "Maintain all previously supplied rules" not in first
+    assert "Maintain all previously supplied rules" in second
+
+
+@pytest.mark.asyncio
+async def test_lab_mode_always_sends_full_rules(capture_antigravity_prompt, monkeypatch):
+    """Lab Mode runner(deploy/lab/runner.py)는 session을 쓰지 않아 매 호출이 독립이다.
+    앞 페이지 규칙이 남아 있지 않으므로 리마인드 페이지가 아니어도 전체 규칙을 보낸다."""
+    import services.lab as lab
+    real_settings = lab.settings
+    monkeypatch.setattr(lab, "settings", lambda: {**real_settings(), "enabled": True})
+    await _drain(llm_client._stream_translation(
+        text="[S0] Body.", session_id="sess-1", page_num=3, provider_override="antigravity",
+    ))
+    assert "Maintain all previously supplied rules" not in capture_antigravity_prompt[0]
+
+
+@pytest.mark.asyncio
+async def test_short_prompt_carries_full_rules_for_a_lost_session(monkeypatch, tmp_path):
+    """짧은 프롬프트를 보낼 때는 이어 붙일 대화가 사라진 경우를 대비해 전체
+    규칙 프롬프트도 fresh_prompt로 함께 넘긴다."""
+    import config
+    monkeypatch.setattr(config, "LIBRARY_DIR", str(tmp_path / "library"))
+    session = llm_client.reading_session_id("doc")
+    llm_client._mark_session_flag(session, "claude_code", "translation_rules_sent")
+    calls = []
+
+    async def fake_claude(prompt, model=None, session_id=None, fresh_prompt=None):
+        calls.append((prompt, fresh_prompt))
+        yield "ok"
+
+    monkeypatch.setattr(llm_client, "stream_claude_code", fake_claude)
+    await _drain(llm_client._stream_translation(
+        text="[S0] Body.", session_id="doc", page_num=3, provider_override="claude_code",
+    ))
+    short, fresh = calls[0]
+    assert "Maintain all previously supplied rules" in short
+    assert fresh and "Maintain all previously supplied rules" not in fresh and "[S0] Body." in fresh

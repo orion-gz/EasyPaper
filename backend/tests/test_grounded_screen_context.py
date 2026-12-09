@@ -210,7 +210,8 @@ def test_explicit_verification_runs_separate_semantic_pass(test_client, grounded
     })
     verification = dict(_events(response))["verification"]
     assert verification["semantic"]["mode"] == "semantic_model"
-    assert len(calls) == 2
+    # The verification pass is one-shot: it must not grow a persistent CLI session.
+    assert calls == ["grounded-doc", "grounded-doc/ephemeral"]
 
 
 def test_local_only_without_model_limits_verification_to_structure(test_client, isolated_dirs, monkeypatch):

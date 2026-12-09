@@ -275,19 +275,89 @@ def delete_chat_sessions(doc_id: str) -> None:
             except Exception as e:
                 print(f"[delete_chat_sessions Antigravity Error] {e}")
     if conv_id:
+        delete_antigravity_conversation(conv_id)
+
+
+def delete_antigravity_conversation(conv_id: str) -> None:
+    """Antigravity CLI가 ~/.gemini 아래에 남기는 대화 파일을 지운다."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", conv_id or ""):  # 경로 이탈(../ 등) 방지
+        return
+    try:
+        # conversations/<conv_id>.db 파일 삭제
+        db_path = os.path.expanduser(f"~/.gemini/antigravity-cli/conversations/{conv_id}.db")
+        if os.path.exists(db_path):
+            os.remove(db_path)
+            print(f"[delete_chat_sessions] Deleted Antigravity conversation db: {db_path}")
+        # brain/<conv_id>/ 디렉터리 삭제
+        brain_dir = os.path.expanduser(f"~/.gemini/antigravity-cli/brain/{conv_id}")
+        if os.path.exists(brain_dir):
+            shutil.rmtree(brain_dir, ignore_errors=True)
+            print(f"[delete_chat_sessions] Deleted Antigravity brain directory: {brain_dir}")
+    except Exception as e:
+        print(f"[delete_chat_sessions Antigravity Error] {e}")
+
+
+def reset_cli_session(session_id: str) -> None:
+    """CLI(Claude Code/Codex/Antigravity) 대화를 새로 시작하게 한다.
+
+    DB 채팅 기록은 그대로 두므로, 다음 채팅 호출은 새 세션에 이력 요약을 붙여
+    맥락을 잇는다. Antigravity 대화 파일은 ai_session.json의 id로 찾아 지우므로
+    meta를 갈아엎기 전에 먼저 정리한다."""
+    from services.llm_client import bump_session_generation
+    delete_chat_sessions(session_id)
+    bump_session_generation(session_id)
+
+
+CLI_SESSION_MIGRATION_KEY = "cli_sessions_regrouped_v1"
+
+
+def _remove_cli_session(session_key: str) -> None:
+    """더 이상 쓰지 않는 세션 key의 agy 대화와 폴더(ai_session.json 등)를 지운다."""
+    delete_chat_sessions(session_key)
+    shutil.rmtree(os.path.join(LIBRARY_DIR, session_key), ignore_errors=True)
+
+
+def _legacy_cli_session_keys(doc_id: str) -> list:
+    """세션 재구성 전 문서별로 따로 쓰던 CLI 세션 key들. 지금은 reading 세션이나
+    일회성 세션을 쓴다."""
+    from services.easy_english import LEGACY_CLI_SESSION_SUFFIX
+    keys = [f"{doc_id}{LEGACY_CLI_SESSION_SUFFIX}", f"{doc_id}/full-summary", f"{doc_id}/evidence_verification"]
+    chapter_dir = os.path.join(LIBRARY_DIR, doc_id, "chapter")
+    if os.path.isdir(chapter_dir):
+        keys += [f"{doc_id}/chapter/{name}" for name in os.listdir(chapter_dir)]
+        keys.append(f"{doc_id}/chapter")
+    return keys
+
+
+def migrate_cli_sessions_v1() -> int:
+    """번역·insight·요약 등이 채팅 세션(doc_id)에 함께 쌓이던 시절의 CLI 세션을
+    한 번만 초기화한다. 이후 읽기 보조 기능은 {doc_id}/reading 세션을 쓴다.
+    Lab Mode runner는 세션을 쓰지 않으므로 Lab Mode 여부와 무관하게 실행한다."""
+    from services.db import db_get_meta, db_list_documents, db_set_meta
+
+    if db_get_meta(CLI_SESSION_MIGRATION_KEY):
+        return 0
+    reset_count = 0
+    for document in db_list_documents(include_deleted=True):
+        doc_id = document["id"]
+        doc_dir = os.path.join(LIBRARY_DIR, doc_id)
+        if not os.path.isdir(doc_dir):
+            continue
         try:
-            # conversations/<conv_id>.db 파일 삭제
-            db_path = os.path.expanduser(f"~/.gemini/antigravity-cli/conversations/{conv_id}.db")
-            if os.path.exists(db_path):
-                os.remove(db_path)
-                print(f"[delete_chat_sessions] Deleted Antigravity conversation db: {db_path}")
-            # brain/<conv_id>/ 디렉터리 삭제
-            brain_dir = os.path.expanduser(f"~/.gemini/antigravity-cli/brain/{conv_id}")
-            if os.path.exists(brain_dir):
-                shutil.rmtree(brain_dir, ignore_errors=True)
-                print(f"[delete_chat_sessions] Deleted Antigravity brain directory: {brain_dir}")
-        except Exception as e:
-            print(f"[delete_chat_sessions Antigravity Error] {e}")
+            reset_cli_session(doc_id)
+            for key in _legacy_cli_session_keys(doc_id):
+                _remove_cli_session(key)
+            reset_count += 1
+        except Exception as exc:
+            print(f"[migrate_cli_sessions_v1] {doc_id}: {exc}")
+    # 화이트보드 정리/자동 생성은 호출마다 무작위 세션을 만들어 폴더와 agy 대화가
+    # 계속 쌓였다(지금은 일회성 세션).
+    if os.path.isdir(LIBRARY_DIR):
+        for name in os.listdir(LIBRARY_DIR):
+            if re.fullmatch(r"wb_(synth|auto)_[0-9a-f]{12}", name):
+                _remove_cli_session(name)
+    db_set_meta(CLI_SESSION_MIGRATION_KEY, "1")
+    return reset_count
 
 
 def permanently_delete_document(doc_id: str) -> bool:

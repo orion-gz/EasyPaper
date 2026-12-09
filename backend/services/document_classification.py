@@ -56,8 +56,8 @@ Choose exactly one allowed mode/type and up to two alternatives.
 Allowed choices:\n{choices}
 Return only a JSON array containing one object with keys document_mode, document_type, confidence (0..1), reason, alternatives.
 Title: {title}\nSource excerpt:\n{representative_text(pages)}'''
-    from services.llm_client import _llm_json_array_with_retry
-    raw = await _llm_json_array_with_retry(prompt, session_id=session_id, required_key="document_mode", log_label="문서 유형 분류", config_group="analysis")
+    from services.llm_client import _llm_json_array_with_retry, ephemeral_session_id
+    raw = await _llm_json_array_with_retry(prompt, session_id=ephemeral_session_id(session_id) if session_id else None, required_key="document_mode", log_label="문서 유형 분류", config_group="analysis")
     return _normalize(raw)
 
 

@@ -22,6 +22,7 @@ import pytest
 @pytest.fixture()
 def isolated_dirs(tmp_path, monkeypatch):
     """UPLOAD_DIR/LIBRARY_DIR/CACHE_DIR/DB_PATH를 임시 디렉터리로 격리한다."""
+    import config
     import services.db as db
     import services.cache as cache
     import services.library as library
@@ -38,6 +39,8 @@ def isolated_dirs(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", str(db_path))
     monkeypatch.setattr(cache, "CACHE_DIR", str(cache_dir))
     monkeypatch.setattr(library, "LIBRARY_DIR", str(library_dir))
+    # llm_client의 CLI 세션 meta(ai_session.json)는 config.LIBRARY_DIR를 쓴다.
+    monkeypatch.setattr(config, "LIBRARY_DIR", str(library_dir))
     monkeypatch.setattr(library, "UPLOAD_DIR", str(upload_dir))
 
     db.init_db()
