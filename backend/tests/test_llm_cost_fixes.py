@@ -139,7 +139,7 @@ async def test_parser_change_restarts_cli_conversations(isolated_dirs, monkeypat
     pdf = isolated_dirs["library_dir"] / "doc-rp.pdf"
     pdf.write_bytes(b"%PDF-1.4 fake")
     save_document("doc-rp", "rp.pdf", str(pdf), 1, {}, "testuser")
-    keys = ["doc-rp", llm_client.reading_session_id("doc-rp"), "doc-rp/paper2code"]
+    keys = ["doc-rp", llm_client.translation_session_id("doc-rp"), "doc-rp/paper2code"]
     for key in keys:
         llm_client._mark_chat_context_sent(key, "claude_code")
 

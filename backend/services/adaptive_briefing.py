@@ -10,7 +10,7 @@ async def generate_adaptive_briefing(
     session_id: str | None = None, chapters: list[dict] | None = None,
 ) -> dict:
     from services.briefing_policy import (
-        ORIENTATION_RULES, briefing_quality_issues, normalize_briefing, section_policy,
+        MAX_GLOSSARY_TERMS, ORIENTATION_RULES, briefing_quality_issues, normalize_briefing, section_policy,
     )
     from services.languages import language_name
     from services.llm_client import _llm_json_array_with_retry
@@ -36,8 +36,9 @@ Use only these section ids, translating each supplied title into the requested o
 {section_lines}
 
 Return ONLY a JSON array with one object using this exact contract:
-[{{"headline":"...","sections":[{{"id":"...","title":"...","kind":"prose|bullets|triples|glossary|citation_graph","content":"...","items":[]}}],"suggested_questions":[]}}]
+[{{"headline":"...","sections":[{{"id":"...","title":"...","kind":"prose|bullets|triples|glossary|citation_graph","content":"...","items":[]}}],"suggested_questions":[],"glossary":[{{"source":"...","target":"..."}}]}}]
 For bullets, triples, glossary, and citation_graph, put structured objects or strings in items.
+The top-level glossary lists up to {MAX_GLOSSARY_TERMS} key domain terms for consistent translation: source is the term exactly as written in the excerpts, target is the rendering specialists use in {target_name}. Keep established untranslated terms unchanged in target. Use an empty list when the source is already {target_name}.
 
 Title: {title}
 Source language: {source_lang}

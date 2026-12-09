@@ -1573,6 +1573,20 @@ def db_get_page_insight(doc_id: str, page_num: int, kind: str, suffix: str = "")
         row = cursor.fetchone()
         return row["content"] if row else None
 
+def db_list_page_insights(doc_id: str, page_num: int, kind: str) -> list[tuple[str, str]]:
+    """현재 revision에서 suffix(언어·버전)와 무관하게 (suffix, content)를 최신순으로."""
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT suffix, content FROM page_insights
+               WHERE doc_id = ? AND page_num = ? AND kind = ?
+                 AND content_revision = COALESCE(
+                     (SELECT content_revision FROM documents WHERE id = ?), 1
+                 )
+               ORDER BY saved_at DESC""",
+            (doc_id, page_num, kind, doc_id),
+        ).fetchall()
+        return [(row["suffix"], row["content"]) for row in rows]
+
 def db_clear_page_insights(doc_id: str) -> None:
     with get_db() as conn:
         cursor = conn.cursor()

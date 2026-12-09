@@ -22,7 +22,7 @@ def _ask(evidence, session_id="doc", question="Q?"):
 def _fake_cli(monkeypatch, lose_session_on_call=None):
     seen = []
 
-    async def fake_claude(prompt, model=None, session_id=None, is_chat=False, fresh_prompt=None):
+    async def fake_claude(prompt, model=None, session_id=None, is_chat=False, fresh_prompt=None, **_kwargs):
         seen.append((prompt, fresh_prompt))
         if len(seen) == lose_session_on_call:
             # streamer가 사라진 대화를 감지하면 provider meta를 비우고 fresh_prompt를 보낸다
@@ -141,3 +141,61 @@ def test_ollama_chat_trims_history_but_keeps_system(isolated_dirs, monkeypatch):
     assert sent[0]["content"] == "FIXED-SYSTEM"
     assert len(sent) == 1 + llm_client._OLLAMA_HISTORY_MESSAGES
     assert "BODY-ev_a" in sent[-1]["content"] and sent[-1]["content"].endswith("m20")
+
+
+def test_large_cli_chat_session_rotates_to_a_new_conversation(isolated_dirs, monkeypatch):
+    from services import library
+    monkeypatch.setattr(library, "delete_chat_sessions", lambda key: None)
+    seen = _fake_cli(monkeypatch)
+    _ask([_ev("ev_a", quote="x" * 150)])
+    first_size = llm_client.get_provider_session_meta("doc", "claude_code")["sent_chars"]
+    assert first_size == len(seen[0][0]) + len("ok")
+    monkeypatch.setattr(llm_client, "_ROTATE_SESSION_CHARS", first_size + 10)
+    _ask([_ev("ev_b")])  # 아직 한도 안: 같은 대화, 짧은 프롬프트
+    assert "FIXED-SYSTEM" not in seen[1][0] and llm_client._session_generation("doc") == 0
+    _ask([_ev("ev_a")])  # 한도를 넘었으니 새 대화: system과 근거 본문을 다시 보낸다
+    assert llm_client._session_generation("doc") == 1
+    assert "FIXED-SYSTEM" in seen[2][0] and "BODY-ev_a" in seen[2][0]  # 장부도 비워져 본문째 재전송
+    meta = llm_client.get_provider_session_meta("doc", "claude_code")
+    assert meta["sent_chars"] == len(seen[2][0]) + len("ok")
+    assert list(llm_client.get_sent_evidence("doc", "claude_code")) == ["ev_a"]
+
+
+def test_profile_rides_in_the_fixed_system_prompt():
+    from services.document_policy import build_assistant_prompt
+    with_profile = build_assistant_prompt("research", "research_paper", "p.pdf", "희소 어텐션 논문")
+    assert "[Document overview" in with_profile and "희소 어텐션 논문" in with_profile
+    assert with_profile.index("[Title: p.pdf]") < with_profile.index("희소 어텐션 논문") < with_profile.index("Each question")
+    assert "[Document overview" not in build_assistant_prompt("research", "research_paper", "p.pdf")
+
+
+def test_briefing_keeps_only_well_formed_glossary_pairs():
+    from services.briefing_policy import MAX_GLOSSARY_TERMS, normalize_briefing
+    raw = {"headline": "h", "sections": [], "glossary": [
+        {"source": " attention ", "target": "어텐션"}, {"source": "", "target": "x"}, {"source": "y"}, "z",
+    ] + [{"source": f"t{i}", "target": f"u{i}"} for i in range(60)]}
+    glossary = normalize_briefing(raw, "research", "research_paper", "short")["glossary"]
+    assert glossary[0] == {"source": "attention", "target": "어텐션"}
+    assert len(glossary) == MAX_GLOSSARY_TERMS - 3  # 앞의 깨진 항목 3개도 상한 안에서 센다
+    assert normalize_briefing({"sections": []}, "research", "research_paper", "short")["glossary"] == []
+
+
+def test_paper2code_cli_chat_rotates_too(isolated_dirs, monkeypatch):
+    from services import library
+    monkeypatch.setattr(library, "delete_chat_sessions", lambda key: None)
+    seen = _fake_cli(monkeypatch)
+    monkeypatch.setattr(llm_client, "_ROTATE_SESSION_CHARS", 10)
+
+    def ask():
+        async def run():
+            return [t async for t in llm_client.stream_with_override(
+                "P2C-SYSTEM", [{"role": "user", "content": "Q?"}],
+                provider="claude_code", model="sonnet", session_id="doc/paper2code", is_chat=True,
+            )]
+        return asyncio.run(run())
+
+    ask()
+    assert llm_client.get_provider_session_meta("doc/paper2code", "claude_code")["sent_chars"] > 10
+    ask()
+    assert llm_client._session_generation("doc/paper2code") == 1
+    assert "P2C-SYSTEM" in seen[1][0]

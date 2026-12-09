@@ -324,8 +324,10 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 visual_reason = "image_too_large" if rendered else "render_failed"
 
     from services.document_policy import build_assistant_prompt
+    from services.primer import build_document_profile
     filename = session.get("filename", "알 수 없음")
-    system_prompt = build_assistant_prompt(document_mode, document_type, filename) + _followup_rules(document_mode, document_type)
+    profile = build_document_profile(session_id, session.get("preferred_target_language") or "ko")
+    system_prompt = build_assistant_prompt(document_mode, document_type, filename, profile) + _followup_rules(document_mode, document_type)
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
 
     question_chat_id = None
