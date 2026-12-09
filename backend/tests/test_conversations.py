@@ -98,3 +98,32 @@ def test_deleting_document_drops_its_conversations(isolated_dirs):
     assert list_conversations("testuser", target="d1") == []
     with db.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] == 0
+
+
+def test_conversation_endpoints_list_read_delete(test_client, isolated_dirs, monkeypatch):
+    db = isolated_dirs["db"]
+    monkeypatch.setattr("services.library.reset_cli_session", lambda key: None)
+    _doc(isolated_dirs)
+    db.db_save_chat_message("d1", "user", "old question")
+    from services.conversations import create_conversation
+    new_id = create_conversation("testuser", "document", "d1", "fresh")["id"]
+    db.db_save_chat_message("d1", "user", "new question", conversation_id=new_id)
+    listed = test_client.get("/api/conversations", params={"kind": "document", "target": "d1"}).json()["conversations"]
+    assert {c["legacy"] for c in listed} == {0, 1}
+    assert all("session_key" not in c and "username" not in c for c in listed)
+    assert all(c["last_message_at"] for c in listed)
+    body = test_client.get(f"/api/conversations/{new_id}/messages").json()
+    assert body["conversation"]["id"] == new_id and "session_key" not in body["conversation"]
+    assert [m["content"] for m in body["messages"]] == ["new question"]
+    assert test_client.delete(f"/api/conversations/{new_id}").json() == {"status": "deleted"}
+    missing = test_client.get(f"/api/conversations/{new_id}/messages")
+    assert missing.status_code == 404 and missing.json()["detail"]["code"] == "conversation_not_found"
+
+
+def test_conversations_of_other_users_are_invisible(test_client, isolated_dirs):
+    _doc(isolated_dirs, "d2", "otheruser")
+    from services.conversations import create_conversation
+    other_id = create_conversation("otheruser", "document", "d2", "theirs")["id"]
+    assert test_client.get("/api/conversations").json()["conversations"] == []
+    assert test_client.get(f"/api/conversations/{other_id}/messages").status_code == 404
+    assert test_client.delete(f"/api/conversations/{other_id}").status_code == 404
