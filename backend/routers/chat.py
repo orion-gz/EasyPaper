@@ -174,6 +174,7 @@ async def _semantic_verify_answer(answer: str, evidence: list[dict], session_id:
             [{"role": "user", "content": prompt}],
             # 검증은 매번 독립적이라 이전 검증 내용을 쌓아 둘 필요가 없다.
             session_id=ephemeral_session_id(session_id),
+            usage_label="evidence_verification",
         ):
             chunks.append(token)
             if sum(len(chunk) for chunk in chunks) > 8000:

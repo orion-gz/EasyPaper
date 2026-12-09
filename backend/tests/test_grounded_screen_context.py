@@ -191,7 +191,7 @@ def test_explicit_verification_runs_separate_semantic_pass(test_client, grounded
     import routers.chat as chat_router
     calls = []
 
-    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None):
+    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None, usage_label=None):
         calls.append(session_id)
         if "evidence verification model" in system_prompt:
             yield "{\"status\":\"supported\"}"

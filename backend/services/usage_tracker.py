@@ -5,8 +5,12 @@ Antigravity CLI 사용량 트래킹
 - DB에 저장 (easypaper.db 활용)
 """
 
+import functools
+import inspect
 import os
 import sqlite3
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, date, timedelta, timezone
 from pathlib import Path
 
@@ -27,6 +31,23 @@ def _conn():
     return c
 
 
+# token 사용량 컬럼. provider가 알려 준 호출에만 채워지고, 호출 횟수만 아는
+# CLI(Claude Code·Antigravity)는 비워 둔다. input_tokens는 캐시에서 읽은 것까지
+# 포함한 전체 입력이다(캐시 적중률 = cache_read_tokens / input_tokens).
+_TOKEN_COLUMNS = {
+    "provider": "TEXT",
+    "model": "TEXT",
+    "input_tokens": "INTEGER",
+    "output_tokens": "INTEGER",
+    "cache_read_tokens": "INTEGER",
+    "cache_write_tokens": "INTEGER",
+}
+_USAGE_FIELDS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
+# 호출 수 표시(agy 일일 한도 기준)는 예전처럼 CLI 호출만 센다. API 호출은
+# token 집계에만 들어간다. provider가 비어 있는 행은 예전 CLI 기록이다.
+_CLI_CALL_FILTER = "(provider IS NULL OR provider IN ('antigravity', 'claude_code', 'codex'))"
+
+
 def init_usage_table():
     with _conn() as c:
         c.execute("""
@@ -39,21 +60,108 @@ def init_usage_table():
                 call_type TEXT    NOT NULL DEFAULT '' -- 'translate' | 'chat'
             )
         """)
+        existing = {row["name"] for row in c.execute("PRAGMA table_info(agy_usage)")}
+        for name, kind in _TOKEN_COLUMNS.items():
+            if name not in existing:
+                c.execute(f"ALTER TABLE agy_usage ADD COLUMN {name} {kind}")
         c.commit()
 
 
-def record_call(call_type: str = "translate"):
-    """agy 호출 한 건 기록"""
+_current_label: ContextVar = ContextVar("llm_usage_label", default=None)
+
+
+def current_usage_label():
+    return _current_label.get()
+
+
+@contextmanager
+def _label_scope(label):
+    token = _current_label.set(label)
+    try:
+        yield
+    finally:
+        try:
+            _current_label.reset(token)
+        except ValueError:
+            # 다 소비되지 않은 async generator는 나중에 다른 Context에서 닫힌다.
+            pass
+
+
+def usage_labeled(label):
+    """이 함수 안에서 일어난 LLM 호출의 사용량을 label로 기록하게 한다.
+
+    label은 문자열이거나, 호출 인자(dict)를 받아 문자열을 돌려주는 함수다.
+    안쪽 함수가 다시 label을 정하면 안쪽이 우선한다."""
+    def decorator(fn):
+        signature = inspect.signature(fn)
+
+        def resolve(args, kwargs):
+            if not callable(label):
+                return label
+            bound = signature.bind(*args, **kwargs)
+            bound.apply_defaults()
+            return label(bound.arguments)
+
+        if inspect.isasyncgenfunction(fn):
+            @functools.wraps(fn)
+            async def wrapped_gen(*args, **kwargs):
+                with _label_scope(resolve(args, kwargs)):
+                    async for item in fn(*args, **kwargs):
+                        yield item
+            return wrapped_gen
+
+        @functools.wraps(fn)
+        async def wrapped(*args, **kwargs):
+            with _label_scope(resolve(args, kwargs)):
+                return await fn(*args, **kwargs)
+        return wrapped
+    return decorator
+
+
+def record_call(call_type: str = "translate", provider: str = None, model: str = None, usage: dict = None):
+    """LLM 호출 한 건 기록. usage가 있으면 token 수도 함께 남긴다."""
     now = datetime.now(timezone.utc)
     day = now.strftime("%Y-%m-%d")
     week = now.strftime("%Y-W%W")
     month = now.strftime("%Y-%m")
+    tokens = [int((usage or {}).get(field) or 0) if usage else None for field in _USAGE_FIELDS]
     with _conn() as c:
         c.execute(
-            "INSERT INTO agy_usage (ts, day, week, month, call_type) VALUES (?,?,?,?,?)",
-            (now.isoformat(), day, week, month, call_type)
+            "INSERT INTO agy_usage (ts, day, week, month, call_type, provider, model, "
+            "input_tokens, output_tokens, cache_read_tokens, cache_write_tokens) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (now.isoformat(), day, week, month, call_type, provider, model, *tokens)
         )
         c.commit()
+
+
+def record_usage(provider: str, model: str, usage: dict, label: str = None) -> None:
+    """API·codex 응답이 알려 준 token 수를 현재 usage label로 기록한다. 기록 실패가
+    LLM 응답을 막으면 안 되므로 예외는 삼킨다."""
+    try:
+        record_call(label or current_usage_label() or "other", provider=provider, model=model, usage=usage)
+    except Exception:
+        pass
+
+
+def get_token_stats(month: str = None) -> list:
+    """이번 달 label·provider별 token 합계와 캐시 적중률."""
+    month = month or datetime.now(timezone.utc).strftime("%Y-%m")
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT call_type AS label, provider, COUNT(*) AS calls, "
+            "SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens, "
+            "SUM(cache_read_tokens) AS cache_read_tokens, SUM(cache_write_tokens) AS cache_write_tokens "
+            "FROM agy_usage WHERE month=? AND input_tokens IS NOT NULL "
+            "GROUP BY call_type, provider ORDER BY SUM(input_tokens) DESC",
+            (month,),
+        ).fetchall()
+    stats = []
+    for row in rows:
+        item = dict(row)
+        item["cache_hit_rate"] = round(item["cache_read_tokens"] / item["input_tokens"], 3) if item["input_tokens"] else 0.0
+        stats.append(item)
+    return stats
 
 
 def _get_antigravity_cloud_quota(retry=True) -> dict:
@@ -129,13 +237,13 @@ def _get_antigravity_cloud_quota(retry=True) -> dict:
             try:
                 with _conn() as c:
                     week_count = c.execute(
-                        "SELECT COUNT(*) FROM agy_usage WHERE week=?", (this_week,)
+                        "SELECT COUNT(*) FROM agy_usage WHERE week=? AND " + _CLI_CALL_FILTER, (this_week,)
                     ).fetchone()[0]
                     month_count = c.execute(
-                        "SELECT COUNT(*) FROM agy_usage WHERE month=?", (this_month,)
+                        "SELECT COUNT(*) FROM agy_usage WHERE month=? AND " + _CLI_CALL_FILTER, (this_month,)
                     ).fetchone()[0]
                     total_count = c.execute(
-                        "SELECT COUNT(*) FROM agy_usage"
+                        "SELECT COUNT(*) FROM agy_usage WHERE " + _CLI_CALL_FILTER
                     ).fetchone()[0]
             except Exception:
                 week_count = today_count
@@ -179,7 +287,13 @@ def _get_antigravity_cloud_quota(retry=True) -> dict:
 
 
 def get_usage_stats() -> dict:
-    """오늘 / 이번 주 / 이번 달 사용량 반환"""
+    """오늘 / 이번 주 / 이번 달 호출 수와 이번 달 token 사용량(tokens) 반환"""
+    stats = _get_call_stats()
+    stats["tokens"] = get_token_stats()
+    return stats
+
+
+def _get_call_stats() -> dict:
     # Try fetching cloud quota first
     real_stats = _get_antigravity_cloud_quota()
     if real_stats:
@@ -193,16 +307,16 @@ def get_usage_stats() -> dict:
 
     with _conn() as c:
         day_count = c.execute(
-            "SELECT COUNT(*) FROM agy_usage WHERE day=?", (today,)
+            "SELECT COUNT(*) FROM agy_usage WHERE day=? AND " + _CLI_CALL_FILTER, (today,)
         ).fetchone()[0]
         week_count = c.execute(
-            "SELECT COUNT(*) FROM agy_usage WHERE week=?", (this_week,)
+            "SELECT COUNT(*) FROM agy_usage WHERE week=? AND " + _CLI_CALL_FILTER, (this_week,)
         ).fetchone()[0]
         month_count = c.execute(
-            "SELECT COUNT(*) FROM agy_usage WHERE month=?", (this_month,)
+            "SELECT COUNT(*) FROM agy_usage WHERE month=? AND " + _CLI_CALL_FILTER, (this_month,)
         ).fetchone()[0]
         total_count = c.execute(
-            "SELECT COUNT(*) FROM agy_usage"
+            "SELECT COUNT(*) FROM agy_usage WHERE " + _CLI_CALL_FILTER
         ).fetchone()[0]
 
     daily_remaining = max(0, DAILY_SOFT_LIMIT - day_count)

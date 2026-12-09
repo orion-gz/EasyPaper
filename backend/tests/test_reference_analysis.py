@@ -165,7 +165,7 @@ def test_generation_is_stateless_and_model_selects_server_evidence():
     from services.reference_analysis import generate_analysis
     contexts = [{'id': 0, 'page_num': 3, 'quote': 'We compare against [1,2].', 'grouped': True}]
     captured = {}
-    async def stream(system_prompt, history_messages, session_id=None):
+    async def stream(system_prompt, history_messages, session_id=None, usage_label=None):
         captured.update(system=system_prompt, messages=history_messages, session=session_id)
         yield '```json\n' + json.dumps(output(roles=['comparison'], method_score=0)) + '\n```'
     with patch('services.llm_client.stream_chat', side_effect=stream):
@@ -282,7 +282,7 @@ def test_invalid_role_score_gets_one_grounded_repair():
     from services.reference_analysis import generate_analysis
     contexts = [{'id': 0, 'page_num': 3, 'quote': 'Long paths limit learning [12].', 'grouped': False}]
     histories = []
-    async def stream(system_prompt, history_messages):
+    async def stream(system_prompt, history_messages, usage_label=None):
         histories.append(history_messages)
         value = output(roles=['support'], method_score=20 if len(histories) == 1 else 0)
         yield json.dumps(value)
@@ -300,7 +300,7 @@ def test_invalid_role_score_gets_one_grounded_repair():
 def test_failed_repair_does_not_loop_or_accept_invented_evidence():
     from services.reference_analysis import generate_analysis
     calls = []
-    async def stream(*args):
+    async def stream(*args, **kwargs):
         calls.append(1)
         yield json.dumps(output(evidence_ids=[99]))
     with patch('services.llm_client.stream_chat', side_effect=stream):
@@ -312,7 +312,7 @@ def test_failed_repair_does_not_loop_or_accept_invented_evidence():
 def test_transport_errors_are_not_retried_as_validation_failures():
     from services.reference_analysis import generate_analysis
     calls = []
-    async def stream(*args):
+    async def stream(*args, **kwargs):
         calls.append(1)
         raise RuntimeError('provider unavailable')
         yield  # Keep this an async generator, matching the provider interface.
@@ -361,7 +361,7 @@ def test_page_scoped_generation_repairs_length_and_other_page_evidence(bad):
     contexts = [{'id': 0, 'page_num': 1, 'quote': 'We use [1].'},
                 {'id': 1, 'page_num': 2, 'quote': 'We compare [1].'}]
     calls = []
-    async def stream(prompt, history):
+    async def stream(prompt, history, **kwargs):
         calls.append((prompt, history))
         value = output(citation_reason='The method is adopted here. It defines this procedure.')
         if len(calls) == 1:

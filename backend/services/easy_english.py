@@ -12,6 +12,7 @@ import httpx
 
 from config import LIBRARY_DIR, get_trans_model, get_trans_provider, get_ollama_host
 from services.atomic_io import atomic_write_text
+from services.usage_tracker import usage_labeled
 from services.chunker import tag_source_text, split_into_sentences
 from services.generation_errors import GenerationError
 from services.pdf_layout import attach_source_mappings
@@ -129,6 +130,7 @@ def read_result(doc_id: str, key: str) -> dict | None:
         return None
 
 
+@usage_labeled("easy_english")
 async def stream_completion(prompt: str, provider: str, model: str, doc_id: str):
     from services import llm_client as llm
     if provider in {"antigravity", "claude_code", "codex"}:
@@ -138,8 +140,6 @@ async def stream_completion(prompt: str, provider: str, model: str, doc_id: str)
         async for token in streamer(prompt, model=model, session_id=cli_session_id(doc_id), usage_label="easy_english"):
             yield token
         return
-    from services.usage_tracker import record_call
-    record_call("easy_english")
     messages = [{"role": "user", "content": prompt}]
     if provider in {"openai", "gemini", "claude"}:
         async for token in getattr(llm, f"stream_{provider}")(messages, model=model, temperature=0.2):
@@ -155,6 +155,8 @@ async def stream_completion(prompt: str, provider: str, model: str, doc_id: str)
                         if item.get("error"):
                             raise RuntimeError(item["error"])
                         yield item.get("message", {}).get("content", "")
+                        if item.get("done"):
+                            llm._record_api_usage("ollama", model, llm._ollama_usage(item))
     else:
         raise GenerationError("generation_failed", "Unsupported AI provider.")
 

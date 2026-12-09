@@ -1,6 +1,7 @@
 from services.lab_resources import constrain_payload
 from services.ssh_connections import client as connection_client
 from services.lab_tasks import scoped as lab_scoped
+from services.usage_tracker import usage_labeled
 import asyncio
 import functools
 import httpx
@@ -257,6 +258,7 @@ async def stream_translation(
             yield part
 
 
+@usage_labeled("translate")
 async def _stream_translation(
     text: str,
     target_lang: str = "ko",
@@ -646,6 +648,30 @@ def _build_ollama_payload(
     }
 
 
+def _record_api_usage(provider: str, model: str, usage: Optional[dict]) -> None:
+    if usage:
+        from services.usage_tracker import record_usage
+        record_usage(provider, model, usage)
+
+
+def _record_cli_call(provider: str, model: Optional[str], usage_label: Optional[str], is_chat: bool, usage: Optional[dict] = None) -> None:
+    """CLI 호출 한 건 기록. label은 호출부가 준 것 → 진입 함수의 usage label →
+    채팅/번역 순으로 정한다."""
+    try:
+        from services.usage_tracker import current_usage_label, record_call
+        label = usage_label or current_usage_label() or ("chat" if is_chat else "translate")
+        record_call(label, provider=provider, model=model, usage=usage)
+    except Exception:
+        pass
+
+
+def _ollama_usage(data: dict) -> Optional[dict]:
+    """Ollama 마지막 chunk(done=true)의 token 수. Ollama는 prompt 캐시 적중 수를 주지 않는다."""
+    if "prompt_eval_count" not in data and "eval_count" not in data:
+        return None
+    return {"input_tokens": data.get("prompt_eval_count"), "output_tokens": data.get("eval_count")}
+
+
 async def _stream_ollama_chat(
     payload: dict,
     *,
@@ -689,6 +715,7 @@ async def _stream_ollama_chat(
                             yield token
 
                         if data.get("done", False):
+                            _record_api_usage("ollama", payload.get("model"), _ollama_usage(data))
                             break
 
                     except json.JSONDecodeError:
@@ -775,6 +802,10 @@ async def _stream_openai_impl(
         temperature,
         effort_override=None if local_vllm else effort_override,
     )
+    if not local_vllm:
+        # 마지막 chunk에 usage(캐시 적중 포함)를 받는다. 연구실 vLLM은 버전에 따라
+        # stream_options를 거절할 수 있어 보내지 않는다.
+        payload["stream_options"] = {"include_usage": True}
     
     if local_vllm:
         from services.lab_inference import require_cache_salt
@@ -820,6 +851,13 @@ async def _stream_openai_impl(
                                 token = delta.get("content", "")
                                 if token:
                                     yield token
+                            if data.get("usage"):
+                                usage = data["usage"]
+                                _record_api_usage("openai", model, {
+                                    "input_tokens": usage.get("prompt_tokens"),
+                                    "output_tokens": usage.get("completion_tokens"),
+                                    "cache_read_tokens": (usage.get("prompt_tokens_details") or {}).get("cached_tokens"),
+                                })
                         except json.JSONDecodeError:
                             continue
     except (httpx.ConnectError, httpx.TimeoutException) as exc:
@@ -910,6 +948,7 @@ async def stream_gemini(
                 # 줄단위 strip은 멀티라인 청크에서 json.loads 실패하므로
                 # 누적 버퍼 + 중괄호 균형 탐색으로 완전한 JSON 객체 파싱
                 buffer = ""
+                usage_metadata = None
                 async for raw_chunk in response.aiter_bytes():
                     buffer += raw_chunk.decode("utf-8", errors="replace")
 
@@ -951,6 +990,8 @@ async def stream_gemini(
 
                         try:
                             data = json.loads(json_str)
+                            # 매 chunk에 누적값이 오므로 마지막 것만 기록한다.
+                            usage_metadata = data.get("usageMetadata") or usage_metadata
                             candidates = data.get("candidates") or []
                             if candidates and isinstance(candidates[0], dict):
                                 content = candidates[0].get("content") or {}
@@ -963,6 +1004,13 @@ async def stream_gemini(
                                         yield token
                         except json.JSONDecodeError:
                             continue
+                if usage_metadata:
+                    _record_api_usage("gemini", model, {
+                        "input_tokens": usage_metadata.get("promptTokenCount"),
+                        "output_tokens": (usage_metadata.get("candidatesTokenCount") or 0)
+                        + (usage_metadata.get("thoughtsTokenCount") or 0),
+                        "cache_read_tokens": usage_metadata.get("cachedContentTokenCount"),
+                    })
 
     except (httpx.ConnectError, httpx.TimeoutException) as exc:
         _raise_provider_transport_error("Gemini", exc)
@@ -1004,7 +1052,8 @@ async def stream_claude(
                 json=constrain_payload(payload)
             ) as response:
                 await _ensure_provider_response_ok(response, "Claude")
-                    
+
+                usage = {}
                 async for line in response.aiter_lines():
                     line_str = line.strip()
                     if not line_str:
@@ -1013,12 +1062,26 @@ async def stream_claude(
                         data_str = line_str[5:].strip()
                         try:
                             data = json.loads(data_str)
+                            if data.get("type") == "message_start":
+                                # input_tokens는 캐시 밖 입력만 센다. 전체 입력으로 맞춘다.
+                                start = (data.get("message") or {}).get("usage") or {}
+                                read = start.get("cache_read_input_tokens") or 0
+                                write = start.get("cache_creation_input_tokens") or 0
+                                usage = {
+                                    "input_tokens": (start.get("input_tokens") or 0) + read + write,
+                                    "cache_read_tokens": read,
+                                    "cache_write_tokens": write,
+                                    "output_tokens": start.get("output_tokens") or 0,
+                                }
+                            elif data.get("type") == "message_delta" and data.get("usage"):
+                                usage["output_tokens"] = data["usage"].get("output_tokens", usage.get("output_tokens"))
                             delta = data.get("delta", {})
                             token = delta.get("text", "")
                             if token:
                                 yield token
                         except json.JSONDecodeError:
                             continue
+                _record_api_usage("claude", model, usage)
     except (httpx.ConnectError, httpx.TimeoutException) as exc:
         _raise_provider_transport_error("Claude", exc)
 
@@ -1073,6 +1136,7 @@ def _with_system_instructions(system_prompt: str, chat_prompt: str, already_incl
     return f"System instructions:\n{system_prompt}\n\n{chat_prompt}"
 
 
+@usage_labeled(lambda args: args["usage_label"] or args["config_group"])
 @lab_scoped
 async def stream_chat(
     system_prompt: str,
@@ -1080,6 +1144,7 @@ async def stream_chat(
     session_id: str = None,
     page_image_b64: str = None,
     config_group: str = "chat",
+    usage_label: str = None,
 ) -> AsyncGenerator[str, None]:
     """
     논문 관련 질문 답변 결과를 스트리밍합니다. (선택된 AI Provider에 따름)
@@ -1252,6 +1317,7 @@ async def stream_chat(
 
 
 
+@usage_labeled("insight")
 @lab_scoped
 async def stream_page_insight(
     kind: str,
@@ -1392,6 +1458,7 @@ _PRIMER_LINE_RE = re.compile(
 )
 
 
+@usage_labeled("primer")
 async def generate_reading_primer(
     title: str,
     sections: dict,
@@ -1594,6 +1661,7 @@ Do not invent evidence, results, terminology, or citations. Omit optional lines 
 _SUGGESTED_QUESTION_LINE_RE = re.compile(r'^[\s\-\*>]*\**\s*(SQ1|SQ2|SQ3)\**\s*[:.\)]\s*(.+)$', re.IGNORECASE)
 
 
+@usage_labeled("suggestions")
 async def generate_suggested_questions(
     paper_text: str,
     history_messages: list,
@@ -1912,11 +1980,9 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
                 if process.returncode == 0:
                     if held_output:
                         yield held_output
-                    try:
-                        from services.usage_tracker import record_call
-                        record_call(usage_label or ("translate" if not is_chat else "chat"))
-                    except Exception:
-                        pass
+                    # ponytail: Claude Code는 --output-format text라 token 수를 모른다(호출 수만 기록).
+                    # 측정이 필요해지면 stream-json으로 바꿔 result 이벤트의 usage를 읽는다.
+                    _record_cli_call("claude_code", model_name, usage_label, is_chat)
                     # provider_switched였을 때만이 아니라 매번 기록해야 한다 - 그래야
                     # antigravity를 한 번도 안 써서 ai_session.json이 아예 없던
                     # claude_code 전용 문서도 "claude_code가 마지막으로 썼다"는
@@ -2112,6 +2178,7 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
 
                 new_thread_id = None
                 message_parts = []
+                turn_usage = {}
 
                 while True:
                     line = await _readline_with_timeout(process, label="Codex CLI")
@@ -2127,6 +2194,8 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
                     ev_type = event.get("type")
                     if ev_type == "thread.started":
                         new_thread_id = event.get("thread_id")
+                    elif ev_type == "turn.completed":
+                        turn_usage = event.get("usage") or {}
                     elif ev_type == "item.completed":
                         item = event.get("item") or {}
                         if item.get("type") == "agent_message":
@@ -2138,11 +2207,13 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
                 final_text = "".join(message_parts)
 
                 if process.returncode == 0 and final_text:
-                    try:
-                        from services.usage_tracker import record_call
-                        record_call(usage_label or ("translate" if not is_chat else "chat"))
-                    except Exception:
-                        pass
+                    # codex의 input_tokens는 캐시에서 읽은 것(cached_input_tokens)을 포함한다.
+                    _record_cli_call("codex", model_name, usage_label, is_chat, {
+                        "input_tokens": turn_usage.get("input_tokens"),
+                        "output_tokens": turn_usage.get("output_tokens"),
+                        "cache_read_tokens": turn_usage.get("cached_input_tokens"),
+                        "cache_write_tokens": turn_usage.get("cache_write_input_tokens"),
+                    } if turn_usage else None)
                     CHUNK_SIZE = 24
                     for i in range(0, len(final_text), CHUNK_SIZE):
                         yield final_text[i:i + CHUNK_SIZE]
@@ -2726,11 +2797,7 @@ async def stream_antigravity(
                 conversation_id=target_conv_id,
             )
 
-        try:
-            from services.usage_tracker import record_call
-            record_call(usage_label or ("translate" if not is_chat else "chat"))
-        except Exception:
-            pass
+        _record_cli_call("antigravity", model, usage_label, is_chat)
 
     except Exception as e:
         # 에러 문자열을 그대로 yield하면 그 문자열 자체가 번역/분류 결과인 것처럼
@@ -2996,6 +3063,7 @@ async def _stream_with_override_scoped(
         yield token
 
 
+@usage_labeled(lambda args: args["usage_label"])
 async def stream_with_override(
     system_prompt: str,
     history_messages: list,
@@ -3180,6 +3248,7 @@ def _parse_json_array_response(raw: str, required_key: str = "concept") -> list:
     return parsed
 
 
+@usage_labeled(lambda args: args["log_label"])
 async def _llm_json_array_with_retry(
     prompt: str,
     session_id: str = None,
