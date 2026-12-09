@@ -1001,15 +1001,13 @@ async def stream_paper2code_chat(
     filename = session.get("filename") or merged_doc.get("filename") or doc_id
     document_mode = merged_doc.get("document_mode", "research")
     document_type = merged_doc.get("document_type", "research_paper")
-    system_prompt = build_assistant_prompt(document_mode, document_type, filename, paper_evidence_text)
+    # Evidence rides in live_user_turn below; the system prompt stays fixed per document.
+    system_prompt = build_assistant_prompt(document_mode, document_type, filename)
     system_prompt += (
         "\n\n[PAPER2CODE ASSISTANT RULES]\n"
         "Ground your response in BOTH the live [ACTIVE CODE CONTEXT] (including user edits, diff, verification notes, "
         "line comments, and quoted lines) AND [RETRIEVED PAPER EVIDENCE]. "
-        "Clearly distinguish the paper's stated algorithm/equations from any user edits or practical implementation details.\n\n"
-        "[EVIDENCE CITATION RULES]\n"
-        "Every factual claim based on the paper must cite one or more supplied evidence IDs exactly as [E:ev_...]. "
-        "Never invent an evidence ID. Numeric claims about the paper require a citation. If evidence is insufficient, say so."
+        "Clearly distinguish the paper's stated algorithm/equations from any user edits or practical implementation details."
     )
 
     prior_rows = db.db_list_paper2code_chats(doc_id)[-_MAX_CHAT_HISTORY_TURNS:]

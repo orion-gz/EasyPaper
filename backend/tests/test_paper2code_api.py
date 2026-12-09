@@ -120,7 +120,8 @@ def test_code_chat_grounds_paper_and_live_code_isolated_from_general_chat_review
 
     async def fake_stream(sys_p, hist, **kw):
         captured.append({"sys": sys_p, "hist": hist, "kw": kw})
-        ev_id = sys_p.split("[E:")[1].split("]")[0] if "[E:" in sys_p else "ev_none"
+        turn = hist[-1]["content"]
+        ev_id = turn.split("[E:")[1].split("]")[0] if "[E:" in turn else "ev_none"
         yield f"The scaling prevents softmax saturation [E:{ev_id}]."
 
     monkeypatch.setattr("routers.paper2code.stream_with_override", fake_stream)

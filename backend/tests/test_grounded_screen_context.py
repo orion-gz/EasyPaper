@@ -1,5 +1,4 @@
 import json
-import re
 import fitz
 import pytest
 
@@ -96,8 +95,8 @@ def test_screen_context_visual_attachment_rules(
     import routers.chat as chat_router
     captures = []
 
-    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None):
-        evidence_id = re.search(r"\[E:(ev_[A-Za-z0-9_-]+)\]", system_prompt).group(1)
+    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None, turn_header="", turn_evidence=(), **_kwargs):
+        evidence_id = turn_evidence[0]["evidence_id"]
         captures.append(page_image_b64)
         yield "Supported claim [E:" + evidence_id + "]."
 
@@ -128,8 +127,8 @@ def test_unsupported_vision_model_reports_reason_without_render(test_client, gro
     import routers.chat as chat_router
     captures = []
 
-    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None):
-        evidence_id = re.search(r"\[E:(ev_[A-Za-z0-9_-]+)\]", system_prompt).group(1)
+    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None, turn_header="", turn_evidence=(), **_kwargs):
+        evidence_id = turn_evidence[0]["evidence_id"]
         captures.append(page_image_b64)
         yield "Supported [E:" + evidence_id + "]."
 
@@ -191,12 +190,12 @@ def test_explicit_verification_runs_separate_semantic_pass(test_client, grounded
     import routers.chat as chat_router
     calls = []
 
-    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None, usage_label=None):
+    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None, usage_label=None, turn_evidence=(), **_kwargs):
         calls.append(session_id)
         if "evidence verification model" in system_prompt:
             yield "{\"status\":\"supported\"}"
             return
-        evidence_id = re.search(r"\[E:(ev_[A-Za-z0-9_-]+)\]", system_prompt).group(1)
+        evidence_id = turn_evidence[0]["evidence_id"]
         yield "Supported [E:" + evidence_id + "]."
 
     monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
@@ -220,9 +219,9 @@ def test_local_only_without_model_limits_verification_to_structure(test_client, 
     _chat_document(isolated_dirs, "local-verify", policy="local_only")
     calls = []
 
-    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None):
+    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None, turn_header="", turn_evidence=(), **_kwargs):
         calls.append(session_id)
-        evidence_id = re.search(r"\[E:(ev_[A-Za-z0-9_-]+)\]", system_prompt).group(1)
+        evidence_id = turn_evidence[0]["evidence_id"]
         yield "Supported [E:" + evidence_id + "]."
 
     monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
@@ -354,9 +353,10 @@ def test_valid_selected_text_uses_server_canonical_quote(
     import routers.chat as chat_router
     prompts = []
 
-    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None):
-        prompts.append(system_prompt)
-        evidence_id = re.search(r"\[E:(ev_[A-Za-z0-9_-]+)\]", system_prompt).group(1)
+    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None, turn_header="", turn_evidence=(), **_kwargs):
+        from services.llm_client import _turn_context_block
+        prompts.append(_turn_context_block(turn_header, turn_evidence))
+        evidence_id = turn_evidence[0]["evidence_id"]
         yield "Supported [E:" + evidence_id + "]."
 
     monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
@@ -395,3 +395,32 @@ def test_suggestions_reject_forged_selection_before_rate_accounting(
     assert response.status_code == 400
     assert response.json()["code"] == "selected_text_not_on_page"
     assert calls == []
+
+
+def test_cli_answer_may_cite_evidence_supplied_in_an_earlier_turn(test_client, grounded_doc, monkeypatch):
+    import routers.chat as chat_router
+    import services.llm_client as llm_client
+    from services.context_retrieval import _chunk_evidence, chunk_pages
+    doc = grounded_doc["grounded-doc"]
+    doc["pages"] = doc["pages"] + [{"page_num": 2, "text": "Zeta baseline scored 61 points."}]
+    doc["total_pages"] = 2
+    earlier = _chunk_evidence("grounded-doc", 1, chunk_pages(doc["pages"])[1], doc["pages"][1])
+    llm_client._record_sent_evidence("grounded-doc", "claude_code", [earlier])
+
+    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None, turn_evidence=(), **_kwargs):
+        assert earlier["evidence_id"] not in {item["evidence_id"] for item in turn_evidence}
+        yield ("Figure 1 shows accuracy [E:" + turn_evidence[0]["evidence_id"] + "]. "
+               "The baseline scored 61 [E:" + earlier["evidence_id"] + "].")
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "claude_code")
+    monkeypatch.setattr("config.get_chat_model", lambda: "sonnet")
+    response = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "Explain figure 1"}],
+        "screen_context": {"mode": "viewer", "page_num": 1, "include_visual": False},
+    })
+    events = dict(_events(response))
+    assert "invalid_evidence_id" not in events["verification"]["risks"]
+    assert "[p.2]" in events["answer"]["delta"]
+    assert earlier["evidence_id"] in {item["evidence_id"] for item in events["evidence"]["items"]}
