@@ -53,7 +53,7 @@ body.ai-panel-resizing iframe { pointer-events: none; }
   border-bottom: 1px solid var(--border); padding: 8px;
 }
 .ai-panel:not(.has-target) .ai-panel-list { flex: 1 1 auto; border-bottom: 0; }
-.ai-panel:not(.has-target) .ai-panel-messages,
+.ai-panel:not(.has-target) .chat-message-navigation,
 .ai-panel:not(.has-target) .ai-panel-composer { display: none; }
 .ai-panel-list[hidden] { display: none; }
 .ai-panel-list-scope { display: flex; gap: 4px; margin-bottom: 6px; }
@@ -79,5 +79,29 @@ body.ai-panel-resizing iframe { pointer-events: none; }
 
 .ai-panel-messages { flex: 1 1 auto; min-height: 0; }
 .ai-panel-composer { flex-shrink: 0; }
-.ai-panel-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-panel-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .ai-panel-chips:empty { display: none; }
+.ai-panel-chip {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: 2px 4px 2px 8px; font-size: 12px; color: var(--text-secondary); background: var(--bg-hover);
+}
+.ai-panel-scope { padding-right: 8px; }
+.ai-panel-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-panel-quote img { max-height: 48px; max-width: 160px; border-radius: 4px; }
+.ai-panel-chip-remove {
+  flex-shrink: 0; width: 20px; height: 20px; display: grid; place-items: center;
+  border: 0; background: transparent; color: var(--text-muted); border-radius: 4px; cursor: pointer;
+}
+.ai-panel-chip-remove:hover { color: var(--text-primary); }
+.ai-panel .chat-input-box.expanded #ai-panel-input { flex: none; height: clamp(180px, 40vh, 420px) !important; max-height: none; }
+
+.ai-panel .message-actions { display: flex; gap: 8px; margin-top: 4px; align-self: flex-start; }
+.ai-panel .chat-message.user .message-actions { align-self: flex-end; }
+.ai-panel .msg-action-btn {
+  display: inline-flex; align-items: center; gap: 3px;
+  background: none; border: 0; padding: 0; color: var(--text-muted); font-size: 11px; cursor: pointer;
+}
+.ai-panel .msg-action-btn:disabled { cursor: default; opacity: 0.7; }
+.ai-panel-ask-selection { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 4px; }
+.ai-panel-ask-selection[hidden] { display: none; }

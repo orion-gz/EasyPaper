@@ -1,6 +1,22 @@
 import { test, expect } from '@playwright/test'
 import { openReaderTools, activeReader, evaluateReader, readerPoint, mockBaseRoutes, gotoApp, SAMPLE_PDF_A } from './helpers.js'
 
+// Answers live in the shell AI panel; selecting inside one offers its own Ask AI button.
+const panelAnswer = page => page.locator('#ai-panel-messages .chat-message.assistant:not(.temp-typing) .message-bubble').last()
+
+async function openPanelOnDocA(page) {
+  await page.route('**/api/conversations**', route => route.fulfill({ json: { conversations: [] } }))
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=doc-A' })
+  await expect(activeReader(page).locator('#document-find')).toBeVisible({ timeout: 20000 })
+  await page.locator('#ai-panel-toggle').click()
+}
+
+async function askPanel(page, text) {
+  await page.locator('#ai-panel-input').fill(text)
+  await page.locator('#ai-panel-input').press('Enter')
+}
+
 // AI 채팅 답변에서 텍스트를 선택하면 "Ask AI"로 후속 질문을 인용할 수 있어야 한다
 // (PDF/번역본 인용 기능을 채팅 답변에도 확장한 기능의 회귀 테스트)
 test('AI 채팅 답변 텍스트를 선택하면 Ask AI로 인용할 수 있다', async ({ page }) => {
@@ -15,68 +31,34 @@ test('AI 채팅 답변 텍스트를 선택하면 Ask AI로 인용할 수 있다'
     return route.fulfill({ status: 200, contentType: 'text/plain', body: '트랜스포머 아키텍처는 셀프 어텐션 메커니즘을 핵심으로 사용하는 딥러닝 모델입니다.' })
   })
 
-  await gotoApp(page)
-  await page.evaluate(() => { location.hash = '#viewer?id=doc-A' })
-  await page.waitForTimeout(1200)
+  await openPanelOnDocA(page)
+  await askPanel(page, '트랜스포머 아키텍처가 뭐야?')
+  const bubble = panelAnswer(page)
+  await expect(bubble).toContainText('셀프 어텐션')
 
-  await openReaderTools(activeReader(page))
-  await expect(activeReader(page).locator('#chat-input')).toBeVisible()
-  await activeReader(page).locator('#chat-input').fill('트랜스포머 아키텍처가 뭐야?')
-  await activeReader(page).locator('#chat-send-btn').click()
-  await page.waitForTimeout(800)
-
-  const bubbleSelector = '.chat-message.assistant:not(.temp-typing) .message-bubble'
-  await activeReader(page).locator(bubbleSelector).last().waitFor()
-
-  const selection = await evaluateReader(page, (sel) => {
-    const bubbles = document.querySelectorAll(sel)
-    const bubble = bubbles[bubbles.length - 1]
-    const text = bubble.textContent
+  const selected = await bubble.evaluate(node => {
     const target = '셀프 어텐션'
-    const start = text.indexOf(target)
-    if (start === -1) return null
-
-    const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT)
-    let node, offset = 0, startNode = null, startOffset = 0, endNode = null, endOffset = 0
-    while ((node = walker.nextNode())) {
-      const len = node.textContent.length
-      if (startNode === null && start >= offset && start < offset + len) {
-        startNode = node; startOffset = start - offset
-      }
-      const end = start + target.length
-      if (end >= offset && end <= offset + len) {
-        endNode = node; endOffset = end - offset
-      }
-      offset += len
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+    let text
+    while ((text = walker.nextNode())) {
+      const start = text.textContent.indexOf(target)
+      if (start === -1) continue
+      const range = document.createRange()
+      range.setStart(text, start)
+      range.setEnd(text, start + target.length)
+      window.getSelection().removeAllRanges()
+      window.getSelection().addRange(range)
+      return window.getSelection().toString()
     }
-    if (!startNode || !endNode) return null
+    return null
+  })
+  expect(selected).toBe('셀프 어텐션')
+  await bubble.dispatchEvent('mouseup', { bubbles: true })
 
-    const sel_ = window.getSelection()
-    sel_.removeAllRanges()
-    const r = document.createRange()
-    r.setStart(startNode, startOffset)
-    r.setEnd(endNode, endOffset)
-    sel_.addRange(r)
-    const rect = r.getBoundingClientRect()
-    return { text: sel_.toString(), rect: { x: rect.left, y: rect.top } }
-  }, bubbleSelector)
+  await page.locator('.ai-panel-ask-selection').click()
+  await expect(page.locator('#ai-panel-chips .ai-panel-quote')).toHaveText('셀프 어텐션')
 
-  expect(selection).not.toBeNull()
-  expect(selection.text).toBe('셀프 어텐션')
-
-  const point = await readerPoint(page, selection.rect.x + 5, selection.rect.y + 5)
-  await page.mouse.move(point.x, point.y)
-  await page.mouse.up()
-
-  await expect(activeReader(page).locator('.selection-menu .ask-ai-btn')).toBeVisible()
-
-  await activeReader(page).locator('.selection-menu .ask-ai-btn').click()
-
-  await expect(activeReader(page).locator('#chat-quote-area')).not.toHaveClass(/hidden/)
-  await expect(activeReader(page).locator('#chat-quote-text')).toHaveText('셀프 어텐션')
-
-  await activeReader(page).locator('#chat-input').fill('이 부분을 더 설명해줘')
-  await activeReader(page).locator('#chat-send-btn').click()
+  await askPanel(page, '이 부분을 더 설명해줘')
   await expect.poll(() => chatRequests.length).toBe(2)
 
   expect(chatRequests[1].selected_text).toBeUndefined()
@@ -134,40 +116,23 @@ test('수식이 포함된 답변을 인용하면 중복이나 줄바꿈 없이 �
   await page.route('**/api/chat/stream', route =>
     route.fulfill({ status: 200, contentType: 'text/plain', body: '이 값은 $3 \\times 3 \\times 3$ 크기입니다.' }))
 
-  await gotoApp(page)
-  await page.evaluate(() => { location.hash = '#viewer?id=doc-A' })
-  await page.waitForTimeout(1200)
-
-  await openReaderTools(activeReader(page))
-  await expect(activeReader(page).locator('#chat-input')).toBeVisible()
-  await activeReader(page).locator('#chat-input').fill('크기가 뭐야?')
-  await activeReader(page).locator('#chat-send-btn').click()
-  await page.waitForTimeout(800)
-
-  const bubbleSelector = '.chat-message.assistant:not(.temp-typing) .message-bubble'
-  await activeReader(page).locator(bubbleSelector).last().waitFor()
+  await openPanelOnDocA(page)
+  await askPanel(page, '크기가 뭐야?')
+  const bubble = panelAnswer(page)
   // 수식이 실제로 KaTeX로 렌더링됐는지(katex-mathml이 존재하는지) 확인 -
   // 렌더링 자체가 안 됐다면 이 테스트는 애초에 버그를 재현하지 못한다
-  await expect(activeReader(page).locator(`${bubbleSelector} .katex-mathml`).first()).toBeAttached()
+  await expect(bubble.locator('.katex-mathml').first()).toBeAttached()
 
-  await evaluateReader(page, (sel) => {
-    const bubbles = document.querySelectorAll(sel)
-    const bubble = bubbles[bubbles.length - 1]
+  await bubble.evaluate(node => {
     const range = document.createRange()
-    range.selectNodeContents(bubble)
-    const selection = window.getSelection()
-    selection.removeAllRanges()
-    selection.addRange(range)
-  }, bubbleSelector)
+    range.selectNodeContents(node)
+    window.getSelection().removeAllRanges()
+    window.getSelection().addRange(range)
+  })
+  await bubble.dispatchEvent('mouseup', { bubbles: true })
+  await page.locator('.ai-panel-ask-selection').click()
 
-  await activeReader(page).locator('.message-bubble').last().dispatchEvent('mouseup', { bubbles: true, clientX: 200, clientY: 200 })
-  await page.waitForTimeout(300)
-
-  await activeReader(page).locator('.selection-menu .ask-ai-btn').click()
-
-  await expect(activeReader(page).locator('#chat-quote-area')).not.toHaveClass(/hidden/)
-  const quotedText = await activeReader(page).locator('#chat-quote-text').textContent()
-  expect(quotedText).toBe('이 값은 3×3×3 크기입니다.')
+  await expect(page.locator('#ai-panel-chips .ai-panel-quote')).toHaveText('이 값은 3×3×3 크기입니다.')
 })
 
 // 이미지 인용 메시지는 채팅 히스토리(백엔드 DB)에 텍스트 placeholder만

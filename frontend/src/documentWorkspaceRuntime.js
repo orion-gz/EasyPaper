@@ -521,6 +521,10 @@ export function installDocumentRuntime(adapter) {
       $('chat-quote-area').classList.toggle('hidden', !quote && !draft.quotedImage)
     },
     activateChat() { setPanel('chat'); adapter.setPanels({ panel: true, outline: false }) },
+    // The shell AI panel reads and drives this document through these three.
+    getAiContext: () => adapter.aiContext?.(),
+    openEvidence: citation => adapter.openEvidence?.(citation),
+    createMemoFromAnswer: (context, answer) => adapter.createMemoFromAnswer?.(context, answer),
     syncScale: scale => adapter.uiScale(scale),
     async syncAppearance(light, locale) {
       document.body.classList.toggle('light-theme', light)

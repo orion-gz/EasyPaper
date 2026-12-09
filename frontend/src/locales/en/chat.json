@@ -63,5 +63,13 @@
   "panel.delete": "Delete",
   "panel.deleteTitle": "Delete conversation",
   "panel.deleteConfirm": "Delete \"{{title}}\"? Its messages cannot be recovered.",
-  "panel.cancel": "Cancel"
+  "panel.cancel": "Cancel",
+  "panel.waiting": "Waiting for another answer to finish…",
+  "panel.stopped": "Answer generation stopped.",
+  "panel.copy": "Copy",
+  "panel.copied": "Copied to clipboard.",
+  "panel.copyFailed": "Copy failed",
+  "panel.regenerate": "Regenerate",
+  "panel.error": "Something went wrong while answering:",
+  "panel.askSelection": "Ask AI"
 }

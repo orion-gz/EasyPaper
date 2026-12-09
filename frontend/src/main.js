@@ -3,7 +3,7 @@ import { renderOutlineTree } from './outlineTree.js'
 import { createAnnotationAnchor, resolveAnnotationAnchor } from './annotationAnchor.js'
 import { enhanceLibraryRow } from './libraryRowMenu.js'
 import { decorateCodeBlocks, installCodeCopy, chatMessageText } from './chatCodeBlocks.js'
-import { attachEvidenceToBubble, buildQuotedImagePayload, buildQuotedTextPayload, formatChatHtml as formatChatMarkup, formatUserChatHtml as formatUserChatMarkup, parseQuotedTextChatPayload, renderVerificationBadge, sanitizeMarkedHtml } from './aiPanel/chatFormat.js'
+import { attachEvidenceToBubble, buildQuotedImagePayload, buildQuotedTextPayload, formatChatHtml as formatChatMarkup, formatUserChatHtml as formatUserChatMarkup, extractSelectionText, parseQuotedTextChatPayload, renderVerificationBadge, sanitizeMarkedHtml } from './aiPanel/chatFormat.js'
 import { installFieldFeedback } from './fieldFeedback.js'
 import { setStatusState } from './statusState.js'
 import { initializeLabModels } from './labModels.js'
@@ -3683,7 +3683,8 @@ async function checkAuthentication() {
         }
         document.querySelector('.workspace-topnav-actions').append(actions)
       }
-      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: { document: createDocumentAdapter() }, toast: showToast, confirm: message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') }) })
+      const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
+      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: { document: documentAdapter }, toast: showToast, confirm: message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') }) })
       await tabWorkspace.start(state.username, workspaceModeController.getMode())
     } else if (location.hash && location.hash.startsWith('#viewer?id=')) {
       // 뷰어로 바로 진입하는 경로라 라이브러리 화면이 렌더링되지 않으므로,
@@ -14180,12 +14181,12 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
 }
 
 function createMemoFromQuotedAnswer(context, answer, button) {
-  if (!state.sessionId || !context?.pageNum) return
+  if (!state.sessionId || !context?.pageNum) return false
   const pageNum = Number(context.pageNum)
   const charStart = Number(context.charStart)
   const charEnd = Number(context.charEnd)
   if (!Number.isInteger(pageNum) || !Number.isInteger(charStart)
-      || !Number.isInteger(charEnd) || charStart >= charEnd) return
+      || !Number.isInteger(charEnd) || charStart >= charEnd) return false
 
   const allMemosObj = loadMemos(state.sessionId)
   const pageKey = `page_${pageNum}`
@@ -14199,7 +14200,7 @@ function createMemoFromQuotedAnswer(context, answer, button) {
   )
   if (duplicate) {
     showToast(t('chat:memo.alreadyCreated'), 'info')
-    return
+    return false
   }
 
   const sentenceRanges = state.pdfPageSentences?.[pageNum] || []
@@ -14250,6 +14251,7 @@ function createMemoFromQuotedAnswer(context, answer, button) {
     button.textContent = t('chat:memo.createdAction')
   }
   showToast(t('chat:memo.created'), 'success')
+  return true
 }
 
 // explicitRange({charStart, charEnd})가 주어지면 사용자가 실제로 드래그해서 고른
@@ -14310,29 +14312,6 @@ function createFloatingMemoForSentence(pageNum, sentenceIdx, explicitRange) {
   globalAnalyticsTracker.trackInteraction('memo', pageNum)
 
   renderPageMemos(pageNum)
-}
-
-// PDF 원문/번역문/AI 답변에서 마우스로 드래그 선택한 텍스트를 추출한다.
-// selection.toString()을 그대로 쓰면, 선택 영역에 KaTeX 수식이 포함될 때
-// 문제가 있다 - KaTeX는 렌더링용 시각 트리(.katex-html)와 스크린리더용
-// MathML 트리(.katex-mathml)를 함께 렌더링하는데(output: 'htmlAndMathml'),
-// .katex-mathml은 화면에는 안 보이도록 클립 처리만 되어 있을 뿐 실제로는
-// 선택 영역에 그대로 포함된다. 그 결과 selection.toString()이 두 트리의
-// 텍스트를 이어 붙여 "3\n×\n3\n×\n33×3×3"처럼 수식이 중복되고, 게다가
-// KaTeX 시각 트리 자체가 여러 개의 인접한 inline-block 상자로 이루어져
-// 있어서 토큰 사이에 줄바꿈까지 끼어든다. 선택 영역을 복제한 뒤
-// .katex-mathml만 제거하고 textContent로 읽으면 두 문제 모두 없어진다
-// (실측 확인됨). pdf.js 텍스트 레이어는 단어 사이에 실제 공백 문자를
-// 넣어두므로 일반 텍스트 선택에는 영향이 없다.
-function extractSelectionText(selection) {
-  if (!selection || selection.rangeCount === 0) return ''
-  const parts = []
-  for (let i = 0; i < selection.rangeCount; i++) {
-    const frag = selection.getRangeAt(i).cloneContents()
-    frag.querySelectorAll('.katex-mathml').forEach(el => el.remove())
-    parts.push(frag.textContent)
-  }
-  return parts.join('')
 }
 
 // ── 팝업 툴팁 선택 메뉴 관리 ──
@@ -15297,7 +15276,8 @@ document.addEventListener('mouseup', (e) => {
       const isTransContent = container && container.nodeType === 1 && container.closest('.trans-page-content')
       // AI가 답변한 채팅 메시지(assistant)에서 선택한 내용도 인용해 후속 질문을
       // 할 수 있도록, 사용자 자신의 메시지는 제외하고 assistant 말풍선만 대상으로 함
-      const isChatAssistantMsg = container && container.nodeType === 1 && container.closest('.chat-message.assistant .message-bubble')
+      // The shell AI panel offers its own Ask AI over its answers.
+      const isChatAssistantMsg = container && container.nodeType === 1 && container.closest('.chat-message.assistant .message-bubble') && !container.closest('#ai-panel')
 
       if (!isTextLayer && !isTransContent && !isChatAssistantMsg) {
         hideSelectionMenu()
@@ -17619,6 +17599,22 @@ async function sendChatMessage({ verifyEvidence = false } = {}) {
   )
 }
 
+// A [p.N] citation, from this document's chat or the shell AI panel, opens its passage here.
+function openEvidenceInViewer(citation) {
+  const page = Number(citation.dataset.pageCitation)
+  if (!Number.isInteger(page) || page < 1 || page > state.totalPages) return
+  window.__easypaperDocument?.rememberReference()
+  const sourceButton = viewerScrollContainer.querySelector('.compact-reading-switch [data-side=source]')
+  if (sourceButton?.offsetWidth) sourceButton.click()
+  const quote = citation.dataset.evidenceQuote
+  const occurrence = Number(citation.dataset.evidenceOccurrence || 1)
+  if (quote) locateTermInPdf(page, quote, occurrence, citation)
+  else {
+    clearLocatedPassage()
+    scrollToPage(viewerScrollContainer, page)
+  }
+}
+
 function initChatListeners() {
   chatMessages?.addEventListener('click', event => {
     const starterBtn = event.target.closest('[data-chat-prompt], [data-chat-prompt-key]')
@@ -17637,20 +17633,7 @@ function initChatListeners() {
       return
     }
     const citation = event.target.closest('[data-page-citation]')
-    if (!citation) return
-    const page = Number(citation.dataset.pageCitation)
-    if (Number.isInteger(page) && page >= 1 && page <= state.totalPages) {
-      window.__easypaperDocument?.rememberReference()
-      const sourceButton = viewerScrollContainer.querySelector('.compact-reading-switch [data-side=source]')
-      if (sourceButton?.offsetWidth) sourceButton.click()
-      const quote = citation.dataset.evidenceQuote
-      const occurrence = Number(citation.dataset.evidenceOccurrence || 1)
-      if (quote) locateTermInPdf(page, quote, occurrence, citation)
-      else {
-        clearLocatedPassage()
-        scrollToPage(viewerScrollContainer, page)
-      }
-    }
+    if (citation) openEvidenceInViewer(citation)
   })
 
   // 어시스턴트 패널의 실측 폭을 --chat-sidebar-offset으로 반영해, 우측 하단
@@ -17862,10 +17845,23 @@ function initChatListeners() {
 // AI Chat Sidebar 리스너 초기화 실행
 initChatListeners()
 
+// Inline "Ask AI" entry points quote into the shell AI panel when this reader runs in a tab.
+const shellAiPanel = () => window.parent?.__easypaperAiPanel || null
+const aiPanelTarget = () => ({ kind: 'document', id: state.sessionId, label: state.title || state.filename })
+
 function askAIAssistant(text, { sourcePage = null, charStart = null, charEnd = null } = {}) {
   if (!state.sessionId) {
     showToast(documentUiCopy('논문을 먼저 업로드하거나 선택해주세요.', state.currentDocumentMode), 'error');
     return;
+  }
+  if (shellAiPanel()) {
+    shellAiPanel().open({ target: aiPanelTarget(), quote: {
+      text,
+      sourcePage: Number.isInteger(sourcePage) && sourcePage > 0 ? sourcePage : null,
+      charStart: Number.isInteger(charStart) ? charStart : null,
+      charEnd: Number.isInteger(charEnd) ? charEnd : null,
+    } })
+    return
   }
 
   // 인용구 보관 및 영역 업데이트
@@ -17909,6 +17905,10 @@ function askAIAssistantImage(base64Img, pageNum) {
   if (!state.sessionId) {
     showToast(documentUiCopy('논문을 먼저 업로드하거나 선택해주세요.', state.currentDocumentMode), 'error');
     return;
+  }
+  if (shellAiPanel()) {
+    shellAiPanel().open({ target: aiPanelTarget(), quote: { image: base64Img, page: pageNum } })
+    return
   }
 
   state.quotedImage = base64Img;
@@ -20861,6 +20861,13 @@ function installReaderWorkspaceRuntime() {
     },
     navigateAnnotation: navigateToViewerAnnotation,
     annotateHoveredSentence,
+    aiContext: () => ({
+      docId: state.sessionId, title: state.title || state.filename, currentPage: state.currentPage, totalPages: state.totalPages,
+      contentKind: state.currentContentKind, documentMode: state.currentDocumentMode,
+      suggestedQuestions: !state.disableSuggestedQuestions,
+    }),
+    openEvidence: openEvidenceInViewer,
+    createMemoFromAnswer: (context, answer) => createMemoFromQuotedAnswer(context, answer),
     navigateHash: async hash => {
       const target = viewerAnnotationTargetFromParams(new URLSearchParams(hash.split('?')[1]))
       if (target) await navigateToViewerAnnotation(target)

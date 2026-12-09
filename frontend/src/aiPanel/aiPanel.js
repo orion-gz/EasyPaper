@@ -3,14 +3,24 @@
 // through an adapter (see documentAdapter.js).
 import { loadFeatureNamespaces, t } from '../i18n.js'
 import { icon } from '../icons.js'
-import { deleteConversationAPI, listConversationsAPI } from '../api.js'
+import { deleteConversationAPI, getConversationMessagesAPI, listConversationsAPI } from '../api.js'
+import { applyKatexToElement } from '../textFormat.js'
+import { mountChatQuestionNav } from '../chatQuestionNav.js'
 import { createPanelState } from './panelState.js'
+import {
+  attachEvidenceToBubble, buildQuotedImagePayload, buildQuotedTextPayload, extractSelectionText, formatChatHtml,
+  formatUserChatHtml, parseQuotedTextChatPayload, renderVerificationBadge,
+} from './chatFormat.js'
 import '../styles/ai-panel.css'
 
 const WIDTH_KEY = 'easypaper_ai_panel_width'
 const MIN_WIDTH = 320
 const MAX_WIDTH = 640
 const DEFAULT_WIDTH = 400
+
+const SUGGESTED_KEY = 'easypaper_ai_panel_suggested_'
+const VERIFY_PATTERN = /근거\s*검증|verify\s+(?:the\s+)?evidence/i
+const SPINNER = '<svg class="typing-spinner" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>'
 
 const clampWidth = value => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Number(value) || DEFAULT_WIDTH))
 const readWidth = () => {
@@ -64,17 +74,23 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         <textarea id="ai-panel-input" class="chat-input-textarea" rows="1"></textarea>
         <div class="chat-input-footer">
           <div class="chat-input-actions">
+            <button type="button" id="ai-panel-expand" class="chat-input-expand-btn" aria-controls="ai-panel-input" aria-expanded="false">${icon('expand', 15)}</button>
             <button type="button" id="ai-panel-send" class="chat-send-btn" data-state="idle">${icon('arrowRight', 15)}</button>
           </div>
         </div>
       </div>
-    </div>`
+    </div>
+    <button type="button" class="ai-panel-ask-selection ai-action-btn is-sm" hidden>${icon('sparkles', 13)}<span></span></button>`
   document.body.append(root)
   const $ = selector => root.querySelector(selector)
   const listEl = $('#ai-panel-list')
   const listToggle = $('#ai-panel-list-toggle')
   const input = $('#ai-panel-input')
   const sendButton = $('#ai-panel-send')
+  const expandButton = $('#ai-panel-expand')
+  const askSelection = $('.ai-panel-ask-selection')
+  const messagesEl = $('#ai-panel-messages')
+  mountChatQuestionNav(messagesEl)
 
   function applyLabels() {
     toggleButton.setAttribute('aria-label', t('chat:panel.toggle'))
@@ -88,8 +104,10 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     $('[data-list-scope="all"]').textContent = t('chat:panel.listAll')
     $('.ai-panel-no-target').textContent = t('chat:panel.noTarget')
     input.placeholder = t('chat:placeholder')
-    sendButton.setAttribute('aria-label', t('chat:composer.send'))
+    askSelection.querySelector('span').textContent = t('chat:panel.askSelection')
+    labelExpand()
     renderHeader()
+    if (!root.hidden) renderThread()
   }
 
   // ── Layout ──
@@ -132,7 +150,9 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   function renderHeader() {
     const { target, conversationId } = state.get()
     $('.ai-panel-target').textContent = target?.label || t('chat:panel.allConversations')
-    $('.ai-panel-conv-title').textContent = conversationId ? (currentRow()?.title || '') : t('chat:panel.newConversation')
+    $('.ai-panel-conv-title').textContent = conversationId
+      ? (currentRow()?.title || records.get(conversationId)?.title || '')
+      : t('chat:panel.newConversation')
     $('.ai-panel-no-target').hidden = Boolean(target)
     root.classList.toggle('has-target', Boolean(target))
   }
@@ -213,14 +233,447 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   function forgetConversation(id) {
     const showing = state.get().conversationId === id
     state.forget(id)
+    records.delete(id)
+    writeSuggested(id, null)
+    if (!listEl.hidden) void refreshList()
     if (showing) void showCurrent()
   }
 
-  // ── Thread (filled in by the send flow) ──
+  // ── Thread ──
+  // Messages are cached per conversation id, or per draft view until the server names it.
+  const records = new Map()
+  function recordOf(view) {
+    const key = view.conversationId || view
+    if (!records.has(key)) {
+      records.set(key, { messages: [], loaded: !view.conversationId, loading: null, pending: null, error: null, suggested: null, title: '' })
+    }
+    return records.get(key)
+  }
+  const isShown = record => Boolean(state.current().target) && recordOf(state.current()) === record
+  const rerender = record => { if (isShown(record)) renderThread() }
+  const readSuggested = id => { try { return JSON.parse(localStorage.getItem(SUGGESTED_KEY + id) || 'null') } catch { return null } }
+  function writeSuggested(id, questions) {
+    try {
+      if (questions?.length) localStorage.setItem(SUGGESTED_KEY + id, JSON.stringify(questions))
+      else localStorage.removeItem(SUGGESTED_KEY + id)
+    } catch { /* suggestions are a convenience */ }
+  }
+
+  async function loadRecord(id, record) {
+    try {
+      const { conversation, messages = [] } = await getConversationMessagesAPI(id)
+      record.messages = messages.map(({ role, content, evidence, verification, stale }) => ({ role, content, evidence, verification, stale }))
+      record.suggested = messages.at(-1)?.role === 'assistant' ? readSuggested(id) : null
+      record.title = conversation?.title || ''
+      record.loaded = true
+    } catch (error) {
+      if (error.code === 'conversation_not_found') forgetConversation(id)
+      else toast(error.message, 'error')
+    }
+    record.loading = null
+    if (isShown(record)) { renderHeader(); renderThread() }
+  }
+
   async function showCurrent() {
     renderHeader()
     if (!state.get().target && !root.hidden) setListOpen(true)
+    const view = state.current()
+    if (view.target) {
+      const record = recordOf(view)
+      if (!record.loaded && !record.loading) record.loading = loadRecord(view.conversationId, record)
+    }
+    renderThread()
   }
+
+  const element = (tag, className, text) => {
+    const node = document.createElement(tag)
+    if (className) node.className = className
+    if (text != null) node.textContent = text
+    return node
+  }
+  function actionButton(name, label, onClick) {
+    const button = element('button', 'msg-action-btn')
+    button.type = 'button'
+    button.title = label
+    button.innerHTML = icon(name, 12)
+    button.append(label)
+    button.addEventListener('click', onClick)
+    return button
+  }
+
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard) await navigator.clipboard.writeText(text)
+      else {
+        // Plain-HTTP installs have no async clipboard.
+        const area = element('textarea')
+        area.value = text
+        area.style.position = 'fixed'
+        document.body.append(area)
+        area.select()
+        const copied = document.execCommand('copy')
+        area.remove()
+        if (!copied) throw new Error('copy')
+      }
+      toast(t('chat:panel.copied'), 'success')
+    } catch {
+      toast(t('chat:panel.copyFailed'), 'error')
+    }
+  }
+
+  function messageElement(target, record, message, index) {
+    const adapter = adapterFor(target)
+    const node = element('div', `chat-message ${message.role}`)
+    const bubble = element('div', 'message-bubble')
+    const actions = element('div', 'message-actions')
+    node.append(bubble)
+    actions.append(actionButton('clipboard', t('chat:panel.copy'), () => copyText(message.content)))
+    if (message.role === 'user') {
+      bubble.innerHTML = formatUserChatHtml(message.content, { imageSrc: adapter.imageSrc?.(target) })
+      node.append(actions)
+      return node
+    }
+    const stale = message.stale ? `<span class="chat-stale-revision-badge">${t('chat:staleRevision')}</span>` : ''
+    bubble.innerHTML = stale + formatChatHtml(message.content, { totalPages: adapter.totalPages?.(target) || 0, verification: message.verification || null })
+    attachEvidenceToBubble(bubble, message.evidence || [])
+    applyKatexToElement(bubble)
+    renderVerificationBadge(node, message.verification || null)
+    if (!message.content) return node
+    const memoContext = parseQuotedTextChatPayload(record.messages[index - 1]?.content)
+    if (memoContext?.pageNum && adapter.onMemo) {
+      const memo = actionButton('edit3', t('chat:memo.createAction'), async () => {
+        if (!await adapter.onMemo(target, memoContext, message.content)) return
+        memo.disabled = true
+        memo.replaceChildren(t('chat:memo.createdAction'))
+      })
+      memo.classList.add('create-answer-memo-btn')
+      actions.append(memo)
+    }
+    actions.append(
+      actionButton('refreshCw', t('chat:panel.regenerate'), () => regenerate(record, index)),
+      actionButton('checkCircle', t('chat:evidence.verifyAction'), () => {
+        if (record.pending) return
+        input.value = `${t('chat:evidence.verifyPrompt')}\n\n[${t('chat:evidence.verifyTarget')}]:\n${message.content}`
+        void send({ verifyEvidence: true })
+      }),
+    )
+    node.append(actions)
+    if (index === record.messages.length - 1 && record.suggested?.length && !record.pending) {
+      const wrap = element('div', 'suggested-questions')
+      for (const question of record.suggested) {
+        const chip = element('button', 'suggested-question-chip')
+        chip.type = 'button'
+        chip.innerHTML = formatChatHtml(question).replace(/^<p>([\s\S]*)<\/p>\s*$/, '$1')
+        applyKatexToElement(chip)
+        chip.addEventListener('click', () => { if (!record.pending) { input.value = question; void send() } })
+        wrap.append(chip)
+      }
+      node.append(wrap)
+    }
+    return node
+  }
+
+  function pendingElement(pending) {
+    const node = element('div', 'chat-message assistant')
+    node.dataset.pending = ''
+    const bubble = element('div', 'message-bubble')
+    node.append(bubble)
+    if (pending.text.trim()) {
+      bubble.innerHTML = formatChatHtml(pending.text, { totalPages: pending.totalPages })
+      return node
+    }
+    node.classList.add('temp-typing')
+    bubble.innerHTML = `<div class="typing-container" role="status" aria-live="polite">${SPINNER}<span class="typing-text"></span></div>`
+    bubble.querySelector('.typing-text').textContent = pending.queued ? t('chat:panel.waiting') : t('common:legacy.ui.1046')
+    return node
+  }
+
+  function updatePending(record) {
+    if (!isShown(record) || !record.pending) return
+    const next = pendingElement(record.pending)
+    const current = messagesEl.querySelector('[data-pending]')
+    if (current) current.replaceWith(next)
+    else messagesEl.append(next)
+    messagesEl.scrollTop = messagesEl.scrollHeight
+  }
+
+  function errorElement(record) {
+    const node = element('div', 'chat-message assistant')
+    const bubble = element('div', 'message-bubble')
+    const text = element('span', 'chat-error-text')
+    text.innerHTML = icon('alertTriangle', 13)
+    text.append(`${t('chat:panel.error')} ${record.error.message}`)
+    bubble.append(text)
+    if (record.error.retry) {
+      const retry = element('button', 'chat-retry-message-btn', t('chat:retrySameQuestion'))
+      retry.type = 'button'
+      retry.addEventListener('click', () => retryLast(record))
+      bubble.append(retry)
+    }
+    node.append(bubble)
+    return node
+  }
+
+  function starterElement(target) {
+    const { quote } = state.get()
+    const prompt = quote ? (quote.image ? t('chat:readerPrompt.image') : t('chat:readerPrompt.quote')) : adapterFor(target).starterPrompt?.(target)
+    if (!prompt) return null
+    const wrap = element('div', 'chat-empty-starter')
+    wrap.dataset.chatStarter = ''
+    const chip = element('button', 'chat-starter-chip', prompt)
+    chip.type = 'button'
+    chip.addEventListener('click', () => { input.value = prompt; void send() })
+    wrap.append(chip)
+    return wrap
+  }
+
+  function renderChips() {
+    const { target, quote } = state.get()
+    const nodes = []
+    if (quote) {
+      const chip = element('div', 'ai-panel-chip ai-panel-quote')
+      if (quote.image) {
+        const image = element('img')
+        image.src = quote.image
+        image.alt = ''
+        chip.append(image)
+      } else chip.append(element('span', 'ai-panel-chip-text', quote.text))
+      const remove = element('button', 'ai-panel-chip-remove')
+      remove.type = 'button'
+      remove.setAttribute('aria-label', t('chat:composer.removeQuote'))
+      remove.innerHTML = icon('x', 12)
+      remove.addEventListener('click', () => { state.clearQuote(); renderThread() })
+      chip.append(remove)
+      nodes.push(chip)
+    } else if (target) {
+      const scope = adapterFor(target)?.scopeLabel?.(target)
+      if (scope) nodes.push(element('span', 'ai-panel-chip ai-panel-scope', scope))
+    }
+    $('#ai-panel-chips').replaceChildren(...nodes)
+  }
+
+  function updateSendButton() {
+    const view = state.current()
+    const busy = Boolean(view.target && recordOf(view).pending)
+    sendButton.dataset.state = busy ? 'streaming' : 'idle'
+    sendButton.innerHTML = busy ? icon('square', 13) : icon('arrowRight', 15)
+    sendButton.setAttribute('aria-label', busy ? t('chat:composer.stop') : t('chat:composer.send'))
+    sendButton.title = sendButton.getAttribute('aria-label')
+  }
+
+  function renderThread() {
+    const view = state.current()
+    const nodes = []
+    if (view.target) {
+      const record = recordOf(view)
+      record.messages.forEach((message, index) => nodes.push(messageElement(view.target, record, message, index)))
+      if (record.pending) nodes.push(pendingElement(record.pending))
+      if (record.error) nodes.push(errorElement(record))
+      if (!nodes.length && record.loaded) nodes.push(starterElement(view.target))
+    }
+    messagesEl.replaceChildren(...nodes.filter(Boolean))
+    messagesEl.scrollTop = messagesEl.scrollHeight
+    askSelection.hidden = true
+    renderChips()
+    updateSendButton()
+  }
+
+  // ── Send flow ──
+  // The stream belongs to the view it started in: a tab switch mid-answer keeps
+  // filling that view's record, and the answer shows again when the view returns.
+  function stream(view, record, { context, image = null, question = '' }) {
+    const target = view.target
+    const adapter = adapterFor(target)
+    const token = state.beginStream()
+    record.error = null
+    record.suggested = null
+    if (token.conversationId) writeSuggested(token.conversationId, null)
+    const pending = { text: '', queued: false, evidence: [], verification: null, totalPages: adapter.totalPages?.(target) || 0, token, stop: null }
+    record.pending = pending
+    renderThread()
+    const finish = () => { state.endStream(token); if (record.pending === pending) record.pending = null }
+    pending.stop = adapter.stream({
+      target,
+      conversationId: token.conversationId,
+      newConversation: !token.conversationId,
+      messages: record.messages.map(({ role, content }) => ({ role, content })),
+      context,
+      image,
+      onToken(delta) {
+        pending.text += delta
+        pending.queued = false
+        updatePending(record)
+      },
+      onDone(done) {
+        finish()
+        record.messages.push({ role: 'assistant', content: pending.text, evidence: pending.evidence, verification: pending.verification })
+        const questions = context.suggestedQuestions === false ? [] : (done?.suggested_questions || [])
+        record.suggested = questions.length ? questions : null
+        if (token.conversationId) writeSuggested(token.conversationId, record.suggested)
+        rerender(record)
+      },
+      onError(error) {
+        finish()
+        if (error.code === 'conversation_not_found' && token.conversationId) {
+          const showing = isShown(record)
+          record.messages.pop()
+          forgetConversation(token.conversationId)
+          if (!showing) return
+          recordOf(state.current()).error = { message: error.message }
+          if (!input.value.trim()) input.value = question
+          autosize()
+          renderThread()
+          return
+        }
+        if (pending.text) record.messages.push({ role: 'assistant', content: pending.text })
+        record.error = { message: error.message, retry: !pending.text }
+        rerender(record)
+      },
+      onEvent(name, payload) {
+        if (name === 'conversation' && payload?.id) {
+          state.created(payload, token)
+          if (records.get(token) === record) { records.delete(token); records.set(payload.id, record) }
+          record.title = payload.title || ''
+          if (isShown(record)) renderHeader()
+          if (!listEl.hidden) void refreshList()
+        } else if (name === 'queued') {
+          pending.queued = true
+          updatePending(record)
+        } else if (name === 'evidence') pending.evidence = payload?.items || []
+        else if (name === 'verification') pending.verification = payload
+        else if (name === 'chapter_summary' && payload?.status === 'queued') toast(t('chat:chapterSummaryPreparing'), 'info')
+      },
+    })
+  }
+
+  async function send({ verifyEvidence = false } = {}) {
+    const view = state.current()
+    const text = input.value.trim()
+    if (!view.target || !text) return
+    const record = recordOf(view)
+    if (record.pending) return
+    if (record.loading) await record.loading
+    if (state.current() !== view || record.pending) return
+    const target = view.target
+    const adapter = adapterFor(target)
+    const { quote } = state.get()
+    const context = { ...adapter.getContext(target), verifyEvidence: verifyEvidence || VERIFY_PATTERN.test(text) }
+    let content = text
+    let image = null
+    if (quote?.image) {
+      const quoteId = `qimg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+      adapter.saveQuoteImage?.(target, quoteId, quote.image)
+      content = buildQuotedImagePayload({ page: quote.page, quoteId, question: text })
+      image = quote.image.replace(/^data:image\/\w+;base64,/, '')
+      if (Number.isInteger(quote.page) && quote.page > 0) context.page = quote.page
+    } else if (quote?.text) {
+      const { sourcePage, charStart, charEnd } = quote
+      content = buildQuotedTextPayload({ quote: quote.text, question: text, pageNum: sourcePage, charStart, charEnd })
+      if (Number.isInteger(sourcePage) && sourcePage > 0) {
+        context.selectedText = quote.text
+        context.page = sourcePage
+      }
+    }
+    state.clearQuote()
+    input.value = ''
+    autosize()
+    record.messages.push({ role: 'user', content })
+    stream(view, record, { context, image, question: text })
+  }
+
+  function regenerate(record, index) {
+    const view = state.current()
+    if (record.pending || !isShown(record)) return
+    const userIndex = record.messages.slice(0, index).findLastIndex(message => message.role === 'user')
+    if (userIndex < 0) return
+    record.messages.length = userIndex + 1
+    stream(view, record, { context: { ...adapterFor(view.target).getContext(view.target) } })
+  }
+
+  function retryLast(record) {
+    const view = state.current()
+    if (record.pending || !isShown(record) || record.messages.at(-1)?.role !== 'user') return
+    stream(view, record, { context: { ...adapterFor(view.target).getContext(view.target) } })
+  }
+
+  function stop() {
+    const view = state.current()
+    const record = view.target ? recordOf(view) : null
+    const pending = record?.pending
+    if (!pending) return
+    pending.stop?.()
+    state.endStream(pending.token)
+    record.pending = null
+    if (pending.text) record.messages.push({ role: 'assistant', content: pending.text })
+    else record.messages.pop()
+    toast(t('chat:panel.stopped'), 'info')
+    renderThread()
+  }
+
+  // ── Composer ──
+  function autosize() {
+    input.style.height = 'auto'
+    if (input.value) input.style.height = `${input.scrollHeight}px`
+  }
+  function labelExpand() {
+    const expanded = expandButton.getAttribute('aria-expanded') === 'true'
+    const label = expanded ? t('common:chatInput.collapse') : t('common:chatInput.expand')
+    expandButton.setAttribute('aria-label', label)
+    expandButton.title = label
+  }
+  expandButton.addEventListener('click', () => {
+    const expanded = input.closest('.chat-input-box').classList.toggle('expanded')
+    expandButton.setAttribute('aria-expanded', String(expanded))
+    expandButton.innerHTML = icon(expanded ? 'shrink' : 'expand', 15)
+    labelExpand()
+    if (!expanded) autosize()
+    input.focus()
+  })
+  input.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+    event.preventDefault()
+    void send()
+  })
+  input.addEventListener('input', autosize)
+  input.addEventListener('focus', renderChips)
+  sendButton.addEventListener('click', () => {
+    const view = state.current()
+    if (view.target && recordOf(view).pending) stop()
+    else void send()
+  })
+
+  // Citations open the passage in the target's own tab.
+  messagesEl.addEventListener('click', event => {
+    const citation = event.target.closest('[data-page-citation]')
+    const { target } = state.get()
+    if (citation && target) adapterFor(target).onCitation?.(target, citation)
+  })
+
+  // Selecting text inside an answer offers to quote it into the next question.
+  let selectedAnswerText = ''
+  messagesEl.addEventListener('mouseup', () => setTimeout(() => {
+    const selection = window.getSelection()
+    const text = extractSelectionText(selection).trim()
+    const anchor = selection?.anchorNode
+    const bubble = (anchor?.nodeType === 1 ? anchor : anchor?.parentElement)?.closest('.chat-message.assistant .message-bubble')
+    if (!text || !bubble || !messagesEl.contains(bubble) || !selection.rangeCount) { askSelection.hidden = true; return }
+    const box = selection.getRangeAt(0).getBoundingClientRect()
+    const rootBox = root.getBoundingClientRect()
+    selectedAnswerText = text
+    askSelection.hidden = false
+    askSelection.style.top = `${Math.max(4, box.top - rootBox.top - askSelection.offsetHeight - 6)}px`
+    askSelection.style.left = `${Math.min(Math.max(8, box.left - rootBox.left), rootBox.width - askSelection.offsetWidth - 8)}px`
+  }, 0))
+  messagesEl.addEventListener('scroll', () => { askSelection.hidden = true })
+  askSelection.addEventListener('mousedown', event => event.preventDefault())
+  askSelection.addEventListener('click', () => {
+    const { target } = state.get()
+    if (!target || !selectedAnswerText) return
+    state.quote(target, { text: selectedAnswerText })
+    window.getSelection()?.removeAllRanges()
+    renderThread()
+    input.focus({ preventScroll: true })
+  })
 
   // ── Open / close / focus ──
   function setOpen(open) {
@@ -263,15 +716,17 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         else if (keyOf(opts.target) !== keyOf(state.get().target)) state.focus(opts.target)
       }
       setOpen(true)
-      if (opts.question) input.value = opts.question
+      if (opts.question) { input.value = opts.question; autosize() }
       input.focus({ preventScroll: true })
     },
     close() { setOpen(false) },
     toggle() { setOpen(root.hidden) },
     focusTab(tab) {
       const target = targetOfTab(tab)
-      if (keyOf(target) !== focusedKey) return focusTarget(target)
       const shown = state.get().target
+      // A tab focus that lands on what open() already shows keeps its quote and conversation.
+      if (keyOf(target) !== focusedKey && keyOf(target) !== keyOf(shown)) return focusTarget(target)
+      focusedKey = keyOf(target)
       if (target && keyOf(shown) === focusedKey && shown.label !== target.label) {
         shown.label = target.label
         renderHeader()

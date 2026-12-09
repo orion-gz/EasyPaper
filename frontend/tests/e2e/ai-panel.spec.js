@@ -135,3 +135,192 @@ test('page tabs show all conversations and the no-target hint', async ({ page })
   await page.locator('#ai-panel-list .ai-panel-list-row', { hasText: 'Question about B' }).locator('.ai-panel-list-open').click()
   await expect(page.locator('.ai-panel-target')).toHaveText('Document B')
 })
+
+const sse = frames => frames.map(([name, payload]) => `event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`).join('')
+const answerFrames = (text, extra = []) => [
+  ['context', { mode: 'viewer', page_num: 1 }],
+  ['answer', { delta: text }],
+  ...extra,
+  ['done', { suggested_questions: [] }],
+]
+const assistant = page => page.locator('#ai-panel-messages .chat-message.assistant:not(.temp-typing)')
+
+async function ask(page, text) {
+  await page.locator('#ai-panel-input').fill(text)
+  await page.locator('#ai-panel-input').press('Enter')
+}
+
+test('first question creates a conversation, second reuses it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const state = await setupPanel(page)
+  const bodies = []
+  await page.route('**/api/chat/stream', route => {
+    const body = route.request().postDataJSON()
+    bodies.push(body)
+    if (body.new_conversation) {
+      const created = { id: 'c1', kind: 'document', target: 'doc-A', target_label: 'Document A', title: 'Q1', legacy: 0, created_at: '2026-12-09T00:00:00Z' }
+      state.conversations.push(created)
+      return route.fulfill({ contentType: 'text/event-stream', body: sse([['conversation', created], ...answerFrames('A1')]) })
+    }
+    return route.fulfill({ contentType: 'text/event-stream', body: sse(answerFrames('A2')) })
+  })
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await ask(page, 'Q1')
+  await expect(assistant(page)).toHaveText(/A1/)
+  await expect(page.locator('.ai-panel-conv-title')).toHaveText('Q1')
+  await ask(page, 'Q2')
+  await expect(assistant(page).last()).toHaveText(/A2/)
+  expect(bodies[0]).toMatchObject({ session_id: 'doc-A', new_conversation: true, current_page: 1, screen_context: { mode: 'viewer', page_num: 1 } })
+  expect(bodies[0].conversation_id).toBeUndefined()
+  expect(bodies[1]).toMatchObject({ session_id: 'doc-A', conversation_id: 'c1' })
+  expect(bodies[1].new_conversation).toBeUndefined()
+  expect(bodies[1].messages.map(m => m.content)).toEqual(['Q1', 'A1', 'Q2'])
+})
+
+test('conversation history loads with evidence, stale marks and the memo action', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const saved = {
+    ...convA, messages: [
+      { id: 1, role: 'user', content: '[인용된 본문 내용 (Page 1, chars 0-12)]:\n"Attention is"\n\n[질문]:\nWhy?' },
+      { id: 2, role: 'assistant', content: 'Because [p.1].', stale: true, evidence: [{ evidence_id: 'ev_1', page_num: 1, quote: 'Attention is', occurrence: 1 }], verification: { status: 'verified_structure', risks: [] } },
+    ],
+  }
+  await setupPanel(page, { conversations: [saved] })
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await page.locator('#ai-panel-list-toggle').click()
+  await page.locator('#ai-panel-list .ai-panel-list-open').first().click()
+  await expect(page.locator('#ai-panel-messages .message-quote')).toContainText('Attention is')
+  await expect(page.locator('#ai-panel-messages .chat-stale-revision-badge')).toBeVisible()
+  await expect(page.locator('#ai-panel-messages .chat-verification-badge')).toBeVisible()
+  await page.locator('#ai-panel-messages .create-answer-memo-btn').click()
+  await expect(reader(page, 'doc-A').locator('.floating-memo')).toHaveCount(1)
+  await expect(reader(page, 'doc-A').locator('.floating-memo')).toContainText('Why?')
+})
+
+test('citation click scrolls the document iframe', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  await page.route('**/api/chat/stream', route => route.fulfill({
+    contentType: 'text/event-stream',
+    body: sse(answerFrames('See [p.1].', [['evidence', { items: [{ evidence_id: 'ev_1', page_num: 1, quote: 'Sample PDF A', occurrence: 1 }] }], ['verification', { status: 'verified_structure', risks: [] }]])),
+  }))
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await ask(page, 'Where?')
+  await page.locator('#ai-panel-messages .chat-page-citation').click()
+  await expect(reader(page, 'doc-A').locator('.sentence-located-box').first()).toBeAttached()
+})
+
+test('PDF selection Ask AI quotes into the panel even when it shows another document', async ({ page }) => {
+  test.slow()
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await setupPanel(page)
+  const bodies = []
+  await page.route('**/api/chat/stream', route => {
+    bodies.push(route.request().postDataJSON())
+    return route.fulfill({ contentType: 'text/event-stream', body: sse(answerFrames('Quoted answer')) })
+  })
+  await openDoc(page, 'doc-A')
+  await openDoc(page, 'doc-B')
+  await page.locator('.workspace-tab[data-tab-id="document:doc-A"] [role="tab"]').click()
+  await dragTabToSplitSide(page, 'document:doc-B', 'right')
+  await reader(page, 'doc-B').locator('#document-find').click()
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('.ai-panel-target')).toHaveText('Document B')
+
+  const frame = await (await page.locator('iframe[data-document-id="doc-A"]').elementHandle()).contentFrame()
+  await frame.locator('.textLayer[data-segmented="true"]').first().waitFor()
+  const rect = await frame.evaluate(() => {
+    const span = [...document.querySelectorAll('.textLayer span')].find(node => node.textContent.includes('Sample'))
+    const text = span.firstChild
+    const range = document.createRange()
+    range.setStart(text, text.textContent.indexOf('Sample'))
+    range.setEnd(text, text.textContent.indexOf('Sample') + 'Sample'.length)
+    const selection = window.getSelection()
+    selection.removeAllRanges()
+    selection.addRange(range)
+    const box = range.getBoundingClientRect()
+    return { x: box.left + 3, y: box.top + 3 }
+  })
+  const frameBox = await page.locator('iframe[data-document-id="doc-A"]').boundingBox()
+  const width = await frame.evaluate(() => window.innerWidth)
+  const scale = frameBox.width / width
+  await page.mouse.move(frameBox.x + rect.x * scale, frameBox.y + rect.y * scale)
+  await page.mouse.up()
+  await reader(page, 'doc-A').locator('.selection-menu .ask-ai-btn').click()
+
+  await expect(page.locator('.ai-panel-target')).toHaveText('Document A')
+  await expect(page.locator('#ai-panel-chips .ai-panel-quote')).toContainText('Sample')
+  await ask(page, 'Explain')
+  await expect(assistant(page)).toHaveText(/Quoted answer/)
+  expect(bodies[0].session_id).toBe('doc-A')
+  expect(bodies[0].selected_text).toBe('Sample')
+  expect(bodies[0].messages.at(-1).content).toMatch(/^\[인용된 본문 내용 \(Page 1, chars \d+-\d+\)\]:\n"Sample"\n\n\[질문\]:\nExplain$/)
+})
+
+test('answer streams into its own conversation after tab switch', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  let pending = null
+  await page.route('**/api/chat/stream', route => { pending = route })
+  await openDoc(page, 'doc-A')
+  await openDoc(page, 'doc-B')
+  await page.locator('.workspace-tab[data-tab-id="document:doc-A"] [role="tab"]').click()
+  await page.locator('#ai-panel-toggle').click()
+  await ask(page, 'Slow question')
+  await expect.poll(() => Boolean(pending)).toBe(true)
+  await page.locator('.workspace-tab[data-tab-id="document:doc-B"] [role="tab"]').click()
+  await expect(page.locator('.ai-panel-target')).toHaveText('Document B')
+  await pending.fulfill({ contentType: 'text/event-stream', body: sse([
+    ['conversation', { id: 'slow', kind: 'document', target: 'doc-A', title: 'Slow question' }],
+    ...answerFrames('Late answer for A'),
+  ]) })
+  await page.waitForTimeout(300)
+  await expect(page.locator('#ai-panel-messages')).not.toContainText('Late answer for A')
+  await expect(page.locator('#ai-panel-messages .chat-message')).toHaveCount(0)
+  await page.locator('.workspace-tab[data-tab-id="document:doc-A"] [role="tab"]').click()
+  await expect(assistant(page)).toHaveText(/Late answer for A/)
+})
+
+test('sending into a conversation whose paper was deleted shows the error and keeps the text', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page, { conversations: [{ ...convA, messages: [] }] })
+  await page.route('**/api/chat/stream', route => route.fulfill({ status: 404, json: { detail: { code: 'conversation_not_found' } } }))
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await page.locator('#ai-panel-list-toggle').click()
+  await page.locator('#ai-panel-list .ai-panel-list-open').first().click()
+  await ask(page, 'Still there?')
+  await expect(page.locator('#ai-panel-messages .chat-error-text')).toBeVisible()
+  await expect(page.locator('#ai-panel-input')).toHaveValue('Still there?')
+  await expect(page.locator('.ai-panel-conv-title')).toHaveText('새 대화')
+})
+
+test('queued event shows the waiting label until the answer starts', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  let pending = null
+  await page.route('**/api/chat/stream', route => { pending = route })
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await page.evaluate(() => {
+    const original = window.fetch
+    window.fetch = async (url, init) => {
+      if (!String(url).includes('/api/chat/stream')) return original(url, init)
+      const encoder = new TextEncoder()
+      let push
+      const body = new ReadableStream({ start(controller) { push = controller } })
+      window.__pushChat = text => push.enqueue(encoder.encode(text))
+      window.__endChat = () => push.close()
+      return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+    }
+  })
+  await ask(page, 'Busy?')
+  await page.evaluate(() => window.__pushChat('event: context\ndata: {"mode":"viewer"}\n\nevent: queued\ndata: {"reason":"provider_busy"}\n\n'))
+  await expect(page.locator('#ai-panel-messages .temp-typing')).toContainText('대기')
+  await page.evaluate(() => { window.__pushChat('event: answer\ndata: {"delta":"Done now"}\n\nevent: done\ndata: {}\n\n'); window.__endChat() })
+  await expect(assistant(page)).toHaveText(/Done now/)
+  expect(pending).toBeNull()
+})

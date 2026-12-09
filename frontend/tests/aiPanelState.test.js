@@ -128,3 +128,13 @@ test('focus(null) shows no target', () => {
   assert.equal(s.get().target, null)
   assert.equal(s.get().conversationId, null)
 })
+
+test('test_quote_on_shown_target_keeps_the_shown_conversation', () => {
+  const s = createPanelState({ storage: memory() })
+  s.focus(A)
+  s.pick(conv(A, 'a1'))
+  s.startNew()
+  s.quote(A, { text: 'q' })
+  assert.equal(s.get().conversationId, null)
+  assert.deepEqual(s.get().quote, { text: 'q' })
+})

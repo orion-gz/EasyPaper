@@ -63,5 +63,13 @@
   "panel.delete": "삭제",
   "panel.deleteTitle": "대화 삭제",
   "panel.deleteConfirm": "\"{{title}}\" 대화를 삭제할까요? 메시지는 복구할 수 없습니다.",
-  "panel.cancel": "취소"
+  "panel.cancel": "취소",
+  "panel.waiting": "다른 답변이 끝나길 대기 중…",
+  "panel.stopped": "답변 생성이 중단되었습니다.",
+  "panel.copy": "복사",
+  "panel.copied": "텍스트가 복사되었습니다.",
+  "panel.copyFailed": "복사 실패",
+  "panel.regenerate": "다시 생성",
+  "panel.error": "답변 중 오류가 발생했습니다:",
+  "panel.askSelection": "AI에게 질문"
 }

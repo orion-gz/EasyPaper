@@ -76,7 +76,7 @@ export function createPanelState({ storage } = {}) {
       return null
     },
     quote(target, value) {
-      this.focus(target)
+      if (!sameTarget(view.target, target)) this.focus(target)
       quote = value
     },
     clearQuote() {
@@ -84,6 +84,10 @@ export function createPanelState({ storage } = {}) {
     },
     get() {
       return { target: view.target, conversationId: view.conversationId, pinned, quote }
+    },
+    /** The shown view itself; streams and thread caches key drafts by this object. */
+    current() {
+      return view
     },
   }
 }

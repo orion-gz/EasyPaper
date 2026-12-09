@@ -263,3 +263,26 @@ export function buildQuotedTextPayload({ quote, question, pageNum, charStart, ch
 export function buildQuotedImagePayload({ page, quoteId, question }) {
   return `[인용된 이미지 (Page ${page})|${quoteId}]\n\n질문:\n${question}`
 }
+
+// PDF 원문/번역문/AI 답변에서 마우스로 드래그 선택한 텍스트를 추출한다.
+// selection.toString()을 그대로 쓰면, 선택 영역에 KaTeX 수식이 포함될 때
+// 문제가 있다 - KaTeX는 렌더링용 시각 트리(.katex-html)와 스크린리더용
+// MathML 트리(.katex-mathml)를 함께 렌더링하는데(output: 'htmlAndMathml'),
+// .katex-mathml은 화면에는 안 보이도록 클립 처리만 되어 있을 뿐 실제로는
+// 선택 영역에 그대로 포함된다. 그 결과 selection.toString()이 두 트리의
+// 텍스트를 이어 붙여 "3\n×\n3\n×\n33×3×3"처럼 수식이 중복되고, 게다가
+// KaTeX 시각 트리 자체가 여러 개의 인접한 inline-block 상자로 이루어져
+// 있어서 토큰 사이에 줄바꿈까지 끼어든다. 선택 영역을 복제한 뒤
+// .katex-mathml만 제거하고 textContent로 읽으면 두 문제 모두 없어진다
+// (실측 확인됨). pdf.js 텍스트 레이어는 단어 사이에 실제 공백 문자를
+// 넣어두므로 일반 텍스트 선택에는 영향이 없다.
+export function extractSelectionText(selection) {
+  if (!selection || selection.rangeCount === 0) return ''
+  const parts = []
+  for (let i = 0; i < selection.rangeCount; i++) {
+    const frag = selection.getRangeAt(i).cloneContents()
+    frag.querySelectorAll('.katex-mathml').forEach(el => el.remove())
+    parts.push(frag.textContent)
+  }
+  return parts.join('')
+}
