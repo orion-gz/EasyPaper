@@ -3,7 +3,7 @@ import { renderOutlineTree } from './outlineTree.js'
 import { createAnnotationAnchor, resolveAnnotationAnchor } from './annotationAnchor.js'
 import { enhanceLibraryRow } from './libraryRowMenu.js'
 import { decorateCodeBlocks, installCodeCopy, chatMessageText } from './chatCodeBlocks.js'
-import { attachEvidenceToBubble, buildQuotedImagePayload, buildQuotedTextPayload, formatChatHtml as formatChatMarkup, formatUserChatHtml as formatUserChatMarkup, extractSelectionText, parseQuotedTextChatPayload, renderVerificationBadge, sanitizeMarkedHtml } from './aiPanel/chatFormat.js'
+import { formatChatHtml as formatChatMarkup, extractSelectionText, sanitizeMarkedHtml } from './aiPanel/chatFormat.js'
 import { installFieldFeedback } from './fieldFeedback.js'
 import { setStatusState } from './statusState.js'
 import { initializeLabModels } from './labModels.js'
@@ -41,7 +41,6 @@ import { suspendPDFRendering, resumePDFRendering, renderPDFThumbnail, getPDFPage
 import { translationFeedback } from './translationFeedback.js'
 import './style.css'
 import './styles/status-states.css'
-import { mountChatQuestionNav } from './chatQuestionNav.js'
 import { applyDesktopUpdate } from './desktopUpdate.js'
 import { renderReleaseNotes, installReleaseNotesLinks } from './releaseNotes.js'
 import './styles/release-notes.css'
@@ -62,7 +61,7 @@ import { parseStructuredVocabulary, renderStructuredVocabulary } from "./vocabul
 import { defaultDocumentType, loadDocumentTypeOptions, saveDocumentTypeOptions, CURRENT_ONBOARDING_VERSION, ONBOARDING_VERSION_KEY } from "./documentModes.js"
 import DOMPurify from 'dompurify'
 import { mountArticleViewer } from './articleViewer.js'
-import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, streamChatAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, getChatHistoryAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, streamCompareChatAPI, streamGraphChatAPI, getCompareChatHistoryAPI, getFullChangelogAPI, getChatSessionsAPI, getCompareChatSessionsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
+import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, streamCompareChatAPI, streamGraphChatAPI, getCompareChatHistoryAPI, getFullChangelogAPI, getChatSessionsAPI, getCompareChatSessionsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
 import { sourceMappingRects, refreshTextLayerGeometry, loadPDF, renderScrollView, scrollToPage, reRenderAll, clearPdfTextRecoveryCache, getScale, getTotalPages, getPDFOutline, getPDFPageDimensions, renderFigureCrop } from './pdfViewer.js'
 import { getPageCacheStats, clearAllPageCaches } from './pdfPageCache.js'
 import { invalidateLibraryGetCache, fetchLibrary, fetchLibraryDoc, fetchLibraryFolders, createLibraryFolder, updateLibraryFolder, deleteLibraryFolder, moveLibraryDocuments, deleteLibraryDoc, fetchLibraryTranslation, fetchLibraryDocImages, resolveFigureReference, updateLibraryDocMetadata, updateLibraryDocTitle, updateLibraryTranslation, fetchLibraryTrash, restoreLibraryDoc, emptyLibraryTrash, deleteLibraryDocPermanently, searchLibrary, exportAnnotatedPdf, fetchLibraryReferences, resolveLibraryReference, fetchPrimer, regeneratePrimer, fetchLibraryBibliography, fetchLibraryGraph, fetchGraphNodeQuestions, searchGraphNodes, upsertLibraryGraphLink, deleteLibraryGraphLink, respondLibraryGraphSuggestion, resyncLibraryGraph, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibraryHeatmapMatrix, fetchLibraryGaps, sendReadingHeartbeat, fetchPaperTagOntology, updatePaperTags, reclassifyPaperTags } from './library.js'
@@ -189,17 +188,11 @@ const state = {
   translationTaskId: null,     // 현재 영속 번역 작업 ID
   translationTaskStatus: null, // queued/running/partial_failed/...
   username: 'admin',           // 현재 로그인한 사용자명 저장
-  chatHistory: [],             // AI 채팅 히스토리
-  chatActiveStream: null,      // 현재 활성화된 채팅 스트림 abort 함수
-  chatCurrentText: '',         // 현재 스트리밍 답변 텍스트 임시 저장
   availableOllamaModels: [],   // Ollama에서 설치된 모델 목록
-  quotedText: null,            // AI 질문 시 인용구 보관용
   documentImages: [],          // 문서 내 이미지 좌표 목록
   referenceMap: {},            // 참고문헌 번호 -> 원문 텍스트 맵
   citationStyle: null,         // 'number' | 'author-year' | 'mixed' | null(미감지) - detectCitationStyle 결과
   referencesHeaderPageNum: null, // References/참고문헌 섹션이 시작되는 페이지 번호(감지 전엔 null)
-  quotedImage: null,           // AI 질문 시 인용 이미지 보관용 (Base64)
-  quotedImagePage: null,       // AI 질문 시 인용 이미지의 페이지 번호
   activeHighlightColor: '#eab308', // 기본 하이라이트 노란색
   activeUnderlineColor: '#ef4444',  // 기본 밑줄 빨간색
   isCropMode: false,           // 영역 캡처 모드 여부
@@ -987,17 +980,8 @@ const compareChatInput     = $('compare-chat-input')
 const compareChatSendBtn   = $('compare-chat-send-btn')
 
 // ── 단일 논문 대화 드로어 (AI Chats 목록에서 뷰어 없이 여는 우측 슬라이드 패널) ──
-const chatDrawerOverlayEl  = $('chat-drawer-overlay')
-const chatDrawerEl         = $('chat-drawer')
-const chatDrawerCloseBtn   = $('chat-drawer-close-btn')
-const chatDrawerTitle      = $('chat-drawer-title')
-const chatDrawerViewerBtn  = $('chat-drawer-viewer-btn')
-const chatDrawerMessages   = $('chat-drawer-messages')
-const chatDrawerInput      = $('chat-drawer-input')
-const chatDrawerSendBtn    = $('chat-drawer-send-btn')
 
 enableAutoAnimate(compareChatMessages)
-enableAutoAnimate(chatDrawerMessages)
 bindSlidingIndicator(document.querySelector('.settings-nav.modal-tabs'), { itemSelector: '.tab-btn', variant: 'pill' })
 
 const docPreviewOverlay  = $('doc-preview-overlay')
@@ -1057,8 +1041,6 @@ const chatToggleBtn      = $('chat-toggle-btn')
 const chatSidebar        = $('chat-sidebar')
 const chatResizer        = $('chat-resizer')
 const chatCloseBtn       = $('chat-close-btn')
-const chatMessages       = $('chat-messages')
-mountChatQuestionNav(chatMessages)
 const floatingScrollNav  = $('floating-scroll-nav')
 const outlineToggleBtn   = $('outline-toggle-btn')
 const outlineSidebar     = $('outline-sidebar')
@@ -1097,9 +1079,6 @@ const primerGraphSection   = $('primer-graph-section')
 const primerGraph          = $('primer-graph')
 const primerSkipBtn        = $('primer-skip-btn')
 const primerContinueBtn    = $('primer-continue-btn')
-const chatInput          = $('chat-input')
-const chatInputExpandBtn = $('chat-input-expand-btn')
-const chatSendBtn        = $('chat-send-btn')
 
 
 // ── 설정 기본값 및 옵션 헬퍼 ──────────────────────────
@@ -1332,7 +1311,6 @@ function showLogin() {
   viewerScreen.classList.remove('active')
   libraryScreen.classList.remove('active')
   if (compareScreen) compareScreen.classList.remove('active')
-  closeChatDrawer()
   loginScreen.classList.add('active')
   // 글로벌 테마 토글 표시, 로그아웃 및 설정 버튼 숨김
   const globalToggle = $('global-theme-toggle')
@@ -1345,7 +1323,6 @@ function showViewer() {
   loginScreen.classList.remove('active')
   libraryScreen.classList.remove('active')
   if (compareScreen) compareScreen.classList.remove('active')
-  closeChatDrawer()
   chatSidebar?.classList.add('hidden')
   chatResizer?.classList.add('hidden')
   chatToggleBtn?.classList.remove('active')
@@ -1360,7 +1337,6 @@ function showCompareScreen() {
   loginScreen.classList.remove('active')
   libraryScreen.classList.remove('active')
   viewerScreen.classList.remove('active')
-  closeChatDrawer()
   if (compareScreen) compareScreen.classList.add('active')
   // 탭 워크스페이스 활성 시에는 사이드바/미니멀 셸이 테마·설정·로그아웃 버튼을 제공하므로
   // 플로팅 글로벌 버튼 묶음을 숨기고, 단독(비-워크스페이스) 비교 화면에서만 표시한다.
@@ -1385,13 +1361,10 @@ function resetState() {
   globalAnalyticsTracker.stopSession()
   // 폴링 중단
   if (state.pollingTimer) { clearInterval(state.pollingTimer); state.pollingTimer = null }
-  if (state.chatActiveStream) { state.chatActiveStream(); state.chatActiveStream = null }
-
   easyEnglishController?.reset()
   Object.assign(state, {
     sessionId: null, filename: null, title: null, totalPages: 0, currentPage: 1,
     zoom: 1.5, translationCache: {}, translationWarnings: {}, translationSentences: {}, translatingPages: new Set(), translatedPages: new Set(), pollingTimer: null,
-    chatHistory: [], chatActiveStream: null, quotedText: null, quotedImage: null, quotedImagePage: null,
     activeHighlightColor: '#eab308', activeUnderlineColor: '#ef4444', isCropMode: false, documentImages: [], referenceMap: {},
     citationStyle: null, referencesHeaderPageNum: null
   })
@@ -1404,7 +1377,6 @@ function resetState() {
   if (chatResizer) chatResizer.classList.add('hidden')
   if (chatToggleBtn) chatToggleBtn.classList.remove('active')
   hideOutlineSidebar()
-  resetChatUI()
 }
 
 // ── 드래그 앤 드롭 ────────────────────────────────
@@ -2517,7 +2489,6 @@ function renderTransContent(pageNum, text, cached = false) {
 function updatePageDisplay(pageNum) {
   if (pageNum === state.currentPage) return
   state.currentPage = pageNum
-  updateReaderChatContext()
   if (imageWindow) loadDocumentImages(state.currentDocId, pageNum)
   easyEnglishController?.schedule()
   pageInput.value = pageNum
@@ -3614,7 +3585,6 @@ async function checkAuthentication() {
         uploadFile: () => fileInput.click(),
         importUrl: () => $('document-source-web').click(),
         theme: scheme => { if (!scheme || document.body.classList.contains('light-theme') !== (scheme === 'light')) toggleTheme() },
-        hideChatDrawer: () => { chatDrawerEl?.classList.remove('open'); chatDrawerOverlayEl?.classList.remove('open'); chatDrawerEl?.setAttribute('aria-hidden', 'true') },
         flushPage: async () => {
           if (state.currentWorkspacePage === 'graph') stopLibraryGraphPolling()
           if (state.currentWorkspacePage === 'library') {
@@ -3655,10 +3625,8 @@ async function checkAuthentication() {
         },
         focusChanged: tab => aiPanel?.focusTab(tab),
         panelShortcut: event => aiPanel?.handleShortcut(event) || false,
-        openChat: async (id, isCurrent) => {
-          if (!id) return
-          const doc = await fetchLibraryDoc(id)
-          if (isCurrent()) await openChatDrawer(doc)
+        openChat: async id => {
+          if (id) await openDocumentChat(await fetchLibraryDoc(id))
         },
         openCompare: async (hash, isCurrent) => {
           const ids = new URLSearchParams(hash.split('?')[1]).get('ids')?.split(',') || []
@@ -3683,8 +3651,8 @@ async function checkAuthentication() {
         }
         document.querySelector('.workspace-topnav-actions').append(actions)
       }
-      const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
-      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: { document: documentAdapter }, toast: showToast, confirm: message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') }) })
+      const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, loadDocument: fetchLibraryDoc, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
+      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: { document: documentAdapter }, composerTools: aiPanelProvider, toast: showToast, confirm: message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') }) })
       await tabWorkspace.start(state.username, workspaceModeController.getMode())
     } else if (location.hash && location.hash.startsWith('#viewer?id=')) {
       // 뷰어로 바로 진입하는 경로라 라이브러리 화면이 렌더링되지 않으므로,
@@ -4480,7 +4448,8 @@ const viewerTransPicker = new ProviderModelPicker($('viewer-trans-provider'), {
   onChange: (provider, model) => changeProviderAndModel('trans', provider, model)
 })
 
-const chatSidebarPicker = new ProviderModelPicker($('chat-sidebar-provider'), {
+const aiPanelProvider = Object.assign(document.createElement('div'), { id: 'ai-panel-provider' })
+const chatSidebarPicker = new ProviderModelPicker(aiPanelProvider, {
   compact: true,
   onChange: (provider, model) => changeProviderAndModel('chat', provider, model)
 })
@@ -5764,7 +5733,6 @@ settingDisableSuggestedQuestions.addEventListener('change', () => {
   setModeSetting('disableSuggestedQuestions', settingsTranslationModeContext, disabled)
   if (state.sessionId && normalizeSettingsMode(state.currentDocumentMode) === settingsTranslationModeContext) {
     state.disableSuggestedQuestions = disabled
-    if (disabled) clearSuggestedQuestions()
   }
 })
 
@@ -7044,10 +7012,6 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     saved.search = librarySearchInput?.value || ''
   }
   if (workspaceModeController.getMode() === "general" && (pageId === "graph" || pageId === "whiteboard" || pageId === "paper2code")) pageId = "dashboard"
-  // 채팅 드로어가 열린 채로 다른 워크스페이스 페이지로 이동하면(사이드바 클릭 등)
-  // 드로어를 닫아준다. '#chat?id=' 라우팅 분기가 이 함수 호출 직후 다시
-  // openChatDrawer()를 부르는 경우엔 그냥 무해한 no-op이다.
-  if (!tabWorkspace && (pageId !== 'chats' || state.currentWorkspacePage !== 'chats')) closeChatDrawer()
   if (updateCurrent) state.currentWorkspacePage = pageId
 
   if (updateCurrent && sidebarNav) {
@@ -7158,8 +7122,7 @@ const SIDEBAR_COLLAPSED_KEY = 'easypaper_sidebar_collapsed'
 function setSidebarCollapsed(collapsed) {
   if (!appSidebar) return
   appSidebar.classList.toggle('collapsed', collapsed)
-  // chat-drawer는 DOM상 사이드바 밖(body 레벨)에 있어 폭을 알 수 없으므로
-  // body에도 미러링해 드로어의 좌측 오프셋(style.css)이 따라오게 한다.
+  // body에도 미러링해 body 레벨 요소의 좌측 오프셋이 따라오게 한다.
   document.body.classList.toggle('sidebar-collapsed', collapsed)
   localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? 'true' : 'false')
 }
@@ -7799,387 +7762,6 @@ if (compareBackBtn) {
   compareBackBtn.addEventListener('click', () => {
     if (compareChatState.activeStream) { compareChatState.activeStream(); compareChatState.activeStream = null }
     showLibraryScreen()
-  })
-}
-
-// ── 단일 논문 대화 화면 (뷰어 없이 채팅 메시지 + 입력창만) ──────────────
-// AI Chats 페이지의 "대화 열기"는 기존에 뷰어를 열고 채팅 사이드바를 함께
-// 펼치는 방식(#viewer?id=...&chat=1)이었는데, PDF 없이 대화만 보고 싶다는
-// 요청에 따라 이 화면으로 대신 연다. 백엔드는 그대로 재사용한다 - streamChatAPI/
-// getChatHistoryAPI는 이미 뷰어를 실제로 "연" 적이 없어도 동작한다
-// (require_session_owner → ensure_session이 세션이 메모리에 없으면 DB 문서로부터
-// 알아서 복구한다, backend/routers/upload.py). 채팅 렌더링/전송 로직은 바로 위
-// compareChatState/openCompareScreen 패턴을 논문 1편짜리로 그대로 옮긴 것이다.
-//
-// 화면 자체는 처음에 뷰어 없는 전체화면(#chat-screen)으로 만들었었는데,
-// 목록에서 다른 페이지로 완전히 이동해버려 사이드바/탑바가 사라지는 게
-// 어색하다는 피드백을 받아 Library 상세 패널(openLibraryDetailPanel)과 동일한
-// "우측 슬라이드 드로어" 패턴으로 바꿨다 - AI Chats 페이지는 그 자리에 계속
-// 떠 있고, 드로어만 그 위에 열고 닫는다.
-let chatDrawerState = { docId: null, doc: null, history: [], activeStream: null, currentText: '' }
-
-function renderChatDrawerMessage(role, content, isHtml = false, showActions = true) {
-  if (chatDrawerMessages?.querySelector('[data-drawer-starter]')) {
-    withoutAutoAnimate(chatDrawerMessages, () => chatDrawerMessages.querySelector('[data-drawer-starter]')?.remove())
-  }
-  const msgEl = document.createElement('div')
-  msgEl.className = `chat-message ${role}`
-
-  const bubbleEl = document.createElement('div')
-  bubbleEl.className = 'message-bubble'
-  if (isHtml) bubbleEl.innerHTML = content
-  else bubbleEl.textContent = content
-  msgEl.appendChild(bubbleEl)
-
-  if (content && showActions) appendChatDrawerActionButtons(msgEl, role, content)
-
-  chatDrawerMessages.appendChild(msgEl)
-  chatDrawerMessages.scrollTop = chatDrawerMessages.scrollHeight
-  return msgEl
-}
-
-function appendChatDrawerActionButtons(msgEl, role, content) {
-  if (!content || content.includes('chat-error-text')) return
-  const actionsEl = document.createElement('div')
-  actionsEl.className = 'message-actions'
-  actionsEl.style.display = 'flex'
-  actionsEl.style.gap = '8px'
-  actionsEl.style.marginTop = '4px'
-  actionsEl.style.alignSelf = role === 'user' ? 'flex-end' : 'flex-start'
-
-  const copyBtn = document.createElement('button')
-  copyBtn.className = 'msg-action-btn'
-  copyBtn.innerHTML = `${icon('clipboard', 12, 'style="vertical-align:-2px;margin-right:3px"')}복사`
-  copyBtn.style.background = 'none'
-  copyBtn.style.border = 'none'
-  copyBtn.style.color = 'var(--text-muted)'
-  copyBtn.style.fontSize = '11px'
-  copyBtn.style.cursor = 'pointer'
-  copyBtn.title = '텍스트 복사'
-  copyBtn.addEventListener('click', () => {
-    const text = chatMessageText(msgEl.querySelector('.message-bubble'))
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).then(() => {
-        showToast('텍스트가 복사되었습니다.', 'success')
-      }).catch(() => showToast('복사 실패', 'error'))
-    }
-  })
-  actionsEl.appendChild(copyBtn)
-
-  if (role === 'assistant') {
-    const verifyBtn = document.createElement('button')
-    verifyBtn.type = 'button'
-    verifyBtn.className = 'msg-action-btn'
-    verifyBtn.innerHTML = icon('checkCircle', 12, 'style="vertical-align:-2px;margin-right:3px"') + escapeHtml(t('chat:evidence.verifyAction'))
-    verifyBtn.style.background = 'none'
-    verifyBtn.style.border = 'none'
-    verifyBtn.style.color = 'var(--text-muted)'
-    verifyBtn.style.fontSize = '11px'
-    verifyBtn.style.cursor = 'pointer'
-    verifyBtn.title = t('chat:evidence.verifyAction')
-    verifyBtn.addEventListener('click', () => {
-      if (chatDrawerState.activeStream) return
-      // 검증 명령만 새 질문으로 보내면 모델은 직전 답변이 아니라 명령 자체에
-      // 대한 새 답변을 만든다. 클릭한 답변을 요청에 명시해 검증 대상을 고정한다.
-      chatDrawerInput.value = buildEvidenceVerificationPrompt(content)
-      sendChatDrawerMessage({ verifyEvidence: true })
-    })
-    actionsEl.appendChild(verifyBtn)
-  }
-  msgEl.appendChild(actionsEl)
-}
-
-function appendChatDrawerTypingIndicator() {
-  const msgEl = document.createElement('div')
-  msgEl.className = 'chat-message assistant temp-typing'
-  msgEl.appendChild(createChatTypingBubble())
-  if (chatDrawerMessages?.querySelector('[data-drawer-starter]')) {
-    withoutAutoAnimate(chatDrawerMessages, () => chatDrawerMessages.querySelector('[data-drawer-starter]')?.remove())
-  }
-  chatDrawerMessages.appendChild(msgEl)
-  chatDrawerMessages.scrollTop = chatDrawerMessages.scrollHeight
-  return msgEl
-}
-
-function removeChatDrawerTypingIndicator() {
-  withoutAutoAnimate(chatDrawerMessages, () => {
-    chatDrawerMessages?.querySelectorAll('.temp-typing').forEach(el => el.remove())
-  })
-}
-
-function updateChatDrawerSendBtnIcon(isGenerating) {
-  setPromptSubmitBtnState(chatDrawerSendBtn, isGenerating)
-}
-
-function renderChatDrawerGreeting(doc) {
-  if (!chatDrawerMessages) return
-  const title = (doc.metadata && doc.metadata.title) ? doc.metadata.title : doc.filename
-  const isResearch = doc.document_mode !== 'general'
-  const examples = isResearch
-    ? [t('chat:suggestions.research.summary'), t('chat:suggestions.research.method'), t('chat:suggestions.research.results')]
-    : [t('chat:suggestions.general.summary'), t('chat:suggestions.general.procedure'), t('chat:suggestions.general.cautions')]
-  chatDrawerMessages.innerHTML = `
-    <div class="chat-empty-starter" data-drawer-starter>
-      <strong class="chat-empty-doc-title">${escapeHtml(title)}</strong>
-      <p class="chat-empty-lead">${escapeHtml(isResearch ? t('chat:welcome.research') : t('chat:welcome.general'))}</p>
-      <span class="chat-empty-label">${escapeHtml(t('chat:suggestions.label'))}</span>
-      <div class="chat-starter-chips">
-        ${examples.map(item => `<button type="button" class="chat-starter-chip" data-drawer-prompt="${escapeHtml(item)}">${escapeHtml(item)}</button>`).join('')}
-      </div>
-    </div>
-  `
-}
-
-// location.hash 대입은 popstate/hashchange를 둘 다 발생시킬 수 있어(openCompareScreen과
-// 동일한 이유), 같은 문서에 대한 재진입 호출을 걸러낸다.
-let chatDrawerOpeningDocId = null
-
-// 드로어를 여는 유일한 경로는 handleRouting()의 '#chat?id=' 분기다(AI Chats
-// 목록의 "대화" 버튼은 location.hash를 그 형태로 바꿀 뿐이라 hash 갱신은
-// 호출부에서 이미 끝난 상태) - 그래서 여기서는 URL을 직접 건드리지 않는다.
-async function openChatDrawer(doc) {
-  if (chatDrawerOpeningDocId === doc.id) return
-  if (chatDrawerState.docId === doc.id) {
-    chatDrawerOverlayEl.classList.add('open')
-    chatDrawerEl.classList.add('open')
-    chatDrawerEl.setAttribute('aria-hidden', 'false')
-    return
-  }
-  chatDrawerOpeningDocId = doc.id
-
-  if (chatDrawerState.activeStream) { chatDrawerState.activeStream(); chatDrawerState.activeStream = null }
-  chatDrawerState = { docId: doc.id, doc, history: [], activeStream: null, currentText: '' }
-
-  const title = (doc.metadata && doc.metadata.title) ? doc.metadata.title : doc.filename
-  if (chatDrawerTitle) chatDrawerTitle.textContent = title
-
-  if (chatDrawerMessages) chatDrawerMessages.innerHTML = ''
-  chatDrawerOverlayEl.classList.add('open')
-  chatDrawerEl.classList.add('open')
-  chatDrawerEl.setAttribute('aria-hidden', 'false')
-
-  try {
-    const res = await getChatHistoryAPI(doc.id)
-    const savedHistory = res.history || []
-    if (savedHistory.length === 0) {
-      renderChatDrawerGreeting(doc)
-    } else {
-      savedHistory.forEach(msg => {
-        const isAssistant = msg.role === 'assistant'
-        let renderedContent = isAssistant ? formatChatHtml(msg.content, Number(doc.total_pages) || 0, msg.verification) : formatUserChatHtml(msg.content, doc.id)
-        if (isAssistant && msg.stale) {
-          renderedContent = `<span class="chat-stale-revision-badge">${t("chat:staleRevision")}</span>${renderedContent}`
-        }
-        const messageElement = renderChatDrawerMessage(msg.role, renderedContent, true)
-        if (isAssistant && msg.evidence?.length) {
-          attachEvidenceToBubble(messageElement.querySelector('.message-bubble'), msg.evidence)
-        }
-        if (isAssistant && msg.verification) renderVerificationBadge(messageElement, msg.verification)
-        chatDrawerState.history.push({ role: msg.role, content: msg.content })
-      })
-    }
-  } catch (err) {
-    console.warn('논문 채팅 기록 로드 실패:', err)
-    renderChatDrawerGreeting(doc)
-  } finally {
-    if (chatDrawerOpeningDocId === doc.id) chatDrawerOpeningDocId = null
-  }
-}
-
-// UI만 닫는다(URL 정리는 호출부 책임) - showWorkspacePage()에서 다른 페이지로
-// 넘어갈 때도 방어적으로 호출하므로, 여기서 훅 자체를 hash에 대입하면
-// hashchange가 다시 발생해 라우팅이 두 번 도는 문제가 생긴다.
-function closeChatDrawer() {
-  if (!chatDrawerState.docId) return
-  if (chatDrawerState.activeStream) { chatDrawerState.activeStream(); chatDrawerState.activeStream = null }
-  chatDrawerState = { docId: null, doc: null, history: [], activeStream: null, currentText: '' }
-  chatDrawerOverlayEl.classList.remove('open')
-  chatDrawerEl.classList.remove('open')
-  chatDrawerEl.setAttribute('aria-hidden', 'true')
-}
-
-// 닫기 버튼/오버레이 클릭/Esc처럼 "사용자가 직접 닫은" 경우에만 URL도
-// 같이 정리한다(뒤로가기로 닫힌 경우는 popstate가 이미 hash를 바꿔놨음).
-function requestCloseChatDrawer() {
-  closeChatDrawer()
-  if (tabWorkspace) {
-    if (state.currentWorkspacePage === 'chats' || location.hash.startsWith('#chat?id=')) {
-      tabWorkspace.openPage('chats')
-    }
-    return
-  }
-  if (location.hash.startsWith('#chat?id=')) {
-    history.pushState(null, '', '#chats')
-  }
-}
-
-async function sendChatDrawerMessage({ verifyEvidence = false } = {}) {
-  if (!chatDrawerState.docId) return
-  if (chatDrawerState.activeStream) return
-
-  const text = chatDrawerInput.value.trim()
-  if (!text) return
-
-  chatDrawerInput.value = ''
-  chatDrawerInput.style.height = 'auto'
-
-  renderChatDrawerMessage('user', text)
-  chatDrawerState.history.push({ role: 'user', content: text })
-
-  appendChatDrawerTypingIndicator()
-  chatDrawerInput.disabled = true
-  updateChatDrawerSendBtnIcon(true)
-
-  let accumulatedText = ''
-  let replyBubble = null
-  let firstToken = true
-  let responseEvidence = []
-  let responseVerification = null
-  chatDrawerState.currentText = ''
-
-  chatDrawerState.activeStream = streamChatAPI(
-    chatDrawerState.docId,
-    chatDrawerState.history,
-    // onToken
-    (token) => {
-      if (firstToken) {
-        if (!token.trim()) return
-        removeChatDrawerTypingIndicator()
-        replyBubble = renderChatDrawerMessage('assistant', '', true).querySelector('.message-bubble')
-        firstToken = false
-      }
-      accumulatedText += token
-      chatDrawerState.currentText = accumulatedText
-      replyBubble.innerHTML = formatChatHtml(accumulatedText, Number(chatDrawerState.doc?.total_pages) || 0)
-      chatDrawerMessages.scrollTop = chatDrawerMessages.scrollHeight
-    },
-    // onDone
-    () => {
-      chatDrawerState.activeStream = null
-      chatDrawerState.history.push({ role: 'assistant', content: accumulatedText })
-      if (replyBubble) {
-        replyBubble.innerHTML = formatChatHtml(accumulatedText, Number(chatDrawerState.doc?.total_pages) || 0, responseVerification)
-        attachEvidenceToBubble(replyBubble, responseEvidence)
-        if (replyBubble.parentElement) {
-          renderVerificationBadge(replyBubble.parentElement, responseVerification)
-          appendChatDrawerActionButtons(replyBubble.parentElement, 'assistant', accumulatedText)
-        }
-      }
-      chatDrawerInput.disabled = false
-      updateChatDrawerSendBtnIcon(false)
-      chatDrawerInput.focus()
-    },
-    // onError
-    (err) => {
-      removeChatDrawerTypingIndicator()
-      chatDrawerState.activeStream = null
-      const retryButton = `<button type="button" class="chat-retry-message-btn" data-chat-drawer-retry="${encodeURIComponent(text)}">${t('chat:retrySameQuestion')}</button>`
-      if (firstToken) {
-        renderChatDrawerMessage('assistant', `<span class="chat-error-text">${icon('alertTriangle', 13, 'style="vertical-align:-2px;margin-right:3px"')}답변 중 오류가 발생했습니다: ${escapeHtml(err.message)}</span>${retryButton}`, true)
-      } else if (replyBubble) {
-        replyBubble.innerHTML += `<br><br><span style="color: var(--error);">[오류: ${escapeHtml(err.message)}]</span>${retryButton}`
-      }
-      chatDrawerInput.disabled = false
-      updateChatDrawerSendBtnIcon(false)
-      chatDrawerInput.focus()
-    },
-    null,
-    {
-      screenContext: { mode: 'standalone', include_visual: false },
-      verifyEvidence: verifyEvidence || /근거\s*검증|verify\s+(?:the\s+)?evidence/i.test(text),
-    },
-    (eventName, payload) => {
-      if (eventName === 'evidence') responseEvidence = payload?.items || []
-      if (eventName === 'chapter_summary' && payload?.status === 'queued') showToast(t('chat:chapterSummaryPreparing'), 'info')
-      if (eventName === 'verification') responseVerification = payload
-    }
-  )
-}
-
-if (chatDrawerMessages) {
-  chatDrawerMessages.addEventListener('click', event => {
-    const starterBtn = event.target.closest('[data-drawer-prompt]')
-    if (starterBtn && !chatDrawerState.activeStream) {
-      chatDrawerInput.value = starterBtn.dataset.drawerPrompt || ''
-      sendChatDrawerMessage()
-      return
-    }
-    const retryButton = event.target.closest('[data-chat-drawer-retry]')
-    if (retryButton) {
-      const question = decodeURIComponent(retryButton.dataset.chatDrawerRetry || '')
-      const errorMessage = retryButton.closest('.chat-message')
-      const userMessage = errorMessage?.previousElementSibling
-      const lastHistory = chatDrawerState.history.at(-1)
-      if (lastHistory?.role === 'user' && lastHistory.content === question) {
-        chatDrawerState.history.pop()
-        if (userMessage?.classList.contains('user')) userMessage.remove()
-      }
-      errorMessage?.remove()
-      chatDrawerInput.value = question
-      sendChatDrawerMessage()
-      return
-    }
-    const citation = event.target.closest('[data-page-citation]')
-    if (!citation || !chatDrawerState.docId) return
-    const page = Number(citation.dataset.pageCitation)
-    if (!Number.isInteger(page) || page < 1) return
-    const docId = chatDrawerState.docId
-    const params = new URLSearchParams({ id: docId, page: String(page) })
-    const quote = citation.dataset.evidenceQuote
-    if (quote) params.set('quote', quote)
-    params.set('occurrence', citation.dataset.evidenceOccurrence || '1')
-    closeChatDrawer()
-    location.hash = 'viewer?' + params.toString()
-  })
-}
-
-if (chatDrawerSendBtn) {
-  chatDrawerSendBtn.addEventListener('click', () => {
-    if (chatDrawerState.activeStream) {
-      chatDrawerState.activeStream()
-      chatDrawerState.activeStream = null
-      removeChatDrawerTypingIndicator()
-      if (chatDrawerState.currentText) {
-        chatDrawerState.history.push({ role: 'assistant', content: chatDrawerState.currentText })
-      } else {
-        chatDrawerState.history.pop()
-      }
-      showToast('답변 생성이 중단되었습니다.', 'info')
-      chatDrawerInput.disabled = false
-      updateChatDrawerSendBtnIcon(false)
-      chatDrawerInput.focus()
-    } else {
-      sendChatDrawerMessage()
-    }
-  })
-}
-
-if (chatDrawerInput) {
-  chatDrawerInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
-      e.preventDefault()
-      sendChatDrawerMessage()
-    }
-  })
-  chatDrawerInput.addEventListener('input', () => {
-    chatDrawerInput.style.height = 'auto'
-    chatDrawerInput.style.height = `${chatDrawerInput.scrollHeight}px`
-  })
-}
-
-if (chatDrawerCloseBtn) chatDrawerCloseBtn.addEventListener('click', requestCloseChatDrawer)
-if (chatDrawerOverlayEl) chatDrawerOverlayEl.addEventListener('click', requestCloseChatDrawer)
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && chatDrawerEl.classList.contains('open')) requestCloseChatDrawer()
-})
-
-if (chatDrawerViewerBtn) {
-  chatDrawerViewerBtn.addEventListener('click', () => {
-    if (chatDrawerState.docId) {
-      const docId = chatDrawerState.docId
-      closeChatDrawer()
-      location.hash = `viewer?id=${encodeURIComponent(docId)}`
-    }
   })
 }
 
@@ -9106,14 +8688,18 @@ async function launchCompareByDocIds(docIds) {
   }
 }
 
-async function openGraphPaperChatDrawer(docId) {
+// Library, graph and AI Chats entry points open the paper's latest conversation in the AI panel.
+function openDocumentChat(doc) {
+  return aiPanel?.open({ target: { kind: 'document', id: doc.id, label: doc.metadata?.title || doc.filename }, recent: true })
+}
+
+async function openGraphPaperChat(docId) {
   if (!docId) return
   researchGraphController?.exitFullscreenIfActive()
   try {
-    const doc = await fetchLibraryDoc(docId)
-    await openChatDrawer(doc)
+    await openDocumentChat(await fetchLibraryDoc(docId))
   } catch (err) {
-    console.error('[ResearchGraph] Failed to open AI chat drawer:', err)
+    console.error('[ResearchGraph] Failed to open AI chat:', err)
     showToast('논문을 불러오지 못했습니다.', 'error')
   }
 }
@@ -9488,7 +9074,7 @@ if (libraryHeatmapList) {
     }
     const chatBtn = event.target.closest('[data-hm-open-chat]')
     if (chatBtn) {
-      await openGraphPaperChatDrawer(chatBtn.dataset.hmOpenChat)
+      await openGraphPaperChat(chatBtn.dataset.hmOpenChat)
       return
     }
     const sortColBtn = event.target.closest('[data-sort-concept-id]')
@@ -9556,7 +9142,7 @@ researchGraphController = createResearchGraphController({
   openFromLibrary,
   openLibraryDetailPanel,
   openAnnotationTarget,
-  openGraphPaperChatDrawer,
+  openGraphPaperChat,
   launchCompareByDocIds,
   openWhiteboardForSeed: docId => {
     researchGraphController?.exitFullscreenIfActive()
@@ -9613,7 +9199,6 @@ researchGraphController = createResearchGraphController({
   libraryHeatmapList,
   libraryRecommendationsBtn,
   libraryRecommendationsList,
-  chatDrawerEl,
 })
 
 function stopLibraryGraphPolling() {
@@ -11220,8 +10805,7 @@ async function loadLibraryDetailQuestions(doc) {
       item.addEventListener('click', async () => {
         try {
           closeLibraryDetailPanel()
-          await openFromLibrary(doc)
-          openChatSidebar()
+          await openDocumentChat(doc)
         } catch {
           showToast('대화를 열 수 없습니다.', 'error')
         }
@@ -12348,13 +11932,6 @@ async function openFromLibrary(doc, shouldPushState = true) {
       doc.document_type = confirmed.document_type
       doc.classification_status = 'confirmed'
     }
-    // 이전 문서에서 진행 중이던 채팅 스트림이 있으면 반드시 먼저 취소한다.
-    // 이 함수는 popstate/hashchange 라우팅(handleRouting)에서 resetState()를
-    // 거치지 않고 직접 호출될 수 있어서, 취소하지 않으면 이전 문서의 스트림
-    // 응답이 뒤늦게 도착해 방금 초기화한 새 문서의 state.chatHistory/DOM에
-    // 섞여 들어가는 경쟁 조건이 있었다.
-    if (state.chatActiveStream) { state.chatActiveStream(); state.chatActiveStream = null }
-
     clearFigurePreviews()
     clearPinnedCaptures()
     const previousDocId = state.sessionId
@@ -12463,22 +12040,6 @@ async function openFromLibrary(doc, shouldPushState = true) {
     }
     renderViewerProcessingBadge(doc.processing)
 
-    // 채팅 내역 초기화
-    state.chatHistory = []
-    withoutAutoAnimate(chatMessages, () => {
-      chatMessages.innerHTML = buildChatWelcomeHtml()
-    })
-
-    // 채팅 기록 조회는 PDF 로딩과 서로 무관한 별개의 요청이므로, 기다리지 않고
-    // 병렬로 시작해 전체 대기 시간을 줄인다 (완료되면 아래에서 반영).
-    const openingHistory = state.chatHistory
-    pendingChatHistory = getChatHistoryAPI(doc.id).then(result => {
-      if (isCurrentOpen() && state.chatHistory === openingHistory) return restoreReaderChatHistory(result, doc)
-    }).catch(err => {
-      console.error('채팅 기록 로드 실패:', err)
-      return null
-    })
-
     if (doc.content_kind === "html_article") {
       await hydrateAnnotationsAndMemosFromServer(doc.id)
       if (!isCurrentOpen()) return
@@ -12488,7 +12049,6 @@ async function openFromLibrary(doc, shouldPushState = true) {
       pageInput.max = doc.total_units || doc.total_pages
       pageInput.value = 1
       state.currentPage = 1
-      updateReaderChatContext()
       showViewer()
       hideOutlineSidebar()
       notifyWorkspace('load-progress', { stage: 'rendering', percent: 70 })
@@ -12513,7 +12073,6 @@ async function openFromLibrary(doc, shouldPushState = true) {
       : 1
     pageInput.value = restorePage
     state.currentPage = restorePage
-    updateReaderChatContext()
     if (doc.content_kind !== "html_article") loadDocumentImages(doc.id, restorePage)
 
     showViewer()
@@ -14599,14 +14158,7 @@ function createSelectionMenu() {
   ]) {
     const button = document.createElement('button')
     button.type = 'button'; button.className = 'menu-btn text-action-btn'; button.dataset.i18n = key; button.textContent = label
-    button.addEventListener('click', () => {
-      if (state.chatActiveStream) return
-      const draft = chatInput.value
-      menu.querySelector('.ask-ai-btn').click()
-      if (!state.quotedText) return
-      chatInput.value = draft ? `${draft}\n${prompt()}` : prompt()
-      if (!draft) sendChatMessage()
-    })
+    button.addEventListener('click', () => askAiWithPrompt(() => menu.querySelector('.ask-ai-btn').click(), prompt()))
     menu.prepend(button)
   }
   menu.addEventListener('keydown', event => {
@@ -16993,7 +16545,7 @@ document.addEventListener('click', (e) => {
   hideCitationTooltip()
 })
 
-// ── AI Chat Sidebar ──────────────────────────────
+// ── Document tools card (notes / annotations); questions live in the shell AI panel ──
 function toggleChatSidebar() {
   if (!state.sessionId) {
     showToast(documentUiCopy('논문을 먼저 업로드하거나 선택해주세요.', state.currentDocumentMode), 'error')
@@ -17002,69 +16554,7 @@ function toggleChatSidebar() {
   const isHidden = chatSidebar.classList.toggle('hidden')
   if (chatResizer) chatResizer.classList.toggle('hidden', isHidden)
   chatToggleBtn.classList.toggle('active', !isHidden)
-  if (isHidden) {
-    chatToggleBtn.focus()
-  } else {
-    chatInput.focus()
-    setTimeout(() => {
-      chatMessages.scrollTop = chatMessages.scrollHeight
-    }, 100)
-  }
-}
-
-// 라이브러리의 채팅 세션 조회 목록에서 AI 어시스턴트 대화를 클릭해 들어올 때
-// 처럼, 이미 사이드바가 열려 있는지와 무관하게 "펼쳐진 상태"를 보장해야 하는
-// 경우 사용한다 (toggleChatSidebar는 매번 상태를 반전시켜 이미 열려 있으면
-// 오히려 닫혀버린다).
-function openChatSidebar() {
-  if (!state.sessionId || !chatSidebar) return
-  if (!chatSidebar.classList.contains('hidden')) return
-  chatSidebar.classList.remove('hidden')
-  if (chatResizer) chatResizer.classList.remove('hidden')
-  chatToggleBtn.classList.add('active')
-  chatInput.focus()
-  setTimeout(() => {
-    chatMessages.scrollTop = chatMessages.scrollHeight
-  }, 100)
-}
-
-function readerChatContext() {
-  if (state.quotedText) return { scope: t('chat:readerScope.quote'), prompt: t('chat:readerPrompt.quote') }
-  if (state.quotedImage) return { scope: t('chat:readerScope.image'), prompt: t('chat:readerPrompt.image') }
-  const location = { page: state.currentPage }
-  if (state.currentContentKind === 'html_article') {
-    return { scope: t('chat:readerScope.section', location), prompt: t('chat:readerPrompt.section') }
-  }
-  return { scope: t('chat:readerScope.page', location), prompt: t('chat:readerPrompt.page') }
-}
-
-function buildChatWelcomeHtml() {
-  const { prompt } = readerChatContext()
-  return `<div class="chat-empty-starter" data-chat-starter><button type="button" class="chat-starter-chip" data-chat-prompt="${escapeHtml(prompt)}">${escapeHtml(prompt)}</button></div>`
-}
-
-function updateReaderChatContext() {
-  const scope = $('reader-chat-scope')
-  if (!scope) return
-  const context = readerChatContext()
-  scope.textContent = context.scope
-  const starter = chatMessages?.querySelector('[data-chat-starter]')
-  if (starter) {
-    const button = starter.querySelector('button')
-    const prompt = context.prompt
-    if (button) {
-      button.dataset.chatPrompt = prompt
-      button.textContent = prompt
-    }
-  }
-}
-
-function resetChatUI() {
-  withoutAutoAnimate(chatMessages, () => {
-    chatMessages.innerHTML = buildChatWelcomeHtml()
-  })
-  chatInput.value = ''
-  chatInput.style.height = 'auto'
+  if (isHidden) chatToggleBtn.focus()
 }
 
 function formatChatHtml(text, totalPages = state.totalPages, verification = null) {
@@ -17075,10 +16565,6 @@ function formatChatHtml(text, totalPages = state.totalPages, verification = null
 function chatQuoteImageSource(sessionId) {
   return quoteId => getChatQuoteImage(sessionId, quoteId)
     || (sessionId ? `/api/library/${encodeURIComponent(sessionId)}/chat-image/${encodeURIComponent(quoteId)}` : null)
-}
-
-function formatUserChatHtml(content, sessionId = state.sessionId) {
-  return formatUserChatMarkup(content, { imageSrc: chatQuoteImageSource(sessionId) })
 }
 
 // 인용 이미지를 로컬/서버 어디서도 복원하지 못했을 때(<img onerror>에서 호출)
@@ -17092,514 +16578,7 @@ window.__quoteImgFallback = function(imgEl, pageInfoText) {
   imgEl.replaceWith(span)
 }
 
-function updateChatSendBtnIcon(isGenerating) {
-  setPromptSubmitBtnState(chatSendBtn, isGenerating)
-}
-
-function regenerateResponse(assistantMsgEl) {
-  if (state.chatActiveStream) return;
-
-  let prevEl = assistantMsgEl.previousElementSibling;
-  while (prevEl && !prevEl.classList.contains('user')) {
-    prevEl = prevEl.previousElementSibling;
-  }
-
-  if (!prevEl) {
-    showToast('이전 질문을 찾을 수 없습니다.', 'error');
-    return;
-  }
-
-  let nextEl = assistantMsgEl;
-  while (nextEl) {
-    const toRemove = nextEl;
-    nextEl = nextEl.nextElementSibling;
-    toRemove.remove();
-  }
-
-  const remainingUserCount = chatMessages.querySelectorAll('.chat-message.user').length;
-  const hasLegacyWelcome = Boolean(chatMessages.querySelector('.chat-message.assistant[data-chat-welcome]'));
-  const remainingAssistantCount = chatMessages.querySelectorAll('.chat-message.assistant:not(.temp-typing)').length - (hasLegacyWelcome ? 1 : 0);
-  const expectedHistoryLength = remainingUserCount + Math.max(0, remainingAssistantCount);
-  state.chatHistory = state.chatHistory.slice(0, expectedHistoryLength);
-
-  if (state.chatHistory.length === 0 || state.chatHistory[state.chatHistory.length - 1].role !== 'user') {
-    showToast('대화 기록 동기화 오류', 'error');
-    return;
-  }
-
-  clearSuggestedQuestions();
-  appendTypingIndicator();
-
-  chatInput.disabled = true;
-  updateChatSendBtnIcon(true);
-
-  let accumulatedText = '';
-  let replyBubble = null;
-  let firstToken = true;
-  let responseEvidence = [];
-  let responseVerification = null;
-
-  state.chatActiveStream = streamChatAPI(
-    state.sessionId,
-    state.chatHistory,
-    (token) => {
-      if (firstToken) {
-        if (!token.trim()) return;
-        removeTypingIndicator();
-        replyBubble = appendChatMessage('assistant', '', true).querySelector('.message-bubble');
-        firstToken = false;
-      }
-      accumulatedText += token;
-      state.chatCurrentText = accumulatedText;
-      replyBubble.innerHTML = formatChatHtml(accumulatedText);
-      chatMessages.scrollTop = chatMessages.scrollHeight;
-    },
-    (done) => {
-      state.chatHistory.push({ role: 'assistant', content: accumulatedText });
-      state.chatActiveStream = null;
-
-      if (replyBubble) {
-        replyBubble.innerHTML = formatChatHtml(accumulatedText, undefined, responseVerification);
-        attachEvidenceToBubble(replyBubble, responseEvidence);
-        applyKatexToElement(replyBubble);
-        if (replyBubble.parentElement) {
-          renderVerificationBadge(replyBubble.parentElement, responseVerification);
-          appendActionButtons(replyBubble.parentElement, 'assistant', accumulatedText);
-          renderSuggestedQuestions(replyBubble.parentElement, done?.suggested_questions);
-        }
-      }
-
-      chatInput.disabled = false;
-      updateChatSendBtnIcon(false);
-      chatInput.focus();
-    },
-    (err) => {
-      removeTypingIndicator();
-      state.chatActiveStream = null;
-      if (firstToken) {
-        appendChatMessage('assistant', `<span class="chat-error-text">${icon('alertTriangle', 13, 'style="vertical-align:-2px;margin-right:3px"')}답변 중 오류가 발생했습니다: ${escapeHtml(err.message)}</span>`, true);
-      } else if (replyBubble) {
-        replyBubble.innerHTML += `<br><br><span style="color: var(--error);">[오류: ${err.message}]</span>`;
-      }
-      chatInput.disabled = false;
-      updateChatSendBtnIcon(false);
-      chatInput.focus();
-    },
-    null,
-    {
-      currentPage: state.currentPage,
-      screenContext: {
-        mode: "viewer", page_num: state.currentPage,
-        include_visual: null,
-      },
-    },
-    (eventName, payload) => {
-      if (eventName === "evidence") responseEvidence = payload?.items || [];
-      if (eventName === 'chapter_summary' && payload?.status === 'queued') showToast(t('chat:chapterSummaryPreparing'), 'info')
-      if (eventName === "verification") responseVerification = payload;
-    }
-  );
-}
-
-function appendActionButtons(msgEl, role, content) {
-  if (!content || content.includes('chat-error-text')) return
-
-  const existingActions = msgEl.querySelector('.message-actions')
-  if (existingActions) existingActions.remove()
-
-  const actionsEl = document.createElement('div')
-  actionsEl.className = 'message-actions'
-  actionsEl.style.display = 'flex'
-  actionsEl.style.gap = '8px'
-  actionsEl.style.marginTop = '4px'
-  actionsEl.style.alignSelf = role === 'user' ? 'flex-end' : 'flex-start'
-
-  const copyBtn = document.createElement('button')
-  copyBtn.className = 'msg-action-btn'
-  copyBtn.innerHTML = `${icon('clipboard', 12, 'style="vertical-align:-2px;margin-right:3px"')}복사`
-  copyBtn.style.background = 'none'
-  copyBtn.style.border = 'none'
-  copyBtn.style.color = 'var(--text-muted)'
-  copyBtn.style.fontSize = '11px'
-  copyBtn.style.cursor = 'pointer'
-  copyBtn.title = '텍스트 복사'
-  copyBtn.addEventListener('click', () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(content).then(() => {
-        showToast('텍스트가 복사되었습니다.', 'success')
-      }).catch(err => {
-        showToast('복사 실패', 'error')
-      })
-    } else {
-      // Fallback for non-secure HTTP contexts
-      const textarea = document.createElement('textarea')
-      textarea.value = content
-      textarea.style.position = 'fixed'
-      document.body.appendChild(textarea)
-      textarea.select()
-      try {
-        document.execCommand('copy')
-        showToast('텍스트가 복사되었습니다.', 'success')
-      } catch (err) {
-        showToast('복사 실패', 'error')
-      }
-      document.body.removeChild(textarea)
-    }
-  })
-  actionsEl.appendChild(copyBtn)
-
-  if (role === 'assistant') {
-    const previousUserMessage = msgEl.previousElementSibling?.classList.contains('user')
-      ? msgEl.previousElementSibling
-      : null
-    let quotedMemoContext = null
-    try {
-      quotedMemoContext = previousUserMessage?.dataset.quotedMemoContext
-        ? JSON.parse(previousUserMessage.dataset.quotedMemoContext)
-        : null
-    } catch (e) {
-      quotedMemoContext = null
-    }
-
-    if (quotedMemoContext?.pageNum) {
-      const memoBtn = document.createElement('button')
-      memoBtn.type = 'button'
-      memoBtn.className = 'msg-action-btn create-answer-memo-btn'
-      memoBtn.innerHTML = `${icon('edit3', 12, 'style="vertical-align:-2px;margin-right:3px"')}${escapeHtml(t('chat:memo.createAction'))}`
-      memoBtn.style.background = 'none'
-      memoBtn.style.border = 'none'
-      memoBtn.style.color = 'var(--text-muted)'
-      memoBtn.style.fontSize = '11px'
-      memoBtn.style.cursor = 'pointer'
-      memoBtn.title = t('chat:memo.createAction')
-      memoBtn.addEventListener('click', () => createMemoFromQuotedAnswer(quotedMemoContext, content, memoBtn))
-      actionsEl.appendChild(memoBtn)
-    }
-
-    const regenBtn = document.createElement('button')
-    regenBtn.className = 'msg-action-btn'
-    regenBtn.innerHTML = `${icon('refreshCw', 12, 'style="vertical-align:-2px;margin-right:3px"')}다시 생성`
-    regenBtn.style.background = 'none'
-    regenBtn.style.border = 'none'
-    regenBtn.style.color = 'var(--text-muted)'
-    regenBtn.style.fontSize = '11px'
-    regenBtn.style.cursor = 'pointer'
-    regenBtn.title = '다시 생성'
-    regenBtn.addEventListener('click', () => {
-      regenerateResponse(msgEl)
-    })
-    actionsEl.appendChild(regenBtn)
-
-    const verifyBtn = document.createElement("button")
-    verifyBtn.type = "button"
-    verifyBtn.className = "msg-action-btn"
-    verifyBtn.innerHTML = icon("checkCircle", 12, 'style="vertical-align:-2px;margin-right:3px"') + escapeHtml(t("chat:evidence.verifyAction"))
-    verifyBtn.style.background = "none"
-    verifyBtn.style.border = "none"
-    verifyBtn.style.color = "var(--text-muted)"
-    verifyBtn.style.fontSize = "11px"
-    verifyBtn.style.cursor = "pointer"
-    verifyBtn.title = t("chat:evidence.verifyAction")
-    verifyBtn.addEventListener("click", () => {
-      if (state.chatActiveStream) return
-      chatInput.value = buildEvidenceVerificationPrompt(content)
-      sendChatMessage({ verifyEvidence: true })
-    })
-    actionsEl.appendChild(verifyBtn)
-  }
-
-  msgEl.appendChild(actionsEl)
-}
-
-function buildEvidenceVerificationPrompt(answer) {
-  return `${t('chat:evidence.verifyPrompt')}\n\n[${t('chat:evidence.verifyTarget')}]:\n${answer}`
-}
-
-// ── 추천 질문 로컬 캐시 ─────────────────────────────────
-// 추천 질문은 보조 UI라서 채팅 기록(백엔드 DB)에는 저장되지 않는다 - 그
-// 결과 새로고침 후 히스토리를 다시 불러오면 마지막 답변에 붙어있던 칩이
-// 사라지는 문제가 있었다. 인용 이미지(easypaper_chat_quote_images_*)와
-// 동일한 방식으로 문서별 로컬 스토리지에 마지막 추천 질문 세트만 캐싱해두고,
-// 히스토리 복원 시 마지막 메시지가 여전히 어시스턴트 답변이면 다시 붙인다.
-function saveSuggestedQuestionsCache(sessionId, questions) {
-  if (!sessionId) return
-  try {
-    localStorage.setItem(`easypaper_suggested_questions_${sessionId}`, JSON.stringify(questions))
-  } catch (e) {
-    console.warn('추천 질문 로컬 저장 실패:', e)
-  }
-}
-
-function loadSuggestedQuestionsCache(sessionId) {
-  if (!sessionId) return null
-  try {
-    const raw = localStorage.getItem(`easypaper_suggested_questions_${sessionId}`)
-    return raw ? JSON.parse(raw) : null
-  } catch (e) {
-    return null
-  }
-}
-
-function clearSuggestedQuestionsCache(sessionId) {
-  if (!sessionId) return
-  localStorage.removeItem(`easypaper_suggested_questions_${sessionId}`)
-}
-
-// 대화가 이어지면 예전 답변에 달렸던 추천 질문은 더 이상 "다음에 물어볼 질문"이
-// 아니게 되므로, 새 질문을 보내거나 답변을 다시 받을 때마다 기존 칩을 모두 지운다.
-function clearSuggestedQuestions() {
-  chatMessages.querySelectorAll('.suggested-questions').forEach(el => el.remove())
-  clearSuggestedQuestionsCache(state.sessionId)
-}
-
-// 추천 질문 칩 목록을 메시지 엘리먼트 아래에 그려 넣는다. API 응답을 받은
-// 직후와, 새로고침 후 캐시에서 복원할 때 모두 사용하는 공통 렌더링 로직.
-function renderSuggestedQuestionChips(msgEl, questions) {
-  const wrap = document.createElement('div')
-  wrap.className = 'suggested-questions'
-  questions.forEach(q => {
-    const chip = document.createElement('button')
-    chip.type = 'button'
-    chip.className = 'suggested-question-chip'
-    // 추천 질문에 LaTeX 수식($...$ 등)이 섞여 나오는 경우가 있어, 일반
-    // 채팅 메시지와 동일하게 마크다운/KaTeX 파이프라인을 태운다. marked가
-    // 단일 문장을 <p>로 감싸는데 <button> 안에 블록 요소가 들어가면 접근성
-    // 트리가 깨지므로 감싸는 <p> 태그는 제거한다.
-    chip.innerHTML = formatChatHtml(q).replace(/^<p>([\s\S]*)<\/p>\s*$/, '$1')
-    applyKatexToElement(chip)
-    chip.addEventListener('click', () => {
-      if (state.chatActiveStream) return
-      chatInput.value = q
-      sendChatMessage()
-    })
-    wrap.appendChild(chip)
-  })
-  msgEl.appendChild(wrap)
-  chatMessages.scrollTop = chatMessages.scrollHeight
-}
-
-// 본 답변과 함께 생성된 후속 질문 3개(done 이벤트의 suggested_questions)를 chat
-// bubble 아래에 클릭 가능한 칩으로 붙인다. 클릭하면 바로 그 질문으로 다음
-// 메시지를 보낸다.
-function renderSuggestedQuestions(msgEl, questions = []) {
-  if (state.disableSuggestedQuestions || !state.sessionId || !questions.length) return
-  renderSuggestedQuestionChips(msgEl, questions)
-  saveSuggestedQuestionsCache(state.sessionId, questions)
-}
-
-function appendChatMessage(role, content, isHtml = false, quotedMemoContext = null) {
-  if (chatMessages?.querySelector('[data-chat-starter]')) {
-    withoutAutoAnimate(chatMessages, () => chatMessages.querySelector('[data-chat-starter]')?.remove())
-  }
-  const msgEl = document.createElement('div')
-  msgEl.className = `chat-message ${role}`
-
-  const bubbleEl = document.createElement('div')
-  bubbleEl.className = 'message-bubble'
-
-  if (isHtml) {
-    bubbleEl.innerHTML = content
-  } else {
-    bubbleEl.textContent = content
-  }
-
-  msgEl.appendChild(bubbleEl)
-
-  if (role === 'user' && quotedMemoContext?.pageNum) {
-    msgEl.dataset.quotedMemoContext = JSON.stringify(quotedMemoContext)
-  }
-
-  chatMessages.appendChild(msgEl)
-
-  if (content) {
-    appendActionButtons(msgEl, role, content)
-  }
-  chatMessages.scrollTop = chatMessages.scrollHeight
-  return msgEl
-}
-
-function appendTypingIndicator() {
-  const msgEl = document.createElement('div')
-  msgEl.className = 'chat-message assistant temp-typing'
-  msgEl.appendChild(createChatTypingBubble())
-  if (chatMessages?.querySelector('[data-chat-starter]')) {
-    withoutAutoAnimate(chatMessages, () => chatMessages.querySelector('[data-chat-starter]')?.remove())
-  }
-  chatMessages.appendChild(msgEl)
-  chatMessages.scrollTop = chatMessages.scrollHeight
-  return msgEl
-}
-
-function removeTypingIndicator() {
-  withoutAutoAnimate(chatMessages, () => {
-    const indicators = chatMessages.querySelectorAll('.temp-typing')
-    indicators.forEach(el => el.remove())
-  })
-
-  const loadingProgress = $('chat-loading-progress')
-  if (loadingProgress) {
-    loadingProgress.classList.remove('active')
-  }
-}
-
-let pendingChatHistory = null
-async function sendChatMessage({ verifyEvidence = false } = {}) {
-  const session = state.sessionId
-  if (pendingChatHistory) await pendingChatHistory
-  if (session !== state.sessionId) return
-  if (!state.sessionId) return
-  if (state.chatActiveStream) return
-
-  const text = chatInput.value.trim()
-  if (!text) return
-  globalAnalyticsTracker.trackInteraction('question', state.currentPage)
-
-  chatInput.value = ''
-  chatInput.style.height = 'auto'
-  clearSuggestedQuestions()
-
-  // 캡처 이미지로 질문하는 경우, 이번 턴에 한해 실제 이미지를 AI에게 함께
-  // 전달하기 위한 raw base64(data URL 접두사 제거) - DB/히스토리에는 여전히
-  // 텍스트 placeholder만 저장되고, 이건 이번 요청에서만 사용된다.
-  let imageForThisTurn = null
-  let selectedTextForThisTurn = null
-  let contextPageForThisTurn = state.currentPage
-  let quotedMemoContextForThisTurn = null
-
-  if (state.quotedText) {
-    const quotedText = typeof state.quotedText === 'string' ? state.quotedText : state.quotedText?.text
-    const sourcePage = typeof state.quotedText === 'object' ? state.quotedText?.sourcePage : null
-    if (quotedText && Number.isInteger(sourcePage) && sourcePage > 0) {
-      selectedTextForThisTurn = quotedText
-      contextPageForThisTurn = sourcePage
-    }
-    const charStart = typeof state.quotedText === 'object' ? state.quotedText?.charStart : null
-    const charEnd = typeof state.quotedText === 'object' ? state.quotedText?.charEnd : null
-    const hasLocation = Number.isInteger(sourcePage) && sourcePage > 0
-      && Number.isInteger(charStart) && Number.isInteger(charEnd) && charStart < charEnd
-    const fullPayload = buildQuotedTextPayload({ quote: quotedText, question: text, pageNum: sourcePage, charStart, charEnd })
-    if (hasLocation) quotedMemoContextForThisTurn = { quote: quotedText, question: text, pageNum: sourcePage, charStart, charEnd }
-
-    // UI에 답장/인용구 레이아웃으로 표시
-    const userMsgHtml = `<div class="message-quote"><span class="quote-symbol">❝</span><span class="quote-body">${escapeHtml(quotedText)}</span></div><div class="message-text">${escapeHtml(text)}</div>`
-    appendChatMessage('user', userMsgHtml, true, quotedMemoContextForThisTurn)
-    state.chatHistory.push({ role: 'user', content: fullPayload })
-
-    // 인용 상태 초기화
-    state.quotedText = null
-    const quoteArea = $('chat-quote-area')
-    if (quoteArea) quoteArea.classList.add('hidden')
-  } else if (state.quotedImage) {
-    // 실제 이미지 데이터는 DB에 저장되지 않으므로, 새로고침 후에도 복원할 수
-    // 있도록 로컬 스토리지에 별도 보관하고 메시지에는 참조 ID만 남긴다.
-    const quoteId = `qimg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-    if (Number.isInteger(state.quotedImagePage) && state.quotedImagePage > 0) contextPageForThisTurn = state.quotedImagePage
-    saveChatQuoteImage(state.sessionId, quoteId, state.quotedImage)
-    const fullPayload = buildQuotedImagePayload({ page: state.quotedImagePage, quoteId, question: text })
-    imageForThisTurn = state.quotedImage.replace(/^data:image\/\w+;base64,/, '')
-
-    // UI에 답장/인용구 레이아웃으로 표시
-    const userMsgHtml = `<div class="message-quote"><span class="quote-symbol">❝</span><img class="message-quote-img" src="${state.quotedImage}" alt="Quoted Figure" /></div><div class="message-text">${escapeHtml(text)}</div>`
-    appendChatMessage('user', userMsgHtml, true)
-    state.chatHistory.push({ role: 'user', content: fullPayload })
-
-    // 인용 상태 초기화
-    state.quotedImage = null
-    state.quotedImagePage = null
-    const quoteArea = $('chat-quote-area')
-    if (quoteArea) quoteArea.classList.add('hidden')
-    const quoteImgEl = $('chat-quote-img')
-    if (quoteImgEl) quoteImgEl.classList.add('hidden')
-    const quoteTextEl = $('chat-quote-text')
-    if (quoteTextEl) quoteTextEl.classList.remove('hidden')
-  } else {
-    appendChatMessage('user', text)
-    state.chatHistory.push({ role: 'user', content: text })
-  }
-
-  updateReaderChatContext()
-  appendTypingIndicator()
-
-  chatInput.disabled = true
-  updateChatSendBtnIcon(true)
-
-  let accumulatedText = ''
-  let replyBubble = null
-  let firstToken = true
-  let responseEvidence = []
-  let responseVerification = null
-  state.chatCurrentText = ''
-
-  state.chatActiveStream = streamChatAPI(
-    state.sessionId,
-    state.chatHistory,
-    // onToken
-    (token) => {
-      if (firstToken) {
-        if (!token.trim()) return
-        removeTypingIndicator()
-        replyBubble = appendChatMessage('assistant', '', true).querySelector('.message-bubble')
-        firstToken = false
-      }
-
-      accumulatedText += token
-      state.chatCurrentText = accumulatedText
-      replyBubble.innerHTML = formatChatHtml(accumulatedText)
-      chatMessages.scrollTop = chatMessages.scrollHeight
-    },
-    // onDone
-    (done) => {
-      state.chatActiveStream = null
-      state.chatHistory.push({ role: 'assistant', content: accumulatedText })
-
-      if (replyBubble) {
-        replyBubble.innerHTML = formatChatHtml(accumulatedText, undefined, responseVerification)
-        attachEvidenceToBubble(replyBubble, responseEvidence)
-        if (replyBubble.parentElement) {
-          renderVerificationBadge(replyBubble.parentElement, responseVerification)
-          appendActionButtons(replyBubble.parentElement, 'assistant', accumulatedText)
-          renderSuggestedQuestions(replyBubble.parentElement, done?.suggested_questions)
-        }
-      }
-
-      chatInput.disabled = false
-      updateChatSendBtnIcon(false)
-      chatInput.focus()
-    },
-    // onError
-    (err) => {
-      removeTypingIndicator()
-      state.chatActiveStream = null
-
-      if (firstToken) {
-        appendChatMessage('assistant', `<span class="chat-error-text">${icon('alertTriangle', 13, 'style="vertical-align:-2px;margin-right:3px"')}답변 중 오류가 발생했습니다: ${escapeHtml(err.message)}</span><button type="button" class="chat-retry-message-btn" data-chat-retry="${encodeURIComponent(text)}">${t('chat:retrySameQuestion')}</button>`, true)
-      } else if (replyBubble) {
-        replyBubble.innerHTML += `<br><br><span style="color: var(--error);">[오류: ${err.message}]</span>`
-      }
-
-      chatInput.disabled = false
-      updateChatSendBtnIcon(false)
-      chatInput.focus()
-    },
-    imageForThisTurn,
-    {
-      currentPage: contextPageForThisTurn,
-      selectedText: selectedTextForThisTurn,
-      screenContext: {
-        mode: "viewer",
-        page_num: contextPageForThisTurn,
-        include_visual: null,
-      },
-      verifyEvidence: verifyEvidence || /근거\s*검증|verify\s+(?:the\s+)?evidence/i.test(text),
-    },
-    (eventName, payload) => {
-      if (eventName === "evidence") responseEvidence = payload?.items || []
-      if (eventName === "verification") responseVerification = payload
-    }
-  )
-}
-
-// A [p.N] citation, from this document's chat or the shell AI panel, opens its passage here.
+// A [p.N] citation in the shell AI panel opens its passage here.
 function openEvidenceInViewer(citation) {
   const page = Number(citation.dataset.pageCitation)
   if (!Number.isInteger(page) || page < 1 || page > state.totalPages) return
@@ -17616,35 +16595,12 @@ function openEvidenceInViewer(citation) {
 }
 
 function initChatListeners() {
-  chatMessages?.addEventListener('click', event => {
-    const starterBtn = event.target.closest('[data-chat-prompt], [data-chat-prompt-key]')
-    if (starterBtn && !state.chatActiveStream) {
-      const promptText = starterBtn.dataset.chatPrompt || (starterBtn.dataset.chatPromptKey ? t(starterBtn.dataset.chatPromptKey) : '')
-      if (promptText) {
-        chatInput.value = promptText
-        sendChatMessage()
-      }
-      return
-    }
-    const retryButton = event.target.closest('[data-chat-retry]')
-    if (retryButton) {
-      chatInput.value = decodeURIComponent(retryButton.dataset.chatRetry || '')
-      sendChatMessage()
-      return
-    }
-    const citation = event.target.closest('[data-page-citation]')
-    if (citation) openEvidenceInViewer(citation)
-  })
-
-  // 어시스턴트 패널의 실측 폭을 --chat-sidebar-offset으로 반영해, 우측 하단
+  // 도구 패널의 실측 폭을 --chat-sidebar-offset으로 반영해, 우측 하단
   // floating-scroll-nav가 패널과 겹치지 않고 뷰어 쪽으로 비켜서게 한다.
-  // 열림/닫힘(width: 0 ↔ 390px)과 리사이저 드래그 모두 이 하나의 관찰로 처리된다.
   if (chatSidebar) {
-    const chatSidebarWidthObserver = new ResizeObserver((entries) => {
-      const width = entries[0].contentRect.width
-      document.documentElement.style.setProperty('--chat-sidebar-offset', `${width}px`)
-    })
-    chatSidebarWidthObserver.observe(chatSidebar)
+    new ResizeObserver(entries => {
+      document.documentElement.style.setProperty('--chat-sidebar-offset', `${entries[0].contentRect.width}px`)
+    }).observe(chatSidebar)
   }
 
   if (chatToggleBtn) {
@@ -17660,69 +16616,6 @@ function initChatListeners() {
     if (!chatSidebar.classList.contains("hidden")) toggleChatSidebar()
   })
 
-
-  if (chatSendBtn) {
-    chatSendBtn.addEventListener('click', () => {
-      if (state.chatActiveStream) {
-        state.chatActiveStream()
-        state.chatActiveStream = null
-        removeTypingIndicator()
-
-        if (state.chatCurrentText) {
-          state.chatHistory.push({ role: 'assistant', content: state.chatCurrentText })
-        } else {
-          state.chatHistory.pop()
-        }
-
-        showToast('답변 생성이 중단되었습니다.', 'info')
-
-        chatInput.disabled = false
-        updateChatSendBtnIcon(false)
-        chatInput.focus()
-      } else {
-        sendChatMessage()
-      }
-    })
-  }
-
-  if (chatInputExpandBtn && chatInput) {
-    chatInputExpandBtn.addEventListener('click', () => {
-      const inputBox = chatInput.closest('.chat-input-box')
-      if (!inputBox) return
-
-      const expanded = inputBox.classList.toggle('expanded')
-      const labelKey = expanded ? 'common:chatInput.collapse' : 'common:chatInput.expand'
-      const label = expanded ? t('common:chatInput.collapse') : t('common:chatInput.expand')
-      chatInputExpandBtn.dataset.i18nAriaLabel = labelKey
-      chatInputExpandBtn.dataset.i18nTitle = labelKey
-      chatInputExpandBtn.setAttribute('aria-expanded', String(expanded))
-      chatInputExpandBtn.setAttribute('aria-label', label)
-      chatInputExpandBtn.title = label
-      chatInputExpandBtn.innerHTML = expanded
-        ? icon('shrink', 15)
-        : icon('expand', 15)
-
-      if (!expanded) {
-        chatInput.style.height = 'auto'
-        chatInput.style.height = `${chatInput.scrollHeight}px`
-      }
-      chatInput.focus()
-    })
-  }
-
-  if (chatInput) {
-    chatInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
-        e.preventDefault()
-        sendChatMessage()
-      }
-    })
-
-    chatInput.addEventListener('input', () => {
-      chatInput.style.height = 'auto'
-      chatInput.style.height = `${chatInput.scrollHeight}px`
-    })
-  }
 
   const CHAT_DEFAULT_WIDTH = isDocumentRuntime ? 360 : 390
   const chatMaxWidth = () => Math.round(Math.min(isDocumentRuntime ? 480 : 800, window.innerWidth * 0.8))
@@ -17823,23 +16716,6 @@ function initChatListeners() {
       applyGraphWidth(Number(libraryGraphResizer.getAttribute('aria-valuenow')) + direction * step, { persist: true, announce: true })
     })
   }
-
-  // 인용구 닫기(인용 취소) 버튼 리스너
-  const quoteCloseBtn = $('chat-quote-close-btn')
-  if (quoteCloseBtn) {
-    quoteCloseBtn.addEventListener('click', () => {
-      state.quotedText = null
-      state.quotedImage = null
-      state.quotedImagePage = null
-      updateReaderChatContext()
-      const quoteArea = $('chat-quote-area')
-      if (quoteArea) quoteArea.classList.add('hidden')
-      const quoteImgEl = $('chat-quote-img')
-      if (quoteImgEl) quoteImgEl.classList.add('hidden')
-      const quoteTextEl = $('chat-quote-text')
-      if (quoteTextEl) quoteTextEl.classList.remove('hidden')
-    })
-  }
 }
 
 // AI Chat Sidebar 리스너 초기화 실행
@@ -17850,94 +16726,27 @@ const shellAiPanel = () => window.parent?.__easypaperAiPanel || null
 const aiPanelTarget = () => ({ kind: 'document', id: state.sessionId, label: state.title || state.filename })
 
 function askAIAssistant(text, { sourcePage = null, charStart = null, charEnd = null } = {}) {
-  if (!state.sessionId) {
-    showToast(documentUiCopy('논문을 먼저 업로드하거나 선택해주세요.', state.currentDocumentMode), 'error');
-    return;
-  }
-  if (shellAiPanel()) {
-    shellAiPanel().open({ target: aiPanelTarget(), quote: {
-      text,
-      sourcePage: Number.isInteger(sourcePage) && sourcePage > 0 ? sourcePage : null,
-      charStart: Number.isInteger(charStart) ? charStart : null,
-      charEnd: Number.isInteger(charEnd) ? charEnd : null,
-    } })
-    return
-  }
-
-  // 인용구 보관 및 영역 업데이트
-  // 원문 선택만 서버의 selected_text 검증 대상으로 보낸다. 번역문과 AI 답변은
-  // 현재 PDF 페이지 원문에 존재하지 않으므로 질문의 인용 문맥으로만 유지한다.
-  state.quotedText = {
+  if (!state.sessionId) return showToast(documentUiCopy('논문을 먼저 업로드하거나 선택해주세요.', state.currentDocumentMode), 'error')
+  return shellAiPanel()?.open({ target: aiPanelTarget(), quote: {
     text,
     sourcePage: Number.isInteger(sourcePage) && sourcePage > 0 ? sourcePage : null,
     charStart: Number.isInteger(charStart) ? charStart : null,
     charEnd: Number.isInteger(charEnd) ? charEnd : null,
-  };
-  state.quotedImage = null;
-  state.quotedImagePage = null;
-
-  const quoteTextEl = $('chat-quote-text');
-  const quoteImgEl = $('chat-quote-img');
-  updateReaderChatContext()
-  const quoteArea = $('chat-quote-area');
-
-  if (quoteImgEl) quoteImgEl.classList.add('hidden');
-  if (quoteTextEl) {
-    quoteTextEl.textContent = text;
-    quoteTextEl.classList.remove('hidden');
-  }
-  if (quoteArea) quoteArea.classList.remove('hidden');
-
-  window.__easypaperDocument?.activateChat()
-
-  // 사이드바 활성화
-  if (chatSidebar.classList.contains('hidden')) {
-    toggleChatSidebar();
-  }
-
-  // 입력 필드 초기화 및 포커싱
-  chatInput.value = '';
-  chatInput.style.height = 'auto';
-  chatInput.focus();
+  } })
 }
 
 function askAIAssistantImage(base64Img, pageNum) {
-  if (!state.sessionId) {
-    showToast(documentUiCopy('논문을 먼저 업로드하거나 선택해주세요.', state.currentDocumentMode), 'error');
-    return;
-  }
-  if (shellAiPanel()) {
-    shellAiPanel().open({ target: aiPanelTarget(), quote: { image: base64Img, page: pageNum } })
-    return
-  }
+  if (!state.sessionId) return showToast(documentUiCopy('논문을 먼저 업로드하거나 선택해주세요.', state.currentDocumentMode), 'error')
+  return shellAiPanel()?.open({ target: aiPanelTarget(), quote: { image: base64Img, page: pageNum } })
+}
 
-  state.quotedImage = base64Img;
-  state.quotedImagePage = pageNum;
-  state.quotedText = null;
-
-  const quoteTextEl = $('chat-quote-text');
-  const quoteImgEl = $('chat-quote-img');
-  updateReaderChatContext()
-  const quoteArea = $('chat-quote-area');
-
-  if (quoteTextEl) quoteTextEl.classList.add('hidden');
-  if (quoteImgEl) {
-    quoteImgEl.src = base64Img;
-    quoteImgEl.classList.remove('hidden');
-  }
-  if (quoteArea) quoteArea.classList.remove('hidden');
-
-  window.__easypaperDocument?.activateChat()
-
-  // 사이드바 활성화
-  if (chatSidebar.classList.contains('hidden')) {
-    toggleChatSidebar();
-  }
-
-  // 입력 필드 초기화 및 포커싱
-  chatInput.value = '';
-  chatInput.style.height = 'auto';
-  chatInput.focus();
+// Quote the selection, then ask a canned prompt: appended to a draft, sent when there is none.
+async function askAiWithPrompt(quote, prompt) {
+  const panel = shellAiPanel()
+  if (!panel || panel.busy() || !state.sessionId) return
+  const draft = panel.draft()
+  await quote()
+  await panel.open({ target: aiPanelTarget(), question: draft ? `${draft}\n${prompt}` : prompt, send: !draft })
 }
 
 if (viewerScrollContainer) {
@@ -20319,15 +19128,10 @@ async function handleRouting() {
       location.hash = 'library'
     } else if (hash.startsWith('#chat?id=')) {
       // AI Chats 목록의 "대화" 버튼이 이 해시로 바꾸면(hashchange) 여기로
-      // 들어온다 - 드로어는 별도 화면이 아니라 AI Chats 페이지 위에 뜨는
-      // 오버레이라서, 먼저 AI Chats 페이지가 보이는 상태를 만든 다음 그
-      // 위에 드로어를 연다.
+      // 들어온다 - AI Chats 페이지를 보여준 뒤 AI 패널에서 그 논문의 대화를 연다.
       const params = new URLSearchParams(hash.slice('#chat?'.length))
       const docId = params.get('id')
       if (docId) {
-        if (chatDrawerState.docId === docId && chatDrawerEl.classList.contains('open')) {
-          return
-        }
         try {
           notifyWorkspace('load-progress', { stage: 'metadata', percent: 10 })
         const doc = await fetchLibraryDoc(docId)
@@ -20337,7 +19141,7 @@ async function handleRouting() {
             } else if (state.currentWorkspacePage !== 'chats') {
               await showWorkspacePage('chats', { pushState: false })
             }
-            await openChatDrawer(doc)
+            await openDocumentChat(doc)
             return
           }
         } catch (err) {
@@ -20769,22 +19573,6 @@ $('url-import-form')?.addEventListener('submit', async event => {
   }
 })
 
-function restoreReaderChatHistory(chatRes, doc) {
-  const messages = chatRes?.history || []
-  for (const msg of messages) {
-    state.chatHistory.push({ role: msg.role, content: msg.content })
-    const assistant = msg.role === 'assistant'
-    let rendered = assistant ? formatChatHtml(msg.content, undefined, msg.verification) : formatUserChatHtml(msg.content)
-    if (assistant && msg.stale) rendered = `<span class="chat-stale-revision-badge">${t("chat:staleRevision")}</span>${rendered}`
-    const quotedMemoContext = assistant ? null : parseQuotedTextChatPayload(msg.content)
-    const element = appendChatMessage(msg.role, rendered, true, quotedMemoContext)
-    if (assistant && msg.evidence?.length) attachEvidenceToBubble(element.querySelector('.message-bubble'), msg.evidence)
-    if (assistant && msg.verification) renderVerificationBadge(element, msg.verification)
-  }
-  const last = messages[messages.length - 1]
-  if (last?.role === 'assistant') { const questions = loadSuggestedQuestionsCache(doc.id); if (!state.disableSuggestedQuestions && questions?.length) renderSuggestedQuestionChips(chatMessages.lastElementChild, questions) }
-}
-
 async function renderArticleDocument(doc) {
   easyEnglishController?.reset()
   state.easyEnglishRevision = doc.content_revision || 1
@@ -20810,15 +19598,8 @@ async function renderArticleDocument(doc) {
       underline: t('library:article.underline'), memo: t('library:article.memo'), memoPrompt: t('library:article.memoPrompt'), capture: t('library:article.capture'),
     },
     onZoom: zoom => { state.zoom = zoom },
-    onCurrentUnit: index => { state.currentPage = index; updateReaderChatContext(); pageInput.value = index; easyEnglishController?.schedule() },
-    onQuickAction: (action, text, page) => {
-      if (state.chatActiveStream) return
-      const draft = chatInput.value
-      askAIAssistant(text, { sourcePage: page })
-      const prompt = action === 'translate' ? t('viewer:comfort.translatePrompt', { language: getTranslationOptions().targetLang }) : t('viewer:comfort.explainPrompt')
-      chatInput.value = draft ? `${draft}\n${prompt}` : prompt
-      if (!draft) sendChatMessage()
-    },
+    onCurrentUnit: index => { state.currentPage = index; pageInput.value = index; easyEnglishController?.schedule() },
+    onQuickAction: (action, text, page) => askAiWithPrompt(() => askAIAssistant(text, { sourcePage: page }), action === 'translate' ? t('viewer:comfort.translatePrompt', { language: getTranslationOptions().targetLang }) : t('viewer:comfort.explainPrompt')),
     onCapture: (dataUrl, index) => askAIAssistantImage(dataUrl, index),
     onOutline: items => {
       outlineContent?.replaceChildren()
@@ -20837,7 +19618,7 @@ function installReaderWorkspaceRuntime() {
   const commandActions = createReaderCommandActions({
     state, toast: showToast, loadMemos, saveMemos, renderPageMemos,
     revealMemos: () => { if (allMemosHidden) memosHideAllBtn.click() },
-    ask: askAIAssistant, resetChat: resetChatUI, sendChat: sendChatMessage,
+    aiPanel: () => shellAiPanel(), aiTarget: () => aiPanelTarget(),
     confirm: message => showCustomConfirm(message),
     promptMemo: () => showCustomTextDialog({ title: t('viewer:commands.memo'), label: t('viewer:commands.memoPrompt') }),
   })
@@ -20868,6 +19649,7 @@ function installReaderWorkspaceRuntime() {
     }),
     openEvidence: openEvidenceInViewer,
     createMemoFromAnswer: (context, answer) => createMemoFromQuotedAnswer(context, answer),
+    openAiPanel: opts => shellAiPanel()?.open({ target: aiPanelTarget(), recent: !opts.conversationId, ...opts }),
     navigateHash: async hash => {
       const target = viewerAnnotationTargetFromParams(new URLSearchParams(hash.split('?')[1]))
       if (target) await navigateToViewerAnnotation(target)

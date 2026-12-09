@@ -4,7 +4,6 @@ import { formatDocumentCitation } from './commandArguments.js'
 
 export function createReaderCommandActions(adapter) {
   const { state, toast } = adapter
-  const $ = id => document.getElementById(id)
   return async (name, { argument = '', page, context }) => {
     if (name === 'bookmark') {
       const doc = await fetchLibraryDoc(state.sessionId)
@@ -44,31 +43,20 @@ export function createReaderCommandActions(adapter) {
       return
     }
     if (['ask', 'new-chat', 'summarize'].includes(name)) {
+      const panel = adapter.aiPanel()
+      if (!panel) return
       if (context?.documentId !== state.sessionId) context = null
-      if (state.chatActiveStream) throw new Error(t('viewer:commands.chatBusy'))
-      const input = $('chat-input')
-      if ((name !== 'ask' || argument) && input.value.trim() && !await adapter.confirm(t('viewer:commands.replaceDraft'))) return
-      if (name === 'new-chat') {
-        state.chatHistory = []
-        state.chatCurrentText = ''
-        adapter.resetChat()
-        $('chat-quote-close-btn')?.click()
-        state.quotedText = null; state.quotedImage = null; state.quotedImagePage = null
-        $('chat-quote-area').classList.add('hidden')
-        input.focus(); return
-      }
-      if (name === 'ask') {
-        if (argument) input.value = argument
-        input.dispatchEvent(new Event('input', { bubbles: true }))
-        input.focus(); return
-      }
-      if (context?.text) adapter.ask(context.text, { sourcePage: context.page })
-      else {
-        state.quotedText = null; state.quotedImage = null; state.quotedImagePage = null
-        $('chat-quote-area').classList.add('hidden')
-      }
-      input.value = context?.text ? t('viewer:commands.summarySelectionPrompt') : t('viewer:commands.summaryDocumentPrompt')
-      return adapter.sendChat()
+      if (panel.busy()) throw new Error(t('viewer:commands.chatBusy'))
+      if ((name !== 'ask' || argument) && panel.draft().trim() && !await adapter.confirm(t('viewer:commands.replaceDraft'))) return
+      const target = adapter.aiTarget()
+      if (name === 'new-chat') return panel.newConversation(target)
+      if (name === 'ask') return panel.open({ target, question: argument || undefined })
+      return panel.open({
+        target,
+        quote: context?.text ? { text: context.text, sourcePage: context.page } : null,
+        question: context?.text ? t('viewer:commands.summarySelectionPrompt') : t('viewer:commands.summaryDocumentPrompt'),
+        send: true,
+      })
     }
   }
 }

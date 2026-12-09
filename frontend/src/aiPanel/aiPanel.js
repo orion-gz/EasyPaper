@@ -6,6 +6,7 @@ import { icon } from '../icons.js'
 import { deleteConversationAPI, getConversationMessagesAPI, listConversationsAPI } from '../api.js'
 import { applyKatexToElement } from '../textFormat.js'
 import { mountChatQuestionNav } from '../chatQuestionNav.js'
+import { chatMessageText } from '../chatCodeBlocks.js'
 import { createPanelState } from './panelState.js'
 import {
   attachEvidenceToBubble, buildQuotedImagePayload, buildQuotedTextPayload, extractSelectionText, formatChatHtml,
@@ -27,7 +28,7 @@ const readWidth = () => {
   try { return clampWidth(localStorage.getItem(WIDTH_KEY)) } catch { return DEFAULT_WIDTH }
 }
 
-export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = async () => true }) {
+export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = async () => true, composerTools = null }) {
   const state = createPanelState({ storage: (() => { try { return localStorage } catch { return null } })() })
   const adapterFor = target => (target ? adapters[target.kind] : null)
   let focusedKey = null
@@ -91,6 +92,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   const askSelection = $('.ai-panel-ask-selection')
   const messagesEl = $('#ai-panel-messages')
   mountChatQuestionNav(messagesEl)
+  if (composerTools) $('.chat-input-footer').prepend(composerTools)
+  let focusMessageId = null
 
   function applyLabels() {
     toggleButton.setAttribute('aria-label', t('chat:panel.toggle'))
@@ -262,7 +265,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   async function loadRecord(id, record) {
     try {
       const { conversation, messages = [] } = await getConversationMessagesAPI(id)
-      record.messages = messages.map(({ role, content, evidence, verification, stale }) => ({ role, content, evidence, verification, stale }))
+      record.messages = messages.map(({ id, role, content, evidence, verification, stale }) => ({ id, role, content, evidence, verification, stale }))
       record.suggested = messages.at(-1)?.role === 'assistant' ? readSuggested(id) : null
       record.title = conversation?.title || ''
       record.loaded = true
@@ -281,6 +284,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     if (view.target) {
       const record = recordOf(view)
       if (!record.loaded && !record.loading) record.loading = loadRecord(view.conversationId, record)
+      adapterFor(view.target).prepare?.(view.target)?.then(() => { if (state.current() === view) renderThread() }, () => {})
     }
     renderThread()
   }
@@ -324,10 +328,11 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   function messageElement(target, record, message, index) {
     const adapter = adapterFor(target)
     const node = element('div', `chat-message ${message.role}`)
+    if (message.id != null) node.dataset.messageId = message.id
     const bubble = element('div', 'message-bubble')
     const actions = element('div', 'message-actions')
     node.append(bubble)
-    actions.append(actionButton('clipboard', t('chat:panel.copy'), () => copyText(message.content)))
+    actions.append(actionButton('clipboard', t('chat:panel.copy'), () => copyText(chatMessageText(bubble))))
     if (message.role === 'user') {
       bubble.innerHTML = formatUserChatHtml(message.content, { imageSrc: adapter.imageSrc?.(target) })
       node.append(actions)
@@ -473,6 +478,13 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     }
     messagesEl.replaceChildren(...nodes.filter(Boolean))
     messagesEl.scrollTop = messagesEl.scrollHeight
+    const focused = focusMessageId != null && messagesEl.querySelector(`[data-message-id="${CSS.escape(String(focusMessageId))}"]`)
+    if (focused) {
+      focusMessageId = null
+      focused.scrollIntoView({ block: 'center', behavior: 'instant' })
+      focused.tabIndex = -1
+      focused.focus({ preventScroll: true })
+    }
     askSelection.hidden = true
     renderChips()
     updateSendButton()
@@ -709,16 +721,39 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   const api = {
-    open(opts = {}) {
+    /** `recent` opens the target's latest conversation, as the old per-paper chats did. */
+    async open(opts = {}) {
+      if (opts.target && opts.recent && !opts.conversationId) {
+        const rows = await listConversationsAPI({ kind: opts.target.kind, target: opts.target.id }).catch(() => [])
+        if (rows?.[0]) opts = { ...opts, conversationId: rows[0].id }
+      }
       if (opts.target) {
         if (opts.quote) state.quote(opts.target, opts.quote)
         else if (opts.conversationId) state.pick({ id: opts.conversationId, kind: opts.target.kind, target: opts.target.id, label: opts.target.label })
         else if (keyOf(opts.target) !== keyOf(state.get().target)) state.focus(opts.target)
+        if (opts.quote === null) state.clearQuote()
       }
+      focusMessageId = opts.messageId ?? null
       setOpen(true)
-      if (opts.question) { input.value = opts.question; autosize() }
+      if (opts.question != null) { input.value = opts.question; autosize() }
+      if (!opts.messageId) input.focus({ preventScroll: true })
+      if (opts.send) await send()
+    },
+    /** Start an empty conversation on `target` (default: the shown one) and clear the draft. */
+    newConversation(target) {
+      if (target && keyOf(target) !== keyOf(state.get().target)) state.focus(target)
+      state.startNew()
+      state.clearQuote()
+      input.value = ''
+      autosize()
+      setOpen(true)
       input.focus({ preventScroll: true })
     },
+    busy() {
+      const view = state.current()
+      return Boolean(view.target && recordOf(view).pending)
+    },
+    draft: () => input.value,
     close() { setOpen(false) },
     toggle() { setOpen(root.hidden) },
     focusTab(tab) {

@@ -386,42 +386,6 @@
     </div>
   </div>
 
-  <!-- 단일 논문 대화 드로어 (AI Chats 목록에서 열리는, 뷰어 없이 채팅
-       메시지 + 입력창만 있는 패널 - Library 상세 패널(#lib-detail-panel)과
-       동일하게 사이드바/탑바는 그대로 둔 채 우측에서 슬라이드로 열린다) -->
-  <div id="chat-drawer-overlay" class="chat-drawer-overlay"></div>
-  <aside id="chat-drawer" class="chat-drawer" aria-hidden="true">
-    <header class="compare-topbar">
-      <button id="chat-drawer-close-btn" class="icon-btn" title="닫기">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-      </button>
-      <div class="compare-topbar-title">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/></svg>
-        <span id="chat-drawer-title">AI 대화</span>
-      </div>
-      <button type="button" id="chat-drawer-viewer-btn" class="file-btn-outline compact" title="뷰어에서 열기">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/></svg>뷰어에서 열기
-      </button>
-    </header>
-
-    <div class="compare-chat-body">
-      <div class="chat-messages" id="chat-drawer-messages"></div>
-      <div class="chat-input-area compare-chat-input-area">
-        <div class="chat-input-box">
-          <textarea id="chat-drawer-input" class="chat-input-textarea" placeholder="이 논문에 대해 질문해보세요…" rows="1" data-document-copy-placeholder="legacy.documentCopy.chat-drawer-input"></textarea>
-          <div class="chat-input-footer">
-            <span class="compare-chat-hint" data-i18n="chat:composer.shortcutHint">Enter to send · Shift+Enter for new line</span>
-            <button id="chat-drawer-send-btn" class="chat-send-btn" type="button" data-state="idle" title="Send message" aria-label="Send message" data-i18n-title="chat:composer.send" data-i18n-aria-label="chat:composer.send">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>
-              </svg>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </aside>
-
   <!-- 뷰어 화면 -->
   <div id="viewer-screen" class="screen">
 
@@ -472,7 +436,7 @@
               <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>
             </svg>
           </button>
-          <button id="chat-toggle-btn" class="icon-btn" title="AI 어시스턴트 토글">
+          <button id="chat-toggle-btn" class="icon-btn" title="Tools" aria-label="Tools" data-i18n-title="navigation:tabs.tools" data-i18n-aria-label="navigation:tabs.tools">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           </button>
           <button id="sync-scroll-btn" class="icon-btn active hidden" title="스크롤 동기화">
@@ -667,54 +631,13 @@
       <div id="chat-resizer" class="chat-resizer hidden" role="separator" tabindex="0" aria-orientation="vertical" aria-valuemin="280" aria-valuemax="800" aria-valuenow="390" aria-label="Resize AI chat panel" data-i18n-aria-label="viewer:a11y.chatResizer"></div>
 
       <!-- AI Chat Sidebar -->
-      <aside class="chat-sidebar hidden" id="chat-sidebar" aria-label="AI assistant" data-i18n-aria-label="viewer:a11y.chatPanel">
+      <aside class="chat-sidebar hidden" id="chat-sidebar" aria-label="Tools" data-i18n-aria-label="navigation:tabs.tools">
         <div class="chat-header" style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
           <div class="chat-title-area" style="display: flex; align-items: center; gap: 4px;">
             <span class="chat-header-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/></svg></span>
-            <span class="chat-title">AI 어시스턴트</span>
+            <span class="chat-title" data-i18n="navigation:tabs.tools">Tools</span>
           </div>
           <button type="button" id="chat-close-btn" class="chat-close-btn" title="Close" aria-label="Close" data-i18n-title="viewer:figurePreview.close" data-i18n-aria-label="viewer:figurePreview.close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
-        </div>
-        <!-- AI Chat Loading Progress Bar -->
-        <div class="chat-loading-progress" id="chat-loading-progress">
-          <div class="chat-loading-progress-bar"></div>
-        </div>
-        <div class="chat-messages" id="chat-messages">
-          <div class="chat-empty-starter" data-chat-starter>
-            <button type="button" class="chat-starter-chip" data-chat-prompt-key="chat:readerPrompt.page" data-i18n="chat:readerPrompt.page">Explain this page.</button>
-          </div>
-        </div>
-        <div class="chat-input-area">
-          <div id="reader-chat-scope" class="reader-chat-scope"></div>
-          <div class="chat-input-box" data-slot="prompt-input">
-            <!-- 인용 컨텍스트 칩 (21st.dev PromptInputAttachment 패턴) -->
-            <div id="chat-quote-area" class="chat-quote-area hidden" data-slot="prompt-input-attachment">
-              <span class="chat-quote-icon" aria-hidden="true">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 13h6"/><path d="M9 17h4"/></svg>
-              </span>
-              <div id="chat-quote-text" class="chat-quote-text"></div>
-              <img id="chat-quote-img" class="chat-quote-img hidden" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Quoted Figure" />
-              <button type="button" id="chat-quote-close-btn" class="chat-quote-close-btn" title="Remove quoted context" aria-label="Remove quoted context" data-i18n-title="chat:composer.removeQuote" data-i18n-aria-label="chat:composer.removeQuote">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-              </button>
-            </div>
-            <textarea id="chat-input" class="chat-input-textarea" data-slot="prompt-input-textarea" placeholder="논문에 대해 궁금한 점을 질문하세요…" data-i18n-placeholder="chat:placeholder" rows="1"></textarea>
-            <div class="chat-input-footer" data-slot="prompt-input-toolbar">
-              <div id="chat-sidebar-provider"></div>
-              <div class="chat-input-actions">
-                <button type="button" id="chat-input-expand-btn" class="chat-input-expand-btn" title="Expand input" aria-label="Expand input" data-i18n-title="common:chatInput.expand" data-i18n-aria-label="common:chatInput.expand" aria-controls="chat-input" aria-expanded="false">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>
-                  </svg>
-                </button>
-                <button id="chat-send-btn" class="chat-send-btn" type="button" data-slot="prompt-input-submit" data-state="idle" title="Send message" aria-label="Send message" data-i18n-title="chat:composer.send" data-i18n-aria-label="chat:composer.send">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>
-                  </svg>
-                </button>
-              </div>
-            </div>
-          </div>
         </div>
       </aside>
     </main>

@@ -162,7 +162,7 @@ test("채팅 패널과 리사이저를 키보드로 조작하고 닫을 때 포�
   await resizer.press("Home")
   await expect(resizer).toHaveAttribute("aria-valuenow", "360")
 
-  await activeReader(page).locator("#chat-input").press("Escape")
+  await activeReader(page).locator("#document-tool-notes").press("Escape")
   await expect(activeReader(page).locator("#chat-sidebar")).toBeHidden()
   await expect(toggle).toBeFocused()
 })

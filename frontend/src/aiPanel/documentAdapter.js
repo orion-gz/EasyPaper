@@ -1,12 +1,13 @@
 // The `document` target: one paper or document tab, backed by its iframe runtime
-// (window.__easypaperDocument). The tab may be closed; the conversation still works
-// without page context then.
+// (window.__easypaperDocument). With no open tab the conversation still works, with
+// whole-document context and the page count read from the library record.
 import { streamChatAPI } from '../api.js'
 import { t } from '../i18n.js'
 
-export function createDocumentAdapter({ tabs, saveQuoteImage, quoteImageSource, navigate }) {
+export function createDocumentAdapter({ tabs, loadDocument, saveQuoteImage, quoteImageSource, navigate }) {
   const runtimeOf = target => tabs.documentRuntime?.(target.id) || null
-  const contextOf = target => runtimeOf(target)?.getAiContext?.() || { docId: target.id }
+  const pageCounts = new Map()
+  const contextOf = target => runtimeOf(target)?.getAiContext?.() || { docId: target.id, totalPages: pageCounts.get(target.id) }
 
   return {
     kind: 'document',
@@ -14,13 +15,18 @@ export function createDocumentAdapter({ tabs, saveQuoteImage, quoteImageSource, 
       return tab?.kind === 'document' ? { kind: 'document', id: tab.target, label: tab.title } : null
     },
     getContext: contextOf,
+    /** Resolves once a closed tab's page count is known, so citations can link. */
+    prepare(target) {
+      if (runtimeOf(target) || pageCounts.has(target.id)) return null
+      return loadDocument(target.id).then(doc => { pageCounts.set(target.id, Number(doc?.total_pages) || 0) })
+    },
     stream({ target, conversationId, newConversation, messages, context, image, onToken, onDone, onError, onEvent }) {
       const page = context.page || context.currentPage || null
       return streamChatAPI(target.id, messages, onToken, onDone, onError, image, {
         conversationId, newConversation,
         currentPage: page,
         selectedText: context.selectedText,
-        screenContext: page ? { mode: 'viewer', page_num: page, include_visual: null } : undefined,
+        screenContext: page ? { mode: 'viewer', page_num: page, include_visual: null } : { mode: 'standalone', include_visual: false },
         verifyEvidence: context.verifyEvidence,
       }, onEvent)
     },
@@ -28,7 +34,10 @@ export function createDocumentAdapter({ tabs, saveQuoteImage, quoteImageSource, 
     onCitation(target, citation) {
       const runtime = runtimeOf(target)
       if (runtime?.openEvidence) return runtime.openEvidence(citation)
-      navigate(`#viewer?id=${encodeURIComponent(target.id)}&page=${encodeURIComponent(citation.dataset.pageCitation)}`)
+      const params = new URLSearchParams({ id: target.id, page: citation.dataset.pageCitation })
+      if (citation.dataset.evidenceQuote) params.set('quote', citation.dataset.evidenceQuote)
+      params.set('occurrence', citation.dataset.evidenceOccurrence || '1')
+      navigate(`#viewer?${params}`)
     },
     onMemo: async (target, memoContext, answer) => Boolean(await runtimeOf(target)?.createMemoFromAnswer?.(memoContext, answer)),
     starterPrompt: target => contextOf(target).contentKind === 'html_article' ? t('chat:readerPrompt.section') : t('chat:readerPrompt.page'),

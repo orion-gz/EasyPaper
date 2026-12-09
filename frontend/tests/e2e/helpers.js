@@ -179,7 +179,7 @@ export async function readerPoint(page, x, y) {
 
 // Document tools start collapsed; tests enter the panel through its control.
 export async function openReaderTools(reader) {
-  await reader.locator('#viewer-screen:not(.document-workspace-loading) #document-tool-chat').waitFor({ state: 'attached' })
+  await reader.locator('#viewer-screen:not(.document-workspace-loading) #document-tool-notes').waitFor({ state: 'attached' })
   await reader.locator('#chat-toggle-btn').waitFor({ state: 'visible' })
   if (await reader.locator('#chat-sidebar').evaluate(node => node.classList.contains('hidden'))) {
     await reader.locator('#chat-toggle-btn').click()
@@ -194,3 +194,18 @@ export async function waitForReaderReady(page, { text = true } = {}) {
   // Lazy PDF rendering continues after the reader controls are initialized.
   if (text) await activeReader(page).locator('.textLayer[data-segmented="true"]').first().waitFor({ state: 'visible' })
 }
+
+// Questions go through the shell AI panel; open a document tab and the panel on it.
+export async function openAiPanel(page, docId) {
+  await page.evaluate(id => { location.hash = `#viewer?id=${id}` }, docId)
+  await activeReader(page).locator('#viewer-screen:not(.document-workspace-loading) #document-find').waitFor({ state: 'visible', timeout: 20000 })
+  await page.locator('#ai-panel-toggle').click()
+  await page.locator('#ai-panel').waitFor({ state: 'visible' })
+}
+
+export async function askAiPanel(page, text) {
+  await page.locator('#ai-panel-input').fill(text)
+  await page.locator('#ai-panel-input').press('Enter')
+}
+
+export const aiPanelAnswer = page => page.locator('#ai-panel-messages .chat-message.assistant:not(.temp-typing) .message-bubble').last()

@@ -38,7 +38,6 @@
   "focus.performanceFallback": "Focus blur was reduced for this document to improve performance.",
   "a11y.chatResizer": "Resize AI chat panel",
   "a11y.graphResizer": "Resize graph details panel",
-  "a11y.chatPanel": "AI assistant",
   "a11y.toolbarMenu": "Viewer more menu",
   "kebab.sectionTranslation": "Translation",
   "kebab.sectionDocument": "Document",

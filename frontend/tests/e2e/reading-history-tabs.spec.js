@@ -119,7 +119,7 @@ test('reading and chat time stay distinct and idle time stops accumulating', asy
   const state = await setup(page)
   await page.clock.runFor(2500)
   await openReaderTools(reader(page))
-  await reader(page).locator('#chat-input').fill('draft')
+  await reader(page).locator('#document-tool-annotations').click()
   await page.clock.runFor(2500)
   await reader(page).locator('#viewer-scroll-container').click({ position: { x: 10, y: 10 } })
   await reader(page).locator('body').evaluate(() => window.__easypaperDocument.flush())

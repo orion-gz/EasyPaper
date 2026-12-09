@@ -201,7 +201,7 @@ export function createResearchGraphController(deps) {
     openFromLibrary,
     openLibraryDetailPanel,
     openAnnotationTarget,
-    openGraphPaperChatDrawer,
+    openGraphPaperChat,
     launchCompareByDocIds,
     openWhiteboardForSeed,
     switchGraphSubView,
@@ -242,7 +242,6 @@ export function createResearchGraphController(deps) {
     libraryHeatmapList,
     libraryRecommendationsBtn,
     libraryRecommendationsList,
-    chatDrawerEl,
   } = deps
 
   let graphEngine = null
@@ -3102,7 +3101,7 @@ export function createResearchGraphController(deps) {
         if (simData) simData.isFavorite = nowFav
         graphEngine?.setColorBy(colorBy)
       })
-      $('rg-chat-paper-btn')?.addEventListener('click', () => openGraphPaperChatDrawer(nodeData.doc_id))
+      $('rg-chat-paper-btn')?.addEventListener('click', () => openGraphPaperChat(nodeData.doc_id))
       $('rg-add-link-btn')?.addEventListener('click', () => openPaperLinkModal({ sourceDocId: nodeData.doc_id }))
       $('rg-paper-whiteboard-btn')?.addEventListener('click', () => openWhiteboardForSeed(nodeData.doc_id))
       $('rg-open-paper-btn')?.addEventListener('click', async () => {
@@ -3816,7 +3815,7 @@ export function createResearchGraphController(deps) {
       }
       const chatDocBtn = event.target.closest('[data-rg-open-chat-doc]')
       if (chatDocBtn) {
-        await openGraphPaperChatDrawer(chatDocBtn.dataset.rgOpenChatDoc)
+        await openGraphPaperChat(chatDocBtn.dataset.rgOpenChatDoc)
         return
       }
       const focusBtn = event.target.closest('[data-rg-focus-node]')
@@ -3914,7 +3913,7 @@ export function createResearchGraphController(deps) {
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || event.isComposing) return
       if (!isWorkspacePageVisible('graph')) return
-      if (chatDrawerEl?.classList.contains('open') || $('lib-detail-panel')?.classList.contains('open')) return
+      if ($('ai-panel')?.contains(event.target) || $('lib-detail-panel')?.classList.contains('open')) return
       if (document.activeElement?.id === 'rg-chat-input') {
         document.activeElement.blur()
         return

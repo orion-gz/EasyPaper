@@ -112,7 +112,8 @@ test('웹 문서 새로고침은 일반 문서 번역 설정과 질문 초안을
   const frame = activeReader(page)
   await expect(frame.locator('#viewer-refresh-btn')).toBeVisible()
   await openReaderTools(frame)
-  await frame.locator('#chat-input').fill('Article draft')
+  await page.locator('#ai-panel-toggle').click()
+  await page.locator('#ai-panel-input').fill('Article draft')
   await page.evaluate(() => localStorage.setItem('easypaper_style_general', 'formal'))
   let refreshedStyle
   await page.route('**/api/jobs/web-1/page/1**', route => {
@@ -125,6 +126,6 @@ test('웹 문서 새로고침은 일반 문서 번역 설정과 질문 초안을
   await expect(frame.locator('#viewer-refresh-btn')).toBeVisible({ timeout: 20000 })
   await expect(frame.locator('.article-translation').first()).toContainText('Refreshed article translation')
   expect(refreshedStyle).toBe('formal')
-  await expect(frame.locator('#chat-input')).toHaveValue('Article draft')
+  await expect(page.locator('#ai-panel-input')).toHaveValue('Article draft')
   await expect(frame.locator('#outline-sidebar')).toBeHidden()
 })

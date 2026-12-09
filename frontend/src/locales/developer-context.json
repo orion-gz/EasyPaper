@@ -95,14 +95,8 @@
   "chat:readerPrompt.section": {
     "description": "Suggested first question about the section in reader chat."
   },
-  "chat:readerScope.image": {
-    "description": "Context label above the reader chat input when asking about the image."
-  },
   "chat:readerScope.page": {
     "description": "Context label above the reader chat input when asking about the page."
-  },
-  "chat:readerScope.quote": {
-    "description": "Context label above the reader chat input when asking about the quote."
   },
   "chat:readerScope.section": {
     "description": "Context label above the reader chat input when asking about the section."
@@ -113,32 +107,8 @@
   "chat:staleRevision": {
     "description": "Badge for an assistant response generated from an older document revision."
   },
-  "chat:suggestions.general.cautions": {
-    "description": "Suggested general-document cautions question"
-  },
-  "chat:suggestions.general.procedure": {
-    "description": "Suggested general-document procedure question"
-  },
-  "chat:suggestions.general.summary": {
-    "description": "Suggested general-document summary question"
-  },
   "chat:suggestions.label": {
     "description": "Heading above suggested document-chat questions"
-  },
-  "chat:suggestions.research.method": {
-    "description": "Suggested research-paper methodology question"
-  },
-  "chat:suggestions.research.results": {
-    "description": "Suggested research-paper results question"
-  },
-  "chat:suggestions.research.summary": {
-    "description": "Suggested research-paper summary question"
-  },
-  "chat:welcome.general": {
-    "description": "Welcome message in general-document chat"
-  },
-  "chat:welcome.research": {
-    "description": "Welcome message in research-paper chat"
   },
   "common:addMenu.close": {
     "description": "Accessible label for closing the library add menu"
@@ -334,12 +304,6 @@
   },
   "common:language.zh-Hant": {
     "description": "Traditional Chinese"
-  },
-  "common:legacy.documentCopy.chat-drawer-input.general": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 이 문서에 대해 질문해보세요..."
-  },
-  "common:legacy.documentCopy.chat-drawer-input.research": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 이 논문에 대해 질문해보세요..."
   },
   "common:legacy.documentCopy.chatEmpty": {
     "description": "Empty AI chat list guidance in general document mode."
@@ -8102,9 +8066,6 @@
   },
   "viewer:a11y.blue": {
     "description": "Accessible memo color name."
-  },
-  "viewer:a11y.chatPanel": {
-    "description": "Accessible label for the viewer AI assistant panel."
   },
   "viewer:a11y.chatResizer": {
     "description": "Accessible label for the AI chat panel resize separator."
