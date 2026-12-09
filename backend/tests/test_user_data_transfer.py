@@ -279,3 +279,35 @@ def test_primer_reference_cache_points_to_imported_documents(dataset, username):
 ])
 def test_reference_remapping_leaves_unrelated_content_intact(kind, content):
     assert transfer._remap_insight_references(kind, content, {'paper-b': 'new'}) == content
+
+
+def _fresh_conversation(dataset, user='alice', doc='paper-a'):
+    from services.conversations import create_conversation
+    conv = create_conversation(user, 'document', doc, 'fresh')
+    dataset['db'].db_save_chat_message(doc, 'user', 'q', conversation_id=conv['id'])
+    dataset['db'].db_save_chat_message(doc, 'assistant', 'a', conversation_id=conv['id'])
+    return conv
+
+
+def test_roundtrip_keeps_conversations_and_their_messages(dataset):
+    from services.conversations import conversation_messages, list_conversations
+    _fresh_conversation(dataset)
+    list_conversations('alice')  # writes the derived legacy row; export must not carry it
+    with zipfile.ZipFile(backup(dataset)) as handle:
+        rows = json.loads(handle.read('manifest.json'))['tables']['conversations']
+        assert [r['title'] for r in rows] == ['fresh']
+    result = transfer.import_archive('carol', backup(dataset))
+    convs = list_conversations('carol', kind='document')
+    assert sorted(c['title'] for c in convs) == ['fresh', 'why?']
+    fresh = next(c for c in convs if not c['legacy'])
+    assert fresh['target'] == result['id_map']['paper-a']
+    assert fresh['session_key'] == f"{fresh['target']}/conv/{fresh['id']}"
+    assert [m['content'] for m in conversation_messages(fresh)] == ['q', 'a']
+    legacy = next(c for c in convs if c['legacy'])
+    assert [m['content'] for m in conversation_messages(legacy)] == ['why?', 'because']
+
+
+def test_import_accepts_archive_without_conversations_table(dataset):
+    def drop(manifest, entries):
+        manifest['tables'].pop('conversations', None)
+    transfer.import_archive('carol', rewrite(backup(dataset), drop))

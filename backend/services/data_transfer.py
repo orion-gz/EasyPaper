@@ -24,7 +24,7 @@ USER_TABLES = (
     'user_workspace_settings', 'user_language_settings', 'user_reading_profiles',
     'document_mode_metrics', 'reading_time', 'reading_time_receipts',
     'reading_sessions', 'reading_page_evidence', 'paper_reading_stats', 'folders',
-    'research_whiteboards',
+    'research_whiteboards', 'conversations',
 )
 DOC_TABLES = (
     'translations', 'chats', 'page_insights', 'document_tasks', 'parsing_diagnostics',
@@ -36,7 +36,7 @@ DOC_TABLES = (
 TABLES = ('documents', 'compare_sessions', *USER_TABLES, *DOC_TABLES,
           'document_task_pages', 'question_concepts', 'concepts', 'concept_edges', 'paper_edges')
 OPTIONAL_TABLES = frozenset({
-    'research_whiteboards',
+    'research_whiteboards', 'conversations',
     'paper2code_eligibility', 'paper2code_projects', 'paper2code_concepts',
     'paper2code_comments', 'paper2code_chats',
 })
@@ -71,6 +71,8 @@ def _snapshot(conn, username):
     sessions = docs | {row['id'] for row in tables['compare_sessions']}
     for table in USER_TABLES:
         tables[table] = _rows(conn, table, 'WHERE username = ?', (username,))
+    # Legacy conversation rows are derived from chats and recreated on read.
+    tables['conversations'] = [r for r in tables['conversations'] if not r['legacy']]
     for table in DOC_TABLES:
         tables[table] = _in_rows(conn, table, 'doc_id', sessions if table == 'chats' else docs)
     chats = {r['id'] for r in tables['chats']}
@@ -308,7 +310,7 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
             for table in (
                 'documents', 'folders', 'document_tasks', 'reparse_previews',
                 'reading_sessions', 'research_whiteboards',
-                'paper2code_concepts', 'paper2code_comments',
+                'paper2code_concepts', 'paper2code_comments', 'conversations',
             ):
                 mapping = {}
                 for row in tables.get(table, []):
@@ -411,6 +413,7 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         ('concept_id', maps['concepts']), ('concept_id_a', maps['concepts']),
                         ('concept_id_b', maps['concepts']), ('source_session_id', maps['reading_sessions']),
                         ('p2c_concept_id', maps['paper2code_concepts']),
+                        ('conversation_id', maps['conversations']),
                     ):
                         if column in row and row[column] is not None:
                             # Historical reading rows can outlive permanently deleted documents.
@@ -422,6 +425,14 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         row['content'] = _remap_insight_references(row['kind'], row['content'], live_document_ids)
                     if table == 'research_whiteboards':
                         row['state_json'] = _remap_whiteboard_state(row.get('state_json'), live_document_ids)
+                    if table == 'conversations':
+                        if row.get('legacy'):
+                            continue
+                        if row['kind'] in ('document', 'paper2code'):
+                            row['target'] = docs[row['target']]
+                            row['session_key'] = f"{row['target']}/conv/{row['id']}"
+                        else:
+                            row['session_key'] = f"conv_{row['id']}"
                     if table == 'paper2code_chats':
                         row['code_ref_json'] = _remap_paper2code_chat_code_ref(
                             row.get('code_ref_json'), maps['paper2code_concepts']

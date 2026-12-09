@@ -1,6 +1,7 @@
 """Keyword navigation over the current user's documents, notes and questions."""
 import json
 from services.db import get_db, db_search_documents, _escape_like
+from services.conversations import legacy_conversation_id
 
 
 def search_workspace(username: str, query: str, mode: str) -> list[dict]:
@@ -22,8 +23,9 @@ def search_workspace(username: str, query: str, mode: str) -> list[dict]:
     with get_db() as conn:
         memo_results = _search_memos(conn, username, mode, query)
         questions = conn.execute(
-            '''SELECT c.doc_id, c.content, d.filename,
+            '''SELECT c.id, c.doc_id, c.content, c.conversation_id, d.filename,
                       (SELECT COUNT(*) FROM chats previous WHERE previous.doc_id=c.doc_id
+                       AND previous.conversation_id IS c.conversation_id
                        AND previous.role='user' AND previous.id<c.id) AS question_index
                FROM chats c JOIN documents d ON d.id=c.doc_id
                WHERE d.username=? AND d.is_deleted=0 AND d.document_mode=? AND c.role='user'
@@ -32,7 +34,8 @@ def search_workspace(username: str, query: str, mode: str) -> list[dict]:
         ).fetchall()
     results.extend(memo_results)
     for row in questions:
-        results.append({'kind': 'question', 'doc_id': row['doc_id'], 'title': row['filename'], 'text': _snippet(row['content'], query), 'question': row['question_index']})
+        results.append({'kind': 'question', 'doc_id': row['doc_id'], 'title': row['filename'], 'text': _snippet(row['content'], query), 'question': row['question_index'],
+                        'conversation_id': row['conversation_id'] or legacy_conversation_id(row['doc_id']), 'message_id': row['id']})
     return results
 
 

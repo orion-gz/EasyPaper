@@ -229,3 +229,19 @@ def test_stream_rejects_conversation_of_deleted_document(test_client, grounded_d
     _chat_document(isolated_dirs)  # paper re-added under the same id; the conversation is gone
     r = _ask(test_client, conversation_id=conv_id)
     assert r.status_code == 404 and r.json()["detail"]["code"] == "conversation_not_found"
+
+
+def test_question_search_result_carries_conversation(isolated_dirs):
+    from services.workspace_search import search_workspace
+    from services.conversations import create_conversation, legacy_conversation_id
+    db = isolated_dirs["db"]
+    _doc(isolated_dirs)
+    db.db_save_chat_message("d1", "user", "legacy attention?")
+    new_id = create_conversation("testuser", "document", "d1", "x")["id"]
+    first = db.db_save_chat_message("d1", "user", "first attention?", conversation_id=new_id)
+    second = db.db_save_chat_message("d1", "user", "second attention?", conversation_id=new_id)
+    hits = {hit["text"]: hit for hit in search_workspace("testuser", "attention", "research") if hit["kind"] == "question"}
+    assert hits["second attention?"]["conversation_id"] == new_id and hits["second attention?"]["message_id"] == second
+    assert hits["second attention?"]["question"] == 1 and hits["first attention?"]["message_id"] == first
+    assert hits["legacy attention?"]["conversation_id"] == legacy_conversation_id("d1")
+    assert hits["legacy attention?"]["question"] == 0
