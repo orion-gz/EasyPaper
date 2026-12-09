@@ -3,6 +3,7 @@ import { renderOutlineTree } from './outlineTree.js'
 import { createAnnotationAnchor, resolveAnnotationAnchor } from './annotationAnchor.js'
 import { enhanceLibraryRow } from './libraryRowMenu.js'
 import { decorateCodeBlocks, installCodeCopy, chatMessageText } from './chatCodeBlocks.js'
+import { attachEvidenceToBubble, buildQuotedImagePayload, buildQuotedTextPayload, formatChatHtml as formatChatMarkup, formatUserChatHtml as formatUserChatMarkup, parseQuotedTextChatPayload, renderVerificationBadge, sanitizeMarkedHtml } from './aiPanel/chatFormat.js'
 import { installFieldFeedback } from './fieldFeedback.js'
 import { setStatusState } from './statusState.js'
 import { initializeLabModels } from './labModels.js'
@@ -2431,28 +2432,6 @@ function translatePage(pageNum) {
     }
   )
   pageTranslationAborts.set(pageNum, abort)
-}
-
-// ── 코드 블록 외부의 볼드체를 <strong> 태그로 미리 변환 ──
-function replaceBoldOutsideCode(text) {
-  const blocks = text.split(/(```[\s\S]*?```)/g)
-  const processedBlocks = blocks.map(block => {
-    if (block.startsWith('```') && block.endsWith('```')) {
-      return block
-    }
-    const subBlocks = block.split(/(`[^`\n]+?`)/g)
-    const processedSubBlocks = subBlocks.map(subBlock => {
-      if (subBlock.startsWith('`') && subBlock.endsWith('`')) {
-        return subBlock
-      }
-      let res = subBlock
-      res = res.replace(/\*\*((?:(?!\*\*)[\s\S])+?)\*\*/g, '<strong>$1</strong>')
-      res = res.replace(/__((?:(?!__)[\s\S])+?)__/g, '<strong>$1</strong>')
-      return res
-    })
-    return processedSubBlocks.join('')
-  })
-  return processedBlocks.join('')
 }
 
 const renderedTranslationContent = new WeakMap()
@@ -12577,14 +12556,6 @@ function renderBoldText(str) {
 // marked.parse()는 마크다운 소스에 섞인 raw HTML(<script>, onerror= 등)을 그대로
 // 통과시킨다. AI 채팅 응답/메모/체인지로그처럼 우리가 직접 작성하지 않은 텍스트를
 // marked로 렌더링한 뒤 innerHTML에 꽂아넣는 모든 지점에서는, 악성 PDF의
-// 프롬프트 인젝션으로 LLM이 <script>/onerror= 같은 태그를 그대로 재생산해
-// same-origin XSS로 이어질 수 있다(세션 쿠키는 HttpOnly라 못 훔쳐도, 로그인된
-// 사용자 권한으로 API 키 조회·계정 변경 등을 그대로 수행 가능). 이를 막기 위해
-// marked 출력은 반드시 DOMPurify로 한 번 걸러낸 뒤에만 innerHTML에 대입한다.
-function sanitizeMarkedHtml(html) {
-  return DOMPurify.sanitize(html)
-}
-
 function setLibraryAddMenuOpen(open, { restoreFocus = false } = {}) {
   const wrap = document.querySelector('.lib-add-fab-wrap')
   if (!wrap) return
@@ -17102,57 +17073,6 @@ function updateReaderChatContext() {
   }
 }
 
-function attachEvidenceToBubble(bubble, evidenceItems = []) {
-  if (!bubble || !evidenceItems.length) return
-  const byId = new Map(evidenceItems.map(item => [item.evidence_id, item]))
-  const byPage = new Map()
-  evidenceItems.forEach(item => {
-    const page = Number(item.page_num)
-    if (!byPage.has(page)) byPage.set(page, [])
-    byPage.get(page).push(item)
-  })
-  const hasExplicitLinks = Boolean(bubble.querySelector("[data-evidence-id]"))
-  bubble.querySelectorAll("[data-page-citation]").forEach(button => {
-    const page = Number(button.dataset.pageCitation)
-    const candidates = byPage.get(page)
-    const item = button.dataset.evidenceId ? byId.get(button.dataset.evidenceId)
-      : !hasExplicitLinks && candidates?.length === 1 ? candidates[0] : null
-    if (!item) return
-    button.dataset.evidenceId = item.evidence_id
-    button.dataset.evidenceQuote = item.quote || ""
-    button.dataset.evidenceOccurrence = String(item.occurrence || 1)
-    const card = document.createElement("span")
-    card.className = "chat-evidence-card"
-    const heading = document.createElement("strong")
-    heading.textContent = item.section || t("chat:evidence.source")
-    const quote = document.createElement("span")
-    quote.textContent = (item.quote || "").slice(0, 360)
-    card.append(heading, quote)
-    if (item.translation_quote) {
-      const translationHeading = document.createElement("strong")
-      translationHeading.className = "chat-evidence-translation-heading"
-      translationHeading.textContent = t("chat:evidence.translation")
-      const translation = document.createElement("span")
-      translation.textContent = item.translation_quote.slice(0, 360)
-      card.append(translationHeading, translation)
-    }
-    button.appendChild(card)
-  })
-}
-
-function renderVerificationBadge(messageElement, verification) {
-  if (!messageElement || !verification) return
-  const badge = document.createElement("div")
-  const hasRisk = Array.isArray(verification.risks) && verification.risks.length > 0
-  const linked = messageElement.querySelector('.chat-page-citation[data-evidence-quote]:not([data-evidence-quote=""])')
-  if (!hasRisk && !linked) return
-  badge.className = "chat-verification-badge " + (hasRisk ? "risk" : "verified")
-  badge.textContent = hasRisk
-    ? t("chat:evidence.risk", { count: verification.risks.length })
-    : t("chat:evidence.verified")
-  messageElement.appendChild(badge)
-}
-
 function resetChatUI() {
   withoutAutoAnimate(chatMessages, () => {
     chatMessages.innerHTML = buildChatWelcomeHtml()
@@ -17162,100 +17082,17 @@ function resetChatUI() {
 }
 
 function formatChatHtml(text, totalPages = state.totalPages, verification = null) {
-  if (!text) return ''
+  return formatChatMarkup(text, { totalPages, verification })
+}
 
-  // 0. 문장 정렬용 태그([S0], [S1] 등) 제거
-  let marker = 'EASYPAPERCITATION'
-  while (text.includes(marker)) marker += 'X'
-  const linkedCitations = []
-  if (verification?.citation_links) {
-    const chars = Array.from(text)
-    for (const [offset, id] of Object.entries(verification.citation_links)) {
-      const start = Number(offset)
-      const citation = chars.slice(start, start + 24).join('').match(/^\[p\.\d+\]/)?.[0]
-      if (!citation || !/^[A-Za-z0-9_-]+$/.test(id)) continue
-      const index = linkedCitations.push({ citation, id }) - 1
-      chars[start] = `${marker}${index}END`
-      chars.fill('', start + 1, start + citation.length)
-    }
-    text = chars.join('')
-  }
-  let t = text.replace(/\[[sS]\d+\]/g, '')
+// 같은 브라우저에 보관한 인용 이미지를 먼저 쓰고, 없으면 서버에 저장된 사본을 요청한다.
+function chatQuoteImageSource(sessionId) {
+  return quoteId => getChatQuoteImage(sessionId, quoteId)
+    || (sessionId ? `/api/library/${encodeURIComponent(sessionId)}/chat-image/${encodeURIComponent(quoteId)}` : null)
+}
 
-  const mathBlocks = []
-
-  // 1. 블록 수식: $$...$$
-  t = t.replace(/\$\$([\s\S]*?)\$\$/g, (_, f) => {
-    const id = mathBlocks.length; mathBlocks.push({ formula: f.trim(), display: true })
-    return `MATHBLOCK${id}`
-  })
-  // 2. 블록 수식: \[...\]
-  t = t.replace(/\\\[([\s\S]*?)\\\]/g, (_, f) => {
-    const id = mathBlocks.length; mathBlocks.push({ formula: f.trim(), display: true })
-    return `MATHBLOCK${id}`
-  })
-  // 3. 인라인: $...$
-  t = t.replace(/(?<!\$)\$([^\$\n]+?)\$(?!\$)/g, (_, f) => {
-    const id = mathBlocks.length; mathBlocks.push({ formula: f.trim(), display: false })
-    return `MATHBLOCK${id}`
-  })
-  // 4. 인라인: \(...\)
-  t = t.replace(/\\\(([\s\S]*?)\\\)/g, (_, f) => {
-    const id = mathBlocks.length; mathBlocks.push({ formula: f.trim(), display: false })
-    return `MATHBLOCK${id}`
-  })
-
-  // 4.3. 이스케이프된 볼드체 기호(\**, \__) 복원
-  t = t.replace(/\\+\*\*/g, '**')
-  t = t.replace(/\\+__/g, '__')
-
-  // 4.5. 볼드체 기호(**, __) 내부의 불필요한 앞뒤 공백 제거
-  t = t.replace(/\*\*\s*([\s\S]*?)\s*\*\*/g, '**$1**')
-  t = t.replace(/__\s*([\s\S]*?)\s*__/g, '__$1__')
-
-  // 4.7. 코드 블록 외부의 볼드체를 <strong> 태그로 미리 변환 (문장 부호 경계 파싱 버그 극복)
-  t = replaceBoldOutsideCode(t)
-
-  // 5. 마크다운 렌더링 (marked 사용)
-  let html = ''
-  if (marked && typeof marked.parse === 'function') {
-    html = marked.parse(t)
-  } else {
-    html = t.replace(/\n\n/g, '<br><br>').replace(/\n/g, '<br>')
-  }
-
-  // 5.5. AI가 생성한(신뢰할 수 없는) 텍스트이므로 innerHTML에 꽂기 전에 반드시 살균
-  html = sanitizeMarkedHtml(html)
-
-  // 6. 수식 플레이스홀더 복원
-  html = html.replace(/MATHBLOCK(\d+)/g, (_, idStr) => {
-    const item = mathBlocks[parseInt(idStr)]
-    if (!item) return _
-    if (window.katex) {
-      try {
-        const r = window.katex.renderToString(item.formula, { displayMode: item.display, throwOnError: false, output: 'htmlAndMathml' })
-        if (item.display) {
-          return `<div class="katex-display-wrap" data-formula="${encodeURIComponent(item.formula)}" data-display="true">${r}</div>`
-        } else {
-          return `<span class="katex-inline-wrap" data-formula="${encodeURIComponent(item.formula)}" data-display="false">${r}</span>`
-        }
-      } catch (e) {
-        return `<code class="math-error" data-formula="${encodeURIComponent(item.formula)}" data-display="${item.display}">${escapeHtml(item.formula)}</code>`
-      }
-    }
-    const delim = item.display ? '$$' : '$'
-    return `<code class="math-pending" data-formula="${encodeURIComponent(item.formula)}" data-display="${item.display}">${escapeHtml(delim + item.formula + delim)}</code>`
-  })
-
-  // sanitizer를 통과한 뒤 숫자로 검증한 단일·범위 페이지 근거만 링크한다.
-  html = linkPageCitations(html, totalPages)
-  if (linkedCitations.length) {
-    html = html.replace(new RegExp(`${marker}(\\d+)END`, 'g'), (_, index) => {
-      const { citation, id } = linkedCitations[Number(index)]
-      return linkPageCitations(citation, totalPages, id)
-    })
-  }
-  return decorateCodeBlocks(html)
+function formatUserChatHtml(content, sessionId = state.sessionId) {
+  return formatUserChatMarkup(content, { imageSrc: chatQuoteImageSource(sessionId) })
 }
 
 // 인용 이미지를 로컬/서버 어디서도 복원하지 못했을 때(<img onerror>에서 호출)
@@ -17267,71 +17104,6 @@ window.__quoteImgFallback = function(imgEl, pageInfoText) {
   span.style.opacity = '0.85'
   span.innerHTML = `${icon('image', 12, 'style="vertical-align:-2px;margin-right:2px"')}${escapeHtml(pageInfoText)}`
   imgEl.replaceWith(span)
-}
-
-function formatUserChatHtml(content, sessionId = state.sessionId) {
-  if (!content) return ''
-
-  const quotedTextPayload = parseQuotedTextChatPayload(content)
-  if (quotedTextPayload) {
-    return `<div class="message-quote"><span class="quote-symbol">❝</span><span class="quote-body">${escapeHtml(quotedTextPayload.quote)}</span></div><div class="message-text">${escapeHtml(quotedTextPayload.question)}</div>`
-  }
-
-  if (content.startsWith('[인용된 이미지')) {
-    const marker = ']\n\n질문:\n'
-    const markerIdx = content.indexOf(marker)
-    if (markerIdx !== -1) {
-      let pageInfo = content.substring(1, markerIdx)
-      const questionText = content.substring(markerIdx + marker.length)
-
-      // "(Page N)|quoteId" 형태면 quoteId로 먼저 로컬(같은 브라우저)에 저장해둔
-      // 실제 이미지를 복원하고, 없으면(다른 기기/브라우저에서 열람 중) 서버
-      // (문서별 디렉터리)에 저장된 이미지를 대신 요청한다 - 그마저도 없으면
-      // (옛 형식이거나 저장에 실패했던 경우) onerror가 기존과 동일한 텍스트
-      // placeholder로 자연스럽게 대체한다.
-      let imgSrc = null
-      const sepIdx = pageInfo.lastIndexOf('|')
-      if (sepIdx !== -1) {
-        const quoteId = pageInfo.substring(sepIdx + 1)
-        pageInfo = pageInfo.substring(0, sepIdx)
-        imgSrc = getChatQuoteImage(sessionId, quoteId)
-        if (!imgSrc && sessionId) {
-          imgSrc = `/api/library/${encodeURIComponent(sessionId)}/chat-image/${encodeURIComponent(quoteId)}`
-        }
-      }
-
-      const quoteBodyHtml = imgSrc
-        ? `<img class="message-quote-img" src="${imgSrc}" alt="Quoted Figure" onerror="${escapeHtml(`window.__quoteImgFallback(this, ${JSON.stringify(pageInfo)})`)}" />`
-        : `<span class="quote-body" style="font-size: 11px; opacity: 0.85;">${icon('image', 12, 'style="vertical-align:-2px;margin-right:2px"')}${escapeHtml(pageInfo)}</span>`
-      return `<div class="message-quote"><span class="quote-symbol">❝</span>${quoteBodyHtml}</div><div class="message-text">${escapeHtml(questionText)}</div>`
-    }
-  }
-
-  return escapeHtml(content)
-}
-
-// 새 형식은 메모를 원래 본문 선택 범위에 다시 연결할 수 있도록 페이지와 VTM
-// 문자 범위를 함께 저장한다. 메타데이터가 없는 기존 채팅도 계속 렌더링한다.
-function parseQuotedTextChatPayload(content) {
-  if (!content || !content.startsWith('[인용된 본문 내용')) return null
-  const marker = '\n\n[질문]:\n'
-  const markerIdx = content.indexOf(marker)
-  if (markerIdx === -1) return null
-  const headerEnd = content.indexOf('\n')
-  if (headerEnd === -1 || headerEnd > markerIdx) return null
-  const header = content.substring(0, headerEnd)
-  const locationMatch = header.match(/\(Page (\d+), chars (\d+)-(\d+)\)/)
-  const quoteSection = content.substring(headerEnd + 1, markerIdx)
-  const quote = quoteSection.startsWith('"') && quoteSection.endsWith('"')
-    ? quoteSection.slice(1, -1)
-    : quoteSection
-  return {
-    quote,
-    question: content.substring(markerIdx + marker.length),
-    pageNum: locationMatch ? Number(locationMatch[1]) : null,
-    charStart: locationMatch ? Number(locationMatch[2]) : null,
-    charEnd: locationMatch ? Number(locationMatch[3]) : null,
-  }
 }
 
 function updateChatSendBtnIcon(isGenerating) {
@@ -17719,8 +17491,7 @@ async function sendChatMessage({ verifyEvidence = false } = {}) {
     const charEnd = typeof state.quotedText === 'object' ? state.quotedText?.charEnd : null
     const hasLocation = Number.isInteger(sourcePage) && sourcePage > 0
       && Number.isInteger(charStart) && Number.isInteger(charEnd) && charStart < charEnd
-    const location = hasLocation ? ` (Page ${sourcePage}, chars ${charStart}-${charEnd})` : ''
-    const fullPayload = `[인용된 본문 내용${location}]:\n"${quotedText}"\n\n[질문]:\n${text}`
+    const fullPayload = buildQuotedTextPayload({ quote: quotedText, question: text, pageNum: sourcePage, charStart, charEnd })
     if (hasLocation) quotedMemoContextForThisTurn = { quote: quotedText, question: text, pageNum: sourcePage, charStart, charEnd }
 
     // UI에 답장/인용구 레이아웃으로 표시
@@ -17738,7 +17509,7 @@ async function sendChatMessage({ verifyEvidence = false } = {}) {
     const quoteId = `qimg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
     if (Number.isInteger(state.quotedImagePage) && state.quotedImagePage > 0) contextPageForThisTurn = state.quotedImagePage
     saveChatQuoteImage(state.sessionId, quoteId, state.quotedImage)
-    const fullPayload = `[인용된 이미지 (Page ${state.quotedImagePage})|${quoteId}]\n\n질문:\n${text}`
+    const fullPayload = buildQuotedImagePayload({ page: state.quotedImagePage, quoteId, question: text })
     imageForThisTurn = state.quotedImage.replace(/^data:image\/\w+;base64,/, '')
 
     // UI에 답장/인용구 레이아웃으로 표시
