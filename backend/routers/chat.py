@@ -306,6 +306,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
     visual_auto = bool(screen and screen.include_visual is None and _VISUAL_QUESTION_RE.search(latest_question))
     should_attach_visual = viewer_mode and bool(current_page) and (visual_requested or visual_auto)
     page_image = data.image_base64
+    rendered_page = None
     visual_included = bool(page_image)
     visual_reason = "quoted_image" if page_image else None
     if should_attach_visual and not page_image:
@@ -318,6 +319,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
             )
             if rendered and len(rendered) <= _MAX_RENDERED_PAGE_IMAGE_CHARS:
                 page_image = rendered
+                rendered_page = int(current_page)
                 visual_included = True
                 visual_reason = "manual" if visual_requested else "visual_question"
             else:
@@ -358,6 +360,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
             async for token in stream_chat(
                 system_prompt, history_messages, session_id=session_id, page_image_b64=page_image,
                 turn_header="\n\n".join(turn_header), turn_evidence=context_result.evidence,
+                page_image_page=rendered_page,
             ):
                 full_response.append(token)
             from services.context_retrieval import restore_evidence, validate_evidence_citations
