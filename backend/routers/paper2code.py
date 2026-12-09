@@ -20,7 +20,7 @@ from services.auth import get_current_user
 from services.context_retrieval import retrieve_context, validate_evidence_citations
 from services.document_policy import build_assistant_prompt
 from services.document_tasks import get_task
-from services.llm_client import stream_with_override
+from services.llm_client import ephemeral_session_id, stream_with_override
 from services.ownership import require_owned_document as require_document_owner
 from services.processing_policy import ensure_processing_allowed, provider_is_local
 from services.rate_limiter import enforce_rate_limit
@@ -552,7 +552,7 @@ async def _semantic_verify_code_chat(
             provider=provider,
             model=model,
             effort="low",
-            session_id=f"{doc_id}/paper2code_verify",
+            session_id=ephemeral_session_id(doc_id),
             is_chat=False,
             usage_label="paper2code_chat_verify",
         ):

@@ -320,7 +320,8 @@ def _remove_cli_session(session_key: str) -> None:
 def _legacy_cli_session_keys(doc_id: str) -> list:
     """세션 재구성 전 문서별로 따로 쓰던 CLI 세션 key들. 지금은 일회성 세션을 쓴다."""
     from services.easy_english import LEGACY_CLI_SESSION_SUFFIX
-    keys = [f"{doc_id}{LEGACY_CLI_SESSION_SUFFIX}", f"{doc_id}/full-summary", f"{doc_id}/evidence_verification"]
+    keys = [f"{doc_id}{LEGACY_CLI_SESSION_SUFFIX}", f"{doc_id}/full-summary", f"{doc_id}/evidence_verification",
+            f"{doc_id}/paper2code_verify", f"{doc_id}/paper2code_verify_full_example"]
     chapter_dir = os.path.join(LIBRARY_DIR, doc_id, "chapter")
     if os.path.isdir(chapter_dir):
         keys += [f"{doc_id}/chapter/{name}" for name in os.listdir(chapter_dir)]
@@ -346,6 +347,8 @@ def migrate_cli_sessions_v1() -> int:
             reset_cli_session(doc_id)
             for key in _legacy_cli_session_keys(doc_id):
                 _remove_cli_session(key)
+            # CLI에 넘긴 페이지·캡처 이미지는 이제 호출이 끝나면 지운다. 그 전에 쌓인 것.
+            shutil.rmtree(os.path.join(doc_dir, "chat_captures"), ignore_errors=True)
             reset_count += 1
         except Exception as exc:
             print(f"[migrate_cli_sessions_v1] {doc_id}: {exc}")

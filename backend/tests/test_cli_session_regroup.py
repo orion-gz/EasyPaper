@@ -49,7 +49,7 @@ def test_migration_resets_existing_documents_once(isolated_dirs, monkeypatch):
     os.makedirs(doc_dir)
     with open(os.path.join(doc_dir, "ai_session.json"), "w", encoding="utf-8") as f:
         json.dump({"last_provider": "codex", "providers": {"codex": {"conversation_id": "t", "chat_context_sent": True}}}, f)
-    for legacy in ("chapter/ch1", "full-summary", "easy_english/cli"):
+    for legacy in ("chapter/ch1", "full-summary", "easy_english/cli", "paper2code_verify", "chat_captures"):
         os.makedirs(os.path.join(doc_dir, legacy))
     os.makedirs(os.path.join(doc_dir, "easy_english", "results"))
     os.makedirs(os.path.join(library_dir, "wb_synth_0123456789ab"))
@@ -58,6 +58,7 @@ def test_migration_resets_existing_documents_once(isolated_dirs, monkeypatch):
     assert library.migrate_cli_sessions_v1() == 0
 
     assert "doc_a" in deleted and "doc_a/chapter/ch1" in deleted and "wb_synth_0123456789ab" in deleted
+    assert "doc_a/paper2code_verify" in deleted
     assert llm_client.get_ai_session_meta("doc_a") == {"providers": {}, "generation": 1}
     assert sorted(os.listdir(doc_dir)) == ["ai_session.json", "easy_english"]
     # Easy English results are a cache, not a session.

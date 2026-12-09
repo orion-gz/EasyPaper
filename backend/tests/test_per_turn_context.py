@@ -225,3 +225,41 @@ def test_cli_sends_each_rendered_page_image_once_per_session(isolated_dirs, monk
     llm_client.bump_session_generation("doc")  # 새 대화는 이미지를 본 적이 없다
     ask(5)
     assert attached[-1] == "PAGE" and "attached earlier" not in seen[-1][0]
+
+
+def test_cli_capture_image_file_is_removed_after_the_call(isolated_dirs, monkeypatch):
+    seen = _fake_cli(monkeypatch)
+    captures = isolated_dirs["library_dir"] / "doc" / "chat_captures"
+
+    def ask():
+        async def run():
+            return [t async for t in llm_client.stream_chat(
+                "FIXED-SYSTEM", [{"role": "user", "content": "What is this?"}], session_id="doc",
+                page_image_b64="aW1n",
+            )]
+        return asyncio.run(run())
+
+    ask()
+    assert "chat_captures" in seen[0][0] and list(captures.iterdir()) == []
+
+    async def failing_cli(*_args, **_kwargs):
+        raise RuntimeError("cli failed")
+        yield
+    monkeypatch.setattr(llm_client, "stream_claude_code", failing_cli)
+    try:
+        ask()
+    except RuntimeError:
+        pass
+    assert list(captures.iterdir()) == []
+
+
+def test_session_locks_are_shared_while_held_and_dropped_when_unused():
+    import gc
+    lock = llm_client._get_claude_code_session_lock("doc-lock")
+    assert llm_client._get_claude_code_session_lock("doc-lock") is lock
+    meta_lock = llm_client._get_session_meta_lock("doc-lock")
+    assert llm_client._get_session_meta_lock("doc-lock") is meta_lock
+    del lock, meta_lock
+    gc.collect()
+    assert "doc-lock" not in llm_client._claude_code_session_locks
+    assert "doc-lock" not in llm_client._session_meta_locks
