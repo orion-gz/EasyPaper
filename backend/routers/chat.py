@@ -9,7 +9,8 @@ from typing import List, Optional, Literal
 
 from routers.upload import sessions, ensure_session, require_session_owner
 from services.ownership import require_owned_document, require_owned_documents
-from services.llm_client import stream_chat, ephemeral_session_id
+from services.llm_client import stream_chat, ephemeral_session_id, claude_code_busy
+from services.conversations import conversation_title, create_conversation, get_conversation
 from services.db import (
     db_save_chat_message,
     db_get_chat_history,
@@ -80,6 +81,9 @@ class ChatRequest(BaseModel):
     selected_text: Optional[str] = Field(default=None, max_length=20_000)
     screen_context: Optional["ScreenContext"] = None
     verify_evidence: bool = False
+    # AI 패널 대화. 둘 다 없으면 예전처럼 문서의 legacy 기록에 이어 쓴다.
+    conversation_id: Optional[str] = Field(default=None, max_length=64)
+    new_conversation: bool = False
 
 
 class ScreenContext(BaseModel):
@@ -218,6 +222,15 @@ async def _semantic_verify_answer(answer: str, evidence: list[dict], session_id:
 async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current_user)):
     session_id = data.session_id
     session = await asyncio.to_thread(require_session_owner, session_id, current_user)
+    conversation = None
+    if data.conversation_id:
+        conversation = await asyncio.to_thread(get_conversation, data.conversation_id, current_user)
+        if not conversation:
+            raise HTTPException(status_code=404, detail={
+                "code": "conversation_not_found", "fallback": "Conversation not found."})
+        if conversation["kind"] != "document" or conversation["target"] != session_id:
+            raise HTTPException(status_code=400, detail={
+                "code": "conversation_target_mismatch", "fallback": "Conversation belongs to another target."})
     from services.processing_policy import ensure_processing_allowed, provider_is_local
     ensure_processing_allowed(session, "chat")
 
@@ -332,10 +345,18 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
     system_prompt = build_assistant_prompt(document_mode, document_type, filename, profile) + _followup_rules(document_mode, document_type)
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
 
+    if data.new_conversation and not conversation:
+        conversation = await asyncio.to_thread(
+            create_conversation, current_user, "document", session_id, conversation_title(latest_question))
+    # 대화마다 CLI 세션(과 근거 장부)이 따로다. legacy 대화는 예전 키(doc_id)를 쓴다.
+    cli_key = conversation["session_key"] if conversation else session_id
+    conversation_scope = conversation["id"] if conversation and not conversation["legacy"] else None
+
     question_chat_id = None
     if data.messages:
         latest_msg = data.messages[-1]
-        question_chat_id = db_save_chat_message(session_id, latest_msg.role, latest_msg.content)
+        question_chat_id = db_save_chat_message(
+            session_id, latest_msg.role, latest_msg.content, conversation_id=conversation_scope)
         if data.image_base64:
             marker_match = _QUOTE_IMAGE_MARKER_RE.match(latest_msg.content)
             if marker_match:
@@ -345,6 +366,8 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                     print(f"[chat_stream] quoted image save failed ({session_id}): {exc}")
 
     async def event_generator():
+        if data.new_conversation and conversation:
+            yield _sse("conversation", {key: conversation[key] for key in ("id", "kind", "target", "title")})
         context_payload = {
             "mode": "viewer" if viewer_mode else "standalone",
             "page_num": current_page,
@@ -355,10 +378,12 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
             "evidence_count": len(context_result.evidence),
         }
         yield _sse("context", context_payload)
+        if provider == "claude_code" and claude_code_busy():
+            yield _sse("queued", {"reason": "provider_busy"})
         try:
             full_response = []
             async for token in stream_chat(
-                system_prompt, history_messages, session_id=session_id, page_image_b64=page_image,
+                system_prompt, history_messages, session_id=cli_key, page_image_b64=page_image,
                 turn_header="\n\n".join(turn_header), turn_evidence=context_result.evidence,
                 page_image_page=rendered_page,
             ):
@@ -369,7 +394,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
             # A resumed CLI session may cite evidence it received in earlier turns.
             evidence = list(context_result.evidence) + restore_evidence(
                 session_id, pages, content_revision, answer, context_result.evidence,
-                get_sent_evidence(session_id, provider),
+                get_sent_evidence(cli_key, provider),
             )
             assistant_content, cited_evidence, verification = validate_evidence_citations(answer, evidence)
             for item in cited_evidence:
@@ -403,7 +428,8 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 yield _sse("answer", {"delta": assistant_content[offset:offset + 240]})
             answer_chat_id = None
             if assistant_content:
-                answer_chat_id = db_save_chat_message(session_id, "assistant", assistant_content)
+                answer_chat_id = db_save_chat_message(
+                    session_id, "assistant", assistant_content, conversation_id=conversation_scope)
                 if answer_chat_id is not None:
                     db_save_chat_verification(answer_chat_id, verification)
                     db_save_chat_evidence(answer_chat_id, session_id, cited_evidence, verification)

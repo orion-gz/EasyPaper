@@ -1,4 +1,8 @@
-from tests.test_grounded_screen_context import _chat_document
+import pytest
+
+import routers.chat as chat_router
+from tests.test_grounded_screen_context import _chat_document, _events, grounded_doc  # noqa: F401
+from tests.test_per_turn_context import _fake_cli
 
 
 def _doc(isolated_dirs, doc_id="d1", username="testuser"):
@@ -127,3 +131,101 @@ def test_conversations_of_other_users_are_invisible(test_client, isolated_dirs):
     assert test_client.get("/api/conversations").json()["conversations"] == []
     assert test_client.get(f"/api/conversations/{other_id}/messages").status_code == 404
     assert test_client.delete(f"/api/conversations/{other_id}").status_code == 404
+
+
+def _ask(test_client, question="What does Figure 1 show?", **body):
+    return test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc", "messages": [{"role": "user", "content": question}], **body})
+
+
+def _fake_stream(monkeypatch):
+    seen = []
+
+    async def fake_stream(system_prompt, messages, session_id=None, turn_evidence=(), **kw):
+        seen.append(session_id)
+        yield "Answer [E:" + turn_evidence[0]["evidence_id"] + "]."
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
+    return seen
+
+
+def test_new_conversation_streams_with_its_own_cli_key(test_client, grounded_doc, monkeypatch):
+    seen = _fake_stream(monkeypatch)
+    events = _events(_ask(test_client, new_conversation=True))
+    assert events[0][0] == "conversation" and events[1][0] == "context"
+    conv = events[0][1]
+    assert conv["title"] == "What does Figure 1 show?" and conv["kind"] == "document" and conv["target"] == "grounded-doc"
+    assert seen == [f"grounded-doc/conv/{conv['id']}"]
+    msgs = test_client.get(f"/api/conversations/{conv['id']}/messages").json()["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant"] and msgs[1]["evidence"]
+    assert test_client.get("/api/chat/grounded-doc/history").json()["history"] == []  # legacy untouched
+
+    _events(_ask(test_client, "And table 2?", conversation_id=conv["id"]))
+    assert seen[-1] == f"grounded-doc/conv/{conv['id']}"
+    msgs = test_client.get(f"/api/conversations/{conv['id']}/messages").json()["messages"]
+    assert [m["content"] for m in msgs][2] == "And table 2?"
+
+
+def test_legacy_request_keeps_document_key(test_client, grounded_doc, monkeypatch):
+    seen = _fake_stream(monkeypatch)
+    events = _events(_ask(test_client))
+    assert events[0][0] == "context" and seen == ["grounded-doc"]
+    assert len(test_client.get("/api/chat/grounded-doc/history").json()["history"]) == 2
+
+
+def test_new_conversation_has_its_own_evidence_ledger(test_client, grounded_doc, monkeypatch):
+    prompts = _fake_cli(monkeypatch)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "claude_code")
+    monkeypatch.setattr("config.get_chat_model", lambda: "sonnet")
+    first = _events(_ask(test_client, new_conversation=True))
+    _events(_ask(test_client, conversation_id=first[0][1]["id"]))
+    assert "Also relevant, supplied earlier" in prompts[1][0]
+    _events(_ask(test_client, new_conversation=True))
+    turn_block_seen_by_b = prompts[2][0]
+    assert "Also relevant, supplied earlier" not in turn_block_seen_by_b
+    assert "Figure 1 shows the grounded accuracy result." in turn_block_seen_by_b
+
+
+def test_queued_event_when_claude_code_is_busy(test_client, grounded_doc, monkeypatch):
+    monkeypatch.setattr("config.get_chat_provider", lambda: "claude_code")
+    monkeypatch.setattr(chat_router, "claude_code_busy", lambda: True)
+    _fake_stream(monkeypatch)
+    names = [name for name, _ in _events(_ask(test_client))]
+    assert names.index("queued") == names.index("context") + 1
+    monkeypatch.setattr(chat_router, "claude_code_busy", lambda: False)
+    assert "queued" not in [name for name, _ in _events(_ask(test_client, "again?"))]
+
+
+def test_claude_code_busy_reflects_the_global_call_lock():
+    import asyncio
+    from services.llm_client import _get_claude_code_call_lock, claude_code_busy
+
+    async def run():
+        assert claude_code_busy() is False
+        async with _get_claude_code_call_lock():
+            assert claude_code_busy() is True
+    asyncio.run(run())
+
+
+def test_stream_rejects_conversation_of_other_target(test_client, grounded_doc, isolated_dirs, monkeypatch):
+    _fake_stream(monkeypatch)
+    _doc(isolated_dirs, "other-doc")
+    from services.conversations import create_conversation
+    other_id = create_conversation("testuser", "document", "other-doc", "x")["id"]
+    r = _ask(test_client, conversation_id=other_id)
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "conversation_target_mismatch"
+
+
+def test_stream_rejects_unknown_conversation(test_client, grounded_doc, monkeypatch):
+    _fake_stream(monkeypatch)
+    r = _ask(test_client, conversation_id="nope")
+    assert r.status_code == 404 and r.json()["detail"]["code"] == "conversation_not_found"
+
+
+def test_stream_rejects_conversation_of_deleted_document(test_client, grounded_doc, isolated_dirs, monkeypatch):
+    _fake_stream(monkeypatch)
+    from services.conversations import create_conversation
+    conv_id = create_conversation("testuser", "document", "grounded-doc", "x")["id"]
+    isolated_dirs["db"].db_delete_document("grounded-doc")
+    _chat_document(isolated_dirs)  # paper re-added under the same id; the conversation is gone
+    r = _ask(test_client, conversation_id=conv_id)
+    assert r.status_code == 404 and r.json()["detail"]["code"] == "conversation_not_found"

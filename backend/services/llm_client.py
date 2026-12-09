@@ -1698,6 +1698,12 @@ def _get_claude_code_call_lock():
     return _claude_code_call_locks[loop]
 
 
+def claude_code_busy() -> bool:
+    """Claude Code 전역 호출 lock을 다른 요청이 쥐고 있으면 True(이번 호출은 대기한다)."""
+    lock = _claude_code_call_locks.get(asyncio.get_running_loop())
+    return bool(lock and lock.locked())
+
+
 def _keyed_lock(locks: weakref.WeakValueDictionary, key: str, factory):
     """key별 공유 lock. 쓰는 동안은 호출자가 강한 참조를 쥐고 있고, 아무도 쓰지
     않으면 dict에서 사라진다(graph·compare 채팅처럼 key가 계속 새로 생겨도 쌓이지 않는다)."""
