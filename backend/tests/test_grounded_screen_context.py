@@ -374,29 +374,6 @@ def test_valid_selected_text_uses_server_canonical_quote(
     assert events["evidence"]["items"][0]["quote"] == "Figure 1 shows the grounded accuracy result."
 
 
-def test_suggestions_reject_forged_selection_before_rate_accounting(
-    test_client, grounded_doc, monkeypatch,
-):
-    import routers.chat as chat_router
-    calls = []
-    monkeypatch.setattr(chat_router, "enforce_rate_limit", lambda *_args: calls.append("rate"))
-
-    async def forbidden_suggestions(*_args, **_kwargs):
-        calls.append("llm")
-        return []
-
-    monkeypatch.setattr(chat_router, "generate_suggested_questions", forbidden_suggestions)
-    response = test_client.post("/api/chat/suggestions", json={
-        "session_id": "grounded-doc",
-        "messages": [{"role": "user", "content": "question"}],
-        "current_page": 1,
-        "selected_text": "This forged text is not in the PDF.",
-    })
-    assert response.status_code == 400
-    assert response.json()["code"] == "selected_text_not_on_page"
-    assert calls == []
-
-
 def test_cli_answer_may_cite_evidence_supplied_in_an_earlier_turn(test_client, grounded_doc, monkeypatch):
     import routers.chat as chat_router
     import services.llm_client as llm_client
@@ -424,3 +401,34 @@ def test_cli_answer_may_cite_evidence_supplied_in_an_earlier_turn(test_client, g
     assert "invalid_evidence_id" not in events["verification"]["risks"]
     assert "[p.2]" in events["answer"]["delta"]
     assert earlier["evidence_id"] in {item["evidence_id"] for item in events["evidence"]["items"]}
+
+
+def test_follow_up_questions_ride_on_the_answer_not_a_second_call(test_client, grounded_doc, isolated_dirs, monkeypatch):
+    import routers.chat as chat_router
+    systems = []
+
+    async def fake_stream(system_prompt, messages, turn_evidence=(), **_kwargs):
+        systems.append(system_prompt)
+        yield (f"Figure 1 shows accuracy [E:{turn_evidence[0]['evidence_id']}].\n\n"
+               "<<<SQ>>>\nSQ1: What baseline is used?\n**SQ2:** How large is the dataset?\nSQ3: Why does it work?")
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
+    response = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "Explain figure 1"}],
+        "screen_context": {"mode": "viewer", "page_num": 1, "include_visual": False},
+    })
+    events = dict(_events(response))
+    assert len(systems) == 1 and "<<<SQ>>>" in systems[0]  # 추천 질문용 호출이 따로 없다
+    assert events["done"]["suggested_questions"] == [
+        "What baseline is used?", "How large is the dataset?", "Why does it work?",
+    ]
+    assert "SQ1" not in events["answer"]["delta"] and "<<<SQ>>>" not in events["answer"]["delta"]
+    assert events["verification"]["risks"] == []
+    assert "SQ1" not in isolated_dirs["db"].db_get_chat_history("grounded-doc")[-1]["content"]
+
+
+def test_follow_up_lines_without_marker_are_still_cut_from_the_answer():
+    from routers.chat import _split_followups
+    assert _split_followups("Answer [E:a].\n\nSQ1: One?\nSQ2: Two?\n") == ("Answer [E:a].", ["One?", "Two?"])
+    assert _split_followups("Plain answer.") == ("Plain answer.", [])

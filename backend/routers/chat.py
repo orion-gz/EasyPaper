@@ -9,7 +9,7 @@ from typing import List, Optional, Literal
 
 from routers.upload import sessions, ensure_session, require_session_owner
 from services.ownership import require_owned_document, require_owned_documents
-from services.llm_client import stream_chat, generate_suggested_questions, ephemeral_session_id
+from services.llm_client import stream_chat, ephemeral_session_id
 from services.db import (
     db_save_chat_message,
     db_get_chat_history,
@@ -27,6 +27,36 @@ from services.rate_limiter import enforce_rate_limit
 # 프론트가 이미지 인용 메시지에 붙이는 "[인용된 이미지 (Page N)|quoteId]" 마커에서
 # quoteId만 뽑아낸다 - main.js의 sendChatMessage()가 만드는 placeholder 형식과 맞춰야 한다.
 _QUOTE_IMAGE_MARKER_RE = re.compile(r'^\[인용된 이미지[^\]|]*\|([A-Za-z0-9_]+)\]')
+# 추천 질문은 본 답변 끝에 함께 받는다 - 답변마다 LLM을 한 번 더 부르지 않는다.
+_FOLLOWUP_MARKER = "<<<SQ>>>"
+_FOLLOWUP_LINE_RE = re.compile(r"^[\s\-*>]*SQ[1-3]\**\s*[:.)]\**\s*(.+)$", re.IGNORECASE)
+
+
+def _followup_rules(document_mode: str, document_type: str) -> str:
+    from services.document_policy import get_policy
+    return (
+        "\n\n[FOLLOW-UP QUESTIONS]\n"
+        f"After the answer, output a line containing only {_FOLLOWUP_MARKER}, then exactly three distinct "
+        "follow-up questions the reader could ask next, one per line, labelled SQ1:, SQ2:, SQ3:. "
+        f"{get_policy(document_mode, document_type).question_rules} "
+        "Each must be answerable from the document, extend rather than repeat the answer, use the language "
+        "of the user's question, end with a question mark, and contain no evidence IDs."
+    )
+
+
+def _split_followups(answer: str) -> tuple[str, list[str]]:
+    """답변 끝의 추천 질문 블록을 떼어 낸다. 표식을 빠뜨렸어도 끝에 붙은 SQ 줄은 잘라 낸다."""
+    body, marker, tail = answer.rpartition(_FOLLOWUP_MARKER)
+    lines = tail.splitlines()
+    if not marker:
+        lines = answer.splitlines()
+        cut = len(lines)
+        while cut and (not lines[cut - 1].strip() or _FOLLOWUP_LINE_RE.match(lines[cut - 1])):
+            cut -= 1
+        body, lines = "\n".join(lines[:cut]), lines[cut:]
+    questions = [m.group(1).strip().rstrip("*").strip() for line in lines if (m := _FOLLOWUP_LINE_RE.match(line))]
+    return body.rstrip(), questions[:3]
+
 
 router = APIRouter()
 
@@ -295,7 +325,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
 
     from services.document_policy import build_assistant_prompt
     filename = session.get("filename", "알 수 없음")
-    system_prompt = build_assistant_prompt(document_mode, document_type, filename)
+    system_prompt = build_assistant_prompt(document_mode, document_type, filename) + _followup_rules(document_mode, document_type)
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
 
     question_chat_id = None
@@ -330,7 +360,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 full_response.append(token)
             from services.context_retrieval import restore_evidence, validate_evidence_citations
             from services.llm_client import get_sent_evidence
-            answer = "".join(full_response).strip()
+            answer, suggested_questions = _split_followups("".join(full_response).strip())
             # A resumed CLI session may cite evidence it received in earlier turns.
             evidence = list(context_result.evidence) + restore_evidence(
                 session_id, pages, content_revision, answer, context_result.evidence,
@@ -377,7 +407,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                     asyncio.create_task(sync_question_for_graph(question_chat_id, session_id, latest_msg.content))
             yield _sse("evidence", {"answer_message_id": answer_chat_id, "items": cited_evidence})
             yield _sse("verification", verification)
-            yield _sse("done", {"answer_message_id": answer_chat_id})
+            yield _sse("done", {"answer_message_id": answer_chat_id, "suggested_questions": suggested_questions})
         except Exception as exc:
             yield _sse("error", {"code": "chat_stream_failed", "message": str(exc)})
             yield _sse("done", {"failed": True})
@@ -386,47 +416,6 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
         event_generator(), media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
     )
-
-
-@router.post("/chat/suggestions")
-async def chat_suggestions(data: ChatRequest, current_user: str = Depends(get_current_user)):
-    """직전 어시스턴트 답변과 논문 본문을 참고해 후속 질문 3개를 추천합니다. 채팅
-    기록(chats 테이블)에는 남기지 않는 보조 UI(추천 질문 칩) 전용 엔드포인트입니다."""
-    session_id = data.session_id
-    session = await asyncio.to_thread(require_session_owner, session_id, current_user)
-    from services.processing_policy import ensure_processing_allowed
-    ensure_processing_allowed(session, "chat")
-
-    pages = session.get("pages", [])
-    total_pages = max((int(page.get("page_num") or 0) for page in pages), default=0)
-    if data.current_page and data.current_page > total_pages:
-        raise HTTPException(status_code=400, detail={
-            "code": "screen_page_out_of_range",
-            "params": {"page_num": data.current_page, "total_pages": total_pages},
-            "fallback": "The requested viewer page is outside this document.",
-        })
-    selected_text = _validated_selected_text(pages, data.current_page, data.selected_text)
-    enforce_rate_limit("chat", current_user)
-    history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
-    latest_question = data.messages[-1].content if data.messages else ""
-    from services.context_retrieval import retrieve_context
-    paper_text = retrieve_context(
-        session_id, pages, latest_question, current_page=data.current_page,
-        selected_text=selected_text, budget=6000, max_chunks=5,
-    ).text
-
-    filename = session.get("filename", "알 수 없음")
-
-    try:
-        questions = await generate_suggested_questions(
-            paper_text, history_messages, doc_title=filename, session_id=ephemeral_session_id(session_id),
-            document_mode=session.get("document_mode", "research"),
-            document_type=session.get("document_type", "research_paper"),
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"추천 질문 생성 실패: {str(e)}")
-
-    return {"questions": questions}
 
 
 @router.post("/chat/graph/stream")

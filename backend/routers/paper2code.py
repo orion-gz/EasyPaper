@@ -555,7 +555,6 @@ async def _semantic_verify_code_chat(
             session_id=f"{doc_id}/paper2code_verify",
             is_chat=False,
             usage_label="paper2code_chat_verify",
-            always_include_turn_context=False,
         ):
             chunks.append(token)
             if sum(len(chunk) for chunk in chunks) > 8000:
@@ -1049,7 +1048,6 @@ async def stream_paper2code_chat(
                 session_id=f"{doc_id}/paper2code",
                 is_chat=True,
                 usage_label="paper2code_chat",
-                always_include_turn_context=True,
             ):
                 full_response.append(token)
 

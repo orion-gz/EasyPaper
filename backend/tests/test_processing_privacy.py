@@ -90,7 +90,7 @@ def test_chat_policy_blocks_before_rate_accounting(test_client, monkeypatch):
     calls = []
     monkeypatch.setattr(chat_router, "enforce_rate_limit", lambda *_args: calls.append(True))
     try:
-        response = test_client.post("/api/chat/suggestions", json={
+        response = test_client.post("/api/chat/stream", json={
             "session_id": session_id, "messages": [{"role": "user", "content": "question"}],
         })
     finally:
