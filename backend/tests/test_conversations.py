@@ -116,6 +116,7 @@ def test_conversation_endpoints_list_read_delete(test_client, isolated_dirs, mon
     assert {c["legacy"] for c in listed} == {0, 1}
     assert all("session_key" not in c and "username" not in c for c in listed)
     assert all(c["last_message_at"] for c in listed)
+    assert {c["target_label"] for c in listed} == {"Paper"}
     body = test_client.get(f"/api/conversations/{new_id}/messages").json()
     assert body["conversation"]["id"] == new_id and "session_key" not in body["conversation"]
     assert [m["content"] for m in body["messages"]] == ["new question"]

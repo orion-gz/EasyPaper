@@ -28,6 +28,8 @@ import { createEasyEnglishController } from './easyEnglish.js'
 import { createReadingClock, createReadingOutbox, isReadingWindowActive } from './readingHeartbeat.js'
 import { createReaderCommandActions } from './readerCommandActions.js'
 import { createWorkspaceTabs } from './workspaceTabs.js'
+import { installAiPanel } from './aiPanel/aiPanel.js'
+import { createDocumentAdapter } from './aiPanel/documentAdapter.js'
 import { initializeDesktopWindow } from './desktopWindow.js'
 import { initUiStyleSync } from './themes/uiStyleEngine.js'
 import { installProximitySpotlight, bindSlidingIndicator, enableAutoAnimate, withoutAutoAnimate, flipKeyedRebuild } from './interactiveUi.js'
@@ -88,6 +90,7 @@ import { checkPaper2CodeEligibilityAndNotify, navigateToPaper2Code, PAPER2CODE_D
 import { getApiEffortTiers, normalizeApiEffort, formatEffortTierLabel, extractVariantEffort, findVariantForEffort } from './paper2code/paper2codeEffort.js'
 
 let tabWorkspace = null
+let aiPanel = null
 let researchGraphController = null
 // The host owns shell policy; storage events also cover settings in reader frames.
 function syncMinimalUi() {
@@ -3650,6 +3653,8 @@ async function checkAuthentication() {
           }
           state.currentWorkspacePage = page
         },
+        focusChanged: tab => aiPanel?.focusTab(tab),
+        panelShortcut: event => aiPanel?.handleShortcut(event) || false,
         openChat: async (id, isCurrent) => {
           if (!id) return
           const doc = await fetchLibraryDoc(id)
@@ -3678,6 +3683,7 @@ async function checkAuthentication() {
         }
         document.querySelector('.workspace-topnav-actions').append(actions)
       }
+      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: { document: createDocumentAdapter() }, toast: showToast, confirm: message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') }) })
       await tabWorkspace.start(state.username, workspaceModeController.getMode())
     } else if (location.hash && location.hash.startsWith('#viewer?id=')) {
       // 뷰어로 바로 진입하는 경로라 라이브러리 화면이 렌더링되지 않으므로,

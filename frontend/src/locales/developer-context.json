@@ -10382,5 +10382,59 @@
   },
   "errors:conversation_target_mismatch": {
     "description": "An AI panel send named a conversation that belongs to another document or target."
+  },
+  "chat:panel.toggle": {
+    "description": "Accessible name of the topbar button that opens the global AI panel."
+  },
+  "chat:panel.toggleShortcut": {
+    "description": "Tooltip of the topbar AI button, including its keyboard shortcut."
+  },
+  "chat:panel.title": {
+    "description": "Accessible name of the AI panel region."
+  },
+  "chat:panel.list": {
+    "description": "Button that shows or hides the AI conversation list."
+  },
+  "chat:panel.new": {
+    "description": "Button that starts an empty AI conversation on the current target."
+  },
+  "chat:panel.close": {
+    "description": "Button that closes the AI panel."
+  },
+  "chat:panel.resize": {
+    "description": "Accessible name of the drag handle on the AI panel edge."
+  },
+  "chat:panel.listThis": {
+    "description": "List filter showing only conversations of the focused target."
+  },
+  "chat:panel.listAll": {
+    "description": "List filter showing conversations of every target."
+  },
+  "chat:panel.noTarget": {
+    "description": "Hint shown when the focused tab has no AI target (pages in this release)."
+  },
+  "chat:panel.allConversations": {
+    "description": "Panel header when no target is focused."
+  },
+  "chat:panel.newConversation": {
+    "description": "Panel subtitle while the shown conversation has not been sent yet."
+  },
+  "chat:panel.untitled": {
+    "description": "Fallback title for a conversation without a first question."
+  },
+  "chat:panel.listEmpty": {
+    "description": "Empty state of the AI conversation list."
+  },
+  "chat:panel.delete": {
+    "description": "Delete action for one AI conversation."
+  },
+  "chat:panel.deleteTitle": {
+    "description": "Title of the confirmation dialog for deleting an AI conversation."
+  },
+  "chat:panel.deleteConfirm": {
+    "description": "Confirmation message for deleting an AI conversation; title is the conversation title."
+  },
+  "chat:panel.cancel": {
+    "description": "Cancel button of the conversation delete dialog."
   }
 }

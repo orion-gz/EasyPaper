@@ -100,7 +100,9 @@ def list_conversations(username: str, kind: Optional[str] = None,
         rows = conn.execute(
             f"""SELECT * FROM (
                     SELECT {_COLUMNS}, (SELECT MAX(c.created_at) FROM chats c WHERE c.doc_id = cv.target
-                        AND c.conversation_id IS (CASE WHEN cv.legacy THEN NULL ELSE cv.id END)) AS last_message_at
+                        AND c.conversation_id IS (CASE WHEN cv.legacy THEN NULL ELSE cv.id END)) AS last_message_at,
+                        (SELECT COALESCE(NULLIF(json_extract(d.metadata, '$.title'), ''), d.filename)
+                         FROM documents d WHERE d.id = cv.target AND cv.kind IN {_DOCUMENT_KINDS}) AS target_label
                     FROM conversations cv WHERE {" AND ".join(where)})
                 WHERE NOT (legacy = 1 AND last_message_at IS NULL)
                 ORDER BY COALESCE(last_message_at, created_at) DESC""",

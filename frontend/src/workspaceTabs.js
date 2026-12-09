@@ -492,6 +492,7 @@ export function createWorkspaceTabs(adapter) {
     const tab = store.focusPane(side)
     if (!tab) return
     focusedId = tab.id
+    adapter.focusChanged?.(tab)
     applyFocusMarkers()
     if (tab.kind === 'page') adapter.focusPage?.(tab.target)
     writeHistory(tab, false)
@@ -792,6 +793,8 @@ export function createWorkspaceTabs(adapter) {
 
   let revealedTabId = null
   function render() {
+    // Tab titles arrive after loading; let the AI panel relabel its target.
+    if (store) adapter.focusChanged?.(store.tabs.find(tab => tab.id === focusedId) || null)
     // Preserve the native drag source when background document status changes.
     if (dragId) {
       if (store.visibleTabs.some(tab => tab.id === dragId)) return
@@ -859,6 +862,7 @@ export function createWorkspaceTabs(adapter) {
       frame.contentDocument?.addEventListener('keydown', event => {
         if (record.closed || record.store !== store || !visibleIds.has(tab.id)) return
         focusThisPane()
+        if (adapter.panelShortcut?.(event)) return
         commandSearch.handleShortcut(event)
         handleTabShortcut(event)
       })
@@ -884,6 +888,7 @@ export function createWorkspaceTabs(adapter) {
     const prevVisible = new Set(visibleIds)
     visibleIds = nextVisible
     focusedId = nextFocusedId
+    adapter.focusChanged?.(store.active || null)
 
     outlet.classList.toggle('is-split', Boolean(currentSplit))
     if (currentSplit) applySplitRatioVisual(currentSplit.ratio)
@@ -1300,6 +1305,13 @@ export function createWorkspaceTabs(adapter) {
     })
   })
   const api = {
+    focusedTab() { return store?.tabs.find(tab => tab.id === focusedId) || null },
+    focusedRuntime() { return frames.get(focusedId)?.frame.contentWindow?.__easypaperDocument || null },
+    /** Runtime of a visible-or-not document tab in the current scope, by document id. */
+    documentRuntime(docId) {
+      const tab = store?.tabs.find(item => item.kind === 'document' && item.target === docId)
+      return tab ? frames.get(tab.id)?.frame.contentWindow?.__easypaperDocument || null : null
+    },
     applyMinimal() {
       return enqueue(async () => {
         ++generation

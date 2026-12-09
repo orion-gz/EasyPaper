@@ -343,7 +343,10 @@ test('single tab cannot open split overlay and split tab bar geometry holds at 0
   const rightFrame = await page.locator('iframe[data-document-id="split-b"]').boundingBox()
   const panelBox = await page.locator('#workspace-tab-panel').boundingBox()
   expect(Math.abs(leftFrame.width - leftGroupBox.width)).toBeLessThanOrEqual(2)
-  expect(Math.abs(rightFrame.width - rightGroupBox.width)).toBeLessThanOrEqual(2)
+  // The right group starts at its pane and ends where the topbar actions (AI button) begin.
+  const actionsBox = await page.locator('.workspace-topnav-actions').boundingBox()
+  expect(Math.abs(rightFrame.x - rightGroupBox.x)).toBeLessThanOrEqual(2)
+  expect(Math.abs(rightGroupBox.x + rightGroupBox.width - actionsBox.x)).toBeLessThanOrEqual(2)
   expect(Math.abs(leftFrame.y - panelBox.y)).toBeLessThanOrEqual(2)
   expect(Math.abs(rightFrame.y - panelBox.y)).toBeLessThanOrEqual(2)
 })
