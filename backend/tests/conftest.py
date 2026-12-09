@@ -76,6 +76,12 @@ def test_client(isolated_dirs, monkeypatch):
     # The fixture exercises legacy system-management routes without performing
     # authentication. Model the master role explicitly now that Lab Mode has RBAC.
     app.dependency_overrides[require_admin_user] = lambda: "testuser"
+    # A fresh test DB has no pre-regroup CLI sessions. Without this marker the
+    # startup migration runs in the background and can reset session meta a
+    # test has just written, depending on timing.
+    from services.db import db_set_meta
+    from services.library import CLI_SESSION_MIGRATION_KEY
+    db_set_meta(CLI_SESSION_MIGRATION_KEY, "1")
     with TestClient(app) as client:
         yield client
     app.dependency_overrides.pop(get_current_user, None)
