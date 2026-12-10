@@ -18,6 +18,11 @@ import '../styles/reading-history.css'
 import '../styles/dashboard.css'
 
 let renderGeneration = 0
+let aiPeriod = '30'
+
+export function getReadingHistoryAiContext() {
+  return { periodDays: aiPeriod === 'all' ? null : Number(aiPeriod) }
+}
 
 function renderReadingAnalyticsSummaryCard(analyticsSummary) {
   if (!analyticsSummary) return ''
@@ -874,6 +879,7 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
 
   // ── All Activities: 필터 + 더보기 상태 ──
   let currentPeriod = '30'
+  aiPeriod = '30'
   let activeType = 'all'
   const INITIAL_GROUPS = 4
   let visibleGroups = INITIAL_GROUPS
@@ -1024,7 +1030,8 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
     const btn = event.target.closest('.rh-chip')
     if (!btn || btn.classList.contains('active')) return
     periodChipsEl.querySelectorAll('.rh-chip').forEach(b => b.classList.toggle('active', b === btn))
-    currentPeriod = btn.dataset.period
+    currentPeriod = aiPeriod = btn.dataset.period
+    document.dispatchEvent(new CustomEvent('easypaper:ai-context-changed'))
     renderStatGrid(currentPeriod)
     const titleEl = el.querySelector('#rh-timeline-title')
     if (titleEl) {
