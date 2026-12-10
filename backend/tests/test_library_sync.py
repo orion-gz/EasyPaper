@@ -297,3 +297,23 @@ def test_message_added_to_a_conversation_deleted_elsewhere_is_a_conflict(dataset
     local = snapshot('alice', tmp_path / 'local.zip')
     with pytest.raises(sync.SyncConflict):
         sync.merge_snapshots(base, local, remote)
+
+
+def test_sync_maps_conversation_message_keys(dataset, tmp_path):
+    from services.conversations import conversation_messages, list_conversations
+    from test_user_data_transfer import _screen_conversations
+    _screen_conversations(dataset)
+    alice_path, bob_path = tmp_path / 'alice.zip', tmp_path / 'bob.zip'
+    alice = snapshot('alice', alice_path)
+    tables = alice['tables']
+    graph = next(r for r in tables['conversations'] if r['kind'] == 'graph')
+    assert [r['content'] for r in tables['chats'] if r['doc_id'] == graph['id']] == ['graph q', 'graph a']
+    board = next(r for r in tables['conversations'] if r['kind'] == 'whiteboard')
+    assert board['target'] == tables['research_whiteboards'][0]['id']
+    merged = sync.merge_snapshots(None, alice, snapshot('bob', bob_path))
+    apply('bob', merged, [alice_path, bob_path], tmp_path / 'merged.zip', alice['sync']['account'])
+    rows = {r['kind']: r for r in list_conversations('bob') if not r['legacy']}
+    for kind in ('graph', 'whiteboard', 'compare'):
+        assert [m['content'] for m in conversation_messages(rows[kind])] == [f'{kind} q', f'{kind} a']
+    after = snapshot('bob', tmp_path / 'after.zip')
+    assert sync.fingerprint(after) == sync.fingerprint(merged)
