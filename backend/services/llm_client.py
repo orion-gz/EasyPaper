@@ -141,6 +141,8 @@ def build_translation_prompt(
     ignore_refs: bool,
     doc_title: str = "",
     prev_context: str = "",
+    profile: str = "",
+    glossary: str = "",
     short: bool = False,
     template: str | None = None,
     preview_locale: str = "en",
@@ -189,6 +191,10 @@ def build_translation_prompt(
     context = []
     if doc_title:
         context.append(f"Document title: {doc_title}")
+    if profile:
+        context.append(f"Document overview (background only, never copy it into the output):\n\"\"\"\n{profile}\n\"\"\"")
+    if glossary:
+        context.append(f"Glossary (render these source terms exactly this way):\n{glossary}")
     if prev_context:
         context.append(f"Previous translated context (do not repeat it):\n\"\"\"\n{prev_context[-1000:]}\n\"\"\"")
     context_part = "\n[Context]\n" + "\n".join(context) if context else ""
@@ -196,10 +202,12 @@ def build_translation_prompt(
     if template is None:
         template = get_translation_prompt_template()
     if short and template.strip() == DEFAULT_PROMPT_TEMPLATE.strip():
+        # 이어 쓰는 번역 세션용: 전체 규칙·개요·직전 페이지는 이미 대화에 있다.
+        glossary_part = f"\n[Glossary (render these source terms exactly this way)]\n{glossary}" if glossary else ""
         return (
             f"{language_instruction}\nMaintain all previously supplied rules.\n"
             + "\n".join(f"- {rule}" for rule in rules[-5:])
-            + f"{context_part}\n\n[Source text]\n{text}\n\n[Translation]"
+            + f"{glossary_part}\n\n[Source text]\n{text}\n\n[Translation]"
         )
 
     if preview_locale == "ko":
@@ -282,55 +290,21 @@ async def _stream_translation(
     document_policy_rules = build_translation_policy(document_mode, document_type)
     model = model_override or get_trans_model()
 
-    # antigravity/claude code는 문서(session_id)당 세션(대화)이 실제로 이어지므로,
-    # 매 페이지마다 문체·수식·표·참고문헌 처리 규칙 전체를 통째로 반복해서 보낼
-    # 필요가 없다 - 이미 앞선 페이지에서 같은 대화 안에 전달된 지시사항을 모델이
-    # 기억하고 있다. 다만 대화가 길어질수록 규칙이 흐려질 수 있으므로, 완전히
-    # 한 번만 보내고 끝내지는 않고 5페이지마다 한 번씩 전체 규칙을 다시 리마인드
-    # 한다. 세션 개념이 없는 provider(openai/gemini/claude API/ollama)는 매 호출이
-    # 독립적이라 이 최적화가 의미가 없으므로 항상 전체 프롬프트를 보낸다. 만약
-    # provider를 중간에 바꾸면 그 문서는 처음부터 다시 번역해야 하므로(새 세션이라
-    # 이전 페이지의 지시사항을 전혀 모름), 그 경우도 page_num이 그대로 1부터
-    # 시작되어 자연히 첫 페이지에서 전체 규칙을 다시 받게 된다.
-    # 번역은 채팅 세션이 아니라 문서의 reading 세션(Easy English·insight·요약과
-    # 공유)에서 이어 간다. 그 세션이 전체 규칙을 아직 못 받았다면(새 세션,
-    # 세션 초기화, 중간 페이지부터 재개) 페이지 번호와 무관하게 전체 규칙을 보낸다.
+    # CLI provider는 문서별 번역 세션을 이어 쓴다. 새 세션은 첫 페이지에만 thinking을
+    # 쓰고(haiku 실측 ~1.9k 토큰, 2배 지연) 이어지는 페이지는 쓰지 않았다. 세션의 첫
+    # 페이지는 전체 규칙·문서 개요·용어집·직전 페이지 번역을 받고, 이후 페이지는 언어·
+    # 옵션 규칙과 이 페이지 용어집만 받는다. 크기 때문에 갈아타면 다시 전체를 받는다.
+    from services.primer import build_document_profile, build_glossary
+    profile = build_document_profile(session_id, target_lang) if session_id else ""
+    glossary = build_glossary(session_id, text, target_lang) if session_id else ""
     if session_id:
-        session_id = reading_session_id(session_id)
-    REMINDER_INTERVAL = 5
+        session_id = translation_session_id(session_id)
     is_session_persistent = provider in ("antigravity", "claude_code", "codex")
-    is_reminder_page = (
-        page_num is None
-        or page_num == 1
-        or (page_num - 1) % REMINDER_INTERVAL == 0
-    )
-    # Lab Mode runner는 세션을 쓰지 않아(매 호출 독립) _session_flag가 항상
-    # False이므로 늘 전체 규칙을 보낸다.
-    use_short_prompt = (
-        is_session_persistent and session_id and not is_reminder_page
-        and _session_flag(session_id, provider, "translation_rules_sent")
-    )
     prompt = build_translation_prompt(
         text, source_lang, target_lang, style, document_policy_rules,
         ignore_math=ignore_math, ignore_table=ignore_table, ignore_refs=ignore_refs,
-        doc_title=doc_title, prev_context=prev_context,
+        doc_title=doc_title, prev_context=prev_context, profile=profile, glossary=glossary,
     )
-    if use_short_prompt:
-        short_prompt = build_translation_prompt(
-            text, source_lang, target_lang, style, document_policy_rules,
-            ignore_math=ignore_math, ignore_table=ignore_table, ignore_refs=ignore_refs,
-            doc_title=doc_title, prev_context=prev_context, short=True,
-        )
-        streamer = {
-            "antigravity": stream_antigravity,
-            "claude_code": stream_claude_code,
-            "codex": stream_codex,
-        }[provider]
-        # 이어 붙일 대화가 사라져 새 세션이 열리면 streamer가 전체 규칙(prompt)으로 바꿔 보낸다.
-        async for token in streamer(short_prompt, model=model, session_id=session_id, fresh_prompt=prompt):
-            yield token
-        _mark_session_flag(session_id, provider, "translation_rules_sent")
-        return
 
     messages = [
         {
@@ -376,10 +350,22 @@ async def _stream_translation(
             "claude_code": stream_claude_code,
             "codex": stream_codex,
         }[provider]
-        async for token in streamer(prompt, model=model, session_id=session_id):
-            yield token
+        kwargs = {}
         if session_id:
-            _mark_session_flag(session_id, provider, "translation_rules_sent")
+            _rotate_large_session(session_id, provider, _ROTATE_TRANSLATION_CHARS)
+            if _session_chars(session_id, provider):
+                # 대화가 사라졌으면 streamer가 전체 프롬프트(fresh_prompt)로 바꿔 보낸다.
+                kwargs["fresh_prompt"] = prompt
+                prompt = build_translation_prompt(
+                    text, source_lang, target_lang, style, document_policy_rules,
+                    ignore_math=ignore_math, ignore_table=ignore_table, ignore_refs=ignore_refs,
+                    glossary=glossary, short=True,
+                )
+        sent_chars = len(prompt)
+        async for token in streamer(prompt, model=model, session_id=session_id, **kwargs):
+            sent_chars += len(token)
+            yield token
+        _add_sent_chars(session_id, provider, sent_chars)
         return
 
     payload = _build_ollama_payload(
@@ -1228,6 +1214,7 @@ async def stream_chat(
         # CLI는 자체 세션(--resume/resume/--conversation)에 이전 대화와 이미 보낸
         # 근거 본문을 갖고 있다. 첫 턴에만 system 지시를 붙이고, 이후에는 장부에
         # 없는 근거만 본문째 보낸다. 사용량 기록은 각 streamer가 한다.
+        _rotate_large_session(session_id, provider)
         include_full_context = not _chat_context_already_sent(session_id, provider)
         sent = {} if include_full_context else get_sent_evidence(session_id, provider)
         image_path = _save_chat_capture_image(session_id, page_image_b64) if page_image_b64 else None
@@ -1248,12 +1235,16 @@ async def stream_chat(
         extra = {"image_path": image_path} if provider == "codex" else {}
         # fresh_prompt: 이어 붙일 대화가 사라져 새 세션을 열면 대신 보낼 전체 프롬프트.
         # 그때 streamer가 provider meta를 비우므로 장부도 함께 비워진다.
+        prompt = cli_prompt(include_full_context, sent)
+        sent_chars = len(prompt)
         async for token in streamer(
-            cli_prompt(include_full_context, sent), model=model, session_id=session_id, is_chat=True,
+            prompt, model=model, session_id=session_id, is_chat=True,
             fresh_prompt=None if include_full_context else cli_prompt(True, {}), **extra,
         ):
+            sent_chars += len(token)
             yield token
         _mark_chat_context_sent(session_id, provider)
+        _add_sent_chars(session_id, provider, sent_chars)
         if turn_evidence:
             _record_sent_evidence(session_id, provider, turn_evidence)
         return
@@ -1330,13 +1321,12 @@ async def stream_page_insight(
     """
     페이지 원문에서 키워드/전문용어 설명(kind='keywords') 또는 요약(kind='summary')을
     생성합니다. 읽기 분석 프로바이더/모델 설정을 사용한다 - 번역보다는
-    "분석/설명" 작업에 가깝고, antigravity/claude_code처럼 세션이 지속되는 provider라면
-    번역·Easy English·요약과 공유하는 문서의 reading 세션을 쓴다(채팅 세션과 분리).
+    "분석/설명" 작업에 가깝고, CLI provider도 세션 없이 페이지마다 독립 호출한다.
     대화창에 노출되는 채팅 기록(chats 테이블)에는 남기지 않고 사용량 통계도
     "insight"로 별도 기록한다.
     """
     if session_id:
-        session_id = reading_session_id(session_id)
+        session_id = ephemeral_session_id(session_id)
     from services.languages import language_name
     try:
         source_name = language_name(source_lang)
@@ -1470,8 +1460,7 @@ async def generate_reading_primer(
     브리핑" 콘텐츠를 생성합니다: 훅 문장, 연구 계보(LINEAGE), 파인만 기법 설명(FEYNMAN),
     예측 질문 3개, 체크리스트 3개, 가설/실험/결과 흐름 최대 3세트, 논문 고유 용어집 최대
     5개, 관련 논문 추천 최대 5개. 채팅(Chat) 프로바이더/모델 설정을 재사용하며,
-    세션이 지속되는 CLI provider는 호출부가 넘긴 문서의 reading 세션(번역·insight·
-    Easy English와 공유, 채팅과 분리)을 사용합니다.
+    CLI provider는 호출부가 넘긴 일회성 세션 key로 독립 호출합니다.
 
     이전에는 인트로 2페이지(3000자)만 봤지만, 계보(기존 한계→해결)와 실험 흐름을 뽑아
     내려면 서론만으로는 근거가 부족하다. section_parser가 논문 전체를 스캔해 서론/관련
@@ -1831,6 +1820,10 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
     # a UUID rather than a path-like or non-UUID identifier for --session-id/--resume.
     # 일회성 key는 세션을 저장하지도 이어 붙이지도 않는다(--no-session-persistence).
     ephemeral = is_ephemeral_session(session_id)
+    if ephemeral:
+        # 일회성 호출은 같은 프롬프트를 다시 읽지 않는다. 캐싱을 끄면 1시간 캐시 쓰기
+        # (입력 단가의 2배) 대신 입력 단가 그대로만 낸다.
+        env["DISABLE_PROMPT_CACHING"] = "1"
 
     lock = _get_claude_code_session_lock(session_id)
     async with lock, _get_claude_code_call_lock():
@@ -2199,19 +2192,16 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
                 raise
 
 
-def reading_session_id(doc_id: str) -> str:
-    """번역·Easy English·insight·요약이 함께 쓰는 문서별 CLI 세션 key.
-
-    채팅(doc_id 세션)과 분리해 번역 결과가 채팅 컨텍스트를 키우지 않게 하고,
-    읽기 보조 기능끼리는 용어·문맥을 공유하게 한다. 이미 reading key면 그대로 둔다."""
-    return doc_id if doc_id.endswith("/reading") else f"{doc_id}/reading"
+def translation_session_id(doc_id: str) -> str:
+    """번역이 페이지마다 이어 쓰는 문서별 CLI 세션 key(채팅 doc_id 세션과 분리)."""
+    return f"{doc_id}/translation"
 
 
 EPHEMERAL_SESSION_SUFFIX = "/ephemeral"
 
 
 def ephemeral_session_id(doc_id: str) -> str:
-    """이전 대화가 필요 없는 일회성 호출(분류·태그·개념 추출·추천 질문)용 key.
+    """이전 대화가 필요 없는 일회성 호출(Easy English·insight·요약·분류·태그 등)용 key.
 
     cwd는 문서 폴더 아래로 격리하되 CLI 세션은 저장하지도 이어 붙이지도 않는다."""
     return f"{doc_id}{EPHEMERAL_SESSION_SUFFIX}"
@@ -2349,7 +2339,7 @@ def save_provider_session_meta(session_id: str, provider: str, conversation_id: 
 
 def _session_flag(session_id: str, provider: str, name: str) -> bool:
     """이 세션의 provider 네이티브 대화에 한 번만 보내면 되는 내용(채팅 풀
-    컨텍스트, 번역 규칙 등)을 이미 보냈는지 확인한다. Lab Mode는 외부 runner가
+    컨텍스트 등)을 이미 보냈는지 확인한다. Lab Mode는 외부 runner가
     세션을 관리하므로 항상 False(매번 전체 전송)."""
     from services.lab import settings
     if settings()['enabled']:
@@ -2414,6 +2404,35 @@ def _record_sent_evidence(session_id: str, provider: str, evidence) -> None:
             sent[item["evidence_id"]] = int(item.get("page_num") or 0)
         meta["sent_evidence"] = dict(list(sent.items())[-_SENT_EVIDENCE_LIMIT:])
     _update_provider_meta(session_id, provider, update)
+
+
+# ponytail: CLI 대화 크기를 글자 수로 어림한다(한국어는 글자당 토큰이 더 많다).
+# 넘으면 새 대화로 갈아타 매 턴 다시 읽는 대화가 끝없이 커지지 않게 한다.
+# 채팅의 새 대화는 system 지시와 최근 대화 요약(catchup)으로 시작한다. usage 기록으로 조정.
+_ROTATE_SESSION_CHARS = 300_000
+# 번역은 페이지당 약 9k자라 ~16페이지마다 갈아탄다. haiku 실측 단가로 페이지당 평균
+# 비용은 7~20페이지 사이에서 거의 같고, 갈아탈 때마다 첫 페이지 thinking이 한 번 붙는다.
+_ROTATE_TRANSLATION_CHARS = 150_000
+
+
+def _session_chars(session_id: str, provider: str) -> int:
+    """이 provider 대화에 지금까지 보낸 글자 수. Lab Mode runner는 세션을 쓰지 않아 늘 0."""
+    from services.lab import settings
+    if settings()['enabled']:
+        return 0
+    return int((get_provider_session_meta(session_id, provider) or {}).get("sent_chars") or 0)
+
+
+def _rotate_large_session(session_id: str, provider: str, limit: int | None = None) -> None:
+    if _session_chars(session_id, provider) > (limit or _ROTATE_SESSION_CHARS):
+        from services.library import reset_cli_session
+        reset_cli_session(session_id)
+
+
+def _add_sent_chars(session_id: str, provider: str, chars: int) -> None:
+    _update_provider_meta(
+        session_id, provider, lambda meta: meta.__setitem__("sent_chars", int(meta.get("sent_chars") or 0) + chars),
+    )
 
 
 def _forget_native_session(session_id: str, provider: str) -> None:
@@ -2928,6 +2947,8 @@ async def _dispatch_stream_with_override(
         "codex": stream_codex,
     }
     if active_provider in cli_streamers:
+        if is_chat:
+            _rotate_large_session(session_id, active_provider)
         first_cli_turn = (not is_chat) or (not _chat_context_already_sent(session_id, active_provider))
         cli_prompt = _format_cli_override_prompt(
             system_prompt,
@@ -2953,12 +2974,15 @@ async def _dispatch_stream_with_override(
             **cli_kwargs,
         )
 
+        sent_chars = len(cli_prompt)
         async for token in streamer:
+            sent_chars += len(token)
             yield token
         # 첫 턴이 아니어도 기록한다: 대화가 사라져 fresh_prompt로 새로 시작했다면
         # streamer가 플래그를 지웠고, 이제 다시 전체 컨텍스트를 받은 상태다.
         if is_chat and session_id and not use_lab_selection and not lab.settings()["enabled"]:
             _mark_chat_context_sent(session_id, active_provider)
+            _add_sent_chars(session_id, active_provider, sent_chars)
         return
 
     messages = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + list(history_messages or [])

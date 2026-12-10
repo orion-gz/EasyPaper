@@ -1001,7 +1001,9 @@ async def stream_paper2code_chat(
     document_mode = merged_doc.get("document_mode", "research")
     document_type = merged_doc.get("document_type", "research_paper")
     # Evidence rides in live_user_turn below; the system prompt stays fixed per document.
-    system_prompt = build_assistant_prompt(document_mode, document_type, filename)
+    from services.primer import build_document_profile
+    profile = build_document_profile(doc_id, merged_doc.get("preferred_target_language") or "ko")
+    system_prompt = build_assistant_prompt(document_mode, document_type, filename, profile)
     system_prompt += (
         "\n\n[PAPER2CODE ASSISTANT RULES]\n"
         "Ground your response in BOTH the live [ACTIVE CODE CONTEXT] (including user edits, diff, verification notes, "

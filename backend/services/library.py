@@ -318,8 +318,7 @@ def _remove_cli_session(session_key: str) -> None:
 
 
 def _legacy_cli_session_keys(doc_id: str) -> list:
-    """세션 재구성 전 문서별로 따로 쓰던 CLI 세션 key들. 지금은 reading 세션이나
-    일회성 세션을 쓴다."""
+    """세션 재구성 전 문서별로 따로 쓰던 CLI 세션 key들. 지금은 일회성 세션을 쓴다."""
     from services.easy_english import LEGACY_CLI_SESSION_SUFFIX
     keys = [f"{doc_id}{LEGACY_CLI_SESSION_SUFFIX}", f"{doc_id}/full-summary", f"{doc_id}/evidence_verification"]
     chapter_dir = os.path.join(LIBRARY_DIR, doc_id, "chapter")
@@ -331,7 +330,7 @@ def _legacy_cli_session_keys(doc_id: str) -> list:
 
 def migrate_cli_sessions_v1() -> int:
     """번역·insight·요약 등이 채팅 세션(doc_id)에 함께 쌓이던 시절의 CLI 세션을
-    한 번만 초기화한다. 이후 읽기 보조 기능은 {doc_id}/reading 세션을 쓴다.
+    한 번만 초기화한다. 이후 읽기 보조 기능은 일회성 호출({doc_id}/ephemeral)을 쓴다.
     Lab Mode runner는 세션을 쓰지 않으므로 Lab Mode 여부와 무관하게 실행한다."""
     from services.db import db_get_meta, db_list_documents, db_set_meta
 
@@ -375,10 +374,11 @@ def permanently_delete_document(doc_id: str) -> bool:
     doc_dir = os.path.join(LIBRARY_DIR, doc_id)
     upload_dir = os.path.join(UPLOAD_DIR, doc_id)
 
-    from services.easy_english import cancel_document, cli_session_id
+    from services.easy_english import cancel_document
     cancel_document(doc_id)
     # 1. 채팅 세션 삭제
-    delete_chat_sessions(cli_session_id(doc_id))
+    from services.llm_client import translation_session_id
+    delete_chat_sessions(translation_session_id(doc_id))
     delete_chat_sessions(f"{doc_id}/paper2code")
     delete_chat_sessions(doc_id)
     # 2. 라이브러리 보관 파일 삭제 (PDF 사본, 커버 이미지, MD 등)

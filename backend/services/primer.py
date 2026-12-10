@@ -501,3 +501,54 @@ def invalidate_adaptive_briefing(
         doc_id, 0, _ADAPTIVE_CACHE_KIND,
         suffix=_adaptive_cache_suffix(source_lang, target_lang, document_type),
     )
+
+
+PROFILE_CHARS = 1500
+
+
+def _cached_briefing(doc_id: str, target_lang: str, any_lang: bool = True) -> Optional[dict]:
+    """가장 최근 briefing. target_lang으로 쓴 것을 먼저, any_lang이면 다른 언어도 받는다."""
+    from services.db import db_list_page_insights
+    rows = db_list_page_insights(doc_id, 0, _ADAPTIVE_CACHE_KIND)
+    # suffix = "{prompt_version}:{source_lang}:{target_lang}:{document_type}"
+    rows.sort(key=lambda row: row[0].split(":")[2:3] != [target_lang])
+    for suffix, content in rows:
+        if not any_lang and suffix.split(":")[2:3] != [target_lang]:
+            break
+        try:
+            value = json.loads(content)
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if isinstance(value, dict) and value.get("schema_version") == 3:
+            return value
+    return None
+
+
+def build_document_profile(doc_id: str, target_lang: str = "ko") -> str:
+    """캐시된 briefing을 짧은 문서 개요로 만든다. 없으면 ""(새 LLM 호출 안 함)."""
+    briefing = _cached_briefing(doc_id, target_lang) if doc_id else None
+    if not briefing:
+        return ""
+    lines = [str(briefing.get("headline") or "")]
+    for section in briefing.get("sections") or []:
+        if section.get("kind") == "citation_graph":
+            continue
+        body = section.get("content") or "; ".join(
+            " / ".join(map(str, item.values())) if isinstance(item, dict) else str(item)
+            for item in section.get("items") or []
+        )
+        lines.append(f"{section.get('title')}: {body[:300]}")
+    return "\n".join(line for line in lines if line.strip())[:PROFILE_CHARS]
+
+
+def build_glossary(doc_id: str, page_text: str, target_lang: str = "ko", limit: int = 15) -> str:
+    """briefing 용어집 중 이 페이지에 나오는 용어만 '원어 → 번역어' 줄로 만든다."""
+    # ponytail: 문서당 briefing 한 번에서 뽑은 용어만 쓴다. 페이지 키워드·챕터 용어에는
+    # 번역어가 없어 뺐다. 긴 책에서 부족하면 챕터 요약 프롬프트에도 glossary를 받는다.
+    briefing = _cached_briefing(doc_id, target_lang, any_lang=False) if doc_id else None
+    lines = [
+        f"{term['source']} → {term['target']}"
+        for term in (briefing or {}).get("glossary") or []
+        if re.search(rf"(?<![A-Za-z0-9]){re.escape(term['source'])}(?![A-Za-z0-9])", page_text, re.IGNORECASE)
+    ]
+    return "\n".join(lines[:limit])

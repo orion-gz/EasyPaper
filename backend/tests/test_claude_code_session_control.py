@@ -212,13 +212,13 @@ def test_cancelled_stream_reaps_process_before_next_call(cli_env, monkeypatch):
     assert len(calls) == 2
 
 
-def test_reading_session_keeps_nested_directory_with_valid_distinct_uuid(cli_env, monkeypatch):
+def test_nested_session_keeps_nested_directory_with_valid_distinct_uuid(cli_env, monkeypatch):
     processes = [FakeProcess(returncode=1, stderr=b"No conversation found"), FakeProcess(chunks=[b"[]"])]
     calls = install_fake_cli(monkeypatch, processes)
     doc_id = str(uuid.uuid4())
-    session = llm_client.reading_session_id(doc_id)
+    session = f"{doc_id}/paper2code"
     async def run():
-        return [part async for part in llm_client.stream_claude_code("Simplify.", session_id=session, usage_label="easy_english")]
+        return [part async for part in llm_client.stream_claude_code("Simplify.", session_id=session, usage_label="paper2code")]
     assert asyncio.run(run()) == ['[]']
     identifier = str(uuid.uuid5(uuid.NAMESPACE_URL, session))
     assert identifier != doc_id
@@ -236,6 +236,15 @@ def test_ephemeral_session_never_resumes_or_persists(cli_env, monkeypatch):
     assert "--no-session-persistence" in args
     assert "--resume" not in args and "--session-id" not in args
     assert calls[0]["kwargs"]["cwd"] == str(cli_env["library"] / session)
+    # 다시 읽지 않을 프롬프트를 1시간 캐시(2배 단가)에 쓰지 않는다.
+    assert calls[0]["kwargs"]["env"]["DISABLE_PROMPT_CACHING"] == "1"
+
+
+def test_resumed_session_keeps_prompt_caching(cli_env, monkeypatch):
+    monkeypatch.delenv("DISABLE_PROMPT_CACHING", raising=False)
+    calls = install_fake_cli(monkeypatch, [FakeProcess(chunks=[b"ok"])])
+    assert collect(str(uuid.uuid4())) == ["ok"]
+    assert "DISABLE_PROMPT_CACHING" not in calls[0]["kwargs"]["env"]
 
 
 def test_bumped_generation_starts_a_new_claude_conversation(cli_env, monkeypatch):

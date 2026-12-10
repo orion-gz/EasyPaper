@@ -432,3 +432,22 @@ def test_follow_up_lines_without_marker_are_still_cut_from_the_answer():
     from routers.chat import _split_followups
     assert _split_followups("Answer [E:a].\n\nSQ1: One?\nSQ2: Two?\n") == ("Answer [E:a].", ["One?", "Two?"])
     assert _split_followups("Plain answer.") == ("Plain answer.", [])
+
+
+def test_chat_system_prompt_carries_the_cached_document_profile(test_client, grounded_doc, monkeypatch):
+    import json
+    import routers.chat as chat_router
+    from services.library import save_page_insight
+    save_page_insight("grounded-doc", 0, "adaptive_briefing_v3", json.dumps(
+        {"schema_version": 3, "headline": "PROFILE-HEADLINE", "sections": []}), suffix="adaptive-briefing-v4:auto:ko:research_paper")
+    systems = []
+
+    async def fake_stream(system_prompt, messages, turn_evidence=(), **_kwargs):
+        systems.append(system_prompt)
+        yield "Answer."
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
+    test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc", "messages": [{"role": "user", "content": "What is this?"}],
+    })
+    assert "PROFILE-HEADLINE" in systems[0]
