@@ -259,8 +259,9 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     } catch (error) {
       if (error.code !== 'conversation_not_found') { toast(error.message, 'error'); return }
     }
-    forgetConversation(row.id)
-    await refreshList()
+    // Every panel (side and AI Chats) drops it, not just the one that deleted it.
+    document.dispatchEvent(new CustomEvent('easypaper:conversation-deleted', { detail: { id: row.id } }))
+    return true
   }
 
   function forgetConversation(id) {
@@ -874,6 +875,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       api.toggle()
       return true
     },
+    /** Confirm, then delete only the conversation (never its paper); true once deleted. */
+    deleteConversation: row => removeConversation(row),
     state,
     adapterFor,
   }
@@ -895,6 +898,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     if (event.key === 'Escape' && !listEl.hidden && state.get().target) { event.stopPropagation(); setListOpen(false) }
   })
   document.addEventListener('easypaper:locale-changed', applyLabels)
+  document.addEventListener('easypaper:conversation-deleted', ({ detail }) => forgetConversation(detail.id))
   document.addEventListener('easypaper:conversation-updated', ({ detail }) => {
     const record = detail.from !== api && records.get(detail.id)
     if (!record || record.pending) return

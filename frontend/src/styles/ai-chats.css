@@ -126,6 +126,8 @@
   border-color: transparent;
 }
 .aic-action-btn.aic-action-primary:hover { filter: brightness(1.08); }
+.aic-action-btn.aic-action-icon { width: var(--control-h); padding: 0; color: var(--text-secondary); }
+.aic-action-btn.aic-action-icon:hover { color: var(--danger-text, var(--error)); }
 
 .aic-state {
   display: flex;
