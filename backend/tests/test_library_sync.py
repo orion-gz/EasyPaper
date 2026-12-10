@@ -307,7 +307,8 @@ def test_sync_maps_conversation_message_keys(dataset, tmp_path):
     alice = snapshot('alice', alice_path)
     tables = alice['tables']
     graph = next(r for r in tables['conversations'] if r['kind'] == 'graph')
-    assert [r['content'] for r in tables['chats'] if r['doc_id'] == graph['id']] == ['graph q', 'graph a']
+    # Snapshot rows are ordered by shared id, not by time; the order after apply is checked below.
+    assert sorted(r['content'] for r in tables['chats'] if r['doc_id'] == graph['id']) == ['graph a', 'graph q']
     board = next(r for r in tables['conversations'] if r['kind'] == 'whiteboard')
     assert board['target'] == tables['research_whiteboards'][0]['id']
     merged = sync.merge_snapshots(None, alice, snapshot('bob', bob_path))
