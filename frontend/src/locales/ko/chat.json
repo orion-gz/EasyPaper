@@ -1,6 +1,5 @@
 {
   "placeholder": "이 문서에 관해 질문하세요…",
-  "suggestions.label": "빠른 질문",
   "composer.removeQuote": "인용 문맥 제거",
   "composer.send": "전송",
   "composer.stop": "답변 생성 중단",

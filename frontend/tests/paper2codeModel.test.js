@@ -22,9 +22,6 @@ import {
   createCommentAPI,
   updateCommentAPI,
   deleteCommentAPI,
-  fetchCodeChatHistoryAPI,
-  clearCodeChatHistoryAPI,
-  streamCodeChatAPI,
 } from '../src/paper2code/paper2codeApi.js'
 
 test('LANGUAGE_OPTIONS exposes domain languages with non-empty id, label, and ext', () => {
@@ -197,8 +194,6 @@ test('paper2codeApi serializes REST payloads and surfaces structured API errors'
   await createCommentAPI('doc 1', { target_type: 'concept', p2c_concept_id: 'c1', line_start: 1, line_end: 1, content: 'hi' })
   await updateCommentAPI('doc 1', 'm1', { content: 'edited' })
   await deleteCommentAPI('doc 1', 'm1')
-  await fetchCodeChatHistoryAPI('doc 1')
-  await clearCodeChatHistoryAPI('doc 1')
 
   assert.equal(calls[0].url, '/api/paper2code/papers')
   assert.equal(calls[1].url, '/api/paper2code/doc%201/eligibility?locale=en')
@@ -228,9 +223,6 @@ test('paper2codeApi serializes REST payloads and surfaces structured API errors'
   assert.equal(calls[7].options.method, 'PATCH')
   assert.equal(calls[8].url, '/api/paper2code/doc%201/comments/m1')
   assert.equal(calls[8].options.method, 'DELETE')
-  assert.equal(calls[9].url, '/api/paper2code/doc%201/chat/history')
-  assert.equal(calls[10].url, '/api/paper2code/doc%201/chat/history')
-  assert.equal(calls[10].options.method, 'DELETE')
 
   await assert.rejects(
     () => streamPaper2CodeGenerateAPI('doc 1', { language: 'python' }),
@@ -296,12 +288,4 @@ test('paper2codeApi SSE helpers parse split frames and ignore heartbeats', async
   const subEvents = []
   await subscribePaper2CodeEventsAPI('d1', { onEvent: (ev) => subEvents.push(ev) })
   assert.deepEqual(subEvents.map((e) => e.type), ['snapshot'])
-
-  const chatEvents = []
-  await streamCodeChatAPI('d1', { question: 'Why?' }, { onEvent: (ev) => chatEvents.push(ev) })
-  assert.deepEqual(
-    chatEvents.map((e) => e.type),
-    ['context', 'answer', 'done'],
-  )
-  assert.equal(chatEvents[1].delta, 'Hello')
 })

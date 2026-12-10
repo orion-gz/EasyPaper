@@ -33,6 +33,7 @@ import { createDocumentAdapter } from './aiPanel/documentAdapter.js'
 import { createGraphAdapter } from './aiPanel/graphAdapter.js'
 import { createWhiteboardAdapter } from './aiPanel/whiteboardAdapter.js'
 import { compareTarget, createCompareAdapter } from './aiPanel/compareAdapter.js'
+import { createPaper2CodeAdapter } from './aiPanel/paper2codeAdapter.js'
 import { getWhiteboardAPI } from './whiteboard/whiteboardApi.js'
 import { initializeDesktopWindow } from './desktopWindow.js'
 import { initUiStyleSync } from './themes/uiStyleEngine.js'
@@ -96,6 +97,7 @@ let tabWorkspace = null
 let aiPanel = null
 let researchGraphController = null
 let whiteboardPageModule = null
+let paper2codePageModule = null
 // The host owns shell policy; storage events also cover settings in reader frames.
 function syncMinimalUi() {
   const enabled = isMinimalUi()
@@ -3622,7 +3624,7 @@ async function checkAuthentication() {
         document.querySelector('.workspace-topnav-actions').append(actions)
       }
       const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, composerTools: aiPanelProvider, loadDocument: fetchLibraryDoc, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
-      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: { document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: whiteboardAiProvider }) }, toast: showToast, confirm: message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') }) })
+      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: { document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: whiteboardAiProvider }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: aiPanelProvider, modelSelection: () => chatSidebarPicker.getValue(), navigate: hash => { location.hash = hash } }) }, toast: showToast, confirm: message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') }) })
       await tabWorkspace.start(state.username, workspaceModeController.getMode())
     } else if (location.hash && location.hash.startsWith('#viewer?id=')) {
       // 뷰어로 바로 진입하는 경로라 라이브러리 화면이 렌더링되지 않으므로,
@@ -6947,6 +6949,13 @@ function buildPaper2CodeHost() {
     showToast,
     showCustomConfirm,
     mountModelPicker: mountPaper2CodeModelPicker,
+    onAiTargetChange: () => aiPanel?.focusTab(tabWorkspace?.focusedTab?.()),
+    onAiContextChange: () => aiPanel?.contextChanged(),
+    // An editor quote opens the panel on this paper's Paper2Code conversation.
+    openAiPanel: ({ quote }) => {
+      const context = paper2codePageModule?.getPaper2CodeAiContext()
+      if (context) aiPanel?.open({ target: { kind: 'paper2code', id: context.docId, label: context.title }, quote: { text: quote.code, ...quote } })
+    },
     openDocumentPage: (docId, pageNum) => {
       const hash = `#viewer?id=${encodeURIComponent(docId)}${pageNum ? `&page=${encodeURIComponent(pageNum)}` : ''}`
       if (tabWorkspace) tabWorkspace.route(hash, { push: true })
@@ -7023,8 +7032,8 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     if (pageId === 'graph' && !isMinimalUi()) {
       researchGraphController?.onWorkspaceResume()
     } else if (pageId === 'paper2code' && !isMinimalUi()) {
-      const { resumePaper2CodePage } = await import('./pages/paper2codePage.js')
-      if (isCurrent()) await resumePaper2CodePage(buildPaper2CodeHost())
+      paper2codePageModule = await import('./pages/paper2codePage.js')
+      if (isCurrent()) await paper2codePageModule.resumePaper2CodePage(buildPaper2CodeHost())
     }
     return
   }
@@ -7079,9 +7088,9 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
       },
     })
   } else if (pageId === 'paper2code') {
-    const { renderPaper2CodePage } = await import('./pages/paper2codePage.js')
+    paper2codePageModule = await import('./pages/paper2codePage.js')
     if (!isCurrent()) return
-    await renderPaper2CodePage(buildPaper2CodeHost())
+    await paper2codePageModule.renderPaper2CodePage(buildPaper2CodeHost())
   } else if (pageId === 'dashboard') {
     const { renderDashboardPage } = await import('./pages/dashboardPage.js')
     if (!isCurrent()) return

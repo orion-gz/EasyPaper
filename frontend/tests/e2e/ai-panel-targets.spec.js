@@ -265,3 +265,55 @@ test('a compare conversation with a deleted paper is read-only', async ({ page }
   await expect(panel(page).locator('.ai-panel-readonly')).toBeVisible()
   await expect(panel(page).locator('#ai-panel-input')).toBeDisabled()
 })
+
+// ── Paper2Code ──
+const P2C_PROJECT = {
+  doc_id: 'doc-A',
+  document: { id: 'doc-A', title: 'Document A', content_revision: 1, total_pages: 9 },
+  eligibility: { doc_id: 'doc-A', content_revision: 1, status: 'ready', eligible: true, detected_repos: [] },
+  project: { doc_id: 'doc-A', status: 'ready', source_type: 'ai_generated', language: 'python', verification_summary: { total: 1, verified: 1, warning: 0, discrepancy: 0 } },
+  concepts: [{ id: 'c1', title: 'Core', original_code: 'x = 1', user_code: null, verification_status: 'verified', verification_notes: [], key_lines: [] }],
+  comments: [],
+}
+
+async function setupPaper2Code(page, conversations = []) {
+  await mockBaseRoutes(page, { documents: [{ id: 'doc-A', filename: 'a.pdf', total_pages: 9, metadata: { title: 'Document A' }, translated_pages: [] }] })
+  await page.addInitScript(() => sessionStorage.setItem('easypaper_paper2code_doc', 'doc-A'))
+  await page.route(/\/api\/paper2code\/papers$/, route => route.fulfill({ json: { papers: [{ doc_id: 'doc-A', title: 'Document A', eligible: true, has_project: true }] } }))
+  await page.route(/\/api\/paper2code\/doc-A$/, route => route.fulfill({ json: P2C_PROJECT }))
+  const state = await mockConversations(page, conversations)
+  const streams = answerStreams(state, 'paper2code', 'doc-A', 'Code answer')
+  await page.route('**/api/paper2code/doc-A/chat/stream', streams.handler)
+  await gotoApp(page)
+  await page.locator('[data-page="paper2code"]').click()
+  await expect(page.locator('#p2c-ask-code-btn')).toBeVisible()
+  return { state, bodies: streams.bodies }
+}
+
+test('Paper2Code page chats about the open paper; the editor Ask AI quotes code into the panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { bodies } = await setupPaper2Code(page)
+  await expect(page.locator('#p2c-assistant-toggle-btn, #p2c-right-pane')).toHaveCount(0)
+  await page.locator('#p2c-ask-code-btn').click()
+  await expect(panel(page)).toBeVisible()
+  await expect(panel(page).locator('.ai-panel-target')).toHaveText('Document A')
+  await expect(panel(page).locator('.ai-panel-quote')).toHaveText('Core · L1')
+  await ask(page, 'Why is x one?')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Code answer')
+  expect(bodies[0]).toMatchObject({ question: 'Why is x one?', quoted_code: 'x = 1', quoted_line_start: 1, concept_id: 'c1', new_conversation: true })
+  await expect(panel(page).locator('.chat-message.user')).toContainText('Why is x one?')
+  await expect(panel(page).locator('.chat-message.user')).not.toContainText('x = 1')
+  await expect(panel(page).locator('.ai-panel-scope')).toHaveText('Core')
+})
+
+test('opening the panel on Paper2Code enters the paper\'s most recent code conversation', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const saved = {
+    id: 'p2c-old', kind: 'paper2code', target: 'doc-A', title: 'Earlier code question', legacy: 0, created_at: '2026-12-01T00:00:00Z',
+    messages: [{ id: 1, role: 'user', content: 'Earlier code question' }, { id: 2, role: 'assistant', content: 'Earlier code answer' }],
+  }
+  await setupPaper2Code(page, [saved])
+  await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('Earlier code question')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Earlier code answer')
+})

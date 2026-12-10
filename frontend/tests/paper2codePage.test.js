@@ -16,6 +16,7 @@ import {
   classifyTerminalSseOutcome,
   resolveFailureBannerError,
   shouldConfirmFullExampleRegenerate,
+  getPaper2CodeAiContext,
 } from '../src/pages/paper2codePage.js'
 
 function createMemoryStorage() {
@@ -811,9 +812,6 @@ test('handleResetCode cancels pending debounce and awaits in-flight save before 
           comments: [],
         })
       }
-      if (s.endsWith(`/api/paper2code/${docId}/chat/history`)) {
-        return jsonResponse({ doc_id: docId, messages: [] })
-      }
       if (s.endsWith(`/api/paper2code/${docId}/concepts/c1`) && init.method === 'PATCH') {
         const body = JSON.parse(init.body)
         patchCalls.push(body)
@@ -876,9 +874,6 @@ test('locale change flushes and awaits unsaved editor edits before re-rendering'
           comments: [],
         })
       }
-      if (s.endsWith(`/api/paper2code/${docId}/chat/history`)) {
-        return jsonResponse({ doc_id: docId, messages: [] })
-      }
       if (s.endsWith(`/api/paper2code/${docId}/concepts/c1`) && init.method === 'PATCH') {
         const body = JSON.parse(init.body)
         callOrder.push(`patch:${body.user_code}`)
@@ -938,9 +933,6 @@ test('full example regenerate prompts confirm when dirtyLive is true before auto
           comments: [],
         })
       }
-      if (s.endsWith(`/api/paper2code/${docId}/chat/history`)) {
-        return jsonResponse({ doc_id: docId, messages: [] })
-      }
       return jsonResponse({})
     },
   })
@@ -994,9 +986,6 @@ test('background full-example completion flushes edits and preserves active conc
           concepts: [{ id: 'c1', title: 'Core', original_code: 'x = 1', user_code: null, verification_status: 'verified', verification_notes: [], key_lines: [] }],
           comments: [],
         })
-      }
-      if (s.endsWith(`/api/paper2code/${docId}/chat/history`)) {
-        return jsonResponse({ doc_id: docId, messages: [] })
       }
       if (s.endsWith(`/api/paper2code/${docId}/concepts/c1`) && init.method === 'PATCH') {
         patchBodies.push(JSON.parse(init.body))
@@ -1196,9 +1185,6 @@ test('workspace failure banner surfaces failed regeneration/full-example errors 
           comments: [],
         })
       }
-      if (s.endsWith(`/api/paper2code/${docId}/chat/history`)) {
-        return jsonResponse({ doc_id: docId, messages: [] })
-      }
       return jsonResponse({})
     },
   })
@@ -1242,9 +1228,6 @@ test('handleResetCode syncs clamped comments, jump menu, and resets #p2c-save-st
             line_start: 4, line_end: 5, content: 'Out of bounds note',
           }],
         })
-      }
-      if (s.endsWith(`/api/paper2code/${docId}/chat/history`)) {
-        return jsonResponse({ doc_id: docId, messages: [] })
       }
       if (s.endsWith(`/api/paper2code/${docId}/concepts/c1`) && init.method === 'PATCH') {
         patchCount += 1
@@ -1315,9 +1298,6 @@ test('minimal topbar houses model picker and secondary actions inside kebab menu
           concepts: [{ id: 'c1', title: 'Attention', order_index: 0, original_code: 'x = 1', key_lines: [] }],
           comments: [],
         })
-      }
-      if (s.endsWith(`/api/paper2code/${docId}/chat/history`)) {
-        return jsonResponse({ doc_id: docId, messages: [] })
       }
       return jsonResponse({})
     },
@@ -1473,4 +1453,40 @@ test('Pre-Gen eligibility polling exits spinner on repeated errors and recovers 
   await flushAsync(20)
 
   assert.ok(doc.rootPage.querySelector('#p2c-elig-box.is-eligible'))
+})
+
+test('Ask AI hands the code quote to the AI panel and the page reports its paper', async (t) => {
+  const docId = 'doc-ask'
+  const { doc, session, host } = setupControllerHarness(t, {
+    fetchImpl: async (url) => {
+      const s = String(url)
+      if (s.endsWith('/api/paper2code/papers')) {
+        return jsonResponse({ papers: [{ doc_id: docId, title: 'Ask Paper', eligible: true, has_project: true }] })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}`)) {
+        return jsonResponse({
+          doc_id: docId,
+          document: { id: docId, title: 'Ask Paper', content_revision: 1, total_pages: 9 },
+          eligibility: { doc_id: docId, content_revision: 1, status: 'ready', eligible: true, detected_repos: [] },
+          project: { doc_id: docId, status: 'ready', source_type: 'ai_generated', language: 'python', verification_summary: { total: 1, verified: 1, warning: 0, discrepancy: 0 } },
+          concepts: [{ id: 'c1', title: 'Core', original_code: 'x = 1', user_code: null, verification_status: 'verified', verification_notes: [], key_lines: [] }],
+          comments: [],
+        })
+      }
+      return jsonResponse({})
+    },
+  })
+  const opened = []
+  let targetChanges = 0
+  host.openAiPanel = opts => opened.push(opts)
+  host.onAiTargetChange = () => { targetChanges += 1 }
+  session.setItem('easypaper_paper2code_doc', docId)
+  await renderPaper2CodePage(host)
+  await flushAsync()
+
+  assert.ok(targetChanges > 0)
+  assert.deepEqual(getPaper2CodeAiContext(), { docId, title: 'Ask Paper', targetType: 'concept', conceptId: 'c1', scope: 'Core', totalPages: 9 })
+  assert.equal(doc.rootPage.querySelector('#p2c-assistant-toggle-btn'), null)
+  await doc.rootPage.querySelector('#p2c-ask-code-btn').click()
+  assert.deepEqual(opened, [{ quote: { code: 'x = 1', label: 'Core', lineStart: 1, lineEnd: 1 } }])
 })

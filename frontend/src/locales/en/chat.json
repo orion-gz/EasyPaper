@@ -1,6 +1,5 @@
 {
   "placeholder": "Ask about this document…",
-  "suggestions.label": "Quick prompts",
   "composer.removeQuote": "Remove quoted context",
   "composer.send": "Send message",
   "composer.stop": "Stop generating",

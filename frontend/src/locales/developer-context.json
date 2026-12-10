@@ -95,9 +95,6 @@
   "chat:staleRevision": {
     "description": "Badge for an assistant response generated from an older document revision."
   },
-  "chat:suggestions.label": {
-    "description": "Heading above suggested document-chat questions"
-  },
   "common:addMenu.close": {
     "description": "Accessible label for closing the library add menu"
   },
@@ -5699,80 +5696,8 @@
   "onboarding:working": {
     "description": "First-run translation setup. Checking…"
   },
-  "paper2code:chat.clearCancelAction": {
-    "description": "Cancel button label in the confirmation dialog before clearing Paper2Code chat history."
-  },
-  "paper2code:chat.clearConfirmAction": {
-    "description": "Confirm button label in the confirmation dialog before clearing Paper2Code chat history."
-  },
-  "paper2code:chat.clearConfirmMessage": {
-    "description": "Confirmation message shown before permanently deleting a document's Paper2Code chat history."
-  },
-  "paper2code:chat.clearConfirmTitle": {
-    "description": "Title of the confirmation dialog before clearing Paper2Code chat history."
-  },
-  "paper2code:chat.clearFailed": {
-    "description": "Error toast shown when clearing Paper2Code chat history fails."
-  },
-  "paper2code:chat.clearHistory": {
-    "description": "Tooltip and accessible label for the button that clears Paper2Code chat history."
-  },
-  "paper2code:chat.cleared": {
-    "description": "Success toast shown after clearing Paper2Code chat history."
-  },
-  "paper2code:chat.copied": {
-    "description": "Success toast shown when a Paper2Code chat message is copied to the clipboard."
-  },
-  "paper2code:chat.copy": {
-    "description": "Action button label on a Paper2Code chat message to copy its text."
-  },
-  "paper2code:chat.copyFailed": {
-    "description": "Error toast shown when copying a Paper2Code chat message fails."
-  },
-  "paper2code:chat.historyLoadFailed": {
-    "description": "Error toast shown when loading Paper2Code chat history fails."
-  },
-  "paper2code:chat.panelAria": {
-    "description": "Accessible landmark label for the Paper2Code AI assistant sidebar."
-  },
-  "paper2code:chat.placeholder": {
-    "description": "Input placeholder inside the Paper2Code AI assistant composer."
-  },
-  "paper2code:chat.scopeConcept": {
-    "description": "Active-context strip text showing the selected Paper2Code concept title."
-  },
-  "paper2code:chat.scopeDefault": {
-    "description": "Fallback active-context strip text when a paper is loaded without a specific concept title."
-  },
-  "paper2code:chat.scopeFullExample": {
-    "description": "Active-context strip text when the user is viewing the full runnable example."
-  },
-  "paper2code:chat.scopeNoDoc": {
-    "description": "Active-context strip text shown before a paper is selected in Paper2Code."
-  },
-  "paper2code:chat.starterEdits": {
-    "description": "Starter prompt chip asking AI to review the user's edited code against the paper."
-  },
-  "paper2code:chat.starterLead": {
-    "description": "Empty-state lead copy explaining dual grounding on the paper and live code."
-  },
   "paper2code:chat.starterVariables": {
     "description": "Starter prompt chip asking how code variables map to equations in the paper."
-  },
-  "paper2code:chat.starterVerification": {
-    "description": "Starter prompt chip asking what the verification discrepancies or notes mean."
-  },
-  "paper2code:chat.stopped": {
-    "description": "Toast shown when the user stops an active Paper2Code AI chat stream."
-  },
-  "paper2code:chat.streamError": {
-    "description": "Fallback error message shown when streaming a Paper2Code AI chat response fails."
-  },
-  "paper2code:chat.thinking": {
-    "description": "Inline status label shown while Paper2Code AI is analyzing code and paper context."
-  },
-  "paper2code:chat.title": {
-    "description": "Header title of the Paper2Code AI assistant pane."
   },
   "paper2code:center.addCommentBtn": {
     "description": "Editor toolbar button opening the inline line-comment composer."
@@ -6190,12 +6115,6 @@
   },
   "paper2code:topbar.sourceGithub": {
     "description": "Source badge text indicating concepts were extracted from an official GitHub repository."
-  },
-  "paper2code:topbar.toggleAssistant": {
-    "description": "Topbar toggle button label for the Paper2Code AI Assistant pane."
-  },
-  "paper2code:topbar.toggleAssistantTitle": {
-    "description": "Tooltip for toggling visibility of the Paper2Code AI Assistant pane."
   },
   "paper2code:topbar.toggleNav": {
     "description": "Tooltip and accessible label for collapsing or expanding the left concept navigator pane."
