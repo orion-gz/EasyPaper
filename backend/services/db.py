@@ -2277,7 +2277,7 @@ def db_get_related_questions_for_doc(doc_id: str, limit: int = 50) -> List[Dict[
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT c.content, c.created_at
+            SELECT c.id, c.content, c.created_at
             FROM question_papers qp
             JOIN chats c ON c.id = qp.chat_id
             WHERE qp.doc_id = ?

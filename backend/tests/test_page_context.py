@@ -197,3 +197,23 @@ def test_dashboard_week_minutes_follow_reading_rows_and_hide_trashed_local_only(
     assert "- " + _ago(0)[:10] + " 30분" in local
     ext = _ctx("dashboard", external=True).text
     assert "최근 7일 읽은 시간 10분" in ext and "[최근 7일 읽은 시간]" not in ext and "30분" not in ext
+
+
+def test_compare_question_with_a_local_only_paper_stays_out_of_external_contexts(isolated_dirs, monkeypatch):
+    _doc("A", "Open Paper", last_page=2, last_read_at=_ago(1))
+    _doc("L", "Secret Paper")
+    db.db_update_processing_policy("L", "local_only")
+    db.db_link_question_paper(7, "A")
+    db.db_link_question_paper(7, "L")
+    db.db_link_question_paper(8, "A")
+    _patch_timeline(monkeypatch, [
+        {"type": "question", "doc_id": "A", "chat_id": 7, "doc_title": "Open Paper", "timestamp": _ago(1), "summary": "Secret Paper의 실험 3과 비교하면?", "is_deleted": False},
+        {"type": "question", "doc_id": "A", "chat_id": 8, "doc_title": "Open Paper", "timestamp": _ago(1), "summary": "공개 질문", "is_deleted": False}])
+
+    async def recs(username):
+        return None
+    monkeypatch.setattr("services.page_context.get_cached_reading_recommendations", recs)
+    for kind in ("history", "dashboard"):
+        ext = _ctx(kind, external=True).text
+        assert "Secret Paper의 실험" not in ext and "공개 질문" in ext
+        assert "Secret Paper의 실험" in _ctx(kind).text

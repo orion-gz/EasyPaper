@@ -2130,7 +2130,7 @@ async def get_activity_timeline(username: str, document_mode: Optional[str] = No
 
         for q in db_get_related_questions_for_doc(doc_id, limit=200):
             events.append({
-                "type": "question", "doc_id": doc_id, "doc_title": title,
+                "type": "question", "doc_id": doc_id, "chat_id": q["id"], "doc_title": title,
                 "timestamp": q["created_at"], "summary": (q["content"] or "")[:80],
                 "is_deleted": is_deleted,
             })
