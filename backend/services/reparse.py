@@ -166,7 +166,11 @@ async def reset_document_parser_cache(doc_id: str, engine: str, version: str, se
                 # CLI 대화에 남은 이전 본문으로 답하지 않게 새 대화로 시작한다(DB 채팅 기록은 유지).
                 from services.library import reset_cli_session
                 from services.llm_client import translation_session_id
-                for key in (doc_id, translation_session_id(doc_id), f"{doc_id}/paper2code"):
+                with get_db() as conn:
+                    conversation_keys = [r[0] for r in conn.execute(
+                        "SELECT session_key FROM conversations WHERE target = ? AND legacy = 0 AND session_key LIKE ?",
+                        (doc_id, f"{doc_id}/conv/%"))]
+                for key in (doc_id, translation_session_id(doc_id), f"{doc_id}/paper2code", *conversation_keys):
                     reset_cli_session(key)
             clear_parser_memory_cache()
             return result

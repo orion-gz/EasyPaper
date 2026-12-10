@@ -1698,6 +1698,12 @@ def _get_claude_code_call_lock():
     return _claude_code_call_locks[loop]
 
 
+def claude_code_busy() -> bool:
+    """Claude Code 전역 호출 lock을 다른 요청이 쥐고 있으면 True(이번 호출은 대기한다)."""
+    lock = _claude_code_call_locks.get(asyncio.get_running_loop())
+    return bool(lock and lock.locked())
+
+
 def _keyed_lock(locks: weakref.WeakValueDictionary, key: str, factory):
     """key별 공유 lock. 쓰는 동안은 호출자가 강한 참조를 쥐고 있고, 아무도 쓰지
     않으면 dict에서 사라진다(graph·compare 채팅처럼 key가 계속 새로 생겨도 쌓이지 않는다)."""
@@ -2519,7 +2525,9 @@ def _build_catchup_prefix(session_id: str) -> str:
         return ""
     try:
         from services.db import db_get_chat_history
-        history = db_get_chat_history(session_id)
+        # A conversation session key is "{doc}/conv/{id}"; its turns live under that conversation.
+        doc_id, _, conversation_id = session_id.partition("/conv/")
+        history = db_get_chat_history(doc_id, conversation_id=conversation_id or None)
     except Exception:
         return ""
     # 채팅 라우터는 스트리밍 전에 현재 질문을 먼저 저장하므로, 마지막 user

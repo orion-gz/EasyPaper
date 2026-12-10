@@ -11,11 +11,14 @@ for (const width of [390, 1280]) {
     const content = '## Example\n\n```' + language + '\n' + code + '\n```\n\n| Column one | Column two | Column three | Column four |\n|---|---|---|---|\n| data one | data two | data three | data four |'
     await mockBaseRoutes(page, { documents: [doc] })
     await page.route('**/api/chat/sessions*', r => r.fulfill({ json: { sessions: [{ doc_id: doc.id, title: 'Code paper', filename: doc.filename, created_at: doc.created_at, last_message_at: doc.created_at }] } }))
-    await page.route('**/api/chat/code-doc/history', r => r.fulfill({ json: { history: [{ role: 'assistant', content }] } }))
+    const conversation = { id: 'conv-code', kind: 'document', target: doc.id, target_label: 'Code paper', title: 'Code', legacy: 0, created_at: doc.created_at }
+    await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+      ? route.fulfill({ json: { conversation, messages: [{ id: 1, role: 'assistant', content }] } })
+      : route.fulfill({ json: { conversations: [conversation] } }))
     await gotoApp(page)
     await page.locator('.sidebar-nav-item[data-page="chats"]').click()
     await page.locator('.aic-action-btn[data-action="chat"]').click()
-    const bubble = page.locator('#chat-drawer-messages .message-bubble').filter({ has: page.locator('.chat-code-copy') })
+    const bubble = page.locator('#ai-panel-messages .message-bubble').filter({ has: page.locator('.chat-code-copy') })
     const button = bubble.locator('.chat-code-copy')
     await expect(button).toBeVisible()
     const dimensions = await button.evaluate(node => {

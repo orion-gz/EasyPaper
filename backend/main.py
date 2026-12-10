@@ -59,6 +59,7 @@ from routers import tasks as tasks_router
 from routers import chapters as chapters_router
 from routers import whiteboards as whiteboards_router
 from routers import paper2code as paper2code_router
+from routers import conversations as conversations_router
 from services.auth import get_current_user
 
 @asynccontextmanager
@@ -164,6 +165,7 @@ app.include_router(upload.router, prefix="/api", dependencies=[Depends(get_curre
 app.include_router(web_import.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Web import"])
 app.include_router(translate.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Translate"])
 app.include_router(chat.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Chat"])
+app.include_router(conversations_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Conversations"])
 app.include_router(library_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Library"])
 app.include_router(jobs_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Jobs"])
 app.include_router(tasks_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Tasks"])

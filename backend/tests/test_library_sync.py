@@ -262,3 +262,38 @@ def test_streamed_original_survives_sync_and_corruption_is_rejected(dataset, tmp
     with pytest.raises(transfer.InvalidArchive, match='checksum'):
         sync.read_snapshot(corrupt)
     assert sync.raw_fingerprint('bob') == before
+
+
+def test_three_way_merge_brings_desktop_conversation_to_server(dataset, tmp_path):
+    from services.conversations import create_conversation, conversation_messages, list_conversations
+    conv = create_conversation('alice', 'document', 'paper-a', 'fresh')
+    dataset['db'].db_save_chat_message('paper-a', 'user', 'q', conversation_id=conv['id'])
+    alice_path, bob_path = tmp_path / 'alice.zip', tmp_path / 'bob.zip'
+    alice = snapshot('alice', alice_path)
+    bob = snapshot('bob', bob_path)
+    merged = sync.merge_snapshots(None, alice, bob)
+    assert len(merged['tables']['conversations']) == 1
+    apply('bob', merged, [alice_path, bob_path], tmp_path / 'merged.zip', alice['sync']['account'])
+    fresh = next(c for c in list_conversations('bob') if not c['legacy'])
+    assert fresh['title'] == 'fresh' and fresh['session_key'] == f"{fresh['target']}/conv/{fresh['id']}"
+    assert [m['content'] for m in conversation_messages(fresh)] == ['q']
+    after = snapshot('bob', tmp_path / 'after.zip')
+    assert sync.fingerprint(after) == sync.fingerprint(merged)
+
+
+def test_offline_merge_keeps_local_conversations():
+    assert 'conversations' in sync.OFFLINE_USER_TABLES
+
+
+def test_message_added_to_a_conversation_deleted_elsewhere_is_a_conflict(dataset, tmp_path, monkeypatch):
+    from services.conversations import create_conversation, delete_conversation
+    monkeypatch.setattr('services.library.reset_cli_session', lambda key: None)
+    conv = create_conversation('alice', 'document', 'paper-a', 'fresh')
+    dataset['db'].db_save_chat_message('paper-a', 'user', 'q', conversation_id=conv['id'])
+    base = snapshot('alice', tmp_path / 'base.zip')
+    dataset['db'].db_save_chat_message('paper-a', 'assistant', 'added on the other device', conversation_id=conv['id'])
+    remote = snapshot('alice', tmp_path / 'remote.zip')
+    delete_conversation(conv['id'], 'alice')
+    local = snapshot('alice', tmp_path / 'local.zip')
+    with pytest.raises(sync.SyncConflict):
+        sync.merge_snapshots(base, local, remote)

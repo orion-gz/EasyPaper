@@ -55,12 +55,11 @@ export function installDocumentRuntime(adapter) {
   const outline = $('outline-sidebar')
   viewer.append(sidebar, $('chat-resizer'))
   let active = true
-  let panel = 'chat'
+  let panel = 'notes'
   let navigation = 'outline'
   let desiredOpen = { panel: false, outline: false }
   let restoring = false
   let generation = 0
-  let error = false
   let lastStatus = ''
   let lastSnapshot = ''
   let suspendedSnapshot = null
@@ -102,11 +101,9 @@ export function installDocumentRuntime(adapter) {
   list.id = 'document-resource-list'
   list.className = 'document-resource-list'
   list.setAttribute('role', 'tabpanel')
-  list.hidden = true
   sidebar.prepend(tabs)
   sidebar.append(list)
   enableAutoAnimate(list)
-  enableAutoAnimate($('chat-messages'))
   enableAutoAnimate($('outline-content'))
   function syncListChildren(nextNodes) {
     const keep = new Set(nextNodes)
@@ -232,18 +229,17 @@ export function installDocumentRuntime(adapter) {
       button.setAttribute('aria-selected', String(button.dataset.panel === panel))
       button.tabIndex = button.dataset.panel === panel ? 0 : -1
     })
-    list.hidden = panel === 'chat'
-    if (panel !== 'chat') showResources()
+    showResources()
     publishSnapshot()
   }
-  for (const [name, label] of [['chat', t('navigation:tabs.chat')], ['notes', t('navigation:tabs.notes')], ['annotations', t('navigation:tabs.annotations')]]) {
+  for (const [name, label] of [['notes', t('navigation:tabs.notes')], ['annotations', t('navigation:tabs.annotations')]]) {
     const button = document.createElement('button')
     button.type = 'button'
     button.dataset.panel = name
     button.dataset.i18n = `navigation:tabs.${name}`
     button.id = `document-tool-${name}`
     button.setAttribute('role', 'tab')
-    button.setAttribute('aria-controls', name === 'chat' ? 'chat-messages' : list.id)
+    button.setAttribute('aria-controls', list.id)
     button.textContent = label
     button.addEventListener('click', () => setPanel(name))
     tabs.append(button)
@@ -339,7 +335,7 @@ export function installDocumentRuntime(adapter) {
   topbarRight.prepend(refreshButton)
   const extractIndicator = $('image-extract-indicator')
   if (extractIndicator) refreshButton.before(extractIndicator)
-  const refreshResources = () => { if (active && panel !== 'chat') showResources() }
+  const refreshResources = () => { if (active) showResources() }
   const refreshResourceMath = () => { if (active && panel === 'notes') applyKatexToElement(list) }
   document.addEventListener('easypaper:resources-changed', refreshResources)
   document.addEventListener('katex-ready', refreshResourceMath)
@@ -414,7 +410,7 @@ export function installDocumentRuntime(adapter) {
   const statusTimer = setInterval(() => {
     if (adapter.state.title !== lastTitle) { lastTitle = adapter.state.title; notifyWorkspace('title', lastTitle) }
     const busy = runtime.busy()
-    const failed = error || Boolean(document.querySelector('.trans-error')) || ['failed', 'partial_failed', 'error'].includes(adapter.state.translationTaskStatus)
+    const failed = Boolean(document.querySelector('.trans-error')) || ['failed', 'partial_failed', 'error'].includes(adapter.state.translationTaskStatus)
     const next = JSON.stringify({ busy, error: failed })
     if (next !== lastStatus) { lastStatus = next; notifyWorkspace('status', { busy, error: failed }) }
     if (active) {
@@ -422,12 +418,9 @@ export function installDocumentRuntime(adapter) {
       for (const button of thumbnails.querySelectorAll('button')) button.classList.toggle('active', Number(button.dataset.page) === adapter.state.currentPage)
     }
   }, 750)
-  // Task errors are reflected in the tab as well as the original error UI.
-  const errors = new MutationObserver(() => { error = Boolean(document.querySelector('.chat-error-text')); })
-  errors.observe($('chat-messages'), { childList: true, subtree: true })
   const runtime = {
     ready: true,
-    commandState: () => ({ page: snapshot().page, totalPages: adapter.state.totalPages, zoom: adapter.state.zoom, chatBusy: Boolean(adapter.state.chatActiveStream) }),
+    commandState: () => ({ page: snapshot().page, totalPages: adapter.state.totalPages, zoom: adapter.state.zoom, chatBusy: Boolean(window.parent.__easypaperAiPanel?.busy?.()) }),
     captureCommandContext() {
       const selection = window.getSelection()
       return { documentId: adapter.state.sessionId, text: selection && scroll.contains(selection.anchorNode) ? selection.toString().trim() : '', page: snapshot().page }
@@ -446,7 +439,6 @@ export function installDocumentRuntime(adapter) {
       }
       if (name === 'fit-width') { if (adapter.state.currentContentKind === 'html_article') await adapter.zoom(1); readerTools.restore(true); await readerTools.fitNow(); publishSnapshot(); return }
       if (name === 'outline') { setNavigation('outline'); adapter.setPanels({ panel: false, outline: true }); return }
-      if (['ask', 'new-chat', 'summarize'].includes(name)) runtime.activateChat()
       return adapter.commandActions(name, { argument, page, context })
     },
     toggleTranslation: () => adapter.setTranslationCollapsed?.(!adapter.translationCollapsed?.()),
@@ -459,7 +451,7 @@ export function installDocumentRuntime(adapter) {
       trail.remember(snapshot()); syncReturn()
     },
     title: () => adapter.state.title || adapter.state.filename,
-    busy: () => Boolean(adapter.state.easyEnglishGenerating || adapter.state.chatActiveStream || adapter.state.translatingPages?.size || ['queued', 'running', 'retry_wait'].includes(adapter.state.translationTaskStatus)),
+    busy: () => Boolean(adapter.state.easyEnglishGenerating || adapter.state.translatingPages?.size || ['queued', 'running', 'retry_wait'].includes(adapter.state.translationTaskStatus)),
     async flush() {
       document.activeElement?.blur?.()
       await adapter.flush()
@@ -474,7 +466,7 @@ export function installDocumentRuntime(adapter) {
       clearTimeout(snapshotTimer)
       try {
         await runtime.flush()
-        // A scroll translation or chat may have started while edits were saved.
+        // A scroll translation may have started while edits were saved.
         if (runtime.busy()) {
           runtime.cancelRefresh()
           adapter.toast(t('navigation:tabs.refreshBusy'), 'info')
@@ -486,15 +478,9 @@ export function installDocumentRuntime(adapter) {
           reading.zoom = sanitizeReading({ zoom: defaultZoom }).zoom
           reading.fitWidth = false
         }
-        const draft = {
-          text: $('chat-input').value,
-          quotedText: structuredClone(adapter.state.quotedText),
-          quotedImage: adapter.state.quotedImage,
-          quotedImagePage: adapter.state.quotedImagePage,
-        }
         viewer.inert = true
         readerTools.setActive(false)
-        return { reading, draft }
+        return { reading }
       } catch (error) {
         runtime.cancelRefresh()
         throw error
@@ -507,20 +493,10 @@ export function installDocumentRuntime(adapter) {
       viewer.inert = false
       readerTools.setActive(active)
     },
-    restoreDraft(draft) {
-      if (!draft) return
-      Object.assign(adapter.state, { quotedText: draft.quotedText, quotedImage: draft.quotedImage, quotedImagePage: draft.quotedImagePage })
-      $('chat-input').value = draft.text || ''
-      $('chat-input').dispatchEvent(new Event('input', { bubbles: true }))
-      const quote = typeof draft.quotedText === 'string' ? draft.quotedText : draft.quotedText?.text
-      $('chat-quote-text').textContent = quote || ''
-      $('chat-quote-text').classList.toggle('hidden', Boolean(draft.quotedImage))
-      if (draft.quotedImage) $('chat-quote-img').src = draft.quotedImage
-      else $('chat-quote-img').removeAttribute('src')
-      $('chat-quote-img').classList.toggle('hidden', !draft.quotedImage)
-      $('chat-quote-area').classList.toggle('hidden', !quote && !draft.quotedImage)
-    },
-    activateChat() { setPanel('chat'); adapter.setPanels({ panel: true, outline: false }) },
+    // The shell AI panel reads and drives this document through these three.
+    getAiContext: () => adapter.aiContext?.(),
+    openEvidence: citation => adapter.openEvidence?.(citation),
+    createMemoFromAnswer: (context, answer) => adapter.createMemoFromAnswer?.(context, answer),
     syncScale: scale => adapter.uiScale(scale),
     async syncAppearance(light, locale) {
       document.body.classList.toggle('light-theme', light)
@@ -544,7 +520,7 @@ export function installDocumentRuntime(adapter) {
         // A newer activation owns rendering; an old resume must not suspend it.
         if (token !== generation || !active) return
         readerTools.setActive(true)
-        if (panel !== 'chat') showResources()
+        showResources()
         thumbnails.querySelectorAll('button').forEach(button => thumbnailObserver?.observe(button))
       } else {
         ++generation
@@ -581,7 +557,7 @@ export function installDocumentRuntime(adapter) {
           }
         } else {
           readerTools.restore(true)
-          setPanel('chat'); setNavigation('outline')
+          setPanel('notes'); setNavigation('outline')
           if (!readerFeatureEnabled('restoreReading')) adapter.goToPage(1)
         }
         if (isNarrow() && desiredOpen.panel) desiredOpen.outline = false
@@ -595,24 +571,15 @@ export function installDocumentRuntime(adapter) {
     },
     async navigate(hash) {
       const params = new URLSearchParams(hash.split('?')[1])
-      if (params.get('chat') === '1') { setPanel('chat'); adapter.setPanels({ panel: true, outline: false }) }
       if (params.has('page')) await adapter.navigateHash(hash)
-      if (params.has('question')) {
-        setPanel('chat'); adapter.setPanels({ panel: true, outline: false })
-        const index = Number(params.get('question'))
-        if (Number.isInteger(index) && index >= 0) {
-          const question = $('chat-messages').querySelectorAll('.chat-message.user')[index]
-          question?.scrollIntoView({ block: 'center', behavior: 'instant' })
-          if (question) { question.tabIndex = -1; question.focus({ preventScroll: true }) }
-        }
-      }
+      if (params.get('chat') === '1' || params.has('conversation')) await adapter.openAiPanel({ conversationId: params.get('conversation') || undefined, messageId: params.get('message') || undefined })
     },
   }
   window.__easypaperDocument = runtime
   window.addEventListener('pagehide', () => {
     stopReturnPreferences(); readerTools.destroy(); document.removeEventListener('easypaper:resources-changed', refreshResources); document.removeEventListener('katex-ready', refreshResourceMath); window.removeEventListener('storage', refreshStorage)
     clearInterval(statusTimer); clearTimeout(snapshotTimer); window.removeEventListener('resize', syncViewport)
-    panelResize.disconnect(); panelObserver.disconnect(); errors.disconnect(); thumbnailObserver?.disconnect()
+    panelResize.disconnect(); panelObserver.disconnect(); thumbnailObserver?.disconnect()
   }, { once: true })
   notifyWorkspace('ready')
   return runtime

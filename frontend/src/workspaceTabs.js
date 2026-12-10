@@ -35,7 +35,6 @@ export function createWorkspaceTabs(adapter) {
   }
   const library = $('library-screen')
   const compare = $('compare-screen')
-  const chatDrawer = $('chat-drawer')
   const primaryPageOutlet = $('page-outlet')
   const outlet = document.createElement('div')
   outlet.id = 'workspace-tab-panel'
@@ -297,7 +296,6 @@ export function createWorkspaceTabs(adapter) {
     library,
     secondaryPageHost,
     compare,
-    chatDrawer,
     loadingPrimary.root,
     loadingRight.root,
     resizer,
@@ -315,7 +313,6 @@ export function createWorkspaceTabs(adapter) {
   bindPagePaneFocus(library)
   bindPagePaneFocus(secondaryPageHost)
   bindPagePaneFocus(compare)
-  bindPagePaneFocus(chatDrawer)
 
   const tabResize = new ResizeObserver(() => {
     if (!shell.hidden && !dragId) tabGroupsEl.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -481,7 +478,6 @@ export function createWorkspaceTabs(adapter) {
     updateHostFocus(library)
     updateHostFocus(secondaryPageHost)
     updateHostFocus(compare)
-    updateHostFocus(chatDrawer)
     leftGroup.group.classList.toggle('focused', Boolean(currentSplit) && currentSplit.focused === 'left')
     rightGroup.group.classList.toggle('focused', Boolean(currentSplit) && currentSplit.focused === 'right')
   }
@@ -492,6 +488,7 @@ export function createWorkspaceTabs(adapter) {
     const tab = store.focusPane(side)
     if (!tab) return
     focusedId = tab.id
+    adapter.focusChanged?.(tab)
     applyFocusMarkers()
     if (tab.kind === 'page') adapter.focusPage?.(tab.target)
     writeHistory(tab, false)
@@ -792,6 +789,8 @@ export function createWorkspaceTabs(adapter) {
 
   let revealedTabId = null
   function render() {
+    // Tab titles arrive after loading; let the AI panel relabel its target.
+    if (store) adapter.focusChanged?.(store.tabs.find(tab => tab.id === focusedId) || null)
     // Preserve the native drag source when background document status changes.
     if (dragId) {
       if (store.visibleTabs.some(tab => tab.id === dragId)) return
@@ -859,6 +858,7 @@ export function createWorkspaceTabs(adapter) {
       frame.contentDocument?.addEventListener('keydown', event => {
         if (record.closed || record.store !== store || !visibleIds.has(tab.id)) return
         focusThisPane()
+        if (adapter.panelShortcut?.(event)) return
         commandSearch.handleShortcut(event)
         handleTabShortcut(event)
       })
@@ -884,6 +884,7 @@ export function createWorkspaceTabs(adapter) {
     const prevVisible = new Set(visibleIds)
     visibleIds = nextVisible
     focusedId = nextFocusedId
+    adapter.focusChanged?.(store.active || null)
 
     outlet.classList.toggle('is-split', Boolean(currentSplit))
     if (currentSplit) applySplitRatioVisual(currentSplit.ratio)
@@ -921,7 +922,6 @@ export function createWorkspaceTabs(adapter) {
     const chatsRoute = chatsPane?.tab.route || ''
     const chatsShowingCompare = Boolean(chatsPane && chatsRoute.startsWith('#compare?'))
     if (!chatsShowingCompare) compare.classList.remove('active')
-    if (!chatsPane || !chatsRoute.startsWith('#chat?')) adapter.hideChatDrawer()
     const primaryHiddenByCompare = Boolean(chatsShowingCompare && primaryPagePane === chatsPane)
     if (!primaryPagePane || primaryHiddenByCompare) {
       library.classList.remove('active')
@@ -947,8 +947,6 @@ export function createWorkspaceTabs(adapter) {
     if (!chatsPane) {
       delete compare.dataset.splitPane
       compare.classList.remove('focused')
-      delete chatDrawer.dataset.splitPane
-      chatDrawer.classList.remove('focused')
     }
 
     const activePages = new Set(pagePanes.map(pane => pane.tab.target))
@@ -993,13 +991,10 @@ export function createWorkspaceTabs(adapter) {
         if (tab.target === 'chats') {
           if (currentSplit) {
             compare.dataset.splitPane = side
-            chatDrawer.dataset.splitPane = side
           } else {
             delete compare.dataset.splitPane
-            delete chatDrawer.dataset.splitPane
           }
           compare.classList.toggle('focused', Boolean(currentSplit) && isFocused)
-          chatDrawer.classList.toggle('focused', Boolean(currentSplit) && isFocused)
         }
         const section = document.getElementById(`page-${tab.target}`)
         const alreadyRendered = prevVisible.has(tab.id)
@@ -1020,7 +1015,6 @@ export function createWorkspaceTabs(adapter) {
               page.dataset.renderedMode = mode
               page.scrollTop = pageScroll.get(tab.id) || 0
             }
-            if (tab.route?.startsWith('#chat?')) await adapter.openChat(new URLSearchParams(tab.route.split('?')[1]).get('id'), isCurrent)
             if (isCurrent() && tab.route?.startsWith('#compare?')) {
               await adapter.openCompare(tab.route, isCurrent)
               if (primaryPagePane && primaryPagePane !== chatsPane && isCurrent()) library.classList.add('active')
@@ -1222,7 +1216,6 @@ export function createWorkspaceTabs(adapter) {
         const context = await runtime.prepareRefresh()
         if (!context) return
         try {
-          // Drafts and quotes stay in memory; only reading preferences are persisted.
           record.refreshContext = context
           record.store.update(id, { reading: context.reading })
           record.frame.contentWindow.location.reload()
@@ -1265,8 +1258,7 @@ export function createWorkspaceTabs(adapter) {
       const tab = record.store.visibleTabs.find(tab => tab.id === id)
       const refreshContext = record.refreshContext
       runtime.restore(refreshContext?.reading || tab?.reading).then(async () => {
-        if (refreshContext) runtime.restoreDraft(refreshContext.draft)
-        else await runtime.navigate(tab?.route || '')
+        if (!refreshContext) await runtime.navigate(tab?.route || '')
         record.loaded = true
         syncLoadingFor(id, record)
         delete record.refreshContext
@@ -1300,6 +1292,13 @@ export function createWorkspaceTabs(adapter) {
     })
   })
   const api = {
+    focusedTab() { return store?.tabs.find(tab => tab.id === focusedId) || null },
+    focusedRuntime() { return frames.get(focusedId)?.frame.contentWindow?.__easypaperDocument || null },
+    /** Runtime of a visible-or-not document tab in the current scope, by document id. */
+    documentRuntime(docId) {
+      const tab = store?.tabs.find(item => item.kind === 'document' && item.target === docId)
+      return tab ? frames.get(tab.id)?.frame.contentWindow?.__easypaperDocument || null : null
+    },
     applyMinimal() {
       return enqueue(async () => {
         ++generation
@@ -1308,7 +1307,6 @@ export function createWorkspaceTabs(adapter) {
           value.initializedPages.clear()
         }
         if (!store) return
-        adapter.hideChatDrawer()
         await syncView({ push: false, refreshPageIds: new Set(['page:library']) })
         const tab = store.active
         history.replaceState({ screen: tab.kind === 'document' ? 'viewer' : 'library' }, '', tab.route || (tab.kind === 'document' ? `#viewer?id=${encodeURIComponent(tab.target)}` : `#${tab.target}`))
@@ -1383,7 +1381,12 @@ export function createWorkspaceTabs(adapter) {
         const id = params.get('id')
         return api.openDocument({ id, filename: store.visibleTabs.find(tab => tab.id === tabKey('document', id))?.title || t('navigation:tabs.loading') }, push, hash)
       }
-      if (path === 'chat' || path === 'compare') {
+      if (path === 'chat') {
+        // A paper's chat opens in the AI panel over the AI Chats page.
+        void adapter.openChat(params.get('id'))
+        return api.openPage('chats', { pushState: false })
+      }
+      if (path === 'compare') {
         return enqueue(async () => {
           const tab = store.openTab('page', 'chats', adapter.pageLabel('chats'))
           store.update(tab.id, { route: hash })

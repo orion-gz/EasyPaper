@@ -38,5 +38,7 @@
   "paper2code_generation_in_progress": "Paper2Code generation is already in progress for this document.",
   "paper2code_research_only": "Paper2Code is only supported for Research Mode documents.",
   "paper2code_project_required": "Generate core concepts before creating a full runnable example.",
-  "chat_stream_failed": "Failed to generate response. Please try again."
+  "chat_stream_failed": "Failed to generate response. Please try again.",
+  "conversation_not_found": "This conversation no longer exists. Its paper may have been deleted.",
+  "conversation_target_mismatch": "This conversation belongs to a different target."
 }

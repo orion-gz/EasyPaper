@@ -36,7 +36,7 @@ test('minimal library hides metadata and blocks feature routes, preserving docum
   await page.locator('.minimal-card-open').click()
   const reader = page.frameLocator('iframe[data-document-id="minimal-a"]')
   await expect(reader.locator('#document-find')).toBeVisible({ timeout: 20000 })
-  await expect(reader.locator('#document-tool-chat')).toBeAttached()
+  await expect(reader.locator('#document-tool-chat')).toHaveCount(0)
   await expect(reader.locator('#document-tool-notes')).toBeAttached()
   await page.locator('.workspace-tab[data-tab-id="document:minimal-a"] .workspace-tab-close').click()
   await expect(page.locator('.workspace-tab[data-tab-id="page:library"] [role=tab]')).toHaveAttribute('aria-selected', 'true')
@@ -78,14 +78,13 @@ test('mode switching, reload, shortcuts and narrow layouts keep library reachabl
   await page.screenshot({ path: '/tmp/easypaper-minimal-ui.png' })
 })
 
-test('reader settings synchronize without replacing the iframe or losing its draft', async ({ page }) => {
+test('reader settings synchronize without replacing the iframe', async ({ page }) => {
   await setup(page)
   await page.locator('.minimal-card-open').click()
   const frame = page.frameLocator('iframe[data-document-id="minimal-a"]')
   await expect(frame.locator('#document-find')).toBeVisible({ timeout: 20000 })
   await frame.locator('body').evaluate(() => { window.minimalIdentity = 'keep' })
   await openReaderTools(frame)
-  await frame.locator('#chat-input').fill('Unsaved draft')
   // The reader's settings use the same immediate preference control.
   await frame.locator('#setting-minimal-ui').evaluate(input => {
     input.checked = false
@@ -93,7 +92,6 @@ test('reader settings synchronize without replacing the iframe or losing its dra
   })
   await expect(page.locator('#app-sidebar')).toBeVisible()
   expect(await frame.locator('body').evaluate(() => window.minimalIdentity)).toBe('keep')
-  await expect(frame.locator('#chat-input')).toHaveValue('Unsaved draft')
   await frame.locator('#setting-minimal-ui').evaluate(input => {
     input.checked = true
     input.dispatchEvent(new Event('change', { bubbles: true }))
@@ -101,7 +99,6 @@ test('reader settings synchronize without replacing the iframe or losing its dra
   await expect(page.locator('#app-sidebar')).toBeHidden()
   await expect(page.locator('.workspace-tab[data-tab-id="document:minimal-a"] [role=tab]')).toHaveAttribute('aria-selected', 'true')
   expect(await frame.locator('body').evaluate(() => window.minimalIdentity)).toBe('keep')
-  await expect(frame.locator('#chat-input')).toHaveValue('Unsaved draft')
 })
 
 test('hidden filters are ignored and search and trash use minimal cards', async ({ page }) => {

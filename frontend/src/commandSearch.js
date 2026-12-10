@@ -163,7 +163,7 @@ export function installCommandSearch({ shell, mode, runtime, navigate, actions, 
     close()
     const params = new URLSearchParams({ id: item.doc_id })
     if (item.kind === 'memo') { params.set('page', item.page); if (item.memo_id) params.set('memoId', item.memo_id) }
-    if (item.kind === 'question') { params.set('chat', '1'); params.set('question', item.question) }
+    if (item.kind === 'question') { params.set('conversation', item.conversation_id); params.set('message', item.message_id) }
     navigate(`#viewer?${params}`)
   }
   function render(next, highlightNeedle = '') {

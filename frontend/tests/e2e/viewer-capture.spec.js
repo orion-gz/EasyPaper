@@ -101,7 +101,7 @@ test('cancel and tiny selection create no image; AI capture still quotes an imag
   await expect(activeReader(page).locator('.capture-overlay')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await selectArea(page, '#capture-area-btn')
-  await expect(activeReader(page).locator('#chat-quote-img')).toBeVisible()
+  await expect(page.locator('#ai-panel-chips .ai-panel-quote img')).toBeVisible()
   await expect(activeReader(page).locator('.capture-overlay')).toHaveCount(0)
 })
 

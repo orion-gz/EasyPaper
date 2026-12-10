@@ -1,0 +1,270 @@
+import pytest
+
+import routers.chat as chat_router
+from tests.test_grounded_screen_context import _chat_document, _events, grounded_doc  # noqa: F401
+from tests.test_per_turn_context import _fake_cli
+
+
+def _doc(isolated_dirs, doc_id="d1", username="testuser"):
+    isolated_dirs["db"].db_save_document(
+        doc_id, username, "paper.pdf", str(isolated_dirs["library_dir"] / f"{doc_id}.pdf"), 1, {"title": "Paper"},
+    )
+
+
+def test_legacy_conversation_id_is_deterministic():
+    from services.conversations import legacy_conversation_id
+    assert legacy_conversation_id("doc-1") == legacy_conversation_id("doc-1")
+    assert legacy_conversation_id("doc-1") != legacy_conversation_id("doc-2")
+    assert legacy_conversation_id("doc-1").startswith("legacy_") and len(legacy_conversation_id("doc-1")) == 31
+
+
+def test_conversation_title_strips_quote_payload_and_trims():
+    from services.conversations import conversation_title
+    assert conversation_title('[인용된 본문 내용 (Page 2, chars 1-9)]:\n"abc"\n\n[질문]:\n  what   is this ') == "what is this"
+    assert conversation_title("[인용된 이미지 (Page 3)|qimg_1]\n\n질문:\n표 설명") == "표 설명"
+    assert conversation_title("x" * 80) == "x" * 60 + "…"
+
+
+def test_legacy_history_stays_separate_from_new_conversations(isolated_dirs):
+    db = isolated_dirs["db"]
+    _doc(isolated_dirs)
+    db.db_save_chat_message("d1", "user", "old question")
+    db.db_save_chat_message("d1", "assistant", "old answer")
+    from services.conversations import create_conversation, list_conversations, conversation_messages, legacy_conversation_id
+    new = create_conversation("testuser", "document", "d1", "fresh")
+    db.db_save_chat_message("d1", "user", "new question", conversation_id=new["id"])
+    rows = list_conversations("testuser", kind="document", target="d1")
+    assert sorted(r["id"] for r in rows) == sorted([new["id"], legacy_conversation_id("d1")])
+    legacy = next(r for r in rows if r["legacy"])
+    assert legacy["title"] == "old question" and legacy["session_key"] == "d1"
+    assert [m["content"] for m in conversation_messages(legacy)] == ["old question", "old answer"]
+    assert [m["content"] for m in conversation_messages(new)] == ["new question"]
+    assert new["session_key"] == f"d1/conv/{new['id']}"
+    assert [m["content"] for m in db.db_get_chat_history("d1")] == ["old question", "old answer"]
+    list_conversations("testuser")  # second ensure is a no-op
+    assert len(list_conversations("testuser", kind="document", target="d1")) == 2
+
+
+def test_list_hides_other_users_and_soft_deleted_documents(isolated_dirs):
+    db = isolated_dirs["db"]
+    _doc(isolated_dirs)
+    _doc(isolated_dirs, "d2", "otheruser")
+    db.db_save_chat_message("d2", "user", "theirs")
+    from services.conversations import create_conversation, list_conversations, get_conversation
+    mine = create_conversation("testuser", "document", "d1", "mine")
+    assert [r["id"] for r in list_conversations("testuser")] == [mine["id"]]
+    db.db_soft_delete_document("d1")
+    assert list_conversations("testuser") == [] and get_conversation(mine["id"], "testuser") is None
+
+
+def test_duplicate_guard_is_scoped_to_conversation(isolated_dirs):
+    db = isolated_dirs["db"]
+    _doc(isolated_dirs)
+    from services.conversations import create_conversation
+    new = create_conversation("testuser", "document", "d1", "fresh")
+    assert db.db_save_chat_message("d1", "user", "same") is not None
+    assert db.db_save_chat_message("d1", "user", "same", conversation_id=new["id"]) is not None
+    assert db.db_save_chat_message("d1", "user", "same", conversation_id=new["id"]) is None
+
+
+def test_delete_conversation_removes_messages_and_resets_cli(isolated_dirs, monkeypatch):
+    db = isolated_dirs["db"]
+    resets = []
+    monkeypatch.setattr("services.library.reset_cli_session", resets.append)
+    _doc(isolated_dirs)
+    db.db_save_chat_message("d1", "user", "old question")
+    from services.conversations import create_conversation, delete_conversation, conversation_messages
+    new = create_conversation("testuser", "document", "d1", "fresh")
+    db.db_save_chat_message("d1", "user", "new question", conversation_id=new["id"])
+    assert delete_conversation(new["id"], "otheruser") is False
+    assert delete_conversation(new["id"], "testuser") is True
+    assert conversation_messages(new) == [] and resets == [new["session_key"]]
+    assert [m["content"] for m in db.db_get_chat_history("d1")] == ["old question"]
+    assert delete_conversation(new["id"], "testuser") is False
+
+
+def test_deleting_legacy_conversation_does_not_come_back(isolated_dirs, monkeypatch):
+    db = isolated_dirs["db"]
+    monkeypatch.setattr("services.library.reset_cli_session", lambda key: None)
+    _doc(isolated_dirs)
+    db.db_save_chat_message("d1", "user", "old question")
+    from services.conversations import delete_conversation, list_conversations, legacy_conversation_id
+    assert delete_conversation(legacy_conversation_id("d1"), "testuser") is True
+    assert list_conversations("testuser") == [] and db.db_get_chat_history("d1") == []
+
+
+def test_deleting_document_drops_its_conversations(isolated_dirs):
+    db = isolated_dirs["db"]
+    _doc(isolated_dirs)
+    from services.conversations import create_conversation, list_conversations
+    create_conversation("testuser", "document", "d1", "fresh")
+    db.db_delete_document("d1")
+    assert list_conversations("testuser", target="d1") == []
+    with db.get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] == 0
+
+
+def test_conversation_endpoints_list_read_delete(test_client, isolated_dirs, monkeypatch):
+    db = isolated_dirs["db"]
+    monkeypatch.setattr("services.library.reset_cli_session", lambda key: None)
+    _doc(isolated_dirs)
+    db.db_save_chat_message("d1", "user", "old question")
+    from services.conversations import create_conversation
+    new_id = create_conversation("testuser", "document", "d1", "fresh")["id"]
+    db.db_save_chat_message("d1", "user", "new question", conversation_id=new_id)
+    listed = test_client.get("/api/conversations", params={"kind": "document", "target": "d1"}).json()["conversations"]
+    assert {c["legacy"] for c in listed} == {0, 1}
+    assert all("session_key" not in c and "username" not in c for c in listed)
+    assert all(c["last_message_at"] for c in listed)
+    assert {c["target_label"] for c in listed} == {"Paper"}
+    body = test_client.get(f"/api/conversations/{new_id}/messages").json()
+    assert body["conversation"]["id"] == new_id and "session_key" not in body["conversation"]
+    assert [m["content"] for m in body["messages"]] == ["new question"]
+    assert test_client.delete(f"/api/conversations/{new_id}").json() == {"status": "deleted"}
+    missing = test_client.get(f"/api/conversations/{new_id}/messages")
+    assert missing.status_code == 404 and missing.json()["detail"]["code"] == "conversation_not_found"
+
+
+def test_conversations_of_other_users_are_invisible(test_client, isolated_dirs):
+    _doc(isolated_dirs, "d2", "otheruser")
+    from services.conversations import create_conversation
+    other_id = create_conversation("otheruser", "document", "d2", "theirs")["id"]
+    assert test_client.get("/api/conversations").json()["conversations"] == []
+    assert test_client.get(f"/api/conversations/{other_id}/messages").status_code == 404
+    assert test_client.delete(f"/api/conversations/{other_id}").status_code == 404
+
+
+def _ask(test_client, question="What does Figure 1 show?", **body):
+    return test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc", "messages": [{"role": "user", "content": question}], **body})
+
+
+def _fake_stream(monkeypatch):
+    seen = []
+
+    async def fake_stream(system_prompt, messages, session_id=None, turn_evidence=(), **kw):
+        seen.append(session_id)
+        yield "Answer [E:" + turn_evidence[0]["evidence_id"] + "]."
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
+    return seen
+
+
+def test_new_conversation_streams_with_its_own_cli_key(test_client, grounded_doc, monkeypatch):
+    seen = _fake_stream(monkeypatch)
+    events = _events(_ask(test_client, new_conversation=True))
+    assert events[0][0] == "conversation" and events[1][0] == "context"
+    conv = events[0][1]
+    assert conv["title"] == "What does Figure 1 show?" and conv["kind"] == "document" and conv["target"] == "grounded-doc"
+    assert seen == [f"grounded-doc/conv/{conv['id']}"]
+    msgs = test_client.get(f"/api/conversations/{conv['id']}/messages").json()["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant"] and msgs[1]["evidence"]
+    assert test_client.get("/api/chat/grounded-doc/history").json()["history"] == []  # legacy untouched
+
+    _events(_ask(test_client, "And table 2?", conversation_id=conv["id"]))
+    assert seen[-1] == f"grounded-doc/conv/{conv['id']}"
+    msgs = test_client.get(f"/api/conversations/{conv['id']}/messages").json()["messages"]
+    assert [m["content"] for m in msgs][2] == "And table 2?"
+
+
+def test_legacy_request_keeps_document_key(test_client, grounded_doc, monkeypatch):
+    seen = _fake_stream(monkeypatch)
+    events = _events(_ask(test_client))
+    assert events[0][0] == "context" and seen == ["grounded-doc"]
+    assert len(test_client.get("/api/chat/grounded-doc/history").json()["history"]) == 2
+
+
+def test_new_conversation_has_its_own_evidence_ledger(test_client, grounded_doc, monkeypatch):
+    prompts = _fake_cli(monkeypatch)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "claude_code")
+    monkeypatch.setattr("config.get_chat_model", lambda: "sonnet")
+    first = _events(_ask(test_client, new_conversation=True))
+    _events(_ask(test_client, conversation_id=first[0][1]["id"]))
+    assert "Also relevant, supplied earlier" in prompts[1][0]
+    _events(_ask(test_client, new_conversation=True))
+    turn_block_seen_by_b = prompts[2][0]
+    assert "Also relevant, supplied earlier" not in turn_block_seen_by_b
+    assert "Figure 1 shows the grounded accuracy result." in turn_block_seen_by_b
+
+
+def test_queued_event_when_claude_code_is_busy(test_client, grounded_doc, monkeypatch):
+    monkeypatch.setattr("config.get_chat_provider", lambda: "claude_code")
+    monkeypatch.setattr(chat_router, "claude_code_busy", lambda: True)
+    _fake_stream(monkeypatch)
+    names = [name for name, _ in _events(_ask(test_client))]
+    assert names.index("queued") == names.index("context") + 1
+    monkeypatch.setattr(chat_router, "claude_code_busy", lambda: False)
+    assert "queued" not in [name for name, _ in _events(_ask(test_client, "again?"))]
+
+
+def test_claude_code_busy_reflects_the_global_call_lock():
+    import asyncio
+    from services.llm_client import _get_claude_code_call_lock, claude_code_busy
+
+    async def run():
+        assert claude_code_busy() is False
+        async with _get_claude_code_call_lock():
+            assert claude_code_busy() is True
+    asyncio.run(run())
+
+
+def test_stream_rejects_conversation_of_other_target(test_client, grounded_doc, isolated_dirs, monkeypatch):
+    _fake_stream(monkeypatch)
+    _doc(isolated_dirs, "other-doc")
+    from services.conversations import create_conversation
+    other_id = create_conversation("testuser", "document", "other-doc", "x")["id"]
+    r = _ask(test_client, conversation_id=other_id)
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "conversation_target_mismatch"
+
+
+def test_stream_rejects_unknown_conversation(test_client, grounded_doc, monkeypatch):
+    _fake_stream(monkeypatch)
+    r = _ask(test_client, conversation_id="nope")
+    assert r.status_code == 404 and r.json()["detail"]["code"] == "conversation_not_found"
+
+
+def test_stream_rejects_conversation_of_deleted_document(test_client, grounded_doc, isolated_dirs, monkeypatch):
+    _fake_stream(monkeypatch)
+    from services.conversations import create_conversation
+    conv_id = create_conversation("testuser", "document", "grounded-doc", "x")["id"]
+    isolated_dirs["db"].db_delete_document("grounded-doc")
+    _chat_document(isolated_dirs)  # paper re-added under the same id; the conversation is gone
+    r = _ask(test_client, conversation_id=conv_id)
+    assert r.status_code == 404 and r.json()["detail"]["code"] == "conversation_not_found"
+
+
+def test_question_search_result_carries_conversation(isolated_dirs):
+    from services.workspace_search import search_workspace
+    from services.conversations import create_conversation, legacy_conversation_id
+    db = isolated_dirs["db"]
+    _doc(isolated_dirs)
+    db.db_save_chat_message("d1", "user", "legacy attention?")
+    new_id = create_conversation("testuser", "document", "d1", "x")["id"]
+    first = db.db_save_chat_message("d1", "user", "first attention?", conversation_id=new_id)
+    second = db.db_save_chat_message("d1", "user", "second attention?", conversation_id=new_id)
+    hits = {hit["text"]: hit for hit in search_workspace("testuser", "attention", "research") if hit["kind"] == "question"}
+    assert hits["second attention?"]["conversation_id"] == new_id and hits["second attention?"]["message_id"] == second
+    assert hits["second attention?"]["question"] == 1 and hits["first attention?"]["message_id"] == first
+    assert hits["legacy attention?"]["conversation_id"] == legacy_conversation_id("d1")
+    assert hits["legacy attention?"]["question"] == 0
+
+
+def test_catchup_recap_reads_the_conversation_history(isolated_dirs):
+    from services import conversations, llm_client
+    _doc(isolated_dirs)
+    db = isolated_dirs["db"]
+    db.db_save_chat_message("d1", "user", "legacy question")
+    conv = conversations.create_conversation("testuser", "document", "d1", "first")
+    db.db_save_chat_message("d1", "user", "conversation question", conversation_id=conv["id"])
+    db.db_save_chat_message("d1", "assistant", "conversation answer", conversation_id=conv["id"])
+    recap = llm_client._build_catchup_prefix(f"d1/conv/{conv['id']}")
+    assert "conversation answer" in recap and "legacy question" not in recap
+
+
+def test_stream_into_conversation_of_permanently_deleted_document(test_client, grounded_doc, isolated_dirs, monkeypatch):
+    _fake_stream(monkeypatch)
+    from services.conversations import create_conversation
+    conv_id = create_conversation("testuser", "document", "grounded-doc", "x")["id"]
+    isolated_dirs["db"].db_delete_document("grounded-doc")
+    grounded_doc.pop("grounded-doc", None)
+    r = _ask(test_client, conversation_id=conv_id)
+    assert r.status_code == 404 and r.json()["detail"]["code"] == "conversation_not_found"

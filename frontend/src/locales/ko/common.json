@@ -1204,8 +1204,6 @@
   "legacy.documentCopy.lib-select-delete-btn.general": "선택한 문서 삭제",
   "legacy.documentCopy.compare-chat-input.research": "선택한 논문들에 대해 비교 질문을 해보세요…",
   "legacy.documentCopy.compare-chat-input.general": "선택한 문서들에 대해 비교 질문을 해보세요…",
-  "legacy.documentCopy.chat-drawer-input.research": "이 논문에 대해 질문해보세요…",
-  "legacy.documentCopy.chat-drawer-input.general": "이 문서에 대해 질문해보세요…",
   "legacy.documentCopy.viewer-clear-cache-btn.research": "현재 논문의 PDF 추출 캐시 삭제",
   "legacy.documentCopy.viewer-clear-cache-btn.general": "현재 문서의 PDF 추출 캐시 삭제",
   "legacy.documentCopy.compareLabel.research": "논문 비교",
