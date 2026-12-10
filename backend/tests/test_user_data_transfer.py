@@ -328,7 +328,7 @@ def _screen_conversations(dataset, user='alice'):
     db = dataset['db']
     db.db_create_whiteboard('wb_old', user, 'Board', '{}', '{}')
     convs = {kind: create_conversation(user, kind, target, kind) for kind, target in (
-        ('graph', 'graph'), ('whiteboard', 'wb_old'), ('compare', 'paper-a,paper-gone'))}
+        ('graph', 'graph'), ('whiteboard', 'wb_old'), ('compare', 'paper-a,paper-gone'), ('library', 'research'))}
     db.db_upsert_compare_session(compare_key(['paper-a', 'paper-gone']), user, ['paper-a', 'paper-gone'])
     for kind, conv in convs.items():
         key = compare_key(['paper-a', 'paper-gone']) if kind == 'compare' else conv['id']
@@ -342,11 +342,12 @@ def test_export_import_keeps_graph_whiteboard_and_compare_conversations(dataset)
     _screen_conversations(dataset)
     result = transfer.import_archive('carol', backup(dataset))
     rows = {r['kind']: r for r in list_conversations('carol') if not r['legacy']}
-    assert set(rows) == {'graph', 'whiteboard', 'compare'}
+    assert set(rows) == {'graph', 'whiteboard', 'compare', 'library'}
     assert rows['whiteboard']['target'] in {b['id'] for b in dataset['db'].db_list_whiteboards('carol')}
     assert rows['compare']['target'] == compare_target([result['id_map']['paper-a'], result['id_map']['paper-gone']])
+    assert rows['library']['target'] == 'research' and rows['library']['session_key'] == f"conv_{rows['library']['id']}"
     assert rows['graph']['session_key'] == f"conv_{rows['graph']['id']}"
-    for kind in ('graph', 'whiteboard', 'compare'):
+    for kind in ('graph', 'whiteboard', 'compare', 'library'):
         assert [m['content'] for m in conversation_messages(rows[kind])] == [f'{kind} q', f'{kind} a']
 
 
@@ -357,6 +358,6 @@ def test_import_skips_conversation_of_a_missing_whiteboard(dataset):
     def drop_board(manifest, entries):
         manifest['tables']['research_whiteboards'] = []
     transfer.import_archive('carol', rewrite(backup(dataset), drop_board))
-    assert {r['kind'] for r in list_conversations('carol') if not r['legacy']} == {'graph', 'compare'}
+    assert {r['kind'] for r in list_conversations('carol') if not r['legacy']} == {'graph', 'compare', 'library'}
     with dataset['db'].get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM chats WHERE content LIKE 'whiteboard%'").fetchone()[0] == 2  # alice's only

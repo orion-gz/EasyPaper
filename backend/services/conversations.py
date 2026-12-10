@@ -149,6 +149,9 @@ def require_conversation(conversation_id: Optional[str], username: str, kind: st
     return create_conversation(username, kind, target, title) if create else None
 
 
+PAGE_KINDS = ("library", "dashboard", "history", "notes")
+
+
 def _target_labels(conn, username: str, rows: List[Dict[str, Any]]) -> None:
     doc_ids = {doc for row in rows if row["kind"] in (*_DOCUMENT_KINDS, "compare") for doc in row["target"].split(",")}
     titles, modes = {}, {}
@@ -171,6 +174,8 @@ def _target_labels(conn, username: str, rows: List[Dict[str, Any]]) -> None:
             row["document_mode"] = modes.get(row["target"].split(",")[0])
         else:
             row["target_label"] = ""
+            if row["kind"] in PAGE_KINDS:
+                row["document_mode"] = row["target"]
 
 
 def list_conversations(username: str, kind: Optional[str] = None,
@@ -199,7 +204,7 @@ def list_conversations(username: str, kind: Optional[str] = None,
 def message_key(conversation: Dict[str, Any]) -> tuple[str, Optional[str]]:
     """Where the conversation's message rows live: (doc_id column value, conversation_id scope)."""
     scope = None if conversation["legacy"] else conversation["id"]
-    if conversation["kind"] in ("graph", "whiteboard"):
+    if conversation["kind"] in ("graph", "whiteboard", *PAGE_KINDS):
         return conversation["id"], conversation["id"]
     if conversation["kind"] == "compare":
         return compare_key(conversation["target"].split(",")), scope
