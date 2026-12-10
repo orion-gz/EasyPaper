@@ -7,6 +7,12 @@ from main import app
 from services import auth, db, paper2code, rate_limiter
 
 
+def _turn_seen_by_model(hist, kw):
+    from services.llm_client import _turn_context_block
+    block = _turn_context_block(kw.get("turn_header", ""), kw.get("turn_evidence", ()))
+    return f"{block}\n\n{hist[-1]['content']}"
+
+
 def _parse_sse(text: str):
     events = []
     for block in text.strip().split("\n\n"):
@@ -119,8 +125,10 @@ def test_code_chat_grounds_paper_and_live_code_isolated_from_general_chat_review
     captured = []
 
     async def fake_stream(sys_p, hist, **kw):
-        captured.append({"sys": sys_p, "hist": hist, "kw": kw})
-        ev_id = sys_p.split("[E:")[1].split("]")[0] if "[E:" in sys_p else "ev_none"
+        # 모델이 받는 마지막 턴: 코드 상태와 근거(turn_header/turn_evidence) + 질문
+        turn = _turn_seen_by_model(hist, kw)
+        captured.append({"sys": sys_p, "hist": hist, "kw": kw, "turn": turn})
+        ev_id = turn.split("[E:")[1].split("]")[0] if "[E:" in turn else "ev_none"
         yield f"The scaling prevents softmax saturation [E:{ev_id}]."
 
     monkeypatch.setattr("routers.paper2code.stream_with_override", fake_stream)
@@ -155,8 +163,8 @@ def test_code_chat_grounds_paper_and_live_code_isolated_from_general_chat_review
 
     assert captured[0]["kw"]["session_id"] == "doc1/paper2code"
     assert captured[0]["kw"]["is_chat"] is True
-    assert captured[0]["kw"]["always_include_turn_context"] is True
-    last_user_msg = captured[0]["hist"][-1]["content"]
+    assert "always_include_turn_context" not in captured[0]["kw"]
+    last_user_msg = captured[0]["turn"]
     assert "scores = (q @ k.T) / math.sqrt(d_k)" in last_user_msg
     assert "Check scaling factor" in last_user_msg
     assert "Equation 1 divides dot products" in last_user_msg
@@ -193,7 +201,7 @@ def test_code_chat_grounds_paper_and_live_code_isolated_from_general_chat_review
         },
     )
     assert resp2.status_code == 200
-    turn2_user_msg = captured[1]["hist"][-1]["content"]
+    turn2_user_msg = captured[1]["turn"]
     assert "scores = (q @ k.T) / math.sqrt(d_k * 2)" in turn2_user_msg
     assert "Updated note" in turn2_user_msg
 
@@ -271,9 +279,33 @@ def test_cli_turn2_resume_receives_live_code_context_end_to_end(tmp_path, monkey
     assert r2.status_code == 200
     assert "y = x + 99" in cli_prompts[1][0]
     assert "Why 99?" in cli_prompts[1][0]
-    assert "Method step adds one to x." in cli_prompts[1][0]
+    # 1턴에 본문을 받은 근거는 ID로만 다시 알리고, 세션을 잃으면 쓸 fresh_prompt에는 본문째 싣는다
+    assert "Method step adds one to x." not in cli_prompts[1][0]
+    assert "supplied earlier in this conversation: [E:ev_" in cli_prompts[1][0]
+    assert "Method step adds one to x." in cli_prompts[1][1]["fresh_prompt"]
     session_meta = lib_dir / "doc_cli" / "paper2code" / "ai_session.json"
     assert session_meta.exists()
+
+    # Turn 3 retrieves nothing new, yet the answer may cite evidence the session got on turn 1.
+    import dataclasses
+    import routers.paper2code as p2c_router
+    import re
+    earlier_id = re.search(r"\[E:(ev_[0-9a-f]{20})\]", cli_prompts[0][0]).group(1)
+    real_retrieve = p2c_router.retrieve_context
+    monkeypatch.setattr(p2c_router, "retrieve_context",
+                        lambda *a, **k: dataclasses.replace(real_retrieve(*a, **k), evidence=()))
+
+    async def citing_cli(prompt, **kw):
+        cli_prompts.append((prompt, kw))
+        yield f"Step adds one [E:{earlier_id}]."
+    monkeypatch.setattr("services.llm_client.stream_claude_code", citing_cli)
+    r3 = client.post(
+        "/api/paper2code/doc_cli/chat/stream",
+        json={"question": "Cite it", "target_type": "concept", "concept_id": "c1", "provider": "claude_code", "model": "sonnet|high"},
+    )
+    verification = next(d for ev, d in _parse_sse(r3.text) if ev == "verification")
+    assert "invalid_evidence_id" not in verification["risks"]
+    assert [item["evidence_id"] for item in next(d for ev, d in _parse_sse(r3.text) if ev == "evidence")["items"]] == [earlier_id]
 
     delete_calls = []
     monkeypatch.setattr("services.library.delete_chat_sessions", lambda sid: delete_calls.append(sid))
@@ -665,7 +697,7 @@ def test_full_example_chat_target_and_atomic_target_mismatch_rollback(tmp_path, 
     captured = []
 
     async def fake_stream(sys_p, hist, **kw):
-        captured.append(hist[-1]["content"])
+        captured.append(_turn_seen_by_model(hist, kw))
         yield "Full example uses y=99 [E:invalid_id]."
 
     monkeypatch.setattr("routers.paper2code.stream_with_override", fake_stream)

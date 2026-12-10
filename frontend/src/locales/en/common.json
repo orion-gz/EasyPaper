@@ -1204,8 +1204,6 @@
   "legacy.documentCopy.lib-select-delete-btn.general": "Delete selected document",
   "legacy.documentCopy.compare-chat-input.research": "Ask comparative questions about selected papers…",
   "legacy.documentCopy.compare-chat-input.general": "Ask comparative questions about selected documents…",
-  "legacy.documentCopy.chat-drawer-input.research": "Ask about this paper…",
-  "legacy.documentCopy.chat-drawer-input.general": "Ask about this document…",
   "legacy.documentCopy.viewer-clear-cache-btn.research": "Delete the current paper’s PDF extraction cache",
   "legacy.documentCopy.viewer-clear-cache-btn.general": "Delete the current document’s PDF extraction cache",
   "legacy.documentCopy.compareLabel.research": "Compare papers",

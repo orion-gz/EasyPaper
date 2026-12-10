@@ -6,11 +6,10 @@ import os
 import services.db as db
 import services.library as library
 import services.llm_client as llm_client
-from services import easy_english
 
 
-def test_reading_features_share_one_session_and_one_shot_tasks_are_ephemeral():
-    assert easy_english.cli_session_id("doc") == llm_client.reading_session_id("doc") == "doc/reading"
+def test_reading_features_and_one_shot_tasks_are_ephemeral():
+    assert llm_client.ephemeral_session_id("doc") == "doc/ephemeral"
     assert llm_client.is_ephemeral_session(llm_client.ephemeral_session_id("doc"))
     assert not llm_client.is_ephemeral_session("doc")
     assert not llm_client.is_ephemeral_session(None)
@@ -50,7 +49,7 @@ def test_migration_resets_existing_documents_once(isolated_dirs, monkeypatch):
     os.makedirs(doc_dir)
     with open(os.path.join(doc_dir, "ai_session.json"), "w", encoding="utf-8") as f:
         json.dump({"last_provider": "codex", "providers": {"codex": {"conversation_id": "t", "chat_context_sent": True}}}, f)
-    for legacy in ("chapter/ch1", "full-summary", "easy_english/cli"):
+    for legacy in ("chapter/ch1", "full-summary", "easy_english/cli", "paper2code_verify", "chat_captures"):
         os.makedirs(os.path.join(doc_dir, legacy))
     os.makedirs(os.path.join(doc_dir, "easy_english", "results"))
     os.makedirs(os.path.join(library_dir, "wb_synth_0123456789ab"))
@@ -59,6 +58,7 @@ def test_migration_resets_existing_documents_once(isolated_dirs, monkeypatch):
     assert library.migrate_cli_sessions_v1() == 0
 
     assert "doc_a" in deleted and "doc_a/chapter/ch1" in deleted and "wb_synth_0123456789ab" in deleted
+    assert "doc_a/paper2code_verify" in deleted
     assert llm_client.get_ai_session_meta("doc_a") == {"providers": {}, "generation": 1}
     assert sorted(os.listdir(doc_dir)) == ["ai_session.json", "easy_english"]
     # Easy English results are a cache, not a session.
@@ -88,7 +88,7 @@ def test_codex_lost_thread_restarts_with_full_prompt_and_clears_flags(isolated_d
     보내고, 예전 대화에 묶인 "이미 보냄" 플래그를 버린다."""
     calls = _install_fake_codex(monkeypatch, fail_first_with="Error: thread/resume failed: no rollout found")
     llm_client.save_provider_session_meta("doc", provider="codex", conversation_id="thread-old")
-    llm_client._mark_session_flag("doc", "codex", "translation_rules_sent")
+    llm_client._mark_session_flag("doc", "codex", "chat_context_sent")
 
     import asyncio
 
@@ -252,7 +252,7 @@ def test_antigravity_lost_conversation_restarts_in_a_new_one(isolated_dirs, monk
     old_conv = "0f0f0f0f-0000-4000-8000-000000000000"
     new_conv = "c4156c2f-936d-4a76-b2f0-aceac527d67d"
     llm_client.save_provider_session_meta("doc", provider="antigravity", conversation_id=old_conv)
-    llm_client._mark_session_flag("doc", "antigravity", "translation_rules_sent")
+    llm_client._mark_session_flag("doc", "antigravity", "chat_context_sent")
     calls = []
 
     class Proc:

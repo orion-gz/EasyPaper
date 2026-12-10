@@ -7,6 +7,7 @@ async function apiError(response, fallback = '') {
   const payload = await response.json().catch(() => ({}))
   const err = new Error(errorMessage(payload, fallback))
   err.status = response.status
+  err.code = payload?.detail?.code || payload?.code
   return err
 }
 
@@ -687,6 +688,8 @@ export function streamChatAPI(sessionId, messages, onToken, onDone, onError, ima
     selected_text: context.selectedText || undefined,
     screen_context: context.screenContext || undefined,
     verify_evidence: Boolean(context.verifyEvidence),
+    conversation_id: context.conversationId || undefined,
+    new_conversation: context.newConversation ? true : undefined,
   })
 
   const runRequest = async () => {
@@ -766,24 +769,6 @@ export function streamChatAPI(sessionId, messages, onToken, onDone, onError, ima
 }
 
 /**
- * 직전 어시스턴트 답변과 논문 본문을 참고해 후속 질문 3개를 추천받습니다.
- * @param {string} sessionId
- * @param {Array} messages - [{role: 'user'|'assistant', content: '...'}, ...]
- * @returns {Promise<string[]>} 추천 질문 목록 (최대 3개)
- */
-export async function getSuggestedQuestionsAPI(sessionId, messages) {
-  const res = await fetch(`${API_BASE}/chat/suggestions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ session_id: sessionId, messages })
-  })
-  if (!res.ok) throw await apiError(res)
-  const data = await res.json()
-  return data.questions || []
-}
-
-
-/**
  * 세션의 번역 캐시를 삭제합니다.
  */
 export async function clearTranslationCacheAPI(sessionId) {
@@ -820,6 +805,27 @@ export async function clearSingleDocCacheAPI(docId) {
 /**
  * 특정 문서의 이전 채팅 히스토리를 반환합니다.
  */
+export async function listConversationsAPI({ kind, target } = {}) {
+  const params = new URLSearchParams()
+  if (kind) params.set('kind', kind)
+  if (target) params.set('target', target)
+  const query = params.toString()
+  const res = await fetch(`${API_BASE}/conversations${query ? '?' + query : ''}`, { cache: 'no-store' })
+  if (!res.ok) throw await apiError(res)
+  return (await res.json()).conversations
+}
+
+export async function getConversationMessagesAPI(id) {
+  const res = await fetch(`${API_BASE}/conversations/${encodeURIComponent(id)}/messages`, { cache: 'no-store' })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
+}
+
+export async function deleteConversationAPI(id) {
+  const res = await fetch(`${API_BASE}/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  if (!res.ok) throw await apiError(res)
+}
+
 export async function getChatHistoryAPI(sessionId) {
   const res = await fetch(`${API_BASE}/chat/${sessionId}/history`, { cache: 'no-store' })
   if (!res.ok) throw await apiError(res)

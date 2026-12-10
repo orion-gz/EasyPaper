@@ -3712,7 +3712,6 @@ body.light-theme .chat-input-area {
   box-shadow: var(--focus-ring-minimal);
 }
 
-#chat-input,
 .chat-input-textarea {
   flex: 1;
   background: transparent;
@@ -3728,21 +3727,13 @@ body.light-theme .chat-input-area {
   box-sizing: border-box;
 }
 
-#chat-input::placeholder,
 .chat-input-textarea::placeholder {
   color: var(--text-tertiary);
   opacity: 1;
 }
 
-body.light-theme #chat-input::placeholder,
 body.light-theme .chat-input-textarea::placeholder {
   color: var(--text-secondary);
-}
-
-.chat-input-box.expanded #chat-input {
-  flex: none;
-  height: clamp(180px, 40vh, 420px) !important;
-  max-height: none;
 }
 
 .chat-input-footer {
@@ -8188,78 +8179,6 @@ body.light-theme .figure-preview-tooltip {
   color: var(--text-secondary);
 }
 
-/* ── 단일 논문 대화 드로어 (AI Chats 목록 → "대화") ──────────────────
-   좌측 사이드바(--sidebar-w)와 상단 탑바(--topbar-h)는 그대로 남겨두고,
-   그 나머지 화면 전체(.workspace-main의 page-outlet 영역)를 드로어가 덮는다.
-   #chat-drawer는 DOM상 사이드바/탑바 밖(body 레벨)에 있어 실제 사이드바
-   폭을 모를 수밖에 없으므로, 사이드바 접힘 상태를 body.sidebar-collapsed로
-   미러링해 좌측 오프셋을 맞춘다(사이드바 토글 핸들러 참고). */
-.chat-drawer-overlay {
-  position: fixed;
-  top: var(--topbar-h);
-  left: var(--sidebar-w);
-  right: 0;
-  bottom: 0;
-  background: transparent;
-  z-index: 45;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s ease, left 0.22s ease;
-}
-.chat-drawer-overlay.open { opacity: 1; pointer-events: auto; }
-body.sidebar-collapsed .chat-drawer-overlay { left: var(--sidebar-w-collapsed); }
-
-.chat-drawer {
-  position: fixed;
-  top: var(--topbar-h);
-  left: var(--sidebar-w);
-  right: 0;
-  bottom: 0;
-  width: auto;
-  max-width: none;
-  background: var(--bg-panel);
-  border-left: 1px solid var(--border);
-  box-shadow: -6px 0 24px rgba(0, 0, 0, 0.22);
-  z-index: 46;
-  display: flex;
-  flex-direction: column;
-  transform: translateX(100%);
-  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), left 0.22s ease;
-}
-.chat-drawer.open { transform: translateX(0); }
-body.sidebar-collapsed .chat-drawer { left: var(--sidebar-w-collapsed); }
-body.light-theme .chat-drawer {
-  background: var(--bg-panel);
-  box-shadow: -4px 0 20px rgba(0, 0, 0, 0.06);
-}
-.chat-drawer .compare-chat-body { height: 0; flex: 1 1 auto; min-height: 0; }
-/* 비교 화면(.compare-topbar-title)은 전체 화면 폭을 쓸 수 있어 제목이 안
-   잘렸지만, 이 드로어는 폭이 480px로 훨씬 좁아 긴 논문 제목이 닫기/뷰어
-   버튼을 밀어내 화면 밖으로 나가버린다 - 제목만 줄여서 말줄임표 처리한다. */
-.chat-drawer .compare-topbar-title {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.chat-drawer .compare-topbar-title span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chat-drawer .compare-topbar-title svg,
-.chat-drawer .icon-btn,
-.chat-drawer #chat-drawer-viewer-btn {
-  flex-shrink: 0;
-}
-
-/* 1100px 이하에서는 shell.css가 사이드바를 접힘 폭으로 강제로 줄이므로
-   (app-sidebar.collapsed 클래스 유무와 무관) 드로어 오프셋도 맞춰준다. */
-@media (max-width: 1100px) {
-  .chat-drawer,
-  .chat-drawer-overlay {
-    left: var(--sidebar-w-collapsed);
-  }
-}
-
 .sentence-located-box {
   position: absolute;
   pointer-events: none;
@@ -8891,7 +8810,6 @@ body.light-theme .chat-drawer {
   outline: 3px solid var(--control-accent, #4f8ef7) !important;
   outline-offset: 2px !important;
 }
-#chat-input:focus-visible,
 .chat-input-textarea:focus-visible,
 .floating-memo-textarea:focus-visible {
   outline: none !important;

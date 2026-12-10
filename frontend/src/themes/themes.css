@@ -19,7 +19,7 @@ body[data-theme-id] :is(.trans-page-block, .panel-translation, .translation-scro
   --text-primary: var(--translation-text); --border: var(--translation-border);
   background: var(--translation-bg); color: var(--translation-text); border-color: var(--translation-border);
 }
-body[data-theme-id] :is(.chat-sidebar, .chat-drawer, .chat-messages, .chat-input-area, .chat-message.assistant .message-bubble), .theme-sample-chat {
+body[data-theme-id] :is(.chat-sidebar, .chat-messages, .chat-input-area, .chat-message.assistant .message-bubble), .theme-sample-chat {
   --text-primary: var(--chat-text); --border: var(--chat-border);
   background: var(--chat-bg); color: var(--chat-text); border-color: var(--chat-border);
 }

@@ -321,6 +321,8 @@ async def test_local_only_skips_external_github_discovery(tmp_path, monkeypatch)
 
     async def fake_json(*a, **kw):
         if kw.get("usage_label") == "paper2code_verify":
+            # 검증은 매번 독립 호출이라 대화를 이어 붙이지 않는다
+            assert kw["session_id"].endswith("/ephemeral")
             return {"summary": "ok", "concepts": [{"index": 0, "status": "verified", "notes": []}]}
         return {
             "overview_summary": "ok",

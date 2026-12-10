@@ -288,6 +288,35 @@ def resolve_page_selected_text(
     return _normalized_source_match(source, selection)
 
 
+def format_evidence_block(item: dict) -> str:
+    """One citable evidence block, as the model sees it."""
+    return (
+        f"[E:{item['evidence_id']}] Page {item['page_num'] or '?'} · {item['section'] or 'Document'}\n"
+        f"{item['quote']}"
+    )
+
+
+def restore_evidence(doc_id: str, pages: list[dict], revision: int, answer: str,
+                     evidence: tuple[dict, ...] | list[dict], earlier: dict) -> list[dict]:
+    """Rebuild evidence a resumed CLI session saw in earlier turns and the answer
+    cites again. IDs are deterministic, so recomputing the cited pages' chunks finds
+    them; ids from an older content revision or a past text selection stay missing."""
+    known = {item["evidence_id"] for item in evidence}
+    wanted = {eid: earlier[eid] for eid in _EVIDENCE_CITATION_RE.findall(answer or "")
+              if eid not in known and eid in earlier}
+    if not wanted:
+        return []
+    want_pages = set(wanted.values())
+    pages_by_num = {int(page.get("page_num") or 0): page for page in pages}
+    restored = []
+    for chunk in chunk_pages(pages):
+        if chunk["page_num"] in want_pages:
+            item = _chunk_evidence(doc_id, revision, chunk, pages_by_num.get(chunk["page_num"], {}))
+            if item["evidence_id"] in wanted:
+                restored.append(item)
+    return restored
+
+
 def retrieve_context(doc_id: str, pages: list[dict], question: str, current_page: int | None = None,
                      selected_text: str | None = None, budget: int = 40000, max_chunks: int = 14,
                      content_revision: int = 1) -> ContextResult:
@@ -358,23 +387,13 @@ def retrieve_context(doc_id: str, pages: list[dict], question: str, current_page
             doc_id, content_revision, selected_chunk, pages_by_num.get(page_num, {}),
         )
         evidence_items.append(selected_evidence)
-        selected_id = selected_evidence["evidence_id"]
-        page_label = page_num or "?"
-        blocks.append(
-            f"[E:{selected_id}] Page {page_label} · Selected text\n"
-            f"{selected_text.strip()}"
-        )
+        blocks.append(format_evidence_block(selected_evidence))
     for row in selected:
         page_num = int(row["page_num"])
         evidence_item = _chunk_evidence(
             doc_id, content_revision, row, pages_by_num.get(page_num, {}),
         )
-        evidence_id = evidence_item["evidence_id"]
-        section = row.get("section") or "Document"
-        content = row["content"].strip()
-        block_text = (
-            f"[E:{evidence_id}] Page {page_num} · {section}\n{content}"
-        )
+        block_text = format_evidence_block(evidence_item)
         if sum(len(item) + 2 for item in blocks) + len(block_text) > budget:
             continue
         blocks.append(block_text)
@@ -399,7 +418,12 @@ def validate_page_citations(answer: str, evidence_pages: set[int] | frozenset[in
 
 
 _EVIDENCE_CITATION_RE = re.compile(r"\[E:([A-Za-z0-9_-]+)\]")
-_NUMBER_RE = re.compile(r"(?<![A-Za-z])\d+(?:[.,]\d+)?%?")
+# 첨자(x_1, W^2)와 이름 속 숫자(BM25, GPT-4)는 수치 주장이 아니다.
+_NUMBER_RE = re.compile(r"(?<![A-Za-z0-9_^-])\d+(?:[.,]\d+)?%?")
+# 코드 블록, 제목 줄, 목록 번호("1. ")는 주장이 아니라 서식이다.
+_NON_CLAIM_RE = re.compile(r"```.*?```|^[ \t]*#[^\n]*|^[ \t]*(?:[-*+]|\d+[.)])[ \t]+", re.S | re.M)
+# 문장부호 뒤에 붙은 인용("... BM25. [E:x]")은 앞 문장의 인용이다.
+_TRAILING_CITATION_RE = re.compile(r"([.!?。！？])((?:\s*\[E:[A-Za-z0-9_-]+\])+)")
 
 
 def validate_evidence_citations(answer: str, evidence: tuple[dict, ...] | list[dict]) -> tuple[str, list[dict], dict]:
@@ -428,13 +452,18 @@ def validate_evidence_citations(answer: str, evidence: tuple[dict, ...] | list[d
 
     displayed = _EVIDENCE_CITATION_RE.sub(replace, answer or "")
     cited = [by_id[evidence_id] for evidence_id in dict.fromkeys(cited_ids)]
-    sentences = [part.strip() for part in re.split(r"(?<=[.!?。！？])\s+|\n+", answer or "") if part.strip()]
+    # 수치는 문장마다 인용해야 하지만, 충분성은 문단(줄) 단위로 본다 - 문단 끝 인용 하나가 그 문단을 덮는다.
+    claims_text = _TRAILING_CITATION_RE.sub(r"\2\1", _NON_CLAIM_RE.sub("", answer or ""))
+    lines = [line.strip() for line in claims_text.splitlines() if line.strip()]
+    sentences = [part.strip() for line in lines for part in re.split(r"(?<=[.!?。！？])\s+", line) if part.strip()]
     numeric_without_citation = [
         sentence[:240] for sentence in sentences
         if _NUMBER_RE.search(sentence) and not _EVIDENCE_CITATION_RE.search(sentence)
     ]
-    claim_count = sum(1 for sentence in sentences if len(sentence) >= 24)
-    insufficient = claim_count >= 3 and len(set(cited_ids)) * 2 < claim_count
+    claim_lines = [line for line in lines if len(line) >= 24]
+    claim_count = len(claim_lines)
+    cited_lines = sum(1 for line in claim_lines if _EVIDENCE_CITATION_RE.search(line))
+    insufficient = claim_count >= 3 and cited_lines * 2 < claim_count
     risks = []
     if invalid_ids:
         risks.append("invalid_evidence_id")

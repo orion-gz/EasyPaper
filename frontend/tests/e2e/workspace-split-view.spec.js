@@ -65,7 +65,8 @@ test('dragging a tab left or right splits the top tab bar without extra topbar o
   await setup(page)
   await openDoc(page, 'split-a')
   await openReaderTools(reader(page, 'split-a'))
-  await reader(page, 'split-a').locator('#chat-input').fill('Live draft in A')
+  // A marker on the frame window proves A is never reloaded.
+  await reader(page, 'split-a').locator('body').evaluate(() => { window.__liveMarker = 'A' })
 
   await openDoc(page, 'split-b')
   await tabBtn(page, 'document:split-a').click()
@@ -102,7 +103,7 @@ test('dragging a tab left or right splits the top tab bar without extra topbar o
   await expect(reader(page, 'split-b').locator('body')).toHaveAttribute('data-workspace-inactive', 'false')
   await expect(reader(page, 'split-a').locator('.pdf-page-wrapper canvas')).toBeAttached()
   await expect(reader(page, 'split-b').locator('.pdf-page-wrapper canvas')).toBeAttached()
-  await expect(reader(page, 'split-a').locator('#chat-input')).toHaveValue('Live draft in A')
+  expect(await reader(page, 'split-a').locator('body').evaluate(() => window.__liveMarker)).toBe('A')
 
   // Tabs are physically split into left and right tab groups, with right group focused.
   await expect(tabGroup(page, 'left').locator('.workspace-tab[data-tab-id="document:split-a"]')).toHaveCount(1)
@@ -124,7 +125,7 @@ test('dragging a tab left or right splits the top tab bar without extra topbar o
   const swappedB = await page.locator('iframe[data-document-id="split-b"]').boundingBox()
   const swappedA = await page.locator('iframe[data-document-id="split-a"]').boundingBox()
   expect(swappedB.x + swappedB.width).toBeLessThanOrEqual(swappedA.x + 1)
-  await expect(reader(page, 'split-a').locator('#chat-input')).toHaveValue('Live draft in A')
+  expect(await reader(page, 'split-a').locator('body').evaluate(() => window.__liveMarker)).toBe('A')
 
   // Opening a 3rd tab adds it to the focused left group; dragging it across the top tab bar moves it to the right group.
   await openDoc(page, 'split-c')
@@ -137,7 +138,7 @@ test('dragging a tab left or right splits the top tab bar without extra topbar o
   // Clicking tab A in the right group brings back A with its live draft intact.
   await tabBtn(page, 'document:split-a').click()
   await expect(tabEl(page, 'document:split-a')).toHaveAttribute('data-split-side', 'right')
-  await expect(reader(page, 'split-a').locator('#chat-input')).toHaveValue('Live draft in A')
+  expect(await reader(page, 'split-a').locator('body').evaluate(() => window.__liveMarker)).toBe('A')
 
   // Cancelling a drag with Escape leaves split view untouched and cleans up the overlay.
   await dragTabToSplitSide(page, 'document:split-c', 'left', { cancel: true })
@@ -343,7 +344,10 @@ test('single tab cannot open split overlay and split tab bar geometry holds at 0
   const rightFrame = await page.locator('iframe[data-document-id="split-b"]').boundingBox()
   const panelBox = await page.locator('#workspace-tab-panel').boundingBox()
   expect(Math.abs(leftFrame.width - leftGroupBox.width)).toBeLessThanOrEqual(2)
-  expect(Math.abs(rightFrame.width - rightGroupBox.width)).toBeLessThanOrEqual(2)
+  // The right group starts at its pane and ends where the topbar actions (AI button) begin.
+  const actionsBox = await page.locator('.workspace-topnav-actions').boundingBox()
+  expect(Math.abs(rightFrame.x - rightGroupBox.x)).toBeLessThanOrEqual(2)
+  expect(Math.abs(rightGroupBox.x + rightGroupBox.width - actionsBox.x)).toBeLessThanOrEqual(2)
   expect(Math.abs(leftFrame.y - panelBox.y)).toBeLessThanOrEqual(2)
   expect(Math.abs(rightFrame.y - panelBox.y)).toBeLessThanOrEqual(2)
 })

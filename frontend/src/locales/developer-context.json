@@ -95,14 +95,8 @@
   "chat:readerPrompt.section": {
     "description": "Suggested first question about the section in reader chat."
   },
-  "chat:readerScope.image": {
-    "description": "Context label above the reader chat input when asking about the image."
-  },
   "chat:readerScope.page": {
     "description": "Context label above the reader chat input when asking about the page."
-  },
-  "chat:readerScope.quote": {
-    "description": "Context label above the reader chat input when asking about the quote."
   },
   "chat:readerScope.section": {
     "description": "Context label above the reader chat input when asking about the section."
@@ -113,32 +107,8 @@
   "chat:staleRevision": {
     "description": "Badge for an assistant response generated from an older document revision."
   },
-  "chat:suggestions.general.cautions": {
-    "description": "Suggested general-document cautions question"
-  },
-  "chat:suggestions.general.procedure": {
-    "description": "Suggested general-document procedure question"
-  },
-  "chat:suggestions.general.summary": {
-    "description": "Suggested general-document summary question"
-  },
   "chat:suggestions.label": {
     "description": "Heading above suggested document-chat questions"
-  },
-  "chat:suggestions.research.method": {
-    "description": "Suggested research-paper methodology question"
-  },
-  "chat:suggestions.research.results": {
-    "description": "Suggested research-paper results question"
-  },
-  "chat:suggestions.research.summary": {
-    "description": "Suggested research-paper summary question"
-  },
-  "chat:welcome.general": {
-    "description": "Welcome message in general-document chat"
-  },
-  "chat:welcome.research": {
-    "description": "Welcome message in research-paper chat"
   },
   "common:addMenu.close": {
     "description": "Accessible label for closing the library add menu"
@@ -334,12 +304,6 @@
   },
   "common:language.zh-Hant": {
     "description": "Traditional Chinese"
-  },
-  "common:legacy.documentCopy.chat-drawer-input.general": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 이 문서에 대해 질문해보세요..."
-  },
-  "common:legacy.documentCopy.chat-drawer-input.research": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 이 논문에 대해 질문해보세요..."
   },
   "common:legacy.documentCopy.chatEmpty": {
     "description": "Empty AI chat list guidance in general document mode."
@@ -8103,9 +8067,6 @@
   "viewer:a11y.blue": {
     "description": "Accessible memo color name."
   },
-  "viewer:a11y.chatPanel": {
-    "description": "Accessible label for the viewer AI assistant panel."
-  },
   "viewer:a11y.chatResizer": {
     "description": "Accessible label for the AI chat panel resize separator."
   },
@@ -10376,5 +10337,89 @@
   },
   "whiteboard:autoBuild.writeModeSkeletonHint": {
     "description": "Hint under the write-mode choice when skeleton-only is selected."
+  },
+  "errors:conversation_not_found": {
+    "description": "An AI panel conversation was deleted or its paper was removed; shown when opening or sending into it."
+  },
+  "errors:conversation_target_mismatch": {
+    "description": "An AI panel send named a conversation that belongs to another document or target."
+  },
+  "chat:panel.toggle": {
+    "description": "Accessible name of the topbar button that opens the global AI panel."
+  },
+  "chat:panel.toggleShortcut": {
+    "description": "Tooltip of the topbar AI button, including its keyboard shortcut."
+  },
+  "chat:panel.title": {
+    "description": "Accessible name of the AI panel region."
+  },
+  "chat:panel.list": {
+    "description": "Button that shows or hides the AI conversation list."
+  },
+  "chat:panel.new": {
+    "description": "Button that starts an empty AI conversation on the current target."
+  },
+  "chat:panel.close": {
+    "description": "Button that closes the AI panel."
+  },
+  "chat:panel.resize": {
+    "description": "Accessible name of the drag handle on the AI panel edge."
+  },
+  "chat:panel.listThis": {
+    "description": "List filter showing only conversations of the focused target."
+  },
+  "chat:panel.listAll": {
+    "description": "List filter showing conversations of every target."
+  },
+  "chat:panel.noTarget": {
+    "description": "Hint shown when the focused tab has no AI target (pages in this release)."
+  },
+  "chat:panel.allConversations": {
+    "description": "Panel header when no target is focused."
+  },
+  "chat:panel.newConversation": {
+    "description": "Panel subtitle while the shown conversation has not been sent yet."
+  },
+  "chat:panel.untitled": {
+    "description": "Fallback title for a conversation without a first question."
+  },
+  "chat:panel.listEmpty": {
+    "description": "Empty state of the AI conversation list."
+  },
+  "chat:panel.delete": {
+    "description": "Delete action for one AI conversation."
+  },
+  "chat:panel.deleteTitle": {
+    "description": "Title of the confirmation dialog for deleting an AI conversation."
+  },
+  "chat:panel.deleteConfirm": {
+    "description": "Confirmation message for deleting an AI conversation; title is the conversation title."
+  },
+  "chat:panel.cancel": {
+    "description": "Cancel button of the conversation delete dialog."
+  },
+  "chat:panel.waiting": {
+    "description": "AI panel typing indicator while the local AI provider is busy with another answer and this request is queued."
+  },
+  "chat:panel.stopped": {
+    "description": "Toast after the user stops a streaming answer in the AI panel."
+  },
+  "chat:panel.copy": {
+    "description": "AI panel message action that copies the message text."
+  },
+  "chat:panel.copied": {
+    "description": "Toast after an AI panel message was copied."
+  },
+  "chat:panel.copyFailed": {
+    "description": "Toast when copying an AI panel message failed."
+  },
+  "chat:panel.regenerate": {
+    "description": "AI panel answer action that asks the same question again."
+  },
+  "chat:panel.error": {
+    "description": "Prefix of the inline AI panel error bubble; the error message follows."
+  },
+  "chat:panel.askSelection": {
+    "description": "Floating button shown over text selected inside an AI answer; quotes the selection into the next question."
   }
 }

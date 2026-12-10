@@ -275,6 +275,8 @@ def init_db():
             "ALTER TABLE page_insights ADD COLUMN content_revision INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE chats ADD COLUMN content_revision INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE chats ADD COLUMN evidence_verification TEXT",
+            # 대화(conversations) 단위 기록. NULL이면 그 문서의 legacy 대화다.
+            "ALTER TABLE chats ADD COLUMN conversation_id TEXT",
         ):
             try:
                 cursor.execute(column_sql)
@@ -558,6 +560,21 @@ def init_db():
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_documents_username_deleted ON documents(username, is_deleted, created_at)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_documents_username_mode_deleted ON documents(username, document_mode, is_deleted, created_at)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_chats_doc ON chats(doc_id, id)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_chats_conversation ON chats(conversation_id, id)")
+        # AI 패널 대화. 대상(target)은 문서가 아닐 수도 있어 FK를 두지 않는다.
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS conversations (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            target TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            session_key TEXT NOT NULL,
+            legacy INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_conversations_target ON conversations(username, kind, target)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_paper_concepts_doc ON paper_concepts(doc_id)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_paper_concepts_concept ON paper_concepts(concept_id)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_paper_edges_a ON paper_edges(doc_id_a)")
@@ -818,6 +835,10 @@ def init_db():
             "CREATE INDEX IF NOT EXISTS idx_paper2code_chats_doc "
             "ON paper2code_chats(doc_id, id)"
         )
+        try:
+            cursor.execute("ALTER TABLE paper2code_chats ADD COLUMN conversation_id TEXT")
+        except sqlite3.OperationalError:
+            pass
         # foreign_keys 설정이 꺼진 기존 설치에서 영구 삭제된 논문이나 폴더를
         # 가리키는 매핑이 남을 수 있으므로 시작 시 기존 데이터도 정리한다.
         cursor.execute("DELETE FROM document_folders WHERE doc_id NOT IN (SELECT id FROM documents)")
@@ -1179,6 +1200,9 @@ def db_delete_document(doc_id: str) -> bool:
         cursor.execute("DELETE FROM paper2code_concepts WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM paper2code_projects WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM paper2code_eligibility WHERE doc_id = ?", (doc_id,))
+        cursor.execute(
+            "DELETE FROM conversations WHERE kind IN ('document', 'paper2code') AND target = ?", (doc_id,)
+        )
         cursor.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
         cursor.execute("DELETE FROM document_folders WHERE doc_id = ?", (doc_id,))
         conn.commit()
@@ -1306,7 +1330,8 @@ def db_bulk_translation_rows(doc_ids: List[str]) -> Dict[str, List[tuple]]:
 
 # ── 채팅 (Chats) ──────────────────────────────────────────────────────────────
 
-def db_save_chat_message(doc_id: str, role: str, content: str) -> Optional[int]:
+def db_save_chat_message(doc_id: str, role: str, content: str,
+                         conversation_id: Optional[str] = None) -> Optional[int]:
     """저장된 chats 행의 id를 반환한다(지식 그래프 2차: Question 노드 연결에
     필요한 chat_id를 얻기 위함). 직전 메시지와 완전히 동일해 저장을 건너뛰거나
     이미 존재하는 경우 None을 반환하며, 이 반환값을 쓰지 않는 기존 호출부는
@@ -1319,8 +1344,8 @@ def db_save_chat_message(doc_id: str, role: str, content: str) -> Optional[int]:
         cursor = conn.cursor()
         # Safety check: avoid duplicating the exact last message
         cursor.execute(
-            "SELECT role, content FROM chats WHERE doc_id = ? ORDER BY id DESC LIMIT 1",
-            (doc_id,)
+            "SELECT role, content FROM chats WHERE doc_id = ? AND conversation_id IS ? ORDER BY id DESC LIMIT 1",
+            (doc_id, conversation_id)
         )
         last_msg = cursor.fetchone()
         if last_msg and last_msg["role"] == role and last_msg["content"] == content:
@@ -1331,9 +1356,9 @@ def db_save_chat_message(doc_id: str, role: str, content: str) -> Optional[int]:
         ).fetchone()
         revision = int(revision_row["content_revision"]) if revision_row else 1
         cursor.execute(
-            """INSERT INTO chats (doc_id, role, content, content_revision, created_at)
-               VALUES (?, ?, ?, ?, ?)""",
-            (doc_id, role, content, revision, created_at),
+            """INSERT INTO chats (doc_id, role, content, content_revision, created_at, conversation_id)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (doc_id, role, content, revision, created_at, conversation_id),
         )
         conn.commit()
         return cursor.lastrowid
@@ -1390,14 +1415,15 @@ def db_get_chat_evidence(answer_message_id: int) -> List[Dict[str, Any]]:
     return result
 
 
-def db_get_chat_history(doc_id: str, include_revision: bool = False) -> List[Dict[str, Any]]:
+def db_get_chat_history(doc_id: str, include_revision: bool = False,
+                        conversation_id: Optional[str] = None) -> List[Dict[str, Any]]:
     with get_db() as conn:
         rows = conn.execute(
             """SELECT c.id, c.role, c.content, c.content_revision, c.evidence_verification,
                       COALESCE(d.content_revision, c.content_revision) AS current_revision
                FROM chats c LEFT JOIN documents d ON d.id = c.doc_id
-               WHERE c.doc_id = ? ORDER BY c.id ASC""",
-            (doc_id,),
+               WHERE c.doc_id = ? AND c.conversation_id IS ? ORDER BY c.id ASC""",
+            (doc_id, conversation_id),
         ).fetchall()
         if not include_revision:
             return [{"role": row["role"], "content": row["content"]} for row in rows]
@@ -1572,6 +1598,20 @@ def db_get_page_insight(doc_id: str, page_num: int, kind: str, suffix: str = "")
         )
         row = cursor.fetchone()
         return row["content"] if row else None
+
+def db_list_page_insights(doc_id: str, page_num: int, kind: str) -> list[tuple[str, str]]:
+    """현재 revision에서 suffix(언어·버전)와 무관하게 (suffix, content)를 최신순으로."""
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT suffix, content FROM page_insights
+               WHERE doc_id = ? AND page_num = ? AND kind = ?
+                 AND content_revision = COALESCE(
+                     (SELECT content_revision FROM documents WHERE id = ?), 1
+                 )
+               ORDER BY saved_at DESC""",
+            (doc_id, page_num, kind, doc_id),
+        ).fetchall()
+        return [(row["suffix"], row["content"]) for row in rows]
 
 def db_clear_page_insights(doc_id: str) -> None:
     with get_db() as conn:

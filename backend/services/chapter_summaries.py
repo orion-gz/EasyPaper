@@ -210,7 +210,7 @@ def _chapter_text(pages: list[dict], chapter: dict) -> str:
 
 
 async def _generate_chapter(document: dict, pages: list[dict], chapter: dict, target_lang: str, session_id: str) -> dict:
-    from services.llm_client import _llm_json_array_with_retry, reading_session_id
+    from services.llm_client import _llm_json_array_with_retry, ephemeral_session_id
     source = _chapter_text(pages, chapter)
     if not source:
         raise RuntimeError("chapter_text_unavailable")
@@ -221,7 +221,7 @@ Chapter: {chapter['title']} (pages {chapter['start_page']}-{chapter['end_page']}
 Return only a JSON array with one object: [{{"headline":"...","summary":"...","key_points":[],"terms":[],"limitations":[]}}].
 [CHAPTER TEXT]\n{source}\n[END CHAPTER TEXT]"""
     rows = await _llm_json_array_with_retry(
-        prompt, session_id=reading_session_id(session_id), required_key="summary",
+        prompt, session_id=ephemeral_session_id(session_id), required_key="summary",
         log_label="장 요약", config_group="analysis",
     )
     if not rows:
@@ -324,7 +324,7 @@ def get_cached_full_summary(document: dict, target_lang: str) -> Optional[dict]:
 
 
 async def _synthesize_full(document: dict, summaries: list[dict], target_lang: str) -> dict:
-    from services.llm_client import _llm_json_array_with_retry, reading_session_id
+    from services.llm_client import _llm_json_array_with_retry, ephemeral_session_id
     source = "\n\n".join(
         f"## {item['chapter']['title']}\n{item['summary']}\n" + "\n".join(f"- {point}" for point in item.get("key_points", []))
         for item in summaries
@@ -334,7 +334,7 @@ Write in {target_lang}. Do not add facts absent from the chapter summaries.
 Return only a JSON array with one object: [{{"headline":"...","summary":"...","key_points":[],"chapter_connections":[],"limitations":[]}}].
 [CHAPTER SUMMARIES]\n{source}\n[END CHAPTER SUMMARIES]"""
     rows = await _llm_json_array_with_retry(
-        prompt, session_id=reading_session_id(document['id']), required_key="summary",
+        prompt, session_id=ephemeral_session_id(document['id']), required_key="summary",
         log_label="정밀 전체 요약", config_group="analysis",
     )
     if not rows:

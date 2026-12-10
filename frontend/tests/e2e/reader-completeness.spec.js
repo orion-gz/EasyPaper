@@ -27,14 +27,14 @@ async function mockChat(page, onRequest = () => {}) {
   })
 }
 
-test('REVIEW-2 explaining a selection from notes switches to the chat panel', async ({ page }) => {
+test('REVIEW-2 explaining a selection from notes answers in the AI panel', async ({ page }) => {
   await setup(page); await mockChat(page)
   await openReaderTools(reader(page))
   await reader(page).locator('#document-tool-notes').click()
   await select(page)
   await reader(page).locator('#selection-menu').getByRole('button', { name: '쉽게 설명', exact: true }).click()
-  await expect(reader(page).locator('#chat-messages')).toContainText('Review answer')
-  await expect(reader(page).locator('#document-tool-chat')).toHaveAttribute('aria-selected', 'true', { timeout: 1500 })
+  await expect(page.locator('#ai-panel-messages')).toContainText('Review answer')
+  await expect(reader(page).locator('#document-tool-notes')).toHaveAttribute('aria-selected', 'true')
 })
 
 test('REVIEW-3 quick translation honors document-specific target language', async ({ page }) => {
@@ -95,8 +95,7 @@ test('REVIEW-6 HTML quick actions obey the same setting and expose AI actions', 
   await paragraph.evaluate(el => el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 100, clientY: 100 })))
   await activeReader(page).locator('.article-selection-tools [data-action="explain"]').click()
   await expect.poll(() => request?.messages?.at(-1)?.content).toContain('Article source text')
-  await expect(activeReader(page).locator('#document-tool-chat')).toHaveAttribute('aria-selected', 'true')
-  await expect(activeReader(page).locator('#chat-messages')).toContainText('Review answer')
+  await expect(page.locator('#ai-panel-messages')).toContainText('Review answer')
 })
 
 

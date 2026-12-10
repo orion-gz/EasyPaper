@@ -2938,7 +2938,7 @@ function mountWhiteboardPage(root, initialHost) {
 
   const onPaste = event => {
     if (!root.classList.contains('active') || !root.closest('#library-screen.active')) return
-    if (document.querySelector('.wb-modal-overlay, .modal-overlay.is-visible, #chat-drawer.open')) return
+    if (document.querySelector('.wb-modal-overlay, .modal-overlay.is-visible')) return
     if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return
 
     const dt = event.clipboardData
@@ -2965,7 +2965,7 @@ function mountWhiteboardPage(root, initialHost) {
 
   const onKeyDown = event => {
     if (!root.classList.contains('active') || !root.closest('#library-screen.active')) return
-    if (document.querySelector('.wb-modal-overlay, .modal-overlay.is-visible, #chat-drawer.open')) return
+    if (document.querySelector('.wb-modal-overlay, .modal-overlay.is-visible')) return
 
     if (presentation) {
       if (event.key === 'Escape') {

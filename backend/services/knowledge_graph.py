@@ -1085,34 +1085,39 @@ async def sync_document_for_graph(doc_id: str, pages: list, doc_title: str) -> N
         doc_title, extraction_text, session_id=ephemeral_session_id(doc_id)
     )
 
-    # AI Graph Linking: 새로 만들어진 개념만 기존 개념 후보군(사전 선별 최대 60개)과
-    # 비교해 동의어/약어 관계이면 비파괴적으로 similar_to 엣지를 추가한다.
     existing_by_normalized = {c["normalized_name"]: c for c in db_get_all_concepts()}
-
+    new_concept_ids = {}
     for c in concepts:
         name = (c.get("concept") or "").strip()
         if not name:
             continue
-        normalized = name.lower()
-        is_new = normalized not in existing_by_normalized
-        concept_id = db_upsert_concept(name, normalized, c.get("kind"))
+        concept_id = db_upsert_concept(name, name.lower(), c.get("kind"))
         db_link_paper_concept(doc_id, concept_id)
+        if name.lower() not in existing_by_normalized:
+            new_concept_ids[name] = concept_id
 
-        if is_new and existing_by_normalized:
-            try:
-                ensure_processing_allowed(doc, "recommendation")
-                all_names = [c2["name"] for c2 in existing_by_normalized.values()]
-                candidate_names = _select_similar_concept_candidates(name, all_names, limit=60)
-                matches = await find_similar_concepts(name, candidate_names, session_id=ephemeral_session_id(doc_id))
-                for m in matches:
-                    matched_name = (m.get("concept") or "").strip()
-                    matched = existing_by_normalized.get(matched_name.lower())
-                    if matched:
-                        db_upsert_concept_edge(concept_id, matched["id"])
-            except Exception:
-                pass  # 유사 개념 탐색 실패는 조용히 무시한다 - 부가 정보일 뿐
-
-        existing_by_normalized[normalized] = {"id": concept_id, "name": name, "normalized_name": normalized}
+    # AI Graph Linking: 새로 만들어진 개념 전부를 한 번의 호출로 기존 개념 후보군(개념별
+    # 사전 선별 최대 60개의 합집합)과 비교해, 동의어/약어 관계이면 비파괴적으로
+    # similar_to 엣지를 추가한다. 개념마다 따로 부르던 호출(논문당 최대 7회)을 합쳤다.
+    if new_concept_ids and existing_by_normalized:
+        try:
+            ensure_processing_allowed(doc, "recommendation")
+            all_names = [c2["name"] for c2 in existing_by_normalized.values()]
+            candidate_names = list(dict.fromkeys(
+                candidate for name in new_concept_ids
+                for candidate in _select_similar_concept_candidates(name, all_names, limit=60)
+            ))
+            new_by_lower = {name.lower(): concept_id for name, concept_id in new_concept_ids.items()}
+            matches = await find_similar_concepts(
+                list(new_concept_ids), candidate_names, session_id=ephemeral_session_id(doc_id),
+            )
+            for m in matches:
+                concept_id = new_by_lower.get((m.get("concept") or "").strip().lower())
+                matched = existing_by_normalized.get((m.get("same_as") or "").strip().lower())
+                if concept_id and matched:
+                    db_upsert_concept_edge(concept_id, matched["id"])
+        except Exception:
+            pass  # 유사 개념 탐색 실패는 조용히 무시한다 - 부가 정보일 뿐
 
     try:
         _sync_bidirectional_citations(doc_id, pages, doc, username)

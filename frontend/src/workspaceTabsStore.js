@@ -21,7 +21,7 @@ export function sanitizeReading(value = {}) {
     offset: Math.max(0, Math.min(1, Number(value.offset) || 0)),
     fitWidth: value.fitWidth === true,
     zoom: Math.max(0.5, Math.min(3, Number(value.zoom) || 1.5)),
-    panel: ['chat', 'notes', 'annotations'].includes(value.panel) ? value.panel : 'chat',
+    panel: value.panel === 'annotations' ? 'annotations' : 'notes',
     panelOpen: value.panelOpen === true,
     navigation: value.navigation === 'thumbnails' ? 'thumbnails' : 'outline',
     translationCollapsed: value.translationCollapsed === true,

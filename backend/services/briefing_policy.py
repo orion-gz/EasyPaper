@@ -10,6 +10,7 @@ BRIEFING_PROMPT_VERSION = "adaptive-briefing-v4"
 LONG_DOCUMENT_PAGE_THRESHOLD = 50
 MAX_LONG_DOCUMENT_SEGMENTS = 16
 MAX_LONG_DOCUMENT_CHARS = 16_000
+MAX_GLOSSARY_TERMS = 40
 
 
 @dataclass(frozen=True)
@@ -320,4 +321,10 @@ def normalize_briefing(value: dict, document_mode: str, document_type: str, leng
         "headline": str(value.get("headline") or "").strip(),
         "sections": sections,
         "suggested_questions": [str(item).strip() for item in (value.get("suggested_questions") or [])[:5] if str(item).strip()],
+        # 번역 프롬프트 용어집(원어 → 번역어). 문서당 briefing 한 번에서 같이 받는다.
+        "glossary": [
+            {"source": str(item["source"]).strip()[:80], "target": str(item["target"]).strip()[:80]}
+            for item in (value.get("glossary") or [])[:MAX_GLOSSARY_TERMS]
+            if isinstance(item, dict) and str(item.get("source") or "").strip() and str(item.get("target") or "").strip()
+        ],
     }

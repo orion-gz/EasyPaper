@@ -17,10 +17,10 @@ from config import get_chat_model, get_chat_provider
 from routers.upload import require_session_owner
 from services import db, document_workers, lab, library as library_service, paper2code
 from services.auth import get_current_user
-from services.context_retrieval import retrieve_context, validate_evidence_citations
+from services.context_retrieval import restore_evidence, retrieve_context, validate_evidence_citations
 from services.document_policy import build_assistant_prompt
 from services.document_tasks import get_task
-from services.llm_client import stream_with_override
+from services.llm_client import ephemeral_session_id, get_sent_evidence, stream_with_override
 from services.ownership import require_owned_document as require_document_owner
 from services.processing_policy import ensure_processing_allowed, provider_is_local
 from services.rate_limiter import enforce_rate_limit
@@ -552,10 +552,9 @@ async def _semantic_verify_code_chat(
             provider=provider,
             model=model,
             effort="low",
-            session_id=f"{doc_id}/paper2code_verify",
+            session_id=ephemeral_session_id(doc_id),
             is_chat=False,
             usage_label="paper2code_chat_verify",
-            always_include_turn_context=False,
         ):
             chunks.append(token)
             if sum(len(chunk) for chunk in chunks) > 8000:
@@ -996,33 +995,27 @@ async def stream_paper2code_chat(
         current_page=retrieval_page,
         content_revision=content_revision,
     )
-    paper_evidence_text = context_result.text or "(No matching paper excerpts retrieved)"
 
     filename = session.get("filename") or merged_doc.get("filename") or doc_id
     document_mode = merged_doc.get("document_mode", "research")
     document_type = merged_doc.get("document_type", "research_paper")
-    system_prompt = build_assistant_prompt(document_mode, document_type, filename, paper_evidence_text)
+    # Evidence rides in live_user_turn below; the system prompt stays fixed per document.
+    from services.primer import build_document_profile
+    profile = build_document_profile(doc_id, merged_doc.get("preferred_target_language") or "ko")
+    system_prompt = build_assistant_prompt(document_mode, document_type, filename, profile)
     system_prompt += (
         "\n\n[PAPER2CODE ASSISTANT RULES]\n"
         "Ground your response in BOTH the live [ACTIVE CODE CONTEXT] (including user edits, diff, verification notes, "
-        "line comments, and quoted lines) AND [RETRIEVED PAPER EVIDENCE]. "
-        "Clearly distinguish the paper's stated algorithm/equations from any user edits or practical implementation details.\n\n"
-        "[EVIDENCE CITATION RULES]\n"
-        "Every factual claim based on the paper must cite one or more supplied evidence IDs exactly as [E:ev_...]. "
-        "Never invent an evidence ID. Numeric claims about the paper require a citation. If evidence is insufficient, say so."
+        "line comments, and quoted lines) AND the paper evidence blocks. "
+        "Clearly distinguish the paper's stated algorithm/equations from any user edits or practical implementation details."
     )
 
     prior_rows = db.db_list_paper2code_chats(doc_id)[-_MAX_CHAT_HISTORY_TURNS:]
     prior_messages = [{"role": row["role"], "content": row["content"]} for row in prior_rows]
 
-    # Attach live code state AND fresh paper evidence inside the latest user turn so resumed CLI sessions
-    # (claude_code / codex / antigravity) always receive up-to-date edits, comments, and excerpts on turn 2+.
-    live_user_turn = (
-        f"Question:\n{clean_question}\n\n"
-        f"{code_ctx_block}\n\n"
-        f"[RETRIEVED PAPER EVIDENCE]\n{paper_evidence_text}"
-    )
-    history_messages = prior_messages + [{"role": "user", "content": live_user_turn}]
+    # Live code state and paper evidence ride on the latest user turn (turn_header/turn_evidence), so resumed
+    # CLI sessions get up-to-date edits each turn and only the evidence they have not seen yet.
+    history_messages = prior_messages + [{"role": "user", "content": f"Question:\n{clean_question}"}]
 
     # Persist only the clean user question + code_ref exclusively in `paper2code_chats` (never `chats`).
     db.db_save_paper2code_chat(doc_id, "user", clean_question, code_ref=code_ref)
@@ -1051,14 +1044,18 @@ async def stream_paper2code_chat(
                 session_id=f"{doc_id}/paper2code",
                 is_chat=True,
                 usage_label="paper2code_chat",
-                always_include_turn_context=True,
+                turn_header=code_ctx_block,
+                turn_evidence=context_result.evidence,
             ):
                 full_response.append(token)
 
-            assistant_content, cited_evidence, verification = validate_evidence_citations(
-                "".join(full_response).strip(),
-                context_result.evidence,
+            answer = "".join(full_response).strip()
+            # A resumed CLI session may cite evidence it received in earlier turns.
+            evidence = list(context_result.evidence) + restore_evidence(
+                doc_id, pages, content_revision, answer, context_result.evidence,
+                get_sent_evidence(f"{doc_id}/paper2code", active_provider),
             )
+            assistant_content, cited_evidence, verification = validate_evidence_citations(answer, evidence)
             for item in cited_evidence:
                 translated_page = db.db_get_translation(
                     doc_id,

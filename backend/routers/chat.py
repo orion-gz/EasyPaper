@@ -9,7 +9,8 @@ from typing import List, Optional, Literal
 
 from routers.upload import sessions, ensure_session, require_session_owner
 from services.ownership import require_owned_document, require_owned_documents
-from services.llm_client import stream_chat, generate_suggested_questions, ephemeral_session_id
+from services.llm_client import stream_chat, ephemeral_session_id, claude_code_busy
+from services.conversations import conversation_title, create_conversation, get_conversation
 from services.db import (
     db_save_chat_message,
     db_get_chat_history,
@@ -27,6 +28,36 @@ from services.rate_limiter import enforce_rate_limit
 # 프론트가 이미지 인용 메시지에 붙이는 "[인용된 이미지 (Page N)|quoteId]" 마커에서
 # quoteId만 뽑아낸다 - main.js의 sendChatMessage()가 만드는 placeholder 형식과 맞춰야 한다.
 _QUOTE_IMAGE_MARKER_RE = re.compile(r'^\[인용된 이미지[^\]|]*\|([A-Za-z0-9_]+)\]')
+# 추천 질문은 본 답변 끝에 함께 받는다 - 답변마다 LLM을 한 번 더 부르지 않는다.
+_FOLLOWUP_MARKER = "<<<SQ>>>"
+_FOLLOWUP_LINE_RE = re.compile(r"^[\s\-*>]*SQ[1-3]\**\s*[:.)]\**\s*(.+)$", re.IGNORECASE)
+
+
+def _followup_rules(document_mode: str, document_type: str) -> str:
+    from services.document_policy import get_policy
+    return (
+        "\n\n[FOLLOW-UP QUESTIONS]\n"
+        f"After the answer, output a line containing only {_FOLLOWUP_MARKER}, then exactly three distinct "
+        "follow-up questions the reader could ask next, one per line, labelled SQ1:, SQ2:, SQ3:. "
+        f"{get_policy(document_mode, document_type).question_rules} "
+        "Each must be answerable from the document, extend rather than repeat the answer, use the language "
+        "of the user's question, end with a question mark, and contain no evidence IDs."
+    )
+
+
+def _split_followups(answer: str) -> tuple[str, list[str]]:
+    """답변 끝의 추천 질문 블록을 떼어 낸다. 표식을 빠뜨렸어도 끝에 붙은 SQ 줄은 잘라 낸다."""
+    body, marker, tail = answer.rpartition(_FOLLOWUP_MARKER)
+    lines = tail.splitlines()
+    if not marker:
+        lines = answer.splitlines()
+        cut = len(lines)
+        while cut and (not lines[cut - 1].strip() or _FOLLOWUP_LINE_RE.match(lines[cut - 1])):
+            cut -= 1
+        body, lines = "\n".join(lines[:cut]), lines[cut:]
+    questions = [m.group(1).strip().rstrip("*").strip() for line in lines if (m := _FOLLOWUP_LINE_RE.match(line))]
+    return body.rstrip(), questions[:3]
+
 
 router = APIRouter()
 
@@ -50,6 +81,9 @@ class ChatRequest(BaseModel):
     selected_text: Optional[str] = Field(default=None, max_length=20_000)
     screen_context: Optional["ScreenContext"] = None
     verify_evidence: bool = False
+    # AI 패널 대화. 둘 다 없으면 예전처럼 문서의 legacy 기록에 이어 쓴다.
+    conversation_id: Optional[str] = Field(default=None, max_length=64)
+    new_conversation: bool = False
 
 
 class ScreenContext(BaseModel):
@@ -187,6 +221,16 @@ async def _semantic_verify_answer(answer: str, evidence: list[dict], session_id:
 @router.post("/chat/stream")
 async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current_user)):
     session_id = data.session_id
+    conversation = None
+    # Resolve the conversation first: a send into one whose paper was deleted must say so.
+    if data.conversation_id:
+        conversation = await asyncio.to_thread(get_conversation, data.conversation_id, current_user)
+        if not conversation:
+            raise HTTPException(status_code=404, detail={
+                "code": "conversation_not_found", "fallback": "Conversation not found."})
+        if conversation["kind"] != "document" or conversation["target"] != session_id:
+            raise HTTPException(status_code=400, detail={
+                "code": "conversation_target_mismatch", "fallback": "Conversation belongs to another target."})
     session = await asyncio.to_thread(require_session_owner, session_id, current_user)
     from services.processing_policy import ensure_processing_allowed, provider_is_local
     ensure_processing_allowed(session, "chat")
@@ -240,21 +284,28 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
         })
     selected_text = _validated_selected_text(pages, current_page, data.selected_text)
     enforce_rate_limit("chat", current_user)
+    from config import get_chat_model, get_chat_provider
+    provider = get_chat_provider()
+    model = get_chat_model()
     from time import perf_counter
     from services.context_retrieval import retrieve_context
+    from services.llm_client import OLLAMA_CONTEXT_BUDGET_CHARS
+    content_revision = int(session.get("content_revision") or 1)
     retrieval_started = perf_counter()
     context_result = retrieve_context(
         session_id, pages, latest_question, current_page=current_page,
-        selected_text=selected_text,
-        content_revision=int(session.get("content_revision") or 1),
+        selected_text=selected_text, content_revision=content_revision,
+        **({"budget": OLLAMA_CONTEXT_BUDGET_CHARS} if provider == "ollama" else {}),
     )
-    paper_text = context_result.text
+    turn_header = []
+    if current_page:
+        turn_header.append(f"The reader is viewing page {current_page}.")
     if chapter_context:
         chapter = chapter_context.get("chapter", {})
-        paper_text = (
+        turn_header.append(
             f"[CACHED CHAPTER SUMMARY: {chapter.get('title', '')}, pages "
             f"{chapter.get('start_page', '?')}-{chapter.get('end_page', '?')}]\n"
-            f"{chapter_context.get('summary', '')}\n\n{paper_text}"
+            f"{chapter_context.get('summary', '')}"
         )
     from services.observability import record_document_mode_event
     document_mode = session.get("document_mode", "research")
@@ -265,13 +316,11 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
         numeric_value=context_result.retrieval_count, status=context_result.strategy,
     )
 
-    from config import get_chat_model, get_chat_provider
-    provider = get_chat_provider()
-    model = get_chat_model()
     visual_requested = bool(screen and screen.include_visual is True)
     visual_auto = bool(screen and screen.include_visual is None and _VISUAL_QUESTION_RE.search(latest_question))
     should_attach_visual = viewer_mode and bool(current_page) and (visual_requested or visual_auto)
     page_image = data.image_base64
+    rendered_page = None
     visual_included = bool(page_image)
     visual_reason = "quoted_image" if page_image else None
     if should_attach_visual and not page_image:
@@ -284,25 +333,31 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
             )
             if rendered and len(rendered) <= _MAX_RENDERED_PAGE_IMAGE_CHARS:
                 page_image = rendered
+                rendered_page = int(current_page)
                 visual_included = True
                 visual_reason = "manual" if visual_requested else "visual_question"
             else:
                 visual_reason = "image_too_large" if rendered else "render_failed"
 
     from services.document_policy import build_assistant_prompt
+    from services.primer import build_document_profile
     filename = session.get("filename", "알 수 없음")
-    system_prompt = build_assistant_prompt(document_mode, document_type, filename, paper_text)
-    system_prompt += (
-        "\n\n[EVIDENCE CITATION RULES]\n"
-        "Every factual claim based on the document must cite one or more supplied evidence IDs exactly as [E:ev_...]. "
-        "Never invent an evidence ID. Numeric claims always require a citation. If evidence is insufficient, say so."
-    )
+    profile = build_document_profile(session_id, session.get("preferred_target_language") or "ko")
+    system_prompt = build_assistant_prompt(document_mode, document_type, filename, profile) + _followup_rules(document_mode, document_type)
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
+
+    if data.new_conversation and not conversation:
+        conversation = await asyncio.to_thread(
+            create_conversation, current_user, "document", session_id, conversation_title(latest_question))
+    # 대화마다 CLI 세션(과 근거 장부)이 따로다. legacy 대화는 예전 키(doc_id)를 쓴다.
+    cli_key = conversation["session_key"] if conversation else session_id
+    conversation_scope = conversation["id"] if conversation and not conversation["legacy"] else None
 
     question_chat_id = None
     if data.messages:
         latest_msg = data.messages[-1]
-        question_chat_id = db_save_chat_message(session_id, latest_msg.role, latest_msg.content)
+        question_chat_id = db_save_chat_message(
+            session_id, latest_msg.role, latest_msg.content, conversation_id=conversation_scope)
         if data.image_base64:
             marker_match = _QUOTE_IMAGE_MARKER_RE.match(latest_msg.content)
             if marker_match:
@@ -312,6 +367,8 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                     print(f"[chat_stream] quoted image save failed ({session_id}): {exc}")
 
     async def event_generator():
+        if data.new_conversation and conversation:
+            yield _sse("conversation", {key: conversation[key] for key in ("id", "kind", "target", "title")})
         context_payload = {
             "mode": "viewer" if viewer_mode else "standalone",
             "page_num": current_page,
@@ -322,16 +379,25 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
             "evidence_count": len(context_result.evidence),
         }
         yield _sse("context", context_payload)
+        if provider == "claude_code" and claude_code_busy():
+            yield _sse("queued", {"reason": "provider_busy"})
         try:
             full_response = []
             async for token in stream_chat(
-                system_prompt, history_messages, session_id=session_id, page_image_b64=page_image,
+                system_prompt, history_messages, session_id=cli_key, page_image_b64=page_image,
+                turn_header="\n\n".join(turn_header), turn_evidence=context_result.evidence,
+                page_image_page=rendered_page,
             ):
                 full_response.append(token)
-            from services.context_retrieval import validate_evidence_citations
-            assistant_content, cited_evidence, verification = validate_evidence_citations(
-                "".join(full_response).strip(), context_result.evidence,
+            from services.context_retrieval import restore_evidence, validate_evidence_citations
+            from services.llm_client import get_sent_evidence
+            answer, suggested_questions = _split_followups("".join(full_response).strip())
+            # A resumed CLI session may cite evidence it received in earlier turns.
+            evidence = list(context_result.evidence) + restore_evidence(
+                session_id, pages, content_revision, answer, context_result.evidence,
+                get_sent_evidence(cli_key, provider),
             )
+            assistant_content, cited_evidence, verification = validate_evidence_citations(answer, evidence)
             for item in cited_evidence:
                 translated_page = db_get_translation(
                     session_id, int(item["page_num"]), fallback=True,
@@ -363,7 +429,8 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 yield _sse("answer", {"delta": assistant_content[offset:offset + 240]})
             answer_chat_id = None
             if assistant_content:
-                answer_chat_id = db_save_chat_message(session_id, "assistant", assistant_content)
+                answer_chat_id = db_save_chat_message(
+                    session_id, "assistant", assistant_content, conversation_id=conversation_scope)
                 if answer_chat_id is not None:
                     db_save_chat_verification(answer_chat_id, verification)
                     db_save_chat_evidence(answer_chat_id, session_id, cited_evidence, verification)
@@ -372,7 +439,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                     asyncio.create_task(sync_question_for_graph(question_chat_id, session_id, latest_msg.content))
             yield _sse("evidence", {"answer_message_id": answer_chat_id, "items": cited_evidence})
             yield _sse("verification", verification)
-            yield _sse("done", {"answer_message_id": answer_chat_id})
+            yield _sse("done", {"answer_message_id": answer_chat_id, "suggested_questions": suggested_questions})
         except Exception as exc:
             yield _sse("error", {"code": "chat_stream_failed", "message": str(exc)})
             yield _sse("done", {"failed": True})
@@ -381,47 +448,6 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
         event_generator(), media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
     )
-
-
-@router.post("/chat/suggestions")
-async def chat_suggestions(data: ChatRequest, current_user: str = Depends(get_current_user)):
-    """직전 어시스턴트 답변과 논문 본문을 참고해 후속 질문 3개를 추천합니다. 채팅
-    기록(chats 테이블)에는 남기지 않는 보조 UI(추천 질문 칩) 전용 엔드포인트입니다."""
-    session_id = data.session_id
-    session = await asyncio.to_thread(require_session_owner, session_id, current_user)
-    from services.processing_policy import ensure_processing_allowed
-    ensure_processing_allowed(session, "chat")
-
-    pages = session.get("pages", [])
-    total_pages = max((int(page.get("page_num") or 0) for page in pages), default=0)
-    if data.current_page and data.current_page > total_pages:
-        raise HTTPException(status_code=400, detail={
-            "code": "screen_page_out_of_range",
-            "params": {"page_num": data.current_page, "total_pages": total_pages},
-            "fallback": "The requested viewer page is outside this document.",
-        })
-    selected_text = _validated_selected_text(pages, data.current_page, data.selected_text)
-    enforce_rate_limit("chat", current_user)
-    history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
-    latest_question = data.messages[-1].content if data.messages else ""
-    from services.context_retrieval import retrieve_context
-    paper_text = retrieve_context(
-        session_id, pages, latest_question, current_page=data.current_page,
-        selected_text=selected_text, budget=6000, max_chunks=5,
-    ).text
-
-    filename = session.get("filename", "알 수 없음")
-
-    try:
-        questions = await generate_suggested_questions(
-            paper_text, history_messages, doc_title=filename, session_id=ephemeral_session_id(session_id),
-            document_mode=session.get("document_mode", "research"),
-            document_type=session.get("document_type", "research_paper"),
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"추천 질문 생성 실패: {str(e)}")
-
-    return {"questions": questions}
 
 
 @router.post("/chat/graph/stream")
@@ -597,8 +623,12 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
     has_primary_and_related = bool(primary_doc_id and primary_doc_id in doc_index_by_id and len(doc_ids) > 1)
     related_count = max(1, len(doc_ids) - (1 if has_primary_and_related else 0))
 
+    from config import get_graph_provider
+    from services.llm_client import OLLAMA_CONTEXT_BUDGET_CHARS
+    ollama = get_graph_provider() == "ollama"
     paper_blocks: List[str] = []
     titles_summary: List[str] = []
+    turn_evidence: List[dict] = []
     for idx, (doc_id, doc) in enumerate(zip(doc_ids, docs), start=1):
         is_primary = bool(primary_doc_id and doc_id == primary_doc_id)
         role_label = "핵심 선택 논문" if is_primary else "관련 참조 논문"
@@ -673,8 +703,12 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
         else:
             doc_budget = max(6_000, GRAPH_TOTAL_CONTEXT_CHARS // len(doc_ids))
             doc_max_chunks = 6
+        if ollama:
+            # ponytail: Ollama 기본 num_ctx에 맞춘 대략값. 메타데이터 몫은 따로 빼지 않는다.
+            doc_budget = OLLAMA_CONTEXT_BUDGET_CHARS // len(doc_ids)
 
-        excerpt_text = ""
+        # 질문마다 달라지는 본문 발췌는 system이 아니라 이번 질문에 붙인다(stream_chat turn_evidence).
+        # 그래야 system이 고정되어 캐시되고, CLI 세션도 2번째 질문부터 새 발췌를 받는다.
         if await asyncio.to_thread(ensure_session, doc_id):
             session_obj = sessions.get(doc_id) or {}
             pages = session_obj.get("pages") or []
@@ -687,16 +721,9 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                     max_chunks=doc_max_chunks,
                     content_revision=int(session_obj.get("content_revision") or 1),
                 )
-                excerpt_text = (ctx.text or "").strip()
-                if not excerpt_text:
-                    raw_parts = []
-                    for p in pages:
-                        pt = (p.get("text") or "").strip()
-                        if pt:
-                            raw_parts.append(f"--- Page {p.get('page_num', 0)} ---\n{pt}")
-                        if sum(len(x) for x in raw_parts) >= doc_budget:
-                            break
-                    excerpt_text = "\n\n".join(raw_parts)[:doc_budget]
+                turn_evidence += [
+                    {**item, "section": f"[논문 {idx}] {item['section']}".strip()} for item in ctx.evidence
+                ]
 
         meta_lines = [f"===== [논문 {idx}] ({role_label}) {title} ====="]
         if year or authors:
@@ -711,8 +738,6 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
             meta_lines.append("사용자 메모:\n" + "\n".join(memo_lines))
         if figure_lines:
             meta_lines.append("주요 Figure/Table:\n" + "\n".join(figure_lines))
-        if excerpt_text:
-            meta_lines.append(f"본문 발췌:\n{excerpt_text}")
         paper_blocks.append("\n".join(meta_lines))
 
     focus_desc = "전체 Research Graph"
@@ -730,7 +755,8 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
         )
 
     system_prompt = f"""당신은 사용자의 개인 Research Graph(논문 지식 그래프)를 기반으로 연구 질문에 답하는 학술 어시스턴트입니다.
-사용자는 현재 Research Graph에서 [{focus_desc}] 노드를 보고 있으며, 아래에 해당 논문과 연결된 관련 논문들의 본문 발췌·개념·태그·메모·Figure·인용/사용자 연결 관계가 제공됩니다.
+사용자는 현재 Research Graph에서 [{focus_desc}] 노드를 보고 있으며, 아래에 해당 논문과 연결된 관련 논문들의 개념·태그·메모·Figure·인용/사용자 연결 관계가 제공됩니다.
+질문과 관련된 논문 본문 발췌는 매 질문과 함께 [E:id] Page N · [논문 N] 형식의 블록으로 제공됩니다.
 
 [참조 중인 논문 목록]
 {chr(10).join(titles_summary)}
@@ -738,12 +764,12 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
 [그래프 관계 및 연결 구조]
 {relations_block}{ui_focus_block}
 
-[논문별 상세 데이터 및 본문 발췌]
+[논문별 상세 데이터]
 {chr(10).join(paper_blocks)}
 
 [답변 가이드라인]
 1. 제공된 핵심 논문, 관련 논문, 그래프 관계(인용/사용자 연결/공유 주제/공유 개념), 사용자 메모, Figure 캡션을 적극 종합해 답변하세요.
-2. 사실을 서술하거나 비교할 때는 반드시 어느 논문·데이터 출처인지 명확히 밝히세요(예: **[논문 1] 제목**, 사용자 메모 p.3, 인용 관계 등).
+2. 사실을 서술하거나 비교할 때는 반드시 어느 논문·데이터 출처인지 명확히 밝히세요(예: **[논문 1] 제목** p.3, 사용자 메모 p.3, 인용 관계 등). [E:...] 표시는 답변에 쓰지 마세요.
 3. 핵심 선택 논문을 중심으로 관련 논문들과의 차이점·연결성·선행 배경을 직관적으로 연결해 설명하세요.
 4. 제공된 컨텍스트에 없는 내용은 추측하지 말고 없다고 명시한 뒤, 필요 시 일반 학술 지식으로 보충함을 구분해 안내하세요.
 5. 사용자가 질문한 언어(한국어 질문이면 한국어, 영어 질문이면 영어)로 답변하고, 수식은 LaTeX($...$, $$...$$)로 표기하세요.
@@ -762,6 +788,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 history_messages,
                 session_id=graph_session_id,
                 config_group="graph",
+                turn_evidence=turn_evidence,
             ):
                 yield token
         except Exception as e:

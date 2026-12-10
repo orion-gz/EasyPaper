@@ -22,7 +22,7 @@ OFFLINE_USER_TABLES = {
     'compare_sessions', 'document_mode_metrics', 'reading_time', 'reading_time_receipts',
     'reading_sessions', 'reading_page_evidence', 'paper_reading_stats', 'folders',
     'chats', 'chat_evidence', 'annotations', 'memos', 'annotation_mutations',
-    'question_papers', 'document_folders', 'question_concepts',
+    'question_papers', 'document_folders', 'question_concepts', 'conversations',
 }
 
 
@@ -90,6 +90,7 @@ REFERENCES = {
     'chat_id': 'chats', 'answer_message_id': 'chats', 'concept_id': 'concepts',
     'concept_id_a': 'concepts', 'concept_id_b': 'concepts', 'source_session_id': 'reading_sessions',
     'request_id': 'receipts', 'p2c_concept_id': 'paper2code_concepts',
+    'conversation_id': 'conversations',
 }
 
 
@@ -223,6 +224,11 @@ class CanonicalExport:
                     row['concept_id_a'], row['concept_id_b'] = sorted((row['concept_id_a'], row['concept_id_b']))
                 if table in NATURAL_KEYS:
                     row['id'] = uuid.uuid5(uuid.NAMESPACE_URL, table + ':' + dumps([row[k] for k in NATURAL_KEYS[table]])).hex
+                if table == 'conversations':
+                    # session_key holds local ids; import derives it again.
+                    row['session_key'] = ''
+                    if row['kind'] in ('document', 'paper2code'):
+                        row['target'] = self.identity('documents', row['target'])
                 if table == 'compare_sessions':
                     row['doc_ids'] = dumps([self.identity('documents', doc) for doc in json.loads(row['doc_ids'])])
                 if table == 'page_insights':
@@ -333,6 +339,11 @@ def merge_snapshots(base, local, remote):
         for row in result['tables'][table]:
             if row['doc_id'] not in (docs | comparisons if table == 'chats' else docs):
                 conflicts.append({'table': table, 'key': row['doc_id']})
+    conversations = {r['id'] for r in result['tables']['conversations']}
+    for table in transfer.CONVERSATION_MESSAGE_TABLES:
+        for row in result['tables'][table]:
+            if row.get('conversation_id') and row['conversation_id'] not in conversations:
+                conflicts.append({'table': table, 'key': row['conversation_id']})
     for table in ('folders', 'document_folders'):
         for row in result['tables'][table]:
             parent = row.get('parent_id' if table == 'folders' else 'folder_id')
