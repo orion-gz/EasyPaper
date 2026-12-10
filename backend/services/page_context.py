@@ -6,8 +6,10 @@ documents are dropped when the provider is external."""
 import asyncio
 import re
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 
-from services.db import db_get_annotations, db_get_memos
+from services.db import db_get_annotations, db_get_memos, db_get_reading_time_stats
+from services.knowledge_graph import get_activity_timeline, get_cached_reading_recommendations
 from services.library import list_documents, list_folders
 from services.paper_tags import iter_tag_records
 from services.processing_policy import normalize_processing_policy
@@ -178,8 +180,117 @@ def _notes(username: str, mode: str, state: PageState, external: bool) -> PageCo
     return PageContext(_fit(_header_extra(header, hidden, label), blocks, label), hidden)
 
 
+def _parse_ts(value) -> datetime | None:
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _allowed_ids(username: str, mode: str, external: bool) -> set[str] | None:
+    """Doc ids (trashed included) whose activity may be shown; None = no restriction."""
+    if not external:
+        return None
+    docs = list_documents(username, include_deleted=True, document_mode=mode)
+    return {d["id"] for d in docs
+            if d.get("username") == username and normalize_processing_policy(d.get("processing_policy")) != "local_only"}
+
+
+def _minutes(seconds) -> int:
+    return round((seconds or 0) / 60)
+
+
+async def _history(username: str, mode: str, state: PageState, external: bool) -> PageContext:
+    label = _label(mode)
+    days = state.period_days
+    events = await get_activity_timeline(username, mode)
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=days) if days else None
+
+    def work():
+        _, hidden = _documents(username, mode, external)
+        allowed = _allowed_ids(username, mode, external)
+        by_id = {d["id"]: d for d in list_documents(username, include_deleted=True, document_mode=mode)}
+        secs = db_get_reading_time_stats(username, days, document_mode=mode)["total_seconds_by_doc"]
+        return hidden, allowed, by_id, secs
+
+    hidden, allowed, by_id, secs = await asyncio.to_thread(work)
+    groups: dict[str, dict] = {}
+    for ev in sorted(events, key=lambda e: str(e.get("timestamp"))):
+        doc_id = ev.get("doc_id")
+        ts = _parse_ts(ev.get("timestamp"))
+        if ts is None or (allowed is not None and doc_id not in allowed) or (cutoff and ts < cutoff):
+            continue
+        g = groups.setdefault(doc_id, {"first": ts, "last": ts, "title": ev.get("doc_title") or "", "deleted": False, "q": []})
+        g["first"], g["last"] = min(g["first"], ts), max(g["last"], ts)
+        g["deleted"] = g["deleted"] or bool(ev.get("is_deleted"))
+        if ev.get("type") == "question" and ev.get("summary"):
+            g["q"].append(str(ev["summary"]).strip())
+    blocks = []
+    for doc_id, g in sorted(groups.items(), key=lambda kv: kv[1]["last"], reverse=True):
+        doc = by_id.get(doc_id) or {}
+        title = _title(doc) if doc else g["title"]
+        parts = [f"- [{label}: {title}]" + (" (삭제됨)" if g["deleted"] else ""),
+                 f"{g['first']:%Y-%m-%d}~{g['last']:%Y-%m-%d}",
+                 f"읽은 시간 {_minutes(secs.get(doc_id))}분", _status(doc)]
+        q = f"질문 {len(g['q'])}개" + (": " + " / ".join(g["q"][:5]) if g["q"] else "")
+        blocks.append((" · ".join(parts) + " · " + q, doc))
+    header = f"[읽기 기록] 최근 {days}일" if days else "[읽기 기록] 전체 기간"
+    return PageContext(_fit(_header_extra(header, hidden, label), blocks, label), hidden)
+
+
+async def _dashboard(username: str, mode: str, state: PageState, external: bool) -> PageContext:
+    label = _label(mode)
+    events, recs = await get_activity_timeline(username, mode), None
+    if mode == "research":
+        recs = await get_cached_reading_recommendations(username)
+
+    def work():
+        docs, hidden = _documents(username, mode, external)
+        stats = db_get_reading_time_stats(username, 7, document_mode=mode)
+        return docs, hidden, _allowed_ids(username, mode, external), stats
+
+    docs, hidden, allowed, stats = await asyncio.to_thread(work)
+    by_doc, by_day = stats["total_seconds_by_doc"], stats["total_seconds_by_day"]
+    if allowed is not None:  # per-day rows can't be split by paper, so they go when anything is hidden
+        by_doc = {k: v for k, v in by_doc.items() if k in allowed}
+        by_day = by_day if not hidden else {}
+        week = sum(by_doc.values())
+    else:
+        week = sum(by_day.values())
+
+    def recent(d):
+        return str((d.get("metadata") or {}).get("last_read_at") or "")
+
+    read = sum((d.get("metadata") or {}).get("read") is True for d in docs)
+    progress = sum(_status(d).startswith("읽는 중") for d in docs)
+    out = _header_extra(f"[홈] {label} {len(docs)}편 · 완독 {read}편 · 읽는 중 {progress}편 · 최근 7일 읽은 시간 {_minutes(week)}분", hidden, label)
+    line = lambda d: f"- [{label}: {_title(d)}] {_status(d)}"
+    seen = sorted((d for d in docs if recent(d)), key=recent, reverse=True)[:10]
+    if seen:
+        out += [f"[최근 읽은 {label}]"] + [line(d) for d in seen]
+    half = sorted((d for d in docs if isinstance((d.get("metadata") or {}).get("last_page"), int)
+                   and (d.get("metadata") or {}).get("read") is not True), key=recent, reverse=True)[:10]
+    if half:
+        out += [f"[읽다 만 {label}]"] + [line(d) for d in half]
+    if by_day:
+        out += ["[최근 7일 읽은 시간]"] + [f"- {day} {_minutes(sec)}분" for day, sec in sorted(by_day.items())]
+    live = {d["id"] for d in docs}
+    qs = sorted((e for e in events if e.get("type") == "question" and e.get("doc_id") in live
+                 and e.get("summary") and _parse_ts(e.get("timestamp"))),
+                key=lambda e: _parse_ts(e["timestamp"]), reverse=True)[:10]
+    if qs:
+        out += ["[최근 질문]"] + [f"- [{label}: {e.get('doc_title') or ''}] {e['summary']}" for e in qs]
+    if recs:
+        out += ["[추천 후보 (OpenAlex 확인됨)]"] + [
+            f"- {r.get('title')}" + (f" ({r['year']})" if r.get("year") else "") for r in recs if isinstance(r, dict) and r.get("title")]
+    return PageContext("\n".join(out)[:PAGE_CONTEXT_CHARS], hidden)
+
+
 async def build_page_context(username: str, kind: str, mode: str, state: PageState, *, external: bool) -> PageContext:
-    # history and dashboard builders arrive in a later task
+    if kind in ("history", "dashboard"):
+        return await (_history if kind == "history" else _dashboard)(username, mode, state, external)
     builder = {"library": _library, "notes": _notes}.get(kind)
     if builder is None:
         raise ValueError(f"unsupported page kind: {kind}")

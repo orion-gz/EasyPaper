@@ -80,7 +80,7 @@ def test_notes_context_lists_memos_and_annotations_by_page(isolated_dirs):
 
 def test_unsupported_kind_raises(isolated_dirs):
     with pytest.raises(ValueError):
-        _ctx("history")
+        _ctx("chats")
 
 
 def test_notes_context_keeps_part_of_an_oversized_selected_paper(isolated_dirs):
@@ -93,3 +93,78 @@ def test_notes_context_keeps_part_of_an_oversized_selected_paper(isolated_dirs):
     assert len(text) <= PAGE_CONTEXT_CHARS
     assert "[논문: Huge]" in text and "  - 하이라이트 p.1: 000 " in text
     assert "- 생략한 논문 1편" in text
+
+
+def _ago(days):
+    from datetime import datetime, timedelta, timezone
+    return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+
+
+def _patch_timeline(monkeypatch, events):
+    async def fake(username, mode=None):
+        return events
+    monkeypatch.setattr("services.page_context.get_activity_timeline", fake)
+
+
+def test_history_context_keeps_the_period_and_questions(isolated_dirs, monkeypatch):
+    _doc("A", "Alpha")
+    _doc("B", "Beta")
+    _patch_timeline(monkeypatch, [
+        {"type": "question", "doc_id": "A", "doc_title": "Alpha", "timestamp": _ago(2), "summary": "왜 이 손실?", "is_deleted": False},
+        {"type": "read", "doc_id": "A", "doc_title": "Alpha", "timestamp": _ago(3).replace("+00:00", "Z"), "is_deleted": False},
+        {"type": "read", "doc_id": "B", "doc_title": "Beta", "timestamp": _ago(90), "is_deleted": False},
+        {"type": "read", "doc_id": "B", "doc_title": "Beta", "timestamp": "garbage", "is_deleted": False},
+    ])
+    text = _ctx("history", period_days=30).text
+    assert text.startswith("[읽기 기록] 최근 30일")
+    line = next(l for l in text.splitlines() if "Alpha" in l)
+    assert "질문 1개: 왜 이 손실?" in line and "읽은 시간 0분" in line
+    assert "Beta" not in text
+    assert "Beta" in _ctx("history").text and "[읽기 기록] 전체 기간" in _ctx("history").text
+
+
+def test_history_marks_deleted_and_hides_local_only_for_external(isolated_dirs, monkeypatch):
+    _doc("A", "Alpha")
+    _doc("L", "Private")
+    db.db_update_processing_policy("L", "local_only")
+    soft_delete_document("A")
+    _patch_timeline(monkeypatch, [
+        {"type": "read", "doc_id": "A", "doc_title": "Alpha", "timestamp": _ago(1), "is_deleted": True},
+        {"type": "read", "doc_id": "L", "doc_title": "Private", "timestamp": _ago(1), "is_deleted": False},
+    ])
+    ext = _ctx("history", external=True)
+    assert "Alpha] (삭제됨)" in ext.text and "Private" not in ext.text and ext.local_only_hidden == 1
+    assert "Private" in _ctx("history").text
+
+
+def test_dashboard_context_lists_half_read_and_research_recommendations(isolated_dirs, monkeypatch):
+    _doc("A", "Alpha", read=True, last_read_at=_ago(1))
+    _doc("B", "Beta", last_page=3, last_read_at=_ago(2))
+    _doc("G", "Memo", mode="general", last_page=1, last_read_at=_ago(2))
+    _patch_timeline(monkeypatch, [
+        {"type": "question", "doc_id": "B", "doc_title": "Beta", "timestamp": _ago(1), "summary": "무엇?", "is_deleted": False}])
+
+    async def recs(username):
+        return [{"title": "Outside Paper", "year": 2020}]
+    monkeypatch.setattr("services.page_context.get_cached_reading_recommendations", recs)
+    text = _ctx("dashboard").text
+    assert text.startswith("[홈] 논문 2편 · 완독 1편 · 읽는 중 1편 · 최근 7일 읽은 시간 0분")
+    half = text.split("[읽다 만 논문]")[1].split("\n[")[0]
+    assert "Beta" in half and "Alpha" not in half
+    assert "- [논문: Beta] 무엇?" in text and "- Outside Paper (2020)" in text
+    gen = _ctx("dashboard", mode="general").text
+    assert "Memo" in gen and "[추천 후보" not in gen
+
+
+def test_dashboard_hides_local_only_for_external(isolated_dirs, monkeypatch):
+    _doc("L", "Private", last_page=2, last_read_at=_ago(1))
+    db.db_update_processing_policy("L", "local_only")
+    _patch_timeline(monkeypatch, [
+        {"type": "question", "doc_id": "L", "doc_title": "Private", "timestamp": _ago(1), "summary": "비밀", "is_deleted": False}])
+
+    async def recs(username):
+        return None
+    monkeypatch.setattr("services.page_context.get_cached_reading_recommendations", recs)
+    ext = _ctx("dashboard", external=True)
+    assert "Private" not in ext.text and "비밀" not in ext.text and ext.local_only_hidden == 1
+    assert "Private" in _ctx("dashboard").text
