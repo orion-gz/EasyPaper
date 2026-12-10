@@ -19,7 +19,7 @@ export function handlePaper2CodeRoute(hash, { sessionStorage, initializedPages, 
     sessionStorage?.setItem(PAPER2CODE_DOC_HANDOFF_KEY, docId)
   } catch {}
   initializedPages?.delete('page:paper2code')
-  return openPage('paper2code', { pushState: push })
+  return openPage('paper2code', { pushState: push, route: hash })
 }
 
 export function navigateToPaper2Code(docId, { isDocumentRuntime = false, notifyWorkspace, tabWorkspace, setHash } = {}) {

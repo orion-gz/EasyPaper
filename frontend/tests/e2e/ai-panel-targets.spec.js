@@ -165,7 +165,6 @@ async function setupWhiteboard(page, conversations = []) {
     ['wb_1', { id: 'wb_1', title: 'Board One', version: 1, viewport: { x: 0, y: 0, zoom: 1 }, state: emptyState({ n1: sticky('n1', 'Sparse attention idea') }) }],
     ['wb_2', { id: 'wb_2', title: 'Board Two', version: 1, viewport: { x: 0, y: 0, zoom: 1 }, state: emptyState({ n2: sticky('n2', 'Other idea') }) }],
   ])
-  await page.addInitScript(() => localStorage.setItem('easypaper_last_whiteboard_id', 'wb_1'))
   await page.route('**/api/whiteboards', route => route.fulfill({
     json: { whiteboards: [...boards.values()].map(({ id, title, version }) => ({ id, title, version, paper_count: 0, item_count: 1 })) },
   }))
@@ -179,6 +178,7 @@ async function setupWhiteboard(page, conversations = []) {
   await page.route('**/api/chat/graph/stream', streams.handler)
   await gotoApp(page)
   await page.locator('[data-page="whiteboard"]').click()
+  await page.locator('#page-whiteboard .wb-home-card[data-board-id="wb_1"]').click()
   await expect(page.locator('#page-whiteboard .wb-item[data-item-id="n1"]')).toBeVisible()
   return { state, bodies: streams.bodies }
 }
@@ -462,7 +462,6 @@ test('a whiteboard chatted about from AI Chats sends the whole board, not its se
   await mockBaseRoutes(page, { documents: [] })
   const board = { id: 'wb_1', title: 'Board One', version: 1, viewport: { x: 0, y: 0, zoom: 1 },
     state: emptyState({ n1: sticky('n1', 'Selected idea'), n3: { ...sticky('n3', 'Other idea'), x: 400 } }) }
-  await page.addInitScript(() => localStorage.setItem('easypaper_last_whiteboard_id', 'wb_1'))
   await page.route('**/api/whiteboards', route => route.fulfill({ json: { whiteboards: [{ id: 'wb_1', title: 'Board One', version: 1, paper_count: 0, item_count: 2 }] } }))
   await page.route(/\/api\/whiteboards\/wb_1$/, route => route.fulfill({ json: board }))
   const state = await mockConversations(page, [{ ...ALL_KINDS[3] }])
@@ -470,6 +469,7 @@ test('a whiteboard chatted about from AI Chats sends the whole board, not its se
   await page.route('**/api/chat/graph/stream', streams.handler)
   await gotoApp(page)
   await page.locator('[data-page="whiteboard"]').click()
+  await page.locator('#page-whiteboard .wb-home-card[data-board-id="wb_1"]').click()
   await page.locator('#page-whiteboard .wb-item[data-item-id="n1"]').click()
   await page.locator('#ai-panel-toggle').click()
   await expect(panel(page).locator('.ai-panel-scope')).toContainText('1')

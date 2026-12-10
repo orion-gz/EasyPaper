@@ -461,5 +461,8 @@
   "zoom.fit": "전체 맞춤 (Shift+1)",
   "zoom.in": "확대",
   "zoom.out": "축소",
-  "zoom.reset": "100%로 초기화"
+  "zoom.reset": "100%로 초기화",
+  "home.title": "내 화이트보드",
+  "home.counts": "논문 {{papers}} · 항목 {{items}}",
+  "home.edited": "{{time}} 수정"
 }

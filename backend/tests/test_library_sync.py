@@ -314,7 +314,7 @@ def test_sync_maps_conversation_message_keys(dataset, tmp_path):
     merged = sync.merge_snapshots(None, alice, snapshot('bob', bob_path))
     apply('bob', merged, [alice_path, bob_path], tmp_path / 'merged.zip', alice['sync']['account'])
     rows = {r['kind']: r for r in list_conversations('bob') if not r['legacy']}
-    for kind in ('graph', 'whiteboard', 'compare'):
+    for kind in ('graph', 'whiteboard', 'compare', 'library'):
         assert [m['content'] for m in conversation_messages(rows[kind])] == [f'{kind} q', f'{kind} a']
     after = snapshot('bob', tmp_path / 'after.zip')
     assert sync.fingerprint(after) == sync.fingerprint(merged)

@@ -402,3 +402,18 @@ def test_list_rows_carry_the_document_mode_of_their_papers(isolated_dirs):
     create_conversation("testuser", "graph", "graph", "graph")
     modes = {r["title"]: r.get("document_mode") for r in list_conversations("testuser")}
     assert modes == {"research doc": "research", "general doc": "general", "graph": None}
+
+
+def test_page_conversations_are_keyed_by_conversation_and_carry_their_mode(isolated_dirs):
+    from services.conversations import PAGE_KINDS, conversation_messages, create_conversation, list_conversations, message_key
+    db = isolated_dirs["db"]
+    assert PAGE_KINDS == ("library", "dashboard", "history", "notes")
+    lib = create_conversation("testuser", "library", "research", "what next?")
+    notes = create_conversation("testuser", "notes", "general", "group my notes")
+    assert message_key(lib) == (lib["id"], lib["id"])
+    db.db_save_chat_message(lib["id"], "user", "what next?", conversation_id=lib["id"])
+    assert [m["content"] for m in conversation_messages(lib)] == ["what next?"]
+    rows = {r["kind"]: r for r in list_conversations("testuser")}
+    assert rows["library"]["document_mode"] == "research" and rows["library"]["target_label"] == ""
+    assert rows["notes"]["document_mode"] == "general"
+    assert [r["id"] for r in list_conversations("testuser", kind="library", target="research")] == [lib["id"]]

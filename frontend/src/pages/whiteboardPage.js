@@ -7,7 +7,7 @@
 
 import '../styles/whiteboard.css'
 import { icon } from '../icons.js'
-import { t, getLocale } from '../i18n.js'
+import { t, getLocale, formatRelativeTime } from '../i18n.js'
 import {
   fetchLibrary,
   fetchLibraryDocImages,
@@ -125,6 +125,8 @@ export async function renderWhiteboardPage(host = {}) {
 
   if (activeController && activeController.root === root) {
     activeController.updateHost(host)
+    // Route first: applied after the library fetch it could undo a navigation made meanwhile.
+    await activeController.applyRoute(host.route)
     await activeController.refreshLibrary()
     consumeSeedHandoff()
     return
@@ -134,6 +136,30 @@ export async function renderWhiteboardPage(host = {}) {
   activeController = mountWhiteboardPage(root, host)
   await activeController.init()
   consumeSeedHandoff()
+}
+
+/** Shows what `#whiteboard?board=<id>` names, or the board list for plain `#whiteboard`. */
+export async function routeWhiteboardPage(route) {
+  await activeController?.applyRoute(route)
+}
+
+const boardRoute = id => `#whiteboard?board=${encodeURIComponent(id)}`
+const boardIdOfRoute = route => new URLSearchParams(String(route || '').split('?')[1] || '').get('board')
+
+// Home card thumbnail from the list's `preview` outline ([kind, x, y, w, h] per frame/item).
+const THUMB_TONES = { frame: 'frame', page: 'paper', stack: 'paper', snippet: 'paper', image: 'paper' }
+export function boardThumbnail(shapes) {
+  const boxes = (Array.isArray(shapes) ? shapes : [])
+    .map(([kind, x, y, w, h]) => [THUMB_TONES[kind] || 'note', Number(x) || 0, Number(y) || 0, Number(w) || 0, Number(h) || 0])
+    .filter(([, , , w, h]) => w > 0 && h > 0)
+  if (!boxes.length) return '<div class="wb-home-thumb" aria-hidden="true"></div>'
+  const minX = Math.min(...boxes.map(b => b[1]))
+  const minY = Math.min(...boxes.map(b => b[2]))
+  const width = Math.max(...boxes.map(b => b[1] + b[3])) - minX
+  const height = Math.max(...boxes.map(b => b[2] + b[4])) - minY
+  const pad = Math.max(width, height) * 0.06
+  const rects = boxes.map(([tone, x, y, w, h]) => `<rect class="wb-thumb-${tone}" x="${x}" y="${y}" width="${w}" height="${h}"/>`)
+  return `<svg class="wb-home-thumb" viewBox="${minX - pad} ${minY - pad} ${width + pad * 2} ${height + pad * 2}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${rects.join('')}</svg>`
 }
 
 // Set by `#whiteboard?seed=<docId>` (Research Graph → whiteboard).
@@ -188,7 +214,7 @@ function mountWhiteboardPage(root, initialHost) {
   const history = createHistoryManager(60)
 
   root.innerHTML = `
-    <div class="wb-shell">
+    <div class="wb-shell is-home">
       <header class="wb-topbar">
         <div class="wb-topbar-left">
           <button type="button" class="wb-icon-btn wb-drawer-open-btn" id="wb-drawer-toggle-btn" title="${escapeHtml(t('whiteboard:drawer.toggle'))}" aria-label="${escapeHtml(t('whiteboard:drawer.toggle'))}">
@@ -312,6 +338,19 @@ function mountWhiteboardPage(root, initialHost) {
         </div>
       </header>
 
+      <section class="wb-home" id="wb-home" aria-labelledby="wb-home-title">
+        <div class="wb-home-inner">
+          <div class="wb-home-head">
+            <h2 class="wb-home-title" id="wb-home-title"></h2>
+            <button type="button" class="wb-action-pill wb-action-pill-ai ai-action-btn" id="wb-home-ai-build-btn" title="${escapeHtml(t('whiteboard:autoBuild.topbarTitle'))}">
+              ${icon('sparkles', 14)}
+              <span>${escapeHtml(t('whiteboard:autoBuild.topbarBtn'))}</span>
+            </button>
+          </div>
+          <div class="wb-home-grid" id="wb-home-grid"></div>
+        </div>
+      </section>
+
       <div class="wb-workspace-body" id="wb-workspace-body">
         <div class="wb-canvas-area" id="wb-canvas-area">
           <div class="wb-selection-bar hidden" id="wb-selection-bar" role="toolbar"></div>
@@ -352,6 +391,9 @@ function mountWhiteboardPage(root, initialHost) {
     </div>
   `
 
+  const shell = root.querySelector('.wb-shell')
+  const homeTitleEl = root.querySelector('#wb-home-title')
+  const homeGrid = root.querySelector('#wb-home-grid')
   const workspaceBody = root.querySelector('#wb-workspace-body')
   const canvasArea = root.querySelector('#wb-canvas-area')
   const drawerToggleBtn = root.querySelector('#wb-drawer-toggle-btn')
@@ -539,15 +581,15 @@ function mountWhiteboardPage(root, initialHost) {
     setSaveStatus('saving')
     savingPromise = updateWhiteboardAPI(targetId, payload)
       .then(updated => {
+        const entry = boards.find(b => b.id === targetId)
+        if (entry) {
+          entry.title = updated.title
+          entry.updated_at = updated.updated_at
+          entry.paper_count = updated.paper_count
+          entry.item_count = updated.item_count
+        }
         if (activeBoardId === targetId) {
           boardVersion = updated.version
-          const entry = boards.find(b => b.id === targetId)
-          if (entry) {
-            entry.title = updated.title
-            entry.updated_at = updated.updated_at
-            entry.paper_count = updated.paper_count
-            entry.item_count = updated.item_count
-          }
           setSaveStatus(dirty ? 'unsaved' : 'saved')
         }
       })
@@ -1462,12 +1504,13 @@ function mountWhiteboardPage(root, initialHost) {
     const locale = getLocale() === 'en' ? 'en' : 'ko'
     const pdfPapers = papers.filter(d => (d.content_kind || 'pdf') === 'pdf')
     const pdfIdSet = new Set(pdfPapers.map(d => d.id))
-    const boardDocIds = [...getPlacedDocIds(boardState)].filter(id => pdfIdSet.has(id) || !papersById.has(id))
+    // From the home the last board's state is still loaded; the build goes to a new board.
+    const boardDocIds = activeBoardId ? [...getPlacedDocIds(boardState)].filter(id => pdfIdSet.has(id) || !papersById.has(id)) : []
     openAiAutoBuildModal({
       papers: pdfPapers,
       folders,
       boardDocIds,
-      isBoardEmpty: isCurrentBoardEmpty(),
+      isBoardEmpty: !activeBoardId || isCurrentBoardEmpty(),
       initialScope: scope,
       initialSeedDocId: seedDocId,
       initialTargetMode: targetMode,
@@ -1522,7 +1565,8 @@ function mountWhiteboardPage(root, initialHost) {
 
     try {
       canvas.clearSelection()
-      if (config.targetMode === 'new-board') {
+      // From the home there is no board to append to.
+      if (config.targetMode === 'new-board' || !activeBoardId) {
         if (dirty) await flushSave()
         const created = await createWhiteboardAPI({
           title: t('whiteboard:board.defaultName', { index: boards.length + 1 }),
@@ -1536,6 +1580,7 @@ function mountWhiteboardPage(root, initialHost) {
         })
         await loadBoard(created.id, { preserveAutoBuild: true })
         runBoardId = activeBoardId
+        void host.navigate?.(boardRoute(created.id))
       }
 
       controller = new AbortController()
@@ -2797,7 +2842,7 @@ function mountWhiteboardPage(root, initialHost) {
     return { boardId: activeBoardId, title: boardTitle, state: boardState, itemIds: null, scope: 'board', count: items.length }
   }
 
-  async function loadBoard(boardId, { preserveAutoBuild = false } = {}) {
+  async function loadBoard(boardId, { preserveAutoBuild = false, isCurrent = () => true } = {}) {
     if (!preserveAutoBuild && activeAutoBuildAbort) {
       activeAutoBuildAbort.abort()
       activeAutoBuildAbort = null
@@ -2805,6 +2850,9 @@ function mountWhiteboardPage(root, initialHost) {
     }
     if (activeBoardId && dirty) await flushSave()
     const detail = await getWhiteboardAPI(boardId)
+    if (!isCurrent()) return
+    // Shown before rendering: a hidden canvas measures 0×0 and skips its PDF pages.
+    shell.classList.remove('is-home')
     activeBoardId = detail.id
     boardTitle = detail.title
     boardVersion = detail.version
@@ -2824,8 +2872,166 @@ function mountWhiteboardPage(root, initialHost) {
     renderOutlinePanel()
     syncGridStyleLabel()
     setSaveStatus('saved')
-    try { localStorage.setItem('easypaper_last_whiteboard_id', activeBoardId) } catch {}
     host.onAiTargetChange?.()
+  }
+
+  // ── Home: every board as a card ──────────────────────────────────────────
+
+  async function showHome(isCurrent = () => true) {
+    if (activeAutoBuildAbort) {
+      activeAutoBuildAbort.abort()
+      activeAutoBuildAbort = null
+      renderAiBuildHud(null)
+    }
+    await flushSave()
+    await savingPromise
+    await fetchBoards()
+    if (!isCurrent()) return
+    activeBoardId = null
+    stopPresentation()
+    canvas.clearSelection()
+    shell.classList.add('is-home')
+    renderHome()
+    host.onAiTargetChange?.()
+  }
+
+  async function fetchBoards() {
+    try {
+      const res = await listWhiteboardsAPI()
+      boards = Array.isArray(res?.whiteboards) ? res.whiteboards : []
+    } catch (err) {
+      toast(err?.message || t('whiteboard:board.loadError'), 'error')
+    }
+  }
+
+  function renderHome() {
+    homeTitleEl.textContent = t('whiteboard:home.title')
+    const renameLabel = escapeHtml(t('whiteboard:board.rename'))
+    const deleteLabel = escapeHtml(t('whiteboard:board.delete'))
+    // The title button stretches over the whole card; the actions sit above it.
+    const cards = boards.map(b => `
+      <div class="wb-home-card" data-board-id="${escapeHtml(b.id)}">
+        ${boardThumbnail(b.preview)}
+        <button type="button" class="wb-home-card-open">${escapeHtml(b.title)}</button>
+        <span class="wb-home-card-meta">${escapeHtml(t('whiteboard:home.counts', { papers: b.paper_count || 0, items: b.item_count || 0 }))}</span>
+        ${b.updated_at ? `<span class="wb-home-card-date">${escapeHtml(t('whiteboard:home.edited', { time: formatRelativeTime(b.updated_at) }))}</span>` : ''}
+        <div class="wb-home-card-actions">
+          <button type="button" class="wb-home-card-action" data-act="rename" title="${renameLabel}" aria-label="${renameLabel}">${icon('edit3', 14)}</button>
+          <button type="button" class="wb-home-card-action" data-act="delete" title="${deleteLabel}" aria-label="${deleteLabel}">${icon('trash2', 14)}</button>
+        </div>
+      </div>`)
+    homeGrid.innerHTML = `
+      <button type="button" class="wb-home-card wb-home-card--new" data-home-new>
+        ${icon('plus', 20)}<span>${escapeHtml(t('whiteboard:board.newBoard'))}</span>
+      </button>${cards.join('')}`
+  }
+
+  homeGrid.addEventListener('click', e => {
+    if (e.target.closest('[data-home-new]')) return void createBoard()
+    const card = e.target.closest('.wb-home-card[data-board-id]')
+    if (!card) return
+    const act = e.target.closest('[data-act]')?.dataset.act
+    if (act === 'rename') startHomeRename(card)
+    else if (act === 'delete') void deleteBoard(card.dataset.boardId).then(deleted => deleted && renderHome())
+    else if (e.target.closest('.wb-home-card-open')) void openBoard(card.dataset.boardId)
+  })
+
+  root.querySelector('#wb-home-ai-build-btn').addEventListener('click', () => openAutoBuildFlow())
+
+  function startHomeRename(card) {
+    const entry = boards.find(b => b.id === card.dataset.boardId)
+    const openBtn = card.querySelector('.wb-home-card-open')
+    if (!entry || !openBtn) return
+    const input = document.createElement('input')
+    input.type = 'text'
+    input.className = 'wb-home-card-input'
+    input.maxLength = 120
+    input.value = entry.title
+    input.setAttribute('aria-label', t('whiteboard:board.rename'))
+    openBtn.replaceWith(input)
+    let done = false
+    const finish = async commit => {
+      if (done) return
+      done = true
+      const next = input.value.trim()
+      if (commit && next && next !== entry.title) {
+        try {
+          const updated = await updateWhiteboardAPI(entry.id, { title: next, expected_version: entry.version })
+          Object.assign(entry, { title: updated.title, version: updated.version, updated_at: updated.updated_at })
+        } catch (err) {
+          toast(err?.status === 409 ? t('whiteboard:save.conflictWarning') : err?.message || t('whiteboard:save.error'), 'error')
+          await fetchBoards()
+        }
+      }
+      renderHome()
+    }
+    input.addEventListener('blur', () => void finish(true))
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') void finish(true)
+      if (e.key === 'Escape') void finish(false)
+    })
+    input.focus()
+    input.select()
+  }
+
+  async function deleteBoard(id) {
+    const title = boards.find(b => b.id === id)?.title ?? boardTitle
+    const confirmMsg = t('whiteboard:board.confirmDelete', { title })
+    const ok = typeof host.showCustomConfirm === 'function'
+      ? await host.showCustomConfirm(confirmMsg, { title: t('whiteboard:board.delete'), confirmText: t('whiteboard:common.delete'), cancelText: t('whiteboard:common.cancel'), danger: true })
+      : globalThis.confirm?.(confirmMsg) ?? true
+    if (!ok) return false
+    try {
+      await deleteWhiteboardAPI(id)
+    } catch (err) {
+      toast(err?.message || t('whiteboard:board.deleteError'), 'error')
+      return false
+    }
+    boards = boards.filter(b => b.id !== id)
+    toast(t('whiteboard:board.deleted'), 'success')
+    return true
+  }
+
+  // Back/forward can outrun a board fetch; only the latest route may take the screen.
+  let routeSeq = 0
+  async function applyRoute(route) {
+    const seq = ++routeSeq
+    const isCurrent = () => seq === routeSeq
+    const id = boardIdOfRoute(route)
+    if (!id) return showHome(isCurrent)
+    if (id === activeBoardId) return
+    try {
+      await loadBoard(id, { isCurrent })
+    } catch (err) {
+      toast(err?.message || t('whiteboard:board.loadError'), 'error')
+      await showHome(isCurrent)
+    }
+  }
+
+  // Through the workspace router, so back/forward can step between the home and boards.
+  function openBoard(id) {
+    return host.navigate ? host.navigate(boardRoute(id)) : applyRoute(boardRoute(id))
+  }
+
+  async function createBoard() {
+    try {
+      if (dirty) await flushSave()
+      const created = await createWhiteboardAPI({
+        title: t('whiteboard:board.defaultName', { index: boards.length + 1 }),
+      })
+      boards.unshift({
+        id: created.id,
+        title: created.title,
+        version: created.version,
+        updated_at: created.updated_at,
+        paper_count: 0,
+        item_count: 0,
+      })
+      await openBoard(created.id)
+      toast(t('whiteboard:board.created'), 'success')
+    } catch (err) {
+      toast(err?.message || t('whiteboard:board.createError'), 'error')
+    }
   }
 
   boardSelectBtn.addEventListener('click', () => {
@@ -2848,32 +3054,10 @@ function mountWhiteboardPage(root, initialHost) {
     setBoardDropdownOpen(false)
     const nextId = opt.dataset.boardId
     if (!nextId || nextId === activeBoardId) return
-    try {
-      await loadBoard(nextId)
-    } catch (err) {
-      toast(err?.message || t('whiteboard:board.loadError'), 'error')
-    }
+    await openBoard(nextId)
   })
 
-  root.querySelector('#wb-board-new-btn').addEventListener('click', async () => {
-    try {
-      if (dirty) await flushSave()
-      const created = await createWhiteboardAPI({
-        title: t('whiteboard:board.defaultName', { index: boards.length + 1 }),
-      })
-      boards.unshift({
-        id: created.id,
-        title: created.title,
-        version: created.version,
-        paper_count: 0,
-        item_count: 0,
-      })
-      await loadBoard(created.id)
-      toast(t('whiteboard:board.created'), 'success')
-    } catch (err) {
-      toast(err?.message || t('whiteboard:board.createError'), 'error')
-    }
-  })
+  root.querySelector('#wb-board-new-btn').addEventListener('click', () => void createBoard())
 
   function startRename() {
     const row = boardDropdown.querySelector('.wb-board-option.active')
@@ -2918,10 +3102,11 @@ function mountWhiteboardPage(root, initialHost) {
         id: copy.id,
         title: copy.title,
         version: copy.version,
+        updated_at: copy.updated_at,
         paper_count: copy.paper_count,
         item_count: copy.item_count,
       })
-      await loadBoard(copy.id)
+      await openBoard(copy.id)
       toast(t('whiteboard:board.duplicated'), 'success')
     } catch (err) {
       toast(err?.message || t('whiteboard:board.duplicateError'), 'error')
@@ -2930,27 +3115,10 @@ function mountWhiteboardPage(root, initialHost) {
 
   root.querySelector('#wb-board-del-btn').addEventListener('click', async () => {
     closeKebabMenu()
-    if (!activeBoardId) return
-    const confirmMsg = t('whiteboard:board.confirmDelete', { title: boardTitle })
-    const ok = typeof host.showCustomConfirm === 'function'
-      ? await host.showCustomConfirm(confirmMsg, { title: t('whiteboard:board.delete'), confirmText: t('whiteboard:common.delete'), cancelText: t('whiteboard:common.cancel'), danger: true })
-      : globalThis.confirm?.(confirmMsg) ?? true
-    if (!ok) return
-    try {
-      const targetId = activeBoardId
-      await deleteWhiteboardAPI(targetId)
-      boards = boards.filter(b => b.id !== targetId)
-      activeBoardId = null
-      dirty = false
-      if (boards.length === 0) {
-        const fresh = await createWhiteboardAPI({ title: t('whiteboard:board.defaultName', { index: 1 }) })
-        boards = [{ id: fresh.id, title: fresh.title, version: fresh.version, paper_count: 0, item_count: 0 }]
-      }
-      await loadBoard(boards[0].id)
-      toast(t('whiteboard:board.deleted'), 'success')
-    } catch (err) {
-      toast(err?.message || t('whiteboard:board.deleteError'), 'error')
-    }
+    if (!activeBoardId || !(await deleteBoard(activeBoardId))) return
+    activeBoardId = null
+    dirty = false
+    await (host.navigate ? host.navigate('#whiteboard') : showHome())
   })
 
   // ── Keyboard Shortcuts & Clipboard Paste ─────────────────────────────────
@@ -2973,7 +3141,7 @@ function mountWhiteboardPage(root, initialHost) {
   }
 
   const onPaste = event => {
-    if (!root.classList.contains('active') || !root.closest('#library-screen.active')) return
+    if (!activeBoardId || !root.classList.contains('active') || !root.closest('#library-screen.active')) return
     if (document.querySelector('.wb-modal-overlay, .modal-overlay.is-visible')) return
     if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return
 
@@ -3000,7 +3168,7 @@ function mountWhiteboardPage(root, initialHost) {
   window.addEventListener('paste', onPaste)
 
   const onKeyDown = event => {
-    if (!root.classList.contains('active') || !root.closest('#library-screen.active')) return
+    if (!activeBoardId || !root.classList.contains('active') || !root.closest('#library-screen.active')) return
     if (document.querySelector('.wb-modal-overlay, .modal-overlay.is-visible')) return
 
     if (presentation) {
@@ -3274,32 +3442,15 @@ function mountWhiteboardPage(root, initialHost) {
 
   async function init() {
     await refreshLibrary()
-    try {
-      const res = await listWhiteboardsAPI()
-      boards = Array.isArray(res?.whiteboards) ? res.whiteboards : []
-      if (boards.length === 0) {
-        const created = await createWhiteboardAPI({
-          title: t('whiteboard:board.defaultName', { index: 1 }),
-        })
-        boards = [{
-          id: created.id,
-          title: created.title,
-          version: created.version,
-          paper_count: 0,
-          item_count: 0,
-        }]
-      }
-      const lastId = localStorage.getItem('easypaper_last_whiteboard_id')
-      const target = boards.find(b => b.id === lastId) || boards[0]
-      await loadBoard(target.id)
-    } catch (err) {
-      toast(err?.message || t('whiteboard:board.loadError'), 'error')
-    }
+    // The home fetches the list itself; a board needs it for the board picker.
+    if (boardIdOfRoute(host.route)) await fetchBoards()
+    await applyRoute(host.route)
   }
 
   return {
     root,
     init,
+    applyRoute,
     refreshLibrary,
     openSeedAutoBuild: docId => openAutoBuildFlow({ scope: 'seed', seedDocId: docId, targetMode: 'new-board' }),
     flushSave,

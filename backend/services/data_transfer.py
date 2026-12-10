@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from services import db, library, cache
-from services.conversations import compare_target
+from services.conversations import PAGE_KINDS, compare_target
 
 FORMAT = 'easypaper-user-data'
 VERSION = 1
@@ -28,7 +28,7 @@ USER_TABLES = (
     'research_whiteboards', 'conversations',
 )
 CONVERSATION_MESSAGE_TABLES = ('chats', 'paper2code_chats')
-SCREEN_KINDS = ('graph', 'whiteboard')
+SCREEN_KINDS = ('graph', 'whiteboard', *PAGE_KINDS)
 DOC_TABLES = (
     'translations', 'chats', 'page_insights', 'document_tasks', 'parsing_diagnostics',
     'reparse_previews', 'chat_evidence', 'paper_concepts', 'annotations', 'memos',
@@ -76,7 +76,7 @@ def _snapshot(conn, username):
         tables[table] = _rows(conn, table, 'WHERE username = ?', (username,))
     # Legacy conversation rows are derived from chats and recreated on read.
     tables['conversations'] = [r for r in tables['conversations'] if not r['legacy']]
-    # Graph and whiteboard messages are keyed by their conversation id.
+    # Graph, whiteboard and page messages are keyed by their conversation id.
     sessions |= {r['id'] for r in tables['conversations'] if r['kind'] in SCREEN_KINDS}
     for table in DOC_TABLES:
         tables[table] = _in_rows(conn, table, 'doc_id', sessions if table == 'chats' else docs)

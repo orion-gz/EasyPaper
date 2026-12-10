@@ -60,7 +60,9 @@ test('topbar button and Cmd+J toggle the panel, also from inside a document', as
   await openDoc(page, 'doc-A')
   const toggle = page.locator('.workspace-topnav-actions > #ai-panel-toggle')
   await expect(toggle).toBeVisible()
-  await expect(page.locator('.workspace-topnav-actions > :last-child')).toHaveId('ai-panel-toggle')
+  // Only the back/forward buttons follow it.
+  await expect(page.locator('.workspace-topnav-actions > :last-child')).toHaveId('workspace-history-nav')
+  await expect(page.locator('#ai-panel-toggle + #workspace-history-nav')).toHaveCount(1)
   await expect(panel(page)).toBeHidden()
   await toggle.click()
   await expect(panel(page)).toBeVisible()

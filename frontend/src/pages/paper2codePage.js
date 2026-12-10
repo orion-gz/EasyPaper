@@ -34,9 +34,8 @@ import {
   commentsForTarget,
 } from '../paper2code/paper2codeModel.js'
 import { createPaper2CodeEditor } from '../paper2code/paper2codeEditor.js'
-import { PAPER2CODE_DOC_HANDOFF_KEY } from '../paper2code/paper2codeNav.js'
+import { PAPER2CODE_DOC_HANDOFF_KEY, buildPaper2CodeRoute } from '../paper2code/paper2codeNav.js'
 
-const P2C_LAST_DOC_KEY = 'easypaper_paper2code_last_doc'
 const P2C_GEN_MODEL_KEY = 'easypaper_paper2code_gen_model'
 const P2C_NAV_OPEN_KEY = 'easypaper_paper2code_nav_open'
 
@@ -486,6 +485,8 @@ export async function renderPaper2CodePage(host = {}) {
   await activeController.init()
 }
 
+const docOfRoute = (route) => new URLSearchParams(String(route || '').split('?')[1] || '').get('doc')
+
 function mountPaper2CodePage(root, initialHost) {
   const doc = root.ownerDocument || globalThis.document
   const storage = globalThis.localStorage
@@ -925,7 +926,7 @@ function mountPaper2CodePage(root, initialHost) {
       item.append(titleRow, metaRow)
       item.addEventListener('click', () => {
         setDropdownOpen(false)
-        void selectPaper(paper.doc_id)
+        void openPaper(paper.doc_id)
       })
       paperListEl.append(item)
     }
@@ -966,7 +967,7 @@ function mountPaper2CodePage(root, initialHost) {
     }
   }
 
-  // ── View Rendering: Empty State ─────────────────────────────────────────
+  // ── View Rendering: Home (analyses so far, then papers to start from) ───
   function renderEmptyView() {
     destroyEditor()
     destroyPregenPicker()
@@ -992,20 +993,14 @@ function mountPaper2CodePage(root, initialHost) {
 
     card.append(iconWrap, h2, subtitle)
 
-    if (papers.length === 0) {
-      const noPapers = doc.createElement('div')
-      noPapers.className = 'p2c-empty-notice'
-      noPapers.textContent = t('paper2code:empty.noPapers')
-      card.append(noPapers)
-    } else {
-      const prompt = doc.createElement('div')
-      prompt.className = 'p2c-empty-list-label'
-      prompt.textContent = t('paper2code:empty.chooseFromList')
-      card.append(prompt)
-
-      const list = doc.createElement('div')
-      list.className = 'p2c-empty-paper-grid'
-      for (const paper of papers.slice(0, 8)) {
+    const isAnalysis = (paper) => paper.has_project || paper.project_status === 'generating'
+    const appendSection = (label, list) => {
+      const labelEl = doc.createElement('div')
+      labelEl.className = 'p2c-empty-list-label'
+      labelEl.textContent = label
+      const grid = doc.createElement('div')
+      grid.className = 'p2c-empty-paper-grid'
+      for (const paper of list) {
         const btn = doc.createElement('button')
         btn.type = 'button'
         btn.className = 'p2c-empty-paper-card'
@@ -1016,21 +1011,46 @@ function mountPaper2CodePage(root, initialHost) {
 
         const badgesEl = doc.createElement('div')
         badgesEl.className = 'p2c-empty-paper-badges'
-        for (const b of getPaperBadges(paper)) {
+        const badges = getPaperBadges(paper)
+        if (isAnalysis(paper)) {
+          if (paper.language) {
+            const opt = getLanguageOption(paper.language)
+            badges.push({ kind: 'lang', label: paper.framework ? `${opt.label} · ${paper.framework}` : opt.label })
+          }
+          if (paper.concept_count) badges.push({ kind: 'lang', label: t('paper2code:home.concepts', { count: paper.concept_count }) })
+        }
+        for (const b of badges) {
           const span = doc.createElement('span')
           span.className = `p2c-badge p2c-badge-${b.kind}`
           span.textContent = b.label
           badgesEl.append(span)
         }
         btn.append(titleEl, badgesEl)
-        btn.addEventListener('click', () => void selectPaper(paper.doc_id))
-        list.append(btn)
+        btn.addEventListener('click', () => void openPaper(paper.doc_id))
+        grid.append(btn)
       }
-      card.append(list)
+      card.append(labelEl, grid)
+    }
+
+    if (papers.length === 0) {
+      const noPapers = doc.createElement('div')
+      noPapers.className = 'p2c-empty-notice'
+      noPapers.textContent = t('paper2code:empty.noPapers')
+      card.append(noPapers)
+    } else {
+      const analyses = papers.filter(isAnalysis)
+      const others = papers.filter((paper) => !isAnalysis(paper))
+      if (analyses.length) appendSection(t('paper2code:home.analyses', { total: analyses.length }), analyses)
+      if (others.length) appendSection(t('paper2code:empty.chooseFromList'), others.slice(0, 8))
     }
 
     wrap.append(card)
     stageAreaEl.append(wrap)
+  }
+
+  // Through the workspace router, so back/forward can step between the home and papers.
+  function openPaper(docId) {
+    return host.navigate ? host.navigate(buildPaper2CodeRoute(docId)) : selectPaper(docId)
   }
 
   // ── View Rendering: Pre-Generation Confirmation ─────────────────────────
@@ -3108,7 +3128,6 @@ function mountPaper2CodePage(root, initialHost) {
     abortActiveStream()
 
     selectedDocId = docId
-    safeStorageSet(storage, P2C_LAST_DOC_KEY, docId)
     const seq = ++loadSequence
     showConfigure = false
     verifyDetailsExpanded = false
@@ -3282,21 +3301,11 @@ function mountPaper2CodePage(root, initialHost) {
       const handoffDocId = consumeHandoffDocId()
       await refreshPapersList()
       if (destroyed) return
-
-      let targetDoc = null
-      if (handoffDocId) {
-        targetDoc = handoffDocId
-      } else if (selectedDocId && papers.some((p) => p.doc_id === selectedDocId)) {
-        targetDoc = selectedDocId
-      } else {
-        const savedDoc = safeStorageGet(storage, P2C_LAST_DOC_KEY)
-        if (savedDoc && papers.some((p) => p.doc_id === savedDoc)) {
-          targetDoc = savedDoc
-        }
-      }
-
+      const targetDoc = handoffDocId || docOfRoute(host.route)
       if (targetDoc) {
         await selectPaper(targetDoc, { forceReload: Boolean(handoffDocId) || !projectState })
+      } else if (selectedDocId) {
+        await selectPaper(null)
       } else {
         renderCurrentStage()
       }
@@ -3309,13 +3318,11 @@ function mountPaper2CodePage(root, initialHost) {
         await selectPaper(handoffDocId, { forceReload: true })
         return
       }
-      if (!selectedDocId) {
-        const savedDoc = safeStorageGet(storage, P2C_LAST_DOC_KEY)
-        if (savedDoc && papers.some((p) => p.doc_id === savedDoc)) {
-          await selectPaper(savedDoc)
-        } else {
-          renderCurrentStage()
-        }
+      const routeDoc = docOfRoute(host.route)
+      if (routeDoc !== selectedDocId) {
+        await selectPaper(routeDoc)
+      } else if (!selectedDocId) {
+        renderCurrentStage()
       } else if (
         projectState
         && (!projectState.eligibility || projectState.eligibility.status === 'pending' || projectState.eligibility.status === 'running')
