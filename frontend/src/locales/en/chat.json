@@ -4,11 +4,7 @@
   "composer.removeQuote": "Remove quoted context",
   "composer.send": "Send message",
   "composer.stop": "Stop generating",
-  "composer.shortcutHint": "Enter to send · Shift+Enter for new line",
-  "compare.lead": "Compare {{count}} selected documents side by side.",
   "compare.promptMethod": "Compare the core methodologies and design choices.",
-  "compare.promptResults": "Compare the experimental results and key metrics.",
-  "compare.promptLimits": "What common limitations or open questions do they share?",
   "retrySameQuestion": "Send same question again",
   "staleRevision": "Based on an earlier document analysis",
   "evidence.source": "Document evidence",
@@ -73,5 +69,6 @@
   "graph.starterOverview": "Summarize the main threads of my Research Graph",
   "whiteboard.scopeSelection": "{{count}} selected items",
   "whiteboard.scopeVisible": "Visible area",
-  "whiteboard.scopeBoard": "Whole board"
+  "whiteboard.scopeBoard": "Whole board",
+  "compare.deletedPaper": "Deleted paper"
 }

@@ -209,3 +209,59 @@ test('opening the panel on a whiteboard enters its most recent conversation', as
   await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('Earlier board question')
   await expect(panel(page).locator('.chat-message.assistant')).toContainText('Earlier board answer')
 })
+
+// ── Compare ──
+const COMPARE_DOCS = [
+  { id: 'doc-B', filename: 'b.pdf', total_pages: 2, metadata: { title: 'Document B' }, translated_pages: [] },
+  { id: 'doc-A', filename: 'a.pdf', total_pages: 2, metadata: { title: 'Document A' }, translated_pages: [] },
+]
+
+async function setupCompare(page, conversations = []) {
+  await mockBaseRoutes(page, { documents: COMPARE_DOCS })
+  const state = await mockConversations(page, conversations)
+  const streams = answerStreams(state, 'compare', 'doc-A,doc-B', 'Compare answer')
+  await page.route('**/api/chat/compare/stream', streams.handler)
+  await gotoApp(page)
+  return { state, bodies: streams.bodies }
+}
+
+test('library compare opens the AI panel on a compare conversation', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { bodies } = await setupCompare(page)
+  await page.locator('.doc-card-check-btn').nth(0).click()
+  await page.locator('.doc-card-check-btn').nth(1).click()
+  await page.locator('#lib-select-compare-btn').click()
+  await expect(panel(page)).toBeVisible()
+  await expect(panel(page).locator('.ai-panel-target')).toHaveText('Document A · Document B')
+  await ask(page, 'How do they differ?')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Compare answer')
+  expect(bodies[0]).toMatchObject({ doc_ids: ['doc-A', 'doc-B'], new_conversation: true })
+  await expect(page.locator('#compare-screen')).toHaveCount(0)
+})
+
+test('#compare?ids= deep link opens the most recent compare conversation', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const saved = {
+    id: 'cmp-old', kind: 'compare', target: 'doc-A,doc-B', title: 'Earlier compare', legacy: 0, created_at: '2026-12-01T00:00:00Z',
+    messages: [{ id: 1, role: 'user', content: 'Earlier compare' }, { id: 2, role: 'assistant', content: 'Earlier compare answer' }],
+  }
+  await setupCompare(page, [saved])
+  await page.evaluate(() => { location.hash = '#compare?ids=doc-B,doc-A' })
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('Earlier compare')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Earlier compare answer')
+  await expect(page).toHaveURL(/#library$/)
+})
+
+test('a compare conversation with a deleted paper is read-only', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const saved = {
+    id: 'cmp-gone', kind: 'compare', target: 'doc-A,doc-gone', title: 'Compare with a deleted paper', legacy: 0, readonly: true, created_at: '2026-12-01T00:00:00Z',
+    messages: [{ id: 1, role: 'user', content: 'Old question' }, { id: 2, role: 'assistant', content: 'Old answer' }],
+  }
+  await setupCompare(page, [saved])
+  await page.evaluate(() => { location.hash = '#compare?ids=doc-A,doc-gone' })
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('Compare with a deleted paper')
+  await expect(panel(page).locator('.ai-panel-target')).toContainText('Document A')
+  await expect(panel(page).locator('.ai-panel-readonly')).toBeVisible()
+  await expect(panel(page).locator('#ai-panel-input')).toBeDisabled()
+})

@@ -14,26 +14,14 @@
   "chat:code.label": {
     "description": "Code"
   },
-  "chat:compare.lead": {
-    "description": "Empty-state lead copy in multi-document compare chat."
-  },
-  "chat:compare.promptLimits": {
-    "description": "Starter prompt chip in compare chat asking about shared limitations."
-  },
   "chat:compare.promptMethod": {
     "description": "Starter prompt chip in compare chat comparing methodologies."
-  },
-  "chat:compare.promptResults": {
-    "description": "Starter prompt chip in compare chat comparing results and metrics."
   },
   "chat:composer.removeQuote": {
     "description": "Accessible label for removing an attached passage or figure chip in the chat composer."
   },
   "chat:composer.send": {
     "description": "Accessible label and tooltip for the chat prompt submit button."
-  },
-  "chat:composer.shortcutHint": {
-    "description": "Keyboard shortcut hint shown in compare and drawer chat composers."
   },
   "chat:composer.stop": {
     "description": "Accessible label and tooltip for stopping an active streaming AI response."
@@ -307,18 +295,6 @@
   },
   "common:legacy.documentCopy.chatEmpty": {
     "description": "Empty AI chat list guidance in general document mode."
-  },
-  "common:legacy.documentCopy.compare-chat-input.general": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 선택한 문서들에 대해 비교 질문을 해보세요..."
-  },
-  "common:legacy.documentCopy.compare-chat-input.research": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 선택한 논문들에 대해 비교 질문을 해보세요..."
-  },
-  "common:legacy.documentCopy.compareHeading.general": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 문서 비교 채팅"
-  },
-  "common:legacy.documentCopy.compareHeading.research": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 논문 비교 채팅"
   },
   "common:legacy.documentCopy.compareLabel.general": {
     "description": "Mode-specific document terminology for shared application controls and messages: 문서 비교"
@@ -10292,5 +10268,8 @@
   },
   "chat:whiteboard.scopeBoard": {
     "description": "AI panel context chip for a whiteboard when the whole board goes with the question."
+  },
+  "chat:compare.deletedPaper": {
+    "description": "Stands in for the title of a deleted paper in the AI panel header of a paper-comparison conversation."
   }
 }

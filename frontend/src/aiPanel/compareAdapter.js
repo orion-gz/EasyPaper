@@ -1,0 +1,28 @@
+// The `compare` target: a set of 2–5 papers asked about together. It has no tab;
+// library selection, the graph heatmap, the whiteboard and `#compare?ids=` open it.
+import { streamCompareChatAPI } from '../api.js'
+import { t } from '../i18n.js'
+
+/** docs: [{ id, title }] in any order; the id is the sorted doc ids, as the backend keys it. */
+export function compareTarget(docs) {
+  const sorted = [...docs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  return { kind: 'compare', id: sorted.map(doc => doc.id).join(','), label: sorted.map(doc => doc.title).join(' · ') }
+}
+
+export function createCompareAdapter({ composerTools = null }) {
+  return {
+    kind: 'compare',
+    composerTools,
+    targetOf: () => null,
+    getContext: () => ({}),
+    starterPrompt: () => t('chat:compare.promptMethod'),
+    stream({ target, conversationId, newConversation, messages, onToken, onDone, onError, onEvent }) {
+      return streamCompareChatAPI({
+        doc_ids: target.id.split(','),
+        conversation_id: conversationId || undefined,
+        new_conversation: newConversation || undefined,
+        messages,
+      }, { onToken, onDone, onError, onEvent })
+    },
+  }
+}

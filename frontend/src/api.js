@@ -850,15 +850,6 @@ export function streamGraphChatAPI(body, handlers) {
 }
 
 /**
- * 문서 ID 조합에 대한 비교 채팅 히스토리를 반환합니다.
- */
-export async function getCompareChatHistoryAPI(docIds) {
-  const res = await fetch(`${API_BASE}/chat/compare/history?doc_ids=${encodeURIComponent(docIds.join(','))}`, { cache: 'no-store' })
-  if (!res.ok) throw await apiError(res)
-  return res.json()
-}
-
-/**
  * AI 어시스턴트(단일 논문) 채팅 세션 목록을 반환합니다.
  */
 export async function getChatSessionsAPI(documentMode = null) {
