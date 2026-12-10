@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { buildCodeChatRequestPayload, createPaper2CodeAdapter, formatQuoteChipLabel } from '../src/aiPanel/paper2codeAdapter.js'
+import { createDocumentAdapter } from '../src/aiPanel/documentAdapter.js'
+import { createGraphAdapter } from '../src/aiPanel/graphAdapter.js'
 
 test('buildCodeChatRequestPayload includes live target, quoted lines, and model/effort', () => {
   const payload = buildCodeChatRequestPayload({
@@ -91,4 +93,25 @@ test('paper2code target follows the selected paper', () => {
   page = { docId: 'doc-A', title: 'Paper A', targetType: 'concept', conceptId: null }
   assert.deepEqual(adapter.targetOf(tab), { kind: 'paper2code', id: 'doc-A', label: 'Paper A' })
   assert.equal(adapter.targetOf({ kind: 'page', target: 'graph' }), null)
+})
+
+test('a paper2code text quote goes out inside the question', () => {
+  const adapter = createPaper2CodeAdapter({ page: () => null })
+  const target = { kind: 'paper2code', id: 'doc-A', label: 'Paper A' }
+  const context = adapter.getContext(target)
+  const content = adapter.applyQuote(target, { text: 'the answer said 42' }, 'why 42?', context)
+  assert.ok(content.includes('the answer said 42') && content.includes('why 42?'))
+  assert.equal(context.quote, undefined)
+})
+
+test('off-screen document and graph targets send whole-target context', () => {
+  const live = { docId: 'doc-A', currentPage: 5, totalPages: 9, selectedText: 'x' }
+  const doc = createDocumentAdapter({ tabs: { documentRuntime: () => ({ getAiContext: () => live }) } })
+  const target = { kind: 'document', id: 'doc-A' }
+  assert.equal(doc.getContext(target).currentPage, 5)
+  assert.deepEqual(doc.getContext(target, { onScreen: false }), { docId: 'doc-A', totalPages: 9 })
+  assert.equal(doc.scopeLabel(target, { onScreen: false }), '')
+  const graph = createGraphAdapter({ graph: () => ({ isMounted: () => true, getAiContext: () => ({ nodeLabel: 'Paper One', primaryDocId: 'p1' }) }) })
+  assert.equal(graph.getContext({ kind: 'graph', id: 'graph' }).primaryDocId, 'p1')
+  assert.deepEqual(graph.getContext({ kind: 'graph', id: 'graph' }, { onScreen: false }), {})
 })

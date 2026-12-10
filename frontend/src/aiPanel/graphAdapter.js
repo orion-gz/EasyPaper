@@ -6,7 +6,8 @@ import { t } from '../i18n.js'
 export const GRAPH_TARGET_ID = 'graph'
 
 export function createGraphAdapter({ graph, composerTools = null }) {
-  const contextOf = () => (graph()?.isMounted?.() ? graph().getAiContext() || {} : {})
+  // Off screen the graph is the overview: a hidden graph's selection is not what the user is looking at.
+  const contextOf = ({ onScreen = true } = {}) => (onScreen && graph()?.isMounted?.() ? graph().getAiContext() || {} : {})
 
   return {
     kind: 'graph',
@@ -16,14 +17,14 @@ export function createGraphAdapter({ graph, composerTools = null }) {
         ? { kind: 'graph', id: GRAPH_TARGET_ID, label: t('chat:panel.targets.graph') }
         : null
     },
-    getContext: contextOf,
-    scopeLabel() {
-      const context = contextOf()
+    getContext: (target, options) => contextOf(options),
+    scopeLabel(target, options) {
+      const context = contextOf(options)
       return context.nodeLabel
         ? t('chat:graph.scopeNode', { label: context.nodeLabel, count: context.paperCount || 0 })
         : t('chat:graph.scopeOverview')
     },
-    starterPrompt: () => (contextOf().nodeLabel ? t('chat:graph.starterNode') : t('chat:graph.starterOverview')),
+    starterPrompt: (target, options) => (contextOf(options).nodeLabel ? t('chat:graph.starterNode') : t('chat:graph.starterOverview')),
     stream({ conversationId, newConversation, messages, context, onToken, onDone, onError, onEvent }) {
       return streamGraphChatAPI({
         kind: 'graph',

@@ -29,12 +29,14 @@ async function mockConversations(page, conversations = []) {
 }
 
 /** Answers every stream request; the first request without a conversation id creates one. */
-function answerStreams(state, kind, target, text) {
+function answerStreams(state, kind, target, text, { persist = false } = {}) {
   const bodies = []
   let created = 0
   const handler = route => {
     const body = route.request().postDataJSON()
     bodies.push(body)
+    const kept = persist && state.conversations.find(c => c.id === body.conversation_id)
+    if (kept) kept.messages = [...(kept.messages || []), { role: 'user', content: body.messages.at(-1).content }, { role: 'assistant', content: text }]
     const frames = [['answer', { delta: text }], ['done', { answer_message_id: bodies.length }]]
     if (!body.conversation_id) {
       created += 1
@@ -383,4 +385,98 @@ test('the side panel takes its composer tools back from the AI Chats page', asyn
   await expect(page.locator('#ai-panel-inline #ai-panel-provider')).toBeVisible()
   await openSide()
   await expect(page.locator('#ai-panel #ai-panel-provider')).toBeVisible()
+})
+
+// ── Review fixes ──
+test('AI Chats lists only the conversations of the current workspace mode', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockBaseRoutes(page, { documents: COMPARE_DOCS })
+  await mockConversations(page, [
+    { ...ALL_KINDS[0], document_mode: 'research' },
+    { id: 'gen-c', kind: 'document', target: 'manual-1', target_label: 'Setup Manual', title: 'Manual question', legacy: 0, created_at: at, last_message_at: at, document_mode: 'general' },
+  ])
+  await gotoApp(page)
+  await page.locator('.sidebar-nav-item[data-page="chats"]').click()
+  await expect(page.locator('#page-chats .aic-row')).toHaveCount(1)
+  await expect(page.locator('#page-chats .aic-row')).toContainText('Document question')
+})
+
+test('a question sent on open lands in the target\'s latest conversation', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockBaseRoutes(page, { documents: COMPARE_DOCS })
+  const state = await mockConversations(page, [{ ...ALL_KINDS[0], messages: [{ id: 1, role: 'user', content: 'Document question' }, { id: 2, role: 'assistant', content: 'Document answer' }] }])
+  const streams = answerStreams(state, 'document', 'doc-A', 'Quick answer')
+  await page.route('**/api/chat/stream', streams.handler)
+  await gotoApp(page)
+  await page.evaluate(() => window.__easypaperAiPanel.open({ target: { kind: 'document', id: 'doc-A', label: 'Document A' }, question: 'Quick', send: true }))
+  await expect(panel(page).locator('.chat-message.assistant').last()).toContainText('Quick answer')
+  expect(streams.bodies[0]).toMatchObject({ conversation_id: 'doc-c' })
+  expect(streams.bodies[0].messages.map(m => m.content)).toEqual(['Document question', 'Document answer', 'Quick'])
+})
+
+test('turns added on the AI Chats page show up in the side panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const saved = { ...ALL_KINDS[2], messages: [...ALL_KINDS[2].messages] }
+  await mockBaseRoutes(page, {
+    documents: [{ id: 'p1', filename: 'one.pdf', total_pages: 4, metadata: { title: 'Paper One' }, translated_pages: [] }],
+  })
+  await page.route('**/api/library/graph**', route => route.fulfill({ json: GRAPH }))
+  await page.route('**/api/library/recommendations/cached', route => route.fulfill({ json: { recommendations: [] } }))
+  const state = await mockConversations(page, [saved])
+  const streams = answerStreams(state, 'graph', 'graph', 'Answer from AI Chats', { persist: true })
+  await page.route('**/api/chat/graph/stream', streams.handler)
+  await gotoApp(page)
+  await page.locator('[data-page="graph"]').click()
+  await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('.chat-message')).toHaveCount(2)
+  await page.locator('.sidebar-nav-item[data-page="chats"]').click()
+  await page.locator('#page-chats .aic-row [data-action="chat"]').click()
+  const inline = page.locator('#ai-panel-inline')
+  await inline.locator('#ai-panel-inline-input').fill('follow up')
+  await inline.locator('#ai-panel-inline-input').press('Enter')
+  await expect(inline.locator('.chat-message.assistant').last()).toContainText('Answer from AI Chats')
+  await page.locator('[data-page="graph"]').click()
+  if (await panel(page).isHidden()) await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('.chat-message')).toHaveCount(4)
+  await expect(panel(page).locator('.chat-message.assistant').last()).toContainText('Answer from AI Chats')
+})
+
+test('logging out after the AI Chats page fetches no conversations', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockBaseRoutes(page, { documents: COMPARE_DOCS })
+  const state = await mockConversations(page, [{ ...ALL_KINDS[2] }])
+  await gotoApp(page)
+  await page.locator('.sidebar-nav-item[data-page="chats"]').click()
+  await page.locator('#page-chats .aic-row [data-action="chat"]').click()
+  await expect(page.locator('#ai-panel-inline .chat-message')).toHaveCount(2)
+  const before = state.listed.length
+  await page.locator('#sidebar-logout-btn').click()
+  await page.locator('.custom-confirm-modal .confirm-btn').click()
+  await expect(page.locator('#login-screen')).toHaveClass(/active/)
+  await page.waitForTimeout(300)
+  expect(state.listed.length).toBe(before)
+})
+
+test('a whiteboard chatted about from AI Chats sends the whole board, not its selection', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockBaseRoutes(page, { documents: [] })
+  const board = { id: 'wb_1', title: 'Board One', version: 1, viewport: { x: 0, y: 0, zoom: 1 },
+    state: emptyState({ n1: sticky('n1', 'Selected idea'), n3: { ...sticky('n3', 'Other idea'), x: 400 } }) }
+  await page.addInitScript(() => localStorage.setItem('easypaper_last_whiteboard_id', 'wb_1'))
+  await page.route('**/api/whiteboards', route => route.fulfill({ json: { whiteboards: [{ id: 'wb_1', title: 'Board One', version: 1, paper_count: 0, item_count: 2 }] } }))
+  await page.route(/\/api\/whiteboards\/wb_1$/, route => route.fulfill({ json: board }))
+  const state = await mockConversations(page, [{ ...ALL_KINDS[3] }])
+  const streams = answerStreams(state, 'whiteboard', 'wb_1', 'Board answer')
+  await page.route('**/api/chat/graph/stream', streams.handler)
+  await gotoApp(page)
+  await page.locator('[data-page="whiteboard"]').click()
+  await page.locator('#page-whiteboard .wb-item[data-item-id="n1"]').click()
+  await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('.ai-panel-scope')).toContainText('1')
+  await page.locator('.sidebar-nav-item[data-page="chats"]').click()
+  await page.locator('#page-chats .aic-row [data-action="chat"]').click()
+  await page.locator('#ai-panel-inline-input').fill('What is on it?')
+  await page.locator('#ai-panel-inline-input').press('Enter')
+  await expect(page.locator('#ai-panel-inline .chat-message.assistant')).toContainText('Board answer')
+  expect(streams.bodies[0].graph_context).toContain('Other idea')
 })

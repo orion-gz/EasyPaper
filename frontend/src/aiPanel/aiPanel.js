@@ -281,6 +281,10 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     return records.get(key)
   }
   const isShown = record => Boolean(state.current().target) && recordOf(state.current()) === record
+  // A target is on screen only in the side panel, when its tab is the focused one; otherwise
+  // adapters give whole-target context instead of a hidden tab's page, selection or node.
+  const contextOptions = target => ({ onScreen: !inline && keyOf(target) === focusedKey })
+  const contextOf = target => adapterFor(target).getContext(target, contextOptions(target))
   const rerender = record => { if (isShown(record)) renderThread() }
   const readSuggested = id => { try { return JSON.parse(localStorage.getItem(SUGGESTED_KEY + id) || 'null') } catch { return null } }
   function writeSuggested(id, questions) {
@@ -309,6 +313,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   // A target with no remembered conversation opens its most recent one (once per view);
   // [+] marks its fresh view as checked so a deliberate new conversation stays empty.
   const checked = new WeakSet()
+  const entering = new WeakMap()
   async function enterRecent(view) {
     checked.add(view)
     const rows = await listConversationsAPI({ kind: view.target.kind, target: view.target.id }).catch(() => [])
@@ -323,7 +328,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     renderHeader()
     if (!state.get().target && !root.hidden) setListOpen(true)
     const view = state.current()
-    if (view.target && !view.conversationId && !root.hidden && !checked.has(view)) void enterRecent(view)
+    if (view.target && !view.conversationId && !root.hidden && !checked.has(view)) entering.set(view, enterRecent(view))
     if (view.target) {
       const record = recordOf(view)
       if (!record.loaded && !record.loading) record.loading = loadRecord(view.conversationId, record)
@@ -464,7 +469,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
 
   function starterElement(target) {
     const { quote } = state.get()
-    const prompt = quote ? (quote.image ? t('chat:readerPrompt.image') : t('chat:readerPrompt.quote')) : adapterFor(target).starterPrompt?.(target)
+    const prompt = quote ? (quote.image ? t('chat:readerPrompt.image') : t('chat:readerPrompt.quote')) : adapterFor(target).starterPrompt?.(target, contextOptions(target))
     if (!prompt) return null
     const wrap = element('div', 'chat-empty-starter')
     wrap.dataset.chatStarter = ''
@@ -494,7 +499,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       chip.append(remove)
       nodes.push(chip)
     } else if (target) {
-      const scope = adapterFor(target)?.scopeLabel?.(target)
+      const scope = adapterFor(target)?.scopeLabel?.(target, contextOptions(target))
       if (scope) nodes.push(element('span', 'ai-panel-chip ai-panel-scope', scope))
     }
     $(`#${idp}-chips`).replaceChildren(...nodes)
@@ -552,6 +557,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const pending = { text: '', queued: false, evidence: [], verification: null, totalPages: adapter.totalPages?.(target) || 0, token, stop: null }
     record.pending = pending
     renderThread()
+    let conversationId = token.conversationId
     const finish = () => { state.endStream(token); if (record.pending === pending) record.pending = null }
     pending.stop = adapter.stream({
       target,
@@ -572,6 +578,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         record.suggested = questions.length ? questions : null
         if (token.conversationId) writeSuggested(token.conversationId, record.suggested)
         rerender(record)
+        // The other panel (side vs. AI Chats page) may cache this thread: tell it to reload.
+        if (conversationId) document.dispatchEvent(new CustomEvent('easypaper:conversation-updated', { detail: { id: conversationId, from: api } }))
       },
       onError(error) {
         finish()
@@ -593,6 +601,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       onEvent(name, payload) {
         if (name === 'conversation' && payload?.id) {
           state.created(payload, token)
+          conversationId = payload.id
           if (records.get(token) === record) { records.delete(token); records.set(payload.id, record) }
           record.title = payload.title || ''
           if (isShown(record)) renderHeader()
@@ -608,9 +617,15 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   async function send({ verifyEvidence = false } = {}) {
-    const view = state.current()
+    let view = state.current()
     const text = input.value.trim()
     if (!view.target || !text) return
+    // A question sent right on open waits for the target's latest conversation to be entered.
+    if (entering.has(view)) {
+      await entering.get(view)
+      if (keyOf(state.current().target) !== keyOf(view.target)) return
+      view = state.current()
+    }
     const record = recordOf(view)
     if (record.pending || record.readonly) return
     if (record.loading) await record.loading
@@ -618,7 +633,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const target = view.target
     const adapter = adapterFor(target)
     const { quote } = state.get()
-    const context = { ...adapter.getContext(target), verifyEvidence: verifyEvidence || VERIFY_PATTERN.test(text) }
+    const context = { ...contextOf(target), verifyEvidence: verifyEvidence || VERIFY_PATTERN.test(text) }
     let content = text
     let image = null
     if (quote && adapter.applyQuote) content = adapter.applyQuote(target, quote, text, context)
@@ -649,13 +664,13 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const userIndex = record.messages.slice(0, index).findLastIndex(message => message.role === 'user')
     if (userIndex < 0) return
     record.messages.length = userIndex + 1
-    stream(view, record, { context: { ...adapterFor(view.target).getContext(view.target) } })
+    stream(view, record, { context: { ...contextOf(view.target) } })
   }
 
   function retryLast(record) {
     const view = state.current()
     if (record.pending || !isShown(record) || record.messages.at(-1)?.role !== 'user') return
-    stream(view, record, { context: { ...adapterFor(view.target).getContext(view.target) } })
+    stream(view, record, { context: { ...contextOf(view.target) } })
   }
 
   function stop() {
@@ -818,7 +833,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       focusedKey = null
       input.value = ''
       autosize()
-      setOpen(false)
+      // The inline panel is always open; reopening would fetch the list with the session gone.
+      if (!inline) setOpen(false)
       renderThread()
     },
     focusTab(tab) {
@@ -860,6 +876,12 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     if (event.key === 'Escape' && !listEl.hidden && state.get().target) { event.stopPropagation(); setListOpen(false) }
   })
   document.addEventListener('easypaper:locale-changed', applyLabels)
+  document.addEventListener('easypaper:conversation-updated', ({ detail }) => {
+    const record = detail.from !== api && records.get(detail.id)
+    if (!record || record.pending) return
+    record.loaded = false
+    if (isShown(record) && !root.hidden) void showCurrent()
+  })
   applyLabels()
   void loadFeatureNamespaces('chat').then(applyLabels)
   if (inline) {

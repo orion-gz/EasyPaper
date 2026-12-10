@@ -3,6 +3,7 @@
 // inside the question text.
 import { streamEvents } from '../api.js'
 import { t } from '../i18n.js'
+import { buildQuotedTextPayload } from './chatFormat.js'
 
 function parsePositiveInt(value) {
   if (value === null || value === undefined || value === '') return null
@@ -84,6 +85,8 @@ export function createPaper2CodeAdapter({ page, composerTools = null, modelSelec
     scopeLabel: target => live(target)?.scope || '',
     starterPrompt: () => t('paper2code:chat.starterVariables'),
     applyQuote(target, quote, text, context) {
+      // Only an editor quote has code; a text quote (an answer passage) rides in the question.
+      if (quote.code == null) return buildQuotedTextPayload({ quote: quote.text, question: text })
       context.quote = quote
       return text
     },

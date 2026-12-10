@@ -23,14 +23,15 @@ export function createWhiteboardAdapter({ board, loadBoard, composerTools = null
       const detail = await loadBoard(target.id)
       saved.set(target.id, normalizeBoardState(detail.state))
     },
-    getContext(target) {
-      const context = live(target)
-      const state = context?.state || saved.get(target.id)
+    getContext(target, { onScreen = true } = {}) {
+      const board = live(target)
+      const context = onScreen ? board : null
+      const state = board?.state || saved.get(target.id)
       if (!state) return {}
       return { ...serializeBoardForAi(state, context?.itemIds || null), scope: context?.scope || 'board', count: context?.count || 0 }
     },
-    scopeLabel(target) {
-      const context = live(target)
+    scopeLabel(target, { onScreen = true } = {}) {
+      const context = onScreen ? live(target) : null
       if (context?.scope === 'selection') return t('chat:whiteboard.scopeSelection', { count: context.count })
       return context?.scope === 'visible' ? t('chat:whiteboard.scopeVisible') : t('chat:whiteboard.scopeBoard')
     },

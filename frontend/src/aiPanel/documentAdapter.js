@@ -7,7 +7,11 @@ import { t } from '../i18n.js'
 export function createDocumentAdapter({ tabs, composerTools = null, loadDocument, saveQuoteImage, quoteImageSource, navigate }) {
   const runtimeOf = target => tabs.documentRuntime?.(target.id) || null
   const pageCounts = new Map()
-  const contextOf = target => runtimeOf(target)?.getAiContext?.() || { docId: target.id, totalPages: pageCounts.get(target.id) }
+  // Off screen (another tab focused, or the AI Chats page) the conversation gets the whole document.
+  const contextOf = (target, { onScreen = true } = {}) => {
+    const live = runtimeOf(target)?.getAiContext?.()
+    return live && onScreen ? live : { docId: target.id, totalPages: live?.totalPages ?? pageCounts.get(target.id) }
+  }
 
   return {
     kind: 'document',
@@ -42,8 +46,8 @@ export function createDocumentAdapter({ tabs, composerTools = null, loadDocument
     },
     onMemo: async (target, memoContext, answer) => Boolean(await runtimeOf(target)?.createMemoFromAnswer?.(memoContext, answer)),
     starterPrompt: target => contextOf(target).contentKind === 'html_article' ? t('chat:readerPrompt.section') : t('chat:readerPrompt.page'),
-    scopeLabel(target) {
-      const context = contextOf(target)
+    scopeLabel(target, options) {
+      const context = contextOf(target, options)
       if (!context.currentPage) return ''
       const location = { page: context.currentPage }
       return context.contentKind === 'html_article' ? t('chat:readerScope.section', location) : t('chat:readerScope.page', location)
