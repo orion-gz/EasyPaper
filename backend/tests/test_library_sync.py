@@ -283,3 +283,17 @@ def test_three_way_merge_brings_desktop_conversation_to_server(dataset, tmp_path
 
 def test_offline_merge_keeps_local_conversations():
     assert 'conversations' in sync.OFFLINE_USER_TABLES
+
+
+def test_message_added_to_a_conversation_deleted_elsewhere_is_a_conflict(dataset, tmp_path, monkeypatch):
+    from services.conversations import create_conversation, delete_conversation
+    monkeypatch.setattr('services.library.reset_cli_session', lambda key: None)
+    conv = create_conversation('alice', 'document', 'paper-a', 'fresh')
+    dataset['db'].db_save_chat_message('paper-a', 'user', 'q', conversation_id=conv['id'])
+    base = snapshot('alice', tmp_path / 'base.zip')
+    dataset['db'].db_save_chat_message('paper-a', 'assistant', 'added on the other device', conversation_id=conv['id'])
+    remote = snapshot('alice', tmp_path / 'remote.zip')
+    delete_conversation(conv['id'], 'alice')
+    local = snapshot('alice', tmp_path / 'local.zip')
+    with pytest.raises(sync.SyncConflict):
+        sync.merge_snapshots(base, local, remote)

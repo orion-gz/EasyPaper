@@ -26,6 +26,7 @@ USER_TABLES = (
     'reading_sessions', 'reading_page_evidence', 'paper_reading_stats', 'folders',
     'research_whiteboards', 'conversations',
 )
+CONVERSATION_MESSAGE_TABLES = ('chats', 'paper2code_chats')
 DOC_TABLES = (
     'translations', 'chats', 'page_insights', 'document_tasks', 'parsing_diagnostics',
     'reparse_previews', 'chat_evidence', 'paper_concepts', 'annotations', 'memos',
@@ -75,6 +76,10 @@ def _snapshot(conn, username):
     tables['conversations'] = [r for r in tables['conversations'] if not r['legacy']]
     for table in DOC_TABLES:
         tables[table] = _in_rows(conn, table, 'doc_id', sessions if table == 'chats' else docs)
+    # A late answer can land after its conversation was deleted; leave such orphans behind.
+    conversations = {r['id'] for r in tables['conversations']}
+    for table in CONVERSATION_MESSAGE_TABLES:
+        tables[table] = [r for r in tables[table] if r.get('conversation_id') in (None, *conversations)]
     chats = {r['id'] for r in tables['chats']}
     tables['question_papers'] = [r for r in tables['question_papers'] if r['chat_id'] in chats]
     tables['chat_evidence'] = [r for r in tables['chat_evidence'] if r['answer_message_id'] in chats]

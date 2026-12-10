@@ -311,3 +311,13 @@ def test_import_accepts_archive_without_conversations_table(dataset):
     def drop(manifest, entries):
         manifest['tables'].pop('conversations', None)
     transfer.import_archive('carol', rewrite(backup(dataset), drop))
+
+
+def test_export_drops_messages_of_a_deleted_conversation(dataset, monkeypatch):
+    from services.conversations import delete_conversation
+    monkeypatch.setattr('services.library.reset_cli_session', lambda key: None)
+    conv = _fresh_conversation(dataset)
+    delete_conversation(conv['id'], 'alice')
+    # An answer that finished streaming after the delete lands without its conversation.
+    dataset['db'].db_save_chat_message('paper-a', 'assistant', 'late', conversation_id=conv['id'])
+    transfer.import_archive('carol', backup(dataset))

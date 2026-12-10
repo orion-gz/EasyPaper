@@ -1305,6 +1305,7 @@ async function checkAIStatus() {
 function showLogin() {
   pauseReadingHeartbeat()
   tabWorkspace?.hide()
+  aiPanel?.reset()
   state.username = null
   notifyWorkspace('auth-expired')
   stopLibraryPolling()

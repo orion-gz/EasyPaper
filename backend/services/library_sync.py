@@ -339,6 +339,11 @@ def merge_snapshots(base, local, remote):
         for row in result['tables'][table]:
             if row['doc_id'] not in (docs | comparisons if table == 'chats' else docs):
                 conflicts.append({'table': table, 'key': row['doc_id']})
+    conversations = {r['id'] for r in result['tables']['conversations']}
+    for table in transfer.CONVERSATION_MESSAGE_TABLES:
+        for row in result['tables'][table]:
+            if row.get('conversation_id') and row['conversation_id'] not in conversations:
+                conflicts.append({'table': table, 'key': row['conversation_id']})
     for table in ('folders', 'document_folders'):
         for row in result['tables'][table]:
             parent = row.get('parent_id' if table == 'folders' else 'folder_id')

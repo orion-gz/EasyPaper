@@ -9,7 +9,7 @@ import { mountChatQuestionNav } from '../chatQuestionNav.js'
 import { chatMessageText } from '../chatCodeBlocks.js'
 import { createPanelState } from './panelState.js'
 import {
-  attachEvidenceToBubble, buildQuotedImagePayload, buildQuotedTextPayload, extractSelectionText, formatChatHtml,
+  attachEvidenceToBubble, buildQuotedImagePayload, buildQuotedTextPayload, escapeHtml, extractSelectionText, formatChatHtml,
   formatUserChatHtml, parseQuotedTextChatPayload, renderVerificationBadge,
 } from './chatFormat.js'
 import '../styles/ai-panel.css'
@@ -223,7 +223,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   async function removeConversation(row) {
-    if (!await confirm(t('chat:panel.deleteConfirm', { title: row.title || t('chat:panel.untitled') }))) return
+    if (!await confirm(t('chat:panel.deleteConfirm', { title: escapeHtml(row.title || t('chat:panel.untitled')) }))) return
     try {
       await deleteConversationAPI(row.id)
     } catch (error) {
@@ -756,6 +756,17 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     draft: () => input.value,
     close() { setOpen(false) },
     toggle() { setOpen(root.hidden) },
+    /** Logout: stop answers and drop every cached thread so the next account sees nothing. */
+    reset() {
+      for (const record of records.values()) record.pending?.stop?.()
+      records.clear()
+      state.focus(null)
+      focusedKey = null
+      input.value = ''
+      autosize()
+      setOpen(false)
+      renderThread()
+    },
     focusTab(tab) {
       const target = targetOfTab(tab)
       const shown = state.get().target

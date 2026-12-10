@@ -221,8 +221,8 @@ async def _semantic_verify_answer(answer: str, evidence: list[dict], session_id:
 @router.post("/chat/stream")
 async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current_user)):
     session_id = data.session_id
-    session = await asyncio.to_thread(require_session_owner, session_id, current_user)
     conversation = None
+    # Resolve the conversation first: a send into one whose paper was deleted must say so.
     if data.conversation_id:
         conversation = await asyncio.to_thread(get_conversation, data.conversation_id, current_user)
         if not conversation:
@@ -231,6 +231,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
         if conversation["kind"] != "document" or conversation["target"] != session_id:
             raise HTTPException(status_code=400, detail={
                 "code": "conversation_target_mismatch", "fallback": "Conversation belongs to another target."})
+    session = await asyncio.to_thread(require_session_owner, session_id, current_user)
     from services.processing_policy import ensure_processing_allowed, provider_is_local
     ensure_processing_allowed(session, "chat")
 

@@ -2525,7 +2525,9 @@ def _build_catchup_prefix(session_id: str) -> str:
         return ""
     try:
         from services.db import db_get_chat_history
-        history = db_get_chat_history(session_id)
+        # A conversation session key is "{doc}/conv/{id}"; its turns live under that conversation.
+        doc_id, _, conversation_id = session_id.partition("/conv/")
+        history = db_get_chat_history(doc_id, conversation_id=conversation_id or None)
     except Exception:
         return ""
     # 채팅 라우터는 스트리밍 전에 현재 질문을 먼저 저장하므로, 마지막 user

@@ -126,6 +126,35 @@ test('list shows this target by default and deletes a conversation', async ({ pa
   expect(state.deleted).toEqual(['conv-a'])
 })
 
+test('a conversation title with HTML stays inert in the delete confirm', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const evil = { ...convA, title: '<img src=x onerror="window.__xss=1"> title' }
+  await setupPanel(page, { conversations: [evil] })
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await page.locator('#ai-panel-list-toggle').click()
+  await page.locator('#ai-panel-list .ai-panel-list-delete').first().click()
+  const modal = page.locator('.custom-confirm-modal')
+  await expect(modal).toContainText('<img src=x')
+  await expect(modal.locator('img')).toHaveCount(0)
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined()
+})
+
+test('logging out closes the panel and forgets the account\'s conversation', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('easypaper_ai_panel_last', JSON.stringify({ 'document:doc-A': 'conv-a' })))
+  const secret = { ...convA, messages: [{ id: 1, role: 'user', content: 'private question of user A' }] }
+  await setupPanel(page, { conversations: [secret] })
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('#ai-panel-messages')).toContainText('private question of user A')
+  await page.locator('#sidebar-logout-btn').click()
+  await page.locator('.custom-confirm-modal .confirm-btn').click()
+  await expect(page.locator('#login-screen')).toHaveClass(/active/)
+  await expect(panel(page)).toBeHidden()
+  await expect(page.locator('#ai-panel-messages')).not.toContainText('private question of user A')
+})
+
 test('page tabs show all conversations and the no-target hint', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await setupPanel(page, { conversations: [convA, convB] })

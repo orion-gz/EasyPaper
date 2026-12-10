@@ -246,3 +246,25 @@ def test_question_search_result_carries_conversation(isolated_dirs):
     assert hits["second attention?"]["question"] == 1 and hits["first attention?"]["message_id"] == first
     assert hits["legacy attention?"]["conversation_id"] == legacy_conversation_id("d1")
     assert hits["legacy attention?"]["question"] == 0
+
+
+def test_catchup_recap_reads_the_conversation_history(isolated_dirs):
+    from services import conversations, llm_client
+    _doc(isolated_dirs)
+    db = isolated_dirs["db"]
+    db.db_save_chat_message("d1", "user", "legacy question")
+    conv = conversations.create_conversation("testuser", "document", "d1", "first")
+    db.db_save_chat_message("d1", "user", "conversation question", conversation_id=conv["id"])
+    db.db_save_chat_message("d1", "assistant", "conversation answer", conversation_id=conv["id"])
+    recap = llm_client._build_catchup_prefix(f"d1/conv/{conv['id']}")
+    assert "conversation answer" in recap and "legacy question" not in recap
+
+
+def test_stream_into_conversation_of_permanently_deleted_document(test_client, grounded_doc, isolated_dirs, monkeypatch):
+    _fake_stream(monkeypatch)
+    from services.conversations import create_conversation
+    conv_id = create_conversation("testuser", "document", "grounded-doc", "x")["id"]
+    isolated_dirs["db"].db_delete_document("grounded-doc")
+    grounded_doc.pop("grounded-doc", None)
+    r = _ask(test_client, conversation_id=conv_id)
+    assert r.status_code == 404 and r.json()["detail"]["code"] == "conversation_not_found"
