@@ -238,6 +238,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   function setListOpen(open) {
+    // The AI Chats page lists the conversations beside its inline panel.
+    if (inline) open = false
     listEl.hidden = !open
     listToggle.setAttribute('aria-expanded', String(open))
     root.classList.toggle('list-open', open)
@@ -768,6 +770,16 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     }
   }
 
+  // Suspended: closed with its topbar button hidden; lifting it reopens a panel it closed.
+  let suspended = false
+  let reopen = false
+  function suspend(on) {
+    if (on === suspended) return
+    suspended = on
+    toggleButton.hidden = on
+    if (on) { reopen = !root.hidden; setOpen(false) } else if (reopen) setOpen(true)
+  }
+
   const targetOfTab = tab => {
     if (!tab) return null
     for (const adapter of Object.values(adapters)) {
@@ -824,7 +836,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       renderChips()
     },
     close() { setOpen(false) },
-    toggle() { setOpen(root.hidden) },
+    toggle() { if (!suspended) setOpen(root.hidden) },
     /** Logout: stop answers and drop every cached thread so the next account sees nothing. */
     reset() {
       for (const record of records.values()) record.pending?.stop?.()
@@ -835,18 +847,25 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       autosize()
       // The inline panel is always open; reopening would fetch the list with the session gone.
       if (!inline) setOpen(false)
+      reopen = false
       renderThread()
     },
     focusTab(tab) {
+      // The AI Chats page chats in its own inline panel; the side panel steps aside there.
+      const onChats = tab?.kind === 'page' && tab.target === 'chats'
+      if (onChats) suspend(true)
       const target = targetOfTab(tab)
       const shown = state.get().target
       // A tab focus that lands on what open() already shows keeps its quote and conversation.
-      if (keyOf(target) !== focusedKey && keyOf(target) !== keyOf(shown)) return focusTarget(target)
-      focusedKey = keyOf(target)
-      if (target && keyOf(shown) === focusedKey && shown.label !== target.label) {
-        shown.label = target.label
-        renderHeader()
+      if (keyOf(target) !== focusedKey && keyOf(target) !== keyOf(shown)) focusTarget(target)
+      else {
+        focusedKey = keyOf(target)
+        if (target && keyOf(shown) === focusedKey && shown.label !== target.label) {
+          shown.label = target.label
+          renderHeader()
+        }
       }
+      if (!onChats) suspend(false)
     },
     handleShortcut(event) {
       if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return false
@@ -885,6 +904,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   applyLabels()
   void loadFeatureNamespaces('chat').then(applyLabels)
   if (inline) {
+    listToggle.remove()
     focusTarget(null)
     return api
   }
