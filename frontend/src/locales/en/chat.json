@@ -47,7 +47,7 @@
   "panel.listEmpty": "No conversations yet.",
   "panel.delete": "Delete",
   "panel.deleteTitle": "Delete conversation",
-  "panel.deleteConfirm": "Delete \"{{title}}\"? Its messages cannot be recovered.",
+  "panel.deleteConfirm": "Delete \"{{title}}\"? Only this conversation and its messages are deleted, not the paper, and they cannot be recovered.",
   "panel.cancel": "Cancel",
   "panel.waiting": "Waiting for another answer to finish…",
   "panel.stopped": "Answer generation stopped.",

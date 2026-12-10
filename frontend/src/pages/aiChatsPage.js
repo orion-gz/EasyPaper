@@ -105,6 +105,7 @@ export async function renderAiChatsPage(documentMode = 'research', { adapters, t
           <span class="aic-row-meta">${escapeHtml([targetLabel(row), formatRelativeTime(row.last_message_at || row.created_at)].filter(Boolean).join(' · '))}</span>
         </div>
         <button type="button" class="aic-action-btn aic-action-primary" data-action="chat">${icon('messageCircle', 14)} 대화</button>
+        <button type="button" class="aic-action-btn aic-action-icon" data-action="delete" aria-label="${escapeHtml(t('chat:panel.deleteTitle'))}" title="${escapeHtml(t('chat:panel.deleteTitle'))}">${icon('trash2', 14)}</button>
       </li>
     `).join('')}</ul>` : `<div class="aic-state"><p>${escapeHtml(t('chat:panel.listEmpty'))}</p></div>`
   }
@@ -121,10 +122,14 @@ export async function renderAiChatsPage(documentMode = 'research', { adapters, t
     renderFilters()
     renderRows()
   }
-  bodyEl.onclick = event => {
+  bodyEl.onclick = async event => {
     const item = event.target.closest('[data-conversation]')
     const row = item && rows.find(candidate => candidate.id === item.dataset.conversation)
-    if (row) openRow(row)
+    if (!row) return
+    if (!event.target.closest('[data-action="delete"]')) return openRow(row)
+    if (!await inlinePanel.deleteConversation(row)) return
+    rows = rows.filter(candidate => candidate.id !== row.id)
+    renderRows()
   }
 
   renderFilters()
