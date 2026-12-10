@@ -134,3 +134,16 @@ test('page adapter: live state only for the mode on screen', () => {
   assert.deepEqual(adapter.getContext({ kind: 'library', id: 'general' }), {})
   assert.deepEqual(adapter.getContext({ kind: 'library', id: 'research' }, { onScreen: false }), {})
 })
+
+test('page adapter keeps selected/visible ids within the server caps', async () => {
+  let body
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (_url, init) => { body = JSON.parse(init.body); return { ok: false, status: 500, json: async () => ({}), text: async () => '' } }
+  try {
+    const adapter = createPageAdapter({ kind: 'library', mode: () => 'research', label: k => k, context: () => null, composerTools: {} })
+    const ids = n => Array.from({ length: n }, (_, i) => `d${i}`)
+    await adapter.stream({ target: { id: 'research' }, messages: [], context: { selectedDocIds: ids(600), visibleDocIds: ids(6000) }, onError() {} })
+    assert.equal(body.selected_doc_ids.length, 500)
+    assert.equal(body.visible_doc_ids.length, 5000)
+  } finally { globalThis.fetch = realFetch }
+})

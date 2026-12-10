@@ -38,8 +38,8 @@ export function createPageAdapter({ kind, mode, label, context, composerTools = 
         conversation_id: conversationId || undefined,
         new_conversation: newConversation || undefined,
         messages,
-        selected_doc_ids: live.selectedDocIds || [],
-        visible_doc_ids: live.visibleDocIds || [],
+        selected_doc_ids: (live.selectedDocIds || []).slice(0, 500), // server caps; ids only order the context
+        visible_doc_ids: (live.visibleDocIds || []).slice(0, 5000),
         period_days: live.periodDays ?? null,
       }, { onToken, onDone, onError, onEvent })
     },
