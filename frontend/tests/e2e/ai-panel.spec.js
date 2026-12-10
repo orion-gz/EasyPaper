@@ -171,7 +171,7 @@ async function ask(page, text) {
   await page.locator('#ai-panel-input').press('Enter')
 }
 
-async function mockPageStream(page) {
+async function mockPageStream(page, { answer = 'Page answer', extra = [] } = {}) {
   const bodies = []
   await page.route('**/api/chat/page/stream', route => {
     const body = JSON.parse(route.request().postData())
@@ -179,7 +179,8 @@ async function mockPageStream(page) {
     const question = body.messages[body.messages.length - 1].content
     return route.fulfill({ contentType: 'text/event-stream', body: sse([
       ['conversation', { id: 'page-1', kind: body.kind, target: body.mode, title: question }],
-      ['answer', { delta: 'Page answer' }],
+      ...extra,
+      ['answer', { delta: answer }],
       ['done', {}],
     ]) })
   })
@@ -203,6 +204,24 @@ test('the dashboard is a page target and [+] starts a conversation there', async
   await page.locator('[data-list-scope="all"]').click()
   await page.locator('#ai-panel-list .ai-panel-list-row', { hasText: 'Question about B' }).locator('.ai-panel-list-open').click()
   await expect(page.locator('.ai-panel-target')).toHaveText('Document B')
+})
+
+test('page answers: links open outside the app and local-only exclusions are announced', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  await mockPageStream(page, { answer: 'See [the paper](https://doi.org/10.1/x).', extra: [['excluded', { count: 2 }]] })
+  await page.route('https://doi.org/**', route => route.fulfill({ body: 'ok' }))
+  await page.evaluate(() => { location.hash = '#library' })
+  await page.locator('#ai-panel-toggle').click()
+  await ask(page, 'Which first?')
+  await expect(page.locator('#toast')).toContainText('로컬 전용 항목 2개')
+  const link = assistant(page).locator('a[href^="https://doi.org"]')
+  await expect(link).toBeVisible()
+  const url = page.url()
+  const popup = page.waitForEvent('popup')
+  await link.click()
+  expect((await popup).url()).toContain('doi.org')
+  expect(page.url()).toBe(url)
 })
 
 test('library selection goes out with a library question', async ({ page }) => {

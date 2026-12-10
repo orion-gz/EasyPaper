@@ -90,5 +90,6 @@
   "page.starter.dashboardGeneral": "읽다 만 문서와 다음에 이어 읽을 것을 정리해줘",
   "page.starter.history": "이 기간에 읽은 것과 내 질문 경향을 정리해줘",
   "page.starter.notes": "노트를 주제별로 묶고 복습 질문을 만들어줘",
-  "page.excluded": "로컬 전용 항목 {{count}}개는 외부 AI로 보내지 않았습니다."
+  "page.excluded_one": "로컬 전용 항목 {{count}}개는 외부 AI로 보내지 않았습니다.",
+  "page.excluded_other": "로컬 전용 항목 {{count}}개는 외부 AI로 보내지 않았습니다."
 }
