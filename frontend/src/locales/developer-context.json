@@ -10283,5 +10283,14 @@
   },
   "chat:graph.starterOverview": {
     "description": "Starter question offered in an empty AI panel conversation on the Research Graph page with no node selected."
+  },
+  "chat:whiteboard.scopeSelection": {
+    "description": "AI panel context chip on the Whiteboard page when items are selected; the count is how many selected items go with the question."
+  },
+  "chat:whiteboard.scopeVisible": {
+    "description": "AI panel context chip on the Whiteboard page with nothing selected; the question carries the items visible on screen."
+  },
+  "chat:whiteboard.scopeBoard": {
+    "description": "AI panel context chip for a whiteboard when the whole board goes with the question."
   }
 }

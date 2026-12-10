@@ -70,5 +70,8 @@
   "graph.scopeNode": "{{label}} · 논문 {{count}}편",
   "graph.scopeOverview": "Research Graph 전체",
   "graph.starterNode": "선택한 노드와 연결된 논문들의 관계를 정리해줘",
-  "graph.starterOverview": "내 Research Graph의 주요 흐름을 정리해줘"
+  "graph.starterOverview": "내 Research Graph의 주요 흐름을 정리해줘",
+  "whiteboard.scopeSelection": "선택한 항목 {{count}}개",
+  "whiteboard.scopeVisible": "화면에 보이는 영역",
+  "whiteboard.scopeBoard": "보드 전체"
 }

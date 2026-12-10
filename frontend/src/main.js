@@ -31,6 +31,8 @@ import { createWorkspaceTabs } from './workspaceTabs.js'
 import { installAiPanel } from './aiPanel/aiPanel.js'
 import { createDocumentAdapter } from './aiPanel/documentAdapter.js'
 import { createGraphAdapter } from './aiPanel/graphAdapter.js'
+import { createWhiteboardAdapter } from './aiPanel/whiteboardAdapter.js'
+import { getWhiteboardAPI } from './whiteboard/whiteboardApi.js'
 import { initializeDesktopWindow } from './desktopWindow.js'
 import { initUiStyleSync } from './themes/uiStyleEngine.js'
 import { installProximitySpotlight, bindSlidingIndicator, enableAutoAnimate, withoutAutoAnimate, flipKeyedRebuild } from './interactiveUi.js'
@@ -92,6 +94,7 @@ import { getApiEffortTiers, normalizeApiEffort, formatEffortTierLabel, extractVa
 let tabWorkspace = null
 let aiPanel = null
 let researchGraphController = null
+let whiteboardPageModule = null
 // The host owns shell policy; storage events also cover settings in reader frames.
 function syncMinimalUi() {
   const enabled = isMinimalUi()
@@ -3654,7 +3657,7 @@ async function checkAuthentication() {
         document.querySelector('.workspace-topnav-actions').append(actions)
       }
       const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, composerTools: aiPanelProvider, loadDocument: fetchLibraryDoc, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
-      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: { document: documentAdapter, graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }) }, toast: showToast, confirm: message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') }) })
+      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: { document: documentAdapter, graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: whiteboardAiProvider }) }, toast: showToast, confirm: message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') }) })
       await tabWorkspace.start(state.username, workspaceModeController.getMode())
     } else if (location.hash && location.hash.startsWith('#viewer?id=')) {
       // 뷰어로 바로 진입하는 경로라 라이브러리 화면이 렌더링되지 않으므로,
@@ -4462,6 +4465,12 @@ const graphChatPicker = new ProviderModelPicker(graphAiProvider, {
   compact: true,
   onChange: (provider, model) => changeProviderAndModel('graph', provider, model),
 })
+// The whiteboard kind's composer tools in the AI panel (whiteboard settings group).
+const whiteboardAiProvider = Object.assign(document.createElement('div'), { id: 'ai-panel-whiteboard-provider' })
+const whiteboardChatPicker = new ProviderModelPicker(whiteboardAiProvider, {
+  compact: true,
+  onChange: (provider, model) => changeProviderAndModel('whiteboard', provider, model),
+})
 let whiteboardAiPicker = null
 
 const _PDF_DOC_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>`
@@ -4878,6 +4887,7 @@ async function refreshSystemSettings() {
     chatSidebarPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
     graphChatPicker?.setValue(graphProvider, graphModel)
     whiteboardAiPicker?.setValue(whiteboardProvider, whiteboardModel)
+    whiteboardChatPicker.setValue(whiteboardProvider, whiteboardModel)
     settingChatPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
     settingAnalysisPicker.setValue(sys.analysis_provider || sys.chat_provider || 'antigravity', sys.analysis_model || sys.chat_model)
     settingLibraryPicker.setValue(
@@ -5283,6 +5293,7 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       if (settingGraphSameAsDefault) settingGraphSameAsDefault.checked = false
     } else if (type === 'whiteboard') {
       whiteboardAiPicker?.setValue(newProvider, newModel)
+      whiteboardChatPicker.setValue(newProvider, newModel)
       settingWhiteboardPicker.setValue(newProvider, newModel)
       if (settingWhiteboardSameAsDefault) settingWhiteboardSameAsDefault.checked = false
     } else {
@@ -5828,7 +5839,7 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     if (transProvider && transModel) viewerTransPicker.setValue(transProvider, transModel)
     if (chatProvider && chatModel) chatSidebarPicker.setValue(chatProvider, chatModel)
     if (graphProvider && graphModel) graphChatPicker?.setValue(graphProvider, graphModel)
-    if (whiteboardProvider && whiteboardModel) whiteboardAiPicker?.setValue(whiteboardProvider, whiteboardModel)
+    if (whiteboardProvider && whiteboardModel) { whiteboardAiPicker?.setValue(whiteboardProvider, whiteboardModel); whiteboardChatPicker.setValue(whiteboardProvider, whiteboardModel) }
     if (!silent) showToast('설정이 저장되었습니다.', 'success')
     checkAIStatus()
     return res
@@ -7081,10 +7092,12 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
   } else if (pageId === 'graph') {
     await renderLibraryGraphTab()
   } else if (pageId === 'whiteboard') {
-    const { renderWhiteboardPage } = await import('./pages/whiteboardPage.js')
+    whiteboardPageModule = await import('./pages/whiteboardPage.js')
     if (!isCurrent()) return
-    await renderWhiteboardPage({
+    await whiteboardPageModule.renderWhiteboardPage({
       mode: workspaceModeController.getMode(),
+      onAiTargetChange: () => aiPanel?.focusTab(tabWorkspace?.focusedTab?.()),
+      onAiContextChange: () => aiPanel?.contextChanged(),
       showToast,
       showCustomConfirm,
       openDocumentPage: (docId, pageNum) => {

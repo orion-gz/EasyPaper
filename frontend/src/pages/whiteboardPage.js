@@ -32,6 +32,7 @@ import {
 import {
   addPaperToState,
   alignItemsInState,
+  clampZoom,
   buildBoardOutline,
   computeContentBounds,
   computeFitViewport,
@@ -111,6 +112,11 @@ let activeController = null
 
 export async function flushWhiteboardPage() {
   await activeController?.flushSave?.()
+}
+
+/** The shown board and what the AI panel should send about it, or null. */
+export function getWhiteboardAiContext() {
+  return activeController?.getAiContext?.() || null
 }
 
 export async function renderWhiteboardPage(host = {}) {
@@ -831,8 +837,8 @@ function mountWhiteboardPage(root, initialHost) {
     getSuggestedLinks: () => suggestedLinks.filter(link => !dismissedLinkIds.has(link.id)),
     getDocTitle,
     onMutate: handleMutate,
-    onViewportChanged: () => scheduleSave(false),
-    onSelectionChanged: sel => renderSelectionBar(sel),
+    onViewportChanged: () => { scheduleSave(false); scheduleAiContextChange() },
+    onSelectionChanged: sel => { renderSelectionBar(sel); host.onAiContextChange?.() },
     onDropPaper: async (docId, opts) => {
       const doc = papersById.get(docId)
       if (!doc) return
@@ -2763,6 +2769,34 @@ function mountWhiteboardPage(root, initialHost) {
     }).join('')
   }
 
+  // ── AI panel context: the selection, else what is on screen, else the whole board ──
+  let aiContextTimer = null
+  function scheduleAiContextChange() {
+    if (aiContextTimer) return
+    aiContextTimer = setTimeout(() => { aiContextTimer = null; host.onAiContextChange?.() }, 300)
+  }
+
+  function getAiContext() {
+    if (!activeBoardId) return null
+    const items = Object.values(boardState.items || {})
+    const sel = canvas.getSelection()
+    const picked = new Set([...sel.itemIds, ...sel.frameIds])
+    for (const frameId of sel.frameIds) {
+      const frame = boardState.frames?.[frameId]
+      if (frame) items.filter(i => i.x >= frame.x && i.y >= frame.y && i.x + i.w <= frame.x + frame.w && i.y + i.h <= frame.y + frame.h).forEach(i => picked.add(i.id))
+    }
+    if (sel.groupId) items.filter(i => i.groupId === sel.groupId).forEach(i => picked.add(i.id))
+    if (picked.size) return { boardId: activeBoardId, title: boardTitle, state: boardState, itemIds: picked, scope: 'selection', count: picked.size }
+    const zoom = clampZoom(viewport.zoom)
+    const [x0, y0] = [-viewport.x / zoom, -viewport.y / zoom]
+    const [x1, y1] = [(canvasArea.clientWidth - viewport.x) / zoom, (canvasArea.clientHeight - viewport.y) / zoom]
+    const visible = canvasArea.clientWidth ? items.filter(i => i.x < x1 && i.x + i.w > x0 && i.y < y1 && i.y + i.h > y0) : []
+    if (visible.length && visible.length < items.length) {
+      return { boardId: activeBoardId, title: boardTitle, state: boardState, itemIds: new Set(visible.map(i => i.id)), scope: 'visible', count: visible.length }
+    }
+    return { boardId: activeBoardId, title: boardTitle, state: boardState, itemIds: null, scope: 'board', count: items.length }
+  }
+
   async function loadBoard(boardId, { preserveAutoBuild = false } = {}) {
     if (!preserveAutoBuild && activeAutoBuildAbort) {
       activeAutoBuildAbort.abort()
@@ -2791,6 +2825,7 @@ function mountWhiteboardPage(root, initialHost) {
     syncGridStyleLabel()
     setSaveStatus('saved')
     try { localStorage.setItem('easypaper_last_whiteboard_id', activeBoardId) } catch {}
+    host.onAiTargetChange?.()
   }
 
   boardSelectBtn.addEventListener('click', () => {
@@ -2861,6 +2896,7 @@ function mountWhiteboardPage(root, initialHost) {
         const entry = boards.find(b => b.id === activeBoardId)
         if (entry) entry.title = next
         scheduleSave(true)
+        host.onAiTargetChange?.()
       }
       renderBoardSelect()
     }
@@ -3267,6 +3303,7 @@ function mountWhiteboardPage(root, initialHost) {
     refreshLibrary,
     openSeedAutoBuild: docId => openAutoBuildFlow({ scope: 'seed', seedDocId: docId, targetMode: 'new-board' }),
     flushSave,
+    getAiContext,
     updateHost(nextHost) {
       host = nextHost || host
     },
@@ -3276,6 +3313,7 @@ function mountWhiteboardPage(root, initialHost) {
         activeAutoBuildAbort = null
       }
       if (saveTimer) clearTimeout(saveTimer)
+      if (aiContextTimer) clearTimeout(aiContextTimer)
       document.removeEventListener('click', onDocClick)
       window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('paste', onPaste)

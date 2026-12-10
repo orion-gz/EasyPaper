@@ -152,3 +152,60 @@ test('opening the panel on the graph enters its most recent conversation', async
   await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('Earlier graph question')
   await expect(panel(page).locator('.chat-message.assistant')).toContainText('Earlier graph answer')
 })
+
+// ── Whiteboard ──
+const emptyState = items => ({ schemaVersion: 1, gridStyle: 'dots', groups: {}, items, frames: {}, connectors: {}, strokes: [], savedViews: [] })
+const sticky = (id, text) => ({ id, type: 'sticky', text, x: 100, y: 100, w: 160, h: 120, z: 1, color: 'amber' })
+
+async function setupWhiteboard(page, conversations = []) {
+  await mockBaseRoutes(page, { documents: [] })
+  const boards = new Map([
+    ['wb_1', { id: 'wb_1', title: 'Board One', version: 1, viewport: { x: 0, y: 0, zoom: 1 }, state: emptyState({ n1: sticky('n1', 'Sparse attention idea') }) }],
+    ['wb_2', { id: 'wb_2', title: 'Board Two', version: 1, viewport: { x: 0, y: 0, zoom: 1 }, state: emptyState({ n2: sticky('n2', 'Other idea') }) }],
+  ])
+  await page.addInitScript(() => localStorage.setItem('easypaper_last_whiteboard_id', 'wb_1'))
+  await page.route('**/api/whiteboards', route => route.fulfill({
+    json: { whiteboards: [...boards.values()].map(({ id, title, version }) => ({ id, title, version, paper_count: 0, item_count: 1 })) },
+  }))
+  await page.route(/\/api\/whiteboards\/wb_[^/]+$/, route => {
+    const board = boards.get(new URL(route.request().url()).pathname.split('/').pop())
+    if (route.request().method() === 'PATCH') return route.fulfill({ json: { ...board, version: board.version + 1 } })
+    return route.fulfill({ json: board })
+  })
+  const state = await mockConversations(page, conversations)
+  const streams = answerStreams(state, 'whiteboard', 'wb_1', 'Board answer')
+  await page.route('**/api/chat/graph/stream', streams.handler)
+  await gotoApp(page)
+  await page.locator('[data-page="whiteboard"]').click()
+  await expect(page.locator('#page-whiteboard .wb-item[data-item-id="n1"]')).toBeVisible()
+  return { state, bodies: streams.bodies }
+}
+
+test('whiteboard page chats about the board and switches target with the board', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { bodies } = await setupWhiteboard(page)
+  await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('.ai-panel-target')).toHaveText('Board One')
+  await ask(page, 'What is on this board?')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Board answer')
+  expect(bodies[0]).toMatchObject({ kind: 'whiteboard', board_id: 'wb_1', new_conversation: true, related_doc_ids: [] })
+  expect(bodies[0].graph_context).toContain('Sticky: Sparse attention idea')
+
+  await page.locator('#wb-board-select-btn').click()
+  await page.locator('.wb-board-option[data-board-id="wb_2"]').click()
+  await expect(panel(page).locator('.ai-panel-target')).toHaveText('Board Two')
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('새 대화')
+  await expect(panel(page).locator('.chat-message')).toHaveCount(0)
+})
+
+test('opening the panel on a whiteboard enters its most recent conversation', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const saved = {
+    id: 'wb-old', kind: 'whiteboard', target: 'wb_1', title: 'Earlier board question', legacy: 0, created_at: '2026-12-01T00:00:00Z',
+    messages: [{ id: 1, role: 'user', content: 'Earlier board question' }, { id: 2, role: 'assistant', content: 'Earlier board answer' }],
+  }
+  await setupWhiteboard(page, [saved])
+  await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('Earlier board question')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Earlier board answer')
+})

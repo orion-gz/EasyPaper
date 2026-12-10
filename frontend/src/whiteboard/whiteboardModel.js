@@ -1157,6 +1157,67 @@ export function searchBoard(state, rawQuery) {
   return matches
 }
 
+// ── AI context ─────────────────────────────────────────────────────────────
+
+function aiItemLines(item) {
+  const join = (...parts) => parts.filter(Boolean).join(' — ')
+  switch (item.type) {
+    case 'sticky':
+    case 'text': return item.text ? [`Sticky: ${item.text}`] : []
+    case 'markdown': return [`Note: ${join(item.title, item.content)}`]
+    case 'figure':
+    case 'snippet': {
+      const page = item.pageNum ? ` (p.${item.pageNum})` : ''
+      return [`Figure: ${join(item.label, item.caption)}${page}`]
+    }
+    case 'matrix': return [
+      [`Table: ${item.title || ''}`, ...(item.columns || [])].join(' | '),
+      ...(item.rows || []).map(row => row.join(' | ')),
+    ]
+    case 'shape': return item.label ? [`Shape: ${item.label}`] : []
+    default: return []
+  }
+}
+
+function aiItemName(item) {
+  if (!item) return ''
+  return String(item.text || item.title || item.label || item.caption || item.type || '').slice(0, 80)
+}
+
+/**
+ * The board as plain lines for an AI question: frames, papers, text items in z-order,
+ * then labelled links. `itemIds` (a Set) limits it to those items; null means the whole board.
+ * Returns the text (cut at `maxChars`) and the paper ids it mentions (first 6).
+ */
+export function serializeBoardForAi(state, itemIds = null, { maxChars = 12000 } = {}) {
+  const items = Object.values(state.items || {})
+  const included = itemIds ? items.filter(item => itemIds.has(item.id)) : items
+  const ids = new Set(included.map(item => item.id))
+  const groupIds = new Set(included.map(item => item.groupId).filter(Boolean))
+  const inside = (frame, item) => item.x >= frame.x && item.y >= frame.y && item.x + (item.w || 0) <= frame.x + frame.w && item.y + (item.h || 0) <= frame.y + frame.h
+  const frames = Object.values(state.frames || {}).filter(frame => !itemIds || itemIds.has(frame.id) || included.some(item => inside(frame, item)))
+  const groups = Object.values(state.groups || {}).filter(group => groupIds.has(group.id) || (!itemIds && group.docId))
+  const lines = [
+    ...frames.map(frame => `Frame: ${frame.title || ''}`),
+    ...groups.map(group => `Paper: ${group.title || group.filename || group.docId}`),
+    ...included.slice().sort((a, b) => (a.z || 0) - (b.z || 0)).flatMap(aiItemLines),
+  ]
+  const endName = end => {
+    if (end?.targetType === 'item' && ids.has(end.targetId)) return aiItemName(state.items[end.targetId])
+    if (end?.targetType === 'group' && groups.some(group => group.id === end.targetId)) return state.groups[end.targetId].title || ''
+    if (end?.targetType === 'frame' && frames.some(frame => frame.id === end.targetId)) return state.frames[end.targetId].title || ''
+    return null
+  }
+  for (const connector of Object.values(state.connectors || {})) {
+    const from = endName(connector.from)
+    const to = endName(connector.to)
+    if (connector.label && from != null && to != null) lines.push(`Link: ${from} → ${to}: ${connector.label}`)
+  }
+  let text = lines.join('\n')
+  if (text.length > maxChars) text = `${text.slice(0, maxChars - 1)}…`
+  return { text, docIds: [...new Set(groups.map(group => group.docId).filter(Boolean))].slice(0, 6) }
+}
+
 // ── Undo / Redo History ────────────────────────────────────────────────────
 
 export function createHistoryManager(limit = 60) {
