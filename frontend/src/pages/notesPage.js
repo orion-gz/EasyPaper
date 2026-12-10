@@ -227,6 +227,14 @@ function sortPapers(entries) {
   })
 }
 
+export function getNotesAiContext() {
+  return { selectedDocIds: selectedDocId ? [selectedDocId] : [], visibleDocIds: getFilteredPapers().map(e => e.doc.id) }
+}
+
+function emitAiContext() {
+  document.dispatchEvent(new CustomEvent('easypaper:ai-context-changed'))
+}
+
 function getFilteredPapers() {
   const q = searchQuery.trim().toLowerCase()
   const filtered = allPapers.filter(entry => {
@@ -286,7 +294,7 @@ function renderPaperList(root) {
   if (countFavEl) countFavEl.textContent = String(allPapers.filter(e => e.favorite).length)
 
   const filtered = getFilteredPapers()
-  if (!listEl) return
+  if (!listEl) return emitAiContext()
 
   if (filtered.length === 0) {
     listEl.innerHTML = `<div class="notes-empty">${icon('fileText', 24, 'aria-hidden="true"')}<p>${allPapers.length === 0 ? notesCopy('저장된 논문이 없습니다', '저장된 문서가 없습니다') : notesCopy('조건에 맞는 논문이 없습니다', '조건에 맞는 문서가 없습니다')}</p></div>`
@@ -322,6 +330,7 @@ function renderPaperList(root) {
     bindThumbFallback(listEl)
   }
   enableAutoAnimate(listEl)
+  emitAiContext()
 }
 
 function bindThumbFallback(container) {
@@ -566,6 +575,7 @@ function renderDetail(root) {
         <p>${notesCopy("왼쪽 목록에서 논문을 선택하면", "왼쪽 목록에서 문서를 선택하면")}<br/>메모와 하이라이트를 확인할 수 있습니다.</p>
       </div>
     `
+    emitAiContext()
     return
   }
 
@@ -606,6 +616,7 @@ function renderDetail(root) {
   enableAutoAnimate(detailEl.querySelector('.notes-card-list'))
 
   if (activeSubtab === 'summary') ensureSummaryLoaded(root, entry.doc.id)
+  emitAiContext()
 }
 
 // ── root는 재방문에도 유지된다. 교체되는 컨트롤은 매번, root 위임은 한 번만 등록한다. ──

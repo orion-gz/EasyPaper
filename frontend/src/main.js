@@ -99,6 +99,8 @@ let tabWorkspace = null
 let aiPanel = null
 let researchGraphController = null
 let whiteboardPageModule = null
+let notesPageModule = null
+let readingHistoryPageModule = null
 let paper2codePageModule = null
 let aiChatsPageModule = null
 let aiPanelAdapters = null
@@ -7065,9 +7067,9 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     pendingChatDoc = null
     await aiChatsPageModule.renderAiChatsPage(workspaceModeController.getMode(), { adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete, preselectDoc })
   } else if (pageId === 'notes') {
-    const { renderNotesPage } = await import('./pages/notesPage.js')
+    notesPageModule = await import('./pages/notesPage.js')
     if (!isCurrent()) return
-    await renderNotesPage(workspaceModeController.getMode())
+    await notesPageModule.renderNotesPage(workspaceModeController.getMode())
   } else if (pageId === 'graph') {
     await renderLibraryGraphTab()
   } else if (pageId === 'whiteboard') {
@@ -7108,9 +7110,9 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     if (!isCurrent()) return
     await renderDashboardPage(workspaceModeController.getMode())
   } else if (pageId === 'history') {
-    const { renderReadingHistoryPage } = await import('./pages/readingHistoryPage.js')
+    readingHistoryPageModule = await import('./pages/readingHistoryPage.js')
     if (!isCurrent()) return
-    await renderReadingHistoryPage(workspaceModeController.getMode())
+    await readingHistoryPageModule.renderReadingHistoryPage(workspaceModeController.getMode())
   }
 }
 
@@ -7229,9 +7231,11 @@ function replaceDocSelection(nextIds) {
   updateSelectToolbarUI()
 }
 
-// Task 7 fills notes and history.
 function pageAiContext(kind) {
-  return kind === 'library' ? { selectedDocIds: [...selectedDocIds], visibleDocIds: getVisibleDocIds() } : {}
+  if (kind === 'library') return { selectedDocIds: [...selectedDocIds], visibleDocIds: getVisibleDocIds() }
+  if (kind === 'notes') return notesPageModule?.getNotesAiContext() || {}
+  if (kind === 'history') return readingHistoryPageModule?.getReadingHistoryAiContext() || {}
+  return {}
 }
 
 function updateSelectToolbarUI() {

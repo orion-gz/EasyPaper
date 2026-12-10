@@ -219,6 +219,26 @@ test('library selection goes out with a library question', async ({ page }) => {
   expect(bodies[0].visible_doc_ids).toContain('doc-B')
 })
 
+test('notes and history send their screen state', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  const bodies = await mockPageStream(page)
+  await page.evaluate(() => { location.hash = '#notes' })
+  await page.locator('#ai-panel-toggle').click()
+  await page.locator('.notes-paper-row[data-doc-id="doc-A"]').click()
+  await expect(page.locator('.ai-panel-scope')).toHaveText('선택한 1편')
+  await ask(page, 'What did I note?')
+  await expect(assistant(page)).toHaveText(/Page answer/)
+  expect(bodies[0]).toMatchObject({ kind: 'notes', selected_doc_ids: ['doc-A'] })
+  await page.evaluate(() => { location.hash = '#history' })
+  await page.locator('[data-period="7"]').click()
+  await expect(page.locator('.ai-panel-scope')).toHaveText('최근 7일')
+  await page.locator('#ai-panel-new').click()
+  await ask(page, 'What did I read?')
+  await expect.poll(() => bodies.length).toBe(2)
+  expect(bodies[1]).toMatchObject({ kind: 'history', period_days: 7 })
+})
+
 test('no target hides [+]', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await setupPanel(page)
