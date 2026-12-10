@@ -104,6 +104,18 @@ def test_deleting_document_drops_its_conversations(isolated_dirs):
         assert conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] == 0
 
 
+def test_permanent_delete_removes_paper2code_conversation_messages(isolated_dirs):
+    db = isolated_dirs["db"]
+    _doc(isolated_dirs)
+    from services.conversations import create_conversation
+    c = create_conversation("testuser", "paper2code", "d1", "q")
+    db.db_save_paper2code_chat("d1", "user", "q", conversation_id=c["id"])
+    db.db_delete_document("d1")
+    assert db.db_list_paper2code_chats("d1", conversation_id=c["id"]) == []
+    with db.get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] == 0
+
+
 def test_conversation_endpoints_list_read_delete(test_client, isolated_dirs, monkeypatch):
     db = isolated_dirs["db"]
     monkeypatch.setattr("services.library.reset_cli_session", lambda key: None)
