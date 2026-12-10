@@ -92,7 +92,7 @@ async def test_json_features_select_their_model_group(monkeypatch):
 
     await llm_client.extract_paper_concepts("title", "text")
     await llm_client.match_question_to_concepts("question", ["concept"])
-    await llm_client.find_similar_concepts("new", ["existing"])
+    await llm_client.find_similar_concepts(["new"], ["existing"])
     await llm_client.score_paper_concept_relevance("title", "text", ["concept"])
     await llm_client.generate_reading_recommendations(["title"], ["category"])
     await llm_client.generate_dashboard_insights({})

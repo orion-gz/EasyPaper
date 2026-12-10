@@ -231,7 +231,6 @@ async def test_stream_with_override_respects_lab_mode_and_cli_turn_context(tmp_p
             effort="high",
             session_id="doc1/paper2code",
             is_chat=True,
-            always_include_turn_context=True,
         )
     ]
     assert "".join(tokens) == "ok"
@@ -240,7 +239,7 @@ async def test_stream_with_override_respects_lab_mode_and_cli_turn_context(tmp_p
     assert "SYS" in calls[-1]["prompt"]
     assert "TURN1" in calls[-1]["prompt"]
 
-    # Turn 2 with always_include_turn_context=True still receives full latest user turn payload
+    # Turn 2 sends only the live user turn; the fixed system prompt is already in the CLI session.
     tokens2 = [
         tok
         async for tok in llm_client.stream_with_override(
@@ -255,38 +254,16 @@ async def test_stream_with_override_respects_lab_mode_and_cli_turn_context(tmp_p
             effort="high",
             session_id="doc1/paper2code",
             is_chat=True,
-            always_include_turn_context=True,
         )
     ]
     assert "".join(tokens2) == "ok"
     assert "LIVE_CODE_TURN2" in calls[-1]["prompt"]
-    assert "SYS" in calls[-1]["prompt"]
+    assert "SYS" not in calls[-1]["prompt"]
     assert "TURN1" not in calls[-1]["prompt"]
     # A lost CLI conversation restarts with the first-turn prompt, recap included.
     assert calls[0]["fresh"] is None
     assert "SYS" in calls[-1]["fresh"] and "TURN1" in calls[-1]["fresh"]
 
-    # When always_include_turn_context=False on Turn 2, system instructions are omitted
-    tokens3 = [
-        tok
-        async for tok in llm_client.stream_with_override(
-            "SYS",
-            [
-                {"role": "user", "content": "TURN1"},
-                {"role": "assistant", "content": "ok"},
-                {"role": "user", "content": "FOLLOWUP_ONLY"},
-            ],
-            provider="claude_code",
-            model="sonnet|medium",
-            effort="high",
-            session_id="doc1/paper2code",
-            is_chat=True,
-            always_include_turn_context=False,
-        )
-    ]
-    assert "".join(tokens3) == "ok"
-    assert "FOLLOWUP_ONLY" in calls[-1]["prompt"]
-    assert "SYS" not in calls[-1]["prompt"]
 
     # Lab Mode enabled: follows lab.selection() (mapping vllm -> openai) and drops effort override
     openai_calls = []

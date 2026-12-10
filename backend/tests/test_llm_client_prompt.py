@@ -20,6 +20,7 @@ def capture_antigravity_prompt(monkeypatch, tmp_path):
     전체 번역 규칙을 받은 상태(translation_rules_sent)로 시작한다."""
     import config
     monkeypatch.setattr(config, "LIBRARY_DIR", str(tmp_path / "library"))
+    llm_client.save_provider_session_meta(llm_client.reading_session_id("sess-1"), "antigravity", "conv-1")
     llm_client._mark_session_flag(
         llm_client.reading_session_id("sess-1"), "antigravity", "translation_rules_sent",
     )
@@ -27,6 +28,8 @@ def capture_antigravity_prompt(monkeypatch, tmp_path):
 
     async def fake_stream_antigravity(prompt, model=None, session_id=None, fresh_prompt=None):
         captured.append(prompt)
+        # 실제 streamer처럼 이어 쓸 대화 id를 남긴다.
+        llm_client.save_provider_session_meta(session_id, "antigravity", "conv-1")
         yield "번역결과"
 
     monkeypatch.setattr(llm_client, "stream_antigravity", fake_stream_antigravity)

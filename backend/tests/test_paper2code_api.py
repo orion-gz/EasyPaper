@@ -156,7 +156,7 @@ def test_code_chat_grounds_paper_and_live_code_isolated_from_general_chat_review
 
     assert captured[0]["kw"]["session_id"] == "doc1/paper2code"
     assert captured[0]["kw"]["is_chat"] is True
-    assert captured[0]["kw"]["always_include_turn_context"] is True
+    assert "always_include_turn_context" not in captured[0]["kw"]
     last_user_msg = captured[0]["hist"][-1]["content"]
     assert "scores = (q @ k.T) / math.sqrt(d_k)" in last_user_msg
     assert "Check scaling factor" in last_user_msg

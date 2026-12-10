@@ -59,6 +59,7 @@ def test_lost_cli_session_keeps_only_evidence_the_new_session_saw(isolated_dirs,
 
 
 def test_evidence_ledger_is_capped_oldest_first(isolated_dirs):
+    llm_client.save_provider_session_meta("doc", provider="codex", conversation_id="thread")
     llm_client._mark_chat_context_sent("doc", "codex")
     items = [_ev(f"ev_{i}") for i in range(llm_client._SENT_EVIDENCE_LIMIT + 20)]
     llm_client._record_sent_evidence("doc", "codex", items)

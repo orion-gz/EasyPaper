@@ -163,6 +163,11 @@ async def reset_document_parser_cache(doc_id: str, engine: str, version: str, se
                 from services.easy_english import cache_path
                 import shutil
                 shutil.rmtree(cache_path(doc_id, "unused").parent, ignore_errors=True)
+                # CLI 대화에 남은 이전 본문으로 답하지 않게 새 대화로 시작한다(DB 채팅 기록은 유지).
+                from services.library import reset_cli_session
+                from services.llm_client import reading_session_id
+                for key in (doc_id, reading_session_id(doc_id), f"{doc_id}/paper2code"):
+                    reset_cli_session(key)
             clear_parser_memory_cache()
             return result
 

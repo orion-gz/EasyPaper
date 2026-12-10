@@ -59,7 +59,7 @@ import { parseStructuredVocabulary, renderStructuredVocabulary } from "./vocabul
 import { defaultDocumentType, loadDocumentTypeOptions, saveDocumentTypeOptions, CURRENT_ONBOARDING_VERSION, ONBOARDING_VERSION_KEY } from "./documentModes.js"
 import DOMPurify from 'dompurify'
 import { mountArticleViewer } from './articleViewer.js'
-import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, streamChatAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, getChatHistoryAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, streamCompareChatAPI, streamGraphChatAPI, getCompareChatHistoryAPI, getFullChangelogAPI, getChatSessionsAPI, getCompareChatSessionsAPI, getSuggestedQuestionsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
+import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, streamChatAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, getChatHistoryAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, streamCompareChatAPI, streamGraphChatAPI, getCompareChatHistoryAPI, getFullChangelogAPI, getChatSessionsAPI, getCompareChatSessionsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
 import { sourceMappingRects, refreshTextLayerGeometry, loadPDF, renderScrollView, scrollToPage, reRenderAll, clearPdfTextRecoveryCache, getScale, getTotalPages, getPDFOutline, getPDFPageDimensions, renderFigureCrop } from './pdfViewer.js'
 import { getPageCacheStats, clearAllPageCaches } from './pdfPageCache.js'
 import { invalidateLibraryGetCache, fetchLibrary, fetchLibraryDoc, fetchLibraryFolders, createLibraryFolder, updateLibraryFolder, deleteLibraryFolder, moveLibraryDocuments, deleteLibraryDoc, fetchLibraryTranslation, fetchLibraryDocImages, resolveFigureReference, updateLibraryDocMetadata, updateLibraryDocTitle, updateLibraryTranslation, fetchLibraryTrash, restoreLibraryDoc, emptyLibraryTrash, deleteLibraryDocPermanently, searchLibrary, exportAnnotatedPdf, fetchLibraryReferences, resolveLibraryReference, fetchPrimer, regeneratePrimer, fetchLibraryBibliography, fetchLibraryGraph, fetchGraphNodeQuestions, searchGraphNodes, upsertLibraryGraphLink, deleteLibraryGraphLink, respondLibraryGraphSuggestion, resyncLibraryGraph, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibraryHeatmapMatrix, fetchLibraryGaps, sendReadingHeartbeat, fetchPaperTagOntology, updatePaperTags, reclassifyPaperTags } from './library.js'
@@ -17396,7 +17396,7 @@ function regenerateResponse(assistantMsgEl) {
       replyBubble.innerHTML = formatChatHtml(accumulatedText);
       chatMessages.scrollTop = chatMessages.scrollHeight;
     },
-    () => {
+    (done) => {
       state.chatHistory.push({ role: 'assistant', content: accumulatedText });
       state.chatActiveStream = null;
 
@@ -17407,7 +17407,7 @@ function regenerateResponse(assistantMsgEl) {
         if (replyBubble.parentElement) {
           renderVerificationBadge(replyBubble.parentElement, responseVerification);
           appendActionButtons(replyBubble.parentElement, 'assistant', accumulatedText);
-          renderSuggestedQuestions(replyBubble.parentElement);
+          renderSuggestedQuestions(replyBubble.parentElement, done?.suggested_questions);
         }
       }
 
@@ -17620,24 +17620,13 @@ function renderSuggestedQuestionChips(msgEl, questions) {
   chatMessages.scrollTop = chatMessages.scrollHeight
 }
 
-// 어시스턴트 답변이 끝난 직후, 논문/대화 내용을 참고한 후속 질문 3개를 chat
+// 본 답변과 함께 생성된 후속 질문 3개(done 이벤트의 suggested_questions)를 chat
 // bubble 아래에 클릭 가능한 칩으로 붙인다. 클릭하면 바로 그 질문으로 다음
 // 메시지를 보낸다.
-async function renderSuggestedQuestions(msgEl) {
-  if (state.disableSuggestedQuestions || !state.sessionId) return
-  try {
-    const questions = await getSuggestedQuestionsAPI(state.sessionId, state.chatHistory)
-    if (!questions.length) return
-    // 응답을 기다리는 사이 사용자가 이미 다음 질문을 보냈다면(이 메시지가 더
-    // 이상 마지막 어시스턴트 메시지가 아니라면) 뒤늦게 붙이지 않는다.
-    const lastRealMessage = [...chatMessages.querySelectorAll('.chat-message:not(.temp-typing)')].at(-1)
-    if (!msgEl.isConnected || msgEl !== lastRealMessage) return
-
-    renderSuggestedQuestionChips(msgEl, questions)
-    saveSuggestedQuestionsCache(state.sessionId, questions)
-  } catch (err) {
-    console.warn('추천 질문 생성 실패:', err)
-  }
+function renderSuggestedQuestions(msgEl, questions = []) {
+  if (state.disableSuggestedQuestions || !state.sessionId || !questions.length) return
+  renderSuggestedQuestionChips(msgEl, questions)
+  saveSuggestedQuestionsCache(state.sessionId, questions)
 }
 
 function appendChatMessage(role, content, isHtml = false, quotedMemoContext = null) {
@@ -17802,7 +17791,7 @@ async function sendChatMessage({ verifyEvidence = false } = {}) {
       chatMessages.scrollTop = chatMessages.scrollHeight
     },
     // onDone
-    () => {
+    (done) => {
       state.chatActiveStream = null
       state.chatHistory.push({ role: 'assistant', content: accumulatedText })
 
@@ -17812,7 +17801,7 @@ async function sendChatMessage({ verifyEvidence = false } = {}) {
         if (replyBubble.parentElement) {
           renderVerificationBadge(replyBubble.parentElement, responseVerification)
           appendActionButtons(replyBubble.parentElement, 'assistant', accumulatedText)
-          renderSuggestedQuestions(replyBubble.parentElement)
+          renderSuggestedQuestions(replyBubble.parentElement, done?.suggested_questions)
         }
       }
 
