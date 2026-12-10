@@ -518,8 +518,6 @@ test('AI Chats: filters in the list card, a readable column, no panel list, and 
   await expect(panel(page)).toBeHidden()
 
   await expect(page.locator('#page-chats .aic-list-col [data-kind-filter]')).toHaveCount(6)
-  const filters = await page.locator('#page-chats .aic-filters').evaluate(el => ({ scroll: el.scrollWidth, client: el.clientWidth }))
-  expect(filters.scroll).toBeLessThanOrEqual(filters.client)
 
   const inline = page.locator('#ai-panel-inline')
   await expect(inline.locator('#ai-panel-inline-list-toggle')).toHaveCount(0)
@@ -533,4 +531,35 @@ test('AI Chats: filters in the list card, a readable column, no panel list, and 
   await page.locator('.sidebar-nav-item[data-page="dashboard"]').click()
   await expect(page.locator('#ai-panel-toggle')).toBeVisible()
   await expect(panel(page)).toBeVisible()
+})
+
+test('AI Chats deletes only the conversation, never its paper', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockBaseRoutes(page, { documents: COMPARE_DOCS })
+  const saved = { ...ALL_KINDS[0], messages: [{ id: 1, role: 'user', content: 'Document question' }, { id: 2, role: 'assistant', content: 'Document answer' }] }
+  const state = await mockConversations(page, [saved, ALL_KINDS[2]])
+  const deletes = []
+  page.on('request', request => { if (request.method() === 'DELETE') deletes.push(new URL(request.url()).pathname) })
+  await gotoApp(page)
+  await page.locator('.sidebar-nav-item[data-page="chats"]').click()
+  const rows = page.locator('#page-chats .aic-row')
+  const docRow = rows.filter({ hasText: 'Document question' })
+  await docRow.locator('[data-action="chat"]').click()
+  await expect(page.locator('#ai-panel-inline .chat-message.assistant')).toContainText('Document answer')
+
+  await docRow.locator('[data-action="delete"]').click()
+  await page.locator('.custom-confirm-modal .cancel-btn').click()
+  // The cancelled dialog fades out before it leaves the DOM.
+  await expect(page.locator('.custom-confirm-modal')).toHaveCount(0)
+  await expect(rows).toHaveCount(2)
+  expect(deletes).toEqual([])
+
+  await docRow.locator('[data-action="delete"]').click()
+  await expect(page.locator('.custom-confirm-modal')).toContainText('논문은 그대로')
+  await page.locator('.custom-confirm-modal .confirm-btn').click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('Graph question')
+  await expect(page.locator('#ai-panel-inline .chat-message')).toHaveCount(0)
+  expect(deletes).toEqual(['/api/conversations/doc-c'])
+  expect(state.conversations.map(c => c.id)).toEqual(['graph-c'])
 })

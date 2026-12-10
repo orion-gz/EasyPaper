@@ -748,7 +748,6 @@ function openAnnotationInViewer(card) {
 function shellHtml() {
   return `
     <div class="notes-page-inner">
-      <p class="notes-page-subtitle">${notesCopy("논문별", "문서별")} 메모, 하이라이트, 밑줄을 확인하세요.</p>
       <div class="notes-layout">
         <aside class="notes-sidebar">
           <div class="notes-sidebar-header">

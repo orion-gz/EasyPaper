@@ -1,7 +1,6 @@
 {
   "document.count_one": "{{count}} document",
   "document.count_other": "{{count}} documents",
-  "subtitle": "Manage all saved papers in one place.",
   "addAction": "Add",
   "addDocument": "Add paper",
   "addFolder": "Add folder",
@@ -10,10 +9,6 @@
   "searchAria": "Search library",
   "bulkToolbarAria": "Selection actions",
   "clearSelectionAria": "Clear selection",
-  "subtitle.research.archive": "Manage all saved papers in one place.",
-  "subtitle.research.trash": "These papers are in the trash. Restore or permanently delete them.",
-  "subtitle.general.archive": "Manage all saved documents in one place.",
-  "subtitle.general.trash": "These documents are in the trash. Restore or permanently delete them.",
   "privacy.localOnly": "Local only",
   "privacy.localProcessing": "Local processing",
   "privacy.externalTransfer": "External transfer",

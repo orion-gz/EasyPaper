@@ -10232,5 +10232,8 @@
   },
   "paper2code:home.concepts_other": {
     "description": "Badge on a Paper2Code home card with the number of generated concept code blocks."
+  },
+  "chat:chats.listTitle": {
+    "description": "Heading of the conversation list card on the AI Chats page."
   }
 }
