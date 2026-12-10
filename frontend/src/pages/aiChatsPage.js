@@ -61,9 +61,10 @@ export async function renderAiChatsPage(documentMode = 'research', { adapters, t
   if (!inlinePanel || !container.querySelector('#ai-panel-inline')) {
     container.innerHTML = `
       <div class="aic-page">
-        <div class="aic-filters" role="tablist"></div>
         <div class="aic-layout">
           <section class="aic-list-col">
+            <div class="aic-list-header"><h3>${escapeHtml(t('chat:chats.listTitle'))}</h3></div>
+            <div class="aic-filters" role="tablist"></div>
             <div class="aic-body"></div>
           </section>
           <section class="aic-chat-col"></section>

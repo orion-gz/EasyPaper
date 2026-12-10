@@ -489,7 +489,7 @@ test('Paper2Code conversations use their own provider picker, not the document c
   await expect(panel(page).locator('#ai-panel-provider')).toHaveCount(0)
 })
 
-test('AI Chats: one filter row, a readable column, no panel list, and the side panel steps aside', async ({ page }) => {
+test('AI Chats: filters in the list card, a readable column, no panel list, and the side panel steps aside', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 900 })
   await mockBaseRoutes(page, { documents: COMPARE_DOCS })
   await mockConversations(page, ALL_KINDS)
@@ -502,9 +502,7 @@ test('AI Chats: one filter row, a readable column, no panel list, and the side p
   await page.keyboard.press('Control+j')
   await expect(panel(page)).toBeHidden()
 
-  const tops = await page.locator('#page-chats [data-kind-filter]').evaluateAll(els => els.map(el => el.getBoundingClientRect().top))
-  expect(tops).toHaveLength(6)
-  expect(new Set(tops).size).toBe(1)
+  await expect(page.locator('#page-chats .aic-list-col [data-kind-filter]')).toHaveCount(6)
 
   const inline = page.locator('#ai-panel-inline')
   await expect(inline.locator('#ai-panel-inline-list-toggle')).toHaveCount(0)

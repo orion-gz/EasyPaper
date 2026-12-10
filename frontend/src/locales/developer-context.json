@@ -10208,5 +10208,8 @@
   },
   "chat:chats.filter.paper2code": {
     "description": "Filter chip on the AI Chats page that shows Paper2Code conversations."
+  },
+  "chat:chats.listTitle": {
+    "description": "Heading of the conversation list card on the AI Chats page."
   }
 }
