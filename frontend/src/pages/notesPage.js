@@ -294,7 +294,9 @@ function renderPaperList(root) {
   if (countFavEl) countFavEl.textContent = String(allPapers.filter(e => e.favorite).length)
 
   const filtered = getFilteredPapers()
-  if (!listEl) return emitAiContext()
+  // The panel reads the list from module state, so every path (empty search included) tells it.
+  emitAiContext()
+  if (!listEl) return
 
   if (filtered.length === 0) {
     listEl.innerHTML = `<div class="notes-empty">${icon('fileText', 24, 'aria-hidden="true"')}<p>${allPapers.length === 0 ? notesCopy('저장된 논문이 없습니다', '저장된 문서가 없습니다') : notesCopy('조건에 맞는 논문이 없습니다', '조건에 맞는 문서가 없습니다')}</p></div>`
@@ -330,7 +332,6 @@ function renderPaperList(root) {
     bindThumbFallback(listEl)
   }
   enableAutoAnimate(listEl)
-  emitAiContext()
 }
 
 function bindThumbFallback(container) {
