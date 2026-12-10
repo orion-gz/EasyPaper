@@ -81,3 +81,15 @@ def test_notes_context_lists_memos_and_annotations_by_page(isolated_dirs):
 def test_unsupported_kind_raises(isolated_dirs):
     with pytest.raises(ValueError):
         _ctx("history")
+
+
+def test_notes_context_keeps_part_of_an_oversized_selected_paper(isolated_dirs):
+    _doc("X", "Huge")
+    _doc("Y", "Small")
+    db.db_put_annotations("X", {"page_1": [
+        {"id": f"a{i}", "type": "highlight", "text": f"{i:03} " + "h" * 100} for i in range(120)]})
+    db.db_put_memos("Y", {"page_1": [{"id": "m", "content": "작은 메모"}]})
+    text = _ctx("notes", selected_doc_ids=("X",)).text
+    assert len(text) <= PAGE_CONTEXT_CHARS
+    assert "[논문: Huge]" in text and "  - 하이라이트 p.1: 000 " in text
+    assert "- 생략한 논문 1편" in text

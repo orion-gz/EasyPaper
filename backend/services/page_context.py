@@ -71,13 +71,29 @@ def _fit(header_lines: list[str], blocks: list[tuple[str, dict]], overflow: str)
     used = len(text)
     left_out: list[dict] = []
     for block, doc in blocks:
-        if left_out or used + 1 + len(block) > PAGE_CONTEXT_CHARS - _OVERFLOW_RESERVE:
+        budget = PAGE_CONTEXT_CHARS - _OVERFLOW_RESERVE
+        if left_out or used + 1 + len(block) > budget:
+            if not left_out and "\n" in block:
+                # multi-line block (notes): keep its title and as many items as fit
+                kept = []
+                size = used
+                for line in block.split("\n"):
+                    if size + 1 + len(line) > budget:
+                        break
+                    kept.append(line)
+                    size += 1 + len(line)
+                if len(kept) > 1:
+                    text += "\n" + "\n".join(kept)
+                    used = size
+                    left_out.append(None)  # stop here; later papers are counted, not listed
+                    continue
             left_out.append(doc)
             continue
         text += "\n" + block
         used += 1 + len(block)
-    if left_out:
+    if any(d is not None for d in left_out):
         counts = {"완독": 0, "읽는 중": 0, "안 읽음": 0}
+        left_out = [d for d in left_out if d is not None]
         for doc in left_out:
             counts[_status(doc).split(" p.")[0]] += 1
         text += (f"\n- 생략한 {overflow} {len(left_out)}편 "
