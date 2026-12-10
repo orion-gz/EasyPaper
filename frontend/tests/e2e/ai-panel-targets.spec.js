@@ -536,6 +536,8 @@ test('AI Chats deletes only the conversation, never its paper', async ({ page })
 
   await docRow.locator('[data-action="delete"]').click()
   await page.locator('.custom-confirm-modal .cancel-btn').click()
+  // The cancelled dialog fades out before it leaves the DOM.
+  await expect(page.locator('.custom-confirm-modal')).toHaveCount(0)
   await expect(rows).toHaveCount(2)
   expect(deletes).toEqual([])
 
