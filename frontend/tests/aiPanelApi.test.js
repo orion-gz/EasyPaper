@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { deleteConversationAPI, getConversationMessagesAPI, listConversationsAPI, streamChatAPI } from '../src/api.js'
+import {
+  deleteConversationAPI, getConversationMessagesAPI, listConversationsAPI, streamChatAPI, streamCompareChatAPI, streamGraphChatAPI,
+} from '../src/api.js'
 
 function withFetch(handler, run) {
   const original = globalThis.fetch
@@ -61,5 +63,32 @@ test('stream http error carries the code', () => withFetch(
   async () => {
     const err = await new Promise(resolve => streamChatAPI('doc', [], () => {}, () => {}, resolve, null, { conversationId: 'x' }))
     assert.equal(err.code, 'conversation_not_found')
+  },
+))
+
+test('streamGraphChatAPI parses conversation, answer and done events', () => withFetch(
+  () => sse([['conversation', { id: 'c1' }], ['answer', { delta: 'Hi ' }], ['answer', { delta: 'there' }], ['done', { answer_message_id: 7 }]]),
+  async calls => {
+    const events = []
+    let text = ''
+    const done = await new Promise((resolve, reject) => streamGraphChatAPI({ kind: 'graph', new_conversation: true, messages: [] }, {
+      onToken: delta => { text += delta }, onEvent: name => events.push(name), onDone: resolve, onError: reject,
+    }))
+    assert.equal(calls[0].url, '/api/chat/graph/stream')
+    assert.equal(JSON.parse(calls[0].init.body).kind, 'graph')
+    assert.deepEqual(events, ['conversation', 'answer', 'answer', 'done'])
+    assert.equal(text, 'Hi there')
+    assert.equal(done.answer_message_id, 7)
+  },
+))
+
+test('streamCompareChatAPI posts the body to the compare stream', () => withFetch(
+  () => sse([['answer', { delta: 'ok' }], ['done', {}]]),
+  async calls => {
+    await new Promise((resolve, reject) => streamCompareChatAPI({ doc_ids: ['a', 'b'], messages: [] }, {
+      onToken: () => {}, onDone: resolve, onError: reject,
+    }))
+    assert.equal(calls[0].url, '/api/chat/compare/stream')
+    assert.deepEqual(JSON.parse(calls[0].init.body).doc_ids, ['a', 'b'])
   },
 ))

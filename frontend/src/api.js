@@ -676,11 +676,7 @@ export async function deleteModelAPI(modelName) {
  * @returns {function} abort - 중단 함수
  */
 export function streamChatAPI(sessionId, messages, onToken, onDone, onError, imageBase64, context = {}, onEvent = null) {
-  const controller = new AbortController()
-  let completed = false
-  let failed = false
-
-  const requestBody = JSON.stringify({
+  return streamEvents('/chat/stream', {
     session_id: sessionId,
     messages,
     image_base64: imageBase64 || undefined,
@@ -690,12 +686,23 @@ export function streamChatAPI(sessionId, messages, onToken, onDone, onError, ima
     verify_evidence: Boolean(context.verifyEvidence),
     conversation_id: context.conversationId || undefined,
     new_conversation: context.newConversation ? true : undefined,
-  })
+  }, { onToken, onDone, onError, onEvent })
+}
+
+/**
+ * 채팅 스트림 공용 클라이언트: SSE(answer/done/error 등) 또는 plain text 응답을 읽는다.
+ * @returns {function} abort
+ */
+export function streamEvents(path, body, { onToken, onDone, onError, onEvent = null }) {
+  const controller = new AbortController()
+  let completed = false
+  let failed = false
+  const requestBody = JSON.stringify(body)
 
   const runRequest = async () => {
     let retryOriginal = false
     try {
-      const res = await fetch(API_BASE + '/chat/stream', {
+      const res = await fetch(API_BASE + path, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: requestBody,
         signal: controller.signal,
       })
@@ -832,95 +839,14 @@ export async function getChatHistoryAPI(sessionId) {
   return res.json()
 }
 
-/**
- * 여러 논문을 함께 컨텍스트로 제공해 비교/종합 질문에 답하는 스트리밍 API.
- * @param {string[]} docIds - 비교할 문서 ID 목록 (2~5개)
- * @param {Array} messages - [{role: 'user', content: '...'}, ...]
- */
-export function streamCompareChatAPI(docIds, messages, onToken, onDone, onError) {
-  const controller = new AbortController()
-
-  fetch(`${API_BASE}/chat/compare/stream`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      doc_ids: docIds,
-      messages: messages
-    }),
-    signal: controller.signal
-  })
-    .then(async (res) => {
-      if (!res.ok) { onError(await apiError(res)); return }
-
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-
-      while (true) {
-        const { value, done } = await reader.read()
-        if (done) break
-
-        const token = decoder.decode(value, { stream: true })
-        if (token) {
-          onToken(token)
-        }
-      }
-      onDone()
-    })
-    .catch((err) => {
-      if (err.name !== 'AbortError') {
-        onError(err)
-      }
-    })
-
-  return () => controller.abort()
+/** 여러 논문 비교 대화 스트림. body: {doc_ids, messages, conversation_id?, new_conversation?} */
+export function streamCompareChatAPI(body, handlers) {
+  return streamEvents('/chat/compare/stream', body, handlers)
 }
 
-/**
- * Research Graph 우측 사이드바에서 선택한 노드와 관련 논문/그래프 데이터를
- * 함께 참조해 답변을 스트리밍하는 API.
- */
-export function streamGraphChatAPI(payload, onToken, onDone, onError) {
-  const controller = new AbortController()
-
-  fetch(`${API_BASE}/chat/graph/stream`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      node_id: payload?.nodeId || null,
-      node_type: payload?.nodeType || null,
-      node_label: payload?.nodeLabel || null,
-      primary_doc_id: payload?.primaryDocId || null,
-      related_doc_ids: Array.isArray(payload?.relatedDocIds) ? payload.relatedDocIds : [],
-      graph_context: payload?.graphContext || null,
-      thread_id: payload?.threadId || null,
-      messages: Array.isArray(payload?.messages) ? payload.messages : [],
-    }),
-    signal: controller.signal,
-  })
-    .then(async (res) => {
-      if (!res.ok) { onError(await apiError(res)); return }
-
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-
-      while (true) {
-        const { value, done } = await reader.read()
-        if (done) break
-
-        const token = decoder.decode(value, { stream: true })
-        if (token) {
-          onToken(token)
-        }
-      }
-      onDone()
-    })
-    .catch((err) => {
-      if (err.name !== 'AbortError') {
-        onError(err)
-      }
-    })
-
-  return () => controller.abort()
+/** Research Graph·화이트보드 대화 스트림. body: {kind, board_id?, node_*, related_doc_ids, graph_context, messages, ...} */
+export function streamGraphChatAPI(body, handlers) {
+  return streamEvents('/chat/graph/stream', body, handlers)
 }
 
 /**
