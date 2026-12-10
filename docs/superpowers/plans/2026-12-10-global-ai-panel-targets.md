@@ -20,6 +20,7 @@
 3. **The three screens chat about their own context:**
    - Graph, whiteboard and Paper2Code must chat about what is on screen, with an input box and a working `[+]`.
    - In the graph, the papers related to the selected node are the context.
+4. **Most recent conversation:** opening the panel on a paper, the graph, a whiteboard or a Paper2Code paper enters that target's most recent conversation. The user should not have to pick it from the list (Task 7).
 
 **Deviations from the spec (flagged for review):**
 - **Paper labels:** graph and whiteboard answers name papers as `[논문: <title>]` instead of stable `[논문 N]` numbers.
@@ -76,7 +77,7 @@
    - The answer finishes into the conversation it started in.
    - The next question carries the new node.
    - `[논문: …]` labels in earlier answers keep pointing at the same papers.
-   - Pinned by `test_graph_turn_context_carries_node_papers_and_only_new_metadata` (Task 2) and the e2e `graph node selection updates the context chip without switching conversation` (Task 8).
+   - Pinned by `test_graph_turn_context_carries_node_papers_and_only_new_metadata` (Task 2) and the e2e `graph node selection updates the context chip without switching conversation` (Task 9).
 2. **A whiteboard conversation is opened from the list while another tab is focused, or after its board was deleted:**
    - With the board present: the whole board is the context.
    - With the board deleted: the conversation is gone from lists, and a send gets 404 `conversation_not_found`.
@@ -85,7 +86,7 @@
 4. **Paper2Code quote from the editor while the panel shows another target:**
    - The panel switches to that paper's Paper2Code target with the code quote chip.
    - The code goes as `quoted_code`, not pasted into the question text.
-   - Pinned by `test_code_quote_goes_out_as_quoted_code` (Task 7 unit) and the Task 11 e2e.
+   - Pinned by `test_code_quote_goes_out_as_quoted_code` (Task 12 unit) and the Task 12 e2e.
 5. **Legacy history:**
    - Old compare and Paper2Code chats show up as exactly one legacy conversation each.
    - New messages never leak into them.
@@ -545,7 +546,7 @@ Expected: FAIL
     - It posts JSON to `API_BASE + path`.
   - `streamChatAPI(...)`: same signature, now delegating.
   - `streamGraphChatAPI(body, handlers)`, `streamCompareChatAPI(body, handlers)`: thin wrappers over `streamEvents('/chat/graph/stream' | '/chat/compare/stream', body, handlers)`.
-  - Remove `getCompareChatHistoryAPI` and `getCompareChatSessionsAPI`. Remove `getChatSessionsAPI` / `getChatHistoryAPI` in Task 12 when their last caller goes.
+  - Remove `getCompareChatHistoryAPI` and `getCompareChatSessionsAPI`. Remove `getChatSessionsAPI` / `getChatHistoryAPI` in Task 13 when their last caller goes.
 
 - [ ] **Step 1: Write the failing test** (fake `fetch` as the file already does)
 
@@ -567,7 +568,73 @@ test('streamGraphChatAPI parses conversation, answer and done events', async () 
 
 ---
 
-### Task 7: Panel capabilities the new targets need
+### Task 7: Enter the target's most recent conversation
+
+**Files:**
+- Modify: `frontend/src/aiPanel/panelState.js`, `frontend/src/aiPanel/aiPanel.js` (`showCurrent` ~280, `api.open` ~725), `frontend/src/main.js` (`openDocumentChat` ~8694 and the runtime `openAiPanel` ~19653 drop `recent`)
+- Test: `frontend/tests/aiPanelState.test.js`, e2e `frontend/tests/e2e/ai-panel.spec.js`
+
+**Interfaces:**
+- **The rule** (user decision 2026-12-10, every kind):
+  - When the panel shows a target with no remembered conversation, it enters that target's most recent conversation (`listConversationsAPI({ kind, target })[0]`, already sorted newest first).
+  - Only when the target has none does it show an empty new conversation.
+  - A remembered conversation still wins.
+  - This replaces the spec's "or an empty new one if it has none" for targets that do have conversations.
+- **`panelState.enter(conversationId)`:**
+  - Sets `view = { target: view.target, conversationId }` (a new view object) and remembers it.
+  - It keeps the quote. Unlike `pick`, it does not pin.
+- **`aiPanel`, inside `showCurrent()`:**
+  - Applies only when the panel is visible: a closed panel never fetches on tab focus.
+  - Runs once per view object with `target` set and `conversationId` null, tracked in a `WeakSet`.
+  - Fetches the list, then calls `state.enter(rows[0].id)` and re-shows, but only if all of these still hold:
+    - the same view is current;
+    - it has no conversation id;
+    - its record has no messages and no pending stream;
+    - `rows[0]` exists.
+  - `[+]` (`startNew`) creates a new view object and marks it checked, so the fetch never overrides a deliberate new conversation.
+  - When a remembered conversation 404s (`forgetConversation`), the resulting empty view is unchecked, so it falls back to the most recent one.
+- **The `recent` option of `api.open` goes away;** the rule covers it. Callers drop `recent: true`. Task 11's `openCompareChat` calls `aiPanel.open({ target })`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```js
+test('enter shows a conversation on the same target and keeps the quote', () => {
+  const state = createPanelState({ storage: null })
+  state.quote(docA, { text: 'q' })
+  state.enter('conv-1')
+  assert.deepEqual([state.get().conversationId, state.get().quote?.text, state.get().pinned], ['conv-1', 'q', false])
+  state.focus(docB); state.focus(docA)
+  assert.equal(state.get().conversationId, 'conv-1')
+})
+```
+
+e2e in `ai-panel.spec.js`:
+
+```js
+test('opening a paper enters its most recent conversation', async ({ page }) => {
+  const older = { ...convA, id: 'conv-a-old', title: 'Older', last_message_at: '2026-11-01T00:00:00Z', messages: [] }
+  const newer = { ...convA, messages: [{ id: 1, role: 'user', content: 'Question about A' }, { id: 2, role: 'assistant', content: 'Answer A' }] }
+  await setupPanel(page, { conversations: [newer, older] })
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('Question about A')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Answer A')
+  await expect(panel(page).locator('#ai-panel-list')).toBeHidden()
+})
+test('[+] keeps an empty new conversation even though the paper has older ones', async ({ page }) => { ... })
+test('a closed panel does not fetch conversations on tab focus', async ({ page }) => { ...state.listed stays empty while switching tabs... })
+```
+
+The graph, whiteboard and Paper2Code e2e tests in Tasks 9, 10 and 12 each add one case: with a mocked existing conversation for that target, opening the panel on that page shows it.
+
+- [ ] **Step 2: Run** `node --test tests/aiPanelState.test.js` and `npm run build && npx playwright test tests/e2e/ai-panel.spec.js`. Expected: FAIL on the new cases.
+- [ ] **Step 3: Implement**
+- [ ] **Step 4: Run** the same commands plus `npm run test:unit`. Expected: PASS. Earlier `ai-panel.spec.js` cases that expected an empty new conversation on a target with conversations change to expect the most recent one. Ledger each change.
+- [ ] **Step 5: Commit** — `feat(chat): AI panel enters the target's most recent conversation`
+
+---
+
+### Task 8: Panel capabilities the new targets need
 
 **Files:**
 - Modify: `frontend/src/aiPanel/aiPanel.js`, `frontend/src/aiPanel/documentAdapter.js`, `frontend/src/main.js` (the `installAiPanel` call ~3656), `frontend/src/styles/ai-panel.css`, `frontend/src/locales/{ko,en}/chat.json`
@@ -612,7 +679,7 @@ If the fake DOM in `tests/paper2codeChat.test.js` cannot host the panel (it need
 
 ---
 
-### Task 8: Graph target and removal of the graph chat
+### Task 9: Graph target and removal of the graph chat
 
 **Files:**
 - Create: `frontend/src/aiPanel/graphAdapter.js`
@@ -680,7 +747,7 @@ test('[+] on the graph page starts a new graph conversation', async ({ page }) =
 
 ---
 
-### Task 9: Whiteboard target
+### Task 10: Whiteboard target
 
 **Files:**
 - Create: `frontend/src/aiPanel/whiteboardAdapter.js`
@@ -740,7 +807,7 @@ e2e: `whiteboard page chats about the board and switches target with the board`.
 
 ---
 
-### Task 10: Compare target and removal of the compare screen
+### Task 11: Compare target and removal of the compare screen
 
 **Files:**
 - Create: `frontend/src/aiPanel/compareAdapter.js`
@@ -765,7 +832,7 @@ e2e: `whiteboard page chats about the board and switches target with the board`.
   - `starterPrompt`: `chat:compare.starter`.
   - `composerTools`: the same `aiPanelProvider` element as the document adapter. The panel moves it between kinds.
 - **Entry points:**
-  - `openCompareChat(ids)` in `main.js` fetches the docs, then calls `aiPanel.open({ target: compareTarget(docs), recent: true })`.
+  - `openCompareChat(ids)` in `main.js` fetches the docs, then calls `aiPanel.open({ target: compareTarget(docs) })`. Task 7's rule enters the most recent conversation.
   - Library selection buttons, `launchCompareByDocIds`, the whiteboard `openCompareDocs` and the `#compare?ids=…` deep link all call it. The deep link then routes to `#library`.
 
 - [ ] **Step 1: Write the failing e2e** (rewrite `compare-chat.spec.js`)
@@ -789,7 +856,7 @@ test('a compare conversation with a deleted paper is read-only', async ({ page }
 
 ---
 
-### Task 11: Paper2Code target and removal of the assistant pane
+### Task 12: Paper2Code target and removal of the assistant pane
 
 **Files:**
 - Create: `frontend/src/aiPanel/paper2codeAdapter.js` (gets `buildCodeChatRequestPayload` and `formatQuoteChipLabel` from `paper2codeChat.js`)
@@ -851,7 +918,7 @@ e2e:
 
 ---
 
-### Task 12: AI Chats page with every conversation and an in-page chat view; tools-card icon
+### Task 13: AI Chats page with every conversation and an in-page chat view; tools-card icon
 
 **Files:**
 - Modify:
@@ -898,7 +965,7 @@ test('AI Chats lists every kind and opens a conversation inside the page', async
 
 ---
 
-### Task 13: Real-provider smoke and cleanup
+### Task 14: Real-provider smoke and cleanup
 
 **Files:** none committed except fixes.
 

@@ -349,6 +349,9 @@ Old UIs keep working on their old endpoints until their step replaces them.
 - AI Chats page: the "대화" action shows the conversation in a chat view inside the page
   (list left, thread and composer right), not in the side panel. This replaces "a row
   opens the panel on that conversation" above.
+- Every target (paper, graph, whiteboard, Paper2Code, compare): with no remembered
+  conversation, the panel enters the target's most recent conversation; an empty new one
+  only when the target has none. This replaces "or an empty new one if it has none".
 
 ## My calls (not discussed with the user)
 
