@@ -480,3 +480,11 @@ test('a whiteboard chatted about from AI Chats sends the whole board, not its se
   await expect(page.locator('#ai-panel-inline .chat-message.assistant')).toContainText('Board answer')
   expect(streams.bodies[0].graph_context).toContain('Other idea')
 })
+
+test('Paper2Code conversations use their own provider picker, not the document chat picker', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPaper2Code(page)
+  await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('#ai-panel-paper2code-provider')).toBeVisible()
+  await expect(panel(page).locator('#ai-panel-provider')).toHaveCount(0)
+})

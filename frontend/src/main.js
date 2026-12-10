@@ -3624,7 +3624,7 @@ async function checkAuthentication() {
         document.querySelector('.workspace-topnav-actions').append(actions)
       }
       const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, composerTools: aiPanelProvider, loadDocument: fetchLibraryDoc, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
-      aiPanelAdapters ||= { document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: whiteboardAiProvider }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: aiPanelProvider, modelSelection: () => chatSidebarPicker.getValue(), navigate: hash => { location.hash = hash } }) }
+      aiPanelAdapters ||= { document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: whiteboardAiProvider }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: paper2codeAiProvider, modelSelection: () => paper2codeChatPicker.getValue(), navigate: hash => { location.hash = hash } }) }
       aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete })
       await tabWorkspace.start(state.username, workspaceModeController.getMode())
     } else if (location.hash && location.hash.startsWith('#viewer?id=')) {
@@ -4433,6 +4433,10 @@ const graphChatPicker = new ProviderModelPicker(graphAiProvider, {
   compact: true,
   onChange: (provider, model) => changeProviderAndModel('graph', provider, model),
 })
+// The paper2code kind's composer tools: its own per-request picker with effort, seeded from the
+// chat setting; a change stays with code chat and is not saved to settings.
+const paper2codeAiProvider = Object.assign(document.createElement('div'), { id: 'ai-panel-paper2code-provider' })
+const paper2codeChatPicker = new ProviderModelPicker(paper2codeAiProvider, { compact: true, enableApiEffort: true })
 // The whiteboard kind's composer tools in the AI panel (whiteboard settings group).
 const whiteboardAiProvider = Object.assign(document.createElement('div'), { id: 'ai-panel-whiteboard-provider' })
 const whiteboardChatPicker = new ProviderModelPicker(whiteboardAiProvider, {
@@ -4853,6 +4857,7 @@ async function refreshSystemSettings() {
     const whiteboardModel = sys.whiteboard_model || sys.chat_model
 
     chatSidebarPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
+    paper2codeChatPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
     graphChatPicker?.setValue(graphProvider, graphModel)
     whiteboardAiPicker?.setValue(whiteboardProvider, whiteboardModel)
     whiteboardChatPicker.setValue(whiteboardProvider, whiteboardModel)
