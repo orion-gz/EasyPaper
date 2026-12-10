@@ -31,6 +31,7 @@ import { createWorkspaceTabs } from './workspaceTabs.js'
 import { installAiPanel } from './aiPanel/aiPanel.js'
 import { createDocumentAdapter } from './aiPanel/documentAdapter.js'
 import { createGraphAdapter } from './aiPanel/graphAdapter.js'
+import { PAGE_KINDS, createPageAdapter } from './aiPanel/pageAdapter.js'
 import { createWhiteboardAdapter } from './aiPanel/whiteboardAdapter.js'
 import { compareTarget, createCompareAdapter } from './aiPanel/compareAdapter.js'
 import { createPaper2CodeAdapter } from './aiPanel/paper2codeAdapter.js'
@@ -3625,7 +3626,7 @@ async function checkAuthentication() {
         document.querySelector('.workspace-topnav-actions').append(actions)
       }
       const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, composerTools: aiPanelProvider, loadDocument: fetchLibraryDoc, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
-      aiPanelAdapters ||= { document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: whiteboardAiProvider }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: paper2codeAiProvider, modelSelection: () => paper2codeChatPicker.getValue(), navigate: hash => { location.hash = hash } }) }
+      aiPanelAdapters ||= { ...Object.fromEntries(PAGE_KINDS.map(kind => [kind, createPageAdapter({ kind, mode: () => workspaceModeController.getMode(), label: k => workspaceModeController.getPageLabel(k), context: () => pageAiContext(kind), composerTools: aiPanelProvider })])), document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: whiteboardAiProvider }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: paper2codeAiProvider, modelSelection: () => paper2codeChatPicker.getValue(), navigate: hash => { location.hash = hash } }) }
       aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete })
       // Back/forward sit right of the AI panel button.
       if (!$('workspace-history-nav')) mountHistoryNav(document.querySelector('.workspace-topnav-actions'))
@@ -7228,11 +7229,19 @@ function replaceDocSelection(nextIds) {
   updateSelectToolbarUI()
 }
 
+// Task 7 fills notes and history.
+function pageAiContext(kind) {
+  return kind === 'library' ? { selectedDocIds: [...selectedDocIds], visibleDocIds: getVisibleDocIds() } : {}
+}
+
 function updateSelectToolbarUI() {
   const count = selectedDocIds.size
   const toolbar = $('lib-select-toolbar')
-  if (!toolbar) return
+  if (toolbar) renderSelectToolbar(toolbar, count)
+  document.dispatchEvent(new CustomEvent('easypaper:ai-context-changed'))
+}
 
+function renderSelectToolbar(toolbar, count) {
   if (count > 0 && state.currentLibraryTab !== 'trash') {
     toolbar.classList.remove('hidden')
     const countEl = $('lib-select-count')

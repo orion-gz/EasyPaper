@@ -76,5 +76,20 @@
   "chats.filter.graph": "Research Graph",
   "chats.filter.whiteboard": "Whiteboards",
   "chats.filter.paper2code": "Paper2Code",
-  "chats.listTitle": "Conversations"
+  "chats.listTitle": "Conversations",
+  "panel.targets.library": "Library",
+  "panel.targets.dashboard": "Home",
+  "panel.targets.history": "Reading history",
+  "panel.targets.notes": "Notes",
+  "page.scopeSelected": "{{count}} selected",
+  "page.scopeVisible": "{{count}} on screen",
+  "page.scopeDays": "Last {{count}} days",
+  "page.scopeAllTime": "All time",
+  "page.starter.library": "Suggest what to read next and what to read first",
+  "page.starter.libraryGeneral": "Group my documents by topic",
+  "page.starter.dashboard": "List the papers I left half-read and what to pick up next",
+  "page.starter.dashboardGeneral": "List the documents I left half-read and what to pick up next",
+  "page.starter.history": "Summarize what I read in this period and what my questions show",
+  "page.starter.notes": "Group my notes by topic and write review questions",
+  "page.excluded": "{{count}} local-only items were not sent to the external AI."
 }

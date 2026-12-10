@@ -10235,5 +10235,50 @@
   },
   "chat:chats.listTitle": {
     "description": "Heading of the conversation list card on the AI Chats page."
+    },
+  "chat:panel.targets.library": {
+    "description": "AI panel header label for a conversation about the paper library page."
+  },
+  "chat:panel.targets.dashboard": {
+    "description": "AI panel header label for a conversation about the home (dashboard) page."
+  },
+  "chat:panel.targets.history": {
+    "description": "AI panel header label for a conversation about the reading history page."
+  },
+  "chat:panel.targets.notes": {
+    "description": "AI panel header label for a conversation about the notes page."
+  },
+  "chat:page.scopeSelected": {
+    "description": "AI panel context chip on the library page: number of selected documents the question is about. {{count}} is the number."
+  },
+  "chat:page.scopeVisible": {
+    "description": "AI panel context chip on the library page: number of documents currently listed on screen. {{count}} is the number."
+  },
+  "chat:page.scopeDays": {
+    "description": "AI panel context chip on the reading history page: the period in days. {{count}} is the number of days."
+  },
+  "chat:page.scopeAllTime": {
+    "description": "AI panel context chip on the reading history page when no period limit is set."
+  },
+  "chat:page.starter.library": {
+    "description": "Starter question in an empty AI panel conversation on the research library page."
+  },
+  "chat:page.starter.libraryGeneral": {
+    "description": "Starter question in an empty AI panel conversation on the general-mode library page."
+  },
+  "chat:page.starter.dashboard": {
+    "description": "Starter question in an empty AI panel conversation on the research home page."
+  },
+  "chat:page.starter.dashboardGeneral": {
+    "description": "Starter question in an empty AI panel conversation on the general-mode home page."
+  },
+  "chat:page.starter.history": {
+    "description": "Starter question in an empty AI panel conversation on the reading history page."
+  },
+  "chat:page.starter.notes": {
+    "description": "Starter question in an empty AI panel conversation on the notes page."
+  },
+  "chat:page.excluded": {
+    "description": "Toast shown when local-only documents were left out of a page conversation sent to an external AI. {{count}} is the number left out."
   }
 }
