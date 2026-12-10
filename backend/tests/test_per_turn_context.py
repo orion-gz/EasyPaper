@@ -199,3 +199,29 @@ def test_paper2code_cli_chat_rotates_too(isolated_dirs, monkeypatch):
     ask()
     assert llm_client._session_generation("doc/paper2code") == 1
     assert "P2C-SYSTEM" in seen[1][0]
+
+
+def test_cli_sends_each_rendered_page_image_once_per_session(isolated_dirs, monkeypatch):
+    seen = _fake_cli(monkeypatch)
+    attached = []
+    monkeypatch.setattr(llm_client, "_save_chat_capture_image", lambda _sid, image: attached.append(image) or "/img.png")
+
+    def ask(page, image="PAGE"):
+        async def run():
+            return [t async for t in llm_client.stream_chat(
+                "FIXED-SYSTEM", [{"role": "user", "content": "Explain this page"}], session_id="doc",
+                page_image_b64=image, page_image_page=page, turn_evidence=[_ev(f"ev_{page}", page or 1)],
+            )]
+        return asyncio.run(run())
+
+    ask(5)
+    ask(5)  # 같은 세션이 이미 본 페이지: 이미지를 다시 싣지 않고 앞서 받았다고만 적는다
+    assert attached == ["PAGE"] and "/img.png" not in seen[1][0]
+    assert "page 5 image was attached earlier" in seen[1][0]
+    ask(7)
+    ask(None, image="CAPTURE")  # 사용자가 직접 캡처한 이미지는 매번 보낸다
+    assert attached == ["PAGE", "PAGE", "CAPTURE"]
+    assert llm_client.get_provider_session_meta("doc", "claude_code")["sent_page_images"] == [5, 7]
+    llm_client.bump_session_generation("doc")  # 새 대화는 이미지를 본 적이 없다
+    ask(5)
+    assert attached[-1] == "PAGE" and "attached earlier" not in seen[-1][0]

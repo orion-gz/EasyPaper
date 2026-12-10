@@ -95,9 +95,11 @@ def test_screen_context_visual_attachment_rules(
     import routers.chat as chat_router
     captures = []
 
-    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None, turn_header="", turn_evidence=(), **_kwargs):
+    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None, turn_header="", turn_evidence=(), **kwargs):
         evidence_id = turn_evidence[0]["evidence_id"]
         captures.append(page_image_b64)
+        # 자동 렌더링한 이미지만 페이지 번호를 달아 CLI 세션이 중복을 걸러낼 수 있게 한다
+        assert kwargs["page_image_page"] == (1 if expect_visual else None)
         yield "Supported claim [E:" + evidence_id + "]."
 
     monkeypatch.setattr(chat_router, "stream_chat", fake_stream)

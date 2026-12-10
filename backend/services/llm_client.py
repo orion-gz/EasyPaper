@@ -1184,6 +1184,7 @@ async def stream_chat(
     usage_label: str = None,
     turn_header: str = "",
     turn_evidence=(),
+    page_image_page: int = None,
 ) -> AsyncGenerator[str, None]:
     """
     논문 관련 질문 답변 결과를 스트리밍합니다. (선택된 AI Provider에 따름)
@@ -1194,7 +1195,8 @@ async def stream_chat(
 
     page_image_b64가 있으면(캡처 이미지나 자동 렌더링한 페이지) vision provider에는
     최신 질문 메시지에 이미지를 싣고, CLI provider에는 파일로 저장해 경로를 알린다
-    (codex는 --image로 직접 첨부).
+    (codex는 --image로 직접 첨부). page_image_page는 자동 렌더링한 페이지 번호로,
+    CLI 세션이 그 페이지 이미지를 이미 받았으면 다시 보내지 않는다.
     """
     if config_group == "graph":
         provider = get_graph_provider()
@@ -1217,6 +1219,14 @@ async def stream_chat(
         _rotate_large_session(session_id, provider)
         include_full_context = not _chat_context_already_sent(session_id, provider)
         sent = {} if include_full_context else get_sent_evidence(session_id, provider)
+        # 이미 본 페이지 이미지(약 1.5k token)는 다시 싣지 않는다.
+        # ponytail: 이번 턴에 대화가 사라져 새로 시작하거나 CLI 자동 compact로 이미지가 밀려나면
+        # 이미지 없이 답한다(근거 본문은 간다). 문제가 보이면 fresh_prompt에 이미지를 다시 싣는다.
+        provider_meta = {} if include_full_context else get_provider_session_meta(session_id, provider) or {}
+        sent_pages = provider_meta.get("sent_page_images", [])
+        if page_image_page and page_image_page in sent_pages:
+            page_image_b64 = None
+            turn_header = f"{turn_header}\nThe page {page_image_page} image was attached earlier in this conversation.".lstrip()
         image_path = _save_chat_capture_image(session_id, page_image_b64) if page_image_b64 else None
         question = question_text
         if image_path and provider != "codex":
@@ -1247,6 +1257,9 @@ async def stream_chat(
         _add_sent_chars(session_id, provider, sent_chars)
         if turn_evidence:
             _record_sent_evidence(session_id, provider, turn_evidence)
+        if page_image_b64 and page_image_page:
+            _update_provider_meta(session_id, provider, lambda meta: meta.__setitem__(
+                "sent_page_images", sorted({*meta.get("sent_page_images", []), page_image_page})))
         return
 
     block = _turn_context_block(turn_header, turn_evidence)
