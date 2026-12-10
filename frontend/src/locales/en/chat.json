@@ -69,5 +69,11 @@
   "whiteboard.scopeSelection": "{{count}} selected items",
   "whiteboard.scopeVisible": "Visible area",
   "whiteboard.scopeBoard": "Whole board",
-  "compare.deletedPaper": "Deleted paper"
+  "compare.deletedPaper": "Deleted paper",
+  "chats.filter.all": "All",
+  "chats.filter.document": "Documents",
+  "chats.filter.compare": "Comparisons",
+  "chats.filter.graph": "Research Graph",
+  "chats.filter.whiteboard": "Whiteboards",
+  "chats.filter.paper2code": "Paper2Code"
 }

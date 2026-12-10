@@ -14,13 +14,10 @@ from services.conversations import (GRAPH_TARGET, compare_key, compare_target, c
                                     create_conversation, message_key, require_conversation)
 from services.db import (
     db_save_chat_message,
-    db_get_chat_history,
     db_get_translation,
     db_save_chat_evidence,
     db_save_chat_verification,
-    db_list_assistant_chat_sessions,
     db_upsert_compare_session,
-    db_list_compare_chat_sessions,
 )
 from services.library import save_chat_quote_image
 from services.auth import get_current_user
@@ -744,9 +741,6 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
     return _sse_response(_sse_answer(conversation, announce, tokens, save_answer))
 
 
-# 아래 두 엔드포인트(/chat/compare/*)는 "/chat/{session_id}/history"보다
-# 반드시 먼저 등록해야 한다 - 그렇지 않으면 "compare"가 session_id 경로
-# 파라미터로 잡아먹혀 이 라우트에 절대 도달하지 못한다.
 @router.post("/chat/compare/stream")
 async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depends(get_current_user)):
     """여러 논문을 함께 컨텍스트로 제공해, 논문 간 비교/종합 질문에 답하는
@@ -828,32 +822,3 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
 
     tokens = stream_chat(system_prompt, history_messages, session_id=conversation["session_key"])
     return _sse_response(_sse_answer(conversation, not data.conversation_id, tokens, save_answer))
-
-
-@router.get("/chat/sessions")
-async def get_chat_sessions(document_mode: Optional[str] = None, current_user: str = Depends(get_current_user)):
-    """현재 사용자가 AI 어시스턴트(단일 논문) 기능으로 나눈 채팅 세션 목록을
-    최근 대화 순으로 반환합니다."""
-    sessions = db_list_assistant_chat_sessions(current_user, document_mode=document_mode)
-    return {"sessions": sessions}
-
-
-@router.get("/chat/compare-sessions")
-async def get_compare_chat_sessions(current_user: str = Depends(get_current_user)):
-    """현재 사용자가 논문 비교 기능으로 나눈 채팅 세션 목록을 최근 대화 순으로
-    반환합니다."""
-    sessions = db_list_compare_chat_sessions(current_user)
-    return {"sessions": sessions}
-
-
-@router.get("/chat/{session_id}/history")
-async def get_chat_history(session_id: str, current_user: str = Depends(get_current_user)):
-    """특정 문서의 이전 채팅 히스토리를 반환합니다."""
-    owner = sessions.get(session_id)
-    if owner:
-        if owner.get('username') != current_user:
-            raise HTTPException(status_code=404, detail="세션을 찾을 수 없습니다.")
-    else:
-        require_owned_document(session_id, current_user)
-    history = db_get_chat_history(session_id, include_revision=True)
-    return {"history": history}

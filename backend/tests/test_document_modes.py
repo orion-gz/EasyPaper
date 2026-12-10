@@ -160,17 +160,6 @@ def test_research_cache_candidates_include_legacy_key_only_for_legacy_classifica
     assert len(general) == 1
 
 
-def test_chat_sessions_filter_by_document_mode(isolated_dirs):
-    db = isolated_dirs["db"]
-    db.db_save_document("r-chat", "admin", "r.pdf", "/x", 1, {})
-    db.db_save_document("g-chat", "admin", "g.pdf", "/x", 1, {}, "general", "manual")
-    db.db_save_chat_message("r-chat", "user", "research")
-    db.db_save_chat_message("g-chat", "user", "general")
-    sessions = db.db_list_assistant_chat_sessions("admin", document_mode="general")
-    assert [session["doc_id"] for session in sessions] == ["g-chat"]
-    assert sessions[0]["document_type"] == "manual"
-
-
 def test_non_english_page_does_not_emit_advanced_english_words():
     raw = json.dumps({
         "advanced_words": [{"term": "Ubiquitous", "lemma": "ubiquitous", "level": "GRE", "meaning": "편재하는"}],

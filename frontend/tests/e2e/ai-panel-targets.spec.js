@@ -317,3 +317,70 @@ test('opening the panel on Paper2Code enters the paper\'s most recent code conve
   await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('Earlier code question')
   await expect(panel(page).locator('.chat-message.assistant')).toContainText('Earlier code answer')
 })
+
+// ── AI Chats page ──
+const at = '2026-12-09T00:00:00Z'
+const ALL_KINDS = [
+  { id: 'doc-c', kind: 'document', target: 'doc-A', target_label: 'Document A', title: 'Document question', legacy: 0, created_at: at, last_message_at: at },
+  { id: 'cmp-c', kind: 'compare', target: 'doc-A,doc-B', target_label: 'Document A · Document B', title: 'Compare question', legacy: 0, created_at: at, last_message_at: at },
+  {
+    id: 'graph-c', kind: 'graph', target: 'graph', target_label: '', title: 'Graph question', legacy: 0, created_at: at, last_message_at: at,
+    messages: [{ id: 1, role: 'user', content: 'Graph question' }, { id: 2, role: 'assistant', content: 'Graph answer before' }],
+  },
+  { id: 'wb-c', kind: 'whiteboard', target: 'wb_1', target_label: 'Board One', title: 'Board question', legacy: 0, created_at: at, last_message_at: at },
+  { id: 'p2c-c', kind: 'paper2code', target: 'doc-A', target_label: 'Document A', title: 'Code question', legacy: 0, created_at: at, last_message_at: at },
+]
+
+test('AI Chats lists every kind and opens a conversation inside the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockBaseRoutes(page, { documents: COMPARE_DOCS })
+  const state = await mockConversations(page, ALL_KINDS)
+  const streams = answerStreams(state, 'graph', 'graph', 'Graph follow-up answer')
+  await page.route('**/api/chat/graph/stream', streams.handler)
+  await gotoApp(page)
+  await page.locator('.sidebar-nav-item[data-page="chats"]').click()
+  const rows = page.locator('#page-chats .aic-row')
+  await expect(rows).toHaveCount(5)
+  await expect(rows.filter({ hasText: 'Board question' })).toContainText('Board One')
+  await page.locator('#page-chats [data-kind-filter="graph"]').click()
+  await expect(rows).toHaveCount(1)
+  await rows.locator('[data-action="chat"]').click()
+  const inline = page.locator('#page-chats #ai-panel-inline')
+  await expect(inline.locator('.chat-message')).toHaveCount(2)
+  await expect(inline.locator('.ai-panel-conv-title')).toHaveText('Graph question')
+  await expect(page.locator('#ai-panel')).toBeHidden()
+  await inline.locator('#ai-panel-inline-input').fill('follow up')
+  await inline.locator('#ai-panel-inline-input').press('Enter')
+  await expect(inline.locator('.chat-message.assistant')).toHaveCount(2)
+  expect(streams.bodies[0]).toMatchObject({ kind: 'graph', conversation_id: 'graph-c' })
+  await expect(page.locator('#ai-panel')).toBeHidden()
+})
+
+test('#chat?id= opens that paper\'s latest conversation inside the AI Chats page', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockBaseRoutes(page, { documents: COMPARE_DOCS })
+  const saved = { ...ALL_KINDS[0], messages: [{ id: 1, role: 'user', content: 'Document question' }, { id: 2, role: 'assistant', content: 'Document answer' }] }
+  await mockConversations(page, [saved, ALL_KINDS[2]])
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#chat?id=doc-A' })
+  await expect(page.locator('#page-chats')).toHaveClass(/active/)
+  await expect(page.locator('#ai-panel-inline .ai-panel-conv-title')).toHaveText('Document question')
+  await expect(page.locator('#ai-panel-inline .chat-message.assistant')).toContainText('Document answer')
+  await expect(page.locator('#ai-panel')).toBeHidden()
+})
+
+test('the side panel takes its composer tools back from the AI Chats page', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockBaseRoutes(page, { documents: COMPARE_DOCS })
+  await mockConversations(page, [{ ...ALL_KINDS[0], messages: [{ id: 1, role: 'user', content: 'Document question' }, { id: 2, role: 'assistant', content: 'Document answer' }] }])
+  await gotoApp(page)
+  const openSide = () => page.evaluate(() => window.__easypaperAiPanel.open({ target: { kind: 'document', id: 'doc-A', label: 'Document A' } }))
+  await openSide()
+  await expect(page.locator('#ai-panel #ai-panel-provider')).toBeVisible()
+  await page.evaluate(() => window.__easypaperAiPanel.close())
+  await page.locator('.sidebar-nav-item[data-page="chats"]').click()
+  await page.locator('#page-chats .aic-row [data-action="chat"]').click()
+  await expect(page.locator('#ai-panel-inline #ai-panel-provider')).toBeVisible()
+  await openSide()
+  await expect(page.locator('#ai-panel #ai-panel-provider')).toBeVisible()
+})

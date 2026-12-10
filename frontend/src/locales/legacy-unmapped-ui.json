@@ -60,8 +60,6 @@
     "원문 링크 찾기"
   ],
   "src/pages/aiChatsPage.js": [
-    "논문별",
-    "문서별",
     "어제"
   ],
   "src/pages/dashboardPage.js": [

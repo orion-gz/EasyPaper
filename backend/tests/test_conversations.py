@@ -170,7 +170,8 @@ def test_new_conversation_streams_with_its_own_cli_key(test_client, grounded_doc
     assert seen == [f"grounded-doc/conv/{conv['id']}"]
     msgs = test_client.get(f"/api/conversations/{conv['id']}/messages").json()["messages"]
     assert [m["role"] for m in msgs] == ["user", "assistant"] and msgs[1]["evidence"]
-    assert test_client.get("/api/chat/grounded-doc/history").json()["history"] == []  # legacy untouched
+    from services.db import db_get_chat_history
+    assert db_get_chat_history("grounded-doc") == []  # legacy untouched
 
     _events(_ask(test_client, "And table 2?", conversation_id=conv["id"]))
     assert seen[-1] == f"grounded-doc/conv/{conv['id']}"
@@ -182,7 +183,8 @@ def test_legacy_request_keeps_document_key(test_client, grounded_doc, monkeypatc
     seen = _fake_stream(monkeypatch)
     events = _events(_ask(test_client))
     assert events[0][0] == "context" and seen == ["grounded-doc"]
-    assert len(test_client.get("/api/chat/grounded-doc/history").json()["history"]) == 2
+    from services.db import db_get_chat_history
+    assert len(db_get_chat_history("grounded-doc")) == 2
 
 
 def test_new_conversation_has_its_own_evidence_ledger(test_client, grounded_doc, monkeypatch):

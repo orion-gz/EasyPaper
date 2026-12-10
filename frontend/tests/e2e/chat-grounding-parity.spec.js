@@ -17,14 +17,6 @@ function sse(frames) {
 
 test('standalone chat renders evidence and retries one failed question without duplication', async ({ page }) => {
   await mockBaseRoutes(page, { documents: [documentRecord] })
-  await page.route('**/api/chat/sessions*', route => route.fulfill({
-    status: 200, contentType: 'application/json',
-    body: JSON.stringify({ sessions: [{
-      doc_id: documentRecord.id, title: 'Grounded Paper', filename: 'grounded.pdf',
-      created_at: documentRecord.created_at, last_message_at: documentRecord.created_at,
-      document_mode: 'research', document_type: 'research_paper',
-    }] }),
-  }))
   await page.route('**/api/library/grounded-chat-doc/pdf', route => route.fulfill({
     status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
   }))
@@ -76,32 +68,32 @@ test('standalone chat renders evidence and retries one failed question without d
   await gotoApp(page)
   await page.click('.sidebar-nav-item[data-page="chats"]')
   await page.click('.aic-action-btn[data-action="chat"]')
-  await expect(page.locator('#ai-panel')).toBeVisible()
-  await expect(page.locator('#ai-panel-messages [data-evidence-id="ev_saved"]')).toBeVisible()
-  await expect(page.locator('#ai-panel-messages .chat-verification-badge').first()).toBeVisible()
+  await expect(page.locator('#ai-panel-inline')).toBeVisible()
+  await expect(page.locator('#ai-panel-inline-messages [data-evidence-id="ev_saved"]')).toBeVisible()
+  await expect(page.locator('#ai-panel-inline-messages .chat-verification-badge').first()).toBeVisible()
 
-  await page.fill('#ai-panel-input', 'ground this')
-  await page.click('#ai-panel-send')
-  const citation = page.locator('#ai-panel-messages [data-page-citation="1"]').last()
+  await page.fill('#ai-panel-inline-input', 'ground this')
+  await page.click('#ai-panel-inline-send')
+  const citation = page.locator('#ai-panel-inline-messages [data-page-citation="1"]').last()
   await expect(citation).toBeVisible()
   await expect(citation.locator('.chat-evidence-card')).toHaveCount(1)
-  await expect(page.locator('#ai-panel-messages .chat-verification-badge').last()).toBeVisible()
+  await expect(page.locator('#ai-panel-inline-messages .chat-verification-badge').last()).toBeVisible()
   expect(requests[0].screen_context).toEqual({ mode: 'standalone', include_visual: false })
   expect(requests[0].current_page).toBeUndefined()
   expect(requests[0].selected_text).toBeUndefined()
 
-  await page.locator('#ai-panel-messages .chat-message.assistant .msg-action-btn', { hasText: '근거 검증' }).last().click()
+  await page.locator('#ai-panel-inline-messages .chat-message.assistant .msg-action-btn', { hasText: '근거 검증' }).last().click()
   await expect.poll(() => requests.length).toBe(2)
   expect(requests[1].verify_evidence).toBe(true)
   expect(requests[1].messages.at(-1).content).toContain('Grounded answer [p.1]')
   expect(requests[1].messages.at(-1).content).not.toBe('직전 답변의 근거를 검증해줘.')
 
-  await page.fill('#ai-panel-input', 'fail once')
-  await page.click('#ai-panel-send')
-  const retry = page.locator('#ai-panel-messages .chat-retry-message-btn')
+  await page.fill('#ai-panel-inline-input', 'fail once')
+  await page.click('#ai-panel-inline-send')
+  const retry = page.locator('#ai-panel-inline-messages .chat-retry-message-btn')
   await expect(retry).toBeVisible()
   await retry.click()
-  await expect(page.locator('#ai-panel-messages .message-bubble').filter({ hasText: 'Recovered answer' })).toBeVisible()
+  await expect(page.locator('#ai-panel-inline-messages .message-bubble').filter({ hasText: 'Recovered answer' })).toBeVisible()
   const retriedBody = requests.at(-1)
   expect(retriedBody.messages.filter(message => message.role === 'user' && message.content === 'fail once')).toHaveLength(1)
 

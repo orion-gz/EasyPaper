@@ -69,5 +69,11 @@
   "whiteboard.scopeSelection": "선택한 항목 {{count}}개",
   "whiteboard.scopeVisible": "화면에 보이는 영역",
   "whiteboard.scopeBoard": "보드 전체",
-  "compare.deletedPaper": "삭제된 논문"
+  "compare.deletedPaper": "삭제된 논문",
+  "chats.filter.all": "전체",
+  "chats.filter.document": "문서",
+  "chats.filter.compare": "논문 비교",
+  "chats.filter.graph": "Research Graph",
+  "chats.filter.whiteboard": "화이트보드",
+  "chats.filter.paper2code": "Paper2Code"
 }

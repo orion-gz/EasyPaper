@@ -833,12 +833,6 @@ export async function deleteConversationAPI(id) {
   if (!res.ok) throw await apiError(res)
 }
 
-export async function getChatHistoryAPI(sessionId) {
-  const res = await fetch(`${API_BASE}/chat/${sessionId}/history`, { cache: 'no-store' })
-  if (!res.ok) throw await apiError(res)
-  return res.json()
-}
-
 /** 여러 논문 비교 대화 스트림. body: {doc_ids, messages, conversation_id?, new_conversation?} */
 export function streamCompareChatAPI(body, handlers) {
   return streamEvents('/chat/compare/stream', body, handlers)
@@ -847,25 +841,6 @@ export function streamCompareChatAPI(body, handlers) {
 /** Research Graph·화이트보드 대화 스트림. body: {kind, board_id?, node_*, related_doc_ids, graph_context, messages, ...} */
 export function streamGraphChatAPI(body, handlers) {
   return streamEvents('/chat/graph/stream', body, handlers)
-}
-
-/**
- * AI 어시스턴트(단일 논문) 채팅 세션 목록을 반환합니다.
- */
-export async function getChatSessionsAPI(documentMode = null) {
-  const query = documentMode ? `?document_mode=${encodeURIComponent(documentMode)}` : ''
-  const res = await fetch(`${API_BASE}/chat/sessions${query}`, { cache: 'no-store' })
-  if (!res.ok) throw await apiError(res)
-  return res.json()
-}
-
-/**
- * 논문 비교 채팅 세션 목록을 반환합니다.
- */
-export async function getCompareChatSessionsAPI() {
-  const res = await fetch(`${API_BASE}/chat/compare-sessions`, { cache: 'no-store' })
-  if (!res.ok) throw await apiError(res)
-  return res.json()
 }
 
 /**

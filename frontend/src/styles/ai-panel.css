@@ -98,7 +98,7 @@ body.ai-panel-resizing iframe { pointer-events: none; }
   border: 0; background: transparent; color: var(--text-muted); border-radius: 4px; cursor: pointer;
 }
 .ai-panel-chip-remove:hover { color: var(--text-primary); }
-.ai-panel .chat-input-box.expanded #ai-panel-input { flex: none; height: clamp(180px, 40vh, 420px) !important; max-height: none; }
+.ai-panel .chat-input-box.expanded .chat-input-textarea { flex: none; height: clamp(180px, 40vh, 420px) !important; max-height: none; }
 
 .ai-panel .message-actions { display: flex; gap: 8px; margin-top: 4px; align-self: flex-start; }
 .ai-panel .chat-message.user .message-actions { align-self: flex-end; }

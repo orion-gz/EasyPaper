@@ -39,8 +39,7 @@ body[data-workspace-mode="general"] [data-page="graph"],
 body[data-workspace-mode="general"] [data-page="whiteboard"],
 body[data-workspace-mode="general"] [data-page="paper2code"],
 body[data-workspace-mode="general"] #lib-compare-toggle-btn,
-body[data-workspace-mode="general"] #lib-select-compare-btn,
-body[data-workspace-mode="general"] #chat-subtab-compare { display: none !important; }
+body[data-workspace-mode="general"] #lib-select-compare-btn { display: none !important; }
 
 .document-type-modal-content { max-width: 620px; }
 .document-type-modal-body { padding: 24px; }

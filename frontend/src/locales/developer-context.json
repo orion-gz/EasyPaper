@@ -10190,5 +10190,23 @@
   },
   "chat:compare.deletedPaper": {
     "description": "Stands in for the title of a deleted paper in the AI panel header of a paper-comparison conversation."
+  },
+  "chat:chats.filter.all": {
+    "description": "Filter chip on the AI Chats page that shows every kind of conversation."
+  },
+  "chat:chats.filter.document": {
+    "description": "Filter chip on the AI Chats page that shows conversations about a single paper or document."
+  },
+  "chat:chats.filter.compare": {
+    "description": "Filter chip on the AI Chats page that shows paper-comparison conversations."
+  },
+  "chat:chats.filter.graph": {
+    "description": "Filter chip on the AI Chats page that shows Research Graph conversations."
+  },
+  "chat:chats.filter.whiteboard": {
+    "description": "Filter chip on the AI Chats page that shows whiteboard conversations."
+  },
+  "chat:chats.filter.paper2code": {
+    "description": "Filter chip on the AI Chats page that shows Paper2Code conversations."
   }
 }

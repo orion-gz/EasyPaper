@@ -66,7 +66,7 @@ import { parseStructuredVocabulary, renderStructuredVocabulary } from "./vocabul
 import { defaultDocumentType, loadDocumentTypeOptions, saveDocumentTypeOptions, CURRENT_ONBOARDING_VERSION, ONBOARDING_VERSION_KEY } from "./documentModes.js"
 import DOMPurify from 'dompurify'
 import { mountArticleViewer } from './articleViewer.js'
-import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, getFullChangelogAPI, getChatSessionsAPI, getCompareChatSessionsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
+import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, getFullChangelogAPI, listConversationsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
 import { sourceMappingRects, refreshTextLayerGeometry, loadPDF, renderScrollView, scrollToPage, reRenderAll, clearPdfTextRecoveryCache, getScale, getTotalPages, getPDFOutline, getPDFPageDimensions, renderFigureCrop } from './pdfViewer.js'
 import { getPageCacheStats, clearAllPageCaches } from './pdfPageCache.js'
 import { invalidateLibraryGetCache, fetchLibrary, fetchLibraryDoc, fetchLibraryFolders, createLibraryFolder, updateLibraryFolder, deleteLibraryFolder, moveLibraryDocuments, deleteLibraryDoc, fetchLibraryTranslation, fetchLibraryDocImages, resolveFigureReference, updateLibraryDocMetadata, updateLibraryDocTitle, updateLibraryTranslation, fetchLibraryTrash, restoreLibraryDoc, emptyLibraryTrash, deleteLibraryDocPermanently, searchLibrary, exportAnnotatedPdf, fetchLibraryReferences, resolveLibraryReference, fetchPrimer, regeneratePrimer, fetchLibraryBibliography, fetchLibraryGraph, fetchGraphNodeQuestions, searchGraphNodes, upsertLibraryGraphLink, deleteLibraryGraphLink, respondLibraryGraphSuggestion, resyncLibraryGraph, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibraryHeatmapMatrix, fetchLibraryGaps, sendReadingHeartbeat, fetchPaperTagOntology, updatePaperTags, reclassifyPaperTags } from './library.js'
@@ -98,6 +98,11 @@ let aiPanel = null
 let researchGraphController = null
 let whiteboardPageModule = null
 let paper2codePageModule = null
+let aiChatsPageModule = null
+let aiPanelAdapters = null
+const confirmConversationDelete = message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') })
+// `#chat?id=<doc>`: the AI Chats page opens that paper's latest conversation on its next render.
+let pendingChatDoc = null
 // The host owns shell policy; storage events also cover settings in reader frames.
 function syncMinimalUi() {
   const enabled = isMinimalUi()
@@ -900,10 +905,6 @@ const libraryCountBadge = $('library-count-badge')
 const libTabTrash       = $('lib-tab-trash')
 const libEmptyTrashBtn  = $('lib-empty-trash-btn')
 const librarySearchBox  = $('library-search-box')
-const libraryChatSection = $('library-chat-section')
-const chatSubtabAssistant = $('chat-subtab-assistant')
-const chatSubtabCompare   = $('chat-subtab-compare')
-const chatSessionList     = $('chat-session-list')
 const libraryAnnotationsSection = $('library-annotations-section')
 const annotationSubtabMemo      = $('annotation-subtab-memo')
 const annotationSubtabHighlight = $('annotation-subtab-highlight')
@@ -1305,6 +1306,7 @@ function showLogin() {
   pauseReadingHeartbeat()
   tabWorkspace?.hide()
   aiPanel?.reset()
+  aiChatsPageModule?.resetAiChatsPage()
   state.username = null
   notifyWorkspace('auth-expired')
   stopLibraryPolling()
@@ -3603,9 +3605,7 @@ async function checkAuthentication() {
         },
         focusChanged: tab => aiPanel?.focusTab(tab),
         panelShortcut: event => aiPanel?.handleShortcut(event) || false,
-        openChat: async id => {
-          if (id) await openDocumentChat(await fetchLibraryDoc(id))
-        },
+        openChat: id => { pendingChatDoc = id || null },
         openCompare: ids => openCompareChat(ids),
       })
       if (!$('minimal-shell-actions')) {
@@ -3624,7 +3624,8 @@ async function checkAuthentication() {
         document.querySelector('.workspace-topnav-actions').append(actions)
       }
       const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, composerTools: aiPanelProvider, loadDocument: fetchLibraryDoc, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
-      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: { document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: whiteboardAiProvider }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: aiPanelProvider, modelSelection: () => chatSidebarPicker.getValue(), navigate: hash => { location.hash = hash } }) }, toast: showToast, confirm: message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') }) })
+      aiPanelAdapters ||= { document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: whiteboardAiProvider }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: aiPanelProvider, modelSelection: () => chatSidebarPicker.getValue(), navigate: hash => { location.hash = hash } }) }
+      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete })
       await tabWorkspace.start(state.username, workspaceModeController.getMode())
     } else if (location.hash && location.hash.startsWith('#viewer?id=')) {
       // 뷰어로 바로 진입하는 경로라 라이브러리 화면이 렌더링되지 않으므로,
@@ -7051,9 +7052,11 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     }
     if (preserve && saved.detail && !isMinimalUi()) openLibraryDetailPanel(saved.detail)
   } else if (pageId === 'chats') {
-    const { renderAiChatsPage } = await import('./pages/aiChatsPage.js')
+    aiChatsPageModule = await import('./pages/aiChatsPage.js')
     if (!isCurrent()) return
-    await renderAiChatsPage(workspaceModeController.getMode())
+    const preselectDoc = pendingChatDoc
+    pendingChatDoc = null
+    await aiChatsPageModule.renderAiChatsPage(workspaceModeController.getMode(), { adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete, preselectDoc })
   } else if (pageId === 'notes') {
     const { renderNotesPage } = await import('./pages/notesPage.js')
     if (!isCurrent()) return
@@ -10477,16 +10480,14 @@ function loadLibraryDetailNotes(doc) {
 }
 
 // "질문" 탭: 문서별 질문 개수를 직접 세는 API/필드가 없어(메시지 단위 카운트는
-// 제공되지 않음), 이 문서에 대해 실제로 나눈 AI 어시스턴트 대화 세션 수/목록으로
-// 대체한다 - getChatSessionsAPI()는 이미 AI Chats 페이지가 쓰는 기존 엔드포인트다.
+// 제공되지 않음), 이 문서에 대해 나눈 AI 대화 목록으로 대체한다.
 async function loadLibraryDetailQuestions(doc) {
   const section = $('lib-detail-panel-questions')
   const countEl = $('lib-detail-tab-count-questions')
   if (!section) return
   section.innerHTML = `<p class="lib-detail-empty">불러오는 중…</p>`
   try {
-    const data = await getChatSessionsAPI(doc.document_mode || 'research')
-    const sessions = (data.sessions || []).filter(s => s.doc_id === doc.id)
+    const sessions = (await listConversationsAPI({ kind: 'document', target: doc.id })) || []
     if (countEl) { countEl.textContent = String(sessions.length); countEl.classList.toggle('hidden', sessions.length === 0) }
     if (sessions.length === 0) {
       section.innerHTML = `<p class="lib-detail-empty">이 ${(doc.document_mode || 'research') === 'general' ? '문서' : '논문'}에 대해 나눈 AI 대화가 없습니다.</p>`
@@ -10502,7 +10503,7 @@ async function loadLibraryDetailQuestions(doc) {
       item.addEventListener('click', async () => {
         try {
           closeLibraryDetailPanel()
-          await openDocumentChat(doc)
+          await aiPanel?.open({ target: { kind: 'document', id: doc.id, label: doc.metadata?.title || doc.filename }, conversationId: sessions[Number(item.dataset.idx)].id })
         } catch {
           showToast('대화를 열 수 없습니다.', 'error')
         }
@@ -18808,28 +18809,8 @@ async function handleRouting() {
       location.hash = 'library'
       await openCompareChat(ids)
     } else if (hash.startsWith('#chat?id=')) {
-      // AI Chats 목록의 "대화" 버튼이 이 해시로 바꾸면(hashchange) 여기로
-      // 들어온다 - AI Chats 페이지를 보여준 뒤 AI 패널에서 그 논문의 대화를 연다.
-      const params = new URLSearchParams(hash.slice('#chat?'.length))
-      const docId = params.get('id')
-      if (docId) {
-        try {
-          notifyWorkspace('load-progress', { stage: 'metadata', percent: 10 })
-        const doc = await fetchLibraryDoc(docId)
-          if (doc) {
-            if (viewerScreen.classList.contains('active') || !libraryScreen.classList.contains('active')) {
-              await showLibraryScreen(false, 'chats')
-            } else if (state.currentWorkspacePage !== 'chats') {
-              await showWorkspacePage('chats', { pushState: false })
-            }
-            await openDocumentChat(doc)
-            return
-          }
-        } catch (err) {
-          console.warn('[Router] 논문 채팅 문서 로드 실패:', err)
-        }
-      }
-      showToast(documentUiCopy('대화할 논문 정보를 불러올 수 없습니다.', workspaceModeController.getMode()), 'error')
+      // A paper's latest conversation opens inside the AI Chats page.
+      pendingChatDoc = new URLSearchParams(hash.slice('#chat?'.length)).get('id')
       location.hash = 'chats'
     } else {
       let rawPage = hash.replace('#', '') || 'dashboard'

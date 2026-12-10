@@ -48,22 +48,24 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   toggleButton.setAttribute('aria-expanded', 'false')
   toggleButton.innerHTML = icon('sparkles', 18)
 
+  // The inline instance (AI Chats page) shares the page with the side panel: its own ids.
+  const idp = inline ? 'ai-panel-inline' : 'ai-panel'
   const root = document.createElement('aside')
-  root.id = 'ai-panel'
+  root.id = idp
   root.className = 'ai-panel'
   root.hidden = true
   root.innerHTML = `
     <div class="ai-panel-resizer" role="separator" aria-orientation="vertical" tabindex="0"></div>
     <header class="ai-panel-header">
-      <button type="button" id="ai-panel-list-toggle" class="ai-panel-icon-btn" aria-controls="ai-panel-list" aria-expanded="false">${icon('list', 16)}</button>
+      <button type="button" id="${idp}-list-toggle" class="ai-panel-icon-btn" aria-controls="${idp}-list" aria-expanded="false">${icon('list', 16)}</button>
       <div class="ai-panel-heading">
         <span class="ai-panel-target"></span>
         <span class="ai-panel-conv-title"></span>
       </div>
-      <button type="button" id="ai-panel-new" class="ai-panel-icon-btn">${icon('plus', 16)}</button>
-      <button type="button" id="ai-panel-close" class="ai-panel-icon-btn">${icon('x', 16)}</button>
+      <button type="button" id="${idp}-new" class="ai-panel-icon-btn">${icon('plus', 16)}</button>
+      <button type="button" id="${idp}-close" class="ai-panel-icon-btn">${icon('x', 16)}</button>
     </header>
-    <div id="ai-panel-list" class="ai-panel-list" hidden>
+    <div id="${idp}-list" class="ai-panel-list" hidden>
       <div class="ai-panel-list-scope" role="tablist">
         <button type="button" role="tab" data-list-scope="target"></button>
         <button type="button" role="tab" data-list-scope="all"></button>
@@ -72,16 +74,16 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       <ul class="ai-panel-list-items"></ul>
     </div>
     <p class="ai-panel-no-target" hidden></p>
-    <div id="ai-panel-messages" class="chat-messages ai-panel-messages" aria-live="polite"></div>
+    <div id="${idp}-messages" class="chat-messages ai-panel-messages" aria-live="polite"></div>
     <p class="ai-panel-readonly" hidden></p>
     <div class="chat-input-area ai-panel-composer">
-      <div id="ai-panel-chips" class="ai-panel-chips"></div>
+      <div id="${idp}-chips" class="ai-panel-chips"></div>
       <div class="chat-input-box" data-slot="prompt-input">
-        <textarea id="ai-panel-input" class="chat-input-textarea" rows="1"></textarea>
+        <textarea id="${idp}-input" class="chat-input-textarea" rows="1"></textarea>
         <div class="chat-input-footer">
           <div class="chat-input-actions">
-            <button type="button" id="ai-panel-expand" class="chat-input-expand-btn" aria-controls="ai-panel-input" aria-expanded="false">${icon('expand', 15)}</button>
-            <button type="button" id="ai-panel-send" class="chat-send-btn" data-state="idle">${icon('arrowRight', 15)}</button>
+            <button type="button" id="${idp}-expand" class="chat-input-expand-btn" aria-controls="${idp}-input" aria-expanded="false">${icon('expand', 15)}</button>
+            <button type="button" id="${idp}-send" class="chat-send-btn" data-state="idle">${icon('arrowRight', 15)}</button>
           </div>
         </div>
       </div>
@@ -91,17 +93,17 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     root.classList.add('ai-panel--inline')
     root.hidden = false
     root.querySelector('.ai-panel-resizer').remove()
-    root.querySelector('#ai-panel-close').remove()
+    root.querySelector(`#${idp}-close`).remove()
     inline.append(root)
   } else document.body.append(root)
   const $ = selector => root.querySelector(selector)
-  const listEl = $('#ai-panel-list')
-  const listToggle = $('#ai-panel-list-toggle')
-  const input = $('#ai-panel-input')
-  const sendButton = $('#ai-panel-send')
-  const expandButton = $('#ai-panel-expand')
+  const listEl = $(`#${idp}-list`)
+  const listToggle = $(`#${idp}-list-toggle`)
+  const input = $(`#${idp}-input`)
+  const sendButton = $(`#${idp}-send`)
+  const expandButton = $(`#${idp}-expand`)
   const askSelection = $('.ai-panel-ask-selection')
-  const messagesEl = $('#ai-panel-messages')
+  const messagesEl = $(`#${idp}-messages`)
   mountChatQuestionNav(messagesEl)
   let focusMessageId = null
   let shownTools = null
@@ -112,7 +114,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   // Each kind brings its own composer tools (the document kind: the provider picker).
   function placeTools() {
     const tools = adapterFor(state.get().target)?.composerTools || null
-    if (tools === shownTools) return
+    // The side and inline panels share one tools element; take it back if the other moved it.
+    if (tools === shownTools && (!tools || root.contains(tools))) return
     shownTools?.remove()
     shownTools = tools
     if (tools) $('.chat-input-footer').prepend(tools)
@@ -120,11 +123,11 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
 
   function applyLabels() {
     toggleButton.setAttribute('aria-label', t('chat:panel.toggle'))
-    $('#ai-panel-close')?.setAttribute('aria-label', t('chat:panel.close'))
+    $(`#${idp}-close`)?.setAttribute('aria-label', t('chat:panel.close'))
     toggleButton.title = t('chat:panel.toggleShortcut')
     root.setAttribute('aria-label', t('chat:panel.title'))
     listToggle.setAttribute('aria-label', t('chat:panel.list'))
-    $('#ai-panel-new').setAttribute('aria-label', t('chat:panel.new'))
+    $(`#${idp}-new`).setAttribute('aria-label', t('chat:panel.new'))
     $('.ai-panel-resizer')?.setAttribute('aria-label', t('chat:panel.resize'))
     $('.ai-panel-readonly').textContent = t('chat:panel.readonly')
     $('[data-list-scope="target"]').textContent = t('chat:panel.listThis')
@@ -494,7 +497,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       const scope = adapterFor(target)?.scopeLabel?.(target)
       if (scope) nodes.push(element('span', 'ai-panel-chip ai-panel-scope', scope))
     }
-    $('#ai-panel-chips').replaceChildren(...nodes)
+    $(`#${idp}-chips`).replaceChildren(...nodes)
   }
 
   function updateSendButton() {
@@ -841,8 +844,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   toggleButton.addEventListener('click', () => api.toggle())
-  $('#ai-panel-close')?.addEventListener('click', () => api.close())
-  $('#ai-panel-new').addEventListener('click', () => {
+  $(`#${idp}-close`)?.addEventListener('click', () => api.close())
+  $(`#${idp}-new`).addEventListener('click', () => {
     state.startNew()
     checked.add(state.current())
     void showCurrent()
