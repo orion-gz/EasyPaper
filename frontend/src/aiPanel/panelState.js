@@ -47,6 +47,11 @@ export function createPanelState({ storage } = {}) {
     startNew() {
       view = { target: view.target, conversationId: null }
     },
+    /** Show a conversation of the current target without pinning (the target's most recent one). */
+    enter(conversationId) {
+      view = { target: view.target, conversationId }
+      if (view.target) remember(view.target, conversationId)
+    },
     created(conversation, token = view) {
       if (token.conversationId) return
       token.conversationId = conversation.id

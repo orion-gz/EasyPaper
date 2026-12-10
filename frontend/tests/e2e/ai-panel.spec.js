@@ -315,8 +315,11 @@ test('answer streams into its own conversation after tab switch', async ({ page 
 
 test('sending into a conversation whose paper was deleted shows the error and keeps the text', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await setupPanel(page, { conversations: [{ ...convA, messages: [] }] })
-  await page.route('**/api/chat/stream', route => route.fulfill({ status: 404, json: { detail: { code: 'conversation_not_found' } } }))
+  const state = await setupPanel(page, { conversations: [{ ...convA, messages: [] }] })
+  await page.route('**/api/chat/stream', route => {
+    state.conversations = []  // the paper is gone, and its conversations with it
+    return route.fulfill({ status: 404, json: { detail: { code: 'conversation_not_found' } } })
+  })
   await openDoc(page, 'doc-A')
   await page.locator('#ai-panel-toggle').click()
   await page.locator('#ai-panel-list-toggle').click()
@@ -352,4 +355,41 @@ test('queued event shows the waiting label until the answer starts', async ({ pa
   await page.evaluate(() => { window.__pushChat('event: answer\ndata: {"delta":"Done now"}\n\nevent: done\ndata: {}\n\n'); window.__endChat() })
   await expect(assistant(page)).toHaveText(/Done now/)
   expect(pending).toBeNull()
+})
+
+test('opening a paper enters its most recent conversation', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const older = { ...convA, id: 'conv-a-old', title: 'Older', last_message_at: '2026-11-01T00:00:00Z', messages: [] }
+  const newer = { ...convA, messages: [{ id: 1, role: 'user', content: 'Question about A' }, { id: 2, role: 'assistant', content: 'Answer A' }] }
+  await setupPanel(page, { conversations: [newer, older] })
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('Question about A')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Answer A')
+  await expect(panel(page).locator('#ai-panel-list')).toBeHidden()
+})
+
+test('[+] keeps an empty new conversation even though the paper has older ones', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const saved = { ...convA, messages: [{ id: 1, role: 'user', content: 'Old question' }] }
+  const state = await setupPanel(page, { conversations: [saved] })
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('#ai-panel-messages')).toContainText('Old question')
+  const listed = state.listed.length
+  await page.locator('#ai-panel-new').click()
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('새 대화')
+  await page.waitForTimeout(300)
+  await expect(panel(page).locator('#ai-panel-messages')).not.toContainText('Old question')
+  expect(state.listed.length).toBe(listed)
+})
+
+test('a closed panel does not fetch conversations on tab focus', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const state = await setupPanel(page, { conversations: [convA, convB] })
+  await openDoc(page, 'doc-A')
+  await openDoc(page, 'doc-B')
+  await page.locator('.workspace-tab[data-tab-id="document:doc-A"] [role="tab"]').click()
+  await page.waitForTimeout(300)
+  expect(state.listed).toEqual([])
 })

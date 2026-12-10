@@ -277,10 +277,24 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     if (isShown(record)) { renderHeader(); renderThread() }
   }
 
+  // A target with no remembered conversation opens its most recent one (once per view);
+  // [+] marks its fresh view as checked so a deliberate new conversation stays empty.
+  const checked = new WeakSet()
+  async function enterRecent(view) {
+    checked.add(view)
+    const rows = await listConversationsAPI({ kind: view.target.kind, target: view.target.id }).catch(() => [])
+    const record = recordOf(view)
+    if (state.current() !== view || view.conversationId || record.messages.length || record.pending || !rows?.[0]) return
+    if (records.get(view) === record) records.delete(view)
+    state.enter(rows[0].id)
+    void showCurrent()
+  }
+
   async function showCurrent() {
     renderHeader()
     if (!state.get().target && !root.hidden) setListOpen(true)
     const view = state.current()
+    if (view.target && !view.conversationId && !root.hidden && !checked.has(view)) void enterRecent(view)
     if (view.target) {
       const record = recordOf(view)
       if (!record.loaded && !record.loading) record.loading = loadRecord(view.conversationId, record)
@@ -721,12 +735,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   const api = {
-    /** `recent` opens the target's latest conversation, as the old per-paper chats did. */
     async open(opts = {}) {
-      if (opts.target && opts.recent && !opts.conversationId) {
-        const rows = await listConversationsAPI({ kind: opts.target.kind, target: opts.target.id }).catch(() => [])
-        if (rows?.[0]) opts = { ...opts, conversationId: rows[0].id }
-      }
       if (opts.target) {
         if (opts.quote) state.quote(opts.target, opts.quote)
         else if (opts.conversationId) state.pick({ id: opts.conversationId, kind: opts.target.kind, target: opts.target.id, label: opts.target.label })
@@ -743,6 +752,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     newConversation(target) {
       if (target && keyOf(target) !== keyOf(state.get().target)) state.focus(target)
       state.startNew()
+      checked.add(state.current())
       state.clearQuote()
       input.value = ''
       autosize()
@@ -793,6 +803,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   $('#ai-panel-close').addEventListener('click', () => api.close())
   $('#ai-panel-new').addEventListener('click', () => {
     state.startNew()
+    checked.add(state.current())
     void showCurrent()
     input.focus({ preventScroll: true })
   })

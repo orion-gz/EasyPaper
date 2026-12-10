@@ -8691,7 +8691,7 @@ async function launchCompareByDocIds(docIds) {
 
 // Library, graph and AI Chats entry points open the paper's latest conversation in the AI panel.
 function openDocumentChat(doc) {
-  return aiPanel?.open({ target: { kind: 'document', id: doc.id, label: doc.metadata?.title || doc.filename }, recent: true })
+  return aiPanel?.open({ target: { kind: 'document', id: doc.id, label: doc.metadata?.title || doc.filename } })
 }
 
 async function openGraphPaperChat(docId) {
@@ -19650,7 +19650,7 @@ function installReaderWorkspaceRuntime() {
     }),
     openEvidence: openEvidenceInViewer,
     createMemoFromAnswer: (context, answer) => createMemoFromQuotedAnswer(context, answer),
-    openAiPanel: opts => shellAiPanel()?.open({ target: aiPanelTarget(), recent: !opts.conversationId, ...opts }),
+    openAiPanel: opts => shellAiPanel()?.open({ target: aiPanelTarget(), ...opts }),
     navigateHash: async hash => {
       const target = viewerAnnotationTargetFromParams(new URLSearchParams(hash.split('?')[1]))
       if (target) await navigateToViewerAnnotation(target)
