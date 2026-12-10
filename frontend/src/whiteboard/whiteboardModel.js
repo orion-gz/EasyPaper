@@ -1215,7 +1215,9 @@ export function serializeBoardForAi(state, itemIds = null, { maxChars = 12000 } 
   }
   let text = lines.join('\n')
   if (text.length > maxChars) text = `${text.slice(0, maxChars - 1)}…`
-  return { text, docIds: [...new Set(groups.map(group => group.docId).filter(Boolean))].slice(0, 6) }
+  // 12 = the request's related_doc_ids limit; the server checks policy on all of them and reads the first 6.
+  const docIds = [...groups.map(group => group.docId), ...included.map(item => item.docId || item.sourceDocId)]
+  return { text, docIds: [...new Set(docIds.filter(Boolean))].slice(0, 12) }
 }
 
 // ── Undo / Redo History ────────────────────────────────────────────────────

@@ -511,3 +511,10 @@ test('serializeBoardForAi caps text length', () => {
   assert.ok(text.length <= 12000)
   assert.ok(text.endsWith('…'))
 })
+
+test('serializeBoardForAi takes the papers behind figures and snippets', () => {
+  const s = createEmptyBoardState()
+  s.items.f1 = { id: 'f1', type: 'figure', docId: 'p9', caption: 'Fig 1', x: 0, y: 0, w: 10, h: 10 }
+  s.items.s1 = { id: 's1', type: 'snippet', sourceDocId: 'p8', text: 'quote', x: 0, y: 0, w: 10, h: 10 }
+  assert.deepEqual(serializeBoardForAi(s, new Set(['f1', 's1'])).docIds, ['p9', 'p8'])
+})

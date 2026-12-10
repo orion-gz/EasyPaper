@@ -182,3 +182,29 @@ def test_whiteboard_stream_rejects_a_board_of_another_user(test_client, isolated
     board = whiteboards.create_whiteboard("otheruser", "Theirs")
     r = _ask(test_client, kind="whiteboard", board_id=board["id"], new_conversation=True)
     assert r.status_code == 404 and r.json()["detail"]["code"] == "whiteboard_not_found"
+
+
+def test_graph_overview_leaves_out_local_only_titles_for_an_external_provider(test_client, isolated_dirs, monkeypatch):
+    import config
+    _two_papers(isolated_dirs)
+    isolated_dirs["db"].db_update_processing_policy("rgchat-doc-2", "local_only")
+    monkeypatch.setattr(config, "get_graph_provider", lambda: "openai")
+    seen = _fake_stream(monkeypatch)
+    events = _events(_ask(test_client, new_conversation=True))
+    assert events[-1][0] == "done"
+    assert "Sparse Attention Transformer" in seen["header"] and "Vanilla Transformer" not in seen["header"]
+    assert "로컬 전용 논문 1편" in seen["header"]
+
+
+def test_whiteboard_checks_policy_on_every_board_paper_not_only_the_evidence_ones(test_client, isolated_dirs, monkeypatch):
+    import config
+    from services import whiteboards
+    _two_papers(isolated_dirs)
+    isolated_dirs["db"].db_update_processing_policy("rgchat-doc-2", "local_only")
+    monkeypatch.setattr(config, "get_whiteboard_provider", lambda: "openai")
+    monkeypatch.setattr(chat_module, "MAX_GRAPH_CHAT_DOCS", 1)
+    _fake_stream(monkeypatch)
+    board = whiteboards.create_whiteboard("testuser", "Board")
+    r = _ask(test_client, kind="whiteboard", board_id=board["id"], new_conversation=True,
+             graph_context="Paper: Vanilla Transformer", related_doc_ids=["rgchat-doc-1", "rgchat-doc-2"])
+    assert r.status_code == 409 and r.json()["code"] == "external_processing_blocked"

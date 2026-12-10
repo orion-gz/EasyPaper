@@ -589,10 +589,12 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 owned_ids = [d["id"] for d in _list_research_documents(current_user)]
                 candidate_ids += [link["doc_id"] for link in db_get_concepts_for_docs(owned_ids)
                                   if link.get("concept_id") == cid and link.get("doc_id")]
-    doc_ids = _dedupe_preserve_order(candidate_ids)[:MAX_GRAPH_CHAT_DOCS]
-    docs = require_owned_documents(doc_ids, current_user) if doc_ids else []
-    if docs:
-        ensure_documents_processing_allowed(docs, "whiteboard" if whiteboard else "graph_chat")
+    # 정책은 받은 논문 전부에 걸고(보드 글에 제목이 실린다), 근거는 앞쪽 MAX_GRAPH_CHAT_DOCS편만 쓴다.
+    all_ids = _dedupe_preserve_order(candidate_ids)
+    all_docs = require_owned_documents(all_ids, current_user) if all_ids else []
+    if all_docs:
+        ensure_documents_processing_allowed(all_docs, "whiteboard" if whiteboard else "graph_chat")
+    doc_ids, docs = all_ids[:MAX_GRAPH_CHAT_DOCS], all_docs[:MAX_GRAPH_CHAT_DOCS]
     conversation = await asyncio.to_thread(
         require_conversation, data.conversation_id, current_user, data.kind, target,
         conversation_title(latest_question), True)
@@ -677,7 +679,13 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
     elif context_text:
         header.append(f"<ui-graph-focus>\n{context_text[:4000]}\n</ui-graph-focus>")
     if not whiteboard and not docs:
-        research_docs = _list_research_documents(current_user)
+        from services.processing_policy import normalize_processing_policy, processing_disclosure, provider_for_operation
+        all_docs = _list_research_documents(current_user)
+        research_docs = all_docs
+        if not processing_disclosure(provider_for_operation("graph_chat"), "graph_chat")["local_processing"]:
+            research_docs = [d for d in all_docs
+                             if normalize_processing_policy(d.get("processing_policy", "inherit")) != "local_only"]
+        hidden = len(all_docs) - len(research_docs)
         lines = []
         for doc in research_docs[:_GRAPH_OVERVIEW_TITLES]:
             meta = doc.get("metadata") or {}
@@ -687,7 +695,8 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
             lines.append(f"- {title}{f' ({year})' if year else ''}")
         more = len(research_docs) - len(lines)
         header.append(f"[Research Graph 개요] 논문 {len(research_docs)}편\n" + "\n".join(lines)
-                      + (f"\n- … 외 {more}편" if more > 0 else ""))
+                      + (f"\n- … 외 {more}편" if more > 0 else "")
+                      + (f"\n- 로컬 전용 논문 {hidden}편은 외부 AI로 보내지 않아 목록에서 뺐습니다." if hidden else ""))
 
     # 논문별 메타데이터는 근거 장부를 타고 한 대화(CLI 세션)에 한 번만 간다. 본문 발췌는 질문마다.
     from config import get_graph_provider, get_whiteboard_provider
