@@ -843,6 +843,10 @@ export function streamGraphChatAPI(body, handlers) {
   return streamEvents('/chat/graph/stream', body, handlers)
 }
 
+export function streamPageChatAPI(body, handlers) {
+  return streamEvents('/chat/page/stream', body, handlers)
+}
+
 /**
  * Antigravity CLI 사용량 통계 조회
  */

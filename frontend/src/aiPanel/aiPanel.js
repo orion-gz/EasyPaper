@@ -110,6 +110,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   const kindLabel = kind => ({
     graph: t('chat:panel.targets.graph'), whiteboard: t('chat:panel.targets.whiteboard'),
     compare: t('chat:panel.targets.compare'), paper2code: t('chat:panel.targets.paper2code'),
+    library: t('chat:panel.targets.library'), dashboard: t('chat:panel.targets.dashboard'),
+    history: t('chat:panel.targets.history'), notes: t('chat:panel.targets.notes'),
   })[kind] || ''
   // Each kind brings its own composer tools (the document kind: the provider picker).
   function placeTools() {
@@ -184,6 +186,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       ? (currentRow()?.title || records.get(conversationId)?.title || '')
       : t('chat:panel.newConversation')
     $('.ai-panel-no-target').hidden = Boolean(target)
+    $(`#${idp}-new`).hidden = !target
     root.classList.toggle('has-target', Boolean(target))
     placeTools()
   }
@@ -608,6 +611,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
           record.title = payload.title || ''
           if (isShown(record)) renderHeader()
           if (!listEl.hidden) void refreshList()
+        } else if (name === 'excluded' && payload?.count) {
+          toast(t('chat:page.excluded', { count: payload.count }), 'info')
         } else if (name === 'queued') {
           pending.queued = true
           updatePending(record)
@@ -895,6 +900,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     if (event.key === 'Escape' && !listEl.hidden && state.get().target) { event.stopPropagation(); setListOpen(false) }
   })
   document.addEventListener('easypaper:locale-changed', applyLabels)
+  document.addEventListener('easypaper:ai-context-changed', () => api.contextChanged())
   document.addEventListener('easypaper:conversation-updated', ({ detail }) => {
     const record = detail.from !== api && records.get(detail.id)
     if (!record || record.pending) return

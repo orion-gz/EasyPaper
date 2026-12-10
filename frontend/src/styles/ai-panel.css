@@ -34,6 +34,7 @@
 }
 body.ai-panel-resizing, body.ai-panel-resizing * { cursor: col-resize !important; user-select: none; }
 body.ai-panel-resizing iframe { pointer-events: none; }
+.ai-panel-icon-btn[hidden] { display: none; }
 
 .ai-panel-resizer {
   position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 1;

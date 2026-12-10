@@ -75,5 +75,20 @@
   "chats.filter.compare": "논문 비교",
   "chats.filter.graph": "Research Graph",
   "chats.filter.whiteboard": "화이트보드",
-  "chats.filter.paper2code": "Paper2Code"
+  "chats.filter.paper2code": "Paper2Code",
+  "panel.targets.library": "라이브러리",
+  "panel.targets.dashboard": "홈",
+  "panel.targets.history": "읽기 기록",
+  "panel.targets.notes": "노트",
+  "page.scopeSelected": "선택한 {{count}}편",
+  "page.scopeVisible": "화면의 {{count}}편",
+  "page.scopeDays": "최근 {{count}}일",
+  "page.scopeAllTime": "전체 기간",
+  "page.starter.library": "다음에 읽을 논문과 먼저 읽어야 할 논문을 추천해줘",
+  "page.starter.libraryGeneral": "내 문서를 주제별로 정리해줘",
+  "page.starter.dashboard": "읽다 만 논문과 다음에 이어 읽을 것을 정리해줘",
+  "page.starter.dashboardGeneral": "읽다 만 문서와 다음에 이어 읽을 것을 정리해줘",
+  "page.starter.history": "이 기간에 읽은 것과 내 질문 경향을 정리해줘",
+  "page.starter.notes": "노트를 주제별로 묶고 복습 질문을 만들어줘",
+  "page.excluded": "로컬 전용 항목 {{count}}개는 외부 AI로 보내지 않았습니다."
 }
