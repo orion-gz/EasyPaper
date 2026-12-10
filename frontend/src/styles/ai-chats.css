@@ -3,9 +3,10 @@
    ============================================================ */
 
 .page-outlet:has(#page-chats.active) { overflow: hidden; }
-.aic-page { height: 100%; min-height: 0; }
+/* 종류 필터는 목록 열 위가 아니라 페이지 전체 폭에 둔다 — 좁은 목록 열에서는 줄바꿈된다. */
+.aic-page { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .aic-layout {
-  height: 100%;
+  flex: 1 1 auto;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
