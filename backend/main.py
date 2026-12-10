@@ -83,10 +83,17 @@ async def lifespan(_app: FastAPI):
     if desktop_connections:
         await desktop_connections.start()
     async def recover_library():
+        # Recover interrupted tasks first: a later recovery would treat tasks
+        # started after boot as interrupted and restart them.
         try:
             await upload.restore_sessions_from_library()
         except Exception:
             logger.exception("Library task recovery failed; the API remains available")
+        try:
+            from services.library import migrate_cli_sessions_v1
+            await asyncio.to_thread(migrate_cli_sessions_v1)
+        except Exception:
+            logger.exception("CLI session migration failed; the API remains available")
 
     # Uncached documents can require PDF parsing or OCR model initialization.
     # Keep the API available while restoring them in the background.

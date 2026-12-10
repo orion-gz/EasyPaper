@@ -20,7 +20,6 @@ import json
 import logging
 import math
 import re
-import uuid
 from typing import Any, AsyncGenerator, Dict, Iterable, List, Optional, Set, Tuple
 from urllib.parse import quote_plus
 
@@ -2697,7 +2696,6 @@ async def stream_whiteboard_auto_build(
         async for token in stream_chat(
             system_prompt=system_prompt,
             history_messages=[{"role": "user", "content": user_message}],
-            session_id=f"wb_auto_{uuid.uuid4().hex[:12]}",
             config_group="whiteboard",
         ):
             raw_chunks.append(token)

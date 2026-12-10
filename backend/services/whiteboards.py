@@ -481,7 +481,6 @@ async def stream_whiteboard_synthesis(
     async for token in stream_chat(
         system_prompt=system_prompt,
         history_messages=[{"role": "user", "content": user_message}],
-        session_id=f"wb_synth_{uuid.uuid4().hex[:12]}",
         config_group="whiteboard",
     ):
         yield token

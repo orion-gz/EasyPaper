@@ -191,7 +191,7 @@ def test_explicit_verification_runs_separate_semantic_pass(test_client, grounded
     import routers.chat as chat_router
     calls = []
 
-    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None):
+    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None, usage_label=None):
         calls.append(session_id)
         if "evidence verification model" in system_prompt:
             yield "{\"status\":\"supported\"}"
@@ -210,7 +210,8 @@ def test_explicit_verification_runs_separate_semantic_pass(test_client, grounded
     })
     verification = dict(_events(response))["verification"]
     assert verification["semantic"]["mode"] == "semantic_model"
-    assert len(calls) == 2
+    # The verification pass is one-shot: it must not grow a persistent CLI session.
+    assert calls == ["grounded-doc", "grounded-doc/ephemeral"]
 
 
 def test_local_only_without_model_limits_verification_to_structure(test_client, isolated_dirs, monkeypatch):

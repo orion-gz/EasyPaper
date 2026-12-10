@@ -213,8 +213,8 @@ async def test_stream_with_override_respects_lab_mode_and_cli_turn_context(tmp_p
     monkeypatch.setattr(config, "LIBRARY_DIR", str(tmp_path / "library"))
     calls = []
 
-    async def fake_claude_code(prompt, model=None, session_id=None, is_chat=False, usage_label=None, effort_override=None):
-        calls.append({"prompt": prompt, "model": model, "session_id": session_id, "effort": effort_override})
+    async def fake_claude_code(prompt, model=None, session_id=None, is_chat=False, usage_label=None, effort_override=None, fresh_prompt=None):
+        calls.append({"prompt": prompt, "model": model, "session_id": session_id, "effort": effort_override, "fresh": fresh_prompt})
         yield "ok"
 
     monkeypatch.setattr(llm_client, "stream_claude_code", fake_claude_code)
@@ -262,6 +262,9 @@ async def test_stream_with_override_respects_lab_mode_and_cli_turn_context(tmp_p
     assert "LIVE_CODE_TURN2" in calls[-1]["prompt"]
     assert "SYS" in calls[-1]["prompt"]
     assert "TURN1" not in calls[-1]["prompt"]
+    # A lost CLI conversation restarts with the first-turn prompt, recap included.
+    assert calls[0]["fresh"] is None
+    assert "SYS" in calls[-1]["fresh"] and "TURN1" in calls[-1]["fresh"]
 
     # When always_include_turn_context=False on Turn 2, system instructions are omitted
     tokens3 = [

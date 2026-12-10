@@ -9,8 +9,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from services.pdf_layout import RULE_VERSION, validate_ai_order
+from services.usage_tracker import usage_labeled
 
 
+@usage_labeled("layout_vision")
 async def _analyze(prompt, image, provider, model):
     from services.llm_client import stream_openai, stream_gemini, stream_claude
     messages = [{"role": "user", "content": prompt}]

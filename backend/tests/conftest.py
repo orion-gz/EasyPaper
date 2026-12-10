@@ -19,9 +19,18 @@ if str(BACKEND_DIR) not in sys.path:
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _isolated_usage_db(tmp_path, monkeypatch):
+    """LLM 호출 기록(usage_tracker)이 실제 easypaper.db에 쌓이지 않게 한다.
+    usage_tracker는 services.db와 별도로 DB_PATH를 바인딩한다."""
+    import services.usage_tracker as usage
+    monkeypatch.setattr(usage, "DB_PATH", str(tmp_path / "usage.db"))
+
+
 @pytest.fixture()
 def isolated_dirs(tmp_path, monkeypatch):
     """UPLOAD_DIR/LIBRARY_DIR/CACHE_DIR/DB_PATH를 임시 디렉터리로 격리한다."""
+    import config
     import services.db as db
     import services.cache as cache
     import services.library as library
@@ -38,6 +47,8 @@ def isolated_dirs(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", str(db_path))
     monkeypatch.setattr(cache, "CACHE_DIR", str(cache_dir))
     monkeypatch.setattr(library, "LIBRARY_DIR", str(library_dir))
+    # llm_client의 CLI 세션 meta(ai_session.json)는 config.LIBRARY_DIR를 쓴다.
+    monkeypatch.setattr(config, "LIBRARY_DIR", str(library_dir))
     monkeypatch.setattr(library, "UPLOAD_DIR", str(upload_dir))
 
     db.init_db()
@@ -65,6 +76,12 @@ def test_client(isolated_dirs, monkeypatch):
     # The fixture exercises legacy system-management routes without performing
     # authentication. Model the master role explicitly now that Lab Mode has RBAC.
     app.dependency_overrides[require_admin_user] = lambda: "testuser"
+    # A fresh test DB has no pre-regroup CLI sessions. Without this marker the
+    # startup migration runs in the background and can reset session meta a
+    # test has just written, depending on timing.
+    from services.db import db_set_meta
+    from services.library import CLI_SESSION_MIGRATION_KEY
+    db_set_meta(CLI_SESSION_MIGRATION_KEY, "1")
     with TestClient(app) as client:
         yield client
     app.dependency_overrides.pop(get_current_user, None)

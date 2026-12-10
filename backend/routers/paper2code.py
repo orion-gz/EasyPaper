@@ -948,17 +948,12 @@ async def clear_paper2code_chat_history(doc_id: str, current_user: str = Depends
     """Clear isolated Paper2Code chat history for a document."""
     _require_doc(doc_id, current_user)
     deleted = db.db_clear_paper2code_chats(doc_id)
-    cli_session_id = f"{doc_id}/paper2code"
+    # 세대 번호를 올려 Claude Code도 새 대화로 시작하게 한다(meta 파일만
+    # 지우면 같은 UUID로 --resume되어 이전 transcript가 그대로 이어졌다).
     try:
-        library_service.delete_chat_sessions(cli_session_id)
+        library_service.reset_cli_session(f"{doc_id}/paper2code")
     except Exception:
         pass
-    meta_path = os.path.join(config.LIBRARY_DIR, doc_id, "paper2code", "ai_session.json")
-    if os.path.exists(meta_path):
-        try:
-            os.remove(meta_path)
-        except OSError:
-            pass
     return {"status": "cleared", "deleted": deleted, "doc_id": doc_id}
 
 

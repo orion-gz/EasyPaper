@@ -885,7 +885,7 @@ async def verify_relations_for_document(
         db_get_paper_edges_for_docs,
         db_upsert_paper_edge,
     )
-    from services.llm_client import verify_paper_relations
+    from services.llm_client import verify_paper_relations, ephemeral_session_id
     from services.paper_tags import extract_paper_axes, match_axis_profiles
     from services.processing_policy import ensure_processing_allowed
 
@@ -1012,7 +1012,7 @@ async def verify_relations_for_document(
     candidate_profiles = [_build_llm_profile(oid, srefs) for _, oid, srefs in picked]
     valid_candidate_ids = {oid for _, oid, _ in picked}
 
-    raw_results = await verify_paper_relations(anchor_profile, candidate_profiles, session_id=doc_id)
+    raw_results = await verify_paper_relations(anchor_profile, candidate_profiles, session_id=ephemeral_session_id(doc_id))
     saved: List[dict] = []
     allowed_relations = {"extends", "compares", "contrasts", "supports", "related", "none"}
     for item in raw_results or []:
@@ -1078,11 +1078,11 @@ async def sync_document_for_graph(doc_id: str, pages: list, doc_title: str) -> N
     from services.processing_policy import ensure_processing_allowed
     ensure_processing_allowed(doc, "insight")
 
-    from services.llm_client import extract_paper_concepts, find_similar_concepts
+    from services.llm_client import extract_paper_concepts, find_similar_concepts, ephemeral_session_id
     from services.db import db_upsert_concept, db_link_paper_concept, db_get_all_concepts, db_upsert_concept_edge
     extraction_text = _build_concept_extraction_input(pages)
     concepts = await extract_paper_concepts(
-        doc_title, extraction_text, session_id=doc_id
+        doc_title, extraction_text, session_id=ephemeral_session_id(doc_id)
     )
 
     # AI Graph Linking: 새로 만들어진 개념만 기존 개념 후보군(사전 선별 최대 60개)과
@@ -1103,7 +1103,7 @@ async def sync_document_for_graph(doc_id: str, pages: list, doc_title: str) -> N
                 ensure_processing_allowed(doc, "recommendation")
                 all_names = [c2["name"] for c2 in existing_by_normalized.values()]
                 candidate_names = _select_similar_concept_candidates(name, all_names, limit=60)
-                matches = await find_similar_concepts(name, candidate_names, session_id=doc_id)
+                matches = await find_similar_concepts(name, candidate_names, session_id=ephemeral_session_id(doc_id))
                 for m in matches:
                     matched_name = (m.get("concept") or "").strip()
                     matched = existing_by_normalized.get(matched_name.lower())
@@ -1201,7 +1201,7 @@ async def sync_question_for_graph(chat_id: int, doc_id_or_compare_id: str, quest
             if isinstance(exc.detail, dict) and exc.detail.get("code") == "external_processing_blocked":
                 return
             raise
-        from services.llm_client import match_question_to_concepts
+        from services.llm_client import match_question_to_concepts, ephemeral_session_id
         seen_concept_ids = set()
         concept_by_name = {}
         for link in concept_links:
@@ -1211,7 +1211,9 @@ async def sync_question_for_graph(chat_id: int, doc_id_or_compare_id: str, quest
 
         try:
             matches = await match_question_to_concepts(
-                question_text, list({link["name"] for link in concept_links}), session_id=chat_id
+                question_text, list({link["name"] for link in concept_links}),
+                # chat_id(int)를 넘기면 CLI cwd 계산에서 TypeError로 항상 실패했다.
+                session_id=ephemeral_session_id(doc_ids[0]),
             )
             for m in matches:
                 matched_name = (m.get("concept") or "").strip().lower()
@@ -2233,7 +2235,7 @@ async def get_reading_recommendations(username: str, force: bool = False) -> Lis
     from services.primer import _normalize_words, _is_plausible_match
     from services.reference_linker import resolve_reference
 
-    raw = await generate_reading_recommendations(titles, categories, session_id=username)
+    raw = await generate_reading_recommendations(titles, categories)
     exclude_word_sets = [w for w in (_normalize_words(t) for t in titles) if w]
 
     semaphore = asyncio.Semaphore(OPENALEX_RECOMMENDATION_CONCURRENCY)
@@ -2461,10 +2463,10 @@ async def _score_one_paper(doc_id: str, title: str, concept_names: List[str]) ->
     if not document:
         return {}
     ensure_processing_allowed(document, "recommendation")
-    from services.llm_client import score_paper_concept_relevance
+    from services.llm_client import score_paper_concept_relevance, ephemeral_session_id
     text = await _get_paper_text_for_scoring(doc_id)
     try:
-        raw = await score_paper_concept_relevance(title, text, concept_names, session_id=doc_id)
+        raw = await score_paper_concept_relevance(title, text, concept_names, session_id=ephemeral_session_id(doc_id))
     except Exception:
         return {}
     scores: Dict[str, float] = {}
@@ -2786,7 +2788,7 @@ async def get_ai_insights(username: str) -> List[dict]:
         "concepts": concepts,
         "categories": categories,
         "gap_hints": [g["message"] for g in rule_based_gaps],
-    }, session_id=username)
+    })
 
     if not insights:
         insights = rule_based_gaps  # LLM 실패/빈 응답 시 규칙 기반으로 폴백

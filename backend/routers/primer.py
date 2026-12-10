@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import FileResponse
 
 from routers.upload import require_session_owner
+from services.llm_client import reading_session_id
 from services.auth import get_current_user
 from services.ownership import require_owned_document
 from services.primer import (get_cached_primer, invalidate_primer_cache,
@@ -107,7 +108,7 @@ def _ensure_generation_started(doc_id: str, target_lang: str, source_lang: str, 
         async def generate_once():
             return await generate_adaptive_document_briefing(
                 doc_id, session["pages"], session["metadata"], document_mode, document_type,
-                target_lang=target_lang, source_lang=source_lang, session_id=doc_id,
+                target_lang=target_lang, source_lang=source_lang, session_id=reading_session_id(doc_id),
             )
 
         def record_retry(_attempt: int, code: str, retry_at: str) -> None:

@@ -275,7 +275,7 @@ For grouped citations, include the attribution uncertainty within the same 2-3 s
     history = [{'role': 'user', 'content': payload}]
     for attempt in range(2):
         chunks = []
-        async for token in stream_chat(instruction, history):
+        async for token in stream_chat(instruction, history, usage_label='reference_analysis'):
             chunks.append(token)
         raw = ''.join(chunks)
         try:
