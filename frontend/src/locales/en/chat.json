@@ -61,5 +61,10 @@
   "panel.copyFailed": "Copy failed",
   "panel.regenerate": "Regenerate",
   "panel.error": "Something went wrong while answering:",
-  "panel.askSelection": "Ask AI"
+  "panel.askSelection": "Ask AI",
+  "panel.readonly": "A paper in this conversation was deleted, so it takes no new questions. You can still read it.",
+  "panel.targets.graph": "Research Graph",
+  "panel.targets.whiteboard": "Whiteboard",
+  "panel.targets.compare": "Paper comparison",
+  "panel.targets.paper2code": "Paper2Code"
 }

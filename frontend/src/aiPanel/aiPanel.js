@@ -28,7 +28,11 @@ const readWidth = () => {
   try { return clampWidth(localStorage.getItem(WIDTH_KEY)) } catch { return DEFAULT_WIDTH }
 }
 
-export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = async () => true, composerTools = null }) {
+/**
+ * `inline`: mount the panel inside that element, always shown, with no topbar button,
+ * shortcut, resizer or global handle (the AI Chats page).
+ */
+export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = async () => true, inline = null }) {
   const state = createPanelState({ storage: (() => { try { return localStorage } catch { return null } })() })
   const adapterFor = target => (target ? adapters[target.kind] : null)
   let focusedKey = null
@@ -69,6 +73,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     </div>
     <p class="ai-panel-no-target" hidden></p>
     <div id="ai-panel-messages" class="chat-messages ai-panel-messages" aria-live="polite"></div>
+    <p class="ai-panel-readonly" hidden></p>
     <div class="chat-input-area ai-panel-composer">
       <div id="ai-panel-chips" class="ai-panel-chips"></div>
       <div class="chat-input-box" data-slot="prompt-input">
@@ -82,7 +87,13 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       </div>
     </div>
     <button type="button" class="ai-panel-ask-selection ai-action-btn is-sm" hidden>${icon('sparkles', 13)}<span></span></button>`
-  document.body.append(root)
+  if (inline) {
+    root.classList.add('ai-panel--inline')
+    root.hidden = false
+    root.querySelector('.ai-panel-resizer').remove()
+    root.querySelector('#ai-panel-close').remove()
+    inline.append(root)
+  } else document.body.append(root)
   const $ = selector => root.querySelector(selector)
   const listEl = $('#ai-panel-list')
   const listToggle = $('#ai-panel-list-toggle')
@@ -92,17 +103,30 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   const askSelection = $('.ai-panel-ask-selection')
   const messagesEl = $('#ai-panel-messages')
   mountChatQuestionNav(messagesEl)
-  if (composerTools) $('.chat-input-footer').prepend(composerTools)
   let focusMessageId = null
+  let shownTools = null
+  const kindLabel = kind => ({
+    graph: t('chat:panel.targets.graph'), whiteboard: t('chat:panel.targets.whiteboard'),
+    compare: t('chat:panel.targets.compare'), paper2code: t('chat:panel.targets.paper2code'),
+  })[kind] || ''
+  // Each kind brings its own composer tools (the document kind: the provider picker).
+  function placeTools() {
+    const tools = adapterFor(state.get().target)?.composerTools || null
+    if (tools === shownTools) return
+    shownTools?.remove()
+    shownTools = tools
+    if (tools) $('.chat-input-footer').prepend(tools)
+  }
 
   function applyLabels() {
     toggleButton.setAttribute('aria-label', t('chat:panel.toggle'))
+    $('#ai-panel-close')?.setAttribute('aria-label', t('chat:panel.close'))
     toggleButton.title = t('chat:panel.toggleShortcut')
     root.setAttribute('aria-label', t('chat:panel.title'))
     listToggle.setAttribute('aria-label', t('chat:panel.list'))
     $('#ai-panel-new').setAttribute('aria-label', t('chat:panel.new'))
-    $('#ai-panel-close').setAttribute('aria-label', t('chat:panel.close'))
-    $('.ai-panel-resizer').setAttribute('aria-label', t('chat:panel.resize'))
+    $('.ai-panel-resizer')?.setAttribute('aria-label', t('chat:panel.resize'))
+    $('.ai-panel-readonly').textContent = t('chat:panel.readonly')
     $('[data-list-scope="target"]').textContent = t('chat:panel.listThis')
     $('[data-list-scope="all"]').textContent = t('chat:panel.listAll')
     $('.ai-panel-no-target').textContent = t('chat:panel.noTarget')
@@ -122,7 +146,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     root.style.top = `${topbar ? Math.round(topbar.getBoundingClientRect().bottom) : 0}px`
   }
   const resizer = $('.ai-panel-resizer')
-  resizer.addEventListener('pointerdown', event => {
+  resizer?.addEventListener('pointerdown', event => {
     event.preventDefault()
     resizer.setPointerCapture(event.pointerId)
     document.body.classList.add('ai-panel-resizing')
@@ -139,7 +163,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     resizer.addEventListener('pointerup', up, { once: true })
     resizer.addEventListener('pointercancel', up, { once: true })
   })
-  resizer.addEventListener('keydown', event => {
+  resizer?.addEventListener('keydown', event => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
     event.preventDefault()
     width = clampWidth(width + (event.key === 'ArrowLeft' ? 16 : -16))
@@ -152,12 +176,13 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   const currentRow = () => listRows.find(row => row.id === state.get().conversationId)
   function renderHeader() {
     const { target, conversationId } = state.get()
-    $('.ai-panel-target').textContent = target?.label || t('chat:panel.allConversations')
+    $('.ai-panel-target').textContent = target?.label || kindLabel(target?.kind) || t('chat:panel.allConversations')
     $('.ai-panel-conv-title').textContent = conversationId
       ? (currentRow()?.title || records.get(conversationId)?.title || '')
       : t('chat:panel.newConversation')
     $('.ai-panel-no-target').hidden = Boolean(target)
     root.classList.toggle('has-target', Boolean(target))
+    placeTools()
   }
 
   function formatWhen(value) {
@@ -191,7 +216,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       title.textContent = row.title || t('chat:panel.untitled')
       const meta = document.createElement('span')
       meta.className = 'ai-panel-list-meta'
-      meta.textContent = [scope === 'all' ? row.target_label : '', formatWhen(row.last_message_at || row.created_at)]
+      meta.textContent = [scope === 'all' ? (row.target_label || kindLabel(row.kind)) : '', formatWhen(row.last_message_at || row.created_at)]
         .filter(Boolean).join(' · ')
       open.append(title, meta)
       open.addEventListener('click', () => pickConversation(row))
@@ -217,7 +242,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   function pickConversation(row) {
-    state.pick({ ...row, label: row.target_label })
+    state.pick({ ...row, label: row.target_label || kindLabel(row.kind) })
     setListOpen(Boolean(!state.get().target))
     void showCurrent()
   }
@@ -268,6 +293,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       record.messages = messages.map(({ id, role, content, evidence, verification, stale }) => ({ id, role, content, evidence, verification, stale }))
       record.suggested = messages.at(-1)?.role === 'assistant' ? readSuggested(id) : null
       record.title = conversation?.title || ''
+      record.readonly = Boolean(conversation?.readonly)
       record.loaded = true
     } catch (error) {
       if (error.code === 'conversation_not_found') forgetConversation(id)
@@ -456,7 +482,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         image.src = quote.image
         image.alt = ''
         chip.append(image)
-      } else chip.append(element('span', 'ai-panel-chip-text', quote.text))
+      } else chip.append(element('span', 'ai-panel-chip-text', adapterFor(target)?.quoteLabel?.(quote) || quote.text))
       const remove = element('button', 'ai-panel-chip-remove')
       remove.type = 'button'
       remove.setAttribute('aria-label', t('chat:composer.removeQuote'))
@@ -474,6 +500,11 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   function updateSendButton() {
     const view = state.current()
     const busy = Boolean(view.target && recordOf(view).pending)
+    // A conversation whose papers are gone stays readable but takes no new questions.
+    const readonly = Boolean(view.target && recordOf(view).readonly)
+    $('.ai-panel-readonly').hidden = !readonly
+    input.disabled = readonly
+    sendButton.disabled = readonly && !busy
     sendButton.dataset.state = busy ? 'streaming' : 'idle'
     sendButton.innerHTML = busy ? icon('square', 13) : icon('arrowRight', 15)
     sendButton.setAttribute('aria-label', busy ? t('chat:composer.stop') : t('chat:composer.send'))
@@ -508,6 +539,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   // The stream belongs to the view it started in: a tab switch mid-answer keeps
   // filling that view's record, and the answer shows again when the view returns.
   function stream(view, record, { context, image = null, question = '' }) {
+    if (record.readonly) return
     const target = view.target
     const adapter = adapterFor(target)
     const token = state.beginStream()
@@ -577,7 +609,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const text = input.value.trim()
     if (!view.target || !text) return
     const record = recordOf(view)
-    if (record.pending) return
+    if (record.pending || record.readonly) return
     if (record.loading) await record.loading
     if (state.current() !== view || record.pending) return
     const target = view.target
@@ -586,7 +618,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const context = { ...adapter.getContext(target), verifyEvidence: verifyEvidence || VERIFY_PATTERN.test(text) }
     let content = text
     let image = null
-    if (quote?.image) {
+    if (quote && adapter.applyQuote) content = adapter.applyQuote(target, quote, text, context)
+    else if (quote?.image) {
       const quoteId = `qimg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
       adapter.saveQuoteImage?.(target, quoteId, quote.image)
       content = buildQuotedImagePayload({ page: quote.page, quoteId, question: text })
@@ -703,9 +736,12 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
 
   // ── Open / close / focus ──
   function setOpen(open) {
-    if (open) placeBelowTopbar()
+    if (inline) open = true
+    else {
+      if (open) placeBelowTopbar()
+      document.body.classList.toggle('ai-panel-open', open)
+    }
     root.hidden = !open
-    document.body.classList.toggle('ai-panel-open', open)
     toggleButton.setAttribute('aria-expanded', String(open))
     if (open) {
       if (!state.get().target) setListOpen(true)
@@ -764,6 +800,11 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       return Boolean(view.target && recordOf(view).pending)
     },
     draft: () => input.value,
+    /** Pages call this when their selection or viewport changes the context the chips show. */
+    contextChanged() {
+      renderHeader()
+      renderChips()
+    },
     close() { setOpen(false) },
     toggle() { setOpen(root.hidden) },
     /** Logout: stop answers and drop every cached thread so the next account sees nothing. */
@@ -800,7 +841,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   toggleButton.addEventListener('click', () => api.toggle())
-  $('#ai-panel-close').addEventListener('click', () => api.close())
+  $('#ai-panel-close')?.addEventListener('click', () => api.close())
   $('#ai-panel-new').addEventListener('click', () => {
     state.startNew()
     checked.add(state.current())
@@ -815,14 +856,17 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   root.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !listEl.hidden && state.get().target) { event.stopPropagation(); setListOpen(false) }
   })
-  document.addEventListener('keydown', event => { api.handleShortcut(event) })
   document.addEventListener('easypaper:locale-changed', applyLabels)
-
-  document.querySelector('.workspace-topnav-actions')?.append(toggleButton)
-  applyWidth()
   applyLabels()
   void loadFeatureNamespaces('chat').then(applyLabels)
-  focusTarget(targetOfTab(tabs.focusedTab?.()))
+  if (inline) {
+    focusTarget(null)
+    return api
+  }
+  document.addEventListener('keydown', event => { api.handleShortcut(event) })
+  document.querySelector('.workspace-topnav-actions')?.append(toggleButton)
+  applyWidth()
+  focusTarget(targetOfTab(tabs?.focusedTab?.()))
   window.__easypaperAiPanel = api
   return api
 }

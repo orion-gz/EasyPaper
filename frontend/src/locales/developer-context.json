@@ -10421,5 +10421,20 @@
   },
   "chat:panel.askSelection": {
     "description": "Floating button shown over text selected inside an AI answer; quotes the selection into the next question."
+  },
+  "chat:panel.readonly": {
+    "description": "Notice above the AI panel composer when the shown conversation is read-only because one of its papers was deleted."
+  },
+  "chat:panel.targets.graph": {
+    "description": "AI panel header and conversation-list label for a conversation about the Research Graph when no more specific name is known."
+  },
+  "chat:panel.targets.whiteboard": {
+    "description": "AI panel header and conversation-list label for a conversation about a whiteboard when no more specific name is known."
+  },
+  "chat:panel.targets.compare": {
+    "description": "AI panel header and conversation-list label for a conversation about a paper comparison when no more specific name is known."
+  },
+  "chat:panel.targets.paper2code": {
+    "description": "AI panel header and conversation-list label for a conversation about Paper2Code when no more specific name is known."
   }
 }

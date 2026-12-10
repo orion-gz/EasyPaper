@@ -26,7 +26,7 @@ async function setupPanel(page, { conversations = [], documents = [docA, docB] }
     if (one) {
       const conversation = state.conversations.find(c => c.id === one[1])
       if (!conversation) return route.fulfill({ status: 404, json: { detail: { code: 'conversation_not_found' } } })
-      return route.fulfill({ json: { conversation, messages: conversation.messages || [] } })
+      return route.fulfill({ json: { conversation: { ...conversation, readonly: Boolean(state.readonly) }, messages: conversation.messages || [] } })
     }
     const target = url.searchParams.get('target')
     state.listed.push(url.search)
@@ -392,4 +392,29 @@ test('a closed panel does not fetch conversations on tab focus', async ({ page }
   await page.locator('.workspace-tab[data-tab-id="document:doc-A"] [role="tab"]').click()
   await page.waitForTimeout(300)
   expect(state.listed).toEqual([])
+})
+
+test('composer tools belong to the shown kind', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('.ai-panel-no-target')).toBeVisible()
+  await expect(panel(page).locator('.chat-input-footer #ai-panel-provider')).toHaveCount(0)
+  await openDoc(page, 'doc-A')
+  await expect(panel(page).locator('.chat-input-footer #ai-panel-provider')).toHaveCount(1)
+})
+
+test('a read-only conversation disables the composer', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('easypaper_ai_panel_last', JSON.stringify({ 'document:doc-A': 'conv-a' })))
+  const state = await setupPanel(page, { conversations: [{ ...convA, messages: [{ id: 1, role: 'user', content: 'Old' }] }] })
+  state.readonly = true
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('.ai-panel-readonly')).toBeVisible()
+  await expect(page.locator('#ai-panel-input')).toBeDisabled()
+  await expect(page.locator('#ai-panel-send')).toBeDisabled()
+  await page.locator('#ai-panel-new').click()
+  await expect(panel(page).locator('.ai-panel-readonly')).toBeHidden()
+  await expect(page.locator('#ai-panel-input')).toBeEnabled()
 })

@@ -17,6 +17,8 @@
   z-index: 60;
 }
 .ai-panel[hidden] { display: none; }
+/* Inside a page (AI Chats): fills its host instead of docking to the window. */
+.ai-panel.ai-panel--inline { position: static; width: auto; max-width: none; height: 100%; min-height: 0; border-left: 0; box-shadow: none; z-index: auto; }
 
 /* Wide screens push the tab content; narrow screens overlay it. */
 @media (min-width: 1024px) {
@@ -76,6 +78,8 @@ body.ai-panel-resizing iframe { pointer-events: none; }
 .ai-panel-list-row:hover .ai-panel-list-delete, .ai-panel-list-delete:focus-visible { opacity: 1; }
 .ai-panel-list-empty, .ai-panel-no-target { margin: 8px; font-size: 12px; color: var(--text-muted); }
 .ai-panel-no-target[hidden], .ai-panel-list-empty[hidden] { display: none; }
+.ai-panel-readonly { margin: 0 12px 8px; padding: 8px 10px; font-size: 12px; color: var(--text-muted); background: var(--bg-muted, var(--bg-hover)); border-radius: 8px; }
+.ai-panel-readonly[hidden] { display: none; }
 
 .ai-panel-messages { flex: 1 1 auto; min-height: 0; }
 .ai-panel-composer { flex-shrink: 0; }
