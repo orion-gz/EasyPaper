@@ -388,3 +388,17 @@ def test_catchup_recap_reads_graph_conversation(isolated_dirs):
     db.db_save_chat_message(g["id"], "user", "now", conversation_id=g["id"])
     recap = llm_client._build_catchup_prefix(g["session_key"])
     assert "earlier a" in recap and "now" not in recap
+
+
+def test_list_rows_carry_the_document_mode_of_their_papers(isolated_dirs):
+    db = isolated_dirs["db"]
+    _doc(isolated_dirs)
+    _doc(isolated_dirs, "d2")
+    with db.get_db() as conn:
+        conn.execute("UPDATE documents SET document_mode = 'general' WHERE id = 'd2'")
+    from services.conversations import create_conversation, list_conversations
+    create_conversation("testuser", "document", "d1", "research doc")
+    create_conversation("testuser", "document", "d2", "general doc")
+    create_conversation("testuser", "graph", "graph", "graph")
+    modes = {r["title"]: r.get("document_mode") for r in list_conversations("testuser")}
+    assert modes == {"research doc": "research", "general doc": "general", "graph": None}

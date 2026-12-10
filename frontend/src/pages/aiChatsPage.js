@@ -85,7 +85,8 @@ export async function renderAiChatsPage(documentMode = 'research', { adapters, t
   }
 
   function renderRows() {
-    const shown = rows.filter(row => kinds.includes(row.kind) && (kindFilter === 'all' || row.kind === kindFilter))
+    const shown = rows.filter(row => kinds.includes(row.kind) && (kindFilter === 'all' || row.kind === kindFilter)
+      && (!row.document_mode || row.document_mode === documentMode))
     if (!rows.length) {
       bodyEl.innerHTML = `
         <div class="aic-state">

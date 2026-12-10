@@ -151,14 +151,15 @@ def require_conversation(conversation_id: Optional[str], username: str, kind: st
 
 def _target_labels(conn, username: str, rows: List[Dict[str, Any]]) -> None:
     doc_ids = {doc for row in rows if row["kind"] in (*_DOCUMENT_KINDS, "compare") for doc in row["target"].split(",")}
-    titles = {}
+    titles, modes = {}, {}
     if doc_ids:
         marks = ",".join("?" for _ in doc_ids)
-        titles = {r["id"]: r["title"] for r in conn.execute(
-            f"""SELECT d.id, {_DOC_TITLE} AS title FROM documents d WHERE d.id IN ({marks})
+        for r in conn.execute(
+            f"""SELECT d.id, {_DOC_TITLE} AS title, d.document_mode FROM documents d WHERE d.id IN ({marks})
                 AND d.username = ? AND COALESCE(d.is_deleted, 0) = 0""",
             [*doc_ids, username],
-        )}
+        ):
+            titles[r["id"]], modes[r["id"]] = r["title"], r["document_mode"]
     boards = {r["id"]: r["title"] for r in conn.execute(
         "SELECT id, title FROM research_whiteboards WHERE username = ?", (username,))}
     for row in rows:
@@ -166,6 +167,8 @@ def _target_labels(conn, username: str, rows: List[Dict[str, Any]]) -> None:
             row["target_label"] = boards.get(row["target"], "")
         elif row["kind"] in (*_DOCUMENT_KINDS, "compare"):
             row["target_label"] = " · ".join(titles[doc] for doc in row["target"].split(",") if doc in titles)
+            # The AI Chats page lists a workspace mode's own papers only.
+            row["document_mode"] = modes.get(row["target"].split(",")[0])
         else:
             row["target_label"] = ""
 
