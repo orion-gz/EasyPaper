@@ -498,6 +498,9 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
     )
 
 
+OUTSIDE_NOTE_TIMEOUT = 6  # seconds the OpenAlex check may delay saving an answer
+
+
 async def _sse_answer(conversation: dict, announce: bool, tokens, save_answer, events=(), finish=None):
     """Stream model tokens as `answer` events into a conversation; save the answer at the end.
     `events` are (name, payload) pairs sent after `conversation`; `finish(answer)` may return a last delta."""
@@ -511,7 +514,10 @@ async def _sse_answer(conversation: dict, announce: bool, tokens, save_answer, e
             full_response.append(token)
             yield _sse("answer", {"delta": token})
         if finish:
-            extra = await finish("".join(full_response).strip())
+            try:
+                extra = await asyncio.wait_for(finish("".join(full_response).strip()), OUTSIDE_NOTE_TIMEOUT)
+            except asyncio.TimeoutError:  # the answer is already visible; never hold its save on the note
+                extra = ""
             if extra:
                 full_response.append(extra)
                 yield _sse("answer", {"delta": extra})
