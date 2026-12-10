@@ -839,6 +839,9 @@ def init_db():
             cursor.execute("ALTER TABLE paper2code_chats ADD COLUMN conversation_id TEXT")
         except sqlite3.OperationalError:
             pass
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_paper2code_chats_conversation ON paper2code_chats(conversation_id, id)"
+        )
         # foreign_keys 설정이 꺼진 기존 설치에서 영구 삭제된 논문이나 폴더를
         # 가리키는 매핑이 남을 수 있으므로 시작 시 기존 데이터도 정리한다.
         cursor.execute("DELETE FROM document_folders WHERE doc_id NOT IN (SELECT id FROM documents)")
@@ -3857,12 +3860,12 @@ def db_delete_paper2code_comments_by_target(doc_id: str, target_type: str) -> in
     return cur.rowcount
 
 
-def db_list_paper2code_chats(doc_id: str) -> List[Dict[str, Any]]:
-    """List Paper2Code chat messages for a document in insertion order."""
+def db_list_paper2code_chats(doc_id: str, conversation_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """List one conversation's Paper2Code chat messages in insertion order (None: legacy history)."""
     with get_db() as conn:
         rows = conn.execute(
-            "SELECT * FROM paper2code_chats WHERE doc_id = ? ORDER BY id ASC",
-            (doc_id,),
+            "SELECT * FROM paper2code_chats WHERE doc_id = ? AND conversation_id IS ? ORDER BY id ASC",
+            (doc_id, conversation_id),
         ).fetchall()
     return [_decode_p2c_chat(row) for row in rows]
 
@@ -3874,6 +3877,7 @@ def db_save_paper2code_chat(
     *,
     code_ref: Optional[Dict[str, Any]] = None,
     evidence_verification: Optional[Dict[str, Any]] = None,
+    conversation_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Append a message to the isolated Paper2Code chat history."""
     now = _p2c_now()
@@ -3881,8 +3885,8 @@ def db_save_paper2code_chat(
         cur = conn.execute(
             """
             INSERT INTO paper2code_chats
-                (doc_id, role, content, code_ref_json, evidence_verification, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+                (doc_id, role, content, code_ref_json, evidence_verification, created_at, conversation_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 doc_id,
@@ -3891,6 +3895,7 @@ def db_save_paper2code_chat(
                 _p2c_json_dumps(code_ref),
                 _p2c_json_dumps(evidence_verification),
                 now,
+                conversation_id,
             ),
         )
         conn.commit()

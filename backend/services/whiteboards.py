@@ -220,6 +220,8 @@ def delete_whiteboard(board_id: str, username: str) -> bool:
     deleted = db_delete_whiteboard(board_id, username)
     if not deleted:
         raise HTTPException(status_code=404, detail="화이트보드를 찾을 수 없습니다.")
+    from services.conversations import delete_conversations_for
+    delete_conversations_for(username, "whiteboard", board_id)
     return True
 
 

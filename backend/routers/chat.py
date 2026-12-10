@@ -10,7 +10,7 @@ from typing import List, Optional, Literal
 from routers.upload import sessions, ensure_session, require_session_owner
 from services.ownership import require_owned_document, require_owned_documents
 from services.llm_client import stream_chat, ephemeral_session_id, claude_code_busy
-from services.conversations import conversation_title, create_conversation, get_conversation
+from services.conversations import compare_key, conversation_title, create_conversation, require_conversation
 from services.db import (
     db_save_chat_message,
     db_get_chat_history,
@@ -134,12 +134,6 @@ def _build_graph_chat_session_id(
     return "graph_" + hashlib.sha256(key.encode()).hexdigest()[:20]
 
 
-def _build_compare_id(doc_ids: List[str]) -> str:
-    """문서 ID 조합에서 결정론적인 비교 세션 ID를 만든다 - 같은 조합을 어떤
-    순서로 선택하든 동일한 채팅 기록/CLI 대화 세션을 재사용하기 위함."""
-    key = ":".join(sorted(doc_ids))
-    return "cmp_" + hashlib.sha256(key.encode()).hexdigest()[:20]
-
 def _dedupe_preserve_order(items: List[str]) -> List[str]:
     return list(dict.fromkeys(items))
 
@@ -221,16 +215,10 @@ async def _semantic_verify_answer(answer: str, evidence: list[dict], session_id:
 @router.post("/chat/stream")
 async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current_user)):
     session_id = data.session_id
-    conversation = None
     # Resolve the conversation first: a send into one whose paper was deleted must say so.
-    if data.conversation_id:
-        conversation = await asyncio.to_thread(get_conversation, data.conversation_id, current_user)
-        if not conversation:
-            raise HTTPException(status_code=404, detail={
-                "code": "conversation_not_found", "fallback": "Conversation not found."})
-        if conversation["kind"] != "document" or conversation["target"] != session_id:
-            raise HTTPException(status_code=400, detail={
-                "code": "conversation_target_mismatch", "fallback": "Conversation belongs to another target."})
+    # A new one is created only on the streaming path (not for a deferred chapter summary).
+    conversation = await asyncio.to_thread(
+        require_conversation, data.conversation_id, current_user, "document", session_id, "", False)
     session = await asyncio.to_thread(require_session_owner, session_id, current_user)
     from services.processing_policy import ensure_processing_allowed, provider_is_local
     ensure_processing_allowed(session, "chat")
@@ -846,7 +834,7 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
 
         paper_blocks.append(f"\n\n===== 논문 {idx}: {title} =====\n{paper_text}")
 
-    compare_id = _build_compare_id(doc_ids)
+    compare_id = compare_key(doc_ids)
     db_upsert_compare_session(compare_id, current_user, doc_ids)
     titles_list = "\n".join(f"- 논문 {i}: {t}" for i, t in enumerate(titles, start=1))
     combined_context = "".join(paper_blocks)
@@ -915,7 +903,7 @@ async def get_compare_chat_history(doc_ids: str, current_user: str = Depends(get
             detail=f"비교 채팅은 논문을 {MIN_COMPARE_DOCS}~{MAX_COMPARE_DOCS}편 선택해야 합니다.",
         )
     require_owned_documents(ids, current_user)
-    compare_id = _build_compare_id(ids)
+    compare_id = compare_key(ids)
     history = db_get_chat_history(compare_id)
     return {"history": history, "compare_id": compare_id}
 

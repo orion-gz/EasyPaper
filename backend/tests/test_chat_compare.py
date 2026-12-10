@@ -9,7 +9,7 @@ stream_chat`으로 바인딩되어 있으므로 routers.chat.stream_chat을 패�
 import pytest
 from unittest.mock import patch
 
-from routers.chat import _build_compare_id
+from services.conversations import compare_key as _build_compare_id
 import routers.chat as chat_module
 
 
