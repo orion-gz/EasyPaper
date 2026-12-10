@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from services.db import db_get_annotations, db_get_memos, db_get_reading_time_stats
+from services.db import db_get_annotations, db_get_memos, db_get_reading_time_stats, get_db
 from services.knowledge_graph import get_activity_timeline, get_cached_reading_recommendations
 from services.library import list_documents, list_folders
 from services.paper_tags import iter_tag_records
@@ -198,6 +198,16 @@ def _allowed_ids(username: str, mode: str, external: bool) -> tuple[set[str], in
     return kept, len(docs) - len(kept)
 
 
+def _hidden_chats(allowed: set[str], external: bool) -> set:
+    """Question chats linked to any paper outside `allowed` (a compare question
+    that mentions a local_only paper), dropped for an external provider."""
+    if not external:
+        return set()
+    with get_db() as conn:
+        rows = conn.execute("SELECT chat_id, doc_id FROM question_papers").fetchall()
+    return {r["chat_id"] for r in rows if r["doc_id"] not in allowed}
+
+
 def _minutes(seconds) -> int:
     return round((seconds or 0) / 60)
 
@@ -213,9 +223,9 @@ async def _history(username: str, mode: str, state: PageState, external: bool) -
         allowed, hidden = _allowed_ids(username, mode, external)
         by_id = {d["id"]: d for d in list_documents(username, include_deleted=True, document_mode=mode)}
         secs = db_get_reading_time_stats(username, days, document_mode=mode)["total_seconds_by_doc"]
-        return hidden, allowed, by_id, secs
+        return hidden, allowed, by_id, secs, _hidden_chats(allowed, external)
 
-    hidden, allowed, by_id, secs = await asyncio.to_thread(work)
+    hidden, allowed, by_id, secs, hidden_chats = await asyncio.to_thread(work)
     groups: dict[str, dict] = {}
     for ev in sorted(events, key=lambda e: str(e.get("timestamp"))):
         doc_id = ev.get("doc_id")
@@ -225,7 +235,7 @@ async def _history(username: str, mode: str, state: PageState, external: bool) -
         g = groups.setdefault(doc_id, {"first": ts, "last": ts, "title": ev.get("doc_title") or "", "deleted": False, "q": []})
         g["first"], g["last"] = min(g["first"], ts), max(g["last"], ts)
         g["deleted"] = g["deleted"] or bool(ev.get("is_deleted"))
-        if ev.get("type") == "question" and ev.get("summary"):
+        if ev.get("type") == "question" and ev.get("summary") and ev.get("chat_id") not in hidden_chats:
             g["q"].append(str(ev["summary"]).strip())
     blocks = []
     for doc_id, g in sorted(groups.items(), key=lambda kv: kv[1]["last"], reverse=True):
@@ -248,9 +258,10 @@ async def _dashboard(username: str, mode: str, state: PageState, external: bool)
     def work():
         docs, hidden = _documents(username, mode, external)
         stats = db_get_reading_time_stats(username, 7, document_mode=mode)
-        return docs, hidden, _allowed_ids(username, mode, external)[0], stats
+        allowed = _allowed_ids(username, mode, external)[0]
+        return docs, hidden, allowed, stats, _hidden_chats(allowed, external)
 
-    docs, hidden, allowed, stats = await asyncio.to_thread(work)
+    docs, hidden, allowed, stats, hidden_chats = await asyncio.to_thread(work)
     by_doc, by_day = stats["total_seconds_by_doc"], stats["total_seconds_by_day"]
     all_by_doc = by_doc
     by_doc = {k: v for k, v in by_doc.items() if k in allowed}
@@ -278,7 +289,7 @@ async def _dashboard(username: str, mode: str, state: PageState, external: bool)
         out += ["[최근 7일 읽은 시간]"] + [f"- {day} {_minutes(sec)}분" for day, sec in sorted(by_day.items())]
     live = {d["id"] for d in docs}
     qs = sorted((e for e in events if e.get("type") == "question" and e.get("doc_id") in live
-                 and e.get("summary") and _parse_ts(e.get("timestamp"))),
+                 and e.get("chat_id") not in hidden_chats and e.get("summary") and _parse_ts(e.get("timestamp"))),
                 key=lambda e: _parse_ts(e["timestamp"]), reverse=True)[:10]
     if qs:
         out += ["[최근 질문]"] + [f"- [{label}: {e.get('doc_title') or ''}] {e['summary']}" for e in qs]
