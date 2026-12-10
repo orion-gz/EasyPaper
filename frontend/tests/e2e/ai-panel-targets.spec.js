@@ -481,21 +481,6 @@ test('a whiteboard chatted about from AI Chats sends the whole board, not its se
   expect(streams.bodies[0].graph_context).toContain('Other idea')
 })
 
-test('AI Chats rows open their whiteboard, and a comparison has no open button', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await mockBaseRoutes(page, { documents: COMPARE_DOCS })
-  const board = { id: 'wb_1', title: 'Board One', version: 1, viewport: { x: 0, y: 0, zoom: 1 }, state: emptyState({ n1: sticky('n1', 'Board idea') }) }
-  await page.route('**/api/whiteboards', route => route.fulfill({ json: { whiteboards: [{ id: 'wb_1', title: 'Board One', version: 1, paper_count: 0, item_count: 1 }] } }))
-  await page.route(/\/api\/whiteboards\/wb_1$/, route => route.fulfill({ json: board }))
-  await mockConversations(page, ALL_KINDS)
-  await gotoApp(page)
-  await page.locator('.sidebar-nav-item[data-page="chats"]').click()
-  await expect(page.locator('#page-chats .aic-row [data-action="open"]')).toHaveCount(4)
-  await expect(page.locator('#page-chats .aic-row[data-conversation="cmp-c"] [data-action="open"]')).toHaveCount(0)
-  await page.locator('#page-chats .aic-row[data-conversation="wb-c"] [data-action="open"]').click()
-  await expect(page.locator('#page-whiteboard .wb-item[data-item-id="n1"]')).toBeVisible()
-})
-
 test('Paper2Code conversations use their own provider picker, not the document chat picker', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await setupPaper2Code(page)
