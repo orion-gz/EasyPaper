@@ -3,7 +3,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 
 from services.auth import get_current_user
-from services.conversations import conversation_messages, delete_conversation, get_conversation, list_conversations
+from services.conversations import (conversation_messages, conversation_readonly, delete_conversation, get_conversation,
+                                    list_conversations)
 
 router = APIRouter()
 _PRIVATE = ("session_key", "username")
@@ -28,7 +29,8 @@ def conversation_messages_endpoint(conversation_id: str, username: str = Depends
     conversation = get_conversation(conversation_id, username)
     if not conversation:
         raise _not_found()
-    return {"conversation": _public(conversation), "messages": conversation_messages(conversation)}
+    return {"conversation": {**_public(conversation), "readonly": conversation_readonly(conversation)},
+            "messages": conversation_messages(conversation)}
 
 
 @router.delete("/conversations/{conversation_id}")

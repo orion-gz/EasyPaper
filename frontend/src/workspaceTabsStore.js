@@ -185,7 +185,7 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
           }).map(tab => ({ id: tabKey(tab.kind, tab.target), kind: tab.kind, target: tab.target,
             title: typeof tab.title === 'string' ? tab.title : tab.target,
             reading: tab.kind === 'document' ? sanitizeReading(tab.reading) : undefined,
-            route: typeof tab.route === 'string' && /^#(?:viewer\?|chat\?|compare\?|dashboard|library|chats|notes|history|graph|whiteboard|paper2code(?:\?|$))/.test(tab.route) ? tab.route : undefined,
+            route: typeof tab.route === 'string' && /^#(?:viewer\?|chat\?|dashboard|library|chats|notes|history|graph|whiteboard|paper2code(?:\?|$))/.test(tab.route) ? tab.route : undefined,
           }))
           activeTabId = tabs.some(tab => tab.id === saved.activeTabId) ? saved.activeTabId : tabs[0]?.id
           if (saved.split && typeof saved.split === 'object') {

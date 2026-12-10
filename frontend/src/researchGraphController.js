@@ -202,19 +202,14 @@ export function createResearchGraphController(deps) {
     openLibraryDetailPanel,
     openAnnotationTarget,
     openGraphPaperChat,
+    openGraphAiPanel,
     launchCompareByDocIds,
     openWhiteboardForSeed,
     switchGraphSubView,
     onHeatmapLocaleRefresh,
     COMPARE_MIN_DOCS,
     COMPARE_MAX_DOCS,
-    // API & chat formatting functions
-    mountChatModelPicker,
-    streamGraphChatAPI,
-    formatChatHtml,
-    decorateCodeBlocks,
-    installCodeCopy,
-    chatMessageText,
+    onAiContextChange,
     fetchLibraryGraph,
     fetchLibraryDoc,
     fetchGraphNodeQuestions,
@@ -267,17 +262,8 @@ export function createResearchGraphController(deps) {
   let connectMode = false
   let settingsOpen = false
   let inspectorCollapsed = true
-  let inspectorTab = 'details' // 'details' | 'chat'
   let inspectorDetailsPane = null
-  let inspectorChatPane = null
   let fullscreenActive = false
-
-  // Right-sidebar Graph AI Q&A state
-  let graphChatThreads = new Map() // threadKey -> { threadId, messages, excludedDocIds, sourcesExpanded }
-  let graphChatContext = null
-  let graphChatActiveStream = null
-  let graphChatStreamState = null // { threadKey, accumulatedText, replyBubble }
-  let graphChatThreadSeq = 0
 
   let lastGraphData = null
   let graphLoadedAt = null
@@ -326,527 +312,26 @@ export function createResearchGraphController(deps) {
     return inspectorDetailsPane || libraryGraphDetailPanel
   }
 
-  function getGraphChatThreadKey(nodeId = selectedNodeId) {
-    return nodeId || '__overview__'
-  }
-
-  function getOrCreateGraphChatThread(threadKey) {
-    let thread = graphChatThreads.get(threadKey)
-    if (!thread) {
-      graphChatThreadSeq += 1
-      thread = {
-        threadId: `t${graphChatThreadSeq}`,
-        messages: [],
-        excludedDocIds: new Set(),
-        sourcesExpanded: false,
-      }
-      graphChatThreads.set(threadKey, thread)
-    }
-    return thread
-  }
-
-  function abortGraphChatStream({ keepPartial = true, notify = false } = {}) {
-    if (!graphChatActiveStream) return
-    const abortFn = graphChatActiveStream
-    const active = graphChatStreamState
-    graphChatActiveStream = null
-    graphChatStreamState = null
-    try { abortFn() } catch { /* ignore abort errors */ }
-    if (active) {
-      const thread = graphChatThreads.get(active.threadKey)
-      if (thread) {
-        if (keepPartial && active.accumulatedText.trim()) {
-          thread.messages.push({ role: 'assistant', content: active.accumulatedText.trim() })
-        } else if (thread.messages.length > 0 && thread.messages[thread.messages.length - 1].role === 'user') {
-          thread.messages.pop()
-        }
-      }
-    }
-    updateGraphChatComposerState(false)
-    if (notify) showToast(t('common:researchGraph.chat.stopped'), 'info')
-  }
-
-  function formatGraphChatRelationBadge(paper) {
-    if (!paper) return ''
-    switch (paper.relationType) {
-      case 'user_link': {
-        const rel = getUserLinkRelationLabel(paper.relationDetail || 'related')
-        return `${t('common:researchGraph.chat.relUserLink')}: ${rel}`
-      }
-      case 'cites':
-        return paper.relationDetail
-          ? `${t('common:researchGraph.chat.relCites')} ${paper.relationDetail}`
-          : t('common:researchGraph.chat.relCites')
-      case 'cited_by':
-        return paper.relationDetail
-          ? `${t('common:researchGraph.chat.relCitedBy')} ${paper.relationDetail}`
-          : t('common:researchGraph.chat.relCitedBy')
-      case 'bib_coupling':
-        return paper.relationDetail
-          ? `${t('common:researchGraph.chat.relBibCoupling')} (${paper.relationDetail})`
-          : t('common:researchGraph.chat.relBibCoupling')
-      case 'domain_and_method':
-        return paper.relationDetail
-          ? `${t('common:researchGraph.chat.relBothAxes')}: ${paper.relationDetail}`
-          : t('common:researchGraph.chat.relBothAxes')
-      case 'same_domain':
-        return paper.relationDetail
-          ? `${t('common:researchGraph.chat.relSameDomain')}: ${paper.relationDetail}`
-          : t('common:researchGraph.chat.relSameDomain')
-      case 'same_method':
-        return paper.relationDetail
-          ? `${t('common:researchGraph.chat.relSameMethod')}: ${paper.relationDetail}`
-          : t('common:researchGraph.chat.relSameMethod')
-      case 'category':
-        return paper.relationDetail || t('common:researchGraph.chat.relSharedTopic')
-      case 'suggested_link':
-        return t('common:researchGraph.edgeType.suggested_link')
-      case 'shared_concept':
-        return paper.relationDetail
-          ? `${t('common:researchGraph.chat.relSharedConcept')}: ${paper.relationDetail}`
-          : t('common:researchGraph.chat.relSharedConcept')
-      case 'shared_tag':
-        return paper.relationDetail || t('common:researchGraph.chat.relSharedTag')
-      case 'has_concept':
-        return t('common:researchGraph.chat.relConceptPaper')
-      case 'tagged_with':
-        return t('common:researchGraph.chat.relTagPaper')
-      case 'similar_to':
-        return paper.relationDetail
-          ? `${t('common:researchGraph.chat.relSimilarConcept')}: ${paper.relationDetail}`
-          : t('common:researchGraph.chat.relSimilarConcept')
-      case 'recommended_for':
-        return t('common:researchGraph.chat.relRecSource')
-      default:
-        return t('common:researchGraph.chat.relHubPaper')
-    }
-  }
-
-  function getActiveGraphChatDocSelection(ctx, thread) {
-    if (!ctx) return { primaryDocId: null, relatedDocIds: [], totalPapers: 0 }
-    const excluded = thread?.excludedDocIds || new Set()
-    const primaryDocId = ctx.primaryDocId || null
-    const relatedDocIds = (ctx.relatedPapers || [])
-      .filter(p => p.docId && p.docId !== primaryDocId && !excluded.has(p.docId))
-      .map(p => p.docId)
-    const totalPapers = (primaryDocId ? 1 : 0) + relatedDocIds.length
-    return { primaryDocId, relatedDocIds, totalPapers }
-  }
-
-  function getGraphChatStarterPrompts(ctx) {
-    if (!ctx) return []
-    if (ctx.scope === 'paper') {
-      if ((ctx.relatedPapers || []).length > 0) {
-        const prompts = [t('common:researchGraph.chat.starterPaperCompare')]
-        if ((ctx.cites || []).length > 0) {
-          prompts.push(t('common:researchGraph.chat.starterPaperPrereq'))
-        }
-        prompts.push(t('common:researchGraph.chat.starterPaperSynthesis'))
-        return prompts
-      }
-      return [
-        t('common:researchGraph.chat.starterPaperSolo'),
-        t('common:researchGraph.chat.starterPaperSynthesis'),
-      ]
-    }
-    if (ctx.scope === 'concept' || ctx.scope === 'tag') {
-      return [
-        t('common:researchGraph.chat.starterConcept'),
-        t('common:researchGraph.chat.starterOverviewFlow'),
-      ]
-    }
-    if (ctx.scope === 'note' || ctx.scope === 'figure') {
-      return [
-        t('common:researchGraph.chat.starterNoteFigure'),
-        t('common:researchGraph.chat.starterPaperCompare'),
-      ]
-    }
-    return [
-      t('common:researchGraph.chat.starterOverviewFlow'),
-      t('common:researchGraph.chat.starterOverviewOrder'),
-    ]
-  }
-
-  function syncGraphChatContext(activeNodeOverride = undefined) {
-    const resolvedNode = activeNodeOverride !== undefined
-      ? activeNodeOverride
-      : (selectedNodeId ? (graphEngine?.getNodeData?.(selectedNodeId) || lastGraphData?.nodes?.find(n => n.id === selectedNodeId) || null) : null)
-    const nodeId = resolvedNode?.id || (activeNodeOverride === null ? null : selectedNodeId)
-    const prevKey = graphChatContext?.focusNode?.id || '__overview__'
-    const nextKey = getGraphChatThreadKey(nodeId)
-    if (graphChatActiveStream && graphChatStreamState && graphChatStreamState.threadKey !== nextKey) {
-      abortGraphChatStream({ keepPartial: true, notify: false })
-    }
-    graphChatContext = collectGraphChatContext(lastGraphData || { nodes: [], edges: [] }, nodeId, {
-      maxRelatedPapers: 5,
-      activeNode: resolvedNode,
-    })
-    renderGraphChatContextCard()
-    if (prevKey !== nextKey || !graphChatActiveStream) {
-      renderGraphChatMessages()
-    }
-    updateGraphChatPlaceholder()
-  }
-
-  function updateGraphChatPlaceholder() {
-    const input = $('rg-chat-input')
-    if (!input) return
-    const ctx = graphChatContext
-    if (ctx?.focusNode?.label) {
-      input.placeholder = t('common:researchGraph.chat.placeholderNode', {
-        label: truncateForList(ctx.focusNode.label, 24),
-      })
-    } else {
-      input.placeholder = t('common:researchGraph.chat.placeholderOverview')
-    }
-    const hint = $('rg-chat-hint')
-    if (hint) hint.textContent = t('common:researchGraph.chat.shortcutHint')
-  }
-
-  function updateGraphChatComposerState(isGenerating) {
-    const input = $('rg-chat-input')
-    const sendBtn = $('rg-chat-send-btn')
-    if (input) input.disabled = Boolean(isGenerating)
-    if (sendBtn) {
-      const label = isGenerating
-        ? (t('chat:composer.stop') || 'Stop')
-        : (t('chat:composer.send') || 'Send')
-      sendBtn.dataset.state = isGenerating ? 'streaming' : 'idle'
-      sendBtn.title = label
-      sendBtn.setAttribute('aria-label', label)
-      sendBtn.innerHTML = isGenerating
-        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>'
-        : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>'
-    }
-  }
-
-  function renderGraphChatContextCard() {
-    const card = $('rg-chat-context-card')
-    if (!card) return
-    const ctx = graphChatContext || collectGraphChatContext(lastGraphData || { nodes: [], edges: [] }, selectedNodeId)
-    const threadKey = getGraphChatThreadKey(ctx.focusNode?.id || null)
-    const thread = getOrCreateGraphChatThread(threadKey)
-    const { primaryDocId, totalPapers } = getActiveGraphChatDocSelection(ctx, thread)
-
-    const focusMeta = ctx.focusNode
-      ? getGraphNodeTypeMeta(ctx.focusNode.type)
-      : { color: 'var(--control-accent)', shape: 'ellipse', label: t('common:researchGraph.brief.title'), icon: 'network' }
-    const focusTitle = ctx.focusNode?.label || t('common:researchGraph.chat.overviewTitle')
-
-    const summaryText = totalPapers === 1
-      ? t('common:researchGraph.chat.contextSummarySingle')
-      : t('common:researchGraph.chat.contextSummary', { papers: totalPapers })
-
-    const dataBadges = []
-    if (ctx.concepts.length > 0) dataBadges.push(t('common:researchGraph.chat.dataConcepts', { count: ctx.concepts.length }))
-    if (ctx.tags.length > 0) dataBadges.push(t('common:researchGraph.chat.dataTags', { count: ctx.tags.length }))
-    if (ctx.notes.length > 0) dataBadges.push(t('common:researchGraph.chat.dataMemos', { count: ctx.notes.length }))
-    if (ctx.figures.length > 0) dataBadges.push(t('common:researchGraph.chat.dataFigures', { count: ctx.figures.length }))
-    const citationTotal = (ctx.cites?.length || 0) + (ctx.citedBy?.length || 0)
-    if (citationTotal > 0) dataBadges.push(t('common:researchGraph.chat.dataCitations', { count: citationTotal }))
-    if ((ctx.userLinks?.length || 0) > 0) dataBadges.push(t('common:researchGraph.chat.dataLinks', { count: ctx.userLinks.length }))
-
-    const canClear = thread.messages.length > 0 && !graphChatActiveStream
-
-    const primaryChipHtml = ctx.primaryPaper
-      ? `
-        <span class="rg-chat-source-chip is-primary" role="listitem" title="${escapeHtml(ctx.primaryPaper.label || '')}">
-          <span class="rg-chat-source-primary-tag">${escapeHtml(t('common:researchGraph.chat.primaryBadge'))}</span>
-          <span class="rg-chat-source-chip-title">${escapeHtml(ctx.primaryPaper.label || '')}</span>
-        </span>
-      `
-      : ''
-
-    const relatedChipsHtml = (ctx.relatedPapers || []).map(rp => {
-      const checked = !thread.excludedDocIds.has(rp.docId)
-      const relBadge = formatGraphChatRelationBadge(rp)
-      const chipTooltip = relBadge ? `${rp.label} (${relBadge})` : rp.label
-      return `
-        <span class="rg-chat-source-chip${checked ? '' : ' is-excluded'}" role="listitem">
-          <button type="button" class="rg-chat-source-chip-toggle" data-rg-chat-toggle-doc="${escapeHtml(rp.docId)}" aria-pressed="${checked}" aria-label="${escapeHtml(t('common:researchGraph.chat.excludePaperAria'))}" title="${escapeHtml(chipTooltip)}">
-            <span class="rg-chat-source-chip-title">${escapeHtml(rp.label)}</span>
-          </button>
-          <button type="button" class="rg-chat-source-focus-btn" data-rg-focus-node="${escapeHtml(rp.nodeId)}" title="${escapeHtml(t('common:researchGraph.chat.focusPaperBtn'))}" aria-label="${escapeHtml(t('common:researchGraph.chat.focusPaperBtn'))}">${icon('target', 11)}</button>
-        </span>
-      `
-    }).join('')
-
-    const hasPaperChips = Boolean(primaryChipHtml || relatedChipsHtml)
-
-    card.innerHTML = `
-      <div class="rg-chat-context-head">
-        <div class="rg-chat-context-focus">
-          <span class="rg-shape-wrap">${ctx.focusNode ? nodeShapeSvg(focusMeta.shape, focusMeta.color, 11) : icon('network', 13)}</span>
-          <span class="rg-chat-context-title" title="${escapeHtml(focusTitle)}">${escapeHtml(focusTitle)}</span>
-        </div>
-        ${canClear ? `
-          <button type="button" id="rg-chat-clear-btn" class="rg-chat-clear-btn" title="${escapeHtml(t('common:researchGraph.chat.clearThread'))}">
-            ${icon('refreshCw', 11)}<span>${escapeHtml(t('common:researchGraph.chat.clearThread'))}</span>
-          </button>
-        ` : ''}
-      </div>
-      <div class="rg-chat-context-meta-row">
-        <span class="rg-chat-summary-pill">${escapeHtml(summaryText)}</span>
-        ${dataBadges.length ? `<span class="rg-chat-data-inline" aria-label="${escapeHtml(t('common:researchGraph.chat.dataHeading'))}" title="${escapeHtml(dataBadges.join(' · '))}">${escapeHtml(dataBadges.slice(0, 3).join(' · '))}</span>` : ''}
-      </div>
-      ${hasPaperChips ? `
-        <div class="rg-chat-source-chips" role="list" aria-label="${escapeHtml(t('common:researchGraph.chat.sourcesHeading'))}">
-          ${primaryChipHtml}
-          ${relatedChipsHtml}
-        </div>
-      ` : ''}
-    `
-
-    $('rg-chat-clear-btn')?.addEventListener('click', () => {
-      if (graphChatActiveStream) return
-      graphChatThreadSeq += 1
-      thread.threadId = `t${graphChatThreadSeq}`
-      thread.messages = []
-      renderGraphChatContextCard()
-      renderGraphChatMessages()
-    })
-
-    card.querySelectorAll('[data-rg-chat-toggle-doc]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const docId = btn.dataset.rgChatToggleDoc
-        if (!docId) return
-        if (thread.excludedDocIds.has(docId)) thread.excludedDocIds.delete(docId)
-        else thread.excludedDocIds.add(docId)
-        renderGraphChatContextCard()
-      })
-    })
-  }
-
-  function createGraphChatMessageElement(role, content, { isHtml = false, isError = false } = {}) {
-    const msgEl = document.createElement('div')
-    msgEl.className = `rg-chat-msg rg-chat-msg--${role}`
-    const bubble = document.createElement('div')
-    bubble.className = 'rg-chat-bubble'
-    if (isHtml) {
-      bubble.innerHTML = content
-      if (decorateCodeBlocks) decorateCodeBlocks(bubble)
-    } else {
-      bubble.textContent = content
-    }
-    msgEl.appendChild(bubble)
-
-    if (role === 'assistant' && content && !isError) {
-      const actions = document.createElement('div')
-      actions.className = 'rg-chat-msg-actions'
-      const copyBtn = document.createElement('button')
-      copyBtn.type = 'button'
-      copyBtn.className = 'rg-chat-copy-btn'
-      copyBtn.innerHTML = `${icon('clipboard', 11)}<span>${escapeHtml(t('common:researchGraph.chat.copy'))}</span>`
-      copyBtn.addEventListener('click', () => {
-        const plain = chatMessageText ? chatMessageText(bubble) : bubble.innerText
-        if (navigator.clipboard) {
-          navigator.clipboard.writeText(plain).then(
-            () => showToast(t('common:researchGraph.chat.copied'), 'success'),
-            () => showToast(t('common:researchGraph.chat.copyError'), 'error'),
-          )
-        }
-      })
-      actions.appendChild(copyBtn)
-      msgEl.appendChild(actions)
-    }
-    return { msgEl, bubble }
-  }
-
-  function renderGraphChatMessages() {
-    const container = $('rg-chat-messages')
-    if (!container) return
-    const ctx = graphChatContext || collectGraphChatContext(lastGraphData || { nodes: [], edges: [] }, selectedNodeId)
-    const threadKey = getGraphChatThreadKey(ctx.focusNode?.id || null)
-    const thread = getOrCreateGraphChatThread(threadKey)
-    const { primaryDocId, relatedDocIds, totalPapers } = getActiveGraphChatDocSelection(ctx, thread)
-
-    container.innerHTML = ''
-    if (thread.messages.length === 0) {
-      if (totalPapers === 0) {
-        container.innerHTML = `
-          <div class="rg-chat-empty">
-            <p class="rg-chat-empty-lead">${escapeHtml(t('common:researchGraph.chat.noPapers'))}</p>
-          </div>
-        `
-        return
-      }
-      const leadText = primaryDocId
-        ? (relatedDocIds.length > 0
-          ? t('common:researchGraph.chat.emptyLeadPaper', { count: relatedDocIds.length })
-          : t('common:researchGraph.chat.emptyLeadSingle'))
-        : t('common:researchGraph.chat.emptyLeadGroup', { count: totalPapers })
-      const starters = getGraphChatStarterPrompts(ctx)
-      container.innerHTML = `
-        <div class="rg-chat-empty" data-rg-chat-empty>
-          <p class="rg-chat-empty-lead">${escapeHtml(leadText)}</p>
-          <p class="rg-chat-empty-hint">${escapeHtml(t('common:researchGraph.chat.clickNodeHint'))}</p>
-          <div class="rg-chat-starters">
-            ${starters.map(q => `<button type="button" class="rg-chat-starter-btn" data-rg-chat-starter="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}
-          </div>
-        </div>
-      `
-      return
-    }
-
-    for (const msg of thread.messages) {
-      const rendered = msg.role === 'assistant' && formatChatHtml
-        ? createGraphChatMessageElement('assistant', formatChatHtml(msg.content), { isHtml: true })
-        : createGraphChatMessageElement(msg.role, msg.content, { isHtml: false })
-      container.appendChild(rendered.msgEl)
-    }
-    container.scrollTop = container.scrollHeight
-  }
-
-  function sendGraphChatMessage(promptOverride = null) {
-    if (!streamGraphChatAPI) return
-    if (graphChatActiveStream) return
-    const input = $('rg-chat-input')
-    const container = $('rg-chat-messages')
-    if (!container) return
-    const text = (promptOverride != null ? String(promptOverride) : (input?.value || '')).trim()
-    if (!text) return
-
-    const ctx = graphChatContext || collectGraphChatContext(lastGraphData || { nodes: [], edges: [] }, selectedNodeId)
-    const threadKey = getGraphChatThreadKey(ctx.focusNode?.id || null)
-    const thread = getOrCreateGraphChatThread(threadKey)
-    const { primaryDocId, relatedDocIds, totalPapers } = getActiveGraphChatDocSelection(ctx, thread)
-    if (totalPapers === 0) {
-      showToast(t('common:researchGraph.chat.noPapers'), 'warning')
-      return
-    }
-
-    if (input) {
-      input.value = ''
-      input.style.height = 'auto'
-    }
-
-    container.querySelector('[data-rg-chat-empty]')?.remove()
-    thread.messages.push({ role: 'user', content: text })
-    const userEl = createGraphChatMessageElement('user', text)
-    container.appendChild(userEl.msgEl)
-
-    // Typing indicator
-    const typingEl = document.createElement('div')
-    typingEl.className = 'rg-chat-msg rg-chat-msg--assistant rg-chat-typing'
-    typingEl.innerHTML = `<div class="rg-chat-bubble"><div class="typing-container" role="status" aria-live="polite"><svg class="typing-spinner" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span class="typing-text">${escapeHtml(t('common:legacy.ui.1046') || 'AI is preparing a response')}</span></div></div>`
-    container.appendChild(typingEl)
-    container.scrollTop = container.scrollHeight
-
-    updateGraphChatComposerState(true)
-    renderGraphChatContextCard()
-
-    let firstToken = true
-    let accumulatedText = ''
-    let replyBubble = null
-    let replyMsgEl = null
-    graphChatStreamState = { threadKey, accumulatedText: '', replyBubble: null }
-
-    const activePayload = {
-      nodeId: ctx.focusNode?.id || null,
+  /** What the AI panel sends for the graph: the selected node and its papers, or null. */
+  function getAiContext() {
+    if (!selectedNodeId || !lastGraphData) return null
+    const activeNode = graphEngine?.getNodeData?.(selectedNodeId) || lastGraphData.nodes?.find(n => n.id === selectedNodeId) || null
+    if (!activeNode) return null
+    const ctx = collectGraphChatContext(lastGraphData, selectedNodeId, { maxRelatedPapers: 5, activeNode })
+    const relatedDocIds = (ctx.relatedPapers || []).map(p => p.docId).filter(id => id && id !== ctx.primaryDocId)
+    return {
+      nodeId: ctx.focusNode?.id || selectedNodeId,
       nodeType: ctx.focusNode?.type || ctx.scope,
-      nodeLabel: ctx.focusNode?.label || null,
-      primaryDocId,
+      nodeLabel: ctx.focusNode?.label || '',
+      primaryDocId: ctx.primaryDocId || null,
       relatedDocIds,
       graphContext: ctx.graphContextText || null,
-      threadId: thread.threadId,
-      messages: thread.messages,
+      paperCount: (ctx.primaryDocId ? 1 : 0) + relatedDocIds.length,
     }
-
-    graphChatActiveStream = streamGraphChatAPI(
-      activePayload,
-      (token) => {
-        if (firstToken) {
-          if (!token.trim()) return
-          typingEl.remove()
-          const created = createGraphChatMessageElement('assistant', '', { isHtml: true })
-          replyMsgEl = created.msgEl
-          replyBubble = created.bubble
-          container.appendChild(replyMsgEl)
-          if (graphChatStreamState) graphChatStreamState.replyBubble = replyBubble
-          firstToken = false
-        }
-        accumulatedText += token
-        if (graphChatStreamState) graphChatStreamState.accumulatedText = accumulatedText
-        if (replyBubble) {
-          replyBubble.innerHTML = formatChatHtml ? formatChatHtml(accumulatedText) : escapeHtml(accumulatedText)
-          if (decorateCodeBlocks) decorateCodeBlocks(replyBubble)
-        }
-        container.scrollTop = container.scrollHeight
-      },
-      () => {
-        typingEl.remove()
-        graphChatActiveStream = null
-        graphChatStreamState = null
-        const clean = accumulatedText.trim()
-        if (clean) {
-          thread.messages.push({ role: 'assistant', content: clean })
-          if (replyMsgEl && replyBubble) {
-            const finalized = createGraphChatMessageElement(
-              'assistant',
-              formatChatHtml ? formatChatHtml(clean) : escapeHtml(clean),
-              { isHtml: true },
-            )
-            replyMsgEl.replaceWith(finalized.msgEl)
-          }
-        }
-        updateGraphChatComposerState(false)
-        renderGraphChatContextCard()
-        container.scrollTop = container.scrollHeight
-        input?.focus()
-      },
-      (err) => {
-        typingEl.remove()
-        graphChatActiveStream = null
-        graphChatStreamState = null
-        const errMsg = escapeHtml(err?.message || t('common:researchGraph.gaps.error'))
-        if (firstToken) {
-          if (thread.messages.length > 0 && thread.messages[thread.messages.length - 1].role === 'user') {
-            thread.messages.pop()
-          }
-          const errEl = createGraphChatMessageElement(
-            'assistant',
-            `<span class="chat-error-text">${icon('alertTriangle', 13, 'style="vertical-align:-2px;margin-right:4px"')}${escapeHtml(t('common:researchGraph.chat.errorPrefix'))}: ${errMsg}</span>`,
-            { isHtml: true, isError: true },
-          )
-          container.appendChild(errEl.msgEl)
-        } else if (replyBubble) {
-          replyBubble.innerHTML += `<br><br><span class="chat-error-text">[${errMsg}]</span>`
-        }
-        updateGraphChatComposerState(false)
-        renderGraphChatContextCard()
-        container.scrollTop = container.scrollHeight
-        input?.focus()
-      },
-    )
   }
 
-  function setInspectorTab(tab, { focusInput = false } = {}) {
-    const nextTab = tab === 'chat' ? 'chat' : 'details'
-    inspectorTab = nextTab
-    const detailsTabBtn = $('rg-inspector-tab-details')
-    const chatTabBtn = $('rg-inspector-tab-chat')
-    if (detailsTabBtn) {
-      detailsTabBtn.classList.toggle('is-active', inspectorTab === 'details')
-      detailsTabBtn.setAttribute('aria-selected', String(inspectorTab === 'details'))
-    }
-    if (chatTabBtn) {
-      chatTabBtn.classList.toggle('is-active', inspectorTab === 'chat')
-      chatTabBtn.setAttribute('aria-selected', String(inspectorTab === 'chat'))
-    }
-    if (inspectorDetailsPane) inspectorDetailsPane.classList.toggle('hidden', inspectorTab !== 'details')
-    if (inspectorChatPane) inspectorChatPane.classList.toggle('hidden', inspectorTab !== 'chat')
-    const hudAskBtn = $('rg-ask-ai-btn')
-    if (hudAskBtn) {
-      const active = !inspectorCollapsed && inspectorTab === 'chat'
-      hudAskBtn.classList.toggle('is-active', active)
-      hudAskBtn.setAttribute('aria-pressed', String(active))
-    }
-    if (inspectorTab === 'chat') {
-      syncGraphChatContext()
-      if (focusInput) {
-        requestAnimationFrame(() => $('rg-chat-input')?.focus())
-      }
-    }
+  function notifyAiContext() {
+    onAiContextChange?.()
   }
 
   function setInspectorCollapsed(collapsed) {
@@ -862,18 +347,9 @@ export function createResearchGraphController(deps) {
       toggleBtn.setAttribute('aria-expanded', String(!inspectorCollapsed))
       toggleBtn.classList.toggle('is-active', !inspectorCollapsed)
     }
-    const hudAskBtn = $('rg-ask-ai-btn')
-    if (hudAskBtn) {
-      const active = !inspectorCollapsed && inspectorTab === 'chat'
-      hudAskBtn.classList.toggle('is-active', active)
-      hudAskBtn.setAttribute('aria-pressed', String(active))
-    }
     const detailsTarget = getDetailsContainer()
     if (!inspectorCollapsed && !selectedNodeId && !selectedEdge && !lastPathResult && !gapsOverlayActive && detailsTarget) {
       detailsTarget.innerHTML = renderGraphDetailEmptyState(lastGraphData)
-    }
-    if (!inspectorCollapsed && inspectorTab === 'chat') {
-      syncGraphChatContext()
     }
   }
 
@@ -985,7 +461,7 @@ export function createResearchGraphController(deps) {
         graphEngine?.upsertEdge?.(res.edge)
       }
       updateCanvasStatsChip()
-      syncGraphChatContext()
+      notifyAiContext()
       if (selectedNodeId && graphEngine) {
         const cur = graphEngine.getNodeData(selectedNodeId)
         if (cur) {
@@ -1371,7 +847,7 @@ export function createResearchGraphController(deps) {
         if (connectMode) setConnectMode(false)
         closePaperLinkModal()
         showToast(t('common:researchGraph.userLink.saved'), 'success')
-        syncGraphChatContext()
+        notifyAiContext()
         const srcNode = graphEngine?.getNodeData(edge.source)
         const tgtNode = graphEngine?.getNodeData(edge.target)
         if (srcNode && tgtNode) showGraphEdgeDetailPanel(edge, srcNode, tgtNode)
@@ -1933,7 +1409,6 @@ export function createResearchGraphController(deps) {
   function renderPathResultInspector(pathResult) {
     const detailsTarget = getDetailsContainer()
     if (!detailsTarget || !pathResult) return
-    setInspectorTab('details')
     setInspectorCollapsed(false)
     const { startNode, endNode, found, nodes, edges } = pathResult
     const bothPapers = startNode?.type === 'paper' && endNode?.type === 'paper'
@@ -2056,7 +1531,6 @@ export function createResearchGraphController(deps) {
     selectedNodeId = null
     selectedEdge = null
     lastPathResult = null
-    setInspectorTab('details')
     setInspectorCollapsed(false)
     const detailsTarget = getDetailsContainer()
     if (detailsTarget) {
@@ -2573,7 +2047,6 @@ export function createResearchGraphController(deps) {
     if (!detailsTarget) return
     selectedNodeId = null
     selectedEdge = { edgeData, sourceData, targetData }
-    setInspectorTab('details')
     setInspectorCollapsed(false)
 
     const spec = EDGE_TYPE_SPECS[edgeData.type]
@@ -2836,7 +2309,7 @@ export function createResearchGraphController(deps) {
           }
           graphEngine?.upsertEdge(nextEdge)
           selectedEdge = { edgeData: nextEdge, sourceData, targetData }
-          syncGraphChatContext()
+          notifyAiContext()
           showToast(t('common:researchGraph.userLink.saved'), 'success')
         } catch (err) {
           console.error('[ResearchGraph] Failed to update user link:', err)
@@ -2865,7 +2338,7 @@ export function createResearchGraphController(deps) {
           graphEngine?.removeEdge(edgeData.source, edgeData.target, 'user_link')
           selectedEdge = null
           updateCanvasStatsChip()
-          syncGraphChatContext()
+          notifyAiContext()
           setInspectorCollapsed(true)
           showToast(t('common:researchGraph.userLink.deleted'), 'success')
         } catch (err) {
@@ -2892,7 +2365,7 @@ export function createResearchGraphController(deps) {
     }
     setInspectorCollapsed(false)
     updateCanvasBanner()
-    syncGraphChatContext(nodeData)
+    notifyAiContext()
 
     const navBarHtml = renderNavBar()
     const focusControlsHtml = renderFocusControls(nodeData)
@@ -3101,7 +2574,7 @@ export function createResearchGraphController(deps) {
         if (simData) simData.isFavorite = nowFav
         graphEngine?.setColorBy(colorBy)
       })
-      $('rg-chat-paper-btn')?.addEventListener('click', () => openGraphPaperChat(nodeData.doc_id))
+      $('rg-chat-paper-btn')?.addEventListener('click', () => openGraphAiPanel())
       $('rg-add-link-btn')?.addEventListener('click', () => openPaperLinkModal({ sourceDocId: nodeData.doc_id }))
       $('rg-paper-whiteboard-btn')?.addEventListener('click', () => openWhiteboardForSeed(nodeData.doc_id))
       $('rg-open-paper-btn')?.addEventListener('click', async () => {
@@ -3286,8 +2759,6 @@ export function createResearchGraphController(deps) {
       pendingLinkModalState ||
       multiSelectedPapers.length > 0 ||
       gapsOverlayActive ||
-      (!inspectorCollapsed && inspectorTab === 'chat') ||
-      Boolean(graphChatActiveStream) ||
       hasSearch ||
       folderFilter !== 'all' ||
       tagFilter !== 'all' ||
@@ -3373,7 +2844,6 @@ export function createResearchGraphController(deps) {
   function stop() {
     requestEpoch += 1
     pollErrorStreak = 0
-    abortGraphChatStream({ keepPartial: true, notify: false })
     setSettingsOpen(false)
     closePaperLinkModal()
     if (fullscreenActive) setFullscreen(false)
@@ -3463,12 +2933,11 @@ export function createResearchGraphController(deps) {
     hudTopLeft.appendChild(canvasBanner)
     canvasWrap.appendChild(hudTopLeft)
 
-    // Top-Right Floating HUD: Connect + Ask AI + Settings Gear + Overview Drawer Toggle
+    // Top-Right Floating HUD: Connect + Settings Gear + Overview Drawer Toggle
     const hudTopRight = document.createElement('div')
     hudTopRight.className = 'rg-hud-top-right'
     hudTopRight.innerHTML = `
       <button type="button" id="rg-connect-mode-btn" class="rg-hud-pill-btn" aria-pressed="false" title="${escapeHtml(t('common:researchGraph.userLink.connectTooltip'))}">${icon('link2', 14)}<span>${escapeHtml(t('common:researchGraph.userLink.connectBtn'))}</span></button>
-      <button type="button" id="rg-ask-ai-btn" class="rg-hud-pill-btn ai-action-btn" aria-pressed="false" title="${escapeHtml(t('common:researchGraph.chat.hudTooltip'))}">${icon('sparkles', 14)}<span>${escapeHtml(t('common:researchGraph.chat.hudBtn'))}</span></button>
       <button type="button" id="rg-settings-toggle-btn" class="rg-hud-icon-btn" aria-expanded="false" aria-controls="rg-settings-popover" title="${escapeHtml(t('common:researchGraph.settings.title'))}" aria-label="${escapeHtml(t('common:researchGraph.settings.title'))}">${icon('settings', 16)}</button>
       <button type="button" id="rg-inspector-toggle-btn" class="rg-hud-icon-btn" aria-expanded="false" title="${escapeHtml(t('common:researchGraph.inspector.expand'))}" aria-label="${escapeHtml(t('common:researchGraph.inspector.expand'))}">${icon('panelRight', 16)}</button>
     `
@@ -3520,75 +2989,16 @@ export function createResearchGraphController(deps) {
       if (e.target === linkModal) closePaperLinkModal()
     })
 
-    // Right Slide-Over Inspector (Details + Graph AI Q&A two-tab shell)
+    // Right Slide-Over Inspector
     libraryGraphDetailPanel.removeAttribute('style')
     libraryGraphDetailPanel.className = 'rg-detail-panel rg-obsidian-inspector'
     libraryGraphDetailPanel.innerHTML = `
       <div class="rg-inspector-mode-bar">
-        <div class="rg-inspector-tabs" role="tablist">
-          <button type="button" role="tab" id="rg-inspector-tab-details" class="rg-inspector-tab-btn is-active" data-rg-inspector-tab="details" aria-selected="true">${escapeHtml(t('common:researchGraph.inspector.detailsTab'))}</button>
-          <button type="button" role="tab" id="rg-inspector-tab-chat" class="rg-inspector-tab-btn" data-rg-inspector-tab="chat" aria-selected="false">${icon('sparkles', 12)}<span>${escapeHtml(t('common:researchGraph.inspector.chatTab'))}</span></button>
-        </div>
         <button type="button" id="rg-inspector-close-btn" class="rg-icon-mini-btn" title="${escapeHtml(t('common:researchGraph.inspector.close'))}" aria-label="${escapeHtml(t('common:researchGraph.inspector.close'))}">${icon('x', 15)}</button>
       </div>
-      <div id="rg-inspector-details-pane" class="rg-inspector-pane rg-inspector-details-pane" role="tabpanel" aria-labelledby="rg-inspector-tab-details"></div>
-      <div id="rg-inspector-chat-pane" class="rg-inspector-pane rg-inspector-chat-pane hidden" role="tabpanel" aria-labelledby="rg-inspector-tab-chat">
-        <div id="rg-chat-context-card" class="rg-chat-context-card"></div>
-        <div id="rg-chat-messages" class="rg-chat-messages"></div>
-        <div class="rg-chat-composer">
-          <div class="rg-chat-input-box">
-            <textarea id="rg-chat-input" class="rg-chat-textarea" rows="1" placeholder="${escapeHtml(t('common:researchGraph.chat.placeholderOverview'))}"></textarea>
-            <div class="rg-chat-input-footer chat-input-footer" data-slot="prompt-input-toolbar">
-              <div id="rg-chat-provider"></div>
-              <button type="button" id="rg-chat-send-btn" class="chat-send-btn rg-chat-send-btn" data-state="idle" title="${escapeHtml(t('chat:composer.send') || 'Send')}" aria-label="${escapeHtml(t('chat:composer.send') || 'Send')}">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <div id="rg-inspector-details-pane" class="rg-inspector-pane rg-inspector-details-pane"></div>
     `
     inspectorDetailsPane = $('rg-inspector-details-pane')
-    inspectorChatPane = $('rg-inspector-chat-pane')
-    const rgChatProviderEl = $('rg-chat-provider')
-    if (rgChatProviderEl && typeof mountChatModelPicker === 'function') {
-      mountChatModelPicker(rgChatProviderEl)
-    }
-    const rgChatMessagesEl = $('rg-chat-messages')
-    if (rgChatMessagesEl && installCodeCopy) installCodeCopy(rgChatMessagesEl)
-
-    $('rg-inspector-tab-details')?.addEventListener('click', () => setInspectorTab('details'))
-    $('rg-inspector-tab-chat')?.addEventListener('click', () => setInspectorTab('chat', { focusInput: true }))
-
-    const rgChatInput = $('rg-chat-input')
-    if (rgChatInput) {
-      rgChatInput.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
-          event.preventDefault()
-          sendGraphChatMessage()
-        }
-      })
-      rgChatInput.addEventListener('input', () => {
-        rgChatInput.style.height = 'auto'
-        rgChatInput.style.height = `${Math.min(132, rgChatInput.scrollHeight)}px`
-      })
-    }
-    $('rg-chat-send-btn')?.addEventListener('click', () => {
-      if (graphChatActiveStream) {
-        abortGraphChatStream({ keepPartial: true, notify: true })
-        renderGraphChatContextCard()
-        renderGraphChatMessages()
-        $('rg-chat-input')?.focus()
-      } else {
-        sendGraphChatMessage()
-      }
-    })
-    rgChatMessagesEl?.addEventListener('click', (event) => {
-      const starterBtn = event.target.closest('[data-rg-chat-starter]')
-      if (starterBtn && !graphChatActiveStream) {
-        sendGraphChatMessage(starterBtn.dataset.rgChatStarter || '')
-      }
-    })
 
     // Keep legacy recommendation panel tucked neatly below tabs if expanded
     if (libraryRecommendationsBtn) {
@@ -3604,14 +3014,6 @@ export function createResearchGraphController(deps) {
 
     // Bind HUD & Search Controls
     $('rg-connect-mode-btn')?.addEventListener('click', () => setConnectMode(!connectMode))
-    $('rg-ask-ai-btn')?.addEventListener('click', () => {
-      if (!inspectorCollapsed && inspectorTab === 'chat') {
-        setInspectorCollapsed(true)
-        return
-      }
-      setInspectorCollapsed(false)
-      setInspectorTab('chat', { focusInput: true })
-    })
     $('rg-settings-toggle-btn')?.addEventListener('click', (e) => {
       e.stopPropagation()
       setSettingsOpen(!settingsOpen)
@@ -3835,15 +3237,6 @@ export function createResearchGraphController(deps) {
         connectBtn.innerHTML = `${icon('link2', 14)}<span>${escapeHtml(t('common:researchGraph.userLink.connectBtn'))}</span>`
         connectBtn.title = t('common:researchGraph.userLink.connectTooltip')
       }
-      const askAiBtn = $('rg-ask-ai-btn')
-      if (askAiBtn) {
-        askAiBtn.innerHTML = `${icon('sparkles', 14)}<span>${escapeHtml(t('common:researchGraph.chat.hudBtn'))}</span>`
-        askAiBtn.title = t('common:researchGraph.chat.hudTooltip')
-      }
-      const detailsTabBtn = $('rg-inspector-tab-details')
-      if (detailsTabBtn) detailsTabBtn.textContent = t('common:researchGraph.inspector.detailsTab')
-      const chatTabBtn = $('rg-inspector-tab-chat')
-      if (chatTabBtn) chatTabBtn.innerHTML = `${icon('sparkles', 12)}<span>${escapeHtml(t('common:researchGraph.inspector.chatTab'))}</span>`
       const closeBtn = $('rg-inspector-close-btn')
       if (closeBtn) {
         const closeLabel = t('common:researchGraph.inspector.close')
@@ -3902,9 +3295,6 @@ export function createResearchGraphController(deps) {
           const detailsTarget = getDetailsContainer()
           if (detailsTarget) detailsTarget.innerHTML = renderGraphDetailEmptyState(lastGraphData)
         }
-        renderGraphChatContextCard()
-        if (!graphChatActiveStream) renderGraphChatMessages()
-        updateGraphChatPlaceholder()
       }
       onHeatmapLocaleRefresh && onHeatmapLocaleRefresh()
     })
@@ -3914,10 +3304,6 @@ export function createResearchGraphController(deps) {
       if (event.key !== 'Escape' || event.isComposing) return
       if (!isWorkspacePageVisible('graph')) return
       if ($('ai-panel')?.contains(event.target) || $('lib-detail-panel')?.classList.contains('open')) return
-      if (document.activeElement?.id === 'rg-chat-input') {
-        document.activeElement.blur()
-        return
-      }
       if (pendingLinkModalState) {
         closePaperLinkModal()
       } else if (settingsOpen) {
@@ -4032,8 +3418,8 @@ export function createResearchGraphController(deps) {
           graphEngine?.setLocalGraph?.({ active: false, centerId: null })
           updateCanvasBanner()
           updateCanvasStatsChip()
-          syncGraphChatContext(null)
-          if (!gapsOverlayActive && inspectorTab !== 'chat') setInspectorCollapsed(true)
+          notifyAiContext()
+          if (!gapsOverlayActive) setInspectorCollapsed(true)
         },
         onConnectPapers: (srcPaper, tgtPaper) => {
           openPaperLinkModal({
@@ -4051,14 +3437,9 @@ export function createResearchGraphController(deps) {
           updateCanvasBanner()
           updateCanvasStatsChip()
           updateSearchControlsUI({ openDropdown: false })
-          syncGraphChatContext(null)
+          notifyAiContext()
           if (!gapsOverlayActive) {
-            if (inspectorTab === 'chat' && !inspectorCollapsed) {
-              const detailsTarget = getDetailsContainer()
-              if (detailsTarget) detailsTarget.innerHTML = renderGraphDetailEmptyState(lastGraphData)
-            } else {
-              setInspectorCollapsed(true)
-            }
+            setInspectorCollapsed(true)
           } else if (cachedGaps) {
             renderKnowledgeGapsInspector(collectGapNodeIds(cachedGaps).items)
           }
@@ -4087,7 +3468,7 @@ export function createResearchGraphController(deps) {
       }
       syncRecommendationGhostNodes()
       updateCanvasStatsChip()
-      syncGraphChatContext(null)
+      notifyAiContext()
 
       const focusNodeId = sessionStorage.getItem('easypaper_graph_focus_node')
       if (focusNodeId) {
@@ -4121,6 +3502,7 @@ export function createResearchGraphController(deps) {
     render,
     stop,
     focusNodeById,
+    getAiContext,
     isMounted: () => Boolean(graphEngine && !graphEngine.destroyed()),
     resize: () => {
       if (graphEngine && !graphEngine.destroyed()) graphEngine.resize()

@@ -15,9 +15,10 @@ from pydantic import BaseModel, Field, model_validator
 import config
 from config import get_chat_model, get_chat_provider
 from routers.upload import require_session_owner
-from services import db, document_workers, lab, library as library_service, paper2code
+from services import db, document_workers, lab, paper2code
 from services.auth import get_current_user
 from services.context_retrieval import restore_evidence, retrieve_context, validate_evidence_citations
+from services.conversations import conversation_title, create_conversation, message_key, require_conversation
 from services.document_policy import build_assistant_prompt
 from services.document_tasks import get_task
 from services.llm_client import ephemeral_session_id, get_sent_evidence, stream_with_override
@@ -125,6 +126,8 @@ class CodeChatRequest(BaseModel):
     effort: Optional[str] = Field(default=None, max_length=32)
     current_page: Optional[int] = Field(default=None, ge=1, le=100_000)
     verify_evidence: bool = False
+    conversation_id: Optional[str] = Field(default=None, max_length=64)
+    new_conversation: bool = False
 
     @model_validator(mode="after")
     def _validate_fields(self) -> "CodeChatRequest":
@@ -935,27 +938,6 @@ async def delete_paper2code_comment(
     return {"status": "deleted", "id": comment_id}
 
 
-@router.get("/paper2code/{doc_id}/chat/history")
-async def get_paper2code_chat_history(doc_id: str, current_user: str = Depends(get_current_user)):
-    """Fetch isolated Paper2Code chat history for a document."""
-    _require_doc(doc_id, current_user)
-    return {"doc_id": doc_id, "messages": db.db_list_paper2code_chats(doc_id)}
-
-
-@router.delete("/paper2code/{doc_id}/chat/history")
-async def clear_paper2code_chat_history(doc_id: str, current_user: str = Depends(get_current_user)):
-    """Clear isolated Paper2Code chat history for a document."""
-    _require_doc(doc_id, current_user)
-    deleted = db.db_clear_paper2code_chats(doc_id)
-    # 세대 번호를 올려 Claude Code도 새 대화로 시작하게 한다(meta 파일만
-    # 지우면 같은 UUID로 --resume되어 이전 transcript가 그대로 이어졌다).
-    try:
-        library_service.reset_cli_session(f"{doc_id}/paper2code")
-    except Exception:
-        pass
-    return {"status": "cleared", "deleted": deleted, "doc_id": doc_id}
-
-
 @router.post("/paper2code/{doc_id}/chat/stream")
 async def stream_paper2code_chat(
     doc_id: str,
@@ -975,6 +957,8 @@ async def stream_paper2code_chat(
         effective_provider = req_provider or get_chat_provider()
         lab_model = None
     ensure_processing_allowed(merged_doc, "paper2code", provider=effective_provider)
+    conversation = await asyncio.to_thread(
+        require_conversation, req.conversation_id, current_user, "paper2code", doc_id, "", False)
     enforce_rate_limit("chat", current_user)
 
     project = db.db_get_paper2code_project(doc_id)
@@ -996,6 +980,12 @@ async def stream_paper2code_chat(
         content_revision=content_revision,
     )
 
+    # 새 대화는 거절될 수 있는 검사가 다 끝난 뒤에 만든다(빈 대화가 목록에 남지 않게).
+    conversation = conversation or await asyncio.to_thread(
+        create_conversation, current_user, "paper2code", doc_id, conversation_title(req.question))
+    _, scope = message_key(conversation)
+    session_key = conversation["session_key"]
+
     filename = session.get("filename") or merged_doc.get("filename") or doc_id
     document_mode = merged_doc.get("document_mode", "research")
     document_type = merged_doc.get("document_type", "research_paper")
@@ -1010,7 +1000,7 @@ async def stream_paper2code_chat(
         "Clearly distinguish the paper's stated algorithm/equations from any user edits or practical implementation details."
     )
 
-    prior_rows = db.db_list_paper2code_chats(doc_id)[-_MAX_CHAT_HISTORY_TURNS:]
+    prior_rows = db.db_list_paper2code_chats(doc_id, conversation_id=scope)[-_MAX_CHAT_HISTORY_TURNS:]
     prior_messages = [{"role": row["role"], "content": row["content"]} for row in prior_rows]
 
     # Live code state and paper evidence ride on the latest user turn (turn_header/turn_evidence), so resumed
@@ -1018,12 +1008,14 @@ async def stream_paper2code_chat(
     history_messages = prior_messages + [{"role": "user", "content": f"Question:\n{clean_question}"}]
 
     # Persist only the clean user question + code_ref exclusively in `paper2code_chats` (never `chats`).
-    db.db_save_paper2code_chat(doc_id, "user", clean_question, code_ref=code_ref)
+    db.db_save_paper2code_chat(doc_id, "user", clean_question, code_ref=code_ref, conversation_id=scope)
 
     active_provider = effective_provider
     active_model = lab_model if lab_enabled else (req_model or (get_chat_model() if not req_provider else None))
 
     async def event_generator():
+        if not req.conversation_id:
+            yield _sse("conversation", {key: conversation[key] for key in ("id", "kind", "target", "title")})
         yield _sse("context", {
             "mode": "paper2code",
             "target_type": req.target_type,
@@ -1041,7 +1033,7 @@ async def stream_paper2code_chat(
                 provider=req_provider,
                 model=req_model,
                 effort=req_effort,
-                session_id=f"{doc_id}/paper2code",
+                session_id=session_key,
                 is_chat=True,
                 usage_label="paper2code_chat",
                 turn_header=code_ctx_block,
@@ -1053,7 +1045,7 @@ async def stream_paper2code_chat(
             # A resumed CLI session may cite evidence it received in earlier turns.
             evidence = list(context_result.evidence) + restore_evidence(
                 doc_id, pages, content_revision, answer, context_result.evidence,
-                get_sent_evidence(f"{doc_id}/paper2code", active_provider),
+                get_sent_evidence(session_key, active_provider),
             )
             assistant_content, cited_evidence, verification = validate_evidence_citations(answer, evidence)
             for item in cited_evidence:
@@ -1095,6 +1087,7 @@ async def stream_paper2code_chat(
                     assistant_content,
                     code_ref=code_ref,
                     evidence_verification={**verification, "items": cited_evidence},
+                    conversation_id=scope,
                 )
             answer_message_id = answer_msg["id"] if answer_msg else None
             yield _sse("evidence", {"answer_message_id": answer_message_id, "items": cited_evidence})

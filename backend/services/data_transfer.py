@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from services import db, library, cache
+from services.conversations import compare_target
 
 FORMAT = 'easypaper-user-data'
 VERSION = 1
@@ -27,6 +28,7 @@ USER_TABLES = (
     'research_whiteboards', 'conversations',
 )
 CONVERSATION_MESSAGE_TABLES = ('chats', 'paper2code_chats')
+SCREEN_KINDS = ('graph', 'whiteboard')
 DOC_TABLES = (
     'translations', 'chats', 'page_insights', 'document_tasks', 'parsing_diagnostics',
     'reparse_previews', 'chat_evidence', 'paper_concepts', 'annotations', 'memos',
@@ -74,6 +76,8 @@ def _snapshot(conn, username):
         tables[table] = _rows(conn, table, 'WHERE username = ?', (username,))
     # Legacy conversation rows are derived from chats and recreated on read.
     tables['conversations'] = [r for r in tables['conversations'] if not r['legacy']]
+    # Graph and whiteboard messages are keyed by their conversation id.
+    sessions |= {r['id'] for r in tables['conversations'] if r['kind'] in SCREEN_KINDS}
     for table in DOC_TABLES:
         tables[table] = _in_rows(conn, table, 'doc_id', sessions if table == 'chats' else docs)
     # A late answer can land after its conversation was deleted; leave such orphans behind.
@@ -350,7 +354,18 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                 row['doc_ids'] = json.dumps(ids)
             maps['compare_sessions'] = compare
             file_sessions.update(compare)
-            sessions = {**docs, **compare}
+            # A whiteboard conversation goes with its board; drop it and its messages when the board is absent.
+            orphans = {r['id'] for r in tables.get('conversations', [])
+                       if r['kind'] == 'whiteboard' and r['target'] not in maps['research_whiteboards']}
+            if orphans:
+                tables['conversations'] = [r for r in tables['conversations'] if r['id'] not in orphans]
+                tables['chats'] = [r for r in tables['chats']
+                                   if r['doc_id'] not in orphans and r.get('conversation_id') not in orphans]
+                kept = {r['id'] for r in tables['chats']}
+                for table, column in (('chat_evidence', 'answer_message_id'), ('question_papers', 'chat_id'),
+                                      ('question_concepts', 'chat_id')):
+                    tables[table] = [r for r in tables.get(table, []) if r[column] in kept]
+            sessions = {**docs, **compare, **maps['conversations']}
             # Deleted documents may still have reading history. Give those IDs one
             # consistent mapping without recreating deleted documents.
             for table in USER_TABLES:
@@ -401,7 +416,11 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
             order = ('documents', 'compare_sessions', 'folders', 'chats', 'document_tasks', 'reading_sessions',
                      *[t for t in TABLES if t not in ('documents', 'compare_sessions', 'folders', 'chats', 'document_tasks', 'reading_sessions', 'concepts')])
             for table in order:
-                for original in tables.get(table, []):
+                rows = tables.get(table, [])
+                if table == 'chats':
+                    # Sync manifests order rows by shared id; messages must keep their conversation order.
+                    rows = sorted(rows, key=lambda row: row.get('created_at') or '')
+                for original in rows:
                     row = dict(original)
                     old_id = row.get('id')
                     if 'username' in row:
@@ -437,6 +456,10 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                             row['target'] = docs[row['target']]
                             row['session_key'] = f"{row['target']}/conv/{row['id']}"
                         else:
+                            if row['kind'] == 'whiteboard':
+                                row['target'] = maps['research_whiteboards'][row['target']]
+                            elif row['kind'] == 'compare':
+                                row['target'] = compare_target(map_document_id(doc) for doc in row['target'].split(','))
                             row['session_key'] = f"conv_{row['id']}"
                     if table == 'paper2code_chats':
                         row['code_ref_json'] = _remap_paper2code_chat_code_ref(

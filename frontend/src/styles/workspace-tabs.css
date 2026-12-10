@@ -96,12 +96,6 @@ body.light-theme #tab-workspace .workspace-topnav { background: var(--topbar-bg,
 .document-workspace-runtime.document-narrow #chat-resizer { display: none; }
 .document-workspace-runtime.document-narrow #floating-scroll-nav { right: 24px; }
 
-/* Chat detail is an internal view of the AI Chats tab. */
-#workspace-tab-panel > #compare-screen {
-  z-index: 6;
-  background: var(--bg-base, var(--bg-primary));
-}
-#workspace-tab-panel > #compare-screen:not(.active) { display: none; }
 .document-workspace-runtime #login-screen { display: none !important; }
 body.sidebar-collapsed #tab-workspace .workspace-mode-switch-compact { display: grid; width: max-content; }
 .document-workspace-runtime #viewer-topbar .toolbar-group { flex-shrink: 0; }

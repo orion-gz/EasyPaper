@@ -34,7 +34,6 @@ export function createWorkspaceTabs(adapter) {
     document.body.classList.add('sidebar-collapsed')
   }
   const library = $('library-screen')
-  const compare = $('compare-screen')
   const primaryPageOutlet = $('page-outlet')
   const outlet = document.createElement('div')
   outlet.id = 'workspace-tab-panel'
@@ -295,7 +294,6 @@ export function createWorkspaceTabs(adapter) {
   outlet.append(
     library,
     secondaryPageHost,
-    compare,
     loadingPrimary.root,
     loadingRight.root,
     resizer,
@@ -312,7 +310,6 @@ export function createWorkspaceTabs(adapter) {
   }
   bindPagePaneFocus(library)
   bindPagePaneFocus(secondaryPageHost)
-  bindPagePaneFocus(compare)
 
   const tabResize = new ResizeObserver(() => {
     if (!shell.hidden && !dragId) tabGroupsEl.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -477,7 +474,6 @@ export function createWorkspaceTabs(adapter) {
     }
     updateHostFocus(library)
     updateHostFocus(secondaryPageHost)
-    updateHostFocus(compare)
     leftGroup.group.classList.toggle('focused', Boolean(currentSplit) && currentSplit.focused === 'left')
     rightGroup.group.classList.toggle('focused', Boolean(currentSplit) && currentSplit.focused === 'right')
   }
@@ -918,17 +914,10 @@ export function createWorkspaceTabs(adapter) {
     const nextSecondarySection = secondaryPagePane ? document.getElementById(`page-${secondaryPagePane.tab.target}`) : null
     if (movedPageSection && movedPageSection !== nextSecondarySection) restoreMovedPage()
 
-    const chatsPane = pagePanes.find(pane => pane.tab.target === 'chats')
-    const chatsRoute = chatsPane?.tab.route || ''
-    const chatsShowingCompare = Boolean(chatsPane && chatsRoute.startsWith('#compare?'))
-    if (!chatsShowingCompare) compare.classList.remove('active')
-    const primaryHiddenByCompare = Boolean(chatsShowingCompare && primaryPagePane === chatsPane)
-    if (!primaryPagePane || primaryHiddenByCompare) {
+    if (!primaryPagePane) {
       library.classList.remove('active')
-      if (!primaryPagePane) {
-        delete library.dataset.splitPane
-        library.classList.remove('focused')
-      }
+      delete library.dataset.splitPane
+      library.classList.remove('focused')
     } else {
       library.classList.add('active')
     }
@@ -943,10 +932,6 @@ export function createWorkspaceTabs(adapter) {
         secondaryPageOutlet.append(nextSecondarySection)
         movedPageSection = nextSecondarySection
       }
-    }
-    if (!chatsPane) {
-      delete compare.dataset.splitPane
-      compare.classList.remove('focused')
     }
 
     const activePages = new Set(pagePanes.map(pane => pane.tab.target))
@@ -988,14 +973,6 @@ export function createWorkspaceTabs(adapter) {
         if (currentSplit) host.dataset.splitPane = side
         else delete host.dataset.splitPane
         host.classList.toggle('focused', Boolean(currentSplit) && isFocused)
-        if (tab.target === 'chats') {
-          if (currentSplit) {
-            compare.dataset.splitPane = side
-          } else {
-            delete compare.dataset.splitPane
-          }
-          compare.classList.toggle('focused', Boolean(currentSplit) && isFocused)
-        }
         const section = document.getElementById(`page-${tab.target}`)
         const alreadyRendered = prevVisible.has(tab.id)
           && ownerPages.has(tab.id)
@@ -1014,10 +991,6 @@ export function createWorkspaceTabs(adapter) {
             if (page) {
               page.dataset.renderedMode = mode
               page.scrollTop = pageScroll.get(tab.id) || 0
-            }
-            if (isCurrent() && tab.route?.startsWith('#compare?')) {
-              await adapter.openCompare(tab.route, isCurrent)
-              if (primaryPagePane && primaryPagePane !== chatsPane && isCurrent()) library.classList.add('active')
             }
             if (isCurrent() && store.active?.kind === 'page') adapter.focusPage?.(store.active.target)
           }).catch(error => { if (isCurrent()) report(error) })
@@ -1387,11 +1360,10 @@ export function createWorkspaceTabs(adapter) {
         return api.openPage('chats', { pushState: false })
       }
       if (path === 'compare') {
-        return enqueue(async () => {
-          const tab = store.openTab('page', 'chats', adapter.pageLabel('chats'))
-          store.update(tab.id, { route: hash })
-          await syncView({ push, routeTabId: tab.id, route: hash, refreshPageIds: new Set([tab.id]) })
-        })
+        // A compare chat opens in the AI panel over the library.
+        void adapter.openCompare(params.get('ids')?.split(',') || [])
+        history.replaceState({ screen: 'library', page: 'library' }, '', '#library')
+        return api.openPage('library', { pushState: false })
       }
       const handledPaper2Code = handlePaper2CodeRoute(hash, {
         sessionStorage,

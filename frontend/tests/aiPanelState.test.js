@@ -138,3 +138,15 @@ test('test_quote_on_shown_target_keeps_the_shown_conversation', () => {
   assert.equal(s.get().conversationId, null)
   assert.deepEqual(s.get().quote, { text: 'q' })
 })
+
+test('enter shows a conversation on the same target and keeps the quote', () => {
+  const s = createPanelState({ storage: null })
+  s.quote(A, { text: 'q' })
+  const before = s.current()
+  s.enter('conv-1')
+  assert.notEqual(s.current(), before)
+  assert.deepEqual([s.get().conversationId, s.get().quote?.text, s.get().pinned], ['conv-1', 'q', false])
+  s.focus(B)
+  s.focus(A)
+  assert.equal(s.get().conversationId, 'conv-1')
+})

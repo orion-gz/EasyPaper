@@ -1,4 +1,4 @@
-"""POST /chat/compare/stream, GET /chat/compare/history HTTP 레벨 테스트.
+"""POST /chat/compare/stream HTTP 레벨 테스트.
 
 routers.chat._build_compare_id는 순수 함수라 직접 단위 테스트하고, 스트리밍
 엔드포인트는 routers.chat.stream_chat(모듈 상단에서 `from ... import
@@ -7,10 +7,10 @@ stream_chat`으로 바인딩되어 있으므로 routers.chat.stream_chat을 패�
 """
 
 import pytest
-from unittest.mock import patch
 
-from routers.chat import _build_compare_id
+from services.conversations import compare_key as _build_compare_id
 import routers.chat as chat_module
+from tests.test_grounded_screen_context import _events
 
 
 @pytest.fixture(autouse=True)
@@ -36,11 +36,6 @@ def _create_doc(isolated_dirs, doc_id, username="testuser", title=None, text="Sa
         "from_library": True,
         "username": username,
     }
-
-
-async def _fake_stream_chat(system_prompt, history_messages, session_id=None):
-    yield "Hello "
-    yield "World"
 
 
 def test_build_compare_id_is_order_independent():
@@ -77,83 +72,66 @@ def test_compare_stream_rejects_other_users_document(test_client, isolated_dirs)
     assert res.status_code == 404
 
 
-def test_compare_stream_streams_tokens_and_saves_history(test_client, isolated_dirs):
-    _create_doc(isolated_dirs, "cmp-doc-1", title="Paper One", text="Paper one content.")
-    _create_doc(isolated_dirs, "cmp-doc-2", title="Paper Two", text="Paper two content.")
+def _fake_stream(monkeypatch):
+    seen = {}
 
-    with patch.object(chat_module, "stream_chat", new=_fake_stream_chat):
-        res = test_client.post(
-            "/api/chat/compare/stream",
-            json={
-                "doc_ids": ["cmp-doc-1", "cmp-doc-2"],
-                "messages": [{"role": "user", "content": "두 논문의 차이가 뭐야?"}],
-            },
-        )
+    async def fake(system_prompt, history_messages, session_id=None, **_kw):
+        seen["key"] = session_id
+        yield "Hello"
+        yield " World"
+
+    monkeypatch.setattr(chat_module, "stream_chat", fake)
+    return seen
+
+
+def test_compare_stream_creates_conversation_and_streams_tokens(test_client, isolated_dirs, monkeypatch):
+    _create_doc(isolated_dirs, "cmp-doc-a", title="Paper A")
+    _create_doc(isolated_dirs, "cmp-doc-b", title="Paper B")
+    seen = _fake_stream(monkeypatch)
+
+    res = test_client.post("/api/chat/compare/stream", json={
+        "doc_ids": ["cmp-doc-b", "cmp-doc-a"], "new_conversation": True,
+        "messages": [{"role": "user", "content": "두 논문의 차이가 뭐야?"}]})
 
     assert res.status_code == 200
-    assert "Hello" in res.text
-    assert "World" in res.text
-
-    compare_id = _build_compare_id(["cmp-doc-1", "cmp-doc-2"])
-    history = isolated_dirs["db"].db_get_chat_history(compare_id)
-    assert history[0] == {"role": "user", "content": "두 논문의 차이가 뭐야?"}
-    assert history[1]["role"] == "assistant"
-    assert "Hello" in history[1]["content"]
-
-
-def test_compare_history_returns_saved_messages_regardless_of_doc_order(test_client, isolated_dirs):
-    _create_doc(isolated_dirs, "cmp-doc-1", title="Paper One")
-    _create_doc(isolated_dirs, "cmp-doc-2", title="Paper Two")
-
-    with patch.object(chat_module, "stream_chat", new=_fake_stream_chat):
-        test_client.post(
-            "/api/chat/compare/stream",
-            json={"doc_ids": ["cmp-doc-1", "cmp-doc-2"], "messages": [{"role": "user", "content": "질문"}]},
-        )
-
-    # 순서를 바꿔 조회해도 같은 compare_id로 매핑되어 동일한 기록을 반환해야 한다
-    res = test_client.get("/api/chat/compare/history", params={"doc_ids": "cmp-doc-2,cmp-doc-1"})
-    assert res.status_code == 200
-    body = res.json()
-    assert len(body["history"]) == 2
-    assert body["history"][0]["content"] == "질문"
+    events = _events(res)
+    assert events[0][0] == "conversation" and events[0][1]["target"] == "cmp-doc-a,cmp-doc-b"
+    assert "".join(p["delta"] for n, p in events if n == "answer") == "Hello World"
+    assert events[-1][0] == "done" and events[-1][1]["answer_message_id"]
+    cid = events[0][1]["id"]
+    assert seen["key"] == f"conv_{cid}"
+    msgs = test_client.get(f"/api/conversations/{cid}/messages").json()["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant"]
+    assert msgs[1]["content"] == "Hello World"
 
 
-def test_compare_history_rejects_other_users_document(test_client, isolated_dirs):
-    _create_doc(isolated_dirs, "cmp-doc-1", username="testuser")
-    _create_doc(isolated_dirs, "cmp-doc-2", username="otheruser")
-    res = test_client.get("/api/chat/compare/history", params={"doc_ids": "cmp-doc-1,cmp-doc-2"})
-    assert res.status_code == 404
-
-
-def test_compare_history_rejects_invalid_doc_count(test_client, isolated_dirs):
-    _create_doc(isolated_dirs, "cmp-doc-1")
-    res = test_client.get("/api/chat/compare/history", params={"doc_ids": "cmp-doc-1"})
-    assert res.status_code == 400
-
-
-def test_list_compare_sessions_uses_two_queries_and_preserves_missing_titles(
-    isolated_dirs, monkeypatch
-):
+def test_compare_legacy_conversation_keeps_cmp_key(test_client, isolated_dirs, monkeypatch):
     db = isolated_dirs["db"]
-    db.db_save_document("batch-doc-1", "testuser", "one.pdf", "/x/one.pdf", 1, {"title": "One"})
-    db.db_save_document("batch-doc-2", "testuser", "two.pdf", "/x/two.pdf", 1, {})
-    db.db_upsert_compare_session("cmp_batch_1", "testuser", ["batch-doc-1", "batch-doc-2"])
-    db.db_upsert_compare_session("cmp_batch_2", "testuser", ["batch-doc-1", "missing-doc"])
+    _create_doc(isolated_dirs, "cmp-doc-a", title="Paper A")
+    _create_doc(isolated_dirs, "cmp-doc-b", title="Paper B")
+    key = _build_compare_id(["cmp-doc-a", "cmp-doc-b"])
+    db.db_upsert_compare_session(key, "testuser", ["cmp-doc-a", "cmp-doc-b"])
+    db.db_save_chat_message(key, "user", "예전 질문")
+    db.db_save_chat_message(key, "assistant", "예전 답")
+    legacy = test_client.get("/api/conversations", params={"kind": "compare"}).json()["conversations"][0]
+    seen = _fake_stream(monkeypatch)
 
-    original_get_db = db.get_db
-    statements = []
+    res = test_client.post("/api/chat/compare/stream", json={
+        "doc_ids": ["cmp-doc-a", "cmp-doc-b"], "conversation_id": legacy["id"],
+        "messages": [{"role": "user", "content": "이어서"}]})
 
-    def traced_get_db():
-        conn = original_get_db()
-        conn.set_trace_callback(statements.append)
-        return conn
+    assert [n for n, _ in _events(res)][0] == "answer"
+    assert seen["key"] == key
+    assert [m["content"] for m in db.db_get_chat_history(key)] == ["예전 질문", "예전 답", "이어서", "Hello World"]
 
-    monkeypatch.setattr(db, "get_db", traced_get_db)
 
-    sessions = db.db_list_compare_chat_sessions("testuser")
-
-    select_statements = [statement for statement in statements if statement.lstrip().upper().startswith("SELECT")]
-    assert len(select_statements) == 2
-    assert sessions[0]["titles"] == ["One", "(삭제된 논문)"]
-    assert sessions[1]["titles"] == ["One", "two.pdf"]
+def test_compare_stream_rejects_conversation_of_other_target(test_client, isolated_dirs, monkeypatch):
+    for doc in ("cmp-doc-a", "cmp-doc-b", "cmp-doc-c"):
+        _create_doc(isolated_dirs, doc)
+    _fake_stream(monkeypatch)
+    first = _events(test_client.post("/api/chat/compare/stream", json={
+        "doc_ids": ["cmp-doc-a", "cmp-doc-b"], "messages": [{"role": "user", "content": "q"}]}))
+    res = test_client.post("/api/chat/compare/stream", json={
+        "doc_ids": ["cmp-doc-a", "cmp-doc-c"], "conversation_id": first[0][1]["id"],
+        "messages": [{"role": "user", "content": "q"}]})
+    assert res.status_code == 400

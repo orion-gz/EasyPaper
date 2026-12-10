@@ -27,6 +27,13 @@ def _isolated_usage_db(tmp_path, monkeypatch):
     monkeypatch.setattr(usage, "DB_PATH", str(tmp_path / "usage.db"))
 
 
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    """요청 한도는 프로세스 전역이라, 앞선 테스트의 채팅 호출이 다음 테스트를 429로 막지 않게 비운다."""
+    from services.rate_limiter import request_rate_limiter
+    request_rate_limiter.reset()
+
+
 @pytest.fixture()
 def isolated_dirs(tmp_path, monkeypatch):
     """UPLOAD_DIR/LIBRARY_DIR/CACHE_DIR/DB_PATH를 임시 디렉터리로 격리한다."""

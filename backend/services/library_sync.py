@@ -169,10 +169,12 @@ class CanonicalExport:
         self.username = username
         self.ids = {}
         self.comparisons = set()
+        self.conversation_keys = set()
 
     def prepare(self, tables):
         ensure_schema()
         self.comparisons = {r['id'] for r in tables['compare_sessions']}
+        self.conversation_keys = {r['id'] for r in tables['conversations'] if r['kind'] in transfer.SCREEN_KINDS}
         with closing(db.get_db()) as conn:
             self.ids = {(r['kind'], r['local_id']): r['sync_id'] for r in conn.execute(
                 'SELECT * FROM library_sync_ids WHERE username=?', (self.username,))}
@@ -189,6 +191,8 @@ class CanonicalExport:
                     if table == 'compare_sessions':
                         for doc in json.loads(row['doc_ids']):
                             self.identity('documents', doc)
+                    if table == 'conversations':
+                        self._conversation_target(row)
             for (kind, local), shared in self.ids.items():
                 conn.execute('INSERT OR REPLACE INTO library_sync_ids VALUES (?,?,?,?)', (self.username, kind, local, shared))
             conn.commit()
@@ -196,7 +200,18 @@ class CanonicalExport:
     def identity(self, kind, value):
         if kind == 'documents' and value in self.comparisons:
             kind = 'compare_sessions'
+        elif kind == 'documents' and value in self.conversation_keys:
+            kind = 'conversations'
         return self.ids.setdefault((kind, str(value)), uuid.uuid4().hex)
+
+    def _conversation_target(self, row):
+        if row['kind'] in ('document', 'paper2code'):
+            return self.identity('documents', row['target'])
+        if row['kind'] == 'whiteboard':
+            return self.identity('research_whiteboards', row['target'])
+        if row['kind'] == 'compare':
+            return transfer.compare_target(self.identity('documents', doc) for doc in row['target'].split(','))
+        return row['target']
 
     def file_name(self, name):
         label, document, rest = name.split('/', 2)
@@ -227,8 +242,7 @@ class CanonicalExport:
                 if table == 'conversations':
                     # session_key holds local ids; import derives it again.
                     row['session_key'] = ''
-                    if row['kind'] in ('document', 'paper2code'):
-                        row['target'] = self.identity('documents', row['target'])
+                    row['target'] = self._conversation_target(row)
                 if table == 'compare_sessions':
                     row['doc_ids'] = dumps([self.identity('documents', doc) for doc in json.loads(row['doc_ids'])])
                 if table == 'page_insights':
@@ -335,11 +349,11 @@ def merge_snapshots(base, local, remote):
     docs = {r['id'] for r in result['tables']['documents']}
     comparisons = {r['id'] for r in result['tables']['compare_sessions']}
     folders = {r['id'] for r in result['tables']['folders']}
+    conversations = {r['id'] for r in result['tables']['conversations']}
     for table in transfer.DOC_TABLES:
         for row in result['tables'][table]:
-            if row['doc_id'] not in (docs | comparisons if table == 'chats' else docs):
+            if row['doc_id'] not in (docs | comparisons | conversations if table == 'chats' else docs):
                 conflicts.append({'table': table, 'key': row['doc_id']})
-    conversations = {r['id'] for r in result['tables']['conversations']}
     for table in transfer.CONVERSATION_MESSAGE_TABLES:
         for row in result['tables'][table]:
             if row.get('conversation_id') and row['conversation_id'] not in conversations:

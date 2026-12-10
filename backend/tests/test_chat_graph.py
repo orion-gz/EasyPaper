@@ -5,10 +5,12 @@ Research Graph 우측 사이드바 AI 질문 엔드포인트가 선택한 노드
 생성하고, 소유권 경계를 강제하는지 검증한다.
 """
 
-from unittest.mock import patch
 import pytest
 
 import routers.chat as chat_module
+from services import llm_client
+from tests.test_grounded_screen_context import _events
+from tests.test_per_turn_context import _fake_cli
 
 
 @pytest.fixture(autouse=True)
@@ -43,105 +45,183 @@ def _create_doc(
     }
 
 
-def test_graph_chat_stream_rejects_when_no_papers_exist(test_client, isolated_dirs):
-    res = test_client.post(
-        "/api/chat/graph/stream",
-        json={"messages": [{"role": "user", "content": "요약해줘"}]},
-    )
-    assert res.status_code == 400
+def _fake_stream(monkeypatch):
+    seen = {}
+
+    async def fake(system_prompt, history_messages, session_id=None, config_group="chat",
+                   turn_header="", turn_evidence=(), **_kw):
+        seen.update(system=system_prompt, key=session_id, group=config_group, header=turn_header,
+                    ev=list(turn_evidence), history=history_messages)
+        yield "Graph "
+        yield "Answer"
+
+    monkeypatch.setattr(chat_module, "stream_chat", fake)
+    return seen
 
 
-def test_graph_chat_stream_rejects_unowned_related_doc(test_client, isolated_dirs):
-    _create_doc(isolated_dirs, "rgchat-doc-1", username="testuser", title="Mine")
-    _create_doc(isolated_dirs, "rgchat-doc-2", username="otheruser", title="Secret")
-    res = test_client.post(
-        "/api/chat/graph/stream",
-        json={
-            "node_id": "paper:rgchat-doc-1",
-            "primary_doc_id": "rgchat-doc-1",
-            "related_doc_ids": ["rgchat-doc-2"],
-            "messages": [{"role": "user", "content": "관련 논문 비교"}],
-        },
-    )
-    assert res.status_code == 404
+def _ask(test_client, **body):
+    body.setdefault("messages", [{"role": "user", "content": "How do they relate?"}])
+    return test_client.post("/api/chat/graph/stream", json=body)
 
 
-def test_graph_chat_stream_includes_primary_related_edges_concepts_and_memos(test_client, isolated_dirs):
+def _two_papers(isolated_dirs):
     db = isolated_dirs["db"]
-    _create_doc(
-        isolated_dirs,
-        "rgchat-doc-1",
-        title="Sparse Attention Transformer",
-        text="We introduce block-sparse attention for long context language models.",
-    )
-    _create_doc(
-        isolated_dirs,
-        "rgchat-doc-2",
-        title="Vanilla Transformer",
-        text="Standard scaled dot-product attention scales quadratically with sequence length.",
-    )
-    db.db_upsert_paper_edge(
-        "rgchat-doc-1",
-        "rgchat-doc-2",
-        "user_link",
-        {"relation": "extends", "note": "Reduces quadratic complexity"},
-    )
+    _create_doc(isolated_dirs, "rgchat-doc-1", title="Sparse Attention Transformer",
+                text="We introduce block-sparse attention for long context language models.",
+                metadata_extra={"document_mode": "research"})
+    _create_doc(isolated_dirs, "rgchat-doc-2", title="Vanilla Transformer",
+                text="Standard scaled dot-product attention scales quadratically with sequence length.",
+                metadata_extra={"document_mode": "research"})
+    db.db_upsert_paper_edge("rgchat-doc-1", "rgchat-doc-2", "user_link",
+                            {"relation": "extends", "note": "Reduces quadratic complexity"})
     db.db_upsert_paper_edge("rgchat-doc-1", "rgchat-doc-2", "citation", {"ref_num": 5})
     cid = db.db_upsert_concept("Attention Mechanism", "attention mechanism", "method")
     db.db_link_paper_concept("rgchat-doc-1", cid)
     db.db_link_paper_concept("rgchat-doc-2", cid)
-    db.db_put_memos(
-        "rgchat-doc-1",
-        {"page_1": [{"id": "m1", "content": "핵심 아이디어: 블록 희소성", "page": 1}]},
-    )
-
-    captured = {}
-
-    async def fake_stream_chat(system_prompt, history_messages, session_id=None, config_group="chat", turn_evidence=()):
-        captured["system_prompt"] = system_prompt
-        captured["evidence"] = turn_evidence
-        captured["history"] = history_messages
-        captured["session_id"] = session_id
-        captured["config_group"] = config_group
-        yield "Graph "
-        yield "Answer"
-
-    with patch.object(chat_module, "stream_chat", new=fake_stream_chat):
-        res = test_client.post(
-            "/api/chat/graph/stream",
-            json={
-                "node_id": "paper:rgchat-doc-1",
-                "node_type": "paper",
-                "node_label": "Sparse Attention Transformer",
-                "primary_doc_id": "rgchat-doc-1",
-                "related_doc_ids": ["rgchat-doc-2"],
-                "thread_id": "t1",
-                "messages": [{"role": "user", "content": "연결된 논문과 어떤 차이가 있어?"}],
-            },
-        )
-
-    assert res.status_code == 200
-    assert "Graph Answer" in res.text
-
-    prompt = captured["system_prompt"]
-    assert "Sparse Attention Transformer" in prompt
-    assert "Vanilla Transformer" in prompt
-    # 본문 발췌는 질문마다 바뀌므로 고정 system이 아니라 이번 질문의 근거로 간다
-    assert "block-sparse attention" not in prompt
-    quotes = {item["section"].split("]")[0] + "]": item["quote"] for item in captured["evidence"]}
-    assert "block-sparse attention" in quotes["[논문 1]"]
-    assert "scaled dot-product attention" in quotes["[논문 2]"]
-    assert "Reduces quadratic complexity" in prompt
-    assert "Ref #5" in prompt
-    assert "Attention Mechanism" in prompt
-    assert "핵심 아이디어: 블록 희소성" in prompt
-    assert captured["session_id"].startswith("graph_")
-    assert captured["config_group"] == "graph"
+    db.db_put_memos("rgchat-doc-1", {"page_1": [{"id": "m1", "content": "핵심 아이디어: 블록 희소성", "page": 1}]})
 
 
-def test_graph_chat_stream_session_id_changes_when_related_docs_or_thread_change():
-    s1 = chat_module._build_graph_chat_session_id("alice", "paper:p1", ["p1", "p2"], thread_id="t1")
-    s2 = chat_module._build_graph_chat_session_id("alice", "paper:p1", ["p1"], thread_id="t1")
-    s3 = chat_module._build_graph_chat_session_id("alice", "paper:p1", ["p1", "p2"], thread_id="t2")
-    assert s1 != s2
-    assert s1 != s3
+_NODE = {"node_id": "paper:rgchat-doc-1", "node_type": "paper", "node_label": "Sparse Attention Transformer",
+         "primary_doc_id": "rgchat-doc-1", "related_doc_ids": ["rgchat-doc-2"]}
+
+
+def test_graph_stream_rejects_unowned_related_doc(test_client, isolated_dirs):
+    _create_doc(isolated_dirs, "rgchat-doc-1", username="testuser", title="Mine")
+    _create_doc(isolated_dirs, "rgchat-doc-2", username="otheruser", title="Secret")
+    res = _ask(test_client, primary_doc_id="rgchat-doc-1", related_doc_ids=["rgchat-doc-2"], new_conversation=True)
+    assert res.status_code == 404
+
+
+def test_graph_stream_creates_conversation_and_persists(test_client, isolated_dirs, monkeypatch):
+    _two_papers(isolated_dirs)
+    seen = _fake_stream(monkeypatch)
+    events = _events(_ask(test_client, new_conversation=True, **_NODE))
+    names = [name for name, _ in events]
+    assert names[0] == "conversation" and names.count("answer") == 2 and names[-1] == "done"
+    conv = events[0][1]
+    assert conv["kind"] == "graph" and conv["target"] == "graph" and conv["title"] == "How do they relate?"
+    assert seen["key"] == f"conv_{conv['id']}" and seen["group"] == "graph"
+    assert "Sparse Attention Transformer" not in seen["system"]
+    header = seen["header"]
+    assert "[논문: Sparse Attention Transformer]" in header and "Reduces quadratic complexity" in header
+    assert "Ref #5" in header and "Attention Mechanism" in header
+    ids = [item["evidence_id"] for item in seen["ev"]]
+    assert ids[:2] == ["paper_rgchat-doc-1", "paper_rgchat-doc-2"]
+    assert "핵심 아이디어: 블록 희소성" in seen["ev"][0]["quote"]
+    chunks = {item["section"].split("]")[0] + "]": item["quote"] for item in seen["ev"][2:]}
+    assert "block-sparse attention" in chunks["[논문: Sparse Attention Transformer]"]
+    msgs = test_client.get(f"/api/conversations/{conv['id']}/messages").json()["messages"]
+    assert [m["content"] for m in msgs] == ["How do they relate?", "Graph Answer"]
+    assert events[-1][1]["answer_message_id"] == msgs[1]["id"]
+
+
+def test_graph_stream_continues_a_conversation(test_client, isolated_dirs, monkeypatch):
+    _two_papers(isolated_dirs)
+    seen = _fake_stream(monkeypatch)
+    conv = _events(_ask(test_client, new_conversation=True, **_NODE))[0][1]
+    events = _events(_ask(test_client, conversation_id=conv["id"], **_NODE))
+    assert "conversation" not in [name for name, _ in events] and seen["key"] == f"conv_{conv['id']}"
+    other = _ask(test_client, kind="whiteboard", board_id="b-missing", conversation_id=conv["id"])
+    assert other.status_code == 404
+
+
+def test_graph_turn_context_carries_node_papers_and_only_new_metadata(test_client, isolated_dirs, monkeypatch):
+    _two_papers(isolated_dirs)
+    prompts = _fake_cli(monkeypatch)
+    monkeypatch.setattr(llm_client, "get_graph_provider", lambda: "claude_code")
+    monkeypatch.setattr(llm_client, "get_graph_model", lambda: "sonnet")
+    first = _events(_ask(test_client, new_conversation=True, node_id="paper:rgchat-doc-1", node_type="paper",
+                         node_label="Sparse Attention Transformer", primary_doc_id="rgchat-doc-1"))
+    _events(_ask(test_client, conversation_id=first[0][1]["id"], **_NODE))
+    turn1, turn2 = prompts[0][0], prompts[1][0]
+    assert "[E:paper_rgchat-doc-1] Page" in turn1 and "paper_rgchat-doc-2" not in turn1
+    assert "[E:paper_rgchat-doc-2] Page" in turn2 and "Also relevant, supplied earlier" in turn2
+    assert "[E:paper_rgchat-doc-1] Page" not in turn2
+
+
+def test_graph_overview_without_selection_lists_titles_not_papers(test_client, isolated_dirs, monkeypatch):
+    _two_papers(isolated_dirs)
+    seen = _fake_stream(monkeypatch)
+    events = _events(_ask(test_client, new_conversation=True))
+    assert events[-1][0] == "done"
+    assert "Sparse Attention Transformer" in seen["header"] and "Vanilla Transformer" in seen["header"]
+    assert seen["ev"] == []
+
+
+def test_graph_stream_without_any_paper_still_answers(test_client, isolated_dirs, monkeypatch):
+    seen = _fake_stream(monkeypatch)
+    events = _events(_ask(test_client, new_conversation=True))
+    assert [name for name, _ in events][-1] == "done" and seen["ev"] == []
+
+
+def test_whiteboard_stream_uses_board_target_and_whiteboard_provider(test_client, isolated_dirs, monkeypatch):
+    from services import whiteboards
+    _two_papers(isolated_dirs)
+    board = whiteboards.create_whiteboard("testuser", "Reading board")
+    seen = _fake_stream(monkeypatch)
+    events = _events(_ask(test_client, kind="whiteboard", board_id=board["id"], new_conversation=True,
+                          graph_context="Sticky: idea", related_doc_ids=["rgchat-doc-1"]))
+    conv = events[0][1]
+    assert conv["kind"] == "whiteboard" and conv["target"] == board["id"] and seen["group"] == "whiteboard"
+    assert "<board>" in seen["header"] and "Sticky: idea" in seen["header"] and "Reading board" in seen["header"]
+    assert [item["evidence_id"] for item in seen["ev"]][0] == "paper_rgchat-doc-1"
+    assert "Sparse Attention Transformer" not in seen["system"]
+
+
+def test_whiteboard_without_papers_sends_board_text_only(test_client, isolated_dirs, monkeypatch):
+    from services import whiteboards
+    _two_papers(isolated_dirs)
+    board = whiteboards.create_whiteboard("testuser", "Empty board")
+    seen = _fake_stream(monkeypatch)
+    _events(_ask(test_client, kind="whiteboard", board_id=board["id"], new_conversation=True, graph_context="Note: x"))
+    assert seen["ev"] == [] and "Vanilla Transformer" not in seen["header"]
+
+
+def test_whiteboard_stream_rejects_a_board_of_another_user(test_client, isolated_dirs):
+    from services import whiteboards
+    board = whiteboards.create_whiteboard("otheruser", "Theirs")
+    r = _ask(test_client, kind="whiteboard", board_id=board["id"], new_conversation=True)
+    assert r.status_code == 404 and r.json()["detail"]["code"] == "whiteboard_not_found"
+
+
+def test_graph_overview_leaves_out_local_only_titles_for_an_external_provider(test_client, isolated_dirs, monkeypatch):
+    import config
+    _two_papers(isolated_dirs)
+    isolated_dirs["db"].db_update_processing_policy("rgchat-doc-2", "local_only")
+    monkeypatch.setattr(config, "get_graph_provider", lambda: "openai")
+    seen = _fake_stream(monkeypatch)
+    events = _events(_ask(test_client, new_conversation=True))
+    assert events[-1][0] == "done"
+    assert "Sparse Attention Transformer" in seen["header"] and "Vanilla Transformer" not in seen["header"]
+    assert "로컬 전용 논문 1편" in seen["header"]
+
+
+def test_whiteboard_checks_policy_on_every_board_paper_not_only_the_evidence_ones(test_client, isolated_dirs, monkeypatch):
+    import config
+    from services import whiteboards
+    _two_papers(isolated_dirs)
+    isolated_dirs["db"].db_update_processing_policy("rgchat-doc-2", "local_only")
+    monkeypatch.setattr(config, "get_whiteboard_provider", lambda: "openai")
+    monkeypatch.setattr(chat_module, "MAX_GRAPH_CHAT_DOCS", 1)
+    _fake_stream(monkeypatch)
+    board = whiteboards.create_whiteboard("testuser", "Board")
+    r = _ask(test_client, kind="whiteboard", board_id=board["id"], new_conversation=True,
+             graph_context="Paper: Vanilla Transformer", related_doc_ids=["rgchat-doc-1", "rgchat-doc-2"])
+    assert r.status_code == 409 and r.json()["code"] == "external_processing_blocked"
+
+
+def _refuse(*_a, **_k):
+    from fastapi import HTTPException
+    raise HTTPException(status_code=429, detail="slow down")
+
+
+def test_a_refused_graph_or_compare_send_leaves_no_conversation(test_client, isolated_dirs, monkeypatch):
+    _two_papers(isolated_dirs)
+    _fake_stream(monkeypatch)
+    monkeypatch.setattr(chat_module, "enforce_rate_limit", _refuse)
+    assert _ask(test_client, new_conversation=True, **_NODE).status_code == 429
+    r = test_client.post("/api/chat/compare/stream", json={
+        "doc_ids": ["rgchat-doc-1", "rgchat-doc-2"], "new_conversation": True,
+        "messages": [{"role": "user", "content": "ghost"}]})
+    assert r.status_code == 429
+    assert test_client.get("/api/conversations").json()["conversations"] == []

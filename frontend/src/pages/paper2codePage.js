@@ -34,12 +34,10 @@ import {
   commentsForTarget,
 } from '../paper2code/paper2codeModel.js'
 import { createPaper2CodeEditor } from '../paper2code/paper2codeEditor.js'
-import { createPaper2CodeChatPane } from '../paper2code/paper2codeChat.js'
 import { PAPER2CODE_DOC_HANDOFF_KEY } from '../paper2code/paper2codeNav.js'
 
 const P2C_LAST_DOC_KEY = 'easypaper_paper2code_last_doc'
 const P2C_GEN_MODEL_KEY = 'easypaper_paper2code_gen_model'
-const P2C_CHAT_OPEN_KEY = 'easypaper_paper2code_chat_open'
 const P2C_NAV_OPEN_KEY = 'easypaper_paper2code_nav_open'
 
 const GITHUB_SEGMENT_RE = /^[A-Za-z0-9_.-]+$/
@@ -445,6 +443,11 @@ export async function flushPaper2CodePage() {
   await activeController?.flushSave?.()
 }
 
+/** The selected paper and the code on screen, for the AI panel; null with no paper. */
+export function getPaper2CodeAiContext() {
+  return activeController?.getAiContext?.() || null
+}
+
 /**
  * Resume an already-mounted Paper2Code workspace without resetting editor scroll or state,
  * while still honoring new `easypaper_paper2code_doc` handoffs and refreshing the paper list.
@@ -503,7 +506,6 @@ function mountPaper2CodePage(root, initialHost) {
   let repoFilesExpanded = false
   let commentsMenuOpen = false
   let navOpen = safeStorageGet(storage, P2C_NAV_OPEN_KEY) !== 'false'
-  let chatOpen = safeStorageGet(storage, P2C_CHAT_OPEN_KEY) !== 'false'
   let saveState = 'saved' // saved | saving | error
   let pendingSavePromise = null
   let resetEpoch = 0
@@ -545,7 +547,6 @@ function mountPaper2CodePage(root, initialHost) {
   let topbarModelPicker = null
   let pregenModelPicker = null
   let editor = null
-  let chatPane = null
 
   function toast(msg, kind = 'info') {
     if (destroyed) return
@@ -590,9 +591,6 @@ function mountPaper2CodePage(root, initialHost) {
             ${icon('sparkles', 14)}
             <span id="p2c-generate-btn-label">${escapeHtml(t('paper2code:topbar.generate'))}</span>
           </button>
-          <button type="button" class="p2c-icon-btn" id="p2c-assistant-toggle-btn" title="${escapeHtml(t('paper2code:topbar.toggleAssistantTitle'))}" aria-label="${escapeHtml(t('paper2code:topbar.toggleAssistant'))}">
-            ${icon('messageCircle', 16)}
-          </button>
           <div class="p2c-kebab-wrap" id="p2c-kebab-wrap">
             <button type="button" class="p2c-icon-btn p2c-kebab-trigger" id="p2c-kebab-btn" title="${escapeHtml(t('paper2code:topbar.menuOpen'))}" aria-label="${escapeHtml(t('paper2code:topbar.menuOpen'))}" aria-haspopup="dialog" aria-expanded="false" aria-controls="p2c-kebab-menu">
               ${icon('moreVertical', 16)}
@@ -628,7 +626,6 @@ function mountPaper2CodePage(root, initialHost) {
       </header>
       <div class="p2c-body">
         <main class="p2c-stage-area" id="p2c-stage-area"></main>
-        <aside class="p2c-right-pane" id="p2c-right-pane"></aside>
       </div>
     </div>
   `
@@ -647,7 +644,6 @@ function mountPaper2CodePage(root, initialHost) {
   const generateBtn = root.querySelector('#p2c-generate-btn')
   const generateBtnLabel = root.querySelector('#p2c-generate-btn-label')
   const fullExampleBtn = root.querySelector('#p2c-full-example-btn')
-  const assistantToggleBtn = root.querySelector('#p2c-assistant-toggle-btn')
   const kebabWrapEl = root.querySelector('#p2c-kebab-wrap')
   const kebabBtn = root.querySelector('#p2c-kebab-btn')
   const kebabMenuEl = root.querySelector('#p2c-kebab-menu')
@@ -655,7 +651,6 @@ function mountPaper2CodePage(root, initialHost) {
   const kebabActionsTitleEl = root.querySelector('#p2c-kebab-actions-title')
   const kebabRepoLinkEl = root.querySelector('#p2c-kebab-repo-link')
   const stageAreaEl = root.querySelector('#p2c-stage-area')
-  const rightPaneEl = root.querySelector('#p2c-right-pane')
 
   function syncGenerationModelPickers(source) {
     if (source !== 'topbar') {
@@ -696,22 +691,6 @@ function mountPaper2CodePage(root, initialHost) {
     })
   }
 
-  chatPane = createPaper2CodeChatPane(rightPaneEl, {
-    mountModelPicker: host.mountModelPicker,
-    openDocumentPage: (...args) => host.openDocumentPage?.(...args),
-    showToast: (...args) => host.showToast?.(...args),
-    showCustomConfirm: (...args) => host.showCustomConfirm?.(...args),
-    onClose: () => setChatOpen(false),
-  })
-
-  function setChatOpen(nextOpen) {
-    chatOpen = Boolean(nextOpen)
-    safeStorageSet(storage, P2C_CHAT_OPEN_KEY, chatOpen ? 'true' : 'false')
-    rightPaneEl.classList.toggle('hidden', !chatOpen)
-    assistantToggleBtn.classList.toggle('active', chatOpen)
-    assistantToggleBtn.setAttribute('aria-pressed', String(chatOpen))
-  }
-
   function setNavOpen(nextOpen) {
     navOpen = Boolean(nextOpen)
     safeStorageSet(storage, P2C_NAV_OPEN_KEY, navOpen ? 'true' : 'false')
@@ -721,7 +700,6 @@ function mountPaper2CodePage(root, initialHost) {
     if (leftPane) leftPane.classList.toggle('collapsed', !navOpen)
   }
 
-  setChatOpen(chatOpen)
   setNavOpen(navOpen)
 
   // ── Save & Lifecycle Cleanup Helpers ────────────────────────────────────
@@ -805,20 +783,18 @@ function mountPaper2CodePage(root, initialHost) {
     }
   }
 
-  function syncChatContext() {
-    if (!chatPane || !selectedDocId) return
-    const totalPages = projectState?.document?.total_pages || null
+  // The AI panel's view of this page: the selected paper and the code on screen.
+  function getAiContext() {
+    if (!selectedDocId) return null
     const target = getActiveTargetData()
-    if (!target) {
-      chatPane.setActiveContext({ targetType: 'concept', conceptId: null, title: '', totalPages })
-      return
+    return {
+      docId: selectedDocId,
+      title: papers.find((p) => p.doc_id === selectedDocId)?.title || projectState?.document?.title || selectedDocId,
+      targetType: target?.type || 'concept',
+      conceptId: target?.conceptId || null,
+      scope: target?.title || '',
+      totalPages: projectState?.document?.total_pages || null,
     }
-    chatPane.setActiveContext({
-      targetType: target.type,
-      conceptId: target.conceptId,
-      title: target.title,
-      totalPages,
-    })
   }
 
   // ── Topbar Rendering ────────────────────────────────────────────────────
@@ -2452,7 +2428,7 @@ function mountPaper2CodePage(root, initialHost) {
     activeTarget = { type: nextTarget.type, conceptId: nextTarget.conceptId ?? null }
     commentsMenuOpen = false
     saveState = 'saved'
-    syncChatContext()
+    host.onAiContextChange?.()
     const leftPane = stageAreaEl.querySelector('#p2c-left-pane')
     const centerPane = stageAreaEl.querySelector('#p2c-center-pane')
     if (leftPane && centerPane) {
@@ -2708,36 +2684,31 @@ function mountPaper2CodePage(root, initialHost) {
   }
 
   function handleAskSelectedCode(target) {
-    if (!chatPane || !target) return
+    if (!target) return
     const sel = editor?.getSelectedCode?.() || { code: '', lineStart: 1, lineEnd: 1 }
     const fullCode = editor?.getCode?.() ?? target.code
     const hasSelection = Boolean(sel.code && sel.code.trim())
     const lineCount = Math.max(1, fullCode.split('\n').length)
 
-    setChatOpen(true)
-    chatPane.setQuote({
-      label: target.title,
-      code: hasSelection ? sel.code : fullCode,
-      lineStart: hasSelection ? sel.lineStart : 1,
-      lineEnd: hasSelection ? sel.lineEnd : lineCount,
+    host.openAiPanel?.({
+      quote: {
+        code: hasSelection ? sel.code : fullCode,
+        label: target.title,
+        lineStart: hasSelection ? sel.lineStart : 1,
+        lineEnd: hasSelection ? sel.lineEnd : lineCount,
+      },
     })
   }
 
   function handleAskComment(comment) {
     const target = getActiveTargetData()
-    if (!chatPane || !target || !comment) return
+    if (!target || !comment) return
     const lines = (editor?.getCode?.() ?? target.code).split('\n')
     const start = Math.max(1, Math.min(lines.length, Number(comment.line_start) || 1))
     const end = Math.max(start, Math.min(lines.length, Number(comment.line_end) || start))
     const slice = lines.slice(start - 1, end).join('\n')
 
-    setChatOpen(true)
-    chatPane.setQuote({
-      label: target.title,
-      code: slice,
-      lineStart: start,
-      lineEnd: end,
-    })
+    host.openAiPanel?.({ quote: { code: slice, label: target.title, lineStart: start, lineEnd: end } })
   }
 
   // ── Generation, Full Example & Reconnectable SSE ────────────────────────
@@ -3096,7 +3067,7 @@ function mountPaper2CodePage(root, initialHost) {
         renderTopbarState()
         const leftPane = stageAreaEl.querySelector('#p2c-left-pane')
         if (leftPane) renderLeftPane(leftPane)
-        syncChatContext()
+        host.onAiContextChange?.()
         return
       }
       projectState = projData
@@ -3109,7 +3080,7 @@ function mountPaper2CodePage(root, initialHost) {
         }
       }
       renderCurrentStage()
-      syncChatContext()
+      host.onAiContextChange?.()
     } catch (err) {
       if (!destroyed && seq === loadSequence) {
         toast(resolveTaskErrorMessage(err, t('errors:unknown')), 'error')
@@ -3124,7 +3095,7 @@ function mountPaper2CodePage(root, initialHost) {
       abortActiveStream()
       selectedDocId = null
       projectState = null
-      await chatPane?.loadDocument?.(null)
+      host.onAiTargetChange?.()
       renderCurrentStage()
       return
     }
@@ -3181,13 +3152,7 @@ function mountPaper2CodePage(root, initialHost) {
       }
       includeUserEditsFullEx = concepts.some(isConceptDirty)
 
-      await chatPane?.loadDocument?.(docId, {
-        targetType: 'concept',
-        conceptId: activeTarget.conceptId,
-        title: concepts[0]?.title || '',
-        totalPages: data?.document?.total_pages || null,
-      })
-      if (destroyed || seq !== loadSequence || selectedDocId !== docId) return
+      host.onAiTargetChange?.()
 
       if (data?.project?.status === 'generating' || data?.progress?.status === 'generating') {
         const snap = data.progress || {}
@@ -3259,8 +3224,6 @@ function mountPaper2CodePage(root, initialHost) {
     paperPickerBtn.setAttribute('aria-label', t('paper2code:topbar.selectPaperAria'))
     paperSearchInput.placeholder = t('paper2code:topbar.searchPlaceholder')
     paperSearchInput.setAttribute('aria-label', t('paper2code:topbar.searchPlaceholder'))
-    assistantToggleBtn.title = t('paper2code:topbar.toggleAssistantTitle')
-    assistantToggleBtn.setAttribute('aria-label', t('paper2code:topbar.toggleAssistant'))
     kebabBtn.title = t('paper2code:topbar.menuOpen')
     kebabBtn.setAttribute('aria-label', t('paper2code:topbar.menuOpen'))
     kebabMenuEl.setAttribute('aria-label', t('paper2code:topbar.menuOpen'))
@@ -3309,7 +3272,6 @@ function mountPaper2CodePage(root, initialHost) {
     }
   })
   kebabRepoLinkEl?.addEventListener('click', () => closeKebabMenu())
-  assistantToggleBtn.addEventListener('click', () => setChatOpen(!chatOpen))
 
   return {
     root,
@@ -3365,6 +3327,7 @@ function mountPaper2CodePage(root, initialHost) {
     async flushSave() {
       await flushActiveEditorSave()
     },
+    getAiContext,
     destroy() {
       if (destroyed) return
       destroyed = true
@@ -3373,8 +3336,6 @@ function mountPaper2CodePage(root, initialHost) {
       destroyPregenPicker()
       topbarModelPicker?.destroy?.()
       topbarModelPicker = null
-      chatPane?.destroy?.()
-      chatPane = null
       doc.removeEventListener('click', onDocClick)
       doc.removeEventListener('keydown', onDocKeyDown)
       doc.removeEventListener('easypaper:locale-changed', onLocaleChanged)

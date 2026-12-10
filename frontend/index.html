@@ -288,15 +288,7 @@
           <section id="page-history" class="workspace-page"></section>
 
           <!-- AI Chats -->
-          <section id="page-chats" class="workspace-page">
-            <div id="library-chat-section">
-              <div class="chat-session-subtabs">
-                <button id="chat-subtab-assistant" class="chat-session-subtab-btn active" data-subtab="assistant">AI 어시스턴트</button>
-                <button id="chat-subtab-compare" class="chat-session-subtab-btn" data-subtab="compare" data-document-copy="legacy.documentCopy.compareTab">논문 비교</button>
-              </div>
-              <div id="chat-session-list" class="chat-session-list"></div>
-            </div>
-          </section>
+          <section id="page-chats" class="workspace-page"></section>
 
           <!-- Notes -->
           <section id="page-notes" class="workspace-page">
@@ -355,37 +347,6 @@
     </div>
   </div>
 
-  <!-- 여러 논문 비교 채팅 화면 -->
-  <div id="compare-screen" class="screen">
-    <header class="compare-topbar">
-      <button id="compare-back-btn" class="icon-btn" title="라이브러리로 돌아가기">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15,18 9,12 15,6"/></svg>
-      </button>
-      <div class="compare-topbar-title">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/><path d="M12 3v18"/></svg>
-        <span data-document-copy="legacy.documentCopy.compareHeading">논문 비교 채팅</span>
-      </div>
-      <div id="compare-doc-chips" class="compare-doc-chips"></div>
-    </header>
-
-    <div class="compare-chat-body">
-      <div class="chat-messages" id="compare-chat-messages"></div>
-      <div class="chat-input-area compare-chat-input-area">
-        <div class="chat-input-box">
-          <textarea id="compare-chat-input" class="chat-input-textarea" placeholder="선택한 논문들에 대해 비교 질문을 해보세요…" rows="1" data-document-copy-placeholder="legacy.documentCopy.compare-chat-input"></textarea>
-          <div class="chat-input-footer">
-            <span class="compare-chat-hint" data-i18n="chat:composer.shortcutHint">Enter to send · Shift+Enter for new line</span>
-            <button id="compare-chat-send-btn" class="chat-send-btn" type="button" data-state="idle" title="Send message" aria-label="Send message" data-i18n-title="chat:composer.send" data-i18n-aria-label="chat:composer.send">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>
-              </svg>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- 뷰어 화면 -->
   <div id="viewer-screen" class="screen">
 
@@ -437,7 +398,7 @@
             </svg>
           </button>
           <button id="chat-toggle-btn" class="icon-btn" title="Tools" aria-label="Tools" data-i18n-title="navigation:tabs.tools" data-i18n-aria-label="navigation:tabs.tools">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg>
           </button>
           <button id="sync-scroll-btn" class="icon-btn active hidden" title="스크롤 동기화">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>

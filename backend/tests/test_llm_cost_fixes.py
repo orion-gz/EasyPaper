@@ -141,14 +141,17 @@ async def test_parser_change_restarts_cli_conversations(isolated_dirs, monkeypat
     save_document("doc-rp", "rp.pdf", str(pdf), 1, {}, "testuser")
     from services.conversations import create_conversation
     conversation = create_conversation("testuser", "document", "doc-rp", "q")
-    keys = ["doc-rp", llm_client.translation_session_id("doc-rp"), "doc-rp/paper2code", conversation["session_key"]]
+    p2c_conversation = create_conversation("testuser", "paper2code", "doc-rp", "q")
+    assert p2c_conversation["session_key"] == f"doc-rp/conv/{p2c_conversation['id']}"
+    keys = ["doc-rp", llm_client.translation_session_id("doc-rp"), "doc-rp/paper2code", conversation["session_key"],
+            p2c_conversation["session_key"]]
     for key in keys:
         llm_client._mark_chat_context_sent(key, "claude_code")
 
     await reset_document_parser_cache("doc-rp", "pymupdf", "1", {})  # 같은 엔진: 본문 그대로
     assert all(llm_client._chat_context_already_sent(key, "claude_code") for key in keys)
     await reset_document_parser_cache("doc-rp", "other-engine", "1", {})
-    assert [llm_client._session_generation(key) for key in keys] == [1, 1, 1, 1]
+    assert [llm_client._session_generation(key) for key in keys] == [1, 1, 1, 1, 1]
     assert not any(llm_client._chat_context_already_sent(key, "claude_code") for key in keys)
 
 

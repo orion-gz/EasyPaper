@@ -263,29 +263,3 @@ export async function deleteCommentAPI(docId, commentId) {
     'Failed to delete comment',
   )
 }
-
-export async function fetchCodeChatHistoryAPI(docId) {
-  return requestJson(
-    `/paper2code/${encodeURIComponent(docId)}/chat/history`,
-    { cache: 'no-store' },
-    'Failed to load Paper2Code chat history',
-  )
-}
-
-export async function clearCodeChatHistoryAPI(docId) {
-  return requestJson(
-    `/paper2code/${encodeURIComponent(docId)}/chat/history`,
-    { method: 'DELETE' },
-    'Failed to clear Paper2Code chat history',
-  )
-}
-
-export async function streamCodeChatAPI(docId, payload = {}, { onEvent, signal } = {}) {
-  return openSseStream(`/paper2code/${encodeURIComponent(docId)}/chat/stream`, {
-    method: 'POST',
-    payload,
-    onEvent,
-    signal,
-    fallbackError: 'Failed to stream Paper2Code chat',
-  })
-}

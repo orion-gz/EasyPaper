@@ -839,6 +839,9 @@ def init_db():
             cursor.execute("ALTER TABLE paper2code_chats ADD COLUMN conversation_id TEXT")
         except sqlite3.OperationalError:
             pass
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_paper2code_chats_conversation ON paper2code_chats(conversation_id, id)"
+        )
         # foreign_keys 설정이 꺼진 기존 설치에서 영구 삭제된 논문이나 폴더를
         # 가리키는 매핑이 남을 수 있으므로 시작 시 기존 데이터도 정리한다.
         cursor.execute("DELETE FROM document_folders WHERE doc_id NOT IN (SELECT id FROM documents)")
@@ -1459,38 +1462,6 @@ def db_clear_chat_history(doc_id: str) -> None:
         conn.commit()
 
 
-def db_list_assistant_chat_sessions(username: str, document_mode: Optional[str] = None) -> List[Dict[str, Any]]:
-    """사용자의 단일 문서 채팅을 현재 문서 모드 범위에서 최근 대화 순으로 반환한다."""
-    with get_db() as conn:
-        rows = conn.execute(
-            """
-            SELECT d.id AS doc_id, d.filename, d.metadata, d.created_at,
-                   d.document_mode, d.document_type, MAX(c.created_at) AS last_message_at
-            FROM chats c
-            JOIN documents d ON d.id = c.doc_id
-            WHERE d.username = ? AND d.is_deleted = 0
-              AND (? IS NULL OR d.document_mode = ?)
-              AND c.doc_id NOT LIKE 'cmp\\_%' ESCAPE '\\'
-            GROUP BY c.doc_id
-            ORDER BY last_message_at DESC
-            """,
-            (username, document_mode, document_mode),
-        ).fetchall()
-    sessions = []
-    for row_data in rows:
-        row = dict(row_data)
-        metadata = json.loads(row["metadata"]) if row["metadata"] else {}
-        sessions.append({
-            "doc_id": row["doc_id"],
-            "title": metadata.get("title") or row["filename"],
-            "read": metadata.get("read") is True,
-            "created_at": row["created_at"],
-            "last_message_at": row["last_message_at"],
-            "document_mode": row["document_mode"],
-            "document_type": row["document_type"],
-        })
-    return sessions
-
 def db_upsert_compare_session(compare_id: str, username: str, doc_ids: List[str]) -> None:
     """비교 채팅 세션 id와 그 대상 문서 id 목록의 매핑을 저장/갱신합니다."""
     now = datetime.now(timezone.utc).isoformat()
@@ -1518,50 +1489,6 @@ def db_get_compare_doc_ids(compare_id: str) -> List[str]:
         if not row:
             return []
         return json.loads(row["doc_ids"])
-
-
-def db_list_compare_chat_sessions(username: str) -> List[Dict[str, Any]]:
-    """사용자가 논문 비교 기능으로 대화한 채팅 세션 목록을, 최근 대화 시각
-    역순으로 반환합니다. 각 세션의 doc_ids에 연결된 문서 제목도 함께 담습니다.
-
-    compare_sessions와 사용자의 documents를 각각 한 번씩만 조회해, 세션별·문서별
-    SELECT가 반복되던 N+1 패턴을 피합니다.
-    """
-    with get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT id, doc_ids, updated_at FROM compare_sessions WHERE username = ? ORDER BY updated_at DESC",
-            (username,)
-        )
-        rows = cursor.fetchall()
-
-        cursor.execute(
-            "SELECT id, filename, metadata FROM documents WHERE username = ?",
-            (username,),
-        )
-        documents_by_id = {row["id"]: dict(row) for row in cursor.fetchall()}
-
-        sessions = []
-        for r in rows:
-            row = dict(r)
-            doc_ids = json.loads(row["doc_ids"])
-
-            titles = []
-            for doc_id in doc_ids:
-                doc = documents_by_id.get(doc_id)
-                if not doc:
-                    titles.append("(삭제된 논문)")
-                    continue
-                metadata = json.loads(doc["metadata"]) if doc["metadata"] else {}
-                titles.append(metadata.get("title") or doc["filename"])
-
-            sessions.append({
-                "id": row["id"],
-                "doc_ids": doc_ids,
-                "titles": titles,
-                "last_message_at": row["updated_at"],
-            })
-        return sessions
 
 
 # ── 페이지 인사이트 (키워드/단어, 요약) ─────────────────────────────────────────
@@ -3857,12 +3784,12 @@ def db_delete_paper2code_comments_by_target(doc_id: str, target_type: str) -> in
     return cur.rowcount
 
 
-def db_list_paper2code_chats(doc_id: str) -> List[Dict[str, Any]]:
-    """List Paper2Code chat messages for a document in insertion order."""
+def db_list_paper2code_chats(doc_id: str, conversation_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """List one conversation's Paper2Code chat messages in insertion order (None: legacy history)."""
     with get_db() as conn:
         rows = conn.execute(
-            "SELECT * FROM paper2code_chats WHERE doc_id = ? ORDER BY id ASC",
-            (doc_id,),
+            "SELECT * FROM paper2code_chats WHERE doc_id = ? AND conversation_id IS ? ORDER BY id ASC",
+            (doc_id, conversation_id),
         ).fetchall()
     return [_decode_p2c_chat(row) for row in rows]
 
@@ -3874,6 +3801,7 @@ def db_save_paper2code_chat(
     *,
     code_ref: Optional[Dict[str, Any]] = None,
     evidence_verification: Optional[Dict[str, Any]] = None,
+    conversation_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Append a message to the isolated Paper2Code chat history."""
     now = _p2c_now()
@@ -3881,8 +3809,8 @@ def db_save_paper2code_chat(
         cur = conn.execute(
             """
             INSERT INTO paper2code_chats
-                (doc_id, role, content, code_ref_json, evidence_verification, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+                (doc_id, role, content, code_ref_json, evidence_verification, created_at, conversation_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 doc_id,
@@ -3891,6 +3819,7 @@ def db_save_paper2code_chat(
                 _p2c_json_dumps(code_ref),
                 _p2c_json_dumps(evidence_verification),
                 now,
+                conversation_id,
             ),
         )
         conn.commit()
@@ -3899,17 +3828,6 @@ def db_save_paper2code_chat(
             (cur.lastrowid,),
         ).fetchone()
     return _decode_p2c_chat(row)
-
-
-def db_clear_paper2code_chats(doc_id: str) -> int:
-    """Delete all Paper2Code chat messages for a document and return removed count."""
-    with get_db() as conn:
-        cur = conn.execute(
-            "DELETE FROM paper2code_chats WHERE doc_id = ?",
-            (doc_id,),
-        )
-        conn.commit()
-    return cur.rowcount
 
 
 def db_recover_stale_paper2code_projects() -> int:

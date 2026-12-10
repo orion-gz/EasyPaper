@@ -2524,10 +2524,13 @@ def _build_catchup_prefix(session_id: str) -> str:
     if not session_id or is_ephemeral_session(session_id):
         return ""
     try:
+        from services.conversations import messages_for_session_key
         from services.db import db_get_chat_history
-        # A conversation session key is "{doc}/conv/{id}"; its turns live under that conversation.
-        doc_id, _, conversation_id = session_id.partition("/conv/")
-        history = db_get_chat_history(doc_id, conversation_id=conversation_id or None)
+        # A conversation's turns live under that conversation, whatever its kind.
+        history = messages_for_session_key(session_id)
+        if history is None:
+            doc_id, _, conversation_id = session_id.partition("/conv/")
+            history = db_get_chat_history(doc_id, conversation_id=conversation_id or None)
     except Exception:
         return ""
     # 채팅 라우터는 스트리밍 전에 현재 질문을 먼저 저장하므로, 마지막 user

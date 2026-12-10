@@ -104,6 +104,18 @@ def test_deleting_document_drops_its_conversations(isolated_dirs):
         assert conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] == 0
 
 
+def test_permanent_delete_removes_paper2code_conversation_messages(isolated_dirs):
+    db = isolated_dirs["db"]
+    _doc(isolated_dirs)
+    from services.conversations import create_conversation
+    c = create_conversation("testuser", "paper2code", "d1", "q")
+    db.db_save_paper2code_chat("d1", "user", "q", conversation_id=c["id"])
+    db.db_delete_document("d1")
+    assert db.db_list_paper2code_chats("d1", conversation_id=c["id"]) == []
+    with db.get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] == 0
+
+
 def test_conversation_endpoints_list_read_delete(test_client, isolated_dirs, monkeypatch):
     db = isolated_dirs["db"]
     monkeypatch.setattr("services.library.reset_cli_session", lambda key: None)
@@ -158,7 +170,8 @@ def test_new_conversation_streams_with_its_own_cli_key(test_client, grounded_doc
     assert seen == [f"grounded-doc/conv/{conv['id']}"]
     msgs = test_client.get(f"/api/conversations/{conv['id']}/messages").json()["messages"]
     assert [m["role"] for m in msgs] == ["user", "assistant"] and msgs[1]["evidence"]
-    assert test_client.get("/api/chat/grounded-doc/history").json()["history"] == []  # legacy untouched
+    from services.db import db_get_chat_history
+    assert db_get_chat_history("grounded-doc") == []  # legacy untouched
 
     _events(_ask(test_client, "And table 2?", conversation_id=conv["id"]))
     assert seen[-1] == f"grounded-doc/conv/{conv['id']}"
@@ -170,7 +183,8 @@ def test_legacy_request_keeps_document_key(test_client, grounded_doc, monkeypatc
     seen = _fake_stream(monkeypatch)
     events = _events(_ask(test_client))
     assert events[0][0] == "context" and seen == ["grounded-doc"]
-    assert len(test_client.get("/api/chat/grounded-doc/history").json()["history"]) == 2
+    from services.db import db_get_chat_history
+    assert len(db_get_chat_history("grounded-doc")) == 2
 
 
 def test_new_conversation_has_its_own_evidence_ledger(test_client, grounded_doc, monkeypatch):
@@ -268,3 +282,123 @@ def test_stream_into_conversation_of_permanently_deleted_document(test_client, g
     grounded_doc.pop("grounded-doc", None)
     r = _ask(test_client, conversation_id=conv_id)
     assert r.status_code == 404 and r.json()["detail"]["code"] == "conversation_not_found"
+
+
+# ── Step 2–3: every conversation kind ─────────────────────────────
+
+def _titled_doc(isolated_dirs, doc_id, title, username="testuser"):
+    isolated_dirs["db"].db_save_document(
+        doc_id, username, f"{doc_id}.pdf", str(isolated_dirs["library_dir"] / f"{doc_id}.pdf"), 1, {"title": title},
+    )
+
+
+def test_legacy_compare_and_paper2code_history_become_conversations(isolated_dirs):
+    from services.conversations import (compare_key, conversation_messages, create_conversation,
+                                        legacy_conversation_id, list_conversations)
+    db = isolated_dirs["db"]
+    _titled_doc(isolated_dirs, "d1", "Doc 1")
+    _titled_doc(isolated_dirs, "d2", "Doc 2")
+    cmp = compare_key(["d2", "d1"])
+    db.db_upsert_compare_session(cmp, "testuser", ["d2", "d1"])
+    db.db_save_chat_message(cmp, "user", "compare q")
+    db.db_save_chat_message(cmp, "assistant", "compare a")
+    db.db_save_paper2code_chat("d1", "user", "p2c q")
+    db.db_save_paper2code_chat("d1", "assistant", "p2c a")
+    rows = {r["kind"]: r for r in list_conversations("testuser")}
+    assert rows["compare"]["target"] == "d1,d2" and rows["compare"]["session_key"] == cmp
+    assert rows["compare"]["id"] == legacy_conversation_id(cmp) and rows["compare"]["target_label"] == "Doc 1 · Doc 2"
+    assert [m["content"] for m in conversation_messages(rows["compare"])] == ["compare q", "compare a"]
+    assert rows["paper2code"]["session_key"] == "d1/paper2code" and rows["paper2code"]["legacy"] == 1
+    assert rows["paper2code"]["target_label"] == "Doc 1" and rows["paper2code"]["last_message_at"]
+    assert [m["content"] for m in conversation_messages(rows["paper2code"])] == ["p2c q", "p2c a"]
+    new = create_conversation("testuser", "paper2code", "d1", "fresh")
+    db.db_save_paper2code_chat("d1", "user", "new q", conversation_id=new["id"])
+    assert [m["content"] for m in conversation_messages(rows["paper2code"])] == ["p2c q", "p2c a"]
+    assert [m["content"] for m in conversation_messages(new)] == ["new q"]
+    assert len(list_conversations("testuser", kind="paper2code")) == 2
+
+
+def test_graph_and_whiteboard_messages_are_keyed_by_conversation(isolated_dirs):
+    from services import whiteboards
+    from services.conversations import (GRAPH_TARGET, conversation_messages, create_conversation,
+                                        list_conversations, message_key)
+    db = isolated_dirs["db"]
+    board = whiteboards.create_whiteboard("testuser", "Board")
+    g = create_conversation("testuser", "graph", GRAPH_TARGET, "g")
+    w = create_conversation("testuser", "whiteboard", board["id"], "w")
+    assert message_key(g) == (g["id"], g["id"])
+    db.db_save_chat_message(g["id"], "user", "graph q", conversation_id=g["id"])
+    assert [m["content"] for m in conversation_messages(g)] == ["graph q"]
+    assert conversation_messages(w) == []
+    rows = {r["kind"]: r for r in list_conversations("testuser")}
+    assert rows["whiteboard"]["target_label"] == "Board" and rows["graph"]["target_label"] == ""
+    assert rows["graph"]["last_message_at"]
+    other = whiteboards.create_whiteboard("otheruser", "Theirs")
+    create_conversation("testuser", "whiteboard", other["id"], "foreign board")
+    assert [r["id"] for r in list_conversations("testuser", kind="whiteboard")] == [w["id"]]
+
+
+def test_deleting_a_board_drops_its_conversations(isolated_dirs, monkeypatch):
+    from services import whiteboards
+    from services.conversations import create_conversation, list_conversations
+    resets = []
+    monkeypatch.setattr("services.library.reset_cli_session", resets.append)
+    db = isolated_dirs["db"]
+    board = whiteboards.create_whiteboard("testuser", "Board")
+    w = create_conversation("testuser", "whiteboard", board["id"], "w")
+    db.db_save_chat_message(w["id"], "user", "board q", conversation_id=w["id"])
+    whiteboards.delete_whiteboard(board["id"], "testuser")
+    assert list_conversations("testuser", kind="whiteboard") == [] and resets == [w["session_key"]]
+    assert db.db_get_chat_history(w["id"], conversation_id=w["id"]) == []
+
+
+def test_compare_with_a_deleted_paper_is_readonly(test_client, isolated_dirs):
+    from services.conversations import create_conversation
+    _titled_doc(isolated_dirs, "d1", "Doc 1")
+    _titled_doc(isolated_dirs, "d2", "Doc 2")
+    cid = create_conversation("testuser", "compare", "d1,d2", "c")["id"]
+    assert test_client.get(f"/api/conversations/{cid}/messages").json()["conversation"]["readonly"] is False
+    isolated_dirs["db"].db_delete_document("d2")
+    body = test_client.get(f"/api/conversations/{cid}/messages").json()
+    assert body["conversation"]["readonly"] is True
+
+
+def test_require_conversation_checks_kind_and_target(isolated_dirs):
+    from fastapi import HTTPException
+    from services.conversations import GRAPH_TARGET, create_conversation, require_conversation
+    g = create_conversation("testuser", "graph", GRAPH_TARGET, "g")
+    with pytest.raises(HTTPException) as err:
+        require_conversation(g["id"], "testuser", "whiteboard", "b1", "q", create=True)
+    assert err.value.status_code == 400 and err.value.detail["code"] == "conversation_target_mismatch"
+    with pytest.raises(HTTPException) as err:
+        require_conversation("missing", "testuser", "graph", GRAPH_TARGET, "q", create=True)
+    assert err.value.status_code == 404
+    assert require_conversation(g["id"], "testuser", "graph", GRAPH_TARGET, "q", create=True)["id"] == g["id"]
+    assert require_conversation(None, "testuser", "graph", GRAPH_TARGET, "hello", create=True)["title"] == "hello"
+    assert require_conversation(None, "testuser", "graph", GRAPH_TARGET, "hello", create=False) is None
+
+
+def test_catchup_recap_reads_graph_conversation(isolated_dirs):
+    from services import llm_client
+    from services.conversations import GRAPH_TARGET, create_conversation
+    db = isolated_dirs["db"]
+    g = create_conversation("testuser", "graph", GRAPH_TARGET, "g")
+    db.db_save_chat_message(g["id"], "user", "earlier q", conversation_id=g["id"])
+    db.db_save_chat_message(g["id"], "assistant", "earlier a", conversation_id=g["id"])
+    db.db_save_chat_message(g["id"], "user", "now", conversation_id=g["id"])
+    recap = llm_client._build_catchup_prefix(g["session_key"])
+    assert "earlier a" in recap and "now" not in recap
+
+
+def test_list_rows_carry_the_document_mode_of_their_papers(isolated_dirs):
+    db = isolated_dirs["db"]
+    _doc(isolated_dirs)
+    _doc(isolated_dirs, "d2")
+    with db.get_db() as conn:
+        conn.execute("UPDATE documents SET document_mode = 'general' WHERE id = 'd2'")
+    from services.conversations import create_conversation, list_conversations
+    create_conversation("testuser", "document", "d1", "research doc")
+    create_conversation("testuser", "document", "d2", "general doc")
+    create_conversation("testuser", "graph", "graph", "graph")
+    modes = {r["title"]: r.get("document_mode") for r in list_conversations("testuser")}
+    assert modes == {"research doc": "research", "general doc": "general", "graph": None}

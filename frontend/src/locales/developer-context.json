@@ -14,26 +14,14 @@
   "chat:code.label": {
     "description": "Code"
   },
-  "chat:compare.lead": {
-    "description": "Empty-state lead copy in multi-document compare chat."
-  },
-  "chat:compare.promptLimits": {
-    "description": "Starter prompt chip in compare chat asking about shared limitations."
-  },
   "chat:compare.promptMethod": {
     "description": "Starter prompt chip in compare chat comparing methodologies."
-  },
-  "chat:compare.promptResults": {
-    "description": "Starter prompt chip in compare chat comparing results and metrics."
   },
   "chat:composer.removeQuote": {
     "description": "Accessible label for removing an attached passage or figure chip in the chat composer."
   },
   "chat:composer.send": {
     "description": "Accessible label and tooltip for the chat prompt submit button."
-  },
-  "chat:composer.shortcutHint": {
-    "description": "Keyboard shortcut hint shown in compare and drawer chat composers."
   },
   "chat:composer.stop": {
     "description": "Accessible label and tooltip for stopping an active streaming AI response."
@@ -106,9 +94,6 @@
   },
   "chat:staleRevision": {
     "description": "Badge for an assistant response generated from an older document revision."
-  },
-  "chat:suggestions.label": {
-    "description": "Heading above suggested document-chat questions"
   },
   "common:addMenu.close": {
     "description": "Accessible label for closing the library add menu"
@@ -307,18 +292,6 @@
   },
   "common:legacy.documentCopy.chatEmpty": {
     "description": "Empty AI chat list guidance in general document mode."
-  },
-  "common:legacy.documentCopy.compare-chat-input.general": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 선택한 문서들에 대해 비교 질문을 해보세요..."
-  },
-  "common:legacy.documentCopy.compare-chat-input.research": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 선택한 논문들에 대해 비교 질문을 해보세요..."
-  },
-  "common:legacy.documentCopy.compareHeading.general": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 문서 비교 채팅"
-  },
-  "common:legacy.documentCopy.compareHeading.research": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 논문 비교 채팅"
   },
   "common:legacy.documentCopy.compareLabel.general": {
     "description": "Mode-specific document terminology for shared application controls and messages: 문서 비교"
@@ -3926,153 +3899,6 @@
   "common:researchGraph.brief.title": {
     "description": "Heading for the Research Graph right panel when no node is selected."
   },
-  "common:researchGraph.chat.clearThread": {
-    "description": "Button to start a fresh AI Q&A thread for the current graph node"
-  },
-  "common:researchGraph.chat.clickNodeHint": {
-    "description": "Hint explaining that clicking any graph node updates AI Q&A references automatically"
-  },
-  "common:researchGraph.chat.contextSummary": {
-    "description": "Summary pill showing count of papers referenced by Research Graph AI Q&A"
-  },
-  "common:researchGraph.chat.contextSummarySingle": {
-    "description": "Summary pill when exactly one paper is referenced by Research Graph AI Q&A"
-  },
-  "common:researchGraph.chat.copied": {
-    "description": "Toast notification when an AI Q&A reply is copied"
-  },
-  "common:researchGraph.chat.copy": {
-    "description": "Copy button label beneath an AI assistant reply in Research Graph Q&A"
-  },
-  "common:researchGraph.chat.copyError": {
-    "description": "Toast notification when copying an AI Q&A reply fails"
-  },
-  "common:researchGraph.chat.dataCitations": {
-    "description": "Badge showing count of citation edges included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataConcepts": {
-    "description": "Badge showing count of extracted concepts included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataFigures": {
-    "description": "Badge showing count of cached figures/tables included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataHeading": {
-    "description": "Section heading for non-paper graph metadata badges included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataLinks": {
-    "description": "Badge showing count of user-created paper links included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataMemos": {
-    "description": "Badge showing count of user memos included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataTags": {
-    "description": "Badge showing count of research tags included in AI Q&A context"
-  },
-  "common:researchGraph.chat.emptyLeadGroup": {
-    "description": "Empty-state lead text when focusing a concept, tag, recommendation, or whole graph"
-  },
-  "common:researchGraph.chat.emptyLeadPaper": {
-    "description": "Empty-state lead text when focusing a paper with connected papers"
-  },
-  "common:researchGraph.chat.emptyLeadSingle": {
-    "description": "Empty-state lead text when focusing a standalone paper without connected papers"
-  },
-  "common:researchGraph.chat.errorPrefix": {
-    "description": "Prefix before error details when a Research Graph AI Q&A request fails"
-  },
-  "common:researchGraph.chat.excludePaperAria": {
-    "description": "Checkbox aria-label to include or exclude a related paper in AI Q&A context"
-  },
-  "common:researchGraph.chat.focusPaperBtn": {
-    "description": "Button tooltip to focus a referenced paper node on the Research Graph canvas"
-  },
-  "common:researchGraph.chat.hudBtn": {
-    "description": "Top-right canvas HUD pill button to open the Research Graph AI Q&A sidebar"
-  },
-  "common:researchGraph.chat.hudTooltip": {
-    "description": "Tooltip for the top-right Research Graph AI Q&A button"
-  },
-  "common:researchGraph.chat.noPapers": {
-    "description": "Empty-state message when the user has no research papers available for graph Q&A"
-  },
-  "common:researchGraph.chat.overviewTitle": {
-    "description": "Context title shown in Research Graph AI Q&A when no specific node is selected"
-  },
-  "common:researchGraph.chat.placeholderNode": {
-    "description": "Chat composer placeholder when a specific graph node is focused"
-  },
-  "common:researchGraph.chat.placeholderOverview": {
-    "description": "Chat composer placeholder when asking about the whole Research Graph"
-  },
-  "common:researchGraph.chat.primaryBadge": {
-    "description": "Badge identifying the primary focused paper in the referenced papers list"
-  },
-  "common:researchGraph.chat.relCitedBy": {
-    "description": "Relation badge for papers citing the focused paper"
-  },
-  "common:researchGraph.chat.relCites": {
-    "description": "Relation badge for papers cited by the focused paper"
-  },
-  "common:researchGraph.chat.relConceptPaper": {
-    "description": "Relation badge for papers connected to a focused concept node"
-  },
-  "common:researchGraph.chat.relHubPaper": {
-    "description": "Relation badge for top hub papers in whole-graph overview Q&A"
-  },
-  "common:researchGraph.chat.relRecSource": {
-    "description": "Relation badge for library papers backing a recommended ghost paper node"
-  },
-  "common:researchGraph.chat.relSharedConcept": {
-    "description": "Relation badge for papers sharing extracted concepts"
-  },
-  "common:researchGraph.chat.relSharedTag": {
-    "description": "Relation badge for papers sharing research tags"
-  },
-  "common:researchGraph.chat.relSharedTopic": {
-    "description": "Relation badge for papers sharing the same primary topic"
-  },
-  "common:researchGraph.chat.relSimilarConcept": {
-    "description": "Relation badge for papers connected via an AI-similar concept edge"
-  },
-  "common:researchGraph.chat.relTagPaper": {
-    "description": "Relation badge for papers connected to a focused tag node"
-  },
-  "common:researchGraph.chat.relUserLink": {
-    "description": "Relation badge prefix for user-created paper links in referenced sources"
-  },
-  "common:researchGraph.chat.shortcutHint": {
-    "description": "Keyboard shortcut hint in the Research Graph AI Q&A composer"
-  },
-  "common:researchGraph.chat.sourcesHeading": {
-    "description": "Section heading for the list of referenced papers in the AI Q&A context drawer"
-  },
-  "common:researchGraph.chat.starterConcept": {
-    "description": "Starter prompt chip comparing how a focused concept is used across connected papers"
-  },
-  "common:researchGraph.chat.starterNoteFigure": {
-    "description": "Starter prompt chip explaining a focused note or figure in graph context"
-  },
-  "common:researchGraph.chat.starterOverviewFlow": {
-    "description": "Starter prompt chip summarizing research threads across the whole graph"
-  },
-  "common:researchGraph.chat.starterOverviewOrder": {
-    "description": "Starter prompt chip asking for a recommended reading order across the graph"
-  },
-  "common:researchGraph.chat.starterPaperCompare": {
-    "description": "Starter prompt chip comparing a focused paper with its connected papers"
-  },
-  "common:researchGraph.chat.starterPaperPrereq": {
-    "description": "Starter prompt chip asking about prerequisite concepts from cited papers"
-  },
-  "common:researchGraph.chat.starterPaperSolo": {
-    "description": "Starter prompt chip summarizing a paper when no related papers are connected"
-  },
-  "common:researchGraph.chat.starterPaperSynthesis": {
-    "description": "Starter prompt chip synthesizing a paper's contributions with concepts and notes"
-  },
-  "common:researchGraph.chat.stopped": {
-    "description": "Toast notification when streaming AI Q&A generation is stopped by the user"
-  },
   "common:researchGraph.citationRel.background": {
     "description": "Label for neutral background citations"
   },
@@ -4280,17 +4106,11 @@
   "common:researchGraph.heatmap.sortMethod": {
     "description": "Concept Heatmap sort option grouping papers by primary methodology and ordering method concepts first."
   },
-  "common:researchGraph.inspector.chatTab": {
-    "description": "Tab button for asking AI questions in the Research Graph right sidebar"
-  },
   "common:researchGraph.inspector.close": {
     "description": "Close button aria-label on slide-over inspector"
   },
   "common:researchGraph.inspector.collapse": {
     "description": "Tooltip and accessible label to collapse the Research Graph right inspector panel."
-  },
-  "common:researchGraph.inspector.detailsTab": {
-    "description": "Tab button for viewing node/graph details in the Research Graph right sidebar"
   },
   "common:researchGraph.inspector.expand": {
     "description": "Tooltip and accessible label to expand the collapsed Research Graph inspector panel."
@@ -5876,80 +5696,8 @@
   "onboarding:working": {
     "description": "First-run translation setup. Checking…"
   },
-  "paper2code:chat.clearCancelAction": {
-    "description": "Cancel button label in the confirmation dialog before clearing Paper2Code chat history."
-  },
-  "paper2code:chat.clearConfirmAction": {
-    "description": "Confirm button label in the confirmation dialog before clearing Paper2Code chat history."
-  },
-  "paper2code:chat.clearConfirmMessage": {
-    "description": "Confirmation message shown before permanently deleting a document's Paper2Code chat history."
-  },
-  "paper2code:chat.clearConfirmTitle": {
-    "description": "Title of the confirmation dialog before clearing Paper2Code chat history."
-  },
-  "paper2code:chat.clearFailed": {
-    "description": "Error toast shown when clearing Paper2Code chat history fails."
-  },
-  "paper2code:chat.clearHistory": {
-    "description": "Tooltip and accessible label for the button that clears Paper2Code chat history."
-  },
-  "paper2code:chat.cleared": {
-    "description": "Success toast shown after clearing Paper2Code chat history."
-  },
-  "paper2code:chat.copied": {
-    "description": "Success toast shown when a Paper2Code chat message is copied to the clipboard."
-  },
-  "paper2code:chat.copy": {
-    "description": "Action button label on a Paper2Code chat message to copy its text."
-  },
-  "paper2code:chat.copyFailed": {
-    "description": "Error toast shown when copying a Paper2Code chat message fails."
-  },
-  "paper2code:chat.historyLoadFailed": {
-    "description": "Error toast shown when loading Paper2Code chat history fails."
-  },
-  "paper2code:chat.panelAria": {
-    "description": "Accessible landmark label for the Paper2Code AI assistant sidebar."
-  },
-  "paper2code:chat.placeholder": {
-    "description": "Input placeholder inside the Paper2Code AI assistant composer."
-  },
-  "paper2code:chat.scopeConcept": {
-    "description": "Active-context strip text showing the selected Paper2Code concept title."
-  },
-  "paper2code:chat.scopeDefault": {
-    "description": "Fallback active-context strip text when a paper is loaded without a specific concept title."
-  },
-  "paper2code:chat.scopeFullExample": {
-    "description": "Active-context strip text when the user is viewing the full runnable example."
-  },
-  "paper2code:chat.scopeNoDoc": {
-    "description": "Active-context strip text shown before a paper is selected in Paper2Code."
-  },
-  "paper2code:chat.starterEdits": {
-    "description": "Starter prompt chip asking AI to review the user's edited code against the paper."
-  },
-  "paper2code:chat.starterLead": {
-    "description": "Empty-state lead copy explaining dual grounding on the paper and live code."
-  },
   "paper2code:chat.starterVariables": {
     "description": "Starter prompt chip asking how code variables map to equations in the paper."
-  },
-  "paper2code:chat.starterVerification": {
-    "description": "Starter prompt chip asking what the verification discrepancies or notes mean."
-  },
-  "paper2code:chat.stopped": {
-    "description": "Toast shown when the user stops an active Paper2Code AI chat stream."
-  },
-  "paper2code:chat.streamError": {
-    "description": "Fallback error message shown when streaming a Paper2Code AI chat response fails."
-  },
-  "paper2code:chat.thinking": {
-    "description": "Inline status label shown while Paper2Code AI is analyzing code and paper context."
-  },
-  "paper2code:chat.title": {
-    "description": "Header title of the Paper2Code AI assistant pane."
   },
   "paper2code:center.addCommentBtn": {
     "description": "Editor toolbar button opening the inline line-comment composer."
@@ -6367,12 +6115,6 @@
   },
   "paper2code:topbar.sourceGithub": {
     "description": "Source badge text indicating concepts were extracted from an official GitHub repository."
-  },
-  "paper2code:topbar.toggleAssistant": {
-    "description": "Topbar toggle button label for the Paper2Code AI Assistant pane."
-  },
-  "paper2code:topbar.toggleAssistantTitle": {
-    "description": "Tooltip for toggling visibility of the Paper2Code AI Assistant pane."
   },
   "paper2code:topbar.toggleNav": {
     "description": "Tooltip and accessible label for collapsing or expanding the left concept navigator pane."
@@ -10221,18 +9963,6 @@
   "common:researchGraph.edge.verifiedBadge": {
     "description": "Badge shown on LLM-verified domain or methodology paper edges."
   },
-  "common:researchGraph.chat.relBibCoupling": {
-    "description": "Short relation badge for bibliographic coupling in Research Graph AI Q&A context."
-  },
-  "common:researchGraph.chat.relBothAxes": {
-    "description": "Short relation badge for papers matching both domain and methodology in Research Graph AI Q&A."
-  },
-  "common:researchGraph.chat.relSameDomain": {
-    "description": "Short relation badge for same-domain papers in Research Graph AI Q&A."
-  },
-  "common:researchGraph.chat.relSameMethod": {
-    "description": "Short relation badge for same-methodology papers in Research Graph AI Q&A."
-  },
   "whiteboard:autoBuild.axisAll": {
     "description": "Axis filter pill label showing all related papers in Whiteboard seed-paper discovery."
   },
@@ -10421,5 +10151,62 @@
   },
   "chat:panel.askSelection": {
     "description": "Floating button shown over text selected inside an AI answer; quotes the selection into the next question."
+  },
+  "chat:panel.readonly": {
+    "description": "Notice above the AI panel composer when the shown conversation is read-only because one of its papers was deleted."
+  },
+  "chat:panel.targets.graph": {
+    "description": "AI panel header and conversation-list label for a conversation about the Research Graph when no more specific name is known."
+  },
+  "chat:panel.targets.whiteboard": {
+    "description": "AI panel header and conversation-list label for a conversation about a whiteboard when no more specific name is known."
+  },
+  "chat:panel.targets.compare": {
+    "description": "AI panel header and conversation-list label for a conversation about a paper comparison when no more specific name is known."
+  },
+  "chat:panel.targets.paper2code": {
+    "description": "AI panel header and conversation-list label for a conversation about Paper2Code when no more specific name is known."
+  },
+  "chat:graph.scopeNode": {
+    "description": "AI panel context chip on the Research Graph page: the selected node label and how many of its papers go with the question."
+  },
+  "chat:graph.scopeOverview": {
+    "description": "AI panel context chip on the Research Graph page when no node is selected; the question is about the whole graph."
+  },
+  "chat:graph.starterNode": {
+    "description": "Starter question offered in an empty AI panel conversation on the Research Graph page with a node selected."
+  },
+  "chat:graph.starterOverview": {
+    "description": "Starter question offered in an empty AI panel conversation on the Research Graph page with no node selected."
+  },
+  "chat:whiteboard.scopeSelection": {
+    "description": "AI panel context chip on the Whiteboard page when items are selected; the count is how many selected items go with the question."
+  },
+  "chat:whiteboard.scopeVisible": {
+    "description": "AI panel context chip on the Whiteboard page with nothing selected; the question carries the items visible on screen."
+  },
+  "chat:whiteboard.scopeBoard": {
+    "description": "AI panel context chip for a whiteboard when the whole board goes with the question."
+  },
+  "chat:compare.deletedPaper": {
+    "description": "Stands in for the title of a deleted paper in the AI panel header of a paper-comparison conversation."
+  },
+  "chat:chats.filter.all": {
+    "description": "Filter chip on the AI Chats page that shows every kind of conversation."
+  },
+  "chat:chats.filter.document": {
+    "description": "Filter chip on the AI Chats page that shows conversations about a single paper or document."
+  },
+  "chat:chats.filter.compare": {
+    "description": "Filter chip on the AI Chats page that shows paper-comparison conversations."
+  },
+  "chat:chats.filter.graph": {
+    "description": "Filter chip on the AI Chats page that shows Research Graph conversations."
+  },
+  "chat:chats.filter.whiteboard": {
+    "description": "Filter chip on the AI Chats page that shows whiteboard conversations."
+  },
+  "chat:chats.filter.paper2code": {
+    "description": "Filter chip on the AI Chats page that shows Paper2Code conversations."
   }
 }

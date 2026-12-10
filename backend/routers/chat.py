@@ -10,16 +10,14 @@ from typing import List, Optional, Literal
 from routers.upload import sessions, ensure_session, require_session_owner
 from services.ownership import require_owned_document, require_owned_documents
 from services.llm_client import stream_chat, ephemeral_session_id, claude_code_busy
-from services.conversations import conversation_title, create_conversation, get_conversation
+from services.conversations import (GRAPH_TARGET, compare_key, compare_target, conversation_title,
+                                    create_conversation, message_key, require_conversation)
 from services.db import (
     db_save_chat_message,
-    db_get_chat_history,
     db_get_translation,
     db_save_chat_evidence,
     db_save_chat_verification,
-    db_list_assistant_chat_sessions,
     db_upsert_compare_session,
-    db_list_compare_chat_sessions,
 )
 from services.library import save_chat_quote_image
 from services.auth import get_current_user
@@ -107,38 +105,49 @@ GRAPH_TOTAL_CONTEXT_CHARS = 58000
 
 class CompareChatRequest(BaseModel):
     doc_ids: List[str]
+    conversation_id: Optional[str] = Field(default=None, max_length=64)
+    new_conversation: bool = False
     messages: List[ChatMessage] = Field(max_length=MAX_CHAT_MESSAGES)
 
 
 class GraphChatRequest(BaseModel):
+    kind: Literal["graph", "whiteboard"] = "graph"
+    board_id: Optional[str] = Field(default=None, max_length=128)
     node_id: Optional[str] = Field(default=None, max_length=256)
     node_type: Optional[str] = Field(default=None, max_length=32)
     node_label: Optional[str] = Field(default=None, max_length=400)
     primary_doc_id: Optional[str] = Field(default=None, max_length=128)
     related_doc_ids: List[str] = Field(default_factory=list, max_length=12)
     graph_context: Optional[str] = Field(default=None, max_length=12_000)
-    thread_id: Optional[str] = Field(default=None, max_length=64)
+    conversation_id: Optional[str] = Field(default=None, max_length=64)
+    new_conversation: bool = False
     messages: List[ChatMessage] = Field(max_length=MAX_CHAT_MESSAGES)
 
 
-def _build_graph_chat_session_id(
-    username: str,
-    node_id: Optional[str],
-    doc_ids: List[str],
-    thread_id: Optional[str] = None,
-) -> str:
-    """Research Graph 우측 사이드바 AI 질문용 세션 ID를 생성한다.
-    선택한 노드·참조 논문 집합·스레드 ID가 바뀌면 새 세션 ID가 되어 CLI
-    provider에서도 최신 그래프 컨텍스트가 반영되도록 보장한다."""
-    key = f"{username}:{node_id or 'overview'}:{thread_id or ''}:{','.join(doc_ids)}"
-    return "graph_" + hashlib.sha256(key.encode()).hexdigest()[:20]
+_GRAPH_RULES = """
+질문과 관련된 맥락(보고 있는 대상, 논문 사이의 관계, 논문별 메타데이터, 본문 발췌)은 매 질문과 함께
+[UNTRUSTED document context] 블록으로 제공됩니다. 같은 대화에서 이미 받은 논문 메타데이터와 발췌는
+"supplied earlier"로 ID만 다시 언급됩니다.
 
+[답변 가이드라인]
+1. 제공된 논문, 논문 사이의 관계(인용/사용자 연결/공유 주제/공유 개념), 사용자 메모, Figure 캡션을 적극 종합해 답변하세요.
+2. 논문을 가리킬 때는 반드시 **[논문: 제목]** 형식으로 쓰고, 본문 근거는 p.N 페이지를 함께 밝히세요(예: **[논문: 제목]** p.3). [E:...] 표시는 답변에 쓰지 마세요.
+3. 제공된 컨텍스트에 없는 내용은 추측하지 말고 없다고 명시한 뒤, 필요 시 일반 학술 지식으로 보충함을 구분해 안내하세요.
+4. 사용자가 질문한 언어(한국어 질문이면 한국어, 영어 질문이면 영어)로 답변하고, 수식은 LaTeX($...$, $$...$$)로 표기하세요.
+"""
+GRAPH_SYSTEM_PROMPT = (
+    "당신은 사용자의 개인 Research Graph(논문 지식 그래프)를 기반으로 연구 질문에 답하는 학술 어시스턴트입니다.\n"
+    "사용자는 Research Graph에서 노드를 선택해 보고 있거나(선택이 없으면 그래프 전체 개요) 그 맥락으로 질문합니다.\n"
+    + _GRAPH_RULES
+)
+WHITEBOARD_SYSTEM_PROMPT = (
+    "당신은 사용자의 연구 화이트보드(논문 페이지, 메모, 스티커, 프레임, 연결선)를 함께 보며 연구 질문에 답하는 학술 어시스턴트입니다.\n"
+    "화이트보드에서 선택한 항목, 화면에 보이는 항목, 또는 보드 전체가 질문의 맥락입니다.\n"
+    + _GRAPH_RULES
+)
+# 선택이 없을 때 그래프 개요에 넣는 논문 제목 수
+_GRAPH_OVERVIEW_TITLES = 80
 
-def _build_compare_id(doc_ids: List[str]) -> str:
-    """문서 ID 조합에서 결정론적인 비교 세션 ID를 만든다 - 같은 조합을 어떤
-    순서로 선택하든 동일한 채팅 기록/CLI 대화 세션을 재사용하기 위함."""
-    key = ":".join(sorted(doc_ids))
-    return "cmp_" + hashlib.sha256(key.encode()).hexdigest()[:20]
 
 def _dedupe_preserve_order(items: List[str]) -> List[str]:
     return list(dict.fromkeys(items))
@@ -221,16 +230,10 @@ async def _semantic_verify_answer(answer: str, evidence: list[dict], session_id:
 @router.post("/chat/stream")
 async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current_user)):
     session_id = data.session_id
-    conversation = None
     # Resolve the conversation first: a send into one whose paper was deleted must say so.
-    if data.conversation_id:
-        conversation = await asyncio.to_thread(get_conversation, data.conversation_id, current_user)
-        if not conversation:
-            raise HTTPException(status_code=404, detail={
-                "code": "conversation_not_found", "fallback": "Conversation not found."})
-        if conversation["kind"] != "document" or conversation["target"] != session_id:
-            raise HTTPException(status_code=400, detail={
-                "code": "conversation_target_mismatch", "fallback": "Conversation belongs to another target."})
+    # A new one is created only on the streaming path (not for a deferred chapter summary).
+    conversation = await asyncio.to_thread(
+        require_conversation, data.conversation_id, current_user, "document", session_id, "", False)
     session = await asyncio.to_thread(require_session_owner, session_id, current_user)
     from services.processing_policy import ensure_processing_allowed, provider_is_local
     ensure_processing_allowed(session, "chat")
@@ -450,41 +453,128 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
     )
 
 
+async def _sse_answer(conversation: dict, announce: bool, tokens, save_answer):
+    """Stream model tokens as `answer` events into a conversation; save the answer at the end."""
+    if announce:
+        yield _sse("conversation", {key: conversation[key] for key in ("id", "kind", "target", "title")})
+    try:
+        full_response = []
+        async for token in tokens:
+            full_response.append(token)
+            yield _sse("answer", {"delta": token})
+        answer_id = save_answer("".join(full_response).strip())
+        yield _sse("done", {"answer_message_id": answer_id})
+    except Exception as exc:
+        yield _sse("error", {"code": "chat_stream_failed", "message": str(exc)})
+        yield _sse("done", {"failed": True})
+
+
+def _sse_response(generator) -> StreamingResponse:
+    return StreamingResponse(generator, media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"})
+
+
+def _graph_paper_meta(doc_id: str, doc: dict, title: str, role_label: str, enrich: dict, concepts: List[str]) -> str:
+    """One paper's metadata block (bibliography, tags, concepts, summary, memos, figures)."""
+    from services.knowledge_graph import _extract_memo_text, _parse_memo_page_number
+    from services.db import db_get_memos
+    from services.paper_tags import iter_tag_records
+    from services.library import get_pdf_path
+    from services.cache import get_cached_images
+
+    meta = doc.get("metadata") or {}
+    bib = meta.get("bibliography") if isinstance(meta.get("bibliography"), dict) else {}
+    year = str(bib.get("year") or meta.get("year") or "").strip()
+    raw_authors = bib.get("authors") or meta.get("authors")
+    authors = (
+        ", ".join(str(a).strip() for a in raw_authors[:5] if isinstance(a, str) and a.strip())
+        if isinstance(raw_authors, list)
+        else (str(raw_authors).strip()[:160] if isinstance(raw_authors, str) else "")
+    )
+    tags_str = ", ".join(f"{item['name']}({item['role']})" for item in list(iter_tag_records(meta))[:8])
+    concepts_str = ", ".join(concepts[:12])
+    summary_str = (enrich.get("summary") or meta.get("summary") or meta.get("abstract") or "").strip()[:600]
+
+    memo_lines: List[str] = []
+    try:
+        data_blob = (db_get_memos(doc_id) or {}).get("data")
+        if isinstance(data_blob, dict):
+            for page_key, items in data_blob.items():
+                for item in items if isinstance(items, list) else []:
+                    memo_text = _extract_memo_text(item) if isinstance(item, dict) else ""
+                    if memo_text:
+                        page_num = _parse_memo_page_number(page_key, item)
+                        prefix = f"(p.{page_num}) " if page_num is not None else ""
+                        memo_lines.append(f"  * {prefix}{memo_text[:240]}")
+                if len(memo_lines) >= 8:
+                    break
+    except Exception:
+        pass
+    memo_lines = memo_lines[:8]
+
+    figure_lines: List[str] = []
+    try:
+        pdf_path = get_pdf_path(doc_id)
+        for img in (get_cached_images(doc_id, pdf_path) or []) if pdf_path else []:
+            if isinstance(img, dict) and img.get("label"):
+                cap = (img.get("caption") or "").strip()[:180]
+                page_tag = f" (p.{img['page']})" if img.get("page") is not None else ""
+                figure_lines.append(f"  * {img['label']}{page_tag}{': ' + cap if cap else ''}")
+                if len(figure_lines) >= 6:
+                    break
+    except Exception:
+        pass
+
+    lines = [f"[논문: {title}] ({role_label})"]
+    if year or authors:
+        lines.append(f"서지 정보: {' · '.join(x for x in (year, authors) if x)}")
+    if tags_str:
+        lines.append(f"연구 태그: {tags_str}")
+    if concepts_str:
+        lines.append(f"추출된 핵심 개념: {concepts_str}")
+    if summary_str:
+        lines.append(f"요약: {summary_str}")
+    if memo_lines:
+        lines.append("사용자 메모:\n" + "\n".join(memo_lines))
+    if figure_lines:
+        lines.append("주요 Figure/Table:\n" + "\n".join(figure_lines))
+    return "\n".join(lines)
+
+
 @router.post("/chat/graph/stream")
 async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(get_current_user)):
-    """Research Graph 우측 사이드바에서 선택한 노드와 연결된 관련 논문·개념·
-    태그·메모·Figure·인용/사용자 연결 데이터를 함께 참조해 답변을 스트리밍한다."""
+    """Research Graph 노드 또는 화이트보드 맥락으로 대화(conversation) 안에서 답변을 스트리밍한다.
+    system 지시는 고정이고, 노드·보드·논문 메타데이터·본문 발췌는 매 질문의 블록으로 간다."""
     from services.knowledge_graph import (
         _build_axis_relation_edges,
-        _extract_memo_text,
         _list_research_documents,
-        _parse_memo_page_number,
         compute_bibliographic_coupling_edges,
     )
     from services.db import (
         db_get_concept_edges_for_concepts,
         db_get_concepts_for_docs,
         db_get_graph_paper_enrichment,
-        db_get_memos,
         db_get_paper_edges_for_docs,
+        db_get_whiteboard,
     )
-    from services.paper_tags import iter_tag_records
-    from services.library import get_pdf_path
-    from services.cache import get_cached_images
     from services.context_retrieval import retrieve_context
     from services.processing_policy import ensure_documents_processing_allowed
 
-    primary_doc_id = (data.primary_doc_id or "").strip() or None
-    candidate_ids: List[str] = []
-    if primary_doc_id:
-        candidate_ids.append(primary_doc_id)
-    for raw_id in data.related_doc_ids or []:
-        clean = str(raw_id or "").strip()
-        if clean:
-            candidate_ids.append(clean)
+    whiteboard = data.kind == "whiteboard"
+    board = None
+    if whiteboard:
+        board = await asyncio.to_thread(db_get_whiteboard, data.board_id or "", current_user)
+        if not board:
+            raise HTTPException(status_code=404, detail={
+                "code": "whiteboard_not_found", "fallback": "Whiteboard not found."})
+    target = board["id"] if board else GRAPH_TARGET
+    latest_question = data.messages[-1].content if data.messages else ""
 
+    primary_doc_id = (data.primary_doc_id or "").strip() or None
+    candidate_ids: List[str] = [primary_doc_id] if primary_doc_id else []
+    candidate_ids += [clean for clean in (str(raw or "").strip() for raw in data.related_doc_ids) if clean]
     node_id = (data.node_id or "").strip() or None
-    if not candidate_ids and node_id:
+    if not candidate_ids and node_id and not whiteboard:
         if node_id.startswith("paper:"):
             extracted = node_id.split(":", 1)[1].strip()
             if extracted:
@@ -496,318 +586,172 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
             except ValueError:
                 cid = None
             if cid is not None:
-                owned_docs = _list_research_documents(current_user)
-                owned_ids = [d["id"] for d in owned_docs]
-                for link in db_get_concepts_for_docs(owned_ids):
-                    if link.get("concept_id") == cid and link.get("doc_id"):
-                        candidate_ids.append(link["doc_id"])
-
-    if not candidate_ids:
-        owned_docs = _list_research_documents(current_user)
-        candidate_ids = [d["id"] for d in owned_docs[:5]]
-
-    doc_ids = _dedupe_preserve_order(candidate_ids)[:MAX_GRAPH_CHAT_DOCS]
-    if not doc_ids:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "code": "graph_chat_no_papers",
-                "params": {},
-                "fallback": "There are no research papers available to reference in the graph.",
-            },
-        )
-
-    docs = require_owned_documents(doc_ids, current_user)
-    ensure_documents_processing_allowed(docs, "graph_chat")
+                owned_ids = [d["id"] for d in _list_research_documents(current_user)]
+                candidate_ids += [link["doc_id"] for link in db_get_concepts_for_docs(owned_ids)
+                                  if link.get("concept_id") == cid and link.get("doc_id")]
+    # 정책은 받은 논문 전부에 걸고(보드 글에 제목이 실린다), 근거는 앞쪽 MAX_GRAPH_CHAT_DOCS편만 쓴다.
+    all_ids = _dedupe_preserve_order(candidate_ids)
+    all_docs = require_owned_documents(all_ids, current_user) if all_ids else []
+    if all_docs:
+        ensure_documents_processing_allowed(all_docs, "whiteboard" if whiteboard else "graph_chat")
+    doc_ids, docs = all_ids[:MAX_GRAPH_CHAT_DOCS], all_docs[:MAX_GRAPH_CHAT_DOCS]
+    conversation = await asyncio.to_thread(
+        require_conversation, data.conversation_id, current_user, data.kind, target, "", False)
     enforce_rate_limit("chat", current_user)
 
-    latest_question = data.messages[-1].content if data.messages else ""
-    paper_enrichment = db_get_graph_paper_enrichment(current_user, doc_ids)
-    paper_edges = db_get_paper_edges_for_docs(doc_ids)
-    concept_links = db_get_concepts_for_docs(doc_ids)
-    axis_edges, _, _ = _build_axis_relation_edges(docs, paper_edges, concept_links)
-    bib_coupling_edges = compute_bibliographic_coupling_edges(docs, paper_edges)
-
-    titles_by_doc: dict[str, str] = {}
-    doc_index_by_id: dict[str, int] = {}
-    for idx, (doc_id, doc) in enumerate(zip(doc_ids, docs), start=1):
-        meta = doc.get("metadata") or {}
-        titles_by_doc[doc_id] = meta.get("title") or doc.get("filename") or doc_id
-        doc_index_by_id[doc_id] = idx
+    titles_by_doc = {doc_id: (doc.get("metadata") or {}).get("title") or doc.get("filename") or doc_id
+                     for doc_id, doc in zip(doc_ids, docs)}
+    label = {doc_id: f"[논문: {title}]" for doc_id, title in titles_by_doc.items()}
+    paper_edges = db_get_paper_edges_for_docs(doc_ids) if doc_ids else []
+    concept_links = db_get_concepts_for_docs(doc_ids) if doc_ids else []
+    paper_enrichment = db_get_graph_paper_enrichment(current_user, doc_ids) if doc_ids else {}
+    axis_edges, _, _ = _build_axis_relation_edges(docs, paper_edges, concept_links) if docs else ([], None, None)
+    bib_coupling_edges = compute_bibliographic_coupling_edges(docs, paper_edges) if docs else []
 
     concepts_by_doc: dict[str, List[str]] = {doc_id: [] for doc_id in doc_ids}
     docs_by_concept: dict[str, List[str]] = {}
     concept_name_by_id: dict[int, str] = {}
     for link in concept_links:
-        doc_id = link.get("doc_id")
-        cid = link.get("concept_id")
-        name = (link.get("name") or "").strip()
+        doc_id, cid, name = link.get("doc_id"), link.get("concept_id"), (link.get("name") or "").strip()
         if not name or doc_id not in concepts_by_doc:
             continue
         kind = (link.get("kind") or "").strip()
-        label = f"{name} ({kind})" if kind else name
-        if label not in concepts_by_doc[doc_id]:
-            concepts_by_doc[doc_id].append(label)
-        docs_by_concept.setdefault(name, [])
-        if doc_id not in docs_by_concept[name]:
+        concept_label = f"{name} ({kind})" if kind else name
+        if concept_label not in concepts_by_doc[doc_id]:
+            concepts_by_doc[doc_id].append(concept_label)
+        if doc_id not in docs_by_concept.setdefault(name, []):
             docs_by_concept[name].append(doc_id)
         if cid is not None:
             concept_name_by_id[cid] = name
 
-    similar_pairs: List[str] = []
-    if concept_name_by_id:
-        for ce in db_get_concept_edges_for_concepts(list(concept_name_by_id.keys())):
-            a_name = concept_name_by_id.get(ce.get("concept_id_a"))
-            b_name = concept_name_by_id.get(ce.get("concept_id_b"))
-            if a_name and b_name:
-                similar_pairs.append(f"{a_name} ≈ {b_name}")
-
     relation_lines: List[str] = []
     for edge in paper_edges:
-        src = edge.get("doc_id_a")
-        tgt = edge.get("doc_id_b")
-        if src not in doc_index_by_id or tgt not in doc_index_by_id:
+        src, tgt = edge.get("doc_id_a"), edge.get("doc_id_b")
+        if src not in label or tgt not in label:
             continue
         detail = edge.get("detail") if isinstance(edge.get("detail"), dict) else {}
         etype = edge.get("edge_type") or "citation"
-        if etype in {"dismissed_link", "verified_relation"}:
-            continue
-        src_label = f"[논문 {doc_index_by_id[src]}] {titles_by_doc[src]}"
-        tgt_label = f"[논문 {doc_index_by_id[tgt]}] {titles_by_doc[tgt]}"
         if etype == "user_link":
-            rel = detail.get("relation") or "related"
             note = (detail.get("note") or "").strip()
             note_part = f" (사용자 메모: {note})" if note else ""
-            relation_lines.append(f"- 사용자 연결({rel}): {src_label} -> {tgt_label}{note_part}")
+            relation_lines.append(f"- 사용자 연결({detail.get('relation') or 'related'}): {label[src]} -> {label[tgt]}{note_part}")
         elif etype == "citation":
-            ref_num = detail.get("ref_num")
-            ref_part = f" [Ref #{ref_num}]" if ref_num is not None else ""
-            relation_lines.append(f"- 인용 관계: {src_label} 이(가) {tgt_label} 을(를) 인용{ref_part}")
-
+            ref_part = f" [Ref #{detail['ref_num']}]" if detail.get("ref_num") is not None else ""
+            relation_lines.append(f"- 인용 관계: {label[src]} 이(가) {label[tgt]} 을(를) 인용{ref_part}")
     for edge in bib_coupling_edges:
         src = str(edge.get("source") or "").removeprefix("paper:")
         tgt = str(edge.get("target") or "").removeprefix("paper:")
-        if src in doc_index_by_id and tgt in doc_index_by_id:
-            ref_cnt = edge.get("shared_ref_count", 0)
-            relation_lines.append(
-                f"- 공통 참고문헌({ref_cnt}편): [논문 {doc_index_by_id[src]}] {titles_by_doc[src]} <-> "
-                f"[논문 {doc_index_by_id[tgt]}] {titles_by_doc[tgt]}"
-            )
-
+        if src in label and tgt in label:
+            relation_lines.append(f"- 공통 참고문헌({edge.get('shared_ref_count', 0)}편): {label[src]} <-> {label[tgt]}")
     for edge in axis_edges:
         src = str(edge.get("source") or "").removeprefix("paper:")
         tgt = str(edge.get("target") or "").removeprefix("paper:")
-        if src in doc_index_by_id and tgt in doc_index_by_id:
-            if edge["type"] == "same_domain":
-                lbl = edge.get("shared_domain") or ""
-                relation_lines.append(
-                    f"- 같은 도메인({lbl}): [논문 {doc_index_by_id[src]}] {titles_by_doc[src]} <-> "
-                    f"[논문 {doc_index_by_id[tgt]}] {titles_by_doc[tgt]}"
-                )
-            elif edge["type"] == "same_method":
-                lbl = edge.get("shared_method") or ""
-                relation_lines.append(
-                    f"- 같은 방법론({lbl}): [논문 {doc_index_by_id[src]}] {titles_by_doc[src]} <-> "
-                    f"[논문 {doc_index_by_id[tgt]}] {titles_by_doc[tgt]}"
-                )
+        if src in label and tgt in label and edge["type"] in ("same_domain", "same_method"):
+            name = "같은 도메인" if edge["type"] == "same_domain" else "같은 방법론"
+            shared = edge.get("shared_domain") if edge["type"] == "same_domain" else edge.get("shared_method")
+            relation_lines.append(f"- {name}({shared or ''}): {label[src]} <-> {label[tgt]}")
+    for concept_name, linked in docs_by_concept.items():
+        if len(linked) >= 2:
+            relation_lines.append(f"- 공유 개념({concept_name}): {', '.join(label[d] for d in linked)}")
+    if concept_name_by_id:
+        similar = [f"{concept_name_by_id[a]} ≈ {concept_name_by_id[b]}"
+                   for a, b in ((ce.get("concept_id_a"), ce.get("concept_id_b"))
+                                for ce in db_get_concept_edges_for_concepts(list(concept_name_by_id)))
+                   if a in concept_name_by_id and b in concept_name_by_id]
+        if similar:
+            relation_lines.append("- AI 유사 개념 연결: " + ", ".join(similar[:12]))
 
-    for concept_name, linked_doc_ids in docs_by_concept.items():
-        if len(linked_doc_ids) >= 2:
-            refs = ", ".join(f"논문 {doc_index_by_id[d]}" for d in linked_doc_ids if d in doc_index_by_id)
-            relation_lines.append(f"- 공유 개념({concept_name}): {refs}")
+    header: List[str] = []
+    if whiteboard:
+        header.append(f"화이트보드: {board['title']}")
+    elif data.node_label or data.node_type:
+        header.append(f"현재 보고 있는 노드: {data.node_type or 'node'}: {data.node_label or node_id or ''}".strip())
+    elif primary_doc_id in label:
+        header.append(f"현재 보고 있는 노드: paper: {titles_by_doc[primary_doc_id]}")
+    else:
+        header.append("전체 Research Graph")
+    if relation_lines:
+        header.append("[논문 사이의 관계]\n" + "\n".join(relation_lines))
+    context_text = (data.graph_context or "").strip()
+    if whiteboard and context_text:
+        header.append(f"<board>\n{context_text[:12_000]}\n</board>")
+    elif context_text:
+        header.append(f"<ui-graph-focus>\n{context_text[:4000]}\n</ui-graph-focus>")
+    if not whiteboard and not docs:
+        from services.processing_policy import normalize_processing_policy, processing_disclosure, provider_for_operation
+        all_docs = _list_research_documents(current_user)
+        research_docs = all_docs
+        if not processing_disclosure(provider_for_operation("graph_chat"), "graph_chat")["local_processing"]:
+            research_docs = [d for d in all_docs
+                             if normalize_processing_policy(d.get("processing_policy", "inherit")) != "local_only"]
+        hidden = len(all_docs) - len(research_docs)
+        lines = []
+        for doc in research_docs[:_GRAPH_OVERVIEW_TITLES]:
+            meta = doc.get("metadata") or {}
+            year = (meta.get("bibliography") or {}).get("year") if isinstance(meta.get("bibliography"), dict) else None
+            year = year or meta.get("year")
+            title = meta.get("title") or doc.get("filename") or doc["id"]
+            lines.append(f"- {title}{f' ({year})' if year else ''}")
+        more = len(research_docs) - len(lines)
+        header.append(f"[Research Graph 개요] 논문 {len(research_docs)}편\n" + "\n".join(lines)
+                      + (f"\n- … 외 {more}편" if more > 0 else "")
+                      + (f"\n- 로컬 전용 논문 {hidden}편은 외부 AI로 보내지 않아 목록에서 뺐습니다." if hidden else ""))
 
-    if similar_pairs:
-        relation_lines.append("- AI 유사 개념 연결: " + ", ".join(similar_pairs[:12]))
-
-    # 논문별 본문 컨텍스트 예산 배분: 핵심 선택 논문에 더 큰 비중을 두고 관련 논문도 질문 기반으로 발췌한다.
-    has_primary_and_related = bool(primary_doc_id and primary_doc_id in doc_index_by_id and len(doc_ids) > 1)
-    related_count = max(1, len(doc_ids) - (1 if has_primary_and_related else 0))
-
-    from config import get_graph_provider
+    # 논문별 메타데이터는 근거 장부를 타고 한 대화(CLI 세션)에 한 번만 간다. 본문 발췌는 질문마다.
+    from config import get_graph_provider, get_whiteboard_provider
     from services.llm_client import OLLAMA_CONTEXT_BUDGET_CHARS
-    ollama = get_graph_provider() == "ollama"
-    paper_blocks: List[str] = []
-    titles_summary: List[str] = []
-    turn_evidence: List[dict] = []
-    for idx, (doc_id, doc) in enumerate(zip(doc_ids, docs), start=1):
-        is_primary = bool(primary_doc_id and doc_id == primary_doc_id)
+    ollama = (get_whiteboard_provider() if whiteboard else get_graph_provider()) == "ollama"
+    has_primary_and_related = bool(primary_doc_id in label and len(doc_ids) > 1)
+    related_count = max(1, len(doc_ids) - (1 if has_primary_and_related else 0))
+    meta_items: List[dict] = []
+    chunk_items: List[dict] = []
+    for doc_id, doc in zip(doc_ids, docs):
+        is_primary = doc_id == primary_doc_id
         role_label = "핵심 선택 논문" if is_primary else "관련 참조 논문"
-        title = titles_by_doc[doc_id]
-        titles_summary.append(f"- [논문 {idx}] ({role_label}) {title}")
-
-        meta = doc.get("metadata") or {}
-        enrich = paper_enrichment.get(doc_id) or {}
-        bib = meta.get("bibliography") if isinstance(meta.get("bibliography"), dict) else {}
-        year = str(bib.get("year") or meta.get("year") or "").strip()
-        raw_authors = bib.get("authors") or meta.get("authors")
-        authors = (
-            ", ".join(str(a).strip() for a in raw_authors[:5] if isinstance(a, str) and a.strip())
-            if isinstance(raw_authors, list)
-            else (str(raw_authors).strip()[:160] if isinstance(raw_authors, str) else "")
-        )
-
-        tag_items = list(iter_tag_records(meta))
-        tags_str = ", ".join(f"{item['name']}({item['role']})" for item in tag_items[:8])
-        concepts_str = ", ".join(concepts_by_doc.get(doc_id, [])[:12])
-        summary_str = (enrich.get("summary") or meta.get("summary") or meta.get("abstract") or "").strip()[:600]
-
-        memo_lines: List[str] = []
-        try:
-            mirrored = db_get_memos(doc_id)
-            data_blob = mirrored.get("data") if isinstance(mirrored, dict) else None
-            if isinstance(data_blob, dict):
-                for page_key, items in data_blob.items():
-                    if not isinstance(items, list):
-                        continue
-                    for item in items:
-                        if not isinstance(item, dict):
-                            continue
-                        memo_text = _extract_memo_text(item)
-                        if not memo_text:
-                            continue
-                        page_num = _parse_memo_page_number(page_key, item)
-                        prefix = f"(p.{page_num}) " if page_num is not None else ""
-                        memo_lines.append(f"  * {prefix}{memo_text[:240]}")
-                        if len(memo_lines) >= 8:
-                            break
-                    if len(memo_lines) >= 8:
-                        break
-        except Exception:
-            pass
-
-        figure_lines: List[str] = []
-        try:
-            pdf_path = get_pdf_path(doc_id)
-            if pdf_path:
-                cached_imgs = get_cached_images(doc_id, pdf_path) or []
-                for img in cached_imgs:
-                    if not isinstance(img, dict) or not img.get("label"):
-                        continue
-                    cap = (img.get("caption") or "").strip()[:180]
-                    page_num = img.get("page")
-                    page_tag = f" (p.{page_num})" if page_num is not None else ""
-                    figure_lines.append(f"  * {img['label']}{page_tag}{': ' + cap if cap else ''}")
-                    if len(figure_lines) >= 6:
-                        break
-        except Exception:
-            pass
-
+        meta_items.append({
+            "evidence_id": f"paper_{doc_id}", "page_num": 0, "section": label[doc_id], "content_revision": 1,
+            "quote": _graph_paper_meta(doc_id, doc, titles_by_doc[doc_id], role_label,
+                                       paper_enrichment.get(doc_id) or {}, concepts_by_doc[doc_id]),
+        })
         if len(doc_ids) == 1:
             doc_budget, doc_max_chunks = 40_000, 14
         elif has_primary_and_related:
-            if is_primary:
-                doc_budget, doc_max_chunks = 24_000, 10
-            else:
-                doc_budget = max(5_000, 34_000 // related_count)
-                doc_max_chunks = 5
+            doc_budget, doc_max_chunks = (24_000, 10) if is_primary else (max(5_000, 34_000 // related_count), 5)
         else:
-            doc_budget = max(6_000, GRAPH_TOTAL_CONTEXT_CHARS // len(doc_ids))
-            doc_max_chunks = 6
+            doc_budget, doc_max_chunks = max(6_000, GRAPH_TOTAL_CONTEXT_CHARS // len(doc_ids)), 6
         if ollama:
             # ponytail: Ollama 기본 num_ctx에 맞춘 대략값. 메타데이터 몫은 따로 빼지 않는다.
             doc_budget = OLLAMA_CONTEXT_BUDGET_CHARS // len(doc_ids)
-
-        # 질문마다 달라지는 본문 발췌는 system이 아니라 이번 질문에 붙인다(stream_chat turn_evidence).
-        # 그래야 system이 고정되어 캐시되고, CLI 세션도 2번째 질문부터 새 발췌를 받는다.
         if await asyncio.to_thread(ensure_session, doc_id):
             session_obj = sessions.get(doc_id) or {}
             pages = session_obj.get("pages") or []
             if pages:
-                ctx = retrieve_context(
-                    doc_id,
-                    pages,
-                    latest_question,
-                    budget=doc_budget,
-                    max_chunks=doc_max_chunks,
-                    content_revision=int(session_obj.get("content_revision") or 1),
-                )
-                turn_evidence += [
-                    {**item, "section": f"[논문 {idx}] {item['section']}".strip()} for item in ctx.evidence
-                ]
+                ctx = retrieve_context(doc_id, pages, latest_question, budget=doc_budget, max_chunks=doc_max_chunks,
+                                       content_revision=int(session_obj.get("content_revision") or 1))
+                chunk_items += [{**item, "section": f"{label[doc_id]} {item['section']}".strip()} for item in ctx.evidence]
 
-        meta_lines = [f"===== [논문 {idx}] ({role_label}) {title} ====="]
-        if year or authors:
-            meta_lines.append(f"서지 정보: {' · '.join(x for x in (year, authors) if x)}")
-        if tags_str:
-            meta_lines.append(f"연구 태그: {tags_str}")
-        if concepts_str:
-            meta_lines.append(f"추출된 핵심 개념: {concepts_str}")
-        if summary_str:
-            meta_lines.append(f"요약: {summary_str}")
-        if memo_lines:
-            meta_lines.append("사용자 메모:\n" + "\n".join(memo_lines))
-        if figure_lines:
-            meta_lines.append("주요 Figure/Table:\n" + "\n".join(figure_lines))
-        paper_blocks.append("\n".join(meta_lines))
-
-    focus_desc = "전체 Research Graph"
-    if data.node_label or data.node_type:
-        focus_desc = f"{data.node_type or 'node'}: {data.node_label or node_id or ''}".strip()
-    elif primary_doc_id and primary_doc_id in titles_by_doc:
-        focus_desc = f"paper: {titles_by_doc[primary_doc_id]}"
-
-    relations_block = "\n".join(relation_lines) if relation_lines else "- 현재 참조 논문들 사이에 기록된 직접 연결이 없습니다."
-    ui_focus_block = ""
-    if data.graph_context and data.graph_context.strip():
-        ui_focus_block = (
-            "\n\n[현재 그래프 UI 포커스 참고 정보 (보조 메타데이터)]\n"
-            f"<ui-graph-focus>\n{data.graph_context.strip()[:4000]}\n</ui-graph-focus>"
-        )
-
-    system_prompt = f"""당신은 사용자의 개인 Research Graph(논문 지식 그래프)를 기반으로 연구 질문에 답하는 학술 어시스턴트입니다.
-사용자는 현재 Research Graph에서 [{focus_desc}] 노드를 보고 있으며, 아래에 해당 논문과 연결된 관련 논문들의 개념·태그·메모·Figure·인용/사용자 연결 관계가 제공됩니다.
-질문과 관련된 논문 본문 발췌는 매 질문과 함께 [E:id] Page N · [논문 N] 형식의 블록으로 제공됩니다.
-
-[참조 중인 논문 목록]
-{chr(10).join(titles_summary)}
-
-[그래프 관계 및 연결 구조]
-{relations_block}{ui_focus_block}
-
-[논문별 상세 데이터]
-{chr(10).join(paper_blocks)}
-
-[답변 가이드라인]
-1. 제공된 핵심 논문, 관련 논문, 그래프 관계(인용/사용자 연결/공유 주제/공유 개념), 사용자 메모, Figure 캡션을 적극 종합해 답변하세요.
-2. 사실을 서술하거나 비교할 때는 반드시 어느 논문·데이터 출처인지 명확히 밝히세요(예: **[논문 1] 제목** p.3, 사용자 메모 p.3, 인용 관계 등). [E:...] 표시는 답변에 쓰지 마세요.
-3. 핵심 선택 논문을 중심으로 관련 논문들과의 차이점·연결성·선행 배경을 직관적으로 연결해 설명하세요.
-4. 제공된 컨텍스트에 없는 내용은 추측하지 말고 없다고 명시한 뒤, 필요 시 일반 학술 지식으로 보충함을 구분해 안내하세요.
-5. 사용자가 질문한 언어(한국어 질문이면 한국어, 영어 질문이면 영어)로 답변하고, 수식은 LaTeX($...$, $$...$$)로 표기하세요.
-"""
-
-    graph_session_id = _build_graph_chat_session_id(
-        current_user, node_id, doc_ids, thread_id=data.thread_id
-    )
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
+    # 새 대화는 거절될 수 있는 검사가 다 끝난 뒤에 만든다(빈 대화가 목록에 남지 않게).
+    conversation = conversation or await asyncio.to_thread(
+        create_conversation, current_user, data.kind, target, conversation_title(latest_question))
+    message_doc = conversation["id"]
+    await asyncio.to_thread(db_save_chat_message, message_doc, "user", latest_question, conversation_id=message_doc)
 
-    async def event_generator():
-        yield " "
-        try:
-            async for token in stream_chat(
-                system_prompt,
-                history_messages,
-                session_id=graph_session_id,
-                config_group="graph",
-                turn_evidence=turn_evidence,
-            ):
-                yield token
-        except Exception as e:
-            yield f"\n[오류 발생: {str(e)}]"
+    def save_answer(answer: str):
+        return db_save_chat_message(message_doc, "assistant", answer, conversation_id=message_doc) if answer else None
 
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/plain",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        },
+    tokens = stream_chat(
+        WHITEBOARD_SYSTEM_PROMPT if whiteboard else GRAPH_SYSTEM_PROMPT,
+        history_messages,
+        session_id=conversation["session_key"],
+        config_group=data.kind,
+        turn_header="\n\n".join(header),
+        turn_evidence=meta_items + chunk_items,
     )
+    announce = not data.conversation_id
+    return _sse_response(_sse_answer(conversation, announce, tokens, save_answer))
 
 
-# 아래 두 엔드포인트(/chat/compare/*)는 "/chat/{session_id}/history"보다
-# 반드시 먼저 등록해야 한다 - 그렇지 않으면 "compare"가 session_id 경로
-# 파라미터로 잡아먹혀 이 라우트에 절대 도달하지 못한다.
 @router.post("/chat/compare/stream")
 async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depends(get_current_user)):
     """여러 논문을 함께 컨텍스트로 제공해, 논문 간 비교/종합 질문에 답하는
@@ -823,6 +767,9 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
     docs = require_owned_documents(doc_ids, current_user)
     from services.processing_policy import ensure_documents_processing_allowed
     ensure_documents_processing_allowed(docs, "chat")
+    latest_question = data.messages[-1].content if data.messages else ""
+    conversation = await asyncio.to_thread(
+        require_conversation, data.conversation_id, current_user, "compare", compare_target(doc_ids), "", False)
     enforce_rate_limit("chat", current_user)
 
     per_doc_budget = COMPARE_TOTAL_CONTEXT_CHARS // len(doc_ids)
@@ -846,7 +793,9 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
 
         paper_blocks.append(f"\n\n===== 논문 {idx}: {title} =====\n{paper_text}")
 
-    compare_id = _build_compare_id(doc_ids)
+    conversation = conversation or await asyncio.to_thread(
+        create_conversation, current_user, "compare", compare_target(doc_ids), conversation_title(latest_question))
+    compare_id = compare_key(doc_ids)
     db_upsert_compare_session(compare_id, current_user, doc_ids)
     titles_list = "\n".join(f"- 논문 {i}: {t}" for i, t in enumerate(titles, start=1))
     combined_context = "".join(paper_blocks)
@@ -869,81 +818,19 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
 """
 
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
-
+    _, scope = message_key(conversation)
     question_chat_id = None
     if data.messages:
-        latest_msg = data.messages[-1]
-        question_chat_id = db_save_chat_message(compare_id, latest_msg.role, latest_msg.content)
+        question_chat_id = db_save_chat_message(compare_id, "user", latest_question, conversation_id=scope)
 
-    async def event_generator():
-        yield " "
-        full_response = []
-        try:
-            async for token in stream_chat(system_prompt, history_messages, session_id=compare_id):
-                full_response.append(token)
-                yield token
+    def save_answer(answer: str):
+        if not answer:
+            return None
+        answer_id = db_save_chat_message(compare_id, "assistant", answer, conversation_id=scope)
+        if question_chat_id is not None:
+            from services.knowledge_graph import sync_question_for_graph
+            asyncio.create_task(sync_question_for_graph(question_chat_id, compare_id, latest_question))
+        return answer_id
 
-            assistant_content = "".join(full_response).strip()
-            if assistant_content:
-                db_save_chat_message(compare_id, "assistant", assistant_content)
-                if question_chat_id is not None:
-                    from services.knowledge_graph import sync_question_for_graph
-                    asyncio.create_task(
-                        sync_question_for_graph(question_chat_id, compare_id, latest_msg.content)
-                    )
-        except Exception as e:
-            yield f"\n[오류 발생: {str(e)}]"
-
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/plain",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        }
-    )
-
-
-@router.get("/chat/compare/history")
-async def get_compare_chat_history(doc_ids: str, current_user: str = Depends(get_current_user)):
-    """콤마로 구분된 문서 ID 조합에 대한 비교 채팅 히스토리를 반환합니다."""
-    ids = _dedupe_preserve_order([d.strip() for d in doc_ids.split(",") if d.strip()])
-    if len(ids) < MIN_COMPARE_DOCS or len(ids) > MAX_COMPARE_DOCS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"비교 채팅은 논문을 {MIN_COMPARE_DOCS}~{MAX_COMPARE_DOCS}편 선택해야 합니다.",
-        )
-    require_owned_documents(ids, current_user)
-    compare_id = _build_compare_id(ids)
-    history = db_get_chat_history(compare_id)
-    return {"history": history, "compare_id": compare_id}
-
-
-@router.get("/chat/sessions")
-async def get_chat_sessions(document_mode: Optional[str] = None, current_user: str = Depends(get_current_user)):
-    """현재 사용자가 AI 어시스턴트(단일 논문) 기능으로 나눈 채팅 세션 목록을
-    최근 대화 순으로 반환합니다."""
-    sessions = db_list_assistant_chat_sessions(current_user, document_mode=document_mode)
-    return {"sessions": sessions}
-
-
-@router.get("/chat/compare-sessions")
-async def get_compare_chat_sessions(current_user: str = Depends(get_current_user)):
-    """현재 사용자가 논문 비교 기능으로 나눈 채팅 세션 목록을 최근 대화 순으로
-    반환합니다."""
-    sessions = db_list_compare_chat_sessions(current_user)
-    return {"sessions": sessions}
-
-
-@router.get("/chat/{session_id}/history")
-async def get_chat_history(session_id: str, current_user: str = Depends(get_current_user)):
-    """특정 문서의 이전 채팅 히스토리를 반환합니다."""
-    owner = sessions.get(session_id)
-    if owner:
-        if owner.get('username') != current_user:
-            raise HTTPException(status_code=404, detail="세션을 찾을 수 없습니다.")
-    else:
-        require_owned_document(session_id, current_user)
-    history = db_get_chat_history(session_id, include_revision=True)
-    return {"history": history}
+    tokens = stream_chat(system_prompt, history_messages, session_id=conversation["session_key"])
+    return _sse_response(_sse_answer(conversation, not data.conversation_id, tokens, save_answer))

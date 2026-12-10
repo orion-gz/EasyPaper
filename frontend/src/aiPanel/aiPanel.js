@@ -28,7 +28,11 @@ const readWidth = () => {
   try { return clampWidth(localStorage.getItem(WIDTH_KEY)) } catch { return DEFAULT_WIDTH }
 }
 
-export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = async () => true, composerTools = null }) {
+/**
+ * `inline`: mount the panel inside that element, always shown, with no topbar button,
+ * shortcut, resizer or global handle (the AI Chats page).
+ */
+export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = async () => true, inline = null }) {
   const state = createPanelState({ storage: (() => { try { return localStorage } catch { return null } })() })
   const adapterFor = target => (target ? adapters[target.kind] : null)
   let focusedKey = null
@@ -44,22 +48,24 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   toggleButton.setAttribute('aria-expanded', 'false')
   toggleButton.innerHTML = icon('sparkles', 18)
 
+  // The inline instance (AI Chats page) shares the page with the side panel: its own ids.
+  const idp = inline ? 'ai-panel-inline' : 'ai-panel'
   const root = document.createElement('aside')
-  root.id = 'ai-panel'
+  root.id = idp
   root.className = 'ai-panel'
   root.hidden = true
   root.innerHTML = `
     <div class="ai-panel-resizer" role="separator" aria-orientation="vertical" tabindex="0"></div>
     <header class="ai-panel-header">
-      <button type="button" id="ai-panel-list-toggle" class="ai-panel-icon-btn" aria-controls="ai-panel-list" aria-expanded="false">${icon('list', 16)}</button>
+      <button type="button" id="${idp}-list-toggle" class="ai-panel-icon-btn" aria-controls="${idp}-list" aria-expanded="false">${icon('list', 16)}</button>
       <div class="ai-panel-heading">
         <span class="ai-panel-target"></span>
         <span class="ai-panel-conv-title"></span>
       </div>
-      <button type="button" id="ai-panel-new" class="ai-panel-icon-btn">${icon('plus', 16)}</button>
-      <button type="button" id="ai-panel-close" class="ai-panel-icon-btn">${icon('x', 16)}</button>
+      <button type="button" id="${idp}-new" class="ai-panel-icon-btn">${icon('plus', 16)}</button>
+      <button type="button" id="${idp}-close" class="ai-panel-icon-btn">${icon('x', 16)}</button>
     </header>
-    <div id="ai-panel-list" class="ai-panel-list" hidden>
+    <div id="${idp}-list" class="ai-panel-list" hidden>
       <div class="ai-panel-list-scope" role="tablist">
         <button type="button" role="tab" data-list-scope="target"></button>
         <button type="button" role="tab" data-list-scope="all"></button>
@@ -68,41 +74,62 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       <ul class="ai-panel-list-items"></ul>
     </div>
     <p class="ai-panel-no-target" hidden></p>
-    <div id="ai-panel-messages" class="chat-messages ai-panel-messages" aria-live="polite"></div>
+    <div id="${idp}-messages" class="chat-messages ai-panel-messages" aria-live="polite"></div>
+    <p class="ai-panel-readonly" hidden></p>
     <div class="chat-input-area ai-panel-composer">
-      <div id="ai-panel-chips" class="ai-panel-chips"></div>
+      <div id="${idp}-chips" class="ai-panel-chips"></div>
       <div class="chat-input-box" data-slot="prompt-input">
-        <textarea id="ai-panel-input" class="chat-input-textarea" rows="1"></textarea>
+        <textarea id="${idp}-input" class="chat-input-textarea" rows="1"></textarea>
         <div class="chat-input-footer">
           <div class="chat-input-actions">
-            <button type="button" id="ai-panel-expand" class="chat-input-expand-btn" aria-controls="ai-panel-input" aria-expanded="false">${icon('expand', 15)}</button>
-            <button type="button" id="ai-panel-send" class="chat-send-btn" data-state="idle">${icon('arrowRight', 15)}</button>
+            <button type="button" id="${idp}-expand" class="chat-input-expand-btn" aria-controls="${idp}-input" aria-expanded="false">${icon('expand', 15)}</button>
+            <button type="button" id="${idp}-send" class="chat-send-btn" data-state="idle">${icon('arrowRight', 15)}</button>
           </div>
         </div>
       </div>
     </div>
     <button type="button" class="ai-panel-ask-selection ai-action-btn is-sm" hidden>${icon('sparkles', 13)}<span></span></button>`
-  document.body.append(root)
+  if (inline) {
+    root.classList.add('ai-panel--inline')
+    root.hidden = false
+    root.querySelector('.ai-panel-resizer').remove()
+    root.querySelector(`#${idp}-close`).remove()
+    inline.append(root)
+  } else document.body.append(root)
   const $ = selector => root.querySelector(selector)
-  const listEl = $('#ai-panel-list')
-  const listToggle = $('#ai-panel-list-toggle')
-  const input = $('#ai-panel-input')
-  const sendButton = $('#ai-panel-send')
-  const expandButton = $('#ai-panel-expand')
+  const listEl = $(`#${idp}-list`)
+  const listToggle = $(`#${idp}-list-toggle`)
+  const input = $(`#${idp}-input`)
+  const sendButton = $(`#${idp}-send`)
+  const expandButton = $(`#${idp}-expand`)
   const askSelection = $('.ai-panel-ask-selection')
-  const messagesEl = $('#ai-panel-messages')
+  const messagesEl = $(`#${idp}-messages`)
   mountChatQuestionNav(messagesEl)
-  if (composerTools) $('.chat-input-footer').prepend(composerTools)
   let focusMessageId = null
+  let shownTools = null
+  const kindLabel = kind => ({
+    graph: t('chat:panel.targets.graph'), whiteboard: t('chat:panel.targets.whiteboard'),
+    compare: t('chat:panel.targets.compare'), paper2code: t('chat:panel.targets.paper2code'),
+  })[kind] || ''
+  // Each kind brings its own composer tools (the document kind: the provider picker).
+  function placeTools() {
+    const tools = adapterFor(state.get().target)?.composerTools || null
+    // The side and inline panels share one tools element; take it back if the other moved it.
+    if (tools === shownTools && (!tools || root.contains(tools))) return
+    shownTools?.remove()
+    shownTools = tools
+    if (tools) $('.chat-input-footer').prepend(tools)
+  }
 
   function applyLabels() {
     toggleButton.setAttribute('aria-label', t('chat:panel.toggle'))
+    $(`#${idp}-close`)?.setAttribute('aria-label', t('chat:panel.close'))
     toggleButton.title = t('chat:panel.toggleShortcut')
     root.setAttribute('aria-label', t('chat:panel.title'))
     listToggle.setAttribute('aria-label', t('chat:panel.list'))
-    $('#ai-panel-new').setAttribute('aria-label', t('chat:panel.new'))
-    $('#ai-panel-close').setAttribute('aria-label', t('chat:panel.close'))
-    $('.ai-panel-resizer').setAttribute('aria-label', t('chat:panel.resize'))
+    $(`#${idp}-new`).setAttribute('aria-label', t('chat:panel.new'))
+    $('.ai-panel-resizer')?.setAttribute('aria-label', t('chat:panel.resize'))
+    $('.ai-panel-readonly').textContent = t('chat:panel.readonly')
     $('[data-list-scope="target"]').textContent = t('chat:panel.listThis')
     $('[data-list-scope="all"]').textContent = t('chat:panel.listAll')
     $('.ai-panel-no-target').textContent = t('chat:panel.noTarget')
@@ -122,7 +149,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     root.style.top = `${topbar ? Math.round(topbar.getBoundingClientRect().bottom) : 0}px`
   }
   const resizer = $('.ai-panel-resizer')
-  resizer.addEventListener('pointerdown', event => {
+  resizer?.addEventListener('pointerdown', event => {
     event.preventDefault()
     resizer.setPointerCapture(event.pointerId)
     document.body.classList.add('ai-panel-resizing')
@@ -139,7 +166,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     resizer.addEventListener('pointerup', up, { once: true })
     resizer.addEventListener('pointercancel', up, { once: true })
   })
-  resizer.addEventListener('keydown', event => {
+  resizer?.addEventListener('keydown', event => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
     event.preventDefault()
     width = clampWidth(width + (event.key === 'ArrowLeft' ? 16 : -16))
@@ -152,12 +179,13 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   const currentRow = () => listRows.find(row => row.id === state.get().conversationId)
   function renderHeader() {
     const { target, conversationId } = state.get()
-    $('.ai-panel-target').textContent = target?.label || t('chat:panel.allConversations')
+    $('.ai-panel-target').textContent = target?.label || kindLabel(target?.kind) || t('chat:panel.allConversations')
     $('.ai-panel-conv-title').textContent = conversationId
       ? (currentRow()?.title || records.get(conversationId)?.title || '')
       : t('chat:panel.newConversation')
     $('.ai-panel-no-target').hidden = Boolean(target)
     root.classList.toggle('has-target', Boolean(target))
+    placeTools()
   }
 
   function formatWhen(value) {
@@ -191,7 +219,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       title.textContent = row.title || t('chat:panel.untitled')
       const meta = document.createElement('span')
       meta.className = 'ai-panel-list-meta'
-      meta.textContent = [scope === 'all' ? row.target_label : '', formatWhen(row.last_message_at || row.created_at)]
+      meta.textContent = [scope === 'all' ? (row.target_label || kindLabel(row.kind)) : '', formatWhen(row.last_message_at || row.created_at)]
         .filter(Boolean).join(' · ')
       open.append(title, meta)
       open.addEventListener('click', () => pickConversation(row))
@@ -217,7 +245,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   function pickConversation(row) {
-    state.pick({ ...row, label: row.target_label })
+    state.pick({ ...row, label: row.target_label || kindLabel(row.kind) })
     setListOpen(Boolean(!state.get().target))
     void showCurrent()
   }
@@ -253,6 +281,10 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     return records.get(key)
   }
   const isShown = record => Boolean(state.current().target) && recordOf(state.current()) === record
+  // A target is on screen only in the side panel, when its tab is the focused one; otherwise
+  // adapters give whole-target context instead of a hidden tab's page, selection or node.
+  const contextOptions = target => ({ onScreen: !inline && keyOf(target) === focusedKey })
+  const contextOf = target => adapterFor(target).getContext(target, contextOptions(target))
   const rerender = record => { if (isShown(record)) renderThread() }
   const readSuggested = id => { try { return JSON.parse(localStorage.getItem(SUGGESTED_KEY + id) || 'null') } catch { return null } }
   function writeSuggested(id, questions) {
@@ -268,6 +300,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       record.messages = messages.map(({ id, role, content, evidence, verification, stale }) => ({ id, role, content, evidence, verification, stale }))
       record.suggested = messages.at(-1)?.role === 'assistant' ? readSuggested(id) : null
       record.title = conversation?.title || ''
+      record.readonly = Boolean(conversation?.readonly)
       record.loaded = true
     } catch (error) {
       if (error.code === 'conversation_not_found') forgetConversation(id)
@@ -277,10 +310,25 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     if (isShown(record)) { renderHeader(); renderThread() }
   }
 
+  // A target with no remembered conversation opens its most recent one (once per view);
+  // [+] marks its fresh view as checked so a deliberate new conversation stays empty.
+  const checked = new WeakSet()
+  const entering = new WeakMap()
+  async function enterRecent(view) {
+    checked.add(view)
+    const rows = await listConversationsAPI({ kind: view.target.kind, target: view.target.id }).catch(() => [])
+    const record = recordOf(view)
+    if (state.current() !== view || view.conversationId || record.messages.length || record.pending || !rows?.[0]) return
+    if (records.get(view) === record) records.delete(view)
+    state.enter(rows[0].id)
+    void showCurrent()
+  }
+
   async function showCurrent() {
     renderHeader()
     if (!state.get().target && !root.hidden) setListOpen(true)
     const view = state.current()
+    if (view.target && !view.conversationId && !root.hidden && !checked.has(view)) entering.set(view, enterRecent(view))
     if (view.target) {
       const record = recordOf(view)
       if (!record.loaded && !record.loading) record.loading = loadRecord(view.conversationId, record)
@@ -421,7 +469,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
 
   function starterElement(target) {
     const { quote } = state.get()
-    const prompt = quote ? (quote.image ? t('chat:readerPrompt.image') : t('chat:readerPrompt.quote')) : adapterFor(target).starterPrompt?.(target)
+    const prompt = quote ? (quote.image ? t('chat:readerPrompt.image') : t('chat:readerPrompt.quote')) : adapterFor(target).starterPrompt?.(target, contextOptions(target))
     if (!prompt) return null
     const wrap = element('div', 'chat-empty-starter')
     wrap.dataset.chatStarter = ''
@@ -442,7 +490,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         image.src = quote.image
         image.alt = ''
         chip.append(image)
-      } else chip.append(element('span', 'ai-panel-chip-text', quote.text))
+      } else chip.append(element('span', 'ai-panel-chip-text', adapterFor(target)?.quoteLabel?.(quote) || quote.text))
       const remove = element('button', 'ai-panel-chip-remove')
       remove.type = 'button'
       remove.setAttribute('aria-label', t('chat:composer.removeQuote'))
@@ -451,15 +499,20 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       chip.append(remove)
       nodes.push(chip)
     } else if (target) {
-      const scope = adapterFor(target)?.scopeLabel?.(target)
+      const scope = adapterFor(target)?.scopeLabel?.(target, contextOptions(target))
       if (scope) nodes.push(element('span', 'ai-panel-chip ai-panel-scope', scope))
     }
-    $('#ai-panel-chips').replaceChildren(...nodes)
+    $(`#${idp}-chips`).replaceChildren(...nodes)
   }
 
   function updateSendButton() {
     const view = state.current()
     const busy = Boolean(view.target && recordOf(view).pending)
+    // A conversation whose papers are gone stays readable but takes no new questions.
+    const readonly = Boolean(view.target && recordOf(view).readonly)
+    $('.ai-panel-readonly').hidden = !readonly
+    input.disabled = readonly
+    sendButton.disabled = readonly && !busy
     sendButton.dataset.state = busy ? 'streaming' : 'idle'
     sendButton.innerHTML = busy ? icon('square', 13) : icon('arrowRight', 15)
     sendButton.setAttribute('aria-label', busy ? t('chat:composer.stop') : t('chat:composer.send'))
@@ -494,6 +547,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   // The stream belongs to the view it started in: a tab switch mid-answer keeps
   // filling that view's record, and the answer shows again when the view returns.
   function stream(view, record, { context, image = null, question = '' }) {
+    if (record.readonly) return
     const target = view.target
     const adapter = adapterFor(target)
     const token = state.beginStream()
@@ -503,6 +557,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const pending = { text: '', queued: false, evidence: [], verification: null, totalPages: adapter.totalPages?.(target) || 0, token, stop: null }
     record.pending = pending
     renderThread()
+    let conversationId = token.conversationId
     const finish = () => { state.endStream(token); if (record.pending === pending) record.pending = null }
     pending.stop = adapter.stream({
       target,
@@ -523,6 +578,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         record.suggested = questions.length ? questions : null
         if (token.conversationId) writeSuggested(token.conversationId, record.suggested)
         rerender(record)
+        // The other panel (side vs. AI Chats page) may cache this thread: tell it to reload.
+        if (conversationId) document.dispatchEvent(new CustomEvent('easypaper:conversation-updated', { detail: { id: conversationId, from: api } }))
       },
       onError(error) {
         finish()
@@ -544,6 +601,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       onEvent(name, payload) {
         if (name === 'conversation' && payload?.id) {
           state.created(payload, token)
+          conversationId = payload.id
           if (records.get(token) === record) { records.delete(token); records.set(payload.id, record) }
           record.title = payload.title || ''
           if (isShown(record)) renderHeader()
@@ -559,20 +617,27 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   async function send({ verifyEvidence = false } = {}) {
-    const view = state.current()
+    let view = state.current()
     const text = input.value.trim()
     if (!view.target || !text) return
+    // A question sent right on open waits for the target's latest conversation to be entered.
+    if (entering.has(view)) {
+      await entering.get(view)
+      if (keyOf(state.current().target) !== keyOf(view.target)) return
+      view = state.current()
+    }
     const record = recordOf(view)
-    if (record.pending) return
+    if (record.pending || record.readonly) return
     if (record.loading) await record.loading
     if (state.current() !== view || record.pending) return
     const target = view.target
     const adapter = adapterFor(target)
     const { quote } = state.get()
-    const context = { ...adapter.getContext(target), verifyEvidence: verifyEvidence || VERIFY_PATTERN.test(text) }
+    const context = { ...contextOf(target), verifyEvidence: verifyEvidence || VERIFY_PATTERN.test(text) }
     let content = text
     let image = null
-    if (quote?.image) {
+    if (quote && adapter.applyQuote) content = adapter.applyQuote(target, quote, text, context)
+    else if (quote?.image) {
       const quoteId = `qimg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
       adapter.saveQuoteImage?.(target, quoteId, quote.image)
       content = buildQuotedImagePayload({ page: quote.page, quoteId, question: text })
@@ -599,13 +664,13 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const userIndex = record.messages.slice(0, index).findLastIndex(message => message.role === 'user')
     if (userIndex < 0) return
     record.messages.length = userIndex + 1
-    stream(view, record, { context: { ...adapterFor(view.target).getContext(view.target) } })
+    stream(view, record, { context: { ...contextOf(view.target) } })
   }
 
   function retryLast(record) {
     const view = state.current()
     if (record.pending || !isShown(record) || record.messages.at(-1)?.role !== 'user') return
-    stream(view, record, { context: { ...adapterFor(view.target).getContext(view.target) } })
+    stream(view, record, { context: { ...contextOf(view.target) } })
   }
 
   function stop() {
@@ -689,9 +754,12 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
 
   // ── Open / close / focus ──
   function setOpen(open) {
-    if (open) placeBelowTopbar()
+    if (inline) open = true
+    else {
+      if (open) placeBelowTopbar()
+      document.body.classList.toggle('ai-panel-open', open)
+    }
     root.hidden = !open
-    document.body.classList.toggle('ai-panel-open', open)
     toggleButton.setAttribute('aria-expanded', String(open))
     if (open) {
       if (!state.get().target) setListOpen(true)
@@ -721,12 +789,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   const api = {
-    /** `recent` opens the target's latest conversation, as the old per-paper chats did. */
     async open(opts = {}) {
-      if (opts.target && opts.recent && !opts.conversationId) {
-        const rows = await listConversationsAPI({ kind: opts.target.kind, target: opts.target.id }).catch(() => [])
-        if (rows?.[0]) opts = { ...opts, conversationId: rows[0].id }
-      }
       if (opts.target) {
         if (opts.quote) state.quote(opts.target, opts.quote)
         else if (opts.conversationId) state.pick({ id: opts.conversationId, kind: opts.target.kind, target: opts.target.id, label: opts.target.label })
@@ -743,6 +806,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     newConversation(target) {
       if (target && keyOf(target) !== keyOf(state.get().target)) state.focus(target)
       state.startNew()
+      checked.add(state.current())
       state.clearQuote()
       input.value = ''
       autosize()
@@ -754,6 +818,11 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       return Boolean(view.target && recordOf(view).pending)
     },
     draft: () => input.value,
+    /** Pages call this when their selection or viewport changes the context the chips show. */
+    contextChanged() {
+      renderHeader()
+      renderChips()
+    },
     close() { setOpen(false) },
     toggle() { setOpen(root.hidden) },
     /** Logout: stop answers and drop every cached thread so the next account sees nothing. */
@@ -764,7 +833,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       focusedKey = null
       input.value = ''
       autosize()
-      setOpen(false)
+      // The inline panel is always open; reopening would fetch the list with the session gone.
+      if (!inline) setOpen(false)
       renderThread()
     },
     focusTab(tab) {
@@ -790,9 +860,10 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   toggleButton.addEventListener('click', () => api.toggle())
-  $('#ai-panel-close').addEventListener('click', () => api.close())
-  $('#ai-panel-new').addEventListener('click', () => {
+  $(`#${idp}-close`)?.addEventListener('click', () => api.close())
+  $(`#${idp}-new`).addEventListener('click', () => {
     state.startNew()
+    checked.add(state.current())
     void showCurrent()
     input.focus({ preventScroll: true })
   })
@@ -804,14 +875,23 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   root.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !listEl.hidden && state.get().target) { event.stopPropagation(); setListOpen(false) }
   })
-  document.addEventListener('keydown', event => { api.handleShortcut(event) })
   document.addEventListener('easypaper:locale-changed', applyLabels)
-
-  document.querySelector('.workspace-topnav-actions')?.append(toggleButton)
-  applyWidth()
+  document.addEventListener('easypaper:conversation-updated', ({ detail }) => {
+    const record = detail.from !== api && records.get(detail.id)
+    if (!record || record.pending) return
+    record.loaded = false
+    if (isShown(record) && !root.hidden) void showCurrent()
+  })
   applyLabels()
   void loadFeatureNamespaces('chat').then(applyLabels)
-  focusTarget(targetOfTab(tabs.focusedTab?.()))
+  if (inline) {
+    focusTarget(null)
+    return api
+  }
+  document.addEventListener('keydown', event => { api.handleShortcut(event) })
+  document.querySelector('.workspace-topnav-actions')?.append(toggleButton)
+  applyWidth()
+  focusTarget(targetOfTab(tabs?.focusedTab?.()))
   window.__easypaperAiPanel = api
   return api
 }

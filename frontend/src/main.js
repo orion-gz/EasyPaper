@@ -2,7 +2,7 @@ import { createPromptEditor } from './promptEditor.js'
 import { renderOutlineTree } from './outlineTree.js'
 import { createAnnotationAnchor, resolveAnnotationAnchor } from './annotationAnchor.js'
 import { enhanceLibraryRow } from './libraryRowMenu.js'
-import { decorateCodeBlocks, installCodeCopy, chatMessageText } from './chatCodeBlocks.js'
+import { installCodeCopy, chatMessageText } from './chatCodeBlocks.js'
 import { formatChatHtml as formatChatMarkup, extractSelectionText, sanitizeMarkedHtml } from './aiPanel/chatFormat.js'
 import { installFieldFeedback } from './fieldFeedback.js'
 import { setStatusState } from './statusState.js'
@@ -30,6 +30,11 @@ import { createReaderCommandActions } from './readerCommandActions.js'
 import { createWorkspaceTabs } from './workspaceTabs.js'
 import { installAiPanel } from './aiPanel/aiPanel.js'
 import { createDocumentAdapter } from './aiPanel/documentAdapter.js'
+import { createGraphAdapter } from './aiPanel/graphAdapter.js'
+import { createWhiteboardAdapter } from './aiPanel/whiteboardAdapter.js'
+import { compareTarget, createCompareAdapter } from './aiPanel/compareAdapter.js'
+import { createPaper2CodeAdapter } from './aiPanel/paper2codeAdapter.js'
+import { getWhiteboardAPI } from './whiteboard/whiteboardApi.js'
 import { initializeDesktopWindow } from './desktopWindow.js'
 import { initUiStyleSync } from './themes/uiStyleEngine.js'
 import { installProximitySpotlight, bindSlidingIndicator, enableAutoAnimate, withoutAutoAnimate, flipKeyedRebuild } from './interactiveUi.js'
@@ -61,7 +66,7 @@ import { parseStructuredVocabulary, renderStructuredVocabulary } from "./vocabul
 import { defaultDocumentType, loadDocumentTypeOptions, saveDocumentTypeOptions, CURRENT_ONBOARDING_VERSION, ONBOARDING_VERSION_KEY } from "./documentModes.js"
 import DOMPurify from 'dompurify'
 import { mountArticleViewer } from './articleViewer.js'
-import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, streamCompareChatAPI, streamGraphChatAPI, getCompareChatHistoryAPI, getFullChangelogAPI, getChatSessionsAPI, getCompareChatSessionsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
+import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, getFullChangelogAPI, listConversationsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
 import { sourceMappingRects, refreshTextLayerGeometry, loadPDF, renderScrollView, scrollToPage, reRenderAll, clearPdfTextRecoveryCache, getScale, getTotalPages, getPDFOutline, getPDFPageDimensions, renderFigureCrop } from './pdfViewer.js'
 import { getPageCacheStats, clearAllPageCaches } from './pdfPageCache.js'
 import { invalidateLibraryGetCache, fetchLibrary, fetchLibraryDoc, fetchLibraryFolders, createLibraryFolder, updateLibraryFolder, deleteLibraryFolder, moveLibraryDocuments, deleteLibraryDoc, fetchLibraryTranslation, fetchLibraryDocImages, resolveFigureReference, updateLibraryDocMetadata, updateLibraryDocTitle, updateLibraryTranslation, fetchLibraryTrash, restoreLibraryDoc, emptyLibraryTrash, deleteLibraryDocPermanently, searchLibrary, exportAnnotatedPdf, fetchLibraryReferences, resolveLibraryReference, fetchPrimer, regeneratePrimer, fetchLibraryBibliography, fetchLibraryGraph, fetchGraphNodeQuestions, searchGraphNodes, upsertLibraryGraphLink, deleteLibraryGraphLink, respondLibraryGraphSuggestion, resyncLibraryGraph, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibraryHeatmapMatrix, fetchLibraryGaps, sendReadingHeartbeat, fetchPaperTagOntology, updatePaperTags, reclassifyPaperTags } from './library.js'
@@ -91,6 +96,13 @@ import { getApiEffortTiers, normalizeApiEffort, formatEffortTierLabel, extractVa
 let tabWorkspace = null
 let aiPanel = null
 let researchGraphController = null
+let whiteboardPageModule = null
+let paper2codePageModule = null
+let aiChatsPageModule = null
+let aiPanelAdapters = null
+const confirmConversationDelete = message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') })
+// `#chat?id=<doc>`: the AI Chats page opens that paper's latest conversation on its next render.
+let pendingChatDoc = null
 // The host owns shell policy; storage events also cover settings in reader frames.
 function syncMinimalUi() {
   const enabled = isMinimalUi()
@@ -893,10 +905,6 @@ const libraryCountBadge = $('library-count-badge')
 const libTabTrash       = $('lib-tab-trash')
 const libEmptyTrashBtn  = $('lib-empty-trash-btn')
 const librarySearchBox  = $('library-search-box')
-const libraryChatSection = $('library-chat-section')
-const chatSubtabAssistant = $('chat-subtab-assistant')
-const chatSubtabCompare   = $('chat-subtab-compare')
-const chatSessionList     = $('chat-session-list')
 const libraryAnnotationsSection = $('library-annotations-section')
 const annotationSubtabMemo      = $('annotation-subtab-memo')
 const annotationSubtabHighlight = $('annotation-subtab-highlight')
@@ -972,16 +980,8 @@ const compareSelectCount    = $('compare-select-count')
 const compareSelectCancelBtn = $('compare-select-cancel-btn')
 const compareSelectStartBtn = $('compare-select-start-btn')
 
-const compareScreen        = $('compare-screen')
-const compareBackBtn       = $('compare-back-btn')
-const compareDocChips      = $('compare-doc-chips')
-const compareChatMessages  = $('compare-chat-messages')
-const compareChatInput     = $('compare-chat-input')
-const compareChatSendBtn   = $('compare-chat-send-btn')
-
 // ── 단일 논문 대화 드로어 (AI Chats 목록에서 뷰어 없이 여는 우측 슬라이드 패널) ──
 
-enableAutoAnimate(compareChatMessages)
 bindSlidingIndicator(document.querySelector('.settings-nav.modal-tabs'), { itemSelector: '.tab-btn', variant: 'pill' })
 
 const docPreviewOverlay  = $('doc-preview-overlay')
@@ -1306,12 +1306,12 @@ function showLogin() {
   pauseReadingHeartbeat()
   tabWorkspace?.hide()
   aiPanel?.reset()
+  aiChatsPageModule?.resetAiChatsPage()
   state.username = null
   notifyWorkspace('auth-expired')
   stopLibraryPolling()
   viewerScreen.classList.remove('active')
   libraryScreen.classList.remove('active')
-  if (compareScreen) compareScreen.classList.remove('active')
   loginScreen.classList.add('active')
   // 글로벌 테마 토글 표시, 로그아웃 및 설정 버튼 숨김
   const globalToggle = $('global-theme-toggle')
@@ -1323,7 +1323,6 @@ function showViewer() {
   stopLibraryPolling()
   loginScreen.classList.remove('active')
   libraryScreen.classList.remove('active')
-  if (compareScreen) compareScreen.classList.remove('active')
   chatSidebar?.classList.add('hidden')
   chatResizer?.classList.add('hidden')
   chatToggleBtn?.classList.remove('active')
@@ -1331,26 +1330,6 @@ function showViewer() {
   // 글로벌 테마 토글 숨김 (뷰어 상단바 테마 버튼 사용)
   const globalToggle = $('global-theme-toggle')
   if (globalToggle) globalToggle.classList.add('hidden')
-}
-
-function showCompareScreen() {
-  stopLibraryPolling()
-  loginScreen.classList.remove('active')
-  libraryScreen.classList.remove('active')
-  viewerScreen.classList.remove('active')
-  if (compareScreen) compareScreen.classList.add('active')
-  // 탭 워크스페이스 활성 시에는 사이드바/미니멀 셸이 테마·설정·로그아웃 버튼을 제공하므로
-  // 플로팅 글로벌 버튼 묶음을 숨기고, 단독(비-워크스페이스) 비교 화면에서만 표시한다.
-  const globalToggle = $('global-theme-toggle')
-  if (tabWorkspace || document.body.classList.contains('has-tab-workspace')) {
-    if (globalToggle) globalToggle.classList.add('hidden')
-    globalLogoutBtn.classList.add('hidden')
-    globalSettingsBtn.classList.add('hidden')
-  } else {
-    if (globalToggle) globalToggle.classList.remove('hidden')
-    globalLogoutBtn.classList.remove('hidden')
-    globalSettingsBtn.classList.remove('hidden')
-  }
 }
 
 function resetState() {
@@ -3626,16 +3605,8 @@ async function checkAuthentication() {
         },
         focusChanged: tab => aiPanel?.focusTab(tab),
         panelShortcut: event => aiPanel?.handleShortcut(event) || false,
-        openChat: async id => {
-          if (id) await openDocumentChat(await fetchLibraryDoc(id))
-        },
-        openCompare: async (hash, isCurrent) => {
-          const ids = new URLSearchParams(hash.split('?')[1]).get('ids')?.split(',') || []
-          if (ids.length >= COMPARE_MIN_DOCS && ids.length <= COMPARE_MAX_DOCS) {
-            const docs = await Promise.all(ids.map(fetchLibraryDoc))
-            if (isCurrent()) await openCompareScreen(docs, false, true)
-          }
-        },
+        openChat: id => { pendingChatDoc = id || null },
+        openCompare: ids => openCompareChat(ids),
       })
       if (!$('minimal-shell-actions')) {
         const actions = document.createElement('div')
@@ -3652,8 +3623,9 @@ async function checkAuthentication() {
         }
         document.querySelector('.workspace-topnav-actions').append(actions)
       }
-      const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, loadDocument: fetchLibraryDoc, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
-      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: { document: documentAdapter }, composerTools: aiPanelProvider, toast: showToast, confirm: message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') }) })
+      const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, composerTools: aiPanelProvider, loadDocument: fetchLibraryDoc, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
+      aiPanelAdapters ||= { document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: whiteboardAiProvider }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: paper2codeAiProvider, modelSelection: () => paper2codeChatPicker.getValue(), navigate: hash => { location.hash = hash } }) }
+      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete })
       await tabWorkspace.start(state.username, workspaceModeController.getMode())
     } else if (location.hash && location.hash.startsWith('#viewer?id=')) {
       // 뷰어로 바로 진입하는 경로라 라이브러리 화면이 렌더링되지 않으므로,
@@ -4455,7 +4427,22 @@ const chatSidebarPicker = new ProviderModelPicker(aiPanelProvider, {
   onChange: (provider, model) => changeProviderAndModel('chat', provider, model)
 })
 
-let graphChatPicker = null
+// The graph kind's composer tools in the AI panel: its own provider picker (graph settings group).
+const graphAiProvider = Object.assign(document.createElement('div'), { id: 'ai-panel-graph-provider' })
+const graphChatPicker = new ProviderModelPicker(graphAiProvider, {
+  compact: true,
+  onChange: (provider, model) => changeProviderAndModel('graph', provider, model),
+})
+// The paper2code kind's composer tools: its own per-request picker with effort, seeded from the
+// chat setting; a change stays with code chat and is not saved to settings.
+const paper2codeAiProvider = Object.assign(document.createElement('div'), { id: 'ai-panel-paper2code-provider' })
+const paper2codeChatPicker = new ProviderModelPicker(paper2codeAiProvider, { compact: true, enableApiEffort: true })
+// The whiteboard kind's composer tools in the AI panel (whiteboard settings group).
+const whiteboardAiProvider = Object.assign(document.createElement('div'), { id: 'ai-panel-whiteboard-provider' })
+const whiteboardChatPicker = new ProviderModelPicker(whiteboardAiProvider, {
+  compact: true,
+  onChange: (provider, model) => changeProviderAndModel('whiteboard', provider, model),
+})
 let whiteboardAiPicker = null
 
 const _PDF_DOC_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>`
@@ -4870,8 +4857,10 @@ async function refreshSystemSettings() {
     const whiteboardModel = sys.whiteboard_model || sys.chat_model
 
     chatSidebarPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
+    paper2codeChatPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
     graphChatPicker?.setValue(graphProvider, graphModel)
     whiteboardAiPicker?.setValue(whiteboardProvider, whiteboardModel)
+    whiteboardChatPicker.setValue(whiteboardProvider, whiteboardModel)
     settingChatPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
     settingAnalysisPicker.setValue(sys.analysis_provider || sys.chat_provider || 'antigravity', sys.analysis_model || sys.chat_model)
     settingLibraryPicker.setValue(
@@ -5277,6 +5266,7 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       if (settingGraphSameAsDefault) settingGraphSameAsDefault.checked = false
     } else if (type === 'whiteboard') {
       whiteboardAiPicker?.setValue(newProvider, newModel)
+      whiteboardChatPicker.setValue(newProvider, newModel)
       settingWhiteboardPicker.setValue(newProvider, newModel)
       if (settingWhiteboardSameAsDefault) settingWhiteboardSameAsDefault.checked = false
     } else {
@@ -5822,7 +5812,7 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     if (transProvider && transModel) viewerTransPicker.setValue(transProvider, transModel)
     if (chatProvider && chatModel) chatSidebarPicker.setValue(chatProvider, chatModel)
     if (graphProvider && graphModel) graphChatPicker?.setValue(graphProvider, graphModel)
-    if (whiteboardProvider && whiteboardModel) whiteboardAiPicker?.setValue(whiteboardProvider, whiteboardModel)
+    if (whiteboardProvider && whiteboardModel) { whiteboardAiPicker?.setValue(whiteboardProvider, whiteboardModel); whiteboardChatPicker.setValue(whiteboardProvider, whiteboardModel) }
     if (!silent) showToast('설정이 저장되었습니다.', 'success')
     checkAIStatus()
     return res
@@ -6731,7 +6721,6 @@ for (const eventName of ['pointerdown', 'wheel', 'keydown', 'input']) {
 function isReadingTimeActive() {
   if (!isReadingWindowActive()) return false
   if (viewerScreen && viewerScreen.classList.contains('active') && state.sessionId) return true
-  if (compareScreen && compareScreen.classList.contains('active') && compareChatState.docIds.length > 0) return true
   return false
 }
 
@@ -6742,9 +6731,6 @@ function currentReadingContext() {
     })
     if (!category) return null
     return { docIds: [state.sessionId], category, until: readingTimeActivityTracker.activeUntil() }
-  }
-  if (compareScreen && compareScreen.classList.contains('active') && compareChatState.docIds.length > 0) {
-    return { docIds: compareChatState.docIds, category: 'compare', until: Date.now() + 5000 }
   }
   return null
 }
@@ -6940,7 +6926,6 @@ async function showLibraryScreen(shouldPushState = true, targetPage) {
   hasLibraryStateInHistory = true
   loginScreen.classList.remove('active')
   viewerScreen.classList.remove('active')
-  if (compareScreen) compareScreen.classList.remove('active')
   libraryScreen.classList.add('active')
   // 워크스페이스 화면(사이드바+탑네비)에서는 테마 토글/Settings/로그아웃이 전부
   // 사이드바 푸터에 있으므로, 로그인/비교 화면 전용인 플로팅 버튼 묶음은 통째로 숨긴다
@@ -6970,6 +6955,13 @@ function buildPaper2CodeHost() {
     showToast,
     showCustomConfirm,
     mountModelPicker: mountPaper2CodeModelPicker,
+    onAiTargetChange: () => aiPanel?.focusTab(tabWorkspace?.focusedTab?.()),
+    onAiContextChange: () => aiPanel?.contextChanged(),
+    // An editor quote opens the panel on this paper's Paper2Code conversation.
+    openAiPanel: ({ quote }) => {
+      const context = paper2codePageModule?.getPaper2CodeAiContext()
+      if (context) aiPanel?.open({ target: { kind: 'paper2code', id: context.docId, label: context.title }, quote: { text: quote.code, ...quote } })
+    },
     openDocumentPage: (docId, pageNum) => {
       const hash = `#viewer?id=${encodeURIComponent(docId)}${pageNum ? `&page=${encodeURIComponent(pageNum)}` : ''}`
       if (tabWorkspace) tabWorkspace.route(hash, { push: true })
@@ -7046,8 +7038,8 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     if (pageId === 'graph' && !isMinimalUi()) {
       researchGraphController?.onWorkspaceResume()
     } else if (pageId === 'paper2code' && !isMinimalUi()) {
-      const { resumePaper2CodePage } = await import('./pages/paper2codePage.js')
-      if (isCurrent()) await resumePaper2CodePage(buildPaper2CodeHost())
+      paper2codePageModule = await import('./pages/paper2codePage.js')
+      if (isCurrent()) await paper2codePageModule.resumePaper2CodePage(buildPaper2CodeHost())
     }
     return
   }
@@ -7065,9 +7057,11 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     }
     if (preserve && saved.detail && !isMinimalUi()) openLibraryDetailPanel(saved.detail)
   } else if (pageId === 'chats') {
-    const { renderAiChatsPage } = await import('./pages/aiChatsPage.js')
+    aiChatsPageModule = await import('./pages/aiChatsPage.js')
     if (!isCurrent()) return
-    await renderAiChatsPage(workspaceModeController.getMode())
+    const preselectDoc = pendingChatDoc
+    pendingChatDoc = null
+    await aiChatsPageModule.renderAiChatsPage(workspaceModeController.getMode(), { adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete, preselectDoc })
   } else if (pageId === 'notes') {
     const { renderNotesPage } = await import('./pages/notesPage.js')
     if (!isCurrent()) return
@@ -7075,10 +7069,12 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
   } else if (pageId === 'graph') {
     await renderLibraryGraphTab()
   } else if (pageId === 'whiteboard') {
-    const { renderWhiteboardPage } = await import('./pages/whiteboardPage.js')
+    whiteboardPageModule = await import('./pages/whiteboardPage.js')
     if (!isCurrent()) return
-    await renderWhiteboardPage({
+    await whiteboardPageModule.renderWhiteboardPage({
       mode: workspaceModeController.getMode(),
+      onAiTargetChange: () => aiPanel?.focusTab(tabWorkspace?.focusedTab?.()),
+      onAiContextChange: () => aiPanel?.contextChanged(),
       showToast,
       showCustomConfirm,
       openDocumentPage: (docId, pageNum) => {
@@ -7086,11 +7082,7 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
         if (tabWorkspace) tabWorkspace.route(hash, { push: true })
         else location.hash = hash
       },
-      openCompareDocs: docIds => {
-        const hash = `#compare?ids=${docIds.map(encodeURIComponent).join(',')}`
-        if (tabWorkspace) tabWorkspace.route(hash, { push: true })
-        else location.hash = hash
-      },
+      openCompareDocs: docIds => openCompareChat(docIds),
       getTranslationOptions: () => getTranslationOptions('research'),
       mountAiModelPicker: (containerEl) => {
         if (!containerEl) return null
@@ -7104,9 +7096,9 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
       },
     })
   } else if (pageId === 'paper2code') {
-    const { renderPaper2CodePage } = await import('./pages/paper2codePage.js')
+    paper2codePageModule = await import('./pages/paper2codePage.js')
     if (!isCurrent()) return
-    await renderPaper2CodePage(buildPaper2CodeHost())
+    await paper2codePageModule.renderPaper2CodePage(buildPaper2CodeHost())
   } else if (pageId === 'dashboard') {
     const { renderDashboardPage } = await import('./pages/dashboardPage.js')
     if (!isCurrent()) return
@@ -7329,7 +7321,7 @@ function initSelectToolbarEvents() {
       return
     }
     clearDocSelection()
-    location.hash = `#compare?ids=${ids.map(encodeURIComponent).join(',')}`
+    void openCompareChat(ids)
   })
 
   $('lib-select-delete-btn')?.addEventListener('click', async () => {
@@ -7360,7 +7352,7 @@ function initSelectToolbarEvents() {
         const ids = Array.from(selectedDocIds)
         libraryGrid?.classList.remove('selection-mode')
         clearDocSelection()
-        location.hash = `#compare?ids=${ids.map(encodeURIComponent).join(',')}`
+        void openCompareChat(ids)
       } else {
         showToast(documentUiCopy('논문 비교는 2~5개 논문을 선택해야 합니다.', workspaceModeController.getMode()), 'warning')
       }
@@ -7478,293 +7470,6 @@ function initLibraryDragSelection() {
 initSelectToolbarEvents()
 initLibraryDragSelection()
 
-
-// ── 여러 논문 비교 채팅 화면 ────────────────────────────
-let compareChatState = { docIds: [], docs: [], history: [], activeStream: null, currentText: '' }
-
-function renderCompareChatMessage(role, content, isHtml = false) {
-  const msgEl = document.createElement('div')
-  msgEl.className = `chat-message ${role}`
-
-  const bubbleEl = document.createElement('div')
-  bubbleEl.className = 'message-bubble'
-  if (isHtml) bubbleEl.innerHTML = content
-  else bubbleEl.textContent = content
-  msgEl.appendChild(bubbleEl)
-
-  if (content) appendCompareActionButtons(msgEl, role, content)
-
-  if (compareChatMessages?.querySelector('[data-compare-starter]')) {
-    withoutAutoAnimate(compareChatMessages, () => compareChatMessages.querySelector('[data-compare-starter]')?.remove())
-  }
-  compareChatMessages.appendChild(msgEl)
-  compareChatMessages.scrollTop = compareChatMessages.scrollHeight
-  return msgEl
-}
-
-function appendCompareActionButtons(msgEl, role, content) {
-  if (!content || content.includes('chat-error-text')) return
-  const actionsEl = document.createElement('div')
-  actionsEl.className = 'message-actions'
-  actionsEl.style.display = 'flex'
-  actionsEl.style.gap = '8px'
-  actionsEl.style.marginTop = '4px'
-  actionsEl.style.alignSelf = role === 'user' ? 'flex-end' : 'flex-start'
-
-  const copyBtn = document.createElement('button')
-  copyBtn.className = 'msg-action-btn'
-  copyBtn.innerHTML = `${icon('clipboard', 12, 'style="vertical-align:-2px;margin-right:3px"')}복사`
-  copyBtn.style.background = 'none'
-  copyBtn.style.border = 'none'
-  copyBtn.style.color = 'var(--text-muted)'
-  copyBtn.style.fontSize = '11px'
-  copyBtn.style.cursor = 'pointer'
-  copyBtn.title = '텍스트 복사'
-  copyBtn.addEventListener('click', () => {
-    const text = chatMessageText(msgEl.querySelector('.message-bubble'))
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).then(() => {
-        showToast('텍스트가 복사되었습니다.', 'success')
-      }).catch(() => showToast('복사 실패', 'error'))
-    }
-  })
-  actionsEl.appendChild(copyBtn)
-  msgEl.appendChild(actionsEl)
-}
-
-function createChatTypingBubble() {
-  const bubbleEl = document.createElement('div')
-  bubbleEl.className = 'message-bubble'
-  const label = escapeHtml(t('common:legacy.ui.1046') || 'AI is preparing a response')
-  bubbleEl.innerHTML = `<div class="typing-container" role="status" aria-live="polite"><svg class="typing-spinner" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span class="typing-text" data-i18n="common:legacy.ui.1046">${label}</span></div>`
-  return bubbleEl
-}
-
-function appendCompareTypingIndicator() {
-  const msgEl = document.createElement('div')
-  msgEl.className = 'chat-message assistant temp-typing'
-  msgEl.appendChild(createChatTypingBubble())
-  if (compareChatMessages?.querySelector('[data-compare-starter]')) {
-    withoutAutoAnimate(compareChatMessages, () => compareChatMessages.querySelector('[data-compare-starter]')?.remove())
-  }
-  compareChatMessages.appendChild(msgEl)
-  compareChatMessages.scrollTop = compareChatMessages.scrollHeight
-  return msgEl
-}
-
-function removeCompareTypingIndicator() {
-  withoutAutoAnimate(compareChatMessages, () => {
-    compareChatMessages?.querySelectorAll('.temp-typing').forEach(el => el.remove())
-  })
-}
-
-function setPromptSubmitBtnState(btn, isGenerating) {
-  if (!btn) return
-  const labelKey = isGenerating ? 'chat:composer.stop' : 'chat:composer.send'
-  const label = (isGenerating ? t('chat:composer.stop') : t('chat:composer.send')) || (isGenerating ? '답변 생성 중단' : '전송')
-  btn.dataset.state = isGenerating ? 'streaming' : 'idle'
-  btn.dataset.i18nTitle = labelKey
-  btn.dataset.i18nAriaLabel = labelKey
-  btn.title = label
-  btn.setAttribute('aria-label', label)
-  btn.innerHTML = isGenerating
-    ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>`
-    : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>`
-}
-
-function updateCompareChatSendBtnIcon(isGenerating) {
-  setPromptSubmitBtnState(compareChatSendBtn, isGenerating)
-}
-
-function renderCompareGreeting() {
-  if (!compareChatMessages) return
-  const titlesHtml = compareChatState.docs
-    .map((d, i) => `<span class="chat-empty-compare-doc">${i + 1}. ${escapeHtml((d.metadata && d.metadata.title) ? d.metadata.title : d.filename)}</span>`)
-    .join('')
-  const prompts = [
-    t('chat:compare.promptMethod'),
-    t('chat:compare.promptResults'),
-    t('chat:compare.promptLimits'),
-  ]
-  compareChatMessages.innerHTML = `
-    <div class="chat-empty-starter" data-compare-starter>
-      <p class="chat-empty-lead">${escapeHtml(t('chat:compare.lead', { count: compareChatState.docs.length }))}</p>
-      <div class="chat-empty-compare-docs">${titlesHtml}</div>
-      <span class="chat-empty-label">${escapeHtml(t('chat:suggestions.label'))}</span>
-      <div class="chat-starter-chips">
-        ${prompts.map(item => `<button type="button" class="chat-starter-chip" data-compare-prompt="${escapeHtml(item)}">${escapeHtml(item)}</button>`).join('')}
-      </div>
-    </div>
-  `
-}
-
-// location.hash 대입은 브라우저에 따라 popstate와 hashchange를 둘 다 발생시켜,
-// 두 리스너가 각각 handleRouting()을 호출하면서 openCompareScreen이 같은 문서
-// 조합에 대해 중복 실행되는 경쟁 조건이 있었다(인사말 메시지가 두 번 렌더링됨).
-// 첫 호출이 아직 비동기 작업 중일 때 같은 조합의 재진입 호출을 걸러낸다.
-let compareOpeningIdsKey = null
-
-async function openCompareScreen(docs, shouldPushState = true, fromWorkspace = false) {
-  if (tabWorkspace && !fromWorkspace) return tabWorkspace.route(`#compare?ids=${docs.map(doc => encodeURIComponent(doc.id)).join(',')}`, { push: shouldPushState })
-  const docIds = docs.map(d => d.id)
-  const idsKey = JSON.stringify([...docIds].sort())
-
-  if (compareOpeningIdsKey === idsKey) return
-  if (JSON.stringify([...compareChatState.docIds].sort()) === idsKey) { showCompareScreen(); return }
-  compareOpeningIdsKey = idsKey
-
-  if (compareChatState.activeStream) { compareChatState.activeStream(); compareChatState.activeStream = null }
-  compareChatState = { docIds, docs, history: [], activeStream: null, currentText: '' }
-
-  if (shouldPushState) {
-    history.pushState({ screen: 'compare', ids: docIds }, '', `#compare?ids=${docIds.map(encodeURIComponent).join(',')}`)
-  }
-
-  if (compareDocChips) {
-    compareDocChips.innerHTML = docs.map(d => {
-      const title = (d.metadata && d.metadata.title) ? d.metadata.title : d.filename
-      return `<span class="compare-doc-chip" title="${escapeHtml(title)}">${escapeHtml(title)}</span>`
-    }).join('')
-  }
-
-  if (compareChatMessages) compareChatMessages.innerHTML = ''
-  showCompareScreen()
-
-  try {
-    const res = await getCompareChatHistoryAPI(docIds)
-    const savedHistory = res.history || []
-    if (savedHistory.length === 0) {
-      renderCompareGreeting()
-    } else {
-      savedHistory.forEach(msg => {
-        renderCompareChatMessage(msg.role, msg.role === 'assistant' ? formatChatHtml(msg.content) : msg.content, msg.role === 'assistant')
-        compareChatState.history.push({ role: msg.role, content: msg.content })
-      })
-    }
-  } catch (err) {
-    console.warn('비교 채팅 기록 로드 실패:', err)
-    renderCompareGreeting()
-  } finally {
-    if (compareOpeningIdsKey === idsKey) compareOpeningIdsKey = null
-  }
-}
-
-async function sendCompareChatMessage() {
-  if (compareChatState.docIds.length < COMPARE_MIN_DOCS) return
-  if (compareChatState.activeStream) return
-
-  const text = compareChatInput.value.trim()
-  if (!text) return
-
-  compareChatInput.value = ''
-  compareChatInput.style.height = 'auto'
-
-  renderCompareChatMessage('user', text)
-  compareChatState.history.push({ role: 'user', content: text })
-
-  appendCompareTypingIndicator()
-  compareChatInput.disabled = true
-  updateCompareChatSendBtnIcon(true)
-
-  let accumulatedText = ''
-  let replyBubble = null
-  let firstToken = true
-  compareChatState.currentText = ''
-
-  compareChatState.activeStream = streamCompareChatAPI(
-    compareChatState.docIds,
-    compareChatState.history,
-    // onToken
-    (token) => {
-      if (firstToken) {
-        if (!token.trim()) return
-        removeCompareTypingIndicator()
-        replyBubble = renderCompareChatMessage('assistant', '', true).querySelector('.message-bubble')
-        firstToken = false
-      }
-      accumulatedText += token
-      compareChatState.currentText = accumulatedText
-      replyBubble.innerHTML = formatChatHtml(accumulatedText)
-      compareChatMessages.scrollTop = compareChatMessages.scrollHeight
-    },
-    // onDone
-    () => {
-      compareChatState.activeStream = null
-      compareChatState.history.push({ role: 'assistant', content: accumulatedText })
-      if (replyBubble) {
-        replyBubble.innerHTML = formatChatHtml(accumulatedText)
-        if (replyBubble.parentElement) appendCompareActionButtons(replyBubble.parentElement, 'assistant', accumulatedText)
-      }
-      compareChatInput.disabled = false
-      updateCompareChatSendBtnIcon(false)
-      compareChatInput.focus()
-    },
-    // onError
-    (err) => {
-      removeCompareTypingIndicator()
-      compareChatState.activeStream = null
-      if (firstToken) {
-        renderCompareChatMessage('assistant', `<span class="chat-error-text">${icon('alertTriangle', 13, 'style="vertical-align:-2px;margin-right:3px"')}답변 중 오류가 발생했습니다: ${escapeHtml(err.message)}</span>`, true)
-      } else if (replyBubble) {
-        replyBubble.innerHTML += `<br><br><span style="color: var(--error);">[오류: ${err.message}]</span>`
-      }
-      compareChatInput.disabled = false
-      updateCompareChatSendBtnIcon(false)
-      compareChatInput.focus()
-    }
-  )
-}
-
-if (compareChatMessages) {
-  compareChatMessages.addEventListener('click', (event) => {
-    const starterBtn = event.target.closest('[data-compare-prompt]')
-    if (starterBtn && !compareChatState.activeStream) {
-      compareChatInput.value = starterBtn.dataset.comparePrompt || ''
-      sendCompareChatMessage()
-    }
-  })
-}
-
-if (compareChatSendBtn) {
-  compareChatSendBtn.addEventListener('click', () => {
-    if (compareChatState.activeStream) {
-      compareChatState.activeStream()
-      compareChatState.activeStream = null
-      removeCompareTypingIndicator()
-      if (compareChatState.currentText) {
-        compareChatState.history.push({ role: 'assistant', content: compareChatState.currentText })
-      } else {
-        compareChatState.history.pop()
-      }
-      showToast('답변 생성이 중단되었습니다.', 'info')
-      compareChatInput.disabled = false
-      updateCompareChatSendBtnIcon(false)
-      compareChatInput.focus()
-    } else {
-      sendCompareChatMessage()
-    }
-  })
-}
-
-if (compareChatInput) {
-  compareChatInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
-      e.preventDefault()
-      sendCompareChatMessage()
-    }
-  })
-  compareChatInput.addEventListener('input', () => {
-    compareChatInput.style.height = 'auto'
-    compareChatInput.style.height = `${compareChatInput.scrollHeight}px`
-  })
-}
-
-if (compareBackBtn) {
-  compareBackBtn.addEventListener('click', () => {
-    if (compareChatState.activeStream) { compareChatState.activeStream(); compareChatState.activeStream = null }
-    showLibraryScreen()
-  })
-}
 
 // 라이브러리 전용 키보드 단축키. 텍스트 입력 중에는 브라우저 기본 동작을 보존한다.
 document.addEventListener('keydown', async e => {
@@ -8680,18 +8385,30 @@ async function launchCompareByDocIds(docIds) {
   const uniqueIds = [...new Set((docIds || []).filter(Boolean))].slice(0, COMPARE_MAX_DOCS)
   if (uniqueIds.length < COMPARE_MIN_DOCS) return
   researchGraphController?.exitFullscreenIfActive()
-  try {
-    const docs = await Promise.all(uniqueIds.map(id => fetchLibraryDoc(id)))
-    await openCompareScreen(docs)
-  } catch (err) {
-    console.error('[ResearchGraph] Failed to open compare chat:', err)
-    showToast('논문을 불러오지 못했습니다.', 'error')
-  }
+  await openCompareChat(uniqueIds)
+}
+
+// A compare conversation in the AI panel. A deleted paper keeps its place in the set;
+// the server marks such a conversation read-only.
+async function openCompareChat(ids) {
+  const unique = [...new Set(ids.filter(Boolean))]
+  if (unique.length < COMPARE_MIN_DOCS || unique.length > COMPARE_MAX_DOCS) return
+  const docs = await Promise.all(unique.map(id => fetchLibraryDoc(id).then(
+    doc => ({ id, title: doc.metadata?.title || doc.filename || id }),
+    () => ({ id, title: t('chat:compare.deletedPaper') }),
+  )))
+  return aiPanel?.open({ target: compareTarget(docs) })
 }
 
 // Library, graph and AI Chats entry points open the paper's latest conversation in the AI panel.
 function openDocumentChat(doc) {
-  return aiPanel?.open({ target: { kind: 'document', id: doc.id, label: doc.metadata?.title || doc.filename }, recent: true })
+  return aiPanel?.open({ target: { kind: 'document', id: doc.id, label: doc.metadata?.title || doc.filename } })
+}
+
+// The selected node's papers ride along with every graph question (see graphAdapter.js).
+function openGraphAiPanel() {
+  researchGraphController?.exitFullscreenIfActive()
+  return aiPanel?.open({ target: { kind: 'graph', id: 'graph', label: t('chat:panel.targets.graph') } })
 }
 
 async function openGraphPaperChat(docId) {
@@ -9144,6 +8861,7 @@ researchGraphController = createResearchGraphController({
   openLibraryDetailPanel,
   openAnnotationTarget,
   openGraphPaperChat,
+  openGraphAiPanel,
   launchCompareByDocIds,
   openWhiteboardForSeed: docId => {
     researchGraphController?.exitFullscreenIfActive()
@@ -9159,21 +8877,7 @@ researchGraphController = createResearchGraphController({
   },
   COMPARE_MIN_DOCS,
   COMPARE_MAX_DOCS,
-  mountChatModelPicker: (containerEl) => {
-    if (!containerEl) return null
-    graphChatPicker = new ProviderModelPicker(containerEl, {
-      compact: true,
-      onChange: (provider, model) => changeProviderAndModel('graph', provider, model),
-    })
-    const { provider, model } = settingGraphPicker.getValue()
-    graphChatPicker.setValue(provider, model)
-    return graphChatPicker
-  },
-  streamGraphChatAPI,
-  formatChatHtml: (text) => formatChatHtml(text, 0),
-  decorateCodeBlocks,
-  installCodeCopy,
-  chatMessageText,
+  onAiContextChange: () => aiPanel?.contextChanged(),
   fetchLibraryGraph,
   fetchLibraryDoc,
   fetchGraphNodeQuestions,
@@ -10781,16 +10485,14 @@ function loadLibraryDetailNotes(doc) {
 }
 
 // "질문" 탭: 문서별 질문 개수를 직접 세는 API/필드가 없어(메시지 단위 카운트는
-// 제공되지 않음), 이 문서에 대해 실제로 나눈 AI 어시스턴트 대화 세션 수/목록으로
-// 대체한다 - getChatSessionsAPI()는 이미 AI Chats 페이지가 쓰는 기존 엔드포인트다.
+// 제공되지 않음), 이 문서에 대해 나눈 AI 대화 목록으로 대체한다.
 async function loadLibraryDetailQuestions(doc) {
   const section = $('lib-detail-panel-questions')
   const countEl = $('lib-detail-tab-count-questions')
   if (!section) return
   section.innerHTML = `<p class="lib-detail-empty">불러오는 중…</p>`
   try {
-    const data = await getChatSessionsAPI(doc.document_mode || 'research')
-    const sessions = (data.sessions || []).filter(s => s.doc_id === doc.id)
+    const sessions = (await listConversationsAPI({ kind: 'document', target: doc.id })) || []
     if (countEl) { countEl.textContent = String(sessions.length); countEl.classList.toggle('hidden', sessions.length === 0) }
     if (sessions.length === 0) {
       section.innerHTML = `<p class="lib-detail-empty">이 ${(doc.document_mode || 'research') === 'general' ? '문서' : '논문'}에 대해 나눈 AI 대화가 없습니다.</p>`
@@ -10806,7 +10508,7 @@ async function loadLibraryDetailQuestions(doc) {
       item.addEventListener('click', async () => {
         try {
           closeLibraryDetailPanel()
-          await openDocumentChat(doc)
+          await aiPanel?.open({ target: { kind: 'document', id: doc.id, label: doc.metadata?.title || doc.filename }, conversationId: sessions[Number(item.dataset.idx)].id })
         } catch {
           showToast('대화를 열 수 없습니다.', 'error')
         }
@@ -11769,8 +11471,7 @@ async function finishDocumentPreparation(doc, isCurrentOpen, { blocking = false 
 // 대해 중복 실행되는 경쟁 조건이 있었다(state.sessionId는 함수 맨 앞에서 동기적으로
 // 설정되지만 viewerScreen이 active가 되는 시점은 그보다 한참 뒤라서, 두 번째 호출이
 // 라우터의 "이미 열려있는 문서면 스킵" 가드를 통과해버림). 그 결과 채팅 히스토리가
-// 두 번 렌더링되는 등의 중복 문제가 생겼다. 비교 화면의 openCompareScreen에 적용한
-// 것과 동일한 패턴으로, 같은 문서를 여는 재진입 호출을 걸러낸다.
+// 두 번 렌더링되는 등의 중복 문제가 생겼다. 같은 문서를 여는 재진입 호출을 걸러낸다.
 let docOpeningId = null
 let documentOpenGeneration = 0
 
@@ -19109,47 +18810,12 @@ async function handleRouting() {
       }
       location.hash = 'library'
     } else if (hash.startsWith('#compare?ids=')) {
-      const idsParam = hash.split('?ids=')[1]
-      const ids = (idsParam || '').split(',').map(decodeURIComponent).filter(Boolean)
-      if (ids.length >= COMPARE_MIN_DOCS && ids.length <= COMPARE_MAX_DOCS) {
-        if (JSON.stringify(compareChatState.docIds) === JSON.stringify(ids) && compareScreen.classList.contains('active')) {
-          return
-        }
-        try {
-          const docs = await Promise.all(ids.map(id => fetchLibraryDoc(id)))
-          if (docs.every(Boolean)) {
-            await openCompareScreen(docs, false)
-            return
-          }
-        } catch (err) {
-          console.warn('[Router] 비교 문서 로드 실패:', err)
-        }
-      }
-      showToast(documentUiCopy('비교할 논문 정보를 불러올 수 없습니다.', workspaceModeController.getMode()), 'error')
+      const ids = (hash.split('?ids=')[1] || '').split(',').map(decodeURIComponent)
       location.hash = 'library'
+      await openCompareChat(ids)
     } else if (hash.startsWith('#chat?id=')) {
-      // AI Chats 목록의 "대화" 버튼이 이 해시로 바꾸면(hashchange) 여기로
-      // 들어온다 - AI Chats 페이지를 보여준 뒤 AI 패널에서 그 논문의 대화를 연다.
-      const params = new URLSearchParams(hash.slice('#chat?'.length))
-      const docId = params.get('id')
-      if (docId) {
-        try {
-          notifyWorkspace('load-progress', { stage: 'metadata', percent: 10 })
-        const doc = await fetchLibraryDoc(docId)
-          if (doc) {
-            if (viewerScreen.classList.contains('active') || !libraryScreen.classList.contains('active')) {
-              await showLibraryScreen(false, 'chats')
-            } else if (state.currentWorkspacePage !== 'chats') {
-              await showWorkspacePage('chats', { pushState: false })
-            }
-            await openDocumentChat(doc)
-            return
-          }
-        } catch (err) {
-          console.warn('[Router] 논문 채팅 문서 로드 실패:', err)
-        }
-      }
-      showToast(documentUiCopy('대화할 논문 정보를 불러올 수 없습니다.', workspaceModeController.getMode()), 'error')
+      // A paper's latest conversation opens inside the AI Chats page.
+      pendingChatDoc = new URLSearchParams(hash.slice('#chat?'.length)).get('id')
       location.hash = 'chats'
     } else {
       let rawPage = hash.replace('#', '') || 'dashboard'
@@ -19650,7 +19316,7 @@ function installReaderWorkspaceRuntime() {
     }),
     openEvidence: openEvidenceInViewer,
     createMemoFromAnswer: (context, answer) => createMemoFromQuotedAnswer(context, answer),
-    openAiPanel: opts => shellAiPanel()?.open({ target: aiPanelTarget(), recent: !opts.conversationId, ...opts }),
+    openAiPanel: opts => shellAiPanel()?.open({ target: aiPanelTarget(), ...opts }),
     navigateHash: async hash => {
       const target = viewerAnnotationTargetFromParams(new URLSearchParams(hash.split('?')[1]))
       if (target) await navigateToViewerAnnotation(target)
