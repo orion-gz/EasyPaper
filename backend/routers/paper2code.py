@@ -18,7 +18,7 @@ from routers.upload import require_session_owner
 from services import db, document_workers, lab, paper2code
 from services.auth import get_current_user
 from services.context_retrieval import restore_evidence, retrieve_context, validate_evidence_citations
-from services.conversations import conversation_title, message_key, require_conversation
+from services.conversations import conversation_title, create_conversation, message_key, require_conversation
 from services.document_policy import build_assistant_prompt
 from services.document_tasks import get_task
 from services.llm_client import ephemeral_session_id, get_sent_evidence, stream_with_override
@@ -958,10 +958,7 @@ async def stream_paper2code_chat(
         lab_model = None
     ensure_processing_allowed(merged_doc, "paper2code", provider=effective_provider)
     conversation = await asyncio.to_thread(
-        require_conversation, req.conversation_id, current_user, "paper2code", doc_id,
-        conversation_title(req.question), True)
-    _, scope = message_key(conversation)
-    session_key = conversation["session_key"]
+        require_conversation, req.conversation_id, current_user, "paper2code", doc_id, "", False)
     enforce_rate_limit("chat", current_user)
 
     project = db.db_get_paper2code_project(doc_id)
@@ -982,6 +979,12 @@ async def stream_paper2code_chat(
         current_page=retrieval_page,
         content_revision=content_revision,
     )
+
+    # 새 대화는 거절될 수 있는 검사가 다 끝난 뒤에 만든다(빈 대화가 목록에 남지 않게).
+    conversation = conversation or await asyncio.to_thread(
+        create_conversation, current_user, "paper2code", doc_id, conversation_title(req.question))
+    _, scope = message_key(conversation)
+    session_key = conversation["session_key"]
 
     filename = session.get("filename") or merged_doc.get("filename") or doc_id
     document_mode = merged_doc.get("document_mode", "research")

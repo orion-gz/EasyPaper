@@ -208,3 +208,20 @@ def test_whiteboard_checks_policy_on_every_board_paper_not_only_the_evidence_one
     r = _ask(test_client, kind="whiteboard", board_id=board["id"], new_conversation=True,
              graph_context="Paper: Vanilla Transformer", related_doc_ids=["rgchat-doc-1", "rgchat-doc-2"])
     assert r.status_code == 409 and r.json()["code"] == "external_processing_blocked"
+
+
+def _refuse(*_a, **_k):
+    from fastapi import HTTPException
+    raise HTTPException(status_code=429, detail="slow down")
+
+
+def test_a_refused_graph_or_compare_send_leaves_no_conversation(test_client, isolated_dirs, monkeypatch):
+    _two_papers(isolated_dirs)
+    _fake_stream(monkeypatch)
+    monkeypatch.setattr(chat_module, "enforce_rate_limit", _refuse)
+    assert _ask(test_client, new_conversation=True, **_NODE).status_code == 429
+    r = test_client.post("/api/chat/compare/stream", json={
+        "doc_ids": ["rgchat-doc-1", "rgchat-doc-2"], "new_conversation": True,
+        "messages": [{"role": "user", "content": "ghost"}]})
+    assert r.status_code == 429
+    assert test_client.get("/api/conversations").json()["conversations"] == []

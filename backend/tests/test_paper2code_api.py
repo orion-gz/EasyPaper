@@ -867,3 +867,24 @@ def test_patch_reset_clamps_out_of_bounds_comments_and_general_mode_hides_stale_
     assert elig_resp.status_code == 200
     assert elig_resp.json()["eligible"] is False
     assert elig_resp.json()["has_project"] is True
+
+
+def test_a_refused_paper2code_send_leaves_no_conversation(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    _setup_isolated_db(tmp_path, monkeypatch, "ghost.db")
+    db.create_user("alice", "hash")
+    db.db_save_document("doc_g", "alice", "g.pdf", str(tmp_path / "g.pdf"), 1, {"title": "G"})
+    db.db_upsert_paper2code_project("doc_g", status="ready", language="python", overview_summary="G")
+    session = {"id": "doc_g", "username": "alice", "filename": "g.pdf", "document_mode": "research",
+               "document_type": "research_paper", "content_revision": 1, "processing_policy": "inherit",
+               "pages": [{"page_num": 1, "text": "x"}]}
+    monkeypatch.setattr("routers.paper2code.require_session_owner", lambda sid, u: session)
+
+    def refuse(*_a, **_k):
+        raise HTTPException(status_code=429, detail="slow down")
+    monkeypatch.setattr("routers.paper2code.enforce_rate_limit", refuse)
+    app.dependency_overrides[auth.get_current_user] = lambda: "alice"
+    client = TestClient(app)
+    r = client.post("/api/paper2code/doc_g/chat/stream", json={"question": "ghost", "target_type": "full_example"})
+    assert r.status_code == 429
+    assert client.get("/api/conversations", params={"kind": "paper2code"}).json()["conversations"] == []

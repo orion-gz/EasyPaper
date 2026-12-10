@@ -596,8 +596,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
         ensure_documents_processing_allowed(all_docs, "whiteboard" if whiteboard else "graph_chat")
     doc_ids, docs = all_ids[:MAX_GRAPH_CHAT_DOCS], all_docs[:MAX_GRAPH_CHAT_DOCS]
     conversation = await asyncio.to_thread(
-        require_conversation, data.conversation_id, current_user, data.kind, target,
-        conversation_title(latest_question), True)
+        require_conversation, data.conversation_id, current_user, data.kind, target, "", False)
     enforce_rate_limit("chat", current_user)
 
     titles_by_doc = {doc_id: (doc.get("metadata") or {}).get("title") or doc.get("filename") or doc_id
@@ -732,6 +731,9 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 chunk_items += [{**item, "section": f"{label[doc_id]} {item['section']}".strip()} for item in ctx.evidence]
 
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
+    # 새 대화는 거절될 수 있는 검사가 다 끝난 뒤에 만든다(빈 대화가 목록에 남지 않게).
+    conversation = conversation or await asyncio.to_thread(
+        create_conversation, current_user, data.kind, target, conversation_title(latest_question))
     message_doc = conversation["id"]
     await asyncio.to_thread(db_save_chat_message, message_doc, "user", latest_question, conversation_id=message_doc)
 
@@ -767,8 +769,7 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
     ensure_documents_processing_allowed(docs, "chat")
     latest_question = data.messages[-1].content if data.messages else ""
     conversation = await asyncio.to_thread(
-        require_conversation, data.conversation_id, current_user, "compare", compare_target(doc_ids),
-        conversation_title(latest_question), True)
+        require_conversation, data.conversation_id, current_user, "compare", compare_target(doc_ids), "", False)
     enforce_rate_limit("chat", current_user)
 
     per_doc_budget = COMPARE_TOTAL_CONTEXT_CHARS // len(doc_ids)
@@ -792,6 +793,8 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
 
         paper_blocks.append(f"\n\n===== 논문 {idx}: {title} =====\n{paper_text}")
 
+    conversation = conversation or await asyncio.to_thread(
+        create_conversation, current_user, "compare", compare_target(doc_ids), conversation_title(latest_question))
     compare_id = compare_key(doc_ids)
     db_upsert_compare_session(compare_id, current_user, doc_ids)
     titles_list = "\n".join(f"- 논문 {i}: {t}" for i, t in enumerate(titles, start=1))
