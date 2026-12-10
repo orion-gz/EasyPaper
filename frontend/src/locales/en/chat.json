@@ -91,5 +91,6 @@
   "page.starter.dashboardGeneral": "List the documents I left half-read and what to pick up next",
   "page.starter.history": "Summarize what I read in this period and what my questions show",
   "page.starter.notes": "Group my notes by topic and write review questions",
-  "page.excluded": "{{count}} local-only items were not sent to the external AI."
+  "page.excluded_one": "{{count}} local-only item was not sent to the external AI.",
+  "page.excluded_other": "{{count}} local-only items were not sent to the external AI."
 }

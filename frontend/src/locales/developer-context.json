@@ -10278,7 +10278,10 @@
   "chat:page.starter.notes": {
     "description": "Starter question in an empty AI panel conversation on the notes page."
   },
-  "chat:page.excluded": {
+  "chat:page.excluded_one": {
+    "description": "Toast shown when local-only documents were left out of a page conversation sent to an external AI. {{count}} is the number left out."
+  },
+  "chat:page.excluded_other": {
     "description": "Toast shown when local-only documents were left out of a page conversation sent to an external AI. {{count}} is the number left out."
   }
 }

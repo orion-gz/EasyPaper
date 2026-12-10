@@ -32,7 +32,7 @@ const readWidth = () => {
  * `inline`: mount the panel inside that element, always shown, with no topbar button,
  * shortcut, resizer or global handle (the AI Chats page).
  */
-export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = async () => true, inline = null }) {
+export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = async () => true, inline = null, openExternal = url => window.open(url, '_blank', 'noopener') }) {
   const state = createPanelState({ storage: (() => { try { return localStorage } catch { return null } })() })
   const adapterFor = target => (target ? adapters[target.kind] : null)
   let focusedKey = null
@@ -729,6 +729,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
 
   // Citations open the passage in the target's own tab.
   messagesEl.addEventListener('click', event => {
+    const link = event.target.closest('a[href^="http"]')
+    if (link) { event.preventDefault(); openExternal(link.href); return }  // never navigate the app away
     const citation = event.target.closest('[data-page-citation]')
     const { target } = state.get()
     if (citation && target) adapterFor(target).onCitation?.(target, citation)
