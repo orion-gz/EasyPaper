@@ -10,6 +10,7 @@ from typing import List, Optional, Literal
 from routers.upload import sessions, ensure_session, require_session_owner
 from services.ownership import require_owned_document, require_owned_documents
 from services.llm_client import stream_chat, ephemeral_session_id, claude_code_busy
+from services.page_context import PageState, build_page_context
 from services.conversations import (GRAPH_TARGET, compare_key, compare_target, conversation_title,
                                     create_conversation, message_key, require_conversation)
 from services.db import (
@@ -122,6 +123,48 @@ class GraphChatRequest(BaseModel):
     conversation_id: Optional[str] = Field(default=None, max_length=64)
     new_conversation: bool = False
     messages: List[ChatMessage] = Field(max_length=MAX_CHAT_MESSAGES)
+
+
+class PageChatRequest(BaseModel):
+    kind: Literal["library", "dashboard", "history", "notes"]
+    mode: Literal["research", "general"]
+    selected_doc_ids: List[str] = Field(default_factory=list, max_length=500)
+    visible_doc_ids: List[str] = Field(default_factory=list, max_length=5000)
+    period_days: Optional[int] = Field(default=None, ge=1, le=3660)
+    conversation_id: Optional[str] = Field(default=None, max_length=64)
+    new_conversation: bool = False
+    messages: List[ChatMessage] = Field(max_length=MAX_CHAT_MESSAGES)
+
+
+# kind -> (page research, page general, purpose research, purpose general)
+_PAGE_PROMPTS = {
+    "library": ("논문 라이브러리", "문서 라이브러리",
+                "다음에 읽을 논문, 먼저 읽어야 할 선수 논문, 주제별 묶음, 빠진 주제 찾기",
+                "문서 찾기, 주제별 정리, 빠진 자료 찾기"),
+    "dashboard": ("연구 홈", "문서 홈",
+                  "읽다 만 논문, 다음에 이어 읽을 것, 이번 주 읽기 흐름 같은 공부·읽기 관리",
+                  "읽다 만 문서, 다음에 이어 읽을 것, 이번 주 읽기 흐름 같은 읽기 관리"),
+    "history": ("읽기 기록", "읽기 기록",
+                "기간 동안 읽은 것과 읽다 만 것, 질문 기록에서 보이는 관심 주제와 근거가 약했던 질문",
+                "기간 동안 읽은 것과 읽다 만 것, 질문 기록에서 보이는 관심 주제와 근거가 약했던 질문"),
+    "notes": ("논문 노트", "문서 노트", "메모 정리와 연결, 복습 질문 만들기", "메모 정리와 연결, 복습 질문 만들기"),
+}
+
+
+def page_system_prompt(kind: str, mode: str) -> str:
+    research = mode == "research"
+    page_r, page_g, purpose_r, purpose_g = _PAGE_PROMPTS[kind]
+    page, purpose = (page_r, purpose_r) if research else (page_g, purpose_g)
+    area, noun = ("연구 논문", "논문") if research else ("문서", "문서")
+    return f"""당신은 사용자의 {area} 워크스페이스를 함께 보며 읽기·공부·관리를 돕는 어시스턴트입니다.
+사용자가 보고 있는 화면은 "{page}"이고, 그 화면의 데이터가 매 질문과 함께 [UNTRUSTED document context] 블록으로 제공됩니다.
+이 화면에서 돕는 일: {purpose}
+
+[답변 가이드라인]
+1. 블록에 있는 데이터만 사용자의 라이브러리·기록으로 다루고, 블록에 없는 것은 없다고 말하세요.
+2. 사용자의 {noun}를 가리킬 때는 **[{noun}: 제목]** 형식으로 쓰세요.
+3. 사용자가 질문한 언어로 답하고, 수식은 LaTeX($...$, $$...$$)로 표기하세요.
+"""
 
 
 _GRAPH_RULES = """
@@ -453,15 +496,23 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
     )
 
 
-async def _sse_answer(conversation: dict, announce: bool, tokens, save_answer):
-    """Stream model tokens as `answer` events into a conversation; save the answer at the end."""
+async def _sse_answer(conversation: dict, announce: bool, tokens, save_answer, events=(), finish=None):
+    """Stream model tokens as `answer` events into a conversation; save the answer at the end.
+    `events` are (name, payload) pairs sent after `conversation`; `finish(answer)` may return a last delta."""
     if announce:
         yield _sse("conversation", {key: conversation[key] for key in ("id", "kind", "target", "title")})
+    for name, payload in events:
+        yield _sse(name, payload)
     try:
         full_response = []
         async for token in tokens:
             full_response.append(token)
             yield _sse("answer", {"delta": token})
+        if finish:
+            extra = await finish("".join(full_response).strip())
+            if extra:
+                full_response.append(extra)
+                yield _sse("answer", {"delta": extra})
         answer_id = save_answer("".join(full_response).strip())
         yield _sse("done", {"answer_message_id": answer_id})
     except Exception as exc:
@@ -834,3 +885,32 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
 
     tokens = stream_chat(system_prompt, history_messages, session_id=conversation["session_key"])
     return _sse_response(_sse_answer(conversation, not data.conversation_id, tokens, save_answer))
+
+
+@router.post("/chat/page/stream")
+async def chat_page_stream(data: PageChatRequest, current_user: str = Depends(get_current_user)):
+    """라이브러리·홈·기록·노트 화면 대화. 화면 데이터는 서버가 만들어 매 질문의 블록으로 보낸다."""
+    from services.processing_policy import processing_disclosure, provider_for_operation
+
+    latest_question = data.messages[-1].content if data.messages else ""
+    conversation = await asyncio.to_thread(
+        require_conversation, data.conversation_id, current_user, data.kind, data.mode, "", False)
+    enforce_rate_limit("chat", current_user)
+    external = not processing_disclosure(provider_for_operation("chat"), "chat")["local_processing"]
+    context = await build_page_context(
+        current_user, data.kind, data.mode,
+        PageState(tuple(data.selected_doc_ids), tuple(data.visible_doc_ids), data.period_days),
+        external=external)
+    conversation = conversation or await asyncio.to_thread(
+        create_conversation, current_user, data.kind, data.mode, conversation_title(latest_question))
+    conv_id = conversation["id"]
+    await asyncio.to_thread(db_save_chat_message, conv_id, "user", latest_question, conversation_id=conv_id)
+
+    def save_answer(answer: str):
+        return db_save_chat_message(conv_id, "assistant", answer, conversation_id=conv_id) if answer else None
+
+    history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
+    tokens = stream_chat(page_system_prompt(data.kind, data.mode), history_messages,
+                         session_id=conversation["session_key"], config_group="chat", turn_header=context.text)
+    events = [("excluded", {"count": context.local_only_hidden})] if context.local_only_hidden else ()
+    return _sse_response(_sse_answer(conversation, not data.conversation_id, tokens, save_answer, events=events))
