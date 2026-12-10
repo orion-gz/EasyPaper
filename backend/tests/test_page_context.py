@@ -168,3 +168,32 @@ def test_dashboard_hides_local_only_for_external(isolated_dirs, monkeypatch):
     ext = _ctx("dashboard", external=True)
     assert "Private" not in ext.text and "비밀" not in ext.text and ext.local_only_hidden == 1
     assert "Private" in _ctx("dashboard").text
+
+
+def test_history_ignores_events_of_other_modes_with_a_local_provider(isolated_dirs, monkeypatch):
+    _doc("A", "Alpha")
+    _doc("G", "GeneralMemo", mode="general")
+    _patch_timeline(monkeypatch, [
+        {"type": "read", "doc_id": "A", "doc_title": "Alpha", "timestamp": _ago(1), "is_deleted": False},
+        {"type": "read", "doc_id": "G", "doc_title": "GeneralMemo", "timestamp": _ago(1), "is_deleted": True}])
+    text = _ctx("history").text
+    assert "GeneralMemo" not in text and "- [논문: Alpha] 20" in text
+
+
+def test_dashboard_week_minutes_follow_reading_rows_and_hide_trashed_local_only(isolated_dirs, monkeypatch):
+    _doc("A", "Alpha")
+    _doc("T", "Trashed")
+    db.db_add_reading_time("A", "testuser", "reading", 600)
+    db.db_add_reading_time("T", "testuser", "reading", 1200)
+    db.db_update_processing_policy("T", "local_only")
+    soft_delete_document("T")
+    _patch_timeline(monkeypatch, [])
+
+    async def recs(username):
+        return None
+    monkeypatch.setattr("services.page_context.get_cached_reading_recommendations", recs)
+    local = _ctx("dashboard").text
+    assert "최근 7일 읽은 시간 30분" in local
+    assert "- " + _ago(0)[:10] + " 30분" in local
+    ext = _ctx("dashboard", external=True).text
+    assert "최근 7일 읽은 시간 10분" in ext and "[최근 7일 읽은 시간]" not in ext and "30분" not in ext

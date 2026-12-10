@@ -188,13 +188,14 @@ def _parse_ts(value) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-def _allowed_ids(username: str, mode: str, external: bool) -> set[str] | None:
-    """Doc ids (trashed included) whose activity may be shown; None = no restriction."""
+def _allowed_ids(username: str, mode: str, external: bool) -> tuple[set[str], int]:
+    """Doc ids (trashed included) of this mode whose activity may be shown, and
+    how many local_only ones were dropped for an external provider."""
+    docs = [d for d in list_documents(username, include_deleted=True, document_mode=mode) if d.get("username") == username]
     if not external:
-        return None
-    docs = list_documents(username, include_deleted=True, document_mode=mode)
-    return {d["id"] for d in docs
-            if d.get("username") == username and normalize_processing_policy(d.get("processing_policy")) != "local_only"}
+        return {d["id"] for d in docs}, 0
+    kept = {d["id"] for d in docs if normalize_processing_policy(d.get("processing_policy")) != "local_only"}
+    return kept, len(docs) - len(kept)
 
 
 def _minutes(seconds) -> int:
@@ -209,8 +210,7 @@ async def _history(username: str, mode: str, state: PageState, external: bool) -
     cutoff = now - timedelta(days=days) if days else None
 
     def work():
-        _, hidden = _documents(username, mode, external)
-        allowed = _allowed_ids(username, mode, external)
+        allowed, hidden = _allowed_ids(username, mode, external)
         by_id = {d["id"]: d for d in list_documents(username, include_deleted=True, document_mode=mode)}
         secs = db_get_reading_time_stats(username, days, document_mode=mode)["total_seconds_by_doc"]
         return hidden, allowed, by_id, secs
@@ -220,7 +220,7 @@ async def _history(username: str, mode: str, state: PageState, external: bool) -
     for ev in sorted(events, key=lambda e: str(e.get("timestamp"))):
         doc_id = ev.get("doc_id")
         ts = _parse_ts(ev.get("timestamp"))
-        if ts is None or (allowed is not None and doc_id not in allowed) or (cutoff and ts < cutoff):
+        if ts is None or doc_id not in allowed or (cutoff and ts < cutoff):
             continue
         g = groups.setdefault(doc_id, {"first": ts, "last": ts, "title": ev.get("doc_title") or "", "deleted": False, "q": []})
         g["first"], g["last"] = min(g["first"], ts), max(g["last"], ts)
@@ -231,8 +231,7 @@ async def _history(username: str, mode: str, state: PageState, external: bool) -
     for doc_id, g in sorted(groups.items(), key=lambda kv: kv[1]["last"], reverse=True):
         doc = by_id.get(doc_id) or {}
         title = _title(doc) if doc else g["title"]
-        parts = [f"- [{label}: {title}]" + (" (삭제됨)" if g["deleted"] else ""),
-                 f"{g['first']:%Y-%m-%d}~{g['last']:%Y-%m-%d}",
+        parts = [f"- [{label}: {title}]" + (" (삭제됨)" if g["deleted"] else "") + f" {g['first']:%Y-%m-%d}~{g['last']:%Y-%m-%d}",
                  f"읽은 시간 {_minutes(secs.get(doc_id))}분", _status(doc)]
         q = f"질문 {len(g['q'])}개" + (": " + " / ".join(g["q"][:5]) if g["q"] else "")
         blocks.append((" · ".join(parts) + " · " + q, doc))
@@ -249,13 +248,14 @@ async def _dashboard(username: str, mode: str, state: PageState, external: bool)
     def work():
         docs, hidden = _documents(username, mode, external)
         stats = db_get_reading_time_stats(username, 7, document_mode=mode)
-        return docs, hidden, _allowed_ids(username, mode, external), stats
+        return docs, hidden, _allowed_ids(username, mode, external)[0], stats
 
     docs, hidden, allowed, stats = await asyncio.to_thread(work)
     by_doc, by_day = stats["total_seconds_by_doc"], stats["total_seconds_by_day"]
-    if allowed is not None:  # per-day rows can't be split by paper, so they go when anything is hidden
-        by_doc = {k: v for k, v in by_doc.items() if k in allowed}
-        by_day = by_day if not hidden else {}
+    all_by_doc = by_doc
+    by_doc = {k: v for k, v in by_doc.items() if k in allowed}
+    if set(all_by_doc) != set(by_doc):  # per-day rows can't be split by paper
+        by_day = {}
         week = sum(by_doc.values())
     else:
         week = sum(by_day.values())
