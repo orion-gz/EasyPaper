@@ -240,21 +240,28 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
         })
     selected_text = _validated_selected_text(pages, current_page, data.selected_text)
     enforce_rate_limit("chat", current_user)
+    from config import get_chat_model, get_chat_provider
+    provider = get_chat_provider()
+    model = get_chat_model()
     from time import perf_counter
     from services.context_retrieval import retrieve_context
+    from services.llm_client import OLLAMA_CONTEXT_BUDGET_CHARS
+    content_revision = int(session.get("content_revision") or 1)
     retrieval_started = perf_counter()
     context_result = retrieve_context(
         session_id, pages, latest_question, current_page=current_page,
-        selected_text=selected_text,
-        content_revision=int(session.get("content_revision") or 1),
+        selected_text=selected_text, content_revision=content_revision,
+        **({"budget": OLLAMA_CONTEXT_BUDGET_CHARS} if provider == "ollama" else {}),
     )
-    paper_text = context_result.text
+    turn_header = []
+    if current_page:
+        turn_header.append(f"The reader is viewing page {current_page}.")
     if chapter_context:
         chapter = chapter_context.get("chapter", {})
-        paper_text = (
+        turn_header.append(
             f"[CACHED CHAPTER SUMMARY: {chapter.get('title', '')}, pages "
             f"{chapter.get('start_page', '?')}-{chapter.get('end_page', '?')}]\n"
-            f"{chapter_context.get('summary', '')}\n\n{paper_text}"
+            f"{chapter_context.get('summary', '')}"
         )
     from services.observability import record_document_mode_event
     document_mode = session.get("document_mode", "research")
@@ -265,9 +272,6 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
         numeric_value=context_result.retrieval_count, status=context_result.strategy,
     )
 
-    from config import get_chat_model, get_chat_provider
-    provider = get_chat_provider()
-    model = get_chat_model()
     visual_requested = bool(screen and screen.include_visual is True)
     visual_auto = bool(screen and screen.include_visual is None and _VISUAL_QUESTION_RE.search(latest_question))
     should_attach_visual = viewer_mode and bool(current_page) and (visual_requested or visual_auto)
@@ -291,12 +295,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
 
     from services.document_policy import build_assistant_prompt
     filename = session.get("filename", "알 수 없음")
-    system_prompt = build_assistant_prompt(document_mode, document_type, filename, paper_text)
-    system_prompt += (
-        "\n\n[EVIDENCE CITATION RULES]\n"
-        "Every factual claim based on the document must cite one or more supplied evidence IDs exactly as [E:ev_...]. "
-        "Never invent an evidence ID. Numeric claims always require a citation. If evidence is insufficient, say so."
-    )
+    system_prompt = build_assistant_prompt(document_mode, document_type, filename)
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
 
     question_chat_id = None
@@ -326,12 +325,18 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
             full_response = []
             async for token in stream_chat(
                 system_prompt, history_messages, session_id=session_id, page_image_b64=page_image,
+                turn_header="\n\n".join(turn_header), turn_evidence=context_result.evidence,
             ):
                 full_response.append(token)
-            from services.context_retrieval import validate_evidence_citations
-            assistant_content, cited_evidence, verification = validate_evidence_citations(
-                "".join(full_response).strip(), context_result.evidence,
+            from services.context_retrieval import restore_evidence, validate_evidence_citations
+            from services.llm_client import get_sent_evidence
+            answer = "".join(full_response).strip()
+            # A resumed CLI session may cite evidence it received in earlier turns.
+            evidence = list(context_result.evidence) + restore_evidence(
+                session_id, pages, content_revision, answer, context_result.evidence,
+                get_sent_evidence(session_id, provider),
             )
+            assistant_content, cited_evidence, verification = validate_evidence_citations(answer, evidence)
             for item in cited_evidence:
                 translated_page = db_get_translation(
                     session_id, int(item["page_num"]), fallback=True,

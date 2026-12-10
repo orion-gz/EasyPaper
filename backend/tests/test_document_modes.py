@@ -53,10 +53,10 @@ def test_cache_suffix_separates_mode_type_and_prompt_version():
     assert "document-modes-v1" in research
 
 
-def test_assistant_prompt_treats_document_as_untrusted_and_requires_pages():
-    prompt = build_assistant_prompt("general", "technical", "API Guide", "--- Page 2 ---\ntext")
+def test_assistant_prompt_treats_document_as_untrusted_and_requires_evidence_ids():
+    prompt = build_assistant_prompt("general", "technical", "API Guide")
     assert "untrusted" in prompt.lower()
-    assert "[p.N]" in prompt
+    assert "[E:ev_...]" in prompt and "[p.N]" not in prompt
     assert "technical documentation guide" in prompt
 
 
@@ -459,7 +459,7 @@ def test_general_document_types_have_distinct_english_task_rules():
 
 def test_type_rules_are_in_translation_and_assistant_prompts():
     translation = build_translation_policy("general", "academic_book")
-    assistant = build_assistant_prompt("general", "literary_work", "Novel", "--- Page 3 ---\nText")
+    assistant = build_assistant_prompt("general", "literary_work", "Novel")
 
     assert "definitions, notation, equations" in translation
     assert "Document-type analysis rules" in assistant

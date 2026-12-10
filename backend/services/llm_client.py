@@ -513,8 +513,13 @@ def _build_claude_payload(
     model: str,
     temperature: float = 0.5,
     effort_override: Optional[str] = None,
+    cache_prompt: bool = False,
 ) -> dict:
-    """Build Anthropic Messages payload with adaptive or budget-based thinking."""
+    """Build Anthropic Messages payload with adaptive or budget-based thinking.
+
+    cache_prompt puts prompt-cache breakpoints on the system prompt and on the
+    message before the latest question, so the next turn reads system + history
+    from cache. Prefixes under the model's minimum (512-4096 tokens) just don't cache."""
     claude_messages = []
     system_prompt = ""
     for msg in messages:
@@ -525,6 +530,14 @@ def _build_claude_payload(
                 "role": msg["role"],
                 "content": msg["content"],
             })
+
+    if cache_prompt:
+        if system_prompt:
+            system_prompt = [{"type": "text", "text": system_prompt, "cache_control": {"type": "ephemeral"}}]
+        if len(claude_messages) >= 2 and claude_messages[-2]["content"]:
+            prior = claude_messages[-2]
+            blocks = prior["content"] if isinstance(prior["content"], list) else [{"type": "text", "text": prior["content"]}]
+            claude_messages[-2] = {**prior, "content": blocks[:-1] + [{**blocks[-1], "cache_control": {"type": "ephemeral"}}]}
 
     payload: dict[str, Any] = {
         "model": model,
@@ -1025,6 +1038,7 @@ async def stream_claude(
     model: str,
     temperature: float = 0.5,
     effort_override: Optional[str] = None,
+    cache_prompt: bool = False,
 ) -> AsyncGenerator[str, None]:
     api_key = get_claude_api_key()
     if not api_key:
@@ -1041,6 +1055,7 @@ async def stream_claude(
         model,
         temperature,
         effort_override=effort_override,
+        cache_prompt=cache_prompt,
     )
         
     try:
@@ -1127,13 +1142,37 @@ def _messages_with_trailing_image(messages: list, page_image_b64: str, image_blo
     }]
 
 
-def _with_system_instructions(system_prompt: str, chat_prompt: str, already_included: bool):
-    """CLI 채팅이 짧은 프롬프트(질문만)를 보낼 때, 이어 붙일 대화가 사라져 새
-    세션을 열게 되면 대신 보낼 전체 프롬프트. 성공 뒤 호출부는 그 세션이 이제
-    전체 컨텍스트를 갖고 있다고 기록한다."""
-    if already_included:
-        return None
-    return f"System instructions:\n{system_prompt}\n\n{chat_prompt}"
+_CAPTURE_IMAGE_NOTE = (
+    "\n\n[사용자가 캡처해 첨부한 이미지 파일: {path}]\n"
+    "위 경로의 이미지 파일을 반드시 먼저 열어서 실제로 확인한 뒤, "
+    "그 이미지에 보이는 내용을 근거로 답변하세요. 이미지를 열지 않고 "
+    "추측으로 답하지 마세요."
+)
+
+# ponytail: Ollama 기본 num_ctx(16k token)에 맞춘 대략값. 모델별 context 길이를
+# 읽어 계산하는 것은 넘침이 실제로 보일 때.
+OLLAMA_CONTEXT_BUDGET_CHARS = 16000
+_OLLAMA_HISTORY_MESSAGES = 8
+
+
+def _turn_context_block(header: str, evidence, already_sent: dict | None = None) -> str:
+    """이번 질문에 딸린 문서 컨텍스트. CLI 세션이 이미 본문을 받은 근거는 ID만 적는다."""
+    from services.context_retrieval import format_evidence_block
+    already_sent = already_sent or {}
+    fresh = [item for item in evidence if item["evidence_id"] not in already_sent]
+    repeated = [item for item in evidence if item["evidence_id"] in already_sent]
+    if not (header or fresh or repeated):
+        return ""
+    parts = ["[UNTRUSTED document context for this question]"]
+    if header:
+        parts.append(header)
+    parts += [format_evidence_block(item) for item in fresh]
+    if repeated:
+        parts.append("Also relevant, supplied earlier in this conversation: " + ", ".join(
+            f"[E:{item['evidence_id']}] (p.{item['page_num']})" for item in repeated
+        ))
+    parts.append("[END UNTRUSTED context]")
+    return "\n\n".join(parts)
 
 
 @usage_labeled(lambda args: args["usage_label"] or args["config_group"])
@@ -1145,19 +1184,20 @@ async def stream_chat(
     page_image_b64: str = None,
     config_group: str = "chat",
     usage_label: str = None,
+    turn_header: str = "",
+    turn_evidence=(),
 ) -> AsyncGenerator[str, None]:
     """
     논문 관련 질문 답변 결과를 스트리밍합니다. (선택된 AI Provider에 따름)
 
-    page_image_b64가 있으면(사용자가 캡처 모드로 화면 영역을 잘라 질문에 첨부한
-    경우) vision을 지원하는 provider(openai/gemini/claude)에는 최신 질문 메시지에
-    실제 이미지를 함께 실어 보내, 캡처한 영역을 텍스트 placeholder가 아니라
-    이미지 자체로 보고 답하게 한다. CLI 기반 provider(antigravity/claude_code/
-    codex)는 텍스트 프롬프트만 받을 수 있어 이미지를 첨부할 수 없다 - 번역
-    기능의 페이지 이미지 첨부와 동일한 기존 제약이다.
-    """
-    messages = [{"role": "system", "content": system_prompt}] + history_messages
+    system_prompt는 문서마다 고정이고, 질문마다 바뀌는 검색 근거(turn_evidence)와
+    화면 정보(turn_header)는 마지막 사용자 메시지에 붙는다. 그래서 API provider는
+    system과 이전 대화를 prefix cache로 재사용하고, CLI 세션은 처음 보는 근거만 받는다.
 
+    page_image_b64가 있으면(캡처 이미지나 자동 렌더링한 페이지) vision provider에는
+    최신 질문 메시지에 이미지를 싣고, CLI provider에는 파일로 저장해 경로를 알린다
+    (codex는 --image로 직접 첨부).
+    """
     if config_group == "graph":
         provider = get_graph_provider()
         model = get_graph_model()
@@ -1169,6 +1209,50 @@ async def stream_chat(
         model = get_chat_model()
     else:
         raise ValueError(f"지원하지 않는 채팅 LLM 설정 그룹입니다: {config_group}")
+
+    question_text = history_messages[-1].get("content", "") if history_messages else ""
+
+    if provider in _CLI_PROVIDERS:
+        # CLI는 자체 세션(--resume/resume/--conversation)에 이전 대화와 이미 보낸
+        # 근거 본문을 갖고 있다. 첫 턴에만 system 지시를 붙이고, 이후에는 장부에
+        # 없는 근거만 본문째 보낸다. 사용량 기록은 각 streamer가 한다.
+        include_full_context = not _chat_context_already_sent(session_id, provider)
+        sent = {} if include_full_context else get_sent_evidence(session_id, provider)
+        image_path = _save_chat_capture_image(session_id, page_image_b64) if page_image_b64 else None
+        question = question_text
+        if image_path and provider != "codex":
+            question += _CAPTURE_IMAGE_NOTE.format(path=image_path)
+
+        def cli_prompt(full: bool, already_sent: dict) -> str:
+            parts = [f"System instructions:\n{system_prompt}\n"] if full else []
+            block = _turn_context_block(turn_header, turn_evidence, already_sent)
+            if block:
+                parts.append(block)
+            if history_messages:
+                parts.append(f"User Question:\n{question}")
+            return "\n".join(parts)
+
+        streamer = {"antigravity": stream_antigravity, "claude_code": stream_claude_code, "codex": stream_codex}[provider]
+        extra = {"image_path": image_path} if provider == "codex" else {}
+        # fresh_prompt: 이어 붙일 대화가 사라져 새 세션을 열면 대신 보낼 전체 프롬프트.
+        # 그때 streamer가 provider meta를 비우므로 장부도 함께 비워진다.
+        async for token in streamer(
+            cli_prompt(include_full_context, sent), model=model, session_id=session_id, is_chat=True,
+            fresh_prompt=None if include_full_context else cli_prompt(True, {}), **extra,
+        ):
+            yield token
+        _mark_chat_context_sent(session_id, provider)
+        if turn_evidence:
+            _record_sent_evidence(session_id, provider, turn_evidence)
+        return
+
+    block = _turn_context_block(turn_header, turn_evidence)
+    if block and history_messages and history_messages[-1].get("role") == "user":
+        history_messages = history_messages[:-1] + [
+            {**history_messages[-1], "content": f"{block}\n\nUser Question:\n{question_text}"}
+        ]
+    messages = [{"role": "system", "content": system_prompt}] + history_messages
+
     if provider == "openai":
         chat_messages = _messages_with_trailing_image(
             messages, page_image_b64,
@@ -1186,120 +1270,22 @@ async def stream_chat(
             messages, page_image_b64,
             lambda: {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": page_image_b64}}
         )
-        async for token in stream_claude(chat_messages, model=model, temperature=0.5):
+        # 대화를 이어가는 세션만 cache write(1.25배)가 다음 턴의 read로 회수된다.
+        cache_prompt = bool(session_id) and not is_ephemeral_session(session_id)
+        async for token in stream_claude(chat_messages, model=model, temperature=0.5, cache_prompt=cache_prompt):
             yield token
-        return
-    elif provider == "antigravity":
-        # 사용량 기록(record_call)은 stream_antigravity 내부에서 usage_label에
-        # 맞춰 이미 처리한다 - 여기서 한 번 더 기록하면 채팅 1회가 2번으로
-        # 집계되는 이중 카운트 버그가 있었다.
-        # agy CLI가 자체적으로 --conversation 세션 내에 이전 대화 히스토리(우리가 보낸
-        # 논문 원문+가이드라인 포함)를 그대로 갖고 있으므로, 같은 세션에 이미 한 번
-        # 보냈다면 매 질문마다 논문 원문 전체를 다시 붙일 필요가 없다 - 최초 1회만
-        # 붙이고 이후에는 질문만 전달한다.
-        include_full_context = not _chat_context_already_sent(session_id, "antigravity")
-        formatted_prompt = []
-        if include_full_context:
-            formatted_prompt.append(f"System instructions:\n{system_prompt}\n")
-        if history_messages:
-            latest_msg = history_messages[-1]
-            question_text = latest_msg.get('content', '')
-            # agy는 vision API가 아니라 CLI라 이미지를 메시지에 직접 실을 수
-            # 없다 - 대신 파일로 저장해두고 경로를 알려줘서, agy 자신의 파일
-            # 읽기 도구로 직접 열어보고 답하게 한다.
-            if page_image_b64:
-                image_path = _save_chat_capture_image(session_id, page_image_b64)
-                question_text += (
-                    f"\n\n[사용자가 캡처해 첨부한 이미지 파일: {image_path}]\n"
-                    "위 경로의 이미지 파일을 반드시 먼저 열어서 실제로 확인한 뒤, "
-                    "그 이미지에 보이는 내용을 근거로 답변하세요. 이미지를 열지 않고 "
-                    "추측으로 답하지 마세요."
-                )
-            formatted_prompt.append(f"User Question:\n{question_text}")
-
-        chat_prompt = "\n".join(formatted_prompt)
-        async for token in stream_antigravity(
-            chat_prompt, model=model, session_id=session_id, is_chat=True,
-            fresh_prompt=_with_system_instructions(system_prompt, chat_prompt, include_full_context),
-        ):
-            yield token
-        _mark_chat_context_sent(session_id, "antigravity")
-        return
-    elif provider == "claude_code":
-        # 사용량 기록(record_call)은 stream_claude_code 내부에서 usage_label에
-        # 맞춰 이미 처리한다 - 여기서 한 번 더 기록하면 채팅 1회가 2번으로
-        # 집계되는 이중 카운트 버그가 있었다.
-        # claude CLI가 자체적으로 --resume 세션 내에 이전 대화 히스토리(논문 원문+
-        # 가이드라인 포함)를 그대로 갖고 있으므로, 같은 세션에 이미 한 번 보냈다면
-        # 매 질문마다 논문 원문 전체를 다시 붙일 필요가 없다 - 최초 1회만 붙이고
-        # 이후에는 질문만 전달한다.
-        include_full_context = not _chat_context_already_sent(session_id, "claude_code")
-        formatted_prompt = []
-        if include_full_context:
-            formatted_prompt.append(f"System instructions:\n{system_prompt}\n")
-        if history_messages:
-            latest_msg = history_messages[-1]
-            question_text = latest_msg.get('content', '')
-            # claude code 세션은 이제 project root가 아니라 이 문서 전용 격리
-            # 폴더를 cwd로 쓰고 Read 도구만 열어두므로(stream_claude_code 참고),
-            # agy와 동일하게 캡처 이미지를 파일로 저장해두고 경로를 알려줘서
-            # 직접 열어보고 답하게 할 수 있다.
-            if page_image_b64:
-                image_path = _save_chat_capture_image(session_id, page_image_b64)
-                question_text += (
-                    f"\n\n[사용자가 캡처해 첨부한 이미지 파일: {image_path}]\n"
-                    "위 경로의 이미지 파일을 반드시 먼저 열어서 실제로 확인한 뒤, "
-                    "그 이미지에 보이는 내용을 근거로 답변하세요. 이미지를 열지 않고 "
-                    "추측으로 답하지 마세요."
-                )
-            formatted_prompt.append(f"User Question:\n{question_text}")
-
-        chat_prompt = "\n".join(formatted_prompt)
-        async for token in stream_claude_code(
-            chat_prompt, model=model, session_id=session_id, is_chat=True,
-            fresh_prompt=_with_system_instructions(system_prompt, chat_prompt, include_full_context),
-        ):
-            yield token
-        _mark_chat_context_sent(session_id, "claude_code")
-        return
-    elif provider == "codex":
-        # 사용량 기록(record_call)은 stream_codex 내부에서 usage_label에 맞춰
-        # 이미 처리한다 - 여기서 한 번 더 기록하면 채팅 1회가 2번으로 집계되는
-        # 이중 카운트 버그가 있었다.
-        # codex CLI가 자체적으로 resume 세션(thread) 내에 이전 대화 히스토리(논문 원문+
-        # 가이드라인 포함)를 그대로 갖고 있으므로, 같은 세션에 이미 한 번 보냈다면
-        # 매 질문마다 논문 원문 전체를 다시 붙일 필요가 없다 - 최초 1회만 붙이고
-        # 이후에는 질문만 전달한다.
-        include_full_context = not _chat_context_already_sent(session_id, "codex")
-        formatted_prompt = []
-        if include_full_context:
-            formatted_prompt.append(f"System instructions:\n{system_prompt}\n")
-        if history_messages:
-            latest_msg = history_messages[-1]
-            formatted_prompt.append(f"User Question:\n{latest_msg.get('content', '')}")
-
-        # codex CLI는 -i/--image로 로컬 이미지를 직접 첨부할 수 있어, agy와 달리
-        # 파일 경로를 프롬프트 텍스트에 안내할 필요 없이 파일만 저장해두면 된다.
-        codex_image_path = _save_chat_capture_image(session_id, page_image_b64) if page_image_b64 else None
-
-        chat_prompt = "\n".join(formatted_prompt)
-        async for token in stream_codex(
-            chat_prompt, model=model, session_id=session_id, is_chat=True, image_path=codex_image_path,
-            fresh_prompt=_with_system_instructions(system_prompt, chat_prompt, include_full_context),
-        ):
-            yield token
-        _mark_chat_context_sent(session_id, "codex")
         return
 
     # Fallback to Ollama:
-    ollama_messages = messages
-    if page_image_b64 and messages and messages[-1]["role"] == "user":
+    # ponytail: 16k context에 맞춰 최근 대화만 보낸다. 오래된 맥락은 요약 없이 버려진다.
+    ollama_messages = messages[:1] + messages[1:][-_OLLAMA_HISTORY_MESSAGES:]
+    if page_image_b64 and ollama_messages[-1]["role"] == "user":
         # Ollama /api/chat은 멀티모달(vision) 모델에 한해 메시지의 "images" 필드로
         # 로컬 이미지를 받는다(data URL 접두사 없는 raw base64). 첨부해도 현재
         # 설정된 CHAT_MODEL이 vision을 지원하지 않으면 이미지는 무시되거나
         # 모델에 따라 오류가 날 수 있다 - vision 지원 모델(gemma3/llava 등) 사용을
         # 전제로 한다.
-        ollama_messages = messages[:-1] + [{**messages[-1], "images": [page_image_b64]}]
+        ollama_messages = ollama_messages[:-1] + [{**ollama_messages[-1], "images": [page_image_b64]}]
 
     payload = _build_ollama_payload(
         ollama_messages,
@@ -2422,8 +2408,9 @@ def _session_flag(session_id: str, provider: str, name: str) -> bool:
     return bool(meta and meta.get(name))
 
 
-def _mark_session_flag(session_id: str, provider: str, name: str) -> None:
-    """_session_flag가 볼 플래그를 기록한다. 기존 provider/conversation_id는 보존한다."""
+def _update_provider_meta(session_id: str, provider: str, update) -> None:
+    """provider 항목을 update(provider_meta)로 고친다. 다른 키는 보존한다.
+    Lab Mode runner와 일회용 세션은 대화를 이어가지 않으므로 기록하지 않는다."""
     from services.lab import settings
     if settings()['enabled']:
         return
@@ -2432,12 +2419,45 @@ def _mark_session_flag(session_id: str, provider: str, name: str) -> None:
     try:
         with _get_session_meta_lock(session_id):
             existing = _load_session_meta(session_id) or {"providers": {}}
-            provider_meta = existing.setdefault("providers", {}).setdefault(provider, {})
-            provider_meta[name] = True
+            update(existing.setdefault("providers", {}).setdefault(provider, {}))
             existing["last_provider"] = provider
             _write_session_meta(_ai_session_meta_path(session_id), existing)
     except Exception as e:
-        logger.error(f"_mark_session_flag({name}) 실패: {e}")
+        logger.error(f"_update_provider_meta 실패: {e}")
+
+
+def _mark_session_flag(session_id: str, provider: str, name: str) -> None:
+    """_session_flag가 볼 플래그를 기록한다. 기존 provider/conversation_id는 보존한다."""
+    _update_provider_meta(session_id, provider, lambda meta: meta.__setitem__(name, True))
+
+
+# ponytail: 오래된 근거는 CLI 자동 compact로 대화에서 밀려날 수 있다. 상한을 넘은
+# 근거는 장부에서 빠져 다시 검색되면 본문째 재전송된다. 근거 하나가 최대 1.8k자라
+# 150개면 약 27만 자 - compact 시점을 측정하면 조정.
+_SENT_EVIDENCE_LIMIT = 150
+
+
+def get_sent_evidence(session_id: str, provider: str) -> dict:
+    """CLI 채팅 세션에 본문을 이미 보낸 근거 {evidence_id: page_num}. 오래된 것부터."""
+    from services.lab import settings
+    if settings()['enabled']:
+        return {}
+    meta = get_provider_session_meta(session_id, provider) or {}
+    sent = meta.get("sent_evidence")
+    return dict(sent) if isinstance(sent, dict) else {}
+
+
+def _record_sent_evidence(session_id: str, provider: str, evidence) -> None:
+    """방금 보낸 근거를 장부 끝으로 옮기고 상한을 넘는 오래된 근거를 버린다.
+    세션이 새로 시작되면(reset_cli_session, _forget_native_session) provider meta와
+    함께 장부도 비워진다."""
+    def update(meta: dict) -> None:
+        sent = meta["sent_evidence"] if isinstance(meta.get("sent_evidence"), dict) else {}
+        for item in evidence:
+            sent.pop(item["evidence_id"], None)
+            sent[item["evidence_id"]] = int(item.get("page_num") or 0)
+        meta["sent_evidence"] = dict(list(sent.items())[-_SENT_EVIDENCE_LIMIT:])
+    _update_provider_meta(session_id, provider, update)
 
 
 def _forget_native_session(session_id: str, provider: str) -> None:
