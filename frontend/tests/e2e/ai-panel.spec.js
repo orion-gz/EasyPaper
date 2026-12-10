@@ -238,6 +238,17 @@ test('library selection goes out with a library question', async ({ page }) => {
   expect(bodies[0].visible_doc_ids).toContain('doc-B')
 })
 
+test('library search narrows the on-screen scope chip', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  await page.route('**/api/library/search**', route => route.fulfill({ json: { documents: [docB] } }))
+  await page.evaluate(() => { location.hash = '#library' })
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('.ai-panel-scope')).toHaveText('화면의 2편')
+  await page.locator('#library-search-input').fill('Document B')
+  await expect(page.locator('.ai-panel-scope')).toHaveText('화면의 1편')
+})
+
 test('notes and history send their screen state', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await setupPanel(page)

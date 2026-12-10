@@ -9025,7 +9025,7 @@ function updateDocItemProgress(container, doc) {
 }
 
 function filterLibraryCards(docs, { animateFlip = true } = {}) {
-  const run = () => {
+  const render = () => {
     const category = isMinimalUi() ? 'ALL' : activeCategoryFilter
     const status = isMinimalUi() ? 'all' : activeStatusFilter
     currentLibraryDocs = docs
@@ -9077,6 +9077,10 @@ function filterLibraryCards(docs, { animateFlip = true } = {}) {
     const createItem = !isMinimalUi() && libraryViewMode === 'list' ? createDocListRow : createDocCard
     filteredDocs.forEach(doc => libraryGrid.appendChild(createItem(doc)))
   }
+  const run = () => {
+    render()
+    document.dispatchEvent(new CustomEvent('easypaper:ai-context-changed'))  // the panel's "N on screen" chip
+  }
   if (!animateFlip || !libraryGrid) return run()
   return flipKeyedRebuild(libraryGrid, run, { itemSelector: '.doc-card[data-id], .doc-list-row[data-id]' })
 }
@@ -9116,6 +9120,7 @@ function renderLibrarySearchResults(docs, query) {
     librarySearchStatus.textContent = `"${query}" 검색 결과 ${docs.length}건`
     librarySearchStatus.classList.remove('hidden')
   }
+  document.dispatchEvent(new CustomEvent('easypaper:ai-context-changed'))
 }
 
 async function runLibrarySearch(query, generation) {
