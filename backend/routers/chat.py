@@ -596,8 +596,12 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
     has_primary_and_related = bool(primary_doc_id and primary_doc_id in doc_index_by_id and len(doc_ids) > 1)
     related_count = max(1, len(doc_ids) - (1 if has_primary_and_related else 0))
 
+    from config import get_graph_provider
+    from services.llm_client import OLLAMA_CONTEXT_BUDGET_CHARS
+    ollama = get_graph_provider() == "ollama"
     paper_blocks: List[str] = []
     titles_summary: List[str] = []
+    turn_evidence: List[dict] = []
     for idx, (doc_id, doc) in enumerate(zip(doc_ids, docs), start=1):
         is_primary = bool(primary_doc_id and doc_id == primary_doc_id)
         role_label = "핵심 선택 논문" if is_primary else "관련 참조 논문"
@@ -672,8 +676,12 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
         else:
             doc_budget = max(6_000, GRAPH_TOTAL_CONTEXT_CHARS // len(doc_ids))
             doc_max_chunks = 6
+        if ollama:
+            # ponytail: Ollama 기본 num_ctx에 맞춘 대략값. 메타데이터 몫은 따로 빼지 않는다.
+            doc_budget = OLLAMA_CONTEXT_BUDGET_CHARS // len(doc_ids)
 
-        excerpt_text = ""
+        # 질문마다 달라지는 본문 발췌는 system이 아니라 이번 질문에 붙인다(stream_chat turn_evidence).
+        # 그래야 system이 고정되어 캐시되고, CLI 세션도 2번째 질문부터 새 발췌를 받는다.
         if await asyncio.to_thread(ensure_session, doc_id):
             session_obj = sessions.get(doc_id) or {}
             pages = session_obj.get("pages") or []
@@ -686,16 +694,9 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                     max_chunks=doc_max_chunks,
                     content_revision=int(session_obj.get("content_revision") or 1),
                 )
-                excerpt_text = (ctx.text or "").strip()
-                if not excerpt_text:
-                    raw_parts = []
-                    for p in pages:
-                        pt = (p.get("text") or "").strip()
-                        if pt:
-                            raw_parts.append(f"--- Page {p.get('page_num', 0)} ---\n{pt}")
-                        if sum(len(x) for x in raw_parts) >= doc_budget:
-                            break
-                    excerpt_text = "\n\n".join(raw_parts)[:doc_budget]
+                turn_evidence += [
+                    {**item, "section": f"[논문 {idx}] {item['section']}".strip()} for item in ctx.evidence
+                ]
 
         meta_lines = [f"===== [논문 {idx}] ({role_label}) {title} ====="]
         if year or authors:
@@ -710,8 +711,6 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
             meta_lines.append("사용자 메모:\n" + "\n".join(memo_lines))
         if figure_lines:
             meta_lines.append("주요 Figure/Table:\n" + "\n".join(figure_lines))
-        if excerpt_text:
-            meta_lines.append(f"본문 발췌:\n{excerpt_text}")
         paper_blocks.append("\n".join(meta_lines))
 
     focus_desc = "전체 Research Graph"
@@ -729,7 +728,8 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
         )
 
     system_prompt = f"""당신은 사용자의 개인 Research Graph(논문 지식 그래프)를 기반으로 연구 질문에 답하는 학술 어시스턴트입니다.
-사용자는 현재 Research Graph에서 [{focus_desc}] 노드를 보고 있으며, 아래에 해당 논문과 연결된 관련 논문들의 본문 발췌·개념·태그·메모·Figure·인용/사용자 연결 관계가 제공됩니다.
+사용자는 현재 Research Graph에서 [{focus_desc}] 노드를 보고 있으며, 아래에 해당 논문과 연결된 관련 논문들의 개념·태그·메모·Figure·인용/사용자 연결 관계가 제공됩니다.
+질문과 관련된 논문 본문 발췌는 매 질문과 함께 [E:id] Page N · [논문 N] 형식의 블록으로 제공됩니다.
 
 [참조 중인 논문 목록]
 {chr(10).join(titles_summary)}
@@ -737,12 +737,12 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
 [그래프 관계 및 연결 구조]
 {relations_block}{ui_focus_block}
 
-[논문별 상세 데이터 및 본문 발췌]
+[논문별 상세 데이터]
 {chr(10).join(paper_blocks)}
 
 [답변 가이드라인]
 1. 제공된 핵심 논문, 관련 논문, 그래프 관계(인용/사용자 연결/공유 주제/공유 개념), 사용자 메모, Figure 캡션을 적극 종합해 답변하세요.
-2. 사실을 서술하거나 비교할 때는 반드시 어느 논문·데이터 출처인지 명확히 밝히세요(예: **[논문 1] 제목**, 사용자 메모 p.3, 인용 관계 등).
+2. 사실을 서술하거나 비교할 때는 반드시 어느 논문·데이터 출처인지 명확히 밝히세요(예: **[논문 1] 제목** p.3, 사용자 메모 p.3, 인용 관계 등). [E:...] 표시는 답변에 쓰지 마세요.
 3. 핵심 선택 논문을 중심으로 관련 논문들과의 차이점·연결성·선행 배경을 직관적으로 연결해 설명하세요.
 4. 제공된 컨텍스트에 없는 내용은 추측하지 말고 없다고 명시한 뒤, 필요 시 일반 학술 지식으로 보충함을 구분해 안내하세요.
 5. 사용자가 질문한 언어(한국어 질문이면 한국어, 영어 질문이면 영어)로 답변하고, 수식은 LaTeX($...$, $$...$$)로 표기하세요.
@@ -761,6 +761,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 history_messages,
                 session_id=graph_session_id,
                 config_group="graph",
+                turn_evidence=turn_evidence,
             ):
                 yield token
         except Exception as e:

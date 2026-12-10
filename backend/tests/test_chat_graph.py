@@ -97,8 +97,9 @@ def test_graph_chat_stream_includes_primary_related_edges_concepts_and_memos(tes
 
     captured = {}
 
-    async def fake_stream_chat(system_prompt, history_messages, session_id=None, config_group="chat"):
+    async def fake_stream_chat(system_prompt, history_messages, session_id=None, config_group="chat", turn_evidence=()):
         captured["system_prompt"] = system_prompt
+        captured["evidence"] = turn_evidence
         captured["history"] = history_messages
         captured["session_id"] = session_id
         captured["config_group"] = config_group
@@ -125,8 +126,11 @@ def test_graph_chat_stream_includes_primary_related_edges_concepts_and_memos(tes
     prompt = captured["system_prompt"]
     assert "Sparse Attention Transformer" in prompt
     assert "Vanilla Transformer" in prompt
-    assert "block-sparse attention" in prompt
-    assert "scaled dot-product attention" in prompt
+    # 본문 발췌는 질문마다 바뀌므로 고정 system이 아니라 이번 질문의 근거로 간다
+    assert "block-sparse attention" not in prompt
+    quotes = {item["section"].split("]")[0] + "]": item["quote"] for item in captured["evidence"]}
+    assert "block-sparse attention" in quotes["[논문 1]"]
+    assert "scaled dot-product attention" in quotes["[논문 2]"]
     assert "Reduces quadratic complexity" in prompt
     assert "Ref #5" in prompt
     assert "Attention Mechanism" in prompt

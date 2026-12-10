@@ -2931,6 +2931,8 @@ async def _dispatch_stream_with_override(
     usage_label: str = "paper2code",
     use_lab_selection: bool = False,
     bypass_local_vllm: bool = False,
+    turn_header: str = "",
+    turn_evidence=(),
 ) -> AsyncGenerator[str, None]:
     from services import lab
 
@@ -2963,6 +2965,14 @@ async def _dispatch_stream_with_override(
         if not active_model:
             raise ValueError(f"model is required for provider '{active_provider}'")
 
+    def with_turn_context(already_sent: dict) -> list:
+        """이번 질문의 문서 컨텍스트를 마지막 사용자 메시지 앞에 붙인 history."""
+        block = _turn_context_block(turn_header, turn_evidence, already_sent)
+        if not block or not history_messages or history_messages[-1].get("role") != "user":
+            return list(history_messages or [])
+        last = history_messages[-1]
+        return list(history_messages[:-1]) + [{**last, "content": f"{block}\n\n{last.get('content', '')}"}]
+
     cli_streamers = {
         "antigravity": stream_antigravity,
         "claude_code": stream_claude_code,
@@ -2972,9 +2982,10 @@ async def _dispatch_stream_with_override(
         if is_chat:
             _rotate_large_session(session_id, active_provider)
         first_cli_turn = (not is_chat) or (not _chat_context_already_sent(session_id, active_provider))
+        sent = {} if first_cli_turn else get_sent_evidence(session_id, active_provider)
         cli_prompt = _format_cli_override_prompt(
             system_prompt,
-            history_messages,
+            with_turn_context(sent),
             include_system=first_cli_turn,
             include_prior_recap=first_cli_turn,
             is_chat=is_chat,
@@ -2984,7 +2995,7 @@ async def _dispatch_stream_with_override(
         if not first_cli_turn:
             # 이어 붙일 대화가 사라져 새 세션을 열면 첫 턴과 같은 전체 프롬프트를 보낸다.
             cli_kwargs["fresh_prompt"] = _format_cli_override_prompt(
-                system_prompt, history_messages, include_system=True, include_prior_recap=True, is_chat=is_chat,
+                system_prompt, with_turn_context({}), include_system=True, include_prior_recap=True, is_chat=is_chat,
             )
         streamer = cli_streamers[active_provider](
             cli_prompt,
@@ -3005,9 +3016,11 @@ async def _dispatch_stream_with_override(
         if is_chat and session_id and not use_lab_selection and not lab.settings()["enabled"]:
             _mark_chat_context_sent(session_id, active_provider)
             _add_sent_chars(session_id, active_provider, sent_chars)
+            if turn_evidence:
+                _record_sent_evidence(session_id, active_provider, turn_evidence)
         return
 
-    messages = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + list(history_messages or [])
+    messages = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + with_turn_context({})
     if active_provider == "openai":
         openai_kwargs: dict[str, Any] = {
             "model": active_model,
@@ -3064,6 +3077,8 @@ async def _stream_with_override_scoped(
     is_chat: bool = False,
     usage_label: str = "paper2code",
     use_lab_selection: bool = True,
+    turn_header: str = "",
+    turn_evidence=(),
 ) -> AsyncGenerator[str, None]:
     async for token in _dispatch_stream_with_override(
         system_prompt,
@@ -3077,6 +3092,8 @@ async def _stream_with_override_scoped(
         usage_label=usage_label,
         use_lab_selection=use_lab_selection,
         bypass_local_vllm=False,
+        turn_header=turn_header,
+        turn_evidence=turn_evidence,
     ):
         yield token
 
@@ -3093,8 +3110,13 @@ async def stream_with_override(
     session_id: Optional[str] = None,
     is_chat: bool = False,
     usage_label: str = "paper2code",
+    turn_header: str = "",
+    turn_evidence=(),
 ) -> AsyncGenerator[str, None]:
-    """Stream completion using explicit provider/model/effort overrides while respecting Lab Mode."""
+    """Stream completion using explicit provider/model/effort overrides while respecting Lab Mode.
+
+    turn_header/turn_evidence는 stream_chat과 같다: 마지막 질문에 붙고, CLI 채팅 세션은
+    이미 본문을 받은 근거를 ID로만 받는다."""
     from services import lab
 
     lab_enabled = bool(lab.settings()["enabled"])
@@ -3111,6 +3133,8 @@ async def stream_with_override(
             is_chat=is_chat,
             usage_label=usage_label,
             use_lab_selection=lab_enabled,
+            turn_header=turn_header,
+            turn_evidence=turn_evidence,
         ):
             yield token
         return
@@ -3127,6 +3151,8 @@ async def stream_with_override(
         usage_label=usage_label,
         use_lab_selection=False,
         bypass_local_vllm=(explicit_provider == "openai"),
+        turn_header=turn_header,
+        turn_evidence=turn_evidence,
     ):
         yield token
 
