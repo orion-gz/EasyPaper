@@ -86,3 +86,58 @@ def test_general_mode_prompt_says_documents(test_client, isolated_dirs, monkeypa
     seen = _fake_stream(monkeypatch)
     _events(_ask(test_client, kind="dashboard", mode="general", new_conversation=True))
     assert "문서 홈" in seen["system"] and "[문서: 제목]" in seen["system"]
+
+
+def _paper_stream(monkeypatch):
+    seen = {}
+
+    async def fake(system_prompt, history_messages, **_kw):
+        seen["system"] = system_prompt
+        yield "Read X.\n<<<PAP"
+        yield "ERS>>>\n- Found Paper (2019)\n"
+
+    monkeypatch.setattr(chat_module, "stream_chat", fake)
+    return seen
+
+
+def _patch_resolver(monkeypatch):
+    from services import outside_papers
+
+    async def resolve(title):
+        return {"title": "Found Paper", "url": "https://doi.org/10.1/x", "year": 2019}
+    monkeypatch.setattr(outside_papers, "resolve_reference", resolve)
+    monkeypatch.setattr(outside_papers, "_is_plausible_match", lambda q, r: True)
+
+
+def test_research_library_answer_gets_openalex_links_and_hides_the_list(test_client, isolated_dirs, monkeypatch):
+    seen = _paper_stream(monkeypatch)
+    _patch_resolver(monkeypatch)
+    events = _events(_ask(test_client, new_conversation=True))
+    deltas = [p["delta"] for n, p in events if n == "answer"]
+    joined = "".join(deltas)
+    assert "<<<PAPERS>>>" not in "".join(deltas) and not any("<<<" in d for d in deltas)
+    assert joined.startswith("Read X.\n") and "[Found Paper](https://doi.org/10.1/x) (2019)" in joined
+    cid = events[0][1]["id"]
+    msgs = test_client.get(f"/api/conversations/{cid}/messages").json()["messages"]
+    assert msgs[-1]["content"] == joined.strip()
+    assert "<<<PAPERS>>>" in seen["system"]
+
+
+def test_general_library_has_no_paper_rule(test_client, isolated_dirs, monkeypatch):
+    seen = _fake_stream(monkeypatch)
+    _events(_ask(test_client, mode="general", new_conversation=True))
+    assert "<<<PAPERS>>>" not in seen["system"]
+
+
+def test_a_failing_outside_papers_note_still_saves_the_answer(test_client, isolated_dirs, monkeypatch):
+    _paper_stream(monkeypatch)
+
+    async def boom(*_a, **_k):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(chat_module, "outside_papers_note", boom)
+    events = _events(_ask(test_client, new_conversation=True))
+    names = [n for n, _ in events]
+    assert "error" not in names and names[-1] == "done" and "answer_message_id" in events[-1][1]
+    cid = events[0][1]["id"]
+    msgs = test_client.get(f"/api/conversations/{cid}/messages").json()["messages"]
+    assert msgs[-1]["content"] == "Read X."

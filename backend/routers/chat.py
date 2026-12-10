@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 import re
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse
@@ -10,6 +11,7 @@ from typing import List, Optional, Literal
 from routers.upload import sessions, ensure_session, require_session_owner
 from services.ownership import require_owned_document, require_owned_documents
 from services.llm_client import stream_chat, ephemeral_session_id, claude_code_busy
+from services.outside_papers import PAPER_LIST_RULE, outside_papers_note, parse_paper_lines, until_marker
 from services.page_context import PageState, build_page_context
 from services.conversations import (GRAPH_TARGET, compare_key, compare_target, conversation_title,
                                     create_conversation, message_key, require_conversation)
@@ -910,7 +912,31 @@ async def chat_page_stream(data: PageChatRequest, current_user: str = Depends(ge
         return db_save_chat_message(conv_id, "assistant", answer, conversation_id=conv_id) if answer else None
 
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
-    tokens = stream_chat(page_system_prompt(data.kind, data.mode), history_messages,
+    system_prompt = page_system_prompt(data.kind, data.mode)
+    finish = None
+    if data.mode == "research" and data.kind in ("library", "dashboard"):
+        system_prompt += "\n" + PAPER_LIST_RULE
+        tail: List[str] = []
+        korean = bool(re.search("[가-힣]", latest_question))
+
+        def research_titles() -> List[str]:
+            from services.library import list_documents
+            docs = list_documents(username=current_user, document_mode="research")
+            return [(d.get("metadata") or {}).get("title") or d["filename"] for d in docs]
+
+        async def finish(answer: str) -> str:
+            try:
+                titles = parse_paper_lines("".join(tail))
+                if not titles:
+                    return ""
+                return await outside_papers_note(titles, await asyncio.to_thread(research_titles), korean)
+            except Exception:
+                logging.getLogger(__name__).exception("outside papers note failed")
+                return ""
+    tokens = stream_chat(system_prompt, history_messages,
                          session_id=conversation["session_key"], config_group="chat", turn_header=context.text)
+    if finish:
+        tokens = until_marker(tokens, tail)
     events = [("excluded", {"count": context.local_only_hidden})] if context.local_only_hidden else ()
-    return _sse_response(_sse_answer(conversation, not data.conversation_id, tokens, save_answer, events=events))
+    return _sse_response(_sse_answer(conversation, not data.conversation_id, tokens, save_answer,
+                                     events=events, finish=finish))
