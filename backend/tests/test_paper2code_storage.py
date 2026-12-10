@@ -208,8 +208,6 @@ def test_paper2code_partial_upsert_and_crud_helpers(tmp_path, monkeypatch):
     assert len(chats) == 2
     assert chats[0]["code_ref"] == {"concept_id": "c_a", "line_start": 1, "line_end": 1}
     assert chats[1]["evidence_verification"] == {"status": "verified"}
-    assert db.db_clear_paper2code_chats("doc1") == 2
-    assert db.db_list_paper2code_chats("doc1") == []
 
     # Stale project recovery
     db.db_save_document("doc_gen", "alice", "g.pdf", str(tmp_path / "g.pdf"), 1, {})

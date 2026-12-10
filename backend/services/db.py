@@ -3906,17 +3906,6 @@ def db_save_paper2code_chat(
     return _decode_p2c_chat(row)
 
 
-def db_clear_paper2code_chats(doc_id: str) -> int:
-    """Delete all Paper2Code chat messages for a document and return removed count."""
-    with get_db() as conn:
-        cur = conn.execute(
-            "DELETE FROM paper2code_chats WHERE doc_id = ?",
-            (doc_id,),
-        )
-        conn.commit()
-    return cur.rowcount
-
-
 def db_recover_stale_paper2code_projects() -> int:
     """Recover orphaned generating Paper2Code projects after server restart, preserving existing concepts."""
     now = _p2c_now()

@@ -58,7 +58,8 @@ def _setup_isolated_db(tmp_path, monkeypatch, name: str = "api.db"):
 def test_code_chat_grounds_paper_and_live_code_isolated_from_general_chat_review_focus(tmp_path, monkeypatch):
     # Review Focus #3: CLI turn 2+ still gets latest edited user_code, diff summary, line comments,
     # quoted selection, fresh paper retrieve_context, uses isolated session f"{doc_id}/paper2code",
-    # attaches translation_quote on cited evidence, and never writes to `chats`.
+    # attaches translation_quote on cited evidence, and never writes to `chats`. Each conversation has its own
+    # CLI session (f"{doc_id}/conv/{id}") and its own rows in paper2code_chats.
     _setup_isolated_db(tmp_path, monkeypatch, "chat.db")
     db.create_user("alice", "hash")
     db.db_save_document(
@@ -151,7 +152,9 @@ def test_code_chat_grounds_paper_and_live_code_isolated_from_general_chat_review
     assert resp.status_code == 200
     events = _parse_sse(resp.text)
     event_names = [ev for ev, _ in events]
-    assert event_names[0] == "context"
+    assert event_names[:2] == ["conversation", "context"]
+    cid = events[0][1]["id"]
+    assert events[0][1]["kind"] == "paper2code" and events[0][1]["target"] == "doc1"
     assert "answer" in event_names
     assert "evidence" in event_names
     assert "verification" in event_names
@@ -161,7 +164,7 @@ def test_code_chat_grounds_paper_and_live_code_isolated_from_general_chat_review
     assert len(ev_payload["items"]) >= 1
     assert ev_payload["items"][0]["translation_quote"].startswith("식 1은")
 
-    assert captured[0]["kw"]["session_id"] == "doc1/paper2code"
+    assert captured[0]["kw"]["session_id"] == f"doc1/conv/{cid}"
     assert captured[0]["kw"]["is_chat"] is True
     assert "always_include_turn_context" not in captured[0]["kw"]
     last_user_msg = captured[0]["turn"]
@@ -172,13 +175,14 @@ def test_code_chat_grounds_paper_and_live_code_isolated_from_general_chat_review
 
     # Isolated from general `chats` table; stored cleanly in paper2code_chats without context bloat
     assert db.db_get_chat_history("doc1") == []
-    hist_res = client.get("/api/paper2code/doc1/chat/history")
-    assert hist_res.status_code == 200
-    hist = hist_res.json()["messages"]
+    assert db.db_list_paper2code_chats("doc1") == []  # legacy scope untouched
+    hist = db.db_list_paper2code_chats("doc1", conversation_id=cid)
     assert len(hist) == 2
     assert hist[0]["content"] == "Why divide by sqrt(d_k)?"
     assert hist[0]["code_ref"]["concept_id"] == "c1"
     assert hist[1]["evidence_verification"]["items"][0]["page_num"] == 1
+    shown = client.get(f"/api/conversations/{cid}/messages").json()["messages"]
+    assert [m["role"] for m in shown] == ["user", "assistant"]
 
     # Turn 2 after editing code + adding a comment still injects fresh live state
     client.patch(
@@ -193,6 +197,7 @@ def test_code_chat_grounds_paper_and_live_code_isolated_from_general_chat_review
         "/api/paper2code/doc1/chat/stream",
         json={
             "question": "What changed with d_k * 2?",
+            "conversation_id": cid,
             "target_type": "concept",
             "concept_id": "c1",
             "provider": "claude_code",
@@ -201,14 +206,16 @@ def test_code_chat_grounds_paper_and_live_code_isolated_from_general_chat_review
         },
     )
     assert resp2.status_code == 200
+    assert [ev for ev, _ in _parse_sse(resp2.text)][0] == "context"
+    assert captured[1]["kw"]["session_id"] == f"doc1/conv/{cid}"
+    assert [m["role"] for m in captured[1]["hist"][:2]] == ["user", "assistant"]
     turn2_user_msg = captured[1]["turn"]
     assert "scores = (q @ k.T) / math.sqrt(d_k * 2)" in turn2_user_msg
     assert "Updated note" in turn2_user_msg
 
-    # Clear history resets only paper2code_chats
-    del_res = client.delete("/api/paper2code/doc1/chat/history")
-    assert del_res.status_code == 200
-    assert client.get("/api/paper2code/doc1/chat/history").json()["messages"] == []
+    # Deleting the conversation drops only its paper2code_chats rows
+    assert client.delete(f"/api/conversations/{cid}").status_code == 200
+    assert db.db_list_paper2code_chats("doc1", conversation_id=cid) == []
 
     # Reset concept user_code works
     patch_res = client.patch("/api/paper2code/doc1/concepts/c1", json={"reset": True})
@@ -263,8 +270,9 @@ def test_cli_turn2_resume_receives_live_code_context_end_to_end(tmp_path, monkey
         json={"question": "Explain step", "target_type": "concept", "concept_id": "c1", "provider": "claude_code", "model": "sonnet|high"},
     )
     assert r1.status_code == 200
+    cid = _parse_sse(r1.text)[0][1]["id"]
     assert "y = x + 1" in cli_prompts[0][0]
-    assert cli_prompts[0][1]["session_id"] == "doc_cli/paper2code"
+    assert cli_prompts[0][1]["session_id"] == f"doc_cli/conv/{cid}"
 
     # Mutate code & comment before turn 2 (CLI now thinks context was already sent on turn 1!)
     client.patch("/api/paper2code/doc_cli/concepts/c1", json={"user_code": "y = x + 99"})
@@ -274,7 +282,7 @@ def test_cli_turn2_resume_receives_live_code_context_end_to_end(tmp_path, monkey
     )
     r2 = client.post(
         "/api/paper2code/doc_cli/chat/stream",
-        json={"question": "What about 99?", "target_type": "concept", "concept_id": "c1", "provider": "claude_code", "model": "sonnet|high"},
+        json={"question": "What about 99?", "conversation_id": cid, "target_type": "concept", "concept_id": "c1", "provider": "claude_code", "model": "sonnet|high"},
     )
     assert r2.status_code == 200
     assert "y = x + 99" in cli_prompts[1][0]
@@ -283,7 +291,7 @@ def test_cli_turn2_resume_receives_live_code_context_end_to_end(tmp_path, monkey
     assert "Method step adds one to x." not in cli_prompts[1][0]
     assert "supplied earlier in this conversation: [E:ev_" in cli_prompts[1][0]
     assert "Method step adds one to x." in cli_prompts[1][1]["fresh_prompt"]
-    session_meta = lib_dir / "doc_cli" / "paper2code" / "ai_session.json"
+    session_meta = lib_dir / "doc_cli" / "conv" / cid / "ai_session.json"
     assert session_meta.exists()
 
     # Turn 3 retrieves nothing new, yet the answer may cite evidence the session got on turn 1.
@@ -301,7 +309,7 @@ def test_cli_turn2_resume_receives_live_code_context_end_to_end(tmp_path, monkey
     monkeypatch.setattr("services.llm_client.stream_claude_code", citing_cli)
     r3 = client.post(
         "/api/paper2code/doc_cli/chat/stream",
-        json={"question": "Cite it", "target_type": "concept", "concept_id": "c1", "provider": "claude_code", "model": "sonnet|high"},
+        json={"question": "Cite it", "conversation_id": cid, "target_type": "concept", "concept_id": "c1", "provider": "claude_code", "model": "sonnet|high"},
     )
     verification = next(d for ev, d in _parse_sse(r3.text) if ev == "verification")
     assert "invalid_evidence_id" not in verification["risks"]
@@ -309,9 +317,9 @@ def test_cli_turn2_resume_receives_live_code_context_end_to_end(tmp_path, monkey
 
     delete_calls = []
     monkeypatch.setattr("services.library.delete_chat_sessions", lambda sid: delete_calls.append(sid))
-    clear_res = client.delete("/api/paper2code/doc_cli/chat/history")
+    clear_res = client.delete(f"/api/conversations/{cid}")
     assert clear_res.status_code == 200
-    assert delete_calls == ["doc_cli/paper2code"]
+    assert delete_calls == [f"doc_cli/conv/{cid}"]
     # Clearing bumps the session generation so Claude Code also starts a new
     # conversation (a removed meta file alone resumed the same UUID).
     assert json.loads(session_meta.read_text()) == {"generation": 1, "providers": {}}
@@ -471,9 +479,7 @@ def test_ownership_general_mode_and_policy_enforcement(tmp_path, monkeypatch):
         ("POST", "/api/paper2code/doc_bob/comments", {"target_type": "concept", "p2c_concept_id": "c_bob", "line_start": 1, "line_end": 1, "content": "hi"}),
         ("PATCH", f"/api/paper2code/doc_bob/comments/{bob_cmt['id']}", {"content": "hack"}),
         ("DELETE", f"/api/paper2code/doc_bob/comments/{bob_cmt['id']}", None),
-        ("GET", "/api/paper2code/doc_bob/chat/history", None),
         ("POST", "/api/paper2code/doc_bob/chat/stream", {"question": "hi"}),
-        ("DELETE", "/api/paper2code/doc_bob/chat/history", None),
     ]:
         r = client.request(method, path, json=body)
         assert r.status_code == 404, f"{method} {path} expected 404, got {r.status_code}"
