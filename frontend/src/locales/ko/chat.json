@@ -75,5 +75,6 @@
   "chats.filter.compare": "논문 비교",
   "chats.filter.graph": "Research Graph",
   "chats.filter.whiteboard": "화이트보드",
-  "chats.filter.paper2code": "Paper2Code"
+  "chats.filter.paper2code": "Paper2Code",
+  "chats.listTitle": "대화 목록"
 }

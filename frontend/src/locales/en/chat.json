@@ -75,5 +75,6 @@
   "chats.filter.compare": "Comparisons",
   "chats.filter.graph": "Research Graph",
   "chats.filter.whiteboard": "Whiteboards",
-  "chats.filter.paper2code": "Paper2Code"
+  "chats.filter.paper2code": "Paper2Code",
+  "chats.listTitle": "Conversations"
 }
