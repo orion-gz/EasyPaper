@@ -66,5 +66,9 @@
   "panel.targets.graph": "Research Graph",
   "panel.targets.whiteboard": "Whiteboard",
   "panel.targets.compare": "Paper comparison",
-  "panel.targets.paper2code": "Paper2Code"
+  "panel.targets.paper2code": "Paper2Code",
+  "graph.scopeNode": "{{label}} · {{count}} papers",
+  "graph.scopeOverview": "Whole Research Graph",
+  "graph.starterNode": "Summarize how the papers around this node relate",
+  "graph.starterOverview": "Summarize the main threads of my Research Graph"
 }

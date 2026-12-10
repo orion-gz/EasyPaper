@@ -66,5 +66,9 @@
   "panel.targets.graph": "Research Graph",
   "panel.targets.whiteboard": "화이트보드",
   "panel.targets.compare": "논문 비교",
-  "panel.targets.paper2code": "Paper2Code"
+  "panel.targets.paper2code": "Paper2Code",
+  "graph.scopeNode": "{{label}} · 논문 {{count}}편",
+  "graph.scopeOverview": "Research Graph 전체",
+  "graph.starterNode": "선택한 노드와 연결된 논문들의 관계를 정리해줘",
+  "graph.starterOverview": "내 Research Graph의 주요 흐름을 정리해줘"
 }

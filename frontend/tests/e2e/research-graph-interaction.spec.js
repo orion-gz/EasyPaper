@@ -147,7 +147,7 @@ const MULTI_PAPER_GRAPH = {
   pending_tag_docs: [],
 }
 
-test('research graph banner radius, right-sidebar AI Q&A with node context, and whiteboard entry', async ({ page }) => {
+test('research graph banner radius, AI panel with node context, and whiteboard entry', async ({ page }) => {
   const docs = [
     { id: 'p1', filename: 'sparse.pdf', total_pages: 6, metadata: { title: 'Sparse Attention Transformer' }, translated_pages: [] },
     { id: 'p2', filename: 'attention.pdf', total_pages: 8, metadata: { title: 'Attention Is All You Need' }, translated_pages: [] },
@@ -163,29 +163,15 @@ test('research graph banner radius, right-sidebar AI Q&A with node context, and 
   await page.route('**/api/library/recommendations/cached', route =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ recommendations: [] }) }),
   )
-  await page.route('**/api/chat/sessions**', route =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        sessions: [{ doc_id: 'p1', title: 'Sparse Attention Transformer', message_count: 2, last_message_at: '2026-12-07T00:00:00Z' }],
-      }),
-    }),
-  )
-  await page.route('**/api/chat/compare-sessions', route =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [] }) }),
-  )
-  await page.route('**/api/chat/compare/history*', route =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ history: [], compare_id: 'cmp_rg' }) }),
-  )
+  await page.route('**/api/conversations**', route => route.fulfill({ json: { conversations: [] } }))
 
   let graphChatPayload = null
   await page.route('**/api/chat/graph/stream', route => {
     graphChatPayload = route.request().postDataJSON()
     return route.fulfill({
       status: 200,
-      contentType: 'text/plain',
-      body: ' **Sparse Attention Transformer** extends **Attention Is All You Need** with block sparsity.',
+      contentType: 'text/event-stream',
+      body: `event: answer\ndata: ${JSON.stringify({ delta: '**Sparse Attention Transformer** extends **Attention Is All You Need** with block sparsity.' })}\n\nevent: done\ndata: {}\n\n`,
     })
   })
 
@@ -223,33 +209,19 @@ test('research graph banner radius, right-sidebar AI Q&A with node context, and 
   expect(localRadius).toBeLessThanOrEqual(14)
   await page.locator('#rg-banner-exit-local').click()
 
-  // 2. Right-sidebar AI Q&A references selected paper + connected paper as inline chips (no dropdown)
-  await page.locator('#rg-ask-ai-btn').click()
-  await expect(page.locator('#rg-inspector-chat-pane')).toBeVisible()
-  await expect(page.locator('#rg-chat-sources-toggle')).toHaveCount(0)
-  const sourceChips = page.locator('.rg-chat-source-chips')
-  await expect(sourceChips).toBeVisible()
-  await expect(sourceChips.locator('.rg-chat-source-chip.is-primary')).toContainText('Sparse Attention Transformer')
-  await expect(sourceChips.locator('.rg-chat-source-chip')).toHaveCount(2)
-  await expect(sourceChips).toContainText('Attention Is All You Need')
-
-  // Clicking a related paper chip toggles its inclusion state
-  const relatedToggle = sourceChips.locator('[data-rg-chat-toggle-doc="p2"]')
-  await expect(relatedToggle).toHaveAttribute('aria-pressed', 'true')
-  await relatedToggle.click()
-  await expect(sourceChips.locator('[data-rg-chat-toggle-doc="p2"]')).toHaveAttribute('aria-pressed', 'false')
-  await sourceChips.locator('[data-rg-chat-toggle-doc="p2"]').click()
-  await expect(sourceChips.locator('[data-rg-chat-toggle-doc="p2"]')).toHaveAttribute('aria-pressed', 'true')
-
-  await page.fill('#rg-chat-input', '이 논문과 연결된 논문의 차이는?')
-  await page.click('#rg-chat-send-btn')
-  await expect(page.locator('#rg-chat-messages')).toContainText('Sparse Attention Transformer extends Attention Is All You Need')
-  expect(graphChatPayload).not.toBeNull()
-  expect(graphChatPayload.primary_doc_id).toBe('p1')
+  // 2. The global AI panel asks about the selected paper and its connected paper
+  await expect(page.locator('#rg-ask-ai-btn, #rg-inspector-tab-chat, #rg-chat-input')).toHaveCount(0)
+  await page.locator('#rg-chat-paper-btn').click()
+  const panel = page.locator('#ai-panel')
+  await expect(panel).toBeVisible()
+  await expect(panel.locator('.ai-panel-scope')).toContainText('Sparse Attention Transformer')
+  await panel.locator('#ai-panel-input').fill('이 논문과 연결된 논문의 차이는?')
+  await panel.locator('#ai-panel-input').press('Enter')
+  await expect(panel.locator('.chat-message.assistant')).toContainText('Sparse Attention Transformer extends Attention Is All You Need')
+  expect(graphChatPayload).toMatchObject({ kind: 'graph', primary_doc_id: 'p1', new_conversation: true })
   expect(graphChatPayload.related_doc_ids).toContain('p2')
 
   // 3. Paper inspector offers the whiteboard entry; compare-with-linked-papers was removed
-  await page.locator('#rg-inspector-tab-details').click()
   await expect(page.locator('#rg-paper-whiteboard-btn')).toBeVisible()
   await expect(page.locator('#rg-paper-compare-btn')).toHaveCount(0)
 })
@@ -369,7 +341,7 @@ test('research graph v5: sync status, AI suggested links accept, perspective sub
   await expect.poll(() => resyncPayload?.doc_id).toBe('p1')
 })
 
-test('research graph chat composer shows model dropdown and reasoning effort slider saved as graph model', async ({ page }) => {
+test('AI panel on the graph page shows the graph model dropdown and effort slider', async ({ page }) => {
   await mockBaseRoutes(page, { documents: [] })
 
   let systemSettings = {
@@ -419,8 +391,9 @@ test('research graph chat composer shows model dropdown and reasoning effort sli
   await page.locator('[data-page="graph"]').click()
   await expect(page.locator('.rg-physics-canvas')).toBeVisible()
 
-  await page.locator('#rg-ask-ai-btn').click()
-  const picker = page.locator('#rg-chat-provider')
+  await page.route('**/api/conversations**', route => route.fulfill({ json: { conversations: [] } }))
+  await page.locator('#ai-panel-toggle').click()
+  const picker = page.locator('#ai-panel #ai-panel-graph-provider')
   await expect(picker).toBeVisible()
   await expect(picker.locator('.picker-label')).toContainText('Sonnet 5.5')
 

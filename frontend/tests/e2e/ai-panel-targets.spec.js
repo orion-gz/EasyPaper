@@ -1,0 +1,154 @@
+import { test, expect } from '@playwright/test'
+import { gotoApp, mockBaseRoutes } from './helpers.js'
+
+// The AI panel on page targets: Research Graph, whiteboard, compare and Paper2Code.
+const panel = page => page.locator('#ai-panel')
+const sse = frames => frames.map(([name, payload]) => `event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`).join('')
+
+/** A stateful /api/conversations mock; streams push the conversations they create. */
+async function mockConversations(page, conversations = []) {
+  const state = { conversations: [...conversations], listed: [] }
+  await page.route('**/api/conversations**', route => {
+    const url = new URL(route.request().url())
+    const one = url.pathname.match(/^\/api\/conversations\/([^/]+)(\/messages)?$/)
+    if (one && route.request().method() === 'DELETE') {
+      state.conversations = state.conversations.filter(c => c.id !== one[1])
+      return route.fulfill({ json: { status: 'deleted' } })
+    }
+    if (one) {
+      const conversation = state.conversations.find(c => c.id === one[1])
+      if (!conversation) return route.fulfill({ status: 404, json: { detail: { code: 'conversation_not_found' } } })
+      return route.fulfill({ json: { conversation, messages: conversation.messages || [] } })
+    }
+    state.listed.push(url.search)
+    const kind = url.searchParams.get('kind')
+    const target = url.searchParams.get('target')
+    return route.fulfill({ json: { conversations: state.conversations.filter(c => (!kind || c.kind === kind) && (!target || c.target === target)) } })
+  })
+  return state
+}
+
+/** Answers every stream request; the first request without a conversation id creates one. */
+function answerStreams(state, kind, target, text) {
+  const bodies = []
+  let created = 0
+  const handler = route => {
+    const body = route.request().postDataJSON()
+    bodies.push(body)
+    const frames = [['answer', { delta: text }], ['done', { answer_message_id: bodies.length }]]
+    if (!body.conversation_id) {
+      created += 1
+      const conversation = { id: `${kind}-c${created}`, kind, target, title: `${kind} question ${created}`, legacy: 0, created_at: '2026-12-10T00:00:00Z' }
+      state.conversations.unshift(conversation)
+      frames.unshift(['conversation', conversation])
+    }
+    return route.fulfill({ contentType: 'text/event-stream', body: sse(frames) })
+  }
+  return { bodies, handler }
+}
+
+async function ask(page, text) {
+  await panel(page).locator('#ai-panel-input').fill(text)
+  await panel(page).locator('#ai-panel-input').press('Enter')
+}
+
+// ── Research Graph ──
+const GRAPH = {
+  folders: [{ id: 'f1', name: 'Transformers', color: '#3b82f6' }],
+  nodes: [
+    { id: 'paper:p1', type: 'paper', doc_id: 'p1', label: 'Paper One', read: true, folder_id: 'f1', folder_name: 'Transformers', folder_color: '#3b82f6', importance: 9 },
+    { id: 'paper:p2', type: 'paper', doc_id: 'p2', label: 'Paper Two', read: true, folder_id: 'f1', folder_name: 'Transformers', folder_color: '#3b82f6', importance: 8 },
+  ],
+  edges: [{ source: 'paper:p1', target: 'paper:p2', type: 'citation', ref_num: 3 }],
+  pending_docs: [],
+  pending_tag_docs: [],
+}
+
+async function setupGraph(page, conversations = []) {
+  await mockBaseRoutes(page, {
+    documents: [
+      { id: 'p1', filename: 'one.pdf', total_pages: 4, metadata: { title: 'Paper One' }, translated_pages: [] },
+      { id: 'p2', filename: 'two.pdf', total_pages: 4, metadata: { title: 'Paper Two' }, translated_pages: [] },
+    ],
+  })
+  await page.route('**/api/library/graph**', route => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/graph/search')) {
+      const id = /two/i.test(url.searchParams.get('q') || '') ? 'paper:p2' : 'paper:p1'
+      return route.fulfill({ json: { paper: [id], concept: [], tag: [], note: [], figure: [] } })
+    }
+    return route.fulfill({ json: GRAPH })
+  })
+  await page.route('**/api/library/recommendations/cached', route => route.fulfill({ json: { recommendations: [] } }))
+  const state = await mockConversations(page, conversations)
+  const streams = answerStreams(state, 'graph', 'graph', 'Graph answer')
+  await page.route('**/api/chat/graph/stream', streams.handler)
+  await gotoApp(page)
+  await page.locator('[data-page="graph"]').click()
+  await expect(page.locator('.rg-physics-canvas')).toBeVisible()
+  return { state, bodies: streams.bodies }
+}
+
+async function selectPaper(page, query, nodeId) {
+  await page.fill('#library-graph-search-input', query)
+  await page.locator(`[data-rg-search-pick="${nodeId}"]`).click()
+}
+
+test('graph page chats about the selected node in the global panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { bodies } = await setupGraph(page)
+  await selectPaper(page, 'One', 'paper:p1')
+  await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('#ai-panel-input')).toBeVisible()
+  await expect(panel(page).locator('.ai-panel-target')).toHaveText('Research Graph')
+  await expect(panel(page).locator('.ai-panel-scope')).toContainText('Paper One')
+  await ask(page, 'How is it related?')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Graph answer')
+  expect(bodies[0]).toMatchObject({ kind: 'graph', new_conversation: true, primary_doc_id: 'p1', node_label: 'Paper One' })
+  expect(bodies[0].related_doc_ids).toEqual(['p2'])
+  await expect(page.locator('#rg-ask-ai-btn, #rg-inspector-tab-chat, #rg-chat-input')).toHaveCount(0)
+})
+
+test('graph node selection updates the context chip without switching conversation', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { bodies } = await setupGraph(page)
+  await selectPaper(page, 'One', 'paper:p1')
+  await page.locator('#ai-panel-toggle').click()
+  await ask(page, 'First')
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('graph question 1')
+  await selectPaper(page, 'Two', 'paper:p2')
+  await expect(panel(page).locator('.ai-panel-scope')).toContainText('Paper Two')
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('graph question 1')
+  await ask(page, 'Second')
+  await expect(panel(page).locator('.chat-message.assistant')).toHaveCount(2)
+  expect(bodies[1]).toMatchObject({ conversation_id: 'graph-c1', primary_doc_id: 'p2', node_label: 'Paper Two' })
+  expect(bodies[1].messages.map(m => m.content)).toEqual(['First', 'Graph answer', 'Second'])
+})
+
+test('[+] on the graph page starts a new graph conversation', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { bodies } = await setupGraph(page)
+  await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('.ai-panel-scope')).toContainText('Research Graph')
+  await ask(page, 'Overview?')
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('graph question 1')
+  await panel(page).locator('#ai-panel-new').click()
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('새 대화')
+  await ask(page, 'Again')
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('graph question 2')
+  expect(bodies[0]).toMatchObject({ new_conversation: true, primary_doc_id: null, related_doc_ids: [] })
+  expect(bodies[1]).toMatchObject({ new_conversation: true })
+  expect(bodies[1].messages.map(m => m.content)).toEqual(['Again'])
+})
+
+test('opening the panel on the graph enters its most recent conversation', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const saved = {
+    id: 'graph-old', kind: 'graph', target: 'graph', title: 'Earlier graph question', legacy: 0, created_at: '2026-12-01T00:00:00Z',
+    messages: [{ id: 1, role: 'user', content: 'Earlier graph question' }, { id: 2, role: 'assistant', content: 'Earlier graph answer' }],
+  }
+  await setupGraph(page, [saved])
+  await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('Earlier graph question')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Earlier graph answer')
+})

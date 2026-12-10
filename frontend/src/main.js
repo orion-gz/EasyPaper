@@ -2,7 +2,7 @@ import { createPromptEditor } from './promptEditor.js'
 import { renderOutlineTree } from './outlineTree.js'
 import { createAnnotationAnchor, resolveAnnotationAnchor } from './annotationAnchor.js'
 import { enhanceLibraryRow } from './libraryRowMenu.js'
-import { decorateCodeBlocks, installCodeCopy, chatMessageText } from './chatCodeBlocks.js'
+import { installCodeCopy, chatMessageText } from './chatCodeBlocks.js'
 import { formatChatHtml as formatChatMarkup, extractSelectionText, sanitizeMarkedHtml } from './aiPanel/chatFormat.js'
 import { installFieldFeedback } from './fieldFeedback.js'
 import { setStatusState } from './statusState.js'
@@ -30,6 +30,7 @@ import { createReaderCommandActions } from './readerCommandActions.js'
 import { createWorkspaceTabs } from './workspaceTabs.js'
 import { installAiPanel } from './aiPanel/aiPanel.js'
 import { createDocumentAdapter } from './aiPanel/documentAdapter.js'
+import { createGraphAdapter } from './aiPanel/graphAdapter.js'
 import { initializeDesktopWindow } from './desktopWindow.js'
 import { initUiStyleSync } from './themes/uiStyleEngine.js'
 import { installProximitySpotlight, bindSlidingIndicator, enableAutoAnimate, withoutAutoAnimate, flipKeyedRebuild } from './interactiveUi.js'
@@ -61,7 +62,7 @@ import { parseStructuredVocabulary, renderStructuredVocabulary } from "./vocabul
 import { defaultDocumentType, loadDocumentTypeOptions, saveDocumentTypeOptions, CURRENT_ONBOARDING_VERSION, ONBOARDING_VERSION_KEY } from "./documentModes.js"
 import DOMPurify from 'dompurify'
 import { mountArticleViewer } from './articleViewer.js'
-import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, streamCompareChatAPI, streamGraphChatAPI, getCompareChatHistoryAPI, getFullChangelogAPI, getChatSessionsAPI, getCompareChatSessionsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
+import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, streamCompareChatAPI, getCompareChatHistoryAPI, getFullChangelogAPI, getChatSessionsAPI, getCompareChatSessionsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
 import { sourceMappingRects, refreshTextLayerGeometry, loadPDF, renderScrollView, scrollToPage, reRenderAll, clearPdfTextRecoveryCache, getScale, getTotalPages, getPDFOutline, getPDFPageDimensions, renderFigureCrop } from './pdfViewer.js'
 import { getPageCacheStats, clearAllPageCaches } from './pdfPageCache.js'
 import { invalidateLibraryGetCache, fetchLibrary, fetchLibraryDoc, fetchLibraryFolders, createLibraryFolder, updateLibraryFolder, deleteLibraryFolder, moveLibraryDocuments, deleteLibraryDoc, fetchLibraryTranslation, fetchLibraryDocImages, resolveFigureReference, updateLibraryDocMetadata, updateLibraryDocTitle, updateLibraryTranslation, fetchLibraryTrash, restoreLibraryDoc, emptyLibraryTrash, deleteLibraryDocPermanently, searchLibrary, exportAnnotatedPdf, fetchLibraryReferences, resolveLibraryReference, fetchPrimer, regeneratePrimer, fetchLibraryBibliography, fetchLibraryGraph, fetchGraphNodeQuestions, searchGraphNodes, upsertLibraryGraphLink, deleteLibraryGraphLink, respondLibraryGraphSuggestion, resyncLibraryGraph, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibraryHeatmapMatrix, fetchLibraryGaps, sendReadingHeartbeat, fetchPaperTagOntology, updatePaperTags, reclassifyPaperTags } from './library.js'
@@ -3653,7 +3654,7 @@ async function checkAuthentication() {
         document.querySelector('.workspace-topnav-actions').append(actions)
       }
       const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, composerTools: aiPanelProvider, loadDocument: fetchLibraryDoc, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
-      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: { document: documentAdapter }, toast: showToast, confirm: message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') }) })
+      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: { document: documentAdapter, graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }) }, toast: showToast, confirm: message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') }) })
       await tabWorkspace.start(state.username, workspaceModeController.getMode())
     } else if (location.hash && location.hash.startsWith('#viewer?id=')) {
       // 뷰어로 바로 진입하는 경로라 라이브러리 화면이 렌더링되지 않으므로,
@@ -4455,7 +4456,12 @@ const chatSidebarPicker = new ProviderModelPicker(aiPanelProvider, {
   onChange: (provider, model) => changeProviderAndModel('chat', provider, model)
 })
 
-let graphChatPicker = null
+// The graph kind's composer tools in the AI panel: its own provider picker (graph settings group).
+const graphAiProvider = Object.assign(document.createElement('div'), { id: 'ai-panel-graph-provider' })
+const graphChatPicker = new ProviderModelPicker(graphAiProvider, {
+  compact: true,
+  onChange: (provider, model) => changeProviderAndModel('graph', provider, model),
+})
 let whiteboardAiPicker = null
 
 const _PDF_DOC_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>`
@@ -8694,6 +8700,12 @@ function openDocumentChat(doc) {
   return aiPanel?.open({ target: { kind: 'document', id: doc.id, label: doc.metadata?.title || doc.filename } })
 }
 
+// The selected node's papers ride along with every graph question (see graphAdapter.js).
+function openGraphAiPanel() {
+  researchGraphController?.exitFullscreenIfActive()
+  return aiPanel?.open({ target: { kind: 'graph', id: 'graph', label: t('chat:panel.targets.graph') } })
+}
+
 async function openGraphPaperChat(docId) {
   if (!docId) return
   researchGraphController?.exitFullscreenIfActive()
@@ -9144,6 +9156,7 @@ researchGraphController = createResearchGraphController({
   openLibraryDetailPanel,
   openAnnotationTarget,
   openGraphPaperChat,
+  openGraphAiPanel,
   launchCompareByDocIds,
   openWhiteboardForSeed: docId => {
     researchGraphController?.exitFullscreenIfActive()
@@ -9159,21 +9172,7 @@ researchGraphController = createResearchGraphController({
   },
   COMPARE_MIN_DOCS,
   COMPARE_MAX_DOCS,
-  mountChatModelPicker: (containerEl) => {
-    if (!containerEl) return null
-    graphChatPicker = new ProviderModelPicker(containerEl, {
-      compact: true,
-      onChange: (provider, model) => changeProviderAndModel('graph', provider, model),
-    })
-    const { provider, model } = settingGraphPicker.getValue()
-    graphChatPicker.setValue(provider, model)
-    return graphChatPicker
-  },
-  streamGraphChatAPI,
-  formatChatHtml: (text) => formatChatHtml(text, 0),
-  decorateCodeBlocks,
-  installCodeCopy,
-  chatMessageText,
+  onAiContextChange: () => aiPanel?.contextChanged(),
   fetchLibraryGraph,
   fetchLibraryDoc,
   fetchGraphNodeQuestions,

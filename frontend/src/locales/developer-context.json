@@ -3926,153 +3926,6 @@
   "common:researchGraph.brief.title": {
     "description": "Heading for the Research Graph right panel when no node is selected."
   },
-  "common:researchGraph.chat.clearThread": {
-    "description": "Button to start a fresh AI Q&A thread for the current graph node"
-  },
-  "common:researchGraph.chat.clickNodeHint": {
-    "description": "Hint explaining that clicking any graph node updates AI Q&A references automatically"
-  },
-  "common:researchGraph.chat.contextSummary": {
-    "description": "Summary pill showing count of papers referenced by Research Graph AI Q&A"
-  },
-  "common:researchGraph.chat.contextSummarySingle": {
-    "description": "Summary pill when exactly one paper is referenced by Research Graph AI Q&A"
-  },
-  "common:researchGraph.chat.copied": {
-    "description": "Toast notification when an AI Q&A reply is copied"
-  },
-  "common:researchGraph.chat.copy": {
-    "description": "Copy button label beneath an AI assistant reply in Research Graph Q&A"
-  },
-  "common:researchGraph.chat.copyError": {
-    "description": "Toast notification when copying an AI Q&A reply fails"
-  },
-  "common:researchGraph.chat.dataCitations": {
-    "description": "Badge showing count of citation edges included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataConcepts": {
-    "description": "Badge showing count of extracted concepts included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataFigures": {
-    "description": "Badge showing count of cached figures/tables included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataHeading": {
-    "description": "Section heading for non-paper graph metadata badges included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataLinks": {
-    "description": "Badge showing count of user-created paper links included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataMemos": {
-    "description": "Badge showing count of user memos included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataTags": {
-    "description": "Badge showing count of research tags included in AI Q&A context"
-  },
-  "common:researchGraph.chat.emptyLeadGroup": {
-    "description": "Empty-state lead text when focusing a concept, tag, recommendation, or whole graph"
-  },
-  "common:researchGraph.chat.emptyLeadPaper": {
-    "description": "Empty-state lead text when focusing a paper with connected papers"
-  },
-  "common:researchGraph.chat.emptyLeadSingle": {
-    "description": "Empty-state lead text when focusing a standalone paper without connected papers"
-  },
-  "common:researchGraph.chat.errorPrefix": {
-    "description": "Prefix before error details when a Research Graph AI Q&A request fails"
-  },
-  "common:researchGraph.chat.excludePaperAria": {
-    "description": "Checkbox aria-label to include or exclude a related paper in AI Q&A context"
-  },
-  "common:researchGraph.chat.focusPaperBtn": {
-    "description": "Button tooltip to focus a referenced paper node on the Research Graph canvas"
-  },
-  "common:researchGraph.chat.hudBtn": {
-    "description": "Top-right canvas HUD pill button to open the Research Graph AI Q&A sidebar"
-  },
-  "common:researchGraph.chat.hudTooltip": {
-    "description": "Tooltip for the top-right Research Graph AI Q&A button"
-  },
-  "common:researchGraph.chat.noPapers": {
-    "description": "Empty-state message when the user has no research papers available for graph Q&A"
-  },
-  "common:researchGraph.chat.overviewTitle": {
-    "description": "Context title shown in Research Graph AI Q&A when no specific node is selected"
-  },
-  "common:researchGraph.chat.placeholderNode": {
-    "description": "Chat composer placeholder when a specific graph node is focused"
-  },
-  "common:researchGraph.chat.placeholderOverview": {
-    "description": "Chat composer placeholder when asking about the whole Research Graph"
-  },
-  "common:researchGraph.chat.primaryBadge": {
-    "description": "Badge identifying the primary focused paper in the referenced papers list"
-  },
-  "common:researchGraph.chat.relCitedBy": {
-    "description": "Relation badge for papers citing the focused paper"
-  },
-  "common:researchGraph.chat.relCites": {
-    "description": "Relation badge for papers cited by the focused paper"
-  },
-  "common:researchGraph.chat.relConceptPaper": {
-    "description": "Relation badge for papers connected to a focused concept node"
-  },
-  "common:researchGraph.chat.relHubPaper": {
-    "description": "Relation badge for top hub papers in whole-graph overview Q&A"
-  },
-  "common:researchGraph.chat.relRecSource": {
-    "description": "Relation badge for library papers backing a recommended ghost paper node"
-  },
-  "common:researchGraph.chat.relSharedConcept": {
-    "description": "Relation badge for papers sharing extracted concepts"
-  },
-  "common:researchGraph.chat.relSharedTag": {
-    "description": "Relation badge for papers sharing research tags"
-  },
-  "common:researchGraph.chat.relSharedTopic": {
-    "description": "Relation badge for papers sharing the same primary topic"
-  },
-  "common:researchGraph.chat.relSimilarConcept": {
-    "description": "Relation badge for papers connected via an AI-similar concept edge"
-  },
-  "common:researchGraph.chat.relTagPaper": {
-    "description": "Relation badge for papers connected to a focused tag node"
-  },
-  "common:researchGraph.chat.relUserLink": {
-    "description": "Relation badge prefix for user-created paper links in referenced sources"
-  },
-  "common:researchGraph.chat.shortcutHint": {
-    "description": "Keyboard shortcut hint in the Research Graph AI Q&A composer"
-  },
-  "common:researchGraph.chat.sourcesHeading": {
-    "description": "Section heading for the list of referenced papers in the AI Q&A context drawer"
-  },
-  "common:researchGraph.chat.starterConcept": {
-    "description": "Starter prompt chip comparing how a focused concept is used across connected papers"
-  },
-  "common:researchGraph.chat.starterNoteFigure": {
-    "description": "Starter prompt chip explaining a focused note or figure in graph context"
-  },
-  "common:researchGraph.chat.starterOverviewFlow": {
-    "description": "Starter prompt chip summarizing research threads across the whole graph"
-  },
-  "common:researchGraph.chat.starterOverviewOrder": {
-    "description": "Starter prompt chip asking for a recommended reading order across the graph"
-  },
-  "common:researchGraph.chat.starterPaperCompare": {
-    "description": "Starter prompt chip comparing a focused paper with its connected papers"
-  },
-  "common:researchGraph.chat.starterPaperPrereq": {
-    "description": "Starter prompt chip asking about prerequisite concepts from cited papers"
-  },
-  "common:researchGraph.chat.starterPaperSolo": {
-    "description": "Starter prompt chip summarizing a paper when no related papers are connected"
-  },
-  "common:researchGraph.chat.starterPaperSynthesis": {
-    "description": "Starter prompt chip synthesizing a paper's contributions with concepts and notes"
-  },
-  "common:researchGraph.chat.stopped": {
-    "description": "Toast notification when streaming AI Q&A generation is stopped by the user"
-  },
   "common:researchGraph.citationRel.background": {
     "description": "Label for neutral background citations"
   },
@@ -4280,17 +4133,11 @@
   "common:researchGraph.heatmap.sortMethod": {
     "description": "Concept Heatmap sort option grouping papers by primary methodology and ordering method concepts first."
   },
-  "common:researchGraph.inspector.chatTab": {
-    "description": "Tab button for asking AI questions in the Research Graph right sidebar"
-  },
   "common:researchGraph.inspector.close": {
     "description": "Close button aria-label on slide-over inspector"
   },
   "common:researchGraph.inspector.collapse": {
     "description": "Tooltip and accessible label to collapse the Research Graph right inspector panel."
-  },
-  "common:researchGraph.inspector.detailsTab": {
-    "description": "Tab button for viewing node/graph details in the Research Graph right sidebar"
   },
   "common:researchGraph.inspector.expand": {
     "description": "Tooltip and accessible label to expand the collapsed Research Graph inspector panel."
@@ -10221,18 +10068,6 @@
   "common:researchGraph.edge.verifiedBadge": {
     "description": "Badge shown on LLM-verified domain or methodology paper edges."
   },
-  "common:researchGraph.chat.relBibCoupling": {
-    "description": "Short relation badge for bibliographic coupling in Research Graph AI Q&A context."
-  },
-  "common:researchGraph.chat.relBothAxes": {
-    "description": "Short relation badge for papers matching both domain and methodology in Research Graph AI Q&A."
-  },
-  "common:researchGraph.chat.relSameDomain": {
-    "description": "Short relation badge for same-domain papers in Research Graph AI Q&A."
-  },
-  "common:researchGraph.chat.relSameMethod": {
-    "description": "Short relation badge for same-methodology papers in Research Graph AI Q&A."
-  },
   "whiteboard:autoBuild.axisAll": {
     "description": "Axis filter pill label showing all related papers in Whiteboard seed-paper discovery."
   },
@@ -10436,5 +10271,17 @@
   },
   "chat:panel.targets.paper2code": {
     "description": "AI panel header and conversation-list label for a conversation about Paper2Code when no more specific name is known."
+  },
+  "chat:graph.scopeNode": {
+    "description": "AI panel context chip on the Research Graph page: the selected node label and how many of its papers go with the question."
+  },
+  "chat:graph.scopeOverview": {
+    "description": "AI panel context chip on the Research Graph page when no node is selected; the question is about the whole graph."
+  },
+  "chat:graph.starterNode": {
+    "description": "Starter question offered in an empty AI panel conversation on the Research Graph page with a node selected."
+  },
+  "chat:graph.starterOverview": {
+    "description": "Starter question offered in an empty AI panel conversation on the Research Graph page with no node selected."
   }
 }
