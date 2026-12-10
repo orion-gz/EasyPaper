@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from config import get_analysis_model, get_analysis_provider, get_chat_model, get_chat_provider
 from services import db, document_tasks, document_workers, lab, lab_context, paper2code_github
 from services.document_tasks import create_task, get_task, list_tasks, request_cancel, update_task
-from services.llm_client import complete_json_with_override
+from services.llm_client import complete_json_with_override, ephemeral_session_id
 from services.processing_policy import ensure_processing_allowed
 from services.reference_parser import extract_paper_identifiers, find_reference_start_page_index
 from services.section_parser import detect_sections
@@ -865,7 +865,7 @@ async def _verify_concepts_semantic(
     raw = await complete_json_with_override(
         system_prompt, user_prompt,
         provider=provider, model=model, effort=effort,
-        session_id=f"{doc_id}/paper2code_verify", usage_label="paper2code_verify",
+        session_id=ephemeral_session_id(doc_id), usage_label="paper2code_verify",
     )
     overall_summary = str((raw or {}).get("summary") or "").strip() if isinstance(raw, dict) else ""
     by_idx: dict[int, dict[str, Any]] = {}
@@ -1300,7 +1300,7 @@ async def _verify_full_example(
         system_prompt,
         f"Language: {language} | Static syntax: {syntax_state}\n\n{_wrap_untrusted('untrusted_code', code)}\n\n{paper_ctx}",
         provider=provider, model=model, effort=effort,
-        session_id=f"{doc_id}/paper2code_verify_full_example", usage_label="paper2code_verify",
+        session_id=ephemeral_session_id(doc_id), usage_label="paper2code_verify",
     )
     status, summary, sem_notes = "verified", "", []
     if isinstance(raw, dict):

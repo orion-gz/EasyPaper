@@ -3,6 +3,7 @@ from services.ssh_connections import client as connection_client
 from services.lab_tasks import scoped as lab_scoped
 from services.usage_tracker import usage_labeled
 import asyncio
+import contextlib
 import functools
 import httpx
 import inspect
@@ -1247,12 +1248,19 @@ async def stream_chat(
         # 그때 streamer가 provider meta를 비우므로 장부도 함께 비워진다.
         prompt = cli_prompt(include_full_context, sent)
         sent_chars = len(prompt)
-        async for token in streamer(
-            prompt, model=model, session_id=session_id, is_chat=True,
-            fresh_prompt=None if include_full_context else cli_prompt(True, {}), **extra,
-        ):
-            sent_chars += len(token)
-            yield token
+        try:
+            async for token in streamer(
+                prompt, model=model, session_id=session_id, is_chat=True,
+                fresh_prompt=None if include_full_context else cli_prompt(True, {}), **extra,
+            ):
+                sent_chars += len(token)
+                yield token
+        finally:
+            # CLI는 호출 중에 파일을 읽어 대화 기록에 남긴다. 끝난 뒤에는 쓸 곳이 없다.
+            if image_path:
+                import os
+                with contextlib.suppress(OSError):
+                    os.remove(image_path)
         _mark_chat_context_sent(session_id, provider)
         _add_sent_chars(session_id, provider, sent_chars)
         if turn_evidence:
@@ -1690,10 +1698,19 @@ def _get_claude_code_call_lock():
     return _claude_code_call_locks[loop]
 
 
+def _keyed_lock(locks: weakref.WeakValueDictionary, key: str, factory):
+    """key별 공유 lock. 쓰는 동안은 호출자가 강한 참조를 쥐고 있고, 아무도 쓰지
+    않으면 dict에서 사라진다(graph·compare 채팅처럼 key가 계속 새로 생겨도 쌓이지 않는다)."""
+    lock = locks.get(key)
+    if lock is None:
+        lock = locks[key] = factory()
+    return lock
+
+
 # 문서(session_id)당 하나의 Claude Code 대화 세션만 사용하도록 직렬화하는 락.
 # 번역/채팅/카테고리 태깅 호출이 모두 같은 --session-id를 공유하므로,
 # 동시 호출이 세션 생성/재개 순서를 어긋나게 하지 않도록 보장한다.
-_claude_code_session_locks: dict = {}
+_claude_code_session_locks = weakref.WeakValueDictionary()
 
 
 def _get_claude_code_session_lock(session_id: str):
@@ -1701,9 +1718,7 @@ def _get_claude_code_session_lock(session_id: str):
     # 일회성 호출은 이어 붙일 대화가 없어 문서별 직렬화가 필요 없다.
     if not session_id or is_ephemeral_session(session_id):
         return asyncio.Lock()
-    if session_id not in _claude_code_session_locks:
-        _claude_code_session_locks[session_id] = asyncio.Lock()
-    return _claude_code_session_locks[session_id]
+    return _keyed_lock(_claude_code_session_locks, session_id, asyncio.Lock)
 
 
 _CLAUDE_CODE_CONTROL_PREFIXES = ("Not logged in", "Login expired", "No conversation found")
@@ -1987,14 +2002,12 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
                     stderr_task.cancel()
 
 
-_codex_session_locks = {}
+_codex_session_locks = weakref.WeakValueDictionary()
 
 def _get_codex_session_lock(session_id: str) -> asyncio.Lock:
     if not session_id or is_ephemeral_session(session_id):
         return asyncio.Lock()
-    if session_id not in _codex_session_locks:
-        _codex_session_locks[session_id] = asyncio.Lock()
-    return _codex_session_locks[session_id]
+    return _keyed_lock(_codex_session_locks, session_id, asyncio.Lock)
 
 
 @lab_scoped
@@ -2255,16 +2268,14 @@ def _ai_session_meta_path(session_id: str) -> str:
     from config import LIBRARY_DIR
     return os.path.join(LIBRARY_DIR, session_id, "ai_session.json")
 
-_session_meta_locks: dict = {}
+_session_meta_locks = weakref.WeakValueDictionary()
 _session_meta_locks_guard = threading.Lock()
 
 
 def _get_session_meta_lock(session_id: str) -> threading.RLock:
     """한 논문의 ai_session.json read-modify-write를 보호합니다."""
     with _session_meta_locks_guard:
-        if session_id not in _session_meta_locks:
-            _session_meta_locks[session_id] = threading.RLock()
-        return _session_meta_locks[session_id]
+        return _keyed_lock(_session_meta_locks, session_id, threading.RLock)
 
 
 def _normalize_session_meta(meta: dict) -> dict:
@@ -2532,14 +2543,12 @@ def _build_catchup_prefix(session_id: str) -> str:
         "[요약 끝, 아래는 현재 질문]\n\n"
     )
 
-_antigravity_session_locks = {}
+_antigravity_session_locks = weakref.WeakValueDictionary()
 
 def _get_antigravity_lock(session_id: str) -> asyncio.Lock:
     if not session_id or is_ephemeral_session(session_id):
         return None
-    if session_id not in _antigravity_session_locks:
-        _antigravity_session_locks[session_id] = asyncio.Lock()
-    return _antigravity_session_locks[session_id]
+    return _keyed_lock(_antigravity_session_locks, session_id, asyncio.Lock)
 
 
 def _serialize_antigravity_session(func):
