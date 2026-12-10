@@ -461,5 +461,8 @@
   "zoom.fit": "Fit content (Shift+1)",
   "zoom.in": "Zoom in",
   "zoom.out": "Zoom out",
-  "zoom.reset": "Reset zoom to 100%"
+  "zoom.reset": "Reset zoom to 100%",
+  "home.title": "Your whiteboards",
+  "home.counts": "Papers {{papers}} · Items {{items}}",
+  "home.edited": "Edited {{time}}"
 }

@@ -151,5 +151,8 @@
   "editor.keyLineLabel": "핵심 줄",
   "editor.commentCreated": "코멘트를 저장했습니다.",
   "editor.commentUpdated": "코멘트를 수정했습니다.",
-  "editor.commentDeleted": "코멘트를 삭제했습니다."
+  "editor.commentDeleted": "코멘트를 삭제했습니다.",
+  "home.analyses": "내 코드 분석 ({{total}})",
+  "home.concepts_one": "개념 {{count}}개",
+  "home.concepts_other": "개념 {{count}}개"
 }

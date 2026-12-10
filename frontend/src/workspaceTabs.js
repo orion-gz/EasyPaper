@@ -984,7 +984,7 @@ export function createWorkspaceTabs(adapter) {
           const isCurrent = () => token === generation && ownerStore === store && !shell.hidden && visibleIds.has(tab.id)
           // Loading must never occupy the navigation queue. Only visible
           // activations may restore scroll or open a route-specific overlay.
-          Promise.resolve(adapter.showPage(tab.target, restored, isCurrent, { activePages, isFocused })).then(async () => {
+          Promise.resolve(adapter.showPage(tab.target, restored, isCurrent, { activePages, isFocused, route: tab.route })).then(async () => {
             if (!isCurrent()) return
             ownerPages.add(tab.id)
             const page = document.getElementById(`page-${tab.target}`)
@@ -1320,13 +1320,14 @@ export function createWorkspaceTabs(adapter) {
       if (hash && hash !== '#') await api.route(hash, { push: false })
       else await enqueue(() => syncView({ push: true }))
     },
-    openPage(page, { pushState = true } = {}) {
+    // `route` keeps a page's own place (`#whiteboard?board=…`); without one the page opens at its home.
+    openPage(page, { pushState = true, route } = {}) {
       return enqueue(async () => {
         if (isMinimalUi() && page !== 'library') page = 'library'
         if (!WORKSPACE_PAGES.includes(page) || (adapter.mode() === 'general' && (page === 'graph' || page === 'whiteboard' || page === 'paper2code'))) page = 'dashboard'
         const tab = store.openTab('page', page, adapter.pageLabel(page))
         // Explicit sidebar navigation returns to the page root.
-        store.update(tab.id, { route: `#${page}` })
+        store.update(tab.id, { route: route?.startsWith(`#${page}?`) ? route : `#${page}` })
         await syncView({ push: pushState, refreshPageIds: new Set([tab.id]) })
       })
     },
@@ -1375,7 +1376,7 @@ export function createWorkspaceTabs(adapter) {
       const subview = params.get('subview') || params.get('view') || (path === 'heatmap' ? 'heatmap' : null)
       if (subview) { sessionStorage.setItem('easypaper_graph_subview', subview); initializedPages.delete('page:graph') }
       if (path === 'whiteboard' && params.get('seed')) { sessionStorage.setItem('easypaper_whiteboard_seed', params.get('seed')); initializedPages.delete('page:whiteboard') }
-      return api.openPage(path === 'heatmap' ? 'graph' : path, { pushState: push })
+      return api.openPage(path === 'heatmap' ? 'graph' : path, { pushState: push, route: path === 'whiteboard' && params.get('board') ? hash : undefined })
     },
     hide() {
       endDrag()

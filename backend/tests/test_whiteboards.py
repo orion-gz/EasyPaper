@@ -49,11 +49,12 @@ def test_whiteboard_crud_versioning_and_duplicate(test_client, isolated_dirs):
     assert board["item_count"] == 2
     assert board["viewport"] == {"x": -120.0, "y": 40.0, "zoom": 0.8}
 
-    # List reflects summary
+    # List reflects summary, with a thumbnail outline (unsized items get a default box)
     listed = test_client.get("/api/whiteboards")
     assert listed.status_code == 200
     assert len(listed.json()["whiteboards"]) == 1
     assert listed.json()["whiteboards"][0]["id"] == board_id
+    assert listed.json()["whiteboards"][0]["preview"] == [["page", 10, 20, 160, 120], ["markdown", 320, 20, 160, 120]]
 
     # Update with matching expected_version succeeds and increments version
     updated = test_client.patch(
@@ -821,3 +822,21 @@ def test_whiteboard_ai_auto_build_external_recommendations_verify_links_and_dedu
         {c["from_doc_id"], c["to_doc_id"]} == {"doc_1", "ext_1"}
         for c in seed_conns
     )
+
+
+def test_whiteboard_preview_skips_unplaceable_shapes_and_caps_count():
+    from services.whiteboards import PREVIEW_MAX_SHAPES, preview_shapes
+
+    state = {
+        "frames": {"f": {"x": 0, "y": 0, "w": 400, "h": 300}},
+        "items": {
+            "nan": {"type": "sticky", "x": float("nan"), "y": 0},
+            "flat": {"type": "text", "x": 0, "y": 0, "w": -5, "h": 10},
+            "nox": {"type": "sticky", "y": 0},
+            "ok": {"type": "sticky", "x": 1.4, "y": 2.6, "w": 50, "h": 40},
+        },
+    }
+    assert preview_shapes(state) == [["frame", 0, 0, 400, 300], ["sticky", 1, 3, 50, 40]]
+
+    many = {"items": {str(i): {"type": "sticky", "x": i, "y": 0} for i in range(PREVIEW_MAX_SHAPES + 50)}}
+    assert len(preview_shapes(many)) == PREVIEW_MAX_SHAPES

@@ -142,7 +142,7 @@ test('handlePaper2CodeRoute stores handoff doc, clears initializedPages, and ope
   assert.equal(sessionStorage.getItem(PAPER2CODE_DOC_HANDOFF_KEY), 'doc 123')
   assert.equal(initializedPages.has('page:paper2code'), false)
   assert.equal(initializedPages.has('page:library'), true)
-  assert.deepEqual(opened, [{ page: 'paper2code', opts: { pushState: true } }])
+  assert.deepEqual(opened, [{ page: 'paper2code', opts: { pushState: true, route: '#paper2code?doc=doc%20123' } }])
 
   // Plain #paper2code without doc query does not hijack normal openPage or mutate handoff storage
   const plain = handlePaper2CodeRoute('#paper2code', {

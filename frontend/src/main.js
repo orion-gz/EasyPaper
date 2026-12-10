@@ -72,6 +72,7 @@ import { getPageCacheStats, clearAllPageCaches } from './pdfPageCache.js'
 import { invalidateLibraryGetCache, fetchLibrary, fetchLibraryDoc, fetchLibraryFolders, createLibraryFolder, updateLibraryFolder, deleteLibraryFolder, moveLibraryDocuments, deleteLibraryDoc, fetchLibraryTranslation, fetchLibraryDocImages, resolveFigureReference, updateLibraryDocMetadata, updateLibraryDocTitle, updateLibraryTranslation, fetchLibraryTrash, restoreLibraryDoc, emptyLibraryTrash, deleteLibraryDocPermanently, searchLibrary, exportAnnotatedPdf, fetchLibraryReferences, resolveLibraryReference, fetchPrimer, regeneratePrimer, fetchLibraryBibliography, fetchLibraryGraph, fetchGraphNodeQuestions, searchGraphNodes, upsertLibraryGraphLink, deleteLibraryGraphLink, respondLibraryGraphSuggestion, resyncLibraryGraph, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibraryHeatmapMatrix, fetchLibraryGaps, sendReadingHeartbeat, fetchPaperTagOntology, updatePaperTags, reclassifyPaperTags } from './library.js'
 import { ensureLocalResourceIds, hasPendingAnnotationSync, recordLocalResourceChange, syncDocumentAnnotations } from './annotationSync.js'
 import { icon } from './icons.js'
+import { mountHistoryNav } from './historyNav.js'
 import { formatTranslationHtml, applyKatexToElement, linkPageCitations } from './textFormat.js'
 import { prepareMemoMarkdown } from './memoMarkdown.js'
 import { alignSentencesToText } from './sentenceAlignment.js'
@@ -3589,7 +3590,7 @@ async function checkAuthentication() {
           globalLogoutBtn.classList.add('hidden')
           globalSettingsBtn.classList.add('hidden')
           $('global-theme-toggle')?.classList.add('hidden')
-          await renderWorkspacePage(page, { pushState: false, preserve, isCurrent, activePages: options.activePages, isFocused: options.isFocused })
+          await renderWorkspacePage(page, { pushState: false, preserve, isCurrent, activePages: options.activePages, isFocused: options.isFocused, route: options.route })
           if (isCurrent()) startLibraryPolling()
         },
         focusPage: (page) => {
@@ -3626,6 +3627,8 @@ async function checkAuthentication() {
       const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, composerTools: aiPanelProvider, loadDocument: fetchLibraryDoc, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
       aiPanelAdapters ||= { document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: whiteboardAiProvider }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: paper2codeAiProvider, modelSelection: () => paper2codeChatPicker.getValue(), navigate: hash => { location.hash = hash } }) }
       aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete })
+      // Back/forward sit right of the AI panel button.
+      if (!$('workspace-history-nav')) mountHistoryNav(document.querySelector('.workspace-topnav-actions'))
       await tabWorkspace.start(state.username, workspaceModeController.getMode())
     } else if (location.hash && location.hash.startsWith('#viewer?id=')) {
       // 뷰어로 바로 진입하는 경로라 라이브러리 화면이 렌더링되지 않으므로,
@@ -6950,8 +6953,13 @@ async function showWorkspacePage(pageId, options = {}) {
 function isWorkspacePageVisible(pageId) {
   return state.currentWorkspacePage === pageId || Boolean(document.getElementById(`page-${pageId}`)?.classList.contains('active'))
 }
-function buildPaper2CodeHost() {
+// A page moving between its home and one of its items records the move as a history entry.
+const workspacePageNavigator = () => tabWorkspace && (hash => tabWorkspace.route(hash, { push: true }))
+
+function buildPaper2CodeHost(route = null) {
   return {
+    route,
+    navigate: workspacePageNavigator(),
     showToast,
     showCustomConfirm,
     mountModelPicker: mountPaper2CodeModelPicker,
@@ -6990,7 +6998,7 @@ function buildPaper2CodeHost() {
   }
 }
 
-async function renderWorkspacePage(pageId, { pushState = true, preserve = false, isCurrent = () => true, activePages = null, isFocused = true } = {}) {
+async function renderWorkspacePage(pageId, { pushState = true, preserve = false, isCurrent = () => true, activePages = null, isFocused = true, route = null } = {}) {
   if (isMinimalUi() && !isDocumentRuntime) pageId = 'library'
   if (!WORKSPACE_PAGES.includes(pageId)) pageId = 'dashboard'
   const updateCurrent = isFocused !== false
@@ -7039,7 +7047,10 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
       researchGraphController?.onWorkspaceResume()
     } else if (pageId === 'paper2code' && !isMinimalUi()) {
       paper2codePageModule = await import('./pages/paper2codePage.js')
-      if (isCurrent()) await paper2codePageModule.resumePaper2CodePage(buildPaper2CodeHost())
+      if (isCurrent()) await paper2codePageModule.resumePaper2CodePage(buildPaper2CodeHost(route))
+    } else if (pageId === 'whiteboard' && !isMinimalUi()) {
+      whiteboardPageModule = await import('./pages/whiteboardPage.js')
+      if (isCurrent()) await whiteboardPageModule.routeWhiteboardPage(route)
     }
     return
   }
@@ -7073,6 +7084,8 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     if (!isCurrent()) return
     await whiteboardPageModule.renderWhiteboardPage({
       mode: workspaceModeController.getMode(),
+      route,
+      navigate: workspacePageNavigator(),
       onAiTargetChange: () => aiPanel?.focusTab(tabWorkspace?.focusedTab?.()),
       onAiContextChange: () => aiPanel?.contextChanged(),
       showToast,
@@ -7098,7 +7111,7 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
   } else if (pageId === 'paper2code') {
     paper2codePageModule = await import('./pages/paper2codePage.js')
     if (!isCurrent()) return
-    await paper2codePageModule.renderPaper2CodePage(buildPaper2CodeHost())
+    await paper2codePageModule.renderPaper2CodePage(buildPaper2CodeHost(route))
   } else if (pageId === 'dashboard') {
     const { renderDashboardPage } = await import('./pages/dashboardPage.js')
     if (!isCurrent()) return
@@ -18865,7 +18878,7 @@ async function handleRouting() {
 window.addEventListener('popstate', (e) => {
   console.log("[Router] popstate fired. state:", e.state)
   const isLibraryHistory = e.state?.screen === 'library' && e.state?.page === 'library'
-  const isLegacyLibraryRoot = !e.state && location.hash === '#library'
+  const isLegacyLibraryRoot = !e.state?.screen && location.hash === '#library'
   if (isLibraryHistory || isLegacyLibraryRoot) {
     const requestedFolderId = e.state?.libraryFolderId || null
     const canValidateFolder = state.currentWorkspacePage === 'library'

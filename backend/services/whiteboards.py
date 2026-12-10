@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import uuid
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
@@ -21,6 +22,7 @@ from services.db import (
 from services.ownership import require_owned_documents
 
 MAX_WHITEBOARD_STATE_BYTES = 10 * 1024 * 1024  # 10 MiB
+PREVIEW_MAX_SHAPES = 200
 MAX_SYNTHESIS_DOCS = 8
 SYNTHESIS_TOTAL_CONTEXT_CHARS = 32_000
 
@@ -111,6 +113,30 @@ def summarize_state(state: Dict[str, Any]) -> Dict[str, int]:
     }
 
 
+def preview_shapes(state: Dict[str, Any]) -> List[List[Any]]:
+    """Board outline for list thumbnails: ``[kind, x, y, w, h]`` per frame, then per item.
+
+    ``kind`` is ``"frame"`` or the item type; items without a size get a card-sized box.
+    """
+    shapes: List[List[Any]] = []
+    for field in ("frames", "items"):
+        for entry in (state.get(field) or {}).values():
+            if not isinstance(entry, dict):
+                continue
+            try:
+                box = [float(entry["x"]), float(entry["y"]), float(entry.get("w") or 160), float(entry.get("h") or 120)]
+            except (KeyError, TypeError, ValueError):
+                continue
+            # JSON responses refuse NaN/inf.
+            if not all(math.isfinite(v) for v in box) or box[2] <= 0 or box[3] <= 0:
+                continue
+            kind = "frame" if field == "frames" else str(entry.get("type") or "")[:20]
+            shapes.append([kind, *(round(v) for v in box)])
+            if len(shapes) >= PREVIEW_MAX_SHAPES:
+                return shapes
+    return shapes
+
+
 def serialize_whiteboard_summary(row: Dict[str, Any]) -> Dict[str, Any]:
     state = normalize_whiteboard_state(_parse_json(row.get("state_json"), {}))
     counts = summarize_state(state)
@@ -120,6 +146,7 @@ def serialize_whiteboard_summary(row: Dict[str, Any]) -> Dict[str, Any]:
         "version": int(row.get("version") or 1),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
+        "preview": preview_shapes(state),
         **counts,
     }
 

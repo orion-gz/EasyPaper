@@ -151,5 +151,8 @@
   "editor.keyLineLabel": "Key line",
   "editor.commentCreated": "Comment saved.",
   "editor.commentUpdated": "Comment updated.",
-  "editor.commentDeleted": "Comment deleted."
+  "editor.commentDeleted": "Comment deleted.",
+  "home.analyses": "Your code analyses ({{total}})",
+  "home.concepts_one": "{{count}} concept",
+  "home.concepts_other": "{{count}} concepts"
 }

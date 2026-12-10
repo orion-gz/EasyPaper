@@ -312,6 +312,7 @@ test('empty whiteboard AI CTA builds zones, non-overlapping headers/cards, conne
 
   // Open Whiteboard workspace page
   await page.locator('[data-page="whiteboard"]').click()
+  await page.locator('#page-whiteboard .wb-home-card[data-board-id]').first().click()
   const emptyAiBtn = page.locator('.wb-empty-ai-build-btn')
   await expect(emptyAiBtn).toBeVisible()
 
@@ -417,6 +418,7 @@ test('top bar AI button on non-empty board succeeds in "Create new whiteboard" m
   })
   await gotoApp(page)
   await page.locator('[data-page="whiteboard"]').click()
+  await page.locator('#page-whiteboard .wb-home-card[data-board-id]').first().click()
   await expect(page.locator('#wb-ai-build-btn')).toBeVisible()
 
   // Click Top Bar AI button
@@ -471,6 +473,7 @@ test('group header AI button opens anchor-paper seed mode, previews related pape
   })
   await gotoApp(page)
   await page.locator('[data-page="whiteboard"]').click()
+  await page.locator('#page-whiteboard .wb-home-card[data-board-id]').first().click()
 
   // Click the AI sparkles button directly on the anchor paper's group header
   const aiExpandBtn = page.locator('.wb-group-header [data-group-action="ai-expand"]')
@@ -508,6 +511,7 @@ test('opt-in external paper recommendations render arXiv Markdown cards with cli
   await gotoApp(page)
 
   await page.locator('[data-page="whiteboard"]').click()
+  await page.locator('#page-whiteboard .wb-home-card[data-board-id]').first().click()
   await page.locator('.wb-empty-ai-build-btn').click()
 
   const modal = page.locator('.wb-ai-build-modal')
@@ -564,6 +568,25 @@ test('opt-in external paper recommendations render arXiv Markdown cards with cli
   expect(audit.frames).toBe(3)
   expect(audit.frameCollisions).toBe(0)
   expect(audit.headerCollisions).toBe(0)
+})
+
+test('the whiteboard home AI button builds onto a new board and opens it', async ({ page }) => {
+  await setupWhiteboardMocks(page)
+  await gotoApp(page)
+  await page.locator('[data-page="whiteboard"]').click()
+  await page.locator('#wb-home-ai-build-btn').click()
+  const modal = page.locator('.wb-ai-build-modal')
+  await expect(modal).toBeVisible()
+  await modal.locator('.wb-ai-rec-chip', { hasText: 'Attention & Linear SSM' }).click()
+  await modal.locator('.wb-ab-run-btn').click()
+  await expect(modal).toHaveCount(0)
+  await expect(page.locator('.wb-frame')).toHaveCount(2)
+  await expect(page).toHaveURL(/#whiteboard\?board=wb_2$/)
+  await expect(page.locator('#page-whiteboard .wb-home')).toBeHidden()
+
+  // The existing board stays untouched; back returns to a home listing both.
+  await page.locator('[data-history-nav="back"]').click()
+  await expect(page.locator('#page-whiteboard .wb-home-card[data-board-id]')).toHaveCount(2)
 })
 
 test('Research Graph seed route builds a link skeleton without AI, then "Fill with AI" writes onto it in place', async ({ page }) => {
