@@ -1,5 +1,6 @@
 """POST /api/chat/page/stream: library/dashboard/history/notes conversations with server-built context."""
 
+import asyncio
 import config
 import routers.chat as chat_module
 from tests.test_grounded_screen_context import _events
@@ -140,4 +141,18 @@ def test_a_failing_outside_papers_note_still_saves_the_answer(test_client, isola
     assert "error" not in names and names[-1] == "done" and "answer_message_id" in events[-1][1]
     cid = events[0][1]["id"]
     msgs = test_client.get(f"/api/conversations/{cid}/messages").json()["messages"]
+    assert msgs[-1]["content"] == "Read X."
+
+
+def test_a_slow_outside_papers_note_is_cut_off_and_the_answer_still_saved(test_client, isolated_dirs, monkeypatch):
+    _paper_stream(monkeypatch)
+
+    async def slow(*_a, **_k):
+        await asyncio.sleep(5)
+        return "NOTE"
+    monkeypatch.setattr(chat_module, "outside_papers_note", slow)
+    monkeypatch.setattr(chat_module, "OUTSIDE_NOTE_TIMEOUT", 0.05)
+    events = _events(_ask(test_client, new_conversation=True))
+    assert events[-1][0] == "done" and "answer_message_id" in events[-1][1]
+    msgs = test_client.get(f"/api/conversations/{events[0][1]['id']}/messages").json()["messages"]
     assert msgs[-1]["content"] == "Read X."
