@@ -17,6 +17,7 @@ import { t } from '../i18n.js'
 import { getModeSetting } from '../modeSettings.js'
 import { hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from '../adaptiveBriefing.js'
 import { bindSlidingIndicator, enableAutoAnimate } from '../interactiveUi.js'
+import { installPaneResizer } from '../paneResizer.js'
 
 let renderGeneration = 0
 let activeDocumentMode = 'research'
@@ -775,6 +776,7 @@ function shellHtml() {
             <div class="notes-empty"><p>불러오는 중…</p></div>
           </div>
         </aside>
+        <div class="pane-resizer"></div>
         <section class="notes-detail">
           <div class="notes-detail-empty">
             ${icon('fileText', 40)}
@@ -798,6 +800,7 @@ export async function renderNotesPage(documentMode = 'research') {
 
   root.innerHTML = shellHtml()
   attachListeners(root)
+  installPaneResizer(root.querySelector('.notes-layout > .pane-resizer'), { pane: root.querySelector('.notes-sidebar'), storageKey: 'easypaper_notes_list_width' })
 
   let docs = []
   try {

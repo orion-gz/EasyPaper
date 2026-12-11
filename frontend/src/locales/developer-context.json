@@ -4523,6 +4523,9 @@
   "common:status.upload": {
     "description": "Accessible status.upload label in the status-ui UI."
   },
+  "common:ui.resizePanes": {
+    "description": "Accessible label of the drag handle between a list and the pane beside it (Paper notes, AI Chats); arrow keys resize, double-click resets."
+  },
   "common:ui.language": {
     "description": "Interface language"
   },

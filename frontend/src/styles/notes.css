@@ -20,13 +20,15 @@
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
-  gap: 16px;
+  gap: 0;
 }
 
 /* ── 좌측: 논문 목록 ── */
 .notes-sidebar {
-  flex: 0 0 320px;
-  width: 320px;
+  flex: 0 0 var(--pane-width, 320px);
+  width: var(--pane-width, 320px);
+  min-width: 260px;
+  max-width: 60%;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -510,8 +512,9 @@
 .notes-detail-empty > svg { width: 24px; height: 24px; color: var(--text-muted); }
 
 @media (max-width: 900px) {
-  .notes-layout { flex-direction: column; }
-  .notes-sidebar { width: 100%; flex: 0 0 auto; max-height: 260px; }
+  .notes-layout { flex-direction: column; gap: 16px; }
+  .notes-layout > .pane-resizer { display: none; }
+  .notes-sidebar { width: 100%; min-width: 0; max-width: none; flex: 0 0 auto; max-height: 260px; }
 }
 
 /* ── 즐겨찾기 별 토글 ── */

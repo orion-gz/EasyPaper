@@ -16,7 +16,7 @@ for (const width of [390, 1280]) {
       : route.fulfill({ json: { conversations: [conversation] } }))
     await gotoApp(page)
     await page.locator('.sidebar-nav-item[data-page="chats"]').click()
-    await page.locator('.aic-action-btn[data-action="chat"]').click()
+    await page.locator('#page-chats .aic-row').click()
     const bubble = page.locator('#ai-panel-inline-messages .message-bubble').filter({ has: page.locator('.chat-code-copy') })
     const button = bubble.locator('.chat-code-copy')
     await expect(button).toBeVisible()

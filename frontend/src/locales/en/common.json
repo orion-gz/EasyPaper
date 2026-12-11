@@ -3,6 +3,7 @@
   "login.username": "Username",
   "login.password": "Password",
   "login.submit": "Sign in",
+  "ui.resizePanes": "Resize list",
   "ui.language": "Interface language",
   "language.auto": "Auto-detect",
   "language.mul": "Multiple languages",

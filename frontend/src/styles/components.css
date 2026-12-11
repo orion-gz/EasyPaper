@@ -150,3 +150,27 @@ body.light-theme {
 }
 .ai-action-btn.is-block { width: 100%; }
 .ai-action-btn svg { flex-shrink: 0; }
+
+/* 목록 pane과 오른쪽 pane 사이의 너비 조절 핸들(논문 노트, 논문 AI) — 두 pane 사이 16px 간격 자리를 쓴다. */
+.pane-resizer {
+  flex: 0 0 16px;
+  width: 16px;
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+.pane-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 7px;
+  width: 2px;
+  border-radius: 1px;
+  transition: background-color 0.15s ease;
+}
+.pane-resizer:hover::after,
+.pane-resizer:focus-visible::after,
+.pane-resizing .pane-resizer::after { background: var(--control-accent); }
+.pane-resizer:focus-visible { outline: none; }
+body.pane-resizing { cursor: col-resize; user-select: none; }

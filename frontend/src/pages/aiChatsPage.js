@@ -8,6 +8,7 @@ import { t } from '../i18n.js'
 import { listConversationsAPI } from '../api.js'
 import { installAiPanel } from '../aiPanel/aiPanel.js'
 import { fetchLibraryDoc } from '../library.js'
+import { installPaneResizer } from '../paneResizer.js'
 
 function escapeHtml(str) {
   if (str === null || str === undefined) return ''
@@ -67,10 +68,12 @@ export async function renderAiChatsPage(documentMode = 'research', { adapters, t
             <div class="aic-filters" role="tablist"></div>
             <div class="aic-body"></div>
           </section>
+          <div class="pane-resizer"></div>
           <section class="aic-chat-col"></section>
         </div>
       </div>
     `
+    installPaneResizer(container.querySelector('.aic-layout > .pane-resizer'), { pane: container.querySelector('.aic-list-col'), storageKey: 'easypaper_ai_chats_list_width', min: 340 })
     inlinePanel = installAiPanel({ tabs: null, adapters, toast, confirm, inline: container.querySelector('.aic-chat-col') })
   }
   const filtersEl = container.querySelector('.aic-filters')
@@ -105,7 +108,6 @@ export async function renderAiChatsPage(documentMode = 'research', { adapters, t
           <span class="aic-row-title">${escapeHtml(row.title || t('chat:panel.untitled'))}</span>
           <span class="aic-row-meta">${escapeHtml([targetLabel(row), formatRelativeTime(row.last_message_at || row.created_at)].filter(Boolean).join(' · '))}</span>
         </div>
-        <button type="button" class="aic-action-btn aic-action-primary" data-action="chat">${icon('messageCircle', 14)} 대화</button>
         <button type="button" class="aic-action-btn aic-action-icon" data-action="delete" aria-label="${escapeHtml(t('chat:panel.deleteTitle'))}" title="${escapeHtml(t('chat:panel.deleteTitle'))}">${icon('trash2', 14)}</button>
       </li>
     `).join('')}</ul>` : `<div class="aic-state"><p>${escapeHtml(t('chat:panel.listEmpty'))}</p></div>`
