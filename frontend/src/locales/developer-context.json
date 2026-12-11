@@ -10212,6 +10212,30 @@
   "chat:chats.filter.paper2code": {
     "description": "Filter chip on the AI Chats page that shows Paper2Code conversations."
   },
+  "navigation:history.back": {
+    "description": "Tooltip and accessible label for the top bar button that goes back to the previous workspace view."
+  },
+  "navigation:history.forward": {
+    "description": "Tooltip and accessible label for the top bar button that goes forward to the next workspace view."
+  },
+  "whiteboard:home.title": {
+    "description": "Heading of the whiteboard home, which lists every whiteboard as a card."
+  },
+  "whiteboard:home.counts": {
+    "description": "Whiteboard home card line with the number of papers and canvas items on the board."
+  },
+  "whiteboard:home.edited": {
+    "description": "Whiteboard home card line with when the board was last saved; time is a relative time such as '3 days ago'."
+  },
+  "paper2code:home.analyses": {
+    "description": "Paper2Code home section label above the cards of papers that already have generated code; total is how many."
+  },
+  "paper2code:home.concepts_one": {
+    "description": "Badge on a Paper2Code home card with the number of generated concept code blocks."
+  },
+  "paper2code:home.concepts_other": {
+    "description": "Badge on a Paper2Code home card with the number of generated concept code blocks."
+  },
   "chat:chats.listTitle": {
     "description": "Heading of the conversation list card on the AI Chats page."
   },
