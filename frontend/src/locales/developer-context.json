@@ -6998,6 +6998,33 @@
   "settings:labInstallFirst": {
     "description": "Finish the installation guide to unlock the connection guide."
   },
+  "settings:labCliInstall": {
+    "description": "Button and dialog title in Settings → Lab mode. Opens a dialog that installs the Lab server with an agent CLI (Claude Code, Codex, Antigravity agy) running on the server."
+  },
+  "settings:labCliStepConnect": {
+    "description": "Step 1 of the Install with CLI dialog. The admin connects to the server over SSH and starts an agent CLI there."
+  },
+  "settings:labCliStepPrompt": {
+    "description": "Step 2 of the Install with CLI dialog. The admin copies the install prompt into the CLI; sudo passwords are typed in the terminal, never given to the agent."
+  },
+  "settings:labCliCopyPrompt": {
+    "description": "Button that copies the install prompt for the agent CLI to the clipboard."
+  },
+  "settings:labCliShowPrompt": {
+    "description": "Disclosure that shows the full install prompt as read-only text, for review or manual copying."
+  },
+  "settings:labCliStepCode": {
+    "description": "Step 3 of the Install with CLI dialog. The CLI prints a connection code starting with the literal easypaper-lab: that the admin pastes back. Keep easypaper-lab: untranslated."
+  },
+  "settings:labCliCodeField": {
+    "description": "Label of the input where the admin pastes the connection code printed by the CLI."
+  },
+  "settings:labCliApply": {
+    "description": "Button that applies the pasted connection code and opens the connection guide."
+  },
+  "settings:labCliCodeInvalid": {
+    "description": "Error shown when the pasted connection code cannot be read or contains invalid values."
+  },
   "settings:labInstallGuide": {
     "description": "Installation guide"
   },

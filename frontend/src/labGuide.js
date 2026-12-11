@@ -1,9 +1,10 @@
 import { renderGuideStepper } from './guideStepper.js'
 import { mountLabScene } from './labGuideScenes.js'
-import { t } from './i18n.js'
+import { t, getLocale } from './i18n.js'
+import { UI_LOCALES } from './locales/manifest.js'
 import { icon } from './icons.js'
 import { sshLauncher } from './labSshLauncher.js'
-import { defaultGuideParameters, validGuideParameters, installationScenes, connectionScenes } from './labGuideFlow.js'
+import { defaultGuideParameters, validGuideParameters, installationScenes, connectionScenes, cliInstallPrompt, parseConnectionCode } from './labGuideFlow.js'
 
 const labels = () => ({
   labPublicIpField: t('settings:labPublicIpField'),
@@ -34,6 +35,14 @@ const labels = () => ({
   labInviteHttps: t('settings:labInviteHttps'),
 
   labInstallGuide: t('settings:labInstallGuide'),
+  labCliInstall: t('settings:labCliInstall'),
+  labCliStepConnect: t('settings:labCliStepConnect'),
+  labCliStepPrompt: t('settings:labCliStepPrompt'),
+  labCliCopyPrompt: t('settings:labCliCopyPrompt'),
+  labCliShowPrompt: t('settings:labCliShowPrompt'),
+  labCliStepCode: t('settings:labCliStepCode'),
+  labCliCodeField: t('settings:labCliCodeField'),
+  labCliApply: t('settings:labCliApply'),
   labConnectionGuide: t('settings:labConnectionGuide'),
   labInstallFirst: t('settings:labInstallFirst'),
   labInstallStep: t('settings:labInstallStep'),
@@ -155,7 +164,10 @@ export function initializeLabGuide() {
   const unlockHint = node('p', 'labInstallFirst')
   unlockHint.id = 'lab-guide-unlock-hint'
   connect.setAttribute('aria-describedby', unlockHint.id)
-  introduction.append(intro, open, connect, unlockHint)
+  const cliOpen = node('button', 'labCliInstall')
+  cliOpen.type = 'button'
+  cliOpen.className = 'btn btn-secondary'
+  introduction.append(intro, open, connect, cliOpen, unlockHint)
   panel.prepend(introduction)
   for (const input of document.querySelectorAll('#tab-lab input, #tab-lab select, #tab-lab textarea, #lab-personal-form input, #lab-personal-form select')) {
     const key = `labHelp_${input.id.replace('lab-', '')}`
@@ -609,4 +621,110 @@ export function initializeLabGuide() {
   open.onclick = () => showGuide('install')
   connect.onclick = () => showGuide('connect')
   dialog.addEventListener('close', () => { stop(); opener.focus() })
+
+  // Install with an agent CLI on the server; its connection code unlocks the connection guide.
+  const cliDialog = node('dialog')
+  cliDialog.className = 'modal-content lab-cli-dialog'
+  cliDialog.setAttribute('aria-labelledby', 'lab-cli-title')
+  const cliTitle = node('h2', 'labCliInstall')
+  cliTitle.id = 'lab-cli-title'
+  const cliClose = close.cloneNode(true)
+  cliClose.onclick = () => cliDialog.close()
+  const cliHeader = node('div')
+  cliHeader.className = 'modal-header'
+  cliHeader.append(cliTitle, cliClose)
+  const cliStep = (key, ...children) => {
+    const item = node('li')
+    item.append(node('p', key), ...children)
+    return item
+  }
+  const cliLinks = node('div')
+  cliLinks.className = 'lab-cli-links'
+  for (const [name, href] of [['Claude Code', 'https://github.com/anthropics/claude-code'], ['Codex', 'https://github.com/openai/codex'], ['Antigravity (agy)', 'https://antigravity.google/docs/install']]) {
+    const link = node('a')
+    link.textContent = name
+    link.href = href
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    cliLinks.append(link)
+  }
+  const promptText = node('textarea')
+  promptText.className = 'lab-cli-prompt'
+  promptText.readOnly = true
+  promptText.rows = 10
+  promptText.spellcheck = false
+  promptText.dataset.i18nAriaLabel = 'settings:labCliShowPrompt'
+  promptText.setAttribute('aria-label', t('settings:labCliShowPrompt'))
+  const promptDetails = node('details')
+  promptDetails.append(node('summary', 'labCliShowPrompt'), promptText)
+  const promptStatus = node('p')
+  promptStatus.className = 'lab-cli-status'
+  promptStatus.setAttribute('role', 'status')
+  const copyPrompt = button('labCliCopyPrompt', async () => {
+    try {
+      await navigator.clipboard.writeText(promptText.value)
+      promptStatus.textContent = t('settings:labCopiedCommand')
+    } catch {
+      // Insecure origins have no Clipboard API; leave the prompt selected for manual copy.
+      promptStatus.textContent = t('settings:labCopyFailed')
+      promptDetails.open = true
+      promptText.select()
+    }
+  })
+  copyPrompt.className = 'btn btn-primary'
+  const codeForm = node('form')
+  codeForm.className = 'form-group lab-cli-code'
+  const codeLabel = node('label', 'labCliCodeField')
+  codeLabel.htmlFor = 'lab-cli-code'
+  const codeInput = node('input')
+  codeInput.id = 'lab-cli-code'
+  codeInput.autocomplete = 'off'
+  codeInput.spellcheck = false
+  codeInput.placeholder = 'easypaper-lab:v1:…'
+  const codeStatus = node('p')
+  codeStatus.id = 'lab-cli-code-status'
+  codeStatus.className = 'lab-cli-status is-error'
+  codeStatus.setAttribute('role', 'status')
+  codeInput.setAttribute('aria-describedby', codeStatus.id)
+  const apply = node('button', 'labCliApply')
+  apply.type = 'submit'
+  apply.className = 'btn btn-primary'
+  const codeRow = node('div')
+  codeRow.append(codeInput, apply)
+  codeForm.append(codeLabel, codeRow)
+  codeForm.onsubmit = event => {
+    event.preventDefault()
+    let values
+    try { values = parseConnectionCode(codeInput.value) } catch (error) {
+      codeStatus.textContent = error.message
+      codeInput.setAttribute('aria-invalid', 'true')
+      codeInput.focus()
+      return
+    }
+    deployment = values.deployment
+    method = completedMethod = values.method
+    // Hostnames stay in memory, like values typed into the guide.
+    for (const name of ['host', 'user', 'port', 'domain', 'model']) if (values[name]) parameters[name] = values[name]
+    connect.disabled = false
+    unlockHint.hidden = true
+    try { localStorage.setItem('easypaper.labGuide.v1', JSON.stringify({ method, deployment })) } catch { /* optional persistence */ }
+    cliDialog.close()
+    showGuide('connect')
+  }
+  const cliSteps = node('ol')
+  cliSteps.className = 'lab-cli-steps'
+  cliSteps.append(
+    cliStep('labCliStepConnect', cliLinks),
+    cliStep('labCliStepPrompt', copyPrompt, promptStatus, promptDetails),
+    cliStep('labCliStepCode', codeForm, codeStatus),
+  )
+  cliDialog.append(cliHeader, cliSteps)
+  panel.append(cliDialog)
+  cliOpen.onclick = () => {
+    // Built on open so the agent talks in the current UI language.
+    promptText.value = cliInstallPrompt(UI_LOCALES[getLocale()]?.nativeName || 'English')
+    promptStatus.textContent = codeStatus.textContent = ''
+    codeInput.removeAttribute('aria-invalid')
+    cliDialog.showModal()
+  }
 }

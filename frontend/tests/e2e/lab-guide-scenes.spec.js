@@ -273,8 +273,8 @@ for (const scheme of ['dark', 'light']) {
         const expected = await guideButton.evaluate((node, key) => getComputedStyle(node).getPropertyValue(key), property)
         await expect(introButtons.first()).toHaveCSS(property, expected)
       }
-      await expect(introButtons.last()).toBeDisabled()
-      await expect(introButtons.last()).toHaveCSS('opacity', '0.45')
+      await expect(introButtons.nth(1)).toBeDisabled()
+      await expect(introButtons.nth(1)).toHaveCSS('opacity', '0.45')
       const selected = guide.locator('.segmented-control [aria-pressed=true]')
       const unselected = guide.locator('.segmented-control [aria-pressed=false]')
       expect(await selected.evaluate(node => getComputedStyle(node).backgroundColor))

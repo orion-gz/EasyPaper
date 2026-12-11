@@ -51,7 +51,7 @@ export function connectionScenes(method, values) {
   return [scenes]
 }
 
-// Pasted into an agent CLI (Claude Code, Codex, ...) on the server. English keeps agents reliable.
+// Pasted into an agent CLI (Claude Code, Codex, Antigravity agy, ...) on the server. English keeps agents reliable.
 export const cliInstallPrompt = language => `Set up an EasyPaper Lab server on this machine, then print a connection code for the EasyPaper app.
 Talk to me in ${language}.
 

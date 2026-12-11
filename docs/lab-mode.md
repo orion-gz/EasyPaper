@@ -252,6 +252,31 @@ directory. Ollama, HTTPS and optional personal CLI setup remain separate steps.
 Both deployment templates write logs inside their writable data directories:
 `/data/logs` for Docker and `/var/lib/easypaper/logs` for systemd.
 
+### Installing with an agent CLI
+
+**Install with CLI** in Settings → Lab Mode is a shortcut for the same scripts. You
+do not need to enter anything in the app first.
+
+1. Connect to the server with SSH, then install and start an agent CLI such as
+   Claude Code, Codex or Antigravity (`agy`).
+2. Select **Copy prompt** and paste the prompt into the CLI. The agent inspects the
+   server (OS, GPU, Docker, an existing install) and asks only what it cannot detect:
+   the deployment, SSH tunnel or HTTPS, the model, and the SSH address your PC uses.
+   It then runs the installer, `install-inference.sh`, `install-https.sh` (HTTPS only)
+   and `diagnose.sh`. Type sudo passwords in the terminal yourself. The prompt tells
+   the agent never to ask for passwords, keys or tokens, to keep ports 8000 and 11434
+   on loopback, and to stop when a script fails. **View prompt** shows the full text.
+3. The agent finishes with `python3 deploy/lab/operations.py connection-code ...`,
+   which needs no sudo. It prints one line starting with `easypaper-lab:v1:`. Paste
+   it into the same dialog and select **Apply**. The connection guide unlocks and
+   opens with the SSH address or HTTPS domain filled in.
+
+The connection code holds only the deployment, access method, model, and the SSH
+host, user and port or the HTTPS domain. It is printed only while the app answers on
+`127.0.0.1:8000`. As with the guide, only the access method and deployment are
+remembered in the browser. After connecting, change the initial `admin / admin`
+password and continue with the Lab settings below.
+
 ### Shared Ollama setup
 
 The guide runs one script for the selected deployment. From the original project
