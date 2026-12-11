@@ -1,3 +1,18 @@
 {
-  "buildPath": "comp"
+  "buildPath": "comp",
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "website/index.html"
+        ],
+        "createdAt": "2026-12-11T10:01:54.791Z",
+        "reason": "agent triage: both hits are .locale-switch (segmented control whose buttons carry their own 6px+ padding inside a 2px track) and .faq-list (summary rows have 16px block padding under the top hairline); verified in rendered screenshots at 390/768/1440"
+      }
+    ]
+  }
 }
