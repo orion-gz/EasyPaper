@@ -22,6 +22,10 @@ export async function mockBaseRoutes(page, {
   workspaceSettings = {},
   languageSettings = { ui_locale: 'ko', default_source_language: 'auto', target_language: 'ko' },
 } = {}) {
+  // Tests start with the update onboarding (feature tour) already seen unless they seed a value first.
+  await page.addInitScript(() => {
+    if (localStorage.getItem('easypaper_update_onboarding_version') === null) localStorage.setItem('easypaper_update_onboarding_version', '999')
+  })
   // Desktop window tests use a native bridge stub; the connection bootstrap
   // still needs the local-only control endpoint before any API requests.
   await page.route('**/desktop/connection', route => {

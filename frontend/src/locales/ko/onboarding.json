@@ -56,5 +56,22 @@
   "retry": "다시 확인",
   "sampleKo": "이 문서는 연구 결과를 설명합니다.",
   "sampleEn": "This paper presents the results.",
-  "sessionKey": "보안 저장소가 없어 앱을 다시 시작하면 API 키를 다시 입력해야 해요."
+  "sessionKey": "보안 저장소가 없어 앱을 다시 시작하면 API 키를 다시 입력해야 해요.",
+  "update.restart": "업데이트 온보딩",
+  "update.title": "새로운 기능",
+  "update.stepperAria": "새 기능 목록",
+  "update.whiteboardText": "논문을 무한 보드에 펼쳐 놓고 메모와 연결선으로 논문 사이의 관계를 정리하세요.",
+  "update.graphText": "라이브러리의 논문과 핵심 개념을 연결된 지도로 보여 줘요. 허브 개념과 먼저 읽을 선행 논문을 한눈에 찾으세요.",
+  "update.paper2codeText": "논문의 공식 GitHub 저장소에서 핵심 코드를 찾고, 없으면 AI가 개념별로 직접 구현해요.",
+  "update.researchOnly": "연구 모드에서 사용할 수 있어요. 사이드바에서 워크스페이스 모드를 바꿔 보세요.",
+  "update.demo": "{{feature}} 사용 장면 미리보기",
+  "update.previous": "이전",
+  "update.pause": "애니메이션 일시정지",
+  "update.play": "애니메이션 재생",
+  "update.done": "시작하기",
+  "update.scene.relation": "후속 연구",
+  "update.scene.memo": "인코더만 남기면 어떨까?",
+  "update.scene.paper": "논문",
+  "update.scene.generate": "코드 생성",
+  "update.scene.ready": "핵심 코드 구현 완료"
 }

@@ -695,6 +695,28 @@
     </div>
   </div>
 
+  <!-- 업데이트 온보딩: 새 기능 소개 -->
+  <div id="update-onboarding-modal" class="modal-overlay hidden" aria-labelledby="update-onboarding-title">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="update-onboarding-title" data-i18n="onboarding:update.title">새로운 기능</h2>
+        <button type="button" id="update-onboarding-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m3 3 10 10M13 3 3 13"/></svg></button>
+      </div>
+      <div class="update-onboarding-body">
+        <ol id="update-onboarding-stepper" class="guide-stepper" aria-label="New features" data-i18n-aria-label="onboarding:update.stepperAria"></ol>
+        <div id="update-onboarding-screen" class="lab-guide-screen" role="img"><div class="lab-scene-canvas" aria-hidden="true"></div></div>
+        <h3 id="update-onboarding-heading"></h3>
+        <p id="update-onboarding-text"></p>
+        <p id="update-onboarding-mode-note" class="update-onboarding-note" hidden data-i18n="onboarding:update.researchOnly">연구 모드에서 사용할 수 있어요. 사이드바에서 워크스페이스 모드를 바꿔 보세요.</p>
+      </div>
+      <div class="update-onboarding-controls">
+        <button type="button" id="update-onboarding-prev" class="btn btn-secondary" data-i18n="onboarding:update.previous">이전</button>
+        <button type="button" id="update-onboarding-toggle" class="btn btn-secondary"></button>
+        <button type="button" id="update-onboarding-next" class="btn btn-primary"></button>
+      </div>
+    </div>
+  </div>
+
   <!-- 새 버전 업데이트 안내 모달 -->
   <div id="update-available-modal" class="modal-overlay hidden">
     <div class="modal-content utility-modal-sm">
@@ -1547,7 +1569,10 @@
       <!-- 정보 탭 -->
       <div id="tab-info" class="tab-pane">
         <div class="modal-form">
-          <button type="button" id="restart-onboarding" class="btn btn-secondary" data-i18n="onboarding:restart">온보딩</button>
+          <div class="settings-onboarding-actions">
+            <button type="button" id="restart-onboarding" class="btn btn-secondary" data-i18n="onboarding:restart">온보딩</button>
+            <button type="button" id="restart-update-onboarding" class="btn btn-secondary" data-i18n="onboarding:update.restart">업데이트 온보딩</button>
+          </div>
           <div class="form-group">
             <label>EasyPaper 프로젝트</label>
             <div class="settings-repo-card">
