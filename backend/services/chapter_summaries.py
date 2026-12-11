@@ -69,10 +69,11 @@ def _html_outline(manifest_path: str, total_pages: int) -> list[dict]:
             data = json.load(handle)
     except (OSError, TypeError, json.JSONDecodeError):
         return []
-    entries = []
-    for item in data.get("toc") or []:
-        index = int(item.get("index") or 0)
-        entries.append({"title": item.get("title"), "start_page": index})
+    toc = [item for item in data.get("toc") or [] if not item.get("group")]  # sidebar group labels are not chapters
+    levels = sorted({int(item.get("level") or 0) for item in toc})
+    # Shallowest depth that still yields several chapters: a book's chapters, or an article's sections.
+    depth = next((level for level in levels if sum(int(item.get("level") or 0) <= level for item in toc) >= 2), levels[-1] if levels else 0)
+    entries = [{"title": item.get("title"), "start_page": int(item.get("index") or 0)} for item in toc if int(item.get("level") or 0) <= depth]
     return _ranges(entries, total_pages, "toc")
 
 

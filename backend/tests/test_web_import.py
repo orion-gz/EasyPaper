@@ -136,7 +136,11 @@ def test_docc_full_document_concatenates_root_topics_in_order(monkeypatch, tmp_p
     manifest, _ = web_import.extract_article(result, tmp_path / "article", full_document=True)
     assert manifest["title"] == "The Book"
     assert manifest["canonical_url"] == "https://docs.example/latest/documentation/book"
-    assert [unit["title"] for unit in manifest["units"]] == ["The Book", "Chapter A", "Chapter B"]
+    assert [unit["title"] for unit in manifest["units"]] == ["The Book", "Guide", "Chapter A", "Chapter B"]
+    assert [(item["title"], item["level"], bool(item.get("group"))) for item in manifest["toc"]] == [("The Book", 0, False), ("Guide", 1, True), ("Chapter A", 2, False), ("Chapter B", 2, False)]
+    from services import chapter_summaries
+    path = tmp_path / "article" / "article.json"
+    assert [c["title"] for c in chapter_summaries._html_outline(str(path), 4)] == ["The Book", "Chapter A", "Chapter B"]
 
 
 def test_non_docc_javascript_shell_reports_javascript_required(tmp_path):
@@ -145,3 +149,12 @@ def test_non_docc_javascript_shell_reports_javascript_required(tmp_path):
     with pytest.raises(WebImportError) as exc:
         web_import.extract_article(result, tmp_path / "article")
     assert exc.value.code == "javascript_required"
+
+
+def test_toc_carries_heading_depth_and_skips_split_continuations(tmp_path):
+    long = b"Long body sentence for splitting. " * 110
+    html = b"<html><head><title>T</title></head><body><article><h1>Book</h1><p>" + b"Intro text. " * 20 + b"</p><h2>Part A</h2><p>" + long + b"</p><p>" + long + b"</p><h3>Detail B</h3><p>" + b"Detail text. " * 20 + b"</p></article></body></html>"
+    result = FetchResult("web_article", "https://example.test/book", "text/html", {}, html)
+    manifest, pages = web_import.extract_article(result, tmp_path / "article")
+    assert [unit["title"] for unit in manifest["units"]] == ["Book", "Part A", "Part A", "Detail B"]
+    assert [(item["title"], item["level"]) for item in manifest["toc"]] == [("Book", 0), ("Part A", 1), ("Detail B", 2)]
