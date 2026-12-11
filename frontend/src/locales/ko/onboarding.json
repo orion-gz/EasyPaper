@@ -63,6 +63,8 @@
   "update.whiteboardText": "논문을 무한 보드에 펼쳐 놓고 메모와 연결선으로 논문 사이의 관계를 정리하세요.",
   "update.graphText": "라이브러리의 논문과 핵심 개념을 연결된 지도로 보여 줘요. 허브 개념과 먼저 읽을 선행 논문을 한눈에 찾으세요.",
   "update.paper2codeText": "논문의 공식 GitHub 저장소에서 핵심 코드를 찾고, 없으면 AI가 개념별로 직접 구현해요.",
+  "update.aiPanelTitle": "AI 어시스턴트",
+  "update.aiPanelText": "어느 화면에서든 오른쪽 위 버튼이나 Ctrl/Cmd+J로 열어 지금 보는 내용을 물어보세요. 답변의 인용을 누르면 근거 문장으로 이동해요.",
   "update.researchOnly": "연구 모드에서 사용할 수 있어요. 사이드바에서 워크스페이스 모드를 바꿔 보세요.",
   "update.demo": "{{feature}} 사용 장면 미리보기",
   "update.previous": "이전",

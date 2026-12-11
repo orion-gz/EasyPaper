@@ -7,7 +7,7 @@ export const DOCUMENT_TYPE_OPTIONS_KEY = 'easypaper_document_type_options_v1'
 export const CURRENT_ONBOARDING_VERSION = 1
 // Bump when the update onboarding introduces a new set of features.
 export const UPDATE_ONBOARDING_VERSION_KEY = 'easypaper_update_onboarding_version'
-export const CURRENT_UPDATE_ONBOARDING_VERSION = 1
+export const CURRENT_UPDATE_ONBOARDING_VERSION = 2
 
 export const FALLBACK_DOCUMENT_TYPES = {
   research: [
