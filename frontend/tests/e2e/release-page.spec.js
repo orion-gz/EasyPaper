@@ -137,3 +137,65 @@ test.describe('korean browser', () => {
     await expect(page.locator('[data-locale-switch] button[data-locale="ko"]')).toHaveAttribute('aria-pressed', 'true')
   })
 })
+
+test.describe('demos', () => {
+  test.use({ userAgent: UA.windows, locale: 'ko-KR', colorScheme: 'light' })
+  test('feature tabs swap the clip', async ({ page }) => {
+    await serveSite(page)
+    await page.goto(SITE)
+    const tab = page.locator('[role="tab"][data-scene="chat"]')
+    await tab.click()
+    await expect(tab).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/chat-ko-light\.mp4$/)
+    await expect(page.locator('[role="tab"][data-scene="viewer"]')).toHaveAttribute('aria-selected', 'false')
+  })
+  test('providers list the four CLIs', async ({ page }) => {
+    await serveSite(page)
+    await page.goto(SITE)
+    const names = await page.locator('#providers li').allTextContents()
+    for (const name of ['Claude Code', 'Codex', 'Antigravity', 'Ollama']) expect(names.join(' ')).toContain(name)
+  })
+  test('every i18n key exists in both locales', async ({ page }) => {
+    await serveSite(page)
+    await page.goto(SITE)
+    const missing = await page.evaluate(async () => {
+      const { STRINGS } = await import('./main.js')
+      const keys = [...document.querySelectorAll('[data-i18n]')].map(node => node.dataset.i18n)
+        .concat([...document.querySelectorAll('[data-i18n-aria]')].map(node => node.dataset.i18nAria))
+      return keys.filter(key => !(key in STRINGS.ko) || !(key in STRINGS.en))
+    })
+    expect(missing).toEqual([])
+  })
+})
+
+test.describe('dark demos', () => {
+  test.use({ userAgent: UA.windows, locale: 'ko-KR', colorScheme: 'dark' })
+  test('clips follow theme and language', async ({ page }) => {
+    await serveSite(page)
+    await page.goto(SITE)
+    await expect(page.locator('#hero-video')).toHaveAttribute('src', /media\/viewer-ko-dark\.mp4$/)
+    await page.locator('[data-locale-switch] button[data-locale="en"]').click()
+    await expect(page.locator('#hero-video')).toHaveAttribute('src', /media\/viewer-en-dark\.mp4$/)
+    await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/viewer-en-dark\.mp4$/)
+  })
+})
+
+test.describe('reduced motion', () => {
+  test.use({ userAgent: UA.windows, reducedMotion: 'reduce' })
+  test('reduced motion does not autoplay', async ({ page }) => {
+    await serveSite(page)
+    await page.goto(SITE)
+    const video = page.locator('#hero-video')
+    await expect(video).toHaveAttribute('src', /viewer-/)
+    await expect(video).not.toHaveAttribute('autoplay', /.*/)
+    expect(await video.evaluate(node => node.paused)).toBe(true)
+    await expect(page.locator('.video-play').first()).toBeVisible()
+  })
+})
+
+test('local URLs are relative', () => {
+  const html = fs.readFileSync(path.join(SITE_DIR, 'index.html'), 'utf8')
+  const urls = [...html.matchAll(/\s(?:src|href|poster)="([^"]*)"/g)].map(match => match[1])
+  expect(urls.length).toBeGreaterThan(5)
+  expect(urls.filter(url => url.startsWith('/'))).toEqual([])
+})

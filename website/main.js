@@ -8,6 +8,8 @@ const LOCALE_KEY = 'easypaper_site_locale'
 export const STRINGS = {
   ko: {
     title: 'EasyPaper — AI와 함께 읽는 PDF 워크스페이스',
+    'nav.skip': '본문으로 건너뛰기',
+    'nav.label': '섹션',
     'nav.features': '기능',
     'nav.providers': 'AI Provider',
     'nav.start': '시작하기',
@@ -15,12 +17,13 @@ export const STRINGS = {
     'nav.download': '다운로드',
     'nav.locale': '언어',
     'hero.title': 'PDF를 번역하고, 읽고, 문서와 대화하세요.',
-    'hero.lead': '원문과 AI 번역을 문장 단위로 나란히 보고, 문서 내용에 근거한 AI와 대화하는 데스크톱 워크스페이스입니다.',
+    'hero.lead': '원문과 AI 번역을 문장 단위로 나란히 보고, 읽고 있는 문서에 근거해 답하는 AI와 대화하는 데스크톱 워크스페이스입니다.',
+    'hero.github': 'GitHub에서 보기',
     'download.mac': 'macOS용 다운로드',
     'download.windows': 'Windows용 다운로드',
     'download.linux': 'Linux용 다운로드',
     'download.other': '다른 플랫폼',
-    'download.all': '모든 릴리스 보기',
+    'download.all': '모든 릴리스',
     'download.loading': '최신 버전을 확인하는 중…',
     'download.unavailable': '최신 릴리스 페이지에서 받을 수 있습니다',
     'download.macNote': 'Apple Silicon(M1 이후) 전용입니다. Intel Mac 빌드는 제공하지 않습니다.',
@@ -29,10 +32,84 @@ export const STRINGS = {
     'asset.windowsAlt': 'Windows · MSI (.msi)',
     'asset.linux': 'Linux · Debian/Ubuntu (.deb)',
     'asset.linuxAlt': 'Linux · Fedora/RHEL (.rpm)',
-    'hero.github': 'GitHub에서 보기',
+    'video.play': '데모 재생',
+    'video.pause': '데모 일시정지',
+    'features.title': '모든 작업이 읽던 페이지 옆에서',
+    'features.lead': '아래 영상은 모두 실제 앱 화면을 녹화한 것입니다.',
+    'scene.viewer.tab': '정렬 번역',
+    'scene.viewer.title': '원문과 번역을 문장 단위로 나란히',
+    'scene.viewer.text': '원문과 AI 번역문을 문장 단위로 맞춰 나란히 보여 줍니다. 어느 문장이 어느 번역인지 찾느라 페이지를 오갈 필요가 없습니다.',
+    'scene.chat.tab': '문서 AI 채팅',
+    'scene.chat.title': '읽고 있는 문서에 근거한 답변',
+    'scene.chat.text': '문서 맥락을 바탕으로 AI와 대화합니다. 읽기 전 브리핑, 요약, 어휘 설명도 같은 자리에서 받을 수 있습니다.',
+    'scene.annotate.tab': '주석·메모',
+    'scene.annotate.title': '하이라이트, 주석, 메모를 한곳에',
+    'scene.annotate.text': '문장에 하이라이트와 주석을 남기고 여백에 메모를 붙입니다. 주석을 포함한 PDF로 내보낼 수 있습니다.',
+    'scene.graph.tab': '연구 그래프',
+    'scene.graph.title': '논문과 개념이 이어진 지도',
+    'scene.graph.text': '라이브러리의 논문과 핵심 개념을 연결된 지도로 보여 줍니다. 허브 개념과 먼저 읽을 선행 논문을 한눈에 찾을 수 있습니다.',
+    'scene.whiteboard.tab': '화이트보드',
+    'scene.whiteboard.title': '논문 사이의 관계를 보드 위에서',
+    'scene.whiteboard.text': '논문을 무한 보드에 펼쳐 놓고 메모와 연결선으로 논문 사이의 관계를 정리합니다. AI가 주제별 영역과 비교표를 구성해 줄 수도 있습니다.',
+    'scene.paper2code.tab': 'Paper2Code',
+    'scene.paper2code.title': '논문의 개념을 코드로',
+    'scene.paper2code.text': '논문의 공식 GitHub 저장소에서 핵심 코드를 찾고, 없으면 AI가 개념별로 직접 구현합니다. 각 코드는 논문의 절과 수식에 연결됩니다.',
+    'more.title': '작업 공간의 나머지 기능',
+    'more.guide': '가이드',
+    'more.modes.title': '두 가지 읽기 모드',
+    'more.modes.text': '연구 모드는 논문 구조·방법론·근거·인용을 분석하고, 일반 문서 모드는 기술 문서, 서적, 보고서, 매뉴얼 같은 문서에 맞춰 번역과 요약을 제공합니다.',
+    'more.refs.title': '인용·그림·표·수식 오버레이',
+    'more.refs.text': '연구 PDF에서 참조를 누르면 해당 인용, 그림, 표, 수식을 바로 위에 띄워 보여 줍니다.',
+    'more.lab.title': 'Lab Mode',
+    'more.lab.text': '공유 EasyPaper 서버에서 멤버 계정과 공유 모델을 관리하고, SSH로 추론 서버에 연결합니다.',
+    'more.remote.title': '원격 서버 연결과 동기화',
+    'more.remote.text': '데스크톱 앱에서 원격 서버에 연결해 라이브러리를 양방향으로 동기화하고, 캐시한 문서는 오프라인에서도 엽니다.',
+    'more.search.title': '통합 검색과 명령 팔레트',
+    'more.search.text': 'Ctrl/Cmd+K로 문서와 기능을 찾고, 작업 센터에서 문서 처리 진행을 확인하고 다시 시도합니다.',
+    'more.backup.title': '내보내기와 백업',
+    'more.backup.text': '문서, 번역, 채팅, 주석, 읽기 기록을 ZIP으로 백업하고 다른 기기에서 가져옵니다.',
+    'providers.title': '이미 쓰는 AI로 읽으세요',
+    'providers.lead': '설치하고 로그인한 CLI는 앱이 시작할 때 자동으로 감지해 모델 선택기에 표시합니다.',
+    'providers.local': '로컬 모델',
+    'providers.api': 'Gemini, Claude, OpenAI는 API 키로도 연결할 수 있습니다.',
+    'start.title': '세 단계로 시작하기',
+    'start.install.title': '설치',
+    'start.install.text': '위에서 운영체제에 맞는 설치 파일을 받습니다. Python이나 Node.js를 따로 설치할 필요가 없습니다.',
+    'start.install.mac': '앱이 아직 공증되지 않아 "손상되었기 때문에 열 수 없습니다"라는 메시지가 뜰 수 있습니다. 파일이 손상된 것이 아니니, 터미널에서 아래 명령을 실행한 뒤 다시 여세요.',
+    'start.install.windows': '"Windows의 PC 보호" 화면이 뜨면 추가 정보 → 실행을 선택하세요.',
+    'start.install.linux': 'Debian/Ubuntu는 .deb, Fedora/RHEL은 .rpm 패키지로 설치합니다.',
+    'start.provider.title': 'AI Provider 선택',
+    'start.provider.text': '첫 실행 시 온보딩에서 사용할 AI Provider를 고르고 설정합니다. 로컬 Ollama, CLI, API 키 중 편한 방식을 쓰면 됩니다.',
+    'start.read.title': 'PDF 열기',
+    'start.read.text': '라이브러리에 PDF를 추가하고 연구 모드나 일반 문서 모드로 엽니다. 번역, 채팅, 주석을 바로 쓸 수 있습니다.',
+    'start.source': '소스로 실행하거나 Docker로 자체 호스팅하는 방법은',
+    'start.sourceLink': 'README를 참고하세요',
+    'faq.title': '자주 묻는 질문',
+    'faq.offline.q': '인터넷 없이도 쓸 수 있나요?',
+    'faq.offline.a': 'Ollama로 로컬 모델을 쓰면 번역과 채팅이 내 컴퓨터 안에서 동작합니다. CLI나 API Provider를 쓰는 경우에는 해당 서비스에 연결되어 있어야 합니다.',
+    'faq.warning.q': '설치할 때 보안 경고가 떠요.',
+    'faq.warning.a': '아직 코드 서명(macOS 공증, Windows Authenticode)을 적용하지 않아서입니다. Windows에서는 추가 정보 → 실행을 선택하고, macOS에서는 터미널에서 아래 명령을 실행하세요.',
+    'faq.intel.q': 'Intel Mac에서도 쓸 수 있나요?',
+    'faq.intel.a': '설치 파일은 Apple Silicon용만 제공합니다. Intel Mac에서는 소스로 실행하거나 Docker로 웹 앱을 띄워 사용할 수 있습니다.',
+    'faq.data.q': '문서와 기록은 어디에 저장되나요?',
+    'faq.data.a': '데스크톱 앱은 문서, 번역, 주석, 기록을 내 컴퓨터에 저장합니다. 원격 EasyPaper 서버에 연결했을 때만 그 서버와 라이브러리를 동기화합니다.',
+    'faq.team.q': '연구실이나 팀이 함께 쓸 수 있나요?',
+    'faq.team.a': 'Lab Mode로 공유 서버를 운영하면 관리자가 멤버 계정과 공유 모델을 관리하고, 멤버는 웹이나 데스크톱 앱으로 접속합니다.',
+    'faq.web.q': '웹 앱으로 자체 호스팅할 수 있나요?',
+    'faq.web.a': '네. 저장소를 클론한 뒤 Docker Compose로 실행하면 http://localhost:8000에서 사용할 수 있습니다.',
+    'faq.license.q': '라이선스는 무엇인가요?',
+    'faq.license.a': 'EasyPaper는 GNU AGPL-3.0 오픈소스입니다. 소스 코드는 GitHub에 공개되어 있습니다.',
+    'cta.title': '다음 논문은 EasyPaper로 읽어 보세요',
+    'footer.label': '프로젝트',
+    'footer.repo': '저장소',
+    'footer.releases': '릴리스',
+    'footer.changelog': '변경 이력',
+    'footer.note': 'GNU AGPL-3.0 오픈소스',
   },
   en: {
     title: 'EasyPaper — a PDF workspace for reading with AI',
+    'nav.skip': 'Skip to content',
+    'nav.label': 'Sections',
     'nav.features': 'Features',
     'nav.providers': 'AI providers',
     'nav.start': 'Get started',
@@ -41,6 +118,7 @@ export const STRINGS = {
     'nav.locale': 'Language',
     'hero.title': 'Translate, read, and talk to your PDFs.',
     'hero.lead': 'A desktop workspace that lines up the source and its AI translation sentence by sentence, with an AI assistant grounded in the document you are reading.',
+    'hero.github': 'View on GitHub',
     'download.mac': 'Download for macOS',
     'download.windows': 'Download for Windows',
     'download.linux': 'Download for Linux',
@@ -54,7 +132,79 @@ export const STRINGS = {
     'asset.windowsAlt': 'Windows · MSI (.msi)',
     'asset.linux': 'Linux · Debian/Ubuntu (.deb)',
     'asset.linuxAlt': 'Linux · Fedora/RHEL (.rpm)',
-    'hero.github': 'View on GitHub',
+    'video.play': 'Play demo',
+    'video.pause': 'Pause demo',
+    'features.title': 'Everything happens next to the page',
+    'features.lead': 'Every clip below is a recording of the real app.',
+    'scene.viewer.tab': 'Aligned translation',
+    'scene.viewer.title': 'Source and translation, sentence by sentence',
+    'scene.viewer.text': 'The source and its AI translation sit side by side, matched sentence by sentence, so you never hunt for which line translates which.',
+    'scene.chat.tab': 'Document chat',
+    'scene.chat.title': 'Answers grounded in the document you are reading',
+    'scene.chat.text': 'Talk to an AI that answers from the document in front of you. Pre-reading briefs, summaries and vocabulary help live in the same place.',
+    'scene.annotate.tab': 'Notes',
+    'scene.annotate.title': 'Highlights, annotations and memos in one place',
+    'scene.annotate.text': 'Highlight sentences, annotate them and pin memos in the margin. Export the PDF with your annotations.',
+    'scene.graph.tab': 'Research graph',
+    'scene.graph.title': 'A map of your papers and their ideas',
+    'scene.graph.text': 'See your papers and their key concepts as a connected map. Spot hub concepts and the prerequisite papers to read first.',
+    'scene.whiteboard.tab': 'Whiteboard',
+    'scene.whiteboard.title': 'Lay out how papers relate',
+    'scene.whiteboard.text': 'Lay papers out on an infinite board and map how they relate with notes and connectors. AI can build the topic zones and a comparison table for you.',
+    'scene.paper2code.tab': 'Paper2Code',
+    'scene.paper2code.title': 'From the paper to the code',
+    'scene.paper2code.text': "Find the core code in a paper's official GitHub repository, or let AI implement each concept when there is none. Each piece links back to its section and equations.",
+    'more.title': 'And the rest of the workspace',
+    'more.guide': 'Guide',
+    'more.modes.title': 'Two reading modes',
+    'more.modes.text': 'Research mode analyses structure, methods, evidence and citations. General document mode fits translation and summaries to technical docs, books, reports and manuals.',
+    'more.refs.title': 'Citation, figure, table and equation overlays',
+    'more.refs.text': 'Click a reference in a research PDF and the citation, figure, table or equation opens right over the page.',
+    'more.lab.title': 'Lab Mode',
+    'more.lab.text': 'Run a shared EasyPaper server with member accounts and shared models, and connect inference servers over SSH.',
+    'more.remote.title': 'Remote server and sync',
+    'more.remote.text': 'Connect the desktop app to a remote server, sync your library both ways, and open cached documents offline.',
+    'more.search.title': 'Search and command palette',
+    'more.search.text': 'Find documents and actions with Ctrl/Cmd+K, and follow or retry document processing in the task center.',
+    'more.backup.title': 'Export and backup',
+    'more.backup.text': 'Back up documents, translations, chats, annotations and reading history as a ZIP and import them on another machine.',
+    'providers.title': 'Use the AI you already have',
+    'providers.lead': 'Installed and signed-in CLIs are detected at startup and show up in the model picker.',
+    'providers.local': 'Local models',
+    'providers.api': 'Gemini, Claude and OpenAI also work with an API key.',
+    'start.title': 'Start in three steps',
+    'start.install.title': 'Install',
+    'start.install.text': 'Get the installer for your OS above. No separate Python or Node.js install is needed.',
+    'start.install.mac': 'The app is not notarized yet, so macOS may say it "is damaged and can’t be opened". The file is fine; run this in Terminal and open it again.',
+    'start.install.windows': 'If "Windows protected your PC" appears, choose More info → Run anyway.',
+    'start.install.linux': 'Install the .deb on Debian/Ubuntu or the .rpm on Fedora/RHEL.',
+    'start.provider.title': 'Pick an AI provider',
+    'start.provider.text': 'On first launch, onboarding asks which AI provider to use and sets it up: local Ollama, a CLI, or an API key.',
+    'start.read.title': 'Open a PDF',
+    'start.read.text': 'Add a PDF to your library and open it in research or general document mode. Translation, chat and notes are ready.',
+    'start.source': 'To run from source or self-host with Docker,',
+    'start.sourceLink': 'see the README',
+    'faq.title': 'Questions',
+    'faq.offline.q': 'Does it work without the internet?',
+    'faq.offline.a': 'With local models through Ollama, translation and chat run on your computer. CLI and API providers need a connection to their service.',
+    'faq.warning.q': 'Why does my OS warn me during install?',
+    'faq.warning.a': 'The builds are not code-signed yet (no macOS notarization or Windows Authenticode). On Windows choose More info → Run anyway; on macOS run this in Terminal:',
+    'faq.intel.q': 'Does it run on Intel Macs?',
+    'faq.intel.a': 'Installers are built for Apple Silicon only. On an Intel Mac you can run it from source or self-host the web app with Docker.',
+    'faq.data.q': 'Where are my documents stored?',
+    'faq.data.a': 'The desktop app keeps documents, translations, notes and history on your computer. It syncs a library only when you connect it to a remote EasyPaper server.',
+    'faq.team.q': 'Can a lab or team share it?',
+    'faq.team.a': 'Yes, with Lab Mode: an admin runs a shared server and manages member accounts and shared models; members use the web or desktop app.',
+    'faq.web.q': 'Can I self-host the web app?',
+    'faq.web.a': 'Yes. Clone the repository and start it with Docker Compose; it serves on http://localhost:8000.',
+    'faq.license.q': 'What is the license?',
+    'faq.license.a': 'EasyPaper is open source under the GNU AGPL-3.0. The source code is on GitHub.',
+    'cta.title': 'Read your next paper with EasyPaper',
+    'footer.label': 'Project',
+    'footer.repo': 'Repository',
+    'footer.releases': 'Releases',
+    'footer.changelog': 'Changelog',
+    'footer.note': 'Open source under the GNU AGPL-3.0',
   },
 }
 
@@ -122,6 +272,8 @@ function renderDownload() {
   }
   const note = document.getElementById('mac-silicon-note')
   if (note) note.hidden = os !== 'mac'
+  // Install notes: only the visitor's OS when known, all of them otherwise.
+  for (const node of document.querySelectorAll('[data-os-note]')) node.hidden = Boolean(os) && node.dataset.osNote !== os
   const other = document.getElementById('download-other')
   if (other) {
     if (!os) other.open = true
@@ -149,9 +301,123 @@ export function setLocale(locale) {
   for (const button of document.querySelectorAll('[data-locale-switch] button')) {
     button.setAttribute('aria-pressed', String(button.dataset.locale === state.locale))
   }
+  for (const link of document.querySelectorAll('[data-doc-ko]')) {
+    link.href = `https://github.com/${REPO}/blob/main/${link.dataset[state.locale === 'ko' ? 'docKo' : 'docEn']}`
+  }
   renderDownload()
   document.dispatchEvent(new CustomEvent('localechange', { detail: state.locale }))
 }
+
+// Demo clips: media/<scene>-<locale>-<theme>.mp4, matching the page's language and the system theme.
+const darkScheme = matchMedia('(prefers-color-scheme: dark)')
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+const clip = (scene, extension) => `media/${scene}-${state.locale}-${darkScheme.matches ? 'dark' : 'light'}.${extension}`
+const videos = [...document.querySelectorAll('video.demo')]
+const visible = new Set()
+const userPaused = new WeakSet()
+
+function syncPlayButton(video) {
+  const button = video.parentElement.querySelector('.video-play')
+  button.dataset.state = video.paused ? 'paused' : 'playing'
+  button.dataset.i18nAria = video.paused ? 'video.play' : 'video.pause'
+  button.setAttribute('aria-label', t(button.dataset.i18nAria))
+}
+
+function autoplay(video) {
+  if (reducedMotion.matches || userPaused.has(video) || !visible.has(video)) return
+  video.play().catch(() => syncPlayButton(video))
+}
+
+function showClip(video) {
+  const src = clip(video.dataset.scene, 'mp4')
+  if (video.getAttribute('src') === src) return
+  video.poster = clip(video.dataset.scene, 'jpg')
+  video.src = src
+  autoplay(video)
+}
+
+for (const video of videos) {
+  const button = video.parentElement.querySelector('.video-play')
+  button.addEventListener('click', () => {
+    if (video.paused) {
+      userPaused.delete(video)
+      video.play().catch(() => {})
+    } else {
+      userPaused.add(video)
+      video.pause()
+    }
+  })
+  video.addEventListener('play', () => syncPlayButton(video))
+  video.addEventListener('pause', () => syncPlayButton(video))
+  video.addEventListener('loadeddata', () => video.parentElement.classList.remove('is-switching'))
+}
+
+// Only clips on screen play; the rest stay paused and unloaded (preload="none").
+const observer = new IntersectionObserver(entries => {
+  for (const { target, isIntersecting } of entries) {
+    if (isIntersecting) {
+      visible.add(target)
+      autoplay(target)
+    } else {
+      visible.delete(target)
+      target.pause()
+    }
+  }
+}, { threshold: 0.35 })
+for (const video of videos) observer.observe(video)
+
+const tabs = [...document.querySelectorAll('[role="tab"][data-scene]')]
+const featureVideo = document.getElementById('feature-video')
+
+function selectTab(tab) {
+  for (const other of tabs) {
+    const selected = other === tab
+    other.setAttribute('aria-selected', String(selected))
+    other.tabIndex = selected ? 0 : -1
+    other.style.removeProperty('--progress')
+  }
+  const scene = tab.dataset.scene
+  document.getElementById('feature-panel').setAttribute('aria-labelledby', tab.id)
+  for (const [id, key] of [['feature-title', 'title'], ['feature-text', 'text']]) {
+    const node = document.getElementById(id)
+    node.dataset.i18n = `scene.${scene}.${key}`
+    node.textContent = t(node.dataset.i18n)
+  }
+  featureVideo.dataset.i18nAria = `scene.${scene}.title`
+  featureVideo.setAttribute('aria-label', t(featureVideo.dataset.i18nAria))
+  featureVideo.dataset.scene = scene
+  userPaused.delete(featureVideo)
+  if (!reducedMotion.matches) featureVideo.parentElement.classList.add('is-switching')
+  showClip(featureVideo)
+}
+
+tabs.forEach((tab, index) => {
+  tab.addEventListener('click', () => selectTab(tab))
+  tab.addEventListener('keydown', event => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key]
+    const target = step ? tabs[(index + step + tabs.length) % tabs.length] : event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : null
+    if (!target) return
+    event.preventDefault()
+    target.focus()
+    selectTab(target)
+  })
+})
+
+// Signature: the active tab fills with the clip's playback progress.
+function trackProgress() {
+  const tab = tabs.find(item => item.getAttribute('aria-selected') === 'true')
+  if (tab && featureVideo.duration) tab.style.setProperty('--progress', String(featureVideo.currentTime / featureVideo.duration))
+  if (!featureVideo.paused) requestAnimationFrame(trackProgress)
+}
+featureVideo.addEventListener('play', () => requestAnimationFrame(trackProgress))
+
+document.addEventListener('localechange', () => {
+  for (const video of videos) {
+    showClip(video)
+    syncPlayButton(video)
+  }
+})
+darkScheme.addEventListener('change', () => videos.forEach(showClip))
 
 function initialLocale() {
   const saved = stored('localStorage', LOCALE_KEY)
