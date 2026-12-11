@@ -20,8 +20,26 @@
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #141415;
+  --card: #19191b;
+  --raised: #232325;
+  --ink: #ededed;
+  --ink-2: #a1a1a6;
+  --ink-3: #8b8b91;
+  --line: rgba(237, 237, 237, 0.08);
+  --line-strong: rgba(237, 237, 237, 0.14);
+  --highlight: rgba(250, 204, 21, 0.3);
+  --button: #ededed;
+  --button-hover: #ffffff;
+  --on-button: #141415;
+  --window-shadow: none;
+}
+/* Without a saved choice (or without JS) the system theme decides. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     --paper: #141415;
     --card: #19191b;
     --raised: #232325;
@@ -113,6 +131,11 @@ kbd {
 .nav-actions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
 .icon-link { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--ink-2); transition: color 150ms var(--ease); }
 .icon-link:hover { color: var(--ink); }
+.theme-toggle { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink-2); cursor: pointer; transition: color 150ms var(--ease); }
+.theme-toggle:hover { color: var(--ink); }
+.theme-toggle .icon-sun { display: none; }
+:root[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
+:root[data-theme="dark"] .theme-toggle .icon-moon { display: none; }
 .locale-switch { display: inline-flex; align-items: center; }
 .locale-switch button {
   height: 28px; padding: 0 10px; border: 0; background: transparent; color: var(--ink-3);

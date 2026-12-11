@@ -4,6 +4,7 @@ const API = `https://api.github.com/repos/${REPO}/releases/latest`
 const FALLBACK = `https://github.com/${REPO}/releases/latest`
 const RELEASE_KEY = 'easypaper_site_release'
 const LOCALE_KEY = 'easypaper_site_locale'
+const THEME_KEY = 'easypaper_site_theme'
 
 export const STRINGS = {
   ko: {
@@ -16,6 +17,7 @@ export const STRINGS = {
     'nav.faq': 'FAQ',
     'nav.download': '다운로드',
     'nav.locale': '언어',
+    'nav.theme': '테마 전환',
     'hero.title': '논문을 번역문과 나란히, 문장 단위로 읽으세요',
     'hero.lead': 'EasyPaper는 PDF를 위한 데스크톱 앱입니다. 원문과 AI 번역을 문장 단위로 맞추고, 읽고 있는 문서에 근거해 질문에 답하며, 하이라이트와 메모를 본문 옆에 남깁니다.',
     'hero.github': 'GitHub 소스 보기',
@@ -130,6 +132,7 @@ export const STRINGS = {
     'nav.faq': 'FAQ',
     'nav.download': 'Download',
     'nav.locale': 'Language',
+    'nav.theme': 'Switch theme',
     'hero.title': 'Read papers next to their translation, sentence by sentence',
     'hero.lead': 'EasyPaper is a desktop app for PDFs. It lines up the source with its AI translation, answers questions from the document you are reading, and keeps your highlights and notes beside the text.',
     'hero.github': 'Source on GitHub',
@@ -347,7 +350,9 @@ export function setLocale(locale) {
 // Demo clips: media/<scene>-<locale>-<theme>.mp4, matching the page's language and the system theme.
 const darkScheme = matchMedia('(prefers-color-scheme: dark)')
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
-const clip = (scene, extension) => `media/${scene}-${state.locale}-${darkScheme.matches ? 'dark' : 'light'}.${extension}`
+// A saved choice wins over the system theme; index.html's inline head script sets data-theme before first paint.
+const theme = () => document.documentElement.dataset.theme || (darkScheme.matches ? 'dark' : 'light')
+const clip = (scene, extension) => `media/${scene}-${state.locale}-${theme()}.${extension}`
 const videos = [...document.querySelectorAll('video.demo')]
 const visible = new Set()
 const userPaused = new WeakSet()
@@ -464,7 +469,16 @@ document.addEventListener('localechange', () => {
     syncPlayButton(video)
   }
 })
-darkScheme.addEventListener('change', () => videos.forEach(showClip))
+darkScheme.addEventListener('change', () => {
+  if (!stored('localStorage', THEME_KEY)) document.documentElement.dataset.theme = darkScheme.matches ? 'dark' : 'light'
+  videos.forEach(showClip)
+})
+document.querySelector('[data-theme-toggle]').addEventListener('click', () => {
+  const next = theme() === 'dark' ? 'light' : 'dark'
+  document.documentElement.dataset.theme = next
+  stored('localStorage', THEME_KEY, next)
+  videos.forEach(showClip)
+})
 
 function initialLocale() {
   const saved = stored('localStorage', LOCALE_KEY)

@@ -238,6 +238,25 @@ test.describe('dark demos', () => {
   })
 })
 
+test.describe('theme toggle', () => {
+  test.use({ userAgent: UA.windows, locale: 'en-US', colorScheme: 'dark' })
+  test('the toggle overrides the system theme, swaps the clips and is remembered', async ({ page }) => {
+    await serveSite(page)
+    await page.goto(SITE)
+    const toggle = page.locator('[data-theme-toggle]')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expect(page.locator('#hero-video')).toHaveAttribute('src', /viewer-en-dark\.mp4$/)
+    await toggle.click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    await expect(page.locator('#hero-video')).toHaveAttribute('src', /viewer-en-light\.mp4$/)
+    await expect(page.locator('#feature-video')).toHaveAttribute('src', /-light\.mp4$/)
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(251, 251, 250)')
+    await page.reload()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    await expect(page.locator('#hero-video')).toHaveAttribute('src', /viewer-en-light\.mp4$/)
+  })
+})
+
 test.describe('reduced motion', () => {
   test.use({ userAgent: UA.windows, reducedMotion: 'reduce' })
   test('reduced motion does not autoplay', async ({ page }) => {
