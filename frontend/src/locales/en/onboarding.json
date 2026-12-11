@@ -66,12 +66,7 @@
   "update.researchOnly": "Available in Research mode. Switch the workspace mode from the sidebar.",
   "update.demo": "Preview of {{feature}} in use",
   "update.previous": "Previous",
-  "update.pause": "Pause animation",
-  "update.play": "Play animation",
-  "update.done": "Get started",
-  "update.scene.relation": "Builds on",
-  "update.scene.memo": "What if we keep only the encoder?",
-  "update.scene.paper": "Paper",
-  "update.scene.generate": "Generate code",
-  "update.scene.ready": "Core code ready"
+  "update.pause": "Pause video",
+  "update.play": "Play video",
+  "update.done": "Get started"
 }

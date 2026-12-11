@@ -10423,33 +10423,18 @@
     "description": "Update onboarding note shown to General-mode users because the features are Research-mode only"
   },
   "onboarding:update.demo": {
-    "description": "Accessible label of the animated feature demo; feature is the feature name"
+    "description": "Accessible label of the feature demo screen recording; feature is the feature name"
   },
   "onboarding:update.previous": {
     "description": "Update onboarding button that goes to the previous feature slide"
   },
   "onboarding:update.pause": {
-    "description": "Update onboarding button that pauses the feature demo animation"
+    "description": "Update onboarding button that pauses the feature demo video"
   },
   "onboarding:update.play": {
-    "description": "Update onboarding button that resumes the feature demo animation"
+    "description": "Update onboarding button that resumes the feature demo video"
   },
   "onboarding:update.done": {
     "description": "Update onboarding button on the last slide that closes the dialog"
-  },
-  "onboarding:update.scene.relation": {
-    "description": "Whiteboard demo connector label between two papers"
-  },
-  "onboarding:update.scene.memo": {
-    "description": "Whiteboard demo sticky note text"
-  },
-  "onboarding:update.scene.paper": {
-    "description": "Paper2Code demo field label for the selected paper"
-  },
-  "onboarding:update.scene.generate": {
-    "description": "Paper2Code demo button label"
-  },
-  "onboarding:update.scene.ready": {
-    "description": "Paper2Code demo result after generation finishes"
   }
 }

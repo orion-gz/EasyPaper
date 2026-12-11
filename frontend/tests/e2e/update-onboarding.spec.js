@@ -22,20 +22,24 @@ test('기존 사용자에게 새 기능 소개를 한 번 보여주고 설정에
   await expect(page.locator('#update-onboarding-heading')).toHaveText('화이트보드')
   await expect(page.locator('#update-onboarding-prev')).toBeDisabled()
   await expect(page.locator('#update-onboarding-mode-note')).toBeHidden()
-  await expect(modal.locator('.tour-card')).toHaveCount(2)
-  await expect(modal.locator('.tour-memo')).toHaveText('인코더만 남기면 어떨까?', { timeout: 8000 })
+  const video = page.locator('#update-onboarding-screen')
+  await expect(video).toHaveAttribute('src', '/update-onboarding/whiteboard-ko-dark.webm')
+  await expect(video).toHaveAttribute('aria-label', '화이트보드 사용 장면 미리보기')
+  await expect.poll(() => video.evaluate(v => v.currentTime), { timeout: 8000 }).toBeGreaterThan(0.5)
 
   const toggle = page.locator('#update-onboarding-toggle')
-  await expect(toggle).toHaveAttribute('aria-label', '애니메이션 일시정지')
+  await expect(toggle).toHaveAttribute('aria-label', '영상 일시정지')
   await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-label', '애니메이션 재생')
+  await expect(toggle).toHaveAttribute('aria-label', '영상 재생')
+  await expect.poll(() => video.evaluate(v => v.paused)).toBe(true)
 
   await page.click('#update-onboarding-next')
   await expect(page.locator('#update-onboarding-heading')).toHaveText('연구 그래프')
-  await expect(modal.locator('.tour-node')).toHaveCount(5)
+  await expect(video).toHaveAttribute('src', '/update-onboarding/graph-ko-dark.webm')
   await page.click('#update-onboarding-next')
   await expect(page.locator('#update-onboarding-heading')).toHaveText('Paper2Code')
   await expect(page.locator('#update-onboarding-next')).toHaveText('시작하기')
+  await expect(video).toHaveAttribute('src', '/update-onboarding/paper2code-ko-dark.webm')
   await page.click('#update-onboarding-next')
   await expect(modal).toHaveClass(/hidden/)
   await expect.poll(() => page.evaluate(() => localStorage.getItem('easypaper_update_onboarding_version'))).toBe('1')
@@ -63,8 +67,9 @@ test('첫 온보딩을 띄운 실행에서는 새 기능 소개를 띄우지 않
   await expect(page.locator('#update-onboarding-modal')).toHaveClass(/hidden/)
 })
 
-test('업데이트 완료 안내를 닫은 뒤 새 기능 소개를 띄운다', async ({ page }) => {
+test('업데이트 완료 안내를 닫은 뒤 새 기능 소개를 라이트 테마 영상으로 띄운다', async ({ page }) => {
   await seedUnseenTour(page)
+  await page.addInitScript(() => localStorage.setItem('theme', 'light'))
   await mockBaseRoutes(page)
   await page.route('**/api/settings/post-update-notice', route => route.fulfill({ json: {
     show: true, version: 'abc1234', version_date: '2026-12-11', changelog: [], developer_comment: '',
@@ -74,16 +79,23 @@ test('업데이트 완료 안내를 닫은 뒤 새 기능 소개를 띄운다', 
   await expect(page.locator('#update-onboarding-modal')).toHaveClass(/hidden/)
   await page.click('#update-complete-confirm-btn')
   await expect(page.locator('#update-onboarding-modal')).not.toHaveClass(/hidden/)
+  await expect(page.locator('#update-onboarding-screen')).toHaveAttribute('src', '/update-onboarding/whiteboard-ko-light.webm')
 })
 
-test('동작 줄이기 설정에서는 마지막 장면을 정지 화면으로 보여준다', async ({ page }) => {
+test('동작 줄이기 설정에서는 마지막 장면에 멈춰 있다가 재생 버튼으로 재생한다', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await seedUnseenTour(page)
   await mockBaseRoutes(page, { workspaceSettings: { preferred_workspace_mode: 'general' } })
   await page.goto('/index.html')
   const modal = page.locator('#update-onboarding-modal')
   await expect(modal).not.toHaveClass(/hidden/)
-  await expect(page.locator('#update-onboarding-toggle')).toBeHidden()
-  await expect(modal.locator('.tour-memo')).toHaveText('인코더만 남기면 어떨까?')
   await expect(page.locator('#update-onboarding-mode-note')).toBeVisible()
+  // The test server has no Range support, so the seek to the final frame is not asserted here.
+  const video = page.locator('#update-onboarding-screen')
+  await expect.poll(() => video.evaluate(v => v.readyState >= 2 && v.paused), { timeout: 8000 }).toBe(true)
+
+  const toggle = page.locator('#update-onboarding-toggle')
+  await expect(toggle).toHaveAttribute('aria-label', '영상 재생')
+  await toggle.click()
+  await expect.poll(() => video.evaluate(v => !v.paused && v.currentTime < 5), { timeout: 8000 }).toBe(true)
 })
