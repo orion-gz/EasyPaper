@@ -10,6 +10,7 @@ on:
   pull_request:
     paths:
       - "frontend/**"
+      - "website/**"
       - ".github/workflows/frontend-test.yml"
       - ".github/workflows/deploy.yml"
   # main pushes are already checked through Deploy to Server's workflow_call.

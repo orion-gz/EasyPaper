@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EasyPaper — a PDF workspace for reading with AI</title>
+  <meta name="description" content="Translate, read, annotate and discuss PDFs with AI. Desktop app for macOS, Windows and Linux.">
+  <link rel="icon" href="favicon-32x32.png" sizes="32x32">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="./"><img src="icon.svg" alt="" width="28" height="28"> EasyPaper</a>
+    <nav aria-label="Primary">
+      <a href="#features" data-i18n="nav.features">Features</a>
+      <a href="#providers" data-i18n="nav.providers">AI providers</a>
+      <a href="#start" data-i18n="nav.start">Get started</a>
+      <a href="#faq" data-i18n="nav.faq">FAQ</a>
+    </nav>
+    <div class="locale-switch" data-locale-switch role="group" data-i18n-aria="nav.locale" aria-label="Language">
+      <button type="button" data-locale="ko" aria-pressed="false" lang="ko">한국어</button>
+      <button type="button" data-locale="en" aria-pressed="true" lang="en">English</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" id="download">
+      <h1 data-i18n="hero.title">Translate, read, and talk to your PDFs.</h1>
+      <p data-i18n="hero.lead"></p>
+      <div class="download">
+        <a id="download-primary" class="button primary" data-download href="https://github.com/orion-gz/EasyPaper/releases/latest">
+          <span data-download-label>Download</span>
+        </a>
+        <a class="button" href="https://github.com/orion-gz/EasyPaper" data-i18n="hero.github">View on GitHub</a>
+      </div>
+      <p id="download-version" class="download-meta"></p>
+      <p id="mac-silicon-note" class="download-meta" data-i18n="download.macNote" hidden></p>
+      <details id="download-other">
+        <summary data-i18n="download.other">Other platforms</summary>
+        <ul></ul>
+      </details>
+    </section>
+  </main>
+</body>
+</html>
