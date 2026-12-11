@@ -299,3 +299,17 @@ test.describe('search and sharing metadata', () => {
     expect(fs.readFileSync(path.join(SITE_DIR, 'sitemap.xml'), 'utf8')).toContain('<loc>https://orion-gz.github.io/EasyPaper/</loc>')
   })
 })
+
+test.describe('hero stability', () => {
+  test.use({ userAgent: UA.windows, locale: 'ko-KR', viewport: { width: 1440, height: 900 } })
+  test('opening other platforms does not move the headline', async ({ page }) => {
+    await serveSite(page)
+    await page.goto(SITE)
+    await page.waitForLoadState('networkidle')
+    const top = () => page.locator('.hero h1').evaluate(node => Math.round(node.getBoundingClientRect().top + scrollY))
+    const before = await top()
+    await page.locator('#download-other summary').click()
+    await expect(page.locator('#download-other li').first()).toBeVisible()
+    expect(await top()).toBe(before)
+  })
+})

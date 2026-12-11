@@ -151,7 +151,7 @@ kbd {
   padding-top: 96px; align-items: end;
 }
 .hero h1 {
-  grid-column: 1 / span 7;
+  grid-column: 1 / span 7; align-self: start; /* the platform list grows hero-side; the headline must not follow it down */
   font-size: clamp(2.5rem, 1.5rem + 3.2vw, 4rem); line-height: 1.06; letter-spacing: -0.03em;
 }
 .hero h1:lang(ko) { line-height: 1.2; letter-spacing: -0.02em; }
