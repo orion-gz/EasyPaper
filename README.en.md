@@ -126,3 +126,7 @@ npm run test:e2e
 EasyPaper detects installed and authenticated `agy`, `claude`, and `codex` CLIs at startup. Select any detected provider from the model picker; API providers and Ollama remain available as alternatives.
 
 See [CHANGELOG.md](./CHANGELOG.md) for release notes.
+
+## License
+
+EasyPaper is licensed under the [GNU AGPL-3.0](./LICENSE).

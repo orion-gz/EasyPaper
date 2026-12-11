@@ -131,3 +131,7 @@ npm run test:e2e
 EasyPaper는 시작 시 설치·로그인된 `agy`, `claude`, `codex` CLI를 감지합니다. 감지된 공급자는 모델 선택기에서 바로 사용할 수 있으며 API 공급자와 Ollama도 함께 지원합니다.
 
 변경 이력은 [CHANGELOG.md](./CHANGELOG.md)에서 확인할 수 있습니다.
+
+## 라이선스
+
+EasyPaper는 [GNU AGPL-3.0](./LICENSE) 라이선스로 배포됩니다.
