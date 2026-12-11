@@ -298,3 +298,5 @@ const paper2code = {
 }
 
 export const scenes = { whiteboard, graph, paper2code }
+// The in-app update tour uses these; --site records every scene.
+export const ONBOARDING_SCENES = ['whiteboard', 'graph', 'paper2code']
