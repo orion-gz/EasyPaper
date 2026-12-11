@@ -17,6 +17,7 @@ const UA = {
   mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
   linux: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+  linuxArm: 'Mozilla/5.0 (X11; Linux aarch64; rv:128.0) Gecko/20100101 Firefox/128.0',
 }
 
 async function serveSite(page, { release = RELEASE, status = 200 } = {}) {
@@ -90,6 +91,30 @@ test.describe('linux', () => {
   })
 })
 
+test.describe('linux on arm', () => {
+  test.use({ userAgent: UA.linuxArm })
+  test('an arm linux visitor is not handed the x86 deb', async ({ page }) => {
+    await serveSite(page)
+    await page.goto(SITE)
+    await expect(page.locator('#download-other a[data-asset]')).toHaveCount(5)
+    await expect(primary(page)).toBeHidden()
+    await expect(page.locator('#download-other')).toHaveAttribute('open', '')
+  })
+})
+
+test.describe('phone width', () => {
+  test.use({ userAgent: UA.android, locale: 'en-US', viewport: { width: 360, height: 780 } })
+  test('nothing runs past the right edge of a 360px screen', async ({ page }) => {
+    await serveSite(page)
+    await page.goto(SITE)
+    await page.waitForLoadState('networkidle')
+    for (const selector of ['.hero h1', '.hero-side', '#hero-video', '.features-side', '#feature-panel', '#feature-video']) {
+      const box = await page.locator(selector).boundingBox()
+      expect(box.x + box.width, selector).toBeLessThanOrEqual(360)
+    }
+  })
+})
+
 test.describe('mobile', () => {
   test.use({ userAgent: UA.android })
   test('mobile gets the platform list', async ({ page }) => {
@@ -143,11 +168,38 @@ test.describe('demos', () => {
   test('feature tabs swap the clip', async ({ page }) => {
     await serveSite(page)
     await page.goto(SITE)
-    const tab = page.locator('[role="tab"][data-scene="chat"]')
+    const tab = page.locator('[role="tab"][data-scene="annotate"]')
     await tab.click()
     await expect(tab).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/annotate-ko-light\.mp4$/)
+    await expect(page.locator('[role="tab"][data-scene="chat"]')).toHaveAttribute('aria-selected', 'false')
+  })
+  test('the feature explorer opens on a clip the hero does not show', async ({ page }) => {
+    await serveSite(page)
+    await page.goto(SITE)
+    await expect(page.locator('#hero-video')).toHaveAttribute('src', /media\/viewer-ko-light\.mp4$/)
     await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/chat-ko-light\.mp4$/)
-    await expect(page.locator('[role="tab"][data-scene="viewer"]')).toHaveAttribute('aria-selected', 'false')
+    await expect(page.locator('[role="tab"][data-scene="viewer"]')).toHaveCount(0)
+  })
+  test('tabs answer the arrow keys of their orientation', async ({ page }) => {
+    await serveSite(page)
+    await page.goto(SITE)
+    await page.locator('[role="tab"][aria-selected="true"]').focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.locator('[role="tab"][data-scene="annotate"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('[role="tab"][data-scene="annotate"]')).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(page.locator('[role="tab"][data-scene="chat"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('[role="tablist"]')).toHaveAttribute('aria-orientation', 'vertical')
+    await page.setViewportSize({ width: 800, height: 900 })
+    await expect(page.locator('[role="tablist"]')).toHaveAttribute('aria-orientation', 'horizontal')
+  })
+  test('playback controls sit under the recording, not on it', async ({ page }) => {
+    await serveSite(page)
+    await page.goto(SITE)
+    await expect(page.locator('.window .video-play')).toHaveCount(0)
+    await expect(page.locator('figcaption .video-play')).toHaveCount(2)
+    await expect(page.locator('#features figcaption .video-play')).toHaveText(/재생|일시정지/)
   })
   test('a clip that cannot load still shows its poster', async ({ page }) => {
     await serveSite(page)
@@ -182,15 +234,18 @@ test.describe('dark demos', () => {
     await expect(page.locator('#hero-video')).toHaveAttribute('src', /media\/viewer-ko-dark\.mp4$/)
     await page.locator('[data-locale-switch] button[data-locale="en"]').click()
     await expect(page.locator('#hero-video')).toHaveAttribute('src', /media\/viewer-en-dark\.mp4$/)
-    await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/viewer-en-dark\.mp4$/)
+    await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/chat-en-dark\.mp4$/)
   })
 })
 
 test.describe('reduced motion', () => {
   test.use({ userAgent: UA.windows, reducedMotion: 'reduce' })
   test('reduced motion does not autoplay', async ({ page }) => {
+    // The context option alone sometimes reaches the page late; set it on the page before loading.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await serveSite(page)
     await page.goto(SITE)
+    expect(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true)
     const video = page.locator('#hero-video')
     await expect(video).toHaveAttribute('src', /viewer-/)
     await expect(video).not.toHaveAttribute('autoplay', /.*/)

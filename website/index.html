@@ -63,12 +63,15 @@
       <figure class="figure hero-figure">
         <div class="window">
           <video id="hero-video" class="demo" data-scene="viewer" muted loop playsinline preload="none" data-i18n-aria="scene.viewer.title"></video>
-          <button type="button" class="video-play" data-i18n-aria="video.pause" aria-label="Pause">
+        </div>
+        <figcaption>
+          <span class="fig-text"><span class="fig-label" data-i18n="figure.one">Figure 1</span> <span data-i18n="scene.viewer.caption"></span></span>
+          <button type="button" class="video-play">
             <svg class="icon-pause" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
             <svg class="icon-play" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>
+            <span class="video-play-label">Pause</span>
           </button>
-        </div>
-        <figcaption><span class="fig-label" data-i18n="figure.one">Figure 1</span> <span data-i18n="scene.viewer.caption"></span></figcaption>
+        </figcaption>
       </figure>
     </section>
 
@@ -77,28 +80,30 @@
         <h2 id="features-title" data-i18n="features.title">What you can do with a paper open</h2>
         <p class="section-lead" data-i18n="features.lead"></p>
         <div class="tabs" role="tablist" aria-orientation="vertical" data-i18n-aria="features.title" aria-label="Features">
-          <button type="button" role="tab" id="tab-viewer" data-scene="viewer" aria-selected="true" aria-controls="feature-panel"><span class="mark" data-i18n="scene.viewer.tab">Aligned translation</span></button>
-          <button type="button" role="tab" id="tab-chat" data-scene="chat" aria-selected="false" aria-controls="feature-panel" tabindex="-1"><span class="mark" data-i18n="scene.chat.tab">Document chat</span></button>
+          <button type="button" role="tab" id="tab-chat" data-scene="chat" aria-selected="true" aria-controls="feature-panel"><span class="mark" data-i18n="scene.chat.tab">Document chat</span></button>
           <button type="button" role="tab" id="tab-annotate" data-scene="annotate" aria-selected="false" aria-controls="feature-panel" tabindex="-1"><span class="mark" data-i18n="scene.annotate.tab">Highlights and notes</span></button>
           <button type="button" role="tab" id="tab-graph" data-scene="graph" aria-selected="false" aria-controls="feature-panel" tabindex="-1"><span class="mark" data-i18n="scene.graph.tab">Research graph</span></button>
           <button type="button" role="tab" id="tab-whiteboard" data-scene="whiteboard" aria-selected="false" aria-controls="feature-panel" tabindex="-1"><span class="mark" data-i18n="scene.whiteboard.tab">Whiteboard</span></button>
           <button type="button" role="tab" id="tab-paper2code" data-scene="paper2code" aria-selected="false" aria-controls="feature-panel" tabindex="-1"><span class="mark" data-i18n="scene.paper2code.tab">Paper2Code</span></button>
         </div>
       </div>
-      <div class="feature-panel" id="feature-panel" role="tabpanel" aria-labelledby="tab-viewer">
+      <div class="feature-panel" id="feature-panel" role="tabpanel" aria-labelledby="tab-chat">
         <figure class="figure">
           <div class="window">
-            <video id="feature-video" class="demo" data-scene="viewer" muted loop playsinline preload="none" data-i18n-aria="scene.viewer.title"></video>
-            <button type="button" class="video-play" data-i18n-aria="video.pause" aria-label="Pause">
+            <video id="feature-video" class="demo" data-scene="chat" muted loop playsinline preload="none" data-i18n-aria="scene.chat.title"></video>
+          </div>
+          <figcaption>
+            <span class="fig-text"><span class="fig-label" data-i18n="figure.two">Figure 2</span> <span id="feature-caption" data-i18n="scene.chat.caption"></span></span>
+            <button type="button" class="video-play">
               <svg class="icon-pause" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
               <svg class="icon-play" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>
+              <span class="video-play-label">Pause</span>
             </button>
-          </div>
-          <figcaption><span class="fig-label" data-i18n="figure.two">Figure 2</span> <span id="feature-caption" data-i18n="scene.viewer.caption"></span></figcaption>
+          </figcaption>
         </figure>
         <div class="feature-copy">
-          <h3 id="feature-title" data-i18n="scene.viewer.title">Source and translation, sentence by sentence</h3>
-          <p id="feature-text" data-i18n="scene.viewer.text"></p>
+          <h3 id="feature-title" data-i18n="scene.chat.title">Answers grounded in the document you are reading</h3>
+          <p id="feature-text" data-i18n="scene.chat.text"></p>
         </div>
       </div>
     </section>

@@ -113,14 +113,14 @@ kbd {
 .nav-actions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
 .icon-link { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--ink-2); transition: color 150ms var(--ease); }
 .icon-link:hover { color: var(--ink); }
-.locale-switch { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--raised); }
+.locale-switch { display: inline-flex; align-items: center; }
 .locale-switch button {
-  height: 28px; padding: 0 10px; border: 0; border-radius: 6px;
-  background: transparent; color: var(--ink-3);
+  height: 28px; padding: 0 10px; border: 0; background: transparent; color: var(--ink-3);
   font: 500 0.8125rem/1 var(--font); cursor: pointer; transition: color 150ms var(--ease);
 }
+.locale-switch button + button { border-left: 1px solid var(--line-strong); }
 .locale-switch button:hover { color: var(--ink); }
-.locale-switch button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.locale-switch button[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
 
 /* Hero: headline left, lead and actions right, the recording below */
 .hero {
@@ -173,17 +173,17 @@ kbd {
 .window video { width: 100%; height: 100%; object-fit: cover; }
 .window.is-switching video { animation: clip-in 240ms var(--ease); }
 @keyframes clip-in { from { opacity: 0; } }
-figcaption { margin-top: 12px; color: var(--ink-2); font-size: 0.875rem; line-height: 1.6; max-width: 72ch; }
+figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-top: 12px; color: var(--ink-2); font-size: 0.875rem; line-height: 1.6; }
+.fig-text { max-width: 72ch; }
 .fig-label { color: var(--ink); font-weight: 600; margin-right: 4px; }
 
 .video-play {
-  position: absolute; right: 12px; bottom: 12px;
-  display: grid; place-items: center; width: 32px; height: 32px;
-  border: 1px solid var(--line-strong); border-radius: 8px;
-  background: var(--card); color: var(--ink); cursor: pointer;
-  opacity: 0.88; transition: opacity 150ms var(--ease);
+  display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 0; border: 0;
+  background: none; color: var(--ink-2); font: 500 0.8125rem/1.6 var(--font); cursor: pointer;
+  transition: color 150ms var(--ease);
 }
-.video-play:hover, .video-play:focus-visible { opacity: 1; }
+.video-play:hover { color: var(--ink); }
+.video-play svg { flex: none; }
 .video-play .icon-play { display: none; }
 .video-play[data-state="paused"] .icon-play, .video-play:not([data-state]) .icon-play { display: block; }
 .video-play[data-state="paused"] .icon-pause, .video-play:not([data-state]) .icon-pause { display: none; }
@@ -281,7 +281,8 @@ main > section.cta { padding-bottom: 128px; }
   .hero { padding-top: 64px; row-gap: 24px; }
   .hero h1, .hero-side { grid-column: 1 / -1; }
   .hero-figure { margin-top: 40px; }
-  .features, .more, .faq, .providers-head { grid-template-columns: 1fr; }
+  /* minmax(0, …): a bare 1fr grows to the unwrapped tab row and pushes the column past a phone screen. */
+  .hero, .features, .more, .faq, .providers-head { grid-template-columns: minmax(0, 1fr); }
   .features .feature-panel { margin-top: 24px; }
   .tabs { flex-direction: row; overflow-x: auto; gap: 24px; margin: 24px calc(var(--gutter) * -1) 0; padding: 0 var(--gutter); border: 0; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }

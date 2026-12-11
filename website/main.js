@@ -37,9 +37,7 @@ export const STRINGS = {
     'video.pause': '데모 일시정지',
     'features.title': '논문을 펼친 채로 할 수 있는 일',
     'features.lead': '영상은 모두 arXiv 논문 샘플로 실제 앱을 녹화한 화면입니다.',
-    'scene.viewer.tab': '정렬 번역',
     'scene.viewer.title': '원문과 번역을 문장 단위로 나란히',
-    'scene.viewer.text': '원문과 AI 번역문을 문장 단위로 맞춰 나란히 보여 줍니다. 어느 문장이 어느 번역인지 찾느라 페이지를 오갈 필요가 없습니다.',
     'scene.chat.tab': '문서 AI 채팅',
     'scene.chat.title': '읽고 있는 문서에 근거한 답변',
     'scene.chat.text': '문서 맥락을 바탕으로 AI와 대화합니다. 읽기 전 브리핑, 요약, 어휘 설명도 같은 자리에서 받을 수 있습니다.',
@@ -68,7 +66,7 @@ export const STRINGS = {
     'more.search.title': '통합 검색과 명령 팔레트',
     'more.search.text': '문서와 기능을 바로 찾고, 작업 센터에서 문서 처리 진행을 확인하고 다시 시도합니다.',
     'more.backup.title': '내보내기와 백업',
-    'more.backup.text': '문서, 번역, 채팅, 주석, 읽기 기록을 ZIP으로 백업하고 다른 기기에서 가져옵니다.',
+    'more.backup.text': '번역과 주석을 넣은 PDF로 내보내고, 문서, 번역, 채팅, 주석, 읽기 기록을 ZIP으로 백업해 다른 기기에서 가져옵니다.',
     'providers.title': '지원하는 AI Provider',
     'providers.lead': '설치하고 로그인한 CLI는 앱이 시작할 때 감지되어 모델 선택기에 나타납니다.',
     'providers.local': '내 컴퓨터에서 실행',
@@ -153,9 +151,7 @@ export const STRINGS = {
     'video.pause': 'Pause demo',
     'features.title': 'What you can do with a paper open',
     'features.lead': 'Every clip is a recording of the real app with sample papers from arXiv.',
-    'scene.viewer.tab': 'Aligned translation',
     'scene.viewer.title': 'Source and translation, sentence by sentence',
-    'scene.viewer.text': 'The source and its AI translation sit side by side, matched sentence by sentence, so you never hunt for which line translates which.',
     'scene.chat.tab': 'Document chat',
     'scene.chat.title': 'Answers grounded in the document you are reading',
     'scene.chat.text': 'Talk to an AI that answers from the document in front of you. Pre-reading briefs, summaries and vocabulary help live in the same place.',
@@ -184,7 +180,7 @@ export const STRINGS = {
     'more.search.title': 'Search and command palette',
     'more.search.text': 'Jump to any document or action, and follow or retry document processing in the task center.',
     'more.backup.title': 'Export and backup',
-    'more.backup.text': 'Back up documents, translations, chats, annotations and reading history as a ZIP and import them on another machine.',
+    'more.backup.text': 'Export a PDF with your translation and annotations, or back up documents, translations, chats, annotations and reading history as a ZIP to import on another machine.',
     'providers.title': 'Supported AI providers',
     'providers.lead': 'Installed and signed-in CLIs are detected at startup and appear in the model picker.',
     'providers.local': 'Runs on your computer',
@@ -256,7 +252,8 @@ export function detectOS(ua = navigator.userAgent, touchPoints = navigator.maxTo
   if (/Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1)) return null
   if (/Windows/.test(ua)) return 'windows'
   if (/Macintosh|Mac OS X/.test(ua)) return 'mac'
-  if (/Linux|X11/.test(ua) && !/CrOS/.test(ua)) return 'linux'
+  // Only x86_64 Linux builds ship; an ARM visitor gets the full list instead of a .deb dpkg would refuse.
+  if (/Linux|X11/.test(ua) && !/CrOS|aarch64|arm/.test(ua)) return 'linux'
   return null
 }
 
@@ -355,11 +352,13 @@ const videos = [...document.querySelectorAll('video.demo')]
 const visible = new Set()
 const userPaused = new WeakSet()
 
+// Each clip's play/pause button sits in its figure caption, off the recording.
+const playButton = video => video.closest('figure').querySelector('.video-play')
+
 function syncPlayButton(video) {
-  const button = video.parentElement.querySelector('.video-play')
+  const button = playButton(video)
   button.dataset.state = video.paused ? 'paused' : 'playing'
-  button.dataset.i18nAria = video.paused ? 'video.play' : 'video.pause'
-  button.setAttribute('aria-label', t(button.dataset.i18nAria))
+  button.querySelector('.video-play-label').textContent = t(video.paused ? 'video.play' : 'video.pause')
 }
 
 function autoplay(video) {
@@ -376,7 +375,7 @@ function showClip(video) {
 }
 
 for (const video of videos) {
-  const button = video.parentElement.querySelector('.video-play')
+  const button = playButton(video)
   button.addEventListener('click', () => {
     if (video.paused) {
       userPaused.delete(video)
@@ -432,10 +431,17 @@ function selectTab(tab) {
   showClip(featureVideo)
 }
 
+// The tab list is a column on wide screens and a row below 960px (style.css).
+const tablist = document.querySelector('[role="tablist"]')
+const narrow = matchMedia('(max-width: 960px)')
+const orient = () => tablist.setAttribute('aria-orientation', narrow.matches ? 'horizontal' : 'vertical')
+orient()
+narrow.addEventListener('change', orient)
+
 tabs.forEach((tab, index) => {
   tab.addEventListener('click', () => selectTab(tab))
   tab.addEventListener('keydown', event => {
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key]
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
     const target = step ? tabs[(index + step + tabs.length) % tabs.length] : event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : null
     if (!target) return
     event.preventDefault()
