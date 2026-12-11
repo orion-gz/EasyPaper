@@ -178,3 +178,9 @@ async def test_terminal_login_is_not_reported_as_authenticated(environment, monk
         assert health['authentication'] == 'terminal_required'
     finally:
         identity.reset(token)
+
+
+def test_default_inference_url_follows_ollama_host(environment, monkeypatch):
+    import config
+    monkeypatch.setattr(config, 'OLLAMA_HOST', 'http://host.docker.internal:11434')
+    assert lab.configuration()['url'] == 'http://host.docker.internal:11434'
