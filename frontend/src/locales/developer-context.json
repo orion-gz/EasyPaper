@@ -10419,6 +10419,12 @@
   "onboarding:update.paper2codeText": {
     "description": "Update onboarding slide text describing Paper2Code"
   },
+  "onboarding:update.aiPanelTitle": {
+    "description": "Update onboarding slide title for the global AI assistant panel"
+  },
+  "onboarding:update.aiPanelText": {
+    "description": "Update onboarding slide text describing the global AI assistant panel, opened from any screen"
+  },
   "onboarding:update.researchOnly": {
     "description": "Update onboarding note shown to General-mode users because the features are Research-mode only"
   },

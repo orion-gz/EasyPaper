@@ -500,4 +500,4 @@ const annotate = {
 
 export const scenes = { viewer, chat, annotate, whiteboard, graph, paper2code }
 // The in-app update tour uses these; --site records every scene.
-export const ONBOARDING_SCENES = ['whiteboard', 'graph', 'paper2code']
+export const ONBOARDING_SCENES = ['whiteboard', 'graph', 'paper2code', 'chat']

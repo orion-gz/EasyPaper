@@ -3,8 +3,9 @@
 ## Intent
 
 Existing users don't learn about features that ship after their first run. A short dialog introduces the new
-features of the current release. Right now those are the whiteboard, the research graph and Paper2Code. Each
-feature gets one slide with a looping demo recorded from the real app.
+features of the current release. Right now those are the whiteboard, the research graph, Paper2Code and the
+global AI assistant panel. This is version 2 of the tour; version 1 had only the first three. Each feature gets
+one slide with a looping demo recorded from the real app.
 
 ## Decisions
 
@@ -17,7 +18,7 @@ feature gets one slide with a looping demo recorded from the real app.
   - Every API call is mocked with sample data, so recording needs no account and no server. Streaming endpoints
     (whiteboard AI build, Paper2Code generation) are replayed event by event, so the UI builds up as it does live.
   - The sample papers are arXiv PDFs. They are downloaded to a temp folder at record time and are not committed.
-  - Output: `frontend/public/update-onboarding/<feature>-<ko|en>-<light|dark>.webm`, about 12 MB in total.
+  - Output: `frontend/public/update-onboarding/<feature>-<ko|en>-<light|dark>.webm`, about 16 MB in total.
     The dialog picks the clip that matches the current UI language and theme. Vite copies these to
     `dist/update-onboarding/`. The backend's SPA route serves them with Range support (Starlette 0.47.2, pinned
     in `backend/requirements.txt`).
@@ -32,8 +33,8 @@ feature gets one slide with a looping demo recorded from the real app.
 - **Re-open.** Settings → Info has an `업데이트 온보딩` button to the right of the existing `온보딩` button.
 - **Size.** The dialog is up to 960px wide and shrinks with the viewport height, so the 16:10 video and the text
   fit without scrolling on 720px-tall screens.
-- **Research-only note.** All three features live in Research mode. In General mode each slide shows a note
-  saying so.
+- **Research-only note.** The whiteboard, research graph and Paper2Code live in Research mode. In General mode
+  their slides show a note saying so. The AI assistant works in both modes, so its slide has no note.
 
 ## Scope
 

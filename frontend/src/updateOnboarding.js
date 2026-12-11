@@ -6,9 +6,10 @@ import './styles/update-onboarding.css'
 // Features introduced by CURRENT_UPDATE_ONBOARDING_VERSION. Each kind has a screen recording per locale and theme in
 // public/update-onboarding/, made by scripts/record-update-onboarding.mjs.
 const slides = () => [
-  { kind: 'whiteboard', title: t('navigation:whiteboard'), text: t('onboarding:update.whiteboardText') },
-  { kind: 'graph', title: t('navigation:graph'), text: t('onboarding:update.graphText') },
-  { kind: 'paper2code', title: t('navigation:paper2code'), text: t('onboarding:update.paper2codeText') },
+  { kind: 'whiteboard', title: t('navigation:whiteboard'), text: t('onboarding:update.whiteboardText'), researchOnly: true },
+  { kind: 'graph', title: t('navigation:graph'), text: t('onboarding:update.graphText'), researchOnly: true },
+  { kind: 'paper2code', title: t('navigation:paper2code'), text: t('onboarding:update.paper2codeText'), researchOnly: true },
+  { kind: 'chat', title: t('onboarding:update.aiPanelTitle'), text: t('onboarding:update.aiPanelText') },
 ]
 
 export function createUpdateOnboarding({ openOverlayModal, closeOverlayModal, getMode }) {
@@ -33,7 +34,7 @@ export function createUpdateOnboarding({ openOverlayModal, closeOverlayModal, ge
     renderGuideStepper($('update-onboarding-stepper'), list.map(item => item.title), index)
     $('update-onboarding-heading').textContent = slide.title
     $('update-onboarding-text').textContent = slide.text
-    $('update-onboarding-mode-note').hidden = getMode() === 'research'
+    $('update-onboarding-mode-note').hidden = !slide.researchOnly || getMode() === 'research'
     video.setAttribute('aria-label', t('onboarding:update.demo', { feature: slide.title }))
     const theme = document.body.classList.contains('light-theme') ? 'light' : 'dark'
     const src = `/update-onboarding/${slide.kind}-${getLocale() === 'ko' ? 'ko' : 'en'}-${theme}.webm`

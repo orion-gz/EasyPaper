@@ -63,6 +63,8 @@
   "update.whiteboardText": "Lay papers out on an infinite board and map how they relate with notes and connectors.",
   "update.graphText": "See your papers and their key concepts as a connected map. Spot hub concepts and the prerequisite papers to read first.",
   "update.paper2codeText": "Find the core code in a paper's official GitHub repository, or let AI implement each concept when there is none.",
+  "update.aiPanelTitle": "AI assistant",
+  "update.aiPanelText": "Open it from any screen with the top-right button or Ctrl/Cmd+J and ask about what you are viewing. Click a citation to jump to its source sentence.",
   "update.researchOnly": "Available in Research mode. Switch the workspace mode from the sidebar.",
   "update.demo": "Preview of {{feature}} in use",
   "update.previous": "Previous",
