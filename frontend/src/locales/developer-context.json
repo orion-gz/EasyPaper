@@ -4946,6 +4946,9 @@
   "errors:authentication_failed": {
     "description": "Provider authentication failed. Check the API key or CLI login."
   },
+  "errors:javascript_required": {
+    "description": "The remote page only renders its content with JavaScript and cannot be imported."
+  },
   "errors:challenge_page": {
     "description": "The remote site requires browser verification and cannot be imported."
   },
@@ -5257,6 +5260,9 @@
   },
   "library:source.localHelp": {
     "description": "Help text for choosing a local PDF."
+  },
+  "library:source.fullDocument": {
+    "description": "Checkbox in the web import dialog that imports every chapter of a multi-page DocC documentation site instead of only the given page."
   },
   "library:source.urlLabel": {
     "description": "Accessible label for the document URL input."

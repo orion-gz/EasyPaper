@@ -120,7 +120,7 @@ async def import_url(body: UrlImportRequest, current_user: str = Depends(get_cur
         article_dir = staging / "article"
         try:
             downloaded_size = Path(fetched.temp_path).stat().st_size if fetched.temp_path else len(fetched.content or b"")
-            manifest, pages = await asyncio.to_thread(extract_article, fetched, article_dir)
+            manifest, pages = await asyncio.to_thread(extract_article, fetched, article_dir, body.full_document)
         finally:
             fetched.cleanup()
         (staging / "translations").mkdir(parents=True, exist_ok=True)

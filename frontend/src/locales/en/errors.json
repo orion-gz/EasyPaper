@@ -10,6 +10,7 @@
   "source_language_not_translatable": "{{language}} cannot be translated automatically. Choose a supported source language.",
   "generation_failed": "Generation failed. Please try again.",
   "network": "Could not connect to the server.",
+  "javascript_required": "This page renders its content with JavaScript, so EasyPaper cannot import it. Open the page in your browser instead.",
   "challenge_page": "This site requires a browser verification that EasyPaper cannot complete. Open the page in your browser instead.",
   "external_processing_blocked": "This document allows local processing only. Select a loopback Ollama provider for {{operation}}.",
   "invalid_processing_policy": "Unsupported document processing policy.",

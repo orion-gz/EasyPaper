@@ -928,6 +928,7 @@
   "웹에서 가져오기": "library:source.web",
   "PDF 또는 아티클 URL": "library:source.webHelp",
   "문서 URL": "library:source.urlLabel",
+  "전체 문서 가져오기 (Swift 등 DocC 문서의 모든 장)": "library:source.fullDocument",
   "문서 정보": "viewer:documentInfo.title",
   "제목": "viewer:documentInfo.name",
   "파일명": "viewer:documentInfo.filename",

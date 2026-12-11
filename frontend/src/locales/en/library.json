@@ -43,6 +43,7 @@
   "source.web": "Import from web",
   "source.webHelp": "PDF or article URL",
   "source.urlLabel": "Document URL",
+  "source.fullDocument": "Import the whole document (every chapter of DocC docs such as Swift)",
   "import.running": "Importing web document",
   "import.checking": "Checking URL…",
   "import.downloading": "Downloading and processing content…",
