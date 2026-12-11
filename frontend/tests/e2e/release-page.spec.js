@@ -149,6 +149,12 @@ test.describe('demos', () => {
     await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/chat-ko-light\.mp4$/)
     await expect(page.locator('[role="tab"][data-scene="viewer"]')).toHaveAttribute('aria-selected', 'false')
   })
+  test('a clip that cannot load still shows its poster', async ({ page }) => {
+    await serveSite(page)
+    await page.goto(SITE)
+    await page.locator('[role="tab"][data-scene="chat"]').click()
+    await expect.poll(() => page.locator('#feature-video').evaluate(node => getComputedStyle(node).opacity)).toBe('1')
+  })
   test('providers list the four CLIs', async ({ page }) => {
     await serveSite(page)
     await page.goto(SITE)

@@ -170,8 +170,9 @@ kbd {
   background: var(--raised); border: 1px solid var(--line-strong); border-radius: 12px;
   box-shadow: var(--window-shadow);
 }
-.window video { width: 100%; height: 100%; object-fit: cover; transition: opacity 200ms var(--ease); }
-.window.is-switching video { opacity: 0; }
+.window video { width: 100%; height: 100%; object-fit: cover; }
+.window.is-switching video { animation: clip-in 240ms var(--ease); }
+@keyframes clip-in { from { opacity: 0; } }
 figcaption { margin-top: 12px; color: var(--ink-2); font-size: 0.875rem; line-height: 1.6; max-width: 72ch; }
 .fig-label { color: var(--ink); font-weight: 600; margin-right: 4px; }
 
@@ -305,5 +306,5 @@ main > section.cta { padding-bottom: 128px; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .hero-figure { animation: none; }
-  .window video, .button, .tabs [role="tab"] { transition: none; }
+  .button, .tabs [role="tab"] { transition: none; }
 }

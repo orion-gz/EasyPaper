@@ -388,7 +388,6 @@ for (const video of videos) {
   })
   video.addEventListener('play', () => syncPlayButton(video))
   video.addEventListener('pause', () => syncPlayButton(video))
-  video.addEventListener('loadeddata', () => video.parentElement.classList.remove('is-switching'))
 }
 
 // Only clips on screen play; the rest stay paused and unloaded (preload="none").
@@ -426,6 +425,9 @@ function selectTab(tab) {
   featureVideo.setAttribute('aria-label', t(featureVideo.dataset.i18nAria))
   featureVideo.dataset.scene = scene
   userPaused.delete(featureVideo)
+  // Restart the fade-in; it runs on the poster too, so a clip that never loads is still shown.
+  featureVideo.parentElement.classList.remove('is-switching')
+  void featureVideo.offsetWidth
   if (!reducedMotion.matches) featureVideo.parentElement.classList.add('is-switching')
   showClip(featureVideo)
 }
