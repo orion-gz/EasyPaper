@@ -61,23 +61,39 @@ function serve() {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)))
 }
 
-// A visible pointer for the recording; real input events drive it.
+// A visible pointer for the recording; real input events drive it. Reader documents live in same-origin
+// iframes, which keep pointer events to themselves, so they forward them to the top-level cursor.
 function installCursor() {
+  if (window !== window.top) {
+    for (const type of ['mousemove', 'mousedown', 'mouseup']) {
+      addEventListener(type, event => {
+        const frame = window.frameElement?.getBoundingClientRect()
+        if (!frame) return
+        const scale = frame.width / innerWidth
+        window.top.__demoCursor?.(type, frame.left + event.clientX * scale, frame.top + event.clientY * scale)
+      }, true)
+    }
+    return
+  }
   const install = () => {
     const cursor = document.createElement('div')
     cursor.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;transform:translate(-80px,-80px)'
     cursor.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24" style="filter:drop-shadow(0 1px 2px rgba(0,0,0,.5));transition:transform .12s"><path d="M4 2l15 11-6.5 1.2L9 21z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>'
     document.documentElement.append(cursor)
     const icon = cursor.firstChild
-    addEventListener('mousemove', event => { cursor.style.transform = `translate(${event.clientX - 4}px, ${event.clientY - 2}px)` }, true)
-    addEventListener('mousedown', () => { icon.style.transform = 'scale(.82)' }, true)
-    addEventListener('mouseup', () => { icon.style.transform = '' }, true)
+    window.__demoCursor = (type, x, y) => {
+      if (type === 'mousemove') cursor.style.transform = `translate(${x - 4}px, ${y - 2}px)`
+      if (type === 'mousedown') icon.style.transform = 'scale(.82)'
+      if (type === 'mouseup') icon.style.transform = ''
+    }
+    for (const type of ['mousemove', 'mousedown', 'mouseup']) addEventListener(type, event => window.__demoCursor(type, event.clientX, event.clientY), true)
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install)
   else install()
 }
 
 // SSE responses arrive event by event, like the real server, so the UI animates as it builds.
+// A stream entry is [delayMs, payload] or [delayMs, payload, eventName] for named events.
 function installStreams(streams) {
   const nativeFetch = window.fetch
   window.fetch = (input, init) => {
@@ -87,9 +103,9 @@ function installStreams(streams) {
     const encoder = new TextEncoder()
     const body = new ReadableStream({
       async start(controller) {
-        for (const [delay, event] of stream) {
+        for (const [delay, event, name] of stream) {
           await new Promise(resolve => setTimeout(resolve, delay))
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`))
+          controller.enqueue(encoder.encode(`${name ? `event: ${name}\n` : ''}data: ${JSON.stringify(event)}\n\n`))
         }
         // Lets a scene switch its mocked server state once the stream has finished.
         await window.__demoStreamDone?.()
@@ -138,8 +154,9 @@ async function encodeMp4(frames, endSeconds, file) {
     // The concat demuxer ignores the last entry's duration unless the file is repeated.
     await writeFile(join(dir, 'list.txt'), `${list.join('\n')}\nfile '${names.at(-1)}'\n`)
     execFileSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', join(dir, 'list.txt'),
-      '-vf', `fps=30,scale=${VIEWPORT.width * SCALE}:${VIEWPORT.height * SCALE}:flags=lanczos:in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p`,
-      '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-movflags', '+faststart', '-an', file])
+      // setparams tags the frames themselves; FFmpeg 9 lets frame properties override -color_* output options.
+      '-vf', `fps=30,scale=${VIEWPORT.width * SCALE}:${VIEWPORT.height * SCALE}:flags=lanczos:in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709`,
+      '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-movflags', '+faststart', '-an', file])
     await copyFile(join(dir, names.at(-1)), file.replace(/\.mp4$/, '.jpg'))
   } finally {
     await rm(dir, { recursive: true, force: true })

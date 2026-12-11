@@ -1,4 +1,6 @@
 // Sample data and scripted actions for each update onboarding clip (see record-update-onboarding.mjs).
+import { ATTENTION_PAGES, attentionTranslation } from './demo-attention-ko.mjs'
+
 const pick = (locale, ko, en) => (locale === 'ko' ? ko : en)
 
 const PAPERS = [
@@ -297,6 +299,205 @@ const paper2code = {
   },
 }
 
-export const scenes = { whiteboard, graph, paper2code }
+// Reader clips: the Attention paper with its first pages already translated into Korean. The source stays
+// English in both locales, since an English translation of an English paper would show nothing.
+// The papers sit at the library root so the clip can open one straight from its card.
+const readerData = () => ({
+  documents: documents.map(doc => ({ ...doc, folder_id: null, ...(doc.id === 'doc_attention' && { translated_pages: ATTENTION_PAGES }) })),
+  folders: [],
+})
+async function readerRoutes(page) {
+  await page.route(/\/api\/library\/doc_attention\/translation\/\d+/, route => {
+    const pageNum = Number(new URL(route.request().url()).pathname.split('/').pop())
+    return route.fulfill(json(attentionTranslation(pageNum)))
+  })
+  await page.route('**/api/conversations**', route => route.fulfill(json({ conversations: [] })))
+  // Annotation sync accepts every change, so the reader never reports a sync delay.
+  const stores = Object.fromEntries(['annotations', 'memos'].map(kind => [kind, { data: {}, updated_at: null, revision: 0, item_versions: {}, tombstones: {} }]))
+  await page.route(/\/api\/library\/[^/]+\/(annotations|memos)$/, route => {
+    const store = stores[new URL(route.request().url()).pathname.split('/').pop()]
+    if (route.request().method() === 'GET') return route.fulfill(json(store))
+    const results = (route.request().postDataJSON()?.mutations || []).map(mutation => {
+      store.revision += 1
+      for (const items of Object.values(store.data)) {
+        const index = items.findIndex(item => item.id === mutation.item_id)
+        if (index >= 0) items.splice(index, 1)
+      }
+      if (mutation.operation !== 'delete') (store.data[mutation.page_key] ||= []).push(mutation.item)
+      store.item_versions[mutation.item_id] = store.revision
+      return { mutation_id: mutation.mutation_id, item_id: mutation.item_id, applied: true, already_applied: false, conflict_copy: false, delete_conflict_preserved: false }
+    })
+    store.updated_at = new Date().toISOString()
+    return route.fulfill(json({ ...store, results }))
+  })
+}
+const readerFrame = page => page.locator('.workspace-document-frame:not([hidden])')
+const reader = page => page.frameLocator('.workspace-document-frame:not([hidden])')
+async function openAttention(page) {
+  await page.evaluate(() => { location.hash = '#viewer?id=doc_attention' })
+  await reader(page).locator('.trans-sentence[data-page="1"]').first().waitFor({ timeout: 20000 })
+}
+
+// Page coordinates of where `from` starts and `to` ends in the reader's PDF text layer, for a drag selection.
+async function textSpan(page, from, to) {
+  const frame = await (await readerFrame(page).elementHandle()).contentFrame()
+  const box = await readerFrame(page).boundingBox()
+  const points = await frame.evaluate(([from, to]) => {
+    const nodes = []
+    for (const layer of document.querySelectorAll('.textLayer')) {
+      const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT)
+      while (walker.nextNode()) nodes.push(walker.currentNode)
+    }
+    const rect = (needle, atEnd) => {
+      const node = nodes.find(text => text.data.includes(needle))
+      const index = node.data.indexOf(needle) + (atEnd ? needle.length - 1 : 0)
+      const range = document.createRange()
+      range.setStart(node, index)
+      range.setEnd(node, index + 1)
+      const { left, right, top, bottom } = range.getBoundingClientRect()
+      return { x: atEnd ? right - 1 : left + 1, y: (top + bottom) / 2 }
+    }
+    return { start: rect(from, false), end: rect(to, true), width: innerWidth }
+  }, [from, to])
+  const scale = box.width / points.width
+  const at = point => ({ x: box.x + point.x * scale, y: box.y + point.y * scale })
+  return { start: at(points.start), end: at(points.end) }
+}
+// A wrapped sentence's bounding-box centre can fall between its lines; aim at the start of its last line.
+async function glideToSentence(page, target) {
+  const box = await target.boundingBox()
+  await page.mouse.move(box.x + Math.min(24, box.width / 2), box.y + box.height - 10, { steps: 26 })
+}
+async function dragSelect(page, from, to) {
+  const { start, end } = await textSpan(page, from, to)
+  await page.mouse.move(start.x, start.y, { steps: 24 })
+  await page.waitForTimeout(250)
+  await page.mouse.down()
+  await page.mouse.move(end.x, end.y, { steps: 36 })
+  await page.mouse.up()
+  await page.waitForTimeout(500)
+}
+
+const viewer = {
+  data: readerData,
+  routes: readerRoutes,
+  async prepare(page) {
+    await collapseSidebar(page)
+    await page.locator('.sidebar-nav-item[data-page="library"]').click()
+    await page.locator('#page-library.active').waitFor()
+    await page.waitForTimeout(600)
+  },
+  async play(page, move) {
+    await page.waitForTimeout(400)
+    await move.click(page.locator('.doc-card[data-id="doc_attention"] .doc-open-btn'))
+    const view = reader(page)
+    await view.locator('.trans-sentence[data-page="1"]').first().waitFor({ timeout: 20000 })
+    await page.waitForTimeout(1800)
+    // Hover abstract sentences in the translation, then in the PDF: both sides light up together.
+    for (const index of [3, 5, 7]) {
+      await glideToSentence(page, view.locator(`.trans-sentence[data-page="1"][data-sentence-idx="${index}"]`).first())
+      await page.waitForTimeout(1200)
+    }
+    await move.glide(view.locator('.textLayer span', { hasText: 'Experiments on two machine' }).first(), 30)
+    await page.waitForTimeout(1400)
+    // Scroll one page down and point at a sentence of the introduction; this frame becomes the poster.
+    for (let step = 0; step < 7; step += 1) {
+      await page.mouse.wheel(0, 110)
+      await page.waitForTimeout(70)
+    }
+    await page.waitForTimeout(900)
+    await glideToSentence(page, view.locator('.trans-sentence[data-page="2"][data-sentence-idx="3"]').first())
+    await page.waitForTimeout(2200)
+  },
+}
+
+function chatData(locale) {
+  const k = (ko, en) => pick(locale, ko, en)
+  const question = k('스케일드 닷프로덕트 어텐션에서 왜 √d_k로 나누나요?', 'Why does scaled dot-product attention divide by √d_k?')
+  const quote = 'We suspect that for large values of dk, the dot products grow large in magnitude, pushing the softmax function into regions where it has extremely small gradients.'
+  const answer = k(
+    `쿼리와 키의 내적을 √d_k로 나눠 소프트맥스에 들어가는 값의 크기를 줄이기 위해서입니다 [p.4].\n\n- d_k가 크면 내적의 분산이 d_k만큼 커져 소프트맥스가 한 키에 거의 모든 가중치를 몰아줍니다.\n- 그 구간에서는 기울기가 매우 작아져 학습이 느려집니다.\n- √d_k로 나누면 분산이 1로 돌아와 기울기가 유지됩니다.\n\n> ${quote}`,
+    `To keep the values that reach the softmax small: the dot products of queries and keys are divided by √d_k [p.4].\n\n- With large d_k the variance of a dot product grows to d_k, so the softmax puts almost all weight on one key.\n- In that regime the gradients become extremely small and training slows down.\n- Dividing by √d_k brings the variance back to 1 and keeps the gradients usable.\n\n> ${quote}`,
+  )
+  const deltas = answer.match(/[\s\S]{1,14}/g).map(delta => [45, { delta }, 'answer'])
+  return {
+    ...readerData(locale), question,
+    streams: { '/api/chat/stream': [
+      [300, { id: 'c1', kind: 'document', target: 'doc_attention', target_label: 'Attention Is All You Need', title: question, legacy: 0, created_at: '2026-12-11T00:00:00Z' }, 'conversation'],
+      [200, { mode: 'viewer', page_num: 1 }, 'context'],
+      [500, { delta: '' }, 'answer'],
+      ...deltas,
+      [100, { items: [{ evidence_id: 'ev_1', page_num: 4, quote, occurrence: 1 }] }, 'evidence'],
+      [100, { status: 'verified_structure', risks: [] }, 'verification'],
+      [100, { suggested_questions: [] }, 'done'],
+    ] },
+  }
+}
+
+const chat = {
+  data: chatData,
+  routes: readerRoutes,
+  async prepare(page) {
+    await collapseSidebar(page)
+    await openAttention(page)
+    await page.waitForTimeout(1500)
+  },
+  async play(page, move, data) {
+    await page.waitForTimeout(400)
+    await move.click(page.locator('#ai-panel-toggle'))
+    const input = page.locator('#ai-panel-input')
+    await move.click(input, { pause: 400 })
+    await input.pressSequentially(data.question, { delay: 55 })
+    await page.waitForTimeout(400)
+    await input.press('Enter')
+    await page.locator('#ai-panel-messages .chat-message.assistant:not(.temp-typing) blockquote').waitFor({ timeout: 20000 })
+    await page.waitForTimeout(1600)
+    // The citation jumps the paper to the passage the answer relies on.
+    await move.click(page.locator('#ai-panel-messages .chat-page-citation').first(), { pause: 400 })
+    const located = reader(page).locator('.sentence-located-box').first()
+    await located.waitFor({ state: 'attached', timeout: 15000 })
+    // Rest the pointer in the panel: over the citation its tooltip covers the question, over the
+    // paper the sentence quick actions cover the text.
+    await page.waitForTimeout(1200)
+    await page.mouse.move(1000, 548, { steps: 24 })
+    await page.waitForTimeout(2200)
+  },
+}
+
+const annotate = {
+  data: locale => ({ ...readerData(locale), memo: pick(locale, '핵심 주장: 순환과 합성곱 없이 어텐션만 사용', 'Core claim: attention only, no recurrence or convolution') }),
+  routes: readerRoutes,
+  async prepare(page) {
+    await collapseSidebar(page)
+    await openAttention(page)
+    await page.waitForTimeout(1500)
+  },
+  async play(page, move, data) {
+    const view = reader(page)
+    await page.waitForTimeout(400)
+    await dragSelect(page, 'We propose a new simple', 'entirely.')
+    await move.click(view.locator('#selection-menu .highlight-btn'), { pause: 400 })
+    await page.waitForTimeout(1000)
+    // The memo goes on a sentence well below the highlight, so the pointer never crosses the highlight on its way.
+    await dragSelect(page, 'We show that the Transformer', 'limited training data.')
+    await move.click(view.locator('#selection-menu .memo-btn'), { pause: 400 })
+    const editor = view.locator('.floating-memo textarea').last()
+    await editor.waitFor()
+    await editor.pressSequentially(data.memo, { delay: 50 })
+    await page.waitForTimeout(400)
+    await editor.press('Control+Enter')
+    await page.waitForTimeout(900)
+    // Fold the memo to its chip so the notes panel does not cover it.
+    await move.click(view.locator('.floating-memo .collapse-btn').last(), { pause: 300 })
+    await page.waitForTimeout(700)
+    await move.click(view.locator('#chat-toggle-btn'))
+    await move.click(view.locator('#document-tool-notes'), { pause: 400 })
+    await page.waitForTimeout(800)
+    await page.mouse.move(930, 420, { steps: 24 })
+    await page.waitForTimeout(2200)
+  },
+}
+
+export const scenes = { viewer, chat, annotate, whiteboard, graph, paper2code }
 // The in-app update tour uses these; --site records every scene.
 export const ONBOARDING_SCENES = ['whiteboard', 'graph', 'paper2code']
