@@ -66,12 +66,7 @@
   "update.researchOnly": "연구 모드에서 사용할 수 있어요. 사이드바에서 워크스페이스 모드를 바꿔 보세요.",
   "update.demo": "{{feature}} 사용 장면 미리보기",
   "update.previous": "이전",
-  "update.pause": "애니메이션 일시정지",
-  "update.play": "애니메이션 재생",
-  "update.done": "시작하기",
-  "update.scene.relation": "후속 연구",
-  "update.scene.memo": "인코더만 남기면 어떨까?",
-  "update.scene.paper": "논문",
-  "update.scene.generate": "코드 생성",
-  "update.scene.ready": "핵심 코드 구현 완료"
+  "update.pause": "영상 일시정지",
+  "update.play": "영상 재생",
+  "update.done": "시작하기"
 }

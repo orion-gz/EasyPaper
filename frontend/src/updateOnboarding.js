@@ -1,42 +1,32 @@
 import { renderGuideStepper } from './guideStepper.js'
-import { mountLabScene } from './labGuideScenes.js'
-import { t } from './i18n.js'
+import { getLocale, t } from './i18n.js'
 import { CURRENT_UPDATE_ONBOARDING_VERSION, UPDATE_ONBOARDING_VERSION_KEY } from './documentModes.js'
 import './styles/update-onboarding.css'
 
-// Features introduced by CURRENT_UPDATE_ONBOARDING_VERSION; each kind is a scene in labGuideScenes.js.
+// Features introduced by CURRENT_UPDATE_ONBOARDING_VERSION. Each kind has a screen recording per locale and theme in
+// public/update-onboarding/, made by scripts/record-update-onboarding.mjs.
 const slides = () => [
   { kind: 'whiteboard', title: t('navigation:whiteboard'), text: t('onboarding:update.whiteboardText') },
   { kind: 'graph', title: t('navigation:graph'), text: t('onboarding:update.graphText') },
   { kind: 'paper2code', title: t('navigation:paper2code'), text: t('onboarding:update.paper2codeText') },
 ]
-const TICK = 80
-const HOLD = 1600 // pause on the finished frame before the demo loops
 
 export function createUpdateOnboarding({ openOverlayModal, closeOverlayModal, getMode }) {
   const $ = id => document.getElementById(id)
-  const modal = $('update-onboarding-modal'), screen = $('update-onboarding-screen')
-  const canvas = screen.querySelector('.lab-scene-canvas')
+  const modal = $('update-onboarding-modal'), video = $('update-onboarding-screen')
   const previous = $('update-onboarding-prev'), toggle = $('update-onboarding-toggle'), next = $('update-onboarding-next')
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-  let index = 0, elapsed = 0, paused = false, timer, animation
+  let index = 0, paused = false
 
   const open = () => modal.classList.contains('is-visible')
-  function tick() {
-    clearTimeout(timer)
-    const still = reducedMotion.matches
-    animation.update(still ? animation.duration : elapsed, still)
-    if (still || paused || !open()) return
-    timer = setTimeout(() => {
-      elapsed = elapsed >= animation.duration + HOLD ? 0 : elapsed + TICK
-      tick()
-    }, TICK)
+  function playback() {
+    if (paused || !open()) video.pause()
+    else video.play().catch(() => {}) // a newer src or close() interrupted this play()
   }
   function updateToggle() {
     toggle.title = paused ? t('onboarding:update.play') : t('onboarding:update.pause')
     toggle.setAttribute('aria-label', toggle.title)
     toggle.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paused ? '<path d="m8 5 11 7-11 7Z"/>' : '<path d="M9 5v14M15 5v14"/>'}</svg>`
-    toggle.hidden = reducedMotion.matches
   }
   function render() {
     const list = slides(), slide = list[index]
@@ -44,16 +34,17 @@ export function createUpdateOnboarding({ openOverlayModal, closeOverlayModal, ge
     $('update-onboarding-heading').textContent = slide.title
     $('update-onboarding-text').textContent = slide.text
     $('update-onboarding-mode-note').hidden = getMode() === 'research'
-    screen.setAttribute('aria-label', t('onboarding:update.demo', { feature: slide.title }))
-    animation = mountLabScene(canvas, { kind: slide.kind })
-    elapsed = 0
+    video.setAttribute('aria-label', t('onboarding:update.demo', { feature: slide.title }))
+    const theme = document.body.classList.contains('light-theme') ? 'light' : 'dark'
+    const src = `/update-onboarding/${slide.kind}-${getLocale() === 'ko' ? 'ko' : 'en'}-${theme}.webm`
+    if (video.getAttribute('src') !== src) video.src = src
     previous.disabled = index === 0
     next.textContent = index === list.length - 1 ? t('onboarding:update.done') : t('onboarding:next')
     updateToggle()
-    tick()
+    playback()
   }
   function close() {
-    clearTimeout(timer)
+    video.pause()
     // ponytail: seen state is per browser; sync it through workspace settings if users complain about repeats.
     localStorage.setItem(UPDATE_ONBOARDING_VERSION_KEY, String(CURRENT_UPDATE_ONBOARDING_VERSION))
     closeOverlayModal(modal)
@@ -64,7 +55,9 @@ export function createUpdateOnboarding({ openOverlayModal, closeOverlayModal, ge
     if (index === slides().length - 1) close()
     else { index += 1; render() }
   }
-  toggle.onclick = () => { paused = !paused; updateToggle(); tick() }
+  toggle.onclick = () => { paused = !paused; updateToggle(); playback() }
+  // Reduced motion starts paused on the finished screen; play stays one click away.
+  video.addEventListener('loadedmetadata', () => { if (paused) video.currentTime = 1e9 })
   $('update-onboarding-close-btn').onclick = close
   modal.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault(); close() }
@@ -74,7 +67,7 @@ export function createUpdateOnboarding({ openOverlayModal, closeOverlayModal, ge
   return {
     show() {
       index = 0
-      paused = false
+      paused = reducedMotion.matches
       openOverlayModal(modal)
       render()
     },

@@ -2,7 +2,8 @@
 
 #update-onboarding-modal .modal-content {
   width: 100%;
-  max-width: min(560px, calc(100vw - 24px));
+  /* Wide enough to read the recorded app UI, but narrow enough that the 16:10 video fits the viewport height. */
+  max-width: min(960px, calc(100vw - 24px), max(480px, (100dvh - 360px) * 1.6 + 48px));
   max-height: calc(100dvh - 24px);
   display: flex;
   flex-direction: column;
@@ -42,12 +43,14 @@
 .update-onboarding-body p { margin: 0; color: var(--text-secondary); line-height: 1.6; }
 .update-onboarding-body .update-onboarding-note { font-size: 12px; color: var(--control-accent-text); }
 
-/* Fixed stage height keeps the dialog from jumping between slides. */
-#update-onboarding-screen > .lab-scene-canvas {
-  height: 280px;
-  min-height: 0;
-  box-sizing: border-box;
-  overflow: hidden;
+/* Recordings are 1120x700; the fixed ratio keeps the dialog from jumping between slides. */
+#update-onboarding-screen {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
 }
 
 .update-onboarding-controls {
@@ -61,76 +64,3 @@
 #update-onboarding-toggle { width: 36px; padding: 8px; }
 #update-onboarding-next { margin-left: auto; min-width: 96px; }
 .update-onboarding-controls > .btn:disabled { opacity: .45; cursor: default; }
-
-/* Board scenes: items are centred on percentage coordinates. */
-.tour-board { position: relative; height: 100%; }
-.tour-board > :not(svg) { position: absolute; transform: translate(-50%, -50%); box-sizing: border-box; }
-.tour-links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.tour-links line { stroke: var(--control-accent); stroke-width: 2; }
-
-.tour-card {
-  display: grid;
-  gap: 8px;
-  width: 34%;
-  padding: 10px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg-panel);
-  box-shadow: var(--shadow-sm, none);
-}
-.tour-card strong { font-size: 12px; line-height: 1.3; }
-.tour-lines {
-  height: 26px;
-  background: repeating-linear-gradient(var(--border-strong) 0 2px, transparent 2px 8px);
-  opacity: .6;
-}
-.tour-chip {
-  padding: 3px 10px;
-  border: 1px solid var(--control-accent);
-  border-radius: 999px;
-  background: var(--bg-panel);
-  color: var(--control-accent-text);
-  font-size: 11px;
-  white-space: nowrap;
-}
-.tour-memo {
-  width: 44%;
-  max-width: 210px;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--warning, #e0b100) 22%, var(--bg-panel));
-  border: 1px solid color-mix(in srgb, var(--warning, #e0b100) 55%, transparent);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.tour-node {
-  padding: 6px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg-panel);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.tour-node.is-concept {
-  border-color: var(--control-accent);
-  border-radius: 999px;
-  color: var(--control-accent-text);
-  font-weight: 600;
-}
-.tour-node.is-selected { box-shadow: 0 0 0 3px color-mix(in srgb, var(--control-accent) 35%, transparent); }
-.tour-board > .tour-inspector {
-  left: 50%;
-  bottom: 0;
-  transform: translateX(-50%);
-  display: grid;
-  gap: 2px;
-  width: 46%;
-  padding: 8px 12px;
-  border: 1px solid var(--control-accent);
-  border-radius: var(--radius-sm);
-  background: var(--bg-panel);
-  font-size: 12px;
-}
-.tour-inspector span,
-.tour-inspector small { color: var(--text-secondary); font-size: 11px; }

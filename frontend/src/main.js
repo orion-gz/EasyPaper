@@ -584,7 +584,9 @@ function closeOverlayModal(modal) {
     if (modal.classList.contains('is-visible')) return
     modal.classList.add('hidden')
     const trigger = modalTriggerElements.get(modal)
-    if (trigger?.isConnected) trigger.focus()
+    // 닫히는 동안 다른 모달이 열렸다면(설정 → 온보딩 다시 보기) 그 모달 뒤로 포커스를 돌려놓지 않는다.
+    const covered = Array.from(document.querySelectorAll('.modal-overlay.is-visible')).some(open => !open.contains(trigger))
+    if (trigger?.isConnected && !covered) trigger.focus()
     modalTriggerElements.delete(modal)
   }, 300) // CSS 트랜지션(0.3s) 종료 후 display:none
   modalCloseTimers.set(modal, closeTimer)
