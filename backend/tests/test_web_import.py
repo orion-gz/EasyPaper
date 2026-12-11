@@ -75,3 +75,73 @@ def test_manifest_rebuilds_pages_without_cache(tmp_path):
     pages = web_import.pages_from_manifest(path)
     assert pages[0]["text"] == "Recovered text"
     assert pages[0]["unit_id"] == "section-1"
+
+
+DOCC_SHELL = b"""<!doctype html><html><head><title>Documentation</title><script>var baseUrl = "/latest/"</script></head><body><noscript><h1>This page requires JavaScript.</h1><p>Please turn on JavaScript in your browser and refresh the page to view its content.</p></noscript><div id="app"></div></body></html>"""
+
+
+def _docc_page(title, *content, hierarchy=None, topics=None, references=None):
+    page = {"metadata": {"title": title}, "abstract": [{"type": "text", "text": f"About {title}."}], "primaryContentSections": [{"kind": "content", "content": list(content)}], "references": references or {}}
+    if hierarchy:
+        page["hierarchy"] = {"paths": [hierarchy]}
+    if topics:
+        page["topicSections"] = [{"title": "Guide", "identifiers": topics}]
+    return page
+
+
+def _paragraph(text):
+    return {"type": "paragraph", "inlineContent": [{"type": "text", "text": text}]}
+
+
+def test_docc_page_renders_structured_json_instead_of_javascript_shell(monkeypatch, tmp_path):
+    root_ref = {"doc://book/Root": {"type": "topic", "title": "The Book", "url": "/documentation/book"}}
+    basics = _docc_page(
+        "The Basics",
+        {"type": "heading", "level": 2, "text": "Error Handling"},
+        {"type": "paragraph", "inlineContent": [{"type": "text", "text": "Use "}, {"type": "codeVoice", "code": "try"}, {"type": "text", "text": " to call throwing functions. " * 5}, {"type": "reference", "identifier": "doc://book/Root", "isActive": True}]},
+        {"type": "codeListing", "syntax": "swift", "code": ["func f() throws {", "}"]},
+        {"type": "aside", "style": "note", "name": "Note", "content": [_paragraph("Errors propagate.")]},
+        {"type": "unorderedList", "items": [{"content": [_paragraph("first")]}]},
+        {"type": "table", "header": "row", "rows": [[[_paragraph("Name")], [_paragraph("Value")]], [[_paragraph("a")], [_paragraph("1")]]]},
+        hierarchy=["doc://book/Root"], references=root_ref,
+    )
+    requested = []
+    monkeypatch.setattr(web_import, "_get_json", lambda client, url: requested.append(url) or basics)
+    result = FetchResult("web_article", "https://docs.example/latest/documentation/book/basics/", "text/html", {}, DOCC_SHELL)
+    manifest, pages = web_import.extract_article(result, tmp_path / "article")
+    assert requested == ["https://docs.example/latest/data/documentation/book/basics.json"]
+    assert manifest["title"] == "The Basics"
+    html = "".join(block["html"] for block in manifest["blocks"])
+    assert "requires JavaScript" not in html
+    assert "<pre" in html and "func f() throws {\n}" in html
+    assert "<code>try</code>" in html
+    assert 'href="https://docs.example/latest/documentation/book"' in html
+    assert "<th" in html and "Errors propagate." in html
+    assert [unit["title"] for unit in manifest["units"]] == ["The Basics", "Error Handling"]
+
+
+def test_docc_full_document_concatenates_root_topics_in_order(monkeypatch, tmp_path):
+    refs = {
+        "doc://book/Root": {"type": "topic", "title": "The Book", "url": "/documentation/book"},
+        "doc://book/Root/A": {"type": "topic", "title": "Chapter A", "url": "/documentation/book/a"},
+        "doc://book/Root/B": {"type": "topic", "title": "Chapter B", "url": "/documentation/book/b"},
+    }
+    data = {
+        "https://docs.example/latest/data/documentation/book/b.json": _docc_page("Chapter B", _paragraph("Body of B. " * 10), hierarchy=["doc://book/Root"], references=refs),
+        "https://docs.example/latest/data/documentation/book.json": _docc_page("The Book", topics=["doc://book/Root/A", "doc://book/Root/B"], references=refs),
+        "https://docs.example/latest/data/documentation/book/a.json": _docc_page("Chapter A", _paragraph("Body of A. " * 10)),
+    }
+    monkeypatch.setattr(web_import, "_get_json", lambda client, url: data[url])
+    result = FetchResult("web_article", "https://docs.example/latest/documentation/book/b", "text/html", {}, DOCC_SHELL)
+    manifest, _ = web_import.extract_article(result, tmp_path / "article", full_document=True)
+    assert manifest["title"] == "The Book"
+    assert manifest["canonical_url"] == "https://docs.example/latest/documentation/book"
+    assert [unit["title"] for unit in manifest["units"]] == ["The Book", "Chapter A", "Chapter B"]
+
+
+def test_non_docc_javascript_shell_reports_javascript_required(tmp_path):
+    html = DOCC_SHELL.replace(b'<script>var baseUrl = "/latest/"</script>', b"")
+    result = FetchResult("web_article", "https://spa.example/docs", "text/html", {}, html)
+    with pytest.raises(WebImportError) as exc:
+        web_import.extract_article(result, tmp_path / "article")
+    assert exc.value.code == "javascript_required"

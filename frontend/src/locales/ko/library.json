@@ -43,6 +43,7 @@
   "source.web": "웹에서 가져오기",
   "source.webHelp": "PDF 또는 웹 문서(아티클) 주소",
   "source.urlLabel": "문서 URL",
+  "source.fullDocument": "전체 문서 가져오기 (Swift 등 DocC 문서의 모든 장)",
   "import.running": "웹 문서 가져오는 중",
   "import.checking": "URL 확인 중…",
   "import.downloading": "다운로드 및 본문·이미지 처리 중…",

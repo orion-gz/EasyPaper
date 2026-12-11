@@ -11,6 +11,7 @@ import socket
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from html import escape
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -26,6 +27,8 @@ MAX_TOTAL_ASSET_BYTES = 50 * 1024 * 1024
 MAX_IMAGES = 100
 ALLOWED_IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp"}
 BLOCKED_HOSTS = {"localhost", "localhost.localdomain"}
+MAX_DOCC_PAGES = 100
+DOCC_BASE_URL = re.compile(r'var\s+baseUrl\s*=\s*"([^"]*)"')
 
 
 class WebImportError(ValueError):
@@ -206,7 +209,148 @@ def _download_image(client: httpx.Client, url: str, assets_dir: Path, index: int
         return None, 0
 
 
-def extract_article(result: FetchResult, article_dir: Path) -> tuple[dict, list[dict]]:
+def _get_json(client: httpx.Client, url: str) -> dict:
+    current = url
+    try:
+        for _ in range(MAX_REDIRECTS + 1):
+            _validate_url(current)
+            with client.stream("GET", current, headers={"User-Agent": "EasyPaper/1 URL Importer", "Accept": "application/json"}) as response:
+                _validate_peer(response)
+                if response.status_code in {301, 302, 303, 307, 308} and response.headers.get("location"):
+                    current = urljoin(current, response.headers["location"]); continue
+                response.raise_for_status()
+                body = bytearray()
+                for chunk in response.iter_bytes(64 * 1024):
+                    body += chunk
+                    if len(body) > MAX_HTML_BYTES:
+                        raise WebImportError("content_too_large", "가져올 문서가 허용 크기를 초과합니다.")
+                return json.loads(body)
+        raise WebImportError("too_many_redirects", "리디렉션 횟수가 너무 많습니다.")
+    except WebImportError:
+        raise
+    except (httpx.HTTPError, ValueError) as exc:
+        raise WebImportError("fetch_failed", "문서 데이터를 가져오지 못했습니다.") from exc
+
+
+def _render_docc(page: dict, base: str) -> str:
+    """Render a DocC RenderNode JSON page into the plain HTML the article pipeline understands."""
+    refs = page.get("references") or {}
+
+    def link(url: str) -> str:
+        return urljoin(base, url.lstrip("/"))
+
+    def image(identifier: str) -> str:
+        ref = refs.get(identifier) or {}
+        variants = ref.get("variants") or []
+        variant = next((v for v in variants if "dark" not in (v.get("traits") or [])), variants[0] if variants else None)
+        return f'<img src="{escape(link(variant["url"]))}" alt="{escape(ref.get("alt") or "")}">' if variant and variant.get("url") else ""
+
+    def inline(items) -> str:
+        out = []
+        for item in items or []:
+            kind = item.get("type")
+            nested = inline(item.get("inlineContent"))
+            if kind == "text":
+                out.append(escape(item.get("text", "")))
+            elif kind == "codeVoice":
+                out.append(f"<code>{escape(item.get('code', ''))}</code>")
+            elif kind in {"emphasis", "newTerm"}:
+                out.append(f"<em>{nested}</em>")
+            elif kind in {"strong", "inlineHead"}:
+                out.append(f"<strong>{nested}</strong>")
+            elif kind in {"subscript", "superscript"}:
+                out.append(f"<{kind[:3]}>{nested}</{kind[:3]}>")
+            elif kind == "strikethrough":
+                out.append(f"<s>{nested}</s>")
+            elif kind == "image":
+                out.append(image(item.get("identifier", "")))
+            elif kind in {"reference", "link"}:
+                ref = refs.get(item.get("identifier"), {}) if kind == "reference" else {}
+                title = escape(item.get("overridingTitle") or item.get("title") or ref.get("title") or "")
+                url = ref.get("url") or item.get("destination")
+                out.append(f'<a href="{escape(link(url))}">{title}</a>' if url and item.get("isActive", True) else title)
+        return "".join(out)
+
+    def blocks(items) -> str:
+        out = []
+        for block in items or []:
+            kind = block.get("type")
+            if kind == "paragraph":
+                out.append(f"<p>{inline(block.get('inlineContent'))}</p>")
+            elif kind == "heading":
+                level = min(6, max(2, int(block.get("level") or 2)))
+                out.append(f"<h{level}>{escape(block.get('text', ''))}</h{level}>")
+            elif kind == "codeListing":
+                out.append(f"<pre><code>{escape(chr(10).join(block.get('code') or []))}</code></pre>")
+            elif kind in {"unorderedList", "orderedList"}:
+                tag = "ul" if kind == "unorderedList" else "ol"
+                out.append(f"<{tag}>" + "".join(f"<li>{blocks(item.get('content'))}</li>" for item in block.get("items") or []) + f"</{tag}>")
+            elif kind == "termList":
+                out.append("<ul>" + "".join(f"<li><strong>{inline((item.get('term') or {}).get('inlineContent'))}</strong>{blocks((item.get('definition') or {}).get('content'))}</li>" for item in block.get("items") or []) + "</ul>")
+            elif kind == "aside":
+                name = escape(block.get("name") or str(block.get("style") or "").title())
+                out.append(f"<blockquote><p><strong>{name}</strong></p>{blocks(block.get('content'))}</blockquote>")
+            elif kind == "table":
+                header = block.get("header") or "none"
+                rows = []
+                for r, row in enumerate(block.get("rows") or []):
+                    cells = []
+                    for c, cell in enumerate(row):
+                        tag = "th" if (r == 0 and header in {"row", "both"}) or (c == 0 and header in {"column", "both"}) else "td"
+                        cells.append(f"<{tag}>{blocks(cell)}</{tag}>")
+                    rows.append("<tr>" + "".join(cells) + "</tr>")
+                out.append("<table><tbody>" + "".join(rows) + "</tbody></table>")
+            elif kind == "small":
+                out.append(f"<p><small>{inline(block.get('inlineContent'))}</small></p>")
+            elif kind == "tabNavigator":
+                out.extend(f"<p><strong>{escape(tab.get('title', ''))}</strong></p>{blocks(tab.get('content'))}" for tab in block.get("tabs") or [])
+            elif kind == "row":
+                out.extend(blocks(column.get("content")) for column in block.get("columns") or [])
+        return "".join(out)
+
+    parts = [f"<h1>{escape((page.get('metadata') or {}).get('title') or '')}</h1>"]
+    if page.get("abstract"):
+        parts.append(f"<p>{inline(page['abstract'])}</p>")
+    for section in page.get("primaryContentSections") or []:
+        kind = section.get("kind")
+        if kind == "content":
+            parts.append(blocks(section.get("content")))
+        elif kind == "declarations":
+            parts.extend(f"<pre><code>{escape(''.join(token.get('text', '') for token in decl.get('tokens') or []))}</code></pre>" for decl in section.get("declarations") or [])
+        elif kind == "parameters":
+            parts.append("<ul>" + "".join(f"<li><code>{escape(param.get('name', ''))}</code>{blocks(param.get('content'))}</li>" for param in section.get("parameters") or []) + "</ul>")
+    return "".join(parts)
+
+
+def _docc_article(raw: str, final_url: str, full_document: bool) -> tuple[str, str, str] | None:
+    """DocC sites ship an empty JavaScript shell; the real page is RenderNode JSON under <base>/data/."""
+    match = DOCC_BASE_URL.search(raw)
+    if not match or 'id="app"' not in raw:
+        return None
+    parsed = urlparse(final_url)
+    base_path = "/" + match.group(1).strip("/") + "/" if match.group(1).strip("/") else "/"
+    base = f"{parsed.scheme}://{parsed.netloc}{base_path}"
+    path = parsed.path[len(base_path):] if parsed.path.startswith(base_path) else parsed.path.lstrip("/")
+    path = path.strip("/")
+    if not path.startswith("documentation/"):
+        return None
+    data_url = lambda doc_path: urljoin(base, f"data/{doc_path.strip('/')}.json")
+    with httpx.Client(timeout=httpx.Timeout(30, connect=10), follow_redirects=False) as client:
+        page = _get_json(client, data_url(path))
+        if not full_document:
+            return (page.get("metadata") or {}).get("title") or "", _render_docc(page, base), urljoin(base, path)
+        root_id = next(iter(((page.get("hierarchy") or {}).get("paths") or [[]])[0]), None)
+        root_url = (page.get("references") or {}).get(root_id, {}).get("url") if root_id else None
+        root_path = root_url.split("#", 1)[0].strip("/") if root_url else path
+        root = page if root_path == path else _get_json(client, data_url(root_path))
+        refs = root.get("references") or {}
+        # ponytail: one topic level covers books and module overviews; recurse when nested guides need it.
+        children = [refs[i]["url"].split("#", 1)[0] for section in root.get("topicSections") or [] for i in section.get("identifiers") or [] if str(refs.get(i, {}).get("url", "")).startswith("/documentation/")]
+        html = _render_docc(root, base) + "".join(_render_docc(_get_json(client, data_url(child)), base) for child in children[:MAX_DOCC_PAGES])
+        return (root.get("metadata") or {}).get("title") or "", html, urljoin(base, root_path)
+
+
+def extract_article(result: FetchResult, article_dir: Path, full_document: bool = False) -> tuple[dict, list[dict]]:
     encoding = "utf-8"
     encoding = result.encoding or "utf-8"
     raw = result.read_bytes().decode(encoding, errors="replace")
@@ -222,8 +366,13 @@ def extract_article(result: FetchResult, article_dir: Path) -> tuple[dict, list[
     published_at = meta_value("article:published_time", "datePublished", "date", "pubdate")
     canonical_tag = source_soup.find("link", rel=lambda value: value and "canonical" in value)
     canonical = _safe_href(canonical_tag.get("href", ""), result.final_url) if canonical_tag else result.final_url
-    readable = Document(raw)
-    soup = BeautifulSoup(readable.summary(html_partial=True), "html.parser")
+    docc = _docc_article(raw, result.final_url, full_document)
+    if docc:
+        short_title, content_html, canonical = docc
+    else:
+        readable = Document(raw)
+        short_title, content_html = readable.short_title(), readable.summary(html_partial=True)
+    soup = BeautifulSoup(content_html, "html.parser")
     for tag in soup.select("script,style,iframe,form,object,embed,svg,canvas,noscript"):
         tag.decompose()
     for tag in soup.find_all(True):
@@ -275,6 +424,10 @@ def extract_article(result: FetchResult, article_dir: Path) -> tuple[dict, list[
         current.append(block)
     if current:
         units.append(current)
+    body_text = " ".join(b["text"] for b in blocks)
+    noscript_text = " ".join(tag.get_text(" ", strip=True) for tag in source_soup.find_all("noscript"))
+    if not docc and len(body_text) < 500 and "javascript" in f"{body_text} {noscript_text}".lower():
+        raise WebImportError("javascript_required", "JavaScript로 본문을 그리는 페이지라 가져올 수 없습니다.")
     if not blocks or sum(len(b["text"]) for b in blocks) < 100:
         raise WebImportError("article_not_found", "페이지에서 읽을 수 있는 본문을 찾지 못했습니다.")
     manifest_units, pages = [], []
@@ -284,7 +437,7 @@ def extract_article(result: FetchResult, article_dir: Path) -> tuple[dict, list[
         manifest_units.append({"index": idx, "id": f"section-{idx}", "title": heading, "block_ids": [b["id"] for b in unit], "text": text})
         pages.append({"page_num": idx, "text": text, "paragraphs": [{"text": text}], "section": heading, "parser_engine": "readability"})
     toc = [{"unit_id": unit["id"], "index": unit["index"], "title": unit["title"]} for unit in manifest_units]
-    manifest = {"schema_version": 1, "title": readable.short_title() or title, "author": author, "published_at": published_at, "source_url": result.final_url, "canonical_url": canonical or result.final_url, "fetched_at": datetime.now(timezone.utc).isoformat(), "embed_allowed": _frame_allowed(result.headers) and urlparse(result.final_url).scheme == "https", "blocks": blocks, "units": manifest_units, "toc": toc}
+    manifest = {"schema_version": 1, "title": short_title or title, "author": author, "published_at": published_at, "source_url": result.final_url, "canonical_url": canonical or result.final_url, "fetched_at": datetime.now(timezone.utc).isoformat(), "embed_allowed": _frame_allowed(result.headers) and urlparse(result.final_url).scheme == "https", "blocks": blocks, "units": manifest_units, "toc": toc}
     article_dir.mkdir(parents=True, exist_ok=True)
     (article_dir / "article.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     return manifest, pages

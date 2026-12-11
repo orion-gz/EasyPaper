@@ -19234,7 +19234,7 @@ $('url-import-form')?.addEventListener('submit', async event => {
   uploadPopupTitle.textContent = t('library:import.running')
   try {
     const remembered = loadDocumentTypeOptions()[classification.documentType] || {}
-    const result = await importURL(url, { ...getTranslationOptions(classification.documentMode), ...remembered, translationMode: getTranslationMode(classification.documentMode), keywordMode: getKeywordMode(classification.documentMode), summaryMode: getSummaryMode(classification.documentMode), documentMode: classification.documentMode, documentType: classification.documentType, classificationMethod: classification.classificationMethod }, (_pct, phase) => {
+    const result = await importURL(url, { ...getTranslationOptions(classification.documentMode), ...remembered, translationMode: getTranslationMode(classification.documentMode), keywordMode: getKeywordMode(classification.documentMode), summaryMode: getSummaryMode(classification.documentMode), documentMode: classification.documentMode, documentType: classification.documentType, classificationMethod: classification.classificationMethod, fullDocument: $('url-import-full')?.checked }, (_pct, phase) => {
       const labels = { checking: t('library:import.checking'), downloading: t('library:import.downloading'), complete: t('library:import.analyzed') }
       row.status.textContent = labels[phase] || t('library:import.processing')
       row.bar.style.width = `${_pct}%`

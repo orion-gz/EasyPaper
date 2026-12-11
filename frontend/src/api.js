@@ -1124,6 +1124,7 @@ export async function importURL(url, options, onProgress) {
     document_mode: options.documentMode || 'research',
     document_type: options.documentType || 'research_paper',
     classification_method: options.classificationMethod || 'manual',
+    full_document: Boolean(options.fullDocument),
   }
   onProgress?.(30, 'downloading')
   let progress = 30
