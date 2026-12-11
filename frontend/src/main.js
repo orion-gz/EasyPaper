@@ -19292,7 +19292,7 @@ async function renderArticleDocument(doc) {
     onOutline: items => {
       outlineContent?.replaceChildren()
       for (const item of items) {
-        const button = document.createElement('button'); button.type = 'button'; button.className = 'outline-item depth-0'; button.textContent = item.title
+        const button = document.createElement('button'); button.type = 'button'; button.className = `outline-item depth-${Math.min(3, Number(item.level) || 0)}`; button.textContent = item.title
         button.addEventListener('click', () => viewerScrollContainer.querySelector(`#${CSS.escape(item.unit_id)}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
         outlineContent?.appendChild(button)
       }

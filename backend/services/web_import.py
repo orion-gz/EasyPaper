@@ -232,7 +232,7 @@ def _get_json(client: httpx.Client, url: str) -> dict:
         raise WebImportError("fetch_failed", "문서 데이터를 가져오지 못했습니다.") from exc
 
 
-def _render_docc(page: dict, base: str) -> str:
+def _render_docc(page: dict, base: str, shift: int = 0) -> str:
     """Render a DocC RenderNode JSON page into the plain HTML the article pipeline understands."""
     refs = page.get("references") or {}
 
@@ -278,7 +278,7 @@ def _render_docc(page: dict, base: str) -> str:
             if kind == "paragraph":
                 out.append(f"<p>{inline(block.get('inlineContent'))}</p>")
             elif kind == "heading":
-                level = min(6, max(2, int(block.get("level") or 2)))
+                level = min(6, max(2, int(block.get("level") or 2)) + shift)
                 out.append(f"<h{level}>{escape(block.get('text', ''))}</h{level}>")
             elif kind == "codeListing":
                 out.append(f"<pre><code>{escape(chr(10).join(block.get('code') or []))}</code></pre>")
@@ -308,7 +308,7 @@ def _render_docc(page: dict, base: str) -> str:
                 out.extend(blocks(column.get("content")) for column in block.get("columns") or [])
         return "".join(out)
 
-    parts = [f"<h1>{escape((page.get('metadata') or {}).get('title') or '')}</h1>"]
+    parts = [f"<h{1 + shift}>{escape((page.get('metadata') or {}).get('title') or '')}</h{1 + shift}>"]
     if page.get("abstract"):
         parts.append(f"<p>{inline(page['abstract'])}</p>")
     for section in page.get("primaryContentSections") or []:
@@ -345,8 +345,14 @@ def _docc_article(raw: str, final_url: str, full_document: bool) -> tuple[str, s
         root = page if root_path == path else _get_json(client, data_url(root_path))
         refs = root.get("references") or {}
         # ponytail: one topic level covers books and module overviews; recurse when nested guides need it.
-        children = [refs[i]["url"].split("#", 1)[0] for section in root.get("topicSections") or [] for i in section.get("identifiers") or [] if str(refs.get(i, {}).get("url", "")).startswith("/documentation/")]
-        html = _render_docc(root, base) + "".join(_render_docc(_get_json(client, data_url(child)), base) for child in children[:MAX_DOCC_PAGES])
+        html, remaining = _render_docc(root, base), MAX_DOCC_PAGES
+        for section in root.get("topicSections") or []:
+            children = [refs[i]["url"].split("#", 1)[0] for i in section.get("identifiers") or [] if str(refs.get(i, {}).get("url", "")).startswith("/documentation/")][:remaining]
+            if not children:
+                continue
+            remaining -= len(children)
+            # Group headings (the site's sidebar sections) sit one level above their chapters.
+            html += (f'<h2 data-docc-group="1">{escape(section["title"])}</h2>' if section.get("title") else "") + "".join(_render_docc(_get_json(client, data_url(child)), base, shift=2) for child in children)
         return (root.get("metadata") or {}).get("title") or "", html, urljoin(base, root_path)
 
 
@@ -430,13 +436,20 @@ def extract_article(result: FetchResult, article_dir: Path, full_document: bool 
         raise WebImportError("javascript_required", "JavaScript로 본문을 그리는 페이지라 가져올 수 없습니다.")
     if not blocks or sum(len(b["text"]) for b in blocks) < 100:
         raise WebImportError("article_not_found", "페이지에서 읽을 수 있는 본문을 찾지 못했습니다.")
-    manifest_units, pages = [], []
+    manifest_units, pages, toc = [], [], []
+    heading = None
     for idx, unit in enumerate(units, 1):
-        heading = next((b["text"] for b in unit if b["type"].startswith("h")), f"구간 {idx}")
+        # Units split at every heading, so only the first block can be one; others continue the previous section.
+        starts_section = unit[0]["type"] in {"h1", "h2", "h3", "h4", "h5", "h6"}
+        heading = unit[0]["text"] if starts_section else heading or f"구간 {idx}"
         text = "\n\n".join(b["text"] for b in unit if b["text"])
         manifest_units.append({"index": idx, "id": f"section-{idx}", "title": heading, "block_ids": [b["id"] for b in unit], "text": text})
         pages.append({"page_num": idx, "text": text, "paragraphs": [{"text": text}], "section": heading, "parser_engine": "readability"})
-    toc = [{"unit_id": unit["id"], "index": unit["index"], "title": unit["title"]} for unit in manifest_units]
+        if starts_section or idx == 1:
+            toc.append({"unit_id": f"section-{idx}", "index": idx, "title": heading, "level": int(unit[0]["type"][1]) if starts_section else 1, **({"group": True} if "data-docc-group" in unit[0]["html"] else {})})
+    top = min(item["level"] for item in toc)
+    for item in toc:
+        item["level"] -= top
     manifest = {"schema_version": 1, "title": short_title or title, "author": author, "published_at": published_at, "source_url": result.final_url, "canonical_url": canonical or result.final_url, "fetched_at": datetime.now(timezone.utc).isoformat(), "embed_allowed": _frame_allowed(result.headers) and urlparse(result.final_url).scheme == "https", "blocks": blocks, "units": manifest_units, "toc": toc}
     article_dir.mkdir(parents=True, exist_ok=True)
     (article_dir / "article.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
