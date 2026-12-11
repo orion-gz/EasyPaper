@@ -99,6 +99,8 @@ test('cliInstallPrompt names every script, the repo, the language and the no-sec
     assert.ok(prompt.includes(text), text)
   }
   assert.match(prompt, /never ask for[^.]*password/i)
+  assert.match(prompt, /Deployment: always ask, even when Docker is present/)
+  assert.match(prompt, /Skip the question only when an existing install is found/)
 })
 
 test('parseConnectionCode reads a code produced by operations.py', () => {

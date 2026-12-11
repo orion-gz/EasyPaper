@@ -260,8 +260,8 @@ do not need to enter anything in the app first.
 1. Connect to the server with SSH, then install and start an agent CLI such as
    Claude Code, Codex or Antigravity (`agy`).
 2. Select **Copy prompt** and paste the prompt into the CLI. The agent inspects the
-   server (OS, GPU, Docker, an existing install) and asks only what it cannot detect:
-   the deployment, SSH tunnel or HTTPS, the model, and the SSH address your PC uses.
+   server (OS, GPU, Docker, an existing install) and asks you to choose:
+   the deployment (always, unless an install already exists), SSH tunnel or HTTPS, the model, and the SSH address your PC uses.
    It then runs the installer, `install-inference.sh`, `install-https.sh` (HTTPS only)
    and `diagnose.sh`. Type sudo passwords in the terminal yourself. The prompt tells
    the agent never to ask for passwords, keys or tokens, to keep ports 8000 and 11434
