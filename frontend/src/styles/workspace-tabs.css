@@ -204,6 +204,8 @@ body[data-theme-id] #tab-workspace .workspace-split-resizer { background: var(--
   --split-divider-size: 6px;
   --split-left-end: calc(var(--split-ratio, 0.5) * 100% - var(--split-divider-size) / 2);
   --split-right-start: calc(var(--split-ratio, 0.5) * 100% + var(--split-divider-size) / 2);
+  /* Back/forward buttons (2 x 28px) sit before the tab groups, so the left group is that much narrower to keep the divider over the pane resizer. */
+  --history-nav-offset: 56px;
 }
 body:not(.desktop-window) .tab-workspace-main { container-type: inline-size; }
 body:not(.desktop-window) #tab-workspace.is-split .workspace-topnav {
@@ -214,11 +216,13 @@ body:not(.desktop-window) #tab-workspace.is-split .workspace-topnav {
 body:not(.desktop-window).sidebar-collapsed #tab-workspace.is-split .workspace-topnav {
   padding-right: 12px;
   gap: 8px;
+  --history-nav-offset: 64px;
 }
 @media (max-width: 1100px) {
   body:not(.desktop-window) #tab-workspace.is-split .workspace-topnav {
     padding-right: 12px;
     gap: 8px;
+    --history-nav-offset: 64px;
   }
 }
 
@@ -245,7 +249,7 @@ body:not(.desktop-window).sidebar-collapsed #tab-workspace.is-split .workspace-t
 }
 body:not(.desktop-window) #tab-workspace.is-split .workspace-tab-groups.is-split {
   grid-template-columns:
-    clamp(140px, calc(var(--split-ratio, 0.5) * 100cqi - var(--split-divider-size, 6px) / 2), calc(100% - var(--split-divider-size, 6px) - 140px))
+    clamp(140px, calc(var(--split-ratio, 0.5) * 100cqi - var(--split-divider-size, 6px) / 2 - var(--history-nav-offset, 0px)), calc(100% - var(--split-divider-size, 6px) - 140px))
     var(--split-divider-size, 6px)
     minmax(0, 1fr);
 }

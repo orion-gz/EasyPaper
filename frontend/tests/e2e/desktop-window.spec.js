@@ -93,7 +93,10 @@ for (const scale of [0.8, 1.25]) test(`macOS reserves native controls at UI scal
   expect(tabs.x).toBeGreaterThanOrEqual(87)
   await page.evaluate(() => { window.nativeWindowState.fullscreen = true; window.emitWindowResize() })
   await expect(page.locator('body')).toHaveClass(/desktop-fullscreen/)
-  expect((await page.locator('.workspace-tab-controls').boundingBox()).x).toBeLessThan(20)
+  // Back/forward buttons now sit at the left end of the top bar, so the tabs start right after them.
+  const historyNav = await page.locator('.workspace-history-nav').boundingBox()
+  expect(historyNav.x).toBeLessThan(20)
+  expect((await page.locator('.workspace-tab-controls').boundingBox()).x).toBeLessThan(historyNav.x + historyNav.width + 20)
 })
 
 test('browser retains its existing sidebar layout and has no window controls', async ({ page }) => {
