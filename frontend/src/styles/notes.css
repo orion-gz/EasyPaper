@@ -20,13 +20,15 @@
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
-  gap: 16px;
+  gap: 0;
 }
 
 /* ── 좌측: 논문 목록 ── */
 .notes-sidebar {
-  flex: 0 0 320px;
-  width: 320px;
+  flex: 0 0 var(--pane-width, 320px);
+  width: var(--pane-width, 320px);
+  min-width: 260px;
+  max-width: 60%;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -36,9 +38,13 @@
   overflow: hidden;
 }
 
+/* 제목 오른쪽에 정렬 드롭다운(.list-header-picker, components.css) */
 .notes-sidebar-header {
   flex-shrink: 0;
-  padding: 16px 16px 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 10px 0 16px;
 }
 .notes-sidebar-header h3 {
   margin: 0;
@@ -73,11 +79,6 @@
 .notes-search-input:focus { border-color: var(--control-accent); box-shadow: var(--field-focus-ring); }
 .notes-search-input::placeholder { color: var(--text-muted); }
 
-.notes-sort-box {
-  flex-shrink: 0;
-  position: relative;
-  margin: 0 14px 10px;
-}
 .notes-sort-select,
 .notes-annotation-sort-select {
   width: 100%;
@@ -99,9 +100,8 @@
 .notes-sort-select:focus,
 .notes-annotation-sort-select:focus { border-color: var(--control-accent); box-shadow: var(--field-focus-ring); }
 /* The app swaps native selects for .custom-select-picker at runtime; it draws its own chevron. */
-:is(.notes-sort-box, .notes-annotation-sort-box) .custom-select-picker { width: 100%; }
-:is(.notes-sort-box, .notes-annotation-sort-box):has(.custom-select-picker) > :is(.notes-sort-icon, .notes-annotation-sort-icon) { display: none; }
-.notes-sort-icon,
+.notes-annotation-sort-box .custom-select-picker { width: 100%; }
+.notes-annotation-sort-box:has(.custom-select-picker) > .notes-annotation-sort-icon { display: none; }
 .notes-annotation-sort-icon {
   position: absolute;
   top: 50%;
@@ -510,8 +510,9 @@
 .notes-detail-empty > svg { width: 24px; height: 24px; color: var(--text-muted); }
 
 @media (max-width: 900px) {
-  .notes-layout { flex-direction: column; }
-  .notes-sidebar { width: 100%; flex: 0 0 auto; max-height: 260px; }
+  .notes-layout { flex-direction: column; gap: 16px; }
+  .notes-layout > .pane-resizer { display: none; }
+  .notes-sidebar { width: 100%; min-width: 0; max-width: none; flex: 0 0 auto; max-height: 260px; }
 }
 
 /* ── 즐겨찾기 별 토글 ── */

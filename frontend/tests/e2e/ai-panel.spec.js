@@ -157,16 +157,6 @@ test('logging out closes the panel and forgets the account\'s conversation', asy
   await expect(page.locator('#ai-panel-messages')).not.toContainText('private question of user A')
 })
 
-test('page tabs show all conversations and the no-target hint', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await setupPanel(page, { conversations: [convA, convB] })
-  await page.locator('#ai-panel-toggle').click()
-  await expect(page.locator('#ai-panel .ai-panel-no-target')).toBeVisible()
-  await expect(page.locator('#ai-panel-list .ai-panel-list-row')).toHaveCount(2)
-  await page.locator('#ai-panel-list .ai-panel-list-row', { hasText: 'Question about B' }).locator('.ai-panel-list-open').click()
-  await expect(page.locator('.ai-panel-target')).toHaveText('Document B')
-})
-
 const sse = frames => frames.map(([name, payload]) => `event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`).join('')
 const answerFrames = (text, extra = []) => [
   ['context', { mode: 'viewer', page_num: 1 }],
@@ -180,6 +170,114 @@ async function ask(page, text) {
   await page.locator('#ai-panel-input').fill(text)
   await page.locator('#ai-panel-input').press('Enter')
 }
+
+async function mockPageStream(page, { answer = 'Page answer', extra = [] } = {}) {
+  const bodies = []
+  await page.route('**/api/chat/page/stream', route => {
+    const body = JSON.parse(route.request().postData())
+    bodies.push(body)
+    const question = body.messages[body.messages.length - 1].content
+    return route.fulfill({ contentType: 'text/event-stream', body: sse([
+      ['conversation', { id: 'page-1', kind: body.kind, target: body.mode, title: question }],
+      ...extra,
+      ['answer', { delta: answer }],
+      ['done', {}],
+    ]) })
+  })
+  return bodies
+}
+
+test('the dashboard is a page target and [+] starts a conversation there', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page, { conversations: [convA, convB] })
+  const bodies = await mockPageStream(page)
+  await page.evaluate(() => { location.hash = '#dashboard' })
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('.ai-panel-target')).toHaveText('연구 홈')
+  await expect(page.locator('#ai-panel-new')).toBeVisible()
+  await page.locator('#ai-panel-new').click()
+  await ask(page, '무엇을 이어 읽을까?')
+  await expect(assistant(page)).toHaveText(/Page answer/)
+  await expect(page.locator('.ai-panel-conv-title')).toHaveText('무엇을 이어 읽을까?')
+  expect(bodies[0]).toMatchObject({ kind: 'dashboard', mode: 'research', new_conversation: true })
+  await page.locator('#ai-panel-list-toggle').click()
+  await page.locator('[data-list-scope="all"]').click()
+  await page.locator('#ai-panel-list .ai-panel-list-row', { hasText: 'Question about B' }).locator('.ai-panel-list-open').click()
+  await expect(page.locator('.ai-panel-target')).toHaveText('Document B')
+})
+
+test('page answers: links open outside the app and local-only exclusions are announced', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  await mockPageStream(page, { answer: 'See [the paper](https://doi.org/10.1/x).', extra: [['excluded', { count: 2 }]] })
+  await page.route('https://doi.org/**', route => route.fulfill({ body: 'ok' }))
+  await page.evaluate(() => { location.hash = '#library' })
+  await page.locator('#ai-panel-toggle').click()
+  await ask(page, 'Which first?')
+  await expect(page.locator('#toast')).toContainText('로컬 전용 항목 2개')
+  const link = assistant(page).locator('a[href^="https://doi.org"]')
+  await expect(link).toBeVisible()
+  const url = page.url()
+  const popup = page.waitForEvent('popup')
+  await link.click()
+  expect((await popup).url()).toContain('doi.org')
+  expect(page.url()).toBe(url)
+})
+
+test('library selection goes out with a library question', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  const bodies = await mockPageStream(page)
+  await page.evaluate(() => { location.hash = '#library' })
+  await page.locator('.doc-card-check-btn[data-id="doc-A"]').click()
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('.ai-panel-scope')).toHaveText('선택한 1편')
+  await ask(page, 'Which first?')
+  await expect(assistant(page)).toHaveText(/Page answer/)
+  expect(bodies[0].selected_doc_ids).toEqual(['doc-A'])
+  expect(bodies[0].visible_doc_ids).toContain('doc-B')
+})
+
+test('library search narrows the on-screen scope chip', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  await page.route('**/api/library/search**', route => route.fulfill({ json: { documents: [docB] } }))
+  await page.evaluate(() => { location.hash = '#library' })
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('.ai-panel-scope')).toHaveText('화면의 2편')
+  await page.locator('#library-search-input').fill('Document B')
+  await expect(page.locator('.ai-panel-scope')).toHaveText('화면의 1편')
+})
+
+test('notes and history send their screen state', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  const bodies = await mockPageStream(page)
+  await page.evaluate(() => { location.hash = '#notes' })
+  await page.locator('#ai-panel-toggle').click()
+  await page.locator('.notes-paper-row[data-doc-id="doc-A"]').click()
+  await expect(page.locator('.ai-panel-scope')).toHaveText('선택한 1편')
+  await ask(page, 'What did I note?')
+  await expect(assistant(page)).toHaveText(/Page answer/)
+  expect(bodies[0]).toMatchObject({ kind: 'notes', selected_doc_ids: ['doc-A'] })
+  await page.evaluate(() => { location.hash = '#history' })
+  await page.locator('[data-period="7"]').click()
+  await expect(page.locator('.ai-panel-scope')).toHaveText('최근 7일')
+  await page.locator('#ai-panel-new').click()
+  await ask(page, 'What did I read?')
+  await expect.poll(() => bodies.length).toBe(2)
+  expect(bodies[1]).toMatchObject({ kind: 'history', period_days: 7 })
+})
+
+test('no target hides [+]', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  await page.route('**/api/whiteboards', route => route.fulfill({ json: { whiteboards: [] } }))
+  await page.evaluate(() => { location.hash = '#whiteboard' })
+  await page.locator('#ai-panel-toggle').click()
+  await expect(panel(page).locator('.ai-panel-no-target')).toBeVisible()
+  await expect(page.locator('#ai-panel-new')).toBeHidden()
+})
 
 test('first question creates a conversation, second reuses it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -400,8 +498,7 @@ test('composer tools belong to the shown kind', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await setupPanel(page)
   await page.locator('#ai-panel-toggle').click()
-  await expect(panel(page).locator('.ai-panel-no-target')).toBeVisible()
-  await expect(panel(page).locator('.chat-input-footer #ai-panel-provider')).toHaveCount(0)
+  await expect(panel(page).locator('.chat-input-footer #ai-panel-provider')).toHaveCount(1)
   await openDoc(page, 'doc-A')
   await expect(panel(page).locator('.chat-input-footer #ai-panel-provider')).toHaveCount(1)
 })

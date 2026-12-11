@@ -31,8 +31,9 @@ const readWidth = () => {
 /**
  * `inline`: mount the panel inside that element, always shown, with no topbar button,
  * shortcut, resizer or global handle (the AI Chats page).
+ * `headerMenu(button, conversationId)`: a kebab after [+] for the shown conversation.
  */
-export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = async () => true, inline = null }) {
+export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = async () => true, inline = null, headerMenu = null, openExternal = url => window.open(url, '_blank', 'noopener') }) {
   const state = createPanelState({ storage: (() => { try { return localStorage } catch { return null } })() })
   const adapterFor = target => (target ? adapters[target.kind] : null)
   let focusedKey = null
@@ -63,6 +64,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         <span class="ai-panel-conv-title"></span>
       </div>
       <button type="button" id="${idp}-new" class="ai-panel-icon-btn">${icon('plus', 16)}</button>
+      <button type="button" id="${idp}-menu" class="ai-panel-icon-btn" aria-haspopup="menu" aria-expanded="false" hidden>${icon('moreVertical', 16)}</button>
       <button type="button" id="${idp}-close" class="ai-panel-icon-btn">${icon('x', 16)}</button>
     </header>
     <div id="${idp}-list" class="ai-panel-list" hidden>
@@ -94,6 +96,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     root.hidden = false
     root.querySelector('.ai-panel-resizer').remove()
     root.querySelector(`#${idp}-close`).remove()
+    // The page lists conversations, so its header leads with the conversation's name over the paper's.
+    root.querySelector('.ai-panel-heading').append(root.querySelector('.ai-panel-target'))
     inline.append(root)
   } else document.body.append(root)
   const $ = selector => root.querySelector(selector)
@@ -110,6 +114,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   const kindLabel = kind => ({
     graph: t('chat:panel.targets.graph'), whiteboard: t('chat:panel.targets.whiteboard'),
     compare: t('chat:panel.targets.compare'), paper2code: t('chat:panel.targets.paper2code'),
+    library: t('chat:panel.targets.library'), dashboard: t('chat:panel.targets.dashboard'),
+    history: t('chat:panel.targets.history'), notes: t('chat:panel.targets.notes'),
   })[kind] || ''
   // Each kind brings its own composer tools (the document kind: the provider picker).
   function placeTools() {
@@ -128,6 +134,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     root.setAttribute('aria-label', t('chat:panel.title'))
     listToggle.setAttribute('aria-label', t('chat:panel.list'))
     $(`#${idp}-new`).setAttribute('aria-label', t('chat:panel.new'))
+    $(`#${idp}-menu`).setAttribute('aria-label', t('chat:chats.menu.label'))
     $('.ai-panel-resizer')?.setAttribute('aria-label', t('chat:panel.resize'))
     $('.ai-panel-readonly').textContent = t('chat:panel.readonly')
     $('[data-list-scope="target"]').textContent = t('chat:panel.listThis')
@@ -181,9 +188,11 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const { target, conversationId } = state.get()
     $('.ai-panel-target').textContent = target?.label || kindLabel(target?.kind) || t('chat:panel.allConversations')
     $('.ai-panel-conv-title').textContent = conversationId
-      ? (currentRow()?.title || records.get(conversationId)?.title || '')
+      ? (records.get(conversationId)?.title || currentRow()?.title || '')
       : t('chat:panel.newConversation')
     $('.ai-panel-no-target').hidden = Boolean(target)
+    $(`#${idp}-new`).hidden = !target
+    $(`#${idp}-menu`).hidden = !headerMenu || !conversationId
     root.classList.toggle('has-target', Boolean(target))
     placeTools()
   }
@@ -229,6 +238,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       remove.setAttribute('aria-label', t('chat:panel.delete'))
       remove.innerHTML = icon('x', 14)
       remove.addEventListener('click', () => removeConversation(row))
+      remove.hidden = Boolean(row.locked)
       item.append(open, remove)
       return item
     }))
@@ -609,6 +619,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
           record.title = payload.title || ''
           if (isShown(record)) renderHeader()
           if (!listEl.hidden) void refreshList()
+        } else if (name === 'excluded' && payload?.count) {
+          toast(t('chat:page.excluded', { count: payload.count }), 'info')
         } else if (name === 'queued') {
           pending.queued = true
           updatePending(record)
@@ -724,6 +736,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
 
   // Citations open the passage in the target's own tab.
   messagesEl.addEventListener('click', event => {
+    const link = event.target.closest('a[href^="http"]')
+    if (link) { event.preventDefault(); openExternal(link.href); return }  // never navigate the app away
     const citation = event.target.closest('[data-page-citation]')
     const { target } = state.get()
     if (citation && target) adapterFor(target).onCitation?.(target, citation)
@@ -889,6 +903,10 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     void showCurrent()
     input.focus({ preventScroll: true })
   })
+  $(`#${idp}-menu`).addEventListener('click', event => {
+    const { conversationId } = state.get()
+    if (conversationId) headerMenu?.(event.currentTarget, conversationId)
+  })
   listToggle.addEventListener('click', () => setListOpen(listEl.hidden))
   listEl.querySelectorAll('[data-list-scope]').forEach(button => button.addEventListener('click', () => {
     listScope = button.dataset.listScope
@@ -898,6 +916,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     if (event.key === 'Escape' && !listEl.hidden && state.get().target) { event.stopPropagation(); setListOpen(false) }
   })
   document.addEventListener('easypaper:locale-changed', applyLabels)
+  document.addEventListener('easypaper:ai-context-changed', () => api.contextChanged())
   document.addEventListener('easypaper:conversation-deleted', ({ detail }) => forgetConversation(detail.id))
   document.addEventListener('easypaper:conversation-updated', ({ detail }) => {
     const record = detail.from !== api && records.get(detail.id)

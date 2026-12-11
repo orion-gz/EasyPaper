@@ -15,11 +15,13 @@ from fastapi import HTTPException
 
 from services import library
 from services.db import db_get_chat_history, db_list_paper2code_chats, get_db
+from services.whiteboards import board_doc_ids
 
 GRAPH_TARGET = "graph"
 _DOCUMENT_KINDS = ("document", "paper2code")
 _QUESTION_MARKER = re.compile(r"\[질문\]:|\n질문:")
-_COLUMNS = "cv.id, cv.username, cv.kind, cv.target, cv.title, cv.session_key, cv.legacy, cv.created_at"
+_COLUMNS = ("cv.id, cv.username, cv.kind, cv.target, cv.title, cv.session_key, cv.legacy, cv.created_at, "
+            "cv.pin_order, cv.locked")
 _DOC_TITLE = "COALESCE(NULLIF(json_extract(d.metadata, '$.title'), ''), d.filename)"
 # 문서 대상이면 살아 있는 본인 문서, 화이트보드면 본인 보드일 때만 보인다.
 _VISIBLE = f"""cv.username = ? AND (
@@ -152,8 +154,47 @@ def require_conversation(conversation_id: Optional[str], username: str, kind: st
 PAGE_KINDS = ("library", "dashboard", "history", "notes")
 
 
+def _marks(values) -> str:
+    return ",".join("?" for _ in values)
+
+
+def _paper_ids(conn, username: str, rows: List[Dict[str, Any]]) -> Dict[str, str]:
+    """Each row's `paper_ids`: the papers it is about, for the AI Chats page's by-paper view.
+    A document or Paper2Code chat is about its paper, a whiteboard chat about the papers on its
+    board, a graph chat about the papers its questions used. Returns the board titles."""
+    board_ids = {row["target"] for row in rows if row["kind"] == "whiteboard"}
+    boards = {}
+    if board_ids:
+        for r in conn.execute(
+            f"SELECT id, title, state_json FROM research_whiteboards WHERE username = ? AND id IN ({_marks(board_ids)})",
+            [username, *board_ids],
+        ):
+            try:
+                state = json.loads(r["state_json"] or "{}")
+            except json.JSONDecodeError:
+                state = {}
+            boards[r["id"]] = (r["title"], board_doc_ids(state) if isinstance(state, dict) else [])
+    graph_ids = [row["id"] for row in rows if row["kind"] == "graph"]
+    graph_docs: Dict[str, List[str]] = {}
+    if graph_ids:
+        for r in conn.execute(
+            f"SELECT conversation_id, doc_id FROM conversation_docs WHERE conversation_id IN ({_marks(graph_ids)})",
+            graph_ids,
+        ):
+            graph_docs.setdefault(r["conversation_id"], []).append(r["doc_id"])
+    for row in rows:
+        kind = row["kind"]
+        row["paper_ids"] = ([row["target"]] if kind in _DOCUMENT_KINDS
+                            else graph_docs.get(row["id"], []) if kind == "graph"
+                            else boards.get(row["target"], ("", []))[1] if kind == "whiteboard"
+                            else [])
+    return {board_id: title for board_id, (title, _) in boards.items()}
+
+
 def _target_labels(conn, username: str, rows: List[Dict[str, Any]]) -> None:
-    doc_ids = {doc for row in rows if row["kind"] in (*_DOCUMENT_KINDS, "compare") for doc in row["target"].split(",")}
+    boards = _paper_ids(conn, username, rows)
+    doc_ids = {doc for row in rows if row["kind"] == "compare" for doc in row["target"].split(",")}
+    doc_ids |= {doc for row in rows for doc in row["paper_ids"]}
     titles, modes = {}, {}
     if doc_ids:
         marks = ",".join("?" for _ in doc_ids)
@@ -163,9 +204,8 @@ def _target_labels(conn, username: str, rows: List[Dict[str, Any]]) -> None:
             [*doc_ids, username],
         ):
             titles[r["id"]], modes[r["id"]] = r["title"], r["document_mode"]
-    boards = {r["id"]: r["title"] for r in conn.execute(
-        "SELECT id, title FROM research_whiteboards WHERE username = ?", (username,))}
     for row in rows:
+        row["paper_ids"] = [doc for doc in row["paper_ids"] if doc in titles]
         if row["kind"] == "whiteboard":
             row["target_label"] = boards.get(row["target"], "")
         elif row["kind"] in (*_DOCUMENT_KINDS, "compare"):
@@ -263,17 +303,137 @@ def _delete(conversation: Dict[str, Any]) -> None:
                 for table, column in (("chat_evidence", "answer_message_id"), ("question_concepts", "chat_id"),
                                       ("question_papers", "chat_id"), ("chats", "id")):
                     conn.execute(f"DELETE FROM {table} WHERE {column} IN ({marks})", chat_ids)
+        conn.execute("DELETE FROM conversation_docs WHERE conversation_id = ?", (conversation["id"],))
         conn.execute("DELETE FROM conversations WHERE id = ?", (conversation["id"],))
         conn.commit()
     library.reset_cli_session(conversation["session_key"])
+
+
+def _locked() -> HTTPException:
+    return HTTPException(status_code=409, detail={"code": "conversation_locked", "fallback": "Unlock it to delete it."})
 
 
 def delete_conversation(conversation_id: str, username: str) -> bool:
     conversation = get_conversation(conversation_id, username)
     if not conversation:
         return False
+    if conversation["locked"]:
+        raise _locked()
     _delete(conversation)
     return True
+
+
+def add_conversation_docs(conversation_id: str, doc_ids: Iterable[str]) -> None:
+    with get_db() as conn:
+        conn.executemany("INSERT OR IGNORE INTO conversation_docs (conversation_id, doc_id) VALUES (?, ?)",
+                         [(conversation_id, doc_id) for doc_id in doc_ids])
+        conn.commit()
+
+
+def _pin_value(conn, table: str, username: str, pinned: bool) -> Optional[int]:
+    """A newly pinned item goes above the ones already pinned."""
+    if not pinned:
+        return None
+    return conn.execute(f"SELECT COALESCE(MIN(pin_order), 0) - 1 FROM {table} WHERE username = ? AND pin_order IS NOT NULL",
+                        (username,)).fetchone()[0]
+
+
+def clean_title(title: str) -> str:
+    return " ".join((title or "").split())[:120]
+
+
+def update_conversation(conversation_id: str, username: str, title: Optional[str] = None,
+                        pinned: Optional[bool] = None, locked: Optional[bool] = None) -> Optional[Dict[str, Any]]:
+    conversation = get_conversation(conversation_id, username)
+    if not conversation:
+        return None
+    changes: Dict[str, Any] = {}
+    if title is not None:
+        changes["title"] = clean_title(title)
+        if not changes["title"]:
+            raise HTTPException(status_code=400, detail={"code": "conversation_title_required", "fallback": "Enter a name."})
+    if locked is not None:
+        changes["locked"] = int(locked)
+    with get_db() as conn:
+        if pinned is not None:
+            changes["pin_order"] = _pin_value(conn, "conversations", username, pinned)
+        if changes:
+            conn.execute(f"UPDATE conversations SET {', '.join(f'{key} = ?' for key in changes)} WHERE id = ?",
+                         [*changes.values(), conversation_id])
+            conn.commit()
+    return {**conversation, **changes}
+
+
+def update_paper_group(username: str, doc_id: str, title: Optional[str] = None,
+                       pinned: Optional[bool] = None, locked: Optional[bool] = None) -> bool:
+    """Name (empty: the paper's own title), pin or lock a paper's group on the AI Chats page."""
+    with get_db() as conn:
+        if not conn.execute("SELECT 1 FROM documents WHERE id = ? AND username = ? AND COALESCE(is_deleted, 0) = 0",
+                            (doc_id, username)).fetchone():
+            return False
+        conn.execute("INSERT OR IGNORE INTO chat_paper_groups (username, doc_id) VALUES (?, ?)", (username, doc_id))
+        changes: Dict[str, Any] = {}
+        if title is not None:
+            changes["title"] = clean_title(title)
+        if locked is not None:
+            changes["locked"] = int(locked)
+        if pinned is not None:
+            changes["pin_order"] = _pin_value(conn, "chat_paper_groups", username, pinned)
+        if changes:
+            conn.execute(f"UPDATE chat_paper_groups SET {', '.join(f'{key} = ?' for key in changes)} "
+                         "WHERE username = ? AND doc_id = ?", [*changes.values(), username, doc_id])
+        conn.commit()
+    return True
+
+
+def set_pin_order(username: str, conversation_ids: List[str], doc_ids: List[str]) -> None:
+    """Order the pinned items as listed; unpinned ones stay unpinned."""
+    with get_db() as conn:
+        conn.executemany("UPDATE conversations SET pin_order = ? WHERE id = ? AND username = ? AND pin_order IS NOT NULL",
+                         [(index, item, username) for index, item in enumerate(conversation_ids)])
+        conn.executemany("UPDATE chat_paper_groups SET pin_order = ? WHERE doc_id = ? AND username = ? "
+                         "AND pin_order IS NOT NULL",
+                         [(index, item, username) for index, item in enumerate(doc_ids)])
+        conn.commit()
+
+
+def paper_groups(username: str, rows: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """The papers the listed conversations are about, with each group's name, pin and lock."""
+    doc_ids = sorted({doc for row in rows for doc in row.get("paper_ids", [])})
+    if not doc_ids:
+        return {}
+    with get_db() as conn:
+        prefs = {r["doc_id"]: r for r in conn.execute(
+            f"SELECT doc_id, title, pin_order, locked FROM chat_paper_groups WHERE username = ? AND doc_id IN ({_marks(doc_ids)})",
+            [username, *doc_ids])}
+        docs = conn.execute(
+            f"""SELECT d.id, {_DOC_TITLE} AS title, d.document_mode FROM documents d WHERE d.id IN ({_marks(doc_ids)})
+                AND d.username = ? AND COALESCE(d.is_deleted, 0) = 0""",
+            [*doc_ids, username]).fetchall()
+    return {d["id"]: {"title": d["title"], "document_mode": d["document_mode"],
+                      "name": prefs[d["id"]]["title"] if d["id"] in prefs else "",
+                      "pin_order": prefs[d["id"]]["pin_order"] if d["id"] in prefs else None,
+                      "locked": bool(prefs[d["id"]]["locked"]) if d["id"] in prefs else False}
+            for d in docs}
+
+
+def delete_paper_conversations(username: str, doc_id: str) -> Optional[Dict[str, int]]:
+    """Delete a paper group's conversations, except locked ones. None: no such group."""
+    rows = [row for row in list_conversations(username) if doc_id in row["paper_ids"]]
+    group = paper_groups(username, rows).get(doc_id)
+    if not group:
+        return None
+    if group["locked"]:
+        raise _locked()
+    kept = [row for row in rows if row["locked"]]
+    for row in rows:
+        if not row["locked"]:
+            _delete(row)
+    if not kept:
+        with get_db() as conn:
+            conn.execute("DELETE FROM chat_paper_groups WHERE username = ? AND doc_id = ?", (username, doc_id))
+            conn.commit()
+    return {"deleted": len(rows) - len(kept), "kept": len(kept)}
 
 
 def delete_conversations_for(username: str, kind: str, target: str) -> int:

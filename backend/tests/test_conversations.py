@@ -417,3 +417,59 @@ def test_page_conversations_are_keyed_by_conversation_and_carry_their_mode(isola
     assert rows["library"]["document_mode"] == "research" and rows["library"]["target_label"] == ""
     assert rows["notes"]["document_mode"] == "general"
     assert [r["id"] for r in list_conversations("testuser", kind="library", target="research")] == [lib["id"]]
+
+
+def test_rename_pin_and_lock_a_conversation(test_client, isolated_dirs, monkeypatch):
+    monkeypatch.setattr("services.library.reset_cli_session", lambda key: None)
+    _doc(isolated_dirs)
+    from services.conversations import create_conversation
+    first = create_conversation("testuser", "document", "d1", "first")["id"]
+    second = create_conversation("testuser", "document", "d1", "second")["id"]
+    renamed = test_client.patch(f"/api/conversations/{first}", json={"title": "  My   name "}).json()["conversation"]
+    assert renamed["title"] == "My name" and renamed["target"] == "d1"
+    assert test_client.patch(f"/api/conversations/{first}", json={"title": " "}).status_code == 400
+    test_client.patch(f"/api/conversations/{first}", json={"pinned": True})
+    test_client.patch(f"/api/conversations/{second}", json={"pinned": True})
+    pins = lambda: {c["id"]: c["pin_order"] for c in test_client.get("/api/conversations").json()["conversations"]}
+    assert pins()[second] < pins()[first]  # newly pinned goes on top
+    test_client.put("/api/conversations/pin-order", json={"conversations": [first, second]})
+    assert pins() == {first: 0, second: 1}
+    test_client.patch(f"/api/conversations/{second}", json={"pinned": False})
+    assert pins()[second] is None
+    test_client.patch(f"/api/conversations/{first}", json={"locked": True})
+    blocked = test_client.delete(f"/api/conversations/{first}")
+    assert blocked.status_code == 409 and blocked.json()["detail"]["code"] == "conversation_locked"
+    test_client.patch(f"/api/conversations/{first}", json={"locked": False})
+    assert test_client.delete(f"/api/conversations/{first}").status_code == 200
+    assert test_client.patch("/api/conversations/missing", json={"pinned": True}).status_code == 404
+
+
+def test_paper_groups_gather_document_code_board_and_graph_chats(test_client, isolated_dirs, monkeypatch):
+    monkeypatch.setattr("services.library.reset_cli_session", lambda key: None)
+    from services import whiteboards
+    from services.conversations import GRAPH_TARGET, add_conversation_docs, create_conversation
+    _titled_doc(isolated_dirs, "d1", "Doc 1")
+    _titled_doc(isolated_dirs, "d2", "Doc 2")
+    board = whiteboards.create_whiteboard("testuser", "Board", state={"items": {"i1": {"docId": "d1"}}})
+    doc = create_conversation("testuser", "document", "d1", "doc")["id"]
+    code = create_conversation("testuser", "paper2code", "d1", "code")["id"]
+    wb = create_conversation("testuser", "whiteboard", board["id"], "wb")["id"]
+    graph = create_conversation("testuser", "graph", GRAPH_TARGET, "graph")["id"]
+    add_conversation_docs(graph, ["d1", "d2", "gone"])
+    compare = create_conversation("testuser", "compare", "d1,d2", "cmp")["id"]
+    body = test_client.get("/api/conversations").json()
+    ids = {c["id"]: c["paper_ids"] for c in body["conversations"]}
+    assert ids == {doc: ["d1"], code: ["d1"], wb: ["d1"], graph: ["d1", "d2"], compare: []}
+    assert body["papers"]["d1"] == {"title": "Doc 1", "document_mode": "research", "name": "", "pin_order": None, "locked": False}
+    test_client.patch("/api/conversations/papers/d1", json={"title": "Mine", "pinned": True, "locked": True})
+    assert test_client.patch("/api/conversations/papers/nope", json={"pinned": True}).status_code == 404
+    group = test_client.get("/api/conversations").json()["papers"]["d1"]
+    assert group["name"] == "Mine" and group["locked"] is True and group["pin_order"] is not None
+    assert test_client.delete("/api/conversations/papers/d1").status_code == 409
+    test_client.patch("/api/conversations/papers/d1", json={"locked": False})
+    test_client.patch(f"/api/conversations/{code}", json={"locked": True})
+    assert test_client.delete("/api/conversations/papers/d1").json() == {"deleted": 3, "kept": 1}
+    left = test_client.get("/api/conversations").json()
+    assert sorted(c["id"] for c in left["conversations"]) == sorted([code, compare])
+    assert left["papers"]["d1"]["name"] == "Mine"  # the kept chat keeps its group
+    assert test_client.delete("/api/conversations/papers/d2").status_code == 404

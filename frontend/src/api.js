@@ -833,6 +833,29 @@ export async function deleteConversationAPI(id) {
   if (!res.ok) throw await apiError(res)
 }
 
+/** The AI Chats page list: { conversations, papers } where papers maps a doc id to its group. */
+export async function listChatsAPI() {
+  const res = await fetch(`${API_BASE}/conversations`, { cache: 'no-store' })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
+}
+
+async function sendChatList(path, method, body) {
+  const res = await fetch(`${API_BASE}/conversations${path}`, {
+    method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+  })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
+}
+
+/** changes: { title?, pinned?, locked? } */
+export const updateConversationAPI = (id, changes) => sendChatList(`/${encodeURIComponent(id)}`, 'PATCH', changes)
+/** A paper's group on the AI Chats page; an empty title goes back to the paper's own. */
+export const updatePaperChatsAPI = (docId, changes) => sendChatList(`/papers/${encodeURIComponent(docId)}`, 'PATCH', changes)
+/** Deletes the group's conversations except locked ones: { deleted, kept }. */
+export const deletePaperChatsAPI = docId => sendChatList(`/papers/${encodeURIComponent(docId)}`, 'DELETE')
+export const setChatPinOrderAPI = ({ conversations = [], papers = [] }) => sendChatList('/pin-order', 'PUT', { conversations, papers })
+
 /** 여러 논문 비교 대화 스트림. body: {doc_ids, messages, conversation_id?, new_conversation?} */
 export function streamCompareChatAPI(body, handlers) {
   return streamEvents('/chat/compare/stream', body, handlers)
@@ -841,6 +864,10 @@ export function streamCompareChatAPI(body, handlers) {
 /** Research Graph·화이트보드 대화 스트림. body: {kind, board_id?, node_*, related_doc_ids, graph_context, messages, ...} */
 export function streamGraphChatAPI(body, handlers) {
   return streamEvents('/chat/graph/stream', body, handlers)
+}
+
+export function streamPageChatAPI(body, handlers) {
+  return streamEvents('/chat/page/stream', body, handlers)
 }
 
 /**

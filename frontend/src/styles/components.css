@@ -150,3 +150,44 @@ body.light-theme {
 }
 .ai-action-btn.is-block { width: 100%; }
 .ai-action-btn svg { flex-shrink: 0; }
+
+/* 목록 pane과 오른쪽 pane 사이의 너비 조절 핸들(논문 노트, 논문 AI) — 두 pane 사이 16px 간격 자리를 쓴다. */
+.pane-resizer {
+  flex: 0 0 16px;
+  width: 16px;
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+.pane-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 7px;
+  width: 2px;
+  border-radius: 1px;
+  transition: background-color 0.15s ease;
+}
+.pane-resizer:hover::after,
+.pane-resizer:focus-visible::after,
+.pane-resizing .pane-resizer::after { background: var(--control-accent); }
+.pane-resizer:focus-visible { outline: none; }
+body.pane-resizing { cursor: col-resize; user-select: none; }
+
+/* 목록 카드 제목 오른쪽의 테두리 없는 분류 드롭다운(논문 노트, 논문 AI). 앱이 select를 .custom-select-picker로 바꾼다. */
+.list-header-picker { position: relative; margin-left: auto; min-width: 0; }
+.list-header-picker .provider-picker-btn {
+  min-width: 0;
+  height: 28px;
+  gap: 4px;
+  padding: 0 6px 0 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.list-header-picker .provider-picker-btn:hover,
+.list-header-picker .custom-select-picker.open .provider-picker-btn { border-color: transparent; background: var(--bg-hover); color: var(--text-primary); }
+.list-header-picker .provider-picker-btn:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 1px; }

@@ -48,12 +48,16 @@ body.ai-panel-resizing iframe { pointer-events: none; }
 .ai-panel-heading { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
 .ai-panel-target { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-panel-conv-title { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* AI Chats 페이지: 대화 이름이 제목, 논문(대상)이 부제목 */
+.ai-panel--inline .ai-panel-conv-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.ai-panel--inline .ai-panel-target { font-size: 12px; font-weight: 400; color: var(--text-muted); }
 .ai-panel-icon-btn {
   flex-shrink: 0; width: 30px; height: 30px; display: grid; place-items: center;
   border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); cursor: pointer;
 }
 .ai-panel-icon-btn:hover, .ai-panel-icon-btn[aria-expanded="true"] { background: var(--bg-hover); color: var(--text-primary); }
 .ai-panel-icon-btn:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 1px; }
+.ai-panel-icon-btn[hidden] { display: none; }
 
 .ai-panel-list {
   flex: 0 1 45%; min-height: 120px; overflow-y: auto;

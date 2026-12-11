@@ -3,6 +3,7 @@
   "login.username": "아이디",
   "login.password": "비밀번호",
   "login.submit": "로그인",
+  "ui.resizePanes": "목록 너비 조절",
   "ui.language": "화면 언어",
   "language.auto": "자동 감지",
   "language.mul": "여러 언어",

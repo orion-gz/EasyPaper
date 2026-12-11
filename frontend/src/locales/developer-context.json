@@ -4523,6 +4523,9 @@
   "common:status.upload": {
     "description": "Accessible status.upload label in the status-ui UI."
   },
+  "common:ui.resizePanes": {
+    "description": "Accessible label of the drag handle between a list and the pane beside it (Paper notes, AI Chats); arrow keys resize, double-click resets."
+  },
   "common:ui.language": {
     "description": "Interface language"
   },
@@ -10235,5 +10238,161 @@
   },
   "chat:chats.listTitle": {
     "description": "Heading of the conversation list card on the AI Chats page."
+  },
+  "navigation:history.back": {
+    "description": "Tooltip and accessible label for the top bar button that goes back to the previous workspace view."
+  },
+  "navigation:history.forward": {
+    "description": "Tooltip and accessible label for the top bar button that goes forward to the next workspace view."
+  },
+  "whiteboard:home.title": {
+    "description": "Heading of the whiteboard home, which lists every whiteboard as a card."
+  },
+  "whiteboard:home.counts": {
+    "description": "Whiteboard home card line with the number of papers and canvas items on the board."
+  },
+  "whiteboard:home.edited": {
+    "description": "Whiteboard home card line with when the board was last saved; time is a relative time such as '3 days ago'."
+  },
+  "paper2code:home.analyses": {
+    "description": "Paper2Code home section label above the cards of papers that already have generated code; total is how many."
+  },
+  "paper2code:home.concepts_one": {
+    "description": "Badge on a Paper2Code home card with the number of generated concept code blocks."
+  },
+  "paper2code:home.concepts_other": {
+    "description": "Badge on a Paper2Code home card with the number of generated concept code blocks."
+  },
+  "chat:panel.targets.library": {
+    "description": "AI panel header label for a conversation about the paper library page."
+  },
+  "chat:panel.targets.dashboard": {
+    "description": "AI panel header label for a conversation about the home (dashboard) page."
+  },
+  "chat:panel.targets.history": {
+    "description": "AI panel header label for a conversation about the reading history page."
+  },
+  "chat:panel.targets.notes": {
+    "description": "AI panel header label for a conversation about the notes page."
+  },
+  "chat:page.scopeSelected": {
+    "description": "AI panel context chip on the library page: number of selected documents the question is about. {{count}} is the number."
+  },
+  "chat:page.scopeVisible": {
+    "description": "AI panel context chip on the library page: number of documents currently listed on screen. {{count}} is the number."
+  },
+  "chat:page.scopeDays": {
+    "description": "AI panel context chip on the reading history page: the period in days. {{count}} is the number of days."
+  },
+  "chat:page.scopeAllTime": {
+    "description": "AI panel context chip on the reading history page when no period limit is set."
+  },
+  "chat:page.starter.library": {
+    "description": "Starter question in an empty AI panel conversation on the research library page."
+  },
+  "chat:page.starter.libraryGeneral": {
+    "description": "Starter question in an empty AI panel conversation on the general-mode library page."
+  },
+  "chat:page.starter.dashboard": {
+    "description": "Starter question in an empty AI panel conversation on the research home page."
+  },
+  "chat:page.starter.dashboardGeneral": {
+    "description": "Starter question in an empty AI panel conversation on the general-mode home page."
+  },
+  "chat:page.starter.history": {
+    "description": "Starter question in an empty AI panel conversation on the reading history page."
+  },
+  "chat:page.starter.notes": {
+    "description": "Starter question in an empty AI panel conversation on the notes page."
+  },
+  "chat:page.excluded_one": {
+    "description": "Toast shown when local-only documents were left out of a page conversation sent to an external AI. {{count}} is the number left out."
+  },
+  "chat:page.excluded_other": {
+    "description": "Toast shown when local-only documents were left out of a page conversation sent to an external AI. {{count}} is the number left out."
+  },
+  "chat:chats.filter.paper": {
+    "description": "AI Chats list view option that groups AI chats, Research Graph, whiteboard and Paper2Code conversations under each paper (\"논문\" becomes \"문서\" in general mode)."
+  },
+  "chat:chats.viewLabel": {
+    "description": "Accessible label of the borderless dropdown next to the AI Chats list title that picks all, one kind, or by-paper grouping."
+  },
+  "chat:chats.backToPapers": {
+    "description": "Accessible label of the back button above a paper's conversations in the AI Chats by-paper view; slides back to the paper list."
+  },
+  "chat:chats.open.document": {
+    "description": "AI Chats item menu entry that opens the conversation's paper (or a paper group's paper) in the viewer."
+  },
+  "chat:chats.open.graph": {
+    "description": "AI Chats item menu entry that opens the Research Graph page for a graph conversation."
+  },
+  "chat:chats.open.whiteboard": {
+    "description": "AI Chats item menu entry that opens the conversation's whiteboard."
+  },
+  "chat:chats.open.paper2code": {
+    "description": "AI Chats item menu entry that opens the paper's Paper2Code page."
+  },
+  "chat:chats.menu.label": {
+    "description": "Accessible label of the kebab button on AI Chats list items and in the inline AI panel header."
+  },
+  "chat:chats.menu.pin": {
+    "description": "AI Chats action that keeps a conversation or paper group at the top of the list; also the hover pin button label."
+  },
+  "chat:chats.menu.unpin": {
+    "description": "AI Chats action that removes a conversation or paper group from the pinned top of the list."
+  },
+  "chat:chats.menu.rename": {
+    "description": "AI Chats menu entry that renames a conversation or a paper group; the paper title stays as the subtitle."
+  },
+  "chat:chats.menu.lock": {
+    "description": "AI Chats menu entry that protects a conversation or paper group from deletion."
+  },
+  "chat:chats.menu.unlock": {
+    "description": "AI Chats menu entry that lets a locked conversation or paper group be deleted again."
+  },
+  "chat:chats.menu.moveToProject": {
+    "description": "Disabled AI Chats menu entry reserved for moving a conversation into a project once projects exist."
+  },
+  "chat:chats.menu.projectSoon": {
+    "description": "Tooltip of the disabled \"Move to project\" AI Chats menu entry."
+  },
+  "chat:chats.menu.delete": {
+    "description": "Red AI Chats menu entry that deletes a conversation, or a paper group's unlocked conversations."
+  },
+  "chat:chats.menu.lockedHint": {
+    "description": "Tooltip of the disabled delete entry on a locked AI Chats item."
+  },
+  "chat:chats.locked": {
+    "description": "Screen-reader text after the lock icon on a locked AI Chats list item."
+  },
+  "chat:chats.reorderHint": {
+    "description": "Tooltip on pinned AI Chats items, which can be reordered by dragging or with Alt+arrow keys."
+  },
+  "chat:chats.paperChats_one": {
+    "description": "Meta line of a paper group in the AI Chats by-paper view: how many conversations it holds."
+  },
+  "chat:chats.paperChats_other": {
+    "description": "Meta line of a paper group in the AI Chats by-paper view: how many conversations it holds."
+  },
+  "chat:chats.renameTitle": {
+    "description": "Title of the dialog that renames an AI Chats conversation or paper group."
+  },
+  "chat:chats.renameLabel": {
+    "description": "Field label in the AI Chats rename dialog."
+  },
+  "chat:chats.renameSave": {
+    "description": "Confirm button of the AI Chats rename dialog."
+  },
+  "chat:chats.deletePaperConfirm": {
+    "description": "Confirmation before deleting a paper group's unlocked conversations on the AI Chats page."
+  },
+  "chat:chats.keptLocked": {
+    "description": "Toast after deleting a paper group whose locked conversations were kept."
+  },
+  "errors:conversation_locked": {
+    "description": "Deleting a locked AI conversation or paper group was refused."
+  },
+  "errors:conversation_title_required": {
+    "description": "Renaming an AI conversation to an empty name was refused."
   }
 }

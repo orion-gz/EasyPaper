@@ -31,6 +31,7 @@ import { createWorkspaceTabs } from './workspaceTabs.js'
 import { installAiPanel } from './aiPanel/aiPanel.js'
 import { createDocumentAdapter } from './aiPanel/documentAdapter.js'
 import { createGraphAdapter } from './aiPanel/graphAdapter.js'
+import { PAGE_KINDS, createPageAdapter } from './aiPanel/pageAdapter.js'
 import { createWhiteboardAdapter } from './aiPanel/whiteboardAdapter.js'
 import { compareTarget, createCompareAdapter } from './aiPanel/compareAdapter.js'
 import { createPaper2CodeAdapter } from './aiPanel/paper2codeAdapter.js'
@@ -98,6 +99,8 @@ let tabWorkspace = null
 let aiPanel = null
 let researchGraphController = null
 let whiteboardPageModule = null
+let notesPageModule = null
+let readingHistoryPageModule = null
 let paper2codePageModule = null
 let aiChatsPageModule = null
 let aiPanelAdapters = null
@@ -3625,8 +3628,8 @@ async function checkAuthentication() {
         document.querySelector('.workspace-topnav-actions').append(actions)
       }
       const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, composerTools: aiPanelProvider, loadDocument: fetchLibraryDoc, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
-      aiPanelAdapters ||= { document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: whiteboardAiProvider }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: paper2codeAiProvider, modelSelection: () => paper2codeChatPicker.getValue(), navigate: hash => { location.hash = hash } }) }
-      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete })
+      aiPanelAdapters ||= { ...Object.fromEntries(PAGE_KINDS.map(kind => [kind, createPageAdapter({ kind, mode: () => workspaceModeController.getMode(), label: k => workspaceModeController.getPageLabel(k), context: () => pageAiContext(kind), composerTools: aiPanelProvider })])), document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: whiteboardAiProvider }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: paper2codeAiProvider, modelSelection: () => paper2codeChatPicker.getValue(), navigate: hash => { location.hash = hash } }) }
+      aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete, openExternal: openExternalUrl })
       // Back/forward sit right of the AI panel button.
       if (!$('workspace-history-nav')) mountHistoryNav(document.querySelector('.workspace-topnav-actions'))
       await tabWorkspace.start(state.username, workspaceModeController.getMode())
@@ -7062,11 +7065,11 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     if (!isCurrent()) return
     const preselectDoc = pendingChatDoc
     pendingChatDoc = null
-    await aiChatsPageModule.renderAiChatsPage(workspaceModeController.getMode(), { adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete, preselectDoc })
+    await aiChatsPageModule.renderAiChatsPage(workspaceModeController.getMode(), { adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete, prompt: showCustomTextDialog, preselectDoc })
   } else if (pageId === 'notes') {
-    const { renderNotesPage } = await import('./pages/notesPage.js')
+    notesPageModule = await import('./pages/notesPage.js')
     if (!isCurrent()) return
-    await renderNotesPage(workspaceModeController.getMode())
+    await notesPageModule.renderNotesPage(workspaceModeController.getMode())
   } else if (pageId === 'graph') {
     await renderLibraryGraphTab()
   } else if (pageId === 'whiteboard') {
@@ -7107,9 +7110,9 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     if (!isCurrent()) return
     await renderDashboardPage(workspaceModeController.getMode())
   } else if (pageId === 'history') {
-    const { renderReadingHistoryPage } = await import('./pages/readingHistoryPage.js')
+    readingHistoryPageModule = await import('./pages/readingHistoryPage.js')
     if (!isCurrent()) return
-    await renderReadingHistoryPage(workspaceModeController.getMode())
+    await readingHistoryPageModule.renderReadingHistoryPage(workspaceModeController.getMode())
   }
 }
 
@@ -7228,11 +7231,21 @@ function replaceDocSelection(nextIds) {
   updateSelectToolbarUI()
 }
 
+function pageAiContext(kind) {
+  if (kind === 'library') return { selectedDocIds: [...selectedDocIds], visibleDocIds: getVisibleDocIds() }
+  if (kind === 'notes') return notesPageModule?.getNotesAiContext() || {}
+  if (kind === 'history') return readingHistoryPageModule?.getReadingHistoryAiContext() || {}
+  return {}
+}
+
 function updateSelectToolbarUI() {
   const count = selectedDocIds.size
   const toolbar = $('lib-select-toolbar')
-  if (!toolbar) return
+  if (toolbar) renderSelectToolbar(toolbar, count)
+  document.dispatchEvent(new CustomEvent('easypaper:ai-context-changed'))
+}
 
+function renderSelectToolbar(toolbar, count) {
   if (count > 0 && state.currentLibraryTab !== 'trash') {
     toolbar.classList.remove('hidden')
     const countEl = $('lib-select-count')
@@ -9002,7 +9015,7 @@ function updateDocItemProgress(container, doc) {
 }
 
 function filterLibraryCards(docs, { animateFlip = true } = {}) {
-  const run = () => {
+  const render = () => {
     const category = isMinimalUi() ? 'ALL' : activeCategoryFilter
     const status = isMinimalUi() ? 'all' : activeStatusFilter
     currentLibraryDocs = docs
@@ -9054,6 +9067,10 @@ function filterLibraryCards(docs, { animateFlip = true } = {}) {
     const createItem = !isMinimalUi() && libraryViewMode === 'list' ? createDocListRow : createDocCard
     filteredDocs.forEach(doc => libraryGrid.appendChild(createItem(doc)))
   }
+  const run = () => {
+    render()
+    document.dispatchEvent(new CustomEvent('easypaper:ai-context-changed'))  // the panel's "N on screen" chip
+  }
   if (!animateFlip || !libraryGrid) return run()
   return flipKeyedRebuild(libraryGrid, run, { itemSelector: '.doc-card[data-id], .doc-list-row[data-id]' })
 }
@@ -9093,6 +9110,7 @@ function renderLibrarySearchResults(docs, query) {
     librarySearchStatus.textContent = `"${query}" 검색 결과 ${docs.length}건`
     librarySearchStatus.classList.remove('hidden')
   }
+  document.dispatchEvent(new CustomEvent('easypaper:ai-context-changed'))
 }
 
 async function runLibrarySearch(query, generation) {
