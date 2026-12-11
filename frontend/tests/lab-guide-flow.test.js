@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { promisify } from 'node:util'
-import { defaultGuideParameters, installationScenes, connectionScenes, validGuideParameters } from '../src/labGuideFlow.js'
+import { defaultGuideParameters, installationScenes, connectionScenes, validGuideParameters, cliInstallPrompt, parseConnectionCode } from '../src/labGuideFlow.js'
 
 for (const deployment of ['docker', 'systemd']) {
   for (const method of ['ssh', 'https']) {
@@ -82,4 +82,45 @@ test('SSH URL reflects the tunnel port but cannot edit it independently', () => 
   const https = connectionScenes('https', values)[0][0]
   assert.deepEqual(https.parameters, ['domain'])
   assert.deepEqual(https.readOnlyParameters, [])
+})
+
+const sshCode = { deployment: 'docker', method: 'ssh', model: 'qwen3:4b', host: '192.168.1.100', user: 'researcher', port: '22' }
+const httpsCode = { deployment: 'systemd', method: 'https', model: 'qwen3:4b', domain: 'lab.example.com' }
+const pythonCode = values => execFileSync('python3', ['-c',
+  'import json, sys; sys.path.insert(0, sys.argv[1]); import operations; print(operations.encode_connection_code(json.loads(sys.argv[2])))',
+  new URL('../../deploy/lab', import.meta.url).pathname, JSON.stringify(values)], { encoding: 'utf8' }).trim()
+const jsCode = values => 'easypaper-lab:v1:' + Buffer.from(JSON.stringify(values)).toString('base64url')
+
+test('cliInstallPrompt names every script, the repo, the language and the no-secrets rule', () => {
+  const prompt = cliInstallPrompt('한국어')
+  for (const text of ['https://github.com/orion-gz/EasyPaper.git', 'deploy/lab/install-docker.sh', 'deploy/lab/install-systemd.sh',
+    'deploy/lab/install-inference.sh', 'deploy/lab/install-https.sh', 'deploy/lab/diagnose.sh',
+    'python3 deploy/lab/operations.py connection-code', '$SSH_CONNECTION', 'Ubuntu 24.04', '한국어', 'admin / admin']) {
+    assert.ok(prompt.includes(text), text)
+  }
+  assert.match(prompt, /never ask for[^.]*password/i)
+})
+
+test('parseConnectionCode reads a code produced by operations.py', () => {
+  assert.deepEqual(parseConnectionCode(pythonCode(sshCode)), sshCode)
+  assert.deepEqual(parseConnectionCode(pythonCode(httpsCode)), httpsCode)
+})
+
+test('parseConnectionCode tolerates wrapping and surrounding text', () => {
+  const code = pythonCode(sshCode)
+  const middle = Math.floor(code.length / 2)
+  for (const text of [code.slice(0, middle) + '\n  ' + code.slice(middle), '`' + code + '`', 'Connection code: ' + code, `  ${code}\n`]) {
+    assert.deepEqual(parseConnectionCode(text), sshCode, text)
+  }
+})
+
+test('parseConnectionCode rejects invalid codes', () => {
+  const body = jsCode(sshCode).slice('easypaper-lab:v1:'.length)
+  const { host, ...withoutHost } = sshCode
+  for (const text of ['', 'easypaper-lab:v2:' + body, 'easypaper-lab:v1:!!!', 'easypaper-lab:v1:' + Buffer.from('not json').toString('base64url'),
+    jsCode(['docker']), jsCode(withoutHost), jsCode({ deployment: 'docker', method: 'https', model: 'qwen3:4b' }),
+    jsCode({ ...sshCode, host: 'a b' }), jsCode({ ...sshCode, deployment: 'k8s' }), jsCode({ ...sshCode, password: 'x' }),
+    jsCode({ ...sshCode, port: 22 }), jsCode({ ...httpsCode, host: 'extra' })]) {
+    assert.throws(() => parseConnectionCode(text), error => error.constructor === Error, text)
+  }
 })

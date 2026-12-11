@@ -10358,6 +10358,48 @@ body.light-theme .figure-preview-tooltip {
 }
 .lab-guide-dialog .modal-header h2 { margin: 0; font-size: var(--modal-title-size); }
 .lab-guide-dialog .close-btn { width: 32px; height: 32px; padding: 0; flex-shrink: 0; }
+.lab-cli-dialog {
+  background: var(--bg-base);
+  width: min(560px, calc(100vw - 32px));
+  max-width: 560px;
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  margin: auto;
+  color: var(--text-primary);
+  transform: none;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.lab-cli-dialog::backdrop { background: var(--overlay-backdrop); }
+.lab-cli-dialog[open] { display: flex; flex-direction: column; }
+.lab-cli-dialog > .modal-header { flex-shrink: 0; gap: 12px; padding: 16px 24px; }
+.lab-cli-dialog .modal-header h2 { margin: 0; font-size: var(--modal-title-size); }
+.lab-cli-dialog .close-btn { width: 32px; height: 32px; padding: 0; flex-shrink: 0; }
+.lab-cli-steps { display: grid; gap: 20px; margin: 0; padding: 4px 24px 24px 44px; overflow-y: auto; }
+.lab-cli-steps > li > p { margin: 0 0 8px; color: var(--text-secondary); }
+.lab-cli-links { display: flex; gap: 16px; }
+.lab-cli-links a { color: var(--control-accent-text); text-decoration: underline; }
+.lab-cli-steps details { margin-top: 8px; }
+.lab-cli-steps summary { cursor: pointer; color: var(--text-secondary); }
+.lab-cli-prompt {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--field-radius);
+  background: var(--field-bg);
+  color: var(--text-primary);
+  font: 12px/1.6 var(--font-mono);
+  resize: vertical;
+}
+.lab-cli-code { margin: 0; }
+.lab-cli-code > div { display: flex; gap: 8px; }
+.lab-cli-code input { flex: 1; min-width: 0; font-family: var(--font-mono); }
+.lab-cli-status { margin: 8px 0 0; color: var(--text-secondary); }
+.lab-cli-status:empty { display: none; }
+.lab-cli-status.is-error { color: var(--danger-text); }
 .lab-guide-body {
   display: flex;
   flex-direction: column;
