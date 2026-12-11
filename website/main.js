@@ -7,7 +7,7 @@ const LOCALE_KEY = 'easypaper_site_locale'
 
 export const STRINGS = {
   ko: {
-    title: 'EasyPaper — AI와 함께 읽는 PDF 워크스페이스',
+    title: 'EasyPaper, 원문과 번역을 문장 단위로 맞춰 읽는 PDF 리더',
     'nav.skip': '본문으로 건너뛰기',
     'nav.label': '섹션',
     'nav.features': '기능',
@@ -16,9 +16,9 @@ export const STRINGS = {
     'nav.faq': 'FAQ',
     'nav.download': '다운로드',
     'nav.locale': '언어',
-    'hero.title': 'PDF를 번역하고, 읽고, 문서와 대화하세요.',
-    'hero.lead': '원문과 AI 번역을 문장 단위로 나란히 보고, 읽고 있는 문서에 근거해 답하는 AI와 대화하는 데스크톱 워크스페이스입니다.',
-    'hero.github': 'GitHub에서 보기',
+    'hero.title': '논문을 번역문과 나란히, 문장 단위로 읽으세요',
+    'hero.lead': 'EasyPaper는 PDF를 위한 데스크톱 앱입니다. 원문과 AI 번역을 문장 단위로 맞추고, 읽고 있는 문서에 근거해 질문에 답하며, 하이라이트와 메모를 본문 옆에 남깁니다.',
+    'hero.github': 'GitHub 소스 보기',
     'download.mac': 'macOS용 다운로드',
     'download.windows': 'Windows용 다운로드',
     'download.linux': 'Linux용 다운로드',
@@ -26,23 +26,24 @@ export const STRINGS = {
     'download.all': '모든 릴리스',
     'download.loading': '최신 버전을 확인하는 중…',
     'download.unavailable': '최신 릴리스 페이지에서 받을 수 있습니다',
+    'download.missing': '{tag} 버전은 릴리스 페이지에서 받을 수 있습니다',
     'download.macNote': 'Apple Silicon(M1 이후) 전용입니다. Intel Mac 빌드는 제공하지 않습니다.',
-    'asset.mac': 'macOS · Apple Silicon (.dmg)',
-    'asset.windows': 'Windows · 설치 파일 (.exe)',
-    'asset.windowsAlt': 'Windows · MSI (.msi)',
-    'asset.linux': 'Linux · Debian/Ubuntu (.deb)',
-    'asset.linuxAlt': 'Linux · Fedora/RHEL (.rpm)',
+    'asset.mac': 'macOS (Apple Silicon)',
+    'asset.windows': 'Windows',
+    'asset.windowsAlt': 'Windows (MSI)',
+    'asset.linux': 'Linux (Debian, Ubuntu)',
+    'asset.linuxAlt': 'Linux (Fedora, RHEL)',
     'video.play': '데모 재생',
     'video.pause': '데모 일시정지',
-    'features.title': '모든 작업이 읽던 페이지 옆에서',
-    'features.lead': '아래 영상은 모두 실제 앱 화면을 녹화한 것입니다.',
+    'features.title': '논문을 펼친 채로 할 수 있는 일',
+    'features.lead': '영상은 모두 arXiv 논문 샘플로 실제 앱을 녹화한 화면입니다.',
     'scene.viewer.tab': '정렬 번역',
     'scene.viewer.title': '원문과 번역을 문장 단위로 나란히',
     'scene.viewer.text': '원문과 AI 번역문을 문장 단위로 맞춰 나란히 보여 줍니다. 어느 문장이 어느 번역인지 찾느라 페이지를 오갈 필요가 없습니다.',
     'scene.chat.tab': '문서 AI 채팅',
     'scene.chat.title': '읽고 있는 문서에 근거한 답변',
     'scene.chat.text': '문서 맥락을 바탕으로 AI와 대화합니다. 읽기 전 브리핑, 요약, 어휘 설명도 같은 자리에서 받을 수 있습니다.',
-    'scene.annotate.tab': '주석·메모',
+    'scene.annotate.tab': '하이라이트와 메모',
     'scene.annotate.title': '하이라이트, 주석, 메모를 한곳에',
     'scene.annotate.text': '문장에 하이라이트와 주석을 남기고 여백에 메모를 붙입니다. 주석을 포함한 PDF로 내보낼 수 있습니다.',
     'scene.graph.tab': '연구 그래프',
@@ -54,7 +55,7 @@ export const STRINGS = {
     'scene.paper2code.tab': 'Paper2Code',
     'scene.paper2code.title': '논문의 개념을 코드로',
     'scene.paper2code.text': '논문의 공식 GitHub 저장소에서 핵심 코드를 찾고, 없으면 AI가 개념별로 직접 구현합니다. 각 코드는 논문의 절과 수식에 연결됩니다.',
-    'more.title': '작업 공간의 나머지 기능',
+    'more.title': '그 밖의 기능',
     'more.guide': '가이드',
     'more.modes.title': '두 가지 읽기 모드',
     'more.modes.text': '연구 모드는 논문 구조·방법론·근거·인용을 분석하고, 일반 문서 모드는 기술 문서, 서적, 보고서, 매뉴얼 같은 문서에 맞춰 번역과 요약을 제공합니다.',
@@ -65,14 +66,14 @@ export const STRINGS = {
     'more.remote.title': '원격 서버 연결과 동기화',
     'more.remote.text': '데스크톱 앱에서 원격 서버에 연결해 라이브러리를 양방향으로 동기화하고, 캐시한 문서는 오프라인에서도 엽니다.',
     'more.search.title': '통합 검색과 명령 팔레트',
-    'more.search.text': 'Ctrl/Cmd+K로 문서와 기능을 찾고, 작업 센터에서 문서 처리 진행을 확인하고 다시 시도합니다.',
+    'more.search.text': '문서와 기능을 바로 찾고, 작업 센터에서 문서 처리 진행을 확인하고 다시 시도합니다.',
     'more.backup.title': '내보내기와 백업',
     'more.backup.text': '문서, 번역, 채팅, 주석, 읽기 기록을 ZIP으로 백업하고 다른 기기에서 가져옵니다.',
-    'providers.title': '이미 쓰는 AI로 읽으세요',
-    'providers.lead': '설치하고 로그인한 CLI는 앱이 시작할 때 자동으로 감지해 모델 선택기에 표시합니다.',
-    'providers.local': '로컬 모델',
+    'providers.title': '지원하는 AI Provider',
+    'providers.lead': '설치하고 로그인한 CLI는 앱이 시작할 때 감지되어 모델 선택기에 나타납니다.',
+    'providers.local': '내 컴퓨터에서 실행',
     'providers.api': 'Gemini, Claude, OpenAI는 API 키로도 연결할 수 있습니다.',
-    'start.title': '세 단계로 시작하기',
+    'start.title': '시작하기',
     'start.install.title': '설치',
     'start.install.text': '위에서 운영체제에 맞는 설치 파일을 받습니다. Python이나 Node.js를 따로 설치할 필요가 없습니다.',
     'start.install.mac': '앱이 아직 공증되지 않아 "손상되었기 때문에 열 수 없습니다"라는 메시지가 뜰 수 있습니다. 파일이 손상된 것이 아니니, 터미널에서 아래 명령을 실행한 뒤 다시 여세요.',
@@ -99,15 +100,30 @@ export const STRINGS = {
     'faq.web.a': '네. 저장소를 클론한 뒤 Docker Compose로 실행하면 http://localhost:8000에서 사용할 수 있습니다.',
     'faq.license.q': '라이선스는 무엇인가요?',
     'faq.license.a': 'EasyPaper는 GNU AGPL-3.0 오픈소스입니다. 소스 코드는 GitHub에 공개되어 있습니다.',
-    'cta.title': '다음 논문은 EasyPaper로 읽어 보세요',
+    'cta.title': 'EasyPaper 받기',
     'footer.label': '프로젝트',
     'footer.repo': '저장소',
     'footer.releases': '릴리스',
     'footer.changelog': '변경 이력',
     'footer.note': 'GNU AGPL-3.0 오픈소스',
+    'download.meta': '{tag} {kind}, {size}',
+    'kind.dmg': '디스크 이미지',
+    'kind.exe': '설치 파일',
+    'kind.msi': 'MSI 설치 파일',
+    'kind.deb': 'Debian 패키지',
+    'kind.rpm': 'RPM 패키지',
+    'figure.one': '그림 1',
+    'figure.two': '그림 2',
+    'scene.viewer.caption': 'Vaswani 외, Attention Is All You Need (2017). 원문 옆에 한국어 번역이 문장 단위로 붙습니다.',
+    'scene.chat.caption': 'scaled dot-product attention에 대한 질문에 논문 내용을 인용해 답합니다.',
+    'scene.annotate.caption': '초록의 한 문장에 하이라이트와 메모를 남기고 노트 패널에서 확인합니다.',
+    'scene.graph.caption': '샘플 논문 8편과 개념 4개. Attention을 검색해 연결된 논문을 찾습니다.',
+    'scene.whiteboard.caption': '시퀀스 모델링 논문 3편으로 AI가 주제 영역, 노트, 비교표를 구성합니다.',
+    'scene.paper2code.caption': 'Attention Is All You Need의 개념 4개를 논문의 절, 수식과 연결된 코드로 구현합니다.',
+    'cta.text': 'macOS(Apple Silicon), Windows, Linux용 설치 파일을 제공합니다.',
   },
   en: {
-    title: 'EasyPaper — a PDF workspace for reading with AI',
+    title: 'EasyPaper, a PDF reader with sentence-aligned translation',
     'nav.skip': 'Skip to content',
     'nav.label': 'Sections',
     'nav.features': 'Features',
@@ -116,9 +132,9 @@ export const STRINGS = {
     'nav.faq': 'FAQ',
     'nav.download': 'Download',
     'nav.locale': 'Language',
-    'hero.title': 'Translate, read, and talk to your PDFs.',
-    'hero.lead': 'A desktop workspace that lines up the source and its AI translation sentence by sentence, with an AI assistant grounded in the document you are reading.',
-    'hero.github': 'View on GitHub',
+    'hero.title': 'Read papers next to their translation, sentence by sentence',
+    'hero.lead': 'EasyPaper is a desktop app for PDFs. It lines up the source with its AI translation, answers questions from the document you are reading, and keeps your highlights and notes beside the text.',
+    'hero.github': 'Source on GitHub',
     'download.mac': 'Download for macOS',
     'download.windows': 'Download for Windows',
     'download.linux': 'Download for Linux',
@@ -126,23 +142,24 @@ export const STRINGS = {
     'download.all': 'All releases',
     'download.loading': 'Checking the latest version…',
     'download.unavailable': 'Available on the latest release page',
+    'download.missing': '{tag} is available on the release page',
     'download.macNote': 'Apple Silicon (M1 or later) only. There is no Intel Mac build.',
-    'asset.mac': 'macOS · Apple Silicon (.dmg)',
-    'asset.windows': 'Windows · Installer (.exe)',
-    'asset.windowsAlt': 'Windows · MSI (.msi)',
-    'asset.linux': 'Linux · Debian/Ubuntu (.deb)',
-    'asset.linuxAlt': 'Linux · Fedora/RHEL (.rpm)',
+    'asset.mac': 'macOS (Apple Silicon)',
+    'asset.windows': 'Windows',
+    'asset.windowsAlt': 'Windows (MSI)',
+    'asset.linux': 'Linux (Debian, Ubuntu)',
+    'asset.linuxAlt': 'Linux (Fedora, RHEL)',
     'video.play': 'Play demo',
     'video.pause': 'Pause demo',
-    'features.title': 'Everything happens next to the page',
-    'features.lead': 'Every clip below is a recording of the real app.',
+    'features.title': 'What you can do with a paper open',
+    'features.lead': 'Every clip is a recording of the real app with sample papers from arXiv.',
     'scene.viewer.tab': 'Aligned translation',
     'scene.viewer.title': 'Source and translation, sentence by sentence',
     'scene.viewer.text': 'The source and its AI translation sit side by side, matched sentence by sentence, so you never hunt for which line translates which.',
     'scene.chat.tab': 'Document chat',
     'scene.chat.title': 'Answers grounded in the document you are reading',
     'scene.chat.text': 'Talk to an AI that answers from the document in front of you. Pre-reading briefs, summaries and vocabulary help live in the same place.',
-    'scene.annotate.tab': 'Notes',
+    'scene.annotate.tab': 'Highlights and notes',
     'scene.annotate.title': 'Highlights, annotations and memos in one place',
     'scene.annotate.text': 'Highlight sentences, annotate them and pin memos in the margin. Export the PDF with your annotations.',
     'scene.graph.tab': 'Research graph',
@@ -154,7 +171,7 @@ export const STRINGS = {
     'scene.paper2code.tab': 'Paper2Code',
     'scene.paper2code.title': 'From the paper to the code',
     'scene.paper2code.text': "Find the core code in a paper's official GitHub repository, or let AI implement each concept when there is none. Each piece links back to its section and equations.",
-    'more.title': 'And the rest of the workspace',
+    'more.title': 'Also in the app',
     'more.guide': 'Guide',
     'more.modes.title': 'Two reading modes',
     'more.modes.text': 'Research mode analyses structure, methods, evidence and citations. General document mode fits translation and summaries to technical docs, books, reports and manuals.',
@@ -165,14 +182,14 @@ export const STRINGS = {
     'more.remote.title': 'Remote server and sync',
     'more.remote.text': 'Connect the desktop app to a remote server, sync your library both ways, and open cached documents offline.',
     'more.search.title': 'Search and command palette',
-    'more.search.text': 'Find documents and actions with Ctrl/Cmd+K, and follow or retry document processing in the task center.',
+    'more.search.text': 'Jump to any document or action, and follow or retry document processing in the task center.',
     'more.backup.title': 'Export and backup',
     'more.backup.text': 'Back up documents, translations, chats, annotations and reading history as a ZIP and import them on another machine.',
-    'providers.title': 'Use the AI you already have',
-    'providers.lead': 'Installed and signed-in CLIs are detected at startup and show up in the model picker.',
-    'providers.local': 'Local models',
+    'providers.title': 'Supported AI providers',
+    'providers.lead': 'Installed and signed-in CLIs are detected at startup and appear in the model picker.',
+    'providers.local': 'Runs on your computer',
     'providers.api': 'Gemini, Claude and OpenAI also work with an API key.',
-    'start.title': 'Start in three steps',
+    'start.title': 'Getting started',
     'start.install.title': 'Install',
     'start.install.text': 'Get the installer for your OS above. No separate Python or Node.js install is needed.',
     'start.install.mac': 'The app is not notarized yet, so macOS may say it "is damaged and can’t be opened". The file is fine; run this in Terminal and open it again.',
@@ -199,12 +216,27 @@ export const STRINGS = {
     'faq.web.a': 'Yes. Clone the repository and start it with Docker Compose; it serves on http://localhost:8000.',
     'faq.license.q': 'What is the license?',
     'faq.license.a': 'EasyPaper is open source under the GNU AGPL-3.0. The source code is on GitHub.',
-    'cta.title': 'Read your next paper with EasyPaper',
+    'cta.title': 'Download EasyPaper',
     'footer.label': 'Project',
     'footer.repo': 'Repository',
     'footer.releases': 'Releases',
     'footer.changelog': 'Changelog',
     'footer.note': 'Open source under the GNU AGPL-3.0',
+    'download.meta': '{tag} {kind}, {size}',
+    'kind.dmg': 'disk image',
+    'kind.exe': 'installer',
+    'kind.msi': 'MSI installer',
+    'kind.deb': 'Debian package',
+    'kind.rpm': 'RPM package',
+    'figure.one': 'Figure 1',
+    'figure.two': 'Figure 2',
+    'scene.viewer.caption': 'Vaswani et al., Attention Is All You Need (2017), with the Korean translation set beside each sentence.',
+    'scene.chat.caption': 'A question about scaled dot-product attention, answered with a quote from the paper.',
+    'scene.annotate.caption': 'A highlight and a memo on one sentence of the abstract, listed in the notes panel.',
+    'scene.graph.caption': 'Eight sample papers and four concepts, searched for Attention.',
+    'scene.whiteboard.caption': 'Three sequence-modeling papers laid out by AI into topic zones, notes and a comparison table.',
+    'scene.paper2code.caption': 'Four concepts from Attention Is All You Need, implemented in code tied to their sections and equations.',
+    'cta.text': 'Installers for macOS (Apple Silicon), Windows and Linux.',
   },
 }
 
@@ -255,9 +287,10 @@ const state = { locale: 'en', release: null, failed: false }
 const t = key => STRINGS[state.locale][key] ?? key
 const megabytes = bytes => `${Math.round(bytes / 1e6)} MB`
 
+const extension = name => name.slice(name.lastIndexOf('.') + 1)
+
 function renderDownload() {
   const assets = mapAssets(state.release)
-  const extension = name => name.slice(name.lastIndexOf('.'))
   for (const link of document.querySelectorAll('[data-download]')) {
     link.hidden = !os
     link.href = (os && assets[os]?.url) || FALLBACK
@@ -267,7 +300,9 @@ function renderDownload() {
   const version = document.getElementById('download-version')
   if (version) {
     version.textContent = state.release
-      ? (os && assets[os] ? `${state.release.tag_name} · ${extension(assets[os].name)} · ${megabytes(assets[os].size)}` : `${state.release.tag_name} · ${t('download.unavailable')}`)
+      ? (os && assets[os]
+        ? t('download.meta').replace('{tag}', state.release.tag_name).replace('{kind}', t(`kind.${extension(assets[os].name)}`)).replace('{size}', megabytes(assets[os].size))
+        : t('download.missing').replace('{tag}', state.release.tag_name))
       : t(state.failed ? 'download.unavailable' : 'download.loading')
   }
   const note = document.getElementById('mac-silicon-note')
@@ -282,7 +317,11 @@ function renderDownload() {
       const item = document.createElement('li')
       const link = Object.assign(document.createElement('a'), { href: asset.url })
       link.dataset.asset = asset.name
-      link.append(t(`asset.${key}`), Object.assign(document.createElement('span'), { textContent: megabytes(asset.size) }))
+      link.append(
+        Object.assign(document.createElement('span'), { textContent: t(`asset.${key}`) }),
+        Object.assign(document.createElement('span'), { className: 'ext', textContent: `.${extension(asset.name)}` }),
+        Object.assign(document.createElement('span'), { className: 'size', textContent: megabytes(asset.size) }),
+      )
       item.append(link)
       return item
     }))
@@ -378,7 +417,7 @@ function selectTab(tab) {
   }
   const scene = tab.dataset.scene
   document.getElementById('feature-panel').setAttribute('aria-labelledby', tab.id)
-  for (const [id, key] of [['feature-title', 'title'], ['feature-text', 'text']]) {
+  for (const [id, key] of [['feature-title', 'title'], ['feature-text', 'text'], ['feature-caption', 'caption']]) {
     const node = document.getElementById(id)
     node.dataset.i18n = `scene.${scene}.${key}`
     node.textContent = t(node.dataset.i18n)
