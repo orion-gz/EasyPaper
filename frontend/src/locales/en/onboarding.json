@@ -56,5 +56,22 @@
   "retry": "Check again",
   "sampleKo": "이 문서는 연구 결과를 설명합니다.",
   "sampleEn": "This paper presents the results.",
-  "sessionKey": "Secure storage is unavailable. Re-enter the API key after restarting EasyPaper."
+  "sessionKey": "Secure storage is unavailable. Re-enter the API key after restarting EasyPaper.",
+  "update.restart": "Update onboarding",
+  "update.title": "What's new",
+  "update.stepperAria": "New features",
+  "update.whiteboardText": "Lay papers out on an infinite board and map how they relate with notes and connectors.",
+  "update.graphText": "See your papers and their key concepts as a connected map. Spot hub concepts and the prerequisite papers to read first.",
+  "update.paper2codeText": "Find the core code in a paper's official GitHub repository, or let AI implement each concept when there is none.",
+  "update.researchOnly": "Available in Research mode. Switch the workspace mode from the sidebar.",
+  "update.demo": "Preview of {{feature}} in use",
+  "update.previous": "Previous",
+  "update.pause": "Pause animation",
+  "update.play": "Play animation",
+  "update.done": "Get started",
+  "update.scene.relation": "Builds on",
+  "update.scene.memo": "What if we keep only the encoder?",
+  "update.scene.paper": "Paper",
+  "update.scene.generate": "Generate code",
+  "update.scene.ready": "Core code ready"
 }

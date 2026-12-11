@@ -1267,5 +1267,9 @@
   "설치된 AI 엔진을 확인하고 있어요…": "common:legacy.ui.0419",
   "추천 논문을 다시 찾는 중… (시간이 걸릴 수 있습니다)": "common:legacy.ui.0695",
   "추천 논문을 찾는 중… (시간이 걸릴 수 있습니다)": "common:legacy.ui.0696",
-  "문서 홈을 불러오는 중…": "common:legacy.ui.0925"
+  "문서 홈을 불러오는 중…": "common:legacy.ui.0925",
+  "업데이트 온보딩": "onboarding:update.restart",
+  "새로운 기능": "onboarding:update.title",
+  "연구 모드에서 사용할 수 있어요. 사이드바에서 워크스페이스 모드를 바꿔 보세요.": "onboarding:update.researchOnly",
+  "이전": "onboarding:update.previous"
 }

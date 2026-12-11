@@ -9300,10 +9300,12 @@ body.light-theme .figure-preview-tooltip {
   margin-top: 12px;
 }
 
-#restart-onboarding {
-  width: 100%;
+.settings-onboarding-actions {
+  display: flex;
+  gap: 8px;
   margin: 4px 0 16px;
 }
+.settings-onboarding-actions > .btn { flex: 1; }
 
 #setting-prompt-template {
   box-sizing: border-box;

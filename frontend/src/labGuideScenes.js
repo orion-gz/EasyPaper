@@ -57,6 +57,41 @@ export function mountLabScene(root, scene) {
     })
     return wrap
   }
+  // Board scenes (update onboarding) position items in percent of the board.
+  const board = () => {
+    const stage = el('div', 'tour-board')
+    const links = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    links.setAttribute('class', 'tour-links')
+    links.setAttribute('viewBox', '0 0 100 100')
+    links.setAttribute('preserveAspectRatio', 'none')
+    stage.append(links)
+    root.append(stage)
+    return { stage, links }
+  }
+  const place = (stage, node, x, y) => {
+    node.style.left = `${x}%`
+    node.style.top = `${y}%`
+    stage.append(node)
+    return node
+  }
+  const pop = (node, start, length, from) => updates.push(time => {
+    const progress = clamp((time - start) / length)
+    node.style.opacity = String(progress)
+    node.style.transform = `translate(-50%, -50%) ${from(1 - progress)}`
+  })
+  const edge = (links, [x1, y1], [x2, y2], start, length = 700) => {
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line')
+    line.setAttribute('x1', x1)
+    line.setAttribute('y1', y1)
+    line.setAttribute('vector-effect', 'non-scaling-stroke')
+    links.append(line)
+    updates.push(time => {
+      const progress = clamp((time - start) / length)
+      line.setAttribute('x2', x1 + (x2 - x1) * progress)
+      line.setAttribute('y2', y1 + (y2 - y1) * progress)
+      line.style.opacity = progress ? '1' : '0'
+    })
+  }
   let duration = 9000
   if (scene.kind === 'terminal') {
     const transcript = el('div', 'lab-demo-transcript')
@@ -216,6 +251,55 @@ export function mountLabScene(root, scene) {
     reader.append(el('strong', '', 'paper.pdf'), el('div', 'lab-demo-page', 'Abstract\n━━━━━━━━━━━━\n━━━━━━━━━━\n━━━━━━━━━━━━\n━━━━━━━━'))
     root.append(reader)
     updates.push(time => { show(upload, time < 4700); show(paper, time >= 4700 && time < 6300); show(reader, time >= 6300) })
+    duration = 8000
+  } else if (scene.kind === 'whiteboard') {
+    const { stage, links } = board()
+    // Cards are 34% wide, so the connector runs edge to edge between them.
+    edge(links, [41, 26], [59, 26], 2200, 900)
+    for (const [title, x, y, start] of [['Attention Is All You Need', 24, 26, 0], ['BERT', 76, 26, 1000]]) {
+      const card = place(stage, el('div', 'tour-card'), x, y)
+      card.append(el('strong', '', title), el('span', 'tour-lines'))
+      pop(card, start, 600, rest => `translateY(${rest * -24}px)`)
+    }
+    const relation = place(stage, el('div', 'tour-chip'), 50, 37)
+    const memo = place(stage, el('div', 'tour-memo'), 50, 76)
+    updates.push(time => {
+      relation.textContent = typed(t('onboarding:update.scene.relation'), time, 3100, 700)
+      show(relation, time >= 3100)
+      memo.textContent = typed(t('onboarding:update.scene.memo'), time, 4300, 1600) || '\u00a0'
+      show(memo, time >= 4100)
+    })
+    duration = 7000
+  } else if (scene.kind === 'graph') {
+    const { stage, links } = board()
+    const hub = [50, 40]
+    const papers = [['Attention', 18, 16], ['BERT', 82, 16], ['ViT', 18, 64], ['GPT-3', 82, 64]]
+    papers.forEach(([, x, y], index) => edge(links, [x, y], hub, 900 + index * 500, 600))
+    const concept = place(stage, el('div', 'tour-node is-concept', 'Transformer'), ...hub)
+    pop(concept, 0, 400, rest => `scale(${1 - rest * 0.4})`)
+    papers.forEach(([title, x, y], index) => pop(place(stage, el('div', 'tour-node', title), x, y), 600 + index * 500, 400, rest => `scale(${1 - rest * 0.4})`))
+    const inspector = el('div', 'tour-inspector')
+    inspector.append(el('span', '', t('common:researchGraph.brief.hubConcepts')), el('strong', '', 'Transformer'),
+      el('small', '', t('common:researchGraph.brief.conceptMeta', { papers: 4, questions: 2 })))
+    stage.append(inspector)
+    updates.push(time => {
+      concept.classList.toggle('is-selected', time >= 3800)
+      show(inspector, time >= 4400)
+    })
+    duration = 6500
+  } else if (scene.kind === 'paper2code') {
+    field(t('onboarding:update.scene.paper'), 'Attention Is All You Need', 0)
+    action(t('onboarding:update.scene.generate'), 1700)
+    const progress = meter(2300, 1500)
+    const code = el('pre', 'lab-demo-editor')
+    root.append(code)
+    const source = 'def attention(q, k, v):\n    scores = q @ k.T / math.sqrt(k.shape[-1])\n    return softmax(scores) @ v'
+    updates.push(time => {
+      show(progress, time >= 2300 && time < 4000)
+      show(code, time >= 4000)
+      code.textContent = typed(source, time, 4000, 2600)
+    })
+    result(t('onboarding:update.scene.ready'), 6900)
     duration = 8000
   }
   return { duration, update(time, staticView = false) { updates.forEach(update => update(time, staticView)) } }
