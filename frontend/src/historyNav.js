@@ -57,7 +57,7 @@ function trackEntries() {
   return target
 }
 
-/** Appends the back/forward buttons to `container`. */
+/** Puts the back/forward buttons at the start of `container`. */
 export function mountHistoryNav(container) {
   const nav = document.createElement('div')
   nav.id = 'workspace-history-nav'
@@ -69,7 +69,7 @@ export function mountHistoryNav(container) {
     button.dataset.i18nTitle = button.dataset.i18nAriaLabel = `navigation:history.${direction}`
     button.title = label
     button.setAttribute('aria-label', label)
-    button.innerHTML = icon(glyph, 18, 'aria-hidden="true"')
+    button.innerHTML = icon(glyph, 16, 'aria-hidden="true"')
     button.addEventListener('click', () => history[direction]())
     nav.append(button)
     return button
@@ -80,5 +80,5 @@ export function mountHistoryNav(container) {
   }
   entries.addEventListener('currententrychange', sync)
   sync()
-  container.append(nav)
+  container.prepend(nav)
 }

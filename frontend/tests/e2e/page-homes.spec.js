@@ -41,8 +41,8 @@ for (const navigationApi of [true, false]) {
     await setupBoards(page)
     expect(await page.evaluate(() => Boolean(window.navigation))).toBe(navigationApi)
 
-    // The history buttons sit right of the AI panel button.
-    await expect(page.locator('#ai-panel-toggle + #workspace-history-nav [data-history-nav="back"]')).toBeVisible()
+    // The history buttons sit at the left end of the top bar.
+    await expect(page.locator('.workspace-topnav > #workspace-history-nav:first-child [data-history-nav="back"]')).toBeVisible()
     const back = page.locator('[data-history-nav="back"]')
     const forward = page.locator('[data-history-nav="forward"]')
 

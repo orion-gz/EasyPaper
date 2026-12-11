@@ -246,3 +246,17 @@ test('Paper notes puts its sort dropdown beside the list title, without a border
   const search = await page.locator('#page-notes .notes-search-box').boundingBox()
   expect(search.y).toBeGreaterThan(picker.y + picker.height)
 })
+
+test('the kebab menu opens right under its button, also with a UI scale', async ({ page }) => {
+  await openChats(page)
+  for (const scale of ['1', '1.5']) {
+    await page.evaluate(value => { document.documentElement.style.zoom = value }, scale)
+    const button = row(page, 'Code chat').locator('[data-action="menu"]')
+    await row(page, 'Code chat').hover()
+    await button.click()
+    const [b, m] = [await button.boundingBox(), await menu(page).boundingBox()]
+    expect(Math.abs(m.y - (b.y + b.height))).toBeLessThanOrEqual(8 * Number(scale))
+    expect(Math.abs((m.x + m.width) - (b.x + b.width))).toBeLessThanOrEqual(2)
+    await page.keyboard.press('Escape')
+  }
+})
