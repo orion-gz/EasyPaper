@@ -7075,7 +7075,7 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     if (!isCurrent()) return
     const preselectDoc = pendingChatDoc
     pendingChatDoc = null
-    await aiChatsPageModule.renderAiChatsPage(workspaceModeController.getMode(), { adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete, preselectDoc })
+    await aiChatsPageModule.renderAiChatsPage(workspaceModeController.getMode(), { adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete, prompt: showCustomTextDialog, preselectDoc })
   } else if (pageId === 'notes') {
     notesPageModule = await import('./pages/notesPage.js')
     if (!isCurrent()) return

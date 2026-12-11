@@ -113,6 +113,8 @@ def test_graph_stream_creates_conversation_and_persists(test_client, isolated_di
     msgs = test_client.get(f"/api/conversations/{conv['id']}/messages").json()["messages"]
     assert [m["content"] for m in msgs] == ["How do they relate?", "Graph Answer"]
     assert events[-1][1]["answer_message_id"] == msgs[1]["id"]
+    listed = test_client.get("/api/conversations", params={"kind": "graph"}).json()["conversations"]
+    assert listed[0]["paper_ids"] == ["rgchat-doc-1", "rgchat-doc-2"]
 
 
 def test_graph_stream_continues_a_conversation(test_client, isolated_dirs, monkeypatch):

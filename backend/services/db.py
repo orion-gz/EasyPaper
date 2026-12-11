@@ -575,6 +575,34 @@ def init_db():
         )
         """)
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_conversations_target ON conversations(username, kind, target)")
+        # AI Chats 목록: 고정 순서(NULL이면 고정 안 됨)와 삭제 잠금.
+        for column_sql in (
+            "ALTER TABLE conversations ADD COLUMN pin_order INTEGER",
+            "ALTER TABLE conversations ADD COLUMN locked INTEGER NOT NULL DEFAULT 0",
+        ):
+            try:
+                cursor.execute(column_sql)
+            except sqlite3.OperationalError:
+                pass
+        # 그래프 대화가 근거로 쓴 논문. AI Chats의 '논문별' 묶음이 이걸로 그래프 대화를 논문에 붙인다.
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS conversation_docs (
+            conversation_id TEXT NOT NULL,
+            doc_id TEXT NOT NULL,
+            PRIMARY KEY (conversation_id, doc_id)
+        )
+        """)
+        # '논문별' 묶음 하나(사용자 x 논문)의 이름, 고정 순서, 삭제 잠금.
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS chat_paper_groups (
+            username TEXT NOT NULL,
+            doc_id TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            pin_order INTEGER,
+            locked INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (username, doc_id)
+        )
+        """)
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_paper_concepts_doc ON paper_concepts(doc_id)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_paper_concepts_concept ON paper_concepts(concept_id)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_paper_edges_a ON paper_edges(doc_id_a)")
@@ -1206,6 +1234,8 @@ def db_delete_document(doc_id: str) -> bool:
         cursor.execute(
             "DELETE FROM conversations WHERE kind IN ('document', 'paper2code') AND target = ?", (doc_id,)
         )
+        cursor.execute("DELETE FROM conversation_docs WHERE doc_id = ?", (doc_id,))
+        cursor.execute("DELETE FROM chat_paper_groups WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
         cursor.execute("DELETE FROM document_folders WHERE doc_id = ?", (doc_id,))
         conn.commit()

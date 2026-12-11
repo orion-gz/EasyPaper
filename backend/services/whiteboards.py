@@ -94,20 +94,22 @@ def _parse_json(raw: Optional[str], fallback: Any) -> Any:
         return fallback
 
 
+def board_doc_ids(state: Dict[str, Any]) -> List[str]:
+    """The papers on a board: every group and item that carries a docId, in board order."""
+    doc_ids: Dict[str, None] = {}
+    for bucket in ("groups", "items"):
+        entries = state.get(bucket) or {}
+        if isinstance(entries, dict):
+            for entry in entries.values():
+                if isinstance(entry, dict) and isinstance(entry.get("docId"), str) and entry["docId"]:
+                    doc_ids[entry["docId"]] = None
+    return list(doc_ids)
+
+
 def summarize_state(state: Dict[str, Any]) -> Dict[str, int]:
-    doc_ids = set()
-    groups = state.get("groups") or {}
     items = state.get("items") or {}
-    if isinstance(groups, dict):
-        for group in groups.values():
-            if isinstance(group, dict) and isinstance(group.get("docId"), str) and group["docId"]:
-                doc_ids.add(group["docId"])
-    if isinstance(items, dict):
-        for item in items.values():
-            if isinstance(item, dict) and isinstance(item.get("docId"), str) and item["docId"]:
-                doc_ids.add(item["docId"])
     return {
-        "paper_count": len(doc_ids),
+        "paper_count": len(board_doc_ids(state)),
         "item_count": len(items) if isinstance(items, dict) else 0,
         "connector_count": len(state.get("connectors") or {}) if isinstance(state.get("connectors"), dict) else 0,
     }

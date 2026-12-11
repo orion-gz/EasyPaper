@@ -67,7 +67,7 @@ test('standalone chat renders evidence and retries one failed question without d
 
   await gotoApp(page)
   await page.click('.sidebar-nav-item[data-page="chats"]')
-  await page.click('.aic-action-btn[data-action="chat"]')
+  await page.click('#page-chats .aic-row')
   await expect(page.locator('#ai-panel-inline')).toBeVisible()
   await expect(page.locator('#ai-panel-inline-messages [data-evidence-id="ev_saved"]')).toBeVisible()
   await expect(page.locator('#ai-panel-inline-messages .chat-verification-badge').first()).toBeVisible()

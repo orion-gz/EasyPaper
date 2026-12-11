@@ -40,5 +40,7 @@
   "paper2code_project_required": "Generate core concepts before creating a full runnable example.",
   "chat_stream_failed": "Failed to generate response. Please try again.",
   "conversation_not_found": "This conversation no longer exists. Its paper may have been deleted.",
-  "conversation_target_mismatch": "This conversation belongs to a different target."
+  "conversation_target_mismatch": "This conversation belongs to a different target.",
+  "conversation_locked": "This conversation is locked. Unlock it to delete it.",
+  "conversation_title_required": "Enter a name."
 }

@@ -13,8 +13,8 @@ from services.ownership import require_owned_document, require_owned_documents
 from services.llm_client import stream_chat, ephemeral_session_id, claude_code_busy
 from services.outside_papers import PAPER_LIST_RULE, outside_papers_note, parse_paper_lines, until_marker
 from services.page_context import PageState, build_page_context
-from services.conversations import (GRAPH_TARGET, compare_key, compare_target, conversation_title,
-                                    create_conversation, message_key, require_conversation)
+from services.conversations import (GRAPH_TARGET, add_conversation_docs, compare_key, compare_target,
+                                    conversation_title, create_conversation, message_key, require_conversation)
 from services.db import (
     db_save_chat_message,
     db_get_translation,
@@ -794,6 +794,9 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
     conversation = conversation or await asyncio.to_thread(
         create_conversation, current_user, data.kind, target, conversation_title(latest_question))
     message_doc = conversation["id"]
+    if doc_ids and not whiteboard:
+        # A board's chats follow the papers on the board; a graph chat remembers the papers it asked about.
+        await asyncio.to_thread(add_conversation_docs, message_doc, doc_ids)
     await asyncio.to_thread(db_save_chat_message, message_doc, "user", latest_question, conversation_id=message_doc)
 
     def save_answer(answer: str):

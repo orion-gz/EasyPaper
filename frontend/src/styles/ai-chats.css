@@ -3,20 +3,25 @@
    ============================================================ */
 
 .page-outlet:has(#page-chats.active) { overflow: hidden; }
-/* 종류 필터는 목록 열 위가 아니라 페이지 전체 폭에 둔다 — 좁은 목록 열에서는 줄바꿈된다. */
-.aic-page { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.aic-page { height: 100%; min-height: 0; display: flex; flex-direction: column; }
 .aic-layout {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: auto auto minmax(0, 1fr);
 }
+/* 논문 노트 사이드바처럼 목록을 한 카드에 담는다. 폭은 가운데 핸들로 조절한다. */
 .aic-list-col {
+  width: var(--pane-width, 360px);
+  max-width: 60vw;
+  min-width: 340px;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
 }
 .aic-chat-col {
   min-height: 0;
@@ -25,50 +30,84 @@
   overflow: hidden;
 }
 
-/* ── 종류 필터 ── */
-.aic-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.aic-tab-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--seg-item-h);
-  padding: 0 var(--seg-item-pad-x);
-  border: 1px solid transparent;
-  border-radius: var(--seg-item-radius);
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: var(--font-body);
-  font-size: var(--seg-item-font);
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+/* 제목 오른쪽에 분류 드롭다운(.list-header-picker, components.css) */
+.aic-list-header { flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 16px; }
+.aic-list-header h3 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; color: var(--text-primary); }
+
+/* ── 목록: 논문별 보기에서 논문을 고르면 그 논문의 대화 목록이 오른쪽에서 밀려 들어온다 ── */
+/* 긴 제목이 목록 열 폭을 키우지 않게 한다. */
+.aic-viewport { contain: inline-size; flex: 1 1 auto; min-height: 0; overflow: hidden; border-top: 1px solid var(--border); }
+.aic-slider { display: flex; height: 100%; transition: transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.aic-slider.drilled { transform: translateX(-100%); }
+.aic-pane { flex: 0 0 100%; min-width: 0; height: 100%; overflow-y: auto; padding: 8px; box-sizing: border-box; }
+.aic-pane-detail { display: flex; flex-direction: column; gap: 4px; }
+.aic-detail-bar { flex-shrink: 0; display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 2px 4px; }
+.aic-detail-title {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.aic-tab-btn:hover { color: var(--text-primary); }
-.aic-tab-btn.active {
-  background: var(--seg-active-bg);
-  border-color: var(--seg-active-border);
-  color: var(--seg-active-fg);
+.aic-back-btn,
+.aic-row-btn {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
 }
+.aic-back-btn { width: 30px; height: 30px; color: var(--text-secondary); }
+.aic-back-btn:hover, .aic-row-btn:hover, .aic-row-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--text-primary) 9%, transparent); color: var(--text-primary); }
+.aic-back-btn:focus-visible, .aic-row-btn:focus-visible { outline: 2px solid var(--control-accent); outline-offset: -2px; }
 
-/* ── 대화 목록 ── */
-.aic-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .aic-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+/* 행을 누르면 대화(논문별 보기에서는 그 논문의 대화 목록)가 열린다. 고정·메뉴 버튼은 마우스를 올리면 보인다. */
 .aic-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 2px;
+  padding-right: 6px;
   border-radius: var(--radius-md);
-  cursor: pointer;
 }
 .aic-row:hover { background: var(--bg-hover); }
 .aic-row.active { background: var(--control-accent-soft); }
-.aic-row-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.aic-row-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 4px 8px 10px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  font-family: var(--font-body);
+  text-align: left;
+  cursor: pointer;
+}
+.aic-row-open:focus-visible { outline: 2px solid var(--control-accent); outline-offset: -2px; }
+.aic-row-btn { width: 26px; height: 26px; opacity: 0; }
+.aic-row:hover .aic-row-btn,
+.aic-row:focus-within .aic-row-btn,
+.aic-row-btn[aria-expanded="true"],
+.aic-row.pinned .aic-row-pin { opacity: 1; }
+.aic-row.pinned .aic-row-pin { color: var(--control-accent); }
+@media (hover: none) { .aic-row-btn { opacity: 1; } }
+.aic-row-lock { margin-right: 4px; vertical-align: -1px; color: var(--text-muted); }
+/* 고정한 항목은 위에 모이고, 끌어서 순서를 바꾼다. */
+.aic-row.last-pinned { margin-bottom: 7px; }
+.aic-row.last-pinned::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -5px; height: 1px; background: var(--border); }
+.aic-row.pinned[draggable="true"] { cursor: grab; }
+.aic-row.dragging { opacity: 0.5; }
+.aic-row.drop-before { box-shadow: inset 0 2px 0 var(--control-accent); }
+.aic-row.drop-after { box-shadow: inset 0 -2px 0 var(--control-accent); }
 .aic-row-title {
   font-size: 13px;
   font-weight: 600;
@@ -85,7 +124,6 @@
   white-space: nowrap;
 }
 
-.aic-action-btn,
 .aic-state .aic-retry-btn {
   display: inline-flex;
   align-items: center;
@@ -104,14 +142,7 @@
   white-space: nowrap;
   transition: background-color 0.15s ease, filter 0.15s ease;
 }
-.aic-action-btn:hover,
 .aic-state .aic-retry-btn:hover { background: var(--bg-hover); }
-.aic-action-btn.aic-action-primary {
-  background: var(--control-accent);
-  color: var(--on-accent);
-  border-color: transparent;
-}
-.aic-action-btn.aic-action-primary:hover { filter: brightness(1.08); }
 
 .aic-state {
   display: flex;
@@ -136,7 +167,13 @@
 @media (max-width: 860px) {
   .page-outlet:has(#page-chats.active) { overflow-y: auto; }
   .aic-page, .aic-layout { height: auto; }
-  .aic-layout { grid-template-columns: minmax(0, 1fr); }
-  .aic-body { max-height: 40vh; }
+  .aic-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .aic-layout > .pane-resizer { display: none; }
+  .aic-list-col { width: auto; min-width: 0; max-width: none; }
+  .aic-viewport { height: 40vh; }
   .aic-chat-col { height: 70vh; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aic-slider { transition: none; }
 }

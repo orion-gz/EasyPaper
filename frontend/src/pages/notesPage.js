@@ -17,6 +17,7 @@ import { t } from '../i18n.js'
 import { getModeSetting } from '../modeSettings.js'
 import { hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from '../adaptiveBriefing.js'
 import { bindSlidingIndicator, enableAutoAnimate } from '../interactiveUi.js'
+import { installPaneResizer } from '../paneResizer.js'
 
 let renderGeneration = 0
 let activeDocumentMode = 'research'
@@ -765,18 +766,17 @@ function shellHtml() {
         <aside class="notes-sidebar">
           <div class="notes-sidebar-header">
             <h3>${notesCopy("논문 목록", "문서 목록")}</h3>
+            <div class="list-header-picker">
+              <select class="notes-sort-select" aria-label="${notesCopy("논문 정렬 기준", "문서 정렬 기준")}">
+                <option value="recent">최근 읽은 순</option>
+                <option value="title">제목순</option>
+                <option value="uploaded">업로드순</option>
+              </select>
+            </div>
           </div>
           <div class="notes-search-box">
             ${icon('search', 14)}
             <input type="text" class="notes-search-input" placeholder="${notesCopy("논문 검색…", "문서 검색…")}" />
-          </div>
-          <div class="notes-sort-box">
-            <select class="notes-sort-select" aria-label="${notesCopy("논문 정렬 기준", "문서 정렬 기준")}">
-              <option value="recent">최근 읽은 순</option>
-              <option value="title">제목순</option>
-              <option value="uploaded">업로드순</option>
-            </select>
-            <span class="notes-sort-icon">${icon('chevronDown', 12)}</span>
           </div>
           <div class="notes-filter-tabs">
             <button type="button" class="notes-filter-tab-btn active" data-filter="all">전체 <span class="notes-filter-count-all">0</span></button>
@@ -788,6 +788,7 @@ function shellHtml() {
             <div class="notes-empty"><p>불러오는 중…</p></div>
           </div>
         </aside>
+        <div class="pane-resizer"></div>
         <section class="notes-detail">
           <div class="notes-detail-empty">
             ${icon('fileText', 40)}
@@ -811,6 +812,7 @@ export async function renderNotesPage(documentMode = 'research') {
 
   root.innerHTML = shellHtml()
   attachListeners(root)
+  installPaneResizer(root.querySelector('.notes-layout > .pane-resizer'), { pane: root.querySelector('.notes-sidebar'), storageKey: 'easypaper_notes_list_width' })
 
   let docs = []
   try {

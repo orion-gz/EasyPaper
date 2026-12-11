@@ -344,9 +344,9 @@ test('AI Chats lists every kind and opens a conversation inside the page', async
   const rows = page.locator('#page-chats .aic-row')
   await expect(rows).toHaveCount(5)
   await expect(rows.filter({ hasText: 'Board question' })).toContainText('Board One')
-  await page.locator('#page-chats [data-kind-filter="graph"]').click()
+  await page.locator('#page-chats .aic-view-select').selectOption('graph')
   await expect(rows).toHaveCount(1)
-  await rows.locator('[data-action="chat"]').click()
+  await rows.click()
   const inline = page.locator('#page-chats #ai-panel-inline')
   await expect(inline.locator('.chat-message')).toHaveCount(2)
   await expect(inline.locator('.ai-panel-conv-title')).toHaveText('Graph question')
@@ -381,7 +381,7 @@ test('the side panel takes its composer tools back from the AI Chats page', asyn
   await expect(page.locator('#ai-panel #ai-panel-provider')).toBeVisible()
   await page.evaluate(() => window.__easypaperAiPanel.close())
   await page.locator('.sidebar-nav-item[data-page="chats"]').click()
-  await page.locator('#page-chats .aic-row [data-action="chat"]').click()
+  await page.locator('#page-chats .aic-row').click()
   await expect(page.locator('#ai-panel-inline #ai-panel-provider')).toBeVisible()
   await openSide()
   await expect(page.locator('#ai-panel #ai-panel-provider')).toBeVisible()
@@ -430,7 +430,7 @@ test('turns added on the AI Chats page show up in the side panel', async ({ page
   await page.locator('#ai-panel-toggle').click()
   await expect(panel(page).locator('.chat-message')).toHaveCount(2)
   await page.locator('.sidebar-nav-item[data-page="chats"]').click()
-  await page.locator('#page-chats .aic-row [data-action="chat"]').click()
+  await page.locator('#page-chats .aic-row').click()
   const inline = page.locator('#ai-panel-inline')
   await inline.locator('#ai-panel-inline-input').fill('follow up')
   await inline.locator('#ai-panel-inline-input').press('Enter')
@@ -447,7 +447,7 @@ test('logging out after the AI Chats page fetches no conversations', async ({ pa
   const state = await mockConversations(page, [{ ...ALL_KINDS[2] }])
   await gotoApp(page)
   await page.locator('.sidebar-nav-item[data-page="chats"]').click()
-  await page.locator('#page-chats .aic-row [data-action="chat"]').click()
+  await page.locator('#page-chats .aic-row').click()
   await expect(page.locator('#ai-panel-inline .chat-message')).toHaveCount(2)
   const before = state.listed.length
   await page.locator('#sidebar-logout-btn').click()
@@ -474,26 +474,38 @@ test('a whiteboard chatted about from AI Chats sends the whole board, not its se
   await page.locator('#ai-panel-toggle').click()
   await expect(panel(page).locator('.ai-panel-scope')).toContainText('1')
   await page.locator('.sidebar-nav-item[data-page="chats"]').click()
-  await page.locator('#page-chats .aic-row [data-action="chat"]').click()
+  await page.locator('#page-chats .aic-row').click()
   await page.locator('#ai-panel-inline-input').fill('What is on it?')
   await page.locator('#ai-panel-inline-input').press('Enter')
   await expect(page.locator('#ai-panel-inline .chat-message.assistant')).toContainText('Board answer')
   expect(streams.bodies[0].graph_context).toContain('Other idea')
 })
 
-test('AI Chats rows open their whiteboard, and a comparison has no open button', async ({ page }) => {
+for (const { page: pageId, pane, layout } of [
+  { page: 'chats', pane: '.aic-list-col', layout: '.aic-layout' },
+  { page: 'notes', pane: '.notes-sidebar', layout: '.notes-layout' },
+]) test(`${pageId}: dragging the handle between the list and the right pane resizes the list and keeps the width`, async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await mockBaseRoutes(page, { documents: COMPARE_DOCS })
-  const board = { id: 'wb_1', title: 'Board One', version: 1, viewport: { x: 0, y: 0, zoom: 1 }, state: emptyState({ n1: sticky('n1', 'Board idea') }) }
-  await page.route('**/api/whiteboards', route => route.fulfill({ json: { whiteboards: [{ id: 'wb_1', title: 'Board One', version: 1, paper_count: 0, item_count: 1 }] } }))
-  await page.route(/\/api\/whiteboards\/wb_1$/, route => route.fulfill({ json: board }))
   await mockConversations(page, ALL_KINDS)
   await gotoApp(page)
-  await page.locator('.sidebar-nav-item[data-page="chats"]').click()
-  await expect(page.locator('#page-chats .aic-row [data-action="open"]')).toHaveCount(4)
-  await expect(page.locator('#page-chats .aic-row[data-conversation="cmp-c"] [data-action="open"]')).toHaveCount(0)
-  await page.locator('#page-chats .aic-row[data-conversation="wb-c"] [data-action="open"]').click()
-  await expect(page.locator('#page-whiteboard .wb-item[data-item-id="n1"]')).toBeVisible()
+  await page.locator(`.sidebar-nav-item[data-page="${pageId}"]`).click()
+  const list = page.locator(`#page-${pageId} ${pane}`)
+  const handle = page.locator(`#page-${pageId} ${layout} > .pane-resizer`)
+  await expect(handle).toBeVisible()
+  const before = (await list.boundingBox()).width
+  const box = await handle.boundingBox()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2, { steps: 5 })
+  await page.mouse.up()
+  await expect.poll(async () => Math.round((await list.boundingBox()).width)).toBe(Math.round(before + 120))
+  const widened = (await list.boundingBox()).width
+  await page.reload()
+  await page.locator(`.sidebar-nav-item[data-page="${pageId}"]`).click()
+  await expect.poll(async () => Math.round((await list.boundingBox()).width)).toBe(Math.round(widened))
+  await handle.dblclick()
+  await expect.poll(async () => Math.round((await list.boundingBox()).width)).toBe(Math.round(before))
 })
 
 test('Paper2Code conversations use their own provider picker, not the document chat picker', async ({ page }) => {
@@ -504,7 +516,7 @@ test('Paper2Code conversations use their own provider picker, not the document c
   await expect(panel(page).locator('#ai-panel-provider')).toHaveCount(0)
 })
 
-test('AI Chats: filters in the list card, a readable column, no panel list, and the side panel steps aside', async ({ page }) => {
+test('AI Chats: a view picker in the list header, a readable column, no panel list, and the side panel steps aside', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 900 })
   await mockBaseRoutes(page, { documents: COMPARE_DOCS })
   await mockConversations(page, ALL_KINDS)
@@ -517,13 +529,11 @@ test('AI Chats: filters in the list card, a readable column, no panel list, and 
   await page.keyboard.press('Control+j')
   await expect(panel(page)).toBeHidden()
 
-  await expect(page.locator('#page-chats .aic-list-col [data-kind-filter]')).toHaveCount(6)
-  const filters = await page.locator('#page-chats .aic-filters').evaluate(el => ({ scroll: el.scrollWidth, client: el.clientWidth }))
-  expect(filters.scroll).toBeLessThanOrEqual(filters.client)
+  await expect(page.locator('#page-chats .aic-list-header .aic-view-select option')).toHaveCount(7)
 
   const inline = page.locator('#ai-panel-inline')
   await expect(inline.locator('#ai-panel-inline-list-toggle')).toHaveCount(0)
-  await page.locator('#page-chats [data-kind-filter="graph"]').click()
+  await page.locator('#page-chats .aic-view-select').selectOption('graph')
   await page.locator('#page-chats .aic-row').click()
   await expect(inline.locator('.chat-message.assistant')).toBeVisible()
   await expect(inline.locator('#ai-panel-inline-list')).toBeHidden()
