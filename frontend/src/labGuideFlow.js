@@ -68,8 +68,8 @@ Rules
 - Docker with Compose v2 (docker compose version).
 - An existing install: systemctl status easypaper-lab, docker ps, /opt/easypaper, and an existing EasyPaper checkout.
 
-2. Ask me only what you could not decide
-- Deployment: docker or systemd. Suggest docker when Docker exists or nothing is installed. Keep the deployment of an existing install.
+2. Ask me; skip only what you could already determine
+- Deployment: always ask, even when Docker is present. Explain the choice briefly: docker runs the app in a container, systemd runs it as a host service. Recommend docker when Docker exists or nothing is installed. Skip the question only when an existing install is found: keep its deployment, because mixing the two breaks updates.
 - Access: an SSH tunnel (simplest) or public HTTPS. HTTPS needs a domain whose DNS points to this server, its public IP, and ports 80 and 443 open.
 - Model: suggest an Ollama model that fits the VRAM. The default is qwen3:4b.
 - For the SSH tunnel: the address, user and port my PC uses to reach this server. Suggest the server IP and port from $SSH_CONNECTION and the user from whoami, and let me correct them.
