@@ -47,7 +47,7 @@
   "panel.listEmpty": "아직 대화가 없습니다.",
   "panel.delete": "삭제",
   "panel.deleteTitle": "대화 삭제",
-  "panel.deleteConfirm": "\"{{title}}\" 대화를 삭제할까요? 메시지는 복구할 수 없습니다.",
+  "panel.deleteConfirm": "\"{{title}}\" 대화를 삭제할까요? 논문은 그대로 두고 이 대화의 메시지만 삭제하며, 복구할 수 없습니다.",
   "panel.cancel": "취소",
   "panel.waiting": "다른 답변이 끝나길 대기 중…",
   "panel.stopped": "답변 생성이 중단되었습니다.",

@@ -762,7 +762,6 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
     <div class="rh-page">
       <div class="rh-header">
         <div>
-          <p class="rh-header-subtitle">${modeCopy("읽기 활동과 연구 여정을 확인하세요.", "읽기 활동과 문서 여정을 확인하세요.")}</p>
         </div>
         <div class="rh-header-chips" id="rh-period-chips">
           <button type="button" class="rh-chip" data-period="7">${icon('calendar', 13)} 최근 7일</button>

@@ -6860,16 +6860,6 @@ function syncLibraryTabUI(activeTab, { resetFilters = true } = {}) {
   }
   closeLibraryDetailPanel()
 
-  const subtitleEl = document.querySelector('.library-header-subtitle')
-  if (subtitleEl) {
-    const subtitles = {
-      research: { archive: t('library:subtitle.research.archive'), trash: t('library:subtitle.research.trash') },
-      general: { archive: t('library:subtitle.general.archive'), trash: t('library:subtitle.general.trash') },
-    }
-    const mode = workspaceModeController.getMode() === 'general' ? 'general' : 'research'
-    subtitleEl.textContent = subtitles[mode][activeTab === 'trash' ? 'trash' : 'archive']
-  }
-
   if (libTabTrash) {
     libTabTrash.classList.toggle('active', activeTab === 'trash')
     libTabTrash.setAttribute('aria-pressed', String(activeTab === 'trash'))
