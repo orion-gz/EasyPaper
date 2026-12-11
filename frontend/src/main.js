@@ -3630,8 +3630,8 @@ async function checkAuthentication() {
       const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, composerTools: aiPanelProvider, loadDocument: fetchLibraryDoc, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
       aiPanelAdapters ||= { ...Object.fromEntries(PAGE_KINDS.map(kind => [kind, createPageAdapter({ kind, mode: () => workspaceModeController.getMode(), label: k => workspaceModeController.getPageLabel(k), context: () => pageAiContext(kind), composerTools: aiPanelProvider })])), document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: whiteboardAiProvider }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: paper2codeAiProvider, modelSelection: () => paper2codeChatPicker.getValue(), navigate: hash => { location.hash = hash } }) }
       aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete, openExternal: openExternalUrl })
-      // Back/forward sit right of the AI panel button.
-      if (!$('workspace-history-nav')) mountHistoryNav(document.querySelector('.workspace-topnav-actions'))
+      // Back/forward sit at the left end of the top bar.
+      if (!$('workspace-history-nav')) mountHistoryNav(document.querySelector('.workspace-topnav'))
       await tabWorkspace.start(state.username, workspaceModeController.getMode())
     } else if (location.hash && location.hash.startsWith('#viewer?id=')) {
       // 뷰어로 바로 진입하는 경로라 라이브러리 화면이 렌더링되지 않으므로,
