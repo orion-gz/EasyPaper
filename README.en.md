@@ -5,7 +5,7 @@
 [![badge](https://shieldcn.dev/badge/README-Korean.svg?theme=blue)](./README.md)
 
 [![Stars](https://shieldcn.dev/github/stars/orion-gz/EasyPaper.svg)](https://github.com/orion-gz/EasyPaper/stargazers)
-[![badge](https://shieldcn.dev/github/orion-gz/EasyPaper/release.svg)](https://github.com/orion-gz/EasyPaper/releases) [![badge](https://shieldcn.dev/github/orion-gz/EasyPaper/ci.svg)](https://github.com/orion-gz/EasyPaper/actions)
+[![badge](https://shieldcn.dev/github/orion-gz/EasyPaper/release.svg)](https://github.com/orion-gz/EasyPaper/releases) [![badge](https://shieldcn.dev/badge/Download-orion--gz.github.io%2FEasyPaper-1a1a1d.svg)](https://orion-gz.github.io/EasyPaper/) [![badge](https://shieldcn.dev/github/orion-gz/EasyPaper/ci.svg)](https://github.com/orion-gz/EasyPaper/actions)
 [![Last Commit](https://shieldcn.dev/github/last-commit/orion-gz/EasyPaper.svg)](https://github.com/orion-gz/EasyPaper/commits/main)
 
 ![Runs on MacOS](https://shieldcn.dev/badge/Runs%20on-MacOS-000000.svg?mode=light&logo=apple&logoColor=fff) ![Runs on Windows](https://shieldcn.dev/badge/Runs%20on-Windows-0078D4.svg?logo=windows&logoColor=fff) ![Runs on Linux](https://shieldcn.dev/badge/Runs%20on-Linux-FCC624.svg?logo=linux&logoColor=000)
@@ -55,7 +55,7 @@ Switch between local use and a remote EasyPaper server in the desktop app. Sync 
 
 ### Desktop app
 
-You can download the installer for your platform from the [latest release](https://github.com/orion-gz/EasyPaper/releases/latest). The Tauri desktop app includes the backend sidecar, so no additional Python or Node.js installation is required.
+You can download the installer for your platform from the [download page](https://orion-gz.github.io/EasyPaper/) or the [latest release](https://github.com/orion-gz/EasyPaper/releases/latest). The Tauri desktop app includes the backend sidecar, so no additional Python or Node.js installation is required.
 
 | OS | Installer |
 |---|---|
@@ -126,3 +126,7 @@ npm run test:e2e
 EasyPaper detects installed and authenticated `agy`, `claude`, and `codex` CLIs at startup. Select any detected provider from the model picker; API providers and Ollama remain available as alternatives.
 
 See [CHANGELOG.md](./CHANGELOG.md) for release notes.
+
+## License
+
+EasyPaper is licensed under the [GNU AGPL-3.0](./LICENSE).
