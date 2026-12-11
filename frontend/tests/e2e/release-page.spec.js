@@ -279,3 +279,37 @@ test('local URLs are relative', () => {
   expect(urls.length).toBeGreaterThan(5)
   expect(urls.filter(url => url.startsWith('/'))).toEqual([])
 })
+
+test.describe('search and sharing metadata', () => {
+  test('the head names the canonical page and absolute preview image', async ({ page }) => {
+    await serveSite(page)
+    await page.goto(SITE)
+    const base = 'https://orion-gz.github.io/EasyPaper/'
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', base)
+    await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content', base)
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', `${base}media/viewer-en-light.jpg`)
+    await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute('content', 'summary_large_image')
+    const ld = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent())
+    expect(ld['@type']).toBe('SoftwareApplication')
+    expect(ld.license).toMatch(/agpl/i)
+  })
+  test('robots.txt points crawlers at the sitemap, which lists the page', () => {
+    const robots = fs.readFileSync(path.join(SITE_DIR, 'robots.txt'), 'utf8')
+    expect(robots).toContain('Sitemap: https://orion-gz.github.io/EasyPaper/sitemap.xml')
+    expect(fs.readFileSync(path.join(SITE_DIR, 'sitemap.xml'), 'utf8')).toContain('<loc>https://orion-gz.github.io/EasyPaper/</loc>')
+  })
+})
+
+test.describe('hero stability', () => {
+  test.use({ userAgent: UA.windows, locale: 'ko-KR', viewport: { width: 1440, height: 900 } })
+  test('opening other platforms does not move the headline', async ({ page }) => {
+    await serveSite(page)
+    await page.goto(SITE)
+    await page.waitForLoadState('networkidle')
+    const top = () => page.locator('.hero h1').evaluate(node => Math.round(node.getBoundingClientRect().top + scrollY))
+    const before = await top()
+    await page.locator('#download-other summary').click()
+    await expect(page.locator('#download-other li').first()).toBeVisible()
+    expect(await top()).toBe(before)
+  })
+})

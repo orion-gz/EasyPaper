@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://orion-gz.github.io/EasyPaper/sitemap.xml
