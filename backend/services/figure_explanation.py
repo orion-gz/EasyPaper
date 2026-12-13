@@ -17,12 +17,21 @@ VERSION = 1
 _inflight: dict[tuple, asyncio.Task] = {}
 
 _LABEL_RE = re.compile(r"^(Figure|Table)\s+(\S.{0,70})$")
-_ID_TOKEN = r"(?:[A-Za-z]{0,3}\d+[A-Za-z]?|[IVXLCDM]+)"
-_LIST_ITEM = rf"(?:\d{{1,3}}\s*[-–—]\s*\d{{1,3}}|{_ID_TOKEN})"
+_ROMAN_RE = r"(?-i:(?=[MDCLXVI])M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3}))(?![A-Za-z0-9]|\.\d)"
+_NUM_CORE_RE = r"(?:[A-Za-z][.．\-‐‑–—−:_]?)?\d+(?:[.．\-‐‑–—−:_]\d+)*"
+_SUBFIG_RE = r"(?:[A-Za-z](?![A-Za-z0-9]|\.\d)|\s*\(\s*[A-Za-z](?:\s*[-–—,]\s*[A-Za-z])*\s*\))"
+_SINGLE_ITEM_RE = rf"(?:{_NUM_CORE_RE}(?!\.\d)(?:{_SUBFIG_RE}|(?![A-Za-z0-9]))|{_ROMAN_RE})"
+_LIST_ITEM = rf"(?:\d{{1,3}}\s*[-–—]\s*\d{{1,3}}(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9])|{_SINGLE_ITEM_RE})"
 _LIST_TAIL = rf"(?:\s*(?:,\s*(?:and\s+)?|\s+and\s+|\s*&\s*){_LIST_ITEM})*"
 _KIND_PATTERNS = {
-    "Figure": re.compile(rf"\b(?:Figures?|Figs?\.?)\s+({_LIST_ITEM}{_LIST_TAIL})\b", re.IGNORECASE),
-    "Table": re.compile(rf"\b(?:Tables?|Tabs?\.?)\s+({_LIST_ITEM}{_LIST_TAIL})\b", re.IGNORECASE),
+    "Figure": re.compile(
+        rf"(?<![A-Za-z0-9])(Figures?\b|Figs?\b|그림)[.．]?\s*({_LIST_ITEM}{_LIST_TAIL})(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9])",
+        re.IGNORECASE,
+    ),
+    "Table": re.compile(
+        rf"(?<![A-Za-z0-9])(Tables?\b|Tabs?\b)[.．]?\s*({_LIST_ITEM}{_LIST_TAIL})(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9])",
+        re.IGNORECASE,
+    ),
 }
 
 _VISION_UNSUPPORTED_MARKERS = (
@@ -53,34 +62,59 @@ def _normalize_label(label: str) -> str:
     return f"{kind} {identifier}"
 
 
-def _expand_identifiers(raw_list: str) -> set[str]:
+def _normalize_id_token(token: str) -> str:
+    cleaned = token.strip().rstrip(".")
+    cleaned = cleaned.replace("．", ".")
+    cleaned = re.sub(r"[‐‑–—−]", "-", cleaned)
+    return cleaned.lower()
+
+
+def _expand_identifiers(raw_list: str, keyword: str = "") -> set[str]:
     found: set[str] = set()
+    is_plural = keyword.strip().rstrip(".").lower().endswith("s")
     parts = re.split(r"\s*(?:,|;|&|\band\b)\s*", raw_list, flags=re.IGNORECASE)
     for part in parts:
         token = part.strip().rstrip(".")
         if not token:
             continue
-        span = re.fullmatch(r"(\d{1,3})\s*[-–—]\s*(\d{1,3})", token)
+        span = re.fullmatch(r"(\d{1,3})\s*([-–—])\s*(\d{1,3})", token)
         if span:
-            start, end = int(span.group(1)), int(span.group(2))
-            if 0 <= end - start <= 30:
+            start, sep, end = int(span.group(1)), span.group(2), int(span.group(3))
+            found.add(f"{start}-{end}")
+            if 0 <= end - start <= 30 and (is_plural or sep in ("–", "—") or (end - start) >= 2):
                 found.update(str(n) for n in range(start, end + 1))
-        else:
-            found.add(token.lower())
+            continue
+        norm = _normalize_id_token(token)
+        found.add(norm)
+        # Strip trailing parenthesized or single-letter subfigure suffix so "Fig. 2a" matches "Figure 2".
+        base = re.sub(r"\s*\(\s*[a-z](?:\s*[-,]\s*[a-z])*\s*\)$", "", norm)
+        base = re.sub(r"(?<=\d)[a-z]$", "", base)
+        if base and base != norm:
+            found.add(base)
     return found
 
 
-def _duplicates_caption(quote: str, caption: str | None) -> bool:
+def _strip_markup(text: str) -> str:
+    cleaned = (text or "").replace("\ue000", "").replace("**", "")
+    return re.sub(r"\s+", " ", cleaned).strip().lower()
+
+
+def _duplicates_caption(quote: str, caption: str | None, match_line: str = "") -> bool:
     if not caption:
         return False
-    norm_quote = re.sub(r"\s+", " ", quote).strip().lower()
-    norm_cap = re.sub(r"\s+", " ", caption).strip().lower()
-    if not norm_quote or not norm_cap:
+    norm_cap = _strip_markup(caption)
+    if not norm_cap:
         return False
-    if norm_quote == norm_cap or norm_quote in norm_cap:
-        return True
-    if norm_cap in norm_quote and (len(norm_quote) - len(norm_cap)) < 40:
-        return True
+    for candidate in (match_line, quote):
+        norm_cand = _strip_markup(candidate)
+        if not norm_cand:
+            continue
+        if norm_cand == norm_cap or norm_cand in norm_cap:
+            return True
+        if norm_cap in norm_cand and (candidate == match_line or (len(norm_cand) - len(norm_cap)) < 40):
+            return True
+        if len(norm_cap) >= 24 and norm_cap[:60] in norm_cand:
+            return True
     return False
 
 
@@ -96,7 +130,7 @@ def collect_figure_contexts(
     if limit <= 0:
         return []
     kind, identifier = parse_figure_label(label)
-    target_id = identifier.lower()
+    target_id = _normalize_id_token(identifier)
     pattern = _KIND_PATTERNS[kind]
 
     found: list[dict] = []
@@ -106,17 +140,20 @@ def collect_figure_contexts(
         if bibliography or not text:
             continue
         for match in pattern.finditer(text):
-            if target_id not in _expand_identifiers(match.group(1)):
+            if target_id not in _expand_identifiers(match.group(2), match.group(1)):
                 continue
             start, end = match.start(), match.end()
+            line_left = text.rfind("\n", 0, start)
+            line_right = text.find("\n", end)
+            match_line = text[line_left + 1 if line_left >= 0 else 0 : line_right if line_right >= 0 else len(text)]
             para_left = text.rfind("\n\n", 0, start)
             left = max(para_left + 2 if para_left >= 0 else 0, start - 250)
             para_right = text.find("\n\n", end)
             right = min(para_right if para_right >= 0 else len(text), end + 250)
-            quote = re.sub(r"\s+", " ", text[left:right]).strip()
+            quote = re.sub(r"\s+", " ", text[left:right].replace("\ue000", "")).strip()
             if len(quote) > 500:
                 quote = quote[:499].rstrip() + "…"
-            if not quote or _duplicates_caption(quote, caption):
+            if not quote or _duplicates_caption(quote, caption, match_line=match_line):
                 continue
             key = (page_num, quote.lower())
             if key in seen:
@@ -240,8 +277,22 @@ def _resolve_target(doc: dict, pdf_path: str, norm_label: str, figure_page: int 
             precise_exists = _has_precise_page_cache(doc, pdf_path, int(found["page"]))
             return found, not precise_exists
 
-    from services.pdf_parser import extract_pdf_images
-    extracted = extract_pdf_images(pdf_path, doc.get("parser_engine") or "pymupdf")
+    engine = doc.get("parser_engine") or "pymupdf"
+    if engine in {"marker", "mineru"}:
+        from services import reparse as reparse_svc
+        payload = reparse_svc.load_document_parse(doc_id, doc, pdf_path)
+        extracted = (payload or {}).get("images") or []
+    else:
+        from services.pdf_parser import extract_pdf_images
+        extracted = extract_pdf_images(pdf_path, engine)
+        cache_svc.save_images_cache(
+            doc_id,
+            pdf_path,
+            extracted,
+            doc.get("parser_engine"),
+            doc.get("parser_version"),
+            doc.get("content_revision"),
+        )
     picked = _pick_region(extracted, norm_label, figure_page)
     if picked:
         return picked, False

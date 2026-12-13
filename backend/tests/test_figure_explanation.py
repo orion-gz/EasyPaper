@@ -501,3 +501,127 @@ def test_figure_explanation_api_post_caches_forces_and_maps_errors(test_client, 
         assert err_resp.status_code == 502
 
 
+def test_collect_figure_contexts_handles_chapter_dotted_dashed_subfig_korean_and_rejects_roman_false_positives():
+    from services.figure_explanation import collect_figure_contexts
+
+    pages = [
+        {
+            "page_num": 1,
+            "text": (
+                "See Figure 4.18 for the full transformer stack.\n\n"
+                "As shown in Fig. 1-2, throughput peaks at batch size 64.\n\n"
+                "Figs. 1–3 compare all baseline architectures.\n\n"
+                "Tab. A.2 lists every training hyperparameter.\n\n"
+                "Fig. 2a highlights attention heads in layer 6.\n\n"
+                "그림 1.2는 전체 파이프라인 구조를 요약한다.\n\n"
+                "In Fig. i.e., an unrelated Latin abbreviation appears here.\n\n"
+                "Table c. lowercase letter should not trigger a Roman numeral match."
+            ),
+        },
+    ]
+
+    fig418 = collect_figure_contexts(pages, "Figure 4.18", figure_page=1)
+    assert len(fig418) == 1
+    assert "4.18" in fig418[0]["quote"]
+
+    # Figure 4 must NOT be polluted by Figure 4.18
+    fig4 = collect_figure_contexts(pages, "Figure 4", figure_page=1)
+    assert fig4 == []
+
+    # Singular Fig. 1-2 matches Figure 1-2; plural Figs. 1–3 matches Figure 2
+    fig1_2 = collect_figure_contexts(pages, "Figure 1-2", figure_page=1)
+    assert len(fig1_2) == 1
+    assert "Fig. 1-2" in fig1_2[0]["quote"]
+
+    # Figure 2 matches both plural range Figs. 1–3 and subfigure Fig. 2a
+    fig2 = collect_figure_contexts(pages, "Figure 2", figure_page=1)
+    quotes2 = [item["quote"] for item in fig2]
+    assert any("Figs. 1–3" in q for q in quotes2)
+    assert any("Fig. 2a" in q for q in quotes2)
+
+    # Appendix table Tab. A.2
+    tab_a2 = collect_figure_contexts(pages, "Table A.2", figure_page=1)
+    assert len(tab_a2) == 1
+    assert "Tab. A.2" in tab_a2[0]["quote"]
+
+    # Korean 그림 1.2
+    fig12 = collect_figure_contexts(pages, "Figure 1.2", figure_page=1)
+    assert len(fig12) == 1
+    assert "그림 1.2" in fig12[0]["quote"]
+
+    # Lowercase Latin abbreviations must not match Roman numerals I / C
+    assert collect_figure_contexts(pages, "Figure I", figure_page=1) == []
+    assert collect_figure_contexts(pages, "Table C", figure_page=1) == []
+
+
+def test_collect_figure_contexts_filters_markdown_bold_sentinel_and_single_newline_captions():
+    from services.figure_explanation import collect_figure_contexts
+
+    caption = "**Figure 2.** Latency across batch sizes for model A and model B on H100 GPUs."
+    # Simulate pdfplumber single-newline output + PyMuPDF indent sentinel without ** markers
+    pages = [
+        {
+            "page_num": 2,
+            "text": (
+                "Introductory paragraph discussing setup before the chart.\n"
+                "\ue000Figure 2. Latency across batch sizes for model A and model B on H100 GPUs.\n"
+                "Next unrelated paragraph discussing memory bandwidth in detail."
+            ),
+        },
+        {
+            "page_num": 3,
+            "text": "As seen in Fig. 2, model A stays below 12ms up to batch size 32.",
+        },
+    ]
+
+    contexts = collect_figure_contexts(pages, "Figure 2", caption=caption, figure_page=2)
+    assert len(contexts) == 1
+    assert contexts[0]["page_num"] == 3
+    assert "stays below 12ms" in contexts[0]["quote"]
+
+
+def test_resolve_target_uses_load_document_parse_for_marker_mineru_and_saves_cache_for_pymupdf(isolated_dirs, tmp_path, monkeypatch):
+    from services.figure_explanation import _resolve_target
+    import services.pdf_parser as pdf_parser
+
+    pdf_path = _make_sample_pdf(tmp_path)
+    table_region = {"page": 2, "left": 10, "top": 10, "width": 80, "height": 30, "label": "Table 1", "caption": "Table 1: Metrics."}
+
+    # 1. Marker/MinerU must route through reparse.load_document_parse, NOT in-process extract_pdf_images
+    isolated_dirs["db"].db_save_document(
+        "doc-marker-tbl", "testuser", "paper.pdf", pdf_path, 3, {"title": "Marker"},
+        parser_engine="marker",
+    )
+    marker_doc = isolated_dirs["db"].db_get_document("doc-marker-tbl")
+    monkeypatch.setattr("services.cache.get_cached_images", lambda *_a, **_k: None)
+    monkeypatch.setattr(pdf_parser, "extract_pdf_images", lambda *_a, **_k: pytest.fail("must not call in-process extract_pdf_images for marker"))
+
+    parse_calls = []
+    def fake_load_document_parse(doc_id, doc, path):
+        parse_calls.append((doc_id, doc.get("parser_engine")))
+        return {"images": [table_region]}
+
+    monkeypatch.setattr("services.reparse.load_document_parse", fake_load_document_parse)
+
+    region, is_prov = _resolve_target(marker_doc, pdf_path, "Table 1", None)
+    assert region["label"] == "Table 1"
+    assert is_prov is False
+    assert parse_calls == [("doc-marker-tbl", "marker")]
+
+    # 2. PyMuPDF fallback persists extracted images via save_images_cache
+    isolated_dirs["db"].db_save_document(
+        "doc-pymupdf-tbl", "testuser", "paper.pdf", pdf_path, 3, {"title": "PyMuPDF"},
+        parser_engine="pymupdf",
+    )
+    pymupdf_doc = isolated_dirs["db"].db_get_document("doc-pymupdf-tbl")
+    saved_caches = []
+    monkeypatch.setattr(pdf_parser, "extract_pdf_images", lambda *_a, **_k: [table_region])
+    monkeypatch.setattr("services.cache.save_images_cache", lambda *args, **kwargs: saved_caches.append((args, kwargs)))
+
+    region2, is_prov2 = _resolve_target(pymupdf_doc, pdf_path, "Table 1", None)
+    assert region2["label"] == "Table 1"
+    assert is_prov2 is False
+    assert len(saved_caches) == 1
+
+
+
