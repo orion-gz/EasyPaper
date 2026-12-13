@@ -44,6 +44,8 @@ GRAPH_PROVIDER = os.getenv("GRAPH_PROVIDER", "")
 GRAPH_MODEL = os.getenv("GRAPH_MODEL", "")
 WHITEBOARD_PROVIDER = os.getenv("WHITEBOARD_PROVIDER", "")
 WHITEBOARD_MODEL = os.getenv("WHITEBOARD_MODEL", "")
+FIGURE_PROVIDER = os.getenv("FIGURE_PROVIDER", "")
+FIGURE_MODEL = os.getenv("FIGURE_MODEL", "")
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
@@ -456,6 +458,20 @@ def get_whiteboard_model() -> str:
         return lab['model']
     return WHITEBOARD_MODEL or get_chat_model()
 
+def get_figure_provider() -> str:
+    from services.lab import selection
+    lab = selection()
+    if lab:
+        return ('openai' if lab['provider'] == 'vllm' else lab['provider'])
+    return FIGURE_PROVIDER or get_analysis_provider()
+
+def get_figure_model() -> str:
+    from services.lab import selection
+    lab = selection()
+    if lab:
+        return lab['model']
+    return FIGURE_MODEL or get_analysis_model()
+
 def get_openai_api_key() -> str:
     return OPENAI_API_KEY
 
@@ -493,11 +509,13 @@ def update_system_settings(
     graph_model: str = "",
     whiteboard_provider: str = "",
     whiteboard_model: str = "",
+    figure_provider: str = "",
+    figure_model: str = "",
     default_ai_provider: str = "",
     default_ai_model: str = "",
     github_token: str = "",
 ):
-    global OLLAMA_HOST, TRANS_PROVIDER, TRANS_MODEL, CHAT_PROVIDER, CHAT_MODEL, DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL, ANALYSIS_PROVIDER, ANALYSIS_MODEL, LIBRARY_PROVIDER, LIBRARY_MODEL, GRAPH_PROVIDER, GRAPH_MODEL, WHITEBOARD_PROVIDER, WHITEBOARD_MODEL, OPENAI_API_KEY, GEMINI_API_KEY, CLAUDE_API_KEY, GITHUB_TOKEN, OPENALEX_MAILTO, PDF_PARSER_ENGINE
+    global OLLAMA_HOST, TRANS_PROVIDER, TRANS_MODEL, CHAT_PROVIDER, CHAT_MODEL, DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL, ANALYSIS_PROVIDER, ANALYSIS_MODEL, LIBRARY_PROVIDER, LIBRARY_MODEL, GRAPH_PROVIDER, GRAPH_MODEL, WHITEBOARD_PROVIDER, WHITEBOARD_MODEL, FIGURE_PROVIDER, FIGURE_MODEL, OPENAI_API_KEY, GEMINI_API_KEY, CLAUDE_API_KEY, GITHUB_TOKEN, OPENALEX_MAILTO, PDF_PARSER_ENGINE
 
     global TRANS_SERVER_ID
     if (trans_provider, trans_model) != (TRANS_PROVIDER, TRANS_MODEL):
@@ -517,6 +535,8 @@ def update_system_settings(
     GRAPH_MODEL = graph_model
     WHITEBOARD_PROVIDER = whiteboard_provider
     WHITEBOARD_MODEL = whiteboard_model
+    FIGURE_PROVIDER = figure_provider
+    FIGURE_MODEL = figure_model
     OPENAI_API_KEY = openai_api_key
     GEMINI_API_KEY = gemini_api_key
     CLAUDE_API_KEY = claude_api_key
@@ -541,6 +561,8 @@ def update_system_settings(
         "GRAPH_MODEL": graph_model,
         "WHITEBOARD_PROVIDER": whiteboard_provider,
         "WHITEBOARD_MODEL": whiteboard_model,
+        "FIGURE_PROVIDER": figure_provider,
+        "FIGURE_MODEL": figure_model,
         "OPENAI_API_KEY": openai_api_key,
         "GEMINI_API_KEY": gemini_api_key,
         "CLAUDE_API_KEY": claude_api_key,

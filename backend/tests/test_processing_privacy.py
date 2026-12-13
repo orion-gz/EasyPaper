@@ -378,3 +378,26 @@ def test_classification_operation_is_allowed_while_pending(monkeypatch):
         {"processing_policy": "inherit", "classification_status": "pending"}, "classification",
     )
     assert status["processing_policy"] == "inherit"
+
+
+def test_figure_explanation_processing_policy_and_status(monkeypatch):
+    from services.processing_policy import document_processing_status
+
+    monkeypatch.setattr("config.get_ollama_host", lambda: "http://localhost:11434")
+    for getter in ("get_trans_provider", "get_chat_provider", "get_analysis_provider", "get_library_provider"):
+        monkeypatch.setattr(f"config.{getter}", lambda: "ollama")
+    monkeypatch.setattr("config.get_figure_provider", lambda: "ollama")
+    assert document_processing_status({"processing_policy": "inherit"})["badge"] == "local_processing"
+
+    monkeypatch.setattr("config.get_figure_provider", lambda: "openai")
+    status = document_processing_status({"processing_policy": "inherit"})
+    assert status["badge"] == "external_transfer"
+    assert "figure_explanation" in status["external_operations"]
+    assert "page_image" in status["transfer_items"]
+
+    with pytest.raises(HTTPException) as exc_info:
+        ensure_processing_allowed({"processing_policy": "local_only"}, "figure_explanation")
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail["code"] == "external_processing_blocked"
+    assert exc_info.value.detail["params"] == {"provider": "openai", "operation": "figure_explanation"}
+
