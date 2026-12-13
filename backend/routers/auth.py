@@ -169,7 +169,7 @@ async def check_auth(username: str = Depends(get_current_user)):
         "status": "authenticated",
         "username": username,
         "account_id": profile.get("id"),
-        "must_change_password": bool(profile.get("must_change_password")),
+        "must_change_password": bool(profile.get("must_change_password")) or auth_service.default_admin_password_in_use(username),
         "is_admin": is_admin,
         "system_update_supported": is_git_system_update_supported(),
         "boot_id": SERVER_BOOT_ID,

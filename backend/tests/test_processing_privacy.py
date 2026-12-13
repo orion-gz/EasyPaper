@@ -401,3 +401,54 @@ def test_figure_explanation_processing_policy_and_status(monkeypatch):
     assert exc_info.value.detail["code"] == "external_processing_blocked"
     assert exc_info.value.detail["params"] == {"provider": "openai", "operation": "figure_explanation"}
 
+
+
+def _local_only_doc(isolated_dirs, doc_id):
+    _create_doc(isolated_dirs, doc_id)
+    isolated_dirs["db"].db_update_processing_policy(doc_id, "local_only")
+
+
+def _forbid_openalex(monkeypatch):
+    async def fail(*_args, **_kwargs):
+        raise AssertionError("OpenAlex must not see local-only documents")
+    monkeypatch.setattr("services.reference_linker.resolve_reference", fail)
+    monkeypatch.setattr("services.reference_linker.resolve_paper_metadata", fail)
+
+
+def test_local_only_blocks_reference_and_bibliography_lookups(test_client, isolated_dirs, monkeypatch):
+    import json
+    from services.library import save_page_insight
+    _local_only_doc(isolated_dirs, "lookup-local")
+    save_page_insight("lookup-local", 0, "reference_list", json.dumps({"1": "A. Author. Some Paper. 2020."}))
+    _forbid_openalex(monkeypatch)
+
+    reference = test_client.get("/api/library/lookup-local/references/1")
+    assert reference.status_code == 409
+    assert reference.json()["code"] == "external_processing_blocked"
+
+    bibliography = test_client.get("/api/library/lookup-local/bibliography?refresh=true")
+    assert bibliography.status_code == 200
+    assert bibliography.json() == {"venue": None, "doi": None, "arxiv_id": None, "citation_count": None}
+    assert "bibliography" not in isolated_dirs["db"].db_get_document("lookup-local")["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_reading_recommendations_never_seed_from_local_only(isolated_dirs, monkeypatch):
+    from services import knowledge_graph
+    for doc_id in ("rec-a", "rec-b"):
+        _create_doc(isolated_dirs, doc_id)
+    _local_only_doc(isolated_dirs, "rec-local")
+    seen = []
+
+    async def fake_recommendations(titles, categories):
+        seen.extend(titles)
+        return []
+    monkeypatch.setattr("services.llm_client.generate_reading_recommendations", fake_recommendations)
+
+    await knowledge_graph.get_reading_recommendations("testuser", force=True)
+    assert len(seen) == 2
+
+    isolated_dirs["db"].db_update_processing_policy("rec-a", "local_only")
+    seen.clear()
+    assert await knowledge_graph.get_reading_recommendations("testuser", force=True) == []
+    assert seen == []

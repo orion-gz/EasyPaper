@@ -1227,7 +1227,7 @@ async def resolve_library_reference(doc_id: str, ref_num: str, current_user: str
     """특정 번호의 참고문헌을 외부(OpenAlex, 가능하면 arXiv)에서
     검색해 링크를 반환합니다. 결과(성공/실패 모두)는 캐시해 같은 항목을
     반복 조회하지 않습니다."""
-    require_owned_document(doc_id, current_user)
+    doc = require_owned_document(doc_id, current_user)
 
     from services.library import get_page_insight, save_page_insight
 
@@ -1254,6 +1254,8 @@ async def resolve_library_reference(doc_id: str, ref_num: str, current_user: str
     if not ref_text:
         raise HTTPException(status_code=404, detail="해당 번호의 참고문헌을 찾을 수 없습니다.")
 
+    from services.processing_policy import ensure_external_lookup_allowed
+    ensure_external_lookup_allowed(doc)
     from services.reference_linker import resolve_reference
     result = await resolve_reference(ref_text)
     save_page_insight(doc_id, 0, "reference_url", json.dumps(result or {}, ensure_ascii=False), suffix=cache_suffix)
@@ -1525,11 +1527,16 @@ async def get_library_bibliography(
     if cached and not refresh:
         return cached
 
+    empty = {"venue": None, "doi": None, "arxiv_id": None, "citation_count": None}
+    from services.processing_policy import has_local_only
+    if has_local_only([doc]):
+        return cached or empty  # not cached: lifting the policy later should look it up
+
     from services.reference_linker import resolve_paper_metadata
     title = meta.get("title") or doc.get("filename") or ""
     result = await resolve_paper_metadata(title)
 
-    bibliography = result or {"venue": None, "doi": None, "arxiv_id": None, "citation_count": None}
+    bibliography = result or empty
     patch_document_metadata(doc_id, {"bibliography": bibliography})
     return bibliography
 

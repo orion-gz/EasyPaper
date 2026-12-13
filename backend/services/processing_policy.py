@@ -32,6 +32,24 @@ def normalize_processing_policy(value: str) -> str:
     return policy
 
 
+def has_local_only(documents: Iterable[dict]) -> bool:
+    """Bibliographic lookups (OpenAlex) send titles and reference text off the
+    machine, so anything derived from a local-only document must skip them."""
+    return any(
+        normalize_processing_policy(doc.get("processing_policy", "inherit")) == "local_only"
+        for doc in documents
+    )
+
+
+def ensure_external_lookup_allowed(document: dict) -> None:
+    if has_local_only([document]):
+        raise HTTPException(status_code=409, detail={
+            "code": "external_processing_blocked",
+            "params": {"provider": "openalex", "operation": "reference_lookup"},
+            "fallback": "This document allows local processing only, so external bibliography lookups are off.",
+        })
+
+
 def is_loopback_ollama_host(host: str) -> bool:
     """Only an explicit loopback hostname/address counts as local processing."""
     try:

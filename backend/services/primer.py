@@ -246,7 +246,9 @@ async def generate_primer(
 
     external_matches = []
     recommended_titles = llm_part.get("recommended_titles", [])
-    if recommended_titles:
+    from services.db import db_get_document
+    from services.processing_policy import has_local_only
+    if recommended_titles and not has_local_only([db_get_document(doc_id) or {}]):
         try:
             library_title_words = [_normalize_words(m["title"]) for m in library_matches]
             external_matches = await _resolve_recommended_titles(recommended_titles, library_title_words)

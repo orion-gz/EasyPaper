@@ -928,17 +928,22 @@ async def chat_page_stream(data: PageChatRequest, current_user: str = Depends(ge
         tail: List[str] = []
         korean = bool(re.search("[가-힣]", latest_question))
 
-        def research_titles() -> List[str]:
+        def research_docs() -> List[dict]:
             from services.library import list_documents
-            docs = list_documents(username=current_user, document_mode="research")
-            return [(d.get("metadata") or {}).get("title") or d["filename"] for d in docs]
+            return list_documents(username=current_user, document_mode="research")
 
         async def finish(answer: str) -> str:
             try:
                 titles = parse_paper_lines("".join(tail))
                 if not titles:
                     return ""
-                return await outside_papers_note(titles, await asyncio.to_thread(research_titles), korean)
+                docs = await asyncio.to_thread(research_docs)
+                # A local model saw local-only papers, so its titles must not reach OpenAlex.
+                from services.processing_policy import has_local_only
+                if not external and has_local_only(docs):
+                    return ""
+                library_titles = [(d.get("metadata") or {}).get("title") or d["filename"] for d in docs]
+                return await outside_papers_note(titles, library_titles, korean)
             except Exception:
                 logging.getLogger(__name__).exception("outside papers note failed")
                 return ""
