@@ -171,3 +171,53 @@ def test_system_settings_api_round_trips_figure_provider_and_validates(test_clie
     )
     assert bad_resp.status_code == 400
 
+
+@pytest.mark.asyncio
+async def test_stream_chat_selects_figure_group_and_forwards_effort(monkeypatch):
+    seen = []
+
+    async def fake_stream_claude(messages, model=None, temperature=0.5, cache_prompt=False, effort_override=None):
+        seen.append(("claude", model, cache_prompt, effort_override))
+        yield "explained-claude"
+
+    async def fake_stream_codex(prompt, model=None, session_id=None, is_chat=False, fresh_prompt=None, image_path=None, effort_override=None):
+        seen.append(("codex", model, llm_client.is_ephemeral_session(session_id), effort_override))
+        yield "explained-codex"
+
+    monkeypatch.setattr(llm_client, "get_figure_provider", lambda: "claude")
+    monkeypatch.setattr(llm_client, "get_figure_model", lambda: "claude-haiku-4-5")
+    monkeypatch.setattr(llm_client, "stream_claude", fake_stream_claude)
+
+    tokens = [
+        tok async for tok in llm_client.stream_chat(
+            "sys",
+            [{"role": "user", "content": "explain"}],
+            session_id=llm_client.ephemeral_session_id("doc-1"),
+            config_group="figure",
+            usage_label="figure_explanation",
+            effort_override="low",
+        )
+    ]
+    assert tokens == ["explained-claude"]
+
+    monkeypatch.setattr(llm_client, "get_figure_provider", lambda: "codex")
+    monkeypatch.setattr(llm_client, "get_figure_model", lambda: "gpt-5.4-mini")
+    monkeypatch.setattr(llm_client, "stream_codex", fake_stream_codex)
+
+    codex_tokens = [
+        tok async for tok in llm_client.stream_chat(
+            "sys",
+            [{"role": "user", "content": "explain"}],
+            session_id=llm_client.ephemeral_session_id("doc-1"),
+            config_group="figure",
+            usage_label="figure_explanation",
+            effort_override="low",
+        )
+    ]
+    assert codex_tokens == ["explained-codex"]
+    assert seen == [
+        ("claude", "claude-haiku-4-5", False, "low"),
+        ("codex", "gpt-5.4-mini", True, "low"),
+    ]
+
+
