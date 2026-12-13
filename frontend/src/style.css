@@ -7929,6 +7929,16 @@ body.light-theme .figure-preview-ai {
 .figure-preview-ai-list li:last-child {
   margin-bottom: 0;
 }
+.figure-preview-ai-body code {
+  font-family: var(--font-mono, monospace);
+  font-size: 11.5px;
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-hover, rgba(255, 255, 255, 0.08));
+}
+body.light-theme .figure-preview-ai-body code {
+  background: rgba(15, 23, 42, 0.07);
+}
 .figure-preview-ai-status {
   margin: 0;
   font-size: 12px;

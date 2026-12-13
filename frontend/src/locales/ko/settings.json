@@ -277,7 +277,7 @@
   "dataTransfer.tooLarge": "ZIP 파일이 4 GiB 제한을 초과합니다.",
   "figurePreviewEnabled": "그림·표·수식 참조 미리보기",
   "figureAutoExplain": "Figure/Table AI 자동 설명",
-  "figureAutoExplainDescription": "미리보기 하단에 그림·표 AI 설명을 자동 생성합니다 (AI 토큰 사용)",
+  "figureAutoExplainDescription": "미리보기 하단에 그림·표 AI 설명을 자동 생성합니다 · AI 토큰 사용 (모델: 설정 → AI·모델)",
   "figureOverlayTrigger": "참조 미리보기 표시 방식",
   "figureOverlayHover": "마우스 올리기",
   "figureOverlayClick": "클릭",

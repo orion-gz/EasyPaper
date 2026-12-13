@@ -175,6 +175,30 @@ test('independent per-panel controllers isolate pinned panel from transient hove
   pinned.controller.close()
 })
 
+test('pauseAuto stops pending hover auto-generation during hide grace period and resumeAuto preserves remaining dwell', async () => {
+  const state = setup()
+  state.controller.open(ctx, [{ label: 'Figure 1', page: 2 }], { delay: 90 })
+  await flush()
+  state.controller.pauseAuto()
+  await new Promise(resolve => setTimeout(resolve, 40))
+  assert.equal(state.explainCalls.length, 0)
+
+  // Moving cursor into tooltip immediately after pause must NOT shorten remaining dwell
+  state.controller.resumeAuto(10)
+  await new Promise(resolve => setTimeout(resolve, 35))
+  assert.equal(state.explainCalls.length, 0)
+
+  // After remaining dwell elapses, generation starts
+  await new Promise(resolve => setTimeout(resolve, 85))
+  assert.equal(state.explainCalls.length, 1)
+
+  // Resuming after close must be a no-op
+  state.controller.close()
+  state.controller.resumeAuto(0)
+  await flush()
+  assert.equal(state.explainCalls.length, 1)
+})
+
 function makeMiniElement(tag) {
   const listeners = new Map()
   const el = {
@@ -287,6 +311,47 @@ test('renderFigureExplanations renders formatted explanation, handles special er
     const status3 = section3.querySelector('.figure-preview-ai-body').children[0]
     assert.equal(status3.children[1].textContent, 'viewer:figureExplanation.labCliUnsupported')
     assert.equal(section3.querySelector('.figure-preview-ai-action').hidden, true)
+  } finally {
+    globalThis.document = origDoc
+  }
+})
+
+test('renderFigureExplanations updates duplicate slots and safely formats inline code and bold', () => {
+  const origDoc = globalThis.document
+  globalThis.document = {
+    createElement: tag => makeMiniElement(tag),
+    createTextNode: text => ({ nodeType: 3, textContent: String(text) }),
+  }
+  try {
+    const root = makeMiniElement('div')
+    const slotA = makeMiniElement('div')
+    slotA.className = 'figure-preview-ai-slot'
+    slotA.setAttribute('data-figure-key', 'Figure 1#2')
+    const slotB = makeMiniElement('div')
+    slotB.className = 'figure-preview-ai-slot'
+    slotB.setAttribute('data-figure-key', 'Figure 1#2')
+    root.append(slotA, slotB)
+
+    renderFigureExplanations(root, [
+      {
+        key: 'Figure 1#2',
+        label: 'Figure 1',
+        page: 2,
+        state: 'complete',
+        result: { status: 'complete', explanation: 'Uses `AdamW` with **cosine** decay and <script>alert(1)</script>.' },
+        errorCode: null,
+      },
+    ], { t: key => key, run: () => {}, reposition: () => {} })
+
+    for (const slot of [slotA, slotB]) {
+      const section = slot.querySelector('.figure-preview-ai')
+      assert.ok(section)
+      assert.equal(section.querySelectorAll('code').length, 1)
+      assert.equal(section.querySelectorAll('code')[0].textContent, 'AdamW')
+      assert.equal(section.querySelectorAll('strong').length, 1)
+      assert.equal(section.querySelectorAll('strong')[0].textContent, 'cosine')
+      assert.equal(section.querySelectorAll('script').length, 0)
+    }
   } finally {
     globalThis.document = origDoc
   }

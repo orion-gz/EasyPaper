@@ -624,4 +624,102 @@ def test_resolve_target_uses_load_document_parse_for_marker_mineru_and_saves_cac
     assert len(saved_caches) == 1
 
 
+@pytest.mark.asyncio
+async def test_inflight_isolates_force_and_provisional_to_precise_upgrade(isolated_dirs, tmp_path, monkeypatch):
+    import asyncio
+    from services.figure_explanation import request_explanation
+    import services.image_window as image_window
+
+    pdf_path = _make_sample_pdf(tmp_path)
+    isolated_dirs["db"].db_save_document(
+        "doc-inflight", "testuser", "paper.pdf", pdf_path, 3, {"title": "Inflight"},
+        parser_engine="marker",
+    )
+    doc = isolated_dirs["db"].db_get_document("doc-inflight")
+    region = {"page": 2, "left": 10, "top": 10, "width": 50, "height": 30, "label": "Figure 1", "caption": "Figure 1."}
+
+    provisional_flag = True
+    started1 = asyncio.Event()
+    started2 = asyncio.Event()
+    gate1 = asyncio.Event()
+    gate2 = asyncio.Event()
+    call_count = 0
+
+    def fake_load_window(doc_id, d, path, page, single=False):
+        return {"start": page, "end": page, "images": [region], "provisional": provisional_flag}
+
+    async def fake_stream_chat(*_a, **_k):
+        nonlocal call_count
+        call_count += 1
+        my_call = call_count
+        if my_call == 1:
+            started1.set()
+            await gate1.wait()
+        elif my_call == 2:
+            started2.set()
+            await gate2.wait()
+        yield f"Result #{my_call}"
+
+    monkeypatch.setattr("services.library.get_pdf_path", lambda _doc_id: pdf_path)
+    monkeypatch.setattr("services.cache.get_cached_images", lambda *_a, **_k: None)
+    monkeypatch.setattr(image_window, "load_image_window", fake_load_window)
+    monkeypatch.setattr(image_window, "CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr("services.reparse.load_document_pages", lambda *_a, **_k: [{"page_num": 2, "text": "See Fig. 1."}])
+    monkeypatch.setattr("services.llm_client.stream_chat", fake_stream_chat)
+    monkeypatch.setattr("config.get_figure_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_figure_model", lambda: "gpt-4o-mini")
+
+    # Start provisional task #1
+    t_prov = asyncio.create_task(request_explanation(doc, "Figure 1", "ko", figure_page=2))
+    await asyncio.wait_for(started1.wait(), timeout=2)
+    assert call_count == 1
+
+    # Precise completes while task #1 is still running -> task #2 must NOT coalesce onto provisional task #1
+    provisional_flag = False
+    t_precise = asyncio.create_task(request_explanation(doc, "Figure 1", "ko", figure_page=2))
+    await asyncio.wait_for(started2.wait(), timeout=2)
+    assert call_count == 2
+
+    # Explicit force=True while task #2 is running -> task #3 must NOT coalesce onto task #2
+    t_force = asyncio.create_task(request_explanation(doc, "Figure 1", "ko", figure_page=2, force=True))
+    r_force = await asyncio.wait_for(t_force, timeout=2)
+    assert call_count == 3
+
+    gate1.set()
+    gate2.set()
+    r_prov, r_precise = await asyncio.gather(t_prov, t_precise)
+    assert r_prov["provisional"] is True
+    assert r_precise["provisional"] is False
+    assert r_precise["explanation"] == "Result #2"
+    assert r_force["explanation"] == "Result #3"
+
+
+def test_resolve_target_marks_provisional_when_resolve_figure_hits_stale_provisional_file(isolated_dirs, tmp_path, monkeypatch):
+    import json
+    from services.figure_explanation import _resolve_target
+    import services.image_window as image_window
+
+    pdf_path = _make_sample_pdf(tmp_path)
+    isolated_dirs["db"].db_save_document(
+        "doc-stale-prov", "testuser", "paper.pdf", pdf_path, 3, {"title": "Stale Prov"},
+        parser_engine="marker",
+    )
+    doc = isolated_dirs["db"].db_get_document("doc-stale-prov")
+    identity = image_window._cache_identity("doc-stale-prov", doc, pdf_path)
+
+    # Precise cache file exists on disk for page 2, but ONLY contains Table 1 (not Figure 1)
+    precise_file = image_window._page_cache_path(tmp_path, "doc-stale-prov", identity, 2)
+    precise_file.write_text(json.dumps([{"page": 2, "label": "Table 1", "left": 0, "top": 0, "width": 50, "height": 20}]), encoding="utf-8")
+
+    stale_fig = {"page": 2, "label": "Figure 1", "left": 10, "top": 10, "width": 40, "height": 30}
+    monkeypatch.setattr("services.cache.get_cached_images", lambda *_a, **_k: None)
+    monkeypatch.setattr(image_window, "CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(image_window, "resolve_figure", lambda *_a, **_k: stale_fig)
+
+    region, is_prov = _resolve_target(doc, pdf_path, "Figure 1", None)
+    assert region["label"] == "Figure 1"
+    assert is_prov is True
+
+
+
 

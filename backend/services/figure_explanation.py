@@ -184,8 +184,12 @@ def cache_suffix(
     return hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
 
 
-def _has_precise_page_cache(doc: dict, pdf_path: str, page_num: int) -> bool:
-    """Check existing on-disk caches for precise extraction without spawning workers."""
+def _has_precise_page_cache(doc: dict, pdf_path: str, page_num: int, label: str | None = None) -> bool:
+    """Check existing on-disk caches for precise extraction without spawning workers.
+
+    When `label` is supplied, also verifies the precise cache actually contains `label`
+    so a stale provisional fallback is never misclassified as precise.
+    """
     from services import cache as cache_svc
     from services import image_window
 
@@ -197,10 +201,18 @@ def _has_precise_page_cache(doc: dict, pdf_path: str, page_num: int) -> bool:
         doc.get("content_revision"),
     )
     if cached is not None:
-        return True
+        if label is None:
+            return True
+        return any(item.get("label") == label and int(item.get("page") or 0) == page_num for item in cached)
     try:
         identity = image_window._cache_identity(doc["id"], doc, pdf_path)
-        return image_window._page_cache_path(image_window.CACHE_DIR, doc["id"], identity, page_num).exists()
+        precise_path = image_window._page_cache_path(image_window.CACHE_DIR, doc["id"], identity, page_num)
+        if not precise_path.exists():
+            return False
+        if label is None:
+            return True
+        items = image_window._read_json_list(precise_path)
+        return any(item.get("label") == label for item in items)
     except OSError:
         return False
 
@@ -274,7 +286,7 @@ def _resolve_target(doc: dict, pdf_path: str, norm_label: str, figure_page: int 
     if kind == "Figure":
         found = image_window.resolve_figure(doc_id, doc, pdf_path, norm_label, figure_page or 1)
         if found:
-            precise_exists = _has_precise_page_cache(doc, pdf_path, int(found["page"]))
+            precise_exists = _has_precise_page_cache(doc, pdf_path, int(found["page"]), label=norm_label)
             return found, not precise_exists
 
     engine = doc.get("parser_engine") or "pymupdf"
@@ -469,6 +481,15 @@ async def _explain_and_save(
     current = library_svc.get_document(doc_id)
     if not current or int(current.get("content_revision") or 1) != revision:
         raise HTTPException(status_code=409, detail="Document changed during explanation")
+    if is_provisional:
+        existing_raw = library_svc.get_page_insight(doc_id, 0, "figure_explanation", suffix=suffix)
+        if existing_raw:
+            try:
+                existing = json.loads(existing_raw)
+                if existing.get("status") == "complete" and not existing.get("provisional"):
+                    return result
+            except ValueError:
+                pass
     db_svc.db_save_page_insight(
         doc_id,
         0,
@@ -527,9 +548,9 @@ async def request_explanation(
     region, is_provisional = await asyncio.to_thread(_resolve_target, doc, pdf_path, norm_label, figure_page)
     resolved_page = int(region["page"])
     suffix = cache_suffix(norm_label, resolved_page, target_lang, provider=provider, model=model)
-    key = (doc_id, revision, suffix)
+    key = (doc_id, revision, suffix, bool(is_provisional))
 
-    task = _inflight.get(key)
+    task = None if force else _inflight.get(key)
     if task is None:
         if not force:
             cached_raw = library_svc.get_page_insight(doc_id, 0, "figure_explanation", suffix=suffix)
@@ -548,7 +569,8 @@ async def request_explanation(
         _inflight[key] = task
 
         def _cleanup(done: asyncio.Task) -> None:
-            _inflight.pop(key, None)
+            if _inflight.get(key) is done:
+                _inflight.pop(key, None)
             if not done.cancelled():
                 try:
                     done.exception()

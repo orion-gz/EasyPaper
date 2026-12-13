@@ -277,7 +277,7 @@
   "dataTransfer.tooLarge": "The ZIP file exceeds the 4 GiB limit.",
   "figurePreviewEnabled": "Figure/Table/Equation reference previews",
   "figureAutoExplain": "Auto-explain figures & tables",
-  "figureAutoExplainDescription": "Automatically generate AI explanations below figures and tables in the overlay · Uses AI tokens",
+  "figureAutoExplainDescription": "Automatically generate AI explanations below figures and tables in the overlay · Uses AI tokens (model configurable in Settings → AI & Models)",
   "figureOverlayTrigger": "Show reference previews on",
   "figureOverlayHover": "Hover",
   "figureOverlayClick": "Click",

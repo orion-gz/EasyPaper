@@ -13,6 +13,8 @@ export function figureTargetKey(target) {
 export function createFigureExplanationController({ fetchResult, explain, onChange }) {
   let generation = 0
   let timer = null
+  let autoDeadline = 0
+  let remainingDelay = 0
   let items = []
   let context = null
   let autoReady = false
@@ -55,10 +57,53 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
     }
   }
 
+  function scheduleAuto(token, delay) {
+    clearTimeout(timer)
+    timer = null
+    if (delay <= 0) {
+      remainingDelay = 0
+      autoDeadline = 0
+      autoReady = true
+      void pump(token)
+      return
+    }
+    remainingDelay = delay
+    autoDeadline = Date.now() + delay
+    timer = setTimeout(() => {
+      timer = null
+      remainingDelay = 0
+      autoDeadline = 0
+      if (!current(token)) return
+      autoReady = true
+      void pump(token)
+    }, delay)
+  }
+
+  function pauseAuto() {
+    if (timer) {
+      remainingDelay = Math.max(0, autoDeadline - Date.now())
+      clearTimeout(timer)
+      timer = null
+      autoDeadline = 0
+    } else if (autoReady) {
+      remainingDelay = 0
+    }
+    autoReady = false
+  }
+
+  function resumeAuto(minDelay = 0) {
+    if (!items.length || autoReady || timer) return
+    const wait = Math.max(remainingDelay, Math.max(0, Number(minDelay) || 0))
+    scheduleAuto(generation, wait)
+  }
+
   function close() {
     generation++
     clearTimeout(timer)
     timer = null
+    autoDeadline = 0
+    remainingDelay = 0
+    items = []
     autoReady = false
     autoRunning = false
   }
@@ -66,7 +111,14 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
   function open(nextContext, targets, { delay = 500 } = {}) {
     close()
     context = nextContext
-    const eligible = (targets || []).filter(isExplainableFigureTarget)
+    const seenKeys = new Set()
+    const eligible = (targets || []).filter(target => {
+      if (!isExplainableFigureTarget(target)) return false
+      const key = figureTargetKey(target)
+      if (seenKeys.has(key)) return false
+      seenKeys.add(key)
+      return true
+    })
     items = eligible.map(target => ({
       key: figureTargetKey(target),
       label: target.label,
@@ -80,15 +132,7 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
     emit()
     if (!items.length) return
 
-    if (delay <= 0) {
-      autoReady = true
-    } else {
-      timer = setTimeout(() => {
-        if (!current(token)) return
-        autoReady = true
-        void pump(token)
-      }, delay)
-    }
+    scheduleAuto(token, delay)
 
     for (const item of items) {
       Promise.resolve()
@@ -125,17 +169,21 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
     return runItem(item, shouldForce)
   }
 
-  return { open, close, run }
+  return { open, close, pauseAuto, resumeAuto, run }
 }
 
-function appendInlineBold(parent, text) {
-  const parts = String(text || '').split(/(\*\*[^*\n]+?\*\*)/g)
+function appendInlineFormatting(parent, text) {
+  const parts = String(text || '').split(/(\*\*[^*\n]+?\*\*|`[^`\n]+?`)/g)
   for (const part of parts) {
     if (!part) continue
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       const strong = document.createElement('strong')
       strong.textContent = part.slice(2, -2)
       parent.append(strong)
+    } else if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      const code = document.createElement('code')
+      code.textContent = part.slice(1, -1)
+      parent.append(code)
     } else {
       parent.append(document.createTextNode(part))
     }
@@ -157,12 +205,12 @@ function renderExplanationBody(body, text) {
         body.append(listEl)
       }
       const li = document.createElement('li')
-      appendInlineBold(li, bulletMatch[1])
+      appendInlineFormatting(li, bulletMatch[1])
       listEl.append(li)
     } else {
       listEl = null
       const p = document.createElement('p')
-      appendInlineBold(p, line)
+      appendInlineFormatting(p, line)
       body.append(p)
     }
   }
@@ -183,70 +231,70 @@ export function renderFigureExplanations(rootEl, items, { t, run, reposition }) 
   let changed = false
 
   for (const item of items) {
-    const slot = slots.find(node => node.getAttribute('data-figure-key') === item.key)
-    if (!slot) continue
+    const matchedSlots = slots.filter(node => node.getAttribute('data-figure-key') === item.key)
+    for (const slot of matchedSlots) {
+      let section = slot.querySelector('.figure-preview-ai')
+      if (!section) {
+        section = document.createElement('section')
+        section.className = 'figure-preview-ai'
 
-    let section = slot.querySelector('.figure-preview-ai')
-    if (!section) {
-      section = document.createElement('section')
-      section.className = 'figure-preview-ai'
+        const header = document.createElement('div')
+        header.className = 'figure-preview-ai-header'
+        const title = document.createElement('span')
+        title.className = 'figure-preview-ai-title'
+        title.textContent = t('viewer:figureExplanation.title')
+        const action = document.createElement('button')
+        action.type = 'button'
+        action.className = 'figure-preview-ai-action'
+        action.addEventListener('click', event => {
+          event.preventDefault()
+          event.stopPropagation()
+          void run(item.key)
+        })
+        header.append(title, action)
 
-      const header = document.createElement('div')
-      header.className = 'figure-preview-ai-header'
-      const title = document.createElement('span')
-      title.className = 'figure-preview-ai-title'
-      title.textContent = t('viewer:figureExplanation.title')
-      const action = document.createElement('button')
-      action.type = 'button'
-      action.className = 'figure-preview-ai-action'
-      action.addEventListener('click', event => {
-        event.preventDefault()
-        event.stopPropagation()
-        void run(item.key)
-      })
-      header.append(title, action)
+        const body = document.createElement('div')
+        body.className = 'figure-preview-ai-body'
+        body.setAttribute('aria-live', 'polite')
 
-      const body = document.createElement('div')
-      body.className = 'figure-preview-ai-body'
-      body.setAttribute('aria-live', 'polite')
+        section.append(header, body)
+        slot.append(section)
+      }
 
-      section.append(header, body)
-      slot.append(section)
-    }
+      const action = section.querySelector('.figure-preview-ai-action')
+      const body = section.querySelector('.figure-preview-ai-body')
+      const busy = item.state === 'checking' || item.state === 'loading' || item.state === 'not_analyzed'
+      const hideAction = item.state === 'error' && NON_RETRYABLE_CODES.has(item.errorCode)
+      action.hidden = hideAction
+      action.disabled = busy
+      action.textContent = item.state === 'error'
+        ? t('viewer:figureExplanation.retry')
+        : t('viewer:figureExplanation.regenerate')
 
-    const action = section.querySelector('.figure-preview-ai-action')
-    const body = section.querySelector('.figure-preview-ai-body')
-    const busy = item.state === 'checking' || item.state === 'loading' || item.state === 'not_analyzed'
-    const hideAction = item.state === 'error' && NON_RETRYABLE_CODES.has(item.errorCode)
-    action.hidden = hideAction
-    action.disabled = busy
-    action.textContent = item.state === 'error'
-      ? t('viewer:figureExplanation.retry')
-      : t('viewer:figureExplanation.regenerate')
+      const signature = JSON.stringify([item.state, item.errorCode, item.result?.explanation || ''])
+      if (section.dataset.signature === signature) continue
+      section.dataset.signature = signature
+      changed = true
 
-    const signature = JSON.stringify([item.state, item.errorCode, item.result?.explanation || ''])
-    if (section.dataset.signature === signature) continue
-    section.dataset.signature = signature
-    changed = true
-
-    body.replaceChildren()
-    if (item.state === 'checking') {
-      const status = document.createElement('p')
-      status.className = 'figure-preview-ai-status'
-      setStatusState(status, t('viewer:figureExplanation.checking'), 'loading')
-      body.append(status)
-    } else if (item.state === 'loading' || item.state === 'not_analyzed') {
-      const status = document.createElement('p')
-      status.className = 'figure-preview-ai-status'
-      setStatusState(status, t('viewer:figureExplanation.loading'), 'loading')
-      body.append(status)
-    } else if (item.state === 'error') {
-      const status = document.createElement('p')
-      status.className = 'figure-preview-ai-status'
-      setStatusState(status, errorMessageForCode(item.errorCode, t), 'error')
-      body.append(status)
-    } else if (item.result?.explanation) {
-      renderExplanationBody(body, item.result.explanation)
+      body.replaceChildren()
+      if (item.state === 'checking') {
+        const status = document.createElement('p')
+        status.className = 'figure-preview-ai-status'
+        setStatusState(status, t('viewer:figureExplanation.checking'), 'loading')
+        body.append(status)
+      } else if (item.state === 'loading' || item.state === 'not_analyzed') {
+        const status = document.createElement('p')
+        status.className = 'figure-preview-ai-status'
+        setStatusState(status, t('viewer:figureExplanation.loading'), 'loading')
+        body.append(status)
+      } else if (item.state === 'error') {
+        const status = document.createElement('p')
+        status.className = 'figure-preview-ai-status'
+        setStatusState(status, errorMessageForCode(item.errorCode, t), 'error')
+        body.append(status)
+      } else if (item.result?.explanation) {
+        renderExplanationBody(body, item.result.explanation)
+      }
     }
   }
 

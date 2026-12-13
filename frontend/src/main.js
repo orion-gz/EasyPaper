@@ -15720,6 +15720,7 @@ function getOrCreateFigurePreviewTooltip() {
 
   el.addEventListener('mouseenter', () => {
     if (figurePreviewHideTimer) { clearTimeout(figurePreviewHideTimer); figurePreviewHideTimer = null }
+    if (!pinnedFigurePreviews.has(el)) el.explanationController?.resumeAuto(0)
   })
   el.addEventListener('mouseleave', () => {
     if (!pinnedFigurePreviews.has(el)) scheduleFigurePreviewTooltipHide()
@@ -15880,6 +15881,7 @@ function positionFigurePreviewTooltip() {
   left = Math.max(8, Math.min(left, window.innerWidth - tw - 8))
   let top = rect.top - th - 10
   if (top < 8) top = rect.bottom + 10
+  top = Math.max(8, Math.min(top, window.innerHeight - th - 8))
   figurePreviewTooltipEl.style.left = `${left}px`
   figurePreviewTooltipEl.style.top = `${top}px`
   focusModeController?.scheduleRender()
@@ -15986,6 +15988,7 @@ function hideFigurePreviewTooltip() {
 
 function scheduleFigurePreviewTooltipHide() {
   if (figurePreviewIsResizing || figurePreviewClickOpened || figurePreviewTooltipEl?.contains(document.activeElement)) return
+  figurePreviewTooltipEl?.explanationController?.pauseAuto()
   if (figurePreviewHideTimer) clearTimeout(figurePreviewHideTimer)
   figurePreviewHideTimer = setTimeout(hideFigurePreviewTooltip, 220)
 }
