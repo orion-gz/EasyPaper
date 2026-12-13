@@ -67,3 +67,320 @@ def test_render_image_crop_bytes_clamps_max_dimension_and_preserves_small_crops(
     small_pix = fitz.Pixmap(small_png)
     assert small_pix.width >= 280
     assert max(small_pix.width, small_pix.height) <= 1024
+
+
+def test_parse_figure_label_accepts_figures_and_tables_rejects_equations():
+    from services.figure_explanation import parse_figure_label
+
+    assert parse_figure_label("Figure 1") == ("Figure", "1")
+    assert parse_figure_label("Figure S1") == ("Figure", "S1")
+    assert parse_figure_label("Figure 2a") == ("Figure", "2a")
+    assert parse_figure_label("Table II") == ("Table", "II")
+    assert parse_figure_label("  Table 3  ") == ("Table", "3")
+
+    for bad in ("Equation 1", "Eq. 1", "", "Figure ", "Chart 1", "Figure " + "1" * 80):
+        with pytest.raises(ValueError):
+            parse_figure_label(bad)
+
+
+def test_collect_figure_contexts_matches_variants_skips_bibliography_and_caption():
+    from services.figure_explanation import collect_figure_contexts
+
+    caption = "Figure 2: Latency across batch sizes for model A and model B."
+    pages = [
+        {
+            "page_num": 1,
+            "text": (
+                "Intro mentions Figs. 1 and 2 as our main benchmarks.\n\n"
+                "Another note covers Figures 1–3 in detail across datasets."
+            ),
+        },
+        {
+            "page_num": 3,
+            "text": (
+                caption + "\n\n"
+                "As shown in Fig. 2, model A reduces latency by 40% at batch size 32.\n\n"
+                "Table II summarizes accuracy across all splits, while Fig. S1 shows ablations."
+            ),
+        },
+        {
+            "page_num": 5,
+            "text": (
+                "Later discussion refers back to Figure 2 for deployment costs.\n\n"
+                "References\n"
+                "[1] Smith. Revisiting Fig. 2 in neural benchmarks. 2024."
+            ),
+        },
+    ]
+
+    fig2 = collect_figure_contexts(pages, "Figure 2", caption=caption, figure_page=3, limit=3)
+    assert len(fig2) == 3
+    assert fig2[0]["page_num"] == 3  # figure_page prioritized first
+    assert all("Revisiting Fig. 2" not in item["quote"] for item in fig2)
+    assert all(item["quote"] != caption for item in fig2)
+    assert all(len(item["quote"]) <= 500 for item in fig2)
+
+    table2 = collect_figure_contexts(pages, "Table II", figure_page=3, limit=3)
+    assert len(table2) == 1
+    assert "Table II summarizes accuracy" in table2[0]["quote"]
+
+    fig_s1 = collect_figure_contexts(pages, "Figure S1", figure_page=3, limit=3)
+    assert len(fig_s1) == 1
+    assert "Fig. S1 shows ablations" in fig_s1[0]["quote"]
+
+
+def _make_sample_pdf(tmp_path):
+    pdf_path = tmp_path / "sample.pdf"
+    doc = fitz.open()
+    for idx in range(3):
+        p = doc.new_page(width=600, height=800)
+        p.insert_text((50, 100), f"Page {idx + 1} references Fig. 1.")
+    doc.save(str(pdf_path))
+    doc.close()
+    return str(pdf_path)
+
+
+@pytest.mark.asyncio
+async def test_generate_uses_ephemeral_session_figure_group_and_effort_policy(isolated_dirs, tmp_path, monkeypatch):
+    from services.figure_explanation import request_explanation
+
+    pdf_path = _make_sample_pdf(tmp_path)
+    isolated_dirs["db"].db_save_document("doc-fig", "testuser", "paper.pdf", pdf_path, 3, {"title": "Test Paper"})
+    doc = isolated_dirs["db"].db_get_document("doc-fig")
+    region = {"page": 2, "left": 10, "top": 20, "width": 70, "height": 40, "label": "Figure 1", "caption": "Figure 1: Overview."}
+
+    captured = []
+
+    async def fake_stream_chat(system_prompt, history_messages, **kwargs):
+        captured.append({"system_prompt": system_prompt, "history_messages": history_messages, **kwargs})
+        yield "핵심 구조 요약입니다.\n- 입력을 인코더로 처리합니다."
+
+    monkeypatch.setattr("services.library.get_pdf_path", lambda _doc_id: pdf_path)
+    monkeypatch.setattr("services.cache.get_cached_images", lambda *_a, **_k: [region])
+    monkeypatch.setattr("services.reparse.load_document_pages", lambda *_a, **_k: [{"page_num": 2, "text": "As shown in Fig. 1, the encoder runs first."}])
+    monkeypatch.setattr("services.llm_client.stream_chat", fake_stream_chat)
+    monkeypatch.setattr("config.get_figure_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_figure_model", lambda: "gpt-4o-mini")
+
+    result = await request_explanation(doc, "Figure 1", "ko", figure_page=2)
+    assert result["status"] == "complete"
+    assert result["label"] == "Figure 1"
+    assert result["page"] == 2
+    assert "핵심 구조 요약" in result["explanation"]
+    assert len(captured) == 1
+    assert llm_client.is_ephemeral_session(captured[0]["session_id"]) is True
+    assert captured[0]["config_group"] == "figure"
+    assert captured[0]["usage_label"] == "figure_explanation"
+    assert captured[0]["page_image_b64"]
+    assert captured[0]["effort_override"] == "low"
+
+    # Explicit model|effort should NOT be overridden with default "low"
+    monkeypatch.setattr("config.get_figure_provider", lambda: "claude_code")
+    monkeypatch.setattr("config.get_figure_model", lambda: "sonnet|high")
+    result2 = await request_explanation(doc, "Figure 1", "ko", figure_page=2)
+    assert result2["status"] == "complete"
+    assert len(captured) == 2
+    assert captured[1]["effort_override"] is None
+
+
+@pytest.mark.asyncio
+async def test_cache_shared_across_citing_pages_and_isolated_by_lang_model_and_revision(isolated_dirs, tmp_path, monkeypatch):
+    from services.figure_explanation import request_explanation
+
+    pdf_path = _make_sample_pdf(tmp_path)
+    isolated_dirs["db"].db_save_document("doc-cache", "testuser", "paper.pdf", pdf_path, 3, {"title": "Cache Paper"})
+    doc = isolated_dirs["db"].db_get_document("doc-cache")
+    region = {"page": 3, "left": 10, "top": 10, "width": 60, "height": 30, "label": "Figure 1", "caption": "Figure 1: Curve."}
+
+    calls = []
+    fail_next = False
+
+    async def fake_stream_chat(*_a, **_k):
+        calls.append(True)
+        if fail_next:
+            raise RuntimeError("transient outage")
+        yield f"Explanation #{len(calls)}"
+
+    monkeypatch.setattr("services.library.get_pdf_path", lambda _doc_id: pdf_path)
+    monkeypatch.setattr("services.cache.get_cached_images", lambda *_a, **_k: [region])
+    monkeypatch.setattr("services.reparse.load_document_pages", lambda *_a, **_k: [{"page_num": 1, "text": "See Fig. 1."}])
+    monkeypatch.setattr("services.llm_client.stream_chat", fake_stream_chat)
+    monkeypatch.setattr("config.get_figure_provider", lambda: "gemini")
+    monkeypatch.setattr("config.get_figure_model", lambda: "gemini-2.5-flash")
+
+    first = await request_explanation(doc, "Figure 1", "ko", figure_page=3)
+    second = await request_explanation(doc, "Figure 1", "ko", figure_page=3)
+    assert first["explanation"] == "Explanation #1"
+    assert second["explanation"] == "Explanation #1"
+    assert len(calls) == 1
+
+    # Different language -> cache miss
+    en_res = await request_explanation(doc, "Figure 1", "en", figure_page=3)
+    assert en_res["explanation"] == "Explanation #2"
+    assert len(calls) == 2
+
+    # Different model -> cache miss
+    monkeypatch.setattr("config.get_figure_model", lambda: "gemini-2.5-pro")
+    other_model = await request_explanation(doc, "Figure 1", "ko", figure_page=3)
+    assert other_model["explanation"] == "Explanation #3"
+    assert len(calls) == 3
+
+    # Failed force regeneration preserves existing cached result
+    monkeypatch.setattr("config.get_figure_model", lambda: "gemini-2.5-flash")
+    fail_next = True
+    with pytest.raises(RuntimeError):
+        await request_explanation(doc, "Figure 1", "ko", figure_page=3, force=True)
+    fail_next = False
+    preserved = await request_explanation(doc, "Figure 1", "ko", figure_page=3)
+    assert preserved["explanation"] == "Explanation #1"
+
+
+@pytest.mark.asyncio
+async def test_concurrent_requests_coalesce_single_llm_call(isolated_dirs, tmp_path, monkeypatch):
+    import asyncio
+    from services.figure_explanation import request_explanation
+
+    pdf_path = _make_sample_pdf(tmp_path)
+    isolated_dirs["db"].db_save_document("doc-coal", "testuser", "paper.pdf", pdf_path, 3, {"title": "Coalesce"})
+    doc = isolated_dirs["db"].db_get_document("doc-coal")
+    region = {"page": 2, "left": 10, "top": 10, "width": 50, "height": 30, "label": "Table 1", "caption": "Table 1: Scores."}
+
+    gate = asyncio.Event()
+    calls = 0
+
+    async def fake_stream_chat(*_a, **_k):
+        nonlocal calls
+        calls += 1
+        await gate.wait()
+        yield "Coalesced table summary"
+
+    monkeypatch.setattr("services.library.get_pdf_path", lambda _doc_id: pdf_path)
+    monkeypatch.setattr("services.cache.get_cached_images", lambda *_a, **_k: [region])
+    monkeypatch.setattr("services.reparse.load_document_pages", lambda *_a, **_k: [{"page_num": 2, "text": "Table 1 reports scores."}])
+    monkeypatch.setattr("services.llm_client.stream_chat", fake_stream_chat)
+    monkeypatch.setattr("config.get_figure_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_figure_model", lambda: "gpt-4o-mini")
+
+    t1 = asyncio.create_task(request_explanation(doc, "Table 1", "ko", figure_page=2))
+    t2 = asyncio.create_task(request_explanation(doc, "Table 1", "ko", figure_page=2))
+    await asyncio.sleep(0.02)
+    gate.set()
+    r1, r2 = await asyncio.gather(t1, t2)
+    assert calls == 1
+    assert r1["explanation"] == "Coalesced table summary"
+    assert r2["explanation"] == "Coalesced table summary"
+
+
+@pytest.mark.asyncio
+async def test_provisional_cache_serves_until_precise_then_invalidates(isolated_dirs, tmp_path, monkeypatch):
+    from services.figure_explanation import get_cached_explanation, request_explanation
+    import services.image_window as image_window
+
+    pdf_path = _make_sample_pdf(tmp_path)
+    isolated_dirs["db"].db_save_document(
+        "doc-prov", "testuser", "paper.pdf", pdf_path, 3, {"title": "Marker Paper"},
+        parser_engine="marker",
+    )
+    doc = isolated_dirs["db"].db_get_document("doc-prov")
+    region = {"page": 2, "left": 10, "top": 10, "width": 50, "height": 30, "label": "Figure 1", "caption": "Figure 1."}
+
+    precise_done = False
+    llm_calls = 0
+    window_calls = 0
+
+    def fake_load_window(doc_id, d, path, page, single=False):
+        nonlocal window_calls
+        window_calls += 1
+        return {"start": page, "end": page, "images": [region], "provisional": not precise_done}
+
+    async def fake_stream_chat(*_a, **_k):
+        nonlocal llm_calls
+        llm_calls += 1
+        yield f"Version {llm_calls}"
+
+    monkeypatch.setattr("services.library.get_pdf_path", lambda _doc_id: pdf_path)
+    monkeypatch.setattr("services.cache.get_cached_images", lambda *_a, **_k: None)
+    monkeypatch.setattr(image_window, "load_image_window", fake_load_window)
+    monkeypatch.setattr("services.reparse.load_document_pages", lambda *_a, **_k: [{"page_num": 2, "text": "See Fig. 1."}])
+    monkeypatch.setattr("services.llm_client.stream_chat", fake_stream_chat)
+    monkeypatch.setattr("config.get_figure_provider", lambda: "gemini")
+    monkeypatch.setattr("config.get_figure_model", lambda: "gemini-2.5-flash")
+    monkeypatch.setattr(image_window, "CACHE_DIR", str(tmp_path))
+
+    first = await request_explanation(doc, "Figure 1", "ko", figure_page=2)
+    assert first["provisional"] is True
+    assert first["explanation"] == "Version 1"
+
+    # While precise file does not exist, GET returns the provisional cached result without calling load_image_window
+    before_window_calls = window_calls
+    cached = get_cached_explanation(doc, "Figure 1", 2, "ko")
+    assert cached["status"] == "complete"
+    assert cached["provisional"] is True
+    assert window_calls == before_window_calls
+
+    # Precise extraction completes on disk
+    precise_done = True
+    identity = image_window._cache_identity("doc-prov", doc, pdf_path)
+    precise_file = image_window._page_cache_path(tmp_path, "doc-prov", identity, 2)
+    precise_file.write_text("[]", encoding="utf-8")
+
+    # GET detects precise file on disk and reports not_analyzed without spawning extraction
+    assert get_cached_explanation(doc, "Figure 1", 2, "ko") == {"status": "not_analyzed"}
+    assert window_calls == before_window_calls
+
+    # POST regenerates with precise crop and marks provisional=False
+    second = await request_explanation(doc, "Figure 1", "ko", figure_page=2)
+    assert second["provisional"] is False
+    assert second["explanation"] == "Version 2"
+    assert llm_calls == 2
+
+
+@pytest.mark.asyncio
+async def test_lab_cli_provider_fails_fast_with_422_and_vision_error_classified(isolated_dirs, tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    from services.figure_explanation import request_explanation
+
+    pdf_path = _make_sample_pdf(tmp_path)
+    isolated_dirs["db"].db_save_document("doc-err", "testuser", "paper.pdf", pdf_path, 3, {"title": "Err Paper"})
+    doc = isolated_dirs["db"].db_get_document("doc-err")
+    region = {"page": 1, "left": 10, "top": 10, "width": 50, "height": 30, "label": "Figure 1", "caption": "Figure 1."}
+
+    monkeypatch.setattr("services.library.get_pdf_path", lambda _doc_id: pdf_path)
+    monkeypatch.setattr("services.cache.get_cached_images", lambda *_a, **_k: [region])
+    monkeypatch.setattr("services.reparse.load_document_pages", lambda *_a, **_k: [{"page_num": 1, "text": "Fig. 1."}])
+
+    # Lab Mode + CLI provider -> fast-fail 422 without calling stream_chat
+    stream_called = False
+
+    async def fake_stream(*_a, **_k):
+        nonlocal stream_called
+        stream_called = True
+        yield "nope"
+
+    monkeypatch.setattr("services.llm_client.stream_chat", fake_stream)
+    monkeypatch.setattr("services.lab.settings", lambda: {"enabled": True})
+    monkeypatch.setattr("config.get_figure_provider", lambda: "claude_code")
+    monkeypatch.setattr("config.get_figure_model", lambda: "sonnet")
+
+    with pytest.raises(HTTPException) as exc_lab:
+        await request_explanation(doc, "Figure 1", "ko", figure_page=1)
+    assert exc_lab.value.status_code == 422
+    assert exc_lab.value.detail["code"] == "lab_cli_image_unsupported"
+    assert stream_called is False
+
+    # Text-only model rejecting images -> 502 vision_unsupported
+    async def fake_vision_fail(*_a, **_k):
+        if False:
+            yield ""
+        raise RuntimeError("Ollama model llama3.1:8b does not support image input")
+
+    monkeypatch.setattr("services.lab.settings", lambda: {"enabled": False})
+    monkeypatch.setattr("config.get_figure_provider", lambda: "ollama")
+    monkeypatch.setattr("config.get_figure_model", lambda: "llama3.1:8b")
+    monkeypatch.setattr("services.llm_client.stream_chat", fake_vision_fail)
+
+    with pytest.raises(HTTPException) as exc_vis:
+        await request_explanation(doc, "Figure 1", "ko", figure_page=1)
+    assert exc_vis.value.status_code == 502
+    assert exc_vis.value.detail["code"] == "vision_unsupported"
+
