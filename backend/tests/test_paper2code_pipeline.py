@@ -678,10 +678,10 @@ async def test_full_example_blocks_stale_external_project_provider_under_local_o
         [{"id": "c1", "position": 0, "title": "Core", "original_code": "x = 1"}],
     )
 
-    # Switch document to local_only while global analysis provider is local ollama
+    # Switch document to local_only while the Paper2Code provider is local ollama
     db.db_update_processing_policy("doc_fe_loc", "local_only")
     doc = db.db_get_document("doc_fe_loc")
-    monkeypatch.setattr("services.paper2code.get_analysis_provider", lambda: "ollama")
+    monkeypatch.setattr("services.paper2code.get_paper2code_provider", lambda: "ollama")
     monkeypatch.setattr("services.processing_policy.provider_is_local", lambda p, *a: p == "ollama")
 
     llm_calls = []

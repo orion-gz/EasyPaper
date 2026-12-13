@@ -40,8 +40,8 @@ ANALYSIS_PROVIDER = os.getenv("ANALYSIS_PROVIDER", "")
 ANALYSIS_MODEL = os.getenv("ANALYSIS_MODEL", "")
 LIBRARY_PROVIDER = os.getenv("LIBRARY_PROVIDER", "")
 LIBRARY_MODEL = os.getenv("LIBRARY_MODEL", "")
-GRAPH_PROVIDER = os.getenv("GRAPH_PROVIDER", "")
-GRAPH_MODEL = os.getenv("GRAPH_MODEL", "")
+PAPER2CODE_PROVIDER = os.getenv("PAPER2CODE_PROVIDER", "")
+PAPER2CODE_MODEL = os.getenv("PAPER2CODE_MODEL", "")
 WHITEBOARD_PROVIDER = os.getenv("WHITEBOARD_PROVIDER", "")
 WHITEBOARD_MODEL = os.getenv("WHITEBOARD_MODEL", "")
 FIGURE_PROVIDER = os.getenv("FIGURE_PROVIDER", "")
@@ -430,19 +430,19 @@ def get_library_model() -> str:
         return lab['model']
     return LIBRARY_MODEL or get_analysis_model()
 
-def get_graph_provider() -> str:
+def get_paper2code_provider() -> str:
     from services.lab import selection
     lab = selection()
     if lab:
         return ('openai' if lab['provider'] == 'vllm' else lab['provider'])
-    return GRAPH_PROVIDER or get_chat_provider()
+    return PAPER2CODE_PROVIDER or get_analysis_provider()
 
-def get_graph_model() -> str:
+def get_paper2code_model() -> str:
     from services.lab import selection
     lab = selection()
     if lab:
         return lab['model']
-    return GRAPH_MODEL or get_chat_model()
+    return PAPER2CODE_MODEL or get_analysis_model()
 
 def get_whiteboard_provider() -> str:
     from services.lab import selection
@@ -505,8 +505,8 @@ def update_system_settings(
     analysis_model: str = "",
     library_provider: str = "",
     library_model: str = "",
-    graph_provider: str = "",
-    graph_model: str = "",
+    paper2code_provider: str = "",
+    paper2code_model: str = "",
     whiteboard_provider: str = "",
     whiteboard_model: str = "",
     figure_provider: str = "",
@@ -515,7 +515,7 @@ def update_system_settings(
     default_ai_model: str = "",
     github_token: str = "",
 ):
-    global OLLAMA_HOST, TRANS_PROVIDER, TRANS_MODEL, CHAT_PROVIDER, CHAT_MODEL, DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL, ANALYSIS_PROVIDER, ANALYSIS_MODEL, LIBRARY_PROVIDER, LIBRARY_MODEL, GRAPH_PROVIDER, GRAPH_MODEL, WHITEBOARD_PROVIDER, WHITEBOARD_MODEL, FIGURE_PROVIDER, FIGURE_MODEL, OPENAI_API_KEY, GEMINI_API_KEY, CLAUDE_API_KEY, GITHUB_TOKEN, OPENALEX_MAILTO, PDF_PARSER_ENGINE
+    global OLLAMA_HOST, TRANS_PROVIDER, TRANS_MODEL, CHAT_PROVIDER, CHAT_MODEL, DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL, ANALYSIS_PROVIDER, ANALYSIS_MODEL, LIBRARY_PROVIDER, LIBRARY_MODEL, PAPER2CODE_PROVIDER, PAPER2CODE_MODEL, WHITEBOARD_PROVIDER, WHITEBOARD_MODEL, FIGURE_PROVIDER, FIGURE_MODEL, OPENAI_API_KEY, GEMINI_API_KEY, CLAUDE_API_KEY, GITHUB_TOKEN, OPENALEX_MAILTO, PDF_PARSER_ENGINE
 
     global TRANS_SERVER_ID
     if (trans_provider, trans_model) != (TRANS_PROVIDER, TRANS_MODEL):
@@ -531,8 +531,8 @@ def update_system_settings(
     ANALYSIS_MODEL = analysis_model
     LIBRARY_PROVIDER = library_provider
     LIBRARY_MODEL = library_model
-    GRAPH_PROVIDER = graph_provider
-    GRAPH_MODEL = graph_model
+    PAPER2CODE_PROVIDER = paper2code_provider
+    PAPER2CODE_MODEL = paper2code_model
     WHITEBOARD_PROVIDER = whiteboard_provider
     WHITEBOARD_MODEL = whiteboard_model
     FIGURE_PROVIDER = figure_provider
@@ -557,8 +557,8 @@ def update_system_settings(
         "ANALYSIS_MODEL": analysis_model,
         "LIBRARY_PROVIDER": library_provider,
         "LIBRARY_MODEL": library_model,
-        "GRAPH_PROVIDER": graph_provider,
-        "GRAPH_MODEL": graph_model,
+        "PAPER2CODE_PROVIDER": paper2code_provider,
+        "PAPER2CODE_MODEL": paper2code_model,
         "WHITEBOARD_PROVIDER": whiteboard_provider,
         "WHITEBOARD_MODEL": whiteboard_model,
         "FIGURE_PROVIDER": figure_provider,

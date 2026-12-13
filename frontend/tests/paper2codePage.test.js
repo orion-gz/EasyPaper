@@ -611,24 +611,24 @@ test('buildDownloadFilename maps language extensions and sanitizes paper titles'
   assert.equal(buildDownloadFilename('논문 제목', 'rust'), 'paper2code-example.rs')
 })
 
-test('generation model persistence uses dedicated Paper2Code key with host default fallback', () => {
+test('generation model follows the Paper2Code setting and keeps the stored effort for the same model', () => {
   const storage = createMemoryStorage()
-  const initial = resolveGenerationModelInitial({
-    storage,
-    getDefaultGenerationModel: () => ({ provider: 'openai', model: 'gpt-5', effort: 'high' }),
-  })
-  assert.deepEqual(initial, { provider: 'openai', model: 'gpt-5', effort: 'high' })
+  const setting = { provider: 'openai', model: 'gpt-5' }
+  assert.deepEqual(resolveGenerationModelInitial({ storage, getDefaultGenerationModel: () => setting }),
+    { provider: 'openai', model: 'gpt-5', effort: null })
 
-  persistGenerationModel({
-    storage,
-    selection: { provider: 'claude', model: 'claude-opus-4-7', effort: 'max' },
-  })
+  persistGenerationModel({ storage, selection: { provider: 'openai', model: 'gpt-5', effort: 'high' } })
+  assert.deepEqual(resolveGenerationModelInitial({ storage, getDefaultGenerationModel: () => setting }),
+    { provider: 'openai', model: 'gpt-5', effort: 'high' })
 
-  const restored = resolveGenerationModelInitial({
-    storage,
-    getDefaultGenerationModel: () => ({ provider: 'openai', model: 'gpt-5', effort: 'low' }),
-  })
-  assert.deepEqual(restored, { provider: 'claude', model: 'claude-opus-4-7', effort: 'max' })
+  // The setting changed elsewhere: it wins over the stored selection.
+  persistGenerationModel({ storage, selection: { provider: 'claude', model: 'claude-opus-4-7', effort: 'max' } })
+  assert.deepEqual(resolveGenerationModelInitial({ storage, getDefaultGenerationModel: () => setting }),
+    { provider: 'openai', model: 'gpt-5', effort: null })
+
+  // No setting (host without one): the stored selection is used.
+  assert.deepEqual(resolveGenerationModelInitial({ storage }),
+    { provider: 'claude', model: 'claude-opus-4-7', effort: 'max' })
 })
 
 test('classifyTerminalSseOutcome distinguishes complete, cancelled, failed/error, and unexpected EOF', () => {

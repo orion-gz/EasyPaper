@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 from fastapi import HTTPException
 
-from config import get_analysis_model, get_analysis_provider, get_chat_model, get_chat_provider
+from config import get_chat_model, get_chat_provider, get_paper2code_model, get_paper2code_provider
 from services import db, document_tasks, document_workers, lab, lab_context, paper2code_github
 from services.document_tasks import create_task, get_task, list_tasks, request_cancel, update_task
 from services.llm_client import complete_json_with_override, ephemeral_session_id
@@ -368,8 +368,8 @@ def _resolve_provider_and_model(provider: Optional[str], model: Optional[str]) -
     explicit_model = (model or "").strip() or None
     if explicit_provider:
         return explicit_provider, explicit_model
-    default_provider = (get_analysis_provider() or "").strip().lower()
-    return default_provider, explicit_model or (get_analysis_model() or "").strip() or None
+    default_provider = (get_paper2code_provider() or "").strip().lower()
+    return default_provider, explicit_model or (get_paper2code_model() or "").strip() or None
 
 
 def _spawn_worker(task_id: str, coro: Coroutine[Any, Any, None]) -> asyncio.Task:

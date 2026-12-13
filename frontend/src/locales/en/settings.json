@@ -552,11 +552,10 @@
   "githubTokenLabel": "GitHub Token (Optional · Paper2Code)",
   "githubTokenPlaceholder": "ghp_… or github_pat_…",
   "githubTokenHelp": "Optional personal access token used strictly to raise GitHub API rate limits (60 to 5,000 req/hr) when Paper2Code checks public repositories.",
-  "modelGroup.graphTitle": "Research Graph",
-  "modelGroup.graphDesc": "— Graph AI Q&A & linked paper analysis",
   "modelGroup.whiteboardTitle": "Whiteboard AI Generation",
   "modelGroup.whiteboardDesc": "— AI synthesis notes",
   "modelGroup.whiteboardShort": "Whiteboard",
+  "modelGroup.paper2codeDesc": "— Code generation & verification",
   "modelGroup.figureTitle": "Figure/Table Explanation",
   "modelGroup.figureDesc": "— Overlay AI figure & table explanations (vision model recommended)",
   "modelGroup.figureShort": "Figure/Table"

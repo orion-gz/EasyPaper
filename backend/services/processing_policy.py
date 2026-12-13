@@ -58,20 +58,21 @@ def provider_is_local(provider: str, ollama_host: str | None = None) -> bool:
 
 def provider_for_operation(operation: str) -> str:
     from config import (
-        get_analysis_provider, get_chat_provider, get_figure_provider, get_graph_provider,
-        get_library_provider, get_trans_provider, get_whiteboard_provider,
+        get_analysis_provider, get_chat_provider, get_figure_provider, get_library_provider,
+        get_paper2code_provider, get_trans_provider, get_whiteboard_provider,
     )
     if operation in {"translate", "easy_english"}:
         return get_trans_provider()
-    if operation == "chat":
+    # Every AI panel conversation (paper, compare, page, graph, board) answers with the chat model.
+    if operation in {"chat", "graph_chat"}:
         return get_chat_provider()
-    if operation == "graph_chat":
-        return get_graph_provider()
     if operation == "whiteboard":
         return get_whiteboard_provider()
     if operation == "figure_explanation":
         return get_figure_provider()
-    if operation in {"insight", "primer", "paper2code"}:
+    if operation == "paper2code":
+        return get_paper2code_provider()
+    if operation in {"insight", "primer"}:
         return get_analysis_provider()
     if operation == "recommendation":
         return get_library_provider()

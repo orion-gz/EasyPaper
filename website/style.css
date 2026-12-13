@@ -129,8 +129,8 @@ kbd {
 .nav-links a { color: var(--ink-2); font-size: 0.9375rem; text-decoration: none; transition: color 150ms var(--ease); }
 .nav-links a:hover { color: var(--ink); }
 .nav-actions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
-.icon-link { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--ink-2); transition: color 150ms var(--ease); }
-.icon-link:hover { color: var(--ink); }
+.star-link { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; text-decoration: none; transition: color 150ms var(--ease), border-color 150ms var(--ease); }
+.star-link:hover { color: var(--ink); border-color: var(--ink-2); }
 .theme-toggle { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink-2); cursor: pointer; transition: color 150ms var(--ease); }
 .theme-toggle:hover { color: var(--ink); }
 .theme-toggle .icon-sun { display: none; }
@@ -319,7 +319,7 @@ main > section.cta { padding-bottom: 128px; }
 @media (max-width: 600px) {
   main > section:not(.hero) { padding-top: 96px; }
   .nav-inner { gap: 16px; }
-  .nav-download, .icon-link { display: none; }
+  .nav-download, .star-link { display: none; }
   .hero { padding-top: 48px; }
   .actions .button { flex: 1 1 100%; }
   .spec > div { grid-template-columns: 1fr; }

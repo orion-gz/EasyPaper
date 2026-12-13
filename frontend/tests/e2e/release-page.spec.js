@@ -7,6 +7,7 @@ import { test, expect } from '@playwright/test'
 const SITE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../website')
 const SITE = 'https://site.test/EasyPaper/'
 const API = 'https://api.github.com/repos/orion-gz/EasyPaper/releases/latest'
+const REPO_API = 'https://api.github.com/repos/orion-gz/EasyPaper'
 const FALLBACK = 'https://github.com/orion-gz/EasyPaper/releases/latest'
 const RELEASE = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/release-latest.json'), 'utf8'))
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
@@ -20,8 +21,12 @@ const UA = {
   linuxArm: 'Mozilla/5.0 (X11; Linux aarch64; rv:128.0) Gecko/20100101 Firefox/128.0',
 }
 
-async function serveSite(page, { release = RELEASE, status = 200 } = {}) {
-  const hits = { api: 0 }
+async function serveSite(page, { release = RELEASE, status = 200, stars = 1234, starsStatus = 200 } = {}) {
+  const hits = { api: 0, repo: 0 }
+  await page.route(REPO_API, route => {
+    hits.repo += 1
+    return route.fulfill({ status: starsStatus, contentType: 'application/json', body: JSON.stringify(starsStatus === 200 ? { stargazers_count: stars } : { message: 'API rate limit exceeded' }) })
+  })
   await page.route(`${SITE}**`, route => {
     const relative = decodeURIComponent(new URL(route.request().url()).pathname.slice('/EasyPaper/'.length)) || 'index.html'
     const file = path.join(SITE_DIR, relative)
@@ -89,6 +94,27 @@ test.describe('linux', () => {
     await expect(primary(page)).toHaveAttribute('href', /_amd64\.deb$/)
     expect(hits.api).toBe(1)
   })
+})
+
+test('the nav shows the star count and links to the repo to star it', async ({ page }) => {
+  const hits = await serveSite(page)
+  await page.goto(SITE)
+  const star = page.locator('[data-star]')
+  await expect(star).toHaveAttribute('href', 'https://github.com/orion-gz/EasyPaper')
+  await expect(star).toHaveAttribute('aria-label', /star/i)
+  await expect(star.locator('[data-star-count]')).toHaveText('1.2K')
+  await page.reload()
+  await expect(star.locator('[data-star-count]')).toHaveText('1.2K')
+  expect(hits.repo).toBe(1)
+})
+
+test('the star link still works when the count cannot load', async ({ page }) => {
+  await serveSite(page, { starsStatus: 403 })
+  await page.goto(SITE)
+  await page.waitForLoadState('networkidle')
+  const star = page.locator('[data-star]')
+  await expect(star).toBeVisible()
+  await expect(star.locator('[data-star-count]')).toBeHidden()
 })
 
 test.describe('linux on arm', () => {

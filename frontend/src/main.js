@@ -248,6 +248,64 @@ const $ = (id) => document.getElementById(id)
 
 let languageCatalog = []
 
+function resetFixedPickerPanel(panel) {
+  if (!panel) return
+  panel.classList.remove('is-fixed-floating')
+  panel.style.position = ''
+  panel.style.top = ''
+  panel.style.right = ''
+  panel.style.bottom = ''
+  panel.style.left = ''
+  panel.style.maxWidth = ''
+  panel.style.maxHeight = ''
+}
+
+function positionFixedPickerPanel(button, panel, container) {
+  if (!button || !panel) return
+  const btnRect = button.getBoundingClientRect()
+  if (!btnRect.height && !btnRect.width) return
+
+  panel.classList.add('is-fixed-floating')
+  panel.style.position = 'fixed'
+  panel.style.right = 'auto'
+  panel.style.bottom = 'auto'
+  panel.style.left = '0px'
+  panel.style.top = '0px'
+  panel.style.maxWidth = ''
+  panel.style.maxHeight = ''
+
+  // Measure CSS-px to viewport-px ratio so html zoom (UI scale) stays aligned.
+  const origin = panel.getBoundingClientRect()
+  panel.style.left = '100px'
+  const ratio = (panel.getBoundingClientRect().left - origin.left) / 100 || 1
+  panel.style.left = '0px'
+
+  const margin = 8 * ratio
+  const gap = 6 * ratio
+  const maxViewportWidth = Math.max(160 * ratio, window.innerWidth - margin * 2)
+  panel.style.maxWidth = `${Math.floor(maxViewportWidth / ratio)}px`
+
+  const panelRect = panel.getBoundingClientRect()
+  const panelWidth = Math.min(panelRect.width, maxViewportWidth)
+  const left = Math.max(margin, Math.min(btnRect.right - panelWidth, window.innerWidth - panelWidth - margin))
+
+  const spaceBelow = window.innerHeight - btnRect.bottom - gap - margin
+  const spaceAbove = btnRect.top - gap - margin
+  const openUpward = spaceBelow < Math.min(panelRect.height, 220 * ratio) && spaceAbove > spaceBelow
+  const availableHeight = openUpward ? spaceAbove : spaceBelow
+  const maxHeightPx = Math.max(120, Math.min(420, Math.floor(availableHeight / ratio)))
+  panel.style.maxHeight = `${maxHeightPx}px`
+  container?.classList.toggle('open-upward', openUpward)
+
+  const finalHeight = panel.getBoundingClientRect().height
+  const top = openUpward
+    ? Math.max(margin, btnRect.top - gap - finalHeight)
+    : Math.min(window.innerHeight - finalHeight - margin, btnRect.bottom + gap)
+
+  panel.style.left = `${(left - origin.left) / ratio}px`
+  panel.style.top = `${(top - origin.top) / ratio}px`
+}
+
 // Native select values and change events remain the source of truth while every
 // dropdown presents the same button-and-popover pattern as the model picker.
 class CustomSelectPicker {
@@ -340,10 +398,28 @@ class CustomSelectPicker {
     })
     document.querySelectorAll('.provider-picker.open').forEach(picker => picker.classList.remove('open', 'open-upward'))
     this.container.classList.remove('open-upward')
-    this.panel.style.maxHeight = ''
+    resetFixedPickerPanel(this.panel)
+    this._cleanupFloating?.()
     this.rebuildPanel()
     this.container.classList.add('open')
     this.button.setAttribute('aria-expanded', 'true')
+    const kebabMenu = this.container.closest('.kebab-menu')
+    if (kebabMenu) {
+      positionFixedPickerPanel(this.button, this.panel, this.container)
+      const onScroll = () => this.close()
+      const onResize = () => {
+        if (!this.container.classList.contains('open')) { this._cleanupFloating?.(); return }
+        positionFixedPickerPanel(this.button, this.panel, this.container)
+      }
+      kebabMenu.addEventListener('scroll', onScroll)
+      window.addEventListener('resize', onResize)
+      this._cleanupFloating = () => {
+        kebabMenu.removeEventListener('scroll', onScroll)
+        window.removeEventListener('resize', onResize)
+        this._cleanupFloating = null
+      }
+      return
+    }
     const btnRect = this.button.getBoundingClientRect()
     if (btnRect.height > 0) {
       const clipHost = this.button.closest('.onboarding-body, .modal-content, .tab-pane')
@@ -359,6 +435,8 @@ class CustomSelectPicker {
     }
   }
   close({ focus = false } = {}) {
+    this._cleanupFloating?.()
+    resetFixedPickerPanel(this.panel)
     this.container.classList.remove('open', 'open-upward')
     this.button.setAttribute('aria-expanded', 'false')
     if (focus) this.button.focus()
@@ -900,8 +978,8 @@ const settingTransSameAsDefault = $('setting-trans-same-as-default')
 const settingAnalysisSameAsDefault = $('setting-analysis-same-as-default')
 const settingChatSameAsDefault = $('setting-chat-same-as-default')
 const settingLibrarySameAsDefault = $('setting-library-same-as-default')
-const settingGraphSameAsDefault = $('setting-graph-same-as-default')
 const settingWhiteboardSameAsDefault = $('setting-whiteboard-same-as-default')
+const settingPaper2CodeSameAsDefault = $('setting-paper2code-same-as-default')
 const settingFigureSameAsDefault = $('setting-figure-same-as-default')
 
 // (provider/model selects are now custom ProviderModelPicker instances – see below)
@@ -3019,6 +3097,10 @@ if (toolbarKebabBtn && toolbarKebabMenu) {
   const getMenuItems = () => Array.from(toolbarKebabMenu.querySelectorAll('button:not([disabled]):not([tabindex="-1"]), select:not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])'))
   const syncMenuState = () => toolbarKebabBtn.setAttribute('aria-expanded', String(!toolbarKebabMenu.classList.contains('hidden')))
   const closeMenu = (restoreFocus = false) => {
+    toolbarKebabMenu.querySelectorAll('.provider-picker.open').forEach(p => {
+      p.classList.remove('open', 'open-upward')
+      resetFixedPickerPanel(p.querySelector('.provider-picker-panel'))
+    })
     toolbarKebabMenu.classList.add('hidden')
     syncMenuState()
     if (restoreFocus) toolbarKebabBtn.focus()
@@ -3659,7 +3741,7 @@ async function checkAuthentication() {
         document.querySelector('.workspace-topnav-actions').append(actions)
       }
       const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, composerTools: aiPanelProvider, loadDocument: fetchLibraryDoc, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
-      aiPanelAdapters ||= { ...Object.fromEntries(PAGE_KINDS.map(kind => [kind, createPageAdapter({ kind, mode: () => workspaceModeController.getMode(), label: k => workspaceModeController.getPageLabel(k), context: () => pageAiContext(kind), composerTools: aiPanelProvider })])), document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: graphAiProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: whiteboardAiProvider }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: paper2codeAiProvider, modelSelection: () => paper2codeChatPicker.getValue(), navigate: hash => { location.hash = hash } }) }
+      aiPanelAdapters ||= { ...Object.fromEntries(PAGE_KINDS.map(kind => [kind, createPageAdapter({ kind, mode: () => workspaceModeController.getMode(), label: k => workspaceModeController.getPageLabel(k), context: () => pageAiContext(kind), composerTools: aiPanelProvider })])), document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: aiPanelProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: aiPanelProvider }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: paper2codeAiProvider, modelSelection: () => paper2codeChatPicker.getValue(), navigate: hash => { location.hash = hash } }) }
       aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete, openExternal: openExternalUrl })
       // Back/forward sit at the left end of the top bar.
       if (!$('workspace-history-nav')) mountHistoryNav(document.querySelector('.workspace-topnav'))
@@ -4045,11 +4127,35 @@ class ProviderModelPicker {
     this._btn.addEventListener('click', (e) => {
       e.stopPropagation()
       const isOpen = c.classList.contains('open')
-      document.querySelectorAll('.provider-picker.open').forEach(p => p.classList.remove('open'))
+      document.querySelectorAll('.provider-picker.open').forEach(p => {
+        p.classList.remove('open', 'open-upward')
+        resetFixedPickerPanel(p.querySelector('.provider-picker-panel'))
+      })
+      this._cleanupFloating?.()
       if (!isOpen) {
         this._effort.open = false
         this._rebuildPanel()
         c.classList.add('open')
+        const kebabMenu = c.closest('.kebab-menu')
+        if (kebabMenu) {
+          positionFixedPickerPanel(this._btn, this._panel, c)
+          const onScroll = () => {
+            c.classList.remove('open', 'open-upward')
+            resetFixedPickerPanel(this._panel)
+            this._cleanupFloating?.()
+          }
+          const onResize = () => {
+            if (!c.classList.contains('open')) { this._cleanupFloating?.(); return }
+            positionFixedPickerPanel(this._btn, this._panel, c)
+          }
+          kebabMenu.addEventListener('scroll', onScroll)
+          window.addEventListener('resize', onResize)
+          this._cleanupFloating = () => {
+            kebabMenu.removeEventListener('scroll', onScroll)
+            window.removeEventListener('resize', onResize)
+            this._cleanupFloating = null
+          }
+        }
       } else if (this.defaultEffortOpen && !this._effort.hidden) {
         this._effort.open = true
       }
@@ -4369,7 +4475,9 @@ class ProviderModelPicker {
     this._onDocClick = (e) => {
       if (!this.container.contains(e.target)) {
         if (this.container.classList.contains('open')) {
-          this.container.classList.remove('open')
+          this.container.classList.remove('open', 'open-upward')
+          resetFixedPickerPanel(this._panel)
+          this._cleanupFloating?.()
           if (this.defaultEffortOpen && !this._effort.hidden) {
             this._effort.open = true
           }
@@ -4380,6 +4488,7 @@ class ProviderModelPicker {
   }
 
   destroy() {
+    this._cleanupFloating?.()
     if (this._onLabCatalog) window.removeEventListener('lab-model-catalog', this._onLabCatalog)
     if (this._onLocaleChanged) document.removeEventListener('easypaper:locale-changed', this._onLocaleChanged)
     if (this._onDocClick) document.removeEventListener('click', this._onDocClick)
@@ -4463,28 +4572,17 @@ const viewerTransPicker = new ProviderModelPicker($('viewer-trans-provider'), {
   onChange: (provider, model) => changeProviderAndModel('trans', provider, model)
 })
 
+// Every AI panel conversation but Paper2Code's answers with the chat model, so they share this picker.
 const aiPanelProvider = Object.assign(document.createElement('div'), { id: 'ai-panel-provider' })
 const chatSidebarPicker = new ProviderModelPicker(aiPanelProvider, {
   compact: true,
   onChange: (provider, model) => changeProviderAndModel('chat', provider, model)
 })
 
-// The graph kind's composer tools in the AI panel: its own provider picker (graph settings group).
-const graphAiProvider = Object.assign(document.createElement('div'), { id: 'ai-panel-graph-provider' })
-const graphChatPicker = new ProviderModelPicker(graphAiProvider, {
-  compact: true,
-  onChange: (provider, model) => changeProviderAndModel('graph', provider, model),
-})
 // The paper2code kind's composer tools: its own per-request picker with effort, seeded from the
 // chat setting; a change stays with code chat and is not saved to settings.
 const paper2codeAiProvider = Object.assign(document.createElement('div'), { id: 'ai-panel-paper2code-provider' })
 const paper2codeChatPicker = new ProviderModelPicker(paper2codeAiProvider, { compact: true, enableApiEffort: true })
-// The whiteboard kind's composer tools in the AI panel (whiteboard settings group).
-const whiteboardAiProvider = Object.assign(document.createElement('div'), { id: 'ai-panel-whiteboard-provider' })
-const whiteboardChatPicker = new ProviderModelPicker(whiteboardAiProvider, {
-  compact: true,
-  onChange: (provider, model) => changeProviderAndModel('whiteboard', provider, model),
-})
 let whiteboardAiPicker = null
 
 const _PDF_DOC_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>`
@@ -4627,12 +4725,12 @@ const settingLibraryPicker = new ProviderModelPicker($('setting-library-provider
   onChange: () => { updateSettingsUIVisibility(); autoSaveSystemSettings() }
 })
 
-const settingGraphPicker = new ProviderModelPicker($('setting-graph-provider'), {
+const settingWhiteboardPicker = new ProviderModelPicker($('setting-whiteboard-provider'), {
   compact: false,
   onChange: () => { updateSettingsUIVisibility(); autoSaveSystemSettings() }
 })
 
-const settingWhiteboardPicker = new ProviderModelPicker($('setting-whiteboard-provider'), {
+const settingPaper2CodePicker = new ProviderModelPicker($('setting-paper2code-provider'), {
   compact: false,
   onChange: () => { updateSettingsUIVisibility(); autoSaveSystemSettings() }
 })
@@ -4708,8 +4806,8 @@ const modelSettingChildren = [
   { checkbox: settingAnalysisSameAsDefault, picker: settingAnalysisPicker, containerId: 'setting-analysis-provider' },
   { checkbox: settingChatSameAsDefault, picker: settingChatPicker, containerId: 'setting-chat-provider' },
   { checkbox: settingLibrarySameAsDefault, picker: settingLibraryPicker, containerId: 'setting-library-provider' },
-  { checkbox: settingGraphSameAsDefault, picker: settingGraphPicker, containerId: 'setting-graph-provider' },
   { checkbox: settingWhiteboardSameAsDefault, picker: settingWhiteboardPicker, containerId: 'setting-whiteboard-provider' },
+  { checkbox: settingPaper2CodeSameAsDefault, picker: settingPaper2CodePicker, containerId: 'setting-paper2code-provider' },
   { checkbox: settingFigureSameAsDefault, picker: settingFigurePicker, containerId: 'setting-figure-provider' },
 ]
 
@@ -4794,11 +4892,11 @@ function updateSettingsUIVisibility() {
   const chatVal = settingChatPicker ? settingChatPicker.getValue() : { provider: 'antigravity' }
   const analysisVal = settingAnalysisPicker ? settingAnalysisPicker.getValue() : chatVal
   const libraryVal = settingLibraryPicker ? settingLibraryPicker.getValue() : analysisVal
-  const graphVal = settingGraphPicker ? settingGraphPicker.getValue() : chatVal
   const whiteboardVal = settingWhiteboardPicker ? settingWhiteboardPicker.getValue() : chatVal
+  const paper2codeVal = settingPaper2CodePicker ? settingPaper2CodePicker.getValue() : analysisVal
   const figureVal = settingFigurePicker ? settingFigurePicker.getValue() : analysisVal
 
-  const providers = new Set([defaultVal.provider, transVal.provider, chatVal.provider, analysisVal.provider, libraryVal.provider, graphVal.provider, whiteboardVal.provider, figureVal.provider])
+  const providers = new Set([defaultVal.provider, transVal.provider, chatVal.provider, analysisVal.provider, libraryVal.provider, whiteboardVal.provider, paper2codeVal.provider, figureVal.provider])
 
   // 1. Ollama 주소 (로컬 AI 사용 시) 표시 여부
   const hostGroup = $('setting-ollama-host-group')
@@ -4900,26 +4998,24 @@ async function refreshSystemSettings() {
     settingDefaultAiPicker.setValue(defaultProvider, defaultModel)
     viewerTransPicker.setValue(sys.trans_provider || defaultProvider, sys.trans_model || defaultModel)
     settingTransPicker.setValue(sys.trans_provider || 'antigravity', sys.trans_model)
-    const graphProvider = sys.graph_provider || sys.chat_provider || 'antigravity'
-    const graphModel = sys.graph_model || sys.chat_model
     const whiteboardProvider = sys.whiteboard_provider || sys.chat_provider || 'antigravity'
     const whiteboardModel = sys.whiteboard_model || sys.chat_model
+    const paper2codeProvider = sys.paper2code_provider || sys.analysis_provider || sys.chat_provider || 'antigravity'
+    const paper2codeModel = sys.paper2code_model || sys.analysis_model || sys.chat_model
     const figureProvider = sys.figure_provider || sys.analysis_provider || sys.chat_provider || 'antigravity'
     const figureModel = sys.figure_model || sys.analysis_model || sys.chat_model
 
     chatSidebarPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
     paper2codeChatPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
-    graphChatPicker?.setValue(graphProvider, graphModel)
     whiteboardAiPicker?.setValue(whiteboardProvider, whiteboardModel)
-    whiteboardChatPicker.setValue(whiteboardProvider, whiteboardModel)
     settingChatPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
     settingAnalysisPicker.setValue(sys.analysis_provider || sys.chat_provider || 'antigravity', sys.analysis_model || sys.chat_model)
     settingLibraryPicker.setValue(
       sys.library_provider || sys.analysis_provider || sys.chat_provider || 'antigravity',
       sys.library_model || sys.analysis_model || sys.chat_model
     )
-    settingGraphPicker.setValue(graphProvider, graphModel)
     settingWhiteboardPicker.setValue(whiteboardProvider, whiteboardModel)
+    settingPaper2CodePicker.setValue(paper2codeProvider, paper2codeModel)
     settingFigurePicker.setValue(figureProvider, figureModel)
 
     const sameAsDefault = (provider, model) =>
@@ -4928,10 +5024,11 @@ async function refreshSystemSettings() {
     settingAnalysisSameAsDefault.checked = sameAsDefault(sys.analysis_provider, sys.analysis_model)
     settingChatSameAsDefault.checked = sameAsDefault(sys.chat_provider, sys.chat_model)
     settingLibrarySameAsDefault.checked = sameAsDefault(sys.library_provider, sys.library_model)
-    if (settingGraphSameAsDefault) settingGraphSameAsDefault.checked = sameAsDefault(graphProvider, graphModel)
     if (settingWhiteboardSameAsDefault) settingWhiteboardSameAsDefault.checked = sameAsDefault(whiteboardProvider, whiteboardModel)
+    if (settingPaper2CodeSameAsDefault) settingPaper2CodeSameAsDefault.checked = sameAsDefault(paper2codeProvider, paper2codeModel)
     if (settingFigureSameAsDefault) settingFigureSameAsDefault.checked = sameAsDefault(figureProvider, figureModel)
     applyDefaultModelToChildren()
+    paper2codePageModule?.setPaper2CodeGenerationModel(settingPaper2CodePicker.getValue())
 
     promptEditor.load(sys)
     updateSettingsUIVisibility()
@@ -4961,8 +5058,8 @@ function renderOllamaInstalledModels() {
   const chatVal = settingChatPicker ? settingChatPicker.getValue() : {}
   const analysisVal = settingAnalysisPicker ? settingAnalysisPicker.getValue() : {}
   const libraryVal = settingLibraryPicker ? settingLibraryPicker.getValue() : {}
-  const graphVal = settingGraphPicker ? settingGraphPicker.getValue() : {}
   const whiteboardVal = settingWhiteboardPicker ? settingWhiteboardPicker.getValue() : {}
+  const paper2codeVal = settingPaper2CodePicker ? settingPaper2CodePicker.getValue() : {}
   const figureVal = settingFigurePicker ? settingFigurePicker.getValue() : {}
 
   container.innerHTML = ''
@@ -4976,8 +5073,8 @@ function renderOllamaInstalledModels() {
       ['채팅', chatVal],
       ['분석', analysisVal],
       ['라이브러리', libraryVal],
-      ['그래프', graphVal],
       [t('settings:modelGroup.whiteboardShort'), whiteboardVal],
+      ['Paper2Code', paper2codeVal],
       [t('settings:modelGroup.figureShort'), figureVal],
     ].filter(([, value]) => value.provider === 'ollama' && value.model === modelName)
       .map(([label]) => label)
@@ -5275,9 +5372,9 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       provider: type === 'chat' ? newProvider : (sys.chat_provider || 'antigravity'),
       model: type === 'chat' ? newModel : (sys.chat_model || '')
     }
-    const nextGraph = {
-      provider: type === 'graph' ? newProvider : (sys.graph_provider || sys.chat_provider || 'antigravity'),
-      model: type === 'graph' ? newModel : (sys.graph_model || sys.chat_model || '')
+    const nextPaper2Code = {
+      provider: type === 'paper2code' ? newProvider : (sys.paper2code_provider || sys.analysis_provider || sys.chat_provider || 'antigravity'),
+      model: type === 'paper2code' ? newModel : (sys.paper2code_model || sys.analysis_model || sys.chat_model || '')
     }
     const nextWhiteboard = {
       provider: type === 'whiteboard' ? newProvider : (sys.whiteboard_provider || sys.chat_provider || 'antigravity'),
@@ -5295,10 +5392,10 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       analysis_model: sys.analysis_model || sys.chat_model || '',
       library_provider: sys.library_provider || sys.analysis_provider || sys.chat_provider || 'antigravity',
       library_model: sys.library_model || sys.analysis_model || sys.chat_model || '',
-      graph_provider: nextGraph.provider,
-      graph_model: nextGraph.model,
       whiteboard_provider: nextWhiteboard.provider,
       whiteboard_model: nextWhiteboard.model,
+      paper2code_provider: nextPaper2Code.provider,
+      paper2code_model: nextPaper2Code.model,
       figure_provider: sys.figure_provider || sys.analysis_provider || sys.chat_provider || 'antigravity',
       figure_model: sys.figure_model || sys.analysis_model || sys.chat_model || '',
       openai_api_key: '',
@@ -5318,13 +5415,11 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       viewerTransPicker.setValue(newProvider, newModel)
       settingTransPicker.setValue(newProvider, newModel)
       if (settingTransSameAsDefault) settingTransSameAsDefault.checked = false
-    } else if (type === 'graph') {
-      graphChatPicker?.setValue(newProvider, newModel)
-      settingGraphPicker.setValue(newProvider, newModel)
-      if (settingGraphSameAsDefault) settingGraphSameAsDefault.checked = false
+    } else if (type === 'paper2code') {
+      settingPaper2CodePicker.setValue(newProvider, newModel)
+      if (settingPaper2CodeSameAsDefault) settingPaper2CodeSameAsDefault.checked = false
     } else if (type === 'whiteboard') {
       whiteboardAiPicker?.setValue(newProvider, newModel)
-      whiteboardChatPicker.setValue(newProvider, newModel)
       settingWhiteboardPicker.setValue(newProvider, newModel)
       if (settingWhiteboardSameAsDefault) settingWhiteboardSameAsDefault.checked = false
     } else {
@@ -5334,7 +5429,7 @@ async function changeProviderAndModel(type, newProvider, newModel) {
     }
     applyDefaultModelToChildren()
     await checkAIStatus()
-    const toastLabels = { trans: '번역', chat: '어시스턴트', graph: t('navigation:graph'), whiteboard: t('settings:modelGroup.whiteboardShort') }
+    const toastLabels = { trans: '번역', chat: '어시스턴트', paper2code: 'Paper2Code', whiteboard: t('settings:modelGroup.whiteboardShort') }
     showToast(`${toastLabels[type] || '어시스턴트'} AI가 변경되었습니다.`, 'success')
     if (type === 'trans' && state.sessionId) {
       await retranslateAfterModelChange()
@@ -5826,15 +5921,15 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     libraryProvider = defaultProvider
     libraryModel = defaultModel
   }
-  let { provider: graphProvider, model: graphModel } = settingGraphPicker.getValue()
-  if (settingGraphSameAsDefault && settingGraphSameAsDefault.checked) {
-    graphProvider = defaultProvider
-    graphModel = defaultModel
-  }
   let { provider: whiteboardProvider, model: whiteboardModel } = settingWhiteboardPicker.getValue()
   if (settingWhiteboardSameAsDefault && settingWhiteboardSameAsDefault.checked) {
     whiteboardProvider = defaultProvider
     whiteboardModel = defaultModel
+  }
+  let { provider: paper2codeProvider, model: paper2codeModel } = settingPaper2CodePicker.getValue()
+  if (settingPaper2CodeSameAsDefault && settingPaper2CodeSameAsDefault.checked) {
+    paper2codeProvider = defaultProvider
+    paper2codeModel = defaultModel
   }
   let { provider: figureProvider, model: figureModel } = settingFigurePicker.getValue()
   if (settingFigureSameAsDefault && settingFigureSameAsDefault.checked) {
@@ -5856,10 +5951,10 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     analysis_model: analysisModel || chatModel || '',
     library_provider: libraryProvider || analysisProvider || chatProvider || 'antigravity',
     library_model: libraryModel || analysisModel || chatModel || '',
-    graph_provider: graphProvider || chatProvider || 'antigravity',
-    graph_model: graphModel || chatModel || '',
     whiteboard_provider: whiteboardProvider || chatProvider || 'antigravity',
     whiteboard_model: whiteboardModel || chatModel || '',
+    paper2code_provider: paper2codeProvider || analysisProvider || chatProvider || 'antigravity',
+    paper2code_model: paper2codeModel || analysisModel || chatModel || '',
     figure_provider: figureProvider || analysisProvider || chatProvider || 'antigravity',
     figure_model: figureModel || analysisModel || chatModel || '',
     openai_api_key: settingOpenAIKey ? settingOpenAIKey.value.trim() : '',
@@ -5884,8 +5979,8 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     // sync compact pickers
     if (transProvider && transModel) viewerTransPicker.setValue(transProvider, transModel)
     if (chatProvider && chatModel) chatSidebarPicker.setValue(chatProvider, chatModel)
-    if (graphProvider && graphModel) graphChatPicker?.setValue(graphProvider, graphModel)
-    if (whiteboardProvider && whiteboardModel) { whiteboardAiPicker?.setValue(whiteboardProvider, whiteboardModel); whiteboardChatPicker.setValue(whiteboardProvider, whiteboardModel) }
+    if (whiteboardProvider && whiteboardModel) whiteboardAiPicker?.setValue(whiteboardProvider, whiteboardModel)
+    if (paper2codeProvider) paper2codePageModule?.setPaper2CodeGenerationModel({ provider: paper2codeProvider, model: paper2codeModel })
     if (!silent) showToast('설정이 저장되었습니다.', 'success')
     checkAIStatus()
     return res
@@ -7046,18 +7141,11 @@ function buildPaper2CodeHost(route = null) {
           effort: null,
         }
       }
-      const analysisVal = settingAnalysisPicker?.getValue?.()
-      const chatVal = settingChatPicker?.getValue?.()
-      const defaultVal = settingDefaultAiPicker?.getValue?.()
-      const chosen = (analysisVal?.provider && analysisVal?.model)
-        ? analysisVal
-        : ((chatVal?.provider && chatVal?.model) ? chatVal : defaultVal)
-      return {
-        provider: chosen?.provider || 'antigravity',
-        model: chosen?.model || '',
-        effort: chosen?.effort ?? null,
-      }
+      const { provider, model } = settingPaper2CodePicker.getValue()
+      return { provider: provider || 'antigravity', model: model || '', effort: null }
     },
+    // The page's generation picker is the Paper2Code settings group's picker on that page.
+    onGenerationModelChange: (provider, model) => changeProviderAndModel('paper2code', provider, model),
   }
 }
 

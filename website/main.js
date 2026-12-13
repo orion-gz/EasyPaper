@@ -5,6 +5,7 @@ const FALLBACK = `https://github.com/${REPO}/releases/latest`
 const RELEASE_KEY = 'easypaper_site_release'
 const LOCALE_KEY = 'easypaper_site_locale'
 const THEME_KEY = 'easypaper_site_theme'
+const STARS_KEY = 'easypaper_site_stars'
 
 export const STRINGS = {
   ko: {
@@ -18,6 +19,7 @@ export const STRINGS = {
     'nav.download': '다운로드',
     'nav.locale': '언어',
     'nav.theme': '테마 전환',
+    'nav.star': 'GitHub에서 EasyPaper에 Star 주기',
     'hero.title': '논문을 번역문과 나란히, 문장 단위로 읽으세요',
     'hero.lead': 'EasyPaper는 PDF를 위한 데스크톱 앱입니다. 원문과 AI 번역을 문장 단위로 맞추고, 읽고 있는 문서에 근거해 질문에 답하며, 하이라이트와 메모를 본문 옆에 남깁니다.',
     'hero.github': 'GitHub 소스 보기',
@@ -133,6 +135,7 @@ export const STRINGS = {
     'nav.download': 'Download',
     'nav.locale': 'Language',
     'nav.theme': 'Switch theme',
+    'nav.star': 'Star EasyPaper on GitHub',
     'hero.title': 'Read papers next to their translation, sentence by sentence',
     'hero.lead': 'EasyPaper is a desktop app for PDFs. It lines up the source with its AI translation, answers questions from the document you are reading, and keeps your highlights and notes beside the text.',
     'hero.github': 'Source on GitHub',
@@ -497,3 +500,19 @@ loadRelease()
   .then(release => { state.release = release })
   .catch(() => { state.failed = true })
   .finally(renderDownload)
+
+async function loadStars() {
+  const cached = stored('sessionStorage', STARS_KEY)
+  if (cached) return Number(cached)
+  const response = await fetch(`https://api.github.com/repos/${REPO}`, { headers: { Accept: 'application/vnd.github+json' } })
+  if (!response.ok) throw new Error(`GitHub API ${response.status}`)
+  const { stargazers_count: stars } = await response.json()
+  stored('sessionStorage', STARS_KEY, String(stars))
+  return stars
+}
+
+loadStars().then(stars => {
+  const count = document.querySelector('[data-star-count]')
+  count.textContent = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(stars)
+  count.hidden = false
+}).catch(() => {})
