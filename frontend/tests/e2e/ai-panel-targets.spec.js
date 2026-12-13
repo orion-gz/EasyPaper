@@ -516,6 +516,51 @@ test('Paper2Code conversations use their own provider picker, not the document c
   await expect(panel(page).locator('#ai-panel-provider')).toHaveCount(0)
 })
 
+test('the Paper2Code page model picker and the Paper2Code settings group are one setting', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  let settings = {
+    ollama_host: '', available_models: [], api_keys: {},
+    default_ai_provider: 'claude_code', default_ai_model: 'claude-fable-5-2|medium',
+    trans_provider: 'claude_code', trans_model: 'claude-fable-5-2|medium',
+    chat_provider: 'claude_code', chat_model: 'sonnet|medium',
+    analysis_provider: 'claude_code', analysis_model: 'sonnet|medium',
+    paper2code_provider: 'claude_code', paper2code_model: 'opus|high',
+  }
+  const saved = []
+  await mockBaseRoutes(page, { documents: [{ id: 'doc-A', filename: 'a.pdf', total_pages: 9, metadata: { title: 'Document A' }, translated_pages: [] }] })
+  await page.route('**/api/availability', route => route.fulfill({ json: { antigravity: false, claude_code: true, codex: true } }))
+  await page.route('**/api/settings/system', route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: settings })
+    saved.push(route.request().postDataJSON())
+    settings = { ...settings, ...saved.at(-1) }
+    return route.fulfill({ json: { status: 'ok' } })
+  })
+  await page.addInitScript(() => sessionStorage.setItem('easypaper_paper2code_doc', 'doc-A'))
+  await page.route(/\/api\/paper2code\/papers$/, route => route.fulfill({ json: { papers: [{ doc_id: 'doc-A', title: 'Document A', eligible: true, has_project: true }] } }))
+  await page.route(/\/api\/paper2code\/doc-A$/, route => route.fulfill({ json: P2C_PROJECT }))
+  await gotoApp(page)
+  await page.locator('[data-page="paper2code"]').click()
+
+  const pagePicker = page.locator('#p2c-topbar-model-picker')
+  await expect(pagePicker.locator('.picker-label')).toContainText('Opus 5.5')
+  await page.locator('#p2c-kebab-btn').click()
+  await pagePicker.locator('.provider-picker-btn').click()
+  await pagePicker.locator('.picker-model-item', { hasText: 'Sonnet 5.5' }).click()
+  await expect.poll(() => saved.at(-1)?.paper2code_model).toMatch(/^sonnet\|/)
+  expect(saved.at(-1).chat_model).toBe('sonnet|medium')
+
+  await page.locator('#sidebar-settings-btn').click()
+  await page.locator('#settings-nav-model').click()
+  await page.locator('#tab-model details', { has: page.locator('#setting-paper2code-provider') }).evaluate(el => { el.open = true })
+  const settingPicker = page.locator('#setting-paper2code-provider')
+  await expect(settingPicker.locator('.picker-label')).toContainText('Sonnet 5.5')
+  await expect(page.locator('#setting-graph-provider')).toHaveCount(0)
+  await settingPicker.locator('.provider-picker-btn').click()
+  await settingPicker.locator('.picker-model-item', { hasText: 'Opus 5.5' }).first().click()
+  await expect.poll(() => saved.at(-1)?.paper2code_model).toMatch(/^opus\|/)
+  await expect(pagePicker.locator('.picker-label')).toContainText('Opus 5.5')
+})
+
 test('AI Chats: a view picker in the list header, a readable column, no panel list, and the side panel steps aside', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 900 })
   await mockBaseRoutes(page, { documents: COMPARE_DOCS })

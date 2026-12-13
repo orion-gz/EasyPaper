@@ -232,34 +232,29 @@ function safeStorageRemove(storage, key) {
 }
 
 /**
- * Load Paper2Code's independent generation model preference from localStorage,
- * falling back to the host's default analysis/chat model without modifying global settings.
+ * The generation model is the host's Paper2Code setting. localStorage keeps the last selection
+ * with its reasoning effort, which settings do not store: it is used whole when it names the
+ * same model as the setting (or there is no setting), else only the setting is used.
  */
 export function resolveGenerationModelInitial({ storage, getDefaultGenerationModel } = {}) {
-  const raw = safeStorageGet(storage, P2C_GEN_MODEL_KEY)
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw)
-      if (parsed && typeof parsed === 'object' && parsed.provider) {
-        return {
-          provider: String(parsed.provider),
-          model: parsed.model ? String(parsed.model) : '',
-          effort: parsed.effort != null && parsed.effort !== '' ? String(parsed.effort) : null,
-        }
+  let saved = null
+  try {
+    const parsed = JSON.parse(safeStorageGet(storage, P2C_GEN_MODEL_KEY) || 'null')
+    if (parsed && typeof parsed === 'object' && parsed.provider) {
+      saved = {
+        provider: String(parsed.provider),
+        model: parsed.model ? String(parsed.model) : '',
+        effort: parsed.effort != null && parsed.effort !== '' ? String(parsed.effort) : null,
       }
-    } catch {
-      // Ignore malformed storage entry and fall back to host default.
     }
+  } catch {
+    // Ignore a malformed storage entry.
   }
   const def = typeof getDefaultGenerationModel === 'function' ? getDefaultGenerationModel() : null
-  if (def && def.provider) {
-    return {
-      provider: String(def.provider),
-      model: def.model ? String(def.model) : '',
-      effort: def.effort != null && def.effort !== '' ? String(def.effort) : null,
-    }
-  }
-  return { provider: 'antigravity', model: '', effort: null }
+  if (!def?.provider) return saved || { provider: 'antigravity', model: '', effort: null }
+  const setting = { provider: String(def.provider), model: def.model ? String(def.model) : '' }
+  if (saved && saved.provider === setting.provider && saved.model === setting.model) return saved
+  return { ...setting, effort: def.effort != null && def.effort !== '' ? String(def.effort) : null }
 }
 
 /**
@@ -442,6 +437,11 @@ export async function flushPaper2CodePage() {
   await activeController?.flushSave?.()
 }
 
+/** Follow a change of the Paper2Code model setting made outside the page. */
+export function setPaper2CodeGenerationModel(selection) {
+  activeController?.setGenerationModel?.(selection)
+}
+
 /** The selected paper and the code on screen, for the AI panel; null with no paper. */
 export function getPaper2CodeAiContext() {
   return activeController?.getAiContext?.() || null
@@ -513,7 +513,7 @@ function mountPaper2CodePage(root, initialHost) {
   let dirtyLive = false
   let selectionSnapshot = { code: '', lineStart: 1, lineEnd: 1 }
 
-  // Independent generation model state (localStorage backed)
+  // Generation model: the Paper2Code setting, plus the effort kept in localStorage
   let generationModel = resolveGenerationModelInitial({
     storage,
     getDefaultGenerationModel: () => host.getDefaultGenerationModel?.(),
@@ -663,6 +663,7 @@ function mountPaper2CodePage(root, initialHost) {
   }
 
   function handleModelChange(source, provider, model, effort) {
+    const previous = generationModel
     generationModel = {
       provider: provider || generationModel.provider,
       model: model || '',
@@ -670,6 +671,9 @@ function mountPaper2CodePage(root, initialHost) {
     }
     persistGenerationModel({ storage, selection: generationModel })
     syncGenerationModelPickers(source)
+    // A pick on the page saves the setting (effort stays here); a settings change (no source) only updates the page.
+    const modelChanged = generationModel.provider !== previous.provider || generationModel.model !== previous.model
+    if (source && modelChanged) host.onGenerationModelChange?.(generationModel.provider, generationModel.model)
     // Refresh full example target summary if currently showing empty full-example prompt
     const summaryEl = stageAreaEl.querySelector('#p2c-fullex-target-summary')
     if (summaryEl && projectState?.project) {
@@ -3296,6 +3300,12 @@ function mountPaper2CodePage(root, initialHost) {
     root,
     updateHost(nextHost) {
       host = nextHost || {}
+    },
+    setGenerationModel({ provider, model } = {}) {
+      if (!provider || (provider === generationModel.provider && (model || '') === generationModel.model)) return
+      // Keeps the effort stored for this model, if any.
+      const next = resolveGenerationModelInitial({ storage, getDefaultGenerationModel: () => ({ provider, model }) })
+      handleModelChange(null, next.provider, next.model, next.effort)
     },
     async init() {
       const handoffDocId = consumeHandoffDocId()

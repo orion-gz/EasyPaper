@@ -1350,7 +1350,7 @@
 
           <!-- AI 어시스턴트 설정 -->
           <div class="settings-model-group">
-            <div class="settings-model-group-title">채팅 <span class="settings-model-group-desc">— AI 채팅·비교·후속 질문</span></div>
+            <div class="settings-model-group-title">채팅 <span class="settings-model-group-desc">— AI 패널의 모든 대화·후속 질문</span></div>
             <div class="form-group">
               <div class="settings-model-group-row">
                 <span>별도 모델 설정</span>
@@ -1372,18 +1372,6 @@
             </div>
           </div>
 
-          <!-- Research Graph AI 설정 -->
-          <div class="settings-model-group">
-            <div class="settings-model-group-title"><span data-i18n="settings:modelGroup.graphTitle">Research Graph</span> <span class="settings-model-group-desc" data-i18n="settings:modelGroup.graphDesc">— Graph AI Q&amp;A &amp; linked paper analysis</span></div>
-            <div class="form-group">
-              <div class="settings-model-group-row">
-                <span>별도 모델 설정</span>
-                <label class="toggle-switch settings-inheritance-switch"><input type="checkbox" id="setting-graph-same-as-default" /><span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span><span class="toggle-switch-label">기본 AI 모델과 동일하게 사용</span></label>
-              </div>
-              <div id="setting-graph-provider"></div>
-            </div>
-          </div>
-
           <!-- 화이트보드 AI 자동 생성 설정 -->
           <div class="settings-model-group">
             <div class="settings-model-group-title"><span data-i18n="settings:modelGroup.whiteboardTitle">Whiteboard AI Generation</span> <span class="settings-model-group-desc" data-i18n="settings:modelGroup.whiteboardDesc">— AI synthesis notes</span></div>
@@ -1393,6 +1381,18 @@
                 <label class="toggle-switch settings-inheritance-switch"><input type="checkbox" id="setting-whiteboard-same-as-default" /><span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span><span class="toggle-switch-label">기본 AI 모델과 동일하게 사용</span></label>
               </div>
               <div id="setting-whiteboard-provider"></div>
+            </div>
+          </div>
+
+          <!-- Paper2Code 코드 생성 설정 -->
+          <div class="settings-model-group">
+            <div class="settings-model-group-title">Paper2Code <span class="settings-model-group-desc" data-i18n="settings:modelGroup.paper2codeDesc">— Code generation &amp; verification</span></div>
+            <div class="form-group">
+              <div class="settings-model-group-row">
+                <span>별도 모델 설정</span>
+                <label class="toggle-switch settings-inheritance-switch"><input type="checkbox" id="setting-paper2code-same-as-default" /><span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span><span class="toggle-switch-label">기본 AI 모델과 동일하게 사용</span></label>
+              </div>
+              <div id="setting-paper2code-provider"></div>
             </div>
           </div>
           </details>
