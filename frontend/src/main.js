@@ -247,6 +247,64 @@ const $ = (id) => document.getElementById(id)
 
 let languageCatalog = []
 
+function resetFixedPickerPanel(panel) {
+  if (!panel) return
+  panel.classList.remove('is-fixed-floating')
+  panel.style.position = ''
+  panel.style.top = ''
+  panel.style.right = ''
+  panel.style.bottom = ''
+  panel.style.left = ''
+  panel.style.maxWidth = ''
+  panel.style.maxHeight = ''
+}
+
+function positionFixedPickerPanel(button, panel, container) {
+  if (!button || !panel) return
+  const btnRect = button.getBoundingClientRect()
+  if (!btnRect.height && !btnRect.width) return
+
+  panel.classList.add('is-fixed-floating')
+  panel.style.position = 'fixed'
+  panel.style.right = 'auto'
+  panel.style.bottom = 'auto'
+  panel.style.left = '0px'
+  panel.style.top = '0px'
+  panel.style.maxWidth = ''
+  panel.style.maxHeight = ''
+
+  // Measure CSS-px to viewport-px ratio so html zoom (UI scale) stays aligned.
+  const origin = panel.getBoundingClientRect()
+  panel.style.left = '100px'
+  const ratio = (panel.getBoundingClientRect().left - origin.left) / 100 || 1
+  panel.style.left = '0px'
+
+  const margin = 8 * ratio
+  const gap = 6 * ratio
+  const maxViewportWidth = Math.max(160 * ratio, window.innerWidth - margin * 2)
+  panel.style.maxWidth = `${Math.floor(maxViewportWidth / ratio)}px`
+
+  const panelRect = panel.getBoundingClientRect()
+  const panelWidth = Math.min(panelRect.width, maxViewportWidth)
+  const left = Math.max(margin, Math.min(btnRect.right - panelWidth, window.innerWidth - panelWidth - margin))
+
+  const spaceBelow = window.innerHeight - btnRect.bottom - gap - margin
+  const spaceAbove = btnRect.top - gap - margin
+  const openUpward = spaceBelow < Math.min(panelRect.height, 220 * ratio) && spaceAbove > spaceBelow
+  const availableHeight = openUpward ? spaceAbove : spaceBelow
+  const maxHeightPx = Math.max(120, Math.min(420, Math.floor(availableHeight / ratio)))
+  panel.style.maxHeight = `${maxHeightPx}px`
+  container?.classList.toggle('open-upward', openUpward)
+
+  const finalHeight = panel.getBoundingClientRect().height
+  const top = openUpward
+    ? Math.max(margin, btnRect.top - gap - finalHeight)
+    : Math.min(window.innerHeight - finalHeight - margin, btnRect.bottom + gap)
+
+  panel.style.left = `${(left - origin.left) / ratio}px`
+  panel.style.top = `${(top - origin.top) / ratio}px`
+}
+
 // Native select values and change events remain the source of truth while every
 // dropdown presents the same button-and-popover pattern as the model picker.
 class CustomSelectPicker {
@@ -339,10 +397,28 @@ class CustomSelectPicker {
     })
     document.querySelectorAll('.provider-picker.open').forEach(picker => picker.classList.remove('open', 'open-upward'))
     this.container.classList.remove('open-upward')
-    this.panel.style.maxHeight = ''
+    resetFixedPickerPanel(this.panel)
+    this._cleanupFloating?.()
     this.rebuildPanel()
     this.container.classList.add('open')
     this.button.setAttribute('aria-expanded', 'true')
+    const kebabMenu = this.container.closest('.kebab-menu')
+    if (kebabMenu) {
+      positionFixedPickerPanel(this.button, this.panel, this.container)
+      const onScroll = () => this.close()
+      const onResize = () => {
+        if (!this.container.classList.contains('open')) { this._cleanupFloating?.(); return }
+        positionFixedPickerPanel(this.button, this.panel, this.container)
+      }
+      kebabMenu.addEventListener('scroll', onScroll)
+      window.addEventListener('resize', onResize)
+      this._cleanupFloating = () => {
+        kebabMenu.removeEventListener('scroll', onScroll)
+        window.removeEventListener('resize', onResize)
+        this._cleanupFloating = null
+      }
+      return
+    }
     const btnRect = this.button.getBoundingClientRect()
     if (btnRect.height > 0) {
       const clipHost = this.button.closest('.onboarding-body, .modal-content, .tab-pane')
@@ -358,6 +434,8 @@ class CustomSelectPicker {
     }
   }
   close({ focus = false } = {}) {
+    this._cleanupFloating?.()
+    resetFixedPickerPanel(this.panel)
     this.container.classList.remove('open', 'open-upward')
     this.button.setAttribute('aria-expanded', 'false')
     if (focus) this.button.focus()
@@ -3012,6 +3090,10 @@ if (toolbarKebabBtn && toolbarKebabMenu) {
   const getMenuItems = () => Array.from(toolbarKebabMenu.querySelectorAll('button:not([disabled]):not([tabindex="-1"]), select:not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])'))
   const syncMenuState = () => toolbarKebabBtn.setAttribute('aria-expanded', String(!toolbarKebabMenu.classList.contains('hidden')))
   const closeMenu = (restoreFocus = false) => {
+    toolbarKebabMenu.querySelectorAll('.provider-picker.open').forEach(p => {
+      p.classList.remove('open', 'open-upward')
+      resetFixedPickerPanel(p.querySelector('.provider-picker-panel'))
+    })
     toolbarKebabMenu.classList.add('hidden')
     syncMenuState()
     if (restoreFocus) toolbarKebabBtn.focus()
@@ -4038,11 +4120,35 @@ class ProviderModelPicker {
     this._btn.addEventListener('click', (e) => {
       e.stopPropagation()
       const isOpen = c.classList.contains('open')
-      document.querySelectorAll('.provider-picker.open').forEach(p => p.classList.remove('open'))
+      document.querySelectorAll('.provider-picker.open').forEach(p => {
+        p.classList.remove('open', 'open-upward')
+        resetFixedPickerPanel(p.querySelector('.provider-picker-panel'))
+      })
+      this._cleanupFloating?.()
       if (!isOpen) {
         this._effort.open = false
         this._rebuildPanel()
         c.classList.add('open')
+        const kebabMenu = c.closest('.kebab-menu')
+        if (kebabMenu) {
+          positionFixedPickerPanel(this._btn, this._panel, c)
+          const onScroll = () => {
+            c.classList.remove('open', 'open-upward')
+            resetFixedPickerPanel(this._panel)
+            this._cleanupFloating?.()
+          }
+          const onResize = () => {
+            if (!c.classList.contains('open')) { this._cleanupFloating?.(); return }
+            positionFixedPickerPanel(this._btn, this._panel, c)
+          }
+          kebabMenu.addEventListener('scroll', onScroll)
+          window.addEventListener('resize', onResize)
+          this._cleanupFloating = () => {
+            kebabMenu.removeEventListener('scroll', onScroll)
+            window.removeEventListener('resize', onResize)
+            this._cleanupFloating = null
+          }
+        }
       } else if (this.defaultEffortOpen && !this._effort.hidden) {
         this._effort.open = true
       }
@@ -4362,7 +4468,9 @@ class ProviderModelPicker {
     this._onDocClick = (e) => {
       if (!this.container.contains(e.target)) {
         if (this.container.classList.contains('open')) {
-          this.container.classList.remove('open')
+          this.container.classList.remove('open', 'open-upward')
+          resetFixedPickerPanel(this._panel)
+          this._cleanupFloating?.()
           if (this.defaultEffortOpen && !this._effort.hidden) {
             this._effort.open = true
           }
@@ -4373,6 +4481,7 @@ class ProviderModelPicker {
   }
 
   destroy() {
+    this._cleanupFloating?.()
     if (this._onLabCatalog) window.removeEventListener('lab-model-catalog', this._onLabCatalog)
     if (this._onLocaleChanged) document.removeEventListener('easypaper:locale-changed', this._onLocaleChanged)
     if (this._onDocClick) document.removeEventListener('click', this._onDocClick)
