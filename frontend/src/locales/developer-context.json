@@ -9915,12 +9915,6 @@
   "whiteboard:zoom.reset": {
     "description": "Research Whiteboard UI string (zoom.reset): Reset zoom to 100%"
   },
-  "settings:modelGroup.graphTitle": {
-    "description": "Section title for Research Graph AI model override inside Settings -> AI Model -> Detailed Settings."
-  },
-  "settings:modelGroup.graphDesc": {
-    "description": "Short feature summary next to the Research Graph AI model override title in Detailed Settings."
-  },
   "settings:modelGroup.whiteboardTitle": {
     "description": "Section title for Whiteboard AI auto-generation model override inside Settings -> AI Model -> Detailed Settings."
   },
@@ -9929,6 +9923,9 @@
   },
   "settings:modelGroup.whiteboardShort": {
     "description": "Short badge/toast label for the Whiteboard AI model group."
+  },
+  "settings:modelGroup.paper2codeDesc": {
+    "description": "Short feature summary next to the Paper2Code AI model override title in Detailed Settings (code generation and verification)."
   },
   "whiteboard:grid.dots": {
     "description": "Short label for the dot-grid canvas background mode in the Whiteboard kebab menu."

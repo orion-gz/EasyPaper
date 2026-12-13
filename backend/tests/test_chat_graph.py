@@ -100,7 +100,7 @@ def test_graph_stream_creates_conversation_and_persists(test_client, isolated_di
     assert names[0] == "conversation" and names.count("answer") == 2 and names[-1] == "done"
     conv = events[0][1]
     assert conv["kind"] == "graph" and conv["target"] == "graph" and conv["title"] == "How do they relate?"
-    assert seen["key"] == f"conv_{conv['id']}" and seen["group"] == "graph"
+    assert seen["key"] == f"conv_{conv['id']}" and seen["group"] == "chat"
     assert "Sparse Attention Transformer" not in seen["system"]
     header = seen["header"]
     assert "[논문: Sparse Attention Transformer]" in header and "Reduces quadratic complexity" in header
@@ -130,8 +130,8 @@ def test_graph_stream_continues_a_conversation(test_client, isolated_dirs, monke
 def test_graph_turn_context_carries_node_papers_and_only_new_metadata(test_client, isolated_dirs, monkeypatch):
     _two_papers(isolated_dirs)
     prompts = _fake_cli(monkeypatch)
-    monkeypatch.setattr(llm_client, "get_graph_provider", lambda: "claude_code")
-    monkeypatch.setattr(llm_client, "get_graph_model", lambda: "sonnet")
+    monkeypatch.setattr(llm_client, "get_chat_provider", lambda: "claude_code")
+    monkeypatch.setattr(llm_client, "get_chat_model", lambda: "sonnet")
     first = _events(_ask(test_client, new_conversation=True, node_id="paper:rgchat-doc-1", node_type="paper",
                          node_label="Sparse Attention Transformer", primary_doc_id="rgchat-doc-1"))
     _events(_ask(test_client, conversation_id=first[0][1]["id"], **_NODE))
@@ -156,7 +156,7 @@ def test_graph_stream_without_any_paper_still_answers(test_client, isolated_dirs
     assert [name for name, _ in events][-1] == "done" and seen["ev"] == []
 
 
-def test_whiteboard_stream_uses_board_target_and_whiteboard_provider(test_client, isolated_dirs, monkeypatch):
+def test_whiteboard_stream_uses_board_target_and_chat_provider(test_client, isolated_dirs, monkeypatch):
     from services import whiteboards
     _two_papers(isolated_dirs)
     board = whiteboards.create_whiteboard("testuser", "Reading board")
@@ -164,7 +164,7 @@ def test_whiteboard_stream_uses_board_target_and_whiteboard_provider(test_client
     events = _events(_ask(test_client, kind="whiteboard", board_id=board["id"], new_conversation=True,
                           graph_context="Sticky: idea", related_doc_ids=["rgchat-doc-1"]))
     conv = events[0][1]
-    assert conv["kind"] == "whiteboard" and conv["target"] == board["id"] and seen["group"] == "whiteboard"
+    assert conv["kind"] == "whiteboard" and conv["target"] == board["id"] and seen["group"] == "chat"
     assert "<board>" in seen["header"] and "Sticky: idea" in seen["header"] and "Reading board" in seen["header"]
     assert [item["evidence_id"] for item in seen["ev"]][0] == "paper_rgchat-doc-1"
     assert "Sparse Attention Transformer" not in seen["system"]
@@ -190,7 +190,7 @@ def test_graph_overview_leaves_out_local_only_titles_for_an_external_provider(te
     import config
     _two_papers(isolated_dirs)
     isolated_dirs["db"].db_update_processing_policy("rgchat-doc-2", "local_only")
-    monkeypatch.setattr(config, "get_graph_provider", lambda: "openai")
+    monkeypatch.setattr(config, "get_chat_provider", lambda: "openai")
     seen = _fake_stream(monkeypatch)
     events = _events(_ask(test_client, new_conversation=True))
     assert events[-1][0] == "done"
@@ -203,7 +203,7 @@ def test_whiteboard_checks_policy_on_every_board_paper_not_only_the_evidence_one
     from services import whiteboards
     _two_papers(isolated_dirs)
     isolated_dirs["db"].db_update_processing_policy("rgchat-doc-2", "local_only")
-    monkeypatch.setattr(config, "get_whiteboard_provider", lambda: "openai")
+    monkeypatch.setattr(config, "get_chat_provider", lambda: "openai")
     monkeypatch.setattr(chat_module, "MAX_GRAPH_CHAT_DOCS", 1)
     _fake_stream(monkeypatch)
     board = whiteboards.create_whiteboard("testuser", "Board")

@@ -652,7 +652,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
     all_ids = _dedupe_preserve_order(candidate_ids)
     all_docs = require_owned_documents(all_ids, current_user) if all_ids else []
     if all_docs:
-        ensure_documents_processing_allowed(all_docs, "whiteboard" if whiteboard else "graph_chat")
+        ensure_documents_processing_allowed(all_docs, "graph_chat")
     doc_ids, docs = all_ids[:MAX_GRAPH_CHAT_DOCS], all_docs[:MAX_GRAPH_CHAT_DOCS]
     conversation = await asyncio.to_thread(
         require_conversation, data.conversation_id, current_user, data.kind, target, "", False)
@@ -757,9 +757,9 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                       + (f"\n- 로컬 전용 논문 {hidden}편은 외부 AI로 보내지 않아 목록에서 뺐습니다." if hidden else ""))
 
     # 논문별 메타데이터는 근거 장부를 타고 한 대화(CLI 세션)에 한 번만 간다. 본문 발췌는 질문마다.
-    from config import get_graph_provider, get_whiteboard_provider
+    from config import get_chat_provider
     from services.llm_client import OLLAMA_CONTEXT_BUDGET_CHARS
-    ollama = (get_whiteboard_provider() if whiteboard else get_graph_provider()) == "ollama"
+    ollama = get_chat_provider() == "ollama"
     has_primary_and_related = bool(primary_doc_id in label and len(doc_ids) > 1)
     related_count = max(1, len(doc_ids) - (1 if has_primary_and_related else 0))
     meta_items: List[dict] = []
@@ -806,7 +806,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
         WHITEBOARD_SYSTEM_PROMPT if whiteboard else GRAPH_SYSTEM_PROMPT,
         history_messages,
         session_id=conversation["session_key"],
-        config_group=data.kind,
+        usage_label=data.kind,
         turn_header="\n\n".join(header),
         turn_evidence=meta_items + chunk_items,
     )

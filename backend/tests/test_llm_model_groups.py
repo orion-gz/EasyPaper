@@ -29,32 +29,45 @@ def test_analysis_and_library_settings_fallback_chain(monkeypatch):
     assert config.get_library_model() == "analysis-model"
 
 
-def test_graph_and_whiteboard_settings_fallback_and_override(monkeypatch):
+def test_whiteboard_and_paper2code_settings_fallback_and_override(monkeypatch):
     monkeypatch.setattr(config, "CHAT_PROVIDER", "chat-provider")
     monkeypatch.setattr(config, "CHAT_MODEL", "chat-model")
-    monkeypatch.setattr(config, "GRAPH_PROVIDER", "")
-    monkeypatch.setattr(config, "GRAPH_MODEL", "")
+    monkeypatch.setattr(config, "ANALYSIS_PROVIDER", "analysis-provider")
+    monkeypatch.setattr(config, "ANALYSIS_MODEL", "analysis-model")
     monkeypatch.setattr(config, "WHITEBOARD_PROVIDER", "")
     monkeypatch.setattr(config, "WHITEBOARD_MODEL", "")
+    monkeypatch.setattr(config, "PAPER2CODE_PROVIDER", "")
+    monkeypatch.setattr(config, "PAPER2CODE_MODEL", "")
 
-    assert config.get_graph_provider() == "chat-provider"
-    assert config.get_graph_model() == "chat-model"
     assert config.get_whiteboard_provider() == "chat-provider"
     assert config.get_whiteboard_model() == "chat-model"
+    assert config.get_paper2code_provider() == "analysis-provider"
+    assert config.get_paper2code_model() == "analysis-model"
 
-    monkeypatch.setattr(config, "GRAPH_PROVIDER", "openai")
-    monkeypatch.setattr(config, "GRAPH_MODEL", "gpt-5.4")
     monkeypatch.setattr(config, "WHITEBOARD_PROVIDER", "claude_code")
     monkeypatch.setattr(config, "WHITEBOARD_MODEL", "sonnet|high")
+    monkeypatch.setattr(config, "PAPER2CODE_PROVIDER", "codex")
+    monkeypatch.setattr(config, "PAPER2CODE_MODEL", "gpt-5.4|high")
 
-    assert config.get_graph_provider() == "openai"
-    assert config.get_graph_model() == "gpt-5.4"
     assert config.get_whiteboard_provider() == "claude_code"
     assert config.get_whiteboard_model() == "sonnet|high"
+    assert config.get_paper2code_provider() == "codex"
+    assert config.get_paper2code_model() == "gpt-5.4|high"
+
+
+def test_ai_panel_conversations_use_the_chat_provider(monkeypatch):
+    from services import processing_policy
+    monkeypatch.setattr(config, "get_chat_provider", lambda: "chat-provider")
+    monkeypatch.setattr(config, "get_whiteboard_provider", lambda: "whiteboard-provider")
+    monkeypatch.setattr(config, "get_paper2code_provider", lambda: "paper2code-provider")
+
+    assert processing_policy.provider_for_operation("graph_chat") == "chat-provider"
+    assert processing_policy.provider_for_operation("whiteboard") == "whiteboard-provider"
+    assert processing_policy.provider_for_operation("paper2code") == "paper2code-provider"
 
 
 @pytest.mark.asyncio
-async def test_stream_chat_selects_graph_and_whiteboard_model_groups(monkeypatch):
+async def test_stream_chat_selects_chat_and_whiteboard_model_groups(monkeypatch):
     seen = []
 
     async def fake_stream_openai(messages, model=None, temperature=0.5):
@@ -65,19 +78,21 @@ async def test_stream_chat_selects_graph_and_whiteboard_model_groups(monkeypatch
         seen.append(("gemini", model))
         yield "ok-gemini"
 
-    monkeypatch.setattr(llm_client, "get_graph_provider", lambda: "openai")
-    monkeypatch.setattr(llm_client, "get_graph_model", lambda: "gpt-5.4")
+    monkeypatch.setattr(llm_client, "get_chat_provider", lambda: "openai")
+    monkeypatch.setattr(llm_client, "get_chat_model", lambda: "gpt-5.4")
     monkeypatch.setattr(llm_client, "get_whiteboard_provider", lambda: "gemini")
     monkeypatch.setattr(llm_client, "get_whiteboard_model", lambda: "gemini-4-neon")
     monkeypatch.setattr(llm_client, "stream_openai", fake_stream_openai)
     monkeypatch.setattr(llm_client, "stream_gemini", fake_stream_gemini)
 
-    graph_tokens = [tok async for tok in llm_client.stream_chat("sys", [{"role": "user", "content": "hi"}], config_group="graph")]
+    chat_tokens = [tok async for tok in llm_client.stream_chat("sys", [{"role": "user", "content": "hi"}], usage_label="graph")]
     wb_tokens = [tok async for tok in llm_client.stream_chat("sys", [{"role": "user", "content": "hi"}], config_group="whiteboard")]
 
-    assert graph_tokens == ["ok-openai"]
+    assert chat_tokens == ["ok-openai"]
     assert wb_tokens == ["ok-gemini"]
     assert seen == [("openai", "gpt-5.4"), ("gemini", "gemini-4-neon")]
+    with pytest.raises(ValueError):
+        [tok async for tok in llm_client.stream_chat("sys", [{"role": "user", "content": "hi"}], config_group="graph")]
 
 
 @pytest.mark.asyncio

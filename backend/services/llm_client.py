@@ -26,8 +26,6 @@ from config import (
     get_analysis_model,
     get_library_provider,
     get_library_model,
-    get_graph_provider,
-    get_graph_model,
     get_whiteboard_provider,
     get_whiteboard_model,
     get_openai_api_key,
@@ -1199,10 +1197,7 @@ async def stream_chat(
     (codex는 --image로 직접 첨부). page_image_page는 자동 렌더링한 페이지 번호로,
     CLI 세션이 그 페이지 이미지를 이미 받았으면 다시 보내지 않는다.
     """
-    if config_group == "graph":
-        provider = get_graph_provider()
-        model = get_graph_model()
-    elif config_group == "whiteboard":
+    if config_group == "whiteboard":
         provider = get_whiteboard_provider()
         model = get_whiteboard_model()
     elif config_group == "chat":
