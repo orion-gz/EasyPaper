@@ -312,7 +312,8 @@ export async function fetchLibraryReferences(docId) {
 export async function resolveLibraryReference(docId, refNum) {
   const res = await fetch(`${API_BASE}/library/${docId}/references/${encodeURIComponent(refNum)}`)
   if (!res.ok) {
-    if (res.status === 404) return null
+    // 409: local-only document, external lookups are off - same as no match
+    if (res.status === 404 || res.status === 409) return null
     throw new Error('참고문헌 링크 조회 실패')
   }
   return res.json()

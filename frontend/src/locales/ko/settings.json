@@ -290,6 +290,7 @@
   "labDisable": "비활성화",
   "labReset": "비밀번호 초기화",
   "labTemporaryPassword": "임시 비밀번호 (한 번만 표시)",
+  "passwordChangeRequired": "보안을 위해 비밀번호를 먼저 바꿔 주세요. 초기 비밀번호(admin)나 임시 비밀번호로는 계속 사용할 수 없습니다.",
   "labPassword": "현재 비밀번호",
   "labSave": "저장",
   "labMembers": "랩 구성원",

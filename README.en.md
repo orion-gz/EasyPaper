@@ -25,7 +25,7 @@ EasyPaper is a web and desktop workspace for translating, reading, annotating, a
 | Research mode | Papers, surveys, theses, preprints, and academic reports | Paper structure, methods, evidence, citations, research graphs, comparisons, and pre-reading briefs |
 | General document mode | Technical documentation, books, articles, reports, manuals, policies, presentations, and other general documents | Document-aware translation, summaries, vocabulary, focused Q&A, full-text search, and document overviews |
 
-Both modes currently accept PDF files. General document mode lets you use features appropriate to the purpose and type of each document.
+Add documents by uploading a PDF or by pasting a PDF link or web article address into **Import from web**. General document mode lets you use features appropriate to the purpose and type of each document.
 
 ## Lab Mode
 
@@ -104,7 +104,7 @@ Open `http://localhost:8000`. Data is persisted in the `/data` volume. To stop t
 | Username | `admin` |
 | Password | `admin` |
 
-Change these credentials in Settings after signing in.
+On a web (server) install, the first sign-in requires a new password before anything else. The desktop app only accepts connections from the same computer, so it works right away; you can still change the password in Settings.
 
 ## Testing
 

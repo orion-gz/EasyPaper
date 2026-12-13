@@ -12,7 +12,7 @@
   --dur-normal: 180ms;
   --dur-layout: 240ms;
 
-  --font-serif-editorial: 'Source Serif 4', 'Noto Serif KR', Georgia, serif;
+  --font-serif-editorial: 'Source Serif 4 Variable', 'Noto Serif KR Variable', Georgia, serif;
   --font-reading: var(--font-body);
 
   --surface-hairline: inset 0 1px 0 color-mix(in srgb, var(--text-primary) 7%, transparent);

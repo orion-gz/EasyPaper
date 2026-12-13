@@ -1803,7 +1803,7 @@ def _build_scholar_search_url(title: str) -> str:
     return f"https://scholar.google.com/scholar?q={quote_plus(title[:160])}"
 
 
-async def _enrich_external_paper_command(cmd: Dict[str, Any], language: str) -> Dict[str, Any]:
+async def _enrich_external_paper_command(cmd: Dict[str, Any], language: str, lookup: bool = True) -> Dict[str, Any]:
     """Verify an external recommended paper via OpenAlex (arXiv preferred) and format its Markdown card."""
     from services.reference_linker import resolve_reference
 
@@ -1820,7 +1820,7 @@ async def _enrich_external_paper_command(cmd: Dict[str, Any], language: str) -> 
 
     query = f"{title} {year}".strip()
     try:
-        resolved = await asyncio.wait_for(resolve_reference(query), timeout=EXTERNAL_RESOLVE_TIMEOUT_SECONDS)
+        resolved = await asyncio.wait_for(resolve_reference(query), timeout=EXTERNAL_RESOLVE_TIMEOUT_SECONDS) if lookup else None
         if isinstance(resolved, dict) and resolved.get("url"):
             verified_url = str(resolved["url"]).strip()
             if resolved.get("title"):
@@ -2565,7 +2565,7 @@ async def stream_whiteboard_auto_build(
     on the board so the LLM explains them when filling a board in place.
     """
     from services.llm_client import stream_chat
-    from services.processing_policy import ensure_documents_processing_allowed
+    from services.processing_policy import ensure_documents_processing_allowed, has_local_only
     from services.rate_limiter import enforce_rate_limit
 
     is_ko = language != "en"
@@ -2689,7 +2689,8 @@ async def stream_whiteboard_auto_build(
 
     async def _finalize_command(cmd: Dict[str, Any]) -> Dict[str, Any]:
         if cmd.get("op") == "add_external_paper":
-            return await _enrich_external_paper_command(cmd, language)
+            # A local model saw local-only papers, so its suggestions must not reach OpenAlex.
+            return await _enrich_external_paper_command(cmd, language, lookup=not has_local_only(docs))
         return cmd
 
     try:

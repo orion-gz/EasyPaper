@@ -2229,7 +2229,9 @@ async def get_reading_recommendations(username: str, force: bool = False) -> Lis
             return cached
 
     from services.db import db_set_meta
-    docs = _list_research_documents(username)
+    from services.processing_policy import has_local_only
+    # The suggested titles are checked on OpenAlex, so local-only papers never seed them.
+    docs = [d for d in _list_research_documents(username) if not has_local_only([d])]
     if len(docs) < 2:
         return []  # 근거가 너무 적으면 추천하지 않는다
 

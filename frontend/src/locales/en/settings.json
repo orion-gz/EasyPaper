@@ -290,6 +290,7 @@
   "labDisable": "Disable",
   "labReset": "Reset password",
   "labTemporaryPassword": "Temporary password (shown once)",
+  "passwordChangeRequired": "Change your password before continuing. The initial password (admin) or a temporary password cannot stay in use.",
   "labPassword": "Current password",
   "labSave": "Save",
   "labMembers": "Members",

@@ -336,9 +336,7 @@ export function installDocumentRuntime(adapter) {
   const extractIndicator = $('image-extract-indicator')
   if (extractIndicator) refreshButton.before(extractIndicator)
   const refreshResources = () => { if (active) showResources() }
-  const refreshResourceMath = () => { if (active && panel === 'notes') applyKatexToElement(list) }
   document.addEventListener('easypaper:resources-changed', refreshResources)
-  document.addEventListener('katex-ready', refreshResourceMath)
   const refreshStorage = event => { if (event.key?.includes(adapter.state.sessionId)) refreshResources() }
   window.addEventListener('storage', refreshStorage)
 
@@ -577,7 +575,7 @@ export function installDocumentRuntime(adapter) {
   }
   window.__easypaperDocument = runtime
   window.addEventListener('pagehide', () => {
-    stopReturnPreferences(); readerTools.destroy(); document.removeEventListener('easypaper:resources-changed', refreshResources); document.removeEventListener('katex-ready', refreshResourceMath); window.removeEventListener('storage', refreshStorage)
+    stopReturnPreferences(); readerTools.destroy(); document.removeEventListener('easypaper:resources-changed', refreshResources); window.removeEventListener('storage', refreshStorage)
     clearInterval(statusTimer); clearTimeout(snapshotTimer); window.removeEventListener('resize', syncViewport)
     panelResize.disconnect(); panelObserver.disconnect(); thumbnailObserver?.disconnect()
   }, { once: true })

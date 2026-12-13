@@ -3633,6 +3633,7 @@ async function checkAuthentication() {
       changeNewUsername.value = auth.username
       changeNewUsername.readOnly = true
       changeCurrentPassword.focus()
+      showToast(t('settings:passwordChangeRequired'), 'info')
       return
     }
     // Delivery belongs to the shell, not to a disposable document iframe.
@@ -16964,13 +16965,6 @@ document.addEventListener('mouseup', () => {
   state.isSelectionDragging = false;
 });
 
-// KaTeX 로드 완료 후 페이지 내 pending 수식 전부 재처리
-document.addEventListener('katex-ready', () => {
-  // 번역 패널의 모든 .math-pending 요소 처리
-  document.querySelectorAll('.trans-text, .message-bubble, .notes-card-text, .aic-preview, .aic-card-preview').forEach(el => {
-    applyKatexToElement(el)
-  })
-})
 
 // ── Google Drive 스타일 업로드 팝업 제어 ──────────────────
 if (uploadPopupMinimize) {

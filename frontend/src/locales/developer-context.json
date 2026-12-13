@@ -7289,6 +7289,9 @@
   "settings:labTemporaryPassword": {
     "description": "Lab Mode settings: Temporary password (shown once)"
   },
+  "settings:passwordChangeRequired": {
+    "description": "Toast shown when login lands on the account tab because the default admin password or a temporary Lab password must be changed first."
+  },
   "settings:labTotalLimit": {
     "description": "Maximum concurrent lab inference requests."
   },

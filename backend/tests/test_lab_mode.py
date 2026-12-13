@@ -184,3 +184,21 @@ def test_default_inference_url_follows_ollama_host(environment, monkeypatch):
     import config
     monkeypatch.setattr(config, 'OLLAMA_HOST', 'http://host.docker.internal:11434')
     assert lab.configuration()['url'] == 'http://host.docker.internal:11434'
+
+
+def test_default_admin_password_must_change_except_on_desktop(environment, monkeypatch):
+    from config import DEFAULT_PASSWORD_HASH
+    from services.auth import default_admin_password_in_use
+    client, master = environment
+    monkeypatch.delenv('EASYPAPER_DESKTOP', raising=False)
+    assert not default_admin_password_in_use(master)
+    assert client.get('/api/lab/users').status_code == 200
+    with closing(db.get_db()) as conn, conn:
+        conn.execute('UPDATE users SET password_hash=? WHERE username=?', (DEFAULT_PASSWORD_HASH, master))
+    assert default_admin_password_in_use(master)
+    client.cookies.set('session_token', create_session_token(master))  # tokens are bound to the hash
+    blocked = client.get('/api/lab/users')
+    assert blocked.status_code == 403 and 'password' in blocked.json()['detail']
+    monkeypatch.setenv('EASYPAPER_DESKTOP', '1')
+    assert not default_admin_password_in_use(master)
+    assert client.get('/api/lab/users').status_code == 200

@@ -104,7 +104,6 @@ test('long PDF loads lazily, bounds canvases and retains rendered pages', async 
 async function openSchedulingPdf(page, id, count, { mode = 'research', textHandler, pageHeight } = {}) {
   const doc = { id, filename: 'Pages.pdf', document_mode: mode, total_pages: count, metadata: { primer_shown: true }, translated_pages: [] }
   await mockBaseRoutes(page, { documents: [doc], workspaceSettings: { preferred_workspace_mode: mode } })
-  await page.route(/^https:\/\/(?:cdn\.jsdelivr\.net|fonts\.googleapis\.com|fonts\.gstatic\.com)\//, route => route.abort())
   await page.route('**/api/library/' + id + '/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(count, undefined, pageHeight) }))
   if (textHandler) await page.route('**/api/pdf-text/**', textHandler)
   await gotoApp(page)
