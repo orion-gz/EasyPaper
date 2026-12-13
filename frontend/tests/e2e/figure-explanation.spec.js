@@ -224,13 +224,104 @@ test('auto-explain ON explains Figure and Table, skips Equation, reuses cache, r
 
   await markers.nth(2).click()
   await expect(preview).toBeVisible()
-  await expect(preview.locator('.figure-preview-ai')).toHaveCount(0)
-  await page.waitForTimeout(200)
-  expect(requests.filter(r => r.label === 'Equation 1')).toHaveLength(0)
+  await expect(ai).toContainText('Key finding for Equation 1')
+  expect(requests.filter(r => r.label === 'Equation 1' && r.method === 'POST')).toHaveLength(1)
 
   // 5. Clicking the figure preview button itself still jumps to page 2
   await preview.locator('.figure-preview-tooltip-item').click()
   await expect(reader.locator('.pdf-page-wrapper[data-page="2"]')).toBeInViewport()
+})
+
+test('direct PDF equation hover buttons explain numbered and unnumbered equations even when auto-explain is OFF', async ({ page }) => {
+  const doc = { id: 'eq-doc', filename: 'Equations.pdf', total_pages: 1, metadata: { title: 'Equations' }, translated_pages: [] }
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.addInitScript(() => {
+    localStorage.setItem('easypaper_figure_overlay_trigger_research', 'click')
+    localStorage.setItem('easypaper_figure_auto_explain_research', 'false')
+  })
+
+  await page.route('**/api/library/eq-doc/pdf', route => route.fulfill({
+    contentType: 'application/pdf',
+    body: multipagePdf(1, () => [
+      'BT /F1 14 Tf 60 660 Td (We compute the attention weights as follows:) Tj ET',
+      'BT /F1 14 Tf 100 580 Td (y = alpha * x + beta (1)) Tj ET',
+      'BT /F1 14 Tf 60 500 Td (And the unnumbered energy relation is:) Tj ET',
+      'BT /F1 14 Tf 120 420 Td (E = m * c^2 + lambda) Tj ET',
+    ].join('\n')),
+  }))
+  await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null } }))
+  await page.route('**/api/library/eq-doc/images?**', route => route.fulfill({
+    json: {
+      start: 1,
+      end: 1,
+      images: [
+        { page: 1, label: 'Equation 1', left: 14, top: 24, width: 45, height: 4.5, caption: null },
+      ],
+    },
+  }))
+
+  const requests = []
+  await page.route('**/api/library/eq-doc/figures/explanation*', async route => {
+    const req = route.request()
+    const method = req.method()
+    const url = new URL(req.url())
+    const entry = method === 'GET'
+      ? {
+          method,
+          label: url.searchParams.get('label'),
+          figure_page: Number(url.searchParams.get('figure_page')),
+          left: url.searchParams.get('left'),
+        }
+      : { method, ...req.postDataJSON() }
+    requests.push(entry)
+    if (method === 'GET') return route.fulfill({ json: { status: 'not_analyzed' } })
+    const isUnnumbered = entry.label === 'Equation' && Boolean(entry.bbox)
+    return route.fulfill({
+      json: {
+        status: 'complete',
+        label: entry.label,
+        kind: 'Equation',
+        page: 1,
+        explanation: isUnnumbered
+          ? 'Unnumbered energy relation with $E$ and $\\lambda$.'
+          : 'Linear transformation $y = \\alpha x + \\beta$.',
+      },
+    })
+  })
+
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=eq-doc' })
+  const reader = activeReader(page)
+  const regions = reader.locator('.pdf-page-wrapper[data-page="1"] .pdf-equation-region')
+  await expect(regions).toHaveCount(2, { timeout: 15000 })
+
+  // 1. Hover over the numbered Equation 1 region -> explain button appears -> click opens explanation immediately
+  const numberedRegion = regions.filter({ has: page.locator('[aria-label*="Equation 1"]') }).first()
+  const numberedBox = await numberedRegion.boundingBox()
+  await page.mouse.move(numberedBox.x + numberedBox.width / 2, numberedBox.y + numberedBox.height / 2)
+  await expect(numberedRegion).toHaveClass(/is-hovered/)
+  const numberedBtn = numberedRegion.locator('.pdf-equation-explain-btn')
+  await numberedBtn.click()
+
+  const preview = reader.locator('.figure-preview-tooltip:not(.hidden)')
+  await expect(preview).toBeVisible()
+  await expect(preview.locator('.figure-preview-ai')).toContainText('Linear transformation')
+  expect(requests.some(r => r.method === 'POST' && r.label === 'Equation 1' && !r.bbox)).toBe(true)
+
+  // 2. Close, hover over the unnumbered equation region -> click sends bbox payload
+  await preview.locator('.figure-preview-close').click()
+  const unnumberedRegion = reader.locator('.pdf-page-wrapper[data-page="1"] .pdf-equation-region[data-eq-key^="Equation@"]').first()
+  const unnumBox = await unnumberedRegion.boundingBox()
+  await page.mouse.move(unnumBox.x + unnumBox.width / 2, unnumBox.y + unnumBox.height / 2)
+  await expect(unnumberedRegion).toHaveClass(/is-hovered/)
+  await unnumberedRegion.locator('.pdf-equation-explain-btn').click()
+
+  await expect(preview).toBeVisible()
+  await expect(preview.locator('.figure-preview-ai')).toContainText('Unnumbered energy relation')
+  const unnumPost = requests.find(r => r.method === 'POST' && r.label === 'Equation')
+  expect(unnumPost?.bbox).toBeTruthy()
+  expect(unnumPost.bbox.width).toBeGreaterThan(1)
+  expect(unnumPost.bbox.height).toBeGreaterThan(0.5)
 })
 
 test('hover dwell cancels before 500ms and pinned panel finishes mid-load independently', async ({ page }) => {

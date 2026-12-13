@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   isExplainableFigureTarget,
+  isUnnumberedEquationTarget,
   figureTargetKey,
   createFigureExplanationController,
   renderFigureExplanations,
@@ -26,14 +27,20 @@ function setup(overrides = {}) {
   return { controller, explainCalls, items: () => latest }
 }
 
-test('isExplainableFigureTarget accepts Figure and Table and rejects Equation or missing label', () => {
+test('isExplainableFigureTarget accepts Figure, Table, named Equation, and unnumbered Equation with bbox', () => {
   assert.equal(isExplainableFigureTarget({ label: 'Figure 1', page: 2 }), true)
   assert.equal(isExplainableFigureTarget({ label: 'Table 2', page: 4 }), true)
   assert.equal(isExplainableFigureTarget({ label: 'Figure S1', page: 9 }), true)
-  assert.equal(isExplainableFigureTarget({ label: 'Equation 3', page: 3 }), false)
+  assert.equal(isExplainableFigureTarget({ label: 'Equation 3', page: 3 }), true)
+  const unnum = { label: 'Equation', page: 3, left: 10.1, top: 40.2, width: 50, height: 5 }
+  assert.equal(isUnnumberedEquationTarget(unnum), true)
+  assert.equal(isExplainableFigureTarget(unnum), true)
+  assert.equal(isExplainableFigureTarget({ label: 'Equation', page: 3 }), false)
   assert.equal(isExplainableFigureTarget({ label: '', page: 1 }), false)
   assert.equal(isExplainableFigureTarget(null), false)
   assert.equal(figureTargetKey({ label: 'Figure 1', page: 2 }), 'Figure 1#2')
+  assert.equal(figureTargetKey({ label: 'Equation 3', page: 3 }), 'Equation 3#3')
+  assert.equal(figureTargetKey(unnum), 'Equation@3:20:80:100:10')
 })
 
 test('cached targets render immediately and uncached targets wait debounce then run sequentially', async () => {
@@ -354,5 +361,109 @@ test('renderFigureExplanations updates duplicate slots and safely formats inline
     }
   } finally {
     globalThis.document = origDoc
+  }
+})
+
+test('renderFigureExplanations renders inline and display LaTeX via KaTeX or safe math-pending fallback', () => {
+  const origDoc = globalThis.document
+  const origWin = globalThis.window
+  globalThis.document = {
+    createElement: tag => makeMiniElement(tag),
+    createTextNode: text => ({ nodeType: 3, textContent: String(text) }),
+  }
+  try {
+    // 1. Without window.katex -> creates safe .math-pending code nodes
+    globalThis.window = {}
+    const rootPending = makeMiniElement('div')
+    const slotPending = makeMiniElement('div')
+    slotPending.className = 'figure-preview-ai-slot'
+    slotPending.setAttribute('data-figure-key', 'Equation 3#2')
+    rootPending.append(slotPending)
+
+    renderFigureExplanations(rootPending, [
+      {
+        key: 'Equation 3#2',
+        label: 'Equation 3',
+        page: 2,
+        state: 'complete',
+        result: { status: 'complete', explanation: 'Computes $s / \\tau$.\n- $\\tau$: temperature' },
+        errorCode: null,
+      },
+    ], { t: key => key, run: () => {}, reposition: () => {} })
+
+    const pendingNodes = slotPending.querySelectorAll('.math-pending')
+    assert.equal(pendingNodes.length, 2)
+    assert.equal(pendingNodes[0].textContent, '$s / \\tau$')
+    assert.equal(pendingNodes[1].textContent, '$\\tau$')
+
+    // 2. With window.katex -> renders .katex-inline-wrap and .katex-display-wrap
+    const renderedFormulas = []
+    globalThis.window = {
+      katex: {
+        renderToString: (formula, opts) => {
+          renderedFormulas.push({ formula, displayMode: opts.displayMode })
+          return `<span class="katex">${formula}</span>`
+        },
+      },
+    }
+    const rootKatex = makeMiniElement('div')
+    const slotKatex = makeMiniElement('div')
+    slotKatex.className = 'figure-preview-ai-slot'
+    slotKatex.setAttribute('data-figure-key', 'Equation 3#2')
+    rootKatex.append(slotKatex)
+
+    renderFigureExplanations(rootKatex, [
+      {
+        key: 'Equation 3#2',
+        label: 'Equation 3',
+        page: 2,
+        state: 'complete',
+        result: { status: 'complete', explanation: 'Loss with $s$:\n$$L = -\\log p$$' },
+        errorCode: null,
+      },
+    ], { t: key => key, run: () => {}, reposition: () => {} })
+
+    assert.equal(slotKatex.querySelectorAll('.katex-inline-wrap').length, 1)
+    assert.equal(slotKatex.querySelectorAll('.katex-display-wrap').length, 1)
+    assert.deepEqual(renderedFormulas, [
+      { formula: 's', displayMode: false },
+      { formula: 'L = -\\log p', displayMode: true },
+    ])
+
+    // 3. Bold math with *, nested parens in \(...\), brackets in \[...\], and $ inside inline code
+    renderedFormulas.length = 0
+    const rootEdge = makeMiniElement('div')
+    const slotEdge = makeMiniElement('div')
+    slotEdge.className = 'figure-preview-ai-slot'
+    slotEdge.setAttribute('data-figure-key', 'Equation 4#2')
+    rootEdge.append(slotEdge)
+
+    renderFigureExplanations(rootEdge, [
+      {
+        key: 'Equation 4#2',
+        label: 'Equation 4',
+        page: 2,
+        state: 'complete',
+        result: {
+          status: 'complete',
+          explanation: '- **$x^*$**: optimal value via \\(f(x) = (a + b) / 2\\) and `$VAR`\n\\[A[i, j] = 0\\]',
+        },
+        errorCode: null,
+      },
+    ], { t: key => key, run: () => {}, reposition: () => {} })
+
+    assert.equal(slotEdge.querySelectorAll('strong').length, 1)
+    assert.equal(slotEdge.querySelector('strong').querySelectorAll('.katex-inline-wrap').length, 1)
+    assert.equal(slotEdge.querySelectorAll('code').length, 1)
+    assert.equal(slotEdge.querySelectorAll('code')[0].textContent, '$VAR')
+    assert.equal(slotEdge.querySelectorAll('.katex-display-wrap').length, 1)
+    assert.deepEqual(renderedFormulas, [
+      { formula: 'x^*', displayMode: false },
+      { formula: 'f(x) = (a + b) / 2', displayMode: false },
+      { formula: 'A[i, j] = 0', displayMode: true },
+    ])
+  } finally {
+    globalThis.document = origDoc
+    globalThis.window = origWin
   }
 })

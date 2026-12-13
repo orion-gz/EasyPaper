@@ -276,8 +276,8 @@
   "dataTransfer.reload": "새로고침하여 적용",
   "dataTransfer.tooLarge": "ZIP 파일이 4 GiB 제한을 초과합니다.",
   "figurePreviewEnabled": "그림·표·수식 참조 미리보기",
-  "figureAutoExplain": "Figure/Table AI 자동 설명",
-  "figureAutoExplainDescription": "미리보기 하단에 그림·표 AI 설명을 자동 생성합니다 · AI 토큰 사용 (모델: 설정 → AI·모델)",
+  "figureAutoExplain": "Figure/Table/수식 AI 자동 설명",
+  "figureAutoExplainDescription": "미리보기 하단에 그림·표·수식 AI 설명을 자동 생성합니다 · AI 토큰 사용 (모델: 설정 → AI·모델)",
   "figureOverlayTrigger": "참조 미리보기 표시 방식",
   "figureOverlayHover": "마우스 올리기",
   "figureOverlayClick": "클릭",
@@ -557,7 +557,7 @@
   "modelGroup.whiteboardDesc": "— AI 종합 노트 생성",
   "modelGroup.whiteboardShort": "화이트보드",
   "modelGroup.paper2codeDesc": "— 논문 코드 생성·검증",
-  "modelGroup.figureTitle": "Figure/Table 설명",
-  "modelGroup.figureDesc": "— 오버레이 그림·표 자동 AI 설명 (비전 모델 권장)",
-  "modelGroup.figureShort": "그림·표 설명"
+  "modelGroup.figureTitle": "Figure/Table/수식 설명",
+  "modelGroup.figureDesc": "— 오버레이 그림·표·수식 AI 설명 (비전 모델 권장)",
+  "modelGroup.figureShort": "그림·표·수식 설명"
 }

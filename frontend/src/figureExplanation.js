@@ -1,12 +1,30 @@
 import { setStatusState } from './statusState.js'
 
-const EXPLAINABLE_LABEL_RE = /^(Figure|Table)\s+\S/
+const EXPLAINABLE_LABEL_RE = /^(Figure|Table|Equation)\s+\S/
+
+export function isUnnumberedEquationTarget(target) {
+  if (!target || target.label !== 'Equation') return false
+  const page = Number(target.page)
+  const left = Number(target.left)
+  const top = Number(target.top)
+  const width = Number(target.width)
+  const height = Number(target.height)
+  return Number.isFinite(page) && page >= 1
+    && Number.isFinite(left) && left >= 0 && left < 100
+    && Number.isFinite(top) && top >= 0 && top < 100
+    && Number.isFinite(width) && width >= 1 && width <= 100
+    && Number.isFinite(height) && height >= 0.5 && height <= 50
+}
 
 export function isExplainableFigureTarget(target) {
-  return Boolean(target && typeof target.label === 'string' && EXPLAINABLE_LABEL_RE.test(target.label.trim()))
+  if (!target || typeof target.label !== 'string') return false
+  return EXPLAINABLE_LABEL_RE.test(target.label.trim()) || isUnnumberedEquationTarget(target)
 }
 
 export function figureTargetKey(target) {
+  if (isUnnumberedEquationTarget(target)) {
+    return `Equation@${target.page}:${Math.round(Number(target.left) * 2)}:${Math.round(Number(target.top) * 2)}:${Math.round(Number(target.width) * 2)}:${Math.round(Number(target.height) * 2)}`
+  }
   return `${target.label}#${target.page}`
 }
 
@@ -172,18 +190,67 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
   return { open, close, pauseAuto, resumeAuto, run }
 }
 
+function createMathNode(formula, display) {
+  const trimmed = String(formula || '').trim()
+  const encoded = encodeURIComponent(trimmed)
+  const katex = globalThis.window?.katex
+  if (katex && typeof katex.renderToString === 'function') {
+    try {
+      const html = katex.renderToString(trimmed, {
+        displayMode: display,
+        throwOnError: false,
+        output: 'htmlAndMathml',
+      })
+      const wrap = document.createElement(display ? 'div' : 'span')
+      wrap.className = display ? 'katex-display-wrap' : 'katex-inline-wrap'
+      wrap.dataset.formula = encoded
+      wrap.dataset.display = String(display)
+      wrap.innerHTML = html
+      return wrap
+    } catch {
+      const errEl = document.createElement('code')
+      errEl.className = 'math-error'
+      errEl.dataset.formula = encoded
+      errEl.dataset.display = String(display)
+      errEl.textContent = trimmed
+      return errEl
+    }
+  }
+  const pending = document.createElement('code')
+  pending.className = 'math-pending'
+  pending.dataset.formula = encoded
+  pending.dataset.display = String(display)
+  pending.textContent = display ? `$$${trimmed}$$` : `$${trimmed}$`
+  return pending
+}
+
+const INLINE_TOKEN_RE = /(\*\*(?:(?!\*\*)[^\n])+?\*\*|`[^`\n]+?`|\$\$[^$\n]+?\$\$|\\\[[^\n]+?\\\]|(?<!\\)(?<!\$)\$(?!\s)[^$\n]+?(?<!\s)\$(?!\$)|\\\([^\n]+?\\\))/g
+
 function appendInlineFormatting(parent, text) {
-  const parts = String(text || '').split(/(\*\*[^*\n]+?\*\*|`[^`\n]+?`)/g)
+  const parts = String(text || '').split(INLINE_TOKEN_RE)
   for (const part of parts) {
     if (!part) continue
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       const strong = document.createElement('strong')
-      strong.textContent = part.slice(2, -2)
+      const inner = part.slice(2, -2)
+      if (/[$`]|\\[\[(]/.test(inner)) {
+        appendInlineFormatting(strong, inner)
+      } else {
+        strong.textContent = inner
+      }
       parent.append(strong)
     } else if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
       const code = document.createElement('code')
       code.textContent = part.slice(1, -1)
       parent.append(code)
+    } else if (part.startsWith('$$') && part.endsWith('$$') && part.length > 4) {
+      parent.append(createMathNode(part.slice(2, -2), true))
+    } else if (part.startsWith('\\[') && part.endsWith('\\]') && part.length > 4) {
+      parent.append(createMathNode(part.slice(2, -2), true))
+    } else if (part.startsWith('$') && part.endsWith('$') && part.length > 2) {
+      parent.append(createMathNode(part.slice(1, -1), false))
+    } else if (part.startsWith('\\(') && part.endsWith('\\)') && part.length > 4) {
+      parent.append(createMathNode(part.slice(2, -2), false))
     } else {
       parent.append(document.createTextNode(part))
     }
@@ -191,7 +258,11 @@ function appendInlineFormatting(parent, text) {
 }
 
 function renderExplanationBody(body, text) {
-  const lines = String(text || '')
+  // Collapse multi-line display math blocks onto single lines so line splitting preserves them.
+  const normalized = String(text || '')
+    .replace(/\$\$([\s\S]*?)\$\$/g, (_, f) => `\n$$${f.replace(/\r?\n/g, ' ').trim()}$$\n`)
+    .replace(/\\\[([\s\S]*?)\\\]/g, (_, f) => `\n\\[${f.replace(/\r?\n/g, ' ').trim()}\\]\n`)
+  const lines = normalized
     .split(/\r?\n/)
     .map(line => line.trim())
     .filter(Boolean)
@@ -207,6 +278,12 @@ function renderExplanationBody(body, text) {
       const li = document.createElement('li')
       appendInlineFormatting(li, bulletMatch[1])
       listEl.append(li)
+    } else if (
+      (line.startsWith('$$') && line.endsWith('$$') && line.length > 4)
+      || (line.startsWith('\\[') && line.endsWith('\\]') && line.length > 4)
+    ) {
+      listEl = null
+      body.append(createMathNode(line.slice(2, -2), true))
     } else {
       listEl = null
       const p = document.createElement('p')

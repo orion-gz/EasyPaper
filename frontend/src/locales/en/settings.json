@@ -276,8 +276,8 @@
   "dataTransfer.reload": "Reload to apply",
   "dataTransfer.tooLarge": "The ZIP file exceeds the 4 GiB limit.",
   "figurePreviewEnabled": "Figure/Table/Equation reference previews",
-  "figureAutoExplain": "Auto-explain figures & tables",
-  "figureAutoExplainDescription": "Automatically generate AI explanations below figures and tables in the overlay · Uses AI tokens (model configurable in Settings → AI & Models)",
+  "figureAutoExplain": "Auto-explain figures, tables & equations",
+  "figureAutoExplainDescription": "Automatically generate AI explanations below figures, tables, and equations in the overlay · Uses AI tokens (model configurable in Settings → AI & Models)",
   "figureOverlayTrigger": "Show reference previews on",
   "figureOverlayHover": "Hover",
   "figureOverlayClick": "Click",
@@ -557,7 +557,7 @@
   "modelGroup.whiteboardDesc": "— AI synthesis notes",
   "modelGroup.whiteboardShort": "Whiteboard",
   "modelGroup.paper2codeDesc": "— Code generation & verification",
-  "modelGroup.figureTitle": "Figure/Table Explanation",
-  "modelGroup.figureDesc": "— Overlay AI figure & table explanations (vision model recommended)",
-  "modelGroup.figureShort": "Figure/Table"
+  "modelGroup.figureTitle": "Figure/Table/Equation Explanation",
+  "modelGroup.figureDesc": "— Overlay AI figure, table & equation explanations (vision model recommended)",
+  "modelGroup.figureShort": "Figure/Table/Equation"
 }
