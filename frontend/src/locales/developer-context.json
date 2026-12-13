@@ -9930,6 +9930,21 @@
   "settings:modelGroup.whiteboardShort": {
     "description": "Short badge/toast label for the Whiteboard AI model group."
   },
+  "settings:figureAutoExplain": {
+    "description": "Toggle label in Settings -> Viewer -> Reading tools to enable automatic AI explanations below figures and tables in the reference preview overlay."
+  },
+  "settings:figureAutoExplainDescription": {
+    "description": "Helper description under the figure/table auto-explain toggle warning that it uses AI tokens."
+  },
+  "settings:modelGroup.figureTitle": {
+    "description": "Section title for Figure/Table overlay AI explanation model override inside Settings -> AI Model -> Detailed Settings."
+  },
+  "settings:modelGroup.figureDesc": {
+    "description": "Short feature summary next to the Figure/Table AI explanation model override title in Detailed Settings."
+  },
+  "settings:modelGroup.figureShort": {
+    "description": "Short badge label for the Figure/Table AI explanation model group in the installed Ollama models list."
+  },
   "whiteboard:grid.dots": {
     "description": "Short label for the dot-grid canvas background mode in the Whiteboard kebab menu."
   },

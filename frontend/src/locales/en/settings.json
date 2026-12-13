@@ -276,6 +276,8 @@
   "dataTransfer.reload": "Reload to apply",
   "dataTransfer.tooLarge": "The ZIP file exceeds the 4 GiB limit.",
   "figurePreviewEnabled": "Figure/Table/Equation reference previews",
+  "figureAutoExplain": "Auto-explain figures & tables",
+  "figureAutoExplainDescription": "Automatically generate AI explanations below figures and tables in the overlay · Uses AI tokens",
   "figureOverlayTrigger": "Show reference previews on",
   "figureOverlayHover": "Hover",
   "figureOverlayClick": "Click",
@@ -554,5 +556,8 @@
   "modelGroup.graphDesc": "— Graph AI Q&A & linked paper analysis",
   "modelGroup.whiteboardTitle": "Whiteboard AI Generation",
   "modelGroup.whiteboardDesc": "— AI synthesis notes",
-  "modelGroup.whiteboardShort": "Whiteboard"
+  "modelGroup.whiteboardShort": "Whiteboard",
+  "modelGroup.figureTitle": "Figure/Table Explanation",
+  "modelGroup.figureDesc": "— Overlay AI figure & table explanations (vision model recommended)",
+  "modelGroup.figureShort": "Figure/Table"
 }

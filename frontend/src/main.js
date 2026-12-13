@@ -853,6 +853,7 @@ const settingDisableBookmark = $('setting-disable-bookmark')
 const settingDisableInsights = $('setting-disable-insights')
 const settingDisableCitationOverlay = $('setting-disable-citation-overlay')
 const settingDisableFigureOverlay = $('setting-disable-figure-overlay')
+const settingFigureAutoExplain = $('setting-figure-auto-explain')
 const settingReferenceAutoAnalysis = $('setting-reference-auto-analysis')
 const settingFigureOverlayTrigger = $('setting-figure-overlay-trigger')
 const settingDisablePrimer = $('setting-disable-primer')
@@ -900,6 +901,7 @@ const settingChatSameAsDefault = $('setting-chat-same-as-default')
 const settingLibrarySameAsDefault = $('setting-library-same-as-default')
 const settingGraphSameAsDefault = $('setting-graph-same-as-default')
 const settingWhiteboardSameAsDefault = $('setting-whiteboard-same-as-default')
+const settingFigureSameAsDefault = $('setting-figure-same-as-default')
 
 // (provider/model selects are now custom ProviderModelPicker instances – see below)
 
@@ -1282,6 +1284,10 @@ function syncModeSettings(documentMode) {
   settingDisableInsights.checked = !getModeSetting('disableInsights', settingsTranslationModeContext)
   settingDisableCitationOverlay.checked = !getModeSetting('disableCitationOverlay', settingsTranslationModeContext)
   settingDisableFigureOverlay.checked = !getModeSetting('disableFigureOverlay', settingsTranslationModeContext)
+  if (settingFigureAutoExplain) {
+    settingFigureAutoExplain.checked = getModeSetting('figureAutoExplain', settingsTranslationModeContext)
+    settingFigureAutoExplain.disabled = !settingDisableFigureOverlay.checked
+  }
   settingReferenceAutoAnalysis.checked = getModeSetting('referenceAutoAnalysis', settingsTranslationModeContext)
   syncSelectValue(settingFigureOverlayTrigger, getModeSetting('figureOverlayTrigger', settingsTranslationModeContext))
   settingFigureOverlayTrigger.disabled = !settingDisableFigureOverlay.checked
@@ -4630,6 +4636,11 @@ const settingWhiteboardPicker = new ProviderModelPicker($('setting-whiteboard-pr
   onChange: () => { updateSettingsUIVisibility(); autoSaveSystemSettings() }
 })
 
+const settingFigurePicker = new ProviderModelPicker($('setting-figure-provider'), {
+  compact: false,
+  onChange: () => { updateSettingsUIVisibility(); autoSaveSystemSettings() }
+})
+
 // marker와 mineru는 상충하는 transformers 버전이 필요하다. 서버 배포는 venv,
 // Tauri 배포는 앱 데이터의 엔진별 패키지 폴더로 격리한다. Tauri에서는
 // 어떤 엔진 전환도 앱을 재실행해 선택 엔진의 의존성만 로드한다.
@@ -4698,6 +4709,7 @@ const modelSettingChildren = [
   { checkbox: settingLibrarySameAsDefault, picker: settingLibraryPicker, containerId: 'setting-library-provider' },
   { checkbox: settingGraphSameAsDefault, picker: settingGraphPicker, containerId: 'setting-graph-provider' },
   { checkbox: settingWhiteboardSameAsDefault, picker: settingWhiteboardPicker, containerId: 'setting-whiteboard-provider' },
+  { checkbox: settingFigureSameAsDefault, picker: settingFigurePicker, containerId: 'setting-figure-provider' },
 ]
 
 function applyDefaultModelToChild(child) {
@@ -4783,8 +4795,9 @@ function updateSettingsUIVisibility() {
   const libraryVal = settingLibraryPicker ? settingLibraryPicker.getValue() : analysisVal
   const graphVal = settingGraphPicker ? settingGraphPicker.getValue() : chatVal
   const whiteboardVal = settingWhiteboardPicker ? settingWhiteboardPicker.getValue() : chatVal
+  const figureVal = settingFigurePicker ? settingFigurePicker.getValue() : analysisVal
 
-  const providers = new Set([defaultVal.provider, transVal.provider, chatVal.provider, analysisVal.provider, libraryVal.provider, graphVal.provider, whiteboardVal.provider])
+  const providers = new Set([defaultVal.provider, transVal.provider, chatVal.provider, analysisVal.provider, libraryVal.provider, graphVal.provider, whiteboardVal.provider, figureVal.provider])
 
   // 1. Ollama 주소 (로컬 AI 사용 시) 표시 여부
   const hostGroup = $('setting-ollama-host-group')
@@ -4890,6 +4903,8 @@ async function refreshSystemSettings() {
     const graphModel = sys.graph_model || sys.chat_model
     const whiteboardProvider = sys.whiteboard_provider || sys.chat_provider || 'antigravity'
     const whiteboardModel = sys.whiteboard_model || sys.chat_model
+    const figureProvider = sys.figure_provider || sys.analysis_provider || sys.chat_provider || 'antigravity'
+    const figureModel = sys.figure_model || sys.analysis_model || sys.chat_model
 
     chatSidebarPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
     paper2codeChatPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
@@ -4904,6 +4919,7 @@ async function refreshSystemSettings() {
     )
     settingGraphPicker.setValue(graphProvider, graphModel)
     settingWhiteboardPicker.setValue(whiteboardProvider, whiteboardModel)
+    settingFigurePicker.setValue(figureProvider, figureModel)
 
     const sameAsDefault = (provider, model) =>
       !!defaultModel && provider === defaultProvider && model === defaultModel
@@ -4913,6 +4929,7 @@ async function refreshSystemSettings() {
     settingLibrarySameAsDefault.checked = sameAsDefault(sys.library_provider, sys.library_model)
     if (settingGraphSameAsDefault) settingGraphSameAsDefault.checked = sameAsDefault(graphProvider, graphModel)
     if (settingWhiteboardSameAsDefault) settingWhiteboardSameAsDefault.checked = sameAsDefault(whiteboardProvider, whiteboardModel)
+    if (settingFigureSameAsDefault) settingFigureSameAsDefault.checked = sameAsDefault(figureProvider, figureModel)
     applyDefaultModelToChildren()
 
     promptEditor.load(sys)
@@ -4945,6 +4962,7 @@ function renderOllamaInstalledModels() {
   const libraryVal = settingLibraryPicker ? settingLibraryPicker.getValue() : {}
   const graphVal = settingGraphPicker ? settingGraphPicker.getValue() : {}
   const whiteboardVal = settingWhiteboardPicker ? settingWhiteboardPicker.getValue() : {}
+  const figureVal = settingFigurePicker ? settingFigurePicker.getValue() : {}
 
   container.innerHTML = ''
   actualModels.forEach(modelName => {
@@ -4959,6 +4977,7 @@ function renderOllamaInstalledModels() {
       ['라이브러리', libraryVal],
       ['그래프', graphVal],
       [t('settings:modelGroup.whiteboardShort'), whiteboardVal],
+      [t('settings:modelGroup.figureShort'), figureVal],
     ].filter(([, value]) => value.provider === 'ollama' && value.model === modelName)
       .map(([label]) => label)
     const inUseBadge = activeGroups.length
@@ -5279,6 +5298,8 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       graph_model: nextGraph.model,
       whiteboard_provider: nextWhiteboard.provider,
       whiteboard_model: nextWhiteboard.model,
+      figure_provider: sys.figure_provider || sys.analysis_provider || sys.chat_provider || 'antigravity',
+      figure_model: sys.figure_model || sys.analysis_model || sys.chat_model || '',
       openai_api_key: '',
       gemini_api_key: '',
       claude_api_key: '',
@@ -5290,6 +5311,7 @@ async function changeProviderAndModel(type, newProvider, newModel) {
     localStorage.setItem('easypaper_easy_english_model_revision', String(Date.now()))
     easyEnglishController?.reset()
     easyEnglishController?.schedule()
+    hideFigurePreviewTooltip()
     // sync settings pickers
     if (type === 'trans') {
       viewerTransPicker.setValue(newProvider, newModel)
@@ -5706,12 +5728,18 @@ settingDisableCitationOverlay.addEventListener('change', () => {
 settingDisableFigureOverlay.addEventListener('change', () => {
   const disabled = !settingDisableFigureOverlay.checked
   settingFigureOverlayTrigger.disabled = disabled
+  if (settingFigureAutoExplain) settingFigureAutoExplain.disabled = disabled
   setModeSetting('disableFigureOverlay', settingsTranslationModeContext, disabled)
   if (state.sessionId && normalizeSettingsMode(state.currentDocumentMode) === settingsTranslationModeContext) {
     state.disableFigureOverlay = disabled
     if (disabled) clearFigurePreviews()
     refreshAllPageOverlays()
   }
+})
+
+settingFigureAutoExplain?.addEventListener('change', () => {
+  setModeSetting('figureAutoExplain', settingsTranslationModeContext, settingFigureAutoExplain.checked)
+  hideFigurePreviewTooltip()
 })
 
 settingReferenceAutoAnalysis.addEventListener('change', () => {
@@ -5734,6 +5762,7 @@ window.addEventListener('storage', event => {
   if (!state.sessionId) return
   const mode = normalizeSettingsMode(state.currentDocumentMode)
   if (event.key === `easypaper_reference_auto_analysis_${mode}`) hideCitationTooltip()
+  if (event.key === `easypaper_figure_auto_explain_${mode}`) hideFigurePreviewTooltip()
   if (event.key === `easypaper_figure_overlay_trigger_${mode}`) {
     state.figureOverlayTrigger = getModeSetting('figureOverlayTrigger', mode)
     hideFigurePreviewTooltip()
@@ -5806,6 +5835,11 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     whiteboardProvider = defaultProvider
     whiteboardModel = defaultModel
   }
+  let { provider: figureProvider, model: figureModel } = settingFigurePicker.getValue()
+  if (settingFigureSameAsDefault && settingFigureSameAsDefault.checked) {
+    figureProvider = defaultProvider
+    figureModel = defaultModel
+  }
 
   const pdfParserEngine = (typeof settingPdfParserPicker !== 'undefined' && settingPdfParserPicker) ? settingPdfParserPicker.getValue() : 'pymupdf'
 
@@ -5825,6 +5859,8 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     graph_model: graphModel || chatModel || '',
     whiteboard_provider: whiteboardProvider || chatProvider || 'antigravity',
     whiteboard_model: whiteboardModel || chatModel || '',
+    figure_provider: figureProvider || analysisProvider || chatProvider || 'antigravity',
+    figure_model: figureModel || analysisModel || chatModel || '',
     openai_api_key: settingOpenAIKey ? settingOpenAIKey.value.trim() : '',
     gemini_api_key: settingGeminiKey ? settingGeminiKey.value.trim() : '',
     claude_api_key: settingClaudeKey ? settingClaudeKey.value.trim() : '',
@@ -5843,6 +5879,7 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     localStorage.setItem('easypaper_easy_english_model_revision', String(Date.now()))
     easyEnglishController?.reset()
     easyEnglishController?.schedule()
+    hideFigurePreviewTooltip()
     // sync compact pickers
     if (transProvider && transModel) viewerTransPicker.setValue(transProvider, transModel)
     if (chatProvider && chatModel) chatSidebarPicker.setValue(chatProvider, chatModel)
