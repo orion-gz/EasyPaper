@@ -106,7 +106,7 @@ for (const width of [1280, 500]) {
     await assertAligned(() => rightEdge(page.locator('#setting-pdf-parser-picker .provider-picker-btn')), modelEdge)
     // The default picker's effort control is a <details> too: open the per-feature one.
     await page.locator('#tab-model details', { has: page.locator('#setting-trans-provider') }).evaluate(el => { el.open = true })
-    for (const name of ['trans', 'analysis', 'chat', 'library', 'whiteboard', 'paper2code']) {
+    for (const name of ['trans', 'analysis', 'chat', 'library', 'whiteboard', 'paper2code', 'figure']) {
       await assertAligned(() => switchEdge(`setting-${name}-same-as-default`), modelEdge)
     }
   })

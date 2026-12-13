@@ -1,0 +1,358 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  isExplainableFigureTarget,
+  figureTargetKey,
+  createFigureExplanationController,
+  renderFigureExplanations,
+} from '../src/figureExplanation.js'
+
+const flush = () => new Promise(resolve => setTimeout(resolve, 0))
+const pending = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
+const ctx = { docId: 'doc-1', targetLang: 'ko' }
+
+function setup(overrides = {}) {
+  let latest = []
+  const explainCalls = []
+  const controller = createFigureExplanationController({
+    fetchResult: async () => ({ status: 'not_analyzed' }),
+    explain: async (context, target, force) => {
+      explainCalls.push({ context, target, force })
+      return { status: 'complete', explanation: `Explained ${target.label}` }
+    },
+    onChange: items => { latest = items },
+    ...overrides,
+  })
+  return { controller, explainCalls, items: () => latest }
+}
+
+test('isExplainableFigureTarget accepts Figure and Table and rejects Equation or missing label', () => {
+  assert.equal(isExplainableFigureTarget({ label: 'Figure 1', page: 2 }), true)
+  assert.equal(isExplainableFigureTarget({ label: 'Table 2', page: 4 }), true)
+  assert.equal(isExplainableFigureTarget({ label: 'Figure S1', page: 9 }), true)
+  assert.equal(isExplainableFigureTarget({ label: 'Equation 3', page: 3 }), false)
+  assert.equal(isExplainableFigureTarget({ label: '', page: 1 }), false)
+  assert.equal(isExplainableFigureTarget(null), false)
+  assert.equal(figureTargetKey({ label: 'Figure 1', page: 2 }), 'Figure 1#2')
+})
+
+test('cached targets render immediately and uncached targets wait debounce then run sequentially', async () => {
+  const gate = pending()
+  const started = []
+  const state = setup({
+    fetchResult: async (_, target) => (
+      target.label === 'Figure 1'
+        ? { status: 'complete', explanation: 'Cached fig 1' }
+        : { status: 'not_analyzed' }
+    ),
+    explain: async (_, target) => {
+      started.push(target.label)
+      if (target.label === 'Figure 2') await gate.promise
+      return { status: 'complete', explanation: `Fresh ${target.label}` }
+    },
+  })
+
+  state.controller.open(ctx, [
+    { label: 'Figure 1', page: 2 },
+    { label: 'Figure 2', page: 3 },
+    { label: 'Table 1', page: 4 },
+  ], { delay: 15 })
+
+  await flush()
+  assert.equal(state.items()[0].state, 'complete')
+  assert.equal(state.items()[0].result.explanation, 'Cached fig 1')
+  assert.deepEqual(started, [])
+
+  await new Promise(resolve => setTimeout(resolve, 25))
+  assert.deepEqual(started, ['Figure 2'])
+
+  gate.resolve()
+  await flush()
+  assert.deepEqual(started, ['Figure 2', 'Table 1'])
+  assert.deepEqual(state.items().map(i => i.state), ['complete', 'complete', 'complete'])
+  state.controller.close()
+})
+
+test('closing before hover dwell cancels auto-generation completely', async () => {
+  const state = setup()
+  state.controller.open(ctx, [{ label: 'Figure 1', page: 1 }], { delay: 15 })
+  state.controller.close()
+  await new Promise(resolve => setTimeout(resolve, 25))
+  assert.equal(state.explainCalls.length, 0)
+})
+
+test('click trigger with delay 0 starts uncached generation immediately after cache miss', async () => {
+  const state = setup()
+  state.controller.open(ctx, [{ label: 'Table 2', page: 5 }], { delay: 0 })
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(state.explainCalls.length, 1)
+  assert.equal(state.explainCalls[0].target.label, 'Table 2')
+  assert.equal(state.explainCalls[0].force, false)
+  state.controller.close()
+})
+
+test('opening new targets drops stale responses and stops queued items', async () => {
+  const gate = pending()
+  const started = []
+  const state = setup({
+    explain: async (_, target) => {
+      started.push(target.label)
+      if (target.label === 'Figure 1') await gate.promise
+      return { status: 'complete', explanation: `Done ${target.label}` }
+    },
+  })
+
+  state.controller.open(ctx, [{ label: 'Figure 1', page: 1 }, { label: 'Figure 2', page: 2 }], { delay: 0 })
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.deepEqual(started, ['Figure 1'])
+
+  state.controller.open({ docId: 'doc-2', targetLang: 'en' }, [{ label: 'Table 3', page: 6 }], { delay: 30 })
+  await flush()
+  gate.resolve()
+  await flush()
+
+  assert.deepEqual(started, ['Figure 1'])
+  assert.equal(state.items().length, 1)
+  assert.equal(state.items()[0].label, 'Table 3')
+  assert.equal(state.items()[0].state, 'not_analyzed')
+  state.controller.close()
+})
+
+test('partial failure preserves error code, does not block next item, and supports retry vs regenerate', async () => {
+  let failFirst = true
+  const seen = []
+  const state = setup({
+    explain: async (_, target, force) => {
+      seen.push({ label: target.label, force })
+      if (target.label === 'Figure 1' && failFirst) {
+        const err = new Error('no vision')
+        err.status = 502
+        err.code = 'vision_unsupported'
+        throw err
+      }
+      return { status: 'complete', explanation: `OK ${target.label}` }
+    },
+  })
+
+  state.controller.open(ctx, [{ label: 'Figure 1', page: 1 }, { label: 'Table 1', page: 2 }], { delay: 0 })
+  await new Promise(resolve => setTimeout(resolve, 15))
+  assert.deepEqual(state.items().map(i => i.state), ['error', 'complete'])
+  assert.equal(state.items()[0].errorCode, 'vision_unsupported')
+
+  failFirst = false
+  await state.controller.run('Figure 1#1')
+  assert.equal(seen.at(-1).force, false)
+  assert.equal(state.items()[0].state, 'complete')
+
+  await state.controller.run('Figure 1#1')
+  assert.equal(seen.at(-1).force, true)
+  state.controller.close()
+})
+
+test('independent per-panel controllers isolate pinned panel from transient hover panel', async () => {
+  const pinnedGate = pending()
+  const pinned = setup({
+    explain: async (_, target) => {
+      await pinnedGate.promise
+      return { status: 'complete', explanation: `Pinned ${target.label}` }
+    },
+  })
+  const transient = setup()
+
+  pinned.controller.open(ctx, [{ label: 'Figure 1', page: 2 }], { delay: 0 })
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(pinned.items()[0].state, 'loading')
+
+  // User hovers another figure in transient tooltip and closes it
+  transient.controller.open(ctx, [{ label: 'Figure 2', page: 3 }], { delay: 50 })
+  transient.controller.close()
+
+  // Pinned panel finishes cleanly without interference
+  pinnedGate.resolve()
+  await flush()
+  assert.equal(pinned.items()[0].state, 'complete')
+  assert.equal(pinned.items()[0].result.explanation, 'Pinned Figure 1')
+  pinned.controller.close()
+})
+
+test('pauseAuto stops pending hover auto-generation during hide grace period and resumeAuto preserves remaining dwell', async () => {
+  const state = setup()
+  state.controller.open(ctx, [{ label: 'Figure 1', page: 2 }], { delay: 90 })
+  await flush()
+  state.controller.pauseAuto()
+  await new Promise(resolve => setTimeout(resolve, 40))
+  assert.equal(state.explainCalls.length, 0)
+
+  // Moving cursor into tooltip immediately after pause must NOT shorten remaining dwell
+  state.controller.resumeAuto(10)
+  await new Promise(resolve => setTimeout(resolve, 35))
+  assert.equal(state.explainCalls.length, 0)
+
+  // After remaining dwell elapses, generation starts
+  await new Promise(resolve => setTimeout(resolve, 85))
+  assert.equal(state.explainCalls.length, 1)
+
+  // Resuming after close must be a no-op
+  state.controller.close()
+  state.controller.resumeAuto(0)
+  await flush()
+  assert.equal(state.explainCalls.length, 1)
+})
+
+function makeMiniElement(tag) {
+  const listeners = new Map()
+  const el = {
+    tagName: tag.toUpperCase(),
+    className: '',
+    classList: {
+      add(...names) {
+        const current = new Set(String(el.className || '').split(/\s+/).filter(Boolean))
+        names.forEach(name => current.add(name))
+        el.className = [...current].join(' ')
+      },
+    },
+    dataset: {},
+    attributes: {},
+    children: [],
+    textContent: '',
+    disabled: false,
+    hidden: false,
+    type: '',
+    setAttribute(name, val) {
+      this.attributes[name] = String(val)
+      if (name.startsWith('data-')) {
+        const key = name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())
+        this.dataset[key] = String(val)
+      }
+    },
+    getAttribute(name) { return this.attributes[name] ?? null },
+    append(...nodes) { this.children.push(...nodes) },
+    replaceChildren(...nodes) { this.children = [...nodes] },
+    addEventListener(type, fn) { listeners.set(type, fn) },
+    click() { listeners.get('click')?.({ preventDefault() {}, stopPropagation() {} }) },
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null },
+    querySelectorAll(selector) {
+      const out = []
+      const match = node => {
+        if (!node.tagName) return false
+        if (selector.startsWith('.')) {
+          const cls = selector.slice(1).split('[')[0]
+          if (!String(node.className || '').split(/\s+/).includes(cls)) return false
+          const attrMatch = selector.match(/\[([^=]+)="([^"]+)"\]/)
+          if (attrMatch && node.getAttribute(attrMatch[1]) !== attrMatch[2]) return false
+          return true
+        }
+        return node.tagName.toLowerCase() === selector.toLowerCase()
+      }
+      const walk = node => {
+        for (const child of node.children || []) {
+          if (typeof child === 'object' && child) {
+            if (match(child)) out.push(child)
+            walk(child)
+          }
+        }
+      }
+      walk(this)
+      return out
+    },
+  }
+  return el
+}
+
+test('renderFigureExplanations renders formatted explanation, handles special error codes, and repositions', () => {
+  const origDoc = globalThis.document
+  globalThis.document = {
+    createElement: tag => makeMiniElement(tag),
+    createTextNode: text => ({ nodeType: 3, textContent: String(text) }),
+  }
+  try {
+    const root = makeMiniElement('div')
+    const slot1 = makeMiniElement('div')
+    slot1.className = 'figure-preview-ai-slot'
+    slot1.setAttribute('data-figure-key', 'Figure 1#2')
+    const slot2 = makeMiniElement('div')
+    slot2.className = 'figure-preview-ai-slot'
+    slot2.setAttribute('data-figure-key', 'Table 1#3')
+    const slot3 = makeMiniElement('div')
+    slot3.className = 'figure-preview-ai-slot'
+    slot3.setAttribute('data-figure-key', 'Figure 2#4')
+    root.append(slot1, slot2, slot3)
+
+    const runCalls = []
+    let repositioned = 0
+    const t = key => key
+
+    renderFigureExplanations(root, [
+      { key: 'Figure 1#2', label: 'Figure 1', page: 2, state: 'complete', result: { status: 'complete', explanation: 'Lead **summary**.\n- First bullet\n- Second bullet' }, errorCode: null },
+      { key: 'Table 1#3', label: 'Table 1', page: 3, state: 'error', result: null, errorCode: 'vision_unsupported' },
+      { key: 'Figure 2#4', label: 'Figure 2', page: 4, state: 'error', result: null, errorCode: 'lab_cli_image_unsupported' },
+    ], {
+      t,
+      run: key => runCalls.push(key),
+      reposition: () => { repositioned++ },
+    })
+
+    assert.equal(repositioned, 1)
+    const section1 = slot1.querySelector('.figure-preview-ai')
+    assert.ok(section1)
+    assert.equal(section1.querySelectorAll('li').length, 2)
+    assert.equal(section1.querySelectorAll('strong').length, 1)
+    const regenBtn = section1.querySelector('.figure-preview-ai-action')
+    assert.equal(regenBtn.textContent, 'viewer:figureExplanation.regenerate')
+    regenBtn.click()
+    assert.deepEqual(runCalls, ['Figure 1#2'])
+
+    const section2 = slot2.querySelector('.figure-preview-ai')
+    const status2 = section2.querySelector('.figure-preview-ai-body').children[0]
+    assert.equal(status2.children[1].textContent, 'viewer:figureExplanation.visionUnsupported')
+    assert.equal(section2.querySelector('.figure-preview-ai-action').hidden, false)
+
+    const section3 = slot3.querySelector('.figure-preview-ai')
+    const status3 = section3.querySelector('.figure-preview-ai-body').children[0]
+    assert.equal(status3.children[1].textContent, 'viewer:figureExplanation.labCliUnsupported')
+    assert.equal(section3.querySelector('.figure-preview-ai-action').hidden, true)
+  } finally {
+    globalThis.document = origDoc
+  }
+})
+
+test('renderFigureExplanations updates duplicate slots and safely formats inline code and bold', () => {
+  const origDoc = globalThis.document
+  globalThis.document = {
+    createElement: tag => makeMiniElement(tag),
+    createTextNode: text => ({ nodeType: 3, textContent: String(text) }),
+  }
+  try {
+    const root = makeMiniElement('div')
+    const slotA = makeMiniElement('div')
+    slotA.className = 'figure-preview-ai-slot'
+    slotA.setAttribute('data-figure-key', 'Figure 1#2')
+    const slotB = makeMiniElement('div')
+    slotB.className = 'figure-preview-ai-slot'
+    slotB.setAttribute('data-figure-key', 'Figure 1#2')
+    root.append(slotA, slotB)
+
+    renderFigureExplanations(root, [
+      {
+        key: 'Figure 1#2',
+        label: 'Figure 1',
+        page: 2,
+        state: 'complete',
+        result: { status: 'complete', explanation: 'Uses `AdamW` with **cosine** decay and <script>alert(1)</script>.' },
+        errorCode: null,
+      },
+    ], { t: key => key, run: () => {}, reposition: () => {} })
+
+    for (const slot of [slotA, slotB]) {
+      const section = slot.querySelector('.figure-preview-ai')
+      assert.ok(section)
+      assert.equal(section.querySelectorAll('code').length, 1)
+      assert.equal(section.querySelectorAll('code')[0].textContent, 'AdamW')
+      assert.equal(section.querySelectorAll('strong').length, 1)
+      assert.equal(section.querySelectorAll('strong')[0].textContent, 'cosine')
+      assert.equal(section.querySelectorAll('script').length, 0)
+    }
+  } finally {
+    globalThis.document = origDoc
+  }
+})

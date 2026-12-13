@@ -21,6 +21,7 @@ _TRANSFER_ITEMS = {
     "classification": ["document_text", "document_metadata"],
     "reparse": ["document_file"],
     "paper2code": ["document_text", "document_metadata", "code_snippets"],
+    "figure_explanation": ["document_text", "page_image"],
 }
 
 
@@ -57,7 +58,7 @@ def provider_is_local(provider: str, ollama_host: str | None = None) -> bool:
 
 def provider_for_operation(operation: str) -> str:
     from config import (
-        get_analysis_provider, get_chat_provider, get_library_provider,
+        get_analysis_provider, get_chat_provider, get_figure_provider, get_library_provider,
         get_paper2code_provider, get_trans_provider, get_whiteboard_provider,
     )
     if operation in {"translate", "easy_english"}:
@@ -67,6 +68,8 @@ def provider_for_operation(operation: str) -> str:
         return get_chat_provider()
     if operation == "whiteboard":
         return get_whiteboard_provider()
+    if operation == "figure_explanation":
+        return get_figure_provider()
     if operation == "paper2code":
         return get_paper2code_provider()
     if operation in {"insight", "primer"}:
@@ -126,7 +129,7 @@ def document_processing_status(document: dict, operation: str | None = None) -> 
     if operation is not None:
         disclosure = processing_disclosure(provider_for_operation(operation), operation)
     else:
-        operations = ("translate", "chat", "insight", "recommendation")
+        operations = ("translate", "chat", "insight", "recommendation", "figure_explanation")
         providers = {name: provider_for_operation(name) for name in operations}
         disclosures = {
             name: processing_disclosure(provider, name) for name, provider in providers.items()

@@ -1308,6 +1308,67 @@ async def post_reference_analysis(doc_id: str, ref_key: str, body: ReferenceAnal
         raise HTTPException(502, "Reference analysis failed; retry later") from exc
 
 
+class FigureExplanationRequest(BaseModel):
+    label: str = Field(min_length=1, max_length=80)
+    target_lang: str = "ko"
+    figure_page: int | None = Field(default=None, ge=1)
+    force: bool = False
+
+    @field_validator("target_lang")
+    @classmethod
+    def validate_language(cls, value):
+        from services.languages import normalize_document_language
+        return normalize_document_language(value)
+
+    @field_validator("label")
+    @classmethod
+    def validate_label(cls, value):
+        from services.figure_explanation import parse_figure_label
+        kind, identifier = parse_figure_label(value)
+        return f"{kind} {identifier}"
+
+
+@router.get("/library/{doc_id}/figures/explanation")
+async def get_figure_explanation(
+    doc_id: str,
+    label: str = Query(min_length=1, max_length=80),
+    figure_page: int = Query(ge=1),
+    target_lang: str = "ko",
+    current_user: str = Depends(get_current_user),
+):
+    doc = require_owned_document(doc_id, current_user)
+    from services.languages import normalize_document_language
+    from services.figure_explanation import get_cached_explanation, parse_figure_label
+    try:
+        target_lang = normalize_document_language(target_lang)
+        parse_figure_label(label)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return get_cached_explanation(doc, label, figure_page, target_lang)
+
+
+@router.post("/library/{doc_id}/figures/explanation")
+async def post_figure_explanation(
+    doc_id: str,
+    body: FigureExplanationRequest,
+    current_user: str = Depends(get_current_user),
+):
+    doc = require_owned_document(doc_id, current_user)
+    from services import figure_explanation
+    try:
+        return await figure_explanation.request_explanation(
+            doc, body.label, body.target_lang, figure_page=body.figure_page, force=body.force,
+        )
+    except HTTPException:
+        raise
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(504, "Figure explanation timed out") from exc
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).exception("Figure explanation failed for %s", doc_id)
+        raise HTTPException(502, "Figure explanation failed; retry later") from exc
+
+
 @router.get("/library/{doc_id}/annotations")
 async def get_library_annotations(doc_id: str, current_user: str = Depends(get_current_user)):
     """서버 기준 하이라이트/주석 snapshot을 반환합니다."""

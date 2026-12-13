@@ -37,6 +37,8 @@ from config import (
     get_paper2code_model,
     get_whiteboard_provider,
     get_whiteboard_model,
+    get_figure_provider,
+    get_figure_model,
     get_openai_api_key,
     get_gemini_api_key,
     get_claude_api_key,
@@ -302,6 +304,8 @@ class SystemSettingsRequest(BaseModel):
     paper2code_model: str = ""
     whiteboard_provider: str = ""
     whiteboard_model: str = ""
+    figure_provider: str = ""
+    figure_model: str = ""
     openai_api_key: str = ""
     gemini_api_key: str = ""
     claude_api_key: str = ""
@@ -332,8 +336,8 @@ async def get_system_settings(current_user: str = Depends(get_current_user)):
         provider = 'openai' if selected['provider'] == 'vllm' else selected['provider']
         return {
             'ollama_host': '', 'available_models': selected['models'],
-            **{f'{name}_provider': provider for name in ('trans', 'chat', 'default_ai', 'analysis', 'library', 'whiteboard', 'paper2code')},
-            **{f'{name}_model': selected['model'] for name in ('trans', 'chat', 'default_ai', 'analysis', 'library', 'whiteboard', 'paper2code')},
+            **{f'{name}_provider': provider for name in ('trans', 'chat', 'default_ai', 'analysis', 'library', 'whiteboard', 'paper2code', 'figure')},
+            **{f'{name}_model': selected['model'] for name in ('trans', 'chat', 'default_ai', 'analysis', 'library', 'whiteboard', 'paper2code', 'figure')},
             'api_keys': {}, 'openalex_mailto': '',
             'translation_prompt_template': get_translation_prompt_template(),
             'translation_prompt_editor': get_translation_prompt_editor(),
@@ -361,6 +365,8 @@ async def get_system_settings(current_user: str = Depends(get_current_user)):
         "paper2code_model": get_paper2code_model(),
         "whiteboard_provider": get_whiteboard_provider(),
         "whiteboard_model": get_whiteboard_model(),
+        "figure_provider": get_figure_provider(),
+        "figure_model": get_figure_model(),
         "api_keys": {
             "openai": _masked_key_status(get_openai_api_key()),
             "gemini": _masked_key_status(get_gemini_api_key()),
@@ -383,11 +389,12 @@ async def save_system_settings(data: SystemSettingsRequest, current_user: str = 
     library_provider = data.library_provider.strip().lower()
     paper2code_provider = data.paper2code_provider.strip().lower()
     whiteboard_provider = data.whiteboard_provider.strip().lower()
+    figure_provider = data.figure_provider.strip().lower()
     pdf_parser_engine = data.pdf_parser_engine.strip().lower() if data.pdf_parser_engine else "pymupdf"
     
     valid_providers = ["ollama", "openai", "gemini", "claude", "antigravity", "claude_code", "codex"]
     providers = [trans_provider, chat_provider]
-    optional_providers = [default_ai_provider, analysis_provider, library_provider, paper2code_provider, whiteboard_provider]
+    optional_providers = [default_ai_provider, analysis_provider, library_provider, paper2code_provider, whiteboard_provider, figure_provider]
     if any(provider not in valid_providers for provider in providers) or any(
         provider and provider not in valid_providers for provider in optional_providers
     ):
@@ -443,6 +450,8 @@ async def save_system_settings(data: SystemSettingsRequest, current_user: str = 
         paper2code_model=data.paper2code_model.strip(),
         whiteboard_provider=whiteboard_provider,
         whiteboard_model=data.whiteboard_model.strip(),
+        figure_provider=figure_provider,
+        figure_model=data.figure_model.strip(),
         openai_api_key=openai_api_key,
         gemini_api_key=gemini_api_key,
         claude_api_key=claude_api_key,
@@ -725,6 +734,8 @@ async def uninstall_pdf_parser(
             paper2code_model=cfg.PAPER2CODE_MODEL,
             whiteboard_provider=cfg.WHITEBOARD_PROVIDER,
             whiteboard_model=cfg.WHITEBOARD_MODEL,
+            figure_provider=cfg.FIGURE_PROVIDER,
+            figure_model=cfg.FIGURE_MODEL,
             openai_api_key=cfg.OPENAI_API_KEY,
             gemini_api_key=cfg.GEMINI_API_KEY,
             claude_api_key=cfg.CLAUDE_API_KEY,

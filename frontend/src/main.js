@@ -15,7 +15,8 @@ import { createCaptureOverlayManager } from './captureOverlay.js'
 import { renderPinnedCapture } from './pdfViewer.js'
 import './styles/capture-overlay.css'
 import { createReferenceAnalysisController, renderReferenceAnalysis } from './referenceAnalysis.js'
-import { fetchReferenceAnalysis, analyzeReference } from './library.js'
+import { createFigureExplanationController, renderFigureExplanations, isExplainableFigureTarget, figureTargetKey } from './figureExplanation.js'
+import { fetchReferenceAnalysis, analyzeReference, fetchFigureExplanation, explainFigure } from './library.js'
 import { installReaderPreferences, readerFeatureEnabled, onReaderPreferences } from './readerPreferences.js'
 import { initializeDataTransfer } from './dataTransfer.js'
 import { setBeforeServerDownload } from './desktopConnection.js'
@@ -931,6 +932,7 @@ const settingDisableBookmark = $('setting-disable-bookmark')
 const settingDisableInsights = $('setting-disable-insights')
 const settingDisableCitationOverlay = $('setting-disable-citation-overlay')
 const settingDisableFigureOverlay = $('setting-disable-figure-overlay')
+const settingFigureAutoExplain = $('setting-figure-auto-explain')
 const settingReferenceAutoAnalysis = $('setting-reference-auto-analysis')
 const settingFigureOverlayTrigger = $('setting-figure-overlay-trigger')
 const settingDisablePrimer = $('setting-disable-primer')
@@ -978,6 +980,7 @@ const settingChatSameAsDefault = $('setting-chat-same-as-default')
 const settingLibrarySameAsDefault = $('setting-library-same-as-default')
 const settingWhiteboardSameAsDefault = $('setting-whiteboard-same-as-default')
 const settingPaper2CodeSameAsDefault = $('setting-paper2code-same-as-default')
+const settingFigureSameAsDefault = $('setting-figure-same-as-default')
 
 // (provider/model selects are now custom ProviderModelPicker instances – see below)
 
@@ -1360,6 +1363,10 @@ function syncModeSettings(documentMode) {
   settingDisableInsights.checked = !getModeSetting('disableInsights', settingsTranslationModeContext)
   settingDisableCitationOverlay.checked = !getModeSetting('disableCitationOverlay', settingsTranslationModeContext)
   settingDisableFigureOverlay.checked = !getModeSetting('disableFigureOverlay', settingsTranslationModeContext)
+  if (settingFigureAutoExplain) {
+    settingFigureAutoExplain.checked = getModeSetting('figureAutoExplain', settingsTranslationModeContext)
+    settingFigureAutoExplain.disabled = !settingDisableFigureOverlay.checked
+  }
   settingReferenceAutoAnalysis.checked = getModeSetting('referenceAutoAnalysis', settingsTranslationModeContext)
   syncSelectValue(settingFigureOverlayTrigger, getModeSetting('figureOverlayTrigger', settingsTranslationModeContext))
   settingFigureOverlayTrigger.disabled = !settingDisableFigureOverlay.checked
@@ -4728,6 +4735,11 @@ const settingPaper2CodePicker = new ProviderModelPicker($('setting-paper2code-pr
   onChange: () => { updateSettingsUIVisibility(); autoSaveSystemSettings() }
 })
 
+const settingFigurePicker = new ProviderModelPicker($('setting-figure-provider'), {
+  compact: false,
+  onChange: () => { updateSettingsUIVisibility(); autoSaveSystemSettings() }
+})
+
 // marker와 mineru는 상충하는 transformers 버전이 필요하다. 서버 배포는 venv,
 // Tauri 배포는 앱 데이터의 엔진별 패키지 폴더로 격리한다. Tauri에서는
 // 어떤 엔진 전환도 앱을 재실행해 선택 엔진의 의존성만 로드한다.
@@ -4796,6 +4808,7 @@ const modelSettingChildren = [
   { checkbox: settingLibrarySameAsDefault, picker: settingLibraryPicker, containerId: 'setting-library-provider' },
   { checkbox: settingWhiteboardSameAsDefault, picker: settingWhiteboardPicker, containerId: 'setting-whiteboard-provider' },
   { checkbox: settingPaper2CodeSameAsDefault, picker: settingPaper2CodePicker, containerId: 'setting-paper2code-provider' },
+  { checkbox: settingFigureSameAsDefault, picker: settingFigurePicker, containerId: 'setting-figure-provider' },
 ]
 
 function applyDefaultModelToChild(child) {
@@ -4881,8 +4894,9 @@ function updateSettingsUIVisibility() {
   const libraryVal = settingLibraryPicker ? settingLibraryPicker.getValue() : analysisVal
   const whiteboardVal = settingWhiteboardPicker ? settingWhiteboardPicker.getValue() : chatVal
   const paper2codeVal = settingPaper2CodePicker ? settingPaper2CodePicker.getValue() : analysisVal
+  const figureVal = settingFigurePicker ? settingFigurePicker.getValue() : analysisVal
 
-  const providers = new Set([defaultVal.provider, transVal.provider, chatVal.provider, analysisVal.provider, libraryVal.provider, whiteboardVal.provider, paper2codeVal.provider])
+  const providers = new Set([defaultVal.provider, transVal.provider, chatVal.provider, analysisVal.provider, libraryVal.provider, whiteboardVal.provider, paper2codeVal.provider, figureVal.provider])
 
   // 1. Ollama 주소 (로컬 AI 사용 시) 표시 여부
   const hostGroup = $('setting-ollama-host-group')
@@ -4988,6 +5002,8 @@ async function refreshSystemSettings() {
     const whiteboardModel = sys.whiteboard_model || sys.chat_model
     const paper2codeProvider = sys.paper2code_provider || sys.analysis_provider || sys.chat_provider || 'antigravity'
     const paper2codeModel = sys.paper2code_model || sys.analysis_model || sys.chat_model
+    const figureProvider = sys.figure_provider || sys.analysis_provider || sys.chat_provider || 'antigravity'
+    const figureModel = sys.figure_model || sys.analysis_model || sys.chat_model
 
     chatSidebarPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
     paper2codeChatPicker.setValue(sys.chat_provider || 'antigravity', sys.chat_model)
@@ -5000,6 +5016,7 @@ async function refreshSystemSettings() {
     )
     settingWhiteboardPicker.setValue(whiteboardProvider, whiteboardModel)
     settingPaper2CodePicker.setValue(paper2codeProvider, paper2codeModel)
+    settingFigurePicker.setValue(figureProvider, figureModel)
 
     const sameAsDefault = (provider, model) =>
       !!defaultModel && provider === defaultProvider && model === defaultModel
@@ -5009,6 +5026,7 @@ async function refreshSystemSettings() {
     settingLibrarySameAsDefault.checked = sameAsDefault(sys.library_provider, sys.library_model)
     if (settingWhiteboardSameAsDefault) settingWhiteboardSameAsDefault.checked = sameAsDefault(whiteboardProvider, whiteboardModel)
     if (settingPaper2CodeSameAsDefault) settingPaper2CodeSameAsDefault.checked = sameAsDefault(paper2codeProvider, paper2codeModel)
+    if (settingFigureSameAsDefault) settingFigureSameAsDefault.checked = sameAsDefault(figureProvider, figureModel)
     applyDefaultModelToChildren()
     paper2codePageModule?.setPaper2CodeGenerationModel(settingPaper2CodePicker.getValue())
 
@@ -5042,6 +5060,7 @@ function renderOllamaInstalledModels() {
   const libraryVal = settingLibraryPicker ? settingLibraryPicker.getValue() : {}
   const whiteboardVal = settingWhiteboardPicker ? settingWhiteboardPicker.getValue() : {}
   const paper2codeVal = settingPaper2CodePicker ? settingPaper2CodePicker.getValue() : {}
+  const figureVal = settingFigurePicker ? settingFigurePicker.getValue() : {}
 
   container.innerHTML = ''
   actualModels.forEach(modelName => {
@@ -5056,6 +5075,7 @@ function renderOllamaInstalledModels() {
       ['라이브러리', libraryVal],
       [t('settings:modelGroup.whiteboardShort'), whiteboardVal],
       ['Paper2Code', paper2codeVal],
+      [t('settings:modelGroup.figureShort'), figureVal],
     ].filter(([, value]) => value.provider === 'ollama' && value.model === modelName)
       .map(([label]) => label)
     const inUseBadge = activeGroups.length
@@ -5376,6 +5396,8 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       whiteboard_model: nextWhiteboard.model,
       paper2code_provider: nextPaper2Code.provider,
       paper2code_model: nextPaper2Code.model,
+      figure_provider: sys.figure_provider || sys.analysis_provider || sys.chat_provider || 'antigravity',
+      figure_model: sys.figure_model || sys.analysis_model || sys.chat_model || '',
       openai_api_key: '',
       gemini_api_key: '',
       claude_api_key: '',
@@ -5387,6 +5409,7 @@ async function changeProviderAndModel(type, newProvider, newModel) {
     localStorage.setItem('easypaper_easy_english_model_revision', String(Date.now()))
     easyEnglishController?.reset()
     easyEnglishController?.schedule()
+    hideFigurePreviewTooltip()
     // sync settings pickers
     if (type === 'trans') {
       viewerTransPicker.setValue(newProvider, newModel)
@@ -5801,12 +5824,18 @@ settingDisableCitationOverlay.addEventListener('change', () => {
 settingDisableFigureOverlay.addEventListener('change', () => {
   const disabled = !settingDisableFigureOverlay.checked
   settingFigureOverlayTrigger.disabled = disabled
+  if (settingFigureAutoExplain) settingFigureAutoExplain.disabled = disabled
   setModeSetting('disableFigureOverlay', settingsTranslationModeContext, disabled)
   if (state.sessionId && normalizeSettingsMode(state.currentDocumentMode) === settingsTranslationModeContext) {
     state.disableFigureOverlay = disabled
     if (disabled) clearFigurePreviews()
     refreshAllPageOverlays()
   }
+})
+
+settingFigureAutoExplain?.addEventListener('change', () => {
+  setModeSetting('figureAutoExplain', settingsTranslationModeContext, settingFigureAutoExplain.checked)
+  hideFigurePreviewTooltip()
 })
 
 settingReferenceAutoAnalysis.addEventListener('change', () => {
@@ -5829,6 +5858,7 @@ window.addEventListener('storage', event => {
   if (!state.sessionId) return
   const mode = normalizeSettingsMode(state.currentDocumentMode)
   if (event.key === `easypaper_reference_auto_analysis_${mode}`) hideCitationTooltip()
+  if (event.key === `easypaper_figure_auto_explain_${mode}`) hideFigurePreviewTooltip()
   if (event.key === `easypaper_figure_overlay_trigger_${mode}`) {
     state.figureOverlayTrigger = getModeSetting('figureOverlayTrigger', mode)
     hideFigurePreviewTooltip()
@@ -5901,6 +5931,11 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     paper2codeProvider = defaultProvider
     paper2codeModel = defaultModel
   }
+  let { provider: figureProvider, model: figureModel } = settingFigurePicker.getValue()
+  if (settingFigureSameAsDefault && settingFigureSameAsDefault.checked) {
+    figureProvider = defaultProvider
+    figureModel = defaultModel
+  }
 
   const pdfParserEngine = (typeof settingPdfParserPicker !== 'undefined' && settingPdfParserPicker) ? settingPdfParserPicker.getValue() : 'pymupdf'
 
@@ -5920,6 +5955,8 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     whiteboard_model: whiteboardModel || chatModel || '',
     paper2code_provider: paper2codeProvider || analysisProvider || chatProvider || 'antigravity',
     paper2code_model: paper2codeModel || analysisModel || chatModel || '',
+    figure_provider: figureProvider || analysisProvider || chatProvider || 'antigravity',
+    figure_model: figureModel || analysisModel || chatModel || '',
     openai_api_key: settingOpenAIKey ? settingOpenAIKey.value.trim() : '',
     gemini_api_key: settingGeminiKey ? settingGeminiKey.value.trim() : '',
     claude_api_key: settingClaudeKey ? settingClaudeKey.value.trim() : '',
@@ -5938,6 +5975,7 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     localStorage.setItem('easypaper_easy_english_model_revision', String(Date.now()))
     easyEnglishController?.reset()
     easyEnglishController?.schedule()
+    hideFigurePreviewTooltip()
     // sync compact pickers
     if (transProvider && transModel) viewerTransPicker.setValue(transProvider, transModel)
     if (chatProvider && chatModel) chatSidebarPicker.setValue(chatProvider, chatModel)
@@ -15770,6 +15808,7 @@ function getOrCreateFigurePreviewTooltip() {
 
   el.addEventListener('mouseenter', () => {
     if (figurePreviewHideTimer) { clearTimeout(figurePreviewHideTimer); figurePreviewHideTimer = null }
+    if (!pinnedFigurePreviews.has(el)) el.explanationController?.resumeAuto(0)
   })
   el.addEventListener('mouseleave', () => {
     if (!pinnedFigurePreviews.has(el)) scheduleFigurePreviewTooltipHide()
@@ -15901,6 +15940,18 @@ function getOrCreateFigurePreviewTooltip() {
     })
   })
 
+  el.explanationController = createFigureExplanationController({
+    fetchResult: fetchFigureExplanation,
+    explain: explainFigure,
+    onChange: items => renderFigureExplanations(el, items, {
+      t,
+      run: (key, force) => el.explanationController.run(key, force),
+      reposition: () => {
+        if (el === figurePreviewTooltipEl && !pinnedFigurePreviews.has(el)) positionFigurePreviewTooltip()
+      },
+    }),
+  })
+
   figurePreviewTooltipEl = el
   return el
 }
@@ -15918,6 +15969,7 @@ function positionFigurePreviewTooltip() {
   left = Math.max(8, Math.min(left, window.innerWidth - tw - 8))
   let top = rect.top - th - 10
   if (top < 8) top = rect.bottom + 10
+  top = Math.max(8, Math.min(top, window.innerHeight - th - 8))
   figurePreviewTooltipEl.style.left = `${left}px`
   figurePreviewTooltipEl.style.top = `${top}px`
   focusModeController?.scheduleRender()
@@ -15955,16 +16007,34 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false } = {}) 
   tooltip.querySelector('.figure-preview-drag').textContent = targets.map(target => target.label).join(', ')
   focusModeController?.registerPreview(tooltip, boxEl, hideFigurePreviewTooltip)
   const itemsEl = tooltip.querySelector('.figure-preview-tooltip-items')
+  const autoExplain = getModeSetting('figureAutoExplain', state.currentDocumentMode)
   itemsEl.innerHTML = targets.map((target, idx) => `
-    <button type="button" class="figure-preview-tooltip-item" data-idx="${idx}" aria-label="${escapeHtml(t('viewer:a11y.figureItem', { label: target.label, page: target.page }))}">
-      <div class="figure-preview-tooltip-label">${escapeHtml(target.label)} · p.${target.page}</div>
-      <div class="figure-preview-tooltip-loading">${icon('refreshCw', 14, 'style="vertical-align:-2px;margin-right:4px"')}불러오는 중…</div>
-      <img class="figure-preview-tooltip-img hidden" alt="" />
-      ${target.caption ? `<div class="figure-preview-tooltip-caption">${renderBoldText(target.caption)}</div>` : ''}
-    </button>
+    <div class="figure-preview-tooltip-entry" data-idx="${idx}">
+      <button type="button" class="figure-preview-tooltip-item" data-idx="${idx}" aria-label="${escapeHtml(t('viewer:a11y.figureItem', { label: target.label, page: target.page }))}">
+        <div class="figure-preview-tooltip-label">${escapeHtml(target.label)} · p.${target.page}</div>
+        <div class="figure-preview-tooltip-loading">${icon('refreshCw', 14, 'style="vertical-align:-2px;margin-right:4px"')}불러오는 중…</div>
+        <img class="figure-preview-tooltip-img hidden" alt="" />
+        ${target.caption ? `<div class="figure-preview-tooltip-caption">${renderBoldText(target.caption)}</div>` : ''}
+      </button>
+      ${autoExplain && isExplainableFigureTarget(target) ? `<div class="figure-preview-ai-slot" data-figure-key="${escapeHtml(figureTargetKey(target))}"></div>` : ''}
+    </div>
   `).join('')
 
   tooltip.classList.remove('hidden')
+  if (autoExplain && state.currentDocId) {
+    const eligible = targets.filter(isExplainableFigureTarget)
+    if (eligible.length) {
+      tooltip.explanationController?.open(
+        { docId: state.currentDocId, targetLang: getTranslationOptions().targetLang },
+        eligible,
+        { delay: focus || state.figureOverlayTrigger === 'click' ? 0 : 500 },
+      )
+    } else {
+      tooltip.explanationController?.close()
+    }
+  } else {
+    tooltip.explanationController?.close()
+  }
   positionFigurePreviewTooltip()
   if (focus) window.requestAnimationFrame(() => itemsEl.querySelector('.figure-preview-tooltip-item')?.focus())
 
@@ -15995,6 +16065,7 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false } = {}) 
 function hideFigurePreviewTooltip() {
   if (figurePreviewHideTimer) { clearTimeout(figurePreviewHideTimer); figurePreviewHideTimer = null }
   if (figurePreviewTooltipEl) {
+    figurePreviewTooltipEl.explanationController?.close()
     figurePreviewTooltipEl.classList.add('hidden')
     figurePreviewTooltipEl.previewRequestId = (figurePreviewTooltipEl.previewRequestId || 0) + 1
   }
@@ -16005,6 +16076,7 @@ function hideFigurePreviewTooltip() {
 
 function scheduleFigurePreviewTooltipHide() {
   if (figurePreviewIsResizing || figurePreviewClickOpened || figurePreviewTooltipEl?.contains(document.activeElement)) return
+  figurePreviewTooltipEl?.explanationController?.pauseAuto()
   if (figurePreviewHideTimer) clearTimeout(figurePreviewHideTimer)
   figurePreviewHideTimer = setTimeout(hideFigurePreviewTooltip, 220)
 }
@@ -16021,6 +16093,7 @@ document.addEventListener('pointerdown', event => {
 
 function closeFigurePreview(el) {
   if (pinnedFigurePreviews.delete(el)) {
+    el.explanationController?.close()
     el.remove()
   } else {
     hideFigurePreviewTooltip()
@@ -16029,7 +16102,10 @@ function closeFigurePreview(el) {
 
 function clearFigurePreviews() {
   hideFigurePreviewTooltip()
-  for (const el of pinnedFigurePreviews) el.remove()
+  for (const el of pinnedFigurePreviews) {
+    el.explanationController?.close()
+    el.remove()
+  }
   pinnedFigurePreviews.clear()
 }
 
@@ -16044,6 +16120,7 @@ function installFigurePreviewControls(el) {
       // Return this panel to the single transient preview slot.
       hideFigurePreviewTooltip()
       if (figurePreviewTooltipEl && figurePreviewTooltipEl !== el) {
+        figurePreviewTooltipEl.explanationController?.close()
         focusModeController?.unregisterPreview(figurePreviewTooltipEl)
         figurePreviewTooltipEl.remove()
       }

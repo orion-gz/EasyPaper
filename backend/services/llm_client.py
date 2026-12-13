@@ -28,6 +28,8 @@ from config import (
     get_library_model,
     get_whiteboard_provider,
     get_whiteboard_model,
+    get_figure_provider,
+    get_figure_model,
     get_openai_api_key,
     get_gemini_api_key,
     get_claude_api_key,
@@ -1105,7 +1107,7 @@ def _save_chat_capture_image(session_id: str, image_b64: str) -> str:
 
     capture_dir = os.path.abspath(os.path.join(LIBRARY_DIR, session_id, "chat_captures"))
     os.makedirs(capture_dir, exist_ok=True)
-    file_path = os.path.join(capture_dir, f"capture_{int(time.time() * 1000)}.png")
+    file_path = os.path.join(capture_dir, f"capture_{int(time.time() * 1000)}_{os.urandom(4).hex()}.png")
     with open(file_path, "wb") as f:
         f.write(_base64.b64decode(image_b64))
     return file_path
@@ -1184,6 +1186,7 @@ async def stream_chat(
     turn_header: str = "",
     turn_evidence=(),
     page_image_page: int = None,
+    effort_override: Optional[str] = None,
 ) -> AsyncGenerator[str, None]:
     """
     논문 관련 질문 답변 결과를 스트리밍합니다. (선택된 AI Provider에 따름)
@@ -1200,6 +1203,9 @@ async def stream_chat(
     if config_group == "whiteboard":
         provider = get_whiteboard_provider()
         model = get_whiteboard_model()
+    elif config_group == "figure":
+        provider = get_figure_provider()
+        model = get_figure_model()
     elif config_group == "chat":
         provider = get_chat_provider()
         model = get_chat_model()
@@ -1239,6 +1245,8 @@ async def stream_chat(
 
         streamer = {"antigravity": stream_antigravity, "claude_code": stream_claude_code, "codex": stream_codex}[provider]
         extra = {"image_path": image_path} if provider == "codex" else {}
+        if effort_override is not None:
+            extra["effort_override"] = effort_override
         # fresh_prompt: 이어 붙일 대화가 사라져 새 세션을 열면 대신 보낼 전체 프롬프트.
         # 그때 streamer가 provider meta를 비우므로 장부도 함께 비워진다.
         prompt = cli_prompt(include_full_context, sent)
@@ -1272,16 +1280,18 @@ async def stream_chat(
         ]
     messages = [{"role": "system", "content": system_prompt}] + _recent_history(history_messages)
 
+    effort_kwargs = {"effort_override": effort_override} if effort_override is not None else {}
+
     if provider == "openai":
         chat_messages = _messages_with_trailing_image(
             messages, page_image_b64,
             lambda: {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{page_image_b64}"}}
         )
-        async for token in stream_openai(chat_messages, model=model, temperature=0.5):
+        async for token in stream_openai(chat_messages, model=model, temperature=0.5, **effort_kwargs):
             yield token
         return
     elif provider == "gemini":
-        async for token in stream_gemini(messages, model=model, temperature=0.5, image_b64=page_image_b64):
+        async for token in stream_gemini(messages, model=model, temperature=0.5, image_b64=page_image_b64, **effort_kwargs):
             yield token
         return
     elif provider == "claude":
@@ -1291,7 +1301,7 @@ async def stream_chat(
         )
         # 대화를 이어가는 세션만 cache write(1.25배)가 다음 턴의 read로 회수된다.
         cache_prompt = bool(session_id) and not is_ephemeral_session(session_id)
-        async for token in stream_claude(chat_messages, model=model, temperature=0.5, cache_prompt=cache_prompt):
+        async for token in stream_claude(chat_messages, model=model, temperature=0.5, cache_prompt=cache_prompt, **effort_kwargs):
             yield token
         return
 
@@ -1312,6 +1322,7 @@ async def stream_chat(
         temperature=0.5,
         num_ctx=16384,  # 논문 컨텍스트가 들어가므로 16k 컨텍스트 윈도우 사용
         num_predict=4096,
+        **effort_kwargs,
     )
 
     async for token in _stream_ollama_chat(

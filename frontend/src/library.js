@@ -574,3 +574,39 @@ export async function analyzeReference({ docId, targetLang, pageNum }, refKey, f
   if (!response.ok) throw new Error('Reference analysis failed')
   return response.json()
 }
+
+export async function fetchFigureExplanation({ docId, targetLang }, { label, page }) {
+  const query = new URLSearchParams({
+    label,
+    target_lang: targetLang,
+    figure_page: String(page),
+  })
+  const response = await fetch(`${API_BASE}/library/${docId}/figures/explanation?${query}`)
+  if (!response.ok) throw new Error('Figure explanation lookup failed')
+  return response.json()
+}
+
+export async function explainFigure({ docId, targetLang }, { label, page }, force = false) {
+  const response = await fetch(`${API_BASE}/library/${docId}/figures/explanation`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      label,
+      target_lang: targetLang,
+      figure_page: page,
+      force,
+    }),
+  })
+  if (!response.ok) {
+    let body = null
+    try { body = await response.json() } catch {}
+    const detail = body?.detail
+    const code = body?.code || (detail && typeof detail === 'object' ? detail.code : null)
+    const msg = body?.fallback || (detail && typeof detail === 'object' ? detail.fallback : detail) || 'Figure explanation failed'
+    const err = new Error(typeof msg === 'string' ? msg : 'Figure explanation failed')
+    err.status = response.status
+    err.code = code || null
+    throw err
+  }
+  return response.json()
+}

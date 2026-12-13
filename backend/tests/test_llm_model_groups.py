@@ -120,3 +120,119 @@ async def test_json_features_select_their_model_group(monkeypatch):
         "library",
         "library",
     ]
+
+
+def test_figure_settings_fallback_override_and_data_transfer(monkeypatch):
+    from services import data_transfer
+
+    monkeypatch.setattr(config, "CHAT_PROVIDER", "chat-provider")
+    monkeypatch.setattr(config, "CHAT_MODEL", "chat-model")
+    monkeypatch.setattr(config, "ANALYSIS_PROVIDER", "")
+    monkeypatch.setattr(config, "ANALYSIS_MODEL", "")
+    monkeypatch.setattr(config, "FIGURE_PROVIDER", "")
+    monkeypatch.setattr(config, "FIGURE_MODEL", "")
+
+    assert config.get_figure_provider() == "chat-provider"
+    assert config.get_figure_model() == "chat-model"
+
+    monkeypatch.setattr(config, "ANALYSIS_PROVIDER", "gemini")
+    monkeypatch.setattr(config, "ANALYSIS_MODEL", "gemini-2.5-flash")
+    assert config.get_figure_provider() == "gemini"
+    assert config.get_figure_model() == "gemini-2.5-flash"
+
+    monkeypatch.setattr(config, "FIGURE_PROVIDER", "openai")
+    monkeypatch.setattr(config, "FIGURE_MODEL", "gpt-4o-mini")
+    assert config.get_figure_provider() == "openai"
+    assert config.get_figure_model() == "gpt-4o-mini"
+    assert "figure_provider" in data_transfer.SYSTEM_KEYS
+    assert "figure_model" in data_transfer.SYSTEM_KEYS
+
+
+def test_system_settings_api_round_trips_figure_provider_and_validates(test_client, monkeypatch):
+    import routers.auth as auth_router
+
+    saved = {}
+
+    async def healthy():
+        return {"available_models": []}
+
+    monkeypatch.setattr(auth_router, "check_ollama_health", healthy)
+    monkeypatch.setattr(config, "_write_settings", lambda data: saved.update(data))
+    monkeypatch.setattr(config, "FIGURE_PROVIDER", "")
+    monkeypatch.setattr(config, "FIGURE_MODEL", "")
+
+    payload = {
+        "ollama_host": "http://localhost:11434",
+        "trans_provider": "ollama",
+        "trans_model": "gemma4:e4b",
+        "chat_provider": "ollama",
+        "chat_model": "gemma4:e4b",
+        "figure_provider": "gemini",
+        "figure_model": "gemini-2.5-flash",
+    }
+    post_resp = test_client.post("/api/settings/system", json=payload)
+    assert post_resp.status_code == 200, post_resp.text
+    assert saved["FIGURE_PROVIDER"] == "gemini"
+    assert saved["FIGURE_MODEL"] == "gemini-2.5-flash"
+
+    get_resp = test_client.get("/api/settings/system")
+    assert get_resp.status_code == 200
+    assert get_resp.json()["figure_provider"] == "gemini"
+    assert get_resp.json()["figure_model"] == "gemini-2.5-flash"
+
+    bad_resp = test_client.post(
+        "/api/settings/system",
+        json={**payload, "figure_provider": "invalid_provider"},
+    )
+    assert bad_resp.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_selects_figure_group_and_forwards_effort(monkeypatch):
+    seen = []
+
+    async def fake_stream_claude(messages, model=None, temperature=0.5, cache_prompt=False, effort_override=None):
+        seen.append(("claude", model, cache_prompt, effort_override))
+        yield "explained-claude"
+
+    async def fake_stream_codex(prompt, model=None, session_id=None, is_chat=False, fresh_prompt=None, image_path=None, effort_override=None):
+        seen.append(("codex", model, llm_client.is_ephemeral_session(session_id), effort_override))
+        yield "explained-codex"
+
+    monkeypatch.setattr(llm_client, "get_figure_provider", lambda: "claude")
+    monkeypatch.setattr(llm_client, "get_figure_model", lambda: "claude-haiku-4-5")
+    monkeypatch.setattr(llm_client, "stream_claude", fake_stream_claude)
+
+    tokens = [
+        tok async for tok in llm_client.stream_chat(
+            "sys",
+            [{"role": "user", "content": "explain"}],
+            session_id=llm_client.ephemeral_session_id("doc-1"),
+            config_group="figure",
+            usage_label="figure_explanation",
+            effort_override="low",
+        )
+    ]
+    assert tokens == ["explained-claude"]
+
+    monkeypatch.setattr(llm_client, "get_figure_provider", lambda: "codex")
+    monkeypatch.setattr(llm_client, "get_figure_model", lambda: "gpt-5.4-mini")
+    monkeypatch.setattr(llm_client, "stream_codex", fake_stream_codex)
+
+    codex_tokens = [
+        tok async for tok in llm_client.stream_chat(
+            "sys",
+            [{"role": "user", "content": "explain"}],
+            session_id=llm_client.ephemeral_session_id("doc-1"),
+            config_group="figure",
+            usage_label="figure_explanation",
+            effort_override="low",
+        )
+    ]
+    assert codex_tokens == ["explained-codex"]
+    assert seen == [
+        ("claude", "claude-haiku-4-5", False, "low"),
+        ("codex", "gpt-5.4-mini", True, "low"),
+    ]
+
+

@@ -15,6 +15,7 @@ const MODE_DEFAULTS = {
     disableCitationOverlay: false,
     disableFigureOverlay: false,
     figureOverlayTrigger: 'hover',
+    figureAutoExplain: false,
     referenceAutoAnalysis: false,
     disablePrimer: false,
     disableSuggestedQuestions: false,
@@ -40,6 +41,7 @@ const MODE_DEFAULTS = {
     disableCitationOverlay: true,
     disableFigureOverlay: false,
     figureOverlayTrigger: 'hover',
+    figureAutoExplain: false,
     referenceAutoAnalysis: false,
     disablePrimer: true,
     disableSuggestedQuestions: false,
@@ -74,7 +76,7 @@ const SHARED_LEGACY_PREFERENCES = new Set(['theme', 'accentColor', 'targetLang']
 const BOOLEAN_SETTINGS = new Set([
   'ignoreMath', 'ignoreTable', 'ignoreRefs', 'disableInsights',
   'disableCitationOverlay', 'disableFigureOverlay', 'disablePrimer', 'disableSuggestedQuestions',
-  'focusModeEnabled', 'focusHideOverlays', 'referenceAutoAnalysis',
+  'focusModeEnabled', 'focusHideOverlays', 'figureAutoExplain', 'referenceAutoAnalysis',
 ])
 const NUMBER_SETTINGS = {
   focusBlurStrength: { min: 0, max: 16, step: 1 },

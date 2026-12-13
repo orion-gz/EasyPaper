@@ -1050,6 +1050,11 @@
                 <span class="toggle-switch-label"><span data-i18n="settings:figurePreviewEnabled">Figure/Table/수식 참조 미리보기</span><small>예: Fig. 1, Table 2, Eq. (3)</small></span>
               </label>
               <label class="toggle-switch">
+                <input type="checkbox" id="setting-figure-auto-explain" />
+                <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                <span class="toggle-switch-label"><span data-i18n="settings:figureAutoExplain">Auto-explain figures &amp; tables</span><small data-i18n="settings:figureAutoExplainDescription">Automatically explain figures and tables at the bottom of the overlay · Uses AI tokens</small></span>
+              </label>
+              <label class="toggle-switch">
                 <input type="checkbox" id="setting-reference-auto-analysis" />
                 <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
                 <span class="toggle-switch-label"><span data-i18n="settings:referenceAutoAnalysis">참고문헌 자동 분석</span><small data-i18n="settings:referenceAutoAnalysisDescription">오버레이를 열면 읽기 우선순위와 인용 이유 분석 · AI 사용량 발생</small></span>
@@ -1393,6 +1398,18 @@
                 <label class="toggle-switch settings-inheritance-switch"><input type="checkbox" id="setting-paper2code-same-as-default" /><span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span><span class="toggle-switch-label">기본 AI 모델과 동일하게 사용</span></label>
               </div>
               <div id="setting-paper2code-provider"></div>
+            </div>
+          </div>
+
+          <!-- Figure/Table AI 설명 설정 -->
+          <div class="settings-model-group">
+            <div class="settings-model-group-title"><span data-i18n="settings:modelGroup.figureTitle">Figure/Table Explanation</span> <span class="settings-model-group-desc" data-i18n="settings:modelGroup.figureDesc">— Overlay AI figure &amp; table explanations</span></div>
+            <div class="form-group">
+              <div class="settings-model-group-row">
+                <span>별도 모델 설정</span>
+                <label class="toggle-switch settings-inheritance-switch"><input type="checkbox" id="setting-figure-same-as-default" /><span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span><span class="toggle-switch-label">기본 AI 모델과 동일하게 사용</span></label>
+              </div>
+              <div id="setting-figure-provider"></div>
             </div>
           </div>
           </details>

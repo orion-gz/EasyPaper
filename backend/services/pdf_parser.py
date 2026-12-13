@@ -1135,6 +1135,7 @@ def render_image_crop_bytes(
     zoom: float = 2.0,
     min_output_width: Optional[int] = None,
     max_zoom: float = 6.0,
+    max_dimension: Optional[int] = None,
 ) -> Optional[bytes]:
     """render_image_crop과 동일한 크롭 결과를 디스크에 저장하지 않고 PNG 바이트로
     반환합니다. 지식 그래프의 Figure/Table 노드 상세보기처럼, 캐시 파일 없이
@@ -1145,16 +1146,21 @@ def render_image_crop_bytes(
     max_zoom). 상세 패널에서 이미지를 패널 폭(width:100%)에 맞춰 확대
     표시하는데 원본 해상도가 낮으면 작은 영역일수록 더 심하게 흐려 보이기
     때문 - 큰 그림/표는 애초에 zoom=2.0로도 충분히 선명해 영향이 없다.
+    max_dimension이 주어지면 긴 변이 해당 픽셀 수를 넘지 않도록 zoom 상한을
+    제한해 Vision LLM 입력 토큰 소모를 제어한다.
     """
     doc = fitz.open(pdf_path)
     try:
         if page_num < 1 or page_num > doc.page_count:
             return None
+        page_rect = doc[page_num - 1].rect
+        crop_width_pt = page_rect.width * (bbox_percent["width"] / 100)
+        crop_height_pt = page_rect.height * (bbox_percent["height"] / 100)
         effective_zoom = zoom
-        if min_output_width:
-            crop_width_pt = doc[page_num - 1].rect.width * (bbox_percent["width"] / 100)
-            if crop_width_pt > 0:
-                effective_zoom = max(zoom, min(max_zoom, min_output_width / crop_width_pt))
+        if min_output_width and crop_width_pt > 0:
+            effective_zoom = max(zoom, min(max_zoom, min_output_width / crop_width_pt))
+        if max_dimension and max(crop_width_pt, crop_height_pt) > 0:
+            effective_zoom = min(effective_zoom, max_dimension / max(crop_width_pt, crop_height_pt))
         pix = _crop_page_pixmap(doc, page_num, bbox_percent, effective_zoom)
         if pix is None:
             return None
