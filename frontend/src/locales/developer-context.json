@@ -8577,6 +8577,15 @@
   "viewer:figureExplanation.labCliUnsupported": {
     "description": "Error shown in Lab Mode when a personal CLI provider is selected, since the isolated Lab CLI runner cannot attach images."
   },
+  "viewer:figureExplanation.equationLabel": {
+    "description": "Display label used in the preview overlay header for an unnumbered equation on the PDF page."
+  },
+  "viewer:figureExplanation.explainEquationBtn": {
+    "description": "Compact hover pill button label shown at the corner of a display equation directly on a PDF page."
+  },
+  "viewer:figureExplanation.explainEquationAria": {
+    "description": "Accessible aria-label and tooltip for the direct PDF equation explanation button ({{label}} is e.g. Equation 3 or Equation)."
+  },
   "viewer:source.aria": {
     "description": "Document source language"
   },

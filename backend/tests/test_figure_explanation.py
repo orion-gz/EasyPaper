@@ -69,7 +69,7 @@ def test_render_image_crop_bytes_clamps_max_dimension_and_preserves_small_crops(
     assert max(small_pix.width, small_pix.height) <= 1024
 
 
-def test_parse_figure_label_accepts_figures_and_tables_rejects_equations():
+def test_parse_figure_label_accepts_figures_tables_and_equations_rejects_malformed():
     from services.figure_explanation import parse_figure_label
 
     assert parse_figure_label("Figure 1") == ("Figure", "1")
@@ -77,8 +77,11 @@ def test_parse_figure_label_accepts_figures_and_tables_rejects_equations():
     assert parse_figure_label("Figure 2a") == ("Figure", "2a")
     assert parse_figure_label("Table II") == ("Table", "II")
     assert parse_figure_label("  Table 3  ") == ("Table", "3")
+    assert parse_figure_label("Equation 1") == ("Equation", "1")
+    assert parse_figure_label("Equation 2.3") == ("Equation", "2.3")
+    assert parse_figure_label("  Equation A1  ") == ("Equation", "A1")
 
-    for bad in ("Equation 1", "Eq. 1", "", "Figure ", "Chart 1", "Figure " + "1" * 80):
+    for bad in ("Equation", "Eq. 1", "", "Figure ", "Chart 1", "Figure " + "1" * 80):
         with pytest.raises(ValueError):
             parse_figure_label(bad)
 
@@ -408,9 +411,16 @@ def test_figure_explanation_api_ownership_validation_and_get_pure_cache(test_cli
 
     # Validation errors -> 422
     assert test_client.get("/api/library/doc-api/figures/explanation", params={"label": "Figure 1"}).status_code == 422
-    assert test_client.get("/api/library/doc-api/figures/explanation", params={"label": "Equation 1", "figure_page": 1}).status_code == 422
-    assert test_client.post("/api/library/doc-api/figures/explanation", json={"label": "Equation 2", "figure_page": 1}).status_code == 422
+    assert test_client.get("/api/library/doc-api/figures/explanation", params={"label": "Equation", "figure_page": 1}).status_code == 422
+    assert test_client.post("/api/library/doc-api/figures/explanation", json={"label": "Equation", "figure_page": 1}).status_code == 422
+    assert test_client.post("/api/library/doc-api/figures/explanation", json={"label": "Figure 1", "figure_page": 1, "bbox": {"left": 10, "top": 20, "width": 50, "height": 5}}).status_code == 422
+    assert test_client.post("/api/library/doc-api/figures/explanation", json={"label": "Equation", "bbox": {"left": 10, "top": 20, "width": 50, "height": 5}}).status_code == 422
     assert test_client.post("/api/library/doc-api/figures/explanation", json={"label": "Figure 1", "figure_page": 1, "target_lang": "invalid"}).status_code == 422
+
+    # Valid named Equation GET is pure cache check
+    eq_get = test_client.get("/api/library/doc-api/figures/explanation", params={"label": "Equation 1", "figure_page": 1})
+    assert eq_get.status_code == 200
+    assert eq_get.json() == {"status": "not_analyzed"}
 
     # Pure GET cache check never invokes LLM or layout extraction
     with patch("services.figure_explanation.generate_explanation", new=AsyncMock()) as gen, \
@@ -719,6 +729,145 @@ def test_resolve_target_marks_provisional_when_resolve_figure_hits_stale_provisi
     region, is_prov = _resolve_target(doc, pdf_path, "Figure 1", None)
     assert region["label"] == "Figure 1"
     assert is_prov is True
+
+
+def test_collect_figure_contexts_matches_equation_citations_and_surrounding_text(tmp_path):
+    from services.figure_explanation import collect_equation_surrounding_context, collect_figure_contexts
+
+    pages = [
+        {
+            "page_num": 2,
+            "text": (
+                "Substituting into Eq. (3) yields the closed-form gradient.\n\n"
+                "Equations (1)-(3) jointly define the optimization objective.\n\n"
+                "See Eq. (3a) for the scalar boundary case.\n\n"
+                "식 (3)은 정규화 항의 가중치를 조절한다."
+            ),
+        },
+    ]
+    eq3 = collect_figure_contexts(pages, "Equation 3", figure_page=2, limit=4)
+    assert len(eq3) == 4
+    assert any("Eq. (3)" in item["quote"] for item in eq3)
+    assert any("Equations (1)-(3)" in item["quote"] for item in eq3)
+    assert any("Eq. (3a)" in item["quote"] for item in eq3)
+    assert any("식 (3)" in item["quote"] for item in eq3)
+
+    # Real 2-column PDF surrounding text extraction
+    pdf_path = tmp_path / "eq_layout.pdf"
+    pdf = fitz.open()
+    page = pdf.new_page(width=600, height=800)
+    page.insert_text((40, 120), "We define the scaled attention score before the formula:")
+    page.insert_text((60, 180), "A(Q, K) = softmax(Q K^T / sqrt(d_k))   (3)")
+    page.insert_text((40, 230), "where d_k denotes the key dimension and Q is the query matrix.")
+    page.insert_text((340, 180), "Right column unrelated discussion about unrelated datasets.")
+    pdf.save(str(pdf_path))
+    pdf.close()
+
+    # Equation sits around y=165..190 in left column (x=40..280)
+    before, after = collect_equation_surrounding_context(
+        str(pdf_path),
+        1,
+        {"left": 6, "top": 20.5, "width": 40, "height": 3.5},
+    )
+    assert "scaled attention score" in before
+    assert "d_k denotes the key dimension" in after
+    assert "Right column unrelated" not in before
+    assert "Right column unrelated" not in after
+
+    # 1-column PDF with a short centered equation inside [45%, 55%] must NOT drop short left-aligned prose ("where:")
+    pdf_1col = tmp_path / "eq_1col.pdf"
+    p1 = fitz.open()
+    pg1 = p1.new_page(width=600, height=800)
+    pg1.insert_text((60, 120), "Intro:")
+    pg1.insert_text((280, 180), "a = b")
+    pg1.insert_text((60, 220), "where:")
+    pg1.insert_text((60, 245), "a is the input scale factor.")
+    p1.save(str(pdf_1col))
+    p1.close()
+
+    before_1col, after_1col = collect_equation_surrounding_context(
+        str(pdf_1col),
+        1,
+        {"left": 46, "top": 21, "width": 8, "height": 3},
+    )
+    assert "Intro:" in before_1col
+    assert "where:" in after_1col
+    assert "input scale factor" in after_1col
+
+
+def test_equation_explanation_api_named_and_unnumbered_bbox(test_client, isolated_dirs, tmp_path, monkeypatch):
+    pdf_path = tmp_path / "eq_api.pdf"
+    pdf = fitz.open()
+    page = pdf.new_page(width=600, height=800)
+    page.insert_text((40, 100), "The loss is defined using temperature tau:")
+    page.insert_text((60, 160), "L = -log exp(s / tau)   (3)")
+    page.insert_text((40, 210), "where tau > 0 controls sharpness and s is cosine similarity.")
+    pdf.save(str(pdf_path))
+    pdf.close()
+
+    isolated_dirs["db"].db_save_document("doc-eq", "testuser", "eq.pdf", str(pdf_path), 1, {"title": "Eq Paper"})
+    eq_region = {"page": 1, "left": 8, "top": 18, "width": 45, "height": 4, "label": "Equation 3", "caption": None}
+
+    captured = []
+
+    async def fake_stream_chat(system_prompt, history_messages, **kwargs):
+        captured.append({"system_prompt": system_prompt, "user_prompt": history_messages[0]["content"], **kwargs})
+        yield "유사도 $s$를 온도 $\\tau$로 스케일링한 손실입니다.\n- $s$: 코사인 유사도\n- $\\tau$: 분포의 날카로움 조절"
+
+    monkeypatch.setattr("services.library.get_pdf_path", lambda _doc_id: str(pdf_path))
+    monkeypatch.setattr("services.cache.get_cached_images", lambda *_a, **_k: [eq_region])
+    monkeypatch.setattr("services.reparse.load_document_pages", lambda *_a, **_k: [{"page_num": 1, "text": "As in Eq. (3), temperature sharpens logits."}])
+    monkeypatch.setattr("services.llm_client.stream_chat", fake_stream_chat)
+    monkeypatch.setattr("config.get_figure_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_figure_model", lambda: "gpt-4o-mini")
+
+    url = "/api/library/doc-eq/figures/explanation"
+
+    # 1. Named Equation 3
+    post_named = test_client.post(url, json={"label": "Equation 3", "figure_page": 1, "target_lang": "ko"})
+    assert post_named.status_code == 200, post_named.text
+    body_named = post_named.json()
+    assert body_named["status"] == "complete"
+    assert body_named["kind"] == "Equation"
+    assert body_named["label"] == "Equation 3"
+    assert "tau" in captured[0]["user_prompt"]
+    assert "mathematical equations" in captured[0]["system_prompt"]
+
+    # Cache hit via GET
+    get_named = test_client.get(url, params={"label": "Equation 3", "figure_page": 1, "target_lang": "ko"})
+    assert get_named.status_code == 200
+    assert get_named.json()["explanation"] == body_named["explanation"]
+    assert len(captured) == 1
+
+    # 2. Unnumbered Equation via validated bbox
+    bbox = {"left": 8.0, "top": 18.0, "width": 45.0, "height": 4.0}
+    get_miss = test_client.get(url, params={"label": "Equation", "figure_page": 1, "target_lang": "ko", **bbox})
+    assert get_miss.status_code == 200
+    assert get_miss.json() == {"status": "not_analyzed"}
+
+    post_unnum = test_client.post(url, json={"label": "Equation", "figure_page": 1, "target_lang": "ko", "bbox": bbox})
+    assert post_unnum.status_code == 200, post_unnum.text
+    assert post_unnum.json()["status"] == "complete"
+    assert post_unnum.json()["kind"] == "Equation"
+    assert post_unnum.json()["label"] == "Equation"
+    assert len(captured) == 2
+
+    # Slight 0.1% rounding difference still hits quantized cache!
+    bbox_near = {"left": 8.1, "top": 18.1, "width": 45.0, "height": 4.0}
+    get_hit = test_client.get(url, params={"label": "Equation", "figure_page": 1, "target_lang": "ko", **bbox_near})
+    assert get_hit.status_code == 200
+    assert get_hit.json()["status"] == "complete"
+    assert len(captured) == 2
+
+    # Partial bbox query params -> 422
+    assert test_client.get(url, params={"label": "Equation", "figure_page": 1, "left": 10}).status_code == 422
+    # Oversized height (> 50%) -> 422
+    assert test_client.post(url, json={"label": "Equation", "figure_page": 1, "bbox": {"left": 5, "top": 5, "width": 50, "height": 70}}).status_code == 422
+    # Out-of-range page -> 404 without invoking LLM
+    calls_before = len(captured)
+    assert test_client.post(url, json={"label": "Equation", "figure_page": 99, "bbox": bbox}).status_code == 404
+    assert len(captured) == calls_before
+
 
 
 

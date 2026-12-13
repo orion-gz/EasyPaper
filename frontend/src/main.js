@@ -15,7 +15,7 @@ import { createCaptureOverlayManager } from './captureOverlay.js'
 import { renderPinnedCapture } from './pdfViewer.js'
 import './styles/capture-overlay.css'
 import { createReferenceAnalysisController, renderReferenceAnalysis } from './referenceAnalysis.js'
-import { createFigureExplanationController, renderFigureExplanations, isExplainableFigureTarget, figureTargetKey } from './figureExplanation.js'
+import { createFigureExplanationController, renderFigureExplanations, isExplainableFigureTarget, isUnnumberedEquationTarget, figureTargetKey } from './figureExplanation.js'
 import { fetchReferenceAnalysis, analyzeReference, fetchFigureExplanation, explainFigure } from './library.js'
 import { installReaderPreferences, readerFeatureEnabled, onReaderPreferences } from './readerPreferences.js'
 import { initializeDataTransfer } from './dataTransfer.js'
@@ -5810,6 +5810,7 @@ function refreshAllPageOverlays() {
     const pageNum = parseInt(pageWrapper.dataset.page)
     renderCitationOverlayLayer(textLayerDiv, pageNum)
     renderFigureRefOverlayLayer(textLayerDiv, pageNum)
+    renderDirectEquationTriggers(textLayerDiv, pageNum)
   })
 }
 
@@ -11296,6 +11297,7 @@ function scheduleImageOverlayDomRefresh(windowState, docId, start, end) {
       renderImageOverlayLayer(textLayerDiv, pageNum)
     }
     renderFigureRefOverlayLayer(textLayerDiv, pageNum)
+    renderDirectEquationTriggers(textLayerDiv, pageNum)
   }
 
   if (!isActivelyScrolling()) {
@@ -14868,6 +14870,7 @@ window.onTextLayerRendered = (textLayerDiv, pageNum) => {
   renderImageOverlayLayer(textLayerDiv, pageNum)
   renderCitationOverlayLayer(textLayerDiv, pageNum)
   renderFigureRefOverlayLayer(textLayerDiv, pageNum)
+  renderDirectEquationTriggers(textLayerDiv, pageNum)
 
   // Keep existing memo cards mounted through fit/zoom rerenders so focus, DOM
   // state and keyboard actions survive. Recalculate their connector geometry.
@@ -15757,6 +15760,201 @@ function renderFigureRefOverlayLayer(textLayerDiv, pageNum) {
   }
 }
 
+function collectDirectPageEquations(textLayerDiv, pageNum) {
+  const results = []
+  const overlapEnough = (a, b) => {
+    const vOverlap = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top)
+    const hOverlap = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left)
+    if (vOverlap <= 0 || hOverlap <= 0) return false
+    const minH = Math.max(0.1, Math.min(a.height, b.height))
+    const minW = Math.max(0.1, Math.min(a.width, b.width))
+    return (vOverlap / minH) >= 0.4 && (hOverlap / minW) >= 0.25
+  }
+
+  for (const img of (state.documentImages || [])) {
+    if (img.page !== pageNum) continue
+    if (typeof img.label !== 'string' || !/^Equation\s+\S/.test(img.label.trim())) continue
+    if (!Number.isFinite(img.left) || !Number.isFinite(img.top) || !Number.isFinite(img.width) || !Number.isFinite(img.height)) continue
+    results.push({ ...img })
+  }
+
+  const vtm = state.virtualTextMaps?.[pageNum]
+  const sentenceRanges = state.pdfPageSentences?.[pageNum]
+  const pw = textLayerDiv?.offsetWidth || 0
+  const ph = textLayerDiv?.offsetHeight || 0
+  if (vtm && sentenceRanges && pw > 0 && ph > 0) {
+    for (const r of sentenceRanges) {
+      if (!r?.isEquation) continue
+      const rects = getSentenceRects(r, vtm, textLayerDiv)
+      if (!rects || !rects.length) continue
+      let minL = Infinity, minT = Infinity, maxR = -Infinity, maxB = -Infinity
+      for (const rect of rects) {
+        if (rect.left < minL) minL = rect.left
+        if (rect.top < minT) minT = rect.top
+        if (rect.left + rect.width > maxR) maxR = rect.left + rect.width
+        if (rect.top + rect.height > maxB) maxB = rect.top + rect.height
+      }
+      if (!Number.isFinite(minL) || maxR <= minL || maxB <= minT) continue
+      const padX = 0.8
+      const padY = 0.6
+      const left = Math.max(0, (minL / pw) * 100 - padX)
+      const top = Math.max(0, (minT / ph) * 100 - padY)
+      const right = Math.min(100, (maxR / pw) * 100 + padX)
+      const bottom = Math.min(100, (maxB / ph) * 100 + padY)
+      const width = Math.round((right - left) * 100) / 100
+      const height = Math.round((bottom - top) * 100) / 100
+      if (width < 3 || height < 0.8 || height > 45) continue
+      const candidate = {
+        page: pageNum,
+        left: Math.round(left * 100) / 100,
+        top: Math.round(top * 100) / 100,
+        width,
+        height,
+        label: 'Equation',
+        caption: null,
+        unnumberedEquation: true,
+      }
+      if (results.some(existing => overlapEnough(existing, candidate))) continue
+      results.push(candidate)
+    }
+  }
+
+  return results
+}
+
+function renderDirectEquationTriggers(textLayerDiv, pageNum) {
+  const pageWrapper = textLayerDiv?.closest('.pdf-page-wrapper')
+  if (!pageWrapper) return
+  const overlay = getOrCreateOverlay(pageWrapper)
+  overlay.querySelectorAll('.pdf-equation-region').forEach(el => {
+    if (el === activeHoveredEquationRegion) activeHoveredEquationRegion = null
+    el.remove()
+  })
+  if (!state.currentDocId) return
+
+  const equations = collectDirectPageEquations(textLayerDiv, pageNum)
+  if (!equations.length) return
+
+  const frag = document.createDocumentFragment()
+  for (const target of equations) {
+    const region = document.createElement('div')
+    region.className = 'pdf-equation-region'
+    if (target.top < 4.5) region.classList.add('is-near-top')
+    region.dataset.eqPage = String(pageNum)
+    region.dataset.eqKey = figureTargetKey(target)
+    region.style.left = `${target.left}%`
+    region.style.top = `${target.top}%`
+    region.style.width = `${target.width}%`
+    region.style.height = `${target.height}%`
+
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'pdf-equation-explain-btn'
+    const displayLabel = isUnnumberedEquationTarget(target)
+      ? t('viewer:figureExplanation.equationLabel')
+      : target.label
+    const ariaLabel = t('viewer:figureExplanation.explainEquationAria', { label: displayLabel })
+    btn.setAttribute('aria-label', ariaLabel)
+    btn.title = ariaLabel
+    btn.dataset.eqPage = String(pageNum)
+    btn.dataset.eqKey = figureTargetKey(target)
+    btn.innerHTML = `${icon('sparkles', 12, 'aria-hidden="true"')}<span>${escapeHtml(t('viewer:figureExplanation.explainEquationBtn'))}</span>`
+    btn.addEventListener('pointerdown', event => {
+      event.stopPropagation()
+    })
+    btn.addEventListener('mousedown', event => {
+      event.stopPropagation()
+    })
+    btn.addEventListener('click', event => {
+      event.preventDefault()
+      event.stopPropagation()
+      window.getSelection()?.removeAllRanges()
+      globalAnalyticsTracker.trackInteraction('equationClick', pageNum)
+      showFigurePreviewTooltip([target], btn, { focus: true, forceExplain: true })
+    })
+    region.appendChild(btn)
+    frag.appendChild(region)
+  }
+  overlay.appendChild(frag)
+
+  // Rebind open preview anchors if late image metadata replaced this page's equation buttons.
+  for (const preview of [...pinnedFigurePreviews, figurePreviewTooltipEl]) {
+    const previous = preview?.previewAnchor
+    if (!previous || previous.isConnected || !previous.classList?.contains('pdf-equation-explain-btn')) continue
+    if (Number(previous.dataset.eqPage) !== pageNum) continue
+    const replacement = overlay.querySelector(`.pdf-equation-explain-btn[data-eq-key="${CSS.escape(previous.dataset.eqKey || '')}"]`)
+      || overlay.querySelector('.pdf-equation-explain-btn')
+    if (!replacement) continue
+    preview.previewAnchor = replacement
+    if (figurePreviewBoxEl === previous) {
+      figurePreviewBoxEl = replacement
+      replacement.setAttribute('aria-expanded', 'true')
+    }
+  }
+}
+
+let activeHoveredEquationRegion = null
+function clearHoveredEquationRegion() {
+  if (activeHoveredEquationRegion) {
+    activeHoveredEquationRegion.classList.remove('is-hovered')
+    activeHoveredEquationRegion = null
+  }
+}
+
+function updateDirectEquationHover(e) {
+  if (state.isSelectionDragging || viewerScrollContainer?.classList.contains('crop-mode')) {
+    clearHoveredEquationRegion()
+    return
+  }
+  const directBtn = e.target?.closest?.('.pdf-equation-explain-btn')
+  if (directBtn) {
+    const region = directBtn.closest('.pdf-equation-region')
+    if (region && region !== activeHoveredEquationRegion) {
+      clearHoveredEquationRegion()
+      region.classList.add('is-hovered')
+      activeHoveredEquationRegion = region
+    }
+    return
+  }
+  const pageWrapper = e.target?.closest?.('.pdf-page-wrapper')
+  if (!pageWrapper) {
+    clearHoveredEquationRegion()
+    return
+  }
+  const regions = pageWrapper.querySelectorAll('.pdf-equation-region')
+  if (!regions.length) {
+    clearHoveredEquationRegion()
+    return
+  }
+  let matched = null
+  for (const region of regions) {
+    const rect = region.getBoundingClientRect()
+    if (
+      e.clientX >= rect.left - 4 && e.clientX <= rect.right + 4
+      && e.clientY >= rect.top - 4 && e.clientY <= rect.bottom + 4
+    ) {
+      matched = region
+      break
+    }
+  }
+  if (!matched && activeHoveredEquationRegion && activeHoveredEquationRegion.closest('.pdf-page-wrapper') === pageWrapper) {
+    const rect = activeHoveredEquationRegion.getBoundingClientRect()
+    if (
+      e.clientX >= rect.left - 4 && e.clientX <= rect.right + 4
+      && e.clientY >= rect.top - 30 && e.clientY <= rect.bottom + 4
+    ) {
+      matched = activeHoveredEquationRegion
+    }
+  }
+  if (matched !== activeHoveredEquationRegion) {
+    clearHoveredEquationRegion()
+    if (matched) {
+      matched.classList.add('is-hovered')
+      activeHoveredEquationRegion = matched
+    }
+  }
+}
+
 // ── Figure/Table/Equation 참조 호버 미리보기 툴팁 ──────────
 let figurePreviewTooltipEl = null
 let figurePreviewHideTimer = null
@@ -15991,11 +16189,14 @@ function prepareFocusPreview(anchor) {
 
 // targets: documentImages 항목 배열(1개 이상 - "Figures 1 and 2"처럼 여러 개를
 // 한 번에 가리키는 표기는 각각을 세로로 쌓아 보여준다)
-async function showFigurePreviewTooltip(targets, boxEl, { focus = false } = {}) {
+async function showFigurePreviewTooltip(targets, boxEl, { focus = false, forceExplain = false } = {}) {
   // 텍스트 드래그 선택 중에 마우스가 마커 박스 위를 스쳐 지나가도(mouseenter)
   // 미리보기가 뜨지 않도록 막는다 - 다른 호버 오버레이들과 동일한 가드.
   if (state.isSelectionDragging) return
-  if (!prepareFocusPreview(boxEl)) { hideFigurePreviewTooltip(); return }
+  if (!(forceExplain && boxEl?.dataset?.focusStart === undefined) && !prepareFocusPreview(boxEl)) {
+    hideFigurePreviewTooltip()
+    return
+  }
   if (figurePreviewHideTimer) { clearTimeout(figurePreviewHideTimer); figurePreviewHideTimer = null }
   if (figurePreviewBoxEl && figurePreviewBoxEl !== boxEl) figurePreviewBoxEl.setAttribute('aria-expanded', 'false')
   figurePreviewBoxEl = boxEl
@@ -16005,30 +16206,34 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false } = {}) 
   const requestId = tooltip.previewRequestId = (tooltip.previewRequestId || 0) + 1
   tooltip.previewTargets = targets
   tooltip.previewAnchor = boxEl
-  tooltip.querySelector('.figure-preview-drag').textContent = targets.map(target => target.label).join(', ')
+  const displayLabelFor = target => (isUnnumberedEquationTarget(target) ? t('viewer:figureExplanation.equationLabel') : target.label)
+  tooltip.querySelector('.figure-preview-drag').textContent = targets.map(displayLabelFor).join(', ')
   focusModeController?.registerPreview(tooltip, boxEl, hideFigurePreviewTooltip)
   const itemsEl = tooltip.querySelector('.figure-preview-tooltip-items')
-  const autoExplain = getModeSetting('figureAutoExplain', state.currentDocumentMode)
-  itemsEl.innerHTML = targets.map((target, idx) => `
+  const shouldExplain = forceExplain || getModeSetting('figureAutoExplain', state.currentDocumentMode)
+  itemsEl.innerHTML = targets.map((target, idx) => {
+    const displayLabel = displayLabelFor(target)
+    return `
     <div class="figure-preview-tooltip-entry" data-idx="${idx}">
-      <button type="button" class="figure-preview-tooltip-item" data-idx="${idx}" aria-label="${escapeHtml(t('viewer:a11y.figureItem', { label: target.label, page: target.page }))}">
-        <div class="figure-preview-tooltip-label">${escapeHtml(target.label)} · p.${target.page}</div>
+      <button type="button" class="figure-preview-tooltip-item" data-idx="${idx}" aria-label="${escapeHtml(t('viewer:a11y.figureItem', { label: displayLabel, page: target.page }))}">
+        <div class="figure-preview-tooltip-label">${escapeHtml(displayLabel)} · p.${target.page}</div>
         <div class="figure-preview-tooltip-loading">${icon('refreshCw', 14, 'style="vertical-align:-2px;margin-right:4px"')}불러오는 중…</div>
         <img class="figure-preview-tooltip-img hidden" alt="" />
         ${target.caption ? `<div class="figure-preview-tooltip-caption">${renderBoldText(target.caption)}</div>` : ''}
       </button>
-      ${autoExplain && isExplainableFigureTarget(target) ? `<div class="figure-preview-ai-slot" data-figure-key="${escapeHtml(figureTargetKey(target))}"></div>` : ''}
+      ${shouldExplain && isExplainableFigureTarget(target) ? `<div class="figure-preview-ai-slot" data-figure-key="${escapeHtml(figureTargetKey(target))}"></div>` : ''}
     </div>
-  `).join('')
+  `
+  }).join('')
 
   tooltip.classList.remove('hidden')
-  if (autoExplain && state.currentDocId) {
+  if (shouldExplain && state.currentDocId) {
     const eligible = targets.filter(isExplainableFigureTarget)
     if (eligible.length) {
       tooltip.explanationController?.open(
         { docId: state.currentDocId, targetLang: getTranslationOptions().targetLang },
         eligible,
-        { delay: focus || state.figureOverlayTrigger === 'click' ? 0 : 500 },
+        { delay: forceExplain || focus || state.figureOverlayTrigger === 'click' ? 0 : 500 },
       )
     } else {
       tooltip.explanationController?.close()
@@ -16084,11 +16289,16 @@ function scheduleFigurePreviewTooltipHide() {
 
 document.addEventListener('scroll', event => {
   if (figurePreviewTooltipEl?.contains(event.target)) return
+  clearHoveredEquationRegion()
   if (figurePreviewTooltipEl && !figurePreviewTooltipEl.classList.contains('hidden')) hideFigurePreviewTooltip()
 }, true)
 
 document.addEventListener('pointerdown', event => {
-  if (figurePreviewTooltipEl?.contains(event.target) || figurePreviewBoxEl?.contains(event.target)) return
+  if (
+    figurePreviewTooltipEl?.contains(event.target)
+    || figurePreviewBoxEl?.contains(event.target)
+    || event.target?.closest?.('.pdf-equation-explain-btn')
+  ) return
   hideFigurePreviewTooltip()
 })
 
@@ -16931,6 +17141,7 @@ document.addEventListener('copy', (e) => {
 });
 
 document.addEventListener('mousedown', (e) => {
+  if (e.target.closest('.pdf-equation-explain-btn')) return;
   state.isSelectionDragging = true;
   if (viewerScrollContainer) {
     viewerScrollContainer.classList.add('selection-dragging');
@@ -18287,6 +18498,7 @@ if (viewerScrollContainer) {
 
     // 번역 패널 호버는 mouseover로 처리됨 (기존 trans-sentence 방식 유지)
     if (e.target.closest('.trans-page-block')) {
+      clearHoveredEquationRegion()
       const element = e.target.closest('.trans-sentence')
       if (element) {
         focusModeController.focus(translationFocusRef(Number(element.dataset.page), Number(element.dataset.sentenceIdx), element, e))
@@ -18296,6 +18508,7 @@ if (viewerScrollContainer) {
     }
 
     // PDF textLayer 위 문장 감지
+    updateDirectEquationHover(e);
     const referenceMarker = e.target.closest('.citation-marker-box, .figure-ref-marker-box')
     if (referenceMarker && focusModeController.settings.enabled) {
       prepareFocusPreview(referenceMarker)
@@ -18437,6 +18650,7 @@ if (viewerScrollContainer) {
       }
     } catch (err) { /* no-op */ }
   });
+  viewerScrollContainer.addEventListener('mouseleave', clearHoveredEquationRegion);
 
   // 클릭: PDF textLayer 클릭 → active 하이라이트 + 번역 스크롤
   //        trans-sentence 클릭 → PDF 스크롤

@@ -576,27 +576,54 @@ export async function analyzeReference({ docId, targetLang, pageNum }, refKey, f
   return response.json()
 }
 
-export async function fetchFigureExplanation({ docId, targetLang }, { label, page }) {
+function unnumberedEquationBBox(target) {
+  if (!target || target.label !== 'Equation') return null
+  const left = Number(target.left)
+  const top = Number(target.top)
+  const width = Number(target.width)
+  const height = Number(target.height)
+  if (![left, top, width, height].every(Number.isFinite)) return null
+  return {
+    left: Math.round(left * 100) / 100,
+    top: Math.round(top * 100) / 100,
+    width: Math.round(width * 100) / 100,
+    height: Math.round(height * 100) / 100,
+  }
+}
+
+export async function fetchFigureExplanation({ docId, targetLang }, target) {
+  const { label, page } = target
   const query = new URLSearchParams({
     label,
     target_lang: targetLang,
     figure_page: String(page),
   })
+  const bbox = unnumberedEquationBBox(target)
+  if (bbox) {
+    query.set('left', String(bbox.left))
+    query.set('top', String(bbox.top))
+    query.set('width', String(bbox.width))
+    query.set('height', String(bbox.height))
+  }
   const response = await fetch(`${API_BASE}/library/${docId}/figures/explanation?${query}`)
   if (!response.ok) throw new Error('Figure explanation lookup failed')
   return response.json()
 }
 
-export async function explainFigure({ docId, targetLang }, { label, page }, force = false) {
+export async function explainFigure({ docId, targetLang }, target, force = false) {
+  const { label, page } = target
+  const payload = {
+    label,
+    target_lang: targetLang,
+    figure_page: page,
+    force,
+  }
+  const bbox = unnumberedEquationBBox(target)
+  if (bbox) payload.bbox = bbox
   const response = await fetch(`${API_BASE}/library/${docId}/figures/explanation`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      label,
-      target_lang: targetLang,
-      figure_page: page,
-      force,
-    }),
+    body: JSON.stringify(payload),
   })
   if (!response.ok) {
     let body = null

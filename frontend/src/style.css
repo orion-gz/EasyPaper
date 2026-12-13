@@ -7952,6 +7952,85 @@ body.light-theme .figure-preview-ai-body code {
   font-size: 12px;
   color: var(--text-secondary);
 }
+.figure-preview-ai-body .katex-inline-wrap {
+  font-size: 0.96em;
+}
+.figure-preview-ai-body .katex-display-wrap {
+  margin: 6px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* ── PDF 페이지 수식 본체 직접 설명 트리거 ── */
+.pdf-equation-region {
+  position: absolute;
+  pointer-events: none;
+  border-radius: var(--radius-xs);
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+  z-index: 4;
+}
+.pdf-equation-region.is-hovered,
+.pdf-equation-region:focus-within {
+  background: color-mix(in srgb, var(--control-accent) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--control-accent) 32%, transparent);
+}
+.pdf-equation-explain-btn {
+  position: absolute;
+  top: -26px;
+  right: 0;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(2px);
+  transition: opacity 0.14s ease, transform 0.14s ease, border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.pdf-equation-region.is-near-top .pdf-equation-explain-btn {
+  top: 2px;
+  right: 2px;
+}
+.pdf-equation-region.is-hovered .pdf-equation-explain-btn,
+.pdf-equation-region:focus-within .pdf-equation-explain-btn,
+.pdf-equation-explain-btn:hover,
+.pdf-equation-explain-btn:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+.pdf-equation-explain-btn:hover,
+.pdf-equation-explain-btn:focus-visible {
+  border-color: var(--control-accent);
+  color: var(--control-accent);
+}
+body.light-theme .pdf-equation-explain-btn {
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+}
+#viewer-scroll-container.crop-mode .pdf-equation-region {
+  display: none !important;
+}
+#viewer-scroll-container.selection-dragging .pdf-equation-explain-btn {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.focus-mode-active .pdf-equation-region.is-hovered,
+.focus-mode-active .pdf-equation-region:focus-within {
+  background: transparent;
+  box-shadow: none;
+}
 
 /* ── 여러 논문 비교 채팅 ── */
 .file-btn-outline {
@@ -9475,6 +9554,10 @@ body.light-theme .figure-preview-ai-body code {
   border-bottom: 1px solid var(--border);
   padding-bottom: 24px;
   margin-bottom: 10px;
+}
+.settings-content .modal-form.settings-system-form > .form-group {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 .settings-block-heading {
   margin: 0 0 12px;

@@ -1310,11 +1310,19 @@ async def post_reference_analysis(doc_id: str, ref_key: str, body: ReferenceAnal
         raise HTTPException(502, "Reference analysis failed; retry later") from exc
 
 
+class EquationBBox(BaseModel):
+    left: float
+    top: float
+    width: float
+    height: float
+
+
 class FigureExplanationRequest(BaseModel):
     label: str = Field(min_length=1, max_length=80)
     target_lang: str = "ko"
     figure_page: int | None = Field(default=None, ge=1)
     force: bool = False
+    bbox: EquationBBox | None = None
 
     @field_validator("target_lang")
     @classmethod
@@ -1322,12 +1330,21 @@ class FigureExplanationRequest(BaseModel):
         from services.languages import normalize_document_language
         return normalize_document_language(value)
 
-    @field_validator("label")
-    @classmethod
-    def validate_label(cls, value):
-        from services.figure_explanation import parse_figure_label
-        kind, identifier = parse_figure_label(value)
-        return f"{kind} {identifier}"
+    @model_validator(mode="after")
+    def validate_target(self):
+        from services.figure_explanation import normalize_equation_bbox, parse_figure_label
+        if self.bbox is not None:
+            if (self.label or "").strip() != "Equation":
+                raise ValueError("Bounding box is only supported for unnumbered Equation targets")
+            if self.figure_page is None:
+                raise ValueError("figure_page is required for unnumbered Equation targets")
+            norm = normalize_equation_bbox(self.bbox.model_dump())
+            self.label = "Equation"
+            self.bbox = EquationBBox(**norm)
+            return self
+        kind, identifier = parse_figure_label(self.label)
+        self.label = f"{kind} {identifier}"
+        return self
 
 
 @router.get("/library/{doc_id}/figures/explanation")
@@ -1336,17 +1353,31 @@ async def get_figure_explanation(
     label: str = Query(min_length=1, max_length=80),
     figure_page: int = Query(ge=1),
     target_lang: str = "ko",
+    left: float | None = Query(default=None),
+    top: float | None = Query(default=None),
+    width: float | None = Query(default=None),
+    height: float | None = Query(default=None),
     current_user: str = Depends(get_current_user),
 ):
     doc = require_owned_document(doc_id, current_user)
     from services.languages import normalize_document_language
-    from services.figure_explanation import get_cached_explanation, parse_figure_label
+    from services.figure_explanation import get_cached_explanation, normalize_equation_bbox, parse_figure_label
+    coords = (left, top, width, height)
+    has_any_coord = any(v is not None for v in coords)
+    bbox = None
     try:
         target_lang = normalize_document_language(target_lang)
-        parse_figure_label(label)
+        if has_any_coord:
+            if any(v is None for v in coords):
+                raise ValueError("All bounding box coordinates (left, top, width, height) are required")
+            if (label or "").strip() != "Equation":
+                raise ValueError("Bounding box is only supported for unnumbered Equation targets")
+            bbox = normalize_equation_bbox({"left": left, "top": top, "width": width, "height": height})
+        else:
+            parse_figure_label(label)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    return get_cached_explanation(doc, label, figure_page, target_lang)
+    return get_cached_explanation(doc, label, figure_page, target_lang, bbox=bbox)
 
 
 @router.post("/library/{doc_id}/figures/explanation")
@@ -1359,7 +1390,12 @@ async def post_figure_explanation(
     from services import figure_explanation
     try:
         return await figure_explanation.request_explanation(
-            doc, body.label, body.target_lang, figure_page=body.figure_page, force=body.force,
+            doc,
+            body.label,
+            body.target_lang,
+            figure_page=body.figure_page,
+            force=body.force,
+            bbox=body.bbox.model_dump() if body.bbox is not None else None,
         )
     except HTTPException:
         raise
