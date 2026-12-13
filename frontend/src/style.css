@@ -4132,6 +4132,11 @@ code.math-pending {
   animation: pickerFadeIn 0.15s ease;
 }
 .provider-picker.open .provider-picker-panel { display: block; }
+.provider-picker-panel.is-fixed-floating {
+  position: fixed;
+  z-index: calc(var(--z-popover) + 1);
+  animation: none;
+}
 @keyframes pickerFadeIn {
   from { opacity: 0; transform: translateY(-6px); }
   to   { opacity: 1; transform: translateY(0); }
@@ -5643,9 +5648,12 @@ body:not(.toolbar-pos-left):not(.toolbar-pos-right) .topbar:has(#chat-toggle-btn
   color: var(--text-muted);
   user-select: none;
 }
+.kebab-menu:has(.provider-picker.open) {
+  animation: none !important;
+}
 .kebab-translation-grid {
   display: grid;
-  grid-template-columns: max-content minmax(0, 160px);
+  grid-template-columns: max-content minmax(0, 1fr);
   align-items: center;
   gap: 8px 10px;
   padding: 4px 8px 6px;
