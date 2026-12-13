@@ -15,7 +15,8 @@ import { createCaptureOverlayManager } from './captureOverlay.js'
 import { renderPinnedCapture } from './pdfViewer.js'
 import './styles/capture-overlay.css'
 import { createReferenceAnalysisController, renderReferenceAnalysis } from './referenceAnalysis.js'
-import { fetchReferenceAnalysis, analyzeReference } from './library.js'
+import { createFigureExplanationController, renderFigureExplanations, isExplainableFigureTarget, figureTargetKey } from './figureExplanation.js'
+import { fetchReferenceAnalysis, analyzeReference, fetchFigureExplanation, explainFigure } from './library.js'
 import { installReaderPreferences, readerFeatureEnabled, onReaderPreferences } from './readerPreferences.js'
 import { initializeDataTransfer } from './dataTransfer.js'
 import { setBeforeServerDownload } from './desktopConnection.js'
@@ -15850,6 +15851,18 @@ function getOrCreateFigurePreviewTooltip() {
     })
   })
 
+  el.explanationController = createFigureExplanationController({
+    fetchResult: fetchFigureExplanation,
+    explain: explainFigure,
+    onChange: items => renderFigureExplanations(el, items, {
+      t,
+      run: (key, force) => el.explanationController.run(key, force),
+      reposition: () => {
+        if (el === figurePreviewTooltipEl && !pinnedFigurePreviews.has(el)) positionFigurePreviewTooltip()
+      },
+    }),
+  })
+
   figurePreviewTooltipEl = el
   return el
 }
@@ -15904,16 +15917,34 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false } = {}) 
   tooltip.querySelector('.figure-preview-drag').textContent = targets.map(target => target.label).join(', ')
   focusModeController?.registerPreview(tooltip, boxEl, hideFigurePreviewTooltip)
   const itemsEl = tooltip.querySelector('.figure-preview-tooltip-items')
+  const autoExplain = getModeSetting('figureAutoExplain', state.currentDocumentMode)
   itemsEl.innerHTML = targets.map((target, idx) => `
-    <button type="button" class="figure-preview-tooltip-item" data-idx="${idx}" aria-label="${escapeHtml(t('viewer:a11y.figureItem', { label: target.label, page: target.page }))}">
-      <div class="figure-preview-tooltip-label">${escapeHtml(target.label)} · p.${target.page}</div>
-      <div class="figure-preview-tooltip-loading">${icon('refreshCw', 14, 'style="vertical-align:-2px;margin-right:4px"')}불러오는 중…</div>
-      <img class="figure-preview-tooltip-img hidden" alt="" />
-      ${target.caption ? `<div class="figure-preview-tooltip-caption">${renderBoldText(target.caption)}</div>` : ''}
-    </button>
+    <div class="figure-preview-tooltip-entry" data-idx="${idx}">
+      <button type="button" class="figure-preview-tooltip-item" data-idx="${idx}" aria-label="${escapeHtml(t('viewer:a11y.figureItem', { label: target.label, page: target.page }))}">
+        <div class="figure-preview-tooltip-label">${escapeHtml(target.label)} · p.${target.page}</div>
+        <div class="figure-preview-tooltip-loading">${icon('refreshCw', 14, 'style="vertical-align:-2px;margin-right:4px"')}불러오는 중…</div>
+        <img class="figure-preview-tooltip-img hidden" alt="" />
+        ${target.caption ? `<div class="figure-preview-tooltip-caption">${renderBoldText(target.caption)}</div>` : ''}
+      </button>
+      ${autoExplain && isExplainableFigureTarget(target) ? `<div class="figure-preview-ai-slot" data-figure-key="${escapeHtml(figureTargetKey(target))}"></div>` : ''}
+    </div>
   `).join('')
 
   tooltip.classList.remove('hidden')
+  if (autoExplain && state.currentDocId) {
+    const eligible = targets.filter(isExplainableFigureTarget)
+    if (eligible.length) {
+      tooltip.explanationController?.open(
+        { docId: state.currentDocId, targetLang: getTranslationOptions().targetLang },
+        eligible,
+        { delay: focus || state.figureOverlayTrigger === 'click' ? 0 : 500 },
+      )
+    } else {
+      tooltip.explanationController?.close()
+    }
+  } else {
+    tooltip.explanationController?.close()
+  }
   positionFigurePreviewTooltip()
   if (focus) window.requestAnimationFrame(() => itemsEl.querySelector('.figure-preview-tooltip-item')?.focus())
 
@@ -15944,6 +15975,7 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false } = {}) 
 function hideFigurePreviewTooltip() {
   if (figurePreviewHideTimer) { clearTimeout(figurePreviewHideTimer); figurePreviewHideTimer = null }
   if (figurePreviewTooltipEl) {
+    figurePreviewTooltipEl.explanationController?.close()
     figurePreviewTooltipEl.classList.add('hidden')
     figurePreviewTooltipEl.previewRequestId = (figurePreviewTooltipEl.previewRequestId || 0) + 1
   }
@@ -15970,6 +16002,7 @@ document.addEventListener('pointerdown', event => {
 
 function closeFigurePreview(el) {
   if (pinnedFigurePreviews.delete(el)) {
+    el.explanationController?.close()
     el.remove()
   } else {
     hideFigurePreviewTooltip()
@@ -15978,7 +16011,10 @@ function closeFigurePreview(el) {
 
 function clearFigurePreviews() {
   hideFigurePreviewTooltip()
-  for (const el of pinnedFigurePreviews) el.remove()
+  for (const el of pinnedFigurePreviews) {
+    el.explanationController?.close()
+    el.remove()
+  }
   pinnedFigurePreviews.clear()
 }
 
@@ -15993,6 +16029,7 @@ function installFigurePreviewControls(el) {
       // Return this panel to the single transient preview slot.
       hideFigurePreviewTooltip()
       if (figurePreviewTooltipEl && figurePreviewTooltipEl !== el) {
+        figurePreviewTooltipEl.explanationController?.close()
         focusModeController?.unregisterPreview(figurePreviewTooltipEl)
         figurePreviewTooltipEl.remove()
       }

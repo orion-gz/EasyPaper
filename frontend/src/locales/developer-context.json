@@ -8547,6 +8547,33 @@
   "viewer:referenceAnalysis.score": {
     "description": "Reference overlay reading-priority analysis: Reading priority {{score}}/100"
   },
+  "viewer:figureExplanation.title": {
+    "description": "Header label for the automatic AI explanation section shown below a figure or table in the reference preview overlay."
+  },
+  "viewer:figureExplanation.checking": {
+    "description": "Inline status shown while checking whether a cached AI explanation exists for a figure or table."
+  },
+  "viewer:figureExplanation.loading": {
+    "description": "Inline status shown while generating a new AI explanation for a figure or table."
+  },
+  "viewer:figureExplanation.regenerate": {
+    "description": "Action button label in the figure preview AI section to force-regenerate an explanation."
+  },
+  "viewer:figureExplanation.retry": {
+    "description": "Action button label in the figure preview AI section to retry after a failed generation."
+  },
+  "viewer:figureExplanation.error": {
+    "description": "Generic error message shown inside the figure preview AI section when explanation generation fails."
+  },
+  "viewer:figureExplanation.visionUnsupported": {
+    "description": "Actionable error shown when the configured Figure/Table model rejects image input."
+  },
+  "viewer:figureExplanation.localOnlyBlocked": {
+    "description": "Error shown when a document's local-only privacy policy blocks sending a figure image to an external provider."
+  },
+  "viewer:figureExplanation.labCliUnsupported": {
+    "description": "Error shown in Lab Mode when a personal CLI provider is selected, since the isolated Lab CLI runner cannot attach images."
+  },
   "viewer:source.aria": {
     "description": "Document source language"
   },

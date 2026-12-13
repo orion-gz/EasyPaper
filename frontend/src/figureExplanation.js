@@ -1,0 +1,254 @@
+import { setStatusState } from './statusState.js'
+
+const EXPLAINABLE_LABEL_RE = /^(Figure|Table)\s+\S/
+
+export function isExplainableFigureTarget(target) {
+  return Boolean(target && typeof target.label === 'string' && EXPLAINABLE_LABEL_RE.test(target.label.trim()))
+}
+
+export function figureTargetKey(target) {
+  return `${target.label}#${target.page}`
+}
+
+export function createFigureExplanationController({ fetchResult, explain, onChange }) {
+  let generation = 0
+  let timer = null
+  let items = []
+  let context = null
+  let autoReady = false
+  let autoRunning = false
+  const current = token => token === generation
+  const emit = () => onChange(items.map(item => ({ ...item })))
+
+  async function runItem(item, force = false) {
+    const token = generation
+    const requestedContext = context
+    if (!item || item.state === 'loading' || item.state === 'checking') return
+    item.state = 'loading'
+    item.errorCode = null
+    emit()
+    try {
+      const result = await explain(requestedContext, item.target, force)
+      if (!current(token)) return
+      item.result = result
+      item.state = result?.status || 'complete'
+      item.errorCode = null
+    } catch (err) {
+      if (!current(token)) return
+      item.state = 'error'
+      item.errorCode = err?.code || null
+    }
+    if (current(token)) emit()
+  }
+
+  async function pump(token) {
+    if (!current(token) || !autoReady || autoRunning) return
+    autoRunning = true
+    try {
+      while (current(token)) {
+        const next = items.find(entry => entry.state === 'not_analyzed')
+        if (!next) break
+        await runItem(next, false)
+      }
+    } finally {
+      if (current(token)) autoRunning = false
+    }
+  }
+
+  function close() {
+    generation++
+    clearTimeout(timer)
+    timer = null
+    autoReady = false
+    autoRunning = false
+  }
+
+  function open(nextContext, targets, { delay = 500 } = {}) {
+    close()
+    context = nextContext
+    const eligible = (targets || []).filter(isExplainableFigureTarget)
+    items = eligible.map(target => ({
+      key: figureTargetKey(target),
+      label: target.label,
+      page: target.page,
+      target,
+      state: 'checking',
+      result: null,
+      errorCode: null,
+    }))
+    const token = generation
+    emit()
+    if (!items.length) return
+
+    if (delay <= 0) {
+      autoReady = true
+    } else {
+      timer = setTimeout(() => {
+        if (!current(token)) return
+        autoReady = true
+        void pump(token)
+      }, delay)
+    }
+
+    for (const item of items) {
+      Promise.resolve()
+        .then(() => fetchResult(nextContext, item.target))
+        .then(result => {
+          if (!current(token)) return
+          if (result && result.status === 'complete') {
+            item.result = result
+            item.state = 'complete'
+            item.errorCode = null
+          } else {
+            item.result = null
+            item.state = 'not_analyzed'
+            item.errorCode = null
+          }
+        })
+        .catch(() => {
+          if (!current(token)) return
+          item.result = null
+          item.state = 'not_analyzed'
+        })
+        .finally(() => {
+          if (!current(token)) return
+          emit()
+          void pump(token)
+        })
+    }
+  }
+
+  function run(key, force) {
+    const item = items.find(entry => entry.key === key)
+    if (!item) return Promise.resolve()
+    const shouldForce = force !== undefined ? Boolean(force) : Boolean(item.result)
+    return runItem(item, shouldForce)
+  }
+
+  return { open, close, run }
+}
+
+function appendInlineBold(parent, text) {
+  const parts = String(text || '').split(/(\*\*[^*\n]+?\*\*)/g)
+  for (const part of parts) {
+    if (!part) continue
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      const strong = document.createElement('strong')
+      strong.textContent = part.slice(2, -2)
+      parent.append(strong)
+    } else {
+      parent.append(document.createTextNode(part))
+    }
+  }
+}
+
+function renderExplanationBody(body, text) {
+  const lines = String(text || '')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+  let listEl = null
+  for (const line of lines) {
+    const bulletMatch = line.match(/^(?:[-*•])\s+(.+)$/)
+    if (bulletMatch) {
+      if (!listEl) {
+        listEl = document.createElement('ul')
+        listEl.className = 'figure-preview-ai-list'
+        body.append(listEl)
+      }
+      const li = document.createElement('li')
+      appendInlineBold(li, bulletMatch[1])
+      listEl.append(li)
+    } else {
+      listEl = null
+      const p = document.createElement('p')
+      appendInlineBold(p, line)
+      body.append(p)
+    }
+  }
+}
+
+function errorMessageForCode(code, t) {
+  if (code === 'vision_unsupported') return t('viewer:figureExplanation.visionUnsupported')
+  if (code === 'external_processing_blocked') return t('viewer:figureExplanation.localOnlyBlocked')
+  if (code === 'lab_cli_image_unsupported') return t('viewer:figureExplanation.labCliUnsupported')
+  return t('viewer:figureExplanation.error')
+}
+
+const NON_RETRYABLE_CODES = new Set(['external_processing_blocked', 'lab_cli_image_unsupported'])
+
+export function renderFigureExplanations(rootEl, items, { t, run, reposition }) {
+  if (!rootEl) return
+  const slots = [...rootEl.querySelectorAll('.figure-preview-ai-slot')]
+  let changed = false
+
+  for (const item of items) {
+    const slot = slots.find(node => node.getAttribute('data-figure-key') === item.key)
+    if (!slot) continue
+
+    let section = slot.querySelector('.figure-preview-ai')
+    if (!section) {
+      section = document.createElement('section')
+      section.className = 'figure-preview-ai'
+
+      const header = document.createElement('div')
+      header.className = 'figure-preview-ai-header'
+      const title = document.createElement('span')
+      title.className = 'figure-preview-ai-title'
+      title.textContent = t('viewer:figureExplanation.title')
+      const action = document.createElement('button')
+      action.type = 'button'
+      action.className = 'figure-preview-ai-action'
+      action.addEventListener('click', event => {
+        event.preventDefault()
+        event.stopPropagation()
+        void run(item.key)
+      })
+      header.append(title, action)
+
+      const body = document.createElement('div')
+      body.className = 'figure-preview-ai-body'
+      body.setAttribute('aria-live', 'polite')
+
+      section.append(header, body)
+      slot.append(section)
+    }
+
+    const action = section.querySelector('.figure-preview-ai-action')
+    const body = section.querySelector('.figure-preview-ai-body')
+    const busy = item.state === 'checking' || item.state === 'loading' || item.state === 'not_analyzed'
+    const hideAction = item.state === 'error' && NON_RETRYABLE_CODES.has(item.errorCode)
+    action.hidden = hideAction
+    action.disabled = busy
+    action.textContent = item.state === 'error'
+      ? t('viewer:figureExplanation.retry')
+      : t('viewer:figureExplanation.regenerate')
+
+    const signature = JSON.stringify([item.state, item.errorCode, item.result?.explanation || ''])
+    if (section.dataset.signature === signature) continue
+    section.dataset.signature = signature
+    changed = true
+
+    body.replaceChildren()
+    if (item.state === 'checking') {
+      const status = document.createElement('p')
+      status.className = 'figure-preview-ai-status'
+      setStatusState(status, t('viewer:figureExplanation.checking'), 'loading')
+      body.append(status)
+    } else if (item.state === 'loading' || item.state === 'not_analyzed') {
+      const status = document.createElement('p')
+      status.className = 'figure-preview-ai-status'
+      setStatusState(status, t('viewer:figureExplanation.loading'), 'loading')
+      body.append(status)
+    } else if (item.state === 'error') {
+      const status = document.createElement('p')
+      status.className = 'figure-preview-ai-status'
+      setStatusState(status, errorMessageForCode(item.errorCode, t), 'error')
+      body.append(status)
+    } else if (item.result?.explanation) {
+      renderExplanationBody(body, item.result.explanation)
+    }
+  }
+
+  if (changed && typeof reposition === 'function') reposition()
+}
