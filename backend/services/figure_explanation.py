@@ -315,6 +315,7 @@ async def generate_explanation(
             status_code=422,
             detail={
                 "code": "lab_cli_image_unsupported",
+                "params": {},
                 "fallback": "Figure explanations are not supported with personal CLI providers in Lab Mode. Select a shared vision server instead.",
             },
         )
@@ -376,6 +377,7 @@ async def generate_explanation(
                 status_code=502,
                 detail={
                     "code": "vision_unsupported",
+                    "params": {},
                     "fallback": "The selected model does not support images. Choose a vision-capable model in Settings → AI & Models.",
                 },
             ) from exc
@@ -454,6 +456,7 @@ async def request_explanation(
             status_code=422,
             detail={
                 "code": "lab_cli_image_unsupported",
+                "params": {},
                 "fallback": "Figure explanations are not supported with personal CLI providers in Lab Mode. Select a shared vision server instead.",
             },
         )

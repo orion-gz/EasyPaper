@@ -384,3 +384,120 @@ async def test_lab_cli_provider_fails_fast_with_422_and_vision_error_classified(
     assert exc_vis.value.status_code == 502
     assert exc_vis.value.detail["code"] == "vision_unsupported"
 
+
+def _error_code(resp):
+    body = resp.json()
+    if isinstance(body, dict):
+        if "code" in body:
+            return body["code"]
+        detail = body.get("detail")
+        if isinstance(detail, dict):
+            return detail.get("code")
+    return None
+
+
+def test_figure_explanation_api_ownership_validation_and_get_pure_cache(test_client, isolated_dirs, tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    pdf_path = _make_sample_pdf(tmp_path)
+    isolated_dirs["db"].db_save_document("doc-api", "testuser", "paper.pdf", pdf_path, 3, {"title": "API Paper"})
+    isolated_dirs["db"].db_save_document("doc-other", "otheruser", "paper.pdf", pdf_path, 3, {"title": "Other"})
+
+    assert test_client.get("/api/library/doc-other/figures/explanation", params={"label": "Figure 1", "figure_page": 1}).status_code == 404
+    assert test_client.post("/api/library/doc-other/figures/explanation", json={"label": "Figure 1", "figure_page": 1}).status_code == 404
+
+    # Validation errors -> 422
+    assert test_client.get("/api/library/doc-api/figures/explanation", params={"label": "Figure 1"}).status_code == 422
+    assert test_client.get("/api/library/doc-api/figures/explanation", params={"label": "Equation 1", "figure_page": 1}).status_code == 422
+    assert test_client.post("/api/library/doc-api/figures/explanation", json={"label": "Equation 2", "figure_page": 1}).status_code == 422
+    assert test_client.post("/api/library/doc-api/figures/explanation", json={"label": "Figure 1", "figure_page": 1, "target_lang": "invalid"}).status_code == 422
+
+    # Pure GET cache check never invokes LLM or layout extraction
+    with patch("services.figure_explanation.generate_explanation", new=AsyncMock()) as gen, \
+         patch("services.image_window.load_image_window", new=MagicMock()) as load_win:
+        resp = test_client.get("/api/library/doc-api/figures/explanation", params={"label": "Figure 1", "figure_page": 1, "target_lang": "ko"})
+        assert resp.status_code == 200
+        assert resp.json() == {"status": "not_analyzed"}
+        gen.assert_not_called()
+        load_win.assert_not_called()
+
+
+def test_figure_explanation_api_post_caches_forces_and_maps_errors(test_client, isolated_dirs, tmp_path, monkeypatch):
+    import asyncio
+    from fastapi import HTTPException
+    from unittest.mock import AsyncMock, patch
+
+    pdf_path = _make_sample_pdf(tmp_path)
+    isolated_dirs["db"].db_save_document("doc-api2", "testuser", "paper.pdf", pdf_path, 3, {"title": "API Paper 2"})
+    region = {"page": 2, "left": 10, "top": 10, "width": 50, "height": 30, "label": "Figure 1", "caption": "Figure 1."}
+
+    monkeypatch.setattr("services.library.get_pdf_path", lambda _doc_id: pdf_path)
+    monkeypatch.setattr("services.cache.get_cached_images", lambda *_a, **_k: [region])
+    monkeypatch.setattr("services.reparse.load_document_pages", lambda *_a, **_k: [{"page_num": 2, "text": "See Fig. 1."}])
+    monkeypatch.setattr("config.get_figure_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_figure_model", lambda: "gpt-4o-mini")
+
+    calls = 0
+
+    async def fake_stream_chat(*_a, **_k):
+        nonlocal calls
+        calls += 1
+        yield f"API explanation #{calls}"
+
+    monkeypatch.setattr("services.llm_client.stream_chat", fake_stream_chat)
+
+    url = "/api/library/doc-api2/figures/explanation"
+    post1 = test_client.post(url, json={"label": "Figure 1", "figure_page": 2, "target_lang": "ko"})
+    assert post1.status_code == 200, post1.text
+    assert post1.json()["status"] == "complete"
+    assert post1.json()["explanation"] == "API explanation #1"
+
+    get1 = test_client.get(url, params={"label": "Figure 1", "figure_page": 2, "target_lang": "ko"})
+    assert get1.status_code == 200
+    assert get1.json()["explanation"] == "API explanation #1"
+
+    post2 = test_client.post(url, json={"label": "Figure 1", "figure_page": 2, "target_lang": "ko"})
+    assert post2.status_code == 200
+    assert calls == 1
+
+    post_force = test_client.post(url, json={"label": "Figure 1", "figure_page": 2, "target_lang": "ko", "force": True})
+    assert post_force.status_code == 200
+    assert post_force.json()["explanation"] == "API explanation #2"
+    assert calls == 2
+
+    # local_only policy -> 409 external_processing_blocked
+    isolated_dirs["db"].db_update_processing_policy("doc-api2", "local_only")
+    blocked = test_client.post(url, json={"label": "Figure 1", "figure_page": 2, "target_lang": "ko", "force": True})
+    assert blocked.status_code == 409
+    assert _error_code(blocked) == "external_processing_blocked"
+    isolated_dirs["db"].db_update_processing_policy("doc-api2", "inherit")
+
+    # Lab CLI -> 422 lab_cli_image_unsupported
+    monkeypatch.setattr("services.lab.settings", lambda: {"enabled": True})
+    monkeypatch.setattr("services.lab.selection", lambda: {"provider": "claude_code", "model": "sonnet"})
+    monkeypatch.setattr("config.get_figure_provider", lambda: "claude_code")
+    lab_err = test_client.post(url, json={"label": "Figure 1", "figure_page": 2, "target_lang": "ko", "force": True})
+    assert lab_err.status_code == 422
+    assert _error_code(lab_err) == "lab_cli_image_unsupported"
+    monkeypatch.setattr("services.lab.settings", lambda: {"enabled": False})
+    monkeypatch.setattr("services.lab.selection", lambda: None)
+    monkeypatch.setattr("config.get_figure_provider", lambda: "openai")
+
+    # Timeout -> 504
+    with patch("services.figure_explanation.request_explanation", new=AsyncMock(side_effect=asyncio.TimeoutError())):
+        timeout_resp = test_client.post(url, json={"label": "Figure 1", "figure_page": 2, "target_lang": "ko", "force": True})
+        assert timeout_resp.status_code == 504
+
+    # vision_unsupported -> 502 with structured code
+    vis_exc = HTTPException(status_code=502, detail={"code": "vision_unsupported", "params": {}, "fallback": "no vision"})
+    with patch("services.figure_explanation.request_explanation", new=AsyncMock(side_effect=vis_exc)):
+        vis_resp = test_client.post(url, json={"label": "Figure 1", "figure_page": 2, "target_lang": "ko", "force": True})
+        assert vis_resp.status_code == 502
+        assert _error_code(vis_resp) == "vision_unsupported"
+
+    # Unexpected exception -> 502
+    with patch("services.figure_explanation.request_explanation", new=AsyncMock(side_effect=RuntimeError("boom"))):
+        err_resp = test_client.post(url, json={"label": "Figure 1", "figure_page": 2, "target_lang": "ko", "force": True})
+        assert err_resp.status_code == 502
+
+
