@@ -23,6 +23,8 @@ const UA = {
 
 async function serveSite(page, { release = RELEASE, status = 200, stars = 1234, starsStatus = 200 } = {}) {
   const hits = { api: 0, repo: 0 }
+  // Keep test runs out of the site's analytics.
+  await page.route('https://www.googletagmanager.com/**', route => route.abort())
   await page.route(REPO_API, route => {
     hits.repo += 1
     return route.fulfill({ status: starsStatus, contentType: 'application/json', body: JSON.stringify(starsStatus === 200 ? { stargazers_count: stars } : { message: 'API rate limit exceeded' }) })
