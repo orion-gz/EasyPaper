@@ -108,6 +108,9 @@ export function getGraphPalette(targetEl = null) {
     figure: norm('--rg-node-figure', success),
     tag: norm('--rg-node-tag', isLight ? '#b86b52' : '#c97a63'),
     edgeCitation: norm('--rg-edge-citation', isLight ? '#64748b' : '#94a3b8'),
+    edgeBibCoupling: norm('--rg-edge-bib-coupling', isLight ? '#0891b2' : '#22d3ee'),
+    edgeDomain: norm('--rg-edge-domain', isLight ? '#0d9488' : '#2dd4bf'),
+    edgeMethod: norm('--rg-edge-method', isLight ? '#d97706' : '#fbbf24'),
     edgeCategory: norm('--rg-edge-category', isLight ? '#64748b' : '#7b8aa0'),
     edgeSuggested: norm('--rg-edge-suggested', isLight ? '#7c3aed' : '#a78bfa'),
     edgeDefault: norm('--rg-edge-default', isLight ? '#94a3b8' : '#64748b'),
@@ -335,6 +338,9 @@ export function stepPhysicsSimulation(
     const etype = edge.data.type
     let restLen = baseLinkDist
     if (etype === 'citation' || etype === 'user_link') restLen = baseLinkDist * 1.15
+    else if (etype === 'bib_coupling') restLen = baseLinkDist * 1.02
+    else if (etype === 'same_domain') restLen = baseLinkDist * 1.05
+    else if (etype === 'same_method') restLen = baseLinkDist * 1.08
     else if (etype === 'category') restLen = baseLinkDist * 1.1
     else if (etype === 'suggested_link') restLen = baseLinkDist * 1.25
     else if (etype === 'has_concept' || etype === 'tagged_with') restLen = baseLinkDist * 0.88
@@ -652,7 +658,7 @@ export function createForceGraphEngine(
   let allEdges = []
 
   function edgeKeyOf(e) {
-    return `${e.source}|${e.target}|${e.type}|${e.category || ''}|${e.relation || ''}`
+    return `${e.source}|${e.target}|${e.type}|${e.category || ''}|${e.shared_domain || ''}|${e.shared_method || ''}|${e.relation || ''}`
   }
 
   function makeSimNode(data, idx, total) {
@@ -1356,6 +1362,21 @@ export function createForceGraphEngine(
           : palette.edgeCitation
         baseWidth = 1.35
         baseAlpha = palette.isLight ? 0.58 : 0.52
+      } else if (etype === 'bib_coupling') {
+        baseColor = palette.edgeBibCoupling
+        baseWidth = 1.4
+        baseAlpha = palette.isLight ? 0.62 : 0.56
+        dash = [6, 3]
+      } else if (etype === 'same_domain') {
+        baseColor = palette.edgeDomain
+        baseWidth = e.data.verified ? 1.65 : 1.3
+        baseAlpha = palette.isLight ? (e.data.verified ? 0.68 : 0.52) : (e.data.verified ? 0.64 : 0.48)
+        dash = e.data.verified ? [7, 3] : [4, 4]
+      } else if (etype === 'same_method') {
+        baseColor = palette.edgeMethod
+        baseWidth = e.data.verified ? 1.65 : 1.3
+        baseAlpha = palette.isLight ? (e.data.verified ? 0.68 : 0.52) : (e.data.verified ? 0.64 : 0.48)
+        dash = e.data.verified ? [7, 3] : [4, 4]
       } else if (etype === 'suggested_link') {
         baseColor = palette.edgeSuggested
         baseWidth = 1.45
@@ -1390,6 +1411,9 @@ export function createForceGraphEngine(
 
       const hasSemanticEdgeColor =
         etype === 'user_link' ||
+        etype === 'bib_coupling' ||
+        etype === 'same_domain' ||
+        etype === 'same_method' ||
         etype === 'suggested_link' ||
         (etype === 'citation' && Boolean(e.data.relation || e.data.detail?.relation) && (e.data.relation || e.data.detail?.relation) !== 'background')
 
@@ -1442,16 +1466,29 @@ export function createForceGraphEngine(
         }
       }
 
-      // Inline relation pill on user_link (always when focused/zoomed) or classified citation (on hover/select)
+      // Inline relation pill on user_link (always when focused/zoomed), classified citation, or domain/method edges (on hover/select)
       const citRel = etype === 'citation' ? (e.data.relation || e.data.detail?.relation) : null
       const showUserRelPill = etype === 'user_link' && (isSelected || isHovered || isFocused || camZoom >= 0.92)
       const showCitationRelPill = etype === 'citation' && citRel && citRel !== 'background' && (isSelected || isHovered || isFocused)
-      if (showUserRelPill || showCitationRelPill) {
+      const showAxisPill = (etype === 'same_domain' || etype === 'same_method' || etype === 'bib_coupling') && (isSelected || isHovered)
+      if (showUserRelPill || showCitationRelPill || showAxisPill) {
         const mid = ctrl
           ? quadBezierPoint(0.5, pA.x, pA.y, ctrl.x, ctrl.y, pB.x, pB.y)
           : { x: (pA.x + pB.x) / 2, y: (pA.y + pB.y) / 2 }
-        const relKey = showUserRelPill ? (e.data.relation || 'related') : citRel
-        const relLabel = relationLabels[relKey] || relKey
+        let relLabel = ''
+        if (showUserRelPill) {
+          const relKey = e.data.relation || 'related'
+          relLabel = relationLabels[relKey] || relKey
+        } else if (showCitationRelPill) {
+          relLabel = relationLabels[citRel] || citRel
+        } else if (etype === 'same_domain') {
+          relLabel = e.data.shared_domain || relationLabels.same_domain || 'Domain'
+        } else if (etype === 'same_method') {
+          relLabel = e.data.shared_method || relationLabels.same_method || 'Method'
+        } else if (etype === 'bib_coupling') {
+          relLabel = relationLabels.bib_coupling || `Refs (${e.data.shared_ref_count || 2})`
+        }
+        if (relLabel.length > 26) relLabel = `${relLabel.slice(0, 25)}…`
         targetCtx.font = '600 9.5px Inter, -apple-system, BlinkMacSystemFont, sans-serif'
         const tw = targetCtx.measureText(relLabel).width
         const pw = tw + 10
@@ -2328,11 +2365,16 @@ export function createForceGraphEngine(
     },
 
     removeEdge(sourceId, targetId, type = 'user_link') {
+      const isUndirected =
+        type === 'suggested_link' ||
+        type === 'same_domain' ||
+        type === 'same_method' ||
+        type === 'bib_coupling'
       allEdges = allEdges.filter(
         e => !(
           e.data.type === type && (
             (e.data.source === sourceId && e.data.target === targetId) ||
-            (type === 'suggested_link' && e.data.source === targetId && e.data.target === sourceId)
+            (isUndirected && e.data.source === targetId && e.data.target === sourceId)
           )
         ),
       )

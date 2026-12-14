@@ -40,20 +40,36 @@ ANALYSIS_PROVIDER = os.getenv("ANALYSIS_PROVIDER", "")
 ANALYSIS_MODEL = os.getenv("ANALYSIS_MODEL", "")
 LIBRARY_PROVIDER = os.getenv("LIBRARY_PROVIDER", "")
 LIBRARY_MODEL = os.getenv("LIBRARY_MODEL", "")
+PAPER2CODE_PROVIDER = os.getenv("PAPER2CODE_PROVIDER", "")
+PAPER2CODE_MODEL = os.getenv("PAPER2CODE_MODEL", "")
+WHITEBOARD_PROVIDER = os.getenv("WHITEBOARD_PROVIDER", "")
+WHITEBOARD_MODEL = os.getenv("WHITEBOARD_MODEL", "")
+FIGURE_PROVIDER = os.getenv("FIGURE_PROVIDER", "")
+FIGURE_MODEL = os.getenv("FIGURE_MODEL", "")
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 CLAUDE_API_KEY = os.getenv("CLAUDE_API_KEY", "")
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 
 # OpenAlex(참고문헌 링크 연결 기능)는 API 키가 아예 필요 없지만, 요청에 연락
 # 가능한 이메일을 mailto 파라미터로 실어 보내면 더 여유로운 한도의 "polite
 # pool"로 분류된다. 선택 사항이라 비워둬도 정상 동작한다.
 OPENALEX_MAILTO = os.getenv("OPENALEX_MAILTO", "")
 
-# 업데이트 다이얼로그 하단에 표시할 한줄 개발자 코멘트를 불러오는 원격 URL.
+# 업데이트 다이얼로그 하단에 표시할 개발자 코멘트를 불러오는 원격 URL.
 # GitHub Gist의 해시 없는 raw URL(https://gist.githubusercontent.com/<user>/<id>/raw/<file>)을
 # 기본값(DEFAULT_DEVELOPER_COMMENT_URL)에 한 번 지정해 두면, 이후에는 프로젝트 저장소를
 # 건드리지 않고 Gist만 수정해 웹·Tauri 앱 양쪽에 즉시 반영할 수 있다.
+# 버전별 누적 형식:
+#   {
+#     "ko": "최신 요약 (구버전 앱 호환용, 선택)",
+#     "en": "Latest summary (optional, for legacy apps)",
+#     "versions": {
+#       "1.7.2": {"ko": "...", "en": "..."},
+#       "1.7.1": {"ko": "...", "en": "..."}
+#     }
+#   }
 # 비어 있거나 응답이 비어 있으면 UI 자체가 표시되지 않는다.
 DEFAULT_DEVELOPER_COMMENT_URL = (
     "https://gist.githubusercontent.com/orion-gz/"
@@ -423,6 +439,48 @@ def get_library_model() -> str:
         return lab['model']
     return LIBRARY_MODEL or get_analysis_model()
 
+def get_paper2code_provider() -> str:
+    from services.lab import selection
+    lab = selection()
+    if lab:
+        return ('openai' if lab['provider'] == 'vllm' else lab['provider'])
+    return PAPER2CODE_PROVIDER or get_analysis_provider()
+
+def get_paper2code_model() -> str:
+    from services.lab import selection
+    lab = selection()
+    if lab:
+        return lab['model']
+    return PAPER2CODE_MODEL or get_analysis_model()
+
+def get_whiteboard_provider() -> str:
+    from services.lab import selection
+    lab = selection()
+    if lab:
+        return ('openai' if lab['provider'] == 'vllm' else lab['provider'])
+    return WHITEBOARD_PROVIDER or get_chat_provider()
+
+def get_whiteboard_model() -> str:
+    from services.lab import selection
+    lab = selection()
+    if lab:
+        return lab['model']
+    return WHITEBOARD_MODEL or get_chat_model()
+
+def get_figure_provider() -> str:
+    from services.lab import selection
+    lab = selection()
+    if lab:
+        return ('openai' if lab['provider'] == 'vllm' else lab['provider'])
+    return FIGURE_PROVIDER or get_analysis_provider()
+
+def get_figure_model() -> str:
+    from services.lab import selection
+    lab = selection()
+    if lab:
+        return lab['model']
+    return FIGURE_MODEL or get_analysis_model()
+
 def get_openai_api_key() -> str:
     return OPENAI_API_KEY
 
@@ -431,6 +489,9 @@ def get_gemini_api_key() -> str:
 
 def get_claude_api_key() -> str:
     return CLAUDE_API_KEY
+
+def get_github_token() -> str:
+    return GITHUB_TOKEN
 
 def get_openalex_mailto() -> str:
     return OPENALEX_MAILTO
@@ -453,10 +514,17 @@ def update_system_settings(
     analysis_model: str = "",
     library_provider: str = "",
     library_model: str = "",
+    paper2code_provider: str = "",
+    paper2code_model: str = "",
+    whiteboard_provider: str = "",
+    whiteboard_model: str = "",
+    figure_provider: str = "",
+    figure_model: str = "",
     default_ai_provider: str = "",
     default_ai_model: str = "",
+    github_token: str = "",
 ):
-    global OLLAMA_HOST, TRANS_PROVIDER, TRANS_MODEL, CHAT_PROVIDER, CHAT_MODEL, DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL, ANALYSIS_PROVIDER, ANALYSIS_MODEL, LIBRARY_PROVIDER, LIBRARY_MODEL, OPENAI_API_KEY, GEMINI_API_KEY, CLAUDE_API_KEY, OPENALEX_MAILTO, PDF_PARSER_ENGINE
+    global OLLAMA_HOST, TRANS_PROVIDER, TRANS_MODEL, CHAT_PROVIDER, CHAT_MODEL, DEFAULT_AI_PROVIDER, DEFAULT_AI_MODEL, ANALYSIS_PROVIDER, ANALYSIS_MODEL, LIBRARY_PROVIDER, LIBRARY_MODEL, PAPER2CODE_PROVIDER, PAPER2CODE_MODEL, WHITEBOARD_PROVIDER, WHITEBOARD_MODEL, FIGURE_PROVIDER, FIGURE_MODEL, OPENAI_API_KEY, GEMINI_API_KEY, CLAUDE_API_KEY, GITHUB_TOKEN, OPENALEX_MAILTO, PDF_PARSER_ENGINE
 
     global TRANS_SERVER_ID
     if (trans_provider, trans_model) != (TRANS_PROVIDER, TRANS_MODEL):
@@ -472,9 +540,16 @@ def update_system_settings(
     ANALYSIS_MODEL = analysis_model
     LIBRARY_PROVIDER = library_provider
     LIBRARY_MODEL = library_model
+    PAPER2CODE_PROVIDER = paper2code_provider
+    PAPER2CODE_MODEL = paper2code_model
+    WHITEBOARD_PROVIDER = whiteboard_provider
+    WHITEBOARD_MODEL = whiteboard_model
+    FIGURE_PROVIDER = figure_provider
+    FIGURE_MODEL = figure_model
     OPENAI_API_KEY = openai_api_key
     GEMINI_API_KEY = gemini_api_key
     CLAUDE_API_KEY = claude_api_key
+    GITHUB_TOKEN = github_token
     OPENALEX_MAILTO = openalex_mailto
     PDF_PARSER_ENGINE = pdf_parser_engine
 
@@ -491,9 +566,16 @@ def update_system_settings(
         "ANALYSIS_MODEL": analysis_model,
         "LIBRARY_PROVIDER": library_provider,
         "LIBRARY_MODEL": library_model,
+        "PAPER2CODE_PROVIDER": paper2code_provider,
+        "PAPER2CODE_MODEL": paper2code_model,
+        "WHITEBOARD_PROVIDER": whiteboard_provider,
+        "WHITEBOARD_MODEL": whiteboard_model,
+        "FIGURE_PROVIDER": figure_provider,
+        "FIGURE_MODEL": figure_model,
         "OPENAI_API_KEY": openai_api_key,
         "GEMINI_API_KEY": gemini_api_key,
         "CLAUDE_API_KEY": claude_api_key,
+        "GITHUB_TOKEN": github_token,
         "OPENALEX_MAILTO": openalex_mailto,
         "PDF_PARSER_ENGINE": pdf_parser_engine
     }

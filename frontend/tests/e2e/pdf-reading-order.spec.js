@@ -20,7 +20,7 @@ for (const rotation of [0, 90]) {
         translation: fixture.sentences.map(s => s.trans).join('\n\n'), sentences: fixture.sentences,
       } }))
       await page.route('**/api/pdf-text/order/1?nonblocking=true', route => route.fulfill({ json: {
-        layout: { ...fixture.layout, needs_review: unresolved }, spans: [],
+        layout: { ...fixture.layout, needs_review: unresolved, reasons: unresolved ? ['source_mapping_failed'] : [] }, spans: [],
       } }))
       await gotoApp(page)
       await page.evaluate(focus => {
@@ -33,8 +33,9 @@ for (const rotation of [0, 90]) {
       for (let i = 0; i < 2; i++) {
         await activeReader(page).locator(`.trans-sentence[data-sentence-idx="${i}"]`).first().hover()
         if (unresolved && i === 1) {
+          // A repeated phrase is never guessed, and a mapping gap alone is not an order doubt.
           await expect(activeReader(page).locator('.sentence-hover-box')).toHaveCount(0)
-          await expect(activeReader(page).locator('.pdf-text-recovery-notice')).toHaveText('읽기 순서 확인 필요')
+          await expect(activeReader(page).locator('.pdf-text-recovery-notice')).toHaveCount(0)
           continue
         }
         await expect(activeReader(page).locator('.sentence-hover-box').first()).toBeAttached()

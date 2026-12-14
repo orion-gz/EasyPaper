@@ -54,16 +54,18 @@ test('command palette works from iframe and toggles translation', async ({ page 
 test('reference return restores the previous position and disabling clears the trail', async ({ page }) => {
   await setup(page); await open(page); await openReaderTools(reader(page))
   await reader(page).locator('body').evaluate(async () => { await window.__easypaperDocument.restore({ page: 1, zoom: 3, fitWidth: false, panelOpen: true }, { force: true }) })
-  await reader(page).locator('#chat-messages').evaluate(el => {
-    const button = document.createElement('button'); button.dataset.pageCitation = '1'; button.textContent = 'Source'; el.append(button)
-    const scroll = document.getElementById('viewer-scroll-container'); scroll.scrollTop = 200
+  // Panel citations reach the reader through runtime.openEvidence.
+  const openSource = () => reader(page).locator('body').evaluate(() => {
+    const button = document.createElement('button'); button.dataset.pageCitation = '1'
+    window.__easypaperDocument.openEvidence(button)
   })
-  await reader(page).getByRole('button', { name: 'Source', exact: true }).click()
+  await reader(page).locator('#viewer-scroll-container').evaluate(el => { el.scrollTop = 200 })
+  await openSource()
   await expect(reader(page).locator('#reader-return')).toBeVisible()
   await reader(page).locator('#reader-return').click()
   await expect(reader(page).locator('#reader-return')).toBeHidden()
   await expect.poll(() => reader(page).locator('#viewer-scroll-container').evaluate(el => el.scrollTop)).toBeGreaterThan(100)
-  await reader(page).getByRole('button', { name: 'Source', exact: true }).click()
+  await openSource()
   await settings(page); await page.locator('#setting-reader-referenceReturn').locator('..').click()
   await expect(reader(page).locator('#reader-return')).toBeHidden()
 })

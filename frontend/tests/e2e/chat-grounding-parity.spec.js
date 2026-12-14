@@ -17,28 +17,20 @@ function sse(frames) {
 
 test('standalone chat renders evidence and retries one failed question without duplication', async ({ page }) => {
   await mockBaseRoutes(page, { documents: [documentRecord] })
-  await page.route('**/api/chat/sessions*', route => route.fulfill({
-    status: 200, contentType: 'application/json',
-    body: JSON.stringify({ sessions: [{
-      doc_id: documentRecord.id, title: 'Grounded Paper', filename: 'grounded.pdf',
-      created_at: documentRecord.created_at, last_message_at: documentRecord.created_at,
-      document_mode: 'research', document_type: 'research_paper',
-    }] }),
-  }))
   await page.route('**/api/library/grounded-chat-doc/pdf', route => route.fulfill({
     status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
   }))
-  await page.route('**/api/chat/grounded-chat-doc/history', route => route.fulfill({
-    status: 200, contentType: 'application/json',
-    body: JSON.stringify({ history: [
-      { role: 'user', content: 'saved question', content_revision: 1, stale: false },
+  const conversation = { id: 'conv-g', kind: 'document', target: documentRecord.id, target_label: 'Grounded Paper', title: 'Saved', legacy: 0, created_at: documentRecord.created_at }
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({ json: { conversation, messages: [
+      { id: 1, role: 'user', content: 'saved question', stale: false },
       {
-        role: 'assistant', content: 'Saved answer [p.1]', content_revision: 1, stale: false,
+        id: 2, role: 'assistant', content: 'Saved answer [p.1]', stale: false,
         evidence: [{ evidence_id: 'ev_saved', page_num: 1, section: 'Saved', quote: 'Saved source.', occurrence: 1 }],
         verification: { status: 'verified_structure', risks: [] },
       },
-    ] }),
-  }))
+    ] } })
+    : route.fulfill({ json: { conversations: [conversation] } }))
 
   const requests = []
   let failedOnce = false
@@ -75,37 +67,139 @@ test('standalone chat renders evidence and retries one failed question without d
 
   await gotoApp(page)
   await page.click('.sidebar-nav-item[data-page="chats"]')
-  await page.click('.aic-action-btn[data-action="chat"]')
-  await expect(page.locator('#chat-drawer')).toHaveClass(/open/)
-  await expect(page.locator('#chat-drawer-messages [data-evidence-id="ev_saved"]')).toBeVisible()
-  await expect(page.locator('#chat-drawer-messages .chat-verification-badge').first()).toBeVisible()
+  await page.click('#page-chats .aic-row')
+  await expect(page.locator('#ai-panel-inline')).toBeVisible()
+  await expect(page.locator('#ai-panel-inline-messages [data-evidence-id="ev_saved"]')).toBeVisible()
+  await expect(page.locator('#ai-panel-inline-messages .chat-verification-badge').first()).toBeVisible()
 
-  await page.fill('#chat-drawer-input', 'ground this')
-  await page.click('#chat-drawer-send-btn')
-  const citation = page.locator('#chat-drawer-messages [data-page-citation="1"]').last()
+  await page.fill('#ai-panel-inline-input', 'ground this')
+  await page.click('#ai-panel-inline-send')
+  const citation = page.locator('#ai-panel-inline-messages [data-page-citation="1"]').last()
   await expect(citation).toBeVisible()
   await expect(citation.locator('.chat-evidence-card')).toHaveCount(1)
-  await expect(page.locator('#chat-drawer-messages .chat-verification-badge').last()).toBeVisible()
+  await expect(page.locator('#ai-panel-inline-messages .chat-verification-badge').last()).toBeVisible()
   expect(requests[0].screen_context).toEqual({ mode: 'standalone', include_visual: false })
   expect(requests[0].current_page).toBeUndefined()
   expect(requests[0].selected_text).toBeUndefined()
 
-  await page.locator('#chat-drawer-messages .chat-message.assistant .msg-action-btn', { hasText: '근거 검증' }).last().click()
+  await page.locator('#ai-panel-inline-messages .chat-message.assistant .msg-action-btn', { hasText: '근거 검증' }).last().click()
   await expect.poll(() => requests.length).toBe(2)
   expect(requests[1].verify_evidence).toBe(true)
   expect(requests[1].messages.at(-1).content).toContain('Grounded answer [p.1]')
   expect(requests[1].messages.at(-1).content).not.toBe('직전 답변의 근거를 검증해줘.')
 
-  await page.fill('#chat-drawer-input', 'fail once')
-  await page.click('#chat-drawer-send-btn')
-  const retry = page.locator('#chat-drawer-messages [data-chat-drawer-retry]')
+  await page.fill('#ai-panel-inline-input', 'fail once')
+  await page.click('#ai-panel-inline-send')
+  const retry = page.locator('#ai-panel-inline-messages .chat-retry-message-btn')
   await expect(retry).toBeVisible()
   await retry.click()
-  await expect(page.locator('#chat-drawer-messages .message-bubble').filter({ hasText: 'Recovered answer' })).toBeVisible()
+  await expect(page.locator('#ai-panel-inline-messages .message-bubble').filter({ hasText: 'Recovered answer' })).toBeVisible()
   const retriedBody = requests.at(-1)
   expect(retriedBody.messages.filter(message => message.role === 'user' && message.content === 'fail once')).toHaveLength(1)
 
   await citation.click()
   await expect.poll(() => new URL(page.url()).hash).toContain('#viewer?id=grounded-chat-doc&page=1')
   expect(new URL(page.url()).hash).toContain('quote=Grounded+source+quote.')
+})
+
+test('global AI panel evidence hover card stays unclipped at left, right, top, and narrow widths', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await mockBaseRoutes(page, { documents: [documentRecord] })
+  await page.route('**/api/library/grounded-chat-doc/pdf', route => route.fulfill({
+    status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
+  }))
+  const conversation = {
+    id: 'conv-ev-clip', kind: 'document', target: documentRecord.id,
+    target_label: 'Grounded Paper', title: 'Evidence hover test', legacy: 0,
+    created_at: documentRecord.created_at,
+  }
+  const evidenceItem = {
+    evidence_id: 'ev_clip',
+    page_num: 1,
+    section: 'Page 1',
+    quote: 'Decoding human brain activity into natural language from functional MRI (fMRI) scales as $O(TL)$ in cross-attention layers.',
+    translation_quote: '{"translation": "BIT-LLM: 기능적 자기공명영상\\n\\nChae Lynn $\\\\mathbf { K i m } ^ { 1 }$ Ji Yun Park\\n\\n강력한 사전 학습된 언어 사전 (pre-trained language pri',
+    occurrence: 1,
+  }
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({ json: { conversation, messages: [
+      { id: 1, role: 'user', content: '이건 약간 캐시처럼 사용한다는 말인가?', stale: false },
+      {
+        id: 2, role: 'assistant', stale: false,
+        content: '[p.1] 왼쪽 시작 근거입니다.\n\n- 아주 긴 설명 문장의 오른쪽 끝부분에도 근거 인용이 위치할 수 있으며 화면 밖으로 잘리면 안 됩니다 [p.1]\n\n- 아래쪽 중간 문장의 근거입니다 [p.1]',
+        evidence: [evidenceItem],
+        verification: { status: 'verified_structure', risks: [] },
+      },
+    ] } })
+    : route.fulfill({ json: { conversations: [conversation] } }))
+
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=grounded-chat-doc' })
+  await expect(page.locator('.workspace-document-frame:not([hidden])').contentFrame().locator('#document-find')).toBeVisible({ timeout: 20000 })
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('#ai-panel')).toBeVisible()
+
+  const citations = page.locator('#ai-panel-messages .chat-page-citation')
+  await expect(citations).toHaveCount(3)
+
+  const measureHovered = async (locator) => {
+    await locator.hover()
+    return locator.evaluate(btn => {
+      const card = btn.querySelector('.chat-evidence-card')
+      const panel = btn.closest('.ai-panel')
+      const msg = btn.closest('.chat-message')
+      const cardRect = card.getBoundingClientRect()
+      const panelRect = panel.getBoundingClientRect()
+      return {
+        position: getComputedStyle(card).position,
+        msgTransform: getComputedStyle(msg).transform,
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        panelRect: { left: panelRect.left, right: panelRect.right, width: panelRect.width },
+        cardRect: { left: cardRect.left, right: cardRect.right, top: cardRect.top, bottom: cardRect.bottom, width: cardRect.width, height: cardRect.height },
+      }
+    })
+  }
+
+  for (let i = 0; i < 3; i++) {
+    const g = await measureHovered(citations.nth(i))
+    expect(g.position).toBe('fixed')
+    expect(g.msgTransform).toBe('none')
+    expect(g.cardRect.width).toBeGreaterThan(250)
+    expect(g.cardRect.left).toBeGreaterThanOrEqual(g.panelRect.left)
+    expect(g.cardRect.right).toBeLessThanOrEqual(g.panelRect.right)
+    expect(g.cardRect.top).toBeGreaterThanOrEqual(0)
+    expect(g.cardRect.bottom).toBeLessThanOrEqual(g.viewport.height)
+  }
+
+  // Verify LaTeX formulas render properly via KaTeX inside the evidence card
+  // and legacy truncated JSON translation wrappers are unwrapped cleanly.
+  const latexState = await citations.first().evaluate(btn => {
+    const card = btn.querySelector('.chat-evidence-card')
+    const katexNodes = [...card.querySelectorAll('.katex')]
+    const baseDisplay = card.querySelector('.katex .base')
+      ? getComputedStyle(card.querySelector('.katex .base')).display
+      : null
+    const clone = card.cloneNode(true)
+    clone.querySelectorAll('.katex-mathml').forEach(el => el.remove())
+    return {
+      katexCount: katexNodes.length,
+      baseDisplay,
+      text: clone.textContent || '',
+    }
+  })
+  expect(latexState.katexCount).toBeGreaterThanOrEqual(2)
+  expect(latexState.baseDisplay).not.toBe('block')
+  expect(latexState.text).not.toContain('"translation"')
+  expect(latexState.text).not.toContain('\\mathbf')
+  expect(latexState.text).not.toContain('\\n')
+
+  // Narrower AI panel (280px < 320px card): card floats over viewport without clipping.
+  await page.evaluate(() => { document.body.style.setProperty('--ai-panel-width', '280px') })
+  const narrow = await measureHovered(citations.first())
+  expect(narrow.position).toBe('fixed')
+  expect(narrow.cardRect.width).toBeGreaterThan(300)
+  expect(narrow.cardRect.left).toBeGreaterThanOrEqual(0)
+  expect(narrow.cardRect.right).toBeLessThanOrEqual(narrow.viewport.width)
+  expect(narrow.cardRect.top).toBeGreaterThanOrEqual(0)
+  expect(narrow.cardRect.bottom).toBeLessThanOrEqual(narrow.viewport.height)
 })

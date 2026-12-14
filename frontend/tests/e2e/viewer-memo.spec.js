@@ -461,7 +461,7 @@ test('코드블록, 콜아웃, 중첩 목록과 표를 메모에서 렌더링한
     ].join('\n'),
   })
 
-  const rendered = activeReader(page).locator('.floating-memo-render')
+  const rendered = activeReader(page).locator('.floating-memo .floating-memo-render')
   await expect(rendered.locator('pre code')).toContainText('const answer = 42')
   await expect(rendered.locator('blockquote .memo-callout-marker')).toContainText('확인 필요')
   await expect(rendered.locator('ul ul')).toContainText('하위 항목')

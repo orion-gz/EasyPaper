@@ -1,7 +1,7 @@
 /* Shared by desktop update settings and the automatic update dialog. */
 .release-notes-content {
   min-width: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.6;
   color: var(--text-primary);
   overflow-wrap: anywhere;

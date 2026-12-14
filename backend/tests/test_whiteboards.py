@@ -49,11 +49,12 @@ def test_whiteboard_crud_versioning_and_duplicate(test_client, isolated_dirs):
     assert board["item_count"] == 2
     assert board["viewport"] == {"x": -120.0, "y": 40.0, "zoom": 0.8}
 
-    # List reflects summary
+    # List reflects summary, with a thumbnail outline (unsized items get a default box)
     listed = test_client.get("/api/whiteboards")
     assert listed.status_code == 200
     assert len(listed.json()["whiteboards"]) == 1
     assert listed.json()["whiteboards"][0]["id"] == board_id
+    assert listed.json()["whiteboards"][0]["preview"] == [["page", 10, 20, 160, 120], ["markdown", 320, 20, 160, 120]]
 
     # Update with matching expected_version succeeds and increments version
     updated = test_client.patch(
@@ -100,8 +101,47 @@ def test_whiteboard_ownership_isolation(test_client, isolated_dirs):
 def test_whiteboard_suggested_links_citations_and_concepts(test_client, isolated_dirs):
     db = isolated_dirs["db"]
     _ensure_user(db, "testuser")
-    db.db_save_document("doc_a", "testuser", "a.pdf", "/x/a.pdf", 4, {"title": "Paper A", "categories": ["LLM"]})
-    db.db_save_document("doc_b", "testuser", "b.pdf", "/x/b.pdf", 5, {"title": "Paper B", "categories": ["LLM"]})
+    db.db_save_document(
+        "doc_a",
+        "testuser",
+        "a.pdf",
+        "/x/a.pdf",
+        4,
+        {
+            "title": "Paper A",
+            "categories": ["LLM"],
+            "paper_tags": {
+                "version": 3,
+                "source": "ai",
+                "primary_topics": [{"name": "Language Modeling", "confidence": 0.9}],
+                "domains": [{"name": "Systems & Hardware ML", "confidence": 0.9}],
+                "subdomains": [{"name": "GPU Attention Kernels", "confidence": 0.9}],
+                "methods": [{"name": "Attention & Sequence Architecture", "confidence": 0.9}],
+                "specific_methods": [],
+            },
+        },
+    )
+    db.db_save_document(
+        "doc_b",
+        "testuser",
+        "b.pdf",
+        "/x/b.pdf",
+        5,
+        {
+            "title": "Paper B",
+            "categories": ["LLM"],
+            "paper_tags": {
+                "version": 3,
+                "source": "ai",
+                "primary_topics": [{"name": "Language Modeling", "confidence": 0.9}],
+                "domains": [{"name": "Systems & Hardware ML", "confidence": 0.9}],
+                "subdomains": [{"name": "GPU Attention Kernels", "confidence": 0.9}],
+                "methods": [{"name": "Quantization & Compression", "confidence": 0.9}],
+                "specific_methods": [],
+            },
+        },
+    )
+    # doc_c only shares a broad legacy "LLM" category -> MUST NOT be spuriously linked
     db.db_save_document("doc_c", "testuser", "c.pdf", "/x/c.pdf", 6, {"title": "Paper C", "categories": ["LLM"]})
 
     with db.get_db() as conn:
@@ -127,8 +167,9 @@ def test_whiteboard_suggested_links_citations_and_concepts(test_client, isolated
     links = res.json()["links"]
     sources = {link["source"] for link in links}
     assert "citation" in sources
-    assert "shared_concepts" in sources
-    assert "shared_category" in sources
+    assert "domain_and_method" in sources
+    assert "shared_category" not in sources
+    assert not any(link["from_doc_id"] == "doc_c" or link["to_doc_id"] == "doc_c" for link in links)
 
 
 def test_whiteboard_ai_synthesize_streams_markdown(test_client, isolated_dirs, monkeypatch):
@@ -145,7 +186,10 @@ def test_whiteboard_ai_synthesize_streams_markdown(test_client, isolated_dirs, m
     }
     monkeypatch.setattr(upload_router, "ensure_session", lambda doc_id: doc_id in upload_router.sessions)
 
-    async def fake_stream_chat(system_prompt, history_messages, session_id=None, page_image_b64=None):
+    captured = {}
+
+    async def fake_stream_chat(system_prompt, history_messages, session_id=None, page_image_b64=None, config_group="chat"):
+        captured["config_group"] = config_group
         assert "Sparse attention reduces quadratic complexity" in system_prompt
         assert "My sticky note insight" in system_prompt
         yield "## Synthesis\n"
@@ -164,6 +208,7 @@ def test_whiteboard_ai_synthesize_streams_markdown(test_client, isolated_dirs, m
         },
     )
     assert res.status_code == 200
+    assert captured["config_group"] == "whiteboard"
     assert "text/event-stream" in res.headers["content-type"]
     body = res.text
     assert "## Synthesis" in body
@@ -298,7 +343,8 @@ def test_whiteboard_ai_auto_build_streams_ndjson_and_blocks_hallucinated_ids(tes
         json.dumps({"op": "add_synthesis", "title": "종합 인사이트", "content": "### 종합\n- 메모리와 연산 효율화 비교"}) + "\n",
     ]
 
-    async def fake_stream_chat(system_prompt, history_messages, session_id=None, page_image_b64=None):
+    async def fake_stream_chat(system_prompt, history_messages, session_id=None, page_image_b64=None, config_group="chat"):
+        assert config_group == "whiteboard"
         assert "doc_1" in system_prompt and "doc_2" in system_prompt and "doc_3" in system_prompt
         assert "doc_secret" not in system_prompt
         for line in ndjson_lines:
@@ -580,6 +626,42 @@ def test_whiteboard_ai_auto_build_seed_paper_discovery_and_hub_connections(test_
     assert fb_zones[0]["title"].startswith("1. 기준 논문")
     assert len(fb_conns) == 3
 
+    # 5. Skeleton mode never calls the LLM: zones + papers + connectors only
+    monkeypatch.setattr(llm_client, "stream_chat", fake_fail)  # would warn if called
+    res_sk = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={"scope": "seed", "seed_doc_id": "doc_seed", "max_papers": 5, "language": "ko", "skeleton": True},
+    )
+    assert res_sk.status_code == 200
+    sk_events = _parse_sse_events(res_sk.text)
+    assert not any(e.get("type") == "warning" for e in sk_events)
+    sk_ops = {e["command"]["op"] for e in sk_events if e.get("type") == "command"}
+    assert sk_ops <= {"set_title", "create_zone", "add_paper", "connect_papers"}
+    assert "connect_papers" in sk_ops
+    assert [e for e in sk_events if e.get("type") == "done"][0]["summary"]["skeleton"] is True
+
+    # 6. Fill mode: connectors already on the board are handed to the LLM
+    seen_prompts = []
+
+    async def fake_fill_stream(system_prompt, history_messages, session_id=None, page_image_b64=None, config_group="chat"):
+        seen_prompts.append(system_prompt)
+        yield json.dumps({"op": "connect_papers", "from_doc_id": "doc_seed", "to_doc_id": "doc_tfidf", "relation_type": "compares", "label": "Sparse", "explanation": "x"}) + "\n"
+
+    monkeypatch.setattr(llm_client, "stream_chat", fake_fill_stream)
+    res_fill = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={
+            "scope": "board",
+            "existing_doc_ids": ["doc_seed", "doc_tfidf"],
+            "expand_board_related": False,
+            "language": "ko",
+            "board_links": [{"from_doc_id": "doc_seed", "to_doc_id": "doc_tfidf", "label": "관련"}],
+        },
+    )
+    assert res_fill.status_code == 200
+    assert "[Connections Already Drawn On The Board]" in seen_prompts[0]
+    assert "doc_seed -> doc_tfidf (current label: 관련)" in seen_prompts[0]
+
 
 def test_whiteboard_ai_auto_build_external_recommendations_verify_links_and_dedup(test_client, isolated_dirs, monkeypatch):
     """Opt-in external recommendations verify arXiv URLs via OpenAlex, dedupe library titles, and enforce opt-in."""
@@ -645,7 +727,8 @@ def test_whiteboard_ai_auto_build_external_recommendations_verify_links_and_dedu
         }) + "\n",
     ]
 
-    async def fake_stream(system_prompt, history_messages, session_id=None, page_image_b64=None):
+    async def fake_stream(system_prompt, history_messages, session_id=None, page_image_b64=None, config_group="chat"):
+        assert config_group == "whiteboard"
         for line in ndjson:
             yield line
 
@@ -711,7 +794,8 @@ def test_whiteboard_ai_auto_build_external_recommendations_verify_links_and_dedu
     assert done_evt["summary"]["external_papers"] == 2
 
     # 3. Seed mode completeness safety net connects unlinked external recommendations to anchor paper
-    async def fake_seed_ext_stream(system_prompt, history_messages, session_id=None, page_image_b64=None):
+    async def fake_seed_ext_stream(system_prompt, history_messages, session_id=None, page_image_b64=None, config_group="chat"):
+        assert config_group == "whiteboard"
         assert "add_external_paper" in system_prompt
         for obj in [
             {"op": "create_zone", "zone_id": "z1", "title": "1. 기준 논문", "color": "blue"},
@@ -738,3 +822,21 @@ def test_whiteboard_ai_auto_build_external_recommendations_verify_links_and_dedu
         {c["from_doc_id"], c["to_doc_id"]} == {"doc_1", "ext_1"}
         for c in seed_conns
     )
+
+
+def test_whiteboard_preview_skips_unplaceable_shapes_and_caps_count():
+    from services.whiteboards import PREVIEW_MAX_SHAPES, preview_shapes
+
+    state = {
+        "frames": {"f": {"x": 0, "y": 0, "w": 400, "h": 300}},
+        "items": {
+            "nan": {"type": "sticky", "x": float("nan"), "y": 0},
+            "flat": {"type": "text", "x": 0, "y": 0, "w": -5, "h": 10},
+            "nox": {"type": "sticky", "y": 0},
+            "ok": {"type": "sticky", "x": 1.4, "y": 2.6, "w": 50, "h": 40},
+        },
+    }
+    assert preview_shapes(state) == [["frame", 0, 0, 400, 300], ["sticky", 1, 3, 50, 40]]
+
+    many = {"items": {str(i): {"type": "sticky", "x": i, "y": 0} for i in range(PREVIEW_MAX_SHAPES + 50)}}
+    assert len(preview_shapes(many)) == PREVIEW_MAX_SHAPES

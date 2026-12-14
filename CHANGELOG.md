@@ -2,6 +2,34 @@
 
 EasyPaper의 변경 이력입니다. 데스크톱 릴리스는 버전별로, 이전 변경 사항은 병합된 날짜별로 정리합니다.
 
+## 1.7.0 - 2026-12-11
+
+### 한국어 (1.6.9 → 1.7.0)
+
+- AI 패널이 현재 화면을 이해하도록 개선: 라이브러리, 노트, 기록, 대시보드, 화이트보드, Paper2Code 화면에 대해 질문할 수 있으며, 데이터베이스에서 만든 화면 맥락을 워크스페이스별로 분리된 페이지 대화에 스트리밍
+- 대화를 탐색·고정·잠금·삭제하는 AI 대화 페이지를 추가하고, 행 메뉴, 논문별 보기, 크기 조절 가능한 패널을 제공
+- 연구 답변에서 라이브러리 밖 논문을 OpenAlex로 확인하고, 로컬 전용 논문이 포함된 비교 질문은 외부 조회에서 제외하며, 중지해도 답변이 사라지지 않도록 확인 시간을 제한
+- 답변 링크를 앱 밖에서 열고, 선택·표시 논문 ID를 서버 한도로 제한하며, 라이브러리 범위 칩이 검색과 필터를 따르도록 하고, 노트 맥락에서 너무 큰 논문은 일부를 유지
+- 화이트보드와 Paper2Code 홈을 카드로 표시하고 상단 바에 뒤로/앞으로 이동을 추가했으며, 라이브러리·노트·기록의 페이지 부제를 제거
+- 업데이트 후 새 기능을 실제 화면 녹화로 소개하는 업데이트 둘러보기를 추가하고, 전역 AI 어시스턴트 패널을 안내
+- DocC JSON을 읽어 JS 전용 문서를 가져오고, 전체 문서 가져오기, 계층형 목차, DocC 그룹 제목을 지원
+- 설정 → 랩 모드에서 CLI 에이전트로 랩 서버를 설치: 생성된 설치 프롬프트가 Docker 또는 systemd를 묻고, 서버가 출력한 연결 코드를 앱이 해석
+- 케밥 메뉴가 UI 배율과 관계없이 버튼 아래에 열리도록 하고 기록 버튼 정렬을 수정
+- EasyPaper를 AGPL-3.0 라이선스로 공개
+
+### English (1.6.9 → 1.7.0)
+
+- Make the AI panel page-aware: ask about the Library, Notes, History, Dashboard, Whiteboard, and Paper2Code screens, with page context built from the database and streamed in page conversations kept separate per workspace.
+- Add an AI Chats page to browse, pin, lock, and delete conversations, with row menus, a by-paper view, and resizable panes.
+- Check papers outside the library on OpenAlex in research answers, keep compare questions about local-only papers out of external lookups, and bound the check so stopping cannot lose the answer.
+- Open answer links outside the app, cap selected and visible paper ids to server limits, make the library scope chip follow search and filters, and keep part of an oversized paper in notes context.
+- Show the Whiteboard and Paper2Code homes as cards with back/forward navigation in the top bar, and remove page subtitles from Library, Notes, and History.
+- Add an update tour with real-UI screen recordings that introduces new features after an update, including the global AI assistant panel.
+- Import JS-only documentation by reading DocC JSON, with full-document import, hierarchical outlines, and DocC group headings.
+- Install the Lab server with a CLI agent from Settings → Lab mode: the generated install prompt asks for Docker or systemd, and the server prints a connection code the app parses.
+- Open kebab menus under their button at any UI scale and align the history buttons.
+- License EasyPaper under AGPL-3.0.
+
 ## 1.6.9 - 2026-12-06
 
 ### 한국어 (1.6.8 → 1.6.9)

@@ -179,18 +179,20 @@ def _find_cross_page_split(item_text: str, current_fitz_text: str, next_fitz_tex
     if len(next_words) < 5:
         return None
 
-    next_head_words = next_words[:200]
-    next_head_str = ' '.join(next_head_words)
     curr_norm_str = ' '.join(_norm_words(current_fitz_text))
 
-    window = 4
-    found_split_word_idx = -1
-    for i in range(5, len(item_words) - window + 1):
-        probe = ' '.join(item_words[i:i + window])
-        if probe in next_head_str:
-            if probe not in curr_norm_str:
-                found_split_word_idx = i
-                break
+    def first_continuation(next_str: str, window: int) -> int:
+        for i in range(5, len(item_words) - window + 1):
+            probe = ' '.join(item_words[i:i + window])
+            if probe in next_str and probe not in curr_norm_str:
+                return i
+        return -1
+
+    found_split_word_idx = first_continuation(' '.join(next_words[:200]), 4)
+    if found_split_word_idx == -1:
+        # The next page may draw a figure or table first, pushing the continuation past
+        # its first 200 words. Anywhere on that page, demand a stricter 8-word match.
+        found_split_word_idx = first_continuation(' '.join(next_words), 8)
 
     if found_split_word_idx == -1:
         return None
@@ -226,7 +228,7 @@ def sanitize_mineru_pages(pages: List[Dict[str, Any]], pdf_path: str) -> List[Di
         for block in curr_p.get("blocks", []):
             txt = block.get("text", "")
             b_type = block.get("type", 0)
-            bbox = block.get("bbox", [0.0, 0.0, 1000.0, 1000.0])
+            bbox = block.get("bbox") or [0.0, 0.0, 1000.0, 1000.0]
 
             # 헤더/푸터 및 저널 메타데이터 블록 정제
             if b_type == 0 and len(txt) < 120 and (bbox[1] < 75.0 or bbox[3] > 905.0):
@@ -245,7 +247,7 @@ def sanitize_mineru_pages(pages: List[Dict[str, Any]], pdf_path: str) -> List[Di
 
                     b_next = dict(block)
                     b_next["text"] = part_next
-                    b_next["bbox"] = [100.0, 100.0, 900.0, 300.0]
+                    b_next["bbox"] = None  # layout matches the real glyphs on the next page
                     spillover_blocks.append(b_next)
                     continue
             new_curr_blocks.append(block)
@@ -305,7 +307,7 @@ def _build_mineru_pages(content_list: Any, total_pages: int = 0, pdf_path: Optio
                 item_next = dict(item)
                 item_next["page_idx"] = p_idx + 1
                 item_next["text"] = part_next
-                item_next["bbox"] = [100.0, 100.0, 900.0, 300.0]
+                item_next["bbox"] = None  # layout matches the real glyphs on the next page
                 adjusted_items.append(item_next)
                 continue
 
@@ -336,11 +338,13 @@ def _build_mineru_pages(content_list: Any, total_pages: int = 0, pdf_path: Optio
             raw_bbox = item.get("bbox")
             if raw_bbox and len(raw_bbox) == 4:
                 bbox = [float(c) for c in raw_bbox]
+            elif "bbox" in item and raw_bbox is None:
+                bbox = None  # cross-page spillover: position comes from the PDF text layer
             else:
                 bbox = [0.0, 0.0, 1000.0, 1000.0]
 
             # 저널 메타데이터/여백 헤더-푸터 추가 방어 (패턴 매칭)
-            if (bbox[1] < 75.0 or bbox[3] > 905.0) and len(txt) < 120:
+            if bbox and (bbox[1] < 75.0 or bbox[3] > 905.0) and len(txt) < 120:
                 if re.search(r'\b(?:Volume\s*\d+|Article\s*[a-z]?\d+|doi:|http[s]?://|www\.|Check\s+for\s+updates|esa|ECOSPHERE)\b', txt, re.IGNORECASE):
                     excluded = True
                 if txt.startswith("<sub>") and txt.endswith("</sub>"):
@@ -1135,6 +1139,7 @@ def render_image_crop_bytes(
     zoom: float = 2.0,
     min_output_width: Optional[int] = None,
     max_zoom: float = 6.0,
+    max_dimension: Optional[int] = None,
 ) -> Optional[bytes]:
     """render_image_crop과 동일한 크롭 결과를 디스크에 저장하지 않고 PNG 바이트로
     반환합니다. 지식 그래프의 Figure/Table 노드 상세보기처럼, 캐시 파일 없이
@@ -1145,16 +1150,21 @@ def render_image_crop_bytes(
     max_zoom). 상세 패널에서 이미지를 패널 폭(width:100%)에 맞춰 확대
     표시하는데 원본 해상도가 낮으면 작은 영역일수록 더 심하게 흐려 보이기
     때문 - 큰 그림/표는 애초에 zoom=2.0로도 충분히 선명해 영향이 없다.
+    max_dimension이 주어지면 긴 변이 해당 픽셀 수를 넘지 않도록 zoom 상한을
+    제한해 Vision LLM 입력 토큰 소모를 제어한다.
     """
     doc = fitz.open(pdf_path)
     try:
         if page_num < 1 or page_num > doc.page_count:
             return None
+        page_rect = doc[page_num - 1].rect
+        crop_width_pt = page_rect.width * (bbox_percent["width"] / 100)
+        crop_height_pt = page_rect.height * (bbox_percent["height"] / 100)
         effective_zoom = zoom
-        if min_output_width:
-            crop_width_pt = doc[page_num - 1].rect.width * (bbox_percent["width"] / 100)
-            if crop_width_pt > 0:
-                effective_zoom = max(zoom, min(max_zoom, min_output_width / crop_width_pt))
+        if min_output_width and crop_width_pt > 0:
+            effective_zoom = max(zoom, min(max_zoom, min_output_width / crop_width_pt))
+        if max_dimension and max(crop_width_pt, crop_height_pt) > 0:
+            effective_zoom = min(effective_zoom, max_dimension / max(crop_width_pt, crop_height_pt))
         pix = _crop_page_pixmap(doc, page_num, bbox_percent, effective_zoom)
         if pix is None:
             return None

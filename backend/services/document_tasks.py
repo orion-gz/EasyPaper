@@ -13,7 +13,11 @@ import httpx
 
 from services.db import get_db
 
-TASK_KINDS = {"parse", "translate", "keywords", "summary", "primer", "chapter_summary", "full_summary", "classification"}
+TASK_KINDS = {
+    "parse", "translate", "keywords", "summary", "primer", "chapter_summary",
+    "full_summary", "classification", "paper2code_eligibility",
+    "paper2code_generate", "paper2code_full_example",
+}
 TASK_STATUSES = {"queued", "running", "retry_wait", "succeeded", "partial_failed", "failed", "cancelled"}
 PAGE_STATUSES = {"queued", "running", "retry_wait", "succeeded", "failed", "cancelled"}
 RECOVERABLE_STATUSES = {"queued", "running", "retry_wait"}

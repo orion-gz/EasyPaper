@@ -142,7 +142,7 @@ test('OCR completion preserves memo editing and relocates highlights and underli
   await page.reload()
   await expect(reader(page, 'tab-a').locator('#document-find')).toBeVisible({ timeout: 20000 })
   await expect(reader(page, 'tab-a').locator('.pdf-annotation-highlight')).toHaveAttribute('data-start-offset', '11')
-  await expect(reader(page, 'tab-a').locator('.floating-memo-render')).toHaveText('편집 중인 메모 📚')
+  await expect(reader(page, 'tab-a').locator('.floating-memo .floating-memo-render')).toHaveText('편집 중인 메모 📚')
 })
 
 test('unmatched OCR annotations stay stored without marking unrelated text', async ({ page }) => {
@@ -182,13 +182,14 @@ test('common shell, document isolation, menu singleton, close and restore', asyn
   await setup(page)
   await open(page, 'tab-a')
   await openReaderTools(reader(page, 'tab-a'))
-  await reader(page, 'tab-a').locator('#chat-input').fill('Draft A')
+  // A marker on the frame window shows whether a document kept its live state.
+  await reader(page, 'tab-a').locator('body').evaluate(() => { window.__liveMarker = 'A' })
   await openReaderTools(reader(page, 'tab-a'))
   await reader(page, 'tab-a').locator('#document-tool-notes').click()
   await open(page, 'tab-b')
-  await expect(reader(page, 'tab-b').locator('#chat-input')).toHaveValue('')
+  expect(await reader(page, 'tab-b').locator('body').evaluate(() => window.__liveMarker)).toBeUndefined()
   await tab(page, 'document:tab-a').click()
-  await expect(reader(page, 'tab-a').locator('#chat-input')).toHaveValue('Draft A')
+  expect(await reader(page, 'tab-a').locator('body').evaluate(() => window.__liveMarker)).toBe('A')
   await expect(reader(page, 'tab-a').locator('#document-tool-notes')).toHaveAttribute('aria-selected', 'true')
   await page.locator('.sidebar-nav-item[data-page="library"]').click()
   await page.locator('.sidebar-nav-item[data-page="library"]').click()
@@ -200,8 +201,7 @@ test('common shell, document isolation, menu singleton, close and restore', asyn
   await expect(page.locator('iframe[data-document-id="tab-a"]')).toHaveCount(0)
   await tab(page, 'document:tab-a').click()
   await expect(reader(page, 'tab-a').locator('#document-tool-notes')).toHaveAttribute('aria-selected', 'true', { timeout: 20000 })
-  await reader(page, 'tab-a').locator('#document-tool-chat').click()
-  await expect(reader(page, 'tab-a').locator('#chat-input')).toHaveValue('')
+  expect(await reader(page, 'tab-a').locator('body').evaluate(() => window.__liveMarker)).toBeUndefined()
   await page.locator('.workspace-tab[data-tab-id="document:tab-a"] .workspace-tab-close').click()
   await expect(page.locator('.workspace-tab[data-tab-id="document:tab-a"]')).toHaveCount(0)
   expect(errors).toEqual([])
@@ -218,7 +218,7 @@ test('keyboard tabs and all menu entries share the tab bar', async ({ page }) =>
   await page.keyboard.press('Home')
   await expect(page.locator('.workspace-tab:first-child [role="tab"]')).toHaveAttribute('aria-selected', 'true')
 })
-test('compact tabs and original chat composer keep working with toolbar auto hide', async ({ page }) => {
+test('compact tabs and the AI panel composer keep working with toolbar auto hide', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('easypaper_toolbar_autohide', 'true'))
   await setup(page)
   await open(page, 'tab-a')
@@ -227,7 +227,7 @@ test('compact tabs and original chat composer keep working with toolbar auto hid
   expect(await page.locator('#tab-workspace .workspace-topnav').evaluate(element => element.getBoundingClientRect().height)).toBe(48)
   await expect(frame.locator('.document-panel-tabs')).toContainText('메모')
   await expect(frame.locator('.document-panel-tabs')).toContainText('주석')
-  await expect(frame.locator('.chat-input-footer #chat-sidebar-provider')).toBeAttached()
+  await expect(page.locator('#ai-panel .chat-input-footer #ai-panel-provider')).toBeAttached()
 
   const scroll = frame.locator('#viewer-scroll-container')
   await scroll.evaluate(element => {
@@ -299,17 +299,17 @@ test('AI response stays in its document after switching and closing the tab', as
     await route.fulfill({ contentType: 'text/event-stream', body: 'event: answer\ndata: {"delta":"Answer for document A"}\n\nevent: done\ndata: {}\n\n' })
   })
   await open(page, 'tab-a')
-  await openReaderTools(reader(page, 'tab-a'))
-  await reader(page, 'tab-a').locator('#chat-input').fill('Question A')
-  await reader(page, 'tab-a').locator('#chat-input').press('Enter')
+  await page.locator('#ai-panel-toggle').click()
+  await page.locator('#ai-panel-input').fill('Question A')
+  await page.locator('#ai-panel-input').press('Enter')
   await expect.poll(() => request?.session_id).toBe('tab-a')
-  await expect(page.locator('.workspace-tab[data-tab-id="document:tab-a"] .busy')).toBeVisible()
   await open(page, 'tab-b')
   await page.locator('.workspace-tab[data-tab-id="document:tab-a"] .workspace-tab-close').click()
-  await expect(page.locator('iframe[data-document-id="tab-a"]')).toHaveCount(1)
-  release()
+  // The answer streams in the shell panel, so closing the reader does not wait for it.
   await expect(page.locator('iframe[data-document-id="tab-a"]')).toHaveCount(0)
-  await expect(reader(page, 'tab-b').locator('#chat-messages')).not.toContainText('Answer for document A')
+  release()
+  await expect(page.locator('#ai-panel-messages')).not.toContainText('Question A')
+  await expect(page.locator('#ai-panel-messages')).not.toContainText('Answer for document A')
 })
 
 test('inactive PDF canvases are released and resume on activation', async ({ page }) => {

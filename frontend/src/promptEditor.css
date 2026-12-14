@@ -1,5 +1,5 @@
 .prompt-editor { min-width: 0; border: 0; padding: 0; margin: 0; color: var(--text-primary); }
-.prompt-editor legend { font-size: 13.5px; font-weight: 650; color: var(--text-primary); margin-bottom: .35rem; }
+.prompt-editor legend { font-size: 14px; font-weight: 650; color: var(--text-primary); margin-bottom: .35rem; }
 .prompt-editor [data-role="simple"] > p,
 .prompt-editor [data-role="advanced"] > p {
   margin: .6rem 0 .4rem;

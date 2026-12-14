@@ -128,3 +128,15 @@ test('interactive chat widget and sandbox visual toggles default to enabled and 
   assert.equal(getModeSetting('disableSandboxChatVisuals', 'general', storage), true)
   assert.equal(getModeSetting('disableSandboxChatVisuals', 'research', storage), false)
 })
+
+test('Figure/Table AI 자동 설명 설정은 기본 꺼짐이며 모드별로 독립 저장한다', () => {
+  const storage = memoryStorage()
+  assert.equal(getModeDefaults('research').figureAutoExplain, false)
+  assert.equal(getModeDefaults('general').figureAutoExplain, false)
+  assert.equal(getModeSetting('figureAutoExplain', 'research', storage), false)
+
+  setModeSetting('figureAutoExplain', 'research', true, storage)
+  assert.equal(storage.getItem(modeSettingStorageKey('figureAutoExplain', 'research')), 'true')
+  assert.equal(getModeSetting('figureAutoExplain', 'research', storage), true)
+  assert.equal(getModeSetting('figureAutoExplain', 'general', storage), false)
+})

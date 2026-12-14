@@ -20,8 +20,8 @@ def document(isolated_dirs, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_pdf_metadata_text_and_history_do_not_wait_for_analysis(document, monkeypatch):
-    from routers import upload, library, chat
+async def test_pdf_metadata_and_text_do_not_wait_for_analysis(document, monkeypatch):
+    from routers import upload, library
     from services import document_preparation as preparation
     started, release = threading.Event(), threading.Event()
     calls = []
@@ -46,7 +46,6 @@ async def test_pdf_metadata_text_and_history_do_not_wait_for_analysis(document, 
         text = await asyncio.wait_for(upload.get_pdf_text_layer('book', 1, 'testuser', nonblocking=True), .5)
         assert text['recovery'] is None
         assert text['preparation']['status'] == 'running'
-        assert await asyncio.wait_for(chat.get_chat_history('book', 'testuser'), .5) == {'history': []}
         assert calls == ['book']
     finally:
         release.set()
@@ -90,7 +89,6 @@ def test_foreign_document_cannot_start_preparation(test_client, isolated_dirs, m
     assert test_client.get('/api/library/foreign-book').status_code == 404
     assert test_client.get('/api/library/foreign-book/preparation').status_code == 404
     assert test_client.get('/api/pdf-text/foreign-book/1?nonblocking=true').status_code == 404
-    assert test_client.get('/api/chat/foreign-book/history').status_code == 404
 
 
 @pytest.mark.asyncio

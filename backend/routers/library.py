@@ -1227,7 +1227,7 @@ async def resolve_library_reference(doc_id: str, ref_num: str, current_user: str
     """특정 번호의 참고문헌을 외부(OpenAlex, 가능하면 arXiv)에서
     검색해 링크를 반환합니다. 결과(성공/실패 모두)는 캐시해 같은 항목을
     반복 조회하지 않습니다."""
-    require_owned_document(doc_id, current_user)
+    doc = require_owned_document(doc_id, current_user)
 
     from services.library import get_page_insight, save_page_insight
 
@@ -1254,6 +1254,8 @@ async def resolve_library_reference(doc_id: str, ref_num: str, current_user: str
     if not ref_text:
         raise HTTPException(status_code=404, detail="해당 번호의 참고문헌을 찾을 수 없습니다.")
 
+    from services.processing_policy import ensure_external_lookup_allowed
+    ensure_external_lookup_allowed(doc)
     from services.reference_linker import resolve_reference
     result = await resolve_reference(ref_text)
     save_page_insight(doc_id, 0, "reference_url", json.dumps(result or {}, ensure_ascii=False), suffix=cache_suffix)
@@ -1306,6 +1308,103 @@ async def post_reference_analysis(doc_id: str, ref_key: str, body: ReferenceAnal
         import logging
         logging.getLogger(__name__).exception("Reference analysis failed for %s", doc_id)
         raise HTTPException(502, "Reference analysis failed; retry later") from exc
+
+
+class EquationBBox(BaseModel):
+    left: float
+    top: float
+    width: float
+    height: float
+
+
+class FigureExplanationRequest(BaseModel):
+    label: str = Field(min_length=1, max_length=80)
+    target_lang: str = "ko"
+    figure_page: int | None = Field(default=None, ge=1)
+    force: bool = False
+    bbox: EquationBBox | None = None
+
+    @field_validator("target_lang")
+    @classmethod
+    def validate_language(cls, value):
+        from services.languages import normalize_document_language
+        return normalize_document_language(value)
+
+    @model_validator(mode="after")
+    def validate_target(self):
+        from services.figure_explanation import normalize_equation_bbox, parse_figure_label
+        if self.bbox is not None:
+            if (self.label or "").strip() != "Equation":
+                raise ValueError("Bounding box is only supported for unnumbered Equation targets")
+            if self.figure_page is None:
+                raise ValueError("figure_page is required for unnumbered Equation targets")
+            norm = normalize_equation_bbox(self.bbox.model_dump())
+            self.label = "Equation"
+            self.bbox = EquationBBox(**norm)
+            return self
+        kind, identifier = parse_figure_label(self.label)
+        self.label = f"{kind} {identifier}"
+        return self
+
+
+@router.get("/library/{doc_id}/figures/explanation")
+async def get_figure_explanation(
+    doc_id: str,
+    label: str = Query(min_length=1, max_length=80),
+    figure_page: int = Query(ge=1),
+    target_lang: str = "ko",
+    left: float | None = Query(default=None),
+    top: float | None = Query(default=None),
+    width: float | None = Query(default=None),
+    height: float | None = Query(default=None),
+    current_user: str = Depends(get_current_user),
+):
+    doc = require_owned_document(doc_id, current_user)
+    from services.languages import normalize_document_language
+    from services.figure_explanation import get_cached_explanation, normalize_equation_bbox, parse_figure_label
+    coords = (left, top, width, height)
+    has_any_coord = any(v is not None for v in coords)
+    bbox = None
+    try:
+        target_lang = normalize_document_language(target_lang)
+        if has_any_coord:
+            if any(v is None for v in coords):
+                raise ValueError("All bounding box coordinates (left, top, width, height) are required")
+            if (label or "").strip() != "Equation":
+                raise ValueError("Bounding box is only supported for unnumbered Equation targets")
+            bbox = normalize_equation_bbox({"left": left, "top": top, "width": width, "height": height})
+        else:
+            parse_figure_label(label)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return get_cached_explanation(doc, label, figure_page, target_lang, bbox=bbox)
+
+
+@router.post("/library/{doc_id}/figures/explanation")
+async def post_figure_explanation(
+    doc_id: str,
+    body: FigureExplanationRequest,
+    current_user: str = Depends(get_current_user),
+):
+    doc = require_owned_document(doc_id, current_user)
+    from services import figure_explanation
+    try:
+        return await figure_explanation.request_explanation(
+            doc,
+            body.label,
+            body.target_lang,
+            figure_page=body.figure_page,
+            force=body.force,
+            bbox=body.bbox.model_dump() if body.bbox is not None else None,
+        )
+    except HTTPException:
+        raise
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(504, "Figure explanation timed out") from exc
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).exception("Figure explanation failed for %s", doc_id)
+        raise HTTPException(502, "Figure explanation failed; retry later") from exc
 
 
 @router.get("/library/{doc_id}/annotations")
@@ -1376,7 +1475,7 @@ async def update_paper_tags(
     current_user: str = Depends(get_current_user),
 ):
     """Persist an explicit user tag decision and protect it from AI backfills."""
-    require_owned_document(doc_id, current_user)
+    doc = require_owned_document(doc_id, current_user)
     from services.paper_tags import flatten_categories, normalize_tag_items
 
     items = []
@@ -1385,6 +1484,25 @@ async def update_paper_tags(
         if not isinstance(values, list):
             raise HTTPException(status_code=400, detail=f"{field}는 배열이어야 합니다.")
         items.extend({"name": name, "role": role, "confidence": 1.0, "evidence": "사용자 지정"} for name in values)
+
+    existing_tags = ((doc.get("metadata") or {}).get("paper_tags") or {}) if isinstance(doc, dict) else {}
+    for field, role in (("subdomains", "subdomain"), ("specific_methods", "specific_method")):
+        if field in payload:
+            values = payload.get(field, [])
+            if not isinstance(values, list):
+                raise HTTPException(status_code=400, detail=f"{field}는 배열이어야 합니다.")
+            items.extend({"name": name, "role": role, "confidence": 1.0, "evidence": "사용자 지정"} for name in values)
+        else:
+            for existing_item in existing_tags.get(field, []) or []:
+                raw_name = existing_item.get("name") if isinstance(existing_item, dict) else existing_item
+                if isinstance(raw_name, str) and raw_name.strip():
+                    items.append({
+                        "name": raw_name.strip(),
+                        "role": role,
+                        "confidence": existing_item.get("confidence", 0.9) if isinstance(existing_item, dict) else 0.9,
+                        "evidence": existing_item.get("evidence", "") if isinstance(existing_item, dict) else "",
+                    })
+
     paper_tags = normalize_tag_items(items, source="user")
     if not paper_tags.get("primary_topics"):
         raise HTTPException(status_code=400, detail="핵심 주제를 하나 이상 선택해 주세요.")
@@ -1445,11 +1563,16 @@ async def get_library_bibliography(
     if cached and not refresh:
         return cached
 
+    empty = {"venue": None, "doi": None, "arxiv_id": None, "citation_count": None}
+    from services.processing_policy import has_local_only
+    if has_local_only([doc]):
+        return cached or empty  # not cached: lifting the policy later should look it up
+
     from services.reference_linker import resolve_paper_metadata
     title = meta.get("title") or doc.get("filename") or ""
     result = await resolve_paper_metadata(title)
 
-    bibliography = result or {"venue": None, "doi": None, "arxiv_id": None, "citation_count": None}
+    bibliography = result or empty
     patch_document_metadata(doc_id, {"bibliography": bibliography})
     return bibliography
 

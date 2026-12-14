@@ -14,26 +14,14 @@
   "chat:code.label": {
     "description": "Code"
   },
-  "chat:compare.lead": {
-    "description": "Empty-state lead copy in multi-document compare chat."
-  },
-  "chat:compare.promptLimits": {
-    "description": "Starter prompt chip in compare chat asking about shared limitations."
-  },
   "chat:compare.promptMethod": {
     "description": "Starter prompt chip in compare chat comparing methodologies."
-  },
-  "chat:compare.promptResults": {
-    "description": "Starter prompt chip in compare chat comparing results and metrics."
   },
   "chat:composer.removeQuote": {
     "description": "Accessible label for removing an attached passage or figure chip in the chat composer."
   },
   "chat:composer.send": {
     "description": "Accessible label and tooltip for the chat prompt submit button."
-  },
-  "chat:composer.shortcutHint": {
-    "description": "Keyboard shortcut hint shown in compare and drawer chat composers."
   },
   "chat:composer.stop": {
     "description": "Accessible label and tooltip for stopping an active streaming AI response."
@@ -95,14 +83,8 @@
   "chat:readerPrompt.section": {
     "description": "Suggested first question about the section in reader chat."
   },
-  "chat:readerScope.image": {
-    "description": "Context label above the reader chat input when asking about the image."
-  },
   "chat:readerScope.page": {
     "description": "Context label above the reader chat input when asking about the page."
-  },
-  "chat:readerScope.quote": {
-    "description": "Context label above the reader chat input when asking about the quote."
   },
   "chat:readerScope.section": {
     "description": "Context label above the reader chat input when asking about the section."
@@ -112,33 +94,6 @@
   },
   "chat:staleRevision": {
     "description": "Badge for an assistant response generated from an older document revision."
-  },
-  "chat:suggestions.general.cautions": {
-    "description": "Suggested general-document cautions question"
-  },
-  "chat:suggestions.general.procedure": {
-    "description": "Suggested general-document procedure question"
-  },
-  "chat:suggestions.general.summary": {
-    "description": "Suggested general-document summary question"
-  },
-  "chat:suggestions.label": {
-    "description": "Heading above suggested document-chat questions"
-  },
-  "chat:suggestions.research.method": {
-    "description": "Suggested research-paper methodology question"
-  },
-  "chat:suggestions.research.results": {
-    "description": "Suggested research-paper results question"
-  },
-  "chat:suggestions.research.summary": {
-    "description": "Suggested research-paper summary question"
-  },
-  "chat:welcome.general": {
-    "description": "Welcome message in general-document chat"
-  },
-  "chat:welcome.research": {
-    "description": "Welcome message in research-paper chat"
   },
   "common:addMenu.close": {
     "description": "Accessible label for closing the library add menu"
@@ -335,26 +290,8 @@
   "common:language.zh-Hant": {
     "description": "Traditional Chinese"
   },
-  "common:legacy.documentCopy.chat-drawer-input.general": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 이 문서에 대해 질문해보세요..."
-  },
-  "common:legacy.documentCopy.chat-drawer-input.research": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 이 논문에 대해 질문해보세요..."
-  },
   "common:legacy.documentCopy.chatEmpty": {
     "description": "Empty AI chat list guidance in general document mode."
-  },
-  "common:legacy.documentCopy.compare-chat-input.general": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 선택한 문서들에 대해 비교 질문을 해보세요..."
-  },
-  "common:legacy.documentCopy.compare-chat-input.research": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 선택한 논문들에 대해 비교 질문을 해보세요..."
-  },
-  "common:legacy.documentCopy.compareHeading.general": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 문서 비교 채팅"
-  },
-  "common:legacy.documentCopy.compareHeading.research": {
-    "description": "Mode-specific document terminology for shared application controls and messages: 논문 비교 채팅"
   },
   "common:legacy.documentCopy.compareLabel.general": {
     "description": "Mode-specific document terminology for shared application controls and messages: 문서 비교"
@@ -3908,9 +3845,6 @@
   "common:researchGraph.actions.aiChat": {
     "description": "Button label to open the AI chat drawer for a paper from Research Graph."
   },
-  "common:researchGraph.actions.compareConnected": {
-    "description": "Action menu item to compare a paper with its connected papers."
-  },
   "common:researchGraph.actions.comparePapers": {
     "description": "Button label to start multi-paper compare chat from Research Graph."
   },
@@ -3964,156 +3898,6 @@
   },
   "common:researchGraph.brief.title": {
     "description": "Heading for the Research Graph right panel when no node is selected."
-  },
-  "common:researchGraph.chat.askAboutNode": {
-    "description": "CTA button in node details panel to open right-sidebar AI Q&A referencing the node and its related papers"
-  },
-  "common:researchGraph.chat.clearThread": {
-    "description": "Button to start a fresh AI Q&A thread for the current graph node"
-  },
-  "common:researchGraph.chat.clickNodeHint": {
-    "description": "Hint explaining that clicking any graph node updates AI Q&A references automatically"
-  },
-  "common:researchGraph.chat.contextSummary": {
-    "description": "Summary pill showing count of papers referenced by Research Graph AI Q&A"
-  },
-  "common:researchGraph.chat.contextSummarySingle": {
-    "description": "Summary pill when exactly one paper is referenced by Research Graph AI Q&A"
-  },
-  "common:researchGraph.chat.copied": {
-    "description": "Toast notification when an AI Q&A reply is copied"
-  },
-  "common:researchGraph.chat.copy": {
-    "description": "Copy button label beneath an AI assistant reply in Research Graph Q&A"
-  },
-  "common:researchGraph.chat.copyError": {
-    "description": "Toast notification when copying an AI Q&A reply fails"
-  },
-  "common:researchGraph.chat.dataCitations": {
-    "description": "Badge showing count of citation edges included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataConcepts": {
-    "description": "Badge showing count of extracted concepts included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataFigures": {
-    "description": "Badge showing count of cached figures/tables included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataHeading": {
-    "description": "Section heading for non-paper graph metadata badges included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataLinks": {
-    "description": "Badge showing count of user-created paper links included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataMemos": {
-    "description": "Badge showing count of user memos included in AI Q&A context"
-  },
-  "common:researchGraph.chat.dataTags": {
-    "description": "Badge showing count of research tags included in AI Q&A context"
-  },
-  "common:researchGraph.chat.emptyLeadGroup": {
-    "description": "Empty-state lead text when focusing a concept, tag, recommendation, or whole graph"
-  },
-  "common:researchGraph.chat.emptyLeadPaper": {
-    "description": "Empty-state lead text when focusing a paper with connected papers"
-  },
-  "common:researchGraph.chat.emptyLeadSingle": {
-    "description": "Empty-state lead text when focusing a standalone paper without connected papers"
-  },
-  "common:researchGraph.chat.errorPrefix": {
-    "description": "Prefix before error details when a Research Graph AI Q&A request fails"
-  },
-  "common:researchGraph.chat.excludePaperAria": {
-    "description": "Checkbox aria-label to include or exclude a related paper in AI Q&A context"
-  },
-  "common:researchGraph.chat.focusPaperBtn": {
-    "description": "Button tooltip to focus a referenced paper node on the Research Graph canvas"
-  },
-  "common:researchGraph.chat.hudBtn": {
-    "description": "Top-right canvas HUD pill button to open the Research Graph AI Q&A sidebar"
-  },
-  "common:researchGraph.chat.hudTooltip": {
-    "description": "Tooltip for the top-right Research Graph AI Q&A button"
-  },
-  "common:researchGraph.chat.noPapers": {
-    "description": "Empty-state message when the user has no research papers available for graph Q&A"
-  },
-  "common:researchGraph.chat.overviewTitle": {
-    "description": "Context title shown in Research Graph AI Q&A when no specific node is selected"
-  },
-  "common:researchGraph.chat.placeholderNode": {
-    "description": "Chat composer placeholder when a specific graph node is focused"
-  },
-  "common:researchGraph.chat.placeholderOverview": {
-    "description": "Chat composer placeholder when asking about the whole Research Graph"
-  },
-  "common:researchGraph.chat.primaryBadge": {
-    "description": "Badge identifying the primary focused paper in the referenced papers list"
-  },
-  "common:researchGraph.chat.relCitedBy": {
-    "description": "Relation badge for papers citing the focused paper"
-  },
-  "common:researchGraph.chat.relCites": {
-    "description": "Relation badge for papers cited by the focused paper"
-  },
-  "common:researchGraph.chat.relConceptPaper": {
-    "description": "Relation badge for papers connected to a focused concept node"
-  },
-  "common:researchGraph.chat.relHubPaper": {
-    "description": "Relation badge for top hub papers in whole-graph overview Q&A"
-  },
-  "common:researchGraph.chat.relRecSource": {
-    "description": "Relation badge for library papers backing a recommended ghost paper node"
-  },
-  "common:researchGraph.chat.relSharedConcept": {
-    "description": "Relation badge for papers sharing extracted concepts"
-  },
-  "common:researchGraph.chat.relSharedTag": {
-    "description": "Relation badge for papers sharing research tags"
-  },
-  "common:researchGraph.chat.relSharedTopic": {
-    "description": "Relation badge for papers sharing the same primary topic"
-  },
-  "common:researchGraph.chat.relSimilarConcept": {
-    "description": "Relation badge for papers connected via an AI-similar concept edge"
-  },
-  "common:researchGraph.chat.relTagPaper": {
-    "description": "Relation badge for papers connected to a focused tag node"
-  },
-  "common:researchGraph.chat.relUserLink": {
-    "description": "Relation badge prefix for user-created paper links in referenced sources"
-  },
-  "common:researchGraph.chat.shortcutHint": {
-    "description": "Keyboard shortcut hint in the Research Graph AI Q&A composer"
-  },
-  "common:researchGraph.chat.sourcesHeading": {
-    "description": "Section heading for the list of referenced papers in the AI Q&A context drawer"
-  },
-  "common:researchGraph.chat.starterConcept": {
-    "description": "Starter prompt chip comparing how a focused concept is used across connected papers"
-  },
-  "common:researchGraph.chat.starterNoteFigure": {
-    "description": "Starter prompt chip explaining a focused note or figure in graph context"
-  },
-  "common:researchGraph.chat.starterOverviewFlow": {
-    "description": "Starter prompt chip summarizing research threads across the whole graph"
-  },
-  "common:researchGraph.chat.starterOverviewOrder": {
-    "description": "Starter prompt chip asking for a recommended reading order across the graph"
-  },
-  "common:researchGraph.chat.starterPaperCompare": {
-    "description": "Starter prompt chip comparing a focused paper with its connected papers"
-  },
-  "common:researchGraph.chat.starterPaperPrereq": {
-    "description": "Starter prompt chip asking about prerequisite concepts from cited papers"
-  },
-  "common:researchGraph.chat.starterPaperSolo": {
-    "description": "Starter prompt chip summarizing a paper when no related papers are connected"
-  },
-  "common:researchGraph.chat.starterPaperSynthesis": {
-    "description": "Starter prompt chip synthesizing a paper's contributions with concepts and notes"
-  },
-  "common:researchGraph.chat.stopped": {
-    "description": "Toast notification when streaming AI Q&A generation is stopped by the user"
   },
   "common:researchGraph.citationRel.background": {
     "description": "Label for neutral background citations"
@@ -4238,6 +4022,24 @@
   "common:researchGraph.groups.untagged": {
     "description": "Group label for papers without primary topic"
   },
+  "common:researchGraph.heatmap.axisAll": {
+    "description": "Concept Heatmap axis filter button showing all concepts."
+  },
+  "common:researchGraph.heatmap.axisDomain": {
+    "description": "Concept Heatmap axis filter button showing only domain/task/dataset concepts."
+  },
+  "common:researchGraph.heatmap.axisDomainBadgeTitle": {
+    "description": "Tooltip on a paper's domain badge in Concept Heatmap."
+  },
+  "common:researchGraph.heatmap.axisFilterLabel": {
+    "description": "Accessible group label for the Concept Heatmap domain/methodology axis filter buttons."
+  },
+  "common:researchGraph.heatmap.axisMethod": {
+    "description": "Concept Heatmap axis filter button showing only methodology/theory concepts."
+  },
+  "common:researchGraph.heatmap.axisMethodBadgeTitle": {
+    "description": "Tooltip on a paper's methodology badge in Concept Heatmap."
+  },
   "common:researchGraph.heatmap.caption": {
     "description": "Summary caption below the Concept Heatmap table."
   },
@@ -4283,9 +4085,6 @@
   "common:researchGraph.heatmap.sortByConceptTooltip": {
     "description": "Tooltip on Concept Heatmap column headers."
   },
-  "common:researchGraph.heatmap.sortCategory": {
-    "description": "Concept Heatmap sort option grouping papers by category."
-  },
   "common:researchGraph.heatmap.sortCluster": {
     "description": "Concept Heatmap sort option grouping similar papers and concepts."
   },
@@ -4295,23 +4094,23 @@
   "common:researchGraph.heatmap.sortDefault": {
     "description": "Concept Heatmap sort option preserving activity order."
   },
+  "common:researchGraph.heatmap.sortDomain": {
+    "description": "Concept Heatmap sort option grouping papers by primary domain and ordering domain concepts first."
+  },
   "common:researchGraph.heatmap.sortedByConcept": {
     "description": "Active badge text when Concept Heatmap is sorted by a concept column."
   },
   "common:researchGraph.heatmap.sortLabel": {
     "description": "Label for the Concept Heatmap sort dropdown."
   },
-  "common:researchGraph.inspector.chatTab": {
-    "description": "Tab button for asking AI questions in the Research Graph right sidebar"
+  "common:researchGraph.heatmap.sortMethod": {
+    "description": "Concept Heatmap sort option grouping papers by primary methodology and ordering method concepts first."
   },
   "common:researchGraph.inspector.close": {
     "description": "Close button aria-label on slide-over inspector"
   },
   "common:researchGraph.inspector.collapse": {
     "description": "Tooltip and accessible label to collapse the Research Graph right inspector panel."
-  },
-  "common:researchGraph.inspector.detailsTab": {
-    "description": "Tab button for viewing node/graph details in the Research Graph right sidebar"
   },
   "common:researchGraph.inspector.expand": {
     "description": "Tooltip and accessible label to expand the collapsed Research Graph inspector panel."
@@ -4724,6 +4523,9 @@
   "common:status.upload": {
     "description": "Accessible status.upload label in the status-ui UI."
   },
+  "common:ui.resizePanes": {
+    "description": "Accessible label of the drag handle between a list and the pane beside it (Paper notes, AI Chats); arrow keys resize, double-click resets."
+  },
   "common:ui.language": {
     "description": "Interface language"
   },
@@ -4777,9 +4579,6 @@
   },
   "dashboard:firstPaper": {
     "description": "Empty research home heading"
-  },
-  "dashboard:generalDocumentsEmpty": {
-    "description": "Empty state for the general-document dashboard."
   },
   "dashboard:heatmapAriaLabel": {
     "description": "Accessible label for the dashboard daily reading activity contribution heatmap grid."
@@ -5147,8 +4946,14 @@
   "errors:authentication_failed": {
     "description": "Provider authentication failed. Check the API key or CLI login."
   },
+  "errors:javascript_required": {
+    "description": "The remote page only renders its content with JavaScript and cannot be imported."
+  },
   "errors:challenge_page": {
     "description": "The remote site requires browser verification and cannot be imported."
+  },
+  "errors:chat_stream_failed": {
+    "description": "Shown when an AI chat SSE stream fails with an unexpected server or provider error."
   },
   "errors:cli_execution_failed": {
     "description": "The CLI exited with code {{exit_code}}. Check the server logs for details."
@@ -5174,6 +4979,9 @@
   "errors:generation_failed": {
     "description": "Generation failed. Please try again."
   },
+  "errors:interrupted_by_restart": {
+    "description": "Shown when a durable background task or Paper2Code generation run was interrupted by a server restart."
+  },
   "errors:invalid_processing_policy": {
     "description": "Invalid document processing policy value."
   },
@@ -5182,6 +4990,24 @@
   },
   "errors:network_error": {
     "description": "Could not connect to the model provider. Check the connection."
+  },
+  "errors:paper2code_empty_concepts": {
+    "description": "Shown when Paper2Code AI generation returned no usable core concepts."
+  },
+  "errors:paper2code_empty_full_example": {
+    "description": "Shown when Paper2Code full-example synthesis produced empty code."
+  },
+  "errors:paper2code_generation_in_progress": {
+    "description": "HTTP 409 error when starting Paper2Code generation or full-example synthesis while another run is active."
+  },
+  "errors:paper2code_invalid_generation_output": {
+    "description": "Shown when Paper2Code AI generation output is not a valid structured JSON object."
+  },
+  "errors:paper2code_project_required": {
+    "description": "HTTP 400 error when requesting full-example generation before core concepts exist."
+  },
+  "errors:paper2code_research_only": {
+    "description": "HTTP 400 error when invoking Paper2Code on a non-research document."
   },
   "errors:pdf_ocr_failed": {
     "description": "Local OCR could not recover usable page text."
@@ -5435,6 +5261,9 @@
   "library:source.localHelp": {
     "description": "Help text for choosing a local PDF."
   },
+  "library:source.fullDocument": {
+    "description": "Checkbox in the web import dialog that imports every chapter of a multi-page DocC documentation site instead of only the given page."
+  },
   "library:source.urlLabel": {
     "description": "Accessible label for the document URL input."
   },
@@ -5530,6 +5359,9 @@
   },
   "navigation:notes": {
     "description": "Paper notes"
+  },
+  "navigation:paper2code": {
+    "description": "Sidebar navigation item and workspace tab label for Research Mode Paper2Code."
   },
   "navigation:research": {
     "description": "Research"
@@ -5872,6 +5704,465 @@
   },
   "onboarding:working": {
     "description": "First-run translation setup. Checking…"
+  },
+  "paper2code:chat.starterVariables": {
+    "description": "Starter prompt chip asking how code variables map to equations in the paper."
+  },
+  "paper2code:center.addCommentBtn": {
+    "description": "Editor toolbar button opening the inline line-comment composer."
+  },
+  "paper2code:center.askSelectionBtn": {
+    "description": "Editor toolbar button sending the selected code lines to the AI Assistant quote chip."
+  },
+  "paper2code:center.askSnippetBtn": {
+    "description": "Editor toolbar button sending the active code snippet to the AI Assistant quote chip when no lines are selected."
+  },
+  "paper2code:center.commentsList": {
+    "description": "Dropdown button toggling a quick-jump list of line comments on the active snippet."
+  },
+  "paper2code:center.copiedToast": {
+    "description": "Toast shown after copying code to the clipboard."
+  },
+  "paper2code:center.copyBtn": {
+    "description": "Editor toolbar button copying the active code snippet."
+  },
+  "paper2code:center.copyFailedToast": {
+    "description": "Error toast shown if copying code to the clipboard fails."
+  },
+  "paper2code:center.downloadBtn": {
+    "description": "Editor toolbar button downloading the full runnable example as a source file."
+  },
+  "paper2code:center.editedBadge": {
+    "description": "Badge in the editor toolbar indicating the snippet differs from its verified original code."
+  },
+  "paper2code:center.openPaperPage": {
+    "description": "Clickable paper reference chip tooltip and label jumping to the cited PDF page in the viewer."
+  },
+  "paper2code:center.openPermalink": {
+    "description": "Link label opening the exact GitHub line permalink in a new tab."
+  },
+  "paper2code:center.resetBtn": {
+    "description": "Editor toolbar button restoring the verified original code."
+  },
+  "paper2code:center.resetSuccess": {
+    "description": "Toast shown after restoring the verified original code."
+  },
+  "paper2code:center.saveFailed": {
+    "description": "Autosave status indicator when saving code edits failed."
+  },
+  "paper2code:center.saved": {
+    "description": "Autosave status indicator once code edits are saved."
+  },
+  "paper2code:center.saving": {
+    "description": "Autosave status indicator while saving code edits."
+  },
+  "paper2code:center.sourceAiDirect": {
+    "description": "Source chip indicating the active snippet was implemented directly by AI."
+  },
+  "paper2code:center.sourceGithubFile": {
+    "description": "Source chip showing the official GitHub file path for the active concept."
+  },
+  "paper2code:center.staleBanner": {
+    "description": "Non-blocking banner shown when the document was reparsed after the Paper2Code project was generated."
+  },
+  "paper2code:center.verifyNoNotes": {
+    "description": "Empty verification-notes message when verification passed with no caveats."
+  },
+  "paper2code:center.verifyToggle": {
+    "description": "Toggle button revealing detailed verification notes and paper-vs-code differences."
+  },
+  "paper2code:confirm.deleteCommentConfirm": {
+    "description": "Confirmation button label to delete a line comment."
+  },
+  "paper2code:confirm.deleteCommentMessage": {
+    "description": "Confirmation dialog body before permanently deleting a line comment."
+  },
+  "paper2code:confirm.deleteCommentTitle": {
+    "description": "Confirmation dialog title before deleting a line comment."
+  },
+  "paper2code:confirm.regenerateCancel": {
+    "description": "Cancel button label in Paper2Code confirmation dialogs."
+  },
+  "paper2code:confirm.regenerateConfirm": {
+    "description": "Confirmation button label to proceed with Paper2Code regeneration."
+  },
+  "paper2code:confirm.regenerateMessage": {
+    "description": "Confirmation dialog body warning that regenerating overwrites user edits and concept comments."
+  },
+  "paper2code:confirm.regenerateTitle": {
+    "description": "Confirmation dialog title before regenerating a Paper2Code project that has user work."
+  },
+  "paper2code:confirm.resetCodeConfirm": {
+    "description": "Confirmation button label to reset code back to the original snippet."
+  },
+  "paper2code:confirm.resetCodeMessage": {
+    "description": "Confirmation dialog body before resetting a snippet to its verified original code."
+  },
+  "paper2code:confirm.resetCodeTitle": {
+    "description": "Confirmation dialog title before discarding edits and restoring original code."
+  },
+  "paper2code:editor.addComment": {
+    "description": "CodeMirror editor label for adding a line comment."
+  },
+  "paper2code:editor.askAi": {
+    "description": "Button label on a line comment card sending the anchored code lines to AI Assistant."
+  },
+  "paper2code:editor.cancel": {
+    "description": "Button label cancelling line comment creation or editing."
+  },
+  "paper2code:editor.commentAria": {
+    "description": "Accessible label prefix for inline CodeMirror line comment cards."
+  },
+  "paper2code:editor.commentCreated": {
+    "description": "Toast shown when a line comment is created."
+  },
+  "paper2code:editor.commentDeleted": {
+    "description": "Toast shown when a line comment is deleted."
+  },
+  "paper2code:editor.commentPlaceholder": {
+    "description": "Textarea placeholder inside the inline CodeMirror line comment composer."
+  },
+  "paper2code:editor.commentUpdated": {
+    "description": "Toast shown when a line comment is updated."
+  },
+  "paper2code:editor.delete": {
+    "description": "Button label on a line comment card to delete the note."
+  },
+  "paper2code:editor.edit": {
+    "description": "Button label on a line comment card to edit the note."
+  },
+  "paper2code:editor.gutterAddTitle": {
+    "description": "Tooltip on the CodeMirror gutter + button to add a line comment."
+  },
+  "paper2code:editor.keyLineLabel": {
+    "description": "Data attribute label marking highlighted key algorithmic lines in CodeMirror."
+  },
+  "paper2code:editor.linePrefix": {
+    "description": "Line number prefix used in CodeMirror comment line range badges."
+  },
+  "paper2code:editor.save": {
+    "description": "Button label saving a new or edited line comment."
+  },
+  "paper2code:empty.chooseFromList": {
+    "description": "Prompt above the quick-pick paper cards when no paper is selected yet."
+  },
+  "paper2code:empty.noPapers": {
+    "description": "Message shown when the user has no Research Mode papers in their library."
+  },
+  "paper2code:empty.subtitle": {
+    "description": "Description shown in the empty Paper2Code workspace before any paper is selected."
+  },
+  "paper2code:empty.title": {
+    "description": "Heading shown in the empty Paper2Code workspace before any paper is selected."
+  },
+  "paper2code:fullExample.confirmRegenerateMessage": {
+    "description": "Confirmation dialog body warning that regenerating the full runnable example overwrites existing edits or comments."
+  },
+  "paper2code:fullExample.confirmRegenerateTitle": {
+    "description": "Confirmation dialog title before regenerating the full runnable example when user edits or comments exist."
+  },
+  "paper2code:fullExample.emptyLead": {
+    "description": "Description on the empty Full Runnable Example prompt card before generation."
+  },
+  "paper2code:fullExample.generateBtn": {
+    "description": "Primary button generating the on-demand full runnable example."
+  },
+  "paper2code:fullExample.includeEditsLabel": {
+    "description": "Checkbox label allowing the user to incorporate edited concept snippets into the full example."
+  },
+  "paper2code:fullExample.includesEditsBadge": {
+    "description": "Badge indicating the generated full example incorporated the user edited concept code."
+  },
+  "paper2code:fullExample.regenerateBtn": {
+    "description": "Button regenerating the full runnable example."
+  },
+  "paper2code:fullExample.targetSummary": {
+    "description": "Summary showing the target language and model used to synthesize the full runnable example."
+  },
+  "paper2code:fullExample.title": {
+    "description": "Heading for the Full Runnable Example center view."
+  },
+  "paper2code:nav.commentCountAria": {
+    "description": "Accessible label for the comment count badge on a concept navigator item."
+  },
+  "paper2code:nav.conceptsHeading": {
+    "description": "Heading above the ordered list of Paper2Code core concepts."
+  },
+  "paper2code:nav.configureRegenerate": {
+    "description": "Compact link button in the overview card to open generation options."
+  },
+  "paper2code:nav.editedTooltip": {
+    "description": "Tooltip on the edited indicator dot in the concept navigator."
+  },
+  "paper2code:nav.fullExampleGenerate": {
+    "description": "Badge on the pinned Full Example item prompting the user to generate it."
+  },
+  "paper2code:nav.fullExampleReady": {
+    "description": "Badge on the pinned Full Example item when it has already been generated."
+  },
+  "paper2code:nav.fullExampleTitle": {
+    "description": "Pinned navigator item label for the full runnable example."
+  },
+  "paper2code:nav.overviewTitle": {
+    "description": "Heading on the left-pane project overview card."
+  },
+  "paper2code:nav.pagePrefix": {
+    "description": "Compact page number chip shown in concept navigator items."
+  },
+  "paper2code:nav.repoFilesCount": {
+    "description": "Toggle label showing the count of official GitHub repository files inspected."
+  },
+  "paper2code:paperStatus.eligible": {
+    "description": "Status badge indicating the paper is eligible for code implementation."
+  },
+  "paper2code:paperStatus.generated": {
+    "description": "Status badge on a paper item indicating a Paper2Code project has been generated."
+  },
+  "paper2code:paperStatus.generating": {
+    "description": "Status badge on a paper item indicating Paper2Code generation is currently running."
+  },
+  "paper2code:paperStatus.ineligible": {
+    "description": "Status badge indicating the paper was assessed as not recommended for code implementation."
+  },
+  "paper2code:paperStatus.officialGithub": {
+    "description": "Badge on a paper item indicating an official GitHub repository is linked or detected."
+  },
+  "paper2code:paperStatus.pending": {
+    "description": "Status badge indicating Paper2Code eligibility has not yet been analyzed."
+  },
+  "paper2code:pregen.autoDiscoveryHint": {
+    "description": "Hint explaining automatic official GitHub search with AI fallback when no repo URL is pre-detected."
+  },
+  "paper2code:pregen.backToCode": {
+    "description": "Button returning from generation options to an existing Paper2Code walkthrough."
+  },
+  "paper2code:pregen.badge": {
+    "description": "Badge at the top of the Pre-Generation Confirmation view."
+  },
+  "paper2code:pregen.detectedRepoFound": {
+    "description": "Label introducing official GitHub repository URLs detected in the paper PDF."
+  },
+  "paper2code:pregen.eligibilityCheckFailed": {
+    "description": "Status message shown in Pre-Gen when automatic eligibility polling fails or times out."
+  },
+  "paper2code:pregen.eligibilityChecking": {
+    "description": "Inline status while checking paper eligibility and scanning for official GitHub repositories."
+  },
+  "paper2code:pregen.eligibilityEligibleCs": {
+    "description": "Default eligibility summary for computer science or software papers."
+  },
+  "paper2code:pregen.eligibilityEligibleSci": {
+    "description": "Default eligibility summary for computational natural science papers."
+  },
+  "paper2code:pregen.eligibilityIneligibleFallback": {
+    "description": "Fallback explanation when a paper is marked ineligible without a custom reason."
+  },
+  "paper2code:pregen.eligibilityIneligibleTitle": {
+    "description": "Warning heading shown when a paper is assessed as not recommended for code implementation."
+  },
+  "paper2code:pregen.forceAiOnlyLabel": {
+    "description": "Toggle label to skip GitHub lookup and generate implementations directly with AI."
+  },
+  "paper2code:pregen.frameworkLabel": {
+    "description": "Form label for the optional framework hint input."
+  },
+  "paper2code:pregen.frameworkPlaceholder": {
+    "description": "Placeholder example for the optional framework hint input."
+  },
+  "paper2code:pregen.invalidRepoUrl": {
+    "description": "Validation error shown when the manual GitHub URL is not a valid public https://github.com/owner/repo URL."
+  },
+  "paper2code:pregen.languageAiNote": {
+    "description": "Explanation shown when the language selector applies to AI direct implementation or fallback."
+  },
+  "paper2code:pregen.languageHeading": {
+    "description": "Section heading for target language and framework selection."
+  },
+  "paper2code:pregen.languageLockedNote": {
+    "description": "Explanation shown when the language selector is disabled because an official GitHub repository preserves its original language."
+  },
+  "paper2code:pregen.lastRunFailed": {
+    "description": "Error banner message shown when the previous generation attempt failed."
+  },
+  "paper2code:pregen.localOnlyHint": {
+    "description": "Privacy notice shown when local_only policy disables external GitHub lookup."
+  },
+  "paper2code:pregen.manualRepoLabel": {
+    "description": "Form label for optionally entering a manual public GitHub repository URL."
+  },
+  "paper2code:pregen.manualRepoPlaceholder": {
+    "description": "Placeholder example for the manual public GitHub repository URL input."
+  },
+  "paper2code:pregen.modelHeading": {
+    "description": "Section heading for choosing the Paper2Code generation model and reasoning effort."
+  },
+  "paper2code:pregen.modelNote": {
+    "description": "Note clarifying Paper2Code generation model settings are stored separately from translation and reading chat."
+  },
+  "paper2code:pregen.sourceHeading": {
+    "description": "Section heading for official GitHub discovery vs AI-only code source options."
+  },
+  "paper2code:pregen.retryEligibility": {
+    "description": "Retry button label in Pre-Gen to re-run eligibility polling after a check failure or timeout."
+  },
+  "paper2code:pregen.startBtn": {
+    "description": "Primary CTA button starting Paper2Code generation."
+  },
+  "paper2code:pregen.subtitle": {
+    "description": "Subheading explaining that users review source and options before starting generation manually."
+  },
+  "paper2code:pregen.tryAnywayToggle": {
+    "description": "Checkbox or toggle label letting users override an ineligible assessment and try generating anyway."
+  },
+  "paper2code:progress.cancelBtn": {
+    "description": "Button label cancelling an in-flight Paper2Code task."
+  },
+  "paper2code:progress.cancelFailed": {
+    "description": "Error toast shown if cancelling the Paper2Code task fails."
+  },
+  "paper2code:progress.cancelledToast": {
+    "description": "Toast notification shown after Paper2Code generation is cancelled."
+  },
+  "paper2code:progress.cancelling": {
+    "description": "Button label shown while task cancellation is in flight."
+  },
+  "paper2code:progress.completedToast": {
+    "description": "Success toast shown when Paper2Code concept generation completes."
+  },
+  "paper2code:progress.failedFallback": {
+    "description": "Fallback error message shown when Paper2Code generation fails."
+  },
+  "paper2code:progress.fullExampleCompletedToast": {
+    "description": "Success toast shown when full runnable example generation completes."
+  },
+  "paper2code:progress.stage.analyzing_paper": {
+    "description": "Progress stage 2 label when analyzing paper methodology for AI direct implementation."
+  },
+  "paper2code:progress.stage.discovering_repo": {
+    "description": "Progress stage 1 label: searching and verifying official GitHub repository."
+  },
+  "paper2code:progress.stage.extracting_concepts": {
+    "description": "Progress stage 3 label: structuring concept-by-concept core code."
+  },
+  "paper2code:progress.stage.fetching_files": {
+    "description": "Progress stage 2 label when selecting and fetching GitHub source files."
+  },
+  "paper2code:progress.stage.fullExampleExtract": {
+    "description": "Full example progress step 1 label: synthesizing self-contained runnable code."
+  },
+  "paper2code:progress.stage.fullExampleVerify": {
+    "description": "Full example progress step 2 label: verifying syntax and paper alignment."
+  },
+  "paper2code:progress.stage.queued": {
+    "description": "Progress label while a Paper2Code task is queued."
+  },
+  "paper2code:progress.stage.repairing": {
+    "description": "Progress stage 4 sub-label when automatically repairing flagged AI code issues."
+  },
+  "paper2code:progress.stage.verifying": {
+    "description": "Progress stage 4 label: verifying paper alignment and static syntax."
+  },
+  "paper2code:progress.stepCounter": {
+    "description": "Badge showing the current step out of total steps during generation."
+  },
+  "paper2code:progress.subtitle": {
+    "description": "Reassuring note explaining generation continues durably on the server if the user switches tabs."
+  },
+  "paper2code:progress.titleFullExample": {
+    "description": "Heading on the live progress view while synthesizing the full runnable example."
+  },
+  "paper2code:progress.titleGenerate": {
+    "description": "Heading on the live SSE progress view during Paper2Code concept generation."
+  },
+  "paper2code:progress.warningsHeading": {
+    "description": "Heading for non-fatal SSE warnings such as GitHub fallback notices."
+  },
+  "paper2code:topbar.aria": {
+    "description": "Accessible landmark label for the Paper2Code top control bar."
+  },
+  "paper2code:topbar.fullExample": {
+    "description": "Topbar shortcut button label to jump to the Full Runnable Example view."
+  },
+  "paper2code:topbar.generate": {
+    "description": "Topbar CTA button label when generating Paper2Code for the first time."
+  },
+  "paper2code:topbar.menuActions": {
+    "description": "Section title for workspace actions inside the Paper2Code topbar kebab menu."
+  },
+  "paper2code:topbar.menuAiModel": {
+    "description": "Section title for the generation model selector inside the Paper2Code topbar kebab menu."
+  },
+  "paper2code:topbar.menuOpen": {
+    "description": "Tooltip and accessible label for the Paper2Code topbar kebab menu trigger and dialog."
+  },
+  "paper2code:topbar.modelPickerTitle": {
+    "description": "Tooltip and accessible label for the Paper2Code generation model and effort picker."
+  },
+  "paper2code:topbar.noMatchingPapers": {
+    "description": "Empty search state shown inside the Paper2Code paper picker dropdown."
+  },
+  "paper2code:topbar.openRepoTitle": {
+    "description": "Tooltip for the external link opening the official GitHub repository."
+  },
+  "paper2code:topbar.refresh": {
+    "description": "Tooltip and accessible label for refreshing the Research Mode paper list."
+  },
+  "paper2code:topbar.regenerate": {
+    "description": "Topbar CTA button label when regenerating an existing Paper2Code project."
+  },
+  "paper2code:topbar.searchPlaceholder": {
+    "description": "Search input placeholder inside the Paper2Code paper picker dropdown."
+  },
+  "paper2code:topbar.selectPaper": {
+    "description": "Placeholder text on the searchable Research Mode paper picker button."
+  },
+  "paper2code:topbar.selectPaperAria": {
+    "description": "Accessible label for the Paper2Code paper selector."
+  },
+  "paper2code:topbar.sourceAi": {
+    "description": "Source badge text indicating concepts were directly implemented by AI."
+  },
+  "paper2code:topbar.sourceGithub": {
+    "description": "Source badge text indicating concepts were extracted from an official GitHub repository."
+  },
+  "paper2code:topbar.toggleNav": {
+    "description": "Tooltip and accessible label for collapsing or expanding the left concept navigator pane."
+  },
+  "paper2code:verify.category.equation": {
+    "description": "Verification note category badge for equation alignment."
+  },
+  "paper2code:verify.category.general": {
+    "description": "Fallback verification note category badge."
+  },
+  "paper2code:verify.category.missing_step": {
+    "description": "Verification note category badge for missing algorithmic steps."
+  },
+  "paper2code:verify.category.practical_difference": {
+    "description": "Verification note category badge for practical differences between official code and paper prose."
+  },
+  "paper2code:verify.category.provenance": {
+    "description": "Verification note category badge for official GitHub snippet provenance matching."
+  },
+  "paper2code:verify.category.runnable": {
+    "description": "Verification note category badge for full example runnability."
+  },
+  "paper2code:verify.category.shape": {
+    "description": "Verification note category badge for tensor shapes or types."
+  },
+  "paper2code:verify.category.syntax": {
+    "description": "Verification note category badge for static syntax checks."
+  },
+  "paper2code:verify.discrepancy": {
+    "description": "Verification status badge label when a discrepancy or syntax issue needs review."
+  },
+  "paper2code:verify.summaryCounts": {
+    "description": "Overview verification summary tallying verified, warning, and discrepancy concepts."
+  },
+  "paper2code:verify.verified": {
+    "description": "Verification status badge label when code matches the paper."
+  },
+  "paper2code:verify.warning": {
+    "description": "Verification status badge label when practical differences or minor warnings are noted."
   },
   "settings:apiKeyConfigured": {
     "description": "Document processing privacy control UI text."
@@ -6428,6 +6719,15 @@
   "settings:focusScale": {
     "description": "Label for the focused sentence scale slider."
   },
+  "settings:githubTokenHelp": {
+    "description": "Helper note under the optional GitHub Token field in Settings API Keys explaining rate-limit elevation for public Paper2Code repositories."
+  },
+  "settings:githubTokenLabel": {
+    "description": "Field label for the optional GitHub Token setting in Settings API Keys."
+  },
+  "settings:githubTokenPlaceholder": {
+    "description": "Placeholder text for an unconfigured GitHub Token input in Settings API Keys."
+  },
   "settings:labAccessIntro": {
     "description": "Complete each instruction, then select Next."
   },
@@ -6698,6 +6998,33 @@
   "settings:labInstallFirst": {
     "description": "Finish the installation guide to unlock the connection guide."
   },
+  "settings:labCliInstall": {
+    "description": "Button and dialog title in Settings → Lab mode. Opens a dialog that installs the Lab server with an agent CLI (Claude Code, Codex, Antigravity agy) running on the server."
+  },
+  "settings:labCliStepConnect": {
+    "description": "Step 1 of the Install with CLI dialog. The admin connects to the server over SSH and starts an agent CLI there."
+  },
+  "settings:labCliStepPrompt": {
+    "description": "Step 2 of the Install with CLI dialog. The admin copies the install prompt into the CLI; sudo passwords are typed in the terminal, never given to the agent."
+  },
+  "settings:labCliCopyPrompt": {
+    "description": "Button that copies the install prompt for the agent CLI to the clipboard."
+  },
+  "settings:labCliShowPrompt": {
+    "description": "Disclosure that shows the full install prompt as read-only text, for review or manual copying."
+  },
+  "settings:labCliStepCode": {
+    "description": "Step 3 of the Install with CLI dialog. The CLI prints a connection code starting with the literal easypaper-lab: that the admin pastes back. Keep easypaper-lab: untranslated."
+  },
+  "settings:labCliCodeField": {
+    "description": "Label of the input where the admin pastes the connection code printed by the CLI."
+  },
+  "settings:labCliApply": {
+    "description": "Button that applies the pasted connection code and opens the connection guide."
+  },
+  "settings:labCliCodeInvalid": {
+    "description": "Error shown when the pasted connection code cannot be read or contains invalid values."
+  },
   "settings:labInstallGuide": {
     "description": "Installation guide"
   },
@@ -6961,6 +7288,9 @@
   },
   "settings:labTemporaryPassword": {
     "description": "Lab Mode settings: Temporary password (shown once)"
+  },
+  "settings:passwordChangeRequired": {
+    "description": "Toast shown when login lands on the account tab because the default admin password or a temporary Lab password must be changed first."
   },
   "settings:labTotalLimit": {
     "description": "Maximum concurrent lab inference requests."
@@ -7517,9 +7847,6 @@
   },
   "viewer:a11y.blue": {
     "description": "Accessible memo color name."
-  },
-  "viewer:a11y.chatPanel": {
-    "description": "Accessible label for the viewer AI assistant panel."
   },
   "viewer:a11y.chatResizer": {
     "description": "Accessible label for the AI chat panel resize separator."
@@ -8139,6 +8466,21 @@
   "viewer:pageLabel": {
     "description": "PDF viewer outline or page navigation label."
   },
+  "viewer:paper2codeToastActionOpen": {
+    "description": "Viewer action toast CTA button navigating to Paper2Code when no project has been generated yet."
+  },
+  "viewer:paper2codeToastActionSaved": {
+    "description": "Viewer action toast CTA button navigating to Paper2Code when a saved project already exists."
+  },
+  "viewer:paper2codeToastAi": {
+    "description": "Viewer action toast message when an eligible paper can be implemented via AI code generation."
+  },
+  "viewer:paper2codeToastDismiss": {
+    "description": "Accessible dismiss button label on viewer action toasts."
+  },
+  "viewer:paper2codeToastRepo": {
+    "description": "Viewer action toast message when an eligible paper has a detected official GitHub repository."
+  },
   "viewer:preparation.failed": {
     "description": "Reader status after background parsing fails; explains that PDF reading still works and refreshing retries."
   },
@@ -8207,6 +8549,42 @@
   },
   "viewer:referenceAnalysis.score": {
     "description": "Reference overlay reading-priority analysis: Reading priority {{score}}/100"
+  },
+  "viewer:figureExplanation.title": {
+    "description": "Header label for the automatic AI explanation section shown below a figure or table in the reference preview overlay."
+  },
+  "viewer:figureExplanation.checking": {
+    "description": "Inline status shown while checking whether a cached AI explanation exists for a figure or table."
+  },
+  "viewer:figureExplanation.loading": {
+    "description": "Inline status shown while generating a new AI explanation for a figure or table."
+  },
+  "viewer:figureExplanation.regenerate": {
+    "description": "Action button label in the figure preview AI section to force-regenerate an explanation."
+  },
+  "viewer:figureExplanation.retry": {
+    "description": "Action button label in the figure preview AI section to retry after a failed generation."
+  },
+  "viewer:figureExplanation.error": {
+    "description": "Generic error message shown inside the figure preview AI section when explanation generation fails."
+  },
+  "viewer:figureExplanation.visionUnsupported": {
+    "description": "Actionable error shown when the configured Figure/Table model rejects image input."
+  },
+  "viewer:figureExplanation.localOnlyBlocked": {
+    "description": "Error shown when a document's local-only privacy policy blocks sending a figure image to an external provider."
+  },
+  "viewer:figureExplanation.labCliUnsupported": {
+    "description": "Error shown in Lab Mode when a personal CLI provider is selected, since the isolated Lab CLI runner cannot attach images."
+  },
+  "viewer:figureExplanation.equationLabel": {
+    "description": "Display label used in the preview overlay header for an unnumbered equation on the PDF page."
+  },
+  "viewer:figureExplanation.explainEquationBtn": {
+    "description": "Compact hover pill button label shown at the corner of a display equation directly on a PDF page."
+  },
+  "viewer:figureExplanation.explainEquationAria": {
+    "description": "Accessible aria-label and tooltip for the direct PDF equation explanation button ({{label}} is e.g. Equation 3 or Equation)."
   },
   "viewer:source.aria": {
     "description": "Document source language"
@@ -9686,5 +10064,572 @@
   },
   "settings:sandboxChatVisualsOllamaNote": {
     "description": "Advisory warning notice shown in settings when a local/self-hosted Ollama or vLLM model is active."
+  },
+  "settings:modelGroup.whiteboardTitle": {
+    "description": "Section title for Whiteboard AI auto-generation model override inside Settings -> AI Model -> Detailed Settings."
+  },
+  "settings:modelGroup.whiteboardDesc": {
+    "description": "Short feature summary next to the Whiteboard AI model override title in Detailed Settings."
+  },
+  "settings:modelGroup.whiteboardShort": {
+    "description": "Short badge/toast label for the Whiteboard AI model group."
+  },
+  "settings:modelGroup.paper2codeDesc": {
+    "description": "Short feature summary next to the Paper2Code AI model override title in Detailed Settings (code generation and verification)."
+  },
+  "settings:figureAutoExplain": {
+    "description": "Toggle label in Settings -> Viewer -> Reading tools to enable automatic AI explanations below figures and tables in the reference preview overlay."
+  },
+  "settings:figureAutoExplainDescription": {
+    "description": "Helper description under the figure/table auto-explain toggle warning that it uses AI tokens."
+  },
+  "settings:modelGroup.figureTitle": {
+    "description": "Section title for Figure/Table overlay AI explanation model override inside Settings -> AI Model -> Detailed Settings."
+  },
+  "settings:modelGroup.figureDesc": {
+    "description": "Short feature summary next to the Figure/Table AI explanation model override title in Detailed Settings."
+  },
+  "settings:modelGroup.figureShort": {
+    "description": "Short badge label for the Figure/Table AI explanation model group in the installed Ollama models list."
+  },
+  "whiteboard:grid.dots": {
+    "description": "Short label for the dot-grid canvas background mode in the Whiteboard kebab menu."
+  },
+  "whiteboard:grid.label": {
+    "description": "Menu item label for cycling the canvas background grid style in the Whiteboard kebab menu."
+  },
+  "whiteboard:grid.lines": {
+    "description": "Short label for the line-grid canvas background mode in the Whiteboard kebab menu."
+  },
+  "whiteboard:grid.none": {
+    "description": "Short label for the blank (no-grid) canvas background mode in the Whiteboard kebab menu."
+  },
+  "whiteboard:menu.aiModelLabel": {
+    "description": "Field label above the AI model dropdown and reasoning effort slider inside the Whiteboard kebab menu."
+  },
+  "whiteboard:menu.open": {
+    "description": "Tooltip and accessible label for the Whiteboard top-bar kebab tools menu button."
+  },
+  "whiteboard:menu.sectionBoard": {
+    "description": "Section header for board management actions (new, rename, duplicate, export, delete) inside the Whiteboard kebab menu."
+  },
+  "whiteboard:menu.sectionHelp": {
+    "description": "Section header for guide and keyboard shortcuts inside the Whiteboard kebab menu."
+  },
+  "whiteboard:menu.sectionTools": {
+    "description": "Section header for board tools (templates, suggest links, presentation, grid) inside the Whiteboard kebab menu."
+  },
+  "whiteboard:search.open": {
+    "description": "Tooltip and accessible label for the collapsed search toggle button in the Whiteboard top bar."
+  },
+  "common:researchGraph.edgeType.bib_coupling": {
+    "description": "Edge type label for papers linked by bibliographic coupling (shared references)."
+  },
+  "common:researchGraph.edgeType.same_domain": {
+    "description": "Edge type label for papers linked by sharing a specific research domain or problem."
+  },
+  "common:researchGraph.edgeType.same_method": {
+    "description": "Edge type label for papers linked by sharing a specific methodology or algorithm."
+  },
+  "common:researchGraph.groups.byDomain": {
+    "description": "Color-by segmented button label to color paper nodes by domain."
+  },
+  "common:researchGraph.groups.byMethod": {
+    "description": "Color-by segmented button label to color paper nodes by methodology."
+  },
+  "common:researchGraph.relation.bibCoupling": {
+    "description": "Inspector section heading listing papers that share references with the selected paper."
+  },
+  "common:researchGraph.relation.bothAxes": {
+    "description": "Inspector section heading listing core peer papers matching both domain and methodology."
+  },
+  "common:researchGraph.relation.sameDomain": {
+    "description": "Inspector section heading listing papers in the same domain using alternative methodologies."
+  },
+  "common:researchGraph.relation.sameMethod": {
+    "description": "Inspector section heading listing papers sharing the same methodology across domains."
+  },
+  "common:researchGraph.edge.bibCouplingDetail": {
+    "description": "Evidence text for a bibliographic coupling edge showing count of shared references."
+  },
+  "common:researchGraph.edge.sameDomainDetail": {
+    "description": "Evidence text for a same_domain edge showing the shared domain name."
+  },
+  "common:researchGraph.edge.sameMethodDetail": {
+    "description": "Evidence text for a same_method edge showing the shared methodology name."
+  },
+  "common:researchGraph.edge.verifiedBadge": {
+    "description": "Badge shown on LLM-verified domain or methodology paper edges."
+  },
+  "whiteboard:autoBuild.axisAll": {
+    "description": "Axis filter pill label showing all related papers in Whiteboard seed-paper discovery."
+  },
+  "whiteboard:autoBuild.axisBoth": {
+    "description": "Axis filter pill label showing papers matching both domain and methodology."
+  },
+  "whiteboard:autoBuild.axisDomain": {
+    "description": "Axis filter pill label showing papers matching the anchor paper's domain."
+  },
+  "whiteboard:autoBuild.axisMethod": {
+    "description": "Axis filter pill label showing papers matching the anchor paper's methodology."
+  },
+  "whiteboard:autoBuild.axisLineage": {
+    "description": "Axis filter pill label showing papers linked by direct citation or shared references."
+  },
+  "whiteboard:autoBuild.badgeBoth": {
+    "description": "Compact badge for a paper or cluster matching both domain and methodology."
+  },
+  "whiteboard:autoBuild.badgeDomain": {
+    "description": "Compact badge for a paper or cluster matching on domain."
+  },
+  "whiteboard:autoBuild.badgeMethod": {
+    "description": "Compact badge for a paper or cluster matching on methodology."
+  },
+  "whiteboard:autoBuild.badgeLineage": {
+    "description": "Compact badge for a paper or cluster linked by citation or bibliographic coupling."
+  },
+  "whiteboard:autoBuild.badgeVerified": {
+    "description": "Compact badge indicating an LLM-verified domain/methodology relationship."
+  },
+  "whiteboard:autoBuild.seedNoMatchesForAxis": {
+    "description": "Empty-state message when no related papers match the active domain/method axis filter tab."
+  },
+  "viewer:selection.askAi": {
+    "description": "Ask AI button in the text-selection menu and annotation hover."
+  },
+  "navigation:graph": {
+    "description": "Sidebar item, page title and toast label for the Research Graph page."
+  },
+  "dashboard:viewAll": {
+    "description": "Link at the top of a dashboard card that opens the full list."
+  },
+  "dashboard:viewGraph": {
+    "description": "Link on the dashboard graph preview card."
+  },
+  "dashboard:analyticsTitle": {
+    "description": "Title of the reading analytics card on the reading history page."
+  },
+  "dashboard:analyticsAvgScore": {
+    "description": "Reading analytics metric label."
+  },
+  "dashboard:analyticsAvgConfidence": {
+    "description": "Reading analytics metric label."
+  },
+  "dashboard:analyticsVerifiedPages": {
+    "description": "Reading analytics metric label: pages confirmed as actually read."
+  },
+  "dashboard:analyticsPace": {
+    "description": "Reading analytics metric label."
+  },
+  "dashboard:analyticsPaceSub": {
+    "description": "Sub-label under the personal reading pace metric."
+  },
+  "dashboard:notesBriefingTab": {
+    "description": "Notes page tab that shows the pre-reading briefing of the selected paper."
+  },
+  "common:researchGraph.actions.openWhiteboard": {
+    "description": "Button in the Research Graph paper inspector that opens a new whiteboard built from the selected paper and its related papers."
+  },
+  "whiteboard:autoBuild.fillBtn": {
+    "description": "Topbar button that lets AI write content onto the current whiteboard without moving anything."
+  },
+  "whiteboard:autoBuild.fillTitle": {
+    "description": "Tooltip for the fill-with-AI topbar button explaining it keeps the layout and writes notes, link explanations, a matrix and a synthesis."
+  },
+  "whiteboard:autoBuild.fillNoPapers": {
+    "description": "Toast shown when fill-with-AI is pressed on a board with no papers."
+  },
+  "whiteboard:autoBuild.fillTruncated": {
+    "description": "Toast shown when the board has more papers than fill-with-AI accepts; count is the limit."
+  },
+  "whiteboard:autoBuild.fillDoneToast": {
+    "description": "Success toast after fill-with-AI; notes and connectors are counts of written items."
+  },
+  "whiteboard:autoBuild.skeletonDoneToast": {
+    "description": "Success toast after building a link skeleton without AI; papers and connectors are counts."
+  },
+  "whiteboard:autoBuild.skeletonStartBtn": {
+    "description": "Run button label in the auto-build modal when skeleton-only mode is selected."
+  },
+  "whiteboard:autoBuild.writeModeLabel": {
+    "description": "Section label in the auto-build modal for choosing between AI writing and skeleton only."
+  },
+  "whiteboard:autoBuild.writeModeAi": {
+    "description": "Write-mode option: AI groups papers and writes content immediately."
+  },
+  "whiteboard:autoBuild.writeModeSkeleton": {
+    "description": "Write-mode option: place papers and Research Graph links only, without AI."
+  },
+  "whiteboard:autoBuild.writeModeAiHint": {
+    "description": "Hint under the write-mode choice when AI writing is selected."
+  },
+  "whiteboard:autoBuild.writeModeSkeletonHint": {
+    "description": "Hint under the write-mode choice when skeleton-only is selected."
+  },
+  "errors:conversation_not_found": {
+    "description": "An AI panel conversation was deleted or its paper was removed; shown when opening or sending into it."
+  },
+  "errors:conversation_target_mismatch": {
+    "description": "An AI panel send named a conversation that belongs to another document or target."
+  },
+  "chat:panel.toggle": {
+    "description": "Accessible name of the topbar button that opens the global AI panel."
+  },
+  "chat:panel.toggleShortcut": {
+    "description": "Tooltip of the topbar AI button, including its keyboard shortcut."
+  },
+  "chat:panel.title": {
+    "description": "Accessible name of the AI panel region."
+  },
+  "chat:panel.list": {
+    "description": "Button that shows or hides the AI conversation list."
+  },
+  "chat:panel.new": {
+    "description": "Button that starts an empty AI conversation on the current target."
+  },
+  "chat:panel.close": {
+    "description": "Button that closes the AI panel."
+  },
+  "chat:panel.resize": {
+    "description": "Accessible name of the drag handle on the AI panel edge."
+  },
+  "chat:panel.listThis": {
+    "description": "List filter showing only conversations of the focused target."
+  },
+  "chat:panel.listAll": {
+    "description": "List filter showing conversations of every target."
+  },
+  "chat:panel.noTarget": {
+    "description": "Hint shown when the focused tab has no AI target (pages in this release)."
+  },
+  "chat:panel.allConversations": {
+    "description": "Panel header when no target is focused."
+  },
+  "chat:panel.newConversation": {
+    "description": "Panel subtitle while the shown conversation has not been sent yet."
+  },
+  "chat:panel.untitled": {
+    "description": "Fallback title for a conversation without a first question."
+  },
+  "chat:panel.listEmpty": {
+    "description": "Empty state of the AI conversation list."
+  },
+  "chat:panel.delete": {
+    "description": "Delete action for one AI conversation."
+  },
+  "chat:panel.deleteTitle": {
+    "description": "Title of the confirmation dialog for deleting an AI conversation."
+  },
+  "chat:panel.deleteConfirm": {
+    "description": "Confirmation message for deleting an AI conversation; title is the conversation title."
+  },
+  "chat:panel.cancel": {
+    "description": "Cancel button of the conversation delete dialog."
+  },
+  "chat:panel.waiting": {
+    "description": "AI panel typing indicator while the local AI provider is busy with another answer and this request is queued."
+  },
+  "chat:panel.stopped": {
+    "description": "Toast after the user stops a streaming answer in the AI panel."
+  },
+  "chat:panel.copy": {
+    "description": "AI panel message action that copies the message text."
+  },
+  "chat:panel.copied": {
+    "description": "Toast after an AI panel message was copied."
+  },
+  "chat:panel.copyFailed": {
+    "description": "Toast when copying an AI panel message failed."
+  },
+  "chat:panel.regenerate": {
+    "description": "AI panel answer action that asks the same question again."
+  },
+  "chat:panel.error": {
+    "description": "Prefix of the inline AI panel error bubble; the error message follows."
+  },
+  "chat:panel.askSelection": {
+    "description": "Floating button shown over text selected inside an AI answer; quotes the selection into the next question."
+  },
+  "chat:panel.readonly": {
+    "description": "Notice above the AI panel composer when the shown conversation is read-only because one of its papers was deleted."
+  },
+  "chat:panel.targets.graph": {
+    "description": "AI panel header and conversation-list label for a conversation about the Research Graph when no more specific name is known."
+  },
+  "chat:panel.targets.whiteboard": {
+    "description": "AI panel header and conversation-list label for a conversation about a whiteboard when no more specific name is known."
+  },
+  "chat:panel.targets.compare": {
+    "description": "AI panel header and conversation-list label for a conversation about a paper comparison when no more specific name is known."
+  },
+  "chat:panel.targets.paper2code": {
+    "description": "AI panel header and conversation-list label for a conversation about Paper2Code when no more specific name is known."
+  },
+  "chat:graph.scopeNode": {
+    "description": "AI panel context chip on the Research Graph page: the selected node label and how many of its papers go with the question."
+  },
+  "chat:graph.scopeOverview": {
+    "description": "AI panel context chip on the Research Graph page when no node is selected; the question is about the whole graph."
+  },
+  "chat:graph.starterNode": {
+    "description": "Starter question offered in an empty AI panel conversation on the Research Graph page with a node selected."
+  },
+  "chat:graph.starterOverview": {
+    "description": "Starter question offered in an empty AI panel conversation on the Research Graph page with no node selected."
+  },
+  "chat:whiteboard.scopeSelection": {
+    "description": "AI panel context chip on the Whiteboard page when items are selected; the count is how many selected items go with the question."
+  },
+  "chat:whiteboard.scopeVisible": {
+    "description": "AI panel context chip on the Whiteboard page with nothing selected; the question carries the items visible on screen."
+  },
+  "chat:whiteboard.scopeBoard": {
+    "description": "AI panel context chip for a whiteboard when the whole board goes with the question."
+  },
+  "chat:compare.deletedPaper": {
+    "description": "Stands in for the title of a deleted paper in the AI panel header of a paper-comparison conversation."
+  },
+  "chat:chats.filter.all": {
+    "description": "Filter chip on the AI Chats page that shows every kind of conversation."
+  },
+  "chat:chats.filter.document": {
+    "description": "Filter chip on the AI Chats page that shows conversations about a single paper or document."
+  },
+  "chat:chats.filter.compare": {
+    "description": "Filter chip on the AI Chats page that shows paper-comparison conversations."
+  },
+  "chat:chats.filter.graph": {
+    "description": "Filter chip on the AI Chats page that shows Research Graph conversations."
+  },
+  "chat:chats.filter.whiteboard": {
+    "description": "Filter chip on the AI Chats page that shows whiteboard conversations."
+  },
+  "chat:chats.filter.paper2code": {
+    "description": "Filter chip on the AI Chats page that shows Paper2Code conversations."
+  },
+  "navigation:history.back": {
+    "description": "Tooltip and accessible label for the top bar button that goes back to the previous workspace view."
+  },
+  "navigation:history.forward": {
+    "description": "Tooltip and accessible label for the top bar button that goes forward to the next workspace view."
+  },
+  "whiteboard:home.title": {
+    "description": "Heading of the whiteboard home, which lists every whiteboard as a card."
+  },
+  "whiteboard:home.counts": {
+    "description": "Whiteboard home card line with the number of papers and canvas items on the board."
+  },
+  "whiteboard:home.edited": {
+    "description": "Whiteboard home card line with when the board was last saved; time is a relative time such as '3 days ago'."
+  },
+  "paper2code:home.analyses": {
+    "description": "Paper2Code home section label above the cards of papers that already have generated code; total is how many."
+  },
+  "paper2code:home.concepts_one": {
+    "description": "Badge on a Paper2Code home card with the number of generated concept code blocks."
+  },
+  "paper2code:home.concepts_other": {
+    "description": "Badge on a Paper2Code home card with the number of generated concept code blocks."
+  },
+  "chat:chats.listTitle": {
+    "description": "Heading of the conversation list card on the AI Chats page."
+  },
+  "navigation:history.back": {
+    "description": "Tooltip and accessible label for the top bar button that goes back to the previous workspace view."
+  },
+  "navigation:history.forward": {
+    "description": "Tooltip and accessible label for the top bar button that goes forward to the next workspace view."
+  },
+  "whiteboard:home.title": {
+    "description": "Heading of the whiteboard home, which lists every whiteboard as a card."
+  },
+  "whiteboard:home.counts": {
+    "description": "Whiteboard home card line with the number of papers and canvas items on the board."
+  },
+  "whiteboard:home.edited": {
+    "description": "Whiteboard home card line with when the board was last saved; time is a relative time such as '3 days ago'."
+  },
+  "paper2code:home.analyses": {
+    "description": "Paper2Code home section label above the cards of papers that already have generated code; total is how many."
+  },
+  "paper2code:home.concepts_one": {
+    "description": "Badge on a Paper2Code home card with the number of generated concept code blocks."
+  },
+  "paper2code:home.concepts_other": {
+    "description": "Badge on a Paper2Code home card with the number of generated concept code blocks."
+  },
+  "chat:panel.targets.library": {
+    "description": "AI panel header label for a conversation about the paper library page."
+  },
+  "chat:panel.targets.dashboard": {
+    "description": "AI panel header label for a conversation about the home (dashboard) page."
+  },
+  "chat:panel.targets.history": {
+    "description": "AI panel header label for a conversation about the reading history page."
+  },
+  "chat:panel.targets.notes": {
+    "description": "AI panel header label for a conversation about the notes page."
+  },
+  "chat:page.scopeSelected": {
+    "description": "AI panel context chip on the library page: number of selected documents the question is about. {{count}} is the number."
+  },
+  "chat:page.scopeVisible": {
+    "description": "AI panel context chip on the library page: number of documents currently listed on screen. {{count}} is the number."
+  },
+  "chat:page.scopeDays": {
+    "description": "AI panel context chip on the reading history page: the period in days. {{count}} is the number of days."
+  },
+  "chat:page.scopeAllTime": {
+    "description": "AI panel context chip on the reading history page when no period limit is set."
+  },
+  "chat:page.starter.library": {
+    "description": "Starter question in an empty AI panel conversation on the research library page."
+  },
+  "chat:page.starter.libraryGeneral": {
+    "description": "Starter question in an empty AI panel conversation on the general-mode library page."
+  },
+  "chat:page.starter.dashboard": {
+    "description": "Starter question in an empty AI panel conversation on the research home page."
+  },
+  "chat:page.starter.dashboardGeneral": {
+    "description": "Starter question in an empty AI panel conversation on the general-mode home page."
+  },
+  "chat:page.starter.history": {
+    "description": "Starter question in an empty AI panel conversation on the reading history page."
+  },
+  "chat:page.starter.notes": {
+    "description": "Starter question in an empty AI panel conversation on the notes page."
+  },
+  "chat:page.excluded_one": {
+    "description": "Toast shown when local-only documents were left out of a page conversation sent to an external AI. {{count}} is the number left out."
+  },
+  "chat:page.excluded_other": {
+    "description": "Toast shown when local-only documents were left out of a page conversation sent to an external AI. {{count}} is the number left out."
+  },
+  "chat:chats.filter.paper": {
+    "description": "AI Chats list view option that groups AI chats, Research Graph, whiteboard and Paper2Code conversations under each paper (\"논문\" becomes \"문서\" in general mode)."
+  },
+  "chat:chats.viewLabel": {
+    "description": "Accessible label of the borderless dropdown next to the AI Chats list title that picks all, one kind, or by-paper grouping."
+  },
+  "chat:chats.backToPapers": {
+    "description": "Accessible label of the back button above a paper's conversations in the AI Chats by-paper view; slides back to the paper list."
+  },
+  "chat:chats.open.document": {
+    "description": "AI Chats item menu entry that opens the conversation's paper (or a paper group's paper) in the viewer."
+  },
+  "chat:chats.open.graph": {
+    "description": "AI Chats item menu entry that opens the Research Graph page for a graph conversation."
+  },
+  "chat:chats.open.whiteboard": {
+    "description": "AI Chats item menu entry that opens the conversation's whiteboard."
+  },
+  "chat:chats.open.paper2code": {
+    "description": "AI Chats item menu entry that opens the paper's Paper2Code page."
+  },
+  "chat:chats.menu.label": {
+    "description": "Accessible label of the kebab button on AI Chats list items and in the inline AI panel header."
+  },
+  "chat:chats.menu.pin": {
+    "description": "AI Chats action that keeps a conversation or paper group at the top of the list; also the hover pin button label."
+  },
+  "chat:chats.menu.unpin": {
+    "description": "AI Chats action that removes a conversation or paper group from the pinned top of the list."
+  },
+  "chat:chats.menu.rename": {
+    "description": "AI Chats menu entry that renames a conversation or a paper group; the paper title stays as the subtitle."
+  },
+  "chat:chats.menu.lock": {
+    "description": "AI Chats menu entry that protects a conversation or paper group from deletion."
+  },
+  "chat:chats.menu.unlock": {
+    "description": "AI Chats menu entry that lets a locked conversation or paper group be deleted again."
+  },
+  "chat:chats.menu.moveToProject": {
+    "description": "Disabled AI Chats menu entry reserved for moving a conversation into a project once projects exist."
+  },
+  "chat:chats.menu.projectSoon": {
+    "description": "Tooltip of the disabled \"Move to project\" AI Chats menu entry."
+  },
+  "chat:chats.menu.delete": {
+    "description": "Red AI Chats menu entry that deletes a conversation, or a paper group's unlocked conversations."
+  },
+  "chat:chats.menu.lockedHint": {
+    "description": "Tooltip of the disabled delete entry on a locked AI Chats item."
+  },
+  "chat:chats.locked": {
+    "description": "Screen-reader text after the lock icon on a locked AI Chats list item."
+  },
+  "chat:chats.reorderHint": {
+    "description": "Tooltip on pinned AI Chats items, which can be reordered by dragging or with Alt+arrow keys."
+  },
+  "chat:chats.paperChats_one": {
+    "description": "Meta line of a paper group in the AI Chats by-paper view: how many conversations it holds."
+  },
+  "chat:chats.paperChats_other": {
+    "description": "Meta line of a paper group in the AI Chats by-paper view: how many conversations it holds."
+  },
+  "chat:chats.renameTitle": {
+    "description": "Title of the dialog that renames an AI Chats conversation or paper group."
+  },
+  "chat:chats.renameLabel": {
+    "description": "Field label in the AI Chats rename dialog."
+  },
+  "chat:chats.renameSave": {
+    "description": "Confirm button of the AI Chats rename dialog."
+  },
+  "chat:chats.deletePaperConfirm": {
+    "description": "Confirmation before deleting a paper group's unlocked conversations on the AI Chats page."
+  },
+  "chat:chats.keptLocked": {
+    "description": "Toast after deleting a paper group whose locked conversations were kept."
+  },
+  "errors:conversation_locked": {
+    "description": "Deleting a locked AI conversation or paper group was refused."
+  },
+  "errors:conversation_title_required": {
+    "description": "Renaming an AI conversation to an empty name was refused."
+  },
+  "onboarding:update.restart": {
+    "description": "Settings > Info button that reopens the update onboarding (new feature tour)"
+  },
+  "onboarding:update.title": {
+    "description": "Update onboarding dialog title introducing features added in this release"
+  },
+  "onboarding:update.stepperAria": {
+    "description": "Accessible name of the update onboarding slide stepper"
+  },
+  "onboarding:update.whiteboardText": {
+    "description": "Update onboarding slide text describing the research whiteboard"
+  },
+  "onboarding:update.graphText": {
+    "description": "Update onboarding slide text describing the research graph"
+  },
+  "onboarding:update.paper2codeText": {
+    "description": "Update onboarding slide text describing Paper2Code"
+  },
+  "onboarding:update.aiPanelTitle": {
+    "description": "Update onboarding slide title for the global AI assistant panel"
+  },
+  "onboarding:update.aiPanelText": {
+    "description": "Update onboarding slide text describing the global AI assistant panel, opened from any screen"
+  },
+  "onboarding:update.researchOnly": {
+    "description": "Update onboarding note shown to General-mode users because the features are Research-mode only"
+  },
+  "onboarding:update.demo": {
+    "description": "Accessible label of the feature demo screen recording; feature is the feature name"
+  },
+  "onboarding:update.previous": {
+    "description": "Update onboarding button that goes to the previous feature slide"
+  },
+  "onboarding:update.pause": {
+    "description": "Update onboarding button that pauses the feature demo video"
+  },
+  "onboarding:update.play": {
+    "description": "Update onboarding button that resumes the feature demo video"
+  },
+  "onboarding:update.done": {
+    "description": "Update onboarding button on the last slide that closes the dialog"
   }
 }

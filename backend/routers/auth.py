@@ -33,9 +33,16 @@ from config import (
     get_analysis_model,
     get_library_provider,
     get_library_model,
+    get_paper2code_provider,
+    get_paper2code_model,
+    get_whiteboard_provider,
+    get_whiteboard_model,
+    get_figure_provider,
+    get_figure_model,
     get_openai_api_key,
     get_gemini_api_key,
     get_claude_api_key,
+    get_github_token,
     get_openalex_mailto,
     get_pdf_parser_engine,
     DEFAULT_PROMPT_TEMPLATE, get_translation_prompt_editor, save_prompt_editor,
@@ -162,7 +169,7 @@ async def check_auth(username: str = Depends(get_current_user)):
         "status": "authenticated",
         "username": username,
         "account_id": profile.get("id"),
-        "must_change_password": bool(profile.get("must_change_password")),
+        "must_change_password": bool(profile.get("must_change_password")) or auth_service.default_admin_password_in_use(username),
         "is_admin": is_admin,
         "system_update_supported": is_git_system_update_supported(),
         "boot_id": SERVER_BOOT_ID,
@@ -293,12 +300,20 @@ class SystemSettingsRequest(BaseModel):
     analysis_model: str = ""
     library_provider: str = ""
     library_model: str = ""
+    paper2code_provider: str = ""
+    paper2code_model: str = ""
+    whiteboard_provider: str = ""
+    whiteboard_model: str = ""
+    figure_provider: str = ""
+    figure_model: str = ""
     openai_api_key: str = ""
     gemini_api_key: str = ""
     claude_api_key: str = ""
+    github_token: str = ""
     delete_openai_api_key: bool = False
     delete_gemini_api_key: bool = False
     delete_claude_api_key: bool = False
+    delete_github_token: bool = False
     openalex_mailto: str = ""
     translation_prompt_template: str | None = None
     translation_prompt_editor: str | None = None
@@ -323,8 +338,8 @@ async def get_system_settings(current_user: str = Depends(get_current_user)):
         provider = 'openai' if raw_engine == 'vllm' else raw_engine
         return {
             'ollama_host': '', 'available_models': selected['models'],
-            **{f'{name}_provider': provider for name in ('trans', 'chat', 'default_ai', 'analysis', 'library')},
-            **{f'{name}_model': selected['model'] for name in ('trans', 'chat', 'default_ai', 'analysis', 'library')},
+            **{f'{name}_provider': provider for name in ('trans', 'chat', 'default_ai', 'analysis', 'library', 'whiteboard', 'paper2code', 'figure')},
+            **{f'{name}_model': selected['model'] for name in ('trans', 'chat', 'default_ai', 'analysis', 'library', 'whiteboard', 'paper2code', 'figure')},
             'chat_engine': raw_engine,
             'sandbox_visual_local_warning': is_local_sandbox_warning_provider(provider, engine=raw_engine),
             'api_keys': {}, 'openalex_mailto': '',
@@ -355,10 +370,17 @@ async def get_system_settings(current_user: str = Depends(get_current_user)):
         "analysis_model": get_analysis_model(),
         "library_provider": get_library_provider(),
         "library_model": get_library_model(),
+        "paper2code_provider": get_paper2code_provider(),
+        "paper2code_model": get_paper2code_model(),
+        "whiteboard_provider": get_whiteboard_provider(),
+        "whiteboard_model": get_whiteboard_model(),
+        "figure_provider": get_figure_provider(),
+        "figure_model": get_figure_model(),
         "api_keys": {
             "openai": _masked_key_status(get_openai_api_key()),
             "gemini": _masked_key_status(get_gemini_api_key()),
             "claude": _masked_key_status(get_claude_api_key()),
+            "github": _masked_key_status(get_github_token()),
         },
         "openalex_mailto": get_openalex_mailto(),
         "translation_prompt_template": get_translation_prompt_template(),
@@ -374,11 +396,14 @@ async def save_system_settings(data: SystemSettingsRequest, current_user: str = 
     default_ai_provider = data.default_ai_provider.strip().lower()
     analysis_provider = data.analysis_provider.strip().lower()
     library_provider = data.library_provider.strip().lower()
+    paper2code_provider = data.paper2code_provider.strip().lower()
+    whiteboard_provider = data.whiteboard_provider.strip().lower()
+    figure_provider = data.figure_provider.strip().lower()
     pdf_parser_engine = data.pdf_parser_engine.strip().lower() if data.pdf_parser_engine else "pymupdf"
     
     valid_providers = ["ollama", "openai", "gemini", "claude", "antigravity", "claude_code", "codex"]
     providers = [trans_provider, chat_provider]
-    optional_providers = [default_ai_provider, analysis_provider, library_provider]
+    optional_providers = [default_ai_provider, analysis_provider, library_provider, paper2code_provider, whiteboard_provider, figure_provider]
     if any(provider not in valid_providers for provider in providers) or any(
         provider and provider not in valid_providers for provider in optional_providers
     ):
@@ -414,6 +439,7 @@ async def save_system_settings(data: SystemSettingsRequest, current_user: str = 
     openai_api_key = "" if data.delete_openai_api_key else (data.openai_api_key.strip() or get_openai_api_key())
     gemini_api_key = "" if data.delete_gemini_api_key else (data.gemini_api_key.strip() or get_gemini_api_key())
     claude_api_key = "" if data.delete_claude_api_key else (data.claude_api_key.strip() or get_claude_api_key())
+    github_token = "" if data.delete_github_token else (data.github_token.strip() or get_github_token())
 
     if not data.trans_model.isprintable() and data.trans_model:
         raise HTTPException(400, "Invalid translation model name.")
@@ -429,9 +455,16 @@ async def save_system_settings(data: SystemSettingsRequest, current_user: str = 
         analysis_model=data.analysis_model.strip(),
         library_provider=library_provider,
         library_model=data.library_model.strip(),
+        paper2code_provider=paper2code_provider,
+        paper2code_model=data.paper2code_model.strip(),
+        whiteboard_provider=whiteboard_provider,
+        whiteboard_model=data.whiteboard_model.strip(),
+        figure_provider=figure_provider,
+        figure_model=data.figure_model.strip(),
         openai_api_key=openai_api_key,
         gemini_api_key=gemini_api_key,
         claude_api_key=claude_api_key,
+        github_token=github_token,
         openalex_mailto=data.openalex_mailto.strip(),
         pdf_parser_engine=pdf_parser_engine
     )
@@ -706,9 +739,16 @@ async def uninstall_pdf_parser(
             analysis_model=cfg.ANALYSIS_MODEL,
             library_provider=cfg.LIBRARY_PROVIDER,
             library_model=cfg.LIBRARY_MODEL,
+            paper2code_provider=cfg.PAPER2CODE_PROVIDER,
+            paper2code_model=cfg.PAPER2CODE_MODEL,
+            whiteboard_provider=cfg.WHITEBOARD_PROVIDER,
+            whiteboard_model=cfg.WHITEBOARD_MODEL,
+            figure_provider=cfg.FIGURE_PROVIDER,
+            figure_model=cfg.FIGURE_MODEL,
             openai_api_key=cfg.OPENAI_API_KEY,
             gemini_api_key=cfg.GEMINI_API_KEY,
             claude_api_key=cfg.CLAUDE_API_KEY,
+            github_token=cfg.GITHUB_TOKEN,
             openalex_mailto=cfg.OPENALEX_MAILTO,
             pdf_parser_engine="pymupdf",
         )
@@ -1640,15 +1680,27 @@ async def post_update_notice_endpoint(
 async def get_update_developer_comment_endpoint(
     request: Request,
     locale: str | None = None,
+    from_version: str | None = None,
+    to_version: str | None = None,
+    version: str | None = None,
     current_user: str = Depends(get_current_user),
 ):
-    """업데이트 다이얼로그 하단에 표시할 원격 한줄 개발자 코멘트를 조회합니다.
+    """업데이트 다이얼로그 하단에 표시할 원격 버전별 개발자 코멘트를 조회합니다.
 
     Tauri 데스크탑 앱은 CSP로 외부 도메인 직접 요청이 제한되어 있으므로,
     로컬 백엔드를 경유해 GitHub Gist 등의 원격 코멘트를 안전하게 받아옵니다.
     """
-    from services.update_checker import fetch_developer_comment
-    return {"comment": await fetch_developer_comment(locale=_resolve_request_locale(request, locale))}
+    from services.update_checker import fetch_developer_comments, format_developer_comments
+
+    comments = await fetch_developer_comments(
+        locale=_resolve_request_locale(request, locale),
+        from_version=from_version,
+        to_version=to_version or version,
+    )
+    return {
+        "comment": format_developer_comments(comments),
+        "comments": comments,
+    }
 
 
 @router.get("/settings/changelog")

@@ -8,6 +8,7 @@ import {
   MIN_PAGE_GAP,
   PAGE_GAP,
   addPaperToState,
+  serializeBoardForAi,
   alignItemsInState,
   buildBoardOutline,
   buildConnectorGeometry,
@@ -484,4 +485,36 @@ test('real-paper worked example template populates zones, papers, connectors, ma
   const removedFrames = deleteFramesInState(state, created.frameIds)
   assert.equal(removedFrames.length, 3)
   assert.equal(Object.keys(state.frames).length, 0)
+})
+
+test('serializeBoardForAi lists selected items and their papers', () => {
+  const s = createEmptyBoardState()
+  addPaperToState(s, { id: 'p1', metadata: { title: 'Paper One' }, total_pages: 1 })
+  s.items.n1 = { id: 'n1', type: 'sticky', text: 'key idea', x: 0, y: 0, w: 10, h: 10, z: 99 }
+  s.items.m1 = { id: 'm1', type: 'matrix', title: 'Compare', columns: ['A', 'B'], rows: [['1', '2']], x: 0, y: 0, w: 10, h: 10, z: 100 }
+  s.frames.f1 = { id: 'f1', title: 'Ideas', x: -50, y: -50, w: 200, h: 200 }
+  s.connectors.c1 = { id: 'c1', label: 'explains', from: { targetType: 'item', targetId: 'n1' }, to: { targetType: 'item', targetId: 'm1' } }
+  const pageItem = Object.values(s.items).find(i => i.type === 'page')
+  assert.deepEqual(serializeBoardForAi(s, new Set(['n1'])), { text: 'Frame: Ideas\nSticky: key idea', docIds: [] })
+  const all = serializeBoardForAi(s)
+  assert.equal(all.text, [
+    'Frame: Ideas', 'Paper: Paper One', 'Sticky: key idea', 'Table: Compare | A | B', '1 | 2', 'Link: key idea → Compare: explains',
+  ].join('\n'))
+  assert.deepEqual(all.docIds, ['p1'])
+  assert.deepEqual(serializeBoardForAi(s, new Set([pageItem.id])).docIds, ['p1'])
+})
+
+test('serializeBoardForAi caps text length', () => {
+  const s = createEmptyBoardState()
+  s.items.n1 = { id: 'n1', type: 'sticky', text: 'x'.repeat(20000), x: 0, y: 0, w: 10, h: 10, z: 1 }
+  const { text } = serializeBoardForAi(s)
+  assert.ok(text.length <= 12000)
+  assert.ok(text.endsWith('…'))
+})
+
+test('serializeBoardForAi takes the papers behind figures and snippets', () => {
+  const s = createEmptyBoardState()
+  s.items.f1 = { id: 'f1', type: 'figure', docId: 'p9', caption: 'Fig 1', x: 0, y: 0, w: 10, h: 10 }
+  s.items.s1 = { id: 's1', type: 'snippet', sourceDocId: 'p8', text: 'quote', x: 0, y: 0, w: 10, h: 10 }
+  assert.deepEqual(serializeBoardForAi(s, new Set(['f1', 's1'])).docIds, ['p9', 'p8'])
 })

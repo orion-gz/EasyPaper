@@ -312,6 +312,7 @@ test('empty whiteboard AI CTA builds zones, non-overlapping headers/cards, conne
 
   // Open Whiteboard workspace page
   await page.locator('[data-page="whiteboard"]').click()
+  await page.locator('#page-whiteboard .wb-home-card[data-board-id]').first().click()
   const emptyAiBtn = page.locator('.wb-empty-ai-build-btn')
   await expect(emptyAiBtn).toBeVisible()
 
@@ -351,7 +352,7 @@ test('empty whiteboard AI CTA builds zones, non-overlapping headers/cards, conne
   await expect(page.locator('.wb-connector-label.has-description')).toHaveCount(1)
 
   // Default board title was auto-renamed to AI's suggested title
-  await expect(page.locator('#wb-board-select option:checked')).toHaveText('효율적 시퀀스 모델링 지도')
+  await expect(page.locator('#wb-board-select-label')).toHaveText('효율적 시퀀스 모델링 지도')
 
   // Verify real DOM bounding boxes: ZERO overlap among .wb-group-header elements and each stays inside a .wb-frame
   const overlapAudit = await page.evaluate(() => {
@@ -417,6 +418,7 @@ test('top bar AI button on non-empty board succeeds in "Create new whiteboard" m
   })
   await gotoApp(page)
   await page.locator('[data-page="whiteboard"]').click()
+  await page.locator('#page-whiteboard .wb-home-card[data-board-id]').first().click()
   await expect(page.locator('#wb-ai-build-btn')).toBeVisible()
 
   // Click Top Bar AI button
@@ -436,7 +438,7 @@ test('top bar AI button on non-empty board succeeds in "Create new whiteboard" m
   // New board created, NOT aborted, populated with 2 zones & 3 papers, and auto-renamed
   await expect(page.locator('.wb-frame')).toHaveCount(2)
   await expect(page.locator('.wb-group-header')).toHaveCount(3)
-  await expect(page.locator('#wb-board-select option:checked')).toHaveText('효율적 시퀀스 모델링 지도')
+  await expect(page.locator('#wb-board-select-label')).toHaveText('효율적 시퀀스 모델링 지도')
   expect(boards.size).toBe(2)
   expect(getAutoBuildRequests().length).toBe(1)
   expect(getAutoBuildRequests()[0].scope).toBe('board')
@@ -471,6 +473,7 @@ test('group header AI button opens anchor-paper seed mode, previews related pape
   })
   await gotoApp(page)
   await page.locator('[data-page="whiteboard"]').click()
+  await page.locator('#page-whiteboard .wb-home-card[data-board-id]').first().click()
 
   // Click the AI sparkles button directly on the anchor paper's group header
   const aiExpandBtn = page.locator('.wb-group-header [data-group-action="ai-expand"]')
@@ -508,6 +511,7 @@ test('opt-in external paper recommendations render arXiv Markdown cards with cli
   await gotoApp(page)
 
   await page.locator('[data-page="whiteboard"]').click()
+  await page.locator('#page-whiteboard .wb-home-card[data-board-id]').first().click()
   await page.locator('.wb-empty-ai-build-btn').click()
 
   const modal = page.locator('.wb-ai-build-modal')
@@ -564,4 +568,82 @@ test('opt-in external paper recommendations render arXiv Markdown cards with cli
   expect(audit.frames).toBe(3)
   expect(audit.frameCollisions).toBe(0)
   expect(audit.headerCollisions).toBe(0)
+})
+
+test('the whiteboard home AI button builds onto a new board and opens it', async ({ page }) => {
+  await setupWhiteboardMocks(page)
+  await gotoApp(page)
+  await page.locator('[data-page="whiteboard"]').click()
+  await page.locator('#wb-home-ai-build-btn').click()
+  const modal = page.locator('.wb-ai-build-modal')
+  await expect(modal).toBeVisible()
+  await modal.locator('.wb-ai-rec-chip', { hasText: 'Attention & Linear SSM' }).click()
+  await modal.locator('.wb-ab-run-btn').click()
+  await expect(modal).toHaveCount(0)
+  await expect(page.locator('.wb-frame')).toHaveCount(2)
+  await expect(page).toHaveURL(/#whiteboard\?board=wb_2$/)
+  await expect(page.locator('#page-whiteboard .wb-home')).toBeHidden()
+
+  // The existing board stays untouched; back returns to a home listing both.
+  await page.locator('[data-history-nav="back"]').click()
+  await expect(page.locator('#page-whiteboard .wb-home-card[data-board-id]')).toHaveCount(2)
+})
+
+test('Research Graph seed route builds a link skeleton without AI, then "Fill with AI" writes onto it in place', async ({ page }) => {
+  await setupWhiteboardMocks(page)
+  const sent = []
+  const skeletonEvents = [
+    { type: 'command', command: { op: 'set_title', title: 'Attention — 연관 연구 맵' } },
+    { type: 'command', command: { op: 'create_zone', zone_id: 'z1', title: '1. 기준 논문', color: 'blue' } },
+    { type: 'command', command: { op: 'add_paper', zone_id: 'z1', doc_id: 'doc_1' } },
+    { type: 'command', command: { op: 'create_zone', zone_id: 'z2', title: '2. 직접 인용', color: 'violet' } },
+    { type: 'command', command: { op: 'add_paper', zone_id: 'z2', doc_id: 'doc_2' } },
+    { type: 'command', command: { op: 'connect_papers', from_doc_id: 'doc_2', to_doc_id: 'doc_1', relation_type: 'cites', label: '인용' } },
+    { type: 'done', summary: { zones: 2, papers: 2, connectors: 1, skeleton: true } },
+  ]
+  const fillEvents = [
+    { type: 'command', command: { op: 'create_zone', zone_id: 'z1', title: 'ignored' } },
+    { type: 'command', command: { op: 'add_paper', zone_id: 'z1', doc_id: 'doc_1' } },
+    { type: 'command', command: { op: 'add_paper_note', doc_id: 'doc_1', title: 'Transformer', content: '### 핵심\n- Self-attention' } },
+    { type: 'command', command: { op: 'connect_papers', from_doc_id: 'doc_2', to_doc_id: 'doc_1', relation_type: 'extends', label: 'IO-Aware 확장', explanation: 'SRAM 타일링으로 어텐션을 가속합니다.' } },
+    { type: 'done', summary: { notes: 1, connectors: 1 } },
+  ]
+  await page.route('**/api/whiteboards/ai-auto-build', async route => {
+    const body = route.request().postDataJSON()
+    sent.push(body)
+    return route.fulfill({
+      status: 200,
+      contentType: 'text/event-stream; charset=utf-8',
+      body: buildSseBody(body?.skeleton ? skeletonEvents : fillEvents),
+    })
+  })
+
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#whiteboard?seed=doc_1' })
+
+  const modal = page.locator('.wb-ai-build-modal')
+  await expect(modal).toBeVisible()
+  await expect(modal.locator('[data-ab-scope="seed"]')).toHaveClass(/active/)
+  await modal.locator('[data-ab-write="skeleton"]').click()
+  await expect(modal.locator('#wb-ab-ai-options')).toBeHidden()
+  await modal.locator('.wb-ab-run-btn').click()
+
+  await expect(page.locator('.wb-frame')).toHaveCount(2)
+  await expect(page.locator('.wb-group-header')).toHaveCount(2)
+  await expect(page.locator('.wb-item-markdown')).toHaveCount(0)
+  await expect(page.locator('.wb-connector-label.has-description')).toHaveCount(0)
+
+  const fillBtn = page.locator('#wb-ai-fill-btn')
+  await expect(fillBtn).toBeVisible()
+  await fillBtn.click()
+
+  await expect(page.locator('.wb-item-markdown')).toHaveCount(1)
+  await expect(page.locator('.wb-connector-label.has-description')).toHaveCount(1)
+  await expect(page.locator('.wb-connector-label')).toHaveCount(1)
+  await expect(page.locator('.wb-frame')).toHaveCount(2)
+
+  expect(sent[0]).toMatchObject({ scope: 'seed', seed_doc_id: 'doc_1', skeleton: true })
+  expect(sent[1]).toMatchObject({ scope: 'board', skeleton: false, expand_board_related: false })
+  expect(sent[1].existing_doc_ids.sort()).toEqual(['doc_1', 'doc_2'])
+  expect(sent[1].board_links).toEqual([{ from_doc_id: 'doc_2', to_doc_id: 'doc_1', label: '인용' }])
 })

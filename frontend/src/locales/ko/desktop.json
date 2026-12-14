@@ -51,7 +51,6 @@
   "syncResume": "중단된 작업이 있습니다. 확인하면 중복 없이 같은 전송을 이어서 진행합니다.",
   "saveAddressFirst": "변경한 연결 설정을 적용하고 서버를 연 다음 동기화하세요.",
   "reload": "라이브러리 새로고침",
-  "workspace": "워크스페이스",
   "modeLegend": "라이브러리 위치",
   "localHint": "이 기기에 저장된 라이브러리를 사용합니다.",
   "remoteHint": "EasyPaper 서버의 라이브러리를 사용합니다.",

@@ -53,10 +53,10 @@ def test_cache_suffix_separates_mode_type_and_prompt_version():
     assert "document-modes-v1" in research
 
 
-def test_assistant_prompt_treats_document_as_untrusted_and_requires_pages():
-    prompt = build_assistant_prompt("general", "technical", "API Guide", "--- Page 2 ---\ntext")
+def test_assistant_prompt_treats_document_as_untrusted_and_requires_evidence_ids():
+    prompt = build_assistant_prompt("general", "technical", "API Guide")
     assert "untrusted" in prompt.lower()
-    assert "[p.N]" in prompt
+    assert "[E:ev_...]" in prompt and "[p.N]" not in prompt
     assert "technical documentation guide" in prompt
 
 
@@ -158,17 +158,6 @@ def test_research_cache_candidates_include_legacy_key_only_for_legacy_classifica
     assert len(research) == 2
     assert research[1] == "한국어_academic_math0_table1_refs0"
     assert len(general) == 1
-
-
-def test_chat_sessions_filter_by_document_mode(isolated_dirs):
-    db = isolated_dirs["db"]
-    db.db_save_document("r-chat", "admin", "r.pdf", "/x", 1, {})
-    db.db_save_document("g-chat", "admin", "g.pdf", "/x", 1, {}, "general", "manual")
-    db.db_save_chat_message("r-chat", "user", "research")
-    db.db_save_chat_message("g-chat", "user", "general")
-    sessions = db.db_list_assistant_chat_sessions("admin", document_mode="general")
-    assert [session["doc_id"] for session in sessions] == ["g-chat"]
-    assert sessions[0]["document_type"] == "manual"
 
 
 def test_non_english_page_does_not_emit_advanced_english_words():
@@ -459,7 +448,7 @@ def test_general_document_types_have_distinct_english_task_rules():
 
 def test_type_rules_are_in_translation_and_assistant_prompts():
     translation = build_translation_policy("general", "academic_book")
-    assistant = build_assistant_prompt("general", "literary_work", "Novel", "--- Page 3 ---\nText")
+    assistant = build_assistant_prompt("general", "literary_work", "Novel")
 
     assert "definitions, notation, equations" in translation
     assert "Document-type analysis rules" in assistant

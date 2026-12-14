@@ -22,6 +22,10 @@ export async function mockBaseRoutes(page, {
   workspaceSettings = {},
   languageSettings = { ui_locale: 'ko', default_source_language: 'auto', target_language: 'ko' },
 } = {}) {
+  // Tests start with the update onboarding (feature tour) already seen unless they seed a value first.
+  await page.addInitScript(() => {
+    if (localStorage.getItem('easypaper_update_onboarding_version') === null) localStorage.setItem('easypaper_update_onboarding_version', '999')
+  })
   // Desktop window tests use a native bridge stub; the connection bootstrap
   // still needs the local-only control endpoint before any API requests.
   await page.route('**/desktop/connection', route => {
@@ -75,6 +79,9 @@ export async function mockBaseRoutes(page, {
           default_ai_provider: 'ollama', default_ai_model: '',
           trans_provider: 'ollama', trans_model: '', chat_provider: 'ollama', chat_model: '',
           analysis_provider: 'ollama', analysis_model: '', library_provider: 'ollama', library_model: '',
+          whiteboard_provider: 'ollama', whiteboard_model: '',
+          paper2code_provider: 'ollama', paper2code_model: '',
+          figure_provider: 'ollama', figure_model: '',
           openai_api_key: '', gemini_api_key: '', claude_api_key: '', translation_prompt_template: '',
         }),
       })
@@ -86,10 +93,10 @@ export async function mockBaseRoutes(page, {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ interval: 'never', last_checked_at: null }) })
     }
     if (url.includes('/api/settings/post-update-notice')) {
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ show: false, version: 'test0000', version_date: '2026-01-01', changelog: [], developer_comment: '' }) })
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ show: false, version: 'test0000', version_date: '2026-01-01', changelog: [], developer_comment: '', developer_comments: [] }) })
     }
     if (url.includes('/api/settings/update-developer-comment')) {
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ comment: '' }) })
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ comment: '', comments: [] }) })
     }
     const emptyLibraryViews = {
       '/api/library/dashboard': { stats: {}, recent_papers: [] },
@@ -179,7 +186,7 @@ export async function readerPoint(page, x, y) {
 
 // Document tools start collapsed; tests enter the panel through its control.
 export async function openReaderTools(reader) {
-  await reader.locator('#viewer-screen:not(.document-workspace-loading) #document-tool-chat').waitFor({ state: 'attached' })
+  await reader.locator('#viewer-screen:not(.document-workspace-loading) #document-tool-notes').waitFor({ state: 'attached' })
   await reader.locator('#chat-toggle-btn').waitFor({ state: 'visible' })
   if (await reader.locator('#chat-sidebar').evaluate(node => node.classList.contains('hidden'))) {
     await reader.locator('#chat-toggle-btn').click()
@@ -194,3 +201,18 @@ export async function waitForReaderReady(page, { text = true } = {}) {
   // Lazy PDF rendering continues after the reader controls are initialized.
   if (text) await activeReader(page).locator('.textLayer[data-segmented="true"]').first().waitFor({ state: 'visible' })
 }
+
+// Questions go through the shell AI panel; open a document tab and the panel on it.
+export async function openAiPanel(page, docId) {
+  await page.evaluate(id => { location.hash = `#viewer?id=${id}` }, docId)
+  await activeReader(page).locator('#viewer-screen:not(.document-workspace-loading) #document-find').waitFor({ state: 'visible', timeout: 20000 })
+  await page.locator('#ai-panel-toggle').click()
+  await page.locator('#ai-panel').waitFor({ state: 'visible' })
+}
+
+export async function askAiPanel(page, text) {
+  await page.locator('#ai-panel-input').fill(text)
+  await page.locator('#ai-panel-input').press('Enter')
+}
+
+export const aiPanelAnswer = page => page.locator('#ai-panel-messages .chat-message.assistant:not(.temp-typing) .message-bubble').last()

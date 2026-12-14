@@ -18,7 +18,7 @@
   box-shadow: 0 12px 32px #0005;
 }
 .capture-overlay-header { display: flex; align-items: center; gap: 4px; padding: 6px; flex-shrink: 0; }
-.capture-overlay-header button { color: inherit; background: transparent; border: 0; border-radius: 4px; padding: 6px; min-width: 32px; min-height: 32px; flex-shrink: 0; cursor: pointer; }
+.capture-overlay-header button { color: inherit; background: transparent; border: 0; border-radius: var(--radius-xs); padding: 6px; min-width: 32px; min-height: 32px; flex-shrink: 0; cursor: pointer; }
 .capture-overlay-header button:focus-visible { outline: 2px solid var(--accent-mid, #8b5cf6); }
 .capture-overlay-header .capture-overlay-drag { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; cursor: move; touch-action: none; }
 .capture-overlay-content { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 36px; }

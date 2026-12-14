@@ -11,6 +11,7 @@
   "chats": "Paper AI",
   "notes": "Paper notes",
   "whiteboard": "Whiteboard",
+  "paper2code": "Paper2Code",
   "theme": "Switch theme",
   "logout": "Sign out",
   "researchDashboard": "Research home",
@@ -27,7 +28,7 @@
   "tabs.close": "Close {{title}}",
   "tabs.loading": "Loading document…",
   "tabs.loadError": "This document could not be loaded. Try again.",
-  "tabs.retry": "Retry",
+  "tabs.retry": "Try again",
   "tabs.unavailable": "The document was deleted or is no longer accessible.",
   "tabs.storageError": "Workspace changes could not be saved on this device.",
   "tabs.tools": "Document tools",
@@ -75,5 +76,8 @@
   "loadProgress.extracting": "Extracting PDF text and layout",
   "loadProgress.extractingPages": "Extracting PDF text and layout ({{current}}/{{total}} pages)",
   "loadProgress.rendering": "Rendering pages",
-  "loadProgress.restoring": "Restoring reading position and layout"
+  "loadProgress.restoring": "Restoring reading position and layout",
+  "graph": "Research Graph",
+  "history.back": "Back",
+  "history.forward": "Forward"
 }

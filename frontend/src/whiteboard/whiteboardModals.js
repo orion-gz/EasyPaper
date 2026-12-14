@@ -51,7 +51,7 @@ export function openQuickLookModal({
           <button type="button" class="wb-btn-outline wb-ql-prev-btn" ${currentPage <= 1 ? 'disabled' : ''}>${icon('chevronLeft', 14)}<span>${escapeHtml(t('whiteboard:quicklook.prev'))}</span></button>
           <button type="button" class="wb-btn-outline wb-ql-next-btn" ${currentPage >= maxPages ? 'disabled' : ''}><span>${escapeHtml(t('whiteboard:quicklook.next'))}</span>${icon('chevronRight', 14)}</button>
           <button type="button" class="wb-btn-primary wb-ql-open-viewer-btn">${icon('externalLink', 13)}<span>${escapeHtml(t('whiteboard:page.openInViewer'))}</span></button>
-          <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+          <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 14)}</button>
         </div>
       </div>
       <div class="wb-quicklook-body">
@@ -213,7 +213,7 @@ export function openShortcutsModal() {
     <div class="wb-shortcuts-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('whiteboard:shortcuts.title'))}">
       <div class="wb-picker-header">
         <h3>${icon('keyboard', 16)}<span>${escapeHtml(t('whiteboard:shortcuts.title'))}</span></h3>
-        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 14)}</button>
       </div>
       <div class="wb-shortcuts-grid">
         ${groups.map(grp => `
@@ -292,13 +292,13 @@ export function openTemplatesModal({ onApplyTemplate, onOpenGuide }) {
         <h3>${icon('layoutTemplate', 16)}<span>${escapeHtml(t('whiteboard:templates.modalTitle'))}</span></h3>
         <div class="wb-picker-header-actions">
           ${onOpenGuide ? `<button type="button" class="wb-btn-outline wb-tpl-guide-btn">${icon('bookOpen', 13)}<span>${escapeHtml(t('whiteboard:guide.openGuideBtn'))}</span></button>` : ''}
-          <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+          <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 14)}</button>
         </div>
       </div>
       <div class="wb-template-featured-wrap">
-        <button type="button" class="wb-template-card wb-template-featured wb-accent-violet" data-template-key="example-guide">
+        <button type="button" class="wb-template-card wb-template-featured" data-template-key="example-guide">
           <div class="wb-template-card-head">
-            <span class="wb-template-badge">${icon('sparkles', 12)}<span>${escapeHtml(t('whiteboard:templates.exampleBadge'))}</span></span>
+            <span class="wb-template-badge">${escapeHtml(t('whiteboard:templates.exampleBadge'))}</span>
             <strong>${escapeHtml(t('whiteboard:templates.exampleTitle'))}</strong>
           </div>
           <p>${escapeHtml(t('whiteboard:templates.exampleDesc'))}</p>
@@ -393,7 +393,7 @@ export function openWhiteboardGuideModal({ onApplyExample, onOpenShortcuts }) {
     },
     {
       num: '05',
-      iconName: 'sparkles',
+      iconName: 'layoutGrid',
       accent: 'rose',
       title: t('whiteboard:guide.step5Title'),
       desc: t('whiteboard:guide.step5Desc'),
@@ -407,12 +407,12 @@ export function openWhiteboardGuideModal({ onApplyExample, onOpenShortcuts }) {
     <div class="wb-guide-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('whiteboard:guide.modalTitle'))}">
       <div class="wb-picker-header">
         <h3>${icon('bookOpen', 16)}<span>${escapeHtml(t('whiteboard:guide.modalTitle'))}</span></h3>
-        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 14)}</button>
       </div>
       <div class="wb-guide-body">
         <div class="wb-guide-hero">
           <div class="wb-guide-hero-text">
-            <span class="wb-template-badge">${icon('sparkles', 12)}<span>${escapeHtml(t('whiteboard:guide.scenarioBadge'))}</span></span>
+            <span class="wb-template-badge">${escapeHtml(t('whiteboard:guide.scenarioBadge'))}</span>
             <h4>${escapeHtml(t('whiteboard:guide.scenarioTitle'))}</h4>
             <p>${escapeHtml(t('whiteboard:guide.scenarioDesc'))}</p>
           </div>
@@ -464,7 +464,7 @@ export function openWhiteboardGuideModal({ onApplyExample, onOpenShortcuts }) {
         <button type="button" class="wb-btn-outline wb-guide-shortcuts-btn">${icon('keyboard', 13)}<span>${escapeHtml(t('whiteboard:shortcuts.title'))}</span></button>
         <div class="wb-guide-footer-right">
           <button type="button" class="wb-btn-outline wb-picker-cancel">${escapeHtml(t('whiteboard:common.close'))}</button>
-          <button type="button" class="wb-btn-primary wb-guide-apply-btn">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:guide.loadExampleBtn'))}</span></button>
+          <button type="button" class="wb-btn-primary wb-guide-apply-btn">${icon('layoutTemplate', 14)}<span>${escapeHtml(t('whiteboard:guide.loadExampleBtn'))}</span></button>
         </div>
       </div>
     </div>
@@ -512,7 +512,7 @@ export function openPageFilterModal({ groupTitle, totalPages = 1, currentPages =
     <div class="wb-pagefilter-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('whiteboard:pageFilter.title'))}">
       <div class="wb-picker-header">
         <h3>${icon('filter', 15)}<span>${escapeHtml(t('whiteboard:pageFilter.title'))} — ${escapeHtml(groupTitle)}</span></h3>
-        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 14)}</button>
       </div>
       <div class="wb-pagefilter-body">
         <div class="wb-pagefilter-input-row">
@@ -654,7 +654,8 @@ export function openAiAutoBuildModal({
   let maxPapers = Math.max(MIN_PAPERS_LIMIT, Math.min(MAX_PAPERS_LIMIT, 8))
   let selectedGroupId = null // null = AI auto-select from all
   let selectedSeedDocId = defaultSeedDocId
-  let seedRelatedCache = new Map() // seedDocId -> { loading, items: [...] }
+  let seedRelationMode = 'all' // 'all' | 'both' | 'domain' | 'method' | 'lineage'
+  let seedRelatedCache = new Map() // seedDocId -> { loading, items: [...], axisCounts: {...} }
   let seedCheckedIds = new Set()
   let seedCustomSelection = false
   const defaultFolder = folders.find(f => papers.some(p => p.folder_id === f.id)) || folders[0]
@@ -672,6 +673,7 @@ export function openAiAutoBuildModal({
   let includeRelations = true
   let includeMatrixAndSynthesis = true
   let includeExternalRecommendations = false
+  let writeMode = 'ai' // 'ai' | 'skeleton'
   let candidatesState = { loading: hasPapers, data: null, error: null }
 
   const overlay = document.createElement('div')
@@ -683,7 +685,7 @@ export function openAiAutoBuildModal({
           <h3>${icon('sparkles', 16)}<span>${escapeHtml(t('whiteboard:autoBuild.modalTitle'))}</span></h3>
           <p class="wb-ai-build-subtitle">${escapeHtml(t('whiteboard:autoBuild.modalSubtitle'))}</p>
         </div>
-        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 16)}</button>
+        <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 14)}</button>
       </div>
 
       <div class="wb-ai-build-body">
@@ -740,6 +742,16 @@ export function openAiAutoBuildModal({
           ` : ''}
 
           <div class="wb-ai-build-section">
+            <label class="wb-ai-build-label">${escapeHtml(t('whiteboard:autoBuild.writeModeLabel'))}</label>
+            <div class="wb-ai-seg-group" id="wb-ab-write-group">
+              <button type="button" class="wb-ai-seg-btn active" data-ab-write="ai">${icon('sparkles', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.writeModeAi'))}</span></button>
+              <button type="button" class="wb-ai-seg-btn" data-ab-write="skeleton">${icon('gitBranch', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.writeModeSkeleton'))}</span></button>
+            </div>
+            <span class="wb-ai-build-hint" id="wb-ab-write-hint">${escapeHtml(t('whiteboard:autoBuild.writeModeAiHint'))}</span>
+          </div>
+
+          <div class="wb-ai-build-group" id="wb-ab-ai-options">
+          <div class="wb-ai-build-section">
             <label class="wb-ai-build-label" for="wb-ab-prompt-input">${escapeHtml(t('whiteboard:autoBuild.promptLabel'))}</label>
             <textarea id="wb-ab-prompt-input" class="wb-synth-prompt-input" rows="2" placeholder="${escapeHtml(t('whiteboard:autoBuild.promptPlaceholder'))}"></textarea>
           </div>
@@ -762,6 +774,7 @@ export function openAiAutoBuildModal({
               <span>${escapeHtml(t('whiteboard:autoBuild.optExternalRecs'))}</span>
             </label>
           </div>
+          </div>
         `}
       </div>
 
@@ -769,7 +782,7 @@ export function openAiAutoBuildModal({
         <span class="wb-ai-build-footer-note">${escapeHtml(t('whiteboard:autoBuild.undoHint'))}</span>
         <div class="wb-picker-footer-btns">
           <button type="button" class="wb-btn-outline wb-picker-cancel">${escapeHtml(t('whiteboard:common.cancel'))}</button>
-          <button type="button" class="wb-btn-primary wb-ab-run-btn"${!hasPapers ? ' disabled' : ''}>${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.startBtn'))}</span></button>
+          <button type="button" class="wb-btn-primary wb-ab-run-btn ai-action-btn"${!hasPapers ? ' disabled' : ''}>${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.startBtn'))}</span></button>
         </div>
       </div>
     </div>
@@ -779,12 +792,56 @@ export function openAiAutoBuildModal({
   const limitSection = overlay.querySelector('#wb-ab-limit-section')
   const runBtn = overlay.querySelector('.wb-ab-run-btn')
 
+  function filterSeedItemsByAxis(items, mode) {
+    const list = Array.isArray(items) ? items : []
+    if (!mode || mode === 'all') return list
+    if (mode === 'both') {
+      return list.filter(item => {
+        const axes = Array.isArray(item.matched_axes) ? item.matched_axes : []
+        return (axes.includes('domain') && axes.includes('method')) || item.match_axis === 'both'
+      })
+    }
+    return list.filter(item => {
+      const axes = Array.isArray(item.matched_axes) ? item.matched_axes : []
+      return axes.includes(mode) || item.match_axis === mode
+    })
+  }
+
+  function computeSeedAxisCounts(items, serverCounts = null) {
+    if (serverCounts && typeof serverCounts === 'object') {
+      return {
+        all: Number(serverCounts.all || 0),
+        both: Number(serverCounts.both || 0),
+        domain: Number(serverCounts.domain || 0),
+        method: Number(serverCounts.method || 0),
+        lineage: Number(serverCounts.lineage || 0),
+      }
+    }
+    const list = Array.isArray(items) ? items : []
+    return {
+      all: list.length,
+      both: filterSeedItemsByAxis(list, 'both').length,
+      domain: filterSeedItemsByAxis(list, 'domain').length,
+      method: filterSeedItemsByAxis(list, 'method').length,
+      lineage: filterSeedItemsByAxis(list, 'lineage').length,
+    }
+  }
+
+  function getAxisBadgeMeta(axis) {
+    if (axis === 'both') return { cls: 'is-both', label: t('whiteboard:autoBuild.badgeBoth') }
+    if (axis === 'domain') return { cls: 'is-domain', label: t('whiteboard:autoBuild.badgeDomain') }
+    if (axis === 'method') return { cls: 'is-method', label: t('whiteboard:autoBuild.badgeMethod') }
+    if (axis === 'lineage') return { cls: 'is-lineage', label: t('whiteboard:autoBuild.badgeLineage') }
+    return null
+  }
+
   function syncSeedDefaultSelection(items) {
+    const visibleItems = filterSeedItemsByAxis(items, seedRelationMode)
     const maxRel = Math.max(0, maxPapers - 1)
     if (!seedCustomSelection) {
-      seedCheckedIds = new Set((items || []).slice(0, maxRel).map(r => r.doc_id))
+      seedCheckedIds = new Set(visibleItems.slice(0, maxRel).map(r => r.doc_id))
     } else {
-      const validIds = new Set((items || []).map(r => r.doc_id))
+      const validIds = new Set(visibleItems.map(r => r.doc_id))
       const trimmed = [...seedCheckedIds].filter(id => validIds.has(id)).slice(0, maxRel)
       seedCheckedIds = new Set(trimmed)
     }
@@ -798,15 +855,17 @@ export function openAiAutoBuildModal({
       if (activeScope === 'seed' && overlay.isConnected) renderScopePanel()
       return
     }
-    seedRelatedCache.set(seedId, { loading: true, items: [] })
+    seedRelatedCache.set(seedId, { loading: true, items: [], axisCounts: null })
     if (activeScope === 'seed' && overlay.isConnected) renderScopePanel()
     Promise.resolve(fetchCandidates({
       seed_doc_id: seedId,
       existing_doc_ids: [...boardSet],
       max_papers: MAX_PAPERS_LIMIT,
+      relation_mode: 'all',
     })).then(data => {
       const items = Array.isArray(data?.seed_related?.related_papers) ? data.seed_related.related_papers : []
-      seedRelatedCache.set(seedId, { loading: false, items })
+      const axisCounts = data?.seed_related?.axis_counts || null
+      seedRelatedCache.set(seedId, { loading: false, items, axisCounts })
       if (!candidatesState.data && data) {
         candidatesState = { loading: false, data, error: null }
       }
@@ -815,7 +874,7 @@ export function openAiAutoBuildModal({
       }
       if (overlay.isConnected && activeScope === 'seed') renderScopePanel()
     }).catch(() => {
-      seedRelatedCache.set(seedId, { loading: false, items: [] })
+      seedRelatedCache.set(seedId, { loading: false, items: [], axisCounts: null })
       if (overlay.isConnected && activeScope === 'seed') renderScopePanel()
     })
   }
@@ -853,9 +912,10 @@ export function openAiAutoBuildModal({
             </button>
             ${groups.map(grp => {
               const effectiveCount = Math.min(grp.doc_ids.length, maxPapers)
+              const axisMeta = getAxisBadgeMeta(grp.axis)
               return `
               <button type="button" class="wb-ai-rec-chip${selectedGroupId === grp.id ? ' active' : ''}" data-rec-group="${escapeHtml(grp.id)}">
-                <span class="wb-ai-rec-title">${escapeHtml(grp.label)} <em>(${effectiveCount})</em></span>
+                <span class="wb-ai-rec-title">${axisMeta ? `<span class="wb-ai-axis-badge ${axisMeta.cls}">${escapeHtml(axisMeta.label)}</span>` : ''}${escapeHtml(grp.label)} <em>(${effectiveCount})</em></span>
                 <span class="wb-ai-rec-meta">${escapeHtml(grp.reason || '')}</span>
               </button>
             `
@@ -876,14 +936,23 @@ export function openAiAutoBuildModal({
     }
 
     if (activeScope === 'seed') {
-      const entry = seedRelatedCache.get(selectedSeedDocId) || { loading: typeof fetchCandidates === 'function', items: [] }
+      const entry = seedRelatedCache.get(selectedSeedDocId) || { loading: typeof fetchCandidates === 'function', items: [], axisCounts: null }
       if (!seedRelatedCache.has(selectedSeedDocId) && typeof fetchCandidates === 'function') {
         loadSeedCandidates(selectedSeedDocId)
       } else if (!entry.loading) {
         syncSeedDefaultSelection(entry.items)
       }
       const maxRel = Math.max(0, maxPapers - 1)
-      const relItems = entry.items || []
+      const allRelItems = entry.items || []
+      const axisCounts = computeSeedAxisCounts(allRelItems, entry.axisCounts)
+      const relItems = filterSeedItemsByAxis(allRelItems, seedRelationMode)
+      const axisTabs = [
+        { id: 'all', label: t('whiteboard:autoBuild.axisAll'), count: axisCounts.all },
+        { id: 'both', label: t('whiteboard:autoBuild.axisBoth'), count: axisCounts.both },
+        { id: 'domain', label: t('whiteboard:autoBuild.axisDomain'), count: axisCounts.domain },
+        { id: 'method', label: t('whiteboard:autoBuild.axisMethod'), count: axisCounts.method },
+        { id: 'lineage', label: t('whiteboard:autoBuild.axisLineage'), count: axisCounts.lineage },
+      ]
       scopePanel.innerHTML = `
         <div class="wb-ai-seed-scope-box">
           <div class="wb-ai-seed-picker-row">
@@ -898,41 +967,68 @@ export function openAiAutoBuildModal({
           </div>
           ${entry.loading ? `
             <div class="wb-ai-scope-loading">${escapeHtml(t('whiteboard:autoBuild.seedLoading'))}</div>
-          ` : relItems.length === 0 ? `
+          ` : allRelItems.length === 0 ? `
             <div class="wb-ai-scope-desc">${escapeHtml(t('whiteboard:autoBuild.seedNoRelated'))}</div>
           ` : `
-            <div class="wb-ai-seed-related-head">
-              <span>${escapeHtml(t('whiteboard:autoBuild.seedRelatedHeader', { count: relItems.length }))}</span>
-              <span class="wb-ai-manual-counter">${escapeHtml(t('whiteboard:autoBuild.seedSelectedCount', { count: seedCheckedIds.size, max: maxRel }))}</span>
+            <div class="wb-ai-seed-axis-tabs" role="tablist">
+              ${axisTabs.map(tab => `
+                <button type="button" class="wb-ai-seed-axis-pill${seedRelationMode === tab.id ? ' active' : ''}" data-seed-axis="${tab.id}" role="tab" aria-selected="${seedRelationMode === tab.id}">
+                  <span>${escapeHtml(tab.label)}</span>
+                  <em>${tab.count}</em>
+                </button>
+              `).join('')}
             </div>
-            <div class="wb-ai-seed-related-list">
-              ${relItems.map(item => {
-                const checked = seedCheckedIds.has(item.doc_id)
-                const disabled = !checked && seedCheckedIds.size >= maxRel
-                const onBoard = boardSet.has(item.doc_id)
-                return `
-                  <label class="wb-ai-seed-row${checked ? ' is-checked' : ''}${disabled ? ' is-disabled' : ''}">
-                    <input type="checkbox" value="${escapeHtml(item.doc_id)}"${checked ? ' checked' : ''}${disabled ? ' disabled' : ''} />
-                    <div class="wb-ai-seed-row-body">
-                      <div class="wb-ai-seed-row-top">
-                        <span class="wb-ai-manual-title">${escapeHtml(item.title)}</span>
-                        ${onBoard ? `<span class="wb-ai-manual-badge">${escapeHtml(t('whiteboard:drawer.onBoardBadge'))}</span>` : ''}
+            ${relItems.length === 0 ? `
+              <div class="wb-ai-scope-desc">${escapeHtml(t('whiteboard:autoBuild.seedNoMatchesForAxis'))}</div>
+            ` : `
+              <div class="wb-ai-seed-related-head">
+                <span>${escapeHtml(t('whiteboard:autoBuild.seedRelatedHeader', { count: relItems.length }))}</span>
+                <span class="wb-ai-manual-counter">${escapeHtml(t('whiteboard:autoBuild.seedSelectedCount', { count: seedCheckedIds.size, max: maxRel }))}</span>
+              </div>
+              <div class="wb-ai-seed-related-list">
+                ${relItems.map(item => {
+                  const checked = seedCheckedIds.has(item.doc_id)
+                  const disabled = !checked && seedCheckedIds.size >= maxRel
+                  const onBoard = boardSet.has(item.doc_id)
+                  const axisMeta = getAxisBadgeMeta(item.match_axis)
+                  return `
+                    <label class="wb-ai-seed-row${checked ? ' is-checked' : ''}${disabled ? ' is-disabled' : ''}">
+                      <input type="checkbox" value="${escapeHtml(item.doc_id)}"${checked ? ' checked' : ''}${disabled ? ' disabled' : ''} />
+                      <div class="wb-ai-seed-row-body">
+                        <div class="wb-ai-seed-row-top">
+                          <span class="wb-ai-manual-title">${escapeHtml(item.title)}</span>
+                          <span class="wb-ai-seed-badges">
+                            ${axisMeta ? `<span class="wb-ai-axis-badge ${axisMeta.cls}">${escapeHtml(axisMeta.label)}</span>` : ''}
+                            ${item.verified ? `<span class="wb-ai-axis-badge is-verified">${escapeHtml(t('whiteboard:autoBuild.badgeVerified'))}</span>` : ''}
+                            ${onBoard ? `<span class="wb-ai-manual-badge">${escapeHtml(t('whiteboard:drawer.onBoardBadge'))}</span>` : ''}
+                          </span>
+                        </div>
+                        ${item.reason ? `<span class="wb-ai-seed-reason">${escapeHtml(item.reason)}</span>` : ''}
                       </div>
-                      ${item.reason ? `<span class="wb-ai-seed-reason">${escapeHtml(item.reason)}</span>` : ''}
-                    </div>
-                  </label>
-                `
-              }).join('')}
-            </div>
+                    </label>
+                  `
+                }).join('')}
+              </div>
+            `}
           `}
         </div>
       `
       scopePanel.querySelector('#wb-ab-seed-select')?.addEventListener('change', e => {
         selectedSeedDocId = e.target.value
+        seedRelationMode = 'all'
         seedCustomSelection = false
         seedCheckedIds.clear()
         loadSeedCandidates(selectedSeedDocId)
         renderScopePanel()
+      })
+      scopePanel.querySelectorAll('[data-seed-axis]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          seedRelationMode = btn.dataset.seedAxis || 'all'
+          seedCustomSelection = false
+          seedCheckedIds.clear()
+          syncSeedDefaultSelection(allRelItems)
+          renderScopePanel()
+        })
       })
       scopePanel.querySelectorAll('.wb-ai-seed-related-list input[type="checkbox"]').forEach(cb => {
         cb.addEventListener('change', () => {
@@ -1082,6 +1178,17 @@ export function openAiAutoBuildModal({
     })
   })
 
+  overlay.querySelectorAll('[data-ab-write]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      writeMode = btn.dataset.abWrite
+      const isSkeleton = writeMode === 'skeleton'
+      overlay.querySelectorAll('[data-ab-write]').forEach(b => b.classList.toggle('active', b === btn))
+      overlay.querySelector('#wb-ab-ai-options')?.classList.toggle('hidden', isSkeleton)
+      overlay.querySelector('#wb-ab-write-hint').textContent = isSkeleton ? t('whiteboard:autoBuild.writeModeSkeletonHint') : t('whiteboard:autoBuild.writeModeAiHint')
+      runBtn.querySelector('span').textContent = isSkeleton ? t('whiteboard:autoBuild.skeletonStartBtn') : t('whiteboard:autoBuild.startBtn')
+    })
+  })
+
   overlay.querySelector('#wb-ab-opt-notes')?.addEventListener('change', e => { includeNotes = Boolean(e.target.checked) })
   overlay.querySelector('#wb-ab-opt-relations')?.addEventListener('change', e => { includeRelations = Boolean(e.target.checked) })
   overlay.querySelector('#wb-ab-opt-matrix')?.addEventListener('change', e => { includeMatrixAndSynthesis = Boolean(e.target.checked) })
@@ -1136,6 +1243,7 @@ export function openAiAutoBuildModal({
       docIds,
       folderId,
       seedDocId,
+      relationMode: activeScope === 'seed' ? seedRelationMode : 'all',
       existingDocIds: [...boardSet],
       expandBoardRelated,
       maxPapers,
@@ -1147,6 +1255,7 @@ export function openAiAutoBuildModal({
       includeMatrix: includeMatrixAndSynthesis,
       includeSynthesis: includeMatrixAndSynthesis,
       includeExternalRecommendations,
+      skeleton: writeMode === 'skeleton',
     })
   })
 
@@ -1161,11 +1270,13 @@ export function openAiAutoBuildModal({
         existing_doc_ids: [...boardSet],
         seed_doc_id: activeScope === 'seed' ? selectedSeedDocId : null,
         max_papers: MAX_PAPERS_LIMIT,
+        relation_mode: 'all',
       })).then(data => {
         candidatesState = { loading: false, data, error: null }
         if (activeScope === 'seed' && selectedSeedDocId && data?.seed_related?.seed_doc_id === selectedSeedDocId) {
           const items = Array.isArray(data.seed_related.related_papers) ? data.seed_related.related_papers : []
-          seedRelatedCache.set(selectedSeedDocId, { loading: false, items })
+          const axisCounts = data.seed_related.axis_counts || null
+          seedRelatedCache.set(selectedSeedDocId, { loading: false, items, axisCounts })
           syncSeedDefaultSelection(items)
         }
         if (overlay.isConnected) renderScopePanel()

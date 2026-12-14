@@ -5,7 +5,7 @@
 [![badge](https://shieldcn.dev/badge/README-English.svg?theme=blue)](./README.en.md)
 
 [![Stars](https://shieldcn.dev/github/stars/orion-gz/EasyPaper.svg)](https://github.com/orion-gz/EasyPaper/stargazers)
-[![badge](https://shieldcn.dev/github/orion-gz/EasyPaper/release.svg)](https://github.com/orion-gz/EasyPaper/releases) [![badge](https://shieldcn.dev/github/orion-gz/EasyPaper/ci.svg)](https://github.com/orion-gz/EasyPaper/actions)
+[![badge](https://shieldcn.dev/github/orion-gz/EasyPaper/release.svg)](https://github.com/orion-gz/EasyPaper/releases) [![badge](https://shieldcn.dev/badge/Website-Download-1a1a1d.svg?logo=githubpages&logoColor=fff)](https://orion-gz.github.io/EasyPaper/) [![badge](https://shieldcn.dev/github/orion-gz/EasyPaper/ci.svg)](https://github.com/orion-gz/EasyPaper/actions)
 [![Last Commit](https://shieldcn.dev/github/last-commit/orion-gz/EasyPaper.svg)](https://github.com/orion-gz/EasyPaper/commits/main)
 
 ![Runs on MacOS](https://shieldcn.dev/badge/Runs%20on-MacOS-000000.svg?mode=light&logo=apple&logoColor=fff) ![Runs on Windows](https://shieldcn.dev/badge/Runs%20on-Windows-0078D4.svg?logo=windows&logoColor=fff) ![Runs on Linux](https://shieldcn.dev/badge/Runs%20on-Linux-FCC624.svg?logo=linux&logoColor=000)
@@ -25,7 +25,7 @@ EasyPaper는 PDF를 AI로 번역하고, 읽고, 주석을 남기고, 문서 내�
 | 연구 모드 | 논문, 서베이, 학위 논문, 프리프린트, 학술 보고서 | 논문 구조·방법론·근거·인용 분석, 연구 그래프, 논문 비교, 읽기 전 브리핑 |
 | 일반 문서 모드 | 기술 문서, 서적, 기사, 보고서, 매뉴얼, 정책 문서, 발표 자료 등 | 문서 유형별 번역, 요약, 어휘, 문서 중심 질의응답, 전문 검색, 문서 개요 |
 
-현재 두 모드 모두 PDF를 입력으로 사용합니다. 일반 문서 모드에서는 문서 목적과 유형에 맞는 기능을 활용할 수 있습니다.
+기기의 PDF를 올리거나, **웹에서 가져오기**에 PDF 링크나 웹 문서(아티클) 주소를 붙여 넣어 문서를 추가할 수 있습니다. 일반 문서 모드에서는 문서 목적과 유형에 맞는 기능을 활용할 수 있습니다.
 
 ## Lab Mode
 
@@ -55,7 +55,7 @@ EasyPaper는 PDF를 AI로 번역하고, 읽고, 주석을 남기고, 문서 내�
 
 ### 데스크톱 앱
 
-[최신 릴리스](https://github.com/orion-gz/EasyPaper/releases/latest)에서 설치 파일을 받을 수 있습니다. Tauri 기반 앱에는 백엔드 사이드카가 포함되어 있어 Python과 Node.js 추가 설치가 필요하지 않습니다.
+[다운로드 페이지](https://orion-gz.github.io/EasyPaper/)나 [최신 릴리스](https://github.com/orion-gz/EasyPaper/releases/latest)에서 설치 파일을 받을 수 있습니다. Tauri 기반 앱에는 백엔드 사이드카가 포함되어 있어 Python과 Node.js 추가 설치가 필요하지 않습니다.
 
 | OS | 설치 파일 |
 |---|---|
@@ -109,7 +109,7 @@ docker compose up -d --build
 | 아이디 | `admin` |
 | 비밀번호 | `admin` |
 
-로그인 후 설정에서 계정을 변경하세요.
+웹(서버) 설치에서는 처음 로그인하면 비밀번호를 바꾸기 전까지 다른 기능을 쓸 수 없습니다. 데스크톱 앱은 이 컴퓨터에서만 접속하므로 바로 사용할 수 있으며, 설정에서 언제든 바꿀 수 있습니다.
 
 ## 테스트
 
@@ -131,3 +131,7 @@ npm run test:e2e
 EasyPaper는 시작 시 설치·로그인된 `agy`, `claude`, `codex` CLI를 감지합니다. 감지된 공급자는 모델 선택기에서 바로 사용할 수 있으며 API 공급자와 Ollama도 함께 지원합니다.
 
 변경 이력은 [CHANGELOG.md](./CHANGELOG.md)에서 확인할 수 있습니다.
+
+## 라이선스
+
+EasyPaper는 [GNU AGPL-3.0](./LICENSE) 라이선스로 배포됩니다.

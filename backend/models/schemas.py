@@ -47,6 +47,7 @@ class UrlImportRequest(BaseModel):
     document_mode: str = "research"
     document_type: str = "research_paper"
     classification_method: str = "manual"
+    full_document: bool = False
 
 
 class PageInfo(BaseModel):

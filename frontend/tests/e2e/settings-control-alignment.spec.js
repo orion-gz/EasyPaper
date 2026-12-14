@@ -103,9 +103,12 @@ for (const width of [1280, 500]) {
     if (width === 1280) {
       await assertCentered(page.locator('label[for="setting-ollama-host"]'), page.locator('#setting-ollama-host'))
     }
+    await assertAligned(() => rightEdge(page.locator('#setting-openalex-mailto')), modelEdge)
+    await expect(page.locator('#system-settings-form .settings-subcard')).toHaveCount(0)
     await assertAligned(() => rightEdge(page.locator('#setting-pdf-parser-picker .provider-picker-btn')), modelEdge)
-    await page.locator('#tab-model details').first().evaluate(el => { el.open = true })
-    for (const name of ['trans', 'analysis', 'chat', 'library']) {
+    // The default picker's effort control is a <details> too: open the per-feature one.
+    await page.locator('#tab-model details', { has: page.locator('#setting-trans-provider') }).evaluate(el => { el.open = true })
+    for (const name of ['trans', 'analysis', 'chat', 'library', 'whiteboard', 'paper2code', 'figure']) {
       await assertAligned(() => switchEdge(`setting-${name}-same-as-default`), modelEdge)
     }
   })

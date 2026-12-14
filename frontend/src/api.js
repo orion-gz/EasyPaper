@@ -7,6 +7,7 @@ async function apiError(response, fallback = '') {
   const payload = await response.json().catch(() => ({}))
   const err = new Error(errorMessage(payload, fallback))
   err.status = response.status
+  err.code = payload?.detail?.code || payload?.code
   return err
 }
 
@@ -757,10 +758,7 @@ async function _consumeChatStreamResponse(res, { onToken, onDone, onError, onEve
 }
 
 export function streamChatAPI(sessionId, messages, onToken, onDone, onError, imageBase64, context = {}, onEvent = null) {
-  const controller = new AbortController()
-  let failed = false
-
-  const requestBody = JSON.stringify({
+  return streamEvents('/chat/stream', {
     session_id: sessionId,
     messages,
     image_base64: imageBase64 || undefined,
@@ -771,11 +769,24 @@ export function streamChatAPI(sessionId, messages, onToken, onDone, onError, ima
     enable_ui: context.enableUi !== undefined ? Boolean(context.enableUi) : true,
     enable_sandbox_visual: context.enableSandboxVisual !== undefined ? Boolean(context.enableSandboxVisual) : true,
     ui_action: context.uiAction || undefined,
-  })
+    conversation_id: context.conversationId || undefined,
+    new_conversation: context.newConversation ? true : undefined,
+  }, { onToken, onDone, onError, onEvent })
+}
+
+/**
+ * 채팅 스트림 공용 클라이언트: SSE(answer/done/error 등) 또는 plain text 응답을 읽는다.
+ * @returns {function} abort
+ */
+export function streamEvents(path, body, { onToken, onDone, onError, onEvent = null }) {
+  const controller = new AbortController()
+  let completed = false
+  let failed = false
+  const requestBody = JSON.stringify(body)
 
   const runRequest = async () => {
     try {
-      const res = await fetch(API_BASE + '/chat/stream', {
+      const res = await fetch(API_BASE + path, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: requestBody,
         signal: controller.signal,
       })
@@ -792,24 +803,6 @@ export function streamChatAPI(sessionId, messages, onToken, onDone, onError, ima
   runRequest()
   return () => controller.abort()
 }
-
-/**
- * 직전 어시스턴트 답변과 논문 본문을 참고해 후속 질문 3개를 추천받습니다.
- * @param {string} sessionId
- * @param {Array} messages - [{role: 'user'|'assistant', content: '...'}, ...]
- * @returns {Promise<string[]>} 추천 질문 목록 (최대 3개)
- */
-export async function getSuggestedQuestionsAPI(sessionId, messages) {
-  const res = await fetch(`${API_BASE}/chat/suggestions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ session_id: sessionId, messages })
-  })
-  if (!res.ok) throw await apiError(res)
-  const data = await res.json()
-  return data.questions || []
-}
-
 
 /**
  * 세션의 번역 캐시를 삭제합니다.
@@ -848,113 +841,62 @@ export async function clearSingleDocCacheAPI(docId) {
 /**
  * 특정 문서의 이전 채팅 히스토리를 반환합니다.
  */
-export async function getChatHistoryAPI(sessionId) {
-  const res = await fetch(`${API_BASE}/chat/${sessionId}/history`, { cache: 'no-store' })
+export async function listConversationsAPI({ kind, target } = {}) {
+  const params = new URLSearchParams()
+  if (kind) params.set('kind', kind)
+  if (target) params.set('target', target)
+  const query = params.toString()
+  const res = await fetch(`${API_BASE}/conversations${query ? '?' + query : ''}`, { cache: 'no-store' })
+  if (!res.ok) throw await apiError(res)
+  return (await res.json()).conversations
+}
+
+export async function getConversationMessagesAPI(id) {
+  const res = await fetch(`${API_BASE}/conversations/${encodeURIComponent(id)}/messages`, { cache: 'no-store' })
   if (!res.ok) throw await apiError(res)
   return res.json()
 }
 
-/**
- * 여러 논문을 함께 컨텍스트로 제공해 비교/종합 질문에 답하는 스트리밍 API.
- * @param {string[]} docIds - 비교할 문서 ID 목록 (2~5개)
- * @param {Array} messages - [{role: 'user', content: '...'}, ...]
- */
-export function streamCompareChatAPI(docIds, messages, onToken, onDone, onError, options = {}, onEvent = null) {
-  const controller = new AbortController()
-  let failed = false
+export async function deleteConversationAPI(id) {
+  const res = await fetch(`${API_BASE}/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  if (!res.ok) throw await apiError(res)
+}
 
-  fetch(`${API_BASE}/chat/compare/stream`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      doc_ids: docIds,
-      messages: messages,
-      enable_ui: options?.enableUi !== undefined ? Boolean(options.enableUi) : true,
-      enable_sandbox_visual: options?.enableSandboxVisual !== undefined ? Boolean(options.enableSandboxVisual) : true,
-      ui_action: options?.uiAction || undefined,
-    }),
-    signal: controller.signal
+/** The AI Chats page list: { conversations, papers } where papers maps a doc id to its group. */
+export async function listChatsAPI() {
+  const res = await fetch(`${API_BASE}/conversations`, { cache: 'no-store' })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
+}
+
+async function sendChatList(path, method, body) {
+  const res = await fetch(`${API_BASE}/conversations${path}`, {
+    method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
   })
-    .then(async (res) => {
-      if (!res.ok) { failed = true; onError(await apiError(res)); return }
-      await _consumeChatStreamResponse(res, { onToken, onDone, onError, onEvent })
-    })
-    .catch((err) => {
-      if (err.name !== 'AbortError' && !failed) {
-        failed = true
-        onError(err)
-      }
-    })
-
-  return () => controller.abort()
-}
-
-/**
- * Research Graph 우측 사이드바에서 선택한 노드와 관련 논문/그래프 데이터를
- * 함께 참조해 답변을 스트리밍하는 API.
- */
-export function streamGraphChatAPI(payload, onToken, onDone, onError, onEvent = null) {
-  const controller = new AbortController()
-  let failed = false
-
-  fetch(`${API_BASE}/chat/graph/stream`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      node_id: payload?.nodeId || null,
-      node_type: payload?.nodeType || null,
-      node_label: payload?.nodeLabel || null,
-      primary_doc_id: payload?.primaryDocId || null,
-      related_doc_ids: Array.isArray(payload?.relatedDocIds) ? payload.relatedDocIds : [],
-      graph_context: payload?.graphContext || null,
-      thread_id: payload?.threadId || null,
-      messages: Array.isArray(payload?.messages) ? payload.messages : [],
-      enable_ui: payload?.enableUi !== undefined ? Boolean(payload.enableUi) : true,
-      enable_sandbox_visual: payload?.enableSandboxVisual !== undefined ? Boolean(payload.enableSandboxVisual) : true,
-      ui_action: payload?.uiAction || undefined,
-    }),
-    signal: controller.signal,
-  })
-    .then(async (res) => {
-      if (!res.ok) { failed = true; onError(await apiError(res)); return }
-      await _consumeChatStreamResponse(res, { onToken, onDone, onError, onEvent })
-    })
-    .catch((err) => {
-      if (err.name !== 'AbortError' && !failed) {
-        failed = true
-        onError(err)
-      }
-    })
-
-  return () => controller.abort()
-}
-
-/**
- * 문서 ID 조합에 대한 비교 채팅 히스토리를 반환합니다.
- */
-export async function getCompareChatHistoryAPI(docIds) {
-  const res = await fetch(`${API_BASE}/chat/compare/history?doc_ids=${encodeURIComponent(docIds.join(','))}`, { cache: 'no-store' })
   if (!res.ok) throw await apiError(res)
   return res.json()
 }
 
-/**
- * AI 어시스턴트(단일 논문) 채팅 세션 목록을 반환합니다.
- */
-export async function getChatSessionsAPI(documentMode = null) {
-  const query = documentMode ? `?document_mode=${encodeURIComponent(documentMode)}` : ''
-  const res = await fetch(`${API_BASE}/chat/sessions${query}`, { cache: 'no-store' })
-  if (!res.ok) throw await apiError(res)
-  return res.json()
+/** changes: { title?, pinned?, locked? } */
+export const updateConversationAPI = (id, changes) => sendChatList(`/${encodeURIComponent(id)}`, 'PATCH', changes)
+/** A paper's group on the AI Chats page; an empty title goes back to the paper's own. */
+export const updatePaperChatsAPI = (docId, changes) => sendChatList(`/papers/${encodeURIComponent(docId)}`, 'PATCH', changes)
+/** Deletes the group's conversations except locked ones: { deleted, kept }. */
+export const deletePaperChatsAPI = docId => sendChatList(`/papers/${encodeURIComponent(docId)}`, 'DELETE')
+export const setChatPinOrderAPI = ({ conversations = [], papers = [] }) => sendChatList('/pin-order', 'PUT', { conversations, papers })
+
+/** 여러 논문 비교 대화 스트림. body: {doc_ids, messages, conversation_id?, new_conversation?} */
+export function streamCompareChatAPI(body, handlers) {
+  return streamEvents('/chat/compare/stream', body, handlers)
 }
 
-/**
- * 논문 비교 채팅 세션 목록을 반환합니다.
- */
-export async function getCompareChatSessionsAPI() {
-  const res = await fetch(`${API_BASE}/chat/compare-sessions`, { cache: 'no-store' })
-  if (!res.ok) throw await apiError(res)
-  return res.json()
+/** Research Graph·화이트보드 대화 스트림. body: {kind, board_id?, node_*, related_doc_ids, graph_context, messages, ...} */
+export function streamGraphChatAPI(body, handlers) {
+  return streamEvents('/chat/graph/stream', body, handlers)
+}
+
+export function streamPageChatAPI(body, handlers) {
+  return streamEvents('/chat/page/stream', body, handlers)
 }
 
 /**
@@ -1032,11 +974,18 @@ export async function getPostUpdateNoticeAPI(locale = '') {
 }
 
 /**
- * 업데이트 다이얼로그 하단에 표시할 원격 한줄 개발자 코멘트를 조회합니다.
+ * 업데이트 다이얼로그 하단에 표시할 원격 버전별 개발자 코멘트를 조회합니다.
  */
-export async function getUpdateDeveloperCommentAPI(locale = '') {
+export async function getUpdateDeveloperCommentAPI(locale = '', { fromVersion = '', toVersion = '' } = {}) {
   const headers = locale ? { 'Accept-Language': locale } : undefined
-  const res = await fetch(`${API_BASE}/settings/update-developer-comment`, { cache: 'no-store', headers })
+  const params = new URLSearchParams()
+  if (fromVersion) params.set('from_version', String(fromVersion))
+  if (toVersion) params.set('to_version', String(toVersion))
+  const qs = params.toString()
+  const url = qs
+    ? `${API_BASE}/settings/update-developer-comment?${qs}`
+    : `${API_BASE}/settings/update-developer-comment`
+  const res = await fetch(url, { cache: 'no-store', headers })
   if (!res.ok) throw await apiError(res)
   return res.json()
 }
@@ -1211,6 +1160,7 @@ export async function importURL(url, options, onProgress) {
     document_mode: options.documentMode || 'research',
     document_type: options.documentType || 'research_paper',
     classification_method: options.classificationMethod || 'manual',
+    full_document: Boolean(options.fullDocument),
   }
   onProgress?.(30, 'downloading')
   let progress = 30

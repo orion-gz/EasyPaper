@@ -15,3 +15,9 @@ test('full summary renders chapter connections', () => {
   const html = renderFullSummaryHtml({ headline: 'Full', summary: 'body', chapter_connections: ['1 → 2'] })
   assert.match(html, /1 → 2/)
 })
+
+test('chapter summary renders LaTeX instead of raw dollar text', () => {
+  const html = renderChapterSummaryHtml({ summary: 'loss $L$', key_points: ['**bold**'] })
+  assert.match(html, /data-formula="L"/)
+  assert.match(html, /<strong>bold<\/strong>/)
+})

@@ -20,3 +20,15 @@ test('legacy localized API detail is not leaked into an English UI', () => {
   assert.equal(errorMessage({ detail: '한국어 서버 오류' }, 'Safe generic error.'), 'Safe generic error.')
   assert.equal(parseApiError({ detail: '한국어 서버 오류' }, 'Safe generic error.').message, 'Safe generic error.')
 })
+
+test('workspace pages load every namespace they translate with', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { INITIAL_NAMESPACES, FEATURE_NAMESPACES } = await import('../src/locales/manifest.js')
+  const pages = { dashboard: 'dashboardPage.js', history: 'readingHistoryPage.js', notes: 'notesPage.js' }
+  for (const [pageId, file] of Object.entries(pages)) {
+    const source = readFileSync(new URL('../src/pages/' + file, import.meta.url), 'utf8')
+    const used = new Set([...source.matchAll(/\bt\('([a-zA-Z0-9]+):/g)].map((match) => match[1]))
+    const loaded = new Set([...INITIAL_NAMESPACES, ...(FEATURE_NAMESPACES[pageId] || [])])
+    for (const namespace of used) assert.ok(loaded.has(namespace), `${pageId} page uses unloaded namespace ${namespace}`)
+  }
+})

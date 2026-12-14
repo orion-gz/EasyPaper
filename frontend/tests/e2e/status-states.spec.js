@@ -28,6 +28,6 @@ test('notes failure stays embedded and retry remains usable', async ({ page }) =
   await expect(state).toBeVisible()
   await expect(state).toHaveCSS('border-top-width', '0px')
   await expect(state.locator('svg')).toHaveCount(1)
-  await expect(state.getByRole('button')).toHaveCSS('min-height', '40px')
+  await expect(state.getByRole('button')).toHaveCSS('min-height', '36px')
   await state.screenshot({ path: '/tmp/easypaper-status-notes.png' })
 })

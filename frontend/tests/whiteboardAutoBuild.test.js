@@ -12,7 +12,7 @@ import {
   AI_APPEND_MARGIN_X,
   AI_GROUP_HEADER_MIN_W,
 } from '../src/whiteboard/whiteboardAutoLayout.js'
-import { createWhiteboardCommandExecutor } from '../src/whiteboard/whiteboardCommands.js'
+import { createWhiteboardCommandExecutor, createWhiteboardFillExecutor } from '../src/whiteboard/whiteboardCommands.js'
 import { buildBoardMarkdown } from '../src/whiteboard/whiteboardExport.js'
 
 function rectsOverlap(a, b) {
@@ -372,4 +372,70 @@ test('external recommended papers create dashed markdown cards connected via das
 
   const exportedMd = buildBoardMarkdown('External Recs', state)
   assert.ok(exportedMd.includes('https://arxiv.org/abs/2307.08691'))
+})
+
+test('fill executor writes notes, connector text and matrix onto a skeleton board without moving anything', () => {
+  const state = createEmptyBoardState()
+  const docs = ['doc_a', 'doc_b', 'doc_c'].map((id, i) => makeDoc(id, `Paper ${i}`))
+  const papersById = new Map(docs.map(d => [d.id, d]))
+  const skeleton = createWhiteboardCommandExecutor(state, { papersById, originMode: 'origin' })
+  for (const cmd of [
+    { op: 'create_zone', zone_id: 'z1', title: '1. Anchor' },
+    { op: 'add_paper', zone_id: 'z1', doc_id: 'doc_a' },
+    { op: 'create_zone', zone_id: 'z2', title: '2. Related' },
+    { op: 'add_paper', zone_id: 'z2', doc_id: 'doc_b' },
+    { op: 'add_paper', zone_id: 'z2', doc_id: 'doc_c' },
+    { op: 'connect_papers', from_doc_id: 'doc_a', to_doc_id: 'doc_b', relation_type: 'related', label: 'graph' },
+  ]) skeleton.applyCommand(cmd)
+  const before = JSON.stringify({ items: state.items, frames: state.frames, groups: state.groups })
+  const frameCount = Object.keys(state.frames).length
+
+  const fill = createWhiteboardFillExecutor(state, { papersById })
+  const cmds = [
+    { op: 'set_title', title: 'Filled' },
+    { op: 'create_zone', zone_id: 'z9', title: 'ignored' },
+    { op: 'add_paper', zone_id: 'z9', doc_id: 'doc_a' },
+    { op: 'add_paper_note', doc_id: 'doc_a', title: 'A', content: 'note a' },
+    { op: 'add_paper_note', doc_id: 'doc_b', title: 'B', content: 'note b' },
+    // reversed direction of the skeleton connector: must update, not duplicate
+    { op: 'connect_papers', from_doc_id: 'doc_b', to_doc_id: 'doc_a', relation_type: 'extends', label: 'Extends', explanation: 'why' },
+    { op: 'connect_papers', from_doc_id: 'doc_b', to_doc_id: 'doc_c', relation_type: 'compares', label: 'Compare', explanation: 'how' },
+    { op: 'add_matrix', title: 'M', columns: ['a', 'b'], rows: [['1', '2']] },
+  ]
+  for (const cmd of cmds) fill.applyCommand(cmd)
+
+  // nothing that existed before moved
+  const prev = JSON.parse(before)
+  for (const [id, it] of Object.entries(prev.items)) {
+    assert.deepEqual([state.items[id].x, state.items[id].y], [it.x, it.y])
+  }
+  assert.equal(Object.keys(state.frames).length, frameCount)
+
+  const conns = Object.values(state.connectors)
+  assert.equal(conns.length, 2)
+  const updated = conns.find(c => c.label === 'Extends')
+  assert.equal(updated.relationType, 'extends')
+  assert.equal(updated.description, 'why')
+  assert.equal(state.groups[updated.from.targetId].docId, 'doc_b')
+
+  const notes = Object.values(state.items).filter(it => it.type === 'markdown' && it.sourceDocId)
+  assert.equal(notes.length, 2)
+  const groupItems = Object.values(state.items).filter(it => it.groupId)
+  for (const note of notes) {
+    for (const it of groupItems) assert.equal(rectsOverlap(note, it), false)
+  }
+
+  // second fill overwrites the existing note instead of adding another
+  createWhiteboardFillExecutor(state, { papersById }).applyCommand({ op: 'add_paper_note', doc_id: 'doc_a', content: 'rewritten' })
+  assert.equal(Object.values(state.items).filter(it => it.sourceDocId === 'doc_a').length, 1)
+  assert.equal(Object.values(state.items).find(it => it.sourceDocId === 'doc_a').content, 'rewritten')
+
+  const matrix = Object.values(state.items).find(it => it.type === 'matrix')
+  const prevBottom = Math.max(...Object.values(prev.items).map(it => it.y + it.h))
+  assert.ok(matrix.y > prevBottom)
+
+  const summary = fill.getSummary()
+  assert.equal(summary.suggestedTitle, 'Filled')
+  assert.equal(summary.notes, 2)
+  assert.equal(summary.connectors, 2)
 })

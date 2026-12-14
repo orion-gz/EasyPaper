@@ -22,6 +22,7 @@ function modeCopy(mode) {
       chats: ['navigation:chats', t('navigation:chats')],
       notes: ['navigation:notes', t('navigation:notes')],
       whiteboard: ['navigation:whiteboard', t('navigation:whiteboard')],
+      paper2code: ['navigation:paper2code', t('navigation:paper2code')],
       search: ['navigation:researchSearch', t('navigation:researchSearch')],
       add: ['navigation:addPaper', t('navigation:addPaper')],
     },
@@ -62,8 +63,9 @@ export function createWorkspaceModeController({
     const copy = modeCopy(mode)
     return {
       dashboard: copy.title.value, library: copy.library.value, history: copy.history.value,
-      chats: copy.chats.value, notes: copy.notes.value, graph: 'Research Graph',
+      chats: copy.chats.value, notes: copy.notes.value, graph: t('navigation:graph'),
       whiteboard: copy.whiteboard?.value || t('navigation:whiteboard'),
+      paper2code: copy.paper2code?.value || t('navigation:paper2code'),
     }[pageId] || ''
   }
 
@@ -103,8 +105,8 @@ export function createWorkspaceModeController({
     const librarySearch = document.getElementById('library-search-input')
     if (librarySearch) {
       librarySearch.placeholder = mode === 'general'
-        ? '문서 제목, 파일명, 번역된 내용 검색...'
-        : '논문 제목, 파일명, 번역된 내용 검색...'
+        ? '문서 제목, 파일명, 번역된 내용 검색…'
+        : '논문 제목, 파일명, 번역된 내용 검색…'
     }
 
     const addLabel = document.querySelector('#lib-add-paper-btn .lib-add-label')

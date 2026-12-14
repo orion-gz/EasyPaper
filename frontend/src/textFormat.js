@@ -147,9 +147,10 @@ export function formatTranslationHtml(text) {
   html = html.replace(/::MATH_FLT_PLACEHOLDER_(\d+)::/g, (_, idStr) => {
     const item = mathBlocks[parseInt(idStr)]
     if (!item) return _
-    if (window.katex) {
+    const katex = globalThis.window?.katex
+    if (katex) {
       try {
-        const r = window.katex.renderToString(item.formula, { displayMode: item.display, throwOnError: false, output: 'htmlAndMathml' })
+        const r = katex.renderToString(item.formula, { displayMode: item.display, throwOnError: false, output: 'htmlAndMathml' })
         if (item.display) {
           return `<div class="katex-display-wrap" data-formula="${encodeURIComponent(item.formula)}" data-display="true">${r}</div>`
         } else {

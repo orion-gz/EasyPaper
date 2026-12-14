@@ -2,6 +2,7 @@ import sqlite3
 import os
 import json
 import re
+import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Dict, Any, Tuple
 
@@ -276,6 +277,8 @@ def init_db():
             "ALTER TABLE chats ADD COLUMN content_revision INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE chats ADD COLUMN evidence_verification TEXT",
             "ALTER TABLE chats ADD COLUMN ui_payload TEXT",
+            # 대화(conversations) 단위 기록. NULL이면 그 문서의 legacy 대화다.
+            "ALTER TABLE chats ADD COLUMN conversation_id TEXT",
         ):
             try:
                 cursor.execute(column_sql)
@@ -559,6 +562,49 @@ def init_db():
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_documents_username_deleted ON documents(username, is_deleted, created_at)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_documents_username_mode_deleted ON documents(username, document_mode, is_deleted, created_at)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_chats_doc ON chats(doc_id, id)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_chats_conversation ON chats(conversation_id, id)")
+        # AI 패널 대화. 대상(target)은 문서가 아닐 수도 있어 FK를 두지 않는다.
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS conversations (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            target TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            session_key TEXT NOT NULL,
+            legacy INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_conversations_target ON conversations(username, kind, target)")
+        # AI Chats 목록: 고정 순서(NULL이면 고정 안 됨)와 삭제 잠금.
+        for column_sql in (
+            "ALTER TABLE conversations ADD COLUMN pin_order INTEGER",
+            "ALTER TABLE conversations ADD COLUMN locked INTEGER NOT NULL DEFAULT 0",
+        ):
+            try:
+                cursor.execute(column_sql)
+            except sqlite3.OperationalError:
+                pass
+        # 그래프 대화가 근거로 쓴 논문. AI Chats의 '논문별' 묶음이 이걸로 그래프 대화를 논문에 붙인다.
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS conversation_docs (
+            conversation_id TEXT NOT NULL,
+            doc_id TEXT NOT NULL,
+            PRIMARY KEY (conversation_id, doc_id)
+        )
+        """)
+        # '논문별' 묶음 하나(사용자 x 논문)의 이름, 고정 순서, 삭제 잠금.
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS chat_paper_groups (
+            username TEXT NOT NULL,
+            doc_id TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            pin_order INTEGER,
+            locked INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (username, doc_id)
+        )
+        """)
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_paper_concepts_doc ON paper_concepts(doc_id)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_paper_concepts_concept ON paper_concepts(concept_id)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_paper_edges_a ON paper_edges(doc_id_a)")
@@ -710,6 +756,121 @@ def init_db():
         cursor.execute(
             "CREATE INDEX IF NOT EXISTS idx_research_whiteboards_user_updated "
             "ON research_whiteboards(username, updated_at DESC)"
+        )
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS paper2code_eligibility (
+            doc_id TEXT PRIMARY KEY,
+            content_revision INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL DEFAULT 'pending',
+            eligible INTEGER NOT NULL DEFAULT 0,
+            domain_category TEXT NOT NULL DEFAULT 'unknown',
+            reason TEXT NOT NULL DEFAULT '',
+            suggested_language TEXT NOT NULL DEFAULT 'python',
+            suggested_framework TEXT NOT NULL DEFAULT '',
+            prose_language TEXT NOT NULL DEFAULT 'ko',
+            detected_repos_json TEXT NOT NULL DEFAULT '[]',
+            error TEXT,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (doc_id) REFERENCES documents (id) ON DELETE CASCADE
+        )
+        """)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS paper2code_projects (
+            doc_id TEXT PRIMARY KEY,
+            content_revision INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL DEFAULT 'ready',
+            active_task_id TEXT,
+            source_type TEXT NOT NULL DEFAULT 'ai_generated',
+            repo_url TEXT,
+            repo_branch TEXT,
+            repo_verified INTEGER NOT NULL DEFAULT 0,
+            repo_files_json TEXT NOT NULL DEFAULT '[]',
+            language TEXT NOT NULL DEFAULT 'python',
+            framework TEXT NOT NULL DEFAULT '',
+            prose_language TEXT NOT NULL DEFAULT 'ko',
+            provider TEXT NOT NULL DEFAULT '',
+            model TEXT NOT NULL DEFAULT '',
+            effort TEXT,
+            overview_summary TEXT NOT NULL DEFAULT '',
+            verification_summary_json TEXT NOT NULL DEFAULT '{}',
+            full_example_code TEXT,
+            full_example_user_code TEXT,
+            full_example_verification_json TEXT,
+            full_example_language TEXT,
+            error TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (doc_id) REFERENCES documents (id) ON DELETE CASCADE
+        )
+        """)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS paper2code_concepts (
+            id TEXT PRIMARY KEY,
+            doc_id TEXT NOT NULL,
+            position INTEGER NOT NULL DEFAULT 0,
+            title TEXT NOT NULL,
+            summary TEXT NOT NULL DEFAULT '',
+            paper_section TEXT NOT NULL DEFAULT '',
+            paper_page_num INTEGER,
+            paper_equations_json TEXT NOT NULL DEFAULT '[]',
+            source_file_path TEXT,
+            source_line_start INTEGER,
+            source_line_end INTEGER,
+            github_permalink TEXT,
+            key_lines_json TEXT NOT NULL DEFAULT '[]',
+            original_code TEXT NOT NULL DEFAULT '',
+            user_code TEXT,
+            verification_status TEXT NOT NULL DEFAULT 'verified',
+            verification_notes_json TEXT NOT NULL DEFAULT '[]',
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (doc_id) REFERENCES documents (id) ON DELETE CASCADE
+        )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_paper2code_concepts_doc_pos "
+            "ON paper2code_concepts(doc_id, position)"
+        )
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS paper2code_comments (
+            id TEXT PRIMARY KEY,
+            doc_id TEXT NOT NULL,
+            target_type TEXT NOT NULL DEFAULT 'concept',
+            p2c_concept_id TEXT,
+            line_start INTEGER NOT NULL,
+            line_end INTEGER NOT NULL,
+            content TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (doc_id) REFERENCES documents (id) ON DELETE CASCADE,
+            FOREIGN KEY (p2c_concept_id) REFERENCES paper2code_concepts (id) ON DELETE CASCADE
+        )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_paper2code_comments_doc_target "
+            "ON paper2code_comments(doc_id, target_type, p2c_concept_id)"
+        )
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS paper2code_chats (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            doc_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL,
+            code_ref_json TEXT,
+            evidence_verification TEXT,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (doc_id) REFERENCES documents (id) ON DELETE CASCADE
+        )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_paper2code_chats_doc "
+            "ON paper2code_chats(doc_id, id)"
+        )
+        try:
+            cursor.execute("ALTER TABLE paper2code_chats ADD COLUMN conversation_id TEXT")
+        except sqlite3.OperationalError:
+            pass
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_paper2code_chats_conversation ON paper2code_chats(conversation_id, id)"
         )
         # foreign_keys 설정이 꺼진 기존 설치에서 영구 삭제된 논문이나 폴더를
         # 가리키는 매핑이 남을 수 있으므로 시작 시 기존 데이터도 정리한다.
@@ -1067,6 +1228,16 @@ def db_delete_document(doc_id: str) -> bool:
         cursor.execute("DELETE FROM translations WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM chat_evidence WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM chats WHERE doc_id = ?", (doc_id,))
+        cursor.execute("DELETE FROM paper2code_chats WHERE doc_id = ?", (doc_id,))
+        cursor.execute("DELETE FROM paper2code_comments WHERE doc_id = ?", (doc_id,))
+        cursor.execute("DELETE FROM paper2code_concepts WHERE doc_id = ?", (doc_id,))
+        cursor.execute("DELETE FROM paper2code_projects WHERE doc_id = ?", (doc_id,))
+        cursor.execute("DELETE FROM paper2code_eligibility WHERE doc_id = ?", (doc_id,))
+        cursor.execute(
+            "DELETE FROM conversations WHERE kind IN ('document', 'paper2code') AND target = ?", (doc_id,)
+        )
+        cursor.execute("DELETE FROM conversation_docs WHERE doc_id = ?", (doc_id,))
+        cursor.execute("DELETE FROM chat_paper_groups WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
         cursor.execute("DELETE FROM document_folders WHERE doc_id = ?", (doc_id,))
         conn.commit()
@@ -1120,6 +1291,65 @@ def db_save_translation(doc_id: str, page_num: int, translation: str, suffix: st
             (doc_id, page_num, suffix, int(revision), translation, saved_at),
         )
         conn.commit()
+
+def extract_translation_text(raw: Optional[str]) -> str:
+    """translations.translation JSON 래퍼({"translation": ..., "sentences": ...})나
+    잘린 JSON 문자열에서 실제 번역 본문만 꺼낸다."""
+    if not raw:
+        return ""
+    text = str(raw).strip()
+    if not text:
+        return ""
+    if text.startswith("{"):
+        try:
+            data = json.loads(text)
+            if isinstance(data, dict) and isinstance(data.get("translation"), str):
+                return data["translation"].strip()
+        except Exception:
+            # 과거 chat_evidence.translation_quote에 800자로 잘려 저장된 JSON 래퍼 복구
+            match = re.match(r'^\{\s*"translation"\s*:\s*"', text)
+            if match:
+                body = text[match.end():]
+                out: List[str] = []
+                i = 0
+                n = len(body)
+                while i < n:
+                    ch = body[i]
+                    if ch == '"':
+                        break
+                    if ch == '\\':
+                        if i + 1 >= n:
+                            break
+                        nxt = body[i + 1]
+                        if nxt == 'n':
+                            out.append('\n')
+                            i += 2
+                        elif nxt == 'r':
+                            out.append('\r')
+                            i += 2
+                        elif nxt == 't':
+                            out.append('\t')
+                            i += 2
+                        elif nxt in ('"', '\\', '/'):
+                            out.append(nxt)
+                            i += 2
+                        elif nxt == 'u' and i + 5 < n:
+                            hex_part = body[i + 2:i + 6]
+                            try:
+                                out.append(chr(int(hex_part, 16)))
+                                i += 6
+                            except ValueError:
+                                out.append(nxt)
+                                i += 2
+                        else:
+                            out.append(nxt)
+                            i += 2
+                    else:
+                        out.append(ch)
+                        i += 1
+                return "".join(out).strip()
+    return text
+
 
 def db_get_translation(doc_id: str, page_num: int, suffix: str = "", fallback: bool = True,
                        content_revision: Optional[int] = None) -> Optional[str]:
@@ -1194,7 +1424,8 @@ def db_bulk_translation_rows(doc_ids: List[str]) -> Dict[str, List[tuple]]:
 
 # ── 채팅 (Chats) ──────────────────────────────────────────────────────────────
 
-def db_save_chat_message(doc_id: str, role: str, content: str) -> Optional[int]:
+def db_save_chat_message(doc_id: str, role: str, content: str,
+                         conversation_id: Optional[str] = None) -> Optional[int]:
     """저장된 chats 행의 id를 반환한다(지식 그래프 2차: Question 노드 연결에
     필요한 chat_id를 얻기 위함). 직전 메시지와 완전히 동일해 저장을 건너뛰거나
     이미 존재하는 경우 None을 반환하며, 이 반환값을 쓰지 않는 기존 호출부는
@@ -1207,8 +1438,8 @@ def db_save_chat_message(doc_id: str, role: str, content: str) -> Optional[int]:
         cursor = conn.cursor()
         # Safety check: avoid duplicating the exact last message
         cursor.execute(
-            "SELECT role, content FROM chats WHERE doc_id = ? ORDER BY id DESC LIMIT 1",
-            (doc_id,)
+            "SELECT role, content FROM chats WHERE doc_id = ? AND conversation_id IS ? ORDER BY id DESC LIMIT 1",
+            (doc_id, conversation_id)
         )
         last_msg = cursor.fetchone()
         if last_msg and last_msg["role"] == role and last_msg["content"] == content:
@@ -1219,9 +1450,9 @@ def db_save_chat_message(doc_id: str, role: str, content: str) -> Optional[int]:
         ).fetchone()
         revision = int(revision_row["content_revision"]) if revision_row else 1
         cursor.execute(
-            """INSERT INTO chats (doc_id, role, content, content_revision, created_at)
-               VALUES (?, ?, ?, ?, ?)""",
-            (doc_id, role, content, revision, created_at),
+            """INSERT INTO chats (doc_id, role, content, content_revision, created_at, conversation_id)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (doc_id, role, content, revision, created_at, conversation_id),
         )
         conn.commit()
         return cursor.lastrowid
@@ -1283,20 +1514,23 @@ def db_get_chat_evidence(answer_message_id: int) -> List[Dict[str, Any]]:
     result = []
     for row in rows:
         item = dict(row)
+        if item.get("translation_quote"):
+            item["translation_quote"] = extract_translation_text(item["translation_quote"])
         item["bbox"] = json.loads(item["bbox"]) if item.get("bbox") else None
         item["verification"] = json.loads(item["verification"]) if item.get("verification") else None
         result.append(item)
     return result
 
 
-def db_get_chat_history(doc_id: str, include_revision: bool = False) -> List[Dict[str, Any]]:
+def db_get_chat_history(doc_id: str, include_revision: bool = False,
+                        conversation_id: Optional[str] = None) -> List[Dict[str, Any]]:
     with get_db() as conn:
         rows = conn.execute(
             """SELECT c.id, c.role, c.content, c.content_revision, c.evidence_verification, c.ui_payload,
                       COALESCE(d.content_revision, c.content_revision) AS current_revision
                FROM chats c LEFT JOIN documents d ON d.id = c.doc_id
-               WHERE c.doc_id = ? ORDER BY c.id ASC""",
-            (doc_id,),
+               WHERE c.doc_id = ? AND c.conversation_id IS ? ORDER BY c.id ASC""",
+            (doc_id, conversation_id),
         ).fetchall()
         if not include_revision:
             result = []
@@ -1322,6 +1556,8 @@ def db_get_chat_history(doc_id: str, include_revision: bool = False) -> List[Dic
             for evidence_row in evidence_rows:
                 item = dict(evidence_row)
                 answer_id = int(item.pop("answer_message_id"))
+                if item.get("translation_quote"):
+                    item["translation_quote"] = extract_translation_text(item["translation_quote"])
                 item["bbox"] = json.loads(item["bbox"]) if item.get("bbox") else None
                 item["verification"] = json.loads(item["verification"]) if item.get("verification") else None
                 evidence_by_answer[answer_id].append(item)
@@ -1351,38 +1587,6 @@ def db_clear_chat_history(doc_id: str) -> None:
         conn.commit()
 
 
-def db_list_assistant_chat_sessions(username: str, document_mode: Optional[str] = None) -> List[Dict[str, Any]]:
-    """사용자의 단일 문서 채팅을 현재 문서 모드 범위에서 최근 대화 순으로 반환한다."""
-    with get_db() as conn:
-        rows = conn.execute(
-            """
-            SELECT d.id AS doc_id, d.filename, d.metadata, d.created_at,
-                   d.document_mode, d.document_type, MAX(c.created_at) AS last_message_at
-            FROM chats c
-            JOIN documents d ON d.id = c.doc_id
-            WHERE d.username = ? AND d.is_deleted = 0
-              AND (? IS NULL OR d.document_mode = ?)
-              AND c.doc_id NOT LIKE 'cmp\\_%' ESCAPE '\\'
-            GROUP BY c.doc_id
-            ORDER BY last_message_at DESC
-            """,
-            (username, document_mode, document_mode),
-        ).fetchall()
-    sessions = []
-    for row_data in rows:
-        row = dict(row_data)
-        metadata = json.loads(row["metadata"]) if row["metadata"] else {}
-        sessions.append({
-            "doc_id": row["doc_id"],
-            "title": metadata.get("title") or row["filename"],
-            "read": metadata.get("read") is True,
-            "created_at": row["created_at"],
-            "last_message_at": row["last_message_at"],
-            "document_mode": row["document_mode"],
-            "document_type": row["document_type"],
-        })
-    return sessions
-
 def db_upsert_compare_session(compare_id: str, username: str, doc_ids: List[str]) -> None:
     """비교 채팅 세션 id와 그 대상 문서 id 목록의 매핑을 저장/갱신합니다."""
     now = datetime.now(timezone.utc).isoformat()
@@ -1410,50 +1614,6 @@ def db_get_compare_doc_ids(compare_id: str) -> List[str]:
         if not row:
             return []
         return json.loads(row["doc_ids"])
-
-
-def db_list_compare_chat_sessions(username: str) -> List[Dict[str, Any]]:
-    """사용자가 논문 비교 기능으로 대화한 채팅 세션 목록을, 최근 대화 시각
-    역순으로 반환합니다. 각 세션의 doc_ids에 연결된 문서 제목도 함께 담습니다.
-
-    compare_sessions와 사용자의 documents를 각각 한 번씩만 조회해, 세션별·문서별
-    SELECT가 반복되던 N+1 패턴을 피합니다.
-    """
-    with get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT id, doc_ids, updated_at FROM compare_sessions WHERE username = ? ORDER BY updated_at DESC",
-            (username,)
-        )
-        rows = cursor.fetchall()
-
-        cursor.execute(
-            "SELECT id, filename, metadata FROM documents WHERE username = ?",
-            (username,),
-        )
-        documents_by_id = {row["id"]: dict(row) for row in cursor.fetchall()}
-
-        sessions = []
-        for r in rows:
-            row = dict(r)
-            doc_ids = json.loads(row["doc_ids"])
-
-            titles = []
-            for doc_id in doc_ids:
-                doc = documents_by_id.get(doc_id)
-                if not doc:
-                    titles.append("(삭제된 논문)")
-                    continue
-                metadata = json.loads(doc["metadata"]) if doc["metadata"] else {}
-                titles.append(metadata.get("title") or doc["filename"])
-
-            sessions.append({
-                "id": row["id"],
-                "doc_ids": doc_ids,
-                "titles": titles,
-                "last_message_at": row["updated_at"],
-            })
-        return sessions
 
 
 # ── 페이지 인사이트 (키워드/단어, 요약) ─────────────────────────────────────────
@@ -1490,6 +1650,20 @@ def db_get_page_insight(doc_id: str, page_num: int, kind: str, suffix: str = "")
         )
         row = cursor.fetchone()
         return row["content"] if row else None
+
+def db_list_page_insights(doc_id: str, page_num: int, kind: str) -> list[tuple[str, str]]:
+    """현재 revision에서 suffix(언어·버전)와 무관하게 (suffix, content)를 최신순으로."""
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT suffix, content FROM page_insights
+               WHERE doc_id = ? AND page_num = ? AND kind = ?
+                 AND content_revision = COALESCE(
+                     (SELECT content_revision FROM documents WHERE id = ?), 1
+                 )
+               ORDER BY saved_at DESC""",
+            (doc_id, page_num, kind, doc_id),
+        ).fetchall()
+        return [(row["suffix"], row["content"]) for row in rows]
 
 def db_clear_page_insights(doc_id: str) -> None:
     with get_db() as conn:
@@ -1870,6 +2044,27 @@ def db_delete_paper_edge(doc_id_a: str, doc_id_b: str, edge_type: str) -> bool:
         return deleted
 
 
+def db_delete_paper_edges_by_type_for_docs(doc_ids: List[str], edge_type: str) -> int:
+    """주어진 사용자 소유 문서 집합 내부의 특정 edge_type 엣지를 일괄 삭제한다(재분석 초기화용)."""
+    if not doc_ids or not edge_type:
+        return 0
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholders = ",".join("?" for _ in doc_ids)
+        cursor.execute(
+            f"""
+            DELETE FROM paper_edges
+            WHERE edge_type = ?
+              AND doc_id_a IN ({placeholders})
+              AND doc_id_b IN ({placeholders})
+            """,
+            [edge_type] + list(doc_ids) + list(doc_ids),
+        )
+        count = cursor.rowcount or 0
+        conn.commit()
+        return count
+
+
 def db_get_paper_edges_for_docs(doc_ids: List[str]) -> List[Dict[str, Any]]:
     """양쪽 doc_id가 모두 주어진 집합에 속하는 엣지만 반환한다(다른 사용자
     소유 문서로 향하는 엣지가 섞여 나오지 않도록 호출부에서 doc_ids를
@@ -2207,7 +2402,7 @@ def db_get_related_questions_for_doc(doc_id: str, limit: int = 50) -> List[Dict[
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT c.content, c.created_at
+            SELECT c.id, c.content, c.created_at
             FROM question_papers qp
             JOIN chats c ON c.id = qp.chat_id
             WHERE qp.doc_id = ?
@@ -3231,3 +3426,554 @@ def db_get_shared_concepts_for_docs(doc_ids: List[str]) -> Dict[tuple[str, str],
                 pair = (deduped[i], deduped[j])
                 shared.setdefault(pair, []).append(concept_name)
     return shared
+
+
+# ── Paper2Code ───────────────────────────────────────────────────────────────
+
+
+def _p2c_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _p2c_json_loads(raw: Any, default: Any) -> Any:
+    if raw is None or raw == "":
+        return None if default is None else json.loads(json.dumps(default))
+    if isinstance(raw, (dict, list)):
+        return raw
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return None if default is None else json.loads(json.dumps(default))
+
+
+def _p2c_json_dumps(value: Any, *, default_json: Optional[str] = None) -> Optional[str]:
+    if value is None:
+        return default_json
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _decode_p2c_eligibility(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "doc_id": data["doc_id"],
+        "content_revision": int(data["content_revision"]),
+        "status": data["status"],
+        "eligible": bool(data["eligible"]),
+        "domain_category": data["domain_category"],
+        "reason": data["reason"],
+        "suggested_language": data["suggested_language"],
+        "suggested_framework": data["suggested_framework"],
+        "prose_language": data["prose_language"],
+        "detected_repos": _p2c_json_loads(data.get("detected_repos_json"), []),
+        "error": data.get("error"),
+        "updated_at": data["updated_at"],
+    }
+
+
+def _decode_p2c_project(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "doc_id": data["doc_id"],
+        "content_revision": int(data["content_revision"]),
+        "status": data["status"],
+        "active_task_id": data.get("active_task_id"),
+        "source_type": data["source_type"],
+        "repo_url": data.get("repo_url"),
+        "repo_branch": data.get("repo_branch"),
+        "repo_verified": bool(data["repo_verified"]),
+        "repo_files": _p2c_json_loads(data.get("repo_files_json"), []),
+        "language": data["language"],
+        "framework": data["framework"],
+        "prose_language": data["prose_language"],
+        "provider": data["provider"],
+        "model": data["model"],
+        "effort": data.get("effort"),
+        "overview_summary": data["overview_summary"],
+        "verification_summary": _p2c_json_loads(data.get("verification_summary_json"), {}),
+        "full_example_code": data.get("full_example_code"),
+        "full_example_user_code": data.get("full_example_user_code"),
+        "full_example_verification": _p2c_json_loads(data.get("full_example_verification_json"), None),
+        "full_example_language": data.get("full_example_language"),
+        "error": data.get("error"),
+        "created_at": data["created_at"],
+        "updated_at": data["updated_at"],
+    }
+
+
+def _decode_p2c_concept(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "id": data["id"],
+        "doc_id": data["doc_id"],
+        "position": int(data["position"]),
+        "title": data["title"],
+        "summary": data["summary"],
+        "paper_section": data["paper_section"],
+        "paper_page_num": data.get("paper_page_num"),
+        "paper_equations": _p2c_json_loads(data.get("paper_equations_json"), []),
+        "source_file_path": data.get("source_file_path"),
+        "source_line_start": data.get("source_line_start"),
+        "source_line_end": data.get("source_line_end"),
+        "github_permalink": data.get("github_permalink"),
+        "key_lines": _p2c_json_loads(data.get("key_lines_json"), []),
+        "original_code": data["original_code"],
+        "user_code": data.get("user_code"),
+        "verification_status": data["verification_status"],
+        "verification_notes": _p2c_json_loads(data.get("verification_notes_json"), []),
+        "updated_at": data["updated_at"],
+    }
+
+
+def _decode_p2c_comment(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "id": data["id"],
+        "doc_id": data["doc_id"],
+        "target_type": data["target_type"],
+        "p2c_concept_id": data.get("p2c_concept_id"),
+        "line_start": int(data["line_start"]),
+        "line_end": int(data["line_end"]),
+        "content": data["content"],
+        "created_at": data["created_at"],
+        "updated_at": data["updated_at"],
+    }
+
+
+def _decode_p2c_chat(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "id": int(data["id"]),
+        "doc_id": data["doc_id"],
+        "role": data["role"],
+        "content": data["content"],
+        "code_ref": _p2c_json_loads(data.get("code_ref_json"), None),
+        "evidence_verification": _p2c_json_loads(data.get("evidence_verification"), None),
+        "created_at": data["created_at"],
+    }
+
+
+def _p2c_partial_upsert(
+    table: str,
+    doc_id: str,
+    defaults: Dict[str, Any],
+    updates: Dict[str, Any],
+    now: str,
+) -> None:
+    """Update only provided columns if row exists, else insert with defaults."""
+    with get_db() as conn:
+        exists = conn.execute(
+            f"SELECT 1 FROM {table} WHERE doc_id = ?",
+            (doc_id,),
+        ).fetchone()
+        if exists:
+            assignments = [f"{col} = ?" for col in updates] + ["updated_at = ?"]
+            conn.execute(
+                f"UPDATE {table} SET {', '.join(assignments)} WHERE doc_id = ?",
+                [*updates.values(), now, doc_id],
+            )
+        else:
+            row = {**defaults, **updates, "doc_id": doc_id, "updated_at": now}
+            cols = list(row.keys())
+            placeholders = ", ".join("?" for _ in cols)
+            conn.execute(
+                f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({placeholders})",
+                [row[c] for c in cols],
+            )
+        conn.commit()
+
+
+def db_get_paper2code_eligibility(doc_id: str) -> Optional[Dict[str, Any]]:
+    """Fetch Paper2Code eligibility status for a document."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM paper2code_eligibility WHERE doc_id = ?",
+            (doc_id,),
+        ).fetchone()
+    return _decode_p2c_eligibility(row) if row else None
+
+
+def db_upsert_paper2code_eligibility(doc_id: str, **fields: Any) -> Dict[str, Any]:
+    """Create or partially update a Paper2Code eligibility row."""
+    allowed = {
+        "content_revision", "status", "eligible", "domain_category", "reason",
+        "suggested_language", "suggested_framework", "prose_language",
+        "detected_repos", "detected_repos_json", "error",
+    }
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"Unsupported paper2code_eligibility fields: {sorted(unknown)}")
+
+    updates: Dict[str, Any] = {}
+    for key, value in fields.items():
+        if key == "detected_repos":
+            updates["detected_repos_json"] = _p2c_json_dumps(value, default_json="[]")
+        elif key == "detected_repos_json":
+            updates.setdefault("detected_repos_json", _p2c_json_dumps(value, default_json="[]"))
+        elif key == "eligible":
+            updates["eligible"] = int(bool(value))
+        elif key == "content_revision":
+            updates["content_revision"] = int(value)
+        else:
+            updates[key] = value
+
+    defaults: Dict[str, Any] = {
+        "content_revision": 1,
+        "status": "pending",
+        "eligible": 0,
+        "domain_category": "unknown",
+        "reason": "",
+        "suggested_language": "python",
+        "suggested_framework": "",
+        "prose_language": "ko",
+        "detected_repos_json": "[]",
+        "error": None,
+    }
+    _p2c_partial_upsert("paper2code_eligibility", doc_id, defaults, updates, _p2c_now())
+    return db_get_paper2code_eligibility(doc_id)
+
+
+def db_get_paper2code_project(doc_id: str) -> Optional[Dict[str, Any]]:
+    """Fetch Paper2Code project metadata and full-example state for a document."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM paper2code_projects WHERE doc_id = ?",
+            (doc_id,),
+        ).fetchone()
+    return _decode_p2c_project(row) if row else None
+
+
+def db_upsert_paper2code_project(doc_id: str, **fields: Any) -> Dict[str, Any]:
+    """Create or partially update a Paper2Code project row."""
+    json_map = {
+        "repo_files": ("repo_files_json", "[]"),
+        "verification_summary": ("verification_summary_json", "{}"),
+        "full_example_verification": ("full_example_verification_json", None),
+    }
+    raw_json_cols = {"repo_files_json", "verification_summary_json", "full_example_verification_json"}
+    scalar_cols = {
+        "content_revision", "status", "active_task_id", "source_type", "repo_url",
+        "repo_branch", "repo_verified", "language", "framework", "prose_language",
+        "provider", "model", "effort", "overview_summary", "full_example_code",
+        "full_example_user_code", "full_example_language", "error",
+    }
+    allowed = set(json_map) | raw_json_cols | scalar_cols
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"Unsupported paper2code_projects fields: {sorted(unknown)}")
+
+    updates: Dict[str, Any] = {}
+    for key, value in fields.items():
+        if key in json_map:
+            col, default_json = json_map[key]
+            updates[col] = _p2c_json_dumps(value, default_json=default_json)
+        elif key in raw_json_cols:
+            default_json = "{}" if key == "verification_summary_json" else ("[]" if key == "repo_files_json" else None)
+            updates.setdefault(key, _p2c_json_dumps(value, default_json=default_json))
+        elif key == "repo_verified":
+            updates["repo_verified"] = int(bool(value))
+        elif key == "content_revision":
+            updates["content_revision"] = int(value)
+        else:
+            updates[key] = value
+
+    now = _p2c_now()
+    defaults: Dict[str, Any] = {
+        "content_revision": 1,
+        "status": "ready",
+        "active_task_id": None,
+        "source_type": "ai_generated",
+        "repo_url": None,
+        "repo_branch": None,
+        "repo_verified": 0,
+        "repo_files_json": "[]",
+        "language": "python",
+        "framework": "",
+        "prose_language": "ko",
+        "provider": "",
+        "model": "",
+        "effort": None,
+        "overview_summary": "",
+        "verification_summary_json": "{}",
+        "full_example_code": None,
+        "full_example_user_code": None,
+        "full_example_verification_json": None,
+        "full_example_language": None,
+        "error": None,
+        "created_at": now,
+    }
+    _p2c_partial_upsert("paper2code_projects", doc_id, defaults, updates, now)
+    return db_get_paper2code_project(doc_id)
+
+
+def db_replace_paper2code_concepts(doc_id: str, concepts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Replace all Paper2Code concepts for a document in a single transaction."""
+    now = _p2c_now()
+    rows = []
+    new_ids: List[str] = []
+    for idx, item in enumerate(concepts):
+        concept_id = item.get("id") or f"p2c_{uuid.uuid4().hex[:12]}"
+        new_ids.append(concept_id)
+        original_code = item["original_code"] if item.get("original_code") is not None else (item.get("code") or "")
+        eqs = item["paper_equations"] if "paper_equations" in item else item.get("paper_equations_json")
+        keys = item["key_lines"] if "key_lines" in item else item.get("key_lines_json")
+        notes = item["verification_notes"] if "verification_notes" in item else item.get("verification_notes_json")
+        rows.append((
+            concept_id,
+            doc_id,
+            int(item.get("position", idx)),
+            item.get("title") or "",
+            item.get("summary") or "",
+            item.get("paper_section") or "",
+            int(item["paper_page_num"]) if item.get("paper_page_num") is not None else None,
+            _p2c_json_dumps(eqs, default_json="[]"),
+            item.get("source_file_path"),
+            int(item["source_line_start"]) if item.get("source_line_start") is not None else None,
+            int(item["source_line_end"]) if item.get("source_line_end") is not None else None,
+            item.get("github_permalink"),
+            _p2c_json_dumps(keys, default_json="[]"),
+            original_code,
+            item.get("user_code"),
+            item.get("verification_status") or "verified",
+            _p2c_json_dumps(notes, default_json="[]"),
+            now,
+        ))
+
+    with get_db() as conn:
+        conn.execute("DELETE FROM paper2code_concepts WHERE doc_id = ?", (doc_id,))
+        if rows:
+            conn.executemany(
+                """
+                INSERT INTO paper2code_concepts (
+                    id, doc_id, position, title, summary, paper_section, paper_page_num,
+                    paper_equations_json, source_file_path, source_line_start, source_line_end,
+                    github_permalink, key_lines_json, original_code, user_code,
+                    verification_status, verification_notes_json, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+            placeholders = ", ".join("?" for _ in new_ids)
+            conn.execute(
+                f"DELETE FROM paper2code_comments WHERE doc_id = ? AND p2c_concept_id IS NOT NULL AND p2c_concept_id NOT IN ({placeholders})",
+                [doc_id, *new_ids],
+            )
+        else:
+            conn.execute(
+                "DELETE FROM paper2code_comments WHERE doc_id = ? AND p2c_concept_id IS NOT NULL",
+                (doc_id,),
+            )
+        conn.commit()
+    return db_list_paper2code_concepts(doc_id)
+
+
+def db_list_paper2code_concepts(doc_id: str) -> List[Dict[str, Any]]:
+    """List Paper2Code concepts for a document ordered by position."""
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM paper2code_concepts WHERE doc_id = ? ORDER BY position ASC, id ASC",
+            (doc_id,),
+        ).fetchall()
+    return [_decode_p2c_concept(row) for row in rows]
+
+
+def db_update_paper2code_concept_code(doc_id: str, concept_id: str, user_code: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Save or reset user_code on a Paper2Code concept."""
+    now = _p2c_now()
+    with get_db() as conn:
+        cur = conn.execute(
+            "UPDATE paper2code_concepts SET user_code = ?, updated_at = ? WHERE doc_id = ? AND id = ?",
+            (user_code, now, doc_id, concept_id),
+        )
+        if cur.rowcount == 0:
+            return None
+        conn.commit()
+        row = conn.execute(
+            "SELECT * FROM paper2code_concepts WHERE doc_id = ? AND id = ?",
+            (doc_id, concept_id),
+        ).fetchone()
+    return _decode_p2c_concept(row) if row else None
+
+
+def db_update_paper2code_full_example_code(doc_id: str, user_code: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Save or reset full_example_user_code on a Paper2Code project."""
+    now = _p2c_now()
+    with get_db() as conn:
+        cur = conn.execute(
+            "UPDATE paper2code_projects SET full_example_user_code = ?, updated_at = ? WHERE doc_id = ?",
+            (user_code, now, doc_id),
+        )
+        if cur.rowcount == 0:
+            return None
+        conn.commit()
+    return db_get_paper2code_project(doc_id)
+
+
+def db_list_paper2code_comments(doc_id: str) -> List[Dict[str, Any]]:
+    """List line-anchored Paper2Code comments for a document."""
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM paper2code_comments WHERE doc_id = ? ORDER BY created_at ASC, id ASC",
+            (doc_id,),
+        ).fetchall()
+    return [_decode_p2c_comment(row) for row in rows]
+
+
+def db_create_paper2code_comment(
+    doc_id: str,
+    target_type: str,
+    p2c_concept_id: Optional[str],
+    line_start: int,
+    line_end: int,
+    content: str,
+) -> Dict[str, Any]:
+    """Create a line-anchored comment on a Paper2Code concept or full example."""
+    now = _p2c_now()
+    comment_id = f"p2c_cmt_{uuid.uuid4().hex[:12]}"
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO paper2code_comments
+                (id, doc_id, target_type, p2c_concept_id, line_start, line_end, content, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (comment_id, doc_id, target_type, p2c_concept_id, int(line_start), int(line_end), content, now, now),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT * FROM paper2code_comments WHERE id = ?",
+            (comment_id,),
+        ).fetchone()
+    return _decode_p2c_comment(row)
+
+
+def db_update_paper2code_comment(
+    doc_id: str,
+    comment_id: str,
+    *,
+    content: Optional[str] = None,
+    line_start: Optional[int] = None,
+    line_end: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    """Partially update a Paper2Code comment's text or line range."""
+    updates: Dict[str, Any] = {}
+    if content is not None:
+        updates["content"] = content
+    if line_start is not None:
+        updates["line_start"] = int(line_start)
+    if line_end is not None:
+        updates["line_end"] = int(line_end)
+
+    now = _p2c_now()
+    with get_db() as conn:
+        existing = conn.execute(
+            "SELECT * FROM paper2code_comments WHERE doc_id = ? AND id = ?",
+            (doc_id, comment_id),
+        ).fetchone()
+        if not existing:
+            return None
+        if updates:
+            assignments = [f"{col} = ?" for col in updates] + ["updated_at = ?"]
+            conn.execute(
+                f"UPDATE paper2code_comments SET {', '.join(assignments)} WHERE doc_id = ? AND id = ?",
+                [*updates.values(), now, doc_id, comment_id],
+            )
+            conn.commit()
+        row = conn.execute(
+            "SELECT * FROM paper2code_comments WHERE doc_id = ? AND id = ?",
+            (doc_id, comment_id),
+        ).fetchone()
+    return _decode_p2c_comment(row) if row else None
+
+
+def db_delete_paper2code_comment(doc_id: str, comment_id: str) -> bool:
+    """Delete a Paper2Code comment belonging to doc_id."""
+    with get_db() as conn:
+        cur = conn.execute(
+            "DELETE FROM paper2code_comments WHERE doc_id = ? AND id = ?",
+            (doc_id, comment_id),
+        )
+        conn.commit()
+    return cur.rowcount > 0
+
+
+def db_delete_paper2code_comments_by_target(doc_id: str, target_type: str) -> int:
+    """Delete all Paper2Code comments for a document matching target_type."""
+    with get_db() as conn:
+        cur = conn.execute(
+            "DELETE FROM paper2code_comments WHERE doc_id = ? AND target_type = ?",
+            (doc_id, target_type),
+        )
+        conn.commit()
+    return cur.rowcount
+
+
+def db_list_paper2code_chats(doc_id: str, conversation_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """List one conversation's Paper2Code chat messages in insertion order (None: legacy history)."""
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM paper2code_chats WHERE doc_id = ? AND conversation_id IS ? ORDER BY id ASC",
+            (doc_id, conversation_id),
+        ).fetchall()
+    return [_decode_p2c_chat(row) for row in rows]
+
+
+def db_save_paper2code_chat(
+    doc_id: str,
+    role: str,
+    content: str,
+    *,
+    code_ref: Optional[Dict[str, Any]] = None,
+    evidence_verification: Optional[Dict[str, Any]] = None,
+    conversation_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Append a message to the isolated Paper2Code chat history."""
+    now = _p2c_now()
+    with get_db() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO paper2code_chats
+                (doc_id, role, content, code_ref_json, evidence_verification, created_at, conversation_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                doc_id,
+                role,
+                content,
+                _p2c_json_dumps(code_ref),
+                _p2c_json_dumps(evidence_verification),
+                now,
+                conversation_id,
+            ),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT * FROM paper2code_chats WHERE id = ?",
+            (cur.lastrowid,),
+        ).fetchone()
+    return _decode_p2c_chat(row)
+
+
+def db_recover_stale_paper2code_projects() -> int:
+    """Recover orphaned generating Paper2Code projects after server restart, preserving existing concepts."""
+    now = _p2c_now()
+    with get_db() as conn:
+        cur = conn.execute(
+            """
+            UPDATE paper2code_projects
+            SET status = CASE
+                    WHEN EXISTS (
+                        SELECT 1 FROM paper2code_concepts c WHERE c.doc_id = paper2code_projects.doc_id
+                    ) THEN 'ready'
+                    ELSE 'failed'
+                END,
+                error = 'interrupted_by_restart',
+                active_task_id = NULL,
+                updated_at = ?
+            WHERE status = 'generating'
+            """,
+            (now,),
+        )
+        conn.commit()
+    return cur.rowcount

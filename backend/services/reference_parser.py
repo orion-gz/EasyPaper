@@ -470,3 +470,162 @@ def classify_citation_relation(context_sentence: Optional[str]) -> str:
     if has_contrast:
         return "contrasts"
     return "background"
+
+
+_REF_FP_STOPWORDS = frozenset({
+    "proceedings", "conference", "international", "symposium", "workshop", "journal",
+    "transactions", "advances", "annual", "meeting", "association", "computational",
+    "linguistics", "computer", "vision", "pattern", "recognition", "machine", "learning",
+    "neural", "information", "processing", "systems", "representations", "artificial",
+    "intelligence", "arxiv", "preprint", "pages", "volume", "press", "springer", "elsevier",
+    "ieee", "iclr", "icml", "neurips", "nips", "cvpr", "iccv", "eccv", "emnlp", "naacl",
+    "aaai", "ijcai", "sigir", "kdd", "www", "icra", "iros", "corl", "interspeech", "icassp",
+    "with", "from", "into", "over", "that", "this", "using", "based", "towards", "toward",
+    "models", "model", "networks", "network", "deep", "large", "language", "study", "analysis",
+    "approach", "method", "methods", "framework", "system", "data", "training", "evaluation",
+    "benchmark", "paper", "online", "available", "http", "https", "abs", "org", "com",
+})
+
+_REF_FP_TOKEN_RE = re.compile(r"[a-z]{4,}|[가-힣]{2,}")
+_REF_FP_YEAR_RE = re.compile(r"\b(19[5-9]\d|20[0-3]\d)\b")
+
+
+def extract_reference_fingerprints(pages: List[dict], max_refs: int = 120) -> List[str]:
+    """참고문헌 목록에서 서지 결합(Bibliographic Coupling) 비교용 경량 지문 목록을 추출한다.
+
+    각 참고문헌 항목은 우선순위에 따라:
+    - ``doi:<normalized_doi>``
+    - ``arxiv:<normalized_arxiv_id>``
+    - ``tok:<year_or_0>:<sorted_distinctive_tokens>``
+    형태로 정규화되어 문서 메타데이터에 컴팩트하게 캐싱할 수 있다.
+    """
+    ref_map = extract_reference_list(pages)
+    if not ref_map:
+        return []
+
+    fingerprints: List[str] = []
+    seen: set = set()
+    for _ref_key, raw_text in ref_map.items():
+        if len(fingerprints) >= max_refs:
+            break
+        text = str(raw_text or "").strip()
+        if not text:
+            continue
+        doi = extract_doi(text)
+        if doi:
+            fp = f"doi:{doi}"
+            if fp not in seen:
+                seen.add(fp)
+                fingerprints.append(fp)
+            continue
+        arxiv_id = extract_arxiv_id(text)
+        if arxiv_id:
+            fp = f"arxiv:{arxiv_id}"
+            if fp not in seen:
+                seen.add(fp)
+                fingerprints.append(fp)
+            continue
+
+        year_match = _REF_FP_YEAR_RE.search(text)
+        year = year_match.group(1) if year_match else "0"
+        raw_tokens = _REF_FP_TOKEN_RE.findall(text.lower())
+        distinctive: List[str] = []
+        seen_tok: set = set()
+        for tok in raw_tokens:
+            if tok in _REF_FP_STOPWORDS or tok in seen_tok:
+                continue
+            seen_tok.add(tok)
+            distinctive.append(tok)
+            if len(distinctive) >= 10:
+                break
+        if len(distinctive) < 3:
+            continue
+        distinctive.sort()
+        fp = f"tok:{year}:{','.join(distinctive)}"
+        if fp not in seen:
+            seen.add(fp)
+            fingerprints.append(fp)
+
+    return fingerprints
+
+
+def parse_reference_fingerprint(fp: str) -> tuple[str, str, frozenset[str]]:
+    """Parse a stored reference fingerprint into (kind, key_or_year, token_set)."""
+    raw = str(fp or "").strip()
+    if raw.startswith("doi:"):
+        return ("doi", raw[4:].lower(), frozenset())
+    if raw.startswith("arxiv:"):
+        return ("arxiv", raw[6:], frozenset())
+    if raw.startswith("tok:"):
+        parts = raw.split(":", 2)
+        if len(parts) == 3 and parts[2]:
+            toks = frozenset(t for t in parts[2].split(",") if t)
+            return ("tok", parts[1], toks)
+    return ("unknown", "", frozenset())
+
+
+def count_shared_reference_fingerprints(
+    fps_a: List[str],
+    fps_b: List[str],
+    *,
+    ubiquitous_keys: Optional[set] = None,
+) -> tuple[int, float]:
+    """두 논문의 참고문헌 지문 집합 사이에서 공유 참고문헌 개수와 가중치 합을 계산한다."""
+    if not fps_a or not fps_b:
+        return 0, 0.0
+
+    ubiq = ubiquitous_keys or set()
+    exact_a: set[str] = set()
+    tok_a: List[tuple[str, frozenset[str], str]] = []
+    for fp in fps_a:
+        kind, key, toks = parse_reference_fingerprint(fp)
+        if kind in {"doi", "arxiv"} and key:
+            exact_a.add(f"{kind}:{key}")
+        elif kind == "tok" and len(toks) >= 3:
+            tok_a.append((key, toks, fp))
+
+    exact_b: set[str] = set()
+    tok_b: List[tuple[str, frozenset[str], str]] = []
+    for fp in fps_b:
+        kind, key, toks = parse_reference_fingerprint(fp)
+        if kind in {"doi", "arxiv"} and key:
+            exact_b.add(f"{kind}:{key}")
+        elif kind == "tok" and len(toks) >= 3:
+            tok_b.append((key, toks, fp))
+
+    shared_count = 0
+    weighted_sum = 0.0
+
+    for exact_key in exact_a & exact_b:
+        shared_count += 1
+        weighted_sum += 0.35 if exact_key in ubiq else 1.0
+
+    used_b: set[int] = set()
+    for year_a, toks_a, fp_a in tok_a:
+        best_idx = -1
+        best_sim = 0.0
+        for idx, (year_b, toks_b, _fp_b) in enumerate(tok_b):
+            if idx in used_b:
+                continue
+            if year_a != "0" and year_b != "0":
+                try:
+                    if abs(int(year_a) - int(year_b)) > 1:
+                        continue
+                except ValueError:
+                    pass
+            inter = toks_a & toks_b
+            if len(inter) < 3:
+                continue
+            jaccard = len(inter) / max(1, len(toks_a | toks_b))
+            overlap_min = len(inter) / max(1, min(len(toks_a), len(toks_b)))
+            if jaccard >= 0.5 or overlap_min >= 0.67:
+                if jaccard > best_sim:
+                    best_sim = jaccard
+                    best_idx = idx
+        if best_idx >= 0:
+            used_b.add(best_idx)
+            shared_count += 1
+            fp_b = tok_b[best_idx][2]
+            weighted_sum += 0.35 if (fp_a in ubiq or fp_b in ubiq) else 1.0
+
+    return shared_count, round(weighted_sum, 3)

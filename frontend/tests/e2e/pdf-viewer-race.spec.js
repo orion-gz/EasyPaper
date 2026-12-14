@@ -8,12 +8,6 @@ test('문서를 빠르게 연속 전환해도 최종적으로 올바른 문서 �
   const docA = { id: 'doc-A', filename: 'DocA.pdf', total_pages: 1, metadata: { title: 'Document A' }, translated_pages: [] }
   const docB = { id: 'doc-B', filename: 'DocB.pdf', total_pages: 1, metadata: { title: 'Document B' }, translated_pages: [] }
   await mockBaseRoutes(page, { documents: [docA, docB] })
-  // 이 테스트는 PDF 전환 경합만 검증하므로 외부 KaTeX CDN 상태와 분리한다.
-  await page.route('https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/copy-tex.min.css', route => route.fulfill({
-    status: 200,
-    contentType: 'text/css',
-    body: '',
-  }))
   await page.route('**/api/library/doc-A/pdf', route => route.fulfill({ status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A }))
   await page.route('**/api/library/doc-B/pdf', route => route.fulfill({ status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_B }))
 
@@ -21,7 +15,7 @@ test('문서를 빠르게 연속 전환해도 최종적으로 올바른 문서 �
   page.on('console', msg => {
     const isCancelledWebKitImport = browserName === 'webkit'
       && msg.text() === 'TypeError: Importing a module script failed.'
-    if (msg.type() === 'error' && !msg.text().includes('katex') && !msg.text().includes('jsdelivr') && !isCancelledWebKitImport) {
+    if (msg.type() === 'error' && !isCancelledWebKitImport) {
       consoleErrors.push(msg.text())
     }
   })

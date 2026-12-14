@@ -13,11 +13,15 @@ _TRANSFER_ITEMS = {
     "translate": ["document_text", "page_image"],
     "easy_english": ["document_text"],
     "chat": ["document_text", "chat_history", "page_image"],
+    "graph_chat": ["document_text", "chat_history", "notes"],
+    "whiteboard": ["document_text", "notes"],
     "insight": ["document_text"],
     "primer": ["document_text", "document_metadata", "page_image"],
     "recommendation": ["document_metadata", "notes", "chat_history"],
     "classification": ["document_text", "document_metadata"],
     "reparse": ["document_file"],
+    "paper2code": ["document_text", "document_metadata", "code_snippets"],
+    "figure_explanation": ["document_text", "page_image"],
 }
 
 
@@ -26,6 +30,24 @@ def normalize_processing_policy(value: str) -> str:
     if policy not in VALID_PROCESSING_POLICIES:
         raise ValueError("processing_policy must be 'inherit' or 'local_only'")
     return policy
+
+
+def has_local_only(documents: Iterable[dict]) -> bool:
+    """Bibliographic lookups (OpenAlex) send titles and reference text off the
+    machine, so anything derived from a local-only document must skip them."""
+    return any(
+        normalize_processing_policy(doc.get("processing_policy", "inherit")) == "local_only"
+        for doc in documents
+    )
+
+
+def ensure_external_lookup_allowed(document: dict) -> None:
+    if has_local_only([document]):
+        raise HTTPException(status_code=409, detail={
+            "code": "external_processing_blocked",
+            "params": {"provider": "openalex", "operation": "reference_lookup"},
+            "fallback": "This document allows local processing only, so external bibliography lookups are off.",
+        })
 
 
 def is_loopback_ollama_host(host: str) -> bool:
@@ -54,13 +76,20 @@ def provider_is_local(provider: str, ollama_host: str | None = None) -> bool:
 
 def provider_for_operation(operation: str) -> str:
     from config import (
-        get_analysis_provider, get_chat_provider, get_library_provider,
-        get_trans_provider,
+        get_analysis_provider, get_chat_provider, get_figure_provider, get_library_provider,
+        get_paper2code_provider, get_trans_provider, get_whiteboard_provider,
     )
     if operation in {"translate", "easy_english"}:
         return get_trans_provider()
-    if operation == "chat":
+    # Every AI panel conversation (paper, compare, page, graph, board) answers with the chat model.
+    if operation in {"chat", "graph_chat"}:
         return get_chat_provider()
+    if operation == "whiteboard":
+        return get_whiteboard_provider()
+    if operation == "figure_explanation":
+        return get_figure_provider()
+    if operation == "paper2code":
+        return get_paper2code_provider()
     if operation in {"insight", "primer"}:
         return get_analysis_provider()
     if operation == "recommendation":
@@ -118,7 +147,7 @@ def document_processing_status(document: dict, operation: str | None = None) -> 
     if operation is not None:
         disclosure = processing_disclosure(provider_for_operation(operation), operation)
     else:
-        operations = ("translate", "chat", "insight", "recommendation")
+        operations = ("translate", "chat", "insight", "recommendation", "figure_explanation")
         providers = {name: provider_for_operation(name) for name in operations}
         disclosures = {
             name: processing_disclosure(provider, name) for name, provider in providers.items()

@@ -69,10 +69,11 @@ def _html_outline(manifest_path: str, total_pages: int) -> list[dict]:
             data = json.load(handle)
     except (OSError, TypeError, json.JSONDecodeError):
         return []
-    entries = []
-    for item in data.get("toc") or []:
-        index = int(item.get("index") or 0)
-        entries.append({"title": item.get("title"), "start_page": index})
+    toc = [item for item in data.get("toc") or [] if not item.get("group")]  # sidebar group labels are not chapters
+    levels = sorted({int(item.get("level") or 0) for item in toc})
+    # Shallowest depth that still yields several chapters: a book's chapters, or an article's sections.
+    depth = next((level for level in levels if sum(int(item.get("level") or 0) <= level for item in toc) >= 2), levels[-1] if levels else 0)
+    entries = [{"title": item.get("title"), "start_page": int(item.get("index") or 0)} for item in toc if int(item.get("level") or 0) <= depth]
     return _ranges(entries, total_pages, "toc")
 
 
@@ -210,7 +211,7 @@ def _chapter_text(pages: list[dict], chapter: dict) -> str:
 
 
 async def _generate_chapter(document: dict, pages: list[dict], chapter: dict, target_lang: str, session_id: str) -> dict:
-    from services.llm_client import _llm_json_array_with_retry
+    from services.llm_client import _llm_json_array_with_retry, ephemeral_session_id
     source = _chapter_text(pages, chapter)
     if not source:
         raise RuntimeError("chapter_text_unavailable")
@@ -221,7 +222,7 @@ Chapter: {chapter['title']} (pages {chapter['start_page']}-{chapter['end_page']}
 Return only a JSON array with one object: [{{"headline":"...","summary":"...","key_points":[],"terms":[],"limitations":[]}}].
 [CHAPTER TEXT]\n{source}\n[END CHAPTER TEXT]"""
     rows = await _llm_json_array_with_retry(
-        prompt, session_id=f"{session_id}/chapter/{chapter['id']}", required_key="summary",
+        prompt, session_id=ephemeral_session_id(session_id), required_key="summary",
         log_label="장 요약", config_group="analysis",
     )
     if not rows:
@@ -324,7 +325,7 @@ def get_cached_full_summary(document: dict, target_lang: str) -> Optional[dict]:
 
 
 async def _synthesize_full(document: dict, summaries: list[dict], target_lang: str) -> dict:
-    from services.llm_client import _llm_json_array_with_retry
+    from services.llm_client import _llm_json_array_with_retry, ephemeral_session_id
     source = "\n\n".join(
         f"## {item['chapter']['title']}\n{item['summary']}\n" + "\n".join(f"- {point}" for point in item.get("key_points", []))
         for item in summaries
@@ -334,7 +335,7 @@ Write in {target_lang}. Do not add facts absent from the chapter summaries.
 Return only a JSON array with one object: [{{"headline":"...","summary":"...","key_points":[],"chapter_connections":[],"limitations":[]}}].
 [CHAPTER SUMMARIES]\n{source}\n[END CHAPTER SUMMARIES]"""
     rows = await _llm_json_array_with_retry(
-        prompt, session_id=f"{document['id']}/full-summary", required_key="summary",
+        prompt, session_id=ephemeral_session_id(document['id']), required_key="summary",
         log_label="정밀 전체 요약", config_group="analysis",
     )
     if not rows:

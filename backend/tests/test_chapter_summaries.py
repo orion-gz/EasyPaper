@@ -211,3 +211,13 @@ def test_capped_chapter_input_preserves_each_page_and_tail_content():
     assert all(marker in text for marker in (
         "FIRST_START", "FIRST_END", "SECOND_START", "SECOND_END",
     ))
+
+
+def test_html_outline_uses_shallowest_levels_with_several_entries(tmp_path):
+    toc = [{"index": 1, "title": "Book", "level": 0}, {"index": 2, "title": "Ch 1", "level": 0}, {"index": 3, "title": "Sec", "level": 1}, {"index": 4, "title": "Ch 2", "level": 0}]
+    path = tmp_path / "article.json"
+    path.write_text(json.dumps({"toc": toc}), encoding="utf-8")
+    assert [item["title"] for item in summaries._html_outline(str(path), 4)] == ["Book", "Ch 1", "Ch 2"]
+    toc = [{"index": 1, "title": "Article", "level": 0}, {"index": 2, "title": "A", "level": 1}, {"index": 3, "title": "A.1", "level": 2}, {"index": 4, "title": "B", "level": 1}]
+    path.write_text(json.dumps({"toc": toc}), encoding="utf-8")
+    assert [item["title"] for item in summaries._html_outline(str(path), 4)] == ["Article", "A", "B"]

@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 from pathlib import Path
+import re
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -27,8 +28,11 @@ VALID_INTERVALS = ("daily", "weekly", "never")
 DEFAULT_INTERVAL = "weekly"
 FRONTEND_BUILD_COMMIT_FILENAME = ".build-commit"
 DEVELOPER_COMMENT_TIMEOUT_SECONDS = 3.0
-DEVELOPER_COMMENT_MAX_BYTES = 16384
+DEVELOPER_COMMENT_MAX_BYTES = 65536
 DEVELOPER_COMMENT_MAX_LENGTH = 280
+_SEMVER_RE = re.compile(
+    r"^[vV]?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$"
+)
 
 _current_version_cache: Optional[str] = None
 _current_version_date_cache: Optional[str] = None
@@ -145,22 +149,113 @@ def _normalize_comment_line(value: object) -> str:
     return cleaned
 
 
-def parse_developer_comment(raw_text: str, locale: Optional[str] = None) -> str:
-    """GitHub Gist 등의 원격 텍스트(일반 한줄 텍스트 또는 선택적 JSON)에서
-    표시할 개발자 한줄 코멘트를 추출합니다.
+def _parse_semver(version: Optional[str]) -> Optional[tuple[tuple[int, int, int], int, tuple]]:
+    """SemVer 문자열(선택적 선행 v/V 허용)을 비교 가능한 튜플로 변환한다.
+
+    SemVer 2.0.0 우선순위를 따른다:
+    - major/minor/patch는 숫자로 비교(1.7.10 > 1.7.2)
+    - 프리릴리스(1.7.1-rc.1)는 동일 코어의 정식 릴리스(1.7.1)보다 낮다
+    - 형식이 맞지 않으면 None을 반환한다
+    """
+    if not isinstance(version, str):
+        return None
+    stripped = version.strip()
+    match = _SEMVER_RE.match(stripped)
+    if not match:
+        return None
+    core = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    prerelease = match.group(4)
+    if not prerelease:
+        return (core, 1, ())
+    parts = tuple(
+        (0, int(token)) if token.isdigit() else (1, token.lower())
+        for token in prerelease.split(".")
+        if token
+    )
+    return (core, 0, parts)
+
+
+def _canonical_version_label(version: str) -> str:
+    stripped = version.strip()
+    if stripped.startswith(("v", "V")):
+        return stripped[1:]
+    return stripped
+
+
+def _extract_localized_comment(value: object, norm_locale: str) -> str:
+    if isinstance(value, str):
+        return _normalize_comment_line(value)
+    if not isinstance(value, dict):
+        return ""
+    if value.get("enabled") is False:
+        return ""
+    target: dict = value
+    for direct_key in ("comment", "message", "text"):
+        val = target.get(direct_key)
+        if isinstance(val, str):
+            return _normalize_comment_line(val)
+        if isinstance(val, dict):
+            if val.get("enabled") is False:
+                return ""
+            target = val
+            break
+    candidate_keys = []
+    if norm_locale:
+        candidate_keys.append(norm_locale)
+    for fallback_key in ("default", "en", "ko"):
+        if fallback_key not in candidate_keys:
+            candidate_keys.append(fallback_key)
+    for key in candidate_keys:
+        normalized = _normalize_comment_line(target.get(key))
+        if normalized:
+            return normalized
+    return ""
+
+
+def format_developer_comments(entries: list[dict[str, str]]) -> str:
+    """구조화된 버전별 코멘트 목록을 단일 문자열로 포맷한다.
+
+    항목이 1개면 기존 UI/호출부와의 호환을 위해 버전 프리픽스 없이 본문만
+    반환하고, 2개 이상이면 최신순으로 각 줄 앞에 ``v<version>: ``을 붙인다.
+    """
+    valid = [
+        (
+            (item.get("version") or "").strip() if isinstance(item, dict) else "",
+            _normalize_comment_line(item.get("comment") if isinstance(item, dict) else ""),
+        )
+        for item in (entries or [])
+    ]
+    valid = [(ver, text) for ver, text in valid if text]
+    if not valid:
+        return ""
+    if len(valid) == 1:
+        return valid[0][1]
+    return "\n".join(f"v{ver}: {text}" if ver else text for ver, text in valid)
+
+
+def parse_developer_comments(
+    raw_text: str,
+    locale: Optional[str] = None,
+    from_version: Optional[str] = None,
+    to_version: Optional[str] = None,
+) -> list[dict[str, str]]:
+    """GitHub Gist 등의 원격 텍스트(일반 텍스트, 구형 flat JSON, 또는 버전별 JSON)에서
+    표시할 개발자 코멘트 목록 ``[{"version": "...", "comment": "..."}]``을 추출합니다.
 
     지원 형식:
-    - 일반 텍스트: 그대로 한 줄로 정규화해 반환 (비어 있으면 "")
-    - JSON 객체:
-      - {"enabled": false, ...} -> ""
-      - {"ko": "...", "en": "..."} -> 요청 locale에 맞는 문구 선택
-      - {"comment": "..."} / {"comment": {"ko": "...", "en": "..."}} / {"message": ...}
+    - 버전별 JSON:
+      ``{"ko": "구버전 호환(선택)", "versions": {"1.7.2": {"ko": "...", "en": "..."}, ...}}``
+      - ``from_version``과 ``to_version``이 모두 유효한 SemVer면 ``from < v <= to`` 구간을 최신순 반환
+      - ``to_version``만 유효하면 정확히 일치하는 버전 1건 반환
+      - 둘 다 없거나 SemVer가 아니면 등록된 가장 높은 버전 1건 반환
+      - ``versions``가 존재하지만 해당 구간/버전에 일치하는 항목이 없으면 최상위 키로 폴백하지 않고 ``[]`` 반환
+    - 구형 flat JSON / 일반 텍스트: ``[{"version": "", "comment": "..."}]`` 반환
     """
     if not isinstance(raw_text, str):
-        return ""
+        return []
     stripped = raw_text.strip()
     if not stripped:
-        return ""
+        return []
 
     norm_locale = (locale or "").strip().lower().split("-", 1)[0].split("_", 1)[0]
 
@@ -171,44 +266,83 @@ def parse_developer_comment(raw_text: str, locale: Optional[str] = None) -> str:
             payload = None
         if isinstance(payload, dict):
             if payload.get("enabled") is False:
-                return ""
-            for direct_key in ("comment", "message", "text"):
-                val = payload.get(direct_key)
-                if isinstance(val, str):
-                    return _normalize_comment_line(val)
-                if isinstance(val, dict):
-                    payload = val
-                    break
-            candidate_keys = []
-            if norm_locale:
-                candidate_keys.append(norm_locale)
-            for fallback_key in ("default", "en", "ko"):
-                if fallback_key not in candidate_keys:
-                    candidate_keys.append(fallback_key)
-            for key in candidate_keys:
-                normalized = _normalize_comment_line(payload.get(key))
-                if normalized:
-                    return normalized
-            return ""
+                return []
+            versions_map = payload.get("versions")
+            if isinstance(versions_map, dict):
+                parsed_entries: dict[tuple, tuple[str, str]] = {}
+                for ver_key, entry_val in versions_map.items():
+                    if not isinstance(ver_key, str):
+                        continue
+                    sem_key = _parse_semver(ver_key)
+                    if sem_key is None:
+                        continue
+                    comment_text = _extract_localized_comment(entry_val, norm_locale)
+                    if not comment_text:
+                        continue
+                    parsed_entries[sem_key] = (_canonical_version_label(ver_key), comment_text)
 
-    return _normalize_comment_line(stripped)
+                if not parsed_entries:
+                    return []
+
+                from_key = _parse_semver(from_version)
+                to_key = _parse_semver(to_version)
+
+                if from_key is not None and to_key is not None:
+                    matched_keys = [k for k in parsed_entries if from_key < k <= to_key]
+                elif to_key is not None:
+                    matched_keys = [k for k in parsed_entries if k == to_key]
+                elif from_key is not None:
+                    matched_keys = [k for k in parsed_entries if k > from_key]
+                else:
+                    matched_keys = [max(parsed_entries)]
+
+                matched_keys.sort(reverse=True)
+                return [
+                    {"version": parsed_entries[k][0], "comment": parsed_entries[k][1]}
+                    for k in matched_keys
+                ]
+
+            comment = _extract_localized_comment(payload, norm_locale)
+            return [{"version": "", "comment": comment}] if comment else []
+
+    comment = _normalize_comment_line(stripped)
+    return [{"version": "", "comment": comment}] if comment else []
 
 
-async def fetch_developer_comment(
+def parse_developer_comment(
+    raw_text: str,
     locale: Optional[str] = None,
-    timeout: float = DEVELOPER_COMMENT_TIMEOUT_SECONDS,
+    from_version: Optional[str] = None,
+    to_version: Optional[str] = None,
 ) -> str:
-    """설정된 원격 URL(예: GitHub Gist Raw URL)에서 한줄 개발자 코멘트를 가져옵니다.
+    """``parse_developer_comments``의 단일 문자열 호환 래퍼입니다."""
+    return format_developer_comments(
+        parse_developer_comments(
+            raw_text,
+            locale=locale,
+            from_version=from_version,
+            to_version=to_version,
+        )
+    )
+
+
+async def fetch_developer_comments(
+    locale: Optional[str] = None,
+    from_version: Optional[str] = None,
+    to_version: Optional[str] = None,
+    timeout: float = DEVELOPER_COMMENT_TIMEOUT_SECONDS,
+) -> list[dict[str, str]]:
+    """설정된 원격 URL(예: GitHub Gist Raw URL)에서 버전별 개발자 코멘트 목록을 가져옵니다.
 
     URL이 미설정이거나, 응답이 비어 있거나, 네트워크/HTTP 오류가 발생해도 예외를
-    내지 않고 빈 문자열("")을 반환해 업데이트 흐름을 방해하지 않습니다.
+    내지 않고 빈 목록(``[]``)을 반환해 업데이트 흐름을 방해하지 않습니다.
     """
     url = get_developer_comment_url()
     if not url:
-        return ""
+        return []
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        return ""
+        return []
 
     try:
         async with httpx.AsyncClient(
@@ -218,23 +352,74 @@ async def fetch_developer_comment(
         ) as client:
             resp = await client.get(url)
         if resp.status_code != 200:
-            return ""
+            return []
         content_type = (resp.headers.get("content-type") or "").lower()
         if "text/html" in content_type:
-            return ""
+            return []
         if len(resp.content) > DEVELOPER_COMMENT_MAX_BYTES:
-            return ""
-        return parse_developer_comment(resp.text, locale=locale)
+            return []
+        return parse_developer_comments(
+            resp.text,
+            locale=locale,
+            from_version=from_version,
+            to_version=to_version,
+        )
     except Exception as exc:
         logger.debug("개발자 코멘트 조회 실패(무시됨): %s", exc)
-        return ""
+        return []
+
+
+async def fetch_developer_comment(
+    locale: Optional[str] = None,
+    from_version: Optional[str] = None,
+    to_version: Optional[str] = None,
+    timeout: float = DEVELOPER_COMMENT_TIMEOUT_SECONDS,
+) -> str:
+    """``fetch_developer_comments``의 단일 문자열 호환 래퍼입니다."""
+    return format_developer_comments(
+        await fetch_developer_comments(
+            locale=locale,
+            from_version=from_version,
+            to_version=to_version,
+            timeout=timeout,
+        )
+    )
+
+
+async def _get_release_version_at_ref(ref: Optional[str]) -> Optional[str]:
+    """지정한 git ref(또는 SemVer 문자열)의 릴리스 버전(``tauri.conf.json``)을 반환한다."""
+    if not isinstance(ref, str) or not ref.strip():
+        return None
+    stripped = ref.strip()
+    if _parse_semver(stripped) is not None:
+        return _canonical_version_label(stripped)
+    code, out, _ = await _run_git("show", f"{stripped}:src-tauri/tauri.conf.json")
+    if code == 0 and out:
+        try:
+            payload = json.loads(out)
+            version = payload.get("version")
+            if isinstance(version, str) and version.strip():
+                return _canonical_version_label(version)
+        except (ValueError, AttributeError):
+            pass
+    if stripped == "HEAD":
+        local_path = Path(get_project_root()) / "src-tauri" / "tauri.conf.json"
+        try:
+            payload = json.loads(local_path.read_text(encoding="utf-8"))
+            version = payload.get("version")
+            if isinstance(version, str) and version.strip():
+                return _canonical_version_label(version)
+        except (OSError, ValueError, AttributeError):
+            pass
+    return None
 
 
 async def check_for_update(locale: Optional[str] = None) -> dict:
     """원격 origin/main을 fetch해 현재 버전과 비교합니다.
 
     반환값: {ok, current_version, current_version_date, latest_version,
-    latest_version_date, update_available, changelog, developer_comment, error?}
+    latest_version_date, update_available, changelog, developer_comment,
+    developer_comments, error?}
     changelog는 현재 버전에는 없고 최신 버전에는 있는 커밋들의 {sha, subject} 목록
     (오래된 순 → 최신 순). *_version_date는 해시 자체는 그대로 두고 화면에 표시할
     때 사람이 읽기 쉽도록 덧붙이는 커밋 날짜(YYYY-MM-DD)다.
@@ -253,6 +438,7 @@ async def check_for_update(locale: Optional[str] = None) -> dict:
             "update_available": False,
             "changelog": [],
             "developer_comment": "",
+            "developer_comments": [],
             "error": f"원격 저장소 확인 실패: {fetch_err or '알 수 없는 오류'}",
         }
 
@@ -267,6 +453,7 @@ async def check_for_update(locale: Optional[str] = None) -> dict:
             "update_available": False,
             "changelog": [],
             "developer_comment": "",
+            "developer_comments": [],
             "error": f"최신 버전 확인 실패: {latest_err or '알 수 없는 오류'}",
         }
     latest_version = latest_out
@@ -296,12 +483,19 @@ async def check_for_update(locale: Optional[str] = None) -> dict:
             "update_available": False,
             "changelog": [],
             "developer_comment": "",
+            "developer_comments": [],
         }
 
-    latest_version_date, changelog, developer_comment = await asyncio.gather(
+    latest_version_date, changelog, from_release, to_release = await asyncio.gather(
         _get_commit_date("origin/main"),
         _get_changelog(changelog_base, "origin/main"),
-        fetch_developer_comment(locale=locale),
+        _get_release_version_at_ref(changelog_base),
+        _get_release_version_at_ref("origin/main"),
+    )
+    developer_comments = await fetch_developer_comments(
+        locale=locale,
+        from_version=from_release,
+        to_version=to_release,
     )
     return {
         "ok": True,
@@ -311,7 +505,8 @@ async def check_for_update(locale: Optional[str] = None) -> dict:
         "latest_version_date": latest_version_date,
         "update_available": True,
         "changelog": changelog,
-        "developer_comment": developer_comment,
+        "developer_comment": format_developer_comments(developer_comments),
+        "developer_comments": developer_comments,
     }
 
 
@@ -408,6 +603,7 @@ async def get_post_update_notice(locale: Optional[str] = None) -> dict:
             "version_date": current_version_date,
             "changelog": [],
             "developer_comment": "",
+            "developer_comments": [],
         }
 
     if last_shown == current_version:
@@ -417,11 +613,18 @@ async def get_post_update_notice(locale: Optional[str] = None) -> dict:
             "version_date": current_version_date,
             "changelog": [],
             "developer_comment": "",
+            "developer_comments": [],
         }
 
-    changelog, developer_comment = await asyncio.gather(
+    changelog, from_release, to_release = await asyncio.gather(
         _get_changelog(last_shown, "HEAD"),
-        fetch_developer_comment(locale=locale),
+        _get_release_version_at_ref(last_shown),
+        _get_release_version_at_ref("HEAD"),
+    )
+    developer_comments = await fetch_developer_comments(
+        locale=locale,
+        from_version=from_release,
+        to_version=to_release,
     )
     db_set_meta("last_shown_update_version", current_version)
     return {
@@ -429,5 +632,6 @@ async def get_post_update_notice(locale: Optional[str] = None) -> dict:
         "version": current_version,
         "version_date": current_version_date,
         "changelog": changelog,
-        "developer_comment": developer_comment,
+        "developer_comment": format_developer_comments(developer_comments),
+        "developer_comments": developer_comments,
     }

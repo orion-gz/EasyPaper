@@ -1,0 +1,66 @@
+#update-onboarding-modal.modal-overlay { padding: 12px; }
+
+#update-onboarding-modal .modal-content {
+  width: 100%;
+  /* Wide enough to read the recorded app UI, but narrow enough that the 16:10 video fits the viewport height. */
+  max-width: min(960px, calc(100vw - 24px), max(480px, (100dvh - 360px) * 1.6 + 48px));
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(var(--bg-panel), var(--bg-panel)), var(--bg-base);
+  border: 1px solid var(--border-control, var(--border-strong));
+  box-shadow: var(--shadow-md);
+}
+
+#update-onboarding-modal [hidden] { display: none !important; }
+
+#update-onboarding-modal .modal-header {
+  padding: 16px clamp(16px, 4vw, 24px);
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+}
+
+#update-onboarding-close-btn {
+  position: static;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--border-control, var(--border-strong));
+  border-radius: var(--radius-sm);
+  color: var(--text-subtle-readable, var(--text-secondary));
+  flex-shrink: 0;
+}
+
+.update-onboarding-body {
+  display: grid;
+  gap: 12px;
+  padding: clamp(16px, 4vw, 24px);
+  overflow-y: auto;
+  min-height: 0;
+}
+.update-onboarding-body .guide-stepper { margin-bottom: 4px; }
+.update-onboarding-body h3 { margin: 4px 0 0; font-size: 16px; color: var(--text-primary); }
+.update-onboarding-body p { margin: 0; color: var(--text-secondary); line-height: 1.6; }
+.update-onboarding-body .update-onboarding-note { font-size: 12px; color: var(--control-accent-text); }
+
+/* Recordings are 1120x700; the fixed ratio keeps the dialog from jumping between slides. */
+#update-onboarding-screen {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+
+.update-onboarding-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px clamp(16px, 4vw, 24px);
+  border-top: 1px solid var(--border);
+}
+.update-onboarding-controls > .btn { min-height: 36px; }
+#update-onboarding-toggle { width: 36px; padding: 8px; }
+#update-onboarding-next { margin-left: auto; min-width: 96px; }
+.update-onboarding-controls > .btn:disabled { opacity: .45; cursor: default; }

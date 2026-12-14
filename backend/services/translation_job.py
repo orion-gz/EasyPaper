@@ -449,8 +449,10 @@ async def _run_job(session_id: str, pages: list, job: dict) -> None:
                 print(f"[Job {session_id}] Structured tag classification failed: {ex}")
 
             try:
-                from services.knowledge_graph import sync_document_for_graph
+                from services.knowledge_graph import sync_document_for_graph, verify_relations_for_document
                 await sync_document_for_graph(session_id, pages, doc_title)
+                if doc and doc.get("username"):
+                    await verify_relations_for_document(session_id, doc["username"], force=False)
             except Exception as ex:
                 print(f"[Job {session_id}] Knowledge graph sync failed: {ex}")
 

@@ -35,7 +35,7 @@ function setup(mode = 'scroll') {
     streamTranslation: (...args) => { context.callbacks = args; return () => { context.aborted = true } },
   })
   vm.runInContext(section('const visibleTranslationTimers =', '// ── 스크롤 뷰어 초기화'), context)
-  vm.runInContext(section('function translatePage(pageNum)', '// ── 코드 블록 외부'), context)
+  vm.runInContext(section('function translatePage(pageNum)', 'const renderedTranslationContent = new WeakMap()'), context)
   vm.runInContext(section('async function resetViewerTranslations', "retranslateBtn.addEventListener"), context)
   return { context, element }
 }

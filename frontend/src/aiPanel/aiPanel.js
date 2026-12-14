@@ -1,0 +1,1026 @@
+// One AI panel for every tab. It lives in the shell, follows the focused tab (or split
+// pane), and shows conversations bound to that tab's target. Each target kind plugs in
+// through an adapter (see documentAdapter.js).
+import { loadFeatureNamespaces, t } from '../i18n.js'
+import { icon } from '../icons.js'
+import { deleteConversationAPI, getConversationMessagesAPI, listConversationsAPI } from '../api.js'
+import { applyKatexToElement } from '../textFormat.js'
+import { mountChatQuestionNav } from '../chatQuestionNav.js'
+import { chatMessageText } from '../chatCodeBlocks.js'
+import { mountOrUpdateA2uiHost, createA2uiBuildingIndicator, cleanupA2uiSurfaces } from '../a2ui/a2uiRenderer.js'
+import { getModeSetting } from '../modeSettings.js'
+import { createPanelState } from './panelState.js'
+import {
+  attachEvidenceToBubble, bindEvidenceCardPositioning, buildQuotedImagePayload, buildQuotedTextPayload, escapeHtml, extractSelectionText, formatChatHtml,
+  formatUserChatHtml, parseQuotedTextChatPayload, renderVerificationBadge,
+} from './chatFormat.js'
+import '../styles/ai-panel.css'
+
+const WIDTH_KEY = 'easypaper_ai_panel_width'
+const MIN_WIDTH = 320
+const MAX_WIDTH = 640
+const DEFAULT_WIDTH = 400
+
+const SUGGESTED_KEY = 'easypaper_ai_panel_suggested_'
+const VERIFY_PATTERN = /근거\s*검증|verify\s+(?:the\s+)?evidence/i
+const SPINNER = '<svg class="typing-spinner" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>'
+
+const clampWidth = value => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Number(value) || DEFAULT_WIDTH))
+const readWidth = () => {
+  try { return clampWidth(localStorage.getItem(WIDTH_KEY)) } catch { return DEFAULT_WIDTH }
+}
+
+/**
+ * `inline`: mount the panel inside that element, always shown, with no topbar button,
+ * shortcut, resizer or global handle (the AI Chats page).
+ * `headerMenu(button, conversationId)`: a kebab after [+] for the shown conversation.
+ */
+export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = async () => true, inline = null, headerMenu = null, openExternal = url => window.open(url, '_blank', 'noopener') }) {
+  const state = createPanelState({ storage: (() => { try { return localStorage } catch { return null } })() })
+  const adapterFor = target => (target ? adapters[target.kind] : null)
+  let focusedKey = null
+  let listScope = 'target'
+  let listRows = []
+  let width = readWidth()
+
+  const toggleButton = document.createElement('button')
+  toggleButton.type = 'button'
+  toggleButton.id = 'ai-panel-toggle'
+  toggleButton.className = 'ai-panel-toggle'
+  toggleButton.setAttribute('aria-controls', 'ai-panel')
+  toggleButton.setAttribute('aria-expanded', 'false')
+  toggleButton.innerHTML = icon('sparkles', 18)
+
+  // The inline instance (AI Chats page) shares the page with the side panel: its own ids.
+  const idp = inline ? 'ai-panel-inline' : 'ai-panel'
+  const root = document.createElement('aside')
+  root.id = idp
+  root.className = 'ai-panel'
+  root.hidden = true
+  root.innerHTML = `
+    <div class="ai-panel-resizer" role="separator" aria-orientation="vertical" tabindex="0"></div>
+    <header class="ai-panel-header">
+      <button type="button" id="${idp}-list-toggle" class="ai-panel-icon-btn" aria-controls="${idp}-list" aria-expanded="false">${icon('list', 16)}</button>
+      <div class="ai-panel-heading">
+        <span class="ai-panel-target"></span>
+        <span class="ai-panel-conv-title"></span>
+      </div>
+      <button type="button" id="${idp}-new" class="ai-panel-icon-btn">${icon('plus', 16)}</button>
+      <button type="button" id="${idp}-menu" class="ai-panel-icon-btn" aria-haspopup="menu" aria-expanded="false" hidden>${icon('moreVertical', 16)}</button>
+      <button type="button" id="${idp}-close" class="ai-panel-icon-btn">${icon('x', 16)}</button>
+    </header>
+    <div id="${idp}-list" class="ai-panel-list" hidden>
+      <div class="ai-panel-list-scope" role="tablist">
+        <button type="button" role="tab" data-list-scope="target"></button>
+        <button type="button" role="tab" data-list-scope="all"></button>
+      </div>
+      <p class="ai-panel-list-empty" hidden></p>
+      <ul class="ai-panel-list-items"></ul>
+    </div>
+    <p class="ai-panel-no-target" hidden></p>
+    <div id="${idp}-messages" class="chat-messages ai-panel-messages" aria-live="polite"></div>
+    <p class="ai-panel-readonly" hidden></p>
+    <div class="chat-input-area ai-panel-composer">
+      <div id="${idp}-chips" class="ai-panel-chips"></div>
+      <div class="chat-input-box" data-slot="prompt-input">
+        <textarea id="${idp}-input" class="chat-input-textarea" rows="1"></textarea>
+        <div class="chat-input-footer">
+          <div class="chat-input-actions">
+            <button type="button" id="${idp}-expand" class="chat-input-expand-btn" aria-controls="${idp}-input" aria-expanded="false">${icon('expand', 15)}</button>
+            <button type="button" id="${idp}-send" class="chat-send-btn" data-state="idle">${icon('arrowRight', 15)}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <button type="button" class="ai-panel-ask-selection ai-action-btn is-sm" hidden>${icon('sparkles', 13)}<span></span></button>`
+  if (inline) {
+    root.classList.add('ai-panel--inline')
+    root.hidden = false
+    root.querySelector('.ai-panel-resizer').remove()
+    root.querySelector(`#${idp}-close`).remove()
+    // The page lists conversations, so its header leads with the conversation's name over the paper's.
+    root.querySelector('.ai-panel-heading').append(root.querySelector('.ai-panel-target'))
+    inline.append(root)
+  } else document.body.append(root)
+  const $ = selector => root.querySelector(selector)
+  const listEl = $(`#${idp}-list`)
+  const listToggle = $(`#${idp}-list-toggle`)
+  const input = $(`#${idp}-input`)
+  const sendButton = $(`#${idp}-send`)
+  const expandButton = $(`#${idp}-expand`)
+  const askSelection = $('.ai-panel-ask-selection')
+  const messagesEl = $(`#${idp}-messages`)
+  mountChatQuestionNav(messagesEl)
+  bindEvidenceCardPositioning(messagesEl)
+  let focusMessageId = null
+  let shownTools = null
+  const kindLabel = kind => ({
+    graph: t('chat:panel.targets.graph'), whiteboard: t('chat:panel.targets.whiteboard'),
+    compare: t('chat:panel.targets.compare'), paper2code: t('chat:panel.targets.paper2code'),
+    library: t('chat:panel.targets.library'), dashboard: t('chat:panel.targets.dashboard'),
+    history: t('chat:panel.targets.history'), notes: t('chat:panel.targets.notes'),
+  })[kind] || ''
+  // Each kind brings its own composer tools (the document kind: the provider picker).
+  function placeTools() {
+    const tools = adapterFor(state.get().target)?.composerTools || null
+    // The side and inline panels share one tools element; take it back if the other moved it.
+    if (tools === shownTools && (!tools || root.contains(tools))) return
+    shownTools?.remove()
+    shownTools = tools
+    if (tools) $('.chat-input-footer').prepend(tools)
+  }
+
+  function applyLabels() {
+    toggleButton.setAttribute('aria-label', t('chat:panel.toggle'))
+    $(`#${idp}-close`)?.setAttribute('aria-label', t('chat:panel.close'))
+    toggleButton.title = t('chat:panel.toggleShortcut')
+    root.setAttribute('aria-label', t('chat:panel.title'))
+    listToggle.setAttribute('aria-label', t('chat:panel.list'))
+    $(`#${idp}-new`).setAttribute('aria-label', t('chat:panel.new'))
+    $(`#${idp}-menu`).setAttribute('aria-label', t('chat:chats.menu.label'))
+    $('.ai-panel-resizer')?.setAttribute('aria-label', t('chat:panel.resize'))
+    $('.ai-panel-readonly').textContent = t('chat:panel.readonly')
+    $('[data-list-scope="target"]').textContent = t('chat:panel.listThis')
+    $('[data-list-scope="all"]').textContent = t('chat:panel.listAll')
+    $('.ai-panel-no-target').textContent = t('chat:panel.noTarget')
+    input.placeholder = t('chat:placeholder')
+    askSelection.querySelector('span').textContent = t('chat:panel.askSelection')
+    labelExpand()
+    renderHeader()
+    if (!root.hidden) renderThread()
+  }
+
+  // ── Layout ──
+  function applyWidth() {
+    document.body.style.setProperty('--ai-panel-width', `${width}px`)
+  }
+  function placeBelowTopbar() {
+    const topbar = document.querySelector('#tab-workspace .workspace-topnav')
+    root.style.top = `${topbar ? Math.round(topbar.getBoundingClientRect().bottom) : 0}px`
+  }
+  const resizer = $('.ai-panel-resizer')
+  resizer?.addEventListener('pointerdown', event => {
+    event.preventDefault()
+    resizer.setPointerCapture(event.pointerId)
+    document.body.classList.add('ai-panel-resizing')
+    const move = moveEvent => {
+      width = clampWidth(window.innerWidth - moveEvent.clientX)
+      applyWidth()
+    }
+    const up = () => {
+      resizer.removeEventListener('pointermove', move)
+      document.body.classList.remove('ai-panel-resizing')
+      try { localStorage.setItem(WIDTH_KEY, String(width)) } catch { /* width is a convenience */ }
+    }
+    resizer.addEventListener('pointermove', move)
+    resizer.addEventListener('pointerup', up, { once: true })
+    resizer.addEventListener('pointercancel', up, { once: true })
+  })
+  resizer?.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    width = clampWidth(width + (event.key === 'ArrowLeft' ? 16 : -16))
+    applyWidth()
+    try { localStorage.setItem(WIDTH_KEY, String(width)) } catch { /* convenience */ }
+  })
+  window.addEventListener('resize', () => { if (!root.hidden) placeBelowTopbar() })
+
+  // ── Header and list ──
+  const currentRow = () => listRows.find(row => row.id === state.get().conversationId)
+  function renderHeader() {
+    const { target, conversationId } = state.get()
+    $('.ai-panel-target').textContent = target?.label || kindLabel(target?.kind) || t('chat:panel.allConversations')
+    $('.ai-panel-conv-title').textContent = conversationId
+      ? (records.get(conversationId)?.title || currentRow()?.title || '')
+      : t('chat:panel.newConversation')
+    $('.ai-panel-no-target').hidden = Boolean(target)
+    $(`#${idp}-new`).hidden = !target
+    $(`#${idp}-menu`).hidden = !headerMenu || !conversationId
+    root.classList.toggle('has-target', Boolean(target))
+    placeTools()
+  }
+
+  function formatWhen(value) {
+    const date = new Date(value)
+    return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  }
+
+  async function refreshList() {
+    const { target } = state.get()
+    const scope = target ? listScope : 'all'
+    listEl.querySelectorAll('[data-list-scope]').forEach(button => {
+      button.setAttribute('aria-selected', String(button.dataset.listScope === scope))
+      button.hidden = !target && button.dataset.listScope === 'target'
+    })
+    try {
+      listRows = (await listConversationsAPI(scope === 'target' ? { kind: target.kind, target: target.id } : {})) || []
+    } catch (error) {
+      listRows = []
+      toast(error.message, 'error')
+    }
+    const items = listEl.querySelector('.ai-panel-list-items')
+    items.replaceChildren(...listRows.map(row => {
+      const item = document.createElement('li')
+      item.className = 'ai-panel-list-row'
+      item.classList.toggle('active', row.id === state.get().conversationId)
+      const open = document.createElement('button')
+      open.type = 'button'
+      open.className = 'ai-panel-list-open'
+      const title = document.createElement('span')
+      title.className = 'ai-panel-list-title'
+      title.textContent = row.title || t('chat:panel.untitled')
+      const meta = document.createElement('span')
+      meta.className = 'ai-panel-list-meta'
+      meta.textContent = [scope === 'all' ? (row.target_label || kindLabel(row.kind)) : '', formatWhen(row.last_message_at || row.created_at)]
+        .filter(Boolean).join(' · ')
+      open.append(title, meta)
+      open.addEventListener('click', () => pickConversation(row))
+      const remove = document.createElement('button')
+      remove.type = 'button'
+      remove.className = 'ai-panel-list-delete ai-panel-icon-btn'
+      remove.setAttribute('aria-label', t('chat:panel.delete'))
+      remove.innerHTML = icon('x', 14)
+      remove.addEventListener('click', () => removeConversation(row))
+      remove.hidden = Boolean(row.locked)
+      item.append(open, remove)
+      return item
+    }))
+    listEl.querySelector('.ai-panel-list-empty').hidden = listRows.length > 0
+    listEl.querySelector('.ai-panel-list-empty').textContent = t('chat:panel.listEmpty')
+    renderHeader()
+  }
+
+  function setListOpen(open) {
+    // The AI Chats page lists the conversations beside its inline panel.
+    if (inline) open = false
+    listEl.hidden = !open
+    listToggle.setAttribute('aria-expanded', String(open))
+    root.classList.toggle('list-open', open)
+    if (open) void refreshList()
+  }
+
+  function pickConversation(row) {
+    state.pick({ ...row, label: row.target_label || kindLabel(row.kind) })
+    setListOpen(Boolean(!state.get().target))
+    void showCurrent()
+  }
+
+  async function removeConversation(row) {
+    if (!await confirm(t('chat:panel.deleteConfirm', { title: escapeHtml(row.title || t('chat:panel.untitled')) }))) return
+    try {
+      await deleteConversationAPI(row.id)
+    } catch (error) {
+      if (error.code !== 'conversation_not_found') { toast(error.message, 'error'); return }
+    }
+    // Every panel (side and AI Chats) drops it, not just the one that deleted it.
+    document.dispatchEvent(new CustomEvent('easypaper:conversation-deleted', { detail: { id: row.id } }))
+    return true
+  }
+
+  function forgetConversation(id) {
+    const showing = state.get().conversationId === id
+    state.forget(id)
+    records.delete(id)
+    writeSuggested(id, null)
+    if (!listEl.hidden) void refreshList()
+    if (showing) void showCurrent()
+  }
+
+  // ── Thread ──
+  // Messages are cached per conversation id, or per draft view until the server names it.
+  const records = new Map()
+  function recordOf(view) {
+    const key = view.conversationId || view
+    if (!records.has(key)) {
+      records.set(key, { messages: [], loaded: !view.conversationId, loading: null, pending: null, error: null, suggested: null, title: '' })
+    }
+    return records.get(key)
+  }
+  const isShown = record => Boolean(state.current().target) && recordOf(state.current()) === record
+  // A target is on screen only in the side panel, when its tab is the focused one; otherwise
+  // adapters give whole-target context instead of a hidden tab's page, selection or node.
+  const contextOptions = target => ({ onScreen: !inline && keyOf(target) === focusedKey })
+  const contextOf = target => adapterFor(target).getContext(target, contextOptions(target))
+  const rerender = record => { if (isShown(record)) renderThread() }
+  const readSuggested = id => { try { return JSON.parse(localStorage.getItem(SUGGESTED_KEY + id) || 'null') } catch { return null } }
+  function writeSuggested(id, questions) {
+    try {
+      if (questions?.length) localStorage.setItem(SUGGESTED_KEY + id, JSON.stringify(questions))
+      else localStorage.removeItem(SUGGESTED_KEY + id)
+    } catch { /* suggestions are a convenience */ }
+  }
+
+  async function loadRecord(id, record) {
+    try {
+      const { conversation, messages = [] } = await getConversationMessagesAPI(id)
+      record.messages = messages.map(({ id, role, content, evidence, verification, stale, ui }) => ({ id, role, content, evidence, verification, stale, ui }))
+      record.suggested = messages.at(-1)?.role === 'assistant' ? readSuggested(id) : null
+      record.title = conversation?.title || ''
+      record.readonly = Boolean(conversation?.readonly)
+      record.loaded = true
+    } catch (error) {
+      if (error.code === 'conversation_not_found') forgetConversation(id)
+      else toast(error.message, 'error')
+    }
+    record.loading = null
+    if (isShown(record)) { renderHeader(); renderThread() }
+  }
+
+  // A target with no remembered conversation opens its most recent one (once per view);
+  // [+] marks its fresh view as checked so a deliberate new conversation stays empty.
+  const checked = new WeakSet()
+  const entering = new WeakMap()
+  async function enterRecent(view) {
+    checked.add(view)
+    const rows = await listConversationsAPI({ kind: view.target.kind, target: view.target.id }).catch(() => [])
+    const record = recordOf(view)
+    if (state.current() !== view || view.conversationId || record.messages.length || record.pending || !rows?.[0]) return
+    if (records.get(view) === record) records.delete(view)
+    state.enter(rows[0].id)
+    void showCurrent()
+  }
+
+  async function showCurrent() {
+    renderHeader()
+    if (!state.get().target && !root.hidden) setListOpen(true)
+    const view = state.current()
+    if (view.target && !view.conversationId && !root.hidden && !checked.has(view)) entering.set(view, enterRecent(view))
+    if (view.target) {
+      const record = recordOf(view)
+      if (!record.loaded && !record.loading) record.loading = loadRecord(view.conversationId, record)
+      adapterFor(view.target).prepare?.(view.target)?.then(() => { if (state.current() === view) renderThread() }, () => {})
+    }
+    renderThread()
+  }
+
+  const element = (tag, className, text) => {
+    const node = document.createElement(tag)
+    if (className) node.className = className
+    if (text != null) node.textContent = text
+    return node
+  }
+  function actionButton(name, label, onClick) {
+    const button = element('button', 'msg-action-btn')
+    button.type = 'button'
+    button.title = label
+    button.innerHTML = icon(name, 12)
+    button.append(label)
+    button.addEventListener('click', onClick)
+    return button
+  }
+
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard) await navigator.clipboard.writeText(text)
+      else {
+        // Plain-HTTP installs have no async clipboard.
+        const area = element('textarea')
+        area.value = text
+        area.style.position = 'fixed'
+        document.body.append(area)
+        area.select()
+        const copied = document.execCommand('copy')
+        area.remove()
+        if (!copied) throw new Error('copy')
+      }
+      toast(t('chat:panel.copied'), 'success')
+    } catch {
+      toast(t('chat:panel.copyFailed'), 'error')
+    }
+  }
+
+  function messageElement(target, record, message, index) {
+    const adapter = adapterFor(target)
+    const node = element('div', `chat-message ${message.role}`)
+    if (message.id != null) node.dataset.messageId = message.id
+    const bubble = element('div', 'message-bubble')
+    const actions = element('div', 'message-actions')
+    node.append(bubble)
+    actions.append(actionButton('clipboard', t('chat:panel.copy'), () => copyText(chatMessageText(bubble))))
+    if (message.role === 'user') {
+      bubble.innerHTML = formatUserChatHtml(message.content, { imageSrc: adapter.imageSrc?.(target) })
+      node.append(actions)
+      return node
+    }
+    const stale = message.stale ? `<span class="chat-stale-revision-badge">${t('chat:staleRevision')}</span>` : ''
+    bubble.innerHTML = stale + formatChatHtml(message.content || '', { totalPages: adapter.totalPages?.(target) || 0, verification: message.verification || null })
+    attachEvidenceToBubble(bubble, message.evidence || [])
+    applyKatexToElement(bubble)
+    if (message.ui) {
+      mountA2uiIntoBubble(bubble, target, record, message.ui)
+    }
+    renderVerificationBadge(node, message.verification || null)
+    if (!message.content && !message.ui) return node
+    const memoContext = parseQuotedTextChatPayload(record.messages[index - 1]?.content)
+    if (memoContext?.pageNum && adapter.onMemo) {
+      const memo = actionButton('edit3', t('chat:memo.createAction'), async () => {
+        if (!await adapter.onMemo(target, memoContext, message.content)) return
+        memo.disabled = true
+        memo.replaceChildren(t('chat:memo.createdAction'))
+      })
+      memo.classList.add('create-answer-memo-btn')
+      actions.append(memo)
+    }
+    actions.append(
+      actionButton('refreshCw', t('chat:panel.regenerate'), () => regenerate(record, index)),
+      actionButton('checkCircle', t('chat:evidence.verifyAction'), () => {
+        if (record.pending) return
+        input.value = `${t('chat:evidence.verifyPrompt')}\n\n[${t('chat:evidence.verifyTarget')}]:\n${message.content}`
+        void send({ verifyEvidence: true })
+      }),
+    )
+    node.append(actions)
+    if (index === record.messages.length - 1 && record.suggested?.length && !record.pending) {
+      const wrap = element('div', 'suggested-questions')
+      for (const question of record.suggested) {
+        const chip = element('button', 'suggested-question-chip')
+        chip.type = 'button'
+        chip.innerHTML = formatChatHtml(question).replace(/^<p>([\s\S]*)<\/p>\s*$/, '$1')
+        applyKatexToElement(chip)
+        chip.addEventListener('click', () => { if (!record.pending) { input.value = question; void send() } })
+        wrap.append(chip)
+      }
+      node.append(wrap)
+    }
+    return node
+  }
+
+  function a2uiPrefsFor(target) {
+    const mode = contextOf(target)?.mode === 'general' ? 'general' : 'research'
+    const enableUi = !getModeSetting('disableInteractiveChatWidgets', mode)
+    const enableSandboxVisual = enableUi && !getModeSetting('disableSandboxChatVisuals', mode)
+    return { enableUi, enableSandboxVisual }
+  }
+
+  function mountA2uiIntoBubble(bubble, target, record, surfacePayload) {
+    if (!bubble || !surfacePayload) return
+    const adapter = adapterFor(target)
+    const { enableSandboxVisual } = a2uiPrefsFor(target)
+    const totalPages = adapter.totalPages?.(target) || 0
+    mountOrUpdateA2uiHost(bubble, surfacePayload, {
+      t,
+      formatMarkdown: (md) => formatChatHtml(md, { totalPages }),
+      onRenderMath: (el) => applyKatexToElement(el),
+      allowSandboxVisual: enableSandboxVisual,
+      sandboxBridgeContext: {
+        allowedDocIds: target?.kind === 'document' && target.id ? [target.id] : (target?.kind === 'compare' && target.id ? target.id.split(',') : []),
+        totalPagesByDoc: target?.kind === 'document' && target.id ? { [target.id]: totalPages } : {},
+      },
+      onLocalAction: (action) => {
+        if (!action || typeof action !== 'object') return
+        if (action.name === 'jump_page' && action.page_num) {
+          if (adapter.onCitation) {
+            const fakeEl = { dataset: { pageCitation: String(action.page_num), evidenceQuote: action.quote || '', evidenceOccurrence: '1' } }
+            adapter.onCitation(target, fakeEl)
+          } else if (action.doc_id) {
+            location.hash = `#viewer?id=${encodeURIComponent(action.doc_id)}&page=${encodeURIComponent(action.page_num)}`
+          }
+          return
+        }
+        if (action.name === 'open_document' && action.doc_id) {
+          const pg = action.page_num ? `&page=${encodeURIComponent(action.page_num)}` : ''
+          location.hash = `#viewer?id=${encodeURIComponent(action.doc_id)}${pg}`
+          return
+        }
+        if (action.name === 'compare_docs' && Array.isArray(action.doc_ids) && action.doc_ids.length >= 2) {
+          location.hash = `#compare?ids=${action.doc_ids.join(',')}`
+          return
+        }
+        if (action.name === 'copy_text' && action.text) {
+          navigator.clipboard?.writeText?.(String(action.text)).catch(() => {})
+          toast(t('chat:a2ui.copiedText'), 'info')
+        }
+      },
+      onAgentAction: (built) => {
+        if (!built?.promptText || record.pending) return false
+        void send({ promptOverride: built.promptText, uiAction: built.uiAction })
+        return true
+      },
+    })
+  }
+
+  function pendingElement(pending, target, record) {
+    const node = element('div', 'chat-message assistant')
+    node.dataset.pending = ''
+    const bubble = element('div', 'message-bubble')
+    node.append(bubble)
+    if (pending.text.trim() || pending.ui || pending.uiBuilding) {
+      if (pending.text.trim()) {
+        bubble.innerHTML = formatChatHtml(pending.text, { totalPages: pending.totalPages })
+      }
+      if (pending.ui && target && record) {
+        mountA2uiIntoBubble(bubble, target, record, pending.ui)
+      }
+      if (pending.uiBuilding) {
+        bubble.append(createA2uiBuildingIndicator(t))
+      }
+      return node
+    }
+    node.classList.add('temp-typing')
+    bubble.innerHTML = `<div class="typing-container" role="status" aria-live="polite">${SPINNER}<span class="typing-text"></span></div>`
+    bubble.querySelector('.typing-text').textContent = pending.queued ? t('chat:panel.waiting') : t('common:legacy.ui.1046')
+    return node
+  }
+
+  function updatePending(record, target = state.current().target) {
+    if (!isShown(record) || !record.pending) return
+    const next = pendingElement(record.pending, target, record)
+    const current = messagesEl.querySelector('[data-pending]')
+    if (current) current.replaceWith(next)
+    else messagesEl.append(next)
+    messagesEl.scrollTop = messagesEl.scrollHeight
+  }
+
+  function errorElement(record) {
+    const node = element('div', 'chat-message assistant')
+    const bubble = element('div', 'message-bubble')
+    const text = element('span', 'chat-error-text')
+    text.innerHTML = icon('alertTriangle', 13)
+    text.append(`${t('chat:panel.error')} ${record.error.message}`)
+    bubble.append(text)
+    if (record.error.retry) {
+      const retry = element('button', 'chat-retry-message-btn', t('chat:retrySameQuestion'))
+      retry.type = 'button'
+      retry.addEventListener('click', () => retryLast(record))
+      bubble.append(retry)
+    }
+    node.append(bubble)
+    return node
+  }
+
+  function starterElement(target) {
+    const { quote } = state.get()
+    const prompt = quote ? (quote.image ? t('chat:readerPrompt.image') : t('chat:readerPrompt.quote')) : adapterFor(target).starterPrompt?.(target, contextOptions(target))
+    if (!prompt) return null
+    const wrap = element('div', 'chat-empty-starter')
+    wrap.dataset.chatStarter = ''
+    const chip = element('button', 'chat-starter-chip', prompt)
+    chip.type = 'button'
+    chip.addEventListener('click', () => { input.value = prompt; void send() })
+    wrap.append(chip)
+    return wrap
+  }
+
+  function renderChips() {
+    const { target, quote } = state.get()
+    const nodes = []
+    if (quote) {
+      const chip = element('div', 'ai-panel-chip ai-panel-quote')
+      if (quote.image) {
+        const image = element('img')
+        image.src = quote.image
+        image.alt = ''
+        chip.append(image)
+      } else chip.append(element('span', 'ai-panel-chip-text', adapterFor(target)?.quoteLabel?.(quote) || quote.text))
+      const remove = element('button', 'ai-panel-chip-remove')
+      remove.type = 'button'
+      remove.setAttribute('aria-label', t('chat:composer.removeQuote'))
+      remove.innerHTML = icon('x', 12)
+      remove.addEventListener('click', () => { state.clearQuote(); renderThread() })
+      chip.append(remove)
+      nodes.push(chip)
+    } else if (target) {
+      const scope = adapterFor(target)?.scopeLabel?.(target, contextOptions(target))
+      if (scope) nodes.push(element('span', 'ai-panel-chip ai-panel-scope', scope))
+    }
+    $(`#${idp}-chips`).replaceChildren(...nodes)
+  }
+
+  function updateSendButton() {
+    const view = state.current()
+    const busy = Boolean(view.target && recordOf(view).pending)
+    // A conversation whose papers are gone stays readable but takes no new questions.
+    const readonly = Boolean(view.target && recordOf(view).readonly)
+    $('.ai-panel-readonly').hidden = !readonly
+    input.disabled = readonly
+    sendButton.disabled = readonly && !busy
+    sendButton.dataset.state = busy ? 'streaming' : 'idle'
+    sendButton.innerHTML = busy ? icon('square', 13) : icon('arrowRight', 15)
+    sendButton.setAttribute('aria-label', busy ? t('chat:composer.stop') : t('chat:composer.send'))
+    sendButton.title = sendButton.getAttribute('aria-label')
+  }
+
+  function renderThread() {
+    cleanupA2uiSurfaces(messagesEl)
+    const view = state.current()
+    const nodes = []
+    if (view.target) {
+      const record = recordOf(view)
+      record.messages.forEach((message, index) => nodes.push(messageElement(view.target, record, message, index)))
+      if (record.pending) nodes.push(pendingElement(record.pending, view.target, record))
+      if (record.error) nodes.push(errorElement(record))
+      if (!nodes.length && record.loaded) nodes.push(starterElement(view.target))
+    }
+    messagesEl.replaceChildren(...nodes.filter(Boolean))
+    messagesEl.scrollTop = messagesEl.scrollHeight
+    const focused = focusMessageId != null && messagesEl.querySelector(`[data-message-id="${CSS.escape(String(focusMessageId))}"]`)
+    if (focused) {
+      focusMessageId = null
+      focused.scrollIntoView({ block: 'center', behavior: 'instant' })
+      focused.tabIndex = -1
+      focused.focus({ preventScroll: true })
+    }
+    askSelection.hidden = true
+    renderChips()
+    updateSendButton()
+  }
+
+  // ── Send flow ──
+  // The stream belongs to the view it started in: a tab switch mid-answer keeps
+  // filling that view's record, and the answer shows again when the view returns.
+  function stream(view, record, { context, image = null, question = '' }) {
+    if (record.readonly) return
+    const target = view.target
+    const adapter = adapterFor(target)
+    const token = state.beginStream()
+    record.error = null
+    record.suggested = null
+    if (token.conversationId) writeSuggested(token.conversationId, null)
+    const pending = { text: '', queued: false, evidence: [], verification: null, ui: null, uiBuilding: false, totalPages: adapter.totalPages?.(target) || 0, token, stop: null }
+    record.pending = pending
+    renderThread()
+    let conversationId = token.conversationId
+    const finish = () => { state.endStream(token); if (record.pending === pending) record.pending = null }
+    pending.stop = adapter.stream({
+      target,
+      conversationId: token.conversationId,
+      newConversation: !token.conversationId,
+      messages: record.messages.map(({ role, content }) => ({ role, content })),
+      context,
+      image,
+      onToken(delta) {
+        pending.text += delta
+        pending.queued = false
+        updatePending(record)
+      },
+      onDone(done) {
+        finish()
+        record.messages.push({ role: 'assistant', content: pending.text, evidence: pending.evidence, verification: pending.verification, ui: pending.ui })
+        const questions = context.suggestedQuestions === false ? [] : (done?.suggested_questions || [])
+        record.suggested = questions.length ? questions : null
+        if (token.conversationId) writeSuggested(token.conversationId, record.suggested)
+        rerender(record)
+        // The other panel (side vs. AI Chats page) may cache this thread: tell it to reload.
+        if (conversationId) document.dispatchEvent(new CustomEvent('easypaper:conversation-updated', { detail: { id: conversationId, from: api } }))
+      },
+      onError(error) {
+        finish()
+        if (error.code === 'conversation_not_found' && token.conversationId) {
+          const showing = isShown(record)
+          record.messages.pop()
+          forgetConversation(token.conversationId)
+          if (!showing) return
+          recordOf(state.current()).error = { message: error.message }
+          if (!input.value.trim()) input.value = question
+          autosize()
+          renderThread()
+          return
+        }
+        if (pending.text) record.messages.push({ role: 'assistant', content: pending.text })
+        record.error = { message: error.message, retry: !pending.text }
+        rerender(record)
+      },
+      onEvent(name, payload) {
+        if (name === 'conversation' && payload?.id) {
+          state.created(payload, token)
+          conversationId = payload.id
+          if (records.get(token) === record) { records.delete(token); records.set(payload.id, record) }
+          record.title = payload.title || ''
+          if (isShown(record)) renderHeader()
+          if (!listEl.hidden) void refreshList()
+        } else if (name === 'excluded' && payload?.count) {
+          toast(t('chat:page.excluded', { count: payload.count }), 'info')
+        } else if (name === 'queued') {
+          pending.queued = true
+          updatePending(record)
+        } else if (name === 'evidence') pending.evidence = payload?.items || []
+        else if (name === 'verification') pending.verification = payload
+        else if (name === 'a2ui_status' && payload?.state === 'building') {
+          pending.uiBuilding = true
+          updatePending(record, target)
+        } else if (name === 'a2ui_patch' && payload) {
+          pending.ui = payload
+          updatePending(record, target)
+        } else if (name === 'a2ui' && payload) {
+          pending.uiBuilding = false
+          pending.ui = payload
+          updatePending(record, target)
+        } else if (name === 'chapter_summary' && payload?.status === 'queued') toast(t('chat:chapterSummaryPreparing'), 'info')
+      },
+    })
+  }
+
+  async function send({ verifyEvidence = false, promptOverride = null, uiAction = null } = {}) {
+    let view = state.current()
+    const text = (promptOverride != null ? String(promptOverride) : input.value).trim()
+    if (!view.target || !text) return
+    // A question sent right on open waits for the target's latest conversation to be entered.
+    if (entering.has(view)) {
+      await entering.get(view)
+      if (keyOf(state.current().target) !== keyOf(view.target)) return
+      view = state.current()
+    }
+    const record = recordOf(view)
+    if (record.pending || record.readonly) return
+    if (record.loading) await record.loading
+    if (state.current() !== view || record.pending) return
+    const target = view.target
+    const adapter = adapterFor(target)
+    const { quote } = state.get()
+    const uiPrefs = a2uiPrefsFor(target)
+    const context = {
+      ...contextOf(target),
+      verifyEvidence: verifyEvidence || VERIFY_PATTERN.test(text),
+      enableUi: uiPrefs.enableUi,
+      enableSandboxVisual: uiPrefs.enableSandboxVisual,
+      uiAction: uiAction || undefined,
+    }
+    let content = text
+    let image = null
+    if (quote && adapter.applyQuote) content = adapter.applyQuote(target, quote, text, context)
+    else if (quote?.image) {
+      const quoteId = `qimg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+      adapter.saveQuoteImage?.(target, quoteId, quote.image)
+      content = buildQuotedImagePayload({ page: quote.page, quoteId, question: text })
+      image = quote.image.replace(/^data:image\/\w+;base64,/, '')
+      if (Number.isInteger(quote.page) && quote.page > 0) context.page = quote.page
+    } else if (quote?.text) {
+      const { sourcePage, charStart, charEnd } = quote
+      content = buildQuotedTextPayload({ quote: quote.text, question: text, pageNum: sourcePage, charStart, charEnd })
+      if (Number.isInteger(sourcePage) && sourcePage > 0) {
+        context.selectedText = quote.text
+        context.page = sourcePage
+      }
+    }
+    state.clearQuote()
+    input.value = ''
+    autosize()
+    record.messages.push({ role: 'user', content })
+    stream(view, record, { context, image, question: text })
+  }
+
+  function regenerate(record, index) {
+    const view = state.current()
+    if (record.pending || !isShown(record)) return
+    const userIndex = record.messages.slice(0, index).findLastIndex(message => message.role === 'user')
+    if (userIndex < 0) return
+    record.messages.length = userIndex + 1
+    stream(view, record, { context: { ...contextOf(view.target) } })
+  }
+
+  function retryLast(record) {
+    const view = state.current()
+    if (record.pending || !isShown(record) || record.messages.at(-1)?.role !== 'user') return
+    stream(view, record, { context: { ...contextOf(view.target) } })
+  }
+
+  function stop() {
+    const view = state.current()
+    const record = view.target ? recordOf(view) : null
+    const pending = record?.pending
+    if (!pending) return
+    pending.stop?.()
+    state.endStream(pending.token)
+    record.pending = null
+    if (pending.text) record.messages.push({ role: 'assistant', content: pending.text })
+    else record.messages.pop()
+    toast(t('chat:panel.stopped'), 'info')
+    renderThread()
+  }
+
+  // ── Composer ──
+  function autosize() {
+    input.style.height = 'auto'
+    if (input.value) input.style.height = `${input.scrollHeight}px`
+  }
+  function labelExpand() {
+    const expanded = expandButton.getAttribute('aria-expanded') === 'true'
+    const label = expanded ? t('common:chatInput.collapse') : t('common:chatInput.expand')
+    expandButton.setAttribute('aria-label', label)
+    expandButton.title = label
+  }
+  expandButton.addEventListener('click', () => {
+    const expanded = input.closest('.chat-input-box').classList.toggle('expanded')
+    expandButton.setAttribute('aria-expanded', String(expanded))
+    expandButton.innerHTML = icon(expanded ? 'shrink' : 'expand', 15)
+    labelExpand()
+    if (!expanded) autosize()
+    input.focus()
+  })
+  input.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+    event.preventDefault()
+    void send()
+  })
+  input.addEventListener('input', autosize)
+  input.addEventListener('focus', renderChips)
+  sendButton.addEventListener('click', () => {
+    const view = state.current()
+    if (view.target && recordOf(view).pending) stop()
+    else void send()
+  })
+
+  // Citations open the passage in the target's own tab.
+  messagesEl.addEventListener('click', event => {
+    const link = event.target.closest('a[href^="http"]')
+    if (link) { event.preventDefault(); openExternal(link.href); return }  // never navigate the app away
+    const citation = event.target.closest('[data-page-citation]')
+    const { target } = state.get()
+    if (citation && target) adapterFor(target).onCitation?.(target, citation)
+  })
+
+  // Selecting text inside an answer offers to quote it into the next question.
+  let selectedAnswerText = ''
+  messagesEl.addEventListener('mouseup', () => setTimeout(() => {
+    const selection = window.getSelection()
+    const text = extractSelectionText(selection).trim()
+    const anchor = selection?.anchorNode
+    const bubble = (anchor?.nodeType === 1 ? anchor : anchor?.parentElement)?.closest('.chat-message.assistant .message-bubble')
+    if (!text || !bubble || !messagesEl.contains(bubble) || !selection.rangeCount) { askSelection.hidden = true; return }
+    const box = selection.getRangeAt(0).getBoundingClientRect()
+    const rootBox = root.getBoundingClientRect()
+    selectedAnswerText = text
+    askSelection.hidden = false
+    askSelection.style.top = `${Math.max(4, box.top - rootBox.top - askSelection.offsetHeight - 6)}px`
+    askSelection.style.left = `${Math.min(Math.max(8, box.left - rootBox.left), rootBox.width - askSelection.offsetWidth - 8)}px`
+  }, 0))
+  messagesEl.addEventListener('scroll', () => { askSelection.hidden = true })
+  askSelection.addEventListener('mousedown', event => event.preventDefault())
+  askSelection.addEventListener('click', () => {
+    const { target } = state.get()
+    if (!target || !selectedAnswerText) return
+    state.quote(target, { text: selectedAnswerText })
+    window.getSelection()?.removeAllRanges()
+    renderThread()
+    input.focus({ preventScroll: true })
+  })
+
+  // ── Open / close / focus ──
+  function setOpen(open) {
+    if (inline) open = true
+    else {
+      if (open) placeBelowTopbar()
+      document.body.classList.toggle('ai-panel-open', open)
+    }
+    root.hidden = !open
+    toggleButton.setAttribute('aria-expanded', String(open))
+    if (open) {
+      if (!state.get().target) setListOpen(true)
+      else if (!listEl.hidden) void refreshList()
+      void showCurrent()
+    }
+  }
+
+  // Suspended: closed with its topbar button hidden; lifting it reopens a panel it closed.
+  let suspended = false
+  let reopen = false
+  function suspend(on) {
+    if (on === suspended) return
+    suspended = on
+    toggleButton.hidden = on
+    if (on) { reopen = !root.hidden; setOpen(false) } else if (reopen) setOpen(true)
+  }
+
+  const targetOfTab = tab => {
+    if (!tab) return null
+    for (const adapter of Object.values(adapters)) {
+      const target = adapter.targetOf?.(tab)
+      if (target) return target
+    }
+    return null
+  }
+  const keyOf = target => (target ? `${target.kind}:${target.id}` : '')
+
+  function focusTarget(target) {
+    focusedKey = keyOf(target)
+    state.focus(target)
+    if (!root.hidden) {
+      if (!target) setListOpen(true)
+      else if (!listEl.hidden) void refreshList()
+      void showCurrent()
+    }
+  }
+
+  const api = {
+    async open(opts = {}) {
+      if (opts.target) {
+        if (opts.quote) state.quote(opts.target, opts.quote)
+        else if (opts.conversationId) state.pick({ id: opts.conversationId, kind: opts.target.kind, target: opts.target.id, label: opts.target.label })
+        else if (keyOf(opts.target) !== keyOf(state.get().target)) state.focus(opts.target)
+        if (opts.quote === null) state.clearQuote()
+      }
+      focusMessageId = opts.messageId ?? null
+      setOpen(true)
+      if (opts.question != null) { input.value = opts.question; autosize() }
+      if (!opts.messageId) input.focus({ preventScroll: true })
+      if (opts.send) await send()
+    },
+    /** Start an empty conversation on `target` (default: the shown one) and clear the draft. */
+    newConversation(target) {
+      if (target && keyOf(target) !== keyOf(state.get().target)) state.focus(target)
+      state.startNew()
+      checked.add(state.current())
+      state.clearQuote()
+      input.value = ''
+      autosize()
+      setOpen(true)
+      input.focus({ preventScroll: true })
+    },
+    busy() {
+      const view = state.current()
+      return Boolean(view.target && recordOf(view).pending)
+    },
+    draft: () => input.value,
+    /** Pages call this when their selection or viewport changes the context the chips show. */
+    contextChanged() {
+      renderHeader()
+      renderChips()
+    },
+    close() { setOpen(false) },
+    toggle() { if (!suspended) setOpen(root.hidden) },
+    /** Logout: stop answers and drop every cached thread so the next account sees nothing. */
+    reset() {
+      for (const record of records.values()) record.pending?.stop?.()
+      records.clear()
+      state.focus(null)
+      focusedKey = null
+      input.value = ''
+      autosize()
+      // The inline panel is always open; reopening would fetch the list with the session gone.
+      if (!inline) setOpen(false)
+      reopen = false
+      renderThread()
+    },
+    focusTab(tab) {
+      // The AI Chats page chats in its own inline panel; the side panel steps aside there.
+      const onChats = tab?.kind === 'page' && tab.target === 'chats'
+      if (onChats) suspend(true)
+      const target = targetOfTab(tab)
+      const shown = state.get().target
+      // A tab focus that lands on what open() already shows keeps its quote and conversation.
+      if (keyOf(target) !== focusedKey && keyOf(target) !== keyOf(shown)) focusTarget(target)
+      else {
+        focusedKey = keyOf(target)
+        if (target && keyOf(shown) === focusedKey && shown.label !== target.label) {
+          shown.label = target.label
+          renderHeader()
+        }
+      }
+      if (!onChats) suspend(false)
+    },
+    handleShortcut(event) {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return false
+      if (!(event.ctrlKey || event.metaKey) || event.key?.toLowerCase() !== 'j') return false
+      event.preventDefault()
+      api.toggle()
+      return true
+    },
+    /** Confirm, then delete only the conversation (never its paper); true once deleted. */
+    deleteConversation: row => removeConversation(row),
+    state,
+    adapterFor,
+  }
+
+  toggleButton.addEventListener('click', () => api.toggle())
+  $(`#${idp}-close`)?.addEventListener('click', () => api.close())
+  $(`#${idp}-new`).addEventListener('click', () => {
+    state.startNew()
+    checked.add(state.current())
+    void showCurrent()
+    input.focus({ preventScroll: true })
+  })
+  $(`#${idp}-menu`).addEventListener('click', event => {
+    const { conversationId } = state.get()
+    if (conversationId) headerMenu?.(event.currentTarget, conversationId)
+  })
+  listToggle.addEventListener('click', () => setListOpen(listEl.hidden))
+  listEl.querySelectorAll('[data-list-scope]').forEach(button => button.addEventListener('click', () => {
+    listScope = button.dataset.listScope
+    void refreshList()
+  }))
+  root.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !listEl.hidden && state.get().target) { event.stopPropagation(); setListOpen(false) }
+  })
+  document.addEventListener('easypaper:locale-changed', applyLabels)
+  document.addEventListener('easypaper:ai-context-changed', () => api.contextChanged())
+  document.addEventListener('easypaper:conversation-deleted', ({ detail }) => forgetConversation(detail.id))
+  document.addEventListener('easypaper:conversation-updated', ({ detail }) => {
+    const record = detail.from !== api && records.get(detail.id)
+    if (!record || record.pending) return
+    record.loaded = false
+    if (isShown(record) && !root.hidden) void showCurrent()
+  })
+  applyLabels()
+  void loadFeatureNamespaces('chat').then(applyLabels)
+  if (inline) {
+    listToggle.remove()
+    focusTarget(null)
+    return api
+  }
+  document.addEventListener('keydown', event => { api.handleShortcut(event) })
+  document.querySelector('.workspace-topnav-actions')?.append(toggleButton)
+  applyWidth()
+  focusTarget(targetOfTab(tabs?.focusedTab?.()))
+  window.__easypaperAiPanel = api
+  return api
+}

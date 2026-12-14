@@ -38,7 +38,7 @@
   min-height: 36px;
   height: 36px;
   padding: 6px 12px;
-  font-size: 12.5px;
+  font-size: 13px;
   border-color: var(--border-control, var(--border-strong));
 }
 
@@ -75,7 +75,7 @@
   scrollbar-width: thin;
 }
 
-.onboarding-body .guide-stepper { margin-bottom: 22px; }
+.onboarding-body .guide-stepper { margin-bottom: 24px; }
 
 .onboarding-body h3 {
   margin: 0 0 12px;
@@ -117,7 +117,7 @@
   gap: 4px;
   width: 100%;
   min-height: 44px;
-  padding: 14px 44px 14px 16px;
+  padding: 14px 48px 14px 16px;
   border: 1px solid var(--border-control, var(--border-strong));
   border-radius: var(--radius-md);
   background: var(--bg-elevated);

@@ -327,3 +327,38 @@ def test_build_marker_document_falls_back_to_disable_ocr_when_llama_server_missi
     assert calls == [{}, {"disable_ocr": True}]
     pdf_parser.clear_parser_memory_cache()
 
+
+
+def test_mineru_cross_page_spillover_has_no_invented_box(monkeypatch):
+    from services import pdf_parser
+    current = "The model reads the full sequence and the information carried"
+    following = "by the hidden states is quickly lost after a few time steps of processing."
+    monkeypatch.setattr(pdf_parser, "_find_cross_page_split", lambda *args: (current, following))
+    monkeypatch.setattr(pdf_parser.os.path, "exists", lambda path: True)
+
+    class FakeDoc:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def __len__(self): return 2
+        def __getitem__(self, index): return type("P", (), {"get_text": lambda self: "text"})()
+    monkeypatch.setattr(pdf_parser.fitz, "open", lambda path: FakeDoc())
+    items = [{"type": "text", "page_idx": 0, "bbox": [50, 800, 480, 900], "text": f"{current} {following}"}]
+    pages = pdf_parser._build_mineru_pages(items, 2, pdf_path="doc.pdf")
+    spill = pages[1]["blocks"][0]
+    assert spill["text"] == following
+    assert spill["bbox"] is None
+    assert pdf_parser.sanitize_mineru_pages(pages, "doc.pdf")[1]["blocks"][0]["text"] == following
+
+
+def test_find_cross_page_split_after_a_figure_drawn_first_on_the_next_page():
+    """다음 페이지가 긴 그림 캡션부터 그려져 이어지는 문단이 앞 200단어 밖에 있어도 분할한다."""
+    from services.pdf_parser import _find_cross_page_split
+
+    current = "Specifically, we evaluated several configurations of the embedding hierarchy in turn."
+    following = "Each configuration utilized only one type of embedding at a time during the evaluation."
+    caption = " ".join(f"caption{i} word" for i in range(150))
+    split_res = _find_cross_page_split(current + " " + following, current, caption + " " + following)
+    assert split_res == (current, following)
+    # A paragraph that ends on its own page is never split by a far-away shared phrase.
+    shared = "of the embedding hierarchy in turn and"
+    assert _find_cross_page_split(current, current, caption + " " + shared) is None

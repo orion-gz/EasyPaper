@@ -11,7 +11,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
   color: var(--text-subtle-readable, var(--text-secondary));
 }
@@ -61,7 +61,7 @@
   color: var(--on-accent, #ffffff);
 }
 .guide-step-label {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1.3;
   white-space: nowrap;
@@ -87,7 +87,7 @@
   .guide-step {
     flex-direction: column;
     align-items: flex-start;
-    gap: 5px;
+    gap: 6px;
   }
   .guide-step:not(:last-child)::after {
     position: absolute;
@@ -98,7 +98,7 @@
     min-width: 0;
   }
   .guide-step-label {
-    font-size: 10.5px;
+    font-size: 11px;
     line-height: 1.25;
     max-width: 100%;
     white-space: normal;

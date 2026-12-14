@@ -414,3 +414,85 @@ def test_chat_ui_payload_remaps_all_five_new_widgets_and_blocks_deep_recursion()
         total_pages_by_new_doc={"new_a": 5},
         default_doc_id="new_a",
     ) is None
+
+
+def _fresh_conversation(dataset, user='alice', doc='paper-a'):
+    from services.conversations import create_conversation
+    conv = create_conversation(user, 'document', doc, 'fresh')
+    dataset['db'].db_save_chat_message(doc, 'user', 'q', conversation_id=conv['id'])
+    dataset['db'].db_save_chat_message(doc, 'assistant', 'a', conversation_id=conv['id'])
+    return conv
+
+
+def test_roundtrip_keeps_conversations_and_their_messages(dataset):
+    from services.conversations import conversation_messages, list_conversations
+    _fresh_conversation(dataset)
+    list_conversations('alice')  # writes the derived legacy row; export must not carry it
+    with zipfile.ZipFile(backup(dataset)) as handle:
+        rows = json.loads(handle.read('manifest.json'))['tables']['conversations']
+        assert [r['title'] for r in rows] == ['fresh']
+    result = transfer.import_archive('carol', backup(dataset))
+    convs = list_conversations('carol', kind='document')
+    assert sorted(c['title'] for c in convs) == ['fresh', 'why?']
+    fresh = next(c for c in convs if not c['legacy'])
+    assert fresh['target'] == result['id_map']['paper-a']
+    assert fresh['session_key'] == f"{fresh['target']}/conv/{fresh['id']}"
+    assert [m['content'] for m in conversation_messages(fresh)] == ['q', 'a']
+    legacy = next(c for c in convs if c['legacy'])
+    assert [m['content'] for m in conversation_messages(legacy)] == ['why?', 'because']
+
+
+def test_import_accepts_archive_without_conversations_table(dataset):
+    def drop(manifest, entries):
+        manifest['tables'].pop('conversations', None)
+    transfer.import_archive('carol', rewrite(backup(dataset), drop))
+
+
+def test_export_drops_messages_of_a_deleted_conversation(dataset, monkeypatch):
+    from services.conversations import delete_conversation
+    monkeypatch.setattr('services.library.reset_cli_session', lambda key: None)
+    conv = _fresh_conversation(dataset)
+    delete_conversation(conv['id'], 'alice')
+    # An answer that finished streaming after the delete lands without its conversation.
+    dataset['db'].db_save_chat_message('paper-a', 'assistant', 'late', conversation_id=conv['id'])
+    transfer.import_archive('carol', backup(dataset))
+
+
+def _screen_conversations(dataset, user='alice'):
+    from services.conversations import compare_key, create_conversation
+    db = dataset['db']
+    db.db_create_whiteboard('wb_old', user, 'Board', '{}', '{}')
+    convs = {kind: create_conversation(user, kind, target, kind) for kind, target in (
+        ('graph', 'graph'), ('whiteboard', 'wb_old'), ('compare', 'paper-a,paper-gone'), ('library', 'research'))}
+    db.db_upsert_compare_session(compare_key(['paper-a', 'paper-gone']), user, ['paper-a', 'paper-gone'])
+    for kind, conv in convs.items():
+        key = compare_key(['paper-a', 'paper-gone']) if kind == 'compare' else conv['id']
+        db.db_save_chat_message(key, 'user', f'{kind} q', conversation_id=conv['id'])
+        db.db_save_chat_message(key, 'assistant', f'{kind} a', conversation_id=conv['id'])
+    return convs
+
+
+def test_export_import_keeps_graph_whiteboard_and_compare_conversations(dataset):
+    from services.conversations import compare_target, conversation_messages, list_conversations
+    _screen_conversations(dataset)
+    result = transfer.import_archive('carol', backup(dataset))
+    rows = {r['kind']: r for r in list_conversations('carol') if not r['legacy']}
+    assert set(rows) == {'graph', 'whiteboard', 'compare', 'library'}
+    assert rows['whiteboard']['target'] in {b['id'] for b in dataset['db'].db_list_whiteboards('carol')}
+    assert rows['compare']['target'] == compare_target([result['id_map']['paper-a'], result['id_map']['paper-gone']])
+    assert rows['library']['target'] == 'research' and rows['library']['session_key'] == f"conv_{rows['library']['id']}"
+    assert rows['graph']['session_key'] == f"conv_{rows['graph']['id']}"
+    for kind in ('graph', 'whiteboard', 'compare', 'library'):
+        assert [m['content'] for m in conversation_messages(rows[kind])] == [f'{kind} q', f'{kind} a']
+
+
+def test_import_skips_conversation_of_a_missing_whiteboard(dataset):
+    from services.conversations import list_conversations
+    _screen_conversations(dataset)
+
+    def drop_board(manifest, entries):
+        manifest['tables']['research_whiteboards'] = []
+    transfer.import_archive('carol', rewrite(backup(dataset), drop_board))
+    assert {r['kind'] for r in list_conversations('carol') if not r['legacy']} == {'graph', 'compare', 'library'}
+    with dataset['db'].get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM chats WHERE content LIKE 'whiteboard%'").fetchone()[0] == 2  # alice's only

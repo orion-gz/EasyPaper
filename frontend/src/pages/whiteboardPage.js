@@ -7,7 +7,7 @@
 
 import '../styles/whiteboard.css'
 import { icon } from '../icons.js'
-import { t, getLocale } from '../i18n.js'
+import { t, getLocale, formatRelativeTime } from '../i18n.js'
 import {
   fetchLibrary,
   fetchLibraryDocImages,
@@ -32,6 +32,7 @@ import {
 import {
   addPaperToState,
   alignItemsInState,
+  clampZoom,
   buildBoardOutline,
   computeContentBounds,
   computeFitViewport,
@@ -64,7 +65,7 @@ import {
   toggleLockItemsInState,
   wrapSelectionInFrame,
 } from '../whiteboard/whiteboardModel.js'
-import { createWhiteboardCommandExecutor } from '../whiteboard/whiteboardCommands.js'
+import { createWhiteboardCommandExecutor, createWhiteboardFillExecutor } from '../whiteboard/whiteboardCommands.js'
 import { getWhiteboardDocDimensions } from '../whiteboard/whiteboardPdfPool.js'
 import { getCachedDocDimensions } from '../pdfPageCache.js'
 import { createWhiteboardDrawer } from '../whiteboard/whiteboardDrawer.js'
@@ -105,11 +106,17 @@ const HIGHLIGHTER_COLORS = ['#facc15', '#4ade80', '#38bdf8', '#fb7185', '#c084fc
 const STICKY_COLORS = ['amber', 'mint', 'sky', 'rose', 'violet', 'neutral']
 const FRAME_COLORS = ['blue', 'emerald', 'amber', 'violet', 'rose', 'neutral']
 const RELATION_TYPES = ['related', 'cites', 'extends', 'compares', 'contradicts', 'supports']
+const FILL_MAX_PAPERS = 10 // backend MAX_AUTO_BUILD_PAPERS
 
 let activeController = null
 
 export async function flushWhiteboardPage() {
   await activeController?.flushSave?.()
+}
+
+/** The shown board and what the AI panel should send about it, or null. */
+export function getWhiteboardAiContext() {
+  return activeController?.getAiContext?.() || null
 }
 
 export async function renderWhiteboardPage(host = {}) {
@@ -118,13 +125,53 @@ export async function renderWhiteboardPage(host = {}) {
 
   if (activeController && activeController.root === root) {
     activeController.updateHost(host)
+    // Route first: applied after the library fetch it could undo a navigation made meanwhile.
+    await activeController.applyRoute(host.route)
     await activeController.refreshLibrary()
+    consumeSeedHandoff()
     return
   }
 
   activeController?.destroy?.()
   activeController = mountWhiteboardPage(root, host)
   await activeController.init()
+  consumeSeedHandoff()
+}
+
+/** Shows what `#whiteboard?board=<id>` names, or the board list for plain `#whiteboard`. */
+export async function routeWhiteboardPage(route) {
+  await activeController?.applyRoute(route)
+}
+
+const boardRoute = id => `#whiteboard?board=${encodeURIComponent(id)}`
+const boardIdOfRoute = route => new URLSearchParams(String(route || '').split('?')[1] || '').get('board')
+
+// Home card thumbnail from the list's `preview` outline ([kind, x, y, w, h] per frame/item).
+const THUMB_TONES = { frame: 'frame', page: 'paper', stack: 'paper', snippet: 'paper', image: 'paper' }
+export function boardThumbnail(shapes) {
+  const boxes = (Array.isArray(shapes) ? shapes : [])
+    .map(([kind, x, y, w, h]) => [THUMB_TONES[kind] || 'note', Number(x) || 0, Number(y) || 0, Number(w) || 0, Number(h) || 0])
+    .filter(([, , , w, h]) => w > 0 && h > 0)
+  if (!boxes.length) return '<div class="wb-home-thumb" aria-hidden="true"></div>'
+  const minX = Math.min(...boxes.map(b => b[1]))
+  const minY = Math.min(...boxes.map(b => b[2]))
+  const width = Math.max(...boxes.map(b => b[1] + b[3])) - minX
+  const height = Math.max(...boxes.map(b => b[2] + b[4])) - minY
+  const pad = Math.max(width, height) * 0.06
+  const rects = boxes.map(([tone, x, y, w, h]) => `<rect class="wb-thumb-${tone}" x="${x}" y="${y}" width="${w}" height="${h}"/>`)
+  return `<svg class="wb-home-thumb" viewBox="${minX - pad} ${minY - pad} ${width + pad * 2} ${height + pad * 2}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${rects.join('')}</svg>`
+}
+
+// Set by `#whiteboard?seed=<docId>` (Research Graph → whiteboard).
+const WHITEBOARD_SEED_HANDOFF_KEY = 'easypaper_whiteboard_seed'
+
+function consumeSeedHandoff() {
+  let docId = null
+  try {
+    docId = sessionStorage.getItem(WHITEBOARD_SEED_HANDOFF_KEY)
+    sessionStorage.removeItem(WHITEBOARD_SEED_HANDOFF_KEY)
+  } catch {}
+  if (docId) activeController?.openSeedAutoBuild(docId)
 }
 
 function mountWhiteboardPage(root, initialHost) {
@@ -167,82 +214,142 @@ function mountWhiteboardPage(root, initialHost) {
   const history = createHistoryManager(60)
 
   root.innerHTML = `
-    <div class="wb-shell">
+    <div class="wb-shell is-home">
       <header class="wb-topbar">
         <div class="wb-topbar-left">
           <button type="button" class="wb-icon-btn wb-drawer-open-btn" id="wb-drawer-toggle-btn" title="${escapeHtml(t('whiteboard:drawer.toggle'))}" aria-label="${escapeHtml(t('whiteboard:drawer.toggle'))}">
-            ${icon('panelLeft', 17)}
+            ${icon('panelLeft', 16)}
           </button>
           <div class="wb-board-picker">
-            <select id="wb-board-select" class="wb-board-select" aria-label="${escapeHtml(t('whiteboard:board.selectBoard'))}"></select>
-            <input type="text" id="wb-board-title-input" class="wb-board-title-input hidden" maxlength="120" aria-label="${escapeHtml(t('whiteboard:board.rename'))}" />
+            <button type="button" class="wb-board-select-btn" id="wb-board-select-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="${escapeHtml(t('whiteboard:board.selectBoard'))}">
+              <span class="wb-board-select-label" id="wb-board-select-label"></span>
+              <span class="wb-board-caret">${icon('chevronDown', 13)}</span>
+            </button>
+            <div class="wb-board-dropdown hidden" id="wb-board-dropdown" role="listbox"></div>
           </div>
-          <div class="wb-board-crud-btns">
-            <button type="button" class="wb-icon-btn" id="wb-board-new-btn" title="${escapeHtml(t('whiteboard:board.newBoard'))}" aria-label="${escapeHtml(t('whiteboard:board.newBoard'))}">${icon('plus', 15)}</button>
-            <button type="button" class="wb-icon-btn" id="wb-board-rename-btn" title="${escapeHtml(t('whiteboard:board.rename'))}" aria-label="${escapeHtml(t('whiteboard:board.rename'))}">${icon('edit3', 14)}</button>
-            <button type="button" class="wb-icon-btn" id="wb-board-dup-btn" title="${escapeHtml(t('whiteboard:board.duplicate'))}" aria-label="${escapeHtml(t('whiteboard:board.duplicate'))}">${icon('copy', 14)}</button>
-            <button type="button" class="wb-icon-btn danger" id="wb-board-del-btn" title="${escapeHtml(t('whiteboard:board.delete'))}" aria-label="${escapeHtml(t('whiteboard:board.delete'))}">${icon('trash2', 14)}</button>
-          </div>
+          <button type="button" class="wb-icon-btn" id="wb-board-new-btn" title="${escapeHtml(t('whiteboard:board.newBoard'))}" aria-label="${escapeHtml(t('whiteboard:board.newBoard'))}">
+            ${icon('plus', 16)}
+          </button>
           <span class="wb-save-status" id="wb-save-status" role="status" aria-live="polite">${escapeHtml(t('whiteboard:save.saved'))}</span>
         </div>
 
         <div class="wb-topbar-right">
-          <div class="wb-board-search-wrap">
-            <span class="wb-board-search-icon">${icon('search', 14)}</span>
-            <input type="search" id="wb-board-search-input" class="wb-board-search-input" placeholder="${escapeHtml(t('whiteboard:search.placeholder'))}" aria-label="${escapeHtml(t('whiteboard:search.placeholder'))}" />
+          <div class="wb-board-search-wrap" id="wb-board-search-wrap">
+            <button type="button" class="wb-icon-btn wb-board-search-toggle" id="wb-board-search-toggle" title="${escapeHtml(t('whiteboard:search.open'))}" aria-label="${escapeHtml(t('whiteboard:search.open'))}" aria-expanded="false">
+              ${icon('search', 16)}
+            </button>
+            <div class="wb-board-search-field">
+              <span class="wb-board-search-icon" aria-hidden="true">${icon('search', 14)}</span>
+              <input type="search" id="wb-board-search-input" class="wb-board-search-input" placeholder="${escapeHtml(t('whiteboard:search.placeholder'))}" aria-label="${escapeHtml(t('whiteboard:search.placeholder'))}" />
+            </div>
             <div id="wb-board-search-results" class="wb-board-search-results hidden"></div>
           </div>
 
-          <button type="button" class="wb-action-pill wb-action-pill-ai" id="wb-ai-build-btn" title="${escapeHtml(t('whiteboard:autoBuild.topbarTitle'))}">
+          <button type="button" class="wb-action-pill wb-action-pill-ai ai-action-btn hidden" id="wb-ai-fill-btn" title="${escapeHtml(t('whiteboard:autoBuild.fillTitle'))}">
+            ${icon('edit3', 14)}
+            <span>${escapeHtml(t('whiteboard:autoBuild.fillBtn'))}</span>
+          </button>
+
+          <button type="button" class="wb-action-pill wb-action-pill-ai ai-action-btn" id="wb-ai-build-btn" title="${escapeHtml(t('whiteboard:autoBuild.topbarTitle'))}">
             ${icon('sparkles', 14)}
             <span>${escapeHtml(t('whiteboard:autoBuild.topbarBtn'))}</span>
           </button>
 
-          <button type="button" class="wb-action-pill" id="wb-templates-btn" title="${escapeHtml(t('whiteboard:templates.buttonTitle'))}">
-            ${icon('layoutTemplate', 14)}
-            <span>${escapeHtml(t('whiteboard:templates.button'))}</span>
+          <button type="button" class="wb-icon-btn" id="wb-outline-toggle-btn" title="${escapeHtml(t('whiteboard:outline.toggle'))}" aria-label="${escapeHtml(t('whiteboard:outline.toggle'))}">
+            ${icon('panelRight', 16)}
           </button>
 
-          <button type="button" class="wb-action-pill" id="wb-guide-btn" title="${escapeHtml(t('whiteboard:guide.buttonTitle'))}">
-            ${icon('bookOpen', 14)}
-            <span>${escapeHtml(t('whiteboard:guide.button'))}</span>
-          </button>
-
-          <button type="button" class="wb-action-pill" id="wb-suggest-links-btn" title="${escapeHtml(t('whiteboard:graphLinks.buttonTitle'))}">
-            ${icon('gitBranch', 14)}
-            <span>${escapeHtml(t('whiteboard:graphLinks.button'))}</span>
-            <span class="wb-badge-count hidden" id="wb-suggest-links-count">0</span>
-          </button>
-
-          <button type="button" class="wb-action-pill" id="wb-present-btn" title="${escapeHtml(t('whiteboard:present.startTitle'))}" aria-label="${escapeHtml(t('whiteboard:present.startTitle'))}">
-            ${icon('play', 13)}
-          </button>
-
-          <button type="button" class="wb-action-pill" id="wb-grid-toggle-btn" title="${escapeHtml(t('whiteboard:grid.toggle'))}">
-            ${icon('grid', 14)}
-          </button>
-
-          <button type="button" class="wb-action-pill" id="wb-outline-toggle-btn" title="${escapeHtml(t('whiteboard:outline.toggle'))}" aria-label="${escapeHtml(t('whiteboard:outline.toggle'))}">
-            ${icon('panelRight', 14)}
-          </button>
-
-          <button type="button" class="wb-action-pill" id="wb-shortcuts-btn" title="${escapeHtml(t('whiteboard:shortcuts.openHelp'))}" aria-label="${escapeHtml(t('whiteboard:shortcuts.openHelp'))}">
-            ${icon('helpCircle', 14)}
-          </button>
-
-          <div class="wb-export-menu-wrap">
-            <button type="button" class="wb-action-pill" id="wb-export-btn">
-              ${icon('download', 14)}
-              <span>${escapeHtml(t('whiteboard:export.menu'))}</span>
+          <div class="wb-kebab-wrap" id="wb-kebab-wrap">
+            <button type="button" class="wb-icon-btn wb-kebab-trigger" id="wb-kebab-btn" title="${escapeHtml(t('whiteboard:menu.open'))}" aria-label="${escapeHtml(t('whiteboard:menu.open'))}" aria-haspopup="dialog" aria-expanded="false" aria-controls="wb-kebab-menu">
+              ${icon('moreVertical', 16)}
+              <span class="wb-kebab-dot hidden" id="wb-kebab-dot" aria-hidden="true"></span>
             </button>
-            <div class="wb-dropdown-menu hidden" id="wb-export-menu" role="menu">
-              <button type="button" class="wb-dropdown-item" data-export="png" role="menuitem">${icon('image', 14)}<span>${escapeHtml(t('whiteboard:export.png'))}</span></button>
-              <button type="button" class="wb-dropdown-item" data-export="markdown" role="menuitem">${icon('fileText', 14)}<span>${escapeHtml(t('whiteboard:export.markdown'))}</span></button>
-              <button type="button" class="wb-dropdown-item" data-export="json" role="menuitem">${icon('fileCode', 14)}<span>${escapeHtml(t('whiteboard:export.json'))}</span></button>
+
+            <div class="wb-kebab-menu hidden" id="wb-kebab-menu" role="dialog" aria-modal="false" aria-label="${escapeHtml(t('whiteboard:menu.open'))}">
+              <div class="wb-kebab-section">
+                <div class="wb-kebab-section-title" role="presentation">${escapeHtml(t('whiteboard:menu.aiModelLabel'))}</div>
+                <div class="wb-kebab-ai-block">
+                  <div id="wb-ai-model-picker"></div>
+                </div>
+              </div>
+
+              <div class="wb-kebab-divider"></div>
+
+              <div class="wb-kebab-section">
+                <div class="wb-kebab-section-title" role="presentation">${escapeHtml(t('whiteboard:menu.sectionTools'))}</div>
+                <button type="button" class="wb-kebab-item" id="wb-templates-btn" title="${escapeHtml(t('whiteboard:templates.buttonTitle'))}">
+                  ${icon('layoutTemplate', 15)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:templates.button'))}</span>
+                </button>
+                <button type="button" class="wb-kebab-item" id="wb-suggest-links-btn" title="${escapeHtml(t('whiteboard:graphLinks.buttonTitle'))}">
+                  ${icon('gitBranch', 15)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:graphLinks.button'))}</span>
+                  <span class="wb-badge-count hidden" id="wb-suggest-links-count">0</span>
+                </button>
+                <button type="button" class="wb-kebab-item" id="wb-present-btn" title="${escapeHtml(t('whiteboard:present.startTitle'))}">
+                  ${icon('play', 15)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:present.startTitle'))}</span>
+                </button>
+                <button type="button" class="wb-kebab-item" id="wb-grid-toggle-btn" title="${escapeHtml(t('whiteboard:grid.toggle'))}">
+                  ${icon('grid', 15)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:grid.label'))}</span>
+                  <span class="wb-kebab-meta" id="wb-grid-style-label"></span>
+                </button>
+              </div>
+
+              <div class="wb-kebab-divider"></div>
+
+              <div class="wb-kebab-section">
+                <div class="wb-kebab-section-title" role="presentation">${escapeHtml(t('whiteboard:menu.sectionBoard'))}</div>
+                <details class="wb-kebab-disclosure" id="wb-export-disclosure">
+                  <summary class="wb-kebab-item" id="wb-export-btn">
+                    ${icon('download', 15)}
+                    <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:export.menu'))}</span>
+                    <span class="wb-kebab-chevron" aria-hidden="true">${icon('chevronDown', 13)}</span>
+                  </summary>
+                  <div class="wb-kebab-sublist" id="wb-export-menu" role="menu">
+                    <button type="button" class="wb-kebab-item wb-kebab-subitem" data-export="png" role="menuitem">${icon('image', 15)}<span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:export.png'))}</span></button>
+                    <button type="button" class="wb-kebab-item wb-kebab-subitem" data-export="markdown" role="menuitem">${icon('fileText', 15)}<span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:export.markdown'))}</span></button>
+                    <button type="button" class="wb-kebab-item wb-kebab-subitem" data-export="json" role="menuitem">${icon('fileCode', 15)}<span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:export.json'))}</span></button>
+                  </div>
+                </details>
+                <button type="button" class="wb-kebab-item wb-kebab-item--danger" id="wb-board-del-btn">
+                  ${icon('trash2', 15)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:board.delete'))}</span>
+                </button>
+              </div>
+
+              <div class="wb-kebab-divider"></div>
+
+              <div class="wb-kebab-section">
+                <div class="wb-kebab-section-title" role="presentation">${escapeHtml(t('whiteboard:menu.sectionHelp'))}</div>
+                <button type="button" class="wb-kebab-item" id="wb-guide-btn" title="${escapeHtml(t('whiteboard:guide.buttonTitle'))}">
+                  ${icon('bookOpen', 15)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:guide.button'))}</span>
+                </button>
+                <button type="button" class="wb-kebab-item" id="wb-shortcuts-btn" title="${escapeHtml(t('whiteboard:shortcuts.openHelp'))}">
+                  ${icon('helpCircle', 15)}
+                  <span class="wb-kebab-item-label">${escapeHtml(t('whiteboard:shortcuts.title'))}</span>
+                  <kbd class="wb-kebab-kbd">?</kbd>
+                </button>
+              </div>
             </div>
           </div>
         </div>
       </header>
+
+      <section class="wb-home" id="wb-home" aria-labelledby="wb-home-title">
+        <div class="wb-home-inner">
+          <div class="wb-home-head">
+            <h2 class="wb-home-title" id="wb-home-title"></h2>
+            <button type="button" class="wb-action-pill wb-action-pill-ai ai-action-btn" id="wb-home-ai-build-btn" title="${escapeHtml(t('whiteboard:autoBuild.topbarTitle'))}">
+              ${icon('sparkles', 14)}
+              <span>${escapeHtml(t('whiteboard:autoBuild.topbarBtn'))}</span>
+            </button>
+          </div>
+          <div class="wb-home-grid" id="wb-home-grid"></div>
+        </div>
+      </section>
 
       <div class="wb-workspace-body" id="wb-workspace-body">
         <div class="wb-canvas-area" id="wb-canvas-area">
@@ -284,28 +391,42 @@ function mountWhiteboardPage(root, initialHost) {
     </div>
   `
 
+  const shell = root.querySelector('.wb-shell')
+  const homeTitleEl = root.querySelector('#wb-home-title')
+  const homeGrid = root.querySelector('#wb-home-grid')
   const workspaceBody = root.querySelector('#wb-workspace-body')
   const canvasArea = root.querySelector('#wb-canvas-area')
   const drawerToggleBtn = root.querySelector('#wb-drawer-toggle-btn')
-  const boardSelect = root.querySelector('#wb-board-select')
-  const boardTitleInput = root.querySelector('#wb-board-title-input')
+  const boardPicker = root.querySelector('.wb-board-picker')
+  const boardSelectBtn = root.querySelector('#wb-board-select-btn')
+  const boardSelectLabel = root.querySelector('#wb-board-select-label')
+  const boardDropdown = root.querySelector('#wb-board-dropdown')
   const saveStatusEl = root.querySelector('#wb-save-status')
+  const searchWrap = root.querySelector('#wb-board-search-wrap')
+  const searchToggleBtn = root.querySelector('#wb-board-search-toggle')
   const searchInput = root.querySelector('#wb-board-search-input')
   const searchResultsEl = root.querySelector('#wb-board-search-results')
+  const kebabWrap = root.querySelector('#wb-kebab-wrap')
+  const kebabBtn = root.querySelector('#wb-kebab-btn')
+  const kebabMenu = root.querySelector('#wb-kebab-menu')
+  const kebabDot = root.querySelector('#wb-kebab-dot')
+  const aiModelPickerEl = root.querySelector('#wb-ai-model-picker')
   const suggestLinksBtn = root.querySelector('#wb-suggest-links-btn')
   const suggestLinksCountEl = root.querySelector('#wb-suggest-links-count')
   const aiBuildBtn = root.querySelector('#wb-ai-build-btn')
+  const aiFillBtn = root.querySelector('#wb-ai-fill-btn')
   const aiBuildHudEl = root.querySelector('#wb-ai-build-hud')
   const templatesBtn = root.querySelector('#wb-templates-btn')
   const guideBtn = root.querySelector('#wb-guide-btn')
   const presentBtn = root.querySelector('#wb-present-btn')
   const gridToggleBtn = root.querySelector('#wb-grid-toggle-btn')
+  const gridStyleLabelEl = root.querySelector('#wb-grid-style-label')
   const outlineToggleBtn = root.querySelector('#wb-outline-toggle-btn')
   const outlinePanel = root.querySelector('#wb-outline-panel')
   const outlineBody = root.querySelector('#wb-outline-body')
   const outlineCloseBtn = root.querySelector('#wb-outline-close-btn')
   const shortcutsBtn = root.querySelector('#wb-shortcuts-btn')
-  const exportBtn = root.querySelector('#wb-export-btn')
+  const exportDisclosure = root.querySelector('#wb-export-disclosure')
   const exportMenu = root.querySelector('#wb-export-menu')
   const selectionBar = root.querySelector('#wb-selection-bar')
   const contextMenuEl = root.querySelector('#wb-context-menu')
@@ -314,6 +435,67 @@ function mountWhiteboardPage(root, initialHost) {
   const toolDock = root.querySelector('#wb-tool-dock')
   const undoBtn = root.querySelector('#wb-undo-btn')
   const redoBtn = root.querySelector('#wb-redo-btn')
+
+  if (aiModelPickerEl && typeof host.mountAiModelPicker === 'function') {
+    host.mountAiModelPicker(aiModelPickerEl)
+  }
+
+  function closeKebabMenu() {
+    if (!kebabMenu || kebabMenu.classList.contains('hidden')) return
+    kebabMenu.classList.add('hidden')
+    kebabBtn.classList.remove('active')
+    kebabBtn.setAttribute('aria-expanded', 'false')
+    kebabMenu.querySelectorAll('.provider-picker.open').forEach(p => p.classList.remove('open'))
+    if (exportDisclosure) exportDisclosure.open = false
+  }
+
+  function toggleKebabMenu() {
+    const isOpen = !kebabMenu.classList.contains('hidden')
+    if (isOpen) {
+      closeKebabMenu()
+      return
+    }
+    searchResultsEl.classList.add('hidden')
+    kebabMenu.classList.remove('hidden')
+    kebabBtn.classList.add('active')
+    kebabBtn.setAttribute('aria-expanded', 'true')
+  }
+
+  function setSearchExpanded(expanded, { focus = false } = {}) {
+    searchWrap.classList.toggle('expanded', expanded)
+    searchToggleBtn.setAttribute('aria-expanded', String(expanded))
+    if (expanded && focus) {
+      requestAnimationFrame(() => {
+        searchInput.focus()
+        searchInput.select()
+      })
+    } else if (!expanded) {
+      searchResultsEl.classList.add('hidden')
+    }
+  }
+
+  function syncGridStyleLabel() {
+    if (!gridStyleLabelEl) return
+    const style = boardState.gridStyle || 'dots'
+    const map = {
+      dots: t('whiteboard:grid.dots'),
+      grid: t('whiteboard:grid.lines'),
+      none: t('whiteboard:grid.none'),
+    }
+    gridStyleLabelEl.textContent = map[style] || map.dots
+  }
+  syncGridStyleLabel()
+
+  kebabBtn.addEventListener('click', event => {
+    event.stopPropagation()
+    toggleKebabMenu()
+  })
+
+  searchToggleBtn.addEventListener('click', event => {
+    event.stopPropagation()
+    closeKebabMenu()
+    setSearchExpanded(true, { focus: true })
+  })
 
   function toast(msg, kind = 'info') {
     host.showToast?.(msg, kind)
@@ -334,7 +516,9 @@ function mountWhiteboardPage(root, initialHost) {
   }
 
   function syncDrawerPlacedBadges() {
-    drawer.setPlacedDocIds(getPlacedDocIds(boardState))
+    const placed = getPlacedDocIds(boardState)
+    drawer.setPlacedDocIds(placed)
+    aiFillBtn.classList.toggle('hidden', placed.size === 0)
   }
 
   function relationLabel(rel) {
@@ -397,15 +581,15 @@ function mountWhiteboardPage(root, initialHost) {
     setSaveStatus('saving')
     savingPromise = updateWhiteboardAPI(targetId, payload)
       .then(updated => {
+        const entry = boards.find(b => b.id === targetId)
+        if (entry) {
+          entry.title = updated.title
+          entry.updated_at = updated.updated_at
+          entry.paper_count = updated.paper_count
+          entry.item_count = updated.item_count
+        }
         if (activeBoardId === targetId) {
           boardVersion = updated.version
-          const entry = boards.find(b => b.id === targetId)
-          if (entry) {
-            entry.title = updated.title
-            entry.updated_at = updated.updated_at
-            entry.paper_count = updated.paper_count
-            entry.item_count = updated.item_count
-          }
           setSaveStatus(dirty ? 'unsaved' : 'saved')
         }
       })
@@ -695,8 +879,8 @@ function mountWhiteboardPage(root, initialHost) {
     getSuggestedLinks: () => suggestedLinks.filter(link => !dismissedLinkIds.has(link.id)),
     getDocTitle,
     onMutate: handleMutate,
-    onViewportChanged: () => scheduleSave(false),
-    onSelectionChanged: sel => renderSelectionBar(sel),
+    onViewportChanged: () => { scheduleSave(false); scheduleAiContextChange() },
+    onSelectionChanged: sel => { renderSelectionBar(sel); host.onAiContextChange?.() },
     onDropPaper: async (docId, opts) => {
       const doc = papersById.get(docId)
       if (!doc) return
@@ -1231,14 +1415,28 @@ function mountWhiteboardPage(root, initialHost) {
   }
 
   templatesBtn.addEventListener('click', () => {
+    closeKebabMenu()
     openTemplatesModal({
       onApplyTemplate: key => applyResearchTemplate(key),
       onOpenGuide: () => openGuide(),
     })
   })
-  aiBuildBtn.addEventListener('click', () => openAutoBuildFlow())
-  guideBtn.addEventListener('click', () => openGuide())
-  shortcutsBtn.addEventListener('click', () => openShortcutsModal())
+  aiBuildBtn.addEventListener('click', () => {
+    closeKebabMenu()
+    openAutoBuildFlow()
+  })
+  aiFillBtn.addEventListener('click', () => {
+    closeKebabMenu()
+    runBoardFill()
+  })
+  guideBtn.addEventListener('click', () => {
+    closeKebabMenu()
+    openGuide()
+  })
+  shortcutsBtn.addEventListener('click', () => {
+    closeKebabMenu()
+    openShortcutsModal()
+  })
 
   // ── AI Auto-Whiteboard Builder (Declarative Command Stream Executor) ────
 
@@ -1261,9 +1459,11 @@ function mountWhiteboardPage(root, initialHost) {
       aiBuildHudEl.classList.add('hidden')
       aiBuildHudEl.innerHTML = ''
       aiBuildBtn.disabled = false
+      aiFillBtn.disabled = false
       return
     }
     aiBuildBtn.disabled = true
+    aiFillBtn.disabled = true
     const countsHtml = summary
       ? `<span class="wb-ai-hud-counts">${escapeHtml(
           (summary.externalPapers || 0) > 0
@@ -1283,7 +1483,7 @@ function mountWhiteboardPage(root, initialHost) {
         )}</span>`
       : ''
     aiBuildHudEl.innerHTML = `
-      <span class="wb-ai-hud-spinner" aria-hidden="true">${icon('sparkles', 14)}</span>
+      <span class="wb-ai-hud-spinner" aria-hidden="true"><span class="spinner"></span></span>
       <div class="wb-ai-hud-text">
         <strong>${escapeHtml(statusText)}</strong>
         ${countsHtml}
@@ -1304,17 +1504,55 @@ function mountWhiteboardPage(root, initialHost) {
     const locale = getLocale() === 'en' ? 'en' : 'ko'
     const pdfPapers = papers.filter(d => (d.content_kind || 'pdf') === 'pdf')
     const pdfIdSet = new Set(pdfPapers.map(d => d.id))
-    const boardDocIds = [...getPlacedDocIds(boardState)].filter(id => pdfIdSet.has(id) || !papersById.has(id))
+    // From the home the last board's state is still loaded; the build goes to a new board.
+    const boardDocIds = activeBoardId ? [...getPlacedDocIds(boardState)].filter(id => pdfIdSet.has(id) || !papersById.has(id)) : []
     openAiAutoBuildModal({
       papers: pdfPapers,
       folders,
       boardDocIds,
-      isBoardEmpty: isCurrentBoardEmpty(),
+      isBoardEmpty: !activeBoardId || isCurrentBoardEmpty(),
       initialScope: scope,
       initialSeedDocId: seedDocId,
       initialTargetMode: targetMode,
       fetchCandidates: payload => fetchAutoBuildCandidatesAPI({ ...payload, language: locale }),
       onStartBuild: config => void runAiAutoBuild(config),
+    })
+  }
+
+  // Write AI content onto the current board as it is (see createWhiteboardFillExecutor).
+  function runBoardFill() {
+    if (isAutoBuilding || activeAutoBuildAbort) {
+      toast(t('whiteboard:autoBuild.alreadyRunning'), 'info')
+      return
+    }
+    const pdfIds = new Set(papers.filter(d => (d.content_kind || 'pdf') === 'pdf').map(d => d.id))
+    const docIds = [...getPlacedDocIds(boardState)].filter(id => pdfIds.has(id))
+    if (docIds.length === 0) {
+      toast(t('whiteboard:autoBuild.fillNoPapers'), 'info')
+      return
+    }
+    if (docIds.length > FILL_MAX_PAPERS) {
+      toast(t('whiteboard:autoBuild.fillTruncated', { count: FILL_MAX_PAPERS }), 'info')
+    }
+    const usedIds = new Set(docIds.slice(0, FILL_MAX_PAPERS))
+    const docByGroup = new Map(Object.values(boardState.groups || {}).map(g => [g.id, g.docId]))
+    const boardLinks = Object.values(boardState.connectors || {})
+      .map(c => ({
+        from_doc_id: docByGroup.get(c.from?.targetId),
+        to_doc_id: docByGroup.get(c.to?.targetId),
+        label: String(c.label || '').slice(0, 120),
+      }))
+      .filter(l => usedIds.has(l.from_doc_id) && usedIds.has(l.to_doc_id) && l.from_doc_id !== l.to_doc_id)
+      .slice(0, 60)
+    void runAiAutoBuild({
+      fill: true,
+      scope: 'board',
+      existingDocIds: [...usedIds],
+      expandBoardRelated: false,
+      maxPapers: FILL_MAX_PAPERS,
+      targetMode: 'append',
+      boardLinks,
+      includeExternalRecommendations: false,
     })
   }
 
@@ -1327,7 +1565,8 @@ function mountWhiteboardPage(root, initialHost) {
 
     try {
       canvas.clearSelection()
-      if (config.targetMode === 'new-board') {
+      // From the home there is no board to append to.
+      if (config.targetMode === 'new-board' || !activeBoardId) {
         if (dirty) await flushSave()
         const created = await createWhiteboardAPI({
           title: t('whiteboard:board.defaultName', { index: boards.length + 1 }),
@@ -1341,13 +1580,14 @@ function mountWhiteboardPage(root, initialHost) {
         })
         await loadBoard(created.id, { preserveAutoBuild: true })
         runBoardId = activeBoardId
+        void host.navigate?.(boardRoute(created.id))
       }
 
       controller = new AbortController()
       activeAutoBuildAbort = controller
 
       const wasEmpty = isCurrentBoardEmpty()
-      const canAutoRename = config.targetMode === 'new-board' || (wasEmpty && isDefaultBoardTitle(boardTitle))
+      const canAutoRename = config.targetMode === 'new-board' || ((wasEmpty || config.fill) && isDefaultBoardTitle(boardTitle))
 
       // Pre-populate any already-cached PDF page dimensions instantaneously (never block SSE start)
       const dimsByDoc = new Map()
@@ -1356,13 +1596,15 @@ function mountWhiteboardPage(root, initialHost) {
         if (cached && cached.size > 0) dimsByDoc.set(p.id, cached)
       }
 
-      const executor = createWhiteboardCommandExecutor(boardState, {
-        papersById,
-        pageDimensionsByDoc: dimsByDoc,
-        paperDisplayMode: config.paperDisplayMode || 'cover-stack',
-        reuseExistingPapers: config.targetMode !== 'new-board',
-        originMode: wasEmpty ? 'origin' : 'append',
-      })
+      const executor = config.fill
+        ? createWhiteboardFillExecutor(boardState, { papersById, pageDimensionsByDoc: dimsByDoc })
+        : createWhiteboardCommandExecutor(boardState, {
+          papersById,
+          pageDimensionsByDoc: dimsByDoc,
+          paperDisplayMode: config.paperDisplayMode || 'cover-stack',
+          reuseExistingPapers: config.targetMode !== 'new-board',
+          originMode: wasEmpty ? 'origin' : 'append',
+        })
 
       let stageLabel = t('whiteboard:autoBuild.stageStarting')
       renderAiBuildHud(stageLabel, executor.getSummary())
@@ -1410,6 +1652,7 @@ function mountWhiteboardPage(root, initialHost) {
             doc_ids: config.docIds || [],
             folder_id: config.folderId || null,
             seed_doc_id: config.seedDocId || null,
+            relation_mode: config.relationMode || 'all',
             existing_doc_ids: config.existingDocIds || [],
             expand_board_related: config.expandBoardRelated !== false,
             max_papers: config.maxPapers || 8,
@@ -1418,6 +1661,8 @@ function mountWhiteboardPage(root, initialHost) {
             include_matrix: config.includeMatrix !== false,
             include_synthesis: config.includeSynthesis !== false,
             include_external_recommendations: Boolean(config.includeExternalRecommendations),
+            skeleton: Boolean(config.skeleton),
+            board_links: config.boardLinks || [],
             language: locale,
           },
           {
@@ -1467,6 +1712,10 @@ function mountWhiteboardPage(root, initialHost) {
         handleMutate({ recordHistory: true })
         if (wasAborted) {
           toast(t('whiteboard:autoBuild.stoppedToast'), 'info')
+        } else if (config.fill) {
+          toast(t('whiteboard:autoBuild.fillDoneToast', { notes: summary.notes, connectors: summary.connectors }), 'success')
+        } else if (config.skeleton) {
+          toast(t('whiteboard:autoBuild.skeletonDoneToast', { papers: summary.papers, connectors: summary.connectors }), 'success')
         } else if ((summary.externalPapers || 0) > 0) {
           toast(
             t('whiteboard:autoBuild.completedToastWithExt', {
@@ -1606,7 +1855,10 @@ function mountWhiteboardPage(root, initialHost) {
     renderPresentationHud()
   }
 
-  presentBtn.addEventListener('click', () => startPresentation())
+  presentBtn.addEventListener('click', () => {
+    closeKebabMenu()
+    startPresentation()
+  })
 
   // ── Right-Click Context Menu ─────────────────────────────────────────────
 
@@ -1620,7 +1872,7 @@ function mountWhiteboardPage(root, initialHost) {
     const rows = []
 
     const addItem = (action, iconName, label, kbd = '', danger = false) => {
-      rows.push(`<button type="button" class="wb-ctx-item${danger ? ' danger' : ''}" data-ctx-action="${action}" role="menuitem">${icon(iconName, 13)}<span class="wb-ctx-label">${escapeHtml(label)}</span>${kbd ? `<kbd class="wb-ctx-kbd">${escapeHtml(kbd)}</kbd>` : ''}</button>`)
+      rows.push(`<button type="button" class="wb-ctx-item${danger ? ' danger' : ''}" data-ctx-action="${action}" role="menuitem">${icon(iconName, 15)}<span class="wb-ctx-label">${escapeHtml(label)}</span>${kbd ? `<kbd class="wb-ctx-kbd">${escapeHtml(kbd)}</kbd>` : ''}</button>`)
     }
     const addSep = () => rows.push('<div class="wb-ctx-sep"></div>')
 
@@ -1834,7 +2086,7 @@ function mountWhiteboardPage(root, initialHost) {
             <button type="button" class="wb-sel-btn danger" data-cdelete="1">${icon('trash2', 13)}</button>
           </div>
           <div class="wb-sel-conn-desc-row">
-            <span class="wb-sel-conn-desc-label">${icon('sparkles', 12)}<span>${escapeHtml(t('whiteboard:connector.descriptionLabel'))}</span></span>
+            <span class="wb-sel-conn-desc-label">${icon('gitBranch', 12)}<span>${escapeHtml(t('whiteboard:connector.descriptionLabel'))}</span></span>
             <input type="text" class="wb-sel-conn-desc-input" id="wb-conn-desc-input" value="${escapeHtml(descText)}" maxlength="600" placeholder="${escapeHtml(t('whiteboard:connector.descriptionPlaceholder'))}" aria-label="${escapeHtml(t('whiteboard:connector.descriptionLabel'))}" />
           </div>
         </div>
@@ -1947,8 +2199,8 @@ function mountWhiteboardPage(root, initialHost) {
         <button type="button" class="wb-sel-btn" data-front-sel="1" title="${escapeHtml(t('whiteboard:ctx.bringFront'))}">${icon('bringToFront', 13)}</button>
         <button type="button" class="wb-sel-btn" data-back-sel="1" title="${escapeHtml(t('whiteboard:ctx.sendBack'))}">${icon('sendToBack', 13)}</button>
         <div class="wb-subbar-divider"></div>
-        ${(item.type === 'page' || item.type === 'stack') && item.docId ? `<button type="button" class="wb-sel-btn wb-sel-accent" data-ai-expand="1">${icon('gitBranch', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.expandFromPaper'))}</span></button>` : ''}
-        <button type="button" class="wb-sel-btn" data-ai-synth="1">${icon('sparkles', 13)}<span>${escapeHtml(t('whiteboard:ai.synthesize'))}</span></button>
+        ${(item.type === 'page' || item.type === 'stack') && item.docId ? `<button type="button" class="wb-sel-btn wb-sel-accent ai-action-btn is-sm" data-ai-expand="1">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.expandFromPaper'))}</span></button>` : ''}
+        <button type="button" class="wb-sel-btn ai-action-btn is-sm" data-ai-synth="1">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:ai.synthesize'))}</span></button>
         <div class="wb-subbar-divider"></div>
         <button type="button" class="wb-sel-btn danger" data-idelete="1" title="${escapeHtml(t('whiteboard:common.delete'))}" aria-label="${escapeHtml(t('whiteboard:common.delete'))}">${icon('trash2', 13)}</button>
       `
@@ -2006,8 +2258,8 @@ function mountWhiteboardPage(root, initialHost) {
       <button type="button" class="wb-sel-btn${allLocked ? ' active' : ''}" data-lock-sel="1" title="${escapeHtml(allLocked ? t('whiteboard:ctx.unlock') : t('whiteboard:ctx.lock'))}">${icon(allLocked ? 'unlock' : 'lock', 13)}</button>
       <button type="button" class="wb-sel-btn" data-wrap-frame="1">${icon('frame', 13)}<span>${escapeHtml(t('whiteboard:selection.wrapFrame'))}</span></button>
       <div class="wb-subbar-divider"></div>
-      ${canCompare ? `<button type="button" class="wb-sel-btn wb-sel-accent" data-ai-compare="1">${icon('compare', 13)}<span>${escapeHtml(t('whiteboard:ai.comparePapers', { count: uniqueDocIds.length }))}</span></button>` : ''}
-      <button type="button" class="wb-sel-btn wb-sel-accent" data-ai-synth="1">${icon('sparkles', 13)}<span>${escapeHtml(t('whiteboard:ai.synthesize'))}</span></button>
+      ${canCompare ? `<button type="button" class="wb-sel-btn wb-sel-accent ai-action-btn is-sm" data-ai-compare="1">${icon('compare', 14)}<span>${escapeHtml(t('whiteboard:ai.comparePapers', { count: uniqueDocIds.length }))}</span></button>` : ''}
+      <button type="button" class="wb-sel-btn wb-sel-accent ai-action-btn is-sm" data-ai-synth="1">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:ai.synthesize'))}</span></button>
       <div class="wb-subbar-divider"></div>
       <button type="button" class="wb-sel-btn danger" data-idelete="1">${icon('trash2', 13)}</button>
     `
@@ -2085,7 +2337,7 @@ function mountWhiteboardPage(root, initialHost) {
       <div class="wb-picker-modal">
         <div class="wb-picker-header">
           <h3>${escapeHtml(t('whiteboard:picker.figuresTitle', { title: group.title }))}</h3>
-          <button type="button" class="wb-icon-btn wb-picker-close">${icon('x', 16)}</button>
+          <button type="button" class="wb-icon-btn wb-picker-close">${icon('x', 14)}</button>
         </div>
         <div class="wb-picker-grid">
           ${images.map((img, idx) => {
@@ -2206,7 +2458,7 @@ function mountWhiteboardPage(root, initialHost) {
       <div class="wb-picker-modal">
         <div class="wb-picker-header">
           <h3>${escapeHtml(t('whiteboard:picker.memosTitle', { title: group.title }))}</h3>
-          <button type="button" class="wb-icon-btn wb-picker-close">${icon('x', 16)}</button>
+          <button type="button" class="wb-icon-btn wb-picker-close">${icon('x', 14)}</button>
         </div>
         <div class="wb-picker-list">
           ${entries.map((entry, idx) => `
@@ -2299,9 +2551,11 @@ function mountWhiteboardPage(root, initialHost) {
     const visible = suggestedLinks.filter(link => !dismissedLinkIds.has(link.id))
     suggestLinksCountEl.textContent = String(visible.length)
     suggestLinksCountEl.classList.toggle('hidden', visible.length === 0)
+    kebabDot?.classList.toggle('hidden', visible.length === 0)
   }
 
   suggestLinksBtn.addEventListener('click', async () => {
+    closeKebabMenu()
     const docIds = [...getPlacedDocIds(boardState)]
     if (docIds.length < 2) {
       toast(t('whiteboard:graphLinks.needTwoPapers'), 'info')
@@ -2359,7 +2613,7 @@ function mountWhiteboardPage(root, initialHost) {
       <div class="wb-synth-modal">
         <div class="wb-picker-header">
           <h3>${icon('sparkles', 16)} ${escapeHtml(t('whiteboard:ai.synthModalTitle'))}</h3>
-          <button type="button" class="wb-icon-btn wb-picker-close">${icon('x', 16)}</button>
+          <button type="button" class="wb-icon-btn wb-picker-close">${icon('x', 14)}</button>
         </div>
         <div class="wb-synth-body">
           <p class="wb-synth-context-summary">
@@ -2369,7 +2623,7 @@ function mountWhiteboardPage(root, initialHost) {
         </div>
         <div class="wb-picker-footer">
           <button type="button" class="wb-btn-outline wb-picker-cancel">${escapeHtml(t('whiteboard:common.cancel'))}</button>
-          <button type="button" class="wb-btn-primary wb-synth-run-btn">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:ai.generateNote'))}</span></button>
+          <button type="button" class="wb-btn-primary wb-synth-run-btn ai-action-btn">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:ai.generateNote'))}</span></button>
         </div>
       </div>
     `
@@ -2469,6 +2723,13 @@ function mountWhiteboardPage(root, initialHost) {
   }
 
   searchInput.addEventListener('input', renderSearchResults)
+  searchInput.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (!searchInput.value.trim() && !searchWrap.contains(document.activeElement)) {
+        setSearchExpanded(false)
+      }
+    }, 120)
+  })
   searchInput.addEventListener('keydown', e => {
     if (e.key === 'Enter') {
       const first = searchResultsEl.querySelector('.wb-search-result-row')
@@ -2476,6 +2737,7 @@ function mountWhiteboardPage(root, initialHost) {
     } else if (e.key === 'Escape') {
       searchInput.value = ''
       searchResultsEl.classList.add('hidden')
+      setSearchExpanded(false)
       searchInput.blur()
     }
   })
@@ -2486,17 +2748,14 @@ function mountWhiteboardPage(root, initialHost) {
     const order = ['dots', 'grid', 'none']
     const idx = order.indexOf(boardState.gridStyle || 'dots')
     boardState.gridStyle = order[(idx + 1) % order.length]
+    syncGridStyleLabel()
     canvas.applyViewportTransform()
     handleMutate({ recordHistory: false })
   })
 
-  exportBtn.addEventListener('click', event => {
-    event.stopPropagation()
-    exportMenu.classList.toggle('hidden')
-  })
   exportMenu.querySelectorAll('[data-export]').forEach(btn => {
     btn.addEventListener('click', async () => {
-      exportMenu.classList.add('hidden')
+      closeKebabMenu()
       const kind = btn.dataset.export
       if (kind === 'markdown') {
         downloadBoardMarkdown(boardTitle, boardState)
@@ -2518,11 +2777,14 @@ function mountWhiteboardPage(root, initialHost) {
   })
 
   const onDocClick = event => {
-    if (!exportMenu.contains(event.target) && event.target !== exportBtn && !exportBtn.contains(event.target)) {
-      exportMenu.classList.add('hidden')
+    if (!kebabWrap.contains(event.target)) {
+      closeKebabMenu()
     }
-    if (!searchResultsEl.contains(event.target) && event.target !== searchInput) {
+    if (!searchWrap.contains(event.target)) {
       searchResultsEl.classList.add('hidden')
+      if (!searchInput.value.trim()) {
+        setSearchExpanded(false)
+      }
     }
     if (!contextMenuEl.contains(event.target)) {
       closeContextMenu()
@@ -2532,11 +2794,55 @@ function mountWhiteboardPage(root, initialHost) {
 
   // ── Multi-Board Switcher & CRUD ──────────────────────────────────────────
 
-  function renderBoardSelect() {
-    boardSelect.innerHTML = boards.map(b => `<option value="${escapeHtml(b.id)}"${b.id === activeBoardId ? ' selected' : ''}>${escapeHtml(b.title)}</option>`).join('')
+  function setBoardDropdownOpen(open) {
+    boardDropdown.classList.toggle('hidden', !open)
+    boardSelectBtn.classList.toggle('open', open)
+    boardSelectBtn.setAttribute('aria-expanded', String(open))
   }
 
-  async function loadBoard(boardId, { preserveAutoBuild = false } = {}) {
+  function renderBoardSelect() {
+    const active = boards.find(b => b.id === activeBoardId)
+    boardSelectLabel.textContent = active?.title || boardTitle || ''
+    boardDropdown.innerHTML = boards.map(b => {
+      const isActive = b.id === activeBoardId
+      const actions = isActive ? `
+        <button type="button" class="wb-board-option-action" data-act="rename" title="${escapeHtml(t('whiteboard:board.rename'))}" aria-label="${escapeHtml(t('whiteboard:board.rename'))}">${icon('edit3', 13)}</button>
+        <button type="button" class="wb-board-option-action" data-act="dup" title="${escapeHtml(t('whiteboard:board.duplicate'))}" aria-label="${escapeHtml(t('whiteboard:board.duplicate'))}">${icon('copy', 13)}</button>` : ''
+      return `<div class="wb-board-option${isActive ? ' active' : ''}" role="option" aria-selected="${isActive}" data-board-id="${escapeHtml(b.id)}">
+        <span class="wb-board-option-title">${escapeHtml(b.title)}</span>${actions}
+      </div>`
+    }).join('')
+  }
+
+  // ── AI panel context: the selection, else what is on screen, else the whole board ──
+  let aiContextTimer = null
+  function scheduleAiContextChange() {
+    if (aiContextTimer) return
+    aiContextTimer = setTimeout(() => { aiContextTimer = null; host.onAiContextChange?.() }, 300)
+  }
+
+  function getAiContext() {
+    if (!activeBoardId) return null
+    const items = Object.values(boardState.items || {})
+    const sel = canvas.getSelection()
+    const picked = new Set([...sel.itemIds, ...sel.frameIds])
+    for (const frameId of sel.frameIds) {
+      const frame = boardState.frames?.[frameId]
+      if (frame) items.filter(i => i.x >= frame.x && i.y >= frame.y && i.x + i.w <= frame.x + frame.w && i.y + i.h <= frame.y + frame.h).forEach(i => picked.add(i.id))
+    }
+    if (sel.groupId) items.filter(i => i.groupId === sel.groupId).forEach(i => picked.add(i.id))
+    if (picked.size) return { boardId: activeBoardId, title: boardTitle, state: boardState, itemIds: picked, scope: 'selection', count: picked.size }
+    const zoom = clampZoom(viewport.zoom)
+    const [x0, y0] = [-viewport.x / zoom, -viewport.y / zoom]
+    const [x1, y1] = [(canvasArea.clientWidth - viewport.x) / zoom, (canvasArea.clientHeight - viewport.y) / zoom]
+    const visible = canvasArea.clientWidth ? items.filter(i => i.x < x1 && i.x + i.w > x0 && i.y < y1 && i.y + i.h > y0) : []
+    if (visible.length && visible.length < items.length) {
+      return { boardId: activeBoardId, title: boardTitle, state: boardState, itemIds: new Set(visible.map(i => i.id)), scope: 'visible', count: visible.length }
+    }
+    return { boardId: activeBoardId, title: boardTitle, state: boardState, itemIds: null, scope: 'board', count: items.length }
+  }
+
+  async function loadBoard(boardId, { preserveAutoBuild = false, isCurrent = () => true } = {}) {
     if (!preserveAutoBuild && activeAutoBuildAbort) {
       activeAutoBuildAbort.abort()
       activeAutoBuildAbort = null
@@ -2544,6 +2850,9 @@ function mountWhiteboardPage(root, initialHost) {
     }
     if (activeBoardId && dirty) await flushSave()
     const detail = await getWhiteboardAPI(boardId)
+    if (!isCurrent()) return
+    // Shown before rendering: a hidden canvas measures 0×0 and skips its PDF pages.
+    shell.classList.remove('is-home')
     activeBoardId = detail.id
     boardTitle = detail.title
     boardVersion = detail.version
@@ -2561,21 +2870,150 @@ function mountWhiteboardPage(root, initialHost) {
     canvas.clearSelection()
     canvas.renderAll()
     renderOutlinePanel()
+    syncGridStyleLabel()
     setSaveStatus('saved')
-    try { localStorage.setItem('easypaper_last_whiteboard_id', activeBoardId) } catch {}
+    host.onAiTargetChange?.()
   }
 
-  boardSelect.addEventListener('change', async () => {
-    const nextId = boardSelect.value
-    if (!nextId || nextId === activeBoardId) return
+  // ── Home: every board as a card ──────────────────────────────────────────
+
+  async function showHome(isCurrent = () => true) {
+    if (activeAutoBuildAbort) {
+      activeAutoBuildAbort.abort()
+      activeAutoBuildAbort = null
+      renderAiBuildHud(null)
+    }
+    await flushSave()
+    await savingPromise
+    await fetchBoards()
+    if (!isCurrent()) return
+    activeBoardId = null
+    stopPresentation()
+    canvas.clearSelection()
+    shell.classList.add('is-home')
+    renderHome()
+    host.onAiTargetChange?.()
+  }
+
+  async function fetchBoards() {
     try {
-      await loadBoard(nextId)
+      const res = await listWhiteboardsAPI()
+      boards = Array.isArray(res?.whiteboards) ? res.whiteboards : []
     } catch (err) {
       toast(err?.message || t('whiteboard:board.loadError'), 'error')
     }
+  }
+
+  function renderHome() {
+    homeTitleEl.textContent = t('whiteboard:home.title')
+    const renameLabel = escapeHtml(t('whiteboard:board.rename'))
+    const deleteLabel = escapeHtml(t('whiteboard:board.delete'))
+    // The title button stretches over the whole card; the actions sit above it.
+    const cards = boards.map(b => `
+      <div class="wb-home-card" data-board-id="${escapeHtml(b.id)}">
+        ${boardThumbnail(b.preview)}
+        <button type="button" class="wb-home-card-open">${escapeHtml(b.title)}</button>
+        <span class="wb-home-card-meta">${escapeHtml(t('whiteboard:home.counts', { papers: b.paper_count || 0, items: b.item_count || 0 }))}</span>
+        ${b.updated_at ? `<span class="wb-home-card-date">${escapeHtml(t('whiteboard:home.edited', { time: formatRelativeTime(b.updated_at) }))}</span>` : ''}
+        <div class="wb-home-card-actions">
+          <button type="button" class="wb-home-card-action" data-act="rename" title="${renameLabel}" aria-label="${renameLabel}">${icon('edit3', 14)}</button>
+          <button type="button" class="wb-home-card-action" data-act="delete" title="${deleteLabel}" aria-label="${deleteLabel}">${icon('trash2', 14)}</button>
+        </div>
+      </div>`)
+    homeGrid.innerHTML = `
+      <button type="button" class="wb-home-card wb-home-card--new" data-home-new>
+        ${icon('plus', 20)}<span>${escapeHtml(t('whiteboard:board.newBoard'))}</span>
+      </button>${cards.join('')}`
+  }
+
+  homeGrid.addEventListener('click', e => {
+    if (e.target.closest('[data-home-new]')) return void createBoard()
+    const card = e.target.closest('.wb-home-card[data-board-id]')
+    if (!card) return
+    const act = e.target.closest('[data-act]')?.dataset.act
+    if (act === 'rename') startHomeRename(card)
+    else if (act === 'delete') void deleteBoard(card.dataset.boardId).then(deleted => deleted && renderHome())
+    else if (e.target.closest('.wb-home-card-open')) void openBoard(card.dataset.boardId)
   })
 
-  root.querySelector('#wb-board-new-btn').addEventListener('click', async () => {
+  root.querySelector('#wb-home-ai-build-btn').addEventListener('click', () => openAutoBuildFlow())
+
+  function startHomeRename(card) {
+    const entry = boards.find(b => b.id === card.dataset.boardId)
+    const openBtn = card.querySelector('.wb-home-card-open')
+    if (!entry || !openBtn) return
+    const input = document.createElement('input')
+    input.type = 'text'
+    input.className = 'wb-home-card-input'
+    input.maxLength = 120
+    input.value = entry.title
+    input.setAttribute('aria-label', t('whiteboard:board.rename'))
+    openBtn.replaceWith(input)
+    let done = false
+    const finish = async commit => {
+      if (done) return
+      done = true
+      const next = input.value.trim()
+      if (commit && next && next !== entry.title) {
+        try {
+          const updated = await updateWhiteboardAPI(entry.id, { title: next, expected_version: entry.version })
+          Object.assign(entry, { title: updated.title, version: updated.version, updated_at: updated.updated_at })
+        } catch (err) {
+          toast(err?.status === 409 ? t('whiteboard:save.conflictWarning') : err?.message || t('whiteboard:save.error'), 'error')
+          await fetchBoards()
+        }
+      }
+      renderHome()
+    }
+    input.addEventListener('blur', () => void finish(true))
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') void finish(true)
+      if (e.key === 'Escape') void finish(false)
+    })
+    input.focus()
+    input.select()
+  }
+
+  async function deleteBoard(id) {
+    const title = boards.find(b => b.id === id)?.title ?? boardTitle
+    const confirmMsg = t('whiteboard:board.confirmDelete', { title })
+    const ok = typeof host.showCustomConfirm === 'function'
+      ? await host.showCustomConfirm(confirmMsg, { title: t('whiteboard:board.delete'), confirmText: t('whiteboard:common.delete'), cancelText: t('whiteboard:common.cancel'), danger: true })
+      : globalThis.confirm?.(confirmMsg) ?? true
+    if (!ok) return false
+    try {
+      await deleteWhiteboardAPI(id)
+    } catch (err) {
+      toast(err?.message || t('whiteboard:board.deleteError'), 'error')
+      return false
+    }
+    boards = boards.filter(b => b.id !== id)
+    toast(t('whiteboard:board.deleted'), 'success')
+    return true
+  }
+
+  // Back/forward can outrun a board fetch; only the latest route may take the screen.
+  let routeSeq = 0
+  async function applyRoute(route) {
+    const seq = ++routeSeq
+    const isCurrent = () => seq === routeSeq
+    const id = boardIdOfRoute(route)
+    if (!id) return showHome(isCurrent)
+    if (id === activeBoardId) return
+    try {
+      await loadBoard(id, { isCurrent })
+    } catch (err) {
+      toast(err?.message || t('whiteboard:board.loadError'), 'error')
+      await showHome(isCurrent)
+    }
+  }
+
+  // Through the workspace router, so back/forward can step between the home and boards.
+  function openBoard(id) {
+    return host.navigate ? host.navigate(boardRoute(id)) : applyRoute(boardRoute(id))
+  }
+
+  async function createBoard() {
     try {
       if (dirty) await flushSave()
       const created = await createWhiteboardAPI({
@@ -2585,43 +3023,77 @@ function mountWhiteboardPage(root, initialHost) {
         id: created.id,
         title: created.title,
         version: created.version,
+        updated_at: created.updated_at,
         paper_count: 0,
         item_count: 0,
       })
-      await loadBoard(created.id)
+      await openBoard(created.id)
       toast(t('whiteboard:board.created'), 'success')
     } catch (err) {
       toast(err?.message || t('whiteboard:board.createError'), 'error')
     }
-  })
-
-  const renameBtn = root.querySelector('#wb-board-rename-btn')
-  function finishRename(commit) {
-    const next = boardTitleInput.value.trim()
-    boardTitleInput.classList.add('hidden')
-    boardSelect.classList.remove('hidden')
-    if (commit && next && next !== boardTitle) {
-      boardTitle = next
-      const entry = boards.find(b => b.id === activeBoardId)
-      if (entry) entry.title = next
-      renderBoardSelect()
-      scheduleSave(true)
-    }
   }
-  renameBtn.addEventListener('click', () => {
-    boardTitleInput.value = boardTitle
-    boardSelect.classList.add('hidden')
-    boardTitleInput.classList.remove('hidden')
-    boardTitleInput.focus()
-    boardTitleInput.select()
+
+  boardSelectBtn.addEventListener('click', () => {
+    setBoardDropdownOpen(boardDropdown.classList.contains('hidden'))
   })
-  boardTitleInput.addEventListener('blur', () => finishRename(true))
-  boardTitleInput.addEventListener('keydown', e => {
-    if (e.key === 'Enter') finishRename(true)
-    if (e.key === 'Escape') finishRename(false)
+  document.addEventListener('click', e => {
+    if (!boardPicker.contains(e.target)) setBoardDropdownOpen(false)
   })
 
-  root.querySelector('#wb-board-dup-btn').addEventListener('click', async () => {
+  boardDropdown.addEventListener('click', async e => {
+    const actBtn = e.target.closest('[data-act]')
+    if (actBtn) {
+      if (actBtn.dataset.act === 'rename') startRename()
+      else if (actBtn.dataset.act === 'dup') { setBoardDropdownOpen(false); await duplicateBoard() }
+      return
+    }
+    if (e.target.closest('.wb-board-option-input')) return
+    const opt = e.target.closest('.wb-board-option')
+    if (!opt) return
+    setBoardDropdownOpen(false)
+    const nextId = opt.dataset.boardId
+    if (!nextId || nextId === activeBoardId) return
+    await openBoard(nextId)
+  })
+
+  root.querySelector('#wb-board-new-btn').addEventListener('click', () => void createBoard())
+
+  function startRename() {
+    const row = boardDropdown.querySelector('.wb-board-option.active')
+    const titleEl = row?.querySelector('.wb-board-option-title')
+    if (!titleEl) return
+    const input = document.createElement('input')
+    input.type = 'text'
+    input.className = 'wb-board-option-input'
+    input.maxLength = 120
+    input.value = boardTitle
+    input.setAttribute('aria-label', t('whiteboard:board.rename'))
+    titleEl.replaceWith(input)
+    let done = false
+    const finish = commit => {
+      if (done) return
+      done = true
+      const next = input.value.trim()
+      if (commit && next && next !== boardTitle) {
+        boardTitle = next
+        const entry = boards.find(b => b.id === activeBoardId)
+        if (entry) entry.title = next
+        scheduleSave(true)
+        host.onAiTargetChange?.()
+      }
+      renderBoardSelect()
+    }
+    input.addEventListener('blur', () => finish(true))
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') finish(true)
+      if (e.key === 'Escape') finish(false)
+    })
+    input.focus()
+    input.select()
+  }
+
+  async function duplicateBoard() {
     if (!activeBoardId) return
     try {
       if (dirty) await flushSave()
@@ -2630,34 +3102,23 @@ function mountWhiteboardPage(root, initialHost) {
         id: copy.id,
         title: copy.title,
         version: copy.version,
+        updated_at: copy.updated_at,
         paper_count: copy.paper_count,
         item_count: copy.item_count,
       })
-      await loadBoard(copy.id)
+      await openBoard(copy.id)
       toast(t('whiteboard:board.duplicated'), 'success')
     } catch (err) {
       toast(err?.message || t('whiteboard:board.duplicateError'), 'error')
     }
-  })
+  }
 
   root.querySelector('#wb-board-del-btn').addEventListener('click', async () => {
-    if (!activeBoardId) return
-    if (!window.confirm(t('whiteboard:board.confirmDelete', { title: boardTitle }))) return
-    try {
-      const targetId = activeBoardId
-      await deleteWhiteboardAPI(targetId)
-      boards = boards.filter(b => b.id !== targetId)
-      activeBoardId = null
-      dirty = false
-      if (boards.length === 0) {
-        const fresh = await createWhiteboardAPI({ title: t('whiteboard:board.defaultName', { index: 1 }) })
-        boards = [{ id: fresh.id, title: fresh.title, version: fresh.version, paper_count: 0, item_count: 0 }]
-      }
-      await loadBoard(boards[0].id)
-      toast(t('whiteboard:board.deleted'), 'success')
-    } catch (err) {
-      toast(err?.message || t('whiteboard:board.deleteError'), 'error')
-    }
+    closeKebabMenu()
+    if (!activeBoardId || !(await deleteBoard(activeBoardId))) return
+    activeBoardId = null
+    dirty = false
+    await (host.navigate ? host.navigate('#whiteboard') : showHome())
   })
 
   // ── Keyboard Shortcuts & Clipboard Paste ─────────────────────────────────
@@ -2680,8 +3141,8 @@ function mountWhiteboardPage(root, initialHost) {
   }
 
   const onPaste = event => {
-    if (!root.classList.contains('active') || !root.closest('#library-screen.active')) return
-    if (document.querySelector('.wb-modal-overlay, .modal-overlay.is-visible, #chat-drawer.open')) return
+    if (!activeBoardId || !root.classList.contains('active') || !root.closest('#library-screen.active')) return
+    if (document.querySelector('.wb-modal-overlay, .modal-overlay.is-visible')) return
     if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return
 
     const dt = event.clipboardData
@@ -2707,8 +3168,8 @@ function mountWhiteboardPage(root, initialHost) {
   window.addEventListener('paste', onPaste)
 
   const onKeyDown = event => {
-    if (!root.classList.contains('active') || !root.closest('#library-screen.active')) return
-    if (document.querySelector('.wb-modal-overlay, .modal-overlay.is-visible, #chat-drawer.open')) return
+    if (!activeBoardId || !root.classList.contains('active') || !root.closest('#library-screen.active')) return
+    if (document.querySelector('.wb-modal-overlay, .modal-overlay.is-visible')) return
 
     if (presentation) {
       if (event.key === 'Escape') {
@@ -2742,8 +3203,8 @@ function mountWhiteboardPage(root, initialHost) {
     if (mod && (event.code === 'KeyF' || event.key.toLowerCase() === 'f')) {
       event.preventDefault()
       event.stopPropagation()
-      searchInput.focus()
-      searchInput.select()
+      closeKebabMenu()
+      setSearchExpanded(true, { focus: true })
       return
     }
     if (isEditableTarget(event.target)) {
@@ -2759,7 +3220,15 @@ function mountWhiteboardPage(root, initialHost) {
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
-      if (!contextMenuEl.classList.contains('hidden')) {
+      if (!kebabMenu.classList.contains('hidden')) {
+        const openPicker = kebabMenu.querySelector('.provider-picker.open')
+        if (openPicker) {
+          openPicker.classList.remove('open')
+        } else {
+          closeKebabMenu()
+          kebabBtn.focus()
+        }
+      } else if (!contextMenuEl.classList.contains('hidden')) {
         closeContextMenu()
       } else if (currentTool !== 'select') {
         setTool('select')
@@ -2973,34 +3442,19 @@ function mountWhiteboardPage(root, initialHost) {
 
   async function init() {
     await refreshLibrary()
-    try {
-      const res = await listWhiteboardsAPI()
-      boards = Array.isArray(res?.whiteboards) ? res.whiteboards : []
-      if (boards.length === 0) {
-        const created = await createWhiteboardAPI({
-          title: t('whiteboard:board.defaultName', { index: 1 }),
-        })
-        boards = [{
-          id: created.id,
-          title: created.title,
-          version: created.version,
-          paper_count: 0,
-          item_count: 0,
-        }]
-      }
-      const lastId = localStorage.getItem('easypaper_last_whiteboard_id')
-      const target = boards.find(b => b.id === lastId) || boards[0]
-      await loadBoard(target.id)
-    } catch (err) {
-      toast(err?.message || t('whiteboard:board.loadError'), 'error')
-    }
+    // The home fetches the list itself; a board needs it for the board picker.
+    if (boardIdOfRoute(host.route)) await fetchBoards()
+    await applyRoute(host.route)
   }
 
   return {
     root,
     init,
+    applyRoute,
     refreshLibrary,
+    openSeedAutoBuild: docId => openAutoBuildFlow({ scope: 'seed', seedDocId: docId, targetMode: 'new-board' }),
     flushSave,
+    getAiContext,
     updateHost(nextHost) {
       host = nextHost || host
     },
@@ -3010,6 +3464,7 @@ function mountWhiteboardPage(root, initialHost) {
         activeAutoBuildAbort = null
       }
       if (saveTimer) clearTimeout(saveTimer)
+      if (aiContextTimer) clearTimeout(aiContextTimer)
       document.removeEventListener('click', onDocClick)
       window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('paste', onPaste)

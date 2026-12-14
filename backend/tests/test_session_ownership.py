@@ -63,12 +63,6 @@ def test_translation_status_rejects_other_users_session(test_client):
     assert res.status_code == 404
 
 
-def test_chat_history_rejects_other_users_session(test_client):
-    _inject_session("own-test-6", "otheruser")
-    res = test_client.get("/api/chat/own-test-6/history")
-    assert res.status_code == 404
-
-
 def test_job_status_rejects_other_users_session(test_client):
     _inject_session("own-test-7", "otheruser")
     res = test_client.get("/api/jobs/own-test-7/status")

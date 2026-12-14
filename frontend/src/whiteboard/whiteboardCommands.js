@@ -14,13 +14,18 @@
 import {
   RELATION_TYPES,
   addPaperToState,
+  computeContentBounds,
   createId,
   createMatrixItem,
+  getPlacedDocIds,
   nextFrameZIndex,
   nextZIndex,
 } from './whiteboardModel.js'
 import {
+  AI_BOTTOM_GAP_Y,
   AI_CARD_WIDTH,
+  AI_GROUP_HEADER_MIN_W,
+  AI_NOTE_GAP_X,
   AI_NOTE_HEIGHT,
   AI_NOTE_WIDTH,
   computeSessionBounds,
@@ -449,4 +454,148 @@ export function createWhiteboardCommandExecutor(
     getSummary,
     getSession: () => session,
   }
+}
+
+function findConnectorBetweenTargets(state, a, b) {
+  for (const conn of Object.values(state.connectors || {})) {
+    const from = conn.from || {}
+    const to = conn.to || {}
+    if (from.targetType === a.targetType && from.targetId === a.targetId && to.targetType === b.targetType && to.targetId === b.targetId) {
+      return { conn, reversed: false }
+    }
+    if (from.targetType === b.targetType && from.targetId === b.targetId && to.targetType === a.targetType && to.targetId === a.targetId) {
+      return { conn, reversed: true }
+    }
+  }
+  return null
+}
+
+/**
+ * Fill the current board in place: never moves existing items. Zones and paper
+ * placement commands are ignored; notes and connector text are written onto what is
+ * already there (overwriting it); matrix, synthesis, and external papers are added
+ * below the existing content.
+ */
+export function createWhiteboardFillExecutor(state, options = {}) {
+  let inner = null
+  let suggestedTitle = null
+  const writtenNoteDocs = new Set()
+  const writtenConnectorIds = new Set()
+
+  // Created lazily so matrix/synthesis land below notes written earlier in the stream.
+  const getInner = () => {
+    if (!inner) {
+      const bounds = computeContentBounds(state)
+      inner = createWhiteboardCommandExecutor(state, {
+        ...options,
+        reuseExistingPapers: true,
+        originX: bounds ? bounds.x : 0,
+        originY: bounds ? bounds.y + bounds.h + AI_BOTTOM_GAP_Y : 0,
+      })
+    }
+    return inner
+  }
+
+  const groupTargetForDoc = docId => {
+    const group = findExistingGroupForDoc(state, docId)
+    return group ? { targetType: 'group', targetId: group.id } : null
+  }
+
+  function writeNote(cmd) {
+    const docId = String(cmd.doc_id || '').trim()
+    const content = String(cmd.content || '').trim()
+    if (!docId || !content || writtenNoteDocs.has(docId)) return { applied: false, op: 'add_paper_note' }
+    const group = findExistingGroupForDoc(state, docId)
+    const title = String(cmd.title || group?.title || docId).trim().slice(0, 110)
+    const tags = Array.isArray(cmd.tags)
+      ? cmd.tags.filter(t => typeof t === 'string' && t.trim()).map(t => t.trim().slice(0, 32)).slice(0, 6)
+      : ['ai-note']
+    const existing = Object.values(state.items || {}).find(
+      it => it.type === 'markdown' && it.sourceDocId === docId && !it.isExternalRecommendation,
+    )
+    if (existing) {
+      Object.assign(existing, { title, content, tags })
+    } else {
+      if (!group) return { applied: false, op: 'add_paper_note' }
+      const groupItemIds = Object.values(state.items || {})
+        .filter(it => it.groupId === group.id && !it.detached)
+        .map(it => it.id)
+      const b = groupItemIds.length ? computeContentBounds(state, groupItemIds) : null
+      if (!b) return { applied: false, op: 'add_paper_note' }
+      // ponytail: placed beside the paper inside the skeleton's reserved slot width;
+      // on hand-arranged boards it can overlap a neighbor. Add collision search if that bites.
+      const noteId = createId('md')
+      state.items[noteId] = {
+        id: noteId,
+        type: 'markdown',
+        title,
+        content,
+        mode: 'preview',
+        color: 'neutral',
+        tags,
+        sourceDocId: docId,
+        x: Math.round(b.x + b.w + AI_NOTE_GAP_X),
+        y: Math.round(b.y),
+        w: Math.max(260, AI_GROUP_HEADER_MIN_W - Math.round(b.w) - AI_NOTE_GAP_X),
+        h: Math.max(AI_NOTE_HEIGHT, Math.round(b.h)),
+        zIndex: nextZIndex(state),
+      }
+    }
+    writtenNoteDocs.add(docId)
+    return { applied: true, op: 'add_paper_note', docId }
+  }
+
+  function writeConnector(cmd) {
+    const from = groupTargetForDoc(String(cmd.from_doc_id || '').trim())
+    const to = groupTargetForDoc(String(cmd.to_doc_id || '').trim())
+    const found = from && to ? findConnectorBetweenTargets(state, from, to) : null
+    if (!found) {
+      const res = getInner().applyCommand(cmd)
+      if (res.applied) writtenConnectorIds.add(res.connectorId)
+      return res
+    }
+    const { conn, reversed } = found
+    if (writtenConnectorIds.has(conn.id)) return { applied: false, op: 'connect_papers' }
+    const relType = RELATION_TYPES.includes(cmd.relation_type) ? cmd.relation_type : 'related'
+    if (reversed) [conn.from, conn.to] = [conn.to, conn.from]
+    conn.relationType = relType
+    conn.label = String(cmd.label || '').trim().slice(0, 56)
+    conn.description = String(cmd.explanation || cmd.description || '').trim().slice(0, 600)
+    conn.arrow = relType === 'compares' || relType === 'related' ? 'both' : 'end'
+    writtenConnectorIds.add(conn.id)
+    return { applied: true, op: 'connect_papers', connectorId: conn.id }
+  }
+
+  function applyCommand(cmd) {
+    if (!cmd || typeof cmd !== 'object') return { applied: false }
+    const op = String(cmd.op || '').trim().toLowerCase()
+    if (op === 'set_title') {
+      const title = String(cmd.title || '').trim().slice(0, 120)
+      if (!title) return { applied: false, op }
+      suggestedTitle = title
+      return { applied: true, op, title }
+    }
+    if (op === 'create_zone' || op === 'add_paper') return { applied: false, op }
+    if (op === 'add_paper_note') return writeNote(cmd)
+    if (op === 'connect_papers') return writeConnector(cmd)
+    return getInner().applyCommand(cmd)
+  }
+
+  function getSummary() {
+    const innerSummary = inner?.getSummary()
+    return {
+      suggestedTitle,
+      zones: 0,
+      papers: getPlacedDocIds(state).size,
+      newPapers: 0,
+      externalPapers: innerSummary?.externalPapers || 0,
+      notes: writtenNoteDocs.size,
+      connectors: writtenConnectorIds.size,
+      hasMatrix: Boolean(innerSummary?.hasMatrix),
+      hasSynthesis: Boolean(innerSummary?.hasSynthesis),
+      bounds: computeContentBounds(state),
+    }
+  }
+
+  return { applyCommand, getSummary }
 }

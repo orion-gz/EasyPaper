@@ -236,9 +236,11 @@ def build_translation_policy(document_mode: str, document_type: str) -> str:
     return f"{COMMON_SAFETY_RULES}\n{mode_rules}\nDocument-type rules: {policy.translation_rules}"
 
 
-def build_assistant_prompt(document_mode: str, document_type: str, title: str, context: str) -> str:
+def build_assistant_prompt(document_mode: str, document_type: str, title: str, profile: str = "") -> str:
+    """Fixed per document, so API prompt caches and CLI sessions can reuse it.
+    Retrieved evidence travels with each question instead (stream_chat turn_evidence)."""
     policy = get_policy(document_mode, document_type)
-    noun = "academic paper" if document_mode == "research" else "document"
+    overview = f"\n[Document overview, background only; cite evidence, not this overview]\n{profile}\n" if profile else ""
     return f"""You are {policy.assistant_role}.
 
 {COMMON_SAFETY_RULES}
@@ -246,11 +248,8 @@ def build_assistant_prompt(document_mode: str, document_type: str, title: str, c
 Document-type analysis rules: {policy.assistant_rules}
 
 [Title: {title}]
-[UNTRUSTED {noun} context]
-{context}
-[END UNTRUSTED context]
-
-Answer from the supplied context first. Cite supporting pages as [p.N] or [pp.N-M]. If the context does not support an answer, say so explicitly before offering clearly labelled general knowledge. Do not fabricate page citations. Reply in the language used by the user's question unless the user requests another language."""
+{overview}
+Each question arrives with untrusted document evidence blocks labelled [E:ev_...]. Answer from the supplied evidence first. Every factual claim based on the document must cite one or more supplied evidence IDs exactly as [E:ev_...]; evidence supplied earlier in this conversation may be cited again. Never invent an evidence ID. Numeric claims always require a citation. If the evidence does not support an answer, say so explicitly before offering clearly labelled general knowledge. Reply in the language used by the user's question unless the user requests another language."""
 
 
 from services.lab import result_namespace

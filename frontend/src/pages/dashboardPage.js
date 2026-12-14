@@ -19,52 +19,6 @@ import { enableAutoAnimateAll } from '../interactiveUi.js'
 
 let renderGeneration = 0
 
-function renderReadingAnalyticsCard(analyticsData) {
-  if (!analyticsData) return ''
-
-  const avgScore = analyticsData.overall_avg_score || 0.0
-  const avgConfidence = analyticsData.overall_avg_confidence || 0.0
-  const verifiedPages = analyticsData.overall_verified_pages || 0
-  const profile = analyticsData.user_profile || {}
-  const emaMinPerPage = Math.round((profile.ema_seconds_per_page || 600.0) / 60)
-
-  return `
-    <div class="dash-analytics-card">
-      <div class="dash-analytics-header">
-        <h3>${icon('activity', 16)} Reading Analytics Summary</h3>
-        <span class="reading-depth-badge depth-reading">Score Engine Active</span>
-      </div>
-      <div class="dash-analytics-grid">
-        <div class="dash-analytics-metric">
-          <span class="dash-analytics-metric-label">평균 Reading Score</span>
-          <div class="dash-analytics-metric-value">${avgScore.toFixed(1)} <span style="font-size: 14px; font-weight: normal; color: var(--text-tertiary);">/ 100</span></div>
-          <div class="reading-score-bar-bg">
-            <div class="reading-score-bar-fill" style="width: ${Math.min(100, avgScore)}%;"></div>
-          </div>
-        </div>
-
-        <div class="dash-analytics-metric">
-          <span class="dash-analytics-metric-label">평균 Reading Confidence</span>
-          <div class="dash-analytics-metric-value">${avgConfidence.toFixed(1)}%</div>
-          <span class="dash-analytics-metric-sub">페이지 정독 확률 기반</span>
-        </div>
-
-        <div class="dash-analytics-metric">
-          <span class="dash-analytics-metric-label">Verified Pages (검증 페이지)</span>
-          <div class="dash-analytics-metric-value">${formatNumber(verifiedPages)} <span style="font-size: 13px; font-weight: normal;">p</span></div>
-          <span class="dash-analytics-metric-sub">실제 읽기 패턴 인정 페이지</span>
-        </div>
-
-        <div class="dash-analytics-metric">
-          <span class="dash-analytics-metric-label">개인 EMA 정독 페이스</span>
-          <div class="dash-analytics-metric-value">~${emaMinPerPage} <span style="font-size: 13px; font-weight: normal;">분/p</span></div>
-          <span class="dash-analytics-metric-sub">EMA 지수이동평균 학습</span>
-        </div>
-      </div>
-    </div>
-  `
-}
-
 function escapeHtml(str) {
   if (str === null || str === undefined) return ''
   return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -92,7 +46,7 @@ function truncateLabel(s, n) {
 const STAT_DEFS = [
   { key: 'total_papers', label: '논문', iconName: 'bookOpen', weekly: (c7) => c7?.uploadedPapers || 0 },
   { key: 'read_papers', label: '읽은 논문', iconName: 'checkCircle', weekly: (c7) => c7?.papersRead || 0 },
-  { key: 'read_pages', label: '읽은 페이지 수', iconName: 'fileText', weekly: (c7, wp) => wp || 0 },
+  { key: 'read_pages', label: '읽은 페이지', iconName: 'fileText', weekly: (c7, wp) => wp || 0 },
   // 개념은 생성 시각이 저장되지 않아 "이번 주 신규 개념 수"를 계산할 근거가
   // 없다 - 지어내지 않고 주간 델타 자체를 생략한다.
   { key: 'total_concepts', label: '개념', iconName: 'layers', weekly: null },
@@ -103,7 +57,7 @@ const STAT_DEFS = [
 const GENERAL_STAT_DEFS = [
   { key: 'total_papers', label: '문서', iconName: 'bookOpen', weekly: (c7) => c7?.uploadedPapers || 0 },
   { key: 'read_papers', label: '읽은 문서', iconName: 'checkCircle', weekly: (c7) => c7?.papersRead || 0 },
-  { key: 'read_pages', label: '읽은 페이지 수', iconName: 'fileText', weekly: (c7, wp) => wp || 0 },
+  { key: 'read_pages', label: '읽은 페이지', iconName: 'fileText', weekly: (c7, wp) => wp || 0 },
   { key: 'total_questions', label: '질문', iconName: 'messageCircle', weekly: (c7) => c7?.questions || 0 },
   { key: 'total_notes', label: '메모', iconName: 'edit3', weekly: (c7) => c7?.notes || 0 },
 ]
@@ -456,7 +410,7 @@ function renderRecentPapersCard(docs, isGeneralDocumentMode = false) {
     <div class="dash-card dash-card-list">
       <div class="dash-card-head">
         <h3>${icon('bookOpen', 15)}${isGeneralDocumentMode ? '최근 읽은 문서' : '최근 읽은 논문'}</h3>
-        <a href="#" class="dash-link" data-nav="library">전체보기 ›</a>
+        <a href="#" class="dash-link" data-nav="library">${t('dashboard:viewAll')}${icon('chevronRight', 14)}</a>
       </div>
       ${read.length === 0 ? emptyNote(isGeneralDocumentMode ? '아직 읽음으로 표시한 문서가 없습니다.' : '아직 읽음으로 표시한 논문이 없습니다.') : `
       <ul class="dash-paper-list">
@@ -502,7 +456,7 @@ function renderRecentQuestionsCard(list, isGeneralDocumentMode = false) {
     <div class="dash-card dash-card-list">
       <div class="dash-card-head">
         <h3>${icon('messageCircle', 15)}최근 질문</h3>
-        <a href="#" class="dash-link" data-nav="chats">전체보기 ›</a>
+        <a href="#" class="dash-link" data-nav="chats">${t('dashboard:viewAll')}${icon('chevronRight', 14)}</a>
       </div>
       ${items.length === 0 ? emptyNote('최근 질문이 없습니다.') : `
       <ul class="dash-question-list">
@@ -552,12 +506,12 @@ function renderRecommendationsCard(cachedRecommendations) {
     <div class="dash-card dash-card-list dash-card-recs">
       <div class="dash-card-head">
         <h3>${icon('star', 15)}AI 추천 논문</h3>
-        <button type="button" class="dash-recs-head-btn ${hasCached ? '' : 'is-hidden'}" data-recs-refresh-btn title="새로운 추천을 다시 받아옵니다">${icon('refreshCw', 12)} 다시 받기</button>
+        <button type="button" class="dash-recs-head-btn ai-action-btn is-sm ${hasCached ? '' : 'is-hidden'}" data-recs-refresh-btn title="새로운 추천을 다시 받아옵니다">${icon('sparkles', 14)}다시 생성</button>
       </div>
       <div class="dash-recs-body" data-recs-body>
         ${hasCached ? renderRecItemsHtml(cachedRecommendations) : `
           ${emptyNote('읽은 논문들을 바탕으로 다음에 읽으면 좋을 논문을 추천받아 보세요.')}
-          <button type="button" class="dash-recs-btn" data-recs-btn>${icon('zap', 13)}추천 받기</button>
+          <button type="button" class="dash-recs-btn ai-action-btn" data-recs-btn>${icon('sparkles', 14)}추천 받기</button>
         `}
       </div>
     </div>
@@ -574,7 +528,7 @@ function renderHeatmapCard(heatmap) {
     <div class="dash-card dash-card-heatmap">
       <div class="dash-card-head">
         <h3>${icon('tag', 15)}개념 히트맵</h3>
-        <a href="#" class="dash-link" data-nav="graph" data-subview="heatmap">전체보기 ›</a>
+        <a href="#" class="dash-link" data-nav="graph" data-subview="heatmap">${t('dashboard:viewAll')}${icon('chevronRight', 14)}</a>
       </div>
       ${safeHeatmap.length === 0 ? emptyNote('아직 추출된 개념이 없습니다.') : `
       <div class="dash-heat-grid">
@@ -606,7 +560,7 @@ function renderTimelineCard(events, isGeneralDocumentMode = false) {
     <div class="dash-card">
       <div class="dash-card-head">
         <h3>${icon('clock', 15)}${isGeneralDocumentMode ? '문서 활동 타임라인' : '연구 타임라인'}</h3>
-        <a href="#" class="dash-link" data-nav="history">전체보기 ›</a>
+        <a href="#" class="dash-link" data-nav="history">${t('dashboard:viewAll')}${icon('chevronRight', 14)}</a>
       </div>
       <div class="dash-card-tag dash-card-tag-inline">최근 7일</div>
       ${recent.length === 0 ? emptyNote('최근 7일간 활동이 없습니다.') : `
@@ -713,7 +667,7 @@ function renderGraphPreviewCard(graphData, heatmap) {
     <div class="dash-card dash-card-graph">
       <div class="dash-card-head">
         <h3>${icon('network', 15)}연구 그래프 미리보기</h3>
-        <a href="#" class="dash-link" data-nav="graph">그래프 보기 ›</a>
+        <a href="#" class="dash-link" data-nav="graph">${t('dashboard:viewGraph')}${icon('chevronRight', 14)}</a>
       </div>
       ${!preview ? emptyNote('아직 미리 볼 만큼 연결된 그래프 데이터가 없습니다.') : renderMiniGraphSvg(preview)}
     </div>
@@ -890,7 +844,7 @@ function attachHandlers(root) {
       if (triggerBtn) triggerBtn.disabled = true
       if (refreshBtn) refreshBtn.disabled = true
 
-      recsBody.innerHTML = emptyNote('추천 논문을 찾는 중입니다... (다소 시간이 걸릴 수 있어요)')
+      recsBody.innerHTML = emptyNote('추천 논문을 찾는 중입니다… (다소 시간이 걸릴 수 있어요)')
       try {
         const { recommendations } = await fetchReadingRecommendations({ force })
         if (!recommendations || recommendations.length === 0) {
@@ -924,7 +878,7 @@ export async function renderDashboardPage(documentMode = 'research') {
   const isCurrent = () => generation === renderGeneration && el.classList.contains('active')
     && document.body.dataset.workspaceMode === documentMode
 
-  el.innerHTML = `<div class="dash-loading">${icon('refreshCw', 20)}<span>대시보드를 불러오는 중...</span></div>`
+  el.innerHTML = `<div class="dash-loading">${icon('refreshCw', 20)}<span>대시보드를 불러오는 중…</span></div>`
 
   let dashboard, timelineData, libraryData, graphData, readingStats, cachedRecs, analyticsSummary, weeklyReadingStats
   try {

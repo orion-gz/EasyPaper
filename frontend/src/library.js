@@ -312,7 +312,8 @@ export async function fetchLibraryReferences(docId) {
 export async function resolveLibraryReference(docId, refNum) {
   const res = await fetch(`${API_BASE}/library/${docId}/references/${encodeURIComponent(refNum)}`)
   if (!res.ok) {
-    if (res.status === 404) return null
+    // 409: local-only document, external lookups are off - same as no match
+    if (res.status === 404 || res.status === 409) return null
     throw new Error('참고문헌 링크 조회 실패')
   }
   return res.json()
@@ -572,5 +573,68 @@ export async function analyzeReference({ docId, targetLang, pageNum }, refKey, f
     body: JSON.stringify({ target_lang: targetLang, force, page_num: pageNum }),
   })
   if (!response.ok) throw new Error('Reference analysis failed')
+  return response.json()
+}
+
+function unnumberedEquationBBox(target) {
+  if (!target || target.label !== 'Equation') return null
+  const left = Number(target.left)
+  const top = Number(target.top)
+  const width = Number(target.width)
+  const height = Number(target.height)
+  if (![left, top, width, height].every(Number.isFinite)) return null
+  return {
+    left: Math.round(left * 100) / 100,
+    top: Math.round(top * 100) / 100,
+    width: Math.round(width * 100) / 100,
+    height: Math.round(height * 100) / 100,
+  }
+}
+
+export async function fetchFigureExplanation({ docId, targetLang }, target) {
+  const { label, page } = target
+  const query = new URLSearchParams({
+    label,
+    target_lang: targetLang,
+    figure_page: String(page),
+  })
+  const bbox = unnumberedEquationBBox(target)
+  if (bbox) {
+    query.set('left', String(bbox.left))
+    query.set('top', String(bbox.top))
+    query.set('width', String(bbox.width))
+    query.set('height', String(bbox.height))
+  }
+  const response = await fetch(`${API_BASE}/library/${docId}/figures/explanation?${query}`)
+  if (!response.ok) throw new Error('Figure explanation lookup failed')
+  return response.json()
+}
+
+export async function explainFigure({ docId, targetLang }, target, force = false) {
+  const { label, page } = target
+  const payload = {
+    label,
+    target_lang: targetLang,
+    figure_page: page,
+    force,
+  }
+  const bbox = unnumberedEquationBBox(target)
+  if (bbox) payload.bbox = bbox
+  const response = await fetch(`${API_BASE}/library/${docId}/figures/explanation`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok) {
+    let body = null
+    try { body = await response.json() } catch {}
+    const detail = body?.detail
+    const code = body?.code || (detail && typeof detail === 'object' ? detail.code : null)
+    const msg = body?.fallback || (detail && typeof detail === 'object' ? detail.fallback : detail) || 'Figure explanation failed'
+    const err = new Error(typeof msg === 'string' ? msg : 'Figure explanation failed')
+    err.status = response.status
+    err.code = code || null
+    throw err
+  }
   return response.json()
 }

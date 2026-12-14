@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { mockBaseRoutes, gotoApp, activeReader, openReaderTools, SAMPLE_PDF_A } from './helpers.js'
+import { mockBaseRoutes, gotoApp, openAiPanel, SAMPLE_PDF_A } from './helpers.js'
 test.setTimeout(60_000)
 
 const docs = [
@@ -12,9 +12,8 @@ test('regression: composing Enter must not send unfinished chat', async ({page})
  let sends=0
  await page.route('**/api/chat/stream',route=>{sends++;return route.fulfill({contentType:'text/event-stream',body:'data: [DONE]\n\n'})})
  await gotoApp(page)
- await page.evaluate(()=>location.hash='viewer?id=audit-a')
- await openReaderTools(activeReader(page))
- const input=activeReader(page).locator('#chat-input')
+ await openAiPanel(page,'audit-a')
+ const input=page.locator('#ai-panel-input')
  await input.fill('아직 작성 중')
  await input.dispatchEvent('keydown',{key:'Enter',code:'Enter',isComposing:true,keyCode:229,bubbles:true})
  await page.waitForTimeout(300)

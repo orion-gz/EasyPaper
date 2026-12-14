@@ -104,34 +104,28 @@ test('A2UI primitives, reactive bindings, quiz grading, SandboxVisual bridge, an
       openai_api_key: 'sk-test', gemini_api_key: '', claude_api_key: '', translation_prompt_template: '',
     }),
   }))
-  await page.route('**/api/chat/sessions*', route => route.fulfill({
-    status: 200, contentType: 'application/json',
-    body: JSON.stringify({
-      sessions: [{
-        doc_id: docA.id, title: docA.metadata.title, filename: docA.filename,
-        created_at: docA.created_at, last_message_at: docA.created_at,
-        document_mode: 'research', document_type: 'research_paper',
-      }],
-    }),
-  }))
+  const conversation = { id: 'conv_doc_1', kind: 'document', target: docA.id, target_label: docA.metadata.title, title: docA.metadata.title, legacy: 0, created_at: docA.created_at }
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({
+        json: {
+          conversation,
+          messages: [
+            { id: 1, role: 'user', content: 'Summarize with quiz', content_revision: 1, stale: false },
+            {
+              id: 2,
+              role: 'assistant',
+              content: 'Here is the summary.',
+              content_revision: 1,
+              stale: false,
+              evidence: [],
+              ui: SAVED_PRIMITIVES_SURFACE,
+            },
+          ],
+        },
+      })
+    : route.fulfill({ json: { conversations: [conversation] } }))
   await page.route('**/api/library/*/pdf', route => route.fulfill({
     status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
-  }))
-  await page.route(`**/api/chat/${docA.id}/history`, route => route.fulfill({
-    status: 200, contentType: 'application/json',
-    body: JSON.stringify({
-      history: [
-        { role: 'user', content: 'Summarize with quiz', content_revision: 1, stale: false },
-        {
-          role: 'assistant',
-          content: 'Here is the summary.',
-          content_revision: 1,
-          stale: false,
-          evidence: [],
-          ui: SAVED_PRIMITIVES_SURFACE,
-        },
-      ],
-    }),
   }))
 
   const chatRequests = []
@@ -154,10 +148,10 @@ test('A2UI primitives, reactive bindings, quiz grading, SandboxVisual bridge, an
 
   await gotoApp(page)
   await page.click('.sidebar-nav-item[data-page="chats"]')
-  await page.click('.aic-action-btn[data-action="chat"]')
-  await expect(page.locator('#chat-drawer')).toHaveClass(/open/)
+  await page.click('#page-chats .aic-row')
+  await expect(page.locator('#ai-panel-inline')).toBeVisible()
 
-  const surface = page.locator('#chat-drawer-messages .a2ui-surface').first()
+  const surface = page.locator('#ai-panel-inline-messages .a2ui-surface').first()
   await expect(surface).toBeVisible()
   await expect(surface.locator('.a2ui-metric-value')).toHaveText('94.2%')
 
@@ -186,14 +180,14 @@ test('A2UI primitives, reactive bindings, quiz grading, SandboxVisual bridge, an
   expect(chatRequests[0].ui_action.context['/quiz/q1']).toBe('a')
 
   // Verify SandboxVisual iframe isolation attributes, tight height (no 640px grey band), & postMessage action bridge
-  const frameEl = page.locator('#chat-drawer-messages iframe.a2ui-sandbox-frame').last()
+  const frameEl = page.locator('#ai-panel-inline-messages iframe.a2ui-sandbox-frame').last()
   await expect(frameEl).toBeVisible()
   expect(await frameEl.getAttribute('sandbox')).toBe('allow-scripts')
   await page.waitForTimeout(200)
   const frameBox = await frameEl.boundingBox()
   expect(frameBox.height).toBeLessThan(360)
 
-  const frame = page.frameLocator('#chat-drawer-messages iframe.a2ui-sandbox-frame').last()
+  const frame = page.frameLocator('#ai-panel-inline-messages iframe.a2ui-sandbox-frame').last()
   await expect(frame.locator('#box')).toHaveText('Sandbox Ready')
   await frame.locator('#go').click()
   await expect.poll(() => chatRequests.length).toBe(2)
@@ -203,9 +197,9 @@ test('A2UI primitives, reactive bindings, quiz grading, SandboxVisual bridge, an
 
 test('Compare chat streams A2UI Table patches and supports sorting/filtering', async ({ page }) => {
   await mockBaseRoutes(page, { documents: [docA, docB] })
-  await page.route('**/api/chat/compare/history*', route => route.fulfill({
-    status: 200, contentType: 'application/json', body: JSON.stringify({ history: [], compare_id: 'cmp_1' }),
-  }))
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({ json: { messages: [] } })
+    : route.fulfill({ json: { conversations: [] } }))
   const tableSurface = {
     version: '1.0',
     surfaceId: 'cmp_9',
@@ -235,6 +229,7 @@ test('Compare chat streams A2UI Table patches and supports sorting/filtering', a
       status: 200,
       contentType: 'text/event-stream',
       body: sse([
+        ['conversation', { id: 'conv_cmp_1', kind: 'compare', target: `${docA.id},${docB.id}`, title: 'Compare' }],
         ['answer', { delta: 'Comparison ready.' }],
         ['a2ui_status', { state: 'building' }],
         ['a2ui_patch', tableSurface],
@@ -246,14 +241,13 @@ test('Compare chat streams A2UI Table patches and supports sorting/filtering', a
 
   await gotoApp(page)
   await page.evaluate((hash) => { location.hash = hash }, `#compare?ids=${docA.id},${docB.id}`)
-  await expect(page.locator('#compare-chat-input')).toBeVisible()
-  await page.fill('#compare-chat-input', 'Compare scores')
-  await page.click('#compare-chat-send-btn')
+  await expect(page.locator('#ai-panel')).toBeVisible()
+  await page.fill('#ai-panel-input', 'Compare scores')
+  await page.click('#ai-panel-send')
 
-  const table = page.locator('#compare-chat-messages .a2ui-table-card')
+  const table = page.locator('#ai-panel-messages .a2ui-table-card')
   await expect(table).toBeVisible()
   await expect(table.locator('tbody tr')).toHaveCount(2)
-  // SandboxVisual is now allowed by default (even on Ollama) unless user turns toggle off
   expect(compareRequests[0].enable_ui).toBe(true)
   expect(compareRequests[0].enable_sandbox_visual).toBe(true)
 
@@ -329,23 +323,25 @@ test('ArchitectureDiagram inspector and FormulaExplorer live curve plotter work 
   await page.route('**/api/library/*/pdf', route => route.fulfill({
     status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
   }))
-  await page.route(`**/api/chat/${docA.id}/history`, route => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({
-      history: [
-        { role: 'user', content: 'Show architecture and formula', content_revision: 1, stale: false },
-        { role: 'assistant', content: 'Here are the block diagram and interactive equation.', content_revision: 1, stale: false, evidence: [], ui: vizSurface },
-      ],
-    }),
-  }))
+  const conversation = { id: 'conv_viz_1', kind: 'document', target: docA.id, target_label: docA.metadata.title, title: docA.metadata.title, legacy: 0, created_at: docA.created_at }
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({
+        json: {
+          conversation,
+          messages: [
+            { id: 1, role: 'user', content: 'Show architecture and formula', content_revision: 1, stale: false },
+            { id: 2, role: 'assistant', content: 'Here are the block diagram and interactive equation.', content_revision: 1, stale: false, evidence: [], ui: vizSurface },
+          ],
+        },
+      })
+    : route.fulfill({ json: { conversations: [conversation] } }))
 
   await gotoApp(page)
   await page.evaluate(id => { location.hash = `#viewer?id=${id}` }, docA.id)
-  await page.waitForTimeout(1200)
-  const reader = activeReader(page)
-  await openReaderTools(reader)
-  const viewerSurface = reader.locator('#chat-messages .a2ui-surface').first()
+  await expect(page.locator('.workspace-document-frame:not([hidden])').contentFrame().locator('#document-find')).toBeVisible({ timeout: 20000 })
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('#ai-panel')).toBeVisible()
+  const viewerSurface = page.locator('#ai-panel-messages .a2ui-surface').first()
   await expect(viewerSurface).toBeVisible({ timeout: 10000 })
 
   // Click ArchitectureDiagram node -> opens inspector with detail & shape
@@ -370,6 +366,9 @@ test('Research Graph chat streams SandboxVisual without ReferenceError or iframe
   const pageErrors = []
   page.on('pageerror', err => pageErrors.push(err.message))
   await mockBaseRoutes(page, { documents: [docA, docB] })
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({ json: { messages: [] } })
+    : route.fulfill({ json: { conversations: [] } }))
   await page.route('**/api/library/graph', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
@@ -387,30 +386,30 @@ test('Research Graph chat streams SandboxVisual without ReferenceError or iframe
     status: 200,
     contentType: 'text/event-stream',
     body: sse([
+      ['conversation', { id: 'conv_rg_1', kind: 'graph', target: 'graph', title: 'Graph' }],
       ['answer', { delta: 'Graph synthesis complete.' }],
       ['a2ui_status', { state: 'building' }],
       ['a2ui', SANDBOX_SURFACE],
-      ['done', {}],
+      ['done', { answer_message_id: 1 }],
     ]),
   }))
 
   await gotoApp(page)
   await page.click('.sidebar-nav-item[data-page="graph"]')
   await expect(page.locator('#page-graph.active')).toBeVisible()
-  await page.locator('#rg-ask-ai-btn').click()
-  await expect(page.locator('#rg-chat-input')).toBeVisible()
-  await page.fill('#rg-chat-input', 'Visualize graph relation')
-  await page.click('#rg-chat-send-btn')
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('#ai-panel')).toBeVisible()
+  await page.fill('#ai-panel-input', 'Visualize graph relation')
+  await page.click('#ai-panel-send')
 
   // Verify iframe renders cleanly and does NOT trip self-navigation error banner
-  const frameEl = page.locator('#rg-chat-messages iframe.a2ui-sandbox-frame').first()
+  const frameEl = page.locator('#ai-panel-messages iframe.a2ui-sandbox-frame').first()
   await expect(frameEl).toBeVisible()
   await page.waitForTimeout(300)
-  await expect(page.locator('#rg-chat-messages .a2ui-sandbox-error')).toHaveClass(/hidden/)
-  const frame = page.frameLocator('#rg-chat-messages iframe.a2ui-sandbox-frame').first()
+  await expect(page.locator('#ai-panel-messages .a2ui-sandbox-error')).toHaveClass(/hidden/)
+  const frame = page.frameLocator('#ai-panel-messages iframe.a2ui-sandbox-frame').first()
   await expect(frame.locator('#box')).toHaveText('Sandbox Ready')
-  // Composer must re-enable cleanly after completion (no ReferenceError)
-  await expect(page.locator('#rg-chat-input')).toBeEnabled()
+  await expect(page.locator('#ai-panel-input')).toBeEnabled()
   expect(pageErrors.filter(m => !m.includes('localStorage'))).toEqual([])
 })
 
@@ -521,33 +520,24 @@ test('5 new declarative widgets (AlgorithmStepper, LineScatterChart, MatrixHeatm
   }
 
   await mockBaseRoutes(page, { documents: [docA, docB] })
-  await page.route('**/api/chat/sessions*', route => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({
-      sessions: [{
-        doc_id: docA.id, title: docA.metadata.title, filename: docA.filename,
-        created_at: docA.created_at, last_message_at: docA.created_at,
-        document_mode: 'research', document_type: 'research_paper',
-      }],
-    }),
-  }))
-  await page.route(`**/api/chat/${docA.id}/history`, route => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({
-      history: [
-        { role: 'user', content: 'Show all 5 new widgets', content_revision: 1, stale: false },
-        { role: 'assistant', content: 'Here are the 5 declarative widgets.', content_revision: 1, stale: false, evidence: [], ui: new5Surface },
-      ],
-    }),
-  }))
+  const conversation = { id: 'conv_new5', kind: 'document', target: docA.id, target_label: docA.metadata.title, title: docA.metadata.title, legacy: 0, created_at: docA.created_at }
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({
+        json: {
+          conversation,
+          messages: [
+            { id: 1, role: 'user', content: 'Show all 5 new widgets', content_revision: 1, stale: false },
+            { id: 2, role: 'assistant', content: 'Here are the 5 declarative widgets.', content_revision: 1, stale: false, evidence: [], ui: new5Surface },
+          ],
+        },
+      })
+    : route.fulfill({ json: { conversations: [conversation] } }))
 
   await gotoApp(page)
   await page.click('.sidebar-nav-item[data-page="chats"]')
-  await page.click('.aic-action-btn[data-action="chat"]')
-  await expect(page.locator('#chat-drawer')).toHaveClass(/open/)
-  const surface = page.locator('#chat-drawer-messages .a2ui-surface').first()
+  await page.click('#page-chats .aic-row')
+  await expect(page.locator('#ai-panel-inline')).toBeVisible()
+  const surface = page.locator('#ai-panel-inline-messages .a2ui-surface').first()
   await expect(surface).toBeVisible()
 
   // 1. AlgorithmStepper: initial step 1 -> click Next -> step 2 & state chips + dynamic KaTeX

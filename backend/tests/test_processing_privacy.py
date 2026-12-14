@@ -90,7 +90,7 @@ def test_chat_policy_blocks_before_rate_accounting(test_client, monkeypatch):
     calls = []
     monkeypatch.setattr(chat_router, "enforce_rate_limit", lambda *_args: calls.append(True))
     try:
-        response = test_client.post("/api/chat/suggestions", json={
+        response = test_client.post("/api/chat/stream", json={
             "session_id": session_id, "messages": [{"role": "user", "content": "question"}],
         })
     finally:
@@ -110,16 +110,19 @@ def test_system_settings_never_returns_key_material(test_client, monkeypatch):
     monkeypatch.setattr(auth_router, "get_openai_api_key", lambda: "sk-secret-1234")
     monkeypatch.setattr(auth_router, "get_gemini_api_key", lambda: "gem-secret-5678")
     monkeypatch.setattr(auth_router, "get_claude_api_key", lambda: "claude-secret-9012")
+    monkeypatch.setattr(auth_router, "get_github_token", lambda: "ghp-secret-3456")
     response = test_client.get("/api/settings/system")
     assert response.status_code == 200
     payload = response.json()
     assert "openai_api_key" not in payload
     assert "gemini_api_key" not in payload
     assert "claude_api_key" not in payload
+    assert "github_token" not in payload
     assert payload["api_keys"] == {
         "openai": {"configured": True, "masked": "••••1234"},
         "gemini": {"configured": True, "masked": "••••5678"},
         "claude": {"configured": True, "masked": "••••9012"},
+        "github": {"configured": True, "masked": "••••3456"},
     }
     assert "secret" not in response.text
 
@@ -127,10 +130,11 @@ def test_system_settings_never_returns_key_material(test_client, monkeypatch):
 def test_system_settings_empty_keeps_keys_and_delete_flag_removes_one(test_client, monkeypatch):
     import routers.auth as auth_router
 
-    existing = {"openai": "openai-old", "gemini": "gemini-old", "claude": "claude-old"}
+    existing = {"openai": "openai-old", "gemini": "gemini-old", "claude": "claude-old", "github": "github-old"}
     monkeypatch.setattr(auth_router, "get_openai_api_key", lambda: existing["openai"])
     monkeypatch.setattr(auth_router, "get_gemini_api_key", lambda: existing["gemini"])
     monkeypatch.setattr(auth_router, "get_claude_api_key", lambda: existing["claude"])
+    monkeypatch.setattr(auth_router, "get_github_token", lambda: existing["github"])
     monkeypatch.setattr(auth_router.venv_manager, "restart_required_for_engine", lambda _engine: False)
     monkeypatch.setattr(auth_router, "update_translation_prompt_template", lambda _value: None)
     captured = {}
@@ -139,13 +143,14 @@ def test_system_settings_empty_keeps_keys_and_delete_flag_removes_one(test_clien
     body = {
         "ollama_host": "http://localhost:11434", "trans_provider": "ollama", "trans_model": "model",
         "chat_provider": "ollama", "chat_model": "model", "openai_api_key": "",
-        "gemini_api_key": "", "claude_api_key": "", "delete_gemini_api_key": True,
+        "gemini_api_key": "", "claude_api_key": "", "github_token": "", "delete_gemini_api_key": True,
     }
     response = test_client.post("/api/settings/system", json=body)
     assert response.status_code == 200
     assert captured["openai_api_key"] == "openai-old"
     assert captured["gemini_api_key"] == ""
     assert captured["claude_api_key"] == "claude-old"
+    assert captured["github_token"] == "github-old"
 
 
 def test_all_document_ai_entrypoints_block_external_processing(test_client, isolated_dirs, monkeypatch):
@@ -373,3 +378,77 @@ def test_classification_operation_is_allowed_while_pending(monkeypatch):
         {"processing_policy": "inherit", "classification_status": "pending"}, "classification",
     )
     assert status["processing_policy"] == "inherit"
+
+
+def test_figure_explanation_processing_policy_and_status(monkeypatch):
+    from services.processing_policy import document_processing_status
+
+    monkeypatch.setattr("config.get_ollama_host", lambda: "http://localhost:11434")
+    for getter in ("get_trans_provider", "get_chat_provider", "get_analysis_provider", "get_library_provider"):
+        monkeypatch.setattr(f"config.{getter}", lambda: "ollama")
+    monkeypatch.setattr("config.get_figure_provider", lambda: "ollama")
+    assert document_processing_status({"processing_policy": "inherit"})["badge"] == "local_processing"
+
+    monkeypatch.setattr("config.get_figure_provider", lambda: "openai")
+    status = document_processing_status({"processing_policy": "inherit"})
+    assert status["badge"] == "external_transfer"
+    assert "figure_explanation" in status["external_operations"]
+    assert "page_image" in status["transfer_items"]
+
+    with pytest.raises(HTTPException) as exc_info:
+        ensure_processing_allowed({"processing_policy": "local_only"}, "figure_explanation")
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail["code"] == "external_processing_blocked"
+    assert exc_info.value.detail["params"] == {"provider": "openai", "operation": "figure_explanation"}
+
+
+
+def _local_only_doc(isolated_dirs, doc_id):
+    _create_doc(isolated_dirs, doc_id)
+    isolated_dirs["db"].db_update_processing_policy(doc_id, "local_only")
+
+
+def _forbid_openalex(monkeypatch):
+    async def fail(*_args, **_kwargs):
+        raise AssertionError("OpenAlex must not see local-only documents")
+    monkeypatch.setattr("services.reference_linker.resolve_reference", fail)
+    monkeypatch.setattr("services.reference_linker.resolve_paper_metadata", fail)
+
+
+def test_local_only_blocks_reference_and_bibliography_lookups(test_client, isolated_dirs, monkeypatch):
+    import json
+    from services.library import save_page_insight
+    _local_only_doc(isolated_dirs, "lookup-local")
+    save_page_insight("lookup-local", 0, "reference_list", json.dumps({"1": "A. Author. Some Paper. 2020."}))
+    _forbid_openalex(monkeypatch)
+
+    reference = test_client.get("/api/library/lookup-local/references/1")
+    assert reference.status_code == 409
+    assert reference.json()["code"] == "external_processing_blocked"
+
+    bibliography = test_client.get("/api/library/lookup-local/bibliography?refresh=true")
+    assert bibliography.status_code == 200
+    assert bibliography.json() == {"venue": None, "doi": None, "arxiv_id": None, "citation_count": None}
+    assert "bibliography" not in isolated_dirs["db"].db_get_document("lookup-local")["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_reading_recommendations_never_seed_from_local_only(isolated_dirs, monkeypatch):
+    from services import knowledge_graph
+    for doc_id in ("rec-a", "rec-b"):
+        _create_doc(isolated_dirs, doc_id)
+    _local_only_doc(isolated_dirs, "rec-local")
+    seen = []
+
+    async def fake_recommendations(titles, categories):
+        seen.extend(titles)
+        return []
+    monkeypatch.setattr("services.llm_client.generate_reading_recommendations", fake_recommendations)
+
+    await knowledge_graph.get_reading_recommendations("testuser", force=True)
+    assert len(seen) == 2
+
+    isolated_dirs["db"].db_update_processing_policy("rec-a", "local_only")
+    seen.clear()
+    assert await knowledge_graph.get_reading_recommendations("testuser", force=True) == []
+    assert seen == []

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Host-side Lab automation. No backend endpoint runs these privileged commands."""
 import argparse
+import base64
 import contextlib
 import fcntl
 import ipaddress
@@ -97,6 +98,20 @@ def validate_domain(value):
     if len(value) > 253 or not re.fullmatch(r'(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}', value):
         raise argparse.ArgumentTypeError('Use a DNS domain such as lab.example.com.')
     return value.lower()
+
+
+def pattern_type(pattern, message, transform=str):
+    def validate(value):
+        if not re.fullmatch(pattern, value):
+            raise argparse.ArgumentTypeError(message)
+        return transform(value)
+    return validate
+
+
+def validate_port(value):
+    if not re.fullmatch(r'\d+', value) or not 0 < int(value) <= 65535:
+        raise argparse.ArgumentTypeError('Use a port from 1 to 65535.')
+    return str(int(value))
 
 
 def http_json(url, payload=None, timeout=10):
@@ -366,6 +381,27 @@ def diagnose(args):
     return 0 if all(result['ok'] for result in results) else 1
 
 
+def encode_connection_code(values):
+    """One pasteable line for Settings → Lab mode. Never put secrets in it."""
+    body = base64.urlsafe_b64encode(json.dumps(values, separators=(',', ':')).encode()).decode().rstrip('=')
+    return 'easypaper-lab:v1:' + body
+
+
+def connection_code(args):
+    values = {'deployment': args.deployment, 'method': args.method, 'model': args.model}
+    if args.method == 'ssh':
+        if not args.ssh_host or not args.ssh_user:
+            raise OperationError('--method ssh needs --ssh-host and --ssh-user.')
+        values.update(host=args.ssh_host, user=args.ssh_user, port=args.ssh_port)
+    else:
+        if not args.domain:
+            raise OperationError('--method https needs --domain.')
+        values['domain'] = args.domain
+    # Print a code only for a server that is actually answering.
+    check_app()
+    return encode_connection_code(values)
+
+
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
     subs = result.add_subparsers(dest='operation', required=True)
@@ -383,6 +419,14 @@ def parser():
     update.add_argument('--ref', default='origin/main', help='Git revision to deploy from the project repository')
     rollback = subs.add_parser('rollback', help='Restore a saved version AND its data (current data is retained alongside)')
     rollback.add_argument('--snapshot', required=True, help='Snapshot ID printed by update.sh')
+    code = subs.add_parser('connection-code', help='Print the code to paste into Settings → Lab mode (no sudo needed)')
+    code.add_argument('--deployment', choices=['docker', 'systemd'], required=True)
+    code.add_argument('--method', choices=['ssh', 'https'], required=True)
+    code.add_argument('--model', type=validate_model, required=True)
+    code.add_argument('--ssh-host', type=pattern_type(r'[a-zA-Z0-9][a-zA-Z0-9.-]*', 'Use a host name or IPv4 address, without user@.'))
+    code.add_argument('--ssh-user', type=pattern_type(r'[a-zA-Z0-9_][a-zA-Z0-9_.-]*', 'Use a plain SSH user name.'))
+    code.add_argument('--ssh-port', type=validate_port, default='22')
+    code.add_argument('--domain', type=validate_domain)
     for command in [inference, diagnostic, update, rollback]:
         command.add_argument('--deployment', choices=['docker', 'systemd'], required=True)
         command.add_argument('--project', type=Path, default=PROJECT)
@@ -392,6 +436,9 @@ def parser():
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
+        if args.operation == 'connection-code':
+            print(connection_code(args))
+            return 0
         require_host()
         with operation_lock():
             if args.operation == 'inference':

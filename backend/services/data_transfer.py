@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from services import db, library, cache
+from services.conversations import PAGE_KINDS, compare_target
 
 FORMAT = 'easypaper-user-data'
 VERSION = 1
@@ -24,16 +25,24 @@ USER_TABLES = (
     'user_workspace_settings', 'user_language_settings', 'user_reading_profiles',
     'document_mode_metrics', 'reading_time', 'reading_time_receipts',
     'reading_sessions', 'reading_page_evidence', 'paper_reading_stats', 'folders',
-    'research_whiteboards',
+    'research_whiteboards', 'conversations',
 )
+CONVERSATION_MESSAGE_TABLES = ('chats', 'paper2code_chats')
+SCREEN_KINDS = ('graph', 'whiteboard', *PAGE_KINDS)
 DOC_TABLES = (
     'translations', 'chats', 'page_insights', 'document_tasks', 'parsing_diagnostics',
     'reparse_previews', 'chat_evidence', 'paper_concepts', 'annotations', 'memos',
     'annotation_mutations', 'question_papers', 'document_folders',
+    'paper2code_eligibility', 'paper2code_projects', 'paper2code_concepts',
+    'paper2code_comments', 'paper2code_chats',
 )
 TABLES = ('documents', 'compare_sessions', *USER_TABLES, *DOC_TABLES,
           'document_task_pages', 'question_concepts', 'concepts', 'concept_edges', 'paper_edges')
-OPTIONAL_TABLES = frozenset({'research_whiteboards'})
+OPTIONAL_TABLES = frozenset({
+    'research_whiteboards', 'conversations',
+    'paper2code_eligibility', 'paper2code_projects', 'paper2code_concepts',
+    'paper2code_comments', 'paper2code_chats',
+})
 SAFE_ID = re.compile(r'^[A-Za-z0-9_-]+$')
 
 
@@ -65,8 +74,16 @@ def _snapshot(conn, username):
     sessions = docs | {row['id'] for row in tables['compare_sessions']}
     for table in USER_TABLES:
         tables[table] = _rows(conn, table, 'WHERE username = ?', (username,))
+    # Legacy conversation rows are derived from chats and recreated on read.
+    tables['conversations'] = [r for r in tables['conversations'] if not r['legacy']]
+    # Graph, whiteboard and page messages are keyed by their conversation id.
+    sessions |= {r['id'] for r in tables['conversations'] if r['kind'] in SCREEN_KINDS}
     for table in DOC_TABLES:
         tables[table] = _in_rows(conn, table, 'doc_id', sessions if table == 'chats' else docs)
+    # A late answer can land after its conversation was deleted; leave such orphans behind.
+    conversations = {r['id'] for r in tables['conversations']}
+    for table in CONVERSATION_MESSAGE_TABLES:
+        tables[table] = [r for r in tables[table] if r.get('conversation_id') in (None, *conversations)]
     chats = {r['id'] for r in tables['chats']}
     tables['question_papers'] = [r for r in tables['question_papers'] if r['chat_id'] in chats]
     tables['chat_evidence'] = [r for r in tables['chat_evidence'] if r['answer_message_id'] in chats]
@@ -332,6 +349,27 @@ def _remap_and_validate_chat_ui(ui_payload_json, *, live_document_ids, total_pag
     return json.dumps(validated, ensure_ascii=False, sort_keys=True)
 
 
+def _remap_paper2code_chat_code_ref(code_ref_json, concept_ids):
+    """Remap Paper2Code concept IDs embedded inside paper2code_chats.code_ref_json."""
+    if not code_ref_json:
+        return code_ref_json
+    try:
+        ref = json.loads(code_ref_json)
+    except (TypeError, ValueError):
+        return code_ref_json
+    if not isinstance(ref, dict):
+        return code_ref_json
+    changed = False
+    for key in ('concept_id', 'p2c_concept_id'):
+        old_cid = ref.get(key)
+        if isinstance(old_cid, str) and old_cid in concept_ids:
+            ref[key] = concept_ids[old_cid]
+            changed = True
+    if not changed:
+        return code_ref_json
+    return json.dumps(ref, ensure_ascii=False, separators=(',', ':'))
+
+
 def import_archive(username, source, *, preserve_user_settings=False, sync_context=None):
     """Validate and stage before writing. On failure roll back DB and new files."""
     published = []
@@ -346,7 +384,11 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                 if any(not required <= set(row) or not set(row) <= columns for row in rows):
                     raise InvalidArchive('Backup uses an unsupported database schema.')
             maps = {}
-            for table in ('documents', 'folders', 'document_tasks', 'reparse_previews', 'reading_sessions', 'research_whiteboards'):
+            for table in (
+                'documents', 'folders', 'document_tasks', 'reparse_previews',
+                'reading_sessions', 'research_whiteboards',
+                'paper2code_concepts', 'paper2code_comments', 'conversations',
+            ):
                 mapping = {}
                 for row in tables.get(table, []):
                     old = row['id']
@@ -386,7 +428,18 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                 row['doc_ids'] = json.dumps(ids)
             maps['compare_sessions'] = compare
             file_sessions.update(compare)
-            sessions = {**docs, **compare}
+            # A whiteboard conversation goes with its board; drop it and its messages when the board is absent.
+            orphans = {r['id'] for r in tables.get('conversations', [])
+                       if r['kind'] == 'whiteboard' and r['target'] not in maps['research_whiteboards']}
+            if orphans:
+                tables['conversations'] = [r for r in tables['conversations'] if r['id'] not in orphans]
+                tables['chats'] = [r for r in tables['chats']
+                                   if r['doc_id'] not in orphans and r.get('conversation_id') not in orphans]
+                kept = {r['id'] for r in tables['chats']}
+                for table, column in (('chat_evidence', 'answer_message_id'), ('question_papers', 'chat_id'),
+                                      ('question_concepts', 'chat_id')):
+                    tables[table] = [r for r in tables.get(table, []) if r[column] in kept]
+            sessions = {**docs, **compare, **maps['conversations']}
             # Deleted documents may still have reading history. Give those IDs one
             # consistent mapping without recreating deleted documents.
             for table in USER_TABLES:
@@ -437,7 +490,11 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
             order = ('documents', 'compare_sessions', 'folders', 'chats', 'document_tasks', 'reading_sessions',
                      *[t for t in TABLES if t not in ('documents', 'compare_sessions', 'folders', 'chats', 'document_tasks', 'reading_sessions', 'concepts')])
             for table in order:
-                for original in tables.get(table, []):
+                rows = tables.get(table, [])
+                if table == 'chats':
+                    # Sync manifests order rows by shared id; messages must keep their conversation order.
+                    rows = sorted(rows, key=lambda row: row.get('created_at') or '')
+                for original in rows:
                     row = dict(original)
                     old_id = row.get('id')
                     if 'username' in row:
@@ -453,6 +510,8 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         ('chat_id', maps['chats']), ('answer_message_id', maps['chats']),
                         ('concept_id', maps['concepts']), ('concept_id_a', maps['concepts']),
                         ('concept_id_b', maps['concepts']), ('source_session_id', maps['reading_sessions']),
+                        ('p2c_concept_id', maps['paper2code_concepts']),
+                        ('conversation_id', maps['conversations']),
                     ):
                         if column in row and row[column] is not None:
                             # Historical reading rows can outlive permanently deleted documents.
@@ -472,6 +531,22 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                             total_pages_by_new_doc=total_pages_by_new_doc,
                             default_doc_id=chat_default_doc,
                         )
+                    if table == 'conversations':
+                        if row.get('legacy'):
+                            continue
+                        if row['kind'] in ('document', 'paper2code'):
+                            row['target'] = docs[row['target']]
+                            row['session_key'] = f"{row['target']}/conv/{row['id']}"
+                        else:
+                            if row['kind'] == 'whiteboard':
+                                row['target'] = maps['research_whiteboards'][row['target']]
+                            elif row['kind'] == 'compare':
+                                row['target'] = compare_target(map_document_id(doc) for doc in row['target'].split(','))
+                            row['session_key'] = f"conv_{row['id']}"
+                    if table == 'paper2code_chats':
+                        row['code_ref_json'] = _remap_paper2code_chat_code_ref(
+                            row.get('code_ref_json'), maps['paper2code_concepts']
+                        )
                     if table == 'documents':
                         filename = 'article/article.json' if row.get('content_kind') == 'html_article' else 'document.pdf'
                         row['pdf_path'] = str(Path(library.LIBRARY_DIR) / row['id'] / filename)
@@ -480,6 +555,12 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         row['status'] = 'cancelled'
                     if table in ('document_tasks', 'document_task_pages') and row.get('status') in ('queued', 'running', 'retry_wait'):
                         row['status'] = 'cancelled'
+                    if table == 'paper2code_projects':
+                        if row.get('status') == 'generating':
+                            row['status'] = 'failed'
+                        row['active_task_id'] = None
+                    if table == 'paper2code_eligibility' and row.get('status') in ('pending', 'running'):
+                        row['status'] = 'failed'
                     if table in ('user_workspace_settings', 'user_language_settings', 'user_reading_profiles'):
                         if preserve_user_settings:
                             continue
@@ -529,7 +610,9 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
 
 SYSTEM_KEYS = ('ollama_host', 'trans_provider', 'trans_model', 'chat_provider', 'chat_model',
                'default_ai_provider', 'default_ai_model', 'analysis_provider', 'analysis_model',
-               'library_provider', 'library_model', 'openalex_mailto', 'pdf_parser_engine',
+               'library_provider', 'library_model', 'whiteboard_provider', 'whiteboard_model',
+               'paper2code_provider', 'paper2code_model', 'figure_provider', 'figure_model',
+               'openalex_mailto', 'pdf_parser_engine',
                'translation_prompt_template', 'translation_prompt_editor')
 DOC_STORAGE_PREFIXES = (
     'easypaper_annotations_', 'easypaper_memos_all_hidden_', 'easypaper_memos_',
