@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import { alignSentencesToText as align } from '../src/sentenceAlignment.js'
-import { mergePdfHighlightRects, mergePdfSentenceLineRects, projectSourceRects, mappedSentenceRange, sentenceCharParts, contiguousSentenceBounds } from '../src/pdfSentenceGeometry.js'
+import { mergePdfHighlightRects, mergePdfSentenceLineRects, projectSourceRects, mappedSentenceRange, sentenceCharParts, contiguousSentenceBounds, fillUnmappedRanges } from '../src/pdfSentenceGeometry.js'
 import { createFocusBackdropRects } from '../src/focusMode.js'
 
 for (const [full, sources] of [
@@ -100,6 +100,7 @@ test('sourceMappedRanges excludes a PDF.js character between source glyphs', () 
   }
   const map = loadFunction('sourceMappedRanges', 'function getSentenceRects(', {
     document: fakeDocument, getNodeClientRect, pageCoordinates: coordinates, sourceMappingRects: () => projectSourceRects(mapping, viewport),
+    fillUnmappedRanges, alignSentencesToText: align,
   })
   const result = map([{ src: 'AC', source_mapping: mapping }], { nodeRanges: [{ node: { length: 3 }, start: 0, end: 3 }] }, container, 1)
   assert.deepEqual(JSON.parse(JSON.stringify(result[0].charParts)), [{ start: 0, end: 1 }, { start: 2, end: 3 }])

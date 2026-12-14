@@ -52,7 +52,7 @@ import { applyDesktopUpdate } from './desktopUpdate.js'
 import { renderReleaseNotes, installReleaseNotesLinks } from './releaseNotes.js'
 import './styles/release-notes.css'
 import { pageCoordinates } from './pdfCoordinates.js'
-import { mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange, sentenceCharParts, contiguousSentenceBounds } from './pdfSentenceGeometry.js'
+import { mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange, sentenceCharParts, contiguousSentenceBounds, fillUnmappedRanges } from './pdfSentenceGeometry.js'
 import './styles/shell.css'
 import './styles/library-page.css'
 import './styles/research-graph.css'
@@ -17550,7 +17550,7 @@ function sourceMappedRanges(sentences, vtm, container, pageNum) {
       });
     }
   }
-  return sentences.map(sentence => {
+  const ranges = sentences.map(sentence => {
     const mapping = sentence.source_mapping || { status: 'unresolved', segments: [] };
     const boxes = sourceMappingRects(pageNum, mapping);
     const indices = [];
@@ -17580,6 +17580,7 @@ function sourceMappedRanges(sentences, vtm, container, pageNum) {
     return { start: parts[0]?.start ?? -1, end: parts.at(-1)?.end ?? -1,
       text: sentence.src, sourceMapping: mapping, charParts: parts };
   });
+  return fillUnmappedRanges(ranges, vtm.fullText, () => alignSentencesToText(vtm.fullText, sentences.map(s => s.src), pageNum));
 }
 
 function getSentenceRects(sentenceRange, vtm, containerEl) {

@@ -179,18 +179,20 @@ def _find_cross_page_split(item_text: str, current_fitz_text: str, next_fitz_tex
     if len(next_words) < 5:
         return None
 
-    next_head_words = next_words[:200]
-    next_head_str = ' '.join(next_head_words)
     curr_norm_str = ' '.join(_norm_words(current_fitz_text))
 
-    window = 4
-    found_split_word_idx = -1
-    for i in range(5, len(item_words) - window + 1):
-        probe = ' '.join(item_words[i:i + window])
-        if probe in next_head_str:
-            if probe not in curr_norm_str:
-                found_split_word_idx = i
-                break
+    def first_continuation(next_str: str, window: int) -> int:
+        for i in range(5, len(item_words) - window + 1):
+            probe = ' '.join(item_words[i:i + window])
+            if probe in next_str and probe not in curr_norm_str:
+                return i
+        return -1
+
+    found_split_word_idx = first_continuation(' '.join(next_words[:200]), 4)
+    if found_split_word_idx == -1:
+        # The next page may draw a figure or table first, pushing the continuation past
+        # its first 200 words. Anywhere on that page, demand a stricter 8-word match.
+        found_split_word_idx = first_continuation(' '.join(next_words), 8)
 
     if found_split_word_idx == -1:
         return None
@@ -226,7 +228,7 @@ def sanitize_mineru_pages(pages: List[Dict[str, Any]], pdf_path: str) -> List[Di
         for block in curr_p.get("blocks", []):
             txt = block.get("text", "")
             b_type = block.get("type", 0)
-            bbox = block.get("bbox", [0.0, 0.0, 1000.0, 1000.0])
+            bbox = block.get("bbox") or [0.0, 0.0, 1000.0, 1000.0]
 
             # 헤더/푸터 및 저널 메타데이터 블록 정제
             if b_type == 0 and len(txt) < 120 and (bbox[1] < 75.0 or bbox[3] > 905.0):
@@ -245,7 +247,7 @@ def sanitize_mineru_pages(pages: List[Dict[str, Any]], pdf_path: str) -> List[Di
 
                     b_next = dict(block)
                     b_next["text"] = part_next
-                    b_next["bbox"] = [100.0, 100.0, 900.0, 300.0]
+                    b_next["bbox"] = None  # layout matches the real glyphs on the next page
                     spillover_blocks.append(b_next)
                     continue
             new_curr_blocks.append(block)
@@ -305,7 +307,7 @@ def _build_mineru_pages(content_list: Any, total_pages: int = 0, pdf_path: Optio
                 item_next = dict(item)
                 item_next["page_idx"] = p_idx + 1
                 item_next["text"] = part_next
-                item_next["bbox"] = [100.0, 100.0, 900.0, 300.0]
+                item_next["bbox"] = None  # layout matches the real glyphs on the next page
                 adjusted_items.append(item_next)
                 continue
 
@@ -336,11 +338,13 @@ def _build_mineru_pages(content_list: Any, total_pages: int = 0, pdf_path: Optio
             raw_bbox = item.get("bbox")
             if raw_bbox and len(raw_bbox) == 4:
                 bbox = [float(c) for c in raw_bbox]
+            elif "bbox" in item and raw_bbox is None:
+                bbox = None  # cross-page spillover: position comes from the PDF text layer
             else:
                 bbox = [0.0, 0.0, 1000.0, 1000.0]
 
             # 저널 메타데이터/여백 헤더-푸터 추가 방어 (패턴 매칭)
-            if (bbox[1] < 75.0 or bbox[3] > 905.0) and len(txt) < 120:
+            if bbox and (bbox[1] < 75.0 or bbox[3] > 905.0) and len(txt) < 120:
                 if re.search(r'\b(?:Volume\s*\d+|Article\s*[a-z]?\d+|doi:|http[s]?://|www\.|Check\s+for\s+updates|esa|ECOSPHERE)\b', txt, re.IGNORECASE):
                     excluded = True
                 if txt.startswith("<sub>") and txt.endswith("</sub>"):

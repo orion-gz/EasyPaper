@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
-import { normalizePdfText, mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange } from '../src/pdfSentenceGeometry.js'
+import { normalizePdfText, mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange, fillUnmappedRanges } from '../src/pdfSentenceGeometry.js'
 
 import { alignSentencesToText as align } from '../src/sentenceAlignment.js'
 
@@ -87,4 +87,25 @@ test('source mapping from a previous revision cannot highlight', () => {
   assert.equal(sourceMappingMatchesRevision({ source_revision: 'old' }, 'new'), false)
   assert.equal(sourceMappingMatchesRevision({ source_revision: 'new' }, 'new'), true)
   assert.equal(sourceMappingMatchesRevision(null, 'new'), false)
+})
+
+test('sentences without exact source geometry fall back to text-layer alignment', () => {
+  // MinerU keeps inline math as LaTeX, so the backend cannot pin it to PDF glyphs.
+  const fullText = 'Exact sentence here. The raw trials are of size ch × sp, where ch is channels.'
+  const sentences = ['Exact sentence here.', 'The raw trials are of size $c h \\times s p ,$ where ch is channels.']
+  const mapped = { start: 0, end: 20, charParts: [{ start: 0, end: 20 }], sourceMapping: { status: 'exact' } }
+  const unresolved = { start: -1, end: -1, charParts: [], sourceMapping: { status: 'unresolved' } }
+  const ranges = fillUnmappedRanges([mapped, unresolved], fullText, () => align(fullText, sentences))
+  assert.equal(ranges[0], mapped)
+  assert.equal(ranges[1].sourceMapping, undefined)
+  assert.equal(fullText.slice(ranges[1].start, ranges[1].end), 'The raw trials are of size ch × sp, where ch is channels.')
+  assert.equal(fillUnmappedRanges([mapped], fullText, () => assert.fail('aligned without need'))[0], mapped)
+})
+
+test('text-layer fallback never guesses between repeated phrases', () => {
+  const fullText = 'Repeated sentence. Repeated sentence.'
+  const unresolved = { start: -1, end: -1, charParts: [], sourceMapping: { status: 'unresolved' } }
+  const ranges = fillUnmappedRanges([unresolved, unresolved], fullText,
+    () => align(fullText, ['Repeated sentence.', 'Repeated sentence.']))
+  assert.deepEqual(ranges, [unresolved, unresolved])
 })
