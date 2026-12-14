@@ -8133,6 +8133,38 @@ body.light-theme .pdf-equation-explain-btn {
   color: var(--text-primary);
   overflow-wrap: anywhere;
 }
+.update-dev-comment-list {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.update-dev-comment-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.update-dev-comment-version {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--control-accent-text, var(--control-accent));
+  background: color-mix(in srgb, var(--control-accent) 14%, transparent);
+}
+.update-dev-comment-item-text {
+  min-width: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
 
 .current-version-label:hover {
   color: var(--text-primary);

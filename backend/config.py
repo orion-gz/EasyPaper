@@ -57,10 +57,19 @@ GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 # pool"로 분류된다. 선택 사항이라 비워둬도 정상 동작한다.
 OPENALEX_MAILTO = os.getenv("OPENALEX_MAILTO", "")
 
-# 업데이트 다이얼로그 하단에 표시할 한줄 개발자 코멘트를 불러오는 원격 URL.
+# 업데이트 다이얼로그 하단에 표시할 개발자 코멘트를 불러오는 원격 URL.
 # GitHub Gist의 해시 없는 raw URL(https://gist.githubusercontent.com/<user>/<id>/raw/<file>)을
 # 기본값(DEFAULT_DEVELOPER_COMMENT_URL)에 한 번 지정해 두면, 이후에는 프로젝트 저장소를
 # 건드리지 않고 Gist만 수정해 웹·Tauri 앱 양쪽에 즉시 반영할 수 있다.
+# 버전별 누적 형식:
+#   {
+#     "ko": "최신 요약 (구버전 앱 호환용, 선택)",
+#     "en": "Latest summary (optional, for legacy apps)",
+#     "versions": {
+#       "1.7.2": {"ko": "...", "en": "..."},
+#       "1.7.1": {"ko": "...", "en": "..."}
+#     }
+#   }
 # 비어 있거나 응답이 비어 있으면 UI 자체가 표시되지 않는다.
 DEFAULT_DEVELOPER_COMMENT_URL = (
     "https://gist.githubusercontent.com/orion-gz/"
