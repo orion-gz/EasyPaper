@@ -190,79 +190,192 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
   return { open, close, pauseAuto, resumeAuto, run }
 }
 
+const DISPLAY_ONLY_ENV_RE = /\\begin\{(equation\*?|align\*?|gather\*?|eqnarray\*?|multline\*?)\}/
+const BARE_LATEX_CMD_RE = /\\(?:frac|dfrac|tfrac|sqrt|sum|prod|int|iint|iiint|oint|lim|limsup|liminf|log|ln|exp|sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|sinh|cosh|tanh|arg|argmax|argmin|min|max|sup|inf|det|dim|ker|deg|gcd|Pr|mathbf|mathcal|mathbb|mathrm|mathit|mathsf|mathtt|mathfrak|mathscr|boldsymbol|bm|text|textrm|textbf|textit|operatorname|hat|widehat|tilde|widetilde|bar|overline|underline|vec|dot|ddot|left|right|big|Big|bigg|Bigg|cdot|cdots|ldots|vdots|ddots|times|div|pm|mp|circ|bullet|star|oplus|otimes|odot|leq|le|geq|ge|neq|ne|approx|equiv|sim|simeq|cong|propto|ll|gg|in|notin|ni|subset|subseteq|supset|supseteq|cup|cap|setminus|emptyset|varnothing|forall|exists|neg|lnot|land|lor|implies|iff|nabla|partial|infty|top|bot|perp|parallel|angle|triangle|to|rightarrow|leftarrow|leftrightarrow|Rightarrow|Leftarrow|Leftrightarrow|mapsto|alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|vartheta|iota|kappa|lambda|mu|nu|xi|pi|varpi|rho|varrho|sigma|varsigma|tau|upsilon|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Upsilon|Phi|Psi|Omega)\b/
+const BARE_LATEX_ENV_RE = /\\begin\{(equation\*?|align\*?|aligned|gather\*?|gathered|multline\*?|eqnarray\*?|split|cases|dcases|rcases|pmatrix|bmatrix|vmatrix|matrix|array)\}([\s\S]*?)\\end\{\1\}/g
+
+function normalizeLatexForKatex(formula) {
+  return String(formula || '')
+    .trim()
+    .replace(/\\begin\{eqnarray\*?\}/g, '\\begin{aligned}')
+    .replace(/\\end\{eqnarray\*?\}/g, '\\end{aligned}')
+    .replace(/\\begin\{multline\*?\}/g, '\\begin{gathered}')
+    .replace(/\\end\{multline\*?\}/g, '\\end{gathered}')
+}
+
+function isBareLatexMathCommand(text) {
+  if (!text || /[\r\n]/.test(text) || /:\/\/|^[A-Za-z]:\\/.test(text)) return false
+  return BARE_LATEX_CMD_RE.test(text)
+}
+
 function createMathNode(formula, display) {
-  const trimmed = String(formula || '').trim()
-  const encoded = encodeURIComponent(trimmed)
+  const normalized = normalizeLatexForKatex(formula)
+  const useDisplay = Boolean(display) || DISPLAY_ONLY_ENV_RE.test(String(formula || ''))
+  const encoded = encodeURIComponent(normalized)
   const katex = globalThis.window?.katex
   if (katex && typeof katex.renderToString === 'function') {
     try {
-      const html = katex.renderToString(trimmed, {
-        displayMode: display,
+      const html = katex.renderToString(normalized, {
+        displayMode: useDisplay,
         throwOnError: false,
+        strict: 'ignore',
+        trust: false,
         output: 'htmlAndMathml',
       })
-      const wrap = document.createElement(display ? 'div' : 'span')
-      wrap.className = display ? 'katex-display-wrap' : 'katex-inline-wrap'
+      const wrap = document.createElement(useDisplay ? 'div' : 'span')
+      wrap.className = useDisplay ? 'katex-display-wrap' : 'katex-inline-wrap'
       wrap.dataset.formula = encoded
-      wrap.dataset.display = String(display)
+      wrap.dataset.display = String(useDisplay)
       wrap.innerHTML = html
       return wrap
     } catch {
       const errEl = document.createElement('code')
       errEl.className = 'math-error'
       errEl.dataset.formula = encoded
-      errEl.dataset.display = String(display)
-      errEl.textContent = trimmed
+      errEl.dataset.display = String(useDisplay)
+      errEl.textContent = normalized
       return errEl
     }
   }
   const pending = document.createElement('code')
   pending.className = 'math-pending'
   pending.dataset.formula = encoded
-  pending.dataset.display = String(display)
-  pending.textContent = display ? `$$${trimmed}$$` : `$${trimmed}$`
+  pending.dataset.display = String(useDisplay)
+  pending.textContent = useDisplay ? `$$${normalized}$$` : `$${normalized}$`
   return pending
 }
 
-const INLINE_TOKEN_RE = /(\*\*(?:(?!\*\*)[^\n])+?\*\*|`[^`\n]+?`|\$\$[^$\n]+?\$\$|\\\[[^\n]+?\\\]|(?<!\\)(?<!\$)\$(?!\s)[^$\n]+?(?<!\s)\$(?!\$)|\\\([^\n]+?\\\))/g
+function stripOuterMathDelimiters(text) {
+  const trimmed = String(text || '').trim()
+  if ((trimmed.startsWith('$$') && trimmed.endsWith('$$')) || (trimmed.startsWith('\\[') && trimmed.endsWith('\\]'))) {
+    return trimmed.slice(2, -2).trim()
+  }
+  return trimmed
+}
 
-function appendInlineFormatting(parent, text) {
-  const parts = String(text || '').split(INLINE_TOKEN_RE)
+function extractMathAndCode(raw) {
+  let source = String(raw || '')
+  let prefix = '\uE020EQTOK'
+  while (source.includes(prefix)) prefix += 'X'
+  const tokens = []
+  const pushMath = (formula, display) => {
+    const trimmed = String(formula || '').trim()
+    if (!trimmed) return ''
+    const isDisplay = Boolean(display) || DISPLAY_ONLY_ENV_RE.test(trimmed)
+    const id = tokens.push({ kind: 'math', formula: trimmed, display: isDisplay }) - 1
+    return `${prefix}${isDisplay ? 'D' : 'I'}${id}\uE021`
+  }
+  const pushCode = text => {
+    const id = tokens.push({ kind: 'code', text: String(text || '') }) - 1
+    return `${prefix}C${id}\uE021`
+  }
+
+  // 1. Fenced math code blocks (```latex / ```tex / ```math) -> display math
+  source = source.replace(/```(?:latex|tex|math)[ \t]*\r?\n([\s\S]*?)```/gi, (_, body) => {
+    const formula = stripOuterMathDelimiters(body)
+    return formula ? `\n${pushMath(formula, true)}\n` : ''
+  })
+
+  // 2. Other fenced code blocks -> protect as code
+  source = source.replace(/```[A-Za-z0-9_-]*[ \t]*\r?\n([\s\S]*?)```/g, (_, body) => pushCode(body.trim()))
+
+  // 3. Inline backtick spans: unwrap backtick-wrapped LaTeX, protect genuine code spans
+  source = source.replace(/`([^`\n]+?)`/g, (_, inner) => {
+    const trimmed = inner.trim()
+    if (trimmed.length > 4 && ((trimmed.startsWith('$$') && trimmed.endsWith('$$')) || (trimmed.startsWith('\\[') && trimmed.endsWith('\\]')))) {
+      return pushMath(trimmed.slice(2, -2), true)
+    }
+    if (trimmed.length > 4 && trimmed.startsWith('\\(') && trimmed.endsWith('\\)')) {
+      return pushMath(trimmed.slice(2, -2), false)
+    }
+    if (trimmed.length > 2 && trimmed.startsWith('$') && trimmed.endsWith('$') && !trimmed.startsWith('$$') && !/(?<!\\)\$/.test(trimmed.slice(1, -1))) {
+      return pushMath(trimmed.slice(1, -1), false)
+    }
+    if (isBareLatexMathCommand(trimmed)) {
+      return pushMath(trimmed, false)
+    }
+    return pushCode(inner)
+  })
+
+  // 4. Display math: $$...$$ and \[...\] (preserving internal newlines/comments)
+  source = source.replace(/\$\$([\s\S]+?)\$\$/g, (match, formula) => (formula.trim() ? pushMath(formula, true) : match))
+  source = source.replace(/\\{1,2}\[([\s\S]+?)\\{1,2}\]/g, (match, formula) => (formula.trim() ? pushMath(formula, true) : match))
+
+  // 5. Bare LaTeX display environments without outer delimiters
+  source = source.replace(BARE_LATEX_ENV_RE, match => pushMath(match, true))
+
+  // 6. Inline math: \(...\) (including multi-line wraps)
+  source = source.replace(/\\{1,2}\(([\s\S]+?)\\{1,2}\)/g, (match, formula) => (formula.trim() ? pushMath(formula, false) : match))
+
+  // 7. Inline math: $...$ (supports space padding, escaped \$, and guards currency like "$10 and $20")
+  source = source.replace(/(?<!\\)(?<!\$)\$((?:\\\$|[^$\n])+?)(?<!\\)\$(?!\$)/g, (match, formula, offset, full) => {
+    const trimmed = formula.trim()
+    if (!trimmed) return match
+    const afterChar = full[offset + match.length] || ''
+    if (/^\d/.test(trimmed) && /^\d/.test(afterChar)) return match
+    return pushMath(trimmed, false)
+  })
+
+  return { source, prefix, tokens }
+}
+
+function appendInlineTokens(parent, text, prefix, tokens) {
+  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const inlineRe = new RegExp(
+    `(\\*\\*(?:(?!\\*\\*)[^\\n])+?\\*\\*|(?<!\\*)\\*(?!\\s|\\*)(?:(?!\\*)[^\\n])+?(?<!\\s|\\*)\\*(?!\\*)|${escapedPrefix}[DIC]\\d+\uE021)`,
+    'g',
+  )
+  const unescaped = String(text || '').replace(/\\+\*\*/g, '**').replace(/\\\$/g, '$')
+  const parts = unescaped.split(inlineRe)
   for (const part of parts) {
     if (!part) continue
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+    if (part.startsWith(prefix) && part.endsWith('\uE021')) {
+      const id = Number(part.slice(prefix.length + 1, -1))
+      const tok = tokens[id]
+      if (!tok) continue
+      if (tok.kind === 'code') {
+        const code = document.createElement('code')
+        code.textContent = tok.text
+        parent.append(code)
+      } else {
+        parent.append(createMathNode(tok.formula, tok.display))
+      }
+    } else if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       const strong = document.createElement('strong')
       const inner = part.slice(2, -2)
-      if (/[$`]|\\[\[(]/.test(inner)) {
-        appendInlineFormatting(strong, inner)
+      if (inner.includes(prefix) || /\*/.test(inner)) {
+        appendInlineTokens(strong, inner, prefix, tokens)
       } else {
         strong.textContent = inner
       }
       parent.append(strong)
-    } else if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
-      const code = document.createElement('code')
-      code.textContent = part.slice(1, -1)
-      parent.append(code)
-    } else if (part.startsWith('$$') && part.endsWith('$$') && part.length > 4) {
-      parent.append(createMathNode(part.slice(2, -2), true))
-    } else if (part.startsWith('\\[') && part.endsWith('\\]') && part.length > 4) {
-      parent.append(createMathNode(part.slice(2, -2), true))
-    } else if (part.startsWith('$') && part.endsWith('$') && part.length > 2) {
-      parent.append(createMathNode(part.slice(1, -1), false))
-    } else if (part.startsWith('\\(') && part.endsWith('\\)') && part.length > 4) {
-      parent.append(createMathNode(part.slice(2, -2), false))
+    } else if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      const em = document.createElement('em')
+      const inner = part.slice(1, -1)
+      if (inner.includes(prefix)) {
+        appendInlineTokens(em, inner, prefix, tokens)
+      } else {
+        em.textContent = inner
+      }
+      parent.append(em)
     } else {
       parent.append(document.createTextNode(part))
     }
   }
 }
 
+export function renderFormattedInline(parent, text) {
+  if (!parent) return
+  parent.replaceChildren()
+  const { source, prefix, tokens } = extractMathAndCode(text)
+  appendInlineTokens(parent, source, prefix, tokens)
+}
+
 function renderExplanationBody(body, text) {
-  // Collapse multi-line display math blocks onto single lines so line splitting preserves them.
-  const normalized = String(text || '')
-    .replace(/\$\$([\s\S]*?)\$\$/g, (_, f) => `\n$$${f.replace(/\r?\n/g, ' ').trim()}$$\n`)
-    .replace(/\\\[([\s\S]*?)\\\]/g, (_, f) => `\n\\[${f.replace(/\r?\n/g, ' ').trim()}\\]\n`)
-  const lines = normalized
+  const { source, prefix, tokens } = extractMathAndCode(text)
+  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const displayTokRe = new RegExp(`(${escapedPrefix}D\\d+\uE021)`, 'g')
+  const lines = source
     .split(/\r?\n/)
     .map(line => line.trim())
     .filter(Boolean)
@@ -276,19 +389,25 @@ function renderExplanationBody(body, text) {
         body.append(listEl)
       }
       const li = document.createElement('li')
-      appendInlineFormatting(li, bulletMatch[1])
+      appendInlineTokens(li, bulletMatch[1], prefix, tokens)
       listEl.append(li)
-    } else if (
-      (line.startsWith('$$') && line.endsWith('$$') && line.length > 4)
-      || (line.startsWith('\\[') && line.endsWith('\\]') && line.length > 4)
-    ) {
-      listEl = null
-      body.append(createMathNode(line.slice(2, -2), true))
     } else {
       listEl = null
-      const p = document.createElement('p')
-      appendInlineFormatting(p, line)
-      body.append(p)
+      const cleanedLine = line.replace(/^#{1,4}\s+/, '')
+      const segments = cleanedLine.split(displayTokRe)
+      for (const segment of segments) {
+        const trimmed = segment.trim()
+        if (!trimmed) continue
+        if (trimmed.startsWith(`${prefix}D`) && trimmed.endsWith('\uE021')) {
+          const id = Number(trimmed.slice(prefix.length + 1, -1))
+          const tok = tokens[id]
+          if (tok) body.append(createMathNode(tok.formula, true))
+        } else {
+          const p = document.createElement('p')
+          appendInlineTokens(p, trimmed, prefix, tokens)
+          body.append(p)
+        }
+      }
     }
   }
 }
@@ -348,7 +467,12 @@ export function renderFigureExplanations(rootEl, items, { t, run, reposition }) 
         ? t('viewer:figureExplanation.retry')
         : t('viewer:figureExplanation.regenerate')
 
-      const signature = JSON.stringify([item.state, item.errorCode, item.result?.explanation || ''])
+      const signature = JSON.stringify([
+        item.state,
+        item.errorCode,
+        item.result?.explanation || '',
+        Boolean(globalThis.window?.katex),
+      ])
       if (section.dataset.signature === signature) continue
       section.dataset.signature = signature
       changed = true

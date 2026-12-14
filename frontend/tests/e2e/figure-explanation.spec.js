@@ -283,8 +283,8 @@ test('direct PDF equation hover buttons explain numbered and unnumbered equation
         kind: 'Equation',
         page: 1,
         explanation: isUnnumbered
-          ? 'Unnumbered energy relation with $E$ and $\\lambda$.'
-          : 'Linear transformation $y = \\alpha x + \\beta$.',
+          ? 'Unnumbered energy relation with `$E$` and $\\lambda$.\n$$E = mc^2 + \\lambda$$'
+          : 'Linear transformation $ y = \\alpha x + \\beta $.\n- **`\\alpha`**: slope with $x^{**}$ and **bias** $\\beta$',
       },
     })
   })
@@ -304,11 +304,16 @@ test('direct PDF equation hover buttons explain numbered and unnumbered equation
   await numberedBtn.click()
 
   const preview = reader.locator('.figure-preview-tooltip:not(.hidden)')
+  const ai = preview.locator('.figure-preview-ai')
   await expect(preview).toBeVisible()
-  await expect(preview.locator('.figure-preview-ai')).toContainText('Linear transformation')
+  await expect(ai).toContainText('Linear transformation')
+  // Real KaTeX DOM must render inline math (including space-padded, backtick-wrapped, and bold-adjacent) with zero pending/errors
+  await expect(ai.locator('.katex-inline-wrap .katex')).toHaveCount(4)
+  await expect(ai.locator('.math-pending')).toHaveCount(0)
+  await expect(ai.locator('.katex-error')).toHaveCount(0)
   expect(requests.some(r => r.method === 'POST' && r.label === 'Equation 1' && !r.bbox)).toBe(true)
 
-  // 2. Close, hover over the unnumbered equation region -> click sends bbox payload
+  // 2. Close, hover over the unnumbered equation region -> click sends bbox payload and renders display + inline KaTeX
   await preview.locator('.figure-preview-close').click()
   const unnumberedRegion = reader.locator('.pdf-page-wrapper[data-page="1"] .pdf-equation-region[data-eq-key^="Equation@"]').first()
   const unnumBox = await unnumberedRegion.boundingBox()
@@ -317,7 +322,11 @@ test('direct PDF equation hover buttons explain numbered and unnumbered equation
   await unnumberedRegion.locator('.pdf-equation-explain-btn').click()
 
   await expect(preview).toBeVisible()
-  await expect(preview.locator('.figure-preview-ai')).toContainText('Unnumbered energy relation')
+  await expect(ai).toContainText('Unnumbered energy relation')
+  await expect(ai.locator('.katex-inline-wrap .katex')).toHaveCount(2)
+  await expect(ai.locator('.katex-display-wrap .katex')).toHaveCount(1)
+  await expect(ai.locator('.math-pending')).toHaveCount(0)
+  await expect(ai.locator('.katex-error')).toHaveCount(0)
   const unnumPost = requests.find(r => r.method === 'POST' && r.label === 'Equation')
   expect(unnumPost?.bbox).toBeTruthy()
   expect(unnumPost.bbox.width).toBeGreaterThan(1)

@@ -7923,6 +7923,7 @@ body.light-theme .figure-preview-ai {
   line-height: 1.55;
   color: var(--text-primary);
   user-select: text;
+  overflow-wrap: break-word;
 }
 .figure-preview-ai-body p {
   margin: 0 0 6px;
@@ -7955,13 +7956,30 @@ body.light-theme .figure-preview-ai-body code {
   font-size: 12px;
   color: var(--text-secondary);
 }
-.figure-preview-ai-body .katex-inline-wrap {
+.figure-preview-ai-body .katex-inline-wrap,
+.figure-preview-tooltip-caption .katex-inline-wrap {
   font-size: 0.96em;
+  display: inline;
+  vertical-align: baseline;
 }
-.figure-preview-ai-body .katex-display-wrap {
+.figure-preview-ai-body .katex-display-wrap,
+.figure-preview-tooltip-caption .katex-display-wrap {
   margin: 6px 0;
+  padding: 4px 2px;
+  max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
+  text-align: center;
+}
+.figure-preview-ai-body .katex-display-wrap > .katex-display,
+.figure-preview-tooltip-caption .katex-display-wrap > .katex-display {
+  display: inline-block;
+  min-width: 100%;
+  margin: 0;
+}
+.figure-preview-ai-body .katex,
+.figure-preview-tooltip-caption .katex {
+  color: var(--text-primary);
 }
 
 /* ── PDF 페이지 수식 본체 직접 설명 트리거 ── */

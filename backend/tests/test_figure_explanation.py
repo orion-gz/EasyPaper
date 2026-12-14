@@ -832,6 +832,8 @@ def test_equation_explanation_api_named_and_unnumbered_bbox(test_client, isolate
     assert body_named["label"] == "Equation 3"
     assert "tau" in captured[0]["user_prompt"]
     assert "mathematical equations" in captured[0]["system_prompt"]
+    assert "KaTeX-compatible LaTeX" in captured[0]["system_prompt"]
+    assert "Never wrap LaTeX math in backticks" in captured[0]["system_prompt"]
 
     # Cache hit via GET
     get_named = test_client.get(url, params={"label": "Equation 3", "figure_page": 1, "target_lang": "ko"})

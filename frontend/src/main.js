@@ -15,7 +15,7 @@ import { createCaptureOverlayManager } from './captureOverlay.js'
 import { renderPinnedCapture } from './pdfViewer.js'
 import './styles/capture-overlay.css'
 import { createReferenceAnalysisController, renderReferenceAnalysis } from './referenceAnalysis.js'
-import { createFigureExplanationController, renderFigureExplanations, isExplainableFigureTarget, isUnnumberedEquationTarget, figureTargetKey } from './figureExplanation.js'
+import { createFigureExplanationController, renderFigureExplanations, renderFormattedInline, isExplainableFigureTarget, isUnnumberedEquationTarget, figureTargetKey } from './figureExplanation.js'
 import { fetchReferenceAnalysis, analyzeReference, fetchFigureExplanation, explainFigure } from './library.js'
 import { installReaderPreferences, readerFeatureEnabled, onReaderPreferences } from './readerPreferences.js'
 import { initializeDataTransfer } from './dataTransfer.js'
@@ -16264,12 +16264,17 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false, forceEx
         <div class="figure-preview-tooltip-label">${escapeHtml(displayLabel)} · p.${target.page}</div>
         <div class="figure-preview-tooltip-loading">${icon('refreshCw', 14, 'style="vertical-align:-2px;margin-right:4px"')}불러오는 중…</div>
         <img class="figure-preview-tooltip-img hidden" alt="" />
-        ${target.caption ? `<div class="figure-preview-tooltip-caption">${renderBoldText(target.caption)}</div>` : ''}
+        ${target.caption ? '<div class="figure-preview-tooltip-caption"></div>' : ''}
       </button>
       ${shouldExplain && isExplainableFigureTarget(target) ? `<div class="figure-preview-ai-slot" data-figure-key="${escapeHtml(figureTargetKey(target))}"></div>` : ''}
     </div>
   `
   }).join('')
+  targets.forEach((target, idx) => {
+    if (!target.caption) return
+    const captionEl = itemsEl.querySelector(`.figure-preview-tooltip-item[data-idx="${idx}"] .figure-preview-tooltip-caption`)
+    if (captionEl) renderFormattedInline(captionEl, target.caption)
+  })
 
   tooltip.classList.remove('hidden')
   if (shouldExplain && state.currentDocId) {
