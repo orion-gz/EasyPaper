@@ -1055,8 +1055,9 @@ async def stream_paper2code_chat(
                     fallback=True,
                     content_revision=int(item.get("content_revision") or content_revision),
                 )
-                if translated_page:
-                    item["translation_quote"] = translated_page.strip()[:800]
+                translated_text = db.extract_translation_text(translated_page)
+                if translated_text:
+                    item["translation_quote"] = translated_text[:800]
 
             if req.verify_evidence:
                 local_only = merged_doc.get("processing_policy") == "local_only"

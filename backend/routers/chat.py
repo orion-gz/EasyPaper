@@ -18,6 +18,7 @@ from services.conversations import (GRAPH_TARGET, add_conversation_docs, compare
 from services.db import (
     db_save_chat_message,
     db_get_translation,
+    extract_translation_text,
     db_save_chat_evidence,
     db_save_chat_verification,
     db_upsert_compare_session,
@@ -451,8 +452,9 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                     session_id, int(item["page_num"]), fallback=True,
                     content_revision=int(item["content_revision"]),
                 )
-                if translated_page:
-                    item["translation_quote"] = translated_page.strip()[:800]
+                translated_text = extract_translation_text(translated_page)
+                if translated_text:
+                    item["translation_quote"] = translated_text[:800]
             verify_requested = data.verify_evidence or bool(verification["risks"]) or bool(
                 re.search(r"근거\s*검증|verify\s+(?:the\s+)?evidence", latest_question, re.IGNORECASE)
             )

@@ -9,7 +9,7 @@ import { mountChatQuestionNav } from '../chatQuestionNav.js'
 import { chatMessageText } from '../chatCodeBlocks.js'
 import { createPanelState } from './panelState.js'
 import {
-  attachEvidenceToBubble, buildQuotedImagePayload, buildQuotedTextPayload, escapeHtml, extractSelectionText, formatChatHtml,
+  attachEvidenceToBubble, bindEvidenceCardPositioning, buildQuotedImagePayload, buildQuotedTextPayload, escapeHtml, extractSelectionText, formatChatHtml,
   formatUserChatHtml, parseQuotedTextChatPayload, renderVerificationBadge,
 } from './chatFormat.js'
 import '../styles/ai-panel.css'
@@ -109,6 +109,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   const askSelection = $('.ai-panel-ask-selection')
   const messagesEl = $(`#${idp}-messages`)
   mountChatQuestionNav(messagesEl)
+  bindEvidenceCardPositioning(messagesEl)
   let focusMessageId = null
   let shownTools = null
   const kindLabel = kind => ({
