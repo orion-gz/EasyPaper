@@ -497,7 +497,8 @@ def _build_prompts(
             "Do not use external sources or fabricate symbol definitions, assumptions, or conclusions not grounded in the equation image or supplied text. "
             "Start with 1 short lead sentence explaining intuitively what the equation expresses or computes, "
             "followed by 2-4 concise bullet points starting with '- ' defining the key symbols/variables or terms grounded in the surrounding text and explaining the equation's role. "
-            "Use inline LaTeX ($...$) for mathematical symbols and short expressions when helpful. "
+            "Write mathematical symbols and expressions in standard KaTeX-compatible LaTeX using $...$ for inline math (and $$...$$ only for a standalone equation). "
+            "Never wrap LaTeX math in backticks or code blocks, and never leave raw LaTeX commands outside math delimiters. "
             f"Write strictly in {target_name} ({target_lang}), within ~750 characters. "
             "Output the explanation immediately with no markdown headings, no code fences, and no conversational preface."
         )
@@ -513,6 +514,7 @@ def _build_prompts(
             "Do not use external sources or fabricate numbers, labels, or conclusions not grounded in the image or supplied text. "
             f"{focus} "
             f"Write strictly in {target_name} ({target_lang}). "
+            "If mathematical symbols or formulas appear, write them in inline LaTeX ($...$) rather than backticks or raw LaTeX commands. "
             "Format as 1 short lead sentence followed by 2-3 concise bullet points starting with '- ' "
             "(or 3-4 short sentences total), within ~600 characters. "
             "Output the explanation immediately with no markdown headings, no code fences, and no conversational preface."

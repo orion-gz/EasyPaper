@@ -6,6 +6,7 @@ import {
   figureTargetKey,
   createFigureExplanationController,
   renderFigureExplanations,
+  renderFormattedInline,
 } from '../src/figureExplanation.js'
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
@@ -462,6 +463,147 @@ test('renderFigureExplanations renders inline and display LaTeX via KaTeX or saf
       { formula: 'f(x) = (a + b) / 2', displayMode: false },
       { formula: 'A[i, j] = 0', displayMode: true },
     ])
+  } finally {
+    globalThis.document = origDoc
+    globalThis.window = origWin
+  }
+})
+
+test('renderFigureExplanations handles real LLM equation LaTeX edge cases without corruption', () => {
+  const origDoc = globalThis.document
+  const origWin = globalThis.window
+  globalThis.document = {
+    createElement: tag => makeMiniElement(tag),
+    createTextNode: text => ({ nodeType: 3, textContent: String(text) }),
+  }
+  const rendered = []
+  globalThis.window = {
+    katex: {
+      renderToString: (formula, opts) => {
+        rendered.push({ formula, displayMode: opts.displayMode, strict: opts.strict, trust: opts.trust })
+        return `<span class="katex">${formula}</span>`
+      },
+    },
+  }
+  try {
+    const root = makeMiniElement('div')
+    const slot = makeMiniElement('div')
+    slot.className = 'figure-preview-ai-slot'
+    slot.setAttribute('data-figure-key', 'Equation 7#3')
+    root.append(slot)
+
+    const explanation = [
+      '이 식은 $ x^{**} $를 계산하며 **핵심** 역할을 하고 Costs $10 and $20, $10$배 입니다.',
+      '- `$\\alpha$`와 `\\mathcal{L}(\\theta)`는 학습 파라미터이며 `AdamW` 및 `$VAR`는 코드입니다.',
+      '- $$L = -\\log p$$: 교차 엔트로피 손실',
+      '```latex',
+      'E = mc^2',
+      '```',
+      '\\begin{aligned}',
+      'y &= ax + b \\\\ % linear term',
+      'z &= cx + d',
+      '\\end{aligned}',
+      '\\begin{eqnarray*} a &=& b \\end{eqnarray*}',
+    ].join('\n')
+
+    renderFigureExplanations(root, [
+      {
+        key: 'Equation 7#3',
+        label: 'Equation 7',
+        page: 3,
+        state: 'complete',
+        result: { status: 'complete', explanation },
+        errorCode: null,
+      },
+    ], { t: key => key, run: () => {}, reposition: () => {} })
+
+    const section = slot.querySelector('.figure-preview-ai')
+    // Non-math code stays <code>, while backtick-wrapped LaTeX renders as KaTeX
+    const codeTexts = section.querySelectorAll('code').map(node => node.textContent)
+    assert.deepEqual(codeTexts, ['AdamW', '$VAR'])
+
+    // Bold does not collide with ** inside $ x^{**} $
+    const strongTexts = section.querySelectorAll('strong').map(node => {
+      const collect = n => (n.children?.length ? n.children.map(collect).join('') : (n.textContent || ''))
+      return collect(node)
+    })
+    assert.deepEqual(strongTexts, ['핵심'])
+
+    // Bullet containing display math stays inside <li> with no orphan "-" paragraph
+    const paragraphs = section.querySelectorAll('p').map(p => p.children.map(c => c.textContent || '').join(''))
+    assert.equal(paragraphs.some(text => text.trim() === '-'), false)
+    assert.equal(section.querySelectorAll('li').length, 2)
+    assert.equal(section.querySelectorAll('li')[1].querySelectorAll('.katex-display-wrap').length, 1)
+
+    // Currency "$10 and $20" stays plain text, while "$10$배" renders 10 as math
+    assert.ok(paragraphs[0].includes('Costs $10 and $20'))
+
+    // Verify all expected formulas rendered with strict:'ignore' and trust:false
+    assert.ok(rendered.every(item => item.strict === 'ignore' && item.trust === false))
+    assert.deepEqual(
+      rendered.map(({ formula, displayMode }) => ({ formula, displayMode })),
+      [
+        { formula: 'x^{**}', displayMode: false },
+        { formula: '10', displayMode: false },
+        { formula: '\\alpha', displayMode: false },
+        { formula: '\\mathcal{L}(\\theta)', displayMode: false },
+        { formula: 'L = -\\log p', displayMode: true },
+        { formula: 'E = mc^2', displayMode: true },
+        { formula: '\\begin{aligned}\ny &= ax + b \\\\ % linear term\nz &= cx + d\n\\end{aligned}', displayMode: true },
+        { formula: '\\begin{aligned} a &=& b \\end{aligned}', displayMode: true },
+      ],
+    )
+  } finally {
+    globalThis.document = origDoc
+    globalThis.window = origWin
+  }
+})
+
+test('renderFigureExplanations upgrades math-pending once window.katex becomes available and renderFormattedInline renders caption LaTeX', () => {
+  const origDoc = globalThis.document
+  const origWin = globalThis.window
+  globalThis.document = {
+    createElement: tag => makeMiniElement(tag),
+    createTextNode: text => ({ nodeType: 3, textContent: String(text) }),
+  }
+  try {
+    globalThis.window = {}
+    const root = makeMiniElement('div')
+    const slot = makeMiniElement('div')
+    slot.className = 'figure-preview-ai-slot'
+    slot.setAttribute('data-figure-key', 'Equation 1#1')
+    root.append(slot)
+
+    const items = [
+      {
+        key: 'Equation 1#1',
+        label: 'Equation 1',
+        page: 1,
+        state: 'complete',
+        result: { status: 'complete', explanation: 'Computes $\\theta + \\lambda$.' },
+        errorCode: null,
+      },
+    ]
+    renderFigureExplanations(root, items, { t: key => key, run: () => {}, reposition: () => {} })
+    assert.equal(slot.querySelectorAll('.math-pending').length, 1)
+    assert.equal(slot.querySelectorAll('.katex-inline-wrap').length, 0)
+
+    // KaTeX becomes available -> same items must upgrade .math-pending to KaTeX
+    globalThis.window = {
+      katex: {
+        renderToString: formula => `<span class="katex">${formula}</span>`,
+      },
+    }
+    renderFigureExplanations(root, items, { t: key => key, run: () => {}, reposition: () => {} })
+    assert.equal(slot.querySelectorAll('.math-pending').length, 0)
+    assert.equal(slot.querySelectorAll('.katex-inline-wrap').length, 1)
+
+    // Caption formatting supports bold + inline LaTeX safely
+    const captionEl = makeMiniElement('div')
+    renderFormattedInline(captionEl, '**Figure 1**: Loss $\\mathcal{L}(\\theta)$ and <script>x</script>')
+    assert.equal(captionEl.querySelectorAll('strong').length, 1)
+    assert.equal(captionEl.querySelectorAll('.katex-inline-wrap').length, 1)
+    assert.equal(captionEl.querySelectorAll('script').length, 0)
   } finally {
     globalThis.document = origDoc
     globalThis.window = origWin
