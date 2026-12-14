@@ -136,6 +136,30 @@ for (const locale of ['ko', 'en']) {
     await expect(memo.locator('.floating-memo-render')).toHaveText('saved content')
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('easypaper_memos_doc-memo')).page_1[0].content)).toBe('saved content')
     await expect(memo.locator('.floating-memo-footer')).toBeVisible()
+    const narrowFooterLayout = await memo.locator('.floating-memo-footer').evaluate(footer => {
+      const f = footer.getBoundingClientRect()
+      const bar = footer.querySelector('.floating-memo-format-bar').getBoundingClientRect()
+      const countRect = footer.querySelector('.floating-memo-word-count').getBoundingClientRect()
+      return {
+        sideBySide: countRect.left >= bar.right - 1 && countRect.right <= f.right + 1,
+        sameVerticalBand: countRect.top < bar.bottom && countRect.bottom > bar.top,
+      }
+    })
+    expect(narrowFooterLayout).toEqual({ sideBySide: true, sameVerticalBand: true })
+    await memo.locator('.auto-size-btn').click()
+    await expect(memo).toHaveClass(/auto-size/)
+    const autoSizeFooterLayout = await memo.locator('.floating-memo-footer').evaluate(footer => {
+      const f = footer.getBoundingClientRect()
+      const bar = footer.querySelector('.floating-memo-format-bar')
+      const countRect = footer.querySelector('.floating-memo-word-count').getBoundingClientRect()
+      const controls = [...bar.querySelectorAll('button')].map(el => el.getBoundingClientRect())
+      const countMidY = (countRect.top + countRect.bottom) / 2
+      const singleRow = controls.every(r => Math.abs((r.top + r.bottom) / 2 - countMidY) <= 2)
+      const rightOfToolbar = controls.every(r => countRect.left >= r.right - 1)
+      const insideFooter = countRect.right <= f.right + 1 && controls.every(r => r.left >= f.left - 1 && r.right <= f.right + 1)
+      return { singleRow, rightOfToolbar, insideFooter }
+    })
+    expect(autoSizeFooterLayout).toEqual({ singleRow: true, rightOfToolbar: true, insideFooter: true })
     await memo.locator('.collapse-btn').click()
     await expect(memo.locator('.floating-memo-footer')).toBeHidden()
   })

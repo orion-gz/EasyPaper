@@ -10660,13 +10660,14 @@ body.light-theme .figure-preview-tooltip.pinned .figure-preview-toolbar {
 
 /* Memo formatting stays visible below the scrolling content. */
 .floating-memo-body { min-height: 0; }
-.floating-memo-footer { flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 14px 6px 8px; border-top: 1px solid var(--border); }
-.floating-memo-format-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
-.floating-memo-format-bar .floating-memo-color-picker { margin: 0; padding: 0 6px; min-height: 26px; }
-.floating-memo-format-bar button:not(.color-dot) { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 26px; padding: 2px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
+.floating-memo-footer { flex-shrink: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; padding: 6px 14px 6px 8px; border-top: 1px solid var(--border); }
+.floating-memo-format-bar { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 1px; }
+.floating-memo-format-bar .floating-memo-color-picker { margin: 0; padding: 0 4px; gap: 4px; min-height: 24px; }
+.floating-memo-format-bar .color-dot { width: 12px; height: 12px; }
+.floating-memo-format-bar button:not(.color-dot) { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 24px; padding: 2px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
 .floating-memo-format-bar button:not(.color-dot):hover { background: var(--bg-hover); color: var(--text-primary); }
 .floating-memo-format-bar button:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 1px; }
-.floating-memo-word-count { margin-left: auto; color: var(--text-muted); font-size: 10px; white-space: nowrap; }
+.floating-memo-word-count { flex-shrink: 0; margin-left: auto; color: var(--text-muted); font-size: 10px; white-space: nowrap; }
 .floating-memo.collapsed .floating-memo-footer { display: none; }
 
 /* Page-scoped actions sit above the paper without covering its content. */
