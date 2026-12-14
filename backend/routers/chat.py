@@ -2,20 +2,32 @@ import asyncio
 import hashlib
 import json
 import re
+import uuid
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
-from typing import List, Optional, Literal
+from pydantic import BaseModel, Field, field_validator
+from typing import Any, Dict, List, Optional, Literal
 
 from routers.upload import sessions, ensure_session, require_session_owner
 from services.ownership import require_owned_document, require_owned_documents
 from services.llm_client import stream_chat, generate_suggested_questions
+from services.a2ui_protocol import (
+    A2uiStreamSplitter,
+    MAX_ACTION_CONTEXT_BYTES,
+    build_a2ui_prompt_instructions,
+    compile_and_validate_surface,
+    extract_a2ui_from_text,
+    format_ui_action_context,
+    is_local_sandbox_warning_provider,
+    is_sandbox_visual_allowed,
+)
 from services.db import (
     db_save_chat_message,
     db_get_chat_history,
     db_get_translation,
     db_save_chat_evidence,
     db_save_chat_verification,
+    db_save_chat_ui,
     db_list_assistant_chat_sessions,
     db_upsert_compare_session,
     db_list_compare_chat_sessions,
@@ -35,6 +47,43 @@ MAX_CHAT_MESSAGE_CHARS = 100_000
 MAX_CHAT_IMAGE_BASE64_CHARS = 16 * 1024 * 1024
 
 
+def _check_json_depth(value: Any, max_depth: int = 4, depth: int = 0) -> None:
+    if depth > max_depth:
+        raise ValueError("ui_action.context exceeds maximum nesting depth")
+    if isinstance(value, dict):
+        for v in value.values():
+            _check_json_depth(v, max_depth, depth + 1)
+    elif isinstance(value, list):
+        for item in value:
+            _check_json_depth(item, max_depth, depth + 1)
+
+
+def _get_effective_chat_engine(fallback_provider: str) -> str:
+    try:
+        from services import lab
+        selected = lab.selection()
+        if selected and selected.get("provider"):
+            return str(selected["provider"])
+    except Exception:
+        pass
+    return fallback_provider
+
+
+class UiActionPayload(BaseModel):
+    surface_id: str = Field(default="", max_length=128)
+    action_name: str = Field(min_length=1, max_length=64)
+    context: Dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("context")
+    @classmethod
+    def _validate_context_bounds(cls, v: Dict[str, Any]) -> Dict[str, Any]:
+        _check_json_depth(v, max_depth=4)
+        encoded = json.dumps(v, ensure_ascii=False).encode("utf-8")
+        if len(encoded) > MAX_ACTION_CONTEXT_BYTES:
+            raise ValueError("ui_action.context exceeds maximum payload size")
+        return v
+
+
 class ChatMessage(BaseModel):
     role: str = Field(max_length=32)
     content: str = Field(max_length=MAX_CHAT_MESSAGE_CHARS)
@@ -50,6 +99,9 @@ class ChatRequest(BaseModel):
     selected_text: Optional[str] = Field(default=None, max_length=20_000)
     screen_context: Optional["ScreenContext"] = None
     verify_evidence: bool = False
+    enable_ui: bool = True
+    enable_sandbox_visual: bool = True
+    ui_action: Optional[UiActionPayload] = None
 
 
 class ScreenContext(BaseModel):
@@ -74,6 +126,9 @@ GRAPH_TOTAL_CONTEXT_CHARS = 58000
 class CompareChatRequest(BaseModel):
     doc_ids: List[str]
     messages: List[ChatMessage] = Field(max_length=MAX_CHAT_MESSAGES)
+    enable_ui: bool = True
+    enable_sandbox_visual: bool = True
+    ui_action: Optional[UiActionPayload] = None
 
 
 class GraphChatRequest(BaseModel):
@@ -85,6 +140,9 @@ class GraphChatRequest(BaseModel):
     graph_context: Optional[str] = Field(default=None, max_length=12_000)
     thread_id: Optional[str] = Field(default=None, max_length=64)
     messages: List[ChatMessage] = Field(max_length=MAX_CHAT_MESSAGES)
+    enable_ui: bool = True
+    enable_sandbox_visual: bool = True
+    ui_action: Optional[UiActionPayload] = None
 
 
 def _build_graph_chat_session_id(
@@ -289,12 +347,30 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
 
     from services.document_policy import build_assistant_prompt
     filename = session.get("filename", "알 수 없음")
+    chat_engine = _get_effective_chat_engine(provider)
+    is_local_only_doc = session.get("processing_policy") == "local_only"
+    allow_sandbox = (not is_local_only_doc) and is_sandbox_visual_allowed(
+        provider,
+        enable_ui=data.enable_ui,
+        enable_sandbox_visual=data.enable_sandbox_visual,
+    )
+    sandbox_warning = is_local_sandbox_warning_provider(provider, engine=chat_engine)
     system_prompt = build_assistant_prompt(document_mode, document_type, filename, paper_text)
     system_prompt += (
         "\n\n[EVIDENCE CITATION RULES]\n"
         "Every factual claim based on the document must cite one or more supplied evidence IDs exactly as [E:ev_...]. "
         "Never invent an evidence ID. Numeric claims always require a citation. If evidence is insufficient, say so."
     )
+    if data.enable_ui:
+        system_prompt += build_a2ui_prompt_instructions(
+            "single",
+            document_mode=document_mode,
+            document_type=document_type,
+            allow_sandbox_visual=allow_sandbox,
+            allowed_docs=[{"doc_id": session_id, "title": filename, "total_pages": total_pages}],
+        )
+    if data.ui_action:
+        system_prompt += format_ui_action_context(data.ui_action.model_dump())
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
 
     question_chat_id = None
@@ -317,7 +393,11 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
             "visual_included": visual_included,
             "visual_reason": visual_reason,
             "provider": provider,
+            "chat_engine": chat_engine,
             "evidence_count": len(context_result.evidence),
+            "a2ui_enabled": bool(data.enable_ui),
+            "sandbox_visual_allowed": allow_sandbox,
+            "sandbox_visual_warning": sandbox_warning,
         }
         yield _sse("context", context_payload)
         try:
@@ -326,9 +406,14 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 system_prompt, history_messages, session_id=session_id, page_image_b64=page_image,
             ):
                 full_response.append(token)
+            raw_output = "".join(full_response)
+            if data.enable_ui:
+                raw_markdown, raw_a2ui = extract_a2ui_from_text(raw_output)
+            else:
+                raw_markdown, raw_a2ui = raw_output.strip(), None
             from services.context_retrieval import validate_evidence_citations
             assistant_content, cited_evidence, verification = validate_evidence_citations(
-                "".join(full_response).strip(), context_result.evidence,
+                raw_markdown, context_result.evidence,
             )
             for item in cited_evidence:
                 translated_page = db_get_translation(
@@ -360,16 +445,36 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
             for offset in range(0, len(assistant_content), 240):
                 yield _sse("answer", {"delta": assistant_content[offset:offset + 240]})
             answer_chat_id = None
-            if assistant_content:
+            ui_surface = None
+            if data.enable_ui and raw_a2ui:
+                valid_ev_ids = {
+                    item["evidence_id"] for item in context_result.evidence
+                    if isinstance(item, dict) and item.get("evidence_id")
+                }
+                ui_surface = compile_and_validate_surface(
+                    raw_a2ui,
+                    surface_id=f"msg_{uuid.uuid4().hex[:10]}",
+                    allowed_doc_ids={session_id},
+                    total_pages_by_doc={session_id: total_pages},
+                    valid_evidence_ids=valid_ev_ids,
+                    default_doc_id=session_id,
+                    allow_sandbox_visual=allow_sandbox,
+                )
+            if assistant_content or ui_surface:
                 answer_chat_id = db_save_chat_message(session_id, "assistant", assistant_content)
                 if answer_chat_id is not None:
                     db_save_chat_verification(answer_chat_id, verification)
                     db_save_chat_evidence(answer_chat_id, session_id, cited_evidence, verification)
+                    if ui_surface:
+                        ui_surface["surfaceId"] = f"msg_{answer_chat_id}"
+                        db_save_chat_ui(answer_chat_id, ui_surface)
                 if question_chat_id is not None and document_mode == "research":
                     from services.knowledge_graph import sync_question_for_graph
                     asyncio.create_task(sync_question_for_graph(question_chat_id, session_id, latest_msg.content))
             yield _sse("evidence", {"answer_message_id": answer_chat_id, "items": cited_evidence})
             yield _sse("verification", verification)
+            if ui_surface:
+                yield _sse("a2ui", ui_surface)
             yield _sse("done", {"answer_message_id": answer_chat_id})
         except Exception as exc:
             yield _sse("error", {"code": "chat_stream_failed", "message": str(exc)})
@@ -706,6 +811,23 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
             f"<ui-graph-focus>\n{data.graph_context.strip()[:4000]}\n</ui-graph-focus>"
         )
 
+    from config import get_chat_provider
+    provider = get_chat_provider()
+    has_local_only_doc = any(d.get("processing_policy") == "local_only" for d in docs)
+    allow_sandbox = (not has_local_only_doc) and is_sandbox_visual_allowed(
+        provider,
+        enable_ui=data.enable_ui,
+        enable_sandbox_visual=data.enable_sandbox_visual,
+    )
+    total_pages_by_doc: Dict[str, int] = {}
+    allowed_docs_meta: List[Dict[str, Any]] = []
+    for doc_id, doc in zip(doc_ids, docs):
+        sess = sessions.get(doc_id) or {}
+        pages_list = sess.get("pages") or []
+        page_count = max((int(p.get("page_num") or 0) for p in pages_list), default=int(doc.get("total_pages") or 0))
+        total_pages_by_doc[doc_id] = page_count
+        allowed_docs_meta.append({"doc_id": doc_id, "title": titles_by_doc[doc_id], "total_pages": page_count})
+
     system_prompt = f"""당신은 사용자의 개인 Research Graph(논문 지식 그래프)를 기반으로 연구 질문에 답하는 학술 어시스턴트입니다.
 사용자는 현재 Research Graph에서 [{focus_desc}] 노드를 보고 있으며, 아래에 해당 논문과 연결된 관련 논문들의 본문 발췌·개념·태그·메모·Figure·인용/사용자 연결 관계가 제공됩니다.
 
@@ -725,23 +847,76 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
 4. 제공된 컨텍스트에 없는 내용은 추측하지 말고 없다고 명시한 뒤, 필요 시 일반 학술 지식으로 보충함을 구분해 안내하세요.
 5. 사용자가 질문한 언어(한국어 질문이면 한국어, 영어 질문이면 영어)로 답변하고, 수식은 LaTeX($...$, $$...$$)로 표기하세요.
 """
+    if data.enable_ui:
+        system_prompt += build_a2ui_prompt_instructions(
+            "graph",
+            document_mode="research",
+            document_type="research_paper",
+            allow_sandbox_visual=allow_sandbox,
+            allowed_docs=allowed_docs_meta,
+        )
+    if data.ui_action:
+        system_prompt += format_ui_action_context(data.ui_action.model_dump())
 
     graph_session_id = _build_graph_chat_session_id(
         current_user, node_id, doc_ids, thread_id=data.thread_id
     )
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
+    allowed_doc_set = set(doc_ids)
+    default_doc = primary_doc_id if primary_doc_id in allowed_doc_set else (doc_ids[0] if len(doc_ids) == 1 else None)
+    surface_id = f"graph_{uuid.uuid4().hex[:10]}"
 
     async def event_generator():
-        yield " "
         try:
+            if not data.enable_ui:
+                async for token in stream_chat(system_prompt, history_messages, session_id=graph_session_id):
+                    if token:
+                        yield _sse("answer", {"delta": token})
+                yield _sse("done", {})
+                return
+
+            splitter = A2uiStreamSplitter(
+                incremental_compiler=lambda buf: compile_and_validate_surface(
+                    buf,
+                    surface_id=surface_id,
+                    allowed_doc_ids=allowed_doc_set,
+                    total_pages_by_doc=total_pages_by_doc,
+                    default_doc_id=default_doc,
+                    allow_sandbox_visual=False,
+                ),
+            )
             async for token in stream_chat(system_prompt, history_messages, session_id=graph_session_id):
-                yield token
-        except Exception as e:
-            yield f"\n[오류 발생: {str(e)}]"
+                for ev_type, payload in splitter.feed(token):
+                    if ev_type == "text":
+                        yield _sse("answer", {"delta": payload})
+                    elif ev_type == "a2ui_status":
+                        yield _sse("a2ui_status", payload)
+                    elif ev_type == "a2ui_patch":
+                        yield _sse("a2ui_patch", payload)
+
+            tail_events, raw_ui = splitter.finish()
+            for ev_type, payload in tail_events:
+                if ev_type == "text":
+                    yield _sse("answer", {"delta": payload})
+            if raw_ui:
+                ui_surface = compile_and_validate_surface(
+                    raw_ui,
+                    surface_id=surface_id,
+                    allowed_doc_ids=allowed_doc_set,
+                    total_pages_by_doc=total_pages_by_doc,
+                    default_doc_id=default_doc,
+                    allow_sandbox_visual=allow_sandbox,
+                )
+                if ui_surface:
+                    yield _sse("a2ui", ui_surface)
+            yield _sse("done", {})
+        except Exception as exc:
+            yield _sse("error", {"code": "graph_chat_stream_failed", "message": str(exc)})
+            yield _sse("done", {"failed": True})
 
     return StreamingResponse(
         event_generator(),
-        media_type="text/plain",
+        media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
@@ -791,6 +966,22 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
 
         paper_blocks.append(f"\n\n===== 논문 {idx}: {title} =====\n{paper_text}")
 
+    from config import get_chat_provider
+    provider = get_chat_provider()
+    has_local_only_doc = any(d.get("processing_policy") == "local_only" for d in docs)
+    allow_sandbox = (not has_local_only_doc) and is_sandbox_visual_allowed(
+        provider,
+        enable_ui=data.enable_ui,
+        enable_sandbox_visual=data.enable_sandbox_visual,
+    )
+    total_pages_by_doc: Dict[str, int] = {}
+    allowed_docs_meta: List[Dict[str, Any]] = []
+    for doc_id, doc, title in zip(doc_ids, docs, titles):
+        pages_list = sessions[doc_id].get("pages", [])
+        page_count = max((int(p.get("page_num") or 0) for p in pages_list), default=int(doc.get("total_pages") or 0))
+        total_pages_by_doc[doc_id] = page_count
+        allowed_docs_meta.append({"doc_id": doc_id, "title": title, "total_pages": page_count})
+
     compare_id = _build_compare_id(doc_ids)
     db_upsert_compare_session(compare_id, current_user, doc_ids)
     titles_list = "\n".join(f"- 논문 {i}: {t}" for i, t in enumerate(titles, start=1))
@@ -812,6 +1003,16 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
 4. 수식이나 기호가 포함된 경우 Markdown 수식(LaTeX: $ 또는 $$) 형식으로 명확히 표현하세요.
 5. 친절하고 신뢰감 있는 학술 전문가 톤앤매너로 답변하세요.
 """
+    if data.enable_ui:
+        system_prompt += build_a2ui_prompt_instructions(
+            "compare",
+            document_mode="research",
+            document_type="research_paper",
+            allow_sandbox_visual=allow_sandbox,
+            allowed_docs=allowed_docs_meta,
+        )
+    if data.ui_action:
+        system_prompt += format_ui_action_context(data.ui_action.model_dump())
 
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
 
@@ -820,33 +1021,84 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
         latest_msg = data.messages[-1]
         question_chat_id = db_save_chat_message(compare_id, latest_msg.role, latest_msg.content)
 
-    async def event_generator():
-        yield " "
-        full_response = []
-        try:
-            async for token in stream_chat(system_prompt, history_messages, session_id=compare_id):
-                full_response.append(token)
-                yield token
+    allowed_doc_set = set(doc_ids)
+    surface_id = f"cmp_{uuid.uuid4().hex[:10]}"
 
-            assistant_content = "".join(full_response).strip()
-            if assistant_content:
-                db_save_chat_message(compare_id, "assistant", assistant_content)
+    async def event_generator():
+        text_parts: List[str] = []
+        raw_ui: Optional[str] = None
+        try:
+            if not data.enable_ui:
+                async for token in stream_chat(system_prompt, history_messages, session_id=compare_id):
+                    if token:
+                        text_parts.append(token)
+                        yield _sse("answer", {"delta": token})
+            else:
+                splitter = A2uiStreamSplitter(
+                    incremental_compiler=lambda buf: compile_and_validate_surface(
+                        buf,
+                        surface_id=surface_id,
+                        allowed_doc_ids=allowed_doc_set,
+                        total_pages_by_doc=total_pages_by_doc,
+                        default_doc_id=None,
+                        allow_sandbox_visual=False,
+                    ),
+                )
+                async for token in stream_chat(system_prompt, history_messages, session_id=compare_id):
+                    for ev_type, payload in splitter.feed(token):
+                        if ev_type == "text":
+                            text_parts.append(payload)
+                            yield _sse("answer", {"delta": payload})
+                        elif ev_type == "a2ui_status":
+                            yield _sse("a2ui_status", payload)
+                        elif ev_type == "a2ui_patch":
+                            yield _sse("a2ui_patch", payload)
+
+                tail_events, raw_ui = splitter.finish()
+                for ev_type, payload in tail_events:
+                    if ev_type == "text":
+                        text_parts.append(payload)
+                        yield _sse("answer", {"delta": payload})
+
+            assistant_content = "".join(text_parts).strip()
+            ui_surface = None
+            if data.enable_ui and raw_ui:
+                ui_surface = compile_and_validate_surface(
+                    raw_ui,
+                    surface_id=surface_id,
+                    allowed_doc_ids=allowed_doc_set,
+                    total_pages_by_doc=total_pages_by_doc,
+                    default_doc_id=None,
+                    allow_sandbox_visual=allow_sandbox,
+                )
+
+            answer_chat_id = None
+            if assistant_content or ui_surface:
+                answer_chat_id = db_save_chat_message(compare_id, "assistant", assistant_content)
+                if answer_chat_id is not None and ui_surface:
+                    ui_surface["surfaceId"] = f"cmp_{answer_chat_id}"
+                    db_save_chat_ui(answer_chat_id, ui_surface)
                 if question_chat_id is not None:
                     from services.knowledge_graph import sync_question_for_graph
                     asyncio.create_task(
                         sync_question_for_graph(question_chat_id, compare_id, latest_msg.content)
                     )
-        except Exception as e:
-            yield f"\n[오류 발생: {str(e)}]"
+
+            if ui_surface:
+                yield _sse("a2ui", ui_surface)
+            yield _sse("done", {"answer_message_id": answer_chat_id})
+        except Exception as exc:
+            yield _sse("error", {"code": "compare_chat_stream_failed", "message": str(exc)})
+            yield _sse("done", {"failed": True})
 
     return StreamingResponse(
         event_generator(),
-        media_type="text/plain",
+        media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
             "Connection": "keep-alive",
-        }
+        },
     )
 
 

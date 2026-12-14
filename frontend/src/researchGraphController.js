@@ -204,6 +204,10 @@ export function createResearchGraphController(deps) {
     decorateCodeBlocks,
     installCodeCopy,
     chatMessageText,
+    mountChatA2uiSurface,
+    createA2uiBuildingIndicator,
+    cleanupA2uiSurfaces,
+    getChatUiPreferences,
     fetchLibraryGraph,
     fetchLibraryDoc,
     fetchGraphNodeQuestions,
@@ -351,6 +355,9 @@ export function createResearchGraphController(deps) {
           thread.messages.pop()
         }
       }
+    }
+    if (active?.replyBubble) {
+      active.replyBubble.querySelectorAll('.a2ui-building-indicator').forEach(el => el.remove())
     }
     updateGraphChatComposerState(false)
     if (notify) showToast(t('common:researchGraph.chat.stopped'), 'info')
@@ -591,6 +598,27 @@ export function createResearchGraphController(deps) {
     })
   }
 
+  function attachGraphMessageCopyAction(msgEl, bubble) {
+    if (!msgEl || !bubble || msgEl.querySelector('.rg-chat-msg-actions')) return
+    const actions = document.createElement('div')
+    actions.className = 'rg-chat-msg-actions'
+    const copyBtn = document.createElement('button')
+    copyBtn.type = 'button'
+    copyBtn.className = 'rg-chat-copy-btn'
+    copyBtn.innerHTML = `${icon('clipboard', 11)}<span>${escapeHtml(t('common:researchGraph.chat.copy'))}</span>`
+    copyBtn.addEventListener('click', () => {
+      const plain = chatMessageText ? chatMessageText(bubble) : bubble.innerText
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(plain).then(
+          () => showToast(t('common:researchGraph.chat.copied'), 'success'),
+          () => showToast(t('common:researchGraph.chat.copyError'), 'error'),
+        )
+      }
+    })
+    actions.appendChild(copyBtn)
+    msgEl.appendChild(actions)
+  }
+
   function createGraphChatMessageElement(role, content, { isHtml = false, isError = false } = {}) {
     const msgEl = document.createElement('div')
     msgEl.className = `rg-chat-msg rg-chat-msg--${role}`
@@ -605,23 +633,7 @@ export function createResearchGraphController(deps) {
     msgEl.appendChild(bubble)
 
     if (role === 'assistant' && content && !isError) {
-      const actions = document.createElement('div')
-      actions.className = 'rg-chat-msg-actions'
-      const copyBtn = document.createElement('button')
-      copyBtn.type = 'button'
-      copyBtn.className = 'rg-chat-copy-btn'
-      copyBtn.innerHTML = `${icon('clipboard', 11)}<span>${escapeHtml(t('common:researchGraph.chat.copy'))}</span>`
-      copyBtn.addEventListener('click', () => {
-        const plain = chatMessageText ? chatMessageText(bubble) : bubble.innerText
-        if (navigator.clipboard) {
-          navigator.clipboard.writeText(plain).then(
-            () => showToast(t('common:researchGraph.chat.copied'), 'success'),
-            () => showToast(t('common:researchGraph.chat.copyError'), 'error'),
-          )
-        }
-      })
-      actions.appendChild(copyBtn)
-      msgEl.appendChild(actions)
+      attachGraphMessageCopyAction(msgEl, bubble)
     }
     return { msgEl, bubble }
   }
@@ -634,6 +646,7 @@ export function createResearchGraphController(deps) {
     const thread = getOrCreateGraphChatThread(threadKey)
     const { primaryDocId, relatedDocIds, totalPapers } = getActiveGraphChatDocSelection(ctx, thread)
 
+    if (cleanupA2uiSurfaces) cleanupA2uiSurfaces(container)
     container.innerHTML = ''
     if (thread.messages.length === 0) {
       if (totalPapers === 0) {
@@ -662,16 +675,51 @@ export function createResearchGraphController(deps) {
       return
     }
 
+    const resolveGraphDocTitle = (docId) => {
+      if (!docId || !lastGraphData?.nodes) return null
+      const found = lastGraphData.nodes.find(n => n.type === 'paper' && (n.doc_id === docId || n.id === `paper:${docId}`))
+      return found?.label || null
+    }
+    const buildGraphTotalPagesMap = () => {
+      const map = {}
+      if (!lastGraphData?.nodes) return map
+      for (const n of lastGraphData.nodes) {
+        if (n.type === 'paper') {
+          const did = n.doc_id || (typeof n.id === 'string' && n.id.startsWith('paper:') ? n.id.slice(6) : null)
+          const pages = Number(n.total_pages || n.totalPages || 0)
+          if (did && pages > 0) map[did] = pages
+        }
+      }
+      return map
+    }
+    const graphDocIds = [primaryDocId, ...(relatedDocIds || [])].filter(Boolean)
+    const graphSurfaceContext = {
+      surfaceKind: 'graph',
+      mode: 'research',
+      docId: primaryDocId || undefined,
+      allowedDocIds: graphDocIds,
+      totalPagesByDoc: buildGraphTotalPagesMap(),
+      resolveDocTitle: resolveGraphDocTitle,
+      onAgentAction: ({ promptText, uiAction }) => {
+        if (graphChatActiveStream || !promptText) return false
+        sendGraphChatMessage(promptText, { uiAction })
+        return true
+      },
+    }
+
     for (const msg of thread.messages) {
       const rendered = msg.role === 'assistant' && formatChatHtml
         ? createGraphChatMessageElement('assistant', formatChatHtml(msg.content), { isHtml: true })
         : createGraphChatMessageElement(msg.role, msg.content, { isHtml: false })
+      if (msg.role === 'assistant' && msg.ui && mountChatA2uiSurface) {
+        mountChatA2uiSurface(rendered.bubble, msg.ui, graphSurfaceContext)
+      }
       container.appendChild(rendered.msgEl)
     }
     container.scrollTop = container.scrollHeight
   }
 
-  function sendGraphChatMessage(promptOverride = null) {
+  function sendGraphChatMessage(promptOverride = null, { uiAction = null } = {}) {
     if (!streamGraphChatAPI) return
     if (graphChatActiveStream) return
     const input = $('rg-chat-input')
@@ -689,7 +737,7 @@ export function createResearchGraphController(deps) {
       return
     }
 
-    if (input) {
+    if (promptOverride == null && input) {
       input.value = ''
       input.style.height = 'auto'
     }
@@ -713,7 +761,55 @@ export function createResearchGraphController(deps) {
     let accumulatedText = ''
     let replyBubble = null
     let replyMsgEl = null
+    let buildingIndicator = null
+    let responseUiSurface = null
+    let finalUiMounted = false
     graphChatStreamState = { threadKey, accumulatedText: '', replyBubble: null }
+
+    const uiPrefs = typeof getChatUiPreferences === 'function'
+      ? getChatUiPreferences('research')
+      : { enableUi: true, enableSandboxVisual: true }
+
+    const resolveGraphDocTitle = (docId) => {
+      if (!docId || !lastGraphData?.nodes) return null
+      const found = lastGraphData.nodes.find(n => n.type === 'paper' && (n.doc_id === docId || n.id === `paper:${docId}`))
+      return found?.label || null
+    }
+    const graphTotalPagesByDoc = {}
+    if (lastGraphData?.nodes) {
+      for (const n of lastGraphData.nodes) {
+        if (n.type === 'paper') {
+          const did = n.doc_id || (typeof n.id === 'string' && n.id.startsWith('paper:') ? n.id.slice(6) : null)
+          const pages = Number(n.total_pages || n.totalPages || 0)
+          if (did && pages > 0) graphTotalPagesByDoc[did] = pages
+        }
+      }
+    }
+    const graphDocIds = [primaryDocId, ...(relatedDocIds || [])].filter(Boolean)
+    const graphSurfaceContext = {
+      surfaceKind: 'graph',
+      mode: 'research',
+      docId: primaryDocId || undefined,
+      allowedDocIds: graphDocIds,
+      totalPagesByDoc: graphTotalPagesByDoc,
+      resolveDocTitle: resolveGraphDocTitle,
+      onAgentAction: ({ promptText, uiAction: nextAction }) => {
+        if (graphChatActiveStream || !promptText) return false
+        sendGraphChatMessage(promptText, { uiAction: nextAction })
+        return true
+      },
+    }
+
+    const ensureReplyBubble = () => {
+      if (!firstToken && replyBubble) return
+      typingEl.remove()
+      const created = createGraphChatMessageElement('assistant', '', { isHtml: true })
+      replyMsgEl = created.msgEl
+      replyBubble = created.bubble
+      container.appendChild(replyMsgEl)
+      if (graphChatStreamState) graphChatStreamState.replyBubble = replyBubble
+      firstToken = false
+    }
 
     const activePayload = {
       nodeId: ctx.focusNode?.id || null,
@@ -723,44 +819,55 @@ export function createResearchGraphController(deps) {
       relatedDocIds,
       graphContext: ctx.graphContextText || null,
       threadId: thread.threadId,
-      messages: thread.messages,
+      messages: thread.messages.map(m => ({ role: m.role, content: m.content })),
+      enableUi: uiPrefs.enableUi,
+      enableSandboxVisual: uiPrefs.enableSandboxVisual,
+      uiAction: uiAction || undefined,
     }
 
     graphChatActiveStream = streamGraphChatAPI(
       activePayload,
       (token) => {
-        if (firstToken) {
-          if (!token.trim()) return
-          typingEl.remove()
-          const created = createGraphChatMessageElement('assistant', '', { isHtml: true })
-          replyMsgEl = created.msgEl
-          replyBubble = created.bubble
-          container.appendChild(replyMsgEl)
-          if (graphChatStreamState) graphChatStreamState.replyBubble = replyBubble
-          firstToken = false
-        }
+        if (firstToken && !token.trim()) return
+        ensureReplyBubble()
         accumulatedText += token
         if (graphChatStreamState) graphChatStreamState.accumulatedText = accumulatedText
         if (replyBubble) {
-          replyBubble.innerHTML = formatChatHtml ? formatChatHtml(accumulatedText) : escapeHtml(accumulatedText)
-          if (decorateCodeBlocks) decorateCodeBlocks(replyBubble)
+          let textNode = replyBubble.querySelector(':scope > .rg-chat-text-body')
+          if (!textNode) {
+            textNode = document.createElement('div')
+            textNode.className = 'rg-chat-text-body'
+            replyBubble.prepend(textNode)
+          }
+          textNode.innerHTML = formatChatHtml ? formatChatHtml(accumulatedText) : escapeHtml(accumulatedText)
+          if (decorateCodeBlocks) decorateCodeBlocks(textNode)
         }
         container.scrollTop = container.scrollHeight
       },
       () => {
         typingEl.remove()
+        if (buildingIndicator) { buildingIndicator.remove(); buildingIndicator = null }
         graphChatActiveStream = null
         graphChatStreamState = null
         const clean = accumulatedText.trim()
-        if (clean) {
-          thread.messages.push({ role: 'assistant', content: clean })
+        if (clean || responseUiSurface) {
+          thread.messages.push({ role: 'assistant', content: clean, ui: responseUiSurface || null })
           if (replyMsgEl && replyBubble) {
-            const finalized = createGraphChatMessageElement(
-              'assistant',
-              formatChatHtml ? formatChatHtml(clean) : escapeHtml(clean),
-              { isHtml: true },
-            )
-            replyMsgEl.replaceWith(finalized.msgEl)
+            if (clean) {
+              let textNode = replyBubble.querySelector(':scope > .rg-chat-text-body')
+              if (!textNode) {
+                textNode = document.createElement('div')
+                textNode.className = 'rg-chat-text-body'
+                replyBubble.prepend(textNode)
+              }
+              textNode.innerHTML = formatChatHtml ? formatChatHtml(clean) : escapeHtml(clean)
+              if (decorateCodeBlocks) decorateCodeBlocks(textNode)
+            }
+            if (responseUiSurface && !finalUiMounted && mountChatA2uiSurface) {
+              mountChatA2uiSurface(replyBubble, responseUiSurface, graphSurfaceContext)
+              finalUiMounted = true
+            }
+            if (clean) attachGraphMessageCopyAction(replyMsgEl, replyBubble)
           }
         }
         updateGraphChatComposerState(false)
@@ -770,26 +877,55 @@ export function createResearchGraphController(deps) {
       },
       (err) => {
         typingEl.remove()
+        if (buildingIndicator) { buildingIndicator.remove(); buildingIndicator = null }
         graphChatActiveStream = null
         graphChatStreamState = null
-        const errMsg = escapeHtml(err?.message || t('common:researchGraph.gaps.error'))
+        const rawErrMsg = err?.message || t('common:researchGraph.gaps.error')
         if (firstToken) {
           if (thread.messages.length > 0 && thread.messages[thread.messages.length - 1].role === 'user') {
             thread.messages.pop()
           }
           const errEl = createGraphChatMessageElement(
             'assistant',
-            `<span class="chat-error-text">${icon('alertTriangle', 13, 'style="vertical-align:-2px;margin-right:4px"')}${escapeHtml(t('common:researchGraph.chat.errorPrefix'))}: ${errMsg}</span>`,
+            `<span class="chat-error-text">${icon('alertTriangle', 13, 'style="vertical-align:-2px;margin-right:4px"')}${escapeHtml(t('common:researchGraph.chat.errorPrefix'))}: ${escapeHtml(rawErrMsg)}</span>`,
             { isHtml: true, isError: true },
           )
           container.appendChild(errEl.msgEl)
         } else if (replyBubble) {
-          replyBubble.innerHTML += `<br><br><span class="chat-error-text">[${errMsg}]</span>`
+          const errNote = document.createElement('div')
+          errNote.className = 'chat-error-text'
+          errNote.style.marginTop = '8px'
+          errNote.textContent = `[${rawErrMsg}]`
+          replyBubble.appendChild(errNote)
         }
         updateGraphChatComposerState(false)
         renderGraphChatContextCard()
         container.scrollTop = container.scrollHeight
         input?.focus()
+      },
+      (eventName, payload) => {
+        if (eventName === 'a2ui_status' && payload?.state === 'building') {
+          ensureReplyBubble()
+          if (!buildingIndicator && createA2uiBuildingIndicator && replyBubble) {
+            buildingIndicator = createA2uiBuildingIndicator(t)
+            replyBubble.appendChild(buildingIndicator)
+            container.scrollTop = container.scrollHeight
+          }
+        } else if (eventName === 'a2ui_patch' && payload && mountChatA2uiSurface) {
+          ensureReplyBubble()
+          responseUiSurface = payload
+          mountChatA2uiSurface(replyBubble, payload, graphSurfaceContext)
+          container.scrollTop = container.scrollHeight
+        } else if (eventName === 'a2ui' && payload) {
+          ensureReplyBubble()
+          responseUiSurface = payload
+          if (buildingIndicator) { buildingIndicator.remove(); buildingIndicator = null }
+          if (mountChatA2uiSurface) {
+            mountChatA2uiSurface(replyBubble, payload, graphSurfaceContext)
+            finalUiMounted = true
+          }
+          container.scrollTop = container.scrollHeight
+        }
       },
     )
   }

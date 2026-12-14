@@ -6,11 +6,29 @@ stream_chat`으로 바인딩되어 있으므로 routers.chat.stream_chat을 패�
 가짜 비동기 제너레이터로 교체해 실제 CLI/외부 API 호출 없이 검증한다.
 """
 
+import json
 import pytest
 from unittest.mock import patch
 
 from routers.chat import _build_compare_id
 import routers.chat as chat_module
+
+
+def _sse_events(response):
+    parsed = []
+    for frame in response.text.strip().split("\n\n"):
+        if not frame.strip():
+            continue
+        event_name = "message"
+        data_lines = []
+        for line in frame.splitlines():
+            if line.startswith("event:"):
+                event_name = line.split(":", 1)[1].strip()
+            elif line.startswith("data:"):
+                data_lines.append(line.split(":", 1)[1].strip())
+        if data_lines:
+            parsed.append((event_name, json.loads("\n".join(data_lines))))
+    return parsed
 
 
 @pytest.fixture(autouse=True)
@@ -91,14 +109,60 @@ def test_compare_stream_streams_tokens_and_saves_history(test_client, isolated_d
         )
 
     assert res.status_code == 200
-    assert "Hello" in res.text
-    assert "World" in res.text
+    assert "text/event-stream" in res.headers["content-type"]
+    events = _sse_events(res)
+    answer_text = "".join(payload["delta"] for name, payload in events if name == "answer")
+    assert answer_text == "Hello World"
+    assert events[-1][0] == "done"
 
     compare_id = _build_compare_id(["cmp-doc-1", "cmp-doc-2"])
     history = isolated_dirs["db"].db_get_chat_history(compare_id)
     assert history[0] == {"role": "user", "content": "두 논문의 차이가 뭐야?"}
     assert history[1]["role"] == "assistant"
     assert "Hello" in history[1]["content"]
+
+
+def test_compare_stream_emits_a2ui_patches_persists_ui_and_respects_sandbox_toggle(
+    test_client, isolated_dirs, monkeypatch,
+):
+    _create_doc(isolated_dirs, "cmp-doc-1", title="Paper One", text="Paper one content.")
+    _create_doc(isolated_dirs, "cmp-doc-2", title="Paper Two", text="Paper two content.")
+    captured = {}
+
+    async def fake_dsl_stream(system_prompt, history_messages, session_id=None):
+        captured["prompt"] = system_prompt
+        yield "비교 요약입니다.\n<a2ui>\n"
+        yield "root = Column([tbl, vis])\n"
+        yield 'tbl = Table(title="비교표", columns=[{key:"paper",label:"논문"}], rows=[{paper:"Paper One", doc_id:"cmp-doc-1", page_num:1}])\n'
+        yield 'vis = SandboxVisual(title="Plot", html="""<div>plot</div>""", fallbackText="정적 차트 대체")\n'
+        yield "</a2ui>"
+
+    monkeypatch.setattr("config.get_chat_provider", lambda: "ollama")
+    with patch.object(chat_module, "stream_chat", new=fake_dsl_stream):
+        res = test_client.post(
+            "/api/chat/compare/stream",
+            json={
+                "doc_ids": ["cmp-doc-1", "cmp-doc-2"],
+                "messages": [{"role": "user", "content": "표로 비교해줘"}],
+                "enable_ui": True,
+                "enable_sandbox_visual": False,
+            },
+        )
+
+    assert res.status_code == 200
+    assert "SandboxVisual" not in captured["prompt"]
+    events = _sse_events(res)
+    names = [name for name, _ in events]
+    assert "a2ui_status" in names
+    assert "a2ui" in names
+    ui = next(payload for name, payload in events if name == "a2ui")
+    types = [c["type"] for c in ui["components"]]
+    assert "Table" in types
+    assert "SandboxVisual" not in types
+
+    hist_res = test_client.get("/api/chat/compare/history", params={"doc_ids": "cmp-doc-1,cmp-doc-2"})
+    assert hist_res.status_code == 200
+    assert hist_res.json()["history"][-1]["ui"] == ui
 
 
 def test_compare_history_returns_saved_messages_regardless_of_doc_order(test_client, isolated_dirs):

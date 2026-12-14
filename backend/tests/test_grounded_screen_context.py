@@ -394,3 +394,155 @@ def test_suggestions_reject_forged_selection_before_rate_accounting(
     assert response.status_code == 400
     assert response.json()["code"] == "selected_text_not_on_page"
     assert calls == []
+
+
+def test_chat_stream_emits_and_persists_a2ui_dsl_and_injects_ui_action(
+    test_client, grounded_doc, isolated_dirs, monkeypatch,
+):
+    import routers.chat as chat_router
+    captured_prompts = []
+
+    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None):
+        captured_prompts.append(system_prompt)
+        evidence_id = re.search(r"\[E:(ev_[A-Za-z0-9_-]+)\]", system_prompt).group(1)
+        yield (
+            f"핵심 정확도 결과입니다 [E:{evidence_id}].\n\n"
+            "<a2ui>\n"
+            "root = Column([m1, chip])\n"
+            'm1 = Metric(label="Accuracy", value="94.2%", page_num=1)\n'
+            f'chip = CitationChip(page_num=1, label="1쪽 근거", evidence_id="{evidence_id}")\n'
+            "</a2ui>"
+        )
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_chat_model", lambda: "gpt-4o")
+
+    response = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "정확도 요약"}],
+        "screen_context": {"mode": "viewer", "page_num": 1, "include_visual": False},
+        "ui_action": {"surface_id": "prev_1", "action_name": "submit_form", "context": {"depth": "deep"}},
+    })
+    assert response.status_code == 200
+    events = _events(response)
+    event_map = {name: payload for name, payload in events}
+    assert "a2ui" in event_map
+    assert "<a2ui>" not in event_map["answer"]["delta"]
+    assert "[p.1]" in event_map["answer"]["delta"]
+    assert "[USER UI ACTION]" in captured_prompts[0]
+    assert "submit_form" in captured_prompts[0]
+
+    ui = event_map["a2ui"]
+    assert ui["version"] == "1.0"
+    assert ui["rootId"] == "root"
+    by_id = {c["id"]: c for c in ui["components"]}
+    assert by_id["m1"]["type"] == "Metric"
+    assert by_id["chip"]["evidence_id"]
+
+    history_res = test_client.get("/api/chat/grounded-doc/history")
+    assert history_res.status_code == 200
+    last_msg = history_res.json()["history"][-1]
+    assert last_msg["ui"] == ui
+
+
+def test_chat_stream_ollama_allows_sandbox_visual_with_local_warning_and_respects_toggle(
+    test_client, grounded_doc, monkeypatch,
+):
+    import routers.chat as chat_router
+    captured_prompts = []
+
+    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None):
+        captured_prompts.append(system_prompt)
+        yield (
+            "설명입니다.\n<a2ui>\n"
+            "root = Column([vis, m1])\n"
+            'vis = SandboxVisual(title="Sim", html="""<div>hi</div>""", fallbackText="정적 폴백")\n'
+            'm1 = Metric(label="Score", value="1.0", page_num=1)\n'
+            "</a2ui>"
+        )
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "ollama")
+    monkeypatch.setattr("config.get_chat_model", lambda: "qwen2.5")
+
+    # Allowed when toggle is enabled, with local warning flag set
+    response = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "시뮬레이터 만들어줘"}],
+        "enable_ui": True,
+        "enable_sandbox_visual": True,
+    })
+    assert response.status_code == 200
+    events = dict(_events(response))
+    assert events["context"]["sandbox_visual_allowed"] is True
+    assert events["context"]["sandbox_visual_warning"] is True
+    assert "SandboxVisual" in captured_prompts[0]
+    types = [c["type"] for c in events["a2ui"]["components"]]
+    assert "SandboxVisual" in types
+
+    # Stripped to fallbackText when user disables SandboxVisual toggle
+    response_off = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "시뮬레이터 만들어줘"}],
+        "enable_ui": True,
+        "enable_sandbox_visual": False,
+    })
+    assert response_off.status_code == 200
+    events_off = dict(_events(response_off))
+    assert events_off["context"]["sandbox_visual_allowed"] is False
+    assert "SandboxVisual" not in captured_prompts[1]
+    types_off = [c["type"] for c in events_off["a2ui"]["components"]]
+    assert "SandboxVisual" not in types_off
+    assert any(c["type"] == "Text" and c["text"] == "정적 폴백" for c in events_off["a2ui"]["components"])
+
+
+def test_chat_stream_rejects_oversized_ui_action_context(test_client, grounded_doc):
+    response = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "hi"}],
+        "ui_action": {
+            "surface_id": "surf_1",
+            "action_name": "submit_form",
+            "context": {"blob": "x" * 4000},
+        },
+    })
+    assert response.status_code == 422
+
+
+def test_chat_stream_local_only_document_disables_sandbox_visual_even_on_ollama(
+    test_client, grounded_doc, monkeypatch,
+):
+    import routers.chat as chat_router
+    from routers.upload import sessions
+    sessions["grounded-doc"]["processing_policy"] = "local_only"
+    captured_prompts = []
+
+    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None):
+        captured_prompts.append(system_prompt)
+        yield (
+            "로컬 문서 설명입니다.\n<a2ui>\n"
+            "root = Column([vis, m1])\n"
+            'vis = SandboxVisual(title="Sim", html="""<div>hi</div>""", fallbackText="로컬 안전 폴백")\n'
+            'm1 = Metric(label="Score", value="1.0", page_num=1)\n'
+            "</a2ui>"
+        )
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "ollama")
+    monkeypatch.setattr("config.get_chat_model", lambda: "qwen2.5")
+
+    response = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "시각화"}],
+        "enable_ui": True,
+        "enable_sandbox_visual": True,
+    })
+    assert response.status_code == 200
+    events = dict(_events(response))
+    assert events["context"]["sandbox_visual_allowed"] is False
+    assert "SandboxVisual" not in captured_prompts[0]
+    types = [c["type"] for c in events["a2ui"]["components"]]
+    assert "SandboxVisual" not in types
+    assert any(c["type"] == "Text" and c["text"] == "로컬 안전 폴백" for c in events["a2ui"]["components"])
+

@@ -312,17 +312,21 @@ def _masked_key_status(value: str) -> dict:
 @router.get("/settings/system")
 async def get_system_settings(current_user: str = Depends(get_current_user)):
     from services import lab
+    from services.a2ui_protocol import is_local_sandbox_warning_provider
     if lab.settings()['enabled']:
         try:
             selected = lab.selection()
         except RuntimeError:
             selected = lab.configuration()
             selected['provider'] = selected['engine']
-        provider = 'openai' if selected['provider'] == 'vllm' else selected['provider']
+        raw_engine = selected['provider']
+        provider = 'openai' if raw_engine == 'vllm' else raw_engine
         return {
             'ollama_host': '', 'available_models': selected['models'],
             **{f'{name}_provider': provider for name in ('trans', 'chat', 'default_ai', 'analysis', 'library')},
             **{f'{name}_model': selected['model'] for name in ('trans', 'chat', 'default_ai', 'analysis', 'library')},
+            'chat_engine': raw_engine,
+            'sandbox_visual_local_warning': is_local_sandbox_warning_provider(provider, engine=raw_engine),
             'api_keys': {}, 'openalex_mailto': '',
             'translation_prompt_template': get_translation_prompt_template(),
             'translation_prompt_editor': get_translation_prompt_editor(),
@@ -331,14 +335,19 @@ async def get_system_settings(current_user: str = Depends(get_current_user)):
         }
     health = await check_ollama_health()
     available_models = health.get("available_models", [])
-    
+    selected_server = lab.selection()
+    chat_provider = get_chat_provider()
+    chat_engine = (selected_server['provider'] if selected_server and selected_server.get('provider') else chat_provider)
+
     return {
         "ollama_host": get_ollama_host(),
-        "assigned_translation_model": bool(lab.selection()),
+        "assigned_translation_model": bool(selected_server),
         "available_models": available_models,
         "trans_provider": get_trans_provider(),
         "trans_model": get_trans_model(),
-        "chat_provider": get_chat_provider(),
+        "chat_provider": chat_provider,
+        "chat_engine": chat_engine,
+        "sandbox_visual_local_warning": is_local_sandbox_warning_provider(chat_provider, engine=chat_engine),
         "chat_model": get_chat_model(),
         "default_ai_provider": get_default_ai_provider(),
         "default_ai_model": get_default_ai_model(),

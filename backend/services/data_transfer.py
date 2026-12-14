@@ -264,6 +264,74 @@ def _remap_whiteboard_state(state_json, document_ids):
     return json.dumps(state, ensure_ascii=False, separators=(',', ':'))
 
 
+_MAX_CHAT_UI_REMAP_DEPTH = 32
+
+
+def _remap_chat_ui_doc_refs(obj, live_document_ids, _depth=0):
+    """Deep-remap known document reference keys inside a persisted A2UI surface."""
+    if _depth > _MAX_CHAT_UI_REMAP_DEPTH:
+        raise RecursionError("chat ui_payload exceeded max nesting depth")
+    if isinstance(obj, list):
+        return [_remap_chat_ui_doc_refs(item, live_document_ids, _depth + 1) for item in obj]
+    if not isinstance(obj, dict):
+        return obj
+    out = {}
+    for k, v in obj.items():
+        if k in ('doc_id', '_doc_id', 'left_doc_id', 'right_doc_id'):
+            if isinstance(v, str) and v.strip():
+                # Map live doc IDs; replace unknown/foreign IDs with an unowned sentinel
+                # so compile_and_validate_surface drops or clears stale links.
+                out[k] = live_document_ids.get(v.strip(), '__unowned_import_doc__')
+            else:
+                out[k] = v
+        elif k == 'doc_ids' and isinstance(v, list):
+            out[k] = [
+                live_document_ids[d.strip()]
+                for d in v
+                if isinstance(d, str) and d.strip() in live_document_ids
+            ]
+        else:
+            out[k] = _remap_chat_ui_doc_refs(v, live_document_ids, _depth + 1)
+    return out
+
+
+def _remap_and_validate_chat_ui(ui_payload_json, *, live_document_ids, total_pages_by_new_doc, default_doc_id=None):
+    """Remap document IDs and strictly re-validate imported chats.ui_payload."""
+    if not ui_payload_json or not isinstance(ui_payload_json, str):
+        return None
+    try:
+        parsed = json.loads(ui_payload_json)
+    except (TypeError, ValueError, RecursionError):
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    try:
+        remapped = _remap_chat_ui_doc_refs(parsed, live_document_ids)
+    except RecursionError:
+        return None
+    # Normalize Table row _doc_id / _page_num back to doc_id / page_num before re-compilation
+    for comp in remapped.get('components') or []:
+        if isinstance(comp, dict) and comp.get('type') == 'Table' and isinstance(comp.get('rows'), list):
+            for r in comp['rows']:
+                if isinstance(r, dict):
+                    if '_doc_id' in r and 'doc_id' not in r:
+                        r['doc_id'] = r.pop('_doc_id')
+                    if '_page_num' in r and 'page_num' not in r:
+                        r['page_num'] = r.pop('_page_num')
+    from services.a2ui_protocol import compile_and_validate_surface_dict
+    validated = compile_and_validate_surface_dict(
+        remapped,
+        surface_id=str(remapped.get('surfaceId') or 'imported'),
+        allowed_doc_ids=set(live_document_ids.values()),
+        total_pages_by_doc=total_pages_by_new_doc,
+        default_doc_id=default_doc_id,
+        allow_sandbox_visual=True,
+    )
+    if not validated:
+        return None
+    return json.dumps(validated, ensure_ascii=False, sort_keys=True)
+
+
 def import_archive(username, source, *, preserve_user_settings=False, sync_context=None):
     """Validate and stage before writing. On failure roll back DB and new files."""
     published = []
@@ -290,6 +358,12 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
             document_count = len(docs)
             file_sessions = set(docs)
             live_document_ids = dict(docs)
+            total_pages_by_new_doc = {
+                live_document_ids[r['id']]: int(r.get('total_pages') or 0)
+                for r in tables.get('documents', [])
+                if r.get('id') in live_document_ids
+            }
+            live_new_doc_ids = set(live_document_ids.values())
 
             def map_document_id(old):
                 if not isinstance(old, str) or not SAFE_ID.fullmatch(old):
@@ -390,6 +464,14 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         row['content'] = _remap_insight_references(row['kind'], row['content'], live_document_ids)
                     if table == 'research_whiteboards':
                         row['state_json'] = _remap_whiteboard_state(row.get('state_json'), live_document_ids)
+                    if table == 'chats' and row.get('ui_payload') is not None:
+                        chat_default_doc = row['doc_id'] if row.get('doc_id') in live_new_doc_ids else None
+                        row['ui_payload'] = _remap_and_validate_chat_ui(
+                            row.get('ui_payload'),
+                            live_document_ids=live_document_ids,
+                            total_pages_by_new_doc=total_pages_by_new_doc,
+                            default_doc_id=chat_default_doc,
+                        )
                     if table == 'documents':
                         filename = 'article/article.json' if row.get('content_kind') == 'html_article' else 'document.pdf'
                         row['pdf_path'] = str(Path(library.LIBRARY_DIR) / row['id'] / filename)

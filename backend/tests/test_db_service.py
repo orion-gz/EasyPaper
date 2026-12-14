@@ -366,3 +366,33 @@ def test_backfill_document_title_preserves_metadata_and_snapshot(
             "SELECT doc_title FROM reading_time WHERE doc_id = ?", ("paper-title",),
         ).fetchone()["doc_title"]
     assert snapshot == "Extracted Research Title"
+
+
+def test_chat_ui_payload_persists_and_preserves_legacy_history_shape(isolated_dirs):
+    db = isolated_dirs["db"]
+    db.db_save_document("doc-ui", "admin", "paper.pdf", "/x", 4, {"title": "Paper"})
+    q_id = db.db_save_chat_message("doc-ui", "user", "핵심 수치를 보여줘")
+    a_id = db.db_save_chat_message("doc-ui", "assistant", "정확도는 94.2%입니다.")
+    assert q_id is not None and a_id is not None
+
+    surface = {
+        "version": "1.0",
+        "surfaceId": f"msg_{a_id}",
+        "catalogId": "https://easypaper.app/catalogs/reader-primitives/v1/catalog.json",
+        "rootId": "root",
+        "components": [{"id": "root", "type": "Metric", "label": "Accuracy", "value": "94.2%"}],
+        "dataModel": {},
+    }
+    db.db_save_chat_ui(a_id, surface)
+
+    # include_revision=False keeps legacy exact dict shape when ui_payload is absent
+    plain_history = db.db_get_chat_history("doc-ui", include_revision=False)
+    assert plain_history[0] == {"role": "user", "content": "핵심 수치를 보여줘"}
+    assert plain_history[1]["role"] == "assistant"
+    assert plain_history[1]["ui"] == surface
+
+    # include_revision=True includes `ui` on every row (None when absent)
+    rich_history = db.db_get_chat_history("doc-ui", include_revision=True)
+    assert rich_history[0]["ui"] is None
+    assert rich_history[1]["ui"] == surface
+

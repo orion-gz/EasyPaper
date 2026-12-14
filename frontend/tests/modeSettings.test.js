@@ -116,3 +116,15 @@ test('figure preview trigger defaults to hover and persists separately per mode'
   setModeSetting('figureOverlayTrigger', 'general', 'invalid', storage)
   assert.equal(getModeSetting('figureOverlayTrigger', 'general', storage), 'hover')
 })
+
+test('interactive chat widget and sandbox visual toggles default to enabled and persist per mode', () => {
+  const storage = memoryStorage()
+  assert.equal(getModeSetting('disableInteractiveChatWidgets', 'research', storage), false)
+  assert.equal(getModeSetting('disableSandboxChatVisuals', 'research', storage), false)
+  setModeSetting('disableInteractiveChatWidgets', 'research', true, storage)
+  setModeSetting('disableSandboxChatVisuals', 'general', true, storage)
+  assert.equal(getModeSetting('disableInteractiveChatWidgets', 'research', storage), true)
+  assert.equal(getModeSetting('disableInteractiveChatWidgets', 'general', storage), false)
+  assert.equal(getModeSetting('disableSandboxChatVisuals', 'general', storage), true)
+  assert.equal(getModeSetting('disableSandboxChatVisuals', 'research', storage), false)
+})

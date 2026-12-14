@@ -81,6 +81,7 @@ import { classificationModalMarkup, recommendedClassification } from './classifi
 import { renderChapterSummaryHtml, renderFullSummaryHtml } from './chapterSummaryView.js'
 import { sortHeatmapMatrix } from './researchGraphModel.js'
 import { createResearchGraphController } from './researchGraphController.js'
+import { mountOrUpdateA2uiHost, createA2uiBuildingIndicator, cleanupA2uiSurfaces } from './a2ui/a2uiRenderer.js'
 
 let tabWorkspace = null
 let researchGraphController = null
@@ -218,6 +219,8 @@ const state = {
   disablePrimer: getModeSetting('disablePrimer', 'research'),
   // AI 답변 아래의 추천·관련 질문 생성을 끌지 여부.
   disableSuggestedQuestions: getModeSetting('disableSuggestedQuestions', 'research'),
+  disableInteractiveChatWidgets: getModeSetting('disableInteractiveChatWidgets', 'research'),
+  disableSandboxChatVisuals: getModeSetting('disableSandboxChatVisuals', 'research'),
   // 아래로 스크롤하면 상단 툴바를 자동으로 숨기고 위로 스크롤하면 다시 보여줄지
   // 여부. 다른 편의 설정과 달리 새로 추가하는 화면 동작이라 기본값은 꺼짐(false).
   toolbarAutoHide: localStorage.getItem('easypaper_toolbar_autohide') === 'true',
@@ -693,7 +696,7 @@ function initializeSettingsInformationArchitecture() {
   for (const id of ['setting-default-zoom', 'setting-toolbar-position', 'setting-disable-hover-tooltip']) {
     moveSettingsGroup(id, viewerBody)
   }
-  for (const id of ['setting-auto-generate-keywords', 'setting-disable-suggested-questions']) {
+  for (const id of ['setting-auto-generate-keywords', 'setting-disable-suggested-questions', 'setting-disable-a2ui-widgets', 'setting-disable-a2ui-sandbox']) {
     moveSettingsGroup(id, automationBody)
   }
   moveSettingsGroup('clear-cache-btn', dataSystemBody)
@@ -816,6 +819,9 @@ const settingReferenceAutoAnalysis = $('setting-reference-auto-analysis')
 const settingFigureOverlayTrigger = $('setting-figure-overlay-trigger')
 const settingDisablePrimer = $('setting-disable-primer')
 const settingDisableSuggestedQuestions = $('setting-disable-suggested-questions')
+const settingDisableA2uiWidgets = $('setting-disable-a2ui-widgets')
+const settingDisableA2uiSandbox = $('setting-disable-a2ui-sandbox')
+const settingA2uiSandboxOllamaNote = $('setting-a2ui-sandbox-ollama-note')
 const settingToolbarAutoHide = $('setting-toolbar-autohide')
 const settingAutoGenerateKeywords = $('setting-auto-generate-keywords')
 const settingAutoGenerateSummaries = $('setting-auto-generate-summaries')
@@ -1129,7 +1135,177 @@ function applyModeViewerSettings(documentMode) {
   if (state.disableFigureOverlay) clearFigurePreviews()
   state.disablePrimer = getModeSetting('disablePrimer', mode)
   state.disableSuggestedQuestions = getModeSetting('disableSuggestedQuestions', mode)
+  state.disableInteractiveChatWidgets = getModeSetting('disableInteractiveChatWidgets', mode)
+  state.disableSandboxChatVisuals = getModeSetting('disableSandboxChatVisuals', mode)
   applyFocusModeSettings(mode)
+}
+
+function getActiveChatProviderName() {
+  const pickerVal = settingChatPicker?.getValue?.() || chatSidebarPicker?.getValue?.()
+  return String(pickerVal?.provider || '').trim().toLowerCase()
+}
+
+function isLocalSandboxWarningActive() {
+  const pickerProvider = getActiveChatProviderName()
+  if (pickerProvider === 'ollama' || pickerProvider === 'vllm') return true
+  const engine = String(state.activeChatEngine || '').trim().toLowerCase()
+  // vLLM maps chat_provider -> "openai" while exposing chat_engine === "vllm"
+  if (pickerProvider === 'openai') {
+    return engine === 'vllm'
+  }
+  if (!pickerProvider) {
+    return engine === 'ollama' || engine === 'vllm' || Boolean(state.sandboxVisualLocalWarning)
+  }
+  return false
+}
+
+function updateActiveChatEngineFromProvider(provider) {
+  const normalized = String(provider || '').trim().toLowerCase()
+  state.activeChatEngine = normalized
+  state.sandboxVisualLocalWarning = normalized === 'ollama' || normalized === 'vllm'
+}
+
+function getChatUiPreferences(modeOverride = null) {
+  const mode = normalizeSettingsMode(modeOverride || state.currentDocumentMode || workspaceModeController?.getMode?.() || 'research')
+  const enableUi = !getModeSetting('disableInteractiveChatWidgets', mode)
+  const enableSandboxVisual = enableUi && !getModeSetting('disableSandboxChatVisuals', mode)
+  return { enableUi, enableSandboxVisual }
+}
+
+function syncA2uiSettingsControls() {
+  const widgetsEnabled = !getModeSetting('disableInteractiveChatWidgets', settingsTranslationModeContext)
+  const sandboxEnabled = !getModeSetting('disableSandboxChatVisuals', settingsTranslationModeContext)
+  const showLocalWarning = isLocalSandboxWarningActive()
+  if (settingDisableA2uiWidgets) settingDisableA2uiWidgets.checked = widgetsEnabled
+  if (settingDisableA2uiSandbox) {
+    settingDisableA2uiSandbox.checked = sandboxEnabled
+    settingDisableA2uiSandbox.disabled = !widgetsEnabled
+  }
+  if (settingA2uiSandboxOllamaNote) {
+    settingA2uiSandboxOllamaNote.classList.toggle('hidden', !showLocalWarning)
+  }
+}
+
+function dispatchA2uiLocalAction(action, surfaceContext = {}, triggerButton = null) {
+  if (!action || typeof action !== 'object') return
+  const surfaceKind = surfaceContext.surfaceKind || 'viewer'
+  const fallbackDocId = surfaceContext.docId || (surfaceKind === 'viewer' ? state.sessionId : null)
+  const targetDocId = action.doc_id || fallbackDocId
+
+  if (action.name === 'jump_page') {
+    const pageNum = Number(action.page_num)
+    if (!Number.isInteger(pageNum) || pageNum < 1) return
+    if (surfaceKind === 'viewer' && (!targetDocId || targetDocId === state.sessionId) && pageNum <= state.totalPages) {
+      window.__easypaperDocument?.rememberReference()
+      const sourceButton = viewerScrollContainer?.querySelector('.compact-reading-switch [data-side=source]')
+      if (sourceButton?.offsetWidth) sourceButton.click()
+      if (action.quote) locateTermInPdf(pageNum, action.quote, 1, null)
+      else {
+        clearLocatedPassage()
+        scrollToPage(viewerScrollContainer, pageNum)
+      }
+      return
+    }
+    if (targetDocId) {
+      const quoteSuffix = action.quote ? `&quote=${encodeURIComponent(String(action.quote).slice(0, 300))}&occurrence=1` : ''
+      const hash = `#viewer?id=${encodeURIComponent(targetDocId)}&page=${encodeURIComponent(pageNum)}${quoteSuffix}`
+      if (tabWorkspace) tabWorkspace.route(hash, { push: true })
+      else location.hash = hash
+    }
+    return
+  }
+
+  if (action.name === 'open_document') {
+    if (!targetDocId) return
+    const pageSuffix = Number.isInteger(Number(action.page_num)) && Number(action.page_num) >= 1
+      ? `&page=${encodeURIComponent(Number(action.page_num))}`
+      : ''
+    const hash = `#viewer?id=${encodeURIComponent(targetDocId)}${pageSuffix}`
+    if (tabWorkspace) tabWorkspace.route(hash, { push: true })
+    else location.hash = hash
+    return
+  }
+
+  if (action.name === 'save_memo') {
+    if (!targetDocId) return
+    const pageNum = Math.max(1, Number(action.page_num) || (targetDocId === state.sessionId ? (state.currentPage || 1) : 1))
+    const allMemosObj = loadMemos(targetDocId)
+    const pageKey = `page_${pageNum}`
+    const pageMemos = allMemosObj[pageKey] || []
+    const titlePart = action.title ? `### ${action.title}\n` : ''
+    const quotePart = action.quote ? `${String(action.quote).split('\n').map(l => `> ${l}`).join('\n')}\n\n` : ''
+    const bodyPart = action.content && action.content !== action.quote ? String(action.content) : ''
+    const memoContent = `${titlePart}${quotePart}${bodyPart}`.trim()
+    if (!memoContent) return
+    pageMemos.push({
+      id: `memo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      pageNum,
+      sentenceIdx: 0,
+      sentenceText: action.quote || action.title || '',
+      content: memoContent,
+      createdAt: new Date().toISOString(),
+      x: 68,
+      y: 12,
+      source: 'chat-a2ui',
+    })
+    allMemosObj[pageKey] = pageMemos
+    saveMemos(targetDocId, allMemosObj)
+    if (targetDocId === state.sessionId && surfaceKind === 'viewer') {
+      globalAnalyticsTracker.trackInteraction('memo', pageNum)
+      renderPageMemos(pageNum)
+    }
+    if (triggerButton) {
+      triggerButton.disabled = true
+      triggerButton.textContent = t('chat:memo.createdAction')
+    }
+    showToast(
+      targetDocId === state.sessionId
+        ? t('chat:a2ui.memoSavedOpenViewer', { page: pageNum })
+        : t('chat:a2ui.memoSaved'),
+      'success',
+    )
+    return
+  }
+
+  if (action.name === 'copy_text' && action.text) {
+    navigator.clipboard?.writeText(String(action.text))
+      .then(() => showToast(t('chat:a2ui.copiedText'), 'success'))
+      .catch(() => {})
+    return
+  }
+
+  if (action.name === 'compare_docs' && Array.isArray(action.doc_ids) && action.doc_ids.length >= COMPARE_MIN_DOCS) {
+    launchCompareByDocIds(action.doc_ids)
+  }
+}
+
+function mountChatA2uiSurface(bubbleEl, uiSurface, surfaceContext = {}) {
+  if (!bubbleEl || !uiSurface) return null
+  const mode = normalizeSettingsMode(surfaceContext.mode || state.currentDocumentMode || workspaceModeController?.getMode?.() || 'research')
+  const allowSandboxVisual = !getModeSetting('disableSandboxChatVisuals', mode)
+  const allowedDocIds = Array.isArray(surfaceContext.allowedDocIds)
+    ? new Set(surfaceContext.allowedDocIds.filter(Boolean))
+    : (surfaceContext.docId ? new Set([surfaceContext.docId]) : new Set())
+  const totalPagesByDoc = surfaceContext.totalPagesByDoc && typeof surfaceContext.totalPagesByDoc === 'object'
+    ? surfaceContext.totalPagesByDoc
+    : (surfaceContext.docId && surfaceContext.totalPages ? { [surfaceContext.docId]: Number(surfaceContext.totalPages) } : {})
+  const rendered = mountOrUpdateA2uiHost(bubbleEl, uiSurface, {
+    surfaceKind: surfaceContext.surfaceKind || 'viewer',
+    formatMarkdown: (md) => formatChatHtml(md, surfaceContext.totalPages || 0),
+    onRenderMath: (el) => applyKatexToElement(el),
+    onLocalAction: (action, triggerBtn) => dispatchA2uiLocalAction(action, surfaceContext, triggerBtn),
+    onAgentAction: surfaceContext.onAgentAction,
+    resolveDocTitle: surfaceContext.resolveDocTitle,
+    allowSandboxVisual,
+    sandboxBridgeContext: {
+      allowedDocIds,
+      totalPagesByDoc,
+      defaultDocId: surfaceContext.docId || null,
+    },
+    t,
+  })
+  if (rendered) applyKatexToElement(rendered)
+  return rendered
 }
 
 function showInsightJobProgress(sessionId, kind, title) {
@@ -1269,6 +1445,7 @@ function syncModeSettings(documentMode) {
   settingFigureOverlayTrigger.disabled = !settingDisableFigureOverlay.checked
   settingDisablePrimer.checked = !getModeSetting('disablePrimer', settingsTranslationModeContext)
   settingDisableSuggestedQuestions.checked = !getModeSetting('disableSuggestedQuestions', settingsTranslationModeContext)
+  syncA2uiSettingsControls()
   settingFocusMode.checked = getModeSetting('focusModeEnabled', settingsTranslationModeContext)
   settingFocusBlur.value = getModeSetting('focusBlurStrength', settingsTranslationModeContext)
   settingFocusDim.value = getModeSetting('focusDimOpacity', settingsTranslationModeContext)
@@ -4469,7 +4646,11 @@ const settingTransPicker = new ProviderModelPicker($('setting-trans-provider'), 
 
 const settingChatPicker = new ProviderModelPicker($('setting-chat-provider'), {
   compact: false,
-  onChange: () => { updateSettingsUIVisibility(); autoSaveSystemSettings() }
+  onChange: (provider) => {
+    updateActiveChatEngineFromProvider(provider)
+    updateSettingsUIVisibility()
+    autoSaveSystemSettings()
+  }
 })
 
 const settingAnalysisPicker = new ProviderModelPicker($('setting-analysis-provider'), {
@@ -4555,6 +4736,11 @@ function applyDefaultModelToChild(child) {
   if (checked) {
     const { provider, model } = settingDefaultAiPicker.getValue()
     child.picker.setValue(provider, model)
+    if (child.picker === settingChatPicker && provider !== 'openai') {
+      updateActiveChatEngineFromProvider(provider)
+    } else if (child.picker === settingChatPicker && provider === 'openai' && state.activeChatEngine !== 'vllm') {
+      updateActiveChatEngineFromProvider(provider)
+    }
   }
   const container = $(child.containerId)
   if (container) {
@@ -4639,6 +4825,7 @@ function updateSettingsUIVisibility() {
   if (hostGroup) {
     hostGroup.style.display = providers.has('ollama') ? 'grid' : 'none'
   }
+  syncA2uiSettingsControls()
 
   // 2. Ollama 모델 다운로드 섹션 표시 여부 (설치 여부에 따라 refreshOllamaInstallUI에서 최종 결정)
   if (providers.has('ollama')) {
@@ -4737,6 +4924,8 @@ async function refreshSystemSettings() {
     settingAnalysisSameAsDefault.checked = sameAsDefault(sys.analysis_provider, sys.analysis_model)
     settingChatSameAsDefault.checked = sameAsDefault(sys.chat_provider, sys.chat_model)
     settingLibrarySameAsDefault.checked = sameAsDefault(sys.library_provider, sys.library_model)
+    state.activeChatEngine = sys.chat_engine || sys.chat_provider || ''
+    state.sandboxVisualLocalWarning = Boolean(sys.sandbox_visual_local_warning)
     applyDefaultModelToChildren()
 
     promptEditor.load(sys)
@@ -5106,6 +5295,7 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       chatSidebarPicker.setValue(newProvider, newModel)
       graphChatPicker?.setValue(newProvider, newModel)
       settingChatPicker.setValue(newProvider, newModel)
+      updateActiveChatEngineFromProvider(newProvider)
       if (settingChatSameAsDefault) settingChatSameAsDefault.checked = false
     }
     updateSettingsUIVisibility()
@@ -5559,6 +5749,24 @@ settingDisableSuggestedQuestions.addEventListener('change', () => {
     state.disableSuggestedQuestions = disabled
     if (disabled) clearSuggestedQuestions()
   }
+})
+
+settingDisableA2uiWidgets?.addEventListener('change', () => {
+  const disabled = !settingDisableA2uiWidgets.checked
+  setModeSetting('disableInteractiveChatWidgets', settingsTranslationModeContext, disabled)
+  if (state.sessionId && normalizeSettingsMode(state.currentDocumentMode) === settingsTranslationModeContext) {
+    state.disableInteractiveChatWidgets = disabled
+  }
+  syncA2uiSettingsControls()
+})
+
+settingDisableA2uiSandbox?.addEventListener('change', () => {
+  const disabled = !settingDisableA2uiSandbox.checked
+  setModeSetting('disableSandboxChatVisuals', settingsTranslationModeContext, disabled)
+  if (state.sessionId && normalizeSettingsMode(state.currentDocumentMode) === settingsTranslationModeContext) {
+    state.disableSandboxChatVisuals = disabled
+  }
+  syncA2uiSettingsControls()
 })
 
 settingToolbarAutoHide.addEventListener('change', () => {
@@ -7389,17 +7597,40 @@ async function openCompareScreen(docs, shouldPushState = true, fromWorkspace = f
     }).join('')
   }
 
-  if (compareChatMessages) compareChatMessages.innerHTML = ''
+  if (compareChatMessages) {
+    cleanupA2uiSurfaces(compareChatMessages)
+    compareChatMessages.innerHTML = ''
+  }
   showCompareScreen()
 
   try {
     const res = await getCompareChatHistoryAPI(docIds)
     const savedHistory = res.history || []
+    const compareTotalPagesByDoc = Object.fromEntries(
+      compareChatState.docs.map(d => [d.id, Number(d.total_pages) || 0]),
+    )
     if (savedHistory.length === 0) {
       renderCompareGreeting()
     } else {
       savedHistory.forEach(msg => {
-        renderCompareChatMessage(msg.role, msg.role === 'assistant' ? formatChatHtml(msg.content) : msg.content, msg.role === 'assistant')
+        const msgEl = renderCompareChatMessage(msg.role, msg.role === 'assistant' ? formatChatHtml(msg.content) : msg.content, msg.role === 'assistant')
+        if (msg.role === 'assistant' && msg.ui) {
+          mountChatA2uiSurface(msgEl.querySelector('.message-bubble'), msg.ui, {
+            surfaceKind: 'compare',
+            mode: 'research',
+            allowedDocIds: compareChatState.docIds,
+            totalPagesByDoc: compareTotalPagesByDoc,
+            resolveDocTitle: (did) => {
+              const found = compareChatState.docs.find(d => d.id === did)
+              return found ? ((found.metadata && found.metadata.title) ? found.metadata.title : found.filename) : null
+            },
+            onAgentAction: ({ promptText, uiAction }) => {
+              if (compareChatState.activeStream || !promptText) return false
+              sendCompareChatMessage({ promptOverride: promptText, uiAction })
+              return true
+            },
+          })
+        }
         compareChatState.history.push({ role: msg.role, content: msg.content })
       })
     }
@@ -7411,15 +7642,17 @@ async function openCompareScreen(docs, shouldPushState = true, fromWorkspace = f
   }
 }
 
-async function sendCompareChatMessage() {
+async function sendCompareChatMessage({ promptOverride = null, uiAction = null } = {}) {
   if (compareChatState.docIds.length < COMPARE_MIN_DOCS) return
   if (compareChatState.activeStream) return
 
-  const text = compareChatInput.value.trim()
+  const text = (promptOverride != null ? String(promptOverride) : compareChatInput.value).trim()
   if (!text) return
 
-  compareChatInput.value = ''
-  compareChatInput.style.height = 'auto'
+  if (promptOverride == null) {
+    compareChatInput.value = ''
+    compareChatInput.style.height = 'auto'
+  }
 
   renderCompareChatMessage('user', text)
   compareChatState.history.push({ role: 'user', content: text })
@@ -7431,30 +7664,75 @@ async function sendCompareChatMessage() {
   let accumulatedText = ''
   let replyBubble = null
   let firstToken = true
+  let buildingIndicator = null
+  let responseUiSurface = null
+  let finalUiMounted = false
   compareChatState.currentText = ''
+
+  const uiPrefs = getChatUiPreferences('research')
+  const compareTotalPagesByDoc = Object.fromEntries(
+    compareChatState.docs.map(d => [d.id, Number(d.total_pages) || 0]),
+  )
+  const compareSurfaceContext = {
+    surfaceKind: 'compare',
+    mode: 'research',
+    allowedDocIds: compareChatState.docIds,
+    totalPagesByDoc: compareTotalPagesByDoc,
+    resolveDocTitle: (did) => {
+      const found = compareChatState.docs.find(d => d.id === did)
+      return found ? ((found.metadata && found.metadata.title) ? found.metadata.title : found.filename) : null
+    },
+    onAgentAction: ({ promptText, uiAction: nextAction }) => {
+      if (compareChatState.activeStream || !promptText) return false
+      sendCompareChatMessage({ promptOverride: promptText, uiAction: nextAction })
+      return true
+    },
+  }
+  const ensureReplyBubble = () => {
+    if (!firstToken && replyBubble) return
+    removeCompareTypingIndicator()
+    replyBubble = renderCompareChatMessage('assistant', '', true).querySelector('.message-bubble')
+    firstToken = false
+  }
 
   compareChatState.activeStream = streamCompareChatAPI(
     compareChatState.docIds,
     compareChatState.history,
     // onToken
     (token) => {
-      if (firstToken) {
-        if (!token.trim()) return
-        removeCompareTypingIndicator()
-        replyBubble = renderCompareChatMessage('assistant', '', true).querySelector('.message-bubble')
-        firstToken = false
-      }
+      if (firstToken && !token.trim()) return
+      ensureReplyBubble()
       accumulatedText += token
       compareChatState.currentText = accumulatedText
-      replyBubble.innerHTML = formatChatHtml(accumulatedText)
+      let textHost = replyBubble.querySelector(':scope > .chat-markdown-body')
+      if (!textHost) {
+        textHost = document.createElement('div')
+        textHost.className = 'chat-markdown-body'
+        replyBubble.prepend(textHost)
+      }
+      textHost.innerHTML = formatChatHtml(accumulatedText)
       compareChatMessages.scrollTop = compareChatMessages.scrollHeight
     },
     // onDone
     () => {
+      if (buildingIndicator) { buildingIndicator.remove(); buildingIndicator = null }
       compareChatState.activeStream = null
       compareChatState.history.push({ role: 'assistant', content: accumulatedText })
       if (replyBubble) {
-        replyBubble.innerHTML = formatChatHtml(accumulatedText)
+        if (accumulatedText.trim()) {
+          let textHost = replyBubble.querySelector(':scope > .chat-markdown-body')
+          if (!textHost) {
+            textHost = document.createElement('div')
+            textHost.className = 'chat-markdown-body'
+            replyBubble.prepend(textHost)
+          }
+          textHost.innerHTML = formatChatHtml(accumulatedText)
+          applyKatexToElement(textHost)
+        }
+        if (responseUiSurface && !finalUiMounted) {
+          mountChatA2uiSurface(replyBubble, responseUiSurface, compareSurfaceContext)
+          finalUiMounted = true
+        }
         if (replyBubble.parentElement) appendCompareActionButtons(replyBubble.parentElement, 'assistant', accumulatedText)
       }
       compareChatInput.disabled = false
@@ -7464,15 +7742,47 @@ async function sendCompareChatMessage() {
     // onError
     (err) => {
       removeCompareTypingIndicator()
+      if (buildingIndicator) { buildingIndicator.remove(); buildingIndicator = null }
       compareChatState.activeStream = null
       if (firstToken) {
         renderCompareChatMessage('assistant', `<span class="chat-error-text">${icon('alertTriangle', 13, 'style="vertical-align:-2px;margin-right:3px"')}답변 중 오류가 발생했습니다: ${escapeHtml(err.message)}</span>`, true)
       } else if (replyBubble) {
-        replyBubble.innerHTML += `<br><br><span style="color: var(--error);">[오류: ${err.message}]</span>`
+        const errEl = document.createElement('div')
+        errEl.className = 'chat-error-text'
+        errEl.style.marginTop = '8px'
+        errEl.textContent = `[오류: ${err?.message || err}]`
+        replyBubble.appendChild(errEl)
       }
       compareChatInput.disabled = false
       updateCompareChatSendBtnIcon(false)
       compareChatInput.focus()
+    },
+    {
+      enableUi: uiPrefs.enableUi,
+      enableSandboxVisual: uiPrefs.enableSandboxVisual,
+      uiAction: uiAction || undefined,
+    },
+    (eventName, payload) => {
+      if (eventName === 'a2ui_status' && payload?.state === 'building') {
+        ensureReplyBubble()
+        if (!buildingIndicator && replyBubble) {
+          buildingIndicator = createA2uiBuildingIndicator(t)
+          replyBubble.appendChild(buildingIndicator)
+          compareChatMessages.scrollTop = compareChatMessages.scrollHeight
+        }
+      } else if (eventName === 'a2ui_patch' && payload) {
+        ensureReplyBubble()
+        responseUiSurface = payload
+        mountChatA2uiSurface(replyBubble, payload, compareSurfaceContext)
+        compareChatMessages.scrollTop = compareChatMessages.scrollHeight
+      } else if (eventName === 'a2ui' && payload) {
+        ensureReplyBubble()
+        responseUiSurface = payload
+        if (buildingIndicator) { buildingIndicator.remove(); buildingIndicator = null }
+        mountChatA2uiSurface(replyBubble, payload, compareSurfaceContext)
+        finalUiMounted = true
+        compareChatMessages.scrollTop = compareChatMessages.scrollHeight
+      }
     }
   )
 }
@@ -7493,6 +7803,7 @@ if (compareChatSendBtn) {
       compareChatState.activeStream()
       compareChatState.activeStream = null
       removeCompareTypingIndicator()
+      compareChatMessages?.querySelectorAll('.a2ui-building-indicator').forEach(el => el.remove())
       if (compareChatState.currentText) {
         compareChatState.history.push({ role: 'assistant', content: compareChatState.currentText })
       } else {
@@ -7679,7 +7990,10 @@ async function openChatDrawer(doc) {
   const title = (doc.metadata && doc.metadata.title) ? doc.metadata.title : doc.filename
   if (chatDrawerTitle) chatDrawerTitle.textContent = title
 
-  if (chatDrawerMessages) chatDrawerMessages.innerHTML = ''
+  if (chatDrawerMessages) {
+    cleanupA2uiSurfaces(chatDrawerMessages)
+    chatDrawerMessages.innerHTML = ''
+  }
   chatDrawerOverlayEl.classList.add('open')
   chatDrawerEl.classList.add('open')
   chatDrawerEl.setAttribute('aria-hidden', 'false')
@@ -7700,6 +8014,19 @@ async function openChatDrawer(doc) {
         if (isAssistant && msg.evidence?.length) {
           attachEvidenceToBubble(messageElement.querySelector('.message-bubble'), msg.evidence)
         }
+        if (isAssistant && msg.ui) {
+          mountChatA2uiSurface(messageElement.querySelector('.message-bubble'), msg.ui, {
+            surfaceKind: 'drawer',
+            mode: doc.document_mode || 'research',
+            docId: doc.id,
+            totalPages: Number(doc.total_pages) || 0,
+            onAgentAction: ({ promptText, uiAction }) => {
+              if (chatDrawerState.activeStream || !promptText) return false
+              sendChatDrawerMessage({ promptOverride: promptText, uiAction })
+              return true
+            },
+          })
+        }
         if (isAssistant && msg.verification) renderVerificationBadge(messageElement, msg.verification)
         chatDrawerState.history.push({ role: msg.role, content: msg.content })
       })
@@ -7718,6 +8045,7 @@ async function openChatDrawer(doc) {
 function closeChatDrawer() {
   if (!chatDrawerState.docId) return
   if (chatDrawerState.activeStream) { chatDrawerState.activeStream(); chatDrawerState.activeStream = null }
+  if (chatDrawerMessages) cleanupA2uiSurfaces(chatDrawerMessages)
   chatDrawerState = { docId: null, doc: null, history: [], activeStream: null, currentText: '' }
   chatDrawerOverlayEl.classList.remove('open')
   chatDrawerEl.classList.remove('open')
@@ -7739,15 +8067,17 @@ function requestCloseChatDrawer() {
   }
 }
 
-async function sendChatDrawerMessage({ verifyEvidence = false } = {}) {
+async function sendChatDrawerMessage({ verifyEvidence = false, promptOverride = null, uiAction = null } = {}) {
   if (!chatDrawerState.docId) return
   if (chatDrawerState.activeStream) return
 
-  const text = chatDrawerInput.value.trim()
+  const text = (promptOverride != null ? String(promptOverride) : chatDrawerInput.value).trim()
   if (!text) return
 
-  chatDrawerInput.value = ''
-  chatDrawerInput.style.height = 'auto'
+  if (promptOverride == null) {
+    chatDrawerInput.value = ''
+    chatDrawerInput.style.height = 'auto'
+  }
 
   renderChatDrawerMessage('user', text)
   chatDrawerState.history.push({ role: 'user', content: text })
@@ -7761,7 +8091,22 @@ async function sendChatDrawerMessage({ verifyEvidence = false } = {}) {
   let firstToken = true
   let responseEvidence = []
   let responseVerification = null
+  let responseUiSurface = null
   chatDrawerState.currentText = ''
+
+  const drawerMode = chatDrawerState.doc?.document_mode || 'research'
+  const uiPrefs = getChatUiPreferences(drawerMode)
+  const drawerSurfaceContext = {
+    surfaceKind: 'drawer',
+    mode: drawerMode,
+    docId: chatDrawerState.docId,
+    totalPages: Number(chatDrawerState.doc?.total_pages) || 0,
+    onAgentAction: ({ promptText, uiAction: nextAction }) => {
+      if (chatDrawerState.activeStream || !promptText) return false
+      sendChatDrawerMessage({ promptOverride: promptText, uiAction: nextAction })
+      return true
+    },
+  }
 
   chatDrawerState.activeStream = streamChatAPI(
     chatDrawerState.docId,
@@ -7783,9 +8128,17 @@ async function sendChatDrawerMessage({ verifyEvidence = false } = {}) {
     () => {
       chatDrawerState.activeStream = null
       chatDrawerState.history.push({ role: 'assistant', content: accumulatedText })
+      if (!replyBubble && responseUiSurface) {
+        removeChatDrawerTypingIndicator()
+        replyBubble = renderChatDrawerMessage('assistant', '', true).querySelector('.message-bubble')
+        firstToken = false
+      }
       if (replyBubble) {
         replyBubble.innerHTML = formatChatHtml(accumulatedText, Number(chatDrawerState.doc?.total_pages) || 0, responseVerification)
         attachEvidenceToBubble(replyBubble, responseEvidence)
+        if (responseUiSurface) {
+          mountChatA2uiSurface(replyBubble, responseUiSurface, drawerSurfaceContext)
+        }
         if (replyBubble.parentElement) {
           renderVerificationBadge(replyBubble.parentElement, responseVerification)
           appendChatDrawerActionButtons(replyBubble.parentElement, 'assistant', accumulatedText)
@@ -7803,7 +8156,14 @@ async function sendChatDrawerMessage({ verifyEvidence = false } = {}) {
       if (firstToken) {
         renderChatDrawerMessage('assistant', `<span class="chat-error-text">${icon('alertTriangle', 13, 'style="vertical-align:-2px;margin-right:3px"')}답변 중 오류가 발생했습니다: ${escapeHtml(err.message)}</span>${retryButton}`, true)
       } else if (replyBubble) {
-        replyBubble.innerHTML += `<br><br><span style="color: var(--error);">[오류: ${escapeHtml(err.message)}]</span>${retryButton}`
+        const errWrap = document.createElement('div')
+        errWrap.style.marginTop = '8px'
+        const errSpan = document.createElement('span')
+        errSpan.className = 'chat-error-text'
+        errSpan.textContent = `[오류: ${err?.message || err}]`
+        errWrap.appendChild(errSpan)
+        errWrap.insertAdjacentHTML('beforeend', retryButton)
+        replyBubble.appendChild(errWrap)
       }
       chatDrawerInput.disabled = false
       updateChatDrawerSendBtnIcon(false)
@@ -7813,11 +8173,15 @@ async function sendChatDrawerMessage({ verifyEvidence = false } = {}) {
     {
       screenContext: { mode: 'standalone', include_visual: false },
       verifyEvidence: verifyEvidence || /근거\s*검증|verify\s+(?:the\s+)?evidence/i.test(text),
+      enableUi: uiPrefs.enableUi,
+      enableSandboxVisual: uiPrefs.enableSandboxVisual,
+      uiAction: uiAction || undefined,
     },
     (eventName, payload) => {
       if (eventName === 'evidence') responseEvidence = payload?.items || []
       if (eventName === 'chapter_summary' && payload?.status === 'queued') showToast(t('chat:chapterSummaryPreparing'), 'info')
       if (eventName === 'verification') responseVerification = payload
+      if (eventName === 'a2ui' && payload) responseUiSurface = payload
     }
   )
 }
@@ -9230,6 +9594,10 @@ researchGraphController = createResearchGraphController({
   decorateCodeBlocks,
   installCodeCopy,
   chatMessageText,
+  mountChatA2uiSurface,
+  createA2uiBuildingIndicator,
+  cleanupA2uiSurfaces,
+  getChatUiPreferences,
   fetchLibraryGraph,
   fetchLibraryDoc,
   fetchGraphNodeQuestions,
@@ -12048,6 +12416,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
 
     // 채팅 내역 초기화
     state.chatHistory = []
+    cleanupA2uiSurfaces(chatMessages)
     withoutAutoAnimate(chatMessages, () => {
       chatMessages.innerHTML = buildChatWelcomeHtml()
     })
@@ -16716,6 +17085,7 @@ function renderVerificationBadge(messageElement, verification) {
 }
 
 function resetChatUI() {
+  cleanupA2uiSurfaces(chatMessages)
   withoutAutoAnimate(chatMessages, () => {
     chatMessages.innerHTML = buildChatWelcomeHtml()
   })
@@ -16917,6 +17287,7 @@ function regenerateResponse(assistantMsgEl) {
   while (nextEl) {
     const toRemove = nextEl;
     nextEl = nextEl.nextElementSibling;
+    cleanupA2uiSurfaces(toRemove);
     toRemove.remove();
   }
 
@@ -16942,6 +17313,19 @@ function regenerateResponse(assistantMsgEl) {
   let firstToken = true;
   let responseEvidence = [];
   let responseVerification = null;
+  let responseUiSurface = null;
+  const uiPrefs = getChatUiPreferences(state.currentDocumentMode);
+  const viewerSurfaceContext = {
+    surfaceKind: 'viewer',
+    mode: state.currentDocumentMode,
+    docId: state.sessionId,
+    totalPages: state.totalPages,
+    onAgentAction: ({ promptText, uiAction }) => {
+      if (state.chatActiveStream || !promptText) return false;
+      sendChatMessage({ promptOverride: promptText, uiAction });
+      return true;
+    },
+  };
 
   state.chatActiveStream = streamChatAPI(
     state.sessionId,
@@ -16961,11 +17345,19 @@ function regenerateResponse(assistantMsgEl) {
     () => {
       state.chatHistory.push({ role: 'assistant', content: accumulatedText });
       state.chatActiveStream = null;
+      if (!replyBubble && responseUiSurface) {
+        removeTypingIndicator();
+        replyBubble = appendChatMessage('assistant', '', true).querySelector('.message-bubble');
+        firstToken = false;
+      }
 
       if (replyBubble) {
         replyBubble.innerHTML = formatChatHtml(accumulatedText, undefined, responseVerification);
         attachEvidenceToBubble(replyBubble, responseEvidence);
         applyKatexToElement(replyBubble);
+        if (responseUiSurface) {
+          mountChatA2uiSurface(replyBubble, responseUiSurface, viewerSurfaceContext);
+        }
         if (replyBubble.parentElement) {
           renderVerificationBadge(replyBubble.parentElement, responseVerification);
           appendActionButtons(replyBubble.parentElement, 'assistant', accumulatedText);
@@ -16983,7 +17375,11 @@ function regenerateResponse(assistantMsgEl) {
       if (firstToken) {
         appendChatMessage('assistant', `<span class="chat-error-text">${icon('alertTriangle', 13, 'style="vertical-align:-2px;margin-right:3px"')}답변 중 오류가 발생했습니다: ${escapeHtml(err.message)}</span>`, true);
       } else if (replyBubble) {
-        replyBubble.innerHTML += `<br><br><span style="color: var(--error);">[오류: ${err.message}]</span>`;
+        const errEl = document.createElement('div');
+        errEl.className = 'chat-error-text';
+        errEl.style.marginTop = '8px';
+        errEl.textContent = `[${err?.message || err}]`;
+        replyBubble.appendChild(errEl);
       }
       chatInput.disabled = false;
       updateChatSendBtnIcon(false);
@@ -16996,11 +17392,14 @@ function regenerateResponse(assistantMsgEl) {
         mode: "viewer", page_num: state.currentPage,
         include_visual: null,
       },
+      enableUi: uiPrefs.enableUi,
+      enableSandboxVisual: uiPrefs.enableSandboxVisual,
     },
     (eventName, payload) => {
       if (eventName === "evidence") responseEvidence = payload?.items || [];
       if (eventName === 'chapter_summary' && payload?.status === 'queued') showToast(t('chat:chapterSummaryPreparing'), 'info')
       if (eventName === "verification") responseVerification = payload;
+      if (eventName === "a2ui" && payload) responseUiSurface = payload;
     }
   );
 }
@@ -17258,19 +17657,21 @@ function removeTypingIndicator() {
 }
 
 let pendingChatHistory = null
-async function sendChatMessage({ verifyEvidence = false } = {}) {
+async function sendChatMessage({ verifyEvidence = false, promptOverride = null, uiAction = null } = {}) {
   const session = state.sessionId
   if (pendingChatHistory) await pendingChatHistory
   if (session !== state.sessionId) return
   if (!state.sessionId) return
   if (state.chatActiveStream) return
 
-  const text = chatInput.value.trim()
+  const text = (promptOverride != null ? String(promptOverride) : chatInput.value).trim()
   if (!text) return
   globalAnalyticsTracker.trackInteraction('question', state.currentPage)
 
-  chatInput.value = ''
-  chatInput.style.height = 'auto'
+  if (promptOverride == null) {
+    chatInput.value = ''
+    chatInput.style.height = 'auto'
+  }
   clearSuggestedQuestions()
 
   // 캡처 이미지로 질문하는 경우, 이번 턴에 한해 실제 이미지를 AI에게 함께
@@ -17344,7 +17745,21 @@ async function sendChatMessage({ verifyEvidence = false } = {}) {
   let firstToken = true
   let responseEvidence = []
   let responseVerification = null
+  let responseUiSurface = null
   state.chatCurrentText = ''
+
+  const uiPrefs = getChatUiPreferences(state.currentDocumentMode)
+  const viewerSurfaceContext = {
+    surfaceKind: 'viewer',
+    mode: state.currentDocumentMode,
+    docId: state.sessionId,
+    totalPages: state.totalPages,
+    onAgentAction: ({ promptText, uiAction: nextAction }) => {
+      if (state.chatActiveStream || !promptText) return false
+      sendChatMessage({ promptOverride: promptText, uiAction: nextAction })
+      return true
+    },
+  }
 
   state.chatActiveStream = streamChatAPI(
     state.sessionId,
@@ -17367,10 +17782,19 @@ async function sendChatMessage({ verifyEvidence = false } = {}) {
     () => {
       state.chatActiveStream = null
       state.chatHistory.push({ role: 'assistant', content: accumulatedText })
+      if (!replyBubble && responseUiSurface) {
+        removeTypingIndicator()
+        replyBubble = appendChatMessage('assistant', '', true).querySelector('.message-bubble')
+        firstToken = false
+      }
 
       if (replyBubble) {
         replyBubble.innerHTML = formatChatHtml(accumulatedText, undefined, responseVerification)
         attachEvidenceToBubble(replyBubble, responseEvidence)
+        applyKatexToElement(replyBubble)
+        if (responseUiSurface) {
+          mountChatA2uiSurface(replyBubble, responseUiSurface, viewerSurfaceContext)
+        }
         if (replyBubble.parentElement) {
           renderVerificationBadge(replyBubble.parentElement, responseVerification)
           appendActionButtons(replyBubble.parentElement, 'assistant', accumulatedText)
@@ -17390,7 +17814,11 @@ async function sendChatMessage({ verifyEvidence = false } = {}) {
       if (firstToken) {
         appendChatMessage('assistant', `<span class="chat-error-text">${icon('alertTriangle', 13, 'style="vertical-align:-2px;margin-right:3px"')}답변 중 오류가 발생했습니다: ${escapeHtml(err.message)}</span><button type="button" class="chat-retry-message-btn" data-chat-retry="${encodeURIComponent(text)}">${t('chat:retrySameQuestion')}</button>`, true)
       } else if (replyBubble) {
-        replyBubble.innerHTML += `<br><br><span style="color: var(--error);">[오류: ${err.message}]</span>`
+        const errEl = document.createElement('div')
+        errEl.className = 'chat-error-text'
+        errEl.style.marginTop = '8px'
+        errEl.textContent = `[${err?.message || err}]`
+        replyBubble.appendChild(errEl)
       }
 
       chatInput.disabled = false
@@ -17407,10 +17835,14 @@ async function sendChatMessage({ verifyEvidence = false } = {}) {
         include_visual: null,
       },
       verifyEvidence: verifyEvidence || /근거\s*검증|verify\s+(?:the\s+)?evidence/i.test(text),
+      enableUi: uiPrefs.enableUi,
+      enableSandboxVisual: uiPrefs.enableSandboxVisual,
+      uiAction: uiAction || undefined,
     },
     (eventName, payload) => {
       if (eventName === "evidence") responseEvidence = payload?.items || []
       if (eventName === "verification") responseVerification = payload
+      if (eventName === "a2ui" && payload) responseUiSurface = payload
     }
   )
 }
@@ -20563,6 +20995,19 @@ function restoreReaderChatHistory(chatRes, doc) {
     const quotedMemoContext = assistant ? null : parseQuotedTextChatPayload(msg.content)
     const element = appendChatMessage(msg.role, rendered, true, quotedMemoContext)
     if (assistant && msg.evidence?.length) attachEvidenceToBubble(element.querySelector('.message-bubble'), msg.evidence)
+    if (assistant && msg.ui) {
+      mountChatA2uiSurface(element.querySelector('.message-bubble'), msg.ui, {
+        surfaceKind: 'viewer',
+        mode: doc.document_mode || state.currentDocumentMode,
+        docId: doc.id,
+        totalPages: state.totalPages,
+        onAgentAction: ({ promptText, uiAction }) => {
+          if (state.chatActiveStream || !promptText) return false
+          sendChatMessage({ promptOverride: promptText, uiAction })
+          return true
+        },
+      })
+    }
     if (assistant && msg.verification) renderVerificationBadge(element, msg.verification)
   }
   const last = messages[messages.length - 1]

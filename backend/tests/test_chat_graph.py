@@ -5,10 +5,28 @@ Research Graph 우측 사이드바 AI 질문 엔드포인트가 선택한 노드
 생성하고, 소유권 경계를 강제하는지 검증한다.
 """
 
+import json
 from unittest.mock import patch
 import pytest
 
 import routers.chat as chat_module
+
+
+def _sse_events(response):
+    parsed = []
+    for frame in response.text.strip().split("\n\n"):
+        if not frame.strip():
+            continue
+        event_name = "message"
+        data_lines = []
+        for line in frame.splitlines():
+            if line.startswith("event:"):
+                event_name = line.split(":", 1)[1].strip()
+            elif line.startswith("data:"):
+                data_lines.append(line.split(":", 1)[1].strip())
+        if data_lines:
+            parsed.append((event_name, json.loads("\n".join(data_lines))))
+    return parsed
 
 
 @pytest.fixture(autouse=True)
@@ -119,7 +137,11 @@ def test_graph_chat_stream_includes_primary_related_edges_concepts_and_memos(tes
         )
 
     assert res.status_code == 200
-    assert "Graph Answer" in res.text
+    assert "text/event-stream" in res.headers["content-type"]
+    events = _sse_events(res)
+    answer_text = "".join(payload["delta"] for name, payload in events if name == "answer")
+    assert answer_text == "Graph Answer"
+    assert events[-1][0] == "done"
 
     prompt = captured["system_prompt"]
     assert "Sparse Attention Transformer" in prompt
@@ -131,6 +153,42 @@ def test_graph_chat_stream_includes_primary_related_edges_concepts_and_memos(tes
     assert "Attention Mechanism" in prompt
     assert "핵심 아이디어: 블록 희소성" in prompt
     assert captured["session_id"].startswith("graph_")
+
+
+def test_graph_chat_stream_emits_a2ui_and_enforces_doc_ownership_and_sandbox_toggle(
+    test_client, isolated_dirs, monkeypatch,
+):
+    _create_doc(isolated_dirs, "rgchat-doc-1", title="Sparse Attention")
+    _create_doc(isolated_dirs, "rgchat-doc-2", title="Vanilla Transformer")
+
+    async def fake_dsl_stream(system_prompt, history_messages, session_id=None):
+        yield "그래프 분석입니다.\n<a2ui>\n"
+        yield "root = Column([b_ok, b_evil, vis])\n"
+        yield 'b_ok = Button(label="비교하기", action={scope:"local", name:"compare_docs", doc_ids:["rgchat-doc-1", "rgchat-doc-2"]})\n'
+        yield 'b_evil = Button(label="남의문서", action={scope:"local", name:"open_document", doc_id:"not-owned"})\n'
+        yield 'vis = SandboxVisual(title="Graph", html="""<div>g</div>""")\n'
+        yield "</a2ui>"
+
+    monkeypatch.setattr("config.get_chat_provider", lambda: "ollama")
+    with patch.object(chat_module, "stream_chat", new=fake_dsl_stream):
+        res = test_client.post(
+            "/api/chat/graph/stream",
+            json={
+                "node_id": "paper:rgchat-doc-1",
+                "primary_doc_id": "rgchat-doc-1",
+                "related_doc_ids": ["rgchat-doc-2"],
+                "messages": [{"role": "user", "content": "비교해줘"}],
+                "enable_sandbox_visual": False,
+            },
+        )
+
+    assert res.status_code == 200
+    events = _sse_events(res)
+    ui = next(payload for name, payload in events if name == "a2ui")
+    ids = {c["id"] for c in ui["components"]}
+    assert "b_ok" in ids
+    assert "b_evil" not in ids
+    assert "vis" not in ids
 
 
 def test_graph_chat_stream_session_id_changes_when_related_docs_or_thread_change():
