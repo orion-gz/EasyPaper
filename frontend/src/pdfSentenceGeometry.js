@@ -118,6 +118,22 @@ export function mappedSentenceRange(ranges, sentenceIdx) {
     charStart: charParts[0]?.start ?? -1, charEnd: charParts.at(-1)?.end ?? -1 }
 }
 
+// A sentence the backend could not pin to PDF glyphs (MinerU LaTeX, paragraphs
+// merged across columns) keeps hover and translation pairing through the
+// text-layer alignment. Exactly mapped sentences are never replaced, and a
+// phrase repeated on the page is ambiguous, so no copy is guessed.
+export function fillUnmappedRanges(ranges, fullText, align) {
+  if (ranges.every(range => range.charParts?.length)) return ranges
+  const page = normalizePdfText(fullText).clean
+  const aligned = align()
+  return ranges.map((range, index) => {
+    const match = aligned[index]
+    if (range.charParts?.length || !(match?.end > match?.start)) return range
+    const text = normalizePdfText(fullText.slice(match.start, match.end)).clean
+    return text && page.indexOf(text) === page.lastIndexOf(text) ? match : range
+  })
+}
+
 // PyMuPDF uses the unrotated visible-page top left; PDF.js uses PDF bottom left.
 export function projectSourceRects(mapping, viewport) {
   if (mapping?.status !== 'exact' || mapping.coordinate_space !== 'unrotated-top-left') return []

@@ -814,7 +814,9 @@ async function _mountDeferredTextLayer(job, generation) {
       }
     }
     textLayerDiv.dataset.sourceRevision = recovery?.layout?.layout_revision || recovery?.layout?.source_revision || ''
-    if (recovery?.layout?.needs_review) {
+    // Unmapped glyphs alone (e.g. MinerU LaTeX) fall back to text alignment and
+    // keep the parser's order; only an actual order doubt needs the reader's review.
+    if (recovery?.layout?.reasons?.some(reason => reason !== 'source_mapping_failed')) {
       const notice = document.createElement('div')
       notice.className = 'pdf-text-recovery-notice'
       notice.setAttribute('role', 'status')

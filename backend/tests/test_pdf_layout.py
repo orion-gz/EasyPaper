@@ -260,3 +260,120 @@ def test_marker_layout_keeps_roles_and_coordinates():
     assert [b['role'] for b in blocks] == ['header', 'table', 'caption', 'footnote']
     assert blocks[1]['group_id'] == blocks[2]['group_id']
     assert blocks[1]['bbox'][1] == 250
+
+
+
+def test_parser_block_without_box_takes_only_its_matched_glyphs():
+    # A MinerU cross-page spillover has no box of its own. Its source text shares a
+    # PyMuPDF block with the next paragraph; borrowing that whole block box would
+    # overlap the next paragraph and fake a region conflict.
+    tail, following = 'Tail of a paragraph.', 'Next paragraph starts here.'
+    native = [{'text': f'{tail}\n{following}', 'bbox': [50, 60, 300, 90], 'lines': [],
+               'source_chars': [[50, 60, 300, 70]] * len(tail) + [None] + [[50, 80, 300, 90]] * len(following)}]
+    page = {'page_num': 1, 'parser_engine': 'mineru', 'text': f'{tail}\n\n{following}',
+            'blocks': [{'text': tail, 'type': 0}, {'text': following, 'type': 0, 'bbox': [83.4, 100, 500, 112.5]}]}
+    result = normalize_page(page, native, 600, 800, 'rev')
+    assert result['blocks'][0]['text'] == tail
+    assert result['blocks'][0]['bbox'] == [50, 60, 300, 70]
+    assert not result['layout']['needs_review']
+
+
+def mineru_layout(tmp_path, placements, blocks):
+    """MinerU blocks carry normalized-1000 boxes over a real 600x800 PDF page."""
+    with fitz.open(make_pdf(tmp_path, placements)) as doc:
+        native = native_blocks(doc[0])
+    blocks = [{**b, 'type': 0, 'bbox': [b['bbox'][0] / .6, b['bbox'][1] / .8, b['bbox'][2] / .6, b['bbox'][3] / .8]}
+              for b in blocks]
+    page = {'page_num': 1, 'parser_engine': 'mineru', 'text': '\n\n'.join(b['text'] for b in blocks), 'blocks': blocks}
+    return normalize_page(page, native, 600, 800, 'rev')
+
+
+def exact(page, src):
+    sentences = [{'src': src}]
+    attach_source_mappings(sentences, page)
+    return sentences[0]['source_mapping']
+
+
+def test_mineru_inline_latex_maps_to_the_glyphs_between_its_words(tmp_path):
+    src = 'The raw trials are of size $c h \\times s p ,$ where ch is channels.'
+    page = mineru_layout(tmp_path, [('The raw trials are of size ch × sp, where ch is channels.', 40, 100)],
+                         [{'text': src, 'bbox': [38, 88, 400, 104]}])
+    assert page['blocks'][0]['mapping_status'] == 'exact'
+    mapping = exact(page, src)
+    assert mapping['status'] == 'exact'
+    # Every glyph box lies on the real line; nothing is invented elsewhere.
+    assert all(88 <= r[1] and r[3] <= 104 for s in mapping['segments'] for r in s['rects'])
+
+
+def test_mineru_display_equation_maps_to_the_glyphs_inside_its_box(tmp_path):
+    blocks = [{'text': 'Intro text here.', 'bbox': [38, 88, 300, 104]},
+              {'text': '$$\nx = a + b \\tag{1}\n$$', 'bbox': [190, 128, 300, 146]},
+              {'text': 'After the equation.', 'bbox': [38, 168, 300, 184]}]
+    page = mineru_layout(tmp_path, [('Intro text here.', 40, 100), ('x = a + b (1)', 200, 140),
+                                    ('After the equation.', 40, 180)], blocks)
+    assert [b['mapping_status'] for b in page['blocks']] == ['exact'] * 3
+    assert not page['layout']['needs_review']
+    mapping = exact(page, blocks[1]['text'])
+    assert mapping['status'] == 'exact'
+    assert all(190 <= r[0] and r[2] <= 300 for s in mapping['segments'] for r in s['rects'])
+
+
+def test_mineru_paragraph_continues_in_next_column_past_a_footnote(tmp_path):
+    # Content order: left column, footnote, right column. MinerU merges the paragraph
+    # and gives only the left part's box.
+    src = 'Among various techniques, EEG is widely employed, using a cap with multiple electrodes on the scalp.'
+    page = mineru_layout(tmp_path, [('Among various techniques, EEG is widely employed,', 40, 700),
+                                    ('Manuscript received 20 September 2022.', 40, 760),
+                                    ('using a cap with multiple electrodes on the scalp.', 320, 80)],
+                         [{'text': src, 'bbox': [38, 688, 300, 704]},
+                          {'text': 'Manuscript received 20 September 2022.', 'bbox': [38, 748, 300, 764], 'role': 'footnote'}])
+    assert page['blocks'][0]['mapping_status'] == 'exact'
+    mapping = exact(page, src)
+    assert mapping['status'] == 'exact'
+    lefts = sorted(r[0] for s in mapping['segments'] for r in s['rects'])
+    assert lefts[0] < 100 and lefts[-1] > 300
+    assert not any(r[1] > 740 for s in mapping['segments'] for r in s['rects'])
+
+
+def test_mineru_text_absent_from_the_pdf_stays_unresolved(tmp_path):
+    page = mineru_layout(tmp_path, [('Something else entirely.', 40, 100)],
+                         [{'text': 'Nothing like this $x$ exists here.', 'bbox': [38, 88, 300, 104]}])
+    assert page['blocks'][0]['mapping_status'] == 'unresolved'
+    assert exact(page, 'Nothing like this $x$ exists here.')['status'] == 'unresolved'
+
+
+def test_ligature_letters_share_the_ligature_glyph_box():
+    # PyMuPDF splits the "fi" ligature glyph into "f" plus a zero-width "i".
+    raw = {'blocks': [{'bbox': [10, 10, 30, 20], 'lines': [{'bbox': [10, 10, 30, 20], 'spans': [{'bbox': [10, 10, 30, 20], 'size': 10, 'chars': [
+        {'c': 'f', 'bbox': [10, 10, 16, 20]}, {'c': 'i', 'bbox': [16, 10, 16, 20]}, {'c': 'e', 'bbox': [16, 10, 21, 20]}]}]}]}]}
+    [source] = native_blocks(None, raw)
+    assert source['source_chars'] == [[10, 10, 16, 20], [10, 10, 16, 20], [16, 10, 21, 20]]
+
+
+
+def test_mineru_keeps_its_own_reading_order():
+    # Each display row is "equation | domain". Geometric column cuts would read every
+    # equation before every domain; MinerU's layout model reads row by row.
+    rows = [block('X0 = x + RPE', [100, 100, 300, 120]), block('X0 in R', [400, 100, 500, 120]),
+            block('Y = CH(X)', [100, 140, 300, 160]), block('Y in R', [400, 140, 500, 160])]
+    def page(blocks):
+        return {'page_num': 1, 'parser_engine': 'mineru', 'text': '\n\n'.join(b['text'] for b in blocks), 'blocks': blocks}
+    result = normalize_page(page(copy.deepcopy(rows)), [], 600, 800, 'rev')
+    assert [b['text'] for b in result['blocks']] == ['X0 = x + RPE', 'X0 in R', 'Y = CH(X)', 'Y in R']
+    assert result['layout']['method'] == 'parser' and not result['layout']['needs_review']
+    assert result['text'] == page(rows)['text']
+    # An unmapped block is no reason to ask a vision model to reorder MinerU's page.
+    unmapped = copy.deepcopy(rows) + [{'text': 'Not in the PDF.', 'bbox': [100, 180, 300, 200]}]
+    result = normalize_page(page(unmapped), [], 600, 800, 'rev', lambda items: pytest.fail('vision called'))
+    assert [b['text'] for b in result['blocks']][:4] == ['X0 = x + RPE', 'X0 in R', 'Y = CH(X)', 'Y in R']
+
+
+def test_unplaceable_parser_text_leaves_only_its_sentence_unresolved(tmp_path):
+    # MinerU misread one word; the sentences around it still map exactly.
+    src = 'First sentence is right here. Second sentence has QQQ word. Third sentence is fine too.'
+    page = mineru_layout(tmp_path, [('First sentence is right here.', 40, 100), ('Second sentence has xyzzy word.', 40, 115),
+                                    ('Third sentence is fine too.', 40, 130)], [{'text': src, 'bbox': [38, 88, 300, 134]}])
+    assert page['blocks'][0]['mapping_status'] == 'unresolved'
+    sentences = [{'src': 'First sentence is right here.'}, {'src': 'Second sentence has QQQ word.'}, {'src': 'Third sentence is fine too.'}]
+    attach_source_mappings(sentences, page)
+    assert [s['source_mapping']['status'] for s in sentences] == ['exact', 'unresolved', 'exact']
