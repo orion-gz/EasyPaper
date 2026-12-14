@@ -94,8 +94,12 @@ export function installMemoAlignment(wrapper, memos, ranges, updateConnector) {
     const rightEdge = Math.max(wrapper.offsetWidth, ...free.map(card => card.offsetLeft + card.offsetWidth + 16))
     const between = prefs.rightPosition === 'between'
     pair.classList.toggle('has-aligned-memos', Boolean(widths.left || widths.right))
-    pair.style.paddingLeft = widths.left ? `${28 + widths.left + 16 - leftEdge}px` : ''
-    pair.style.paddingRight = widths.right && !between ? `${28 + widths.right + 16 + Math.max(0, rightEdge - wrapper.offsetWidth)}px` : ''
+    // Pad both sides by the wider lane so the original/translation stay centered.
+    const sidePadding = Math.max(
+      widths.left ? 28 + widths.left + 16 - leftEdge : 0,
+      widths.right && !between ? 28 + widths.right + 16 + Math.max(0, rightEdge - wrapper.offsetWidth) : 0,
+    )
+    pair.style.paddingLeft = pair.style.paddingRight = sidePadding ? `${sidePadding}px` : ''
     pair.style.columnGap = widths.right && between ? `${Math.max(40, widths.right + 32 + rightEdge - wrapper.offsetWidth)}px` : ''
     pair.style.paddingBottom = prefs.overflow === 'expand' && (widths.left || widths.right)
       ? `${28 + Math.max(0, heights.left - paperHeight, heights.right - paperHeight)}px` : ''
