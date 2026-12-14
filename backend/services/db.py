@@ -1290,6 +1290,65 @@ def db_save_translation(doc_id: str, page_num: int, translation: str, suffix: st
         )
         conn.commit()
 
+def extract_translation_text(raw: Optional[str]) -> str:
+    """translations.translation JSON 래퍼({"translation": ..., "sentences": ...})나
+    잘린 JSON 문자열에서 실제 번역 본문만 꺼낸다."""
+    if not raw:
+        return ""
+    text = str(raw).strip()
+    if not text:
+        return ""
+    if text.startswith("{"):
+        try:
+            data = json.loads(text)
+            if isinstance(data, dict) and isinstance(data.get("translation"), str):
+                return data["translation"].strip()
+        except Exception:
+            # 과거 chat_evidence.translation_quote에 800자로 잘려 저장된 JSON 래퍼 복구
+            match = re.match(r'^\{\s*"translation"\s*:\s*"', text)
+            if match:
+                body = text[match.end():]
+                out: List[str] = []
+                i = 0
+                n = len(body)
+                while i < n:
+                    ch = body[i]
+                    if ch == '"':
+                        break
+                    if ch == '\\':
+                        if i + 1 >= n:
+                            break
+                        nxt = body[i + 1]
+                        if nxt == 'n':
+                            out.append('\n')
+                            i += 2
+                        elif nxt == 'r':
+                            out.append('\r')
+                            i += 2
+                        elif nxt == 't':
+                            out.append('\t')
+                            i += 2
+                        elif nxt in ('"', '\\', '/'):
+                            out.append(nxt)
+                            i += 2
+                        elif nxt == 'u' and i + 5 < n:
+                            hex_part = body[i + 2:i + 6]
+                            try:
+                                out.append(chr(int(hex_part, 16)))
+                                i += 6
+                            except ValueError:
+                                out.append(nxt)
+                                i += 2
+                        else:
+                            out.append(nxt)
+                            i += 2
+                    else:
+                        out.append(ch)
+                        i += 1
+                return "".join(out).strip()
+    return text
+
+
 def db_get_translation(doc_id: str, page_num: int, suffix: str = "", fallback: bool = True,
                        content_revision: Optional[int] = None) -> Optional[str]:
     with get_db() as conn:
@@ -1442,6 +1501,8 @@ def db_get_chat_evidence(answer_message_id: int) -> List[Dict[str, Any]]:
     result = []
     for row in rows:
         item = dict(row)
+        if item.get("translation_quote"):
+            item["translation_quote"] = extract_translation_text(item["translation_quote"])
         item["bbox"] = json.loads(item["bbox"]) if item.get("bbox") else None
         item["verification"] = json.loads(item["verification"]) if item.get("verification") else None
         result.append(item)
@@ -1473,6 +1534,8 @@ def db_get_chat_history(doc_id: str, include_revision: bool = False,
             for evidence_row in evidence_rows:
                 item = dict(evidence_row)
                 answer_id = int(item.pop("answer_message_id"))
+                if item.get("translation_quote"):
+                    item["translation_quote"] = extract_translation_text(item["translation_quote"])
                 item["bbox"] = json.loads(item["bbox"]) if item.get("bbox") else None
                 item["verification"] = json.loads(item["verification"]) if item.get("verification") else None
                 evidence_by_answer[answer_id].append(item)

@@ -453,3 +453,40 @@ def test_chat_system_prompt_carries_the_cached_document_profile(test_client, gro
         "session_id": "grounded-doc", "messages": [{"role": "user", "content": "What is this?"}],
     })
     assert "PROFILE-HEADLINE" in systems[0]
+
+
+def test_evidence_translation_quote_unwraps_json_and_truncated_legacy_rows(test_client, grounded_doc, monkeypatch):
+    import routers.chat as chat_router
+    db = grounded_doc and __import__("services.db", fromlist=["*"])
+
+    # 1. Helper handles full JSON, truncated legacy JSON, and plain text.
+    wrapped = json.dumps({"translation": "BIT-LLM\n\nChae Lynn $\\mathbf{Kim}^{1}$", "sentences": []}, ensure_ascii=False)
+    assert db.extract_translation_text(wrapped) == "BIT-LLM\n\nChae Lynn $\\mathbf{Kim}^{1}$"
+    truncated = '{"translation": "BIT-LLM\\n\\nChae Lynn $\\\\mathbf { K i m } ^ { 1 }$ Ji Yun Park'
+    assert db.extract_translation_text(truncated) == "BIT-LLM\n\nChae Lynn $\\mathbf { K i m } ^ { 1 }$ Ji Yun Park"
+    assert db.extract_translation_text("일반 번역 문장") == "일반 번역 문장"
+
+    # 2. Chat stream unwraps JSON translation envelope when attaching translation_quote.
+    db.db_save_translation("grounded-doc", 1, wrapped, suffix="ko_json")
+
+    async def fake_stream(system_prompt, messages, turn_evidence=(), **_kwargs):
+        eid = turn_evidence[0]["evidence_id"]
+        yield f"Figure 1 shows accuracy [E:{eid}]."
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
+    response = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc", "messages": [{"role": "user", "content": "What does Figure 1 show?"}],
+    })
+    events = dict(_events(response))
+    quote = events["evidence"]["items"][0]["translation_quote"]
+    assert quote == "BIT-LLM\n\nChae Lynn $\\mathbf{Kim}^{1}$"
+    assert not quote.startswith("{")
+
+    # 3. Legacy truncated JSON already saved in chat_evidence is unwrapped on read.
+    ans_id = events["done"]["answer_message_id"]
+    with db.get_db() as conn:
+        conn.execute("UPDATE chat_evidence SET translation_quote = ? WHERE answer_message_id = ?", (truncated, ans_id))
+        conn.commit()
+    assert db.db_get_chat_evidence(ans_id)[0]["translation_quote"] == "BIT-LLM\n\nChae Lynn $\\mathbf { K i m } ^ { 1 }$ Ji Yun Park"
+    history_ev = db.db_get_chat_history("grounded-doc", include_revision=True)[-1]["evidence"][0]
+    assert history_ev["translation_quote"] == "BIT-LLM\n\nChae Lynn $\\mathbf { K i m } ^ { 1 }$ Ji Yun Park"

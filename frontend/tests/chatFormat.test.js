@@ -8,7 +8,8 @@ const { default: DOMPurify } = await import('dompurify')
 DOMPurify.sanitize ??= html => html
 
 const {
-  buildQuotedImagePayload, buildQuotedTextPayload, formatChatHtml, formatUserChatHtml, parseQuotedTextChatPayload,
+  buildQuotedImagePayload, buildQuotedTextPayload, formatChatHtml, formatEvidenceHtml,
+  formatUserChatHtml, normalizeEvidenceText, parseQuotedTextChatPayload, truncatePreservingLatex,
 } = await import('../src/aiPanel/chatFormat.js')
 
 test('quoted text payload round-trips through the parser', () => {
@@ -44,4 +45,49 @@ test('user image quote uses the caller-provided source', () => {
 
 test('user text is escaped', () => {
   assert.equal(formatUserChatHtml('<b>hi</b>'), '&lt;b&gt;hi&lt;/b&gt;')
+})
+
+test('normalizeEvidenceText unwraps full and truncated translation JSON wrappers and strips alignment tags', () => {
+  const full = JSON.stringify({ translation: '[S0] Chae Lynn $\\mathbf{Kim}^{1}$\n\n초록', sentences: [] })
+  assert.equal(normalizeEvidenceText(full), 'Chae Lynn $\\mathbf{Kim}^{1}$\n\n초록')
+
+  const truncated = '{"translation": "BIT-LLM\\n\\nChae Lynn $\\\\mathbf { K i m } ^ { 1 }$ Ji Yun Park\\n\\n초록 (pre-trained language pri'
+  assert.equal(
+    normalizeEvidenceText(truncated),
+    'BIT-LLM\n\nChae Lynn $\\mathbf { K i m } ^ { 1 }$ Ji Yun Park\n\n초록 (pre-trained language pri',
+  )
+})
+
+test('truncatePreservingLatex avoids splitting inside a LaTeX expression', () => {
+  const prefix = 'a'.repeat(350) + ' '
+  const formula = '$\\mathbf{Kim}^{1} + \\alpha$'
+  const text = `${prefix}${formula} trailing words`
+  const truncated = truncatePreservingLatex(text, 360)
+  assert.ok(truncated.includes(formula), 'should keep formula intact when close to limit')
+  assert.ok(truncated.endsWith('…'))
+
+  const longFormula = '$\\mathbf{' + 'x'.repeat(120) + '}$'
+  const cutBefore = truncatePreservingLatex(`${prefix}${longFormula} end`, 360)
+  assert.ok(!cutBefore.includes('$'), 'should cut before oversized formula instead of leaving unclosed $')
+})
+
+test('formatEvidenceHtml renders LaTeX via KaTeX and escapes HTML safely', () => {
+  const rendered = []
+  const fakeKatex = {
+    renderToString(formula, opts) {
+      rendered.push({ formula, displayMode: opts.displayMode })
+      return `<span class="katex">${formula}</span>`
+    },
+  }
+  const truncatedJson = '{"translation": "<b>unsafe</b>\\n\\nChae Lynn $\\\\mathbf { K i m } ^ { 1 }$\\n$$E = mc^2$$'
+  const html = formatEvidenceHtml(truncatedJson, { katex: fakeKatex })
+  assert.match(html, /&lt;b&gt;unsafe&lt;\/b&gt;/)
+  assert.match(html, /<br><br>/)
+  assert.match(html, /class="katex-inline-wrap"/)
+  assert.match(html, /class="katex-display-wrap"/)
+  assert.doesNotMatch(html, /"translation"/)
+  assert.deepEqual(rendered, [
+    { formula: '\\mathbf { K i m } ^ { 1 }', displayMode: false },
+    { formula: 'E = mc^2', displayMode: true },
+  ])
 })
