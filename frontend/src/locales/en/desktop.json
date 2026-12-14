@@ -51,7 +51,6 @@
   "syncResume": "An interrupted operation is waiting. Confirm to resume the same transfer without duplicates.",
   "saveAddressFirst": "Apply the changed connection settings and open the server before synchronizing.",
   "reload": "Reload library",
-  "workspace": "WORKSPACE",
   "modeLegend": "Library location",
   "localHint": "Your library stays on this device.",
   "remoteHint": "Open your library on an EasyPaper server.",

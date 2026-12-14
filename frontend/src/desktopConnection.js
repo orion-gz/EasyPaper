@@ -156,7 +156,6 @@ function makeDialog(onboarding = false) {
   dialog.setAttribute('aria-labelledby', 'desktop-connection-title')
   dialog.innerHTML = `
     <form>
-      <div class="desktop-connection-eyebrow">EasyPaper <span data-i18n="desktop:workspace"></span></div>
       <h2 id="desktop-connection-title"></h2>
       <p data-i18n="desktop:preserved"></p>
       <fieldset class="desktop-mode-options">
@@ -165,27 +164,33 @@ function makeDialog(onboarding = false) {
         <label><input type="radio" name="desktop-mode" value="remote"><span><strong data-i18n="desktop:remote"></strong><small data-i18n="desktop:remoteHint"></small></span></label>
       </fieldset>
       <div class="desktop-server-address">
-      <label for="desktop-server-url" data-i18n="desktop:url"></label>
-      <input id="desktop-server-url" data-url type="url" placeholder="https://paper.example.com" maxlength="2048" autocomplete="url" aria-describedby="desktop-url-help">
-      <p id="desktop-url-help" data-i18n="desktop:urlHelp"></p>
+        <div class="desktop-field">
+          <label for="desktop-server-url" data-i18n="desktop:url"></label>
+          <input id="desktop-server-url" data-url type="url" placeholder="https://paper.example.com" maxlength="2048" autocomplete="url" aria-describedby="desktop-url-help">
+          <p id="desktop-url-help" class="desktop-fine-print" data-i18n="desktop:urlHelp"></p>
+        </div>
       </div>
-      <label for="desktop-access-mode" data-i18n="desktop:accessMode"></label>
-      <select id="desktop-access-mode" class="form-select" data-access-mode>
-        <option value="server" data-i18n="desktop:accessServer"></option>
-        <option value="offline" data-i18n="desktop:accessOffline"></option>
-      </select>
-      <p data-i18n="desktop:offlineHelp"></p>
+      <div class="desktop-field">
+        <label for="desktop-access-mode" data-i18n="desktop:accessMode"></label>
+        <select id="desktop-access-mode" class="form-select" data-access-mode>
+          <option value="server" data-i18n="desktop:accessServer"></option>
+          <option value="offline" data-i18n="desktop:accessOffline"></option>
+        </select>
+        <p class="desktop-fine-print" data-i18n="desktop:offlineHelp"></p>
+      </div>
       <section data-policy hidden>
         <h3 data-i18n="desktop:syncTitle"></h3>
-        <label for="desktop-data-action" data-i18n="desktop:dataAction"></label>
-        <select id="desktop-data-action" class="form-select" data-action aria-describedby="desktop-action-description">
-          <option value="defer" data-i18n="desktop:defer"></option>
-          <option value="merge" data-i18n="desktop:merge"></option>
-          <option value="replace_local" data-i18n="desktop:replaceLocal"></option>
-          <option value="replace_remote" data-i18n="desktop:replaceRemote"></option>
-        </select>
-        <p id="desktop-action-description" data-action-description></p>
-        <p class="desktop-fine-print" data-i18n="desktop:actionHelp"></p>
+        <div class="desktop-field">
+          <label for="desktop-data-action" data-i18n="desktop:dataAction"></label>
+          <select id="desktop-data-action" class="form-select" data-action aria-describedby="desktop-action-description">
+            <option value="defer" data-i18n="desktop:defer"></option>
+            <option value="merge" data-i18n="desktop:merge"></option>
+            <option value="replace_local" data-i18n="desktop:replaceLocal"></option>
+            <option value="replace_remote" data-i18n="desktop:replaceRemote"></option>
+          </select>
+          <p id="desktop-action-description" data-action-description></p>
+          <p class="desktop-fine-print" data-i18n="desktop:actionHelp"></p>
+        </div>
         <label class="desktop-auto-option"><input type="checkbox" data-automatic><span data-i18n="desktop:automatic"></span></label>
       </section>
       <section data-transfer hidden>
@@ -212,7 +217,7 @@ function makeDialog(onboarding = false) {
           <p data-i18n="desktop:conflictsHelp"></p>
         </section>
         <details class="desktop-copy-option"><summary data-i18n="desktop:copyTitle"></summary>
-        <p data-i18n="desktop:downloadHelp"></p>
+        <p class="desktop-fine-print" data-i18n="desktop:downloadHelp"></p>
         <button type="button" data-download data-i18n="desktop:download"></button>
         </details>
       </section>
