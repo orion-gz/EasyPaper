@@ -33,6 +33,9 @@ export function createDocumentAdapter({ tabs, composerTools = null, loadDocument
         selectedText: context.selectedText,
         screenContext: page ? { mode: 'viewer', page_num: page, include_visual: null } : { mode: 'standalone', include_visual: false },
         verifyEvidence: context.verifyEvidence,
+        enableUi: context.enableUi,
+        enableSandboxVisual: context.enableSandboxVisual,
+        uiAction: context.uiAction,
       }, onEvent)
     },
     totalPages: target => Number(contextOf(target).totalPages) || 0,

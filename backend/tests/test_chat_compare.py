@@ -6,11 +6,29 @@ stream_chat`으로 바인딩되어 있으므로 routers.chat.stream_chat을 패�
 가짜 비동기 제너레이터로 교체해 실제 CLI/외부 API 호출 없이 검증한다.
 """
 
+import json
 import pytest
 
 from services.conversations import compare_key as _build_compare_id
 import routers.chat as chat_module
 from tests.test_grounded_screen_context import _events
+
+
+def _sse_events(response):
+    parsed = []
+    for frame in response.text.strip().split("\n\n"):
+        if not frame.strip():
+            continue
+        event_name = "message"
+        data_lines = []
+        for line in frame.splitlines():
+            if line.startswith("event:"):
+                event_name = line.split(":", 1)[1].strip()
+            elif line.startswith("data:"):
+                data_lines.append(line.split(":", 1)[1].strip())
+        if data_lines:
+            parsed.append((event_name, json.loads("\n".join(data_lines))))
+    return parsed
 
 
 @pytest.fixture(autouse=True)
@@ -103,6 +121,52 @@ def test_compare_stream_creates_conversation_and_streams_tokens(test_client, iso
     msgs = test_client.get(f"/api/conversations/{cid}/messages").json()["messages"]
     assert [m["role"] for m in msgs] == ["user", "assistant"]
     assert msgs[1]["content"] == "Hello World"
+
+
+def test_compare_stream_emits_a2ui_patches_persists_ui_and_respects_sandbox_toggle(
+    test_client, isolated_dirs, monkeypatch,
+):
+    from unittest.mock import patch
+    _create_doc(isolated_dirs, "cmp-doc-1", title="Paper One", text="Paper one content.")
+    _create_doc(isolated_dirs, "cmp-doc-2", title="Paper Two", text="Paper two content.")
+    captured = {}
+
+    async def fake_dsl_stream(system_prompt, history_messages, session_id=None, **_kwargs):
+        captured["prompt"] = system_prompt
+        yield "비교 요약입니다.\n<a2ui>\n"
+        yield "root = Column([tbl, vis])\n"
+        yield 'tbl = Table(title="비교표", columns=[{key:"paper",label:"논문"}], rows=[{paper:"Paper One", doc_id:"cmp-doc-1", page_num:1}])\n'
+        yield 'vis = SandboxVisual(title="Plot", html="""<div>plot</div>""", fallbackText="정적 차트 대체")\n'
+        yield "</a2ui>"
+
+    monkeypatch.setattr("config.get_chat_provider", lambda: "ollama")
+    with patch.object(chat_module, "stream_chat", new=fake_dsl_stream):
+        res = test_client.post(
+            "/api/chat/compare/stream",
+            json={
+                "doc_ids": ["cmp-doc-1", "cmp-doc-2"],
+                "new_conversation": True,
+                "messages": [{"role": "user", "content": "표로 비교해줘"}],
+                "enable_ui": True,
+                "enable_sandbox_visual": False,
+            },
+        )
+
+    assert res.status_code == 200
+    assert "SandboxVisual" not in captured["prompt"]
+    events = _events(res)
+    names = [name for name, _ in events]
+    assert "a2ui_status" in names
+    assert "a2ui" in names
+    ui = next(payload for name, payload in events if name == "a2ui")
+    types = [c["type"] for c in ui["components"]]
+    assert "Table" in types
+    assert "SandboxVisual" not in types
+
+    conv_id = next(payload["id"] for name, payload in events if name == "conversation")
+    hist_res = test_client.get(f"/api/conversations/{conv_id}/messages")
+    assert hist_res.status_code == 200
+    assert hist_res.json()["messages"][-1]["ui"] == ui
 
 
 def test_compare_legacy_conversation_keeps_cmp_key(test_client, isolated_dirs, monkeypatch):

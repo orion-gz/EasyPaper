@@ -37,6 +37,9 @@ export function createGraphAdapter({ graph, composerTools = null }) {
         primary_doc_id: context.primaryDocId || null,
         related_doc_ids: context.relatedDocIds || [],
         graph_context: context.graphContext || null,
+        enable_ui: context.enableUi !== undefined ? Boolean(context.enableUi) : true,
+        enable_sandbox_visual: context.enableSandboxVisual !== undefined ? Boolean(context.enableSandboxVisual) : true,
+        ui_action: context.uiAction || undefined,
       }, { onToken, onDone, onError, onEvent })
     },
   }

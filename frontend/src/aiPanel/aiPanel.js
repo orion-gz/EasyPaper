@@ -7,6 +7,8 @@ import { deleteConversationAPI, getConversationMessagesAPI, listConversationsAPI
 import { applyKatexToElement } from '../textFormat.js'
 import { mountChatQuestionNav } from '../chatQuestionNav.js'
 import { chatMessageText } from '../chatCodeBlocks.js'
+import { mountOrUpdateA2uiHost, createA2uiBuildingIndicator, cleanupA2uiSurfaces } from '../a2ui/a2uiRenderer.js'
+import { getModeSetting } from '../modeSettings.js'
 import { createPanelState } from './panelState.js'
 import {
   attachEvidenceToBubble, bindEvidenceCardPositioning, buildQuotedImagePayload, buildQuotedTextPayload, escapeHtml, extractSelectionText, formatChatHtml,
@@ -311,7 +313,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   async function loadRecord(id, record) {
     try {
       const { conversation, messages = [] } = await getConversationMessagesAPI(id)
-      record.messages = messages.map(({ id, role, content, evidence, verification, stale }) => ({ id, role, content, evidence, verification, stale }))
+      record.messages = messages.map(({ id, role, content, evidence, verification, stale, ui }) => ({ id, role, content, evidence, verification, stale, ui }))
       record.suggested = messages.at(-1)?.role === 'assistant' ? readSuggested(id) : null
       record.title = conversation?.title || ''
       record.readonly = Boolean(conversation?.readonly)
@@ -401,11 +403,14 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       return node
     }
     const stale = message.stale ? `<span class="chat-stale-revision-badge">${t('chat:staleRevision')}</span>` : ''
-    bubble.innerHTML = stale + formatChatHtml(message.content, { totalPages: adapter.totalPages?.(target) || 0, verification: message.verification || null })
+    bubble.innerHTML = stale + formatChatHtml(message.content || '', { totalPages: adapter.totalPages?.(target) || 0, verification: message.verification || null })
     attachEvidenceToBubble(bubble, message.evidence || [])
     applyKatexToElement(bubble)
+    if (message.ui) {
+      mountA2uiIntoBubble(bubble, target, record, message.ui)
+    }
     renderVerificationBadge(node, message.verification || null)
-    if (!message.content) return node
+    if (!message.content && !message.ui) return node
     const memoContext = parseQuotedTextChatPayload(record.messages[index - 1]?.content)
     if (memoContext?.pageNum && adapter.onMemo) {
       const memo = actionButton('edit3', t('chat:memo.createAction'), async () => {
@@ -440,13 +445,75 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     return node
   }
 
-  function pendingElement(pending) {
+  function a2uiPrefsFor(target) {
+    const mode = contextOf(target)?.mode === 'general' ? 'general' : 'research'
+    const enableUi = !getModeSetting('disableInteractiveChatWidgets', mode)
+    const enableSandboxVisual = enableUi && !getModeSetting('disableSandboxChatVisuals', mode)
+    return { enableUi, enableSandboxVisual }
+  }
+
+  function mountA2uiIntoBubble(bubble, target, record, surfacePayload) {
+    if (!bubble || !surfacePayload) return
+    const adapter = adapterFor(target)
+    const { enableSandboxVisual } = a2uiPrefsFor(target)
+    const totalPages = adapter.totalPages?.(target) || 0
+    mountOrUpdateA2uiHost(bubble, surfacePayload, {
+      t,
+      formatMarkdown: (md) => formatChatHtml(md, { totalPages }),
+      onRenderMath: (el) => applyKatexToElement(el),
+      allowSandboxVisual: enableSandboxVisual,
+      sandboxBridgeContext: {
+        allowedDocIds: target?.kind === 'document' && target.id ? [target.id] : (target?.kind === 'compare' && target.id ? target.id.split(',') : []),
+        totalPagesByDoc: target?.kind === 'document' && target.id ? { [target.id]: totalPages } : {},
+      },
+      onLocalAction: (action) => {
+        if (!action || typeof action !== 'object') return
+        if (action.name === 'jump_page' && action.page_num) {
+          if (adapter.onCitation) {
+            const fakeEl = { dataset: { pageCitation: String(action.page_num), evidenceQuote: action.quote || '', evidenceOccurrence: '1' } }
+            adapter.onCitation(target, fakeEl)
+          } else if (action.doc_id) {
+            location.hash = `#viewer?id=${encodeURIComponent(action.doc_id)}&page=${encodeURIComponent(action.page_num)}`
+          }
+          return
+        }
+        if (action.name === 'open_document' && action.doc_id) {
+          const pg = action.page_num ? `&page=${encodeURIComponent(action.page_num)}` : ''
+          location.hash = `#viewer?id=${encodeURIComponent(action.doc_id)}${pg}`
+          return
+        }
+        if (action.name === 'compare_docs' && Array.isArray(action.doc_ids) && action.doc_ids.length >= 2) {
+          location.hash = `#compare?ids=${action.doc_ids.join(',')}`
+          return
+        }
+        if (action.name === 'copy_text' && action.text) {
+          navigator.clipboard?.writeText?.(String(action.text)).catch(() => {})
+          toast(t('chat:a2ui.copiedText'), 'info')
+        }
+      },
+      onAgentAction: (built) => {
+        if (!built?.promptText || record.pending) return false
+        void send({ promptOverride: built.promptText, uiAction: built.uiAction })
+        return true
+      },
+    })
+  }
+
+  function pendingElement(pending, target, record) {
     const node = element('div', 'chat-message assistant')
     node.dataset.pending = ''
     const bubble = element('div', 'message-bubble')
     node.append(bubble)
-    if (pending.text.trim()) {
-      bubble.innerHTML = formatChatHtml(pending.text, { totalPages: pending.totalPages })
+    if (pending.text.trim() || pending.ui || pending.uiBuilding) {
+      if (pending.text.trim()) {
+        bubble.innerHTML = formatChatHtml(pending.text, { totalPages: pending.totalPages })
+      }
+      if (pending.ui && target && record) {
+        mountA2uiIntoBubble(bubble, target, record, pending.ui)
+      }
+      if (pending.uiBuilding) {
+        bubble.append(createA2uiBuildingIndicator(t))
+      }
       return node
     }
     node.classList.add('temp-typing')
@@ -455,9 +522,9 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     return node
   }
 
-  function updatePending(record) {
+  function updatePending(record, target = state.current().target) {
     if (!isShown(record) || !record.pending) return
-    const next = pendingElement(record.pending)
+    const next = pendingElement(record.pending, target, record)
     const current = messagesEl.querySelector('[data-pending]')
     if (current) current.replaceWith(next)
     else messagesEl.append(next)
@@ -534,12 +601,13 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   function renderThread() {
+    cleanupA2uiSurfaces(messagesEl)
     const view = state.current()
     const nodes = []
     if (view.target) {
       const record = recordOf(view)
       record.messages.forEach((message, index) => nodes.push(messageElement(view.target, record, message, index)))
-      if (record.pending) nodes.push(pendingElement(record.pending))
+      if (record.pending) nodes.push(pendingElement(record.pending, view.target, record))
       if (record.error) nodes.push(errorElement(record))
       if (!nodes.length && record.loaded) nodes.push(starterElement(view.target))
     }
@@ -568,7 +636,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     record.error = null
     record.suggested = null
     if (token.conversationId) writeSuggested(token.conversationId, null)
-    const pending = { text: '', queued: false, evidence: [], verification: null, totalPages: adapter.totalPages?.(target) || 0, token, stop: null }
+    const pending = { text: '', queued: false, evidence: [], verification: null, ui: null, uiBuilding: false, totalPages: adapter.totalPages?.(target) || 0, token, stop: null }
     record.pending = pending
     renderThread()
     let conversationId = token.conversationId
@@ -587,7 +655,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       },
       onDone(done) {
         finish()
-        record.messages.push({ role: 'assistant', content: pending.text, evidence: pending.evidence, verification: pending.verification })
+        record.messages.push({ role: 'assistant', content: pending.text, evidence: pending.evidence, verification: pending.verification, ui: pending.ui })
         const questions = context.suggestedQuestions === false ? [] : (done?.suggested_questions || [])
         record.suggested = questions.length ? questions : null
         if (token.conversationId) writeSuggested(token.conversationId, record.suggested)
@@ -627,14 +695,24 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
           updatePending(record)
         } else if (name === 'evidence') pending.evidence = payload?.items || []
         else if (name === 'verification') pending.verification = payload
-        else if (name === 'chapter_summary' && payload?.status === 'queued') toast(t('chat:chapterSummaryPreparing'), 'info')
+        else if (name === 'a2ui_status' && payload?.state === 'building') {
+          pending.uiBuilding = true
+          updatePending(record, target)
+        } else if (name === 'a2ui_patch' && payload) {
+          pending.ui = payload
+          updatePending(record, target)
+        } else if (name === 'a2ui' && payload) {
+          pending.uiBuilding = false
+          pending.ui = payload
+          updatePending(record, target)
+        } else if (name === 'chapter_summary' && payload?.status === 'queued') toast(t('chat:chapterSummaryPreparing'), 'info')
       },
     })
   }
 
-  async function send({ verifyEvidence = false } = {}) {
+  async function send({ verifyEvidence = false, promptOverride = null, uiAction = null } = {}) {
     let view = state.current()
-    const text = input.value.trim()
+    const text = (promptOverride != null ? String(promptOverride) : input.value).trim()
     if (!view.target || !text) return
     // A question sent right on open waits for the target's latest conversation to be entered.
     if (entering.has(view)) {
@@ -649,7 +727,14 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const target = view.target
     const adapter = adapterFor(target)
     const { quote } = state.get()
-    const context = { ...contextOf(target), verifyEvidence: verifyEvidence || VERIFY_PATTERN.test(text) }
+    const uiPrefs = a2uiPrefsFor(target)
+    const context = {
+      ...contextOf(target),
+      verifyEvidence: verifyEvidence || VERIFY_PATTERN.test(text),
+      enableUi: uiPrefs.enableUi,
+      enableSandboxVisual: uiPrefs.enableSandboxVisual,
+      uiAction: uiAction || undefined,
+    }
     let content = text
     let image = null
     if (quote && adapter.applyQuote) content = adapter.applyQuote(target, quote, text, context)

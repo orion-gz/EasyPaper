@@ -19,6 +19,8 @@ const MODE_DEFAULTS = {
     referenceAutoAnalysis: false,
     disablePrimer: false,
     disableSuggestedQuestions: false,
+    disableInteractiveChatWidgets: false,
+    disableSandboxChatVisuals: false,
     focusModeEnabled: false,
     focusBlurStrength: 6,
     focusDimOpacity: 20,
@@ -45,6 +47,8 @@ const MODE_DEFAULTS = {
     referenceAutoAnalysis: false,
     disablePrimer: true,
     disableSuggestedQuestions: false,
+    disableInteractiveChatWidgets: false,
+    disableSandboxChatVisuals: false,
     focusModeEnabled: false,
     focusBlurStrength: 6,
     focusDimOpacity: 20,
@@ -76,6 +80,7 @@ const SHARED_LEGACY_PREFERENCES = new Set(['theme', 'accentColor', 'targetLang']
 const BOOLEAN_SETTINGS = new Set([
   'ignoreMath', 'ignoreTable', 'ignoreRefs', 'disableInsights',
   'disableCitationOverlay', 'disableFigureOverlay', 'disablePrimer', 'disableSuggestedQuestions',
+  'disableInteractiveChatWidgets', 'disableSandboxChatVisuals',
   'focusModeEnabled', 'focusHideOverlays', 'figureAutoExplain', 'referenceAutoAnalysis',
 ])
 const NUMBER_SETTINGS = {

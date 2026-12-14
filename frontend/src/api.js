@@ -675,6 +675,88 @@ export async function deleteModelAPI(modelName) {
  *   provider가 캡처 영역을 직접 보고 답한다.
  * @returns {function} abort - 중단 함수
  */
+async function _consumeChatStreamResponse(res, { onToken, onDone, onError, onEvent, onRetryOriginal }) {
+  let completed = false
+  let failed = false
+  const contentType = res.headers?.get?.('content-type') || ''
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+
+  if (!contentType.includes('text/event-stream')) {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      const token = decoder.decode(value, { stream: true })
+      if (token && typeof onToken === 'function') onToken(token)
+    }
+    if (!completed && !failed) {
+      completed = true
+      if (typeof onDone === 'function') onDone()
+    }
+    return { retryOriginal: false, failed }
+  }
+
+  let retryOriginal = false
+  let buffer = ''
+  const dispatchEvent = (eventName, payload) => {
+    if (typeof onEvent === 'function') onEvent(eventName, payload)
+    if (eventName === 'answer') {
+      if (payload?.delta && typeof onToken === 'function') onToken(payload.delta)
+    } else if (eventName === 'error') {
+      failed = true
+      if (typeof onError === 'function') onError(new Error(payload?.message || 'Chat stream failed'))
+    } else if (eventName === 'done' && payload?.retry_original) {
+      retryOriginal = true
+      if (typeof onRetryOriginal === 'function') onRetryOriginal()
+    } else if (eventName === 'done' && !completed) {
+      completed = true
+      if (!failed && !payload?.failed && typeof onDone === 'function') onDone(payload)
+    }
+  }
+  const consume = () => {
+    let boundary
+    while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+      const frame = buffer.slice(0, boundary).replace(/\r/g, '')
+      buffer = buffer.slice(boundary + 2)
+      if (!frame.trim()) continue
+      let eventName = 'message'
+      const dataLines = []
+      frame.split('\n').forEach(line => {
+        if (line.startsWith('event:')) eventName = line.slice(6).trim()
+        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
+      })
+      if (!dataLines.length) continue
+      const rawData = dataLines.join('\n')
+      if (rawData === '[DONE]') {
+        if (!completed) {
+          completed = true
+          if (!failed && typeof onDone === 'function') onDone()
+        }
+        continue
+      }
+      try {
+        dispatchEvent(eventName, JSON.parse(rawData))
+      } catch {
+        // Ignore malformed non-JSON SSE sentinel frames
+      }
+    }
+  }
+
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
+    consume()
+  }
+  buffer += decoder.decode().replace(/\r\n/g, '\n')
+  consume()
+  if (!retryOriginal && !completed && !failed) {
+    completed = true
+    if (typeof onDone === 'function') onDone()
+  }
+  return { retryOriginal, failed }
+}
+
 export function streamChatAPI(sessionId, messages, onToken, onDone, onError, imageBase64, context = {}, onEvent = null) {
   return streamEvents('/chat/stream', {
     session_id: sessionId,
@@ -684,6 +766,9 @@ export function streamChatAPI(sessionId, messages, onToken, onDone, onError, ima
     selected_text: context.selectedText || undefined,
     screen_context: context.screenContext || undefined,
     verify_evidence: Boolean(context.verifyEvidence),
+    enable_ui: context.enableUi !== undefined ? Boolean(context.enableUi) : true,
+    enable_sandbox_visual: context.enableSandboxVisual !== undefined ? Boolean(context.enableSandboxVisual) : true,
+    ui_action: context.uiAction || undefined,
     conversation_id: context.conversationId || undefined,
     new_conversation: context.newConversation ? true : undefined,
   }, { onToken, onDone, onError, onEvent })
@@ -700,71 +785,15 @@ export function streamEvents(path, body, { onToken, onDone, onError, onEvent = n
   const requestBody = JSON.stringify(body)
 
   const runRequest = async () => {
-    let retryOriginal = false
     try {
       const res = await fetch(API_BASE + path, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: requestBody,
         signal: controller.signal,
       })
       if (!res.ok) { failed = true; onError(await apiError(res)); return }
-      const contentType = res.headers?.get?.('content-type') || ''
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      if (!contentType.includes('text/event-stream')) {
-        while (true) {
-          const { value, done } = await reader.read()
-          if (done) break
-          const token = decoder.decode(value, { stream: true })
-          if (token) onToken(token)
-        }
-        if (!completed && !failed) { completed = true; onDone() }
-        return
-      }
-
-      let buffer = ''
-      const dispatchEvent = (eventName, payload) => {
-        if (typeof onEvent === 'function') onEvent(eventName, payload)
-        if (eventName === 'answer') {
-          if (payload?.delta) onToken(payload.delta)
-        } else if (eventName === 'error') {
-          failed = true
-          onError(new Error(payload?.message || 'Chat stream failed'))
-        } else if (eventName === 'done' && payload?.retry_original) {
-          retryOriginal = true
-        } else if (eventName === 'done' && !completed) {
-          completed = true
-          if (!failed && !payload?.failed) onDone(payload)
-        }
-      }
-      const consume = () => {
-        let boundary
-        while ((boundary = buffer.indexOf('\n\n')) !== -1) {
-          const frame = buffer.slice(0, boundary).replace(/\r/g, '')
-          buffer = buffer.slice(boundary + 2)
-          if (!frame.trim()) continue
-          let eventName = 'message'
-          const dataLines = []
-          frame.split('\n').forEach(line => {
-            if (line.startsWith('event:')) eventName = line.slice(6).trim()
-            else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
-          })
-          if (!dataLines.length) continue
-          dispatchEvent(eventName, JSON.parse(dataLines.join('\n')))
-        }
-      }
-      while (true) {
-        const { value, done } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
-        consume()
-      }
-      buffer += decoder.decode().replace(/\r\n/g, '\n')
-      consume()
-      if (retryOriginal && !failed && !controller.signal.aborted) {
+      const outcome = await _consumeChatStreamResponse(res, { onToken, onDone, onError, onEvent })
+      if (outcome.retryOriginal && !outcome.failed && !controller.signal.aborted) {
         await runRequest()
-      } else if (!completed && !failed) {
-        completed = true
-        onDone()
       }
     } catch (error) {
       if (error.name !== 'AbortError' && !failed) { failed = true; onError(error) }

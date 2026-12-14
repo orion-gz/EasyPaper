@@ -92,6 +92,7 @@ import { classificationModalMarkup, recommendedClassification } from './classifi
 import { renderChapterSummaryHtml, renderFullSummaryHtml } from './chapterSummaryView.js'
 import { classifyHeatmapConceptAxis, sortHeatmapMatrix } from './researchGraphModel.js'
 import { createResearchGraphController } from './researchGraphController.js'
+import { mountOrUpdateA2uiHost, createA2uiBuildingIndicator, cleanupA2uiSurfaces } from './a2ui/a2uiRenderer.js'
 import { createToastController } from './toastController.js'
 import { checkPaper2CodeEligibilityAndNotify, navigateToPaper2Code, PAPER2CODE_DOC_HANDOFF_KEY } from './paper2code/paper2codeNav.js'
 import { getApiEffortTiers, normalizeApiEffort, formatEffortTierLabel, extractVariantEffort, findVariantForEffort } from './paper2code/paper2codeEffort.js'
@@ -236,6 +237,8 @@ const state = {
   disablePrimer: getModeSetting('disablePrimer', 'research'),
   // AI 답변 아래의 추천·관련 질문 생성을 끌지 여부.
   disableSuggestedQuestions: getModeSetting('disableSuggestedQuestions', 'research'),
+  disableInteractiveChatWidgets: getModeSetting('disableInteractiveChatWidgets', 'research'),
+  disableSandboxChatVisuals: getModeSetting('disableSandboxChatVisuals', 'research'),
   // 아래로 스크롤하면 상단 툴바를 자동으로 숨기고 위로 스크롤하면 다시 보여줄지
   // 여부. 다른 편의 설정과 달리 새로 추가하는 화면 동작이라 기본값은 꺼짐(false).
   toolbarAutoHide: localStorage.getItem('easypaper_toolbar_autohide') === 'true',
@@ -813,7 +816,7 @@ function initializeSettingsInformationArchitecture() {
   for (const id of ['setting-default-zoom', 'setting-toolbar-position', 'setting-disable-hover-tooltip']) {
     moveSettingsGroup(id, viewerBody)
   }
-  for (const id of ['setting-auto-generate-keywords', 'setting-disable-suggested-questions']) {
+  for (const id of ['setting-auto-generate-keywords', 'setting-disable-suggested-questions', 'setting-disable-a2ui-widgets', 'setting-disable-a2ui-sandbox']) {
     moveSettingsGroup(id, automationBody)
   }
   moveSettingsGroup('clear-cache-btn', dataSystemBody)
@@ -937,6 +940,9 @@ const settingReferenceAutoAnalysis = $('setting-reference-auto-analysis')
 const settingFigureOverlayTrigger = $('setting-figure-overlay-trigger')
 const settingDisablePrimer = $('setting-disable-primer')
 const settingDisableSuggestedQuestions = $('setting-disable-suggested-questions')
+const settingDisableA2uiWidgets = $('setting-disable-a2ui-widgets')
+const settingDisableA2uiSandbox = $('setting-disable-a2ui-sandbox')
+const settingA2uiSandboxOllamaNote = $('setting-a2ui-sandbox-ollama-note')
 const settingToolbarAutoHide = $('setting-toolbar-autohide')
 const settingAutoGenerateKeywords = $('setting-auto-generate-keywords')
 const settingAutoGenerateSummaries = $('setting-auto-generate-summaries')
@@ -1228,7 +1234,177 @@ function applyModeViewerSettings(documentMode) {
   if (state.disableFigureOverlay) clearFigurePreviews()
   state.disablePrimer = getModeSetting('disablePrimer', mode)
   state.disableSuggestedQuestions = getModeSetting('disableSuggestedQuestions', mode)
+  state.disableInteractiveChatWidgets = getModeSetting('disableInteractiveChatWidgets', mode)
+  state.disableSandboxChatVisuals = getModeSetting('disableSandboxChatVisuals', mode)
   applyFocusModeSettings(mode)
+}
+
+function getActiveChatProviderName() {
+  const pickerVal = settingChatPicker?.getValue?.() || chatSidebarPicker?.getValue?.()
+  return String(pickerVal?.provider || '').trim().toLowerCase()
+}
+
+function isLocalSandboxWarningActive() {
+  const pickerProvider = getActiveChatProviderName()
+  if (pickerProvider === 'ollama' || pickerProvider === 'vllm') return true
+  const engine = String(state.activeChatEngine || '').trim().toLowerCase()
+  // vLLM maps chat_provider -> "openai" while exposing chat_engine === "vllm"
+  if (pickerProvider === 'openai') {
+    return engine === 'vllm'
+  }
+  if (!pickerProvider) {
+    return engine === 'ollama' || engine === 'vllm' || Boolean(state.sandboxVisualLocalWarning)
+  }
+  return false
+}
+
+function updateActiveChatEngineFromProvider(provider) {
+  const normalized = String(provider || '').trim().toLowerCase()
+  state.activeChatEngine = normalized
+  state.sandboxVisualLocalWarning = normalized === 'ollama' || normalized === 'vllm'
+}
+
+function getChatUiPreferences(modeOverride = null) {
+  const mode = normalizeSettingsMode(modeOverride || state.currentDocumentMode || workspaceModeController?.getMode?.() || 'research')
+  const enableUi = !getModeSetting('disableInteractiveChatWidgets', mode)
+  const enableSandboxVisual = enableUi && !getModeSetting('disableSandboxChatVisuals', mode)
+  return { enableUi, enableSandboxVisual }
+}
+
+function syncA2uiSettingsControls() {
+  const widgetsEnabled = !getModeSetting('disableInteractiveChatWidgets', settingsTranslationModeContext)
+  const sandboxEnabled = !getModeSetting('disableSandboxChatVisuals', settingsTranslationModeContext)
+  const showLocalWarning = isLocalSandboxWarningActive()
+  if (settingDisableA2uiWidgets) settingDisableA2uiWidgets.checked = widgetsEnabled
+  if (settingDisableA2uiSandbox) {
+    settingDisableA2uiSandbox.checked = sandboxEnabled
+    settingDisableA2uiSandbox.disabled = !widgetsEnabled
+  }
+  if (settingA2uiSandboxOllamaNote) {
+    settingA2uiSandboxOllamaNote.classList.toggle('hidden', !showLocalWarning)
+  }
+}
+
+function dispatchA2uiLocalAction(action, surfaceContext = {}, triggerButton = null) {
+  if (!action || typeof action !== 'object') return
+  const surfaceKind = surfaceContext.surfaceKind || 'viewer'
+  const fallbackDocId = surfaceContext.docId || (surfaceKind === 'viewer' ? state.sessionId : null)
+  const targetDocId = action.doc_id || fallbackDocId
+
+  if (action.name === 'jump_page') {
+    const pageNum = Number(action.page_num)
+    if (!Number.isInteger(pageNum) || pageNum < 1) return
+    if (surfaceKind === 'viewer' && (!targetDocId || targetDocId === state.sessionId) && pageNum <= state.totalPages) {
+      window.__easypaperDocument?.rememberReference()
+      const sourceButton = viewerScrollContainer?.querySelector('.compact-reading-switch [data-side=source]')
+      if (sourceButton?.offsetWidth) sourceButton.click()
+      if (action.quote) locateTermInPdf(pageNum, action.quote, 1, null)
+      else {
+        clearLocatedPassage()
+        scrollToPage(viewerScrollContainer, pageNum)
+      }
+      return
+    }
+    if (targetDocId) {
+      const quoteSuffix = action.quote ? `&quote=${encodeURIComponent(String(action.quote).slice(0, 300))}&occurrence=1` : ''
+      const hash = `#viewer?id=${encodeURIComponent(targetDocId)}&page=${encodeURIComponent(pageNum)}${quoteSuffix}`
+      if (tabWorkspace) tabWorkspace.route(hash, { push: true })
+      else location.hash = hash
+    }
+    return
+  }
+
+  if (action.name === 'open_document') {
+    if (!targetDocId) return
+    const pageSuffix = Number.isInteger(Number(action.page_num)) && Number(action.page_num) >= 1
+      ? `&page=${encodeURIComponent(Number(action.page_num))}`
+      : ''
+    const hash = `#viewer?id=${encodeURIComponent(targetDocId)}${pageSuffix}`
+    if (tabWorkspace) tabWorkspace.route(hash, { push: true })
+    else location.hash = hash
+    return
+  }
+
+  if (action.name === 'save_memo') {
+    if (!targetDocId) return
+    const pageNum = Math.max(1, Number(action.page_num) || (targetDocId === state.sessionId ? (state.currentPage || 1) : 1))
+    const allMemosObj = loadMemos(targetDocId)
+    const pageKey = `page_${pageNum}`
+    const pageMemos = allMemosObj[pageKey] || []
+    const titlePart = action.title ? `### ${action.title}\n` : ''
+    const quotePart = action.quote ? `${String(action.quote).split('\n').map(l => `> ${l}`).join('\n')}\n\n` : ''
+    const bodyPart = action.content && action.content !== action.quote ? String(action.content) : ''
+    const memoContent = `${titlePart}${quotePart}${bodyPart}`.trim()
+    if (!memoContent) return
+    pageMemos.push({
+      id: `memo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      pageNum,
+      sentenceIdx: 0,
+      sentenceText: action.quote || action.title || '',
+      content: memoContent,
+      createdAt: new Date().toISOString(),
+      x: 68,
+      y: 12,
+      source: 'chat-a2ui',
+    })
+    allMemosObj[pageKey] = pageMemos
+    saveMemos(targetDocId, allMemosObj)
+    if (targetDocId === state.sessionId && surfaceKind === 'viewer') {
+      globalAnalyticsTracker.trackInteraction('memo', pageNum)
+      renderPageMemos(pageNum)
+    }
+    if (triggerButton) {
+      triggerButton.disabled = true
+      triggerButton.textContent = t('chat:memo.createdAction')
+    }
+    showToast(
+      targetDocId === state.sessionId
+        ? t('chat:a2ui.memoSavedOpenViewer', { page: pageNum })
+        : t('chat:a2ui.memoSaved'),
+      'success',
+    )
+    return
+  }
+
+  if (action.name === 'copy_text' && action.text) {
+    navigator.clipboard?.writeText(String(action.text))
+      .then(() => showToast(t('chat:a2ui.copiedText'), 'success'))
+      .catch(() => {})
+    return
+  }
+
+  if (action.name === 'compare_docs' && Array.isArray(action.doc_ids) && action.doc_ids.length >= COMPARE_MIN_DOCS) {
+    launchCompareByDocIds(action.doc_ids)
+  }
+}
+
+function mountChatA2uiSurface(bubbleEl, uiSurface, surfaceContext = {}) {
+  if (!bubbleEl || !uiSurface) return null
+  const mode = normalizeSettingsMode(surfaceContext.mode || state.currentDocumentMode || workspaceModeController?.getMode?.() || 'research')
+  const allowSandboxVisual = !getModeSetting('disableSandboxChatVisuals', mode)
+  const allowedDocIds = Array.isArray(surfaceContext.allowedDocIds)
+    ? new Set(surfaceContext.allowedDocIds.filter(Boolean))
+    : (surfaceContext.docId ? new Set([surfaceContext.docId]) : new Set())
+  const totalPagesByDoc = surfaceContext.totalPagesByDoc && typeof surfaceContext.totalPagesByDoc === 'object'
+    ? surfaceContext.totalPagesByDoc
+    : (surfaceContext.docId && surfaceContext.totalPages ? { [surfaceContext.docId]: Number(surfaceContext.totalPages) } : {})
+  const rendered = mountOrUpdateA2uiHost(bubbleEl, uiSurface, {
+    surfaceKind: surfaceContext.surfaceKind || 'viewer',
+    formatMarkdown: (md) => formatChatHtml(md, surfaceContext.totalPages || 0),
+    onRenderMath: (el) => applyKatexToElement(el),
+    onLocalAction: (action, triggerBtn) => dispatchA2uiLocalAction(action, surfaceContext, triggerBtn),
+    onAgentAction: surfaceContext.onAgentAction,
+    resolveDocTitle: surfaceContext.resolveDocTitle,
+    allowSandboxVisual,
+    sandboxBridgeContext: {
+      allowedDocIds,
+      totalPagesByDoc,
+      defaultDocId: surfaceContext.docId || null,
+    },
+    t,
+  })
+  if (rendered) applyKatexToElement(rendered)
+  return rendered
 }
 
 function showInsightJobProgress(sessionId, kind, title) {
@@ -1372,6 +1548,7 @@ function syncModeSettings(documentMode) {
   settingFigureOverlayTrigger.disabled = !settingDisableFigureOverlay.checked
   settingDisablePrimer.checked = !getModeSetting('disablePrimer', settingsTranslationModeContext)
   settingDisableSuggestedQuestions.checked = !getModeSetting('disableSuggestedQuestions', settingsTranslationModeContext)
+  syncA2uiSettingsControls()
   settingFocusMode.checked = getModeSetting('focusModeEnabled', settingsTranslationModeContext)
   settingFocusBlur.value = getModeSetting('focusBlurStrength', settingsTranslationModeContext)
   settingFocusDim.value = getModeSetting('focusDimOpacity', settingsTranslationModeContext)
@@ -4713,7 +4890,11 @@ const settingTransPicker = new ProviderModelPicker($('setting-trans-provider'), 
 
 const settingChatPicker = new ProviderModelPicker($('setting-chat-provider'), {
   compact: false,
-  onChange: () => { updateSettingsUIVisibility(); autoSaveSystemSettings() }
+  onChange: (provider) => {
+    updateActiveChatEngineFromProvider(provider)
+    updateSettingsUIVisibility()
+    autoSaveSystemSettings()
+  }
 })
 
 const settingAnalysisPicker = new ProviderModelPicker($('setting-analysis-provider'), {
@@ -4817,6 +4998,11 @@ function applyDefaultModelToChild(child) {
   if (checked) {
     const { provider, model } = settingDefaultAiPicker.getValue()
     child.picker.setValue(provider, model)
+    if (child.picker === settingChatPicker && provider !== 'openai') {
+      updateActiveChatEngineFromProvider(provider)
+    } else if (child.picker === settingChatPicker && provider === 'openai' && state.activeChatEngine !== 'vllm') {
+      updateActiveChatEngineFromProvider(provider)
+    }
   }
   const container = $(child.containerId)
   if (container) {
@@ -4904,6 +5090,7 @@ function updateSettingsUIVisibility() {
   if (hostGroup) {
     hostGroup.style.display = providers.has('ollama') ? 'grid' : 'none'
   }
+  syncA2uiSettingsControls()
 
   // 2. Ollama 모델 다운로드 섹션 표시 여부 (설치 여부에 따라 refreshOllamaInstallUI에서 최종 결정)
   if (providers.has('ollama')) {
@@ -5025,6 +5212,8 @@ async function refreshSystemSettings() {
     settingAnalysisSameAsDefault.checked = sameAsDefault(sys.analysis_provider, sys.analysis_model)
     settingChatSameAsDefault.checked = sameAsDefault(sys.chat_provider, sys.chat_model)
     settingLibrarySameAsDefault.checked = sameAsDefault(sys.library_provider, sys.library_model)
+    state.activeChatEngine = sys.chat_engine || sys.chat_provider || ''
+    state.sandboxVisualLocalWarning = Boolean(sys.sandbox_visual_local_warning)
     if (settingWhiteboardSameAsDefault) settingWhiteboardSameAsDefault.checked = sameAsDefault(whiteboardProvider, whiteboardModel)
     if (settingPaper2CodeSameAsDefault) settingPaper2CodeSameAsDefault.checked = sameAsDefault(paper2codeProvider, paper2codeModel)
     if (settingFigureSameAsDefault) settingFigureSameAsDefault.checked = sameAsDefault(figureProvider, figureModel)
@@ -5426,6 +5615,7 @@ async function changeProviderAndModel(type, newProvider, newModel) {
     } else {
       chatSidebarPicker.setValue(newProvider, newModel)
       settingChatPicker.setValue(newProvider, newModel)
+      updateActiveChatEngineFromProvider(newProvider)
       if (settingChatSameAsDefault) settingChatSameAsDefault.checked = false
     }
     applyDefaultModelToChildren()
@@ -5887,6 +6077,24 @@ settingDisableSuggestedQuestions.addEventListener('change', () => {
   if (state.sessionId && normalizeSettingsMode(state.currentDocumentMode) === settingsTranslationModeContext) {
     state.disableSuggestedQuestions = disabled
   }
+})
+
+settingDisableA2uiWidgets?.addEventListener('change', () => {
+  const disabled = !settingDisableA2uiWidgets.checked
+  setModeSetting('disableInteractiveChatWidgets', settingsTranslationModeContext, disabled)
+  if (state.sessionId && normalizeSettingsMode(state.currentDocumentMode) === settingsTranslationModeContext) {
+    state.disableInteractiveChatWidgets = disabled
+  }
+  syncA2uiSettingsControls()
+})
+
+settingDisableA2uiSandbox?.addEventListener('change', () => {
+  const disabled = !settingDisableA2uiSandbox.checked
+  setModeSetting('disableSandboxChatVisuals', settingsTranslationModeContext, disabled)
+  if (state.sessionId && normalizeSettingsMode(state.currentDocumentMode) === settingsTranslationModeContext) {
+    state.disableSandboxChatVisuals = disabled
+  }
+  syncA2uiSettingsControls()
 })
 
 settingToolbarAutoHide.addEventListener('change', () => {

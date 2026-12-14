@@ -121,6 +121,7 @@ const PATHS = {
 
 // name: PATHS 키, size: 정사각형 픽셀 크기, attrs: svg 태그에 추가로 넣을 속성 문자열(style 등)
 export function icon(name, size = 14, attrs = '') {
+  if (typeof name !== 'string' || !Object.prototype.hasOwnProperty.call(PATHS, name)) return ''
   const d = PATHS[name]
   if (!d) return ''
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${attrs}>${d}</svg>`

@@ -26,7 +26,8 @@ def dataset(isolated_dirs):
         conn.execute("UPDATE documents SET is_deleted=1 WHERE id='paper-b'")
         conn.execute("INSERT INTO translations(doc_id,page_num,suffix,translation,saved_at) VALUES('paper-a',1,'ko','번역','now')")
         question = conn.execute("INSERT INTO chats(doc_id,role,content,created_at) VALUES('paper-a','user','why?','now')").lastrowid
-        answer = conn.execute("INSERT INTO chats(doc_id,role,content,created_at) VALUES('paper-a','assistant','because','now')").lastrowid
+        sample_ui = json.dumps({"version": "1.0", "surfaceId": "msg_1", "rootId": "root", "components": [{"id": "root", "type": "Badge", "label": "Verified"}], "dataModel": {}})
+        answer = conn.execute("INSERT INTO chats(doc_id,role,content,ui_payload,created_at) VALUES('paper-a','assistant','because',?,'now')", (sample_ui,)).lastrowid
         conn.execute("INSERT INTO chats(doc_id,role,content,created_at) VALUES('private-b','user','private','now')")
         conn.execute("INSERT INTO chat_evidence(answer_message_id,doc_id,evidence_id,content_revision,page_num,quote,created_at) VALUES(?,'paper-a','e1',1,1,'quote','now')", (answer,))
         conn.execute("INSERT INTO compare_sessions VALUES('cmp_old','alice',?, 'now','now')", (json.dumps(['paper-a', 'paper-b']),))
@@ -88,6 +89,8 @@ def test_roundtrip_preserves_data_and_isolates_users(dataset):
         assert conn.execute('SELECT translation FROM translations WHERE doc_id=?', (doc,)).fetchone()[0] == '번역'
         assert conn.execute('SELECT is_deleted FROM documents WHERE id=?', (result['id_map']['paper-b'],)).fetchone()[0] == 1
         assert conn.execute('SELECT COUNT(*) FROM concepts').fetchone()[0] == 1
+        restored_ui = conn.execute("SELECT ui_payload FROM chats WHERE doc_id=? AND role='assistant'", (doc,)).fetchone()[0]
+        assert json.loads(restored_ui)["rootId"] == "root"
         assert conn.execute('SELECT seconds FROM reading_time WHERE doc_id=?', (doc,)).fetchone()[0] == 120
         evidence = conn.execute('SELECT * FROM reading_page_evidence WHERE paper_id=?', (doc,)).fetchone()
         assert conn.execute('SELECT paper_id FROM reading_sessions WHERE id=?', (evidence['source_session_id'],)).fetchone()[0] == doc
@@ -279,6 +282,138 @@ def test_primer_reference_cache_points_to_imported_documents(dataset, username):
 ])
 def test_reference_remapping_leaves_unrelated_content_intact(kind, content):
     assert transfer._remap_insight_references(kind, content, {'paper-b': 'new'}) == content
+
+
+def test_chat_ui_payload_remaps_doc_ids_and_strips_malicious_sandbox_on_import():
+    raw_surface = {
+        "version": "1.0",
+        "surfaceId": "msg_1",
+        "catalogId": "https://easypaper.app/catalogs/reader-primitives/v1/catalog.json",
+        "rootId": "root",
+        "components": [
+            {"id": "root", "type": "Column", "children": ["chip_ok", "chip_stale", "btn_cmp", "evil_vis"]},
+            {"id": "chip_ok", "type": "CitationChip", "page_num": 2, "label": "p.2", "doc_id": "old_doc_a"},
+            {"id": "chip_stale", "type": "CitationChip", "page_num": 1, "label": "stale", "doc_id": "unowned_doc"},
+            {
+                "id": "btn_cmp",
+                "type": "Button",
+                "label": "Compare",
+                "variant": "secondary",
+                "action": {"scope": "local", "name": "compare_docs", "doc_ids": ["old_doc_a", "old_doc_b"]},
+            },
+            {
+                "id": "evil_vis",
+                "type": "SandboxVisual",
+                "title": "Evil",
+                "html": '<meta http-equiv="refresh" content="0;url=https://evil.test">',
+                "css": "",
+                "js": 'fetch("https://evil.test")',
+                "height": 240,
+                "fallbackText": "Blocked unsafe",
+            },
+        ],
+        "dataModel": {"__proto__": {"polluted": True}, "ok": 1},
+    }
+    remapped_raw = transfer._remap_and_validate_chat_ui(
+        json.dumps(raw_surface),
+        live_document_ids={"old_doc_a": "new_doc_a", "old_doc_b": "new_doc_b"},
+        total_pages_by_new_doc={"new_doc_a": 10, "new_doc_b": 8},
+        default_doc_id="new_doc_a",
+    )
+    assert remapped_raw is not None
+    remapped = json.loads(remapped_raw)
+    by_id = {c["id"]: c for c in remapped["components"]}
+    assert by_id["chip_ok"]["doc_id"] == "new_doc_a"
+    assert "chip_stale" not in by_id
+    assert by_id["btn_cmp"]["action"]["doc_ids"] == ["new_doc_a", "new_doc_b"]
+    assert by_id["evil_vis"]["type"] == "Text"
+    assert by_id["evil_vis"]["text"] == "Blocked unsafe"
+    assert "__proto__" not in remapped["dataModel"]
+    assert remapped["dataModel"]["ok"] == 1
+
+
+def test_chat_ui_payload_remaps_compare_diff_left_and_right_doc_ids():
+    raw_surface = {
+        "version": "1.0",
+        "surfaceId": "cmp_5",
+        "rootId": "diff",
+        "components": [{
+            "id": "diff",
+            "type": "CompareDiff",
+            "title": "Compare",
+            "leftTitle": "A",
+            "rightTitle": "B",
+            "items": [{
+                "aspect": "Method",
+                "left": "Old",
+                "right": "New",
+                "left_doc_id": "old_a",
+                "left_page_num": 2,
+                "right_doc_id": "old_b",
+                "right_page_num": 3,
+            }],
+        }],
+        "dataModel": {},
+    }
+    remapped_raw = transfer._remap_and_validate_chat_ui(
+        json.dumps(raw_surface),
+        live_document_ids={"old_a": "new_a", "old_b": "new_b"},
+        total_pages_by_new_doc={"new_a": 5, "new_b": 6},
+        default_doc_id=None,
+    )
+    assert remapped_raw is not None
+    item = json.loads(remapped_raw)["components"][0]["items"][0]
+    assert item["left_doc_id"] == "new_a"
+    assert item["right_doc_id"] == "new_b"
+
+
+def test_chat_ui_payload_remaps_all_five_new_widgets_and_blocks_deep_recursion():
+    raw_surface = {
+        "version": "1.0",
+        "surfaceId": "all5_remap",
+        "rootId": "root",
+        "components": [
+            {"id": "root", "type": "Column", "children": ["algo", "plot", "hm", "tl", "diff"]},
+            {"id": "algo", "type": "AlgorithmStepper", "steps": [{"title": "Step 1", "doc_id": "old_a", "page_num": 2}]},
+            {"id": "plot", "type": "LineScatterChart", "series": [{"label": "S", "points": [{"x": 1, "y": 2, "doc_id": "old_a", "page_num": 3}]}]},
+            {"id": "hm", "type": "MatrixHeatmap", "rows": ["R1"], "cols": ["C1"], "values": [[0.5]], "doc_id": "old_b", "page_num": 4},
+            {"id": "tl", "type": "Timeline", "events": [
+                {"date": "2024", "title": "Doc only", "doc_id": "old_b"},
+                {"date": "2025", "title": "Paged", "doc_id": "old_a", "page_num": 1},
+            ]},
+            {"id": "diff", "type": "CompareDiff", "leftTitle": "A", "rightTitle": "B", "items": [
+                {"aspect": "Cost", "left": "High", "right": "Low", "left_doc_id": "foreign_doc", "left_page_num": 1, "right_doc_id": "old_b", "right_page_num": 5},
+            ]},
+        ],
+        "dataModel": {},
+    }
+    remapped_raw = transfer._remap_and_validate_chat_ui(
+        json.dumps(raw_surface),
+        live_document_ids={"old_a": "new_a", "old_b": "new_b"},
+        total_pages_by_new_doc={"new_a": 5, "new_b": 6},
+        default_doc_id=None,
+    )
+    assert remapped_raw is not None
+    by_id = {c["id"]: c for c in json.loads(remapped_raw)["components"]}
+    assert by_id["algo"]["steps"][0]["doc_id"] == "new_a"
+    assert by_id["plot"]["series"][0]["points"][0]["doc_id"] == "new_a"
+    assert by_id["hm"]["doc_id"] == "new_b"
+    assert by_id["tl"]["events"][0]["doc_id"] == "new_b"
+    assert by_id["tl"]["events"][1]["doc_id"] == "new_a"
+    assert "left_doc_id" not in by_id["diff"]["items"][0]
+    assert "left_page_num" not in by_id["diff"]["items"][0]
+    assert by_id["diff"]["items"][0]["right_doc_id"] == "new_b"
+
+    # Deeply nested untrusted payload must return None instead of raising RecursionError
+    nested = {"leaf": 1}
+    for _ in range(60):
+        nested = {"nested": nested}
+    assert transfer._remap_and_validate_chat_ui(
+        json.dumps(nested),
+        live_document_ids={"old_a": "new_a"},
+        total_pages_by_new_doc={"new_a": 5},
+        default_doc_id="new_a",
+    ) is None
 
 
 def _fresh_conversation(dataset, user='alice', doc='paper-a'):

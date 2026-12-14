@@ -1,0 +1,574 @@
+import { test, expect } from '@playwright/test'
+import { activeReader, openReaderTools, mockBaseRoutes, gotoApp, SAMPLE_PDF_A } from './helpers.js'
+
+const docA = {
+  id: 'a2ui-doc-a', filename: 'paper-a.pdf', total_pages: 4,
+  created_at: '2026-01-01T00:00:00Z', metadata: { title: 'Sparse Attention Paper' },
+  translated_pages: [], document_mode: 'research', document_type: 'research_paper',
+  source_language: 'en', detected_source_language: 'en', preferred_target_language: 'ko',
+  processing_policy: 'inherit', content_revision: 1,
+}
+
+const docB = {
+  id: 'a2ui-doc-b', filename: 'paper-b.pdf', total_pages: 6,
+  created_at: '2026-01-02T00:00:00Z', metadata: { title: 'Dense Transformer Paper' },
+  translated_pages: [], document_mode: 'research', document_type: 'research_paper',
+  source_language: 'en', detected_source_language: 'en', preferred_target_language: 'ko',
+  processing_policy: 'inherit', content_revision: 1,
+}
+
+function sse(frames) {
+  return frames.map(([name, payload]) =>
+    'event: ' + name + '\ndata: ' + JSON.stringify(payload) + '\n\n'
+  ).join('')
+}
+
+const SAVED_PRIMITIVES_SURFACE = {
+  version: '1.0',
+  surfaceId: 'msg_saved_1',
+  catalogId: 'https://easypaper.app/catalogs/reader-primitives/v1/catalog.json',
+  rootId: 'root',
+  dataModel: { temp: 0.5 },
+  components: [
+    { id: 'root', type: 'Column', children: ['tabs', 'slider', 'temp_text', 'quiz', 'actions'] },
+    {
+      id: 'tabs',
+      type: 'Tabs',
+      defaultTabId: 'metrics',
+      tabs: [
+        { id: 'metrics', label: 'Metrics', childId: 'm_grid' },
+        { id: 'bars', label: 'Chart', childId: 'bar_1' },
+      ],
+    },
+    { id: 'm_grid', type: 'Grid', columns: 2, children: ['m1', 'chip1'] },
+    { id: 'm1', type: 'Metric', label: 'Accuracy', value: '94.2%', delta: '+2.1%', doc_id: 'a2ui-doc-a', page_num: 2 },
+    { id: 'chip1', type: 'CitationChip', doc_id: 'a2ui-doc-a', page_num: 2, label: 'p.2 Source', quote: 'Block-sparse attention achieves 94.2%.' },
+    { id: 'bar_1', type: 'BarChart', title: 'Scores', items: [{ label: 'Sparse', value: 94.2 }, { label: 'Dense', value: 91.0 }], unit: '%' },
+    { id: 'slider', type: 'Slider', label: 'Temperature', min: 0.1, max: 2.0, step: 0.1, unit: 'T', bindPath: '/temp', defaultValue: 0.5 },
+    { id: 'temp_text', type: 'Text', text: 'Selected T = {{ /temp }}' },
+    {
+      id: 'quiz',
+      type: 'ChoiceGroup',
+      label: 'Core technique?',
+      kind: 'radio',
+      bindPath: '/quiz/q1',
+      options: [
+        { id: 'a', label: 'Block-sparse attention' },
+        { id: 'b', label: 'Random dropout' },
+      ],
+      correctOptionId: 'a',
+      explanation: 'See section 3 on page 2.',
+    },
+    { id: 'actions', type: 'Row', children: ['reveal_btn', 'submit_btn'] },
+    { id: 'reveal_btn', type: 'Button', label: 'Check Answer', variant: 'secondary', action: { scope: 'local', name: 'reveal_answers' } },
+    {
+      id: 'submit_btn',
+      type: 'Button',
+      label: 'Ask with selection',
+      variant: 'primary',
+      action: { scope: 'agent', name: 'submit_form', prompt: 'Follow up with settings', includePaths: ['/temp', '/quiz/q1'] },
+    },
+  ],
+}
+
+const SANDBOX_SURFACE = {
+  version: '1.0',
+  surfaceId: 'msg_sandbox_2',
+  catalogId: 'https://easypaper.app/catalogs/reader-primitives/v1/catalog.json',
+  rootId: 'root',
+  dataModel: {},
+  components: [
+    { id: 'root', type: 'Column', children: ['vis'] },
+    {
+      id: 'vis',
+      type: 'SandboxVisual',
+      title: 'Attention Heatmap',
+      height: 200,
+      html: '<div id="box">Sandbox Ready</div><button id="go" type="button">Ask AI</button>',
+      css: '#box { font-weight: 700; }',
+      js: 'document.getElementById("go").addEventListener("click", () => window.easypaper.emitAction({ scope: "agent", name: "ask_followup", prompt: "Explain peak weight" }));',
+    },
+  ],
+}
+
+test('A2UI primitives, reactive bindings, quiz grading, SandboxVisual bridge, and agent actions work end-to-end', async ({ page }) => {
+  await mockBaseRoutes(page, { documents: [docA, docB] })
+  await page.route('**/api/settings/system', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      ollama_host: 'http://localhost:11434', available_models: [],
+      default_ai_provider: 'openai', default_ai_model: 'gpt-4o',
+      trans_provider: 'openai', trans_model: 'gpt-4o', chat_provider: 'openai', chat_model: 'gpt-4o',
+      analysis_provider: 'openai', analysis_model: 'gpt-4o', library_provider: 'openai', library_model: 'gpt-4o',
+      openai_api_key: 'sk-test', gemini_api_key: '', claude_api_key: '', translation_prompt_template: '',
+    }),
+  }))
+  const conversation = { id: 'conv_doc_1', kind: 'document', target: docA.id, target_label: docA.metadata.title, title: docA.metadata.title, legacy: 0, created_at: docA.created_at }
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({
+        json: {
+          conversation,
+          messages: [
+            { id: 1, role: 'user', content: 'Summarize with quiz', content_revision: 1, stale: false },
+            {
+              id: 2,
+              role: 'assistant',
+              content: 'Here is the summary.',
+              content_revision: 1,
+              stale: false,
+              evidence: [],
+              ui: SAVED_PRIMITIVES_SURFACE,
+            },
+          ],
+        },
+      })
+    : route.fulfill({ json: { conversations: [conversation] } }))
+  await page.route('**/api/library/*/pdf', route => route.fulfill({
+    status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
+  }))
+
+  const chatRequests = []
+  await page.route('**/api/chat/stream', async route => {
+    const body = route.request().postDataJSON()
+    chatRequests.push(body)
+    return route.fulfill({
+      status: 200,
+      contentType: 'text/event-stream',
+      body: sse([
+        ['context', { mode: 'standalone', page_num: null, visual_included: false, a2ui_enabled: true, sandbox_visual_allowed: true }],
+        ['answer', { delta: 'Interactive visual generated.' }],
+        ['evidence', { items: [] }],
+        ['verification', { status: 'not_run', risks: [] }],
+        ['a2ui', SANDBOX_SURFACE],
+        ['done', { answer_message_id: 42 }],
+      ]),
+    })
+  })
+
+  await gotoApp(page)
+  await page.click('.sidebar-nav-item[data-page="chats"]')
+  await page.click('#page-chats .aic-row')
+  await expect(page.locator('#ai-panel-inline')).toBeVisible()
+
+  const surface = page.locator('#ai-panel-inline-messages .a2ui-surface').first()
+  await expect(surface).toBeVisible()
+  await expect(surface.locator('.a2ui-metric-value')).toHaveText('94.2%')
+
+  // Tabs switching
+  await surface.locator('.a2ui-tab-btn', { hasText: 'Chart' }).click()
+  await expect(surface.locator('.a2ui-barchart')).toBeVisible()
+
+  // Reactive Slider -> Text interpolation
+  await expect(surface.locator('[data-a2ui-id="temp_text"]')).toContainText('Selected T = 0.5')
+  await surface.locator('[data-a2ui-id="slider"] input[type="range"]').fill('1.3')
+  await surface.locator('[data-a2ui-id="slider"] input[type="range"]').dispatchEvent('input')
+  await expect(surface.locator('[data-a2ui-id="temp_text"]')).toContainText('Selected T = 1.3')
+
+  // Quiz instant grading via reveal_answers
+  await surface.locator('.a2ui-choice-option', { hasText: 'Block-sparse attention' }).click()
+  await surface.locator('.a2ui-btn', { hasText: 'Check Answer' }).click()
+  await expect(surface.locator('.a2ui-choice-feedback')).toContainText('See section 3 on page 2.')
+
+  // Submit form -> sends structured ui_action to /api/chat/stream & mounts SandboxVisual
+  await surface.locator('.a2ui-btn', { hasText: 'Ask with selection' }).click()
+  await expect.poll(() => chatRequests.length).toBe(1)
+  expect(chatRequests[0].enable_ui).toBe(true)
+  expect(chatRequests[0].enable_sandbox_visual).toBe(true)
+  expect(chatRequests[0].ui_action.action_name).toBe('submit_form')
+  expect(chatRequests[0].ui_action.context['/temp']).toBe(1.3)
+  expect(chatRequests[0].ui_action.context['/quiz/q1']).toBe('a')
+
+  // Verify SandboxVisual iframe isolation attributes, tight height (no 640px grey band), & postMessage action bridge
+  const frameEl = page.locator('#ai-panel-inline-messages iframe.a2ui-sandbox-frame').last()
+  await expect(frameEl).toBeVisible()
+  expect(await frameEl.getAttribute('sandbox')).toBe('allow-scripts')
+  await page.waitForTimeout(200)
+  const frameBox = await frameEl.boundingBox()
+  expect(frameBox.height).toBeLessThan(360)
+
+  const frame = page.frameLocator('#ai-panel-inline-messages iframe.a2ui-sandbox-frame').last()
+  await expect(frame.locator('#box')).toHaveText('Sandbox Ready')
+  await frame.locator('#go').click()
+  await expect.poll(() => chatRequests.length).toBe(2)
+  expect(chatRequests[1].ui_action.action_name).toBe('ask_followup')
+  expect(chatRequests[1].messages.at(-1).content).toContain('Explain peak weight')
+})
+
+test('Compare chat streams A2UI Table patches and supports sorting/filtering', async ({ page }) => {
+  await mockBaseRoutes(page, { documents: [docA, docB] })
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({ json: { messages: [] } })
+    : route.fulfill({ json: { conversations: [] } }))
+  const tableSurface = {
+    version: '1.0',
+    surfaceId: 'cmp_9',
+    catalogId: 'https://easypaper.app/catalogs/reader-primitives/v1/catalog.json',
+    rootId: 'tbl',
+    dataModel: {},
+    components: [{
+      id: 'tbl',
+      type: 'Table',
+      title: 'Paper Comparison',
+      sortable: true,
+      searchable: true,
+      columns: [
+        { key: 'paper', label: 'Paper' },
+        { key: 'score', label: 'Score' },
+      ],
+      rows: [
+        { paper: 'Dense Transformer', score: '91.0', _doc_id: docB.id, _page_num: 3 },
+        { paper: 'Sparse Attention', score: '94.2', _doc_id: docA.id, _page_num: 2 },
+      ],
+    }],
+  }
+  const compareRequests = []
+  await page.route('**/api/chat/compare/stream', route => {
+    compareRequests.push(route.request().postDataJSON())
+    return route.fulfill({
+      status: 200,
+      contentType: 'text/event-stream',
+      body: sse([
+        ['conversation', { id: 'conv_cmp_1', kind: 'compare', target: `${docA.id},${docB.id}`, title: 'Compare' }],
+        ['answer', { delta: 'Comparison ready.' }],
+        ['a2ui_status', { state: 'building' }],
+        ['a2ui_patch', tableSurface],
+        ['a2ui', tableSurface],
+        ['done', { answer_message_id: 9 }],
+      ]),
+    })
+  })
+
+  await gotoApp(page)
+  await page.evaluate((hash) => { location.hash = hash }, `#compare?ids=${docA.id},${docB.id}`)
+  await expect(page.locator('#ai-panel')).toBeVisible()
+  await page.fill('#ai-panel-input', 'Compare scores')
+  await page.click('#ai-panel-send')
+
+  const table = page.locator('#ai-panel-messages .a2ui-table-card')
+  await expect(table).toBeVisible()
+  await expect(table.locator('tbody tr')).toHaveCount(2)
+  expect(compareRequests[0].enable_ui).toBe(true)
+  expect(compareRequests[0].enable_sandbox_visual).toBe(true)
+
+  // Search filter
+  await table.locator('.a2ui-table-search').fill('Sparse')
+  await expect(table.locator('tbody tr')).toHaveCount(1)
+  await expect(table.locator('tbody tr').first()).toContainText('94.2')
+})
+
+test('Settings allows toggling SandboxVisual on Ollama/vLLM while showing an advisory warning notice', async ({ page }) => {
+  await mockBaseRoutes(page, { documents: [docA] })
+  await gotoApp(page)
+  await page.click('#sidebar-settings-btn')
+  await page.click('#settings-nav-automation')
+  await expect(page.locator('#setting-disable-a2ui-widgets')).toBeChecked()
+  await expect(page.locator('#setting-disable-a2ui-sandbox')).toBeEnabled()
+  await expect(page.locator('#setting-disable-a2ui-sandbox')).toBeChecked()
+  await expect(page.locator('#setting-a2ui-sandbox-ollama-note')).toBeVisible()
+  // User can turn Sandbox off manually by clicking the visible toggle switch label
+  await page.locator('label.toggle-switch:has(#setting-disable-a2ui-sandbox)').click()
+  await expect(page.locator('#setting-disable-a2ui-sandbox')).not.toBeChecked()
+})
+
+test('ArchitectureDiagram inspector and FormulaExplorer live curve plotter work inside Viewer AI Assistant', async ({ page }) => {
+  const vizSurface = {
+    version: '1.0',
+    surfaceId: 'viewer_viz_1',
+    catalogId: 'https://easypaper.app/catalogs/reader-primitives/v1/catalog.json',
+    rootId: 'root',
+    dataModel: {},
+    components: [
+      { id: 'root', type: 'Column', gap: 'sm', children: ['arch', 'eq'] },
+      {
+        id: 'arch',
+        type: 'ArchitectureDiagram',
+        title: 'Encoder Block',
+        direction: 'TB',
+        nodes: [
+          { id: 'inp', label: 'Embedding', shape: '[B, L, d]', kind: 'input', page_num: 1, doc_id: docA.id },
+          { id: 'attn', label: 'Multi-Head Attention', shape: '[B, L, d]', kind: 'attention', badge: 'h=8', detail: 'Computes scaled dot-product attention across 8 heads.', page_num: 2, doc_id: docA.id },
+          { id: 'out', label: 'Layer Output', shape: '[B, L, d]', kind: 'output' },
+        ],
+        edges: [
+          { from: 'inp', to: 'attn', label: 'Q, K, V' },
+          { from: 'attn', to: 'out' },
+          { from: 'inp', to: 'out', label: '+ Residual', style: 'dashed' },
+        ],
+      },
+      {
+        id: 'eq',
+        type: 'FormulaExplorer',
+        title: 'Softmax Scaling',
+        latex: '\\sigma(x / \\tau) = \\frac{1}{1 + e^{-x/\\tau}}',
+        terms: [
+          { symbol: '\\tau', name: 'Temperature', role: 'Controls sharpness of weights', color: 'accent', doc_id: docA.id, page_num: 2 },
+        ],
+        params: [
+          { name: 'tau', label: 'Temperature τ', min: 0.2, max: 3.0, step: 0.1, defaultValue: 1.0 },
+        ],
+        curves: [
+          { label: 'Sigmoid(x / τ)', expr: '1 / (1 + exp(-x / tau))', color: 'accent' },
+        ],
+        xRange: [-6, 6],
+        xLabel: 'Logit x',
+        yLabel: 'Weight',
+        doc_id: docA.id,
+        page_num: 2,
+      },
+    ],
+  }
+
+  await mockBaseRoutes(page, { documents: [docA] })
+  await page.route('**/api/library/*/pdf', route => route.fulfill({
+    status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
+  }))
+  const conversation = { id: 'conv_viz_1', kind: 'document', target: docA.id, target_label: docA.metadata.title, title: docA.metadata.title, legacy: 0, created_at: docA.created_at }
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({
+        json: {
+          conversation,
+          messages: [
+            { id: 1, role: 'user', content: 'Show architecture and formula', content_revision: 1, stale: false },
+            { id: 2, role: 'assistant', content: 'Here are the block diagram and interactive equation.', content_revision: 1, stale: false, evidence: [], ui: vizSurface },
+          ],
+        },
+      })
+    : route.fulfill({ json: { conversations: [conversation] } }))
+
+  await gotoApp(page)
+  await page.evaluate(id => { location.hash = `#viewer?id=${id}` }, docA.id)
+  await expect(page.locator('.workspace-document-frame:not([hidden])').contentFrame().locator('#document-find')).toBeVisible({ timeout: 20000 })
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('#ai-panel')).toBeVisible()
+  const viewerSurface = page.locator('#ai-panel-messages .a2ui-surface').first()
+  await expect(viewerSurface).toBeVisible({ timeout: 10000 })
+
+  // Click ArchitectureDiagram node -> opens inspector with detail & shape
+  await viewerSurface.locator('.a2ui-arch-node', { hasText: 'Multi-Head Attention' }).click()
+  await expect(viewerSurface.locator('.a2ui-arch-detail-name')).toHaveText('Multi-Head Attention')
+  await expect(viewerSurface.locator('.a2ui-arch-detail-shape')).toHaveText('[B, L, d]')
+  await expect(viewerSurface.locator('.a2ui-arch-detail-body')).toContainText('scaled dot-product attention')
+
+  // Verify FormulaExplorer renders KaTeX math and live-updates SVG curve path without eval
+  await expect(viewerSurface.locator('.a2ui-formula-stage .katex').first()).toBeVisible()
+  const curvePath = viewerSurface.locator('.a2ui-plot-curve').first()
+  await expect(curvePath).toBeVisible()
+  const pathBefore = await curvePath.getAttribute('d')
+  const formulaSlider = viewerSurface.locator('.a2ui-formula-slider input[type="range"]').first()
+  await formulaSlider.fill('0.3')
+  await formulaSlider.dispatchEvent('input')
+  const pathAfter = await curvePath.getAttribute('d')
+  expect(pathAfter).not.toBe(pathBefore)
+})
+
+test('Research Graph chat streams SandboxVisual without ReferenceError or iframe kill-switch reload', async ({ page }) => {
+  const pageErrors = []
+  page.on('pageerror', err => pageErrors.push(err.message))
+  await mockBaseRoutes(page, { documents: [docA, docB] })
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({ json: { messages: [] } })
+    : route.fulfill({ json: { conversations: [] } }))
+  await page.route('**/api/library/graph', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      nodes: [
+        { id: `paper:${docA.id}`, doc_id: docA.id, type: 'paper', label: docA.metadata.title, total_pages: 4 },
+        { id: `paper:${docB.id}`, doc_id: docB.id, type: 'paper', label: docB.metadata.title, total_pages: 6 },
+      ],
+      edges: [
+        { source: `paper:${docA.id}`, target: `paper:${docB.id}`, type: 'cites', label: 'cites' },
+      ],
+    }),
+  }))
+  await page.route('**/api/chat/graph/stream', route => route.fulfill({
+    status: 200,
+    contentType: 'text/event-stream',
+    body: sse([
+      ['conversation', { id: 'conv_rg_1', kind: 'graph', target: 'graph', title: 'Graph' }],
+      ['answer', { delta: 'Graph synthesis complete.' }],
+      ['a2ui_status', { state: 'building' }],
+      ['a2ui', SANDBOX_SURFACE],
+      ['done', { answer_message_id: 1 }],
+    ]),
+  }))
+
+  await gotoApp(page)
+  await page.click('.sidebar-nav-item[data-page="graph"]')
+  await expect(page.locator('#page-graph.active')).toBeVisible()
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('#ai-panel')).toBeVisible()
+  await page.fill('#ai-panel-input', 'Visualize graph relation')
+  await page.click('#ai-panel-send')
+
+  // Verify iframe renders cleanly and does NOT trip self-navigation error banner
+  const frameEl = page.locator('#ai-panel-messages iframe.a2ui-sandbox-frame').first()
+  await expect(frameEl).toBeVisible()
+  await page.waitForTimeout(300)
+  await expect(page.locator('#ai-panel-messages .a2ui-sandbox-error')).toHaveClass(/hidden/)
+  const frame = page.frameLocator('#ai-panel-messages iframe.a2ui-sandbox-frame').first()
+  await expect(frame.locator('#box')).toHaveText('Sandbox Ready')
+  await expect(page.locator('#ai-panel-input')).toBeEnabled()
+  expect(pageErrors.filter(m => !m.includes('localStorage'))).toEqual([])
+})
+
+test('5 new declarative widgets (AlgorithmStepper, LineScatterChart, MatrixHeatmap, Timeline, CompareDiff) render and interact cleanly', async ({ page }) => {
+  const new5Surface = {
+    version: '1.0',
+    surfaceId: 'new5_surface_1',
+    catalogId: 'https://easypaper.app/catalogs/reader-primitives/v1/catalog.json',
+    rootId: 'root',
+    dataModel: {},
+    components: [
+      { id: 'root', type: 'Column', gap: 'sm', children: ['algo', 'plot', 'hm', 'tl', 'diff'] },
+      {
+        id: 'algo',
+        type: 'AlgorithmStepper',
+        title: 'Block-Sparse Forward Pass',
+        steps: [
+          {
+            title: 'Score Block Descriptors',
+            code: 'S = (Q_blk @ K_blk^T) / sqrt(d)',
+            detail: 'Compute coarse routing logits with cost $O((L/B)^2)$.',
+            state: [{ name: 'S', value: '[B, h, 64, 64]' }],
+            doc_id: docA.id,
+            page_num: 2,
+          },
+          {
+            title: 'Select Top-k Key Blocks',
+            code: 'Idx = topk(S, k=8)',
+            detail: 'Keep the top-$k$ key blocks per query block.',
+            state: [{ name: 'Idx', value: '[B, h, 64, 8]' }, { name: 'density', value: '12.5%' }],
+            doc_id: docA.id,
+            page_num: 3,
+          },
+        ],
+      },
+      {
+        id: 'plot',
+        type: 'LineScatterChart',
+        title: 'Compute Scaling Law',
+        mode: 'both',
+        xScale: 'log',
+        xLabel: 'Compute (FLOPs)',
+        yLabel: 'Val Loss',
+        series: [
+          {
+            label: 'Block-Sparse',
+            color: 'accent',
+            points: [
+              { x: 10, y: 2.8, label: '100M', doc_id: docA.id, page_num: 3 },
+              { x: 100, y: 2.1, label: '1B', highlight: true, doc_id: docA.id, page_num: 4 },
+              { x: 1000, y: 1.65, label: '7B', doc_id: docA.id, page_num: 4 },
+            ],
+          },
+          {
+            label: 'Dense',
+            color: 'neutral',
+            dashed: true,
+            points: [
+              { x: 10, y: 2.9 },
+              { x: 100, y: 2.35 },
+              { x: 1000, y: 1.92 },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'hm',
+        type: 'MatrixHeatmap',
+        title: 'Block Routing Weights',
+        rows: ['Q0', 'Q1'],
+        cols: ['K0', 'K1'],
+        values: [[0.84, 0.16], [0.22, 0.78]],
+        tone: 'accent',
+        showValues: true,
+        doc_id: docA.id,
+        page_num: 4,
+      },
+      {
+        id: 'tl',
+        type: 'Timeline',
+        title: 'Sparse Attention Lineage',
+        events: [
+          { date: '2020', title: 'Longformer', summary: 'Local window + global tokens.', doc_id: docB.id },
+          { date: '2025', title: 'Dynamic Block-Sparse', summary: 'Learnable router over block summaries.', badge: 'This paper', highlight: true, doc_id: docA.id, page_num: 1 },
+        ],
+      },
+      {
+        id: 'diff',
+        type: 'CompareDiff',
+        title: 'Dense vs Block-Sparse',
+        leftTitle: 'Dense Baseline',
+        rightTitle: 'Proposed Method',
+        leftTone: 'neutral',
+        rightTone: 'accent',
+        items: [
+          {
+            aspect: 'Complexity',
+            left: 'Quadratic $O(L^2)$ attention matrix.',
+            right: 'Sub-quadratic $O(L \\cdot kB)$ routed blocks.',
+            left_doc_id: docB.id,
+            left_page_num: 2,
+            right_doc_id: docA.id,
+            right_page_num: 2,
+          },
+        ],
+      },
+    ],
+  }
+
+  await mockBaseRoutes(page, { documents: [docA, docB] })
+  const conversation = { id: 'conv_new5', kind: 'document', target: docA.id, target_label: docA.metadata.title, title: docA.metadata.title, legacy: 0, created_at: docA.created_at }
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({
+        json: {
+          conversation,
+          messages: [
+            { id: 1, role: 'user', content: 'Show all 5 new widgets', content_revision: 1, stale: false },
+            { id: 2, role: 'assistant', content: 'Here are the 5 declarative widgets.', content_revision: 1, stale: false, evidence: [], ui: new5Surface },
+          ],
+        },
+      })
+    : route.fulfill({ json: { conversations: [conversation] } }))
+
+  await gotoApp(page)
+  await page.click('.sidebar-nav-item[data-page="chats"]')
+  await page.click('#page-chats .aic-row')
+  await expect(page.locator('#ai-panel-inline')).toBeVisible()
+  const surface = page.locator('#ai-panel-inline-messages .a2ui-surface').first()
+  await expect(surface).toBeVisible()
+
+  // 1. AlgorithmStepper: initial step 1 -> click Next -> step 2 & state chips + dynamic KaTeX
+  await expect(surface.locator('.a2ui-algo-counter')).toHaveText('1 / 2')
+  await expect(surface.locator('.a2ui-algo-detail .katex').first()).toBeVisible()
+  await surface.locator('.a2ui-algo-nav-btn[data-dir="next"]').click()
+  await expect(surface.locator('.a2ui-algo-counter')).toHaveText('2 / 2')
+  await expect(surface.locator('.a2ui-algo-detail .katex').first()).toBeVisible()
+  await expect(surface.locator('.a2ui-algo-state')).toContainText('density')
+  await expect(surface.locator('.a2ui-algo-state')).toContainText('12.5%')
+
+  // 2. LineScatterChart: click highlighted point -> updates aria-pressed, readout bar & p.4
+  const highlightPt = surface.locator('.a2ui-plot-point.is-highlight').first()
+  await highlightPt.click()
+  await expect(highlightPt).toHaveAttribute('aria-pressed', 'true')
+  await expect(surface.locator('.a2ui-chart-readout')).toContainText('Block-Sparse')
+  await expect(surface.locator('.a2ui-chart-readout')).toContainText('1B')
+  await expect(surface.locator('.a2ui-chart-readout')).toContainText('(100, 2.1)')
+  await expect(surface.locator('.a2ui-chart-readout .a2ui-page-pill')).toContainText('p.4')
+
+  // 3. MatrixHeatmap: click cell (0, 0) -> updates readout bar & pins selection
+  await surface.locator('.a2ui-heatmap-cell[data-row-index="0"][data-col-index="0"]').click()
+  await expect(surface.locator('.a2ui-heatmap-readout')).toContainText('Q0 × K0')
+  await expect(surface.locator('.a2ui-heatmap-readout')).toContainText('0.84')
+
+  // 4. Timeline: highlight item & document link button
+  await expect(surface.locator('.a2ui-timeline-item.is-highlight')).toContainText('Dynamic Block-Sparse')
+  await expect(surface.locator('.a2ui-timeline-item').first().locator('.a2ui-page-pill')).toBeVisible()
+
+  // 5. CompareDiff: both columns & KaTeX math render cleanly
+  await expect(surface.locator('.a2ui-diff-cols')).toContainText('Dense Baseline')
+  await expect(surface.locator('.a2ui-diff-cols')).toContainText('Proposed Method')
+  await expect(surface.locator('.a2ui-diff-text .katex').first()).toBeVisible()
+})

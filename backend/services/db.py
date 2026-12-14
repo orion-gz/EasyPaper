@@ -95,6 +95,7 @@ def init_db():
             content TEXT NOT NULL,
             content_revision INTEGER NOT NULL DEFAULT 1,
             evidence_verification TEXT,
+            ui_payload TEXT,
             created_at TEXT NOT NULL,
             FOREIGN KEY (doc_id) REFERENCES documents (id) ON DELETE CASCADE
         )
@@ -275,6 +276,7 @@ def init_db():
             "ALTER TABLE page_insights ADD COLUMN content_revision INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE chats ADD COLUMN content_revision INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE chats ADD COLUMN evidence_verification TEXT",
+            "ALTER TABLE chats ADD COLUMN ui_payload TEXT",
             # 대화(conversations) 단위 기록. NULL이면 그 문서의 legacy 대화다.
             "ALTER TABLE chats ADD COLUMN conversation_id TEXT",
         ):
@@ -1466,6 +1468,17 @@ def db_save_chat_verification(answer_message_id: int, verification: Dict[str, An
         conn.commit()
 
 
+def db_save_chat_ui(answer_message_id: int, ui_payload: Optional[Dict[str, Any]]) -> None:
+    if not answer_message_id or not ui_payload:
+        return
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE chats SET ui_payload = ? WHERE id = ?",
+            (json.dumps(ui_payload, ensure_ascii=False), int(answer_message_id)),
+        )
+        conn.commit()
+
+
 def db_save_chat_evidence(answer_message_id: int, doc_id: str, evidence: List[Dict[str, Any]],
                           verification: Dict[str, Any]) -> None:
     if not answer_message_id or not evidence:
@@ -1513,14 +1526,23 @@ def db_get_chat_history(doc_id: str, include_revision: bool = False,
                         conversation_id: Optional[str] = None) -> List[Dict[str, Any]]:
     with get_db() as conn:
         rows = conn.execute(
-            """SELECT c.id, c.role, c.content, c.content_revision, c.evidence_verification,
+            """SELECT c.id, c.role, c.content, c.content_revision, c.evidence_verification, c.ui_payload,
                       COALESCE(d.content_revision, c.content_revision) AS current_revision
                FROM chats c LEFT JOIN documents d ON d.id = c.doc_id
                WHERE c.doc_id = ? AND c.conversation_id IS ? ORDER BY c.id ASC""",
             (doc_id, conversation_id),
         ).fetchall()
         if not include_revision:
-            return [{"role": row["role"], "content": row["content"]} for row in rows]
+            result = []
+            for row in rows:
+                entry: Dict[str, Any] = {"role": row["role"], "content": row["content"]}
+                if row["ui_payload"]:
+                    try:
+                        entry["ui"] = json.loads(row["ui_payload"])
+                    except Exception:
+                        pass
+                result.append(entry)
+            return result
         answer_ids = [int(row["id"]) for row in rows if row["role"] == "assistant"]
         evidence_by_answer = {answer_id: [] for answer_id in answer_ids}
         if answer_ids:
@@ -1539,13 +1561,23 @@ def db_get_chat_history(doc_id: str, include_revision: bool = False,
                 item["bbox"] = json.loads(item["bbox"]) if item.get("bbox") else None
                 item["verification"] = json.loads(item["verification"]) if item.get("verification") else None
                 evidence_by_answer[answer_id].append(item)
-    return [{
-        "id": int(row["id"]), "role": row["role"], "content": row["content"],
-        "content_revision": int(row["content_revision"]),
-        "stale": int(row["content_revision"]) < int(row["current_revision"]),
-        "evidence": evidence_by_answer.get(int(row["id"]), []),
-        "verification": json.loads(row["evidence_verification"]) if row["evidence_verification"] else None,
-    } for row in rows]
+    history = []
+    for row in rows:
+        parsed_ui = None
+        if row["ui_payload"]:
+            try:
+                parsed_ui = json.loads(row["ui_payload"])
+            except Exception:
+                parsed_ui = None
+        history.append({
+            "id": int(row["id"]), "role": row["role"], "content": row["content"],
+            "content_revision": int(row["content_revision"]),
+            "stale": int(row["content_revision"]) < int(row["current_revision"]),
+            "evidence": evidence_by_answer.get(int(row["id"]), []),
+            "verification": json.loads(row["evidence_verification"]) if row["evidence_verification"] else None,
+            "ui": parsed_ui,
+        })
+    return history
 
 def db_clear_chat_history(doc_id: str) -> None:
     with get_db() as conn:

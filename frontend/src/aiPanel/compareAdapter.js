@@ -16,12 +16,15 @@ export function createCompareAdapter({ composerTools = null }) {
     targetOf: () => null,
     getContext: () => ({}),
     starterPrompt: () => t('chat:compare.promptMethod'),
-    stream({ target, conversationId, newConversation, messages, onToken, onDone, onError, onEvent }) {
+    stream({ target, conversationId, newConversation, messages, context = {}, onToken, onDone, onError, onEvent }) {
       return streamCompareChatAPI({
         doc_ids: target.id.split(','),
         conversation_id: conversationId || undefined,
         new_conversation: newConversation || undefined,
         messages,
+        enable_ui: context.enableUi !== undefined ? Boolean(context.enableUi) : true,
+        enable_sandbox_visual: context.enableSandboxVisual !== undefined ? Boolean(context.enableSandboxVisual) : true,
+        ui_action: context.uiAction || undefined,
       }, { onToken, onDone, onError, onEvent })
     },
   }

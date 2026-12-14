@@ -9954,6 +9954,117 @@
   "whiteboard:zoom.reset": {
     "description": "Research Whiteboard UI string (zoom.reset): Reset zoom to 100%"
   },
+  "chat:a2ui.building": {
+    "description": "Status pill shown while streaming an A2UI interactive widget in AI chat."
+  },
+  "chat:a2ui.submitted": {
+    "description": "Button label after a user submits an A2UI form or quiz action."
+  },
+  "chat:a2ui.jumpPageTitle": {
+    "description": "Tooltip for A2UI page citation pill jumping to page {{page}}."
+  },
+  "chat:a2ui.tableSearchPlaceholder": {
+    "description": "Search input placeholder for filtering rows in an A2UI Table widget."
+  },
+  "chat:a2ui.sourceColumn": {
+    "description": "Column header for page/document source links in an A2UI Table widget."
+  },
+  "chat:a2ui.quizCorrect": {
+    "description": "Feedback prefix when a user selects the right answer in an A2UI ChoiceGroup quiz."
+  },
+  "chat:a2ui.quizIncorrect": {
+    "description": "Feedback prefix when a user selects a wrong answer in an A2UI ChoiceGroup quiz."
+  },
+  "chat:a2ui.quizAnswerRevealed": {
+    "description": "Feedback prefix when the quiz answer is revealed without a prior user choice."
+  },
+  "chat:a2ui.saveMemo": {
+    "description": "Button label to save an A2UI citation or insight as a document memo."
+  },
+  "chat:a2ui.memoSaved": {
+    "description": "Toast confirmation when an A2UI action saves a document memo."
+  },
+  "chat:a2ui.memoSavedOpenViewer": {
+    "description": "Toast confirmation when an A2UI action saves a memo on page {{page}}."
+  },
+  "chat:a2ui.copiedText": {
+    "description": "Toast confirmation when an A2UI copy_text action copies text to clipboard."
+  },
+  "chat:a2ui.sandboxBadge": {
+    "description": "Badge label on an isolated SandboxVisual iframe header."
+  },
+  "chat:a2ui.sandboxReset": {
+    "description": "Button label to reset/reload an interactive SandboxVisual iframe."
+  },
+  "chat:a2ui.sandboxExpand": {
+    "description": "Button label to expand the height of a SandboxVisual iframe."
+  },
+  "chat:a2ui.sandboxCollapse": {
+    "description": "Button label to collapse the height of a SandboxVisual iframe."
+  },
+  "chat:a2ui.sandboxError": {
+    "description": "Fallback error banner message when a SandboxVisual script throws an error."
+  },
+  "chat:a2ui.sandboxDisabledFallback": {
+    "description": "Notice shown instead of a cached SandboxVisual iframe when the user has turned off Sandbox visuals in settings."
+  },
+  "chat:a2ui.archHint": {
+    "description": "Helper hint below an ArchitectureDiagram instructing users to select a block to inspect details."
+  },
+  "chat:a2ui.archAskDeepDive": {
+    "description": "Button label inside an ArchitectureDiagram node inspector to ask the AI for a deeper explanation of that module."
+  },
+  "chat:a2ui.archDeepDivePrompt": {
+    "description": "Follow-up prompt dispatched when the user asks for a deep dive on ArchitectureDiagram module {{label}}."
+  },
+  "chat:a2ui.formulaTermsTitle": {
+    "description": "Section label for the symbol/term breakdown inside a FormulaExplorer widget."
+  },
+  "chat:a2ui.formulaPlotTitle": {
+    "description": "Section label for the live parameter curve plot inside a FormulaExplorer widget."
+  },
+  "chat:a2ui.formulaAskTerm": {
+    "description": "Action button label inside a FormulaExplorer term card to ask the AI about that symbol."
+  },
+  "chat:a2ui.formulaTermPrompt": {
+    "description": "Follow-up prompt dispatched when the user asks about equation symbol {{symbol}} ({{name}})."
+  },
+  "chat:a2ui.algoPrev": {
+    "description": "Previous-step button label inside an AlgorithmStepper widget."
+  },
+  "chat:a2ui.algoNext": {
+    "description": "Next-step button label inside an AlgorithmStepper widget."
+  },
+  "chat:a2ui.algoAskStep": {
+    "description": "Button label inside an AlgorithmStepper step to ask the AI for a deeper explanation of the active step."
+  },
+  "chat:a2ui.algoStepPrompt": {
+    "description": "Follow-up prompt dispatched when the user asks to explain AlgorithmStepper step {{title}}."
+  },
+  "chat:a2ui.plotPointHint": {
+    "description": "Default hint text inside a LineScatterChart readout bar before a data point is selected."
+  },
+  "chat:a2ui.heatmapCellHint": {
+    "description": "Default hint text inside a MatrixHeatmap readout bar before hovering or selecting a cell."
+  },
+  "chat:a2ui.openPaper": {
+    "description": "Fallback button label on a Timeline event pill that opens a linked paper without a specific page number."
+  },
+  "settings:interactiveChatWidgets": {
+    "description": "Settings toggle title enabling or disabling A2UI interactive widgets in AI chat."
+  },
+  "settings:interactiveChatWidgetsDescription": {
+    "description": "Settings toggle description explaining A2UI interactive widgets in AI chat."
+  },
+  "settings:sandboxChatVisuals": {
+    "description": "Settings toggle title enabling or disabling isolated SandboxVisual iframes in AI chat."
+  },
+  "settings:sandboxChatVisualsDescription": {
+    "description": "Settings toggle description explaining SandboxVisual iframes and local model reliability caveats."
+  },
+  "settings:sandboxChatVisualsOllamaNote": {
+    "description": "Advisory warning notice shown in settings when a local/self-hosted Ollama or vLLM model is active."
+  },
   "settings:modelGroup.whiteboardTitle": {
     "description": "Section title for Whiteboard AI auto-generation model override inside Settings -> AI Model -> Detailed Settings."
   },

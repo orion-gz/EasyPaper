@@ -223,6 +223,20 @@ class CanonicalExport:
         return not name.startswith('cache/') or (self.offline and name.endswith(('_pages_extract.json', '_images_extract.json')))
 
     def transform(self, manifest):
+        live_local_ids = {
+            r['id'] for r in manifest['tables'].get('documents', [])
+            if r.get('id') is not None
+        }
+        doc_sync_map = {
+            local: shared for (kind, local), shared in self.ids.items()
+            if kind == 'documents' and local in live_local_ids
+        }
+        sync_pages_by_doc = {
+            self.identity('documents', r['id']): int(r.get('total_pages') or 0)
+            for r in manifest['tables'].get('documents', [])
+            if r.get('id') is not None
+        }
+        live_sync_doc_ids = set(sync_pages_by_doc)
         for table, rows in manifest['tables'].items():
             if table in PREFERENCES or table == 'reparse_previews':
                 manifest['tables'][table] = []
@@ -246,8 +260,15 @@ class CanonicalExport:
                 if table == 'compare_sessions':
                     row['doc_ids'] = dumps([self.identity('documents', doc) for doc in json.loads(row['doc_ids'])])
                 if table == 'page_insights':
-                    row['content'] = transfer._remap_insight_references(row['kind'], row['content'],
-                        {local: shared for (kind, local), shared in self.ids.items() if kind == 'documents'})
+                    row['content'] = transfer._remap_insight_references(row['kind'], row['content'], doc_sync_map)
+                if table == 'chats' and row.get('ui_payload') is not None:
+                    chat_default_doc = row['doc_id'] if row.get('doc_id') in live_sync_doc_ids else None
+                    row['ui_payload'] = transfer._remap_and_validate_chat_ui(
+                        row.get('ui_payload'),
+                        live_document_ids=doc_sync_map,
+                        total_pages_by_new_doc=sync_pages_by_doc,
+                        default_doc_id=chat_default_doc,
+                    )
                 if table == 'paper2code_chats':
                     row['code_ref_json'] = transfer._remap_paper2code_chat_code_ref(
                         row.get('code_ref_json'),
