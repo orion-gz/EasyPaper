@@ -945,11 +945,18 @@ export async function getPostUpdateNoticeAPI(locale = '') {
 }
 
 /**
- * 업데이트 다이얼로그 하단에 표시할 원격 한줄 개발자 코멘트를 조회합니다.
+ * 업데이트 다이얼로그 하단에 표시할 원격 버전별 개발자 코멘트를 조회합니다.
  */
-export async function getUpdateDeveloperCommentAPI(locale = '') {
+export async function getUpdateDeveloperCommentAPI(locale = '', { fromVersion = '', toVersion = '' } = {}) {
   const headers = locale ? { 'Accept-Language': locale } : undefined
-  const res = await fetch(`${API_BASE}/settings/update-developer-comment`, { cache: 'no-store', headers })
+  const params = new URLSearchParams()
+  if (fromVersion) params.set('from_version', String(fromVersion))
+  if (toVersion) params.set('to_version', String(toVersion))
+  const qs = params.toString()
+  const url = qs
+    ? `${API_BASE}/settings/update-developer-comment?${qs}`
+    : `${API_BASE}/settings/update-developer-comment`
+  const res = await fetch(url, { cache: 'no-store', headers })
   if (!res.ok) throw await apiError(res)
   return res.json()
 }

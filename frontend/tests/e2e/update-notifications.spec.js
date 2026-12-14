@@ -1,7 +1,14 @@
 import { test, expect } from '@playwright/test'
 import { mockBaseRoutes, gotoApp } from './helpers.js'
 
-async function mockUpdateEndpoints(page, { postUpdateShow, updateAvailable, developerComment = '', postUpdateDeveloperComment = '' }) {
+async function mockUpdateEndpoints(page, {
+  postUpdateShow,
+  updateAvailable,
+  developerComment = '',
+  developerComments,
+  postUpdateDeveloperComment = '',
+  postUpdateDeveloperComments,
+}) {
   await page.route('**/api/settings/update-check-config', async route => {
     if (route.request().method() === 'POST') {
       const body = route.request().postDataJSON()
@@ -19,6 +26,7 @@ async function mockUpdateEndpoints(page, { postUpdateShow, updateAvailable, deve
         { sha: 'aaa1111', subject: 'fix: 버그 수정' },
       ] : [],
       developer_comment: updateAvailable ? developerComment : '',
+      ...(developerComments !== undefined ? { developer_comments: updateAvailable ? developerComments : [] } : {}),
     }),
   }))
   await page.route('**/api/settings/post-update-notice', route => route.fulfill({
@@ -27,6 +35,7 @@ async function mockUpdateEndpoints(page, { postUpdateShow, updateAvailable, deve
       show: postUpdateShow, version: 'abc1234', version_date: '2026-07-15',
       changelog: postUpdateShow ? [{ sha: 'aaa', subject: 'fix: 세션 토큰 서명 키 취약점 수정' }] : [],
       developer_comment: postUpdateShow ? postUpdateDeveloperComment : '',
+      ...(postUpdateDeveloperComments !== undefined ? { developer_comments: postUpdateShow ? postUpdateDeveloperComments : [] } : {}),
     }),
   }))
 }
@@ -322,7 +331,7 @@ test('Tauri 데스크탑 업데이트 팝업과 설정 화면에서 개발자 �
 
   await mockBaseRoutes(page, { documents: [] })
   let devComment = '데스크탑 1.6.9에서 메모리 사용량을 줄였어요.'
-  await page.route('**/api/settings/update-developer-comment', route => route.fulfill({
+  await page.route('**/api/settings/update-developer-comment*', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ comment: devComment }),
@@ -350,4 +359,127 @@ test('Tauri 데스크탑 업데이트 팝업과 설정 화면에서 개발자 �
   await page.waitForTimeout(300)
   await expect(page.locator('#tauri-update-notes-box')).not.toHaveClass(/hidden/)
   await expect(page.locator('#tauri-update-dev-comment')).toHaveClass(/hidden/)
+})
+
+test('웹 업데이트 팝업과 설정 화면에서 여러 버전의 개발자 코멘트를 표시하고 단일·숨김 상태로 전환한다', async ({ page }) => {
+  await mockBaseRoutes(page, { documents: [] })
+  await mockUpdateEndpoints(page, {
+    postUpdateShow: false,
+    updateAvailable: true,
+    developerComment: 'v1.7.2: <img src=x onerror=window.__devCommentXss=1>\nv1.7.1: AI 패널을 개선했어요.',
+    developerComments: [
+      { version: '1.7.2', comment: '<img src=x onerror=window.__devCommentXss=1>' },
+      { version: '1.7.1', comment: 'AI 패널을 개선했어요.' },
+    ],
+  })
+
+  await gotoApp(page, { navigateToLibrary: false })
+  await page.waitForTimeout(800)
+
+  await expect(page.locator('#update-available-modal')).not.toHaveClass(/hidden/)
+  await expect(page.locator('#update-available-dev-comment')).not.toHaveClass(/hidden/)
+  const modalItems = page.locator('#update-available-dev-comment-text .update-dev-comment-item')
+  await expect(modalItems).toHaveCount(2)
+  await expect(modalItems.nth(0).locator('.update-dev-comment-version')).toHaveText('v1.7.2')
+  await expect(modalItems.nth(0).locator('.update-dev-comment-item-text')).toHaveText('<img src=x onerror=window.__devCommentXss=1>')
+  await expect(modalItems.nth(1).locator('.update-dev-comment-version')).toHaveText('v1.7.1')
+  await expect(modalItems.nth(1).locator('.update-dev-comment-item-text')).toHaveText('AI 패널을 개선했어요.')
+  expect(await page.evaluate(() => window.__devCommentXss)).toBeUndefined()
+  await page.click('#update-available-later-btn')
+
+  await page.click('#sidebar-settings-btn')
+  await page.click('.tab-btn[data-tab="tab-info"]')
+  await page.waitForTimeout(300)
+  await page.click('#system-update-check-btn')
+  await page.waitForTimeout(300)
+
+  const settingsItems = page.locator('#system-update-dev-comment-text .update-dev-comment-item')
+  await expect(settingsItems).toHaveCount(2)
+
+  // 단일 버전 응답으로 바뀌면 목록 DOM이 깨끗이 비워지고 평문 1줄로 표시된다
+  await mockUpdateEndpoints(page, {
+    postUpdateShow: false,
+    updateAvailable: true,
+    developerComment: '단일 버전 코멘트',
+    developerComments: [{ version: '1.7.2', comment: '단일 버전 코멘트' }],
+  })
+  await page.click('#system-update-check-btn')
+  await page.waitForTimeout(300)
+  await expect(settingsItems).toHaveCount(0)
+  await expect(page.locator('#system-update-dev-comment-text')).toHaveText('단일 버전 코멘트')
+
+  // 빈 목록 응답이면 숨김 처리된다
+  await mockUpdateEndpoints(page, {
+    postUpdateShow: false,
+    updateAvailable: true,
+    developerComment: '',
+    developerComments: [],
+  })
+  await page.click('#system-update-check-btn')
+  await page.waitForTimeout(300)
+  await expect(page.locator('#system-update-dev-comment')).toHaveClass(/hidden/)
+})
+
+test('Tauri 데스크탑 업데이트 확인 시 현재·대상 버전을 전달해 여러 버전의 개발자 코멘트를 표시한다', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window.parent !== window) return
+    localStorage.setItem('easypaper_tauri_update_check_interval', 'daily')
+    localStorage.removeItem('easypaper_tauri_update_last_checked_at')
+    const callbacks = new Map()
+    let callbackId = 0
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+      transformCallback: cb => { callbacks.set(++callbackId, cb); return callbackId },
+      invoke: async (command) => {
+        if (command === 'plugin:app|version') return '1.6.8'
+        if (command === 'plugin:updater|check') {
+          return { rid: 1, currentVersion: '1.6.8', version: '1.7.0', body: '## 변경 사항\n- 누적 업데이트' }
+        }
+        return null
+      },
+    }
+  })
+
+  await mockBaseRoutes(page, { documents: [] })
+  const requestedParams = []
+  await page.route('**/api/settings/update-developer-comment*', route => {
+    const url = new URL(route.request().url())
+    requestedParams.push({
+      from_version: url.searchParams.get('from_version'),
+      to_version: url.searchParams.get('to_version'),
+    })
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        comment: 'v1.7.0: 1.7.0 코멘트\nv1.6.9: 1.6.9 코멘트',
+        comments: [
+          { version: '1.7.0', comment: '1.7.0 코멘트' },
+          { version: '1.6.9', comment: '1.6.9 코멘트' },
+        ],
+      }),
+    })
+  })
+
+  await gotoApp(page, { navigateToLibrary: false })
+  await expect(page.locator('#update-available-modal')).not.toHaveClass(/hidden/)
+
+  expect(requestedParams).toEqual([{ from_version: '1.6.8', to_version: '1.7.0' }])
+  const modalItems = page.locator('#update-available-dev-comment-text .update-dev-comment-item')
+  await expect(modalItems).toHaveCount(2)
+  await expect(modalItems.nth(0).locator('.update-dev-comment-version')).toHaveText('v1.7.0')
+  await expect(modalItems.nth(0).locator('.update-dev-comment-item-text')).toHaveText('1.7.0 코멘트')
+  await expect(modalItems.nth(1).locator('.update-dev-comment-version')).toHaveText('v1.6.9')
+  await expect(modalItems.nth(1).locator('.update-dev-comment-item-text')).toHaveText('1.6.9 코멘트')
+  await page.click('#update-available-later-btn')
+
+  await page.click('#sidebar-settings-btn')
+  await page.click('.tab-btn[data-tab="tab-info"]')
+  await page.waitForTimeout(300)
+
+  const settingsItems = page.locator('#tauri-update-dev-comment-text .update-dev-comment-item')
+  await expect(settingsItems).toHaveCount(2)
+  await expect(settingsItems.nth(0).locator('.update-dev-comment-version')).toHaveText('v1.7.0')
+  await expect(settingsItems.nth(1).locator('.update-dev-comment-version')).toHaveText('v1.6.9')
 })

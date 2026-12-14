@@ -6177,7 +6177,10 @@ async function checkTauriUpdate({ silent = false } = {}) {
     const update = await check()
     if (update) {
       pendingTauriUpdate = update
-      const developerComment = await fetchUpdateDeveloperCommentSafe()
+      const developerComments = await fetchUpdateDeveloperCommentSafe({
+        fromVersion: update.currentVersion,
+        toVersion: update.version,
+      })
       if (tauriUpdateVersionLine) {
         tauriUpdateVersionLine.textContent = `v${update.currentVersion} → v${update.version}`
       }
@@ -6185,7 +6188,7 @@ async function checkTauriUpdate({ silent = false } = {}) {
         renderReleaseNotes(tauriUpdateNotes, update.body)
       }
       if (tauriUpdateNotesBox) tauriUpdateNotesBox.classList.remove('hidden')
-      renderUpdateDeveloperComment(tauriUpdateDevComment, tauriUpdateDevCommentText, developerComment)
+      renderUpdateDeveloperComment(tauriUpdateDevComment, tauriUpdateDevCommentText, developerComments)
       if (tauriUpdateInstallBtn) {
         tauriUpdateInstallBtn.disabled = false
         tauriUpdateInstallBtn.classList.remove('hidden')
@@ -6199,7 +6202,7 @@ async function checkTauriUpdate({ silent = false } = {}) {
       // 그 자리에 보이므로 팝업까지 겹쳐 띄우지 않는다.
       if (silent && update.version !== lastNotifiedTauriUpdateVersion) {
         lastNotifiedTauriUpdateVersion = update.version
-        showTauriUpdateAvailableModal(update, developerComment)
+        showTauriUpdateAvailableModal(update, developerComments)
       }
     } else if (tauriUpdateStatus) {
       tauriUpdateStatus.style.color = 'var(--text-secondary)'
@@ -6340,7 +6343,7 @@ if (systemUpdateCheckBtn && !isTauriDesktop) {
         }
         renderChangelogList(systemUpdateChangelogList, result.changelog)
         if (systemUpdateChangelogBox) systemUpdateChangelogBox.classList.remove('hidden')
-        renderUpdateDeveloperComment(systemUpdateDevComment, systemUpdateDevCommentText, result.developer_comment)
+        renderUpdateDeveloperComment(systemUpdateDevComment, systemUpdateDevCommentText, result.developer_comments ?? result.developer_comment)
         if (systemUpdateRunBtn) systemUpdateRunBtn.disabled = false
         systemUpdateStatus.style.color = '#10b981'
         systemUpdateStatus.textContent = '새 업데이트가 있습니다.'
@@ -6494,24 +6497,66 @@ function formatVersionLabel(sha, date) {
   return date ? `${date} · ${sha}` : sha
 }
 
-function renderUpdateDeveloperComment(boxEl, textEl, comment) {
+function normalizeUpdateDeveloperComments(commentsOrText) {
+  if (Array.isArray(commentsOrText)) {
+    return commentsOrText
+      .map(entry => {
+        if (!entry || typeof entry !== 'object') return null
+        const comment = typeof entry.comment === 'string' ? entry.comment.trim() : ''
+        if (!comment) return null
+        const rawVersion = typeof entry.version === 'string' ? entry.version.trim() : ''
+        const version = rawVersion.replace(/^[vV]/, '')
+        return { version, comment }
+      })
+      .filter(Boolean)
+  }
+  const normalized = typeof commentsOrText === 'string' ? commentsOrText.trim() : ''
+  return normalized ? [{ version: '', comment: normalized }] : []
+}
+
+function renderUpdateDeveloperComment(boxEl, textEl, commentsOrText) {
   if (!boxEl || !textEl) return
-  const normalized = typeof comment === 'string' ? comment.trim() : ''
-  if (!normalized) {
-    textEl.textContent = ''
+  const entries = normalizeUpdateDeveloperComments(commentsOrText)
+  textEl.replaceChildren()
+  if (entries.length === 0) {
     boxEl.classList.add('hidden')
     return
   }
-  textEl.textContent = normalized
+  if (entries.length === 1) {
+    textEl.textContent = entries[0].comment
+    boxEl.classList.remove('hidden')
+    return
+  }
+  const listEl = document.createElement('ul')
+  listEl.className = 'update-dev-comment-list'
+  for (const entry of entries) {
+    const itemEl = document.createElement('li')
+    itemEl.className = 'update-dev-comment-item'
+    if (entry.version) {
+      const versionEl = document.createElement('span')
+      versionEl.className = 'update-dev-comment-version'
+      versionEl.textContent = `v${entry.version}`
+      itemEl.appendChild(versionEl)
+    }
+    const bodyEl = document.createElement('span')
+    bodyEl.className = 'update-dev-comment-item-text'
+    bodyEl.textContent = entry.comment
+    itemEl.appendChild(bodyEl)
+    listEl.appendChild(itemEl)
+  }
+  textEl.appendChild(listEl)
   boxEl.classList.remove('hidden')
 }
 
-async function fetchUpdateDeveloperCommentSafe() {
+async function fetchUpdateDeveloperCommentSafe({ fromVersion = '', toVersion = '' } = {}) {
   try {
-    const res = await getUpdateDeveloperCommentAPI(getLocale())
-    return typeof res?.comment === 'string' ? res.comment.trim() : ''
+    const res = await getUpdateDeveloperCommentAPI(getLocale(), { fromVersion, toVersion })
+    if (Array.isArray(res?.comments)) {
+      return normalizeUpdateDeveloperComments(res.comments)
+    }
+    return normalizeUpdateDeveloperComments(res?.comment)
   } catch (_) {
-    return ''
+    return []
   }
 }
 
@@ -6677,7 +6722,7 @@ async function maybeAutoCheckForUpdate() {
       updateAvailableVersionLine.textContent = `${formatVersionLabel(result.current_version, result.current_version_date)} → ${formatVersionLabel(result.latest_version, result.latest_version_date)}`
     }
     renderChangelogList(updateAvailableChangelog, result.changelog)
-    renderUpdateDeveloperComment(updateAvailableDevComment, updateAvailableDevCommentText, result.developer_comment)
+    renderUpdateDeveloperComment(updateAvailableDevComment, updateAvailableDevCommentText, result.developer_comments ?? result.developer_comment)
     if (updateAvailableProgressArea) updateAvailableProgressArea.classList.add('hidden')
     if (updateAvailableActions) updateAvailableActions.style.display = 'flex'
     if (updateAvailableNowBtn) updateAvailableNowBtn.disabled = false
@@ -6703,7 +6748,7 @@ async function checkPostUpdateNoticeOnce() {
       updateCompleteVersionLine.textContent = `버전 ${formatVersionLabel(notice.version, notice.version_date)}로 업데이트되었습니다.`
     }
     renderChangelogList(updateCompleteChangelog, notice.changelog)
-    renderUpdateDeveloperComment(updateCompleteDevComment, updateCompleteDevCommentText, notice.developer_comment)
+    renderUpdateDeveloperComment(updateCompleteDevComment, updateCompleteDevCommentText, notice.developer_comments ?? notice.developer_comment)
     if (updateCompleteModal) openOverlayModal(updateCompleteModal)
     return true
   } catch (err) {
