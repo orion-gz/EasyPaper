@@ -510,9 +510,12 @@ async def test_check_for_update_includes_developer_comment_only_when_update_avai
 
     called = []
 
-    async def fake_fetch_comment(locale=None, timeout=3.0):
-        called.append(locale)
-        return "개발자 한마디 테스트"
+    async def fake_fetch_comments(locale=None, from_version=None, to_version=None, timeout=3.0):
+        called.append((locale, from_version, to_version))
+        return [
+            {"version": "1.7.1", "comment": "1.7.1 기능"},
+            {"version": "1.7.0", "comment": "1.7.0 기능"},
+        ]
 
     async def fake_run_git(*args, timeout=30.0):
         if args[0] == "fetch":
@@ -523,26 +526,127 @@ async def test_check_for_update_includes_developer_comment_only_when_update_avai
             return 0, "2026-07-21", ""
         if args[0] == "log" and "--no-merges" in args:
             return 0, "aaa1111|feat: update", ""
+        if args[0] == "show" and args[1].endswith(":src-tauri/tauri.conf.json"):
+            if args[1].startswith("origin/main:"):
+                return 0, '{"version": "1.7.1"}', ""
+            return 0, '{"version": "1.6.9"}', ""
         return 0, "", ""
 
     monkeypatch.setattr(uc, "_run_git", fake_run_git)
     monkeypatch.setattr(uc, "db_set_meta", lambda k, v: None)
-    monkeypatch.setattr(uc, "fetch_developer_comment", fake_fetch_comment)
+    monkeypatch.setattr(uc, "fetch_developer_comments", fake_fetch_comments)
 
     result = await check_for_update(locale="ko")
     assert result["update_available"] is True
-    assert result["developer_comment"] == "개발자 한마디 테스트"
-    assert called == ["ko"]
+    assert result["developer_comments"] == [
+        {"version": "1.7.1", "comment": "1.7.1 기능"},
+        {"version": "1.7.0", "comment": "1.7.0 기능"},
+    ]
+    assert result["developer_comment"] == "v1.7.1: 1.7.1 기능\nv1.7.0: 1.7.0 기능"
+    assert called == [("ko", "1.6.9", "1.7.1")]
+
+
+@pytest.mark.asyncio
+async def test_check_for_update_no_update_returns_empty_developer_comments(monkeypatch):
+    import services.update_checker as uc
+
+    async def fake_run_git(*args, timeout=30.0):
+        if args[0] == "fetch":
+            return 0, "", ""
+        if args == ("rev-parse", "--short", "origin/main"):
+            return 0, await get_current_version(), ""
+        if args[0] == "log" and args[1] == "-1":
+            return 0, "2026-07-21", ""
+        return 0, "", ""
+
+    monkeypatch.setattr(uc, "_run_git", fake_run_git)
+    monkeypatch.setattr(uc, "db_set_meta", lambda k, v: None)
+    monkeypatch.setattr(uc, "get_frontend_build_commit", lambda: None)
+
+    result = await check_for_update(locale="ko")
+    assert result["update_available"] is False
+    assert result["developer_comment"] == ""
+    assert result["developer_comments"] == []
+
+
+@pytest.mark.asyncio
+async def test_post_update_notice_passes_release_versions_and_returns_developer_comments(monkeypatch):
+    import services.update_checker as uc
+
+    called = []
+    saved_meta = {}
+
+    async def fake_fetch_comments(locale=None, from_version=None, to_version=None, timeout=3.0):
+        called.append((locale, from_version, to_version))
+        return [{"version": "1.7.1", "comment": "업데이트 완료 코멘트"}]
+
+    async def fake_run_git(*args, timeout=30.0):
+        if args[0] == "log" and "--no-merges" in args:
+            return 0, "def2222|feat: done", ""
+        if args == ("show", "abc1111:src-tauri/tauri.conf.json"):
+            return 0, '{"version": "1.6.9"}', ""
+        if args == ("show", "HEAD:src-tauri/tauri.conf.json"):
+            return 0, '{"version": "1.7.1"}', ""
+        return 0, "", ""
+
+    monkeypatch.setattr(uc, "_run_git", fake_run_git)
+    monkeypatch.setattr(uc, "get_current_version", lambda: _async_return("def2222"))
+    monkeypatch.setattr(uc, "get_current_version_date", lambda: _async_return("2026-12-14"))
+    monkeypatch.setattr(uc, "db_get_meta", lambda k: "abc1111" if k == "last_shown_update_version" else None)
+    monkeypatch.setattr(uc, "db_set_meta", lambda k, v: saved_meta.__setitem__(k, v))
+    monkeypatch.setattr(uc, "fetch_developer_comments", fake_fetch_comments)
+
+    notice = await get_post_update_notice(locale="ko")
+    assert notice["show"] is True
+    assert notice["developer_comments"] == [{"version": "1.7.1", "comment": "업데이트 완료 코멘트"}]
+    assert notice["developer_comment"] == "업데이트 완료 코멘트"
+    assert called == [("ko", "1.6.9", "1.7.1")]
+    assert saved_meta["last_shown_update_version"] == "def2222"
 
 
 def test_update_developer_comment_endpoint(test_client, monkeypatch):
     import services.update_checker as uc
 
-    monkeypatch.setattr(
-        uc,
-        "fetch_developer_comment",
-        lambda locale=None: _async_return(f"hello-{locale or 'default'}"),
-    )
+    received = []
+
+    async def fake_fetch_comments(locale=None, from_version=None, to_version=None, timeout=3.0):
+        received.append((locale, from_version, to_version))
+        if from_version == "1.6.9" and to_version == "1.7.2":
+            return [
+                {"version": "1.7.2", "comment": "1.7.2 수정"},
+                {"version": "1.7.1", "comment": "1.7.1 추가"},
+            ]
+        return [{"version": to_version or "", "comment": f"hello-{locale or 'default'}"}]
+
+    monkeypatch.setattr(uc, "fetch_developer_comments", fake_fetch_comments)
+
     res = test_client.get("/api/settings/update-developer-comment?locale=ko")
     assert res.status_code == 200
-    assert res.json() == {"comment": "hello-ko"}
+    assert res.json() == {
+        "comment": "hello-ko",
+        "comments": [{"version": "", "comment": "hello-ko"}],
+    }
+
+    res_range = test_client.get(
+        "/api/settings/update-developer-comment?locale=ko&from_version=1.6.9&to_version=1.7.2"
+    )
+    assert res_range.status_code == 200
+    assert res_range.json() == {
+        "comment": "v1.7.2: 1.7.2 수정\nv1.7.1: 1.7.1 추가",
+        "comments": [
+            {"version": "1.7.2", "comment": "1.7.2 수정"},
+            {"version": "1.7.1", "comment": "1.7.1 추가"},
+        ],
+    }
+
+    res_alias = test_client.get("/api/settings/update-developer-comment?locale=en&version=1.7.2")
+    assert res_alias.status_code == 200
+    assert res_alias.json() == {
+        "comment": "hello-en",
+        "comments": [{"version": "1.7.2", "comment": "hello-en"}],
+    }
+    assert received == [
+        ("ko", None, None),
+        ("ko", "1.6.9", "1.7.2"),
+        ("en", None, "1.7.2"),
+    ]

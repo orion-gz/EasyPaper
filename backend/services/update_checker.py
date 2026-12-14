@@ -386,11 +386,40 @@ async def fetch_developer_comment(
     )
 
 
+async def _get_release_version_at_ref(ref: Optional[str]) -> Optional[str]:
+    """지정한 git ref(또는 SemVer 문자열)의 릴리스 버전(``tauri.conf.json``)을 반환한다."""
+    if not isinstance(ref, str) or not ref.strip():
+        return None
+    stripped = ref.strip()
+    if _parse_semver(stripped) is not None:
+        return _canonical_version_label(stripped)
+    code, out, _ = await _run_git("show", f"{stripped}:src-tauri/tauri.conf.json")
+    if code == 0 and out:
+        try:
+            payload = json.loads(out)
+            version = payload.get("version")
+            if isinstance(version, str) and version.strip():
+                return _canonical_version_label(version)
+        except (ValueError, AttributeError):
+            pass
+    if stripped == "HEAD":
+        local_path = Path(get_project_root()) / "src-tauri" / "tauri.conf.json"
+        try:
+            payload = json.loads(local_path.read_text(encoding="utf-8"))
+            version = payload.get("version")
+            if isinstance(version, str) and version.strip():
+                return _canonical_version_label(version)
+        except (OSError, ValueError, AttributeError):
+            pass
+    return None
+
+
 async def check_for_update(locale: Optional[str] = None) -> dict:
     """원격 origin/main을 fetch해 현재 버전과 비교합니다.
 
     반환값: {ok, current_version, current_version_date, latest_version,
-    latest_version_date, update_available, changelog, developer_comment, error?}
+    latest_version_date, update_available, changelog, developer_comment,
+    developer_comments, error?}
     changelog는 현재 버전에는 없고 최신 버전에는 있는 커밋들의 {sha, subject} 목록
     (오래된 순 → 최신 순). *_version_date는 해시 자체는 그대로 두고 화면에 표시할
     때 사람이 읽기 쉽도록 덧붙이는 커밋 날짜(YYYY-MM-DD)다.
@@ -409,6 +438,7 @@ async def check_for_update(locale: Optional[str] = None) -> dict:
             "update_available": False,
             "changelog": [],
             "developer_comment": "",
+            "developer_comments": [],
             "error": f"원격 저장소 확인 실패: {fetch_err or '알 수 없는 오류'}",
         }
 
@@ -423,6 +453,7 @@ async def check_for_update(locale: Optional[str] = None) -> dict:
             "update_available": False,
             "changelog": [],
             "developer_comment": "",
+            "developer_comments": [],
             "error": f"최신 버전 확인 실패: {latest_err or '알 수 없는 오류'}",
         }
     latest_version = latest_out
@@ -452,12 +483,19 @@ async def check_for_update(locale: Optional[str] = None) -> dict:
             "update_available": False,
             "changelog": [],
             "developer_comment": "",
+            "developer_comments": [],
         }
 
-    latest_version_date, changelog, developer_comment = await asyncio.gather(
+    latest_version_date, changelog, from_release, to_release = await asyncio.gather(
         _get_commit_date("origin/main"),
         _get_changelog(changelog_base, "origin/main"),
-        fetch_developer_comment(locale=locale),
+        _get_release_version_at_ref(changelog_base),
+        _get_release_version_at_ref("origin/main"),
+    )
+    developer_comments = await fetch_developer_comments(
+        locale=locale,
+        from_version=from_release,
+        to_version=to_release,
     )
     return {
         "ok": True,
@@ -467,7 +505,8 @@ async def check_for_update(locale: Optional[str] = None) -> dict:
         "latest_version_date": latest_version_date,
         "update_available": True,
         "changelog": changelog,
-        "developer_comment": developer_comment,
+        "developer_comment": format_developer_comments(developer_comments),
+        "developer_comments": developer_comments,
     }
 
 
@@ -564,6 +603,7 @@ async def get_post_update_notice(locale: Optional[str] = None) -> dict:
             "version_date": current_version_date,
             "changelog": [],
             "developer_comment": "",
+            "developer_comments": [],
         }
 
     if last_shown == current_version:
@@ -573,11 +613,18 @@ async def get_post_update_notice(locale: Optional[str] = None) -> dict:
             "version_date": current_version_date,
             "changelog": [],
             "developer_comment": "",
+            "developer_comments": [],
         }
 
-    changelog, developer_comment = await asyncio.gather(
+    changelog, from_release, to_release = await asyncio.gather(
         _get_changelog(last_shown, "HEAD"),
-        fetch_developer_comment(locale=locale),
+        _get_release_version_at_ref(last_shown),
+        _get_release_version_at_ref("HEAD"),
+    )
+    developer_comments = await fetch_developer_comments(
+        locale=locale,
+        from_version=from_release,
+        to_version=to_release,
     )
     db_set_meta("last_shown_update_version", current_version)
     return {
@@ -585,5 +632,6 @@ async def get_post_update_notice(locale: Optional[str] = None) -> dict:
         "version": current_version,
         "version_date": current_version_date,
         "changelog": changelog,
-        "developer_comment": developer_comment,
+        "developer_comment": format_developer_comments(developer_comments),
+        "developer_comments": developer_comments,
     }

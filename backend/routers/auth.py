@@ -1671,15 +1671,27 @@ async def post_update_notice_endpoint(
 async def get_update_developer_comment_endpoint(
     request: Request,
     locale: str | None = None,
+    from_version: str | None = None,
+    to_version: str | None = None,
+    version: str | None = None,
     current_user: str = Depends(get_current_user),
 ):
-    """업데이트 다이얼로그 하단에 표시할 원격 한줄 개발자 코멘트를 조회합니다.
+    """업데이트 다이얼로그 하단에 표시할 원격 버전별 개발자 코멘트를 조회합니다.
 
     Tauri 데스크탑 앱은 CSP로 외부 도메인 직접 요청이 제한되어 있으므로,
     로컬 백엔드를 경유해 GitHub Gist 등의 원격 코멘트를 안전하게 받아옵니다.
     """
-    from services.update_checker import fetch_developer_comment
-    return {"comment": await fetch_developer_comment(locale=_resolve_request_locale(request, locale))}
+    from services.update_checker import fetch_developer_comments, format_developer_comments
+
+    comments = await fetch_developer_comments(
+        locale=_resolve_request_locale(request, locale),
+        from_version=from_version,
+        to_version=to_version or version,
+    )
+    return {
+        "comment": format_developer_comments(comments),
+        "comments": comments,
+    }
 
 
 @router.get("/settings/changelog")
