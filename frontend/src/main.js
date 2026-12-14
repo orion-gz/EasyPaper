@@ -16236,6 +16236,20 @@ const _FIGURE_PREVIEW_SIZE_KEY = 'easypaper_figure_preview_size'
 const _FIGURE_PREVIEW_MIN_WIDTH = 220
 const _FIGURE_PREVIEW_MIN_HEIGHT = 140
 
+function figureTargetKind(target) {
+  if (!target) return 'figure'
+  if (isUnnumberedEquationTarget(target) || /^eq(?:uation)?\b/i.test(String(target.label || '').trim())) return 'equation'
+  if (/^tab(?:le)?\b/i.test(String(target.label || '').trim())) return 'table'
+  return 'figure'
+}
+
+function figureKindIconName(kind) {
+  if (kind === 'equation') return 'sigma'
+  if (kind === 'table') return 'table2'
+  if (kind === 'multi') return 'layers'
+  return 'image'
+}
+
 function getOrCreateFigurePreviewTooltip() {
   if (figurePreviewTooltipEl) return figurePreviewTooltipEl
   const el = document.createElement('div')
@@ -16244,16 +16258,23 @@ function getOrCreateFigurePreviewTooltip() {
   el.setAttribute('aria-label', t('viewer:a11y.figureTrigger', { label: '' }))
   el.innerHTML = `
     <div class="figure-preview-toolbar">
-      <button type="button" class="figure-preview-drag" aria-label="${t('viewer:figurePreview.move')}" disabled></button>
-      <button type="button" class="figure-preview-pin" aria-pressed="false" aria-label="${t('viewer:figurePreview.pin')}" title="${t('viewer:figurePreview.pin')}">${icon('pin', 14)}</button>
-      <button type="button" class="figure-preview-collapse hidden" aria-label="${t('viewer:figurePreview.collapse')}" aria-expanded="true">${icon('chevronUp', 14)}</button>
-      <button type="button" class="figure-preview-close" aria-label="${t('viewer:figurePreview.close')}">${icon('x', 14)}</button>
+      <div class="figure-preview-header-lead">
+        <span class="figure-preview-grip" aria-hidden="true">${icon('gripVertical', 13)}</span>
+        <span class="figure-preview-kind-icon" aria-hidden="true">${icon('image', 14)}</span>
+        <button type="button" class="figure-preview-drag" aria-label="${t('viewer:figurePreview.move')}" disabled></button>
+      </div>
+      <div class="figure-preview-header-actions">
+        <button type="button" class="figure-preview-jump hidden"></button>
+        <button type="button" class="figure-preview-pin" aria-pressed="false" aria-label="${t('viewer:figurePreview.pin')}" title="${t('viewer:figurePreview.pin')}">${icon('pin', 14)}</button>
+        <button type="button" class="figure-preview-collapse hidden" aria-label="${t('viewer:figurePreview.collapse')}" title="${t('viewer:figurePreview.collapse')}" aria-expanded="true">${icon('chevronUp', 14)}</button>
+        <button type="button" class="figure-preview-close" aria-label="${t('viewer:figurePreview.close')}" title="${t('viewer:figurePreview.close')}">${icon('x', 14)}</button>
+      </div>
     </div>
     <div class="figure-preview-tooltip-items"></div>
-    <button type="button" class="figure-preview-tooltip-resize-handle handle-nw" data-corner="nw" title="${t('viewer:a11y.figureResize')}" aria-label="${t('viewer:a11y.figureResize')}"></button>
-    <button type="button" class="figure-preview-tooltip-resize-handle handle-ne" data-corner="ne" title="${t('viewer:a11y.figureResize')}" aria-label="${t('viewer:a11y.figureResize')}"></button>
-    <button type="button" class="figure-preview-tooltip-resize-handle handle-se" data-corner="se" title="${t('viewer:a11y.figureResize')}" aria-label="${t('viewer:a11y.figureResize')}"></button>
-    <button type="button" class="figure-preview-tooltip-resize-handle handle-sw" data-corner="sw" title="${t('viewer:a11y.figureResize')}" aria-label="${t('viewer:a11y.figureResize')}"></button>
+    <button type="button" class="figure-preview-tooltip-resize-handle handle-nw" data-corner="nw" aria-label="${t('viewer:a11y.figureResize')}"></button>
+    <button type="button" class="figure-preview-tooltip-resize-handle handle-ne" data-corner="ne" aria-label="${t('viewer:a11y.figureResize')}"></button>
+    <button type="button" class="figure-preview-tooltip-resize-handle handle-se" data-corner="se" aria-label="${t('viewer:a11y.figureResize')}"></button>
+    <button type="button" class="figure-preview-tooltip-resize-handle handle-sw" data-corner="sw" aria-label="${t('viewer:a11y.figureResize')}"></button>
   `
   document.body.appendChild(el)
 
@@ -16520,6 +16541,7 @@ function renderFigurePreviewImages(tooltip, targets, requestId, { keepExisting =
       console.warn('그림/표/수식 미리보기 렌더 실패:', e)
       if (requestId !== tooltip.previewRequestId || !tooltip.isConnected) return
       if (!keepExisting || imgEl.classList.contains('hidden')) {
+        loadingEl.classList.add('is-error')
         loadingEl.innerHTML = '미리보기를 불러올 수 없습니다.'
       }
     }
@@ -16554,18 +16576,42 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false, forceEx
   tooltip.previewTargets = targets
   tooltip.previewAnchor = boxEl
   const displayLabelFor = target => (isUnnumberedEquationTarget(target) ? t('viewer:figureExplanation.equationLabel') : target.label)
+  const isMulti = targets.length > 1
+  const headerKind = isMulti ? 'multi' : figureTargetKind(targets[0])
+  tooltip.dataset.kind = headerKind
+  tooltip.classList.toggle('is-multi', isMulti)
   tooltip.querySelector('.figure-preview-drag').textContent = targets.map(displayLabelFor).join(', ')
+  const kindIconEl = tooltip.querySelector('.figure-preview-kind-icon')
+  if (kindIconEl) kindIconEl.innerHTML = icon(figureKindIconName(headerKind), 14)
+  const jumpBtn = tooltip.querySelector('.figure-preview-jump')
+  if (jumpBtn) {
+    const singleTarget = !isMulti ? targets[0] : null
+    if (singleTarget && Number.isFinite(Number(singleTarget.page))) {
+      const jumpLabel = t('viewer:capture.source', { page: singleTarget.page })
+      jumpBtn.dataset.page = String(singleTarget.page)
+      jumpBtn.setAttribute('aria-label', jumpLabel)
+      jumpBtn.title = jumpLabel
+      jumpBtn.innerHTML = `<span>p.${escapeHtml(String(singleTarget.page))}</span>${icon('arrowUpRight', 12, 'aria-hidden="true"')}`
+      jumpBtn.classList.remove('hidden')
+    } else {
+      delete jumpBtn.dataset.page
+      jumpBtn.classList.add('hidden')
+    }
+  }
   focusModeController?.registerPreview(tooltip, boxEl, hideFigurePreviewTooltip)
   const itemsEl = tooltip.querySelector('.figure-preview-tooltip-items')
   const shouldExplain = forceExplain || getModeSetting('figureAutoExplain', state.currentDocumentMode)
   itemsEl.innerHTML = targets.map((target, idx) => {
     const displayLabel = displayLabelFor(target)
+    const itemKind = figureTargetKind(target)
     return `
-    <div class="figure-preview-tooltip-entry" data-idx="${idx}">
+    <div class="figure-preview-tooltip-entry" data-idx="${idx}" data-kind="${itemKind}">
       <button type="button" class="figure-preview-tooltip-item" data-idx="${idx}" aria-label="${escapeHtml(t('viewer:a11y.figureItem', { label: displayLabel, page: target.page }))}">
-        <div class="figure-preview-tooltip-label">${escapeHtml(displayLabel)} · p.${target.page}</div>
-        <div class="figure-preview-tooltip-loading">${icon('refreshCw', 14, 'style="vertical-align:-2px;margin-right:4px"')}불러오는 중…</div>
-        <img class="figure-preview-tooltip-img hidden" alt="" />
+        ${isMulti ? `<div class="figure-preview-tooltip-label"><span class="figure-preview-item-title">${icon(figureKindIconName(itemKind), 13, 'aria-hidden="true"')}<span>${escapeHtml(displayLabel)}</span></span><span class="figure-preview-item-page">p.${escapeHtml(String(target.page))}${icon('arrowUpRight', 11, 'aria-hidden="true"')}</span></div>` : ''}
+        <div class="figure-preview-specimen">
+          <div class="figure-preview-tooltip-loading"><span class="figure-preview-loading-inner">${icon('refreshCw', 13, 'class="figure-preview-loading-spin" aria-hidden="true"')}<span>불러오는 중…</span></span></div>
+          <img class="figure-preview-tooltip-img hidden" alt="" />
+        </div>
         ${target.caption ? '<div class="figure-preview-tooltip-caption"></div>' : ''}
       </button>
       ${shouldExplain && isExplainableFigureTarget(target) ? `<div class="figure-preview-ai-slot" data-figure-key="${escapeHtml(figureTargetKey(target))}"></div>` : ''}
@@ -16655,10 +16701,19 @@ function clearFigurePreviews() {
 }
 
 function installFigurePreviewControls(el) {
+  const lead = el.querySelector('.figure-preview-header-lead')
   const drag = el.querySelector('.figure-preview-drag')
+  const jump = el.querySelector('.figure-preview-jump')
   const pin = el.querySelector('.figure-preview-pin')
   const collapse = el.querySelector('.figure-preview-collapse')
   el.querySelector('.figure-preview-close').addEventListener('click', () => closeFigurePreview(el))
+  jump?.addEventListener('click', () => {
+    const page = Number(jump.dataset.page)
+    if (!Number.isFinite(page)) return
+    if (!pinnedFigurePreviews.has(el)) hideFigurePreviewTooltip()
+    window.__easypaperDocument?.rememberReference()
+    scrollToPage(viewerScrollContainer, page)
+  })
   pin.addEventListener('click', () => {
     if (figurePreviewHideTimer) { clearTimeout(figurePreviewHideTimer); figurePreviewHideTimer = null }
     if (pinnedFigurePreviews.delete(el)) {
@@ -16681,6 +16736,7 @@ function installFigurePreviewControls(el) {
       collapse.classList.add('hidden')
       collapse.setAttribute('aria-expanded', 'true')
       collapse.setAttribute('aria-label', t('viewer:figurePreview.collapse'))
+      collapse.title = t('viewer:figurePreview.collapse')
       collapse.innerHTML = icon('chevronUp', 14)
       drag.disabled = true
       focusModeController?.registerPreview(el, el.previewAnchor, hideFigurePreviewTooltip)
@@ -16704,26 +16760,29 @@ function installFigurePreviewControls(el) {
   collapse.addEventListener('click', () => {
     const collapsed = el.classList.toggle('collapsed')
     collapse.setAttribute('aria-expanded', String(!collapsed))
-    collapse.setAttribute('aria-label', collapsed ? t('viewer:figurePreview.expand') : t('viewer:figurePreview.collapse'))
+    const label = collapsed ? t('viewer:figurePreview.expand') : t('viewer:figurePreview.collapse')
+    collapse.setAttribute('aria-label', label)
+    collapse.title = label
     collapse.innerHTML = icon(collapsed ? 'chevronDown' : 'chevronUp', 14)
   })
   const move = (left, top) => {
     el.style.left = `${Math.max(8, Math.min(left, window.innerWidth - el.offsetWidth - 8))}px`
     el.style.top = `${Math.max(8, Math.min(top, window.innerHeight - el.offsetHeight - 8))}px`
   }
-  drag.addEventListener('pointerdown', event => {
+  const dragSurface = lead || drag
+  dragSurface.addEventListener('pointerdown', event => {
     if (event.button !== 0 || !pinnedFigurePreviews.has(el)) return
     event.preventDefault()
     const rect = el.getBoundingClientRect()
     const startX = event.clientX, startY = event.clientY
-    drag.setPointerCapture(event.pointerId)
+    dragSurface.setPointerCapture(event.pointerId)
     const onMove = event => move(rect.left + event.clientX - startX, rect.top + event.clientY - startY)
     const onEnd = () => {
-      drag.removeEventListener('pointermove', onMove)
-      drag.removeEventListener('lostpointercapture', onEnd)
+      dragSurface.removeEventListener('pointermove', onMove)
+      dragSurface.removeEventListener('lostpointercapture', onEnd)
     }
-    drag.addEventListener('pointermove', onMove)
-    drag.addEventListener('lostpointercapture', onEnd)
+    dragSurface.addEventListener('pointermove', onMove)
+    dragSurface.addEventListener('lostpointercapture', onEnd)
   })
   drag.addEventListener('keydown', event => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return

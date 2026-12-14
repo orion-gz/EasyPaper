@@ -1,4 +1,5 @@
 import { setStatusState } from './statusState.js'
+import { icon } from './icons.js'
 
 const EXPLAINABLE_LABEL_RE = /^(Figure|Table|Equation)\s+\S/
 
@@ -436,9 +437,16 @@ export function renderFigureExplanations(rootEl, items, { t, run, reposition }) 
 
         const header = document.createElement('div')
         header.className = 'figure-preview-ai-header'
+        const titleWrap = document.createElement('div')
+        titleWrap.className = 'figure-preview-ai-heading'
+        const iconWrap = document.createElement('span')
+        iconWrap.className = 'figure-preview-ai-icon'
+        iconWrap.setAttribute('aria-hidden', 'true')
+        iconWrap.innerHTML = icon('sparkles', 12)
         const title = document.createElement('span')
         title.className = 'figure-preview-ai-title'
         title.textContent = t('viewer:figureExplanation.title')
+        titleWrap.append(iconWrap, title)
         const action = document.createElement('button')
         action.type = 'button'
         action.className = 'figure-preview-ai-action'
@@ -447,7 +455,7 @@ export function renderFigureExplanations(rootEl, items, { t, run, reposition }) 
           event.stopPropagation()
           void run(item.key)
         })
-        header.append(title, action)
+        header.append(titleWrap, action)
 
         const body = document.createElement('div')
         body.className = 'figure-preview-ai-body'
