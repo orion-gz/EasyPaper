@@ -69,7 +69,7 @@ import { defaultDocumentType, loadDocumentTypeOptions, saveDocumentTypeOptions, 
 import DOMPurify from 'dompurify'
 import { mountArticleViewer } from './articleViewer.js'
 import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, getFullChangelogAPI, listConversationsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
-import { sourceMappingRects, refreshTextLayerGeometry, loadPDF, renderScrollView, scrollToPage, reRenderAll, clearPdfTextRecoveryCache, getScale, getTotalPages, getPDFOutline, getPDFPageDimensions, renderFigureCrop } from './pdfViewer.js'
+import { sourceMappingRects, refreshTextLayerGeometry, loadPDF, renderScrollView, scrollToPage, reRenderAll, clearPdfTextRecoveryCache, getScale, getTotalPages, getPDFOutline, getPDFPageDimensions, renderFigureCrop, renderRegionDataUrl } from './pdfViewer.js'
 import { getPageCacheStats, clearAllPageCaches } from './pdfPageCache.js'
 import { invalidateLibraryGetCache, fetchLibrary, fetchLibraryDoc, fetchLibraryFolders, createLibraryFolder, updateLibraryFolder, deleteLibraryFolder, moveLibraryDocuments, deleteLibraryDoc, fetchLibraryTranslation, fetchLibraryDocImages, resolveFigureReference, updateLibraryDocMetadata, updateLibraryDocTitle, updateLibraryTranslation, fetchLibraryTrash, restoreLibraryDoc, emptyLibraryTrash, deleteLibraryDocPermanently, searchLibrary, exportAnnotatedPdf, fetchLibraryReferences, resolveLibraryReference, fetchPrimer, regeneratePrimer, fetchLibraryBibliography, fetchLibraryGraph, fetchGraphNodeQuestions, searchGraphNodes, upsertLibraryGraphLink, deleteLibraryGraphLink, respondLibraryGraphSuggestion, resyncLibraryGraph, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibraryHeatmapMatrix, fetchLibraryGaps, sendReadingHeartbeat, fetchPaperTagOntology, updatePaperTags, reclassifyPaperTags } from './library.js'
 import { ensureLocalResourceIds, hasPendingAnnotationSync, recordLocalResourceChange, syncDocumentAnnotations } from './annotationSync.js'
@@ -14947,24 +14947,28 @@ window.onTextLayerRendered = (textLayerDiv, pageNum) => {
 
 function cropFigureFromCanvas(canvas, imgPercent) {
   const tempCanvas = document.createElement('canvas')
-  const ctx = tempCanvas.getContext('2d')
+  try {
+    const ctx = tempCanvas.getContext('2d')
 
-  // Calculate raw pixels coordinates from percentages
-  const leftPx = (imgPercent.left / 100) * canvas.width
-  const topPx = (imgPercent.top / 100) * canvas.height
-  const widthPx = (imgPercent.width / 100) * canvas.width
-  const heightPx = (imgPercent.height / 100) * canvas.height
+    // Calculate raw pixels coordinates from percentages
+    const leftPx = (imgPercent.left / 100) * canvas.width
+    const topPx = (imgPercent.top / 100) * canvas.height
+    const widthPx = (imgPercent.width / 100) * canvas.width
+    const heightPx = (imgPercent.height / 100) * canvas.height
 
-  tempCanvas.width = widthPx
-  tempCanvas.height = heightPx
+    tempCanvas.width = widthPx
+    tempCanvas.height = heightPx
 
-  ctx.drawImage(
-    canvas,
-    leftPx, topPx, widthPx, heightPx,
-    0, 0, widthPx, heightPx
-  )
+    ctx.drawImage(
+      canvas,
+      leftPx, topPx, widthPx, heightPx,
+      0, 0, widthPx, heightPx
+    )
 
-  return tempCanvas.toDataURL('image/png')
+    return tempCanvas.toDataURL('image/png')
+  } finally {
+    tempCanvas.width = tempCanvas.height = 0
+  }
 }
 
 // 감지된 그림/표 오버레이 박스의 모서리 핸들을 드래그해 영역을 직접 조절할 수
@@ -15179,7 +15183,7 @@ function renderImageOverlayLayer(textLayerDiv, pageNum) {
       }
     })
 
-    overlay.addEventListener('click', (e) => {
+    overlay.addEventListener('click', async (e) => {
       e.preventDefault()
       e.stopPropagation()
       globalAnalyticsTracker.trackInteraction('figureClick', pageNum)
@@ -15187,17 +15191,21 @@ function renderImageOverlayLayer(textLayerDiv, pageNum) {
       // Clear text selection
       window.getSelection().removeAllRanges()
 
-      const canvas = inner.querySelector('canvas')
-      if (!canvas) return
-
+      const sessionId = state.sessionId
+      // 감지된 박스를 클릭하면 곧장 채팅 인용으로 넣어 바로 질문을 타이핑할
+      // 수 있게 한다 - 자유 드래그 캡처 도구(아래 initCropTool)와 동일한 패턴.
+      toggleCropMode(false)
       try {
-        const base64Img = cropFigureFromCanvas(canvas, imgPercent)
-        // 감지된 박스를 클릭하면 곧장 채팅 인용으로 넣어 바로 질문을 타이핑할
-        // 수 있게 한다 - 자유 드래그 캡처 도구(아래 initCropTool)와 동일한
-        // 패턴. 예전에는 클릭 시 작은 선택 메뉴를 띄우고 그 안의 "AI에게
-        // 질문" 버튼을 한 번 더 눌러야 했는데, 이 메뉴엔 그 버튼 하나뿐이라
-        // 불필요한 중간 단계였다.
-        toggleCropMode(false)
+        let base64Img = await renderFigureCrop(pageNum, imgPercent, { targetWidthPx: 1400 })
+        if (state.sessionId !== sessionId) return
+        if (!base64Img) {
+          const canvas = inner.querySelector('canvas')
+          if (!canvas || canvas.width <= 0 || canvas.height <= 0) {
+            showToast("캡처에 실패했습니다.", "error")
+            return
+          }
+          base64Img = cropFigureFromCanvas(canvas, imgPercent)
+        }
         askAIAssistantImage(base64Img, pageNum)
       } catch (err) {
         console.error("그림 크롭 실패:", err)
@@ -15724,7 +15732,9 @@ function renderFigureRefOverlayLayer(textLayerDiv, pageNum) {
       box.setAttribute('aria-expanded', 'false')
       box.setAttribute('aria-label', t('viewer:a11y.figureTrigger', { label: labels.join(', ') }))
       box.addEventListener('mouseenter', () => {
-        if (targets.length === labels.length && state.figureOverlayTrigger === 'hover') showFigurePreviewTooltip(targets, box)
+        if (targets.length === labels.length && state.figureOverlayTrigger === 'hover' && !isActivelyScrolling()) {
+          showFigurePreviewTooltip(targets, box)
+        }
       })
       box.addEventListener('mouseleave', scheduleFigurePreviewTooltipHide)
       box.addEventListener('keydown', (event) => {
@@ -16153,6 +16163,7 @@ function getOrCreateFigurePreviewTooltip() {
         el.style.height = ''
         localStorage.setItem(_FIGURE_PREVIEW_SIZE_KEY, JSON.stringify({ w: el.offsetWidth }))
         focusModeController?.scheduleRender()
+        refreshFigurePreviewImagesIfWider(el)
       }
 
       handle.addEventListener('pointermove', onMove)
@@ -16181,6 +16192,11 @@ function getOrCreateFigurePreviewTooltip() {
       localStorage.setItem(_FIGURE_PREVIEW_SIZE_KEY, JSON.stringify({ w: width }))
       announceA11y(t('viewer:a11y.previewSize', { width, height }))
       focusModeController?.scheduleRender()
+      clearTimeout(el.previewResizeRefreshTimer)
+      el.previewResizeRefreshTimer = setTimeout(() => {
+        el.previewResizeRefreshTimer = null
+        refreshFigurePreviewImagesIfWider(el)
+      }, 150)
     })
   })
 
@@ -16232,6 +16248,83 @@ function prepareFocusPreview(anchor) {
   return focusModeController.isPreviewAnchor(anchor)
 }
 
+function abortFigurePreviewCrop(tooltip) {
+  if (!tooltip) return
+  clearTimeout(tooltip.previewResizeRefreshTimer)
+  tooltip.previewResizeRefreshTimer = null
+  tooltip.previewCropController?.abort()
+  tooltip.previewCropController = null
+}
+
+function getFigurePreviewDisplayWidth(tooltip) {
+  const raw = tooltip?.offsetWidth || parseFloat(tooltip?.style?.width) || 380
+  return Math.max(200, Math.round(raw - 28))
+}
+
+function renderFigurePreviewImages(tooltip, targets, requestId, { keepExisting = false } = {}) {
+  abortFigurePreviewCrop(tooltip)
+  const controller = new AbortController()
+  tooltip.previewCropController = controller
+  const displayWidth = getFigurePreviewDisplayWidth(tooltip)
+  if (!keepExisting) tooltip.previewRenderedWidth = 0
+  const itemsEl = tooltip.querySelector('.figure-preview-tooltip-items')
+  if (!itemsEl) return
+
+  let succeeded = 0
+  targets.forEach(async (t, idx) => {
+    const itemEl = itemsEl.querySelector(`.figure-preview-tooltip-item[data-idx="${idx}"]`)
+    if (!itemEl) return
+    const loadingEl = itemEl.querySelector('.figure-preview-tooltip-loading')
+    const imgEl = itemEl.querySelector('.figure-preview-tooltip-img')
+    try {
+      const dataUrl = await renderFigureCrop(t.page, t, {
+        displayWidth,
+        signal: controller.signal,
+      })
+      // 그 사이 다른 표기로 호버가 옮겨갔거나 툴팁이 닫혔으면 결과를 버린다
+      if (
+        controller.signal.aborted
+        || requestId !== tooltip.previewRequestId
+        || !tooltip.isConnected
+        || tooltip.classList.contains('hidden')
+      ) return
+      if (!dataUrl) throw new Error('empty crop')
+      const wasHidden = imgEl.classList.contains('hidden')
+      const shouldReposition = !keepExisting || wasHidden
+      imgEl.onload = shouldReposition
+        ? () => {
+          if (tooltip === figurePreviewTooltipEl && !pinnedFigurePreviews.has(tooltip)) {
+            positionFigurePreviewTooltip()
+          }
+        }
+        : null
+      if (wasHidden || imgEl.src !== dataUrl) {
+        imgEl.src = dataUrl
+      }
+      loadingEl.classList.add('hidden')
+      imgEl.classList.remove('hidden')
+      succeeded++
+      if (succeeded === targets.length) {
+        tooltip.previewRenderedWidth = Math.max(tooltip.previewRenderedWidth || 0, displayWidth)
+      }
+    } catch (e) {
+      if (controller.signal.aborted) return
+      console.warn('그림/표/수식 미리보기 렌더 실패:', e)
+      if (requestId !== tooltip.previewRequestId || !tooltip.isConnected) return
+      if (!keepExisting || imgEl.classList.contains('hidden')) {
+        loadingEl.innerHTML = '미리보기를 불러올 수 없습니다.'
+      }
+    }
+  })
+}
+
+function refreshFigurePreviewImagesIfWider(tooltip) {
+  if (!tooltip?.previewTargets?.length || tooltip.classList.contains('hidden')) return
+  const nextDisplayWidth = getFigurePreviewDisplayWidth(tooltip)
+  if (nextDisplayWidth <= (tooltip.previewRenderedWidth || 0) + 32) return
+  renderFigurePreviewImages(tooltip, tooltip.previewTargets, tooltip.previewRequestId, { keepExisting: true })
+}
+
 // targets: documentImages 항목 배열(1개 이상 - "Figures 1 and 2"처럼 여러 개를
 // 한 번에 가리키는 표기는 각각을 세로로 쌓아 보여준다)
 async function showFigurePreviewTooltip(targets, boxEl, { focus = false, forceExplain = false } = {}) {
@@ -16248,6 +16341,7 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false, forceEx
   boxEl?.setAttribute('aria-expanded', 'true')
   figurePreviewClickOpened = focus
   const tooltip = getOrCreateFigurePreviewTooltip()
+  abortFigurePreviewCrop(tooltip)
   const requestId = tooltip.previewRequestId = (tooltip.previewRequestId || 0) + 1
   tooltip.previewTargets = targets
   tooltip.previewAnchor = boxEl
@@ -16294,33 +16388,13 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false, forceEx
   positionFigurePreviewTooltip()
   if (focus) window.requestAnimationFrame(() => itemsEl.querySelector('.figure-preview-tooltip-item')?.focus())
 
-  targets.forEach(async (t, idx) => {
-    const itemEl = itemsEl.querySelector(`.figure-preview-tooltip-item[data-idx="${idx}"]`)
-    if (!itemEl) return
-    const loadingEl = itemEl.querySelector('.figure-preview-tooltip-loading')
-    const imgEl = itemEl.querySelector('.figure-preview-tooltip-img')
-    try {
-      const dataUrl = await renderFigureCrop(t.page, t)
-      // 그 사이 다른 표기로 호버가 옮겨갔거나 툴팁이 닫혔으면 결과를 버린다
-      if (requestId !== tooltip.previewRequestId || !tooltip.isConnected || tooltip.classList.contains('hidden')) return
-      if (!dataUrl) throw new Error('empty crop')
-      imgEl.onload = () => {
-        if (tooltip === figurePreviewTooltipEl) positionFigurePreviewTooltip()
-      }
-      imgEl.src = dataUrl
-      loadingEl.classList.add('hidden')
-      imgEl.classList.remove('hidden')
-    } catch (e) {
-      console.warn('그림/표/수식 미리보기 렌더 실패:', e)
-      if (requestId !== tooltip.previewRequestId || !tooltip.isConnected) return
-      loadingEl.innerHTML = '미리보기를 불러올 수 없습니다.'
-    }
-  })
+  renderFigurePreviewImages(tooltip, targets, requestId)
 }
 
 function hideFigurePreviewTooltip() {
   if (figurePreviewHideTimer) { clearTimeout(figurePreviewHideTimer); figurePreviewHideTimer = null }
   if (figurePreviewTooltipEl) {
+    abortFigurePreviewCrop(figurePreviewTooltipEl)
     figurePreviewTooltipEl.explanationController?.close()
     figurePreviewTooltipEl.classList.add('hidden')
     figurePreviewTooltipEl.previewRequestId = (figurePreviewTooltipEl.previewRequestId || 0) + 1
@@ -16354,6 +16428,7 @@ document.addEventListener('pointerdown', event => {
 
 function closeFigurePreview(el) {
   if (pinnedFigurePreviews.delete(el)) {
+    abortFigurePreviewCrop(el)
     el.explanationController?.close()
     el.remove()
   } else {
@@ -16364,6 +16439,7 @@ function closeFigurePreview(el) {
 function clearFigurePreviews() {
   hideFigurePreviewTooltip()
   for (const el of pinnedFigurePreviews) {
+    abortFigurePreviewCrop(el)
     el.explanationController?.close()
     el.remove()
   }
@@ -16381,6 +16457,7 @@ function installFigurePreviewControls(el) {
       // Return this panel to the single transient preview slot.
       hideFigurePreviewTooltip()
       if (figurePreviewTooltipEl && figurePreviewTooltipEl !== el) {
+        abortFigurePreviewCrop(figurePreviewTooltipEl)
         figurePreviewTooltipEl.explanationController?.close()
         focusModeController?.unregisterPreview(figurePreviewTooltipEl)
         figurePreviewTooltipEl.remove()
@@ -18882,6 +18959,7 @@ let cropPageEl = null
 let suppressCropClick = false
 window.addEventListener('mousedown', () => { suppressCropClick = false }, true)
 window.addEventListener('click', event => {
+  if (!suppressCropClick && cropPurpose === 'question' && event.target.closest('.pdf-figure-overlay')) return
   if (!suppressCropClick && !(state.isCropMode && event.target.closest('.pdf-page-inner'))) return
   suppressCropClick = false
   event.preventDefault()
@@ -18894,6 +18972,7 @@ function initCropTool() {
 
   container.addEventListener('mousedown', (e) => {
     if (!state.isCropMode || e.button !== 0) return
+    if (cropPurpose === 'question' && e.target.closest('.pdf-figure-overlay')) return
     const pageInner = e.target.closest('.pdf-page-inner')
     if (!pageInner) return
 
@@ -18966,17 +19045,28 @@ function initCropTool() {
     const wrapper = cropPageEl.closest('.pdf-page-wrapper')
     const pageNum = wrapper ? parseInt(wrapper.dataset.page) : 1
 
+    const region = {
+      left: left / rect.width, top: top / rect.height,
+      width: width / rect.width, height: height / rect.height,
+    }
     if (cropPurpose === 'pin') {
-      await pinSelectedRegion(pageNum, {
-        left: left / rect.width, top: top / rect.height,
-        width: width / rect.width, height: height / rect.height,
-      })
+      await pinSelectedRegion(pageNum, region)
       return
     }
 
-    const canvas = cropPageEl.querySelector('canvas')
-    if (canvas) {
-      try {
+    const sessionId = state.sessionId
+    const pageEl = cropPageEl
+    cropPageEl = null
+    toggleCropMode(false)
+    try {
+      let base64Img = await renderRegionDataUrl(pageNum, region)
+      if (state.sessionId !== sessionId) return
+      if (!base64Img) {
+        const canvas = pageEl.querySelector('canvas')
+        if (!canvas || canvas.width <= 0 || canvas.height <= 0) {
+          showToast(t('viewer:capture.error'), 'error')
+          return
+        }
         const dprScaleX = canvas.width / rect.width
         const dprScaleY = canvas.height / rect.height
 
@@ -18986,32 +19076,27 @@ function initCropTool() {
         const heightPx = height * dprScaleY
 
         const tempCanvas = document.createElement('canvas')
-        const ctx = tempCanvas.getContext('2d')
-        tempCanvas.width = widthPx
-        tempCanvas.height = heightPx
+        try {
+          const ctx = tempCanvas.getContext('2d')
+          tempCanvas.width = widthPx
+          tempCanvas.height = heightPx
 
-        ctx.drawImage(
-          canvas,
-          leftPx, topPx, widthPx, heightPx,
-          0, 0, widthPx, heightPx
-        )
+          ctx.drawImage(
+            canvas,
+            leftPx, topPx, widthPx, heightPx,
+            0, 0, widthPx, heightPx
+          )
 
-        const base64Img = tempCanvas.toDataURL('image/png')
-
-        toggleCropMode(false)
-        askAIAssistantImage(base64Img, pageNum)
-      } catch (err) {
-        console.error("Manual crop failed:", err)
-        toggleCropMode(false)
-        showToast(t('viewer:capture.error'), 'error')
+          base64Img = tempCanvas.toDataURL('image/png')
+        } finally {
+          tempCanvas.width = tempCanvas.height = 0
+        }
       }
-    }
-
-    if (!canvas) {
-      toggleCropMode(false)
+      askAIAssistantImage(base64Img, pageNum)
+    } catch (err) {
+      console.error("Manual crop failed:", err)
       showToast(t('viewer:capture.error'), 'error')
     }
-    cropPageEl = null
   })
 }
 

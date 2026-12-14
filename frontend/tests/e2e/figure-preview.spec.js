@@ -229,3 +229,127 @@ test('missing chapter figure is resolved on click and reused', async ({ page }) 
   }
   expect(requests).toEqual(['Figure 1-2', 'Figure 1.2'])
 })
+
+
+test('narrow equation and figure overlays render crisp at Retina resolution, match PDF region pixels, and upgrade on resize', async ({ browser }) => {
+  const context = await browser.newContext({ deviceScaleFactor: 2 })
+  const page = await context.newPage()
+  try {
+    const doc = { id: 'hires-preview', filename: 'HiRes.pdf', total_pages: 2, metadata: { title: 'HiRes' }, translated_pages: [] }
+    await mockBaseRoutes(page, { documents: [doc] })
+    await page.addInitScript(() => localStorage.setItem('easypaper_figure_overlay_trigger_research', 'click'))
+    // Draw a dark rectangle specifically inside each cropped region (PDF origin is bottom-left, 612x792):
+    // - Equation 1 on p.2: left 20%, top 25%, width 20%, height 5% -> x=[122..245], y_pdf=[554..594]
+    // - Figure 1 on p.2:   left 10%, top 40%, width 40%, height 20% -> x=[61..306], y_pdf=[317..475]
+    // - On-page Figure 2 on p.1: left 55%, top 40%, width 25%, height 15% -> x=[336..490], y_pdf=[356..475]
+    const pdfBytes = multipagePdf(2, pageNum => (
+      pageNum === 1
+        ? 'BT /F1 16 Tf 50 700 Td (See Equation 1 and Figure 1.) Tj ET 0 0 0 rg 360 390 100 50 re f'
+        : '0 0 0 rg 140 562 80 20 re f 100 360 150 70 re f'
+    ))
+    await page.route('**/api/library/hires-preview/pdf', route => route.fulfill({ contentType: 'application/pdf', body: pdfBytes }))
+    await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null } }))
+    await page.route('**/api/library/hires-preview/images?**', route => route.fulfill({ json: {
+      start: 1,
+      end: 2,
+      images: [
+        { page: 1, label: 'Figure 2', left: 55, top: 40, width: 25, height: 15 },
+        { page: 2, label: 'Equation 1', left: 20, top: 25, width: 20, height: 5 },
+        { page: 2, label: 'Figure 1', left: 10, top: 40, width: 40, height: 20 },
+      ],
+    } }))
+    await gotoApp(page)
+    await page.evaluate(() => { location.hash = '#viewer?id=hires-preview' })
+    const reader = activeReader(page)
+    const markers = reader.locator('.pdf-page-wrapper[data-page="1"] .figure-ref-marker-box')
+    await expect(markers).toHaveCount(2, { timeout: 20_000 })
+
+    const countDarkPixels = img => {
+      const c = document.createElement('canvas')
+      c.width = img.naturalWidth
+      c.height = img.naturalHeight
+      const ctx = c.getContext('2d')
+      ctx.drawImage(img, 0, 0)
+      const data = ctx.getImageData(0, 0, c.width, c.height).data
+      let dark = 0
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] < 60 && data[i + 1] < 60 && data[i + 2] < 60) dark++
+      }
+      return { width: img.naturalWidth, height: img.naturalHeight, dark }
+    }
+
+    // 1. Narrow equation (20% width): old scale 2.5 only yielded ~306px; must now render >= 900px with actual ink
+    await markers.nth(0).click()
+    const preview = reader.locator('.figure-preview-tooltip:not(.hidden)')
+    const eqImg = preview.locator('.figure-preview-tooltip-img')
+    await expect(eqImg).toBeVisible()
+    await expect.poll(() => eqImg.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true)
+    const eqStats = await eqImg.evaluate(countDarkPixels)
+    expect(eqStats.width).toBeGreaterThanOrEqual(900)
+    expect(eqStats.dark).toBeGreaterThan(500)
+    await preview.locator('.figure-preview-close').click()
+
+    // 2. Single-column figure (40% width): starts >= 960px and upgrades higher when tooltip is resized wider
+    await markers.nth(1).click()
+    const figImg = preview.locator('.figure-preview-tooltip-img')
+    await expect(figImg).toBeVisible()
+    await expect.poll(() => figImg.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true)
+    const initialStats = await figImg.evaluate(countDarkPixels)
+    expect(initialStats.width).toBeGreaterThanOrEqual(960)
+    expect(initialStats.dark).toBeGreaterThan(1000)
+
+    // Drag northwest resize handle to widen tooltip by +360px on 2x Retina -> triggers sharp re-render on pointerup
+    // and must NOT jump back to the anchor position once the higher-res image finishes loading.
+    await preview.evaluate(el => { el.style.left = '420px'; el.style.top = '260px' })
+    const handle = preview.locator('.figure-preview-tooltip-resize-handle.handle-nw')
+    const box = await handle.boundingBox()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2 - 360, box.y + box.height / 2 - 60, { steps: 5 })
+    await page.mouse.up()
+    const afterDragPos = await preview.evaluate(el => ({
+      left: parseFloat(el.style.left),
+      top: parseFloat(el.style.top),
+    }))
+    await expect.poll(() => figImg.evaluate(img => img.naturalWidth)).toBeGreaterThan(initialStats.width)
+    const afterUpgradePos = await preview.evaluate(el => ({
+      left: parseFloat(el.style.left),
+      top: parseFloat(el.style.top),
+    }))
+    expect(Math.abs(afterUpgradePos.left - afterDragPos.left)).toBeLessThanOrEqual(1)
+    expect(Math.abs(afterUpgradePos.top - afterDragPos.top)).toBeLessThanOrEqual(1)
+    const upgradedStats = await figImg.evaluate(countDarkPixels)
+    expect(upgradedStats.width).toBeGreaterThanOrEqual(1300)
+    expect(upgradedStats.dark).toBeGreaterThan(initialStats.dark)
+    await preview.locator('.figure-preview-close').click()
+
+    // 3. Clicking on-page .pdf-figure-overlay in crop mode produces a crisp high-res AI chat quote (independent of DOM canvas size)
+    await reader.locator('#capture-area-btn').click()
+    const figureOverlay = reader.locator('.pdf-page-wrapper[data-page="1"] .pdf-figure-overlay').first()
+    await expect(figureOverlay).toBeVisible()
+    await figureOverlay.click()
+    const quoteImg = page.locator('#ai-panel-chips .ai-panel-quote img')
+    await expect(quoteImg).toBeVisible({ timeout: 10_000 })
+    await expect.poll(() => quoteImg.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true)
+    const quoteStats = await quoteImg.evaluate(countDarkPixels)
+    expect(quoteStats.width).toBeGreaterThanOrEqual(1200)
+    expect(quoteStats.dark).toBeGreaterThan(1000)
+  } finally {
+    await context.close()
+  }
+})
+
+
+test('hover preview is suppressed while actively scrolling and works after scroll settles', async ({ page }) => {
+  const { reader, markers } = await openDocument(page, 'hover')
+  const preview = reader.locator('.figure-preview-tooltip:not(.hidden)')
+  await reader.locator('#viewer-scroll-container').evaluate(el => {
+    el.dispatchEvent(new Event('scroll'))
+  })
+  await markers.first().dispatchEvent('mouseenter')
+  await expect(preview).toHaveCount(0)
+  await page.waitForTimeout(220)
+  await markers.first().hover()
+  await expect(preview).toBeVisible()
+  await expect(preview.locator('.figure-preview-tooltip-img')).toBeVisible()
+})

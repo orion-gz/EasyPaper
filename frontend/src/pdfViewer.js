@@ -9,6 +9,12 @@ import { projectSourceRects, sourceMappingMatchesRevision, mergePdfSentenceLineR
 import { alignTextLayer, collectTextContent, recoveredTextContent } from './pdfTextLayer.js'
 import { pdfResources } from './pdfResources.js'
 import {
+  percentToUnitRegion,
+  computeTargetCropWidthPx,
+  createBoundedCropCache,
+  renderPageRegionToCanvas,
+} from './pdfCrop.js'
+import {
   drawCachedPageToCanvas,
   scheduleStoreRenderedPageCanvas,
   getCachedDocDimensions,
@@ -146,74 +152,130 @@ export async function loadPDF(url, onProgress, signal) {
 
 // pageNum이 현재 화면에 렌더링되어 있지 않아도(가상 스크롤로 아직 마운트 전이거나
 // 이미 스크롤을 벗어나 언마운트됐어도) 크롭할 수 있도록, DOM의 canvas에 의존하지
-// 않고 pdfDoc에서 직접 해당 페이지를 오프스크린 캔버스로 렌더링해 크롭한다.
+// 않고 pdfDoc에서 직접 해당 영역만 크롭 크기 캔버스로 벡터 래스터화한다.
 // 문서 어디서든 본문이 "Figure 1"을 언급하면 그 그림이 실제로는 다른 페이지에
 // 있을 수 있기 때문에 필요하다. 같은 좌표를 반복 호버할 때 매번 다시 렌더링하지
-// 않도록 결과를 캐싱한다(문서를 새로 열면 loadPDF에서 캐시를 비운다).
-const figureCropCache = new Map()
+// 않도록 유한 LRU 캐시에 저장한다(문서를 새로 열면 loadPDF에서 캐시를 비운다).
+const figureCropCache = createBoundedCropCache()
 
-export async function renderFigureCrop(pageNum, imgPercent) {
-  if (!pdfDoc) return null
-  const cacheKey = `${pageNum}:${imgPercent.left}:${imgPercent.top}:${imgPercent.width}:${imgPercent.height}`
-  if (figureCropCache.has(cacheKey)) return figureCropCache.get(cacheKey)
+function getDocumentUiScale() {
+  return Number.parseFloat(document.documentElement?.style?.zoom) || 1
+}
+
+export async function renderFigureCrop(pageNum, imgPercent, options = {}) {
+  const source = pdfDoc
+  if (!source || options.signal?.aborted) return null
+  const unitRegion = percentToUnitRegion(imgPercent)
+  if (!unitRegion) return null
+
+  const targetWidthPx = Number.isFinite(options.targetWidthPx) && options.targetWidthPx > 0
+    ? options.targetWidthPx
+    : computeTargetCropWidthPx({
+      displayWidth: options.displayWidth,
+      dpr: options.dpr ?? (window.devicePixelRatio || 1),
+      uiScale: options.uiScale ?? getDocumentUiScale(),
+    })
+
+  const cacheKey = `${pageNum}:${unitRegion.left}:${unitRegion.top}:${unitRegion.width}:${unitRegion.height}`
+  const cached = figureCropCache.getBest(cacheKey, targetWidthPx)
+  if (cached) return cached.dataUrl
 
   try {
-    const page = await pdfDoc.getPage(pageNum)
-    const viewport = page.getViewport({ scale: 2.5 })
+    const page = await source.getPage(pageNum)
+    if (source !== pdfDoc || options.signal?.aborted) return null
 
-    const pageCanvas = document.createElement('canvas')
-    pageCanvas.width = Math.floor(viewport.width)
-    pageCanvas.height = Math.floor(viewport.height)
-    await page.render({ canvasContext: pageCanvas.getContext('2d'), viewport }).promise
+    const rendered = await renderPageRegionToCanvas(page, unitRegion, {
+      targetWidthPx,
+      signal: options.signal,
+    })
+    if (!rendered) return null
 
-    const leftPx   = (imgPercent.left   / 100) * pageCanvas.width
-    const topPx    = (imgPercent.top    / 100) * pageCanvas.height
-    const widthPx  = (imgPercent.width  / 100) * pageCanvas.width
-    const heightPx = (imgPercent.height / 100) * pageCanvas.height
-
-    const cropCanvas = document.createElement('canvas')
-    cropCanvas.width = widthPx
-    cropCanvas.height = heightPx
-    cropCanvas.getContext('2d').drawImage(
-      pageCanvas, leftPx, topPx, widthPx, heightPx, 0, 0, widthPx, heightPx
-    )
-
-    const dataUrl = cropCanvas.toDataURL('image/png')
-    figureCropCache.set(cacheKey, dataUrl)
-    return dataUrl
+    const { canvas, geometry } = rendered
+    try {
+      if (source !== pdfDoc || options.signal?.aborted) return null
+      const dataUrl = canvas.toDataURL('image/png')
+      figureCropCache.set(cacheKey, {
+        dataUrl,
+        width: geometry.width,
+        maxedOut: geometry.maxedOut,
+      })
+      return dataUrl
+    } finally {
+      canvas.width = canvas.height = 0
+    }
   } catch (e) {
+    if (options.signal?.aborted || e?.name === 'RenderingCancelledException') return null
     console.error(`Figure crop render failed p.${pageNum}:`, e)
     return null
   }
 }
 
+// A bounded, uncached high-res data URL snapshot for arbitrary user drag-captures (AI chat).
+export async function renderRegionDataUrl(pageNum, region, options = {}) {
+  const source = pdfDoc
+  if (!source || options.signal?.aborted) return null
+  const targetWidthPx = Number.isFinite(options.targetWidthPx) && options.targetWidthPx > 0
+    ? options.targetWidthPx
+    : computeTargetCropWidthPx({
+      displayWidth: options.displayWidth ?? 640,
+      dpr: options.dpr ?? (window.devicePixelRatio || 1),
+      uiScale: options.uiScale ?? getDocumentUiScale(),
+      minTargetWidth: 1280,
+    })
+  try {
+    const page = await source.getPage(pageNum)
+    if (source !== pdfDoc || options.signal?.aborted) return null
+    const rendered = await renderPageRegionToCanvas(page, region, {
+      targetWidthPx,
+      signal: options.signal,
+    })
+    if (!rendered) return null
+    const { canvas } = rendered
+    try {
+      if (source !== pdfDoc || options.signal?.aborted) return null
+      return canvas.toDataURL('image/png')
+    } finally {
+      canvas.width = canvas.height = 0
+    }
+  } catch (e) {
+    if (options.signal?.aborted || e?.name === 'RenderingCancelledException') return null
+    console.error(`Region crop render failed p.${pageNum}:`, e)
+    return null
+  }
+}
+
 // A bounded, uncached snapshot: arbitrary user regions must not fill the figure cache.
-export async function renderPinnedCapture(pageNum, region) {
+export async function renderPinnedCapture(pageNum, region, options = {}) {
   const source = pdfDoc
   if (!source) throw new Error('No PDF loaded')
+  const targetWidthPx = Number.isFinite(options.targetWidthPx) && options.targetWidthPx > 0
+    ? options.targetWidthPx
+    : computeTargetCropWidthPx({
+      displayWidth: options.displayWidth ?? 400,
+      dpr: options.dpr ?? (window.devicePixelRatio || 1),
+      uiScale: options.uiScale ?? getDocumentUiScale(),
+      minTargetWidth: 960,
+    })
   const page = await source.getPage(pageNum)
-  const base = page.getViewport({ scale: 1 })
-  const scale = Math.min(2.5, 4096 / base.width, 4096 / base.height,
-    Math.sqrt(8_000_000 / (base.width * base.height)))
-  const viewport = page.getViewport({ scale })
-  const canvas = document.createElement('canvas')
-  const crop = document.createElement('canvas')
+  if (source !== pdfDoc) throw new Error('Document changed')
+  if (options.signal?.aborted) {
+    throw Object.assign(new Error('Capture aborted'), { name: 'AbortError' })
+  }
+  const rendered = await renderPageRegionToCanvas(page, region, {
+    targetWidthPx,
+    signal: options.signal,
+  })
+  if (options.signal?.aborted) {
+    throw Object.assign(new Error('Capture aborted'), { name: 'AbortError' })
+  }
+  if (!rendered) throw new Error('Capture encoding failed')
+  const { canvas } = rendered
   try {
-    canvas.width = Math.ceil(viewport.width)
-    canvas.height = Math.ceil(viewport.height)
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise
     if (source !== pdfDoc) throw new Error('Document changed')
-    crop.width = Math.max(1, Math.round(region.width * canvas.width))
-    crop.height = Math.max(1, Math.round(region.height * canvas.height))
-    crop.getContext('2d').drawImage(canvas,
-      region.left * canvas.width, region.top * canvas.height,
-      region.width * canvas.width, region.height * canvas.height,
-      0, 0, crop.width, crop.height)
-    return await new Promise((resolve, reject) => crop.toBlob(blob =>
+    return await new Promise((resolve, reject) => canvas.toBlob(blob =>
       blob ? resolve(blob) : reject(new Error('Capture encoding failed')), 'image/png'))
   } finally {
     canvas.width = canvas.height = 0
-    crop.width = crop.height = 0
   }
 }
 
