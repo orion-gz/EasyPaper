@@ -193,3 +193,18 @@ for (const side of ['left', 'right']) {
     expect(await text.evaluate(() => getSelection().toString())).not.toBe('')
   })
 }
+
+for (const side of ['left', 'right']) {
+  test(`${side} memo alignment keeps the original and translation centered`, async ({ page }) => {
+    await openViewerWithMemo(page, { alignment: side })
+    const reader = activeReader(page)
+    await expect(reader.locator(`.memo-margin-${side} .floating-memo`)).toBeVisible()
+    await expect.poll(() => reader.locator('#viewer-scroll-container').evaluate(scroll => {
+      const pair = scroll.querySelector('.page-pair')
+      const paper = pair.querySelector('.pdf-page-wrapper').getBoundingClientRect()
+      const translation = pair.querySelector('.trans-page-block').getBoundingClientRect()
+      const box = pair.getBoundingClientRect()
+      return Math.round((paper.left - box.left) - (box.right - translation.right))
+    })).toBe(0)
+  })
+}
