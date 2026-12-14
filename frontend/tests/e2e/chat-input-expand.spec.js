@@ -49,3 +49,29 @@ test('AI 패널 입력창에 포커스 테두리를 표시하지 않는다', asy
   await expect(input).toBeFocused()
   await expect.poll(() => input.evaluate(element => getComputedStyle(element).outlineStyle)).toBe('none')
 })
+
+// Shift+Enter grows the composer line by line instead of scrolling inside a one-row box.
+test('AI 패널 입력창은 줄바꿈할수록 높이가 늘어난다', async ({ page }) => {
+  const doc = { id: 'doc-A', filename: 'DocA.pdf', total_pages: 1, metadata: { title: 'Document A' }, translated_pages: [] }
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.route('**/api/library/doc-A/pdf', route =>
+    route.fulfill({ status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A }))
+
+  await gotoApp(page)
+  await openAiPanel(page, 'doc-A')
+  const input = page.locator('#ai-panel-input')
+  await input.click()
+  const height = () => input.evaluate(element => element.getBoundingClientRect().height)
+  const oneLine = await height()
+
+  for (const line of ['첫 줄', '둘째 줄', '셋째 줄']) {
+    if (line !== '첫 줄') await page.keyboard.press('Shift+Enter')
+    await page.keyboard.type(line)
+  }
+
+  await expect.poll(height).toBeGreaterThan(oneLine * 2)
+  expect(await input.evaluate(element => element.scrollHeight - element.clientHeight)).toBe(0)
+
+  await input.fill('')
+  await expect.poll(height).toBe(oneLine)
+})

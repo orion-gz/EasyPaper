@@ -3702,7 +3702,8 @@ body.light-theme .chat-input-area {
 }
 
 .chat-input-textarea {
-  flex: 1;
+  /* No flex-basis 0: it would pin the box to one row and hide the height autosize() sets. */
+  flex: none;
   background: transparent;
   border: none;
   padding: 8px 10px 6px;
@@ -3710,7 +3711,7 @@ body.light-theme .chat-input-area {
   font-size: 14px;
   font-family: var(--font-body);
   resize: none;
-  max-height: 132px;
+  max-height: min(40vh, 320px);
   outline: none;
   line-height: 1.55;
   box-sizing: border-box;
