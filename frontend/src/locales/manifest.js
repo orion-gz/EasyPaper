@@ -7,6 +7,8 @@ export const INITIAL_NAMESPACES = ['common', 'navigation', 'onboarding', 'viewer
 export const FEATURE_NAMESPACES = {
   settings: ['settings', 'errors'],
   dashboard: ['dashboard', 'errors'],
+  history: ['dashboard', 'errors'],
+  notes: ['dashboard', 'library', 'errors'],
   library: ['library', 'errors'],
   viewer: ['viewer', 'chat', 'errors'],
   chat: ['chat', 'errors'],
