@@ -5,6 +5,7 @@
 테스트 실행 중에도 안전하다.
 """
 
+import json
 import pytest
 
 from services.update_checker import (
@@ -17,7 +18,10 @@ from services.update_checker import (
     _get_changelog,
     get_repository_changelog_markdown,
     parse_developer_comment,
+    parse_developer_comments,
+    format_developer_comments,
     fetch_developer_comment,
+    fetch_developer_comments,
     VALID_INTERVALS,
 )
 
@@ -278,6 +282,167 @@ def test_parse_developer_comment_handles_plain_text_and_json():
     parsed_long = parse_developer_comment(long_text)
     assert len(parsed_long) == 280
     assert parsed_long.endswith("…")
+
+
+def test_parse_developer_comments_version_range_and_sorting():
+    raw = json.dumps({
+        "ko": "구버전 앱용 최상위 문구",
+        "en": "Legacy top-level note",
+        "versions": {
+            "1.7.0": {"ko": "1.7.0 코멘트", "en": "1.7.0 note"},
+            "1.7.1-rc.1": {"ko": "1.7.1 프리릴리스", "en": "1.7.1 rc"},
+            "1.7.1": {"ko": "1.7.1 정식", "en": "1.7.1 final"},
+            "v1.7.2": {"ko": "1.7.2 코멘트", "en": "1.7.2 note"},
+            "1.7.10": {"ko": "1.7.10 코멘트", "en": "1.7.10 note"},
+            "invalid-key": {"ko": "무시되어야 함"},
+            "1.7": {"ko": "형식 오류도 무시"},
+        },
+    })
+
+    # from_version < v <= to_version, newest-first, numeric semver, prerelease < release
+    entries = parse_developer_comments(raw, locale="ko", from_version="1.7.0", to_version="1.7.10")
+    assert entries == [
+        {"version": "1.7.10", "comment": "1.7.10 코멘트"},
+        {"version": "1.7.2", "comment": "1.7.2 코멘트"},
+        {"version": "1.7.1", "comment": "1.7.1 정식"},
+        {"version": "1.7.1-rc.1", "comment": "1.7.1 프리릴리스"},
+    ]
+
+    # Leading v/V on query params is normalized and single-step returns one item
+    single = parse_developer_comments(raw, locale="en-US", from_version="v1.7.2", to_version="V1.7.10")
+    assert single == [{"version": "1.7.10", "comment": "1.7.10 note"}]
+
+    # Same release (e.g. intermediate git commits on 1.7.10) returns empty — no fallback to top-level
+    assert parse_developer_comments(raw, locale="ko", from_version="1.7.10", to_version="1.7.10") == []
+    assert parse_developer_comment(raw, locale="ko", from_version="1.7.10", to_version="1.7.10") == ""
+
+    # Unlisted hotfix returns empty — no fallback to top-level
+    assert parse_developer_comments(raw, locale="ko", from_version="1.7.10", to_version="1.7.11") == []
+    assert parse_developer_comment(raw, locale="ko", from_version="1.7.10", to_version="1.7.11") == ""
+
+
+def test_parse_developer_comments_single_target_disabled_and_legacy():
+    raw = json.dumps({
+        "ko": "최상위 폴백",
+        "versions": {
+            "1.7.0": "직접 문자열 코멘트",
+            "1.7.1": {"enabled": False, "ko": "숨겨진 1.7.1"},
+            "1.7.2": {"ko": "   "},
+            "1.7.3": {"ko": "1.7.3 코멘트", "en": "1.7.3 note"},
+        },
+    })
+
+    # Only to_version given -> exact match only
+    assert parse_developer_comments(raw, locale="ko", to_version="1.7.0") == [
+        {"version": "1.7.0", "comment": "직접 문자열 코멘트"}
+    ]
+    assert parse_developer_comments(raw, locale="ko", to_version="v1.7.3") == [
+        {"version": "1.7.3", "comment": "1.7.3 코멘트"}
+    ]
+    assert parse_developer_comments(raw, locale="ko", to_version="1.7.99") == []
+
+    # Disabled / empty entries skipped without affecting others in range
+    assert parse_developer_comments(raw, locale="ko", from_version="1.6.9", to_version="1.7.3") == [
+        {"version": "1.7.3", "comment": "1.7.3 코멘트"},
+        {"version": "1.7.0", "comment": "직접 문자열 코멘트"},
+    ]
+
+    # Neither from_version nor to_version (or non-semver) -> highest valid enabled entry
+    assert parse_developer_comments(raw, locale="ko") == [
+        {"version": "1.7.3", "comment": "1.7.3 코멘트"}
+    ]
+    assert parse_developer_comments(raw, locale="en", from_version="abc1234", to_version="def5678") == [
+        {"version": "1.7.3", "comment": "1.7.3 note"}
+    ]
+
+    # Top-level enabled: false suppresses all version entries
+    disabled_all = json.dumps({
+        "enabled": False,
+        "versions": {"1.7.3": {"ko": "숨김"}},
+    })
+    assert parse_developer_comments(disabled_all, locale="ko", from_version="1.7.0", to_version="1.7.3") == []
+
+    # Legacy flat Gist JSON and plain text remain compatible even when version params are passed
+    assert parse_developer_comments(
+        '{"ko": "구형 코멘트", "en": "Legacy note"}',
+        locale="ko",
+        from_version="1.6.9",
+        to_version="1.7.0",
+    ) == [{"version": "", "comment": "구형 코멘트"}]
+    assert parse_developer_comments("한줄 일반 텍스트", locale="ko", from_version="1.6.9", to_version="1.7.0") == [
+        {"version": "", "comment": "한줄 일반 텍스트"}
+    ]
+
+
+def test_format_developer_comments():
+    assert format_developer_comments([]) == ""
+    assert format_developer_comments([{"version": "1.7.2", "comment": "단일 코멘트"}]) == "단일 코멘트"
+    assert format_developer_comments([{"version": "", "comment": "구형 코멘트"}]) == "구형 코멘트"
+    assert (
+        format_developer_comments([
+            {"version": "1.7.2", "comment": "둘째"},
+            {"version": "1.7.1", "comment": "첫째"},
+        ])
+        == "v1.7.2: 둘째\nv1.7.1: 첫째"
+    )
+
+
+@pytest.mark.asyncio
+async def test_fetch_developer_comments_forwards_versions_and_supports_64kb(monkeypatch):
+    import services.update_checker as uc
+
+    monkeypatch.setattr(
+        uc,
+        "get_developer_comment_url",
+        lambda: "https://gist.githubusercontent.com/orion-gz/abc/raw/easypaper-comment.json",
+    )
+
+    # Build a ~24 KB payload (larger than old 16 KB cap, within new 64 KB cap)
+    versions = {f"1.0.{i}": {"ko": f"버전 1.0.{i} 업데이트 안내 " + ("가" * 40)} for i in range(160)}
+    versions["1.7.1"] = {"ko": "1.7.1 새 기능"}
+    versions["1.7.2"] = {"ko": "1.7.2 버그 수정"}
+    medium_payload = json.dumps({"ko": "최신", "versions": versions})
+    assert 16384 < len(medium_payload.encode("utf-8")) <= 65536
+
+    oversized_payload = json.dumps({"versions": {"1.7.2": {"ko": "a" * 70000}}})
+    assert len(oversized_payload.encode("utf-8")) > 65536
+
+    class FakeResponse:
+        def __init__(self, text):
+            self.status_code = 200
+            self.text = text
+            self.content = text.encode("utf-8")
+            self.headers = {"content-type": "text/plain; charset=utf-8"}
+
+    current_payload = medium_payload
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url):
+            return FakeResponse(current_payload)
+
+    monkeypatch.setattr(uc.httpx, "AsyncClient", FakeAsyncClient)
+
+    entries = await fetch_developer_comments(locale="ko", from_version="1.7.0", to_version="1.7.2")
+    assert entries == [
+        {"version": "1.7.2", "comment": "1.7.2 버그 수정"},
+        {"version": "1.7.1", "comment": "1.7.1 새 기능"},
+    ]
+    assert (
+        await fetch_developer_comment(locale="ko", from_version="1.7.0", to_version="1.7.2")
+        == "v1.7.2: 1.7.2 버그 수정\nv1.7.1: 1.7.1 새 기능"
+    )
+
+    current_payload = oversized_payload
+    assert await fetch_developer_comments(locale="ko", from_version="1.7.0", to_version="1.7.2") == []
 
 
 @pytest.mark.asyncio
