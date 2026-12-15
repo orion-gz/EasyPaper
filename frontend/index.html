@@ -1063,32 +1063,29 @@
             </div>
           </div>
 
-          <div class="form-group">
-            <label class="toggle-switch">
-              <input type="checkbox" id="setting-disable-suggested-questions" />
-              <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
-              <span class="toggle-switch-label"><span data-i18n="settings:suggestedQuestions">AI 답변의 추천·관련 질문</span><small data-i18n="settings:suggestedQuestionsDescription">끄면 답변 아래에 후속 질문을 생성하지 않음</small></span>
-            </label>
+          <div class="form-group settings-automation-section" id="settings-automation-chat-section">
+            <label id="settings-automation-chat-title" class="settings-automation-section-title" data-i18n="settings:automationChatResponse">Auto-generate with AI answers</label>
+            <div class="toggle-switch-group">
+              <label class="toggle-switch">
+                <input type="checkbox" id="setting-disable-suggested-questions" />
+                <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                <span class="toggle-switch-label"><span data-i18n="settings:suggestedQuestions">AI 답변의 추천·관련 질문</span><small data-i18n="settings:suggestedQuestionsDescription">끄면 답변 아래에 후속 질문을 생성하지 않음</small></span>
+              </label>
+              <label class="toggle-switch">
+                <input type="checkbox" id="setting-disable-a2ui-widgets" />
+                <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                <span class="toggle-switch-label"><span data-i18n="settings:interactiveChatWidgets">Interactive UI widgets in AI answers (A2UI)</span><small data-i18n="settings:interactiveChatWidgetsDescription">Generate interactive architecture diagrams, formula explorers, comparison tables, metric cards, quizzes, and checklists alongside answers.</small></span>
+              </label>
+              <label class="toggle-switch">
+                <input type="checkbox" id="setting-disable-a2ui-sandbox" />
+                <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                <span class="toggle-switch-label"><span data-i18n="settings:sandboxChatVisuals">Dynamic visuals and simulators (Sandbox)</span><small data-i18n="settings:sandboxChatVisualsDescription">Render custom interactive plots and simulators inside an isolated sandbox (local/small Ollama or vLLM models may produce errors).</small><small id="setting-a2ui-sandbox-ollama-note" class="setting-ollama-sandbox-note hidden" data-i18n="settings:sandboxChatVisualsOllamaNote">Warning: A local/self-hosted Ollama or vLLM model is currently active. Smaller models may produce layout issues or script errors in dynamic HTML/JS visuals.</small></span>
+              </label>
+            </div>
           </div>
 
-          <div class="form-group">
-            <label class="toggle-switch">
-              <input type="checkbox" id="setting-disable-a2ui-widgets" />
-              <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
-              <span class="toggle-switch-label"><span data-i18n="settings:interactiveChatWidgets">Interactive UI widgets in AI answers (A2UI)</span><small data-i18n="settings:interactiveChatWidgetsDescription">Generate interactive architecture diagrams, formula explorers, comparison tables, metric cards, quizzes, and checklists alongside answers.</small></span>
-            </label>
-          </div>
-
-          <div class="form-group">
-            <label class="toggle-switch">
-              <input type="checkbox" id="setting-disable-a2ui-sandbox" />
-              <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
-              <span class="toggle-switch-label"><span data-i18n="settings:sandboxChatVisuals">Dynamic visuals and simulators (Sandbox)</span><small data-i18n="settings:sandboxChatVisualsDescription">Render custom interactive plots and simulators inside an isolated sandbox (local/small Ollama or vLLM models may produce errors).</small><small id="setting-a2ui-sandbox-ollama-note" class="setting-ollama-sandbox-note hidden" data-i18n="settings:sandboxChatVisualsOllamaNote">Warning: A local/self-hosted Ollama or vLLM model is currently active. Smaller models may produce layout issues or script errors in dynamic HTML/JS visuals.</small></span>
-            </label>
-          </div>
-
-          <div class="form-group" style="margin-top: 10px; border-top: 1px solid var(--border); padding-top: 15px;">
-            <label id="settings-automation-title">문서 처리 자동 생성</label>
+          <div class="form-group settings-automation-section" id="settings-automation-doc-section">
+            <label id="settings-automation-title" class="settings-automation-section-title" data-i18n="settings:automationDocumentProcessing">Auto-generate during document processing</label>
             <div class="toggle-switch-group">
               <label class="toggle-switch">
                 <input type="checkbox" id="setting-auto-generate-keywords" />
@@ -1100,8 +1097,13 @@
                 <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
                 <span class="toggle-switch-label">페이지 요약 자동 생성<small>업로드 후 모든 페이지에 대해 백그라운드 생성합니다.</small></span>
               </label>
+              <label class="toggle-switch">
+                <input type="checkbox" id="setting-auto-generate-figure-explanations" />
+                <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                <span class="toggle-switch-label"><span data-i18n="settings:autoGenerateFigureExplanations">Auto-generate figure, table &amp; equation explanations</span><small data-i18n="settings:autoGenerateFigureExplanationsDescription">Pre-generate AI explanations in the background for extracted figures, tables, and numbered equations when processing a new document · Uses AI tokens (model: Settings → AI &amp; Models)</small></span>
+              </label>
             </div>
-            <p style="font-size: 11px; color: var(--text-secondary); margin: 8px 0 0; line-height: 1.5;">기본값은 꺼짐입니다. 자동 생성은 AI 토큰을 추가로 사용합니다.</p>
+            <p class="settings-automation-note" data-i18n="settings:automationDocumentProcessingNote">기본값은 꺼짐입니다. 자동 생성은 AI 토큰을 추가로 사용합니다.</p>
           </div>
 
           <div class="form-group settings-cache-group">

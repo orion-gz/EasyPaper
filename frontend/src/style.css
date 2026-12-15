@@ -9428,6 +9428,33 @@ body.light-theme .pdf-equation-explain-btn {
   margin-bottom: 10px;
   font-weight: 600;
 }
+#tab-automation .settings-automation-section {
+  padding-block: 4px 16px;
+}
+#tab-automation .settings-automation-section + .settings-automation-section {
+  margin-top: 8px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-strong);
+}
+#tab-automation .settings-automation-section-title {
+  display: block;
+  margin: 0 0 6px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 650;
+}
+#tab-automation .toggle-switch-group > .toggle-switch {
+  padding-block: 14px;
+}
+#tab-automation .toggle-switch-group > .toggle-switch:first-child {
+  border-top: 0;
+}
+#tab-automation .settings-automation-note {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
 .settings-dialog .focus-mode-controls {
   padding-left: 16px;
   margin-left: 1px;
@@ -10256,7 +10283,7 @@ body.light-theme .pdf-equation-explain-btn {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
-  :is(#tab-translation, #tab-viewer) .toggle-switch-group { row-gap: 0; }
+  :is(#tab-translation, #tab-viewer, #tab-automation) .toggle-switch-group { row-gap: 0; }
   .settings-dialog .focus-range {
     grid-template-columns: minmax(0, 1fr) minmax(100px, 2fr) 46px;
   }

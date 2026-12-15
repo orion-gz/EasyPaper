@@ -16,6 +16,12 @@ from services.reference_analysis import _document_regions
 
 VERSION = 1
 _inflight: dict[tuple, asyncio.Task] = {}
+_batch_tasks: dict[str, asyncio.Task] = {}
+_NON_RETRYABLE_BATCH_CODES = frozenset({
+    "vision_unsupported",
+    "lab_cli_image_unsupported",
+    "external_processing_blocked",
+})
 
 _LABEL_RE = re.compile(r"^(Figure|Table|Equation)\s+(\S.{0,70})$")
 _ROMAN_RE = r"(?-i:(?=[MDCLXVI])M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3}))(?![A-Za-z0-9]|\.\d)"
@@ -820,3 +826,294 @@ async def request_explanation(
         task.add_done_callback(_cleanup)
 
     return await asyncio.shield(task)
+
+
+def _extract_error_code(exc: Exception) -> str:
+    if isinstance(exc, HTTPException):
+        detail = exc.detail
+        if isinstance(detail, dict) and detail.get("code"):
+            return str(detail["code"])
+    code = getattr(exc, "document_task_error_code", None)
+    if code:
+        return str(code)
+    if isinstance(exc, asyncio.TimeoutError):
+        return "timeout"
+    return "generation_failed"
+
+
+def _collect_explainable_targets(images: list[dict]) -> list[tuple[str, int]]:
+    """Filter extracted regions to deduplicated (norm_label, page) pairs in reading order."""
+    entries: list[tuple[int, float, float, str]] = []
+    seen: set[tuple[str, int]] = set()
+    for item in images or []:
+        raw_label = item.get("label")
+        if not isinstance(raw_label, str):
+            continue
+        try:
+            norm_label = _normalize_label(raw_label)
+        except ValueError:
+            continue
+        try:
+            page = int(item.get("page") or 0)
+        except (TypeError, ValueError):
+            continue
+        if page < 1:
+            continue
+        key = (norm_label, page)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            top = float(item.get("top") or 0.0)
+        except (TypeError, ValueError):
+            top = 0.0
+        try:
+            left = float(item.get("left") or 0.0)
+        except (TypeError, ValueError):
+            left = 0.0
+        entries.append((page, top, left, norm_label))
+    entries.sort(key=lambda entry: (entry[0], entry[1], entry[2], entry[3]))
+    return [(norm_label, page) for page, _top, _left, norm_label in entries]
+
+
+def _load_document_targets(doc: dict, pdf_path: str) -> list[tuple[str, int]]:
+    from services import cache as cache_svc
+
+    doc_id = doc["id"]
+    cached = cache_svc.get_cached_images(
+        doc_id,
+        pdf_path,
+        doc.get("parser_engine"),
+        doc.get("parser_version"),
+        doc.get("content_revision"),
+    )
+    if cached is not None:
+        return _collect_explainable_targets(cached)
+
+    engine = doc.get("parser_engine") or "pymupdf"
+    if engine in {"marker", "mineru"}:
+        from services import reparse as reparse_svc
+        payload = reparse_svc.load_document_parse(doc_id, doc, pdf_path)
+        extracted = (payload or {}).get("images") or []
+    else:
+        from services.pdf_parser import extract_pdf_images
+        extracted = extract_pdf_images(pdf_path, engine)
+        cache_svc.save_images_cache(
+            doc_id,
+            pdf_path,
+            extracted,
+            doc.get("parser_engine"),
+            doc.get("parser_version"),
+            doc.get("content_revision"),
+        )
+    return _collect_explainable_targets(extracted)
+
+
+def cancel_figure_explanation_job(doc_id: str) -> bool:
+    task = _batch_tasks.get(doc_id)
+    if task and not task.done():
+        task.cancel()
+        return True
+    return False
+
+
+async def _run_figure_explanation_job(
+    doc_id: str,
+    target_lang: str,
+    task_id: str,
+    initial_targets: list[tuple[str, int]] | None,
+) -> None:
+    import logging
+    from services import library as library_svc
+    from services.document_tasks import (
+        finish_from_pages,
+        get_task,
+        update_page,
+        update_task,
+        wait_for_retry,
+    )
+
+    logger = logging.getLogger(__name__)
+    try:
+        if not await wait_for_retry(task_id):
+            return
+        update_task(task_id, status="running", next_retry_at=None)
+        doc = library_svc.get_document(doc_id)
+        if not doc:
+            update_task(task_id, status="failed", last_error_code="document_not_found")
+            return
+        pdf_path = library_svc.get_pdf_path(doc_id)
+        if not pdf_path:
+            update_task(task_id, status="failed", last_error_code="pdf_not_found")
+            return
+        initial_revision = int(doc.get("content_revision") or 1)
+
+        targets = initial_targets
+        if targets is None:
+            targets = await asyncio.to_thread(_load_document_targets, doc, pdf_path)
+        if not targets:
+            update_task(task_id, status="succeeded", last_error_code=None)
+            return
+
+        targets_by_page: dict[int, list[str]] = {}
+        for norm_label, page in targets:
+            targets_by_page.setdefault(page, []).append(norm_label)
+
+        task_snapshot = get_task(task_id)
+        tracked_pages = {p["page_num"] for p in (task_snapshot or {}).get("pages") or []}
+        succeeded_pages = {
+            p["page_num"]
+            for p in (task_snapshot or {}).get("pages") or []
+            if p["status"] == "succeeded"
+        }
+
+        aborted_code: str | None = None
+        any_failed = False
+
+        for page_num in sorted(targets_by_page):
+            current_task = get_task(task_id)
+            if not current_task or current_task["cancel_requested"] or current_task["status"] == "cancelled":
+                return
+            current_doc = library_svc.get_document(doc_id)
+            if not current_doc or int(current_doc.get("content_revision") or 1) != initial_revision:
+                update_task(task_id, status="cancelled", cancel_requested=True)
+                return
+
+            if page_num in succeeded_pages:
+                continue
+
+            if page_num in tracked_pages:
+                update_page(task_id, page_num, "running", increment_attempt=True)
+
+            page_error_code: str | None = None
+            for norm_label in targets_by_page[page_num]:
+                cached = get_cached_explanation(current_doc, norm_label, page_num, target_lang)
+                if cached.get("status") == "complete":
+                    continue
+                try:
+                    await request_explanation(
+                        current_doc,
+                        norm_label,
+                        target_lang,
+                        figure_page=page_num,
+                        force=False,
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    code = _extract_error_code(exc)
+                    page_error_code = code
+                    any_failed = True
+                    logger.warning(
+                        "Background figure explanation failed for %s (%s p.%s): %s",
+                        doc_id, norm_label, page_num, code,
+                    )
+                    if code in _NON_RETRYABLE_BATCH_CODES:
+                        aborted_code = code
+                        break
+                await asyncio.sleep(0)
+
+            if page_num in tracked_pages:
+                if page_error_code is None:
+                    update_page(task_id, page_num, "succeeded")
+                else:
+                    update_page(task_id, page_num, "failed", last_error_code=page_error_code)
+
+            if aborted_code is not None:
+                for remaining_page in sorted(targets_by_page):
+                    if remaining_page > page_num and remaining_page in tracked_pages:
+                        update_page(task_id, remaining_page, "failed", last_error_code=aborted_code)
+                update_task(task_id, status="failed", last_error_code=aborted_code)
+                return
+
+        if tracked_pages:
+            finish_from_pages(task_id)
+        else:
+            update_task(
+                task_id,
+                status="partial_failed" if any_failed else "succeeded",
+                last_error_code="generation_failed" if any_failed else None,
+            )
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.exception("Background figure explanation job failed for %s", doc_id)
+        update_task(task_id, status="failed", last_error_code=_extract_error_code(exc))
+    finally:
+        if _batch_tasks.get(doc_id) is asyncio.current_task():
+            _batch_tasks.pop(doc_id, None)
+
+
+def start_figure_explanation_job(
+    doc_id: str,
+    target_lang: str,
+    *,
+    durable_task_id: str | None = None,
+) -> dict | None:
+    """Start a background durable task to pre-generate Figure/Table/Equation explanations."""
+    from services import cache as cache_svc
+    from services import lab as lab_svc
+    from services import library as library_svc
+    from services import llm_client
+    from services.document_tasks import create_task, get_task, update_task
+    from services.processing_policy import ensure_processing_allowed
+
+    doc = library_svc.get_document(doc_id)
+    if not doc:
+        return None
+    ensure_processing_allowed(doc, "figure_explanation")
+
+    provider = config.get_figure_provider()
+    if lab_svc.settings().get("enabled") and provider in llm_client._CLI_PROVIDERS:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "lab_cli_image_unsupported",
+                "params": {},
+                "fallback": "Figure explanations are not supported with personal CLI providers in Lab Mode. Select a shared vision server instead.",
+            },
+        )
+
+    pdf_path = library_svc.get_pdf_path(doc_id)
+    if not pdf_path:
+        return None
+
+    cancel_figure_explanation_job(doc_id)
+
+    initial_targets: list[tuple[str, int]] | None = None
+    cached_images = cache_svc.get_cached_images(
+        doc_id,
+        pdf_path,
+        doc.get("parser_engine"),
+        doc.get("parser_version"),
+        doc.get("content_revision"),
+    )
+    if cached_images is not None:
+        initial_targets = _collect_explainable_targets(cached_images)
+        if not initial_targets and durable_task_id is None:
+            return None
+
+    durable = get_task(durable_task_id) if durable_task_id else None
+    if durable is None:
+        page_numbers = sorted({page for _, page in (initial_targets or [])})
+        durable = create_task(
+            doc_id,
+            "figure_explanations",
+            {"target_lang": target_lang},
+            page_numbers,
+            status="running",
+        )
+    else:
+        update_task(
+            durable["id"],
+            status="retry_wait" if durable.get("next_retry_at") else "running",
+            cancel_requested=False,
+            last_error_code=durable.get("last_error_code"),
+            next_retry_at=durable.get("next_retry_at"),
+        )
+
+    worker = asyncio.create_task(
+        _run_figure_explanation_job(doc_id, target_lang, durable["id"], initial_targets)
+    )
+    _batch_tasks[doc_id] = worker
+    return durable

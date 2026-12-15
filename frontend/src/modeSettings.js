@@ -11,6 +11,7 @@ const MODE_DEFAULTS = {
     ignoreRefs: false,
     keywordMode: 'manual',
     summaryMode: 'manual',
+    figureExplanationMode: 'manual',
     disableInsights: false,
     disableCitationOverlay: false,
     disableFigureOverlay: false,
@@ -39,6 +40,7 @@ const MODE_DEFAULTS = {
     ignoreRefs: false,
     keywordMode: 'manual',
     summaryMode: 'manual',
+    figureExplanationMode: 'manual',
     disableInsights: false,
     disableCitationOverlay: true,
     disableFigureOverlay: false,
@@ -121,7 +123,7 @@ export function getModeSetting(name, mode, storage = localStorage) {
   }
   if (raw === null) return fallback
   if (name === 'figureOverlayTrigger') return raw === 'click' ? 'click' : 'hover'
-  if (name === 'easyEnglishMode') return raw === 'auto' ? 'auto' : 'manual'
+  if (name === 'easyEnglishMode' || name === 'figureExplanationMode') return raw === 'auto' ? 'auto' : 'manual'
   if (name === "targetLang") {
     const migrated = migrateTargetLanguage(raw)
     if (migrated !== raw) storage.setItem(modeSettingStorageKey(name, normalizedMode), migrated)

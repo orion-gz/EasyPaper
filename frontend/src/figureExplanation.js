@@ -38,6 +38,7 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
   let context = null
   let autoReady = false
   let autoRunning = false
+  let isCacheOnly = false
   const current = token => token === generation
   const emit = () => onChange(items.map(item => ({ ...item })))
 
@@ -63,7 +64,7 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
   }
 
   async function pump(token) {
-    if (!current(token) || !autoReady || autoRunning) return
+    if (!current(token) || !autoReady || autoRunning || isCacheOnly) return
     autoRunning = true
     try {
       while (current(token)) {
@@ -111,7 +112,7 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
   }
 
   function resumeAuto(minDelay = 0) {
-    if (!items.length || autoReady || timer) return
+    if (!items.length || autoReady || timer || isCacheOnly) return
     const wait = Math.max(remainingDelay, Math.max(0, Number(minDelay) || 0))
     scheduleAuto(generation, wait)
   }
@@ -125,11 +126,13 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
     items = []
     autoReady = false
     autoRunning = false
+    isCacheOnly = false
   }
 
-  function open(nextContext, targets, { delay = 500 } = {}) {
+  function open(nextContext, targets, { delay = 500, cacheOnly = false } = {}) {
     close()
     context = nextContext
+    isCacheOnly = Boolean(cacheOnly)
     const seenKeys = new Set()
     const eligible = (targets || []).filter(target => {
       if (!isExplainableFigureTarget(target)) return false
@@ -144,6 +147,7 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
       page: target.page,
       target,
       state: 'checking',
+      cacheOnly: isCacheOnly,
       result: null,
       errorCode: null,
     }))
@@ -151,7 +155,7 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
     emit()
     if (!items.length) return
 
-    scheduleAuto(token, delay)
+    if (!isCacheOnly) scheduleAuto(token, delay)
 
     for (const item of items) {
       Promise.resolve()
@@ -430,6 +434,14 @@ export function renderFigureExplanations(rootEl, items, { t, run, reposition }) 
   for (const item of items) {
     const matchedSlots = slots.filter(node => node.getAttribute('data-figure-key') === item.key)
     for (const slot of matchedSlots) {
+      if (item.cacheOnly && (item.state === 'checking' || item.state === 'not_analyzed')) {
+        const existing = slot.querySelector('.figure-preview-ai')
+        if (existing) {
+          existing.remove()
+          changed = true
+        }
+        continue
+      }
       let section = slot.querySelector('.figure-preview-ai')
       if (!section) {
         section = document.createElement('section')

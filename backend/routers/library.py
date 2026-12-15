@@ -1129,11 +1129,17 @@ async def get_library_document_images(doc_id: str, current_user: str = Depends(g
     if page is not None and page < 1:
         raise HTTPException(status_code=422, detail="Invalid page")
     try:
+        from services.db import db_has_page_insight
+        has_figure_explanations = db_has_page_insight(doc_id, "figure_explanation", page_num=0)
         if page is not None:
             import asyncio
             from services.image_window import load_image_window
-            return await asyncio.to_thread(load_image_window, doc_id, doc, pdf_path, page, single=single)
-        return {"images": await _load_document_images(doc_id, doc, pdf_path)}
+            window = await asyncio.to_thread(load_image_window, doc_id, doc, pdf_path, page, single=single)
+            return {**window, "has_figure_explanations": has_figure_explanations}
+        return {
+            "images": await _load_document_images(doc_id, doc, pdf_path),
+            "has_figure_explanations": has_figure_explanations,
+        }
     except Exception as e:
         import logging
         logging.getLogger(__name__).exception("Image region extraction failed for %s", doc_id)

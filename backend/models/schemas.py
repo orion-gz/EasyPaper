@@ -44,6 +44,7 @@ class UrlImportRequest(BaseModel):
     translation_mode: str = "auto"
     keyword_mode: str = "manual"
     summary_mode: str = "manual"
+    figure_explanation_mode: str = "manual"
     document_mode: str = "research"
     document_type: str = "research_paper"
     classification_method: str = "manual"

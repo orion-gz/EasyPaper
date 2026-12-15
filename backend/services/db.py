@@ -1665,6 +1665,31 @@ def db_list_page_insights(doc_id: str, page_num: int, kind: str) -> list[tuple[s
         ).fetchall()
         return [(row["suffix"], row["content"]) for row in rows]
 
+def db_has_page_insight(doc_id: str, kind: str, page_num: Optional[int] = None) -> bool:
+    """현재 revision에 지정한 kind의 page_insights 행이 하나 이상 있는지 확인한다."""
+    with get_db() as conn:
+        if page_num is None:
+            row = conn.execute(
+                """SELECT 1 FROM page_insights
+                   WHERE doc_id = ? AND kind = ?
+                     AND content_revision = COALESCE(
+                         (SELECT content_revision FROM documents WHERE id = ?), 1
+                     )
+                   LIMIT 1""",
+                (doc_id, kind, doc_id),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                """SELECT 1 FROM page_insights
+                   WHERE doc_id = ? AND page_num = ? AND kind = ?
+                     AND content_revision = COALESCE(
+                         (SELECT content_revision FROM documents WHERE id = ?), 1
+                     )
+                   LIMIT 1""",
+                (doc_id, page_num, kind, doc_id),
+            ).fetchone()
+        return row is not None
+
 def db_clear_page_insights(doc_id: str) -> None:
     with get_db() as conn:
         cursor = conn.cursor()
