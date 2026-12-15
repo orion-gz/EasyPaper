@@ -9,16 +9,20 @@ export function compareTarget(docs) {
   return { kind: 'compare', id: sorted.map(doc => doc.id).join(','), label: sorted.map(doc => doc.title).join(' · ') }
 }
 
-export function createCompareAdapter({ composerTools = null }) {
+/** docTitle(id): a paper's title; a conversation picked from the list carries only ids. */
+export function createCompareAdapter({ composerTools = null, docTitle = id => id }) {
   return {
     kind: 'compare',
     composerTools,
     targetOf: () => null,
     getContext: () => ({}),
+    // Taking a paper out keeps the conversation: its target stays the full set.
+    docs: (target, { excluded } = {}) => target.id.split(',').filter(id => !excluded?.has(id)).map(id => ({ id, title: docTitle(id) })),
     starterPrompt: () => t('chat:compare.promptMethod'),
     stream({ target, conversationId, newConversation, messages, context = {}, onToken, onDone, onError, onEvent }) {
       return streamCompareChatAPI({
         doc_ids: target.id.split(','),
+        excluded_doc_ids: context.excludedDocIds || [],
         conversation_id: conversationId || undefined,
         new_conversation: newConversation || undefined,
         messages,

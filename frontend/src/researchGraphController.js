@@ -312,21 +312,28 @@ export function createResearchGraphController(deps) {
     return inspectorDetailsPane || libraryGraphDetailPanel
   }
 
-  /** What the AI panel sends for the graph: the selected node and its papers, or null. */
-  function getAiContext() {
+  /** What the AI panel sends for the graph: the selected node and its papers, or null. `excluded`: doc ids taken out. */
+  function getAiContext({ excluded = null } = {}) {
     if (!selectedNodeId || !lastGraphData) return null
     const activeNode = graphEngine?.getNodeData?.(selectedNodeId) || lastGraphData.nodes?.find(n => n.id === selectedNodeId) || null
     if (!activeNode) return null
-    const ctx = collectGraphChatContext(lastGraphData, selectedNodeId, { maxRelatedPapers: 5, activeNode })
-    const relatedDocIds = (ctx.relatedPapers || []).map(p => p.docId).filter(id => id && id !== ctx.primaryDocId)
+    const ctx = collectGraphChatContext(lastGraphData, selectedNodeId, { maxRelatedPapers: 5, activeNode, excluded })
+    const related = (ctx.relatedPapers || []).filter(p => p.docId && p.docId !== ctx.primaryDocId)
+    const relatedDocIds = related.map(p => p.docId)
+    // The papers the question reads, for the panel's document chips.
+    const papers = [
+      ...(ctx.primaryDocId ? [{ id: ctx.primaryDocId, title: ctx.primaryPaper?.label || ctx.primaryDocId }] : []),
+      ...related.map(p => ({ id: p.docId, title: p.label })),
+    ]
     return {
       nodeId: ctx.focusNode?.id || selectedNodeId,
       nodeType: ctx.focusNode?.type || ctx.scope,
       nodeLabel: ctx.focusNode?.label || '',
       primaryDocId: ctx.primaryDocId || null,
       relatedDocIds,
+      papers,
       graphContext: ctx.graphContextText || null,
-      paperCount: (ctx.primaryDocId ? 1 : 0) + relatedDocIds.length,
+      paperCount: papers.length,
     }
   }
 

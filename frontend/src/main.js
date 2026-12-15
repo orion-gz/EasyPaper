@@ -35,6 +35,7 @@ import { createGraphAdapter } from './aiPanel/graphAdapter.js'
 import { PAGE_KINDS, createPageAdapter } from './aiPanel/pageAdapter.js'
 import { createWhiteboardAdapter } from './aiPanel/whiteboardAdapter.js'
 import { compareTarget, createCompareAdapter } from './aiPanel/compareAdapter.js'
+import { createDocTitles } from './aiPanel/docTitles.js'
 import { createPaper2CodeAdapter } from './aiPanel/paper2codeAdapter.js'
 import { getWhiteboardAPI } from './whiteboard/whiteboardApi.js'
 import { initializeDesktopWindow } from './desktopWindow.js'
@@ -3919,7 +3920,8 @@ async function checkAuthentication() {
         document.querySelector('.workspace-topnav-actions').append(actions)
       }
       const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, composerTools: aiPanelProvider, loadDocument: fetchLibraryDoc, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
-      aiPanelAdapters ||= { ...Object.fromEntries(PAGE_KINDS.map(kind => [kind, createPageAdapter({ kind, mode: () => workspaceModeController.getMode(), label: k => workspaceModeController.getPageLabel(k), context: () => pageAiContext(kind), composerTools: aiPanelProvider })])), document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: aiPanelProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: aiPanelProvider }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: paper2codeAiProvider, modelSelection: () => paper2codeChatPicker.getValue(), navigate: hash => { location.hash = hash } }) }
+      const docTitle = createDocTitles(fetchLibraryDoc)
+      aiPanelAdapters ||= { ...Object.fromEntries(PAGE_KINDS.map(kind => [kind, createPageAdapter({ kind, mode: () => workspaceModeController.getMode(), label: k => workspaceModeController.getPageLabel(k), context: () => pageAiContext(kind), composerTools: aiPanelProvider })])), document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider, docTitle }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: aiPanelProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: aiPanelProvider, docTitle }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: paper2codeAiProvider, modelSelection: () => paper2codeChatPicker.getValue(), navigate: hash => { location.hash = hash } }) }
       aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete, openExternal: openExternalUrl })
       // Back/forward sit at the left end of the top bar.
       if (!$('workspace-history-nav')) mountHistoryNav(document.querySelector('.workspace-topnav'))

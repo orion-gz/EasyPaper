@@ -20,6 +20,7 @@ export function createDocumentAdapter({ tabs, composerTools = null, loadDocument
       return tab?.kind === 'document' ? { kind: 'document', id: tab.target, label: tab.title } : null
     },
     getContext: contextOf,
+    docs: target => (target.label ? [{ id: target.id, title: target.label }] : []),
     /** Resolves once a closed tab's page count is known, so citations can link. */
     prepare(target) {
       if (runtimeOf(target) || pageCounts.has(target.id)) return null

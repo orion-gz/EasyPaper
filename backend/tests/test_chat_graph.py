@@ -67,8 +67,8 @@ def _fake_stream(monkeypatch):
     seen = {}
 
     async def fake(system_prompt, history_messages, session_id=None, config_group="chat",
-                   turn_header="", turn_evidence=(), **_kw):
-        seen.update(system=system_prompt, key=session_id, group=config_group, header=turn_header,
+                   turn_header="", turn_evidence=(), context_key="", **_kw):
+        seen.update(context_key=context_key, system=system_prompt, key=session_id, group=config_group, header=turn_header,
                     ev=list(turn_evidence), history=history_messages)
         yield "Graph "
         yield "Answer"
@@ -216,12 +216,13 @@ def test_whiteboard_stream_uses_board_target_and_chat_provider(test_client, isol
     board = whiteboards.create_whiteboard("testuser", "Reading board")
     seen = _fake_stream(monkeypatch)
     events = _events(_ask(test_client, kind="whiteboard", board_id=board["id"], new_conversation=True,
-                          graph_context="Sticky: idea", related_doc_ids=["rgchat-doc-1"]))
+                          graph_context="Sticky: idea", related_doc_ids=["rgchat-doc-1"], excluded_doc_ids=["rgchat-doc-2"]))
     conv = events[0][1]
     assert conv["kind"] == "whiteboard" and conv["target"] == board["id"] and seen["group"] == "chat"
     assert "<board>" in seen["header"] and "Sticky: idea" in seen["header"] and "Reading board" in seen["header"]
     assert [item["evidence_id"] for item in seen["ev"]][0] == "paper_rgchat-doc-1"
     assert "Sparse Attention Transformer" not in seen["system"]
+    assert seen["context_key"] == "rgchat-doc-2"
 
 
 def test_whiteboard_without_papers_sends_board_text_only(test_client, isolated_dirs, monkeypatch):

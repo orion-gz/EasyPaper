@@ -161,6 +161,8 @@ GRAPH_TOTAL_CONTEXT_CHARS = 58000
 
 class CompareChatRequest(BaseModel):
     doc_ids: List[str]
+    # doc_ids는 대화를 가리키는 조합이라 그대로 두고, 사용자가 질문에서 뺀 논문만 따로 받는다.
+    excluded_doc_ids: List[str] = Field(default_factory=list, max_length=5)
     conversation_id: Optional[str] = Field(default=None, max_length=64)
     new_conversation: bool = False
     messages: List[ChatMessage] = Field(max_length=MAX_CHAT_MESSAGES)
@@ -177,6 +179,8 @@ class GraphChatRequest(BaseModel):
     node_label: Optional[str] = Field(default=None, max_length=400)
     primary_doc_id: Optional[str] = Field(default=None, max_length=128)
     related_doc_ids: List[str] = Field(default_factory=list, max_length=12)
+    # 클라이언트가 이미 뺀 논문. CLI 세션이 앞서 읽은 본문까지 잊게 하는 데만 쓴다.
+    excluded_doc_ids: List[str] = Field(default_factory=list, max_length=500)
     graph_context: Optional[str] = Field(default=None, max_length=12_000)
     conversation_id: Optional[str] = Field(default=None, max_length=64)
     new_conversation: bool = False
@@ -910,6 +914,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
         return db_save_chat_message(message_doc, "assistant", answer, conversation_id=message_doc) if answer else None
 
     announce = not data.conversation_id
+    context_key = ",".join(sorted(set(data.excluded_doc_ids)))
     if whiteboard or not data.enable_ui:
         tokens = stream_chat(
             WHITEBOARD_SYSTEM_PROMPT if whiteboard else GRAPH_SYSTEM_PROMPT,
@@ -918,6 +923,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
             usage_label=data.kind,
             turn_header="\n\n".join(header),
             turn_evidence=meta_items + chunk_items,
+            context_key=context_key,
         )
         return _sse_response(_sse_answer(conversation, announce, tokens, save_answer))
 
@@ -979,6 +985,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 usage_label=data.kind,
                 turn_header="\n\n".join(header),
                 turn_evidence=meta_items + chunk_items,
+                context_key=context_key,
             ):
                 for ev_type, payload in splitter.feed(token):
                     if ev_type == "text":
@@ -1034,7 +1041,14 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
             detail=f"비교 채팅은 논문을 {MIN_COMPARE_DOCS}~{MAX_COMPARE_DOCS}편 선택해야 합니다.",
         )
 
-    docs = require_owned_documents(doc_ids, current_user)
+    excluded = set(data.excluded_doc_ids) & set(doc_ids)
+    # 논문 번호는 뺀 논문이 있어도 그대로 둔다. 앞선 답변의 "논문 2"가 다른 논문을 가리키지 않게.
+    numbered = [(number, doc_id, doc) for number, (doc_id, doc)
+                in enumerate(zip(doc_ids, require_owned_documents(doc_ids, current_user)), start=1)
+                if doc_id not in excluded]
+    if not numbered:
+        raise HTTPException(status_code=400, detail="질문에 참조할 논문이 한 편 이상 필요합니다.")
+    read_ids, docs = [doc_id for _, doc_id, _ in numbered], [doc for _, _, doc in numbered]
     from services.processing_policy import ensure_documents_processing_allowed
     ensure_documents_processing_allowed(docs, "chat")
     latest_question = data.messages[-1].content if data.messages else ""
@@ -1042,10 +1056,10 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
         require_conversation, data.conversation_id, current_user, "compare", compare_target(doc_ids), "", False)
     enforce_rate_limit("chat", current_user)
 
-    per_doc_budget = COMPARE_TOTAL_CONTEXT_CHARS // len(doc_ids)
+    per_doc_budget = COMPARE_TOTAL_CONTEXT_CHARS // len(read_ids)
     paper_blocks = []
     titles = []
-    for idx, (doc_id, doc) in enumerate(zip(doc_ids, docs), start=1):
+    for idx, doc_id, doc in numbered:
         if not await asyncio.to_thread(ensure_session, doc_id):
             raise HTTPException(status_code=404, detail=f"'{doc.get('filename')}' 문서를 불러올 수 없습니다.")
 
@@ -1073,7 +1087,7 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
     )
     total_pages_by_doc: Dict[str, int] = {}
     allowed_docs_meta: List[Dict[str, Any]] = []
-    for doc_id, doc, title in zip(doc_ids, docs, titles):
+    for doc_id, doc, title in zip(read_ids, docs, titles):
         pages_list = sessions[doc_id].get("pages", [])
         page_count = max((int(p.get("page_num") or 0) for p in pages_list), default=int(doc.get("total_pages") or 0))
         total_pages_by_doc[doc_id] = page_count
@@ -1083,11 +1097,13 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
         create_conversation, current_user, "compare", compare_target(doc_ids), conversation_title(latest_question))
     compare_id = compare_key(doc_ids)
     db_upsert_compare_session(compare_id, current_user, doc_ids)
-    titles_list = "\n".join(f"- 논문 {i}: {t}" for i, t in enumerate(titles, start=1))
+    titles_list = "\n".join(f"- 논문 {number}: {title}" for (number, _, _), title in zip(numbered, titles))
+    if excluded:
+        titles_list += "\n(빠진 번호는 사용자가 이번 질문에서 뺀 논문입니다. 번호를 다시 매기지 말고, 뺀 논문은 다루지 마세요.)"
     combined_context = "".join(paper_blocks)
 
     system_prompt = f"""당신은 여러 학술 논문을 비교 분석하는 세계 최고 권위 전문가(Expert Assistant)입니다.
-아래에 서로 다른 {len(doc_ids)}편의 논문 본문이 순서대로 제공됩니다.
+아래에 서로 다른 {len(read_ids)}편의 논문 본문이 순서대로 제공됩니다.
 
 [비교 대상 논문 목록]
 {titles_list}
@@ -1119,7 +1135,8 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
     if data.messages:
         question_chat_id = db_save_chat_message(compare_id, "user", latest_question, conversation_id=scope)
 
-    allowed_doc_set = set(doc_ids)
+    allowed_doc_set = set(read_ids)
+    context_key = ",".join(sorted(excluded))
     surface_id = f"cmp_{uuid.uuid4().hex[:10]}"
     announce = not data.conversation_id
 
@@ -1130,7 +1147,8 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
         raw_ui: Optional[str] = None
         try:
             if not data.enable_ui:
-                async for token in stream_chat(system_prompt, history_messages, session_id=conversation["session_key"]):
+                async for token in stream_chat(system_prompt, history_messages, session_id=conversation["session_key"],
+                                               context_key=context_key):
                     if token:
                         text_parts.append(token)
                         yield _sse("answer", {"delta": token})
@@ -1145,7 +1163,8 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
                         allow_sandbox_visual=False,
                     ),
                 )
-                async for token in stream_chat(system_prompt, history_messages, session_id=conversation["session_key"]):
+                async for token in stream_chat(system_prompt, history_messages, session_id=conversation["session_key"],
+                                               context_key=context_key):
                     for ev_type, payload in splitter.feed(token):
                         if ev_type == "text":
                             text_parts.append(payload)

@@ -5,6 +5,9 @@ import { buildCodeChatRequestPayload, createPaper2CodeAdapter, formatQuoteChipLa
 import { createDocumentAdapter } from '../src/aiPanel/documentAdapter.js'
 import { createGraphAdapter } from '../src/aiPanel/graphAdapter.js'
 import { PAGE_KINDS, createPageAdapter } from '../src/aiPanel/pageAdapter.js'
+import { createCompareAdapter } from '../src/aiPanel/compareAdapter.js'
+import { createWhiteboardAdapter } from '../src/aiPanel/whiteboardAdapter.js'
+import { createEmptyBoardState, addPaperToState } from '../src/whiteboard/whiteboardModel.js'
 
 test('buildCodeChatRequestPayload includes live target, quoted lines, and model/effort', () => {
   const payload = buildCodeChatRequestPayload({
@@ -146,4 +149,40 @@ test('page adapter keeps selected/visible ids within the server caps', async () 
     assert.equal(body.selected_doc_ids.length, 500)
     assert.equal(body.visible_doc_ids.length, 5000)
   } finally { globalThis.fetch = realFetch }
+})
+
+test('compare docs drop removed papers but the request keeps the full set', async () => {
+  const adapter = createCompareAdapter({ docTitle: id => `Title ${id}` })
+  const target = { kind: 'compare', id: 'a,b,c' }
+  assert.deepEqual(adapter.docs(target, { excluded: new Set(['b']) }), [{ id: 'a', title: 'Title a' }, { id: 'c', title: 'Title c' }])
+  let body
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (_url, init) => { body = JSON.parse(init.body); return { ok: false, status: 500, json: async () => ({}), text: async () => '' } }
+  try {
+    await adapter.stream({ target, messages: [], context: { excludedDocIds: ['b'] }, onError() {} })
+    assert.deepEqual([body.doc_ids, body.excluded_doc_ids], [['a', 'b', 'c'], ['b']])
+  } finally { globalThis.fetch = realFetch }
+})
+
+test('whiteboard docs take titles from the board, and the last paper always stays', () => {
+  const state = createEmptyBoardState()
+  addPaperToState(state, { id: 'p1', metadata: { title: 'Paper One' }, total_pages: 1 })
+  state.items.f1 = { id: 'f1', type: 'figure', docId: 'p2', caption: 'Loose figure', x: 0, y: 0, w: 10, h: 10 }
+  const adapter = createWhiteboardAdapter({ board: () => ({ boardId: 'wb', state, itemIds: null, scope: 'board', count: 2 }), docTitle: id => `Loaded ${id}` })
+  const target = { kind: 'whiteboard', id: 'wb' }
+  assert.deepEqual(adapter.docs(target), [{ id: 'p1', title: 'Paper One' }, { id: 'p2', title: 'Loaded p2' }])
+  const context = adapter.getContext(target, { excluded: new Set(['p2']) })
+  assert.deepEqual([context.docIds, context.text], [['p1'], 'Paper: Paper One'])
+  assert.deepEqual(adapter.docs(target, { excluded: new Set(['p1', 'p2']) }).map(doc => doc.id), ['p1', 'p2'])
+})
+
+test('a graph node without its own paper sends neither its label nor its text', () => {
+  const live = {
+    nodeId: 'note:p1:n1', nodeType: 'note', nodeLabel: 'Secret note', graphContext: 'Focused Note: secret', primaryDocId: 'p1', relatedDocIds: ['p2'],
+    papers: [{ id: 'p1', title: 'Paper One' }, { id: 'p2', title: 'Paper Two' }], paperCount: 2,
+  }
+  const adapter = createGraphAdapter({ graph: () => ({ isMounted: () => true, getAiContext: () => live }) })
+  const context = adapter.getContext({ kind: 'graph', id: 'graph' }, { excluded: new Set(['p1']) })
+  assert.doesNotMatch(JSON.stringify(context), /secret|p1/i)
+  assert.deepEqual(context.relatedDocIds, ['p2'])
 })

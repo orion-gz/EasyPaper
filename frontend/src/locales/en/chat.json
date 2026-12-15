@@ -1,6 +1,7 @@
 {
   "placeholder": "Ask about this document…",
   "composer.removeQuote": "Remove quoted context",
+  "composer.removeDoc": "Remove from references: {{title}}",
   "composer.send": "Send message",
   "composer.stop": "Stop generating",
   "compare.promptMethod": "Compare the core methodologies and design choices.",

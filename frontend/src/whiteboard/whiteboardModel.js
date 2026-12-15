@@ -1187,16 +1187,19 @@ function aiItemName(item) {
 /**
  * The board as plain lines for an AI question: frames, papers, text items in z-order,
  * then labelled links. `itemIds` (a Set) limits it to those items; null means the whole board.
+ * `excluded` (a Set of doc ids) leaves out those papers and every item taken from them.
  * Returns the text (cut at `maxChars`) and the paper ids it mentions (first 6).
  */
-export function serializeBoardForAi(state, itemIds = null, { maxChars = 12000 } = {}) {
+export function serializeBoardForAi(state, itemIds = null, { maxChars = 12000, excluded = null } = {}) {
+  const isExcluded = docId => Boolean(docId && excluded?.has(docId))
   const items = Object.values(state.items || {})
+    .filter(item => !isExcluded(item.docId || item.sourceDocId || state.groups?.[item.groupId]?.docId))
   const included = itemIds ? items.filter(item => itemIds.has(item.id)) : items
   const ids = new Set(included.map(item => item.id))
   const groupIds = new Set(included.map(item => item.groupId).filter(Boolean))
   const inside = (frame, item) => item.x >= frame.x && item.y >= frame.y && item.x + (item.w || 0) <= frame.x + frame.w && item.y + (item.h || 0) <= frame.y + frame.h
   const frames = Object.values(state.frames || {}).filter(frame => !itemIds || itemIds.has(frame.id) || included.some(item => inside(frame, item)))
-  const groups = Object.values(state.groups || {}).filter(group => groupIds.has(group.id) || (!itemIds && group.docId))
+  const groups = Object.values(state.groups || {}).filter(group => !isExcluded(group.docId) && (groupIds.has(group.id) || (!itemIds && group.docId)))
   const lines = [
     ...frames.map(frame => `Frame: ${frame.title || ''}`),
     ...groups.map(group => `Paper: ${group.title || group.filename || group.docId}`),

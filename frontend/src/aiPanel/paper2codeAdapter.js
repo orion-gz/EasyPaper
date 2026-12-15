@@ -81,6 +81,7 @@ export function createPaper2CodeAdapter({ page, composerTools = null, modelSelec
       const context = live(target)
       return { targetType: context?.targetType || 'concept', conceptId: context?.conceptId || null }
     },
+    docs: target => (target.label ? [{ id: target.id, title: target.label }] : []),
     totalPages: target => Number(live(target)?.totalPages) || 0,
     scopeLabel: target => live(target)?.scope || '',
     starterPrompt: () => t('paper2code:chat.starterVariables'),
