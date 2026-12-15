@@ -529,6 +529,56 @@ test('wheel zoom batches input and eases toward the final scale', async ({ page 
   })).toBe(0)
 })
 
+test('wheel zoom resizes the page frame with the page and commits without a jump', async ({ page }) => {
+  const doc = { id: 'zoom-frame', filename: 'Zoom.pdf', total_pages: 4, metadata: { title: 'Zoom' }, translated_pages: [] }
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.route('**/api/library/zoom-frame/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(4) }))
+  await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null } }))
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=zoom-frame' })
+  const wrapper = activeReader(page).locator('.pdf-page-wrapper[data-page="2"]')
+  await expect(wrapper.locator('canvas[data-rendered]')).toHaveCount(1)
+  await wrapper.evaluate(node => node.closest('.page-pair').scrollIntoView({ block: 'start', behavior: 'instant' }))
+  const result = await wrapper.evaluate(async node => {
+    const scroll = node.closest('#viewer-scroll-container')
+    const pair = node.closest('.page-pair')
+    const box = scroll.getBoundingClientRect()
+    const focusY = box.top + box.height * 0.4
+    const samples = []
+    let sampling = true
+    const sample = () => {
+      const page = node.getBoundingClientRect()
+      samples.push({
+        page: page.width,
+        frame: pair.getBoundingClientRect().width - page.width,
+        translation: pair.querySelector('.trans-page-block').getBoundingClientRect().height - page.height,
+        focus: (focusY - page.top) / page.height,
+      })
+      if (sampling) requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+    for (let i = 0; i < 15; i++) {
+      scroll.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -8, clientY: focusY, bubbles: true, cancelable: true }))
+      await new Promise(resolve => setTimeout(resolve, 16))
+    }
+    while (node.style.transform) await new Promise(requestAnimationFrame)
+    for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame)
+    sampling = false
+    const spread = key => Math.max(...samples.map(s => s[key])) - Math.min(...samples.map(s => s[key]))
+    return {
+      frame: spread('frame'), translation: spread('translation'), focus: spread('focus'),
+      grew: samples.at(-1).page / samples[0].page, overshoot: Math.max(...samples.map(s => s.page)) - samples.at(-1).page,
+    }
+  })
+  expect(result.grew).toBeGreaterThan(1.2)
+  // The card frame and translation block move with the page in every frame.
+  expect(result.frame).toBeLessThan(3)
+  expect(result.translation).toBeLessThan(6)
+  // The point under the pointer stays put, and the commit does not rescale the page twice.
+  expect(result.focus).toBeLessThan(0.01)
+  expect(result.overshoot).toBeLessThan(3)
+})
+
 test('expanded memo margins retain their footprint while scrolling away and back', async ({ page }) => {
   test.setTimeout(60000)
   const doc = { id: 'margin-pages', filename: 'Margins.pdf', total_pages: 60, metadata: {}, translated_pages: [] }
