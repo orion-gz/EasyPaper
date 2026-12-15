@@ -9170,6 +9170,12 @@ body.light-theme .pdf-equation-explain-btn {
   scroll-behavior: smooth;
 }
 
+/* 설정 대화상자: 스크롤은 유지하고 스크롤바만 숨긴다. */
+.settings-nav.modal-tabs,
+.settings-content { scrollbar-width: none; }
+.settings-nav.modal-tabs::-webkit-scrollbar,
+.settings-content::-webkit-scrollbar { display: none; }
+
 .settings-content .tab-pane {
   max-height: none;
   overflow: visible;
