@@ -140,3 +140,18 @@ test('Figure/Table AI 자동 설명 설정은 기본 꺼짐이며 모드별로 �
   assert.equal(getModeSetting('figureAutoExplain', 'research', storage), true)
   assert.equal(getModeSetting('figureAutoExplain', 'general', storage), false)
 })
+
+test('문서 처리 시 Figure/Table/수식 AI 설명 자동 생성 설정은 기본 manual이며 모드별로 독립 저장한다', () => {
+  const storage = memoryStorage()
+  assert.equal(getModeDefaults('research').figureExplanationMode, 'manual')
+  assert.equal(getModeDefaults('general').figureExplanationMode, 'manual')
+  assert.equal(getModeSetting('figureExplanationMode', 'research', storage), 'manual')
+
+  setModeSetting('figureExplanationMode', 'research', 'auto', storage)
+  assert.equal(storage.getItem(modeSettingStorageKey('figureExplanationMode', 'research')), 'auto')
+  assert.equal(getModeSetting('figureExplanationMode', 'research', storage), 'auto')
+  assert.equal(getModeSetting('figureExplanationMode', 'general', storage), 'manual')
+
+  storage.setItem(modeSettingStorageKey('figureExplanationMode', 'general'), 'unexpected')
+  assert.equal(getModeSetting('figureExplanationMode', 'general', storage), 'manual')
+})

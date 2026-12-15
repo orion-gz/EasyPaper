@@ -609,3 +609,68 @@ test('renderFigureExplanations upgrades math-pending once window.katex becomes a
     globalThis.window = origWin
   }
 })
+
+test('cacheOnly mode displays cached explanations without triggering explain calls or empty spinners', async () => {
+  const origDoc = globalThis.document
+  globalThis.document = {
+    createElement: tag => makeMiniElement(tag),
+    createTextNode: text => ({ nodeType: 3, textContent: String(text) }),
+  }
+  try {
+    const root = makeMiniElement('div')
+    const slotCached = makeMiniElement('div')
+    slotCached.className = 'figure-preview-ai-slot'
+    slotCached.setAttribute('data-figure-key', 'Figure 1#2')
+    const slotMissing = makeMiniElement('div')
+    slotMissing.className = 'figure-preview-ai-slot'
+    slotMissing.setAttribute('data-figure-key', 'Table 1#3')
+    root.append(slotCached, slotMissing)
+
+    const explainCalls = []
+    let latestItems = []
+    const controller = createFigureExplanationController({
+      fetchResult: async (_, target) => (
+        target.label === 'Figure 1'
+          ? { status: 'complete', explanation: 'Pre-generated summary of Figure 1.' }
+          : { status: 'not_analyzed' }
+      ),
+      explain: async (_, target, force) => {
+        explainCalls.push({ label: target.label, force })
+        return { status: 'complete', explanation: `Regenerated ${target.label}` }
+      },
+      onChange: items => {
+        latestItems = items
+        renderFigureExplanations(root, items, { t: key => key, run: (k, f) => controller.run(k, f), reposition: () => {} })
+      },
+    })
+
+    controller.open(
+      ctx,
+      [{ label: 'Figure 1', page: 2 }, { label: 'Table 1', page: 3 }],
+      { delay: 0, cacheOnly: true },
+    )
+    // While checking, cacheOnly must not render loading sections
+    assert.equal(slotCached.querySelectorAll('.figure-preview-ai').length, 0)
+    assert.equal(slotMissing.querySelectorAll('.figure-preview-ai').length, 0)
+
+    await flush()
+    await new Promise(resolve => setTimeout(resolve, 15))
+    controller.resumeAuto(0)
+    await flush()
+
+    assert.equal(explainCalls.length, 0)
+    assert.equal(latestItems[0].state, 'complete')
+    assert.equal(latestItems[1].state, 'not_analyzed')
+    assert.equal(slotCached.querySelectorAll('.figure-preview-ai').length, 1)
+    assert.equal(slotMissing.querySelectorAll('.figure-preview-ai').length, 0)
+
+    // Manual regenerate on a displayed cached explanation still works
+    await controller.run('Figure 1#2')
+    assert.equal(explainCalls.length, 1)
+    assert.equal(explainCalls[0].force, true)
+    assert.equal(latestItems[0].result.explanation, 'Regenerated Figure 1')
+    controller.close()
+  } finally {
+    globalThis.document = origDoc
+  }
+})

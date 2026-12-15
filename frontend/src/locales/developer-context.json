@@ -10086,6 +10086,21 @@
   "settings:figureAutoExplainDescription": {
     "description": "Helper description under the figure/table auto-explain toggle warning that it uses AI tokens."
   },
+  "settings:automationDocumentProcessing": {
+    "description": "Section title in Settings -> AI Generation grouping background tasks that auto-generate during new document processing."
+  },
+  "settings:automationDocumentProcessingNote": {
+    "description": "Helper note under the document processing auto-generation section explaining toggles default to off and use extra AI tokens."
+  },
+  "settings:automationChatResponse": {
+    "description": "Section title in Settings -> AI Generation grouping optional AI chat response features."
+  },
+  "settings:autoGenerateFigureExplanations": {
+    "description": "Toggle label in Settings -> AI Generation -> Document processing to pre-generate overlay AI explanations for extracted figures, tables, and equations."
+  },
+  "settings:autoGenerateFigureExplanationsDescription": {
+    "description": "Helper description under the background figure/table/equation explanation toggle warning that it uses AI tokens."
+  },
   "settings:modelGroup.figureTitle": {
     "description": "Section title for Figure/Table overlay AI explanation model override inside Settings -> AI Model -> Detailed Settings."
   },

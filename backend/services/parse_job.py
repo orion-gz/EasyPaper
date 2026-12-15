@@ -542,3 +542,13 @@ def start_processing_after_classification(doc_id: str, sessions: dict) -> None:
     if options.get("summary_mode") == "auto" and latest_task(doc_id, "summary") is None:
         from services.insight_job import start_summary_job
         start_summary_job(doc_id, pages, target, title, doc["document_mode"], doc["document_type"], resolved)
+    if (
+        options.get("figure_explanation_mode") == "auto"
+        and len(pages) < LONG_DOCUMENT_PAGE_THRESHOLD
+        and latest_task(doc_id, "figure_explanations") is None
+    ):
+        try:
+            from services.figure_explanation import start_figure_explanation_job
+            start_figure_explanation_job(doc_id, target)
+        except Exception as exc:
+            print(f"[Upload {doc_id}] Figure/Table/Equation AI 자동 설명 시작 생략: {exc}")

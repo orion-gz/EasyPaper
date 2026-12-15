@@ -165,8 +165,8 @@ export async function uploadPDF(file, options, onProgress) {
   const formData = new FormData()
   formData.append('file', file)
 
-  const { targetLang, sourceLang = "auto", style, ignoreMath, ignoreTable, ignoreRefs, translationMode, keywordMode, summaryMode, documentMode, documentType, classificationMethod = 'manual' } = options
-  const query = `?target_lang=${encodeURIComponent(targetLang)}&source_lang=${encodeURIComponent(sourceLang)}&style=${style}&ignore_math=${ignoreMath}&ignore_table=${ignoreTable}&ignore_refs=${ignoreRefs}&translation_mode=${encodeURIComponent(translationMode || 'auto')}&keyword_mode=${encodeURIComponent(keywordMode || 'manual')}&summary_mode=${encodeURIComponent(summaryMode || 'manual')}`
+  const { targetLang, sourceLang = "auto", style, ignoreMath, ignoreTable, ignoreRefs, translationMode, keywordMode, summaryMode, figureExplanationMode, documentMode, documentType, classificationMethod = 'manual' } = options
+  const query = `?target_lang=${encodeURIComponent(targetLang)}&source_lang=${encodeURIComponent(sourceLang)}&style=${style}&ignore_math=${ignoreMath}&ignore_table=${ignoreTable}&ignore_refs=${ignoreRefs}&translation_mode=${encodeURIComponent(translationMode || 'auto')}&keyword_mode=${encodeURIComponent(keywordMode || 'manual')}&summary_mode=${encodeURIComponent(summaryMode || 'manual')}&figure_explanation_mode=${encodeURIComponent(figureExplanationMode || 'manual')}`
   const classificationQuery = "&document_mode=" + encodeURIComponent(documentMode || "research") + "&document_type=" + encodeURIComponent(documentType || "research_paper") + "&classification_method=" + encodeURIComponent(classificationMethod)
   const uploadId = crypto.randomUUID()
 
@@ -1157,6 +1157,7 @@ export async function importURL(url, options, onProgress) {
     translation_mode: options.translationMode || 'auto',
     keyword_mode: options.keywordMode || 'manual',
     summary_mode: options.summaryMode || 'manual',
+    figure_explanation_mode: options.figureExplanationMode || 'manual',
     document_mode: options.documentMode || 'research',
     document_type: options.documentType || 'research_paper',
     classification_method: options.classificationMethod || 'manual',

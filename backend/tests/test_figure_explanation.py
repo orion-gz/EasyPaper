@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import time
 
@@ -869,6 +870,180 @@ def test_equation_explanation_api_named_and_unnumbered_bbox(test_client, isolate
     calls_before = len(captured)
     assert test_client.post(url, json={"label": "Equation", "figure_page": 99, "bbox": bbox}).status_code == 404
     assert len(captured) == calls_before
+
+
+def test_collect_explainable_targets_filters_deduplicates_and_orders():
+    from services.figure_explanation import _collect_explainable_targets
+
+    images = [
+        {"page": 2, "top": 50, "left": 10, "label": "Table 1"},
+        {"page": 1, "top": 40, "left": 5, "label": "Figure 1"},
+        {"page": 1, "top": 40, "left": 5, "label": "Figure  1"},
+        {"page": 1, "top": 10, "left": 5, "label": "Equation 1"},
+        {"page": 1, "top": 60, "left": 5, "label": "Equation"},
+        {"page": 2, "top": 20, "left": 5, "label": "NotALabel"},
+        {"page": 0, "top": 10, "left": 5, "label": "Figure 2"},
+    ]
+    assert _collect_explainable_targets(images) == [
+        ("Equation 1", 1),
+        ("Figure 1", 1),
+        ("Table 1", 2),
+    ]
+
+
+def test_background_figure_explanation_job_pregenerates_skips_cached_and_aborts_on_non_retryable(
+    isolated_dirs, tmp_path, monkeypatch,
+):
+    from services import figure_explanation
+    from services.document_tasks import get_task
+
+    pdf_path = tmp_path / "batch.pdf"
+    pdf = fitz.open()
+    pdf.new_page().insert_text((40, 80), "Figure 1 and Equation 1 appear here.")
+    pdf.new_page().insert_text((40, 80), "Table 1 appears here.")
+    pdf.save(str(pdf_path))
+    pdf.close()
+
+    isolated_dirs["db"].db_save_document("doc-batch", "testuser", "batch.pdf", str(pdf_path), 2, {"title": "Batch"})
+    regions = [
+        {"page": 1, "left": 10, "top": 15, "width": 40, "height": 20, "label": "Figure 1", "caption": "Fig 1"},
+        {"page": 1, "left": 10, "top": 45, "width": 40, "height": 5, "label": "Equation 1", "caption": None},
+        {"page": 2, "left": 10, "top": 20, "width": 50, "height": 20, "label": "Table 1", "caption": "Tab 1"},
+    ]
+
+    llm_calls = []
+
+    async def fake_stream_chat(system_prompt, history_messages, **kwargs):
+        llm_calls.append(history_messages[0]["content"])
+        yield f"Auto explanation #{len(llm_calls)}"
+
+    monkeypatch.setattr("services.library.get_pdf_path", lambda _doc_id: str(pdf_path))
+    monkeypatch.setattr("services.cache.get_cached_images", lambda *_a, **_k: regions)
+    monkeypatch.setattr("services.reparse.load_document_pages", lambda *_a, **_k: [
+        {"page_num": 1, "text": "Figure 1 and Eq. (1)."},
+        {"page_num": 2, "text": "Table 1 results."},
+    ])
+    monkeypatch.setattr("services.llm_client.stream_chat", fake_stream_chat)
+    monkeypatch.setattr("config.get_figure_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_figure_model", lambda: "gpt-4o-mini")
+
+    async def _run_batch():
+        task = figure_explanation.start_figure_explanation_job("doc-batch", "ko")
+        assert task is not None
+        assert task["kind"] == "figure_explanations"
+        worker = figure_explanation._batch_tasks.get("doc-batch")
+        if worker is not None:
+            await worker
+        return task["id"]
+
+    task_id = asyncio.run(_run_batch())
+    done = get_task(task_id)
+    assert done["status"] == "succeeded"
+    assert done["completed_pages"] == [1, 2]
+    assert len(llm_calls) == 3
+
+    doc = isolated_dirs["db"].db_get_document("doc-batch")
+    for label, page in (("Figure 1", 1), ("Equation 1", 1), ("Table 1", 2)):
+        cached = figure_explanation.get_cached_explanation(doc, label, page, "ko")
+        assert cached["status"] == "complete"
+    assert isolated_dirs["db"].db_has_page_insight("doc-batch", "figure_explanation", page_num=0) is True
+
+    # Running again skips all cached targets without calling LLM
+    task_id_2 = asyncio.run(_run_batch())
+    assert get_task(task_id_2)["status"] == "succeeded"
+    assert len(llm_calls) == 3
+
+    # Non-retryable vision_unsupported error aborts remaining pages early
+    isolated_dirs["db"].db_save_document("doc-novision", "testuser", "nv.pdf", str(pdf_path), 2, {"title": "NV"})
+
+    async def fail_vision(*_a, **_k):
+        raise RuntimeError("This model does not support vision image input")
+        yield ""
+
+    monkeypatch.setattr("services.llm_client.stream_chat", fail_vision)
+
+    async def _run_fail():
+        task = figure_explanation.start_figure_explanation_job("doc-novision", "ko")
+        worker = figure_explanation._batch_tasks.get("doc-novision")
+        if worker is not None:
+            await worker
+        return task["id"]
+
+    failed_id = asyncio.run(_run_fail())
+    failed = get_task(failed_id)
+    assert failed["status"] == "failed"
+    assert failed["last_error_code"] == "vision_unsupported"
+
+    # Empty images list skips task creation altogether
+    isolated_dirs["db"].db_save_document("doc-empty", "testuser", "empty.pdf", str(pdf_path), 1, {"title": "Empty"})
+    monkeypatch.setattr("services.cache.get_cached_images", lambda *_a, **_k: [])
+    assert figure_explanation.start_figure_explanation_job("doc-empty", "ko") is None
+
+
+def test_parse_job_triggers_figure_explanations_only_when_auto_and_under_page_limit(
+    isolated_dirs, tmp_path, monkeypatch,
+):
+    from services import parse_job
+    from services.document_tasks import create_task
+
+    pdf_path = tmp_path / "p.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4")
+
+    started = []
+    monkeypatch.setattr("services.figure_explanation.start_figure_explanation_job", lambda doc_id, lang: started.append((doc_id, lang)))
+    monkeypatch.setattr("routers.primer._ensure_generation_started", lambda *a, **k: None)
+    monkeypatch.setattr("services.knowledge_graph.schedule_initial_graph_sync", lambda *a, **k: None)
+    monkeypatch.setattr("services.paper2code.start_eligibility_task", lambda *a, **k: None)
+    monkeypatch.setattr("services.translation_job.start_job", lambda *a, **k: None)
+
+    def make_doc(doc_id, mode, page_count):
+        isolated_dirs["db"].db_save_document(doc_id, "testuser", f"{doc_id}.pdf", str(pdf_path), page_count, {"title": doc_id})
+        create_task(doc_id, "parse", {
+            "translation_mode": "manual",
+            "keyword_mode": "manual",
+            "summary_mode": "manual",
+            "figure_explanation_mode": mode,
+            "target_lang": "ko",
+        }, status="succeeded")
+        return {
+            doc_id: {
+                "pdf_path": str(pdf_path),
+                "filename": f"{doc_id}.pdf",
+                "pages": [{"page_num": i + 1, "text": "x"} for i in range(page_count)],
+                "source_language": "en",
+                "detected_source_language": "en",
+                "preferred_target_language": "ko",
+                "metadata": {"title": doc_id},
+            }
+        }
+
+    parse_job.start_processing_after_classification("doc-manual", make_doc("doc-manual", "manual", 3))
+    assert started == []
+
+    parse_job.start_processing_after_classification("doc-long", make_doc("doc-long", "auto", 55))
+    assert started == []
+
+    parse_job.start_processing_after_classification("doc-auto", make_doc("doc-auto", "auto", 4))
+    assert started == [("doc-auto", "ko")]
+
+
+def test_images_endpoint_reports_has_figure_explanations(test_client, isolated_dirs, tmp_path, monkeypatch):
+    pdf_path = tmp_path / "img_flag.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4 fake")
+    isolated_dirs["db"].db_save_document("doc-flag", "testuser", "flag.pdf", str(pdf_path), 1, {"title": "Flag"})
+    monkeypatch.setattr("routers.library.get_pdf_path", lambda _doc_id: str(pdf_path))
+    monkeypatch.setattr("services.pdf_parser.extract_pdf_images", lambda *_a, **_k: [{"page": 1, "label": "Figure 1"}])
+
+    res1 = test_client.get("/api/library/doc-flag/images")
+    assert res1.status_code == 200
+    assert res1.json()["has_figure_explanations"] is False
+
+    isolated_dirs["db"].db_save_page_insight(
+        "doc-flag", 0, "figure_explanation", '{"status": "complete"}', suffix="abc", content_revision=1,
+    )
+    res2 = test_client.get("/api/library/doc-flag/images")
+    assert res2.status_code == 200
+    assert res2.json()["has_figure_explanations"] is True
 
 
 

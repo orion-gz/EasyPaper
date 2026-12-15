@@ -22,14 +22,15 @@ function multipagePdf(count, contentForPage) {
   return Buffer.from(pdf)
 }
 
-async function openFigureReader(page, { autoExplain = false, trigger = 'click', onExplainRoute } = {}) {
+async function openFigureReader(page, { autoExplain = false, figureExplanationMode = 'manual', hasFigureExplanations = false, trigger = 'click', onExplainRoute } = {}) {
   const labels = ['Figure 1', 'Table 1', 'Equation 1']
   const doc = { id: 'fig-doc', filename: 'Figures.pdf', total_pages: 2, metadata: { title: 'Figures' }, translated_pages: [] }
   await mockBaseRoutes(page, { documents: [doc] })
-  await page.addInitScript(({ autoExplain, trigger }) => {
+  await page.addInitScript(({ autoExplain, figureExplanationMode, trigger }) => {
     localStorage.setItem('easypaper_figure_overlay_trigger_research', trigger)
     localStorage.setItem('easypaper_figure_auto_explain_research', String(autoExplain))
-  }, { autoExplain, trigger })
+    localStorage.setItem('easypaper_figure_explanation_mode_research', figureExplanationMode)
+  }, { autoExplain, figureExplanationMode, trigger })
 
   await page.route('**/api/library/fig-doc/pdf', route => route.fulfill({
     contentType: 'application/pdf',
@@ -40,6 +41,7 @@ async function openFigureReader(page, { autoExplain = false, trigger = 'click', 
     json: {
       start: 1,
       end: 2,
+      has_figure_explanations: hasFigureExplanations,
       images: labels.map(label => ({ page: 2, label, left: 10, top: 20, width: 30, height: 20, caption: `${label}: Sample caption.` })),
     },
   }))
@@ -421,4 +423,53 @@ test('error states show vision_unsupported with working retry and lab_cli_image_
   await markers.nth(1).click()
   await expect(ai).toContainText(/Lab Mode/i)
   await expect(ai.locator('.figure-preview-ai-action')).toBeHidden()
+})
+
+test('automation tab separates document and AI answer sections and pre-generated cache displays even when viewer auto-explain is OFF', async ({ page }) => {
+  const { reader, markers, requests } = await openFigureReader(page, {
+    autoExplain: false,
+    figureExplanationMode: 'auto',
+    hasFigureExplanations: true,
+    trigger: 'click',
+    onExplainRoute: async (route, entry) => {
+      if (entry.method === 'GET' && entry.label === 'Figure 1') {
+        return route.fulfill({
+          json: {
+            status: 'complete',
+            label: 'Figure 1',
+            kind: 'Figure',
+            page: 2,
+            explanation: 'Pre-generated background explanation for Figure 1.',
+          },
+        })
+      }
+      return route.fulfill({ json: { status: 'not_analyzed' } })
+    },
+  })
+
+  // Cached Figure 1 displays immediately via GET only (no POST)
+  await markers.nth(0).click()
+  const preview = reader.locator('.figure-preview-tooltip:not(.hidden)')
+  await expect(preview.locator('.figure-preview-ai')).toContainText('Pre-generated background explanation for Figure 1.')
+
+  // Uncached Table 1 renders no AI section and triggers no POST
+  await preview.locator('.figure-preview-close').click()
+  await markers.nth(1).click()
+  await expect(preview).toBeVisible()
+  await page.waitForTimeout(200)
+  await expect(preview.locator('.figure-preview-ai')).toHaveCount(0)
+  expect(requests.filter(r => r.method === 'POST')).toEqual([])
+
+  // Settings -> AI Automation tab shows clearly separated sections and persists toggle
+  await page.locator('#sidebar-settings-btn').click()
+  await page.locator('#settings-nav-automation').click()
+  await expect(page.locator('#settings-automation-doc-section #settings-automation-title')).toHaveText(/문서 처리 시 자동 생성|Auto-generate during document processing/)
+  await expect(page.locator('#settings-automation-chat-section #settings-automation-chat-title')).toHaveText(/AI 답변 시 자동 생성|Auto-generate with AI answers/)
+
+  const figAutoGenToggle = page.locator('#setting-auto-generate-figure-explanations')
+  const figAutoGenLabel = page.locator('label.toggle-switch:has(#setting-auto-generate-figure-explanations)')
+  await expect(figAutoGenToggle).toBeChecked()
+  await figAutoGenLabel.click()
+  await expect(figAutoGenToggle).not.toBeChecked()
+  expect(await page.evaluate(() => localStorage.getItem('easypaper_figure_explanation_mode_research'))).toBe('manual')
 })

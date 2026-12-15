@@ -209,6 +209,7 @@ const state = {
   username: 'admin',           // 현재 로그인한 사용자명 저장
   availableOllamaModels: [],   // Ollama에서 설치된 모델 목록
   documentImages: [],          // 문서 내 이미지 좌표 목록
+  documentHasFigureExplanations: false, // 캐시된 그림·표·수식 AI 설명 보유 여부
   referenceMap: {},            // 참고문헌 번호 -> 원문 텍스트 맵
   citationStyle: null,         // 'number' | 'author-year' | 'mixed' | null(미감지) - detectCitationStyle 결과
   referencesHeaderPageNum: null, // References/참고문헌 섹션이 시작되는 페이지 번호(감지 전엔 null)
@@ -817,7 +818,7 @@ function initializeSettingsInformationArchitecture() {
   for (const id of ['setting-default-zoom', 'setting-toolbar-position', 'setting-disable-hover-tooltip']) {
     moveSettingsGroup(id, viewerBody)
   }
-  for (const id of ['setting-auto-generate-keywords', 'setting-disable-suggested-questions', 'setting-disable-a2ui-widgets', 'setting-disable-a2ui-sandbox']) {
+  for (const id of ['setting-auto-generate-keywords', 'setting-disable-suggested-questions']) {
     moveSettingsGroup(id, automationBody)
   }
   moveSettingsGroup('clear-cache-btn', dataSystemBody)
@@ -947,6 +948,7 @@ const settingA2uiSandboxOllamaNote = $('setting-a2ui-sandbox-ollama-note')
 const settingToolbarAutoHide = $('setting-toolbar-autohide')
 const settingAutoGenerateKeywords = $('setting-auto-generate-keywords')
 const settingAutoGenerateSummaries = $('setting-auto-generate-summaries')
+const settingAutoGenerateFigureExplanations = $('setting-auto-generate-figure-explanations')
 
 for (const id of ['login-ui-locale', 'onboarding-ui-locale', 'setting-ui-locale']) {
   const selector = $(id)
@@ -1224,6 +1226,10 @@ function getKeywordMode(documentMode = null) {
 
 function getSummaryMode(documentMode = null) {
   return getModeSetting('summaryMode', getActiveSettingsMode(documentMode))
+}
+
+function getFigureExplanationMode(documentMode = null) {
+  return getModeSetting('figureExplanationMode', getActiveSettingsMode(documentMode))
 }
 
 function applyModeViewerSettings(documentMode) {
@@ -1537,6 +1543,9 @@ function syncModeSettings(documentMode) {
   settingIgnoreRefs.checked = options.ignoreRefs
   settingAutoGenerateKeywords.checked = getKeywordMode(settingsTranslationModeContext) === 'auto'
   settingAutoGenerateSummaries.checked = getSummaryMode(settingsTranslationModeContext) === 'auto'
+  if (settingAutoGenerateFigureExplanations) {
+    settingAutoGenerateFigureExplanations.checked = getFigureExplanationMode(settingsTranslationModeContext) === 'auto'
+  }
   settingDisableInsights.checked = !getModeSetting('disableInsights', settingsTranslationModeContext)
   settingDisableCitationOverlay.checked = !getModeSetting('disableCitationOverlay', settingsTranslationModeContext)
   settingDisableFigureOverlay.checked = !getModeSetting('disableFigureOverlay', settingsTranslationModeContext)
@@ -1560,7 +1569,7 @@ function syncModeSettings(documentMode) {
 
   settingsModeBadge.textContent = isGeneral ? '일반 문서 모드' : '연구 모드'
   settingsTranslationHeading.textContent = '번역'
-  settingsAutomationTitle.textContent = '문서 처리 자동 생성'
+  settingsAutomationTitle.textContent = t('settings:automationDocumentProcessing')
   settingsReadingToolsLabel.textContent = t('settings:viewerReadingTools')
   settingsKeywordsLabel.textContent = isGeneral ? '고급 어휘 자동 생성' : '키워드·단어 자동 생성'
   settingsKeywordsDescription.textContent = isGeneral
@@ -1636,7 +1645,7 @@ function resetState() {
   Object.assign(state, {
     sessionId: null, filename: null, title: null, totalPages: 0, currentPage: 1,
     zoom: 1.5, translationCache: {}, translationWarnings: {}, translationSentences: {}, translatingPages: new Set(), translatedPages: new Set(), pollingTimer: null,
-    activeHighlightColor: '#eab308', activeUnderlineColor: '#ef4444', isCropMode: false, documentImages: [], referenceMap: {},
+    activeHighlightColor: '#eab308', activeUnderlineColor: '#ef4444', isCropMode: false, documentImages: [], documentHasFigureExplanations: false, referenceMap: {},
     citationStyle: null, referencesHeaderPageNum: null
   })
   if (typeof toggleCropMode === 'function') toggleCropMode(false)
@@ -1802,6 +1811,7 @@ async function handleFiles(uploadItems, targetFolderId = null) {
         translationMode: getTranslationMode(classification.documentMode),
         keywordMode: getKeywordMode(classification.documentMode),
         summaryMode: getSummaryMode(classification.documentMode),
+        figureExplanationMode: getFigureExplanationMode(classification.documentMode),
         documentMode: classification.documentMode,
         documentType: classification.documentType,
         classificationMethod: classification.classificationMethod,
@@ -5897,6 +5907,9 @@ function persistGeneralSettingsToStorage() {
   setModeSetting('translationMode', settingsTranslationModeContext, settingTranslationMode.value)
   setModeSetting('keywordMode', settingsTranslationModeContext, settingAutoGenerateKeywords.checked ? 'auto' : 'manual')
   setModeSetting('summaryMode', settingsTranslationModeContext, settingAutoGenerateSummaries.checked ? 'auto' : 'manual')
+  if (settingAutoGenerateFigureExplanations) {
+    setModeSetting('figureExplanationMode', settingsTranslationModeContext, settingAutoGenerateFigureExplanations.checked ? 'auto' : 'manual')
+  }
   setModeSetting('ignoreMath', settingsTranslationModeContext, settingIgnoreMath.checked)
   setModeSetting('ignoreTable', settingsTranslationModeContext, settingIgnoreTable.checked)
   setModeSetting('ignoreRefs', settingsTranslationModeContext, settingIgnoreRefs.checked)
@@ -6097,7 +6110,7 @@ window.addEventListener('storage', event => {
   if (!state.sessionId) return
   const mode = normalizeSettingsMode(state.currentDocumentMode)
   if (event.key === `easypaper_reference_auto_analysis_${mode}`) hideCitationTooltip()
-  if (event.key === `easypaper_figure_auto_explain_${mode}`) hideFigurePreviewTooltip()
+  if (event.key === `easypaper_figure_auto_explain_${mode}` || event.key === `easypaper_figure_explanation_mode_${mode}`) hideFigurePreviewTooltip()
   if (event.key === `easypaper_figure_overlay_trigger_${mode}`) {
     state.figureOverlayTrigger = getModeSetting('figureOverlayTrigger', mode)
     hideFigurePreviewTooltip()
@@ -6267,9 +6280,10 @@ document.querySelectorAll('[data-api-key-delete]').forEach(button => {
   })
 })
 
-;[settingAutoGenerateKeywords, settingAutoGenerateSummaries].forEach(el => {
+;[settingAutoGenerateKeywords, settingAutoGenerateSummaries, settingAutoGenerateFigureExplanations].forEach(el => {
   if (el) el.addEventListener('change', () => {
     persistGeneralSettingsToStorage()
+    if (el === settingAutoGenerateFigureExplanations) hideFigurePreviewTooltip()
     showToast('일반 설정이 저장되었습니다.', 'success')
   })
 })
@@ -11581,6 +11595,7 @@ function resetImageWindow() {
   if (imageWindow?.rafId) cancelAnimationFrame(imageWindow.rafId)
   imageWindow = null
   state.documentImages = []
+  state.documentHasFigureExplanations = false
   updateImageExtractIndicator({ state: 'idle' })
 }
 
@@ -11743,7 +11758,8 @@ async function fetchImageWindow(docId, page, windowState) {
     const imgRes = await fetchLibraryDocImages(docId, page, single)
     if (imageWindow !== windowState || state.currentDocId !== docId) return
     succeeded = true
-    const { start = 1, end = state.totalPages, images, provisional = false, extraction_status: serverStatus } = imgRes
+    const { start = 1, end = state.totalPages, images, provisional = false, extraction_status: serverStatus, has_figure_explanations: hasFigureExplanations } = imgRes
+    if (hasFigureExplanations) state.documentHasFigureExplanations = true
     isProvisional = Boolean(provisional)
     for (let n = start; n <= end; n++) {
       if (isProvisional) {
@@ -16477,8 +16493,20 @@ function getOrCreateFigurePreviewTooltip() {
   })
 
   el.explanationController = createFigureExplanationController({
-    fetchResult: fetchFigureExplanation,
-    explain: explainFigure,
+    fetchResult: async (context, target) => {
+      const result = await fetchFigureExplanation(context, target)
+      if (result?.status === 'complete' && context?.docId === state.currentDocId) {
+        state.documentHasFigureExplanations = true
+      }
+      return result
+    },
+    explain: async (context, target, force) => {
+      const result = await explainFigure(context, target, force)
+      if (result?.status === 'complete' && context?.docId === state.currentDocId) {
+        state.documentHasFigureExplanations = true
+      }
+      return result
+    },
     onChange: items => renderFigureExplanations(el, items, {
       t,
       run: (key, force) => el.explanationController.run(key, force),
@@ -16647,7 +16675,12 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false, forceEx
   }
   focusModeController?.registerPreview(tooltip, boxEl, hideFigurePreviewTooltip)
   const itemsEl = tooltip.querySelector('.figure-preview-tooltip-items')
-  const shouldExplain = forceExplain || getModeSetting('figureAutoExplain', state.currentDocumentMode)
+  const autoExplainOnHover = forceExplain || getModeSetting('figureAutoExplain', state.currentDocumentMode)
+  const showCachedOnly = !autoExplainOnHover && (
+    getFigureExplanationMode(state.currentDocumentMode) === 'auto'
+    || Boolean(state.documentHasFigureExplanations)
+  )
+  const shouldExplain = autoExplainOnHover || showCachedOnly
   itemsEl.innerHTML = targets.map((target, idx) => {
     const displayLabel = displayLabelFor(target)
     const itemKind = figureTargetKind(target)
@@ -16678,7 +16711,10 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false, forceEx
       tooltip.explanationController?.open(
         { docId: state.currentDocId, targetLang: getTranslationOptions().targetLang },
         eligible,
-        { delay: forceExplain || focus || state.figureOverlayTrigger === 'click' ? 0 : 500 },
+        {
+          delay: forceExplain || focus || state.figureOverlayTrigger === 'click' ? 0 : 500,
+          cacheOnly: showCachedOnly,
+        },
       )
     } else {
       tooltip.explanationController?.close()
@@ -20089,7 +20125,7 @@ $('url-import-form')?.addEventListener('submit', async event => {
   uploadPopupTitle.textContent = t('library:import.running')
   try {
     const remembered = loadDocumentTypeOptions()[classification.documentType] || {}
-    const result = await importURL(url, { ...getTranslationOptions(classification.documentMode), ...remembered, translationMode: getTranslationMode(classification.documentMode), keywordMode: getKeywordMode(classification.documentMode), summaryMode: getSummaryMode(classification.documentMode), documentMode: classification.documentMode, documentType: classification.documentType, classificationMethod: classification.classificationMethod, fullDocument: $('url-import-full')?.checked }, (_pct, phase) => {
+    const result = await importURL(url, { ...getTranslationOptions(classification.documentMode), ...remembered, translationMode: getTranslationMode(classification.documentMode), keywordMode: getKeywordMode(classification.documentMode), summaryMode: getSummaryMode(classification.documentMode), figureExplanationMode: getFigureExplanationMode(classification.documentMode), documentMode: classification.documentMode, documentType: classification.documentType, classificationMethod: classification.classificationMethod, fullDocument: $('url-import-full')?.checked }, (_pct, phase) => {
       const labels = { checking: t('library:import.checking'), downloading: t('library:import.downloading'), complete: t('library:import.analyzed') }
       row.status.textContent = labels[phase] || t('library:import.processing')
       row.bar.style.width = `${_pct}%`

@@ -16,7 +16,7 @@ from services.db import get_db
 TASK_KINDS = {
     "parse", "translate", "keywords", "summary", "primer", "chapter_summary",
     "full_summary", "classification", "paper2code_eligibility",
-    "paper2code_generate", "paper2code_full_example",
+    "paper2code_generate", "paper2code_full_example", "figure_explanations",
 }
 TASK_STATUSES = {"queued", "running", "retry_wait", "succeeded", "partial_failed", "failed", "cancelled"}
 PAGE_STATUSES = {"queued", "running", "retry_wait", "succeeded", "failed", "cancelled"}
@@ -368,6 +368,17 @@ def recover_document_tasks(sessions: dict) -> None:
                     recover_summary_task(
                         task, document, session["pages"], session.get("pdf_path", document.get("pdf_path", "")),
                     )
+            elif task["kind"] == "figure_explanations":
+                from services.figure_explanation import start_figure_explanation_job
+                options = task["options"]
+                try:
+                    start_figure_explanation_job(
+                        task["doc_id"],
+                        options.get("target_lang", "ko"),
+                        durable_task_id=task["id"],
+                    )
+                except Exception:
+                    request_cancel(task["id"])
 
 
 def list_user_tasks(username: str) -> list[dict]:
