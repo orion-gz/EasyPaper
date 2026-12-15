@@ -80,7 +80,8 @@ body[data-theme-id] :is(#pdf-parser-inline-log, #pdf-parser-install-log) { backg
 .theme-controls { display: grid; gap: 14px; min-width: 0; }
 .theme-controls > input[type=search] { width: 100%; padding: 12px 14px; border-radius: var(--radius-md); background: var(--bg-base); }
 .theme-controls > input::placeholder { color: var(--text-muted); }
-.theme-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-height: 250px; overflow: auto; padding: 3px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.theme-presets::-webkit-scrollbar { display: none; }
+.theme-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-height: 250px; overflow: auto; padding: 3px; scrollbar-width: none; }
 .theme-editor .theme-preset { display: grid; grid-template-columns: 1fr auto; gap: 4px; padding: 8px; text-align: left; background: var(--bg-surface); border-radius: var(--radius-lg); }
 .theme-editor .theme-preset:hover { border-color: var(--text-muted); }
 .theme-editor .theme-preset[aria-pressed=true] { border-color: var(--control-accent); box-shadow: 0 0 0 1px var(--control-accent); }
