@@ -303,6 +303,9 @@ test('direct PDF equation hover buttons explain numbered and unnumbered equation
   await page.mouse.move(numberedBox.x + numberedBox.width / 2, numberedBox.y + numberedBox.height / 2)
   await expect(numberedRegion).toHaveClass(/is-hovered/)
   const numberedBtn = numberedRegion.locator('.pdf-equation-explain-btn')
+  // Resting on the equation must not open the sentence menu (700ms dwell), which would cover the button.
+  await page.waitForTimeout(1000)
+  await expect(reader.locator('#selection-menu:not(.hidden)')).toHaveCount(0)
   await numberedBtn.click()
 
   const preview = reader.locator('.figure-preview-tooltip:not(.hidden)')
@@ -314,6 +317,15 @@ test('direct PDF equation hover buttons explain numbered and unnumbered equation
   await expect(ai.locator('.math-pending')).toHaveCount(0)
   await expect(ai.locator('.katex-error')).toHaveCount(0)
   expect(requests.some(r => r.method === 'POST' && r.label === 'Equation 1' && !r.bbox)).toBe(true)
+
+  // Crossing a sentence on the way to the explanation must not open that sentence's menu behind it.
+  const crossed = await reader.locator('.textLayer span', { hasText: 'And the unnumbered' }).first().boundingBox()
+  const previewBox = await preview.boundingBox()
+  await page.mouse.move(crossed.x + 20, crossed.y + crossed.height / 2)
+  await page.mouse.move(previewBox.x + previewBox.width / 2, previewBox.y + previewBox.height / 2)
+  await page.waitForTimeout(1000)
+  await expect(preview).toBeVisible()
+  await expect(reader.locator('#selection-menu:not(.hidden)')).toHaveCount(0)
 
   // 2. Close, hover over the unnumbered equation region -> click sends bbox payload and renders display + inline KaTeX
   await preview.locator('.figure-preview-close').click()

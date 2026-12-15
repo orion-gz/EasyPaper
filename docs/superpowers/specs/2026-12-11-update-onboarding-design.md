@@ -3,9 +3,15 @@
 ## Intent
 
 Existing users don't learn about features that ship after their first run. A short dialog introduces the new
-features of the current release. Right now those are the whiteboard, the research graph, Paper2Code and the
-global AI assistant panel. This is version 2 of the tour; version 1 had only the first three. Each feature gets
-one slide with a looping demo recorded from the real app.
+features of the current release. This is version 3 of the tour:
+
+- Version 1 (1.7.0): whiteboard, research graph, Paper2Code.
+- Version 2 (1.7.0): global AI assistant panel.
+- Version 3 (1.7.1): AI answers with interactive widgets (A2UI), AI explanations of figures, tables and equations,
+  and a list of smaller improvements.
+
+Each feature gets one slide with a looping demo recorded from the real app. The smaller improvements share one
+slide with a short text list and no video. Changes that are hard to explain simply are left out of it.
 
 ## Decisions
 
@@ -18,7 +24,7 @@ one slide with a looping demo recorded from the real app.
   - Every API call is mocked with sample data, so recording needs no account and no server. Streaming endpoints
     (whiteboard AI build, Paper2Code generation) are replayed event by event, so the UI builds up as it does live.
   - The sample papers are arXiv PDFs. They are downloaded to a temp folder at record time and are not committed.
-  - Output: `frontend/public/update-onboarding/<feature>-<ko|en>-<light|dark>.webm`, about 16 MB in total.
+  - Output: `frontend/public/update-onboarding/<feature>-<ko|en>-<light|dark>.webm`, about 27 MB in total.
     The dialog picks the clip that matches the current UI language and theme. Vite copies these to
     `dist/update-onboarding/`. The backend's SPA route serves them with Range support (Starlette 0.47.2, pinned
     in `backend/requirements.txt`).
@@ -27,10 +33,13 @@ one slide with a looping demo recorded from the real app.
   - Playwright's bundled ffmpeg only writes VP8 WebM, so there is no MP4 fallback. Old macOS WebKit without WebM
     support shows an empty frame. This is a known limitation.
 - **Auto-show rule (option A).** Show once per `CURRENT_UPDATE_ONBOARDING_VERSION`.
+  - Every slide has a `since` version. The automatic tour shows only slides newer than the version the user last
+    saw, so someone who finished version 2 sees just the three new slides. A new user sees all of them.
   - If the first-run onboarding appeared during this launch, skip the tour. The user sees it on the next launch.
   - If the post-update "update complete" notice appears, open the tour after that notice closes. In every other
     case open the tour right after boot.
-- **Re-open.** Settings → Info has an `업데이트 온보딩` button to the right of the existing `온보딩` button.
+- **Re-open.** Settings → Info has an `업데이트 온보딩` button to the right of the existing `온보딩` button. It
+  shows every slide, with the newest features first.
 - **Size.** The dialog is up to 960px wide and shrinks with the viewport height, so the 16:10 video and the text
   fit without scrolling on 720px-tall screens.
 - **Research-only note.** The whiteboard, research graph and Paper2Code live in Research mode. In General mode
@@ -40,7 +49,8 @@ one slide with a looping demo recorded from the real app.
 
 - Seen state is kept in `localStorage` (`easypaper_update_onboarding_version`) and is not synced to the server.
   The server-side `onboarding_version` column covers only the first-run flow. Syncing would need a DB migration.
-- To introduce the features of a future release, edit the slide list and bump `CURRENT_UPDATE_ONBOARDING_VERSION`.
+- To introduce the features of a future release, add slides with `since` set to the new version (newest first)
+  and bump `CURRENT_UPDATE_ONBOARDING_VERSION`.
 - Accessibility:
   - The demo has a pause/play control.
   - With `prefers-reduced-motion`, the video starts paused on its final frame and the play button stays

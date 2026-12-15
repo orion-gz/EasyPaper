@@ -498,6 +498,208 @@ const annotate = {
   },
 }
 
-export const scenes = { viewer, chat, annotate, whiteboard, graph, paper2code }
+// Figure, table and equation explanation clip. The hover preview asks the server once per target, so the answer is
+// held back a moment to show the loading state.
+const explanationData = locale => ({ ...readerData(locale), explanations: {
+  'Figure 1': pick(locale,
+    'Transformer 전체 구조입니다.\n\n- **왼쪽(인코더):** 멀티헤드 어텐션과 피드포워드 층을 N번 쌓습니다.\n- **오른쪽(디코더):** 마스크 어텐션으로 뒤 단어를 가리고, 인코더 출력을 함께 참조합니다.\n- 모든 층에 잔차 연결과 정규화가 붙습니다.',
+    'The overall Transformer architecture.\n\n- **Left (encoder):** N stacked layers of multi-head attention and feed-forward.\n- **Right (decoder):** masked attention hides later words and also attends to the encoder output.\n- Every sub-layer has a residual connection and normalization.'),
+  'Table 1': pick(locale,
+    '층 종류별 계산량 비교입니다.\n\n- **셀프 어텐션:** 순차 연산이 O(1)이라 병렬 처리가 쉽습니다.\n- **순환(RNN):** 단어를 하나씩 처리해 O(n)번 걸립니다.',
+    'Cost per layer type.\n\n- **Self-attention:** O(1) sequential steps, so it runs in parallel.\n- **Recurrent:** one word at a time, so O(n) steps.'),
+  Equation: pick(locale,
+    '스케일드 닷프로덕트 어텐션의 정의입니다.\n\n- **QKᵀ:** 쿼리와 키가 얼마나 관련 있는지 내적으로 구합니다.\n- **√d_k:** 값이 커져 소프트맥스 기울기가 사라지지 않도록 나눕니다.\n- **V:** 구한 가중치로 값을 가중 평균합니다.',
+    'The definition of scaled dot-product attention.\n\n- **QKᵀ:** dot products score how relevant each key is to a query.\n- **√d_k:** scaling keeps the softmax out of its small-gradient region.\n- **V:** the resulting weights average the values.'),
+} })
+async function explanationRoutes(page, data) {
+  await readerRoutes(page)
+  await page.route('**/api/library/doc_attention/images?**', route => route.fulfill(json({ start: 1, end: 15, images: [
+    { page: 3, label: 'Figure 1', left: 30, top: 8, width: 40, height: 45, caption: 'Figure 1: The Transformer - model architecture.' },
+    { page: 6, label: 'Table 1', left: 17, top: 8, width: 66, height: 18, caption: 'Table 1: Maximum path lengths, per-layer complexity and minimum number of sequential operations for different layer types.' },
+  ] })))
+  await page.route('**/api/library/doc_attention/figures/explanation*', async route => {
+    if (route.request().method() === 'GET') return route.fulfill(json({ status: 'not_analyzed' }))
+    const { label } = route.request().postDataJSON()
+    await new Promise(done => setTimeout(done, 1300))
+    return route.fulfill(json({ status: 'complete', label, explanation: data.explanations[label] || data.explanations.Equation }))
+  })
+}
+// Text layers render only near the viewport, so bring the page in before waiting for its overlay.
+async function showPage(page, number) {
+  const frame = await (await readerFrame(page).elementHandle()).contentFrame()
+  await frame.locator(`.pdf-page-wrapper[data-page="${number}"]`).evaluate(element => element.scrollIntoView({ block: 'start' }))
+  await frame.locator(`.pdf-page-wrapper[data-page="${number}"] .textLayer span`).first().waitFor({ state: 'attached', timeout: 20000 })
+}
+
+const referenceMarker = (page, number, label) => reader(page).locator(`.pdf-page-wrapper[data-page="${number}"] .figure-ref-marker-box[aria-label*="${label}"]`).first()
+const equationRegion = page => reader(page).locator('.pdf-page-wrapper[data-page="4"] .pdf-equation-region').first()
+async function bringIntoView(page, number, target, block) {
+  await showPage(page, number)
+  await target.waitFor({ state: 'attached', timeout: 20000 })
+  await target.evaluate((element, block) => element.scrollIntoView({ block }), block)
+}
+// Waits for the answer, then keeps the pointer on the preview (it closes otherwise) and scrolls down to the answer.
+async function readExplanation(page, move, hold) {
+  await reader(page).locator('.figure-preview-ai-body li').first().waitFor({ timeout: 15000 })
+  const items = reader(page).locator('.figure-preview-tooltip-items')
+  await move.glide(items)
+  await page.waitForTimeout(500)
+  await items.evaluate(element => element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' }))
+  await page.waitForTimeout(hold)
+}
+
+const explain = {
+  data: explanationData,
+  routes: explanationRoutes,
+  async prepare(page) {
+    await page.evaluate(() => {
+      localStorage.setItem('easypaper_figure_auto_explain_research', 'true')
+      localStorage.setItem('easypaper_figure_overlay_trigger_research', 'hover')
+      // A narrow preview keeps the figure readable without filling the window.
+      localStorage.setItem('easypaper_figure_preview_size', JSON.stringify({ w: 340 }))
+    })
+    await page.reload()
+    await page.locator('#page-dashboard.active').waitFor()
+    await collapseSidebar(page)
+    await openAttention(page)
+    await bringIntoView(page, 3, referenceMarker(page, 3, 'Figure 1'), 'end')
+    await page.waitForTimeout(1500)
+  },
+  async play(page, move) {
+    const close = () => move.click(reader(page).locator('.figure-preview-close'), { pause: 200, steps: 16 })
+    await page.waitForTimeout(500)
+    await move.glide(referenceMarker(page, 3, 'Figure 1'))
+    await readExplanation(page, move, 2600)
+    await close()
+    await bringIntoView(page, 6, referenceMarker(page, 6, 'Table 1'), 'center')
+    await page.waitForTimeout(900)
+    await move.glide(referenceMarker(page, 6, 'Table 1'))
+    await readExplanation(page, move, 2400)
+    await close()
+    const region = equationRegion(page)
+    await bringIntoView(page, 4, region, 'center')
+    await page.waitForTimeout(900)
+    await move.glide(region)
+    await page.waitForTimeout(500)
+    await move.click(region.locator('.pdf-equation-explain-btn'), { pause: 400, steps: 14 })
+    await readExplanation(page, move, 3400)
+  },
+}
+
+// An AI answer that draws the paper's structure as a clickable diagram and its formula as a live plot (A2UI).
+// Surfaces use the same JSON the server compiles; partial ones first, like the live stream.
+function widgetsData(locale) {
+  const k = (ko, en) => pick(locale, ko, en)
+  const question = k('인코더 구조를 그림으로 보여주고, √d_k의 효과도 알려줘', 'Draw the encoder, and show what √d_k does')
+  const at = page_num => ({ doc_id: 'doc_attention', page_num })
+  const nodes = [
+    { id: 'in', label: k('입력 임베딩', 'Input embedding'), shape: '[L, 512]', kind: 'input', detail: k('토큰을 512차원 벡터로 바꾸고 위치 인코딩을 더합니다.', 'Maps tokens to 512-dimensional vectors and adds positional encoding.'), ...at(5) },
+    { id: 'attn', label: k('멀티헤드 어텐션', 'Multi-head attention'), shape: '[L, 512]', kind: 'attention', badge: 'h=8', detail: k('8개 헤드가 문장 안의 단어 관계를 서로 다른 관점에서 동시에 봅니다.', 'Eight heads look at the relations between words from different angles at once.'), ...at(4) },
+    { id: 'ffn', label: k('피드포워드', 'Feed-forward'), shape: '[L, 512]', kind: 'module', badge: '2048', detail: k('위치마다 같은 2층 신경망을 적용합니다.', 'Applies the same two-layer network at every position.'), ...at(5) },
+    { id: 'out', label: k('인코더 출력', 'Encoder output'), shape: '[L, 512]', kind: 'output', ...at(3) },
+  ]
+  const edges = [
+    { from: 'in', to: 'attn', label: 'Q, K, V' }, { from: 'attn', to: 'ffn' }, { from: 'ffn', to: 'out', label: '×6' },
+    { from: 'in', to: 'ffn', label: k('잔차 연결', 'Residual'), style: 'dashed' },
+  ]
+  const diagram = { id: 'arch', type: 'ArchitectureDiagram', title: k('Transformer 인코더', 'Transformer encoder'), direction: 'TB', nodes, edges }
+  const formula = {
+    id: 'formula', type: 'FormulaExplorer', title: k('√d_k로 나누는 효과', 'What dividing by √d_k does'),
+    latex: '\\mathrm{softmax}\\left(\\frac{QK^T}{\\sqrt{d_k}}\\right)V',
+    params: [{ name: 'dk', label: 'd_k', min: 1, max: 64, step: 1, defaultValue: 4 }],
+    curves: [
+      { label: k('나누지 않음', 'Unscaled'), expr: '1 / (1 + exp(-x * sqrt(dk)))', color: 'warning', dashed: true },
+      { label: k('√d_k로 나눔', 'Scaled by √d_k'), expr: '1 / (1 + exp(-x))', color: 'accent' },
+    ],
+    xRange: [-4, 4], xLabel: k('유사도', 'Similarity'), yLabel: k('가중치', 'Weight'), ...at(4),
+  }
+  const surface = components => ({ version: '1.0', surfaceId: 'msg_demo', catalogId: 'https://easypaper.app/catalogs/reader-primitives/v1/catalog.json', rootId: 'root', dataModel: {},
+    components: [{ id: 'root', type: 'Column', gap: 'sm', children: components.map(item => item.id) }, ...components] })
+  const answer = k('인코더는 어텐션과 피드포워드 층을 6번 쌓은 구조입니다 [p.3]. 블록을 누르면 역할을 볼 수 있습니다.', 'The encoder stacks attention and feed-forward layers six times [p.3]. Select a block to see what it does.')
+  return {
+    ...readerData(locale), question,
+    streams: { '/api/chat/stream': [
+      [300, { id: 'c1', kind: 'document', target: 'doc_attention', target_label: 'Attention Is All You Need', title: question, legacy: 0, created_at: '2026-12-11T00:00:00Z' }, 'conversation'],
+      [200, { mode: 'viewer', page_num: 1, a2ui_enabled: true, sandbox_visual_allowed: true }, 'context'],
+      ...answer.match(/[\s\S]{1,10}/g).map(delta => [45, { delta }, 'answer']),
+      [200, { state: 'building' }, 'a2ui_status'],
+      [900, surface([diagram]), 'a2ui_patch'],
+      [500, surface([diagram, formula]), 'a2ui'],
+      [100, { items: [] }, 'evidence'],
+      [100, { status: 'verified_structure', risks: [] }, 'verification'],
+      [100, { suggested_questions: [] }, 'done'],
+    ] },
+  }
+}
+
+const a2ui = {
+  data: widgetsData,
+  routes: readerRoutes,
+  async prepare(page) {
+    // A wider panel keeps the diagram labels readable at the dialog's size.
+    await page.evaluate(() => localStorage.setItem('easypaper_ai_panel_width', '560'))
+    await page.reload()
+    await page.locator('#page-dashboard.active').waitFor()
+    await collapseSidebar(page)
+    await openAttention(page)
+    await page.locator('#ai-panel-toggle').click()
+    await page.locator('#ai-panel-input').waitFor()
+    await page.waitForTimeout(1500)
+  },
+  async play(page, move, data) {
+    const input = page.locator('#ai-panel-input')
+    await move.click(input, { pause: 300 })
+    await input.pressSequentially(data.question, { delay: 45 })
+    await page.waitForTimeout(300)
+    await input.press('Enter')
+    const surface = page.locator('#ai-panel-messages .a2ui-surface').last()
+    await surface.locator('.a2ui-formula-slider input').waitFor({ state: 'attached', timeout: 20000 })
+    const reveal = (locator, block) => locator.evaluate((element, block) => element.scrollIntoView({ block, behavior: 'smooth' }), block)
+    const nodes = surface.locator('.a2ui-arch-node')
+    await reveal(nodes.nth(1), 'center')
+    await page.waitForTimeout(1200)
+    await move.click(nodes.nth(1), { pause: 250 })
+    await reveal(surface.locator('.a2ui-arch-detail-body'), 'end')
+    await page.waitForTimeout(1900)
+    await move.click(nodes.nth(2), { pause: 250 })
+    await page.waitForTimeout(1600)
+    const slider = surface.locator('.a2ui-formula-slider input')
+    await reveal(surface.locator('[data-a2ui-id="formula"]'), 'end')
+    await page.waitForTimeout(1200)
+    const box = await slider.boundingBox()
+    const y = box.y + box.height / 2
+    await page.mouse.move(box.x + box.width * 0.05 + 4, y, { steps: 24 })
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width * 0.8, y, { steps: 70 })
+    await page.mouse.up()
+    await page.waitForTimeout(2600)
+  },
+}
+
+// SSE responses arrive event by event, like the real server, so the UI animates as it builds.
+// A stream entry is [delayMs, payload] or [delayMs, payload, eventName] for named events.
+export function installStreams(streams) {
+  const nativeFetch = window.fetch
+  window.fetch = (input, init) => {
+    const url = new URL(typeof input === 'string' ? input : input.url, location.href)
+    const stream = streams[url.pathname]
+    if (!stream) return nativeFetch(input, init)
+    const encoder = new TextEncoder()
+    const body = new ReadableStream({
+      async start(controller) {
+        for (const [delay, event, name] of stream) {
+          await new Promise(resolve => setTimeout(resolve, delay))
+          controller.enqueue(encoder.encode(`${name ? `event: ${name}\n` : ''}data: ${JSON.stringify(event)}\n\n`))
+        }
+        // Lets a scene switch its mocked server state once the stream has finished.
+        await window.__demoStreamDone?.()
+        controller.close()
+      },
+    })
+    return Promise.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }))
+  }
+}
+
+export const scenes = { viewer, chat, annotate, whiteboard, graph, paper2code, a2ui, explain }
 // The in-app update tour uses these; --site records every scene.
-export const ONBOARDING_SCENES = ['whiteboard', 'graph', 'paper2code', 'chat']
+export const ONBOARDING_SCENES = ['a2ui', 'explain', 'whiteboard', 'graph', 'paper2code', 'chat']

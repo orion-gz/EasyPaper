@@ -748,14 +748,15 @@ let updateOnboardingController = null
 let afterUpdateCompleteClosed = null
 
 async function maybeShowUpdateOnboarding(force = false) {
-  if (!force && Number(localStorage.getItem(UPDATE_ONBOARDING_VERSION_KEY) || 0) >= CURRENT_UPDATE_ONBOARDING_VERSION) return
+  const seen = force ? 0 : Number(localStorage.getItem(UPDATE_ONBOARDING_VERSION_KEY) || 0)
+  if (seen >= CURRENT_UPDATE_ONBOARDING_VERSION) return
   if (!updateOnboardingController) {
     const { createUpdateOnboarding } = await import('./updateOnboarding.js')
     updateOnboardingController = createUpdateOnboarding({
       openOverlayModal, closeOverlayModal, getMode: () => workspaceModeController.getMode(),
     })
   }
-  updateOnboardingController.show()
+  updateOnboardingController.show(seen)
 }
 
 $('restart-update-onboarding')?.addEventListener('click', () => {
@@ -16195,6 +16196,7 @@ function renderDirectEquationTriggers(textLayerDiv, pageNum) {
       event.preventDefault()
       event.stopPropagation()
       window.getSelection()?.removeAllRanges()
+      hideSelectionMenu() // 클릭 직전에 시작된 문장 드웰도 함께 취소한다.
       globalAnalyticsTracker.trackInteraction('equationClick', pageNum)
       showFigurePreviewTooltip([target], btn, { focus: true, forceExplain: true })
     })
@@ -18923,13 +18925,19 @@ function listFocusSentences() {
 
 focusModeController = new FocusModeController({ root: viewerScrollContainer, resolvePair: focusPairRects, listSentences: listFocusSentences, announce: key => announceA11y({ focusActive: t('viewer:a11y.focusActive'), focusPinned: t('viewer:a11y.focusPinned'), focusMoved: t('viewer:a11y.focusMoved') }[key]), notifyFallback: () => showToast(t('viewer:focus.performanceFallback'), 'info') })
 
+// 드웰이 메뉴를 띄우지 못하고 끊겼으면, 같은 문장에서 마우스가 다시 움직일 때 이어서 시작한다.
+let dwellInterrupted = false
 function startDwellSelection(pageNum, sentenceRange) {
   sentenceRange = mappedSentenceRange(state.pdfPageSentences?.[pageNum] || [],
     sentenceRange.originalSentenceIdx ?? sentenceRange.sentenceIdx) || sentenceRange;
   if (sentenceHoverTimer) { clearTimeout(sentenceHoverTimer); sentenceHoverTimer = null }
 
+  dwellInterrupted = false
   sentenceHoverTimer = setTimeout(() => {
+    sentenceHoverTimer = null
     if (state.isSelectionDragging) return
+    // 수식 위에서는 문장 메뉴가 '수식 설명' 버튼을 덮으므로 띄우지 않는다.
+    if (activeHoveredEquationRegion) { dwellInterrupted = true; return }
     const selection = window.getSelection()
     if (selection && !selection.isCollapsed) return
 
@@ -19030,7 +19038,11 @@ if (viewerScrollContainer) {
       }
     }
 
-    if (isSame) { focusModeController.focus(focusRef(pageNum, sentenceRange, detected.charIdx)); return; }
+    if (isSame) {
+      if (dwellInterrupted && !annSpan) startDwellSelection(pageNum, sentenceRange)
+      focusModeController.focus(focusRef(pageNum, sentenceRange, detected.charIdx))
+      return
+    }
 
     // 이전 페이지 호버 클리어
     if (currentHoverPage !== null && currentHoverPage !== pageNum) {
@@ -19128,7 +19140,11 @@ if (viewerScrollContainer) {
       }
     } catch (err) { /* no-op */ }
   });
-  viewerScrollContainer.addEventListener('mouseleave', clearHoveredEquationRegion);
+  viewerScrollContainer.addEventListener('mouseleave', () => {
+    clearHoveredEquationRegion()
+    // 지나친 문장의 드웰이 남아 있으면 마우스가 옮겨 간 미리보기 뒤에 문장 메뉴가 뜬다.
+    if (sentenceHoverTimer) { clearTimeout(sentenceHoverTimer); sentenceHoverTimer = null; dwellInterrupted = true }
+  });
 
   // 클릭: PDF textLayer 클릭 → active 하이라이트 + 번역 스크롤
   //        trans-sentence 클릭 → PDF 스크롤
