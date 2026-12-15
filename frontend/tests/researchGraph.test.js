@@ -668,6 +668,9 @@ test('collectGraphChatContext ranks related papers and gathers paper, concept, n
     paperCtx.relatedPapers.map(p => p.docId),
     ['p2', 'p3', 'p4', 'p5'],
   )
+  const withoutCited = collectGraphChatContext(graph, 'paper:p1', { excluded: new Set(['p3']) })
+  assert.deepEqual(withoutCited.relatedPapers.map(p => p.docId), ['p2', 'p4', 'p5'])
+  assert.doesNotMatch(withoutCited.graphContextText, /Cited Foundation/)
   assert.equal(paperCtx.relatedPapers[0].relationType, 'user_link')
   assert.equal(paperCtx.relatedPapers[1].relationType, 'cites')
   assert.equal(paperCtx.concepts.length, 1)

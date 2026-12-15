@@ -299,8 +299,9 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   const isShown = record => Boolean(state.current().target) && recordOf(state.current()) === record
   // A target is on screen only in the side panel, when its tab is the focused one; otherwise
   // adapters give whole-target context instead of a hidden tab's page, selection or node.
-  const contextOptions = target => ({ onScreen: !inline && keyOf(target) === focusedKey })
-  const contextOf = target => adapterFor(target).getContext(target, contextOptions(target))
+  // `excluded`: reference documents the user took out of the shown target's questions.
+  const contextOptions = target => ({ onScreen: !inline && keyOf(target) === focusedKey, excluded: state.get().excluded })
+  const contextOf = target => ({ ...adapterFor(target).getContext(target, contextOptions(target)), excludedDocIds: [...state.get().excluded] })
   const rerender = record => { if (isShown(record)) renderThread() }
   const readSuggested = id => { try { return JSON.parse(localStorage.getItem(SUGGESTED_KEY + id) || 'null') } catch { return null } }
   function writeSuggested(id, questions) {
@@ -582,6 +583,27 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     } else if (target) {
       const scope = adapterFor(target)?.scopeLabel?.(target, contextOptions(target))
       if (scope) nodes.push(element('span', 'ai-panel-chip ai-panel-scope', scope))
+    }
+    // The documents the next question reads; with more than one, each can be taken out.
+    const docs = target ? adapterFor(target)?.docs?.(target, contextOptions(target)) || [] : []
+    for (const doc of docs) {
+      const chip = element('span', 'ai-panel-chip ai-panel-doc')
+      chip.title = doc.title
+      chip.insertAdjacentHTML('beforeend', icon('fileText', 12))
+      chip.append(element('span', 'ai-panel-chip-text', doc.title))
+      if (docs.length > 1) {
+        const remove = element('button', 'ai-panel-chip-remove')
+        remove.type = 'button'
+        remove.setAttribute('aria-label', t('chat:composer.removeDoc', { title: doc.title }))
+        remove.innerHTML = icon('x', 12)
+        remove.addEventListener('click', () => {
+          state.exclude(doc.id)
+          renderChips()
+          input.focus({ preventScroll: true })
+        })
+        chip.append(remove)
+      }
+      nodes.push(chip)
     }
     $(`#${idp}-chips`).replaceChildren(...nodes)
   }
@@ -907,6 +929,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         if (opts.quote) state.quote(opts.target, opts.quote)
         else if (opts.conversationId) state.pick({ id: opts.conversationId, kind: opts.target.kind, target: opts.target.id, label: opts.target.label })
         else if (keyOf(opts.target) !== keyOf(state.get().target)) state.focus(opts.target)
+        // Opened again on purpose (the same papers compared anew): removed papers come back.
+        else state.clearExcluded()
         if (opts.quote === null) state.clearQuote()
       }
       focusMessageId = opts.messageId ?? null
@@ -933,6 +957,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     draft: () => input.value,
     /** Pages call this when their selection or viewport changes the context the chips show. */
     contextChanged() {
+      if (root.hidden) return  // opening renders both
       renderHeader()
       renderChips()
     },

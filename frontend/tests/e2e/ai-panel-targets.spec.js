@@ -111,6 +111,43 @@ test('graph page chats about the selected node in the global panel', async ({ pa
   await expect(page.locator('#rg-ask-ai-btn, #rg-inspector-tab-chat, #rg-chat-input')).toHaveCount(0)
 })
 
+test('graph reference papers show as chips and one can be taken out of the question', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { bodies } = await setupGraph(page)
+  await selectPaper(page, 'One', 'paper:p1')
+  await page.locator('#ai-panel-toggle').click()
+  const docs = panel(page).locator('.ai-panel-doc')
+  await expect(docs).toHaveText(['Paper One', 'Paper Two'])
+  const removeTwo = docs.nth(1).locator('.ai-panel-chip-remove')
+  await expect(removeTwo).toHaveCSS('opacity', '0')
+  await docs.nth(1).hover()
+  await expect(removeTwo).toHaveCSS('opacity', '1')
+  await removeTwo.click()
+  await expect(docs).toHaveText(['Paper One'])
+  // The last paper stays: a node sent with none would read all of its papers.
+  await expect(docs.locator('.ai-panel-chip-remove')).toHaveCount(0)
+  await expect(panel(page).locator('.ai-panel-scope')).toContainText('1')
+  await ask(page, 'Only the first one?')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Graph answer')
+  expect(bodies[0]).toMatchObject({ primary_doc_id: 'p1', related_doc_ids: [], excluded_doc_ids: ['p2'] })
+  expect(bodies[0].graph_context).not.toContain('Paper Two')
+})
+
+test('taking out the selected graph paper leaves a question about the remaining ones', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { bodies } = await setupGraph(page)
+  await selectPaper(page, 'One', 'paper:p1')
+  await page.locator('#ai-panel-toggle').click()
+  const docs = panel(page).locator('.ai-panel-doc')
+  await docs.first().hover()
+  await docs.first().locator('.ai-panel-chip-remove').click()
+  await expect(docs).toHaveText(['Paper Two'])
+  await expect(panel(page).locator('.ai-panel-scope')).toHaveText('선택한 1편')
+  await ask(page, 'And this one?')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Graph answer')
+  expect(bodies[0]).toMatchObject({ primary_doc_id: null, node_id: null, node_label: null, graph_context: null, related_doc_ids: ['p2'] })
+})
+
 test('graph node selection updates the context chip without switching conversation', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const { bodies } = await setupGraph(page)
@@ -159,10 +196,10 @@ test('opening the panel on the graph enters its most recent conversation', async
 const emptyState = items => ({ schemaVersion: 1, gridStyle: 'dots', groups: {}, items, frames: {}, connectors: {}, strokes: [], savedViews: [] })
 const sticky = (id, text) => ({ id, type: 'sticky', text, x: 100, y: 100, w: 160, h: 120, z: 1, color: 'amber' })
 
-async function setupWhiteboard(page, conversations = []) {
-  await mockBaseRoutes(page, { documents: [] })
+async function setupWhiteboard(page, conversations = [], { board = emptyState({ n1: sticky('n1', 'Sparse attention idea') }), documents = [] } = {}) {
+  await mockBaseRoutes(page, { documents })
   const boards = new Map([
-    ['wb_1', { id: 'wb_1', title: 'Board One', version: 1, viewport: { x: 0, y: 0, zoom: 1 }, state: emptyState({ n1: sticky('n1', 'Sparse attention idea') }) }],
+    ['wb_1', { id: 'wb_1', title: 'Board One', version: 1, viewport: { x: 0, y: 0, zoom: 1 }, state: board }],
     ['wb_2', { id: 'wb_2', title: 'Board Two', version: 1, viewport: { x: 0, y: 0, zoom: 1 }, state: emptyState({ n2: sticky('n2', 'Other idea') }) }],
   ])
   await page.route('**/api/whiteboards', route => route.fulfill({
@@ -212,6 +249,30 @@ test('opening the panel on a whiteboard enters its most recent conversation', as
   await expect(panel(page).locator('.chat-message.assistant')).toContainText('Earlier board answer')
 })
 
+test('whiteboard papers show as chips; a removed one leaves the question with its items', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const board = emptyState({
+    n1: sticky('n1', 'Sparse attention idea'),
+    f1: { id: 'f1', type: 'figure', docId: 'p1', label: 'Figure 1', caption: 'Kept figure', pageNum: 1, x: 300, y: 100, w: 160, h: 120, z: 2 },
+    f2: { id: 'f2', type: 'figure', docId: 'p2', label: 'Figure 2', caption: 'Removed figure', pageNum: 1, x: 500, y: 100, w: 160, h: 120, z: 3 },
+  })
+  const { bodies } = await setupWhiteboard(page, [], { board, documents: [
+    { id: 'p1', filename: 'one.pdf', total_pages: 1, metadata: { title: 'Paper One' }, translated_pages: [] },
+    { id: 'p2', filename: 'two.pdf', total_pages: 1, metadata: { title: 'Paper Two' }, translated_pages: [] },
+  ] })
+  await page.locator('#ai-panel-toggle').click()
+  const docs = panel(page).locator('.ai-panel-doc')
+  await expect(docs).toHaveText(['Paper One', 'Paper Two'])
+  await docs.nth(1).hover()
+  await docs.nth(1).locator('.ai-panel-chip-remove').click()
+  await expect(docs).toHaveText(['Paper One'])
+  await ask(page, 'What is left?')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Board answer')
+  expect(bodies[0]).toMatchObject({ related_doc_ids: ['p1'], excluded_doc_ids: ['p2'] })
+  expect(bodies[0].graph_context).toContain('Kept figure')
+  expect(bodies[0].graph_context).not.toContain('Removed figure')
+})
+
 // ── Compare ──
 const COMPARE_DOCS = [
   { id: 'doc-B', filename: 'b.pdf', total_pages: 2, metadata: { title: 'Document B' }, translated_pages: [] },
@@ -239,6 +300,26 @@ test('library compare opens the AI panel on a compare conversation', async ({ pa
   await expect(panel(page).locator('.chat-message.assistant')).toContainText('Compare answer')
   expect(bodies[0]).toMatchObject({ doc_ids: ['doc-A', 'doc-B'], new_conversation: true })
   await expect(page.locator('#compare-screen')).toHaveCount(0)
+})
+
+test('a compared paper can be taken out without leaving the conversation, and comes back on a new compare', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { bodies } = await setupCompare(page)
+  const compare = () => page.evaluate(() => { location.hash = '#compare?ids=doc-A,doc-B' })
+  await compare()
+  const docs = panel(page).locator('.ai-panel-doc')
+  await expect(docs).toHaveText(['Document A', 'Document B'])
+  await ask(page, 'How do they differ?')
+  await expect(panel(page).locator('.chat-message.assistant')).toHaveCount(1)
+  await docs.first().hover()
+  await docs.first().locator('.ai-panel-chip-remove').click()
+  await expect(docs).toHaveText(['Document B'])
+  await ask(page, 'Only B?')
+  await expect(panel(page).locator('.chat-message.assistant')).toHaveCount(2)
+  expect(bodies[0]).toMatchObject({ doc_ids: ['doc-A', 'doc-B'], excluded_doc_ids: [] })
+  expect(bodies[1]).toMatchObject({ doc_ids: ['doc-A', 'doc-B'], excluded_doc_ids: ['doc-A'], conversation_id: 'compare-c1' })
+  await compare()
+  await expect(docs).toHaveText(['Document A', 'Document B'])
 })
 
 test('#compare?ids= deep link opens the most recent compare conversation', async ({ page }) => {
@@ -306,6 +387,9 @@ test('Paper2Code page chats about the open paper; the editor Ask AI quotes code 
   await expect(panel(page).locator('.chat-message.user')).toContainText('Why is x one?')
   await expect(panel(page).locator('.chat-message.user')).not.toContainText('x = 1')
   await expect(panel(page).locator('.ai-panel-scope')).toHaveText('Core')
+  // One reference document: shown, but it cannot be taken out.
+  await expect(panel(page).locator('.ai-panel-doc')).toHaveText('Document A')
+  await expect(panel(page).locator('.ai-panel-doc .ai-panel-chip-remove')).toHaveCount(0)
 })
 
 test('opening the panel on Paper2Code enters the paper\'s most recent code conversation', async ({ page }) => {

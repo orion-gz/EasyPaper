@@ -7,7 +7,21 @@ export const GRAPH_TARGET_ID = 'graph'
 
 export function createGraphAdapter({ graph, composerTools = null }) {
   // Off screen the graph is the overview: a hidden graph's selection is not what the user is looking at.
-  const contextOf = ({ onScreen = true } = {}) => (onScreen && graph()?.isMounted?.() ? graph().getAiContext() || {} : {})
+  // Papers the user took out of the chips are left out; a node never loses all of them, since
+  // the server would read every paper of a node sent with none. Without its own paper the node
+  // goes too: its label and text (a note, a figure caption) come from that paper.
+  const contextOf = ({ onScreen = true, excluded } = {}) => {
+    const context = onScreen && graph()?.isMounted?.() ? graph().getAiContext({ excluded }) || {} : {}
+    const papers = (context.papers || []).filter(paper => !excluded?.has(paper.id))
+    if (!papers.length || papers.length === context.papers.length) return context
+    return {
+      ...context,
+      ...(excluded.has(context.primaryDocId) && { primaryDocId: null, nodeId: null, nodeType: null, nodeLabel: null, graphContext: null }),
+      papers,
+      relatedDocIds: context.relatedDocIds.filter(id => !excluded.has(id)),
+      paperCount: papers.length,
+    }
+  }
 
   return {
     kind: 'graph',
@@ -18,11 +32,11 @@ export function createGraphAdapter({ graph, composerTools = null }) {
         : null
     },
     getContext: (target, options) => contextOf(options),
+    docs: (target, options) => contextOf(options).papers || [],
     scopeLabel(target, options) {
       const context = contextOf(options)
-      return context.nodeLabel
-        ? t('chat:graph.scopeNode', { label: context.nodeLabel, count: context.paperCount || 0 })
-        : t('chat:graph.scopeOverview')
+      if (context.nodeLabel) return t('chat:graph.scopeNode', { label: context.nodeLabel, count: context.paperCount || 0 })
+      return context.papers?.length ? t('chat:page.scopeSelected', { count: context.papers.length }) : t('chat:graph.scopeOverview')
     },
     starterPrompt: (target, options) => (contextOf(options).nodeLabel ? t('chat:graph.starterNode') : t('chat:graph.starterOverview')),
     stream({ conversationId, newConversation, messages, context, onToken, onDone, onError, onEvent }) {
@@ -36,6 +50,7 @@ export function createGraphAdapter({ graph, composerTools = null }) {
         node_label: context.nodeLabel || null,
         primary_doc_id: context.primaryDocId || null,
         related_doc_ids: context.relatedDocIds || [],
+        excluded_doc_ids: context.excludedDocIds || [],
         graph_context: context.graphContext || null,
         enable_ui: context.enableUi !== undefined ? Boolean(context.enableUi) : true,
         enable_sandbox_visual: context.enableSandboxVisual !== undefined ? Boolean(context.enableSandboxVisual) : true,

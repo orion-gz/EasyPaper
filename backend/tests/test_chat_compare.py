@@ -93,8 +93,8 @@ def test_compare_stream_rejects_other_users_document(test_client, isolated_dirs)
 def _fake_stream(monkeypatch):
     seen = {}
 
-    async def fake(system_prompt, history_messages, session_id=None, **_kw):
-        seen["key"] = session_id
+    async def fake(system_prompt, history_messages, session_id=None, context_key="", **_kw):
+        seen.update(key=session_id, system=system_prompt, context_key=context_key)
         yield "Hello"
         yield " World"
 
@@ -199,3 +199,38 @@ def test_compare_stream_rejects_conversation_of_other_target(test_client, isolat
         "doc_ids": ["cmp-doc-a", "cmp-doc-c"], "conversation_id": first[0][1]["id"],
         "messages": [{"role": "user", "content": "q"}]})
     assert res.status_code == 400
+
+
+def test_compare_stream_leaves_out_a_removed_paper_in_the_same_conversation(test_client, isolated_dirs, monkeypatch):
+    for name in "abc":
+        _create_doc(isolated_dirs, f"cmp-doc-{name}", title=f"Paper {name.upper()}", text=f"BODY-{name}")
+    ids = ["cmp-doc-a", "cmp-doc-b", "cmp-doc-c"]
+    seen = _fake_stream(monkeypatch)
+
+    def ask(**body):
+        return test_client.post("/api/chat/compare/stream", json={
+            "doc_ids": ids, "messages": [{"role": "user", "content": "q"}], **body})
+
+    cid = _events(ask())[0][1]["id"]
+    assert "BODY-b" in seen["system"] and seen["context_key"] == ""
+
+    res = ask(conversation_id=cid, excluded_doc_ids=["cmp-doc-b"])
+    assert res.status_code == 200 and seen["key"] == f"conv_{cid}" and seen["context_key"] == "cmp-doc-b"
+    assert "BODY-a" in seen["system"] and "BODY-b" not in seen["system"] and "Paper B" not in seen["system"]
+    # 남은 논문의 번호는 앞선 답변과 같다
+    assert "논문 3: Paper C" in seen["system"]
+    assert len(test_client.get(f"/api/conversations/{cid}/messages").json()["messages"]) == 4
+
+    assert ask(conversation_id=cid, excluded_doc_ids=ids).status_code == 400
+
+
+def test_compare_policy_ignores_a_removed_local_only_paper(test_client, isolated_dirs, monkeypatch):
+    for name in "ab":
+        _create_doc(isolated_dirs, f"cmp-doc-{name}", title=f"Paper {name.upper()}")
+    _fake_stream(monkeypatch)
+    checked = []
+    monkeypatch.setattr("services.processing_policy.ensure_documents_processing_allowed",
+                        lambda docs, _operation: checked.append([doc["id"] for doc in docs]))
+    test_client.post("/api/chat/compare/stream", json={
+        "doc_ids": ["cmp-doc-a", "cmp-doc-b"], "excluded_doc_ids": ["cmp-doc-b"], "messages": [{"role": "user", "content": "q"}]})
+    assert checked == [["cmp-doc-a"]]

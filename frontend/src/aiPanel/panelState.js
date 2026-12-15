@@ -9,6 +9,8 @@ export function createPanelState({ storage } = {}) {
   let view = { target: null, conversationId: null }
   let pinned = false
   let quote = null
+  // Reference documents the user removed from this target's questions (doc ids).
+  let excluded = new Set()
   const streams = new Set()
 
   const readLast = () => {
@@ -35,6 +37,7 @@ export function createPanelState({ storage } = {}) {
     focus(target) {
       pinned = false
       quote = null
+      excluded = new Set()
       view = { target: target || null, conversationId: target ? lastOf(target) : null }
     },
     pick(conversation) {
@@ -42,6 +45,7 @@ export function createPanelState({ storage } = {}) {
       view = { target, conversationId: conversation.id }
       pinned = true
       quote = null
+      excluded = new Set()
       remember(target, conversation.id)
     },
     startNew() {
@@ -87,8 +91,14 @@ export function createPanelState({ storage } = {}) {
     clearQuote() {
       quote = null
     },
+    exclude(docId) {
+      excluded.add(docId)
+    },
+    clearExcluded() {
+      excluded.clear()
+    },
     get() {
-      return { target: view.target, conversationId: view.conversationId, pinned, quote }
+      return { target: view.target, conversationId: view.conversationId, pinned, quote, excluded }
     },
     /** The shown view itself; streams and thread caches key drafts by this object. */
     current() {

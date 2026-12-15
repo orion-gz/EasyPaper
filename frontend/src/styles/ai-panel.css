@@ -92,7 +92,8 @@ body.ai-panel-resizing iframe { pointer-events: none; }
 
 .ai-panel-messages { flex: 1 1 auto; min-height: 0; }
 .ai-panel-composer { flex-shrink: 0; }
-.ai-panel-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+/* A board can bring a dozen papers: three rows, and half of the fourth to show that they scroll. */
+.ai-panel-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; max-height: 108px; overflow-y: auto; }
 .ai-panel-chips:empty { display: none; }
 .ai-panel-chip {
   display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
@@ -107,6 +108,14 @@ body.ai-panel-resizing iframe { pointer-events: none; }
   border: 0; background: transparent; color: var(--text-muted); border-radius: 4px; cursor: pointer;
 }
 .ai-panel-chip-remove:hover { color: var(--text-primary); }
+.ai-panel-doc { max-width: 220px; }
+.ai-panel-doc:not(:has(.ai-panel-chip-remove)) { padding-right: 8px; }
+.ai-panel-doc svg { flex-shrink: 0; color: var(--text-muted); }
+/* The hidden remove button keeps its place, so chips never reflow; touch screens, which cannot hover, always show it. */
+.ai-panel-doc .ai-panel-chip-remove { opacity: 0; transition: opacity 0.12s ease; }
+.ai-panel-doc:hover .ai-panel-chip-remove, .ai-panel-doc .ai-panel-chip-remove:focus-visible { opacity: 1; }
+@media (hover: none) { .ai-panel-doc .ai-panel-chip-remove { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ai-panel-doc .ai-panel-chip-remove { transition: none; } }
 .ai-panel .chat-input-box.expanded .chat-input-textarea { flex: none; height: clamp(180px, 40vh, 420px) !important; max-height: none; }
 
 .ai-panel .message-actions { display: flex; gap: 8px; margin-top: 4px; align-self: flex-start; }

@@ -1541,7 +1541,7 @@ export function placeLabelsWithoutOverlap(candidates, { padX = 10, padY = 6 } = 
  * (concepts, tags, notes, figures, user links, citations) for the Research Graph
  * right-sidebar AI Q&A context.
  */
-export function collectGraphChatContext(graphData, nodeId = null, { maxRelatedPapers = 5, activeNode = null } = {}) {
+export function collectGraphChatContext(graphData, nodeId = null, { maxRelatedPapers = 5, activeNode = null, excluded = null } = {}) {
   const nodes = Array.isArray(graphData?.nodes) ? graphData.nodes : []
   const edges = Array.isArray(graphData?.edges) ? graphData.edges : []
   const nodeById = new Map(nodes.map(n => [n.id, n]))
@@ -1752,7 +1752,8 @@ export function collectGraphChatContext(graphData, nodeId = null, { maxRelatedPa
 
   // Case 1: Paper node
   if (focusNode?.type === 'paper' && focusNode.doc_id) {
-    const relatedPapers = collectRelatedPapersForPaper(focusNode.id)
+    // This text names the related papers, so the ones the user took out (`excluded` doc ids) go first.
+    const relatedPapers = collectRelatedPapersForPaper(focusNode.id).filter(rp => !excluded?.has(rp.docId))
     const data = collectPaperData(focusNode.id)
     const lines = [`Focused Paper: ${focusNode.label || focusNode.doc_id}`]
     if (relatedPapers.length) {

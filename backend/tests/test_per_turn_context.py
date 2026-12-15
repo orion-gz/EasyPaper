@@ -161,6 +161,27 @@ def test_large_cli_chat_session_rotates_to_a_new_conversation(isolated_dirs, mon
     assert list(llm_client.get_sent_evidence("doc", "claude_code")) == ["ev_a"]
 
 
+def test_cli_session_restarts_when_the_removed_papers_change(isolated_dirs, monkeypatch):
+    from services import library
+    monkeypatch.setattr(library, "delete_chat_sessions", lambda key: None)
+    seen = _fake_cli(monkeypatch)
+
+    def ask(system, context_key=""):
+        async def run():
+            return [t async for t in llm_client.stream_chat(
+                system, [{"role": "user", "content": "Q?"}], session_id="doc", context_key=context_key)]
+        asyncio.run(run())
+        return seen[-1][0]
+
+    assert "PAPER-A PAPER-B" in ask("PAPER-A PAPER-B")
+    assert "PAPER" not in ask("PAPER-A PAPER-B") and llm_client._session_generation("doc") == 0
+    # 논문을 빼면 이미 읽은 본문을 잊도록 새 세션에 남은 논문만 보내고, 그 뒤로는 이어서 쓴다
+    assert "PAPER-A" in ask("PAPER-A", "b") and llm_client._session_generation("doc") == 1
+    assert "PAPER" not in ask("PAPER-A", "b") and llm_client._session_generation("doc") == 1
+    # 되돌리면 그 세션이 못 본 논문까지 다시 보낸다
+    assert "PAPER-A PAPER-B" in ask("PAPER-A PAPER-B") and llm_client._session_generation("doc") == 2
+
+
 def test_profile_rides_in_the_fixed_system_prompt():
     from services.document_policy import build_assistant_prompt
     with_profile = build_assistant_prompt("research", "research_paper", "p.pdf", "희소 어텐션 논문")

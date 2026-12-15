@@ -1187,6 +1187,7 @@ async def stream_chat(
     turn_evidence=(),
     page_image_page: int = None,
     effort_override: Optional[str] = None,
+    context_key: str = "",
 ) -> AsyncGenerator[str, None]:
     """
     논문 관련 질문 답변 결과를 스트리밍합니다. (선택된 AI Provider에 따름)
@@ -1199,6 +1200,9 @@ async def stream_chat(
     최신 질문 메시지에 이미지를 싣고, CLI provider에는 파일로 저장해 경로를 알린다
     (codex는 --image로 직접 첨부). page_image_page는 자동 렌더링한 페이지 번호로,
     CLI 세션이 그 페이지 이미지를 이미 받았으면 다시 보내지 않는다.
+
+    context_key는 사용자가 질문에서 뺀 문서 집합이다. CLI 세션은 한 번 받은 본문을 계속
+    기억하므로, 이 값이 바뀌면 새 세션을 열어 지금 문서만 다시 보낸다.
     """
     if config_group == "whiteboard":
         provider = get_whiteboard_provider()
@@ -1219,6 +1223,10 @@ async def stream_chat(
         # 근거 본문을 갖고 있다. 첫 턴에만 system 지시를 붙이고, 이후에는 장부에
         # 없는 근거만 본문째 보낸다. 사용량 기록은 각 streamer가 한다.
         _rotate_large_session(session_id, provider)
+        if _chat_context_already_sent(session_id, provider) and context_key != (
+                get_provider_session_meta(session_id, provider) or {}).get("context_key", ""):
+            from services.library import reset_cli_session
+            reset_cli_session(session_id)
         include_full_context = not _chat_context_already_sent(session_id, provider)
         sent = {} if include_full_context else get_sent_evidence(session_id, provider)
         # 이미 본 페이지 이미지(약 1.5k token)는 다시 싣지 않는다.
@@ -1265,6 +1273,8 @@ async def stream_chat(
                 with contextlib.suppress(OSError):
                     os.remove(image_path)
         _mark_chat_context_sent(session_id, provider)
+        if context_key:
+            _update_provider_meta(session_id, provider, lambda meta: meta.__setitem__("context_key", context_key))
         _add_sent_chars(session_id, provider, sent_chars)
         if turn_evidence:
             _record_sent_evidence(session_id, provider, turn_evidence)

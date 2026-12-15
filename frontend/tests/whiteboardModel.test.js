@@ -518,3 +518,18 @@ test('serializeBoardForAi takes the papers behind figures and snippets', () => {
   s.items.s1 = { id: 's1', type: 'snippet', sourceDocId: 'p8', text: 'quote', x: 0, y: 0, w: 10, h: 10 }
   assert.deepEqual(serializeBoardForAi(s, new Set(['f1', 's1'])).docIds, ['p9', 'p8'])
 })
+
+test('serializeBoardForAi leaves out a removed paper with every item taken from it', () => {
+  const s = createEmptyBoardState()
+  addPaperToState(s, { id: 'p1', metadata: { title: 'Paper One' }, total_pages: 1 })
+  addPaperToState(s, { id: 'p2', metadata: { title: 'Paper Two' }, total_pages: 1 })
+  const box = { x: 0, y: 0, w: 10, h: 10 }
+  s.items.n1 = { id: 'n1', type: 'sticky', text: 'key idea', ...box }
+  s.items.f2 = { id: 'f2', type: 'figure', docId: 'p2', caption: 'Secret figure', ...box }
+  s.items.m2 = { id: 'm2', type: 'markdown', sourceDocId: 'p2', title: 'Secret note', content: 'secret', ...box }
+  s.connectors.c1 = { id: 'c1', label: 'secret link', from: { targetType: 'item', targetId: 'n1' }, to: { targetType: 'item', targetId: 'f2' } }
+  const excluded = new Set(['p2'])
+  assert.deepEqual(serializeBoardForAi(s, null, { excluded }), { text: 'Paper: Paper One\nSticky: key idea', docIds: ['p1'] })
+  assert.deepEqual(serializeBoardForAi(s, new Set(['n1', 'm2']), { excluded }), { text: 'Sticky: key idea', docIds: [] })
+  assert.deepEqual(serializeBoardForAi(s).docIds, ['p1', 'p2'])
+})

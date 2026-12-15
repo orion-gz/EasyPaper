@@ -20,6 +20,9 @@
   "chat:composer.removeQuote": {
     "description": "Accessible label for removing an attached passage or figure chip in the chat composer."
   },
+  "chat:composer.removeDoc": {
+    "description": "Accessible label for the button that removes one reference document chip from the next AI question; {{title}} is the document title."
+  },
   "chat:composer.send": {
     "description": "Accessible label and tooltip for the chat prompt submit button."
   },
