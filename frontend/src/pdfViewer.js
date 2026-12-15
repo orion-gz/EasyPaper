@@ -286,7 +286,7 @@ export async function renderPinnedCapture(pageNum, region, options = {}) {
  * @param {Object}      callbacks
  *   onPageVisible(pageNum)  - 페이지가 뷰포트에 들어올 때마다 호출
  */
-export async function renderScrollView(container, zoom, { onPageVisible, onWindowSettled, initialPage, preserveCanvas = false } = {}) {
+export async function renderScrollView(container, zoom, { onPageVisible, onWindowSettled, onLayout, initialPage, preserveCanvas = false } = {}) {
   lastScrollView = { container, zoom, onPageVisible, onWindowSettled }
   if (!pdfDoc || suspended) return
   disposeScrollView(preserveCanvas)
@@ -767,6 +767,8 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
     const transBlock = wrapper.parentElement?.querySelector('.trans-page-block')
     if (transBlock) transBlock.style.height = `${Math.floor(height)}px`
   })
+  // Runs before the browser can paint the new page sizes.
+  onLayout?.()
 
   if (initialPage > 1) scrollToPage(container, initialPage, { instant: true })
   pageObserver = new IntersectionObserver(requestReconcile, { root: container, threshold: [0, 0.01, 1] })
@@ -945,7 +947,8 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
         inner.style.height = `${estHeight}px`
         wrapper.style.minHeight = ''
         const transBlock = wrapper.parentElement?.querySelector('.trans-page-block')
-        if (transBlock) transBlock.style.height = `${Math.floor(estHeight)}px`
+        // A zoom preview (main.js) owns the translation height while the page is transformed.
+        if (transBlock && !wrapper.style.transform) transBlock.style.height = `${Math.floor(estHeight)}px`
 
         canvas.dataset.rendered = 'true'
         job.canvasRendered = true
@@ -1001,7 +1004,7 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
 
       // 번역 블록의 높이를 실제 렌더링된 PDF 높이와 동기화
       const transBlock = wrapper.parentElement?.querySelector('.trans-page-block')
-      if (transBlock) {
+      if (transBlock && !wrapper.style.transform) {
         transBlock.style.height = `${Math.floor(viewport.height)}px`
       }
     } else if (textLayerDiv) {

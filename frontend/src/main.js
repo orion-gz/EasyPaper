@@ -2956,6 +2956,7 @@ let zoomGestureTimer = null
 let zoomPreviewFrame = null
 let displayedGestureZoom = null
 let zoomPreviewTime = null
+let zoomAnchor = null
 
 function cancelZoomGesture() {
   clearTimeout(zoomGestureTimer)
@@ -2965,25 +2966,57 @@ function cancelZoomGesture() {
   displayedGestureZoom = null
   zoomPreviewTime = null
   zoomPreviewPages = null
+  zoomAnchor = null
+}
+
+// 제스처 지점(커서/두 손가락 중심) 아래의 원문 위치를 기억해, 위쪽 페이지들이
+// 커지거나 줄어도 그 지점이 화면에서 움직이지 않게 한다.
+function captureZoomAnchor(clientY) {
+  const box = viewerScrollContainer.getBoundingClientRect()
+  const y = Math.min(box.bottom, Math.max(box.top, clientY ?? box.top + box.height / 2))
+  const pair = document.elementFromPoint(box.left + box.width / 2, y)?.closest('.page-pair')
+    || viewerScrollContainer.querySelector(`.page-pair[data-page="${state.currentPage}"]`)
+  const wrapper = pair?.querySelector('.pdf-page-wrapper')
+  if (!wrapper) return null
+  const rect = wrapper.getBoundingClientRect()
+  return { wrapper, y, fraction: (y - rect.top) / rect.height }
 }
 
 function applyZoomPreviewTransform(previewValue) {
   const ratio = previewValue / lastCommittedZoom
+  const growth = previewValue - lastCommittedZoom
   zoomPreviewPages ??= viewerScrollContainer.querySelectorAll('.pdf-page-wrapper')
-  zoomPreviewPages.forEach(w => {
-    w.style.transformOrigin = 'center top'
-    w.style.transform = ratio === 1 ? '' : `scale(${ratio})`
-    // 확대된 페이지가 스크롤 방향으로 인접한 카드 위로 살짝 겹쳐도 잘리거나
-    // 아래에 깔리지 않도록 그 순간만 앞으로 끌어올린다
-    w.style.zIndex = ratio === 1 ? '' : '5'
-  })
+  // 긴 문서에서 화면 밖 페이지까지 매 프레임 레이아웃을 바꾸면 프레임이 밀린다.
+  // 기준 페이지 앞뒤로 화면을 덮는 범위만 미리 보고, 나머지는 커밋 때 맞춘다.
+  const center = Number(zoomAnchor?.wrapper.dataset.page || state.currentPage) - 1
+  const span = Math.ceil(viewerScrollContainer.clientHeight / (getPDFPageDimensions(center + 1).height * previewValue)) + 2
+  for (let i = Math.max(0, center - span); i <= Math.min(zoomPreviewPages.length - 1, center + span); i++) {
+    const w = zoomPreviewPages[i]
+    const { width, height } = getPDFPageDimensions(i + 1)
+    w.style.transformOrigin = '0 0'
+    w.style.transform = `scale(${ratio})`
+    // transform은 레이아웃을 바꾸지 않으므로, 커밋 후와 같은 자리를 마진으로 미리
+    // 차지해 카드 프레임과 번역 블록이 원문과 같은 프레임에 함께 커지게 한다.
+    w.style.margin = `0 ${width * growth}px ${height * growth}px 0`
+    const block = w.parentElement.querySelector(':scope > .trans-page-block')
+    if (block) block.style.height = `${Math.floor(height * previewValue)}px`
+  }
+  keepZoomAnchor(zoomAnchor)
+}
+
+function keepZoomAnchor(anchor) {
+  if (!anchor?.wrapper.isConnected) return false
+  const rect = anchor.wrapper.getBoundingClientRect()
+  const scale = viewerScrollContainer.getBoundingClientRect().width / viewerScrollContainer.offsetWidth || 1
+  viewerScrollContainer.scrollTop += (rect.top + rect.height * anchor.fraction - anchor.y) / scale
+  return true
 }
 
 function clearZoomPreviewTransform() {
   focusModeController?.scheduleRender()
   viewerScrollContainer.querySelectorAll('.pdf-page-wrapper').forEach(w => {
     w.style.transform = ''
-    w.style.zIndex = ''
+    w.style.margin = ''
   })
 }
 
@@ -2993,6 +3026,8 @@ async function setZoom(newZoom) {
     state.articleViewer.setZoom(state.zoom)
     return
   }
+  // 제스처 커밋은 미리보기가 끝까지 그려지지 못했어도 제스처 지점을 기준으로 복원한다.
+  const gestureAnchor = zoomAnchor
   cancelZoomGesture()
   const anchorPage = state.currentPage
   const anchor = viewerScrollContainer.querySelector(`.page-pair[data-page="${anchorPage}"]`)
@@ -3014,11 +3049,14 @@ async function setZoom(newZoom) {
     releaseMemoAlignment(wrapper)
     cards.forEach(card => card.remove())
   })
-  try {
-    await reRenderAll(viewerScrollContainer, newZoom, {
-      onPageVisible: handleReaderPageVisible, onWindowSettled: updatePageTools
-    })
-  } finally {
+  // 페이지 크기와 유지한 캔버스의 CSS 크기가 새 배율에 맞춰진 직후(같은 태스크,
+  // 화면을 그리기 전) 미리보기를 지우고 메모와 스크롤 위치를 복원한다. 새 비트맵을
+  // 기다린 뒤에 하면 그동안 새 크기에 미리보기 배율이 한 번 더 곱해져 보인다.
+  let laidOut = false
+  const finishLayout = () => {
+    if (laidOut) return
+    laidOut = true
+    clearZoomPreviewTransform()
     for (const [pageNum, cards] of detachedMemoCards) {
       if (state.sessionId !== memoSession) {
         if (zoomPreservedMemoPages.get(pageNum) === memoSession) zoomPreservedMemoPages.delete(pageNum)
@@ -3032,18 +3070,23 @@ async function setZoom(newZoom) {
         updateMemoConnectorLine(wrapper, memo)
       }
     }
+    if (state.sessionId !== memoSession) return
+    if (memoFocus?.isConnected) memoFocus.focus({ preventScroll: true })
+    if (keepZoomAnchor(gestureAnchor)) return
+    const restoredAnchor = viewerScrollContainer.querySelector(`.page-pair[data-page="${anchorPage}"]`)
+    if (restoredAnchor && Number.isFinite(anchorOffset)) {
+      const scale = viewerScrollContainer.getBoundingClientRect().width / viewerScrollContainer.offsetWidth || 1
+      const delta = (restoredAnchor.getBoundingClientRect().top - viewerScrollContainer.getBoundingClientRect().top) / scale
+      viewerScrollContainer.scrollTo({ top: viewerScrollContainer.scrollTop + delta + restoredAnchor.offsetHeight * anchorOffset, behavior: 'instant' })
+    }
   }
-  if (state.sessionId !== memoSession) return
-  if (memoFocus?.isConnected) memoFocus.focus({ preventScroll: true })
-  const restoredAnchor = viewerScrollContainer.querySelector(`.page-pair[data-page="${anchorPage}"]`)
-  if (restoredAnchor && Number.isFinite(anchorOffset)) {
-    const scale = viewerScrollContainer.getBoundingClientRect().width / viewerScrollContainer.offsetWidth || 1
-    const delta = (restoredAnchor.getBoundingClientRect().top - viewerScrollContainer.getBoundingClientRect().top) / scale
-    viewerScrollContainer.scrollTo({ top: viewerScrollContainer.scrollTop + delta + restoredAnchor.offsetHeight * anchorOffset, behavior: 'instant' })
+  try {
+    await reRenderAll(viewerScrollContainer, newZoom, {
+      onPageVisible: handleReaderPageVisible, onWindowSettled: updatePageTools, onLayout: finishLayout
+    })
+  } finally {
+    finishLayout()
   }
-  // 페이지 크기와 유지한 캔버스의 CSS 크기가 새 배율에 맞춰진 뒤
-  // 미리보기 transform을 지운다. 새 비트맵은 렌더링 완료 후 교체된다.
-  clearZoomPreviewTransform()
   focusModeController?.scheduleRender()
 }
 
@@ -3066,7 +3109,7 @@ function animateZoomPreview(timestamp) {
   if (!settled) zoomPreviewFrame = requestAnimationFrame(animateZoomPreview)
 }
 
-function requestZoomFromGesture(newZoom) {
+function requestZoomFromGesture(newZoom, clientY) {
   const previousZoom = state.zoom
   newZoom = previewZoom(newZoom)
   if (newZoom === previousZoom) return
@@ -3074,6 +3117,7 @@ function requestZoomFromGesture(newZoom) {
   if (displayedGestureZoom === null) {
     lastCommittedZoom = getScale()
     displayedGestureZoom = lastCommittedZoom
+    zoomAnchor = captureZoomAnchor(clientY)
   }
   if (zoomPreviewFrame === null) {
     zoomPreviewTime = null
@@ -3094,7 +3138,7 @@ viewerScrollContainer.addEventListener('wheel', (e) => {
   // 마우스 휠 한 칸(±100 안팎의 큰 deltaY가 단발성으로) 양쪽 모두에서 한 번에
   // 과도하게 확대/축소되지 않도록 함
   const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? viewerScrollContainer.clientHeight : 1)
-  requestZoomFromGesture(state.zoom * Math.exp(-delta * 0.002))
+  requestZoomFromGesture(state.zoom * Math.exp(-delta * 0.002), e.clientY)
 }, { passive: false })
 
 // 터치스크린 핀치: 두 손가락 사이 거리 변화 비율만큼 확대/축소
@@ -3116,14 +3160,15 @@ viewerScrollContainer.addEventListener('touchmove', (e) => {
   if (e.touches.length === 2 && pinchStartDist) {
     e.preventDefault()
     const scale = getTouchDistance(e.touches) / pinchStartDist
-    requestZoomFromGesture(pinchStartZoom * scale)
+    requestZoomFromGesture(pinchStartZoom * scale, (e.touches[0].clientY + e.touches[1].clientY) / 2)
   }
 }, { passive: false })
 function finishTouchZoom(e) {
   if (e.touches.length < 2 && pinchStartDist !== null) {
     pinchStartDist = null
     pinchStartZoom = null
-    if (displayedGestureZoom !== null) setZoom(state.zoom)
+    // 손가락을 뗀 뒤 남은 보간이 끝난 다음 커밋해야 마지막 크기 변화가 튀지 않는다.
+    if (displayedGestureZoom !== null) zoomGestureTimer = setTimeout(() => setZoom(state.zoom), 250)
   }
 }
 viewerScrollContainer.addEventListener('touchend', finishTouchZoom)
