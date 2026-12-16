@@ -153,6 +153,38 @@ def test_stream_filter_handles_eof_marker_extra_angle_brackets_and_long_dashes()
     assert len(invs3) == 1 and invs3[0].focus == "EOF diagram"
 
 
+def test_stream_filter_handles_unicode_expanding_chars_before_inline_markers():
+    skills = list_enabled_skills("single", {"enable_ui": True})
+
+    # Single PDF ligature `ﬁ` (expands to "FI" under .upper()) before split inline marker
+    flt1 = SkillMarkerStreamFilter(skills)
+    out1 = flt1.feed("efﬁcient <<<SKILL:a2ui|arch") + flt1.feed("itecture>>>\n")
+    tail1, invs1 = flt1.finish()
+    full1 = out1 + tail1
+    assert full1 == "efﬁcient \n"
+    assert "<<<SKILL" not in full1 and "<<SKILL" not in full1
+    assert len(invs1) == 1 and invs1[0].name == "a2ui" and invs1[0].focus == "architecture"
+
+    # >=10 expanding Unicode chars (`ﬁ`, `ﬂ`, `ﬀ`, `ﬃ`, `ß`) before split inline marker
+    prefix = "ﬁﬂﬀﬃß" * 3  # 15 chars that expand to 33 chars under .upper()
+    flt2 = SkillMarkerStreamFilter(skills)
+    out2 = flt2.feed(f"{prefix} <<<SKILL:a2ui|model ") + flt2.feed("diagram>>>\n")
+    tail2, invs2 = flt2.finish()
+    full2 = out2 + tail2
+    assert full2 == f"{prefix} \n"
+    assert "<<<SKILL" not in full2
+    assert len(invs2) == 1 and invs2[0].name == "a2ui" and invs2[0].focus == "model diagram"
+
+    # Expanding chars right before a partial prefix split (`<<<SK` + `ILL:...`)
+    flt3 = SkillMarkerStreamFilter(skills)
+    out3 = flt3.feed(f"{prefix} efﬁcient <<<SK") + flt3.feed("ILL:a2ui|efﬁcient arch>>>\n")
+    tail3, invs3 = flt3.finish()
+    full3 = out3 + tail3
+    assert full3 == f"{prefix} efﬁcient \n"
+    assert "<<<SKILL" not in full3
+    assert len(invs3) == 1 and invs3[0].name == "a2ui" and invs3[0].focus == "efﬁcient arch"
+
+
 def test_queued_skill_turn_note_handles_a2ui_and_pre_answer_hook(tmp_path):
     a2ui_skills = list_enabled_skills("single", {"enable_ui": True})
     note = build_queued_skill_turn_note(["a2ui"], a2ui_skills)

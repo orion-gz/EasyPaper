@@ -37,21 +37,22 @@ _SLASH_PREFIX_RE = re.compile(
 
 _SKILL_MARKER_LINE_FULL_RE = re.compile(
     r"^[ \t\-*]*<<<SKILL:([a-z][a-z0-9_-]{0,31})(?:\|([^>\r\n]{0,200}))?>>>[ \t]*\r?\n?$",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,
 )
 
 _SKILL_MARKER_INLINE_RE = re.compile(
     r"<<<SKILL:([a-z][a-z0-9_-]{0,31})(?:\|([^>\r\n]{0,200}))?>>>",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,
 )
 
 _SKILL_MARKER_ANY_RE = re.compile(
     r"(?:^[ \t\-*]*<<<SKILL:([a-z][a-z0-9_-]{0,31})(?:\|([^>\r\n]{0,200}))?>>>[ \t]*(?:\r?\n|$))"
     r"|(?:<<<SKILL:([a-z][a-z0-9_-]{0,31})(?:\|([^>\r\n]{0,200}))?>>>)",
-    re.MULTILINE | re.IGNORECASE,
+    re.MULTILINE | re.IGNORECASE | re.ASCII,
 )
 
 _MARKER_HEAD = "<<<SKILL:"
+_MARKER_HEAD_RE = re.compile(r"<<<SKILL:", re.IGNORECASE | re.ASCII)
 _MARKER_CLOSE = ">>>"
 _LEADING_LINE_CHARS = frozenset(" \t-*")
 _MAX_LEADING_PREFIX = 16
@@ -220,10 +221,10 @@ class SkillMarkerStreamFilter:
             return True
 
         rest = buf[lead_len:]
-        upper_rest = rest.upper()
         if len(rest) < len(_MARKER_HEAD):
-            return _MARKER_HEAD.startswith(upper_rest)
-        if not upper_rest.startswith(_MARKER_HEAD):
+            return rest.isascii() and _MARKER_HEAD.startswith(rest.upper())
+        head = rest[: len(_MARKER_HEAD)]
+        if not (head.isascii() and head.upper() == _MARKER_HEAD):
             return False
         if len(rest) > _MAX_IN_PROGRESS_MARKER:
             return False
@@ -237,16 +238,18 @@ class SkillMarkerStreamFilter:
     @staticmethod
     def _inline_marker_holdback(buf: str) -> int:
         """Return trailing character count in `buf` that could start or continue `<<<SKILL:`."""
-        upper = buf.upper()
         hold = 0
 
-        head_idx = upper.rfind(_MARKER_HEAD)
-        if head_idx != -1 and (len(buf) - head_idx) <= _MAX_IN_PROGRESS_MARKER:
-            hold = len(buf) - head_idx
+        last_head_idx = -1
+        for match in _MARKER_HEAD_RE.finditer(buf):
+            last_head_idx = match.start()
+        if last_head_idx != -1 and (len(buf) - last_head_idx) <= _MAX_IN_PROGRESS_MARKER:
+            hold = len(buf) - last_head_idx
 
         max_prefix = min(len(buf), len(_MARKER_HEAD) - 1)
         for k in range(max_prefix, 0, -1):
-            if upper.endswith(_MARKER_HEAD[:k]):
+            suffix = buf[-k:]
+            if suffix.isascii() and suffix.upper() == _MARKER_HEAD[:k]:
                 if k > hold:
                     hold = k
                 break
