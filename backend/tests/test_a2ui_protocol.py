@@ -963,6 +963,67 @@ def test_dsl_scientific_notation_and_new5_edge_cases():
     assert m_by_id["diff"]["items"][0]["right_page_num"] == 3
 
 
+def test_architecture_diagram_supports_bt_direction_25d_stack_and_span():
+    dsl = '''
+    root = ArchitectureDiagram(
+      title="Multi-Head Attention",
+      direction="BT",
+      nodes=[
+        {id: "v", label: "V", kind: "input"},
+        {id: "k", label: "K", kind: "input"},
+        {id: "q", label: "Q", kind: "input"},
+        {id: "lv", label: "Linear", kind: "module", stack: true},
+        {id: "lk", label: "Linear", kind: "module", stack: "true"},
+        {id: "lq", label: "Linear", kind: "module", stack: 8},
+        {id: "attn", label: "Scaled Dot-Product Attention", kind: "attention", stack: "h", span: true},
+        {id: "concat", label: "Concat", kind: "data", stack: false},
+        {id: "out", label: "Linear", kind: "output", stackLabel: "×N"}
+      ],
+      edges=[
+        {from: "v", to: "lv"},
+        {from: "k", to: "lk"},
+        {from: "q", to: "lq"},
+        {from: "lv", to: "attn"},
+        {from: "lk", to: "attn"},
+        {from: "lq", to: "attn"},
+        {from: "attn", to: "concat"},
+        {from: "concat", to: "out"}
+      ]
+    )
+    '''
+    surface = compile_and_validate_surface(
+        dsl,
+        surface_id="surf_mha",
+        allowed_doc_ids={"doc1"},
+        total_pages_by_doc={"doc1": 12},
+        default_doc_id="doc1",
+    )
+    assert surface is not None
+    arch = surface["components"][0]
+    assert arch["type"] == "ArchitectureDiagram"
+    assert arch["direction"] == "BT"
+
+    nodes = {n["id"]: n for n in arch["nodes"]}
+    assert "stack" not in nodes["v"]
+    assert nodes["lv"].get("stack") is True
+    assert "stackLabel" not in nodes["lv"]
+    assert nodes["lk"].get("stack") is True
+    assert "stackLabel" not in nodes["lk"]
+    assert nodes["lq"].get("stack") is True
+    assert nodes["lq"].get("stackLabel") == "×8"
+    assert nodes["attn"].get("stack") is True
+    assert nodes["attn"].get("stackLabel") == "h"
+    assert nodes["attn"].get("span") is True
+    assert "stack" not in nodes["concat"]
+    assert nodes["out"].get("stack") is True
+    assert nodes["out"].get("stackLabel") == "×N"
+
+    prompt = build_a2ui_prompt_instructions("single", allow_sandbox_visual=False)
+    assert '"BT"' in prompt
+    assert "stack" in prompt
+
+
+
 
 
 

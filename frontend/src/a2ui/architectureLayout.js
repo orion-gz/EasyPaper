@@ -1,24 +1,159 @@
 /**
  * Pure-JS layered DAG layout engine for EasyPaper's declarative `ArchitectureDiagram` widget.
- * Computes compact, legible node coordinates and smooth SVG cubic Bezier edges (with graceful
- * side-arced skip connections for residual/shortcut paths) for both TB and LR directions.
+ * Computes compact, legible node coordinates, 2.5D stacked layer clearance/metadata, automatic
+ * wide-block spanning across parallel branches, and smooth SVG edges (straight vertical/horizontal
+ * anchors, parallel 2.5D ghost edges, and side-arced skip connections) for TB, BT, and LR flows.
  */
 
+export const STACK_LAYERS = 2
+export const STACK_STEP_X = 6
+export const STACK_STEP_Y = 6
+
+const FALSY_STACK_STRINGS = new Set(['false', '0', 'no', 'none', 'off'])
+const TRUTHY_STACK_STRINGS = new Set(['true', 'yes', 'on'])
+
+export function normalizeNodeStack(node, direction = 'TB') {
+  const isLR = String(direction || 'TB').toUpperCase() === 'LR'
+  const rawStack = node?.stack
+  const explicitLabel = typeof node?.stackLabel === 'string' ? node.stackLabel.trim().slice(0, 16) : ''
+  const explicitOff = rawStack === false || (
+    typeof rawStack === 'string' && FALSY_STACK_STRINGS.has(rawStack.trim().toLowerCase())
+  )
+
+  let isStacked = false
+  let stackLabel = ''
+
+  if (rawStack === true) {
+    isStacked = true
+  } else if (typeof rawStack === 'number' && Number.isFinite(rawStack) && Math.trunc(rawStack) >= 2) {
+    isStacked = true
+    stackLabel = `×${Math.trunc(rawStack)}`
+  } else if (typeof rawStack === 'string') {
+    const cleaned = rawStack.trim().slice(0, 16)
+    const lowered = cleaned.toLowerCase()
+    if (TRUTHY_STACK_STRINGS.has(lowered)) {
+      isStacked = true
+    } else if (cleaned && !explicitOff) {
+      isStacked = true
+      stackLabel = cleaned
+    }
+  }
+
+  if (explicitLabel && !explicitOff) {
+    isStacked = true
+    stackLabel = explicitLabel
+  }
+
+  const stackDepth = isStacked ? STACK_LAYERS : 0
+  const stackOffsetX = stackDepth * STACK_STEP_X
+  const stackOffsetY = stackDepth * STACK_STEP_Y
+  const braceLabelWidth = stackLabel ? Math.max(18, Math.ceil(stackLabel.length * 7.4 + 8)) : 0
+  const rightExtra = isStacked
+    ? (!isLR && stackLabel ? stackOffsetX + 18 + braceLabelWidth : stackOffsetX)
+    : 0
+  const topExtra = isStacked
+    ? (isLR && stackLabel ? stackOffsetY + 26 : stackOffsetY)
+    : 0
+
+  return {
+    isStacked,
+    stackLabel,
+    stackDepth,
+    stackStepX: STACK_STEP_X,
+    stackStepY: STACK_STEP_Y,
+    stackOffsetX,
+    stackOffsetY,
+    rightExtra,
+    topExtra,
+  }
+}
+
+export function buildStackBrace(node, direction = 'TB') {
+  if (!node?.isStacked || !node?.stackLabel) return null
+  const isLR = String(direction || 'TB').toUpperCase() === 'LR'
+  if (isLR) {
+    const leftX = node.stackOffsetX + 8
+    const rightX = node.width + node.stackOffsetX - 8
+    const midX = (leftX + rightX) / 2
+    const baseY = -node.stackOffsetY - 4
+    const curveY = baseY - 4
+    const tipY = baseY - 8
+    const pathD = [
+      `M ${leftX} ${baseY}`,
+      `C ${leftX} ${curveY}, ${leftX + 4} ${curveY}, ${Math.min(leftX + 8, midX - 2)} ${curveY}`,
+      `L ${midX - 4} ${curveY}`,
+      `C ${midX - 1} ${curveY}, ${midX} ${tipY + 1}, ${midX} ${tipY}`,
+      `C ${midX} ${tipY + 1}, ${midX + 1} ${curveY}, ${midX + 4} ${curveY}`,
+      `L ${Math.max(rightX - 8, midX + 2)} ${curveY}`,
+      `C ${rightX - 4} ${curveY}, ${rightX} ${curveY}, ${rightX} ${baseY}`,
+    ].join(' ')
+    return {
+      pathD,
+      labelX: midX,
+      labelY: tipY - 4,
+      labelAnchor: 'middle',
+    }
+  }
+
+  const bx = node.width + node.stackOffsetX + 3
+  const topY = -node.stackOffsetY + 3
+  const botY = node.height - 3
+  const midY = (topY + botY) / 2
+  const curveX = bx + 4
+  const tipX = bx + 8
+  const pathD = [
+    `M ${bx} ${topY}`,
+    `C ${curveX} ${topY}, ${curveX} ${topY + 4}, ${curveX} ${Math.min(topY + 8, midY - 2)}`,
+    `L ${curveX} ${midY - 4}`,
+    `C ${curveX} ${midY - 1}, ${tipX - 1} ${midY}, ${tipX} ${midY}`,
+    `C ${tipX - 1} ${midY}, ${curveX} ${midY + 1}, ${curveX} ${midY + 4}`,
+    `L ${curveX} ${Math.max(botY - 8, midY + 2)}`,
+    `C ${curveX} ${botY - 4}, ${curveX} ${botY}, ${bx - 2} ${botY}`,
+  ].join(' ')
+  return {
+    pathD,
+    labelX: tipX + 5,
+    labelY: midY + 4,
+    labelAnchor: 'start',
+  }
+}
+
+function buildConnectorPath(sx, sy, tx, ty, isVert, straightFan = false) {
+  if (straightFan) {
+    return `M ${sx} ${sy} L ${tx} ${ty}`
+  }
+  if (isVert) {
+    if (Math.abs(sx - tx) < 1) {
+      return `M ${sx} ${sy} L ${tx} ${ty}`
+    }
+    const midY = (sy + ty) / 2
+    return `M ${sx} ${sy} C ${sx} ${midY}, ${tx} ${midY}, ${tx} ${ty}`
+  }
+  if (Math.abs(sy - ty) < 1) {
+    return `M ${sx} ${sy} L ${tx} ${ty}`
+  }
+  const midX = (sx + tx) / 2
+  return `M ${sx} ${sy} C ${midX} ${sy}, ${midX} ${ty}, ${tx} ${ty}`
+}
+
 export function computeArchitectureLayout(rawNodes = [], rawEdges = [], direction = 'TB') {
-  const dir = String(direction || 'TB').toUpperCase() === 'LR' ? 'LR' : 'TB'
+  const rawDir = String(direction || 'TB').toUpperCase()
+  const dir = rawDir === 'LR' ? 'LR' : (rawDir === 'BT' ? 'BT' : 'TB')
+  const isVert = dir === 'TB' || dir === 'BT'
   const nodes = Array.isArray(rawNodes) ? rawNodes.filter(n => n && n.id) : []
   if (!nodes.length) {
     return { direction: dir, width: 320, height: 120, nodes: [], edges: [] }
   }
 
-  const nodeMap = new Map(nodes.map(n => [n.id, n]))
+  const enrichedNodes = nodes.map(n => ({ ...n, ...normalizeNodeStack(n, dir) }))
+  const nodeMap = new Map(enrichedNodes.map(n => [n.id, n]))
   const edges = (Array.isArray(rawEdges) ? rawEdges : []).filter(
     e => e && nodeMap.has(e.from) && nodeMap.has(e.to) && e.from !== e.to,
   )
 
-  const outMap = new Map(nodes.map(n => [n.id, []]))
-  const inMap = new Map(nodes.map(n => [n.id, []]))
-  const inDegree = new Map(nodes.map(n => [n.id, 0]))
+  const outMap = new Map(enrichedNodes.map(n => [n.id, []]))
+  const inMap = new Map(enrichedNodes.map(n => [n.id, []]))
+  const inDegree = new Map(enrichedNodes.map(n => [n.id, 0]))
   for (const e of edges) {
     outMap.get(e.from).push(e.to)
     inMap.get(e.to).push(e.from)
@@ -28,7 +163,7 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
   // Topological longest-path layer assignment with cycle fallback
   const layerOf = new Map()
   const queue = []
-  for (const n of nodes) {
+  for (const n of enrichedNodes) {
     if ((inDegree.get(n.id) || 0) === 0) {
       layerOf.set(n.id, 0)
       queue.push(n.id)
@@ -50,7 +185,7 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
 
   // Handle any nodes involved in cycles cleanly without infinite loops
   let fallbackLayer = visitedOrder.length ? Math.max(...layerOf.values(), 0) + 1 : 0
-  for (const n of nodes) {
+  for (const n of enrichedNodes) {
     if (!layerOf.has(n.id)) {
       layerOf.set(n.id, fallbackLayer)
       fallbackLayer += 1
@@ -60,7 +195,7 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
   // Group nodes by layer
   const maxLayer = Math.max(...layerOf.values(), 0)
   const layers = Array.from({ length: maxLayer + 1 }, () => [])
-  for (const n of nodes) {
+  for (const n of enrichedNodes) {
     layers[layerOf.get(n.id)].push(n)
   }
 
@@ -79,103 +214,294 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
     layers[l].forEach((n, idx) => orderIndex.set(n.id, idx))
   }
 
+  const hasStacked = enrichedNodes.some(n => n.isStacked)
   const hasSkipEdges = edges.some(e => {
     const dLayer = (layerOf.get(e.to) ?? 0) - (layerOf.get(e.from) ?? 0)
     return dLayer > 1 || dLayer <= 0 || e.style === 'dashed'
   })
 
-  const nodeW = dir === 'TB' ? 188 : 156
+  const maxPerLayer = Math.max(...layers.map(l => l.length), 1)
+  const nodeW = isVert
+    ? (maxPerLayer >= 4 ? 116 : (maxPerLayer === 3 ? 128 : (maxPerLayer === 2 ? 168 : 188)))
+    : 156
   const nodeH = 54
-  const gapSame = dir === 'TB' ? 18 : 16
-  const gapCross = dir === 'TB' ? 40 : 56
+  const gapSame = isVert ? (hasStacked ? 28 : 18) : (hasStacked ? 26 : 16)
+  const gapCross = isVert ? (hasStacked ? 48 : 40) : (hasStacked ? 68 : 56)
   const padX = 18
   const padY = 16
-  const skipGutter = hasSkipEdges ? (dir === 'TB' ? 108 : 58) : 0
+  const padTop = padY + (hasStacked ? 14 : 0)
+  const skipGutter = hasSkipEdges ? (isVert ? 108 : 58) : 0
 
-  const maxPerLayer = Math.max(...layers.map(l => l.length), 1)
   const positionedNodes = []
   const posById = new Map()
+  const layerBoxes = layers.map(() => [])
 
-  let totalWidth = 0
-  let totalHeight = 0
+  if (isVert) {
+    const rowSpecs = layers.map((layerNodes) => {
+      let rowW = 0
+      const offsets = []
+      layerNodes.forEach((n, i) => {
+        offsets.push(rowW)
+        rowW += nodeW
+        if (i < layerNodes.length - 1) {
+          rowW += Math.max(gapSame, n.rightExtra + 14)
+        }
+      })
+      return { rowW, offsets }
+    })
+    const maxRowW = Math.max(...rowSpecs.map(r => r.rowW), nodeW)
+    const innerCenterX = padX + maxRowW / 2
 
-  if (dir === 'TB') {
-    const contentW = maxPerLayer * nodeW + (maxPerLayer - 1) * gapSame
-    totalWidth = Math.max(300, padX * 2 + contentW + skipGutter)
-    const innerCenterX = (totalWidth - skipGutter) / 2
     layers.forEach((layerNodes, lIdx) => {
-      const rowW = layerNodes.length * nodeW + (layerNodes.length - 1) * gapSame
+      const { rowW, offsets } = rowSpecs[lIdx]
       const startX = innerCenterX - rowW / 2
-      const y = padY + lIdx * (nodeH + gapCross)
+      const visualRow = dir === 'BT' ? (layers.length - 1 - lIdx) : lIdx
+      const y = padTop + visualRow * (nodeH + gapCross)
       layerNodes.forEach((n, i) => {
         const box = {
           ...n,
           layer: lIdx,
-          x: Math.round(startX + i * (nodeW + gapSame)),
+          x: Math.round(startX + offsets[i]),
           y: Math.round(y),
           width: nodeW,
           height: nodeH,
         }
         positionedNodes.push(box)
         posById.set(n.id, box)
+        layerBoxes[lIdx].push(box)
       })
     })
-    totalHeight = padY * 2 + layers.length * nodeH + Math.max(0, layers.length - 1) * gapCross
+
+    // Auto-span nodes that unify >= 2 parallel adjacent-layer branches (or set span=true)
+    for (let lIdx = 0; lIdx < layerBoxes.length; lIdx += 1) {
+      const boxes = layerBoxes[lIdx]
+      for (let i = 0; i < boxes.length; i += 1) {
+        const box = boxes[i]
+        const adjPreds = (inMap.get(box.id) || [])
+          .map(id => posById.get(id))
+          .filter(nb => nb && nb.layer === lIdx - 1)
+        const adjSuccs = (outMap.get(box.id) || [])
+          .map(id => posById.get(id))
+          .filter(nb => nb && nb.layer === lIdx + 1)
+
+        let spanTargets = []
+        if (adjPreds.length >= 2) {
+          spanTargets = adjPreds
+        } else if (adjSuccs.length >= 2) {
+          spanTargets = adjSuccs
+        } else if (box.span === true) {
+          const prevLayer = lIdx > 0 ? layerBoxes[lIdx - 1] : []
+          const nextLayer = lIdx + 1 < layerBoxes.length ? layerBoxes[lIdx + 1] : []
+          spanTargets = prevLayer.length >= nextLayer.length ? prevLayer : nextLayer
+        }
+
+        if (spanTargets.length >= 2) {
+          const spanLeft = Math.min(...spanTargets.map(nb => nb.x))
+          const spanRight = Math.max(...spanTargets.map(nb => nb.x + nb.width))
+          if (spanRight - spanLeft > box.width) {
+            const prevSib = i > 0 ? boxes[i - 1] : null
+            const nextSib = i + 1 < boxes.length ? boxes[i + 1] : null
+            const leftLimit = prevSib ? prevSib.x + prevSib.width + prevSib.rightExtra + 14 : -Infinity
+            const rightLimit = nextSib ? nextSib.x - box.rightExtra - 14 : Infinity
+            if (spanLeft >= leftLimit && spanRight <= rightLimit) {
+              box.x = Math.round(spanLeft)
+              box.width = Math.round(spanRight - spanLeft)
+            }
+          }
+        }
+      }
+    }
   } else {
-    const contentH = maxPerLayer * nodeH + (maxPerLayer - 1) * gapSame
-    totalHeight = Math.max(120, padY * 2 + contentH + skipGutter)
-    const innerCenterY = (totalHeight - skipGutter) / 2
+    // LR direction
+    const colSpecs = layers.map((layerNodes) => {
+      let colH = 0
+      const offsets = []
+      layerNodes.forEach((n, i) => {
+        if (i > 0) {
+          colH += Math.max(gapSame, n.topExtra + 14)
+        }
+        offsets.push(colH)
+        colH += nodeH
+      })
+      const maxRightExtra = Math.max(...layerNodes.map(n => n.rightExtra), 0)
+      return { colH, offsets, maxRightExtra }
+    })
+    const maxColH = Math.max(...colSpecs.map(c => c.colH), nodeH)
+    const innerCenterY = padTop + maxColH / 2
+
+    let curX = padX
     layers.forEach((layerNodes, lIdx) => {
-      const colH = layerNodes.length * nodeH + (layerNodes.length - 1) * gapSame
+      const { colH, offsets, maxRightExtra } = colSpecs[lIdx]
       const startY = innerCenterY - colH / 2
-      const x = padX + lIdx * (nodeW + gapCross)
       layerNodes.forEach((n, i) => {
         const box = {
           ...n,
           layer: lIdx,
-          x: Math.round(x),
-          y: Math.round(startY + i * (nodeH + gapSame)),
+          x: Math.round(curX),
+          y: Math.round(startY + offsets[i]),
           width: nodeW,
           height: nodeH,
         }
         positionedNodes.push(box)
         posById.set(n.id, box)
+        layerBoxes[lIdx].push(box)
       })
+      curX += nodeW + Math.max(gapCross, maxRightExtra + 28)
     })
-    totalWidth = padX * 2 + layers.length * nodeW + Math.max(0, layers.length - 1) * gapCross
+
+    // Auto-span vertically in LR for multi-branch nodes
+    for (let lIdx = 0; lIdx < layerBoxes.length; lIdx += 1) {
+      const boxes = layerBoxes[lIdx]
+      for (let i = 0; i < boxes.length; i += 1) {
+        const box = boxes[i]
+        const adjPreds = (inMap.get(box.id) || [])
+          .map(id => posById.get(id))
+          .filter(nb => nb && nb.layer === lIdx - 1)
+        const adjSuccs = (outMap.get(box.id) || [])
+          .map(id => posById.get(id))
+          .filter(nb => nb && nb.layer === lIdx + 1)
+
+        let spanTargets = []
+        if (adjPreds.length >= 2) {
+          spanTargets = adjPreds
+        } else if (adjSuccs.length >= 2) {
+          spanTargets = adjSuccs
+        } else if (box.span === true) {
+          const prevLayer = lIdx > 0 ? layerBoxes[lIdx - 1] : []
+          const nextLayer = lIdx + 1 < layerBoxes.length ? layerBoxes[lIdx + 1] : []
+          spanTargets = prevLayer.length >= nextLayer.length ? prevLayer : nextLayer
+        }
+
+        if (spanTargets.length >= 2) {
+          const spanTop = Math.min(...spanTargets.map(nb => nb.y))
+          const spanBottom = Math.max(...spanTargets.map(nb => nb.y + nb.height))
+          if (spanBottom - spanTop > box.height) {
+            const prevSib = i > 0 ? boxes[i - 1] : null
+            const nextSib = i + 1 < boxes.length ? boxes[i + 1] : null
+            const topLimit = prevSib ? prevSib.y + prevSib.height + box.topExtra + 14 : -Infinity
+            const bottomLimit = nextSib ? nextSib.y - nextSib.topExtra - 14 : Infinity
+            if (spanTop >= topLimit && spanBottom <= bottomLimit) {
+              box.y = Math.round(spanTop)
+              box.height = Math.round(spanBottom - spanTop)
+            }
+          }
+        }
+      }
+    }
   }
 
-  let skipIndex = 0
-  const maxRightX = Math.max(...positionedNodes.map(n => n.x + n.width), 0)
+  // Ensure positive margins after stack extrusions & spanning, and attach brace geometry
+  const minX = Math.min(...positionedNodes.map(n => n.x))
+  const minVisualTopY = Math.min(...positionedNodes.map(n => n.y - n.topExtra))
+  const shiftX = minX < padX ? Math.ceil(padX - minX) : 0
+  const shiftY = minVisualTopY < padY ? Math.ceil(padY - minVisualTopY) : 0
+  positionedNodes.forEach((n) => {
+    if (shiftX) n.x += shiftX
+    if (shiftY) n.y += shiftY
+    n.brace = buildStackBrace(n, dir)
+  })
+
+  const maxVisualRightX = Math.max(...positionedNodes.map(n => n.x + n.width + n.rightExtra), 0)
   const maxBottomY = Math.max(...positionedNodes.map(n => n.y + n.height), 0)
 
+  const totalWidth = isVert
+    ? Math.max(300, Math.ceil(maxVisualRightX + padX + skipGutter))
+    : Math.max(300, Math.ceil(maxVisualRightX + padX))
+  const totalHeight = isVert
+    ? Math.max(120, Math.ceil(maxBottomY + padY))
+    : Math.max(120, Math.ceil(maxBottomY + padY + skipGutter))
+
+  let skipIndex = 0
   const positionedEdges = edges.map((e) => {
     const src = posById.get(e.from)
     const dst = posById.get(e.to)
     const dLayer = dst.layer - src.layer
     const isSkip = dLayer > 1 || dLayer <= 0 || e.style === 'dashed'
 
-    if (dir === 'TB') {
+    if (isVert) {
       if (isSkip) {
         const laneOffset = 24 + (skipIndex % 3) * 18
         skipIndex += 1
-        const sx = src.x + src.width
+        const sx = src.x + src.width + src.rightExtra
         const sy = src.y + src.height / 2
-        const tx = dst.x + dst.width
+        const tx = dst.x + dst.width + dst.rightExtra
         const ty = dst.y + dst.height / 2
-        const ctrlX = maxRightX + laneOffset
+        const ctrlX = maxVisualRightX + laneOffset
         const pathD = `M ${sx} ${sy} C ${ctrlX} ${sy}, ${ctrlX} ${ty}, ${tx + 3} ${ty}`
         const labelX = ctrlX + 6
         const labelY = (sy + ty) / 2 + 3
-        return { ...e, isSkip, pathD, labelX, labelY, labelAnchor: 'start' }
+        return { ...e, isSkip, pathD, ghostEdges: [], labelX, labelY, labelAnchor: 'start' }
       }
-      const sx = src.x + src.width / 2
-      const sy = src.y + src.height
-      const tx = dst.x + dst.width / 2
-      const ty = dst.y
+
+      let sx = src.x + src.width / 2
+      let tx = dst.x + dst.width / 2
+      if (dst.width > src.width + 20 && sx >= dst.x + 18 && sx <= dst.x + dst.width - 18) {
+        tx = sx
+      } else if (src.width > dst.width + 20 && tx >= src.x + 18 && tx <= src.x + src.width - 18) {
+        sx = tx
+      }
+
+      const sy = dir === 'BT' ? src.y : src.y + src.height
+      const ty = dir === 'BT' ? dst.y + dst.height : dst.y
+      const endY = dir === 'BT' ? ty + 2 : ty - 2
+      const pathD = buildConnectorPath(sx, sy, tx, endY, true)
+
+      const ghostEdges = []
+      if (src.isStacked || dst.isStacked) {
+        for (let depth = STACK_LAYERS; depth >= 1; depth -= 1) {
+          const ox = depth * STACK_STEP_X
+          const oy = -depth * STACK_STEP_Y
+          const gsx = src.isStacked ? sx + ox : sx
+          let gsy = src.isStacked ? sy + oy : sy
+          // In TB, a stacked source's back bottom edge sits behind the front card; emerge cleanly from front bottom
+          if (dir === 'TB' && src.isStacked && gsx >= src.x && gsx <= src.x + src.width) {
+            gsy = sy
+          }
+          let gtx
+          let gty
+          let showArrow
+          if (dir === 'BT') {
+            if (dst.isStacked) {
+              gtx = tx + ox
+              // Clip cleanly at front bottom border when entering behind the front card (no translucent interior bleed)
+              gty = (gtx >= dst.x && gtx <= dst.x + dst.width) ? ty : ty + oy
+              showArrow = false
+            } else {
+              gtx = Math.min(dst.x + dst.width - 10, tx + ox)
+              gty = ty + 2
+              showArrow = true
+            }
+          } else {
+            if (dst.isStacked) {
+              gtx = tx + ox
+              gty = ty + oy - 2
+              showArrow = true
+            } else {
+              gtx = Math.min(dst.x + dst.width - 10, tx + ox)
+              gty = ty - 2
+              showArrow = true
+            }
+          }
+          const straightFan = !src.isStacked && dst.isStacked
+          ghostEdges.push({
+            depth,
+            pathD: buildConnectorPath(gsx, gsy, gtx, gty, true, straightFan),
+            showArrow,
+          })
+        }
+      }
+
       const midY = (sy + ty) / 2
-      const pathD = `M ${sx} ${sy} C ${sx} ${midY}, ${tx} ${midY}, ${tx} ${ty - 2}`
-      return { ...e, isSkip: false, pathD, labelX: (sx + tx) / 2 + 7, labelY: midY + 3, labelAnchor: 'start' }
+      const labelOffset = (src.isStacked || dst.isStacked) ? STACK_LAYERS * STACK_STEP_X + 8 : 7
+      return {
+        ...e,
+        isSkip: false,
+        pathD,
+        ghostEdges,
+        labelX: (sx + tx) / 2 + labelOffset,
+        labelY: midY + 3,
+        labelAnchor: 'start',
+      }
     }
 
     // LR direction
@@ -188,15 +514,52 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
       const ty = dst.y + dst.height
       const ctrlY = maxBottomY + laneOffset
       const pathD = `M ${sx} ${sy} C ${sx} ${ctrlY}, ${tx} ${ctrlY}, ${tx} ${ty + 3}`
-      return { ...e, isSkip, pathD, labelX: (sx + tx) / 2, labelY: ctrlY - 4, labelAnchor: 'middle' }
+      return { ...e, isSkip, pathD, ghostEdges: [], labelX: (sx + tx) / 2, labelY: ctrlY - 4, labelAnchor: 'middle' }
     }
+
+    let sy = src.y + src.height / 2
+    let ty = dst.y + dst.height / 2
+    if (dst.height > src.height + 20 && sy >= dst.y + 16 && sy <= dst.y + dst.height - 16) {
+      ty = sy
+    } else if (src.height > dst.height + 20 && ty >= src.y + 16 && ty <= src.y + src.height - 16) {
+      sy = ty
+    }
+
     const sx = src.x + src.width
-    const sy = src.y + src.height / 2
     const tx = dst.x
-    const ty = dst.y + dst.height / 2
+    const pathD = buildConnectorPath(sx, sy, tx - 2, ty, false)
+
+    const ghostEdges = []
+    if (src.isStacked || dst.isStacked) {
+      for (let depth = STACK_LAYERS; depth >= 1; depth -= 1) {
+        const ox = depth * STACK_STEP_X
+        const oy = -depth * STACK_STEP_Y
+        const gsx = src.isStacked ? sx + ox : sx
+        const gsy = src.isStacked ? sy + oy : sy
+        const gty = dst.isStacked ? ty + oy : Math.max(dst.y + 10, ty + oy)
+        const gtx = dst.isStacked
+          ? ((gty >= dst.y && gty <= dst.y + dst.height) ? tx : tx + ox)
+          : tx - 2
+        const showArrow = !dst.isStacked
+        const straightFan = !src.isStacked && dst.isStacked
+        ghostEdges.push({
+          depth,
+          pathD: buildConnectorPath(gsx, gsy, gtx, gty, false, straightFan),
+          showArrow,
+        })
+      }
+    }
+
     const midX = (sx + tx) / 2
-    const pathD = `M ${sx} ${sy} C ${midX} ${sy}, ${midX} ${ty}, ${tx - 2} ${ty}`
-    return { ...e, isSkip: false, pathD, labelX: midX, labelY: (sy + ty) / 2 - 6, labelAnchor: 'middle' }
+    return {
+      ...e,
+      isSkip: false,
+      pathD,
+      ghostEdges,
+      labelX: midX,
+      labelY: (sy + ty) / 2 - (src.isStacked || dst.isStacked ? 16 : 6),
+      labelAnchor: 'middle',
+    }
   })
 
   return {
