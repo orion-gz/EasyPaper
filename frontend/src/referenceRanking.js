@@ -102,7 +102,7 @@ export const relationLabel = (relation, t) => ({
 export const relevanceLabel = (item, t) => Number.isFinite(item.score)
   ? t('viewer:referenceRanking.relevance', { score: item.score }) : t('viewer:referenceRanking.unranked')
 
-const rankingError = (error, t) => error === 'external_processing_blocked'
+export const rankingError = (error, t) => error === 'external_processing_blocked'
   ? t('viewer:referenceRanking.blocked') : t('viewer:referenceRanking.error')
 
 // Why the paper cites a reference and what it is about, the same on every surface.

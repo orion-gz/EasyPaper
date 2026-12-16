@@ -1492,5 +1492,8 @@
   "researchGraph.edge.sameMethodDetail": "Shared methodology: {{method}}",
   "researchGraph.edge.verifiedBadge": "AI Verified",
   "researchGraph.edge.aiEvaluated": "AI evaluation",
+  "researchGraph.relatedWork.show": "Show related work",
+  "researchGraph.relatedWork.hide": "Hide related work",
+  "researchGraph.relatedWork.allInLibrary": "All {{count}} of the most related works are already in your library.",
   "researchGraph.actions.openWhiteboard": "Whiteboard from Linked Papers"
 }

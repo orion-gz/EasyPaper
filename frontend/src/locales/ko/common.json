@@ -1492,5 +1492,8 @@
   "researchGraph.edge.sameMethodDetail": "공유 방법론: {{method}}",
   "researchGraph.edge.verifiedBadge": "AI 검증됨",
   "researchGraph.edge.aiEvaluated": "AI 평가",
+  "researchGraph.relatedWork.show": "관련 연구 보기",
+  "researchGraph.relatedWork.hide": "관련 연구 숨기기",
+  "researchGraph.relatedWork.allInLibrary": "관련이 깊은 연구 {{count}}편이 모두 라이브러리에 있습니다.",
   "researchGraph.actions.openWhiteboard": "연결 논문으로 화이트보드 만들기"
 }

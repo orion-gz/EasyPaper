@@ -945,6 +945,10 @@ export function createForceGraphEngine(
       for (const id of customFocusNodeIds) {
         if (nodeMap.has(id)) scoped.add(id)
       }
+      // Related work of a paper in this view belongs to the view.
+      for (const e of allEdges) {
+        if (e.data.isGhost && e.data.type === 'citation' && scoped.has(e.sourceNode.id)) scoped.add(e.targetNode.id)
+      }
       if (scoped.size > 0) {
         finalNodeIds = scoped
         finalEdges = allEdges.filter(e => {
@@ -1025,7 +1029,8 @@ export function createForceGraphEngine(
     }
   }
 
-  function fitNodesToView(targetNodes, { animate = true, padding = 74 } = {}) {
+  // `covered`: the share of the width that a panel hides on the right.
+  function fitNodesToView(targetNodes, { animate = true, padding = 74, covered = 0 } = {}) {
     const list = targetNodes && targetNodes.length > 0 ? targetNodes : visibleNodes
     if (list.length === 0) {
       targetCamX = 0
@@ -1050,15 +1055,15 @@ export function createForceGraphEngine(
     const cy = (minY + maxY) / 2
     const bw = Math.max(120, maxX - minX)
     const bh = Math.max(100, maxY - minY)
-    const availW = Math.max(140, width - padding * 2)
+    const availW = Math.max(140, width * (1 - covered) - padding * 2)
     const availH = Math.max(120, height - padding * 2)
     const zoom = clamp(Math.min(availW / bw, availH / bh), MIN_ZOOM, 1.45)
 
-    targetCamX = cx
+    targetCamX = cx + width * covered / 2 / zoom
     targetCamY = cy
     targetCamZoom = zoom
     if (!animate) {
-      camX = cx
+      camX = targetCamX
       camY = cy
       camZoom = zoom
     }
@@ -1367,6 +1372,7 @@ export function createForceGraphEngine(
           : palette.edgeCitation
         baseWidth = citationEdgeWidth(e.data)
         baseAlpha = palette.isLight ? 0.58 : 0.52
+        if (e.data.isGhost) dash = [4, 4]
       } else if (etype === 'bib_coupling') {
         baseColor = palette.edgeBibCoupling
         baseWidth = 1.4
@@ -1485,7 +1491,7 @@ export function createForceGraphEngine(
           const relKey = e.data.relation || 'related'
           relLabel = relationLabels[relKey] || relKey
         } else if (showCitationRelPill) {
-          relLabel = relationLabels[citRel] || citRel
+          relLabel = relationLabels.citation?.[citRel] || citRel
         } else if (etype === 'same_domain') {
           relLabel = e.data.shared_domain || relationLabels.same_domain || 'Domain'
         } else if (etype === 'same_method') {
@@ -2445,8 +2451,9 @@ export function createForceGraphEngine(
       }
     },
 
-    setGhostRecommendations(ghostData, { onSelectedRemoved = null } = {}) {
-      const removedSelected = Boolean(selectedNodeId && nodeMap.get(selectedNodeId)?.data?.isGhost)
+    // Nodes that stay keep their place, and only new ones move the view: to `fitIds`, or else to the whole graph.
+    setGhostRecommendations(ghostData, { onSelectedRemoved = null, fitIds = null, covered = 0 } = {}) {
+      const previous = new Map(allNodes.filter(n => n.data.isGhost).map(n => [n.id, n]))
       // Remove existing ghosts
       for (let i = allNodes.length - 1; i >= 0; i--) {
         if (allNodes[i].data.isGhost) {
@@ -2459,13 +2466,19 @@ export function createForceGraphEngine(
       const gNodes = Array.isArray(ghostData?.nodes) ? ghostData.nodes : []
       const gEdges = Array.isArray(ghostData?.edges) ? ghostData.edges : []
       gNodes.forEach((gn, idx) => {
-        const anchorEdge = gEdges.find(e => e.source === gn.id)
-        const anchor = anchorEdge ? nodeMap.get(anchorEdge.target) : null
+        const anchorEdge = gEdges.find(e => e.source === gn.id || e.target === gn.id)
+        const anchor = previous.has(gn.id) || !anchorEdge ? null
+          : nodeMap.get(anchorEdge.source === gn.id ? anchorEdge.target : anchorEdge.source)
         const simNode = makeSimNode(gn, idx, gNodes.length)
         if (anchor) {
           const a = (idx * 1.3) + 0.5
-          simNode.x = anchor.x + Math.cos(a) * 110
-          simNode.y = anchor.y + Math.sin(a) * 110
+          // Where the nodes come to rest, so that the fitted view still holds them.
+          const distance = anchorEdge.type === 'citation' ? 170 : 110
+          simNode.x = anchor.x + Math.cos(a) * distance
+          simNode.y = anchor.y + Math.sin(a) * distance
+        } else if (previous.has(gn.id)) {
+          const { x, y } = previous.get(gn.id)
+          Object.assign(simNode, { x, y })
         }
         nodeMap.set(gn.id, simNode)
         allNodes.push(simNode)
@@ -2475,11 +2488,13 @@ export function createForceGraphEngine(
         if (se) allEdges.push(se)
       }
 
-      if (removedSelected) {
+      if (previous.has(selectedNodeId) && !nodeMap.has(selectedNodeId)) {
         selectedNodeId = null
         if (typeof onSelectedRemoved === 'function') onSelectedRemoved()
       }
-      recomputeVisibility({ reheat: gNodes.length > 0 ? 0.35 : 0.12, fit: gNodes.length > 0 })
+      const added = gNodes.some(n => !previous.has(n.id))
+      recomputeVisibility({ reheat: added ? 0.35 : 0.12, fit: added && !fitIds })
+      if (added && fitIds) fitNodesToView(visibleNodes.filter(n => fitIds.includes(n.id)), { animate: true, padding: 84, covered })
     },
 
     findAndHighlightPath(startId, endId) {
@@ -2561,7 +2576,7 @@ export function createForceGraphEngine(
       return {
         visibleNodes: visibleNodes.length,
         visiblePapers: papers,
-        visibleEdges: visibleEdges.length,
+        visibleEdges: visibleEdges.filter(e => !e.data.isGhost).length,
         totalNodes: allNodes.filter(n => !n.data.isGhost).length,
       }
     },

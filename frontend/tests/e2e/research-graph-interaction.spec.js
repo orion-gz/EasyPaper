@@ -433,7 +433,9 @@ const EVALUATED_GRAPH = {
 
 async function openGraph(page, graph) {
   await mockBaseRoutes(page, { documents: [] })
-  await page.route('**/api/library/graph**', route => route.fulfill({ json: graph }))
+  await page.route('**/api/library/graph**', route => route.fulfill({
+    json: route.request().url().includes('/search') ? { paper: ['paper:p1'], concept: [], tag: [], note: [], figure: [] } : graph,
+  }))
   await page.route('**/api/library/recommendations/cached', route => route.fulfill({ json: { recommendations: [] } }))
   await page.addInitScript(() => localStorage.setItem('easypaper_ui_locale', 'ko'))
   await gotoApp(page)
@@ -451,4 +453,175 @@ test('a citation link explains why one paper cites another', async ({ page }) =>
   await expect(panel.locator('.rg-citation-pills')).toContainText('AI 평가 · 관련도 92%')
   await expect(panel).toContainText('트랜스포머 구조를 <b>그대로</b> 사용한다.')
   await expect(panel.locator('.rg-chat-data-pill')).toHaveText(['self-attention', '<img src=x>'])
+})
+
+const ref = (rank, score, title, extra = {}) => ({
+  rank, score, text: `[${rank}] A. Author, "${title}," 2020.`, relation: 'baseline', reason: `${title}과 성능을 비교한다.`,
+  concepts: ['sparse attention'], pages: [2], ...extra,
+})
+const RANKING = {
+  status: 'complete', target_lang: 'ko', top: ['1', '2', '3'],
+  items: {
+    1: ref(1, 95, 'Attention Is All You Need', { library_doc_id: 'p2' }),
+    2: ref(2, 88, 'Longformer <b>Long</b> Documents'),
+    3: ref(3, 70, 'Reformer Efficient Transformer'),
+  },
+}
+const CITED_IN_LIBRARY = /Attention Is All You Need/
+
+async function openRelatedWork(page, { ranking = RANKING, ranked = true, graph = EVALUATED_GRAPH } = {}) {
+  const requests = []
+  await page.addInitScript(() => {
+    if (window.top === window) sessionStorage.setItem('easypaper_graph_focus_node', 'paper:p1')
+  })
+  await openGraph(page, { ...graph, nodes: graph.nodes.map(node => node.id === 'paper:p1' ? { ...node, has_reference_ranking: ranked } : node) })
+  await page.route('**/api/library/*/reference-ranking**', async route => {
+    const method = route.request().method()
+    requests.push(`${method} ${new URL(route.request().url()).pathname.split('/')[3]}`)
+    const answer = method === 'GET' && !ranked ? { status: 'not_analyzed' } : await (typeof ranking === 'function' ? ranking() : ranking)
+    await route.fulfill(answer.httpStatus ? { status: answer.httpStatus, json: answer } : { json: answer })
+  })
+  const panel = page.locator('#library-graph-detail-panel')
+  await expect(panel.locator('#rg-related-work-btn')).toBeVisible()
+  return { panel, button: panel.locator('#rg-related-work-btn'), list: panel.locator('#rg-related-work .rg-related-item-btn'), requests }
+}
+
+test('related work outside the library shows up only while its paper is selected', async ({ page }) => {
+  const { panel, button, list, requests } = await openRelatedWork(page)
+  const stats = page.locator('#rg-canvas-stats')
+  const before = await stats.textContent()
+  await expect(button).toHaveText('관련 연구 보기')
+  expect(requests).toEqual([])
+  await button.click()
+  await expect(list).toHaveText([/Longformer <b>Long<\/b> Documents\s*관련도 88%/, /Reformer Efficient Transformer\s*관련도 70%/])
+  await expect(button).toHaveText('관련 연구 숨기기')
+  await expect(stats).toHaveText(before)
+
+  // Selecting a temporary node keeps all of them, and leads back to the paper.
+  await list.first().click()
+  await expect(panel.locator('.rg-detail-type-badge')).toHaveText('관련 연구 2위')
+  await expect(panel).toContainText('Longformer <b>Long</b> Documents과 성능을 비교한다.')
+  await expect(panel.locator('.rg-citation-pills')).toContainText('비교 기준')
+  await expect(panel.locator('.rg-citation-pills')).toContainText('관련도 88%')
+  await expect(panel.locator('.rg-chat-data-pill')).toHaveText(['sparse attention'])
+  await panel.locator('[data-rg-focus-node="paper:p1"]').click()
+  await expect(list).toHaveCount(2)
+  // The papers this one cites are still listed from the library alone.
+  await expect(panel.locator('.rg-detail-section', { hasText: '이 논문이 인용한 논문' }).locator('.rg-related-item-btn')).toHaveText([CITED_IN_LIBRARY])
+
+  // Another library paper takes them away.
+  await panel.locator('[data-rg-focus-node="paper:p2"]').first().click()
+  await expect(panel.locator('.rg-detail-title')).toHaveText(CITED_IN_LIBRARY)
+  await panel.locator('[data-rg-focus-node="paper:p1"]').first().click()
+  await expect(button).toHaveText('관련 연구 보기')
+
+  // So does the button itself, and clearing the selection.
+  await button.click()
+  await expect(list).toHaveCount(2)
+  await button.click()
+  await expect(list).toHaveCount(0)
+  await button.click()
+  await expect(list).toHaveCount(2)
+  const box = await page.locator('.rg-physics-canvas').boundingBox()
+  await page.mouse.click(box.x + 12, box.y + box.height - 12)
+  await expect(page.locator('#library-graph-row')).toHaveClass(/rg-inspector-collapsed/)
+  await page.locator('#library-graph-search-input').fill('Sparse')
+  await page.locator('[data-rg-search-pick="paper:p1"]').click()
+  await expect(button).toHaveText('관련 연구 보기')
+  expect(requests.every(request => request === 'GET p1')).toBe(true)
+})
+
+test('an unranked paper is evaluated only on request and never shows on another paper', async ({ page }) => {
+  let answer
+  const ranking = () => new Promise(resolve => { answer = () => resolve(RANKING) })
+  const { panel, button, list, requests } = await openRelatedWork(page, { ranked: false, ranking })
+  await expect(button).toHaveText('관련 연구 평가')
+  expect(requests).toEqual([])
+  await button.click()
+  await expect(panel.locator('#rg-related-work [role=status]')).toHaveText('참고문헌 평가 중…')
+  await button.click({ force: true })
+  await expect.poll(() => requests).toEqual(['POST p1'])
+
+  await panel.locator('[data-rg-focus-node="paper:p2"]').first().click()
+  await expect(panel.locator('.rg-detail-title')).toHaveText(CITED_IN_LIBRARY)
+  const answered = page.waitForResponse('**/reference-ranking**')
+  answer()
+  await answered
+  await page.waitForTimeout(200)
+  await expect(list).toHaveCount(0)
+  await expect(panel.locator('#rg-related-work')).not.toContainText('Longformer')
+  // The finished evaluation is there when the user returns.
+  await panel.locator('[data-rg-focus-node="paper:p1"]').first().click()
+  await expect(button).toHaveText('관련 연구 보기')
+})
+
+test('related work says why nothing can be shown', async ({ page }) => {
+  const owned = { ...RANKING, top: ['1'] }
+  let ranking = owned
+  const { panel, button } = await openRelatedWork(page, { ranking: () => ranking })
+  const status = panel.locator('#rg-related-work [role=status]')
+  await button.click()
+  await expect(status).toHaveText('관련이 깊은 연구 1편이 모두 라이브러리에 있습니다.')
+  ranking = { httpStatus: 409, code: 'external_processing_blocked' }
+  await button.click()
+  await expect(status).toContainText('로컬 전용')
+  ranking = { status: 'no_references' }
+  await button.click()
+  await expect(status).toHaveText('참고문헌을 찾지 못했습니다.')
+})
+
+test('a ranking in another language is not repeated without asking', async ({ page }) => {
+  const { button, list, requests } = await openRelatedWork(page, { ranking: () => requests.at(-1).startsWith('GET') ? { status: 'not_analyzed' } : RANKING })
+  await button.click()
+  await expect(button).toHaveText('관련 연구 평가')
+  expect(requests).toEqual(['GET p1'])
+  await button.click()
+  await expect(list).toHaveCount(2)
+  expect(requests).toEqual(['GET p1', 'POST p1'])
+})
+
+test('a temporary node can be looked up and added to the library', async ({ page }) => {
+  const { panel, button, list } = await openRelatedWork(page)
+  await page.route('**/api/library/p1/references/*', route => route.fulfill(
+    route.request().url().endsWith('/2') ? { json: { url: 'https://arxiv.org/abs/2004.05150', title: 'Longformer' } } : { status: 404, json: {} }))
+  await button.click()
+  await list.nth(1).click()
+  await expect(panel.locator('#rg-rec-import-btn')).toHaveCount(0)
+  await panel.getByRole('button', { name: '원문 찾기' }).click()
+  await expect(panel).toContainText('원문 링크를 찾지 못했습니다.')
+  await expect(panel.getByRole('link', { name: 'Scholar' })).toHaveAttribute('href', /Reformer/)
+
+  await panel.locator('[data-rg-focus-node="paper:p1"]').click()
+  await list.first().click()
+  await panel.getByRole('button', { name: '원문 찾기' }).click()
+  await expect(panel.locator('#rg-rec-import-btn')).toBeVisible()
+  await expect(panel.locator('a[href="https://arxiv.org/abs/2004.05150"]')).toBeVisible()
+  // The address is kept while the node is on the canvas.
+  await panel.locator('[data-rg-focus-node="paper:p1"]').click()
+  await list.first().click()
+  await expect(panel.locator('#rg-rec-import-btn')).toBeVisible()
+})
+
+test('related work and AI recommendations are switched separately', async ({ page }) => {
+  const { panel, button, list } = await openRelatedWork(page)
+  await page.route('**/api/library/graph/recommendations', route => route.fulfill({ json: { recommendations: [{ title: 'Mamba', reason: '선형 시간', url: 'https://arxiv.org/abs/2312.00752' }] } }))
+  await button.click()
+  await expect(list).toHaveCount(2)
+  const openDisplaySettings = async () => {
+    await page.locator('#rg-settings-toggle-btn').click()
+    await page.locator('.rg-pop-section', { has: page.locator('.rg-pop-tools-grid') }).locator('summary').click()
+  }
+  await openDisplaySettings()
+  await page.locator('#rg-fetch-recs-btn').click()
+  await expect(page.locator('#rg-ghost-recs-btn')).toHaveAttribute('aria-pressed', 'true')
+  await expect(list).toHaveCount(2)
+  await page.keyboard.press('Escape')
+
+  // A temporary node of this paper stays selected while the recommendations are switched off.
+  await list.first().click()
+  await openDisplaySettings()
+  await page.locator('#rg-ghost-recs-btn').click()
+  await expect(page.locator('#rg-ghost-recs-btn')).toHaveAttribute('aria-pressed', 'false')
+  await expect(panel.locator('.rg-detail-type-badge')).toHaveText('관련 연구 2위')
+  await expect(page.locator('#library-graph-row')).not.toHaveClass(/rg-inspector-collapsed/)
 })

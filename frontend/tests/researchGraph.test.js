@@ -19,6 +19,7 @@ import {
   computeTagFilteredSubgraphIds,
   categorizePaperRelations,
   buildRecommendationGhostElements,
+  buildRelatedReferenceGhostElements,
   collectGapNodeIds,
   collectGraphChatContext,
   computeSearchSubgraph,
@@ -423,6 +424,33 @@ test('categorizePaperRelations distinguishes cites, citedBy, sharedTopic, concep
   assert.equal(rel.sharedTopic[0].topic, 'Language Modeling')
   assert.equal(rel.concepts.length, 1)
   assert.equal(rel.tags.length, 1)
+})
+
+test('related work outside the library becomes temporary nodes linked to the citing paper', () => {
+  const item = (rank, score, text, extra) => ({ rank, score, text, relation: 'uses', reason: `Reason ${rank}`, concepts: ['attention'], ...extra })
+  const { nodes, edges } = buildRelatedReferenceGhostElements('paper:p1', {
+    top: ['3', '1'],
+    items: {
+      1: item(2, 80, '[1] J. Ba, "Layer Normalization," 2016.', { library_doc_id: 'p9' }),
+      2: { rank: null, score: 10, text: undefined },
+      3: item(1, 92, '[3] A. Vaswani and N. Shazeer, "Attention Is All You Need," NeurIPS, 2017.'),
+    },
+  })
+  assert.deepEqual(nodes.map(node => node.id), ['ref:p1:3'])
+  assert.deepEqual(
+    (({ type, isGhost, label, rank, relevance, relation, reason, concepts, refKey, sourceDocId, url, year }) =>
+      ({ type, isGhost, label, rank, relevance, relation, reason, concepts, refKey, sourceDocId, url, year }))(nodes[0]),
+    {
+      type: 'recommendation', isGhost: true, label: 'Attention Is All You Need', rank: 1, relevance: 92, relation: 'uses',
+      reason: 'Reason 1', concepts: ['attention'], refKey: '3', sourceDocId: 'p1', url: '', year: '2017',
+    },
+  )
+  assert.equal(edges.length, 1)
+  assert.deepEqual(
+    (({ source, target, type, isGhost, ref_num, relevance }) => ({ source, target, type, isGhost, ref_num, relevance }))(edges[0]),
+    { source: 'paper:p1', target: 'ref:p1:3', type: 'citation', isGhost: true, ref_num: '3', relevance: 92 },
+  )
+  assert.deepEqual(buildRelatedReferenceGhostElements('paper:p1', { status: 'not_analyzed' }), { nodes: [], edges: [] })
 })
 
 test('buildRecommendationGhostElements, collectGapNodeIds, and pushNavHistory work cleanly', () => {

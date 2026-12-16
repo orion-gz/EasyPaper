@@ -10227,6 +10227,15 @@
   "common:researchGraph.edge.aiEvaluated": {
     "description": "Marks a citation link whose relevance comes from the AI ranking of the citing paper's references. Followed by the relevance."
   },
+  "common:researchGraph.relatedWork.show": {
+    "description": "Button in the details of a selected paper. Temporarily shows the most related references that are not in the library."
+  },
+  "common:researchGraph.relatedWork.hide": {
+    "description": "Button that removes the temporarily shown related work from the graph."
+  },
+  "common:researchGraph.relatedWork.allInLibrary": {
+    "description": "Shown when there is no related work outside the library to display."
+  },
   "whiteboard:autoBuild.axisAll": {
     "description": "Axis filter pill label showing all related papers in Whiteboard seed-paper discovery."
   },
