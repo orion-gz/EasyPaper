@@ -9,42 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, m
 from typing import Literal
 
 from config import get_chat_model, get_chat_provider
+from services.citation_matching import citation_matches
 from services.reference_parser import _match_section_header_prefix, _APPENDIX_HEADER_RE
 
 VERSION = 3
 ROLES = Literal['background', 'method', 'comparison', 'support', 'critique', 'data_tool']
 _inflight = {}
-_KEY = r'(?:\d{1,3}|[A-Za-z]{1,6}\+?\d{2,4}[a-z]?)'
-_ITEM = rf'(?:\d{{1,3}}\s*[-–]\s*\d{{1,3}}|{_KEY})'
-_BRACKET = re.compile(rf'\[\s*({_ITEM}(?:\s*,\s*{_ITEM})*)\s*\]')
-_SURNAME = r"[A-ZÀ-Ö][A-Za-zÀ-ÖØ-öø-ÿ\-']+"
-_NARRATIVE = re.compile(rf"\b({_SURNAME})(?:\s+(?:and|&)\s+{_SURNAME})?(?:\s+et\s+al\.?)?\s+\((\d{{4}})[a-z]?\)")
-
-
-def citation_matches(text):
-    for match in _BRACKET.finditer(text):
-        keys = []
-        for item in re.split(r'\s*[,;]\s*', match[1]):
-            span = re.fullmatch(r'(\d{1,3})\s*[-–]\s*(\d{1,3})', item)
-            if span:
-                start, end = map(int, span.groups())
-                if 0 <= end - start <= 50:
-                    keys.extend(str(n) for n in range(start, end + 1))
-            else:
-                keys.append(item)
-        yield match.start(), match.end(), keys
-    for match in re.finditer(r'\(([^()]*\d{4}[^()]*)\)', text):
-        keys = []
-        for clause in match[1].split(';'):
-            author = re.match(rf'\s*({_SURNAME})\b', clause)
-            year = re.search(r'\b(\d{4})[a-z]?\b', clause)
-            if author and year:
-                keys.append(author[1].lower() + year[1])
-        if keys:
-            yield match.start(), match.end(), keys
-    for match in _NARRATIVE.finditer(text):
-        yield match.start(), match.end(), [match[1].lower() + match[2]]
-
 
 # These are heading matches, not keyword searches inside ordinary sentences.
 _SECTION_HEADINGS = {
