@@ -3902,9 +3902,6 @@
   "common:researchGraph.brief.title": {
     "description": "Heading for the Research Graph right panel when no node is selected."
   },
-  "common:researchGraph.citationRel.background": {
-    "description": "Label for neutral background citations"
-  },
   "common:researchGraph.citationRel.matchTitle": {
     "description": "Badge indicating a citation edge was matched by paper title"
   },
@@ -10226,6 +10223,9 @@
   },
   "common:researchGraph.edge.verifiedBadge": {
     "description": "Badge shown on LLM-verified domain or methodology paper edges."
+  },
+  "common:researchGraph.edge.aiEvaluated": {
+    "description": "Marks a citation link whose relevance comes from the AI ranking of the citing paper's references. Followed by the relevance."
   },
   "whiteboard:autoBuild.axisAll": {
     "description": "Axis filter pill label showing all related papers in Whiteboard seed-paper discovery."

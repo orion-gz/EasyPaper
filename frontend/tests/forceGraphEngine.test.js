@@ -14,6 +14,7 @@ import {
   getLensPreset,
 } from '../src/researchGraphModel.js'
 import {
+  citationEdgeWidth,
   clientPointToCanvasLocal,
   stepPhysicsSimulation,
   findShortestPathInGraph,
@@ -339,4 +340,10 @@ test('enrichGraphElements exposes paperDomain/paperMethod and computeTagFiltered
   const methIds = computeTagFilteredSubgraphIds(enriched, 'method::pegRNA Optimization')
   assert.equal(methIds.has('paper:p1'), true)
   assert.equal(methIds.has('paper:p2'), false)
+})
+
+test('evaluated citation links grow with their relevance', () => {
+  assert.equal(citationEdgeWidth({}), 1.35)
+  assert.equal(citationEdgeWidth({ relevance: 0 }), 1.2)
+  assert.equal(citationEdgeWidth({ relevance: 100 }), 2.4)
 })

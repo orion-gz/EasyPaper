@@ -2,6 +2,7 @@ import { icon } from './icons.js'
 import { formatTranslationHtml } from './textFormat.js'
 import { renderMemoMarkdownHtml } from './memoMarkdown.js'
 import { getLocale, t } from './i18n.js'
+import { relationLabel, relevanceLabel } from './referenceRanking.js'
 import {
   NODE_TYPE_ORDER,
   NODE_TYPE_SPECS,
@@ -521,13 +522,6 @@ export function createResearchGraphController(deps) {
     } finally {
       resyncingGraph = false
     }
-  }
-
-  function formatCitationRelationLabel(rel) {
-    if (rel === 'extends') return getUserLinkRelationLabel('extends')
-    if (rel === 'contrasts') return getUserLinkRelationLabel('contrasts')
-    if (rel === 'baseline') return getUserLinkRelationLabel('baseline')
-    return t('common:researchGraph.citationRel.background')
   }
 
   function formatCitationMatchMethod(method) {
@@ -2079,13 +2073,19 @@ export function createResearchGraphController(deps) {
         : t('common:researchGraph.edge.citationGeneric')
       const methodLabel = formatCitationMatchMethod(matchMethod)
       const relPillHtml = citRel
-        ? `<span class="rg-user-link-rel-pill" data-rel="${escapeHtml(citRel)}">${escapeHtml(formatCitationRelationLabel(citRel))}</span>`
+        ? `<span class="rg-user-link-rel-pill" data-rel="${escapeHtml(citRel)}">${escapeHtml(relationLabel(citRel, t))}</span>`
         : ''
       const methodPillHtml = methodLabel
         ? `<span class="rg-citation-method-pill">${escapeHtml(methodLabel)}</span>`
         : ''
+      const evaluatedPillHtml = edgeData.evaluated
+        ? `<span class="rg-citation-method-pill">${escapeHtml(`${t('common:researchGraph.edge.aiEvaluated')} · ${relevanceLabel({ score: edgeData.relevance }, t)}`)}</span>`
+        : ''
+      const pillsHtml = `${relPillHtml}${evaluatedPillHtml}${methodPillHtml}`
       citationMetaHtml = `
-        ${(relPillHtml || methodPillHtml) ? `<div class="rg-citation-pills">${relPillHtml}${methodPillHtml}</div>` : ''}
+        ${pillsHtml ? `<div class="rg-citation-pills">${pillsHtml}</div>` : ''}
+        ${edgeData.reason ? `<p class="rg-detail-summary-text">${escapeHtml(edgeData.reason)}</p>` : ''}
+        ${edgeData.concepts?.length ? `<div class="rg-chat-data-pills">${edgeData.concepts.map(concept => `<span class="rg-chat-data-pill">${escapeHtml(concept)}</span>`).join('')}</div>` : ''}
         ${citCtx ? `<blockquote class="rg-citation-quote">“${escapeHtml(citCtx)}”</blockquote>` : ''}
       `
     } else if (edgeData.type === 'bib_coupling') {
@@ -2499,10 +2499,10 @@ export function createResearchGraphController(deps) {
         : ''
 
       const citesHtml = relations.cites.length
-        ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.cites', { count: relations.cites.length }))}</h5>${renderRelatedNodesList(relations.cites.map(r => ({ node: r.node, badge: [r.relation && r.relation !== 'background' ? formatCitationRelationLabel(r.relation) : null, r.refNum != null ? `[${r.refNum}]` : null].filter(Boolean).join(' ') || null })))}</div>`
+        ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.cites', { count: relations.cites.length }))}</h5>${renderRelatedNodesList(relations.cites.map(r => ({ node: r.node, badge: [r.relation && r.relation !== 'background' ? relationLabel(r.relation, t) : null, r.refNum != null ? `[${r.refNum}]` : null].filter(Boolean).join(' ') || null })))}</div>`
         : ''
       const citedByHtml = relations.citedBy.length
-        ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.citedBy', { count: relations.citedBy.length }))}</h5>${renderRelatedNodesList(relations.citedBy.map(r => ({ node: r.node, badge: [r.relation && r.relation !== 'background' ? formatCitationRelationLabel(r.relation) : null, r.refNum != null ? `[${r.refNum}]` : null].filter(Boolean).join(' ') || null })))}</div>`
+        ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.citedBy', { count: relations.citedBy.length }))}</h5>${renderRelatedNodesList(relations.citedBy.map(r => ({ node: r.node, badge: [r.relation && r.relation !== 'background' ? relationLabel(r.relation, t) : null, r.refNum != null ? `[${r.refNum}]` : null].filter(Boolean).join(' ') || null })))}</div>`
         : ''
       const bibCouplingHtml = relations.bibCoupling.length
         ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.bibCoupling', { count: relations.bibCoupling.length }))}</h5>${renderRelatedNodesList(relations.bibCoupling.map(r => ({ node: r.node, badge: r.sharedRefCount ? `${r.sharedRefCount} refs` : null })))}</div>`

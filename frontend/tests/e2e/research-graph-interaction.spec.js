@@ -419,3 +419,36 @@ test('AI panel on the graph page uses the chat model dropdown and effort slider'
   await expect(picker.locator('.picker-label')).toContainText('Opus 5.5')
   await expect.poll(() => savedPayloads.at(-1)?.chat_model).toBe('opus|medium')
 })
+
+const EVALUATED_GRAPH = {
+  ...SINGLE_NODE_GRAPH,
+  nodes: ['p1', 'p2'].map(id => ({
+    ...SINGLE_NODE_GRAPH.nodes[0], id: `paper:${id}`, doc_id: id, label: id === 'p1' ? 'Sparse Attention' : 'Attention Is All You Need', has_reference_ranking: id === 'p1',
+  })),
+  edges: [{
+    source: 'paper:p1', target: 'paper:p2', type: 'citation', ref_num: 3, match_method: 'title',
+    relation: 'uses', relevance: 92, evaluated: true, reason: '트랜스포머 구조를 <b>그대로</b> 사용한다.', concepts: ['self-attention', '<img src=x>'],
+  }],
+}
+
+async function openGraph(page, graph) {
+  await mockBaseRoutes(page, { documents: [] })
+  await page.route('**/api/library/graph**', route => route.fulfill({ json: graph }))
+  await page.route('**/api/library/recommendations/cached', route => route.fulfill({ json: { recommendations: [] } }))
+  await page.addInitScript(() => localStorage.setItem('easypaper_ui_locale', 'ko'))
+  await gotoApp(page)
+  await page.locator('[data-page="graph"]').click()
+  await expect(page.locator('.rg-physics-canvas')).toBeVisible()
+  await page.waitForTimeout(300)
+}
+
+test('a citation link explains why one paper cites another', async ({ page }) => {
+  await openGraph(page, EVALUATED_GRAPH)
+  // Two papers are laid out around the centre, so their link crosses it.
+  await page.locator('.rg-physics-canvas').click()
+  const panel = page.locator('#library-graph-detail-panel')
+  await expect(panel.locator('.rg-citation-pills')).toContainText('방법·데이터 사용')
+  await expect(panel.locator('.rg-citation-pills')).toContainText('AI 평가 · 관련도 92%')
+  await expect(panel).toContainText('트랜스포머 구조를 <b>그대로</b> 사용한다.')
+  await expect(panel.locator('.rg-chat-data-pill')).toHaveText(['self-attention', '<img src=x>'])
+})

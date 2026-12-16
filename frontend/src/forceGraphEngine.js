@@ -124,6 +124,11 @@ function getUserLinkColor(relation, palette) {
   return palette.accent
 }
 
+/** Citation links the AI evaluated are drawn thicker the more relevant the cited paper is. */
+export function citationEdgeWidth({ relevance }) {
+  return Number.isFinite(relevance) ? 1.2 + relevance / 100 * 1.2 : 1.35
+}
+
 // ── Barnes-Hut Quadtree for fast O(N log N) pairwise repulsion ───────────────
 
 function createQuadNode(x, y, size) {
@@ -1360,7 +1365,7 @@ export function createForceGraphEngine(
         baseColor = (citRel && citRel !== 'background')
           ? getUserLinkColor(citRel, palette)
           : palette.edgeCitation
-        baseWidth = 1.35
+        baseWidth = citationEdgeWidth(e.data)
         baseAlpha = palette.isLight ? 0.58 : 0.52
       } else if (etype === 'bib_coupling') {
         baseColor = palette.edgeBibCoupling
