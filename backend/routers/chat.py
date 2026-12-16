@@ -7,7 +7,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
-from typing import Any, Dict, List, Optional, Literal
+from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
 from routers.upload import sessions, ensure_session, require_session_owner
 from services.ownership import require_owned_document, require_owned_documents
@@ -19,12 +19,28 @@ from services.conversations import (GRAPH_TARGET, add_conversation_docs, compare
 from services.a2ui_protocol import (
     A2uiStreamSplitter,
     MAX_ACTION_CONTEXT_BYTES,
-    build_a2ui_prompt_instructions,
     compile_and_validate_surface,
+    compile_and_validate_surface_with_reason,
     extract_a2ui_from_text,
     format_ui_action_context,
     is_local_sandbox_warning_provider,
     is_sandbox_visual_allowed,
+)
+from services.mermaid_to_a2ui import convert_mermaid_to_a2ui, strip_mermaid_block
+from services.skill_harness import (
+    SkillInvocation,
+    SkillMarkerStreamFilter,
+    SkillRunContext,
+    build_queued_skill_turn_note,
+    extract_skill_invocations,
+    parse_slash_skill_prefix,
+    run_post_answer_skill,
+)
+from services.skill_registry import (
+    SkillDefinition,
+    build_skills_catalog_prompt,
+    compute_skills_catalog_version,
+    list_enabled_skills,
 )
 from services.db import (
     db_save_chat_message,
@@ -38,6 +54,8 @@ from services.db import (
 from services.library import save_chat_quote_image
 from services.auth import get_current_user
 from services.rate_limiter import enforce_rate_limit
+
+logger = logging.getLogger(__name__)
 
 # 프론트가 이미지 인용 메시지에 붙이는 "[인용된 이미지 (Page N)|quoteId]" 마커에서
 # quoteId만 뽑아낸다 - main.js의 sendChatMessage()가 만드는 placeholder 형식과 맞춰야 한다.
@@ -135,6 +153,7 @@ class ChatRequest(BaseModel):
     enable_ui: bool = True
     enable_sandbox_visual: bool = True
     ui_action: Optional[UiActionPayload] = None
+    requested_skills: List[str] = Field(default_factory=list, max_length=4)
     # AI 패널 대화. 둘 다 없으면 예전처럼 문서의 legacy 기록에 이어 쓴다.
     conversation_id: Optional[str] = Field(default=None, max_length=64)
     new_conversation: bool = False
@@ -169,6 +188,7 @@ class CompareChatRequest(BaseModel):
     enable_ui: bool = True
     enable_sandbox_visual: bool = True
     ui_action: Optional[UiActionPayload] = None
+    requested_skills: List[str] = Field(default_factory=list, max_length=4)
 
 
 class GraphChatRequest(BaseModel):
@@ -188,6 +208,7 @@ class GraphChatRequest(BaseModel):
     enable_ui: bool = True
     enable_sandbox_visual: bool = True
     ui_action: Optional[UiActionPayload] = None
+    requested_skills: List[str] = Field(default_factory=list, max_length=4)
 
 
 class PageChatRequest(BaseModel):
@@ -281,6 +302,158 @@ def _sse(event: str, payload: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
+def _merge_requested_skills(
+    raw_question: str,
+    requested_skills: Sequence[str],
+    enabled_skills: Sequence[SkillDefinition],
+) -> Tuple[List[str], str]:
+    """Parse leading `/<skill>` prefix and merge with valid enabled `user_invocable` skill names."""
+    invocable = {
+        skill.name.lower(): skill.name
+        for skill in enabled_skills
+        if skill.user_invocable
+    }
+    slash_skills, cleaned_question = parse_slash_skill_prefix(raw_question, enabled_skills)
+    merged: List[str] = []
+    seen: Set[str] = set()
+    for raw_name in [*slash_skills, *(requested_skills or ())]:
+        canonical = invocable.get(str(raw_name or "").strip().lower())
+        if canonical and canonical not in seen:
+            seen.add(canonical)
+            merged.append(canonical)
+    return merged, cleaned_question
+
+
+def _compile_inline_a2ui_with_log(
+    raw_a2ui: str,
+    *,
+    surface_kind: str,
+    surface_id: str,
+    allowed_doc_ids: Set[str],
+    total_pages_by_doc: Dict[str, int],
+    valid_evidence_ids: Optional[Set[str]] = None,
+    default_doc_id: Optional[str] = None,
+    allow_sandbox_visual: bool = False,
+) -> Optional[Dict[str, Any]]:
+    surface, reason = compile_and_validate_surface_with_reason(
+        raw_a2ui,
+        surface_id=surface_id,
+        allowed_doc_ids=allowed_doc_ids,
+        total_pages_by_doc=total_pages_by_doc,
+        valid_evidence_ids=valid_evidence_ids,
+        default_doc_id=default_doc_id,
+        allow_sandbox_visual=allow_sandbox_visual,
+    )
+    if surface is None:
+        logger.warning(
+            "a2ui compile failed (surface=%s, reason=%s, chars=%d, snippet=%r)",
+            surface_kind,
+            reason or "validation_rejected",
+            len(raw_a2ui or ""),
+            (raw_a2ui or "")[:200],
+        )
+    return surface
+
+
+def _resolve_a2ui_trigger(
+    enabled_skills: Sequence[SkillDefinition],
+    effective_requested_skills: Sequence[str],
+    emitted_invocations: Sequence[SkillInvocation],
+) -> Optional[Tuple[SkillDefinition, str, bool]]:
+    """Return `(a2ui_skill, focus_hint, explicit)` when post-answer `a2ui` should execute."""
+    a2ui_skill = next((s for s in enabled_skills if s.name == "a2ui"), None)
+    if a2ui_skill is None:
+        return None
+    explicit = "a2ui" in effective_requested_skills
+    emitted = next((inv for inv in emitted_invocations if inv.name == "a2ui"), None)
+    if not explicit and emitted is None:
+        return None
+    return a2ui_skill, (emitted.focus if emitted else ""), explicit
+
+
+def _append_turn_skill_headers(
+    turn_header: List[str],
+    ui_action: Optional[UiActionPayload],
+    effective_requested_skills: Sequence[str],
+    enabled_skills: Sequence[SkillDefinition],
+) -> None:
+    if ui_action:
+        ui_action_block = format_ui_action_context(ui_action.model_dump()).strip()
+        if ui_action_block:
+            turn_header.append(ui_action_block)
+    queued_note = build_queued_skill_turn_note(effective_requested_skills, enabled_skills)
+    if queued_note:
+        turn_header.append(queued_note)
+
+
+async def _stream_live_turn_with_filters(
+    token_stream,
+    *,
+    enable_ui: bool,
+    enabled_skills: Sequence[SkillDefinition],
+    surface_id: str,
+    allowed_doc_ids: Set[str],
+    total_pages_by_doc: Dict[str, int],
+    default_doc_id: Optional[str],
+    state: Dict[str, Any],
+):
+    """Pipe live Turn 1 tokens through optional `A2uiStreamSplitter` and always `SkillMarkerStreamFilter`."""
+    marker_filter = SkillMarkerStreamFilter(enabled_skills)
+    text_parts: List[str] = []
+    raw_ui: Optional[str] = None
+    emitted_building = False
+
+    if enable_ui:
+        splitter = A2uiStreamSplitter(
+            incremental_compiler=lambda buf: compile_and_validate_surface(
+                buf,
+                surface_id=surface_id,
+                allowed_doc_ids=allowed_doc_ids,
+                total_pages_by_doc=total_pages_by_doc,
+                default_doc_id=default_doc_id,
+                allow_sandbox_visual=False,
+            ),
+        )
+        async for token in token_stream:
+            for ev_type, payload in splitter.feed(token):
+                if ev_type == "text":
+                    cleaned = marker_filter.feed(payload)
+                    if cleaned:
+                        text_parts.append(cleaned)
+                        yield _sse("answer", {"delta": cleaned})
+                elif ev_type == "a2ui_status":
+                    if isinstance(payload, dict) and payload.get("state") == "building":
+                        emitted_building = True
+                    yield _sse("a2ui_status", payload)
+                elif ev_type == "a2ui_patch":
+                    yield _sse("a2ui_patch", payload)
+
+        tail_events, raw_ui = splitter.finish()
+        for ev_type, payload in tail_events:
+            if ev_type == "text":
+                cleaned = marker_filter.feed(payload)
+                if cleaned:
+                    text_parts.append(cleaned)
+                    yield _sse("answer", {"delta": cleaned})
+    else:
+        async for token in token_stream:
+            if token:
+                cleaned = marker_filter.feed(token)
+                if cleaned:
+                    text_parts.append(cleaned)
+                    yield _sse("answer", {"delta": cleaned})
+
+    tail_text, emitted_invocations = marker_filter.finish()
+    if tail_text:
+        text_parts.append(tail_text)
+        yield _sse("answer", {"delta": tail_text})
+
+    state["assistant_content"] = "".join(text_parts).strip()
+    state["raw_ui"] = raw_ui
+    state["emitted_invocations"] = emitted_invocations
+    state["emitted_building"] = emitted_building
+
+
 def _validated_selected_text(
     pages: list[dict], current_page: int | None, selected_text: str | None,
 ) -> str | None:
@@ -346,7 +519,20 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
     from services.processing_policy import ensure_processing_allowed, provider_is_local
     ensure_processing_allowed(session, "chat")
 
-    latest_question = data.messages[-1].content if data.messages else ""
+    enabled_skills = list_enabled_skills("single", {"enable_ui": data.enable_ui})
+    raw_question = data.messages[-1].content if data.messages else ""
+    is_user_text_msg = bool(
+        data.messages
+        and data.messages[-1].role == "user"
+        and not (data.image_base64 and _QUOTE_IMAGE_MARKER_RE.match(raw_question))
+    )
+    effective_requested_skills, latest_question = _merge_requested_skills(
+        raw_question if is_user_text_msg else "",
+        data.requested_skills,
+        enabled_skills,
+    )
+    if not is_user_text_msg:
+        latest_question = raw_question
     screen = data.screen_context
     viewer_mode = bool(screen and screen.mode == "viewer") or (screen is None and data.current_page is not None)
     current_page = ((screen.page_num or data.current_page) if screen else data.current_page) if viewer_mode else None
@@ -418,6 +604,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
             f"{chapter.get('start_page', '?')}-{chapter.get('end_page', '?')}]\n"
             f"{chapter_context.get('summary', '')}"
         )
+    _append_turn_skill_headers(turn_header, data.ui_action, effective_requested_skills, enabled_skills)
     from services.observability import record_document_mode_event
     document_mode = session.get("document_mode", "research")
     document_type = session.get("document_type", "research_paper")
@@ -461,19 +648,16 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
         enable_sandbox_visual=data.enable_sandbox_visual,
     )
     sandbox_warning = is_local_sandbox_warning_provider(provider, engine=chat_engine)
+    allowed_docs_meta = [{"doc_id": session_id, "title": filename, "total_pages": total_pages}]
+    skills_catalog = build_skills_catalog_prompt(enabled_skills, include_sq_hint=True)
+    skills_catalog_version = compute_skills_catalog_version(enabled_skills)
     profile = build_document_profile(session_id, session.get("preferred_target_language") or "ko")
     system_prompt = build_assistant_prompt(document_mode, document_type, filename, profile) + _followup_rules(document_mode, document_type)
-    if data.enable_ui:
-        system_prompt += build_a2ui_prompt_instructions(
-            "single",
-            document_mode=document_mode,
-            document_type=document_type,
-            allow_sandbox_visual=allow_sandbox,
-            allowed_docs=[{"doc_id": session_id, "title": filename, "total_pages": total_pages}],
-        )
-    if data.ui_action:
-        system_prompt += format_ui_action_context(data.ui_action.model_dump())
+    if skills_catalog:
+        system_prompt = f"{system_prompt}\n\n{skills_catalog}"
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
+    if history_messages and latest_question != raw_question:
+        history_messages[-1]["content"] = latest_question
 
     if data.new_conversation and not conversation:
         conversation = await asyncio.to_thread(
@@ -486,7 +670,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
     if data.messages:
         latest_msg = data.messages[-1]
         question_chat_id = db_save_chat_message(
-            session_id, latest_msg.role, latest_msg.content, conversation_id=conversation_scope)
+            session_id, latest_msg.role, latest_question, conversation_id=conversation_scope)
         if data.image_base64:
             marker_match = _QUOTE_IMAGE_MARKER_RE.match(latest_msg.content)
             if marker_match:
@@ -520,13 +704,15 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 system_prompt, history_messages, session_id=cli_key, page_image_b64=page_image,
                 turn_header="\n\n".join(turn_header), turn_evidence=context_result.evidence,
                 page_image_page=rendered_page,
+                skills_catalog=skills_catalog, skills_catalog_version=skills_catalog_version,
             ):
                 full_response.append(token)
             raw_output = "".join(full_response)
+            stripped_output, emitted_invocations = extract_skill_invocations(raw_output, enabled_skills)
             if data.enable_ui:
-                raw_markdown, raw_a2ui = extract_a2ui_from_text(raw_output)
+                raw_markdown, raw_a2ui = extract_a2ui_from_text(stripped_output)
             else:
-                raw_markdown, raw_a2ui = raw_output.strip(), None
+                raw_markdown, raw_a2ui = stripped_output.strip(), None
             from services.context_retrieval import restore_evidence, validate_evidence_citations
             from services.llm_client import get_sent_evidence
             answer, suggested_questions = _split_followups(raw_markdown.strip())
@@ -564,17 +750,16 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 current_user, "chat_citation", document_mode, document_type,
                 status=verification["status"], numeric_value=len(verification["risks"]),
             )
-            for offset in range(0, len(assistant_content), 240):
-                yield _sse("answer", {"delta": assistant_content[offset:offset + 240]})
-            answer_chat_id = None
+            valid_ev_ids = {
+                item["evidence_id"] for item in evidence
+                if isinstance(item, dict) and item.get("evidence_id")
+            }
             ui_surface = None
+            # Priority 1: inline <a2ui> backward-compatibility
             if data.enable_ui and raw_a2ui:
-                valid_ev_ids = {
-                    item["evidence_id"] for item in evidence
-                    if isinstance(item, dict) and item.get("evidence_id")
-                }
-                ui_surface = compile_and_validate_surface(
+                ui_surface = _compile_inline_a2ui_with_log(
                     raw_a2ui,
+                    surface_kind="single",
                     surface_id=f"msg_{uuid.uuid4().hex[:10]}",
                     allowed_doc_ids={session_id},
                     total_pages_by_doc={session_id: total_pages},
@@ -582,6 +767,28 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                     default_doc_id=session_id,
                     allow_sandbox_visual=allow_sandbox,
                 )
+            a2ui_trigger = (
+                _resolve_a2ui_trigger(enabled_skills, effective_requested_skills, emitted_invocations)
+                if (ui_surface is None and data.enable_ui)
+                else None
+            )
+            # Priority 3 (pre-stream Mermaid fast-path): strip raw fence before streaming buffered answer
+            if ui_surface is None and a2ui_trigger is None and data.enable_ui:
+                mermaid_hit = convert_mermaid_to_a2ui(
+                    assistant_content,
+                    surface_id=f"msg_{uuid.uuid4().hex[:10]}",
+                    allowed_doc_ids={session_id},
+                    total_pages_by_doc={session_id: total_pages},
+                    default_doc_id=session_id,
+                )
+                if mermaid_hit:
+                    ui_surface, span = mermaid_hit
+                    assistant_content = strip_mermaid_block(assistant_content, *span)
+
+            for offset in range(0, len(assistant_content), 240):
+                yield _sse("answer", {"delta": assistant_content[offset:offset + 240]})
+            answer_chat_id = None
+            synced_question = False
             if assistant_content or ui_surface:
                 answer_chat_id = db_save_chat_message(
                     session_id, "assistant", assistant_content, conversation_id=conversation_scope)
@@ -593,10 +800,62 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                         db_save_chat_ui(answer_chat_id, ui_surface)
                 if question_chat_id is not None and document_mode == "research":
                     from services.knowledge_graph import sync_question_for_graph
-                    asyncio.create_task(sync_question_for_graph(question_chat_id, session_id, latest_msg.content))
+                    asyncio.create_task(sync_question_for_graph(question_chat_id, session_id, latest_question))
+                    synced_question = True
             yield _sse("evidence", {"answer_message_id": answer_chat_id, "items": cited_evidence})
             yield _sse("verification", verification)
-            if ui_surface:
+            # Priority 2: ephemeral post-answer a2ui skill after answer is visible
+            if ui_surface is None and a2ui_trigger is not None:
+                a2ui_skill, a2ui_focus, a2ui_explicit = a2ui_trigger
+                yield _sse("a2ui_status", {"state": "building"})
+                cited_ids = {
+                    item.get("evidence_id") for item in cited_evidence
+                    if isinstance(item, dict) and item.get("evidence_id")
+                }
+                skill_evidence = list(cited_evidence) + [
+                    item for item in evidence
+                    if isinstance(item, dict)
+                    and (item.get("evidence_id") is None or item.get("evidence_id") not in cited_ids)
+                ]
+                ctx = SkillRunContext(
+                    surface_kind="single",
+                    session_key=cli_key,
+                    user_question=latest_question,
+                    answer_text=assistant_content,
+                    focus_hint=a2ui_focus,
+                    evidence=skill_evidence,
+                    allowed_doc_ids={session_id},
+                    total_pages_by_doc={session_id: total_pages},
+                    valid_evidence_ids=valid_ev_ids,
+                    default_doc_id=session_id,
+                    document_mode=document_mode,
+                    document_type=document_type,
+                    allowed_docs_meta=allowed_docs_meta,
+                    allow_sandbox_visual=allow_sandbox,
+                    surface_id=f"msg_{answer_chat_id}" if answer_chat_id is not None else f"msg_{uuid.uuid4().hex[:10]}",
+                    explicit=a2ui_explicit,
+                )
+                res = await run_post_answer_skill(a2ui_skill, ctx, stream_fn=stream_chat)
+                if res.status == "ok" and res.ui_surface:
+                    ui_surface = res.ui_surface
+                    if answer_chat_id is None:
+                        answer_chat_id = db_save_chat_message(
+                            session_id, "assistant", assistant_content, conversation_id=conversation_scope)
+                        if answer_chat_id is not None:
+                            db_save_chat_verification(answer_chat_id, verification)
+                            db_save_chat_evidence(answer_chat_id, session_id, cited_evidence, verification)
+                        if question_chat_id is not None and document_mode == "research" and not synced_question:
+                            from services.knowledge_graph import sync_question_for_graph
+                            asyncio.create_task(
+                                sync_question_for_graph(question_chat_id, session_id, latest_question)
+                            )
+                    if answer_chat_id is not None:
+                        ui_surface["surfaceId"] = f"msg_{answer_chat_id}"
+                        db_save_chat_ui(answer_chat_id, ui_surface)
+                    yield _sse("a2ui", ui_surface)
+                else:
+                    yield _sse("a2ui_status", {"state": "idle"})
+            elif ui_surface:
                 yield _sse("a2ui", ui_surface)
             yield _sse("done", {"answer_message_id": answer_chat_id, "suggested_questions": suggested_questions})
         except Exception as exc:
@@ -738,7 +997,21 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
             raise HTTPException(status_code=404, detail={
                 "code": "whiteboard_not_found", "fallback": "Whiteboard not found."})
     target = board["id"] if board else GRAPH_TARGET
-    latest_question = data.messages[-1].content if data.messages else ""
+    raw_question = data.messages[-1].content if data.messages else ""
+    if whiteboard:
+        enabled_skills: List[SkillDefinition] = []
+        effective_requested_skills: List[str] = []
+        latest_question = raw_question
+    else:
+        enabled_skills = list_enabled_skills("graph", {"enable_ui": data.enable_ui})
+        is_user_text_msg = bool(data.messages and data.messages[-1].role == "user")
+        effective_requested_skills, latest_question = _merge_requested_skills(
+            raw_question if is_user_text_msg else "",
+            data.requested_skills,
+            enabled_skills,
+        )
+        if not is_user_text_msg:
+            latest_question = raw_question
 
     primary_doc_id = (data.primary_doc_id or "").strip() or None
     candidate_ids: List[str] = [primary_doc_id] if primary_doc_id else []
@@ -873,16 +1146,27 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
     ollama = get_chat_provider() == "ollama"
     has_primary_and_related = bool(primary_doc_id in label and len(doc_ids) > 1)
     related_count = max(1, len(doc_ids) - (1 if has_primary_and_related else 0))
+    excluded_set = {str(x).strip() for x in data.excluded_doc_ids if str(x).strip()}
     meta_items: List[dict] = []
     chunk_items: List[dict] = []
+    graph_skill_evidence: List[Dict[str, Any]] = []
     for doc_id, doc in zip(doc_ids, docs):
         is_primary = doc_id == primary_doc_id
         role_label = "핵심 선택 논문" if is_primary else "관련 참조 논문"
+        meta_quote = _graph_paper_meta(
+            doc_id, doc, titles_by_doc[doc_id], role_label,
+            paper_enrichment.get(doc_id) or {}, concepts_by_doc[doc_id],
+        )
         meta_items.append({
             "evidence_id": f"paper_{doc_id}", "page_num": 0, "section": label[doc_id], "content_revision": 1,
-            "quote": _graph_paper_meta(doc_id, doc, titles_by_doc[doc_id], role_label,
-                                       paper_enrichment.get(doc_id) or {}, concepts_by_doc[doc_id]),
+            "quote": meta_quote,
         })
+        if not whiteboard and doc_id not in excluded_set:
+            graph_skill_evidence.append({
+                "evidence_id": f"paper_{doc_id}",
+                "doc_id": doc_id,
+                "quote": meta_quote,
+            })
         if len(doc_ids) == 1:
             doc_budget, doc_max_chunks = 40_000, 14
         elif has_primary_and_related:
@@ -898,9 +1182,14 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
             if pages:
                 ctx = retrieve_context(doc_id, pages, latest_question, budget=doc_budget, max_chunks=doc_max_chunks,
                                        content_revision=int(session_obj.get("content_revision") or 1))
-                chunk_items += [{**item, "section": f"{label[doc_id]} {item['section']}".strip()} for item in ctx.evidence]
+                for item in ctx.evidence:
+                    chunk_items.append({**item, "section": f"{label[doc_id]} {item['section']}".strip()})
+                    if not whiteboard and doc_id not in excluded_set:
+                        graph_skill_evidence.append({**item, "doc_id": doc_id})
 
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
+    if history_messages and latest_question != raw_question:
+        history_messages[-1]["content"] = latest_question
     # 새 대화는 거절될 수 있는 검사가 다 끝난 뒤에 만든다(빈 대화가 목록에 남지 않게).
     conversation = conversation or await asyncio.to_thread(
         create_conversation, current_user, data.kind, target, conversation_title(latest_question))
@@ -914,10 +1203,10 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
         return db_save_chat_message(message_doc, "assistant", answer, conversation_id=message_doc) if answer else None
 
     announce = not data.conversation_id
-    context_key = ",".join(sorted(set(data.excluded_doc_ids)))
-    if whiteboard or not data.enable_ui:
+    context_key = ",".join(sorted(excluded_set))
+    if whiteboard:
         tokens = stream_chat(
-            WHITEBOARD_SYSTEM_PROMPT if whiteboard else GRAPH_SYSTEM_PROMPT,
+            WHITEBOARD_SYSTEM_PROMPT,
             history_messages,
             session_id=conversation["session_key"],
             usage_label=data.kind,
@@ -928,6 +1217,8 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
         return _sse_response(_sse_answer(conversation, announce, tokens, save_answer))
 
     provider = get_chat_provider()
+    active_graph_pairs = [(doc_id, doc) for doc_id, doc in zip(doc_ids, docs) if doc_id not in excluded_set]
+    active_doc_ids = [doc_id for doc_id, _ in active_graph_pairs]
     has_local_only_doc = any(d.get("processing_policy") == "local_only" for d in docs)
     allow_sandbox = (not has_local_only_doc) and is_sandbox_visual_allowed(
         provider,
@@ -936,49 +1227,34 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
     )
     total_pages_by_doc: Dict[str, int] = {}
     allowed_docs_meta: List[Dict[str, Any]] = []
-    for doc_id, doc in zip(doc_ids, docs):
+    for doc_id, doc in active_graph_pairs:
         sess = sessions.get(doc_id) or {}
         pages_list = sess.get("pages") or []
         page_count = max((int(p.get("page_num") or 0) for p in pages_list), default=int(doc.get("total_pages") or 0))
         total_pages_by_doc[doc_id] = page_count
         allowed_docs_meta.append({"doc_id": doc_id, "title": titles_by_doc[doc_id], "total_pages": page_count})
 
-    system_prompt = GRAPH_SYSTEM_PROMPT + build_a2ui_prompt_instructions(
-        "graph",
-        document_mode="research",
-        document_type="research_paper",
-        allow_sandbox_visual=allow_sandbox,
-        allowed_docs=None,
-    )
-    if data.ui_action:
-        system_prompt += format_ui_action_context(data.ui_action.model_dump())
-    if allowed_docs_meta:
-        doc_lines = [
-            f'  - doc_id="{item["doc_id"]}" ({str(item["title"])[:80]}, {item["total_pages"]}p)'
-            for item in allowed_docs_meta[:8]
-        ]
-        header.append("Allowed doc_id values:\n" + "\n".join(doc_lines))
+    skills_catalog = build_skills_catalog_prompt(enabled_skills, include_sq_hint=False)
+    skills_catalog_version = compute_skills_catalog_version(enabled_skills)
+    system_prompt = GRAPH_SYSTEM_PROMPT
+    if skills_catalog:
+        system_prompt = f"{system_prompt}\n\n{skills_catalog}"
+    _append_turn_skill_headers(header, data.ui_action, effective_requested_skills, enabled_skills)
 
-    allowed_doc_set = set(doc_ids)
-    default_doc = primary_doc_id if primary_doc_id in allowed_doc_set else (doc_ids[0] if len(doc_ids) == 1 else None)
+    allowed_doc_set = set(active_doc_ids)
+    default_doc = (
+        primary_doc_id
+        if primary_doc_id in allowed_doc_set
+        else (active_doc_ids[0] if len(active_doc_ids) == 1 else None)
+    )
     surface_id = f"graph_{uuid.uuid4().hex[:10]}"
 
     async def graph_event_generator():
         if announce:
             yield _sse("conversation", {key: conversation[key] for key in ("id", "kind", "target", "title")})
-        text_parts: List[str] = []
         try:
-            splitter = A2uiStreamSplitter(
-                incremental_compiler=lambda buf: compile_and_validate_surface(
-                    buf,
-                    surface_id=surface_id,
-                    allowed_doc_ids=allowed_doc_set,
-                    total_pages_by_doc=total_pages_by_doc,
-                    default_doc_id=default_doc,
-                    allow_sandbox_visual=False,
-                ),
-            )
-            async for token in stream_chat(
+            stream_state: Dict[str, Any] = {}
+            token_stream = stream_chat(
                 system_prompt,
                 history_messages,
                 session_id=conversation["session_key"],
@@ -986,40 +1262,109 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 turn_header="\n\n".join(header),
                 turn_evidence=meta_items + chunk_items,
                 context_key=context_key,
+                skills_catalog=skills_catalog,
+                skills_catalog_version=skills_catalog_version,
+            )
+            async for sse_frame in _stream_live_turn_with_filters(
+                token_stream,
+                enable_ui=data.enable_ui,
+                enabled_skills=enabled_skills,
+                surface_id=surface_id,
+                allowed_doc_ids=allowed_doc_set,
+                total_pages_by_doc=total_pages_by_doc,
+                default_doc_id=default_doc,
+                state=stream_state,
             ):
-                for ev_type, payload in splitter.feed(token):
-                    if ev_type == "text":
-                        text_parts.append(payload)
-                        yield _sse("answer", {"delta": payload})
-                    elif ev_type == "a2ui_status":
-                        yield _sse("a2ui_status", payload)
-                    elif ev_type == "a2ui_patch":
-                        yield _sse("a2ui_patch", payload)
+                yield sse_frame
 
-            tail_events, raw_ui = splitter.finish()
-            for ev_type, payload in tail_events:
-                if ev_type == "text":
-                    text_parts.append(payload)
-                    yield _sse("answer", {"delta": payload})
+            assistant_content = stream_state.get("assistant_content", "")
+            raw_ui = stream_state.get("raw_ui")
+            emitted_invocations = stream_state.get("emitted_invocations") or []
+            emitted_building = bool(stream_state.get("emitted_building"))
 
-            assistant_content = "".join(text_parts).strip()
             ui_surface = None
-            if raw_ui:
-                ui_surface = compile_and_validate_surface(
+            # Priority 1: inline <a2ui> backward-compatibility
+            if data.enable_ui and raw_ui:
+                ui_surface = _compile_inline_a2ui_with_log(
                     raw_ui,
+                    surface_kind="graph",
                     surface_id=surface_id,
                     allowed_doc_ids=allowed_doc_set,
                     total_pages_by_doc=total_pages_by_doc,
                     default_doc_id=default_doc,
                     allow_sandbox_visual=allow_sandbox,
                 )
+
             answer_id = None
             if assistant_content or ui_surface:
                 answer_id = db_save_chat_message(message_doc, "assistant", assistant_content, conversation_id=message_doc)
                 if answer_id is not None and ui_surface:
                     ui_surface["surfaceId"] = f"graph_{answer_id}"
                     db_save_chat_ui(answer_id, ui_surface)
-            if ui_surface:
+
+            a2ui_trigger = (
+                _resolve_a2ui_trigger(enabled_skills, effective_requested_skills, emitted_invocations)
+                if (ui_surface is None and data.enable_ui)
+                else None
+            )
+            # Priority 2: ephemeral post-answer a2ui skill
+            if ui_surface is None and a2ui_trigger is not None:
+                a2ui_skill, a2ui_focus, a2ui_explicit = a2ui_trigger
+                if not emitted_building:
+                    yield _sse("a2ui_status", {"state": "building"})
+                ctx = SkillRunContext(
+                    surface_kind="graph",
+                    session_key=conversation["session_key"],
+                    user_question=latest_question,
+                    answer_text=assistant_content,
+                    focus_hint=a2ui_focus,
+                    evidence=graph_skill_evidence,
+                    allowed_doc_ids=allowed_doc_set,
+                    total_pages_by_doc=total_pages_by_doc,
+                    valid_evidence_ids=None,
+                    default_doc_id=default_doc,
+                    document_mode="research",
+                    document_type="research_paper",
+                    allowed_docs_meta=allowed_docs_meta,
+                    allow_sandbox_visual=allow_sandbox,
+                    surface_id=f"graph_{answer_id}" if answer_id is not None else surface_id,
+                    explicit=a2ui_explicit,
+                )
+                res = await run_post_answer_skill(a2ui_skill, ctx, stream_fn=stream_chat)
+                if res.status == "ok" and res.ui_surface:
+                    ui_surface = res.ui_surface
+                    if answer_id is None:
+                        answer_id = db_save_chat_message(
+                            message_doc, "assistant", assistant_content, conversation_id=message_doc,
+                        )
+                    if answer_id is not None:
+                        ui_surface["surfaceId"] = f"graph_{answer_id}"
+                        db_save_chat_ui(answer_id, ui_surface)
+                    yield _sse("a2ui", ui_surface)
+                else:
+                    yield _sse("a2ui_status", {"state": "idle"})
+            # Priority 3: zero-token Mermaid fast-path (without mutating streamed text)
+            elif ui_surface is None and data.enable_ui:
+                mermaid_hit = convert_mermaid_to_a2ui(
+                    assistant_content,
+                    surface_id=f"graph_{answer_id}" if answer_id is not None else surface_id,
+                    allowed_doc_ids=allowed_doc_set,
+                    total_pages_by_doc=total_pages_by_doc,
+                    default_doc_id=default_doc,
+                )
+                if mermaid_hit:
+                    ui_surface, _ = mermaid_hit
+                    if answer_id is None:
+                        answer_id = db_save_chat_message(
+                            message_doc, "assistant", assistant_content, conversation_id=message_doc,
+                        )
+                    if answer_id is not None:
+                        ui_surface["surfaceId"] = f"graph_{answer_id}"
+                        db_save_chat_ui(answer_id, ui_surface)
+                    yield _sse("a2ui", ui_surface)
+                elif emitted_building:
+                    yield _sse("a2ui_status", {"state": "idle"})
+            elif ui_surface:
                 yield _sse("a2ui", ui_surface)
             yield _sse("done", {"answer_message_id": answer_id})
         except Exception as exc:
@@ -1051,7 +1396,16 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
     read_ids, docs = [doc_id for _, doc_id, _ in numbered], [doc for _, _, doc in numbered]
     from services.processing_policy import ensure_documents_processing_allowed
     ensure_documents_processing_allowed(docs, "chat")
-    latest_question = data.messages[-1].content if data.messages else ""
+    enabled_skills = list_enabled_skills("compare", {"enable_ui": data.enable_ui})
+    raw_question = data.messages[-1].content if data.messages else ""
+    is_user_text_msg = bool(data.messages and data.messages[-1].role == "user")
+    effective_requested_skills, latest_question = _merge_requested_skills(
+        raw_question if is_user_text_msg else "",
+        data.requested_skills,
+        enabled_skills,
+    )
+    if not is_user_text_msg:
+        latest_question = raw_question
     conversation = await asyncio.to_thread(
         require_conversation, data.conversation_id, current_user, "compare", compare_target(doc_ids), "", False)
     enforce_rate_limit("chat", current_user)
@@ -1059,6 +1413,7 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
     per_doc_budget = COMPARE_TOTAL_CONTEXT_CHARS // len(read_ids)
     paper_blocks = []
     titles = []
+    compare_evidence: List[Dict[str, Any]] = []
     for idx, doc_id, doc in numbered:
         if not await asyncio.to_thread(ensure_session, doc_id):
             raise HTTPException(status_code=404, detail=f"'{doc.get('filename')}' 문서를 불러올 수 없습니다.")
@@ -1068,10 +1423,19 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
 
         pages = sessions[doc_id].get("pages", [])
         paper_text = ""
+        excerpts_added = 0
         for p in pages:
             page_text = (p.get("text", "") or "").strip()
             if page_text:
-                paper_text += f"\n\n--- Page {p.get('page_num', 0)} ---\n{page_text}"
+                page_num = int(p.get("page_num") or 0)
+                paper_text += f"\n\n--- Page {page_num} ---\n{page_text}"
+                if excerpts_added < 3:
+                    compare_evidence.append({
+                        "doc_id": doc_id,
+                        "page_num": page_num or 1,
+                        "quote": f"[논문 {idx}: {title}] {page_text[:1000]}",
+                    })
+                    excerpts_added += 1
         if len(paper_text) > per_doc_budget:
             paper_text = paper_text[:per_doc_budget] + "\n\n[이하 본문 생략]"
 
@@ -1118,18 +1482,18 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
 4. 수식이나 기호가 포함된 경우 Markdown 수식(LaTeX: $ 또는 $$) 형식으로 명확히 표현하세요.
 5. 친절하고 신뢰감 있는 학술 전문가 톤앤매너로 답변하세요.
 """
-    if data.enable_ui:
-        system_prompt += build_a2ui_prompt_instructions(
-            "compare",
-            document_mode="research",
-            document_type="research_paper",
-            allow_sandbox_visual=allow_sandbox,
-            allowed_docs=allowed_docs_meta,
-        )
-    if data.ui_action:
-        system_prompt += format_ui_action_context(data.ui_action.model_dump())
+    skills_catalog = build_skills_catalog_prompt(enabled_skills, include_sq_hint=False)
+    skills_catalog_version = compute_skills_catalog_version(enabled_skills)
+    if skills_catalog:
+        system_prompt = f"{system_prompt}\n\n{skills_catalog}"
+
+    turn_header: List[str] = []
+    _append_turn_skill_headers(turn_header, data.ui_action, effective_requested_skills, enabled_skills)
+    turn_header_str = "\n\n".join(turn_header)
 
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
+    if history_messages and latest_question != raw_question:
+        history_messages[-1]["content"] = latest_question
     _, scope = message_key(conversation)
     question_chat_id = None
     if data.messages:
@@ -1143,48 +1507,40 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
     async def event_generator():
         if announce:
             yield _sse("conversation", {key: conversation[key] for key in ("id", "kind", "target", "title")})
-        text_parts: List[str] = []
-        raw_ui: Optional[str] = None
         try:
-            if not data.enable_ui:
-                async for token in stream_chat(system_prompt, history_messages, session_id=conversation["session_key"],
-                                               context_key=context_key):
-                    if token:
-                        text_parts.append(token)
-                        yield _sse("answer", {"delta": token})
-            else:
-                splitter = A2uiStreamSplitter(
-                    incremental_compiler=lambda buf: compile_and_validate_surface(
-                        buf,
-                        surface_id=surface_id,
-                        allowed_doc_ids=allowed_doc_set,
-                        total_pages_by_doc=total_pages_by_doc,
-                        default_doc_id=None,
-                        allow_sandbox_visual=False,
-                    ),
-                )
-                async for token in stream_chat(system_prompt, history_messages, session_id=conversation["session_key"],
-                                               context_key=context_key):
-                    for ev_type, payload in splitter.feed(token):
-                        if ev_type == "text":
-                            text_parts.append(payload)
-                            yield _sse("answer", {"delta": payload})
-                        elif ev_type == "a2ui_status":
-                            yield _sse("a2ui_status", payload)
-                        elif ev_type == "a2ui_patch":
-                            yield _sse("a2ui_patch", payload)
+            stream_state: Dict[str, Any] = {}
+            token_stream = stream_chat(
+                system_prompt,
+                history_messages,
+                session_id=conversation["session_key"],
+                context_key=context_key,
+                turn_header=turn_header_str,
+                skills_catalog=skills_catalog,
+                skills_catalog_version=skills_catalog_version,
+            )
+            async for sse_frame in _stream_live_turn_with_filters(
+                token_stream,
+                enable_ui=data.enable_ui,
+                enabled_skills=enabled_skills,
+                surface_id=surface_id,
+                allowed_doc_ids=allowed_doc_set,
+                total_pages_by_doc=total_pages_by_doc,
+                default_doc_id=None,
+                state=stream_state,
+            ):
+                yield sse_frame
 
-                tail_events, raw_ui = splitter.finish()
-                for ev_type, payload in tail_events:
-                    if ev_type == "text":
-                        text_parts.append(payload)
-                        yield _sse("answer", {"delta": payload})
+            assistant_content = stream_state.get("assistant_content", "")
+            raw_ui = stream_state.get("raw_ui")
+            emitted_invocations = stream_state.get("emitted_invocations") or []
+            emitted_building = bool(stream_state.get("emitted_building"))
 
-            assistant_content = "".join(text_parts).strip()
             ui_surface = None
+            # Priority 1: inline <a2ui> backward-compatibility
             if data.enable_ui and raw_ui:
-                ui_surface = compile_and_validate_surface(
+                ui_surface = _compile_inline_a2ui_with_log(
                     raw_ui,
+                    surface_kind="compare",
                     surface_id=surface_id,
                     allowed_doc_ids=allowed_doc_set,
                     total_pages_by_doc=total_pages_by_doc,
@@ -1193,6 +1549,7 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
                 )
 
             answer_chat_id = None
+            synced_question = False
             if assistant_content or ui_surface:
                 answer_chat_id = db_save_chat_message(compare_id, "assistant", assistant_content, conversation_id=scope)
                 if answer_chat_id is not None and ui_surface:
@@ -1203,8 +1560,81 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
                     asyncio.create_task(
                         sync_question_for_graph(question_chat_id, compare_id, latest_question)
                     )
+                    synced_question = True
 
-            if ui_surface:
+            a2ui_trigger = (
+                _resolve_a2ui_trigger(enabled_skills, effective_requested_skills, emitted_invocations)
+                if (ui_surface is None and data.enable_ui)
+                else None
+            )
+            # Priority 2: ephemeral post-answer a2ui skill
+            if ui_surface is None and a2ui_trigger is not None:
+                a2ui_skill, a2ui_focus, a2ui_explicit = a2ui_trigger
+                if not emitted_building:
+                    yield _sse("a2ui_status", {"state": "building"})
+                ctx = SkillRunContext(
+                    surface_kind="compare",
+                    session_key=conversation["session_key"],
+                    user_question=latest_question,
+                    answer_text=assistant_content,
+                    focus_hint=a2ui_focus,
+                    evidence=compare_evidence,
+                    allowed_doc_ids=allowed_doc_set,
+                    total_pages_by_doc=total_pages_by_doc,
+                    valid_evidence_ids=None,
+                    default_doc_id=None,
+                    document_mode="research",
+                    document_type="research_paper",
+                    allowed_docs_meta=allowed_docs_meta,
+                    allow_sandbox_visual=allow_sandbox,
+                    surface_id=f"cmp_{answer_chat_id}" if answer_chat_id is not None else surface_id,
+                    explicit=a2ui_explicit,
+                )
+                res = await run_post_answer_skill(a2ui_skill, ctx, stream_fn=stream_chat)
+                if res.status == "ok" and res.ui_surface:
+                    ui_surface = res.ui_surface
+                    if answer_chat_id is None:
+                        answer_chat_id = db_save_chat_message(
+                            compare_id, "assistant", assistant_content, conversation_id=scope,
+                        )
+                        if question_chat_id is not None and not synced_question:
+                            from services.knowledge_graph import sync_question_for_graph
+                            asyncio.create_task(
+                                sync_question_for_graph(question_chat_id, compare_id, latest_question)
+                            )
+                    if answer_chat_id is not None:
+                        ui_surface["surfaceId"] = f"cmp_{answer_chat_id}"
+                        db_save_chat_ui(answer_chat_id, ui_surface)
+                    yield _sse("a2ui", ui_surface)
+                else:
+                    yield _sse("a2ui_status", {"state": "idle"})
+            # Priority 3: zero-token Mermaid fast-path (without mutating streamed text)
+            elif ui_surface is None and data.enable_ui:
+                mermaid_hit = convert_mermaid_to_a2ui(
+                    assistant_content,
+                    surface_id=f"cmp_{answer_chat_id}" if answer_chat_id is not None else surface_id,
+                    allowed_doc_ids=allowed_doc_set,
+                    total_pages_by_doc=total_pages_by_doc,
+                    default_doc_id=None,
+                )
+                if mermaid_hit:
+                    ui_surface, _ = mermaid_hit
+                    if answer_chat_id is None:
+                        answer_chat_id = db_save_chat_message(
+                            compare_id, "assistant", assistant_content, conversation_id=scope,
+                        )
+                        if question_chat_id is not None and not synced_question:
+                            from services.knowledge_graph import sync_question_for_graph
+                            asyncio.create_task(
+                                sync_question_for_graph(question_chat_id, compare_id, latest_question)
+                            )
+                    if answer_chat_id is not None:
+                        ui_surface["surfaceId"] = f"cmp_{answer_chat_id}"
+                        db_save_chat_ui(answer_chat_id, ui_surface)
+                    yield _sse("a2ui", ui_surface)
+                elif emitted_building:
+                    yield _sse("a2ui_status", {"state": "idle"})
+            elif ui_surface:
                 yield _sse("a2ui", ui_surface)
             yield _sse("done", {"answer_message_id": answer_chat_id})
         except Exception as exc:

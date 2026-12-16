@@ -410,9 +410,13 @@ def test_chat_stream_emits_and_persists_a2ui_dsl_and_injects_ui_action(
 ):
     import routers.chat as chat_router
     captured_prompts = []
+    captured_headers = []
 
-    async def fake_stream(system_prompt, messages, session_id=None, page_image_b64=None, turn_evidence=(), **_kwargs):
+    async def fake_stream(
+        system_prompt, messages, session_id=None, page_image_b64=None, turn_header="", turn_evidence=(), **_kwargs
+    ):
         captured_prompts.append(system_prompt)
+        captured_headers.append(turn_header)
         evidence_id = turn_evidence[0]["evidence_id"]
         yield (
             f"핵심 정확도 결과입니다 [E:{evidence_id}].\n\n"
@@ -439,8 +443,10 @@ def test_chat_stream_emits_and_persists_a2ui_dsl_and_injects_ui_action(
     assert "a2ui" in event_map
     assert "<a2ui>" not in event_map["answer"]["delta"]
     assert "[p.1]" in event_map["answer"]["delta"]
-    assert "[USER UI ACTION]" in captured_prompts[0]
-    assert "submit_form" in captured_prompts[0]
+    assert "[AVAILABLE SKILLS]" in captured_prompts[0]
+    assert "[USER UI ACTION]" not in captured_prompts[0]
+    assert "[USER UI ACTION]" in captured_headers[0]
+    assert "submit_form" in captured_headers[0]
 
     ui = event_map["a2ui"]
     assert ui["version"] == "1.0"
@@ -484,7 +490,8 @@ def test_chat_stream_ollama_allows_sandbox_visual_with_local_warning_and_respect
     events = dict(_events(response))
     assert events["context"]["sandbox_visual_allowed"] is True
     assert events["context"]["sandbox_visual_warning"] is True
-    assert "SandboxVisual" in captured_prompts[0]
+    assert "[AVAILABLE SKILLS]" in captured_prompts[0]
+    assert "SandboxVisual" not in captured_prompts[0]
     types = [c["type"] for c in events["a2ui"]["components"]]
     assert "SandboxVisual" in types
 
@@ -498,6 +505,7 @@ def test_chat_stream_ollama_allows_sandbox_visual_with_local_warning_and_respect
     assert response_off.status_code == 200
     events_off = dict(_events(response_off))
     assert events_off["context"]["sandbox_visual_allowed"] is False
+    assert "[AVAILABLE SKILLS]" in captured_prompts[1]
     assert "SandboxVisual" not in captured_prompts[1]
     types_off = [c["type"] for c in events_off["a2ui"]["components"]]
     assert "SandboxVisual" not in types_off
@@ -548,6 +556,7 @@ def test_chat_stream_local_only_document_disables_sandbox_visual_even_on_ollama(
     assert response.status_code == 200
     events = dict(_events(response))
     assert events["context"]["sandbox_visual_allowed"] is False
+    assert "[AVAILABLE SKILLS]" in captured_prompts[0]
     assert "SandboxVisual" not in captured_prompts[0]
     types = [c["type"] for c in events["a2ui"]["components"]]
     assert "SandboxVisual" not in types
@@ -639,3 +648,398 @@ def test_evidence_translation_quote_unwraps_json_and_truncated_legacy_rows(test_
     assert db.db_get_chat_evidence(ans_id)[0]["translation_quote"] == "BIT-LLM\n\nChae Lynn $\\mathbf { K i m } ^ { 1 }$ Ji Yun Park"
     history_ev = db.db_get_chat_history("grounded-doc", include_revision=True)[-1]["evidence"][0]
     assert history_ev["translation_quote"] == "BIT-LLM\n\nChae Lynn $\\mathbf { K i m } ^ { 1 }$ Ji Yun Park"
+
+
+def test_chat_stream_skill_marker_triggers_ephemeral_a2ui_and_strips_marker(
+    test_client, grounded_doc, isolated_dirs, monkeypatch,
+):
+    import routers.chat as chat_router
+    calls = []
+
+    async def fake_stream(
+        system_prompt, messages, session_id=None, config_group="chat", usage_label=None,
+        turn_header="", turn_evidence=(), **kwargs,
+    ):
+        calls.append({
+            "system_prompt": system_prompt,
+            "messages": messages,
+            "session_id": session_id,
+            "config_group": config_group,
+            "usage_label": usage_label,
+            "turn_header": turn_header,
+            "kwargs": kwargs,
+        })
+        if len(calls) == 1:
+            eid = turn_evidence[0]["evidence_id"]
+            yield (
+                f"인코더는 입력에서 출력으로 흐릅니다 [E:{eid}].\n\n"
+                "<<<SQ>>>\n"
+                "SQ1: What loss is used?\n"
+                "SQ2: How deep is the encoder?\n"
+                "SQ3: What dataset is evaluated?\n"
+                "<<<SKILL:a2ui|Encoder architecture>>>\n"
+            )
+            return
+        yield (
+            "<a2ui>\n"
+            'root = ArchitectureDiagram(title="Encoder", direction="BT", '
+            'nodes=[{id:"inp", label:"Input", kind:"input", page_num:1}, '
+            '{id:"out", label:"Output", kind:"output", page_num:1}], '
+            'edges=[{from:"inp", to:"out"}])\n'
+            "</a2ui>"
+        )
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_chat_model", lambda: "gpt-4o")
+
+    response = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "인코더 구조 설명해줘"}],
+        "screen_context": {"mode": "viewer", "page_num": 1, "include_visual": False},
+    })
+    assert response.status_code == 200
+    assert len(calls) == 2
+
+    # Turn 1 injects compact [AVAILABLE SKILLS] catalog (<750 chars added, no full DSL)
+    turn1_sys = calls[0]["system_prompt"]
+    assert "[AVAILABLE SKILLS]" in turn1_sys
+    assert "ArchitectureDiagram(" not in turn1_sys
+    catalog_part = "[AVAILABLE SKILLS]" + turn1_sys.split("[AVAILABLE SKILLS]", 1)[1]
+    assert len(catalog_part) < 750
+    assert calls[0]["kwargs"].get("skills_catalog_version")
+
+    # Turn 2 runs ephemerally with a2ui_skill usage label
+    assert calls[1]["session_id"] == "grounded-doc/ephemeral"
+    assert calls[1]["usage_label"] == "a2ui_skill"
+    assert calls[1]["config_group"] == "chat"
+    assert "[Skill Focus]\nEncoder architecture" in calls[1]["messages"][-1]["content"]
+
+    events = _events(response)
+    names = [name for name, _ in events]
+    assert "a2ui_status" in names and "a2ui" in names and names[-1] == "done"
+    assert names.index("answer") < names.index("a2ui_status") < names.index("a2ui") < names.index("done")
+    status_payloads = [payload for name, payload in events if name == "a2ui_status"]
+    assert status_payloads == [{"state": "building"}]
+
+    answer_text = "".join(payload["delta"] for name, payload in events if name == "answer")
+    assert "<<<SKILL:" not in answer_text
+    assert "Encoder architecture" not in answer_text
+    assert "[p.1]" in answer_text
+
+    done_payload = dict(events)["done"]
+    assert done_payload["suggested_questions"] == [
+        "What loss is used?",
+        "How deep is the encoder?",
+        "What dataset is evaluated?",
+    ]
+    assert all("<<<SKILL:" not in q for q in done_payload["suggested_questions"])
+
+    ui = dict(events)["a2ui"]
+    assert ui["surfaceId"] == f"msg_{done_payload['answer_message_id']}"
+    assert ui["components"][0]["type"] == "ArchitectureDiagram"
+
+    last_msg = isolated_dirs["db"].db_get_chat_history("grounded-doc", include_revision=True)[-1]
+    assert "<<<SKILL:" not in last_msg["content"]
+    assert last_msg["ui"] == ui
+
+
+def test_chat_stream_explicit_slash_a2ui_and_requested_skills_force_ephemeral_and_handle_sandbox_policy(
+    test_client, grounded_doc, isolated_dirs, monkeypatch,
+):
+    import routers.chat as chat_router
+    from routers.upload import sessions
+    sessions["grounded-doc"]["processing_policy"] = "local_only"
+    calls = []
+
+    async def fake_stream(
+        system_prompt, messages, session_id=None, usage_label=None, turn_header="", turn_evidence=(), **_kwargs
+    ):
+        calls.append({
+            "system_prompt": system_prompt,
+            "messages": messages,
+            "session_id": session_id,
+            "usage_label": usage_label,
+            "turn_header": turn_header,
+        })
+        if usage_label == "a2ui_skill":
+            yield (
+                "<a2ui>\n"
+                "root = Column([vis, m1])\n"
+                'vis = SandboxVisual(title="Sim", html="""<div>hi</div>""", fallbackText="로컬 안전 폴백")\n'
+                'm1 = Metric(label="Layers", value="6", page_num=1)\n'
+                "</a2ui>"
+            )
+            return
+        eid = turn_evidence[0]["evidence_id"]
+        yield f"모델 구조 설명입니다 [E:{eid}]."
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "ollama")
+    monkeypatch.setattr("config.get_chat_model", lambda: "qwen2.5")
+
+    # 1. Explicit /a2ui slash command + unknown requested skill (ignored cleanly, no 422)
+    response = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "/a2ui 모델 구조 그려줘"}],
+        "requested_skills": ["unknown_skill"],
+        "enable_ui": True,
+        "enable_sandbox_visual": True,
+    })
+    assert response.status_code == 200
+    assert len(calls) == 2
+    assert calls[0]["messages"][-1]["content"] == "모델 구조 그려줘"
+    assert "[Skill queued: a2ui]" in calls[0]["turn_header"]
+    assert calls[1]["usage_label"] == "a2ui_skill"
+    assert calls[1]["session_id"] == "grounded-doc/ephemeral"
+    assert "SandboxVisual" not in calls[1]["system_prompt"]
+
+    events = dict(_events(response))
+    ui = events["a2ui"]
+    types = [c["type"] for c in ui["components"]]
+    assert "SandboxVisual" not in types
+    assert any(c["type"] == "Text" and c["text"] == "로컬 안전 폴백" for c in ui["components"])
+
+    history = isolated_dirs["db"].db_get_chat_history("grounded-doc", include_revision=True)
+    assert history[-2]["role"] == "user"
+    assert history[-2]["content"] == "모델 구조 그려줘"
+    assert history[-1]["ui"] == ui
+
+    # 2. Explicit requested_skills=["a2ui"] without slash prefix also forces ephemeral call
+    calls.clear()
+    response2 = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "레이어 수치 보여줘"}],
+        "requested_skills": ["a2ui", "stale_skill"],
+        "enable_ui": True,
+        "enable_sandbox_visual": True,
+    })
+    assert response2.status_code == 200
+    assert len(calls) == 2
+    assert "[Skill queued: a2ui]" in calls[0]["turn_header"]
+    assert calls[1]["usage_label"] == "a2ui_skill"
+
+
+def test_chat_stream_ephemeral_a2ui_failure_emits_idle_status_and_preserves_answer(
+    test_client, grounded_doc, isolated_dirs, monkeypatch, caplog,
+):
+    import logging
+    import routers.chat as chat_router
+    calls = []
+
+    async def fake_stream(system_prompt, messages, usage_label=None, turn_evidence=(), **_kwargs):
+        calls.append(usage_label)
+        if usage_label == "a2ui_skill":
+            yield "Plain text without any widget tag."
+            return
+        eid = turn_evidence[0]["evidence_id"]
+        yield f"정상 마크다운 답변입니다 [E:{eid}].\n<<<SKILL:a2ui|Summary card>>>"
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_chat_model", lambda: "gpt-4o")
+
+    with caplog.at_level(logging.WARNING):
+        response = test_client.post("/api/chat/stream", json={
+            "session_id": "grounded-doc",
+            "messages": [{"role": "user", "content": "요약해줘"}],
+        })
+    assert response.status_code == 200
+    assert len(calls) == 2
+
+    events = _events(response)
+    names = [name for name, _ in events]
+    assert "a2ui" not in names
+    status_events = [(idx, payload) for idx, (name, payload) in enumerate(events) if name == "a2ui_status"]
+    assert [payload for _, payload in status_events] == [{"state": "building"}, {"state": "idle"}]
+    assert status_events[0][0] < status_events[1][0] < names.index("done")
+
+    answer_text = "".join(payload["delta"] for name, payload in events if name == "answer")
+    assert "정상 마크다운 답변입니다 [p.1]." in answer_text
+    assert "<<<SKILL:" not in answer_text
+
+    last_msg = isolated_dirs["db"].db_get_chat_history("grounded-doc", include_revision=True)[-1]
+    assert last_msg["content"] == "정상 마크다운 답변입니다 [p.1]."
+    assert last_msg.get("ui") is None
+    assert any("no_a2ui_block" in rec.message for rec in caplog.records)
+
+
+def test_chat_stream_mermaid_fast_path_promotes_flowchart_and_strips_raw_fence(
+    test_client, grounded_doc, isolated_dirs, monkeypatch,
+):
+    import routers.chat as chat_router
+    calls = []
+    mode = {"reply": "flowchart"}
+
+    async def fake_stream(system_prompt, messages, turn_evidence=(), **_kwargs):
+        calls.append(system_prompt)
+        eid = turn_evidence[0]["evidence_id"]
+        if mode["reply"] == "flowchart":
+            yield (
+                f"구조 흐름입니다 [E:{eid}].\n\n"
+                "```mermaid\n"
+                "flowchart TD\n"
+                "A[Input]-->B[Output]\n"
+                "```\n"
+            )
+        else:
+            yield (
+                f"시퀀스 설명입니다 [E:{eid}].\n\n"
+                "```mermaid\n"
+                "sequenceDiagram\n"
+                "A->>B: Request\n"
+                "```\n"
+            )
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_chat_model", lambda: "gpt-4o")
+
+    # 1. Flowchart promoted to ArchitectureDiagram with 0 extra LLM calls & raw fence stripped
+    res_flow = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "흐름도 그려줘"}],
+    })
+    assert res_flow.status_code == 200
+    assert len(calls) == 1
+    events_flow = _events(res_flow)
+    names_flow = [name for name, _ in events_flow]
+    assert "a2ui" in names_flow
+    assert "a2ui_status" not in names_flow
+    answer_flow = "".join(payload["delta"] for name, payload in events_flow if name == "answer")
+    assert "```mermaid" not in answer_flow
+    assert "flowchart TD" not in answer_flow
+    assert "구조 흐름입니다 [p.1]." in answer_flow
+
+    ui = dict(events_flow)["a2ui"]
+    done_flow = dict(events_flow)["done"]
+    assert ui["surfaceId"] == f"msg_{done_flow['answer_message_id']}"
+    assert ui["components"][0]["type"] == "ArchitectureDiagram"
+
+    last_flow = isolated_dirs["db"].db_get_chat_history("grounded-doc", include_revision=True)[-1]
+    assert "```mermaid" not in last_flow["content"]
+    assert last_flow["ui"] == ui
+
+    # 2. Non-flowchart sequenceDiagram leaves Markdown untouched and emits no a2ui
+    calls.clear()
+    mode["reply"] = "sequence"
+    res_seq = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "시퀀스 설명"}],
+    })
+    assert res_seq.status_code == 200
+    assert len(calls) == 1
+    events_seq = _events(res_seq)
+    assert "a2ui" not in [name for name, _ in events_seq]
+    answer_seq = "".join(payload["delta"] for name, payload in events_seq if name == "answer")
+    assert "```mermaid" in answer_seq
+    assert "sequenceDiagram" in answer_seq
+    last_seq = isolated_dirs["db"].db_get_chat_history("grounded-doc", include_revision=True)[-1]
+    assert "sequenceDiagram" in last_seq["content"]
+    assert last_seq.get("ui") is None
+
+
+def test_chat_stream_cli_turn2_delivers_ui_action_in_turn_header(
+    test_client, grounded_doc, monkeypatch,
+):
+    from tests.test_per_turn_context import _fake_cli
+    prompts = _fake_cli(monkeypatch)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "claude_code")
+    monkeypatch.setattr("config.get_chat_model", lambda: "sonnet")
+
+    res1 = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "Explain Figure 1"}],
+        "screen_context": {"mode": "viewer", "page_num": 1, "include_visual": False},
+    })
+    assert res1.status_code == 200
+    assert "[AVAILABLE SKILLS]" in prompts[0][0]
+    assert "[USER UI ACTION]" not in prompts[0][0]
+
+    res2 = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [
+            {"role": "user", "content": "Explain Figure 1"},
+            {"role": "assistant", "content": "ok"},
+            {"role": "user", "content": "Quiz submission"},
+        ],
+        "screen_context": {"mode": "viewer", "page_num": 1, "include_visual": False},
+        "ui_action": {"surface_id": "msg_1", "action_name": "submit_quiz", "context": {"score": 2}},
+    })
+    assert res2.status_code == 200
+    assert len(prompts) == 2
+    turn2_prompt = prompts[1][0]
+    assert "System instructions:" not in turn2_prompt
+    assert "[AVAILABLE SKILLS]" not in turn2_prompt
+    assert "[USER UI ACTION]" in turn2_prompt
+    assert "submit_quiz" in turn2_prompt
+
+
+def test_chat_stream_enable_ui_false_still_strips_skill_marker_and_logs_inline_compile_failure(
+    test_client, grounded_doc, isolated_dirs, monkeypatch, caplog,
+):
+    import logging
+    import routers.chat as chat_router
+    calls = []
+
+    async def fake_stream_stray(system_prompt, messages, turn_evidence=(), **_kwargs):
+        calls.append(system_prompt)
+        eid = turn_evidence[0]["evidence_id"]
+        yield f"일반 답변입니다 [E:{eid}].\n<<<SKILL:a2ui|Should strip>>>"
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream_stray)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_chat_model", lambda: "gpt-4o")
+
+    res_off = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "설명해줘"}],
+        "enable_ui": False,
+    })
+    assert res_off.status_code == 200
+    assert len(calls) == 1
+    assert "[AVAILABLE SKILLS]" not in calls[0]
+    events_off = _events(res_off)
+    answer_off = "".join(p["delta"] for n, p in events_off if n == "answer")
+    assert "<<<SKILL:" not in answer_off
+    assert "a2ui" not in [n for n, _ in events_off]
+    assert "<<<SKILL:" not in isolated_dirs["db"].db_get_chat_history("grounded-doc")[-1]["content"]
+
+    async def fake_stream_bad_inline(system_prompt, messages, turn_evidence=(), **_kwargs):
+        eid = turn_evidence[0]["evidence_id"]
+        yield f"답변 [E:{eid}].\n<a2ui>not valid dsl {{{{</a2ui>"
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream_bad_inline)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        res_bad = test_client.post("/api/chat/stream", json={
+            "session_id": "grounded-doc",
+            "messages": [{"role": "user", "content": "위젯"}],
+            "enable_ui": True,
+        })
+    assert res_bad.status_code == 200
+    assert any("a2ui compile failed" in rec.message and "parse_failed" in rec.message for rec in caplog.records)
+
+
+def test_merge_requested_skills_ignores_non_user_invocable_and_disabled_skills(tmp_path):
+    from routers.chat import _merge_requested_skills
+    from services.skill_registry import SkillDefinition, list_enabled_skills
+
+    a2ui_skill = list_enabled_skills("single", {"enable_ui": True})[0]
+    internal_skill = SkillDefinition(
+        name="internal_only",
+        description="Internal skill.",
+        mode="post_answer",
+        surfaces=("single",),
+        user_invocable=False,
+        setting_flag=None,
+        body="Body",
+        path=tmp_path / "SKILL.md",
+    )
+    merged, cleaned = _merge_requested_skills(
+        "/internal_only question",
+        ["internal_only", "A2UI", "unknown", "a2ui"],
+        [a2ui_skill, internal_skill],
+    )
+    assert merged == ["a2ui"]
+    assert cleaned == "/internal_only question"
