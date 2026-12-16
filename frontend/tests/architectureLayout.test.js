@@ -48,3 +48,105 @@ test('computeArchitectureLayout tolerates cyclic edges without hanging', () => {
   assert.equal(layout.edges.length, 2)
   assert.ok(layout.width > 0 && layout.height > 0)
 })
+
+test('computeArchitectureLayout supports BT direction, 2.5D stack metadata, auto-spanning, and parallel ghost edges', () => {
+  const nodes = [
+    { id: 'v', label: 'V', kind: 'input' },
+    { id: 'k', label: 'K', kind: 'input' },
+    { id: 'q', label: 'Q', kind: 'input' },
+    { id: 'lv', label: 'Linear', kind: 'module', stack: true },
+    { id: 'lk', label: 'Linear', kind: 'module', stack: true },
+    { id: 'lq', label: 'Linear', kind: 'module', stack: true },
+    { id: 'attn', label: 'Scaled Dot-Product Attention', kind: 'attention', stack: 'h' },
+    { id: 'concat', label: 'Concat', kind: 'data' },
+    { id: 'out', label: 'Linear', kind: 'output' },
+  ]
+  const edges = [
+    { from: 'v', to: 'lv' },
+    { from: 'k', to: 'lk' },
+    { from: 'q', to: 'lq' },
+    { from: 'lv', to: 'attn' },
+    { from: 'lk', to: 'attn' },
+    { from: 'lq', to: 'attn' },
+    { from: 'attn', to: 'concat' },
+    { from: 'concat', to: 'out' },
+  ]
+
+  const bt = computeArchitectureLayout(nodes, edges, 'BT')
+  assert.equal(bt.direction, 'BT')
+  const byId = Object.fromEntries(bt.nodes.map(n => [n.id, n]))
+
+  // Bottom-to-Top ordering: inputs at largest y, output at smallest y
+  assert.ok(byId.v.y > byId.lv.y)
+  assert.ok(byId.lv.y > byId.attn.y)
+  assert.ok(byId.attn.y > byId.concat.y)
+  assert.ok(byId.concat.y > byId.out.y)
+
+  // Stack metadata & non-clipping viewBox clearance for stacked cards and right-side brace
+  assert.equal(byId.lv.isStacked, true)
+  assert.equal(byId.lv.stackLabel, '')
+  assert.equal(byId.lv.brace, null)
+  assert.equal(byId.attn.isStacked, true)
+  assert.equal(byId.attn.stackLabel, 'h')
+  assert.ok(byId.attn.brace && byId.attn.brace.pathD.startsWith('M '))
+  assert.equal(byId.attn.brace.labelAnchor, 'start')
+  assert.ok(byId.attn.y - byId.attn.topExtra >= 0)
+  assert.ok(byId.attn.x + byId.attn.width + byId.attn.rightExtra <= bt.width)
+
+  // Sibling stacked Linear blocks do not visually collide with each other
+  assert.ok(byId.lv.x + byId.lv.width + byId.lv.rightExtra < byId.lk.x)
+  assert.ok(byId.lk.x + byId.lk.width + byId.lk.rightExtra < byId.lq.x)
+
+  // Multi-input Attention automatically spans across all 3 Linear blocks
+  assert.equal(byId.attn.x, byId.lv.x)
+  assert.equal(byId.attn.x + byId.attn.width, byId.lq.x + byId.lq.width)
+  assert.ok(byId.attn.width > byId.concat.width)
+
+  // Edges involving stacked nodes emit 2 ghost parallel arrows; plain edges emit none
+  const lvToAttn = bt.edges.find(e => e.from === 'lv' && e.to === 'attn')
+  const attnToConcat = bt.edges.find(e => e.from === 'attn' && e.to === 'concat')
+  const concatToOut = bt.edges.find(e => e.from === 'concat' && e.to === 'out')
+  assert.equal(lvToAttn.ghostEdges.length, 2)
+  assert.equal(attnToConcat.ghostEdges.length, 2)
+  assert.equal(attnToConcat.ghostEdges.every(g => g.showArrow === true), true)
+  assert.equal(concatToOut.ghostEdges.length, 0)
+
+  // Straight vertical anchoring from lv into wide attn (M x y L x y2)
+  assert.match(lvToAttn.pathD, /^M\s+([\d.]+)\s+[\d.]+\s+L\s+\1\s+[\d.]+$/)
+  // Ghost arrows entering a stacked BT target terminate cleanly at its front bottom edge (no interior bleed)
+  const attnFrontBottom = byId.attn.y + byId.attn.height
+  for (const ge of lvToAttn.ghostEdges) {
+    assert.ok(ge.pathD.endsWith(` ${attnFrontBottom}`), `expected ghost path "${ge.pathD}" to end at front bottom ${attnFrontBottom}`)
+  }
+})
+
+test('computeArchitectureLayout clears skip edges past stacked cards and brace labels in TB and LR', () => {
+  const nodes = [
+    { id: 'inp', label: 'Input', kind: 'input' },
+    { id: 'blk', label: 'Transformer Block', kind: 'attention', stack: '×6' },
+    { id: 'out', label: 'Output', kind: 'output' },
+  ]
+  const edges = [
+    { from: 'inp', to: 'blk' },
+    { from: 'blk', to: 'out' },
+    { from: 'inp', to: 'out', label: '+ Residual', style: 'dashed' },
+  ]
+
+  const tb = computeArchitectureLayout(nodes, edges, 'TB')
+  const tbBlk = tb.nodes.find(n => n.id === 'blk')
+  const tbSkip = tb.edges.find(e => e.from === 'inp' && e.to === 'out')
+  assert.equal(tbSkip.isSkip, true)
+  assert.ok(tbSkip.labelX > tbBlk.x + tbBlk.width + tbBlk.rightExtra)
+  assert.ok(tbBlk.y - tbBlk.topExtra >= 0)
+
+  const lr = computeArchitectureLayout(nodes, edges, 'LR')
+  const lrBlk = lr.nodes.find(n => n.id === 'blk')
+  const lrIn = lr.edges.find(e => e.from === 'inp' && e.to === 'blk')
+  assert.equal(lrBlk.isStacked, true)
+  assert.equal(lrBlk.stackLabel, '×6')
+  assert.ok(lrBlk.brace && lrBlk.brace.pathD.startsWith('M '))
+  assert.equal(lrBlk.brace.labelAnchor, 'middle')
+  assert.equal(lrIn.ghostEdges.length, 2)
+  assert.ok(lrBlk.x + lrBlk.width + lrBlk.rightExtra <= lr.width)
+  assert.ok(lrBlk.y - lrBlk.topExtra >= 0)
+})

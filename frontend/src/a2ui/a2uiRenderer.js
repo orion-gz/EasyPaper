@@ -687,12 +687,26 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
         }
         defs.appendChild(makeMarker(`${markerPrefix}_solid`, 'a2ui-arch-arrow-fill'))
         defs.appendChild(makeMarker(`${markerPrefix}_skip`, 'a2ui-arch-arrow-skip-fill'))
+        defs.appendChild(makeMarker(`${markerPrefix}_stack`, 'a2ui-arch-arrow-stack-fill'))
         svg.appendChild(defs)
 
-        // Edges layer
+        // Edges layer (ghost 2.5D depth edges drawn first so main edges stay crisp on top)
         const edgesGroup = svgEl('g', { class: 'a2ui-arch-edges' })
         layout.edges.forEach((edge) => {
           const isDashed = edge.style === 'dashed' || edge.isSkip
+          if (Array.isArray(edge.ghostEdges) && edge.ghostEdges.length) {
+            edge.ghostEdges.forEach((ge) => {
+              const gAttrs = {
+                d: ge.pathD,
+                class: `a2ui-arch-edge a2ui-arch-edge--stack a2ui-arch-edge--stack-${ge.depth}`,
+                'aria-hidden': 'true',
+              }
+              if (ge.showArrow) {
+                gAttrs['marker-end'] = `url(#${markerPrefix}_stack)`
+              }
+              edgesGroup.appendChild(svgEl('path', gAttrs))
+            })
+          }
           const path = svgEl('path', {
             d: edge.pathD,
             class: `a2ui-arch-edge${isDashed ? ' is-skip' : ''}`,
@@ -752,6 +766,12 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
             shapeEl.textContent = nodeData.shape
             titleWrap.appendChild(shapeEl)
           }
+          if (nodeData.stackLabel) {
+            const stackEl = document.createElement('span')
+            stackEl.className = 'a2ui-arch-detail-stack'
+            stackEl.textContent = nodeData.stackLabel
+            titleWrap.appendChild(stackEl)
+          }
           top.appendChild(titleWrap)
 
           const actions = document.createElement('div')
@@ -789,16 +809,33 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
         // Nodes layer
         const nodesGroup = svgEl('g', { class: 'a2ui-arch-nodes' })
         layout.nodes.forEach((n) => {
+          const ariaParts = [n.label]
+          if (n.stackLabel) ariaParts.push(n.stackLabel)
+          if (n.shape) ariaParts.push(`(${n.shape})`)
           const g = svgEl('g', {
-            class: `a2ui-arch-node a2ui-arch-node--${n.kind || 'module'}`,
+            class: `a2ui-arch-node a2ui-arch-node--${n.kind || 'module'}${n.isStacked ? ' is-stacked' : ''}`,
             transform: `translate(${n.x}, ${n.y})`,
             role: 'button',
             tabindex: '0',
-            'aria-label': n.shape ? `${n.label} (${n.shape})` : n.label,
+            'aria-label': ariaParts.join(' '),
           })
           const tip = svgEl('title')
           tip.textContent = n.detail ? `${n.label} — ${n.detail}` : n.label
           g.appendChild(tip)
+
+          if (n.isStacked && n.stackDepth > 0) {
+            for (let d = n.stackDepth; d >= 1; d -= 1) {
+              g.appendChild(svgEl('rect', {
+                x: d * n.stackStepX,
+                y: -d * n.stackStepY,
+                width: n.width,
+                height: n.height,
+                rx: 7,
+                class: `a2ui-arch-node-stack a2ui-arch-node-stack--${d}`,
+                'aria-hidden': 'true',
+              }))
+            }
+          }
 
           g.appendChild(svgEl('rect', {
             x: 0,
@@ -811,31 +848,34 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
 
           const hasShape = Boolean(n.shape)
           const labelY = hasShape ? 23 : 31
+          const maxLabelChars = Math.max(12, Math.floor((n.width - 18) / 6.8))
           const labelEl = svgEl('text', {
             x: n.width / 2,
             y: labelY,
             'text-anchor': 'middle',
             class: 'a2ui-arch-node-label',
           })
-          labelEl.textContent = truncateSvgLabel(n.label, layout.direction === 'TB' ? 24 : 19)
+          labelEl.textContent = truncateSvgLabel(n.label, maxLabelChars)
           g.appendChild(labelEl)
 
           if (hasShape) {
+            const maxShapeChars = Math.max(14, Math.floor((n.width - 18) / 6.2))
             const shapeText = svgEl('text', {
               x: n.width / 2,
               y: 41,
               'text-anchor': 'middle',
               class: 'a2ui-arch-node-shape',
             })
-            shapeText.textContent = truncateSvgLabel(n.shape, 26)
+            shapeText.textContent = truncateSvgLabel(n.shape, maxShapeChars)
             g.appendChild(shapeText)
           }
 
           if (n.badge) {
             const badgeText = truncateSvgLabel(n.badge, 10)
             const bw = Math.max(26, badgeText.length * 6.5 + 10)
+            const bx = n.isStacked ? 6 : n.width - bw - 5
             g.appendChild(svgEl('rect', {
-              x: n.width - bw - 5,
+              x: bx,
               y: -8,
               width: bw,
               height: 16,
@@ -843,13 +883,29 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
               class: 'a2ui-arch-node-badge-bg',
             }))
             const bt = svgEl('text', {
-              x: n.width - bw / 2 - 5,
+              x: bx + bw / 2,
               y: 3,
               'text-anchor': 'middle',
               class: 'a2ui-arch-node-badge-text',
             })
             bt.textContent = badgeText
             g.appendChild(bt)
+          }
+
+          if (n.brace && n.stackLabel) {
+            g.appendChild(svgEl('path', {
+              d: n.brace.pathD,
+              class: 'a2ui-arch-stack-brace',
+              'aria-hidden': 'true',
+            }))
+            const braceLbl = svgEl('text', {
+              x: n.brace.labelX,
+              y: n.brace.labelY,
+              'text-anchor': n.brace.labelAnchor || 'start',
+              class: 'a2ui-arch-stack-label',
+            })
+            braceLbl.textContent = n.stackLabel
+            g.appendChild(braceLbl)
           }
 
           g.addEventListener('click', () => selectNode(n))

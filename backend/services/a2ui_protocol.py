@@ -101,7 +101,7 @@ ALLOWED_GAPS = frozenset({"xs", "sm", "md"})
 ALLOWED_TEXT_VARIANTS = frozenset({"body", "heading", "subheading", "caption", "quote"})
 ALLOWED_BUTTON_VARIANTS = frozenset({"primary", "secondary", "ghost"})
 ALLOWED_CHOICE_KINDS = frozenset({"radio", "checkbox", "select"})
-ALLOWED_ARCH_DIRECTIONS = frozenset({"TB", "LR"})
+ALLOWED_ARCH_DIRECTIONS = frozenset({"TB", "BT", "LR"})
 ALLOWED_ARCH_NODE_KINDS = frozenset({"input", "module", "attention", "loss", "data", "output"})
 ALLOWED_ARCH_EDGE_STYLES = frozenset({"solid", "dashed"})
 ALLOWED_FORMULA_COLORS = frozenset({"accent", "info", "success", "warning", "danger", "neutral"})
@@ -262,7 +262,7 @@ def build_a2ui_prompt_instructions(
     - CompareDiff(title, leftTitle, rightTitle, leftTone, rightTone, items=[{aspect, left, right, left_doc_id, left_page_num, right_doc_id, right_page_num}], caption)
     - LineScatterChart(title, mode="line"|"scatter"|"both", xScale="linear"|"log", xLabel, yLabel, series=[{label, color, dashed, points=[{x, y, label, highlight, doc_id, page_num}]}], caption)
     - Timeline(title, events=[{date, title, summary, badge, highlight, doc_id, page_num}], caption)
-    - ArchitectureDiagram(title, direction="TB"|"LR", nodes=[{id, label, shape, kind, badge, detail, page_num, doc_id}], edges=[{from, to, label, style}], caption)"""
+    - ArchitectureDiagram(title, direction="TB"|"BT"|"LR", nodes=[{id, label, shape, kind, badge, stack, span, detail, page_num, doc_id}], edges=[{from, to, label, style}], caption)"""
     elif surface_kind == "graph":
         use_hint = (
             "Prefer Timeline (for research lineage), CompareDiff, Table, Card, Tabs, Metric, CitationChip, "
@@ -291,7 +291,8 @@ def build_a2ui_prompt_instructions(
             "CompareDiff for baseline vs proposed trade-offs, Timeline for related work lineage, and Metric/BarChart/Table/ChoiceGroup/CitationChip."
         )
         specialized_block = """  * Scientific & Research Primitives:
-    - ArchitectureDiagram(title, direction="TB"|"LR", nodes=[{id, label, shape, kind="input"|"module"|"attention"|"loss"|"data"|"output", badge, detail, page_num, doc_id}], edges=[{from, to, label, style="solid"|"dashed"}], caption)
+    - ArchitectureDiagram(title, direction="TB"|"BT"|"LR", nodes=[{id, label, shape, kind="input"|"module"|"attention"|"loss"|"data"|"output", badge, stack=true|"h"|"×N", span=true, detail, page_num, doc_id}], edges=[{from, to, label, style="solid"|"dashed"}], caption)
+      (Use `direction="BT"` for bottom-to-top ML papers and `stack=true` or `stack="h"`/`"×N"` for 2.5D layered parallel heads/repeated blocks with an optional right-side brace count.)
     - FormulaExplorer(title, latex, terms=[{symbol, name, role, color, page_num, doc_id}], params=[{name, label, min, max, step, defaultValue, unit}], curves=[{label, expr, color, dashed}], xRange=[min, max], xLabel, yLabel, page_num, doc_id)
       (Curve `expr` uses `x`, param names, `+ - * / ^`, and `sin/cos/tan/exp/log/ln/sqrt/abs/tanh/sigmoid/relu/min/max/pi/e`.)
     - AlgorithmStepper(title, steps=[{title, code, detail, state=[{name, value}], page_num, doc_id}], caption)
@@ -1523,6 +1524,37 @@ def _sanitize_component(
                 entry["shape"] = _clean_str(item.get("shape"), 48)
             if item.get("badge"):
                 entry["badge"] = _clean_str(item.get("badge"), 40)
+            raw_stack = item.get("stack")
+            explicit_stack_label = _clean_str(item.get("stackLabel"), 16)
+            explicit_stack_off = raw_stack is False or (
+                isinstance(raw_stack, str) and raw_stack.strip().lower() in ("false", "0", "no", "none", "off")
+            )
+            is_stacked = False
+            stack_label = ""
+            if isinstance(raw_stack, bool):
+                is_stacked = raw_stack
+            elif isinstance(raw_stack, (int, float)) and math.isfinite(float(raw_stack)):
+                n_copies = int(raw_stack)
+                if n_copies >= 2:
+                    is_stacked = True
+                    stack_label = f"×{n_copies}"
+            elif isinstance(raw_stack, str):
+                cleaned_stack = _clean_str(raw_stack, 16)
+                lowered = cleaned_stack.lower()
+                if lowered in ("true", "yes", "on"):
+                    is_stacked = True
+                elif cleaned_stack and not explicit_stack_off:
+                    is_stacked = True
+                    stack_label = cleaned_stack
+            if explicit_stack_label and not explicit_stack_off:
+                is_stacked = True
+                stack_label = explicit_stack_label
+            if is_stacked:
+                entry["stack"] = True
+                if stack_label:
+                    entry["stackLabel"] = stack_label
+            if item.get("span") is True:
+                entry["span"] = True
             if item.get("detail"):
                 entry["detail"] = _clean_str(item.get("detail"), 500)
             doc_id, page_num, unauthorized = _resolve_doc_and_page(

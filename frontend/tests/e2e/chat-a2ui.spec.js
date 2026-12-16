@@ -572,3 +572,87 @@ test('5 new declarative widgets (AlgorithmStepper, LineScatterChart, MatrixHeatm
   await expect(surface.locator('.a2ui-diff-cols')).toContainText('Proposed Method')
   await expect(surface.locator('.a2ui-diff-text .katex').first()).toBeVisible()
 })
+
+test('ArchitectureDiagram renders 2.5D stacked cards, parallel ghost arrows, brace label, and BT flow', async ({ page }) => {
+  const mhaSurface = {
+    version: '1.0',
+    surfaceId: 'mha_25d_1',
+    catalogId: 'https://easypaper.app/catalogs/reader-primitives/v1/catalog.json',
+    rootId: 'arch',
+    dataModel: {},
+    components: [
+      {
+        id: 'arch',
+        type: 'ArchitectureDiagram',
+        title: 'Multi-Head Attention',
+        direction: 'BT',
+        nodes: [
+          { id: 'v', label: 'V', kind: 'input' },
+          { id: 'k', label: 'K', kind: 'input' },
+          { id: 'q', label: 'Q', kind: 'input' },
+          { id: 'lv', label: 'Linear', kind: 'module', stack: true },
+          { id: 'lk', label: 'Linear', kind: 'module', stack: true },
+          { id: 'lq', label: 'Linear', kind: 'module', stack: true },
+          {
+            id: 'attn',
+            label: 'Scaled Dot-Product Attention',
+            shape: '[B, h, L, d_k]',
+            kind: 'attention',
+            stack: true,
+            stackLabel: 'h',
+            detail: 'Parallel scaled dot-product attention across h heads.',
+            page_num: 4,
+            doc_id: docA.id,
+          },
+          { id: 'concat', label: 'Concat', kind: 'data' },
+          { id: 'out', label: 'Linear', kind: 'output' },
+        ],
+        edges: [
+          { from: 'v', to: 'lv' },
+          { from: 'k', to: 'lk' },
+          { from: 'q', to: 'lq' },
+          { from: 'lv', to: 'attn' },
+          { from: 'lk', to: 'attn' },
+          { from: 'lq', to: 'attn' },
+          { from: 'attn', to: 'concat' },
+          { from: 'concat', to: 'out' },
+        ],
+      },
+    ],
+  }
+
+  await mockBaseRoutes(page, { documents: [docA] })
+  const conversation = { id: 'conv_mha', kind: 'document', target: docA.id, target_label: docA.metadata.title, title: docA.metadata.title, legacy: 0, created_at: docA.created_at }
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({
+        json: {
+          conversation,
+          messages: [
+            { id: 1, role: 'user', content: 'Multi-Head Attention 구조도 그려줘', content_revision: 1, stale: false },
+            { id: 2, role: 'assistant', content: 'Multi-Head Attention의 2.5D 입체 구조도입니다.', content_revision: 1, stale: false, evidence: [], ui: mhaSurface },
+          ],
+        },
+      })
+    : route.fulfill({ json: { conversations: [conversation] } }))
+
+  await gotoApp(page)
+  await page.click('.sidebar-nav-item[data-page="chats"]')
+  await page.click('#page-chats .aic-row')
+  const surface = page.locator('#ai-panel-inline-messages .a2ui-surface').first()
+  await expect(surface).toBeVisible()
+
+  // 4 stacked nodes (3 Linear + Scaled Dot-Product Attention) => 8 back stack rects (2 per stacked node)
+  await expect(surface.locator('.a2ui-arch-node.is-stacked')).toHaveCount(4)
+  await expect(surface.locator('.a2ui-arch-node-stack')).toHaveCount(8)
+  // Brace + "h" label on Scaled Dot-Product Attention
+  await expect(surface.locator('.a2ui-arch-stack-brace')).toHaveCount(1)
+  await expect(surface.locator('.a2ui-arch-stack-label')).toHaveText('h')
+  // Ghost parallel edges for the 7 edges touching stacked nodes (2 each = 14)
+  await expect(surface.locator('.a2ui-arch-edge--stack')).toHaveCount(14)
+
+  // Click stacked Attention node -> opens inspector with full label, shape, and stack chip
+  await surface.locator('.a2ui-arch-node', { hasText: 'Scaled Dot-Product Attention' }).click()
+  await expect(surface.locator('.a2ui-arch-detail-name')).toHaveText('Scaled Dot-Product Attention')
+  await expect(surface.locator('.a2ui-arch-detail-shape')).toHaveText('[B, h, L, d_k]')
+  await expect(surface.locator('.a2ui-arch-detail-stack')).toHaveText('h')
+})
