@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createReferenceRankingController } from '../src/referenceRanking.js'
+import { citationSource, createReferenceRankingController } from '../src/referenceRanking.js'
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 const pending = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
@@ -163,4 +163,12 @@ test('explaining a reference of an unranked paper ranks the paper', async () => 
   await controller.analyze('2')
   assert.equal(runs.length, 1)
   assert.equal(controller.getState().status, 'complete')
+})
+
+test('authors and year are read around the title', () => {
+  assert.deepEqual(citationSource('A. Vaswani, N. Shazeer, et al. “Attention is all you need,” in NeurIPS, 2017, pp. 1–11.', 'Attention is all you need'),
+    { authors: 'A. Vaswani, N. Shazeer, et al', year: '2017' })
+  assert.deepEqual(citationSource('[3] **Lawhern, V. J. (2018).** EEGNet: a compact network. J. Neural Eng.', 'EEGNet: a compact network'),
+    { authors: 'Lawhern, V. J.', year: '2018' })
+  assert.deepEqual(citationSource('1234 Deep nets 99999', 'Deep nets'), { authors: '', year: '' })
 })

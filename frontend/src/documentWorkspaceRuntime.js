@@ -261,11 +261,19 @@ export function installDocumentRuntime(adapter) {
   thumbnails.hidden = true
   outline.append(thumbnails)
   outline.querySelector('.outline-title').replaceWith(outlineTabs)
+  const relatedReferences = $('related-references-panel')
+  // Related work exists for research papers only, also after the document type was changed.
+  const syncNavigation = () => {
+    const available = adapter.state.currentDocumentMode !== 'general'
+    outlineTabs.querySelector('[data-navigation=references]').hidden = !available
+    if (!available && navigation === 'references') setNavigation('outline')
+  }
   let thumbnailObserver
   function setNavigation(next) {
     navigation = next
     $('outline-content').hidden = next !== 'outline'
     thumbnails.hidden = next !== 'thumbnails'
+    relatedReferences.hidden = next !== 'references'
     outlineTabs.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.navigation === next)))
     if (next === 'thumbnails' && !thumbnails.childElementCount) {
       thumbnailObserver = new IntersectionObserver(entries => {
@@ -291,15 +299,16 @@ export function installDocumentRuntime(adapter) {
     }
     publishSnapshot()
   }
-  for (const name of ['outline', 'thumbnails']) {
+  for (const name of ['outline', 'thumbnails', 'references']) {
     const button = document.createElement('button')
     button.type = 'button'
     button.dataset.navigation = name
     button.dataset.i18n = `navigation:tabs.${name}`
-    button.textContent = { outline: t('navigation:tabs.outline'), thumbnails: t('navigation:tabs.thumbnails') }[name]
+    button.textContent = { outline: t('navigation:tabs.outline'), thumbnails: t('navigation:tabs.thumbnails'), references: t('navigation:tabs.references') }[name]
     button.addEventListener('click', () => setNavigation(name))
     outlineTabs.append(button)
   }
+  syncNavigation()
   bindSlidingIndicator(tabs, { variant: 'underline' })
   bindSlidingIndicator(outlineTabs, { variant: 'pill' })
   $('back-btn').remove()
@@ -369,7 +378,7 @@ export function installDocumentRuntime(adapter) {
     const panelOpen = !sidebar.classList.contains('hidden')
     floating.classList.toggle('panel-open', panelOpen)
     const panelWidth = panelOpen && !narrow ? sidebar.offsetWidth + 14 : 0
-    const outlineWidth = outline.classList.contains('hidden') || narrow ? 0 : 220
+    const outlineWidth = outline.classList.contains('hidden') || narrow ? 0 : 260
     viewer.style.setProperty('--document-panel-space', `${panelWidth}px`)
     viewer.style.setProperty('--document-outline-space', `${outlineWidth}px`)
     viewer.style.setProperty('--document-panel-width', `${sidebar.offsetWidth || 360}px`)
@@ -411,6 +420,7 @@ export function installDocumentRuntime(adapter) {
     const failed = Boolean(document.querySelector('.trans-error')) || ['failed', 'partial_failed', 'error'].includes(adapter.state.translationTaskStatus)
     const next = JSON.stringify({ busy, error: failed })
     if (next !== lastStatus) { lastStatus = next; notifyWorkspace('status', { busy, error: failed }) }
+    syncNavigation()
     if (active) {
       publishSnapshot()
       for (const button of thumbnails.querySelectorAll('button')) button.classList.toggle('active', Number(button.dataset.page) === adapter.state.currentPage)
@@ -538,6 +548,7 @@ export function installDocumentRuntime(adapter) {
           if (Math.abs(adapter.state.zoom - value.zoom) > 0.001) await adapter.zoom(value.zoom)
           setPanel(value.panel)
           setNavigation(value.navigation)
+          syncNavigation()
           desiredOpen = { panel: value.panelOpen, outline: false }
           sidebar.style.width = `${value.panelWidth}px`
           adapter.setPanels(desiredOpen)

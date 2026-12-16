@@ -11,6 +11,14 @@ function cleanTitleCandidate(value) {
     .trim()
 }
 
+const PERSON_RE = /^(?:\p{Lu}[\p{L}.'’-]*\s+(?:(?:van|von|der|den|de|di|da|del|la|le|el|al|bin|dos|ter)\s+)*){1,4}\p{Lu}[\p{L}.'’-]*$/u
+
+// "Jonas Gehring, Michael Auli, and Yann N": nothing but the full names of two or more people.
+function isAuthorList(part) {
+  const people = part.split(/,\s*(?:and\s+)?|\s+(?:and|&)\s+/).filter(Boolean)
+  return people.length >= 2 && people.every(person => PERSON_RE.test(person))
+}
+
 export function extractCitationTitle(citationText) {
   const raw = (citationText || '').replace(/[\u200B-\u200D\uFEFF]/g, ' ').trim()
   if (!raw) return ''
@@ -28,12 +36,21 @@ export function extractCitationTitle(citationText) {
     .replace(/\s+/g, ' ')
     .trim()
 
+  const before = text
   text = text.replace(/^.*?\bet\s+al\.?(?:\s*[,;:])?\s*/i, '')
   const apaYear = text.match(/^.*?\((?:19|20)\d{2}[a-z]?\)\s*[.,;:]?\s*(.+)$/i)
   if (apaYear) text = apaYear[1]
+  // "arXiv preprint" is not part of the title although it starts in lower case.
+  const parts = text.split(/\.\s+(?=[A-Z0-9“"]|arXiv\b)/)
+  if (text === before && isAuthorList(parts[0])) {
+    // The title follows the names. A surname cut off at an initial ("Yann N. Dauphin") is skipped.
+    let cutName = false
+    while (parts.length > 1 && (cutName || isAuthorList(parts[0]))) cutName = /\b[A-Z]$/.test(parts.shift())
+    const title = parts.find(part => /\p{L}/u.test(part.replace(YEAR_RE, '')))
+    if (title) return cleanTitleCandidate(title.replace(/\s*\b(?:19|20)\d{2}[a-z]?\b.*$/i, ''))
+  }
 
-  const candidates = text
-    .split(/\.\s+(?=[A-Z0-9“"])/)
+  const candidates = parts
     .map(cleanTitleCandidate)
     .filter(Boolean)
     .filter(part => !YEAR_RE.test(part) || part.replace(YEAR_RE, '').trim().split(/\s+/).length >= 3)

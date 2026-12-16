@@ -14,7 +14,7 @@ import { installMemoAlignment, releaseMemoAlignment } from './memoAlignment.js'
 import { createCaptureOverlayManager } from './captureOverlay.js'
 import { renderPinnedCapture } from './pdfViewer.js'
 import './styles/capture-overlay.css'
-import { createReferenceRankingController, renderReferenceCards } from './referenceRanking.js'
+import { createReferenceRankingController, renderReferenceCards, renderRelatedReferences } from './referenceRanking.js'
 import { createFigureExplanationController, renderFigureExplanations, renderFormattedInline, isExplainableFigureTarget, isUnnumberedEquationTarget, figureTargetKey } from './figureExplanation.js'
 import { fetchReferenceRanking, runReferenceRanking, analyzeReference, fetchFigureExplanation, explainFigure } from './library.js'
 import { installReaderPreferences, readerFeatureEnabled, onReaderPreferences } from './readerPreferences.js'
@@ -11882,6 +11882,8 @@ async function loadDocumentReferences(docId) {
     state.referenceMap = {}
     state.citationStyle = null
     state.referencesStartPage = null
+    // The server may still hold a ranking, and it reads the list itself when asked for one.
+    openReferenceRanking(true)
   }
 }
 
@@ -11891,15 +11893,14 @@ const referenceRankingController = createReferenceRankingController({
   analyzeItem: analyzeReference,
   // A tab in the background waits until it is shown: turning the switch on must not rank every open paper at once.
   isAutomatic: () => getModeSetting('referenceAutoAnalysis', 'research') && document.body.dataset.workspaceInactive !== 'true',
-  onChange: () => renderCitationTooltipRanking(),
+  onChange: () => { renderCitationTooltipRanking(); renderRelatedReferencesPanel() },
 })
 let referenceRankingLanguage = null
 
-function openReferenceRanking() {
+function openReferenceRanking(hasReferences = Object.keys(state.referenceMap || {}).length > 0) {
   if (normalizeSettingsMode(state.currentDocumentMode) !== 'research') return
   referenceRankingLanguage = getTranslationOptions().targetLang
-  void referenceRankingController.open({ docId: state.currentDocId, targetLang: referenceRankingLanguage },
-    { hasReferences: Object.keys(state.referenceMap || {}).length > 0 })
+  void referenceRankingController.open({ docId: state.currentDocId, targetLang: referenceRankingLanguage }, { hasReferences })
 }
 
 // After a change of the output language or of the automatic switch, and when a background tab is shown.
@@ -11907,6 +11908,54 @@ function syncReferenceRanking() {
   if (referenceRankingController.getState().status === 'idle') return
   if (getTranslationOptions().targetLang !== referenceRankingLanguage) openReferenceRanking()
   else referenceRankingController.schedule()
+}
+
+const relatedReferencesPanel = $('related-references-panel')
+let relatedReferenceLinks = new Map()
+
+function renderRelatedReferencesPanel() {
+  renderRelatedReferences(relatedReferencesPanel, referenceRankingController.getState(), {
+    t, refMap: state.referenceMap || {}, links: relatedReferenceLinks, scholarUrl: buildScholarSearchUrl,
+    onRun: referenceRankingController.run, onJump: jumpToCitation,
+    onOpenLibrary: id => openFromLibrary({ id }), onResolve: resolveRelatedReference,
+  })
+}
+relatedReferencesPanel.addEventListener('click', event => {
+  const anchor = event.target.closest('a[href]')
+  if (!anchor || !isTauriDesktop) return
+  event.preventDefault()
+  openExternalUrl(anchor.href)
+})
+document.addEventListener('easypaper:locale-changed', () => { if (state.sessionId) renderRelatedReferencesPanel() })
+
+async function resolveRelatedReference(key) {
+  const links = relatedReferenceLinks
+  links.set(key, 'loading')
+  renderRelatedReferencesPanel()
+  const result = await resolveLibraryReference(state.currentDocId, key).catch(() => null)
+  links.set(key, result?.url ? result : null)
+  if (links === relatedReferenceLinks) renderRelatedReferencesPanel()
+}
+
+// Shows where a reference is cited: scroll to the page, then centre its marker once the page is drawn.
+let citationJump = 0
+async function jumpToCitation(key, pageNum) {
+  const jump = ++citationJump
+  window.__easypaperDocument?.rememberReference()
+  const sourceButton = viewerScrollContainer.querySelector('.compact-reading-switch [data-side=source]')
+  if (sourceButton?.offsetWidth) sourceButton.click()
+  scrollToPage(viewerScrollContainer, pageNum, { instant: true })
+  for (let attempt = 0; attempt < 30 && jump === citationJump; attempt++) {
+    const marker = [...viewerScrollContainer.querySelectorAll(`.pdf-page-wrapper[data-page="${pageNum}"] .citation-marker-box`)]
+      .find(box => box.dataset.refNum.split(',').includes(key))
+    if (marker) {
+      marker.scrollIntoView({ block: 'center', behavior: 'instant' })
+      marker.classList.add('citation-pulse')
+      setTimeout(() => marker.classList.remove('citation-pulse'), 1600)
+      return
+    }
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
 }
 
 // 이미 그려진 페이지의 인용 표시를 다시 만든다(목록이 늦게 도착했거나 표시 조건이 바뀐 경우).
@@ -12177,6 +12226,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
     allMemosHidden = loadAllMemosHiddenState(doc.id)
     updateMemosHideAllBtnUI()
     const preparing = doc.content_kind !== 'html_article' && doc.preparation && doc.preparation.status !== 'ready'
+    relatedReferenceLinks = new Map()
     referenceRankingController.close()
     if (!preparing) {
       loadDocumentReferences(doc.id)

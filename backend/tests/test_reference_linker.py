@@ -159,6 +159,21 @@ def test_extract_search_query_prefers_a_short_title_over_a_long_author_list():
     assert _extract_search_query(citation) == "Attention is all you need"
 
 
+@pytest.mark.parametrize("citation,title", [
+    ("Jonas Gehring, Michael Auli, David Grangier, and Yann N. Dauphin. Convolutional sequence to sequence learning. arXiv, 2017.",
+     "Convolutional sequence to sequence learning"),
+    ("Nal Kalchbrenner and Phil Blunsom. Recurrent continuous translation models. In EMNLP, 2013.",
+     "Recurrent continuous translation models"),
+    ("Aäron van den Oord, Nal Kalchbrenner, and Koray Kavukcuoglu. Pixel recurrent neural networks. ICML, 2016.",
+     "Pixel recurrent neural networks"),
+    ("Tongzhou Wang, Jun-Yan Zhu, and Antonio Torralba. Dataset distillation. arXiv preprint arXiv:1811.10959, 2018.",
+     "Dataset distillation"),
+    ("Lee et al. Deep Residual Learning and Highway Networks. 2016.", "Deep Residual Learning and Highway Networks"),
+])
+def test_extract_search_query_skips_an_author_list_as_long_as_the_title(citation, title):
+    assert _extract_search_query(citation) == title
+
+
 def test_extract_search_query_cleans_apa_citation():
     citation = (
         "Smith, J., Doe, A. (2020). Reliable Widget Detection at Scale. "

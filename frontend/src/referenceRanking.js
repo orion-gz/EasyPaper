@@ -1,3 +1,4 @@
+import { extractCitationTitle } from './citationSearch.js'
 import { setStatusState } from './statusState.js'
 
 // The ranking of the open paper's references. The sidebar, the highlighted citations and the citation
@@ -164,4 +165,129 @@ export function renderReferenceCards(container, keys, state, { t, onRun, onAnaly
     ;(target?.querySelector('button') || target)?.focus()
   }
   reposition()
+}
+
+/** Authors and year of a bibliography entry; empty where the entry does not show them. */
+export function citationSource(text, title) {
+  const plain = text.replace(/\*\*/g, '')
+  const year = plain.match(/\b(?:19|20)\d{2}(?![\d-])/)?.[0] || ''
+  const authors = plain.slice(0, Math.max(0, plain.indexOf(title))).replace(/^\s*(?:\[[^\]]+\]|\d+[.)]?)\s*/, '')
+    .replace(/\(?\b(?:19|20)\d{2}[a-z]?\b.*$/, '').replace(/[\s.,:;"“'(]+$/, '')
+  // Initials keep their dot: "Lawhern, V. J."
+  return { authors: /\b[A-Z]$/.test(authors) ? `${authors}.` : authors, year }
+}
+
+/**
+ * The "related work" tab of the reader sidebar. `links` holds the looked-up online links by reference:
+ * 'loading', null (none found) or { url, title }.
+ */
+export function renderRelatedReferences(container, state, { t, refMap, links, onRun, onJump, onOpenLibrary, onResolve, scholarUrl }) {
+  const controls = () => [...container.querySelectorAll('button, a[href]')]
+  const hadFocus = container.contains(document.activeElement)
+  const focusIndex = controls().indexOf(document.activeElement)
+  const busy = ['idle', 'checking', 'loading'].includes(state.status)
+  const message = (text, kind, action) => {
+    const element = node('div', 'related-references-status')
+    setStatusState(element, text, kind, { action })
+    return element
+  }
+  container.setAttribute('aria-busy', String(busy))
+  container.replaceChildren()
+
+  if (state.top.length) {
+    const rerun = node('button', 'related-references-rerun', busy ? t('viewer:referenceRanking.loading') : t('viewer:referenceRanking.rerun'))
+    rerun.type = 'button'
+    // Still focusable while it works, so the keyboard position survives.
+    rerun.setAttribute('aria-disabled', String(busy))
+    rerun.addEventListener('click', () => onRun(true))
+    container.append(node('p', 'related-references-note', t('viewer:referenceRanking.disclaimer')), rerun)
+    if (state.status === 'error') container.append(message(rankingError(state.error, t), 'error'))
+    const list = node('ol', 'related-references-list')
+    for (const key of state.top) list.append(relatedReference(key, state.items[key]))
+    container.append(list)
+  } else if (state.status === 'no_references') container.append(message(t('viewer:referenceRanking.noReferences')))
+  else if (['idle', 'checking'].includes(state.status)) container.append(message(t('viewer:referenceRanking.checking'), 'loading'))
+  else if (state.status === 'loading') container.append(message(t('viewer:referenceRanking.loading'), 'loading'))
+  else if (state.status === 'error') {
+    container.append(message(rankingError(state.error, t), 'error', { label: t('viewer:referenceRanking.retry'), run: () => onRun() }))
+  } else if (state.status === 'not_analyzed') {
+    container.append(node('p', 'related-references-note', t('viewer:referenceRanking.empty')),
+      actionButton(t('viewer:referenceRanking.run'), () => onRun()))
+  }
+
+  if (hadFocus) (controls()[Math.max(0, Math.min(focusIndex, controls().length - 1))] || container).focus({ preventScroll: true })
+
+  function relatedReference(key, item) {
+    const text = refMap[key] || item.text || ''
+    const title = extractCitationTitle(text) || text
+    const { authors, year } = citationSource(text, title)
+    const element = node('li', 'related-reference')
+    element.dataset.refKey = key
+
+    const heading = node('div', 'related-reference-heading')
+    const name = node(item.library_doc_id ? 'button' : 'span', 'related-reference-title', title)
+    if (item.library_doc_id) {
+      name.type = 'button'
+      name.setAttribute('aria-label', t('viewer:referenceRanking.openInLibrary', { title }))
+      name.addEventListener('click', () => onOpenLibrary(item.library_doc_id))
+    }
+    const score = node('span', 'related-reference-score', `${item.score}%`)
+    score.title = relevanceLabel(item, t)
+    score.setAttribute('role', 'img')
+    score.setAttribute('aria-label', relevanceLabel(item, t))
+    heading.append(name, score)
+
+    const source = node('div', 'related-reference-source')
+    source.title = text
+    if (authors) source.append(node('span', 'related-reference-authors', authors))
+    if (year) source.append(node('span', '', year))
+
+    const pages = node('div', 'related-reference-pages')
+    pages.setAttribute('role', 'group')
+    pages.setAttribute('aria-label', t('viewer:referenceRanking.citedOn'))
+    for (const page of item.pages) {
+      const button = node('button', 'related-reference-page', `p.${page}`)
+      button.type = 'button'
+      button.setAttribute('aria-label', t('viewer:referenceRanking.jump', { page }))
+      button.addEventListener('click', () => onJump(key, page))
+      pages.append(button)
+    }
+    if (!item.pages.length) {
+      pages.append(node('span', 'related-references-note', t('viewer:referenceRanking.notLocated')))
+      if (item.entry_page) {
+        const button = node('button', 'related-reference-page', t('viewer:referenceRanking.listPage', { page: item.entry_page }))
+        button.type = 'button'
+        button.addEventListener('click', () => onJump(key, item.entry_page))
+        pages.append(button)
+      }
+    }
+
+    const [relation, reason, concepts] = explanation(item, t)
+    const badges = node('div', 'related-reference-badges')
+    badges.append(relation)
+    if (item.library_doc_id) badges.append(node('span', 'reference-relation', t('viewer:referenceRanking.inLibrary')))
+    element.append(heading, source, badges, reason, concepts, pages, actions(key, text))
+    return element
+  }
+
+  function actions(key, text) {
+    const row = node('div', 'related-reference-actions')
+    const link = links.get(key)
+    if (link?.url) {
+      const anchor = node('a', 'related-reference-link', link.title || link.url)
+      Object.assign(anchor, { href: link.url, target: '_blank', rel: 'noopener' })
+      row.append(anchor)
+    } else {
+      const label = link === 'loading' ? t('viewer:referenceRanking.resolving') : t('viewer:referenceRanking.resolve')
+      const button = node('button', '', label)
+      button.type = 'button'
+      button.addEventListener('click', () => { if (links.get(key) !== 'loading') onResolve(key) })
+      row.append(button)
+      if (link === null) row.append(node('span', 'related-references-note', t('viewer:referenceRanking.resolveNone')))
+    }
+    const scholar = node('a', 'related-reference-link', 'Scholar')
+    Object.assign(scholar, { href: scholarUrl(text), target: '_blank', rel: 'noopener' })
+    row.append(scholar)
+    return row
+  }
 }

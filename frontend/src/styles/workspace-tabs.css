@@ -48,9 +48,9 @@ body[data-ui-style="editorial"] .workspace-tab.active::before { content: ''; pos
 .document-workspace-runtime #logo-btn, .document-workspace-runtime .topbar-center { display: none; }
 .document-workspace-runtime #doc-title { max-width: 260px !important; font-size: 13px; }
 .document-workspace-runtime .panels { position: absolute; inset: 58px 10px 10px; padding: 0; height: auto; border: 1px solid var(--border); border-radius: 0 0 var(--radius-md) var(--radius-md); overflow: hidden; }
-.document-workspace-runtime #outline-sidebar { position: absolute; top: 58px; bottom: 10px; left: 10px; width: 220px; border-radius: 0 0 0 var(--radius-md); z-index: 20; }
+.document-workspace-runtime #outline-sidebar { position: absolute; top: 58px; bottom: 10px; left: 10px; width: 260px; border-radius: 0 0 0 var(--radius-md); z-index: 20; }
 .document-workspace-runtime #outline-sidebar.hidden { display: none !important; }
-.document-workspace-runtime #outline-sidebar:not(.hidden) ~ .panels { left: 230px; }
+.document-workspace-runtime #outline-sidebar:not(.hidden) ~ .panels { left: 270px; }
 .document-workspace-runtime #chat-sidebar { width: 360px; min-width: 300px; max-width: 480px; border-left: 1px solid var(--border); background: var(--bg-surface); }
 .document-workspace-runtime .viewer-scroll-container { min-width: 0; background: var(--bg-primary); }
 .document-workspace-runtime .page-pair { --page-pair-gap: 18px; --page-pair-padding: 12px; gap: var(--page-pair-gap); padding: 64px var(--page-pair-padding) 10px; }

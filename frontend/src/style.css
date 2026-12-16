@@ -5815,6 +5815,104 @@ body.toolbar-hidden .outline-sidebar {
   overflow-y: auto;
   padding: 12px;
 }
+/* ── 좌측 사이드바의 관련 연구 ── */
+.related-references-panel {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.related-references-panel[hidden] { display: none; }
+.related-references-panel p { margin: 0; }
+.related-references-panel :focus-visible { outline: 2px solid var(--control-accent); outline-offset: 1px; border-radius: var(--radius-xs); }
+.related-references-note { font-size: 11px; line-height: 1.5; color: var(--text-muted); }
+.related-references-panel > .citation-tooltip-action-btn { margin-top: 12px; }
+.related-references-rerun,
+.related-reference-title,
+.related-reference-actions button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.related-references-rerun { margin-top: 6px; font-weight: 600; color: var(--text-primary); }
+.related-references-rerun[aria-disabled="true"] { color: var(--text-muted); cursor: default; }
+.related-references-status { padding: 12px 0; }
+.related-references-list { list-style: none; counter-reset: related; margin: 12px 0 0; padding: 0; }
+.related-reference {
+  counter-increment: related;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0 12px 22px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.related-reference::before {
+  content: counter(related);
+  position: absolute;
+  left: 0;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.related-reference-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.related-reference-title { font-size: 12.5px; font-weight: 600; line-height: 1.45; color: var(--text-primary); }
+button.related-reference-title:hover { text-decoration: underline 1px; text-underline-offset: 2px; }
+.related-reference-score { flex: none; font-weight: 650; color: var(--text-primary); }
+.related-reference-source { display: flex; gap: 6px; font-size: 11px; white-space: nowrap; color: var(--text-muted); }
+.related-reference-authors { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.related-reference-source span:last-child { flex-shrink: 0; max-width: 100%; }
+.related-reference-badges,
+.related-reference-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.reference-relation {
+  align-self: flex-start;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.reference-concepts { color: var(--text-muted); }
+.related-reference-page {
+  min-height: 24px;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.related-reference-page:hover { border-color: var(--control-accent); }
+.related-reference-actions { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.related-reference-actions :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: underline 1px var(--border-strong);
+  text-underline-offset: 2px;
+}
+.related-reference-actions :is(button, a):hover { color: var(--text-primary); }
+/* 사이드바에서 이동한 인용 표기를 잠깐 강조 */
+.citation-marker-box.citation-pulse { animation: citation-pulse 0.8s ease-in-out 2; }
+@keyframes citation-pulse {
+  50% { background: color-mix(in srgb, var(--control-accent) 45%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--control-accent) 45%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .citation-marker-box.citation-pulse { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--control-accent) 45%, transparent); }
+}
 .btn.outline-full-summary-btn { width:calc(100% - 8px); margin:4px 4px 12px; min-height:0; }
 .outline-full-summary-cancel-btn { width:calc(100% - 8px); margin:0 4px 12px; min-height:32px; font-size:11px; }
 .outline-chapter-row { padding:8px 4px 10px; border-bottom:1px solid var(--border); }

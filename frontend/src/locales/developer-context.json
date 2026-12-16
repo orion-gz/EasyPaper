@@ -5498,6 +5498,9 @@
   "navigation:tabs.thumbnails": {
     "description": "Workspace tabs: Thumbnails"
   },
+  "navigation:tabs.references": {
+    "description": "Reader sidebar tab listing the ten references most related to the open paper. Keep it short: three tabs share 260px."
+  },
   "navigation:tabs.tools": {
     "description": "Workspace tabs: Document tools"
   },
@@ -8499,11 +8502,20 @@
   "viewer:readingPane.translation": {
     "description": "Button that displays the translated document in the compact reader."
   },
+  "viewer:referenceRanking.run": {
+    "description": "Button that ranks every reference of the open paper with one AI call."
+  },
   "viewer:referenceRanking.runFromPreview": {
     "description": "Button in the citation preview of an unranked paper. Runs the same whole-paper ranking as the sidebar."
   },
+  "viewer:referenceRanking.rerun": {
+    "description": "Button that repeats the ranking of all references."
+  },
   "viewer:referenceRanking.retry": {
     "description": "Button shown after a failed ranking or explanation."
+  },
+  "viewer:referenceRanking.empty": {
+    "description": "Text in the related work sidebar before the paper was ranked."
   },
   "viewer:referenceRanking.checking": {
     "description": "Status while the stored ranking is looked up."
@@ -8516,6 +8528,9 @@
   },
   "viewer:referenceRanking.blocked": {
     "description": "Error when the document processing policy forbids sending the paper to an external AI."
+  },
+  "viewer:referenceRanking.noReferences": {
+    "description": "Text in the related work sidebar when the paper has no reference list."
   },
   "viewer:referenceRanking.rank": {
     "description": "Rank of a reference among the ten most related works."
@@ -8540,6 +8555,33 @@
   },
   "viewer:referenceRanking.concepts": {
     "description": "Accessible label of the list of key concepts of a cited paper."
+  },
+  "viewer:referenceRanking.inLibrary": {
+    "description": "Badge on a related work that the user already has in the library."
+  },
+  "viewer:referenceRanking.openInLibrary": {
+    "description": "Accessible label of a title that opens the paper from the library."
+  },
+  "viewer:referenceRanking.citedOn": {
+    "description": "Accessible label of the page buttons of a related work."
+  },
+  "viewer:referenceRanking.jump": {
+    "description": "Accessible label of a page button. It scrolls to the citation and highlights it briefly."
+  },
+  "viewer:referenceRanking.notLocated": {
+    "description": "Shown instead of page buttons when the reference is not cited in the recognised text."
+  },
+  "viewer:referenceRanking.listPage": {
+    "description": "Button that goes to the reference list when no citation was located."
+  },
+  "viewer:referenceRanking.resolve": {
+    "description": "Button that looks up an online link for a related work."
+  },
+  "viewer:referenceRanking.resolving": {
+    "description": "Status while an online link is looked up."
+  },
+  "viewer:referenceRanking.resolveNone": {
+    "description": "Shown when no online link was found for a related work."
   },
   "viewer:referenceRanking.relation.uses": {
     "description": "Relation: the open paper uses the method, model, data or tool of the cited paper."

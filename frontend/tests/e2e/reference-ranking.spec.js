@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { activeReader, gotoApp, mockBaseRoutes } from './helpers.js'
+import { activeReader, gotoApp, mockBaseRoutes, waitForReaderReady } from './helpers.js'
 
 /** A PDF whose pages hold the given text runs: { x, y, size, text } with y from the top. */
 function textPdf(pages) {
@@ -25,8 +25,8 @@ function textPdf(pages) {
   return Buffer.from(pdf)
 }
 
-async function openPaper(page, { id = 'paper', pages, references, routes }) {
-  const doc = { id, filename: `${id}.pdf`, total_pages: pages.length, metadata: { title: 'Ranked paper' }, translated_pages: [] }
+async function openPaper(page, { id = 'paper', pages, references, routes, doc: fields }) {
+  const doc = { id, filename: `${id}.pdf`, total_pages: pages.length, metadata: { title: 'Ranked paper' }, translated_pages: [], ...fields }
   await mockBaseRoutes(page, { documents: [doc] })
   await page.route(`**/api/library/${id}/pdf`, route => route.fulfill({ contentType: 'application/pdf', body: textPdf(pages) }))
   await page.route(`**/api/library/${id}/references`, route => route.fulfill({ json: references }))
@@ -180,3 +180,95 @@ for (const light of [false, true]) {
     expect(await style(card('3'))).toEqual(await style(reader.locator('.citation-tooltip-text')))
   })
 }
+
+async function openRelated(reader) {
+  await reader.locator('#outline-toggle-btn').click()
+  await reader.locator('[data-navigation="references"]').click()
+  return reader.locator('#related-references-panel')
+}
+
+test('the sidebar lists the ten most related references and goes to where they are cited', async ({ page }) => {
+  const { reader, marker } = await openRankedPaper(page, { stored: true, mutate: result => {
+    result.items[3].pages = [1, 3]
+    result.items[1].pages = []
+    return result
+  } })
+  const panel = await openRelated(reader)
+  const rows = panel.locator('.related-reference')
+  await expect(rows).toHaveCount(10)
+  expect(await rows.evaluateAll(items => items.map(item => item.dataset.refKey))).toEqual(['3', '1', '2', '4', '5', '6', '7', '8', '9', '10'])
+  for (const text of ['Paper title number 3', 'A. Author3', '2012', '95%', /방법·데이터 사용|Uses its method/, 'Cited because of reason 3.', 'concept 3 · attention']) {
+    await expect(rows.first()).toContainText(text)
+  }
+
+  await rows.first().getByRole('button', { name: /1페이지|page 1/ }).click()
+  await expect(marker('3')).toHaveClass(/citation-pulse/)
+  await expect(marker('3')).not.toHaveClass(/citation-pulse/, { timeout: 4000 })
+  await rows.first().getByRole('button', { name: /3페이지|page 3/ }).click()
+  await expect(reader.locator('#page-input')).toHaveValue('3')
+
+  await expect(rows.nth(1)).toContainText(/찾지 못했습니다|No citation was located/)
+  await rows.nth(1).getByRole('button', { name: /참고문헌 목록 4|Reference list, page 4/ }).click()
+  await expect(reader.locator('.pdf-page-wrapper[data-page="4"] .citation-marker-box[data-ref-num="1"]').first()).toHaveClass(/citation-pulse/)
+})
+
+test('a paper is ranked from the sidebar, retried after a failure and ranked again', async ({ page }) => {
+  const { reader, requests } = await openRankedPaper(page, { failures: 1 })
+  const panel = await openRelated(reader)
+  await panel.getByRole('button', { name: /관련 연구 평가|Rank related work/ }).click()
+  await panel.getByRole('button', { name: /다시 시도|Try again/ }).click()
+  await expect(panel.locator('.related-reference')).toHaveCount(10)
+  await panel.getByRole('button', { name: /다시 평가|Rank again/ }).click()
+  await expect.poll(() => requests).toEqual(['lookup', 'rank', 'rank', 'rank again'])
+  await expect(panel.locator('.related-reference')).toHaveCount(10)
+  await expect(panel.locator('.related-references-rerun')).toBeFocused()
+})
+
+test('text written by the AI or taken from the PDF is shown as text', async ({ page }) => {
+  const markup = '<img src=x onerror="window.injected=true">'
+  const { reader, marker, card } = await openRankedPaper(page, { stored: true, mutate: result => {
+    Object.assign(result.items[3], { reason: markup, concepts: [markup] })
+    return result
+  } })
+  const panel = await openRelated(reader)
+  await expect(panel.locator('.related-reference').first()).toContainText(markup)
+  await marker('3').click()
+  await expect(card('3')).toContainText(markup)
+  expect(await reader.locator('body').evaluate(() => window.injected)).toBeUndefined()
+  await expect(panel.locator('img')).toHaveCount(0)
+})
+
+test('an online link is looked up in place and keeps the keyboard position', async ({ page }) => {
+  const { reader } = await openRankedPaper(page, { stored: true })
+  await page.route('**/api/library/paper/references/3', route => route.fulfill({ json: { url: 'https://arxiv.org/abs/1706.03762', title: 'Found paper' } }))
+  await page.route('**/api/library/paper/references/1', route => route.fulfill({ status: 404, json: { detail: 'none' } }))
+  const rows = (await openRelated(reader)).locator('.related-reference')
+  await rows.first().getByRole('button', { name: /원문 찾기|Find paper/ }).focus()
+  await page.keyboard.press('Enter')
+  const link = rows.first().getByRole('link', { name: 'Found paper' })
+  await expect(link).toHaveAttribute('href', 'https://arxiv.org/abs/1706.03762')
+  await expect(link).toBeFocused()
+  await expect(rows.first().getByRole('link', { name: 'Scholar' })).toHaveAttribute('href', /scholar\.google\.com.*Paper%20title%20number%203/)
+  await rows.nth(1).getByRole('button', { name: /원문 찾기|Find paper/ }).click()
+  await expect(rows.nth(1)).toContainText(/링크를 찾지 못했습니다|No link found/)
+})
+
+test('a related work in the library opens from the list', async ({ page }) => {
+  const { reader } = await openRankedPaper(page, { stored: true, mutate: result => { result.items[3].library_doc_id = 'owned'; return result } })
+  const row = (await openRelated(reader)).locator('.related-reference').first()
+  await expect(row).toContainText(/내 라이브러리|In my library/)
+  await row.locator('button.related-reference-title').click()
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#viewer?id=owned')
+})
+
+test('a general document has no related work tab', async ({ page }) => {
+  const reader = await openPaper(page, {
+    pages: [[{ x: 72, y: 100, text: 'A general text [1].' }]], references: { references: { 1: 'A. Author. Title of it. 2020.' }, style: 'bracket', start_page: 1 },
+    doc: { document_mode: 'general', document_type: 'other' },
+    routes: () => page.route('**/api/library/paper/reference-ranking*', () => { throw new Error('a general document must not be ranked') }),
+  })
+  await waitForReaderReady(page)
+  await reader.locator('#outline-toggle-btn').click()
+  await expect(reader.locator('[data-navigation="outline"]')).toBeVisible()
+  await expect(reader.locator('[data-navigation="references"]')).toBeHidden()
+})
