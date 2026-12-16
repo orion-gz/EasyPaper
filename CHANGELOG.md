@@ -2,6 +2,34 @@
 
 EasyPaper의 변경 이력입니다. 데스크톱 릴리스는 버전별로, 이전 변경 사항은 병합된 날짜별로 정리합니다.
 
+## 1.7.1 - 2026-12-16
+
+### 한국어 (1.7.0 → 1.7.1)
+
+- AI 답변에 인터랙티브 위젯을 표시: 선언형 A2UI 컴포넌트와 샌드박스 시각화를 AI 패널 답변 안에서 렌더링
+- AI로 그림·표·수식을 설명: 오버레이에 자동 설명을 표시하고, 전용 모델 그룹과 개인정보 정책, 설정의 백그라운드 자동 생성 옵션을 제공하며 수식 설명과 더 선명한 잘라낸 이미지를 포함
+- AI 패널 입력창에 질문이 읽는 문서를 칩으로 표시하고, 두 편 이상이면 그래프·뷰어·Paper2Code·비교·화이트보드 대상에서 다음 질문에 쓰지 않을 논문을 제외
+- AI 패널 대화 전체에 하나의 채팅 모델을 사용하고 Paper2Code 모델 설정을 추가했으며, 화이트보드 모델은 AI 생성에만 적용
+- 업데이트 창에 설치된 버전과 새 버전 사이의 모든 버전의 개발자 코멘트를 표시
+- 로컬 전용 문서에서 파생된 항목은 OpenAlex 조회를 건너뛰고, KaTeX와 글꼴을 CDN 대신 번들로 제공하며, 웹·서버 설치는 기본 관리자 비밀번호를 바꾸도록 요구
+- 확대·축소 중 페이지 프레임과 번역 블록이 페이지와 함께 크기를 바꾸고, 메모를 열어도 원문과 번역이 가운데 정렬을 유지
+- 인라인 수식과 단 나눔이 있는 MinerU 문장을 매핑하고, 수식 오버레이와 AI 패널 근거 카드의 LaTeX 렌더링을 보강
+- AI 입력창이 줄이 늘 때마다 커지도록 하고, 수식의 설명 버튼 위로 문장 메뉴가 열리지 않게 했으며, 기록과 노트 페이지에서 대시보드 문구를 불러오도록 수정
+- 새 기능을 소개하는 업데이트 둘러보기 슬라이드 3장을 추가해 1.7.0 둘러보기를 본 사용자에게만 표시하고, 설정·서버 연결 대화상자와 스크롤바를 정리
+
+### English (1.7.0 → 1.7.1)
+
+- Show AI answers with interactive widgets: declarative A2UI components and sandboxed visuals render inside AI panel answers.
+- Explain figures, tables, and equations with AI: overlays show automatic explanations, with a dedicated model group, a privacy policy, and a Settings option to generate them in the background. Equation explanations and crisper clipped images are included.
+- List the documents a question reads as chips in the AI panel composer. With two or more, remove a paper from the next questions in the graph, viewer, Paper2Code, compare, and whiteboard targets.
+- Use one chat model for all AI panel conversations and add a Paper2Code model setting; the whiteboard model now applies to AI generation only.
+- Show developer comments for every version between your installed version and the new one in the update dialog.
+- Skip OpenAlex lookups for anything derived from a local-only document, bundle KaTeX and fonts instead of loading them from CDNs, and require web and server installs to replace the default admin password.
+- Keep the page frame and translation block in step with the page while zooming, and keep the original and translation centered when memos are open.
+- Map MinerU sentences that contain inline math and column breaks, and harden LaTeX rendering for equation overlays and AI panel evidence cards.
+- Grow the AI composer with each new line, keep the sentence menu from opening over an equation's Explain button, and load dashboard strings on the History and Notes pages.
+- Add three update tour slides for the new features, shown only to people who saw the 1.7.0 tour, and tidy the Settings dialog, server connection dialog, and scrollbars.
+
 ## 1.7.0 - 2026-12-11
 
 ### 한국어 (1.6.9 → 1.7.0)
