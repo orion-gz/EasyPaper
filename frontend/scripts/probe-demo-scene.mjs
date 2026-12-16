@@ -11,7 +11,7 @@ import { dirname, extname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { chromium } from '@playwright/test'
 import { SAMPLE_PDF_A, mockBaseRoutes } from '../tests/e2e/helpers.js'
-import { scenes } from './update-onboarding-scenes.mjs'
+import { installStreams, scenes } from './update-onboarding-scenes.mjs'
 
 const dist = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist')
 const [name, outDir, stepFile, locale = 'ko', theme = 'light'] = process.argv.slice(2)
@@ -35,6 +35,7 @@ await page.addInitScript(({ locale, theme }) => {
     easypaper_disable_primer: 'true', easypaper_ui_locale: locale, theme }
   for (const [key, value] of Object.entries(seen)) localStorage.setItem(key, value)
 }, { locale, theme })
+await page.addInitScript(installStreams, data.streams || {})
 await mockBaseRoutes(page, { documents: data.documents || [], folders: data.folders || [],
   languageSettings: { ui_locale: locale, default_source_language: 'auto', target_language: locale } })
 await page.route('**/api/library/*/pdf', async route => {

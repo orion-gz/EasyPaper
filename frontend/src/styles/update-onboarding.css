@@ -33,12 +33,23 @@
 
 .update-onboarding-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a long stepper must not widen the video past the dialog */
+  word-break: keep-all;
+  overflow-wrap: break-word;
   gap: 12px;
   padding: clamp(16px, 4vw, 24px);
   overflow-y: auto;
   min-height: 0;
 }
 .update-onboarding-body .guide-stepper { margin-bottom: 4px; }
+/* Seven slide names do not fit in one row, nor do three on a phone. The heading below names the current slide. */
+#update-onboarding-stepper:has(.guide-step:nth-child(5)) .guide-step:not(.is-active) .guide-step-label { display: none; }
+@media (max-width: 640px) {
+  #update-onboarding-stepper .guide-step:not(.is-active) .guide-step-label { display: none; }
+}
+@media (max-width: 480px) {
+  #update-onboarding-stepper .guide-step .guide-step-label { display: none; }
+}
 .update-onboarding-body h3 { margin: 4px 0 0; font-size: 16px; color: var(--text-primary); }
 .update-onboarding-body p { margin: 0; color: var(--text-secondary); line-height: 1.6; }
 .update-onboarding-body .update-onboarding-note { font-size: 12px; color: var(--control-accent-text); }
@@ -52,6 +63,25 @@
   border-radius: var(--radius-md);
   background: var(--bg-elevated);
 }
+
+/* Same frame as the video, so Next stays in place on the list slide. Text may make it taller on narrow screens. */
+#update-onboarding-list {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 8px;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  margin: 0;
+  padding: 12px clamp(16px, 4vw, 32px);
+  box-sizing: border-box;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+#update-onboarding-list li { font-size: 14px; line-height: 1.6; color: var(--text-secondary); }
+#update-onboarding-list strong { display: block; color: var(--text-primary); }
 
 .update-onboarding-controls {
   display: flex;

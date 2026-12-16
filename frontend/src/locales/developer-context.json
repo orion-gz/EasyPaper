@@ -10617,6 +10617,54 @@
   "onboarding:update.stepperAria": {
     "description": "Accessible name of the update onboarding slide stepper"
   },
+  "onboarding:update.a2uiTitle": {
+    "description": "Update onboarding slide title for AI answers that contain interactive widgets (A2UI)"
+  },
+  "onboarding:update.a2uiText": {
+    "description": "Update onboarding slide text describing AI answers with interactive widgets such as diagrams, formula plots, tables and quizzes"
+  },
+  "onboarding:update.explainTitle": {
+    "description": "Update onboarding slide title for AI explanations of figures, tables and equations"
+  },
+  "onboarding:update.explainText": {
+    "description": "Update onboarding slide text: hovering a figure or table mention shows it with an AI explanation once auto-explain is turned on in Settings; equations have their own Explain button"
+  },
+  "onboarding:update.moreTitle": {
+    "description": "Update onboarding slide title for the list of smaller improvements in this release"
+  },
+  "onboarding:update.moreText": {
+    "description": "Update onboarding slide text under the list of smaller improvements"
+  },
+  "onboarding:update.moreAiPanel": {
+    "description": "Update onboarding list item title about reference document chips in the AI panel composer"
+  },
+  "onboarding:update.moreAiPanelText": {
+    "description": "Update onboarding list item text about removing reference document chips"
+  },
+  "onboarding:update.moreZoom": {
+    "description": "Update onboarding list item title about viewer zoom"
+  },
+  "onboarding:update.moreZoomText": {
+    "description": "Update onboarding list item text about the page and translation resizing together while zooming"
+  },
+  "onboarding:update.moreSentences": {
+    "description": "Update onboarding list item title about pairing source and translated sentences"
+  },
+  "onboarding:update.moreSentencesText": {
+    "description": "Update onboarding list item text about sentence mapping fixes for MinerU-parsed documents"
+  },
+  "onboarding:update.moreModels": {
+    "description": "Update onboarding list item title about AI model settings"
+  },
+  "onboarding:update.moreModelsText": {
+    "description": "Update onboarding list item text about the single chat model and the separate Paper2Code model"
+  },
+  "onboarding:update.moreLocalOnly": {
+    "description": "Update onboarding list item title about documents with the Local only privacy policy"
+  },
+  "onboarding:update.moreLocalOnlyText": {
+    "description": "Update onboarding list item text: information derived from Local only documents is not sent to external paper search services"
+  },
   "onboarding:update.whiteboardText": {
     "description": "Update onboarding slide text describing the research whiteboard"
   },
