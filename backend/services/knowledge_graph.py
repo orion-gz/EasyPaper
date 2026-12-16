@@ -293,14 +293,12 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
     문맥과 관계 유형(extends/contrasts/baseline/background)을 함께 저장한다."""
     from services.reference_parser import (
         classify_citation_relation,
-        extract_arxiv_id,
         extract_citation_context,
-        extract_doi,
         extract_paper_identifiers,
         extract_reference_fingerprints,
         parse_references,
     )
-    from services.primer import _LIBRARY_MATCH_THRESHOLD, _normalize_words
+    from services.primer import _normalize_words, match_reference
     from services.db import db_upsert_paper_edge
     from services.library import get_pdf_path, patch_document_metadata
     from services.cache import get_cached_pages
@@ -339,30 +337,19 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
         if not other_pages:
             continue
         other_refs = parse_references(other_pages)
-        for ref_num, ref_text in other_refs.entries.items():
-            ref_doi = extract_doi(ref_text)
-            ref_arxiv = extract_arxiv_id(ref_text)
-            match_method = None
-            if target_doi and ref_doi and target_doi == ref_doi:
-                match_method = "doi"
-            elif target_arxiv and ref_arxiv and target_arxiv == ref_arxiv:
-                match_method = "arxiv"
-            elif len(target_words) >= 2:
-                ref_words = _normalize_words(ref_text)
-                if ref_words and len(target_words & ref_words) / len(target_words) >= _LIBRARY_MATCH_THRESHOLD:
-                    match_method = "title"
-            if match_method:
-                context = extract_citation_context(other_pages, ref_num, style=other_refs.style)
-                relation = classify_citation_relation(context)
-                detail = {
-                    "ref_num": ref_num,
-                    "match_method": match_method,
-                    "relation": relation,
-                }
-                if context:
-                    detail["context"] = context
-                db_upsert_paper_edge(other_id, doc_id, "citation", detail)
-                break
+        found = [(match, ref_num) for ref_num, ref_text in other_refs.entries.items()
+                 if (match := match_reference(ref_text, target_words, target_doi, target_arxiv))]
+        if found:
+            (_, match_method), ref_num = max(found, key=lambda item: item[0][0])
+            context = extract_citation_context(other_pages, ref_num, style=other_refs.style)
+            detail = {
+                "ref_num": ref_num,
+                "match_method": match_method,
+                "relation": classify_citation_relation(context),
+            }
+            if context:
+                detail["context"] = context
+            db_upsert_paper_edge(other_id, doc_id, "citation", detail)
 
 
 def _tokenize_for_similarity(text: str) -> List[str]:

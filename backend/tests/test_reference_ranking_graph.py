@@ -101,3 +101,36 @@ def test_ranking_a_paper_links_the_papers_it_cites(library, broken):
     links = graph()[1]
     assert set(links) == (set() if broken else {("citing", "attention"), ("citing", "parser")})
     assert broken or links["citing", "attention"]["relevance"] == 90
+
+
+IVANOV = 'Andrei Ivanov and Torsten Hoefler. "Data Movement is All You Need: A Case Study on Optimizing Transformers". 2021.'
+VASWANI = 'Ashish Vaswani and Illia Polosukhin. "Attention Is All You Need". NeurIPS, 2017.'
+
+
+@pytest.mark.parametrize('references,expected', [
+    ({'ivanov2021': IVANOV, 'vaswani2017': VASWANI}, ['vaswani2017']),
+    ({'ivanov2021': IVANOV}, []),
+    # A longer title that contains the whole one is second choice.
+    ({'1': 'C. Subakan. "Attention Is All You Need in Speech Separation". 2021.', '2': VASWANI}, ['2']),
+])
+def test_a_library_paper_is_matched_to_its_own_reference(references, expected):
+    from services.primer import _match_library_references
+    library = [{'id': 'attention', 'metadata': {'title': 'Attention Is All You Need'}}]
+    with patch('services.primer.list_documents', return_value=library):
+        assert [match['ref_num'] for match in _match_library_references(references, 'mamba', 'alice')] == expected
+
+
+def test_a_paper_added_later_is_linked_from_its_own_reference():
+    from services.knowledge_graph import _sync_bidirectional_citations
+    pages = [{'page_num': 1, 'text': 'As in (Ivanov and Hoefler, 2021) and (Vaswani and Polosukhin, 2017).'},
+             {'page_num': 2, 'text': f'References\n{IVANOV}\n{VASWANI}'}]
+    added = {'id': 'attention', 'username': 'alice', 'filename': 'a.pdf', 'metadata': {'title': 'Attention Is All You Need'}}
+    with patch('services.knowledge_graph._list_research_documents', return_value=[added, {'id': 'mamba'}]), \
+         patch('services.primer.list_documents', return_value=[]), \
+         patch('services.library.get_pdf_path', return_value='x.pdf'), \
+         patch('services.library.patch_document_metadata'), \
+         patch('services.cache.get_cached_pages', return_value=pages), \
+         patch('services.db.db_upsert_paper_edge') as upsert:
+        _sync_bidirectional_citations('attention', [{'page_num': 1, 'text': 'Attention'}], added, 'alice')
+    assert [(call.args[:3], call.args[3]['ref_num']) for call in upsert.call_args_list] == [
+        (('mamba', 'attention', 'citation'), 'vaswani2017')]
