@@ -131,6 +131,9 @@
   "common:classification.failed": {
     "description": "Document classification confirmation UI: classification.failed"
   },
+  "common:classification.later": {
+    "description": "Button that postpones confirming the AI document classification; the document stays unconfirmed until it is opened."
+  },
   "common:classification.manual": {
     "description": "Document classification confirmation UI: classification.manual"
   },
@@ -5137,6 +5140,21 @@
   },
   "library:emptyDropHint": {
     "description": "Format and drag-and-drop hint shown inside the empty library dropzone."
+  },
+  "library:otherMode.general_one": {
+    "description": "Toast after adding documents confirmed as general documents while the research workspace is open."
+  },
+  "library:otherMode.general_other": {
+    "description": "Toast after adding documents confirmed as general documents while the research workspace is open."
+  },
+  "library:otherMode.open": {
+    "description": "Toast action that switches to the workspace mode holding the new documents and opens its library."
+  },
+  "library:otherMode.research_one": {
+    "description": "Toast after adding documents confirmed as research documents while the general workspace is open."
+  },
+  "library:otherMode.research_other": {
+    "description": "Toast after adding documents confirmed as research documents while the general workspace is open."
   },
   "library:import.added": {
     "description": "Toast shown after adding a web document."
