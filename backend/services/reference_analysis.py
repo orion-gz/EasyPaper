@@ -57,13 +57,15 @@ def find_contexts(pages, references, style=None):
             left = max(boundary + 2 if boundary >= 0 else 0, start - 600)
             right = text.find('\n\n', end)
             right = min(right if right >= 0 else len(text), end + 600)
+            at = start - left - (len(text[left:right]) - len(text[left:right].lstrip()))
             quote = text[left:right].strip()
             for key in keys:
                 identity = (key, page_num, section, re.sub(r'\s+', ' ', quote))
                 if identity in seen:
                     seen[identity]['grouped'] |= len(cited) > 1
                     continue
-                item = {'page_num': page_num, 'section': section, 'quote': quote, 'grouped': len(cited) > 1}
+                item = {'page_num': page_num, 'section': section, 'quote': quote, 'at': at,
+                        'grouped': len(cited) > 1}
                 seen[identity] = item
                 found[key].append(item)
     return found

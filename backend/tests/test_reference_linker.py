@@ -151,6 +151,14 @@ def test_extract_search_query_cleans_unquoted_et_al_citation():
     assert _extract_search_query(citation) == "Attention is all you need"
 
 
+def test_extract_search_query_prefers_a_short_title_over_a_long_author_list():
+    citation = (
+        "Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez, "
+        "Łukasz Kaiser, and Illia Polosukhin. Attention is all you need. In NeurIPS, pages 5998–6008, 2017."
+    )
+    assert _extract_search_query(citation) == "Attention is all you need"
+
+
 def test_extract_search_query_cleans_apa_citation():
     citation = (
         "Smith, J., Doe, A. (2020). Reliable Widget Detection at Scale. "

@@ -22,6 +22,7 @@ _TRANSFER_ITEMS = {
     "reparse": ["document_file"],
     "paper2code": ["document_text", "document_metadata", "code_snippets"],
     "figure_explanation": ["document_text", "page_image"],
+    "reference_ranking": ["document_text"],
 }
 
 
@@ -81,8 +82,9 @@ def provider_for_operation(operation: str) -> str:
     )
     if operation in {"translate", "easy_english"}:
         return get_trans_provider()
-    # Every AI panel conversation (paper, compare, page, graph, board) answers with the chat model.
-    if operation in {"chat", "graph_chat"}:
+    # Every AI panel conversation (paper, compare, page, graph, board) answers with the chat model,
+    # and so does the ranking of a paper's references.
+    if operation in {"chat", "graph_chat", "reference_ranking"}:
         return get_chat_provider()
     if operation == "whiteboard":
         return get_whiteboard_provider()

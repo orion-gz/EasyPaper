@@ -123,7 +123,8 @@ def _extract_search_query(citation_text: str) -> str:
         if _VENUE_RE.search(part):
             score -= 8
         if part.count(',') >= 3:
-            score -= 6
+            # 쉼표가 이 정도로 많으면 제목이 아니라 이름을 모두 적은 긴 저자 목록이다.
+            score -= 18 if part.count(',') >= 7 else 6
         if re.match(r'^(?:[A-Z]\.?)\s+[A-Z][a-z]+', part):
             score -= 4
         candidates.append((score, part))
