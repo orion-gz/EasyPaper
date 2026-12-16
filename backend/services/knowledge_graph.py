@@ -265,6 +265,27 @@ def _select_similar_concept_candidates(new_name: str, existing_names: List[str],
     return [cand for _, cand in scored[:limit]]
 
 
+def sync_forward_citations(doc_id: str, pages: list, username: str) -> None:
+    """doc_id의 참고문헌 중 라이브러리에 있는 논문을 인용 엣지로 저장한다. LLM 호출 없음."""
+    from services.db import db_upsert_paper_edge
+    from services.primer import _match_library_references
+    from services.reference_parser import classify_citation_relation, extract_citation_context, parse_references
+
+    parsed = parse_references(pages)
+    if not parsed.entries:
+        return
+    for m in _match_library_references(parsed.entries, doc_id, username):
+        context = extract_citation_context(pages, m["ref_num"], style=parsed.style)
+        detail: Dict[str, Any] = {
+            "ref_num": m["ref_num"],
+            "match_method": m.get("match_method", "title"),
+            "relation": classify_citation_relation(context),
+        }
+        if context:
+            detail["context"] = context
+        db_upsert_paper_edge(doc_id, m["doc_id"], "citation", detail)
+
+
 def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username: str) -> None:
     """새 논문(doc_id)의 정방향 인용(doc_id -> 기존 논문)뿐 아니라,
     기존 라이브러리 논문들의 캐시된 참고문헌에서 doc_id를 인용한 역방향
@@ -279,7 +300,7 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
         extract_reference_fingerprints,
         parse_references,
     )
-    from services.primer import _LIBRARY_MATCH_THRESHOLD, _match_library_references, _normalize_words
+    from services.primer import _LIBRARY_MATCH_THRESHOLD, _normalize_words
     from services.db import db_upsert_paper_edge
     from services.library import get_pdf_path, patch_document_metadata
     from services.cache import get_cached_pages
@@ -297,20 +318,7 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
         patch_document_metadata(doc_id, meta_patch)
 
     # 1. Forward citations: doc_id -> existing library papers
-    parsed = parse_references(pages)
-    if parsed.entries:
-        matches = _match_library_references(parsed.entries, doc_id, username)
-        for m in matches:
-            context = extract_citation_context(pages, m["ref_num"], style=parsed.style)
-            relation = classify_citation_relation(context)
-            detail: Dict[str, Any] = {
-                "ref_num": m["ref_num"],
-                "match_method": m.get("match_method", "title"),
-                "relation": relation,
-            }
-            if context:
-                detail["context"] = context
-            db_upsert_paper_edge(doc_id, m["doc_id"], "citation", detail)
+    sync_forward_citations(doc_id, pages, username)
 
     # 2. Reverse citations: existing library papers -> doc_id (uses cached pages only, zero re-parse cost)
     target_title = meta.get("title") or doc.get("filename", "")
@@ -1455,8 +1463,11 @@ async def get_graph_data(username: str) -> dict:
         db_list_folders,
     )
 
+    from services.reference_ranking import merge_rankings_into_edges, stored_rankings
+
     docs = _list_research_documents(username)
     doc_ids = [d["id"] for d in docs]
+    rankings = stored_rankings(doc_ids, username)
 
     raw_folders = db_list_folders(username) or []
     folders_by_id = {
@@ -1507,6 +1518,7 @@ async def get_graph_data(username: str) -> dict:
             "recent_memos": [],
             "graph_synced_at": meta.get("graph_synced_at"),
             "is_synced": bool(meta.get("graph_synced_at")),
+            "has_reference_ranking": doc_id in rankings,
         }
         nodes.append(paper_node)
         paper_node_by_doc[doc_id] = paper_node
@@ -1553,6 +1565,7 @@ async def get_graph_data(username: str) -> dict:
             if e.get("created_at"):
                 edge_payload["created_at"] = e["created_at"]
         edges.append(edge_payload)
+    merge_rankings_into_edges(edges, rankings)
 
     # 개념 노드/엣지 (+ 질문 연결 수)
     from services.db import db_get_concepts_for_docs, db_get_question_count_for_concepts, db_get_concept_edges_for_concepts

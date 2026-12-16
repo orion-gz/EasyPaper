@@ -10,7 +10,7 @@ import json
 import sys
 import time
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -41,6 +41,7 @@ async def evaluate(pdf, title, language):
          patch('services.library.get_page_insight', return_value=None), \
          patch('services.library.get_document', return_value=doc), \
          patch('services.db.db_save_page_insight'), \
+         patch('services.reference_ranking._link_cited_papers', new=AsyncMock()), \
          patch('services.llm_client.stream_chat', new=measured):
         ranking = await reference_ranking.request_ranking(doc, language, force=True)
 

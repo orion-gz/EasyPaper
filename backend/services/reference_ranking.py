@@ -6,6 +6,7 @@ document: its bibliography and the sentences that cite each entry.
 """
 import asyncio
 import json
+import logging
 import weakref
 from datetime import datetime, timezone
 from typing import Literal, get_args
@@ -14,6 +15,8 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, field_validator
 
 from services.reference_analysis import find_contexts, sample_contexts
+
+logger = logging.getLogger(__name__)
 
 KIND = 'reference_ranking'
 VERSION = 1
@@ -274,6 +277,44 @@ def load_ranking(doc_id: str, target_lang: str) -> dict | None:
     return json.loads(stored) if stored else None
 
 
+def stored_rankings(doc_ids: list[str], username: str) -> dict[str, dict]:
+    """The ranking of each document in the user's language, or else the latest one."""
+    from services.db import db_get_language_settings, db_list_page_insights_for_docs
+    wanted = _suffix(db_get_language_settings(username)['target_language'])
+    rankings = {}
+    for doc_id, stored in db_list_page_insights_for_docs(doc_ids, KIND).items():
+        current = {suffix: content for suffix, content in reversed(stored) if suffix.startswith(_suffix(''))}
+        if current:
+            rankings[doc_id] = json.loads(current.get(wanted) or list(current.values())[-1])
+    return rankings
+
+
+def merge_rankings_into_edges(edges: list[dict], rankings: dict[str, dict]) -> None:
+    """Describe citation links with the evaluation of the citing paper.
+
+    Merged while reading, because synchronising the graph rewrites what a link stores."""
+    for edge in edges:
+        items = rankings.get(edge['source'].removeprefix('paper:'), {}).get('items', {})
+        item = items.get(str(edge.get('ref_num'))) if edge['type'] == 'citation' else None
+        if not item or item['score'] is None:
+            continue
+        edge.update(relevance=item['score'], evaluated=True)
+        if item['reason']:
+            edge.update(relation=item['relation'], reason=item['reason'], concepts=item['concepts'])
+
+
+async def _link_cited_papers(doc: dict) -> None:
+    """Bring the graph's citation links up to the bibliography that was just ranked."""
+    from services.knowledge_graph import sync_forward_citations
+    from services.library import get_pdf_path
+    from services.reparse import load_document_pages
+    try:
+        await asyncio.to_thread(lambda: sync_forward_citations(
+            doc['id'], load_document_pages(doc['id'], doc, get_pdf_path(doc['id'])), doc['username']))
+    except Exception:
+        logger.exception('Citation links of %s could not be updated', doc['id'])
+
+
 def _save(doc: dict, ranking: dict) -> None:
     from services.db import db_save_page_insight
     from services.library import get_document
@@ -364,6 +405,7 @@ async def _rank(doc: dict, target_lang: str) -> dict:
             'items': items,
         }
         _save(doc, result)
+        await _link_cited_papers(doc)
         return result
 
 
