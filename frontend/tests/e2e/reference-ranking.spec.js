@@ -178,6 +178,11 @@ for (const light of [false, true]) {
     await reader.locator('body').evaluate((body, light) => body.classList.toggle('light-theme', light), light)
     const style = element => element.evaluate(node => { const { fontSize, color } = getComputedStyle(node); return { fontSize, color } })
     expect(await style(card('3'))).toEqual(await style(reader.locator('.citation-tooltip-text')))
+    const note = await style(reader.locator('.citation-tooltip .reference-disclaimer'))
+    expect(note.fontSize).toBe('12px')
+    expect(note.color).not.toBe((await style(card('3'))).color)
+    // The citation text above already ends with a line
+    expect(await card('3').evaluate(node => getComputedStyle(node).borderTopWidth)).toBe('0px')
   })
 }
 

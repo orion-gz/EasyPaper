@@ -10750,21 +10750,9 @@ body.light-theme .figure-preview-tooltip.pinned .figure-preview-toolbar {
   padding-top: 10px;
   overflow-wrap: anywhere;
 }
-.reference-analysis-body:empty { display: none; }
-.reference-analysis-body > :first-child { margin-top: 0; }
-.reference-analysis-body > :last-child { margin-bottom: 0; }
-.reference-analysis-card > strong,
-.reference-analysis-body > strong { color: var(--text-primary); font-weight: 600; }
-.reference-analysis-body p { margin: 6px 0; }
-.reference-analysis-body blockquote {
-  margin: 6px 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  white-space: pre-wrap;
-}
-.reference-analysis-body small {
+.reference-analysis-card:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+.reference-analysis-card > strong { color: var(--text-primary); font-weight: 600; }
+.reference-disclaimer {
   display: block;
   margin: 8px 0;
   font-size: 12px;
