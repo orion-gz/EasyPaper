@@ -295,6 +295,7 @@ test('a saved web page says that it has no references', async ({ page }) => {
       await page.route('**/api/library/paper/reference-ranking*', route => route.fulfill({ json: { status: 'not_analyzed' } }))
     },
   })
+  await waitForReaderReady(page)
   const panel = await openRelated(reader)
   await expect(panel).toContainText(/참고문헌을 찾지 못했습니다|No references/)
   await expect(panel.locator('button')).toHaveCount(0)
@@ -308,6 +309,7 @@ test('a paper whose preparation failed can still be ranked by hand', async ({ pa
       await page.route('**/api/library/paper/reference-ranking*', route => route.fulfill({ json: { status: 'not_analyzed' } }))
     },
   })
+  await waitForReaderReady(page)
   const panel = await openRelated(reader)
   await expect(panel.getByRole('button', { name: /관련 연구 평가|Rank related work/ })).toBeVisible()
 })
