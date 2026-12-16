@@ -1680,7 +1680,9 @@ if (libraryScreen) {
   })
   libraryScreen.addEventListener('drop', (e) => {
     if (isWorkspaceTabDrag(e)) return
-    e.preventDefault(); libraryScreen.classList.remove('drag-over')
+    libraryScreen.classList.remove('drag-over')
+    if (e.defaultPrevented) return // a folder under the pointer already took this drop
+    e.preventDefault()
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       beginClassifiedUpload(e.dataTransfer.files, activeLibraryFolderId)
     }
@@ -1693,7 +1695,9 @@ fileInput.addEventListener('change', (e) => {
   }
 })
 
-async function requireClassificationConfirmation(docId) {
+// Resolves with the confirmed type, or null when the user postpones it. Postponing is only
+// offered in the shell: a document tab cannot load its document without a confirmed type.
+async function requireClassificationConfirmation(docId, docName = '') {
   let modal = document.getElementById('classification-confirmation-modal')
   if (!modal) {
     modal = document.createElement('div')
@@ -1708,14 +1712,30 @@ async function requireClassificationConfirmation(docId) {
   const reason = modal.querySelector('.classification-reason')
   const optionsRoot = modal.querySelector('.classification-options')
   const confirm = modal.querySelector('.confirm-btn')
-  title.textContent = t('common:classification.title')
+  const later = modal.querySelector('.cancel-btn')
+  title.textContent = [t('common:classification.title'), docName].filter(Boolean).join(' · ')
   confirm.textContent = t('common:classification.confirm')
+  later.textContent = t('common:classification.later')
+  later.classList.toggle('hidden', isDocumentRuntime)
+  later.disabled = false
+  status.textContent = t('common:classification.pending')
+  reason.textContent = ''; optionsRoot.replaceChildren(); confirm.disabled = true
+  // The workspace's opaque loading overlay covers this frame until a gate modal is announced.
+  notifyWorkspace('gate-modal', { open: true })
   openOverlayModal(modal)
 
   return new Promise((resolve, reject) => {
     let stopped = false
     let selected = null
-    const close = value => { stopped = true; closeOverlayModal(modal); resolve(value) }
+    const finish = (settle, value) => {
+      // The modal is shared, so a late response must not touch the next document's dialog.
+      if (stopped) return
+      stopped = true
+      closeOverlayModal(modal)
+      notifyWorkspace('gate-modal', { open: false })
+      settle(value)
+    }
+    const close = value => finish(resolve, value)
     const render = payload => {
       status.textContent = payload.status === 'failed'
         ? t('common:classification.failed')
@@ -1740,21 +1760,37 @@ async function requireClassificationConfirmation(docId) {
       try {
         while (!stopped) {
           const payload = await getDocumentClassificationAPI(docId)
+          if (stopped) return
           if (payload.status === 'confirmed') { close(payload.current); return }
           if (payload.status !== 'pending') { render(payload); return }
-          status.textContent = t('common:classification.pending')
-          reason.textContent = ''; optionsRoot.replaceChildren(); confirm.disabled = true
           await new Promise(done => setTimeout(done, 700))
         }
-      } catch (error) { stopped = true; closeOverlayModal(modal); reject(error) }
+      } catch (error) { finish(reject, error) }
     }
     confirm.onclick = async () => {
       if (!selected) return
-      confirm.disabled = true
+      confirm.disabled = later.disabled = true
       try { close(await confirmDocumentClassificationAPI(docId, selected)) }
-      catch (error) { confirm.disabled = false; showToast(error.message, 'error') }
+      catch (error) { confirm.disabled = later.disabled = false; showToast(error.message, 'error') }
     }
+    later.onclick = () => close(null)
     poll()
+  })
+}
+
+// The library lists one workspace mode at a time, so documents added to the other mode are
+// not on screen. Say where they are instead of switching the workspace under the user.
+function announceOtherModeDocuments(documentModes) {
+  const other = workspaceModeController.getMode() === 'general' ? 'research' : 'general'
+  const count = documentModes.filter(mode => mode === other).length
+  if (!count) return
+  showActionToast(other === 'general' ? t('library:otherMode.general', { count }) : t('library:otherMode.research', { count }), {
+    type: 'success',
+    actionLabel: t('library:otherMode.open'),
+    onAction: async () => {
+      await workspaceModeController.setMode(other)
+      await showLibraryScreen(true, 'library')
+    },
   })
 }
 
@@ -1857,12 +1893,20 @@ async function handleFiles(uploadItems, targetFolderId = null) {
 
   for (const uploaded of successes) {
     const { classification, result, rememberedTypeOptions } = uploaded
-    const confirmedClassification = classification.classificationMethod === 'ai'
-      ? { document_mode: result.document_mode || classification.documentMode, document_type: result.document_type || classification.documentType }
-      : { document_mode: classification.documentMode, document_type: classification.documentType }
+    let confirmedClassification = { document_mode: classification.documentMode, document_type: classification.documentType }
+    if (classification.classificationMethod === 'ai') {
+      try {
+        confirmedClassification = await requireClassificationConfirmation(result.session_id, uploaded.file.name)
+      } catch (error) {
+        showToast(error.message, 'error')
+        confirmedClassification = null
+      }
+      // Still pending: opening the document asks for the type again.
+      if (!confirmedClassification) continue
+    }
     result.document_mode = confirmedClassification.document_mode
     result.document_type = confirmedClassification.document_type
-    result.classification_status = classification.classificationMethod === 'ai' ? 'pending' : 'confirmed'
+    result.classification_status = 'confirmed'
     const title = result.metadata?.title || result.filename
     if (isLongDocument(result.total_pages) && getTranslationMode(result.document_mode) === 'auto') {
       showToast('50페이지 이상 문서는 전체 자동 번역 대신 보는 페이지부터 번역됩니다.', 'info')
@@ -1886,6 +1930,7 @@ async function handleFiles(uploadItems, targetFolderId = null) {
       showToast('문서 종류별 옵션을 서버에 저장하지 못했습니다.', 'warning')
     })
   }
+  if (successes.length) invalidateLibraryGetCache()
   if (isLibraryActive && successes.length) await renderLibrary()
 
   if (successes.length > 0) {
@@ -1895,7 +1940,10 @@ async function handleFiles(uploadItems, targetFolderId = null) {
 
     if (tabWorkspace) {
       tabWorkspace.invalidate()
-      for (const { result } of successes) await tabWorkspace.openDocument({ ...result, id: result.session_id })
+      for (const { classification, result } of successes) {
+        if (classification.classificationMethod !== 'ai') await tabWorkspace.openDocument({ ...result, id: result.session_id })
+      }
+      announceOtherModeDocuments(successes.filter(item => item.classification.classificationMethod === 'ai').map(item => item.result.document_mode))
       return
     }
     if (!isLibraryActive && uploadItems.length === 1 && successes.length === 1) {
@@ -8238,7 +8286,7 @@ function setFolderDropTarget(el, folderId) {
     try {
       const raw = e.dataTransfer.getData('application/x-easypaper-item')
       if (!raw) {
-        if (e.dataTransfer.files?.length) handleFiles(e.dataTransfer.files, folderId)
+        if (e.dataTransfer.files?.length) await beginClassifiedUpload(e.dataTransfer.files, folderId)
         return
       }
       const item = JSON.parse(raw)
@@ -20163,19 +20211,18 @@ $('url-import-form')?.addEventListener('submit', async event => {
       row.status.textContent = labels[phase] || t('library:import.processing')
       row.bar.style.width = `${_pct}%`
     })
-    if (classification.classificationMethod === 'ai') {
-      const confirmed = await requireClassificationConfirmation(result.session_id)
-      result.document_mode = confirmed.document_mode
-      result.document_type = confirmed.document_type
-      result.classification_status = 'confirmed'
-    }
+    const confirmed = classification.classificationMethod === 'ai'
+      ? await requireClassificationConfirmation(result.session_id, result.metadata?.title || result.filename)
+      : null
     if (targetFolderId) await moveLibraryDocuments([result.session_id], targetFolderId)
     row.spinner.classList.add('hidden'); row.success.classList.remove('hidden')
     row.status.textContent = t('library:import.complete'); row.bar.style.width = '100%'
     uploadPopupTitle.textContent = t('library:import.complete')
     showToast(t('library:import.added'), 'success')
     input.value = ''
+    invalidateLibraryGetCache()
     if (libraryScreen.classList.contains('active')) await renderLibrary()
+    announceOtherModeDocuments([confirmed?.document_mode || classification.documentMode])
   } catch (err) {
     row.spinner.classList.add('hidden'); row.error.classList.remove('hidden')
     row.status.textContent = err.message; uploadPopupTitle.textContent = t('library:import.failed')

@@ -1184,6 +1184,7 @@
   "briefing.title": "Document briefing",
   "classification.title": "Confirm AI document classification",
   "classification.confirm": "Confirm classification",
+  "classification.later": "Later",
   "classification.pending": "AI is analyzing the document type…",
   "classification.failed": "Automatic classification failed. Select the document type manually.",
   "classification.recommended": "Review the recommended document type.",
