@@ -6201,6 +6201,7 @@ settingDisableA2uiWidgets?.addEventListener('change', () => {
     state.disableInteractiveChatWidgets = disabled
   }
   syncA2uiSettingsControls()
+  document.dispatchEvent(new CustomEvent('easypaper:ai-context-changed'))
 })
 
 settingDisableA2uiSandbox?.addEventListener('change', () => {
@@ -6210,6 +6211,7 @@ settingDisableA2uiSandbox?.addEventListener('change', () => {
     state.disableSandboxChatVisuals = disabled
   }
   syncA2uiSettingsControls()
+  document.dispatchEvent(new CustomEvent('easypaper:ai-context-changed'))
 })
 
 settingToolbarAutoHide.addEventListener('change', () => {

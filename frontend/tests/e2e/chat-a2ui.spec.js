@@ -656,3 +656,186 @@ test('ArchitectureDiagram renders 2.5D stacked cards, parallel ghost arrows, bra
   await expect(surface.locator('.a2ui-arch-detail-shape')).toHaveText('[B, h, L, d_k]')
   await expect(surface.locator('.a2ui-arch-detail-stack')).toHaveText('h')
 })
+
+test('AI Panel composer supports [A2UI] toggle, /a2ui slash chip, one-shot requested_skills dispatch, and live Settings toggle', async ({ page }) => {
+  await mockBaseRoutes(page, { documents: [docA, docB] })
+  await page.route('**/api/skills', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      skills: [{
+        name: 'a2ui',
+        description: 'Render interactive visual widgets.',
+        mode: 'post_answer',
+        surfaces: ['single', 'compare', 'graph'],
+        user_invocable: true,
+        setting_flag: 'enable_ui',
+      }],
+    }),
+  }))
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({ json: { messages: [] } })
+    : route.fulfill({ json: { conversations: [] } }))
+
+  const compareRequests = []
+  await page.route('**/api/chat/compare/stream', route => {
+    compareRequests.push(route.request().postDataJSON())
+    return route.fulfill({
+      status: 200,
+      contentType: 'text/event-stream',
+      body: sse([
+        ['conversation', { id: 'conv_skill_1', kind: 'compare', target: `${docA.id},${docB.id}`, title: 'Compare' }],
+        ['answer', { delta: `Answer #${compareRequests.length}.` }],
+        ['done', { answer_message_id: compareRequests.length }],
+      ]),
+    })
+  })
+
+  await gotoApp(page)
+  await page.evaluate((hash) => { location.hash = hash }, `#compare?ids=${docA.id},${docB.id}`)
+  await expect(page.locator('#ai-panel')).toBeVisible()
+
+  const toggleBtn = page.locator('#ai-panel-skill-a2ui')
+  const skillChip = page.locator('#ai-panel-chips .ai-panel-skill[data-skill="a2ui"]')
+  const input = page.locator('#ai-panel-input')
+
+  // (a) [A2UI] toggle activates chip, dispatches requested_skills: ['a2ui'], and resets one-shot after send
+  await expect(toggleBtn).toBeVisible()
+  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'false')
+  await expect(skillChip).toHaveCount(0)
+
+  await toggleBtn.click()
+  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(skillChip).toBeVisible()
+
+  await input.fill('Compare encoder layers')
+  await page.click('#ai-panel-send')
+  await expect.poll(() => compareRequests.length).toBe(1)
+  expect(compareRequests[0].requested_skills).toEqual(['a2ui'])
+  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'false')
+  await expect(skillChip).toHaveCount(0)
+
+  // Follow-up send without re-enabling does not carry stale requested_skills
+  await input.fill('Follow up without widget')
+  await page.click('#ai-panel-send')
+  await expect.poll(() => compareRequests.length).toBe(2)
+  expect(compareRequests[1].requested_skills).toBeUndefined()
+
+  // (b) Typing `/a2ui ` converts into active chip; pressing Enter on bare `/a2ui` activates chip without sending
+  await input.fill('/a2ui ')
+  await expect(skillChip).toBeVisible()
+  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(input).toHaveValue('')
+  expect(compareRequests.length).toBe(2)
+
+  await skillChip.locator('.ai-panel-chip-remove').click()
+  await expect(skillChip).toHaveCount(0)
+  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'false')
+
+  await input.fill('/a2ui')
+  await input.press('Enter')
+  await expect(skillChip).toBeVisible()
+  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(input).toHaveValue('')
+  await page.waitForTimeout(150)
+  expect(compareRequests.length).toBe(2)
+
+  // (d) Toggling #setting-disable-a2ui-widgets in Settings immediately updates the already-open AI Panel
+  await page.click('#sidebar-settings-btn')
+  await page.click('#settings-nav-automation')
+  const widgetsCheckbox = page.locator('#setting-disable-a2ui-widgets')
+  const widgetsToggle = page.locator('label.toggle-switch:has(#setting-disable-a2ui-widgets)')
+  await expect(widgetsCheckbox).toBeChecked()
+
+  await widgetsToggle.click()
+  await expect(widgetsCheckbox).not.toBeChecked()
+  await expect(toggleBtn).toBeHidden()
+  await expect(skillChip).toHaveCount(0)
+
+  await widgetsToggle.click()
+  await expect(widgetsCheckbox).toBeChecked()
+  await page.click('#close-settings-btn')
+  await expect(toggleBtn).toBeVisible()
+})
+
+test('AI Panel clears a2ui_status building indicator on idle before done while preserving streamed Markdown', async ({ page }) => {
+  await page.addInitScript(() => {
+    const origFetch = window.fetch.bind(window)
+    window.__a2uiStream = null
+    window.fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input?.url || ''
+      if (url.includes('/api/chat/compare/stream')) {
+        const encoder = new TextEncoder()
+        const stream = new ReadableStream({
+          start(controller) {
+            window.__a2uiStream = {
+              push(frames) {
+                const payload = frames.map(([name, data]) => (
+                  'event: ' + name + '\ndata: ' + JSON.stringify(data) + '\n\n'
+                )).join('')
+                controller.enqueue(encoder.encode(payload))
+              },
+              close() {
+                controller.close()
+              },
+            }
+          },
+        })
+        return Promise.resolve(new Response(stream, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }))
+      }
+      return origFetch(input, init)
+    }
+  })
+
+  await mockBaseRoutes(page, { documents: [docA, docB] })
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({ json: { messages: [] } })
+    : route.fulfill({ json: { conversations: [] } }))
+
+  await gotoApp(page)
+  await page.evaluate((hash) => { location.hash = hash }, `#compare?ids=${docA.id},${docB.id}`)
+  await expect(page.locator('#ai-panel')).toBeVisible()
+
+  await page.fill('#ai-panel-input', 'Compare attention complexity')
+  await page.click('#ai-panel-send')
+  await page.waitForFunction(() => Boolean(window.__a2uiStream))
+
+  // Stage 1: streamed Markdown answer + a2ui_status: building shows indicator
+  await page.evaluate(({ idA, idB }) => {
+    window.__a2uiStream.push([
+      ['conversation', { id: 'conv_idle_1', kind: 'compare', target: `${idA},${idB}`, title: 'Compare' }],
+      ['answer', { delta: 'Sparse attention reduces cost to **O(L log L)**.' }],
+      ['a2ui_status', { state: 'building' }],
+    ])
+  }, { idA: docA.id, idB: docB.id })
+
+  const pendingBubble = page.locator('#ai-panel-messages [data-pending] .message-bubble')
+  await expect(pendingBubble.locator('.a2ui-building-indicator')).toBeVisible()
+  await expect(pendingBubble).toContainText('Sparse attention reduces cost to O(L log L).')
+
+  // Stage 2: a2ui_status: idle BEFORE done clears indicator while keeping streamed Markdown visible
+  await page.evaluate(() => {
+    window.__a2uiStream.push([
+      ['a2ui_status', { state: 'idle' }],
+    ])
+  })
+  await expect(page.locator('#ai-panel-messages .a2ui-building-indicator')).toHaveCount(0)
+  await expect(pendingBubble).toContainText('Sparse attention reduces cost to O(L log L).')
+
+  // Stage 3: done finalizes message cleanly without indicator or error
+  await page.evaluate(() => {
+    window.__a2uiStream.push([
+      ['done', { answer_message_id: 77 }],
+    ])
+    window.__a2uiStream.close()
+  })
+  await expect(page.locator('#ai-panel-messages [data-pending]')).toHaveCount(0)
+  await expect(page.locator('#ai-panel-messages .a2ui-building-indicator')).toHaveCount(0)
+  await expect(page.locator('#ai-panel-messages .chat-error-text')).toHaveCount(0)
+  const finalBubble = page.locator('#ai-panel-messages .chat-message.assistant .message-bubble').last()
+  await expect(finalBubble).toContainText('Sparse attention reduces cost to O(L log L).')
+  await expect(finalBubble.locator('strong')).toHaveText('O(L log L)')
+})

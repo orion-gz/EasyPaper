@@ -437,31 +437,31 @@ async def run_post_answer_skill(
         )
 
     active_stream_fn = stream_fn or stream_chat
-    sys_prompt = render_a2ui_skill_prompt(
-        ctx.surface_kind,
-        document_mode=ctx.document_mode,
-        document_type=ctx.document_type,
-        allow_sandbox_visual=ctx.allow_sandbox_visual,
-        allowed_docs=ctx.allowed_docs_meta or None,
-        ephemeral=True,
-    )
-    user_prompt = _build_a2ui_ephemeral_user_prompt(ctx)
-    eph_session = ephemeral_session_id(ctx.session_key or "_anonymous")
-
-    async def _collect() -> str:
-        chunks: List[str] = []
-        async for token in active_stream_fn(
-            sys_prompt,
-            [{"role": "user", "content": user_prompt}],
-            session_id=eph_session,
-            config_group="chat",
-            usage_label="a2ui_skill",
-        ):
-            if token:
-                chunks.append(str(token))
-        return "".join(chunks)
-
     try:
+        sys_prompt = render_a2ui_skill_prompt(
+            ctx.surface_kind,
+            document_mode=ctx.document_mode,
+            document_type=ctx.document_type,
+            allow_sandbox_visual=ctx.allow_sandbox_visual,
+            allowed_docs=ctx.allowed_docs_meta or None,
+            ephemeral=True,
+        )
+        user_prompt = _build_a2ui_ephemeral_user_prompt(ctx)
+        eph_session = ephemeral_session_id(ctx.session_key or "_anonymous")
+
+        async def _collect() -> str:
+            chunks: List[str] = []
+            async for token in active_stream_fn(
+                sys_prompt,
+                [{"role": "user", "content": user_prompt}],
+                session_id=eph_session,
+                config_group="chat",
+                usage_label="a2ui_skill",
+            ):
+                if token:
+                    chunks.append(str(token))
+            return "".join(chunks)
+
         raw = await asyncio.wait_for(_collect(), timeout=timeout_seconds)
     except Exception as exc:
         logger.warning(

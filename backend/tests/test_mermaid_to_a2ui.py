@@ -1,5 +1,6 @@
 from services.a2ui_protocol import MAX_ARCH_EDGES, MAX_ARCH_NODES
 from services.mermaid_to_a2ui import (
+    _clean_label,
     convert_mermaid_to_a2ui,
     extract_first_mermaid_flowchart,
     strip_mermaid_block,
@@ -396,3 +397,96 @@ def test_shared_prefix_trapezoid_and_parallelogram_shapes_do_not_swallow():
     assert by_id["H"]["label"] == "Parallelogram [2]"
     edges = {(e["from"], e["to"]) for e in arch["edges"]}
     assert edges == {("A", "B"), ("C", "D"), ("E", "F"), ("G", "H")}
+
+
+def test_unclosed_mermaid_fence_before_another_fenced_block_returns_none_and_preserves_markdown():
+    md = (
+        "Intro paragraph.\n\n"
+        "```mermaid\n"
+        "flowchart TD\n"
+        "  A[Encoder] --> B[Decoder]\n\n"
+        "Important prose explanation that must NOT be deleted.\n\n"
+        "```python\n"
+        "def forward(x):\n"
+        "    return x + 1\n"
+        "```\n\n"
+        "Trailing paragraph."
+    )
+    assert extract_first_mermaid_flowchart(md) is None
+    assert (
+        convert_mermaid_to_a2ui(
+            md,
+            surface_id="m_unclosed",
+            allowed_doc_ids=set(),
+            total_pages_by_doc={},
+        )
+        is None
+    )
+
+    # Valid CRLF-delimited mermaid block still matches cleanly
+    md_crlf = "Before\r\n\r\n```mermaid\r\nflowchart LR\r\n  A[Input] --> B[Output]\r\n```\r\n\r\nAfter"
+    res_crlf = convert_mermaid_to_a2ui(
+        md_crlf,
+        surface_id="m_crlf",
+        allowed_doc_ids=set(),
+        total_pages_by_doc={},
+    )
+    assert res_crlf is not None
+    surface_crlf, span_crlf = res_crlf
+    assert len(surface_crlf["components"][0]["nodes"]) == 2
+    stripped_crlf = strip_mermaid_block(md_crlf, *span_crlf)
+    assert "Before" in stripped_crlf and "After" in stripped_crlf and "```mermaid" not in stripped_crlf
+
+    # Unclosed mermaid before python block followed by a valid closed mermaid block skips the unclosed one
+    md_with_later_valid = (
+        md
+        + "\n\n```mermaid\n"
+        + "flowchart TD\n"
+        + "  X[Input] --> Y[Output]\n"
+        + "```\n"
+    )
+    res_later = convert_mermaid_to_a2ui(
+        md_with_later_valid,
+        surface_id="m_later",
+        allowed_doc_ids=set(),
+        total_pages_by_doc={},
+    )
+    assert res_later is not None
+    surface_later, span_later = res_later
+    assert {n["id"] for n in surface_later["components"][0]["nodes"]} == {"X", "Y"}
+    stripped_later = strip_mermaid_block(md_with_later_valid, *span_later)
+    assert "Important prose explanation that must NOT be deleted." in stripped_later
+    assert "def forward(x):" in stripped_later
+
+
+def test_label_newline_splitting_preserves_latex_commands_and_splits_breaks():
+    # Direct _clean_label checks (including real newlines and CRLF)
+    assert _clean_label(r"$\nabla \mathcal{L}$") == r"$\nabla \mathcal{L}$"
+    assert _clean_label(r"$x \neq 0, \nu, \norm{x}, \neg p, \Norm{W}$") == r"$x \neq 0, \nu, \norm{x}, \neg p, \Norm{W}$"
+    assert _clean_label("Line 1<br/>Line 2<BR>Line 3") == "Line 1 — Line 2 — Line 3"
+    assert _clean_label("Real\nNewline\r\nSplit") == "Real — Newline — Split"
+    assert _clean_label(r"Encoder\nLayer") == "Encoder — Layer"
+    assert _clean_label(r"Input\n[B, L]") == "Input — [B, L]"
+
+    # End-to-end flowchart conversion
+    md = (
+        "```mermaid\n"
+        "flowchart TD\n"
+        '  A["Input\\n[B, L]"] --> B["Encoder\\nLayer<br/>$\\\\nabla L$"]\n'
+        '  B --> C["$x \\\\neq 0, \\\\nu, \\\\norm{x}, \\\\neg p, \\\\Norm{W}$"]\n'
+        '  C --> D["Head<BR>Output"]\n'
+        "```\n"
+    )
+    res = convert_mermaid_to_a2ui(
+        md,
+        surface_id="m_latex",
+        allowed_doc_ids=set(),
+        total_pages_by_doc={},
+    )
+    assert res is not None
+    surface, _ = res
+    by_id = {n["id"]: n for n in surface["components"][0]["nodes"]}
+    assert by_id["A"]["label"] == "Input — [B, L]"
+    assert by_id["B"]["label"] == r"Encoder — Layer — $\nabla L$"
+    assert by_id["C"]["label"] == r"$x \neq 0, \nu, \norm{x}, \neg p, \Norm{W}$"
+    assert by_id["D"]["label"] == "Head — Output"

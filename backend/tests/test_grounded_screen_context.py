@@ -1043,3 +1043,73 @@ def test_merge_requested_skills_ignores_non_user_invocable_and_disabled_skills(t
     )
     assert merged == ["a2ui"]
     assert cleaned == "/internal_only question"
+
+
+def test_chat_stream_ephemeral_a2ui_exception_emits_idle_and_clean_done(
+    test_client, grounded_doc, isolated_dirs, monkeypatch, caplog,
+):
+    import logging
+    import routers.chat as chat_router
+    import services.skill_harness as skill_harness
+
+    # Case 1: ephemeral stream_chat raises RuntimeError -> building -> idle -> clean done (no error)
+    async def fake_stream_ephemeral_boom(system_prompt, messages, usage_label=None, turn_evidence=(), **_kwargs):
+        if usage_label == "a2ui_skill":
+            raise RuntimeError("ephemeral provider boom")
+            yield ""  # pragma: no cover
+        eid = turn_evidence[0]["evidence_id"]
+        yield f"정상 답변 유지 [E:{eid}].\n<<<SKILL:a2ui|Architecture diagram>>>"
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream_ephemeral_boom)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_chat_model", lambda: "gpt-4o")
+
+    with caplog.at_level(logging.WARNING):
+        res1 = test_client.post("/api/chat/stream", json={
+            "session_id": "grounded-doc",
+            "messages": [{"role": "user", "content": "구조 설명해줘"}],
+        })
+    assert res1.status_code == 200
+    events1 = _events(res1)
+    names1 = [name for name, _ in events1]
+    assert "error" not in names1
+    assert "a2ui" not in names1
+    assert names1[-1] == "done"
+    done1 = dict(events1)["done"]
+    assert not done1.get("failed")
+    status_events1 = [(idx, payload) for idx, (name, payload) in enumerate(events1) if name == "a2ui_status"]
+    assert [payload for _, payload in status_events1] == [{"state": "building"}, {"state": "idle"}]
+    assert status_events1[0][0] < status_events1[1][0] < names1.index("done")
+    answer1 = "".join(payload["delta"] for name, payload in events1 if name == "answer")
+    assert "정상 답변 유지 [p.1]." in answer1
+    assert "<<<SKILL:" not in answer1
+    last1 = isolated_dirs["db"].db_get_chat_history("grounded-doc", include_revision=True)[-1]
+    assert last1["content"] == "정상 답변 유지 [p.1]."
+    assert last1.get("ui") is None
+    assert any("timeout_or_error" in rec.message for rec in caplog.records)
+
+    # Case 2: render_a2ui_skill_prompt raises FileNotFoundError during prompt setup -> building -> idle -> clean done
+    def missing_skill_prompt(*_args, **_kwargs):
+        raise FileNotFoundError("SKILL.md missing")
+
+    monkeypatch.setattr(skill_harness, "render_a2ui_skill_prompt", missing_skill_prompt)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        res2 = test_client.post("/api/chat/stream", json={
+            "session_id": "grounded-doc",
+            "messages": [{"role": "user", "content": "다시 구조 설명해줘"}],
+        })
+    assert res2.status_code == 200
+    events2 = _events(res2)
+    names2 = [name for name, _ in events2]
+    assert "error" not in names2
+    assert "a2ui" not in names2
+    assert names2[-1] == "done"
+    done2 = dict(events2)["done"]
+    assert not done2.get("failed")
+    status_events2 = [(idx, payload) for idx, (name, payload) in enumerate(events2) if name == "a2ui_status"]
+    assert [payload for _, payload in status_events2] == [{"state": "building"}, {"state": "idle"}]
+    assert status_events2[0][0] < status_events2[1][0] < names2.index("done")
+    answer2 = "".join(payload["delta"] for name, payload in events2 if name == "answer")
+    assert "정상 답변 유지 [p.1]." in answer2
+    assert any("timeout_or_error" in rec.message and "FileNotFoundError" in rec.message for rec in caplog.records)

@@ -19,8 +19,8 @@ from services.a2ui_protocol import (
 )
 
 _MERMAID_FENCE_RE = re.compile(
-    r"^[ \t]*```[ \t]*mermaid[ \t]*\r?\n(?P<body>.*?)^[ \t]*```[ \t]*(?=\r?\n|$)",
-    re.IGNORECASE | re.MULTILINE | re.DOTALL,
+    r"^[ \t]*```[ \t]*mermaid[ \t]*\r?\n(?P<body>(?:(?!^[ \t]*```)[^\r\n]*\r?\n)*?)^[ \t]*```[ \t]*(?=\r?\n|$)",
+    re.IGNORECASE | re.MULTILINE,
 )
 _FLOWCHART_HEADER_RE = re.compile(
     r"^(?:flowchart|graph)(?:\s+(TD|TB|BT|LR|RL))?\b",
@@ -34,7 +34,7 @@ _DIRECTIVE_PREFIX_RE = re.compile(
 )
 _INLINE_CLASS_RE = re.compile(r":::[A-Za-z0-9_-]+")
 _CONNECTOR_AT_POS_RE = re.compile(r"(?:--|\.-|-\.|->|==)")
-_BR_SPLIT_RE = re.compile(r"(?:<\s*br\s*/?\s*>|\\n|\r?\n)", re.IGNORECASE)
+_BR_SPLIT_RE = re.compile(r"(?i:<\s*br\s*/?\s*>)|\\n(?![a-z])|\r?\n")
 
 _DIRECTION_MAP: Dict[str, str] = {
     "TD": "TB",

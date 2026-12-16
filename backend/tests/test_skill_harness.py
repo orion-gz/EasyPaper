@@ -373,6 +373,39 @@ async def test_run_post_answer_skill_logs_warning_on_failure_and_timeout(caplog)
 
 
 @pytest.mark.asyncio
+async def test_run_post_answer_skill_catches_prompt_setup_errors(monkeypatch, caplog):
+    import services.skill_harness as skill_harness
+
+    skill = list_enabled_skills("single", {"enable_ui": True})[0]
+    ctx = SkillRunContext(
+        surface_kind="single",
+        session_key="doc1",
+        user_question="Draw encoder",
+        answer_text="Encoder answer.",
+        allowed_doc_ids={"doc1"},
+        total_pages_by_doc={"doc1": 1},
+        surface_id="msg_missing_skill",
+    )
+
+    def broken_prompt(*_args, **_kwargs):
+        raise FileNotFoundError("missing SKILL.md")
+
+    monkeypatch.setattr(skill_harness, "render_a2ui_skill_prompt", broken_prompt)
+
+    with caplog.at_level(logging.WARNING):
+        res = await run_post_answer_skill(skill, ctx)
+
+    assert res.skill_name == "a2ui"
+    assert res.status == "failed"
+    assert res.failure_reason == "timeout_or_error"
+    assert res.ui_surface is None
+    assert any(
+        "timeout_or_error" in rec.message and "FileNotFoundError" in rec.message
+        for rec in caplog.records
+    )
+
+
+@pytest.mark.asyncio
 async def test_run_post_answer_skill_skips_unknown_skill_without_raising(tmp_path):
     other = SkillDefinition(
         name="custom_future",

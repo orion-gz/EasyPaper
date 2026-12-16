@@ -306,19 +306,27 @@ def test_cli_skills_catalog_version_catchup_and_zero_repeat_cost(isolated_dirs, 
     assert "[AVAILABLE SKILLS]" not in p1
     assert not (llm_client.get_provider_session_meta("doc", "claude_code") or {}).get("skills_catalog_version")
 
-    # Turn 2 resumes legacy session -> receives v1 catalog ONCE in turn_header; fresh_prompt does NOT duplicate it
+    # Turn 2 resumes legacy session -> receives v1 catalog ONCE outside untrusted context; fresh_prompt does NOT duplicate it
     p2, p2_fresh = ask("SYSTEM-WITH-CAT\n" + catalog_v1, catalog=catalog_v1, version="v1111111")
     assert p2.count("[AVAILABLE SKILLS]") == 1
     assert p2_fresh.count("[AVAILABLE SKILLS]") == 1
+    p2_untrusted_start = p2.index("[UNTRUSTED document context")
+    p2_untrusted_end = p2.index("[END UNTRUSTED context]")
+    assert "[AVAILABLE SKILLS]" not in p2[p2_untrusted_start:p2_untrusted_end]
+    assert p2.index("[AVAILABLE SKILLS]") < p2_untrusted_start
     assert llm_client.get_provider_session_meta("doc", "claude_code")["skills_catalog_version"] == "v1111111"
 
     # Turn 3 with same version -> 0 extra catalog tokens
     p3, _ = ask("SYSTEM-WITH-CAT\n" + catalog_v1, catalog=catalog_v1, version="v1111111")
     assert "[AVAILABLE SKILLS]" not in p3
 
-    # Turn 4 with bumped version -> re-injects updated catalog once
+    # Turn 4 with bumped version -> re-injects updated catalog once outside untrusted context
     p4, _ = ask("SYSTEM-WITH-CAT\n" + catalog_v2, catalog=catalog_v2, version="v2222222")
     assert "- eli5: simple" in p4
+    p4_untrusted_start = p4.index("[UNTRUSTED document context")
+    p4_untrusted_end = p4.index("[END UNTRUSTED context]")
+    assert "[AVAILABLE SKILLS]" not in p4[p4_untrusted_start:p4_untrusted_end]
+    assert p4.index("[AVAILABLE SKILLS]") < p4_untrusted_start
     assert llm_client.get_provider_session_meta("doc", "claude_code")["skills_catalog_version"] == "v2222222"
 
     # context_key reset restarts CLI session and records skills_catalog_version on the new session

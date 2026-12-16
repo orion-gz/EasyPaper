@@ -1253,12 +1253,9 @@ async def stream_chat(
 
         def cli_prompt(full: bool, already_sent: dict) -> str:
             parts = [f"System instructions:\n{system_prompt}\n"] if full else []
-            header = (
-                "\n\n".join(part for part in (turn_header, skills_catalog) if part)
-                if (not full and needs_catalog_catchup)
-                else turn_header
-            )
-            block = _turn_context_block(header, turn_evidence, already_sent)
+            if not full and needs_catalog_catchup:
+                parts.append(skills_catalog)
+            block = _turn_context_block(turn_header, turn_evidence, already_sent)
             if block:
                 parts.append(block)
             if history_messages:
