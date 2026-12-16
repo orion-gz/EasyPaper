@@ -79,7 +79,13 @@ import { mountHistoryNav } from './historyNav.js'
 import { formatTranslationHtml, applyKatexToElement, linkPageCitations } from './textFormat.js'
 import { prepareMemoMarkdown } from './memoMarkdown.js'
 import { alignSentencesToText } from './sentenceAlignment.js'
-import { createSelectionRect, resolveDragSelection } from './library-selection.js'
+import {
+  clipRectToBounds,
+  createSelectionRect,
+  measureFixedCoordinateFrame,
+  resolveDragSelection,
+  toMarqueeStyleRect,
+} from './library-selection.js'
 import { globalAnalyticsTracker } from './readingAnalytics.js'
 import { globalReadingTimeActivityTracker } from './readingTimeActivity.js'
 import { compareDocsByLastRead } from './readPages.js'
@@ -7913,6 +7919,7 @@ function initLibraryDragSelection() {
       marquee.setAttribute('aria-hidden', 'true')
       document.body.appendChild(marquee)
       document.body.classList.add('library-marquee-selecting')
+      dragState.frame = measureFixedCoordinateFrame(marquee)
     }
 
     const selectionRect = createSelectionRect(
@@ -7921,20 +7928,30 @@ function initLibraryDragSelection() {
       event.clientX,
       event.clientY,
     )
+    const marqueeStyle = toMarqueeStyleRect(selectionRect, dragState.frame)
     Object.assign(marquee.style, {
-      left: `${selectionRect.left}px`,
-      top: `${selectionRect.top}px`,
-      width: `${selectionRect.width}px`,
-      height: `${selectionRect.height}px`,
+      left: `${marqueeStyle.left}px`,
+      top: `${marqueeStyle.top}px`,
+      width: `${marqueeStyle.width}px`,
+      height: `${marqueeStyle.height}px`,
     })
 
+    const gridRect = libraryGrid.getBoundingClientRect()
+    const clipToGrid =
+      gridRect.width > 0 &&
+      gridRect.height > 0 &&
+      getComputedStyle(libraryGrid).overflowY !== 'visible'
     const seenIds = new Set()
     const items = []
     for (const element of libraryGrid.querySelectorAll('.doc-card[data-id], .doc-list-row[data-id]')) {
       const id = element.dataset.id
       if (!id || seenIds.has(id)) continue
       seenIds.add(id)
-      items.push({ id, rect: element.getBoundingClientRect() })
+      const rect = clipToGrid
+        ? clipRectToBounds(element.getBoundingClientRect(), gridRect)
+        : element.getBoundingClientRect()
+      if (!rect) continue
+      items.push({ id, rect })
     }
     replaceDocSelection(resolveDragSelection(
       dragState.baseIds,
