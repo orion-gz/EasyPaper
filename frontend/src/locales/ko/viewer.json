@@ -171,6 +171,7 @@
   "referenceRanking.resolve": "원문 찾기",
   "referenceRanking.resolving": "찾는 중…",
   "referenceRanking.resolveNone": "원문 링크를 찾지 못했습니다.",
+  "referenceRanking.topMarker": "관련 연구 {{rank}}위, 관련도 {{score}}%",
   "referenceRanking.relation.uses": "방법·데이터 사용",
   "referenceRanking.relation.extends": "확장",
   "referenceRanking.relation.baseline": "비교 기준",

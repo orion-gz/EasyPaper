@@ -8583,6 +8583,9 @@
   "viewer:referenceRanking.resolveNone": {
     "description": "Shown when no online link was found for a related work."
   },
+  "viewer:referenceRanking.topMarker": {
+    "description": "Added to the accessible name of a highlighted in-text citation."
+  },
   "viewer:referenceRanking.relation.uses": {
     "description": "Relation: the open paper uses the method, model, data or tool of the cited paper."
   },

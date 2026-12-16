@@ -5850,7 +5850,7 @@ body.toolbar-hidden .outline-sidebar {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 12px 0 12px 22px;
+  padding: 12px 0 12px 18px;
   border-top: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
@@ -7665,6 +7665,15 @@ body.light-theme .sentence-memo-box.color-red {
 body.light-theme .citation-marker-box:hover {
   background-color: color-mix(in srgb, var(--control-accent) 15%, transparent);
 }
+/* 관련 연구 top 10이 인용된 위치. 사용자 하이라이트는 테두리 없는 채움이라 색이 비슷해도 모양으로 구분된다. */
+.citation-marker-box.is-top-reference {
+  border-bottom: 0;
+  border-radius: 2px;
+  background-color: color-mix(in srgb, var(--control-accent) 16%, transparent);
+  box-shadow: 0 0 0 1px var(--control-accent);
+}
+.citation-marker-box.is-top-reference:hover { background-color: color-mix(in srgb, var(--control-accent) 40%, transparent); }
+.citation-marker-box.is-highlight-only { pointer-events: none !important; }
 /* 인용 표기 호버/클릭 시 뜨는 툴팁 - 참고문헌 원문 + 외부 링크 찾기 +
    Google Scholar 검색을 한 곳에서 보여준다. body에 직접 붙여
    position:fixed로 뷰포트 기준 좌표를 쓴다(PDF 페이지 스크롤 컨테이너

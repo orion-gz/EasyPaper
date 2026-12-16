@@ -171,6 +171,7 @@
   "referenceRanking.resolve": "Find paper",
   "referenceRanking.resolving": "Searching…",
   "referenceRanking.resolveNone": "No link found.",
+  "referenceRanking.topMarker": "related work #{{rank}}, relevance {{score}}%",
   "referenceRanking.relation.uses": "Uses its method or data",
   "referenceRanking.relation.extends": "Extends",
   "referenceRanking.relation.baseline": "Baseline",

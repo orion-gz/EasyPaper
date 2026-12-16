@@ -94,7 +94,7 @@ async function openRankedPaper(page, { automatic = false, stored = false, failur
   const reader = await openPaper(page, {
     pages: [
       [line(100, 'We use the encoder of [3] for our model.'), line(130, 'Group one [1,11] and group two [11] and group three [12].')],
-      [line(100, 'A page without citations.')],
+      [line(100, 'A page citing a range [10-12].')],
       [line(100, 'Another page without citations.')],
       [line(100, 'References'), ...Object.entries(references).map(([key, text], i) => line(130 + i * 20, `[${key}] ${text}`))],
     ],
@@ -253,6 +253,15 @@ test('an online link is looked up in place and keeps the keyboard position', asy
   await expect(rows.nth(1)).toContainText(/링크를 찾지 못했습니다|No link found/)
 })
 
+test('the sidebar leaves room for the paper and its translation on a 1440px window', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { reader } = await openRankedPaper(page, { stored: true })
+  await openRelated(reader)
+  await expect(reader.locator('.trans-page-block').first()).toBeVisible()
+  await expect(reader.locator('.compact-reading-switch').first()).toBeHidden()
+  expect(await reader.locator('.outline-header').evaluate(header => header.scrollWidth - header.clientWidth)).toBe(0)
+})
+
 test('a related work in the library opens from the list', async ({ page }) => {
   const { reader } = await openRankedPaper(page, { stored: true, mutate: result => { result.items[3].library_doc_id = 'owned'; return result } })
   const row = (await openRelated(reader)).locator('.related-reference').first()
@@ -271,4 +280,59 @@ test('a general document has no related work tab', async ({ page }) => {
   await reader.locator('#outline-toggle-btn').click()
   await expect(reader.locator('[data-navigation="outline"]')).toBeVisible()
   await expect(reader.locator('[data-navigation="references"]')).toBeHidden()
+})
+
+const refNums = markers => markers.evaluateAll(boxes => boxes.map(box => box.dataset.refNum))
+
+test('the ten most related references are highlighted where they are cited', async ({ page }) => {
+  const { reader, marker, card } = await openRankedPaper(page)
+  const highlighted = number => reader.locator(`.pdf-page-wrapper[data-page="${number}"] .is-top-reference`)
+  await expect(marker('12')).toBeVisible()
+  await expect(reader.locator('.is-top-reference')).toHaveCount(0)
+  await marker('3').click()
+  await reader.locator('.citation-tooltip-analysis button').click()
+  await expect(card('3')).toContainText('95%')
+
+  await expect(highlighted(1)).toHaveCount(2)
+  expect(await refNums(highlighted(1))).toEqual(['3', '1'])
+  await expect(marker('3')).toHaveAttribute('aria-label', /3.*(관련 연구 1위, 관련도 95%|related work #1, relevance 95%)/)
+  await expect(marker('11')).not.toHaveAttribute('aria-label', /관련도|relevance/)
+  // One related work in a range is enough, and the bibliography shows the same ten.
+  await reader.locator('.pdf-page-wrapper[data-page="2"]').scrollIntoViewIfNeeded()
+  await expect(highlighted(2)).toHaveCount(1)
+  expect(await refNums(highlighted(2))).toEqual(['10,11,12'])
+  await reader.locator('.pdf-page-wrapper[data-page="4"]').scrollIntoViewIfNeeded()
+  await expect(highlighted(4)).toHaveCount(10)
+})
+
+test('with citation previews off only related works are marked and nothing opens', async ({ page }) => {
+  const { reader, marker } = await openRankedPaper(page, { stored: true, overlay: false })
+  const markers = reader.locator('.pdf-page-wrapper[data-page="1"] .citation-marker-box')
+  await expect(markers).toHaveCount(2)
+  expect(await refNums(markers)).toEqual(['3', '1'])
+  await expect(marker('3')).not.toHaveAttribute('role', 'button')
+  const box = await marker('3').boundingBox()
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await page.waitForTimeout(300)
+  await expect(reader.locator('.citation-tooltip')).toBeHidden()
+
+  await page.locator('#sidebar-settings-btn').click()
+  await page.locator('[data-tab="tab-viewer"]').click()
+  await page.locator('label:has(#setting-disable-citation-overlay)').click()
+  await page.locator('#close-settings-btn').click()
+  await expect(marker('12')).toBeVisible()
+  await marker('3').click()
+  await expect(reader.locator('.citation-tooltip')).toBeVisible()
+})
+
+test('the preview and the sidebar show the same relevance, also for a reference the model left out', async ({ page }) => {
+  const { reader, marker, card } = await openRankedPaper(page, { stored: true })
+  const row = (await openRelated(reader)).locator('.related-reference[data-ref-key="1"]')
+  const score = await row.locator('.related-reference-score').textContent()
+  await marker('1').click()
+  await expect(card('1')).toContainText(score)
+  await marker('12').click()
+  await expect(card('12')).toContainText(/평가되지 않음|Not ranked/)
+  await card('12').getByRole('button', { name: /인용 이유 분석|Explain why/ }).click()
+  await expect(card('12')).toContainText('Detail for 12.')
 })

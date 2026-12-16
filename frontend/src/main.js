@@ -6119,6 +6119,10 @@ window.addEventListener('storage', event => {
     hideFigurePreviewTooltip()
     hideCitationTooltip()
   }
+  if (event.key === `easypaper_disable_citation_overlay_${mode}`) {
+    state.disableCitationOverlay = getModeSetting('disableCitationOverlay', mode)
+    refreshAllPageOverlays()
+  }
   if (event.key === `easypaper_disable_figure_overlay_${mode}`) {
     state.disableFigureOverlay = getModeSetting('disableFigureOverlay', mode)
     if (state.disableFigureOverlay) clearFigurePreviews()
@@ -11887,13 +11891,21 @@ async function loadDocumentReferences(docId) {
   }
 }
 
+let highlightedReferences = []
 const referenceRankingController = createReferenceRankingController({
   fetchRanking: fetchReferenceRanking,
   runRanking: runReferenceRanking,
   analyzeItem: analyzeReference,
   // A tab in the background waits until it is shown: turning the switch on must not rank every open paper at once.
   isAutomatic: () => getModeSetting('referenceAutoAnalysis', 'research') && document.body.dataset.workspaceInactive !== 'true',
-  onChange: () => { renderCitationTooltipRanking(); renderRelatedReferencesPanel() },
+  onChange: ({ top }) => {
+    renderCitationTooltipRanking()
+    renderRelatedReferencesPanel()
+    if (top !== highlightedReferences) {
+      highlightedReferences = top
+      refreshCitationOverlays()
+    }
+  },
 })
 let referenceRankingLanguage = null
 
@@ -15606,7 +15618,10 @@ function renderCitationOverlayLayer(textLayerDiv, pageNum) {
   const refMap = state.referenceMap || {}
   const vtm = state.virtualTextMaps?.[pageNum]
   const docId = state.currentDocId
-  if (state.disableCitationOverlay || !Object.keys(refMap).length || !vtm?.fullText || !docId) {
+  // With previews off only the related works are marked, and the marks do not respond to the pointer.
+  const highlightOnly = !!state.disableCitationOverlay
+  const { top, items } = referenceRankingController.getState()
+  if ((highlightOnly && !top.length) || !Object.keys(refMap).length || !vtm?.fullText || !docId) {
     removeOldMarkers()
     return
   }
@@ -15615,28 +15630,42 @@ function renderCitationOverlayLayer(textLayerDiv, pageNum) {
   // refMap에 실제로 존재하는 키의 원문을 전부 이어붙여 보여준다("[66-69]"
   // 같은 범위 인용이 여러 참고문헌을 한 번에 가리키는 경우를 위함).
   const addCitationBox = ({ start: charStart, end: charEnd, keys: validKeys }) => {
+    const best = items[top.find(key => validKeys.includes(key))]
+    if (highlightOnly && !best) return
+    const references = validKeys.join(', ')
+    const label = [
+      highlightOnly ? `[${references}]` : t('viewer:a11y.citationTrigger', { references }),
+      best && t('viewer:referenceRanking.topMarker', { rank: best.rank, score: best.score }),
+    ].filter(Boolean).join(', ')
     const rects = getSentenceRects({ charStart, charEnd }, vtm, textLayerDiv)
     rects.forEach((r, index) => {
-      const key = JSON.stringify([charStart, charEnd, validKeys, index])
+      const key = JSON.stringify([charStart, charEnd, validKeys, index, highlightOnly])
       const existing = previousMarkers.get(key)
       const box = existing || document.createElement('div')
       box.style.left   = `${r.left}px`
       box.style.top    = `${r.top}px`
       box.style.width  = `${r.width}px`
       box.style.height = `${r.height}px`
+      box.classList.toggle('is-top-reference', !!best)
+      box.setAttribute('aria-label', label)
       if (existing) {
         previousMarkers.delete(key)
         return
       }
-      box.className = 'citation-marker-box'
+      box.classList.add('citation-marker-box')
       box.dataset.markerKey = key
       box.dataset.refNum = validKeys.join(',')
       Object.assign(box.dataset, { focusPage: pageNum, focusStart: charStart, focusEnd: charEnd })
+      if (highlightOnly) {
+        box.classList.add('is-highlight-only')
+        box.setAttribute('role', 'img')
+        markers.appendChild(box)
+        return
+      }
       box.tabIndex = 0
       box.setAttribute('role', 'button')
       box.setAttribute('aria-haspopup', 'dialog')
       box.setAttribute('aria-expanded', 'false')
-      box.setAttribute('aria-label', t('viewer:a11y.citationTrigger', { references: validKeys.join(', ') }))
       box.addEventListener('mouseenter', () => {
         if (state.figureOverlayTrigger === 'hover') showCitationTooltip(docId, validKeys, state.referenceMap, box)
       })
