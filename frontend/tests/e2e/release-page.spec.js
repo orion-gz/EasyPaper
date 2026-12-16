@@ -200,13 +200,13 @@ test.describe('demos', () => {
     await tab.click()
     await expect(tab).toHaveAttribute('aria-selected', 'true')
     await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/annotate-ko-light\.mp4$/)
-    await expect(page.locator('[role="tab"][data-scene="chat"]')).toHaveAttribute('aria-selected', 'false')
+    await expect(page.locator('[role="tab"][data-scene="a2ui"]')).toHaveAttribute('aria-selected', 'false')
   })
   test('the feature explorer opens on a clip the hero does not show', async ({ page }) => {
     await serveSite(page)
     await page.goto(SITE)
     await expect(page.locator('#hero-video')).toHaveAttribute('src', /media\/viewer-ko-light\.mp4$/)
-    await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/chat-ko-light\.mp4$/)
+    await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/a2ui-ko-light\.mp4$/)
     await expect(page.locator('[role="tab"][data-scene="viewer"]')).toHaveCount(0)
   })
   test('tabs answer the arrow keys of their orientation', async ({ page }) => {
@@ -217,7 +217,7 @@ test.describe('demos', () => {
     await expect(page.locator('[role="tab"][data-scene="annotate"]')).toHaveAttribute('aria-selected', 'true')
     await expect(page.locator('[role="tab"][data-scene="annotate"]')).toBeFocused()
     await page.keyboard.press('ArrowUp')
-    await expect(page.locator('[role="tab"][data-scene="chat"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('[role="tab"][data-scene="a2ui"]')).toHaveAttribute('aria-selected', 'true')
     await expect(page.locator('[role="tablist"]')).toHaveAttribute('aria-orientation', 'vertical')
     await page.setViewportSize({ width: 800, height: 900 })
     await expect(page.locator('[role="tablist"]')).toHaveAttribute('aria-orientation', 'horizontal')
@@ -232,7 +232,7 @@ test.describe('demos', () => {
   test('a clip that cannot load still shows its poster', async ({ page }) => {
     await serveSite(page)
     await page.goto(SITE)
-    await page.locator('[role="tab"][data-scene="chat"]').click()
+    await page.locator('[role="tab"][data-scene="a2ui"]').click()
     await expect.poll(() => page.locator('#feature-video').evaluate(node => getComputedStyle(node).opacity)).toBe('1')
   })
   test('providers list the four CLIs', async ({ page }) => {
@@ -262,7 +262,7 @@ test.describe('dark demos', () => {
     await expect(page.locator('#hero-video')).toHaveAttribute('src', /media\/viewer-ko-dark\.mp4$/)
     await page.locator('[data-locale-switch] button[data-locale="en"]').click()
     await expect(page.locator('#hero-video')).toHaveAttribute('src', /media\/viewer-en-dark\.mp4$/)
-    await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/chat-en-dark\.mp4$/)
+    await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/a2ui-en-dark\.mp4$/)
   })
 })
 
