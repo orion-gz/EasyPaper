@@ -69,6 +69,28 @@ def test_top_reference_links_a_paper_added_later(client, isolated_dirs):
     assert client.get(ANALYSIS.format('2')).json()['library_doc_id'] == 'two'
 
 
+def test_reading_does_not_work_out_the_settings_of_every_paper(client, isolated_dirs):
+    with running(Model(grounded()), paper(3)):
+        client.post(RANKING, json={})
+    for number in range(5):
+        isolated_dirs['db'].db_save_document(f'more-{number}', 'testuser', 'm.pdf', '/x/m.pdf', 1, {'title': f'More {number}'})
+    # It takes many queries per paper, so a library of 100 papers would hold the server for seconds.
+    with patch('services.processing_policy.document_processing_status', return_value={}) as status:
+        assert client.get(RANKING).json()['status'] == 'complete'
+    assert status.call_count <= 1
+
+
+def test_a_similar_top_reference_is_not_taken_for_a_paper_of_the_user(client, isolated_dirs):
+    pages = paper(12)
+    pages[1]['text'] = pages[1]['text'].replace('A. Author2. Paper title number 2.', 'K. Simonyan. Very deep networks for large scale image recognition.')
+    pages[1]['text'] = pages[1]['text'].replace('A. Author7. Paper title number 7.', 'K. He. Deep residual networks for image recognition.')
+    isolated_dirs['db'].db_save_document('resnet', 'testuser', 'r.pdf', '/x/r.pdf', 1, {'title': 'Deep residual networks for image recognition'})
+    with running(Model(grounded({'2': 90, '7': 1})), pages):
+        view = client.post(RANKING, json={}).json()
+    assert view['top'][0] == '2' and '7' not in view['top']
+    assert {key for key, item in view['items'].items() if item.get('library_doc_id')} == {'7'}
+
+
 @pytest.mark.parametrize('path', [RANKING, ANALYSIS.format('1')])
 def test_errors(client, isolated_dirs, path):
     foreign = path.replace('doc-1', 'other')

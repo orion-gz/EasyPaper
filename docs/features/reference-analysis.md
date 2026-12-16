@@ -40,6 +40,10 @@ the words; all of them for a title of up to four words). Each library paper take
 surest reference, so "Attention Is All You Need" is not linked through "Data Movement
 is All You Need".
 
+Ranking or re-analysing a paper also removes its citation links that no reference
+supports any more. The graph uses the output language saved with each paper, like the
+viewer, and the language setting for papers without one.
+
 ## What the numbers mean
 
 Relevance (0–100%) estimates how much a reference helps to understand this paper. It

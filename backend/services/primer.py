@@ -40,7 +40,6 @@ from services.library import (
     delete_page_insight,
     get_pdf_path,
     save_primer_figure,
-    list_documents,
 )
 from services.reference_parser import extract_reference_list
 from services.section_parser import detect_sections
@@ -95,10 +94,12 @@ def _match_library_references(reference_map: dict, doc_id: str, username: str) -
     """참고문헌 원문 목록을 내 라이브러리의 다른 논문과 매칭한다.
     DOI → arXiv ID → 정규화 제목 단어 겹침 순으로 매칭하며, 외부 API를 쓰지
     않아 업로드/동기화마다 실행해도 부담이 없다."""
+    from services.db import db_list_documents
     from services.reference_parser import extract_paper_identifiers
 
     candidates = []
-    for doc in list_documents(username=username):
+    # list_documents would work out the processing state of every paper, which takes seconds in a large library.
+    for doc in db_list_documents(username):
         if doc["id"] == doc_id:
             continue
         meta = doc.get("metadata") or {}

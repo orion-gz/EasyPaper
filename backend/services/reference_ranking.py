@@ -277,15 +277,16 @@ def load_ranking(doc_id: str, target_lang: str) -> dict | None:
     return json.loads(stored) if stored else None
 
 
-def stored_rankings(doc_ids: list[str], username: str) -> dict[str, dict]:
-    """The ranking of each document in the user's language, or else the latest one."""
+def stored_rankings(docs: list[dict], username: str) -> dict[str, dict]:
+    """The ranking of each document in the language the viewer shows it in, or else the latest one."""
     from services.db import db_get_language_settings, db_list_page_insights_for_docs
-    wanted = _suffix(db_get_language_settings(username)['target_language'])
+    language = db_get_language_settings(username)['target_language']
+    wanted = {doc['id']: _suffix(doc.get('preferred_target_language') or language) for doc in docs}
     rankings = {}
-    for doc_id, stored in db_list_page_insights_for_docs(doc_ids, KIND).items():
+    for doc_id, stored in db_list_page_insights_for_docs(list(wanted), KIND).items():
         current = {suffix: content for suffix, content in reversed(stored) if suffix.startswith(_suffix(''))}
         if current:
-            rankings[doc_id] = json.loads(current.get(wanted) or list(current.values())[-1])
+            rankings[doc_id] = json.loads(current.get(wanted[doc_id]) or list(current.values())[-1])
     return rankings
 
 
@@ -393,10 +394,8 @@ async def _rank(doc: dict, target_lang: str) -> dict:
         items = {}
         for key, text in parsed.entries.items():
             item = dict(ranked.get(key, unknown), pages=sorted({found['page_num'] for found in contexts[key]}),
-                        entry_page=parsed.entry_pages[key])
-            if item['rank']:
-                item['text'] = text
-            elif previous.get(key, {}).get('reason'):  # why it is cited does not depend on the new scores
+                        entry_page=parsed.entry_pages[key], text=text)
+            if not item['rank'] and previous.get(key, {}).get('reason'):  # why it is cited does not depend on the new scores
                 item.update({field: previous[key][field] for field in ('relation', 'reason', 'concepts')})
             items[key] = item
         result = {
@@ -461,13 +460,14 @@ async def request_reference_detail(doc: dict, ref_key: str, target_lang: str) ->
 
 
 def ranking_view(doc_id: str, ranking: dict, username: str) -> dict:
-    """The stored ranking plus which of the top papers the user already has.
+    """The stored ranking plus which of the cited papers the user already has.
 
     Computed on every read, so a paper added later shows up without ranking again."""
     from services.primer import _match_library_references
     if not ranking.get('items'):
         return ranking
-    texts = {key: ranking['items'][key]['text'] for key in ranking['top']}
+    # All of them, so that a similar title in the top ten cannot claim the paper of another reference.
+    texts = {key: item['text'] for key, item in ranking['items'].items() if item.get('text')}
     owned = {match['ref_num']: match['doc_id'] for match in _match_library_references(texts, doc_id, username)}
     items = {key: {**item, 'library_doc_id': owned[key]} if key in owned else item
              for key, item in ranking['items'].items()}

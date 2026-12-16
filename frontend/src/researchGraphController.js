@@ -1326,7 +1326,7 @@ export function createResearchGraphController(deps) {
     let result
     try {
       const ranking = await (ranked ? fetchReferenceRanking : runReferenceRanking)({
-        docId: paper.doc_id, targetLang: getTranslationOptions().targetLang,
+        docId: paper.doc_id, targetLang: paper.target_lang || getTranslationOptions().targetLang,
       })
       // A ranking in another output language does not count: the button then offers to rank, which costs tokens.
       paper.has_reference_ranking = ranking.status === 'complete'
@@ -1338,7 +1338,8 @@ export function createResearchGraphController(deps) {
         if (!ranked) void refreshCitationLinks(paper.id)
       }
     } catch (error) {
-      result = { message: rankingError(error.code, t) }
+      // Without a PDF, as for a saved web page, there is nothing to rank.
+      result = { message: error.status === 404 ? t('viewer:referenceRanking.noReferences') : rankingError(error.code, t) }
     }
     // The user went on to another paper. The ranking is stored and shows when they come back.
     if (relatedWork !== request) return

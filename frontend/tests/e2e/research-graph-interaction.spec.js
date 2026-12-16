@@ -469,12 +469,12 @@ const RANKING = {
 }
 const CITED_IN_LIBRARY = /Attention Is All You Need/
 
-async function openRelatedWork(page, { ranking = RANKING, ranked = true, graph = EVALUATED_GRAPH } = {}) {
+async function openRelatedWork(page, { ranking = RANKING, ranked = true, graph = EVALUATED_GRAPH, node: fields } = {}) {
   const requests = []
   await page.addInitScript(() => {
     if (window.top === window) sessionStorage.setItem('easypaper_graph_focus_node', 'paper:p1')
   })
-  await openGraph(page, { ...graph, nodes: graph.nodes.map(node => node.id === 'paper:p1' ? { ...node, has_reference_ranking: ranked } : node) })
+  await openGraph(page, { ...graph, nodes: graph.nodes.map(node => node.id === 'paper:p1' ? { ...node, has_reference_ranking: ranked, ...fields } : node) })
   await page.route('**/api/library/*/reference-ranking**', async route => {
     const method = route.request().method()
     requests.push(`${method} ${new URL(route.request().url()).pathname.split('/')[3]}`)
@@ -578,6 +578,14 @@ test('a ranking in another language is not repeated without asking', async ({ pa
   await button.click()
   await expect(list).toHaveCount(2)
   expect(requests).toEqual(['GET p1', 'POST p1'])
+})
+
+test('related work is read in the language of its paper', async ({ page }) => {
+  const { button, list } = await openRelatedWork(page, { node: { target_lang: 'en' } })
+  const request = page.waitForRequest('**/reference-ranking**')
+  await button.click()
+  expect(new URL((await request).url()).searchParams.get('target_lang')).toBe('en')
+  await expect(list).toHaveCount(2)
 })
 
 test('a temporary node can be looked up and added to the library', async ({ page }) => {

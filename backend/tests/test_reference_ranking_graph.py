@@ -77,6 +77,64 @@ def test_a_repeated_citation_sync_keeps_the_evaluation(library):
     assert graph()[1]["citing", "attention"]["relation"] == "uses"
 
 
+def test_the_language_of_a_paper_comes_before_the_setting(library):
+    library.db_upsert_paper_edge("citing", "attention", "citation", {"ref_num": "2", "relation": "background"})
+    for lang in ("en", "ko"):
+        save(library, "citing", stored("citing", lang))
+    library.db_update_document_languages("citing", "auto", "en")
+    papers, links = graph()
+    assert links["citing", "attention"]["reason"] == "Reason in en."
+    assert papers["citing"]["target_lang"] == "en" and papers["parser"]["target_lang"] is None
+
+
+def test_a_link_that_no_reference_supports_is_removed(library):
+    from services.knowledge_graph import sync_forward_citations
+    library.db_save_document("wrong", "testuser", "w.pdf", "/x/w.pdf", 2, {"title": "Attention Is All You Need"})
+    for kind in ("citation", "user_link"):
+        library.db_upsert_paper_edge("citing", "wrong", kind, {"ref_num": "2"})
+    library.db_upsert_paper_edge("wrong", "citing", "citation", {"ref_num": "1"})
+    sync_forward_citations("citing", [], "testuser")  # an unreadable list proves nothing
+    assert ("citing", "wrong") in graph()[1]
+    sync_forward_citations("citing", PAGES, "testuser")
+    assert set(graph()[1]) == {("citing", "attention"), ("citing", "parser"), ("wrong", "citing")}
+    edges = library.db_get_paper_edges_for_docs(["citing", "wrong"])
+    assert ("citing", "wrong", "user_link") in {(edge["doc_id_a"], edge["doc_id_b"], edge["edge_type"]) for edge in edges}
+
+
+def test_the_bibliographies_of_the_library_are_parsed_once(library):
+    from services import reference_parser
+    from services.knowledge_graph import _sync_bidirectional_citations
+    with patch("services.library.get_pdf_path", return_value="/x/a.pdf"), \
+         patch("services.cache.get_cached_pages", return_value=PAGES), \
+         patch("services.reparse.load_document_pages", return_value=PAGES), \
+         patch("services.reference_parser.parse_references", wraps=reference_parser.parse_references) as parse:
+        _sync_bidirectional_citations("attention", PAGES[:1], library.db_get_document("attention"), "testuser")
+        first = parse.call_count
+        _sync_bidirectional_citations("attention", PAGES[:1], library.db_get_document("attention"), "testuser")
+    assert (first, parse.call_count) == (4, 6)  # its own list twice, the other two only the first time
+    assert {("citing", "attention"), ("parser", "attention")} <= set(graph()[1])
+
+
+@pytest.mark.parametrize("doc_id", ("citing", None))
+def test_citations_are_synced_outside_the_event_loop(library, doc_id):
+    import threading
+    from services.knowledge_graph import resync_graph_documents
+    threads = []
+    async def idle(*args, **kwargs):
+        return []
+    with patch("services.library.get_pdf_path", return_value="/x/a.pdf"), \
+         patch("services.cache.get_cached_pages", return_value=PAGES), \
+         patch("services.reparse.load_document_pages", return_value=PAGES), \
+         patch("services.llm_client.extract_paper_concepts", new=idle), \
+         patch("services.paper_tags.classify_and_store_paper_tags", new=idle), \
+         patch("services.knowledge_graph._backfill_one", new=idle), \
+         patch("services.knowledge_graph._backfill_paper_tags", new=idle), \
+         patch("services.knowledge_graph._sync_bidirectional_citations",
+               side_effect=lambda *args: threads.append(threading.current_thread())):
+        asyncio.run(resync_graph_documents("testuser", doc_id=doc_id))
+    assert threads and threading.main_thread() not in threads
+
+
 def test_rankings_are_read_with_one_query(library):
     save(library, "citing", stored("citing", "ko"))
     with patch("services.db.db_list_page_insights_for_docs", wraps=library.db_list_page_insights_for_docs) as query:
@@ -116,17 +174,16 @@ VASWANI = 'Ashish Vaswani and Illia Polosukhin. "Attention Is All You Need". Neu
 def test_a_library_paper_is_matched_to_its_own_reference(references, expected):
     from services.primer import _match_library_references
     library = [{'id': 'attention', 'metadata': {'title': 'Attention Is All You Need'}}]
-    with patch('services.primer.list_documents', return_value=library):
+    with patch('services.db.db_list_documents', return_value=library):
         assert [match['ref_num'] for match in _match_library_references(references, 'mamba', 'alice')] == expected
 
 
-def test_a_paper_added_later_is_linked_from_its_own_reference():
+def test_a_paper_added_later_is_linked_from_its_own_reference(isolated_dirs):
     from services.knowledge_graph import _sync_bidirectional_citations
     pages = [{'page_num': 1, 'text': 'As in (Ivanov and Hoefler, 2021) and (Vaswani and Polosukhin, 2017).'},
              {'page_num': 2, 'text': f'References\n{IVANOV}\n{VASWANI}'}]
     added = {'id': 'attention', 'username': 'alice', 'filename': 'a.pdf', 'metadata': {'title': 'Attention Is All You Need'}}
-    with patch('services.knowledge_graph._list_research_documents', return_value=[added, {'id': 'mamba'}]), \
-         patch('services.primer.list_documents', return_value=[]), \
+    with patch('services.db.db_list_documents', side_effect=lambda username, document_mode=None: [added, {'id': 'mamba'}] if document_mode else []), \
          patch('services.library.get_pdf_path', return_value='x.pdf'), \
          patch('services.library.patch_document_metadata'), \
          patch('services.cache.get_cached_pages', return_value=pages), \
