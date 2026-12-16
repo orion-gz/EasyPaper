@@ -30,7 +30,8 @@ _ACCENTS = '¨´`ˇ˜¸ˆ˚˘˙˝˛̀-ͯ'
 _UPPER = 'A-Z' + ''.join(chr(code) for code in range(0xC0, 0x250) if chr(code).isupper())
 SURNAME = rf"(?:[{_ACCENTS}]\s?)?[{_UPPER}](?:[^\W\d_]|[{_ACCENTS}'’‑-])+"
 PARTICLES = r'(?:(?:van|von|der|den|de|del|della|di|da|dos|du|la|le|ten|ter|el|al|bin|ibn)\s+)*'
-_NAME = rf'{PARTICLES}{SURNAME}'
+# Co-authors may have a two-word surname: "Felleman and Van Essen 1991".
+_NAME = rf'{PARTICLES}{SURNAME}(?:\s+{SURNAME})?'
 _YEAR = r'(?:19|20)\d{2}'
 _YEARS = (rf'{_YEAR}(?:[a-z](?:\s*,\s*[a-z]\b)+|[a-z]?\b)'
           rf'(?:\s*(?:,|and|&)\s*{_YEAR}[a-z]?\b)*')

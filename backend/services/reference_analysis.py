@@ -9,62 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, m
 from typing import Literal
 
 from config import get_chat_model, get_chat_provider
-from services.citation_matching import citation_matches
-from services.reference_parser import _match_section_header_prefix, _APPENDIX_HEADER_RE
+from services.citation_matching import citation_matches, resolve_key
+from services.reference_parser import document_regions
 
 VERSION = 3
 ROLES = Literal['background', 'method', 'comparison', 'support', 'critique', 'data_tool']
 _inflight = {}
-
-# These are heading matches, not keyword searches inside ordinary sentences.
-_SECTION_HEADINGS = {
-    'intro_related': r'introduction|related work|background|서론|관련 연구|배경',
-    'method': r'methods?|methodology|approach|materials and methods|proposed method|model architecture|training|optimization|방법|방법론|모델 구조|학습',
-    'results': r'results?|experiments?|experimental setup|evaluation|실험|결과|실험 결과',
-    'conclusion': r'conclusions?|discussion|limitations?|discussion and conclusions?|결론|논의|한계',
-}
-_SECTION_PATTERNS = {
-    section: re.compile(rf'(?:{headings})(?:\s*[:–—-]\s*.+)?', re.IGNORECASE)
-    for section, headings in _SECTION_HEADINGS.items()
-}
-
-
-def _section_heading(line):
-    clean = re.sub(r'^#{1,6}\s*', '', line.replace('*', '').strip())
-    clean = re.sub(r'^(?:\d+(?:\.\d+)*[.)]?|[IVX]+[.)]?)\s+', '', clean)
-    return next((section for section, pattern in _SECTION_PATTERNS.items()
-                 if pattern.fullmatch(clean)), None)
-
-
-def _document_regions(pages):
-    """Yield contiguous page regions, sharing reference boundaries with the list parser.
-
-    Preserve a first reference on the header line and never join body text across
-    a removed bibliography. Section state carries across page boundaries.
-    """
-    bibliography, section = False, 'unknown'
-    for page in pages:
-        lines = []
-        for line in (page.get('text') or '').splitlines():
-            remainder = _match_section_header_prefix(line.strip())
-            appendix = _APPENDIX_HEADER_RE.fullmatch(line.replace('*', '').strip())
-            heading = _section_heading(line) if not bibliography else None
-            if remainder is not None or appendix or (heading and heading != section):
-                if lines:
-                    yield page['page_num'], section, bibliography, '\n'.join(lines)
-                lines = []
-                if remainder is not None:
-                    bibliography = True
-                    if remainder:
-                        lines.append(remainder)
-                    continue
-                if appendix:
-                    bibliography, section = False, 'appendix'
-                else:
-                    section = heading
-            lines.append(line)
-        if lines:
-            yield page['page_num'], section, bibliography, '\n'.join(lines)
 
 
 def _sample_contexts(found, limit):
@@ -93,27 +43,35 @@ def _sample_contexts(found, limit):
     return [found[i] for i in sorted(selected)]
 
 
-def collect_contexts(pages, ref_key, limit=12, requested_page=None):
-    """Collect bounded, verbatim contexts with section-balanced sampling."""
-    found, seen = [], {}
-    for page_num, section, bibliography, text in _document_regions(pages):
+def find_contexts(pages, references, style=None):
+    """Every verbatim citation context in the body, by reference key, in reading order."""
+    found, seen = {key: [] for key in references}, {}
+    for page_num, section, bibliography, text in document_regions(pages):
         if bibliography:
             continue
-        for start, end, keys in sorted(citation_matches(text)):
-            if ref_key not in keys:
+        for start, end, cited in sorted(citation_matches(text, style)):
+            keys = list(dict.fromkeys(filter(None, (resolve_key(key, references) for key in cited))))
+            if not keys:
                 continue
             boundary = text.rfind('\n\n', 0, start)
             left = max(boundary + 2 if boundary >= 0 else 0, start - 600)
             right = text.find('\n\n', end)
             right = min(right if right >= 0 else len(text), end + 600)
             quote = text[left:right].strip()
-            identity = (page_num, section, re.sub(r'\s+', ' ', quote))
-            if identity in seen:
-                seen[identity]['grouped'] |= len(keys) > 1
-                continue
-            item = {'page_num': page_num, 'section': section, 'quote': quote, 'grouped': len(keys) > 1}
-            seen[identity] = item
-            found.append(item)
+            for key in keys:
+                identity = (key, page_num, section, re.sub(r'\s+', ' ', quote))
+                if identity in seen:
+                    seen[identity]['grouped'] |= len(cited) > 1
+                    continue
+                item = {'page_num': page_num, 'section': section, 'quote': quote, 'grouped': len(cited) > 1}
+                seen[identity] = item
+                found[key].append(item)
+    return found
+
+
+def collect_contexts(pages, ref_key, limit=12, requested_page=None, style=None, references=None):
+    """Collect bounded, verbatim contexts of one reference with section-balanced sampling."""
+    found = find_contexts(pages, references or {ref_key: ''}, style).get(ref_key, [])
     selected = _sample_contexts(found, limit)
     if requested_page is not None:
         local = [item for item in found if item['page_num'] == requested_page]
@@ -123,23 +81,9 @@ def collect_contexts(pages, ref_key, limit=12, requested_page=None):
 
 
 def ambiguous_author_year(pages, ref_key):
-    """The existing reference map collapses same-author/year entries; never score that collision."""
-    if not re.fullmatch(r"[a-zà-öø-ÿ\-']+\d{4}", ref_key):
-        return False
-    from services.reference_parser import (
-        _AUTHOR_YEAR_ENTRY_BOUNDARY_RE, _AUTHOR_YEAR_ENTRY_START_RE, _YEAR_RE,
-    )
-    bibliography = [text.replace('*', '') for _, _, active, text in _document_regions(pages) if active]
-    text = re.sub(r'\s+', ' ', ' '.join(bibliography)).strip()
-    starts = sorted({0, *(m.end() for m in _AUTHOR_YEAR_ENTRY_BOUNDARY_RE.finditer(text))})
-    matches = set()
-    for start, end in zip(starts, starts[1:] + [len(text)]):
-        entry = text[start:end].strip()
-        author = _AUTHOR_YEAR_ENTRY_START_RE.match(entry)
-        year = _YEAR_RE.search(entry)
-        if author and year and author[1].lower() + (year[1] or year[2]) == ref_key:
-            matches.add(entry)
-    return len(matches) > 1
+    """Two entries share this author and year, so their citations cannot be told apart."""
+    from services.reference_parser import parse_references
+    return ref_key in parse_references(pages).ambiguous
 
 
 class AnalysisOutput(BaseModel):

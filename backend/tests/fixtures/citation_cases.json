@@ -14,5 +14,7 @@
  {"name":"particle surname","style":"author-year","refs":["oord2017"],"text":"VQ-VAE (van den Oord et al., 2017)","keys":["oord2017"]},
  {"name":"diacritics","style":"author-year","refs":["akyurek2023"],"text":"(Aky¨urek et al., 2023) and Akyürek et al. (2023)","keys":["akyurek2023","akyurek2023"]},
  {"name":"narrative","style":"author-year","refs":["li2023"],"text":"Li and Wang (2023) proposed this.","keys":["li2023"]},
+ {"name":"two word co-author","style":"author-year","refs":["felleman1991","delorme1999"],"text":"(Felleman and Van Essen 1991; Delorme, Gautrais, Van Rullen, & Thorpe, 1999)","keys":["felleman1991","delorme1999"]},
+ {"name":"sentence adverb before two authors","style":"author-year","refs":["smith2020"],"text":"However, Smith and Jones (2020) disagree.","keys":["smith2020"]},
  {"name":"ordinary year is not a citation","style":"author-year","refs":["june2026","in2020"],"text":"In June 2026 and In 2020 we ran it.","keys":[]}
 ]

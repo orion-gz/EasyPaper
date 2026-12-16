@@ -1,6 +1,7 @@
 """services/reference_parser.py 테스트 - References/참고문헌 섹션 파싱."""
 
-from services.reference_parser import extract_reference_list
+from services.reference_analysis import collect_contexts
+from services.reference_parser import extract_citation_context, extract_reference_list, parse_references
 
 
 def test_parses_bracket_style_numbered_references():
@@ -212,16 +213,27 @@ def test_parses_keyword_style_bracket_references():
     assert "Deville" in refs["Dev86"]
 
 
-def test_author_year_keeps_first_entry_on_duplicate_key():
-    """같은 저자가 같은 해에 여러 편(2020a/2020b 등)이면 먼저 나온 항목만 유지한다."""
+def test_author_year_keeps_the_letters_that_tell_two_papers_apart():
     pages = [{"page_num": 1, "text": (
         "References\n\n"
         "Kim, S. (2020a). First paper title.\n\n"
         "Kim, S. (2020b). Second paper title."
     )}]
     refs = extract_reference_list(pages)
-    assert set(refs.keys()) == {"kim2020"}
-    assert "First paper title" in refs["kim2020"]
+    assert set(refs.keys()) == {"kim2020a", "kim2020b"}
+    assert "First paper title" in refs["kim2020a"]
+
+
+def test_author_year_keeps_first_entry_when_nothing_tells_two_papers_apart():
+    pages = [{"page_num": 1, "text": (
+        "References\n\n"
+        "Kim, S. (2020). First paper title.\n\n"
+        "Kim, H. (2020). Second paper title."
+    )}]
+    parsed = parse_references(pages)
+    assert set(parsed.entries) == {"kim2020"}
+    assert "First paper title" in parsed.entries["kim2020"]
+    assert parsed.ambiguous == {"kim2020"}
 
 
 def test_author_year_entries_merged_into_single_block_without_line_breaks():
@@ -329,3 +341,173 @@ def test_author_year_stops_before_appendix_section():
     assert set(refs.keys()) == {"zhu2025"}
     assert "Notably" not in refs["zhu2025"]
     assert "Appendix" not in refs["zhu2025"]
+
+
+# ── 본문 인용과 가장 잘 맞는 해석 고르기 ──────────────────────────────────
+
+def test_given_name_first_list_is_keyed_by_cited_surname():
+    pages = [{"page_num": 1, "text": "GPT-4 (Achiam et al., 2023) and EEG (An et al., 2023) matter."},
+             {"page_num": 2, "text": "REFERENCES\nJosh Achiam, Steven Adler, et al. Gpt-4 technical report. arXiv, 2023.\n"
+                                     "**542** **543** Sion An, Soopil Kim, and Sang Hyun Park. Dual attention network. IEEE, 2023."}]
+    parsed = parse_references(pages)
+    assert set(parsed.entries) == {"achiam2023", "an2023"}
+    assert parsed.style == "author-year"
+    assert "542" not in parsed.entries["achiam2023"]
+    assert parsed.entry_pages == {"achiam2023": 2, "an2023": 2}
+    assert parsed.start_page == 2
+
+
+def test_year_after_authors_list():
+    pages = [{"page_num": 1, "text": "Judges have artifacts (Bagaria et al., 2026). Prices are public (Anthropic, 2026)."},
+             {"page_num": 2, "text": "References\n\nAnthropic. 2026. Claude API pricing. Accessed 21 September 2026 (UTC).\n\n"
+                                     "Anshul Bagaria, Sowmya S. Sundaram, and B. Ravindran. 2026. Judging LLM-as-a-judge. "
+                                     "Preprint, arXiv:2609.02942."}]
+    parsed = parse_references(pages)
+    assert set(parsed.entries) == {"bagaria2026", "anthropic2026"}
+    assert "pricing" in parsed.entries["anthropic2026"] and "Judging" not in parsed.entries["anthropic2026"]
+
+
+def test_initials_without_commas_list():
+    """Annual Review style: "LITERATURE CITED" heading and "Surname AB, Surname CD. Year." entries on one line."""
+    pages = [{"page_num": 1, "text": "Shape is hard (Todd 2004, Tong 2018) for infants (Teller 1998)."},
+             {"page_num": 2, "text": "**LITERATURE CITED**\n\nTeller DY. 1998. Spatial aspects of infant vision. Vis. Res. 38:3275–82 "
+                                     "Todd JT. 2004. The visual perception of 3D shape. Trends Cogn. Sci. 8:115–21 "
+                                     "Tong F. 2018. Foundations of vision. In Handbook, ed. J Serences, pp. 1–61"}]
+    parsed = parse_references(pages)
+    assert set(parsed.entries) == {"teller1998", "todd2004", "tong2018"}
+    assert parsed.entries["todd2004"].startswith("Todd JT. 2004.") and "Tong" not in parsed.entries["todd2004"]
+
+
+def test_two_word_surname_is_keyed_the_way_the_body_cites_it():
+    pages = [{"page_num": 1, "text": "Code models (Ben Allal et al., 2024) and sound (van den Oord et al., 2017)."},
+             {"page_num": 2, "text": "References\n\nBen Allal, L., Li, R., and Kocetkov, D. SantaCoder. In DL4C, 2024.\n\n"
+                                     "van den Oord, A., Vinyals, O., and Kavukcuoglu, K. Neural discrete representation learning. "
+                                     "In NeurIPS, 2017."}]
+    parsed = parse_references(pages)
+    assert set(parsed.entries) == {"allal2024", "oord2017"}
+
+
+def test_stray_numbered_marker_does_not_replace_author_year_list():
+    pages = [{"page_num": 1, "text": "We tune (Akiba et al., 2019) on chips (Akopyan et al., 2015; Bal & Sengupta, 2024)."},
+             {"page_num": 2, "text": "References\n\nAkiba, T., Sano, S., and Koyama, M. Optuna: a framework. In KDD, 2019.\n\n"
+                                     "Akopyan, F., Sawada, J., and Modha, D. Truenorth: a chip. IEEE Trans., 2015. 1. Supplement\n\n"
+                                     "Bal, M. and Sengupta, A. P-spikessm: spiking state space models. In ICLR, 2024."}]
+    parsed = parse_references(pages)
+    assert set(parsed.entries) == {"akiba2019", "akopyan2015", "bal2024"}
+
+
+PLAIN_LIST = ("References 1. Gold, J. & Sekuler, A. Signal but not noise. Nature 402, 176–178 (1999). "
+              "2. Lu, Z. L. & Dosher, B. A. External noise. Vis. Res. 38, 1183–1198 (1998). "
+              "3. Kwon, M. & Legge, G. E. Spatial cutoffs. Vis. Res. 51, 1995–2007 (2011).")
+
+
+def test_superscript_style_is_detected_for_plain_numbered_list():
+    pages = [{"page_num": 1, "text": "Learning changes signal1 and noise is filtered by attention2,3."},
+             {"page_num": 2, "text": PLAIN_LIST}]
+    parsed = parse_references(pages)
+    assert parsed.style == "superscript" and len(parsed.entries) == 3
+
+
+def test_plain_numbered_list_cited_with_brackets_stays_bracket():
+    pages = [{"page_num": 1, "text": "Learning changes signal [1] and noise is filtered [2, 3] after conv1 and conv2."},
+             {"page_num": 2, "text": PLAIN_LIST}]
+    assert parse_references(pages).style == "bracket"
+
+
+def test_split_numbered_sections_are_merged_and_body_resumes():
+    pages = [{"page_num": 1, "text": "Introduction\nBrains age1 and models learn2,3."},
+             {"page_num": 2, "text": PLAIN_LIST},
+             {"page_num": 3, "text": "**Methods**\n\nWe train on the ABCD dataset4 and on OASIS5 scans."},
+             {"page_num": 4, "text": "**References** 4. Haist, F. & Jernigan, T. L. ABCD release. (2023). "
+                                     "5. LaMontagne, P. J. et al. OASIS-3. Preprint (2019)."}]
+    parsed = parse_references(pages)
+    assert list(parsed.entries) == ["1", "2", "3", "4", "5"]
+    assert parsed.entry_pages["3"] == 2 and parsed.entry_pages["4"] == 4
+    assert parsed.start_page == 2
+    contexts = collect_contexts(pages, "4", style="superscript")
+    assert [(c["page_num"], c["section"]) for c in contexts] == [(3, "method")]
+    assert "ABCD dataset" in extract_citation_context(pages, "4", style="superscript")
+
+
+def test_headerless_list_after_body_is_found():
+    entries = [f"[{n}] A. Author{n} and B. Writer. Paper number {n}. In ICML, 20{10 + n}." for n in range(1, 7)]
+    pages = [{"page_num": 1, "text": "We follow [1] and [2]."}, {"page_num": 2, "text": "As shown in [3-6], it works."},
+             {"page_num": 3, "text": "\n\n".join(entries)}]
+    parsed = parse_references(pages)
+    assert len(parsed.entries) == 6 and parsed.start_page == 3
+    assert [c["page_num"] for c in collect_contexts(pages, "3")] == [2]
+
+
+def test_headerless_author_year_list_after_body_is_found():
+    names = ("Smith", "Jones", "Brown", "Clark", "Davis", "Evans")
+    entries = [f"{name}, A., and Moore, B. A study of topic {n}. Journal of Things, 20{10 + n}." for n, name in enumerate(names)]
+    pages = [{"page_num": 1, "text": "Prior work (Smith & Moore, 2010) exists."}, {"page_num": 2, "text": "We close here."},
+             {"page_num": 3, "text": "\n\n".join(entries)}]
+    parsed = parse_references(pages)
+    assert set(parsed.entries) == {f"{name.lower()}20{10 + n}" for n, name in enumerate(names)}
+    assert parsed.start_page == 3 and parsed.style == "author-year"
+
+
+def test_documents_without_references_stay_empty():
+    slides = [{"page_num": 1, "text": "Chapter 1"}, {"page_num": 2, "text": (
+        "1. Introduction\n2. Packet switching\n3. Circuit switching\n4. Delay\n5. Throughput\n6. Security")}]
+    report = [{"page_num": 1, "text": "Annual report"}, {"page_num": 2, "text": (
+        "Sales rose in 2021. However, Asia fell in 2022. Moreover, Europe grew in 2023. In June 2024, we opened an office. "
+        "Finally, costs fell in 2025. Next, the board met in 2026.")}]
+    for pages in (slides, report):
+        parsed = parse_references(pages)
+        assert (parsed.entries, parsed.style, parsed.start_page) == ({}, None, None)
+
+
+def test_uncited_reference_is_kept_with_its_entry_page():
+    pages = [{"page_num": 1, "text": "We follow [1]."},
+             {"page_num": 2, "text": "References\n\n[1] A. Author. Cited paper. 2020."},
+             {"page_num": 3, "text": "[2] B. Writer. Never cited paper. 2021."}]
+    parsed = parse_references(pages)
+    assert parsed.entry_pages == {"1": 2, "2": 3}
+    assert collect_contexts(pages, "2") == []
+
+
+def test_lettered_appendix_after_references_is_body_again():
+    pages = [{"page_num": 1, "text": "We follow [1]."},
+             {"page_num": 2, "text": "References\n\n[1] A. Author. Cited paper. 2020.\n\n**A** **Data and prompts**\n\nThe data follows [1]."}]
+    assert parse_references(pages).entries == {"1": "A. Author. Cited paper. 2020."}
+    assert [c["section"] for c in collect_contexts(pages, "1")] == ["unknown", "appendix"]
+
+
+def test_title_that_looks_like_an_author_does_not_split_an_entry():
+    """"Old Optimizer, New Norm" has the shape of "Surname, Name", and the first half would lose its year."""
+    pages = [{"page_num": 1, "text": "Norms matter (Bernstein and Newhouse 2024) as do others (Bi et al. 2024)."},
+             {"page_num": 2, "text": "References\n\nBernstein, Jeremy and Laker Newhouse. Old Optimizer, New Norm: An Anthology. 2024. "
+                                     "arXiv: 2409.20325.\n\nBi, Xiao et al. Deepseek llm. 2024. arXiv: 2401.02954."}]
+    parsed = parse_references(pages)
+    assert set(parsed.entries) == {"bernstein2024", "bi2024"}
+    assert "Old Optimizer, New Norm" in parsed.entries["bernstein2024"]
+
+
+def test_prose_after_an_author_year_list_is_not_a_reference():
+    pages = [{"page_num": 1, "text": "Conformers (Song et al. 2022) and ATM (Zhou et al. 2024) decode EEG."},
+             {"page_num": 2, "text": "References\n\nSong, Y.; and Gao, X. 2022. Eeg conformer. IEEE Trans. "
+                                     "Zhou, Q.; and He, H. 2024. Clip-mused. In ICLR."},
+             {"page_num": 3, "text": "Below, we provide details of (Song et al. 2022).\n\n"
+                                     "Thus, ViEEG gains come from segmentation (Zhou et al. 2024). "
+                                     "Notably, ViEEG stays fast (Song et al. 2022)."}]
+    assert set(parse_references(pages).entries) == {"song2022", "zhou2024"}
+
+
+def test_running_heads_stay_out_of_entries():
+    head = "Under review as a conference paper at ICLR 2025"
+    pages = [{"page_num": 1, "text": f"{head}\nGiven (Glorot et al., 2011) and (Grootswagers & Hebart, 2022)."},
+             {"page_num": 2, "text": f"{head}\nReferences\n\nXavier Glorot, Antoine Bordes, and Yoshua Bengio. Deep sparse rectifiers. "
+                                     "In AISTATS, pp. 315–323. JMLR Workshop and Conference Proceedings, 2011."},
+             {"page_num": 3, "text": f"{head}\n\nTijl Grootswagers and Martin N Hebart. Human eeg recordings. Scientific Data, 2022."}]
+    parsed = parse_references(pages)
+    assert set(parsed.entries) == {"glorot2011", "grootswagers2022"}
+    assert not any("Under review" in text for text in parsed.entries.values())
+
+
+def test_organisation_is_keyed_by_the_word_next_to_the_year():
+    pages = [{"page_num": 1, "text": "Prices (TypeSafe AI, 2026a) and models (TypeSafe AI, 2026b) are public."},
+             {"page_num": 2, "text": "References\n\nTypeSafe AI. 2026a. Pricing. Accessed 20 September 2026.\n\n"
+                                     "TypeSafe AI. 2026b. Models. Accessed 20 September 2026."}]
+    assert set(parse_references(pages).entries) == {"ai2026a", "ai2026b"}

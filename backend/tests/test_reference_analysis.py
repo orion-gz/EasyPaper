@@ -140,7 +140,7 @@ def test_concurrent_requests_coalesce(isolated_dirs):
 
 def test_author_year_collision_is_not_attributed_to_first_reference():
     pages = [{'page_num': 1, 'text': 'Smith (2020) proposed this.\nReferences\n'
-              'Smith, A. (2020a). First title.\nSmith, A. (2020b). Second title.'}]
+              'Smith, A. (2020). First title.\nSmith, A. (2020). Second title.'}]
     assert ambiguous_author_year(pages, 'smith2020')
     assert not ambiguous_author_year(pages, '1')
 
@@ -192,7 +192,7 @@ def test_references_word_in_body_is_not_a_bibliography_header():
 @pytest.mark.parametrize('header', ['References', '**References**', 'Bibliography', '참고문헌'])
 def test_inline_first_reference_participates_in_collision_detection(header):
     pages = [{'page_num': 1, 'text': f'Smith (2020) introduced the method.\n{header} '
-              'Smith, A. (2020a). First title.\nSmith, A. (2020b). Second title.'}]
+              'Smith, A. (2020). First title.\nSmith, A. (2020). Second title.'}]
     assert ambiguous_author_year(pages, 'smith2020')
     assert all('First title' not in context['quote'] for context in collect_contexts(pages, 'smith2020'))
 
@@ -200,7 +200,7 @@ def test_inline_first_reference_participates_in_collision_detection(header):
 def test_inline_reference_collision_returns_no_score_without_model(test_client, isolated_dirs):
     create_doc(isolated_dirs)
     pages = [{'page_num': 1, 'text': 'Smith (2020) introduced the method.\nReferences '
-              'Smith, A. (2020a). First title.\nSmith, A. (2020b). Second title.'}]
+              'Smith, A. (2020). First title.\nSmith, A. (2020). Second title.'}]
     with patch('services.library.get_pdf_path', return_value='/fake.pdf'), \
          patch('services.cache.get_cached_pages', return_value=pages), \
          patch('services.reference_analysis.generate_analysis', new=AsyncMock()) as generate:

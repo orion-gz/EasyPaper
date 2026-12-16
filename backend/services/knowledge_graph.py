@@ -277,7 +277,7 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
         extract_doi,
         extract_paper_identifiers,
         extract_reference_fingerprints,
-        extract_reference_list,
+        parse_references,
     )
     from services.primer import _LIBRARY_MATCH_THRESHOLD, _match_library_references, _normalize_words
     from services.db import db_upsert_paper_edge
@@ -297,11 +297,11 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
         patch_document_metadata(doc_id, meta_patch)
 
     # 1. Forward citations: doc_id -> existing library papers
-    reference_map = extract_reference_list(pages)
-    if reference_map:
-        matches = _match_library_references(reference_map, doc_id, username)
+    parsed = parse_references(pages)
+    if parsed.entries:
+        matches = _match_library_references(parsed.entries, doc_id, username)
         for m in matches:
-            context = extract_citation_context(pages, m["ref_num"])
+            context = extract_citation_context(pages, m["ref_num"], style=parsed.style)
             relation = classify_citation_relation(context)
             detail: Dict[str, Any] = {
                 "ref_num": m["ref_num"],
@@ -330,10 +330,8 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
         other_pages = get_cached_pages(other_id, other_pdf)
         if not other_pages:
             continue
-        other_refs = extract_reference_list(other_pages)
-        if not other_refs:
-            continue
-        for ref_num, ref_text in other_refs.items():
+        other_refs = parse_references(other_pages)
+        for ref_num, ref_text in other_refs.entries.items():
             ref_doi = extract_doi(ref_text)
             ref_arxiv = extract_arxiv_id(ref_text)
             match_method = None
@@ -346,7 +344,7 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
                 if ref_words and len(target_words & ref_words) / len(target_words) >= _LIBRARY_MATCH_THRESHOLD:
                     match_method = "title"
             if match_method:
-                context = extract_citation_context(other_pages, ref_num)
+                context = extract_citation_context(other_pages, ref_num, style=other_refs.style)
                 relation = classify_citation_relation(context)
                 detail = {
                     "ref_num": ref_num,
