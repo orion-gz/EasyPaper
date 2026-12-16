@@ -1,6 +1,6 @@
 const QUOTED_TITLE_RE = /["“]([^"”]{8,300})["”]/
 const YEAR_RE = /\b(?:19|20)\d{2}[a-z]?\b/i
-const VENUE_RE = /\b(?:proceedings|conference|journal|transactions|workshop|symposium|arxiv|volume|vol\.?|issue|no\.?|pages?|pp\.?|publisher|press|doi)\b/i
+const VENUE_RE = /\b(?:proceedings|in advances|conference|journal|transactions|workshop|symposium|arxiv|volume|vol\.?|issue|no\.?|pages?|pp\.?|publisher|press|doi)\b/i
 
 function cleanTitleCandidate(value) {
   return (value || '')

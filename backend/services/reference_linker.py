@@ -73,7 +73,7 @@ _QUOTED_TITLE_RE = re.compile(r'["“]([^"”]{8,300})["”]')
 _DOI_RE = re.compile(r'10\.\d{4,9}/[-._;()/:A-Za-z0-9]+', re.IGNORECASE)
 _YEAR_RE = re.compile(r'\b(?:19|20)\d{2}[a-z]?\b', re.IGNORECASE)
 _VENUE_RE = re.compile(
-    r'\b(?:proceedings|conference|journal|transactions|workshop|symposium|'
+    r'\b(?:proceedings|in advances|conference|journal|transactions|workshop|symposium|'
     r'arxiv|volume|vol\.?|issue|no\.?|pages?|pp\.?|publisher|press|doi)\b',
     re.IGNORECASE,
 )

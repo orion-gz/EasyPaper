@@ -25,6 +25,10 @@ test('제목만큼 긴 저자 목록을 제목으로 고르지 않는다', () =>
   ]) assert.equal(extractCitationTitle(citation), title)
 })
 
+test('학회 논문집 이름을 제목으로 고르지 않는다', () => {
+  assert.equal(extractCitationTitle('Vinyals & Kaiser, Koo, Petrov, Sutskever, and Hinton. Grammar as a foreign language. In Advances in Neural Information Processing Systems, 2015.'), 'Grammar as a foreign language')
+})
+
 test('APA 형식에서 저자, 게재처, DOI를 제외하고 제목을 추출한다', () => {
   assert.equal(extractCitationTitle('Smith, J., Doe, A. (2020). Reliable Widget Detection at Scale. Journal of Widgets, 4(2), 10-20. https://doi.org/10.1234/widgets'), 'Reliable Widget Detection at Scale')
 })

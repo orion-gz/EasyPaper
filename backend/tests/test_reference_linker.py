@@ -174,6 +174,12 @@ def test_extract_search_query_skips_an_author_list_as_long_as_the_title(citation
     assert _extract_search_query(citation) == title
 
 
+def test_extract_search_query_does_not_take_the_proceedings_for_the_title():
+    citation = ("Vinyals & Kaiser, Koo, Petrov, Sutskever, and Hinton. Grammar as a foreign language. "
+                "In Advances in Neural Information Processing Systems, 2015.")
+    assert _extract_search_query(citation) == "Grammar as a foreign language"
+
+
 def test_extract_search_query_cleans_apa_citation():
     citation = (
         "Smith, J., Doe, A. (2020). Reliable Widget Detection at Scale. "
