@@ -1,8 +1,8 @@
 # Related work and reading value
 
 EasyPaper rates every reference of a research paper in one AI call and shows the
-same result in the sidebar, on the citations in the text and in the citation
-preview.
+same result in the sidebar, on the citations in the text, in the citation preview
+and in the research graph.
 
 ## What the reader sees
 
@@ -21,6 +21,24 @@ preview.
 paper once when it opens. It is off by default; a button in the tab and in the
 preview starts the ranking by hand. A paper in a background tab waits until it is
 shown. A stored result is always shown without a new AI call.
+
+## In the research graph
+
+- **Links between your papers**: when the citing paper has a ranking, its citation
+  links show how the cited paper is used, why it is cited, its concepts and the
+  relevance. A more relevant link is drawn wider. Without a ranking a link keeps the
+  earlier rule-based description.
+- **Show related work**: select one paper and press the button to see those of its ten
+  most related references that are not in your library. They are dashed, temporary
+  nodes: they are not saved, do not count in the statistics and disappear when
+  another paper is selected. From a node you can look up the paper and import it. If
+  the paper has no ranking, the button offers to start one; the graph never starts
+  one by itself.
+
+A library paper is matched to a reference by DOI, then arXiv ID, then title (70% of
+the words; all of them for a title of up to four words). Each library paper takes its
+surest reference, so "Attention Is All You Need" is not linked through "Data Movement
+is All You Need".
 
 ## What the numbers mean
 
