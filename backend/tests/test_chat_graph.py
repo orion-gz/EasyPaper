@@ -431,3 +431,70 @@ def test_graph_stream_enable_ui_false_strips_stray_skill_marker_and_mermaid_fast
     assert "rgchat-doc-1" in ephemeral_capture["system_prompt"]
     assert "rgchat-doc-2" not in ephemeral_capture["system_prompt"]
     assert "rgchat-doc-2" not in ephemeral_capture["user_prompt"]
+
+
+def test_graph_stream_ephemeral_a2ui_evidence_interleaves_all_active_papers(
+    test_client, isolated_dirs, monkeypatch,
+):
+    db = isolated_dirs["db"]
+    doc_ids = [f"rgchat-doc-{i}" for i in (1, 2, 3, 4)]
+    for i, doc_id in zip((1, 2, 3, 4), doc_ids):
+        title = f"Graph Paper {i}"
+        meta = {
+            "title": title,
+            "document_mode": "research",
+            "summary": f"META-SUMMARY-{i} " + ("s" * 550),
+        }
+        db.db_save_document(doc_id, "testuser", f"{doc_id}.pdf", f"/x/{doc_id}.pdf", 5, meta)
+        chat_module.sessions[doc_id] = {
+            "pdf_path": f"/x/{doc_id}.pdf",
+            "filename": f"{doc_id}.pdf",
+            "pages": [
+                {
+                    "page_num": p,
+                    "text": f"GRAPH-CHUNK-{i}-P{p} transformer attention architecture details " + ("w" * 1200),
+                }
+                for p in (1, 2, 3, 4, 5)
+            ],
+            "total_pages": 5,
+            "metadata": meta,
+            "from_library": True,
+            "username": "testuser",
+        }
+
+    ephemeral_user_prompts = []
+
+    async def fake_stream(system_prompt, history_messages, usage_label=None, **_kwargs):
+        if usage_label == "a2ui_skill":
+            ephemeral_user_prompts.append(history_messages[-1]["content"])
+            yield '<a2ui>root = Text(text="graph ok")</a2ui>'
+            return
+        yield "네 편 논문의 transformer 방법 비교입니다."
+
+    monkeypatch.setattr(chat_module, "stream_chat", fake_stream)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+
+    res = _ask(
+        test_client,
+        new_conversation=True,
+        primary_doc_id="rgchat-doc-1",
+        related_doc_ids=["rgchat-doc-2", "rgchat-doc-3", "rgchat-doc-4"],
+        messages=[{"role": "user", "content": "Compare transformer attention across these papers"}],
+        requested_skills=["a2ui"],
+    )
+    assert res.status_code == 200
+    assert len(ephemeral_user_prompts) == 1
+    user_prompt = ephemeral_user_prompts[0]
+    assert "[Supporting Evidence]" in user_prompt
+    ev_section = user_prompt.split("[Supporting Evidence]\n", 1)[1].split("\n\nOutput ONLY ONE", 1)[0]
+    ev_lines = ev_section.splitlines()
+
+    # All 4 papers' metadata appear first, followed by interleaved retrieved chunks from every paper
+    for i, doc_id in zip((1, 2, 3, 4), doc_ids):
+        assert f"[paper_{doc_id}]" in ev_section
+        assert f"META-SUMMARY-{i}" in ev_section
+        assert f"GRAPH-CHUNK-{i}-" in ev_section
+
+    first_chunk_idx = next(idx for idx, line in enumerate(ev_lines) if "GRAPH-CHUNK-" in line)
+    last_meta_idx = max(idx for idx, line in enumerate(ev_lines) if "[paper_rgchat-doc-" in line)
+    assert last_meta_idx < first_chunk_idx

@@ -388,3 +388,62 @@ def test_compare_stream_mermaid_fast_path_emits_diagram_without_mutating_streame
     msgs = test_client.get(f"/api/conversations/{conv_id}/messages").json()["messages"]
     assert "```mermaid" in msgs[-1]["content"]
     assert msgs[-1]["ui"] == ui
+
+
+def test_compare_stream_ephemeral_a2ui_evidence_interleaves_all_active_papers(
+    test_client, isolated_dirs, monkeypatch,
+):
+    db = isolated_dirs["db"]
+    names = ("a", "b", "c", "d", "e")
+    doc_ids = [f"cmp-doc-{n}" for n in names]
+    for n, doc_id in zip(names, doc_ids):
+        title = f"Paper {n.upper()}"
+        db.db_save_document(doc_id, "testuser", f"{doc_id}.pdf", f"/x/{doc_id}.pdf", 3, {"title": title})
+        chat_module.sessions[doc_id] = {
+            "pdf_path": f"/x/{doc_id}.pdf",
+            "filename": f"{doc_id}.pdf",
+            "pages": [
+                {"page_num": p, "text": f"UNIQUE-{n}-P{p} " + ("x" * 1200)}
+                for p in (1, 2, 3)
+            ],
+            "total_pages": 3,
+            "metadata": {"title": title},
+            "from_library": True,
+            "username": "testuser",
+        }
+
+    ephemeral_user_prompts = []
+
+    async def fake_stream(system_prompt, history_messages, usage_label=None, **_kwargs):
+        if usage_label == "a2ui_skill":
+            ephemeral_user_prompts.append(history_messages[-1]["content"])
+            yield (
+                "<a2ui>\n"
+                'root = CompareDiff(title="All Papers", leftTitle="A", rightTitle="E", '
+                'items=[{aspect:"Method", left:"A", right:"E", '
+                'left_doc_id:"cmp-doc-a", left_page_num:1, right_doc_id:"cmp-doc-e", right_page_num:1}])\n'
+                "</a2ui>"
+            )
+            return
+        yield "다섯 편 논문 비교 설명입니다."
+
+    monkeypatch.setattr(chat_module, "stream_chat", fake_stream)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+
+    res = test_client.post(
+        "/api/chat/compare/stream",
+        json={
+            "doc_ids": doc_ids,
+            "new_conversation": True,
+            "messages": [{"role": "user", "content": "다섯 편 비교해줘"}],
+            "requested_skills": ["a2ui"],
+        },
+    )
+    assert res.status_code == 200
+    assert len(ephemeral_user_prompts) == 1
+    user_prompt = ephemeral_user_prompts[0]
+    assert "[Supporting Evidence]" in user_prompt
+    ev_section = user_prompt.split("[Supporting Evidence]\n", 1)[1].split("\n\nOutput ONLY ONE", 1)[0]
+    for n, doc_id in zip(names, doc_ids):
+        assert f"doc_id={doc_id}" in ev_section
+        assert f"UNIQUE-{n}-P1" in ev_section

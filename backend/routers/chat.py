@@ -386,6 +386,17 @@ def _append_turn_skill_headers(
         turn_header.append(queued_note)
 
 
+def _interleave_round_robin(groups: Sequence[Sequence[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """Interleave per-document evidence lists so every active paper appears before later slices."""
+    result: List[Dict[str, Any]] = []
+    max_len = max((len(group) for group in groups), default=0)
+    for idx in range(max_len):
+        for group in groups:
+            if idx < len(group):
+                result.append(group[idx])
+    return result
+
+
 async def _stream_live_turn_with_filters(
     token_stream,
     *,
@@ -1149,7 +1160,8 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
     excluded_set = {str(x).strip() for x in data.excluded_doc_ids if str(x).strip()}
     meta_items: List[dict] = []
     chunk_items: List[dict] = []
-    graph_skill_evidence: List[Dict[str, Any]] = []
+    graph_skill_metas: List[Dict[str, Any]] = []
+    graph_skill_chunks_by_doc: List[List[Dict[str, Any]]] = []
     for doc_id, doc in zip(doc_ids, docs):
         is_primary = doc_id == primary_doc_id
         role_label = "핵심 선택 논문" if is_primary else "관련 참조 논문"
@@ -1161,8 +1173,10 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
             "evidence_id": f"paper_{doc_id}", "page_num": 0, "section": label[doc_id], "content_revision": 1,
             "quote": meta_quote,
         })
-        if not whiteboard and doc_id not in excluded_set:
-            graph_skill_evidence.append({
+        doc_skill_chunks: List[Dict[str, Any]] = []
+        include_for_skill = (not whiteboard) and (doc_id not in excluded_set)
+        if include_for_skill:
+            graph_skill_metas.append({
                 "evidence_id": f"paper_{doc_id}",
                 "doc_id": doc_id,
                 "quote": meta_quote,
@@ -1184,8 +1198,21 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                                        content_revision=int(session_obj.get("content_revision") or 1))
                 for item in ctx.evidence:
                     chunk_items.append({**item, "section": f"{label[doc_id]} {item['section']}".strip()})
-                    if not whiteboard and doc_id not in excluded_set:
-                        graph_skill_evidence.append({**item, "doc_id": doc_id})
+                    if include_for_skill:
+                        doc_skill_chunks.append({**item, "doc_id": doc_id})
+        if include_for_skill and doc_skill_chunks:
+            graph_skill_chunks_by_doc.append(doc_skill_chunks)
+
+    active_graph_count = max(1, len(graph_skill_metas))
+    graph_meta_cap = min(800, 1800 // active_graph_count)
+    graph_chunk_cap = min(1000, 3000 // active_graph_count)
+    graph_skill_evidence: List[Dict[str, Any]] = [
+        {**item, "quote": str(item.get("quote") or "")[:graph_meta_cap]}
+        for item in graph_skill_metas
+    ] + [
+        {**item, "quote": str(item.get("quote") or "")[:graph_chunk_cap]}
+        for item in _interleave_round_robin(graph_skill_chunks_by_doc)
+    ]
 
     history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
     if history_messages and latest_question != raw_question:
@@ -1413,7 +1440,8 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
     per_doc_budget = COMPARE_TOTAL_CONTEXT_CHARS // len(read_ids)
     paper_blocks = []
     titles = []
-    compare_evidence: List[Dict[str, Any]] = []
+    compare_excerpt_cap = min(1000, 5000 // max(1, len(numbered)))
+    compare_evidence_by_doc: List[List[Dict[str, Any]]] = []
     for idx, doc_id, doc in numbered:
         if not await asyncio.to_thread(ensure_session, doc_id):
             raise HTTPException(status_code=404, detail=f"'{doc.get('filename')}' 문서를 불러올 수 없습니다.")
@@ -1423,23 +1451,25 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
 
         pages = sessions[doc_id].get("pages", [])
         paper_text = ""
-        excerpts_added = 0
+        doc_excerpts: List[Dict[str, Any]] = []
         for p in pages:
             page_text = (p.get("text", "") or "").strip()
             if page_text:
                 page_num = int(p.get("page_num") or 0)
                 paper_text += f"\n\n--- Page {page_num} ---\n{page_text}"
-                if excerpts_added < 3:
-                    compare_evidence.append({
+                if len(doc_excerpts) < 3:
+                    doc_excerpts.append({
                         "doc_id": doc_id,
                         "page_num": page_num or 1,
-                        "quote": f"[논문 {idx}: {title}] {page_text[:1000]}",
+                        "quote": f"[논문 {idx}: {title[:80]}] {page_text}"[:compare_excerpt_cap],
                     })
-                    excerpts_added += 1
+        if doc_excerpts:
+            compare_evidence_by_doc.append(doc_excerpts)
         if len(paper_text) > per_doc_budget:
             paper_text = paper_text[:per_doc_budget] + "\n\n[이하 본문 생략]"
 
         paper_blocks.append(f"\n\n===== 논문 {idx}: {title} =====\n{paper_text}")
+    compare_evidence = _interleave_round_robin(compare_evidence_by_doc)
 
     from config import get_chat_provider
     provider = get_chat_provider()
