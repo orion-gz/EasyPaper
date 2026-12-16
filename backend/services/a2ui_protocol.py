@@ -252,96 +252,17 @@ def build_a2ui_prompt_instructions(
     allow_sandbox_visual: bool = False,
     allowed_docs: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
-    """Build compact prompt instructions for EasyPaper's Option B A2UI Line DSL."""
-    if surface_kind == "compare":
-        use_hint = (
-            "Prefer CompareDiff, Table, LineScatterChart, Metric, BarChart, Timeline, Tabs, CitationChip, "
-            "and Button(jump_page/open_document/ask_followup) when comparing papers, assumptions, trade-offs, or metrics."
-        )
-        specialized_block = """  * Comparison & Visual Primitives:
-    - CompareDiff(title, leftTitle, rightTitle, leftTone, rightTone, items=[{aspect, left, right, left_doc_id, left_page_num, right_doc_id, right_page_num}], caption)
-    - LineScatterChart(title, mode="line"|"scatter"|"both", xScale="linear"|"log", xLabel, yLabel, series=[{label, color, dashed, points=[{x, y, label, highlight, doc_id, page_num}]}], caption)
-    - Timeline(title, events=[{date, title, summary, badge, highlight, doc_id, page_num}], caption)
-    - ArchitectureDiagram(title, direction="TB"|"BT"|"LR", nodes=[{id, label, shape, kind, badge, stack, span, detail, page_num, doc_id}], edges=[{from, to, label, style}], caption)"""
-    elif surface_kind == "graph":
-        use_hint = (
-            "Prefer Timeline (for research lineage), CompareDiff, Table, Card, Tabs, Metric, CitationChip, "
-            "and Button(open_document/compare_docs/ask_followup) when synthesizing relationships, citations, or concepts across graph papers."
-        )
-        specialized_block = """  * Graph Synthesis Primitives:
-    - Timeline(title, events=[{date, title, summary, badge, highlight, doc_id, page_num}], caption)
-    - CompareDiff(title, leftTitle, rightTitle, leftTone, rightTone, items=[{aspect, left, right, left_doc_id, left_page_num, right_doc_id, right_page_num}], caption)
-    - LineScatterChart(title, mode="line"|"scatter"|"both", xScale="linear"|"log", xLabel, yLabel, series=[{label, color, dashed, points=[{x, y, label, highlight, doc_id, page_num}]}], caption)"""
-    elif document_mode == "general":
-        use_hint = (
-            f"For general document ({document_type}), prefer AlgorithmStepper for step-by-step procedures, "
-            "Timeline for schedules/revisions, CompareDiff for option/clause contrasts, CheckBox/Collapsible checklists, "
-            "Table for options/rules, Metric/BarChart for figures, ChoiceGroup for quizzes or forms, and CitationChip/Button."
-        )
-        specialized_block = """  * Structured Document Primitives:
-    - AlgorithmStepper(title, steps=[{title, code, detail, state=[{name, value}], page_num, doc_id}], caption)
-    - Timeline(title, events=[{date, title, summary, badge, highlight, doc_id, page_num}], caption)
-    - CompareDiff(title, leftTitle, rightTitle, leftTone, rightTone, items=[{aspect, left, right, left_doc_id, left_page_num, right_doc_id, right_page_num}], caption)
-    - FormulaExplorer(title, latex, terms=[{symbol, name, role, color, page_num, doc_id}], params=[{name, label, min, max, step, defaultValue, unit}], curves=[{label, expr, color, dashed}], xRange=[min, max], xLabel, yLabel, page_num, doc_id)"""
-    else:
-        use_hint = (
-            f"For research document ({document_type}), prefer ArchitectureDiagram for model/pipeline architectures, "
-            "FormulaExplorer for equations & parameter curves, AlgorithmStepper for algorithms/pseudocode, "
-            "LineScatterChart for training/scaling/Pareto curves, MatrixHeatmap for attention/confusion/2D ablation grids, "
-            "CompareDiff for baseline vs proposed trade-offs, Timeline for related work lineage, and Metric/BarChart/Table/ChoiceGroup/CitationChip."
-        )
-        specialized_block = """  * Scientific & Research Primitives:
-    - ArchitectureDiagram(title, direction="TB"|"BT"|"LR", nodes=[{id, label, shape, kind="input"|"module"|"attention"|"loss"|"data"|"output", badge, stack=true|"h"|"×N", span=true, detail, page_num, doc_id}], edges=[{from, to, label, style="solid"|"dashed"}], caption)
-      (Use `direction="BT"` for bottom-to-top ML papers and `stack=true` or `stack="h"`/`"×N"` for 2.5D layered parallel heads/repeated blocks with an optional right-side brace count.)
-    - FormulaExplorer(title, latex, terms=[{symbol, name, role, color, page_num, doc_id}], params=[{name, label, min, max, step, defaultValue, unit}], curves=[{label, expr, color, dashed}], xRange=[min, max], xLabel, yLabel, page_num, doc_id)
-      (Curve `expr` uses `x`, param names, `+ - * / ^`, and `sin/cos/tan/exp/log/ln/sqrt/abs/tanh/sigmoid/relu/min/max/pi/e`.)
-    - AlgorithmStepper(title, steps=[{title, code, detail, state=[{name, value}], page_num, doc_id}], caption)
-    - LineScatterChart(title, mode="line"|"scatter"|"both", xScale="linear"|"log", xLabel, yLabel, series=[{label, color, dashed, points=[{x, y, label, highlight, doc_id, page_num}]}], caption)
-    - MatrixHeatmap(title, rows=[...], cols=[...], values=[[...]], unit, tone="accent"|"info"|"success"|"warning", showValues, page_num, doc_id, caption)
-    - CompareDiff(title, leftTitle, rightTitle, leftTone, rightTone, items=[{aspect, left, right, left_doc_id, left_page_num, right_doc_id, right_page_num}], caption)
-    - Timeline(title, events=[{date, title, summary, badge, highlight, doc_id, page_num}], caption)"""
+    """Build prompt instructions for EasyPaper's Option B A2UI Line DSL via SKILL.md."""
+    from services.skill_registry import render_a2ui_skill_prompt
 
-    docs_block = ""
-    if allowed_docs:
-        lines = []
-        for item in allowed_docs[:8]:
-            did = str(item.get("doc_id") or "").strip()
-            title = str(item.get("title") or did).strip()[:80]
-            pages = item.get("total_pages")
-            page_part = f", {pages}p" if pages else ""
-            if did:
-                lines.append(f'  - doc_id="{did}" ({title}{page_part})')
-        if lines:
-            docs_block = "\nAllowed doc_id values:\n" + "\n".join(lines)
-
-    sandbox_block = ""
-    if allow_sandbox_visual:
-        sandbox_block = """
-Optional interactive visualization widget (use ONLY when a custom plot or live simulator genuinely beats built-in scientific/data primitives; max 1 per answer):
-- SandboxVisual(title="...", html=\"\"\"...\"\"\", css=\"\"\"...\"\"\", js=\"\"\"...\"\"\", height=300, fallbackText="...")
-  * Must be 100% self-contained (NO external URLs, NO CDN scripts, NO fetch/network calls, NO location/navigation).
-  * Use EasyPaper CSS variables: var(--ep-bg), var(--ep-surface), var(--ep-text), var(--ep-text-secondary), var(--ep-border), var(--ep-accent), var(--ep-on-accent).
-  * You may call window.easypaper.emitAction({scope:"local", name:"jump_page", page_num:5}) or window.easypaper.resize()."""
-
-    return f"""
-[INTERACTIVE READER UI (A2UI v1.0 LINE DSL — OPTIONAL)]
-Always write a clear, complete Markdown/LaTeX answer first.
-ONLY when an interactive widget genuinely helps the reader (model architectures, equation breakdowns/plots, algorithms, curves, heatmaps, timelines, comparisons, metrics, charts, checklists, quizzes, or quick reader actions), append ONE `<a2ui>...</a2ui>` block at the very end of your response. Do NOT add `<a2ui>` for simple short answers.
-
-Syntax rules (compact Line DSL; put `root` first so it streams top-down):
-- State: `$var = false` or `$/path = 0` (reference in text via `{{{{ /path }}}}` or `visibleWhen={{path:"/var", equals:true}}`)
-- Component: `id = Type(key=value, ...)` (forward references allowed; unquoted object keys allowed)
-- Allowed primitives:
-  * Layout: Column(children, gap), Row(children, gap), Grid(children, columns), Card(title, children, subtitle, badge, tone), Tabs(tabs=[{{id,label,childId}}], defaultTabId), Collapsible(title, children, defaultOpen, badge, page_num, doc_id)
-  * Display & Data: Text(text, variant="body"|"heading"|"subheading"|"caption"|"quote"), Badge(label, tone), Metric(label, value, delta, note, page_num, doc_id), Progress(label, value, max), Table(title, columns=[{{key,label}}], rows=[{{...}}], sortable=true, searchable=false), BarChart(title, items=[{{label,value,displayValue,note}}], unit)
-{specialized_block}
-  * Inputs: CheckBox(label, bindPath, defaultChecked, detail, page_num), ChoiceGroup(label, kind="radio"|"checkbox"|"select", bindPath, options=[{{id,label,detail}}], correctOptionId, explanation), TextField(label, bindPath, placeholder, multiline), Slider(label, min, max, step, unit, bindPath, defaultValue)
-  * Reader actions: CitationChip(page_num, label, quote, doc_id, evidence_id), Button(label, variant="primary"|"secondary"|"ghost", action={{scope, name, ...}})
-- Allowed actions:
-  * local: jump_page(page_num, doc_id, quote), open_document(doc_id, page_num), save_memo(title, content, page_num, doc_id, quote), copy_text(text), compare_docs(doc_ids), set_state(path, value), toggle_state(path), reveal_answers()
-  * agent: submit_form(includePaths, prompt), submit_quiz(includePaths, prompt), ask_followup(prompt), deep_dive(prompt)
-- {use_hint}{docs_block}{sandbox_block}
-"""
+    return render_a2ui_skill_prompt(
+        surface_kind,
+        document_mode=document_mode,
+        document_type=document_type,
+        allow_sandbox_visual=allow_sandbox_visual,
+        allowed_docs=allowed_docs,
+        ephemeral=False,
+    )
 
 
 def _find_closing_fence_outside_triple_quotes(text: str, start: int = 0, init_triple: Optional[str] = None) -> Tuple[int, Optional[str]]:
@@ -2269,6 +2190,53 @@ def compile_and_validate_surface_dict(
     }
 
 
+def compile_and_validate_surface_with_reason(
+    raw_block: str,
+    *,
+    surface_id: str,
+    allowed_doc_ids: Set[str],
+    total_pages_by_doc: Dict[str, int],
+    valid_evidence_ids: Optional[Set[str]] = None,
+    default_doc_id: Optional[str] = None,
+    allow_sandbox_visual: bool = False,
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """Compile Line DSL or JSON into a validated A2UI v1.0 surface with failure reason."""
+    if not isinstance(raw_block, str) or not raw_block.strip():
+        return None, "empty"
+    if len(raw_block) > MAX_RAW_A2UI_CHARS:
+        return None, "validation_rejected"
+    stripped = _strip_outer_fences(raw_block)
+    if not stripped:
+        return None, "empty"
+    if len(stripped) > MAX_RAW_A2UI_CHARS:
+        return None, "validation_rejected"
+
+    try:
+        parsed: Optional[Dict[str, Any]] = None
+        if stripped.startswith(("{", "[")):
+            parsed = _parse_json_with_healing(stripped) or parse_a2ui_dsl(stripped)
+        else:
+            parsed = parse_a2ui_dsl(stripped) or _parse_json_with_healing(stripped)
+    except RecursionError:
+        return None, "parse_failed"
+
+    if not parsed or not parsed.get("components"):
+        return None, "parse_failed"
+
+    surface = compile_and_validate_surface_dict(
+        parsed,
+        surface_id=surface_id,
+        allowed_doc_ids=allowed_doc_ids,
+        total_pages_by_doc=total_pages_by_doc,
+        valid_evidence_ids=valid_evidence_ids,
+        default_doc_id=default_doc_id,
+        allow_sandbox_visual=allow_sandbox_visual,
+    )
+    if surface is None:
+        return None, "validation_rejected"
+    return surface, None
+
+
 def compile_and_validate_surface(
     raw_block: str,
     *,
@@ -2280,26 +2248,8 @@ def compile_and_validate_surface(
     allow_sandbox_visual: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Compile Line DSL or JSON into a strictly validated canonical A2UI v1.0 surface."""
-    if not isinstance(raw_block, str) or len(raw_block) > MAX_RAW_A2UI_CHARS:
-        return None
-    stripped = _strip_outer_fences(raw_block)
-    if not stripped or len(stripped) > MAX_RAW_A2UI_CHARS:
-        return None
-
-    try:
-        parsed: Optional[Dict[str, Any]] = None
-        if stripped.startswith(("{", "[")):
-            parsed = _parse_json_with_healing(stripped) or parse_a2ui_dsl(stripped)
-        else:
-            parsed = parse_a2ui_dsl(stripped) or _parse_json_with_healing(stripped)
-    except RecursionError:
-        return None
-
-    if not parsed or not parsed.get("components"):
-        return None
-
-    return compile_and_validate_surface_dict(
-        parsed,
+    surface, _ = compile_and_validate_surface_with_reason(
+        raw_block,
         surface_id=surface_id,
         allowed_doc_ids=allowed_doc_ids,
         total_pages_by_doc=total_pages_by_doc,
@@ -2307,6 +2257,7 @@ def compile_and_validate_surface(
         default_doc_id=default_doc_id,
         allow_sandbox_visual=allow_sandbox_visual,
     )
+    return surface
 
 
 # ── Incremental Stream Splitter ───────────────────────────────────────────────
