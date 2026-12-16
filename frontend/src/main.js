@@ -14,9 +14,9 @@ import { installMemoAlignment, releaseMemoAlignment } from './memoAlignment.js'
 import { createCaptureOverlayManager } from './captureOverlay.js'
 import { renderPinnedCapture } from './pdfViewer.js'
 import './styles/capture-overlay.css'
-import { createReferenceAnalysisController, renderReferenceAnalysis } from './referenceAnalysis.js'
+import { createReferenceRankingController, renderReferenceCards } from './referenceRanking.js'
 import { createFigureExplanationController, renderFigureExplanations, renderFormattedInline, isExplainableFigureTarget, isUnnumberedEquationTarget, figureTargetKey } from './figureExplanation.js'
-import { fetchReferenceAnalysis, analyzeReference, fetchFigureExplanation, explainFigure } from './library.js'
+import { fetchReferenceRanking, runReferenceRanking, analyzeReference, fetchFigureExplanation, explainFigure } from './library.js'
 import { installReaderPreferences, readerFeatureEnabled, onReaderPreferences } from './readerPreferences.js'
 import { initializeDataTransfer } from './dataTransfer.js'
 import { setBeforeServerDownload } from './desktopConnection.js'
@@ -581,6 +581,7 @@ async function persistDocumentLanguageOverride() {
   state.pageInsightCache = {}
   renderDocumentLanguageStatus()
   easyEnglishController?.schedule()
+  syncReferenceRanking()
   showToast(t('viewer:language.saved'), 'success')
 }
 
@@ -6094,7 +6095,7 @@ settingFigureAutoExplain?.addEventListener('change', () => {
 
 settingReferenceAutoAnalysis.addEventListener('change', () => {
   setModeSetting('referenceAutoAnalysis', settingsTranslationModeContext, settingReferenceAutoAnalysis.checked)
-  hideCitationTooltip()
+  syncReferenceRanking()
 })
 
 settingFigureOverlayTrigger.addEventListener('change', () => {
@@ -6111,7 +6112,7 @@ settingFigureOverlayTrigger.addEventListener('change', () => {
 window.addEventListener('storage', event => {
   if (!state.sessionId) return
   const mode = normalizeSettingsMode(state.currentDocumentMode)
-  if (event.key === `easypaper_reference_auto_analysis_${mode}`) hideCitationTooltip()
+  if (event.key === `easypaper_reference_auto_analysis_${mode}` || event.key === `easypaper_target_lang_${mode}`) syncReferenceRanking()
   if (event.key === `easypaper_figure_auto_explain_${mode}` || event.key === `easypaper_figure_explanation_mode_${mode}`) hideFigurePreviewTooltip()
   if (event.key === `easypaper_figure_overlay_trigger_${mode}`) {
     state.figureOverlayTrigger = getModeSetting('figureOverlayTrigger', mode)
@@ -11873,6 +11874,7 @@ async function loadDocumentReferences(docId) {
     state.referenceMap = refRes.references || {}
     state.citationStyle = refRes.style || null
     state.referencesStartPage = refRes.start_page || null
+    openReferenceRanking()
     refreshCitationOverlays()
   } catch (e) {
     if (state.currentDocId !== docId) return
@@ -11881,6 +11883,30 @@ async function loadDocumentReferences(docId) {
     state.citationStyle = null
     state.referencesStartPage = null
   }
+}
+
+const referenceRankingController = createReferenceRankingController({
+  fetchRanking: fetchReferenceRanking,
+  runRanking: runReferenceRanking,
+  analyzeItem: analyzeReference,
+  // A tab in the background waits until it is shown: turning the switch on must not rank every open paper at once.
+  isAutomatic: () => getModeSetting('referenceAutoAnalysis', 'research') && document.body.dataset.workspaceInactive !== 'true',
+  onChange: () => renderCitationTooltipRanking(),
+})
+let referenceRankingLanguage = null
+
+function openReferenceRanking() {
+  if (normalizeSettingsMode(state.currentDocumentMode) !== 'research') return
+  referenceRankingLanguage = getTranslationOptions().targetLang
+  void referenceRankingController.open({ docId: state.currentDocId, targetLang: referenceRankingLanguage },
+    { hasReferences: Object.keys(state.referenceMap || {}).length > 0 })
+}
+
+// After a change of the output language or of the automatic switch, and when a background tab is shown.
+function syncReferenceRanking() {
+  if (referenceRankingController.getState().status === 'idle') return
+  if (getTranslationOptions().targetLang !== referenceRankingLanguage) openReferenceRanking()
+  else referenceRankingController.schedule()
 }
 
 // 이미 그려진 페이지의 인용 표시를 다시 만든다(목록이 늦게 도착했거나 표시 조건이 바뀐 경우).
@@ -12151,6 +12177,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
     allMemosHidden = loadAllMemosHiddenState(doc.id)
     updateMemosHideAllBtnUI()
     const preparing = doc.content_kind !== 'html_article' && doc.preparation && doc.preparation.status !== 'ready'
+    referenceRankingController.close()
     if (!preparing) {
       loadDocumentReferences(doc.id)
     }
@@ -16799,19 +16826,13 @@ function buildCitationTooltipHtml(refKeys, refMap) {
     .join('\n')
 }
 
-const referenceAnalysisController = createReferenceAnalysisController({
-  fetchResult: fetchReferenceAnalysis,
-  analyze: analyzeReference,
-  onChange: items => {
-    const container = citationTooltipEl?.querySelector('.citation-tooltip-analysis')
-    if (!container) return
-    renderReferenceAnalysis(container, items, {
-      t,
-      run: key => referenceAnalysisController.run(key),
-      reposition: positionCitationTooltip,
+function renderCitationTooltipRanking() {
+  if (!citationTooltipBoxEl) return
+  renderReferenceCards(citationTooltipEl.querySelector('.citation-tooltip-analysis'), citationTooltipReferences.map(ref => ref.key),
+    referenceRankingController.getState(), {
+      t, onRun: referenceRankingController.run, onAnalyze: referenceRankingController.analyze, reposition: positionCitationTooltip,
     })
-  },
-})
+}
 
 function showCitationTooltip(docId, refKeys, refMap, boxEl, { focus = false } = {}) {
   // 텍스트 드래그 선택 중에 마우스가 마커 박스 위를 스쳐 지나가도(mouseenter)
@@ -16849,17 +16870,12 @@ function showCitationTooltip(docId, refKeys, refMap, boxEl, { focus = false } = 
 
   tooltip.classList.remove('hidden')
   tooltip.querySelector('.citation-tooltip-analysis').replaceChildren()
-  referenceAnalysisController.open(
-    { docId, targetLang: getTranslationOptions().targetLang,
-      pageNum: Number(boxEl.closest('.pdf-page-wrapper').dataset.page) },
-    citationTooltipReferences, getModeSetting('referenceAutoAnalysis', state.currentDocumentMode),
-  )
+  renderCitationTooltipRanking()
   positionCitationTooltip()
   if (focus) window.requestAnimationFrame(() => tooltip.querySelector('.citation-tooltip-resolve-btn')?.focus())
 }
 
 function hideCitationTooltip() {
-  referenceAnalysisController.close()
   citationTooltipPinned = false
   if (citationTooltipHideTimer) { clearTimeout(citationTooltipHideTimer); citationTooltipHideTimer = null }
   if (citationTooltipEl) citationTooltipEl.classList.add('hidden')
@@ -16943,7 +16959,8 @@ document.addEventListener('scroll', (event) => {
 // 유일한 방법이라 필요하다.
 document.addEventListener('click', (e) => {
   if (!citationTooltipEl || citationTooltipEl.classList.contains('hidden')) return
-  if (citationTooltipEl.contains(e.target)) return
+  // The path, not contains(): a pressed button may already be replaced by the state it started.
+  if (e.composedPath().includes(citationTooltipEl)) return
   if (citationTooltipBoxEl && citationTooltipBoxEl.contains(e.target)) return
   hideCitationTooltip()
 })
@@ -20072,6 +20089,7 @@ function installReaderWorkspaceRuntime() {
       applyModeViewerSettings(state.currentDocumentMode)
       await resumePDFRendering()
       easyEnglishController?.schedule()
+      syncReferenceRanking()
     },
   })
 }

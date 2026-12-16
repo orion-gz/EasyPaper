@@ -559,22 +559,23 @@ export async function regeneratePrimer(docId, targetLang = '한국어') {
   return res.json()
 }
 
-export async function fetchReferenceAnalysis({ docId, targetLang, pageNum }, refKey) {
-  const query = new URLSearchParams({ target_lang: targetLang })
-  if (pageNum != null) query.set('page_num', pageNum)
-  const response = await fetch(`${API_BASE}/library/${docId}/references/${encodeURIComponent(refKey)}/analysis?${query}`)
-  if (!response.ok) throw new Error('Reference analysis lookup failed')
-  return response.json()
+async function referenceRequest({ docId, targetLang }, path, body) {
+  const url = `${API_BASE}/library/${docId}/${path}`
+  const response = body
+    ? await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target_lang: targetLang, ...body }),
+    })
+    : await fetch(`${url}?${new URLSearchParams({ target_lang: targetLang })}`)
+  if (response.ok) return response.json()
+  const payload = await response.json().catch(() => null)
+  throw Object.assign(new Error('Reference ranking failed'), { status: response.status, code: payload?.code })
 }
 
-export async function analyzeReference({ docId, targetLang, pageNum }, refKey, force = false) {
-  const response = await fetch(`${API_BASE}/library/${docId}/references/${encodeURIComponent(refKey)}/analysis`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ target_lang: targetLang, force, page_num: pageNum }),
-  })
-  if (!response.ok) throw new Error('Reference analysis failed')
-  return response.json()
-}
+export const fetchReferenceRanking = context => referenceRequest(context, 'reference-ranking')
+export const runReferenceRanking = (context, force = false) => referenceRequest(context, 'reference-ranking', { force })
+export const analyzeReference = (context, refKey) =>
+  referenceRequest(context, `references/${encodeURIComponent(refKey)}/analysis`, {})
 
 function unnumberedEquationBBox(target) {
   if (!target || target.label !== 'Equation') return null

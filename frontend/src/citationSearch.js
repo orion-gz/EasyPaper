@@ -43,7 +43,8 @@ export function extractCitationTitle(citationText) {
       let score = Math.min(words.length, 18)
       if (words.length < 3) score -= 10
       if (VENUE_RE.test(part)) score -= 8
-      if (commaCount >= 3) score -= 6
+      // With this many commas it is a long list of full author names, not a title.
+      if (commaCount >= 3) score -= commaCount >= 7 ? 18 : 6
       if (/^(?:[A-Z]\.?\s*){1,3}[A-Z][a-z]+/.test(part)) score -= 4
       return { part, score }
     })

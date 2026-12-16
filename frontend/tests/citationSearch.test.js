@@ -11,6 +11,10 @@ test('et al. 형식에서 저자와 연도를 제외하고 제목을 추출한�
   assert.equal(extractCitationTitle('Vaswani et al. Attention Is All You Need. 2017.'), 'Attention Is All You Need')
 })
 
+test('이름을 모두 적은 긴 저자 목록보다 짧은 제목을 고른다', () => {
+  assert.equal(extractCitationTitle('Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez, Łukasz Kaiser, and Illia Polosukhin. Attention is all you need. In NeurIPS, pages 5998–6008, 2017.'), 'Attention is all you need')
+})
+
 test('APA 형식에서 저자, 게재처, DOI를 제외하고 제목을 추출한다', () => {
   assert.equal(extractCitationTitle('Smith, J., Doe, A. (2020). Reliable Widget Detection at Scale. Journal of Widgets, 4(2), 10-20. https://doi.org/10.1234/widgets'), 'Reliable Widget Detection at Scale')
 })

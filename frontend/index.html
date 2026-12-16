@@ -1044,11 +1044,6 @@
                 <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
                 <span class="toggle-switch-label"><span data-i18n="settings:figureAutoExplain">Auto-explain figures, tables &amp; equations</span><small data-i18n="settings:figureAutoExplainDescription">Automatically explain figures, tables, and equations at the bottom of the overlay · Uses AI tokens</small></span>
               </label>
-              <label class="toggle-switch">
-                <input type="checkbox" id="setting-reference-auto-analysis" />
-                <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
-                <span class="toggle-switch-label"><span data-i18n="settings:referenceAutoAnalysis">참고문헌 자동 분석</span><small data-i18n="settings:referenceAutoAnalysisDescription">오버레이를 열면 읽기 우선순위와 인용 이유 분석 · AI 사용량 발생</small></span>
-              </label>
               <div class="settings-row settings-preview-trigger">
                 <label for="setting-figure-overlay-trigger" data-i18n="settings:figureOverlayTrigger">참조 미리보기 표시 방식</label>
                 <select id="setting-figure-overlay-trigger" class="form-select">
@@ -1102,6 +1097,11 @@
                 <input type="checkbox" id="setting-auto-generate-figure-explanations" />
                 <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
                 <span class="toggle-switch-label"><span data-i18n="settings:autoGenerateFigureExplanations">Auto-generate figure, table &amp; equation explanations</span><small data-i18n="settings:autoGenerateFigureExplanationsDescription">Pre-generate AI explanations in the background for extracted figures, tables, and numbered equations when processing a new document · Uses AI tokens (model: Settings → AI &amp; Models)</small></span>
+              </label>
+              <label class="toggle-switch" data-settings-mode-only="research">
+                <input type="checkbox" id="setting-reference-auto-analysis" />
+                <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                <span class="toggle-switch-label"><span data-i18n="settings:referenceAutoAnalysis">관련 연구 자동 평가</span><small data-i18n="settings:referenceAutoAnalysisDescription">논문을 열면 참고문헌 전체를 평가해 관련 연구 top 10을 만듭니다 · 논문당 한 번 AI 토큰 사용</small></span>
               </label>
             </div>
             <p class="settings-automation-note" data-i18n="settings:automationDocumentProcessingNote">기본값은 꺼짐입니다. 자동 생성은 AI 토큰을 추가로 사용합니다.</p>

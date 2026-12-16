@@ -1,6 +1,6 @@
 {
-  "참고문헌 자동 분석": "settings:referenceAutoAnalysis",
-  "오버레이를 열면 읽기 우선순위와 인용 이유 분석 · AI 사용량 발생": "settings:referenceAutoAnalysisDescription",
+  "관련 연구 자동 평가": "settings:referenceAutoAnalysis",
+  "논문을 열면 참고문헌 전체를 평가해 관련 연구 top 10을 만듭니다 · 논문당 한 번 AI 토큰 사용": "settings:referenceAutoAnalysisDescription",
   "Figure/Table/수식 참조 미리보기": "settings:figurePreviewEnabled",
   "참조 미리보기 표시 방식": "settings:figureOverlayTrigger",
   "호버": "settings:figureOverlayHover",
