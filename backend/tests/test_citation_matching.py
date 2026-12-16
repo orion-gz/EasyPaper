@@ -1,4 +1,5 @@
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -23,3 +24,12 @@ def test_author_year_key_ignores_diacritics_however_they_were_extracted():
 
 def test_superscripts_are_only_read_on_request():
     assert list(citation_matches('responses in humans19–21 and others.')) == []
+
+
+@pytest.mark.parametrize('name', ['A' + 'ˇ' * 23, 'Xˆ' * 23])
+def test_loose_accents_do_not_stall_the_server(name):
+    from services.reference_parser import parse_references
+    started = time.perf_counter()
+    list(citation_matches(f'as {name} 1 shows', 'author-year'))
+    parse_references([{'page_num': 1, 'text': 'Body'}, {'page_num': 2, 'text': f'References\n{name} 1'}])
+    assert time.perf_counter() - started < 1

@@ -180,6 +180,16 @@ def test_extract_search_query_does_not_take_the_proceedings_for_the_title():
     assert _extract_search_query(citation) == "Grammar as a foreign language"
 
 
+@pytest.mark.parametrize("citation,title", [
+    ("Senior, A. W. et al. Improved protein structure prediction using potentials from deep learning. Nature 577, 706–710 (2020).",
+     "Improved protein structure prediction using potentials from deep learning"),
+    ("Anfinsen, C. B. Principles that govern the folding of protein chains. Science 181, 223–230 (1973).",
+     "Principles that govern the folding of protein chains"),
+])
+def test_extract_search_query_reads_the_title_before_a_year_at_the_end(citation, title):
+    assert _extract_search_query(citation) == title
+
+
 def test_extract_search_query_cleans_apa_citation():
     citation = (
         "Smith, J., Doe, A. (2020). Reliable Widget Detection at Scale. "

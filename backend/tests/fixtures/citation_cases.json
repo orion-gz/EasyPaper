@@ -13,6 +13,7 @@
  {"name":"several years","style":"author-year","refs":["smith2019","smith2020"],"text":"(Smith et al., 2019, 2020)","keys":["smith2019","smith2020"]},
  {"name":"particle surname","style":"author-year","refs":["oord2017"],"text":"VQ-VAE (van den Oord et al., 2017)","keys":["oord2017"]},
  {"name":"diacritics","style":"author-year","refs":["akyurek2023"],"text":"(Aky¨urek et al., 2023) and Akyürek et al. (2023)","keys":["akyurek2023","akyurek2023"]},
+ {"name":"possessive","style":"author-year","refs":["smith2020","li2023"],"text":"Smith's (2020) model and Li and Wang’s (2023) result","keys":["smith2020","li2023"]},
  {"name":"narrative","style":"author-year","refs":["li2023"],"text":"Li and Wang (2023) proposed this.","keys":["li2023"]},
  {"name":"two word co-author","style":"author-year","refs":["felleman1991","delorme1999"],"text":"(Felleman and Van Essen 1991; Delorme, Gautrais, Van Rullen, & Thorpe, 1999)","keys":["felleman1991","delorme1999"]},
  {"name":"sentence adverb before two authors","style":"author-year","refs":["smith2020"],"text":"However, Smith and Jones (2020) disagree.","keys":["smith2020"]},

@@ -564,3 +564,15 @@ def test_headerless_list_split_around_the_methods():
     assert (parsed.start_page, parsed.entry_pages["21"]) == (2, 4)
     assert [c["page_num"] for c in collect_contexts(pages, "21", style="superscript")] == [3]
     assert [c["page_num"] for c in collect_contexts(pages, "30", style="superscript")] == [4]
+
+
+def test_a_long_author_index_does_not_stall_the_server():
+    import time
+    from itertools import product
+    names = ["".join(letters).capitalize() for letters in product("abcde", repeat=5)][:2000]
+    index = [f"{name}, {name[1].upper()}. {number % 300}, {number % 211}" for number, name in enumerate(names)]
+    pages = [{"page_num": 1, "text": "Body"}, *({"page_num": page + 2, "text": "\n\n".join(index[page * 50:(page + 1) * 50])}
+                                               for page in range(40))]
+    started = time.perf_counter()
+    assert parse_references(pages).entries == {}
+    assert time.perf_counter() - started < 3

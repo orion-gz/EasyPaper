@@ -43,7 +43,7 @@ const NARRATIVE_RES = [
 
 function nameKey(surname) {
   const plain = surname.normalize('NFKD').replaceAll('’', "'").replaceAll('‑', '-').replace(/[^\p{L}'-]/gu, '')
-  return plain.replace(/^['-]+|['-]+$/g, '').toLowerCase()
+  return plain.replace(/'s$|['-]+$|^['-]+/g, '').toLowerCase() // "Smith's (2020)"
 }
 
 // "gu+goel2022a" also finds an entry stored as "gu+goel2022", "gu2022a" or "gu2022".

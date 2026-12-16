@@ -28,7 +28,10 @@ _SUPERSCRIPT = re.compile(
 # PDFs often keep an accent as its own character next to the letter: "Aky¨urek".
 _ACCENTS = '¨´`ˇ˜¸ˆ˚˘˙˝˛̀-ͯ'
 _UPPER = 'A-Z' + ''.join(chr(code) for code in range(0xC0, 0x250) if chr(code).isupper())
-SURNAME = rf"(?:[{_ACCENTS}]\s?)?[{_UPPER}](?:[^\W\d_]|[{_ACCENTS}'’‑-])+"
+# Python counts two of them as letters. They must fit only one side of "letter or accent" inside a
+# repetition, or a run of them takes exponential time.
+_MARKS = _ACCENTS.replace('ˇ', '').replace('ˆ', '')
+SURNAME = rf"(?:[{_ACCENTS}]\s?)?[{_UPPER}](?:[^\W\d_]|[{_MARKS}'’‑-])+"
 PARTICLES = r'(?:(?:van|von|der|den|de|del|della|di|da|dos|du|la|le|ten|ter|el|al|bin|ibn)\s+)*'
 # Co-authors may have a two-word surname: "Felleman and Van Essen 1991".
 _NAME = rf'{PARTICLES}{SURNAME}(?:\s+{SURNAME})?'
@@ -56,7 +59,7 @@ def author_year_key(surname: str, year: str = '') -> str:
     """One spelling for every way an accented surname survives PDF extraction."""
     plain = unicodedata.normalize('NFKD', surname).replace('’', "'").replace('‑', '-')
     plain = ''.join(char for char in plain if char.isalpha() or char in "-'")
-    return plain.strip("-'").lower() + year
+    return re.sub(r"'s$", '', plain).strip("-'").lower() + year  # "Smith's (2020)"
 
 
 def key_forms(key: str) -> list[str]:

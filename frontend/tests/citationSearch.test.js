@@ -33,6 +33,13 @@ test('APA 형식에서 저자, 게재처, DOI를 제외하고 제목을 추출�
   assert.equal(extractCitationTitle('Smith, J., Doe, A. (2020). Reliable Widget Detection at Scale. Journal of Widgets, 4(2), 10-20. https://doi.org/10.1234/widgets'), 'Reliable Widget Detection at Scale')
 })
 
+test('연도가 맨 끝에 오는 형식에서도 제목을 추출한다', () => {
+  for (const [citation, title] of [
+    ['Senior, A. W. et al. Improved protein structure prediction using potentials from deep learning. Nature 577, 706–710 (2020).', 'Improved protein structure prediction using potentials from deep learning'],
+    ['Anfinsen, C. B. Principles that govern the folding of protein chains. Science 181, 223–230 (1973).', 'Principles that govern the folding of protein chains'],
+  ]) assert.equal(extractCitationTitle(citation), title)
+})
+
 test('다중 참고문헌은 제목별 독립 Scholar 검색 URL을 만든다', () => {
   const urls = buildScholarSearchUrls([
     'Vaswani et al. Attention Is All You Need. 2017.',

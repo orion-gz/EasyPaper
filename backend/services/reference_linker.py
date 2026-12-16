@@ -115,7 +115,8 @@ def _extract_search_query(citation_text: str) -> str:
     # 흔한 "Authors et al. Title" 및 APA "Authors (2020). Title" 앞부분 제거.
     before = text
     text = re.sub(r'^.*?\bet\s+al\.?(?:\s*[,;:])?\s*', '', text, flags=re.IGNORECASE)
-    apa_year = re.match(r'^.*?\((?:19|20)\d{2}[a-z]?\)\s*[.,;:]?\s*(.+)$', text, re.IGNORECASE)
+    # 연도 뒤에 글자가 없으면 "Title. Nature 577, 706 (2020)."처럼 제목이 연도보다 앞에 있다.
+    apa_year = re.match(r'^.*?\((?:19|20)\d{2}[a-z]?\)\s*[.,;:]?\s*(.*[^\W\d_].*)$', text, re.IGNORECASE)
     if apa_year:
         text = apa_year.group(1)
     # "arXiv preprint"는 소문자로 시작해도 제목의 일부가 아니다.

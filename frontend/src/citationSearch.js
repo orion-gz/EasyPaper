@@ -38,7 +38,8 @@ export function extractCitationTitle(citationText) {
 
   const before = text
   text = text.replace(/^.*?\bet\s+al\.?(?:\s*[,;:])?\s*/i, '')
-  const apaYear = text.match(/^.*?\((?:19|20)\d{2}[a-z]?\)\s*[.,;:]?\s*(.+)$/i)
+  // Without letters after the year the title comes before it: "Title. Nature 577, 706 (2020)."
+  const apaYear = text.match(/^.*?\((?:19|20)\d{2}[a-z]?\)\s*[.,;:]?\s*(.*\p{L}.*)$/iu)
   if (apaYear) text = apaYear[1]
   // "arXiv preprint" is not part of the title although it starts in lower case.
   const parts = text.split(/\.\s+(?=[A-Z0-9“"]|arXiv\b)/)

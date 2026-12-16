@@ -25,11 +25,11 @@ from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
-from itertools import accumulate
+from itertools import accumulate, islice
 from typing import Dict, List, Optional
 
 from services.citation_matching import (
-    _ACCENTS, _UPPER, PARTICLES, SURNAME, CitationStyle, author_year_key, citation_matches, key_forms,
+    _ACCENTS, _MARKS, _UPPER, PARTICLES, SURNAME, CitationStyle, author_year_key, citation_matches, key_forms,
     resolve_key,
 )
 from services.pdf_parser import _INDENT_SENTINEL
@@ -129,7 +129,7 @@ _SURNAME_FIRST_BOUNDARY_RE = re.compile(
 
 # 이름이 성보다 먼저 오는 목록: "Josh Achiam, Steven Adler, et al. Gpt-4 technical report. 2023."
 _INITIALS_SRC = rf"[{_UPPER}]\.(?:-?[{_UPPER}]\.)*"
-_GIVEN_SRC = rf"(?:{_INITIALS_SRC}|[{_UPPER}](?:[^\W_]|[{_ACCENTS}'’‑-])*)"
+_GIVEN_SRC = rf"(?:{_INITIALS_SRC}|[{_UPPER}](?:[^\W_]|[{_MARKS}'’‑-])*)"
 _PERSON_SRC = rf"(?:{_GIVEN_SRC}\s+){{1,4}}{PARTICLES}{SURNAME}"
 _GIVEN_FIRST_BOUNDARY_RE = re.compile(
     r"(?:\A|(?<![,&])\n|(?<=\d\.)\s|(?<=\d[a-z]\.)\s|(?<=[)\]]\.)\s)"
@@ -609,28 +609,29 @@ def _find_headerless_list(texts: list[str]) -> Optional[tuple[int, int]]:
             if _dated(text for _, text in _extract_marker_entries(text, numbers, sequential=True).values()):
                 return lines[position][:2]
 
-    starts = [position for position, (_, _, line) in enumerate(lines) if line.strip()]
+    plain = [line.replace('**', '').strip() for _, _, line in lines]
     for boundary, surname_first in _AUTHOR_YEAR_READERS:
-        for position in starts:
-            line = lines[position][2].replace('**', '').strip()
-            if not boundary.match(line):
-                continue
+        # A run of prose sentences such as "However, ... in 2022." never starts with initials.
+        starts = (position for position, line in enumerate(plain) if line and boundary.match(line)
+                  and (not surname_first or re.match(rf"{_SURNAME_FIRST_SRC},\s[{_UPPER}]\.", line)))
+        # ponytail: every try reads the rest of the document, and an author index offers thousands of
+        # them. A list that comes after more than 100 false starts is not found.
+        for position in islice(starts, 100):
             text = _clean_bibliography('\n'.join(line for _, _, line in lines[position:]))
             entries = [entry for _, entry in _split_at(text, boundary)]
-            # A run of prose sentences such as "However, ... in 2022." never starts with initials.
-            if surname_first and not re.match(rf"{_SURNAME_FIRST_SRC},\s[{_UPPER}]\.", line):
-                continue
             if _dated(entries) and all(len(entry) <= 700 and _entry_keys(entry, surname_first) for entry in entries[:5]):
                 return lines[position][:2]
     return None
 
 
-def load_reference_list(doc: dict) -> dict:
+def load_reference_list(doc: dict, cached_only: bool = False) -> Optional[dict]:
     """{"references", "style", "start_page"} of a library document, parsed once per content revision.
 
     Raises FileNotFoundError without a PDF, and RuntimeError when a selected parser engine fails so
-    that the failure is not stored as an empty bibliography.
+    that the failure is not stored as an empty bibliography. With `cached_only` the PDF is never
+    read: None when neither the list nor the page text is stored.
     """
+    from services.cache import get_cached_pages
     from services.library import get_page_insight, get_pdf_path, save_page_insight
     from services.reparse import load_document_pages
 
@@ -644,7 +645,10 @@ def load_reference_list(doc: dict) -> dict:
     if not pdf_path:
         raise FileNotFoundError(doc["id"])
     try:
-        parsed = parse_references(load_document_pages(doc["id"], doc, pdf_path))
+        pages = get_cached_pages(doc["id"], pdf_path) if cached_only else load_document_pages(doc["id"], doc, pdf_path)
+        if cached_only and not pages:
+            return None
+        parsed = parse_references(pages)
     except Exception as exc:
         if doc.get("parser_engine") in {"marker", "mineru"}:
             raise RuntimeError(f"{doc['parser_engine']} 파서 실행 실패: {exc}") from exc
