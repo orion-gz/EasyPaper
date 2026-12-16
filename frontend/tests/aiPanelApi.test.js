@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  deleteConversationAPI, getConversationMessagesAPI, listConversationsAPI, streamChatAPI, streamCompareChatAPI, streamGraphChatAPI,
+  deleteConversationAPI, fetchSkillsAPI, getConversationMessagesAPI, listConversationsAPI, streamChatAPI, streamCompareChatAPI, streamGraphChatAPI,
 } from '../src/api.js'
 
 function withFetch(handler, run) {
@@ -90,5 +90,61 @@ test('streamCompareChatAPI posts the body to the compare stream', () => withFetc
     }))
     assert.equal(calls[0].url, '/api/chat/compare/stream')
     assert.deepEqual(JSON.parse(calls[0].init.body).doc_ids, ['a', 'b'])
+  },
+))
+
+test('fetchSkillsAPI calls /api/skills with no-store and returns skills array', () => withFetch(
+  () => json({
+    skills: [{
+      name: 'a2ui',
+      description: 'Render widgets',
+      surfaces: ['single', 'compare', 'graph'],
+      user_invocable: true,
+      setting_flag: 'enable_ui',
+    }],
+  }),
+  async calls => {
+    const skills = await fetchSkillsAPI()
+    assert.equal(calls[0].url, '/api/skills')
+    assert.equal(calls[0].init.cache, 'no-store')
+    assert.deepEqual(skills.map(s => s.name), ['a2ui'])
+  },
+))
+
+test('fetchSkillsAPI returns empty array when skills field is missing and rejects on HTTP error', async () => {
+  await withFetch(() => json({}), async () => {
+    assert.deepEqual(await fetchSkillsAPI(), [])
+  })
+  await withFetch(() => json({ detail: { code: 'unauthorized' } }, 401), async () => {
+    await assert.rejects(fetchSkillsAPI(), err => err.status === 401 && err.code === 'unauthorized')
+  })
+})
+
+test('streamChatAPI forwards requested_skills when non-empty and omits when empty', () => withFetch(
+  () => sse([['answer', { delta: 'ok' }], ['done', {}]]),
+  async calls => {
+    await new Promise((resolve, reject) => streamChatAPI(
+      'doc',
+      [{ role: 'user', content: 'draw' }],
+      () => {},
+      resolve,
+      reject,
+      null,
+      { requestedSkills: ['a2ui'] },
+    ))
+    const withSkills = JSON.parse(calls[0].init.body)
+    assert.deepEqual(withSkills.requested_skills, ['a2ui'])
+
+    await new Promise((resolve, reject) => streamChatAPI(
+      'doc',
+      [{ role: 'user', content: 'plain' }],
+      () => {},
+      resolve,
+      reject,
+      null,
+      { requestedSkills: [] },
+    ))
+    const withoutSkills = JSON.parse(calls[1].init.body)
+    assert.equal(Object.hasOwn(withoutSkills, 'requested_skills'), false)
   },
 ))

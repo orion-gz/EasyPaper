@@ -1188,6 +1188,8 @@ async def stream_chat(
     page_image_page: int = None,
     effort_override: Optional[str] = None,
     context_key: str = "",
+    skills_catalog: str = "",
+    skills_catalog_version: str = "",
 ) -> AsyncGenerator[str, None]:
     """
     논문 관련 질문 답변 결과를 스트리밍합니다. (선택된 AI Provider에 따름)
@@ -1242,8 +1244,17 @@ async def stream_chat(
         if image_path and provider != "codex":
             question += _CAPTURE_IMAGE_NOTE.format(path=image_path)
 
+        needs_catalog_catchup = (
+            (not include_full_context)
+            and bool(skills_catalog_version)
+            and bool(skills_catalog)
+            and (provider_meta.get("skills_catalog_version") != skills_catalog_version)
+        )
+
         def cli_prompt(full: bool, already_sent: dict) -> str:
             parts = [f"System instructions:\n{system_prompt}\n"] if full else []
+            if not full and needs_catalog_catchup:
+                parts.append(skills_catalog)
             block = _turn_context_block(turn_header, turn_evidence, already_sent)
             if block:
                 parts.append(block)
@@ -1275,6 +1286,12 @@ async def stream_chat(
         _mark_chat_context_sent(session_id, provider)
         if context_key:
             _update_provider_meta(session_id, provider, lambda meta: meta.__setitem__("context_key", context_key))
+        if skills_catalog_version:
+            _update_provider_meta(
+                session_id,
+                provider,
+                lambda meta: meta.__setitem__("skills_catalog_version", skills_catalog_version),
+            )
         _add_sent_chars(session_id, provider, sent_chars)
         if turn_evidence:
             _record_sent_evidence(session_id, provider, turn_evidence)

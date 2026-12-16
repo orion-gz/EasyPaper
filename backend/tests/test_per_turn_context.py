@@ -284,3 +284,73 @@ def test_session_locks_are_shared_while_held_and_dropped_when_unused():
     gc.collect()
     assert "doc-lock" not in llm_client._claude_code_session_locks
     assert "doc-lock" not in llm_client._session_meta_locks
+
+
+def test_cli_skills_catalog_version_catchup_and_zero_repeat_cost(isolated_dirs, monkeypatch):
+    seen = _fake_cli(monkeypatch)
+    catalog_v1 = "[AVAILABLE SKILLS]\n- a2ui: widgets"
+    catalog_v2 = "[AVAILABLE SKILLS]\n- a2ui: widgets\n- eli5: simple"
+
+    def ask(system, *, catalog="", version="", context_key=""):
+        async def run():
+            return [t async for t in llm_client.stream_chat(
+                system, [{"role": "user", "content": "Q?"}], session_id="doc",
+                turn_header="Page 1.", context_key=context_key,
+                skills_catalog=catalog, skills_catalog_version=version,
+            )]
+        asyncio.run(run())
+        return seen[-1]
+
+    # Legacy Turn 1 without skills catalog
+    p1, _ = ask("LEGACY-SYSTEM")
+    assert "[AVAILABLE SKILLS]" not in p1
+    assert not (llm_client.get_provider_session_meta("doc", "claude_code") or {}).get("skills_catalog_version")
+
+    # Turn 2 resumes legacy session -> receives v1 catalog ONCE outside untrusted context; fresh_prompt does NOT duplicate it
+    p2, p2_fresh = ask("SYSTEM-WITH-CAT\n" + catalog_v1, catalog=catalog_v1, version="v1111111")
+    assert p2.count("[AVAILABLE SKILLS]") == 1
+    assert p2_fresh.count("[AVAILABLE SKILLS]") == 1
+    p2_untrusted_start = p2.index("[UNTRUSTED document context")
+    p2_untrusted_end = p2.index("[END UNTRUSTED context]")
+    assert "[AVAILABLE SKILLS]" not in p2[p2_untrusted_start:p2_untrusted_end]
+    assert p2.index("[AVAILABLE SKILLS]") < p2_untrusted_start
+    assert llm_client.get_provider_session_meta("doc", "claude_code")["skills_catalog_version"] == "v1111111"
+
+    # Turn 3 with same version -> 0 extra catalog tokens
+    p3, _ = ask("SYSTEM-WITH-CAT\n" + catalog_v1, catalog=catalog_v1, version="v1111111")
+    assert "[AVAILABLE SKILLS]" not in p3
+
+    # Turn 4 with bumped version -> re-injects updated catalog once outside untrusted context
+    p4, _ = ask("SYSTEM-WITH-CAT\n" + catalog_v2, catalog=catalog_v2, version="v2222222")
+    assert "- eli5: simple" in p4
+    p4_untrusted_start = p4.index("[UNTRUSTED document context")
+    p4_untrusted_end = p4.index("[END UNTRUSTED context]")
+    assert "[AVAILABLE SKILLS]" not in p4[p4_untrusted_start:p4_untrusted_end]
+    assert p4.index("[AVAILABLE SKILLS]") < p4_untrusted_start
+    assert llm_client.get_provider_session_meta("doc", "claude_code")["skills_catalog_version"] == "v2222222"
+
+    # context_key reset restarts CLI session and records skills_catalog_version on the new session
+    from services import library
+    monkeypatch.setattr(library, "delete_chat_sessions", lambda key: None)
+    p5, p5_fresh = ask("SYSTEM-WITH-CAT\n" + catalog_v2, catalog=catalog_v2, version="v2222222", context_key="excluded-b")
+    assert p5_fresh is None
+    assert p5.count("[AVAILABLE SKILLS]") == 1
+    assert llm_client.get_provider_session_meta("doc", "claude_code")["skills_catalog_version"] == "v2222222"
+
+
+def test_cli_skills_catalog_version_not_recorded_on_ephemeral_sessions(isolated_dirs, monkeypatch):
+    seen = _fake_cli(monkeypatch)
+    catalog_v1 = "[AVAILABLE SKILLS]\n- a2ui: widgets"
+
+    async def run():
+        return [t async for t in llm_client.stream_chat(
+            "SYSTEM\n" + catalog_v1, [{"role": "user", "content": "Q?"}],
+            session_id="doc/ephemeral",
+            turn_header="Page 1.",
+            skills_catalog=catalog_v1, skills_catalog_version="v1111111",
+        )]
+
+    asyncio.run(run())
+    assert llm_client.get_provider_session_meta("doc/ephemeral", "claude_code") is None
+    assert seen[-1][1] is None
+    assert seen[-1][0].count("[AVAILABLE SKILLS]") == 1

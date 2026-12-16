@@ -116,6 +116,33 @@ body.ai-panel-resizing iframe { pointer-events: none; }
 .ai-panel-doc:hover .ai-panel-chip-remove, .ai-panel-doc .ai-panel-chip-remove:focus-visible { opacity: 1; }
 @media (hover: none) { .ai-panel-doc .ai-panel-chip-remove { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ai-panel-doc .ai-panel-chip-remove { transition: none; } }
+.ai-panel-skill {
+  color: var(--control-accent-text, var(--control-accent));
+  border-color: color-mix(in srgb, var(--control-accent) 42%, var(--border));
+  background: color-mix(in srgb, var(--control-accent) 12%, transparent);
+  font-weight: 600;
+}
+.ai-panel-skill svg { flex-shrink: 0; }
+.ai-panel-skill .ai-panel-chip-remove { opacity: 1; color: inherit; }
+.ai-panel-skill .ai-panel-chip-remove:hover { background: color-mix(in srgb, var(--control-accent) 18%, transparent); }
+.ai-panel-skill-toggle {
+  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-secondary);
+  font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; flex-shrink: 0; cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.ai-panel-skill-toggle[hidden] { display: none; }
+.ai-panel-skill-toggle svg { flex-shrink: 0; }
+.ai-panel-skill-toggle:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.ai-panel-skill-toggle:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 2px; }
+.ai-panel-skill-toggle[aria-pressed="true"] {
+  border-color: var(--control-accent);
+  background: color-mix(in srgb, var(--control-accent) 14%, transparent);
+  color: var(--control-accent-text, var(--control-accent));
+}
+.ai-panel-skill-toggle:disabled { opacity: 0.5; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .ai-panel-skill-toggle { transition: none; } }
 .ai-panel .chat-input-box.expanded .chat-input-textarea { flex: none; height: clamp(180px, 40vh, 420px) !important; max-height: none; }
 
 .ai-panel .message-actions { display: flex; gap: 8px; margin-top: 4px; align-self: flex-start; }

@@ -234,3 +234,216 @@ def test_compare_policy_ignores_a_removed_local_only_paper(test_client, isolated
     test_client.post("/api/chat/compare/stream", json={
         "doc_ids": ["cmp-doc-a", "cmp-doc-b"], "excluded_doc_ids": ["cmp-doc-b"], "messages": [{"role": "user", "content": "q"}]})
     assert checked == [["cmp-doc-a"]]
+
+
+def test_compare_stream_skill_marker_strips_live_stream_and_respects_excluded_doc_ids(
+    test_client, isolated_dirs, monkeypatch,
+):
+    for name in "abc":
+        _create_doc(
+            isolated_dirs,
+            f"cmp-doc-{name}",
+            title=f"Paper {name.upper()}",
+            text=f"Unique body content for paper {name.upper()}.",
+        )
+
+    calls = []
+
+    async def fake_stream(
+        system_prompt, history_messages, session_id=None, usage_label=None, turn_header="", context_key="", **kwargs
+    ):
+        calls.append({
+            "system_prompt": system_prompt,
+            "history_messages": history_messages,
+            "session_id": session_id,
+            "usage_label": usage_label,
+            "turn_header": turn_header,
+            "context_key": context_key,
+            "kwargs": kwargs,
+        })
+        if usage_label == "a2ui_skill":
+            yield (
+                "<a2ui>\n"
+                'root = CompareDiff(title="Paper A vs C", leftTitle="Paper A", rightTitle="Paper C", '
+                'items=[{aspect:"Method", left:"A method", right:"C method", '
+                'left_doc_id:"cmp-doc-a", left_page_num:1, right_doc_id:"cmp-doc-c", right_page_num:1}])\n'
+                "</a2ui>"
+            )
+            return
+        for chunk in ("논문 1과 논문 3의 비교입니다.\n<", "<<", "SK", "ILL:a2ui|Compare ", "diff>>>\n"):
+            yield chunk
+
+    monkeypatch.setattr(chat_module, "stream_chat", fake_stream)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+
+    res = test_client.post(
+        "/api/chat/compare/stream",
+        json={
+            "doc_ids": ["cmp-doc-a", "cmp-doc-b", "cmp-doc-c"],
+            "excluded_doc_ids": ["cmp-doc-b"],
+            "new_conversation": True,
+            "messages": [{"role": "user", "content": "비교해줘"}],
+            "ui_action": {"surface_id": "cmp_prev", "action_name": "deep_dive", "context": {"topic": "speed"}},
+        },
+    )
+    assert res.status_code == 200
+    assert len(calls) == 2
+
+    # Turn 1 checks: compact catalog in system_prompt, ui_action in turn_header (not system_prompt)
+    assert "[AVAILABLE SKILLS]" in calls[0]["system_prompt"]
+    assert "CompareDiff(" not in calls[0]["system_prompt"]
+    assert "[USER UI ACTION]" not in calls[0]["system_prompt"]
+    assert "[USER UI ACTION]" in calls[0]["turn_header"]
+    assert "deep_dive" in calls[0]["turn_header"]
+    assert calls[0]["kwargs"].get("skills_catalog_version")
+
+    # Turn 2 checks: ephemeral call strictly excludes cmp-doc-b
+    assert calls[1]["usage_label"] == "a2ui_skill"
+    assert calls[1]["session_id"].endswith("/ephemeral")
+    assert "cmp-doc-a" in calls[1]["system_prompt"]
+    assert "cmp-doc-c" in calls[1]["system_prompt"]
+    assert "cmp-doc-b" not in calls[1]["system_prompt"]
+    assert "cmp-doc-b" not in calls[1]["history_messages"][-1]["content"]
+    assert "Paper B" not in calls[1]["history_messages"][-1]["content"]
+
+    events = _events(res)
+    names = [name for name, _ in events]
+    assert "a2ui_status" in names and "a2ui" in names and names[-1] == "done"
+    assert names.index("a2ui_status") < names.index("a2ui") < names.index("done")
+    assert [p for n, p in events if n == "a2ui_status"] == [{"state": "building"}]
+
+    answer_text = "".join(p["delta"] for n, p in events if n == "answer")
+    assert "논문 1과 논문 3의 비교입니다." in answer_text
+    assert "<<<SKILL" not in answer_text
+    assert "Compare diff" not in answer_text
+
+    ui = next(p for n, p in events if n == "a2ui")
+    done_payload = next(p for n, p in events if n == "done")
+    assert ui["surfaceId"] == f"cmp_{done_payload['answer_message_id']}"
+    assert ui["components"][0]["type"] == "CompareDiff"
+
+    conv_id = next(p["id"] for n, p in events if n == "conversation")
+    msgs = test_client.get(f"/api/conversations/{conv_id}/messages").json()["messages"]
+    assert "<<<SKILL" not in msgs[-1]["content"]
+    assert msgs[-1]["ui"] == ui
+
+    # When enable_ui=False, stray split <<<SKILL:...>>> markers are STILL stripped with 0 extra calls
+    calls.clear()
+    res_off = test_client.post(
+        "/api/chat/compare/stream",
+        json={
+            "doc_ids": ["cmp-doc-a", "cmp-doc-b", "cmp-doc-c"],
+            "excluded_doc_ids": ["cmp-doc-b"],
+            "conversation_id": conv_id,
+            "messages": [{"role": "user", "content": "다시 비교"}],
+            "enable_ui": False,
+        },
+    )
+    assert res_off.status_code == 200
+    assert len(calls) == 1
+    events_off = _events(res_off)
+    answer_off = "".join(p["delta"] for n, p in events_off if n == "answer")
+    assert "<<<SKILL" not in answer_off
+    assert "Compare diff" not in answer_off
+    assert "a2ui" not in [n for n, _ in events_off]
+
+
+def test_compare_stream_mermaid_fast_path_emits_diagram_without_mutating_streamed_text(
+    test_client, isolated_dirs, monkeypatch,
+):
+    _create_doc(isolated_dirs, "cmp-doc-a", title="Paper A", text="Body A")
+    _create_doc(isolated_dirs, "cmp-doc-b", title="Paper B", text="Body B")
+    calls = []
+
+    async def fake_stream(system_prompt, history_messages, **_kwargs):
+        calls.append(system_prompt)
+        yield "비교 파이프라인:\n\n```mermaid\nflowchart LR\n"
+        yield "A[Paper A] --> B[Paper B]\n```\n"
+
+    monkeypatch.setattr(chat_module, "stream_chat", fake_stream)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+
+    res = test_client.post(
+        "/api/chat/compare/stream",
+        json={
+            "doc_ids": ["cmp-doc-a", "cmp-doc-b"],
+            "new_conversation": True,
+            "messages": [{"role": "user", "content": "흐름 비교해줘"}],
+        },
+    )
+    assert res.status_code == 200
+    assert len(calls) == 1
+    events = _events(res)
+    answer_text = "".join(p["delta"] for n, p in events if n == "answer")
+    assert "```mermaid" in answer_text
+    assert "flowchart LR" in answer_text
+
+    ui = next(p for n, p in events if n == "a2ui")
+    done_payload = next(p for n, p in events if n == "done")
+    assert ui["surfaceId"] == f"cmp_{done_payload['answer_message_id']}"
+    assert ui["components"][0]["type"] == "ArchitectureDiagram"
+    assert ui["components"][0]["direction"] == "LR"
+
+    conv_id = next(p["id"] for n, p in events if n == "conversation")
+    msgs = test_client.get(f"/api/conversations/{conv_id}/messages").json()["messages"]
+    assert "```mermaid" in msgs[-1]["content"]
+    assert msgs[-1]["ui"] == ui
+
+
+def test_compare_stream_ephemeral_a2ui_evidence_interleaves_all_active_papers(
+    test_client, isolated_dirs, monkeypatch,
+):
+    db = isolated_dirs["db"]
+    names = ("a", "b", "c", "d", "e")
+    doc_ids = [f"cmp-doc-{n}" for n in names]
+    for n, doc_id in zip(names, doc_ids):
+        title = f"Paper {n.upper()}"
+        db.db_save_document(doc_id, "testuser", f"{doc_id}.pdf", f"/x/{doc_id}.pdf", 3, {"title": title})
+        chat_module.sessions[doc_id] = {
+            "pdf_path": f"/x/{doc_id}.pdf",
+            "filename": f"{doc_id}.pdf",
+            "pages": [
+                {"page_num": p, "text": f"UNIQUE-{n}-P{p} " + ("x" * 1200)}
+                for p in (1, 2, 3)
+            ],
+            "total_pages": 3,
+            "metadata": {"title": title},
+            "from_library": True,
+            "username": "testuser",
+        }
+
+    ephemeral_user_prompts = []
+
+    async def fake_stream(system_prompt, history_messages, usage_label=None, **_kwargs):
+        if usage_label == "a2ui_skill":
+            ephemeral_user_prompts.append(history_messages[-1]["content"])
+            yield (
+                "<a2ui>\n"
+                'root = CompareDiff(title="All Papers", leftTitle="A", rightTitle="E", '
+                'items=[{aspect:"Method", left:"A", right:"E", '
+                'left_doc_id:"cmp-doc-a", left_page_num:1, right_doc_id:"cmp-doc-e", right_page_num:1}])\n'
+                "</a2ui>"
+            )
+            return
+        yield "다섯 편 논문 비교 설명입니다."
+
+    monkeypatch.setattr(chat_module, "stream_chat", fake_stream)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+
+    res = test_client.post(
+        "/api/chat/compare/stream",
+        json={
+            "doc_ids": doc_ids,
+            "new_conversation": True,
+            "messages": [{"role": "user", "content": "다섯 편 비교해줘"}],
+            "requested_skills": ["a2ui"],
+        },
+    )
+    assert res.status_code == 200
+    assert len(ephemeral_user_prompts) == 1
+    user_prompt = ephemeral_user_prompts[0]
+    assert "[Supporting Evidence]" in user_prompt
+    ev_section = user_prompt.split("[Supporting Evidence]\n", 1)[1].split("\n\nOutput ONLY ONE", 1)[0]
+    for n, doc_id in zip(names, doc_ids):
+        assert f"doc_id={doc_id}" in ev_section
+        assert f"UNIQUE-{n}-P1" in ev_section
