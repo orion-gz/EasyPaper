@@ -1,6 +1,6 @@
 """services/reference_parser.py 테스트 - References/참고문헌 섹션 파싱."""
 
-from services.reference_analysis import collect_contexts
+from test_reference_analysis import collect_contexts
 from services.reference_parser import extract_citation_context, extract_reference_list, parse_references
 
 

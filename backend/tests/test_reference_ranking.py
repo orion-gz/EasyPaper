@@ -22,7 +22,7 @@ def reply(scores, others=None, evidence=None, **changes):
     """A valid model answer ranking `scores` (key -> score) with evidence ids per key."""
     top = [dict(key=key, score=score, relation='uses', reason=f'Reason {key}.', concepts=['attention'],
                 evidence_ids=(evidence or {}).get(key, []), **changes) for key, score in scores.items()]
-    return json.dumps({'top': top, 'others': others or {}})
+    return '\n'.join(json.dumps(line) for line in [*top, {'others': others or {}}])
 
 
 class Model:
@@ -135,23 +135,34 @@ def test_validation_sorts_top_and_clamps_the_rest():
 
 
 def test_validation_rejects_unknown_key_duplicate_and_foreign_evidence():
-    owner = {0: '1', 1: '2'}
-    evidence = {'1': [0], '2': [1]}
+    owner = {'1#1': '1', '2#1': '2'}
+    evidence = {'1': ['1#1'], '2': ['2#1']}
     assert ranking.validate_ranking(reply({'1': 90, '2': 80}, evidence=evidence), ['1', '2'], owner)
-    duplicate = json.loads(reply({'1': 90}, evidence=evidence))
-    duplicate['top'] *= 2
-    for broken in (reply({'1': 90, '9': 80}, evidence=evidence), json.dumps(duplicate),
-                   reply({'1': 90, '2': 80}, evidence={'1': [0], '2': [0]}),
-                   reply({'1': 90, '2': 80}, evidence={'1': [0], '2': [7]}),
-                   reply({'1': 90, '2': 80}, evidence={'1': [0]}),
+    mixed = reply({'1': 90, '2': 80}, evidence={'1': ['1#1', '2#1'], '2': ['2#1', '2#9']})
+    assert ranking.validate_ranking(mixed, ['1', '2'], owner)  # its own sentence is enough
+    duplicate = reply({'1': 90}, evidence=evidence)
+    for broken in (reply({'1': 90, '9': 80}, evidence=evidence), f'{duplicate}\n{duplicate}',
+                   reply({'1': 90, '2': 80}, evidence={'1': ['1#1'], '2': ['1#1']}),
+                   reply({'1': 90, '2': 80}, evidence={'1': ['1#1'], '2': ['2#7']}),
+                   reply({'1': 90, '2': 80}, evidence={'1': ['1#1']}),
                    reply({'1': 90}, evidence=evidence), reply({'1': 101, '2': 80}, evidence=evidence),
                    reply({'1': 90, '2': 80}, evidence=evidence).replace('uses', 'invented'), 'not json'):
         with pytest.raises(ValueError):
             ranking.validate_ranking(broken, ['1', '2'], owner)
 
 
+def test_answer_may_be_fenced_wrapped_or_hold_one_reference_too_many():
+    lines = reply({str(n): 50 + n for n in range(1, 12)}, {'12': 5}).split('\n')
+    keys = [str(n) for n in range(1, 13)]
+    expected = ranking.validate_ranking('\n'.join(lines), keys, {})
+    assert sorted(item['rank'] for item in expected.values() if item['rank']) == list(range(1, 11))
+    assert (expected['1']['score'], expected['1']['rank']) == (51, None)
+    for raw in ('```json\n' + '\n'.join(lines) + '\n```', '[' + ',\n'.join(lines) + ']', 'Here it is:\n' + ' '.join(lines)):
+        assert ranking.validate_ranking(raw, keys, {}) == expected
+
+
 def test_uncited_reference_may_omit_evidence():
-    result = ranking.validate_ranking(reply({'1': 90, '2': 80}, evidence={'1': [0]}), ['1', '2'], {0: '1'})
+    result = ranking.validate_ranking(reply({'1': 90, '2': 80}, evidence={'1': ['1#1']}), ['1', '2'], {'1#1': '1'})
     assert result['2']['rank'] == 2
 
 
@@ -274,9 +285,8 @@ async def test_detail_never_changes_an_existing_score(doc):
 @pytest.mark.asyncio
 async def test_detail_scores_a_skipped_reference_below_tenth(doc):
     def skip_last(request):
-        answer = json.loads(grounded({str(n): 60 for n in range(1, 11)} | {'11': 6, '12': 5})(request))
-        answer.get('others', {}).pop('12', None)
-        return json.dumps(answer)
+        answer = grounded({str(n): 60 for n in range(1, 11)} | {'11': 6, '12': 5})(request)
+        return answer.replace(', "12": 5', '')
     with running(Model(skip_last), paper(12)):
         before = await ranking.request_ranking(doc(), 'ko')
         assert before['items']['12']['score'] is None

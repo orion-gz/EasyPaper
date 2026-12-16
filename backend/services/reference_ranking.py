@@ -6,7 +6,6 @@ document: its bibliography and the sentences that cite each entry.
 """
 import asyncio
 import json
-import re
 import weakref
 from datetime import datetime, timezone
 from typing import Literal, get_args
@@ -14,7 +13,7 @@ from typing import Literal, get_args
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, field_validator
 
-from services.reference_analysis import _sample_contexts, find_contexts
+from services.reference_analysis import find_contexts, sample_contexts
 
 KIND = 'reference_ranking'
 VERSION = 1
@@ -39,7 +38,7 @@ _locks: 'weakref.WeakValueDictionary[tuple, asyncio.Lock]' = weakref.WeakValueDi
 def _signal(contexts: list[dict]) -> float:
     """How strongly the body leans on a reference: where it is cited, how often, and whether alone."""
     return sum(_SECTION_WEIGHT.get(item['section'], 1) * (0.5 if item['grouped'] else 1)
-               for item in _sample_contexts(contexts, 8))
+               for item in sample_contexts(contexts, 8))
 
 
 def select_candidates(contexts: dict[str, list[dict]], limit: int = CANDIDATE_LIMIT) -> list[str]:
@@ -76,7 +75,7 @@ def _size(value) -> int:
     return len(json.dumps(value, ensure_ascii=False).encode()) + 2
 
 
-def build_input(references: dict[str, str], contexts: dict[str, list[dict]]) -> tuple[list[dict], dict[int, str]]:
+def build_input(references: dict[str, str], contexts: dict[str, list[dict]]) -> tuple[list[dict], dict[str, str]]:
     """One line for every reference and more context for the candidates, within MAX_INPUT_BYTES.
 
     Returns the items in bibliography order and which reference each evidence id belongs to."""
@@ -85,10 +84,11 @@ def build_input(references: dict[str, str], contexts: dict[str, list[dict]]) -> 
     for key, text in references.items():
         limit, size = (3, 500) if key in candidates else (1, 200)
         items[key] = {'key': key, 'text': _short_reference(text), 'contexts': [
-            {'page': found['page_num'], 'section': found['section'],
+            # The id names its reference: one sentence often cites several, and plain numbers got mixed up.
+            {'id': f'{key}#{index}', 'page': found['page_num'], 'section': found['section'],
              **({'grouped': True} if found['grouped'] else {}),
              'quote': _window(found['quote'], found['at'], size)}
-            for found in _sample_contexts(contexts.get(key) or [], limit)]}
+            for index, found in enumerate(sample_contexts(contexts.get(key) or [], limit), 1)]}
 
     # Over the limit, give up the least informative text first. The only sentence of a weak reference
     # says more than the third one of a strong reference; whole references go last.
@@ -97,27 +97,18 @@ def build_input(references: dict[str, str], contexts: dict[str, list[dict]]) -> 
     cuts = [*((key, 2) for key in reversed(candidates)), *((key, 0) for key in weakest),
             *((key, 1) for key in reversed(candidates)), *((key, None) for key in weakest)]
     total = sum(map(_size, items.values()))
-    # Evidence ids are added below, at most 12 bytes each.
-    total += 12 * sum(len(item['contexts']) for item in items.values())
     for key, keep in cuts:
         if total <= MAX_INPUT_BYTES:
             break
-        before = _size(items[key]) + 12 * len(items[key]['contexts'])
+        total -= _size(items[key])
         if keep is None:
             del items[key]
-            total -= before
         else:
             del items[key]['contexts'][keep:]
-            total -= before - _size(items[key]) - 12 * len(items[key]['contexts'])
+            total += _size(items[key])
 
-    owner = {}
-    for item in items.values():
-        for index, found in enumerate(item['contexts']):
-            item['contexts'][index] = {'id': len(owner), **found}
-            owner[len(owner)] = item['key']
-        if not item['contexts']:
-            del item['contexts']
-    return list(items.values()), owner
+    owner = {found['id']: key for key, item in items.items() for found in item['contexts']}
+    return [item if item['contexts'] else {'key': item['key'], 'text': item['text']} for item in items.values()], owner
 
 
 # ── output ────────────────────────────────────────────────────────────────
@@ -127,7 +118,7 @@ class _Explanation(BaseModel):
     relation: Relation
     reason: str = Field(min_length=1, max_length=800)
     concepts: list[str] = Field(min_length=1, max_length=8)
-    evidence_ids: list[StrictInt] = Field(default_factory=list, max_length=12)
+    evidence_ids: list[str] = Field(default_factory=list, max_length=12)
 
     @field_validator('concepts')
     @classmethod
@@ -154,38 +145,50 @@ class _Detail(_Explanation):
     score: StrictInt | None = Field(default=None, ge=0, le=100)
 
 
-def _strip_fence(raw: str) -> str:
-    return re.sub(r'^```(?:json)?\s*|\s*```$', '', raw.strip())
+def _json_objects(raw: str) -> list[dict]:
+    """The JSON objects of an answer, whatever stands between them.
+
+    The model writes one object per line: in a nested answer it sometimes forgot the bracket that closes
+    the list, and one missing character cost a second call with the whole input."""
+    decoder, found, at = json.JSONDecoder(), [], 0
+    while (at := raw.find('{', at)) >= 0:
+        value, at = decoder.raw_decode(raw, at)
+        found.append(value)
+    if not found:
+        raise ValueError('No JSON object found')
+    return found
 
 
-def _check_evidence(key: str, ids: list[int], owner: dict[int, str]) -> None:
-    if any(owner.get(index) != key for index in ids):
-        raise ValueError(f'evidence_ids of {key} must come from its own contexts')
-    if not ids and key in owner.values():
-        raise ValueError(f'{key} has contexts, so it needs evidence_ids')
+def _check_evidence(key: str, ids: list[str], owner: dict[str, str]) -> None:
+    """A cited reference needs a sentence of its own behind its reason; other ids do not count."""
+    if key in owner.values() and not any(owner.get(index) == key for index in ids):
+        raise ValueError(f'evidence_ids of {key} must name one of its own contexts')
 
 
-def validate_ranking(raw: str, sent_keys: list[str], evidence_owner: dict[int, str]) -> dict[str, dict]:
+def validate_ranking(raw: str, sent_keys: list[str], evidence_owner: dict[str, str]) -> dict[str, dict]:
     """Check the model's answer and let the server decide the order.
 
     Every sent reference gets an item. The rest can never score above the tenth, so no surface shows
     a listed paper below an unlisted one, and a score the model left out stays unknown."""
-    answer = _Ranking.model_validate_json(_strip_fence(raw))
+    lines = _json_objects(raw)
+    answer = _Ranking(top=[line for line in lines if 'others' not in line],
+                      others=next((line['others'] for line in lines if 'others' in line), {}))
     keys = [item.key for item in answer.top]
     if unknown := set(keys) - set(sent_keys):
         raise ValueError(f'Unknown reference keys: {sorted(unknown)}')
     if len(set(keys)) != len(keys):
-        raise ValueError('A reference may appear only once in top')
+        raise ValueError('A reference may be explained only once')
     expected = min(TOP_LIMIT, len(sent_keys))
-    if len(keys) != expected:
-        raise ValueError(f'top must hold exactly {expected} references')
+    if len(keys) < expected:
+        raise ValueError(f'{expected} references must be explained, not {len(keys)}')
     for item in answer.top:
         _check_evidence(item.key, item.evidence_ids, evidence_owner)
 
-    top = sorted(answer.top, key=lambda item: -item.score)
+    ranked = sorted(answer.top, key=lambda item: -item.score)
+    top, others = ranked[:expected], answer.others | {item.key: item.score for item in ranked[expected:]}
     result = {}
     for key in sent_keys:
-        score = answer.others.get(key)
+        score = others.get(key)
         known = isinstance(score, int) and not isinstance(score, bool)
         result[key] = {'score': max(0, min(score, top[-1].score)) if known else None,
                        'rank': None, 'relation': None, 'reason': '', 'concepts': []}
@@ -213,7 +216,8 @@ contexts. For a grouped citation, say that its own contribution is uncertain. Wi
 no citation was found in the text and judge by the title alone.
 concepts: 2-4 key concepts of the cited paper that its title or the contexts show. Never add others.
 Keep technical terms in their original language, with a translation when that helps.
-evidence_ids: ids of that reference's own contexts that support the reason. Empty only without contexts.'''
+evidence_ids: ids of that reference's own contexts that support the reason, such as "12#1" for key "12".
+Empty only without contexts.'''
 
 _RANKING_TASK = '''You help a reader choose which references of the CURRENT paper to read next.
 {rules}
@@ -221,17 +225,17 @@ score is the relevance of a reference to understanding the current paper, 0-100:
 90-100 essential to understand or reproduce it; 70-89 direct prior work or a main comparison;
 40-69 supports an argument; below 40 general background. Being cited often is not a reason for a higher
 score. Use the whole range and avoid ties.
-Compare ALL references with each other. Then return JSON only:
-{{"top": [{{"key": "", "score": 0, "relation": "", "reason": "", "concepts": [""], "evidence_ids": [0]}}],
-"others": {{"<key>": 0}}}}
-"top" holds exactly {count} references, the most relevant first. "others" holds the score of every
-remaining reference and nothing else.
+Compare ALL references with each other. Then answer with JSON objects only, one per line and without a
+surrounding array. First exactly {count} lines for the most relevant references, best first:
+{{"key": "", "score": 0, "relation": "", "reason": "", "concepts": [""], "evidence_ids": [""]}}
+Then one last line with the score of every remaining reference and nothing else:
+{{"others": {{"<key>": 0}}}}
 Write reason in {language}.'''
 
 _DETAIL_TASK = '''You explain why the CURRENT paper cites one reference, given as "target".
 {rules}
 Return JSON only:
-{{"relation": "", "reason": "", "concepts": [""], "evidence_ids": [0], "score": 0}}
+{{"relation": "", "reason": "", "concepts": [""], "evidence_ids": [""], "score": 0}}
 score is the relevance of the reference to understanding the current paper, 0-100: 90-100 essential,
 70-89 direct prior work or a main comparison, 40-69 supports an argument, below 40 general background.
 Write reason in {language}.'''
@@ -388,7 +392,7 @@ async def _explain(doc: dict, ref_key: str, target_lang: str) -> dict:
         [target], owner = build_input({ref_key: parsed.entries[ref_key]}, {ref_key: contexts[ref_key]})
 
         def validate(raw):
-            detail = _Detail.model_validate_json(_strip_fence(raw))
+            detail = _Detail(**_json_objects(raw)[0])
             _check_evidence(ref_key, detail.evidence_ids, owner)
             return detail
         detail = await asyncio.wait_for(_ask(
