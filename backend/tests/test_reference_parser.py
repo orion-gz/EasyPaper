@@ -224,14 +224,14 @@ def test_author_year_keeps_the_letters_that_tell_two_papers_apart():
     assert "First paper title" in refs["kim2020a"]
 
 
-def test_author_year_keeps_first_entry_when_nothing_tells_two_papers_apart():
+def test_author_year_citation_means_the_first_entry_when_nothing_tells_two_papers_apart():
     pages = [{"page_num": 1, "text": (
         "References\n\n"
         "Kim, S. (2020). First paper title.\n\n"
         "Kim, H. (2020). Second paper title."
     )}]
     parsed = parse_references(pages)
-    assert set(parsed.entries) == {"kim2020"}
+    assert list(parsed.entries) == ["kim2020", "kim2020~1"]
     assert "First paper title" in parsed.entries["kim2020"]
     assert parsed.ambiguous == {"kim2020"}
 
@@ -511,3 +511,56 @@ def test_organisation_is_keyed_by_the_word_next_to_the_year():
              {"page_num": 2, "text": "References\n\nTypeSafe AI. 2026a. Pricing. Accessed 20 September 2026.\n\n"
                                      "TypeSafe AI. 2026b. Models. Accessed 20 September 2026."}]
     assert set(parse_references(pages).entries) == {"ai2026a", "ai2026b"}
+
+
+def test_numbered_list_cited_by_author_and_year():
+    pages = [{"page_num": 1, "text": "SSMs (Gu, Goel, and Ré 2022; Vaswani et al. 2017) and Kalman (1960) [0, 1]."},
+             {"page_num": 2, "text": "References\n\n"
+              "[1] Albert Gu, Karan Goel, and Christopher Ré. “Efficiently Modeling Long Sequences”. In: ICLR. 2022.\n\n"
+              "[2] Rudolph Emil Kalman. “A New Approach to Linear Filtering”. In: (1960).\n\n"
+              "[3] Ashish Vaswani, Noam Shazeer, and Niki Parmar. “Attention Is All You Need”. In: NeurIPS. 2017."}]
+    parsed = parse_references(pages)
+    assert parsed.style == "author-year"
+    assert list(parsed.entries) == ["gu2022", "kalman1960", "vaswani2017"]
+    assert parsed.entries["kalman1960"].startswith("Rudolph Emil Kalman")
+
+
+def test_papers_of_one_author_and_year_are_told_apart_by_the_second_author():
+    body = "S4 (Gu, Goel, and Ré 2022), S4D (Gu, Gupta, et al. 2022), both by Gu et al. (2022)."
+    entries = ["Gu, A., Goel, K., and Ré, C. Efficiently modeling long sequences. ICLR, 2022.",
+               "Gu, A., Gupta, A., Goel, K., and Ré, C. On the parameterization of S4D. NeurIPS, 2022.",
+               "Gu, A., Johnson, I., and Ré, C. How to train your HiPPO. arXiv, 2022."]
+    parsed = parse_references([{"page_num": 1, "text": body}, {"page_num": 2, "text": "References\n\n" + "\n\n".join(entries)}])
+    assert parsed.entries == {"gu+goel2022": entries[0], "gu+gupta2022": entries[1], "gu2022": entries[2]}
+    assert not parsed.ambiguous
+
+
+def test_a_reference_that_cannot_be_told_apart_stays_in_the_list():
+    entries = ["Gu, A. First paper. ICLR, 2022.", "Gu, A. Second paper. NeurIPS, 2022."]
+    parsed = parse_references([{"page_num": 1, "text": "As shown (Gu, 2022)."},
+                               {"page_num": 2, "text": "References\n\n" + "\n\n".join(entries)}])
+    assert list(parsed.entries.values()) == entries
+    assert list(parsed.entries)[0] == "gu2022" and parsed.ambiguous == {"gu2022"}
+
+
+def test_numbering_continues_after_an_unusual_name():
+    names = ["Adams, A.", "Šali, A.", "wwPDB Consortium.", "van der Maaten, L.", "\u2217Unusual, B.", "Zhang, Y."]
+    text = " ".join(f"{n}. {name} Title of paper {n}. 20{10 + n}." for n, name in enumerate(names, 1))
+    parsed = parse_references([{"page_num": 1, "text": "We follow [1] and [6]."}, {"page_num": 2, "text": f"References\n\n{text}"}])
+    assert list(parsed.entries) == ["1", "2", "3", "4", "6"]
+    assert parsed.entries["6"] == "Zhang, Y. Title of paper 6. 2016."
+
+
+def test_headerless_list_split_around_the_methods():
+    entry = "{0}. Author{0}, A. & Writer, B. Study {0} of proteins. J. Things **{0}**, 1–9 (20{1})."
+    first, second = (" ".join(entry.format(n, 10 + n % 10) for n in part) for part in (range(1, 21), range(21, 31)))
+    pages = [{"page_num": 1, "text": "Proteins matter1,2 in biology20 a lot, and folding5–12 is hard."},
+             {"page_num": 2, "text": f"We conclude3.\n\n**Online content**\n\nMore is available online.\n\n{first}\n\nPublisher’s note Springer."},
+             {"page_num": 3, "text": "**Article** **Methods**\n\nWe trained a network21 and searched databases22 as in ref.4." + " The training set is large." * 40},
+             {"page_num": 4, "text": f"Code is available at https://github.com/x. {second}\n\nAcknowledgements We thank our colleagues30."}]
+    parsed = parse_references(pages)
+    assert list(parsed.entries) == [str(n) for n in range(1, 31)] and parsed.style == "superscript"
+    assert parsed.entries["20"].endswith("(2010).")
+    assert (parsed.start_page, parsed.entry_pages["21"]) == (2, 4)
+    assert [c["page_num"] for c in collect_contexts(pages, "21", style="superscript")] == [3]
+    assert [c["page_num"] for c in collect_contexts(pages, "30", style="superscript")] == [4]

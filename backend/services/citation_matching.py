@@ -41,29 +41,32 @@ _MORE_AUTHORS = rf'(?:\s*,\s+(?:[{_UPPER}]\.\s*)*{_NAME}){{1,20}}'
 
 _PARENTHETICAL = re.compile(rf'[(\[]([^()\[\]]*\b{_YEAR}[^()\[\]]*)[)\]]')
 # Inside parentheses the names may stand right before the year without "et al." or "and".
-_INNER = re.compile(
-    rf'{PARTICLES}({SURNAME})(?:{_ET_AL}|{_MORE_AUTHORS}{_LAST_AUTHOR}|{_LAST_AUTHOR})?,?\s+({_YEARS})')
+_INNER = re.compile(rf'{PARTICLES}({SURNAME})'
+                    rf'(?:{_ET_AL}|{_MORE_AUTHORS}(?:{_LAST_AUTHOR}|,{_ET_AL})|{_LAST_AUTHOR})?,?\s+({_YEARS})')
 _CLAUSE_START = re.compile(rf'\s*{PARTICLES}({SURNAME})')
 _FIRST_YEARS = re.compile(rf'\b({_YEARS})')
 # In running text a bare "June 2026" is a date, so a joined author or a parenthesis is required.
 _NARRATIVE = [
     re.compile(rf"\b{PARTICLES}({SURNAME})(?:(?:{_ET_AL}|{_LAST_AUTHOR})(?:['’]s)?,?\s*\(?|(?:['’]s)?\s*\()\s*({_YEARS})"),
-    re.compile(rf"\b{PARTICLES}({SURNAME}){_MORE_AUTHORS}{_LAST_AUTHOR}(?:['’]s)?,?\s*\(?\s*({_YEARS})"),
+    re.compile(rf"\b{PARTICLES}({SURNAME}){_MORE_AUTHORS}(?:{_LAST_AUTHOR}|,{_ET_AL})(?:['’]s)?,?\s*\(?\s*({_YEARS})"),
 ]
 
 
-def author_year_key(surname: str, year: str) -> str:
+def author_year_key(surname: str, year: str = '') -> str:
     """One spelling for every way an accented surname survives PDF extraction."""
     plain = unicodedata.normalize('NFKD', surname).replace('’', "'").replace('‑', '-')
     plain = ''.join(char for char in plain if char.isalpha() or char in "-'")
     return plain.strip("-'").lower() + year
 
 
+def key_forms(key: str) -> list[str]:
+    """"gu+goel2022a" also finds an entry stored as "gu+goel2022", "gu2022a" or "gu2022"."""
+    short = re.sub(r'\+\D+(?=\d{4})', '', key)
+    return [form for name in (key, short) for form in (name, re.sub(r'(?<=\d{4})[a-z]$', '', name))]
+
+
 def resolve_key(key: str, references: Mapping[str, str]) -> str | None:
-    if key in references:
-        return key
-    base = re.sub(r'(?<=\d{4})[a-z]$', '', key)
-    return base if base in references else None
+    return next((form for form in key_forms(key) if form in references), None)
 
 
 def _number_keys(items: str) -> list[str]:
@@ -79,11 +82,14 @@ def _number_keys(items: str) -> list[str]:
     return keys
 
 
-def _year_keys(surname: str, years: str) -> list[str]:
+def _year_keys(surname: str, others: str, years: str) -> list[str]:
+    """`others` is the text between the first surname and the year; its first name joins the key."""
+    second = re.search(SURNAME, others)
+    names = author_year_key(surname) + (f'+{author_year_key(second[0])}' if second else '')
     keys, base = [], ''
     for year, suffix, letter in re.findall(rf'({_YEAR})([a-z]?)|\b([a-z])\b', years):
         base = year or base
-        keys.append(author_year_key(surname, base + (suffix or letter)))
+        keys.append(names + base + (suffix or letter))
     return keys
 
 
@@ -92,12 +98,12 @@ def _author_year_matches(text):
     for match in _PARENTHETICAL.finditer(text):
         keys = []
         for clause in match[1].split(';'):
-            mentions = [(m[1], m[2]) for m in _INNER.finditer(clause)]
+            mentions = [(m[1], clause[m.end(1):m.start(2)], m[2]) for m in _INNER.finditer(clause)]
             if not mentions:  # "(Smith, J., 2020)" or a note between the name and the year
                 author, years = _CLAUSE_START.match(clause), _FIRST_YEARS.search(clause)
-                mentions = [(author[1], years[1])] if author and years else []
-            for surname, years in mentions:
-                keys.extend(_year_keys(surname, years))
+                mentions = [(author[1], '', years[1])] if author and years else []
+            for mention in mentions:
+                keys.extend(_year_keys(*mention))
         if keys:
             taken.append((match.start(), match.end()))
             yield match.start(), match.end(), keys
@@ -106,7 +112,7 @@ def _author_year_matches(text):
             if any(start <= match.start() < end for start, end in taken):
                 continue
             end = match.end() + (text[match.end():match.end() + 1] == ')')
-            yield match.start(), end, _year_keys(match[1], match[2])
+            yield match.start(), end, _year_keys(match[1], text[match.end(1):match.start(2)], match[2])
 
 
 def citation_matches(text: str, style: CitationStyle | None = None) -> Iterator[tuple[int, int, list[str]]]:

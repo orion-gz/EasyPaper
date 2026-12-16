@@ -32,23 +32,25 @@ const WORD_START = '(?<![\\p{L}\\p{N}_])'
 const PARENTHETICAL_RE = new RegExp(`[(\\[]([^()\\[\\]]*\\b${YEAR}[^()\\[\\]]*)[)\\]]`, 'gu')
 // Inside parentheses the names may stand right before the year without "et al." or "and".
 const INNER_RE = new RegExp(
-  `${PARTICLES}(${SURNAME})(?:${ET_AL}|${MORE_AUTHORS}${LAST_AUTHOR}|${LAST_AUTHOR})?,?\\s+(${YEARS})`, 'gu')
+  `${PARTICLES}(${SURNAME})(?:${ET_AL}|${MORE_AUTHORS}(?:${LAST_AUTHOR}|,${ET_AL})|${LAST_AUTHOR})?,?\\s+(${YEARS})`, 'gu')
 const CLAUSE_START_RE = new RegExp(`^\\s*${PARTICLES}(${SURNAME})`, 'u')
 const FIRST_YEARS_RE = new RegExp(`\\b(${YEARS})`, 'u')
 // In running text a bare "June 2026" is a date, so a joined author or a parenthesis is required.
 const NARRATIVE_RES = [
   new RegExp(`${WORD_START}${PARTICLES}(${SURNAME})(?:(?:${ET_AL}|${LAST_AUTHOR})(?:['’]s)?,?\\s*\\(?|(?:['’]s)?\\s*\\()\\s*(${YEARS})`, 'gu'),
-  new RegExp(`${WORD_START}${PARTICLES}(${SURNAME})${MORE_AUTHORS}${LAST_AUTHOR}(?:['’]s)?,?\\s*\\(?\\s*(${YEARS})`, 'gu'),
+  new RegExp(`${WORD_START}${PARTICLES}(${SURNAME})${MORE_AUTHORS}(?:${LAST_AUTHOR}|,${ET_AL})(?:['’]s)?,?\\s*\\(?\\s*(${YEARS})`, 'gu'),
 ]
 
-function authorYearKey(surname, year) {
+function nameKey(surname) {
   const plain = surname.normalize('NFKD').replaceAll('’', "'").replaceAll('‑', '-').replace(/[^\p{L}'-]/gu, '')
-  return plain.replace(/^['-]+|['-]+$/g, '').toLowerCase() + year
+  return plain.replace(/^['-]+|['-]+$/g, '').toLowerCase()
 }
 
+// "gu+goel2022a" also finds an entry stored as "gu+goel2022", "gu2022a" or "gu2022".
 function resolveKeys(keys, refMap) {
-  const known = keys.map(key => refMap[key] ? key : key.replace(/(?<=\d{4})[a-z]$/, '')).filter(key => refMap[key])
-  return [...new Set(known)]
+  const known = keys.map(key => [key, key.replace(/\+\D+(?=\d{4})/, '')]
+    .flatMap(form => [form, form.replace(/(?<=\d{4})[a-z]$/, '')]).find(form => refMap[form]))
+  return [...new Set(known.filter(Boolean))]
 }
 
 function numberKeys(item) {
@@ -58,11 +60,15 @@ function numberKeys(item) {
   return end >= start && end - start <= 50 ? Array.from({ length: end - start + 1 }, (_, i) => String(start + i)) : []
 }
 
-function yearKeys(surname, years) {
+// The first name between the first surname and the year tells papers of one author and year apart.
+function yearKeys([mention, surname, years]) {
+  const rest = mention.slice(mention.indexOf(surname) + surname.length, mention.lastIndexOf(years))
+  const second = rest.match(new RegExp(SURNAME, 'u'))
+  const names = nameKey(surname) + (second ? `+${nameKey(second[0])}` : '')
   let base = ''
   return [...years.matchAll(new RegExp(`(${YEAR})([a-z]?)|\\b([a-z])\\b`, 'g'))].map(match => {
     base = match[1] || base
-    return authorYearKey(surname, base + (match[2] || match[3] || ''))
+    return names + base + (match[2] || match[3] || '')
   })
 }
 
@@ -89,13 +95,13 @@ function clauseMarkers(text) {
   return [...text.matchAll(PARENTHETICAL_RE)].flatMap(match => {
     let offset = match.index + 1
     return match[1].split(';').map(clause => {
-      const mentions = [...clause.matchAll(INNER_RE)].map(mention => [mention[1], mention[2]])
+      const mentions = [...clause.matchAll(INNER_RE)]
       if (!mentions.length) { // "(Smith, J., 2020)" or a note between the name and the year
         const author = clause.match(CLAUSE_START_RE), years = clause.match(FIRST_YEARS_RE)
-        if (author && years) mentions.push([author[1], years[1]])
+        if (author && years) mentions.push(['', author[1], years[1]])
       }
       const start = offset + clause.length - clause.trimStart().length
-      const marker = { start, end: start + clause.trim().length, keys: mentions.flatMap(mention => yearKeys(...mention)) }
+      const marker = { start, end: start + clause.trim().length, keys: mentions.flatMap(yearKeys) }
       offset += clause.length + 1
       return marker
     })
@@ -105,7 +111,7 @@ function clauseMarkers(text) {
 function narrativeMarkers(text) {
   return NARRATIVE_RES.flatMap(pattern => [...text.matchAll(pattern)].map(match => {
     const end = match.index + match[0].length
-    return { start: match.index, end: end + (text[end] === ')' ? 1 : 0), keys: yearKeys(match[1], match[2]) }
+    return { start: match.index, end: end + (text[end] === ')' ? 1 : 0), keys: yearKeys(match) }
   }))
 }
 
@@ -159,7 +165,7 @@ function comparable(text) {
 export function findReferenceEntryMarkers(fullText, { refMap, style = null }) {
   const found = []
   if (style !== 'author-year') {
-    for (const match of fullText.matchAll(/\b(\d{1,3})[.)]\s+(?=[\p{Lu}가-힣])/gu)) {
+    for (const match of fullText.matchAll(/\b(\d{1,3})[.)]\s+(?=\p{L})/gu)) {
       const end = match.index + match[0].length
       const expected = comparable((refMap[match[1]] || '').slice(0, 40)).plain.slice(0, 8)
       if (expected && comparable(fullText.slice(end, end + 60)).plain.startsWith(expected)) {
@@ -170,7 +176,7 @@ export function findReferenceEntryMarkers(fullText, { refMap, style = null }) {
   if (!style || style === 'author-year') {
     const page = comparable(fullText)
     for (const [key, entry] of Object.entries(refMap)) {
-      if (!/\d{4}[a-z]?$/.test(key)) continue
+      if (!/\d{4}[a-z]?(?:~\d+)?$/.test(key) && style !== 'author-year') continue
       const { plain } = comparable(entry.slice(0, 120))
       // The long form tells papers by the same authors apart; the short one survives a page break.
       const index = [40, 16].map(length => page.plain.indexOf(plain.slice(0, length))).find(position => position >= 0)

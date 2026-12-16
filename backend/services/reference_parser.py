@@ -25,10 +25,12 @@ from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
+from itertools import accumulate
 from typing import Dict, List, Optional
 
 from services.citation_matching import (
-    _ACCENTS, _UPPER, PARTICLES, SURNAME, CitationStyle, author_year_key, citation_matches, resolve_key,
+    _ACCENTS, _UPPER, PARTICLES, SURNAME, CitationStyle, author_year_key, citation_matches, key_forms,
+    resolve_key,
 )
 from services.pdf_parser import _INDENT_SENTINEL
 
@@ -59,7 +61,9 @@ _BRACKET_MARKER_RE = re.compile(r"\[(" + _BRACKET_KEY_RE.pattern + r")\]")
 # 숫자+마침표와 구분이 안 됨) - 뒤에 대문자/한글이 바로 이어질 때만 후보로
 # 인정하고, _extract_marker_entries에서 1부터 정확히 연속되는 번호만 채택해
 # 우연히 일치하는 페이지/연도 숫자를 걸러낸다.
-_PLAIN_NUMBERED_MARKER_RE = re.compile(r"(?:^|\s)(\d{1,3})[.)]\s+(?=[A-Z가-힣])")
+# "Šali", "van der Maaten"와 "wwPDB"로 시작하는 항목도 있다.
+_PLAIN_NUMBERED_MARKER_RE = re.compile(
+    rf"(?:^|\s)(\d{{1,3}})[.)]\s+(?={PARTICLES}[{_UPPER}가-힣]|[a-z]{{1,4}}[A-Z])")
 
 # References 섹션 뒤에 곧바로 이어지는 Appendix 표제 - 표제만 딱 담긴 줄에만
 # 일치하도록(문장 중간의 "see Appendix B" 같은 언급과 구분) 줄 전체를 앵커링한다.
@@ -196,6 +200,9 @@ def find_reference_start_page_index(pages: List[dict]) -> Optional[int]:
     return None
 
 
+# Lines that stand for the missing heading and the end of a bibliography without one.
+_LIST_START, _LIST_END = '\ue000', '\ue001'
+
 # These are heading matches, not keyword searches inside ordinary sentences.
 _SECTION_HEADINGS = {
     'intro_related': r'introduction|related work|background|서론|관련 연구|배경',
@@ -231,16 +238,19 @@ def document_regions(pages) -> Iterator[tuple[int, str, int, str]]:
     and body text is never joined across a removed bibliography.
     """
     texts = [page.get('text') or '' for page in pages]
-    headerless = None
     if not any(_match_section_header_prefix(line.strip()) is not None for text in texts for line in text.splitlines()):
-        headerless = _find_headerless_list(texts)
+        texts = _mark_headerless_lists(texts)
     bibliography, lists, section = 0, 0, 'unknown'
     for page_index, (page, text) in enumerate(zip(pages, texts)):
         page_num, lines = page.get('page_num', page_index + 1), []
-        for line_index, line in enumerate(text.splitlines()):
+        for line in text.splitlines():
             stripped = line.strip()
-            starts_list = (page_index, line_index) == headerless
-            remainder = line if starts_list else _match_section_header_prefix(stripped)
+            if stripped == _LIST_END:
+                if lines:
+                    yield page_num, section, bibliography, '\n'.join(lines)
+                lines, bibliography = [], 0
+                continue
+            remainder = '' if stripped == _LIST_START else _match_section_header_prefix(stripped)
             appendix = (_APPENDIX_HEADER_RE.fullmatch(stripped.replace('*', '').strip())
                         or (bibliography and _LETTERED_APPENDIX_RE.fullmatch(stripped)))
             heading = _section_heading(line, after_references=bool(bibliography))
@@ -335,6 +345,9 @@ def _parse_references(pages: List[dict]) -> ReferenceList:
         readings += [(bracket, 'superscript'), (plain, 'superscript')]
         readings += [(_key_entries(_split_at(text, boundary), surname_first, cited['author-year']), 'author-year')
                      for boundary, surname_first in _AUTHOR_YEAR_READERS[1:]]
+        # Some styles number the list although the body cites names and years.
+        readings += [(_key_entries(list(entries.values()), False, cited['author-year'], numbers=list(entries)), 'author-year')
+                     for entries, _ in (bracket, plain) if entries]
         for (entries, ambiguous), style in readings:
             if not entries:
                 continue
@@ -367,25 +380,36 @@ def _parse_references(pages: List[dict]) -> ReferenceList:
     )
 
 
+def _number_chain(matches: list["re.Match"], latest: bool = False) -> list["re.Match"]:
+    """The longest run of numbers that counts up from 1.
+
+    Up to two numbers in a row may be missing, so one entry with an unusual start does not cost the
+    rest of the list. Of equal runs the first one wins, or the last one with `latest`.
+    """
+    best: dict[int, list] = {}
+    for match in matches:
+        number = int(match[1])
+        before = max((best.get(number - step, []) for step in (1, 2, 3)), key=len)
+        if number != 1 and not before:
+            continue
+        chain = [*(before if number > 1 else []), match]
+        if len(chain) + latest > len(best.get(number, [])):
+            best[number] = chain
+    return max(best.values(), key=len, default=[])
+
+
 def _extract_marker_entries(text: str, marker_re: "re.Pattern", sequential: bool = False) -> Dict[str, tuple[int, str]]:
     """텍스트 전체에서 marker_re에 매칭되는 "항목 시작 표기"를 전부 찾아,
     연속된 두 매치 사이 구간을 {번호: (시작 위치, 항목 텍스트)}로 잘라낸다.
 
-    sequential=True(평문 번호형)이면 오탐 방지를 위해 1부터 정확히
-    연속되는 번호(1, 2, 3, ...)만 항목 시작으로 채택한다 - 실제 참고문헌
+    sequential=True(평문 번호형)이면 오탐 방지를 위해 1부터 이어지는
+    번호(1, 2, 3, ...)만 항목 시작으로 채택한다(_number_chain) - 실제 참고문헌
     번호는 항상 이렇게 증가하므로, 항목 본문 안의 우연한 숫자(페이지·연도
     등)를 걸러내는 데 이 제약만으로 충분하다.
     """
     matches = list(marker_re.finditer(text))
     if sequential:
-        filtered = []
-        expected = 1
-        for m in matches:
-            if int(m.group(1)) != expected:
-                continue
-            filtered.append(m)
-            expected += 1
-        matches = filtered
+        matches = _number_chain(matches)
 
     entries: Dict[str, tuple[int, str]] = {}
     for i, m in enumerate(matches):
@@ -435,28 +459,57 @@ def _entry_keys(text: str, surname_first: bool) -> list[str]:
     return list(dict.fromkeys(author_year_key(name, year) for year in years for name in ordered))
 
 
-def _key_entries(segments: list[tuple[int, str]], surname_first: bool, cited: set[str]):
+def _second_author_keys(segments, options, cited) -> tuple[dict[int, str], set[str]]:
+    """Keys such as "gu+goel2022" for papers that share the first author and the year.
+
+    The body names the next author to tell them apart, so each such citation goes to the paper that
+    lists this author first. Returns the keys by entry index and those that still fit two entries.
+    """
+    sharing: dict[str, list[int]] = {}
+    for index, choices in enumerate(options):
+        if choices:
+            sharing.setdefault(choices[0], []).append(index)
+    keys, unclear = {}, set()
+    for key in sorted(key for key in cited if re.search(r"\+\D+\d{4}", key)):
+        second = re.search(r"\+(\D+)", key)[1]
+        indexes = next((sharing[form] for form in key_forms(key) if len(sharing.get(form, [])) > 1), [])
+        places = {}
+        for index in indexes:
+            words = [author_year_key(word) for word in segments[index][1][:300].split()]
+            if second in words:
+                places[index] = words.index(second)
+        nearest = [index for index, place in places.items() if place == min(places.values())]
+        if nearest and nearest[0] not in keys:
+            keys[nearest[0]] = key
+            if len(nearest) > 1:
+                unclear.add(key)
+    return keys, unclear
+
+
+def _key_entries(segments: list[tuple[int, str]], surname_first: bool, cited: set[str],
+                 numbers: Optional[list[str]] = None):
     """Key each entry by the surname and year its own body uses.
 
     The most likely key of every entry is settled before any entry may take a second choice, so an
-    entry that mentions another year cannot claim the citation of the paper that owns it.
+    entry that mentions another year cannot claim the citation of the paper that owns it. `numbers`
+    are the printed numbers of a list whose body cites names; they mark the entries reliably.
     """
-    cited = cited | {re.sub(r"(?<=\d{4})[a-z]$", "", key) for key in cited}
+    cited = {form for key in cited for form in key_forms(key)}
     joined: list[tuple[int, str]] = []
     for start, text in segments:
         # A title or a publisher can look like an author and cut an entry before its year.
-        cut_off = joined and not _ANY_YEAR_RE.search(joined[-1][1])
+        cut_off = not numbers and joined and not _ANY_YEAR_RE.search(joined[-1][1])
         if cut_off and not cited.intersection(_entry_keys(text, surname_first)):
             joined[-1] = (joined[-1][0], f"{joined[-1][1]} {text}")
         else:
             joined.append((start, text))
     segments = joined
     options = [_entry_keys(text, surname_first) for _, text in segments]
-    keys: list[str | None] = [None] * len(segments)
-    taken: dict[str, int] = {}
-    ambiguous = set()
+    by_second_author, ambiguous = _second_author_keys(segments, options, cited)
+    keys: list[str | None] = [by_second_author.get(index) for index in range(len(segments))]
+    taken: dict[str, int] = {key: index for index, key in by_second_author.items()}
     for index, choices in enumerate(options):
-        if choices and choices[0] in cited:
+        if not keys[index] and choices and choices[0] in cited:
             if choices[0] in taken:
                 ambiguous.add(choices[0])
             else:
@@ -471,7 +524,13 @@ def _key_entries(segments: list[tuple[int, str]], surname_first: bool, cited: se
         else:
             keys[index] = key
             taken[key] = index
+    # A paper that cannot be told apart from another one is still listed, but no citation points at it.
+    for index, choices in enumerate(options):
+        if not keys[index] and (numbers or choices):
+            keys[index] = numbers[index] if numbers else f"{choices[0]}~{index}"
     entries = {key: (start, text[:_MAX_ENTRY_LENGTH]) for key, (start, text) in zip(keys, segments) if key}
+    if numbers:
+        return entries, frozenset(ambiguous)
     # In an alphabetical list, uncited "entries" after the last cited one that fall out of order are
     # sentences of an appendix that has no heading, such as "Thus, ViEEG ...".
     names = list(entries)
@@ -484,28 +543,71 @@ def _key_entries(segments: list[tuple[int, str]], surname_first: bool, cited: se
     return entries, frozenset(ambiguous)
 
 
+def _dated(entries: Iterable[str], at_least: int = 5) -> bool:
+    """Slides and reports are full of numbered lines and years; only a run with both is a bibliography."""
+    entries = list(entries)
+    return len(entries) >= at_least and sum(bool(_ANY_YEAR_RE.search(entry)) for entry in entries) >= 0.8 * len(entries)
+
+
+def _mark_headerless_lists(texts: list[str]) -> list[str]:
+    """The page texts with _LIST_START and _LIST_END lines around a bibliography that has no heading."""
+    numbered = _numbered_runs(texts)
+    if numbered:
+        return numbered
+    start = _find_headerless_list(texts)
+    if start is None:
+        return texts
+    lines = texts[start[0]].splitlines()
+    lines.insert(start[1], _LIST_START)
+    return [*texts[:start[0]], '\n'.join(lines), *texts[start[0] + 1:]]
+
+
+def _numbered_runs(texts: list[str]) -> Optional[list[str]]:
+    """Mark "1. Author ... 2. Author ..." lists. Nature prints one before the methods and goes on after
+    them with the next number, often in the middle of a paragraph."""
+    starts = [0, *accumulate(len(text) + 2 for text in texts)]
+    joined = '\n\n'.join(texts)
+    # The first number of a real list starts its own line, unlike "... of topic 1. Journal".
+    numbers = [match for match in _PLAIN_NUMBERED_MARKER_RE.finditer(joined)
+               if match[1] != '1' or joined[:match.start(1)].rstrip(' ')[-1:] in ('', '\n')]
+    runs: list[list] = []
+    for match in _number_chain(numbers, latest=True):
+        if runs and match.start(1) - runs[-1][-1].start(1) <= 900:
+            runs[-1].append(match)
+        else:
+            runs.append([match])
+    marks = []
+    for run in runs:
+        ends = [match.start() for match in run[1:]]
+        end = joined.find('\n\n', run[-1].end())
+        ends.append(end if end >= 0 else len(joined))
+        front = run[0].start() < starts[len(texts) // 2]
+        if _dated((joined[match.end():end] for match, end in zip(run, ends)), 15 if front else 3 if marks else 5):
+            if not marks and int(run[0][1]) != 1:
+                return None
+            marks += [(run[0].start(1), _LIST_START), (ends[-1], _LIST_END)]
+    for position, mark in reversed(marks):
+        page = bisect_right(starts, position) - 1
+        position -= starts[page]
+        texts = [*texts[:page], f"{texts[page][:position]}\n{mark}\n{texts[page][position:]}", *texts[page + 1:]]
+    return texts if marks else None
+
+
 def _find_headerless_list(texts: list[str]) -> Optional[tuple[int, int]]:
     """(page index, line index) where a bibliography without a heading starts, or None.
 
     Only the back half of the document is searched, and only an unbroken run of entries that carry
-    years counts: slides and reports are full of numbered lines and years.
+    years counts.
     """
     lines = [(page, index, line) for page in range(len(texts) // 2, len(texts))
              for index, line in enumerate(texts[page].splitlines())]
 
-    def dated(entries: Iterable[str]) -> bool:
-        entries = list(entries)
-        with_year = sum(bool(_ANY_YEAR_RE.search(entry)) for entry in entries)
-        return len(entries) >= 5 and with_year >= 0.8 * len(entries)
-
-    for marker, start_re in ((_BRACKET_MARKER_RE, re.compile(r"\s*\[1\]\s*\S")),
-                             (_PLAIN_NUMBERED_MARKER_RE, re.compile(r"\s*1[.)]\s+[A-Z가-힣]"))):
-        for position in range(len(lines) - 1, -1, -1):
-            if start_re.match(lines[position][2]):
-                text = _clean_bibliography('\n'.join(line for _, _, line in lines[position:]))
-                numeric = re.compile(marker.pattern.replace(_BRACKET_KEY_RE.pattern, r"\d{1,3}"))
-                if dated(text for _, text in _extract_marker_entries(text, numeric, sequential=True).values()):
-                    return lines[position][:2]
+    for position in range(len(lines) - 1, -1, -1):
+        if re.match(r"\s*\[1\]\s*\S", lines[position][2]):
+            text = _clean_bibliography('\n'.join(line for _, _, line in lines[position:]))
+            numbers = re.compile(r"\[(\d{1,3})\]")
+            if _dated(text for _, text in _extract_marker_entries(text, numbers, sequential=True).values()):
+                return lines[position][:2]
 
     starts = [position for position, (_, _, line) in enumerate(lines) if line.strip()]
     for boundary, surname_first in _AUTHOR_YEAR_READERS:
@@ -518,7 +620,7 @@ def _find_headerless_list(texts: list[str]) -> Optional[tuple[int, int]]:
             # A run of prose sentences such as "However, ... in 2022." never starts with initials.
             if surname_first and not re.match(rf"{_SURNAME_FIRST_SRC},\s[{_UPPER}]\.", line):
                 continue
-            if dated(entries) and all(len(entry) <= 700 and _entry_keys(entry, surname_first) for entry in entries[:5]):
+            if _dated(entries) and all(len(entry) <= 700 and _entry_keys(entry, surname_first) for entry in entries[:5]):
                 return lines[position][:2]
     return None
 
