@@ -3,7 +3,7 @@
 // through an adapter (see documentAdapter.js).
 import { loadFeatureNamespaces, t } from '../i18n.js'
 import { icon } from '../icons.js'
-import { deleteConversationAPI, getConversationMessagesAPI, listConversationsAPI } from '../api.js'
+import { deleteConversationAPI, fetchSkillsAPI, getConversationMessagesAPI, listConversationsAPI } from '../api.js'
 import { applyKatexToElement } from '../textFormat.js'
 import { mountChatQuestionNav } from '../chatQuestionNav.js'
 import { chatMessageText } from '../chatCodeBlocks.js'
@@ -14,6 +14,9 @@ import {
   attachEvidenceToBubble, bindEvidenceCardPositioning, buildQuotedImagePayload, buildQuotedTextPayload, escapeHtml, extractSelectionText, formatChatHtml,
   formatUserChatHtml, parseQuotedTextChatPayload, renderVerificationBadge,
 } from './chatFormat.js'
+import {
+  DEFAULT_SKILLS, availableSkillsForTarget, buildSandboxBridgeContext, extractInlineSlashSkillTrigger, resolveSubmissionSkills,
+} from './skillComposer.js'
 import '../styles/ai-panel.css'
 
 const WIDTH_KEY = 'easypaper_ai_panel_width'
@@ -42,6 +45,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   let listScope = 'target'
   let listRows = []
   let width = readWidth()
+  let catalogSkills = DEFAULT_SKILLS
+  const activeSkills = new Set()
 
   const toggleButton = document.createElement('button')
   toggleButton.type = 'button'
@@ -86,6 +91,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         <textarea id="${idp}-input" class="chat-input-textarea" rows="1"></textarea>
         <div class="chat-input-footer">
           <div class="chat-input-actions">
+            <button type="button" id="${idp}-skill-a2ui" class="ai-panel-skill-toggle" aria-pressed="false" hidden>${icon('layoutGrid', 13)}<span></span></button>
             <button type="button" id="${idp}-expand" class="chat-input-expand-btn" aria-controls="${idp}-input" aria-expanded="false">${icon('expand', 15)}</button>
             <button type="button" id="${idp}-send" class="chat-send-btn" data-state="idle">${icon('arrowRight', 15)}</button>
           </div>
@@ -108,6 +114,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   const input = $(`#${idp}-input`)
   const sendButton = $(`#${idp}-send`)
   const expandButton = $(`#${idp}-expand`)
+  const skillToggleButton = $(`#${idp}-skill-a2ui`)
   const askSelection = $('.ai-panel-ask-selection')
   const messagesEl = $(`#${idp}-messages`)
   mountChatQuestionNav(messagesEl)
@@ -145,9 +152,13 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     $('.ai-panel-no-target').textContent = t('chat:panel.noTarget')
     input.placeholder = t('chat:placeholder')
     askSelection.querySelector('span').textContent = t('chat:panel.askSelection')
+    skillToggleButton.querySelector('span').textContent = t('chat:composer.a2uiLabel')
+    skillToggleButton.title = t('chat:composer.a2uiToggle')
+    skillToggleButton.setAttribute('aria-label', t('chat:composer.a2uiToggle'))
     labelExpand()
     renderHeader()
     if (!root.hidden) renderThread()
+    else renderChips()
   }
 
   // ── Layout ──
@@ -260,6 +271,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   function pickConversation(row) {
+    activeSkills.clear()
     state.pick({ ...row, label: row.target_label || kindLabel(row.kind) })
     setListOpen(Boolean(!state.get().target))
     void showCurrent()
@@ -447,30 +459,41 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   function a2uiPrefsFor(target) {
-    const mode = contextOf(target)?.mode === 'general' ? 'general' : 'research'
+    if (!target || !adapterFor(target)) return { enableUi: false, enableSandboxVisual: false }
+    const ctx = contextOf(target)
+    const rawMode = ctx?.mode ?? ctx?.documentMode ?? document.body?.dataset?.workspaceMode
+    const mode = rawMode === 'general' ? 'general' : 'research'
     const enableUi = !getModeSetting('disableInteractiveChatWidgets', mode)
     const enableSandboxVisual = enableUi && !getModeSetting('disableSandboxChatVisuals', mode)
     return { enableUi, enableSandboxVisual }
   }
 
+  const availableSkillsForCurrent = target => (
+    target && adapterFor(target)
+      ? availableSkillsForTarget(catalogSkills, target.kind, a2uiPrefsFor(target))
+      : []
+  )
+
   function mountA2uiIntoBubble(bubble, target, record, surfacePayload) {
     if (!bubble || !surfacePayload) return
     const adapter = adapterFor(target)
     const { enableSandboxVisual } = a2uiPrefsFor(target)
-    const totalPages = adapter.totalPages?.(target) || 0
+    const totalPages = adapter?.totalPages?.(target) || 0
     mountOrUpdateA2uiHost(bubble, surfacePayload, {
       t,
       formatMarkdown: (md) => formatChatHtml(md, { totalPages }),
       onRenderMath: (el) => applyKatexToElement(el),
       allowSandboxVisual: enableSandboxVisual,
-      sandboxBridgeContext: {
-        allowedDocIds: target?.kind === 'document' && target.id ? [target.id] : (target?.kind === 'compare' && target.id ? target.id.split(',') : []),
-        totalPagesByDoc: target?.kind === 'document' && target.id ? { [target.id]: totalPages } : {},
-      },
+      sandboxBridgeContext: buildSandboxBridgeContext({
+        target,
+        adapter,
+        contextOptions: contextOptions(target),
+        totalPages,
+      }),
       onLocalAction: (action) => {
         if (!action || typeof action !== 'object') return
         if (action.name === 'jump_page' && action.page_num) {
-          if (adapter.onCitation) {
+          if (adapter?.onCitation) {
             const fakeEl = { dataset: { pageCitation: String(action.page_num), evidenceQuote: action.quote || '', evidenceOccurrence: '1' } }
             adapter.onCitation(target, fakeEl)
           } else if (action.doc_id) {
@@ -564,7 +587,34 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
 
   function renderChips() {
     const { target, quote } = state.get()
+    const available = availableSkillsForCurrent(target)
+    const availableNames = new Set(available.map(skill => skill.name))
+    for (const name of [...activeSkills]) {
+      if (!availableNames.has(name)) activeSkills.delete(name)
+    }
+    const hasA2ui = availableNames.has('a2ui')
+    skillToggleButton.hidden = !hasA2ui
+    skillToggleButton.setAttribute('aria-pressed', String(hasA2ui && activeSkills.has('a2ui')))
     const nodes = []
+    for (const skill of available) {
+      if (!activeSkills.has(skill.name)) continue
+      const chip = element('span', 'ai-panel-chip ai-panel-skill')
+      chip.dataset.skill = skill.name
+      if (skill.description) chip.title = skill.description
+      chip.insertAdjacentHTML('beforeend', icon('layoutGrid', 12))
+      chip.append(element('span', 'ai-panel-chip-text', skill.name.toUpperCase()))
+      const remove = element('button', 'ai-panel-chip-remove')
+      remove.type = 'button'
+      remove.setAttribute('aria-label', skill.name === 'a2ui' ? t('chat:composer.a2uiRemove') : `Remove ${skill.name}`)
+      remove.innerHTML = icon('x', 12)
+      remove.addEventListener('click', () => {
+        activeSkills.delete(skill.name)
+        renderChips()
+        input.focus({ preventScroll: true })
+      })
+      chip.append(remove)
+      nodes.push(chip)
+    }
     if (quote) {
       const chip = element('div', 'ai-panel-chip ai-panel-quote')
       if (quote.image) {
@@ -615,6 +665,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const readonly = Boolean(view.target && recordOf(view).readonly)
     $('.ai-panel-readonly').hidden = !readonly
     input.disabled = readonly
+    skillToggleButton.disabled = readonly
     sendButton.disabled = readonly && !busy
     sendButton.dataset.state = busy ? 'streaming' : 'idle'
     sendButton.innerHTML = busy ? icon('square', 13) : icon('arrowRight', 15)
@@ -717,9 +768,14 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
           updatePending(record)
         } else if (name === 'evidence') pending.evidence = payload?.items || []
         else if (name === 'verification') pending.verification = payload
-        else if (name === 'a2ui_status' && payload?.state === 'building') {
-          pending.uiBuilding = true
-          updatePending(record, target)
+        else if (name === 'a2ui_status') {
+          if (payload?.state === 'building') {
+            pending.uiBuilding = true
+            updatePending(record, target)
+          } else if (payload?.state === 'idle') {
+            pending.uiBuilding = false
+            updatePending(record, target)
+          }
         } else if (name === 'a2ui_patch' && payload) {
           pending.ui = payload
           updatePending(record, target)
@@ -734,8 +790,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
 
   async function send({ verifyEvidence = false, promptOverride = null, uiAction = null } = {}) {
     let view = state.current()
-    const text = (promptOverride != null ? String(promptOverride) : input.value).trim()
-    if (!view.target || !text) return
+    const rawText = (promptOverride != null ? String(promptOverride) : input.value).trim()
+    if (!view.target || !rawText) return
     // A question sent right on open waits for the target's latest conversation to be entered.
     if (entering.has(view)) {
       await entering.get(view)
@@ -747,28 +803,44 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     if (record.loading) await record.loading
     if (state.current() !== view || record.pending) return
     const target = view.target
+    let messageText = rawText
+    let requestedSkills = []
+    if (promptOverride == null) {
+      const resolved = resolveSubmissionSkills(rawText, activeSkills, availableSkillsForCurrent(target))
+      if (resolved.activateOnly) {
+        for (const skillName of resolved.requestedSkills) activeSkills.add(skillName)
+        input.value = ''
+        autosize()
+        renderChips()
+        return
+      }
+      messageText = resolved.text
+      requestedSkills = resolved.requestedSkills
+    }
+    if (!messageText) return
     const adapter = adapterFor(target)
     const { quote } = state.get()
     const uiPrefs = a2uiPrefsFor(target)
     const context = {
       ...contextOf(target),
-      verifyEvidence: verifyEvidence || VERIFY_PATTERN.test(text),
+      verifyEvidence: verifyEvidence || VERIFY_PATTERN.test(messageText),
       enableUi: uiPrefs.enableUi,
       enableSandboxVisual: uiPrefs.enableSandboxVisual,
       uiAction: uiAction || undefined,
+      ...(requestedSkills.length ? { requestedSkills } : {}),
     }
-    let content = text
+    let content = messageText
     let image = null
-    if (quote && adapter.applyQuote) content = adapter.applyQuote(target, quote, text, context)
+    if (quote && adapter.applyQuote) content = adapter.applyQuote(target, quote, messageText, context)
     else if (quote?.image) {
       const quoteId = `qimg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
       adapter.saveQuoteImage?.(target, quoteId, quote.image)
-      content = buildQuotedImagePayload({ page: quote.page, quoteId, question: text })
+      content = buildQuotedImagePayload({ page: quote.page, quoteId, question: messageText })
       image = quote.image.replace(/^data:image\/\w+;base64,/, '')
       if (Number.isInteger(quote.page) && quote.page > 0) context.page = quote.page
     } else if (quote?.text) {
       const { sourcePage, charStart, charEnd } = quote
-      content = buildQuotedTextPayload({ quote: quote.text, question: text, pageNum: sourcePage, charStart, charEnd })
+      content = buildQuotedTextPayload({ quote: quote.text, question: messageText, pageNum: sourcePage, charStart, charEnd })
       if (Number.isInteger(sourcePage) && sourcePage > 0) {
         context.selectedText = quote.text
         context.page = sourcePage
@@ -777,8 +849,12 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     state.clearQuote()
     input.value = ''
     autosize()
+    if (promptOverride == null) {
+      activeSkills.clear()
+      renderChips()
+    }
     record.messages.push({ role: 'user', content })
-    stream(view, record, { context, image, question: text })
+    stream(view, record, { context, image, question: messageText })
   }
 
   function regenerate(record, index) {
@@ -787,13 +863,13 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const userIndex = record.messages.slice(0, index).findLastIndex(message => message.role === 'user')
     if (userIndex < 0) return
     record.messages.length = userIndex + 1
-    stream(view, record, { context: { ...contextOf(view.target) } })
+    stream(view, record, { context: { ...contextOf(view.target), ...a2uiPrefsFor(view.target) } })
   }
 
   function retryLast(record) {
     const view = state.current()
     if (record.pending || !isShown(record) || record.messages.at(-1)?.role !== 'user') return
-    stream(view, record, { context: { ...contextOf(view.target) } })
+    stream(view, record, { context: { ...contextOf(view.target), ...a2uiPrefsFor(view.target) } })
   }
 
   function stop() {
@@ -834,7 +910,21 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     event.preventDefault()
     void send()
   })
-  input.addEventListener('input', autosize)
+  skillToggleButton.addEventListener('click', () => {
+    if (activeSkills.has('a2ui')) activeSkills.delete('a2ui')
+    else activeSkills.add('a2ui')
+    renderChips()
+    input.focus({ preventScroll: true })
+  })
+  input.addEventListener('input', () => {
+    autosize()
+    const trigger = extractInlineSlashSkillTrigger(input.value, availableSkillsForCurrent(state.get().target))
+    if (!trigger) return
+    activeSkills.add(trigger.skillName)
+    input.value = trigger.remainder
+    autosize()
+    renderChips()
+  })
   input.addEventListener('focus', renderChips)
   sendButton.addEventListener('click', () => {
     const view = state.current()
@@ -915,17 +1005,21 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
 
   function focusTarget(target) {
     focusedKey = keyOf(target)
+    activeSkills.clear()
     state.focus(target)
     if (!root.hidden) {
       if (!target) setListOpen(true)
       else if (!listEl.hidden) void refreshList()
       void showCurrent()
+    } else {
+      renderChips()
     }
   }
 
   const api = {
     async open(opts = {}) {
       if (opts.target) {
+        if (keyOf(opts.target) !== keyOf(state.get().target)) activeSkills.clear()
         if (opts.quote) state.quote(opts.target, opts.quote)
         else if (opts.conversationId) state.pick({ id: opts.conversationId, kind: opts.target.kind, target: opts.target.id, label: opts.target.label })
         else if (keyOf(opts.target) !== keyOf(state.get().target)) state.focus(opts.target)
@@ -942,6 +1036,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     /** Start an empty conversation on `target` (default: the shown one) and clear the draft. */
     newConversation(target) {
       if (target && keyOf(target) !== keyOf(state.get().target)) state.focus(target)
+      activeSkills.clear()
       state.startNew()
       checked.add(state.current())
       state.clearQuote()
@@ -967,6 +1062,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     reset() {
       for (const record of records.values()) record.pending?.stop?.()
       records.clear()
+      activeSkills.clear()
       state.focus(null)
       focusedKey = null
       input.value = ''
@@ -1028,6 +1124,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   })
   document.addEventListener('easypaper:locale-changed', applyLabels)
   document.addEventListener('easypaper:ai-context-changed', () => api.contextChanged())
+  window.addEventListener('easypaper:workspace-mode', () => api.contextChanged())
+  window.addEventListener('storage', () => api.contextChanged())
   document.addEventListener('easypaper:conversation-deleted', ({ detail }) => forgetConversation(detail.id))
   document.addEventListener('easypaper:conversation-updated', ({ detail }) => {
     const record = detail.from !== api && records.get(detail.id)
@@ -1037,6 +1135,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   })
   applyLabels()
   void loadFeatureNamespaces('chat').then(applyLabels)
+  void fetchSkillsAPI().then(list => { if (list?.length) { catalogSkills = list; renderChips() } }, () => {})
   if (inline) {
     listToggle.remove()
     focusTarget(null)
