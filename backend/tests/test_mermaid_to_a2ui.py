@@ -302,3 +302,97 @@ def test_handles_circle_cross_arrowheads_inline_header_and_ignores_prose_lines()
     assert edges[("B", "C")] == {"from": "B", "to": "C", "style": "solid"}
     assert edges[("B", "D")] == {"from": "B", "to": "D", "style": "solid"}
 
+
+def test_false_multichar_shape_prefix_does_not_swallow_across_nodes():
+    md = (
+        "```mermaid\n"
+        "flowchart LR\n"
+        "  A[(1) Input] --> B[Output (v2)]\n"
+        "  C([B, C] Input) --> D(Output [1])\n"
+        "  E[[1] Layer] --> F[[2] Head]\n"
+        "  G((1) + (2)) --> H((3))\n"
+        "```\n"
+    )
+    res = convert_mermaid_to_a2ui(
+        md, surface_id="m_prefix", allowed_doc_ids=set(), total_pages_by_doc={},
+    )
+    assert res is not None
+    surface, _ = res
+    arch = surface["components"][0]
+    by_id = {n["id"]: n for n in arch["nodes"]}
+    assert set(by_id) == {"A", "B", "C", "D", "E", "F", "G", "H"}
+    assert by_id["A"]["label"] == "(1) Input"
+    assert by_id["A"]["kind"] == "input"
+    assert by_id["B"]["label"] == "Output (v2)"
+    assert by_id["B"]["kind"] == "output"
+    assert by_id["C"]["label"] == "[B, C] Input"
+    assert by_id["C"]["kind"] == "input"
+    assert by_id["D"]["label"] == "Output [1]"
+    assert by_id["E"]["label"] == "[1] Layer"
+    assert by_id["F"]["label"] == "[2] Head"
+    assert by_id["G"]["label"] == "(1) + (2)"
+    assert by_id["H"]["label"] == "3"
+    edges = {(e["from"], e["to"]) for e in arch["edges"]}
+    assert edges == {("A", "B"), ("C", "D"), ("E", "F"), ("G", "H")}
+
+
+def test_nested_brackets_inside_doubled_and_tripled_shapes():
+    md = (
+        "```mermaid\n"
+        "flowchart TD\n"
+        "  A((Attention (MHA))) --> B[[Layer [1]]]\n"
+        "  B --> C{{Choice {x}}}\n"
+        "  B --> D(((Core (v1))))\n"
+        "  D --> E[(Vector DB (v2))]\n"
+        "  E --> F([Output [B, V]])\n"
+        "```\n"
+    )
+    res = convert_mermaid_to_a2ui(
+        md, surface_id="m_nested", allowed_doc_ids=set(), total_pages_by_doc={},
+    )
+    assert res is not None
+    surface, _ = res
+    arch = surface["components"][0]
+    by_id = {n["id"]: n for n in arch["nodes"]}
+    assert set(by_id) == {"A", "B", "C", "D", "E", "F"}
+    assert by_id["A"]["label"] == "Attention (MHA)"
+    assert by_id["A"]["kind"] == "attention"
+    assert by_id["B"]["label"] == "Layer [1]"
+    assert by_id["C"]["label"] == "Choice {x}"
+    assert by_id["D"]["label"] == "Core (v1)"
+    assert by_id["E"]["label"] == "Vector DB (v2)"
+    assert by_id["E"]["kind"] == "data"
+    assert by_id["F"]["label"] == "Output [B, V]"
+    assert by_id["F"]["kind"] == "output"
+    edges = {(e["from"], e["to"]) for e in arch["edges"]}
+    assert edges == {("A", "B"), ("B", "C"), ("B", "D"), ("D", "E"), ("E", "F")}
+
+
+def test_shared_prefix_trapezoid_and_parallelogram_shapes_do_not_swallow():
+    md = (
+        "```mermaid\n"
+        "flowchart LR\n"
+        "  A[/Trapezoid\\] --> B[/Parallelogram/]\n"
+        "  C[\\Alt Trapezoid/] --> D[\\Alt Parallelogram\\]\n"
+        "  E[/path/to/file] --> F[/Other/]\n"
+        "  G[/Trapezoid [1]\\] --> H[/Parallelogram [2]/]\n"
+        "```\n"
+    )
+    res = convert_mermaid_to_a2ui(
+        md, surface_id="m_trap", allowed_doc_ids=set(), total_pages_by_doc={},
+    )
+    assert res is not None
+    surface, _ = res
+    arch = surface["components"][0]
+    by_id = {n["id"]: n for n in arch["nodes"]}
+    assert set(by_id) == {"A", "B", "C", "D", "E", "F", "G", "H"}
+    assert by_id["A"]["label"] == "Trapezoid"
+    assert by_id["B"]["label"] == "Parallelogram"
+    assert by_id["C"]["label"] == "Alt Trapezoid"
+    assert by_id["D"]["label"] == "Alt Parallelogram"
+    assert by_id["E"]["label"] == "/path/to/file"
+    assert by_id["F"]["label"] == "Other"
+    assert by_id["G"]["label"] == "Trapezoid [1]"
+    assert by_id["H"]["label"] == "Parallelogram [2]"
+    edges = {(e["from"], e["to"]) for e in arch["edges"]}
+    assert edges == {("A", "B"), ("C", "D"), ("E", "F"), ("G", "H")}

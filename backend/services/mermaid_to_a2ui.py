@@ -61,7 +61,8 @@ _SHAPE_DELIMS: Tuple[Tuple[str, str, str], ...] = (
     ("{", "}", "diamond"),
 )
 
-_SINGLE_CHAR_PAIRS: Dict[str, str] = {"[": "]", "(": ")", "{": "}"}
+_BRACKET_OPEN_TO_CLOSE: Dict[str, str] = {"[": "]", "(": ")", "{": "}"}
+_BRACKET_CLOSE_TO_OPEN: Dict[str, str] = {"]": "[", ")": "(", "}": "{"}
 
 _ARROW_END = r"(?:>|[ox](?![A-Za-z0-9_]))"
 
@@ -287,12 +288,36 @@ def _skip_ws(text: str, pos: int) -> int:
 def _scan_delimited(
     text: str, start: int, open_d: str, close_d: str, *, allow_dquote: bool = True
 ) -> Optional[Tuple[str, int]]:
+    """Scan a bracketed Mermaid node label with quote-aware bracket-depth balancing.
+
+    Aborts immediately (`None`) when an outer (or mixed-pair inner) closing bracket
+    appears at depth 0 without matching `close_d`, preventing false multi-char
+    prefixes from swallowing across subsequent nodes or edges.
+    """
     i = start
     n = len(text)
     in_dquote = False
-    depth = 0
-    pair_open = open_d if len(open_d) == 1 and open_d in _SINGLE_CHAR_PAIRS else None
     close_len = len(close_d)
+
+    is_mixed = (
+        len(open_d) == 2
+        and len(close_d) == 2
+        and open_d[0] != open_d[1]
+        and open_d[0] in _BRACKET_OPEN_TO_CLOSE
+        and open_d[1] in _BRACKET_OPEN_TO_CLOSE
+        and close_d[0] == _BRACKET_OPEN_TO_CLOSE[open_d[1]]
+        and close_d[1] == _BRACKET_OPEN_TO_CLOSE[open_d[0]]
+    )
+
+    if is_mixed:
+        outer_o, inner_o = open_d[0], open_d[1]
+        inner_c, outer_c = close_d[0], close_d[1]
+        outer_depth = 0
+        inner_depth = 0
+    else:
+        pair_close = close_d[-1]
+        pair_open = _BRACKET_CLOSE_TO_OPEN.get(pair_close)
+        depth = 0
 
     while i < n:
         ch = text[i]
@@ -308,17 +333,31 @@ def _scan_delimited(
             in_dquote = True
             i += 1
             continue
-        if pair_open is not None:
+
+        if is_mixed:
+            if outer_depth == 0 and inner_depth == 0 and text.startswith(close_d, i):
+                return text[start:i], i + close_len
+            if ch == outer_o:
+                outer_depth += 1
+            elif ch == outer_c:
+                if outer_depth == 0:
+                    return None
+                outer_depth -= 1
+            elif ch == inner_o:
+                inner_depth += 1
+            elif ch == inner_c:
+                if inner_depth == 0:
+                    return None
+                inner_depth -= 1
+        elif pair_open is not None:
+            if depth == 0 and text.startswith(close_d, i):
+                return text[start:i], i + close_len
             if ch == pair_open:
                 depth += 1
-                i += 1
-                continue
-            if ch == close_d:
+            elif ch == pair_close:
                 if depth == 0:
-                    return text[start:i], i + 1
+                    return None
                 depth -= 1
-                i += 1
-                continue
         else:
             if text.startswith(close_d, i):
                 return text[start:i], i + close_len
