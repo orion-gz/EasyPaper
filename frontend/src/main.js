@@ -11889,8 +11889,9 @@ async function loadDocumentReferences(docId) {
     state.referenceMap = {}
     state.citationStyle = null
     state.referencesStartPage = null
-    // The server may still hold a ranking, and it reads the list itself when asked for one.
-    openReferenceRanking(true)
+    // The server may still hold a ranking, and it reads the list itself when asked for one. A saved
+    // web page has no PDF (404) and so no list.
+    openReferenceRanking(e.status !== 404)
   }
 }
 
@@ -12053,6 +12054,7 @@ async function finishDocumentPreparation(doc, isCurrentOpen, { blocking = false 
     console.warn('Document preparation:', error)
     notice.dataset.i18n = 'viewer:preparation.failed'
     notice.textContent = t('viewer:preparation.failed')
+    if (referenceRankingController.getState().status === 'idle') openReferenceRanking(true)
   } finally {
     if (!isCurrentOpen()) notice.remove()
   }

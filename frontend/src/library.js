@@ -305,7 +305,7 @@ export async function searchLibrary(query, documentMode = null) {
 
 export async function fetchLibraryReferences(docId) {
   const res = await fetch(`${API_BASE}/library/${docId}/references`)
-  if (!res.ok) throw new Error('참고문헌 목록 조회 실패')
+  if (!res.ok) throw Object.assign(new Error('참고문헌 목록 조회 실패'), { status: res.status })
   return res.json()
 }
 
