@@ -60,6 +60,7 @@ from routers import chapters as chapters_router
 from routers import whiteboards as whiteboards_router
 from routers import paper2code as paper2code_router
 from routers import conversations as conversations_router
+from routers import skills as skills_router
 from services.auth import get_current_user
 
 @asynccontextmanager
@@ -178,6 +179,7 @@ app.include_router(languages_router.router, prefix="/api", tags=["Languages"])
 app.include_router(primer_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Primer"])
 app.include_router(whiteboards_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Whiteboards"])
 app.include_router(paper2code_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Paper2Code"])
+app.include_router(skills_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Skills"])
 
 
 

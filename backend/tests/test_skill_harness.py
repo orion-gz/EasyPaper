@@ -1,0 +1,405 @@
+import asyncio
+import logging
+
+import pytest
+
+from services.skill_harness import (
+    BARE_SKILL_DEFAULT_PROMPT,
+    SkillInvocation,
+    SkillMarkerStreamFilter,
+    SkillResult,
+    SkillRunContext,
+    build_queued_skill_turn_note,
+    extract_skill_invocations,
+    parse_slash_skill_prefix,
+    run_post_answer_skill,
+)
+from services.skill_registry import SkillDefinition, list_enabled_skills
+
+
+def test_parse_slash_skill_prefix_handles_prompt_bare_slash_case_and_unknown():
+    skills = list_enabled_skills("single", {"enable_ui": True})
+    assert parse_slash_skill_prefix("/a2ui 모델 구조 그려줘", skills) == (["a2ui"], "모델 구조 그려줘")
+    assert parse_slash_skill_prefix("  /A2UI   Draw encoder ", skills) == (["a2ui"], "Draw encoder")
+    assert parse_slash_skill_prefix("/a2ui", skills) == (["a2ui"], BARE_SKILL_DEFAULT_PROMPT)
+    assert parse_slash_skill_prefix("/a2ui   ", skills) == (["a2ui"], BARE_SKILL_DEFAULT_PROMPT)
+    assert parse_slash_skill_prefix("/unknown foo", skills) == ([], "/unknown foo")
+    assert parse_slash_skill_prefix("plain question", skills) == ([], "plain question")
+    # Disabled/empty skill list leaves text untouched
+    assert parse_slash_skill_prefix("/a2ui foo", []) == ([], "/a2ui foo")
+    # Path-like strings without whitespace after skill name are untouched
+    assert parse_slash_skill_prefix("/a2ui/file.py", skills) == ([], "/a2ui/file.py")
+    # Multiline prompt after /a2ui is preserved
+    assert parse_slash_skill_prefix("/a2ui line 1\nline 2", skills) == (["a2ui"], "line 1\nline 2")
+
+
+def test_parse_slash_skill_prefix_ignores_non_user_invocable_skills(tmp_path):
+    internal = SkillDefinition(
+        name="internal",
+        description="Internal only.",
+        mode="post_answer",
+        surfaces=("single",),
+        user_invocable=False,
+        setting_flag=None,
+        body="Internal body",
+        path=tmp_path / "SKILL.md",
+    )
+    assert parse_slash_skill_prefix("/internal run this", [internal]) == ([], "/internal run this")
+
+
+def test_extract_skill_invocations_strips_markers_with_and_without_focus():
+    skills = list_enabled_skills("single", {"enable_ui": True})
+    raw = "Answer body.\n<<<SKILL:a2ui|CrossModal 4-stage encoder>>>\n"
+    clean, invs = extract_skill_invocations(raw, skills)
+    assert clean == "Answer body."
+    assert len(invs) == 1 and invs[0].name == "a2ui" and invs[0].focus == "CrossModal 4-stage encoder"
+    assert invs[0].explicit is False
+
+    raw_no_focus = "Answer.\n- <<<SKILL:A2UI>>>\n<<<SKILL:unknown|x>>>"
+    clean2, invs2 = extract_skill_invocations(raw_no_focus, skills)
+    assert "<<<SKILL:" not in clean2
+    assert clean2 == "Answer."
+    assert len(invs2) == 1 and invs2[0].name == "a2ui" and invs2[0].focus == ""
+
+
+def test_extract_skill_invocations_deduplicates_strips_inline_and_keeps_ordinary_angle_brackets():
+    skills = list_enabled_skills("single", {"enable_ui": True})
+    raw = (
+        "Check x <<< 2 and a <<< b.\n"
+        "* <<<SKILL:a2ui|first focus>>>\n"
+        "Inline tail <<<SKILL:a2ui|second focus>>>\n"
+        "Inline unknown <<<SKILL:ghost|drop me>>>\n"
+    )
+    clean, invs = extract_skill_invocations(raw, skills)
+    assert "x <<< 2 and a <<< b." in clean
+    assert "<<<SKILL:" not in clean
+    assert len(invs) == 1
+    assert invs[0] == SkillInvocation(name="a2ui", focus="first focus", explicit=False)
+
+
+def test_stream_filter_strips_split_markers_and_preserves_normal_angle_brackets():
+    skills = list_enabled_skills("single", {"enable_ui": True})
+    flt = SkillMarkerStreamFilter(skills)
+    chunks = ["Hello ", "x <<< 2", " world\n<", "<<", "SK", "ILL:a2ui|", "enc", "oder>>>", "\n"]
+    out = "".join(flt.feed(c) for c in chunks)
+    tail, invs = flt.finish()
+    full_text = out + tail
+    assert "x <<< 2" in full_text
+    assert "<<<SKILL:" not in full_text
+    assert len(invs) == 1 and invs[0].name == "a2ui" and invs[0].focus == "encoder"
+
+
+@pytest.mark.parametrize("chunk_size", [1, 2, 3, 4, 5])
+def test_stream_filter_handles_arbitrary_small_splits_without_leaking_markers(chunk_size):
+    skills = list_enabled_skills("single", {"enable_ui": True})
+    source = (
+        "Intro with x <<< 2.\n"
+        "<<< 2 at line start\n"
+        "- <<< 2 after bullet\n"
+        "  - <<<SKILL:A2UI|4-stage encoder>>>\r\n"
+        "* <<<SKILL:unknown_skill|should vanish>>>\n"
+        "Middle text <<<SKILL:a2ui|duplicate>>> end.\n"
+        "<<<SKILL:other_unknown>>>"
+    )
+    flt = SkillMarkerStreamFilter(skills)
+    emitted_chunks = []
+    for i in range(0, len(source), chunk_size):
+        piece = flt.feed(source[i : i + chunk_size])
+        if piece:
+            emitted_chunks.append(piece)
+    tail, invs = flt.finish()
+    if tail:
+        emitted_chunks.append(tail)
+
+    full_text = "".join(emitted_chunks)
+    assert "Intro with x <<< 2." in full_text
+    assert "<<< 2 at line start" in full_text
+    assert "- <<< 2 after bullet" in full_text
+    assert "Middle text " in full_text and " end." in full_text
+    assert "<<<SKILL" not in full_text
+    assert "4-stage encoder" not in full_text
+    assert "should vanish" not in full_text
+    assert "other_unknown" not in full_text
+    assert len(invs) == 1
+    assert invs[0].name == "a2ui"
+    assert invs[0].focus == "4-stage encoder"
+
+
+def test_stream_filter_handles_eof_marker_extra_angle_brackets_and_long_dashes():
+    skills = list_enabled_skills("single", {"enable_ui": True})
+
+    # Leading extra `<` before marker is preserved while marker itself is stripped
+    flt1 = SkillMarkerStreamFilter(skills)
+    text1 = "Note: <<<<SKILL:a2ui|focus>>>"
+    out1 = "".join(flt1.feed(ch) for ch in text1)
+    tail1, invs1 = flt1.finish()
+    assert out1 + tail1 == "Note: <"
+    assert len(invs1) == 1 and invs1[0].name == "a2ui" and invs1[0].focus == "focus"
+
+    # Long markdown divider (>16 dashes) passes through cleanly
+    flt2 = SkillMarkerStreamFilter(skills)
+    divider = "-" * 30 + "\nBody"
+    out2 = "".join(flt2.feed(ch) for ch in divider)
+    tail2, invs2 = flt2.finish()
+    assert out2 + tail2 == divider
+    assert invs2 == []
+
+    # Marker at EOF without trailing newline and with leading bullet
+    flt3 = SkillMarkerStreamFilter(skills)
+    text3 = "Final answer.\n  * <<<SKILL:a2ui|EOF diagram>>>"
+    out3 = "".join(flt3.feed(ch) for ch in text3)
+    tail3, invs3 = flt3.finish()
+    assert out3 + tail3 == "Final answer.\n"
+    assert len(invs3) == 1 and invs3[0].focus == "EOF diagram"
+
+
+def test_queued_skill_turn_note_handles_a2ui_and_pre_answer_hook(tmp_path):
+    a2ui_skills = list_enabled_skills("single", {"enable_ui": True})
+    note = build_queued_skill_turn_note(["a2ui"], a2ui_skills)
+    assert note == (
+        "[Skill queued: a2ui] An interactive A2UI widget will be generated automatically "
+        "after your explanation. Write a clear, concise Markdown/LaTeX explanation and "
+        "do NOT draw Mermaid or ASCII diagrams."
+    )
+    assert build_queued_skill_turn_note(["unknown"], a2ui_skills) == ""
+    assert build_queued_skill_turn_note([], a2ui_skills) == ""
+
+    pre_skill = SkillDefinition(
+        name="eli5",
+        description="Explain simply.",
+        mode="pre_answer",
+        surfaces=("single",),
+        user_invocable=True,
+        setting_flag=None,
+        body="Use simple analogies.",
+        path=tmp_path / "SKILL.md",
+    )
+    pre_note = build_queued_skill_turn_note(["eli5"], [pre_skill])
+    assert "[Skill instructions: eli5]" in pre_note
+    assert "Use simple analogies." in pre_note
+
+    combined = build_queued_skill_turn_note(["A2UI", "eli5", "a2ui"], a2ui_skills + [pre_skill])
+    assert combined.count("[Skill queued: a2ui]") == 1
+    assert "[Skill instructions: eli5]" in combined
+
+
+@pytest.mark.asyncio
+async def test_run_post_answer_skill_executes_ephemerally_and_validates_a2ui():
+    skill = list_enabled_skills("single", {"enable_ui": True})[0]
+    seen = {}
+
+    async def fake_stream(system_prompt, history_messages, session_id=None, config_group="chat", usage_label=None, **_kw):
+        seen.update(
+            system=system_prompt,
+            user=history_messages[-1]["content"],
+            session_id=session_id,
+            config_group=config_group,
+            usage_label=usage_label,
+        )
+        yield (
+            "<a2ui>\n"
+            'root = ArchitectureDiagram(title="Net", direction="BT", '
+            'nodes=[{id:"a", label:"In", kind:"input", page_num:1}, {id:"b", label:"Out", kind:"output"}], '
+            'edges=[{from:"a", to:"b"}])\n'
+            "</a2ui>"
+        )
+
+    ctx = SkillRunContext(
+        surface_kind="single",
+        session_key="conv_abc",
+        user_question="Draw the model",
+        answer_text="It has In -> Out.",
+        focus_hint="Net architecture",
+        evidence=[{"evidence_id": "ev_1", "page_num": 1, "quote": "Model architecture details."}],
+        allowed_doc_ids={"doc1"},
+        total_pages_by_doc={"doc1": 5},
+        valid_evidence_ids={"ev_1"},
+        default_doc_id="doc1",
+        allow_sandbox_visual=False,
+        surface_id="msg_tmp",
+        explicit=True,
+    )
+    res = await run_post_answer_skill(skill, ctx, stream_fn=fake_stream)
+    assert isinstance(res, SkillResult)
+    assert res.skill_name == "a2ui"
+    assert res.status == "ok" and res.ui_surface is not None
+    assert res.failure_reason is None
+    assert res.ui_surface["surfaceId"] == "msg_tmp"
+    assert res.ui_surface["components"][0]["type"] == "ArchitectureDiagram"
+    assert seen["session_id"] == "conv_abc/ephemeral"
+    assert seen["config_group"] == "chat"
+    assert seen["usage_label"] == "a2ui_skill"
+    assert "SandboxVisual" not in seen["system"]
+    assert "[Skill Focus]" in seen["user"] and "[ev_1] Page 1: Model architecture details." in seen["user"]
+    assert "Output ONLY ONE valid <a2ui>...</a2ui> block." in seen["user"]
+
+
+@pytest.mark.asyncio
+async def test_run_post_answer_skill_bounds_prompt_and_prioritizes_cited_evidence():
+    skill = list_enabled_skills("single", {"enable_ui": True})[0]
+    captured = {}
+
+    async def fake_stream(system_prompt, history_messages, **_kw):
+        captured["user"] = history_messages[-1]["content"]
+        yield '<a2ui>root = Text(text="ok")</a2ui>'
+
+    # 12 long evidence items (~1000 chars each = ~12,000 chars total > 6,000 cap).
+    # Item ev_11 is cited in answer_text so it must be prioritized ahead of uncited items.
+    evidence = [
+        {"evidence_id": f"ev_{i}", "page_num": i + 1, "quote": f"quote-{i}-" + ("x" * 1400)}
+        for i in range(12)
+    ]
+    ctx = SkillRunContext(
+        surface_kind="single",
+        session_key="doc1",
+        user_question="Q" * 3000,
+        answer_text="See [ev_11] for the core result. " + ("A" * 8000),
+        focus_hint="F" * 500,
+        evidence=evidence,
+        allowed_doc_ids={"doc1"},
+        total_pages_by_doc={"doc1": 20},
+        default_doc_id="doc1",
+        surface_id="msg_bounds",
+    )
+    res = await run_post_answer_skill(skill, ctx, stream_fn=fake_stream)
+    assert res.status == "ok"
+
+    user_msg = captured["user"]
+    q_section = user_msg.split("[User Question]\n", 1)[1].split("\n\n[Skill Focus]", 1)[0]
+    f_section = user_msg.split("[Skill Focus]\n", 1)[1].split("\n\n[Assistant Answer", 1)[0]
+    a_section = user_msg.split("[Assistant Answer (already shown to the user)]\n", 1)[1].split("\n\n[Supporting Evidence]", 1)[0]
+    ev_section = user_msg.split("[Supporting Evidence]\n", 1)[1].split("\n\nOutput ONLY ONE", 1)[0]
+
+    assert len(q_section) == 1500
+    assert len(f_section) == 240
+    assert len(a_section) == 6000
+    assert len(ev_section) <= 6000
+    # Cited evidence ev_11 was prioritized first and its quote truncated to <= 1000 chars
+    first_ev_line = ev_section.splitlines()[0]
+    assert first_ev_line.startswith("[ev_11] Page 12: quote-11-")
+    assert len(first_ev_line.split(": ", 1)[1]) <= 1000
+
+
+@pytest.mark.asyncio
+async def test_run_post_answer_skill_logs_warning_on_failure_and_timeout(caplog):
+    skill = list_enabled_skills("single", {"enable_ui": True})[0]
+    ctx = SkillRunContext(
+        surface_kind="single",
+        session_key="doc1",
+        user_question="q",
+        answer_text="a",
+        allowed_doc_ids={"doc1"},
+        total_pages_by_doc={"doc1": 1},
+        surface_id="msg_1",
+    )
+
+    async def no_block(*_a, **_kw):
+        yield "Just plain text without tags"
+
+    with caplog.at_level(logging.WARNING):
+        res1 = await run_post_answer_skill(skill, ctx, stream_fn=no_block)
+    assert res1.status == "failed" and res1.failure_reason == "no_a2ui_block"
+    assert any("no_a2ui_block" in r.message for r in caplog.records)
+
+    async def slow_stream(*_a, **_kw):
+        await asyncio.sleep(5)
+        yield "<a2ui>root = Text('late')</a2ui>"
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        res2 = await run_post_answer_skill(skill, ctx, stream_fn=slow_stream, timeout_seconds=0.05)
+    assert res2.status == "failed" and res2.failure_reason == "timeout_or_error"
+    assert any("a2ui" in r.message.lower() and "timeout_or_error" in r.message for r in caplog.records)
+
+    async def broken_stream(*_a, **_kw):
+        raise RuntimeError("provider unavailable")
+        yield ""  # pragma: no cover
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        res3 = await run_post_answer_skill(skill, ctx, stream_fn=broken_stream)
+    assert res3.status == "failed" and res3.failure_reason == "timeout_or_error"
+    assert any("timeout_or_error" in r.message for r in caplog.records)
+
+    async def bad_dsl_stream(*_a, **_kw):
+        yield "<a2ui>not valid dsl {{{</a2ui>"
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        res4 = await run_post_answer_skill(skill, ctx, stream_fn=bad_dsl_stream)
+    assert res4.status == "failed" and res4.failure_reason == "parse_failed"
+    assert any("parse_failed" in r.message for r in caplog.records)
+
+    async def rejected_widget_stream(*_a, **_kw):
+        yield '<a2ui>root = UnknownWidget(title="bad")</a2ui>'
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        res5 = await run_post_answer_skill(skill, ctx, stream_fn=rejected_widget_stream)
+    assert res5.status == "failed" and res5.failure_reason == "validation_rejected"
+    assert any("validation_rejected" in r.message for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_run_post_answer_skill_skips_unknown_skill_without_raising(tmp_path):
+    other = SkillDefinition(
+        name="custom_future",
+        description="Future skill.",
+        mode="post_answer",
+        surfaces=("single",),
+        user_invocable=True,
+        setting_flag=None,
+        body="Future body",
+        path=tmp_path / "SKILL.md",
+    )
+    ctx = SkillRunContext(
+        surface_kind="single",
+        session_key="doc1",
+        user_question="q",
+        answer_text="a",
+    )
+    res = await run_post_answer_skill(other, ctx)
+    assert res.skill_name == "custom_future"
+    assert res.status == "skipped"
+
+
+def test_get_skills_endpoint_returns_user_invocable_skills(test_client):
+    res = test_client.get("/api/skills")
+    assert res.status_code == 200
+    skills = res.json()["skills"]
+    assert any(
+        s["name"] == "a2ui"
+        and s["user_invocable"] is True
+        and s["setting_flag"] == "enable_ui"
+        and s["surfaces"] == ["single", "compare", "graph"]
+        and isinstance(s["description"], str) and s["description"]
+        for s in skills
+    )
+
+
+def test_get_skills_endpoint_filters_non_invocable_and_requires_auth(test_client, tmp_path, monkeypatch):
+    (tmp_path / "visible").mkdir()
+    (tmp_path / "visible" / "SKILL.md").write_text(
+        "---\nname: visible\ndescription: User visible.\nuser_invocable: true\nsurfaces: [single]\n---\nBody\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "hidden").mkdir()
+    (tmp_path / "hidden" / "SKILL.md").write_text(
+        "---\nname: hidden\ndescription: Hidden skill.\nuser_invocable: false\nsurfaces: [single]\n---\nBody\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("EASYPAPER_SKILLS_DIR", str(tmp_path))
+
+    res = test_client.get("/api/skills")
+    assert res.status_code == 200
+    names = [s["name"] for s in res.json()["skills"]]
+    assert names == ["visible"]
+
+    # Verify /api/skills is wired with get_current_user dependency
+    from main import app
+    from services.auth import get_current_user
+
+    skill_routes = [r for r in app.routes if getattr(r, "path", None) == "/api/skills"]
+    assert len(skill_routes) == 1
+    dep_calls = {dep.call for dep in skill_routes[0].dependant.dependencies}
+    assert get_current_user in dep_calls
