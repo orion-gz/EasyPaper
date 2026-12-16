@@ -595,6 +595,8 @@ test('a temporary node can be looked up and added to the library', async ({ page
   await list.first().click()
   await panel.getByRole('button', { name: '원문 찾기' }).click()
   await expect(panel.locator('#rg-rec-import-btn')).toBeVisible()
+  // The link keeps the height of the button above it instead of shrinking to its text
+  expect((await panel.locator('a.rg-detail-open-btn').boundingBox()).height).toBeGreaterThanOrEqual(34)
   await expect(panel.locator('a[href="https://arxiv.org/abs/2004.05150"]')).toBeVisible()
   // The address is kept while the node is on the canvas.
   await panel.locator('[data-rg-focus-node="paper:p1"]').click()

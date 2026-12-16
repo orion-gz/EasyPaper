@@ -2493,7 +2493,7 @@ export function createResearchGraphController(deps) {
         ${nodeData.url ? `
           <div class="rg-detail-section" style="display:flex;flex-direction:column;gap:8px">
             <button type="button" id="rg-rec-import-btn" class="rg-detail-primary-btn">${icon('upload', 13)}<span>${escapeHtml(t('common:researchGraph.actions.importUrl'))}</span></button>
-            <a href="${escapeHtml(nodeData.url)}" target="_blank" rel="noopener noreferrer" class="rg-detail-open-btn" style="text-decoration:none">${icon('externalLink', 13)}<span>${escapeHtml(t('common:researchGraph.actions.openExternal'))}</span></a>
+            <a href="${escapeHtml(nodeData.url)}" target="_blank" rel="noopener noreferrer" class="rg-detail-open-btn" style="text-decoration:none;flex:none">${icon('externalLink', 13)}<span>${escapeHtml(t('common:researchGraph.actions.openExternal'))}</span></a>
           </div>
         ` : ''}
         <div class="rg-detail-section">
