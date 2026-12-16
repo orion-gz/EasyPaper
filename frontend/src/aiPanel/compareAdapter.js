@@ -20,6 +20,7 @@ export function createCompareAdapter({ composerTools = null, docTitle = id => id
     docs: (target, { excluded } = {}) => target.id.split(',').filter(id => !excluded?.has(id)).map(id => ({ id, title: docTitle(id) })),
     starterPrompt: () => t('chat:compare.promptMethod'),
     stream({ target, conversationId, newConversation, messages, context = {}, onToken, onDone, onError, onEvent }) {
+      const requestedSkills = context.requestedSkills ?? context.requested_skills
       return streamCompareChatAPI({
         doc_ids: target.id.split(','),
         excluded_doc_ids: context.excludedDocIds || [],
@@ -29,6 +30,7 @@ export function createCompareAdapter({ composerTools = null, docTitle = id => id
         enable_ui: context.enableUi !== undefined ? Boolean(context.enableUi) : true,
         enable_sandbox_visual: context.enableSandboxVisual !== undefined ? Boolean(context.enableSandboxVisual) : true,
         ui_action: context.uiAction || undefined,
+        requested_skills: Array.isArray(requestedSkills) && requestedSkills.length ? requestedSkills : undefined,
       }, { onToken, onDone, onError, onEvent })
     },
   }

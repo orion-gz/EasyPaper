@@ -39,7 +39,8 @@ export function createGraphAdapter({ graph, composerTools = null }) {
       return context.papers?.length ? t('chat:page.scopeSelected', { count: context.papers.length }) : t('chat:graph.scopeOverview')
     },
     starterPrompt: (target, options) => (contextOf(options).nodeLabel ? t('chat:graph.starterNode') : t('chat:graph.starterOverview')),
-    stream({ conversationId, newConversation, messages, context, onToken, onDone, onError, onEvent }) {
+    stream({ conversationId, newConversation, messages, context = {}, onToken, onDone, onError, onEvent }) {
+      const requestedSkills = context.requestedSkills ?? context.requested_skills
       return streamGraphChatAPI({
         kind: 'graph',
         conversation_id: conversationId || undefined,
@@ -55,6 +56,7 @@ export function createGraphAdapter({ graph, composerTools = null }) {
         enable_ui: context.enableUi !== undefined ? Boolean(context.enableUi) : true,
         enable_sandbox_visual: context.enableSandboxVisual !== undefined ? Boolean(context.enableSandboxVisual) : true,
         ui_action: context.uiAction || undefined,
+        requested_skills: Array.isArray(requestedSkills) && requestedSkills.length ? requestedSkills : undefined,
       }, { onToken, onDone, onError, onEvent })
     },
   }

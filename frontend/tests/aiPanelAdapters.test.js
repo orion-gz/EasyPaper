@@ -186,3 +186,47 @@ test('a graph node without its own paper sends neither its label nor its text', 
   assert.doesNotMatch(JSON.stringify(context), /secret|p1/i)
   assert.deepEqual(context.relatedDocIds, ['p2'])
 })
+
+test('documentAdapter, compareAdapter, and graphAdapter forward requested_skills when non-empty and omit when empty', async () => {
+  const calls = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url, body: JSON.parse(init.body) })
+    return new Response('event: done\ndata: {}\n\n', { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+  }
+  try {
+    const docAdapter = createDocumentAdapter({ tabs: { documentRuntime: () => null }, loadDocument: async () => ({}) })
+    const cmpAdapter = createCompareAdapter({ docTitle: id => id })
+    const graphAdapter = createGraphAdapter({ graph: () => ({ isMounted: () => false }) })
+
+    const run = (adapter, target, context) => new Promise((resolve, reject) => adapter.stream({
+      target,
+      messages: [{ role: 'user', content: 'draw' }],
+      context,
+      onToken() {},
+      onDone: resolve,
+      onError: reject,
+    }))
+
+    await run(docAdapter, { kind: 'document', id: 'd1' }, { requestedSkills: ['a2ui'] })
+    await run(cmpAdapter, { kind: 'compare', id: 'd1,d2' }, { requestedSkills: ['a2ui'] })
+    await run(graphAdapter, { kind: 'graph', id: 'graph' }, { requestedSkills: ['a2ui'] })
+
+    assert.equal(calls[0].url, '/api/chat/stream')
+    assert.deepEqual(calls[0].body.requested_skills, ['a2ui'])
+    assert.equal(calls[1].url, '/api/chat/compare/stream')
+    assert.deepEqual(calls[1].body.requested_skills, ['a2ui'])
+    assert.equal(calls[2].url, '/api/chat/graph/stream')
+    assert.deepEqual(calls[2].body.requested_skills, ['a2ui'])
+
+    await run(docAdapter, { kind: 'document', id: 'd1' }, { requestedSkills: [] })
+    await run(cmpAdapter, { kind: 'compare', id: 'd1,d2' }, { requestedSkills: [] })
+    await run(graphAdapter, { kind: 'graph', id: 'graph' }, { requestedSkills: [] })
+
+    assert.equal(Object.hasOwn(calls[3].body, 'requested_skills'), false)
+    assert.equal(Object.hasOwn(calls[4].body, 'requested_skills'), false)
+    assert.equal(Object.hasOwn(calls[5].body, 'requested_skills'), false)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})

@@ -758,6 +758,7 @@ async function _consumeChatStreamResponse(res, { onToken, onDone, onError, onEve
 }
 
 export function streamChatAPI(sessionId, messages, onToken, onDone, onError, imageBase64, context = {}, onEvent = null) {
+  const requestedSkills = context?.requestedSkills ?? context?.requested_skills
   return streamEvents('/chat/stream', {
     session_id: sessionId,
     messages,
@@ -769,6 +770,7 @@ export function streamChatAPI(sessionId, messages, onToken, onDone, onError, ima
     enable_ui: context.enableUi !== undefined ? Boolean(context.enableUi) : true,
     enable_sandbox_visual: context.enableSandboxVisual !== undefined ? Boolean(context.enableSandboxVisual) : true,
     ui_action: context.uiAction || undefined,
+    requested_skills: Array.isArray(requestedSkills) && requestedSkills.length ? requestedSkills : undefined,
     conversation_id: context.conversationId || undefined,
     new_conversation: context.newConversation ? true : undefined,
   }, { onToken, onDone, onError, onEvent })
@@ -897,6 +899,14 @@ export function streamGraphChatAPI(body, handlers) {
 
 export function streamPageChatAPI(body, handlers) {
   return streamEvents('/chat/page/stream', body, handlers)
+}
+
+/** Fetch user-invocable skill metadata from GET /api/skills. */
+export async function fetchSkillsAPI() {
+  const res = await fetch(`${API_BASE}/skills`, { cache: 'no-store' })
+  if (!res.ok) throw await apiError(res)
+  const data = await res.json()
+  return Array.isArray(data?.skills) ? data.skills : []
 }
 
 /**
