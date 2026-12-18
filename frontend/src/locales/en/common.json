@@ -1474,7 +1474,6 @@
   "researchGraph.sync.paperResynced": "Re-analyzed concepts, tags, and citations for this paper.",
   "researchGraph.sync.allQueued": "Started re-analyzing {{count}} papers.",
   "researchGraph.sync.resyncError": "Could not re-analyze research graph.",
-  "researchGraph.citationRel.background": "Background",
   "researchGraph.citationRel.matchTitle": "Title match",
   "researchGraph.perspective.toggleTooltip": "View perspective subgraph from search matches",
   "researchGraph.perspective.banner": "Perspective subgraph for '{{query}}' ({{count}} nodes)",
@@ -1493,5 +1492,9 @@
   "researchGraph.edge.sameDomainDetail": "Shared domain: {{domain}}",
   "researchGraph.edge.sameMethodDetail": "Shared methodology: {{method}}",
   "researchGraph.edge.verifiedBadge": "AI Verified",
+  "researchGraph.edge.aiEvaluated": "AI evaluation",
+  "researchGraph.relatedWork.show": "Show related work",
+  "researchGraph.relatedWork.hide": "Hide related work",
+  "researchGraph.relatedWork.allInLibrary": "All {{count}} of the most related works are already in your library.",
   "researchGraph.actions.openWhiteboard": "Whiteboard from Linked Papers"
 }

@@ -66,7 +66,7 @@ def test_failed_references_do_not_cache_fallback(test_client, isolated_dirs, mon
     monkeypatch.setattr(reparse, 'parse_document_isolated', fail)
     assert test_client.get('/api/library/reparse-doc/references').status_code == 503
     assert cache.get_cached_pages('reparse-doc', str(path)) is None
-    assert library.get_page_insight('reparse-doc', 0, 'reference_list') is None
+    assert library.get_page_insight('reparse-doc', 0, 'reference_list', suffix='v2') is None
     from routers.upload import ensure_session
     from fastapi import HTTPException
     with pytest.raises(HTTPException) as exc:

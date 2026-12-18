@@ -30,6 +30,7 @@ OpenAlex로 재검색해 실제로 존재하고 제목이 충분히 일치하는
 """
 import asyncio
 import json
+from functools import lru_cache
 import re
 from typing import Optional
 
@@ -39,7 +40,6 @@ from services.library import (
     delete_page_insight,
     get_pdf_path,
     save_primer_figure,
-    list_documents,
 )
 from services.reference_parser import extract_reference_list
 from services.section_parser import detect_sections
@@ -63,14 +63,43 @@ def _normalize_words(text: str) -> set:
     return {w for w in words if len(w) > 2 and w not in _STOPWORDS}
 
 
+@lru_cache(maxsize=4096)
+def _reference_identity(ref_text: str) -> tuple:
+    """(DOI, arXiv ID, 단어 집합). 참고문헌 하나를 라이브러리의 모든 논문과 비교하므로 한 번만 구한다."""
+    from services.reference_parser import extract_arxiv_id, extract_doi
+    return extract_doi(ref_text), extract_arxiv_id(ref_text), _normalize_words(ref_text)
+
+
+def match_reference(ref_text: str, title_words: set, doi: str | None, arxiv_id: str | None) -> tuple | None:
+    """참고문헌 하나가 이 논문을 가리키면 (비교용 점수, 매칭 방법), 아니면 None.
+    DOI → arXiv ID → 제목 단어 겹침 순으로 신뢰하고, 점수가 클수록 확실한 매칭이다."""
+    from services.reference_linker import _extract_search_query
+
+    ref_doi, ref_arxiv, ref_words = _reference_identity(ref_text)
+    if doi and ref_doi == doi:
+        return (3, 0, 0), "doi"
+    if arxiv_id and ref_arxiv == arxiv_id:
+        return (2, 0, 0), "arxiv"
+    if len(title_words) < 2:
+        return None
+    overlap = len(title_words & ref_words) / len(title_words)
+    # 짧은 제목은 한 단어만 달라도 다른 논문이다("Data Movement is All You Need").
+    if overlap < (1 if len(title_words) <= 4 else _LIBRARY_MATCH_THRESHOLD):
+        return None
+    # 겹침이 같으면 제목에 다른 단어가 덜 붙은 쪽이 그 논문이다.
+    return (1, overlap, -len(_normalize_words(_extract_search_query(ref_text)) - title_words)), "title"
+
+
 def _match_library_references(reference_map: dict, doc_id: str, username: str) -> list:
     """참고문헌 원문 목록을 내 라이브러리의 다른 논문과 매칭한다.
     DOI → arXiv ID → 정규화 제목 단어 겹침 순으로 매칭하며, 외부 API를 쓰지
     않아 업로드/동기화마다 실행해도 부담이 없다."""
-    from services.reference_parser import extract_arxiv_id, extract_doi, extract_paper_identifiers
+    from services.db import db_list_documents
+    from services.reference_parser import extract_paper_identifiers
 
     candidates = []
-    for doc in list_documents(username=username):
+    # list_documents would work out the processing state of every paper, which takes seconds in a large library.
+    for doc in db_list_documents(username):
         if doc["id"] == doc_id:
             continue
         meta = doc.get("metadata") or {}
@@ -84,34 +113,19 @@ def _match_library_references(reference_map: dict, doc_id: str, username: str) -
             continue
         candidates.append((doc["id"], title, words, cand_doi, cand_arxiv))
 
-    matches = []
-    matched_doc_ids = set()
-    for ref_num, ref_text in reference_map.items():
-        ref_doi = extract_doi(ref_text)
-        ref_arxiv = extract_arxiv_id(ref_text)
-        ref_words = _normalize_words(ref_text)
-        if not ref_words and not ref_doi and not ref_arxiv:
-            continue
+    found = []
+    for position, (ref_num, ref_text) in enumerate(reference_map.items()):
         for cand_doc_id, title, words, cand_doi, cand_arxiv in candidates:
-            if cand_doc_id in matched_doc_ids:
-                continue
-            match_method = None
-            if ref_doi and cand_doi and ref_doi == cand_doi:
-                match_method = "doi"
-            elif ref_arxiv and cand_arxiv and ref_arxiv == cand_arxiv:
-                match_method = "arxiv"
-            elif len(words) >= 2 and ref_words and len(words & ref_words) / len(words) >= _LIBRARY_MATCH_THRESHOLD:
-                match_method = "title"
-            if match_method:
-                matches.append({
-                    "ref_num": ref_num,
-                    "doc_id": cand_doc_id,
-                    "title": title,
-                    "match_method": match_method,
-                })
-                matched_doc_ids.add(cand_doc_id)
-                break
-    return matches
+            match = match_reference(ref_text, words, cand_doi, cand_arxiv)
+            if match:
+                found.append((match[0], position, {
+                    "ref_num": ref_num, "doc_id": cand_doc_id, "title": title, "match_method": match[1]}))
+    # 확실한 짝부터 정한다. 제목이 비슷한 다른 참고문헌이 목록 앞에 있어도 자리를 빼앗지 못한다.
+    matches = {}
+    for _, position, match in sorted(found, key=lambda item: item[0], reverse=True):
+        if position not in matches and all(match["doc_id"] != other["doc_id"] for other in matches.values()):
+            matches[position] = match
+    return [matches[position] for position in sorted(matches)]
 
 
 def _is_plausible_match(query_text: str, resolved: dict) -> bool:

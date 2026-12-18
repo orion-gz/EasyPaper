@@ -73,10 +73,20 @@ _QUOTED_TITLE_RE = re.compile(r'["“]([^"”]{8,300})["”]')
 _DOI_RE = re.compile(r'10\.\d{4,9}/[-._;()/:A-Za-z0-9]+', re.IGNORECASE)
 _YEAR_RE = re.compile(r'\b(?:19|20)\d{2}[a-z]?\b', re.IGNORECASE)
 _VENUE_RE = re.compile(
-    r'\b(?:proceedings|conference|journal|transactions|workshop|symposium|'
+    r'\b(?:proceedings|in advances|conference|journal|transactions|workshop|symposium|'
     r'arxiv|volume|vol\.?|issue|no\.?|pages?|pp\.?|publisher|press|doi)\b',
     re.IGNORECASE,
 )
+
+
+_PERSON_RE = re.compile(
+    r"(?:[^\W\d_a-z][\w.'’-]*\s+(?:(?:van|von|der|den|de|di|da|del|la|le|el|al|bin|dos|ter)\s+)*){1,4}[^\W\d_a-z][\w.'’-]*")
+
+
+def _is_author_list(part: str) -> bool:
+    """"Jonas Gehring, Michael Auli, and Yann N": 두 사람 이상의 이름(성과 이름)만 나열된 조각인지 본다."""
+    people = [person for person in re.split(r',\s*(?:and\s+)?|\s+(?:and|&)\s+', part) if person]
+    return len(people) >= 2 and all(_PERSON_RE.fullmatch(person) for person in people)
 
 
 def _clean_title_candidate(value: str) -> str:
@@ -103,13 +113,25 @@ def _extract_search_query(citation_text: str) -> str:
     text = re.sub(r'\s+', ' ', text).strip()
 
     # 흔한 "Authors et al. Title" 및 APA "Authors (2020). Title" 앞부분 제거.
+    before = text
     text = re.sub(r'^.*?\bet\s+al\.?(?:\s*[,;:])?\s*', '', text, flags=re.IGNORECASE)
-    apa_year = re.match(r'^.*?\((?:19|20)\d{2}[a-z]?\)\s*[.,;:]?\s*(.+)$', text, re.IGNORECASE)
+    # 연도 뒤에 글자가 없으면 "Title. Nature 577, 706 (2020)."처럼 제목이 연도보다 앞에 있다.
+    apa_year = re.match(r'^.*?\((?:19|20)\d{2}[a-z]?\)\s*[.,;:]?\s*(.*[^\W\d_].*)$', text, re.IGNORECASE)
     if apa_year:
         text = apa_year.group(1)
+    # "arXiv preprint"는 소문자로 시작해도 제목의 일부가 아니다.
+    parts = re.split(r'\.\s+(?=[A-Z0-9“"]|arXiv\b)', text)
+    if text == before and _is_author_list(parts[0]):
+        # 이름만 나열된 조각 다음이 제목이다. "Yann N. Dauphin"처럼 이니셜에서 끊긴 성은 건너뛴다.
+        cut_name = None
+        while len(parts) > 1 and (cut_name or _is_author_list(parts[0])):
+            cut_name = re.search(r'\b[A-Z]$', parts.pop(0))
+        for part in parts:
+            if re.search(r'[^\W\d_]', _YEAR_RE.sub('', part)):
+                return _clean_title_candidate(re.sub(r'\s*\b(?:19|20)\d{2}[a-z]?\b.*$', '', part, flags=re.I))
 
     candidates = []
-    for part in re.split(r'\.\s+(?=[A-Z0-9“"])', text):
+    for part in parts:
         part = _clean_title_candidate(part)
         if not part:
             continue
@@ -123,7 +145,8 @@ def _extract_search_query(citation_text: str) -> str:
         if _VENUE_RE.search(part):
             score -= 8
         if part.count(',') >= 3:
-            score -= 6
+            # 쉼표가 이 정도로 많으면 제목이 아니라 이름을 모두 적은 긴 저자 목록이다.
+            score -= 18 if part.count(',') >= 7 else 6
         if re.match(r'^(?:[A-Z]\.?)\s+[A-Z][a-z]+', part):
             score -= 4
         candidates.append((score, part))

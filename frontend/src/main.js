@@ -14,9 +14,9 @@ import { installMemoAlignment, releaseMemoAlignment } from './memoAlignment.js'
 import { createCaptureOverlayManager } from './captureOverlay.js'
 import { renderPinnedCapture } from './pdfViewer.js'
 import './styles/capture-overlay.css'
-import { createReferenceAnalysisController, renderReferenceAnalysis } from './referenceAnalysis.js'
+import { createReferenceRankingController, renderReferenceCards, renderRelatedReferences } from './referenceRanking.js'
 import { createFigureExplanationController, renderFigureExplanations, renderFormattedInline, isExplainableFigureTarget, isUnnumberedEquationTarget, figureTargetKey } from './figureExplanation.js'
-import { fetchReferenceAnalysis, analyzeReference, fetchFigureExplanation, explainFigure } from './library.js'
+import { fetchReferenceRanking, runReferenceRanking, analyzeReference, fetchFigureExplanation, explainFigure } from './library.js'
 import { installReaderPreferences, readerFeatureEnabled, onReaderPreferences } from './readerPreferences.js'
 import { initializeDataTransfer } from './dataTransfer.js'
 import { setBeforeServerDownload } from './desktopConnection.js'
@@ -89,6 +89,7 @@ import {
 import { globalAnalyticsTracker } from './readingAnalytics.js'
 import { globalReadingTimeActivityTracker } from './readingTimeActivity.js'
 import { compareDocsByLastRead } from './readPages.js'
+import { findCitationMarkers, findReferenceEntryMarkers } from './citationMarkers.js'
 import { buildScholarSearchUrl, extractCitationTitle } from './citationSearch.js'
 import { changeLocale, getLocale, initI18n, loadFeatureNamespaces, loadNamespaces, t } from './i18n.js'
 import { saveUserLanguagePreferences, saveDocumentLanguageOverride } from './languagePreferences.js'
@@ -217,8 +218,8 @@ const state = {
   documentImages: [],          // 문서 내 이미지 좌표 목록
   documentHasFigureExplanations: false, // 캐시된 그림·표·수식 AI 설명 보유 여부
   referenceMap: {},            // 참고문헌 번호 -> 원문 텍스트 맵
-  citationStyle: null,         // 'number' | 'author-year' | 'mixed' | null(미감지) - detectCitationStyle 결과
-  referencesHeaderPageNum: null, // References/참고문헌 섹션이 시작되는 페이지 번호(감지 전엔 null)
+  citationStyle: null,         // 서버가 판정한 본문 인용 방식: 'bracket' | 'superscript' | 'author-year' | null
+  referencesStartPage: null,   // 참고문헌 목록이 시작하는 쪽(목록이 없으면 null)
   activeHighlightColor: '#eab308', // 기본 하이라이트 노란색
   activeUnderlineColor: '#ef4444',  // 기본 밑줄 빨간색
   isCropMode: false,           // 영역 캡처 모드 여부
@@ -586,6 +587,7 @@ async function persistDocumentLanguageOverride() {
   state.pageInsightCache = {}
   renderDocumentLanguageStatus()
   easyEnglishController?.schedule()
+  syncReferenceRanking()
   showToast(t('viewer:language.saved'), 'success')
 }
 
@@ -1653,7 +1655,7 @@ function resetState() {
     sessionId: null, filename: null, title: null, totalPages: 0, currentPage: 1,
     zoom: 1.5, translationCache: {}, translationWarnings: {}, translationSentences: {}, translatingPages: new Set(), translatedPages: new Set(), pollingTimer: null,
     activeHighlightColor: '#eab308', activeUnderlineColor: '#ef4444', isCropMode: false, documentImages: [], documentHasFigureExplanations: false, referenceMap: {},
-    citationStyle: null, referencesHeaderPageNum: null
+    citationStyle: null, referencesStartPage: null
   })
   if (typeof toggleCropMode === 'function') toggleCropMode(false)
   viewerScrollContainer.innerHTML = ''
@@ -6156,7 +6158,7 @@ settingFigureAutoExplain?.addEventListener('change', () => {
 
 settingReferenceAutoAnalysis.addEventListener('change', () => {
   setModeSetting('referenceAutoAnalysis', settingsTranslationModeContext, settingReferenceAutoAnalysis.checked)
-  hideCitationTooltip()
+  syncReferenceRanking()
 })
 
 settingFigureOverlayTrigger.addEventListener('change', () => {
@@ -6173,12 +6175,16 @@ settingFigureOverlayTrigger.addEventListener('change', () => {
 window.addEventListener('storage', event => {
   if (!state.sessionId) return
   const mode = normalizeSettingsMode(state.currentDocumentMode)
-  if (event.key === `easypaper_reference_auto_analysis_${mode}`) hideCitationTooltip()
+  if (event.key === `easypaper_reference_auto_analysis_${mode}` || event.key === `easypaper_target_lang_${mode}`) syncReferenceRanking()
   if (event.key === `easypaper_figure_auto_explain_${mode}` || event.key === `easypaper_figure_explanation_mode_${mode}`) hideFigurePreviewTooltip()
   if (event.key === `easypaper_figure_overlay_trigger_${mode}`) {
     state.figureOverlayTrigger = getModeSetting('figureOverlayTrigger', mode)
     hideFigurePreviewTooltip()
     hideCitationTooltip()
+  }
+  if (event.key === `easypaper_disable_citation_overlay_${mode}`) {
+    state.disableCitationOverlay = getModeSetting('disableCitationOverlay', mode)
+    refreshAllPageOverlays()
   }
   if (event.key === `easypaper_disable_figure_overlay_${mode}`) {
     state.disableFigureOverlay = getModeSetting('disableFigureOverlay', mode)
@@ -9457,6 +9463,9 @@ researchGraphController = createResearchGraphController({
   fetchPrimer,
   fetchReadingRecommendations,
   fetchCachedReadingRecommendations,
+  fetchReferenceRanking,
+  runReferenceRanking,
+  resolveLibraryReference,
   importURL,
   invalidateLibraryGetCache,
   libraryGraphSection,
@@ -11946,22 +11955,107 @@ async function loadDocumentReferences(docId) {
     const refRes = await fetchLibraryReferences(docId)
     if (state.currentDocId !== docId) return
     state.referenceMap = refRes.references || {}
-    state.citationStyle = detectCitationStyle(state.referenceMap)
-
-    // 이미 렌더링되어 있는 페이지들의 인용 오버레이 갱신
-    document.querySelectorAll('.textLayer').forEach(textLayerDiv => {
-      const pageWrapper = textLayerDiv.closest('.pdf-page-wrapper')
-      if (pageWrapper) {
-        const pageNum = parseInt(pageWrapper.dataset.page)
-        renderCitationOverlayLayer(textLayerDiv, pageNum)
-      }
-    })
+    state.citationStyle = refRes.style || null
+    state.referencesStartPage = refRes.start_page || null
+    openReferenceRanking()
+    refreshCitationOverlays()
   } catch (e) {
     if (state.currentDocId !== docId) return
     console.warn("참고문헌 목록 로드 실패:", e)
     state.referenceMap = {}
     state.citationStyle = null
+    state.referencesStartPage = null
+    // The server may still hold a ranking, and it reads the list itself when asked for one. A saved
+    // web page has no PDF (404) and so no list.
+    openReferenceRanking(e.status !== 404)
   }
+}
+
+let highlightedReferences = []
+const referenceRankingController = createReferenceRankingController({
+  fetchRanking: fetchReferenceRanking,
+  runRanking: runReferenceRanking,
+  analyzeItem: analyzeReference,
+  // A tab in the background waits until it is shown: turning the switch on must not rank every open paper at once.
+  isAutomatic: () => getModeSetting('referenceAutoAnalysis', 'research') && document.body.dataset.workspaceInactive !== 'true',
+  onChange: ({ top }) => {
+    renderCitationTooltipRanking()
+    renderRelatedReferencesPanel()
+    if (top !== highlightedReferences) {
+      highlightedReferences = top
+      refreshCitationOverlays()
+    }
+  },
+})
+let referenceRankingLanguage = null
+
+function openReferenceRanking(hasReferences = Object.keys(state.referenceMap || {}).length > 0) {
+  if (normalizeSettingsMode(state.currentDocumentMode) !== 'research') return
+  referenceRankingLanguage = getTranslationOptions().targetLang
+  void referenceRankingController.open({ docId: state.currentDocId, targetLang: referenceRankingLanguage }, { hasReferences })
+}
+
+// After a change of the output language or of the automatic switch, and when a background tab is shown.
+function syncReferenceRanking() {
+  if (referenceRankingController.getState().status === 'idle') return
+  if (getTranslationOptions().targetLang !== referenceRankingLanguage) openReferenceRanking()
+  else referenceRankingController.schedule()
+}
+
+const relatedReferencesPanel = $('related-references-panel')
+let relatedReferenceLinks = new Map()
+
+function renderRelatedReferencesPanel() {
+  renderRelatedReferences(relatedReferencesPanel, referenceRankingController.getState(), {
+    t, refMap: state.referenceMap || {}, links: relatedReferenceLinks, scholarUrl: buildScholarSearchUrl,
+    onRun: referenceRankingController.run, onJump: jumpToCitation,
+    onOpenLibrary: id => openFromLibrary({ id }), onResolve: resolveRelatedReference,
+  })
+}
+relatedReferencesPanel.addEventListener('click', event => {
+  const anchor = event.target.closest('a[href]')
+  if (!anchor || !isTauriDesktop) return
+  event.preventDefault()
+  openExternalUrl(anchor.href)
+})
+document.addEventListener('easypaper:locale-changed', () => { if (state.sessionId) renderRelatedReferencesPanel() })
+
+async function resolveRelatedReference(key) {
+  const links = relatedReferenceLinks
+  links.set(key, 'loading')
+  renderRelatedReferencesPanel()
+  const result = await resolveLibraryReference(state.currentDocId, key).catch(() => null)
+  links.set(key, result?.url ? result : null)
+  if (links === relatedReferenceLinks) renderRelatedReferencesPanel()
+}
+
+// Shows where a reference is cited: scroll to the page, then centre its marker once the page is drawn.
+let citationJump = 0
+async function jumpToCitation(key, pageNum) {
+  const jump = ++citationJump
+  window.__easypaperDocument?.rememberReference()
+  const sourceButton = viewerScrollContainer.querySelector('.compact-reading-switch [data-side=source]')
+  if (sourceButton?.offsetWidth) sourceButton.click()
+  scrollToPage(viewerScrollContainer, pageNum, { instant: true })
+  for (let attempt = 0; attempt < 30 && jump === citationJump; attempt++) {
+    const marker = [...viewerScrollContainer.querySelectorAll(`.pdf-page-wrapper[data-page="${pageNum}"] .citation-marker-box`)]
+      .find(box => box.dataset.refNum.split(',').includes(key))
+    if (marker) {
+      marker.scrollIntoView({ block: 'center', behavior: 'instant' })
+      marker.classList.add('citation-pulse')
+      setTimeout(() => marker.classList.remove('citation-pulse'), 1600)
+      return
+    }
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+}
+
+// 이미 그려진 페이지의 인용 표시를 다시 만든다(목록이 늦게 도착했거나 표시 조건이 바뀐 경우).
+function refreshCitationOverlays() {
+  document.querySelectorAll('.textLayer').forEach(textLayerDiv => {
+    const pageWrapper = textLayerDiv.closest('.pdf-page-wrapper')
+    if (pageWrapper) renderCitationOverlayLayer(textLayerDiv, parseInt(pageWrapper.dataset.page))
+  })
 }
 
 async function finishDocumentPreparation(doc, isCurrentOpen, { blocking = false } = {}) {
@@ -12036,6 +12130,7 @@ async function finishDocumentPreparation(doc, isCurrentOpen, { blocking = false 
     console.warn('Document preparation:', error)
     notice.dataset.i18n = 'viewer:preparation.failed'
     notice.textContent = t('viewer:preparation.failed')
+    if (referenceRankingController.getState().status === 'idle') openReferenceRanking(true)
   } finally {
     if (!isCurrentOpen()) notice.remove()
   }
@@ -12224,6 +12319,8 @@ async function openFromLibrary(doc, shouldPushState = true) {
     allMemosHidden = loadAllMemosHiddenState(doc.id)
     updateMemosHideAllBtnUI()
     const preparing = doc.content_kind !== 'html_article' && doc.preparation && doc.preparation.status !== 'ready'
+    relatedReferenceLinks = new Map()
+    referenceRankingController.close()
     if (!preparing) {
       loadDocumentReferences(doc.id)
     }
@@ -15569,161 +15666,13 @@ function renderImageOverlayLayer(textLayerDiv, pageNum) {
   inner.appendChild(layer)
 }
 
-// 본문 인용 표기 네 스타일을 지원한다:
-// 1) 번호 인용: [12], [12, 13], [12-14], [1,3,5-8](단일 번호와 범위 혼합)
-// 2) 키워드 인용(alpha 스타일 BibTeX): [BCV13], [BCV13, Dev86] - 저자 이니셜+
-//    연도 형태의 키(예: VAE 논문의 [BCV13], [Dev86])도 순수 숫자와 동일하게
-//    대괄호 토큰으로 취급한다. 백엔드 reference_parser.py의 _BRACKET_ENTRY_RE도
-//    동일한 키 형식을 파싱한다.
-// 3) 괄호형 저자-연도 인용: (Smith, 2020), (Smith et al., 2020),
-//    (Smith & Jones, 2020), (Smith, 2020; Jones, 2019) 등 - 백엔드
-//    reference_parser.py의 _parse_author_year_entries와 동일하게 "저자
-//    성(소문자)+연도"를 키로 매칭한다.
-// 4) 서술형 저자-연도 인용: 저자가 괄호 밖에 오고 연도만 괄호 안에 있는
-//    "Smith (2020)", "Li and Wang (2023)", "Smith et al. (2020)" 등.
-//
-// 대괄호 안 토큰 하나 - 순수 숫자(1~3자리) 또는 "BCV13"류 키워드 키(영문
-// 1~6자 + 선택적 "+" + 숫자 2~4자리 + 선택적 소문자 접미사)만 인정한다.
-// 백엔드 reference_parser.py의 _BRACKET_KEY_RE와 반드시 같은 모양을 유지할
-// 것 - 숫자가 전혀 없는 순수 알파벳 키(예: 참고문헌 항목 안에 흔한
-// "[Online]", "[Internet]" 같은 서지 매체 표기)까지 토큰으로 인정하면,
-// 우연히 refMap에 같은 이름의 키가 있는 경우(드물지만 가능) 엉뚱한 곳에
-// 오버레이가 걸릴 여지가 생긴다. 실제로 참고문헌 목록에 있는 키인지는 아래
-// addCitationBox 호출부에서 refMap 존재 여부로 한 번 더 걸러진다.
-const CITATION_TOKEN_SRC = '(?:\\d{1,3}|[A-Za-z]{1,6}\\+?\\d{2,4}[a-z]?)'
-// 대괄호 목록의 항목 하나는 위 단일 키이거나, 숫자 범위("12-14")일 수 있다 -
-// 범위는 CITATION_TOKEN_SRC 모양에 안 맞으므로(하이픈 포함) 마커 탐지
-// 단계에서 별도 대안으로 허용해두고, 실제 펼치기는 extractBracketCitationItems가 한다.
-const CITATION_LIST_ITEM_SRC = `(?:\\d{1,3}\\s*[-–]\\s*\\d{1,3}|${CITATION_TOKEN_SRC})`
-const CITATION_MARKER_RE = new RegExp(
-  `\\[\\s*${CITATION_LIST_ITEM_SRC}(?:\\s*,\\s*${CITATION_LIST_ITEM_SRC})*\\s*\\]`, 'g'
-)
-// 여는 괄호 바로 뒤 대문자로 시작하고, 닫는 괄호 전 20자 이내에 4자리 연도가
-// 있어야 인용으로 인정한다(오탐 방지 - 그냥 "(그림 2020년 기준)" 같은 일반
-// 괄호 문구가 걸리지 않도록 대문자 시작 + 연도 둘 다 요구).
-const CITATION_AUTHOR_YEAR_MARKER_RE = /\([A-ZÀ-Ö][^()]{2,160}?\d{4}[a-z]?[^()]{0,20}\)/g
-// 서술형 저자-연도: 저자명(과 "and"/"&"로 이어지는 공저자, 또는 "et al.")
-// 뒤에 곧바로 "(2020)"류 연도만 담긴 괄호가 온다. 콤마나 이니셜이 중간에
-// 끼면 REF_ENTRY_AUTHOR_YEAR_RE(참고문헌 목록 항목)이 담당할 형태이므로
-// 여기서는 매칭하지 않는다 - 두 정규식이 References 섹션 안에서 같은
-// 텍스트에 중복으로 걸리는 것을 방지.
-const CITATION_NARRATIVE_AUTHOR_YEAR_RE =
-  /\b([A-ZÀ-Ö][A-Za-zÀ-ÖØ-öø-ÿ\-']+)(?:\s+(?:and|&)\s+[A-ZÀ-Ö][A-Za-zÀ-ÖØ-öø-ÿ\-']+)?(?:\s+et\s+al\.?)?\s+\((\d{4})[a-z]?\)/g
-
-// "[12, 14-16]", "[BCV13, Dev86]", "[1,3,5-8]" 형태의 대괄호 안 내용을
-// 항목별 위치 정보와 함께 뽑아낸다. 쉼표로 나열된 각 항목은 독립적인
-// 오버레이를 갖는다("[1, 2, 3]" -> 각 번호마다 별도 오버레이). 단, "5-8"
-// 같은 범위 표기는 문서 상에서 하나로 붙어 있는 토큰이라 쪼갤 수 없으므로
-// 범위 전체가 하나의 오버레이를 갖되, 그 안에 펼쳐진 모든 번호를 함께
-// 담아 툴팁에서 전부 보여준다.
-const CITATION_ITEM_RE = new RegExp(CITATION_LIST_ITEM_SRC, 'g')
-function extractBracketCitationItems(fullText, match) {
-  const innerStart = match.index + 1
-  const innerEnd = match.index + match[0].length - 1
-  const inner = fullText.slice(innerStart, innerEnd)
-  const items = []
-  CITATION_ITEM_RE.lastIndex = 0
-  let m
-  while ((m = CITATION_ITEM_RE.exec(inner)) !== null) {
-    const start = innerStart + m.index
-    const end = start + m[0].length
-    const range = m[0].match(/^(\d{1,3})\s*[-–]\s*(\d{1,3})$/)
-    if (range) {
-      const rangeStart = parseInt(range[1], 10)
-      const rangeEnd = parseInt(range[2], 10)
-      // 비정상적으로 넓은 범위(오탐 - 예: 페이지/연도 범위 오인)는 무시
-      const keys = (rangeEnd >= rangeStart && rangeEnd - rangeStart <= 50)
-        ? Array.from({ length: rangeEnd - rangeStart + 1 }, (_, i) => String(rangeStart + i))
-        : []
-      items.push({ start, end, keys })
-    } else {
-      items.push({ start, end, keys: [m[0]] })
-    }
-  }
-  return items
-}
-
-// 참고문헌 목록 항목 자체의 "시작 표기"를 찾기 위한 정규식들(대괄호가 없는
-// 스타일 전용 - 대괄호 스타일은 위 CITATION_MARKER_RE가 위치와 무관하게 이미
-// 잡아낸다). References 섹션 안에서만 적용되므로(위 renderCitationOverlayLayer
-// 참고), 본문 절 번호("2. Introduction")나 서술형 인용("Smith (2020)는...")과
-// 헷갈릴 걱정 없이 폭넓게 잡아도 된다.
-//
-// 번호형: "12. Author..." / "12) Author..." - 백엔드의 _PLAIN_NUMBERED_ENTRY_RE와
-// 동일한 형태를, 뒤에 대문자(또는 한글)로 시작하는 저자명이 이어질 때만 인정한다.
-const REF_ENTRY_PLAIN_NUMBER_RE = /\b(\d{1,3})[.)]\s+(?=[A-Z가-힣])/g
-// 저자-연도형: "Author, A. ... (2020)." - 백엔드의 _AUTHOR_YEAR_ENTRY_START_RE
-// (성+쉼표로 시작) 와 _YEAR_RE(괄호 안 4자리 연도)를 하나로 합친 형태. 본문
-// 인용 표기와 달리 연도가 그 자체로 괄호에 싸여 있고 저자 이름은 괄호 밖에
-// 있는 문헌 목록 서식(APA류)을 겨냥한다.
-const REF_ENTRY_AUTHOR_YEAR_RE = /\b([A-ZÀ-Ö][A-Za-zÀ-ÖØ-öø-ÿ\-']+),\s[^()]{0,160}?\((\d{4})[a-z]?\)/g
-
-// "(Smith, 2020; Jones et al., 2019)" 형태를 세미콜론 기준으로 나눠, 각
-// 항목의 위치 정보와 함께 반환한다 - 항목마다 독립적인 오버레이를 걸기
-// 위함이다("(Morrill et al., 2021; Kidger et al., 2020)" -> 각 인용마다
-// 별도 오버레이). 공저자 나열/"et al." 등 세부 내용은 굳이 파싱하지 않고
-// 앞쪽 저자 성과 끝쪽 연도만 앵커로 뽑는다.
-function extractAuthorYearClauses(fullText, match) {
-  const innerStart = match.index + 1
-  const innerEnd = match.index + match[0].length - 1
-  const inner = fullText.slice(innerStart, innerEnd)
-  const clauses = []
-  let cursor = 0
-  inner.split(';').forEach(rawPart => {
-    const partStart = cursor
-    cursor += rawPart.length + 1 // ';' 구분자 1글자만큼 다음 조각 시작 위치를 밀어줌
-    const leading = rawPart.match(/^\s*/)[0].length
-    const trailing = rawPart.match(/\s*$/)[0].length
-    const text = rawPart.slice(leading, rawPart.length - trailing)
-    if (!text) return
-    const surnameMatch = text.match(/^([A-ZÀ-Ö][A-Za-zÀ-ÖØ-öø-ÿ\-']+)/)
-    const yearMatch = text.match(/(\d{4})[a-z]?/)
-    if (!surnameMatch || !yearMatch) return
-    clauses.push({
-      start: innerStart + partStart + leading,
-      end: innerStart + partStart + rawPart.length - trailing,
-      key: `${surnameMatch[1].toLowerCase()}${yearMatch[1]}`,
-    })
-  })
-  return clauses
-}
-
-// 참고문헌 맵의 키 형식(순수 숫자 vs "저자성+연도")으로 이 논문이 Number
-// Citation 스타일인지 Author-Year 스타일인지 판단한다. 스타일을 미리
-// 알면 반대 스타일 정규식은 아예 돌리지 않아, "Dimension = [64, 128, 256]"
-// 같은 숫자 배열이 Author-Year 논문에서 대괄호 인용으로 오인되는 등의
-// 오탐을 원천적으로 줄일 수 있다. 두 스타일이 섞여 있거나 아직 참고문헌이
-// 없으면(null) 두 스타일을 모두 검사하는 기존 동작으로 안전하게 폴백한다.
-function detectCitationStyle(refMap) {
-  const keys = Object.keys(refMap)
-  if (keys.length === 0) return null
-  let numeric = 0, authorYear = 0
-  keys.forEach(k => { /^\d+$/.test(k) ? numeric++ : authorYear++ })
-  if (numeric > 0 && authorYear === 0) return 'number'
-  if (authorYear > 0 && numeric === 0) return 'author-year'
-  return 'mixed'
-}
-
-// References/Bibliography/참고문헌 섹션 헤더 판별 - 백엔드 reference_parser.py의
-// _HEADER_PREFIX_RE와 같은 키워드를 인정한다(문단 시작 위치에서만 - 본문 중간에
-// "...자세한 내용은 References를 참고하라" 같은 일반 문장이 섹션 시작으로
-// 오인되지 않도록 fullText 시작 또는 문단 구분자 \n\n 뒤에서만 매칭한다).
-const REFERENCES_HEADER_RE = /(?:^|\n\n)\s*\**\s*(?:References|Bibliography|참고문헌)\b/i
-
-// vtm.fullText에서 References 헤더를 찾아 이 페이지를 문서의 참고문헌 섹션
-// 시작 페이지로 state에 기록한다. 페이지는 스크롤에 따라 순서 없이(뒤늦게)
-// 렌더링될 수 있어, 이미 더 이른 페이지 번호가 기록돼 있으면 덮어쓰지 않는다.
-// 반환값은 "이 페이지에서 참고문헌 섹션이 시작하는 문자 오프셋"이다:
-// 아직 섹션을 못 찾았거나 이 페이지가 섹션 이전이면 -1, 헤더가 있던 페이지보다
-// 뒤 페이지면(전체가 참고문헌 섹션) 0, 헤더가 있는 페이지 자신이면 헤더 위치.
-function detectReferencesSectionStart(vtm, pageNum) {
-  const m = REFERENCES_HEADER_RE.exec(vtm.fullText)
-  if (m && (state.referencesHeaderPageNum === null || pageNum < state.referencesHeaderPageNum)) {
-    state.referencesHeaderPageNum = pageNum
-  }
-  if (state.referencesHeaderPageNum === null || pageNum < state.referencesHeaderPageNum) return -1
-  if (pageNum > state.referencesHeaderPageNum) return 0
-  return m ? m.index : 0
+// 위첨자 인용("humans19–21")은 글자만 보면 "conv1" 같은 이름과 구분되지 않는다. 앞 글자보다
+// 확실히 작은 글자일 때만 인용으로 인정한다.
+function isSmallerThanPreviousGlyph(vtm, start) {
+  const spanAt = index => vtm.spans.find(span => span.charStart <= index && index < span.charEnd)
+  const previous = spanAt(start - 1)
+  const current = spanAt(start)
+  return !!previous && !!current && current.fontSize <= previous.fontSize * 0.85
 }
 
 // 본문 인용 표기 오버레이 - 참고문헌 목록에 실제로 존재하는 항목을 가리키는
@@ -15750,50 +15699,54 @@ function renderCitationOverlayLayer(textLayerDiv, pageNum) {
   const refMap = state.referenceMap || {}
   const vtm = state.virtualTextMaps?.[pageNum]
   const docId = state.currentDocId
-  if (state.disableCitationOverlay || !Object.keys(refMap).length || !vtm?.fullText || !docId) {
+  // With previews off only the related works are marked, and the marks do not respond to the pointer.
+  const highlightOnly = !!state.disableCitationOverlay
+  const { top, items } = referenceRankingController.getState()
+  if ((highlightOnly && !top.length) || !Object.keys(refMap).length || !vtm?.fullText || !docId) {
     removeOldMarkers()
     return
   }
 
-  const referencesSectionStart = detectReferencesSectionStart(vtm, pageNum)
-
-  // 이 문서가 Number 스타일인지 Author-Year 스타일인지 미리 알면, 반대
-  // 스타일 정규식은 아예 돌리지 않는다 - 예를 들어 문서가 Author-Year
-  // 스타일이면 "[64, 128, 256]" 같은 순수 숫자 배열은 애초에 대괄호 인용
-  // 후보로 검사조차 하지 않으므로 오탐 여지가 없다. 스타일이 섞여 있거나
-  // (mixed) 아직 판별하지 못했으면(null) 기존처럼 두 스타일 모두 검사한다.
-  const citationStyle = state.citationStyle
-  const checkNumberStyle = citationStyle !== 'author-year'
-  const checkAuthorYearStyle = citationStyle !== 'number'
-
   // refKeys(여러 개일 수 있음)를 받아 하나의 오버레이 박스를 그린다. 툴팁에는
   // refMap에 실제로 존재하는 키의 원문을 전부 이어붙여 보여준다("[66-69]"
   // 같은 범위 인용이 여러 참고문헌을 한 번에 가리키는 경우를 위함).
-  const addCitationBox = (charStart, charEnd, refKeys) => {
-    const validKeys = refKeys.filter(k => refMap[k])
-    if (validKeys.length === 0) return
+  const addCitationBox = ({ start: charStart, end: charEnd, keys: validKeys }) => {
+    const best = items[top.find(key => validKeys.includes(key))]
+    if (highlightOnly && !best) return
+    const references = validKeys.join(', ')
+    const label = [
+      highlightOnly ? `[${references}]` : t('viewer:a11y.citationTrigger', { references }),
+      best && t('viewer:referenceRanking.topMarker', { rank: best.rank, score: best.score }),
+    ].filter(Boolean).join(', ')
     const rects = getSentenceRects({ charStart, charEnd }, vtm, textLayerDiv)
     rects.forEach((r, index) => {
-      const key = JSON.stringify([charStart, charEnd, validKeys, index])
+      const key = JSON.stringify([charStart, charEnd, validKeys, index, highlightOnly])
       const existing = previousMarkers.get(key)
       const box = existing || document.createElement('div')
       box.style.left   = `${r.left}px`
       box.style.top    = `${r.top}px`
       box.style.width  = `${r.width}px`
       box.style.height = `${r.height}px`
+      box.classList.toggle('is-top-reference', !!best)
+      box.setAttribute('aria-label', label)
       if (existing) {
         previousMarkers.delete(key)
         return
       }
-      box.className = 'citation-marker-box'
+      box.classList.add('citation-marker-box')
       box.dataset.markerKey = key
       box.dataset.refNum = validKeys.join(',')
       Object.assign(box.dataset, { focusPage: pageNum, focusStart: charStart, focusEnd: charEnd })
+      if (highlightOnly) {
+        box.classList.add('is-highlight-only')
+        box.setAttribute('role', 'img')
+        markers.appendChild(box)
+        return
+      }
       box.tabIndex = 0
       box.setAttribute('role', 'button')
       box.setAttribute('aria-haspopup', 'dialog')
       box.setAttribute('aria-expanded', 'false')
-      box.setAttribute('aria-label', t('viewer:a11y.citationTrigger', { references: validKeys.join(', ') }))
       box.addEventListener('mouseenter', () => {
         if (state.figureOverlayTrigger === 'hover') showCitationTooltip(docId, validKeys, state.referenceMap, box)
       })
@@ -15821,65 +15774,16 @@ function renderCitationOverlayLayer(textLayerDiv, pageNum) {
     })
   }
 
-  let match
-
-  if (checkNumberStyle) {
-    // "[1, 2, 3]"은 번호마다, "[66-69]"는 범위 전체가 하나로(내부에 66~69
-    // 전부 담아) 독립적인 오버레이를 갖는다. "[1,3,5-8]" 같은 혼합 표현도
-    // 항목 단위로 처리되므로 자연스럽게 지원된다.
-    CITATION_MARKER_RE.lastIndex = 0
-    while ((match = CITATION_MARKER_RE.exec(vtm.fullText)) !== null) {
-      extractBracketCitationItems(vtm.fullText, match).forEach(item => {
-        addCitationBox(item.start, item.end, item.keys)
-      })
-    }
-  }
-
-  if (checkAuthorYearStyle) {
-    // "(Morrill et al., 2021; Kidger et al., 2020; Walker et al., 2024)"처럼
-    // 세미콜론으로 묶인 여러 인용도 각각 독립적인 오버레이를 갖는다.
-    CITATION_AUTHOR_YEAR_MARKER_RE.lastIndex = 0
-    while ((match = CITATION_AUTHOR_YEAR_MARKER_RE.exec(vtm.fullText)) !== null) {
-      extractAuthorYearClauses(vtm.fullText, match).forEach(clause => {
-        addCitationBox(clause.start, clause.end, [clause.key])
-      })
-    }
-
-    // "Smith (2020)", "Li and Wang (2023)" 같은 서술형 인용
-    CITATION_NARRATIVE_AUTHOR_YEAR_RE.lastIndex = 0
-    while ((match = CITATION_NARRATIVE_AUTHOR_YEAR_RE.exec(vtm.fullText)) !== null) {
-      const key = `${match[1].toLowerCase()}${match[2]}`
-      addCitationBox(match.index, match.index + match[0].length, [key])
-    }
-  }
-
-  // 참고문헌 목록 자체(대괄호가 없는 스타일)에도 오버레이를 건다 - 위 정규식들은
-  // 대괄호 인용([12]) 또는 괄호/서술형 저자-연도 인용((Smith, 2020), Smith
-  // (2020))만 잡아내는데, 참고문헌 목록의 각 항목 시작 표기는 스타일에 따라
-  // 그 어느 쪽에도 안 걸리는 경우가 있다("12. Author..." 같은 번호형, "Author,
-  // A. (2020). Title..." 같은 저자-연도형). 참고문헌 목록을 훑어보다가 바로
-  // 그 자리에서 원문 링크/Scholar 검색을 쓸 수 있도록, References 헤더 이후
-  // 영역에서만 이 두 표기도 추가로 인용 표기로 인정한다(섹션 밖에서 걸면
-  // "2. Introduction" 같은 절 번호나 "Smith (2020)는..." 같은 서술형 문장까지
-  // 오탐될 위험이 크다).
-  if (referencesSectionStart >= 0) {
-    if (checkNumberStyle) {
-      REF_ENTRY_PLAIN_NUMBER_RE.lastIndex = 0
-      while ((match = REF_ENTRY_PLAIN_NUMBER_RE.exec(vtm.fullText)) !== null) {
-        if (match.index < referencesSectionStart) continue
-        addCitationBox(match.index, match.index + match[0].length, [match[1]])
-      }
-    }
-
-    if (checkAuthorYearStyle) {
-      REF_ENTRY_AUTHOR_YEAR_RE.lastIndex = 0
-      while ((match = REF_ENTRY_AUTHOR_YEAR_RE.exec(vtm.fullText)) !== null) {
-        if (match.index < referencesSectionStart) continue
-        const key = `${match[1].toLowerCase()}${match[2]}`
-        addCitationBox(match.index, match.index + match[0].length, [key])
-      }
-    }
-  }
+  const style = state.citationStyle
+  const citations = findCitationMarkers(vtm.fullText, {
+    refMap, style, isSuperscript: start => isSmallerThanPreviousGlyph(vtm, start),
+  })
+  // 참고문헌 목록의 항목에도 오버레이를 걸어, 목록을 훑다가 바로 원문 링크를 열 수 있게 한다.
+  const entries = state.referencesStartPage !== null && pageNum >= state.referencesStartPage
+    ? findReferenceEntryMarkers(vtm.fullText, { refMap, style })
+        .filter(entry => !citations.some(citation => entry.start < citation.end && citation.start < entry.end))
+    : []
+  ;[...citations, ...entries].forEach(addCitationBox)
   removeOldMarkers()
   overlay.appendChild(markers)
 }
@@ -17082,19 +16986,13 @@ function buildCitationTooltipHtml(refKeys, refMap) {
     .join('\n')
 }
 
-const referenceAnalysisController = createReferenceAnalysisController({
-  fetchResult: fetchReferenceAnalysis,
-  analyze: analyzeReference,
-  onChange: items => {
-    const container = citationTooltipEl?.querySelector('.citation-tooltip-analysis')
-    if (!container) return
-    renderReferenceAnalysis(container, items, {
-      t,
-      run: key => referenceAnalysisController.run(key),
-      reposition: positionCitationTooltip,
+function renderCitationTooltipRanking() {
+  if (!citationTooltipBoxEl) return
+  renderReferenceCards(citationTooltipEl.querySelector('.citation-tooltip-analysis'), citationTooltipReferences.map(ref => ref.key),
+    referenceRankingController.getState(), {
+      t, onRun: referenceRankingController.run, onAnalyze: referenceRankingController.analyze, reposition: positionCitationTooltip,
     })
-  },
-})
+}
 
 function showCitationTooltip(docId, refKeys, refMap, boxEl, { focus = false } = {}) {
   // 텍스트 드래그 선택 중에 마우스가 마커 박스 위를 스쳐 지나가도(mouseenter)
@@ -17132,17 +17030,12 @@ function showCitationTooltip(docId, refKeys, refMap, boxEl, { focus = false } = 
 
   tooltip.classList.remove('hidden')
   tooltip.querySelector('.citation-tooltip-analysis').replaceChildren()
-  referenceAnalysisController.open(
-    { docId, targetLang: getTranslationOptions().targetLang,
-      pageNum: Number(boxEl.closest('.pdf-page-wrapper').dataset.page) },
-    citationTooltipReferences, getModeSetting('referenceAutoAnalysis', state.currentDocumentMode),
-  )
+  renderCitationTooltipRanking()
   positionCitationTooltip()
   if (focus) window.requestAnimationFrame(() => tooltip.querySelector('.citation-tooltip-resolve-btn')?.focus())
 }
 
 function hideCitationTooltip() {
-  referenceAnalysisController.close()
   citationTooltipPinned = false
   if (citationTooltipHideTimer) { clearTimeout(citationTooltipHideTimer); citationTooltipHideTimer = null }
   if (citationTooltipEl) citationTooltipEl.classList.add('hidden')
@@ -17226,7 +17119,8 @@ document.addEventListener('scroll', (event) => {
 // 유일한 방법이라 필요하다.
 document.addEventListener('click', (e) => {
   if (!citationTooltipEl || citationTooltipEl.classList.contains('hidden')) return
-  if (citationTooltipEl.contains(e.target)) return
+  // The path, not contains(): a pressed button may already be replaced by the state it started.
+  if (e.composedPath().includes(citationTooltipEl)) return
   if (citationTooltipBoxEl && citationTooltipBoxEl.contains(e.target)) return
   hideCitationTooltip()
 })
@@ -20354,6 +20248,7 @@ function installReaderWorkspaceRuntime() {
       applyModeViewerSettings(state.currentDocumentMode)
       await resumePDFRendering()
       easyEnglishController?.schedule()
+      syncReferenceRanking()
     },
   })
 }

@@ -94,7 +94,10 @@ body.light-theme #tab-workspace .workspace-topnav { background: var(--topbar-bg,
 @media (max-width: 700px) { #tab-workspace .workspace-topnav { gap: 0; padding-right: 4px; } .document-workspace-runtime #viewer-topbar { gap: 4px; } .document-workspace-runtime #doc-title { max-width: 85px !important; } .document-workspace-runtime #viewer-primer-btn, .document-workspace-runtime #doc-title-edit-btn, .document-workspace-runtime .toolbar-divider { display: none; } }
 @media (prefers-reduced-motion: reduce) { .workspace-tab-status.busy { animation: none; } }
 
-.document-workspace-runtime .document-outline-tabs { flex: 1; gap: 4px; }
+.document-workspace-runtime .document-outline-tabs { flex: 1; gap: 2px; }
+/* Three tabs have to fit: a wider sidebar switches a 1440px window to one reading column. */
+.document-workspace-runtime #outline-sidebar .outline-header { padding: 10px 8px; }
+.document-workspace-runtime .document-outline-tabs button { padding: 6px 5px; }
 .document-workspace-runtime #floating-scroll-nav .page-display { color: var(--text-primary); font-size: 12px; }
 .document-workspace-runtime #floating-scroll-nav #page-input { color: var(--text-primary); background: var(--bg-elevated); width: 38px; }
 .document-workspace-runtime.document-narrow #outline-sidebar:not(.hidden) ~ .panels { left: 10px; }

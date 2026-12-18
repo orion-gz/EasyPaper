@@ -1,6 +1,9 @@
 // Pure data model, visual specs, enrichment, summary, and heatmap sorting helpers
 // for Research Mode's Research Graph and Concept Heatmap.
 
+import { extractCitationTitle } from './citationSearch.js'
+import { citationSource } from './referenceRanking.js'
+
 export const NODE_TYPE_ORDER = ['paper', 'concept', 'tag', 'note', 'figure']
 
 export const NODE_TYPE_SPECS = {
@@ -1118,6 +1121,29 @@ export function buildRecommendationGhostElements(recommendations, graphData) {
   })
 
   return { nodes: ghostNodes, edges: ghostEdges }
+}
+
+/**
+ * Temporary nodes for the most related references of one paper that the user does not have yet,
+ * each linked to the paper with the reason it is cited.
+ */
+export function buildRelatedReferenceGhostElements(paperNodeId, ranking) {
+  const docId = paperNodeId.replace(/^paper:/, '')
+  const nodes = []
+  const edges = []
+  for (const key of ranking.top || []) {
+    const item = ranking.items[key]
+    if (item.library_doc_id) continue
+    const label = extractCitationTitle(item.text) || item.text
+    const id = `ref:${docId}:${key}`
+    const evaluation = { evaluated: true, relevance: item.score, relation: item.relation, reason: item.reason, concepts: item.concepts }
+    nodes.push({
+      id, type: 'recommendation', isGhost: true, label, shortLabel: truncateNodeLabel(label, 22), ...citationSource(item.text, label),
+      ...evaluation, rank: item.rank, refKey: key, sourceDocId: docId, linkedDocIds: [docId], url: '', importance: 5,
+    })
+    edges.push({ source: paperNodeId, target: id, type: 'citation', isGhost: true, ref_num: key, ...evaluation })
+  }
+  return { nodes, edges }
 }
 
 /**

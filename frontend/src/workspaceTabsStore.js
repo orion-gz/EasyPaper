@@ -23,7 +23,7 @@ export function sanitizeReading(value = {}) {
     zoom: Math.max(0.5, Math.min(3, Number(value.zoom) || 1.5)),
     panel: value.panel === 'annotations' ? 'annotations' : 'notes',
     panelOpen: value.panelOpen === true,
-    navigation: value.navigation === 'thumbnails' ? 'thumbnails' : 'outline',
+    navigation: ['thumbnails', 'references'].includes(value.navigation) ? value.navigation : 'outline',
     translationCollapsed: value.translationCollapsed === true,
     panelWidth: Math.max(300, Math.min(480, Number(value.panelWidth) || 360)),
   }

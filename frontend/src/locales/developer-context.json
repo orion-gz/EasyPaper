@@ -3914,9 +3914,6 @@
   "common:researchGraph.brief.title": {
     "description": "Heading for the Research Graph right panel when no node is selected."
   },
-  "common:researchGraph.citationRel.background": {
-    "description": "Label for neutral background citations"
-  },
   "common:researchGraph.citationRel.matchTitle": {
     "description": "Badge indicating a citation edge was matched by paper title"
   },
@@ -5524,6 +5521,9 @@
   },
   "navigation:tabs.thumbnails": {
     "description": "Workspace tabs: Thumbnails"
+  },
+  "navigation:tabs.references": {
+    "description": "Reader sidebar tab listing the ten references most related to the open paper. Keep it short: three tabs share 260px."
   },
   "navigation:tabs.tools": {
     "description": "Workspace tabs: Document tools"
@@ -7608,10 +7608,10 @@
     "description": "Label for the reasoning effort slider in model settings."
   },
   "settings:referenceAutoAnalysis": {
-    "description": "Reference overlay reading-priority analysis: Automatically analyze references"
+    "description": "Switch that ranks all references of a paper when it opens. Research mode only."
   },
   "settings:referenceAutoAnalysisDescription": {
-    "description": "Reference overlay reading-priority analysis: Analyze reading priority and citation reasons when a preview opens · Uses AI tokens"
+    "description": "Explains that the ranking runs once per paper and uses AI tokens."
   },
   "settings:saved": {
     "description": "Language settings saved."
@@ -8526,59 +8526,104 @@
   "viewer:readingPane.translation": {
     "description": "Button that displays the translated document in the compact reader."
   },
-  "viewer:referenceAnalysis.analyze": {
-    "description": "Reference overlay reading-priority analysis: Analyze reading priority"
+  "viewer:referenceRanking.run": {
+    "description": "Button that ranks every reference of the open paper with one AI call."
   },
-  "viewer:referenceAnalysis.checking": {
-    "description": "Reference overlay reading-priority analysis: Checking saved analysis…"
+  "viewer:referenceRanking.runFromPreview": {
+    "description": "Button in the citation preview of an unranked paper. Runs the same whole-paper ranking as the sidebar."
   },
-  "viewer:referenceAnalysis.components": {
-    "description": "Reference overlay reading-priority analysis: Method/reproduction {{method}}/40 · Core understanding {{understanding}}/40 · Background {{background}}/20"
+  "viewer:referenceRanking.rerun": {
+    "description": "Button that repeats the ranking of all references."
   },
-  "viewer:referenceAnalysis.disclaimer": {
-    "description": "Reference overlay reading-priority analysis: AI estimate based on citation context in the current document, not an assessment of the cited paper’s quality."
+  "viewer:referenceRanking.retry": {
+    "description": "Button shown after a failed ranking or explanation."
   },
-  "viewer:referenceAnalysis.error": {
-    "description": "Reference overlay reading-priority analysis: Could not load the analysis. Please retry."
+  "viewer:referenceRanking.empty": {
+    "description": "Text in the related work sidebar before the paper was ranked."
   },
-  "viewer:referenceAnalysis.insufficient": {
-    "description": "Reference overlay reading-priority analysis: Insufficient evidence"
+  "viewer:referenceRanking.checking": {
+    "description": "Status while the stored ranking is looked up."
   },
-  "viewer:referenceAnalysis.loading": {
-    "description": "Reference overlay reading-priority analysis: Analyzing citation context…"
+  "viewer:referenceRanking.loading": {
+    "description": "Status while the AI ranks all references of the paper."
   },
-  "viewer:referenceAnalysis.page": {
-    "description": "Reference overlay reading-priority analysis: View evidence on page {{page}}"
+  "viewer:referenceRanking.error": {
+    "description": "Error shown when the ranking failed."
   },
-  "viewer:referenceAnalysis.reason": {
-    "description": "Reference overlay reading-priority analysis: Citation reason"
+  "viewer:referenceRanking.blocked": {
+    "description": "Error when the document processing policy forbids sending the paper to an external AI."
   },
-  "viewer:referenceAnalysis.regenerate": {
-    "description": "Reference overlay reading-priority analysis: Analyze again"
+  "viewer:referenceRanking.noReferences": {
+    "description": "Text in the related work sidebar when the paper has no reference list."
   },
-  "viewer:referenceAnalysis.retry": {
-    "description": "Reference overlay reading-priority analysis: Retry"
+  "viewer:referenceRanking.rank": {
+    "description": "Rank of a reference among the ten most related works."
   },
-  "viewer:referenceAnalysis.roleBackground": {
-    "description": "Reference overlay reading-priority analysis: Background"
+  "viewer:referenceRanking.relevance": {
+    "description": "How relevant a reference is to understanding the open paper, 0 to 100 percent. Not a text similarity."
   },
-  "viewer:referenceAnalysis.roleComparison": {
-    "description": "Reference overlay reading-priority analysis: Comparison"
+  "viewer:referenceRanking.unranked": {
+    "description": "Shown for a reference the ranking gave no relevance."
   },
-  "viewer:referenceAnalysis.roleCritique": {
-    "description": "Reference overlay reading-priority analysis: Limitations/critique"
+  "viewer:referenceRanking.explain": {
+    "description": "Button that explains why the paper cites one reference outside the top ten."
   },
-  "viewer:referenceAnalysis.roleDataTool": {
-    "description": "Reference overlay reading-priority analysis: Data/tools"
+  "viewer:referenceRanking.explaining": {
+    "description": "Status while one reference is explained."
   },
-  "viewer:referenceAnalysis.roleMethod": {
-    "description": "Reference overlay reading-priority analysis: Method foundation"
+  "viewer:referenceRanking.explainError": {
+    "description": "Error shown when explaining one reference failed."
   },
-  "viewer:referenceAnalysis.roleSupport": {
-    "description": "Reference overlay reading-priority analysis: Supporting evidence"
+  "viewer:referenceRanking.disclaimer": {
+    "description": "Notice under every relevance score."
   },
-  "viewer:referenceAnalysis.score": {
-    "description": "Reference overlay reading-priority analysis: Reading priority {{score}}/100"
+  "viewer:referenceRanking.concepts": {
+    "description": "Accessible label of the list of key concepts of a cited paper."
+  },
+  "viewer:referenceRanking.inLibrary": {
+    "description": "Badge on a related work that the user already has in the library."
+  },
+  "viewer:referenceRanking.openInLibrary": {
+    "description": "Accessible label of a title that opens the paper from the library."
+  },
+  "viewer:referenceRanking.citedOn": {
+    "description": "Accessible label of the page buttons of a related work."
+  },
+  "viewer:referenceRanking.jump": {
+    "description": "Accessible label of a page button. It scrolls to the citation and highlights it briefly."
+  },
+  "viewer:referenceRanking.notLocated": {
+    "description": "Shown instead of page buttons when the reference is not cited in the recognised text."
+  },
+  "viewer:referenceRanking.listPage": {
+    "description": "Button that goes to the reference list when no citation was located."
+  },
+  "viewer:referenceRanking.resolve": {
+    "description": "Button that looks up an online link for a related work."
+  },
+  "viewer:referenceRanking.resolving": {
+    "description": "Status while an online link is looked up."
+  },
+  "viewer:referenceRanking.resolveNone": {
+    "description": "Shown when no online link was found for a related work."
+  },
+  "viewer:referenceRanking.topMarker": {
+    "description": "Added to the accessible name of a highlighted in-text citation."
+  },
+  "viewer:referenceRanking.relation.uses": {
+    "description": "Relation: the open paper uses the method, model, data or tool of the cited paper."
+  },
+  "viewer:referenceRanking.relation.extends": {
+    "description": "Relation: the open paper builds on or improves the cited paper."
+  },
+  "viewer:referenceRanking.relation.baseline": {
+    "description": "Relation: the open paper compares its results with the cited paper."
+  },
+  "viewer:referenceRanking.relation.contrasts": {
+    "description": "Relation: the open paper argues against the cited paper or points out its limits."
+  },
+  "viewer:referenceRanking.relation.background": {
+    "description": "Relation: the cited paper supports a claim or gives context."
   },
   "viewer:figureExplanation.title": {
     "description": "Header label for the automatic AI explanation section shown below a figure or table in the reference preview overlay."
@@ -10206,6 +10251,18 @@
   "common:researchGraph.edge.verifiedBadge": {
     "description": "Badge shown on LLM-verified domain or methodology paper edges."
   },
+  "common:researchGraph.edge.aiEvaluated": {
+    "description": "Marks a citation link whose relevance comes from the AI ranking of the citing paper's references. Followed by the relevance."
+  },
+  "common:researchGraph.relatedWork.show": {
+    "description": "Button in the details of a selected paper. Temporarily shows the most related references that are not in the library."
+  },
+  "common:researchGraph.relatedWork.hide": {
+    "description": "Button that removes the temporarily shown related work from the graph."
+  },
+  "common:researchGraph.relatedWork.allInLibrary": {
+    "description": "Shown when there is no related work outside the library to display."
+  },
   "whiteboard:autoBuild.axisAll": {
     "description": "Axis filter pill label showing all related papers in Whiteboard seed-paper discovery."
   },
@@ -10478,30 +10535,6 @@
   },
   "chat:chats.listTitle": {
     "description": "Heading of the conversation list card on the AI Chats page."
-  },
-  "navigation:history.back": {
-    "description": "Tooltip and accessible label for the top bar button that goes back to the previous workspace view."
-  },
-  "navigation:history.forward": {
-    "description": "Tooltip and accessible label for the top bar button that goes forward to the next workspace view."
-  },
-  "whiteboard:home.title": {
-    "description": "Heading of the whiteboard home, which lists every whiteboard as a card."
-  },
-  "whiteboard:home.counts": {
-    "description": "Whiteboard home card line with the number of papers and canvas items on the board."
-  },
-  "whiteboard:home.edited": {
-    "description": "Whiteboard home card line with when the board was last saved; time is a relative time such as '3 days ago'."
-  },
-  "paper2code:home.analyses": {
-    "description": "Paper2Code home section label above the cards of papers that already have generated code; total is how many."
-  },
-  "paper2code:home.concepts_one": {
-    "description": "Badge on a Paper2Code home card with the number of generated concept code blocks."
-  },
-  "paper2code:home.concepts_other": {
-    "description": "Badge on a Paper2Code home card with the number of generated concept code blocks."
   },
   "chat:panel.targets.library": {
     "description": "AI panel header label for a conversation about the paper library page."

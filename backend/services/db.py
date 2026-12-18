@@ -1665,6 +1665,24 @@ def db_list_page_insights(doc_id: str, page_num: int, kind: str) -> list[tuple[s
         ).fetchall()
         return [(row["suffix"], row["content"]) for row in rows]
 
+def db_list_page_insights_for_docs(doc_ids: List[str], kind: str) -> Dict[str, list[tuple[str, str]]]:
+    """여러 문서의 현재 revision 인사이트를 한 번에: {doc_id: [(suffix, content), ...]}, 문서마다 최신순."""
+    if not doc_ids:
+        return {}
+    placeholders = ",".join("?" for _ in doc_ids)
+    with get_db() as conn:
+        rows = conn.execute(
+            f"""SELECT p.doc_id, p.suffix, p.content FROM page_insights p
+                JOIN documents d ON d.id = p.doc_id AND d.content_revision = p.content_revision
+                WHERE p.kind = ? AND p.doc_id IN ({placeholders})
+                ORDER BY p.saved_at DESC""",
+            (kind, *doc_ids),
+        ).fetchall()
+    found: Dict[str, list[tuple[str, str]]] = {}
+    for row in rows:
+        found.setdefault(row["doc_id"], []).append((row["suffix"], row["content"]))
+    return found
+
 def db_has_page_insight(doc_id: str, kind: str, page_num: Optional[int] = None) -> bool:
     """현재 revision에 지정한 kind의 page_insights 행이 하나 이상 있는지 확인한다."""
     with get_db() as conn:

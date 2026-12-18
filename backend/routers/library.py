@@ -1187,7 +1187,7 @@ async def get_library_figure_image(doc_id: str, index: int, current_user: str = 
 
 @router.get("/library/{doc_id}/references")
 async def get_library_references(doc_id: str, current_user: str = Depends(get_current_user)):
-    """참고문헌 목록(번호 -> 원문 텍스트)을 반환합니다.
+    """참고문헌 목록(키 -> 원문 텍스트)과 본문의 인용 방식, 목록이 시작하는 쪽을 반환합니다.
 
     외부 API 호출 없이 PDF 텍스트만 파싱한다 - 실제 외부 링크 조회는
     사용자가 본문에서 특정 인용 표기를 클릭했을 때만
@@ -1196,36 +1196,17 @@ async def get_library_references(doc_id: str, current_user: str = Depends(get_cu
     외부 API 레이트리밋에 바로 걸리고 대부분은 클릭되지도 않아 낭비다.
     """
     doc = require_owned_document(doc_id, current_user)
+    return await _reference_list(doc)
 
-    from services.library import get_page_insight, save_page_insight
 
-    cached = get_page_insight(doc_id, 0, "reference_list")
-    if cached is not None:
-        try:
-            return {"references": json.loads(cached)}
-        except Exception:
-            pass
-
-    pdf_path = get_pdf_path(doc_id)
-    if not pdf_path:
-        raise HTTPException(status_code=404, detail="PDF 파일을 찾을 수 없습니다.")
-
-    import asyncio
-    from services.reference_parser import extract_reference_list
+async def _reference_list(doc: dict) -> dict:
+    from services.reference_parser import load_reference_list
     try:
-        # ensure_session()/get_cached_pages()와 같은 디스크 캐시를 공유한다 -
-        # 그렇지 않으면 세션이 아직 복원되지 않은 상태(서버 재시작 직후 첫
-        # 열람)에서 텍스트를 한 번 더 처음부터 추출하게 된다.
-        from services.reparse import load_document_pages
-        pages = await asyncio.to_thread(load_document_pages, doc_id, doc, pdf_path)
-        references = extract_reference_list(pages)
-    except Exception as exc:
-        if doc.get("parser_engine") in {"marker", "mineru"}:
-            raise HTTPException(status_code=503, detail=f"{doc['parser_engine']} 파서 실행 실패: {exc}") from exc
-        references = {}
-
-    save_page_insight(doc_id, 0, "reference_list", json.dumps(references, ensure_ascii=False))
-    return {"references": references}
+        return await asyncio.to_thread(load_reference_list, doc)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="PDF 파일을 찾을 수 없습니다.") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get("/library/{doc_id}/references/{ref_num}")
@@ -1237,7 +1218,8 @@ async def resolve_library_reference(doc_id: str, ref_num: str, current_user: str
 
     from services.library import get_page_insight, save_page_insight
 
-    cache_suffix = f"v2_{ref_num}"
+    # v3: the list reader can now give a key to a different entry than before.
+    cache_suffix = f"v3_{ref_num}"
     cached = get_page_insight(doc_id, 0, "reference_url", suffix=cache_suffix)
     if cached is not None:
         try:
@@ -1248,15 +1230,7 @@ async def resolve_library_reference(doc_id: str, ref_num: str, current_user: str
             raise HTTPException(status_code=404, detail="외부에서 일치하는 논문을 찾지 못했습니다.")
         return data
 
-    ref_list_cached = get_page_insight(doc_id, 0, "reference_list")
-    references = {}
-    if ref_list_cached:
-        try:
-            references = json.loads(ref_list_cached)
-        except Exception:
-            references = {}
-
-    ref_text = references.get(ref_num)
+    ref_text = (await _reference_list(doc))["references"].get(ref_num)
     if not ref_text:
         raise HTTPException(status_code=404, detail="해당 번호의 참고문헌을 찾을 수 없습니다.")
 
@@ -1271,8 +1245,7 @@ async def resolve_library_reference(doc_id: str, ref_num: str, current_user: str
     return result
 
 
-class ReferenceAnalysisRequest(BaseModel):
-    page_num: int | None = Field(default=None, ge=1)
+class ReferenceRankingRequest(BaseModel):
     target_lang: str = "ko"
     force: bool = False
 
@@ -1283,29 +1256,18 @@ class ReferenceAnalysisRequest(BaseModel):
         return normalize_document_language(value)
 
 
-@router.get("/library/{doc_id}/references/{ref_key}/analysis")
-async def get_reference_analysis(doc_id: str, ref_key: str, target_lang: str = "ko",
-                                 page_num: int | None = Query(default=None, ge=1),
-                                 current_user: str = Depends(get_current_user)):
-    require_owned_document(doc_id, current_user)
+def _document_language(value: str) -> str:
     from services.languages import normalize_document_language
-    from services.reference_analysis import cache_suffix
-    from services.library import get_page_insight
     try:
-        target_lang = normalize_document_language(target_lang)
+        return normalize_document_language(value)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    cached = get_page_insight(doc_id, 0, "reference_analysis", suffix=cache_suffix(ref_key, target_lang, page_num))
-    return json.loads(cached) if cached else {"status": "not_analyzed"}
 
 
-@router.post("/library/{doc_id}/references/{ref_key}/analysis")
-async def post_reference_analysis(doc_id: str, ref_key: str, body: ReferenceAnalysisRequest,
-                                  current_user: str = Depends(get_current_user)):
-    doc = require_owned_document(doc_id, current_user)
-    from services.reference_analysis import request_analysis
+async def _reference_evaluation(doc_id: str, work):
+    """Await an evaluation and turn its failures into the status codes the viewer knows."""
     try:
-        return await request_analysis(doc, ref_key, body.target_lang, body.force, body.page_num)
+        return await work
     except HTTPException:
         raise
     except asyncio.TimeoutError as exc:
@@ -1314,6 +1276,51 @@ async def post_reference_analysis(doc_id: str, ref_key: str, body: ReferenceAnal
         import logging
         logging.getLogger(__name__).exception("Reference analysis failed for %s", doc_id)
         raise HTTPException(502, "Reference analysis failed; retry later") from exc
+
+
+def _reference_view(doc_id: str, ref_key: str, target_lang: str, current_user: str) -> dict:
+    """One reference as the ranking shows it, so no surface can disagree with another."""
+    from services.reference_ranking import load_ranking, ranking_view
+    ranking = load_ranking(doc_id, target_lang)
+    if not ranking:
+        return {"status": "not_analyzed"}
+    item = ranking_view(doc_id, ranking, current_user)["items"].get(ref_key)
+    if item is None:
+        raise HTTPException(404, "Reference not found")
+    return {"status": "complete", "key": ref_key, **item}
+
+
+@router.get("/library/{doc_id}/reference-ranking")
+async def get_reference_ranking(doc_id: str, target_lang: str = "ko", current_user: str = Depends(get_current_user)):
+    require_owned_document(doc_id, current_user)
+    from services.reference_ranking import load_ranking, ranking_view
+    ranking = load_ranking(doc_id, _document_language(target_lang))
+    return ranking_view(doc_id, ranking, current_user) if ranking else {"status": "not_analyzed"}
+
+
+@router.post("/library/{doc_id}/reference-ranking")
+async def post_reference_ranking(doc_id: str, body: ReferenceRankingRequest,
+                                 current_user: str = Depends(get_current_user)):
+    doc = require_owned_document(doc_id, current_user)
+    from services.reference_ranking import ranking_view, request_ranking
+    ranking = await _reference_evaluation(doc_id, request_ranking(doc, body.target_lang, body.force))
+    return ranking_view(doc_id, ranking, current_user)
+
+
+@router.get("/library/{doc_id}/references/{ref_key}/analysis")
+async def get_reference_analysis(doc_id: str, ref_key: str, target_lang: str = "ko",
+                                 current_user: str = Depends(get_current_user)):
+    require_owned_document(doc_id, current_user)
+    return _reference_view(doc_id, ref_key, _document_language(target_lang), current_user)
+
+
+@router.post("/library/{doc_id}/references/{ref_key}/analysis")
+async def post_reference_analysis(doc_id: str, ref_key: str, body: ReferenceRankingRequest,
+                                  current_user: str = Depends(get_current_user)):
+    doc = require_owned_document(doc_id, current_user)
+    from services.reference_ranking import request_reference_detail
+    await _reference_evaluation(doc_id, request_reference_detail(doc, ref_key, body.target_lang))
+    return _reference_view(doc_id, ref_key, body.target_lang, current_user)
 
 
 class EquationBBox(BaseModel):

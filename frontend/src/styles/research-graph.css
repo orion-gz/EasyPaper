@@ -953,6 +953,8 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
 }
 /* Full-width action between the header action row and the reading card; gap matches .rg-detail-actions */
 .rg-detail-wide-btn { width: 100%; margin-bottom: 16px; }
+.rg-detail-wide-btn:last-child { margin-bottom: 0; }
+.rg-detail-open-btn[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 .rg-detail-open-btn:hover {
   background: var(--bg-hover);
   border-color: var(--control-accent);
@@ -2514,6 +2516,9 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
   gap: 6px;
   margin-top: 8px;
 }
+
+.rg-citation-evaluation { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.rg-citation-evaluation > * { margin: 0; }
 
 .rg-citation-method-pill {
   padding: 2px 8px;

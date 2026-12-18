@@ -151,6 +151,45 @@ def test_extract_search_query_cleans_unquoted_et_al_citation():
     assert _extract_search_query(citation) == "Attention is all you need"
 
 
+def test_extract_search_query_prefers_a_short_title_over_a_long_author_list():
+    citation = (
+        "Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez, "
+        "Łukasz Kaiser, and Illia Polosukhin. Attention is all you need. In NeurIPS, pages 5998–6008, 2017."
+    )
+    assert _extract_search_query(citation) == "Attention is all you need"
+
+
+@pytest.mark.parametrize("citation,title", [
+    ("Jonas Gehring, Michael Auli, David Grangier, and Yann N. Dauphin. Convolutional sequence to sequence learning. arXiv, 2017.",
+     "Convolutional sequence to sequence learning"),
+    ("Nal Kalchbrenner and Phil Blunsom. Recurrent continuous translation models. In EMNLP, 2013.",
+     "Recurrent continuous translation models"),
+    ("Aäron van den Oord, Nal Kalchbrenner, and Koray Kavukcuoglu. Pixel recurrent neural networks. ICML, 2016.",
+     "Pixel recurrent neural networks"),
+    ("Tongzhou Wang, Jun-Yan Zhu, and Antonio Torralba. Dataset distillation. arXiv preprint arXiv:1811.10959, 2018.",
+     "Dataset distillation"),
+    ("Lee et al. Deep Residual Learning and Highway Networks. 2016.", "Deep Residual Learning and Highway Networks"),
+])
+def test_extract_search_query_skips_an_author_list_as_long_as_the_title(citation, title):
+    assert _extract_search_query(citation) == title
+
+
+def test_extract_search_query_does_not_take_the_proceedings_for_the_title():
+    citation = ("Vinyals & Kaiser, Koo, Petrov, Sutskever, and Hinton. Grammar as a foreign language. "
+                "In Advances in Neural Information Processing Systems, 2015.")
+    assert _extract_search_query(citation) == "Grammar as a foreign language"
+
+
+@pytest.mark.parametrize("citation,title", [
+    ("Senior, A. W. et al. Improved protein structure prediction using potentials from deep learning. Nature 577, 706–710 (2020).",
+     "Improved protein structure prediction using potentials from deep learning"),
+    ("Anfinsen, C. B. Principles that govern the folding of protein chains. Science 181, 223–230 (1973).",
+     "Principles that govern the folding of protein chains"),
+])
+def test_extract_search_query_reads_the_title_before_a_year_at_the_end(citation, title):
+    assert _extract_search_query(citation) == title
+
+
 def test_extract_search_query_cleans_apa_citation():
     citation = (
         "Smith, J., Doe, A. (2020). Reliable Widget Detection at Scale. "

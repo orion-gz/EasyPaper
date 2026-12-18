@@ -1474,7 +1474,6 @@
   "researchGraph.sync.paperResynced": "논문 개념·태그·인용을 다시 분석했습니다.",
   "researchGraph.sync.allQueued": "{{count}}편의 논문 재분석을 시작했습니다.",
   "researchGraph.sync.resyncError": "그래프 재분석에 실패했습니다.",
-  "researchGraph.citationRel.background": "배경 인용",
   "researchGraph.citationRel.matchTitle": "제목 매칭",
   "researchGraph.perspective.toggleTooltip": "검색 결과로 관점 서브그래프 보기",
   "researchGraph.perspective.banner": "'{{query}}' 관점 서브그래프 ({{count}}개 노드)",
@@ -1493,5 +1492,9 @@
   "researchGraph.edge.sameDomainDetail": "공유 도메인: {{domain}}",
   "researchGraph.edge.sameMethodDetail": "공유 방법론: {{method}}",
   "researchGraph.edge.verifiedBadge": "AI 검증됨",
+  "researchGraph.edge.aiEvaluated": "AI 평가",
+  "researchGraph.relatedWork.show": "관련 연구 보기",
+  "researchGraph.relatedWork.hide": "관련 연구 숨기기",
+  "researchGraph.relatedWork.allInLibrary": "관련이 깊은 연구 {{count}}편이 모두 라이브러리에 있습니다.",
   "researchGraph.actions.openWhiteboard": "연결 논문으로 화이트보드 만들기"
 }

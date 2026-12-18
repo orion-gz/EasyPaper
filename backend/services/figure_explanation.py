@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 
 import config
-from services.reference_analysis import _document_regions
+from services.reference_parser import document_regions
 
 VERSION = 1
 _inflight: dict[tuple, asyncio.Task] = {}
@@ -195,7 +195,7 @@ def collect_figure_contexts(
     found: list[dict] = []
     seen: set[tuple[int, str]] = set()
 
-    for page_num, _section, bibliography, text in _document_regions(pages):
+    for page_num, _section, bibliography, text in document_regions(pages):
         if bibliography or not text:
             continue
         for match in pattern.finditer(text):

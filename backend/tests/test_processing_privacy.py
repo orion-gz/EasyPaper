@@ -419,7 +419,8 @@ def test_local_only_blocks_reference_and_bibliography_lookups(test_client, isola
     import json
     from services.library import save_page_insight
     _local_only_doc(isolated_dirs, "lookup-local")
-    save_page_insight("lookup-local", 0, "reference_list", json.dumps({"1": "A. Author. Some Paper. 2020."}))
+    save_page_insight("lookup-local", 0, "reference_list", json.dumps(
+        {"references": {"1": "A. Author. Some Paper. 2020."}, "style": "bracket", "start_page": 1}), suffix="v2")
     _forbid_openalex(monkeypatch)
 
     reference = test_client.get("/api/library/lookup-local/references/1")

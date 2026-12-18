@@ -1,122 +1,132 @@
-# Reference reading-priority analysis
+# Related work and reading value
 
-Open a citation preview and select **Analyze reading priority**. The card shows a
-0–100 reading-priority score and a concise 2–3 sentence explanation of why the
-reference is cited on the requested page. Other pages inform the analysis internally
-but their content, score rationale, roles, and source excerpts are not displayed. This estimates usefulness for understanding the
-current document; it does not rate the cited paper's quality.
+EasyPaper rates every reference of a research paper in one AI call and shows the
+same result in the sidebar, on the citations in the text, in the citation preview
+and in the research graph.
 
-The score sums method/reproduction dependency (0–40), core-argument understanding
-(0–40), and background benefit (0–20). Citation count does not add points.
+## What the reader sees
 
-**Automatically analyze references** in the mode-specific automation settings is
-off by default. When enabled, an open preview waits 500 ms before analyzing its
-uncached references sequentially. Closing it cancels pending work; an already
-started server analysis may finish and populate the cache. Saved results appear
-in either mode. **Analyze again** refreshes an existing result.
+- **Related work tab** (left sidebar, next to the outline and thumbnails): the ten
+  most related references with their relevance, how the paper uses them, why they
+  are cited, their key concepts and the pages where they are cited. A page button
+  scrolls to the citation. A paper you already own opens from its title; for others
+  **Find paper** looks up an online link.
+- **Highlighted citations**: the same ten are framed wherever they are cited. This
+  also works while citation previews are turned off.
+- **Citation preview**: shows the relevance of the cited reference. For the ten it
+  also shows the reason and the concepts. For any other reference **Explain why it
+  is cited** adds them on request.
 
-## Evidence and limitations
+**Settings > Generation & Automation > Automatically rank related work** ranks a
+paper once when it opens. It is off by default; a button in the tab and in the
+preview starts the ranking by hand. A paper in a background tab waits until it is
+shown. A stored result is always shown without a new AI call.
 
-Only the current PDF's citation contexts and section excerpts are sent to the
-configured chat provider/model, using a fresh call without reader chat history.
-No cited-paper abstract or full text is fetched. Contexts exclude the bibliography,
-retain appendix citations, deduplicate text, and sample at most 12 excerpts (up to
-600 characters on either side of each marker). Recognized headings assign contexts
-to introduction/background, methods/training, results/experiments, discussion/conclusion,
-or appendix. Sampling prioritizes the requested page, then reserves slots for represented sections and distributes
-remaining slots across sections and positions. Unrecognized sections use a distributed
-fallback. Returned evidence includes the detected `section`.
+## In the research graph
 
-Bibliography boundaries use the reference-list parser's header validation, including
-first entries on the same line as the header. A normal sentence starting with
-"References to ..." remains body text. Analysis version 3 invalidates older cached
-results so incorrect scores and missing-evidence results are recomputed on demand.
+- **Links between your papers**: when the citing paper has a ranking, its citation
+  links show how the cited paper is used, why it is cited, its concepts and the
+  relevance. A more relevant link is drawn wider. Without a ranking a link keeps the
+  earlier rule-based description.
+- **Show related work**: select one paper and press the button to see those of its ten
+  most related references that are not in your library. They are dashed, temporary
+  nodes: they are not saved, do not count in the statistics and disappear when
+  another paper is selected. From a node you can look up the paper and import it. If
+  the paper has no ranking, the button offers to start one; the graph never starts
+  one by itself.
 
-The model receives an explicit citation-key-to-reference mapping. The scoring rubric
-assigns no method dependency points to background-only mentions; high method scores require evidence
-of an actual implementation or reproduction dependency. Section labels alone do
-not establish dependency. A citation supporting criticism of another architecture
-can be supporting evidence without implying that the cited paper itself is rejected.
-The server rejects positive method scores without a method or data/tool role rather
-than caching an internally inconsistent result. A validation failure triggers at most
-one corrective model call with the failure reason and the same target/evidence. If it
-still fails, the existing retry UI handles the error. Transport failures are not
-retried automatically, and both attempts share the existing overall timeout.
+A library paper is matched to a reference by DOI, then arXiv ID, then title (70% of
+the words; all of them for a title of up to four words). Each library paper takes its
+surest reference, so "Attention Is All You Need" is not linked through "Data Movement
+is All You Need".
 
-The model selects evidence IDs; the server supplies their original text and page
-numbers. Missing contexts, ambiguous same-author/year references, or insufficient
-model evidence produce no score. Grouped citations require qualified attribution.
-Extraction limitations and model judgment can affect the estimate.
+Ranking or re-analysing a paper also removes its citation links that no reference
+supports any more. The graph uses the output language saved with each paper, like the
+viewer, and the language setting for papers without one.
 
-## API and persistence
+## What the numbers mean
 
-- `GET /api/library/{doc_id}/references/{ref_key}/analysis?target_lang=ko&page_num=1`
-  returns saved analysis or `{"status":"not_analyzed"}` without generating it.
-- `POST` to the same path accepts `{"target_lang":"ko","force":false,"page_num":1}`.
-  It reuses cached analysis unless forced, and coalesces concurrent requests.
-- Results contain `status`, nullable `score`, `method_score`,
-  `understanding_score`, `background_score`, `score_reason`, `citation_reason`,
-  `roles`, `evidence`, `ref_key`, `target_lang`, and `analyzed_at`.
-- Roles: `background`, `method`, `comparison`, `support`, `critique`, `data_tool`.
-- Both endpoints require document ownership. POST returns 404 for missing PDF or
-  reference, 409 for a document changed during analysis, 502 for generation or
-  validation failure, and 504 on timeout. Invalid languages return 422.
+Relevance (0–100%) estimates how much a reference helps to understand this paper. It
+is neither a text similarity nor a rating of the cited paper. The model sees only
+this paper: the bibliography, the sentences around the citations and short section
+excerpts. It does not see the cited papers.
 
-The existing `page_insights` store holds results under `reference_analysis`.
-Document content revision, reference key, requested page, output language, provider/model and
-analysis version isolate cache entries. Failed regeneration preserves a previous
-valid result. No database migration or new provider credentials are required.
+| Relation | The paper … |
+| --- | --- |
+| `uses` | uses the method, model, data or tool |
+| `extends` | builds on it or improves it |
+| `baseline` | compares its results with it |
+| `contrasts` | argues against it or points out its limits |
+| `background` | cites it for context or support |
 
-## Verification
+A cited reference needs at least one quote from the paper as evidence. The server
+checks the evidence, the keys and the relations, asks the model once to correct an
+invalid answer and stores only valid results. Citations shared by several references
+are marked as such, so a reason can say that the individual contribution is unclear.
 
-Backend tests cover extraction formats, bibliography exclusion, ambiguity, evidence
-validation, cache invalidation, ownership, concurrency and failure recovery.
-Frontend unit and Chromium tests cover manual/automatic operation, stale results,
-sequential requests, retry, cached reopening, keyboard dismissal and page links.
-Model outputs are mocked in automated tests; qualitative scoring requires checking
-representative papers with the configured provider.
+## Tokens
 
-### Optional live model check
+One call rates the whole bibliography. Citation count and position choose 25
+references that are sent with more sentences; the others are sent with fewer, so a
+paper cited once can still reach the top ten. The reference part of the input is
+limited to 40,000 bytes (about 10,000 tokens of English text). Over the limit, the
+weakest references lose their quotes first.
 
-Download the public [Attention Is All You Need v7 PDF](https://arxiv.org/pdf/1706.03762v7)
-locally, then run with the backend Python environment:
+Measured with `claude-sonnet-5-5` and Korean output:
+
+| Paper | References | Citation style | Input characters | Output characters | Time |
+| --- | --- | --- | --- | --- | --- |
+| Attention Is All You Need | 40 | `[12]` | 32,500 | 3,700 | 10–13 s |
+| Mamba | 116 | (Gu, Goel, and Ré 2022) | 42,600 | 4,700 | 20 s |
+| AlphaFold | 84 | superscript | 42,300 | 3,300 | 18 s |
+
+A small local model on a CPU can take longer than the read timeout: `llama3.1:8b` did
+not answer within six minutes on a busy machine.
+
+## Finding the citations
+
+`reference_parser.py` reads the bibliography in several ways and keeps the reading
+that the body cites most. It supports numbers in brackets, superscripts, names with
+years, numbered lists that the body cites by name and year, lists in several parts
+and lists without a heading, which are searched by their shape up to the end of the
+document. `citation_matching.py` finds the citations in the extracted text and
+`frontend/src/citationMarkers.js` finds them on the rendered page; both are tested
+against `backend/tests/fixtures/citation_cases.json`, so a new form belongs there.
+
+Keys are the printed number, or surname and year (`vaswani2017`). When two papers
+share both, the second author joins the key (`gu+goel2022`). A reference that still
+cannot be told apart keeps its place in the list without citation locations.
+
+Known limits: superscripts glued to a name that ends in a digit, scanned pages
+without text, and printed errors in the citations stay unlinked.
+
+## API and storage
+
+- `GET /api/library/{doc_id}/reference-ranking?target_lang=ko` returns the stored
+  ranking or `{"status": "not_analyzed"}`. It never calls the model.
+- `POST` to the same path with `{"target_lang": "ko", "force": false}` ranks the
+  paper. Requests for the same paper share one call. `force` ranks again and keeps
+  the previous result if it fails.
+- `GET` and `POST /api/library/{doc_id}/references/{ref_key}/analysis` return one
+  reference; `POST` explains it if the ranking did not.
+- A ranking has `top` (keys in order) and `items` by key: `score`, `rank`,
+  `relation`, `reason`, `concepts`, `pages`, `entry_page` and `library_doc_id`.
+- Errors: 404 without a PDF or reference, 409 when the paper changed meanwhile, 422
+  for an unsupported language, 502 for a failed or invalid answer, 504 on timeout.
+  A document limited to local processing is not sent to an external provider.
+
+Results are stored in `page_insights` as `reference_ranking`, per content revision
+and output language. Changing the model keeps them; **Rank again** replaces them.
+
+## Live check
+
+The automated tests mock the model. To judge real answers, run the configured
+provider on a local PDF. Nothing is imported or stored:
 
 ```sh
-python backend/scripts/evaluate_reference_analysis.py --pdf /path/to/attention.pdf --output /tmp/reference-evaluation.json
+python backend/scripts/evaluate_reference_analysis.py --pdf paper.pdf --title "Title" --output /tmp/ranking.json
 ```
 
-This explicitly calls the configured chat provider (not mocks), using references
-[20] (method dependency), [22] (background), and [12] (support for a limitations argument).
-It checks response validity, expected roles, background method-dependency points,
-and relative reading priority without fixing exact total scores. Inspect the generated
-reasons and evidence against the PDF as well: this is a small quality sample, not a
-general accuracy metric. Use `--case critique_support` (or `method`, `background`)
-to repeat a single case. The script is opt-in and is not run by CI. It does not
-download or import papers, change provider settings, or write analysis caches.
-
-### Live smoke-check record (2026-10-19)
-
-Iterative checks used local Ollama `gemma4:e4b`, Korean output, and the public v7 PDF
-linked above. Observed results after the relevant corrections:
-
-| Reference | Expected use | Score | Method component | Returned roles |
-| --- | --- | --- | --- | --- |
-| [20] | Adopted optimizer | 62 | 31 | method |
-| [22] | Related-work example | 40 | 0 | background, support |
-| [12] | Support for a long-range-dependency limitation | 41 | 0 | support, background |
-
-The first two observations preceded the final role-definition refinement; [12] was
-then rechecked separately with the final prompt and bounded repair enabled. Its
-strict evaluator reported zero issues. Source inspection confirmed the distinction
-between an adopted technique, an illustrative prior example, and a citation supporting
-a limitations argument. This is not a simultaneous benchmark or a fixed-score test.
-
-Earlier iterations exposed missing target-key mapping, excessive method points for
-background/support citations, and confusion between a comparison target and evidence
-supporting comparison of other works. These motivated the explicit mapping, scoring
-rubric, role definitions, consistency validation, and one-attempt repair. The automated
-regression tests cover these contracts and reject invalid evidence after repair.
-
-Only one paper and one model were sampled. Score calibration, semantic correctness
-on other papers, and cross-provider consistency remain model-dependent and require
-broader evaluation; these smoke checks do not establish a general accuracy rate.
+Compare the reasons with the paper. For the
+[Attention Is All You Need v7 PDF](https://arxiv.org/pdf/1706.03762v7) the script also
+checks that the optimizer the paper adopts [20] outranks a background example [22].

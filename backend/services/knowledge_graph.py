@@ -265,6 +265,33 @@ def _select_similar_concept_candidates(new_name: str, existing_names: List[str],
     return [cand for _, cand in scored[:limit]]
 
 
+def sync_forward_citations(doc_id: str, pages: list, username: str) -> None:
+    """doc_id의 참고문헌 중 라이브러리에 있는 논문을 인용 엣지로 저장하고, 더는 근거가 없는 엣지는 지운다.
+    LLM 호출 없음."""
+    from services.db import db_delete_paper_edge, db_get_paper_edges_for_docs, db_list_documents, db_upsert_paper_edge
+    from services.primer import _match_library_references
+    from services.reference_parser import classify_citation_relation, extract_citation_context, parse_references
+
+    parsed = parse_references(pages)
+    if not parsed.entries:
+        return
+    matches = _match_library_references(parsed.entries, doc_id, username)
+    cited = {m["doc_id"] for m in matches}
+    for edge in db_get_paper_edges_for_docs([d["id"] for d in db_list_documents(username)]):
+        if edge["doc_id_a"] == doc_id and edge["edge_type"] == "citation" and edge["doc_id_b"] not in cited:
+            db_delete_paper_edge(doc_id, edge["doc_id_b"], "citation")
+    for m in matches:
+        context = extract_citation_context(pages, m["ref_num"], style=parsed.style)
+        detail: Dict[str, Any] = {
+            "ref_num": m["ref_num"],
+            "match_method": m.get("match_method", "title"),
+            "relation": classify_citation_relation(context),
+        }
+        if context:
+            detail["context"] = context
+        db_upsert_paper_edge(doc_id, m["doc_id"], "citation", detail)
+
+
 def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username: str) -> None:
     """새 논문(doc_id)의 정방향 인용(doc_id -> 기존 논문)뿐 아니라,
     기존 라이브러리 논문들의 캐시된 참고문헌에서 doc_id를 인용한 역방향
@@ -272,15 +299,13 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
     문맥과 관계 유형(extends/contrasts/baseline/background)을 함께 저장한다."""
     from services.reference_parser import (
         classify_citation_relation,
-        extract_arxiv_id,
         extract_citation_context,
-        extract_doi,
         extract_paper_identifiers,
         extract_reference_fingerprints,
-        extract_reference_list,
+        load_reference_list,
     )
-    from services.primer import _LIBRARY_MATCH_THRESHOLD, _match_library_references, _normalize_words
-    from services.db import db_upsert_paper_edge
+    from services.primer import _normalize_words, match_reference
+    from services.db import db_list_documents, db_upsert_paper_edge
     from services.library import get_pdf_path, patch_document_metadata
     from services.cache import get_cached_pages
 
@@ -297,22 +322,9 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
         patch_document_metadata(doc_id, meta_patch)
 
     # 1. Forward citations: doc_id -> existing library papers
-    reference_map = extract_reference_list(pages)
-    if reference_map:
-        matches = _match_library_references(reference_map, doc_id, username)
-        for m in matches:
-            context = extract_citation_context(pages, m["ref_num"])
-            relation = classify_citation_relation(context)
-            detail: Dict[str, Any] = {
-                "ref_num": m["ref_num"],
-                "match_method": m.get("match_method", "title"),
-                "relation": relation,
-            }
-            if context:
-                detail["context"] = context
-            db_upsert_paper_edge(doc_id, m["doc_id"], "citation", detail)
+    sync_forward_citations(doc_id, pages, username)
 
-    # 2. Reverse citations: existing library papers -> doc_id (uses cached pages only, zero re-parse cost)
+    # 2. Reverse citations: existing library papers -> doc_id (stored lists, or cached pages the first time)
     target_title = meta.get("title") or doc.get("filename", "")
     target_words = _normalize_words(target_title)
     target_doi = (clean_ids.get("doi") or "").lower() or None
@@ -320,43 +332,30 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
     if len(target_words) < 2 and not target_doi and not target_arxiv:
         return
 
-    for other in _list_research_documents(username):
+    for other in db_list_documents(username, document_mode="research"):
         other_id = other["id"]
         if other_id == doc_id:
             continue
         other_pdf = get_pdf_path(other_id)
         if not other_pdf:
             continue
-        other_pages = get_cached_pages(other_id, other_pdf)
-        if not other_pages:
-            continue
-        other_refs = extract_reference_list(other_pages)
+        other_refs = load_reference_list(other, cached_only=True)
         if not other_refs:
             continue
-        for ref_num, ref_text in other_refs.items():
-            ref_doi = extract_doi(ref_text)
-            ref_arxiv = extract_arxiv_id(ref_text)
-            match_method = None
-            if target_doi and ref_doi and target_doi == ref_doi:
-                match_method = "doi"
-            elif target_arxiv and ref_arxiv and target_arxiv == ref_arxiv:
-                match_method = "arxiv"
-            elif len(target_words) >= 2:
-                ref_words = _normalize_words(ref_text)
-                if ref_words and len(target_words & ref_words) / len(target_words) >= _LIBRARY_MATCH_THRESHOLD:
-                    match_method = "title"
-            if match_method:
-                context = extract_citation_context(other_pages, ref_num)
-                relation = classify_citation_relation(context)
-                detail = {
-                    "ref_num": ref_num,
-                    "match_method": match_method,
-                    "relation": relation,
-                }
-                if context:
-                    detail["context"] = context
-                db_upsert_paper_edge(other_id, doc_id, "citation", detail)
-                break
+        found = [(match, ref_num) for ref_num, ref_text in other_refs["references"].items()
+                 if (match := match_reference(ref_text, target_words, target_doi, target_arxiv))]
+        if found:
+            (_, match_method), ref_num = max(found, key=lambda item: item[0][0])
+            context = extract_citation_context(
+                get_cached_pages(other_id, other_pdf) or [], ref_num, style=other_refs["style"])
+            detail = {
+                "ref_num": ref_num,
+                "match_method": match_method,
+                "relation": classify_citation_relation(context),
+            }
+            if context:
+                detail["context"] = context
+            db_upsert_paper_edge(other_id, doc_id, "citation", detail)
 
 
 def _tokenize_for_similarity(text: str) -> List[str]:
@@ -1120,7 +1119,7 @@ async def sync_document_for_graph(doc_id: str, pages: list, doc_title: str) -> N
             pass  # 유사 개념 탐색 실패는 조용히 무시한다 - 부가 정보일 뿐
 
     try:
-        _sync_bidirectional_citations(doc_id, pages, doc, username)
+        await asyncio.to_thread(_sync_bidirectional_citations, doc_id, pages, doc, username)
     except Exception:
         pass  # 참고문헌 파싱/매칭 실패는 조용히 무시한다 (primer.py와 동일한 철학)
 
@@ -1457,8 +1456,11 @@ async def get_graph_data(username: str) -> dict:
         db_list_folders,
     )
 
+    from services.reference_ranking import merge_rankings_into_edges, stored_rankings
+
     docs = _list_research_documents(username)
     doc_ids = [d["id"] for d in docs]
+    rankings = stored_rankings(docs, username)
 
     raw_folders = db_list_folders(username) or []
     folders_by_id = {
@@ -1509,6 +1511,8 @@ async def get_graph_data(username: str) -> dict:
             "recent_memos": [],
             "graph_synced_at": meta.get("graph_synced_at"),
             "is_synced": bool(meta.get("graph_synced_at")),
+            "has_reference_ranking": doc_id in rankings,
+            "target_lang": doc.get("preferred_target_language"),
         }
         nodes.append(paper_node)
         paper_node_by_doc[doc_id] = paper_node
@@ -1555,6 +1559,7 @@ async def get_graph_data(username: str) -> dict:
             if e.get("created_at"):
                 edge_payload["created_at"] = e["created_at"]
         edges.append(edge_payload)
+    merge_rankings_into_edges(edges, rankings)
 
     # 개념 노드/엣지 (+ 질문 연결 수)
     from services.db import db_get_concepts_for_docs, db_get_question_count_for_concepts, db_get_concept_edges_for_concepts
@@ -1824,10 +1829,10 @@ async def resync_graph_documents(username: str, doc_id: Optional[str] = None) ->
         did = d["id"]
         pdf_path = get_pdf_path(did)
         if pdf_path:
-            cached = get_cached_pages(did, pdf_path)
+            cached = await asyncio.to_thread(get_cached_pages, did, pdf_path)
             if cached:
                 try:
-                    _sync_bidirectional_citations(did, cached, d, username)
+                    await asyncio.to_thread(_sync_bidirectional_citations, did, cached, d, username)
                 except Exception:
                     pass
 
