@@ -4158,9 +4158,15 @@ const PROVIDER_CONFIG = [
   },
   {
     id: 'codex', label: 'Codex', icon: icon('code', 13),
-    // https://developers.openai.com/codex/models (2026-12-06)
+    // https://developers.openai.com/codex/models (2026-12-18)
     // Excludes retired GPT-5.5 (2026-10-14) and removed GPT-5.6 models (2026-12-02).
     models: [
+      { value: 'gpt-6.3-astra|low', label: 'GPT-6.3 Astra · Low', group: 'GPT-6.3 Astra' },
+      { value: 'gpt-6.3-astra|medium', label: 'GPT-6.3 Astra · Medium', group: 'GPT-6.3 Astra' },
+      { value: 'gpt-6.3-astra|high', label: 'GPT-6.3 Astra · High', group: 'GPT-6.3 Astra' },
+      { value: 'gpt-6.3-astra|xhigh', label: 'GPT-6.3 Astra · xHigh', group: 'GPT-6.3 Astra' },
+      { value: 'gpt-6.3-astra|max', label: 'GPT-6.3 Astra · Max', group: 'GPT-6.3 Astra' },
+      { value: 'gpt-6.3-astra|ultra', label: 'GPT-6.3 Astra · Ultra', group: 'GPT-6.3 Astra' },
       { value: 'gpt-6.2-astra|low', label: 'GPT-6.2 Astra · Low', group: 'GPT-6.2 Astra' },
       { value: 'gpt-6.2-astra|medium', label: 'GPT-6.2 Astra · Medium', group: 'GPT-6.2 Astra' },
       { value: 'gpt-6.2-astra|high', label: 'GPT-6.2 Astra · High', group: 'GPT-6.2 Astra' },
@@ -4217,6 +4223,8 @@ const PROVIDER_CONFIG = [
       { value: 'gemma4:e4b', label: 'gemma4 e4b' },
       { value: 'gemma4:12b', label: 'gemma4 12b' },
       { value: 'qwen3.6:27b', label: 'qwen3.6 27b' },
+      { value: 'qwen3.8:27b', label: 'qwen3.8 27b' },
+      { value: 'qwen4:35b-a3b', label: 'qwen4 35b-a3b' },
       { value: 'mistral-small3.2:24b', label: 'mistral-small3.2 24b' },
       { value: 'phi4-reasoning:14b', label: 'phi4-reasoning 14b' },
       { value: 'deepseek-r1:8b', label: 'deepseek-r1 8b' },
@@ -4225,11 +4233,12 @@ const PROVIDER_CONFIG = [
   },
   {
     id: 'openai', label: 'OpenAI', icon: '✦',
-    // Text-generation Chat Completions API models verified 2026-12-06:
+    // Text-generation Chat Completions API models verified 2026-12-18:
     // https://developers.openai.com/api/docs/models
     // https://developers.openai.com/api/docs/deprecations
     // Excludes Responses-only Pro models and deprecated GPT-5/o3/GPT-4o/GPT-4.1 models.
     models: [
+      { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
       { value: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' },
       { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
       { value: 'gpt-6.1-terra', label: 'GPT-6.1 Terra' },
