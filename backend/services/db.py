@@ -730,14 +730,22 @@ def init_db():
             ui_locale TEXT,
             default_source_language TEXT NOT NULL DEFAULT 'auto',
             target_language TEXT NOT NULL DEFAULT 'ko',
+            default_reading_mode TEXT NOT NULL DEFAULT 'bilingual',
             updated_at TEXT NOT NULL,
             FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE ON UPDATE CASCADE
         )
         """)
+        try:
+            cursor.execute(
+                "ALTER TABLE user_language_settings "
+                "ADD COLUMN default_reading_mode TEXT NOT NULL DEFAULT 'bilingual'"
+            )
+        except sqlite3.OperationalError:
+            pass
         cursor.execute(
             """INSERT OR IGNORE INTO user_language_settings
-               (username, ui_locale, default_source_language, target_language, updated_at)
-               SELECT username, NULL, 'auto', 'ko', ? FROM users""",
+               (username, ui_locale, default_source_language, target_language, default_reading_mode, updated_at)
+               SELECT username, NULL, 'auto', 'ko', 'bilingual', ? FROM users""",
             (datetime.now(timezone.utc).isoformat(),),
         )
         cursor.execute("""
@@ -1932,26 +1940,53 @@ def db_upsert_workspace_settings(username: str, onboarding_version: int, preferr
 def db_get_language_settings(username: str) -> dict:
     with get_db() as conn:
         row = conn.execute(
-            "SELECT ui_locale, default_source_language, target_language, updated_at "
+            "SELECT ui_locale, default_source_language, target_language, default_reading_mode, updated_at "
             "FROM user_language_settings WHERE username = ?", (username,),
         ).fetchone()
     if not row:
-        return {"ui_locale": None, "default_source_language": "auto", "target_language": "ko"}
+        return {
+            "ui_locale": None,
+            "default_source_language": "auto",
+            "target_language": None,
+            "default_reading_mode": "bilingual",
+        }
     return dict(row)
 
 
-def db_upsert_language_settings(username: str, ui_locale: Optional[str],
-                                default_source_language: str, target_language: str) -> dict:
+def db_upsert_language_settings(
+    username: str,
+    ui_locale: Optional[str],
+    default_source_language: str,
+    target_language: Optional[str],
+    default_reading_mode: Optional[str] = None,
+) -> dict:
     updated_at = datetime.now(timezone.utc).isoformat()
     with get_db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute(
+            "SELECT target_language, default_reading_mode FROM user_language_settings WHERE username = ?",
+            (username,),
+        ).fetchone()
+        resolved_target = (
+            target_language
+            if target_language is not None
+            else (existing["target_language"] if existing and existing["target_language"] else (ui_locale or "en"))
+        )
+        resolved_reading_mode = (
+            default_reading_mode
+            if default_reading_mode is not None
+            else (existing["default_reading_mode"] if existing and existing["default_reading_mode"] else "bilingual")
+        )
         conn.execute(
             """INSERT INTO user_language_settings
-               (username, ui_locale, default_source_language, target_language, updated_at)
-               VALUES (?, ?, ?, ?, ?)
+               (username, ui_locale, default_source_language, target_language, default_reading_mode, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?)
                ON CONFLICT(username) DO UPDATE SET ui_locale=excluded.ui_locale,
                  default_source_language=excluded.default_source_language,
-                 target_language=excluded.target_language, updated_at=excluded.updated_at""",
-            (username, ui_locale, default_source_language, target_language, updated_at),
+                 target_language=excluded.target_language,
+                 default_reading_mode=excluded.default_reading_mode,
+                 updated_at=excluded.updated_at""",
+            (username, ui_locale, default_source_language, resolved_target, resolved_reading_mode, updated_at),
         )
         conn.commit()
     return db_get_language_settings(username)

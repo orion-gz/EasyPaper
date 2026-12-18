@@ -26,7 +26,7 @@ OFFLINE_USER_TABLES = {
 }
 
 
-READING_METADATA = {'last_page', 'last_read_at', 'read_sessions'}
+READING_METADATA = {'last_page', 'last_read_at', 'read_sessions', 'reading_mode'}
 
 
 def offline_merge(base, local, remote, policy='merge'):

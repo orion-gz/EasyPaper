@@ -51,8 +51,9 @@ class DocumentTitleUpdateRequest(BaseModel):
     title: str
 
 class DocumentLanguagesUpdateRequest(BaseModel):
-    source_language: str
+    source_language: Optional[str] = None
     preferred_target_language: Optional[str] = None
+    reading_mode: Optional[str] = None
 
 class DocumentProcessingPolicyUpdateRequest(BaseModel):
     processing_policy: str
@@ -1708,27 +1709,87 @@ async def update_document_languages(
     body: DocumentLanguagesUpdateRequest,
     current_user: str = Depends(get_current_user),
 ):
-    require_owned_document(doc_id, current_user)
-    from services.languages import api_language_error, normalize_document_language
-    from services.db import db_update_document_languages
-    try:
-        source_language = normalize_document_language(body.source_language, allow_auto=True)
-    except ValueError:
-        raise HTTPException(status_code=400, detail=api_language_error(body.source_language, source=True))
-    try:
-        target_language = (
-            normalize_document_language(body.preferred_target_language)
-            if body.preferred_target_language is not None else None
-        )
-    except ValueError:
-        raise HTTPException(status_code=400, detail=api_language_error(body.preferred_target_language or ""))
+    doc = require_owned_document(doc_id, current_user)
+    from services.languages import (
+        api_language_error,
+        api_reading_mode_error,
+        normalize_document_language,
+        normalize_reading_mode,
+        resolve_output_language,
+        resolve_reading_mode,
+        resolve_source_language,
+    )
+    from services.db import db_get_language_settings, db_update_document_languages
+
+    fields_set = body.model_fields_set
+    if "source_language" in fields_set:
+        try:
+            source_language = normalize_document_language(body.source_language or "", allow_auto=True)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=api_language_error(body.source_language or "", source=True))
+    else:
+        source_language = doc.get("source_language") or "auto"
+
+    if "preferred_target_language" in fields_set:
+        try:
+            target_language = (
+                normalize_document_language(body.preferred_target_language)
+                if body.preferred_target_language is not None else None
+            )
+        except ValueError:
+            raise HTTPException(status_code=400, detail=api_language_error(body.preferred_target_language or ""))
+    else:
+        target_language = doc.get("preferred_target_language")
+
+    has_reading_mode = "reading_mode" in fields_set
+    if has_reading_mode:
+        try:
+            requested_reading_mode = normalize_reading_mode(body.reading_mode, allow_none=True)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=api_reading_mode_error(body.reading_mode))
+
     db_update_document_languages(doc_id, source_language, target_language)
+
+    persisted_meta = None
+    if has_reading_mode:
+        if requested_reading_mode is None:
+            persisted_meta = patch_document_metadata(doc_id, {}, remove_keys=("reading_mode",))
+        else:
+            persisted_meta = patch_document_metadata(doc_id, {"reading_mode": requested_reading_mode})
+
+    updated_meta = persisted_meta if persisted_meta is not None else (doc.get("metadata") or {})
+    try:
+        stored_reading_mode = normalize_reading_mode(updated_meta.get("reading_mode"), allow_none=True)
+    except ValueError:
+        stored_reading_mode = None
+
+    user_settings = db_get_language_settings(current_user)
+    resolved_source_lang = resolve_source_language(doc, source_language)
+    resolved_target_lang = resolve_output_language(
+        scope="document",
+        doc={**doc, "preferred_target_language": target_language},
+        user_settings=user_settings,
+    )
+    effective_reading_mode = resolve_reading_mode(
+        doc={**doc, "metadata": updated_meta},
+        user_settings=user_settings,
+        resolved_source_lang=resolved_source_lang,
+        target_lang=resolved_target_lang,
+    )
 
     from routers.upload import sessions
     if doc_id in sessions:
         sessions[doc_id]["source_language"] = source_language
         sessions[doc_id]["preferred_target_language"] = target_language
-    return {"source_language": source_language, "preferred_target_language": target_language}
+        if persisted_meta is not None:
+            sessions[doc_id]["metadata"] = persisted_meta
+
+    return {
+        "source_language": source_language,
+        "preferred_target_language": target_language,
+        "reading_mode": stored_reading_mode,
+        "effective_reading_mode": effective_reading_mode,
+    }
 
 @router.get("/library/{doc_id}/article")
 async def get_article_manifest(doc_id: str, current_user: str = Depends(get_current_user)):

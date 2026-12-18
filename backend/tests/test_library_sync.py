@@ -318,3 +318,36 @@ def test_sync_maps_conversation_message_keys(dataset, tmp_path):
         assert [m['content'] for m in conversation_messages(rows[kind])] == [f'{kind} q', f'{kind} a']
     after = snapshot('bob', tmp_path / 'after.zip')
     assert sync.fingerprint(after) == sync.fingerprint(merged)
+
+
+def test_offline_merge_preserves_reading_mode_metadata(dataset, tmp_path):
+    base = snapshot('alice', tmp_path / 'base.zip')
+    local, remote = copy.deepcopy(base), copy.deepcopy(base)
+
+    local_doc = next(r for r in local['tables']['documents'] if r['filename'] == 'paper-a.pdf')
+    local_meta = json.loads(local_doc['metadata'])
+    local_meta['last_page'] = 4
+    local_meta['reading_mode'] = 'source_only'
+    local_doc['metadata'] = json.dumps(local_meta)
+
+    remote_doc = next(r for r in remote['tables']['documents'] if r['filename'] == 'paper-a.pdf')
+    remote_meta = json.loads(remote_doc['metadata'])
+    remote_meta['title'] = 'Server Authoritative Title'
+    remote_doc['metadata'] = json.dumps(remote_meta)
+
+    merged = sync.offline_merge(base, local, remote)
+    merged_doc = next(r for r in merged['tables']['documents'] if r['filename'] == 'paper-a.pdf')
+    assert json.loads(merged_doc['metadata']) == {
+        'title': 'Server Authoritative Title',
+        'last_page': 4,
+        'reading_mode': 'source_only',
+    }
+
+    # Conflicting local and remote reading_mode edits raise SyncConflict
+    conflict_remote = copy.deepcopy(remote)
+    conflict_doc = next(r for r in conflict_remote['tables']['documents'] if r['filename'] == 'paper-a.pdf')
+    conflict_meta = json.loads(conflict_doc['metadata'])
+    conflict_meta['reading_mode'] = 'bilingual'
+    conflict_doc['metadata'] = json.dumps(conflict_meta)
+    with pytest.raises(sync.SyncConflict):
+        sync.offline_merge(base, local, conflict_remote)

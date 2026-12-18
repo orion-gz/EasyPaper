@@ -6,7 +6,8 @@ import logging
 import re
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Iterable
+import json
+from typing import Iterable, Literal
 
 logger = logging.getLogger(__name__)
 
@@ -40,11 +41,14 @@ DOCUMENT_LANGUAGES = tuple(
 )
 DOCUMENT_LANGUAGE_CODES = frozenset(item.code for item in DOCUMENT_LANGUAGES)
 SPECIAL_SOURCE_LANGUAGE_CODES = frozenset({"auto", "mul", "und"})
-UI_LOCALES = frozenset({"ko", "en"})
+UI_LOCALES = frozenset({"ko", "en", "ja", "zh-Hans"})
+RTL_LANGUAGE_CODES = frozenset({"ar", "he", "fa", "ur"})
+READING_MODES = frozenset({"bilingual", "source_only"})
 DEFAULT_TARGET_LANGUAGE = "ko"
 
 _BY_CODE = {item.code: item for item in DOCUMENT_LANGUAGES}
 _CANONICAL_CASE = {code.lower(): code for code in DOCUMENT_LANGUAGE_CODES}
+_UI_CANONICAL = {code.lower(): code for code in UI_LOCALES}
 _SAFE_BCP47 = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
 _LEGACY_TARGET_VALUES = {
     "한국어": "ko", "영어": "en", "일본어": "ja", "중국어": "zh-Hans",
@@ -70,10 +74,32 @@ def normalize_document_language(value: str, *, allow_auto: bool = False,
 
 
 def normalize_ui_locale(value: str) -> str:
-    locale = (value or "").strip().lower().replace("_", "-")
-    if locale in UI_LOCALES:
-        return locale
+    """Return a canonical allowlisted UI locale or raise ``ValueError``."""
+    raw = value.strip().lower().replace("_", "-") if isinstance(value, str) else ""
+    canonical = _UI_CANONICAL.get(raw)
+    if canonical:
+        return canonical
     raise ValueError(f"Unsupported UI locale: {value}")
+
+
+def is_rtl_language(code: str | None) -> bool:
+    """Return whether ``code`` uses a right-to-left script."""
+    if not isinstance(code, str) or not code.strip():
+        return False
+    primary = code.strip().replace("_", "-").split("-", 1)[0].lower()
+    return primary in RTL_LANGUAGE_CODES
+
+
+def normalize_reading_mode(value: str | None, *, allow_none: bool = False) -> str | None:
+    """Return a canonical reading mode or raise ``ValueError``."""
+    if value is None:
+        if allow_none:
+            return None
+        raise ValueError("Unsupported reading mode: None")
+    raw = value.strip().lower() if isinstance(value, str) else ""
+    if raw in READING_MODES:
+        return raw
+    raise ValueError(f"Unsupported reading mode: {value}")
 
 
 def normalize_detected_language(value: str) -> str:
@@ -249,3 +275,123 @@ def api_language_error(value: str, *, source: bool = False) -> dict[str, object]
         "params": {"language": value},
         "fallback": "The selected language is not supported.",
     }
+
+
+def api_reading_mode_error(value: object) -> dict[str, object]:
+    return {
+        "code": "unsupported_reading_mode",
+        "params": {"reading_mode": value},
+        "fallback": "The selected reading mode is not supported.",
+    }
+
+
+def _normalize_output_candidate(value: str) -> str:
+    return normalize_document_language(value, allow_legacy=True)
+
+
+def _first_valid_language(candidates: Iterable[tuple[object, object]]) -> str | None:
+    for raw, normalizer in candidates:
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        try:
+            return normalizer(raw)
+        except ValueError:
+            continue
+    return None
+
+
+def _load_user_settings(user_settings: dict | None, username: str | None) -> dict:
+    if user_settings is not None:
+        return user_settings
+    if username is None:
+        return {}
+    from services.db import db_get_language_settings
+    return db_get_language_settings(username) or {}
+
+
+def resolve_output_language(
+    *,
+    scope: Literal["document", "workspace", "ui"] = "document",
+    requested: str | None = None,
+    doc: dict | None = None,
+    user_settings: dict | None = None,
+    username: str | None = None,
+) -> str:
+    """Resolve effective output language using scope precedence, falling back to ``en``."""
+    if scope not in ("document", "workspace", "ui"):
+        raise ValueError(f"Unsupported language resolution scope: {scope}")
+
+    if scope == "ui":
+        early: tuple[tuple[object, object], ...] = ((requested, normalize_ui_locale),)
+    elif scope == "workspace":
+        early = ((requested, _normalize_output_candidate),)
+    else:
+        early = (
+            (requested, _normalize_output_candidate),
+            ((doc or {}).get("preferred_target_language"), _normalize_output_candidate),
+        )
+    resolved = _first_valid_language(early)
+    if resolved:
+        return resolved
+
+    settings = _load_user_settings(user_settings, username)
+    if scope == "ui":
+        late: tuple[tuple[object, object], ...] = ((settings.get("ui_locale"), normalize_ui_locale),)
+    else:
+        late = (
+            (settings.get("target_language"), _normalize_output_candidate),
+            (settings.get("ui_locale"), normalize_ui_locale),
+        )
+    return _first_valid_language(late) or "en"
+
+
+def _parse_metadata(raw_meta: object) -> dict:
+    if isinstance(raw_meta, dict):
+        return raw_meta
+    if isinstance(raw_meta, str) and raw_meta.strip():
+        try:
+            parsed = json.loads(raw_meta)
+            return parsed if isinstance(parsed, dict) else {}
+        except (TypeError, ValueError):
+            return {}
+    return {}
+
+
+def _comparable_language(code: str | None) -> str | None:
+    if not isinstance(code, str) or not code.strip():
+        return None
+    try:
+        return normalize_document_language(code)
+    except ValueError:
+        normalized = normalize_detected_language(code)
+        return None if normalized in SPECIAL_SOURCE_LANGUAGE_CODES else normalized
+
+
+def resolve_reading_mode(
+    *,
+    doc: dict | None = None,
+    user_settings: dict | None = None,
+    resolved_source_lang: str | None = None,
+    target_lang: str | None = None,
+) -> Literal["bilingual", "source_only"]:
+    """Resolve effective reading mode: doc override -> user default -> source==target -> bilingual."""
+    meta = _parse_metadata((doc or {}).get("metadata"))
+    try:
+        doc_mode = normalize_reading_mode(meta.get("reading_mode"), allow_none=True)
+        if doc_mode is not None:
+            return doc_mode  # type: ignore[return-value]
+    except ValueError:
+        pass
+
+    try:
+        user_mode = normalize_reading_mode((user_settings or {}).get("default_reading_mode"), allow_none=True)
+        if user_mode == "source_only":
+            return "source_only"
+    except ValueError:
+        pass
+
+    source = _comparable_language(resolved_source_lang)
+    target = _comparable_language(target_lang)
+    if source and target and source == target:
+        return "source_only"
+    return "bilingual"

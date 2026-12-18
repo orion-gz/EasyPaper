@@ -159,3 +159,253 @@ def test_detection_exception_is_logged_and_upload_remains_allowed(monkeypatch, c
     result = detect_document_language([{"text": "Long enough document text for detection. " * 5}])
     assert result == {"language": "und", "confidence": 0.0, "supported": False}
     assert "Document language detection failed" in caplog.text
+
+
+def test_ui_locale_allowlist_and_normalization():
+    from services.languages import UI_LOCALES, normalize_ui_locale
+
+    assert UI_LOCALES == frozenset({"ko", "en", "ja", "zh-Hans"})
+    assert normalize_ui_locale("KO") == "ko"
+    assert normalize_ui_locale("en") == "en"
+    assert normalize_ui_locale("ja") == "ja"
+    assert normalize_ui_locale("zh_hans") == "zh-Hans"
+    assert normalize_ui_locale("ZH-HANS") == "zh-Hans"
+    for unsupported in ("zh-TW", "zh-Hant", "ar", "ja-JP", "", "   "):
+        with pytest.raises(ValueError):
+            normalize_ui_locale(unsupported)
+
+
+def test_is_rtl_language():
+    from services.languages import RTL_LANGUAGE_CODES, is_rtl_language
+
+    assert RTL_LANGUAGE_CODES == frozenset({"ar", "he", "fa", "ur"})
+    for code in ("ar", "he", "fa", "ur", "ar-EG", "AR_eg"):
+        assert is_rtl_language(code) is True
+    for code in ("en", "hi", "ja", None, ""):
+        assert is_rtl_language(code) is False
+
+
+def test_resolve_output_language_precedence(isolated_dirs, monkeypatch):
+    from services.languages import resolve_output_language
+
+    doc = {"preferred_target_language": "fr"}
+    settings = {"target_language": "de", "ui_locale": "ja"}
+
+    # scope="document": requested -> doc.preferred_target_language -> user.target_language -> user.ui_locale -> "en"
+    assert resolve_output_language(scope="document", requested="es", doc=doc, user_settings=settings) == "es"
+    assert resolve_output_language(scope="document", requested="auto", doc=doc, user_settings=settings) == "fr"
+    assert resolve_output_language(scope="document", doc={}, user_settings=settings) == "de"
+    assert resolve_output_language(scope="document", doc={}, user_settings={"target_language": None, "ui_locale": "ja"}) == "ja"
+    assert resolve_output_language(scope="document", doc={}, user_settings={"target_language": "", "ui_locale": "zh-TW"}) == "en"
+
+    # scope="workspace": ignores doc.preferred_target_language
+    assert resolve_output_language(scope="workspace", requested="it", doc=doc, user_settings=settings) == "it"
+    assert resolve_output_language(scope="workspace", doc=doc, user_settings=settings) == "de"
+    assert resolve_output_language(scope="workspace", doc=doc, user_settings={"target_language": None, "ui_locale": "zh-Hans"}) == "zh-Hans"
+    assert resolve_output_language(scope="workspace", doc=doc, user_settings={"target_language": None, "ui_locale": None}) == "en"
+
+    # scope="ui": ignores target_language and doc.preferred_target_language, picks ui_locale when in UI_LOCALES else "en"
+    assert resolve_output_language(scope="ui", doc=doc, user_settings={"target_language": "hi", "ui_locale": "ja"}) == "ja"
+    assert resolve_output_language(scope="ui", doc=doc, user_settings={"target_language": "zh-Hant", "ui_locale": "zh_hans"}) == "zh-Hans"
+    assert resolve_output_language(scope="ui", doc=doc, user_settings={"target_language": "hi", "ui_locale": "zh-Hant"}) == "en"
+    assert resolve_output_language(scope="ui", doc=doc, user_settings={"target_language": "hi", "ui_locale": None}) == "en"
+    assert resolve_output_language(scope="ui", requested="zh-Hant", user_settings={"ui_locale": "ko"}) == "ko"
+    assert resolve_output_language(scope="ui", requested="ja", user_settings={"ui_locale": "ko"}) == "ja"
+
+    # All-None / new user never raises and returns "en"
+    assert resolve_output_language(scope="document", user_settings={"ui_locale": None, "target_language": None}) == "en"
+    assert resolve_output_language(scope="document", username="brand-new-user") == "en"
+
+    # Lazy DB lookup when user_settings is None and username is given
+    db = isolated_dirs["db"]
+    db.db_upsert_language_settings("alice", "zh-Hans", "auto", "de", "source_only")
+    assert resolve_output_language(scope="workspace", username="alice") == "de"
+    assert resolve_output_language(scope="ui", username="alice") == "zh-Hans"
+
+    # Does not query DB when higher-precedence inputs already resolve
+    monkeypatch.setattr(db, "db_get_language_settings", lambda _u: pytest.fail("DB lookup should be skipped"))
+    assert resolve_output_language(scope="document", doc=doc, username="alice") == "fr"
+    assert resolve_output_language(scope="workspace", requested="ko", username="alice") == "ko"
+    assert resolve_output_language(scope="ui", requested="ja", username="alice") == "ja"
+
+
+def test_resolve_reading_mode_precedence():
+    from services.languages import READING_MODES, normalize_reading_mode, resolve_reading_mode
+
+    assert READING_MODES == frozenset({"bilingual", "source_only"})
+    assert normalize_reading_mode("BILINGUAL") == "bilingual"
+    assert normalize_reading_mode("source_only") == "source_only"
+    assert normalize_reading_mode(None, allow_none=True) is None
+    with pytest.raises(ValueError):
+        normalize_reading_mode(None)
+    with pytest.raises(ValueError):
+        normalize_reading_mode("invalid", allow_none=True)
+
+    # Explicit doc override beats user default and same-language check
+    assert resolve_reading_mode(
+        doc={"metadata": {"reading_mode": "bilingual"}},
+        user_settings={"default_reading_mode": "source_only"},
+        resolved_source_lang="en",
+        target_lang="en",
+    ) == "bilingual"
+    assert resolve_reading_mode(
+        doc={"metadata": {"reading_mode": "source_only"}},
+        user_settings={"default_reading_mode": "bilingual"},
+        resolved_source_lang="en",
+        target_lang="ko",
+    ) == "source_only"
+
+    # None doc override inherits user default, then source == target, else bilingual
+    assert resolve_reading_mode(
+        doc={"metadata": {}},
+        user_settings={"default_reading_mode": "source_only"},
+        resolved_source_lang="en",
+        target_lang="ko",
+    ) == "source_only"
+    assert resolve_reading_mode(
+        doc={"metadata": {"reading_mode": None}},
+        user_settings={"default_reading_mode": "bilingual"},
+        resolved_source_lang="ko",
+        target_lang="ko",
+    ) == "source_only"
+    assert resolve_reading_mode(
+        doc={"metadata": {}},
+        user_settings={},
+        resolved_source_lang="ko",
+        target_lang="ko",
+    ) == "source_only"
+    assert resolve_reading_mode(
+        doc={"metadata": {}},
+        user_settings={},
+        resolved_source_lang="en",
+        target_lang="ko",
+    ) == "bilingual"
+    assert resolve_reading_mode(
+        doc={"metadata": {}},
+        user_settings={},
+        resolved_source_lang=None,
+        target_lang=None,
+    ) == "bilingual"
+
+
+def test_language_settings_and_document_reading_mode_api(isolated_dirs, test_client):
+    from routers.upload import sessions
+
+    # New user defaults: target_language is None, default_reading_mode is "bilingual"
+    initial = test_client.get("/api/settings/language")
+    assert initial.status_code == 200
+    assert initial.json()["target_language"] is None
+    assert initial.json()["default_reading_mode"] == "bilingual"
+
+    # Unsupported UI locales rejected with 400 unsupported_ui_locale
+    for bad_locale in ("zh-TW", "zh-Hant", "ar", "ja-JP"):
+        bad = test_client.put("/api/settings/language", json={"ui_locale": bad_locale})
+        assert bad.status_code == 400
+        assert bad.json()["code"] == "unsupported_ui_locale"
+
+    # Invalid reading mode rejected with 400
+    bad_mode = test_client.put("/api/settings/language", json={"default_reading_mode": "invalid"})
+    assert bad_mode.status_code == 400
+
+    # PUT persists ui_locale and default_reading_mode; omitted target_language falls back to ui_locale
+    saved = test_client.put("/api/settings/language", json={
+        "ui_locale": "zh-Hans",
+        "default_reading_mode": "source_only",
+    })
+    assert saved.status_code == 200
+    assert saved.json()["ui_locale"] == "zh-Hans"
+    assert saved.json()["target_language"] == "zh-Hans"
+    assert saved.json()["default_reading_mode"] == "source_only"
+
+    # Updating target_language preserves default_reading_mode when omitted; updating ui_locale preserves target_language
+    saved2 = test_client.put("/api/settings/language", json={
+        "ui_locale": "ja",
+        "target_language": "fr",
+    })
+    assert saved2.status_code == 200
+    assert saved2.json()["target_language"] == "fr"
+    assert saved2.json()["default_reading_mode"] == "source_only"
+    saved3 = test_client.put("/api/settings/language", json={"ui_locale": "en"})
+    assert saved3.status_code == 200
+    assert saved3.json()["target_language"] == "fr"
+
+    # Document reading_mode PATCH contract
+    db = isolated_dirs["db"]
+    db.db_save_document("mode-doc", "testuser", "paper.pdf", "/x", 1, {"title": "Mode"})
+    sessions["mode-doc"] = {"username": "testuser", "metadata": {"title": "Mode"}}
+    try:
+        set_mode = test_client.patch("/api/library/mode-doc/languages", json={
+            "source_language": "en",
+            "preferred_target_language": "fr",
+            "reading_mode": "source_only",
+        })
+        assert set_mode.status_code == 200
+        assert set_mode.json() == {
+            "source_language": "en",
+            "preferred_target_language": "fr",
+            "reading_mode": "source_only",
+            "effective_reading_mode": "source_only",
+        }
+        assert db.db_get_document("mode-doc")["metadata"]["reading_mode"] == "source_only"
+        assert sessions["mode-doc"]["metadata"]["reading_mode"] == "source_only"
+
+        # Omitted reading_mode preserves existing value
+        keep_mode = test_client.patch("/api/library/mode-doc/languages", json={
+            "source_language": "de",
+            "preferred_target_language": "fr",
+        })
+        assert keep_mode.status_code == 200
+        assert keep_mode.json()["reading_mode"] == "source_only"
+        assert db.db_get_document("mode-doc")["metadata"]["reading_mode"] == "source_only"
+
+        # Explicit null clears override and inherits user default_reading_mode ("source_only")
+        clear_mode = test_client.patch("/api/library/mode-doc/languages", json={
+            "reading_mode": None,
+        })
+        assert clear_mode.status_code == 200
+        assert clear_mode.json() == {
+            "source_language": "de",
+            "preferred_target_language": "fr",
+            "reading_mode": None,
+            "effective_reading_mode": "source_only",
+        }
+        assert "reading_mode" not in db.db_get_document("mode-doc")["metadata"]
+        assert "reading_mode" not in sessions["mode-doc"]["metadata"]
+
+        # Invalid reading_mode returns 400
+        bad_doc_mode = test_client.patch("/api/library/mode-doc/languages", json={
+            "reading_mode": "invalid",
+        })
+        assert bad_doc_mode.status_code == 400
+    finally:
+        sessions.pop("mode-doc", None)
+
+
+def test_user_language_settings_migration_adds_default_reading_mode(tmp_path, monkeypatch):
+    import sqlite3
+    import services.db as db
+
+    db_file = tmp_path / "legacy.db"
+    with sqlite3.connect(db_file) as conn:
+        conn.execute("CREATE TABLE users (username TEXT PRIMARY KEY, password_hash TEXT NOT NULL, created_at TEXT NOT NULL)")
+        conn.execute("INSERT INTO users VALUES ('legacy_user', 'hash', 'now')")
+        conn.execute(
+            """CREATE TABLE user_language_settings (
+                username TEXT PRIMARY KEY,
+                ui_locale TEXT,
+                default_source_language TEXT NOT NULL DEFAULT 'auto',
+                target_language TEXT NOT NULL DEFAULT 'ko',
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        conn.execute(
+            "INSERT INTO user_language_settings (username, ui_locale, default_source_language, target_language, updated_at) "
+            "VALUES ('legacy_user', 'ko', 'auto', 'ko', 'now')"
+        )
+        conn.commit()
+
+    monkeypatch.setattr(db, "DB_PATH", str(db_file))
+    db.init_db()
+    settings = db.db_get_language_settings("legacy_user")
+    assert settings["target_language"] == "ko"
+    assert settings["default_reading_mode"] == "bilingual"

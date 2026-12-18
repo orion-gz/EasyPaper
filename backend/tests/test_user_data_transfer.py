@@ -43,7 +43,7 @@ def dataset(isolated_dirs):
         conn.execute("INSERT INTO reading_time(doc_id,username,day,category,seconds,updated_at) VALUES('paper-a','alice','2026-01-01','reading',120,'now')")
         conn.execute("INSERT INTO reading_sessions(id,username,paper_id,started_at,created_at,updated_at) VALUES('read-a','alice','paper-a','now','now','now')")
         conn.execute("INSERT INTO reading_page_evidence VALUES('alice','paper-a',1,1,120,1,'read-a','now')")
-        conn.execute("INSERT INTO user_language_settings VALUES('alice','en','auto','ko','now')")
+        conn.execute("INSERT INTO user_language_settings(username,ui_locale,default_source_language,target_language,updated_at) VALUES('alice','en','auto','ko','now')")
     return isolated_dirs
 
 
