@@ -676,15 +676,47 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
     provider = get_chat_provider()
     model = get_chat_model()
     from time import perf_counter
-    from services.context_retrieval import retrieve_context
+    from services.context_retrieval import expand_query_keywords, retrieve_context, should_expand_query
     from services.llm_client import OLLAMA_CONTEXT_BUDGET_CHARS
+    db_doc = document or db_get_document(session_id)
+    doc_for_lang = session if session.get("preferred_target_language") else (db_doc or session)
+    resolved_doc_lang = resolve_output_language(scope="document", doc=doc_for_lang, username=current_user)
+    rag_doc = {
+        **(db_doc or {}),
+        **{
+            k: v for k, v in session.items()
+            if k in (
+                "id", "processing_policy", "detected_source_language",
+                "source_language", "preferred_target_language", "content_revision",
+            ) and v is not None
+        },
+    }
+    rag_doc.setdefault("id", session_id)
     content_revision = int(session.get("content_revision") or 1)
+    retrieval_question = normalize_quote_markers(latest_question)
     retrieval_started = perf_counter()
+    retrieval_kwargs = {"budget": OLLAMA_CONTEXT_BUDGET_CHARS} if provider == "ollama" else {}
     context_result = retrieve_context(
-        session_id, pages, latest_question, current_page=current_page,
+        session_id, pages, retrieval_question, current_page=current_page,
         selected_text=selected_text, content_revision=content_revision,
-        **({"budget": OLLAMA_CONTEXT_BUDGET_CHARS} if provider == "ollama" else {}),
+        doc=rag_doc, target_lang=resolved_doc_lang,
+        **retrieval_kwargs,
     )
+    if context_result.retrieval_count < 2 and not (provider == "ollama" and not (model or "").strip()):
+        should_expand, expand_source_lang = should_expand_query(
+            retrieval_question, context_result, doc=rag_doc, pages=pages,
+        )
+        if should_expand:
+            expanded_terms = await expand_query_keywords(
+                retrieval_question, expand_source_lang, doc=rag_doc, session_id=session_id,
+            )
+            if expanded_terms:
+                context_result = retrieve_context(
+                    session_id, pages, retrieval_question, current_page=current_page,
+                    selected_text=selected_text, content_revision=content_revision,
+                    doc=rag_doc, extra_query_terms=expanded_terms, target_lang=resolved_doc_lang,
+                    **retrieval_kwargs,
+                )
     turn_header = []
     if current_page:
         turn_header.append(f"The reader is viewing page {current_page}.")
@@ -742,8 +774,6 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
     allowed_docs_meta = [{"doc_id": session_id, "title": filename, "total_pages": total_pages}]
     skills_catalog = build_skills_catalog_prompt(enabled_skills, include_sq_hint=True)
     skills_catalog_version = compute_skills_catalog_version(enabled_skills)
-    doc_for_lang = session if session.get("preferred_target_language") else (document or db_get_document(session_id) or session)
-    resolved_doc_lang = resolve_output_language(scope="document", doc=doc_for_lang, username=current_user)
     profile = build_document_profile(session_id, resolved_doc_lang)
     system_prompt = build_assistant_prompt(document_mode, document_type, filename, profile) + _followup_rules(document_mode, document_type)
     if skills_catalog:
