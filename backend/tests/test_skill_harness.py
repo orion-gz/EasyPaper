@@ -468,3 +468,35 @@ def test_get_skills_endpoint_filters_non_invocable_and_requires_auth(test_client
     assert len(skill_routes) == 1
     dep_calls = {dep.call for dep in skill_routes[0].dependant.dependencies}
     assert get_current_user in dep_calls
+
+
+def test_ephemeral_a2ui_prompt_pins_answer_language():
+    from services.skill_harness import _build_a2ui_ephemeral_user_prompt
+    from services.skill_registry import render_a2ui_skill_prompt
+
+    sys_prompt = render_a2ui_skill_prompt("single", ephemeral=True)
+    for token in ("titles", "labels", "captions", "[Assistant Answer]", "[User Question]"):
+        assert token in sys_prompt
+
+    ctx = SkillRunContext(
+        surface_kind="single",
+        session_key="doc1",
+        user_question="エンコーダ構造を説明してください",
+        answer_text="エンコーダは複数の層で構成されています。",
+        surface_id="msg_1",
+    )
+    user_prompt = _build_a2ui_ephemeral_user_prompt(ctx)
+    for token in ("titles", "labels", "captions", "[Assistant Answer]", "[User Question]"):
+        assert token in user_prompt
+
+    ctx_with_lang = SkillRunContext(
+        surface_kind="single",
+        session_key="doc1",
+        user_question=BARE_SKILL_DEFAULT_PROMPT,
+        answer_text="概要です。",
+        surface_id="msg_2",
+        output_language="ja",
+    )
+    assert "Japanese (ja)" in _build_a2ui_ephemeral_user_prompt(ctx_with_lang)
+    assert "Japanese (ja)" in render_a2ui_skill_prompt("single", ephemeral=True, output_language="ja")
+

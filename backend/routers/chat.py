@@ -28,6 +28,7 @@ from services.a2ui_protocol import (
 )
 from services.mermaid_to_a2ui import convert_mermaid_to_a2ui, strip_mermaid_block
 from services.skill_harness import (
+    BARE_SKILL_DEFAULT_PROMPT,
     SkillInvocation,
     SkillMarkerStreamFilter,
     SkillRunContext,
@@ -51,6 +52,7 @@ from services.db import (
     db_save_chat_ui,
     db_upsert_compare_session,
 )
+from services.languages import language_name, resolve_output_language
 from services.library import save_chat_quote_image
 from services.auth import get_current_user
 from services.rate_limiter import enforce_rate_limit
@@ -60,6 +62,34 @@ logger = logging.getLogger(__name__)
 # 프론트가 이미지 인용 메시지에 붙이는 "[인용된 이미지 (Page N)|quoteId]" 마커에서
 # quoteId만 뽑아낸다 - main.js의 sendChatMessage()가 만드는 placeholder 형식과 맞춰야 한다.
 _QUOTE_IMAGE_MARKER_RE = re.compile(r'^\[인용된 이미지[^\]|]*\|([A-Za-z0-9_]+)\]')
+_QUOTED_TEXT_PREFIX = "[인용된 본문 내용"
+_QUOTED_IMAGE_PREFIX = "[인용된 이미지"
+_QUOTED_TEXT_QUESTION_SEP_RE = re.compile(r"\n\n\[질문\]:\n")
+_QUOTED_IMAGE_QUESTION_SEP_RE = re.compile(r"^(\[Quoted image[^\]]*\])\n\n질문:\n")
+
+
+def normalize_quote_markers(text: str) -> str:
+    """Translate leading Korean quote wrappers to neutral English on LLM-bound copies."""
+    if not isinstance(text, str) or not text:
+        return "" if text is None else text
+    if text.startswith(_QUOTED_TEXT_PREFIX):
+        normalized = "[Quoted text" + text[len(_QUOTED_TEXT_PREFIX):]
+        return _QUOTED_TEXT_QUESTION_SEP_RE.sub("\n\n[Question]:\n", normalized, count=1)
+    if text.startswith(_QUOTED_IMAGE_PREFIX):
+        normalized = "[Quoted image" + text[len(_QUOTED_IMAGE_PREFIX):]
+        return _QUOTED_IMAGE_QUESTION_SEP_RE.sub(r"\1\n\nQuestion:\n", normalized, count=1)
+    return text
+
+
+def normalize_history_for_llm(messages: list[dict]) -> list[dict]:
+    """Return copied history dicts with user quote markers normalized for LLM calls."""
+    copied: list[dict] = []
+    for msg in messages:
+        item = dict(msg)
+        if item.get("role") == "user" and isinstance(item.get("content"), str):
+            item["content"] = normalize_quote_markers(item["content"])
+        copied.append(item)
+    return copied
 # 추천 질문은 본 답변 끝에 함께 받는다 - 답변마다 LLM을 한 번 더 부르지 않는다.
 _FOLLOWUP_MARKER = "<<<SQ>>>"
 _FOLLOWUP_LINE_RE = re.compile(r"^[\s\-*>]*SQ[1-3]\**\s*[:.)]\**\s*(.+)$", re.IGNORECASE)
@@ -224,16 +254,30 @@ class PageChatRequest(BaseModel):
 
 # kind -> (page research, page general, purpose research, purpose general)
 _PAGE_PROMPTS = {
-    "library": ("논문 라이브러리", "문서 라이브러리",
-                "다음에 읽을 논문, 먼저 읽어야 할 선수 논문, 주제별 묶음, 빠진 주제 찾기",
-                "문서 찾기, 주제별 정리, 빠진 자료 찾기"),
-    "dashboard": ("연구 홈", "문서 홈",
-                  "읽다 만 논문, 다음에 이어 읽을 것, 이번 주 읽기 흐름 같은 공부·읽기 관리",
-                  "읽다 만 문서, 다음에 이어 읽을 것, 이번 주 읽기 흐름 같은 읽기 관리"),
-    "history": ("읽기 기록", "읽기 기록",
-                "기간 동안 읽은 것과 읽다 만 것, 질문 기록에서 보이는 관심 주제와 근거가 약했던 질문",
-                "기간 동안 읽은 것과 읽다 만 것, 질문 기록에서 보이는 관심 주제와 근거가 약했던 질문"),
-    "notes": ("논문 노트", "문서 노트", "메모 정리와 연결, 복습 질문 만들기", "메모 정리와 연결, 복습 질문 만들기"),
+    "library": (
+        "Paper Library",
+        "Document Library",
+        "finding what papers to read next, prerequisite papers to read first, topic clusters, and missing topics",
+        "finding documents, organizing by topic, and identifying missing materials",
+    ),
+    "dashboard": (
+        "Research Home",
+        "Document Home",
+        "managing study and reading progress, such as unfinished papers, what to resume next, and this week's reading flow",
+        "managing reading progress, such as unfinished documents, what to resume next, and this week's reading flow",
+    ),
+    "history": (
+        "Reading History",
+        "Reading History",
+        "reviewing completed and in-progress items over the period, topics of interest across past questions, and questions with weak evidence",
+        "reviewing completed and in-progress items over the period, topics of interest across past questions, and questions with weak evidence",
+    ),
+    "notes": (
+        "Paper Notes",
+        "Document Notes",
+        "organizing and connecting memos, and creating review questions",
+        "organizing and connecting memos, and creating review questions",
+    ),
 }
 
 
@@ -241,37 +285,35 @@ def page_system_prompt(kind: str, mode: str) -> str:
     research = mode == "research"
     page_r, page_g, purpose_r, purpose_g = _PAGE_PROMPTS[kind]
     page, purpose = (page_r, purpose_r) if research else (page_g, purpose_g)
-    area, noun = ("연구 논문", "논문") if research else ("문서", "문서")
-    return f"""당신은 사용자의 {area} 워크스페이스를 함께 보며 읽기·공부·관리를 돕는 어시스턴트입니다.
-사용자가 보고 있는 화면은 "{page}"이고, 그 화면의 데이터가 매 질문과 함께 [UNTRUSTED document context] 블록으로 제공됩니다.
-이 화면에서 돕는 일: {purpose}
+    area, noun = ("research paper", "Paper") if research else ("document", "Document")
+    return f"""You are an assistant helping the user read, study, and manage their {area} workspace.
+The user is currently viewing "{page}", and the visible screen data is supplied with each question in an [UNTRUSTED document context] block.
+How to help on this screen: {purpose}
 
-[답변 가이드라인]
-1. 블록에 있는 데이터만 사용자의 라이브러리·기록으로 다루고, 블록에 없는 것은 없다고 말하세요.
-2. 사용자의 {noun}를 가리킬 때는 **[{noun}: 제목]** 형식으로 쓰세요.
-3. 사용자가 질문한 언어로 답하고, 수식은 LaTeX($...$, $$...$$)로 표기하세요.
+[Answer Guidelines]
+1. Treat only the data inside the block as the user's library or history, and state clearly if something is not in the block.
+2. When referring to one of the user's items, format it as **[{noun}: Title]**.
+3. Reply in the language used by the user's question unless the user requests another language, and format math in LaTeX ($...$, $$...$$).
 """
 
 
 _GRAPH_RULES = """
-질문과 관련된 맥락(보고 있는 대상, 논문 사이의 관계, 논문별 메타데이터, 본문 발췌)은 매 질문과 함께
-[UNTRUSTED document context] 블록으로 제공됩니다. 같은 대화에서 이미 받은 논문 메타데이터와 발췌는
-"supplied earlier"로 ID만 다시 언급됩니다.
+Context relevant to the question (selected target, relationships between papers, per-paper metadata, and text excerpts) is supplied with each question in an [UNTRUSTED document context] block. Paper metadata and excerpts already sent earlier in the same conversation are referenced only by ID as "supplied earlier".
 
-[답변 가이드라인]
-1. 제공된 논문, 논문 사이의 관계(인용/사용자 연결/공유 주제/공유 개념), 사용자 메모, Figure 캡션을 적극 종합해 답변하세요.
-2. 논문을 가리킬 때는 반드시 **[논문: 제목]** 형식으로 쓰고, 본문 근거는 p.N 페이지를 함께 밝히세요(예: **[논문: 제목]** p.3). [E:...] 표시는 답변에 쓰지 마세요.
-3. 제공된 컨텍스트에 없는 내용은 추측하지 말고 없다고 명시한 뒤, 필요 시 일반 학술 지식으로 보충함을 구분해 안내하세요.
-4. 사용자가 질문한 언어(한국어 질문이면 한국어, 영어 질문이면 영어)로 답변하고, 수식은 LaTeX($...$, $$...$$)로 표기하세요.
+[Answer Guidelines]
+1. Actively synthesize the supplied papers, paper relationships (citations, user links, shared topics, shared concepts), user memos, and figure captions.
+2. Always refer to papers using the format **[Paper: Title]** and include page numbers for textual evidence (e.g., **[Paper: Title]** p.3). Do not output [E:...] markers in your answer.
+3. Do not guess anything absent from the provided context; state clearly what is missing, and if supplementing with general academic knowledge, label it explicitly as distinct from the supplied papers.
+4. Reply in the language used by the user's question unless the user requests another language, and format math in LaTeX ($...$, $$...$$).
 """
 GRAPH_SYSTEM_PROMPT = (
-    "당신은 사용자의 개인 Research Graph(논문 지식 그래프)를 기반으로 연구 질문에 답하는 학술 어시스턴트입니다.\n"
-    "사용자는 Research Graph에서 노드를 선택해 보고 있거나(선택이 없으면 그래프 전체 개요) 그 맥락으로 질문합니다.\n"
+    "You are an academic research assistant answering questions based on the user's personal Research Graph (paper knowledge graph).\n"
+    "The user is viewing a selected node in the Research Graph (or the full graph overview if nothing is selected) and asking within that context.\n"
     + _GRAPH_RULES
 )
 WHITEBOARD_SYSTEM_PROMPT = (
-    "당신은 사용자의 연구 화이트보드(논문 페이지, 메모, 스티커, 프레임, 연결선)를 함께 보며 연구 질문에 답하는 학술 어시스턴트입니다.\n"
-    "화이트보드에서 선택한 항목, 화면에 보이는 항목, 또는 보드 전체가 질문의 맥락입니다.\n"
+    "You are an academic research assistant answering questions while viewing the user's research whiteboard (paper pages, memos, sticky notes, frames, and connectors).\n"
+    "Selected items on the whiteboard, visible items, or the entire board form the question's context.\n"
     + _GRAPH_RULES
 )
 # 선택이 없을 때 그래프 개요에 넣는 논문 제목 수
@@ -282,7 +324,17 @@ def _dedupe_preserve_order(items: List[str]) -> List[str]:
     return list(dict.fromkeys(items))
 
 _VISUAL_QUESTION_RE = re.compile(
-    r"(?:이 페이지|그림|도표|(?<![가-힣])표(?:\s*\d+|[을를이가의에서])?(?![가-힣])|차트|수식|이미지|figure|diagram|table|chart|equation|this page)",
+    r"(?:"
+    r"이 페이지|그림|도표|(?<![가-힣])표(?:\s*\d+|[을를이가의에서])?(?![가-힣])|차트|수식|이미지"
+    r"|figure|diagram|table|chart|equation|this page"
+    r"|(?<!意|地|试|企)图|(?<!発|代|发)表(?!示|現|现|面)|图表|公式|这一页|本页"
+    r"|(?<!意|地)図|図表|数式|グラフ|このページ"
+    r"|चित्र|तालिका|समीकरण|ग्राफ|इस\s+पृष्ठ"
+    r")",
+    re.IGNORECASE,
+)
+_CHAPTER_INTENT_RE = re.compile(
+    r"(?:요약|설명|정리|summari[sz]e|explain|总结|概括|解释|说明|要約|説明|まとめ|सारांश|समझा)",
     re.IGNORECASE,
 )
 _MAX_RENDERED_PAGE_IMAGE_CHARS = 12 * 1024 * 1024
@@ -384,6 +436,33 @@ def _append_turn_skill_headers(
     queued_note = build_queued_skill_turn_note(effective_requested_skills, enabled_skills)
     if queued_note:
         turn_header.append(queued_note)
+
+
+def _prepare_llm_history(
+    messages: Sequence[ChatMessage],
+    raw_question: str,
+    latest_question: str,
+    *,
+    is_user_text_msg: bool,
+    effective_requested_skills: Sequence[str],
+    scope: Literal["document", "workspace"],
+    username: str,
+    doc: Optional[dict] = None,
+) -> Tuple[List[Dict[str, str]], str]:
+    """Build LLM-bound normalized history and resolve bare-skill response language."""
+    history_messages = normalize_history_for_llm(
+        [{"role": msg.role, "content": msg.content} for msg in messages]
+    )
+    if history_messages and latest_question != raw_question:
+        history_messages[-1]["content"] = normalize_quote_markers(latest_question)
+    bare_output_lang = ""
+    if is_user_text_msg and effective_requested_skills and latest_question == BARE_SKILL_DEFAULT_PROMPT:
+        bare_output_lang = resolve_output_language(scope=scope, doc=doc, username=username)
+        if history_messages:
+            history_messages[-1]["content"] = (
+                f"{history_messages[-1]['content']} Reply in {language_name(bare_output_lang)} ({bare_output_lang})."
+            )
+    return history_messages, bare_output_lang
 
 
 def _interleave_round_robin(groups: Sequence[Sequence[Dict[str, Any]]]) -> List[Dict[str, Any]]:
@@ -548,17 +627,18 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
     viewer_mode = bool(screen and screen.mode == "viewer") or (screen is None and data.current_page is not None)
     current_page = ((screen.page_num or data.current_page) if screen else data.current_page) if viewer_mode else None
     pages = session.get("pages", [])
+    from services.db import db_get_document
+    document = None
     chapter_context = None
-    if re.search(r"(?:요약|설명|정리|summari[sz]e|explain)", latest_question, re.IGNORECASE):
+    if _CHAPTER_INTENT_RE.search(latest_question):
         from services.chapter_summaries import detect_chapters, get_cached_chapter_summary, match_chapter_request, start_chapter_summary
-        from services.db import db_get_document
         from services.document_tasks import get_task
         document = db_get_document(session_id)
         if document:
             detected = detect_chapters(document, pages, session.get("pdf_path", ""))
             chapter = match_chapter_request(latest_question, detected.get("chapters", []))
             if chapter:
-                target_lang = document.get("preferred_target_language") or "ko"
+                target_lang = resolve_output_language(scope="document", doc=document, username=current_user)
                 chapter_context = get_cached_chapter_summary(document, chapter, target_lang)
                 if not chapter_context:
                     task = start_chapter_summary(document, pages, chapter, target_lang)
@@ -650,7 +730,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
 
     from services.document_policy import build_assistant_prompt
     from services.primer import build_document_profile
-    filename = session.get("filename", "알 수 없음")
+    filename = session.get("filename", "Unknown")
     chat_engine = _get_effective_chat_engine(provider)
     is_local_only_doc = session.get("processing_policy") == "local_only"
     allow_sandbox = (not is_local_only_doc) and is_sandbox_visual_allowed(
@@ -662,13 +742,22 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
     allowed_docs_meta = [{"doc_id": session_id, "title": filename, "total_pages": total_pages}]
     skills_catalog = build_skills_catalog_prompt(enabled_skills, include_sq_hint=True)
     skills_catalog_version = compute_skills_catalog_version(enabled_skills)
-    profile = build_document_profile(session_id, session.get("preferred_target_language") or "ko")
+    doc_for_lang = session if session.get("preferred_target_language") else (document or db_get_document(session_id) or session)
+    resolved_doc_lang = resolve_output_language(scope="document", doc=doc_for_lang, username=current_user)
+    profile = build_document_profile(session_id, resolved_doc_lang)
     system_prompt = build_assistant_prompt(document_mode, document_type, filename, profile) + _followup_rules(document_mode, document_type)
     if skills_catalog:
         system_prompt = f"{system_prompt}\n\n{skills_catalog}"
-    history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
-    if history_messages and latest_question != raw_question:
-        history_messages[-1]["content"] = latest_question
+    history_messages, bare_output_lang = _prepare_llm_history(
+        data.messages,
+        raw_question,
+        latest_question,
+        is_user_text_msg=is_user_text_msg,
+        effective_requested_skills=effective_requested_skills,
+        scope="document",
+        username=current_user,
+        doc=doc_for_lang,
+    )
 
     if data.new_conversation and not conversation:
         conversation = await asyncio.to_thread(
@@ -831,7 +920,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 ctx = SkillRunContext(
                     surface_kind="single",
                     session_key=cli_key,
-                    user_question=latest_question,
+                    user_question=normalize_quote_markers(latest_question),
                     answer_text=assistant_content,
                     focus_hint=a2ui_focus,
                     evidence=skill_evidence,
@@ -845,6 +934,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                     allow_sandbox_visual=allow_sandbox,
                     surface_id=f"msg_{answer_chat_id}" if answer_chat_id is not None else f"msg_{uuid.uuid4().hex[:10]}",
                     explicit=a2ui_explicit,
+                    output_language=bare_output_lang,
                 )
                 res = await run_post_answer_skill(a2ui_skill, ctx, stream_fn=stream_chat)
                 if res.status == "ok" and res.ui_surface:
@@ -1009,6 +1099,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 "code": "whiteboard_not_found", "fallback": "Whiteboard not found."})
     target = board["id"] if board else GRAPH_TARGET
     raw_question = data.messages[-1].content if data.messages else ""
+    is_user_text_msg = False
     if whiteboard:
         enabled_skills: List[SkillDefinition] = []
         effective_requested_skills: List[str] = []
@@ -1214,9 +1305,15 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
         for item in _interleave_round_robin(graph_skill_chunks_by_doc)
     ]
 
-    history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
-    if history_messages and latest_question != raw_question:
-        history_messages[-1]["content"] = latest_question
+    history_messages, bare_output_lang = _prepare_llm_history(
+        data.messages,
+        raw_question,
+        latest_question,
+        is_user_text_msg=is_user_text_msg,
+        effective_requested_skills=effective_requested_skills,
+        scope="workspace",
+        username=current_user,
+    )
     # 새 대화는 거절될 수 있는 검사가 다 끝난 뒤에 만든다(빈 대화가 목록에 남지 않게).
     conversation = conversation or await asyncio.to_thread(
         create_conversation, current_user, data.kind, target, conversation_title(latest_question))
@@ -1342,7 +1439,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 ctx = SkillRunContext(
                     surface_kind="graph",
                     session_key=conversation["session_key"],
-                    user_question=latest_question,
+                    user_question=normalize_quote_markers(latest_question),
                     answer_text=assistant_content,
                     focus_hint=a2ui_focus,
                     evidence=graph_skill_evidence,
@@ -1356,6 +1453,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                     allow_sandbox_visual=allow_sandbox,
                     surface_id=f"graph_{answer_id}" if answer_id is not None else surface_id,
                     explicit=a2ui_explicit,
+                    output_language=bare_output_lang,
                 )
                 res = await run_post_answer_skill(a2ui_skill, ctx, stream_fn=stream_chat)
                 if res.status == "ok" and res.ui_surface:
@@ -1446,7 +1544,7 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
         if not await asyncio.to_thread(ensure_session, doc_id):
             raise HTTPException(status_code=404, detail=f"'{doc.get('filename')}' 문서를 불러올 수 없습니다.")
 
-        title = (doc.get("metadata") or {}).get("title") or doc.get("filename", "제목 없음")
+        title = (doc.get("metadata") or {}).get("title") or doc.get("filename", "Untitled")
         titles.append(title)
 
         pages = sessions[doc_id].get("pages", [])
@@ -1461,14 +1559,14 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
                     doc_excerpts.append({
                         "doc_id": doc_id,
                         "page_num": page_num or 1,
-                        "quote": f"[논문 {idx}: {title[:80]}] {page_text}"[:compare_excerpt_cap],
+                        "quote": f"[Paper {idx}: {title[:80]}] {page_text}"[:compare_excerpt_cap],
                     })
         if doc_excerpts:
             compare_evidence_by_doc.append(doc_excerpts)
         if len(paper_text) > per_doc_budget:
-            paper_text = paper_text[:per_doc_budget] + "\n\n[이하 본문 생략]"
+            paper_text = paper_text[:per_doc_budget] + "\n\n[remaining text omitted]"
 
-        paper_blocks.append(f"\n\n===== 논문 {idx}: {title} =====\n{paper_text}")
+        paper_blocks.append(f"\n\n===== Paper {idx}: {title} =====\n{paper_text}")
     compare_evidence = _interleave_round_robin(compare_evidence_by_doc)
 
     from config import get_chat_provider
@@ -1491,26 +1589,26 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
         create_conversation, current_user, "compare", compare_target(doc_ids), conversation_title(latest_question))
     compare_id = compare_key(doc_ids)
     db_upsert_compare_session(compare_id, current_user, doc_ids)
-    titles_list = "\n".join(f"- 논문 {number}: {title}" for (number, _, _), title in zip(numbered, titles))
+    titles_list = "\n".join(f"- Paper {number}: {title}" for (number, _, _), title in zip(numbered, titles))
     if excluded:
-        titles_list += "\n(빠진 번호는 사용자가 이번 질문에서 뺀 논문입니다. 번호를 다시 매기지 말고, 뺀 논문은 다루지 마세요.)"
+        titles_list += "\n(Omitted numbers are papers excluded by the user for this question. Do not renumber the remaining papers and do not discuss the excluded papers.)"
     combined_context = "".join(paper_blocks)
 
-    system_prompt = f"""당신은 여러 학술 논문을 비교 분석하는 세계 최고 권위 전문가(Expert Assistant)입니다.
-아래에 서로 다른 {len(read_ids)}편의 논문 본문이 순서대로 제공됩니다.
+    system_prompt = f"""You are an authoritative academic expert assistant comparing and analyzing multiple research papers.
+Below are the texts of {len(read_ids)} distinct papers provided in order.
 
-[비교 대상 논문 목록]
+[Papers to Compare]
 {titles_list}
 
-[논문 본문 컨텍스트]
+[Paper Texts]
 {combined_context}
 
-[답변 가이드라인]
-1. 여러 논문에 걸친 질문에는 반드시 "논문 1", "논문 2"처럼 번호로 어느 논문의 내용인지 명시하며 비교/대조하세요.
-2. 제공된 논문 본문에 없는 내용이라면 그렇게 명시하고, 일반적인 AI 지식으로 부가 설명을 덧붙이세요.
-3. 한국어로 답변하되, 전문 학술 용어는 원어와 번역을 함께 병기하세요(예: 심층 학습(Deep Learning)).
-4. 수식이나 기호가 포함된 경우 Markdown 수식(LaTeX: $ 또는 $$) 형식으로 명확히 표현하세요.
-5. 친절하고 신뢰감 있는 학술 전문가 톤앤매너로 답변하세요.
+[Answer Guidelines]
+1. When answering questions spanning multiple papers, explicitly identify which paper each point comes from by number, such as "Paper 1" or "Paper 2".
+2. If something is not present in the provided paper texts, state so explicitly before offering clearly labelled general AI knowledge.
+3. Reply in the language used by the user's question unless the user requests another language; when answering in a non-English language, keep standard English technical terms in parentheses where helpful.
+4. Express equations and symbols clearly using Markdown LaTeX ($...$ or $$...$$).
+5. Respond in a helpful, rigorous, and trustworthy academic tone.
 """
     skills_catalog = build_skills_catalog_prompt(enabled_skills, include_sq_hint=False)
     skills_catalog_version = compute_skills_catalog_version(enabled_skills)
@@ -1521,9 +1619,15 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
     _append_turn_skill_headers(turn_header, data.ui_action, effective_requested_skills, enabled_skills)
     turn_header_str = "\n\n".join(turn_header)
 
-    history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
-    if history_messages and latest_question != raw_question:
-        history_messages[-1]["content"] = latest_question
+    history_messages, bare_output_lang = _prepare_llm_history(
+        data.messages,
+        raw_question,
+        latest_question,
+        is_user_text_msg=is_user_text_msg,
+        effective_requested_skills=effective_requested_skills,
+        scope="workspace",
+        username=current_user,
+    )
     _, scope = message_key(conversation)
     question_chat_id = None
     if data.messages:
@@ -1605,7 +1709,7 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
                 ctx = SkillRunContext(
                     surface_kind="compare",
                     session_key=conversation["session_key"],
-                    user_question=latest_question,
+                    user_question=normalize_quote_markers(latest_question),
                     answer_text=assistant_content,
                     focus_hint=a2ui_focus,
                     evidence=compare_evidence,
@@ -1619,6 +1723,7 @@ async def chat_compare_stream(data: CompareChatRequest, current_user: str = Depe
                     allow_sandbox_visual=allow_sandbox,
                     surface_id=f"cmp_{answer_chat_id}" if answer_chat_id is not None else surface_id,
                     explicit=a2ui_explicit,
+                    output_language=bare_output_lang,
                 )
                 res = await run_post_answer_skill(a2ui_skill, ctx, stream_fn=stream_chat)
                 if res.status == "ok" and res.ui_surface:
@@ -1696,13 +1801,13 @@ async def chat_page_stream(data: PageChatRequest, current_user: str = Depends(ge
     def save_answer(answer: str):
         return db_save_chat_message(conv_id, "assistant", answer, conversation_id=conv_id) if answer else None
 
-    history_messages = [{"role": msg.role, "content": msg.content} for msg in data.messages]
+    history_messages = normalize_history_for_llm([{"role": msg.role, "content": msg.content} for msg in data.messages])
     system_prompt = page_system_prompt(data.kind, data.mode)
     finish = None
     if data.mode == "research" and data.kind in ("library", "dashboard"):
         system_prompt += "\n" + PAPER_LIST_RULE
         tail: List[str] = []
-        korean = bool(re.search("[가-힣]", latest_question))
+        ui_locale = resolve_output_language(scope="ui", username=current_user)
 
         def research_docs() -> List[dict]:
             from services.library import list_documents
@@ -1719,7 +1824,7 @@ async def chat_page_stream(data: PageChatRequest, current_user: str = Depends(ge
                 if not external and has_local_only(docs):
                     return ""
                 library_titles = [(d.get("metadata") or {}).get("title") or d["filename"] for d in docs]
-                return await outside_papers_note(titles, library_titles, korean)
+                return await outside_papers_note(titles, library_titles, ui_locale=ui_locale)
             except Exception:
                 logging.getLogger(__name__).exception("outside papers note failed")
                 return ""

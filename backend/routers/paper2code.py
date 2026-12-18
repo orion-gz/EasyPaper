@@ -990,8 +990,12 @@ async def stream_paper2code_chat(
     document_mode = merged_doc.get("document_mode", "research")
     document_type = merged_doc.get("document_type", "research_paper")
     # Evidence rides in live_user_turn below; the system prompt stays fixed per document.
+    from services.languages import resolve_output_language
     from services.primer import build_document_profile
-    profile = build_document_profile(doc_id, merged_doc.get("preferred_target_language") or "ko")
+    profile = build_document_profile(
+        doc_id,
+        resolve_output_language(scope="document", doc=merged_doc, username=current_user),
+    )
     system_prompt = build_assistant_prompt(document_mode, document_type, filename, profile)
     system_prompt += (
         "\n\n[PAPER2CODE ASSISTANT RULES]\n"
