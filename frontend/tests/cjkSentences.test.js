@@ -23,6 +23,11 @@ for (const [text, expected] of [
   ['Version 3.0 is ready. Next sentence.', ['Version 3.0 is ready.', 'Next sentence.']],
   ['Dr. Smith works here. Next sentence.', ['Dr. Smith works here.', 'Next sentence.']],
   ['The threshold is p = 0.38 in our test. Next sentence.', ['The threshold is p = 0.38 in our test.', 'Next sentence.']],
+  ['यह पहला वाक्य है। यह दूसरा वाक्य है। तीसरा॥', ['यह पहला वाक्य है।', 'यह दूसरा वाक्य है।', 'तीसरा॥']],
+  ['এটি প্রথম বাক্য। এটি দ্বিতীয়।', ['এটি প্রথম বাক্য।', 'এটি দ্বিতীয়।']],
+  ['هل هذا صحيح؟ نعم.', ['هل هذا صحيح؟', 'نعم.']],
+  ['یہ پہلا جملہ ہے۔ دوسرا جملہ۔', ['یہ پہلا جملہ ہے۔', 'دوسرا جملہ۔']],
+  ['第一句。第二句！', ['第一句。', '第二句！']],
 ]) {
   test(`sentence boundaries preserve offsets: ${text}`, () => {
     const ranges = Array.from(split(text))

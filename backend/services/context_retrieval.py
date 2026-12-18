@@ -413,7 +413,7 @@ def validate_page_citations(answer: str, evidence_pages: set[int] | frozenset[in
         if cited and cited.issubset(evidence_pages):
             return match.group(0)
         invalid.append(match.group(0))
-        return "[제공된 근거에서 확인되지 않은 페이지 인용 제거]"
+        return "[unverified page citation removed]"
     return _CITATION_RE.sub(replace, answer or ""), invalid
 
 
@@ -423,7 +423,7 @@ _NUMBER_RE = re.compile(r"(?<![A-Za-z0-9_^-])\d+(?:[.,]\d+)?%?")
 # 코드 블록, 제목 줄, 목록 번호("1. ")는 주장이 아니라 서식이다.
 _NON_CLAIM_RE = re.compile(r"```.*?```|^[ \t]*#[^\n]*|^[ \t]*(?:[-*+]|\d+[.)])[ \t]+", re.S | re.M)
 # 문장부호 뒤에 붙은 인용("... BM25. [E:x]")은 앞 문장의 인용이다.
-_TRAILING_CITATION_RE = re.compile(r"([.!?。！？])((?:\s*\[E:[A-Za-z0-9_-]+\])+)")
+_TRAILING_CITATION_RE = re.compile(r"([.!?。！？।॥؟۔])((?:\s*\[E:[A-Za-z0-9_-]+\])+)")
 
 
 def validate_evidence_citations(answer: str, evidence: tuple[dict, ...] | list[dict]) -> tuple[str, list[dict], dict]:
@@ -440,7 +440,7 @@ def validate_evidence_citations(answer: str, evidence: tuple[dict, ...] | list[d
         item = by_id.get(evidence_id)
         if item is None:
             invalid_ids.append(evidence_id)
-            replacement = "[제공되지 않은 근거 ID 제거]"
+            replacement = "[unverified citation removed]"
             length_delta += len(replacement) - len(match.group())
             return replacement
         cited_ids.append(evidence_id)
@@ -455,7 +455,7 @@ def validate_evidence_citations(answer: str, evidence: tuple[dict, ...] | list[d
     # 수치는 문장마다 인용해야 하지만, 충분성은 문단(줄) 단위로 본다 - 문단 끝 인용 하나가 그 문단을 덮는다.
     claims_text = _TRAILING_CITATION_RE.sub(r"\2\1", _NON_CLAIM_RE.sub("", answer or ""))
     lines = [line.strip() for line in claims_text.splitlines() if line.strip()]
-    sentences = [part.strip() for line in lines for part in re.split(r"(?<=[.!?。！？])\s+", line) if part.strip()]
+    sentences = [part.strip() for line in lines for part in re.split(r"(?<=[.!?])\s+|(?<=[。！？।॥؟۔])\s*", line) if part.strip()]
     numeric_without_citation = [
         sentence[:240] for sentence in sentences
         if _NUMBER_RE.search(sentence) and not _EVIDENCE_CITATION_RE.search(sentence)

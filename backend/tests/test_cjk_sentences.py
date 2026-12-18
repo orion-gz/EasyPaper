@@ -23,6 +23,11 @@ from services.chunker import split_into_sentences, tag_source_text, parse_tagged
     ('Version 3.0 is ready. Next sentence.', ['Version 3.0 is ready.', 'Next sentence.']),
     ('Dr. Smith works here. Next sentence.', ['Dr. Smith works here.', 'Next sentence.']),
     ('The threshold is p = 0.38 in our test. Next sentence.', ['The threshold is p = 0.38 in our test.', 'Next sentence.']),
+    ('यह पहला वाक्य है। यह दूसरा वाक्य है। तीसरा॥', ['यह पहला वाक्य है।', 'यह दूसरा वाक्य है।', 'तीसरा॥']),
+    ('এটি প্রথম বাক্য। এটি দ্বিতীয়।', ['এটি প্রথম বাক্য।', 'এটি দ্বিতীয়।']),
+    ('هل هذا صحيح؟ نعم.', ['هل هذا صحيح؟', 'نعم.']),
+    ('یہ پہلا جملہ ہے۔ دوسرا جملہ۔', ['یہ پہلا جملہ ہے۔', 'دوسرا جملہ۔']),
+    ('第一句。第二句！', ['第一句。', '第二句！']),
 ])
 def test_sentence_boundaries(text, expected):
     assert split_into_sentences(text) == expected
@@ -42,3 +47,34 @@ def test_untagged_translation_never_merges_source_sentences():
     _, pairs = parse_tagged_translation('하나로 합쳐진 번역입니다.', sources)
     assert [pair['src'] for pair in pairs] == sources
     assert all(pair['trans'] for pair in pairs)
+
+
+def test_validate_evidence_citations_splits_spaceless_cjk_and_hindi_and_uses_english_placeholders():
+    import re
+    from services.context_retrieval import validate_evidence_citations, validate_page_citations
+
+    ev = [{'evidence_id': 'ev_a', 'page_num': 1}]
+
+    # Spaceless CJK/Hindi: numeric claim in first sentence lacks citation even though second sentence has one.
+    _, _, uncited_cjk = validate_evidence_citations('精度は94.2%です。次の文です。[E:ev_a]', ev)
+    assert 'uncited_numeric_claim' in uncited_cjk['risks']
+
+    _, _, uncited_hi = validate_evidence_citations('यह 50% है।अगला वाक्य [E:ev_a]', ev)
+    assert 'uncited_numeric_claim' in uncited_hi['risks']
+
+    # Trailing citation immediately after CJK/Hindi terminator covers that sentence.
+    _, _, cited_cjk = validate_evidence_citations('精度は94.2%です。[E:ev_a]次の文です。', ev)
+    assert 'uncited_numeric_claim' not in cited_cjk['risks']
+
+    _, _, cited_hi = validate_evidence_citations('यह 50% है।[E:ev_a]अगला वाक्य।', ev)
+    assert 'uncited_numeric_claim' not in cited_hi['risks']
+
+    # Invalid citation placeholders contain no Hangul and use standard English strings.
+    displayed_ev, _, _ = validate_evidence_citations('Claim [E:ev_bad].', ev)
+    assert '[unverified citation removed]' in displayed_ev
+    assert re.search(r'[가-힣]', displayed_ev) is None
+
+    displayed_page, invalid_pages = validate_page_citations('See [p.99].', {1})
+    assert invalid_pages == ['[p.99]']
+    assert '[unverified page citation removed]' in displayed_page
+    assert re.search(r'[가-힣]', displayed_page) is None
