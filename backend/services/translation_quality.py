@@ -18,7 +18,7 @@ _NUMBER_UNIT_PARTS = re.compile(
     r"^([-+]?\d+(?:[.,]\d+)*)\s?(%|ms|s|MB|GB|KB|Hz|kHz|MHz|GHz|°C|V|A|mA|kg|km|cm|mm)?$"
 )
 _GROUPING_COMMA_NUMBER_RE = re.compile(
-    r"(?<![0-9.,])([-+]?(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d+)?)(?![0-9,])"
+    r"(?<![0-9.])(?<![0-9],)([-+]?(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d+)?)(?![0-9]|,[0-9])"
 )
 
 _NUMERAL_TRANSLATION = str.maketrans({
@@ -46,6 +46,15 @@ LOCALIZED_UNIT_ALIASES: dict[str, tuple[str, ...]] = {
     "cm": ("厘米", "公分", "センチメートル", "センチ", "센티미터", "सेमी", "सेंटीमीटर"),
     "mm": ("毫米", "ミリメートル", "ミリ", "밀리미터", "मिमी", "मिलीमीटर"),
     "%": ("％", "百分比", "パーセント", "퍼센트", "प्रतिशत"),
+}
+
+
+_JAPANESE_SI_COLLISION_SUFFIXES = r"(?!メートル|グラム|リットル|バイト|ヘルツ|秒|ワット|アンペア|ボルト|カロリー)"
+
+_ALIAS_TRAILING_BOUNDARIES: dict[str, str] = {
+    "ミリ": _JAPANESE_SI_COLLISION_SUFFIXES,
+    "キロ": _JAPANESE_SI_COLLISION_SUFFIXES,
+    "センチ": _JAPANESE_SI_COLLISION_SUFFIXES,
 }
 
 
@@ -108,7 +117,8 @@ def _match_number_unit(literal: str, normalized_translation: str) -> str:
         return "matched"
 
     for alias in LOCALIZED_UNIT_ALIASES.get(unit, ()):
-        if re.search(rf"{num_prefix}\s*{re.escape(alias)}", normalized_translation):
+        trailing = _ALIAS_TRAILING_BOUNDARIES.get(alias, "")
+        if re.search(rf"{num_prefix}\s*{re.escape(alias)}{trailing}", normalized_translation):
             return "localized"
     return "missing"
 

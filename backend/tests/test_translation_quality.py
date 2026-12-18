@@ -62,3 +62,43 @@ def test_changed_number_or_dropped_url_or_code_still_fails():
         assert re.search(r"[가-힣]", str(exc_info.value)) is None
         with pytest.raises(TranslationIntegrityError):
             check_translation_integrity(source, translation)
+
+
+@pytest.mark.parametrize("text", [
+    "Values 1,000, 2,000 rows.",
+    "1,000,000, respectively.",
+    "Value a,1,000 stays valid.",
+])
+def test_grouped_numbers_adjacent_to_prose_commas_remain_valid(text):
+    result = validate_translation_integrity(text, text)
+    assert result["valid"] is True
+    assert result["missing"] == []
+
+
+def test_prose_comma_grouped_numbers_do_not_hide_altered_values_or_malformed_groups():
+    assert validate_translation_integrity("Figure 5", "Figure 5,000, and 6")["valid"] is False
+    assert validate_translation_integrity("Figure 5", "Figure 5,000")["valid"] is False
+    assert validate_translation_integrity("Code 1,000,23", "Code 100023")["valid"] is False
+    assert validate_translation_integrity("Code 12,1,000", "Code 121000")["valid"] is False
+
+
+@pytest.mark.parametrize("source,translation,expected_valid", [
+    ("5 mm", "5ミリ秒", False),
+    ("5 mm", "5ミリグラム", False),
+    ("5 mm", "5ミリメートル", True),
+    ("5 mm", "5ミリ", True),
+    ("5 kg", "5キロメートル", False),
+    ("5 kg", "5キロバイト", False),
+    ("5 kg", "5キロヘルツ", False),
+    ("5 kg", "5キログラム", True),
+    ("5 kg", "5キロ", True),
+    ("5 cm", "5センチメートル", True),
+    ("5 cm", "5センチ", True),
+    ("5 cm", "5センチグラム", False),
+])
+def test_japanese_short_unit_aliases_reject_prefix_collisions(source, translation, expected_valid):
+    result = validate_translation_integrity(source, translation)
+    assert result["valid"] is expected_valid
+    if expected_valid:
+        assert result["localized_units"] == [source]
+
