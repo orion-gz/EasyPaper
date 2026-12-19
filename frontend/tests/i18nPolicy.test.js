@@ -32,3 +32,232 @@ test('workspace pages load every namespace they translate with', async () => {
     for (const namespace of used) assert.ok(loaded.has(namespace), `${pageId} page uses unloaded namespace ${namespace}`)
   }
 })
+
+function makeMockElement({ withRemove = true } = {}) {
+  const attrs = new Map()
+  const el = {
+    setAttribute(name, value) { attrs.set(name, String(value)) },
+    getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null },
+    hasAttribute(name) { return attrs.has(name) },
+  }
+  if (withRemove) {
+    el.removeAttribute = (name) => { attrs.delete(name) }
+  }
+  return el
+}
+
+function splitTopLevelSelectors(selectorText) {
+  const parts = []
+  let cur = ''
+  let parenDepth = 0
+  let bracketDepth = 0
+  let quote = null
+  for (let i = 0; i < selectorText.length; i += 1) {
+    const ch = selectorText[i]
+    if (quote) {
+      cur += ch
+      if (ch === '\\' && i + 1 < selectorText.length) {
+        cur += selectorText[++i]
+      } else if (ch === quote) {
+        quote = null
+      }
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      cur += ch
+    } else if (ch === '(') {
+      parenDepth += 1
+      cur += ch
+    } else if (ch === ')') {
+      parenDepth = Math.max(0, parenDepth - 1)
+      cur += ch
+    } else if (ch === '[') {
+      bracketDepth += 1
+      cur += ch
+    } else if (ch === ']') {
+      bracketDepth = Math.max(0, bracketDepth - 1)
+      cur += ch
+    } else if (ch === ',' && parenDepth === 0 && bracketDepth === 0) {
+      if (cur.trim()) parts.push(cur.trim())
+      cur = ''
+    } else {
+      cur += ch
+    }
+  }
+  if (cur.trim()) parts.push(cur.trim())
+  return parts
+}
+
+function findUnscopedKeepAll(cssSource) {
+  const violations = []
+  const stack = []
+  let buf = ''
+  let quote = null
+  let parenDepth = 0
+  let line = 1
+  let bufStartLine = 1
+
+  for (let i = 0; i < cssSource.length; i += 1) {
+    const ch = cssSource[i]
+    const next = cssSource[i + 1]
+    if (ch === '\n') line += 1
+
+    if (quote) {
+      buf += ch
+      if (ch === '\\' && i + 1 < cssSource.length) {
+        const escaped = cssSource[++i]
+        if (escaped === '\n') line += 1
+        buf += escaped
+      } else if (ch === quote) {
+        quote = null
+      }
+      continue
+    }
+
+    // Strip CSS /* ... */ comments outside strings
+    if (ch === '/' && next === '*') {
+      i += 2
+      while (i < cssSource.length && !(cssSource[i] === '*' && cssSource[i + 1] === '/')) {
+        if (cssSource[i] === '\n') line += 1
+        i += 1
+      }
+      i += 1
+      continue
+    }
+
+    if (ch === '"' || ch === "'") {
+      if (!buf.trim()) bufStartLine = line
+      quote = ch
+      buf += ch
+      continue
+    }
+
+    if (ch === '(') {
+      parenDepth += 1
+      buf += ch
+      continue
+    }
+    if (ch === ')') {
+      parenDepth = Math.max(0, parenDepth - 1)
+      buf += ch
+      continue
+    }
+
+    if (ch === '{' && parenDepth === 0) {
+      stack.push({ selector: buf.trim(), startLine: bufStartLine, body: '' })
+      buf = ''
+      bufStartLine = line
+      continue
+    }
+
+    if (ch === ';' && parenDepth === 0) {
+      if (stack.length > 0) {
+        stack[stack.length - 1].body += buf + ';'
+      }
+      buf = ''
+      bufStartLine = line
+      continue
+    }
+
+    if (ch === '}' && parenDepth === 0) {
+      const block = stack.pop()
+      if (block) {
+        block.body += buf
+        if (/\bword-break\s*:\s*keep-all\b/i.test(block.body)) {
+          const selectors = splitTopLevelSelectors(block.selector)
+          const hasAllKo = selectors.length > 0 && selectors.every((sel) => /:\s*lang\(\s*["']?ko["']?\s*\)/i.test(sel))
+          if (!hasAllKo) {
+            violations.push({ selector: block.selector, line: block.startLine })
+          }
+        }
+      }
+      buf = ''
+      bufStartLine = line
+      continue
+    }
+
+    if (!buf.trim() && ch.trim()) bufStartLine = line
+    buf += ch
+  }
+
+  return violations
+}
+
+test('applyLanguageAttributes sets lang and ltr/rtl/auto', async () => {
+  const mod = await import('../src/i18n.js')
+  assert.equal(typeof mod.isRtlLanguage, 'function', 'i18n.js must export isRtlLanguage')
+  assert.equal(typeof mod.applyLanguageAttributes, 'function', 'i18n.js must export applyLanguageAttributes')
+
+  const { isRtlLanguage, applyLanguageAttributes } = mod
+  assert.equal(isRtlLanguage('ar'), true)
+  assert.equal(isRtlLanguage('ar-EG'), true)
+  assert.equal(isRtlLanguage('he'), true)
+  assert.equal(isRtlLanguage('fa'), true)
+  assert.equal(isRtlLanguage('ur_PK'), true)
+  assert.equal(isRtlLanguage('ja'), false)
+  assert.equal(isRtlLanguage('ko'), false)
+  assert.equal(isRtlLanguage(null), false)
+  assert.equal(isRtlLanguage(undefined), false)
+
+  const el = makeMockElement()
+  applyLanguageAttributes(el, 'ar')
+  assert.equal(el.getAttribute('lang'), 'ar')
+  assert.equal(el.getAttribute('dir'), 'rtl')
+
+  applyLanguageAttributes(el, 'ar-EG')
+  assert.equal(el.getAttribute('lang'), 'ar-EG')
+  assert.equal(el.getAttribute('dir'), 'rtl')
+
+  applyLanguageAttributes(el, 'ja')
+  assert.equal(el.getAttribute('lang'), 'ja')
+  assert.equal(el.getAttribute('dir'), 'ltr')
+
+  applyLanguageAttributes(el, 'ar', { autoDir: true })
+  assert.equal(el.getAttribute('lang'), 'ar')
+  assert.equal(el.getAttribute('dir'), 'auto')
+
+  applyLanguageAttributes(el, null, { autoDir: true })
+  assert.equal(el.getAttribute('lang'), null)
+  assert.equal(el.getAttribute('dir'), 'auto')
+
+  applyLanguageAttributes(el, null)
+  assert.equal(el.getAttribute('lang'), null)
+  assert.equal(el.getAttribute('dir'), null)
+
+  // Must not throw on null element or minimal mock without removeAttribute
+  applyLanguageAttributes(null, 'ar')
+  const minimalEl = makeMockElement({ withRemove: false })
+  applyLanguageAttributes(minimalEl, null)
+  assert.equal(minimalEl.getAttribute('lang'), null)
+})
+
+test('CSS has no unscoped word-break: keep-all', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs')
+  const { fileURLToPath } = await import('node:url')
+  const { join } = await import('node:path')
+
+  // Verify the parser itself ignores comments and catches inline single-line rules
+  assert.deepEqual(findUnscopedKeepAll('/* .fake { word-break: keep-all; } */ .ok:lang(ko) { word-break: keep-all; }'), [])
+  assert.equal(findUnscopedKeepAll('.a{color:red}.bad{word-break:keep-all}').length, 1)
+
+  const srcDir = fileURLToPath(new URL('../src/', import.meta.url))
+  const stylesDir = join(srcDir, 'styles')
+  const cssFiles = [
+    join(srcDir, 'style.css'),
+    ...readdirSync(stylesDir)
+      .filter((name) => name.endsWith('.css'))
+      .sort()
+      .map((name) => join(stylesDir, name)),
+  ]
+
+  const allViolations = []
+  for (const file of cssFiles) {
+    const css = readFileSync(file, 'utf8')
+    const violations = findUnscopedKeepAll(css)
+    for (const v of violations) {
+      allViolations.push(`${file.replace(srcDir, 'src/')}:${v.line} (${v.selector})`)
+    }
+  }
+  assert.deepEqual(allViolations, [], `Found unscoped word-break: keep-all:\n${allViolations.join('\n')}`)
+})

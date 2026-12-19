@@ -9,6 +9,17 @@ export const STACK_LAYERS = 2
 export const STACK_STEP_X = 6
 export const STACK_STEP_Y = 6
 
+// CJK Ideographs, Hiragana, Katakana, Hangul, CJK/Fullwidth punctuation & forms
+const WIDE_GLYPH_RE = /[\u1100-\u11FF\u2E80-\u303F\u3040-\u309F\u30A0-\u30FF\u3100-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA960-\uA97F\uAC00-\uD7AF\uF900-\uFAFF\uFE10-\uFE1F\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{1B000}-\u{1B2FF}\u{20000}-\u{3FFFF}]/u
+
+export function visualTextUnits(text) {
+  let units = 0
+  for (const ch of String(text || '')) {
+    units += WIDE_GLYPH_RE.test(ch) ? 1.85 : 1.0
+  }
+  return units
+}
+
 const FALSY_STACK_STRINGS = new Set(['false', '0', 'no', 'none', 'off'])
 const TRUTHY_STACK_STRINGS = new Set(['true', 'yes', 'on'])
 
@@ -47,7 +58,7 @@ export function normalizeNodeStack(node, direction = 'TB') {
   const stackDepth = isStacked ? STACK_LAYERS : 0
   const stackOffsetX = stackDepth * STACK_STEP_X
   const stackOffsetY = stackDepth * STACK_STEP_Y
-  const braceLabelWidth = stackLabel ? Math.max(18, Math.ceil(stackLabel.length * 7.4 + 8)) : 0
+  const braceLabelWidth = stackLabel ? Math.max(18, Math.ceil(visualTextUnits(stackLabel) * 7.4 + 8)) : 0
   const rightExtra = isStacked
     ? (!isLR && stackLabel ? stackOffsetX + 18 + braceLabelWidth : stackOffsetX)
     : 0
@@ -63,6 +74,7 @@ export function normalizeNodeStack(node, direction = 'TB') {
     stackStepY: STACK_STEP_Y,
     stackOffsetX,
     stackOffsetY,
+    braceLabelWidth,
     rightExtra,
     topExtra,
   }
@@ -221,16 +233,33 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
   })
 
   const maxPerLayer = Math.max(...layers.map(l => l.length), 1)
-  const nodeW = isVert
+  const baseNodeW = isVert
     ? (maxPerLayer >= 4 ? 116 : (maxPerLayer === 3 ? 128 : (maxPerLayer === 2 ? 168 : 188)))
     : 156
+  const calcNodeWidth = (n, layerSize) => {
+    const labelUnits = visualTextUnits(n.label)
+    const shapeUnits = visualTextUnits(n.shape)
+    const neededW = Math.ceil(Math.max(labelUnits * 6.8, shapeUnits * 6.2) + 22)
+    const maxNodeW = isVert
+      ? (layerSize >= 4 ? 152 : (layerSize === 3 ? 172 : (layerSize === 2 ? 216 : 244)))
+      : 220
+    return Math.min(maxNodeW, Math.max(baseNodeW, neededW))
+  }
   const nodeH = 54
   const gapSame = isVert ? (hasStacked ? 28 : 18) : (hasStacked ? 26 : 16)
   const gapCross = isVert ? (hasStacked ? 48 : 40) : (hasStacked ? 68 : 56)
   const padX = 18
   const padY = 16
   const padTop = padY + (hasStacked ? 14 : 0)
-  const skipGutter = hasSkipEdges ? (isVert ? 108 : 58) : 0
+  const maxSkipLabelUnits = Math.max(0, ...edges
+    .filter(e => {
+      const dLayer = (layerOf.get(e.to) ?? 0) - (layerOf.get(e.from) ?? 0)
+      return dLayer > 1 || dLayer <= 0 || e.style === 'dashed'
+    })
+    .map(e => Math.min(20, visualTextUnits(e.label))))
+  const skipGutter = hasSkipEdges
+    ? (isVert ? Math.max(108, Math.ceil(maxSkipLabelUnits * 6.5 + 48)) : 58)
+    : 0
 
   const positionedNodes = []
   const posById = new Map()
@@ -240,20 +269,21 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
     const rowSpecs = layers.map((layerNodes) => {
       let rowW = 0
       const offsets = []
+      const widths = layerNodes.map(n => calcNodeWidth(n, layerNodes.length))
       layerNodes.forEach((n, i) => {
         offsets.push(rowW)
-        rowW += nodeW
+        rowW += widths[i]
         if (i < layerNodes.length - 1) {
           rowW += Math.max(gapSame, n.rightExtra + 14)
         }
       })
-      return { rowW, offsets }
+      return { rowW, offsets, widths }
     })
-    const maxRowW = Math.max(...rowSpecs.map(r => r.rowW), nodeW)
+    const maxRowW = Math.max(...rowSpecs.map(r => r.rowW), baseNodeW)
     const innerCenterX = padX + maxRowW / 2
 
     layers.forEach((layerNodes, lIdx) => {
-      const { rowW, offsets } = rowSpecs[lIdx]
+      const { rowW, offsets, widths } = rowSpecs[lIdx]
       const startX = innerCenterX - rowW / 2
       const visualRow = dir === 'BT' ? (layers.length - 1 - lIdx) : lIdx
       const y = padTop + visualRow * (nodeH + gapCross)
@@ -263,7 +293,7 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
           layer: lIdx,
           x: Math.round(startX + offsets[i]),
           y: Math.round(y),
-          width: nodeW,
+          width: widths[i],
           height: nodeH,
         }
         positionedNodes.push(box)
@@ -316,6 +346,7 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
     const colSpecs = layers.map((layerNodes) => {
       let colH = 0
       const offsets = []
+      const colW = Math.max(...layerNodes.map(n => calcNodeWidth(n, layerNodes.length)), baseNodeW)
       layerNodes.forEach((n, i) => {
         if (i > 0) {
           colH += Math.max(gapSame, n.topExtra + 14)
@@ -324,14 +355,14 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
         colH += nodeH
       })
       const maxRightExtra = Math.max(...layerNodes.map(n => n.rightExtra), 0)
-      return { colH, offsets, maxRightExtra }
+      return { colH, colW, offsets, maxRightExtra }
     })
     const maxColH = Math.max(...colSpecs.map(c => c.colH), nodeH)
     const innerCenterY = padTop + maxColH / 2
 
     let curX = padX
     layers.forEach((layerNodes, lIdx) => {
-      const { colH, offsets, maxRightExtra } = colSpecs[lIdx]
+      const { colH, colW, offsets, maxRightExtra } = colSpecs[lIdx]
       const startY = innerCenterY - colH / 2
       layerNodes.forEach((n, i) => {
         const box = {
@@ -339,14 +370,14 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
           layer: lIdx,
           x: Math.round(curX),
           y: Math.round(startY + offsets[i]),
-          width: nodeW,
+          width: colW,
           height: nodeH,
         }
         positionedNodes.push(box)
         posById.set(n.id, box)
         layerBoxes[lIdx].push(box)
       })
-      curX += nodeW + Math.max(gapCross, maxRightExtra + 28)
+      curX += colW + Math.max(gapCross, maxRightExtra + 28)
     })
 
     // Auto-span vertically in LR for multi-branch nodes

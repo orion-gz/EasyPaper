@@ -16,7 +16,8 @@ import {
   normalizePointer,
 } from './a2uiSurfaceStore.js'
 import { createSandboxVisualElement } from './sandboxVisualHost.js'
-import { computeArchitectureLayout } from './architectureLayout.js'
+import { computeArchitectureLayout, visualTextUnits } from './architectureLayout.js'
+import { applyLanguageAttributes } from '../i18n.js'
 import { parseMathExpression, sampleCurvePoints } from './formulaMath.js'
 import { computeLineScatterLayout, computeHeatmapScale, formatCompactTick } from './chartLayout.js'
 import { compareTableCellValues } from './tableSort.js'
@@ -70,10 +71,21 @@ function ownCellValue(row, key) {
   return String(row[key] ?? '')
 }
 
-function truncateSvgLabel(text, maxChars) {
+function truncateSvgLabel(text, maxUnits) {
   const s = String(text || '').trim()
-  if (s.length <= maxChars) return s
-  return s.slice(0, Math.max(1, maxChars - 1)).trimEnd() + '…'
+  if (!s) return ''
+  const limit = Math.max(1, Number(maxUnits) || 1)
+  if (visualTextUnits(s) <= limit) return s
+  const budget = Math.max(1, limit - 1)
+  let acc = ''
+  let used = 0
+  for (const ch of s) {
+    const w = visualTextUnits(ch)
+    if (acc && used + w > budget) break
+    acc += ch
+    used += w
+  }
+  return acc.trimEnd() + '…'
 }
 
 export function cleanupA2uiSurfaces(rootEl) {
@@ -232,12 +244,14 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
           if (comp.title) {
             const h = document.createElement('h4')
             h.className = 'a2ui-card-title'
+            applyLanguageAttributes(h, null, { autoDir: true })
             h.textContent = comp.title
             titles.appendChild(h)
           }
           if (comp.subtitle) {
             const sub = document.createElement('div')
             sub.className = 'a2ui-card-subtitle'
+            applyLanguageAttributes(sub, null, { autoDir: true })
             sub.textContent = comp.subtitle
             titles.appendChild(sub)
           }
@@ -395,6 +409,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
       case 'Text': {
         el = document.createElement('div')
         el.className = `a2ui-text a2ui-text--${comp.variant || 'body'}`
+        applyLanguageAttributes(el, null, { autoDir: true })
         const updateText = (shouldRenderMath = false) => {
           const raw = comp.bindPath
             ? String(store.getAtPath(comp.bindPath) ?? comp.text ?? '')
@@ -446,6 +461,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
         if (comp.note) {
           const noteEl = document.createElement('div')
           noteEl.className = 'a2ui-metric-note'
+          applyLanguageAttributes(noteEl, null, { autoDir: true })
           noteEl.textContent = comp.note
           el.appendChild(noteEl)
         }
@@ -581,6 +597,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
             cols.forEach(col => {
               const td = document.createElement('td')
               if (col.align) td.style.textAlign = col.align
+              applyLanguageAttributes(td, null, { autoDir: true })
               td.innerHTML = safeMarkdownHtml(ownCellValue(row, col.key), formatMarkdown)
               trEl.appendChild(td)
             })
@@ -799,6 +816,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
           if (nodeData.detail) {
             const body = document.createElement('div')
             body.className = 'a2ui-arch-detail-body'
+            applyLanguageAttributes(body, null, { autoDir: true })
             body.innerHTML = safeMarkdownHtml(nodeData.detail, formatMarkdown)
             renderMath(body)
             detailBox.appendChild(body)
@@ -848,31 +866,31 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
 
           const hasShape = Boolean(n.shape)
           const labelY = hasShape ? 23 : 31
-          const maxLabelChars = Math.max(12, Math.floor((n.width - 18) / 6.8))
+          const maxLabelUnits = Math.max(10, Math.floor((n.width - 18) / 6.8))
           const labelEl = svgEl('text', {
             x: n.width / 2,
             y: labelY,
             'text-anchor': 'middle',
             class: 'a2ui-arch-node-label',
           })
-          labelEl.textContent = truncateSvgLabel(n.label, maxLabelChars)
+          labelEl.textContent = truncateSvgLabel(n.label, maxLabelUnits)
           g.appendChild(labelEl)
 
           if (hasShape) {
-            const maxShapeChars = Math.max(14, Math.floor((n.width - 18) / 6.2))
+            const maxShapeUnits = Math.max(12, Math.floor((n.width - 18) / 6.2))
             const shapeText = svgEl('text', {
               x: n.width / 2,
               y: 41,
               'text-anchor': 'middle',
               class: 'a2ui-arch-node-shape',
             })
-            shapeText.textContent = truncateSvgLabel(n.shape, maxShapeChars)
+            shapeText.textContent = truncateSvgLabel(n.shape, maxShapeUnits)
             g.appendChild(shapeText)
           }
 
           if (n.badge) {
             const badgeText = truncateSvgLabel(n.badge, 10)
-            const bw = Math.max(26, badgeText.length * 6.5 + 10)
+            const bw = Math.max(26, Math.ceil(visualTextUnits(badgeText) * 6.5 + 10))
             const bx = n.isStacked ? 6 : n.width - bw - 5
             g.appendChild(svgEl('rect', {
               x: bx,
@@ -926,6 +944,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
         if (comp.caption) {
           const cap = document.createElement('div')
           cap.className = 'a2ui-arch-caption'
+          applyLanguageAttributes(cap, null, { autoDir: true })
           cap.textContent = comp.caption
           el.appendChild(cap)
         }
@@ -1015,6 +1034,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
             if (term.role) {
               const roleEl = document.createElement('div')
               roleEl.className = 'a2ui-formula-term-role'
+              applyLanguageAttributes(roleEl, null, { autoDir: true })
               roleEl.textContent = term.role
               item.appendChild(roleEl)
             }
@@ -1407,6 +1427,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
           if (st.detail) {
             const det = document.createElement('div')
             det.className = 'a2ui-algo-detail'
+            applyLanguageAttributes(det, null, { autoDir: true })
             det.innerHTML = safeMarkdownHtml(st.detail, formatMarkdown)
             body.appendChild(det)
           }
@@ -1953,6 +1974,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
           if (ev.summary) {
             const sumEl = document.createElement('div')
             sumEl.className = 'a2ui-timeline-summary'
+            applyLanguageAttributes(sumEl, null, { autoDir: true })
             sumEl.innerHTML = safeMarkdownHtml(ev.summary, formatMarkdown)
             content.appendChild(sumEl)
           }
@@ -2037,6 +2059,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
 
             const txt = document.createElement('div')
             txt.className = 'a2ui-diff-text'
+            applyLanguageAttributes(txt, null, { autoDir: true })
             txt.innerHTML = safeMarkdownHtml(bodyText, formatMarkdown)
             cell.appendChild(txt)
 
@@ -2319,6 +2342,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
         if (comp.quote) {
           const quoteEl = document.createElement('div')
           quoteEl.className = 'a2ui-citation-quote'
+          applyLanguageAttributes(quoteEl, null, { autoDir: true })
           quoteEl.textContent = comp.quote
           el.appendChild(quoteEl)
         }
@@ -2397,6 +2421,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
   const rootWrap = document.createElement('div')
   rootWrap.className = 'a2ui-surface'
   rootWrap.dataset.surfaceId = store.getSurfaceId()
+  applyLanguageAttributes(rootWrap, null, { autoDir: true })
   const renderedRoot = renderNode(store.getRootId(), 0)
   if (!renderedRoot) return null
   rootWrap.appendChild(renderedRoot)

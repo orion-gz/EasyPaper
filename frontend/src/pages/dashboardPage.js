@@ -14,7 +14,8 @@ import { icon } from '../icons.js'
 import { readPageCount, lastActivityIso, hasReadActivity, computeStreakDays, todayKey, addDaysKey, isWithinDaysLocal, isoToLocalDateKey, keyToLocalDate } from '../readPages.js'
 import { periodStats, sumSecondsByDayRange, formatDuration, deltaDurationHtml, CATEGORY_LABEL, CATEGORY_COLOR_VAR, CATEGORY_ORDER } from './readingHistoryPage.js'
 import { formatTranslationHtml, applyKatexToElement } from '../textFormat.js'
-import { t, formatNumber as intlFormatNumber, formatDate, formatRelativeTime } from '../i18n.js'
+import { applyLanguageAttributes, getLocale, t, formatNumber as intlFormatNumber, formatDate, formatRelativeTime } from '../i18n.js'
+import { getModeSetting } from '../modeSettings.js'
 import { enableAutoAnimateAll } from '../interactiveUi.js'
 
 let renderGeneration = 0
@@ -30,6 +31,34 @@ function emptyNote(text) {
 
 function formatNumber(n) {
   return intlFormatNumber(n || 0)
+}
+
+function resolveDashboardContentLang(documentMode = 'research') {
+  try {
+    return getModeSetting('targetLang', documentMode) || getLocale()
+  } catch {
+    return getLocale()
+  }
+}
+
+function applyDashboardRecommendationLanguage(container, langCode) {
+  if (!container) return
+  container.querySelectorAll('.dash-rec-reason').forEach(node => {
+    applyLanguageAttributes(node, langCode)
+  })
+}
+
+function applyDashboardInsightsLanguage(root, insights, langCode) {
+  const insightList = root?.querySelector('.dash-insight-list')
+  if (!insightList) return
+  const items = (insights || []).slice(0, 4)
+  applyLanguageAttributes(insightList, langCode)
+  insightList.querySelectorAll('.dash-insight-item').forEach((li, idx) => {
+    const textEl = li.querySelector('span:last-child')
+    const item = items[idx]
+    const itemLang = item?.target_lang || (item?.message_code ? getLocale() : langCode)
+    applyLanguageAttributes(textEl, itemLang)
+  })
 }
 
 function relativeTimeKo(iso) {
@@ -686,7 +715,7 @@ function goToGraphNode(nodeId) {
 }
 
 // ── 이벤트 바인딩 ──────────────────────────────────────────────────────
-function attachHandlers(root) {
+function attachHandlers(root, documentMode = 'research') {
   const notice = root.querySelector('[data-resume-notice]')
   if (notice) {
     const preference = notice.querySelector('[data-show-resume]')
@@ -853,6 +882,7 @@ function attachHandlers(root) {
           return
         }
         recsBody.innerHTML = renderRecItemsHtml(recommendations)
+        applyDashboardRecommendationLanguage(recsBody, resolveDashboardContentLang(documentMode))
         if (refreshBtn) refreshBtn.classList.remove('is-hidden')
       } catch (err) {
         console.error('추천 논문 조회 실패:', err)
@@ -970,8 +1000,11 @@ export async function renderDashboardPage(documentMode = 'research') {
     `
 
     applyKatexToElement(el.querySelector('.dash-insight-list'))
+    const contentLang = resolveDashboardContentLang(documentMode)
+    applyDashboardInsightsLanguage(el, insights, contentLang)
+    applyDashboardRecommendationLanguage(el.querySelector('[data-recs-body]'), contentLang)
     enableAutoAnimateAll(['.dash-insight-list', '.dash-activity-list', '.dash-paper-list', '.dash-question-list', '.dash-timeline-list', '[data-recs-body]'], el)
-    attachHandlers(el)
+    attachHandlers(el, documentMode)
   } catch (renderErr) {
     console.error('대시보드 렌더링 예외 발생:', renderErr)
     if (isCurrent()) {

@@ -34,12 +34,15 @@
 .update-onboarding-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr); /* a long stepper must not widen the video past the dialog */
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: break-word;
   gap: 12px;
   padding: clamp(16px, 4vw, 24px);
   overflow-y: auto;
   min-height: 0;
+}
+.update-onboarding-body:lang(ko) {
+  word-break: keep-all;
 }
 .update-onboarding-body .guide-stepper { margin-bottom: 4px; }
 /* Seven slide names do not fit in one row, nor do three on a phone. The heading below names the current slide. */

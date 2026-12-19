@@ -1,7 +1,7 @@
 // One AI panel for every tab. It lives in the shell, follows the focused tab (or split
 // pane), and shows conversations bound to that tab's target. Each target kind plugs in
 // through an adapter (see documentAdapter.js).
-import { loadFeatureNamespaces, t } from '../i18n.js'
+import { applyLanguageAttributes, loadFeatureNamespaces, t } from '../i18n.js'
 import { icon } from '../icons.js'
 import { deleteConversationAPI, fetchSkillsAPI, getConversationMessagesAPI, listConversationsAPI } from '../api.js'
 import { applyKatexToElement } from '../textFormat.js'
@@ -407,6 +407,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const node = element('div', `chat-message ${message.role}`)
     if (message.id != null) node.dataset.messageId = message.id
     const bubble = element('div', 'message-bubble')
+    applyLanguageAttributes(bubble, null, { autoDir: true })
     const actions = element('div', 'message-actions')
     node.append(bubble)
     actions.append(actionButton('clipboard', t('chat:panel.copy'), () => copyText(chatMessageText(bubble))))
@@ -527,6 +528,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const node = element('div', 'chat-message assistant')
     node.dataset.pending = ''
     const bubble = element('div', 'message-bubble')
+    applyLanguageAttributes(bubble, null, { autoDir: true })
     node.append(bubble)
     if (pending.text.trim() || pending.ui || pending.uiBuilding) {
       if (pending.text.trim()) {
@@ -558,6 +560,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   function errorElement(record) {
     const node = element('div', 'chat-message assistant')
     const bubble = element('div', 'message-bubble')
+    applyLanguageAttributes(bubble, null, { autoDir: true })
     const text = element('span', 'chat-error-text')
     text.innerHTML = icon('alertTriangle', 13)
     text.append(`${t('chat:panel.error')} ${record.error.message}`)

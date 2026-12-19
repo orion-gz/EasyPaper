@@ -150,3 +150,69 @@ test('computeArchitectureLayout clears skip edges past stacked cards and brace l
   assert.ok(lrBlk.x + lrBlk.width + lrBlk.rightExtra <= lr.width)
   assert.ok(lrBlk.y - lrBlk.topExtra >= 0)
 })
+
+test('visualTextUnits weights CJK glyphs wider than ASCII', async () => {
+  const mod = await import('../src/a2ui/architectureLayout.js')
+  assert.equal(typeof mod.visualTextUnits, 'function', 'architectureLayout.js must export visualTextUnits')
+  const { visualTextUnits, normalizeNodeStack } = mod
+
+  assert.ok(
+    visualTextUnits('アテンション') > visualTextUnits('hello') * 1.5,
+    `expected visualTextUnits('アテンション') (${visualTextUnits('アテンション')}) > visualTextUnits('hello') * 1.5 (${visualTextUnits('hello') * 1.5})`,
+  )
+  assert.ok(visualTextUnits('注意力') > visualTextUnits('abc') * 1.5)
+  assert.ok(visualTextUnits('어텐션') > visualTextUnits('abc') * 1.5)
+  assert.equal(visualTextUnits(''), 0)
+
+  const cjkStack = normalizeNodeStack({ stack: '×6層' })
+  const asciiStack = normalizeNodeStack({ stack: '×6L' })
+  assert.equal(typeof cjkStack.braceLabelWidth, 'number')
+  assert.ok(
+    cjkStack.braceLabelWidth > asciiStack.braceLabelWidth,
+    `expected braceLabelWidth for '×6層' (${cjkStack.braceLabelWidth}) > '×6L' (${asciiStack.braceLabelWidth})`,
+  )
+  assert.ok(cjkStack.rightExtra > asciiStack.rightExtra)
+
+  const cjkLayout = computeArchitectureLayout(
+    [
+      { id: 'in', label: '入力埋め込み', kind: 'input' },
+      { id: 'attn', label: 'マルチヘッド自己アテンション機構', kind: 'attention', stack: '×6層' },
+      { id: 'out', label: '出力層', kind: 'output' },
+    ],
+    [
+      { from: 'in', to: 'attn' },
+      { from: 'attn', to: 'out' },
+    ],
+    'TB',
+  )
+  const asciiLayout = computeArchitectureLayout(
+    [
+      { id: 'in', label: 'Input Embed!', kind: 'input' },
+      { id: 'attn', label: 'Multi-Head Attn!', kind: 'attention', stack: '×6L' },
+      { id: 'out', label: 'Output', kind: 'output' },
+    ],
+    [
+      { from: 'in', to: 'attn' },
+      { from: 'attn', to: 'out' },
+    ],
+    'TB',
+  )
+  const cjkAttn = cjkLayout.nodes.find(n => n.id === 'attn')
+  const asciiAttn = asciiLayout.nodes.find(n => n.id === 'attn')
+  assert.equal('マルチヘッド自己アテンション機構'.length, 'Multi-Head Attn!'.length)
+  assert.ok(cjkAttn.width > asciiAttn.width, `expected CJK node width (${cjkAttn.width}) > equal-length ASCII node width (${asciiAttn.width})`)
+  assert.ok(cjkAttn.x + cjkAttn.width + cjkAttn.rightExtra <= cjkLayout.width)
+
+  const cjkLr = computeArchitectureLayout(
+    [{ id: 'attn', label: 'マルチヘッドアテンション', kind: 'attention', stack: '×6層' }],
+    [],
+    'LR',
+  )
+  const asciiLr = computeArchitectureLayout(
+    [{ id: 'attn', label: 'MultiHeadAtt', kind: 'attention', stack: '×6L' }],
+    [],
+    'LR',
+  )
+  assert.equal('マルチヘッドアテンション'.length, 'MultiHeadAtt'.length)
+  assert.ok(cjkLr.nodes[0].width > asciiLr.nodes[0].width)
+})

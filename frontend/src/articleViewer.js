@@ -1,4 +1,4 @@
-import { t } from './i18n.js'
+import { applyLanguageAttributes, t } from './i18n.js'
 import { bindSlidingIndicator } from './interactiveUi.js'
 
 export function buildTextAnchor(text, start, end, metadata = {}) {
@@ -95,7 +95,13 @@ function restoreResources(root, annotations, memos, renderMarkdown, onDeleteMemo
 }
 
 export async function mountArticleViewer(options) {
-  const { readerFeatureEnabled = () => true, onReaderPreferences = () => () => {}, container, doc, manifest, sanitize, getTranslation, translationOptions, loadAnnotations, saveAnnotations, loadMemos, saveMemos, renderMarkdown, labels, onCurrentUnit, onOutline, onCapture, onZoom = () => {} } = options
+  const { readerFeatureEnabled = () => true, onReaderPreferences = () => () => {}, container, doc, manifest, sanitize, getTranslation, translationOptions, getTargetLang, loadAnnotations, saveAnnotations, loadMemos, saveMemos, renderMarkdown, labels, onCurrentUnit, onOutline, onCapture, onZoom = () => {} } = options
+  const resolveTargetLang = () => (
+    getTargetLang?.()
+    || (typeof translationOptions === 'function' ? translationOptions()?.targetLang : translationOptions?.targetLang)
+    || doc?.preferred_target_language
+    || null
+  )
   const root = document.createElement('article'); root.className = 'article-viewer'; root.style.setProperty('--article-zoom', '1')
   const toolbar = document.createElement('div'); toolbar.className = 'article-toolbar'
   toolbar.innerHTML = `<div class="article-tabs" role="tablist"><button type="button" class="active" data-tab="snapshot">${labels.snapshot}</button><button type="button" data-tab="original">${labels.original}</button></div><label class="article-search"><span>${labels.search}</span><input type="search" autocomplete="off"></label><button type="button" data-zoom="out" aria-label="${labels.zoomOut}">−</button><button type="button" data-zoom="in" aria-label="${labels.zoomIn}">+</button><button type="button" data-capture>${labels.capture}</button><a class="btn btn-secondary" target="_blank" rel="noopener noreferrer">${labels.openOriginal}</a>`
@@ -116,10 +122,14 @@ export async function mountArticleViewer(options) {
     const source = document.createElement('div'); source.className = 'article-pane article-original'; source.innerHTML = sanitize(unit.block_ids.map(id => blocks.get(id)?.html || '').join(''))
     source.querySelectorAll('img[src^="assets/"]').forEach(image => { image.src = `/api/library/${encodeURIComponent(doc.id)}/article/${image.getAttribute('src')}` })
     const translation = document.createElement('div'); translation.className = 'article-pane article-translation'; translation.dataset.unitIndex = unit.index
+    applyLanguageAttributes(translation, resolveTargetLang())
     if (options.createTranslationPanel) {
       const panel = options.createTranslationPanel(unit.index)
       const content = panel.querySelector(`#trans-content-${unit.index}`)
-      if (content) content.textContent = labels.translationPending
+      if (content) {
+        content.textContent = labels.translationPending
+        applyLanguageAttributes(content, resolveTargetLang())
+      }
       translation.append(panel)
     } else translation.textContent = labels.translationPending
     pair.append(title, source, translation); snapshot.appendChild(pair); syncPanes(pair)
@@ -208,6 +218,9 @@ export async function mountArticleViewer(options) {
     try {
       const data = await getTranslation(index, request.signal)
       if (request.signal.aborted || !data?.translation || content.firstChild !== previousChild) return
+      const lang = data.target_lang || resolveTargetLang()
+      applyLanguageAttributes(pane, lang)
+      if (content !== pane) applyLanguageAttributes(content, lang)
       if (lastTranslations.get(index) !== data.translation) {
         content.textContent = data.translation
         lastTranslations.set(index, data.translation)
@@ -286,6 +299,12 @@ export async function mountArticleViewer(options) {
       for (const request of requests.values()) request.abort()
       lastTranslations.clear()
       requests.clear()
+      const lang = resolveTargetLang()
+      root.querySelectorAll('.article-translation').forEach(pane => {
+        applyLanguageAttributes(pane, lang)
+        const content = pane.querySelector('.trans-page-content')
+        if (content) applyLanguageAttributes(content, lang)
+      })
       pollDelay = 3000
       clearTimeout(pollTimer)
       pollTimer = null

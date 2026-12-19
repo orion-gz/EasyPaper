@@ -10,6 +10,41 @@ let translatingMutations = false
 const localizedTextNodes = new WeakMap()
 const localizedAttributes = new WeakMap()
 
+const RTL_LANGUAGE_CODES = new Set(['ar', 'he', 'fa', 'ur'])
+
+export function isRtlLanguage(code) {
+  if (typeof code !== 'string') return false
+  const primary = code.trim().replace(/_/g, '-').split('-', 1)[0].toLowerCase()
+  return RTL_LANGUAGE_CODES.has(primary)
+}
+
+export function applyLanguageAttributes(element, langCode, { autoDir = false } = {}) {
+  if (!element) return
+  const raw = typeof langCode === 'string' ? langCode.trim().replace(/_/g, '-') : ''
+  const normalized = raw && raw.toLowerCase() !== 'auto' ? raw : ''
+  const setAttr = (name, value) => {
+    if (typeof element.setAttribute === 'function') element.setAttribute(name, value)
+    else element[name] = value
+  }
+  const removeAttr = (name) => {
+    if (typeof element.removeAttribute === 'function') element.removeAttribute(name)
+    else if (element.attributes && Object.hasOwn(element.attributes, name)) delete element.attributes[name]
+    else if (Object.hasOwn(element, name)) delete element[name]
+  }
+  if (normalized) {
+    setAttr('lang', normalized)
+  } else {
+    removeAttr('lang')
+  }
+  if (autoDir) {
+    setAttr('dir', 'auto')
+  } else if (normalized) {
+    setAttr('dir', isRtlLanguage(normalized) ? 'rtl' : 'ltr')
+  } else {
+    removeAttr('dir')
+  }
+}
+
 export function browserLocale() {
   const languages = typeof navigator === 'undefined' ? [] : (navigator.languages || [navigator.language])
   return languages.some((value) => String(value).toLowerCase().startsWith('ko')) ? 'ko' : 'en'

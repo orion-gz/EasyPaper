@@ -1,5 +1,6 @@
 import { extractCitationTitle } from './citationSearch.js'
 import { setStatusState } from './statusState.js'
+import { applyLanguageAttributes } from './i18n.js'
 
 // The ranking of the open paper's references. The sidebar, the highlighted citations and the citation
 // preview all read this one state, so they always show the same relevance.
@@ -106,17 +107,21 @@ export const rankingError = (error, t) => error === 'external_processing_blocked
   ? t('viewer:referenceRanking.blocked') : t('viewer:referenceRanking.error')
 
 // Why the paper cites a reference and what it is about, the same on every surface.
-function explanation(item, t) {
+function explanation(item, t, targetLang = null) {
+  const reason = node('p', '', item.reason)
   const concepts = node('p', 'reference-concepts', item.concepts.join(' · '))
   concepts.setAttribute('aria-label', `${t('viewer:referenceRanking.concepts')}: ${item.concepts.join(', ')}`)
-  return [node('span', 'reference-relation', relationLabel(item.relation, t)), node('p', '', item.reason), concepts]
+  const lang = item?.target_lang || targetLang
+  applyLanguageAttributes(reason, lang)
+  applyLanguageAttributes(concepts, lang)
+  return [node('span', 'reference-relation', relationLabel(item.relation, t)), reason, concepts]
 }
 
 // The part of the citation preview that shows the ranking of the cited references.
-export function renderReferenceCards(container, keys, state, { t, onRun, onAnalyze, reposition }) {
+export function renderReferenceCards(container, keys, state, { t, targetLang = null, onRun, onAnalyze, reposition }) {
   const ranked = keys.filter(key => state.items[key])
   // Unchanged cards stay in place so an update elsewhere does not take the keyboard focus.
-  const signature = JSON.stringify([state.status, state.error, keys.map(key =>
+  const signature = JSON.stringify([state.status, state.error, targetLang || '', keys.map(key =>
     [key, state.items[key], state.pendingKeys.has(key), state.failedKeys.has(key)])])
   if (container.dataset.signature === signature && container.childElementCount) return
   container.dataset.signature = signature
@@ -142,7 +147,7 @@ export function renderReferenceCards(container, keys, state, { t, onRun, onAnaly
       const item = state.items[key]
       const rank = item.rank ? `${t('viewer:referenceRanking.rank', { rank: item.rank })} · ` : ''
       const element = card(key, `${keys.length > 1 ? `[${key}] ` : ''}${rank}${relevanceLabel(item, t)}`)
-      if (item.reason) element.append(...explanation(item, t))
+      if (item.reason) element.append(...explanation(item, t, targetLang))
       else if (state.pendingKeys.has(key)) status(element, t('viewer:referenceRanking.explaining'), 'loading')
       else {
         if (state.failedKeys.has(key)) status(element, t('viewer:referenceRanking.explainError'), 'error')
@@ -181,7 +186,7 @@ export function citationSource(text, title) {
  * The "related work" tab of the reader sidebar. `links` holds the looked-up online links by reference:
  * 'loading', null (none found) or { url, title }.
  */
-export function renderRelatedReferences(container, state, { t, refMap, links, onRun, onJump, onOpenLibrary, onResolve, scholarUrl }) {
+export function renderRelatedReferences(container, state, { t, targetLang = null, refMap, links, onRun, onJump, onOpenLibrary, onResolve, scholarUrl }) {
   const controls = () => [...container.querySelectorAll('button, a[href]')]
   const hadFocus = container.contains(document.activeElement)
   const focusIndex = controls().indexOf(document.activeElement)
@@ -262,7 +267,7 @@ export function renderRelatedReferences(container, state, { t, refMap, links, on
       }
     }
 
-    const [relation, reason, concepts] = explanation(item, t)
+    const [relation, reason, concepts] = explanation(item, t, targetLang)
     const badges = node('div', 'related-reference-badges')
     badges.append(relation)
     if (item.library_doc_id) badges.append(node('span', 'reference-relation', t('viewer:referenceRanking.inLibrary')))

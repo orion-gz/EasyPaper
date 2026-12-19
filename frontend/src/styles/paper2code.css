@@ -298,8 +298,11 @@
   font-size: 13px;
   font-weight: 600;
   line-height: 1.35;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
+}
+.p2c-paper-option-title:lang(ko) {
+  word-break: keep-all;
 }
 
 .p2c-paper-option-meta {
@@ -720,8 +723,11 @@ body.light-theme .p2c-badge-ineligible { color: #b45309; }
   font-size: 18px;
   font-weight: 700;
   line-height: 1.35;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
+}
+.p2c-pregen-title:lang(ko) {
+  word-break: keep-all;
 }
 
 .p2c-pregen-subtitle {
@@ -1269,8 +1275,11 @@ body.light-theme .p2c-elig-box.is-failed .p2c-elig-head { color: #b45309; }
   font-size: 13px;
   font-weight: 600;
   line-height: 1.35;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
+}
+.p2c-nav-item-title:lang(ko) {
+  word-break: keep-all;
 }
 
 .p2c-nav-verify {

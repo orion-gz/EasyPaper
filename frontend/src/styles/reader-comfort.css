@@ -90,8 +90,11 @@ body.light-theme #reader-command-dialog input::placeholder {
   font-size: 12px;
   line-height: 1.45;
   flex-shrink: 0;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
+}
+#reader-command-help:lang(ko) {
+  word-break: keep-all;
 }
 .reader-command-close {
   display: inline-flex;
@@ -239,8 +242,11 @@ body.light-theme #reader-command-dialog input::placeholder {
   font-weight: 580;
   line-height: 1.4;
   color: var(--text-primary);
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
+}
+#reader-command-results strong.reader-command-item-title:lang(ko) {
+  word-break: keep-all;
 }
 .reader-command-match {
   background: color-mix(in srgb, var(--control-accent) 20%, transparent);
@@ -256,8 +262,11 @@ body.light-theme #reader-command-dialog input::placeholder {
   font-size: 12px;
   line-height: 1.45;
   color: var(--text-secondary);
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
+}
+#reader-command-results p.reader-command-item-detail:lang(ko) {
+  word-break: keep-all;
 }
 #reader-command-results p.reader-command-item-detail:empty { display: none; }
 

@@ -91,7 +91,7 @@ import { globalReadingTimeActivityTracker } from './readingTimeActivity.js'
 import { compareDocsByLastRead } from './readPages.js'
 import { findCitationMarkers, findReferenceEntryMarkers } from './citationMarkers.js'
 import { buildScholarSearchUrl, extractCitationTitle } from './citationSearch.js'
-import { changeLocale, getLocale, initI18n, loadFeatureNamespaces, loadNamespaces, t } from './i18n.js'
+import { applyLanguageAttributes, changeLocale, getLocale, initI18n, loadFeatureNamespaces, loadNamespaces, t } from './i18n.js'
 import { saveUserLanguagePreferences, saveDocumentLanguageOverride } from './languagePreferences.js'
 import { canRetryTranslationTask, isTranslationTaskRunning, shouldRetryFailedTranslationTask } from './translationTaskState.js'
 import { applyUiScale, loadUiScale, saveUiScale, syncSelectValue, syncUiScaleControl } from './uiScale.js'
@@ -2667,10 +2667,13 @@ function renderInsightContent(contentEl, kind, text) {
     return
   }
 
+  const targetLang = getTranslationOptions().targetLang
+
   if (kind === 'keywords') {
     const structured = parseStructuredVocabulary(text)
     if (structured) {
       contentEl.innerHTML = renderStructuredVocabulary(structured)
+      contentEl.querySelectorAll('.insight-keyword-def').forEach(node => applyLanguageAttributes(node, targetLang))
       return
     }
     const items = parseKeywordItems(text)
@@ -2684,8 +2687,10 @@ function renderInsightContent(contentEl, kind, text) {
           <span class="insight-keyword-def">${formatTranslationHtml(it.def)}</span>
         </div>`
     }).join('')}</div>`
+    contentEl.querySelectorAll('.insight-keyword-def').forEach(node => applyLanguageAttributes(node, targetLang))
   } else {
     contentEl.innerHTML = `<div class="insight-summary-box">${formatTranslationHtml(text)}</div>`
+    applyLanguageAttributes(contentEl.querySelector('.insight-summary-box'), targetLang)
   }
 
   applyKatexToElement(contentEl)
@@ -2773,6 +2778,7 @@ function renderTransContent(pageNum, text, cached = false) {
     renderedTranslationContent.get(contentEl) === text &&
     contentEl.querySelector('.trans-text')
   ) {
+    applyLanguageAttributes(contentEl.querySelector('.trans-text'), getTranslationOptions().targetLang)
     const badge = contentEl.querySelector('.cached-badge')
     if (cached && !badge) {
       const cachedBadge = document.createElement('div')
@@ -2803,6 +2809,7 @@ function renderTransContent(pageNum, text, cached = false) {
   }
   const el = document.createElement('div')
   el.className = 'trans-text'
+  applyLanguageAttributes(el, getTranslationOptions().targetLang)
   el.innerHTML = formatTranslationHtml(text)
   contentEl.appendChild(el)
   // KaTeX 로드된 경우 즉시 pending 수식 처리
@@ -11467,10 +11474,17 @@ function setPrimerModeCopy(isOverview) {
 
 function renderPrimerContent(doc, data, mode) {
   const displayTitle = (doc.metadata && doc.metadata.title) ? doc.metadata.title : doc.filename
+  const primerLang = data?.target_lang || getTranslationOptions().targetLang
   const isAdaptive = hasAdaptiveBriefing(data)
   if (primerAdaptiveSections) {
     primerAdaptiveSections.classList.toggle('hidden', !isAdaptive)
     primerAdaptiveSections.innerHTML = isAdaptive ? renderAdaptiveBriefingHtml(data, { suggestedQuestions: t('common:briefing.suggestedQuestions') }) : ''
+    if (isAdaptive) {
+      applyLanguageAttributes(primerAdaptiveSections, primerLang)
+      primerAdaptiveSections.querySelectorAll('.primer-adaptive-content').forEach(node => {
+        applyLanguageAttributes(node, primerLang)
+      })
+    }
   }
   primerTabsBar?.classList.toggle('hidden', isAdaptive)
   document.querySelectorAll('.primer-tab-panel').forEach(panel => panel.classList.toggle('hidden', isAdaptive))
@@ -11487,6 +11501,7 @@ function renderPrimerContent(doc, data, mode) {
 
   if (data.hook) {
     renderPrimerRichText(primerHookText, data.hook)
+    applyLanguageAttributes(primerHookText, primerLang)
     primerHookSection.classList.remove('hidden')
   } else {
     primerHookSection.classList.add('hidden')
@@ -11494,11 +11509,13 @@ function renderPrimerContent(doc, data, mode) {
 
   const questions = data.questions || []
   primerQuestions.innerHTML = questions.map(q => `<li>${formatTranslationHtml(q)}</li>`).join('')
+  applyLanguageAttributes(primerQuestions, primerLang)
   primerQuestionsSection.classList.toggle('hidden', questions.length === 0)
   applyKatexToElement(primerQuestions)
 
   const checklist = data.checklist || []
   primerChecklist.innerHTML = checklist.map(c => `<li>${formatTranslationHtml(c)}</li>`).join('')
+  applyLanguageAttributes(primerChecklist, primerLang)
   primerChecklistSection.classList.toggle('hidden', checklist.length === 0)
   applyKatexToElement(primerChecklist)
 
@@ -11510,9 +11527,13 @@ function renderPrimerContent(doc, data, mode) {
   }
 
   renderPrimerLineage(data)
+  applyLanguageAttributes(primerLineageText, primerLang)
   renderPrimerFeynman(data)
+  applyLanguageAttributes(primerFeynmanText, primerLang)
   renderPrimerExperimentFlow(data)
+  applyLanguageAttributes(primerExperimentFlow, primerLang)
   renderPrimerGlossary(data)
+  applyLanguageAttributes(primerGlossary, primerLang)
   renderPrimerCitationGraph(primerGraph, data.citation_graph, mode)
 
   switchPrimerTab('overview')
@@ -12008,6 +12029,7 @@ let relatedReferenceLinks = new Map()
 function renderRelatedReferencesPanel() {
   renderRelatedReferences(relatedReferencesPanel, referenceRankingController.getState(), {
     t, refMap: state.referenceMap || {}, links: relatedReferenceLinks, scholarUrl: buildScholarSearchUrl,
+    targetLang: referenceRankingLanguage || getTranslationOptions().targetLang,
     onRun: referenceRankingController.run, onJump: jumpToCitation,
     onOpenLibrary: id => openFromLibrary({ id }), onResolve: resolveRelatedReference,
   })
@@ -16491,6 +16513,7 @@ function getOrCreateFigurePreviewTooltip() {
     },
     onChange: items => renderFigureExplanations(el, items, {
       t,
+      targetLang: getTranslationOptions().targetLang,
       run: (key, force) => el.explanationController.run(key, force),
       reposition: () => {
         if (el === figurePreviewTooltipEl && !pinnedFigurePreviews.has(el)) positionFigurePreviewTooltip()
@@ -16990,7 +17013,9 @@ function renderCitationTooltipRanking() {
   if (!citationTooltipBoxEl) return
   renderReferenceCards(citationTooltipEl.querySelector('.citation-tooltip-analysis'), citationTooltipReferences.map(ref => ref.key),
     referenceRankingController.getState(), {
-      t, onRun: referenceRankingController.run, onAnalyze: referenceRankingController.analyze, reposition: positionCitationTooltip,
+      t,
+      targetLang: referenceRankingLanguage || getTranslationOptions().targetLang,
+      onRun: referenceRankingController.run, onAnalyze: referenceRankingController.analyze, reposition: positionCitationTooltip,
     })
 }
 
@@ -19809,6 +19834,9 @@ async function loadPDFOutline({ preparing = false } = {}) {
       }
       result.hidden = false
       result.innerHTML = renderChapterSummaryHtml(response.summary, { title: chapter.title, keyPoints: t('viewer:chapter.keyPoints'), terms: t('viewer:chapter.terms'), limitations: t('viewer:chapter.limitations') })
+      const chapterSummaryLang = response?.target_lang || response?.summary?.target_lang || getTranslationOptions().targetLang
+      applyLanguageAttributes(result, chapterSummaryLang)
+      result.querySelectorAll('.outline-summary-detail').forEach(node => applyLanguageAttributes(node, chapterSummaryLang))
       setAiLabel(button, t('viewer:chapter.viewAgain'))
     } catch (error) {
       showToast(error.message || t('viewer:chapter.failed'), 'error')
@@ -19866,6 +19894,9 @@ async function loadPDFOutline({ preparing = false } = {}) {
           }
           const panel = document.createElement('div'); panel.className = 'outline-summary-result'
           panel.innerHTML = renderFullSummaryHtml(status.summary, { title: t('viewer:chapter.fullTitle'), keyPoints: t('viewer:chapter.keyPoints'), connections: t('viewer:chapter.connections'), limitations: t('viewer:chapter.limitations') })
+          const fullSummaryLang = status?.target_lang || status?.summary?.target_lang || getTranslationOptions().targetLang
+          applyLanguageAttributes(panel, fullSummaryLang)
+          panel.querySelectorAll('.outline-summary-detail').forEach(node => applyLanguageAttributes(node, fullSummaryLang))
           fullButton.after(panel); setAiLabel(fullButton, t('viewer:chapter.fullView'))
         } catch (error) {
           if (!fullCancelRequested) showToast(error.message || t('viewer:chapter.fullFailed'), 'error')
@@ -20149,6 +20180,7 @@ async function renderArticleDocument(doc) {
     sanitize: html => DOMPurify.sanitize(html, { ADD_ATTR: ['data-block-id', 'data-original-url'] }),
     createTranslationPanel: page => createTransBlock(page),
     getTranslation: (page, signal) => getPageTranslation(doc.id, page, getTranslationOptions(doc.document_mode || 'research'), signal),
+    getTargetLang: () => getTranslationOptions(doc.document_mode || 'research').targetLang,
     getTranslationJob: signal => getJobStatus(doc.id, signal),
     isJobRunning: isTranslationTaskRunning,
     loadAnnotations: () => loadAnnotations(doc.id), saveAnnotations: value => saveAnnotations(doc.id, value),
