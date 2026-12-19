@@ -130,6 +130,28 @@ async def _finish_stderr_drain(stderr_task) -> str:
         return ""
     return data.decode("utf-8", errors="replace") if data else ""
 
+_LANGUAGE_SPECIFIC_RULES: dict[str, str] = {
+    "ja": (
+        "Use consistent Japanese academic plain style (だ・である調) throughout; "
+        "do not mix です・ます調. Keep established English technical terms and "
+        "model/dataset names consistent with the glossary."
+    ),
+    "zh-Hant": (
+        "Use Traditional Chinese academic terminology standard in Taiwan/Hong Kong "
+        "(e.g., 演算法, 網路, 資訊, 強健性) rather than character-converting Mainland Simplified terms."
+    ),
+    "hi": (
+        "Write natural academic Hindi while preserving established English STEM/CS technical terms "
+        "(transliterated or in original English where researchers normally keep them); avoid forced "
+        "archaic Sanskrit neologisms. Keep ASCII Arabic numerals (0-9) and standard SI/engineering units."
+    ),
+    "bn": (
+        "Write natural academic Bengali while preserving established English STEM technical terms, "
+        "ASCII numerals (0-9), and standard units."
+    ),
+}
+
+
 def build_translation_prompt(
     text: str,
     source_lang: str,
@@ -149,10 +171,14 @@ def build_translation_prompt(
     preview_locale: str = "en",
 ) -> str:
     """Build the provider-neutral English translation prompt."""
-    from services.languages import language_name
+    from services.languages import language_name, normalize_document_language
 
     source_name = language_name(source_lang)
     target_name = language_name(target_lang)
+    try:
+        canonical_target = normalize_document_language(target_lang)
+    except ValueError:
+        canonical_target = target_lang
     if source_lang in {"auto", "mul", "und"}:
         language_instruction = (
             f"Identify the source language for each passage. Output only {target_name} "
@@ -173,11 +199,16 @@ def build_translation_prompt(
         document_policy_rules,
         style_rules.get(style, style_rules["academic"]),
         "Prefer terminology actually used by specialists writing in the target language. Preserve established untranslated technical terms, model names, dataset names, product names, and proper nouns.",
+    ]
+    lang_rule = _LANGUAGE_SPECIFIC_RULES.get(canonical_target)
+    if lang_rule and (canonical_target != "ja" or style == "academic"):
+        rules.append(lang_rule)
+    rules.extend([
         "Preserve paragraph breaks, URLs, DOIs, author names, email addresses, numbers, dates, units, code, commands, paths, and identifiers.",
         "Return the result immediately, without a preface, commentary, notes, or a translation label.",
         "Preserve every sentence marker such as [S0] or [S3:I] exactly once and in order. Never merge two source markers or invent a marker.",
         "Preserve **bold spans** using the same Markdown delimiters. Do not add bold elsewhere.",
-    ]
+    ])
     rules.append(
         "Omit mathematical expressions." if ignore_math
         else "Preserve mathematical meaning, variables, labels, and equation numbers; use valid LaTeX delimiters where needed."

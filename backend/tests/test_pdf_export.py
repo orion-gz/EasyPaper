@@ -146,7 +146,7 @@ def test_generate_pdf_shows_placeholder_for_page_without_translation(sample_pdf)
     """일부 페이지만 번역이 있는 경우, 번역이 없는 페이지는 페어링이 깨지지
     않도록 안내 문구만 표시하고 페이지 자체는 그대로 유지해야 한다."""
     translations = {"1": "트랜스포머 아키텍처는 셀프 어텐션 메커니즘에 의존합니다."}
-    result = generate_annotated_pdf(sample_pdf, {}, translations, {})
+    result = generate_annotated_pdf(sample_pdf, {}, translations, {}, ui_locale="ko")
     doc = fitz.open("pdf", result)
     assert doc.page_count == 2
     assert "번역 없음" in doc[1].get_text()
@@ -201,3 +201,243 @@ def test_generate_article_pdf_includes_pairs_annotations_and_memos(tmp_path):
     assert "Translated body" in text
     assert "Source body" in text
     assert "Memo body" in text
+
+
+def test_non_mathtext_scripts_bypass_matplotlib(monkeypatch):
+    import services.pdf_export as pdf_export
+
+    rendered_formulas: list[str] = []
+
+    def fake_render(formula: str, fontsize: float) -> str:
+        rendered_formulas.append(formula)
+        return f'<img data-formula="{formula}">'
+
+    monkeypatch.setattr(pdf_export, "_render_formula_img_tag", fake_render)
+
+    non_mathtext_cases = [
+        ("$\\text{注意} + x$", "注意"),
+        ("$\\text{ここで}$", "ここで"),
+        ("$\\text{यहाँ}$", "यहाँ"),
+        ("$\\text{هنا}$", "هنا"),
+        ("$\\text{여기서}$", "여기서"),
+    ]
+    for expr, expected_text in non_mathtext_cases:
+        rendered_formulas.clear()
+        html = pdf_export._inline_content_to_html(f"Prefix {expr} suffix", 10.5)
+        assert rendered_formulas == [], f"Unexpected mathtext render for {expr}"
+        assert expected_text in html
+        assert "<img " not in html
+
+    rendered_formulas.clear()
+    pure_html = pdf_export._inline_content_to_html("Formula $x^2 + \\alpha$ end", 10.5)
+    assert rendered_formulas == ["x^2 + \\alpha"]
+    assert '<img data-formula="x^2 + \\alpha">' in pure_html
+
+
+def test_export_pdf_uses_localized_labels_and_rtl(sample_pdf, monkeypatch):
+    htmlbox_calls: list[str] = []
+    textbox_calls: list[tuple[tuple, dict]] = []
+
+    orig_insert_htmlbox = fitz.Page.insert_htmlbox
+    orig_insert_textbox = fitz.Page.insert_textbox
+
+    def spy_htmlbox(self, rect, buffer, *args, **kwargs):
+        htmlbox_calls.append(str(buffer))
+        return orig_insert_htmlbox(self, rect, buffer, *args, **kwargs)
+
+    def spy_textbox(self, rect, buffer, *args, **kwargs):
+        textbox_calls.append(((rect, buffer, *args), kwargs))
+        return orig_insert_textbox(self, rect, buffer, *args, **kwargs)
+
+    monkeypatch.setattr(fitz.Page, "insert_htmlbox", spy_htmlbox)
+    monkeypatch.setattr(fitz.Page, "insert_textbox", spy_textbox)
+
+    translations = {"1": "تعتمد بنية المحول على آليات الانتباه الذاتي."}
+    memos = {"page_1": [{"content": "Important note", "sentenceText": "self-attention mechanisms"}]}
+    result = generate_annotated_pdf(
+        sample_pdf, {}, translations, memos, target_lang="ar", ui_locale="en"
+    )
+
+    assert any('dir="rtl"' in html for html in htmlbox_calls)
+    assert not any(kwargs.get("fontname") == "korea" for _, kwargs in textbox_calls)
+
+    doc = fitz.open("pdf", result)
+    assert doc.page_count >= 3
+    page2_text = doc[1].get_text()
+    assert "(No translation)" in page2_text
+    assert "번역 없음" not in page2_text
+
+    memo_text = "\n".join(doc[i].get_text() for i in range(2, doc.page_count))
+    assert "Memos" in memo_text
+    assert "Page 1" in memo_text
+    assert "메모" not in memo_text
+    assert "페이지" not in memo_text
+    doc.close()
+
+
+def test_export_pdf_filename_localized(sample_pdf, isolated_dirs, test_client):
+    import shutil
+    from urllib.parse import unquote
+
+    doc_dir = isolated_dirs["library_dir"] / "export-doc"
+    doc_dir.mkdir(parents=True, exist_ok=True)
+    pdf_dest = doc_dir / "document.pdf"
+    shutil.copyfile(sample_pdf, pdf_dest)
+    isolated_dirs["db"].db_save_document("export-doc", "testuser", "paper.pdf", str(pdf_dest), 2, {})
+
+    cases = [
+        ("en", "paper_translated_annotated.pdf"),
+        ("ja", "paper_翻訳_注釈.pdf"),
+        ("zh-Hans", "paper_翻译_批注.pdf"),
+        ("ko", "paper_번역_주석.pdf"),
+    ]
+    for locale, expected_filename in cases:
+        resp = test_client.post(
+            "/api/library/export-doc/export-pdf",
+            json={"annotations": {}, "memos": {}, "ui_locale": locale},
+        )
+        assert resp.status_code == 200
+        disposition = resp.headers["content-disposition"]
+        assert "filename*=UTF-8''" in disposition
+        encoded = disposition.split("filename*=UTF-8''", 1)[1].split(";", 1)[0].strip()
+        decoded = unquote(encoded)
+        assert decoded == expected_filename
+        if locale != "ko":
+            assert "_번역_주석.pdf" not in decoded
+
+    # Omitted ui_locale falls back to user's saved ui_locale via resolve_output_language
+    isolated_dirs["db"].db_upsert_language_settings("testuser", "ja", "auto", "ja", "bilingual")
+    resp_default = test_client.post(
+        "/api/library/export-doc/export-pdf",
+        json={"annotations": {}, "memos": {}},
+    )
+    assert resp_default.status_code == 200
+    encoded = resp_default.headers["content-disposition"].split("filename*=UTF-8''", 1)[1].split(";", 1)[0].strip()
+    assert unquote(encoded) == "paper_翻訳_注釈.pdf"
+
+
+def test_generate_article_pdf_localized_and_rtl(tmp_path, monkeypatch):
+    from services.pdf_export import generate_article_pdf
+
+    htmlbox_calls: list[str] = []
+    text_calls: list[dict] = []
+    orig_insert_htmlbox = fitz.Page.insert_htmlbox
+    orig_insert_text = fitz.Page.insert_text
+
+    def spy_htmlbox(self, rect, buffer, *args, **kwargs):
+        htmlbox_calls.append(str(buffer))
+        return orig_insert_htmlbox(self, rect, buffer, *args, **kwargs)
+
+    def spy_text(self, *args, **kwargs):
+        text_calls.append(kwargs)
+        return orig_insert_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(fitz.Page, "insert_htmlbox", spy_htmlbox)
+    monkeypatch.setattr(fitz.Page, "insert_text", spy_text)
+
+    manifest = {
+        "blocks": [{"id": "b1", "html": "<p>Source</p>", "text": "Source"}],
+        "units": [
+            {"index": 1, "id": "s1", "title": "Section One", "block_ids": ["b1"]},
+            {"index": 2, "id": "s2", "title": "Section Two", "block_ids": ["b1"]},
+        ],
+    }
+    pdf_bytes = generate_article_pdf(
+        manifest,
+        {"1": "نص مترجم"},
+        {"section_1": [{"content": "Note", "sentenceText": "Source"}]},
+        annotations={"section_1": [{"type": "highlight", "text": "Source", "color": "#eab308"}]},
+        article_dir=str(tmp_path),
+        target_lang="ar",
+        ui_locale="ja",
+    )
+    assert any('dir="rtl"' in html for html in htmlbox_calls)
+    assert not any(kwargs.get("fontname") == "korea" for kwargs in text_calls)
+
+    pdf = fitz.open(stream=pdf_bytes, filetype="pdf")
+    full_text = "\n".join(page.get_text() for page in pdf)
+    assert "翻訳なし" in full_text
+    assert "メモ" in full_text
+    assert "번역 없음" not in full_text
+    pdf.close()
+
+
+def test_markdown_export_uses_localized_labels(isolated_dirs, monkeypatch):
+    import services.translation_job as tj
+
+    monkeypatch.setattr(tj, "LIBRARY_DIR", str(isolated_dirs["library_dir"]))
+    isolated_dirs["db"].db_save_document("md-doc", "testuser", "paper.pdf", "/tmp/paper.pdf", 1, {})
+    isolated_dirs["library"].save_translation("md-doc", 1, '{"translation": "Translated text", "sentences": []}', "suf")
+
+    expected = {
+        "en": ("## Page 1", "> EasyPaper Translation"),
+        "ko": ("## 1페이지", "> EasyPaper 번역본"),
+        "ja": ("## 1ページ", "> EasyPaper 翻訳版"),
+        "zh-Hans": ("## 第 1 页", "> EasyPaper 译文"),
+    }
+    for locale, (page_heading, subtitle_prefix) in expected.items():
+        tj._save_page_md("md-doc", 1, "Translated text", suffix="suf", ui_locale=locale)
+        page_md = (isolated_dirs["library_dir"] / "md-doc" / "md" / "page_1_suf.md").read_text(encoding="utf-8")
+        assert page_md.startswith(f"{page_heading}\n\nTranslated text")
+
+        tj._build_full_md("md-doc", [{"page_num": 1}], suffix="suf", ui_locale=locale)
+        full_md = (isolated_dirs["library_dir"] / "md-doc" / "translation_suf.md").read_text(encoding="utf-8")
+        assert subtitle_prefix in full_md
+        assert page_heading in full_md
+        if locale != "ko":
+            assert "페이지" not in full_md
+            assert "번역본" not in full_md
+
+
+@pytest.mark.asyncio
+async def test_run_job_passes_resolved_ui_locale_to_md_exports(isolated_dirs, monkeypatch):
+    import services.translation_job as tj
+
+    monkeypatch.setattr(tj, "LIBRARY_DIR", str(isolated_dirs["library_dir"]))
+    isolated_dirs["db"].db_upsert_language_settings("alice", "ja", "auto", "ja", "bilingual")
+    isolated_dirs["db"].db_save_document("job-md-doc", "alice", "paper.pdf", "/tmp/paper.pdf", 1, {"title": "Paper"})
+
+    async def fake_translate_page(*args, **kwargs):
+        return "[S0] テスト翻訳である。"
+
+    monkeypatch.setattr(tj, "_translate_page", fake_translate_page)
+    monkeypatch.setattr(tj, "_save_job", lambda *args, **kwargs: None)
+    monkeypatch.setattr(tj, "get_pdf_path", lambda _sid: None)
+
+    pages = [{"page_num": 1, "text": "Test translation."}]
+    job = {
+        "session_id": "job-md-doc",
+        "status": "running",
+        "total_pages": 1,
+        "target_pages": [1],
+        "completed_pages": [],
+        "failed_pages": [],
+        "options": {
+            "target_lang": "ja",
+            "source_lang": "en",
+            "style": "academic",
+            "ignore_math": False,
+            "ignore_table": True,
+            "ignore_refs": False,
+        },
+    }
+    # Prevent post-translation research graph / tag LLM side effects
+    import services.paper_tags as paper_tags
+    import services.knowledge_graph as kg
+    async def noop_async(*args, **kwargs):
+        return None
+    monkeypatch.setattr(paper_tags, "classify_and_store_paper_tags", noop_async)
+    monkeypatch.setattr(kg, "sync_document_for_graph", noop_async)
+    monkeypatch.setattr(kg, "verify_relations_for_document", noop_async)
+
+    await tj._run_job("job-md-doc", pages, job)
+
+    from services.document_policy import translation_cache_suffix
+    suffix = translation_cache_suffix("research", "research_paper", "ja", "academic", False, True, False, "en")
+    page_md = (isolated_dirs["library_dir"] / "job-md-doc" / "md" / f"page_1_{suffix}.md").read_text(encoding="utf-8")
+    full_md = (isolated_dirs["library_dir"] / "job-md-doc" / f"translation_{suffix}.md").read_text(encoding="utf-8")
+    assert page_md.startswith("## 1ページ\n\n")
+    assert "> EasyPaper 翻訳版" in full_md
+    assert "## 1ページ" in full_md
+    assert "페이지" not in full_md
+    assert "번역본" not in full_md

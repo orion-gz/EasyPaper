@@ -961,6 +961,7 @@ class ExportPdfRequest(BaseModel):
     ignore_math: Optional[bool] = None
     ignore_table: Optional[bool] = None
     ignore_refs: Optional[bool] = None
+    ui_locale: Optional[str] = None
 
 
 @router.post("/library/{doc_id}/export-pdf")
@@ -977,7 +978,17 @@ async def export_annotated_pdf(
     doc = require_owned_document(doc_id, current_user)
     pdf_path = doc.get("pdf_path") if doc.get("content_kind") == "html_article" else get_pdf_path(doc_id)
     if not pdf_path:
-        raise HTTPException(status_code=404, detail="문서 파일을 찾을 수 없습니다.")
+        raise HTTPException(status_code=404, detail="Document file not found.")
+
+    from services.languages import resolve_output_language
+    from services.pdf_export import get_export_labels
+
+    ui_locale = resolve_output_language(
+        scope="ui", requested=payload.ui_locale, username=current_user
+    )
+    resolved_target_lang = resolve_output_language(
+        scope="document", requested=payload.target_lang, doc=doc, username=current_user
+    )
 
     suffix = _document_translation_suffix(
         doc, payload.target_lang, payload.style, payload.ignore_math,
@@ -997,19 +1008,33 @@ async def export_annotated_pdf(
         if doc.get("content_kind") == "html_article":
             from services.pdf_export import generate_article_pdf
             manifest = json.loads(Path(pdf_path).read_text(encoding="utf-8"))
-            pdf_bytes = generate_article_pdf(manifest, translations, payload.memos, payload.annotations, str(Path(pdf_path).parent))
+            pdf_bytes = generate_article_pdf(
+                manifest,
+                translations,
+                payload.memos,
+                payload.annotations,
+                str(Path(pdf_path).parent),
+                target_lang=resolved_target_lang,
+                ui_locale=ui_locale,
+            )
         else:
             from services.pdf_export import generate_annotated_pdf
             pdf_bytes = generate_annotated_pdf(
-                pdf_path, payload.annotations, translations, payload.memos
+                pdf_path,
+                payload.annotations,
+                translations,
+                payload.memos,
+                target_lang=resolved_target_lang,
+                ui_locale=ui_locale,
             )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"PDF 생성 실패: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to generate PDF: {str(e)}")
 
     from fastapi.responses import Response
     from urllib.parse import quote
     base_filename = (doc.get("filename") or "document").rsplit(".", 1)[0]
-    export_filename = f"{base_filename}_번역_주석.pdf"
+    filename_suffix = get_export_labels(ui_locale)["pdf_filename_suffix"]
+    export_filename = f"{base_filename}{filename_suffix}"
     encoded_filename = quote(export_filename)
     return Response(
         content=pdf_bytes,
