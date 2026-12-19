@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import Optional
+from typing import Literal, Optional
 
 
 class UploadResponse(BaseModel):
@@ -15,6 +15,8 @@ class UploadResponse(BaseModel):
     detected_source_language: str = "und"
     source_language_confidence: Optional[float] = None
     preferred_target_language: Optional[str] = None
+    reading_mode_override: Optional[Literal["bilingual", "source_only"]] = None
+    effective_reading_mode: Literal["bilingual", "source_only"] = "bilingual"
     translation_skipped_reason: Optional[str] = None
     source_origin: str = "local"
     content_kind: str = "pdf"

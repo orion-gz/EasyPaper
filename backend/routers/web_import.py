@@ -137,14 +137,86 @@ async def import_url(body: UrlImportRequest, current_user: str = Depends(get_cur
         from services.context_retrieval import index_document_chunks
         index_document_chunks(doc_id, pages)
         from routers.upload import sessions
-        sessions[doc_id] = {"pdf_path": str(manifest_path), "filename": f"{manifest['title']}.html", "pages": pages, "total_pages": len(pages), "metadata": metadata, "from_library": True, "username": current_user, "document_mode": body.document_mode, "document_type": body.document_type, "classification_status": classification_status, "processing_options": body.model_dump(exclude={"url", "upload_id"}), "source_language": source_lang, "detected_source_language": detection["language"], "source_language_confidence": detection["confidence"], "preferred_target_language": target_lang, "processing_policy": "inherit", "content_revision": 1, "parser_engine": "readability", "parser_version": "1", "content_kind": "html_article", "source_origin": "web"}
+        from services.db import db_get_language_settings
+        from services.languages import DOCUMENT_LANGUAGE_CODES, resolve_source_language
+        from services.library import attach_reading_mode
+        user_settings = db_get_language_settings(current_user)
+        resolved_source = resolve_source_language(
+            {"detected_source_language": str(detection["language"])}, source_lang,
+        )
+        session_doc = attach_reading_mode(
+            {
+                "pdf_path": str(manifest_path),
+                "filename": f"{manifest['title']}.html",
+                "pages": pages,
+                "total_pages": len(pages),
+                "metadata": metadata,
+                "from_library": True,
+                "username": current_user,
+                "document_mode": body.document_mode,
+                "document_type": body.document_type,
+                "classification_status": classification_status,
+                "processing_options": body.model_dump(exclude={"url", "upload_id"}),
+                "source_language": source_lang,
+                "detected_source_language": str(detection["language"]),
+                "source_language_confidence": float(detection["confidence"]),
+                "preferred_target_language": target_lang,
+                "processing_policy": "inherit",
+                "content_revision": 1,
+                "parser_engine": "readability",
+                "parser_version": "1",
+                "content_kind": "html_article",
+                "source_origin": "web",
+            },
+            user_settings=user_settings,
+        )
+        translation_skipped_reason = None
+        if resolved_source not in DOCUMENT_LANGUAGE_CODES:
+            translation_skipped_reason = "unsupported_source_language"
+        elif resolved_source == target_lang:
+            translation_skipped_reason = "same_source_and_target_language"
+        elif session_doc["effective_reading_mode"] == "source_only":
+            translation_skipped_reason = "source_only_mode"
+        session_doc["translation_skipped_reason"] = translation_skipped_reason
+        sessions[doc_id] = session_doc
         if body.classification_method == "ai":
             from services.document_classification import start_classification_task
             start_classification_task(doc_id, manifest["title"], pages)
-        elif body.translation_mode == "auto" and len(pages) < 50 and (source_lang if source_lang != "auto" else detection["language"]) != target_lang:
+        elif (
+            body.translation_mode == "auto"
+            and len(pages) < 50
+            and translation_skipped_reason is None
+        ):
             from services.translation_job import start_job
-            start_job(doc_id, pages, target_lang=target_lang, source_lang=source_lang if source_lang != "auto" else detection["language"], style=body.style, ignore_math=body.ignore_math, ignore_table=body.ignore_table, ignore_refs=body.ignore_refs)
-        return UploadResponse(session_id=doc_id, filename=f"{manifest['title']}.html", total_pages=len(pages), file_size_mb=round(downloaded_size / 1048576, 2), metadata=metadata, document_mode=body.document_mode, document_type=body.document_type, classification_status=classification_status, source_language=source_lang, detected_source_language=str(detection["language"]), source_language_confidence=float(detection["confidence"]), preferred_target_language=target_lang, source_origin="web", content_kind="html_article", source_url=body.url, canonical_url=manifest["canonical_url"], fetched_at=manifest["fetched_at"], total_units=len(pages), capabilities=_capabilities("html_article"))
+            start_job(
+                doc_id, pages, target_lang=target_lang, source_lang=resolved_source,
+                style=body.style, ignore_math=body.ignore_math,
+                ignore_table=body.ignore_table, ignore_refs=body.ignore_refs,
+            )
+        return UploadResponse(
+            session_id=doc_id,
+            filename=f"{manifest['title']}.html",
+            total_pages=len(pages),
+            file_size_mb=round(downloaded_size / 1048576, 2),
+            metadata=metadata,
+            document_mode=body.document_mode,
+            document_type=body.document_type,
+            classification_status=classification_status,
+            source_language=source_lang,
+            detected_source_language=str(detection["language"]),
+            source_language_confidence=float(detection["confidence"]),
+            preferred_target_language=target_lang,
+            reading_mode_override=session_doc["reading_mode_override"],
+            effective_reading_mode=session_doc["effective_reading_mode"],
+            translation_skipped_reason=translation_skipped_reason,
+            source_origin="web",
+            content_kind="html_article",
+            source_url=body.url,
+            canonical_url=manifest["canonical_url"],
+            fetched_at=manifest["fetched_at"],
+            total_units=len(pages),
+            capabilities=_capabilities("html_article"),
+        )
     except WebImportError as exc:
         shutil.rmtree(staging, ignore_errors=True); shutil.rmtree(final_dir, ignore_errors=True)
         raise HTTPException(status_code=422, detail={"code": exc.code, "message": str(exc)}) from exc
