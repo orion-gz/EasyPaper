@@ -471,38 +471,6 @@ def _ui_labels(language: Optional[str]) -> Dict[str, Any]:
     return _UI_LABELS_BY_LOCALE["en"]
 
 
-def _resolve_builder_languages(
-    language: Optional[str],
-    *,
-    username: Optional[str] = None,
-    ui_locale: Optional[str] = None,
-) -> Tuple[str, str]:
-    """Return ``(llm_output_lang, deterministic_label_locale)``."""
-    from services.languages import UI_LOCALES, normalize_ui_locale, resolve_output_language
-
-    has_explicit_language = bool(language and str(language).strip())
-    resolved_lang = resolve_output_language(
-        scope="workspace",
-        requested=language,
-        username=username,
-    )
-    if ui_locale is not None and str(ui_locale).strip():
-        try:
-            label_lang = normalize_ui_locale(ui_locale)
-        except ValueError:
-            label_lang = "en"
-    elif has_explicit_language:
-        try:
-            label_lang = normalize_ui_locale(resolved_lang)
-        except ValueError:
-            label_lang = "en"
-    elif resolved_lang in UI_LOCALES:
-        label_lang = resolved_lang
-    else:
-        label_lang = resolve_output_language(scope="ui", username=username)
-    return resolved_lang, label_lang
-
-
 def normalize_relation_mode(value: Optional[str]) -> str:
     clean = str(value or "all").strip().lower()
     return clean if clean in ALLOWED_RELATION_MODES else "all"
@@ -1407,8 +1375,13 @@ def get_auto_build_candidates(
 ) -> Dict[str, Any]:
     """Return owned research PDF papers + instant Research Graph cluster & seed-paper recommendations."""
     from services.db import db_get_document_folder_map
+    from services.languages import resolve_output_language
 
-    _resolved_lang, label_lang = _resolve_builder_languages(language, username=username, ui_locale=ui_locale)
+    resolved_ui_locale = resolve_output_language(
+        scope="ui",
+        requested=ui_locale or language,
+        username=username,
+    )
     cap = clamp_max_papers(max_papers)
     clean_mode = normalize_relation_mode(relation_mode)
     all_docs = _list_pdf_research_documents(username)
@@ -1445,7 +1418,7 @@ def get_auto_build_candidates(
             "on_board": did in existing_set,
         })
 
-    recommended_groups = _discover_candidate_clusters(docs, signals, max_papers=cap, language=label_lang)
+    recommended_groups = _discover_candidate_clusters(docs, signals, max_papers=cap, language=resolved_ui_locale)
 
     # If the user already has papers on the board, compute board papers + closest library neighbors
     owned_id_set = {d["id"] for d in docs}
@@ -1474,7 +1447,7 @@ def get_auto_build_candidates(
             docs,
             signals,
             limit=max(40, len(docs)),
-            language=label_lang,
+            language=resolved_ui_locale,
             relation_mode="all",
         )
         if clean_mode == "all":
@@ -1514,13 +1487,14 @@ def _select_target_documents(
     expand_board_related: bool = True,
     max_papers: int = DEFAULT_AUTO_BUILD_PAPERS,
     language: str = "en",
+    ui_locale: Optional[str] = None,
     relation_mode: str = "all",
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], List[Dict[str, Any]]]:
     """Resolve and validate the exact owned PDF research documents for an auto-build run."""
     from services.db import db_get_document_folder_map
     from services.ownership import require_owned_documents
 
-    labels = _ui_labels(language)
+    labels = _ui_labels(ui_locale or language)
     cap = clamp_max_papers(max_papers)
     clean_mode = normalize_relation_mode(relation_mode)
     explicit_ids = list(dict.fromkeys(str(d).strip() for d in (doc_ids or []) if isinstance(d, str) and d.strip()))
@@ -2774,12 +2748,15 @@ async def stream_whiteboard_auto_build(
     layout (zones, papers, connectors). `board_links` lists connectors already drawn
     on the board so the LLM explains them when filling a board in place.
     """
+    from services.languages import resolve_output_language
     from services.llm_client import stream_chat
     from services.processing_policy import ensure_documents_processing_allowed, has_local_only
     from services.rate_limiter import enforce_rate_limit
 
-    resolved_lang, label_lang = _resolve_builder_languages(language, username=username, ui_locale=ui_locale)
-    labels = _ui_labels(label_lang)
+    resolved_lang = resolve_output_language(scope="workspace", requested=language, username=username)
+    resolved_ui_locale = resolve_output_language(scope="ui", requested=ui_locale or language, username=username)
+    ui_labels = _ui_labels(resolved_ui_locale)
+    content_labels = _ui_labels(resolved_lang)
     active_seed_id = (seed_doc_id or "").strip() or None
     docs, signals, seed_related = _select_target_documents(
         username,
@@ -2790,7 +2767,8 @@ async def stream_whiteboard_auto_build(
         existing_doc_ids=existing_doc_ids,
         expand_board_related=expand_board_related,
         max_papers=max_papers,
-        language=label_lang,
+        language=resolved_lang,
+        ui_locale=resolved_ui_locale,
         relation_mode=relation_mode,
     )
     if not skeleton:
@@ -2803,9 +2781,9 @@ async def stream_whiteboard_auto_build(
         "paper_count": len(docs),
         "signal_count": len(signals["edges"]),
         "message": (
-            labels["stage_collecting_seed"].format(count=max(0, len(docs) - 1))
+            ui_labels["stage_collecting_seed"].format(count=max(0, len(docs) - 1))
             if scope == "seed"
-            else labels["stage_collecting_general"].format(count=len(docs), signals=len(signals["edges"]))
+            else ui_labels["stage_collecting_general"].format(count=len(docs), signals=len(signals["edges"]))
         ),
     }
 
@@ -2821,7 +2799,7 @@ async def stream_whiteboard_auto_build(
             include_matrix=False,
             include_synthesis=False,
             include_external_recommendations=False,
-            language=label_lang,
+            language=resolved_lang,
         )
         for raw_cmd in _build_deterministic_fallback_commands(
             digests,
@@ -2830,7 +2808,7 @@ async def stream_whiteboard_auto_build(
             include_relations=True,
             include_matrix=False,
             include_synthesis=False,
-            language=label_lang,
+            language=resolved_lang,
             seed_doc_id=effective_seed,
             seed_related=seed_related,
         ):
@@ -2845,9 +2823,9 @@ async def stream_whiteboard_auto_build(
         "paper_count": len(digests),
         "signal_count": len(signals["edges"]),
         "message": (
-            labels["stage_analyzing_seed"].format(count=max(0, len(digests) - 1))
+            ui_labels["stage_analyzing_seed"].format(count=max(0, len(digests) - 1))
             if scope == "seed"
-            else labels["stage_analyzing_general"].format(count=len(digests))
+            else ui_labels["stage_analyzing_general"].format(count=len(digests))
         ),
     }
 
@@ -2874,7 +2852,7 @@ async def stream_whiteboard_auto_build(
         include_matrix=include_matrix,
         include_synthesis=include_synthesis,
         include_external_recommendations=include_external_recommendations,
-        language=label_lang,
+        language=resolved_lang,
     )
     extractor = _IncrementalJsonExtractor()
     raw_chunks: List[str] = []
@@ -2885,7 +2863,7 @@ async def stream_whiteboard_auto_build(
     async def _finalize_command(cmd: Dict[str, Any]) -> Dict[str, Any]:
         if cmd.get("op") == "add_external_paper":
             # A local model saw local-only papers, so its suggestions must not reach OpenAlex.
-            return await _enrich_external_paper_command(cmd, label_lang, lookup=not has_local_only(docs))
+            return await _enrich_external_paper_command(cmd, resolved_lang, lookup=not has_local_only(docs))
         return cmd
 
     try:
@@ -2930,7 +2908,7 @@ async def stream_whiteboard_auto_build(
         yield {
             "type": "warning",
             "code": "llm_fallback_graph",
-            "message": labels["warning_fallback"],
+            "message": ui_labels["warning_fallback"],
             "detail": llm_error or "",
         }
         fallback_cmds = _build_deterministic_fallback_commands(
@@ -2940,7 +2918,7 @@ async def stream_whiteboard_auto_build(
             include_relations=include_relations,
             include_matrix=include_matrix,
             include_synthesis=include_synthesis,
-            language=label_lang,
+            language=resolved_lang,
             seed_doc_id=effective_seed,
             seed_related=seed_related,
         )
@@ -2974,7 +2952,7 @@ async def stream_whiteboard_auto_build(
                             "from_doc_id": anchor_id,
                             "to_doc_id": final_cmd["ext_id"],
                             "relation_type": "related",
-                            "label": labels["rec_next_read"],
+                            "label": content_labels["rec_next_read"],
                             "explanation": str(rec.get("reason") or ""),
                         }):
                             yield {"type": "command", "command": conn_cmd}
@@ -2987,7 +2965,7 @@ async def stream_whiteboard_auto_build(
                 for valid_cmd in validator.process({
                     "op": "create_zone",
                     "zone_id": target_zone,
-                    "title": labels["additional_papers"],
+                    "title": content_labels["additional_papers"],
                     "color": "neutral",
                 }):
                     yield {"type": "command", "command": valid_cmd}
@@ -2999,7 +2977,7 @@ async def stream_whiteboard_auto_build(
                         "op": "add_paper_note",
                         "doc_id": d["doc_id"],
                         "title": _clean_text(d["title"], 72),
-                        "content": _build_metadata_note_content(d, label_lang),
+                        "content": _build_metadata_note_content(d, resolved_lang),
                         "tags": d["categories"][:2] or d["concepts"][:2],
                     }):
                         yield {"type": "command", "command": valid_cmd}
@@ -3017,7 +2995,7 @@ async def stream_whiteboard_auto_build(
                     "doc_id": did,
                     "relation_type": "related",
                     "direction": "from_seed",
-                    "label": labels["related_label"],
+                    "label": content_labels["related_label"],
                     "reason": "",
                 }
                 for valid_cmd in validator.process(_build_seed_connector_command(effective_seed, rel)):
@@ -3030,8 +3008,8 @@ async def stream_whiteboard_auto_build(
                     "from_doc_id": effective_seed,
                     "to_doc_id": ext_id,
                     "relation_type": "related",
-                    "label": labels["rec_paper_label"],
-                    "explanation": labels["rec_paper_explanation"],
+                    "label": content_labels["rec_paper_label"],
+                    "explanation": content_labels["rec_paper_explanation"],
                 }):
                     yield {"type": "command", "command": valid_cmd}
         # If relations requested in non-seed mode but LLM emitted none, supplement from Research Graph signals

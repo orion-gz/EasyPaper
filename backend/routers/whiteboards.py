@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from services.auth import get_current_user
+from services.languages import resolve_output_language
 from services.whiteboards import (
     create_whiteboard,
     delete_whiteboard,
@@ -103,22 +104,6 @@ class WhiteboardAutoBuildRequest(BaseModel):
     board_links: List[WhiteboardBoardLink] = Field(default_factory=list, max_length=60)
 
 
-def _resolve_whiteboard_languages(requested: Optional[str], username: str) -> tuple[str, str]:
-    from services.languages import UI_LOCALES, normalize_ui_locale, resolve_output_language
-
-    resolved_lang = resolve_output_language(scope="workspace", requested=requested, username=username)
-    if requested is not None and requested.strip():
-        try:
-            ui_locale = normalize_ui_locale(resolved_lang)
-        except ValueError:
-            ui_locale = "en"
-    elif resolved_lang in UI_LOCALES:
-        ui_locale = resolved_lang
-    else:
-        ui_locale = resolve_output_language(scope="ui", username=username)
-    return resolved_lang, ui_locale
-
-
 @router.get("/whiteboards")
 async def api_list_whiteboards(current_user: str = Depends(get_current_user)):
     return {"whiteboards": list_whiteboards(current_user)}
@@ -152,7 +137,8 @@ async def api_whiteboard_ai_synthesize(
 ):
     doc_selections = [item.model_dump() for item in body.docs]
     notes = [item.model_dump() for item in body.notes]
-    resolved_lang, ui_locale = _resolve_whiteboard_languages(body.language, current_user)
+    resolved_lang = resolve_output_language(scope="workspace", requested=body.language, username=current_user)
+    ui_locale = resolve_output_language(scope="ui", requested=body.language, username=current_user)
     stream = stream_whiteboard_synthesis(
         current_user,
         prompt=body.prompt,
@@ -191,7 +177,8 @@ async def api_whiteboard_ai_auto_build_candidates(
     body: WhiteboardAutoBuildCandidatesRequest = WhiteboardAutoBuildCandidatesRequest(),
     current_user: str = Depends(get_current_user),
 ):
-    resolved_lang, ui_locale = _resolve_whiteboard_languages(body.language, current_user)
+    resolved_lang = resolve_output_language(scope="workspace", requested=body.language, username=current_user)
+    ui_locale = resolve_output_language(scope="ui", requested=body.language, username=current_user)
     return get_auto_build_candidates(
         current_user,
         folder_id=body.folder_id,
@@ -210,7 +197,8 @@ async def api_whiteboard_ai_auto_build(
     body: WhiteboardAutoBuildRequest = WhiteboardAutoBuildRequest(),
     current_user: str = Depends(get_current_user),
 ):
-    resolved_lang, ui_locale = _resolve_whiteboard_languages(body.language, current_user)
+    resolved_lang = resolve_output_language(scope="workspace", requested=body.language, username=current_user)
+    ui_locale = resolve_output_language(scope="ui", requested=body.language, username=current_user)
     stream = stream_whiteboard_auto_build(
         current_user,
         prompt=body.prompt,

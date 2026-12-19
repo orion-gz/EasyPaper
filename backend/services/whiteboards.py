@@ -456,24 +456,14 @@ async def stream_whiteboard_synthesis(
 ) -> AsyncGenerator[str, None]:
     """Build grounded context from selected board items and stream a Markdown research note."""
     from routers.upload import ensure_session, sessions
-    from services.languages import UI_LOCALES, language_name, normalize_ui_locale, resolve_output_language
+    from services.languages import language_name, resolve_output_language
     from services.llm_client import stream_chat
     from services.processing_policy import ensure_documents_processing_allowed
     from services.rate_limiter import enforce_rate_limit
 
     resolved_lang = resolve_output_language(scope="workspace", requested=language, username=username)
-    if ui_locale is not None and ui_locale.strip():
-        label_locale = ui_locale
-    elif language is not None and language.strip():
-        try:
-            label_locale = normalize_ui_locale(resolved_lang)
-        except ValueError:
-            label_locale = "en"
-    elif resolved_lang in UI_LOCALES:
-        label_locale = resolved_lang
-    else:
-        label_locale = resolve_output_language(scope="ui", username=username)
-    ui_copy = _synthesis_ui_copy(label_locale)
+    resolved_ui_locale = resolve_output_language(scope="ui", requested=ui_locale or language, username=username)
+    ui_copy = _synthesis_ui_copy(resolved_ui_locale)
 
     doc_ids: List[str] = []
     pages_by_doc: Dict[str, List[int]] = {}

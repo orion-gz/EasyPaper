@@ -240,6 +240,115 @@ def test_whiteboard_auto_build_and_synthesis_support_ja_and_hi(test_client, isol
     assert not _HANGUL_RE.search(captured_synth[0][1])
 
 
+def test_whiteboard_separates_board_content_language_from_ui_chrome_locale(test_client, isolated_dirs, monkeypatch):
+    import routers.upload as upload_router
+    import services.llm_client as llm_client
+
+    db = isolated_dirs["db"]
+    _create_research_doc(isolated_dirs, "wb-sep-1", "Attention Is All You Need", metadata={"categories": ["NLP"], "summary": "Transformer."})
+    _create_research_doc(isolated_dirs, "wb-sep-2", "FlashAttention", metadata={"categories": ["NLP"], "summary": "IO-aware attention."})
+    db.db_upsert_paper_edge("wb-sep-1", "wb-sep-2", "citation", {"label": ""})
+
+    captured_auto: list[tuple[str, str]] = []
+
+    async def fake_auto_stream(system_prompt, history_messages, **_kwargs):
+        captured_auto.append((system_prompt, history_messages[-1]["content"]))
+        raise RuntimeError("trigger deterministic fallback")
+        yield ""  # pragma: no cover
+
+    monkeypatch.setattr(llm_client, "stream_chat", fake_auto_stream)
+
+    # (a) ui_locale="ko", target_language="hi" with omitted language:
+    # LLM prompt targets Hindi (hi), board content commands fall back to English (zero Hangul),
+    # while UI chrome (SSE stage/warning) remains in user's ui_locale ("ko").
+    db.db_upsert_language_settings("testuser", "ko", "auto", "hi")
+    res_hi_omitted = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={"doc_ids": ["wb-sep-1", "wb-sep-2"]},
+    )
+    assert res_hi_omitted.status_code == 200
+    assert "Hindi (hi)" in captured_auto[-1][0]
+    assert not _HANGUL_RE.search(captured_auto[-1][0])
+    assert not _HANGUL_RE.search(captured_auto[-1][1])
+
+    events_hi = _parse_sse_events(res_hi_omitted.text)
+    cmds_hi = [e["command"] for e in events_hi if e.get("type") == "command"]
+    cmds_hi_text = json.dumps(cmds_hi, ensure_ascii=False)
+    assert not _HANGUL_RE.search(cmds_hi_text)
+    assert next(c for c in cmds_hi if c["op"] == "add_matrix")["title"] == "Paper Comparison Matrix"
+    assert next(c for c in cmds_hi if c["op"] == "set_title")["title"].startswith("AI Research Board")
+
+    # Seed mode with omitted language under ui_locale="ko", target_language="hi" also emits English board content (no Hangul)
+    res_hi_seed = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={"scope": "seed", "seed_doc_id": "wb-sep-1", "skeleton": True},
+    )
+    assert res_hi_seed.status_code == 200
+    seed_cmds = [e["command"] for e in _parse_sse_events(res_hi_seed.text) if e.get("type") == "command"]
+    assert not _HANGUL_RE.search(json.dumps(seed_cmds, ensure_ascii=False))
+    assert next(c for c in seed_cmds if c["op"] == "create_zone")["title"] == "1. Anchor Paper"
+
+    # (b) ui_locale="ja", target_language="en" with omitted language:
+    # UI chrome (empty_selection 400, candidate cluster/seed labels, manual error, SSE stages) uses "ja",
+    # while LLM synthesis & auto-build prompts target English (en).
+    db.db_upsert_language_settings("testuser", "ja", "auto", "en")
+
+    bad_synth = test_client.post(
+        "/api/whiteboards/ai-synthesize",
+        json={"prompt": "", "docs": [], "notes": []},
+    )
+    assert bad_synth.status_code == 400
+    assert "統合ノート" in bad_synth.json()["detail"]
+
+    bad_manual = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={"scope": "manual", "doc_ids": []},
+    )
+    assert bad_manual.status_code == 400
+    assert "ホワイトボード" in bad_manual.json()["detail"]
+
+    cand_res = test_client.post(
+        "/api/whiteboards/ai-auto-build/candidates",
+        json={"seed_doc_id": "wb-sep-1"},
+    )
+    assert cand_res.status_code == 200
+    cand_data = cand_res.json()
+    assert any("件" in g["reason"] for g in cand_data["recommended_groups"])
+    seed_rel = cand_data["seed_related"]["related_papers"]
+    assert seed_rel and "基準論文が直接引用" in seed_rel[0]["reason"]
+
+    upload_router.sessions["wb-sep-1"] = {"pages": [{"page_num": 1, "text": "Self-attention text."}]}
+    monkeypatch.setattr(upload_router, "ensure_session", lambda doc_id: doc_id in upload_router.sessions)
+
+    captured_synth: list[tuple[str, str]] = []
+
+    async def fake_synth_stream(system_prompt, history_messages, **_kwargs):
+        captured_synth.append((system_prompt, history_messages[-1]["content"]))
+        yield "## Synthesis"
+
+    monkeypatch.setattr(llm_client, "stream_chat", fake_synth_stream)
+    ok_synth = test_client.post(
+        "/api/whiteboards/ai-synthesize",
+        json={"prompt": "", "docs": [{"doc_id": "wb-sep-1", "pages": [1]}], "notes": []},
+    )
+    assert ok_synth.status_code == 200
+    assert "English (en)" in captured_synth[0][0]
+    assert "Synthesize the selected papers" in captured_synth[0][1]
+
+    monkeypatch.setattr(llm_client, "stream_chat", fake_auto_stream)
+    res_en_auto = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={"doc_ids": ["wb-sep-1", "wb-sep-2"]},
+    )
+    assert res_en_auto.status_code == 200
+    assert "English (en)" in captured_auto[-1][0]
+    events_en = _parse_sse_events(res_en_auto.text)
+    stage_msgs = [e["message"] for e in events_en if e.get("type") == "stage"]
+    assert stage_msgs and all("論文" in msg for msg in stage_msgs)
+    cmds_en = [e["command"] for e in events_en if e.get("type") == "command"]
+    assert next(c for c in cmds_en if c["op"] == "add_matrix")["title"] == "Paper Comparison Matrix"
+
+
 @pytest.mark.asyncio
 async def test_document_overview_has_no_korean_prefixes_for_non_ko(monkeypatch):
     import services.primer as primer
