@@ -102,6 +102,10 @@
   --font-reading: 'Noto Sans Bengali', 'Kohinoor Bangla', 'Nirmala UI', sans-serif;
 }
 
+:where([lang]:not(code, pre, kbd, samp)) {
+  font-family: var(--font-body);
+}
+
 :is(
   .trans-text,
   .article-translation,

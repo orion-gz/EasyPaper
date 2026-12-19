@@ -126,10 +126,7 @@ export async function mountArticleViewer(options) {
     if (options.createTranslationPanel) {
       const panel = options.createTranslationPanel(unit.index)
       const content = panel.querySelector(`#trans-content-${unit.index}`)
-      if (content) {
-        content.textContent = labels.translationPending
-        applyLanguageAttributes(content, resolveTargetLang())
-      }
+      if (content) content.textContent = labels.translationPending
       translation.append(panel)
     } else translation.textContent = labels.translationPending
     pair.append(title, source, translation); snapshot.appendChild(pair); syncPanes(pair)
@@ -220,7 +217,6 @@ export async function mountArticleViewer(options) {
       if (request.signal.aborted || !data?.translation || content.firstChild !== previousChild) return
       const lang = data.target_lang || resolveTargetLang()
       applyLanguageAttributes(pane, lang)
-      if (content !== pane) applyLanguageAttributes(content, lang)
       if (lastTranslations.get(index) !== data.translation) {
         content.textContent = data.translation
         lastTranslations.set(index, data.translation)
@@ -302,8 +298,6 @@ export async function mountArticleViewer(options) {
       const lang = resolveTargetLang()
       root.querySelectorAll('.article-translation').forEach(pane => {
         applyLanguageAttributes(pane, lang)
-        const content = pane.querySelector('.trans-page-content')
-        if (content) applyLanguageAttributes(content, lang)
       })
       pollDelay = 3000
       clearTimeout(pollTimer)

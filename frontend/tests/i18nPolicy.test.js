@@ -261,3 +261,25 @@ test('CSS has no unscoped word-break: keep-all', async () => {
   }
   assert.deepEqual(allViolations, [], `Found unscoped word-break: keep-all:\n${allViolations.join('\n')}`)
 })
+
+test('style.css binds font-family: var(--font-body) on nested [lang] elements with zero specificity', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { fileURLToPath } = await import('node:url')
+  const { join } = await import('node:path')
+
+  const styleCssPath = join(fileURLToPath(new URL('../src/', import.meta.url)), 'style.css')
+  const css = readFileSync(styleCssPath, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+
+  const ruleMatch = css.match(/(:where\(\s*\[lang\][^{}]*\))\s*\{([^}]*)\}/)
+  assert.ok(ruleMatch, 'style.css must define a zero-specificity :where([lang]...) rule so nested dynamic-lang containers re-evaluate --font-body')
+
+  const [, selector, body] = ruleMatch
+  assert.match(body, /\bfont-family\s*:\s*var\(\s*--font-body\s*\)/, 'nested [lang] rule must bind font-family: var(--font-body)')
+  for (const excluded of ['code', 'pre', 'kbd', 'samp']) {
+    assert.match(
+      selector,
+      new RegExp(`:not\\([^)]*\\b${excluded}\\b[^)]*\\)`),
+      `nested [lang] rule selector must exclude <${excluded}> monospace elements`,
+    )
+  }
+})
