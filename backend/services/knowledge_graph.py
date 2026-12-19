@@ -2180,18 +2180,20 @@ async def get_activity_timeline(username: str, document_mode: Optional[str] = No
     return events
 
 
-def _reading_recommendations_cache_key(username: str) -> str:
-    return f"reading_recommendations:{username}:research"
+def _reading_recommendations_cache_key(username: str, target_lang: str = "en") -> str:
+    return f"reading_recommendations:{username}:{target_lang}"
 
 
-def _read_reading_recommendations_cache(username: str) -> Optional[List[dict]]:
+def _read_reading_recommendations_cache(username: str, target_lang: Optional[str] = None) -> Optional[List[dict]]:
     """캐시에 유효한(READING_RECOMMENDATIONS_CACHE_DAYS 이내) 추천 결과가 있으면
     그대로 반환하고, 없거나 만료/손상됐으면 None을 반환한다 - 새로 생성하지는
     않는다(get_reading_recommendations와 get_cached_reading_recommendations가
     공유하는 순수 조회 로직)."""
     from services.db import db_get_meta
+    from services.languages import resolve_output_language
 
-    cached_raw = db_get_meta(_reading_recommendations_cache_key(username))
+    resolved_lang = resolve_output_language(scope="workspace", requested=target_lang, username=username)
+    cached_raw = db_get_meta(_reading_recommendations_cache_key(username, resolved_lang))
     if not cached_raw:
         return None
     try:
@@ -2205,16 +2207,16 @@ def _read_reading_recommendations_cache(username: str) -> Optional[List[dict]]:
     return None
 
 
-async def get_cached_reading_recommendations(username: str) -> Optional[List[dict]]:
+async def get_cached_reading_recommendations(username: str, target_lang: Optional[str] = None) -> Optional[List[dict]]:
     """대시보드 진입 시 호출하는 가벼운 버전 - 유효한 캐시가 있으면 그대로
     반환하고, 없으면 LLM+OpenAlex를 호출해 새로 생성하지 않고 None을 반환한다
     (무거운 재계산 없이 캐시 유무만 확인). 이전에는 캐시가 있어도 사용자가
     "추천 받기" 버튼을 다시 눌러야만 보였는데, 대시보드 로드 시 이 함수로
     미리 조회해 캐시가 있으면 버튼 없이 바로 보여주기 위한 용도다."""
-    return _read_reading_recommendations_cache(username)
+    return _read_reading_recommendations_cache(username, target_lang=target_lang)
 
 
-async def get_reading_recommendations(username: str, force: bool = False) -> List[dict]:
+async def get_reading_recommendations(username: str, force: bool = False, target_lang: Optional[str] = None) -> List[dict]:
     """읽은 논문들을 근거로 다음에 읽으면 좋을 논문을 추천한다. Primer 기능의
     기존 OpenAlex 검증 로직(_is_plausible_match, resolve_reference)을 그대로
     재사용해 LLM 환각(존재하지 않는 논문을 추천)을 걸러낸다 - 1차의
@@ -2228,8 +2230,11 @@ async def get_reading_recommendations(username: str, force: bool = False) -> Lis
     한 번씩은 새로 갱신되게 한다. force=True면 유효한 캐시가 있어도 무시하고
     새로 생성한다(대시보드의 "다시 받기" 버튼이 사용하는 경로).
     """
+    from services.languages import resolve_output_language
+
+    resolved_lang = resolve_output_language(scope="workspace", requested=target_lang, username=username)
     if not force:
-        cached = _read_reading_recommendations_cache(username)
+        cached = _read_reading_recommendations_cache(username, target_lang=resolved_lang)
         if cached is not None:
             return cached
 
@@ -2247,7 +2252,7 @@ async def get_reading_recommendations(username: str, force: bool = False) -> Lis
     from services.primer import _normalize_words, _is_plausible_match
     from services.reference_linker import resolve_reference
 
-    raw = await generate_reading_recommendations(titles, categories)
+    raw = await generate_reading_recommendations(titles, categories, target_lang=resolved_lang)
     exclude_word_sets = [w for w in (_normalize_words(t) for t in titles) if w]
 
     semaphore = asyncio.Semaphore(OPENALEX_RECOMMENDATION_CONCURRENCY)
@@ -2270,7 +2275,7 @@ async def get_reading_recommendations(username: str, force: bool = False) -> Lis
     resolved_results = await asyncio.gather(*(resolve_recommendation(r) for r in raw))
     results = [result for result in resolved_results if result is not None]
 
-    db_set_meta(_reading_recommendations_cache_key(username), json.dumps({
+    db_set_meta(_reading_recommendations_cache_key(username, resolved_lang), json.dumps({
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "recommendations": results,
     }, ensure_ascii=False))
@@ -2571,7 +2576,7 @@ async def get_concept_paper_matrix(username: str, concept_limit: int = 12, paper
         meta = doc.get("metadata") or {}
         papers.append({
             "doc_id": doc_id,
-            "title": meta.get("title") or doc.get("filename") or "제목 없음",
+            "title": meta.get("title") or doc.get("filename") or "Untitled",
             "category": (meta.get("categories") or [None])[0],
         })
 
@@ -2623,12 +2628,36 @@ async def get_concept_paper_matrix(username: str, concept_limit: int = 12, paper
     return matrix
 
 
-async def get_knowledge_gaps(username: str) -> List[dict]:
+_KNOWLEDGE_GAP_TEMPLATES = {
+    "ko": {
+        "low_question_concept": "'{name}' 관련 질문이 거의 없습니다.",
+        "no_notes_paper": "'{title}' 논문을 읽었지만 메모가 없습니다.",
+    },
+    "en": {
+        "low_question_concept": "Few or no questions about '{name}'.",
+        "no_notes_paper": "You read '{title}', but have no notes yet.",
+    },
+    "ja": {
+        "low_question_concept": "「{name}」に関する質問がほとんどありません。",
+        "no_notes_paper": "「{title}」を読みましたが、まだメモがありません。",
+    },
+    "zh-Hans": {
+        "low_question_concept": "关于「{name}」的提问很少。",
+        "no_notes_paper": "您已阅读「{title}」，但还没有笔记。",
+    },
+}
+
+
+async def get_knowledge_gaps(username: str, ui_locale: Optional[str] = None) -> List[dict]:
     """두 종류의 격차를 순수 규칙 기반(LLM 불필요)으로 감지한다:
     1. 논문 여러 편에 등장하는 개념인데 관련 질문이 하나도 없음
     2. 읽음 표시된 논문인데 메모가 하나도 없음
     각각 상위 5개까지만 반환해 너무 많은 항목으로 압도하지 않는다."""
     from services.db import db_get_memo_counts_for_docs
+    from services.languages import resolve_output_language
+
+    locale = resolve_output_language(scope="ui", requested=ui_locale, username=username)
+    templates = _KNOWLEDGE_GAP_TEMPLATES.get(locale) or _KNOWLEDGE_GAP_TEMPLATES["en"]
 
     docs = _list_research_documents(username)
     doc_ids = [d["id"] for d in docs]
@@ -2638,7 +2667,9 @@ async def get_knowledge_gaps(username: str) -> List[dict]:
         {
             "type": "low_question_concept",
             "concept_id": c["concept_id"],
-            "message": f"'{c['name']}' 관련 질문이 거의 없습니다.",
+            "message_code": "low_question_concept",
+            "params": {"name": c["name"]},
+            "message": templates["low_question_concept"].format(name=c["name"]),
         }
         for c in heatmap if c["paper_count"] >= 2 and c["question_count"] == 0
     ][:5]
@@ -2650,17 +2681,19 @@ async def get_knowledge_gaps(username: str) -> List[dict]:
         if not meta.get("read"):
             continue
         if memo_counts.get(doc["id"], 0) == 0:
-            title = meta.get("title") or doc["filename"]
+            title = meta.get("title") or doc["filename"] or "Untitled"
             paper_gaps.append({
                 "type": "no_notes_paper",
                 "doc_id": doc["id"],
-                "message": f"'{title}' 논문을 읽었지만 메모가 없습니다.",
+                "message_code": "no_notes_paper",
+                "params": {"title": title},
+                "message": templates["no_notes_paper"].format(title=title),
             })
     return concept_gaps + paper_gaps[:5]
 
 
-def _ai_insights_cache_key(username: str) -> str:
-    return f"ai_insights:{username}:research"
+def _ai_insights_cache_key(username: str, target_lang: str = "en") -> str:
+    return f"ai_insights:{username}:research:{target_lang}"
 
 
 def _resolve_ai_insight_title(doc: dict) -> str:
@@ -2703,10 +2736,14 @@ def _resolve_ai_insight_title(doc: dict) -> str:
             doc["metadata"] = updated_metadata
             return extracted_title
 
-    return title or filename or "제목 없음"
+    return title or filename or "Untitled"
 
 
-async def get_ai_insights(username: str) -> List[dict]:
+async def get_ai_insights(
+    username: str,
+    target_lang: Optional[str] = None,
+    ui_locale: Optional[str] = None,
+) -> List[dict]:
     """대시보드 "AI 인사이트" 카드의 내용을 생성한다. 예전에는 get_knowledge_gaps의
     규칙 기반 격차 문구를 그대로 노출했지만, 그건 매번 같은 두 패턴("질문이
     없습니다"/"메모가 없습니다")만 반복해 내용이 다양하지 않았다. 여기서는 실제
@@ -2721,12 +2758,16 @@ async def get_ai_insights(username: str) -> List[dict]:
     분석할 활동이 전혀 없음 등) 기존 규칙 기반 지식 격차 감지로 조용히 대체해
     카드가 비지 않게 한다."""
     from services.db import db_get_meta, db_set_meta
+    from services.languages import resolve_output_language
+
+    resolved_lang = resolve_output_language(scope="workspace", requested=target_lang, username=username)
+    resolved_ui_locale = resolve_output_language(scope="ui", requested=ui_locale, username=username)
 
     docs = _list_research_documents(username)
     titles_by_doc = {d["id"]: _resolve_ai_insight_title(d) for d in docs}
     title_signature = [[doc_id, title] for doc_id, title in sorted(titles_by_doc.items())]
 
-    cache_key = _ai_insights_cache_key(username)
+    cache_key = _ai_insights_cache_key(username, resolved_lang)
     cached_raw = db_get_meta(cache_key)
     if cached_raw:
         try:
@@ -2741,7 +2782,7 @@ async def get_ai_insights(username: str) -> List[dict]:
         except Exception:
             pass  # 캐시가 손상됐으면 무시하고 새로 생성
 
-    rule_based_gaps = await get_knowledge_gaps(username)
+    rule_based_gaps = await get_knowledge_gaps(username, ui_locale=resolved_ui_locale)
     if not docs:
         return rule_based_gaps
 
@@ -2793,14 +2834,24 @@ async def get_ai_insights(username: str) -> List[dict]:
     }
 
     from services.llm_client import generate_dashboard_insights
-    insights = await generate_dashboard_insights({
-        "stats": stats,
-        "notes": notes,
-        "questions": questions,
-        "concepts": concepts,
-        "categories": categories,
-        "gap_hints": [g["message"] for g in rule_based_gaps],
-    })
+    en_gap_templates = _KNOWLEDGE_GAP_TEMPLATES["en"]
+    gap_hints = [
+        en_gap_templates[g["message_code"]].format(**g["params"])
+        if g.get("message_code") in en_gap_templates and isinstance(g.get("params"), dict)
+        else g["message"]
+        for g in rule_based_gaps
+    ]
+    insights = await generate_dashboard_insights(
+        {
+            "stats": stats,
+            "notes": notes,
+            "questions": questions,
+            "concepts": concepts,
+            "categories": categories,
+            "gap_hints": gap_hints,
+        },
+        target_lang=resolved_lang,
+    )
 
     if not insights:
         insights = rule_based_gaps  # LLM 실패/빈 응답 시 규칙 기반으로 폴백
@@ -2813,14 +2864,18 @@ async def get_ai_insights(username: str) -> List[dict]:
     return insights
 
 
-async def get_dashboard_summary(username: str) -> dict:
+async def get_dashboard_summary(
+    username: str,
+    target_lang: Optional[str] = None,
+    ui_locale: Optional[str] = None,
+) -> dict:
     """지식 그래프 탭의 "대시보드" 뷰에 필요한 데이터를 한 번에 모은다.
     새 집계 로직 없이 get_concept_heatmap/get_ai_insights/
     get_activity_timeline을 조합할 뿐이다."""
     docs = _list_research_documents(username)  # 이미 created_at DESC 정렬됨
 
     heatmap = await get_concept_heatmap(username)
-    insights = await get_ai_insights(username)
+    insights = await get_ai_insights(username, target_lang=target_lang, ui_locale=ui_locale)
     timeline = await get_activity_timeline(username, document_mode="research")
 
     recent_questions = [e for e in timeline if e["type"] == "question"][:10]

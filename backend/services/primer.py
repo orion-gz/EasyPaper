@@ -308,7 +308,115 @@ def _string_list(value, limit: int = 8) -> list[str]:
     return [str(item).strip() for item in value[:limit] if str(item).strip()]
 
 
-def _parse_document_overview(raw: str) -> dict:
+_OVERVIEW_LABELS = {
+    "ko": {
+        "audience": "예상 독자: {value}",
+        "warning": "주의: {value}",
+        "metric": "핵심 지표·결론: {value}",
+        "question": "{action}을 문서 근거와 함께 설명해 주세요.",
+    },
+    "en": {
+        "audience": "Intended audience: {value}",
+        "warning": "Warning: {value}",
+        "metric": "Key metric / conclusion: {value}",
+        "question": "Explain {action} with supporting evidence from the document.",
+    },
+    "ja": {
+        "audience": "想定読者: {value}",
+        "warning": "注意: {value}",
+        "metric": "主要指標・結論: {value}",
+        "question": "文書の根拠とともに「{action}」を説明してください。",
+    },
+    "zh-Hans": {
+        "audience": "目标读者: {value}",
+        "warning": "注意: {value}",
+        "metric": "核心指标与结论: {value}",
+        "question": "请结合文档依据说明「{action}」。",
+    },
+}
+
+_QUICK_ACTION_LABELS = {
+    "기여도 분석": {"en": "core contributions", "ja": "主要な貢献", "zh-Hans": "核心贡献"},
+    "방법론 설명": {"en": "methodology", "ja": "手法", "zh-Hans": "方法论"},
+    "한계 정리": {"en": "limitations", "ja": "限界点", "zh-Hans": "局限性"},
+    "연구 흐름": {"en": "research trajectory", "ja": "研究の流れ", "zh-Hans": "研究脉络"},
+    "접근법 비교": {"en": "comparison of approaches", "ja": "アプローチの比較", "zh-Hans": "方法对比"},
+    "미해결 과제": {"en": "open problems", "ja": "未解決課題", "zh-Hans": "未解问题"},
+    "연구 설계": {"en": "research design", "ja": "研究設計", "zh-Hans": "研究设计"},
+    "장별 논지": {"en": "chapter arguments", "ja": "各章の論旨", "zh-Hans": "各章论点"},
+    "근거 연결": {"en": "supporting evidence links", "ja": "根拠のつながり", "zh-Hans": "依据关联"},
+    "주장과 근거": {"en": "claims and evidence", "ja": "主張と根拠", "zh-Hans": "主张与依据"},
+    "검증 상태": {"en": "verification status", "ja": "検証状況", "zh-Hans": "验证状态"},
+    "추가 검증": {"en": "further verification needed", "ja": "追加検証", "zh-Hans": "需要进一步验证的内容"},
+    "핵심 결과": {"en": "key findings", "ja": "主要な結果", "zh-Hans": "核心结果"},
+    "분석 조건": {"en": "analysis conditions", "ja": "分析条件", "zh-Hans": "分析条件"},
+    "연구적 함의": {"en": "research implications", "ja": "研究的含意", "zh-Hans": "研究启示"},
+    "설치·설정": {"en": "installation and configuration", "ja": "インストールと設定", "zh-Hans": "安装与配置"},
+    "API·입출력": {"en": "APIs, inputs, and outputs", "ja": "API・入出力", "zh-Hans": "API 与输入输出"},
+    "오류 해결": {"en": "troubleshooting errors", "ja": "エラー解決", "zh-Hans": "错误排查"},
+    "선수 지식": {"en": "prerequisites", "ja": "前提知識", "zh-Hans": "先修知识"},
+    "핵심 개념": {"en": "core concepts", "ja": "核となる概念", "zh-Hans": "核心概念"},
+    "장별 연결": {"en": "connections across chapters", "ja": "章間のつながり", "zh-Hans": "章节衔接"},
+    "장 핵심 요약": {"en": "chapter summary", "ja": "章の要点", "zh-Hans": "章节核心摘要"},
+    "실천 항목": {"en": "actionable takeaways", "ja": "実践項目", "zh-Hans": "实践要点"},
+    "인물 관계": {"en": "character relationships", "ja": "人物関係", "zh-Hans": "人物关系"},
+    "주제·상징": {"en": "themes and symbols", "ja": "主題と象徴", "zh-Hans": "主题与象征"},
+    "서사 변화": {"en": "narrative developments", "ja": "物語の変化", "zh-Hans": "叙事变化"},
+    "핵심 주장": {"en": "main claims", "ja": "主な主張", "zh-Hans": "核心主张"},
+    "출처·근거": {"en": "sources and evidence", "ja": "出典と根拠", "zh-Hans": "来源与依据"},
+    "관점 분석": {"en": "perspective analysis", "ja": "観点の分析", "zh-Hans": "观点分析"},
+    "핵심 지표": {"en": "key metrics", "ja": "主要指標", "zh-Hans": "核心指标"},
+    "분석 방법": {"en": "analysis methodology", "ja": "分析手法", "zh-Hans": "分析方法"},
+    "위험·제약": {"en": "risks and constraints", "ja": "リスクと制約", "zh-Hans": "风险与限制"},
+    "단계별 안내": {"en": "step-by-step procedure", "ja": "手順ガイド", "zh-Hans": "分步指南"},
+    "주의·필수 조건": {"en": "warnings and mandatory requirements", "ja": "注意点と必須条件", "zh-Hans": "注意事项与必备条件"},
+    "문제 해결": {"en": "troubleshooting", "ja": "トラブルシューティング", "zh-Hans": "故障排除"},
+    "적용 범위": {"en": "scope of application", "ja": "適用範囲", "zh-Hans": "适用范围"},
+    "권리·의무": {"en": "rights and obligations", "ja": "権利と義務", "zh-Hans": "权利与义务"},
+    "예외·절차": {"en": "exceptions and procedures", "ja": "例外と手続き", "zh-Hans": "例外与程序"},
+    "슬라이드 흐름": {"en": "slide sequence", "ja": "スライドの流れ", "zh-Hans": "幻灯片脉络"},
+    "핵심 메시지": {"en": "key messages", "ja": "キーメッセージ", "zh-Hans": "核心信息"},
+    "도표 해설": {"en": "charts and diagrams", "ja": "図表の解説", "zh-Hans": "图表解读"},
+    "요약": {"en": "summary", "ja": "要約", "zh-Hans": "摘要"},
+    "쉬운 설명": {"en": "plain-language explanation", "ja": "わかりやすい説明", "zh-Hans": "通俗解释"},
+    "근거 찾기": {"en": "supporting evidence", "ja": "根拠の確認", "zh-Hans": "查找依据"},
+    "현재 장 요약": {"en": "current chapter summary", "ja": "現在の章の要約", "zh-Hans": "当前章节摘要"},
+    "인물·개념": {"en": "characters and key concepts", "ja": "人物と概念", "zh-Hans": "人物与概念"},
+    "앞부분과 연결": {"en": "connection to earlier sections", "ja": "前章とのつながり", "zh-Hans": "与前文的联系"},
+}
+
+
+def _overview_locale(target_lang: str | None) -> str:
+    from services.languages import normalize_document_language, normalize_ui_locale
+
+    raw = (target_lang or "").strip()
+    if not raw:
+        return "en"
+    try:
+        canonical = normalize_document_language(raw, allow_legacy=True)
+    except ValueError:
+        canonical = raw
+    try:
+        return normalize_ui_locale(canonical)
+    except ValueError:
+        return "en"
+
+
+def _localized_overview_questions(quick_actions: tuple[str, ...], target_lang: str) -> list[str]:
+    locale = _overview_locale(target_lang)
+    template = _OVERVIEW_LABELS[locale]["question"]
+    questions: list[str] = []
+    for action in quick_actions:
+        if locale == "ko":
+            localized_action = action
+        else:
+            mapped = _QUICK_ACTION_LABELS.get(action) or {}
+            localized_action = mapped.get(locale) or mapped.get("en") or action
+        questions.append(template.format(action=localized_action))
+    return questions
+
+
+def _parse_document_overview(raw: str, target_lang: str = "en") -> dict:
     """LLM JSON을 Primer UI 호환 개요로 정규화한다. 비정형 응답은 요약으로 폴백한다."""
     cleaned = (raw or "").strip()
     if cleaned.startswith("```"):
@@ -326,11 +434,12 @@ def _parse_document_overview(raw: str) -> dict:
             "glossary": [],
         }
 
+    labels = _OVERVIEW_LABELS[_overview_locale(target_lang)]
     purpose = str(value.get("purpose") or "").strip()
     audience = str(value.get("audience") or "").strip()
     hook_parts = [part for part in (
         purpose,
-        f"예상 독자: {audience}" if audience else "",
+        labels["audience"].format(value=audience) if audience else "",
     ) if part]
     structure = _string_list(value.get("structure"))
     key_points = _string_list(value.get("key_points"), limit=5)
@@ -351,7 +460,11 @@ def _parse_document_overview(raw: str) -> dict:
         "hook": "\n\n".join(hook_parts),
         "lineage": "\n".join(f"- {item}" for item in structure),
         "feynman": "\n".join(f"- {item}" for item in key_points),
-        "checklist": prerequisites + [f"주의: {item}" for item in warnings] + [f"핵심 지표·결론: {item}" for item in metrics],
+        "checklist": (
+            prerequisites
+            + [labels["warning"].format(value=item) for item in warnings]
+            + [labels["metric"].format(value=item) for item in metrics]
+        ),
         "glossary": glossary,
     }
 
@@ -361,7 +474,7 @@ async def generate_document_overview(
     pages: list,
     metadata: dict,
     document_type: str,
-    target_lang: str = "ko",
+    target_lang: str = "en",
     source_lang: str = "auto",
     session_id: str = None,
 ) -> dict:
@@ -387,7 +500,7 @@ async def generate_document_overview(
         if used >= budget:
             break
     if not excerpts:
-        raise RuntimeError("문서 개요를 생성할 텍스트가 없습니다.")
+        raise RuntimeError("No text available to generate document overview.")
 
     title = metadata.get("title") or ""
     tokens = []
@@ -399,14 +512,14 @@ async def generate_document_overview(
         tokens.append(token)
     raw = "".join(tokens).strip()
     if not raw:
-        raise RuntimeError("문서 개요가 비어 있습니다.")
+        raise RuntimeError("Document overview output was empty.")
 
     from services.document_policy import get_policy
     policy = get_policy("general", document_type)
-    overview = _parse_document_overview(raw)
+    overview = _parse_document_overview(raw, target_lang=target_lang)
     result = {
         **overview,
-        "questions": [f"{action}을 문서 근거와 함께 설명해 주세요." for action in policy.quick_actions],
+        "questions": _localized_overview_questions(policy.quick_actions, target_lang),
         "experiment_flow": [],
         "figure": None,
         "citation_graph": {"library": [], "external": []},

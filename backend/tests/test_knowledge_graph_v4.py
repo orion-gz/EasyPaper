@@ -380,7 +380,7 @@ def test_gap_skips_unread_paper_without_notes(test_client, isolated_dirs):
 def test_dashboard_stats_and_recent_lists(test_client, isolated_dirs, monkeypatch):
     import services.llm_client as llm_client
 
-    async def fake_generate_insights(profile, session_id=None):
+    async def fake_generate_insights(profile, session_id=None, target_lang="en"):
         return [{"type": "summary", "message": "테스트 인사이트"}]
 
     monkeypatch.setattr(llm_client, "generate_dashboard_insights", fake_generate_insights)
@@ -441,7 +441,7 @@ async def test_ai_insights_uses_llm_result_when_available(isolated_dirs, monkeyp
 
     captured = {}
 
-    async def fake_generate_insights(profile, session_id=None):
+    async def fake_generate_insights(profile, session_id=None, target_lang="en"):
         captured["profile"] = profile
         return [{"type": "advice", "message": "다음엔 관련 논문을 더 찾아보세요."}]
 
@@ -480,7 +480,7 @@ async def test_ai_insights_reextracts_filename_title_for_prompt(isolated_dirs, m
     )
     captured = {}
 
-    async def fake_generate_insights(profile, session_id=None):
+    async def fake_generate_insights(profile, session_id=None, target_lang="en"):
         captured["profile"] = profile
         return [{"type": "summary", "message": "제목 테스트"}]
 
@@ -549,7 +549,7 @@ async def test_ai_insights_falls_back_to_rule_based_gaps_when_llm_empty(isolated
         {"title": "No Notes Paper", "read": True, "read_at": "2026-01-01T00:00:00+00:00"},
     )
 
-    async def fake_generate_insights(profile, session_id=None):
+    async def fake_generate_insights(profile, session_id=None, target_lang="en"):
         return []  # LLM 실패/빈 응답 상황을 흉내
 
     monkeypatch.setattr(llm_client, "generate_dashboard_insights", fake_generate_insights)
@@ -567,7 +567,7 @@ async def test_ai_insights_caches_result_for_a_day(isolated_dirs, monkeypatch):
 
     call_count = {"n": 0}
 
-    async def fake_generate_insights(profile, session_id=None):
+    async def fake_generate_insights(profile, session_id=None, target_lang="en"):
         call_count["n"] += 1
         return [{"type": "summary", "message": f"호출 {call_count['n']}회"}]
 
@@ -589,7 +589,7 @@ async def test_ai_insights_invalidates_cache_when_extracted_title_changes(isolat
 
     call_count = {"n": 0}
 
-    async def fake_generate_insights(profile, session_id=None):
+    async def fake_generate_insights(profile, session_id=None, target_lang="en"):
         call_count["n"] += 1
         return [{"type": "summary", "message": f"호출 {call_count['n']}회"}]
 

@@ -1247,22 +1247,26 @@ async def resolve_library_reference(doc_id: str, ref_num: str, current_user: str
 
 
 class ReferenceRankingRequest(BaseModel):
-    target_lang: str = "ko"
+    target_lang: Optional[str] = None
     force: bool = False
 
     @field_validator("target_lang")
     @classmethod
     def validate_language(cls, value):
+        if value is None:
+            return None
         from services.languages import normalize_document_language
         return normalize_document_language(value)
 
 
-def _document_language(value: str) -> str:
-    from services.languages import normalize_document_language
-    try:
-        return normalize_document_language(value)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+def _document_language(value: Optional[str], *, doc: Optional[dict] = None, username: Optional[str] = None) -> str:
+    from services.languages import normalize_document_language, resolve_output_language
+    if value is not None:
+        try:
+            return normalize_document_language(value)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    return resolve_output_language(scope="document", doc=doc, username=username)
 
 
 async def _reference_evaluation(doc_id: str, work):
@@ -1292,10 +1296,11 @@ def _reference_view(doc_id: str, ref_key: str, target_lang: str, current_user: s
 
 
 @router.get("/library/{doc_id}/reference-ranking")
-async def get_reference_ranking(doc_id: str, target_lang: str = "ko", current_user: str = Depends(get_current_user)):
-    require_owned_document(doc_id, current_user)
+async def get_reference_ranking(doc_id: str, target_lang: Optional[str] = None, current_user: str = Depends(get_current_user)):
+    doc = require_owned_document(doc_id, current_user)
     from services.reference_ranking import load_ranking, ranking_view
-    ranking = load_ranking(doc_id, _document_language(target_lang))
+    resolved_lang = _document_language(target_lang, doc=doc, username=current_user)
+    ranking = load_ranking(doc_id, resolved_lang)
     return ranking_view(doc_id, ranking, current_user) if ranking else {"status": "not_analyzed"}
 
 
@@ -1304,15 +1309,17 @@ async def post_reference_ranking(doc_id: str, body: ReferenceRankingRequest,
                                  current_user: str = Depends(get_current_user)):
     doc = require_owned_document(doc_id, current_user)
     from services.reference_ranking import ranking_view, request_ranking
-    ranking = await _reference_evaluation(doc_id, request_ranking(doc, body.target_lang, body.force))
+    resolved_lang = _document_language(body.target_lang, doc=doc, username=current_user)
+    ranking = await _reference_evaluation(doc_id, request_ranking(doc, resolved_lang, body.force))
     return ranking_view(doc_id, ranking, current_user)
 
 
 @router.get("/library/{doc_id}/references/{ref_key}/analysis")
-async def get_reference_analysis(doc_id: str, ref_key: str, target_lang: str = "ko",
+async def get_reference_analysis(doc_id: str, ref_key: str, target_lang: Optional[str] = None,
                                  current_user: str = Depends(get_current_user)):
-    require_owned_document(doc_id, current_user)
-    return _reference_view(doc_id, ref_key, _document_language(target_lang), current_user)
+    doc = require_owned_document(doc_id, current_user)
+    resolved_lang = _document_language(target_lang, doc=doc, username=current_user)
+    return _reference_view(doc_id, ref_key, resolved_lang, current_user)
 
 
 @router.post("/library/{doc_id}/references/{ref_key}/analysis")
@@ -1320,8 +1327,9 @@ async def post_reference_analysis(doc_id: str, ref_key: str, body: ReferenceRank
                                   current_user: str = Depends(get_current_user)):
     doc = require_owned_document(doc_id, current_user)
     from services.reference_ranking import request_reference_detail
-    await _reference_evaluation(doc_id, request_reference_detail(doc, ref_key, body.target_lang))
-    return _reference_view(doc_id, ref_key, body.target_lang, current_user)
+    resolved_lang = _document_language(body.target_lang, doc=doc, username=current_user)
+    await _reference_evaluation(doc_id, request_reference_detail(doc, ref_key, resolved_lang))
+    return _reference_view(doc_id, ref_key, resolved_lang, current_user)
 
 
 class EquationBBox(BaseModel):

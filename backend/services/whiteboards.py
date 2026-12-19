@@ -414,19 +414,66 @@ def get_suggested_links(username: str, doc_ids: List[str]) -> List[Dict[str, Any
     return suggestions[:40]
 
 
+_SYNTHESIS_UI_COPY = {
+    "ko": {
+        "empty_selection": "종합 노트를 생성할 논문, 페이지 또는 메모를 하나 이상 선택해 주세요.",
+        "default_prompt": "선택된 논문·페이지·메모의 핵심 내용, 공통점과 차이점, 그리고 후속 연구 질문을 구조화된 연구 노트로 정리해 주세요.",
+    },
+    "en": {
+        "empty_selection": "Select at least one paper, page, or note to synthesize.",
+        "default_prompt": "Synthesize the selected papers, pages, and notes into key takeaways, comparisons, and open research questions.",
+    },
+    "ja": {
+        "empty_selection": "統合ノートを作成するには、論文・ページ・メモを1つ以上選択してください。",
+        "default_prompt": "選択された論文・ページ・メモの要点、共通点と相違点、今後の研究課題を構造化された研究ノートにまとめてください。",
+    },
+    "zh-Hans": {
+        "empty_selection": "请至少选择一篇论文、一个页面或一条笔记以生成综合笔记。",
+        "default_prompt": "请将所选论文、页面和笔记的核心要点、异同点以及后续研究问题整理为结构化的研究笔记。",
+    },
+}
+
+
+def _synthesis_ui_copy(locale: Optional[str]) -> Dict[str, str]:
+    from services.languages import normalize_ui_locale
+
+    if isinstance(locale, str) and locale.strip():
+        try:
+            return _SYNTHESIS_UI_COPY[normalize_ui_locale(locale)]
+        except ValueError:
+            pass
+    return _SYNTHESIS_UI_COPY["en"]
+
+
 async def stream_whiteboard_synthesis(
     username: str,
     *,
     prompt: str,
     doc_selections: List[Dict[str, Any]],
     notes: List[Dict[str, Any]],
-    language: str = "ko",
+    language: Optional[str] = None,
+    ui_locale: Optional[str] = None,
 ) -> AsyncGenerator[str, None]:
     """Build grounded context from selected board items and stream a Markdown research note."""
     from routers.upload import ensure_session, sessions
+    from services.languages import UI_LOCALES, language_name, normalize_ui_locale, resolve_output_language
     from services.llm_client import stream_chat
     from services.processing_policy import ensure_documents_processing_allowed
     from services.rate_limiter import enforce_rate_limit
+
+    resolved_lang = resolve_output_language(scope="workspace", requested=language, username=username)
+    if ui_locale is not None and ui_locale.strip():
+        label_locale = ui_locale
+    elif language is not None and language.strip():
+        try:
+            label_locale = normalize_ui_locale(resolved_lang)
+        except ValueError:
+            label_locale = "en"
+    elif resolved_lang in UI_LOCALES:
+        label_locale = resolved_lang
+    else:
+        label_locale = resolve_output_language(scope="ui", username=username)
+    ui_copy = _synthesis_ui_copy(label_locale)
 
     doc_ids: List[str] = []
     pages_by_doc: Dict[str, List[int]] = {}
@@ -445,7 +492,7 @@ async def stream_whiteboard_synthesis(
     if not doc_ids and not notes:
         raise HTTPException(
             status_code=400,
-            detail="종합 노트를 생성할 논문, 페이지 또는 메모를 하나 이상 선택해 주세요.",
+            detail=ui_copy["empty_selection"],
         )
 
     docs = require_owned_documents(doc_ids, username) if doc_ids else []
@@ -473,7 +520,7 @@ async def stream_whiteboard_synthesis(
                     chunks.append(f"--- Page {page.get('page_num', 0)} ---\n{text}")
         body = "\n\n".join(chunks)
         if len(body) > per_doc_budget > 0:
-            body = body[:per_doc_budget] + "\n\n[이하 생략]"
+            body = body[:per_doc_budget] + "\n\n[remaining text omitted]"
         page_hint = f" (Selected pages: {', '.join(map(str, selected_pages))})" if selected_pages else ""
         paper_blocks.append(f"===== Paper {idx}: {title} [doc_id={doc_id}]{page_hint} =====\n{body}")
 
@@ -486,10 +533,10 @@ async def stream_whiteboard_synthesis(
         header = f"Note {idx}: {note_title}" if note_title else f"Note {idx}"
         note_blocks.append(f"--- {header} ---\n{note_text[:3000]}")
 
+    target_name = language_name(resolved_lang)
+    preserve_terms = "" if resolved_lang == "en" else " (preserve standard English technical terms)"
     lang_instruction = (
-        "응답은 한국어 Markdown 연구 노트로 작성하세요."
-        if language == "ko"
-        else "Write the response as a concise, structured Markdown research note in English."
+        f"Write the response as a concise, structured Markdown research note in {target_name} ({resolved_lang}){preserve_terms}."
     )
     system_prompt = (
         "You are a research synthesis assistant integrated into EasyPaper's Research Whiteboard.\n"
@@ -503,11 +550,7 @@ async def stream_whiteboard_synthesis(
     if note_blocks:
         system_prompt += "[Selected Researcher Notes]\n" + "\n\n".join(note_blocks) + "\n\n"
 
-    user_message = (prompt or "").strip() or (
-        "선택된 논문·페이지·메모의 핵심 내용, 공통점과 차이점, 그리고 후속 연구 질문을 구조화된 연구 노트로 정리해 주세요."
-        if language == "ko"
-        else "Synthesize the selected papers, pages, and notes into key takeaways, comparisons, and open research questions."
-    )
+    user_message = (prompt or "").strip() or _synthesis_ui_copy(resolved_lang)["default_prompt"]
 
     async for token in stream_chat(
         system_prompt=system_prompt,

@@ -65,7 +65,7 @@ class WhiteboardSynthesizeRequest(BaseModel):
     prompt: str = Field(default="", max_length=4000)
     docs: List[SynthesisDocSelection] = Field(default_factory=list, max_length=12)
     notes: List[SynthesisNoteItem] = Field(default_factory=list, max_length=24)
-    language: str = Field(default="ko", max_length=16)
+    language: Optional[str] = Field(default=None, max_length=16)
 
 
 class WhiteboardAutoBuildCandidatesRequest(BaseModel):
@@ -73,7 +73,7 @@ class WhiteboardAutoBuildCandidatesRequest(BaseModel):
     existing_doc_ids: List[str] = Field(default_factory=list, max_length=100)
     seed_doc_id: Optional[str] = Field(default=None, max_length=128)
     max_papers: int = Field(default=DEFAULT_AUTO_BUILD_PAPERS, ge=1, le=MAX_AUTO_BUILD_PAPERS)
-    language: str = Field(default="ko", max_length=16)
+    language: Optional[str] = Field(default=None, max_length=16)
     relation_mode: str = Field(default="all", max_length=24)
 
 
@@ -97,10 +97,26 @@ class WhiteboardAutoBuildRequest(BaseModel):
     include_matrix: bool = True
     include_synthesis: bool = True
     include_external_recommendations: bool = False
-    language: str = Field(default="ko", max_length=16)
+    language: Optional[str] = Field(default=None, max_length=16)
     relation_mode: str = Field(default="all", max_length=24)
     skeleton: bool = False
     board_links: List[WhiteboardBoardLink] = Field(default_factory=list, max_length=60)
+
+
+def _resolve_whiteboard_languages(requested: Optional[str], username: str) -> tuple[str, str]:
+    from services.languages import UI_LOCALES, normalize_ui_locale, resolve_output_language
+
+    resolved_lang = resolve_output_language(scope="workspace", requested=requested, username=username)
+    if requested is not None and requested.strip():
+        try:
+            ui_locale = normalize_ui_locale(resolved_lang)
+        except ValueError:
+            ui_locale = "en"
+    elif resolved_lang in UI_LOCALES:
+        ui_locale = resolved_lang
+    else:
+        ui_locale = resolve_output_language(scope="ui", username=username)
+    return resolved_lang, ui_locale
 
 
 @router.get("/whiteboards")
@@ -136,12 +152,14 @@ async def api_whiteboard_ai_synthesize(
 ):
     doc_selections = [item.model_dump() for item in body.docs]
     notes = [item.model_dump() for item in body.notes]
+    resolved_lang, ui_locale = _resolve_whiteboard_languages(body.language, current_user)
     stream = stream_whiteboard_synthesis(
         current_user,
         prompt=body.prompt,
         doc_selections=doc_selections,
         notes=notes,
-        language=body.language,
+        language=resolved_lang,
+        ui_locale=ui_locale,
     )
     # Prime generator so validation / ownership / rate-limit errors return proper HTTP status before streaming
     try:
@@ -173,13 +191,15 @@ async def api_whiteboard_ai_auto_build_candidates(
     body: WhiteboardAutoBuildCandidatesRequest = WhiteboardAutoBuildCandidatesRequest(),
     current_user: str = Depends(get_current_user),
 ):
+    resolved_lang, ui_locale = _resolve_whiteboard_languages(body.language, current_user)
     return get_auto_build_candidates(
         current_user,
         folder_id=body.folder_id,
         existing_doc_ids=body.existing_doc_ids,
         seed_doc_id=body.seed_doc_id,
         max_papers=body.max_papers,
-        language=body.language,
+        language=resolved_lang,
+        ui_locale=ui_locale,
         relation_mode=body.relation_mode,
     )
 
@@ -190,6 +210,7 @@ async def api_whiteboard_ai_auto_build(
     body: WhiteboardAutoBuildRequest = WhiteboardAutoBuildRequest(),
     current_user: str = Depends(get_current_user),
 ):
+    resolved_lang, ui_locale = _resolve_whiteboard_languages(body.language, current_user)
     stream = stream_whiteboard_auto_build(
         current_user,
         prompt=body.prompt,
@@ -205,7 +226,8 @@ async def api_whiteboard_ai_auto_build(
         include_matrix=body.include_matrix,
         include_synthesis=body.include_synthesis,
         include_external_recommendations=body.include_external_recommendations,
-        language=body.language,
+        language=resolved_lang,
+        ui_locale=ui_locale,
         relation_mode=body.relation_mode,
         skeleton=body.skeleton,
         board_links=[link.model_dump() for link in body.board_links],
