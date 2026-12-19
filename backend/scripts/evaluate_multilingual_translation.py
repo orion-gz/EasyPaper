@@ -287,6 +287,14 @@ def build_judge_prompt(
     return system_prompt, user_message
 
 
+def _safe_provider_value(getter, fallback: str | None) -> str | None:
+    """Resolve provider/model metadata without crashing under Lab Mode."""
+    try:
+        return getter()
+    except RuntimeError:
+        return fallback
+
+
 async def evaluate(
     langs: list[str],
     *,
@@ -296,13 +304,7 @@ async def evaluate(
 ) -> dict[str, Any]:
     """Run dry-run prompt checks or live translation + optional Korean judge reviews."""
     with contextlib.redirect_stdout(sys.stderr):
-        from config import (
-            DEFAULT_PROMPT_TEMPLATE,
-            get_chat_model,
-            get_chat_provider,
-            get_trans_model,
-            get_trans_provider,
-        )
+        import config
         from services.document_policy import build_translation_policy
         from services.llm_client import (
             _LANGUAGE_SPECIFIC_RULES,
@@ -327,7 +329,7 @@ async def evaluate(
                 ignore_table=False,
                 ignore_refs=False,
                 doc_title=excerpt["domain"],
-                template=DEFAULT_PROMPT_TEMPLATE.strip() if dry_run else None,
+                template=config.DEFAULT_PROMPT_TEMPLATE.strip() if dry_run else None,
             )
             expected_rule = _LANGUAGE_SPECIFIC_RULES.get(lang)
             rule_expected = bool(expected_rule and (lang != "ja" or style == "academic"))
@@ -401,15 +403,26 @@ async def evaluate(
             results.append(entry)
 
     failed_count = sum(1 for item in results if not item["passed"])
+    if dry_run:
+        translation_provider = None
+        translation_model = None
+        judge_provider = None
+        judge_model = None
+    else:
+        translation_provider = _safe_provider_value(config.get_trans_provider, config.TRANS_PROVIDER)
+        translation_model = _safe_provider_value(config.get_trans_model, config.TRANS_MODEL)
+        judge_provider = _safe_provider_value(config.get_chat_provider, config.CHAT_PROVIDER) if judge else None
+        judge_model = _safe_provider_value(config.get_chat_model, config.CHAT_MODEL) if judge else None
+
     return {
         "dry_run": dry_run,
         "langs": langs,
         "style": style,
         "judge": judge,
-        "translation_provider": get_trans_provider(),
-        "translation_model": get_trans_model(),
-        "judge_provider": get_chat_provider() if judge else None,
-        "judge_model": get_chat_model() if judge else None,
+        "translation_provider": translation_provider,
+        "translation_model": translation_model,
+        "judge_provider": judge_provider,
+        "judge_model": judge_model,
         "total": len(results),
         "passed": len(results) - failed_count,
         "failed": failed_count,

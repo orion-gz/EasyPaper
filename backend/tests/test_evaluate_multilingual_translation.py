@@ -1,6 +1,8 @@
 """Tests for backend/scripts/evaluate_multilingual_translation.py."""
 
 import json
+import os
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -89,7 +91,7 @@ def test_check_translation_invariants_allows_localized_unit_with_warning():
     assert any(w.get("code") == "translation_unit_localized_warning" for w in result["warnings"])
 
 
-def test_fixture_excerpts_and_dry_run_cli():
+def test_fixture_excerpts_and_dry_run_cli(tmp_path):
     from evaluate_multilingual_translation import FIXTURE_EXCERPTS, build_judge_prompt
 
     assert len(FIXTURE_EXCERPTS) == 4
@@ -103,6 +105,15 @@ def test_fixture_excerpts_and_dry_run_cli():
     assert "Sample source." in judge_user
     assert "サンプル訳文。" in judge_user
 
+    eval_db = tmp_path / "eval.db"
+    repo_db = BACKEND_DIR / "easypaper.db"
+    repo_db_existed_before = repo_db.exists()
+    env = {
+        **os.environ,
+        "DB_PATH": str(eval_db),
+        "EASYPAPER_CONFIG_DIR": str(tmp_path),
+    }
+
     script_path = SCRIPTS_DIR / "evaluate_multilingual_translation.py"
     proc = subprocess.run(
         [
@@ -115,6 +126,7 @@ def test_fixture_excerpts_and_dry_run_cli():
             "--format",
             "json",
         ],
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -125,7 +137,14 @@ def test_fixture_excerpts_and_dry_run_cli():
     assert payload["langs"] == ["ja", "zh-Hans", "zh-Hant", "hi"]
     assert payload["judge"] is True
     assert payload["failed"] == 0
+    assert payload["translation_provider"] is None
+    assert payload["translation_model"] is None
+    assert payload["judge_provider"] is None
+    assert payload["judge_model"] is None
     assert len(payload["results"]) == 4 * 4
+    assert not eval_db.exists()
+    if not repo_db_existed_before:
+        assert not repo_db.exists()
 
     # Verify Markdown stdout summary format as well
     md_proc = subprocess.run(
@@ -138,6 +157,7 @@ def test_fixture_excerpts_and_dry_run_cli():
             "--format",
             "markdown",
         ],
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -147,3 +167,77 @@ def test_fixture_excerpts_and_dry_run_cli():
     assert "| `ja` |" in md_proc.stdout
     assert "| `hi` |" in md_proc.stdout
     assert "8/8 passed" in md_proc.stdout
+    assert not eval_db.exists()
+    if not repo_db_existed_before:
+        assert not repo_db.exists()
+
+
+def test_dry_run_cli_does_not_crash_when_lab_mode_enabled(tmp_path):
+    lab_db = tmp_path / "lab_enabled.db"
+    with sqlite3.connect(lab_db) as conn:
+        conn.execute("CREATE TABLE lab_settings (id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL)")
+        conn.execute("INSERT INTO lab_settings (id, enabled) VALUES (1, 1)")
+        conn.commit()
+
+    env = {
+        **os.environ,
+        "DB_PATH": str(lab_db),
+        "EASYPAPER_CONFIG_DIR": str(tmp_path),
+    }
+    script_path = SCRIPTS_DIR / "evaluate_multilingual_translation.py"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            "--langs",
+            "ja",
+            "--judge",
+            "--dry-run",
+            "--format",
+            "json",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["dry_run"] is True
+    assert payload["failed"] == 0
+
+
+def test_live_mode_provider_metadata_handles_lab_mode_runtime_error(monkeypatch):
+    import asyncio
+    import config
+    import services.llm_client as llm_client
+    import evaluate_multilingual_translation as emt
+
+    def raise_lab_error():
+        raise RuntimeError("Lab inference requires an explicit user identity.")
+
+    monkeypatch.setattr(config, "get_trans_provider", raise_lab_error)
+    monkeypatch.setattr(config, "get_trans_model", raise_lab_error)
+    monkeypatch.setattr(config, "get_chat_provider", raise_lab_error)
+    monkeypatch.setattr(config, "get_chat_model", raise_lab_error)
+
+    async def fake_stream_translation(*args, **kwargs):
+        yield "[S0] First sentence 50 ms. [S1] Second sentence."
+
+    async def fake_stream_chat(*args, **kwargs):
+        yield "1. 자연스러움: 5점"
+
+    monkeypatch.setattr(llm_client, "stream_translation", fake_stream_translation)
+    monkeypatch.setattr(llm_client, "stream_chat", fake_stream_chat)
+    monkeypatch.setattr(
+        emt,
+        "FIXTURE_EXCERPTS",
+        ({"id": "mini", "domain": "Mini", "text": "First sentence 50 ms. Second sentence."},),
+    )
+
+    report = asyncio.run(emt.evaluate(["ja"], judge=True, dry_run=False))
+    assert report["passed"] == 1
+    assert report["translation_provider"] == config.TRANS_PROVIDER
+    assert report["translation_model"] == config.TRANS_MODEL
+    assert report["judge_provider"] == config.CHAT_PROVIDER
+    assert report["judge_model"] == config.CHAT_MODEL
