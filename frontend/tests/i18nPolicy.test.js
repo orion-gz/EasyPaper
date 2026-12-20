@@ -393,3 +393,18 @@ test('style.css binds font-family: var(--font-body) on nested [lang] elements wi
     )
   }
 })
+
+test('all 4 locales define translation_unit_localized_warning (with {{units}}) and unsupported_reading_mode', async () => {
+  const { readFileSync } = await import('node:fs')
+  for (const locale of ['en', 'ko', 'ja', 'zh-Hans']) {
+    const errors = JSON.parse(readFileSync(new URL(`../src/locales/${locale}/errors.json`, import.meta.url), 'utf8'))
+    assert.equal(typeof errors.translation_unit_localized_warning, 'string')
+    assert.match(errors.translation_unit_localized_warning, /\{\{\s*units\s*\}\}/)
+    assert.equal(typeof errors.unsupported_reading_mode, 'string')
+    assert.ok(errors.unsupported_reading_mode.trim().length > 0)
+    if (locale !== 'ko') {
+      assert.doesNotMatch(errors.translation_unit_localized_warning, /[가-힣]/)
+      assert.doesNotMatch(errors.unsupported_reading_mode, /[가-힣]/)
+    }
+  }
+})

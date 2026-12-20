@@ -441,3 +441,46 @@ async def test_run_job_passes_resolved_ui_locale_to_md_exports(isolated_dirs, mo
     assert "## 1ページ" in full_md
     assert "페이지" not in full_md
     assert "번역본" not in full_md
+
+
+def test_export_annotated_pdf_uses_resolved_target_lang_when_omitted(test_client, isolated_dirs, monkeypatch):
+    import fitz
+    import services.pdf_export as pdf_export
+    from services.document_policy import translation_cache_suffix
+
+    doc_dir = isolated_dirs["library_dir"] / "doc-exp-resolved"
+    doc_dir.mkdir(parents=True, exist_ok=True)
+    pdf_file = doc_dir / "document.pdf"
+    doc_pdf = fitz.open()
+    page = doc_pdf.new_page()
+    page.insert_text((72, 72), "Sample PDF for export.")
+    doc_pdf.save(str(pdf_file))
+    doc_pdf.close()
+
+    isolated_dirs["db"].db_upsert_language_settings("testuser", "en", "auto", "ja", "bilingual")
+    isolated_dirs["db"].db_save_document(
+        "doc-exp-resolved", "testuser", "paper.pdf", str(pdf_file), 1, {"title": "Paper"},
+        source_language="en", detected_source_language="en", preferred_target_language=None,
+    )
+    suffix = translation_cache_suffix("research", "research_paper", "ja", "academic", False, True, False)
+    isolated_dirs["library"].save_translation(
+        "doc-exp-resolved", 1, '{"translation": "日本語のキャッシュ翻訳", "sentences": []}', suffix,
+    )
+
+    captured = {}
+
+    def fake_generate(pdf_path, annotations, translations, memos, *, target_lang="en", ui_locale="en"):
+        captured["translations"] = dict(translations)
+        captured["target_lang"] = target_lang
+        captured["ui_locale"] = ui_locale
+        return b"%PDF-1.4\n%%EOF"
+
+    monkeypatch.setattr(pdf_export, "generate_annotated_pdf", fake_generate)
+
+    res = test_client.post(
+        "/api/library/doc-exp-resolved/export-pdf",
+        json={"style": "academic", "ignore_math": False, "ignore_table": True, "ignore_refs": False},
+    )
+    assert res.status_code == 200
+    assert captured["target_lang"] == "ja"
+    assert captured["translations"] == {"1": "日本語のキャッシュ翻訳"}

@@ -138,7 +138,7 @@ async def api_whiteboard_ai_synthesize(
     doc_selections = [item.model_dump() for item in body.docs]
     notes = [item.model_dump() for item in body.notes]
     resolved_lang = resolve_output_language(scope="workspace", requested=body.language, username=current_user)
-    ui_locale = resolve_output_language(scope="ui", requested=body.language, username=current_user)
+    ui_locale = resolve_output_language(scope="ui", username=current_user)
     stream = stream_whiteboard_synthesis(
         current_user,
         prompt=body.prompt,
@@ -178,7 +178,7 @@ async def api_whiteboard_ai_auto_build_candidates(
     current_user: str = Depends(get_current_user),
 ):
     resolved_lang = resolve_output_language(scope="workspace", requested=body.language, username=current_user)
-    ui_locale = resolve_output_language(scope="ui", requested=body.language, username=current_user)
+    ui_locale = resolve_output_language(scope="ui", username=current_user)
     return get_auto_build_candidates(
         current_user,
         folder_id=body.folder_id,
@@ -198,7 +198,7 @@ async def api_whiteboard_ai_auto_build(
     current_user: str = Depends(get_current_user),
 ):
     resolved_lang = resolve_output_language(scope="workspace", requested=body.language, username=current_user)
-    ui_locale = resolve_output_language(scope="ui", requested=body.language, username=current_user)
+    ui_locale = resolve_output_language(scope="ui", username=current_user)
     stream = stream_whiteboard_auto_build(
         current_user,
         prompt=body.prompt,

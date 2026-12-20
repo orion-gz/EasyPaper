@@ -85,6 +85,8 @@
   "folder.subfolderCount_one": "{{count}}件のサブフォルダ",
   "folder.subfolderCount_other": "{{count}}件のサブフォルダ",
   "search.noResults": "「{{query}}」に一致する検索結果はありません",
+  "search.resultCount_one": "「{{query}}」の検索結果 {{count}}件",
+  "search.resultCount_other": "「{{query}}」の検索結果 {{count}}件",
   "tags.moreCount_one": "他 {{count}} 件のタグを表示",
   "tags.moreCount_other": "他 {{count}} 件のタグを表示",
   "tags.editPaperTitle": "論文タグを編集",

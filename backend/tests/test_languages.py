@@ -453,3 +453,49 @@ def test_user_language_settings_migration_adds_default_reading_mode(tmp_path, mo
     settings = db.db_get_language_settings("legacy_user")
     assert settings["target_language"] == "ko"
     assert settings["default_reading_mode"] == "bilingual"
+
+
+def test_init_db_restart_does_not_overwrite_new_users_to_korean(tmp_path, monkeypatch):
+    import sqlite3
+    import services.db as db
+
+    # 1. Fresh install: admin and newly registered users have no language row;
+    #    re-running init_db() (server restart) must keep target_language=None.
+    fresh_db = tmp_path / "fresh.db"
+    monkeypatch.setattr(db, "DB_PATH", str(fresh_db))
+    db.init_db()
+    with sqlite3.connect(fresh_db) as conn:
+        conn.execute(
+            "INSERT INTO users (username, password_hash, created_at) VALUES ('new_non_ko', 'hash', 'now')"
+        )
+        conn.commit()
+    assert db.db_get_language_settings("admin")["target_language"] is None
+    assert db.db_get_language_settings("new_non_ko")["target_language"] is None
+
+    db.init_db()
+    assert db.db_get_language_settings("admin")["target_language"] is None
+    assert db.db_get_language_settings("new_non_ko")["target_language"] is None
+
+    # 2. Legacy upgrade (users table existed before user_language_settings):
+    #    existing legacy_user is backfilled to 'ko' once, but a user added later
+    #    is NOT backfilled to 'ko' on subsequent init_db() restarts.
+    legacy_db = tmp_path / "legacy_pre_uls.db"
+    with sqlite3.connect(legacy_db) as conn:
+        conn.execute("CREATE TABLE users (username TEXT PRIMARY KEY, password_hash TEXT NOT NULL, created_at TEXT NOT NULL)")
+        conn.execute("INSERT INTO users VALUES ('legacy_user', 'hash', 'now')")
+        conn.commit()
+
+    monkeypatch.setattr(db, "DB_PATH", str(legacy_db))
+    db.init_db()
+    assert db.db_get_language_settings("legacy_user")["target_language"] == "ko"
+    assert db.db_get_language_settings("legacy_user")["default_reading_mode"] == "bilingual"
+
+    with sqlite3.connect(legacy_db) as conn:
+        conn.execute(
+            "INSERT INTO users (username, password_hash, created_at) VALUES ('post_upgrade_user', 'hash', 'now')"
+        )
+        conn.commit()
+
+    db.init_db()
+    assert db.db_get_language_settings("legacy_user")["target_language"] == "ko"
+    assert db.db_get_language_settings("post_upgrade_user")["target_language"] is None

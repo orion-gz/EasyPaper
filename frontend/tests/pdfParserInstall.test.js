@@ -45,7 +45,7 @@ test('parser install failure retains logs and notifies after the modal is closed
   assert.match($('pdf-parser-inline-status').innerHTML, /missing &lt;wheel&gt;/)
   assert.equal($('pdf-parser-inline-progress').classList.contains('hidden'), false)
   assert.equal($('pdf-parser-install-done-btn').classList.contains('hidden'), false)
-  assert.deepEqual(notices, [['[MinerU] 설치 실패: missing <wheel>', 'error']])
+  assert.deepEqual(notices, [['[MinerU] Installation failed: missing <wheel>', 'error']])
 })
 
 test('refreshing the parser card preserves existing installation diagnostics', () => {

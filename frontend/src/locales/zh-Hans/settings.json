@@ -257,7 +257,7 @@
   "customTheme.token.chat-selected": "选中背景",
   "customTheme.builtIn": "内置预设",
   "customTheme.custom": "我的主题",
-  "customTheme.original": "原始",
+  "customTheme.original": "原文",
   "customTheme.copySuffix": "副本",
   "minimalUi": "极简界面",
   "minimalUiDescription": "仅显示文库和文档标签页，所有阅读器工具均保持可用。",
@@ -583,5 +583,6 @@
   "parser.installing": "正在后端虚拟环境中安装 [{{name}}]…",
   "parser.installSuccess": "[{{name}}] 安装成功！",
   "parser.installError": "安装出错：{{message}}",
+  "parser.installFailedToast": "[{{name}}] 安装失败：{{message}}",
   "changelog.loadFailed": "加载更新日志失败：{{message}}"
 }

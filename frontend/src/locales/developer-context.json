@@ -11213,5 +11213,23 @@
   },
   "viewer:citationTooltip.lookupError": {
     "description": "Error message in the citation hover tooltip when looking up a reference link fails."
+  },
+  "viewer:export.mdSuffix": {
+    "description": "Filename suffix appended to the stripped document basename when downloading a translated Markdown export."
+  },
+  "errors:translation_unit_localized_warning": {
+    "description": "Non-fatal translation warning shown when measurement units were localized in the translation; {{units}} lists the localized units."
+  },
+  "errors:unsupported_reading_mode": {
+    "description": "API validation error shown when an unsupported reading mode value is submitted."
+  },
+  "library:search.resultCount_one": {
+    "description": "Library search result status summary for a single match; {{query}} is the search query and {{count}} is 1."
+  },
+  "library:search.resultCount_other": {
+    "description": "Library search result status summary for zero or multiple matches; {{query}} is the search query and {{count}} is the match count."
+  },
+  "settings:parser.installFailedToast": {
+    "description": "Error toast shown when installing a PDF parser engine fails; {{name}} is the parser name and {{message}} is the error message."
   }
 }

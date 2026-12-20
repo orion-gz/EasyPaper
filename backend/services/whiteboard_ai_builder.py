@@ -1379,7 +1379,7 @@ def get_auto_build_candidates(
 
     resolved_ui_locale = resolve_output_language(
         scope="ui",
-        requested=ui_locale or language,
+        requested=ui_locale,
         username=username,
     )
     cap = clamp_max_papers(max_papers)
@@ -1494,7 +1494,7 @@ def _select_target_documents(
     from services.db import db_get_document_folder_map
     from services.ownership import require_owned_documents
 
-    labels = _ui_labels(ui_locale or language)
+    labels = _ui_labels(ui_locale or "en")
     cap = clamp_max_papers(max_papers)
     clean_mode = normalize_relation_mode(relation_mode)
     explicit_ids = list(dict.fromkeys(str(d).strip() for d in (doc_ids or []) if isinstance(d, str) and d.strip()))
@@ -2754,7 +2754,7 @@ async def stream_whiteboard_auto_build(
     from services.rate_limiter import enforce_rate_limit
 
     resolved_lang = resolve_output_language(scope="workspace", requested=language, username=username)
-    resolved_ui_locale = resolve_output_language(scope="ui", requested=ui_locale or language, username=username)
+    resolved_ui_locale = resolve_output_language(scope="ui", requested=ui_locale, username=username)
     ui_labels = _ui_labels(resolved_ui_locale)
     content_labels = _ui_labels(resolved_lang)
     active_seed_id = (seed_doc_id or "").strip() or None

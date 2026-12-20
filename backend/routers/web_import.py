@@ -23,26 +23,35 @@ def _capabilities(kind: str) -> dict:
     return {**common, "coordinate_crop": kind == "pdf", "text_anchor_capture": kind == "html_article", "original_site": kind == "html_article"}
 
 
-def _validate_options(body: UrlImportRequest) -> tuple[str, str]:
+def _validate_options(body: UrlImportRequest, current_user: str) -> tuple[str, str]:
     from services.document_policy import feature_enabled, validate_classification
-    from services.languages import normalize_document_language
+    from services.languages import api_language_error, normalize_document_language, resolve_output_language
     try:
         validate_classification(body.document_mode, body.document_type, allow_deprecated=False)
         if body.classification_method not in {"manual", "ai"}:
             raise ValueError("유효하지 않은 문서 분류 방식입니다.")
         if body.document_mode == "general" and not feature_enabled("general_document_mode"):
             raise ValueError("일반 문서 모드가 아직 활성화되지 않았습니다.")
-        target = normalize_document_language(body.target_lang, allow_legacy=True)
-        source = normalize_document_language(body.source_lang, allow_auto=True)
-        return target, source
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if body.target_lang is not None:
+        try:
+            target = normalize_document_language(body.target_lang, allow_legacy=True)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=api_language_error(body.target_lang)) from exc
+    else:
+        target = resolve_output_language(scope="document", username=current_user)
+    try:
+        source = normalize_document_language(body.source_lang, allow_auto=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=api_language_error(body.source_lang, source=True)) from exc
+    return target, source
 
 
 @router.post("/import-url", response_model=UploadResponse)
 async def import_url(body: UrlImportRequest, current_user: str = Depends(get_current_user)):
     enforce_rate_limit("upload", current_user)
-    target_lang, source_lang = _validate_options(body)
+    target_lang, source_lang = _validate_options(body, current_user)
     if body.upload_id:
         try:
             doc_id = str(uuid.UUID(body.upload_id))
@@ -156,7 +165,7 @@ async def import_url(body: UrlImportRequest, current_user: str = Depends(get_cur
                 "document_mode": body.document_mode,
                 "document_type": body.document_type,
                 "classification_status": classification_status,
-                "processing_options": body.model_dump(exclude={"url", "upload_id"}),
+                "processing_options": body.model_dump(exclude={"url", "upload_id"}) | {"source_lang": source_lang, "target_lang": target_lang},
                 "source_language": source_lang,
                 "detected_source_language": str(detection["language"]),
                 "source_language_confidence": float(detection["confidence"]),

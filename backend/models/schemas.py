@@ -37,7 +37,7 @@ class UploadAcceptedResponse(BaseModel):
 class UrlImportRequest(BaseModel):
     url: str
     upload_id: Optional[str] = None
-    target_lang: str = "ko"
+    target_lang: Optional[str] = None
     source_lang: str = "auto"
     style: str = "academic"
     ignore_math: bool = False

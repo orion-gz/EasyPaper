@@ -17,14 +17,17 @@ from services.library import get_primer_figure_path
 router = APIRouter()
 
 
-def _validated_languages(session: dict, target_value: str) -> tuple[str, str]:
+def _validated_languages(session: dict, target_value: str | None, username: str) -> tuple[str, str]:
     from services.languages import (
-        api_language_error, normalize_document_language, resolve_source_language,
+        api_language_error, normalize_document_language, resolve_output_language, resolve_source_language,
     )
-    try:
-        target = normalize_document_language(target_value, allow_legacy=True)
-    except ValueError:
-        raise HTTPException(status_code=400, detail=api_language_error(target_value))
+    if target_value is not None:
+        try:
+            target = normalize_document_language(target_value, allow_legacy=True)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=api_language_error(target_value))
+    else:
+        target = resolve_output_language(scope="document", doc=session, username=username)
     requested_source = session.get("source_language") or "auto"
     try:
         source = resolve_source_language(session, requested_source)
@@ -141,12 +144,12 @@ def _ensure_generation_started(doc_id: str, target_lang: str, source_lang: str, 
 
 
 @router.get("/library/{doc_id}/primer")
-async def get_primer(doc_id: str, target_lang: str = "ko", current_user: str = Depends(get_current_user)):
+async def get_primer(doc_id: str, target_lang: str | None = None, current_user: str = Depends(get_current_user)):
     """읽기 전 브리핑 콘텐츠를 반환합니다. 업로드 직후 백그라운드로 이미 생성되어
     있으면 캐시에서 즉시 반환하고, 아직 없으면(구버전 문서 등) 백그라운드 생성을
     시작(또는 이미 진행 중이면 그대로 두고)하고 {"status": "pending"}을 반환합니다."""
     session = await asyncio.to_thread(require_session_owner, doc_id, current_user)
-    target_lang, source_lang = _validated_languages(session, target_lang)
+    target_lang, source_lang = _validated_languages(session, target_lang, current_user)
     from services.processing_policy import ensure_processing_allowed
     ensure_processing_allowed(session, "primer")
     document_mode = session.get("document_mode", "research")
@@ -176,12 +179,12 @@ async def get_primer(doc_id: str, target_lang: str = "ko", current_user: str = D
 
 
 @router.post("/library/{doc_id}/primer/regenerate")
-async def regenerate_primer(doc_id: str, target_lang: str = "ko", current_user: str = Depends(get_current_user)):
+async def regenerate_primer(doc_id: str, target_lang: str | None = None, current_user: str = Depends(get_current_user)):
     """캐시된 브리핑을 지우고 처음부터 다시 생성을 시작합니다. 사용자가 결과가
     부실하다고 느낄 때 수동으로 재시도할 수 있게 하는 용도. GET과 마찬가지로
     생성은 백그라운드로 돌리고 즉시 {"status": "pending"}을 반환한다."""
     session = await asyncio.to_thread(require_session_owner, doc_id, current_user)
-    target_lang, source_lang = _validated_languages(session, target_lang)
+    target_lang, source_lang = _validated_languages(session, target_lang, current_user)
     from services.processing_policy import ensure_processing_allowed
     ensure_processing_allowed(session, "primer")
     document_mode = session.get("document_mode", "research")

@@ -349,6 +349,100 @@ def test_whiteboard_separates_board_content_language_from_ui_chrome_locale(test_
     assert next(c for c in cmds_en if c["op"] == "add_matrix")["title"] == "Paper Comparison Matrix"
 
 
+def test_whiteboard_explicit_language_never_overrides_user_ui_locale(test_client, isolated_dirs, monkeypatch):
+    import services.llm_client as llm_client
+    from services.whiteboard_ai_builder import get_auto_build_candidates
+
+    db = isolated_dirs["db"]
+    _create_research_doc(isolated_dirs, "wb-exp-1", "Attention Is All You Need", metadata={"categories": ["NLP"], "summary": "Transformer."})
+    _create_research_doc(isolated_dirs, "wb-exp-2", "FlashAttention", metadata={"categories": ["NLP"], "summary": "IO-aware attention."})
+    db.db_upsert_paper_edge("wb-exp-1", "wb-exp-2", "citation", {"label": ""})
+
+    captured_auto: list[str] = []
+
+    async def fake_auto_stream(system_prompt, history_messages, **_kwargs):
+        captured_auto.append(system_prompt)
+        raise RuntimeError("trigger deterministic fallback")
+        yield ""  # pragma: no cover
+
+    monkeypatch.setattr(llm_client, "stream_chat", fake_auto_stream)
+
+    # (a) ui_locale="en" + explicit body.language="ko":
+    # UI chrome (400 errors, candidate reasons, SSE stages) stays English (zero Hangul),
+    # while LLM prompt and deterministic board content follow explicit content language="ko".
+    db.db_upsert_language_settings("testuser", "en", "auto", "ko")
+
+    bad_synth = test_client.post(
+        "/api/whiteboards/ai-synthesize",
+        json={"prompt": "", "docs": [], "notes": [], "language": "ko"},
+    )
+    assert bad_synth.status_code == 400
+    assert not _HANGUL_RE.search(bad_synth.json()["detail"])
+
+    bad_manual = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={"scope": "manual", "doc_ids": [], "language": "ko"},
+    )
+    assert bad_manual.status_code == 400
+    assert not _HANGUL_RE.search(bad_manual.json()["detail"])
+
+    cand_res = test_client.post(
+        "/api/whiteboards/ai-auto-build/candidates",
+        json={"seed_doc_id": "wb-exp-1", "language": "ko"},
+    )
+    assert cand_res.status_code == 200
+    cand_data = cand_res.json()
+    assert not _HANGUL_RE.search(json.dumps(cand_data["recommended_groups"], ensure_ascii=False))
+    assert not _HANGUL_RE.search(json.dumps(cand_data["seed_related"], ensure_ascii=False))
+
+    # Direct service call with ui_locale=None and language="ko" also respects user.ui_locale="en"
+    direct_cand = get_auto_build_candidates("testuser", seed_doc_id="wb-exp-1", language="ko")
+    assert not _HANGUL_RE.search(json.dumps(direct_cand["recommended_groups"], ensure_ascii=False))
+    assert not _HANGUL_RE.search(json.dumps(direct_cand["seed_related"], ensure_ascii=False))
+
+    res_ko = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={"doc_ids": ["wb-exp-1", "wb-exp-2"], "language": "ko"},
+    )
+    assert res_ko.status_code == 200
+    assert "Korean (ko)" in captured_auto[-1]
+    events_ko = _parse_sse_events(res_ko.text)
+    stage_msgs_en = [e["message"] for e in events_ko if e.get("type") == "stage"]
+    assert stage_msgs_en and all(not _HANGUL_RE.search(msg) for msg in stage_msgs_en)
+    cmds_ko = [e["command"] for e in events_ko if e.get("type") == "command"]
+    assert next(c for c in cmds_ko if c["op"] == "add_matrix")["title"] == "논문 비교 매트릭스"
+
+    # (b) ui_locale="ja" + explicit body.language="en":
+    # UI chrome stays Japanese while LLM prompt and board prose target English (en).
+    db.db_upsert_language_settings("testuser", "ja", "auto", "en")
+
+    bad_synth_ja = test_client.post(
+        "/api/whiteboards/ai-synthesize",
+        json={"prompt": "", "docs": [], "notes": [], "language": "en"},
+    )
+    assert bad_synth_ja.status_code == 400
+    assert "統合ノート" in bad_synth_ja.json()["detail"]
+
+    cand_ja = test_client.post(
+        "/api/whiteboards/ai-auto-build/candidates",
+        json={"seed_doc_id": "wb-exp-1", "language": "en"},
+    )
+    assert cand_ja.status_code == 200
+    assert any("件" in g["reason"] for g in cand_ja.json()["recommended_groups"])
+
+    res_en = test_client.post(
+        "/api/whiteboards/ai-auto-build",
+        json={"doc_ids": ["wb-exp-1", "wb-exp-2"], "language": "en"},
+    )
+    assert res_en.status_code == 200
+    assert "English (en)" in captured_auto[-1]
+    events_en2 = _parse_sse_events(res_en.text)
+    stage_msgs_ja = [e["message"] for e in events_en2 if e.get("type") == "stage"]
+    assert stage_msgs_ja and all("論文" in msg for msg in stage_msgs_ja)
+    cmds_en2 = [e["command"] for e in events_en2 if e.get("type") == "command"]
+    assert next(c for c in cmds_en2 if c["op"] == "add_matrix")["title"] == "Paper Comparison Matrix"
+
+
 @pytest.mark.asyncio
 async def test_document_overview_has_no_korean_prefixes_for_non_ko(monkeypatch):
     import services.primer as primer

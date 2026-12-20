@@ -583,5 +583,6 @@
   "parser.installing": "バックエンドの仮想環境に [{{name}}] をインストール中…",
   "parser.installSuccess": "[{{name}}] のインストールが完了しました！",
   "parser.installError": "インストールエラー: {{message}}",
+  "parser.installFailedToast": "[{{name}}] インストールに失敗しました: {{message}}",
   "changelog.loadFailed": "変更履歴の読み込みに失敗しました: {{message}}"
 }

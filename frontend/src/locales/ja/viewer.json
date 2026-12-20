@@ -289,6 +289,7 @@
   "paper2codeToastDismiss": "閉じる",
   "selection.askAi": "AIに質問",
   "export.pdfSuffix": "_翻訳_注釈.pdf",
+  "export.mdSuffix": "_翻訳.md",
   "sourceOnly.toggleToBilingual": "原文モード · 翻訳する",
   "sourceOnly.toggleToSourceOnly": "原文モードに切り替え",
   "sourceOnly.toolbarAria": "原文閲覧コントロール",

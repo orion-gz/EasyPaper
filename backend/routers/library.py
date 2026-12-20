@@ -991,7 +991,7 @@ async def export_annotated_pdf(
     )
 
     suffix = _document_translation_suffix(
-        doc, payload.target_lang, payload.style, payload.ignore_math,
+        doc, resolved_target_lang, payload.style, payload.ignore_math,
         payload.ignore_table, payload.ignore_refs,
     )
 

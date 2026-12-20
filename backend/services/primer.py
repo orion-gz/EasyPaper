@@ -529,7 +529,7 @@ async def generate_document_overview(
     save_page_insight(doc_id, 0, _OVERVIEW_CACHE_KIND, json.dumps(result, ensure_ascii=False), suffix=suffix)
     return result
 
-def get_cached_document_overview(doc_id: str, document_type: str, target_lang: str = "ko", source_lang: str = "auto") -> Optional[dict]:
+def get_cached_document_overview(doc_id: str, document_type: str, target_lang: str = "en", source_lang: str = "auto") -> Optional[dict]:
     content = get_page_insight(doc_id, 0, _OVERVIEW_CACHE_KIND, suffix=_overview_cache_suffix(source_lang, target_lang, document_type))
     if not content:
         return None
@@ -539,7 +539,7 @@ def get_cached_document_overview(doc_id: str, document_type: str, target_lang: s
         return None
 
 
-def invalidate_document_overview(doc_id: str, document_type: str, target_lang: str = "ko", source_lang: str = "auto") -> None:
+def invalidate_document_overview(doc_id: str, document_type: str, target_lang: str = "en", source_lang: str = "auto") -> None:
     delete_page_insight(doc_id, 0, _OVERVIEW_CACHE_KIND, suffix=_overview_cache_suffix(source_lang, target_lang, document_type))
 
 

@@ -289,6 +289,7 @@
   "paper2codeToastDismiss": "Dismiss",
   "selection.askAi": "Ask AI",
   "export.pdfSuffix": "_translated_annotated.pdf",
+  "export.mdSuffix": "_translated.md",
   "sourceOnly.toggleToBilingual": "Original mode · Translate",
   "sourceOnly.toggleToSourceOnly": "Switch to original mode",
   "sourceOnly.toolbarAria": "Original-language reading controls",

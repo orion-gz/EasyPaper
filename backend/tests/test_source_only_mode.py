@@ -570,3 +570,74 @@ def test_upload_and_library_payloads_expose_effective_reading_mode(test_client, 
     assert pref_bi.status_code == 200
     assert test_client.get("/api/session/doc-inherit").json()["effective_reading_mode"] == "bilingual"
     assert test_client.get("/api/library/doc-inherit").json()["effective_reading_mode"] == "bilingual"
+
+
+def test_upload_and_import_url_omitted_target_lang_resolves_via_user_settings_or_en(
+    isolated_dirs, test_client, monkeypatch,
+):
+    from routers import web_import as web_import_router
+    from services import translation_job
+    from services.web_import import FetchResult
+
+    db = isolated_dirs["db"]
+    monkeypatch.setattr(web_import_router, "LIBRARY_DIR", str(isolated_dirs["library_dir"]))
+    monkeypatch.setattr(web_import_router, "UPLOAD_DIR", str(isolated_dirs["upload_dir"]))
+    monkeypatch.setattr(translation_job, "start_job", lambda *a, **k: None)
+
+    article_html = (
+        "<!doctype html><html><head><title>Default Target Article</title></head>"
+        "<body><article><h1>Default Target Article</h1><p>"
+        + "Readable English technical article for testing default target language resolution. " * 20
+        + "</p></article></body></html>"
+    ).encode()
+    monkeypatch.setattr(
+        web_import_router, "fetch_url",
+        lambda url: FetchResult("web_article", url, "text/html", {}, content=article_html),
+    )
+
+    # 1. Brand-new user (no user_language_settings row): omitted target_lang -> "en" (not "ko")
+    assert db.db_get_language_settings("testuser")["target_language"] is None
+    up_en = test_client.post(
+        "/api/upload?translation_mode=manual",
+        files={"file": ("newuser.pdf", _make_pdf_bytes(), "application/pdf")},
+    )
+    up_en_body = _await_upload(test_client, up_en)
+    assert up_en_body["preferred_target_language"] == "en"
+
+    imp_en = test_client.post("/api/import-url", json={
+        "url": "https://example.test/omitted-target-en",
+        "translation_mode": "manual",
+    })
+    assert imp_en.status_code == 200, imp_en.text
+    assert imp_en.json()["preferred_target_language"] == "en"
+
+    # 2. User with saved target_language="ja": omitted target_lang -> "ja"
+    db.db_upsert_language_settings("testuser", "en", "auto", "ja", "bilingual")
+    up_ja = test_client.post(
+        "/api/upload?translation_mode=manual",
+        files={"file": ("jauser.pdf", _make_pdf_bytes(), "application/pdf")},
+    )
+    up_ja_body = _await_upload(test_client, up_ja)
+    assert up_ja_body["preferred_target_language"] == "ja"
+
+    imp_ja = test_client.post("/api/import-url", json={
+        "url": "https://example.test/omitted-target-ja",
+        "translation_mode": "manual",
+    })
+    assert imp_ja.status_code == 200, imp_ja.text
+    assert imp_ja.json()["preferred_target_language"] == "ja"
+
+    # 3. Explicit invalid target_lang still returns 400
+    bad_up = test_client.post(
+        "/api/upload?target_lang=xx",
+        files={"file": ("bad.pdf", _make_pdf_bytes(), "application/pdf")},
+    )
+    assert bad_up.status_code == 400
+    assert bad_up.json()["code"] == "unsupported_target_language"
+
+    bad_imp = test_client.post("/api/import-url", json={
+        "url": "https://example.test/bad-target",
+        "target_lang": "xx",
+    })
+    assert bad_imp.status_code == 400
+    assert bad_imp.json()["code"] == "unsupported_target_language"

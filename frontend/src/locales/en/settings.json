@@ -583,5 +583,6 @@
   "parser.installing": "Installing [{{name}}] into the backend virtual environment…",
   "parser.installSuccess": "[{{name}}] installed successfully!",
   "parser.installError": "Installation error: {{message}}",
+  "parser.installFailedToast": "[{{name}}] Installation failed: {{message}}",
   "changelog.loadFailed": "Failed to load changelog: {{message}}"
 }

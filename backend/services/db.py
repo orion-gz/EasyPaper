@@ -724,6 +724,12 @@ def init_db():
                SELECT username, 1, 'research', '{}', ? FROM users""",
             (datetime.now(timezone.utc).isoformat(),),
         )
+        uls_existed = (
+            cursor.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_language_settings'"
+            ).fetchone()
+            is not None
+        )
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS user_language_settings (
             username TEXT PRIMARY KEY,
@@ -742,12 +748,13 @@ def init_db():
             )
         except sqlite3.OperationalError:
             pass
-        cursor.execute(
-            """INSERT OR IGNORE INTO user_language_settings
-               (username, ui_locale, default_source_language, target_language, default_reading_mode, updated_at)
-               SELECT username, NULL, 'auto', 'ko', 'bilingual', ? FROM users""",
-            (datetime.now(timezone.utc).isoformat(),),
-        )
+        if not uls_existed:
+            cursor.execute(
+                """INSERT OR IGNORE INTO user_language_settings
+                   (username, ui_locale, default_source_language, target_language, default_reading_mode, updated_at)
+                   SELECT username, NULL, 'auto', 'ko', 'bilingual', ? FROM users""",
+                (datetime.now(timezone.utc).isoformat(),),
+            )
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS research_whiteboards (
             id TEXT PRIMARY KEY,

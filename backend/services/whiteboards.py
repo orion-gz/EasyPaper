@@ -462,7 +462,7 @@ async def stream_whiteboard_synthesis(
     from services.rate_limiter import enforce_rate_limit
 
     resolved_lang = resolve_output_language(scope="workspace", requested=language, username=username)
-    resolved_ui_locale = resolve_output_language(scope="ui", requested=ui_locale or language, username=username)
+    resolved_ui_locale = resolve_output_language(scope="ui", requested=ui_locale, username=username)
     ui_copy = _synthesis_ui_copy(resolved_ui_locale)
 
     doc_ids: List[str] = []

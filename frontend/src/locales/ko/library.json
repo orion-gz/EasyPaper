@@ -85,6 +85,8 @@
   "folder.subfolderCount_one": "하위 폴더 {{count}}개",
   "folder.subfolderCount_other": "하위 폴더 {{count}}개",
   "search.noResults": "\"{{query}}\"에 대한 검색 결과가 없습니다",
+  "search.resultCount_one": "\"{{query}}\" 검색 결과 {{count}}건",
+  "search.resultCount_other": "\"{{query}}\" 검색 결과 {{count}}건",
   "tags.moreCount_one": "태그 {{count}}개 더 보기",
   "tags.moreCount_other": "태그 {{count}}개 더 보기",
   "tags.editPaperTitle": "논문 태그 편집",

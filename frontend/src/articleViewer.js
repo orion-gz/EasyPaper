@@ -299,6 +299,7 @@ export async function mountArticleViewer(options) {
   }
   return { root,
     setSourceOnly(enabled, { openTab = null } = {}) {
+      if (lifetime.signal.aborted) return
       sourceOnly = Boolean(enabled)
       sourceOnlyOpenTab = openTab || null
       const collapsed = isCollapsedSourceOnly()
@@ -318,6 +319,7 @@ export async function mountArticleViewer(options) {
       schedulePoll()
     },
     invalidateTranslations() {
+      if (lifetime.signal.aborted) return
       for (const request of requests.values()) request.abort()
       lastTranslations.clear()
       requests.clear()

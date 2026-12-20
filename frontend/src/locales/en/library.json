@@ -85,6 +85,8 @@
   "folder.subfolderCount_one": "{{count}} subfolder",
   "folder.subfolderCount_other": "{{count}} subfolders",
   "search.noResults": "No search results for \"{{query}}\"",
+  "search.resultCount_one": "{{count}} search result for \"{{query}}\"",
+  "search.resultCount_other": "{{count}} search results for \"{{query}}\"",
   "tags.moreCount_one": "View {{count}} more tag",
   "tags.moreCount_other": "View {{count}} more tags",
   "tags.editPaperTitle": "Edit paper tags",

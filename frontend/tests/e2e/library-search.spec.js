@@ -52,3 +52,28 @@ test('검색 결과가 없으면 안내 메시지가 표시된다', async ({ pag
   await expect(page.getByText('검색 결과가 없습니다')).toBeVisible()
   await expect(page.locator('#library-search-status')).toContainText('검색 결과 0건')
 })
+
+test('English locale renders localized library search result counts with zero Korean text', async ({ page }) => {
+  const docs = [
+    { id: 'doc-1', filename: 'transformer.pdf', total_pages: 3, metadata: { title: 'Attention Is All You Need' }, translated_pages: [] },
+    { id: 'doc-2', filename: 'gan.pdf', total_pages: 2, metadata: { title: 'GAN Paper' }, translated_pages: [] },
+  ]
+  await mockBaseRoutes(page, {
+    documents: docs,
+    languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'en' },
+  })
+  await page.route('**/api/library/search*', route => {
+    const query = new URL(route.request().url()).searchParams.get('q') || ''
+    const matched = docs.filter(d => d.metadata.title.toLowerCase().includes(query.toLowerCase()))
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ documents: matched, total: matched.length }) })
+  })
+
+  await gotoApp(page)
+  await page.fill('#library-search-input', 'Attention')
+  await expect(page.locator('#library-search-status')).toHaveText('1 search result for "Attention"')
+
+  await page.fill('#library-search-input', 'NonexistentQuery')
+  await expect(page.locator('#library-search-status')).toHaveText('0 search results for "NonexistentQuery"')
+  const statusText = await page.locator('#library-search-status').textContent()
+  expect(statusText).not.toMatch(/[가-힣]/)
+})

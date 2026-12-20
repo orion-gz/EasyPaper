@@ -85,6 +85,8 @@
   "folder.subfolderCount_one": "{{count}} 个子文件夹",
   "folder.subfolderCount_other": "{{count}} 个子文件夹",
   "search.noResults": "未找到与“{{query}}”匹配的搜索结果",
+  "search.resultCount_one": "“{{query}}”的搜索结果：{{count}} 条",
+  "search.resultCount_other": "“{{query}}”的搜索结果：{{count}} 条",
   "tags.moreCount_one": "再查看 {{count}} 个标签",
   "tags.moreCount_other": "再查看 {{count}} 个标签",
   "tags.editPaperTitle": "编辑论文标签",

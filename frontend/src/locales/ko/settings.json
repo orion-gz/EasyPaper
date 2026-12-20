@@ -583,5 +583,6 @@
   "parser.installing": "백엔드 가상환경에 [{{name}}] 설치 진행 중…",
   "parser.installSuccess": "[{{name}}] 설치가 성공적으로 완료되었습니다!",
   "parser.installError": "설치 중 오류 발생: {{message}}",
+  "parser.installFailedToast": "[{{name}}] 설치 실패: {{message}}",
   "changelog.loadFailed": "변경 이력을 불러오지 못했습니다: {{message}}"
 }

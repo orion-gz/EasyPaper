@@ -212,7 +212,7 @@ async def restore_sessions_from_library():
 async def upload_pdf(
     file: UploadFile = File(...),
     upload_id: str | None = None,
-    target_lang: str = "ko",
+    target_lang: str | None = None,
     source_lang: str = "auto",
     style: str = "academic",
     ignore_math: bool = False,
@@ -230,11 +230,14 @@ async def upload_pdf(
     """PDF 파일을 업로드하고 텍스트를 추출합니다."""
     enforce_rate_limit("upload", current_user)
 
-    from services.languages import api_language_error, normalize_document_language
-    try:
-        target_lang = normalize_document_language(target_lang, allow_legacy=True)
-    except ValueError:
-        raise HTTPException(status_code=400, detail=api_language_error(target_lang))
+    from services.languages import api_language_error, normalize_document_language, resolve_output_language
+    if target_lang is not None:
+        try:
+            target_lang = normalize_document_language(target_lang, allow_legacy=True)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=api_language_error(target_lang))
+    else:
+        target_lang = resolve_output_language(scope="document", username=current_user)
     try:
         source_lang = normalize_document_language(source_lang, allow_auto=True)
     except ValueError:

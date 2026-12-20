@@ -270,7 +270,7 @@ test('HTML article in Source-Only mode adds .is-source-only and skips translatio
 })
 
 test('first-launch target_language=null derives from navigator.languages and Settings persists default_reading_mode', async ({ page }) => {
-  let savedSettingsPayload = null
+  const savedPayloads = []
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'languages', { value: ['ja-JP', 'en-US'], configurable: true })
   })
@@ -280,8 +280,9 @@ test('first-launch target_language=null derives from navigator.languages and Set
   })
   await page.route('**/api/settings/language', route => {
     if (route.request().method() === 'PUT') {
-      savedSettingsPayload = route.request().postDataJSON()
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(savedSettingsPayload) })
+      const payload = route.request().postDataJSON()
+      savedPayloads.push(payload)
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) })
     }
     return route.fulfill({
       status: 200,
@@ -291,13 +292,21 @@ test('first-launch target_language=null derives from navigator.languages and Set
   })
 
   await gotoApp(page)
+  // First-launch browser-derived target language is immediately persisted to server
+  await expect.poll(() => savedPayloads[0]).toMatchObject({
+    ui_locale: 'en',
+    default_source_language: 'auto',
+    target_language: 'ja',
+    default_reading_mode: 'bilingual',
+  })
+
   await page.locator('#sidebar-settings-btn').click()
   await page.locator('#settings-nav-translation').click()
   await expect(page.locator('#setting-target-lang')).toHaveValue('ja')
   await expect(page.locator('#setting-default-reading-mode')).toHaveValue('bilingual')
 
   await page.locator('#setting-default-reading-mode').selectOption('source_only')
-  await expect.poll(() => savedSettingsPayload).toMatchObject({
+  await expect.poll(() => savedPayloads[savedPayloads.length - 1]).toMatchObject({
     target_language: 'ja',
     default_reading_mode: 'source_only',
   })
@@ -809,4 +818,162 @@ test('kebab target-language change from same-language Source-Only to Bilingual r
   await expect(reader.locator('body')).not.toHaveClass(/source-only-mode/)
   await expect(reader.locator('body')).not.toHaveClass(/collapse-translation/)
   await expect(reader.locator('#trans-content-1')).toContainText('日本語の自動翻訳結果')
+})
+
+for (const translationMode of ['auto', 'scroll', 'pane']) {
+  test(`toggling a previously translated PDF from Source-Only back to Bilingual renders cached translations instead of sticking on Waiting (${translationMode} mode)`, async ({ page }) => {
+    const docId = `doc-so-cached-${translationMode}`
+    const cachedDoc = {
+      id: docId,
+      filename: `Cached_${translationMode}.pdf`,
+      total_pages: 1,
+      source_language: 'auto',
+      detected_source_language: 'en',
+      preferred_target_language: 'ja',
+      reading_mode_override: null,
+      effective_reading_mode: 'source_only',
+      metadata: { title: `Cached ${translationMode}`, primer_shown: true },
+      translated_pages: [1],
+      document_mode: 'research',
+      document_type: 'research_paper',
+      classification_status: 'confirmed',
+    }
+    const fetchedPages = []
+    const restartCalls = []
+
+    await mockBaseRoutes(page, {
+      documents: [cachedDoc],
+      languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'ja', default_reading_mode: 'source_only' },
+    })
+    await page.route(`**/api/library/${docId}/pdf`, route => route.fulfill({
+      status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
+    }))
+    await page.route(`**/api/library/${docId}/translation/1**`, route => {
+      fetchedPages.push(1)
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ page: 1, translation: `キャッシュ済み翻訳 (${translationMode})`, sentences: [] }),
+      })
+    })
+    await page.route(`**/api/library/${docId}/languages`, route => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        source_language: 'auto',
+        preferred_target_language: 'ja',
+        reading_mode: 'bilingual',
+        effective_reading_mode: 'bilingual',
+      }),
+    }))
+    await page.route(`**/api/jobs/${docId}/status`, route => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ status: 'completed', total_pages: 1, completed_pages: [1] }),
+    }))
+    await page.route(`**/api/jobs/${docId}/restart`, route => {
+      restartCalls.push(route.request().postDataJSON())
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ job: { status: 'completed', total_pages: 1, completed_pages: [1] } }) })
+    })
+
+    await gotoApp(page)
+    await page.evaluate(({ id, mode }) => {
+      localStorage.setItem('easypaper_translation_mode_research', mode)
+      location.hash = `#viewer?id=${id}`
+    }, { id: docId, mode: translationMode })
+
+    const reader = activeReader(page)
+    await expect(reader.locator('#viewer-screen')).toHaveClass(/active/, { timeout: 20000 })
+    await expect(reader.locator('body')).toHaveClass(/source-only-mode/)
+    expect(fetchedPages).toEqual([])
+
+    await reader.locator('#reading-mode-toggle-btn').click()
+    await expect(reader.locator('body')).not.toHaveClass(/source-only-mode/)
+    await expect(reader.locator('body')).not.toHaveClass(/collapse-translation/)
+    await expect(reader.locator('#trans-content-1')).toContainText(`キャッシュ済み翻訳 (${translationMode})`)
+    expect(fetchedPages).toEqual([1])
+    expect(restartCalls).toEqual([])
+  })
+}
+
+test('changing #setting-target-lang from same-language Source-Only activates Bilingual translation exactly once', async ({ page }) => {
+  const docInheritSame = {
+    id: 'doc-so-target-once',
+    filename: 'SameLangInherit.pdf',
+    total_pages: 1,
+    source_language: 'auto',
+    detected_source_language: 'en',
+    preferred_target_language: null,
+    reading_mode_override: null,
+    effective_reading_mode: 'source_only',
+    metadata: { title: 'Same Language Inherit Paper', primer_shown: true },
+    translated_pages: [],
+    document_mode: 'research',
+    document_type: 'research_paper',
+    classification_status: 'confirmed',
+  }
+  const restartRequests = []
+  let putCompleted = false
+
+  await mockBaseRoutes(page, {
+    documents: [docInheritSame],
+    languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'en', default_reading_mode: 'bilingual' },
+  })
+  await page.route('**/api/settings/language', async route => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON()
+      await new Promise(resolve => setTimeout(resolve, 100))
+      putCompleted = true
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ui_locale: 'en', default_source_language: 'auto', target_language: 'en', default_reading_mode: 'bilingual' }),
+    })
+  })
+  await page.route('**/api/library/doc-so-target-once/pdf', route => route.fulfill({
+    status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
+  }))
+  await page.route('**/api/jobs/doc-so-target-once/restart', route => {
+    restartRequests.push(route.request().postDataJSON())
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ job: { status: 'completed', total_pages: 1, completed_pages: [1] } }),
+    })
+  })
+  await page.route('**/api/jobs/doc-so-target-once/status', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ status: 'completed', total_pages: 1, completed_pages: [1] }),
+  }))
+  await page.route('**/api/jobs/doc-so-target-once/page/1**', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ page: 1, translation: '一度だけ開始された翻訳', sentences: [] }),
+  }))
+
+  await gotoApp(page)
+  await page.evaluate(() => {
+    localStorage.setItem('easypaper_translation_mode_research', 'auto')
+    location.hash = '#viewer?id=doc-so-target-once'
+  })
+
+  const reader = activeReader(page)
+  await expect(reader.locator('#viewer-screen')).toHaveClass(/active/, { timeout: 20000 })
+  await expect(reader.locator('body')).toHaveClass(/source-only-mode/)
+  expect(restartRequests).toEqual([])
+
+  // Dispatch #setting-target-lang change inside the active document runtime (where both listeners are attached)
+  await reader.locator('#setting-target-lang').evaluate(el => {
+    el.value = 'ja'
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+
+  await expect.poll(() => putCompleted).toBe(true)
+  await page.waitForTimeout(200)
+  expect(restartRequests).toHaveLength(1)
+  await expect(reader.locator('body')).not.toHaveClass(/source-only-mode/)
+  await expect(reader.locator('#trans-content-1')).toContainText('一度だけ開始された翻訳')
 })

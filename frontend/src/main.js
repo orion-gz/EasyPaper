@@ -807,7 +807,9 @@ function applyReadingModeLayout() {
   if (inSourceOnly) {
     cancelActiveTranslationWork()
   }
-  state.articleViewer?.setSourceOnly?.(inSourceOnly, { openTab: inSourceOnly ? state.companionTabOpen : null })
+  if (state.currentContentKind === 'html_article') {
+    state.articleViewer?.setSourceOnly?.(inSourceOnly, { openTab: inSourceOnly ? state.companionTabOpen : null })
+  }
 }
 
 function activateBilingualTranslation({ resetCache = false, expandPane = false } = {}) {
@@ -856,6 +858,14 @@ function activateBilingualTranslation({ resetCache = false, expandPane = false }
       restartJobAPI(sessionId, getTranslationOptions()).catch(() => {})
     }
     return
+  }
+
+  if (!resetCache && state.translatedPages.size > 0) {
+    const cachedActive = state.translationCache[activePage]
+    if (cachedActive && cachedActive !== '__fetching__') {
+      renderTransContent(activePage, cachedActive, true)
+    }
+    void prefetchCompletedTranslations(sessionId, scrollViewerGeneration, activePage)
   }
 
   if (mode === 'auto') {
@@ -982,8 +992,7 @@ async function persistDocumentLanguageOverride() {
   showToast(t('viewer:language.saved'), 'success')
 }
 
-async function persistLanguagePreferences() {
-  const wasSourceOnly = state.effectiveReadingMode === 'source_only'
+async function persistLanguagePreferences({ syncReadingMode = true } = {}) {
   const source = $('setting-source-lang')?.value || localStorage.getItem('easypaper_default_source_language') || 'auto'
   const target = $('setting-target-lang')?.value || getModeSetting('targetLang', 'research')
   const defaultReadingMode = $('setting-default-reading-mode')?.value === 'source_only' ? 'source_only' : 'bilingual'
@@ -992,7 +1001,8 @@ async function persistLanguagePreferences() {
     { uiLocale: getLocale(), sourceLanguage: source, targetLanguage: target, defaultReadingMode },
     { saveSettings: saveLanguageSettingsAPI, storage: localStorage },
   )
-  if (state.sessionId && state.readingModeOverride == null) {
+  if (syncReadingMode && state.sessionId && state.readingModeOverride == null) {
+    const wasSourceOnly = state.effectiveReadingMode === 'source_only'
     state.effectiveReadingMode = computeEffectiveReadingMode()
     if (wasSourceOnly && state.effectiveReadingMode === 'bilingual') {
       activateBilingualTranslation({ resetCache: false, expandPane: false })
@@ -1022,6 +1032,14 @@ async function syncLanguageSettingsFromServer() {
   if (resolvedTarget) {
     setModeSetting('targetLang', 'research', resolvedTarget)
     setModeSetting('targetLang', 'general', resolvedTarget)
+  }
+  if (settings.target_language == null && resolvedTarget && state.username) {
+    saveLanguageSettingsAPI({
+      ui_locale: getLocale(),
+      default_source_language: settings.default_source_language || 'auto',
+      target_language: resolvedTarget,
+      default_reading_mode: readingMode,
+    }).catch(() => {})
   }
   populateLanguageControls({ ...settings, target_language: resolvedTarget, default_reading_mode: readingMode })
   if (state.sessionId && state.readingModeOverride == null) {
@@ -1397,7 +1415,7 @@ if (settingUiScale) {
 document.addEventListener('easypaper:locale-changed', () => { populateUiLocaleControls(getLocale()); if (languageCatalog.length) populateLanguageControls(); renderDocumentLanguageStatus(); syncSourceOnlyToolbar(); updateMemosHideAllBtnUI() })
 i18nReady.then(() => populateLanguageControls()).catch(console.error)
 if (settingSourceLang) settingSourceLang.addEventListener('change', () => persistLanguagePreferences().catch(console.error))
-if (settingTargetLang) settingTargetLang.addEventListener('change', () => persistLanguagePreferences().catch(console.error))
+if (settingTargetLang) settingTargetLang.addEventListener('change', () => persistLanguagePreferences({ syncReadingMode: false }).catch(console.error))
 if (settingDefaultReadingMode) settingDefaultReadingMode.addEventListener('change', () => {
   syncSelectValue(settingDefaultReadingMode, settingDefaultReadingMode.value)
   persistLanguagePreferences().catch(error => showToast(error.message, 'error'))
@@ -2103,12 +2121,14 @@ function resetState() {
   clearFigurePreviews()
   focusModeController?.clear()
   state.articleViewer?.destroy?.()
+  state.articleViewer = null
   globalAnalyticsTracker.stopSession()
   // 폴링 중단
   if (state.pollingTimer) { clearInterval(state.pollingTimer); state.pollingTimer = null }
   easyEnglishController?.reset()
   Object.assign(state, {
     sessionId: null, filename: null, title: null, totalPages: 0, currentPage: 1,
+    currentContentKind: 'pdf',
     readingModeOverride: null, effectiveReadingMode: 'bilingual', companionTabOpen: null,
     zoom: 1.5, translationCache: {}, translationWarnings: {}, translationSentences: {}, translatingPages: new Set(), translatedPages: new Set(), pollingTimer: null,
     activeHighlightColor: '#eab308', activeUnderlineColor: '#ef4444', isCropMode: false, documentImages: [], documentHasFigureExplanations: false, referenceMap: {},
@@ -2409,6 +2429,9 @@ async function handleFiles(uploadItems, targetFolderId = null) {
     if (!isLibraryActive && uploadItems.length === 1 && successes.length === 1) {
       const { result } = successes[0]
       const title = result.metadata?.title || result.filename
+      state.articleViewer?.destroy?.()
+      state.articleViewer = null
+      state.currentContentKind = 'pdf'
       state.sessionId = result.session_id
       state.sourceLanguage = result.source_language || 'auto'
       state.detectedSourceLanguage = result.detected_source_language || 'und'
@@ -2782,13 +2805,13 @@ async function prefetchCompletedTranslations(sessionId, generation, centerPage =
     .sort((a, b) => Math.abs(a - centerPage) - Math.abs(b - centerPage))
   if (!pages.length) return
   for (const pageNum of pages) {
-    if (generation !== scrollViewerGeneration || state.sessionId !== sessionId || revision !== translationRevision) return
+    if (generation !== scrollViewerGeneration || state.sessionId !== sessionId || revision !== translationRevision || state.effectiveReadingMode === 'source_only') return
     if (state.translationCache[pageNum]) continue
     state.translationCache[pageNum] = '__fetching__'
     try {
       const opts = getTranslationOptions()
       const res = await fetchLibraryTranslation(sessionId, pageNum, opts)
-      if (generation !== scrollViewerGeneration || state.sessionId !== sessionId || revision !== translationRevision) return
+      if (generation !== scrollViewerGeneration || state.sessionId !== sessionId || revision !== translationRevision || state.effectiveReadingMode === 'source_only') return
       state.translationCache[pageNum] = res.translation
       state.translationSentences[pageNum] = res.sentences || []
       state.translationWarnings[pageNum] = res.warnings || []
@@ -3773,7 +3796,7 @@ async function exportAsMarkdown() {
   const pages = Object.entries(state.translationCache)
     .filter(([_, text]) => text && text !== '__fetching__')
     .sort(([a], [b]) => Number(a) - Number(b))
-    .map(([num, text]) => `## ${num}페이지\n\n${text}`)
+    .map(([num, text]) => `## ${t('viewer:pageLabel', { page: num })}\n\n${text}`)
     .join('\n\n---\n\n')
 
   if (!pages) { showToast('번역된 페이지가 없습니다', 'error'); return }
@@ -3781,7 +3804,8 @@ async function exportAsMarkdown() {
   const blob = new Blob([`# ${state.filename}\n\n${pages}`], { type: 'text/markdown' })
   const url  = URL.createObjectURL(blob)
   const a    = document.createElement('a')
-  a.href = url; a.download = `${state.filename}_번역.md`; a.click()
+  const baseName = (state.filename || 'document').replace(/\.pdf$/i, '')
+  a.href = url; a.download = `${baseName}${t('viewer:export.mdSuffix')}`; a.click()
   URL.revokeObjectURL(url)
   showToast('번역 파일을 다운로드했습니다', 'success')
 }
@@ -6148,7 +6172,7 @@ function openPdfParserInstallModal(parser) {
       if (statusText) statusText.innerHTML = errMsg
       if (inlineStatusText) inlineStatusText.innerHTML = errMsg
       if (doneBtn) doneBtn.classList.remove('hidden')
-      showToast(`[${parser.name}] 설치 실패: ${err.message}`, 'error')
+      showToast(t('settings:parser.installFailedToast', { name: parser.name, message: err.message || '' }), 'error')
     }
   )
 }
@@ -10186,7 +10210,7 @@ function renderLibrarySearchResults(docs, query) {
   }
 
   if (librarySearchStatus) {
-    librarySearchStatus.textContent = `"${query}" 검색 결과 ${docs.length}건`
+    librarySearchStatus.textContent = t('library:search.resultCount', { query, count: docs.length })
     librarySearchStatus.classList.remove('hidden')
   }
   document.dispatchEvent(new CustomEvent('easypaper:ai-context-changed'))
@@ -12841,6 +12865,9 @@ async function openFromLibrary(doc, shouldPushState = true) {
       doc.document_type = confirmed.document_type
       doc.classification_status = 'confirmed'
     }
+    state.articleViewer?.destroy?.()
+    state.articleViewer = null
+    state.currentContentKind = 'pdf'
     clearFigurePreviews()
     clearPinnedCaptures()
     const previousDocId = state.sessionId
@@ -20708,6 +20735,7 @@ async function renderArticleDocument(doc) {
   easyEnglishController?.reset()
   state.easyEnglishRevision = doc.content_revision || 1
   state.articleViewer?.destroy?.()
+  state.articleViewer = null
   const manifest = await getArticleAPI(doc.id)
   state.currentContentKind = 'html_article'
   state.zoom = 1
