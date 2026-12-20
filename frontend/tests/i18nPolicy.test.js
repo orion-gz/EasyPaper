@@ -41,6 +41,82 @@ test('validate-locales.mjs rejects Hangul in all non-ko locales and exempts only
   assert.ok(nonKoChecks.length >= 2, 'validate-locales.mjs must check locale !== "ko" for Hangul in both bundle and uiSourceMap loops')
 })
 test('unsupported UI locale safely normalizes to English', () => { assert.equal(normalizeLocale('ko'), 'ko'); assert.equal(normalizeLocale('ar'), 'en') })
+
+test('UI_LOCALES exposes en, ja, ko, zh-Hans and normalizeLocale routes supported vs unsupported codes', async () => {
+  const { UI_LOCALES } = await import('../src/locales/manifest.js')
+  assert.deepEqual(Object.keys(UI_LOCALES).sort(), ['en', 'ja', 'ko', 'zh-Hans'])
+  assert.equal(normalizeLocale('ja'), 'ja')
+  assert.equal(normalizeLocale('zh-Hans'), 'zh-Hans')
+  assert.equal(normalizeLocale('zh-TW'), 'en')
+  assert.equal(normalizeLocale('ar'), 'en')
+})
+
+test('every locale in UI_LOCALES has all 13 namespaces with identical leaf keys and placeholders matching en', async () => {
+  const { readFileSync, readdirSync, existsSync } = await import('node:fs')
+  const { fileURLToPath } = await import('node:url')
+  const { join } = await import('node:path')
+  const { UI_LOCALES } = await import('../src/locales/manifest.js')
+
+  const expectedNamespaces = [
+    'chat',
+    'common',
+    'dashboard',
+    'desktop',
+    'errors',
+    'library',
+    'navigation',
+    'onboarding',
+    'paper2code',
+    'settings',
+    'updates',
+    'viewer',
+    'whiteboard',
+  ]
+  const localeRoot = fileURLToPath(new URL('../src/locales/', import.meta.url))
+  const collectLeaves = (obj, prefix = '') => {
+    const entries = []
+    for (const [key, value] of Object.entries(obj)) {
+      const path = prefix ? `${prefix}.${key}` : key
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        entries.push(...collectLeaves(value, path))
+      } else {
+        entries.push([path, value])
+      }
+    }
+    return entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  }
+  const extractPlaceholders = (value) =>
+    [...String(value).matchAll(/{{\s*([\w.-]+)\s*}}/g)].map((m) => m[1]).sort()
+
+  const enFiles = readdirSync(join(localeRoot, 'en')).filter((name) => name.endsWith('.json')).sort()
+  assert.deepEqual(enFiles, expectedNamespaces.map((ns) => `${ns}.json`))
+
+  const locales = Object.keys(UI_LOCALES).sort()
+  assert.deepEqual(locales, ['en', 'ja', 'ko', 'zh-Hans'])
+
+  for (const ns of expectedNamespaces) {
+    const enData = JSON.parse(readFileSync(join(localeRoot, 'en', `${ns}.json`), 'utf8'))
+    const enLeaves = collectLeaves(enData)
+    const enKeys = enLeaves.map(([k]) => k)
+    const enMap = new Map(enLeaves)
+
+    for (const locale of locales) {
+      const filePath = join(localeRoot, locale, `${ns}.json`)
+      assert.ok(existsSync(filePath), `Missing namespace file ${locale}/${ns}.json`)
+      const locData = JSON.parse(readFileSync(filePath, 'utf8'))
+      const locLeaves = collectLeaves(locData)
+      const locKeys = locLeaves.map(([k]) => k)
+      assert.deepEqual(locKeys, enKeys, `Leaf key mismatch in ${locale}/${ns}.json`)
+      for (const [key, value] of locLeaves) {
+        assert.deepEqual(
+          extractPlaceholders(value),
+          extractPlaceholders(enMap.get(key)),
+          `Placeholder mismatch in ${locale}/${ns}.json:${key}`,
+        )
+      }
+    }
+  }
+})
 test('Intl number and date helpers return localized values', () => { assert.equal(formatNumber(1234), '1,234'); assert.match(formatDate('2026-08-24T00:00:00Z', { year: 'numeric' }), /2026/) })
 
 

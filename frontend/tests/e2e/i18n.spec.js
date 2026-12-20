@@ -249,3 +249,38 @@ test('live locale switch updates persistent viewer memo toggle and cached export
   await expect(exportMenu.locator('[data-format="md"]')).toContainText('Markdown (.md)')
   await expect(exportMenu.locator('[data-format="pdf"]')).toContainText('PDF (with translations & notes)')
 })
+
+test('Japanese and Simplified Chinese locales switch live and render workspace without Korean UI', async ({ page }) => {
+  await mockBaseRoutes(page, { documents: [], languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'en' } })
+  await page.goto('/index.html')
+  await expect(page.locator('#library-screen')).toHaveClass(/active/)
+
+  // Verify all 4 locales are present in the settings selector
+  await page.click('#sidebar-settings-btn')
+  await expect(page.locator('#settings-modal')).not.toHaveClass(/hidden/)
+  const options = await page.locator('#setting-ui-locale option').evaluateAll(els => els.map(el => el.value))
+  expect(options).toEqual(['en', 'ko', 'ja', 'zh-Hans'])
+
+  // Switch live to Japanese
+  await page.selectOption('#setting-ui-locale', 'ja')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr')
+  await expect(page.locator('.sidebar-nav-item[data-page="library"] .sidebar-nav-label')).toHaveText('論文ライブラリ')
+  await expect.poll(() => visibleKoreanUi(page)).toEqual([])
+
+  // Switch live to Simplified Chinese
+  await page.selectOption('#setting-ui-locale', 'zh-Hans')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hans')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr')
+  await expect(page.locator('.sidebar-nav-item[data-page="library"] .sidebar-nav-label')).toHaveText('论文库')
+  await expect.poll(() => visibleKoreanUi(page)).toEqual([])
+
+  // Close settings and verify workspace routes render cleanly in zh-Hans with zero Korean leakage
+  await page.click('#close-settings-btn')
+  await expect(page.locator('#settings-modal')).toHaveClass(/hidden/)
+  for (const pageId of ['library', 'dashboard', 'history', 'chats', 'notes', 'graph']) {
+    await page.click(`.sidebar-nav-item[data-page="${pageId}"]`)
+    await expect(page.locator(`#page-${pageId}`)).toHaveClass(/active/)
+    await expect.poll(() => visibleKoreanUi(page)).toEqual([])
+  }
+})
