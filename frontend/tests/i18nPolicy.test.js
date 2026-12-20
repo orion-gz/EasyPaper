@@ -5,6 +5,9 @@ import { browserLocale, normalizeLocale, formatNumber, formatDate, errorMessage,
 test('navigator.languages maps ko, ja, Simplified Chinese, and falls back to en in preference order', () => {
   const cases = [
     [['ja-JP', 'en-US'], 'ja'],
+    [['en-US', 'ja-JP'], 'en'],
+    [['en-US', 'ko-KR'], 'en'],
+    [['en', 'zh-CN'], 'en'],
     [['fr-FR', 'ja-JP'], 'ja'],
     [['fr-FR', 'ko-KR'], 'ko'],
     [['zh-CN'], 'zh-Hans'],

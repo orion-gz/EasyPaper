@@ -52,6 +52,7 @@ export function browserLocale() {
   for (const value of raw) {
     const tag = String(value || '').trim().replace(/_/g, '-').toLowerCase()
     if (!tag) continue
+    if (tag === 'en' || tag.startsWith('en-')) return 'en'
     if (tag === 'ko' || tag.startsWith('ko-')) return 'ko'
     if (tag === 'ja' || tag.startsWith('ja-')) return 'ja'
     if (

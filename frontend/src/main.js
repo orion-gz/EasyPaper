@@ -1394,7 +1394,7 @@ if (settingUiScale) {
     showToast(t('settings:uiScaleSaved'), 'success')
   })
 }
-document.addEventListener('easypaper:locale-changed', () => { populateUiLocaleControls(getLocale()); if (languageCatalog.length) populateLanguageControls(); renderDocumentLanguageStatus(); syncSourceOnlyToolbar() })
+document.addEventListener('easypaper:locale-changed', () => { populateUiLocaleControls(getLocale()); if (languageCatalog.length) populateLanguageControls(); renderDocumentLanguageStatus(); syncSourceOnlyToolbar(); updateMemosHideAllBtnUI() })
 i18nReady.then(() => populateLanguageControls()).catch(console.error)
 if (settingSourceLang) settingSourceLang.addEventListener('change', () => persistLanguagePreferences().catch(console.error))
 if (settingTargetLang) settingTargetLang.addEventListener('change', () => persistLanguagePreferences().catch(console.error))
@@ -3831,10 +3831,10 @@ function createExportFormatMenu() {
   menu.className = 'selection-menu export-format-menu hidden'
   menu.innerHTML = `
     <button type="button" class="menu-btn export-format-item" data-format="md">
-      ${icon('fileText', 15)}${escapeHtml(t('viewer:export.markdown'))}
+      ${icon('fileText', 15)}<span data-i18n="viewer:export.markdown">${escapeHtml(t('viewer:export.markdown'))}</span>
     </button>
     <button type="button" class="menu-btn export-format-item" data-format="pdf">
-      ${icon('download', 15)}${escapeHtml(t('viewer:export.pdfAnnotated'))}
+      ${icon('download', 15)}<span data-i18n="viewer:export.pdfAnnotated">${escapeHtml(t('viewer:export.pdfAnnotated'))}</span>
     </button>
   `
   document.body.appendChild(menu)
@@ -13673,11 +13673,17 @@ function loadAllMemosHiddenState(sessionId) {
 function updateMemosHideAllBtnUI() {
   if (!memosHideAllBtn) return
   memosHideAllBtn.classList.toggle('active', allMemosHidden)
+  const titleKey = allMemosHidden ? 'viewer:memo.showAllHidden' : 'viewer:memo.hideAllTitle'
+  const labelKey = allMemosHidden ? 'viewer:memo.showAllHidden' : 'viewer:memo.hideAll'
+  memosHideAllBtn.dataset.i18nTitle = titleKey
   memosHideAllBtn.title = allMemosHidden
     ? t('viewer:memo.showAllHidden')
     : t('viewer:memo.hideAllTitle')
   const labelEl = memosHideAllBtn.querySelector('span')
-  if (labelEl) labelEl.textContent = allMemosHidden ? t('viewer:memo.showAllHidden') : t('viewer:memo.hideAll')
+  if (labelEl) {
+    labelEl.dataset.i18n = labelKey
+    labelEl.textContent = allMemosHidden ? t('viewer:memo.showAllHidden') : t('viewer:memo.hideAll')
+  }
 }
 
 function redrawAllPageMemos() {
