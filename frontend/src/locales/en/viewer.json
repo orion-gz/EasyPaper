@@ -287,5 +287,16 @@
   "paper2codeToastActionOpen": "Open in Paper2Code",
   "paper2codeToastActionSaved": "View saved code",
   "paper2codeToastDismiss": "Dismiss",
-  "selection.askAi": "Ask AI"
+  "selection.askAi": "Ask AI",
+  "export.pdfSuffix": "_translated_annotated.pdf",
+  "sourceOnly.toggleToBilingual": "Original mode · Translate",
+  "sourceOnly.toggleToSourceOnly": "Switch to original mode",
+  "sourceOnly.toolbarAria": "Original-language reading controls",
+  "sourceOnly.easyEnglish": "Easy English",
+  "sourceOnly.summary": "Summary",
+  "sourceOnly.keywords": "Keywords",
+  "sourceOnly.translateTo": "Translate to…",
+  "sourceOnly.translateToAria": "Translate document to another language",
+  "sourceOnly.enabled": "Switched to original mode.",
+  "sourceOnly.disabled": "Switched to bilingual mode."
 }

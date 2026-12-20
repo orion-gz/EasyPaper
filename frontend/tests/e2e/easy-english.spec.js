@@ -63,7 +63,7 @@ test('automatic mode generates current page independently of manual translation'
 })
 
 test('non-English source disables the tab without generation', async ({ page }) => {
-  const { reader, posts } = await setup(page, { language: 'ko', mode: 'auto' })
+  const { reader, posts } = await setup(page, { language: 'ja', mode: 'auto' })
   await expect(reader.locator('[data-tab="easy-english"]')).toBeDisabled()
   expect(posts()).toBe(0)
 })

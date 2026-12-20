@@ -10757,5 +10757,50 @@
   },
   "onboarding:update.done": {
     "description": "Update onboarding button on the last slide that closes the dialog"
+  },
+  "settings:defaultReadingMode": {
+    "description": "Label for the user's global default reading mode selector in Settings (Bilingual vs Original only)."
+  },
+  "settings:defaultReadingModeDescription": {
+    "description": "Helper description under the Default reading mode setting explaining automatic source-only activation when source and target languages match."
+  },
+  "settings:readingModeBilingual": {
+    "description": "Option label in Default reading mode selector for side-by-side original and translation view."
+  },
+  "settings:readingModeSourceOnly": {
+    "description": "Option label in Default reading mode selector for original-language reading with the translation pane hidden."
+  },
+  "viewer:export.pdfSuffix": {
+    "description": "Localized filename suffix appended when downloading an annotated translated PDF if Content-Disposition does not provide filename*."
+  },
+  "viewer:sourceOnly.toggleToBilingual": {
+    "description": "Viewer toolbar pill button shown in Source-Only mode to enable translation or switch to Bilingual mode."
+  },
+  "viewer:sourceOnly.toggleToSourceOnly": {
+    "description": "Viewer kebab menu button shown in Bilingual mode to switch the open document to Source-Only (original-language) mode."
+  },
+  "viewer:sourceOnly.toolbarAria": {
+    "description": "Accessible group label for the Source-Only reading toolbar controls in the viewer header."
+  },
+  "viewer:sourceOnly.easyEnglish": {
+    "description": "Quick toolbar button in Source-Only mode that expands the companion pane onto the Easy English tab."
+  },
+  "viewer:sourceOnly.summary": {
+    "description": "Quick toolbar button in Source-Only mode that expands the companion pane onto the Page Summary tab."
+  },
+  "viewer:sourceOnly.keywords": {
+    "description": "Quick toolbar button in Source-Only mode that expands the companion pane onto the Keywords tab."
+  },
+  "viewer:sourceOnly.translateTo": {
+    "description": "Placeholder option inside the compact target-language selector shown in the companion pane when source and target languages are identical."
+  },
+  "viewer:sourceOnly.translateToAria": {
+    "description": "Accessible label for the compact target-language selector inside the companion pane tabs."
+  },
+  "viewer:sourceOnly.enabled": {
+    "description": "Toast confirmation shown when switching the active document to Source-Only (original-language) mode."
+  },
+  "viewer:sourceOnly.disabled": {
+    "description": "Toast confirmation shown when switching the active document back to Bilingual translation mode."
   }
 }

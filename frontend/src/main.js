@@ -92,7 +92,12 @@ import { compareDocsByLastRead } from './readPages.js'
 import { findCitationMarkers, findReferenceEntryMarkers } from './citationMarkers.js'
 import { buildScholarSearchUrl, extractCitationTitle } from './citationSearch.js'
 import { applyLanguageAttributes, changeLocale, getLocale, initI18n, loadFeatureNamespaces, loadNamespaces, t } from './i18n.js'
-import { saveUserLanguagePreferences, saveDocumentLanguageOverride } from './languagePreferences.js'
+import {
+  browserTargetLanguage,
+  resolveEffectiveReadingMode,
+  saveUserLanguagePreferences,
+  saveDocumentLanguageOverride,
+} from './languagePreferences.js'
 import { canRetryTranslationTask, isTranslationTaskRunning, shouldRetryFailedTranslationTask } from './translationTaskState.js'
 import { applyUiScale, loadUiScale, saveUiScale, syncSelectValue, syncUiScaleControl } from './uiScale.js'
 import { adaptiveBriefingSummary, hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from './adaptiveBriefing.js'
@@ -196,6 +201,10 @@ const state = {
   sourceLanguage: "auto",
   detectedSourceLanguage: "und",
   preferredTargetLanguage: null,
+  defaultReadingMode: localStorage.getItem('easypaper_default_reading_mode') === 'source_only' ? 'source_only' : 'bilingual',
+  readingModeOverride: null,
+  effectiveReadingMode: 'bilingual',
+  companionTabOpen: null,
   processingPolicy: "inherit",
   processingStatus: null,
   sessionId: null,
@@ -505,8 +514,8 @@ class CustomSelectPicker {
 CustomSelectPicker.nextId = 1
 
 function enhanceSelects(root = document) {
-  if (root.matches?.('select')) new CustomSelectPicker(root)
-  root.querySelectorAll?.('select:not([data-custom-select-ready="true"])').forEach(select => new CustomSelectPicker(select))
+  if (root.matches?.('select:not([data-native-select="true"])')) new CustomSelectPicker(root)
+  root.querySelectorAll?.('select:not([data-custom-select-ready="true"]):not([data-native-select="true"])').forEach(select => new CustomSelectPicker(select))
 }
 
 enhanceSelects()
@@ -522,8 +531,12 @@ const documentLanguagePickers = ['document-source-lang', 'document-target-lang']
 function populateLanguageControls(settings = {}) {
   const sourceSelect = $('setting-source-lang')
   const targetSelect = $('setting-target-lang')
+  const readingModeSelect = $('setting-default-reading-mode')
   const sourceValue = settings.default_source_language || localStorage.getItem('easypaper_default_source_language') || 'auto'
   const targetValue = settings.target_language || getModeSetting('targetLang', 'research')
+  const readingModeValue = settings.default_reading_mode
+    || state.defaultReadingMode
+    || (localStorage.getItem('easypaper_default_reading_mode') === 'source_only' ? 'source_only' : 'bilingual')
   const options = languageCatalog.map(({ code, translation_key: key }) =>
     '<option value="' + code + '">' + t('common:' + key) + '</option>'
   ).join('')
@@ -535,6 +548,9 @@ function populateLanguageControls(settings = {}) {
     targetSelect.innerHTML = options
     syncSelectValue(targetSelect, targetValue)
   }
+  if (readingModeSelect) {
+    syncSelectValue(readingModeSelect, readingModeValue)
+  }
   const documentSource = $('document-source-lang')
   const documentTarget = $('document-target-lang')
   if (documentSource) {
@@ -545,8 +561,9 @@ function populateLanguageControls(settings = {}) {
     documentTarget.innerHTML = options
     syncSelectValue(documentTarget, state.preferredTargetLanguage || targetValue)
   }
-  documentLanguagePickers.forEach(picker => picker.refresh())
+  documentLanguagePickers.forEach(picker => picker?.refresh())
   renderDocumentLanguageStatus()
+  syncAllTransBlocksSourceOnlyUi()
   for (const id of ['login-ui-locale', 'onboarding-ui-locale', 'setting-ui-locale']) {
     const select = $(id)
     syncSelectValue(select, getLocale())
@@ -575,8 +592,279 @@ function renderDocumentLanguageStatus() {
   } else status.textContent = t('viewer:translation.pair', { source: languageDisplayName(source), target: languageDisplayName(target) })
 }
 
+function getResolvedSourceLanguage() {
+  return state.sourceLanguage === 'auto'
+    ? (state.detectedSourceLanguage || 'und')
+    : (state.sourceLanguage || 'auto')
+}
+
+function isSameSourceAndTarget() {
+  const src = String(getResolvedSourceLanguage() || '').trim().toLowerCase()
+  const tgt = String(getTranslationOptions().targetLang || '').trim().toLowerCase()
+  return Boolean(src && tgt && src !== 'auto' && src !== 'und' && src !== 'mul' && src === tgt)
+}
+
+function computeEffectiveReadingMode(docEffectiveReadingMode = undefined) {
+  return resolveEffectiveReadingMode({
+    docEffectiveReadingMode,
+    readingModeOverride: state.readingModeOverride,
+    defaultReadingMode: state.defaultReadingMode,
+    resolvedSourceLanguage: getResolvedSourceLanguage(),
+    targetLanguage: getTranslationOptions().targetLang,
+  })
+}
+
+function syncTransCollapseButtons(collapsed) {
+  const leftChevron = `<svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>`
+  const rightChevron = `<svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>`
+  document.querySelectorAll('.trans-collapse-btn').forEach(b => {
+    b.innerHTML = collapsed ? rightChevron : leftChevron
+    b.title = collapsed ? '번역 창 펴기' : '번역 창 접기'
+  })
+}
+
+function syncSourceOnlyToolbar() {
+  const toolbar = $('source-only-toolbar')
+  const readingModeKebabBtn = $('viewer-reading-mode-btn')
+  const inSourceOnly = Boolean(state.sessionId) && state.effectiveReadingMode === 'source_only'
+  if (toolbar) toolbar.hidden = !inSourceOnly
+  if (readingModeKebabBtn) readingModeKebabBtn.hidden = !state.sessionId || inSourceOnly
+  if (!inSourceOnly || !toolbar) return
+
+  const resolvedSource = getResolvedSourceLanguage()
+  const easyBtn = $('source-only-easy-english-btn')
+  const summaryBtn = $('source-only-summary-btn')
+  const keywordsBtn = $('source-only-keywords-btn')
+  if (easyBtn) {
+    easyBtn.hidden = resolvedSource !== 'en'
+    easyBtn.setAttribute('aria-pressed', String(state.companionTabOpen === 'easy-english'))
+  }
+  if (summaryBtn) {
+    summaryBtn.hidden = Boolean(state.disableInsights)
+    summaryBtn.setAttribute('aria-pressed', String(state.companionTabOpen === 'summary'))
+  }
+  if (keywordsBtn) {
+    keywordsBtn.hidden = Boolean(state.disableInsights)
+    keywordsBtn.setAttribute('aria-pressed', String(state.companionTabOpen === 'keywords'))
+  }
+}
+
+function populateTargetSwitcherOptions(switcher, resolvedSource) {
+  if (!switcher) return
+  const catalogKey = `${resolvedSource}:${getLocale()}:${languageCatalog.length}`
+  if (switcher.dataset.catalogKey === catalogKey) {
+    switcher.value = ''
+    return
+  }
+  switcher.dataset.catalogKey = catalogKey
+  const placeholder = `<option value="" disabled selected>${escapeHtml(t('viewer:sourceOnly.translateTo'))}</option>`
+  const options = languageCatalog
+    .filter(({ code }) => code.toLowerCase() !== String(resolvedSource || '').toLowerCase())
+    .map(({ code, translation_key: key }) => `<option value="${escapeHtml(code)}">${escapeHtml(t('common:' + key))}</option>`)
+    .join('')
+  switcher.innerHTML = placeholder + options
+  switcher.value = ''
+  switcher.setAttribute('aria-label', t('viewer:sourceOnly.translateToAria'))
+}
+
+function syncTransBlockSourceOnlyUi(block) {
+  if (!block) return
+  const sameLang = isSameSourceAndTarget()
+  const resolvedSource = getResolvedSourceLanguage()
+  const transTabBtn = block.querySelector('.trans-tab-btn[data-tab="translation"]')
+  const transContent = block.querySelector('.trans-page-content')
+  const switcher = block.querySelector('.trans-target-switcher')
+
+  if (sameLang) {
+    if (transTabBtn) {
+      transTabBtn.classList.add('hidden')
+      transTabBtn.hidden = true
+      transTabBtn.tabIndex = -1
+      if (transTabBtn.classList.contains('active')) {
+        transTabBtn.classList.remove('active')
+        transTabBtn.setAttribute('aria-selected', 'false')
+        transContent?.classList.add('hidden')
+      }
+    }
+    if (switcher) {
+      populateTargetSwitcherOptions(switcher, resolvedSource)
+      switcher.classList.remove('hidden')
+      switcher.hidden = false
+    }
+  } else {
+    if (transTabBtn) {
+      transTabBtn.classList.remove('hidden')
+      transTabBtn.hidden = false
+    }
+    if (switcher) {
+      switcher.classList.add('hidden')
+      switcher.hidden = true
+    }
+    const activeTab = block.querySelector('.trans-tab-btn.active')
+    if (!activeTab && transTabBtn) {
+      transTabBtn.classList.add('active')
+      transTabBtn.setAttribute('aria-selected', 'true')
+      transTabBtn.tabIndex = 0
+      transContent?.classList.remove('hidden')
+    }
+  }
+  block._tabIndicator?.sync?.(true)
+}
+
+function syncAllTransBlocksSourceOnlyUi() {
+  viewerScrollContainer?.querySelectorAll('.trans-page-block').forEach(syncTransBlockSourceOnlyUi)
+}
+
+function cancelActiveTranslationWork() {
+  visibleTranslationTimers.forEach(timer => clearTimeout(timer))
+  visibleTranslationTimers.clear()
+  pageTranslationAborts.forEach(abort => abort())
+  pageTranslationAborts.clear()
+  if (state.pollingTimer) {
+    clearInterval(state.pollingTimer)
+    state.pollingTimer = null
+  }
+}
+
+function applyReadingModeLayout() {
+  const inSourceOnly = Boolean(state.sessionId) && state.effectiveReadingMode === 'source_only'
+  document.body.classList.toggle('source-only-mode', inSourceOnly)
+  const shouldCollapse = inSourceOnly ? !state.companionTabOpen : isTransPaneCollapsed
+  document.body.classList.toggle('collapse-translation', shouldCollapse)
+  syncTransCollapseButtons(shouldCollapse)
+  syncSourceOnlyToolbar()
+  syncAllTransBlocksSourceOnlyUi()
+  if (inSourceOnly) {
+    cancelActiveTranslationWork()
+  }
+  state.articleViewer?.setSourceOnly?.(inSourceOnly, { openTab: inSourceOnly ? state.companionTabOpen : null })
+}
+
+function openSourceOnlyCompanionTab(tab) {
+  if (!state.sessionId || state.effectiveReadingMode !== 'source_only') return
+  if (tab === 'easy-english' && getResolvedSourceLanguage() !== 'en') return
+  if ((tab === 'summary' || tab === 'keywords') && state.disableInsights) return
+  if (state.companionTabOpen === tab) {
+    closeSourceOnlyCompanionPane()
+    return
+  }
+  state.companionTabOpen = tab
+  applyReadingModeLayout()
+  const activePage = state.currentPage || 1
+  switchTransTab(activePage, tab)
+}
+
+function closeSourceOnlyCompanionPane() {
+  if (state.effectiveReadingMode !== 'source_only') return
+  state.companionTabOpen = null
+  applyReadingModeLayout()
+}
+
+async function setDocumentReadingMode(mode) {
+  if (!state.sessionId) return
+  if (mode === 'bilingual' && isSameSourceAndTarget()) {
+    const fallbackTab = getResolvedSourceLanguage() === 'en'
+      ? 'easy-english'
+      : (!state.disableInsights ? 'summary' : null)
+    state.companionTabOpen = fallbackTab || 'target-picker'
+    applyReadingModeLayout()
+    if (fallbackTab) switchTransTab(state.currentPage || 1, fallbackTab)
+    const switcher = $(`trans-block-${state.currentPage || 1}`)?.querySelector('.trans-target-switcher')
+    switcher?.focus()
+    return
+  }
+  const saved = await saveDocumentLanguageOverride(
+    state.sessionId,
+    { readingMode: mode },
+    patchDocumentLanguagesAPI,
+  )
+  state.readingModeOverride = 'reading_mode' in saved ? saved.reading_mode : mode
+  state.effectiveReadingMode = computeEffectiveReadingMode(saved.effective_reading_mode)
+  state.companionTabOpen = null
+  if (state.effectiveReadingMode === 'bilingual' && isTransPaneCollapsed) {
+    isTransPaneCollapsed = false
+    localStorage.setItem('trans-pane-collapsed', 'false')
+  }
+  applyReadingModeLayout()
+  if (state.effectiveReadingMode === 'bilingual') {
+    const activePage = state.currentPage || 1
+    switchTransTab(activePage, 'translation')
+    if (state.currentContentKind === 'html_article') {
+      state.articleViewer?.invalidateTranslations()
+    } else {
+      resumeVisibleTranslation()
+      if (getEffectiveTranslationMode() === 'auto') startJobPolling(state.sessionId)
+    }
+    showToast(t('viewer:sourceOnly.disabled'), 'success')
+  } else {
+    showToast(t('viewer:sourceOnly.enabled'), 'info')
+  }
+}
+
+async function switchTargetLanguageAndTranslate(nextTarget) {
+  if (!state.sessionId || !nextTarget) return
+  const saved = await saveDocumentLanguageOverride(
+    state.sessionId,
+    {
+      sourceLanguage: state.sourceLanguage || 'auto',
+      targetLanguage: nextTarget,
+      readingMode: 'bilingual',
+    },
+    patchDocumentLanguagesAPI,
+  )
+  state.sourceLanguage = saved.source_language ?? state.sourceLanguage
+  state.preferredTargetLanguage = saved.preferred_target_language ?? nextTarget
+  state.readingModeOverride = 'reading_mode' in saved ? saved.reading_mode : 'bilingual'
+  state.effectiveReadingMode = computeEffectiveReadingMode(saved.effective_reading_mode)
+  state.companionTabOpen = null
+  if (state.effectiveReadingMode === 'bilingual' && isTransPaneCollapsed) {
+    isTransPaneCollapsed = false
+    localStorage.setItem('trans-pane-collapsed', 'false')
+  }
+  state.pageInsightCache = {}
+  state.translationCache = {}
+  state.translationSentences = {}
+  state.translationWarnings = {}
+  state.translatedPages.clear()
+  state.translatingPages.clear()
+  populateLanguageControls()
+  renderDocumentLanguageStatus()
+  applyReadingModeLayout()
+  const activePage = state.currentPage || 1
+  if (!isSameSourceAndTarget()) {
+    switchTransTab(activePage, 'translation')
+    if (state.currentContentKind === 'html_article') {
+      state.articleViewer?.invalidateTranslations()
+      if (getEffectiveTranslationMode() === 'auto') {
+        restartJobAPI(state.sessionId, getTranslationOptions()).catch(() => {})
+      }
+    } else {
+      for (let i = 1; i <= state.totalPages; i++) {
+        const contentEl = $(`trans-content-${i}`)
+        const statusEl = $(`trans-status-${i}`)
+        if (contentEl) contentEl.innerHTML = getTranslationPlaceholderHtml(i)
+        if (statusEl) {
+          statusEl.textContent = t('viewer:translation.waiting')
+          statusEl.classList.remove('done')
+        }
+      }
+      if (getEffectiveTranslationMode() === 'auto') {
+        restartJobAPI(state.sessionId, getTranslationOptions())
+          .then(() => { if (state.sessionId) startJobPolling(state.sessionId) })
+          .catch(() => {})
+      } else {
+        resumeVisibleTranslation()
+      }
+    }
+  }
+  easyEnglishController?.schedule()
+  syncReferenceRanking()
+  showToast(t('viewer:language.saved'), 'success')
+}
+
 async function persistDocumentLanguageOverride() {
   if (!state.sessionId) return
+  const wasSourceOnly = state.effectiveReadingMode === 'source_only'
   const source = $('document-source-lang')?.value || state.sourceLanguage || 'auto'
   const target = $('document-target-lang')?.value || state.preferredTargetLanguage || getModeSetting('targetLang', state.currentDocumentMode)
   const saved = await saveDocumentLanguageOverride(
@@ -584,8 +872,21 @@ async function persistDocumentLanguageOverride() {
   )
   state.sourceLanguage = saved.source_language
   state.preferredTargetLanguage = saved.preferred_target_language
+  if ('reading_mode' in saved) state.readingModeOverride = saved.reading_mode
+  state.effectiveReadingMode = computeEffectiveReadingMode(saved.effective_reading_mode)
+  if (state.effectiveReadingMode !== 'source_only') state.companionTabOpen = null
   state.pageInsightCache = {}
   renderDocumentLanguageStatus()
+  applyReadingModeLayout()
+  if (wasSourceOnly && state.effectiveReadingMode === 'bilingual') {
+    switchTransTab(state.currentPage || 1, 'translation')
+    if (state.currentContentKind === 'html_article') {
+      state.articleViewer?.invalidateTranslations()
+    } else {
+      resumeVisibleTranslation()
+      if (getEffectiveTranslationMode() === 'auto') startJobPolling(state.sessionId)
+    }
+  }
   easyEnglishController?.schedule()
   syncReferenceRanking()
   showToast(t('viewer:language.saved'), 'success')
@@ -594,10 +895,17 @@ async function persistDocumentLanguageOverride() {
 async function persistLanguagePreferences() {
   const source = $('setting-source-lang')?.value || localStorage.getItem('easypaper_default_source_language') || 'auto'
   const target = $('setting-target-lang')?.value || getModeSetting('targetLang', 'research')
+  const defaultReadingMode = $('setting-default-reading-mode')?.value === 'source_only' ? 'source_only' : 'bilingual'
+  state.defaultReadingMode = defaultReadingMode
   const saved = await saveUserLanguagePreferences(
-    { uiLocale: getLocale(), sourceLanguage: source, targetLanguage: target },
+    { uiLocale: getLocale(), sourceLanguage: source, targetLanguage: target, defaultReadingMode },
     { saveSettings: saveLanguageSettingsAPI, storage: localStorage },
   )
+  if (state.sessionId && state.readingModeOverride == null) {
+    state.effectiveReadingMode = computeEffectiveReadingMode()
+    if (state.effectiveReadingMode !== 'source_only') state.companionTabOpen = null
+    applyReadingModeLayout()
+  }
   showToast(t('settings:saved'), 'success')
   return saved
 }
@@ -608,11 +916,23 @@ async function syncLanguageSettingsFromServer() {
   languageCatalog = catalog.languages || []
   if (settings.ui_locale) await changeLocale(settings.ui_locale)
   localStorage.setItem('easypaper_default_source_language', settings.default_source_language || 'auto')
-  if (settings.target_language) {
-    setModeSetting('targetLang', 'research', settings.target_language)
-    setModeSetting('targetLang', 'general', settings.target_language)
+  const readingMode = settings.default_reading_mode === 'source_only' ? 'source_only' : 'bilingual'
+  state.defaultReadingMode = readingMode
+  localStorage.setItem('easypaper_default_reading_mode', readingMode)
+  const resolvedTarget = settings.target_language
+    ?? browserTargetLanguage(
+      typeof navigator === 'undefined' ? [] : (navigator.languages?.length ? navigator.languages : [navigator.language].filter(Boolean)),
+      languageCatalog.map(l => l.code),
+    )
+  if (resolvedTarget) {
+    setModeSetting('targetLang', 'research', resolvedTarget)
+    setModeSetting('targetLang', 'general', resolvedTarget)
   }
-  populateLanguageControls(settings)
+  populateLanguageControls({ ...settings, target_language: resolvedTarget, default_reading_mode: readingMode })
+  if (state.sessionId && state.readingModeOverride == null) {
+    state.effectiveReadingMode = computeEffectiveReadingMode()
+    applyReadingModeLayout()
+  }
 }
 
 async function handleLocaleSelector(event) {
@@ -816,7 +1136,7 @@ function initializeSettingsInformationArchitecture() {
 
   const translationHeading = $('settings-translation-heading')?.closest('.settings-section-heading')
   if (translationHeading) translationBody?.appendChild(translationHeading)
-  for (const id of ['setting-source-lang', 'setting-target-lang', 'setting-trans-style', 'setting-translation-mode', 'setting-easy-english-mode', 'setting-ignore-math']) {
+  for (const id of ['setting-source-lang', 'setting-target-lang', 'setting-default-reading-mode', 'setting-trans-style', 'setting-translation-mode', 'setting-easy-english-mode', 'setting-ignore-math']) {
     moveSettingsGroup(id, translationBody)
   }
   moveSettingsGroup('setting-prompt-template', translationBody)
@@ -834,7 +1154,7 @@ function initializeSettingsInformationArchitecture() {
 
   const rowControlIds = [
     'setting-ui-locale', 'setting-ui-scale', 'setting-source-lang',
-    'setting-target-lang', 'setting-trans-style', 'setting-translation-mode', 'setting-easy-english-mode',
+    'setting-target-lang', 'setting-default-reading-mode', 'setting-trans-style', 'setting-translation-mode', 'setting-easy-english-mode',
     'setting-default-zoom', 'setting-toolbar-position',
     'setting-ollama-host', 'setting-openai-key', 'setting-gemini-key',
     'setting-claude-key', 'setting-github-token', 'setting-openalex-mailto', 'change-current-password',
@@ -924,6 +1244,7 @@ const settingUiLocale = $('setting-ui-locale')
 const settingUiScale = $('setting-ui-scale')
 const settingSourceLang = $('setting-source-lang')
 const settingTargetLang   = $('setting-target-lang')
+const settingDefaultReadingMode = $('setting-default-reading-mode')
 const settingTransStyle   = $('setting-trans-style')
 const settingTranslationMode = $('setting-translation-mode')
 let settingsTranslationModeContext = 'research'
@@ -973,13 +1294,40 @@ if (settingUiScale) {
     showToast(t('settings:uiScaleSaved'), 'success')
   })
 }
-document.addEventListener('easypaper:locale-changed', () => { if (languageCatalog.length) populateLanguageControls(); renderDocumentLanguageStatus() })
+document.addEventListener('easypaper:locale-changed', () => { if (languageCatalog.length) populateLanguageControls(); renderDocumentLanguageStatus(); syncSourceOnlyToolbar() })
 i18nReady.then(() => populateLanguageControls()).catch(console.error)
 if (settingSourceLang) settingSourceLang.addEventListener('change', () => persistLanguagePreferences().catch(console.error))
 if (settingTargetLang) settingTargetLang.addEventListener('change', () => persistLanguagePreferences().catch(console.error))
+if (settingDefaultReadingMode) settingDefaultReadingMode.addEventListener('change', () => {
+  syncSelectValue(settingDefaultReadingMode, settingDefaultReadingMode.value)
+  persistLanguagePreferences().catch(error => showToast(error.message, 'error'))
+})
 for (const id of ['document-source-lang', 'document-target-lang']) {
   $(id)?.addEventListener('change', () => persistDocumentLanguageOverride().catch(error => showToast(error.message, 'error')))
 }
+$('reading-mode-toggle-btn')?.addEventListener('click', () => {
+  setDocumentReadingMode('bilingual').catch(error => showToast(error.message, 'error'))
+})
+$('viewer-reading-mode-btn')?.addEventListener('click', () => {
+  toolbarKebabMenu?.classList.add('hidden')
+  setDocumentReadingMode('source_only').catch(error => showToast(error.message, 'error'))
+})
+$('source-only-toolbar')?.addEventListener('click', event => {
+  const quickBtn = event.target.closest('.source-only-quick-btn[data-companion-tab]')
+  if (!quickBtn) return
+  openSourceOnlyCompanionTab(quickBtn.dataset.companionTab)
+})
+window.addEventListener('storage', event => {
+  if (event.key === 'easypaper_default_reading_mode') {
+    state.defaultReadingMode = event.newValue === 'source_only' ? 'source_only' : 'bilingual'
+    if (settingDefaultReadingMode) syncSelectValue(settingDefaultReadingMode, state.defaultReadingMode)
+    if (state.sessionId && state.readingModeOverride == null) {
+      state.effectiveReadingMode = computeEffectiveReadingMode()
+      if (state.effectiveReadingMode !== 'source_only') state.companionTabOpen = null
+      applyReadingModeLayout()
+    }
+  }
+})
 const viewerTopbar = $('viewer-topbar')
 const clearCacheBtn       = $('clear-cache-btn')
 const clearPagesCacheBtn  = $('clear-pages-cache-btn')
@@ -1544,6 +1892,9 @@ function syncModeSettings(documentMode) {
 
   syncSelectValue(settingSourceLang, localStorage.getItem("easypaper_default_source_language") || "auto")
   syncSelectValue(settingTargetLang, options.targetLang)
+  if (settingDefaultReadingMode) {
+    syncSelectValue(settingDefaultReadingMode, state.defaultReadingMode || (localStorage.getItem('easypaper_default_reading_mode') === 'source_only' ? 'source_only' : 'bilingual'))
+  }
   syncSelectValue(settingTransStyle, options.style)
   syncSelectValue(settingTranslationMode, getTranslationMode(settingsTranslationModeContext))
   syncSelectValue($('setting-easy-english-mode'), getModeSetting('easyEnglishMode', settingsTranslationModeContext))
@@ -1653,10 +2004,12 @@ function resetState() {
   easyEnglishController?.reset()
   Object.assign(state, {
     sessionId: null, filename: null, title: null, totalPages: 0, currentPage: 1,
+    readingModeOverride: null, effectiveReadingMode: 'bilingual', companionTabOpen: null,
     zoom: 1.5, translationCache: {}, translationWarnings: {}, translationSentences: {}, translatingPages: new Set(), translatedPages: new Set(), pollingTimer: null,
     activeHighlightColor: '#eab308', activeUnderlineColor: '#ef4444', isCropMode: false, documentImages: [], documentHasFigureExplanations: false, referenceMap: {},
     citationStyle: null, referencesStartPage: null
   })
+  applyReadingModeLayout()
   if (typeof toggleCropMode === 'function') toggleCropMode(false)
   viewerScrollContainer.innerHTML = ''
   if (uploadPopup) uploadPopup.classList.add('hidden')
@@ -1954,9 +2307,14 @@ async function handleFiles(uploadItems, targetFolderId = null) {
       state.sessionId = result.session_id
       state.sourceLanguage = result.source_language || 'auto'
       state.detectedSourceLanguage = result.detected_source_language || 'und'
+      state.preferredTargetLanguage = result.preferred_target_language || null
       state.currentDocumentMode = result.document_mode || 'research'
+      state.readingModeOverride = result.reading_mode_override ?? result.metadata?.reading_mode ?? null
+      state.companionTabOpen = null
+      state.effectiveReadingMode = computeEffectiveReadingMode(result.effective_reading_mode)
       state.easyEnglishRevision = result.content_revision || 1
       state.currentDocId = result.session_id
+      applyReadingModeLayout()
       resetImageWindow()
       loadDocumentImages(result.session_id, 1)
       state.filename = result.filename
@@ -2102,10 +2460,12 @@ function syncTranslationActions() {
 
 function resumeVisibleTranslation() {
   easyEnglishController?.schedule()
+  if (state.effectiveReadingMode === 'source_only') return
   if (getEffectiveTranslationMode() === 'scroll') scheduleVisiblePageTranslation(state.currentPage)
 }
 
 function scheduleVisiblePageTranslation(pageNum) {
+  if (state.effectiveReadingMode === 'source_only') return
   if (getEffectiveTranslationMode() !== 'scroll' || translationResetSession === state.sessionId) return
   const previousTimer = visibleTranslationTimers.get(pageNum)
   if (previousTimer) clearTimeout(previousTimer)
@@ -2272,7 +2632,7 @@ async function initScrollViewer() {
         const pair = viewerScrollContainer.querySelector('.page-pair')
         const pairStyle = pair ? getComputedStyle(pair) : null
         const translation = pair?.querySelector('.trans-page-block')
-        const parallel = translation && getComputedStyle(translation).display !== 'none' && pairStyle?.flexDirection !== 'column'
+        const parallel = translation && !document.body.classList.contains('collapse-translation') && getComputedStyle(translation).display !== 'none' && pairStyle?.flexDirection !== 'column'
         const horizontal = style => style ? ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, key) => sum + (parseFloat(style[key]) || 0), 0) : 0
         const gap = parseFloat(pairStyle?.columnGap) || 18
         const available = viewerScrollContainer.clientWidth - horizontal(scrollStyle) - horizontal(pairStyle) - 6 - (parallel ? gap : 0)
@@ -2297,14 +2657,16 @@ async function initScrollViewer() {
 
   // 이미 번역 완료된 페이지들은 첫 화면이 뜬 뒤 백그라운드에서 미리 로드해 두어,
   // 위/아래로 스크롤할 때 번역 패널이 비어 있다가 뒤늦게 팝인되지 않게 한다.
-  setTimeout(() => {
-    if (generation === scrollViewerGeneration && state.sessionId === sessionId) {
-      void prefetchCompletedTranslations(sessionId, generation)
-    }
-  }, 120)
+  if (state.effectiveReadingMode !== 'source_only') {
+    setTimeout(() => {
+      if (generation === scrollViewerGeneration && state.sessionId === sessionId && state.effectiveReadingMode !== 'source_only') {
+        void prefetchCompletedTranslations(sessionId, generation)
+      }
+    }, 120)
 
-  // 백그라운드 잡 폴링 시작
-  startJobPolling(state.sessionId)
+    // 백그라운드 잡 폴링 시작
+    startJobPolling(state.sessionId)
+  }
 }
 
 async function prefetchCompletedTranslations(sessionId, generation, centerPage = state.currentPage || 1) {
@@ -2347,6 +2709,8 @@ async function handleReaderPageVisible(pageNum) {
   const visibleSession = state.sessionId
   if (isActivelyScrolling()) await waitForScrollSettled()
   if (state.sessionId !== visibleSession || state.currentPage !== pageNum || revision !== translationRevision) return
+
+  if (state.effectiveReadingMode === 'source_only') return
 
   // 페이지가 가시화되었을 때 번역 완료된 페이지인데 캐시가 없는 경우 레이지 로딩 적용
   if (state.translationCache[pageNum]) {
@@ -2467,8 +2831,9 @@ function createTransBlock(pageNum) {
 
   const leftChevron = `<svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>`
   const rightChevron = `<svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>`
-  const chevron = isTransPaneCollapsed ? rightChevron : leftChevron
-  const btnTitle = isTransPaneCollapsed ? '번역 창 펴기' : '번역 창 접기'
+  const collapsed = state.effectiveReadingMode === 'source_only' ? !state.companionTabOpen : isTransPaneCollapsed
+  const chevron = collapsed ? rightChevron : leftChevron
+  const btnTitle = collapsed ? '번역 창 펴기' : '번역 창 접기'
   const translationPlaceholder = getTranslationPlaceholderHtml(pageNum)
 
   block.innerHTML = `
@@ -2481,6 +2846,7 @@ function createTransBlock(pageNum) {
       <button class="trans-tab-btn" data-tab="easy-english">Easy English</button>
       <button class="trans-tab-btn insight-tab-btn" data-tab="keywords">${state.currentDocumentMode === "general" ? "고급 어휘·키워드" : "키워드·단어"}</button>
       <button class="trans-tab-btn insight-tab-btn" data-tab="summary">요약</button>
+      <select class="trans-target-switcher hidden" data-native-select="true" aria-label="${escapeHtml(t('viewer:sourceOnly.translateToAria'))}" hidden></select>
       <button class="trans-tab-refresh-btn insight-tab-btn hidden" title="다시 생성">${icon('refreshCw', 12)}</button>
     </div>
     <div class="trans-page-content" id="trans-content-${pageNum}" dir="auto">
@@ -2501,6 +2867,11 @@ function createTransBlock(pageNum) {
       if (!tabs.classList.contains('ui-sliding-host')) installIndicator()
       switchTransTab(pageNum, btn.dataset.tab)
     })
+  })
+  block.querySelector('.trans-target-switcher')?.addEventListener('change', (e) => {
+    const nextTarget = e.currentTarget.value
+    if (!nextTarget) return
+    switchTargetLanguageAndTranslate(nextTarget).catch(err => showToast(err.message, 'error'))
   })
   block.querySelector('.trans-tab-refresh-btn').addEventListener('click', (e) => {
     const tab = e.currentTarget.dataset.tab
@@ -2538,13 +2909,14 @@ function createTransBlock(pageNum) {
   })
   tabs.addEventListener('keydown', event => {
     if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
-    const buttons = [...tabs.querySelectorAll('.trans-tab-btn:not(:disabled)')].filter(button => !state.disableInsights || !button.classList.contains('insight-tab-btn'))
+    const buttons = [...tabs.querySelectorAll('.trans-tab-btn:not(:disabled)')].filter(button => !button.hidden && !button.classList.contains('hidden') && (!state.disableInsights || !button.classList.contains('insight-tab-btn')))
     const index = buttons.indexOf(document.activeElement)
     if (index < 0) return
     event.preventDefault()
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length
     buttons[next].click(); buttons[next].focus()
   })
+  syncTransBlockSourceOnlyUi(block)
   queueMicrotask(() => easyEnglish().attach(pageNum, block))
   return block
 }
@@ -2553,7 +2925,16 @@ function createTransBlock(pageNum) {
 function switchTransTab(pageNum, tab) {
   const block = $(`trans-block-${pageNum}`)
   if (!block) return
-  if (tab === 'easy-english' && block.querySelector('[data-tab="easy-english"]').disabled) return
+  const targetBtn = block.querySelector(`[data-tab="${tab}"]`)
+  if (tab === 'easy-english' && targetBtn?.disabled) return
+  if (tab === 'translation' && (targetBtn?.hidden || targetBtn?.classList.contains('hidden'))) return
+  if (state.effectiveReadingMode === 'source_only' && ['easy-english', 'summary', 'keywords', 'translation'].includes(tab)) {
+    state.companionTabOpen = tab
+    syncSourceOnlyToolbar()
+    if (state.currentContentKind === 'html_article') {
+      state.articleViewer?.setSourceOnly?.(true, { openTab: tab })
+    }
+  }
   easyEnglishController?.clearHighlight()
   block.querySelectorAll('.trans-tab-btn').forEach(btn => {
     const selected = btn.dataset.tab === tab
@@ -2608,6 +2989,7 @@ function applyInsightsTabVisibility() {
       }
     }
   })
+  syncSourceOnlyToolbar()
 }
 
 function loadPageInsight(pageNum, kind, force) {
@@ -2704,6 +3086,7 @@ function renderInsightContent(contentEl, kind, text) {
 // 다시 방문했을 때는 재번역 없이 캐시를 바로 쓴다.
 function translatePage(pageNum) {
   if (translationResetSession === state.sessionId) return
+  if (state.effectiveReadingMode === 'source_only') return
   if (state.translatingPages.has(pageNum) || state.translatedPages.has(pageNum)) return
   if (!state.sessionId) return
 
@@ -2896,6 +3279,7 @@ function updateProgressMiniRaw(done, total, isRunning = true) {
 
 // ── 잡 폰링 ───────────────────────────────────────
 function startJobPolling(sessionId) {
+  if (state.effectiveReadingMode === 'source_only') return
   const revision = translationRevision
   if (state.pollingTimer) clearInterval(state.pollingTimer)
 
@@ -3306,6 +3690,7 @@ async function exportAsAnnotatedPdf() {
       annotations,
       memos,
       target_lang: opts.targetLang,
+      ui_locale: getLocale(),
       style: opts.style,
       ignore_math: opts.ignoreMath,
       ignore_table: opts.ignoreTable,
@@ -3314,7 +3699,9 @@ async function exportAsAnnotatedPdf() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     const baseName = (state.filename || 'document').replace(/\.pdf$/i, '')
-    a.href = url; a.download = `${baseName}_번역_주석.pdf`; a.click()
+    a.href = url
+    a.download = blob.exportFilename || `${baseName}${t('viewer:export.pdfSuffix')}`
+    a.click()
     URL.revokeObjectURL(url)
     showToast('PDF 파일을 다운로드했습니다', 'success')
   } catch (err) {
@@ -5994,6 +6381,13 @@ async function handleTranslationAffectingSettingChange(event) {
   persistGeneralSettingsToStorage()
   showToast(`${settingsTranslationModeContext === 'general' ? '일반 문서' : '연구'} 모드 설정이 저장되었습니다.`, 'success')
   if (!state.sessionId || normalizeSettingsMode(state.currentDocumentMode) !== settingsTranslationModeContext) return
+
+  if (event?.target === settingTargetLang && !state.preferredTargetLanguage && state.readingModeOverride == null) {
+    state.effectiveReadingMode = computeEffectiveReadingMode()
+    if (state.effectiveReadingMode !== 'source_only') state.companionTabOpen = null
+    applyReadingModeLayout()
+  }
+  if (state.effectiveReadingMode === 'source_only') return
 
   syncTranslationActions()
   // 실행 방식 변경은 기존 번역을 유지하고 이후 트리거부터 즉시 적용한다.
@@ -12130,7 +12524,9 @@ async function finishDocumentPreparation(doc, isCurrentOpen, { blocking = false 
     if (!isCurrentOpen()) return
     if (preparation.status !== 'ready') throw new Error('Document preparation failed')
     state.detectedSourceLanguage = preparation.detected_source_language || state.detectedSourceLanguage
+    state.effectiveReadingMode = computeEffectiveReadingMode()
     populateLanguageControls()
+    applyReadingModeLayout()
     notice.remove()
     void loadDocumentImages(doc.id)
     void loadDocumentReferences(doc.id)
@@ -12322,6 +12718,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
     }
     if (doc.classification_status && doc.classification_status !== 'confirmed') {
       const confirmed = await requireClassificationConfirmation(doc.id)
+      if (!confirmed) return
       doc.document_mode = confirmed.document_mode
       doc.document_type = confirmed.document_type
       doc.classification_status = 'confirmed'
@@ -12350,15 +12747,20 @@ async function openFromLibrary(doc, shouldPushState = true) {
     resetImageWindow()
     state.currentDocId = doc.id
     state.currentDocMetadata = doc.metadata || {}
+    state.currentContentKind = doc.content_kind || 'pdf'
     state.currentDocumentMode = doc.document_mode || "research"
     applyModeViewerSettings(state.currentDocumentMode)
     state.currentDocumentType = doc.document_type || "research_paper"
     state.sourceLanguage = doc.source_language || "auto"
     state.detectedSourceLanguage = doc.detected_source_language || "und"
     state.preferredTargetLanguage = doc.preferred_target_language || null
+    state.readingModeOverride = doc.reading_mode_override ?? doc.metadata?.reading_mode ?? null
+    state.companionTabOpen = null
+    state.effectiveReadingMode = computeEffectiveReadingMode(doc.effective_reading_mode)
     state.processingPolicy = doc.processing_policy || "inherit"
     state.processingStatus = doc.processing || null
     populateLanguageControls()
+    applyReadingModeLayout()
 
     // 읽기 전 브리핑 게이팅: 설정에서 껐거나 이미 이 문서의 브리핑을 본 적
     // 있으면 건너뛴다. primer_shown 필드 자체가 없는 구버전 문서(이 기능
@@ -19592,18 +19994,22 @@ viewerScrollContainer.addEventListener('click', (e) => {
   if (!btn) return
   e.stopPropagation()
 
+  if (state.effectiveReadingMode === 'source_only') {
+    if (state.companionTabOpen) {
+      closeSourceOnlyCompanionPane()
+    } else {
+      const fallbackTab = getResolvedSourceLanguage() === 'en'
+        ? 'easy-english'
+        : (!state.disableInsights ? 'summary' : null)
+      if (fallbackTab) openSourceOnlyCompanionTab(fallbackTab)
+    }
+    return
+  }
+
   isTransPaneCollapsed = !isTransPaneCollapsed
   document.body.classList.toggle('collapse-translation', isTransPaneCollapsed)
   localStorage.setItem('trans-pane-collapsed', isTransPaneCollapsed)
-
-  const leftChevron = `<svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>`
-  const rightChevron = `<svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>`
-
-  // 모든 페이지 쌍의 인라인 화살표 상태 동기화
-  document.querySelectorAll('.trans-collapse-btn').forEach(b => {
-    b.innerHTML = isTransPaneCollapsed ? rightChevron : leftChevron
-    b.title = isTransPaneCollapsed ? '번역 창 펴기' : '번역 창 접기'
-  })
+  syncTransCollapseButtons(isTransPaneCollapsed)
 
   showToast(isTransPaneCollapsed ? '번역 창이 접혔습니다.' : '번역 창이 펼쳐졌습니다.', 'info')
 
@@ -20177,6 +20583,8 @@ async function renderArticleDocument(doc) {
   state.zoom = 1
   state.articleViewer = await mountArticleViewer({
     container: viewerScrollContainer, doc, manifest, readerFeatureEnabled, onReaderPreferences,
+    sourceOnly: state.effectiveReadingMode === 'source_only',
+    isSameLanguage: () => isSameSourceAndTarget(),
     sanitize: html => DOMPurify.sanitize(html, { ADD_ATTR: ['data-block-id', 'data-original-url'] }),
     createTranslationPanel: page => createTransBlock(page),
     getTranslation: (page, signal) => getPageTranslation(doc.id, page, getTranslationOptions(doc.document_mode || 'research'), signal),
@@ -20206,6 +20614,7 @@ async function renderArticleDocument(doc) {
       }
     },
   })
+  applyReadingModeLayout()
 }
 
 
@@ -20227,8 +20636,12 @@ function installReaderWorkspaceRuntime() {
     pageText: (page, signal) => Boolean(viewerScrollContainer.querySelector('.article-unit'))
       ? Promise.resolve(viewerScrollContainer.querySelector(`.article-unit[data-unit-index="${page}"] .article-original`)?.textContent || '')
       : getPDFPageText(page, signal),
-    translationCollapsed: () => isTransPaneCollapsed,
+    translationCollapsed: () => document.body.classList.contains('collapse-translation'),
     setTranslationCollapsed: value => {
+      if (state.effectiveReadingMode === 'source_only') {
+        if (value) closeSourceOnlyCompanionPane()
+        return
+      }
       if (isTransPaneCollapsed !== value) viewerScrollContainer.querySelector('.trans-collapse-btn')?.click()
     },
     goToPage: page => {

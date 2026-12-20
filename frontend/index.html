@@ -363,6 +363,15 @@
         </span>
       </div>
       <div class="topbar-right">
+        <!-- Source-Only reading controls (visible only when effective_reading_mode === 'source_only') -->
+        <div id="source-only-toolbar" class="toolbar-group source-only-toolbar" role="group" aria-label="Original-language reading controls" data-i18n-aria-label="viewer:sourceOnly.toolbarAria" hidden>
+          <button type="button" id="reading-mode-toggle-btn" class="reading-mode-pill" aria-pressed="true" data-i18n="viewer:sourceOnly.toggleToBilingual">Original mode · Translate</button>
+          <div class="source-only-quick-actions">
+            <button type="button" id="source-only-easy-english-btn" class="source-only-quick-btn" data-companion-tab="easy-english" aria-pressed="false" data-i18n="viewer:sourceOnly.easyEnglish" hidden>Easy English</button>
+            <button type="button" id="source-only-summary-btn" class="source-only-quick-btn" data-companion-tab="summary" aria-pressed="false" data-i18n="viewer:sourceOnly.summary">Summary</button>
+            <button type="button" id="source-only-keywords-btn" class="source-only-quick-btn" data-companion-tab="keywords" aria-pressed="false" data-i18n="viewer:sourceOnly.keywords">Keywords</button>
+          </div>
+        </div>
         <!-- 뷰 확대/축소 조작 그룹 -->
         <div class="toolbar-group view-group">
           <button id="zoom-out-btn" class="icon-btn" title="축소">
@@ -426,6 +435,10 @@
               </div>
             </div>
             <span id="document-language-status" role="status" hidden></span>
+            <button type="button" id="viewer-reading-mode-btn" class="kebab-menu-item" hidden>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+              <span data-i18n="viewer:sourceOnly.toggleToSourceOnly">Switch to original mode</span>
+            </button>
 
             <div class="kebab-menu-divider"></div>
             <div class="kebab-section-title" role="presentation" data-i18n="viewer:kebab.sectionDocument">Document</div>
@@ -908,6 +921,14 @@
           <div class="form-group">
             <label for="setting-target-lang" data-i18n="settings:targetLanguage">번역 대상 언어</label>
             <select id="setting-target-lang" class="form-select"></select>
+          </div>
+          <div class="form-group">
+            <label for="setting-default-reading-mode" data-i18n="settings:defaultReadingMode">Default reading mode</label>
+            <select id="setting-default-reading-mode" class="form-select">
+              <option value="bilingual" data-i18n="settings:readingModeBilingual">Bilingual (original + translation)</option>
+              <option value="source_only" data-i18n="settings:readingModeSourceOnly">Original only (hide translation pane)</option>
+            </select>
+            <small data-i18n="settings:defaultReadingModeDescription">Choose how documents open by default. Documents whose source and target languages match automatically open in original-only mode.</small>
           </div>
           
           <div class="form-group">

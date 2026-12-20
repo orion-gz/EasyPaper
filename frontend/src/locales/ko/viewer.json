@@ -287,5 +287,16 @@
   "paper2codeToastActionOpen": "Paper2Code로 이동",
   "paper2codeToastActionSaved": "저장된 코드 보기",
   "paper2codeToastDismiss": "닫기",
-  "selection.askAi": "AI에게 질문"
+  "selection.askAi": "AI에게 질문",
+  "export.pdfSuffix": "_번역_주석.pdf",
+  "sourceOnly.toggleToBilingual": "원문 모드 · 번역 켜기",
+  "sourceOnly.toggleToSourceOnly": "원문 모드로 전환",
+  "sourceOnly.toolbarAria": "원문 읽기 도구",
+  "sourceOnly.easyEnglish": "Easy English",
+  "sourceOnly.summary": "요약",
+  "sourceOnly.keywords": "키워드",
+  "sourceOnly.translateTo": "다른 언어로 번역…",
+  "sourceOnly.translateToAria": "문서를 다른 언어로 번역",
+  "sourceOnly.enabled": "원문 모드로 전환했습니다.",
+  "sourceOnly.disabled": "번역 모드로 전환했습니다."
 }

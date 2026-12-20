@@ -569,5 +569,9 @@
   "modelGroup.paper2codeDesc": "— 논문 코드 생성·검증",
   "modelGroup.figureTitle": "Figure/Table/수식 설명",
   "modelGroup.figureDesc": "— 오버레이 그림·표·수식 AI 설명 (비전 모델 권장)",
-  "modelGroup.figureShort": "그림·표·수식 설명"
+  "modelGroup.figureShort": "그림·표·수식 설명",
+  "defaultReadingMode": "기본 읽기 모드",
+  "defaultReadingModeDescription": "문서를 열 때 기본으로 적용할 읽기 방식입니다. 원문 언어와 번역 언어가 같으면 자동으로 원문 모드로 열립니다.",
+  "readingModeBilingual": "원문 + 번역 (이중 언어)",
+  "readingModeSourceOnly": "원문만 읽기 (번역 창 숨기기)"
 }

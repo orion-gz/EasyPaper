@@ -103,6 +103,13 @@ export async function mountArticleViewer(options) {
     || null
   )
   const root = document.createElement('article'); root.className = 'article-viewer'; root.style.setProperty('--article-zoom', '1')
+  let sourceOnly = Boolean(options.sourceOnly)
+  let sourceOnlyOpenTab = null
+  const isCollapsedSourceOnly = () => sourceOnly && !sourceOnlyOpenTab
+  const shouldSkipTranslation = () => (
+    isCollapsedSourceOnly() || (sourceOnly && sourceOnlyOpenTab !== 'translation' && Boolean(options.isSameLanguage?.()))
+  )
+  root.classList.toggle('is-source-only', isCollapsedSourceOnly())
   const toolbar = document.createElement('div'); toolbar.className = 'article-toolbar'
   toolbar.innerHTML = `<div class="article-tabs" role="tablist"><button type="button" class="active" data-tab="snapshot">${labels.snapshot}</button><button type="button" data-tab="original">${labels.original}</button></div><label class="article-search"><span>${labels.search}</span><input type="search" autocomplete="off"></label><button type="button" data-zoom="out" aria-label="${labels.zoomOut}">−</button><button type="button" data-zoom="in" aria-label="${labels.zoomIn}">+</button><button type="button" data-capture>${labels.capture}</button><a class="btn btn-secondary" target="_blank" rel="noopener noreferrer">${labels.openOriginal}</a>`
   toolbar.querySelector('a').href = manifest.source_url
@@ -204,7 +211,7 @@ export async function mountArticleViewer(options) {
   let pollDelay = 3000
 
   async function loadVisible(index) {
-    if (lifetime.signal.aborted || requests.has(index)) return
+    if (lifetime.signal.aborted || shouldSkipTranslation() || requests.has(index)) return
     const pane = visible.get(index)?.querySelector('.article-translation')
     if (!pane) return
     const content = pane.querySelector('.trans-page-content') || pane
@@ -244,15 +251,17 @@ export async function mountArticleViewer(options) {
     if (first) {
       currentUnit = first[0]
       onCurrentUnit(currentUnit)
-      if (!attempted.has(currentUnit)) void loadVisible(currentUnit)
+      if (!shouldSkipTranslation() && !attempted.has(currentUnit)) void loadVisible(currentUnit)
     }
-    for (const index of visible.keys()) if (!attempted.has(index)) void loadVisible(index)
-    schedulePoll()
+    if (!shouldSkipTranslation()) {
+      for (const index of visible.keys()) if (!attempted.has(index)) void loadVisible(index)
+      schedulePoll()
+    }
   }, { root: container, threshold: [0, .25, .5, .75] })
   root.querySelectorAll('.article-unit').forEach(unit => observer.observe(unit))
 
   function schedulePoll() {
-    if (lifetime.signal.aborted || pollTimer !== null) return
+    if (lifetime.signal.aborted || shouldSkipTranslation() || pollTimer !== null) return
     if (visible.size) {
       pollTimer = setTimeout(pollVisible, pollDelay)
     }
@@ -260,7 +269,7 @@ export async function mountArticleViewer(options) {
 
   function pollVisible() {
     pollTimer = null
-    if (!visible.size) return
+    if (!visible.size || shouldSkipTranslation()) return
     const missing = []
     for (const index of visible.keys()) {
       // A saved translation can change independently of the background job.
@@ -276,7 +285,7 @@ export async function mountArticleViewer(options) {
     checkingJob = true
     try {
       const job = await options.getTranslationJob?.(lifetime.signal)
-      if (lifetime.signal.aborted) return
+      if (lifetime.signal.aborted || shouldSkipTranslation()) return
       const running = job && options.isJobRunning(job)
       const complete = running && Array.isArray(job.completed_pages) ? new Set(job.completed_pages) : null
       for (const index of missing) {
@@ -291,10 +300,30 @@ export async function mountArticleViewer(options) {
     }
   }
   return { root,
+    setSourceOnly(enabled, { openTab = null } = {}) {
+      sourceOnly = Boolean(enabled)
+      sourceOnlyOpenTab = openTab || null
+      const collapsed = isCollapsedSourceOnly()
+      root.classList.toggle('is-source-only', collapsed)
+      if (shouldSkipTranslation()) {
+        clearTimeout(pollTimer)
+        pollTimer = null
+        for (const request of requests.values()) request.abort()
+        requests.clear()
+        attempted.clear()
+        return
+      }
+      pollDelay = 3000
+      for (const index of visible.keys()) {
+        if (!attempted.has(index)) void loadVisible(index)
+      }
+      schedulePoll()
+    },
     invalidateTranslations() {
       for (const request of requests.values()) request.abort()
       lastTranslations.clear()
       requests.clear()
+      attempted.clear()
       const lang = resolveTargetLang()
       root.querySelectorAll('.article-translation').forEach(pane => {
         applyLanguageAttributes(pane, lang)
@@ -302,7 +331,10 @@ export async function mountArticleViewer(options) {
       pollDelay = 3000
       clearTimeout(pollTimer)
       pollTimer = null
-      schedulePoll()
+      if (!shouldSkipTranslation()) {
+        for (const index of visible.keys()) void loadVisible(index)
+        schedulePoll()
+      }
     },
     setZoom(value) { zoom = value; root.style.setProperty('--article-zoom', String(zoom)); onZoom(zoom) },
     addPageMemo(page, content) {
