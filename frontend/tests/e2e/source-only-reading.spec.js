@@ -1,5 +1,11 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { test, expect } from '@playwright/test'
 import { activeReader, mockBaseRoutes, gotoApp, SAMPLE_PDF_A } from './helpers.js'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const THREE_PAGES_PDF = fs.readFileSync(path.join(__dirname, 'fixtures/three-pages.pdf'))
 
 const ENGLISH_DOC = {
   id: 'doc-so-en',
@@ -247,11 +253,14 @@ test('HTML article in Source-Only mode adds .is-source-only and skips translatio
   await page.waitForTimeout(400)
   expect(jobPageRequests).toEqual([])
 
-  // Re-expanding via Easy English removes .is-source-only and shows Easy English tab
+  // Re-expanding via Easy English removes .is-source-only and shows Easy English tab across sections (never blank)
   await reader.locator('#source-only-easy-english-btn').click()
   await expect(reader.locator('.article-viewer')).not.toHaveClass(/is-source-only/)
   await expect(reader.locator('#easy-english-content-1')).toBeVisible()
   await expect(reader.locator('#trans-tab-1-translation')).toBeHidden()
+  await expect(reader.locator('#trans-tab-2-easy-english')).toHaveAttribute('aria-selected', 'true')
+  await expect(reader.locator('#easy-english-content-2')).not.toHaveClass(/hidden/)
+  await expect(reader.locator('#trans-tab-2-translation')).toBeHidden()
 
   // Switching target language to Korean switches to Bilingual and starts translation polling
   await reader.locator('#trans-block-1 .trans-target-switcher').selectOption('ko')
@@ -421,4 +430,383 @@ test('Whiteboard Auto-Build sends active user target_language rather than UI loc
 
   await page.locator('.wb-ab-run-btn').click()
   await expect.poll(() => autoBuildPayload?.language).toBe('ja')
+})
+
+test('default_reading_mode=source_only (en -> ko) in auto mode starts translation job on Bilingual toggle and hides Translation tab while in Source-Only', async ({ page }) => {
+  const docEnKo = {
+    id: 'doc-so-default-auto',
+    filename: 'AutoModePaper.pdf',
+    total_pages: 1,
+    source_language: 'auto',
+    detected_source_language: 'en',
+    preferred_target_language: 'ko',
+    reading_mode_override: null,
+    effective_reading_mode: 'source_only',
+    metadata: { title: 'Auto Mode Paper', primer_shown: true },
+    translated_pages: [],
+    document_mode: 'research',
+    document_type: 'research_paper',
+    classification_status: 'confirmed',
+  }
+  const restartRequests = []
+  const translateRequests = []
+  let patchPayload = null
+  let jobRestarted = false
+
+  await mockBaseRoutes(page, {
+    documents: [docEnKo],
+    languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'ko', default_reading_mode: 'source_only' },
+  })
+  await page.route('**/api/library/doc-so-default-auto/pdf', route => route.fulfill({
+    status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
+  }))
+  await page.route('**/api/translate/**', route => {
+    translateRequests.push(route.request().url())
+    return route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' })
+  })
+  await page.route('**/api/easy-english/doc-so-default-auto/*', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      page: 1,
+      sentences: [{ paragraph: 0, source_sentence_id: 's0', source_text: 'Sample A.', easy_sentences: ['Simple sample A.'] }],
+    }),
+  }))
+  await page.route('**/api/library/doc-so-default-auto/languages', route => {
+    patchPayload = route.request().postDataJSON()
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        source_language: 'auto',
+        preferred_target_language: 'ko',
+        reading_mode: patchPayload.reading_mode,
+        effective_reading_mode: patchPayload.reading_mode || 'bilingual',
+      }),
+    })
+  })
+  await page.route('**/api/jobs/doc-so-default-auto/restart', route => {
+    jobRestarted = true
+    restartRequests.push(route.request().postDataJSON())
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ job: { status: 'completed', total_pages: 1, completed_pages: [1] } }),
+    })
+  })
+  await page.route('**/api/jobs/doc-so-default-auto/status', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify(jobRestarted
+      ? { status: 'completed', total_pages: 1, completed_pages: [1] }
+      : { status: 'idle', total_pages: 1, completed_pages: [] }),
+  }))
+  await page.route('**/api/jobs/doc-so-default-auto/page/1**', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ page: 1, translation: '자동 번역 결과입니다.', sentences: [] }),
+  }))
+
+  await gotoApp(page)
+  await page.evaluate(() => {
+    localStorage.setItem('easypaper_translation_mode_research', 'auto')
+    location.hash = '#viewer?id=doc-so-default-auto'
+  })
+
+  const reader = activeReader(page)
+  await expect(reader.locator('#viewer-screen')).toHaveClass(/active/, { timeout: 20000 })
+  await expect(reader.locator('body')).toHaveClass(/source-only-mode/)
+  await expect(reader.locator('body')).toHaveClass(/collapse-translation/)
+  expect(restartRequests).toEqual([])
+  expect(translateRequests).toEqual([])
+
+  // Expanding Easy English in non-same-language Source-Only hides Translation tab (no dead translate button) and starts no job
+  await reader.locator('#source-only-easy-english-btn').click()
+  await expect(reader.locator('#easy-english-content-1')).toBeVisible()
+  await expect(reader.locator('#trans-tab-1-translation')).toBeHidden()
+  expect(restartRequests).toEqual([])
+
+  // Clicking "Original mode · Translate" switches to Bilingual, calls restartJobAPI in auto mode, and renders translation
+  await reader.locator('#reading-mode-toggle-btn').click()
+  await expect.poll(() => patchPayload).toEqual({ reading_mode: 'bilingual' })
+  await expect.poll(() => restartRequests.length).toBe(1)
+  await expect(reader.locator('body')).not.toHaveClass(/source-only-mode/)
+  await expect(reader.locator('body')).not.toHaveClass(/collapse-translation/)
+  await expect(reader.locator('#trans-tab-1-translation')).toBeVisible()
+  await expect(reader.locator('#trans-content-1')).toContainText('자동 번역 결과입니다.')
+})
+
+test('non-same-language HTML article in Source-Only skips translation polling while companion tab is open and starts on Bilingual toggle', async ({ page }) => {
+  const articleEnKo = {
+    ...ARTICLE_DOC,
+    id: 'web-so-enko',
+    preferred_target_language: 'ko',
+    effective_reading_mode: 'source_only',
+  }
+  const jobPageRequests = []
+  const restartRequests = []
+
+  await mockBaseRoutes(page, {
+    documents: [articleEnKo],
+    workspaceSettings: { preferred_workspace_mode: 'general' },
+    languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'ko', default_reading_mode: 'source_only' },
+  })
+  await page.route('**/api/library/web-so-enko/article', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify(ARTICLE_MANIFEST),
+  }))
+  await page.route('**/api/easy-english/web-so-enko/*', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ page: 1, sentences: [] }),
+  }))
+  await page.route('**/api/jobs/web-so-enko/page/**', route => {
+    jobPageRequests.push(route.request().url())
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ translation: '한국어 기사 번역' }) })
+  })
+  await page.route('**/api/jobs/web-so-enko/restart', route => {
+    restartRequests.push(route.request().postDataJSON())
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ job: { status: 'running', total_pages: 2, completed_pages: [1] } }) })
+  })
+  await page.route('**/api/library/web-so-enko/languages', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      source_language: 'auto',
+      preferred_target_language: 'ko',
+      reading_mode: 'bilingual',
+      effective_reading_mode: 'bilingual',
+    }),
+  }))
+
+  await gotoApp(page)
+  await page.evaluate(() => {
+    localStorage.setItem('easypaper_translation_mode_general', 'auto')
+    localStorage.setItem('easypaper_hydrated_web-so-enko', '1')
+    location.hash = '#viewer?id=web-so-enko'
+  })
+
+  const reader = activeReader(page)
+  await expect(reader.locator('.article-viewer')).toBeVisible({ timeout: 20000 })
+  await expect(reader.locator('.article-viewer')).toHaveClass(/is-source-only/)
+
+  // Opening Easy English in non-same-language Source-Only must NOT leak translation polling
+  await reader.locator('#source-only-easy-english-btn').click()
+  await expect(reader.locator('.article-viewer')).not.toHaveClass(/is-source-only/)
+  await expect(reader.locator('#easy-english-content-1')).toBeVisible()
+  await expect(reader.locator('#trans-tab-1-translation')).toBeHidden()
+  await page.waitForTimeout(450)
+  expect(jobPageRequests).toEqual([])
+  expect(restartRequests).toEqual([])
+
+  // Switching to Bilingual starts restartJobAPI and translation polling
+  await reader.locator('#reading-mode-toggle-btn').click()
+  await expect.poll(() => restartRequests.length).toBe(1)
+  await expect.poll(() => jobPageRequests.length).toBeGreaterThan(0)
+  await expect(reader.locator('#trans-content-1')).toContainText('한국어 기사 번역')
+})
+
+test('multi-page PDF and multi-section HTML article sync companion tab across pages/units without blank blocks or eager offscreen fetches', async ({ page }) => {
+  const multiPagePdf = {
+    ...ENGLISH_DOC,
+    id: 'doc-so-multi',
+    filename: 'ThreePages.pdf',
+    total_pages: 3,
+    metadata: { title: 'Three Page English Paper', primer_shown: true },
+  }
+  const easyEnglishFetchedPages = []
+
+  await mockBaseRoutes(page, {
+    documents: [multiPagePdf],
+    languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'en', default_reading_mode: 'bilingual' },
+  })
+  await page.route('**/api/library/doc-so-multi/pdf', route => route.fulfill({
+    status: 200, contentType: 'application/pdf', body: THREE_PAGES_PDF,
+  }))
+  await page.route('**/api/easy-english/doc-so-multi/*', route => {
+    const pageNum = Number(route.request().url().split('/').pop())
+    easyEnglishFetchedPages.push(pageNum)
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        page: pageNum,
+        sentences: [{ paragraph: 0, source_sentence_id: `p${pageNum}s0`, source_text: `Page ${pageNum}`, easy_sentences: [`Easy page ${pageNum} sentence.`] }],
+      }),
+    })
+  })
+
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=doc-so-multi' })
+  const reader = activeReader(page)
+  await expect(reader.locator('#viewer-screen')).toHaveClass(/active/, { timeout: 20000 })
+  await expect(reader.locator('#trans-block-2')).toBeAttached()
+
+  // Opening Easy English on page 1 visually activates Easy English on page 2 too (no blank block), without eager page 2 fetch
+  await reader.locator('#source-only-easy-english-btn').click()
+  await expect(reader.locator('#trans-tab-1-easy-english')).toHaveAttribute('aria-selected', 'true')
+  await expect(reader.locator('#easy-english-content-1')).toContainText('Easy page 1 sentence.')
+  await expect(reader.locator('#trans-tab-2-easy-english')).toHaveAttribute('aria-selected', 'true')
+  await expect(reader.locator('#easy-english-content-2')).not.toHaveClass(/hidden/)
+  expect(easyEnglishFetchedPages).toEqual([1])
+
+  // Navigate to page 2 -> automatically loads page 2's Easy English content
+  await reader.locator('#page-input').fill('2')
+  await reader.locator('#page-input').press('Enter')
+  await expect.poll(() => easyEnglishFetchedPages.includes(2)).toBe(true)
+  await expect(reader.locator('#easy-english-content-2')).toContainText('Easy page 2 sentence.')
+
+  // Clicking Easy English toolbar button while page 2 already shows Easy English collapses back to Source-Only
+  await reader.locator('#source-only-easy-english-btn').click()
+  await expect(reader.locator('body')).toHaveClass(/collapse-translation/)
+})
+
+test('kebab target-language override and Settings default_reading_mode sync transition Source-Only to Bilingual and start translation in auto mode', async ({ page }) => {
+  const docInherit = {
+    id: 'doc-so-settings-sync',
+    filename: 'SyncPaper.pdf',
+    total_pages: 1,
+    source_language: 'auto',
+    detected_source_language: 'en',
+    preferred_target_language: 'ko',
+    reading_mode_override: null,
+    effective_reading_mode: 'source_only',
+    metadata: { title: 'Settings Sync Paper', primer_shown: true },
+    translated_pages: [],
+    document_mode: 'research',
+    document_type: 'research_paper',
+    classification_status: 'confirmed',
+  }
+  const restartRequests = []
+  let savedDefaultMode = 'source_only'
+
+  await mockBaseRoutes(page, {
+    documents: [docInherit],
+    languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'ko', default_reading_mode: 'source_only' },
+  })
+  await page.route('**/api/settings/language', route => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON()
+      savedDefaultMode = body.default_reading_mode || 'bilingual'
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ui_locale: 'en', default_source_language: 'auto', target_language: 'ko', default_reading_mode: savedDefaultMode }),
+    })
+  })
+  await page.route('**/api/library/doc-so-settings-sync/pdf', route => route.fulfill({
+    status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
+  }))
+  await page.route('**/api/jobs/doc-so-settings-sync/restart', route => {
+    restartRequests.push(route.request().postDataJSON())
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ job: { status: 'completed', total_pages: 1, completed_pages: [1] } }),
+    })
+  })
+  await page.route('**/api/jobs/doc-so-settings-sync/status', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ status: 'completed', total_pages: 1, completed_pages: [1] }),
+  }))
+  await page.route('**/api/jobs/doc-so-settings-sync/page/1**', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ page: 1, translation: '설정 변경으로 시작된 번역', sentences: [] }),
+  }))
+
+  await gotoApp(page)
+  await page.evaluate(() => {
+    localStorage.setItem('easypaper_translation_mode_research', 'auto')
+    location.hash = '#viewer?id=doc-so-settings-sync'
+  })
+
+  const reader = activeReader(page)
+  await expect(reader.locator('#viewer-screen')).toHaveClass(/active/, { timeout: 20000 })
+  await expect(reader.locator('body')).toHaveClass(/source-only-mode/)
+  expect(restartRequests).toEqual([])
+
+  // Change Settings -> Default reading mode from source_only to bilingual in shell -> live-syncs to document tab and starts job
+  await page.locator('#sidebar-settings-btn').click()
+  await page.locator('#settings-nav-translation').click()
+  await page.locator('#setting-default-reading-mode').selectOption('bilingual')
+  await page.locator('#close-settings-btn').click()
+
+  await expect.poll(() => restartRequests.length).toBe(1)
+  await expect(reader.locator('body')).not.toHaveClass(/source-only-mode/)
+  await expect(reader.locator('body')).not.toHaveClass(/collapse-translation/)
+  await expect(reader.locator('#trans-content-1')).toContainText('설정 변경으로 시작된 번역')
+})
+
+test('kebab target-language change from same-language Source-Only to Bilingual resets cache and restarts auto translation job', async ({ page }) => {
+  const docSameLang = {
+    ...ENGLISH_DOC,
+    id: 'doc-so-kebab-auto',
+    preferred_target_language: 'en',
+  }
+  const restartRequests = []
+  let patchPayload = null
+  let jobRestarted = false
+
+  await mockBaseRoutes(page, {
+    documents: [docSameLang],
+    languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'en', default_reading_mode: 'bilingual' },
+  })
+  await page.route('**/api/library/doc-so-kebab-auto/pdf', route => route.fulfill({
+    status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
+  }))
+  await page.route('**/api/library/doc-so-kebab-auto/languages', route => {
+    patchPayload = route.request().postDataJSON()
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        source_language: patchPayload.source_language,
+        preferred_target_language: patchPayload.preferred_target_language,
+        reading_mode: null,
+        effective_reading_mode: patchPayload.preferred_target_language === 'en' ? 'source_only' : 'bilingual',
+      }),
+    })
+  })
+  await page.route('**/api/jobs/doc-so-kebab-auto/restart', route => {
+    jobRestarted = true
+    restartRequests.push(route.request().postDataJSON())
+    return route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ job: { status: 'completed', total_pages: 1, completed_pages: [1] } }),
+    })
+  })
+  await page.route('**/api/jobs/doc-so-kebab-auto/status', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify(jobRestarted
+      ? { status: 'completed', total_pages: 1, completed_pages: [1] }
+      : { status: 'idle', total_pages: 1, completed_pages: [] }),
+  }))
+  await page.route('**/api/jobs/doc-so-kebab-auto/page/1**', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ page: 1, translation: '日本語の自動翻訳結果', sentences: [] }),
+  }))
+
+  await gotoApp(page)
+  await page.evaluate(() => {
+    localStorage.setItem('easypaper_translation_mode_research', 'auto')
+    location.hash = '#viewer?id=doc-so-kebab-auto'
+  })
+
+  const reader = activeReader(page)
+  await expect(reader.locator('#viewer-screen')).toHaveClass(/active/, { timeout: 20000 })
+  await expect(reader.locator('body')).toHaveClass(/source-only-mode/)
+  expect(restartRequests).toEqual([])
+
+  await reader.locator('#toolbar-kebab-btn').click()
+  await reader.locator('#document-target-lang').locator('..').locator('.provider-picker-btn').click()
+  await reader.locator('#document-target-lang-picker-panel [data-value="ja"]').click()
+
+  await expect.poll(() => patchPayload).toEqual({
+    source_language: 'auto',
+    preferred_target_language: 'ja',
+  })
+  await expect.poll(() => restartRequests.length).toBe(1)
+  await expect(reader.locator('body')).not.toHaveClass(/source-only-mode/)
+  await expect(reader.locator('body')).not.toHaveClass(/collapse-translation/)
+  await expect(reader.locator('#trans-content-1')).toContainText('日本語の自動翻訳結果')
 })

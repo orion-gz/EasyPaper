@@ -106,9 +106,7 @@ export async function mountArticleViewer(options) {
   let sourceOnly = Boolean(options.sourceOnly)
   let sourceOnlyOpenTab = null
   const isCollapsedSourceOnly = () => sourceOnly && !sourceOnlyOpenTab
-  const shouldSkipTranslation = () => (
-    isCollapsedSourceOnly() || (sourceOnly && sourceOnlyOpenTab !== 'translation' && Boolean(options.isSameLanguage?.()))
-  )
+  const shouldSkipTranslation = () => sourceOnly
   root.classList.toggle('is-source-only', isCollapsedSourceOnly())
   const toolbar = document.createElement('div'); toolbar.className = 'article-toolbar'
   toolbar.innerHTML = `<div class="article-tabs" role="tablist"><button type="button" class="active" data-tab="snapshot">${labels.snapshot}</button><button type="button" data-tab="original">${labels.original}</button></div><label class="article-search"><span>${labels.search}</span><input type="search" autocomplete="off"></label><button type="button" data-zoom="out" aria-label="${labels.zoomOut}">−</button><button type="button" data-zoom="in" aria-label="${labels.zoomIn}">+</button><button type="button" data-capture>${labels.capture}</button><a class="btn btn-secondary" target="_blank" rel="noopener noreferrer">${labels.openOriginal}</a>`
