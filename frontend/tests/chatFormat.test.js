@@ -37,10 +37,20 @@ test('verification citation_links attach evidence ids', () => {
   assert.match(html, /data-evidence-id="ev_abc"/)
 })
 
-test('user image quote uses the caller-provided source', () => {
+test('user image quote uses the caller-provided source and localizes fallback label', () => {
   const html = formatUserChatHtml('[인용된 이미지 (Page 3)|q1]\n\n질문:\nwhat', { imageSrc: id => `/x/${id}` })
   assert.match(html, /src="\/x\/q1"/)
   assert.match(html, /<div class="message-text">what<\/div>/)
+  assert.doesNotMatch(html, /인용된 이미지/)
+  assert.match(html, /Quoted image \(Page 3\)/)
+
+  const fallbackHtml = formatUserChatHtml('[인용된 이미지 (Page 3)|q1]\n\n질문:\nwhat')
+  assert.doesNotMatch(fallbackHtml, /인용된 이미지/)
+  assert.match(fallbackHtml, /Quoted image \(Page 3\)/)
+
+  const noPageFallbackHtml = formatUserChatHtml('[인용된 이미지|q1]\n\n질문:\nwhat')
+  assert.doesNotMatch(noPageFallbackHtml, /인용된 이미지/)
+  assert.match(noPageFallbackHtml, /Quoted image/)
 })
 
 test('user text is escaped', () => {

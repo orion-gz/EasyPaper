@@ -455,9 +455,14 @@ export function formatUserChatHtml(content, { imageSrc } = {}) {
         imgSrc = imageSrc?.(quoteId) || null
       }
 
+      const pageMatch = pageInfo.match(/\(Page (\d+)\)/)
+      const fallbackLabel = pageMatch
+        ? t('chat:quote.imageFallback', { page: pageMatch[1], fallback: `Quoted image (Page ${pageMatch[1]})` })
+        : t('chat:quote.imageFallbackNoPage', { fallback: 'Quoted image' })
+
       const quoteBodyHtml = imgSrc
-        ? `<img class="message-quote-img" src="${imgSrc}" alt="Quoted Figure" onerror="${escapeHtml(`window.__quoteImgFallback(this, ${JSON.stringify(pageInfo)})`)}" />`
-        : `<span class="quote-body" style="font-size: 11px; opacity: 0.85;">${icon('image', 12, 'style="vertical-align:-2px;margin-right:2px"')}${escapeHtml(pageInfo)}</span>`
+        ? `<img class="message-quote-img" src="${imgSrc}" alt="${escapeHtml(fallbackLabel)}" onerror="${escapeHtml(`window.__quoteImgFallback(this, ${JSON.stringify(fallbackLabel)})`)}" />`
+        : `<span class="quote-body" style="font-size: 11px; opacity: 0.85;">${icon('image', 12, 'style="vertical-align:-2px;margin-right:2px"')}${escapeHtml(fallbackLabel)}</span>`
       return `<div class="message-quote"><span class="quote-symbol">❝</span>${quoteBodyHtml}</div><div class="message-text">${escapeHtml(questionText)}</div>`
     }
   }

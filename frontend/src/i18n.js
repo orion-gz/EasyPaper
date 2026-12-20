@@ -46,8 +46,28 @@ export function applyLanguageAttributes(element, langCode, { autoDir = false } =
 }
 
 export function browserLocale() {
-  const languages = typeof navigator === 'undefined' ? [] : (navigator.languages || [navigator.language])
-  return languages.some((value) => String(value).toLowerCase().startsWith('ko')) ? 'ko' : 'en'
+  const raw = typeof navigator === 'undefined'
+    ? []
+    : (navigator.languages?.length ? navigator.languages : [navigator.language])
+  for (const value of raw) {
+    const tag = String(value || '').trim().replace(/_/g, '-').toLowerCase()
+    if (!tag) continue
+    if (tag === 'ko' || tag.startsWith('ko-')) return 'ko'
+    if (tag === 'ja' || tag.startsWith('ja-')) return 'ja'
+    if (
+      tag === 'zh-hant' || tag.startsWith('zh-hant-')
+      || tag === 'zh-tw' || tag.startsWith('zh-tw-')
+      || tag === 'zh-hk' || tag.startsWith('zh-hk-')
+      || tag === 'zh-mo' || tag.startsWith('zh-mo-')
+    ) return 'en'
+    if (
+      tag === 'zh'
+      || tag === 'zh-hans' || tag.startsWith('zh-hans-')
+      || tag === 'zh-cn' || tag.startsWith('zh-cn-')
+      || tag === 'zh-sg' || tag.startsWith('zh-sg-')
+    ) return 'zh-Hans'
+  }
+  return 'en'
 }
 
 export function normalizeLocale(locale) {

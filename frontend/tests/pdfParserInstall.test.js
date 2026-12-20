@@ -4,6 +4,12 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 
 const source = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8')
+const enSettings = JSON.parse(readFileSync(new URL('../src/locales/en/settings.json', import.meta.url), 'utf8'))
+const t = (key, params = {}) => {
+  const bare = key.includes(':') ? key.split(':').slice(1).join(':') : key
+  return String(enSettings[bare] ?? key).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => String(params[k] ?? ''))
+}
+const escapeHtml = value => String(value).replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 const modalCode = source.slice(source.indexOf('function openPdfParserInstallModal('), source.indexOf('const parserInstallCancelBtn'))
 const cardCode = source.slice(source.indexOf('function updateParserCardInfo('), source.indexOf('function openPdfParserInstallModal('))
 
@@ -25,7 +31,7 @@ test('parser install failure retains logs and notifies after the modal is closed
   const notices = []
   const context = vm.createContext({
     $, openOverlayModal() {},
-    escapeHtml: value => value.replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+    escapeHtml, t,
     installPdfParserAPI(_id, onProgress, _onSuccess, onError) { progress = onProgress; fail = onError },
     refreshSystemSettings() { assert.fail('failure must not reset settings and logs') },
     showToast: (...args) => notices.push(args),
@@ -89,6 +95,7 @@ test('installation does not activate an engine when saving its settings fails', 
       return elements.get(id)
     },
     openOverlayModal() {},
+    escapeHtml, t,
     installPdfParserAPI(_id, _onProgress, onSuccess) { complete = onSuccess },
     autoSaveSystemSettings: async () => null,
     refreshSystemSettings: async () => { refreshed = true },

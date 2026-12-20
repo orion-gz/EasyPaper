@@ -300,7 +300,10 @@ function renderPaperList(root) {
   if (!listEl) return
 
   if (filtered.length === 0) {
-    listEl.innerHTML = `<div class="notes-empty">${icon('fileText', 24, 'aria-hidden="true"')}<p>${allPapers.length === 0 ? notesCopy('저장된 논문이 없습니다', '저장된 문서가 없습니다') : notesCopy('조건에 맞는 논문이 없습니다', '조건에 맞는 문서가 없습니다')}</p></div>`
+    const emptyText = allPapers.length === 0
+      ? (activeDocumentMode === 'general' ? t('dashboard:notesNoSavedDocuments') : t('dashboard:notesNoSavedPapers'))
+      : (activeDocumentMode === 'general' ? t('dashboard:notesNoMatchingDocuments') : t('dashboard:notesNoMatchingPapers'))
+    listEl.innerHTML = `<div class="notes-empty">${icon('fileText', 24, 'aria-hidden="true"')}<p>${escapeHtml(emptyText)}</p></div>`
     return
   }
   const existingById = new Map(
@@ -347,15 +350,15 @@ const SUBTABS = [
   { key: 'memo', label: '메모', icon: 'edit3' },
   { key: 'highlight', label: '하이라이트', icon: 'highlighter' },
   { key: 'underline', get label() { return t('library:article.underline') }, icon: 'underline' },
-  { key: 'all', label: '모든 주석', icon: 'layers' },
+  { key: 'all', get label() { return t('dashboard:notesAllAnnotationsTab') }, icon: 'layers' },
 ]
 
 function emptyMessage(key) {
   return {
-    memo: notesCopy('이 논문에 남긴 메모가 없습니다.', '이 문서에 남긴 메모가 없습니다.'),
-    highlight: '하이라이트한 내용이 없습니다.',
-    underline: '밑줄 친 내용이 없습니다.',
-    all: '아직 저장된 주석이 없습니다.',
+    memo: activeDocumentMode === 'general' ? t('library:detail.emptyMemosDocument') : t('library:detail.emptyMemosPaper'),
+    highlight: t('dashboard:notesEmptyHighlights'),
+    underline: t('dashboard:notesEmptyUnderlines'),
+    all: t('dashboard:notesEmptyAll'),
   }[key]
 }
 
@@ -422,7 +425,7 @@ function renderSummaryTabContent(docId) {
 
   if (data.figure) {
     parts.push(renderPrimerSection('image', '핵심 그림 먼저 보기',
-      `<img class="primer-figure-img" src="/api/library/${encodeURIComponent(docId)}/primer-figure?ts=${Date.now()}" alt="대표 Figure" />`))
+      `<img class="primer-figure-img" src="/api/library/${encodeURIComponent(docId)}/primer-figure?ts=${Date.now()}" alt="${escapeHtml(t('dashboard:notesKeyFigureAlt'))}" />`))
   }
 
   const checklist = data.checklist || []
@@ -465,7 +468,7 @@ function renderSummaryTabContent(docId) {
         <p class="primer-glossary-def">${formatTranslationHtml(g.definition)}</p>
       </details>
     `).join('')
-    parts.push(renderPrimerSection('book', notesCopy('이 논문이 새로 정의한 용어', '이 문서의 주요 용어'),
+    parts.push(renderPrimerSection('book', activeDocumentMode === 'general' ? t('dashboard:notesGlossaryDocument') : t('dashboard:notesGlossaryPaper'),
       `<div class="primer-glossary">${itemsHtml}</div>`))
   }
 
@@ -482,7 +485,7 @@ function ensureSummaryLoaded(root, docId) {
   fetchPrimer(docId, targetLang).then(data => {
     summaryCache.set(cacheKey, { status: 'ready', data })
   }).catch(err => {
-    console.error('Notes 요약 로드 실패:', err)
+    console.error('Failed to load notes briefing:', err)
     summaryCache.set(cacheKey, { status: 'error' })
   }).finally(() => {
     // 로드되는 동안 사용자가 다른 논문/탭으로 이동했을 수 있으니, 여전히
@@ -517,7 +520,7 @@ function renderAnnotationCard(item) {
         ${tsHtml}
       </div>
       <div class="notes-card-text">${formatMarkdownLatexHtml(item.text)}</div>
-      ${canExpand ? `<button type="button" class="notes-card-expand-btn">${icon('chevronDown', 12)}<span>더보기</span></button>` : ''}
+      ${canExpand ? `<button type="button" class="notes-card-expand-btn">${icon('chevronDown', 12)}<span>${escapeHtml(t('dashboard:notesExpandCard'))}</span></button>` : ''}
     </div>
   `
 }
@@ -574,7 +577,7 @@ function renderDetail(root) {
     detailEl.innerHTML = `
       <div class="notes-detail-empty">
         ${icon('fileText', 40)}
-        <p>${notesCopy("왼쪽 목록에서 논문을 선택하면", "왼쪽 목록에서 문서를 선택하면")}<br/>메모와 하이라이트를 확인할 수 있습니다.</p>
+        <p>${escapeHtml(activeDocumentMode === 'general' ? t('dashboard:notesSelectDocumentPrompt') : t('dashboard:notesSelectPaperPrompt'))}<br/>${escapeHtml(t('dashboard:notesSelectPromptSub'))}</p>
       </div>
     `
     emitAiContext()
@@ -709,7 +712,7 @@ function attachListeners(root) {
       const card = expandBtn.closest('.notes-annotation-card')
       if (!card) return
       const expanded = card.classList.toggle('expanded')
-      expandBtn.innerHTML = `${icon(expanded ? 'chevronUp' : 'chevronDown', 12)}<span>${expanded ? '접기' : '더보기'}</span>`
+      expandBtn.innerHTML = `${icon(expanded ? 'chevronUp' : 'chevronDown', 12)}<span>${escapeHtml(expanded ? t('dashboard:notesCollapseCard') : t('dashboard:notesExpandCard'))}</span>`
       return
     }
 
@@ -764,7 +767,7 @@ function shellHtml() {
       <div class="notes-layout">
         <aside class="notes-sidebar">
           <div class="notes-sidebar-header">
-            <h3>${notesCopy("논문 목록", "문서 목록")}</h3>
+            <h3>${escapeHtml(activeDocumentMode === 'general' ? t('dashboard:notesDocumentListTitle') : t('dashboard:notesPaperListTitle'))}</h3>
             <div class="list-header-picker">
               <select class="notes-sort-select" aria-label="${notesCopy("논문 정렬 기준", "문서 정렬 기준")}">
                 <option value="recent">최근 읽은 순</option>
@@ -818,10 +821,10 @@ export async function renderNotesPage(documentMode = 'research') {
     const data = await fetchLibrary({ documentMode })
     docs = data.documents || []
   } catch (err) {
-    console.error('Notes 페이지: 라이브러리 조회 실패:', err)
+    console.error('Notes page: failed to load library:', err)
     if (isCurrent()) {
       const listEl = root.querySelector('.notes-paper-list-items')
-      if (listEl) listEl.innerHTML = `<div class="notes-empty" role="alert">${icon('alertTriangle', 24, 'aria-hidden="true"')}<p>${notesCopy("논문 목록을 불러오지 못했습니다", "문서 목록을 불러오지 못했습니다")}</p></div>`
+      if (listEl) listEl.innerHTML = `<div class="notes-empty" role="alert">${icon('alertTriangle', 24, 'aria-hidden="true"')}<p>${escapeHtml(activeDocumentMode === 'general' ? t('dashboard:notesLoadDocumentsFailed') : t('dashboard:notesLoadPapersFailed'))}</p></div>`
     }
     return
   }

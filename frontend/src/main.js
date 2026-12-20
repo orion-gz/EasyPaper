@@ -91,7 +91,8 @@ import { globalReadingTimeActivityTracker } from './readingTimeActivity.js'
 import { compareDocsByLastRead } from './readPages.js'
 import { findCitationMarkers, findReferenceEntryMarkers } from './citationMarkers.js'
 import { buildScholarSearchUrl, extractCitationTitle } from './citationSearch.js'
-import { applyLanguageAttributes, changeLocale, getLocale, initI18n, loadFeatureNamespaces, loadNamespaces, t } from './i18n.js'
+import { applyLanguageAttributes, changeLocale, formatDate, getLocale, initI18n, loadFeatureNamespaces, loadNamespaces, t } from './i18n.js'
+import { UI_LOCALES } from './locales/manifest.js'
 import {
   browserTargetLanguage,
   resolveEffectiveReadingMode,
@@ -513,11 +514,33 @@ class CustomSelectPicker {
 }
 CustomSelectPicker.nextId = 1
 
+const UI_LOCALE_SELECT_IDS = ['login-ui-locale', 'onboarding-ui-locale', 'setting-ui-locale']
+
+function populateUiLocaleControls(selectedLocale = getLocale()) {
+  const locales = Object.values(UI_LOCALES)
+  for (const id of UI_LOCALE_SELECT_IDS) {
+    const select = $(id)
+    if (!select) continue
+    const matchesExisting = select.options.length === locales.length
+      && locales.every((entry, idx) => select.options[idx].value === entry.code && select.options[idx].textContent === entry.nativeName)
+    if (!matchesExisting) {
+      select.replaceChildren(...locales.map(({ code, nativeName }) => {
+        const option = document.createElement('option')
+        option.value = code
+        option.textContent = nativeName
+        return option
+      }))
+    }
+    syncSelectValue(select, selectedLocale)
+  }
+}
+
 function enhanceSelects(root = document) {
   if (root.matches?.('select:not([data-native-select="true"])')) new CustomSelectPicker(root)
   root.querySelectorAll?.('select:not([data-custom-select-ready="true"]):not([data-native-select="true"])').forEach(select => new CustomSelectPicker(select))
 }
 
+populateUiLocaleControls()
 enhanceSelects()
 new MutationObserver(mutations => {
   mutations.forEach(mutation => mutation.addedNodes.forEach(node => {
@@ -564,10 +587,7 @@ function populateLanguageControls(settings = {}) {
   documentLanguagePickers.forEach(picker => picker?.refresh())
   renderDocumentLanguageStatus()
   syncAllTransBlocksSourceOnlyUi()
-  for (const id of ['login-ui-locale', 'onboarding-ui-locale', 'setting-ui-locale']) {
-    const select = $(id)
-    syncSelectValue(select, getLocale())
-  }
+  populateUiLocaleControls(getLocale())
 }
 
 function languageDisplayName(code) {
@@ -617,9 +637,12 @@ function computeEffectiveReadingMode(docEffectiveReadingMode = undefined) {
 function syncTransCollapseButtons(collapsed) {
   const leftChevron = `<svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>`
   const rightChevron = `<svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>`
+  const titleKey = collapsed ? 'common:legacy.ui.0287' : 'common:legacy.ui.0286'
+  const titleText = collapsed ? t('common:legacy.ui.0287') : t('common:legacy.ui.0286')
   document.querySelectorAll('.trans-collapse-btn').forEach(b => {
     b.innerHTML = collapsed ? rightChevron : leftChevron
-    b.title = collapsed ? '번역 창 펴기' : '번역 창 접기'
+    b.dataset.i18nTitle = titleKey
+    b.title = titleText
   })
 }
 
@@ -1371,7 +1394,7 @@ if (settingUiScale) {
     showToast(t('settings:uiScaleSaved'), 'success')
   })
 }
-document.addEventListener('easypaper:locale-changed', () => { if (languageCatalog.length) populateLanguageControls(); renderDocumentLanguageStatus(); syncSourceOnlyToolbar() })
+document.addEventListener('easypaper:locale-changed', () => { populateUiLocaleControls(getLocale()); if (languageCatalog.length) populateLanguageControls(); renderDocumentLanguageStatus(); syncSourceOnlyToolbar() })
 i18nReady.then(() => populateLanguageControls()).catch(console.error)
 if (settingSourceLang) settingSourceLang.addEventListener('change', () => persistLanguagePreferences().catch(console.error))
 if (settingTargetLang) settingTargetLang.addEventListener('change', () => persistLanguagePreferences().catch(console.error))
@@ -2918,7 +2941,8 @@ function createTransBlock(pageNum) {
   const rightChevron = `<svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>`
   const collapsed = state.effectiveReadingMode === 'source_only' ? !state.companionTabOpen : isTransPaneCollapsed
   const chevron = collapsed ? rightChevron : leftChevron
-  const btnTitle = collapsed ? '번역 창 펴기' : '번역 창 접기'
+  const btnTitle = collapsed ? t('common:legacy.ui.0287') : t('common:legacy.ui.0286')
+  const btnTitleAttr = collapsed ? 'data-i18n-title="common:legacy.ui.0287"' : 'data-i18n-title="common:legacy.ui.0286"'
   const translationPlaceholder = getTranslationPlaceholderHtml(pageNum)
 
   block.innerHTML = `
@@ -2941,7 +2965,7 @@ function createTransBlock(pageNum) {
     <div class="trans-insight-content hidden" id="keywords-content-${pageNum}" dir="auto"></div>
     <div class="trans-insight-content hidden" id="summary-content-${pageNum}" dir="auto"></div>
     <div class="trans-resizer-handle"></div>
-    <button class="trans-collapse-btn" title="${btnTitle}">${chevron}</button>`
+    <button class="trans-collapse-btn" title="${escapeHtml(btnTitle)}" ${btnTitleAttr}>${chevron}</button>`
 
   const tabs = block.querySelector('.trans-tabs')
   // Avoid observing every offscreen translation tab while a long PDF opens.
@@ -3807,10 +3831,10 @@ function createExportFormatMenu() {
   menu.className = 'selection-menu export-format-menu hidden'
   menu.innerHTML = `
     <button type="button" class="menu-btn export-format-item" data-format="md">
-      ${icon('fileText', 15)}마크다운 (.md)
+      ${icon('fileText', 15)}${escapeHtml(t('viewer:export.markdown'))}
     </button>
     <button type="button" class="menu-btn export-format-item" data-format="pdf">
-      ${icon('download', 15)}PDF (번역·주석 포함)
+      ${icon('download', 15)}${escapeHtml(t('viewer:export.pdfAnnotated'))}
     </button>
   `
   document.body.appendChild(menu)
@@ -3972,10 +3996,10 @@ function showTranslationScopeDialog() {
         </div>
         <div class="custom-confirm-modal-body">필요한 범위만 선택해 번역할 수 있습니다.</div>
         <div class="translation-scope-options">
-          <button data-scope="current"><strong>현재 페이지</strong><span>${state.currentPage}페이지 한 장만 번역</span></button>
-          <button data-scope="remaining"><strong>남은 페이지</strong><span>${state.currentPage}–${state.totalPages}페이지 번역</span></button>
+          <button data-scope="current"><strong>현재 페이지</strong><span>${escapeHtml(t('viewer:translation.scopeCurrentDesc', { page: state.currentPage }))}</span></button>
+          <button data-scope="remaining"><strong>남은 페이지</strong><span>${escapeHtml(t('viewer:translation.scopeRemainingDesc', { start: state.currentPage, end: state.totalPages }))}</span></button>
           <button data-scope="range"><strong>페이지 범위</strong><span>시작·끝 페이지를 직접 지정</span></button>
-          <button data-scope="all"><strong>문서 전체</strong><span>1–${state.totalPages}페이지 번역</span></button>
+          <button data-scope="all"><strong>문서 전체</strong><span>${escapeHtml(t('viewer:translation.scopeAllDesc', { total: state.totalPages }))}</span></button>
         </div>
         <div class="custom-confirm-modal-footer">
           <button class="custom-confirm-btn cancel-btn">취소</button>
@@ -5863,18 +5887,18 @@ function renderOllamaInstalledModels() {
     row.style.cssText = 'display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 12.5px; gap: 8px;'
 
     const activeGroups = [
-      ['기본', defaultVal],
-      ['번역', transVal],
-      ['채팅', chatVal],
-      ['분석', analysisVal],
-      ['라이브러리', libraryVal],
+      [t('settings:modelGroup.defaultShort'), defaultVal],
+      [t('settings:modelGroup.translationShort'), transVal],
+      [t('settings:modelGroup.chatShort'), chatVal],
+      [t('settings:modelGroup.analysisShort'), analysisVal],
+      [t('settings:modelGroup.libraryShort'), libraryVal],
       [t('settings:modelGroup.whiteboardShort'), whiteboardVal],
       ['Paper2Code', paper2codeVal],
       [t('settings:modelGroup.figureShort'), figureVal],
     ].filter(([, value]) => value.provider === 'ollama' && value.model === modelName)
       .map(([label]) => label)
     const inUseBadge = activeGroups.length
-      ? `<span style="font-size: 10.5px; font-weight: 600; padding: 2px 6px; border-radius: 4px; background: rgba(74, 135, 181, 0.15); color: var(--accent-mid); margin-left: 6px; white-space: nowrap;">(${activeGroups.join('/')} 사용 중)</span>`
+      ? `<span style="font-size: 10.5px; font-weight: 600; padding: 2px 6px; border-radius: 4px; background: rgba(74, 135, 181, 0.15); color: var(--accent-mid); margin-left: 6px; white-space: nowrap;">${escapeHtml(t('settings:modelGroup.inUse', { groups: activeGroups.join('/') }))}</span>`
       : ''
 
     const left = document.createElement('div')
@@ -6087,7 +6111,7 @@ function openPdfParserInstallModal(parser) {
   if (inlineLogElem) inlineLogElem.textContent = ''
   if (doneBtn) doneBtn.classList.add('hidden')
 
-  const initialMsg = `<svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span>백엔드 가상환경에 [${parser.name}] 설치 진행 중…</span>`
+  const initialMsg = `<svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span>${escapeHtml(t('settings:parser.installing', { name: parser.name }))}</span>`
   if (statusText) statusText.innerHTML = initialMsg
   if (inlineStatusText) inlineStatusText.innerHTML = initialMsg
 
@@ -6106,7 +6130,7 @@ function openPdfParserInstallModal(parser) {
       }
     },
     async (successMsg) => {
-      const succMsg = `<span class="parser-status-msg is-success"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>[${parser.name}] 설치가 성공적으로 완료되었습니다!</span></span>`
+      const succMsg = `<span class="parser-status-msg is-success"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>${escapeHtml(t('settings:parser.installSuccess', { name: parser.name }))}</span></span>`
       if (statusText) statusText.innerHTML = succMsg
       if (inlineStatusText) inlineStatusText.innerHTML = succMsg
       if (doneBtn) doneBtn.classList.remove('hidden')
@@ -6120,7 +6144,7 @@ function openPdfParserInstallModal(parser) {
       if (!restarting) await refreshSystemSettings()
     },
     (err) => {
-      const errMsg = `<span class="parser-status-msg is-error"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><span>설치 중 오류 발생: ${escapeHtml(err.message)}</span></span>`
+      const errMsg = `<span class="parser-status-msg is-error"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><span>${escapeHtml(t('settings:parser.installError', { message: err.message || '' }))}</span></span>`
       if (statusText) statusText.innerHTML = errMsg
       if (inlineStatusText) inlineStatusText.innerHTML = errMsg
       if (doneBtn) doneBtn.classList.remove('hidden')
@@ -7313,7 +7337,7 @@ if (fullChangelogTrigger) {
         ? sanitizeMarkedHtml(marked.parse(fullChangelogMarkdown))
         : '<p>변경 이력을 찾을 수 없습니다.</p>'
     } catch (err) {
-      fullChangelogContent.innerHTML = `<p>변경 이력을 불러오지 못했습니다: ${escapeHtml(err.message || '')}</p>`
+      fullChangelogContent.innerHTML = `<p>${escapeHtml(t('settings:changelog.loadFailed', { message: err.message || '' }))}</p>`
     } finally {
       fullChangelogLoading.classList.add('hidden')
       fullChangelogContent.classList.remove('hidden')
@@ -8879,9 +8903,10 @@ function showFolderColorDialog(currentColor) {
 
 function showFolderContentsDeleteDialog(paperCount) {
   return new Promise(resolve => {
+    const isGeneral = workspaceModeController.getMode() === 'general'
     const modal = document.createElement('div')
     modal.className = 'custom-confirm-modal-wrapper'
-    modal.innerHTML = `<div class="custom-confirm-modal"><div class="custom-confirm-modal-header"><span class="custom-confirm-modal-title">폴더 안 ${documentUiCopy('논문', workspaceModeController.getMode())} 처리</span></div><div class="custom-confirm-modal-body">이 폴더와 하위 폴더에 ${documentUiCopy('논문', workspaceModeController.getMode())} ${paperCount}개가 있습니다.<br>폴더를 삭제한 뒤 안에 있는 ${documentUiCopy('논문을', workspaceModeController.getMode())} 어떻게 할까요?</div><div class="custom-confirm-modal-footer"><button class="custom-confirm-btn cancel-btn">취소</button><button class="custom-confirm-btn keep-btn">루트에 유지</button><button class="custom-confirm-btn confirm-btn">함께 휴지통으로 이동</button></div></div>`
+    modal.innerHTML = `<div class="custom-confirm-modal"><div class="custom-confirm-modal-header"><span class="custom-confirm-modal-title">${escapeHtml(isGeneral ? t('library:folder.deleteContentsTitleDocument') : t('library:folder.deleteContentsTitlePaper'))}</span></div><div class="custom-confirm-modal-body">${escapeHtml(isGeneral ? t('library:folder.deleteContentsCountDocument', { count: paperCount }) : t('library:folder.deleteContentsCountPaper', { count: paperCount }))}<br>${escapeHtml(isGeneral ? t('library:folder.deleteContentsQuestionDocument') : t('library:folder.deleteContentsQuestionPaper'))}</div><div class="custom-confirm-modal-footer"><button class="custom-confirm-btn cancel-btn">취소</button><button class="custom-confirm-btn keep-btn">루트에 유지</button><button class="custom-confirm-btn confirm-btn">함께 휴지통으로 이동</button></div></div>`
     document.body.appendChild(modal)
     const close = value => { modal.classList.remove('active'); setTimeout(() => { modal.remove(); resolve(value) }, 200) }
     modal.querySelector('.cancel-btn').addEventListener('click', () => close(null))
@@ -8977,7 +9002,7 @@ function createFolderCard(folder) {
       <div class="folder-card-meta">
         <span>${icon('fileText', 12)}${t('library:document.count', { count: paperCount })}</span>
         <span class="meta-dot"></span>
-        <span>${icon('folder', 12)}하위 폴더 ${childFolderCount}개</span>
+        <span>${icon('folder', 12)}${escapeHtml(t('library:folder.subfolderCount', { count: childFolderCount }))}</span>
       </div>
       <div class="folder-card-cta">
         <button class="folder-card-rename-btn" title="이름 변경">${icon('edit3', 14)}</button>
@@ -10152,7 +10177,7 @@ function renderLibrarySearchResults(docs, query) {
       ? '문서 제목, 파일명, 번역된 본문 내용을 검색합니다'
       : '논문 제목, 파일명, 번역된 본문 내용을 검색합니다'
     el.innerHTML = `<div class="lib-empty-icon" aria-hidden="true">${icon('search', 20)}</div>
-      <p class="lib-empty-title">"${escapeHtml(query)}"에 대한 검색 결과가 없습니다</p>
+      <p class="lib-empty-title">${escapeHtml(t('library:search.noResults', { query }))}</p>
       <p class="lib-empty-desc">${subtitle}</p>`
     libraryGrid.appendChild(el)
   } else {
@@ -10300,7 +10325,7 @@ function prepareDocItemHtml(doc) {
     const hiddenCategoryCount = categories.length - shownCategories.length
     tagsHtml = `<div class="doc-card-tags">` +
       shownCategories.map(cat => `<span class="doc-card-tag" title="${escapeHtml(cat)}">${escapeHtml(cat)}</span>`).join('') +
-      (hiddenCategoryCount > 0 ? `<span class="doc-card-tag doc-card-tag-count" title="태그 ${hiddenCategoryCount}개 더 보기">+${hiddenCategoryCount}</span>` : '') +
+      (hiddenCategoryCount > 0 ? `<span class="doc-card-tag doc-card-tag-count" title="${escapeHtml(t('library:tags.moreCount', { count: hiddenCategoryCount }))}">+${hiddenCategoryCount}</span>` : '') +
       `</div>`
   }
 
@@ -10309,8 +10334,8 @@ function prepareDocItemHtml(doc) {
 
   let dateHtml = `<span class="doc-meta-chip">${date}</span>`
   if (isRead && doc.metadata?.read_at) {
-    const readDateStr = new Date(doc.metadata.read_at).toLocaleDateString('ko-KR', { year:'numeric', month:'short', day:'numeric' })
-    dateHtml = `<span class="doc-meta-chip done">완독 ${readDateStr}</span>`
+    const readDateStr = formatDate(doc.metadata.read_at, { year: 'numeric', month: 'short', day: 'numeric' })
+    dateHtml = `<span class="doc-meta-chip done">${escapeHtml(t('library:status.finishedDate', { date: readDateStr }))}</span>`
   }
 
   const isSelected = selectedDocIds.has(doc.id)
@@ -10404,7 +10429,7 @@ function createLibraryDragPreview(count) {
   preview.innerHTML = `${Array.from({ length: stackDepth }, (_, index) => `<span class="library-drag-stack-sheet" style="--stack-index:${index + 1}"></span>`).join('')}
     <div class="library-drag-stack-card">
       <span class="library-drag-stack-icon">${icon('fileText', 22)}</span>
-      <span class="library-drag-stack-copy"><strong>${count}개 ${documentUiCopy('논문', workspaceModeController.getMode())}</strong><small>선택 항목 이동</small></span>
+      <span class="library-drag-stack-copy"><strong>${escapeHtml(workspaceModeController.getMode() === 'general' ? t('library:drag.documentCount', { count }) : t('library:drag.paperCount', { count }))}</strong><small>선택 항목 이동</small></span>
       <span class="library-drag-stack-count">${count}</span>
     </div>`
   document.body.appendChild(preview)
@@ -10658,7 +10683,7 @@ function documentTypeChipHtml(doc) {
   const docType = doc.document_type || "research_paper"
   const label = workspaceModeController.getTypeLabel(docMode, docType)
   if (docMode === 'general' && state.currentWorkspacePage === 'library') {
-    return `<button type="button" class="document-type-chip ${docMode}" data-document-type-filter="${escapeHtml(docType)}" title="${escapeHtml(label)} 유형만 보기">${escapeHtml(label)}</button>`
+    return `<button type="button" class="document-type-chip ${docMode}" data-document-type-filter="${escapeHtml(docType)}" title="${escapeHtml(t('library:filter.onlyType', { type: label }))}">${escapeHtml(label)}</button>`
   }
   return `<span class="document-type-chip ${docMode}" title="${escapeHtml(label)}">${escapeHtml(label)}</span>`
 }
@@ -11370,7 +11395,7 @@ async function openPaperTagEditor(doc) {
   const labels = { primary_topic: '핵심 주제', domain: '적용 분야', method: '방법' }
   const modal = document.createElement('div')
   modal.className = 'custom-confirm-modal-wrapper paper-tag-editor-wrap'
-  modal.innerHTML = `<div class="custom-confirm-modal paper-tag-editor"><div class="custom-confirm-modal-header"><span class="custom-confirm-modal-title">${documentUiCopy('논문', workspaceModeController.getMode())} 태그 편집</span></div><div class="custom-confirm-modal-body paper-tag-editor-body">${Object.entries(roles).map(([role, names]) => `<fieldset class="paper-tag-fieldset"><legend>${labels[role] || role}</legend><div class="paper-tag-options">${names.map((name, index) => `<label><input type="checkbox" data-role="${role}" value="${escapeHtml(name)}" ${selected[role]?.has(name) ? 'checked' : ''}><span>${escapeHtml(name)}</span></label>`).join('')}</div></fieldset>`).join('')}</div><div class="custom-confirm-modal-footer"><button class="custom-confirm-btn cancel-btn">취소</button><button class="custom-confirm-btn confirm-btn primary-btn">저장</button></div></div>`
+  modal.innerHTML = `<div class="custom-confirm-modal paper-tag-editor"><div class="custom-confirm-modal-header"><span class="custom-confirm-modal-title">${escapeHtml(workspaceModeController.getMode() === 'general' ? t('library:tags.editDocumentTitle') : t('library:tags.editPaperTitle'))}</span></div><div class="custom-confirm-modal-body paper-tag-editor-body">${Object.entries(roles).map(([role, names]) => `<fieldset class="paper-tag-fieldset"><legend>${labels[role] || role}</legend><div class="paper-tag-options">${names.map((name, index) => `<label><input type="checkbox" data-role="${role}" value="${escapeHtml(name)}" ${selected[role]?.has(name) ? 'checked' : ''}><span>${escapeHtml(name)}</span></label>`).join('')}</div></fieldset>`).join('')}</div><div class="custom-confirm-modal-footer"><button class="custom-confirm-btn cancel-btn">취소</button><button class="custom-confirm-btn confirm-btn primary-btn">저장</button></div></div>`
   document.body.appendChild(modal)
   return new Promise(resolve => {
     const close = result => { modal.classList.remove('active'); setTimeout(() => { modal.remove(); resolve(result) }, 200) }
@@ -11538,7 +11563,7 @@ function loadLibraryDetailNotes(doc) {
   if (countEl) { countEl.textContent = String(items.length); countEl.classList.toggle('hidden', items.length === 0) }
 
   if (items.length === 0) {
-    section.innerHTML = `<p class="lib-detail-empty">이 ${(doc.document_mode || 'research') === 'general' ? '문서' : '논문'}에 남긴 메모가 없습니다.</p>`
+    section.innerHTML = `<p class="lib-detail-empty">${escapeHtml((doc.document_mode || 'research') === 'general' ? t('library:detail.emptyMemosDocument') : t('library:detail.emptyMemosPaper'))}</p>`
     return
   }
   section.innerHTML = items.map((entry, i) => {
@@ -11570,7 +11595,7 @@ async function loadLibraryDetailQuestions(doc) {
     const sessions = (await listConversationsAPI({ kind: 'document', target: doc.id })) || []
     if (countEl) { countEl.textContent = String(sessions.length); countEl.classList.toggle('hidden', sessions.length === 0) }
     if (sessions.length === 0) {
-      section.innerHTML = `<p class="lib-detail-empty">이 ${(doc.document_mode || 'research') === 'general' ? '문서' : '논문'}에 대해 나눈 AI 대화가 없습니다.</p>`
+      section.innerHTML = `<p class="lib-detail-empty">${escapeHtml((doc.document_mode || 'research') === 'general' ? t('library:detail.emptyChatsDocument') : t('library:detail.emptyChatsPaper'))}</p>`
       return
     }
     section.innerHTML = sessions.map((s, i) => `
@@ -13199,7 +13224,7 @@ function applyAnnotationToRange(range, type, textLayerDiv, pageNum, color) {
   saveAnnotations(state.sessionId, annotations)
   reRenderPageAnnotations(textLayerDiv, pageNum)
   globalAnalyticsTracker.trackInteraction(type, pageNum)
-  showToast(type === 'highlight' ? '하이라이트가 추가되었습니다' : '밑줄이 추가되었습니다', 'success')
+  showToast(type === 'highlight' ? t('viewer:annotation.highlightAdded') : t('viewer:annotation.underlineAdded'), 'success')
 }
 
 // 로컬 스토리지에 저장된 캐릭터 오프셋들로부터 어노테이션들을 복원하는 함수
@@ -13522,7 +13547,7 @@ function saveChatQuoteImage(sessionId, quoteId, base64Img) {
     }
     localStorage.setItem(`easypaper_chat_quote_images_${sessionId}`, JSON.stringify(images))
   } catch (e) {
-    console.warn('인용 이미지 로컬 저장 실패:', e)
+    console.warn('Failed to save quoted image locally:', e)
   }
 }
 
@@ -13600,18 +13625,20 @@ function undoLastAnnotationAction() {
   if (action.kind === 'annotation') {
     restoreAnnotationItems(action.pageNum, action.items)
     if (textLayerDiv) reRenderPageAnnotations(textLayerDiv, action.pageNum)
-    const restoredMsg = action.items.length > 1 ? '선택 영역의 표시가 복원되었습니다' : (action.items[0].type === 'highlight' ? '하이라이트가 복원되었습니다' : '밑줄이 복원되었습니다')
+    const restoredMsg = action.items.length > 1
+      ? t('viewer:annotation.selectionRestored')
+      : (action.items[0].type === 'highlight' ? t('viewer:annotation.highlightRestored') : t('viewer:annotation.underlineRestored'))
     showToast(restoredMsg, 'success')
   } else if (action.kind === 'memo') {
     restoreMemoItems(action.pageNum, [action.memo])
     renderPageMemos(action.pageNum)
-    showToast('메모가 복원되었습니다', 'success')
+    showToast(t('viewer:memo.restored'), 'success')
   } else if (action.kind === 'clear') {
     restoreAnnotationItems(action.pageNum, action.items)
     restoreMemoItems(action.pageNum, action.memos)
     if (textLayerDiv) reRenderPageAnnotations(textLayerDiv, action.pageNum)
     else renderPageMemos(action.pageNum)
-    showToast('삭제한 표시가 복원되었습니다', 'success')
+    showToast(t('viewer:annotation.deletedRestored'), 'success')
   }
   return true
 }
@@ -13647,10 +13674,10 @@ function updateMemosHideAllBtnUI() {
   if (!memosHideAllBtn) return
   memosHideAllBtn.classList.toggle('active', allMemosHidden)
   memosHideAllBtn.title = allMemosHidden
-    ? '숨긴 메모 모두 표시'
-    : '작성된 모든 메모 숨기기 (하이라이트만 표시)'
+    ? t('viewer:memo.showAllHidden')
+    : t('viewer:memo.hideAllTitle')
   const labelEl = memosHideAllBtn.querySelector('span')
-  if (labelEl) labelEl.textContent = allMemosHidden ? '숨긴 메모 모두 표시' : '메모 숨기기'
+  if (labelEl) labelEl.textContent = allMemosHidden ? t('viewer:memo.showAllHidden') : t('viewer:memo.hideAll')
 }
 
 function redrawAllPageMemos() {
@@ -13668,7 +13695,7 @@ if (memosHideAllBtn) {
     }
     updateMemosHideAllBtnUI()
     redrawAllPageMemos()
-    showToast(allMemosHidden ? '모든 메모가 숨겨졌습니다.' : '숨겼던 메모를 모두 표시합니다.', 'info')
+    showToast(allMemosHidden ? t('viewer:memo.allHidden') : t('viewer:memo.allShown'), 'info')
   })
 }
 
@@ -13898,7 +13925,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
             box.style.height = `${r.height}px`
             box.dataset.memoId = memo.id
             if (isHiddenIndividually) {
-              box.title = '숨겨진 메모 다시 표시'
+              box.title = t('viewer:memo.revealHidden')
               box.addEventListener('click', (e) => { e.stopPropagation(); revealHiddenMemo() })
             }
             memoOverlay.appendChild(box)
@@ -13921,7 +13948,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
               // 달면 호출될 때마다 중복으로 쌓이기 때문
               el.classList.add('pdf-sentence-has-memo-hidden')
               el.dataset.memoId = memo.id
-              el.title = '숨겨진 메모 다시 표시'
+              el.title = t('viewer:memo.revealHidden')
             }
           })
         }
@@ -14102,12 +14129,12 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
       }
       const key = event.key.toLowerCase()
       let format = null
-      if (!event.shiftKey && key === 'b') format = ['**', '**', '굵은 텍스트']
-      else if (!event.shiftKey && key === 'i') format = ['*', '*', '기울임 텍스트']
-      else if (!event.shiftKey && key === 'k') format = ['[', '](url)', '링크 텍스트']
-      else if (!event.shiftKey && key === 'e') format = ['`', '`', '코드']
-      else if (event.shiftKey && key === 'x') format = ['~~', '~~', '취소선']
-      else if (event.shiftKey && key === 'c') format = ['```\n', '\n```', '코드 블록']
+      if (!event.shiftKey && key === 'b') format = ['**', '**', t('viewer:memoFormat.placeholderBold')]
+      else if (!event.shiftKey && key === 'i') format = ['*', '*', t('viewer:memoFormat.placeholderItalic')]
+      else if (!event.shiftKey && key === 'k') format = ['[', '](url)', t('viewer:memoFormat.placeholderLink')]
+      else if (!event.shiftKey && key === 'e') format = ['`', '`', t('viewer:memoFormat.placeholderCode')]
+      else if (event.shiftKey && key === 'x') format = ['~~', '~~', t('viewer:memoFormat.placeholderStrikethrough')]
+      else if (event.shiftKey && key === 'c') format = ['```\n', '\n```', t('viewer:memoFormat.placeholderCodeBlock')]
       if (format) {
         event.preventDefault()
         event.stopPropagation()
@@ -14140,7 +14167,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
     function updateAutoSizeButton() {
       const button = memoEl.querySelector('.auto-size-btn')
       if (!button) return
-      const label = memoAutoSize ? '수동 크기 조절 사용' : '내용에 맞게 자동 조절'
+      const label = memoAutoSize ? t('viewer:memo.useManualResize') : t('viewer:memo.autoResizeToContent')
       button.classList.toggle('active', memoAutoSize)
       button.setAttribute('aria-pressed', String(memoAutoSize))
       button.setAttribute('aria-label', label)
@@ -14263,7 +14290,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
         actions.querySelector('.delete-btn').addEventListener('mousedown', async (e) => {
           e.stopPropagation()
           e.preventDefault()
-          const confirmDelete = await showCustomConfirm('이 메모를 삭제하시겠습니까?')
+          const confirmDelete = await showCustomConfirm(t('viewer:memo.deleteConfirm'))
           if (confirmDelete) {
             const allMemosObj = loadMemos(state.sessionId)
             allMemosObj[`page_${pageNum}`] = pageMemos.filter(m => m.id !== memo.id)
@@ -14312,7 +14339,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
 
         actions.querySelector('.delete-btn').addEventListener('click', async (e) => {
           e.stopPropagation()
-          const confirmDelete = await showCustomConfirm('이 메모를 삭제하시겠습니까?')
+          const confirmDelete = await showCustomConfirm(t('viewer:memo.deleteConfirm'))
           if (confirmDelete) {
             const allMemosObj = loadMemos(state.sessionId)
             allMemosObj[`page_${pageNum}`] = pageMemos.filter(m => m.id !== memo.id)
@@ -15141,7 +15168,7 @@ function updateAnnHoverTooltipButtons(tooltip) {
   const memoBtn = tooltip.querySelector('.memo-ann-btn')
   if (memoBtn) {
     const hasMemo = !!activeHoveredMemo
-    const memoLabel = hasMemo ? '메모 삭제' : '메모 추가'
+    const memoLabel = hasMemo ? t('viewer:memo.deleteAction') : t('viewer:memo.addAction')
     memoBtn.title = memoLabel
     memoBtn.setAttribute('aria-label', memoLabel)
     memoBtn.classList.toggle('delete-ann-btn', hasMemo)
@@ -15227,7 +15254,7 @@ function createAnnHoverTooltip() {
         if (removed.length > 0) {
           saveAnnotations(state.sessionId, annotations)
           pushAnnotationUndo({ kind: 'annotation', pageNum, items: removed })
-          showToast('표시가 삭제되었습니다', 'success')
+          showToast(t('viewer:annotation.deleted'), 'success')
           reRenderPageAnnotations(textLayerDiv, pageNum)
         }
       }
@@ -15268,7 +15295,7 @@ function createAnnHoverTooltip() {
                 if (removed.length > 0) {
                   saveAnnotations(state.sessionId, annotations)
                   pushAnnotationUndo({ kind: 'annotation', pageNum, items: removed })
-                  showToast('표시가 삭제되었습니다', 'success')
+                  showToast(t('viewer:annotation.deleted'), 'success')
                   reRenderPageAnnotations(textLayerDiv, pageNum)
                 }
               }
@@ -15291,7 +15318,7 @@ function createAnnHoverTooltip() {
       allMemosObj[`page_${activeHoveredPageNum}`] = pageMemos.filter(m => m.id !== activeHoveredMemo.id)
       saveMemos(state.sessionId, allMemosObj)
       pushAnnotationUndo({ kind: 'memo', pageNum: activeHoveredPageNum, memo: activeHoveredMemo })
-      showToast('메모가 삭제되었습니다', 'success')
+      showToast(t('viewer:memo.deleted'), 'success')
       renderPageMemos(activeHoveredPageNum)
     } else if (activeHoveredSentenceIdx != null && !isNaN(activeHoveredSentenceIdx)) {
       createFloatingMemoForSentence(activeHoveredPageNum, activeHoveredSentenceIdx)
@@ -15585,7 +15612,7 @@ function clearAnnotationsInRange(range, textLayerDiv, pageNum) {
   if (removedAnnotations.length > 0) saveAnnotations(state.sessionId, annotations)
   if (removedMemos.length > 0) saveMemos(state.sessionId, allMemosObj)
   pushAnnotationUndo({ kind: 'clear', pageNum, items: removedAnnotations, memos: removedMemos })
-  showToast('선택 영역의 표시가 삭제되었습니다', 'success')
+  showToast(t('viewer:annotation.selectionDeleted'), 'success')
   // 메모 재렌더링까지 포함한다
   reRenderPageAnnotations(textLayerDiv, pageNum)
   window.getSelection().removeAllRanges()
@@ -16170,7 +16197,7 @@ function renderImageOverlayLayer(textLayerDiv, pageNum) {
         }
         askAIAssistantImage(base64Img, pageNum)
       } catch (err) {
-        console.error("그림 크롭 실패:", err)
+        console.error('Failed to crop figure:', err)
         showToast("캡처에 실패했습니다.", "error")
       }
     })
@@ -17113,11 +17140,11 @@ function renderFigurePreviewImages(tooltip, targets, requestId, { keepExisting =
       }
     } catch (e) {
       if (controller.signal.aborted) return
-      console.warn('그림/표/수식 미리보기 렌더 실패:', e)
+      console.warn('Failed to render figure/table/equation preview:', e)
       if (requestId !== tooltip.previewRequestId || !tooltip.isConnected) return
       if (!keepExisting || imgEl.classList.contains('hidden')) {
         loadingEl.classList.add('is-error')
-        loadingEl.innerHTML = '미리보기를 불러올 수 없습니다.'
+        loadingEl.textContent = t('viewer:figurePreview.loadFailed')
       }
     }
   })
@@ -17397,7 +17424,7 @@ async function openExternalUrl(url) {
       await openUrl(url)
       return
     } catch (err) {
-      console.warn('데스크탑에서 외부 링크 열기 실패, 브라우저 방식으로 재시도:', err)
+      console.warn('Failed to open external link via desktop opener, falling back to browser:', err)
     }
   }
   window.open(url, '_blank', 'noopener')
@@ -17416,8 +17443,8 @@ function getOrCreateCitationTooltip() {
     <div class="citation-tooltip-result hidden"></div>
     <div class="citation-tooltip-scholar-results hidden"></div>
     <div class="citation-tooltip-actions">
-      <button type="button" class="citation-tooltip-action-btn citation-tooltip-resolve-btn">${icon('search', 12, 'style="vertical-align:-2px;margin-right:4px"')}원문 링크 찾기</button>
-      <button type="button" class="citation-tooltip-action-btn citation-tooltip-scholar-btn">${icon('externalLink', 12, 'style="vertical-align:-2px;margin-right:4px"')}Google Scholar 검색</button>
+      <button type="button" class="citation-tooltip-action-btn citation-tooltip-resolve-btn">${icon('search', 12, 'style="vertical-align:-2px;margin-right:4px"')}${escapeHtml(t('viewer:citationTooltip.findSourceLink'))}</button>
+      <button type="button" class="citation-tooltip-action-btn citation-tooltip-scholar-btn">${icon('externalLink', 12, 'style="vertical-align:-2px;margin-right:4px"')}${escapeHtml(t('viewer:citationTooltip.searchScholar'))}</button>
     </div>
   `
   document.body.appendChild(el)
@@ -17543,10 +17570,10 @@ function showCitationTooltip(docId, refKeys, refMap, boxEl, { focus = false } = 
   scholarResultsEl.innerHTML = ''
   const resolveBtn = tooltip.querySelector('.citation-tooltip-resolve-btn')
   resolveBtn.disabled = false
-  resolveBtn.innerHTML = `${icon('search', 12, 'style="vertical-align:-2px;margin-right:4px"')}원문 링크 찾기`
+  resolveBtn.innerHTML = `${icon('search', 12, 'style="vertical-align:-2px;margin-right:4px"')}${escapeHtml(t('viewer:citationTooltip.findSourceLink'))}`
   const scholarBtn = tooltip.querySelector('.citation-tooltip-scholar-btn')
-  const scholarLabel = refKeys.length > 1 ? 'Google Scholar 개별 검색' : 'Google Scholar 검색'
-  scholarBtn.innerHTML = `${icon('externalLink', 12, 'style="vertical-align:-2px;margin-right:4px"')}${scholarLabel}`
+  const scholarLabel = refKeys.length > 1 ? t('viewer:citationTooltip.searchScholarEach') : t('viewer:citationTooltip.searchScholar')
+  scholarBtn.innerHTML = `${icon('externalLink', 12, 'style="vertical-align:-2px;margin-right:4px"')}${escapeHtml(scholarLabel)}`
 
   tooltip.classList.remove('hidden')
   tooltip.querySelector('.citation-tooltip-analysis').replaceChildren()
@@ -17588,7 +17615,7 @@ async function resolveCitationTooltip() {
       try {
         return { ...ref, result: await resolveLibraryReference(requestedDocId, ref.key) }
       } catch (error) {
-        console.warn(`참고문헌 [${ref.key}] 조회 실패:`, error)
+        console.warn(`Failed to resolve reference [${ref.key}]:`, error)
         return { ...ref, result: null, error: true }
       }
     }))
@@ -17608,17 +17635,17 @@ async function resolveCitationTooltip() {
           const label = result.title ? `${result.title}${result.year ? ` (${result.year})` : ''}` : result.url
           return `<div class="citation-tooltip-result-item"><span class="citation-tooltip-multi-key">[${escapeHtml(key)}]</span><a href="${escapeHtml(result.url)}" target="_blank" rel="noopener">${icon('externalLink', 12, 'style="vertical-align:-2px;margin-right:4px;flex-shrink:0"')}<span>${escapeHtml(label)}</span></a></div>`
         }
-        const message = error ? '조회 중 오류가 발생했습니다.' : '원문 링크를 찾지 못했습니다.'
-        return `<div class="citation-tooltip-result-item citation-tooltip-result-empty"><span class="citation-tooltip-multi-key">[${escapeHtml(key)}]</span><span>${message}</span></div>`
+        const message = error ? t('viewer:citationTooltip.lookupError') : t('viewer:citationTooltip.sourceNotFound')
+        return `<div class="citation-tooltip-result-item citation-tooltip-result-empty"><span class="citation-tooltip-multi-key">[${escapeHtml(key)}]</span><span>${escapeHtml(message)}</span></div>`
       }).join('')
     } else {
       resultEl.className = 'citation-tooltip-result citation-tooltip-result-empty'
-      resultEl.textContent = '원문 링크를 찾지 못했습니다. Google Scholar 검색을 이용해보세요.'
+      resultEl.textContent = t('viewer:citationTooltip.sourceNotFoundTryScholar')
     }
   } catch (e) {
-    console.warn('참고문헌 조회 실패:', e)
+    console.warn('Failed to resolve references:', e)
     resultEl.className = 'citation-tooltip-result citation-tooltip-result-empty'
-    resultEl.textContent = '조회 중 오류가 발생했습니다.'
+    resultEl.textContent = t('viewer:citationTooltip.lookupError')
   } finally {
     if (!isCurrentRequest()) return
     resolveBtn.disabled = false

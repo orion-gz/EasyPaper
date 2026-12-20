@@ -2,9 +2,40 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { browserLocale, normalizeLocale, formatNumber, formatDate, errorMessage, parseApiError } from '../src/i18n.js'
 
-test('navigator.languages maps any ko locale to ko and everything else to en', () => {
-  Object.defineProperty(globalThis, 'navigator', { value: { languages: ['fr-FR', 'ko-KR'] }, configurable: true }); assert.equal(browserLocale(), 'ko')
-  Object.defineProperty(globalThis, 'navigator', { value: { languages: ['ja-JP', 'en-US'] }, configurable: true }); assert.equal(browserLocale(), 'en')
+test('navigator.languages maps ko, ja, Simplified Chinese, and falls back to en in preference order', () => {
+  const cases = [
+    [['ja-JP', 'en-US'], 'ja'],
+    [['fr-FR', 'ja-JP'], 'ja'],
+    [['fr-FR', 'ko-KR'], 'ko'],
+    [['zh-CN'], 'zh-Hans'],
+    [['zh'], 'zh-Hans'],
+    [['zh-SG'], 'zh-Hans'],
+    [['zh-Hans-CN'], 'zh-Hans'],
+    [['zh-TW', 'zh-CN'], 'en'],
+    [['zh-HK'], 'en'],
+    [['zh-MO'], 'en'],
+    [['zh-Hant-TW', 'zh-Hans'], 'en'],
+    [['de-DE'], 'en'],
+  ]
+  for (const [languages, expected] of cases) {
+    Object.defineProperty(globalThis, 'navigator', { value: { languages }, configurable: true })
+    assert.equal(browserLocale(), expected, `Expected ${JSON.stringify(languages)} -> ${expected}`)
+  }
+})
+
+test('legacy-unmapped-ui.json is empty', async () => {
+  const { readFileSync } = await import('node:fs')
+  const legacy = JSON.parse(readFileSync(new URL('../src/locales/legacy-unmapped-ui.json', import.meta.url), 'utf8'))
+  assert.deepEqual(legacy, {})
+})
+
+test('validate-locales.mjs rejects Hangul in all non-ko locales and exempts only persisted chat quote wire markers', async () => {
+  const { readFileSync } = await import('node:fs')
+  const validator = readFileSync(new URL('../scripts/validate-locales.mjs', import.meta.url), 'utf8')
+  assert.match(validator, /PROTOCOL_EXEMPTIONS/)
+  assert.doesNotMatch(validator, /locale\s*===\s*['"]en['"]\s*&&\s*\/\[가-힣\]\//)
+  const nonKoChecks = validator.match(/locale\s*!==\s*['"]ko['"][^\n]*\/\[가-힣\]\//g) || []
+  assert.ok(nonKoChecks.length >= 2, 'validate-locales.mjs must check locale !== "ko" for Hangul in both bundle and uiSourceMap loops')
 })
 test('unsupported UI locale safely normalizes to English', () => { assert.equal(normalizeLocale('ko'), 'ko'); assert.equal(normalizeLocale('ar'), 'en') })
 test('Intl number and date helpers return localized values', () => { assert.equal(formatNumber(1234), '1,234'); assert.match(formatDate('2026-08-24T00:00:00Z', { year: 'numeric' }), /2026/) })
