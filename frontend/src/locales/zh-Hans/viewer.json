@@ -350,5 +350,6 @@
   "citation.exportCslJson": "CSL-JSON (.json)",
   "citation.exported": "已下载 {{filename}}",
   "citation.exportFailed": "导出引用失败。",
-  "referenceRanking.downloadBib": "下载 references.bib"
+  "referenceRanking.downloadBib": "下载 references.bib",
+  "obsidian.exportNote": "Obsidian 笔记 (.md)…"
 }

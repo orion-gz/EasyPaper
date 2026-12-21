@@ -350,5 +350,6 @@
   "citation.exportCslJson": "CSL-JSON (.json)",
   "citation.exported": "{{filename}} をダウンロードしました",
   "citation.exportFailed": "引用のエクスポートに失敗しました。",
-  "referenceRanking.downloadBib": "references.bib をダウンロード"
+  "referenceRanking.downloadBib": "references.bib をダウンロード",
+  "obsidian.exportNote": "Obsidian ノート (.md)…"
 }

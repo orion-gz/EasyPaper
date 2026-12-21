@@ -432,3 +432,259 @@ test('viewer kebab/export menu, citation hover card, and Related Work sidebar co
   const bibDownload = await bibDownloadPromise
   expect(bibDownload.suggestedFilename()).toBe('survey2026transformer-references.bib')
 })
+
+test('library freeform user_tags chips, inline add/remove, and tag filter stay separate from ontology categories', async ({ page }) => {
+  const doc1 = {
+    ...makeDoc('doc-tag-1', 'Attention Is All You Need', { citekey: 'vaswani2017attention', title: 'Attention Is All You Need', year: 2017 }),
+    metadata: {
+      title: 'Attention Is All You Need',
+      categories: ['Transformers'],
+      paper_tags: { primary_topics: [{ name: 'Transformers' }], domains: [], methods: [] },
+      user_tags: ['to-read'],
+      bibliography: { citekey: 'vaswani2017attention', title: 'Attention Is All You Need', year: 2017 },
+    },
+  }
+  const doc2 = {
+    ...makeDoc('doc-tag-2', 'BERT Pre-training', { citekey: 'devlin2019bert', title: 'BERT Pre-training', year: 2019 }),
+    metadata: {
+      title: 'BERT Pre-training',
+      categories: ['to-read'], // Same string in ontology categories must NOT satisfy user_tags filter
+      user_tags: ['baseline'],
+      bibliography: { citekey: 'devlin2019bert', title: 'BERT Pre-training', year: 2019 },
+    },
+  }
+
+  await mockBaseRoutes(page, { documents: [doc1, doc2] })
+  await page.route('**/api/library/doc-tag-1/primer*', route => route.fulfill({ json: { status: 'ready', hook: 'Summary.' } }))
+
+  const putTagPayloads = []
+  await page.route('**/api/library/doc-tag-1/user-tags', route => {
+    const body = route.request().postDataJSON()
+    putTagPayloads.push(body)
+    doc1.metadata = { ...doc1.metadata, user_tags: body.tags }
+    return route.fulfill({ json: { status: 'success', user_tags: body.tags, metadata: doc1.metadata } })
+  })
+
+  await gotoApp(page)
+
+  // 1. User tag filter chips render separately from ontology categories and filter strictly by metadata.user_tags
+  const userTagBar = page.locator('#library-user-tag-filters')
+  await expect(userTagBar).toBeVisible()
+  const toReadFilter = userTagBar.locator('.user-tag-filter-btn[data-user-tag="to-read"]')
+  await expect(toReadFilter).toBeVisible()
+  await toReadFilter.click()
+  await expect(page.locator('.doc-card[data-id="doc-tag-1"]')).toBeVisible()
+  await expect(page.locator('.doc-card[data-id="doc-tag-2"]')).toHaveCount(0)
+
+  // Toggle off restores both cards
+  await toReadFilter.click()
+  await expect(page.locator('.doc-card[data-id="doc-tag-2"]')).toBeVisible()
+
+  // 2. Detail panel inline add & remove updates metadata.user_tags without mutating ontology paper_tags/categories
+  await page.locator('.doc-card[data-id="doc-tag-1"]').click()
+  await expect(page.locator('#lib-detail-panel.open')).toBeVisible()
+  await expect(page.locator('#lib-detail-tags')).toContainText('Transformers')
+  await expect(page.locator('#lib-detail-user-tags .lib-detail-user-tag-chip[data-user-tag="to-read"]')).toBeVisible()
+
+  await page.locator('#lib-detail-user-tag-input').fill('must-cite')
+  await page.locator('#lib-detail-user-tag-add-btn').click()
+  await expect(page.locator('#lib-detail-user-tags .lib-detail-user-tag-chip[data-user-tag="must-cite"]')).toBeVisible()
+  expect(putTagPayloads.at(-1)).toEqual({ tags: ['to-read', 'must-cite'] })
+  await expect(userTagBar.locator('.user-tag-filter-btn[data-user-tag="must-cite"]')).toBeVisible()
+  await expect(page.locator('#lib-detail-tags')).toContainText('Transformers')
+
+  // Remove 'to-read' tag inline
+  await page.locator('#lib-detail-user-tags .lib-detail-user-tag-chip[data-user-tag="to-read"] .lib-detail-user-tag-remove').click()
+  await expect(page.locator('#lib-detail-user-tags .lib-detail-user-tag-chip[data-user-tag="to-read"]')).toHaveCount(0)
+  expect(putTagPayloads.at(-1)).toEqual({ tags: ['must-cite'] })
+  expect(doc1.metadata.categories).toEqual(['Transformers'])
+  expect(doc1.metadata.paper_tags.primary_topics[0].name).toBe('Transformers')
+})
+
+test('Notes page Document Notes renders and edits external_notes independently of page_<N> memos', async ({ page }) => {
+  const doc = {
+    ...makeDoc('doc-ext-notes', 'Imported Zotero Paper', { citekey: 'zotero2026paper', title: 'Imported Zotero Paper', year: 2026 }),
+    metadata: {
+      title: 'Imported Zotero Paper',
+      author: 'Ada Lovelace',
+      external_notes: [
+        {
+          id: 'note_z1',
+          source: 'zotero',
+          title: 'Zotero Child Note',
+          content_md: 'Initial takeaway from Zotero.',
+          zotero_key: 'ZK_9001',
+          updated_at: '2026-12-20T10:00:00Z',
+        },
+      ],
+    },
+  }
+
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.route('**/api/library/doc-ext-notes/annotations*', route => route.fulfill({
+    json: { annotations: {}, memos: {}, revision: 1 },
+  }))
+  await page.route('**/api/library/doc-ext-notes/primer*', route => route.fulfill({
+    json: { status: 'ready', hook: 'Briefing summary.' },
+  }))
+
+  const savedExternalNotePayloads = []
+  await page.route('**/api/library/doc-ext-notes/external-notes', route => {
+    const body = route.request().postDataJSON()
+    savedExternalNotePayloads.push(body)
+    doc.metadata = { ...doc.metadata, external_notes: body.notes }
+    return route.fulfill({ json: { status: 'success', external_notes: body.notes, metadata: doc.metadata } })
+  })
+
+  await gotoApp(page)
+  await page.locator('.sidebar-nav-item[data-page="notes"]').click()
+  await expect(page.locator('#page-notes.active')).toBeVisible()
+
+  // Paper has 0 page memos, yet appears under "Has notes" filter because of external_notes
+  await expect(page.locator('.notes-filter-count-hasnotes')).toHaveText('1')
+  await page.locator('.notes-filter-tab-btn[data-filter="hasNotes"]').click()
+  await expect(page.locator('.notes-paper-row[data-doc-id="doc-ext-notes"]')).toBeVisible()
+
+  // Memo tab still shows 0 page memos; Document Notes tab shows 1 Zotero note
+  const docNotesTab = page.locator('.notes-tab-btn[data-subtab="document-notes"]')
+  await expect(docNotesTab.locator('.notes-tab-count')).toHaveText('1')
+  await expect(page.locator('.notes-tab-btn[data-subtab="memo"] .notes-tab-count')).toHaveText('0')
+
+  await docNotesTab.click()
+  const zoteroCard = page.locator('.notes-doc-note-card[data-note-id="note_z1"]')
+  await expect(zoteroCard).toBeVisible()
+  await expect(zoteroCard).toHaveAttribute('data-note-source', 'zotero')
+  await expect(zoteroCard).toContainText('Zotero Child Note')
+  await expect(zoteroCard).toContainText('Initial takeaway from Zotero.')
+
+  // Edit imported Zotero note -> preserves source='zotero' and zotero_key='ZK_9001'
+  await zoteroCard.locator('.notes-doc-note-edit-btn').click()
+  await page.locator('#notes-doc-note-title-input').fill('Edited Zotero Note')
+  await page.locator('#notes-doc-note-content-input').fill('Updated **Zotero** takeaway.')
+  await page.locator('.notes-doc-note-save-btn').click()
+  await expect(page.locator('.notes-doc-note-card[data-note-id="note_z1"]')).toContainText('Edited Zotero Note')
+  expect(savedExternalNotePayloads.at(-1).notes[0]).toMatchObject({
+    id: 'note_z1',
+    source: 'zotero',
+    zotero_key: 'ZK_9001',
+    title: 'Edited Zotero Note',
+    content_md: 'Updated **Zotero** takeaway.',
+  })
+
+  // Add a manual document note -> count increments to 2
+  await page.locator('.notes-doc-note-add-btn').click()
+  await page.locator('#notes-doc-note-title-input').fill('Manual Follow-up')
+  await page.locator('#notes-doc-note-content-input').fill('Check ablation table.')
+  await page.locator('.notes-doc-note-save-btn').click()
+  await expect(docNotesTab.locator('.notes-tab-count')).toHaveText('2')
+  await expect(page.locator('.notes-doc-note-card[data-note-source="manual"]')).toContainText('Manual Follow-up')
+
+  // Delete the manual note -> count returns to 1 and Zotero note remains intact
+  await page.locator('.notes-doc-note-card[data-note-source="manual"] .notes-doc-note-delete-btn').click()
+  await expect(docNotesTab.locator('.notes-tab-count')).toHaveText('1')
+  await expect(page.locator('.notes-doc-note-card[data-note-id="note_z1"]')).toBeVisible()
+})
+
+test('Obsidian single .md and vault .zip export modal works from Library and Viewer', async ({ page }) => {
+  const doc1 = makeDoc('doc-obs-1', 'Attention Is All You Need', { citekey: 'vaswani2017attention', title: 'Attention Is All You Need', year: 2017 })
+  const doc2 = makeDoc('doc-obs-2', 'BERT Pre-training', { citekey: 'devlin2019bert', title: 'BERT Pre-training', year: 2019 })
+  await mockBaseRoutes(page, { documents: [doc1, doc2] })
+  await page.route('**/api/library/doc-obs-1/primer*', route => route.fulfill({ json: { status: 'ready', hook: 'Summary.' } }))
+  await page.route('**/api/library/doc-obs-1/pdf', route => route.fulfill({
+    status: 200,
+    contentType: 'application/pdf',
+    body: SAMPLE_PDF_A,
+  }))
+
+  const singlePayloads = []
+  const vaultPayloads = []
+  await page.route('**/api/library/doc-obs-1/export-obsidian', route => {
+    singlePayloads.push(route.request().postDataJSON())
+    return route.fulfill({
+      status: 200,
+      contentType: 'text/markdown; charset=utf-8',
+      headers: { 'Content-Disposition': 'attachment; filename="vaswani2017attention.md"' },
+      body: '---\ncitekey: vaswani2017attention\n---\n# Attention Is All You Need\n',
+    })
+  })
+  await page.route('**/api/library/export-obsidian', route => {
+    vaultPayloads.push(route.request().postDataJSON())
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/zip',
+      headers: { 'Content-Disposition': 'attachment; filename="easypaper-obsidian-vault.zip"' },
+      body: Buffer.from('PK\x05\x06' + '\x00'.repeat(18)),
+    })
+  })
+
+  await gotoApp(page)
+
+  // 1. Library toolbar Obsidian button opens vault modal with keyboard Tab trap & Escape close
+  await page.locator('#lib-obsidian-export-btn').click()
+  const modal = page.locator('#obsidian-export-modal')
+  await expect(modal).toBeVisible()
+  await expect(page.locator('#obsidian-scope-research')).toBeChecked()
+  await page.locator('#obsidian-export-submit').focus()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('#obsidian-export-close')).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(page.locator('#obsidian-export-submit')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(modal).toBeHidden()
+
+  // 2. Library Detail Panel -> Single paper Obsidian (.md) export with include_translation toggle
+  await page.locator('.doc-card[data-id="doc-obs-1"]').click()
+  await expect(page.locator('#lib-detail-panel.open')).toBeVisible()
+  await page.locator('#lib-detail-citation-bar .overleaf-obsidian-btn').click()
+  await expect(modal).toBeVisible()
+  await expect(page.locator('#obsidian-export-scope-group')).toBeHidden()
+  await expect(page.locator('#obsidian-preserve-folders-wrap')).toBeHidden()
+  await expect(page.locator('#obsidian-include-bibtex-wrap')).toBeHidden()
+  await page.locator('#obsidian-include-translation').check()
+  const singleDownloadPromise = page.waitForEvent('download')
+  await page.locator('#obsidian-export-submit').click()
+  const singleDownload = await singleDownloadPromise
+  expect(singleDownload.suggestedFilename()).toBe('vaswani2017attention.md')
+  expect(singlePayloads.at(-1)).toMatchObject({ include_translation: true })
+  await expect(modal).toBeHidden()
+  await page.locator('#lib-detail-close-btn').click()
+
+  // 2. Multi-select bulk export -> Vault (.zip) export with preserve_folders / include_bibtex / include_translation toggles
+  await page.locator('.doc-card[data-id="doc-obs-1"] .doc-card-check-btn').click()
+  await page.locator('.doc-card[data-id="doc-obs-2"] .doc-card-check-btn').click()
+  await page.locator('#lib-select-export-citations-btn').click()
+  await page.locator('#lib-select-export-menu [data-obsidian-vault="selected"]').click()
+  await expect(modal).toBeVisible()
+  await expect(page.locator('#obsidian-scope-selected')).toBeChecked()
+  await expect(page.locator('#obsidian-preserve-folders')).toBeChecked()
+  await expect(page.locator('#obsidian-include-bibtex')).toBeChecked()
+  await page.locator('#obsidian-preserve-folders').uncheck()
+  await page.locator('#obsidian-include-translation').check()
+  const vaultDownloadPromise = page.waitForEvent('download')
+  await page.locator('#obsidian-export-submit').click()
+  const vaultDownload = await vaultDownloadPromise
+  expect(vaultDownload.suggestedFilename()).toBe('easypaper-obsidian-vault.zip')
+  expect(vaultPayloads.at(-1)).toMatchObject({
+    scope: 'selected',
+    doc_ids: ['doc-obs-1', 'doc-obs-2'],
+    preserve_folders: false,
+    include_bibtex: true,
+    include_translation: true,
+  })
+  await expect(modal).toBeHidden()
+
+  // 3. Viewer export menu -> Single paper Obsidian (.md) export modal
+  await page.evaluate(() => { location.hash = '#viewer?id=doc-obs-1' })
+  const reader = activeReader(page)
+  await expect(reader.locator('#viewer-screen.active')).toBeVisible()
+  await reader.locator('#toolbar-kebab-btn').click()
+  await reader.locator('#export-btn').click()
+  await expect(reader.locator('#export-format-menu')).toBeVisible()
+  await reader.locator('#export-format-menu [data-format="obsidian-md"]').click()
+  await expect(reader.locator('#obsidian-export-modal')).toBeVisible()
+  const viewerDownloadPromise = page.waitForEvent('download')
+  await reader.locator('#obsidian-export-submit').click()
+  const viewerDownload = await viewerDownloadPromise
+  expect(viewerDownload.suggestedFilename()).toBe('vaswani2017attention.md')
+  expect(singlePayloads.at(-1)).toMatchObject({ include_translation: false })
+})

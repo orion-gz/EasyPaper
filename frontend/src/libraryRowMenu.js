@@ -15,7 +15,7 @@ export function enhanceLibraryRow(row, actions = {}) {
     edit.append(label); menu.prepend(edit)
   }
   const insertBeforeNode = menu.querySelector('.doc-card-delete-btn') || null
-  const addMenuAction = (className, iconName, labelKey, handler) => {
+  const addMenuAction = (className, iconName, labelText, handler) => {
     if (typeof handler !== 'function' || menu.querySelector(`.${className}`)) return
     const button = document.createElement('button')
     button.type = 'button'
@@ -24,7 +24,7 @@ export function enhanceLibraryRow(row, actions = {}) {
     button.tabIndex = -1
     button.innerHTML = icon(iconName, 13, 'aria-hidden="true"')
     const span = document.createElement('span')
-    span.textContent = t(labelKey)
+    span.textContent = labelText
     button.append(span)
     button.addEventListener('click', event => {
       event.stopPropagation()
@@ -32,8 +32,9 @@ export function enhanceLibraryRow(row, actions = {}) {
     })
     menu.insertBefore(button, insertBeforeNode)
   }
-  addMenuAction('doc-card-copy-bibtex-btn', 'copy', 'library:citation.copyBibtex', actions.onCopyBibtex)
-  addMenuAction('doc-card-copy-cite-btn', 'code', 'library:citation.copyCite', actions.onCopyCite)
+  addMenuAction('doc-card-copy-bibtex-btn', 'copy', t('library:citation.copyBibtex'), actions.onCopyBibtex)
+  addMenuAction('doc-card-copy-cite-btn', 'code', t('library:citation.copyCite'), actions.onCopyCite)
+  addMenuAction('doc-card-export-obsidian-btn', 'fileText', t('library:obsidian.exportSingleMenu'), actions.onExportObsidian)
   menu.classList.add('library-row-action-menu')
   menu.id = `library-row-menu-${++sequence}`
   trigger.type = 'button'; trigger.setAttribute('aria-label', t('library:row.actions'))

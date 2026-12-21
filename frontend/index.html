@@ -188,6 +188,10 @@
                   <span data-i18n="library:pendingPdfs.badgeLabel">Pending PDFs</span>
                   <span id="lib-pending-pdfs-count" class="lib-pending-pdfs-count">0</span>
                 </button>
+                <button type="button" id="lib-obsidian-export-btn" class="file-btn-outline lib-obsidian-export-btn" aria-haspopup="dialog" aria-controls="obsidian-export-modal" title="Export Obsidian vault (.zip)" data-i18n-title="library:obsidian.toolbarTitle">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 12v6"/><path d="m9 15 3 3 3-3"/></svg>
+                  <span data-i18n="library:obsidian.toolbarBtn">Obsidian</span>
+                </button>
                 <button id="lib-compare-toggle-btn" class="file-btn-outline" title="여러 논문을 선택해 비교 질문을 할 수 있습니다" data-document-copy-title="legacy.documentCopy.lib-compare-toggle-btn">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/><path d="M12 3v18"/></svg>
                   비교하기
@@ -223,6 +227,7 @@
             <div id="library-filter-row" class="library-filter-row">
               <div class="library-category-filter-group">
                 <div id="library-category-filters" class="library-category-filters"></div>
+                <div id="library-user-tag-filters" class="library-user-tag-filters hidden" role="group" aria-label="User tag filters" data-i18n-aria-label="library:userTags.filterAria"></div>
               </div>
               <div class="library-filter-actions">
                 <button type="button" id="library-category-filter-toggle" class="library-category-filter-toggle hidden" aria-controls="library-category-filters" aria-expanded="true"></button>
@@ -280,6 +285,8 @@
                     <button type="button" class="lib-select-export-item" role="menuitem" data-citation-format="bibtex" data-i18n="library:citation.exportBibtex">BibTeX (.bib)</button>
                     <button type="button" class="lib-select-export-item" role="menuitem" data-citation-format="ris" data-i18n="library:citation.exportRis">RIS (.ris)</button>
                     <button type="button" class="lib-select-export-item" role="menuitem" data-citation-format="csl-json" data-i18n="library:citation.exportCslJson">CSL-JSON (.json)</button>
+                    <div class="export-format-divider" role="separator"></div>
+                    <button type="button" class="lib-select-export-item" role="menuitem" data-obsidian-vault="selected" data-i18n="library:obsidian.exportVaultMenu">Obsidian vault (.zip)…</button>
                   </div>
                 </div>
                 <button type="button" id="lib-select-delete-btn" class="lib-select-action-btn danger" title="선택한 논문 삭제" data-document-copy-title="legacy.documentCopy.lib-select-delete-btn">
@@ -716,6 +723,61 @@
     </div>
     <div id="pending-pdfs-list" class="pending-pdfs-body"></div>
   </aside>
+  <div id="obsidian-export-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="obsidian-export-title">
+    <div class="modal-content obsidian-export-dialog">
+      <div class="modal-header">
+        <h2 id="obsidian-export-title" data-i18n="library:obsidian.vaultTitle">Export Obsidian vault (.zip)</h2>
+        <button type="button" id="obsidian-export-close" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <form id="obsidian-export-form" class="obsidian-export-form">
+        <p id="obsidian-export-hint" class="citation-import-hint" data-i18n="library:obsidian.vaultHint">Downloads a ZIP archive of Obsidian Markdown literature notes with wikilinks between related papers.</p>
+        <p id="obsidian-export-target" class="obsidian-export-target-pill hidden"></p>
+        <fieldset id="obsidian-export-scope-group" class="obsidian-export-fieldset">
+          <legend data-i18n="library:obsidian.scopeLegend">Export scope</legend>
+          <div class="obsidian-export-scope-list">
+            <label id="obsidian-scope-selected-wrap" class="obsidian-export-radio hidden">
+              <input id="obsidian-scope-selected" type="radio" name="obsidian-export-scope" value="selected" />
+              <span id="obsidian-scope-selected-label"></span>
+            </label>
+            <label id="obsidian-scope-folder-wrap" class="obsidian-export-radio hidden">
+              <input id="obsidian-scope-folder" type="radio" name="obsidian-export-scope" value="folder" />
+              <span id="obsidian-scope-folder-label"></span>
+            </label>
+            <label class="obsidian-export-radio">
+              <input id="obsidian-scope-research" type="radio" name="obsidian-export-scope" value="research" checked />
+              <span data-i18n="library:obsidian.scopeResearch">All research papers</span>
+            </label>
+            <label class="obsidian-export-radio">
+              <input id="obsidian-scope-all" type="radio" name="obsidian-export-scope" value="all" />
+              <span data-i18n="library:obsidian.scopeAll">All library documents</span>
+            </label>
+          </div>
+        </fieldset>
+        <fieldset class="obsidian-export-fieldset">
+          <legend data-i18n="library:obsidian.optionsLegend">Options</legend>
+          <div class="obsidian-export-options">
+            <label id="obsidian-preserve-folders-wrap" class="checkbox-label">
+              <input id="obsidian-preserve-folders" type="checkbox" checked />
+              <span data-i18n="library:obsidian.preserveFolders">Preserve folder hierarchy</span>
+            </label>
+            <label id="obsidian-include-bibtex-wrap" class="checkbox-label">
+              <input id="obsidian-include-bibtex" type="checkbox" checked />
+              <span data-i18n="library:obsidian.includeBibtex">Include references.bib</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="obsidian-include-translation" type="checkbox" />
+              <span data-i18n="library:obsidian.includeTranslation">Include translated text</span>
+            </label>
+          </div>
+        </fieldset>
+        <div id="obsidian-export-status" class="citation-import-status hidden" role="status" aria-live="polite" tabindex="-1"></div>
+        <div class="document-type-modal-actions">
+          <button type="button" id="obsidian-export-cancel" class="btn btn-secondary" data-i18n="library:reparse.cancel">Cancel</button>
+          <button type="submit" id="obsidian-export-submit" class="btn btn-primary" data-i18n="library:obsidian.exportVaultBtn">Download vault (.zip)</button>
+        </div>
+      </form>
+    </div>
+  </div>
   <div id="url-import-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="url-import-title">
     <div class="modal-content document-source-modal-content">
       <div class="modal-header"><h2 id="url-import-title">웹에서 가져오기</h2><button type="button" id="url-import-close" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>

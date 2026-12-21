@@ -11510,5 +11510,176 @@
   },
   "errors:oa_fetch_failed": {
     "description": "Error reason when downloading an open-access PDF fails due to a network or server error."
+  },
+  "dashboard:notesDocumentNotesTab": {
+    "description": "Subtab label in Notes page for document-level external notes independent of PDF page memos."
+  },
+  "dashboard:notesDocumentNotesTitle": {
+    "description": "Section heading for Document Notes in Notes page."
+  },
+  "dashboard:notesDocumentNotesHint": {
+    "description": "Helper text explaining that Document Notes include imported Zotero/BibTeX notes separate from PDF page memos."
+  },
+  "dashboard:notesDocumentNotesAdd": {
+    "description": "Button label to add a new document-level note."
+  },
+  "dashboard:notesDocumentNotesEmpty": {
+    "description": "Empty state copy when a paper has no document-level external notes."
+  },
+  "dashboard:notesDocumentNotesUntitled": {
+    "description": "Fallback heading shown for a document note with an empty title."
+  },
+  "dashboard:notesDocumentNotesSourceZotero": {
+    "description": "Badge label identifying a document note imported from Zotero."
+  },
+  "dashboard:notesDocumentNotesSourceBibtex": {
+    "description": "Badge label identifying a document note imported from BibTeX."
+  },
+  "dashboard:notesDocumentNotesSourceManual": {
+    "description": "Badge label identifying a manually created document note."
+  },
+  "dashboard:notesDocumentNotesEdit": {
+    "description": "Button label to edit a document note."
+  },
+  "dashboard:notesDocumentNotesDelete": {
+    "description": "Button label to delete a document note."
+  },
+  "dashboard:notesDocumentNotesTitleLabel": {
+    "description": "Form label for the optional title field in the Document Notes editor."
+  },
+  "dashboard:notesDocumentNotesTitlePlaceholder": {
+    "description": "Placeholder text for the title field in the Document Notes editor."
+  },
+  "dashboard:notesDocumentNotesContentLabel": {
+    "description": "Form label for the Markdown content textarea in the Document Notes editor."
+  },
+  "dashboard:notesDocumentNotesContentPlaceholder": {
+    "description": "Placeholder text for the Markdown content textarea in the Document Notes editor."
+  },
+  "dashboard:notesDocumentNotesSave": {
+    "description": "Submit button label to save a document note."
+  },
+  "dashboard:notesDocumentNotesCancel": {
+    "description": "Cancel button label to close the Document Notes editor without saving."
+  },
+  "dashboard:notesDocumentNotesRequired": {
+    "description": "Validation error shown when saving a document note with both title and content empty."
+  },
+  "dashboard:notesDocumentNotesSaveFailed": {
+    "description": "Error message shown when persisting document notes to the backend fails."
+  },
+  "library:userTags.heading": {
+    "description": "Heading for the freeform personal user tags section in the library detail panel."
+  },
+  "library:userTags.filterAria": {
+    "description": "Accessible label for the library freeform user tag filter chip group."
+  },
+  "library:userTags.filterLabel": {
+    "description": "Short prefix label before freeform user tag filter chips in the library filter bar."
+  },
+  "library:userTags.empty": {
+    "description": "Empty state copy when a document has no personal user tags."
+  },
+  "library:userTags.inputPlaceholder": {
+    "description": "Placeholder for the inline input used to add a freeform user tag."
+  },
+  "library:userTags.inputAria": {
+    "description": "Accessible label for the inline freeform user tag input."
+  },
+  "library:userTags.addBtn": {
+    "description": "Submit button label to add a freeform user tag."
+  },
+  "library:userTags.removeAria": {
+    "description": "Accessible label for removing a single freeform user tag chip; {{tag}} is the tag text."
+  },
+  "library:userTags.duplicate": {
+    "description": "Warning toast shown when adding a user tag already present on the document."
+  },
+  "library:userTags.limitReached": {
+    "description": "Warning toast shown when a document reaches the 100 freeform user tags limit."
+  },
+  "library:userTags.saved": {
+    "description": "Success toast shown after saving freeform user tags."
+  },
+  "library:userTags.saveFailed": {
+    "description": "Error toast shown when saving freeform user tags fails."
+  },
+  "library:obsidian.toolbarBtn": {
+    "description": "Library toolbar button label to open the Obsidian vault export modal."
+  },
+  "library:obsidian.toolbarTitle": {
+    "description": "Tooltip for the library toolbar Obsidian export button."
+  },
+  "library:obsidian.exportSingleShort": {
+    "description": "Compact button label in library detail panel to export a single paper as an Obsidian .md note."
+  },
+  "library:obsidian.exportSingleMenu": {
+    "description": "Row kebab menu item label to export a single paper to Obsidian Markdown."
+  },
+  "library:obsidian.exportFolderMenu": {
+    "description": "Folder card menu item label to export the folder as an Obsidian vault."
+  },
+  "library:obsidian.exportVaultMenu": {
+    "description": "Multi-select bulk export dropdown item to open Obsidian vault export for selected papers."
+  },
+  "library:obsidian.singleTitle": {
+    "description": "Modal title when exporting a single paper as an Obsidian .md note."
+  },
+  "library:obsidian.vaultTitle": {
+    "description": "Modal title when exporting multiple papers or library as an Obsidian .zip vault."
+  },
+  "library:obsidian.singleHint": {
+    "description": "Description in the Obsidian export modal for single-paper Markdown export."
+  },
+  "library:obsidian.vaultHint": {
+    "description": "Description in the Obsidian export modal for multi-paper ZIP vault export."
+  },
+  "library:obsidian.scopeLegend": {
+    "description": "Fieldset legend for choosing which documents to include in an Obsidian vault export."
+  },
+  "library:obsidian.scopeSelected_one": {
+    "description": "Radio label for exporting 1 selected paper to an Obsidian vault; {{count}} is 1."
+  },
+  "library:obsidian.scopeSelected_other": {
+    "description": "Radio label for exporting multiple selected papers to an Obsidian vault; {{count}} is the count."
+  },
+  "library:obsidian.scopeFolder": {
+    "description": "Radio label for exporting the active folder to an Obsidian vault; {{name}} is the folder name."
+  },
+  "library:obsidian.scopeResearch": {
+    "description": "Radio label for exporting all research papers to an Obsidian vault."
+  },
+  "library:obsidian.scopeAll": {
+    "description": "Radio label for exporting all library documents to an Obsidian vault."
+  },
+  "library:obsidian.optionsLegend": {
+    "description": "Fieldset legend for Obsidian export toggle options."
+  },
+  "library:obsidian.preserveFolders": {
+    "description": "Checkbox label to preserve EasyPaper folder hierarchy inside the exported Obsidian ZIP."
+  },
+  "library:obsidian.includeBibtex": {
+    "description": "Checkbox label to include a bundled references.bib file in the exported Obsidian ZIP."
+  },
+  "library:obsidian.includeTranslation": {
+    "description": "Checkbox label to include translated text sections in exported Obsidian Markdown notes."
+  },
+  "library:obsidian.exportSingleBtn": {
+    "description": "Submit button label to download a single Obsidian Markdown note."
+  },
+  "library:obsidian.exportVaultBtn": {
+    "description": "Submit button label to download an Obsidian vault ZIP archive."
+  },
+  "library:obsidian.exporting": {
+    "description": "Status message shown while generating an Obsidian export download."
+  },
+  "library:obsidian.exported": {
+    "description": "Success toast after downloading an Obsidian export file; {{filename}} is the saved file name."
+  },
+  "library:obsidian.exportFailed": {
+    "description": "Error message shown when Obsidian export fails."
+  },
+  "viewer:obsidian.exportNote": {
+    "description": "Menu item in viewer export format dropdown to export the current paper as an Obsidian .md note."
   }
 }

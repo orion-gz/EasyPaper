@@ -271,7 +271,7 @@ export function triggerBlobDownload(blobOrText, filename, mimeType = 'text/plain
 /**
  * Build a compact 1-click Overleaf action bar (Copy BibTeX, Copy \cite{}, optional Download .bib).
  */
-export function createOverleafActionGroup({ t, onCopyBibtex, onCopyCite, onDownloadBib, compact = false }) {
+export function createOverleafActionGroup({ t, onCopyBibtex, onCopyCite, onDownloadBib, onExportObsidian, compact = false }) {
   const group = document.createElement('div')
   group.className = compact ? 'overleaf-action-group is-compact' : 'overleaf-action-group'
 
@@ -299,6 +299,9 @@ export function createOverleafActionGroup({ t, onCopyBibtex, onCopyCite, onDownl
   }
   if (onDownloadBib) {
     group.appendChild(makeBtn('overleaf-download-bib-btn', 'download', t('library:citation.downloadBib'), onDownloadBib))
+  }
+  if (onExportObsidian) {
+    group.appendChild(makeBtn('overleaf-obsidian-btn', 'fileText', t('library:obsidian.exportSingleShort'), onExportObsidian))
   }
   return group
 }

@@ -2,6 +2,8 @@ import {
   attachPdfToPendingImport,
   deletePendingImport,
   exportCitationsBatch,
+  exportObsidianNote,
+  exportObsidianVault,
   fetchDocumentCitation,
   fetchPendingImports,
   fetchRelatedReferencesExport,
@@ -21,7 +23,7 @@ import {
 } from './citationCopy.js'
 import { extractCitationTitle } from './citationSearch.js'
 import { citationSource } from './referenceRanking.js'
-import { errorMessage, t } from './i18n.js'
+import { errorMessage, getLocale, t } from './i18n.js'
 import { icon } from './icons.js'
 
 function citationLabels(ns) {
@@ -281,6 +283,7 @@ export function createResearchWorkflowsController({
 
   const badgeBtn = document.getElementById('lib-pending-pdfs-btn')
   const badgeCountEl = document.getElementById('lib-pending-pdfs-count')
+  const obsidianToolbarBtn = document.getElementById('lib-obsidian-export-btn')
   const drawerOverlay = document.getElementById('pending-pdfs-overlay')
   const drawerEl = document.getElementById('pending-pdfs-drawer')
   const drawerCloseBtn = document.getElementById('pending-pdfs-close-btn')
@@ -307,9 +310,12 @@ export function createResearchWorkflowsController({
   const fileCancelBtn = document.getElementById('citations-file-import-cancel')
 
   function updateBadgeVisibility() {
-    if (!badgeBtn) return
     const isTrash = getCurrentLibraryTab?.() === 'trash'
     const isGeneral = getWorkspaceMode?.() === 'general'
+    if (obsidianToolbarBtn) {
+      obsidianToolbarBtn.classList.toggle('hidden', isTrash || isGeneral)
+    }
+    if (!badgeBtn) return
     const count = pendingItems.length
     if (badgeCountEl) badgeCountEl.textContent = String(count)
     if (drawerCountEl) drawerCountEl.textContent = String(count)
@@ -735,9 +741,219 @@ export function createResearchWorkflowsController({
     }
   })
 
+  // ── Obsidian Single (.md) & Vault (.zip) Export Modal ──
+  const obsidianModal = document.getElementById('obsidian-export-modal')
+  const obsidianCloseBtn = document.getElementById('obsidian-export-close')
+  const obsidianCancelBtn = document.getElementById('obsidian-export-cancel')
+  const obsidianTitleEl = document.getElementById('obsidian-export-title')
+  const obsidianHintEl = document.getElementById('obsidian-export-hint')
+  const obsidianTargetEl = document.getElementById('obsidian-export-target')
+  const obsidianForm = document.getElementById('obsidian-export-form')
+  const obsidianScopeFieldset = document.getElementById('obsidian-export-scope-group')
+  const obsidianScopeSelectedWrap = document.getElementById('obsidian-scope-selected-wrap')
+  const obsidianScopeSelectedInput = document.getElementById('obsidian-scope-selected')
+  const obsidianScopeSelectedLabel = document.getElementById('obsidian-scope-selected-label')
+  const obsidianScopeFolderWrap = document.getElementById('obsidian-scope-folder-wrap')
+  const obsidianScopeFolderInput = document.getElementById('obsidian-scope-folder')
+  const obsidianScopeFolderLabel = document.getElementById('obsidian-scope-folder-label')
+  const obsidianScopeResearchInput = document.getElementById('obsidian-scope-research')
+  const obsidianScopeAllInput = document.getElementById('obsidian-scope-all')
+  const obsidianPreserveFoldersWrap = document.getElementById('obsidian-preserve-folders-wrap')
+  const obsidianPreserveFoldersInput = document.getElementById('obsidian-preserve-folders')
+  const obsidianIncludeBibtexWrap = document.getElementById('obsidian-include-bibtex-wrap')
+  const obsidianIncludeBibtexInput = document.getElementById('obsidian-include-bibtex')
+  const obsidianIncludeTranslationInput = document.getElementById('obsidian-include-translation')
+  const obsidianStatusEl = document.getElementById('obsidian-export-status')
+  const obsidianSubmitBtn = document.getElementById('obsidian-export-submit')
+
+  let obsidianCtx = {
+    mode: 'vault',
+    docId: null,
+    docTitle: '',
+    selectedDocIds: [],
+    folderId: null,
+    folderName: '',
+  }
+
+  function clearObsidianStatus() {
+    if (!obsidianStatusEl) return
+    obsidianStatusEl.classList.add('hidden')
+    obsidianStatusEl.textContent = ''
+    obsidianStatusEl.className = 'citation-import-status hidden'
+  }
+
+  function openObsidianExportModal({
+    mode = 'vault',
+    docId = null,
+    docTitle = '',
+    selectedDocIds = [],
+    folderId = null,
+    folderName = '',
+    scope = null,
+  } = {}) {
+    if (!obsidianModal) return
+    const selectedIds = Array.from(selectedDocIds || []).filter(Boolean)
+    const isSingle = mode === 'single' && Boolean(docId)
+    obsidianCtx = {
+      mode: isSingle ? 'single' : 'vault',
+      docId: isSingle ? docId : null,
+      docTitle: String(docTitle || '').trim(),
+      selectedDocIds: selectedIds,
+      folderId: folderId || null,
+      folderName: String(folderName || '').trim(),
+    }
+
+    clearObsidianStatus()
+    if (obsidianTitleEl) {
+      obsidianTitleEl.textContent = isSingle
+        ? t('library:obsidian.singleTitle')
+        : t('library:obsidian.vaultTitle')
+    }
+    if (obsidianHintEl) {
+      obsidianHintEl.textContent = isSingle
+        ? t('library:obsidian.singleHint')
+        : t('library:obsidian.vaultHint')
+    }
+    if (obsidianTargetEl) {
+      obsidianTargetEl.textContent = obsidianCtx.docTitle
+      obsidianTargetEl.classList.toggle('hidden', !isSingle || !obsidianCtx.docTitle)
+    }
+
+    if (obsidianScopeFieldset) obsidianScopeFieldset.classList.toggle('hidden', isSingle)
+    if (obsidianPreserveFoldersWrap) obsidianPreserveFoldersWrap.classList.toggle('hidden', isSingle)
+    if (obsidianIncludeBibtexWrap) obsidianIncludeBibtexWrap.classList.toggle('hidden', isSingle)
+    if (obsidianPreserveFoldersInput) {
+      obsidianPreserveFoldersInput.disabled = isSingle
+      obsidianPreserveFoldersInput.checked = true
+    }
+    if (obsidianIncludeBibtexInput) {
+      obsidianIncludeBibtexInput.disabled = isSingle
+      obsidianIncludeBibtexInput.checked = true
+    }
+    if (obsidianIncludeTranslationInput) {
+      obsidianIncludeTranslationInput.checked = false
+    }
+
+    if (!isSingle) {
+      const hasSelected = selectedIds.length > 0
+      const hasFolder = Boolean(obsidianCtx.folderId)
+      if (obsidianScopeSelectedWrap) obsidianScopeSelectedWrap.classList.toggle('hidden', !hasSelected)
+      if (obsidianScopeSelectedInput) obsidianScopeSelectedInput.disabled = !hasSelected
+      if (obsidianScopeSelectedLabel) {
+        obsidianScopeSelectedLabel.textContent = t('library:obsidian.scopeSelected', { count: selectedIds.length })
+      }
+
+      if (obsidianScopeFolderWrap) obsidianScopeFolderWrap.classList.toggle('hidden', !hasFolder)
+      if (obsidianScopeFolderInput) obsidianScopeFolderInput.disabled = !hasFolder
+      if (obsidianScopeFolderLabel) {
+        obsidianScopeFolderLabel.textContent = t('library:obsidian.scopeFolder', { name: obsidianCtx.folderName || '' })
+      }
+
+      const defaultScope = (scope === 'selected' && hasSelected)
+        ? 'selected'
+        : (scope === 'folder' && hasFolder)
+          ? 'folder'
+          : scope === 'all'
+            ? 'all'
+            : hasSelected
+              ? 'selected'
+              : hasFolder
+                ? 'folder'
+                : 'research'
+
+      if (obsidianScopeSelectedInput) obsidianScopeSelectedInput.checked = defaultScope === 'selected'
+      if (obsidianScopeFolderInput) obsidianScopeFolderInput.checked = defaultScope === 'folder'
+      if (obsidianScopeResearchInput) obsidianScopeResearchInput.checked = defaultScope === 'research'
+      if (obsidianScopeAllInput) obsidianScopeAllInput.checked = defaultScope === 'all'
+    }
+
+    if (obsidianSubmitBtn) {
+      obsidianSubmitBtn.disabled = false
+      obsidianSubmitBtn.textContent = isSingle
+        ? t('library:obsidian.exportSingleBtn')
+        : t('library:obsidian.exportVaultBtn')
+    }
+
+    const firstFocus = isSingle
+      ? obsidianIncludeTranslationInput
+      : (obsidianScopeSelectedInput?.checked
+        ? obsidianScopeSelectedInput
+        : obsidianScopeFolderInput?.checked
+          ? obsidianScopeFolderInput
+          : obsidianScopeResearchInput)
+    setModalVisible?.(obsidianModal, true, firstFocus || obsidianSubmitBtn)
+  }
+
+  function closeObsidianExportModal() {
+    if (!obsidianModal) return
+    setModalVisible?.(obsidianModal, false)
+  }
+
+  obsidianCloseBtn?.addEventListener('click', closeObsidianExportModal)
+  obsidianCancelBtn?.addEventListener('click', closeObsidianExportModal)
+  obsidianModal?.addEventListener('click', event => {
+    if (event.target === obsidianModal) closeObsidianExportModal()
+  })
+  obsidianModal?.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { event.preventDefault(); closeObsidianExportModal(); return }
+    if (event.key !== 'Tab') return
+    const focusable = [...obsidianModal.querySelectorAll('button:not([disabled]), input:not([disabled]):not([hidden])')]
+      .filter(el => !el.hidden && !el.classList.contains('hidden') && el.offsetParent !== null && !(el.type === 'radio' && !el.checked))
+    if (!focusable.length) return
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+  })
+
+  obsidianForm?.addEventListener('submit', async event => {
+    event.preventDefault()
+    if (obsidianSubmitBtn) obsidianSubmitBtn.disabled = true
+    setStatusMessage(obsidianStatusEl, t('library:obsidian.exporting'), 'loading')
+    try {
+      const uiLocale = getLocale()
+      const includeTranslation = Boolean(obsidianIncludeTranslationInput?.checked)
+      if (obsidianCtx.mode === 'single' && obsidianCtx.docId) {
+        const { blob, filename } = await exportObsidianNote(obsidianCtx.docId, {
+          includeTranslation,
+          uiLocale,
+        })
+        triggerBlobDownload(blob, filename, 'text/markdown;charset=utf-8')
+        closeObsidianExportModal()
+        showToast?.(t('library:obsidian.exported', { filename }), 'success')
+      } else {
+        const selectedScopeEl = obsidianForm.querySelector('input[name="obsidian-export-scope"]:checked')
+        const chosenScope = selectedScopeEl?.value || 'research'
+        const payload = {
+          scope: chosenScope,
+          preserveFolders: Boolean(obsidianPreserveFoldersInput?.checked),
+          includeBibtex: Boolean(obsidianIncludeBibtexInput?.checked),
+          includeTranslation,
+          uiLocale,
+        }
+        if (chosenScope === 'selected') {
+          payload.docIds = obsidianCtx.selectedDocIds
+        } else if (chosenScope === 'folder') {
+          payload.folderId = obsidianCtx.folderId
+        }
+        const { blob, filename } = await exportObsidianVault(payload)
+        triggerBlobDownload(blob, filename, 'application/zip')
+        closeObsidianExportModal()
+        showToast?.(t('library:obsidian.exported', { filename }), 'success')
+      }
+    } catch (err) {
+      setStatusMessage(obsidianStatusEl, err?.message || t('library:obsidian.exportFailed'), 'error')
+      obsidianStatusEl?.focus()
+    } finally {
+      if (obsidianSubmitBtn) obsidianSubmitBtn.disabled = false
+    }
+  })
+
   return {
     openCitationImportModal,
     closeCitationImportModal,
+    openObsidianExportModal,
+    closeObsidianExportModal,
     refreshPendingImports,
     openPendingDrawer,
     closePendingDrawer,

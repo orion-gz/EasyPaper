@@ -16,6 +16,15 @@ import { renderPinnedCapture } from './pdfViewer.js'
 import './styles/capture-overlay.css'
 import { createReferenceRankingController, ensureCitationTooltipCopyActions, renderReferenceCards, renderRelatedReferences } from './referenceRanking.js'
 import { createOverleafActionGroup } from './citationCopy.js'
+import { putDocumentUserTags } from './bibliographyApi.js'
+import {
+  buildCardUserTagsHtml,
+  collectUserTagFilters,
+  docMatchesUserTag,
+  normalizeUserTagsList,
+  renderDetailUserTagsSection,
+  renderUserTagFilterChips,
+} from './userTags.js'
 import {
   copyBulkCiteForDocs,
   copyDocumentBibtex,
@@ -151,7 +160,7 @@ async function applyMinimalUi() {
   if (isMinimalUi()) stopLibraryGraphPolling()
   if (state.currentWorkspacePage === 'library' && tabWorkspace?.active?.kind === 'page') {
     Object.assign(workspaceLibraryState[workspaceModeController.getMode()], {
-      tab: state.currentLibraryTab, category: activeCategoryFilter, status: activeStatusFilter,
+      tab: state.currentLibraryTab, category: activeCategoryFilter, userTag: activeUserTagFilter, status: activeStatusFilter,
       search: librarySearchInput?.value || '',
     })
   }
@@ -1508,6 +1517,7 @@ const fileInput         = $('file-input')
 const libUploadBtn      = $('lib-upload-btn')
 const libraryGrid       = $('library-grid')
 const libraryCategoryFilters = $('library-category-filters')
+const libraryUserTagFilters = $('library-user-tag-filters')
 const libraryCategoryFilterToggle = $('library-category-filter-toggle')
 const librarySearchInput = $('library-search-input')
 const librarySearchClearBtn = $('library-search-clear-btn')
@@ -1546,8 +1556,8 @@ const sidebarLogoutBtn    = $('sidebar-logout-btn')
 const workspacePageTitle  = $('workspace-page-title')
 const pageOutlet          = $('page-outlet')
 const workspaceLibraryState = {
-  research: { tab: 'archive', category: 'ALL', status: 'all', search: '' },
-  general: { tab: 'archive', category: 'ALL', status: 'all', search: '' },
+  research: { tab: 'archive', category: 'ALL', userTag: null, status: 'all', search: '' },
+  general: { tab: 'archive', category: 'ALL', userTag: null, status: 'all', search: '' },
 }
 let lastWorkspaceMode = 'research'
 const workspaceModeController = createWorkspaceModeController({
@@ -1559,6 +1569,7 @@ const workspaceModeController = createWorkspaceModeController({
     const outgoing = workspaceLibraryState[lastWorkspaceMode]
     outgoing.tab = state.currentLibraryTab
     outgoing.category = activeCategoryFilter
+    outgoing.userTag = activeUserTagFilter
     outgoing.status = activeStatusFilter
     outgoing.search = state.currentWorkspacePage === 'library'
       ? (librarySearchInput?.value || '')
@@ -1572,6 +1583,7 @@ const workspaceModeController = createWorkspaceModeController({
     }
     state.currentLibraryTab = incoming.tab
     activeCategoryFilter = incoming.category
+    activeUserTagFilter = incoming.userTag || null
     activeStatusFilter = incoming.status
     // 모드 전환은 열려 있던 문서를 재분류하지 않고 대상 워크스페이스 홈으로 이동한다.
     state.currentWorkspacePage = 'dashboard'
@@ -3879,6 +3891,9 @@ function createExportFormatMenu() {
     <button type="button" class="menu-btn export-format-item" data-format="pdf">
       ${icon('download', 15)}<span data-i18n="viewer:export.pdfAnnotated">${escapeHtml(t('viewer:export.pdfAnnotated'))}</span>
     </button>
+    <button type="button" class="menu-btn export-format-item" data-format="obsidian-md">
+      ${icon('fileText', 15)}<span data-i18n="viewer:obsidian.exportNote">${escapeHtml(t('viewer:obsidian.exportNote'))}</span>
+    </button>
     <div class="export-format-divider" role="separator"></div>
     <button type="button" class="menu-btn export-format-item" data-format="copy-bibtex">
       ${icon('copy', 15)}<span data-i18n="viewer:citation.copyBibtex">${escapeHtml(t('viewer:citation.copyBibtex'))}</span>
@@ -3908,6 +3923,14 @@ function createExportFormatMenu() {
         exportAsMarkdown()
       } else if (fmt === 'pdf') {
         exportAsAnnotatedPdf()
+      } else if (fmt === 'obsidian-md') {
+        toolbarKebabMenu?.classList.add('hidden')
+        toolbarKebabBtn?.setAttribute('aria-expanded', 'false')
+        researchWorkflowsController.openObsidianExportModal({
+          mode: 'single',
+          docId: state.currentDocId,
+          docTitle: docTitle?.textContent || '',
+        })
       } else if (fmt === 'copy-bibtex') {
         void copyDocumentBibtex(state.currentDocId, { showToast, ns: 'viewer' })
       } else if (fmt === 'copy-cite') {
@@ -4561,7 +4584,7 @@ async function checkAuthentication() {
           if (state.currentWorkspacePage === 'graph') stopLibraryGraphPolling()
           if (state.currentWorkspacePage === 'library') {
             Object.assign(workspaceLibraryState[workspaceModeController.getMode()], {
-              tab: state.currentLibraryTab, category: activeCategoryFilter, status: activeStatusFilter,
+              tab: state.currentLibraryTab, category: activeCategoryFilter, userTag: activeUserTagFilter, status: activeStatusFilter,
               search: librarySearchInput?.value || '', detail: libraryDetailDoc,
             })
           }
@@ -4590,6 +4613,7 @@ async function checkAuthentication() {
             const saved = workspaceLibraryState[workspaceModeController.getMode()]
             saved.tab = state.currentLibraryTab
             saved.category = activeCategoryFilter
+            saved.userTag = activeUserTagFilter
             saved.status = activeStatusFilter
             saved.search = librarySearchInput?.value || ''
           }
@@ -8010,8 +8034,11 @@ async function loadLibraryCount() {
 function syncLibraryTabUI(activeTab, { resetFilters = true } = {}) {
   state.currentLibraryTab = activeTab
   if (resetFilters) {
-    if (!isMinimalUi()) activeCategoryFilter = 'ALL'
-    if (!isMinimalUi()) activeStatusFilter = 'all'
+    if (!isMinimalUi()) {
+      activeCategoryFilter = 'ALL'
+      activeUserTagFilter = null
+      activeStatusFilter = 'all'
+    }
   }
   closeLibraryDetailPanel()
 
@@ -8150,6 +8177,7 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     const saved = workspaceLibraryState[workspaceModeController.getMode()]
     saved.tab = state.currentLibraryTab
     saved.category = activeCategoryFilter
+    saved.userTag = activeUserTagFilter
     saved.status = activeStatusFilter
     saved.search = librarySearchInput?.value || ''
   }
@@ -8199,6 +8227,7 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     const saved = workspaceLibraryState[workspaceModeController.getMode()]
     state.currentLibraryTab = saved.tab
     activeCategoryFilter = saved.category
+    activeUserTagFilter = saved.userTag || null
     activeStatusFilter = saved.status
     syncLibraryTabUI(saved.tab, { resetFilters: false })
     await renderLibrary()
@@ -8308,13 +8337,21 @@ if (sidebarSettingsBtn) sidebarSettingsBtn.addEventListener('click', () => globa
 if (sidebarLogoutBtn) sidebarLogoutBtn.addEventListener('click', () => globalLogoutBtn?.click())
 
 let activeCategoryFilter = 'ALL'
+let activeUserTagFilter = null
 const LIBRARY_FILTERS_COLLAPSED_KEY = 'easypaper_library_category_filters_collapsed'
 let libraryCategoryFiltersCollapsed = localStorage.getItem(LIBRARY_FILTERS_COLLAPSED_KEY) === 'true'
 
-function updateLibraryCategoryFilterVisibility(hasCategories = libraryCategoryFilters?.childElementCount > 0) {
+function updateLibraryCategoryFilterVisibility(
+  hasCategories = libraryCategoryFilters?.childElementCount > 0,
+  hasUserTags = libraryUserTagFilters?.childElementCount > 0,
+) {
   if (!libraryCategoryFilters || !libraryCategoryFilterToggle) return
-  libraryCategoryFilterToggle.classList.toggle('hidden', !hasCategories)
-  libraryCategoryFilters.classList.toggle('hidden', hasCategories && libraryCategoryFiltersCollapsed)
+  const hasAny = Boolean(hasCategories || hasUserTags)
+  libraryCategoryFilterToggle.classList.toggle('hidden', !hasAny)
+  libraryCategoryFilters.classList.toggle('hidden', !hasCategories || libraryCategoryFiltersCollapsed)
+  if (libraryUserTagFilters) {
+    libraryUserTagFilters.classList.toggle('hidden', !hasUserTags || libraryCategoryFiltersCollapsed)
+  }
   libraryCategoryFilterToggle.setAttribute('aria-expanded', String(!libraryCategoryFiltersCollapsed))
   libraryCategoryFilterToggle.setAttribute('aria-label', libraryCategoryFiltersCollapsed ? '카테고리 필터 펼치기' : '카테고리 필터 접기')
   libraryCategoryFilterToggle.title = libraryCategoryFiltersCollapsed ? '카테고리 필터 펼치기' : '카테고리 필터 접기'
@@ -8519,6 +8556,14 @@ function initSelectToolbarEvents() {
       event.stopPropagation()
       closeBulkExportMenu()
       if (selectedDocIds.size === 0) return
+      if (itemBtn.dataset.obsidianVault === 'selected') {
+        researchWorkflowsController.openObsidianExportModal({
+          mode: 'vault',
+          scope: 'selected',
+          selectedDocIds: Array.from(selectedDocIds),
+        })
+        return
+      }
       void downloadBulkCitations(selectedDocIds, itemBtn.dataset.citationFormat || 'bibtex', { showToast })
     })
   })
@@ -8985,10 +9030,13 @@ function showCustomTextDialog({ title, label, value = '', confirmText = '확인'
 
 function navigateLibraryFolder(folderId, { pushHistory = true } = {}) {
   const nextFolderId = folderId || null
-  if (nextFolderId === activeLibraryFolderId && activeCategoryFilter === 'ALL') return
+  if (nextFolderId === activeLibraryFolderId && activeCategoryFilter === 'ALL' && !activeUserTagFilter) return
   clearDocSelection()
   activeLibraryFolderId = nextFolderId
-  if (!isMinimalUi()) activeCategoryFilter = 'ALL'
+  if (!isMinimalUi()) {
+    activeCategoryFilter = 'ALL'
+    activeUserTagFilter = null
+  }
   if (pushHistory) {
     history.pushState(
       { ...(history.state || {}), screen: 'library', page: 'library', libraryFolderId: nextFolderId },
@@ -9125,7 +9173,11 @@ function createFolderCard(folder) {
   const isListView = !isMinimalUi() && libraryViewMode === 'list'
   const paperCount = currentLibraryDocs.filter(doc => (doc.folder_id || null) === folder.id).length
   const childFolderCount = libraryFolders.filter(candidate => (candidate.parent_id || null) === folder.id).length
-  const menuHtml = `<button class="folder-card-menu" title="폴더 관리">${icon('moreVertical', 16)}</button><div class="folder-card-actions hidden"><button data-action="rename">이름 변경</button><button data-action="color">폴더 색상</button><button data-action="delete">폴더 삭제</button></div>`
+  const isGeneralMode = workspaceModeController.getMode() === 'general'
+  const obsidianFolderItem = isGeneralMode
+    ? ''
+    : `<button data-action="export-obsidian">${escapeHtml(t('library:obsidian.exportFolderMenu'))}</button>`
+  const menuHtml = `<button class="folder-card-menu" title="폴더 관리">${icon('moreVertical', 16)}</button><div class="folder-card-actions hidden"><button data-action="rename">이름 변경</button><button data-action="color">폴더 색상</button>${obsidianFolderItem}<button data-action="delete">폴더 삭제</button></div>`
 
   card.innerHTML = isListView
     ? `<div class="folder-card-icon">${icon('folder', 18, 'fill="currentColor" stroke="none"')}</div>
@@ -9175,6 +9227,14 @@ function createFolderCard(folder) {
     try {
       if (action === 'rename') await requestRenameFolder(folder)
       if (action === 'color') { const color = await showFolderColorDialog(folder.color); if (color && color !== folder.color) { await updateFolderWithUndo(folder, { color }); await renderLibrary() } }
+      if (action === 'export-obsidian') {
+        researchWorkflowsController.openObsidianExportModal({
+          mode: 'vault',
+          scope: 'folder',
+          folderId: folder.id,
+          folderName: folder.name,
+        })
+      }
       if (action === 'delete') await requestDeleteFolder(folder)
     } catch (err) { showToast(err.message || '폴더 변경 실패', 'error') }
   })
@@ -9445,7 +9505,11 @@ async function renderLibrary() {
   setStatusState(loadingState, t('common:status.loading'), 'loading', { skeleton: true })
   libraryGrid.replaceChildren(loadingState)
   libraryCategoryFilters.innerHTML = ''
-  updateLibraryCategoryFilterVisibility(false)
+  if (libraryUserTagFilters) {
+    libraryUserTagFilters.replaceChildren()
+    libraryUserTagFilters.classList.add('hidden')
+  }
+  updateLibraryCategoryFilterVisibility(false, false)
   try {
     let data
     if (state.currentLibraryTab === 'trash') {
@@ -9525,7 +9589,10 @@ async function renderLibrary() {
       allBtn.setAttribute('aria-pressed', String(activeCategoryFilter === 'ALL'))
       allBtn.innerHTML = `${icon('book', 13, 'style="vertical-align:-2px;margin-right:3px"')}전체 (${docs.length})`
       allBtn.addEventListener('click', () => {
-        if (!isMinimalUi()) activeCategoryFilter = 'ALL'
+        if (!isMinimalUi()) {
+          activeCategoryFilter = 'ALL'
+          activeUserTagFilter = null
+        }
         filterLibraryCards(docs)
       })
       libraryCategoryFilters.appendChild(allBtn)
@@ -9544,7 +9611,8 @@ async function renderLibrary() {
         libraryCategoryFilters.appendChild(btn)
       })
     }
-    updateLibraryCategoryFilterVisibility(filterDefs.length > 0)
+    const userTagDefs = renderLibraryUserTagFilters(docs)
+    updateLibraryCategoryFilterVisibility(filterDefs.length > 0, userTagDefs.length > 0)
 
     // Initial card rendering
     filterLibraryCards(docs)
@@ -10229,25 +10297,50 @@ function updateDocItemProgress(container, doc) {
   if (text) text.textContent = `${translated}/${total} · ${pct}%`
 }
 
+function renderLibraryUserTagFilters(docs) {
+  if (!libraryUserTagFilters) return []
+  const available = collectUserTagFilters(docs)
+  if (activeUserTagFilter && !available.some(item => item.value.toLowerCase() === activeUserTagFilter.toLowerCase())) {
+    activeUserTagFilter = null
+  }
+  return renderUserTagFilterChips(libraryUserTagFilters, {
+    docs,
+    activeUserTag: activeUserTagFilter,
+    t,
+    onToggleTag: (nextTag) => {
+      const same = Boolean(nextTag && activeUserTagFilter && nextTag.toLowerCase() === activeUserTagFilter.toLowerCase())
+      activeUserTagFilter = same ? null : (nextTag || null)
+      filterLibraryCards(currentLibraryDocs)
+    },
+  })
+}
+
 function filterLibraryCards(docs, { animateFlip = true } = {}) {
   const render = () => {
     const category = isMinimalUi() ? 'ALL' : activeCategoryFilter
+    const userTag = isMinimalUi() ? null : activeUserTagFilter
     const status = isMinimalUi() ? 'all' : activeStatusFilter
+    const hasGlobalFilter = category !== 'ALL' || Boolean(userTag)
     currentLibraryDocs = docs
     libraryGrid.innerHTML = ''
     libraryGrid.classList.toggle('list-view', !isMinimalUi() && libraryViewMode === 'list')
 
     libraryGrid.classList.toggle('compact-view', !isMinimalUi() && libraryViewMode === 'compact')
     // Update filter buttons active class
-    document.querySelectorAll('.category-filter-btn').forEach(btn => {
+    document.querySelectorAll('.category-filter-btn:not(.user-tag-filter-btn)').forEach(btn => {
       const isActive = btn.dataset.category === category
       btn.classList.toggle('active', isActive)
       btn.setAttribute('aria-pressed', String(isActive))
     })
-    $('library-breadcrumb')?.classList.toggle('global-filter-active', category !== 'ALL')
+    document.querySelectorAll('.user-tag-filter-btn').forEach(btn => {
+      const isActive = Boolean(userTag && btn.dataset.userTag?.toLowerCase() === userTag.toLowerCase())
+      btn.classList.toggle('active', isActive)
+      btn.setAttribute('aria-pressed', String(isActive))
+    })
+    $('library-breadcrumb')?.classList.toggle('global-filter-active', hasGlobalFilter)
 
-    // 카테고리 칩은 폴더 경계를 무시한 전역 필터다. '전체'일 때만 현재 폴더를 적용한다.
-    let filteredDocs = state.currentLibraryTab === 'trash' || category !== 'ALL'
+    // 카테고리/사용자 태그 칩은 폴더 경계를 무시한 전역 필터다. 필터가 없을 때만 현재 폴더를 적용한다.
+    let filteredDocs = state.currentLibraryTab === 'trash' || hasGlobalFilter
       ? docs
       : docs.filter(doc => (doc.folder_id || null) === activeLibraryFolderId)
 
@@ -10256,6 +10349,10 @@ function filterLibraryCards(docs, { animateFlip = true } = {}) {
       filteredDocs = filteredDocs.filter(doc => (doc.document_type || 'other') === selectedType)
     } else if (category !== 'ALL') {
       filteredDocs = filteredDocs.filter(doc => (doc.metadata?.categories || []).includes(category))
+    }
+
+    if (userTag) {
+      filteredDocs = filteredDocs.filter(doc => docMatchesUserTag(doc, userTag))
     }
 
     // 상태 필터(전체/읽지 않음/읽는 중/완료/즐겨찾기) 적용 - 휴지통 탭에는 없는 개념이라 건너뛴다.
@@ -10268,7 +10365,7 @@ function filterLibraryCards(docs, { animateFlip = true } = {}) {
 
     filteredDocs = sortLibraryDocs(filteredDocs)
 
-    const childFolders = state.currentLibraryTab === 'trash' || category !== 'ALL'
+    const childFolders = state.currentLibraryTab === 'trash' || hasGlobalFilter
       ? []
       : libraryFolders.filter(folder => (folder.parent_id || null) === activeLibraryFolderId)
     if (filteredDocs.length === 0 && childFolders.length === 0) {
@@ -10455,13 +10552,15 @@ function prepareDocItemHtml(doc) {
   const date = formatDocAddedDate(doc.created_at)
 
   const categories = doc.metadata?.categories || []
+  const userTagsHtml = buildCardUserTagsHtml(doc, { maxShown: 2, escapeHtml, t })
   let tagsHtml = ''
-  if (categories.length > 0) {
+  if (categories.length > 0 || userTagsHtml) {
     const shownCategories = categories.slice(0, 2)
     const hiddenCategoryCount = categories.length - shownCategories.length
     tagsHtml = `<div class="doc-card-tags">` +
       shownCategories.map(cat => `<span class="doc-card-tag" title="${escapeHtml(cat)}">${escapeHtml(cat)}</span>`).join('') +
       (hiddenCategoryCount > 0 ? `<span class="doc-card-tag doc-card-tag-count" title="${escapeHtml(t('library:tags.moreCount', { count: hiddenCategoryCount }))}">+${hiddenCategoryCount}</span>` : '') +
+      userTagsHtml +
       `</div>`
   }
 
@@ -11243,6 +11342,15 @@ function ensureLibraryDetailPanel() {
             <div class="lib-detail-tags-heading"><h3>태그</h3><div><button id="lib-detail-tags-edit-btn" class="lib-detail-tag-action">편집</button><button id="lib-detail-tags-ai-btn" class="lib-detail-tag-action ai-action-btn is-sm">${icon('sparkles', 14)}AI 재분류</button></div></div>
             <div id="lib-detail-tags" class="lib-detail-tags"></div>
           </div>
+          <div class="lib-detail-user-tags-block">
+            <div class="lib-detail-tags-heading"><h3 id="lib-detail-user-tags-heading">${escapeHtml(t('library:userTags.heading'))}</h3></div>
+            <div id="lib-detail-user-tags" class="lib-detail-user-tags"></div>
+            <form id="lib-detail-user-tag-form" class="lib-detail-user-tag-form">
+              <input id="lib-detail-user-tag-input" class="lib-detail-user-tag-input" type="text" maxlength="64" autocomplete="off" list="lib-detail-user-tag-suggestions" placeholder="${escapeHtml(t('library:userTags.inputPlaceholder'))}" aria-label="${escapeHtml(t('library:userTags.inputAria'))}" />
+              <datalist id="lib-detail-user-tag-suggestions"></datalist>
+              <button type="submit" id="lib-detail-user-tag-add-btn" class="lib-detail-user-tag-add-btn">${escapeHtml(t('library:userTags.addBtn'))}</button>
+            </form>
+          </div>
         </section>
         <section id="lib-detail-panel-notes" class="lib-detail-panel-section hidden"></section>
         <section id="lib-detail-panel-questions" class="lib-detail-panel-section hidden"></section>
@@ -11598,11 +11706,17 @@ async function loadLibraryDetailOverview(doc) {
     citationBarEl.replaceChildren()
     citationBarEl.classList.toggle('hidden', isGeneralDocument)
     if (!isGeneralDocument) {
+      const displayTitle = (doc.metadata && doc.metadata.title) ? doc.metadata.title : doc.filename
       citationBarEl.append(createOverleafActionGroup({
         t,
         onCopyBibtex: btn => copyDocumentBibtex(doc, { showToast, button: btn }),
         onCopyCite: btn => copyDocumentCite(doc, { showToast, button: btn }),
         onDownloadBib: () => downloadDocumentCitation(doc.id, 'bibtex', { showToast }),
+        onExportObsidian: () => researchWorkflowsController.openObsidianExportModal({
+          mode: 'single',
+          docId: doc.id,
+          docTitle: displayTitle,
+        }),
       }))
     }
   }
@@ -11690,6 +11804,33 @@ async function loadLibraryDetailOverview(doc) {
       await renderLibrary()
     } catch (err) { showToast(err.message || '태그 재분류 실패', 'error') }
   }
+
+  const userTagsHeading = $('lib-detail-user-tags-heading')
+  if (userTagsHeading) userTagsHeading.textContent = t('library:userTags.heading')
+  const userTagAddBtn = $('lib-detail-user-tag-add-btn')
+  if (userTagAddBtn) userTagAddBtn.textContent = t('library:userTags.addBtn')
+  renderDetailUserTagsSection({
+    listEl: $('lib-detail-user-tags'),
+    formEl: $('lib-detail-user-tag-form'),
+    inputEl: $('lib-detail-user-tag-input'),
+    datalistEl: $('lib-detail-user-tag-suggestions'),
+    doc,
+    allDocs: currentLibraryDocs,
+    showToast,
+    t,
+    onSaveTags: async (nextTags) => {
+      const result = await putDocumentUserTags(doc.id, nextTags)
+      const persistedTags = normalizeUserTagsList(result?.user_tags ?? nextTags)
+      doc.metadata = result?.metadata || { ...(doc.metadata || {}), user_tags: persistedTags }
+      const cached = currentLibraryDocs.find(item => item.id === doc.id)
+      if (cached) cached.metadata = doc.metadata
+      const userTagDefs = renderLibraryUserTagFilters(currentLibraryDocs)
+      updateLibraryCategoryFilterVisibility(libraryCategoryFilters?.childElementCount > 0, userTagDefs.length > 0)
+      filterLibraryCards(currentLibraryDocs, { animateFlip: false })
+      showToast(t('library:userTags.saved'), 'success')
+      return persistedTags
+    },
+  })
 
   const myToken = ++libraryDetailSummaryReqToken
   const summaryEl = $('lib-detail-summary-text')
@@ -11850,13 +11991,15 @@ function createDocListRow(doc) {
   const docMode = doc.document_mode || 'research'
 
   // 리스트 뷰도 카드 뷰와 마찬가지로 최대 2개만 보여주고 나머지는 "+N"으로 요약한다.
+  const listUserTagsHtml = buildCardUserTagsHtml(doc, { maxShown: 2, escapeHtml, t })
   let listTagsHtml = ''
-  if (d.categories.length > 0) {
+  if (d.categories.length > 0 || listUserTagsHtml) {
     const shown = d.categories.slice(0, 2)
     const restCount = d.categories.length - shown.length
     listTagsHtml = `<div class="doc-card-tags">` +
       shown.map(cat => `<span class="doc-card-tag">${escapeHtml(cat)}</span>`).join('') +
       (restCount > 0 ? `<span class="doc-card-tag">+${restCount}</span>` : '') +
+      listUserTagsHtml +
       `</div>`
   }
 
@@ -11883,6 +12026,11 @@ function createDocListRow(doc) {
     ? {
       onCopyBibtex: () => copyDocumentBibtex(doc, { showToast }),
       onCopyCite: () => copyDocumentCite(doc, { showToast }),
+      onExportObsidian: () => researchWorkflowsController.openObsidianExportModal({
+        mode: 'single',
+        docId: doc.id,
+        docTitle: d.displayTitle,
+      }),
     }
     : {})
   return row
@@ -20506,7 +20654,10 @@ async function handleRouting() {
       const pageId = rawPage
       if (pageId === 'library' && history.state?.screen === 'library' && history.state?.page === 'library') {
         activeLibraryFolderId = history.state.libraryFolderId || null
-        if (!isMinimalUi()) activeCategoryFilter = 'ALL'
+        if (!isMinimalUi()) {
+          activeCategoryFilter = 'ALL'
+          activeUserTagFilter = null
+        }
       }
       console.log("[Router] Routing to workspace page:", pageId, "Viewer active:", viewerScreen.classList.contains('active'), "Library active:", libraryScreen.classList.contains('active'))
       if (viewerScreen.classList.contains('active') || !libraryScreen.classList.contains('active')) {
@@ -20533,7 +20684,10 @@ window.addEventListener('popstate', (e) => {
     if (requestedFolderId && !folderExists) {
       history.replaceState({ ...(e.state || {}), screen: 'library', page: 'library', libraryFolderId: null }, '', location.href)
     }
-    if (!isMinimalUi()) activeCategoryFilter = 'ALL'
+    if (!isMinimalUi()) {
+      activeCategoryFilter = 'ALL'
+      activeUserTagFilter = null
+    }
     clearDocSelection()
     if (state.currentWorkspacePage === 'library') {
       filterLibraryCards(currentLibraryDocs)
@@ -20838,6 +20992,18 @@ const researchWorkflowsController = createResearchWorkflowsController({
     if (libraryScreen.classList.contains('active')) await renderLibrary()
   },
   showToast,
+})
+
+$('lib-obsidian-export-btn')?.addEventListener('click', () => {
+  const folder = activeLibraryFolderId
+    ? libraryFolders.find(item => item.id === activeLibraryFolderId)
+    : null
+  researchWorkflowsController.openObsidianExportModal({
+    mode: 'vault',
+    selectedDocIds: Array.from(selectedDocIds),
+    folderId: folder?.id || null,
+    folderName: folder?.name || '',
+  })
 })
 
 function openDocumentSourceModal() {

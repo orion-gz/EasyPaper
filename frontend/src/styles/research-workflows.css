@@ -575,3 +575,216 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Freeform user_tags filter bar, card chips & detail inline editor */
+.library-user-tag-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.library-user-tag-filters.hidden {
+  display: none;
+}
+
+.library-user-tag-filter-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-right: 2px;
+}
+
+.user-tag-filter-btn {
+  border-style: dashed;
+}
+
+.user-tag-filter-btn.active {
+  border-style: solid;
+}
+
+.user-tag-hash {
+  opacity: 0.7;
+  font-weight: 700;
+}
+
+.doc-card-tag.is-user-tag {
+  background: var(--control-accent-soft);
+  color: var(--control-accent-text);
+  border-color: color-mix(in srgb, var(--control-accent) 32%, var(--border));
+}
+
+.lib-detail-user-tags-block {
+  margin-bottom: 24px;
+}
+
+.lib-detail-user-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.lib-detail-user-tags-empty {
+  margin: 0;
+  padding: 0;
+}
+
+.lib-detail-user-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px 3px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--control-accent) 35%, var(--border-strong));
+  background: var(--control-accent-soft);
+  color: var(--control-accent-text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.lib-detail-user-tag-text {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-detail-user-tag-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.lib-detail-user-tag-remove:hover:not(:disabled),
+.lib-detail-user-tag-remove:focus-visible {
+  opacity: 1;
+  background: color-mix(in srgb, var(--control-accent) 18%, transparent);
+}
+
+.lib-detail-user-tag-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lib-detail-user-tag-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+}
+
+.lib-detail-user-tag-input:focus {
+  outline: none;
+  border-color: var(--control-accent);
+  box-shadow: var(--field-focus-ring);
+}
+
+.lib-detail-user-tag-add-btn {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.lib-detail-user-tag-add-btn:hover:not(:disabled) {
+  border-color: var(--control-accent);
+  background: var(--bg-hover);
+}
+
+/* Obsidian export button & modal */
+.lib-obsidian-export-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.obsidian-export-dialog {
+  max-width: 500px;
+}
+
+.obsidian-export-form {
+  padding: 18px 24px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.obsidian-export-target-pill {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.obsidian-export-target-pill.hidden {
+  display: none;
+}
+
+.obsidian-export-fieldset {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.obsidian-export-fieldset.hidden {
+  display: none;
+}
+
+.obsidian-export-fieldset legend {
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.obsidian-export-scope-list,
+.obsidian-export-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.obsidian-export-radio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.obsidian-export-radio.hidden {
+  display: none;
+}

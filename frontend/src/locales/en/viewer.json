@@ -350,5 +350,6 @@
   "citation.exportCslJson": "CSL-JSON (.json)",
   "citation.exported": "Downloaded {{filename}}",
   "citation.exportFailed": "Citation export failed.",
-  "referenceRanking.downloadBib": "Download references.bib"
+  "referenceRanking.downloadBib": "Download references.bib",
+  "obsidian.exportNote": "Obsidian note (.md)…"
 }

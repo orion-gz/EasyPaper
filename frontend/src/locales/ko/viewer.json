@@ -350,5 +350,6 @@
   "citation.exportCslJson": "CSL-JSON (.json)",
   "citation.exported": "{{filename}} 다운로드 완료",
   "citation.exportFailed": "인용 내보내기에 실패했습니다.",
-  "referenceRanking.downloadBib": "references.bib 다운로드"
+  "referenceRanking.downloadBib": "references.bib 다운로드",
+  "obsidian.exportNote": "Obsidian 노트 (.md)…"
 }
