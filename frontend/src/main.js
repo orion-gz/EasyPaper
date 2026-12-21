@@ -3938,7 +3938,7 @@ if (toolbarKebabBtn && toolbarKebabMenu) {
     const willOpen = toolbarKebabMenu.classList.contains('hidden')
     toolbarKebabMenu.classList.toggle('hidden')
     syncMenuState()
-    if (willOpen) window.requestAnimationFrame(() => toolbarKebabMenu.querySelector('.kebab-menu-item:not(.hidden):not([disabled])')?.focus())
+    if (willOpen) window.requestAnimationFrame(() => toolbarKebabMenu.querySelector('.kebab-menu-item:not(.hidden):not([hidden]):not([disabled])')?.focus())
   })
 
   toolbarKebabMenu.addEventListener('keydown', (event) => {
