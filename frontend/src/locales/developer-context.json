@@ -11403,8 +11403,11 @@
   "library:citationImport.batchSummary": {
     "description": "Summary line after batch citation import showing {{imported}}, {{enriched}}, {{pending}}, and {{skipped}} counts."
   },
-  "library:citationImport.batchErrors": {
-    "description": "Error count line after batch citation import when {{count}} entries failed."
+  "library:citationImport.batchErrors_one": {
+    "description": "Singular error count line after batch citation import when {{count}} entry failed."
+  },
+  "library:citationImport.batchErrors_other": {
+    "description": "Plural error count line after batch citation import when {{count}} entries failed."
   },
   "library:citationImport.batchComplete": {
     "description": "Success toast when batch citation import completes."
@@ -12251,5 +12254,20 @@
   },
   "errors:zotero_local_ingest_failed": {
     "description": "Local import error item when ingesting a PDF from Zotero 7 fails."
+  },
+  "errors:document_not_found": {
+    "description": "Error when a referenced EasyPaper document no longer exists (for example, during Zotero conflict resolution)."
+  },
+  "errors:invalid_pdf": {
+    "description": "Error when an uploaded or downloaded open-access file fails PDF validation."
+  },
+  "errors:pdf_too_large": {
+    "description": "Error when an uploaded or downloaded PDF exceeds the maximum allowed size."
+  },
+  "errors:folder_not_found": {
+    "description": "Error when a target library folder does not exist."
+  },
+  "errors:general_document_mode_disabled": {
+    "description": "Error when a request targets General Mode while the general_document_mode feature flag is disabled."
   }
 }

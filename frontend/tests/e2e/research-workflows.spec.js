@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { activeReader, gotoApp, mockBaseRoutes, SAMPLE_PDF_A, SAMPLE_PDF_CITATION } from './helpers.js'
+import { activeReader, evaluateReader, gotoApp, mockBaseRoutes, SAMPLE_PDF_A, SAMPLE_PDF_CITATION } from './helpers.js'
 
 const BIB_VASWANI = `@inproceedings{vaswani2017attention,
   title = {{Attention Is All You Need}},
@@ -703,3 +703,402 @@ test('Obsidian single .md and vault .zip export modal works from Library and Vie
   expect(viewerDownload.suggestedFilename()).toBe('vaswani2017attention.md')
   expect(singlePayloads.at(-1)).toMatchObject({ include_translation: false })
 })
+
+async function findVisibleHangul(page, { reader = false, selectors = null } = {}) {
+  const evaluate = reader
+    ? (fn, arg) => evaluateReader(page, fn, arg)
+    : (fn, arg) => page.evaluate(fn, arg)
+  return evaluate(rootSelectors => {
+    const hangulRe = /[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]/
+    const excluded = '[dir="auto"], [data-i18n-skip], .pdf-page, .translation-content, .chat-message-content, .memo-content'
+    const roots = rootSelectors
+      ? rootSelectors.flatMap(sel => {
+        const matches = [...document.querySelectorAll(sel)]
+        return matches.length ? matches : [{ __missingSelector: sel }]
+      })
+      : [document.body]
+    const isVisible = element => {
+      if (!element) return false
+      const style = getComputedStyle(element)
+      return style.display !== 'none' && style.visibility !== 'hidden' && element.getClientRects().length > 0
+    }
+    const findings = []
+    for (const root of roots) {
+      if (root?.__missingSelector) {
+        findings.push(`MISSING_ROOT:${root.__missingSelector}`)
+        continue
+      }
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      let node
+      while ((node = walker.nextNode())) {
+        const parent = node.parentElement
+        const value = node.nodeValue.replace(/\s+/g, ' ').trim()
+        if (parent && isVisible(parent) && !parent.closest(excluded) && hangulRe.test(value) && value !== '한국어') {
+          findings.push(value)
+        }
+      }
+      const attrTargets = [
+        ...(root.matches?.('[title], [placeholder], [aria-label]') ? [root] : []),
+        ...root.querySelectorAll('[title], [placeholder], [aria-label]'),
+      ]
+      for (const element of attrTargets) {
+        if (!isVisible(element) || element.closest(excluded)) continue
+        for (const attribute of ['title', 'placeholder', 'aria-label']) {
+          const value = element.getAttribute(attribute) || ''
+          if (hangulRe.test(value)) findings.push(`${attribute}: ${value}`)
+        }
+      }
+    }
+    return [...new Set(findings)]
+  }, selectors)
+}
+
+const NON_KOREAN_TRACK2_LOCALES = [
+  {
+    locale: 'en',
+    pendingLabel: 'Pending PDFs',
+    docNotesLabel: 'Document Notes',
+    integrationsLabel: 'Integrations',
+    zoteroTitle: 'Zotero Web API v3 Sync',
+    conflictTitle: 'Zotero Sync Conflicts',
+  },
+  {
+    locale: 'ja',
+    pendingLabel: '保留PDF',
+    docNotesLabel: '文書ノート',
+    integrationsLabel: '連携',
+    zoteroTitle: 'Zotero Web API v3 同期',
+    conflictTitle: 'Zotero同期の競合を解決',
+  },
+  {
+    locale: 'zh-Hans',
+    pendingLabel: '待补 PDF',
+    docNotesLabel: '文档笔记',
+    integrationsLabel: '集成',
+    zoteroTitle: 'Zotero Web API v3 同步',
+    conflictTitle: 'Zotero 同步冲突解决',
+  },
+]
+
+for (const cfg of NON_KOREAN_TRACK2_LOCALES) {
+  test(`Track 2 UI surfaces render cleanly in ${cfg.locale} with zero Korean Hangul leakage`, async ({ page }) => {
+    const doc = {
+      ...makeDoc('doc-t2-i18n', 'Attention Is All You Need', {
+        citekey: 'vaswani2017attention',
+        citekey_locked: true,
+        entry_type: 'inproceedings',
+        title: 'Attention Is All You Need',
+        authors: ['Ashish Vaswani', 'Noam Shazeer'],
+        year: 2017,
+        venue: 'NeurIPS',
+        doi: '10.48550/arXiv.1706.03762',
+        arxiv_id: '1706.03762',
+        citation_count: 120000,
+      }),
+      metadata: {
+        title: 'Attention Is All You Need',
+        author: 'Ashish Vaswani',
+        user_tags: ['to-read'],
+        external_notes: [
+          {
+            id: 'note_i18n_1',
+            source: 'zotero',
+            title: 'Zotero Reading Note',
+            content_md: 'Key transformer takeaway.',
+            zotero_key: 'ZK_101',
+            updated_at: '2026-12-20T10:00:00Z',
+          },
+        ],
+        bibliography: {
+          citekey: 'vaswani2017attention',
+          citekey_locked: true,
+          entry_type: 'inproceedings',
+          title: 'Attention Is All You Need',
+          authors: ['Ashish Vaswani', 'Noam Shazeer'],
+          year: 2017,
+          venue: 'NeurIPS',
+          doi: '10.48550/arXiv.1706.03762',
+          arxiv_id: '1706.03762',
+          citation_count: 120000,
+        },
+      },
+    }
+
+    const pendingItems = [
+      {
+        id: 'pend-i18n-1',
+        source: 'doi',
+        title: 'Paywalled Reasoning Benchmark',
+        status: 'failed',
+        error_code: 'oa_pdf_not_found',
+        bibliography: {
+          citekey: 'smith2026benchmark',
+          title: 'Paywalled Reasoning Benchmark',
+          authors: ['Jane Smith'],
+          year: 2026,
+          doi: '10.1000/benchmark',
+        },
+      },
+    ]
+
+    const zoteroConnection = {
+      configured: true,
+      user_id: '555123',
+      library_type: 'user',
+      group_ids: ['9001'],
+      allow_group_folder_push: false,
+      enabled: true,
+      auto_sync_interval_min: 15,
+      remote_delete_policy: 'trash',
+      local_delete_policy: 'unlink_only',
+      prefer_local_api: true,
+      sync_notes: true,
+      sync_tags: true,
+      sync_auto_tags: false,
+      push_ai_tags: false,
+      sync_collections: true,
+      sync_pdfs: true,
+      last_library_version: 12,
+      group_versions: {},
+      last_synced_at: '2026-12-21T05:00:00Z',
+      last_status: 'ok',
+      last_error: null,
+      backoff_until: null,
+      updated_at: '2026-12-21T05:00:00Z',
+      has_api_key: true,
+      credential_storage: { available: true },
+      local_api_available: true,
+      delegated_to_remote: false,
+      open_conflicts_count: 2,
+    }
+
+    const zoteroConflicts = [
+      {
+        id: 'conf-i18n-field',
+        entity_type: 'item',
+        local_id: 'doc-t2-i18n',
+        doc_title: 'Attention Is All You Need',
+        zotero_library: 'user:555123',
+        zotero_key: 'ITEM_01',
+        conflict_kind: 'field_edit',
+        base: { bibliography: { title: 'Attention', venue: 'arXiv', year: 2017 }, user_tags: ['nlp'] },
+        local: { bibliography: { title: 'Attention Is All You Need', venue: 'NeurIPS', year: 2017 }, user_tags: ['nlp', 'core'] },
+        remote: { bibliography: { title: 'Attention Is All You Need (Zotero)', venue: 'NIPS', year: 2017 }, user_tags: ['nlp', 'zotero'] },
+        status: 'open',
+        resolution: null,
+        created_at: '2026-12-21T05:00:00Z',
+        resolved_at: null,
+      },
+      {
+        id: 'conf-i18n-note',
+        entity_type: 'note',
+        local_id: 'doc-t2-i18n',
+        doc_title: 'Attention Is All You Need',
+        zotero_library: 'user:555123',
+        zotero_key: 'NOTE_01',
+        conflict_kind: 'note_edit',
+        base: { note_hash: 'h0' },
+        local: { html: '<p>Local managed note summary</p>', hash: 'h1' },
+        remote: { html: '<p>Remote Zotero note summary</p>', markdown: 'Remote Zotero note summary', hash: 'h2' },
+        status: 'open',
+        resolution: null,
+        created_at: '2026-12-21T05:01:00Z',
+        resolved_at: null,
+      },
+    ]
+
+    await mockBaseRoutes(page, {
+      documents: [doc],
+      languageSettings: { ui_locale: cfg.locale, default_source_language: 'auto', target_language: cfg.locale === 'zh-Hans' ? 'zh-CN' : cfg.locale },
+    })
+    await page.route('**/api/library/pending-imports', route => route.fulfill({
+      json: { pending_imports: pendingItems, total: pendingItems.length },
+    }))
+    await page.route('**/api/library/doc-t2-i18n/primer*', route => route.fulfill({
+      json: { status: 'ready', hook: 'Transformer overview.' },
+    }))
+    await page.route('**/api/library/doc-t2-i18n/annotations*', route => route.fulfill({
+      json: { annotations: {}, memos: {}, revision: 1 },
+    }))
+    await page.route('**/api/library/doc-t2-i18n/bibliography*', route => {
+      if (route.request().method() === 'PATCH') {
+        return route.fulfill({
+          status: 409,
+          json: { detail: { code: 'citation_citekey_duplicate', params: { citekey: 'dup2026' } } },
+        })
+      }
+      return route.fulfill({ json: doc.metadata.bibliography })
+    })
+    await page.route('**/api/library/doc-t2-i18n/pdf', route => route.fulfill({
+      status: 200,
+      contentType: 'application/pdf',
+      body: SAMPLE_PDF_CITATION,
+    }))
+    await page.route('**/api/library/doc-t2-i18n/references', route => route.fulfill({
+      json: { references: { '1': 'A. Vaswani, N. Shazeer. Attention Is All You Need. NeurIPS, 2017.' } },
+    }))
+    await page.route('**/api/library/doc-t2-i18n/reference-ranking*', route => route.fulfill({
+      json: {
+        status: 'complete',
+        target_lang: 'en',
+        top: ['1'],
+        items: {
+          1: {
+            score: 95,
+            rank: 1,
+            relation: 'uses',
+            reason: 'Core architecture.',
+            concepts: ['self-attention'],
+            pages: [1],
+            entry_page: 1,
+            text: 'A. Vaswani, N. Shazeer. Attention Is All You Need. NeurIPS, 2017.',
+          },
+        },
+      },
+    }))
+    await page.route('**/api/zotero/connection*', route => route.fulfill({ json: zoteroConnection }))
+    await page.route('**/api/zotero/conflicts?*', route => route.fulfill({
+      json: { conflicts: zoteroConflicts, count: zoteroConflicts.length },
+    }))
+    await page.route('**/api/zotero/sync', route => route.fulfill({
+      json: {
+        pulled: 2,
+        pushed: 1,
+        merged: 0,
+        pending_pdfs: 1,
+        conflicts_opened: 2,
+        excluded_local_only: 1,
+        errors: [],
+      },
+    }))
+    await page.route('**/api/zotero/local/status', route => route.fulfill({
+      json: { available: true, zotero_version: '7.0.15' },
+    }))
+    await page.route('**/api/zotero/local/collections', route => route.fulfill({
+      json: {
+        collections: [{ key: 'C1', name: 'Transformers', parent_collection: null, num_items: 4 }],
+      },
+    }))
+
+    await gotoApp(page)
+    await expect(page.locator('html')).toHaveAttribute('lang', cfg.locale)
+
+    // 1. Library toolbar, Pending PDFs badge, user_tags filter bar, card kebab menu, bulk citation bar
+    await expect(page.locator('#lib-pending-pdfs-btn')).toContainText(cfg.pendingLabel)
+    await expect(page.locator('#library-user-tag-filters')).toBeVisible()
+    await expect.poll(() => findVisibleHangul(page, {
+      selectors: ['#lib-pending-pdfs-btn', '#lib-obsidian-export-btn', '#library-user-tag-filters', '.doc-card[data-id="doc-t2-i18n"]'],
+    })).toEqual([])
+
+    await page.locator('.doc-card[data-id="doc-t2-i18n"] .doc-card-kebab-btn').click()
+    await expect(page.locator('.library-row-action-menu:visible')).toBeVisible()
+    await expect.poll(() => findVisibleHangul(page, { selectors: ['.library-row-action-menu'] })).toEqual([])
+    await page.keyboard.press('Escape')
+
+    await page.locator('.doc-card[data-id="doc-t2-i18n"] .doc-card-check-btn').click()
+    await page.locator('#lib-select-export-citations-btn').click()
+    await expect(page.locator('#lib-select-export-menu')).toBeVisible()
+    await expect.poll(() => findVisibleHangul(page, {
+      selectors: ['#lib-select-cite-btn', '#lib-select-export-wrap'],
+    })).toEqual([])
+    await page.locator('#lib-select-close-btn').click()
+
+    // 2. Detail panel (bibliography, Overleaf bar, user_tags) + Bibliography Edit modal + duplicate error
+    await page.locator('.doc-card[data-id="doc-t2-i18n"]').click()
+    await expect(page.locator('#lib-detail-panel.open')).toBeVisible()
+    await expect(page.locator('#lib-detail-qi-citekey')).toContainText('vaswani2017attention')
+    await expect.poll(() => findVisibleHangul(page, {
+      selectors: ['#lib-detail-citation-bar', '#lib-detail-bib-edit-btn', '#lib-detail-quickinfo', '.lib-detail-user-tags-block'],
+    })).toEqual([])
+
+    await page.locator('#lib-detail-bib-edit-btn').click()
+    await expect(page.locator('#bibliography-edit-modal')).toBeVisible()
+    await page.locator('#bib-edit-citekey').fill('dup2026')
+    await page.locator('#bibliography-edit-save-btn').click()
+    await expect(page.locator('#bibliography-edit-error')).toBeVisible()
+    await expect.poll(() => findVisibleHangul(page, { selectors: ['#bibliography-edit-modal'] })).toEqual([])
+    await page.locator('#bibliography-edit-modal .close-btn').click()
+    await expect(page.locator('#bibliography-edit-modal')).toHaveCount(0)
+    await page.locator('#lib-detail-close-btn').click()
+
+    // 3. Add Document source modal + Citation Import modal (both tabs) + Pending PDFs drawer
+    await page.locator('#lib-upload-btn').click()
+    await page.locator('#lib-add-paper-btn').click()
+    await expect(page.locator('#document-source-modal')).toBeVisible()
+    await expect.poll(() => findVisibleHangul(page, { selectors: ['#document-source-modal'] })).toEqual([])
+
+    await page.locator('#document-source-citation').click()
+    await expect(page.locator('#citation-import-modal')).toBeVisible()
+    await expect.poll(() => findVisibleHangul(page, { selectors: ['#citation-import-modal'] })).toEqual([])
+    await page.locator('#citation-import-tab-file').click()
+    await expect.poll(() => findVisibleHangul(page, { selectors: ['#citation-import-modal'] })).toEqual([])
+    await page.keyboard.press('Escape')
+
+    await page.locator('#lib-pending-pdfs-btn').click()
+    await expect(page.locator('#pending-pdfs-drawer.open')).toBeVisible()
+    await expect(page.locator('.pending-pdf-card[data-pending-id="pend-i18n-1"] .pending-pdf-error')).toBeVisible()
+    await expect.poll(() => findVisibleHangul(page, { selectors: ['#pending-pdfs-drawer'] })).toEqual([])
+    await page.keyboard.press('Escape')
+
+    // 4. Obsidian export modal
+    await page.locator('#lib-obsidian-export-btn').click()
+    await expect(page.locator('#obsidian-export-modal')).toBeVisible()
+    await expect.poll(() => findVisibleHangul(page, { selectors: ['#obsidian-export-modal'] })).toEqual([])
+    await page.keyboard.press('Escape')
+
+    // 5. Notes page -> Document Notes tab & Add Note editor form
+    await page.locator('.sidebar-nav-item[data-page="notes"]').click()
+    await expect(page.locator('#page-notes.active')).toBeVisible()
+    const docNotesTab = page.locator('.notes-tab-btn[data-subtab="document-notes"]')
+    await expect(docNotesTab).toContainText(cfg.docNotesLabel)
+    await docNotesTab.click()
+    await expect(page.locator('.notes-doc-note-card[data-note-id="note_i18n_1"]')).toBeVisible()
+    await page.locator('.notes-doc-note-add-btn').click()
+    await expect(page.locator('.notes-doc-note-form')).toBeVisible()
+    await expect.poll(() => findVisibleHangul(page, {
+      selectors: ['.notes-tab-btn[data-subtab="document-notes"]', '.notes-document-notes-section'],
+    })).toEqual([])
+
+    // 6. Settings -> Integrations -> Zotero + Local API + Sync summary + Conflict Resolver modal
+    await page.locator('#sidebar-settings-btn').click()
+    await expect(page.locator('#settings-nav-integrations')).toContainText(cfg.integrationsLabel)
+    await page.locator('#settings-nav-integrations').click()
+    await expect(page.locator('#tab-integrations')).toBeVisible()
+    await expect(page.locator('#zotero-section-heading')).toHaveText(cfg.zoteroTitle)
+    await page.locator('#zotero-sync-now-btn').click()
+    await expect(page.locator('#zotero-sync-summary')).toBeVisible()
+    await page.locator('#zotero-local-check-btn').click()
+    await expect(page.locator('#zotero-local-collections-list')).toContainText('Transformers')
+    await expect.poll(() => findVisibleHangul(page, {
+      selectors: ['#settings-nav-integrations', '#tab-integrations'],
+    })).toEqual([])
+
+    await page.locator('#zotero-open-conflicts-btn').click()
+    const conflictModal = page.locator('#zotero-conflict-modal')
+    await expect(conflictModal).toBeVisible()
+    await expect(conflictModal.locator('#zotero-conflict-modal-title')).toHaveText(cfg.conflictTitle)
+    await expect.poll(() => findVisibleHangul(page, { selectors: ['#zotero-conflict-modal'] })).toEqual([])
+    await page.keyboard.press('Escape')
+    await page.locator('#close-settings-btn').click()
+
+    // 7. Viewer Track 2 surfaces: kebab Copy BibTeX / \cite{}, Export menu, Related Work sidebar
+    await page.evaluate(() => { location.hash = '#viewer?id=doc-t2-i18n' })
+    const reader = activeReader(page)
+    await expect(reader.locator('#viewer-screen.active')).toBeVisible()
+    await reader.locator('#toolbar-kebab-btn').click()
+    await reader.locator('#export-btn').click()
+    await expect(reader.locator('#export-format-menu')).toBeVisible()
+    await expect.poll(() => findVisibleHangul(page, {
+      reader: true,
+      selectors: ['#viewer-copy-bibtex-btn', '#viewer-copy-cite-btn', '#export-format-menu'],
+    })).toEqual([])
+    await page.keyboard.press('Escape')
+    await reader.locator('#outline-toggle-btn').click()
+    await reader.locator('[data-navigation="references"]').click()
+    await expect(reader.locator('#related-references-panel .related-reference').first()).toBeVisible()
+    await expect.poll(() => findVisibleHangul(page, {
+      reader: true,
+      selectors: ['#related-references-panel'],
+    })).toEqual([])
+  })
+}

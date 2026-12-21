@@ -85,5 +85,10 @@
   "zotero_collection_push_failed": "Failed to push a folder to Zotero collections.",
   "zotero_item_push_failed": "Failed to push a document to Zotero.",
   "zotero_note_push_failed": "Failed to push a managed note to Zotero.",
-  "zotero_local_ingest_failed": "Failed to import a local PDF from Zotero 7."
+  "zotero_local_ingest_failed": "Failed to import a local PDF from Zotero 7.",
+  "document_not_found": "Document not found.",
+  "invalid_pdf": "The file is not a valid PDF document.",
+  "pdf_too_large": "The PDF file exceeds the maximum allowed size.",
+  "folder_not_found": "The target folder could not be found.",
+  "general_document_mode_disabled": "General document mode is not enabled on this server."
 }

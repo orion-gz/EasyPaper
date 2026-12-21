@@ -61,7 +61,7 @@
   "zotero_not_configured": "Zotero同期はまだ設定されていません。",
   "zotero_api_key_missing": "Zotero APIキーがありません。設定からAPIキーを再入力してください。",
   "zotero_auth_failed": "ZoteroがAPIキーを拒否しました。キーとライブラリ権限を確認してください。",
-  "zotero_rate_limited": "Zotero APIのレート制限に達しました。待機時間の経過後に再試行してください。",
+  "zotero_rate_limited": "Zotero APIのレート制限に達しました。待機時間の経過後に自動で再同期されます。",
   "zotero_backoff_active": "前回のレート制限またはエラーによりZotero同期は待機中です。しばらく待ってから再試行してください。",
   "zotero_precondition_failed": "同期中にZotero項目がリモートで変更されました。もう一度同期を実行して競合を確認してください。",
   "zotero_api_error": "Zotero Web APIでエラーが発生しました。しばらくしてから再試行してください。",
@@ -80,10 +80,15 @@
   "zotero_conflict_already_resolved": "このZotero競合はすでに解決されています。",
   "zotero_invalid_resolution": "未対応の競合解決方法です。",
   "zotero_resolution_not_supported": "「両方を保持」はノートの競合でのみ利用できます。",
-  "zotero_group_push_disabled": "Zoteroグループライブラリへ変更を送信するには、設定で連携済みグループフォルダへのプッシュを有効にしてください。",
+  "zotero_group_push_disabled": "Zoteroグループライブラリへ変更をプッシュするには、設定で「連携済みグループフォルダへの更新プッシュを許可」を有効にしてください。",
   "zotero_note_copy_failed": "リモートのZoteroノートコピーを保存できませんでした。再試行してください。",
   "zotero_collection_push_failed": "一部のフォルダをZoteroコレクションへ送信できませんでした。",
   "zotero_item_push_failed": "一部の文書をZoteroへ送信できませんでした。",
   "zotero_note_push_failed": "一部の管理ノートをZoteroへ送信できませんでした。",
-  "zotero_local_ingest_failed": "Zotero 7からローカルPDFを取り込めませんでした。"
+  "zotero_local_ingest_failed": "Zotero 7からローカルPDFを取り込めませんでした。",
+  "document_not_found": "文書が見つかりませんでした。",
+  "invalid_pdf": "有効なPDFファイルではありません。",
+  "pdf_too_large": "PDFファイルのサイズが許可上限を超えています。",
+  "folder_not_found": "指定されたフォルダが見つかりませんでした。",
+  "general_document_mode_disabled": "このサーバーでは一般文書モードが有効になっていません。"
 }

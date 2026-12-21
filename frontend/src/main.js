@@ -9636,7 +9636,7 @@ async function renderLibrary() {
 // 렌더링 함수들이 있었지만 각 페이지 전용 모듈로 옮겨졌다.
 function formatChatSessionTime(isoString) {
   if (!isoString) return ''
-  return new Date(isoString).toLocaleString('ko-KR', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return formatDate(isoString, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 // ── 주석 조회 (메모 / 하이라이트 / 언더라인 목록) ───────────────────────
@@ -10547,7 +10547,7 @@ function createEmptyState(variant = 'library') {
 // created_at이 없거나 잘못된 문서는 'Invalid Date' 대신 대시를 보여준다.
 function formatDocAddedDate(value) {
   const date = value ? new Date(value) : null
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString('ko-KR', { year: 'numeric', month: 'short', day: 'numeric' }) : '—'
+  return date && !Number.isNaN(date.getTime()) ? formatDate(date, { year: 'numeric', month: 'short', day: 'numeric' }) : '—'
 }
 
 // 카드/리스트 뷰 공용: 문서 데이터로부터 두 뷰가 함께 쓰는 마크업 조각을 미리 계산한다.
