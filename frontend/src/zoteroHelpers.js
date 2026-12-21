@@ -28,8 +28,14 @@ const DIGITS_RE = /^[0-9]+$/
  * Build a clean PUT /api/zotero/connection payload from form state.
  * - Never sends an empty/whitespace api_key so stored credentials are preserved.
  * - Forces save_credentials=false when secure credential storage is unavailable.
+ * - Omits save_credentials when api_key is blank, storage is available, and the
+ *   user did not explicitly toggle save_credentials, avoiding silent persistence
+ *   of an in-memory session key during unrelated settings saves.
  */
-export function buildZoteroConnectionPayload(formState = {}, { credentialStorageAvailable = true } = {}) {
+export function buildZoteroConnectionPayload(
+  formState = {},
+  { credentialStorageAvailable = true, saveCredentialsDirty = false } = {},
+) {
   const userId = String(formState.user_id ?? '').trim()
   const rawKey = String(formState.api_key ?? '').trim()
 
@@ -58,7 +64,6 @@ export function buildZoteroConnectionPayload(formState = {}, { credentialStorage
   const payload = {
     user_id: userId,
     library_type: 'user',
-    save_credentials: Boolean(credentialStorageAvailable) && Boolean(formState.save_credentials),
     group_ids: groupIds,
     allow_group_folder_push: Boolean(formState.allow_group_folder_push),
     enabled: Boolean(formState.enabled),
@@ -76,6 +81,11 @@ export function buildZoteroConnectionPayload(formState = {}, { credentialStorage
 
   if (rawKey) {
     payload.api_key = rawKey
+    payload.save_credentials = Boolean(credentialStorageAvailable) && Boolean(formState.save_credentials)
+  } else if (!credentialStorageAvailable) {
+    payload.save_credentials = false
+  } else if (saveCredentialsDirty) {
+    payload.save_credentials = Boolean(formState.save_credentials)
   }
 
   return payload

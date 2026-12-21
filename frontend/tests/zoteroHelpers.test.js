@@ -78,6 +78,58 @@ test('buildZoteroConnectionPayload includes non-empty api_key and preserves save
   assert.equal(payload.local_delete_policy, 'mirror_trash')
 })
 
+test('buildZoteroConnectionPayload omits save_credentials on blank api_key unless explicitly toggled or storage unavailable', () => {
+  const baseState = {
+    user_id: '42',
+    api_key: '',
+    save_credentials: true,
+    group_ids: [],
+    allow_group_folder_push: false,
+    enabled: true,
+    auto_sync_interval_min: 15,
+    remote_delete_policy: 'trash',
+    local_delete_policy: 'unlink_only',
+    prefer_local_api: true,
+    sync_notes: true,
+    sync_tags: true,
+    sync_auto_tags: false,
+    push_ai_tags: false,
+    sync_collections: true,
+    sync_pdfs: true,
+  }
+
+  // Blank api_key + storage available + not dirty -> omit save_credentials
+  const omitted = buildZoteroConnectionPayload(baseState, {
+    credentialStorageAvailable: true,
+    saveCredentialsDirty: false,
+  })
+  assert.equal(Object.hasOwn(omitted, 'api_key'), false)
+  assert.equal(Object.hasOwn(omitted, 'save_credentials'), false)
+
+  // Blank api_key + storage available + explicitly toggled to false -> send save_credentials: false
+  const explicitOptOut = buildZoteroConnectionPayload(
+    { ...baseState, save_credentials: false },
+    { credentialStorageAvailable: true, saveCredentialsDirty: true },
+  )
+  assert.equal(Object.hasOwn(explicitOptOut, 'api_key'), false)
+  assert.equal(explicitOptOut.save_credentials, false)
+
+  // Blank api_key + storage available + explicitly toggled to true -> send save_credentials: true
+  const explicitOptIn = buildZoteroConnectionPayload(
+    { ...baseState, save_credentials: true },
+    { credentialStorageAvailable: true, saveCredentialsDirty: true },
+  )
+  assert.equal(explicitOptIn.save_credentials, true)
+
+  // Non-empty api_key + storage available + not dirty -> sends save_credentials matching checkbox
+  const withNewKey = buildZoteroConnectionPayload(
+    { ...baseState, api_key: 'new-key', save_credentials: false },
+    { credentialStorageAvailable: true, saveCredentialsDirty: false },
+  )
+  assert.equal(withNewKey.api_key, 'new-key')
+  assert.equal(withNewKey.save_credentials, false)
+})
+
 test('computeFieldEditDiffRows isolates conflicting bibliography, user_tags, and collection fields', () => {
   const conflict = {
     conflict_kind: 'field_edit',

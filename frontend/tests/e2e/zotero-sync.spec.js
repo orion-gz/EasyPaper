@@ -108,9 +108,13 @@ test('Settings -> Integrations -> Zotero renders defaults, storage warning, remo
   await page.locator('#settings-nav-integrations').click()
   await expect(page.locator('#tab-integrations')).toBeVisible()
 
-  // API key field must NEVER prefill an existing secret, and must show saved status badge
+  // API key field must NEVER prefill an existing secret, must show saved status badge,
+  // and must preserve the "Leave blank to keep existing key" placeholder past i18n MutationObserver
   await expect(page.locator('#zotero-api-key')).toHaveValue('')
   await expect(page.locator('#zotero-api-key-status')).toBeVisible()
+  await expect(page.locator('#zotero-api-key')).toHaveAttribute('placeholder', 'Leave blank to keep existing key')
+  await page.waitForTimeout(50)
+  await expect(page.locator('#zotero-api-key')).toHaveAttribute('placeholder', 'Leave blank to keep existing key')
   await expect(page.locator('#zotero-user-id')).toHaveValue('123456')
 
   // Credential storage unavailable warning shown and save_credentials disabled + unchecked
@@ -372,6 +376,18 @@ test('Sync now shows structured summary including excluded_local_only and Confli
   await fieldCard.locator('[data-resolution="keep_local"]').click()
   await expect(fieldCard).toHaveCount(0)
 
+  // Focus must remain trapped inside the conflict modal (not dropped to document.body) after non-final resolution
+  const activeTagAfterFirstResolve = await page.evaluate(() => ({
+    inModal: Boolean(document.getElementById('zotero-conflict-modal')?.contains(document.activeElement)),
+    isBody: document.activeElement === document.body,
+  }))
+  expect(activeTagAfterFirstResolve).toEqual({ inModal: true, isBody: false })
+  await page.keyboard.press('Tab')
+  const stillInModalAfterTab = await page.evaluate(() =>
+    Boolean(document.getElementById('zotero-conflict-modal')?.contains(document.activeElement)),
+  )
+  expect(stillInModalAfterTab).toBe(true)
+
   // Note edit conflict shows preservation hint + Keep Both button
   const noteCard = modal.locator('.zotero-conflict-card[data-conflict-id="conf-note-1"]')
   await expect(noteCard).toContainText('EasyPaper local memo content')
@@ -471,4 +487,167 @@ test('Zotero 7 Local API panel checks status, loads selective collections, and i
   expect(Object.keys(importBodies[0]).sort()).toEqual(['collection_keys', 'fetch_pdfs'])
   expect(importBodies[0]).toEqual({ collection_keys: ['SUB1'], fetch_pdfs: true })
   await expect(page.locator('#zotero-local-import-summary')).toContainText('5')
+})
+
+test('session-only save_credentials opt-out survives tab switching and is omitted on unrelated saves', async ({ page }) => {
+  let connState = makeConnection({
+    configured: true,
+    user_id: '123456',
+    has_api_key: true,
+    credential_storage: { available: true },
+  })
+  const putBodies = []
+
+  await mockBaseRoutes(page, {
+    documents: [],
+    languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'en' },
+  })
+  await page.route('**/api/zotero/connection*', route => {
+    const method = route.request().method()
+    if (method === 'GET') return route.fulfill({ json: connState })
+    if (method === 'PUT') {
+      const body = route.request().postDataJSON()
+      putBodies.push(body)
+      connState = {
+        ...connState,
+        sync_auto_tags: body.sync_auto_tags ?? connState.sync_auto_tags,
+      }
+      return route.fulfill({ json: connState })
+    }
+    return route.fallback()
+  })
+
+  await gotoApp(page)
+  await page.locator('#sidebar-settings-btn').click()
+  await page.locator('#settings-nav-integrations').click()
+  await expect(page.locator('#zotero-save-credentials')).toBeChecked()
+  await expect(page.locator('#zotero-api-key')).toHaveAttribute('placeholder', 'Leave blank to keep existing key')
+
+  // Explicitly uncheck save_credentials and save -> sends save_credentials: false
+  await page.locator('#zotero-save-credentials').locator('..').click()
+  await expect(page.locator('#zotero-save-credentials')).not.toBeChecked()
+  await page.locator('#zotero-save-btn').click()
+  await expect.poll(() => putBodies.length).toBe(1)
+  expect(putBodies[0].save_credentials).toBe(false)
+
+  // Switch away to General tab and back to Integrations -> refresh() must preserve unchecked opt-out
+  await page.locator('#settings-nav-general').click()
+  await page.locator('#settings-nav-integrations').click()
+  await expect(page.locator('#zotero-save-credentials')).not.toBeChecked()
+
+  // Make an unrelated setting change (leaving api_key blank) -> save_credentials must be omitted
+  await page.locator('#zotero-sync-auto-tags').locator('..').click()
+  await page.locator('#zotero-save-btn').click()
+  await expect.poll(() => putBodies.length).toBe(2)
+  expect(Object.hasOwn(putBodies[1], 'save_credentials')).toBe(false)
+  expect(putBodies[1].sync_auto_tags).toBe(true)
+  await expect(page.locator('#zotero-save-credentials')).not.toBeChecked()
+})
+
+test('concurrent conflict resolution keeps in-flight card disabled across re-renders and displays error on failure', async ({ page }) => {
+  const connState = makeConnection({
+    configured: true,
+    user_id: '555123',
+    has_api_key: true,
+    open_conflicts_count: 2,
+  })
+  let openConflicts = [
+    {
+      id: 'conf-a',
+      entity_type: 'item',
+      local_id: 'doc-a',
+      doc_title: 'Conflict Paper A',
+      zotero_library: 'user:555123',
+      zotero_key: 'ITEM_A',
+      conflict_kind: 'field_edit',
+      base: { bibliography: { title: 'Base A' } },
+      local: { bibliography: { title: 'Local A' } },
+      remote: { bibliography: { title: 'Remote A' } },
+      status: 'open',
+      resolution: null,
+      created_at: '2026-12-21T05:00:00Z',
+      resolved_at: null,
+    },
+    {
+      id: 'conf-b',
+      entity_type: 'item',
+      local_id: 'doc-b',
+      doc_title: 'Conflict Paper B (Group)',
+      zotero_library: 'group:9001',
+      zotero_key: 'ITEM_B',
+      conflict_kind: 'field_edit',
+      base: { bibliography: { title: 'Base B' } },
+      local: { bibliography: { title: 'Local B' } },
+      remote: { bibliography: { title: 'Remote B' } },
+      status: 'open',
+      resolution: null,
+      created_at: '2026-12-21T05:01:00Z',
+      resolved_at: null,
+    },
+  ]
+
+  let releaseConflictB
+  const conflictBStarted = new Promise(resolve => {
+    releaseConflictB = resolve
+  })
+  let resolveBFulfill
+
+  await mockBaseRoutes(page, {
+    documents: [],
+    languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'en' },
+  })
+  await page.route('**/api/zotero/connection*', route => route.fulfill({ json: connState }))
+  await page.route('**/api/zotero/conflicts?*', route => route.fulfill({
+    json: { conflicts: openConflicts, count: openConflicts.length },
+  }))
+  await page.route('**/api/zotero/conflicts/conf-a/resolve', route => {
+    openConflicts = openConflicts.filter(c => c.id !== 'conf-a')
+    return route.fulfill({
+      json: { id: 'conf-a', status: 'resolved', resolution: 'keep_local' },
+    })
+  })
+  await page.route('**/api/zotero/conflicts/conf-b/resolve', async route => {
+    releaseConflictB()
+    await new Promise(resolve => { resolveBFulfill = resolve })
+    return route.fulfill({
+      status: 409,
+      json: {
+        detail: {
+          code: 'zotero_group_push_disabled',
+          params: {},
+          fallback: 'Pushing changes to a Zotero Group Library requires enabling allow_group_folder_push.',
+        },
+      },
+    })
+  })
+
+  await gotoApp(page)
+  await page.locator('#sidebar-settings-btn').click()
+  await page.locator('#settings-nav-integrations').click()
+  await page.locator('#zotero-open-conflicts-btn').click()
+
+  const modal = page.locator('#zotero-conflict-modal')
+  const cardA = modal.locator('.zotero-conflict-card[data-conflict-id="conf-a"]')
+  const cardB = modal.locator('.zotero-conflict-card[data-conflict-id="conf-b"]')
+  await expect(cardA).toBeVisible()
+  await expect(cardB).toBeVisible()
+
+  // Start resolving B (kept in-flight), then resolve A immediately so renderConflictList() runs while B is pending
+  await cardB.locator('[data-resolution="keep_local"]').click()
+  await conflictBStarted
+  await expect(cardB.locator('[data-resolution="keep_local"]')).toBeDisabled()
+
+  await cardA.locator('[data-resolution="keep_local"]').click()
+  await expect(cardA).toHaveCount(0)
+
+  // After A's resolution re-rendered the list, B must STILL be disabled while in flight
+  await expect(cardB.locator('[data-resolution="keep_local"]')).toBeDisabled()
+  await expect(cardB.locator('[data-resolution="keep_remote"]')).toBeDisabled()
+
+  // Now fail B -> error message must appear on the re-rendered card B and buttons must re-enable
+  resolveBFulfill()
+  await expect(cardB.locator('.zotero-conflict-card-error')).toBeVisible()
+  await expect(cardB.locator('.zotero-conflict-card-error')).toContainText(/group/i)
+  await expect(cardB.locator('[data-resolution="keep_local"]')).toBeEnabled()
+  await expect(cardB.locator('[data-resolution="keep_remote"]')).toBeEnabled()
 })

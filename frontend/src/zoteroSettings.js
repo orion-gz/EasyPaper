@@ -205,6 +205,10 @@ export function createZoteroSettingsController({
   let localCollections = []
   let selectedLocalCollectionKeys = new Set()
   let openConflicts = []
+  const resolvingConflictIds = new Set()
+  const conflictErrors = new Map()
+  let saveCredentialsDirty = false
+  let sessionSaveCredentialsPreference = null
 
   // Async session tokens & busy flags
   let refreshSessionToken = 0
@@ -305,12 +309,14 @@ export function createZoteroSettingsController({
     // Security guarantee: NEVER prefill an existing secret.
     apiKeyInput.value = ''
     if (conn.has_api_key) {
+      apiKeyInput.dataset.i18nPlaceholder = 'settings:zotero.apiKeyKeepPlaceholder'
       apiKeyInput.placeholder = t('settings:zotero.apiKeyKeepPlaceholder')
       if (apiKeyStatus) {
         apiKeyStatus.textContent = t('settings:zotero.apiKeySaved')
         apiKeyStatus.classList.remove('hidden')
       }
     } else {
+      apiKeyInput.dataset.i18nPlaceholder = 'settings:zotero.apiKeyPlaceholder'
       apiKeyInput.placeholder = t('settings:zotero.apiKeyPlaceholder')
       if (apiKeyStatus) {
         apiKeyStatus.textContent = ''
@@ -491,8 +497,16 @@ export function createZoteroSettingsController({
     renderApiKeyState()
 
     const storageAvailable = conn.credential_storage?.available !== false
-    if (saveCredentialsCheckbox && !preserveSaveCredentialsChoice) {
-      saveCredentialsCheckbox.checked = storageAvailable
+    if (!storageAvailable) {
+      sessionSaveCredentialsPreference = null
+      saveCredentialsDirty = false
+      if (saveCredentialsCheckbox) saveCredentialsCheckbox.checked = false
+    } else if (saveCredentialsCheckbox) {
+      if (sessionSaveCredentialsPreference !== null) {
+        saveCredentialsCheckbox.checked = sessionSaveCredentialsPreference
+      } else if (!preserveSaveCredentialsChoice) {
+        saveCredentialsCheckbox.checked = true
+      }
     }
 
     if (enabledCheckbox) enabledCheckbox.checked = Boolean(conn.enabled)
@@ -805,19 +819,26 @@ export function createZoteroSettingsController({
         sync_collections: Boolean(syncCollectionsCheckbox?.checked),
         sync_pdfs: Boolean(syncPdfsCheckbox?.checked),
       },
-      { credentialStorageAvailable: storageAvailable },
+      {
+        credentialStorageAvailable: storageAvailable,
+        saveCredentialsDirty,
+      },
     )
 
+    const token = ++refreshSessionToken
     saveInFlight = true
     updateMutationControlStates()
     setInlineMessage(formStatusEl, t('settings:zotero.saving'), 'info')
 
     try {
       const updated = await zoteroFetch('/connection', { method: 'PUT', body: payload })
+      if (token !== refreshSessionToken) return
+      saveCredentialsDirty = false
       applyConnectionToForm(updated, { preserveSaveCredentialsChoice: true })
       setInlineMessage(formStatusEl, t('settings:zotero.saved'), 'success')
       showToast?.(t('settings:zotero.saved'), 'success')
     } catch (err) {
+      if (token !== refreshSessionToken) return
       setInlineMessage(formStatusEl, err?.message || t('errors:unknown'), 'error')
       showToast?.(err?.message || t('errors:unknown'), 'error')
     } finally {
@@ -828,6 +849,7 @@ export function createZoteroSettingsController({
 
   async function handleSyncNow() {
     if (conn.delegated_to_remote || syncInFlight || !conn.configured || !conn.has_api_key) return
+    const syncToken = ++refreshSessionToken
     syncInFlight = true
     updateMutationControlStates()
     if (syncNowBtn) syncNowBtn.textContent = t('settings:zotero.syncingNow')
@@ -835,11 +857,14 @@ export function createZoteroSettingsController({
 
     try {
       const summary = await zoteroFetch('/sync', { method: 'POST', body: { dry_run: false, force: false } })
+      if (syncToken !== refreshSessionToken) return
       // Refresh connection state (last_synced_at, open_conflicts_count, backoff_until)
       try {
         const refreshedConn = await zoteroFetch('/connection')
+        if (syncToken !== refreshSessionToken) return
         applyConnectionToForm(refreshedConn, { preserveSaveCredentialsChoice: true })
       } catch {
+        if (syncToken !== refreshSessionToken) return
         // Still render sync summary even if connection refresh fails
         conn.open_conflicts_count = Math.max(Number(conn.open_conflicts_count || 0), Number(summary.conflicts_opened || 0))
         renderOpenConflictsBadge()
@@ -855,6 +880,7 @@ export function createZoteroSettingsController({
         hasErrors ? 'warning' : 'success',
       )
     } catch (err) {
+      if (syncToken !== refreshSessionToken) return
       setInlineMessage(formStatusEl, err?.message || t('errors:unknown'), 'error')
       showToast?.(err?.message || t('errors:unknown'), 'error')
     } finally {
@@ -874,19 +900,27 @@ export function createZoteroSettingsController({
     })
     if (!confirmed) return
 
+    const token = ++refreshSessionToken
+    testSessionToken += 1
+    localCheckToken += 1
     disconnectInFlight = true
     updateMutationControlStates()
     try {
       await zoteroFetch('/connection?unlink=false', { method: 'DELETE' })
+      if (token !== refreshSessionToken) return
       discoveredGroups = []
       selectedGroupIds.clear()
+      sessionSaveCredentialsPreference = null
+      saveCredentialsDirty = false
       renderSyncSummary(null)
       setInlineMessage(testResultEl, '', '')
       const refreshed = await zoteroFetch('/connection').catch(() => defaultConnectionState())
+      if (token !== refreshSessionToken) return
       applyConnectionToForm(refreshed)
       setInlineMessage(formStatusEl, t('settings:zotero.disconnected'), 'info')
       showToast?.(t('settings:zotero.disconnected'), 'success')
     } catch (err) {
+      if (token !== refreshSessionToken) return
       setInlineMessage(formStatusEl, err?.message || t('errors:unknown'), 'error')
       showToast?.(err?.message || t('errors:unknown'), 'error')
     } finally {
@@ -1098,10 +1132,11 @@ export function createZoteroSettingsController({
     return columns
   }
 
-  function buildResolutionActions(conflict, cardErrorEl, card) {
+  function buildResolutionActions(conflict) {
     const actions = document.createElement('div')
     actions.className = 'zotero-conflict-actions'
     const kind = conflict.conflict_kind
+    const isBusy = resolvingConflictIds.has(conflict.id)
 
     const specs = []
     if (kind === 'field_edit') {
@@ -1125,14 +1160,35 @@ export function createZoteroSettingsController({
       btn.className = `btn ${styleClass}`
       btn.dataset.resolution = resolution
       btn.textContent = label
-      btn.disabled = Boolean(conn.delegated_to_remote)
+      btn.disabled = Boolean(conn.delegated_to_remote) || isBusy
       btn.addEventListener('click', () => {
-        void handleResolveConflict(conflict.id, resolution, card, cardErrorEl)
+        void handleResolveConflict(conflict.id, resolution)
       })
       actions.appendChild(btn)
     }
 
     return actions
+  }
+
+  function focusNextConflictTarget(preferredIndex = 0) {
+    if (!conflictModal || !conflictModal.classList.contains('is-visible')) return
+    const cards = Array.from(conflictListEl?.querySelectorAll('.zotero-conflict-card') || [])
+    if (cards.length > 0) {
+      const boundedIdx = Math.max(0, Math.min(preferredIndex, cards.length - 1))
+      const preferredBtn = cards[boundedIdx]?.querySelector('button[data-resolution]:not([disabled])')
+      if (preferredBtn instanceof HTMLElement && isElementVisible(preferredBtn)) {
+        preferredBtn.focus()
+        return
+      }
+      const anyEnabledBtn = conflictListEl?.querySelector('button[data-resolution]:not([disabled])')
+      if (anyEnabledBtn instanceof HTMLElement && isElementVisible(anyEnabledBtn)) {
+        anyEnabledBtn.focus()
+        return
+      }
+    }
+    if (conflictCloseBtn && isElementVisible(conflictCloseBtn)) {
+      conflictCloseBtn.focus()
+    }
   }
 
   function renderConflictList() {
@@ -1153,6 +1209,9 @@ export function createZoteroSettingsController({
       card.className = 'zotero-conflict-card'
       card.dataset.conflictId = conflict.id
       card.dataset.conflictKind = conflict.conflict_kind
+      if (resolvingConflictIds.has(conflict.id)) {
+        card.dataset.resolving = 'true'
+      }
 
       const header = document.createElement('div')
       header.className = 'zotero-conflict-card-header'
@@ -1185,22 +1244,36 @@ export function createZoteroSettingsController({
         card.appendChild(renderDeleteConflictBody(conflict))
       }
 
+      const errMsg = conflictErrors.get(conflict.id) || ''
       const cardErrorEl = document.createElement('p')
-      cardErrorEl.className = 'zotero-conflict-card-error hidden'
+      cardErrorEl.className = 'zotero-conflict-card-error' + (errMsg ? '' : ' hidden')
       cardErrorEl.setAttribute('role', 'alert')
+      cardErrorEl.textContent = errMsg
 
-      card.append(cardErrorEl, buildResolutionActions(conflict, cardErrorEl, card))
+      card.append(cardErrorEl, buildResolutionActions(conflict))
       conflictListEl.appendChild(card)
     }
   }
 
-  async function handleResolveConflict(conflictId, resolution, card, cardErrorEl) {
+  async function handleResolveConflict(conflictId, resolution) {
+    if (resolvingConflictIds.has(conflictId) || conn.delegated_to_remote) return
     const sessionToken = conflictModalSessionToken
-    const buttons = Array.from(card.querySelectorAll('button[data-resolution]'))
-    for (const btn of buttons) btn.disabled = true
-    if (cardErrorEl) {
-      cardErrorEl.textContent = ''
-      cardErrorEl.classList.add('hidden')
+    resolvingConflictIds.add(conflictId)
+    conflictErrors.delete(conflictId)
+
+    // Immediately disable this card's controls in-place without disturbing focus on sibling cards
+    const liveCard = Array.from(conflictListEl?.querySelectorAll('.zotero-conflict-card') || [])
+      .find(el => el.dataset.conflictId === conflictId)
+    if (liveCard) {
+      liveCard.dataset.resolving = 'true'
+      for (const btn of liveCard.querySelectorAll('button[data-resolution]')) {
+        btn.disabled = true
+      }
+      const errEl = liveCard.querySelector('.zotero-conflict-card-error')
+      if (errEl) {
+        errEl.textContent = ''
+        errEl.classList.add('hidden')
+      }
     }
 
     try {
@@ -1209,29 +1282,68 @@ export function createZoteroSettingsController({
         body: { resolution },
       })
       if (sessionToken !== conflictModalSessionToken) return
+      const removedIndex = openConflicts.findIndex(c => c.id === conflictId)
+      const activeBefore = document.activeElement
+      const activeConflictId = activeBefore?.closest?.('.zotero-conflict-card')?.dataset?.conflictId || null
+      const activeResolution = activeBefore?.dataset?.resolution || null
+      const activeWasInsideRemovedCard = activeConflictId === conflictId
+      const activeWasDetachedOrOutside = !activeBefore || activeBefore === document.body || !conflictModal?.contains(activeBefore)
+
+      resolvingConflictIds.delete(conflictId)
+      conflictErrors.delete(conflictId)
       openConflicts = openConflicts.filter(c => c.id !== conflictId)
       conn.open_conflicts_count = openConflicts.length
       renderOpenConflictsBadge()
       renderConflictList()
+
+      // Keep focus cleanly inside the modal after DOM replacement
+      if (activeWasInsideRemovedCard || activeWasDetachedOrOutside) {
+        focusNextConflictTarget(removedIndex >= 0 ? removedIndex : 0)
+      } else if (activeConflictId && activeResolution) {
+        const preservedBtn = Array.from(conflictListEl?.querySelectorAll('.zotero-conflict-card') || [])
+          .find(el => el.dataset.conflictId === activeConflictId)
+          ?.querySelector(`button[data-resolution="${activeResolution}"]:not([disabled])`)
+        if (preservedBtn instanceof HTMLElement && isElementVisible(preservedBtn)) {
+          preservedBtn.focus()
+        } else {
+          focusNextConflictTarget(removedIndex >= 0 ? removedIndex : 0)
+        }
+      } else if (!conflictModal?.contains(document.activeElement)) {
+        focusNextConflictTarget(removedIndex >= 0 ? removedIndex : 0)
+      }
+
       invalidateLibraryGetCache()
       await refreshLibrary?.()
       showToast?.(t('settings:zotero.conflicts.resolvedToast'), 'success')
-      if (!openConflicts.length) {
-        conflictCloseBtn?.focus()
-      }
     } catch (err) {
       if (sessionToken !== conflictModalSessionToken) return
-      if (cardErrorEl) {
-        cardErrorEl.textContent = err?.message || t('errors:unknown')
-        cardErrorEl.classList.remove('hidden')
+      const activeBefore = document.activeElement
+      const activeConflictId = activeBefore?.closest?.('.zotero-conflict-card')?.dataset?.conflictId || null
+      const activeResolution = activeBefore?.dataset?.resolution || null
+      resolvingConflictIds.delete(conflictId)
+      conflictErrors.set(conflictId, err?.message || t('errors:unknown'))
+      renderConflictList()
+      if (!conflictModal?.contains(document.activeElement)) {
+        const preservedBtn = activeConflictId && activeResolution
+          ? Array.from(conflictListEl?.querySelectorAll('.zotero-conflict-card') || [])
+              .find(el => el.dataset.conflictId === activeConflictId)
+              ?.querySelector(`button[data-resolution="${activeResolution}"]:not([disabled])`)
+          : null
+        if (preservedBtn instanceof HTMLElement && isElementVisible(preservedBtn)) {
+          preservedBtn.focus()
+        } else {
+          const failedIdx = openConflicts.findIndex(c => c.id === conflictId)
+          focusNextConflictTarget(failedIdx >= 0 ? failedIdx : 0)
+        }
       }
-      for (const btn of buttons) btn.disabled = Boolean(conn.delegated_to_remote)
     }
   }
 
   async function openConflictModal(triggerEl = null) {
     if (!conflictModal) return
     const sessionToken = ++conflictModalSessionToken
+    resolvingConflictIds.clear()
+    conflictErrors.clear()
     conflictReturnFocusEl = triggerEl || document.activeElement
 
     if (conflictListEl) {
@@ -1267,6 +1379,8 @@ export function createZoteroSettingsController({
   function closeConflictModal() {
     if (!conflictModal) return
     conflictModalSessionToken += 1
+    resolvingConflictIds.clear()
+    conflictErrors.clear()
     const savedReturnEl = conflictReturnFocusEl
     conflictReturnFocusEl = null
     setModalVisible?.(conflictModal, false)
@@ -1299,6 +1413,10 @@ export function createZoteroSettingsController({
   // Event bindings
   form?.addEventListener('submit', event => {
     void handleSaveConnection(event)
+  })
+  saveCredentialsCheckbox?.addEventListener('change', () => {
+    saveCredentialsDirty = true
+    sessionSaveCredentialsPreference = Boolean(saveCredentialsCheckbox.checked)
   })
   testBtn?.addEventListener('click', () => {
     void handleTestConnection()
@@ -1339,7 +1457,15 @@ export function createZoteroSettingsController({
   conflictModal?.addEventListener('click', event => {
     if (event.target === conflictModal) closeConflictModal()
   })
-  conflictModal?.addEventListener('keydown', event => {
+
+  document.addEventListener('keydown', event => {
+    if (
+      !conflictModal ||
+      !conflictModal.classList.contains('is-visible') ||
+      conflictModal.classList.contains('hidden')
+    ) {
+      return
+    }
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
@@ -1350,29 +1476,26 @@ export function createZoteroSettingsController({
     const focusable = Array.from(conflictModal.querySelectorAll(FOCUSABLE_SELECTOR)).filter(isElementVisible)
     if (!focusable.length) {
       event.preventDefault()
+      event.stopPropagation()
       return
     }
     const first = focusable[0]
     const last = focusable[focusable.length - 1]
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first.focus()
-    }
-  })
-
-  document.addEventListener('keydown', event => {
-    if (
-      event.key === 'Escape' &&
-      conflictModal &&
-      conflictModal.classList.contains('is-visible') &&
-      !conflictModal.classList.contains('hidden')
-    ) {
+    const active = document.activeElement
+    if (!conflictModal.contains(active)) {
       event.preventDefault()
       event.stopPropagation()
-      closeConflictModal()
+      ;(event.shiftKey ? last : first).focus()
+      return
+    }
+    if (event.shiftKey && active === first) {
+      event.preventDefault()
+      event.stopPropagation()
+      last.focus()
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault()
+      event.stopPropagation()
+      first.focus()
     }
   }, true)
 
