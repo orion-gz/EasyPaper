@@ -4,11 +4,13 @@ optimistic concurrency, rate-limit backoff tracking, and streaming size caps.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import ipaddress
 import math
 import re
+import socket
 from typing import Any
 from urllib.parse import quote, urlsplit
 import uuid
@@ -27,6 +29,7 @@ _ERROR_DETAIL_MAX_CHARS = 256
 _LIBRARY_PREFIX_RE = re.compile(r"^(?:users|groups)/[0-9]+\Z")
 _USER_ID_RE = re.compile(r"^[0-9]+\Z")
 _ITEM_KEY_RE = re.compile(r"^[A-Za-z0-9]+\Z")
+_NUMERIC_IPV4_LABEL_RE = re.compile(r"^(?:0[xX][0-9a-fA-F]+|[0-9]+)\Z")
 _BLOCKED_REDIRECT_HOSTS = frozenset({"localhost", "localhost.localdomain"})
 
 
@@ -198,7 +201,68 @@ def _parse_int_header(headers: httpx.Headers, name: str, default: int | None = N
         return default
 
 
-def _validate_attachment_redirect_url(location: str, *, redact_secret: str) -> str:
+def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return (
+        ip.is_global
+        and not ip.is_multicast
+        and not ip.is_unspecified
+        and not ip.is_private
+        and not ip.is_loopback
+        and not ip.is_link_local
+        and not ip.is_reserved
+    )
+
+
+def _is_non_canonical_ipv4_literal(hostname: str) -> bool:
+    """Detect non-canonical IPv4 forms (e.g. `127.1`, `2130706433`, `0x7f000001`, `0177.0.0.1`)."""
+    try:
+        ipaddress.ip_address(hostname)
+        return False
+    except ValueError:
+        pass
+    labels = hostname.split(".")
+    if 1 <= len(labels) <= 4 and all(_NUMERIC_IPV4_LABEL_RE.fullmatch(label) for label in labels):
+        return True
+    try:
+        socket.inet_aton(hostname)
+        return True
+    except OSError:
+        return False
+
+
+async def _resolve_host_ips(hostname: str, port: int) -> list[str]:
+    """Resolve a redirect hostname to IP address strings via the running event loop."""
+    loop = asyncio.get_running_loop()
+    infos = await loop.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+    return [str(info[4][0]) for info in infos if info and len(info) >= 5 and info[4]]
+
+
+def _validate_redirect_peer(response: httpx.Response, *, redact_secret: str) -> None:
+    """Re-check the connected socket peer IP to close DNS rebinding gaps."""
+    stream = response.extensions.get("network_stream")
+    peer = stream.get_extra_info("server_addr") if stream and hasattr(stream, "get_extra_info") else None
+    if not peer:
+        return  # Mock transports and some platform transports expose no socket metadata.
+    raw_host = peer[0] if isinstance(peer, (tuple, list)) and peer else peer
+    try:
+        ip = ipaddress.ip_address(str(raw_host))
+    except ValueError:
+        raise ZoteroAPIError(
+            "Rejected unparseable connected peer during Zotero attachment download",
+            code="zotero_redirect_rejected",
+            redact_secret=redact_secret,
+        ) from None
+    if not _is_public_ip(ip):
+        raise ZoteroAPIError(
+            "Rejected private or loopback connected peer during Zotero attachment download",
+            code="zotero_redirect_rejected",
+            redact_secret=redact_secret,
+        )
+
+
+async def _validate_attachment_redirect_url(location: str, *, redact_secret: str) -> str:
     if not location or any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in location):
         raise ZoteroAPIError(
             "Invalid redirect URL from Zotero attachment download",
@@ -232,12 +296,51 @@ def _validate_attachment_redirect_url(location: str, *, redact_secret: str) -> s
         ip = ipaddress.ip_address(hostname)
     except ValueError:
         ip = None
-    if ip is not None and (not ip.is_global or ip.is_multicast or ip.is_unspecified):
+    if ip is not None:
+        if not _is_public_ip(ip):
+            raise ZoteroAPIError(
+                "Rejected private or loopback redirect during Zotero attachment download",
+                code="zotero_redirect_rejected",
+                redact_secret=redact_secret,
+            )
+        return location
+
+    if _is_non_canonical_ipv4_literal(hostname):
         raise ZoteroAPIError(
-            "Rejected private or loopback redirect during Zotero attachment download",
+            "Rejected non-canonical IPv4 redirect during Zotero attachment download",
             code="zotero_redirect_rejected",
             redact_secret=redact_secret,
         )
+
+    try:
+        resolved_ips = await _resolve_host_ips(hostname, parsed.port or 443)
+    except OSError:
+        raise ZoteroAPIError(
+            "Failed to resolve redirect host during Zotero attachment download",
+            code="zotero_redirect_rejected",
+            redact_secret=redact_secret,
+        ) from None
+    if not resolved_ips:
+        raise ZoteroAPIError(
+            "Failed to resolve redirect host during Zotero attachment download",
+            code="zotero_redirect_rejected",
+            redact_secret=redact_secret,
+        )
+    for raw_ip in resolved_ips:
+        try:
+            resolved_ip = ipaddress.ip_address(raw_ip)
+        except ValueError:
+            raise ZoteroAPIError(
+                "Rejected unparseable redirect host IP during Zotero attachment download",
+                code="zotero_redirect_rejected",
+                redact_secret=redact_secret,
+            ) from None
+        if not _is_public_ip(resolved_ip):
+            raise ZoteroAPIError(
+                "Rejected private or loopback redirect during Zotero attachment download",
+                code="zotero_redirect_rejected",
+                redact_secret=redact_secret,
+            )
     return location
 
 
@@ -430,7 +533,7 @@ class ZoteroWebClient:
 
         results: list[dict] = []
         start = 0
-        last_version = since_val
+        observed_min_version: int | None = None
         page_count = 0
 
         while True:
@@ -455,11 +558,19 @@ class ZoteroWebClient:
             response = await self._request("GET", path, params=params, headers=extra_headers)
             self._check_response(response, allow_304=(page_count == 1 and since_val > 0))
 
+            # Use the minimum observed Last-Modified-Version across pages (floored at since_val)
+            # so concurrent writes arriving mid-pagination are re-fetched on the next delta sync.
             header_version = _parse_int_header(response.headers, "Last-Modified-Version")
             if header_version is not None:
-                last_version = max(last_version, header_version)
+                if observed_min_version is None or header_version < observed_min_version:
+                    observed_min_version = header_version
 
             if response.status_code == 304:
+                last_version = (
+                    max(since_val, observed_min_version)
+                    if observed_min_version is not None
+                    else since_val
+                )
                 return [], last_version, True
 
             page_data = self._parse_json(response)
@@ -482,6 +593,11 @@ class ZoteroWebClient:
                 if len(page_data) < DEFAULT_PAGE_LIMIT:
                     break
 
+        last_version = (
+            max(since_val, observed_min_version)
+            if observed_min_version is not None
+            else since_val
+        )
         return results, last_version, False
 
     async def fetch_collections(
@@ -683,6 +799,8 @@ class ZoteroWebClient:
                     headers=headers,
                     follow_redirects=False,
                 ) as response:
+                    if not send_zotero_auth:
+                        _validate_redirect_peer(response, redact_secret=self._api_key)
                     self._record_backoff(response)
 
                     if response.status_code in (301, 302, 303, 307, 308):
@@ -694,7 +812,7 @@ class ZoteroWebClient:
                                 redact_secret=self._api_key,
                             )
                         location = response.headers.get("Location", "")
-                        current_url = _validate_attachment_redirect_url(
+                        current_url = await _validate_attachment_redirect_url(
                             location,
                             redact_secret=self._api_key,
                         )
@@ -735,6 +853,18 @@ class ZoteroWebClient:
                     return bytes(buf)
             except ZoteroAPIError:
                 raise
+            except httpx.RemoteProtocolError as exc:
+                if "location header" in str(exc).lower():
+                    raise ZoteroAPIError(
+                        "Invalid redirect URL from Zotero attachment download",
+                        code="zotero_redirect_rejected",
+                        redact_secret=self._api_key,
+                    ) from None
+                raise ZoteroAPIError(
+                    f"Zotero attachment download failed: {exc}",
+                    code="zotero_network_error",
+                    redact_secret=self._api_key,
+                ) from None
             except httpx.HTTPError as exc:
                 raise ZoteroAPIError(
                     f"Zotero attachment download failed: {exc}",

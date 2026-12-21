@@ -6,9 +6,12 @@ from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 import json
 
+import socket
+
 import httpx
 import pytest
 
+from services import zotero_client
 from services.zotero_client import (
     ZOTERO_WEB_BASE_URL,
     ZoteroAPIError,
@@ -301,8 +304,15 @@ async def test_zotero_web_client_pagination_304_batching_412_and_backoff(monkeyp
         assert pdf_default == b"%PDF-1.7\nhello world"
 
 
-async def test_zotero_web_client_validation_redirects_http_date_and_lifecycle():
+async def test_zotero_web_client_validation_redirects_http_date_and_lifecycle(monkeypatch):
     secret_key = "zot-key-xyz-123"
+
+    async def _fake_resolve(hostname: str, port: int) -> list[str]:
+        if hostname == "zoterofilestorage.s3.amazonaws.com":
+            return ["52.216.10.1"]
+        raise socket.gaierror(f"Unexpected DNS lookup for {hostname}:{port}")
+
+    monkeypatch.setattr(zotero_client, "_resolve_host_ips", _fake_resolve, raising=False)
 
     # Invalid API keys rejected without echoing key
     for bad_key in ("", "   ", "abc\r\nX-Injected: 1", "bad\x00key"):
@@ -401,3 +411,151 @@ async def test_zotero_web_client_validation_redirects_http_date_and_lifecycle():
         assert owned_zclient._client.is_closed is False
         assert owned_zclient._client.follow_redirects is False
     assert owned_zclient._client.is_closed is True
+
+
+async def test_zotero_web_client_paginated_version_watermark_does_not_skip_mid_fetch_edits():
+    secret_key = "zot-watermark-key"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        start = int(request.url.params.get("start", "0"))
+        if path == "/users/7/items":
+            if start == 0:
+                return httpx.Response(
+                    200,
+                    json=[{"key": f"I{i:04d}"} for i in range(100)],
+                    headers={"Total-Results": "150", "Last-Modified-Version": "42"},
+                )
+            if start == 100:
+                # Library was concurrently mutated to version 45 between page 1 and page 2.
+                return httpx.Response(
+                    200,
+                    json=[{"key": f"I{i:04d}"} for i in range(100, 150)],
+                    headers={"Total-Results": "150", "Last-Modified-Version": "45"},
+                )
+        if path == "/users/7/collections":
+            # Stale header older than since=50 must stay floored at since_val=50.
+            return httpx.Response(
+                200,
+                json=[{"key": "C1"}],
+                headers={"Total-Results": "1", "Last-Modified-Version": "48"},
+            )
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as raw_client:
+        zclient = ZoteroWebClient(secret_key, client=raw_client)
+
+        items, version, not_modified = await zclient.fetch_items("users/7", since=10)
+        assert len(items) == 150
+        assert not_modified is False
+        assert version == 42
+
+        cols, col_version, col_not_modified = await zclient.fetch_collections("users/7", since=50)
+        assert len(cols) == 1
+        assert col_not_modified is False
+        assert col_version == 50
+
+
+async def test_zotero_web_client_attachment_redirect_ssrf_guards(monkeypatch):
+    secret_key = "zot-ssrf-guard-key"
+    dns_calls: list[tuple[str, int]] = []
+    followed_hosts: list[str] = []
+
+    class _FakeNetworkStream:
+        def __init__(self, server_addr):
+            self._server_addr = server_addr
+
+        def get_extra_info(self, info: str):
+            if info == "server_addr":
+                return self._server_addr
+            return None
+
+    dns_map: dict[str, list[str] | Exception] = {
+        "127.0.0.1.nip.io": ["127.0.0.1"],
+        "internal.corp.example": ["10.0.0.5"],
+        "dual.example": ["52.216.10.1", "169.254.169.254"],
+        "unresolvable.example": socket.gaierror("Name or service not known"),
+        "rebind-loopback.example": ["52.216.10.1"],
+        "rebind-metadata.example": ["52.216.10.1"],
+        "public-storage.example": ["52.216.10.1"],
+    }
+
+    async def _fake_resolve(hostname: str, port: int) -> list[str]:
+        dns_calls.append((hostname, port))
+        outcome = dns_map[hostname]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(zotero_client, "_resolve_host_ips", _fake_resolve, raising=False)
+
+    redirect_targets = {
+        "NONCANON1": "https://127.1/secret.pdf",
+        "NONCANON2": "https://2130706433/secret.pdf",
+        "NONCANON3": "https://0x7f000001/secret.pdf",
+        "NONCANON4": "https://0177.0.0.1/secret.pdf",
+        "DNSLOOP": "https://127.0.0.1.nip.io/secret.pdf",
+        "DNSPRIV": "https://internal.corp.example/secret.pdf",
+        "DNSDUAL": "https://dual.example/secret.pdf",
+        "DNSFAIL": "https://unresolvable.example/secret.pdf",
+        "PEERLOOP": "https://rebind-loopback.example/file.pdf",
+        "PEERMETA": "https://rebind-metadata.example/file.pdf",
+        "PEEROK": "https://public-storage.example/file.pdf",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.zotero.org":
+            item_key = request.url.path.split("/")[4]
+            return httpx.Response(302, headers={"Location": redirect_targets[item_key]})
+
+        followed_hosts.append(request.url.host)
+        assert "zotero-api-key" not in {k.lower() for k in request.headers}
+
+        if request.url.host == "rebind-loopback.example":
+            return httpx.Response(
+                200,
+                content=b"%PDF-1.7\nevil-loopback",
+                extensions={"network_stream": _FakeNetworkStream(("127.0.0.1", 443))},
+            )
+        if request.url.host == "rebind-metadata.example":
+            return httpx.Response(
+                200,
+                content=b"%PDF-1.7\nevil-metadata",
+                extensions={"network_stream": _FakeNetworkStream(("169.254.169.254", 443))},
+            )
+        if request.url.host == "public-storage.example":
+            return httpx.Response(
+                200,
+                content=b"%PDF-1.7\npublic-ok",
+                extensions={"network_stream": _FakeNetworkStream(("52.216.10.1", 443))},
+            )
+        raise AssertionError(f"Should never connect to blocked host: {request.url}")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as raw_client:
+        zclient = ZoteroWebClient(secret_key, client=raw_client)
+
+        # 1. Non-canonical IPv4 literals rejected before DNS or connection
+        for key in ("NONCANON1", "NONCANON2", "NONCANON3", "NONCANON4"):
+            with pytest.raises(ZoteroAPIError) as exc:
+                await zclient.download_attachment_pdf("users/1", key, max_bytes=1024)
+            assert exc.value.code == "zotero_redirect_rejected"
+        assert dns_calls == []
+        assert followed_hosts == []
+
+        # 2. DNS resolving to loopback/private/link-local or failing DNS rejected before connection
+        for key in ("DNSLOOP", "DNSPRIV", "DNSDUAL", "DNSFAIL"):
+            with pytest.raises(ZoteroAPIError) as exc:
+                await zclient.download_attachment_pdf("users/1", key, max_bytes=1024)
+            assert exc.value.code == "zotero_redirect_rejected"
+        assert followed_hosts == []
+
+        # 3. Connected peer socket IP validation blocks DNS rebinding to non-global IPs
+        for key in ("PEERLOOP", "PEERMETA"):
+            with pytest.raises(ZoteroAPIError) as exc:
+                await zclient.download_attachment_pdf("users/1", key, max_bytes=1024)
+            assert exc.value.code == "zotero_redirect_rejected"
+
+        # 4. Public HTTPS redirect with public connected peer succeeds
+        pdf = await zclient.download_attachment_pdf("users/1", "PEEROK", max_bytes=1024)
+        assert pdf == b"%PDF-1.7\npublic-ok"
+
