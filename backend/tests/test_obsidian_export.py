@@ -647,3 +647,162 @@ def test_obsidian_export_ownership_validation_and_edge_filtering(test_client, is
     assert test_client.post("/api/library/export-obsidian", json={"scope": "selected"}).status_code == 400
     assert test_client.post("/api/library/export-obsidian", json={"scope": "selected", "doc_ids": []}).status_code == 400
     assert test_client.post("/api/library/export-obsidian", json={"scope": "invalid_scope"}).status_code == 400
+
+
+def test_obsidian_frontmatter_respects_metadata_read_flag(test_client, isolated_dirs):
+    _seed_doc(
+        isolated_dirs,
+        "doc-read",
+        "testuser",
+        "Completed Paper",
+        bib={"citekey": "done2026paper", "title": "Completed Paper"},
+        extra_meta={"read": True},
+    )
+    _seed_doc(
+        isolated_dirs,
+        "doc-unread",
+        "testuser",
+        "Unread Paper",
+        bib={"citekey": "todo2026paper", "title": "Unread Paper"},
+        extra_meta={"read": False},
+    )
+
+    read_res = test_client.post("/api/library/doc-read/export-obsidian", json={"ui_locale": "en"})
+    assert read_res.status_code == 200, read_res.text
+    fm_read, _ = _split_frontmatter(read_res.text)
+    assert fm_read["read"] is True
+    assert fm_read["status"] == "read"
+
+    unread_res = test_client.post("/api/library/doc-unread/export-obsidian", json={"ui_locale": "en"})
+    assert unread_res.status_code == 200, unread_res.text
+    fm_unread, _ = _split_frontmatter(unread_res.text)
+    assert fm_unread["read"] is False
+    assert fm_unread["status"] == "unread"
+
+
+def test_obsidian_linked_docs_chunks_edges_and_scopes_to_targets(isolated_dirs, monkeypatch):
+    from services import obsidian_export
+
+    db = isolated_dirs["db"]
+    # Build 550 owned docs (>499 so unchunked `doc_ids + doc_ids` exceeds 999 SQLite variables)
+    owned_by_id: dict[str, dict] = {}
+    for idx in range(550):
+        did = f"doc-{idx}"
+        owned_by_id[did] = {
+            "id": did,
+            "username": "testuser",
+            "filename": f"{did}.pdf",
+            "metadata": {"title": f"Paper {idx}", "bibliography": {"citekey": f"p{idx}", "title": f"Paper {idx}"}},
+        }
+
+    # Insert edges spanning across chunk boundaries (0->549, 450->451) + dismissed + foreign
+    db.db_upsert_paper_edge("doc-0", "doc-549", "citation", {"ref_num": "1"})
+    db.db_upsert_paper_edge("doc-450", "doc-451", "user_link", {"relation": "extends"})
+    db.db_upsert_paper_edge("doc-0", "doc-1", "citation", {})
+    db.db_upsert_paper_edge("doc-0", "doc-1", "dismissed_link", {"dismissed": True})
+    db.db_upsert_paper_edge("doc-0", "foreign-999", "citation", {})
+
+    # Enforce strict <=999 bind parameter cap on every SQLite execute call
+    orig_get_db = db.get_db
+    observed_param_counts: list[int] = []
+
+    class _CheckingConn:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def execute(self, sql, params=()):
+            observed_param_counts.append(len(params))
+            if len(params) > 999:
+                raise RuntimeError(f"too many SQL variables: {len(params)}")
+            return self._inner.execute(sql, params)
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self._inner.__exit__(*args)
+
+    monkeypatch.setattr(db, "get_db", lambda: _CheckingConn(orig_get_db()))
+    monkeypatch.setattr(obsidian_export, "get_db", lambda: _CheckingConn(orig_get_db()))
+
+    # 1. Single-doc target should bind only 2 variables (not 1100!) and still filter foreign/dismissed
+    single_map = obsidian_export._build_linked_docs_map(["doc-0"], owned_by_id)
+    assert [d["id"] for d in single_map["doc-0"]] == ["doc-549"]
+    assert observed_param_counts and max(observed_param_counts) <= 2
+
+    # 2. Full 550-doc target batch should chunk safely under 999 variables and preserve cross-chunk edges
+    observed_param_counts.clear()
+    full_map = obsidian_export._build_linked_docs_map(list(owned_by_id.keys()), owned_by_id)
+    assert observed_param_counts and max(observed_param_counts) <= 999
+    assert [d["id"] for d in full_map["doc-0"]] == ["doc-549"]
+    assert [d["id"] for d in full_map["doc-549"]] == ["doc-0"]
+    assert [d["id"] for d in full_map["doc-450"]] == ["doc-451"]
+    assert [d["id"] for d in full_map["doc-451"]] == ["doc-450"]
+
+
+def test_obsidian_translation_selects_preferred_language_with_modern_cache_suffix(test_client, isolated_dirs):
+    from services.document_policy import translation_cache_suffix
+
+    db = isolated_dirs["db"]
+    _seed_doc(
+        isolated_dirs,
+        "doc-multi-trans",
+        "testuser",
+        "Multilingual Translation Paper",
+        bib={"citekey": "multi2026paper", "title": "Multilingual Translation Paper"},
+    )
+    db.db_update_document_languages("doc-multi-trans", "en", "ja")
+
+    ja_suffix = translation_cache_suffix("research", "research_paper", "ja", "academic", False, False, False, source_lang="en")
+    ja_auto_suffix = translation_cache_suffix("research", "research_paper", "ja", "academic", False, False, False, source_lang="auto")
+    ko_suffix = translation_cache_suffix("research", "research_paper", "ko", "academic", False, False, False, source_lang="en")
+    en_suffix = translation_cache_suffix("research", "research_paper", "en", "academic", False, False, False, source_lang="ja")
+
+    # Save preferred "ja" first with an older timestamp, then "ko" later so ORDER BY saved_at DESC puts "ko" first
+    db.db_save_translation("doc-multi-trans", 1, json.dumps({"translation": "日本語の翻訳テキスト"}), suffix=ja_suffix)
+    db.db_save_translation("doc-multi-trans", 1, json.dumps({"translation": "한국어 최신 번역 텍스트"}), suffix=ko_suffix)
+    db.db_save_translation("doc-multi-trans", 2, json.dumps({"translation": "日本語2ページ自動ソース"}), suffix=ja_auto_suffix)
+    db.db_save_translation("doc-multi-trans", 2, json.dumps({"translation": "한국어 2페이지 최신"}), suffix=ko_suffix)
+    with db.get_db() as conn:
+        conn.execute(
+            "UPDATE translations SET saved_at = '2026-01-01T00:00:00+00:00' WHERE doc_id = ? AND suffix IN (?, ?)",
+            ("doc-multi-trans", ja_suffix, ja_auto_suffix),
+        )
+        conn.execute(
+            "UPDATE translations SET saved_at = '2026-12-20T00:00:00+00:00' WHERE doc_id = ? AND suffix = ?",
+            ("doc-multi-trans", ko_suffix),
+        )
+        conn.commit()
+
+    res_ja = test_client.post(
+        "/api/library/doc-multi-trans/export-obsidian",
+        json={"include_translation": True, "ui_locale": "en"},
+    )
+    assert res_ja.status_code == 200, res_ja.text
+    assert "日本語の翻訳テキスト" in res_ja.text
+    assert "日本語2ページ自動ソース" in res_ja.text
+    assert "한국어 최신 번역 텍스트" not in res_ja.text
+    assert "한국어 2페이지 최신" not in res_ja.text
+
+    # Now switch preferred_target_language to "en": srcen_ko must NOT false-match target "en"!
+    db.db_update_document_languages("doc-multi-trans", "ja", "en")
+    db.db_save_translation("doc-multi-trans", 1, json.dumps({"translation": "English target translation"}), suffix=en_suffix)
+    with db.get_db() as conn:
+        conn.execute(
+            "UPDATE translations SET saved_at = '2025-06-01T00:00:00+00:00' WHERE doc_id = ? AND suffix = ?",
+            ("doc-multi-trans", en_suffix),
+        )
+        conn.commit()
+
+    res_en = test_client.post(
+        "/api/library/doc-multi-trans/export-obsidian",
+        json={"include_translation": True, "ui_locale": "en"},
+    )
+    assert res_en.status_code == 200, res_en.text
+    assert "English target translation" in res_en.text
+    assert "한국어 최신 번역 텍스트" not in res_en.text
+

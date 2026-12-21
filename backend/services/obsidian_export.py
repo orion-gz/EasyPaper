@@ -27,7 +27,6 @@ from services.db import (
     db_get_concepts_for_docs,
     db_get_document_folder_map,
     db_get_memos,
-    db_get_paper_edges_for_docs,
     db_list_documents,
     db_list_folders,
     db_list_page_insights_for_docs,
@@ -96,6 +95,17 @@ _MAX_STEM_CHARS = 100
 _MAX_STEM_UTF8_BYTES = 180
 _MAX_FOLDER_CHARS = 80
 _MAX_FOLDER_UTF8_BYTES = 140
+_EDGE_QUERY_CHUNK_SIZE = 400
+
+_LEGACY_TARGET_LANG_ALIASES: dict[str, str] = {
+    "ko": "한국어",
+    "en": "영어",
+    "ja": "일본어",
+    "zh-Hans": "중국어",
+}
+_MODERN_TRANS_TAIL_RE = re.compile(r"_math[01]_table[01]_refs[01]$")
+_SRC_TARGET_LANG_RE = re.compile(r"(?:^|_)src[^_]+_([^_]+)_")
+_VER_TARGET_LANG_RE = re.compile(r"[-_]v\d+_([^_]+)_")
 
 _COLOR_LABELS: dict[str, str] = {
     "#fef08a": "yellow",
@@ -659,8 +669,9 @@ def render_paper_markdown(
     if citekey and citekey != raw_title:
         aliases.append(citekey)
 
-    is_read = bool(doc.get("read")) or str(doc.get("status") or "").strip().lower() == "read"
-    status = str(doc.get("status") or ("read" if is_read else "unread")).strip() or "unread"
+    raw_status = str(doc.get("status") or meta.get("status") or "").strip()
+    is_read = bool(meta.get("read")) or bool(doc.get("read")) or raw_status.lower() == "read"
+    status = raw_status or ("read" if is_read else "unread")
     created_at = str(doc.get("created_at") or "").strip()
 
     # Determine output .md basename
@@ -980,6 +991,36 @@ def _load_briefings_for_docs(
     return result
 
 
+def _translation_suffix_matches_lang(suffix: str, preferred_lang: str) -> bool:
+    """Match legacy, colon-delimited, and modern `translation_cache_suffix` strings for `preferred_lang`.
+
+    Modern format: `mode{v}_{mode}_{type}_{prompt_ver}_[src{src}_]{target_lang}_{style}_math{0|1}_table{0|1}_refs{0|1}`.
+    Avoids false-matching `src{lang}_` when `source_lang == preferred_lang`.
+    """
+    if not suffix or not preferred_lang:
+        return False
+    alias = _LEGACY_TARGET_LANG_ALIASES.get(preferred_lang)
+    candidates = (preferred_lang, alias) if alias else (preferred_lang,)
+
+    if suffix in candidates:
+        return True
+    for lang in candidates:
+        if f":{lang}:" in suffix or suffix.startswith(f"{lang}_"):
+            return True
+
+    if _MODERN_TRANS_TAIL_RE.search(suffix):
+        head = _MODERN_TRANS_TAIL_RE.sub("", suffix)
+        src_match = _SRC_TARGET_LANG_RE.search(head)
+        if src_match:
+            return src_match.group(1) in candidates
+        ver_match = _VER_TARGET_LANG_RE.search(head)
+        if ver_match:
+            return ver_match.group(1) in candidates
+        return any(f"_{lang}_" in head for lang in candidates)
+
+    return False
+
+
 def _load_translations_for_doc(doc_id: str, doc: dict) -> dict[int, str]:
     preferred_lang = str(doc.get("preferred_target_language") or "").strip()
     with get_db() as conn:
@@ -1003,9 +1044,8 @@ def _load_translations_for_doc(doc_id: str, doc: dict) -> dict[int, str]:
         candidates = by_page[page_num]
         chosen_raw = candidates[0][1]
         if preferred_lang and len(candidates) > 1:
-            token = f":{preferred_lang}:"
             for suffix, raw in candidates:
-                if suffix == preferred_lang or token in suffix or suffix.startswith(f"{preferred_lang}_"):
+                if _translation_suffix_matches_lang(suffix, preferred_lang):
                     chosen_raw = raw
                     break
         text = extract_translation_text(chosen_raw)
@@ -1031,6 +1071,47 @@ def _is_active_verified_relation(detail: Any) -> bool:
     return bool(detail.get("relation"))
 
 
+def _fetch_paper_edges_for_targets(target_doc_ids: list[str]) -> list[dict]:
+    """Fetch `paper_edges` incident to `target_doc_ids` in bounded SQLite parameter chunks."""
+    unique_ids = list(dict.fromkeys(did for did in target_doc_ids if did))
+    if not unique_ids:
+        return []
+
+    edges: list[dict] = []
+    seen_keys: set[tuple[str, str, str]] = set()
+    with get_db() as conn:
+        for start in range(0, len(unique_ids), _EDGE_QUERY_CHUNK_SIZE):
+            chunk = unique_ids[start : start + _EDGE_QUERY_CHUNK_SIZE]
+            placeholders = ",".join("?" for _ in chunk)
+            rows = conn.execute(
+                f"""SELECT doc_id_a, doc_id_b, edge_type, detail, created_at
+                    FROM paper_edges
+                    WHERE doc_id_a IN ({placeholders}) OR doc_id_b IN ({placeholders})""",
+                chunk + chunk,
+            ).fetchall()
+            for r in rows:
+                row = dict(r)
+                edge_key = (
+                    str(row.get("doc_id_a") or ""),
+                    str(row.get("doc_id_b") or ""),
+                    str(row.get("edge_type") or ""),
+                )
+                if edge_key in seen_keys:
+                    continue
+                seen_keys.add(edge_key)
+                raw_detail = row.get("detail")
+                if raw_detail:
+                    try:
+                        parsed = json.loads(raw_detail)
+                        row["detail"] = parsed if isinstance(parsed, dict) else None
+                    except (TypeError, ValueError):
+                        row["detail"] = None
+                else:
+                    row["detail"] = None
+                edges.append(row)
+    return edges
+
+
 def _build_linked_docs_map(
     target_doc_ids: list[str],
     owned_by_id: dict[str, dict],
@@ -1041,7 +1122,7 @@ def _build_linked_docs_map(
     if not target_set or not owned_by_id:
         return result
 
-    edges = db_get_paper_edges_for_docs(list(owned_by_id.keys()))
+    edges = _fetch_paper_edges_for_targets(target_doc_ids)
     dismissed_pairs: set[tuple[str, str]] = set()
     for edge in edges:
         if (edge.get("edge_type") or "") == "dismissed_link":
