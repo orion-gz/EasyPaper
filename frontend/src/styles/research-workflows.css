@@ -794,6 +794,7 @@
    Zotero Web API v3 Settings, Zotero 7 Local Import & Conflict Resolution UI
    ========================================================================== */
 
+#tab-integrations .zotero-integrations-pane,
 .zotero-integrations-pane {
   display: flex;
   flex-direction: column;
