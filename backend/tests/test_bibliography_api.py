@@ -1070,3 +1070,45 @@ async def test_ingest_pdf_with_bibliography_cleanup_and_source_only_deferred_fin
     assert primer_calls[0][0][1] == "ja"
     assert len(graph_calls) == 1
 
+
+def test_import_citations_zip_with_non_utf8_json_returns_400(test_client, isolated_dirs):
+    db = isolated_dirs["db"]
+    bad_utf8_zip = _build_zip(
+        [
+            ("library.json", b"\xff\xfe\x80not-valid-utf8"),
+        ]
+    )
+    res = test_client.post(
+        "/api/library/import-citations",
+        files={"file": ("bad_utf8.zip", bad_utf8_zip, "application/zip")},
+    )
+    assert res.status_code == 400, res.text
+    assert res.json()["code"] == "citation_import_invalid_archive"
+    assert db.db_list_documents("testuser") == []
+    assert db.db_list_pending_imports("testuser") == []
+
+
+def test_import_identifier_rejects_disabled_general_mode_before_network_or_db(
+    test_client, isolated_dirs, monkeypatch
+):
+    db = isolated_dirs["db"]
+    monkeypatch.setattr("services.document_policy.feature_enabled", lambda flag: False)
+
+    async def forbid_resolve(*_args, **_kwargs):
+        raise AssertionError("resolve_identifier_metadata must not be called when general mode is disabled")
+
+    def forbid_fetch(*_args, **_kwargs):
+        raise AssertionError("fetch_url must not be called when general mode is disabled")
+
+    monkeypatch.setattr("services.bibliography.resolve_identifier_metadata", forbid_resolve)
+    monkeypatch.setattr("services.web_import.fetch_url", forbid_fetch)
+
+    res = test_client.post(
+        "/api/library/import-identifier",
+        json={"identifier": "arXiv:1706.03762", "document_mode": "general"},
+    )
+    assert res.status_code == 400, res.text
+    assert db.db_list_documents("testuser") == []
+    assert db.db_list_pending_imports("testuser") == []
+
+

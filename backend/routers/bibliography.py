@@ -453,10 +453,10 @@ def _validate_and_index_zip(
         elif json_candidates:
             json_candidates.sort(key=lambda item: (item[0], item[1]))
             _, chosen_path, chosen_info = json_candidates[0]
-            raw_citation = zf.read(chosen_info).decode("utf-8-sig", errors="strict")
             try:
+                raw_citation = zf.read(chosen_info).decode("utf-8-sig", errors="strict")
                 entries = parse_csl_json(raw_citation)
-            except (json.JSONDecodeError, ValueError) as exc:
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                 raise _invalid_archive_error("invalid_json", "Invalid CSL-JSON file inside archive.") from exc
             source_kind = "csl-json"
         else:
@@ -652,9 +652,13 @@ async def import_by_identifier(
     if folder_id is not None and not db_get_folder(folder_id, current_user):
         raise HTTPException(status_code=404, detail="폴더를 찾을 수 없습니다.")
 
+    from services.document_policy import feature_enabled
+
     mode = (body.document_mode or "research").strip().lower()
     if mode not in ("research", "general"):
         raise HTTPException(status_code=400, detail="유효하지 않은 문서 모드입니다.")
+    if mode == "general" and not feature_enabled("general_document_mode"):
+        raise HTTPException(status_code=400, detail="일반 문서 모드가 아직 활성화되지 않았습니다.")
 
     parsed = extract_identifier(body.identifier)
     if not parsed["doi"] and not parsed["arxiv_id"]:
