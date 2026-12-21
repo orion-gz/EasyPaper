@@ -11231,5 +11231,284 @@
   },
   "settings:parser.installFailedToast": {
     "description": "Error toast shown when installing a PDF parser engine fails; {{name}} is the parser name and {{message}} is the error message."
+  },
+  "library:citation.copyBibtex": {
+    "description": "Action label to copy a paper citation as BibTeX for Overleaf/LaTeX."
+  },
+  "library:citation.copyCite": {
+    "description": "Action label to copy a LaTeX \\cite{key} command to the clipboard."
+  },
+  "library:citation.copied": {
+    "description": "Brief confirmation label on a copy button after copying a citation."
+  },
+  "library:citation.copiedBibtex": {
+    "description": "Toast message shown after copying BibTeX to clipboard."
+  },
+  "library:citation.copiedCite": {
+    "description": "Toast message shown after copying a LaTeX cite command; {{command}} is the copied \\cite{...} string."
+  },
+  "library:citation.copyFailed": {
+    "description": "Error toast when clipboard copy of a citation fails."
+  },
+  "library:citation.downloadBib": {
+    "description": "Button label in the library detail panel to download a single paper .bib file."
+  },
+  "library:citation.exportCitations": {
+    "description": "Multi-select bulk toolbar button label opening the citation export format menu."
+  },
+  "library:citation.exportBibtex": {
+    "description": "Citation export menu item for BibTeX (.bib) format."
+  },
+  "library:citation.exportRis": {
+    "description": "Citation export menu item for RIS (.ris) format."
+  },
+  "library:citation.exportCslJson": {
+    "description": "Citation export menu item for CSL-JSON (.json) format."
+  },
+  "library:citation.exported": {
+    "description": "Toast message shown after downloading an exported citation file; {{filename}} is the downloaded filename."
+  },
+  "library:citation.exportFailed": {
+    "description": "Error toast when exporting citations fails."
+  },
+  "library:bibliography.editAction": {
+    "description": "Button label in library detail panel to open the bibliography editor modal."
+  },
+  "library:bibliography.editTitle": {
+    "description": "Heading of the bibliography editor dialog."
+  },
+  "library:bibliography.citekey": {
+    "description": "Form and detail label for a paper BibTeX citekey."
+  },
+  "library:bibliography.citekeyHint": {
+    "description": "Helper text explaining that editing a citekey locks it against overwrites."
+  },
+  "library:bibliography.citekeyLocked": {
+    "description": "Tooltip on the lock icon indicating a user-locked citekey."
+  },
+  "library:bibliography.entryType": {
+    "description": "Form label for the BibTeX entry type selector (article, inproceedings, etc.)."
+  },
+  "library:bibliography.title": {
+    "description": "Form label for bibliographic paper title."
+  },
+  "library:bibliography.authors": {
+    "description": "Form and detail label for bibliographic paper authors."
+  },
+  "library:bibliography.authorsHint": {
+    "description": "Helper hint explaining how to enter multiple authors."
+  },
+  "library:bibliography.authorsPlaceholder": {
+    "description": "Example author list placeholder in the bibliography editor."
+  },
+  "library:bibliography.year": {
+    "description": "Form and detail label for publication year."
+  },
+  "library:bibliography.venue": {
+    "description": "Form label for publication venue."
+  },
+  "library:bibliography.booktitle": {
+    "description": "Form label for proceedings/booktitle field."
+  },
+  "library:bibliography.journal": {
+    "description": "Form label for journal name field."
+  },
+  "library:bibliography.volume": {
+    "description": "Form label for journal or proceedings volume."
+  },
+  "library:bibliography.issue": {
+    "description": "Form label for issue/number field."
+  },
+  "library:bibliography.pages": {
+    "description": "Form label for page range field."
+  },
+  "library:bibliography.publisher": {
+    "description": "Form label for publisher field."
+  },
+  "library:bibliography.doi": {
+    "description": "Form label for DOI field."
+  },
+  "library:bibliography.arxivId": {
+    "description": "Form label for arXiv ID field."
+  },
+  "library:bibliography.url": {
+    "description": "Form label for paper URL field."
+  },
+  "library:bibliography.save": {
+    "description": "Primary submit button in the bibliography editor modal."
+  },
+  "library:bibliography.saved": {
+    "description": "Success toast after saving bibliography edits."
+  },
+  "library:bibliography.saveFailed": {
+    "description": "Error message when saving bibliography edits fails."
+  },
+  "library:source.citation": {
+    "description": "Card title in Add Document source modal for DOI/arXiv/BibTeX import."
+  },
+  "library:source.citationHelp": {
+    "description": "Card subtitle in Add Document source modal describing supported identifier and citation formats."
+  },
+  "library:citationImport.title": {
+    "description": "Dialog heading for the DOI/arXiv/BibTeX import modal."
+  },
+  "library:citationImport.tabsAria": {
+    "description": "Accessible label for the tablist inside the citation import modal."
+  },
+  "library:citationImport.tabIdentifier": {
+    "description": "Tab label for importing a paper by DOI or arXiv identifier."
+  },
+  "library:citationImport.tabFile": {
+    "description": "Tab label for importing a BibTeX, CSL-JSON, or offline ZIP citation bundle."
+  },
+  "library:citationImport.identifierLabel": {
+    "description": "Input label for DOI or arXiv ID/URL."
+  },
+  "library:citationImport.identifierPlaceholder": {
+    "description": "Example placeholder showing a DOI and arXiv ID."
+  },
+  "library:citationImport.identifierHint": {
+    "description": "Explanation that open-access PDFs download automatically and paywalled papers queue in Pending PDFs."
+  },
+  "library:citationImport.submitIdentifier": {
+    "description": "Submit button label for DOI/arXiv paper import."
+  },
+  "library:citationImport.resolving": {
+    "description": "Loading status while resolving DOI/arXiv metadata and checking OA PDF."
+  },
+  "library:citationImport.importedSuccess": {
+    "description": "Success toast after importing a paper by identifier; {{title}} is the paper title."
+  },
+  "library:citationImport.duplicateNotice": {
+    "description": "Notice shown when the identifier matches a paper already in the library."
+  },
+  "library:citationImport.queuedPending": {
+    "description": "Notice shown when a paper imported by identifier has no OA PDF and is queued in Pending PDFs."
+  },
+  "library:citationImport.fileLabel": {
+    "description": "Dropzone instruction label for selecting a .bib, .json, or .zip citation file."
+  },
+  "library:citationImport.noFileSelected": {
+    "description": "Status text when no citation file has been selected yet."
+  },
+  "library:citationImport.fetchOaLabel": {
+    "description": "Checkbox label opting in to fetch open-access PDFs during batch citation import."
+  },
+  "library:citationImport.submitFile": {
+    "description": "Submit button label for importing a citation file."
+  },
+  "library:citationImport.importingFile": {
+    "description": "Loading status while processing an uploaded citation file."
+  },
+  "library:citationImport.batchSummary": {
+    "description": "Summary line after batch citation import showing {{imported}}, {{enriched}}, {{pending}}, and {{skipped}} counts."
+  },
+  "library:citationImport.batchErrors": {
+    "description": "Error count line after batch citation import when {{count}} entries failed."
+  },
+  "library:citationImport.batchComplete": {
+    "description": "Success toast when batch citation import completes."
+  },
+  "library:pendingPdfs.badgeLabel": {
+    "description": "Toolbar button label showing the Pending PDFs queue count."
+  },
+  "library:pendingPdfs.title": {
+    "description": "Heading of the Pending PDFs slide-over drawer."
+  },
+  "library:pendingPdfs.subtitle": {
+    "description": "Explanatory subtitle in the Pending PDFs drawer."
+  },
+  "library:pendingPdfs.empty": {
+    "description": "Empty state message when there are no pending PDF imports."
+  },
+  "library:pendingPdfs.untitled": {
+    "description": "Fallback title for a pending import entry without a title."
+  },
+  "library:pendingPdfs.attachPdf": {
+    "description": "Action button label to attach a local PDF file to a pending import."
+  },
+  "library:pendingPdfs.retryOa": {
+    "description": "Action button label to retry downloading an open-access PDF for a pending import."
+  },
+  "library:pendingPdfs.remove": {
+    "description": "Accessible label and tooltip for deleting a pending import entry."
+  },
+  "library:pendingPdfs.attachedSuccess": {
+    "description": "Success toast after attaching a PDF and promoting a pending import into the library."
+  },
+  "library:pendingPdfs.attachFailed": {
+    "description": "Error toast when attaching a PDF to a pending import fails."
+  },
+  "library:pendingPdfs.oaSuccess": {
+    "description": "Success toast after retrying OA PDF download succeeds."
+  },
+  "library:pendingPdfs.oaUnavailable": {
+    "description": "Warning message when no open-access PDF can be downloaded for a pending import."
+  },
+  "library:pendingPdfs.removed": {
+    "description": "Success toast after removing a pending import entry."
+  },
+  "library:pendingPdfs.openDrawer": {
+    "description": "Button label inside citation import summary to open the Pending PDFs drawer."
+  },
+  "viewer:citation.copyBibtex": {
+    "description": "Viewer action label to copy a citation as BibTeX for Overleaf/LaTeX."
+  },
+  "viewer:citation.copyCite": {
+    "description": "Viewer action label to copy a LaTeX \\cite{key} command."
+  },
+  "viewer:citation.copied": {
+    "description": "Brief copied state label on viewer citation copy buttons."
+  },
+  "viewer:citation.copiedBibtex": {
+    "description": "Toast message in viewer after copying BibTeX."
+  },
+  "viewer:citation.copiedCite": {
+    "description": "Toast message in viewer after copying a LaTeX cite command; {{command}} is the copied command."
+  },
+  "viewer:citation.copyFailed": {
+    "description": "Error toast in viewer when copying a citation fails."
+  },
+  "viewer:citation.exportBibtex": {
+    "description": "Viewer export menu item for BibTeX (.bib) download."
+  },
+  "viewer:citation.exportRis": {
+    "description": "Viewer export menu item for RIS (.ris) download."
+  },
+  "viewer:citation.exportCslJson": {
+    "description": "Viewer export menu item for CSL-JSON (.json) download."
+  },
+  "viewer:citation.exported": {
+    "description": "Toast message in viewer after downloading a citation file; {{filename}} is the filename."
+  },
+  "viewer:citation.exportFailed": {
+    "description": "Error toast in viewer when citation download fails."
+  },
+  "viewer:referenceRanking.downloadBib": {
+    "description": "Button label in Related Work sidebar to download related references as references.bib."
+  },
+  "errors:invalid_identifier": {
+    "description": "Backend error when DOI or arXiv identifier input cannot be parsed."
+  },
+  "errors:identifier_not_found": {
+    "description": "Backend error when OpenAlex/arXiv returns no metadata for an identifier."
+  },
+  "errors:citation_citekey_duplicate": {
+    "description": "Backend 409 error when an edited citekey collides with another document; {{citekey}} is the duplicate key."
+  },
+  "errors:unsupported_citation_format": {
+    "description": "Backend error when an unsupported citation export format is requested."
+  },
+  "errors:citation_import_invalid_archive": {
+    "description": "Backend error when an uploaded .bib, CSL-JSON, or .zip citation file fails validation."
+  },
+  "errors:oa_pdf_not_found": {
+    "description": "Error reason when no open-access PDF URL could be located for a paper."
+  },
+  "errors:oa_pdf_not_pdf": {
+    "description": "Error reason when the open-access URL response was not a PDF document."
+  },
+  "errors:oa_fetch_failed": {
+    "description": "Error reason when downloading an open-access PDF fails due to a network or server error."
   }
 }

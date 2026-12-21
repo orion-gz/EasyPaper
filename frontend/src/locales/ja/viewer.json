@@ -338,5 +338,17 @@
   "citationTooltip.searchScholarEach": "それぞれGoogle Scholarで検索",
   "citationTooltip.sourceNotFound": "原文リンクが見つかりませんでした。",
   "citationTooltip.sourceNotFoundTryScholar": "原文リンクが見つかりませんでした。Google Scholarで検索してみてください。",
-  "citationTooltip.lookupError": "参考文献の照会中にエラーが発生しました。"
+  "citationTooltip.lookupError": "参考文献の照会中にエラーが発生しました。",
+  "citation.copyBibtex": "BibTeXをコピー",
+  "citation.copyCite": "\\cite{}をコピー",
+  "citation.copied": "コピー済み",
+  "citation.copiedBibtex": "BibTeXをクリップボードにコピーしました。",
+  "citation.copiedCite": "{{command}} をコピーしました",
+  "citation.copyFailed": "引用をコピーできませんでした。",
+  "citation.exportBibtex": "BibTeX (.bib)",
+  "citation.exportRis": "RIS (.ris)",
+  "citation.exportCslJson": "CSL-JSON (.json)",
+  "citation.exported": "{{filename}} をダウンロードしました",
+  "citation.exportFailed": "引用のエクスポートに失敗しました。",
+  "referenceRanking.downloadBib": "references.bib をダウンロード"
 }

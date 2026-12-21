@@ -45,5 +45,13 @@
   "conversation_not_found": "This conversation no longer exists. Its paper may have been deleted.",
   "conversation_target_mismatch": "This conversation belongs to a different target.",
   "conversation_locked": "This conversation is locked. Unlock it to delete it.",
-  "conversation_title_required": "Enter a name."
+  "conversation_title_required": "Enter a name.",
+  "invalid_identifier": "Enter a valid DOI or arXiv identifier.",
+  "identifier_not_found": "Could not resolve bibliography metadata for that identifier.",
+  "citation_citekey_duplicate": "Citekey \"{{citekey}}\" is already used by another document.",
+  "unsupported_citation_format": "Unsupported citation format.",
+  "citation_import_invalid_archive": "The uploaded citation file or ZIP archive is invalid.",
+  "oa_pdf_not_found": "No open-access PDF link was found for this paper.",
+  "oa_pdf_not_pdf": "The open-access link did not return a valid PDF file.",
+  "oa_fetch_failed": "Failed to download the open-access PDF."
 }

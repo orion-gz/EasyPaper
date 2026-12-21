@@ -1,0 +1,557 @@
+/* Research Workflows: Overleaf citations, Bibliography editor, DOI/BibTeX import & Pending PDFs */
+
+.overleaf-action-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.overleaf-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.overleaf-action-btn:hover:not(:disabled) {
+  border-color: var(--control-accent);
+  background: var(--bg-hover);
+}
+
+.overleaf-action-btn.is-copied {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.lib-detail-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lib-detail-section-heading h3 {
+  margin: 0;
+}
+
+.lib-detail-citekey-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs, 5px);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.lib-detail-citekey-lock {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 5px;
+  color: var(--text-muted);
+  vertical-align: middle;
+}
+
+/* Multi-select bulk citation export menu */
+.lib-select-export-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.lib-select-export-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  min-width: 170px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 40;
+}
+
+.lib-select-export-menu.hidden {
+  display: none;
+}
+
+.lib-select-export-item {
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lib-select-export-item:hover,
+.lib-select-export-item:focus-visible {
+  background: var(--bg-hover);
+  outline: none;
+}
+
+/* Export format menu divider in viewer */
+.export-format-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border-strong);
+}
+
+/* Related Work sidebar header actions */
+.related-references-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 6px;
+}
+
+.related-references-header-actions .related-references-rerun {
+  margin-top: 0;
+}
+
+.related-references-download-bib-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--control-accent-text);
+  cursor: pointer;
+}
+
+.related-references-download-bib-btn:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.related-references-download-bib-btn:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+/* Document source modal 3-card grid */
+.document-source-modal-content.has-three-sources {
+  max-width: 680px;
+}
+
+.document-source-body.has-three-sources {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 800px) {
+  .document-source-body.has-three-sources {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Citation import modal (DOI/arXiv + BibTeX/CSL-JSON/ZIP) */
+.citation-import-dialog {
+  max-width: 560px;
+}
+
+.citation-import-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 12px 24px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.citation-import-tab {
+  padding: 8px 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.citation-import-tab.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--control-accent);
+}
+
+.citation-import-panel {
+  padding: 20px 24px 24px;
+}
+
+.citation-import-panel.hidden {
+  display: none;
+}
+
+.citation-import-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.citation-import-form input[type="text"] {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary, var(--bg-elevated));
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.citation-import-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.citation-file-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 20px 16px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.citation-file-dropzone:hover {
+  border-color: var(--control-accent);
+  background: var(--bg-hover);
+}
+
+.citation-file-selected-name {
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+}
+
+.citation-import-status {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.citation-import-status.hidden {
+  display: none;
+}
+
+.citation-import-status.is-error {
+  border-color: var(--error);
+  color: var(--danger-text, var(--error));
+}
+
+.citation-import-status.is-warning {
+  border-color: var(--warning);
+}
+
+.citation-import-status.is-success {
+  border-color: var(--success);
+}
+
+.citation-import-summary-line,
+.citation-import-summary-errors {
+  margin: 0 0 6px;
+}
+
+.citation-import-summary-errors {
+  color: var(--danger-text, var(--error));
+}
+
+.citation-import-open-pending-btn {
+  margin-top: 4px;
+}
+
+/* Pending PDFs badge & slide-over drawer */
+.lib-pending-pdfs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lib-pending-pdfs-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--control-accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pending-pdfs-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.42);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+  z-index: 1090;
+}
+
+.pending-pdfs-overlay.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.pending-pdfs-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(440px, 100vw);
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  transform: translateX(100%);
+  transition: transform 0.22s ease;
+  display: flex;
+  flex-direction: column;
+  z-index: 1100;
+}
+
+.pending-pdfs-drawer.open {
+  transform: translateX(0);
+}
+
+.pending-pdfs-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 20px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pending-pdfs-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pending-pdfs-subtitle {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.pending-pdfs-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pending-pdfs-empty {
+  margin: 24px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.pending-pdf-card {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pending-pdf-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.pending-pdf-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.pending-pdf-citekey {
+  padding: 1px 6px;
+  border-radius: var(--radius-xs, 5px);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-primary);
+}
+
+.pending-pdf-chip {
+  padding: 1px 6px;
+  border-radius: var(--radius-xs, 5px);
+  background: var(--control-accent-soft);
+  color: var(--control-accent-text);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.pending-pdf-meta-text.is-monospace {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.pending-pdf-authors {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.pending-pdf-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--danger-text, var(--error));
+}
+
+.pending-pdf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.pending-pdf-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+/* Bibliography edit modal */
+.bibliography-edit-dialog {
+  max-width: 640px;
+}
+
+.bibliography-edit-form {
+  padding: 18px 24px 22px;
+}
+
+.bibliography-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.bibliography-field-full {
+  grid-column: 1 / -1;
+}
+
+.bibliography-edit-grid .form-group {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bibliography-edit-grid label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.bibliography-edit-grid input,
+.bibliography-edit-grid select,
+.bibliography-edit-grid textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 13px;
+}
+
+.bibliography-edit-grid input.is-monospace {
+  font-family: var(--font-mono);
+}
+
+.bibliography-field-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.bibliography-edit-error {
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--error);
+  color: var(--danger-text, var(--error));
+  font-size: 12.5px;
+}
+
+.bibliography-edit-error.hidden {
+  display: none;
+}
+
+.bibliography-edit-actions {
+  margin-top: 16px;
+}
+
+@media (max-width: 640px) {
+  .bibliography-edit-grid {
+    grid-template-columns: 1fr;
+  }
+}

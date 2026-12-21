@@ -338,5 +338,17 @@
   "citationTooltip.searchScholarEach": "逐篇在 Google Scholar 搜索",
   "citationTooltip.sourceNotFound": "未找到原文链接。",
   "citationTooltip.sourceNotFoundTryScholar": "未找到原文链接，请尝试在 Google Scholar 中搜索。",
-  "citationTooltip.lookupError": "查询参考文献时发生错误。"
+  "citationTooltip.lookupError": "查询参考文献时发生错误。",
+  "citation.copyBibtex": "复制 BibTeX",
+  "citation.copyCite": "复制 \\cite{}",
+  "citation.copied": "已复制",
+  "citation.copiedBibtex": "已将 BibTeX 复制到剪贴板。",
+  "citation.copiedCite": "已复制 {{command}}",
+  "citation.copyFailed": "无法复制引用。",
+  "citation.exportBibtex": "BibTeX (.bib)",
+  "citation.exportRis": "RIS (.ris)",
+  "citation.exportCslJson": "CSL-JSON (.json)",
+  "citation.exported": "已下载 {{filename}}",
+  "citation.exportFailed": "导出引用失败。",
+  "referenceRanking.downloadBib": "下载 references.bib"
 }

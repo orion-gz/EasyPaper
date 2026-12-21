@@ -338,5 +338,17 @@
   "citationTooltip.searchScholarEach": "Google Scholar 개별 검색",
   "citationTooltip.sourceNotFound": "원문 링크를 찾지 못했습니다.",
   "citationTooltip.sourceNotFoundTryScholar": "원문 링크를 찾지 못했습니다. Google Scholar 검색을 이용해보세요.",
-  "citationTooltip.lookupError": "조회 중 오류가 발생했습니다."
+  "citationTooltip.lookupError": "조회 중 오류가 발생했습니다.",
+  "citation.copyBibtex": "BibTeX 복사",
+  "citation.copyCite": "\\cite{} 복사",
+  "citation.copied": "복사됨",
+  "citation.copiedBibtex": "BibTeX를 클립보드에 복사했습니다.",
+  "citation.copiedCite": "{{command}} 복사 완료",
+  "citation.copyFailed": "인용을 복사하지 못했습니다.",
+  "citation.exportBibtex": "BibTeX (.bib)",
+  "citation.exportRis": "RIS (.ris)",
+  "citation.exportCslJson": "CSL-JSON (.json)",
+  "citation.exported": "{{filename}} 다운로드 완료",
+  "citation.exportFailed": "인용 내보내기에 실패했습니다.",
+  "referenceRanking.downloadBib": "references.bib 다운로드"
 }

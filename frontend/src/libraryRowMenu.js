@@ -1,8 +1,9 @@
 import { t } from './i18n.js'
+import { icon } from './icons.js'
 let activeMenu
 let sequence = 0
 
-export function enhanceLibraryRow(row) {
+export function enhanceLibraryRow(row, actions = {}) {
   const trigger = row.querySelector('.doc-card-kebab-btn')
   const menu = row.querySelector('.doc-card-kebab-menu')
   if (!trigger || !menu) return
@@ -13,6 +14,26 @@ export function enhanceLibraryRow(row) {
     const label = document.createElement('span'); label.textContent = t('library:row.rename')
     edit.append(label); menu.prepend(edit)
   }
+  const insertBeforeNode = menu.querySelector('.doc-card-delete-btn') || null
+  const addMenuAction = (className, iconName, labelKey, handler) => {
+    if (typeof handler !== 'function' || menu.querySelector(`.${className}`)) return
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = `doc-card-kebab-item ${className}`
+    button.setAttribute('role', 'menuitem')
+    button.tabIndex = -1
+    button.innerHTML = icon(iconName, 13, 'aria-hidden="true"')
+    const span = document.createElement('span')
+    span.textContent = t(labelKey)
+    button.append(span)
+    button.addEventListener('click', event => {
+      event.stopPropagation()
+      void handler(button)
+    })
+    menu.insertBefore(button, insertBeforeNode)
+  }
+  addMenuAction('doc-card-copy-bibtex-btn', 'copy', 'library:citation.copyBibtex', actions.onCopyBibtex)
+  addMenuAction('doc-card-copy-cite-btn', 'code', 'library:citation.copyCite', actions.onCopyCite)
   menu.classList.add('library-row-action-menu')
   menu.id = `library-row-menu-${++sequence}`
   trigger.type = 'button'; trigger.setAttribute('aria-label', t('library:row.actions'))

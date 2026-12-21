@@ -183,10 +183,39 @@ export function citationSource(text, title) {
 }
 
 /**
+ * Wire 1-click Copy BibTeX and Copy `\cite{}` buttons into the citation hover card's action bar
+ * (placed after the existing resolve/scholar actions to preserve keyboard focus order).
+ */
+export function ensureCitationTooltipCopyActions(actionsContainer, { t, onCopyBibtex, onCopyCite }) {
+  if (!actionsContainer) return
+  const ensureBtn = (className, label, handler) => {
+    let btn = actionsContainer.querySelector(`.${className}`)
+    if (!btn) {
+      btn = node('button', `citation-tooltip-action-btn ${className}`, label)
+      btn.type = 'button'
+      btn.addEventListener('click', event => {
+        event.stopPropagation()
+        btn._citationCopyHandler?.(btn)
+      })
+      actionsContainer.append(btn)
+    } else {
+      btn.textContent = label
+    }
+    btn._citationCopyHandler = handler
+    return btn
+  }
+  if (onCopyBibtex) ensureBtn('citation-tooltip-copy-bibtex-btn', t('viewer:citation.copyBibtex'), onCopyBibtex)
+  if (onCopyCite) ensureBtn('citation-tooltip-copy-cite-btn', t('viewer:citation.copyCite'), onCopyCite)
+}
+
+/**
  * The "related work" tab of the reader sidebar. `links` holds the looked-up online links by reference:
  * 'loading', null (none found) or { url, title }.
  */
-export function renderRelatedReferences(container, state, { t, targetLang = null, refMap, links, onRun, onJump, onOpenLibrary, onResolve, scholarUrl }) {
+export function renderRelatedReferences(container, state, {
+  t, targetLang = null, refMap, links, onRun, onJump, onOpenLibrary, onResolve, scholarUrl,
+  onDownloadBib, onCopyBibtex, onCopyCite,
+}) {
   const controls = () => [...container.querySelectorAll('button, a[href]')]
   const hadFocus = container.contains(document.activeElement)
   const focusIndex = controls().indexOf(document.activeElement)
@@ -205,7 +234,15 @@ export function renderRelatedReferences(container, state, { t, targetLang = null
     // Still focusable while it works, so the keyboard position survives.
     rerun.setAttribute('aria-disabled', String(busy))
     rerun.addEventListener('click', () => onRun(true))
-    container.append(node('p', 'related-references-note', t('viewer:referenceRanking.disclaimer')), rerun)
+    const headerActions = node('div', 'related-references-header-actions')
+    headerActions.append(rerun)
+    if (onDownloadBib) {
+      const downloadBib = node('button', 'related-references-download-bib-btn', t('viewer:referenceRanking.downloadBib'))
+      downloadBib.type = 'button'
+      downloadBib.addEventListener('click', () => onDownloadBib(downloadBib))
+      headerActions.append(downloadBib)
+    }
+    container.append(node('p', 'related-references-note', t('viewer:referenceRanking.disclaimer')), headerActions)
     if (state.status === 'error') container.append(message(rankingError(state.error, t), 'error'))
     const list = node('ol', 'related-references-list')
     for (const key of state.top) list.append(relatedReference(key, state.items[key]))
@@ -216,8 +253,14 @@ export function renderRelatedReferences(container, state, { t, targetLang = null
   else if (state.status === 'error') {
     container.append(message(rankingError(state.error, t), 'error', { label: t('viewer:referenceRanking.retry'), run: () => onRun() }))
   } else if (state.status === 'not_analyzed') {
-    container.append(node('p', 'related-references-note', t('viewer:referenceRanking.empty')),
-      actionButton(t('viewer:referenceRanking.run'), () => onRun()))
+    const emptyActions = node('div', 'related-references-header-actions')
+    emptyActions.append(actionButton(t('viewer:referenceRanking.run'), () => onRun()))
+    if (onDownloadBib) {
+      const downloadBib = actionButton(t('viewer:referenceRanking.downloadBib'), event => onDownloadBib(event.currentTarget))
+      downloadBib.classList.add('related-references-download-bib-btn')
+      emptyActions.append(downloadBib)
+    }
+    container.append(node('p', 'related-references-note', t('viewer:referenceRanking.empty')), emptyActions)
   }
 
   if (hadFocus) (controls()[Math.max(0, Math.min(focusIndex, controls().length - 1))] || container).focus({ preventScroll: true })
@@ -271,11 +314,11 @@ export function renderRelatedReferences(container, state, { t, targetLang = null
     const badges = node('div', 'related-reference-badges')
     badges.append(relation)
     if (item.library_doc_id) badges.append(node('span', 'reference-relation', t('viewer:referenceRanking.inLibrary')))
-    element.append(heading, source, badges, reason, concepts, pages, actions(key, text))
+    element.append(heading, source, badges, reason, concepts, pages, actions(key, text, item))
     return element
   }
 
-  function actions(key, text) {
+  function actions(key, text, item) {
     const row = node('div', 'related-reference-actions')
     const link = links.get(key)
     if (link?.url) {
@@ -293,6 +336,18 @@ export function renderRelatedReferences(container, state, { t, targetLang = null
     const scholar = node('a', 'related-reference-link', 'Scholar')
     Object.assign(scholar, { href: scholarUrl(text), target: '_blank', rel: 'noopener' })
     row.append(scholar)
+    if (onCopyBibtex) {
+      const bibBtn = node('button', 'related-reference-copy-bibtex-btn', t('viewer:citation.copyBibtex'))
+      bibBtn.type = 'button'
+      bibBtn.addEventListener('click', () => onCopyBibtex(key, text, item, bibBtn))
+      row.append(bibBtn)
+    }
+    if (onCopyCite) {
+      const citeBtn = node('button', 'related-reference-copy-cite-btn', t('viewer:citation.copyCite'))
+      citeBtn.type = 'button'
+      citeBtn.addEventListener('click', () => onCopyCite(key, text, item, citeBtn))
+      row.append(citeBtn)
+    }
     return row
   }
 }

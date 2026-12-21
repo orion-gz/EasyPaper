@@ -104,6 +104,7 @@ export async function mockBaseRoutes(page, {
       '/api/library/timeline': { events: [] },
       '/api/library/reading-stats': { total_seconds: 0, total_seconds_by_day: {}, paper_stats: [] },
       '/api/library/reading-analytics-summary': { paper_stats: {} },
+      '/api/library/pending-imports': { pending_imports: [], total: 0 },
     }
     const emptyLibraryView = emptyLibraryViews[new URL(url).pathname]
     if (emptyLibraryView) {

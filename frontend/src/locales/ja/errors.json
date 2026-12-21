@@ -45,5 +45,13 @@
   "conversation_not_found": "この会話は見つかりませんでした。対象の論文が削除された可能性があります。",
   "conversation_target_mismatch": "この会話は別の対象に紐づいています。",
   "conversation_locked": "この会話はロックされています。削除するにはロックを解除してください。",
-  "conversation_title_required": "名前を入力してください。"
+  "conversation_title_required": "名前を入力してください。",
+  "invalid_identifier": "有効なDOIまたはarXiv識別子を入力してください。",
+  "identifier_not_found": "その識別子の書誌情報を取得できませんでした。",
+  "citation_citekey_duplicate": "引用キー「{{citekey}}」はすでに他の文書で使用されています。",
+  "unsupported_citation_format": "サポートされていない引用形式です。",
+  "citation_import_invalid_archive": "アップロードされた引用ファイルまたはZIPアーカイブが無効です。",
+  "oa_pdf_not_found": "この論文のオープンアクセスPDFリンクが見つかりませんでした。",
+  "oa_pdf_not_pdf": "オープンアクセスリンクから有効なPDFファイルを取得できませんでした。",
+  "oa_fetch_failed": "オープンアクセスPDFのダウンロードに失敗しました。"
 }

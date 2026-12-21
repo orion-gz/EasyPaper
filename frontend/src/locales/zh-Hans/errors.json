@@ -45,5 +45,13 @@
   "conversation_not_found": "此对话已不存在，对应的论文可能已被删除。",
   "conversation_target_mismatch": "此对话属于其他目标。",
   "conversation_locked": "此对话已锁定，请先解锁再删除。",
-  "conversation_title_required": "请输入名称。"
+  "conversation_title_required": "请输入名称。",
+  "invalid_identifier": "请输入有效的 DOI 或 arXiv 标识符。",
+  "identifier_not_found": "无法解析该标识符对应的书目元数据。",
+  "citation_citekey_duplicate": "引用键“{{citekey}}”已被其他文档使用。",
+  "unsupported_citation_format": "不支持的引用格式。",
+  "citation_import_invalid_archive": "上传的引用文件或 ZIP 压缩包无效。",
+  "oa_pdf_not_found": "未找到此论文的开放获取 PDF 链接。",
+  "oa_pdf_not_pdf": "开放获取链接未返回有效的 PDF 文件。",
+  "oa_fetch_failed": "下载开放获取 PDF 失败。"
 }
