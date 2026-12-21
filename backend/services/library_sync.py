@@ -379,7 +379,7 @@ def merge_snapshots(base, local, remote):
         for row in result['tables'][table]:
             if row.get('conversation_id') and row['conversation_id'] not in conversations:
                 conflicts.append({'table': table, 'key': row['conversation_id']})
-    for table in ('folders', 'document_folders'):
+    for table in ('folders', 'document_folders', 'pending_imports'):
         for row in result['tables'][table]:
             parent = row.get('parent_id' if table == 'folders' else 'folder_id')
             if parent and parent not in folders:

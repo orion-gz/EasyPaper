@@ -135,6 +135,7 @@ if os.getenv('EASYPAPER_DESKTOP') == '1':
     desktop_connections = install_desktop_connections(
         app, os.path.join(_get_config_dir(), 'desktop-connection.json'), APP_PORT,
     )
+app.state.desktop_connections = desktop_connections
 
 @app.exception_handler(HTTPException)
 async def localized_http_exception_handler(request: Request, exc: HTTPException):

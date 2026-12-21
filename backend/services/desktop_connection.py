@@ -117,9 +117,22 @@ class RemoteGateway:
                     return
                 path = scope['path']
                 document_change = (
-                    path in ('/api/upload', '/api/import-url', '/api/library/trash/empty')
+                    path in (
+                        '/api/upload',
+                        '/api/import-url',
+                        '/api/library/trash/empty',
+                        '/api/library/import-identifier',
+                        '/api/library/import-citations',
+                    )
+                    or path == '/api/library/pending-imports'
+                    or path.startswith('/api/library/pending-imports/')
                     or bool(re.fullmatch(r'/api/session/[^/]+', path))
-                    or bool(re.fullmatch(r'/api/library/[^/]+(?:/(?:permanent|restore|title|tags|languages|processing-policy|reparse-preview)(?:/.*)?)?', path))
+                    or bool(re.fullmatch(
+                        r'/api/library/[^/]+(?:/(?:permanent|restore|title|tags|languages|processing-policy|reparse-preview|bibliography|user-tags|external-notes)(?:/.*)?)?',
+                        path,
+                    ))
+                    or path == '/api/zotero'
+                    or path.startswith('/api/zotero/')
                     or path.startswith('/api/user-data/import')
                     or path.startswith('/api/user-data/sync/')
                 )
@@ -540,4 +553,5 @@ class DesktopConnections:
 def install_desktop_connections(app, config_path, local_port):
     manager = DesktopConnections(app, config_path, local_port)
     app.include_router(manager.router)
+    app.state.desktop_connections = manager
     return manager
