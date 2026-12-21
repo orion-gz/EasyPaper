@@ -25,7 +25,7 @@ USER_TABLES = (
     'user_workspace_settings', 'user_language_settings', 'user_reading_profiles',
     'document_mode_metrics', 'reading_time', 'reading_time_receipts',
     'reading_sessions', 'reading_page_evidence', 'paper_reading_stats', 'folders',
-    'research_whiteboards', 'conversations',
+    'research_whiteboards', 'conversations', 'pending_imports',
 )
 CONVERSATION_MESSAGE_TABLES = ('chats', 'paper2code_chats')
 SCREEN_KINDS = ('graph', 'whiteboard', *PAGE_KINDS)
@@ -39,7 +39,7 @@ DOC_TABLES = (
 TABLES = ('documents', 'compare_sessions', *USER_TABLES, *DOC_TABLES,
           'document_task_pages', 'question_concepts', 'concepts', 'concept_edges', 'paper_edges')
 OPTIONAL_TABLES = frozenset({
-    'research_whiteboards', 'conversations',
+    'research_whiteboards', 'conversations', 'pending_imports',
     'paper2code_eligibility', 'paper2code_projects', 'paper2code_concepts',
     'paper2code_comments', 'paper2code_chats',
 })
@@ -388,6 +388,7 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                 'documents', 'folders', 'document_tasks', 'reparse_previews',
                 'reading_sessions', 'research_whiteboards',
                 'paper2code_concepts', 'paper2code_comments', 'conversations',
+                'pending_imports',
             ):
                 mapping = {}
                 for row in tables.get(table, []):
@@ -592,7 +593,7 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
             conn.commit()
             if sync_context:
                 sync_context.finish()
-            return {'documents': document_count, 'id_map': {**sessions, **maps['folders'], **maps['reading_sessions'], **maps['receipts'], **maps['research_whiteboards']},
+            return {'documents': document_count, 'id_map': {**sessions, **maps['folders'], **maps['reading_sessions'], **maps['receipts'], **maps['research_whiteboards'], **maps['pending_imports']},
                     'browser_data': manifest.get('browser_data', {}),
                     'system_settings': {k: v for k, v in manifest.get('system_settings', {}).items() if k in SYSTEM_KEYS and isinstance(v, str)}}
     except Exception as exc:

@@ -338,5 +338,18 @@
   "citationTooltip.searchScholarEach": "Search each on Google Scholar",
   "citationTooltip.sourceNotFound": "Source link not found.",
   "citationTooltip.sourceNotFoundTryScholar": "Source link not found. Try searching Google Scholar.",
-  "citationTooltip.lookupError": "An error occurred while looking up the reference."
+  "citationTooltip.lookupError": "An error occurred while looking up the reference.",
+  "citation.copyBibtex": "Copy BibTeX",
+  "citation.copyCite": "Copy \\cite{}",
+  "citation.copied": "Copied",
+  "citation.copiedBibtex": "BibTeX copied to clipboard.",
+  "citation.copiedCite": "Copied {{command}}",
+  "citation.copyFailed": "Could not copy citation.",
+  "citation.exportBibtex": "BibTeX (.bib)",
+  "citation.exportRis": "RIS (.ris)",
+  "citation.exportCslJson": "CSL-JSON (.json)",
+  "citation.exported": "Downloaded {{filename}}",
+  "citation.exportFailed": "Citation export failed.",
+  "referenceRanking.downloadBib": "Download references.bib",
+  "obsidian.exportNote": "Obsidian note (.md)…"
 }

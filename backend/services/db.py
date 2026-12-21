@@ -887,11 +887,126 @@ def init_db():
         cursor.execute(
             "CREATE INDEX IF NOT EXISTS idx_paper2code_chats_conversation ON paper2code_chats(conversation_id, id)"
         )
+
+        # Track 2: Research workflow integrations (pending_imports + Zotero sync state;
+        # Zotero API keys are NEVER stored in SQLite — they live exclusively in SecretStore).
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS pending_imports (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            source TEXT NOT NULL,
+            external_key TEXT,
+            title TEXT NOT NULL,
+            bibliography_json TEXT NOT NULL,
+            folder_id TEXT,
+            tags_json TEXT NOT NULL DEFAULT '[]',
+            note_html TEXT,
+            pdf_url TEXT,
+            status TEXT NOT NULL DEFAULT 'awaiting_pdf',
+            error_code TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (username) REFERENCES users (username) ON DELETE CASCADE ON UPDATE CASCADE,
+            FOREIGN KEY (folder_id) REFERENCES folders (id) ON DELETE SET NULL
+        )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_pending_imports_user_created "
+            "ON pending_imports(username, created_at DESC)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_pending_imports_user_ext "
+            "ON pending_imports(username, source, external_key)"
+        )
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS zotero_connections (
+            username TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            library_type TEXT NOT NULL DEFAULT 'user',
+            group_ids_json TEXT NOT NULL DEFAULT '[]',
+            allow_group_folder_push INTEGER NOT NULL DEFAULT 0,
+            enabled INTEGER NOT NULL DEFAULT 0,
+            auto_sync_interval_min INTEGER NOT NULL DEFAULT 15,
+            remote_delete_policy TEXT NOT NULL DEFAULT 'trash',
+            local_delete_policy TEXT NOT NULL DEFAULT 'unlink_only',
+            prefer_local_api INTEGER NOT NULL DEFAULT 1,
+            sync_notes INTEGER NOT NULL DEFAULT 1,
+            sync_tags INTEGER NOT NULL DEFAULT 1,
+            sync_auto_tags INTEGER NOT NULL DEFAULT 0,
+            push_ai_tags INTEGER NOT NULL DEFAULT 0,
+            sync_collections INTEGER NOT NULL DEFAULT 1,
+            sync_pdfs INTEGER NOT NULL DEFAULT 1,
+            last_library_version INTEGER NOT NULL DEFAULT 0,
+            group_versions_json TEXT NOT NULL DEFAULT '{}',
+            last_synced_at TEXT,
+            last_status TEXT,
+            last_error TEXT,
+            backoff_until TEXT,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (username) REFERENCES users (username) ON DELETE CASCADE ON UPDATE CASCADE
+        )
+        """)
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS zotero_links (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            entity_type TEXT NOT NULL,
+            local_id TEXT NOT NULL,
+            zotero_library TEXT NOT NULL,
+            zotero_key TEXT NOT NULL,
+            last_synced_version INTEGER NOT NULL DEFAULT 0,
+            base_snapshot_json TEXT NOT NULL DEFAULT '{}',
+            local_hash TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (username) REFERENCES users (username) ON DELETE CASCADE ON UPDATE CASCADE,
+            UNIQUE(username, entity_type, local_id),
+            UNIQUE(username, entity_type, zotero_library, zotero_key)
+        )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_zotero_links_user_type "
+            "ON zotero_links(username, entity_type)"
+        )
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS zotero_conflicts (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            entity_type TEXT NOT NULL,
+            local_id TEXT NOT NULL,
+            zotero_library TEXT NOT NULL,
+            zotero_key TEXT NOT NULL,
+            conflict_kind TEXT NOT NULL,
+            base_json TEXT NOT NULL,
+            local_json TEXT NOT NULL,
+            remote_json TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open',
+            resolution TEXT,
+            created_at TEXT NOT NULL,
+            resolved_at TEXT,
+            FOREIGN KEY (username) REFERENCES users (username) ON DELETE CASCADE ON UPDATE CASCADE
+        )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_zotero_conflicts_user_status "
+            "ON zotero_conflicts(username, status, created_at DESC)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_zotero_conflicts_user_entity "
+            "ON zotero_conflicts(username, entity_type, local_id, status)"
+        )
+
         # foreign_keys 설정이 꺼진 기존 설치에서 영구 삭제된 논문이나 폴더를
         # 가리키는 매핑이 남을 수 있으므로 시작 시 기존 데이터도 정리한다.
         cursor.execute("DELETE FROM document_folders WHERE doc_id NOT IN (SELECT id FROM documents)")
         cursor.execute(
             "UPDATE document_folders SET folder_id = NULL "
+            "WHERE folder_id IS NOT NULL AND folder_id NOT IN (SELECT id FROM folders)"
+        )
+        cursor.execute(
+            "UPDATE pending_imports SET folder_id = NULL "
             "WHERE folder_id IS NOT NULL AND folder_id NOT IN (SELECT id FROM folders)"
         )
         cursor.execute(
@@ -1000,6 +1115,10 @@ def update_user_credentials(old_username: str, new_username: str, new_password_h
                     "folders",
                     "user_workspace_settings",
                     "user_language_settings",
+                    "pending_imports",
+                    "zotero_connections",
+                    "zotero_links",
+                    "zotero_conflicts",
                 ):
                     cursor.execute(
                         f"UPDATE {table} SET username = ? WHERE username = ?",
@@ -1855,6 +1974,10 @@ def db_delete_folder(folder_id: str, username: str, delete_papers: bool = False)
                 (username, *folder_ids),
             )
         conn.execute(f"UPDATE document_folders SET folder_id = NULL WHERE folder_id IN ({placeholders})", folder_ids)
+        conn.execute(
+            f"UPDATE pending_imports SET folder_id = NULL WHERE username = ? AND folder_id IN ({placeholders})",
+            (username, *folder_ids),
+        )
         conn.execute(f"DELETE FROM folders WHERE username = ? AND id IN ({placeholders})", (username, *folder_ids))
         conn.commit()
         return True
@@ -4062,3 +4185,571 @@ def db_recover_stale_paper2code_projects() -> int:
         )
         conn.commit()
     return cur.rowcount
+
+
+# ── Track 2: Pending Imports & Zotero Sync State ─────────────────────────────
+
+def _workflow_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _workflow_json_dumps(value: Any, default_json: str) -> str:
+    if value is None:
+        return default_json
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _workflow_json_loads(raw: Optional[str], default: Any) -> Any:
+    if not raw:
+        return default
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return default
+
+
+def _decode_pending_import(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "id": data["id"],
+        "username": data["username"],
+        "source": data["source"],
+        "external_key": data.get("external_key"),
+        "title": data["title"],
+        "bibliography": _workflow_json_loads(data.get("bibliography_json"), {}),
+        "bibliography_json": data.get("bibliography_json") or "{}",
+        "folder_id": data.get("folder_id"),
+        "tags": _workflow_json_loads(data.get("tags_json"), []),
+        "tags_json": data.get("tags_json") or "[]",
+        "note_html": data.get("note_html"),
+        "pdf_url": data.get("pdf_url"),
+        "status": data["status"],
+        "error_code": data.get("error_code"),
+        "created_at": data["created_at"],
+        "updated_at": data["updated_at"],
+    }
+
+
+def db_create_pending_import(
+    username: str,
+    source: str,
+    title: str,
+    bibliography: Any = None,
+    *,
+    pending_id: Optional[str] = None,
+    external_key: Optional[str] = None,
+    folder_id: Optional[str] = None,
+    tags: Any = None,
+    note_html: Optional[str] = None,
+    pdf_url: Optional[str] = None,
+    status: str = "awaiting_pdf",
+    error_code: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Create a pending_imports queue entry awaiting PDF attachment or OA retry."""
+    now = _workflow_now()
+    row_id = pending_id or f"pend_{uuid.uuid4().hex[:12]}"
+    bib_json = _workflow_json_dumps(bibliography, "{}")
+    tags_json = _workflow_json_dumps(tags, "[]")
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO pending_imports (
+                id, username, source, external_key, title, bibliography_json,
+                folder_id, tags_json, note_html, pdf_url, status, error_code,
+                created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                row_id, username, source, external_key, title, bib_json,
+                folder_id, tags_json, note_html, pdf_url, status, error_code,
+                now, now,
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM pending_imports WHERE id = ?", (row_id,)).fetchone()
+    return _decode_pending_import(row)
+
+
+def db_list_pending_imports(username: str, *, status: Optional[str] = None) -> List[Dict[str, Any]]:
+    """List pending imports owned by username, newest first."""
+    with get_db() as conn:
+        if status is not None:
+            rows = conn.execute(
+                "SELECT * FROM pending_imports WHERE username = ? AND status = ? ORDER BY created_at DESC, id DESC",
+                (username, status),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM pending_imports WHERE username = ? ORDER BY created_at DESC, id DESC",
+                (username,),
+            ).fetchall()
+    return [_decode_pending_import(row) for row in rows]
+
+
+def db_get_pending_import(pending_id: str, username: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Fetch a single pending import row (optionally scoped to username)."""
+    with get_db() as conn:
+        if username is not None:
+            row = conn.execute(
+                "SELECT * FROM pending_imports WHERE id = ? AND username = ?",
+                (pending_id, username),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM pending_imports WHERE id = ?",
+                (pending_id,),
+            ).fetchone()
+    return _decode_pending_import(row) if row else None
+
+
+def db_update_pending_import(
+    pending_id: str,
+    username: Optional[str] = None,
+    **fields: Any,
+) -> Optional[Dict[str, Any]]:
+    """Partially update a pending_imports row and return the updated record."""
+    allowed = {
+        "source", "external_key", "title", "bibliography", "bibliography_json",
+        "folder_id", "tags", "tags_json", "note_html", "pdf_url", "status", "error_code",
+    }
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"Unsupported pending_imports fields: {sorted(unknown)}")
+
+    updates: Dict[str, Any] = {}
+    for key, value in fields.items():
+        if key == "bibliography":
+            updates["bibliography_json"] = _workflow_json_dumps(value, "{}")
+        elif key == "bibliography_json":
+            updates.setdefault("bibliography_json", _workflow_json_dumps(value, "{}"))
+        elif key == "tags":
+            updates["tags_json"] = _workflow_json_dumps(value, "[]")
+        elif key == "tags_json":
+            updates.setdefault("tags_json", _workflow_json_dumps(value, "[]"))
+        else:
+            updates[key] = value
+
+    now = _workflow_now()
+    where_sql = "id = ? AND username = ?" if username is not None else "id = ?"
+    where_params = [pending_id, username] if username is not None else [pending_id]
+
+    with get_db() as conn:
+        existing = conn.execute(f"SELECT 1 FROM pending_imports WHERE {where_sql}", where_params).fetchone()
+        if not existing:
+            return None
+        if updates:
+            assignments = [f"{col} = ?" for col in updates] + ["updated_at = ?"]
+            conn.execute(
+                f"UPDATE pending_imports SET {', '.join(assignments)} WHERE {where_sql}",
+                [*updates.values(), now, *where_params],
+            )
+            conn.commit()
+        row = conn.execute(f"SELECT * FROM pending_imports WHERE {where_sql}", where_params).fetchone()
+    return _decode_pending_import(row) if row else None
+
+
+def db_delete_pending_import(pending_id: str, username: Optional[str] = None) -> bool:
+    """Delete a pending_imports row (optionally scoped to username)."""
+    with get_db() as conn:
+        if username is not None:
+            cur = conn.execute(
+                "DELETE FROM pending_imports WHERE id = ? AND username = ?",
+                (pending_id, username),
+            )
+        else:
+            cur = conn.execute("DELETE FROM pending_imports WHERE id = ?", (pending_id,))
+        conn.commit()
+    return cur.rowcount > 0
+
+
+def _decode_zotero_connection(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "username": data["username"],
+        "user_id": data["user_id"],
+        "library_type": data["library_type"],
+        "group_ids": _workflow_json_loads(data.get("group_ids_json"), []),
+        "group_ids_json": data.get("group_ids_json") or "[]",
+        "allow_group_folder_push": bool(data["allow_group_folder_push"]),
+        "enabled": bool(data["enabled"]),
+        "auto_sync_interval_min": int(data["auto_sync_interval_min"]),
+        "remote_delete_policy": data["remote_delete_policy"],
+        "local_delete_policy": data["local_delete_policy"],
+        "prefer_local_api": bool(data["prefer_local_api"]),
+        "sync_notes": bool(data["sync_notes"]),
+        "sync_tags": bool(data["sync_tags"]),
+        "sync_auto_tags": bool(data["sync_auto_tags"]),
+        "push_ai_tags": bool(data["push_ai_tags"]),
+        "sync_collections": bool(data["sync_collections"]),
+        "sync_pdfs": bool(data["sync_pdfs"]),
+        "last_library_version": int(data["last_library_version"]),
+        "group_versions": _workflow_json_loads(data.get("group_versions_json"), {}),
+        "group_versions_json": data.get("group_versions_json") or "{}",
+        "last_synced_at": data.get("last_synced_at"),
+        "last_status": data.get("last_status"),
+        "last_error": data.get("last_error"),
+        "backoff_until": data.get("backoff_until"),
+        "updated_at": data["updated_at"],
+    }
+
+
+def db_get_zotero_connection(username: str) -> Optional[Dict[str, Any]]:
+    """Fetch Zotero sync configuration for username (never contains API keys)."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM zotero_connections WHERE username = ?",
+            (username,),
+        ).fetchone()
+    return _decode_zotero_connection(row) if row else None
+
+
+def db_upsert_zotero_connection(username: str, **fields: Any) -> Dict[str, Any]:
+    """Create or partially update a user's Zotero connection config. Never accepts API keys."""
+    bool_cols = {
+        "allow_group_folder_push", "enabled", "prefer_local_api",
+        "sync_notes", "sync_tags", "sync_auto_tags", "push_ai_tags",
+        "sync_collections", "sync_pdfs",
+    }
+    int_cols = {"auto_sync_interval_min", "last_library_version"}
+    json_aliases = {
+        "group_ids": ("group_ids_json", "[]"),
+        "group_versions": ("group_versions_json", "{}"),
+    }
+    raw_json_cols = {"group_ids_json", "group_versions_json"}
+    scalar_cols = {
+        "user_id", "library_type", "remote_delete_policy", "local_delete_policy",
+        "last_synced_at", "last_status", "last_error", "backoff_until",
+    }
+    allowed = bool_cols | int_cols | set(json_aliases) | raw_json_cols | scalar_cols
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"Unsupported zotero_connections fields: {sorted(unknown)}")
+
+    updates: Dict[str, Any] = {}
+    for key, value in fields.items():
+        if key in json_aliases:
+            col, default_json = json_aliases[key]
+            updates[col] = _workflow_json_dumps(value, default_json)
+        elif key in raw_json_cols:
+            default_json = "[]" if key == "group_ids_json" else "{}"
+            updates.setdefault(key, _workflow_json_dumps(value, default_json))
+        elif key in bool_cols:
+            updates[key] = int(bool(value))
+        elif key in int_cols:
+            updates[key] = int(value)
+        else:
+            updates[key] = value
+
+    now = _workflow_now()
+    defaults: Dict[str, Any] = {
+        "library_type": "user",
+        "group_ids_json": "[]",
+        "allow_group_folder_push": 0,
+        "enabled": 0,
+        "auto_sync_interval_min": 15,
+        "remote_delete_policy": "trash",
+        "local_delete_policy": "unlink_only",
+        "prefer_local_api": 1,
+        "sync_notes": 1,
+        "sync_tags": 1,
+        "sync_auto_tags": 0,
+        "push_ai_tags": 0,
+        "sync_collections": 1,
+        "sync_pdfs": 1,
+        "last_library_version": 0,
+        "group_versions_json": "{}",
+        "last_synced_at": None,
+        "last_status": None,
+        "last_error": None,
+        "backoff_until": None,
+    }
+
+    with get_db() as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM zotero_connections WHERE username = ?",
+            (username,),
+        ).fetchone()
+        if exists:
+            assignments = [f"{col} = ?" for col in updates] + ["updated_at = ?"]
+            conn.execute(
+                f"UPDATE zotero_connections SET {', '.join(assignments)} WHERE username = ?",
+                [*updates.values(), now, username],
+            )
+        else:
+            if not updates.get("user_id"):
+                raise ValueError("user_id is required when creating a zotero_connections row")
+            row_data = {**defaults, **updates, "username": username, "updated_at": now}
+            cols = list(row_data.keys())
+            placeholders = ", ".join("?" for _ in cols)
+            conn.execute(
+                f"INSERT INTO zotero_connections ({', '.join(cols)}) VALUES ({placeholders})",
+                [row_data[c] for c in cols],
+            )
+        conn.commit()
+        row = conn.execute(
+            "SELECT * FROM zotero_connections WHERE username = ?",
+            (username,),
+        ).fetchone()
+    return _decode_zotero_connection(row)
+
+
+def db_delete_zotero_connection(username: str, *, delete_links: bool = False) -> bool:
+    """Delete a user's Zotero connection row (and optionally their links/conflicts)."""
+    with get_db() as conn:
+        cur = conn.execute("DELETE FROM zotero_connections WHERE username = ?", (username,))
+        if delete_links:
+            conn.execute("DELETE FROM zotero_links WHERE username = ?", (username,))
+            conn.execute("DELETE FROM zotero_conflicts WHERE username = ?", (username,))
+        conn.commit()
+    return cur.rowcount > 0
+
+
+def db_list_enabled_zotero_connections() -> List[Dict[str, Any]]:
+    """List all Zotero connections with enabled = 1 for the periodic sync scheduler."""
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM zotero_connections WHERE enabled = 1 ORDER BY username ASC"
+        ).fetchall()
+    return [_decode_zotero_connection(row) for row in rows]
+
+
+def _decode_zotero_link(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "id": data["id"],
+        "username": data["username"],
+        "entity_type": data["entity_type"],
+        "local_id": data["local_id"],
+        "zotero_library": data["zotero_library"],
+        "zotero_key": data["zotero_key"],
+        "last_synced_version": int(data["last_synced_version"]),
+        "base_snapshot": _workflow_json_loads(data.get("base_snapshot_json"), {}),
+        "base_snapshot_json": data.get("base_snapshot_json") or "{}",
+        "local_hash": data.get("local_hash") or "",
+        "updated_at": data["updated_at"],
+    }
+
+
+def db_get_zotero_link_by_local(
+    username: str, entity_type: str, local_id: str
+) -> Optional[Dict[str, Any]]:
+    with get_db() as conn:
+        row = conn.execute(
+            """SELECT * FROM zotero_links
+               WHERE username = ? AND entity_type = ? AND local_id = ?""",
+            (username, entity_type, local_id),
+        ).fetchone()
+    return _decode_zotero_link(row) if row else None
+
+
+def db_get_zotero_link_by_remote(
+    username: str, entity_type: str, zotero_library: str, zotero_key: str
+) -> Optional[Dict[str, Any]]:
+    with get_db() as conn:
+        row = conn.execute(
+            """SELECT * FROM zotero_links
+               WHERE username = ? AND entity_type = ? AND zotero_library = ? AND zotero_key = ?""",
+            (username, entity_type, zotero_library, zotero_key),
+        ).fetchone()
+    return _decode_zotero_link(row) if row else None
+
+
+def db_list_zotero_links(
+    username: str,
+    *,
+    entity_type: Optional[str] = None,
+    zotero_library: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    conditions = ["username = ?"]
+    params: List[Any] = [username]
+    if entity_type is not None:
+        conditions.append("entity_type = ?")
+        params.append(entity_type)
+    if zotero_library is not None:
+        conditions.append("zotero_library = ?")
+        params.append(zotero_library)
+    with get_db() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM zotero_links WHERE {' AND '.join(conditions)} ORDER BY updated_at DESC, id ASC",
+            params,
+        ).fetchall()
+    return [_decode_zotero_link(row) for row in rows]
+
+
+def db_upsert_zotero_link(
+    username: str,
+    entity_type: str,
+    local_id: str,
+    zotero_library: str,
+    zotero_key: str,
+    *,
+    link_id: Optional[str] = None,
+    last_synced_version: int = 0,
+    base_snapshot: Any = None,
+    base_snapshot_json: Optional[str] = None,
+    local_hash: str = "",
+) -> Dict[str, Any]:
+    """Update an existing identical link pair in place, or insert a new link enforcing both UNIQUE constraints."""
+    now = _workflow_now()
+    snap_json = (
+        _workflow_json_dumps(base_snapshot, "{}")
+        if base_snapshot is not None
+        else _workflow_json_dumps(base_snapshot_json, "{}")
+    )
+    with get_db() as conn:
+        existing = conn.execute(
+            """SELECT id FROM zotero_links
+               WHERE username = ? AND entity_type = ? AND local_id = ?
+                 AND zotero_library = ? AND zotero_key = ?""",
+            (username, entity_type, local_id, zotero_library, zotero_key),
+        ).fetchone()
+        if existing:
+            row_id = existing["id"]
+            conn.execute(
+                """UPDATE zotero_links
+                   SET last_synced_version = ?, base_snapshot_json = ?, local_hash = ?, updated_at = ?
+                   WHERE id = ?""",
+                (int(last_synced_version), snap_json, local_hash, now, row_id),
+            )
+        else:
+            row_id = link_id or f"zlink_{uuid.uuid4().hex[:12]}"
+            conn.execute(
+                """INSERT INTO zotero_links (
+                    id, username, entity_type, local_id, zotero_library, zotero_key,
+                    last_synced_version, base_snapshot_json, local_hash, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    row_id, username, entity_type, local_id, zotero_library, zotero_key,
+                    int(last_synced_version), snap_json, local_hash, now,
+                ),
+            )
+        conn.commit()
+        row = conn.execute("SELECT * FROM zotero_links WHERE id = ?", (row_id,)).fetchone()
+    return _decode_zotero_link(row)
+
+
+def db_delete_zotero_link(link_id: str, username: Optional[str] = None) -> bool:
+    with get_db() as conn:
+        if username is not None:
+            cur = conn.execute(
+                "DELETE FROM zotero_links WHERE id = ? AND username = ?",
+                (link_id, username),
+            )
+        else:
+            cur = conn.execute("DELETE FROM zotero_links WHERE id = ?", (link_id,))
+        conn.commit()
+    return cur.rowcount > 0
+
+
+def _decode_zotero_conflict(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "id": data["id"],
+        "username": data["username"],
+        "entity_type": data["entity_type"],
+        "local_id": data["local_id"],
+        "zotero_library": data["zotero_library"],
+        "zotero_key": data["zotero_key"],
+        "conflict_kind": data["conflict_kind"],
+        "base": _workflow_json_loads(data.get("base_json"), {}),
+        "base_json": data.get("base_json") or "{}",
+        "local": _workflow_json_loads(data.get("local_json"), {}),
+        "local_json": data.get("local_json") or "{}",
+        "remote": _workflow_json_loads(data.get("remote_json"), {}),
+        "remote_json": data.get("remote_json") or "{}",
+        "status": data["status"],
+        "resolution": data.get("resolution"),
+        "created_at": data["created_at"],
+        "resolved_at": data.get("resolved_at"),
+    }
+
+
+def db_create_zotero_conflict(
+    username: str,
+    entity_type: str,
+    local_id: str,
+    zotero_library: str,
+    zotero_key: str,
+    conflict_kind: str,
+    base: Any,
+    local: Any,
+    remote: Any,
+    *,
+    conflict_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Record an open Zotero sync conflict for interactive user resolution."""
+    now = _workflow_now()
+    row_id = conflict_id or f"zconf_{uuid.uuid4().hex[:12]}"
+    with get_db() as conn:
+        conn.execute(
+            """INSERT INTO zotero_conflicts (
+                id, username, entity_type, local_id, zotero_library, zotero_key,
+                conflict_kind, base_json, local_json, remote_json,
+                status, resolution, created_at, resolved_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, ?, NULL)""",
+            (
+                row_id, username, entity_type, local_id, zotero_library, zotero_key,
+                conflict_kind,
+                _workflow_json_dumps(base, "{}"),
+                _workflow_json_dumps(local, "{}"),
+                _workflow_json_dumps(remote, "{}"),
+                now,
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM zotero_conflicts WHERE id = ?", (row_id,)).fetchone()
+    return _decode_zotero_conflict(row)
+
+
+def db_list_zotero_conflicts(username: str, *, status: Optional[str] = None) -> List[Dict[str, Any]]:
+    with get_db() as conn:
+        if status is not None:
+            rows = conn.execute(
+                "SELECT * FROM zotero_conflicts WHERE username = ? AND status = ? ORDER BY created_at DESC, id DESC",
+                (username, status),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM zotero_conflicts WHERE username = ? ORDER BY created_at DESC, id DESC",
+                (username,),
+            ).fetchall()
+    return [_decode_zotero_conflict(row) for row in rows]
+
+
+def db_get_zotero_conflict(conflict_id: str, username: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    with get_db() as conn:
+        if username is not None:
+            row = conn.execute(
+                "SELECT * FROM zotero_conflicts WHERE id = ? AND username = ?",
+                (conflict_id, username),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM zotero_conflicts WHERE id = ?",
+                (conflict_id,),
+            ).fetchone()
+    return _decode_zotero_conflict(row) if row else None
+
+
+def db_resolve_zotero_conflict(
+    conflict_id: str,
+    resolution: str,
+    *,
+    username: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Mark a Zotero conflict resolved and record the chosen resolution."""
+    now = _workflow_now()
+    where_sql = "id = ? AND username = ?" if username is not None else "id = ?"
+    where_params = [conflict_id, username] if username is not None else [conflict_id]
+    with get_db() as conn:
+        cur = conn.execute(
+            f"UPDATE zotero_conflicts SET status = 'resolved', resolution = ?, resolved_at = ? WHERE {where_sql}",
+            [resolution, now, *where_params],
+        )
+        if cur.rowcount == 0:
+            return None
+        conn.commit()
+        row = conn.execute(f"SELECT * FROM zotero_conflicts WHERE {where_sql}", where_params).fetchone()
+    return _decode_zotero_conflict(row) if row else None

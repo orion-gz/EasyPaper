@@ -8,6 +8,7 @@
 
 import '../styles/notes.css'
 import { fetchLibrary, fetchPrimer } from '../library.js'
+import { putDocumentExternalNotes } from '../bibliographyApi.js'
 import { syncDocumentAnnotations } from '../annotationSync.js'
 import { icon } from '../icons.js'
 import { lastActivityIso } from '../readPages.js'
@@ -18,6 +19,14 @@ import { getModeSetting } from '../modeSettings.js'
 import { hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from '../adaptiveBriefing.js'
 import { bindSlidingIndicator, enableAutoAnimate } from '../interactiveUi.js'
 import { installPaneResizer } from '../paneResizer.js'
+import {
+  buildPaperNotesSummary,
+  normalizeExternalNotesList,
+  upsertExternalNote,
+  removeExternalNote,
+  serializeExternalNotesPayload,
+  renderDocumentNotesHtml,
+} from '../documentNotes.js'
 
 let renderGeneration = 0
 let activeDocumentMode = 'research'
@@ -62,8 +71,23 @@ let filterMode = 'all'      // 'all' | 'hasNotes' | 'read' | 'favorites'
 let sortMode = 'recent'     // 'recent' | 'title' | 'uploaded'
 let searchQuery = ''
 let selectedDocId = null
-let activeSubtab = 'summary' // 'summary' | 'memo' | 'highlight' | 'underline' | 'all'
+let activeSubtab = 'summary' // 'summary' | 'document-notes' | 'memo' | 'highlight' | 'underline' | 'all'
 let annotationSortMode = 'page-asc' // 'page-asc' | 'page-desc' | 'newest' | 'oldest'
+let docNoteEditingId = null
+let docNoteIsAdding = false
+let docNoteSaving = false
+let docNoteError = ''
+let docNoteDraft = null
+let docNoteSessionToken = 0
+
+function resetDocNoteEditorState() {
+  docNoteSessionToken += 1
+  docNoteEditingId = null
+  docNoteIsAdding = false
+  docNoteSaving = false
+  docNoteError = ''
+  docNoteDraft = null
+}
 
 // 요약(primer)은 문서당 LLM 호출 비용이 있으므로 탭을 실제로 열었을 때만
 // 가져오고, 한 번 가져오면 페이지 재방문 동안 재사용한다.
@@ -133,52 +157,11 @@ function formatTs(d) {
   return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-// 논문 하나에 대한 메모/하이라이트/언더라인을 모두 모아 화면에서 바로 쓸 수
-// 있는 형태로 집계한다.
+// 논문 하나에 대한 메모/하이라이트/언더라인(page_<N>)과 문서 단위 external_notes를
+// 독립적으로 집계한다.
 async function buildPaperEntry(doc) {
   const { annotationsByPage, memosByPage } = await getDocAnnotationsAndMemos(doc.id)
-
-  const memoItems = []
-  const highlightItems = []
-  const underlineItems = []
-  let storageOrder = 0
-
-  Object.keys(memosByPage).forEach(pageKey => {
-    const pageNum = parseInt(pageKey.replace('page_', ''), 10)
-    if (isNaN(pageNum)) return
-    ;(memosByPage[pageKey] || []).forEach(memo => {
-      const ts = memoTimestamp(memo)
-      const text = (memo.content && memo.content.trim()) || memo.sentenceText || '(내용 없음)'
-      const color = MEMO_ACCENT_COLORS[memo.color] || null
-      memoItems.push({
-        kind: 'memo', docId: doc.id, page: pageNum, ts, text, color,
-        memoId: memo.id || null,
-        storageOrder: storageOrder++,
-      })
-    })
-  })
-
-  Object.keys(annotationsByPage).forEach(pageKey => {
-    const pageNum = parseInt(pageKey.replace('page_', ''), 10)
-    if (isNaN(pageNum)) return
-    ;(annotationsByPage[pageKey] || []).forEach(ann => {
-      const item = {
-        kind: ann.type,
-        docId: doc.id,
-        page: pageNum,
-        ts: annotationTimestamp(ann),
-        text: ann.text || '(내용 없음)',
-        color: ann.color || null,
-        startOffset: ann.startOffset,
-        endOffset: ann.endOffset,
-        storageOrder: storageOrder++,
-      }
-      if (ann.type === 'highlight') highlightItems.push(item)
-      else if (ann.type === 'underline') underlineItems.push(item)
-    })
-  })
-
-  const allItems = [...memoItems, ...highlightItems, ...underlineItems]
+  const summary = buildPaperNotesSummary({ doc, annotationsByPage, memosByPage })
 
   const meta = doc.metadata || {}
   const title = meta.title || doc.filename
@@ -193,13 +176,19 @@ async function buildPaperEntry(doc) {
     categories,
     read,
     favorite: isFavoriteDoc(doc.id),
-    counts: { memo: memoItems.length, highlight: highlightItems.length, underline: underlineItems.length },
-    items: { memo: memoItems, highlight: highlightItems, underline: underlineItems, all: allItems },
+    counts: summary.counts,
+    items: summary.items,
+    externalNotes: summary.externalNotes,
+    hasAnyNotes: summary.hasAnyNotes,
   }
 }
 
 function totalCount(entry) {
   return entry.counts.memo + entry.counts.highlight + entry.counts.underline
+}
+
+function entryHasNotes(entry) {
+  return totalCount(entry) + (entry.counts.externalNotes || 0) > 0
 }
 
 // ── 좌측 논문 목록 ────────────────────────────────────────────────────
@@ -239,7 +228,7 @@ function emitAiContext() {
 function getFilteredPapers() {
   const q = searchQuery.trim().toLowerCase()
   const filtered = allPapers.filter(entry => {
-    if (filterMode === 'hasNotes' && totalCount(entry) === 0) return false
+    if (filterMode === 'hasNotes' && !entryHasNotes(entry)) return false
     if (filterMode === 'read' && !entry.read) return false
     if (filterMode === 'favorites' && !entry.favorite) return false
     if (!q) return true
@@ -273,6 +262,7 @@ function renderPaperRow(entry) {
             <span class="notes-count-chip" title="하이라이트">${icon('highlighter', 12)}${counts.highlight}</span>
             <span class="notes-count-chip" title="${t('library:article.underline')}">${icon('underline', 12)}${counts.underline}</span>
             <span class="notes-count-chip" title="메모">${icon('edit3', 12)}${counts.memo}</span>
+            <span class="notes-count-chip notes-count-chip-docnotes${counts.externalNotes ? '' : ' hidden'}" title="${escapeHtml(t('dashboard:notesDocumentNotesTab'))}">${icon('stickyNote', 12)}<span class="notes-count-chip-val">${counts.externalNotes || 0}</span></span>
           </div>
         </div>
       </div>
@@ -290,7 +280,7 @@ function renderPaperList(root) {
   const countReadEl = root.querySelector('.notes-filter-count-read')
   const countFavEl = root.querySelector('.notes-filter-count-fav')
   if (countAllEl) countAllEl.textContent = String(allPapers.length)
-  if (countHasNotesEl) countHasNotesEl.textContent = String(allPapers.filter(e => totalCount(e) > 0).length)
+  if (countHasNotesEl) countHasNotesEl.textContent = String(allPapers.filter(entryHasNotes).length)
   if (countReadEl) countReadEl.textContent = String(allPapers.filter(e => e.read).length)
   if (countFavEl) countFavEl.textContent = String(allPapers.filter(e => e.favorite).length)
 
@@ -324,6 +314,13 @@ function renderPaperList(root) {
           favBtn.classList.toggle('active', entry.favorite)
           favBtn.title = entry.favorite ? '즐겨찾기 해제' : '즐겨찾기 추가'
         }
+        const docNotesChip = row.querySelector('.notes-count-chip-docnotes')
+        if (docNotesChip) {
+          const extCount = entry.counts.externalNotes || 0
+          docNotesChip.classList.toggle('hidden', extCount === 0)
+          const valEl = docNotesChip.querySelector('.notes-count-chip-val')
+          if (valEl) valEl.textContent = String(extCount)
+        }
       } else {
         temp.innerHTML = renderPaperRow(entry)
         row = temp.firstElementChild
@@ -347,6 +344,7 @@ function bindThumbFallback(container) {
 // ── 우측 상세 패널 ────────────────────────────────────────────────────
 const SUBTABS = [
   { key: 'summary', get label() { return t('dashboard:notesBriefingTab') }, icon: 'lightbulb' },
+  { key: 'document-notes', get label() { return t('dashboard:notesDocumentNotesTab') }, icon: 'stickyNote' },
   { key: 'memo', label: '메모', icon: 'edit3' },
   { key: 'highlight', label: '하이라이트', icon: 'highlighter' },
   { key: 'underline', get label() { return t('library:article.underline') }, icon: 'underline' },
@@ -560,12 +558,29 @@ function renderAnnotationSortControl() {
 
 function renderTabContent(entry) {
   if (activeSubtab === 'summary') return renderSummaryTabContent(entry.doc.id)
+  if (activeSubtab === 'document-notes') {
+    return renderDocumentNotesHtml({
+      notes: entry.externalNotes,
+      editingId: docNoteEditingId,
+      isAdding: docNoteIsAdding,
+      draft: docNoteDraft,
+      saving: docNoteSaving,
+      errorText: docNoteError,
+      t,
+    })
+  }
   const items = entry.items[activeSubtab] || []
   if (items.length === 0) {
     return `<div class="notes-empty">${icon('fileText', 24, 'aria-hidden="true"')}<p>${emptyMessage(activeSubtab)}</p></div>`
   }
   const sortedItems = items.slice().sort(compareAnnotationItems)
   return `${renderAnnotationSortControl()}<div class="notes-card-list">${sortedItems.map(renderAnnotationCard).join('')}</div>`
+}
+
+function subtabBadgeCount(entry, key) {
+  if (key === 'all') return totalCount(entry)
+  if (key === 'document-notes') return entry.counts.externalNotes || 0
+  return entry.counts[key]
 }
 
 function renderDetail(root) {
@@ -605,10 +620,10 @@ function renderDetail(root) {
     </div>
 
     <div class="notes-tabs">
-      ${SUBTABS.map(t => `
-        <button type="button" class="notes-tab-btn ${activeSubtab === t.key ? 'active' : ''}" data-subtab="${t.key}">
-          ${icon(t.icon, 13)}<span>${t.label}</span>
-          ${t.key === 'summary' ? '' : `<span class="notes-tab-count">${t.key === 'all' ? totalCount(entry) : entry.counts[t.key]}</span>`}
+      ${SUBTABS.map(tab => `
+        <button type="button" class="notes-tab-btn ${activeSubtab === tab.key ? 'active' : ''}" data-subtab="${tab.key}">
+          ${icon(tab.icon, 13)}<span>${escapeHtml(tab.label)}</span>
+          ${tab.key === 'summary' ? '' : `<span class="notes-tab-count">${subtabBadgeCount(entry, tab.key)}</span>`}
         </button>
       `).join('')}
     </div>
@@ -686,6 +701,7 @@ function attachListeners(root) {
       const docId = row.dataset.docId
       if (docId && docId !== selectedDocId) {
         selectedDocId = docId
+        resetDocNoteEditorState()
         renderPaperList(root)
         renderDetail(root)
       }
@@ -698,7 +714,53 @@ function attachListeners(root) {
       const key = tabBtn.dataset.subtab
       if (key && key !== activeSubtab) {
         activeSubtab = key
+        resetDocNoteEditorState()
         renderDetail(root)
+      }
+      return
+    }
+
+    // Document Notes 액션 (추가 / 편집 / 취소 / 삭제)
+    const addDocNoteBtn = e.target.closest('.notes-doc-note-add-btn')
+    if (addDocNoteBtn) {
+      docNoteIsAdding = true
+      docNoteEditingId = null
+      docNoteError = ''
+      docNoteDraft = { title: '', content_md: '' }
+      renderDetail(root)
+      root.querySelector('#notes-doc-note-title-input')?.focus()
+      return
+    }
+
+    const editDocNoteBtn = e.target.closest('.notes-doc-note-edit-btn')
+    if (editDocNoteBtn) {
+      const noteId = editDocNoteBtn.dataset.noteId
+      const entry = allPapers.find(en => en.doc.id === selectedDocId)
+      const target = entry?.externalNotes.find(n => n.id === noteId)
+      if (target) {
+        docNoteIsAdding = false
+        docNoteEditingId = target.id
+        docNoteError = ''
+        docNoteDraft = { title: target.title, content_md: target.content_md }
+        renderDetail(root)
+        root.querySelector('#notes-doc-note-content-input')?.focus()
+      }
+      return
+    }
+
+    const cancelDocNoteBtn = e.target.closest('.notes-doc-note-cancel-btn')
+    if (cancelDocNoteBtn) {
+      resetDocNoteEditorState()
+      renderDetail(root)
+      return
+    }
+
+    const deleteDocNoteBtn = e.target.closest('.notes-doc-note-delete-btn')
+    if (deleteDocNoteBtn) {
+      const noteId = deleteDocNoteBtn.dataset.noteId
+      const entry = allPapers.find(en => en.doc.id === selectedDocId)
+      if (entry && noteId && !docNoteSaving) {
+        void persistDocumentNotes(root, entry, removeExternalNote(entry.externalNotes, noteId))
       }
       return
     }
@@ -737,8 +799,36 @@ function attachListeners(root) {
     renderDetail(root)
   })
 
+  root.addEventListener('submit', (e) => {
+    const form = e.target.closest('.notes-doc-note-form')
+    if (!form) return
+    e.preventDefault()
+    if (docNoteSaving) return
+    const entry = allPapers.find(en => en.doc.id === selectedDocId)
+    if (!entry) return
+    const titleInput = form.querySelector('.notes-doc-note-title-input')
+    const contentInput = form.querySelector('.notes-doc-note-content-input')
+    const title = titleInput?.value?.trim() || ''
+    const contentMd = contentInput?.value?.trim() || ''
+    docNoteDraft = { title: titleInput?.value || '', content_md: contentInput?.value || '' }
+    if (!title && !contentMd) {
+      docNoteError = t('dashboard:notesDocumentNotesRequired')
+      renderDetail(root)
+      root.querySelector('#notes-doc-note-content-input')?.focus()
+      return
+    }
+    const editingNoteId = form.dataset.editingNoteId || ''
+    const nextNotes = upsertExternalNote(entry.externalNotes, {
+      id: editingNoteId || undefined,
+      title,
+      content_md: contentMd,
+    })
+    void persistDocumentNotes(root, entry, nextNotes)
+  })
+
   root.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return
+    if (e.target.closest('input, textarea')) return
     const row = e.target.closest(".notes-paper-row")
     if (row && !e.target.closest("button, select, a")) {
       e.preventDefault()
@@ -750,6 +840,39 @@ function attachListeners(root) {
     e.preventDefault()
     openAnnotationInViewer(card)
   })
+}
+
+async function persistDocumentNotes(root, entry, nextNotes) {
+  const targetDocId = entry.doc.id
+  const generation = renderGeneration
+  const mutationToken = ++docNoteSessionToken
+  const isSameGeneration = () => generation === renderGeneration && root.classList.contains('active')
+  const isSameEditorSession = () => isSameGeneration() && selectedDocId === targetDocId && mutationToken === docNoteSessionToken
+
+  docNoteSaving = true
+  docNoteError = ''
+  renderDetail(root)
+  try {
+    const payload = serializeExternalNotesPayload(nextNotes)
+    const result = await putDocumentExternalNotes(targetDocId, payload)
+    const persisted = normalizeExternalNotesList(result?.external_notes ?? payload)
+    entry.doc.metadata = result?.metadata || { ...(entry.doc.metadata || {}), external_notes: persisted }
+    entry.externalNotes = persisted
+    entry.counts.externalNotes = persisted.length
+    entry.hasAnyNotes = entryHasNotes(entry)
+    if (isSameEditorSession()) resetDocNoteEditorState()
+  } catch (err) {
+    if (isSameEditorSession()) {
+      docNoteSaving = false
+      docNoteError = err?.message || t('dashboard:notesDocumentNotesSaveFailed')
+    }
+  }
+  if (isSameGeneration()) {
+    renderPaperList(root)
+    if (selectedDocId === targetDocId && (mutationToken === docNoteSessionToken || (!docNoteIsAdding && !docNoteEditingId))) {
+      renderDetail(root)
+    }
+  }
 }
 
 function openAnnotationInViewer(card) {
@@ -810,6 +933,7 @@ export async function renderNotesPage(documentMode = 'research') {
   }
   const generation = ++renderGeneration
   activeDocumentMode = documentMode === 'general' ? 'general' : 'research'
+  resetDocNoteEditorState()
   const isCurrent = () => generation === renderGeneration && root.classList.contains('active')
 
   root.innerHTML = shellHtml()

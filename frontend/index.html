@@ -183,6 +183,15 @@
             <div class="library-toolbar-row">
               <div id="library-status-tabs" class="lib-status-tabs" role="group" aria-label="Status filters" data-i18n-aria-label="library:statusFiltersAria"></div>
               <div class="library-toolbar-actions">
+                <button type="button" id="lib-pending-pdfs-btn" class="file-btn-outline lib-pending-pdfs-btn hidden" aria-haspopup="dialog" aria-controls="pending-pdfs-drawer">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/></svg>
+                  <span data-i18n="library:pendingPdfs.badgeLabel">Pending PDFs</span>
+                  <span id="lib-pending-pdfs-count" class="lib-pending-pdfs-count">0</span>
+                </button>
+                <button type="button" id="lib-obsidian-export-btn" class="file-btn-outline lib-obsidian-export-btn" aria-haspopup="dialog" aria-controls="obsidian-export-modal" title="Export Obsidian vault (.zip)" data-i18n-title="library:obsidian.toolbarTitle">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 12v6"/><path d="m9 15 3 3 3-3"/></svg>
+                  <span data-i18n="library:obsidian.toolbarBtn">Obsidian</span>
+                </button>
                 <button id="lib-compare-toggle-btn" class="file-btn-outline" title="여러 논문을 선택해 비교 질문을 할 수 있습니다" data-document-copy-title="legacy.documentCopy.lib-compare-toggle-btn">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/><path d="M12 3v18"/></svg>
                   비교하기
@@ -218,6 +227,7 @@
             <div id="library-filter-row" class="library-filter-row">
               <div class="library-category-filter-group">
                 <div id="library-category-filters" class="library-category-filters"></div>
+                <div id="library-user-tag-filters" class="library-user-tag-filters hidden" role="group" aria-label="User tag filters" data-i18n-aria-label="library:userTags.filterAria"></div>
               </div>
               <div class="library-filter-actions">
                 <button type="button" id="library-category-filter-toggle" class="library-category-filter-toggle hidden" aria-controls="library-category-filters" aria-expanded="true"></button>
@@ -262,6 +272,23 @@
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/><path d="M12 3v18"/></svg>
                   <span data-document-copy="legacy.documentCopy.compareLabel">논문 비교</span>
                 </button>
+                <button type="button" id="lib-select-cite-btn" class="lib-select-action-btn" data-i18n-title="library:citation.copyCite">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                  <span data-copy-label data-i18n="library:citation.copyCite">Copy \cite{}</span>
+                </button>
+                <div id="lib-select-export-wrap" class="lib-select-export-wrap">
+                  <button type="button" id="lib-select-export-citations-btn" class="lib-select-action-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="lib-select-export-menu" data-i18n-title="library:citation.exportCitations">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
+                    <span data-i18n="library:citation.exportCitations">Export citations</span>
+                  </button>
+                  <div id="lib-select-export-menu" class="lib-select-export-menu hidden" role="menu">
+                    <button type="button" class="lib-select-export-item" role="menuitem" data-citation-format="bibtex" data-i18n="library:citation.exportBibtex">BibTeX (.bib)</button>
+                    <button type="button" class="lib-select-export-item" role="menuitem" data-citation-format="ris" data-i18n="library:citation.exportRis">RIS (.ris)</button>
+                    <button type="button" class="lib-select-export-item" role="menuitem" data-citation-format="csl-json" data-i18n="library:citation.exportCslJson">CSL-JSON (.json)</button>
+                    <div class="export-format-divider" role="separator"></div>
+                    <button type="button" class="lib-select-export-item" role="menuitem" data-obsidian-vault="selected" data-i18n="library:obsidian.exportVaultMenu">Obsidian vault (.zip)…</button>
+                  </div>
+                </div>
                 <button type="button" id="lib-select-delete-btn" class="lib-select-action-btn danger" title="선택한 논문 삭제" data-document-copy-title="legacy.documentCopy.lib-select-delete-btn">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                   <span>삭제하기</span>
@@ -460,6 +487,14 @@
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
               <span>번역본 다운로드</span>
             </button>
+            <button type="button" id="viewer-copy-bibtex-btn" class="kebab-menu-item" data-i18n-title="viewer:citation.copyBibtex">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+              <span data-i18n="viewer:citation.copyBibtex">Copy BibTeX</span>
+            </button>
+            <button type="button" id="viewer-copy-cite-btn" class="kebab-menu-item" data-i18n-title="viewer:citation.copyCite">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+              <span data-i18n="viewer:citation.copyCite">Copy \cite{}</span>
+            </button>
 
             <div class="kebab-menu-divider"></div>
             <div class="kebab-section-title" role="presentation" data-i18n="viewer:kebab.sectionActions">Actions</div>
@@ -629,9 +664,118 @@
   </div>
 
   <div id="document-source-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="document-source-title">
-    <div class="modal-content document-source-modal-content">
+    <div class="modal-content document-source-modal-content has-three-sources">
       <div class="modal-header"><h2 id="document-source-title">문서 추가</h2><button type="button" id="document-source-close" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
-      <div class="document-source-body"><button type="button" id="document-source-local" class="document-source-card"><strong data-i18n="library:source.local">로컬 파일</strong><span data-i18n="library:source.localHelp">기기에서 PDF 선택</span></button><button type="button" id="document-source-web" class="document-source-card"><strong data-i18n="library:source.web">웹에서 가져오기</strong><span data-i18n="library:source.webHelp">PDF 또는 아티클 URL</span></button></div>
+      <div class="document-source-body has-three-sources"><button type="button" id="document-source-local" class="document-source-card"><strong data-i18n="library:source.local">로컬 파일</strong><span data-i18n="library:source.localHelp">기기에서 PDF 선택</span></button><button type="button" id="document-source-web" class="document-source-card"><strong data-i18n="library:source.web">웹에서 가져오기</strong><span data-i18n="library:source.webHelp">PDF 또는 아티클 URL</span></button><button type="button" id="document-source-citation" class="document-source-card"><strong data-i18n="library:source.citation">DOI / arXiv / BibTeX</strong><span data-i18n="library:source.citationHelp">DOI, arXiv ID, .bib, CSL-JSON, or ZIP</span></button></div>
+    </div>
+  </div>
+  <div id="citation-import-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="citation-import-title">
+    <div class="modal-content citation-import-dialog">
+      <div class="modal-header">
+        <h2 id="citation-import-title" data-i18n="library:citationImport.title">Import by DOI, arXiv, or BibTeX</h2>
+        <button type="button" id="citation-import-close" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="citation-import-tabs" role="tablist" aria-label="Citation import methods" data-i18n-aria-label="library:citationImport.tabsAria">
+        <button type="button" id="citation-import-tab-identifier" class="citation-import-tab active" role="tab" aria-selected="true" aria-controls="citation-import-panel-identifier" data-i18n="library:citationImport.tabIdentifier">DOI / arXiv</button>
+        <button type="button" id="citation-import-tab-file" class="citation-import-tab" role="tab" aria-selected="false" aria-controls="citation-import-panel-file" data-i18n="library:citationImport.tabFile">BibTeX / CSL-JSON / ZIP</button>
+      </div>
+      <div id="citation-import-panel-identifier" class="citation-import-panel" role="tabpanel" aria-labelledby="citation-import-tab-identifier">
+        <form id="identifier-import-form" class="citation-import-form">
+          <label for="identifier-import-input" data-i18n="library:citationImport.identifierLabel">DOI or arXiv ID / URL</label>
+          <input id="identifier-import-input" type="text" required autocomplete="off" placeholder="10.48550/arXiv.1706.03762 or 2305.10403" data-i18n-placeholder="library:citationImport.identifierPlaceholder" aria-describedby="identifier-import-hint identifier-import-status" />
+          <p id="identifier-import-hint" class="citation-import-hint" data-i18n="library:citationImport.identifierHint">Resolves metadata and downloads the open-access PDF automatically. Paywalled papers are saved to Pending PDFs so you can attach a PDF later.</p>
+          <div id="identifier-import-status" class="citation-import-status hidden" role="status" aria-live="polite" tabindex="-1"></div>
+          <div class="document-type-modal-actions">
+            <button type="button" id="identifier-import-cancel" class="btn btn-secondary" data-i18n="library:reparse.cancel">Cancel</button>
+            <button type="submit" id="identifier-import-submit" class="btn btn-primary" data-i18n="library:citationImport.submitIdentifier">Import paper</button>
+          </div>
+        </form>
+      </div>
+      <div id="citation-import-panel-file" class="citation-import-panel hidden" role="tabpanel" aria-labelledby="citation-import-tab-file">
+        <form id="citations-file-import-form" class="citation-import-form">
+          <label class="citation-file-dropzone" for="citations-file-input">
+            <input id="citations-file-input" class="citation-file-input" type="file" accept=".bib,.bibtex,.json,.csl,.zip,application/zip,application/json" />
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+            <span data-i18n="library:citationImport.fileLabel">Choose a .bib, CSL-JSON (.json), or Zotero/JabRef .zip file</span>
+            <span id="citations-file-selected-name" class="citation-file-selected-name" data-i18n="library:citationImport.noFileSelected">No file selected</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="citations-fetch-oa-checkbox" type="checkbox" />
+            <span data-i18n="library:citationImport.fetchOaLabel">Try fetching open-access PDFs for entries without an attached PDF</span>
+          </label>
+          <div id="citations-file-import-status" class="citation-import-status hidden" role="status" aria-live="polite" tabindex="-1"></div>
+          <div class="document-type-modal-actions">
+            <button type="button" id="citations-file-import-cancel" class="btn btn-secondary" data-i18n="library:reparse.cancel">Cancel</button>
+            <button type="submit" id="citations-file-import-submit" class="btn btn-primary" disabled data-i18n="library:citationImport.submitFile">Import citations</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div id="pending-pdfs-overlay" class="pending-pdfs-overlay"></div>
+  <aside id="pending-pdfs-drawer" class="pending-pdfs-drawer" role="dialog" aria-modal="true" aria-hidden="true" inert aria-labelledby="pending-pdfs-title">
+    <div class="pending-pdfs-header">
+      <div>
+        <h2 id="pending-pdfs-title"><span data-i18n="library:pendingPdfs.title">Pending PDFs</span> <span id="pending-pdfs-drawer-count" class="lib-pending-pdfs-count">0</span></h2>
+        <p class="pending-pdfs-subtitle" data-i18n="library:pendingPdfs.subtitle">Imported citations waiting for a PDF. Attach a local PDF or retry open-access download.</p>
+      </div>
+      <button type="button" id="pending-pdfs-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div id="pending-pdfs-list" class="pending-pdfs-body"></div>
+  </aside>
+  <div id="obsidian-export-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="obsidian-export-title">
+    <div class="modal-content obsidian-export-dialog">
+      <div class="modal-header">
+        <h2 id="obsidian-export-title" data-i18n="library:obsidian.vaultTitle">Export Obsidian vault (.zip)</h2>
+        <button type="button" id="obsidian-export-close" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <form id="obsidian-export-form" class="obsidian-export-form">
+        <p id="obsidian-export-hint" class="citation-import-hint" data-i18n="library:obsidian.vaultHint">Downloads a ZIP archive of Obsidian Markdown literature notes with wikilinks between related papers.</p>
+        <p id="obsidian-export-target" class="obsidian-export-target-pill hidden"></p>
+        <fieldset id="obsidian-export-scope-group" class="obsidian-export-fieldset">
+          <legend data-i18n="library:obsidian.scopeLegend">Export scope</legend>
+          <div class="obsidian-export-scope-list">
+            <label id="obsidian-scope-selected-wrap" class="obsidian-export-radio hidden">
+              <input id="obsidian-scope-selected" type="radio" name="obsidian-export-scope" value="selected" />
+              <span id="obsidian-scope-selected-label"></span>
+            </label>
+            <label id="obsidian-scope-folder-wrap" class="obsidian-export-radio hidden">
+              <input id="obsidian-scope-folder" type="radio" name="obsidian-export-scope" value="folder" />
+              <span id="obsidian-scope-folder-label"></span>
+            </label>
+            <label class="obsidian-export-radio">
+              <input id="obsidian-scope-research" type="radio" name="obsidian-export-scope" value="research" checked />
+              <span data-i18n="library:obsidian.scopeResearch">All research papers</span>
+            </label>
+            <label class="obsidian-export-radio">
+              <input id="obsidian-scope-all" type="radio" name="obsidian-export-scope" value="all" />
+              <span data-i18n="library:obsidian.scopeAll">All library documents</span>
+            </label>
+          </div>
+        </fieldset>
+        <fieldset class="obsidian-export-fieldset">
+          <legend data-i18n="library:obsidian.optionsLegend">Options</legend>
+          <div class="obsidian-export-options">
+            <label id="obsidian-preserve-folders-wrap" class="checkbox-label">
+              <input id="obsidian-preserve-folders" type="checkbox" checked />
+              <span data-i18n="library:obsidian.preserveFolders">Preserve folder hierarchy</span>
+            </label>
+            <label id="obsidian-include-bibtex-wrap" class="checkbox-label">
+              <input id="obsidian-include-bibtex" type="checkbox" checked />
+              <span data-i18n="library:obsidian.includeBibtex">Include references.bib</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="obsidian-include-translation" type="checkbox" />
+              <span data-i18n="library:obsidian.includeTranslation">Include translated text</span>
+            </label>
+          </div>
+        </fieldset>
+        <div id="obsidian-export-status" class="citation-import-status hidden" role="status" aria-live="polite" tabindex="-1"></div>
+        <div class="document-type-modal-actions">
+          <button type="button" id="obsidian-export-cancel" class="btn btn-secondary" data-i18n="library:reparse.cancel">Cancel</button>
+          <button type="submit" id="obsidian-export-submit" class="btn btn-primary" data-i18n="library:obsidian.exportVaultBtn">Download vault (.zip)</button>
+        </div>
+      </form>
     </div>
   </div>
   <div id="url-import-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="url-import-title">
@@ -824,6 +968,7 @@
             <span class="settings-nav-group-label" id="settings-group-management" aria-hidden="true" data-i18n="settings:navGroupManagement">Management</span>
             <button class="tab-btn" id="settings-nav-account" data-tab="tab-account" data-i18n="settings:categoryAccount" role="tab" aria-describedby="settings-group-management" aria-controls="tab-account" aria-selected="false" tabindex="-1">Account &amp; Security</button>
             <button class="tab-btn" id="settings-nav-lab" data-tab="tab-lab" role="tab" aria-describedby="settings-group-management" aria-controls="tab-lab" aria-selected="false" tabindex="-1">Lab Mode</button>
+            <button class="tab-btn" id="settings-nav-integrations" data-tab="tab-integrations" data-i18n="settings:categoryIntegrations" role="tab" aria-describedby="settings-group-management" aria-controls="tab-integrations" aria-selected="false" tabindex="-1">Integrations</button>
             <button class="tab-btn" id="settings-nav-data-system" data-tab="tab-data-system" data-i18n="settings:categoryDataSystem" role="tab" aria-describedby="settings-group-management" aria-controls="tab-data-system" aria-selected="false" tabindex="-1">Data</button>
             <button class="tab-btn" id="settings-nav-info" data-tab="tab-info" data-i18n="settings:categoryInfo" role="tab" aria-describedby="settings-group-management" aria-controls="tab-info" aria-selected="false" tabindex="-1">About &amp; System</button>
           </div>
@@ -1596,6 +1741,245 @@
         </form>
       </div>
 
+      <div id="tab-integrations" class="tab-pane" role="tabpanel" aria-labelledby="settings-nav-integrations">
+        <div class="modal-form zotero-integrations-pane">
+          <section id="zotero-section" class="form-group settings-action-card zotero-settings-card" aria-labelledby="zotero-section-heading">
+            <div class="zotero-card-header">
+              <div class="zotero-card-title-group">
+                <h3 id="zotero-section-heading" class="zotero-card-title" data-i18n="settings:zotero.title">Zotero Web API v3 Sync</h3>
+                <p class="zotero-card-subtitle" data-i18n="settings:zotero.subtitle">Bidirectional sync for bibliography, collections, user tags, managed notes, and PDFs.</p>
+              </div>
+              <div class="zotero-card-header-badges">
+                <span id="zotero-connection-status-badge" class="zotero-status-badge is-muted" role="status" aria-live="polite" data-i18n="settings:zotero.statusNotConfigured">Not configured</span>
+                <button type="button" id="zotero-open-conflicts-btn" class="btn btn-secondary zotero-conflicts-badge-btn hidden" aria-haspopup="dialog" aria-controls="zotero-conflict-modal">
+                  <span data-i18n="settings:zotero.openConflictsBtn">Resolve conflicts</span>
+                  <span id="zotero-open-conflicts-count" class="zotero-conflicts-count">0</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="zotero-delegated-banner" class="zotero-callout is-info hidden" role="status" aria-live="polite" data-i18n="settings:zotero.delegatedBanner">
+              Zotero sync runs on the connected remote EasyPaper server. Local Zotero sync settings are disabled on this client to prevent duplicate syncs.
+            </div>
+
+            <div id="zotero-credential-storage-notice" class="zotero-callout is-info hidden" role="status" aria-live="polite"></div>
+
+            <form id="zotero-connection-form" class="zotero-connection-form" novalidate>
+              <div class="zotero-field-grid">
+                <div class="form-group settings-row">
+                  <label for="zotero-user-id" data-i18n="settings:zotero.userIdLabel">Zotero User ID</label>
+                  <input type="text" id="zotero-user-id" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="e.g. 1234567" data-i18n-placeholder="settings:zotero.userIdPlaceholder" />
+                </div>
+
+                <div class="form-group settings-row">
+                  <div class="zotero-label-with-badge">
+                    <label for="zotero-api-key" data-i18n="settings:zotero.apiKeyLabel">Zotero API Key</label>
+                    <span id="zotero-api-key-status" class="zotero-key-saved-badge hidden" data-i18n="settings:zotero.apiKeySaved">Saved</span>
+                  </div>
+                  <input type="password" id="zotero-api-key" autocomplete="new-password" placeholder="Enter Zotero API key" data-i18n-placeholder="settings:zotero.apiKeyPlaceholder" />
+                </div>
+              </div>
+
+              <div class="zotero-test-row">
+                <label class="toggle-switch zotero-save-creds-toggle">
+                  <input type="checkbox" id="zotero-save-credentials" checked />
+                  <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                  <span class="toggle-switch-label" data-i18n="settings:zotero.saveCredentialsLabel">Save API key securely</span>
+                </label>
+                <button type="button" id="zotero-test-btn" class="btn btn-secondary" data-i18n="settings:zotero.testBtn">Test connection</button>
+              </div>
+              <p id="zotero-test-result" class="zotero-inline-status hidden" role="status" aria-live="polite"></p>
+
+              <div class="zotero-subsection">
+                <div class="zotero-subsection-header">
+                  <strong data-i18n="settings:zotero.syncScheduleHeading">Sync schedule &amp; libraries</strong>
+                </div>
+
+                <div class="toggle-switch-group">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-enabled" />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.enabledLabel">Enable automatic bidirectional sync</span>
+                      <small data-i18n="settings:zotero.enabledDesc">Periodically pulls Zotero changes and pushes non-local-only research papers to your personal library.</small>
+                    </span>
+                  </label>
+                </div>
+
+                <div class="form-group settings-row zotero-select-row">
+                  <label for="zotero-auto-sync-interval" data-i18n="settings:zotero.intervalLabel">Auto-sync interval</label>
+                  <select id="zotero-auto-sync-interval" class="form-select">
+                    <option value="0" data-i18n="settings:zotero.intervalManual">Manual only</option>
+                    <option value="5" data-i18n="settings:zotero.interval5">Every 5 minutes</option>
+                    <option value="15" selected data-i18n="settings:zotero.interval15">Every 15 minutes (default)</option>
+                    <option value="30" data-i18n="settings:zotero.interval30">Every 30 minutes</option>
+                    <option value="60" data-i18n="settings:zotero.interval60">Every 1 hour</option>
+                    <option value="360" data-i18n="settings:zotero.interval360">Every 6 hours</option>
+                    <option value="1440" data-i18n="settings:zotero.interval1440">Every 24 hours</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="zotero-groups-section" class="zotero-subsection">
+                <div class="zotero-subsection-header">
+                  <strong data-i18n="settings:zotero.groupsHeading">Group libraries</strong>
+                  <button type="button" id="zotero-load-groups-btn" class="btn btn-secondary zotero-compact-btn" data-i18n="settings:zotero.refreshGroupsBtn">Refresh groups</button>
+                </div>
+                <p class="zotero-help-text" data-i18n="settings:zotero.groupsPersonalWinsNote">Group libraries are pull-only by default so private papers never upload to shared groups. When the same paper exists in both libraries, your personal library takes priority.</p>
+                <div id="zotero-groups-list" class="zotero-groups-list"></div>
+                <div class="toggle-switch-group">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-allow-group-folder-push" />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.allowGroupPushLabel">Allow pushing updates to linked group folders</span>
+                      <small data-i18n="settings:zotero.allowGroupPushDesc">Off by default. When enabled, only items already inside a group-linked folder push back; new documents still push strictly to your personal library.</small>
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="zotero-subsection">
+                <div class="zotero-subsection-header">
+                  <strong data-i18n="settings:zotero.contentSyncHeading">Content &amp; tag sync</strong>
+                </div>
+                <div class="toggle-switch-group">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-sync-collections" checked />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.syncCollectionsLabel">Sync collections and folders</span>
+                      <small data-i18n="settings:zotero.syncCollectionsDesc">Maps primary folders while preserving additional Zotero collections without stripping them.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-sync-pdfs" checked />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.syncPdfsLabel">Download PDF attachments</span>
+                      <small data-i18n="settings:zotero.syncPdfsDesc">Downloads PDFs from Zotero Cloud or Open Access; items without a PDF are queued in Pending PDFs.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-prefer-local-api" checked />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.preferLocalApiLabel">Prefer Zotero 7 Local API for PDFs</span>
+                      <small data-i18n="settings:zotero.preferLocalApiDesc">Reads PDFs locally from Zotero 7 when reachable on this computer to avoid cloud storage limits.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-sync-notes" checked />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.syncNotesLabel">Sync notes (managed child note)</span>
+                      <small data-i18n="settings:zotero.syncNotesDesc">Imports hand-written Zotero notes into Document Notes and pushes one managed EasyPaper child note without overwriting yours.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-sync-tags" checked />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.syncTagsLabel">Sync freeform user tags</span>
+                      <small data-i18n="settings:zotero.syncTagsDesc">Synchronizes Zotero manual tags with EasyPaper freeform user tags while keeping the AI ontology separate.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-sync-auto-tags" />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.syncAutoTagsLabel">Import Zotero automatic tags</span>
+                      <small data-i18n="settings:zotero.syncAutoTagsDesc">Off by default. Includes Zotero publisher/translator automatic tags when pulling items.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-push-ai-tags" />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.pushAiTagsLabel">Push EasyPaper AI categories as Zotero tags</span>
+                      <small data-i18n="settings:zotero.pushAiTagsDesc">Off by default. Also exports EasyPaper's closed-ontology AI tags alongside your freeform user tags.</small>
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="zotero-subsection">
+                <div class="zotero-subsection-header">
+                  <strong data-i18n="settings:zotero.deletePolicyHeading">Deletion policies</strong>
+                </div>
+                <div class="form-group settings-row zotero-select-row">
+                  <label for="zotero-remote-delete-policy" data-i18n="settings:zotero.remoteDeleteLabel">When deleted in Zotero</label>
+                  <select id="zotero-remote-delete-policy" class="form-select">
+                    <option value="trash" selected data-i18n="settings:zotero.remoteDeleteTrash">Move EasyPaper document to Trash (default)</option>
+                    <option value="unlink_only" data-i18n="settings:zotero.remoteDeleteUnlink">Unlink only (keep EasyPaper document)</option>
+                  </select>
+                </div>
+                <div class="form-group settings-row zotero-select-row">
+                  <label for="zotero-local-delete-policy" data-i18n="settings:zotero.localDeleteLabel">When deleted in EasyPaper</label>
+                  <select id="zotero-local-delete-policy" class="form-select">
+                    <option value="unlink_only" selected data-i18n="settings:zotero.localDeleteUnlink">Unlink only — never delete in Zotero (default)</option>
+                    <option value="mirror_trash" data-i18n="settings:zotero.localDeleteMirror">Move linked Zotero item to Zotero Trash</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-actions zotero-form-actions">
+                <button type="submit" id="zotero-save-btn" class="btn btn-primary" data-i18n="settings:zotero.saveBtn">Save settings</button>
+                <button type="button" id="zotero-sync-now-btn" class="btn btn-secondary" disabled data-i18n="settings:zotero.syncNowBtn">Sync now</button>
+                <button type="button" id="zotero-disconnect-btn" class="btn btn-danger-outline hidden" data-i18n="settings:zotero.disconnectBtn">Disconnect</button>
+              </div>
+
+              <p id="zotero-form-status" class="zotero-inline-status hidden" role="status" aria-live="polite"></p>
+              <div id="zotero-last-sync-meta" class="zotero-last-sync-meta"></div>
+              <div id="zotero-sync-summary" class="zotero-sync-summary hidden" role="status" aria-live="polite"></div>
+            </form>
+          </section>
+
+          <section id="zotero-local-section" class="form-group settings-action-card zotero-local-card" aria-labelledby="zotero-local-heading">
+            <div class="zotero-card-header">
+              <div class="zotero-card-title-group">
+                <h3 id="zotero-local-heading" class="zotero-card-title" data-i18n="settings:zotero.localTitle">Zotero 7 Local Import (Read-Only)</h3>
+                <p class="zotero-card-subtitle" data-i18n="settings:zotero.localSubtitle">Import collections, metadata, notes, and local PDFs directly from Zotero 7 on this computer without cloud storage limits.</p>
+              </div>
+            </div>
+
+            <div id="zotero-local-unavailable-banner" class="zotero-callout is-warning hidden" role="status" aria-live="polite" data-i18n="settings:zotero.localUnavailableRemote">
+              Zotero 7 Local API is only available on local desktop or loopback EasyPaper instances and is disabled in remote or Lab Mode environments.
+            </div>
+
+            <div id="zotero-local-controls" class="zotero-local-controls">
+              <div class="zotero-local-toolbar">
+                <button type="button" id="zotero-local-check-btn" class="btn btn-secondary" data-i18n="settings:zotero.localCheckBtn">Check local Zotero 7</button>
+                <label class="toggle-switch zotero-local-pdf-toggle">
+                  <input type="checkbox" id="zotero-local-fetch-pdfs" checked />
+                  <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                  <span class="toggle-switch-label" data-i18n="settings:zotero.localFetchPdfsLabel">Include local PDF attachments</span>
+                </label>
+              </div>
+
+              <p id="zotero-local-status" class="zotero-inline-status hidden" role="status" aria-live="polite"></p>
+
+              <div id="zotero-local-collections-wrap" class="zotero-local-collections-wrap hidden">
+                <div class="zotero-subsection-header">
+                  <strong data-i18n="settings:zotero.localCollectionsHeading">Select collections (leave none checked to import all)</strong>
+                  <div class="zotero-local-selection-actions">
+                    <button type="button" id="zotero-local-select-all-btn" class="btn btn-secondary zotero-compact-btn" data-i18n="settings:zotero.selectAllBtn">Select all</button>
+                    <button type="button" id="zotero-local-clear-selection-btn" class="btn btn-secondary zotero-compact-btn" data-i18n="settings:zotero.clearSelectionBtn">Clear</button>
+                  </div>
+                </div>
+                <div id="zotero-local-collections-list" class="zotero-groups-list"></div>
+              </div>
+
+              <div class="form-actions zotero-form-actions">
+                <button type="button" id="zotero-local-import-btn" class="btn btn-primary" disabled data-i18n="settings:zotero.localImportAllBtn">Import from Zotero 7</button>
+              </div>
+
+              <div id="zotero-local-import-summary" class="zotero-sync-summary hidden" role="status" aria-live="polite"></div>
+            </div>
+          </section>
+        </div>
+      </div>
+
       <div id="tab-data-system" class="tab-pane" role="tabpanel" aria-labelledby="settings-nav-data-system">
         <div class="modal-form" data-settings-category-body="data-system">
           <div class="form-group settings-action-card settings-data-transfer">
@@ -1731,6 +2115,28 @@
     </div>
   </div>
 
+
+  <!-- Zotero 충돌 해결 모달 -->
+  <div id="zotero-conflict-modal" class="modal-overlay zotero-conflict-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="zotero-conflict-modal-title">
+    <div class="modal-content zotero-conflict-dialog">
+      <div class="modal-header">
+        <div class="zotero-conflict-header-title">
+          <h2 id="zotero-conflict-modal-title" data-i18n="settings:zotero.conflicts.modalTitle">Zotero Sync Conflicts</h2>
+          <span id="zotero-conflict-count-badge" class="zotero-conflicts-count">0</span>
+        </div>
+        <button type="button" id="zotero-conflict-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="zotero-conflict-body">
+        <p class="zotero-conflict-lead" data-i18n="settings:zotero.conflicts.modalLead">Review changes made in both EasyPaper and Zotero since your last sync and choose which version to keep.</p>
+        <div id="zotero-conflict-list" class="zotero-conflict-list"></div>
+      </div>
+      <div class="zotero-conflict-footer">
+        <button type="button" id="zotero-conflict-done-btn" class="btn btn-secondary" data-i18n="settings:zotero.conflicts.closeBtn">Close</button>
+      </div>
+    </div>
+  </div>
 
   <!-- 업로드 큐 팝업 -->
   <div id="upload-popup" class="upload-popup hidden" role="region" aria-labelledby="upload-popup-title">

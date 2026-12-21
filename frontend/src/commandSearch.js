@@ -103,6 +103,7 @@ export function installCommandSearch({ shell, mode, runtime, navigate, actions, 
       ['automation', t('settings:categoryAutomation'), 'generation'],
       ['model', t('settings:categoryModel'), 'models ai provider'],
       ['account', t('settings:categoryAccount'), 'password security'],
+      ['integrations', t('settings:categoryIntegrations'), 'zotero sync bibliography integrations'],
       ['data-system', t('settings:categoryDataSystem'), 'export import backup cache'],
       ['info', t('settings:categoryInfo'), 'about update version'],
     ].map(([id, text, keywords]) => ({ id, text, keywords, global: true, run: () => openSettings(`tab-${id}`) }))

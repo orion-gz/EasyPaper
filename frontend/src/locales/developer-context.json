@@ -11231,5 +11231,1043 @@
   },
   "settings:parser.installFailedToast": {
     "description": "Error toast shown when installing a PDF parser engine fails; {{name}} is the parser name and {{message}} is the error message."
+  },
+  "library:citation.copyBibtex": {
+    "description": "Action label to copy a paper citation as BibTeX for Overleaf/LaTeX."
+  },
+  "library:citation.copyCite": {
+    "description": "Action label to copy a LaTeX \\cite{key} command to the clipboard."
+  },
+  "library:citation.copied": {
+    "description": "Brief confirmation label on a copy button after copying a citation."
+  },
+  "library:citation.copiedBibtex": {
+    "description": "Toast message shown after copying BibTeX to clipboard."
+  },
+  "library:citation.copiedCite": {
+    "description": "Toast message shown after copying a LaTeX cite command; {{command}} is the copied \\cite{...} string."
+  },
+  "library:citation.copyFailed": {
+    "description": "Error toast when clipboard copy of a citation fails."
+  },
+  "library:citation.downloadBib": {
+    "description": "Button label in the library detail panel to download a single paper .bib file."
+  },
+  "library:citation.exportCitations": {
+    "description": "Multi-select bulk toolbar button label opening the citation export format menu."
+  },
+  "library:citation.exportBibtex": {
+    "description": "Citation export menu item for BibTeX (.bib) format."
+  },
+  "library:citation.exportRis": {
+    "description": "Citation export menu item for RIS (.ris) format."
+  },
+  "library:citation.exportCslJson": {
+    "description": "Citation export menu item for CSL-JSON (.json) format."
+  },
+  "library:citation.exported": {
+    "description": "Toast message shown after downloading an exported citation file; {{filename}} is the downloaded filename."
+  },
+  "library:citation.exportFailed": {
+    "description": "Error toast when exporting citations fails."
+  },
+  "library:bibliography.editAction": {
+    "description": "Button label in library detail panel to open the bibliography editor modal."
+  },
+  "library:bibliography.editTitle": {
+    "description": "Heading of the bibliography editor dialog."
+  },
+  "library:bibliography.citekey": {
+    "description": "Form and detail label for a paper BibTeX citekey."
+  },
+  "library:bibliography.citekeyHint": {
+    "description": "Helper text explaining that editing a citekey locks it against overwrites."
+  },
+  "library:bibliography.citekeyLocked": {
+    "description": "Tooltip on the lock icon indicating a user-locked citekey."
+  },
+  "library:bibliography.entryType": {
+    "description": "Form label for the BibTeX entry type selector (article, inproceedings, etc.)."
+  },
+  "library:bibliography.title": {
+    "description": "Form label for bibliographic paper title."
+  },
+  "library:bibliography.authors": {
+    "description": "Form and detail label for bibliographic paper authors."
+  },
+  "library:bibliography.authorsHint": {
+    "description": "Helper hint explaining how to enter multiple authors."
+  },
+  "library:bibliography.authorsPlaceholder": {
+    "description": "Example author list placeholder in the bibliography editor."
+  },
+  "library:bibliography.year": {
+    "description": "Form and detail label for publication year."
+  },
+  "library:bibliography.venue": {
+    "description": "Form label for publication venue."
+  },
+  "library:bibliography.booktitle": {
+    "description": "Form label for proceedings/booktitle field."
+  },
+  "library:bibliography.journal": {
+    "description": "Form label for journal name field."
+  },
+  "library:bibliography.volume": {
+    "description": "Form label for journal or proceedings volume."
+  },
+  "library:bibliography.issue": {
+    "description": "Form label for issue/number field."
+  },
+  "library:bibliography.pages": {
+    "description": "Form label for page range field."
+  },
+  "library:bibliography.publisher": {
+    "description": "Form label for publisher field."
+  },
+  "library:bibliography.doi": {
+    "description": "Form label for DOI field."
+  },
+  "library:bibliography.arxivId": {
+    "description": "Form label for arXiv ID field."
+  },
+  "library:bibliography.url": {
+    "description": "Form label for paper URL field."
+  },
+  "library:bibliography.save": {
+    "description": "Primary submit button in the bibliography editor modal."
+  },
+  "library:bibliography.saved": {
+    "description": "Success toast after saving bibliography edits."
+  },
+  "library:bibliography.saveFailed": {
+    "description": "Error message when saving bibliography edits fails."
+  },
+  "library:source.citation": {
+    "description": "Card title in Add Document source modal for DOI/arXiv/BibTeX import."
+  },
+  "library:source.citationHelp": {
+    "description": "Card subtitle in Add Document source modal describing supported identifier and citation formats."
+  },
+  "library:citationImport.title": {
+    "description": "Dialog heading for the DOI/arXiv/BibTeX import modal."
+  },
+  "library:citationImport.tabsAria": {
+    "description": "Accessible label for the tablist inside the citation import modal."
+  },
+  "library:citationImport.tabIdentifier": {
+    "description": "Tab label for importing a paper by DOI or arXiv identifier."
+  },
+  "library:citationImport.tabFile": {
+    "description": "Tab label for importing a BibTeX, CSL-JSON, or offline ZIP citation bundle."
+  },
+  "library:citationImport.identifierLabel": {
+    "description": "Input label for DOI or arXiv ID/URL."
+  },
+  "library:citationImport.identifierPlaceholder": {
+    "description": "Example placeholder showing a DOI and arXiv ID."
+  },
+  "library:citationImport.identifierHint": {
+    "description": "Explanation that open-access PDFs download automatically and paywalled papers queue in Pending PDFs."
+  },
+  "library:citationImport.submitIdentifier": {
+    "description": "Submit button label for DOI/arXiv paper import."
+  },
+  "library:citationImport.resolving": {
+    "description": "Loading status while resolving DOI/arXiv metadata and checking OA PDF."
+  },
+  "library:citationImport.importedSuccess": {
+    "description": "Success toast after importing a paper by identifier; {{title}} is the paper title."
+  },
+  "library:citationImport.duplicateNotice": {
+    "description": "Notice shown when the identifier matches a paper already in the library."
+  },
+  "library:citationImport.queuedPending": {
+    "description": "Notice shown when a paper imported by identifier has no OA PDF and is queued in Pending PDFs."
+  },
+  "library:citationImport.fileLabel": {
+    "description": "Dropzone instruction label for selecting a .bib, .json, or .zip citation file."
+  },
+  "library:citationImport.noFileSelected": {
+    "description": "Status text when no citation file has been selected yet."
+  },
+  "library:citationImport.fetchOaLabel": {
+    "description": "Checkbox label opting in to fetch open-access PDFs during batch citation import."
+  },
+  "library:citationImport.submitFile": {
+    "description": "Submit button label for importing a citation file."
+  },
+  "library:citationImport.importingFile": {
+    "description": "Loading status while processing an uploaded citation file."
+  },
+  "library:citationImport.batchSummary": {
+    "description": "Summary line after batch citation import showing {{imported}}, {{enriched}}, {{pending}}, and {{skipped}} counts."
+  },
+  "library:citationImport.batchErrors_one": {
+    "description": "Singular error count line after batch citation import when {{count}} entry failed."
+  },
+  "library:citationImport.batchErrors_other": {
+    "description": "Plural error count line after batch citation import when {{count}} entries failed."
+  },
+  "library:citationImport.batchComplete": {
+    "description": "Success toast when batch citation import completes."
+  },
+  "library:pendingPdfs.badgeLabel": {
+    "description": "Toolbar button label showing the Pending PDFs queue count."
+  },
+  "library:pendingPdfs.title": {
+    "description": "Heading of the Pending PDFs slide-over drawer."
+  },
+  "library:pendingPdfs.subtitle": {
+    "description": "Explanatory subtitle in the Pending PDFs drawer."
+  },
+  "library:pendingPdfs.empty": {
+    "description": "Empty state message when there are no pending PDF imports."
+  },
+  "library:pendingPdfs.untitled": {
+    "description": "Fallback title for a pending import entry without a title."
+  },
+  "library:pendingPdfs.attachPdf": {
+    "description": "Action button label to attach a local PDF file to a pending import."
+  },
+  "library:pendingPdfs.retryOa": {
+    "description": "Action button label to retry downloading an open-access PDF for a pending import."
+  },
+  "library:pendingPdfs.remove": {
+    "description": "Accessible label and tooltip for deleting a pending import entry."
+  },
+  "library:pendingPdfs.attachedSuccess": {
+    "description": "Success toast after attaching a PDF and promoting a pending import into the library."
+  },
+  "library:pendingPdfs.attachFailed": {
+    "description": "Error toast when attaching a PDF to a pending import fails."
+  },
+  "library:pendingPdfs.oaSuccess": {
+    "description": "Success toast after retrying OA PDF download succeeds."
+  },
+  "library:pendingPdfs.oaUnavailable": {
+    "description": "Warning message when no open-access PDF can be downloaded for a pending import."
+  },
+  "library:pendingPdfs.removed": {
+    "description": "Success toast after removing a pending import entry."
+  },
+  "library:pendingPdfs.openDrawer": {
+    "description": "Button label inside citation import summary to open the Pending PDFs drawer."
+  },
+  "viewer:citation.copyBibtex": {
+    "description": "Viewer action label to copy a citation as BibTeX for Overleaf/LaTeX."
+  },
+  "viewer:citation.copyCite": {
+    "description": "Viewer action label to copy a LaTeX \\cite{key} command."
+  },
+  "viewer:citation.copied": {
+    "description": "Brief copied state label on viewer citation copy buttons."
+  },
+  "viewer:citation.copiedBibtex": {
+    "description": "Toast message in viewer after copying BibTeX."
+  },
+  "viewer:citation.copiedCite": {
+    "description": "Toast message in viewer after copying a LaTeX cite command; {{command}} is the copied command."
+  },
+  "viewer:citation.copyFailed": {
+    "description": "Error toast in viewer when copying a citation fails."
+  },
+  "viewer:citation.exportBibtex": {
+    "description": "Viewer export menu item for BibTeX (.bib) download."
+  },
+  "viewer:citation.exportRis": {
+    "description": "Viewer export menu item for RIS (.ris) download."
+  },
+  "viewer:citation.exportCslJson": {
+    "description": "Viewer export menu item for CSL-JSON (.json) download."
+  },
+  "viewer:citation.exported": {
+    "description": "Toast message in viewer after downloading a citation file; {{filename}} is the filename."
+  },
+  "viewer:citation.exportFailed": {
+    "description": "Error toast in viewer when citation download fails."
+  },
+  "viewer:referenceRanking.downloadBib": {
+    "description": "Button label in Related Work sidebar to download related references as references.bib."
+  },
+  "errors:invalid_identifier": {
+    "description": "Backend error when DOI or arXiv identifier input cannot be parsed."
+  },
+  "errors:identifier_not_found": {
+    "description": "Backend error when OpenAlex/arXiv returns no metadata for an identifier."
+  },
+  "errors:citation_citekey_duplicate": {
+    "description": "Backend 409 error when an edited citekey collides with another document; {{citekey}} is the duplicate key."
+  },
+  "errors:unsupported_citation_format": {
+    "description": "Backend error when an unsupported citation export format is requested."
+  },
+  "errors:citation_import_invalid_archive": {
+    "description": "Backend error when an uploaded .bib, CSL-JSON, or .zip citation file fails validation."
+  },
+  "errors:oa_pdf_not_found": {
+    "description": "Error reason when no open-access PDF URL could be located for a paper."
+  },
+  "errors:oa_pdf_not_pdf": {
+    "description": "Error reason when the open-access URL response was not a PDF document."
+  },
+  "errors:oa_fetch_failed": {
+    "description": "Error reason when downloading an open-access PDF fails due to a network or server error."
+  },
+  "dashboard:notesDocumentNotesTab": {
+    "description": "Subtab label in Notes page for document-level external notes independent of PDF page memos."
+  },
+  "dashboard:notesDocumentNotesTitle": {
+    "description": "Section heading for Document Notes in Notes page."
+  },
+  "dashboard:notesDocumentNotesHint": {
+    "description": "Helper text explaining that Document Notes include imported Zotero/BibTeX notes separate from PDF page memos."
+  },
+  "dashboard:notesDocumentNotesAdd": {
+    "description": "Button label to add a new document-level note."
+  },
+  "dashboard:notesDocumentNotesEmpty": {
+    "description": "Empty state copy when a paper has no document-level external notes."
+  },
+  "dashboard:notesDocumentNotesUntitled": {
+    "description": "Fallback heading shown for a document note with an empty title."
+  },
+  "dashboard:notesDocumentNotesSourceZotero": {
+    "description": "Badge label identifying a document note imported from Zotero."
+  },
+  "dashboard:notesDocumentNotesSourceBibtex": {
+    "description": "Badge label identifying a document note imported from BibTeX."
+  },
+  "dashboard:notesDocumentNotesSourceManual": {
+    "description": "Badge label identifying a manually created document note."
+  },
+  "dashboard:notesDocumentNotesEdit": {
+    "description": "Button label to edit a document note."
+  },
+  "dashboard:notesDocumentNotesDelete": {
+    "description": "Button label to delete a document note."
+  },
+  "dashboard:notesDocumentNotesTitleLabel": {
+    "description": "Form label for the optional title field in the Document Notes editor."
+  },
+  "dashboard:notesDocumentNotesTitlePlaceholder": {
+    "description": "Placeholder text for the title field in the Document Notes editor."
+  },
+  "dashboard:notesDocumentNotesContentLabel": {
+    "description": "Form label for the Markdown content textarea in the Document Notes editor."
+  },
+  "dashboard:notesDocumentNotesContentPlaceholder": {
+    "description": "Placeholder text for the Markdown content textarea in the Document Notes editor."
+  },
+  "dashboard:notesDocumentNotesSave": {
+    "description": "Submit button label to save a document note."
+  },
+  "dashboard:notesDocumentNotesCancel": {
+    "description": "Cancel button label to close the Document Notes editor without saving."
+  },
+  "dashboard:notesDocumentNotesRequired": {
+    "description": "Validation error shown when saving a document note with both title and content empty."
+  },
+  "dashboard:notesDocumentNotesSaveFailed": {
+    "description": "Error message shown when persisting document notes to the backend fails."
+  },
+  "library:userTags.heading": {
+    "description": "Heading for the freeform personal user tags section in the library detail panel."
+  },
+  "library:userTags.filterAria": {
+    "description": "Accessible label for the library freeform user tag filter chip group."
+  },
+  "library:userTags.filterLabel": {
+    "description": "Short prefix label before freeform user tag filter chips in the library filter bar."
+  },
+  "library:userTags.empty": {
+    "description": "Empty state copy when a document has no personal user tags."
+  },
+  "library:userTags.inputPlaceholder": {
+    "description": "Placeholder for the inline input used to add a freeform user tag."
+  },
+  "library:userTags.inputAria": {
+    "description": "Accessible label for the inline freeform user tag input."
+  },
+  "library:userTags.addBtn": {
+    "description": "Submit button label to add a freeform user tag."
+  },
+  "library:userTags.removeAria": {
+    "description": "Accessible label for removing a single freeform user tag chip; {{tag}} is the tag text."
+  },
+  "library:userTags.duplicate": {
+    "description": "Warning toast shown when adding a user tag already present on the document."
+  },
+  "library:userTags.limitReached": {
+    "description": "Warning toast shown when a document reaches the 100 freeform user tags limit."
+  },
+  "library:userTags.saved": {
+    "description": "Success toast shown after saving freeform user tags."
+  },
+  "library:userTags.saveFailed": {
+    "description": "Error toast shown when saving freeform user tags fails."
+  },
+  "library:obsidian.toolbarBtn": {
+    "description": "Library toolbar button label to open the Obsidian vault export modal."
+  },
+  "library:obsidian.toolbarTitle": {
+    "description": "Tooltip for the library toolbar Obsidian export button."
+  },
+  "library:obsidian.exportSingleShort": {
+    "description": "Compact button label in library detail panel to export a single paper as an Obsidian .md note."
+  },
+  "library:obsidian.exportSingleMenu": {
+    "description": "Row kebab menu item label to export a single paper to Obsidian Markdown."
+  },
+  "library:obsidian.exportFolderMenu": {
+    "description": "Folder card menu item label to export the folder as an Obsidian vault."
+  },
+  "library:obsidian.exportVaultMenu": {
+    "description": "Multi-select bulk export dropdown item to open Obsidian vault export for selected papers."
+  },
+  "library:obsidian.singleTitle": {
+    "description": "Modal title when exporting a single paper as an Obsidian .md note."
+  },
+  "library:obsidian.vaultTitle": {
+    "description": "Modal title when exporting multiple papers or library as an Obsidian .zip vault."
+  },
+  "library:obsidian.singleHint": {
+    "description": "Description in the Obsidian export modal for single-paper Markdown export."
+  },
+  "library:obsidian.vaultHint": {
+    "description": "Description in the Obsidian export modal for multi-paper ZIP vault export."
+  },
+  "library:obsidian.scopeLegend": {
+    "description": "Fieldset legend for choosing which documents to include in an Obsidian vault export."
+  },
+  "library:obsidian.scopeSelected_one": {
+    "description": "Radio label for exporting 1 selected paper to an Obsidian vault; {{count}} is 1."
+  },
+  "library:obsidian.scopeSelected_other": {
+    "description": "Radio label for exporting multiple selected papers to an Obsidian vault; {{count}} is the count."
+  },
+  "library:obsidian.scopeFolder": {
+    "description": "Radio label for exporting the active folder to an Obsidian vault; {{name}} is the folder name."
+  },
+  "library:obsidian.scopeResearch": {
+    "description": "Radio label for exporting all research papers to an Obsidian vault."
+  },
+  "library:obsidian.scopeAll": {
+    "description": "Radio label for exporting all library documents to an Obsidian vault."
+  },
+  "library:obsidian.optionsLegend": {
+    "description": "Fieldset legend for Obsidian export toggle options."
+  },
+  "library:obsidian.preserveFolders": {
+    "description": "Checkbox label to preserve EasyPaper folder hierarchy inside the exported Obsidian ZIP."
+  },
+  "library:obsidian.includeBibtex": {
+    "description": "Checkbox label to include a bundled references.bib file in the exported Obsidian ZIP."
+  },
+  "library:obsidian.includeTranslation": {
+    "description": "Checkbox label to include translated text sections in exported Obsidian Markdown notes."
+  },
+  "library:obsidian.exportSingleBtn": {
+    "description": "Submit button label to download a single Obsidian Markdown note."
+  },
+  "library:obsidian.exportVaultBtn": {
+    "description": "Submit button label to download an Obsidian vault ZIP archive."
+  },
+  "library:obsidian.exporting": {
+    "description": "Status message shown while generating an Obsidian export download."
+  },
+  "library:obsidian.exported": {
+    "description": "Success toast after downloading an Obsidian export file; {{filename}} is the saved file name."
+  },
+  "library:obsidian.exportFailed": {
+    "description": "Error message shown when Obsidian export fails."
+  },
+  "viewer:obsidian.exportNote": {
+    "description": "Menu item in viewer export format dropdown to export the current paper as an Obsidian .md note."
+  },
+  "settings:categoryIntegrations": {
+    "description": "Settings navigation tab title for external research workflow integrations such as Zotero."
+  },
+  "settings:categoryIntegrationsDescription": {
+    "description": "Settings header subtitle describing the Integrations category."
+  },
+  "settings:zotero.title": {
+    "description": "Card heading for Zotero Web API v3 bidirectional sync settings."
+  },
+  "settings:zotero.subtitle": {
+    "description": "Card subtitle summarizing what Zotero Web API v3 bidirectional sync synchronizes."
+  },
+  "settings:zotero.statusNotConfigured": {
+    "description": "Status badge when Zotero sync has not been configured yet."
+  },
+  "settings:zotero.statusConnected": {
+    "description": "Status badge when Zotero sync is configured and automatic sync is enabled."
+  },
+  "settings:zotero.statusPaused": {
+    "description": "Status badge when Zotero sync is configured but automatic sync is disabled."
+  },
+  "settings:zotero.statusError": {
+    "description": "Status badge when the last Zotero sync attempt ended with an error."
+  },
+  "settings:zotero.statusRateLimited": {
+    "description": "Status badge when Zotero Web API asked EasyPaper to back off due to rate limits."
+  },
+  "settings:zotero.statusDelegated": {
+    "description": "Status badge when Zotero sync is managed by a connected remote EasyPaper server."
+  },
+  "settings:zotero.openConflictsBtn": {
+    "description": "Button label in the Zotero card header to open the Conflict Resolution modal."
+  },
+  "settings:zotero.delegatedBanner": {
+    "description": "Informational banner shown on remote-connected desktop clients explaining that Zotero sync runs on the remote server."
+  },
+  "settings:zotero.storageAvailableInfo": {
+    "description": "Info notice indicating secure credential storage (OS keyring or encrypted server store) is available."
+  },
+  "settings:zotero.storageUnavailableWarning": {
+    "description": "Warning notice shown when credential_storage.available is false, explaining API keys can only be kept in session memory."
+  },
+  "settings:zotero.userIdLabel": {
+    "description": "Input label for the numeric Zotero User ID."
+  },
+  "settings:zotero.userIdPlaceholder": {
+    "description": "Placeholder for the numeric Zotero User ID input."
+  },
+  "settings:zotero.apiKeyLabel": {
+    "description": "Input label for the Zotero Web API v3 secret key."
+  },
+  "settings:zotero.apiKeySaved": {
+    "description": "Status pill displayed beside the API key label when a key is already stored in SecretStore."
+  },
+  "settings:zotero.apiKeyPlaceholder": {
+    "description": "Placeholder in the Zotero API key input when no key is saved yet."
+  },
+  "settings:zotero.apiKeyKeepPlaceholder": {
+    "description": "Placeholder in the Zotero API key input when a key is already stored, reminding user to leave blank to keep it."
+  },
+  "settings:zotero.saveCredentialsLabel": {
+    "description": "Toggle label for persisting the Zotero API key in SecretStore."
+  },
+  "settings:zotero.testBtn": {
+    "description": "Button to verify the entered or saved Zotero API key and fetch user ID and group libraries."
+  },
+  "settings:zotero.testingConnection": {
+    "description": "Status message while testing the Zotero Web API key."
+  },
+  "settings:zotero.apiKeyRequiredToTest": {
+    "description": "Validation message when user clicks Test connection without a saved or entered API key."
+  },
+  "settings:zotero.testSuccessUser": {
+    "description": "Success message after verifying a Zotero API key when username is returned; {{username}} and {{userId}} are Zotero account identifiers."
+  },
+  "settings:zotero.testSuccessId": {
+    "description": "Success message after verifying a Zotero API key when only user ID is returned; {{userId}} is the numeric ID."
+  },
+  "settings:zotero.syncScheduleHeading": {
+    "description": "Subsection heading for automatic sync enablement and interval selection."
+  },
+  "settings:zotero.enabledLabel": {
+    "description": "Toggle label for enabling background periodic bidirectional sync."
+  },
+  "settings:zotero.enabledDesc": {
+    "description": "Helper text explaining that automatic sync skips local_only documents and pushes new items to the personal library."
+  },
+  "settings:zotero.intervalLabel": {
+    "description": "Select label for choosing the background Zotero auto-sync interval."
+  },
+  "settings:zotero.intervalManual": {
+    "description": "Dropdown option disabling automatic interval polling (manual sync only)."
+  },
+  "settings:zotero.interval5": {
+    "description": "Dropdown option for 5-minute Zotero auto-sync interval."
+  },
+  "settings:zotero.interval15": {
+    "description": "Dropdown option for 15-minute Zotero auto-sync interval (default)."
+  },
+  "settings:zotero.interval30": {
+    "description": "Dropdown option for 30-minute Zotero auto-sync interval."
+  },
+  "settings:zotero.interval60": {
+    "description": "Dropdown option for 1-hour Zotero auto-sync interval."
+  },
+  "settings:zotero.interval360": {
+    "description": "Dropdown option for 6-hour Zotero auto-sync interval."
+  },
+  "settings:zotero.interval1440": {
+    "description": "Dropdown option for 24-hour Zotero auto-sync interval."
+  },
+  "settings:zotero.intervalMinutes": {
+    "description": "Fallback option text when server has a custom sync interval; {{minutes}} is the interval in minutes."
+  },
+  "settings:zotero.groupsHeading": {
+    "description": "Subsection heading for Zotero Group Libraries picker."
+  },
+  "settings:zotero.refreshGroupsBtn": {
+    "description": "Button label to fetch accessible Zotero group libraries from the API."
+  },
+  "settings:zotero.groupsPersonalWinsNote": {
+    "description": "Explanation that group libraries are pull-only by default and personal library takes deduplication priority."
+  },
+  "settings:zotero.groupsEmpty": {
+    "description": "Empty state text inside the Group Libraries list before testing or loading groups."
+  },
+  "settings:zotero.groupsLoaded": {
+    "description": "Toast message after loading Zotero group libraries; {{count}} is the number of groups returned."
+  },
+  "settings:zotero.groupFallbackName": {
+    "description": "Fallback display name for a selected group ID before group metadata is fetched; {{id}} is the group ID."
+  },
+  "settings:zotero.groupItemCount": {
+    "description": "Compact item count displayed on group library or local collection rows; {{count}} is a formatted number."
+  },
+  "settings:zotero.groupModePullOnly": {
+    "description": "Badge on each Zotero group row when allow_group_folder_push is off."
+  },
+  "settings:zotero.groupModeBidirectional": {
+    "description": "Badge on each Zotero group row when allow_group_folder_push is enabled."
+  },
+  "settings:zotero.allowGroupPushLabel": {
+    "description": "Opt-in toggle label for allow_group_folder_push."
+  },
+  "settings:zotero.allowGroupPushDesc": {
+    "description": "Description explaining that allow_group_folder_push is off by default and new documents still push only to personal library."
+  },
+  "settings:zotero.contentSyncHeading": {
+    "description": "Subsection heading for Zotero content and tag sync toggles."
+  },
+  "settings:zotero.syncCollectionsLabel": {
+    "description": "Toggle label for sync_collections."
+  },
+  "settings:zotero.syncCollectionsDesc": {
+    "description": "Description for sync_collections explaining primary folder mapping and preservation of secondary Zotero collections."
+  },
+  "settings:zotero.syncPdfsLabel": {
+    "description": "Toggle label for sync_pdfs."
+  },
+  "settings:zotero.syncPdfsDesc": {
+    "description": "Description for sync_pdfs explaining Pending PDFs queue when no PDF is available."
+  },
+  "settings:zotero.preferLocalApiLabel": {
+    "description": "Toggle label for prefer_local_api."
+  },
+  "settings:zotero.preferLocalApiDesc": {
+    "description": "Description for prefer_local_api."
+  },
+  "settings:zotero.syncNotesLabel": {
+    "description": "Toggle label for sync_notes."
+  },
+  "settings:zotero.syncNotesDesc": {
+    "description": "Description for sync_notes explaining Document Notes import and managed child note safety."
+  },
+  "settings:zotero.syncTagsLabel": {
+    "description": "Toggle label for sync_tags."
+  },
+  "settings:zotero.syncTagsDesc": {
+    "description": "Description for sync_tags explaining separation from closed ontology AI categories."
+  },
+  "settings:zotero.syncAutoTagsLabel": {
+    "description": "Opt-in toggle label for sync_auto_tags (default off)."
+  },
+  "settings:zotero.syncAutoTagsDesc": {
+    "description": "Description for sync_auto_tags."
+  },
+  "settings:zotero.pushAiTagsLabel": {
+    "description": "Opt-in toggle label for push_ai_tags (default off)."
+  },
+  "settings:zotero.pushAiTagsDesc": {
+    "description": "Description for push_ai_tags."
+  },
+  "settings:zotero.deletePolicyHeading": {
+    "description": "Subsection heading for remote and local deletion policies."
+  },
+  "settings:zotero.remoteDeleteLabel": {
+    "description": "Select label for remote_delete_policy."
+  },
+  "settings:zotero.remoteDeleteTrash": {
+    "description": "Option moving the linked EasyPaper document to Trash when deleted remotely (default)."
+  },
+  "settings:zotero.remoteDeleteUnlink": {
+    "description": "Option keeping the EasyPaper document and only removing the Zotero link when deleted remotely."
+  },
+  "settings:zotero.localDeleteLabel": {
+    "description": "Select label for local_delete_policy."
+  },
+  "settings:zotero.localDeleteUnlink": {
+    "description": "Default option never deleting Zotero items when deleted locally."
+  },
+  "settings:zotero.localDeleteMirror": {
+    "description": "Opt-in option moving the linked Zotero item to Zotero Trash when deleted locally."
+  },
+  "settings:zotero.saveBtn": {
+    "description": "Submit button to save Zotero connection settings."
+  },
+  "settings:zotero.saving": {
+    "description": "Inline status shown while saving Zotero settings."
+  },
+  "settings:zotero.saved": {
+    "description": "Status and toast message shown after saving Zotero settings."
+  },
+  "settings:zotero.invalidUserId": {
+    "description": "Validation error shown when the Zotero User ID is empty or non-numeric."
+  },
+  "settings:zotero.syncNowBtn": {
+    "description": "Button to trigger an immediate bidirectional Zotero sync."
+  },
+  "settings:zotero.syncingNow": {
+    "description": "Busy label on Sync now button while synchronization is running."
+  },
+  "settings:zotero.syncCompleted": {
+    "description": "Success toast after a manual Zotero sync completes without errors."
+  },
+  "settings:zotero.syncCompletedWithWarnings": {
+    "description": "Warning toast when a manual Zotero sync finishes with partial errors."
+  },
+  "settings:zotero.disconnectBtn": {
+    "description": "Button to remove the Zotero connection and delete stored API credentials."
+  },
+  "settings:zotero.disconnectConfirmTitle": {
+    "description": "Confirmation dialog title before disconnecting Zotero."
+  },
+  "settings:zotero.disconnectConfirmMessage": {
+    "description": "Confirmation dialog message before disconnecting Zotero."
+  },
+  "settings:zotero.disconnected": {
+    "description": "Status and toast message after disconnecting Zotero."
+  },
+  "settings:zotero.lastSyncedAt": {
+    "description": "Metadata line displaying the last completed sync timestamp; {{time}} is a localized date/time."
+  },
+  "settings:zotero.neverSynced": {
+    "description": "Metadata line shown when no Zotero sync has run yet."
+  },
+  "settings:zotero.backoffUntil": {
+    "description": "Metadata suffix shown when Zotero backoff cooldown is active; {{time}} is a localized timestamp."
+  },
+  "settings:zotero.lastErrorPrefix": {
+    "description": "Error line beneath last sync metadata; {{message}} is the formatted error."
+  },
+  "settings:zotero.syncSummaryTitle": {
+    "description": "Heading for the structured summary card shown after running Sync now."
+  },
+  "settings:zotero.metricPulled": {
+    "description": "Sync summary metric label for items pulled from Zotero."
+  },
+  "settings:zotero.metricPushed": {
+    "description": "Sync summary metric label for items pushed to Zotero."
+  },
+  "settings:zotero.metricMerged": {
+    "description": "Sync summary metric label for matched or auto-merged items."
+  },
+  "settings:zotero.metricPendingPdfs": {
+    "description": "Sync summary metric label for items queued in Pending PDFs."
+  },
+  "settings:zotero.metricConflicts": {
+    "description": "Sync summary metric label for conflicts opened during sync."
+  },
+  "settings:zotero.metricExcludedLocalOnly": {
+    "description": "Sync summary metric label for local_only documents excluded from outbound sync for privacy."
+  },
+  "settings:zotero.reviewConflictsBtn": {
+    "description": "CTA button inside the sync summary box to open the Conflict Resolver modal."
+  },
+  "settings:zotero.localTitle": {
+    "description": "Card heading for the Zotero 7 Local HTTP API selective import panel."
+  },
+  "settings:zotero.localSubtitle": {
+    "description": "Card subtitle explaining Zotero 7 Local API benefits."
+  },
+  "settings:zotero.localUnavailableRemote": {
+    "description": "Banner shown when local_api_available is false (remote or Lab Mode server)."
+  },
+  "settings:zotero.localCheckBtn": {
+    "description": "Button to probe the local Zotero 7 HTTP API via backend /api/zotero/local/status."
+  },
+  "settings:zotero.localChecking": {
+    "description": "Status message while probing Zotero 7 Local API."
+  },
+  "settings:zotero.localConnected": {
+    "description": "Status message when Zotero 7 Local API is reachable without a version header."
+  },
+  "settings:zotero.localConnectedVersion": {
+    "description": "Status message when Zotero 7 Local API is reachable with version info; {{version}} is the version string."
+  },
+  "settings:zotero.localDisabledHint": {
+    "description": "Guidance shown when Zotero 7 returns HTTP 403 because local API access is disabled in preferences."
+  },
+  "settings:zotero.localUnreachableHint": {
+    "description": "Guidance shown when Zotero 7 Local API is unreachable."
+  },
+  "settings:zotero.localFetchPdfsLabel": {
+    "description": "Toggle label for fetch_pdfs in the Zotero 7 Local API import panel."
+  },
+  "settings:zotero.localCollectionsHeading": {
+    "description": "Heading above the Zotero 7 local collections checklist."
+  },
+  "settings:zotero.localCollectionsEmpty": {
+    "description": "Empty state shown when Zotero 7 has no collections."
+  },
+  "settings:zotero.selectAllBtn": {
+    "description": "Button selecting all local Zotero collections in the checklist."
+  },
+  "settings:zotero.clearSelectionBtn": {
+    "description": "Button clearing selected local Zotero collections."
+  },
+  "settings:zotero.localImportAllBtn": {
+    "description": "Primary button label to import all items from Zotero 7 when no subset of collections is checked."
+  },
+  "settings:zotero.localImportSelectedBtn": {
+    "description": "Primary button label when specific local collections are selected; {{count}} is the selected collection count."
+  },
+  "settings:zotero.localImporting": {
+    "description": "Busy label while local Zotero 7 import is running."
+  },
+  "settings:zotero.localImportSummaryTitle": {
+    "description": "Heading for the summary panel after Zotero 7 local import completes."
+  },
+  "settings:zotero.metricImported": {
+    "description": "Local import summary metric label for newly imported documents."
+  },
+  "settings:zotero.metricCollectionsSynced": {
+    "description": "Local import summary metric label for collections mapped to folders."
+  },
+  "settings:zotero.localImportDone": {
+    "description": "Toast shown after Zotero 7 local import finishes; {{count}} is the formatted imported count."
+  },
+  "settings:zotero.conflicts.modalTitle": {
+    "description": "Dialog heading for the Zotero Conflict Resolution modal."
+  },
+  "settings:zotero.conflicts.modalLead": {
+    "description": "Introductory explanation inside the Conflict Resolution modal."
+  },
+  "settings:zotero.conflicts.closeBtn": {
+    "description": "Footer button closing the Conflict Resolution modal."
+  },
+  "settings:zotero.conflicts.loading": {
+    "description": "Loading message while fetching open Zotero conflicts."
+  },
+  "settings:zotero.conflicts.empty": {
+    "description": "Empty state shown in the Conflict Resolution modal when all conflicts are resolved."
+  },
+  "settings:zotero.conflicts.colField": {
+    "description": "Table column header for the conflicting field name."
+  },
+  "settings:zotero.conflicts.colBase": {
+    "description": "Table column header for the last-synced base value."
+  },
+  "settings:zotero.conflicts.colLocal": {
+    "description": "Column or pane heading for EasyPaper local snapshot."
+  },
+  "settings:zotero.conflicts.colRemote": {
+    "description": "Column or pane heading for Zotero remote snapshot."
+  },
+  "settings:zotero.conflicts.kindFieldEdit": {
+    "description": "Badge label for a field_edit conflict."
+  },
+  "settings:zotero.conflicts.kindNoteEdit": {
+    "description": "Badge label for a note_edit conflict."
+  },
+  "settings:zotero.conflicts.kindEditVsRemoteDelete": {
+    "description": "Badge label for an edit_vs_remote_delete conflict."
+  },
+  "settings:zotero.conflicts.kindEditVsLocalDelete": {
+    "description": "Badge label for an edit_vs_local_delete conflict."
+  },
+  "settings:zotero.conflicts.fieldTitle": {
+    "description": "Diff table row label for bibliography title."
+  },
+  "settings:zotero.conflicts.fieldAuthors": {
+    "description": "Diff table row label for bibliography authors."
+  },
+  "settings:zotero.conflicts.fieldYear": {
+    "description": "Diff table row label for publication year."
+  },
+  "settings:zotero.conflicts.fieldVenue": {
+    "description": "Diff table row label for publication venue."
+  },
+  "settings:zotero.conflicts.fieldBooktitle": {
+    "description": "Diff table row label for proceedings/book title."
+  },
+  "settings:zotero.conflicts.fieldJournal": {
+    "description": "Diff table row label for journal name."
+  },
+  "settings:zotero.conflicts.fieldVolume": {
+    "description": "Diff table row label for volume number."
+  },
+  "settings:zotero.conflicts.fieldIssue": {
+    "description": "Diff table row label for issue number."
+  },
+  "settings:zotero.conflicts.fieldPages": {
+    "description": "Diff table row label for page range."
+  },
+  "settings:zotero.conflicts.fieldPublisher": {
+    "description": "Diff table row label for publisher."
+  },
+  "settings:zotero.conflicts.fieldDoi": {
+    "description": "Diff table row label for DOI."
+  },
+  "settings:zotero.conflicts.fieldArxiv": {
+    "description": "Diff table row label for arXiv ID."
+  },
+  "settings:zotero.conflicts.fieldUrl": {
+    "description": "Diff table row label for URL."
+  },
+  "settings:zotero.conflicts.fieldEntryType": {
+    "description": "Diff table row label for BibTeX entry type."
+  },
+  "settings:zotero.conflicts.fieldUserTags": {
+    "description": "Diff table row label for freeform user tags."
+  },
+  "settings:zotero.conflicts.fieldCollection": {
+    "description": "Diff table row label for primary Zotero collection key."
+  },
+  "settings:zotero.conflicts.notePreservationHint": {
+    "description": "Explanatory note on note_edit conflicts detailing how Keep Zotero and Keep Both preserve Document Notes and PDF memos/highlights."
+  },
+  "settings:zotero.conflicts.localEditedSummary": {
+    "description": "Summary in edit_vs_remote_delete conflict local pane; {{title}} is the paper title."
+  },
+  "settings:zotero.conflicts.localTrashedSummary": {
+    "description": "Summary in edit_vs_local_delete conflict local pane."
+  },
+  "settings:zotero.conflicts.remoteDeletedSummary": {
+    "description": "Summary in edit_vs_remote_delete conflict remote pane."
+  },
+  "settings:zotero.conflicts.remoteEditedSummary": {
+    "description": "Summary in edit_vs_local_delete conflict remote pane."
+  },
+  "settings:zotero.conflicts.keepLocal": {
+    "description": "Conflict resolution button keeping the EasyPaper version."
+  },
+  "settings:zotero.conflicts.keepRemote": {
+    "description": "Conflict resolution button keeping the Zotero version."
+  },
+  "settings:zotero.conflicts.keepBoth": {
+    "description": "Conflict resolution button for note_edit keeping both versions."
+  },
+  "settings:zotero.conflicts.keepLocalReupload": {
+    "description": "Resolution button for edit_vs_remote_delete keeping local paper and re-uploading to Zotero."
+  },
+  "settings:zotero.conflicts.acceptRemoteDelete": {
+    "description": "Resolution button for edit_vs_remote_delete moving local paper to Trash."
+  },
+  "settings:zotero.conflicts.deleteInZotero": {
+    "description": "Resolution button for edit_vs_local_delete trashing the remote Zotero item."
+  },
+  "settings:zotero.conflicts.keepRemoteRestore": {
+    "description": "Resolution button for edit_vs_local_delete restoring the document from Trash."
+  },
+  "settings:zotero.conflicts.resolvedToast": {
+    "description": "Success toast after resolving a Zotero conflict."
+  },
+  "errors:zotero_invalid_config": {
+    "description": "Backend validation error for Zotero configuration field; {{field}} is the invalid field name."
+  },
+  "errors:zotero_delegated_to_remote": {
+    "description": "Backend error (HTTP 409) when a remote-connected desktop or offline client attempts local Zotero sync."
+  },
+  "errors:zotero_local_unavailable_remote": {
+    "description": "Backend error (HTTP 403) when Zotero 7 Local API is called on a remote or Lab Mode server."
+  },
+  "errors:zotero_credential_storage_unavailable": {
+    "description": "Backend error when persistent secure credential storage fails while saving a Zotero API key."
+  },
+  "errors:zotero_not_configured": {
+    "description": "Backend error when triggering Zotero sync before saving a connection."
+  },
+  "errors:zotero_api_key_missing": {
+    "description": "Backend error when no Zotero API key is present in SecretStore."
+  },
+  "errors:zotero_auth_failed": {
+    "description": "Backend error when Zotero Web API rejects the provided API key."
+  },
+  "errors:zotero_rate_limited": {
+    "description": "Backend error when Zotero Web API returns HTTP 429 or Backoff header."
+  },
+  "errors:zotero_backoff_active": {
+    "description": "Backend sync notice when a previous Zotero rate-limit/error backoff window has not elapsed yet."
+  },
+  "errors:zotero_precondition_failed": {
+    "description": "Backend error (HTTP 409/412) when a Zotero item changed remotely during an optimistic write."
+  },
+  "errors:zotero_api_error": {
+    "description": "Generic Zotero Web API error."
+  },
+  "errors:zotero_network_error": {
+    "description": "Network failure communicating with api.zotero.org."
+  },
+  "errors:zotero_invalid_response": {
+    "description": "Malformed JSON or unexpected schema from Zotero Web API."
+  },
+  "errors:zotero_pagination_limit": {
+    "description": "Safety pagination cap exceeded while fetching from Zotero Web API."
+  },
+  "errors:zotero_redirect_rejected": {
+    "description": "Unexpected HTTP redirect rejected for security by Zotero client."
+  },
+  "errors:zotero_file_too_large": {
+    "description": "Zotero PDF attachment exceeds configured MAX_FILE_SIZE_MB limit."
+  },
+  "errors:zotero_local_api_disabled": {
+    "description": "Zotero 7 local HTTP API returned HTTP 403 because local API access is turned off in Zotero."
+  },
+  "errors:zotero_local_unreachable": {
+    "description": "Zotero 7 local HTTP API is not reachable on loopback."
+  },
+  "errors:zotero_local_api_error": {
+    "description": "Generic Zotero 7 local HTTP API error."
+  },
+  "errors:zotero_local_redirect_rejected": {
+    "description": "Unexpected redirect rejected by Zotero 7 Local API client."
+  },
+  "errors:zotero_local_invalid_response": {
+    "description": "Invalid JSON response from Zotero 7 Local API."
+  },
+  "errors:zotero_local_pagination_limit": {
+    "description": "Safety pagination cap exceeded while reading from Zotero 7 Local API."
+  },
+  "errors:zotero_conflict_not_found": {
+    "description": "Requested Zotero conflict ID was not found."
+  },
+  "errors:zotero_conflict_already_resolved": {
+    "description": "Attempted to resolve a Zotero conflict that is already resolved."
+  },
+  "errors:zotero_invalid_resolution": {
+    "description": "Invalid conflict resolution action value."
+  },
+  "errors:zotero_resolution_not_supported": {
+    "description": "keep_both resolution requested for a non-note conflict."
+  },
+  "errors:zotero_group_push_disabled": {
+    "description": "Conflict resolution or push attempted to write to a Zotero Group Library while allow_group_folder_push is off."
+  },
+  "errors:zotero_note_copy_failed": {
+    "description": "Failed to create an unlinked Zotero child note copy during keep_both note conflict resolution."
+  },
+  "errors:zotero_collection_push_failed": {
+    "description": "Sync error item when pushing a folder to Zotero collections fails."
+  },
+  "errors:zotero_item_push_failed": {
+    "description": "Sync error item when pushing a paper to Zotero fails."
+  },
+  "errors:zotero_note_push_failed": {
+    "description": "Sync error item when pushing a managed child note to Zotero fails."
+  },
+  "errors:zotero_local_ingest_failed": {
+    "description": "Local import error item when ingesting a PDF from Zotero 7 fails."
+  },
+  "errors:document_not_found": {
+    "description": "Error when a referenced EasyPaper document no longer exists (for example, during Zotero conflict resolution)."
+  },
+  "errors:invalid_pdf": {
+    "description": "Error when an uploaded or downloaded open-access file fails PDF validation."
+  },
+  "errors:pdf_too_large": {
+    "description": "Error when an uploaded or downloaded PDF exceeds the maximum allowed size."
+  },
+  "errors:folder_not_found": {
+    "description": "Error when a target library folder does not exist."
+  },
+  "errors:general_document_mode_disabled": {
+    "description": "Error when a request targets General Mode while the general_document_mode feature flag is disabled."
   }
 }
