@@ -36,6 +36,7 @@ from services.zotero_local import (
 from services.zotero_sync import (
     _ensure_sync_authority,
     _get_api_key_for_user,
+    _get_user_sync_lock,
     import_from_zotero_local,
     resolve_zotero_conflict,
     sync_user_library,
@@ -317,7 +318,6 @@ async def update_zotero_connection(
     """Create or update the current user's Zotero sync configuration and optionally store an API key in SecretStore."""
     _ensure_sync_authority(current_user, app=request.app)
 
-    existing = db_get_zotero_connection(current_user)
     updates: dict[str, Any] = {}
 
     if body.user_id is not None:
@@ -325,8 +325,6 @@ async def update_zotero_connection(
         if not cleaned_uid or not _DIGITS_RE.fullmatch(cleaned_uid):
             raise _invalid_config_error("user_id", "Zotero user_id must contain ASCII digits only.")
         updates["user_id"] = cleaned_uid
-    elif existing is None:
-        raise _invalid_config_error("user_id", "Zotero user_id is required to configure a connection.")
 
     if body.library_type is not None:
         lib_type = body.library_type.strip().lower()
@@ -390,7 +388,6 @@ async def update_zotero_connection(
         if val is not None:
             updates[bool_field] = bool(val)
 
-    # Validate & persist API key in SecretStore BEFORE writing to SQLite so storage errors leave DB untouched.
     cleaned_api_key: Optional[str] = None
     if body.api_key is not None and body.api_key != "":
         try:
@@ -399,56 +396,66 @@ async def update_zotero_connection(
             raise _invalid_config_error("api_key", "Zotero API key is invalid.") from None
 
     secret_key_name = f"zotero:{current_user}"
-    try:
-        if cleaned_api_key is not None:
-            secrets.put(
-                secret_key_name,
-                {"api_key": cleaned_api_key},
-                persist=bool(body.save_credentials),
-            )
-        elif body.save_credentials is not None:
-            try:
-                existing_secret = secrets.get(secret_key_name)
-            except HTTPException:
-                if body.save_credentials is False:
-                    secrets.delete(secret_key_name)
-                    existing_secret = {}
-                else:
-                    raise
-            existing_key = str((existing_secret or {}).get("api_key") or "").strip()
-            if existing_key:
+    async with _get_user_sync_lock(current_user):
+        existing = db_get_zotero_connection(current_user)
+        if "user_id" not in updates and existing is None:
+            raise _invalid_config_error("user_id", "Zotero user_id is required to configure a connection.")
+
+        # Persist API key in SecretStore BEFORE writing to SQLite so storage errors leave DB untouched.
+        try:
+            if cleaned_api_key is not None:
                 secrets.put(
                     secret_key_name,
-                    {"api_key": existing_key},
+                    {"api_key": cleaned_api_key},
                     persist=bool(body.save_credentials),
                 )
-    except HTTPException as exc:
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail={
-                "code": "zotero_credential_storage_unavailable",
-                "params": {},
-                "fallback": str(exc.detail) if isinstance(exc.detail, str) else "Secure credential storage is unavailable.",
-            },
-        ) from None
+            elif body.save_credentials is not None:
+                try:
+                    existing_secret = secrets.get(secret_key_name)
+                except HTTPException:
+                    if body.save_credentials is False:
+                        secrets.delete(secret_key_name)
+                        existing_secret = {}
+                    else:
+                        raise
+                existing_key = str((existing_secret or {}).get("api_key") or "").strip()
+                if existing_key:
+                    secrets.put(
+                        secret_key_name,
+                        {"api_key": existing_key},
+                        persist=bool(body.save_credentials),
+                    )
+        except HTTPException as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={
+                    "code": "zotero_credential_storage_unavailable",
+                    "params": {},
+                    "fallback": str(exc.detail) if isinstance(exc.detail, str) else "Secure credential storage is unavailable.",
+                },
+            ) from None
 
-    # If the Zotero account user_id changed, reset sync watermarks so the old account's version is never reused.
-    if existing is not None and "user_id" in updates and updates["user_id"] != existing["user_id"]:
-        updates.update(
-            {
-                "last_library_version": 0,
-                "group_versions": {},
-                "last_synced_at": None,
-                "last_status": None,
-                "last_error": None,
-                "backoff_until": None,
-            }
-        )
+        # If the Zotero account user_id changed, reset sync watermarks so the old account's version is never reused.
+        if existing is not None and "user_id" in updates and updates["user_id"] != existing["user_id"]:
+            updates.update(
+                {
+                    "last_library_version": 0,
+                    "group_versions": {},
+                    "last_synced_at": None,
+                    "last_status": None,
+                    "last_error": None,
+                    "backoff_until": None,
+                }
+            )
+        elif cleaned_api_key is not None and existing is not None and existing.get("last_status") == "error":
+            # Replacing a broken/revoked API key clears the previous error cooldown (without clearing 429 rate limits).
+            updates.setdefault("last_error", None)
+            updates.setdefault("backoff_until", None)
 
-    if updates or existing is None:
-        db_upsert_zotero_connection(current_user, **updates)
+        if updates or existing is None:
+            db_upsert_zotero_connection(current_user, **updates)
 
-    payload = _build_connection_payload(request, current_user)
+        payload = _build_connection_payload(request, current_user)
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
@@ -462,14 +469,15 @@ async def delete_zotero_connection(
     _ensure_sync_authority(current_user, app=request.app)
 
     secret_key_name = f"zotero:{current_user}"
-    try:
-        secrets.delete(secret_key_name)
-    except Exception:
-        logger.warning("Failed to delete persisted Zotero secret for user %s", current_user)
-    finally:
-        secrets.memory.pop(secret_key_name, None)
+    async with _get_user_sync_lock(current_user):
+        try:
+            secrets.delete(secret_key_name)
+        except Exception:
+            logger.warning("Failed to delete persisted Zotero secret for user %s", current_user)
+        finally:
+            secrets.memory.pop(secret_key_name, None)
 
-    deleted = db_delete_zotero_connection(current_user, delete_links=unlink)
+        deleted = db_delete_zotero_connection(current_user, delete_links=unlink)
     return {"deleted": deleted, "unlinked": bool(unlink)}
 
 

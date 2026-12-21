@@ -130,6 +130,20 @@ _LIBRARY_KEY_RE = re.compile(r"^(user|group):([0-9]+)\Z")
 _DEFAULT_FOLDER_COLOR = "#64748b"
 _LOCAL_LIBRARY_KEY = "local:0"
 _DEFAULT_RATE_LIMIT_BACKOFF_S = 60
+_DEFAULT_ERROR_COOLDOWN_MIN = 15
+_MAX_ERROR_COOLDOWN_S = 24 * 3600
+_FATAL_SYNC_ERROR_CODES: frozenset[str] = frozenset(
+    {
+        "zotero_backoff_active",
+        "zotero_rate_limited",
+        "zotero_auth_failed",
+        "zotero_network_error",
+        "zotero_api_error",
+        "zotero_invalid_response",
+        "zotero_pagination_limit",
+        "zotero_redirect_rejected",
+    }
+)
 
 _ZOTERO_NATIVE_DOI_TYPES: frozenset[str] = frozenset({"journalArticle", "conferencePaper", "preprint"})
 _ZOTERO_VOLUME_TYPES: frozenset[str] = frozenset(
@@ -245,6 +259,29 @@ def _is_backoff_active(backoff_until: Optional[str], now: Optional[datetime] = N
     if dt is None:
         return False
     return (now or _now_utc()) < dt
+
+
+def _compute_error_cooldown_seconds(conn: dict[str, Any], *, observed_backoff_s: int = 0) -> int:
+    """Compute a bounded retry cooldown after a sync failure, respecting `auto_sync_interval_min`."""
+    interval_min = int(conn.get("auto_sync_interval_min") or 0)
+    base_seconds = min(
+        _MAX_ERROR_COOLDOWN_S,
+        (interval_min if interval_min > 0 else _DEFAULT_ERROR_COOLDOWN_MIN) * 60,
+    )
+    return max(int(observed_backoff_s or 0), base_seconds)
+
+
+def _persist_connection_if_unchanged(
+    username: str,
+    expected_user_id: str,
+    **updates: Any,
+) -> bool:
+    """Persist sync watermarks/status only if the connection still exists for `expected_user_id`."""
+    current = db_get_zotero_connection(username)
+    if current is None or str(current.get("user_id") or "") != str(expected_user_id):
+        return False
+    db_upsert_zotero_connection(username, **updates)
+    return True
 
 
 def _sha256_text(text: str) -> str:
@@ -3386,8 +3423,9 @@ async def sync_user_library(
                     if summary["errors"]
                     else None
                 )
-                db_upsert_zotero_connection(
+                _persist_connection_if_unchanged(
                     username,
+                    conn["user_id"],
                     last_library_version=final_personal_ver,
                     group_versions=final_group_vers,
                     last_synced_at=_now_utc().isoformat(),
@@ -3405,8 +3443,9 @@ async def sync_user_library(
             )
             backoff_until_val = (_now_utc() + timedelta(seconds=delay)).isoformat()
             if not dry_run:
-                db_upsert_zotero_connection(
+                _persist_connection_if_unchanged(
                     username,
+                    conn["user_id"],
                     backoff_until=backoff_until_val,
                     last_status="rate_limited",
                     last_error=str(exc),
@@ -3420,22 +3459,25 @@ async def sync_user_library(
             )
         except ZoteroAPIError as exc:
             backoff_tracker.observe(client)
+            delay = _compute_error_cooldown_seconds(
+                conn,
+                observed_backoff_s=max(int(exc.backoff_seconds or 0), backoff_tracker.max_seconds),
+            )
+            backoff_until_val = (_now_utc() + timedelta(seconds=delay)).isoformat()
             if not dry_run:
-                updates: dict[str, Any] = {
-                    "last_status": "error",
-                    "last_error": str(exc),
-                }
-                delay = max(int(exc.backoff_seconds or 0), backoff_tracker.max_seconds)
-                if delay > 0:
-                    updates["backoff_until"] = (
-                        _now_utc() + timedelta(seconds=delay)
-                    ).isoformat()
-                db_upsert_zotero_connection(username, **updates)
+                _persist_connection_if_unchanged(
+                    username,
+                    conn["user_id"],
+                    last_status="error",
+                    last_error=str(exc),
+                    backoff_until=backoff_until_val,
+                )
             summary["errors"].append(
                 {
                     "code": exc.code,
                     "status_code": exc.status_code,
                     "message": str(exc),
+                    "backoff_until": backoff_until_val,
                 }
             )
         finally:
@@ -4288,8 +4330,18 @@ async def run_zotero_scheduler_tick(
             continue
 
         try:
-            await sync_user_library(username, app=app)
-            synced_count += 1
+            summary = await sync_user_library(username, app=app)
+            errors = summary.get("errors") if isinstance(summary, dict) else None
+            has_fatal_error = bool(
+                isinstance(errors, list)
+                and any(
+                    isinstance(err, dict)
+                    and (err.get("code") in _FATAL_SYNC_ERROR_CODES or "backoff_until" in err)
+                    for err in errors
+                )
+            )
+            if not has_fatal_error:
+                synced_count += 1
         except asyncio.CancelledError:
             raise
         except HTTPException as exc:
@@ -4298,8 +4350,21 @@ async def run_zotero_scheduler_tick(
                 username,
                 exc.status_code,
             )
-        except Exception:
+        except Exception as exc:
             logger.exception("Scheduled Zotero sync failed for user %s", username)
+            cooldown_s = _compute_error_cooldown_seconds(conn)
+            backoff_until_val = (current_time + timedelta(seconds=cooldown_s)).isoformat()
+            try:
+                async with _get_user_sync_lock(username):
+                    _persist_connection_if_unchanged(
+                        username,
+                        conn["user_id"],
+                        last_status="error",
+                        last_error=f"Scheduled sync failed: {type(exc).__name__}",
+                        backoff_until=backoff_until_val,
+                    )
+            except Exception:
+                logger.debug("Failed to persist Zotero scheduler cooldown for user %s", username)
 
     return synced_count
 

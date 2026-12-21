@@ -745,3 +745,206 @@ async def test_secret_persistence_recovery_user_id_reset_and_lock_skip(
         lock.release()
     assert tick_count == 0
     assert called_locked == []
+
+
+async def test_put_and_delete_connection_serialize_with_in_flight_sync(
+    isolated_dirs, monkeypatch
+):
+    import httpx
+    from main import app
+    from services.auth import get_current_user
+
+    db = isolated_dirs["db"]
+    monkeypatch.setattr(lab, "settings", lambda: {"enabled": False})
+    monkeypatch.setattr(app.state, "desktop_connections", None, raising=False)
+    app.dependency_overrides[get_current_user] = lambda: "testuser"
+
+    class BlockingWebClient:
+        def __init__(self, version: int):
+            self.last_backoff_seconds = 0
+            self.version = version
+            self.started = asyncio.Event()
+            self.allow_finish = asyncio.Event()
+
+        async def fetch_collections(self, library_prefix: str, *, since: int = 0):
+            self.started.set()
+            await self.allow_finish.wait()
+            return [], self.version, False
+
+        async def fetch_items(self, library_prefix: str, *, since: int = 0, item_type=None):
+            return [], self.version, False
+
+        async def fetch_deleted(self, library_prefix: str, *, since: int = 0):
+            return {"collections": [], "items": [], "searches": [], "tags": [], "settings": []}, self.version
+
+    try:
+        db.db_upsert_zotero_connection(
+            "testuser",
+            user_id="111",
+            enabled=True,
+            prefer_local_api=False,
+            last_library_version=1,
+        )
+        secrets.put("zotero:testuser", {"api_key": "race-key-1"}, persist=False)
+
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as ac:
+            # Scenario A: PUT changing user_id waits for in-flight sync so old watermark (99) cannot overwrite reset (0)
+            client_a = BlockingWebClient(version=99)
+            sync_task_a = asyncio.create_task(
+                zotero_sync.sync_user_library("testuser", app=app, web_client=client_a)
+            )
+            await asyncio.wait_for(client_a.started.wait(), timeout=2.0)
+
+            put_task = asyncio.create_task(
+                ac.put("/api/zotero/connection", json={"user_id": "222"})
+            )
+            await asyncio.sleep(0.05)
+            assert not put_task.done(), "PUT /api/zotero/connection must wait for in-flight sync lock"
+
+            client_a.allow_finish.set()
+            sync_summary_a, put_res = await asyncio.gather(sync_task_a, put_task)
+            assert sync_summary_a["errors"] == []
+            assert put_res.status_code == 200, put_res.text
+            assert put_res.json()["user_id"] == "222"
+            assert put_res.json()["last_library_version"] == 0
+            conn_after_put = db.db_get_zotero_connection("testuser")
+            assert conn_after_put is not None
+            assert conn_after_put["user_id"] == "222"
+            assert conn_after_put["last_library_version"] == 0
+
+            # Scenario B: DELETE?unlink=true waits for in-flight sync (no deleted-row crash or leftover links)
+            db.db_upsert_zotero_link("testuser", "item", "doc-race", "user:222", "ZKEYRACE", last_synced_version=1)
+            client_b = BlockingWebClient(version=55)
+            sync_task_b = asyncio.create_task(
+                zotero_sync.sync_user_library("testuser", app=app, web_client=client_b)
+            )
+            await asyncio.wait_for(client_b.started.wait(), timeout=2.0)
+
+            del_task = asyncio.create_task(ac.delete("/api/zotero/connection?unlink=true"))
+            await asyncio.sleep(0.05)
+            assert not del_task.done(), "DELETE /api/zotero/connection must wait for in-flight sync lock"
+
+            client_b.allow_finish.set()
+            sync_summary_b, del_res = await asyncio.gather(sync_task_b, del_task)
+            assert sync_summary_b["errors"] == []
+            assert del_res.status_code == 200, del_res.text
+            assert del_res.json() == {"deleted": True, "unlinked": True}
+            assert db.db_get_zotero_connection("testuser") is None
+            assert db.db_list_zotero_links("testuser") == []
+            assert secrets.get("zotero:testuser") == {}
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+
+async def test_scheduler_two_tick_persists_cooldown_on_api_and_unexpected_errors(
+    isolated_dirs, monkeypatch
+):
+    db = isolated_dirs["db"]
+    local_app = SimpleNamespace(state=SimpleNamespace(desktop_connections=None))
+    clock = {"now": datetime(2026, 12, 21, 12, 0, 0, tzinfo=timezone.utc)}
+    monkeypatch.setattr(zotero_sync, "_now_utc", lambda: clock["now"])
+
+    # Part 1: Real ZoteroAPIError (403 zotero_auth_failed, no Backoff header)
+    db.db_upsert_zotero_connection(
+        "alice_err",
+        user_id="501",
+        enabled=True,
+        auto_sync_interval_min=60,
+        prefer_local_api=False,
+    )
+    secrets.put("zotero:alice_err", {"api_key": "revoked-key-501"}, persist=False)
+
+    api_state = {"calls": 0, "should_fail": True}
+
+    class FailingRealClient:
+        def __init__(self, api_key: str):
+            self.last_backoff_seconds = 0
+
+        async def aclose(self):
+            return None
+
+        async def fetch_collections(self, library_prefix: str, *, since: int = 0):
+            api_state["calls"] += 1
+            if api_state["should_fail"]:
+                raise ZoteroAPIError(
+                    "Zotero authentication failed (HTTP 403)",
+                    status_code=403,
+                    code="zotero_auth_failed",
+                )
+            return [], 7, False
+
+        async def fetch_items(self, library_prefix: str, *, since: int = 0, item_type=None):
+            return [], 7, False
+
+        async def fetch_deleted(self, library_prefix: str, *, since: int = 0):
+            return {"collections": [], "items": [], "searches": [], "tags": [], "settings": []}, 7
+
+    monkeypatch.setattr(zotero_sync, "ZoteroWebClient", FailingRealClient)
+
+    # Tick 1 at t0: fails with ZoteroAPIError -> synced_count is 0 and backoff_until cooldown is persisted
+    count1 = await zotero_sync.run_zotero_scheduler_tick(local_app, now=clock["now"])
+    assert count1 == 0
+    assert api_state["calls"] == 1
+    conn1 = db.db_get_zotero_connection("alice_err")
+    assert conn1 is not None
+    assert conn1["last_status"] == "error"
+    assert conn1["backoff_until"] is not None
+    backoff_dt = datetime.fromisoformat(conn1["backoff_until"])
+    assert backoff_dt >= clock["now"] + timedelta(minutes=60)
+
+    # Tick 2 at t0 + 60s: immediately following tick skips alice_err (no hammering!)
+    clock["now"] = clock["now"] + timedelta(seconds=60)
+    count2 = await zotero_sync.run_zotero_scheduler_tick(local_app, now=clock["now"])
+    assert count2 == 0
+    assert api_state["calls"] == 1
+
+    # Manual force=True sync STILL bypasses failure cooldown immediately
+    forced_summary = await zotero_sync.sync_user_library("alice_err", app=local_app, force=True)
+    assert api_state["calls"] == 2
+    assert forced_summary["errors"][0]["code"] == "zotero_auth_failed"
+
+    # Once cooldown expires and upstream recovers, scheduled tick retries and succeeds
+    api_state["should_fail"] = False
+    clock["now"] = clock["now"] + timedelta(minutes=61)
+    count3 = await zotero_sync.run_zotero_scheduler_tick(local_app, now=clock["now"])
+    assert count3 == 1
+    assert api_state["calls"] == 3
+    conn3 = db.db_get_zotero_connection("alice_err")
+    assert conn3["last_status"] == "ok"
+    assert conn3["backoff_until"] is None
+
+    # Part 2: Unexpected unhandled Exception in sync_user_library also sets cooldown and skips next tick
+    db.db_upsert_zotero_connection(
+        "bob_crash",
+        user_id="502",
+        enabled=True,
+        auto_sync_interval_min=30,
+        prefer_local_api=False,
+    )
+    bob_calls = {"count": 0}
+    real_sync = zotero_sync.sync_user_library
+
+    async def crashing_sync(username: str, **kwargs):
+        if username == "bob_crash":
+            bob_calls["count"] += 1
+            raise RuntimeError("unexpected sqlite/network crash")
+        return await real_sync(username, **kwargs)
+
+    monkeypatch.setattr(zotero_sync, "sync_user_library", crashing_sync)
+
+    bob_t0 = clock["now"] + timedelta(minutes=1)
+    clock["now"] = bob_t0
+    b_count1 = await zotero_sync.run_zotero_scheduler_tick(local_app, now=bob_t0)
+    assert b_count1 == 0
+    assert bob_calls["count"] == 1
+    bob_conn = db.db_get_zotero_connection("bob_crash")
+    assert bob_conn["last_status"] == "error"
+    assert bob_conn["backoff_until"] is not None
+    assert datetime.fromisoformat(bob_conn["backoff_until"]) >= bob_t0 + timedelta(minutes=30)
+
+    # Next tick 60s later skips bob_crash
+    clock["now"] = bob_t0 + timedelta(seconds=60)
+    b_count2 = await zotero_sync.run_zotero_scheduler_tick(local_app, now=clock["now"])
+    assert b_count2 == 0
+    assert bob_calls["count"] == 1
