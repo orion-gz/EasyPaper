@@ -1,4 +1,5 @@
 import { clearDocumentPageCache } from './pdfPageCache.js'
+import { parseApiError, t } from './i18n.js'
 
 const API_BASE = '/api'
 const SHARED_GET_TTL_MS = 5000
@@ -175,6 +176,18 @@ export async function updateLibraryTranslation(docId, pageNum, payload, options 
   invalidateLibraryGetCache()
   return res.json()
 }
+export function parseContentDispositionFilename(header) {
+  if (typeof header !== 'string' || !header) return null
+  const starMatch = header.match(/filename\*\s*=\s*UTF-8''([^;\r\n]+)/i)
+  if (starMatch?.[1]) {
+    try {
+      const decoded = decodeURIComponent(starMatch[1].trim().replace(/^["']|["']$/g, ''))
+      if (decoded) return decoded
+    } catch { /* fall back to local suffix */ }
+  }
+  return null
+}
+
 export async function exportAnnotatedPdf(docId, payload) {
   const res = await fetch(`${API_BASE}/library/${docId}/export-pdf`, {
     method: 'POST',
@@ -182,16 +195,12 @@ export async function exportAnnotatedPdf(docId, payload) {
     body: JSON.stringify(payload)
   })
   if (!res.ok) {
-    let message = 'PDF 내보내기 실패'
-    try {
-      const err = await res.json()
-      message = err.detail || message
-    } catch {
-      // JSON이 아닌 경우 기본 메시지 사용
-    }
-    throw new Error(message)
+    throw parseApiError(await res.json().catch(() => null), t('errors:unknown'))
   }
-  return res.blob()
+  const blob = await res.blob()
+  const filename = parseContentDispositionFilename(res.headers?.get?.('content-disposition'))
+  if (filename) Object.defineProperty(blob, 'exportFilename', { value: filename, enumerable: false })
+  return blob
 }
 
 // 하이라이트/주석·메모의 서버 미러. localStorage가 원본(source of truth)이며
@@ -305,7 +314,12 @@ export async function searchLibrary(query, documentMode = null) {
 
 export async function fetchLibraryReferences(docId) {
   const res = await fetch(`${API_BASE}/library/${docId}/references`)
-  if (!res.ok) throw Object.assign(new Error('참고문헌 목록 조회 실패'), { status: res.status })
+  if (!res.ok) {
+    throw Object.assign(
+      parseApiError(await res.json().catch(() => null), t('errors:unknown')),
+      { status: res.status },
+    )
+  }
   return res.json()
 }
 

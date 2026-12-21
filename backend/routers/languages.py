@@ -7,8 +7,10 @@ from services.auth import get_current_user
 from services.db import db_get_language_settings, db_upsert_language_settings
 from services.languages import (
     api_language_error,
+    api_reading_mode_error,
     language_catalog,
     normalize_document_language,
+    normalize_reading_mode,
     normalize_ui_locale,
 )
 
@@ -18,7 +20,8 @@ router = APIRouter()
 class LanguageSettingsRequest(BaseModel):
     ui_locale: Optional[str] = None
     default_source_language: str = "auto"
-    target_language: str = "ko"
+    target_language: Optional[str] = None
+    default_reading_mode: Optional[str] = None
 
 
 @router.get("/languages")
@@ -59,7 +62,20 @@ async def save_language_settings(
     except ValueError:
         raise HTTPException(status_code=400, detail=api_language_error(body.default_source_language, source=True))
     try:
-        target_language = normalize_document_language(body.target_language)
+        target_language = (
+            normalize_document_language(body.target_language)
+            if body.target_language is not None else None
+        )
     except ValueError:
-        raise HTTPException(status_code=400, detail=api_language_error(body.target_language))
-    return db_upsert_language_settings(current_user, ui_locale, source_language, target_language)
+        raise HTTPException(status_code=400, detail=api_language_error(body.target_language or ""))
+    try:
+        default_reading_mode = normalize_reading_mode(body.default_reading_mode, allow_none=True)
+    except ValueError:
+        raise HTTPException(status_code=400, detail=api_reading_mode_error(body.default_reading_mode))
+    return db_upsert_language_settings(
+        current_user,
+        ui_locale,
+        source_language,
+        target_language,
+        default_reading_mode,
+    )

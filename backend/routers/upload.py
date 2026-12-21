@@ -11,7 +11,7 @@ from services.auth import get_current_user
 
 from config import UPLOAD_DIR, MAX_FILE_SIZE_MB
 from services.pdf_parser import extract_pages, get_pdf_metadata
-from services.library import get_document, get_pdf_path as lib_pdf_path, list_documents
+from services.library import attach_reading_mode, get_document, get_pdf_path as lib_pdf_path, list_documents
 from services.translation_job import start_job, resume_incomplete_jobs, get_job_status
 from services.insight_job import start_keyword_job, start_summary_job
 from services.rate_limiter import enforce_rate_limit
@@ -115,7 +115,7 @@ def _restore_session(session_id: str) -> bool:
         # document. Preserve that live session and any edits made to it.
         from services.document_workers import ensure_document_available
         ensure_document_available(session_id)
-        sessions.setdefault(session_id, {
+        restored_session = attach_reading_mode({
             "pdf_path": pdf_path,
             "filename": doc["filename"],
             "pages": pages,
@@ -138,6 +138,7 @@ def _restore_session(session_id: str) -> bool:
             "source_origin": doc.get("source_origin", "local"),
             "source_url": doc.get("source_url"),
         })
+        sessions.setdefault(session_id, restored_session)
         return True
     except Exception as exc:
         logging.exception("Document session restoration failed: %s", session_id)
@@ -211,7 +212,7 @@ async def restore_sessions_from_library():
 async def upload_pdf(
     file: UploadFile = File(...),
     upload_id: str | None = None,
-    target_lang: str = "ko",
+    target_lang: str | None = None,
     source_lang: str = "auto",
     style: str = "academic",
     ignore_math: bool = False,
@@ -229,11 +230,14 @@ async def upload_pdf(
     """PDF 파일을 업로드하고 텍스트를 추출합니다."""
     enforce_rate_limit("upload", current_user)
 
-    from services.languages import api_language_error, normalize_document_language
-    try:
-        target_lang = normalize_document_language(target_lang, allow_legacy=True)
-    except ValueError:
-        raise HTTPException(status_code=400, detail=api_language_error(target_lang))
+    from services.languages import api_language_error, normalize_document_language, resolve_output_language
+    if target_lang is not None:
+        try:
+            target_lang = normalize_document_language(target_lang, allow_legacy=True)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=api_language_error(target_lang))
+    else:
+        target_lang = resolve_output_language(scope="document", username=current_user)
     try:
         source_lang = normalize_document_language(source_lang, allow_auto=True)
     except ValueError:
@@ -372,8 +376,10 @@ async def get_upload_status(session_id: str, current_user: str = Depends(get_cur
         "status": task["status"], "error_code": task.get("last_error_code"),
     }
     if task["status"] == "succeeded":
+        from services.db import db_get_language_settings
         session = await asyncio.to_thread(require_session_or_deferred, session_id, current_user)
-        response["result"] = {
+        user_settings = db_get_language_settings(current_user)
+        result = {
             "session_id": session_id, "filename": session["filename"],
             "total_pages": session["total_pages"],
             "file_size_mb": round(float(task["options"].get("file_size_mb") or 0), 2),
@@ -386,14 +392,16 @@ async def get_upload_status(session_id: str, current_user: str = Depends(get_cur
             "preferred_target_language": session.get("preferred_target_language"),
             "translation_skipped_reason": session.get("translation_skipped_reason"),
         }
+        response["result"] = attach_reading_mode(result, user_settings=user_settings)
     return response
 
 
 @router.get("/session/{session_id}")
 async def get_session(session_id: str, current_user: str = Depends(get_current_user)):
     """세션 정보를 반환합니다."""
+    from services.db import db_get_language_settings
     session = await asyncio.to_thread(require_session_or_deferred, session_id, current_user)
-    return {
+    payload = {
         "session_id": session_id,
         "filename": session["filename"],
         "total_pages": session["total_pages"],
@@ -411,6 +419,7 @@ async def get_session(session_id: str, current_user: str = Depends(get_current_u
         "source_url": session.get("source_url"),
         "total_units": session.get("total_pages", 0),
     }
+    return attach_reading_mode(payload, user_settings=db_get_language_settings(current_user))
 
 
 @router.delete("/session/{session_id}")

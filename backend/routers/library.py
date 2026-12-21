@@ -51,8 +51,9 @@ class DocumentTitleUpdateRequest(BaseModel):
     title: str
 
 class DocumentLanguagesUpdateRequest(BaseModel):
-    source_language: str
+    source_language: Optional[str] = None
     preferred_target_language: Optional[str] = None
+    reading_mode: Optional[str] = None
 
 class DocumentProcessingPolicyUpdateRequest(BaseModel):
     processing_policy: str
@@ -960,6 +961,7 @@ class ExportPdfRequest(BaseModel):
     ignore_math: Optional[bool] = None
     ignore_table: Optional[bool] = None
     ignore_refs: Optional[bool] = None
+    ui_locale: Optional[str] = None
 
 
 @router.post("/library/{doc_id}/export-pdf")
@@ -976,10 +978,20 @@ async def export_annotated_pdf(
     doc = require_owned_document(doc_id, current_user)
     pdf_path = doc.get("pdf_path") if doc.get("content_kind") == "html_article" else get_pdf_path(doc_id)
     if not pdf_path:
-        raise HTTPException(status_code=404, detail="문서 파일을 찾을 수 없습니다.")
+        raise HTTPException(status_code=404, detail="Document file not found.")
+
+    from services.languages import resolve_output_language
+    from services.pdf_export import get_export_labels
+
+    ui_locale = resolve_output_language(
+        scope="ui", requested=payload.ui_locale, username=current_user
+    )
+    resolved_target_lang = resolve_output_language(
+        scope="document", requested=payload.target_lang, doc=doc, username=current_user
+    )
 
     suffix = _document_translation_suffix(
-        doc, payload.target_lang, payload.style, payload.ignore_math,
+        doc, resolved_target_lang, payload.style, payload.ignore_math,
         payload.ignore_table, payload.ignore_refs,
     )
 
@@ -996,19 +1008,33 @@ async def export_annotated_pdf(
         if doc.get("content_kind") == "html_article":
             from services.pdf_export import generate_article_pdf
             manifest = json.loads(Path(pdf_path).read_text(encoding="utf-8"))
-            pdf_bytes = generate_article_pdf(manifest, translations, payload.memos, payload.annotations, str(Path(pdf_path).parent))
+            pdf_bytes = generate_article_pdf(
+                manifest,
+                translations,
+                payload.memos,
+                payload.annotations,
+                str(Path(pdf_path).parent),
+                target_lang=resolved_target_lang,
+                ui_locale=ui_locale,
+            )
         else:
             from services.pdf_export import generate_annotated_pdf
             pdf_bytes = generate_annotated_pdf(
-                pdf_path, payload.annotations, translations, payload.memos
+                pdf_path,
+                payload.annotations,
+                translations,
+                payload.memos,
+                target_lang=resolved_target_lang,
+                ui_locale=ui_locale,
             )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"PDF 생성 실패: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to generate PDF: {str(e)}")
 
     from fastapi.responses import Response
     from urllib.parse import quote
     base_filename = (doc.get("filename") or "document").rsplit(".", 1)[0]
-    export_filename = f"{base_filename}_번역_주석.pdf"
+    filename_suffix = get_export_labels(ui_locale)["pdf_filename_suffix"]
+    export_filename = f"{base_filename}{filename_suffix}"
     encoded_filename = quote(export_filename)
     return Response(
         content=pdf_bytes,
@@ -1246,22 +1272,26 @@ async def resolve_library_reference(doc_id: str, ref_num: str, current_user: str
 
 
 class ReferenceRankingRequest(BaseModel):
-    target_lang: str = "ko"
+    target_lang: Optional[str] = None
     force: bool = False
 
     @field_validator("target_lang")
     @classmethod
     def validate_language(cls, value):
+        if value is None:
+            return None
         from services.languages import normalize_document_language
         return normalize_document_language(value)
 
 
-def _document_language(value: str) -> str:
-    from services.languages import normalize_document_language
-    try:
-        return normalize_document_language(value)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+def _document_language(value: Optional[str], *, doc: Optional[dict] = None, username: Optional[str] = None) -> str:
+    from services.languages import normalize_document_language, resolve_output_language
+    if value is not None:
+        try:
+            return normalize_document_language(value)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    return resolve_output_language(scope="document", doc=doc, username=username)
 
 
 async def _reference_evaluation(doc_id: str, work):
@@ -1291,10 +1321,11 @@ def _reference_view(doc_id: str, ref_key: str, target_lang: str, current_user: s
 
 
 @router.get("/library/{doc_id}/reference-ranking")
-async def get_reference_ranking(doc_id: str, target_lang: str = "ko", current_user: str = Depends(get_current_user)):
-    require_owned_document(doc_id, current_user)
+async def get_reference_ranking(doc_id: str, target_lang: Optional[str] = None, current_user: str = Depends(get_current_user)):
+    doc = require_owned_document(doc_id, current_user)
     from services.reference_ranking import load_ranking, ranking_view
-    ranking = load_ranking(doc_id, _document_language(target_lang))
+    resolved_lang = _document_language(target_lang, doc=doc, username=current_user)
+    ranking = load_ranking(doc_id, resolved_lang)
     return ranking_view(doc_id, ranking, current_user) if ranking else {"status": "not_analyzed"}
 
 
@@ -1303,15 +1334,17 @@ async def post_reference_ranking(doc_id: str, body: ReferenceRankingRequest,
                                  current_user: str = Depends(get_current_user)):
     doc = require_owned_document(doc_id, current_user)
     from services.reference_ranking import ranking_view, request_ranking
-    ranking = await _reference_evaluation(doc_id, request_ranking(doc, body.target_lang, body.force))
+    resolved_lang = _document_language(body.target_lang, doc=doc, username=current_user)
+    ranking = await _reference_evaluation(doc_id, request_ranking(doc, resolved_lang, body.force))
     return ranking_view(doc_id, ranking, current_user)
 
 
 @router.get("/library/{doc_id}/references/{ref_key}/analysis")
-async def get_reference_analysis(doc_id: str, ref_key: str, target_lang: str = "ko",
+async def get_reference_analysis(doc_id: str, ref_key: str, target_lang: Optional[str] = None,
                                  current_user: str = Depends(get_current_user)):
-    require_owned_document(doc_id, current_user)
-    return _reference_view(doc_id, ref_key, _document_language(target_lang), current_user)
+    doc = require_owned_document(doc_id, current_user)
+    resolved_lang = _document_language(target_lang, doc=doc, username=current_user)
+    return _reference_view(doc_id, ref_key, resolved_lang, current_user)
 
 
 @router.post("/library/{doc_id}/references/{ref_key}/analysis")
@@ -1319,8 +1352,9 @@ async def post_reference_analysis(doc_id: str, ref_key: str, body: ReferenceRank
                                   current_user: str = Depends(get_current_user)):
     doc = require_owned_document(doc_id, current_user)
     from services.reference_ranking import request_reference_detail
-    await _reference_evaluation(doc_id, request_reference_detail(doc, ref_key, body.target_lang))
-    return _reference_view(doc_id, ref_key, body.target_lang, current_user)
+    resolved_lang = _document_language(body.target_lang, doc=doc, username=current_user)
+    await _reference_evaluation(doc_id, request_reference_detail(doc, ref_key, resolved_lang))
+    return _reference_view(doc_id, ref_key, resolved_lang, current_user)
 
 
 class EquationBBox(BaseModel):
@@ -1708,27 +1742,87 @@ async def update_document_languages(
     body: DocumentLanguagesUpdateRequest,
     current_user: str = Depends(get_current_user),
 ):
-    require_owned_document(doc_id, current_user)
-    from services.languages import api_language_error, normalize_document_language
-    from services.db import db_update_document_languages
-    try:
-        source_language = normalize_document_language(body.source_language, allow_auto=True)
-    except ValueError:
-        raise HTTPException(status_code=400, detail=api_language_error(body.source_language, source=True))
-    try:
-        target_language = (
-            normalize_document_language(body.preferred_target_language)
-            if body.preferred_target_language is not None else None
-        )
-    except ValueError:
-        raise HTTPException(status_code=400, detail=api_language_error(body.preferred_target_language or ""))
+    doc = require_owned_document(doc_id, current_user)
+    from services.languages import (
+        api_language_error,
+        api_reading_mode_error,
+        normalize_document_language,
+        normalize_reading_mode,
+        resolve_output_language,
+        resolve_reading_mode,
+        resolve_source_language,
+    )
+    from services.db import db_get_language_settings, db_update_document_languages
+
+    fields_set = body.model_fields_set
+    if "source_language" in fields_set:
+        try:
+            source_language = normalize_document_language(body.source_language or "", allow_auto=True)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=api_language_error(body.source_language or "", source=True))
+    else:
+        source_language = doc.get("source_language") or "auto"
+
+    if "preferred_target_language" in fields_set:
+        try:
+            target_language = (
+                normalize_document_language(body.preferred_target_language)
+                if body.preferred_target_language is not None else None
+            )
+        except ValueError:
+            raise HTTPException(status_code=400, detail=api_language_error(body.preferred_target_language or ""))
+    else:
+        target_language = doc.get("preferred_target_language")
+
+    has_reading_mode = "reading_mode" in fields_set
+    if has_reading_mode:
+        try:
+            requested_reading_mode = normalize_reading_mode(body.reading_mode, allow_none=True)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=api_reading_mode_error(body.reading_mode))
+
     db_update_document_languages(doc_id, source_language, target_language)
+
+    persisted_meta = None
+    if has_reading_mode:
+        if requested_reading_mode is None:
+            persisted_meta = patch_document_metadata(doc_id, {}, remove_keys=("reading_mode",))
+        else:
+            persisted_meta = patch_document_metadata(doc_id, {"reading_mode": requested_reading_mode})
+
+    updated_meta = persisted_meta if persisted_meta is not None else (doc.get("metadata") or {})
+    try:
+        stored_reading_mode = normalize_reading_mode(updated_meta.get("reading_mode"), allow_none=True)
+    except ValueError:
+        stored_reading_mode = None
+
+    user_settings = db_get_language_settings(current_user)
+    resolved_source_lang = resolve_source_language(doc, source_language)
+    resolved_target_lang = resolve_output_language(
+        scope="document",
+        doc={**doc, "preferred_target_language": target_language},
+        user_settings=user_settings,
+    )
+    effective_reading_mode = resolve_reading_mode(
+        doc={**doc, "metadata": updated_meta},
+        user_settings=user_settings,
+        resolved_source_lang=resolved_source_lang,
+        target_lang=resolved_target_lang,
+    )
 
     from routers.upload import sessions
     if doc_id in sessions:
         sessions[doc_id]["source_language"] = source_language
         sessions[doc_id]["preferred_target_language"] = target_language
-    return {"source_language": source_language, "preferred_target_language": target_language}
+        if persisted_meta is not None:
+            sessions[doc_id]["metadata"] = persisted_meta
+
+    return {
+        "source_language": source_language,
+        "preferred_target_language": target_language,
+        "reading_mode": stored_reading_mode,
+        "effective_reading_mode": effective_reading_mode,
+    }
 
 @router.get("/library/{doc_id}/article")
 async def get_article_manifest(doc_id: str, current_user: str = Depends(get_current_user)):

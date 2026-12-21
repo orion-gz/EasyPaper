@@ -49,6 +49,7 @@
   --shadow-glow:    0 0 0 rgba(0, 0, 0, 0);
 
   --font-body:      'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-reading:   var(--font-body);
   --font-mono:      'JetBrains Mono Variable', 'JetBrains Mono', monospace;
 
   --topbar-h:       64px;
@@ -67,6 +68,54 @@
   --bg-card:        rgba(255, 255, 255, 0.02);
   --bg-card-hover:  rgba(255, 255, 255, 0.04);
   --shadow-hover:   0 4px 16px rgba(0, 0, 0, 0.3);
+}
+
+/* ── Script-Safe Typography (:lang) ── */
+:lang(ko),
+:lang(en) {
+  --font-body: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-reading: var(--font-body);
+}
+
+:lang(ja) {
+  --font-body: 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', sans-serif;
+  --font-reading: 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', sans-serif;
+}
+
+:lang(zh-Hans) {
+  --font-body: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --font-reading: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+}
+
+:lang(zh-Hant) {
+  --font-body: 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans TC', sans-serif;
+  --font-reading: 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans TC', sans-serif;
+}
+
+:lang(hi) {
+  --font-body: 'Noto Sans Devanagari', 'Kohinoor Devanagari', 'Nirmala UI', sans-serif;
+  --font-reading: 'Noto Sans Devanagari', 'Kohinoor Devanagari', 'Nirmala UI', sans-serif;
+}
+
+:lang(bn) {
+  --font-body: 'Noto Sans Bengali', 'Kohinoor Bangla', 'Nirmala UI', sans-serif;
+  --font-reading: 'Noto Sans Bengali', 'Kohinoor Bangla', 'Nirmala UI', sans-serif;
+}
+
+:where([lang]:not(code, pre, kbd, samp)) {
+  font-family: var(--font-body);
+}
+
+:is(
+  .trans-text,
+  .article-translation,
+  .insight-summary-box,
+  .insight-keyword-def,
+  .primer-adaptive-content,
+  .figure-preview-ai-body,
+  .outline-summary-detail
+):lang(hi) {
+  line-height: 1.95;
 }
 
 /* ── 라이트 테마 토큰 (화사하고 깊이있는 모던 테마) ── */
@@ -1239,6 +1288,10 @@ body:not(.light-theme) .pdf-page-inner canvas {
   font-size: 14px;
   line-height: 1.7;
   color: var(--text-primary);
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+.insight-keyword-def:lang(ko) {
   word-break: keep-all;
 }
 
@@ -1258,6 +1311,10 @@ body:not(.light-theme) .pdf-page-inner canvas {
   font-size: 15px;
   line-height: 1.9;
   color: var(--text-primary);
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+.insight-summary-box:lang(ko) {
   word-break: keep-all;
 }
 
@@ -1289,8 +1346,12 @@ body:not(.light-theme) .pdf-page-inner canvas {
   font-size: 16px;
   line-height: 1.9;
   color: var(--text-primary);
-  word-break: keep-all;
+  word-break: normal;
+  overflow-wrap: break-word;
   letter-spacing: -0.01em;
+}
+.trans-text:lang(ko) {
+  word-break: keep-all;
 }
 
 /* 원문에서 첫 줄 들여쓰기가 감지된 문단에 적용 (formatTranslationHtml 참고) */
@@ -1593,8 +1654,12 @@ body.light-theme .toast.error { color: #dc2626; }
   font-weight: 600;
   color: var(--text-primary);
   line-height: 1.45;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
+}
+.lib-empty-title:lang(ko),
+.lib-empty > p:first-of-type:lang(ko) {
+  word-break: keep-all;
 }
 .lib-empty-desc {
   margin: 2px 0 0;
@@ -1603,8 +1668,11 @@ body.light-theme .toast.error { color: #dc2626; }
   color: var(--text-secondary);
   line-height: 1.5;
   max-width: 42ch;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
+}
+.lib-empty-desc:lang(ko) {
+  word-break: keep-all;
 }
 .lib-empty-actions {
   display: inline-flex;
@@ -1652,8 +1720,11 @@ body.light-theme .toast.error { color: #dc2626; }
   font-weight: 500;
   color: var(--text-secondary);
   line-height: 1.45;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
+}
+.lib-empty-hint:lang(ko) {
+  word-break: keep-all;
 }
 
 /* 문서 카드 - 미리보기 팝업과 동일한 톤(중립 배경, 굵은 산세리프 제목, 단일 브랜드
@@ -3558,9 +3629,13 @@ body.light-theme .chat-messages::-webkit-scrollbar-thumb:hover {
   border-radius: var(--radius-sm);
   font-size: 14px;
   line-height: 1.6;
-  word-break: keep-all;
+  word-break: normal;
+  overflow-wrap: break-word;
   white-space: pre-wrap;
   letter-spacing: -0.01em;
+}
+.message-bubble:lang(ko) {
+  word-break: keep-all;
 }
 
 .chat-message.assistant .message-bubble {
@@ -3869,8 +3944,11 @@ body.light-theme .chat-send-btn:hover:not(:disabled) {
   font-weight: 650;
   color: var(--text-primary);
   line-height: 1.4;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
+}
+.chat-empty-doc-title:lang(ko) {
+  word-break: keep-all;
 }
 
 .chat-empty-lead {
@@ -3878,8 +3956,11 @@ body.light-theme .chat-send-btn:hover:not(:disabled) {
   font-size: 13px;
   color: var(--text-secondary);
   line-height: 1.5;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
+}
+.chat-empty-lead:lang(ko) {
+  word-break: keep-all;
 }
 
 .chat-empty-label {
@@ -3912,10 +3993,13 @@ body.light-theme .chat-send-btn:hover:not(:disabled) {
   font-weight: 500;
   line-height: 1.4;
   text-align: left;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
   cursor: pointer;
   transition: background-color 150ms ease, border-color 150ms ease;
+}
+.chat-starter-chip:lang(ko) {
+  word-break: keep-all;
 }
 
 .chat-starter-chip:hover {
@@ -4015,10 +4099,13 @@ body.light-theme .chat-send-btn:hover:not(:disabled) {
   font-weight: 500;
   line-height: 1.4;
   text-align: left;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
   cursor: pointer;
   transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.suggested-question-chip:lang(ko) {
+  word-break: keep-all;
 }
 .suggested-question-chip:hover {
   background: var(--bg-hover);
@@ -4735,8 +4822,11 @@ body.light-theme .katex-inline-wrap.trans-sentence.sentence-highlight .katex {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   max-height: 34px;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
+}
+.chat-quote-text:lang(ko) {
+  word-break: keep-all;
 }
 
 .chat-quote-close-btn {
@@ -4782,8 +4872,11 @@ body.light-theme .katex-inline-wrap.trans-sentence.sentence-highlight .katex {
 .message-quote .quote-body {
   flex: 1;
   min-width: 0;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
+}
+.message-quote .quote-body:lang(ko) {
+  word-break: keep-all;
 }
 
 body.light-theme .chat-quote-area {
@@ -8039,8 +8132,11 @@ body.light-theme .figure-preview-specimen {
   line-height: 1.55;
   color: var(--text-secondary);
   margin-top: 9px;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: break-word;
+}
+.figure-preview-tooltip-caption:lang(ko) {
+  word-break: keep-all;
 }
 .figure-preview-ai {
   margin-top: 0;
@@ -8110,8 +8206,11 @@ body.light-theme .figure-preview-ai {
   line-height: 1.62;
   color: var(--text-primary);
   user-select: text;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: break-word;
+}
+.figure-preview-ai-body:lang(ko) {
+  word-break: keep-all;
 }
 .figure-preview-ai-body p {
   margin: 0 0 6px;
@@ -10430,7 +10529,8 @@ body.light-theme .pdf-equation-explain-btn {
 /* Adaptive briefing v3 */
 .primer-adaptive-sections { display: flex; flex-direction: column; gap: 20px; }
 .primer-adaptive-section { display: flex; flex-direction: column; gap: 10px; }
-.primer-adaptive-content { font-family: var(--font-reading, var(--font-body)); font-size: 14px; color: var(--text-secondary); line-height: 1.72; white-space: pre-wrap; }
+.primer-adaptive-content { font-family: var(--font-reading, var(--font-body)); font-size: 14px; color: var(--text-secondary); line-height: 1.72; white-space: pre-wrap; word-break: normal; overflow-wrap: break-word; }
+.primer-adaptive-content:lang(ko) { word-break: keep-all; }
 .primer-adaptive-triples { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; background: var(--border-strong); border: 1px solid var(--border-strong); border-radius: var(--radius-md); overflow: hidden; }
 .primer-adaptive-triples > li { padding: 12px 14px; border: 0; border-radius: 0; background: var(--bg-elevated); }
 .primer-adaptive-field { display: block; font-size: 13px; color: var(--text-secondary); line-height: 1.55; }

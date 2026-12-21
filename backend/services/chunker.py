@@ -114,7 +114,7 @@ def split_into_sentences(text: str) -> List[str]:
     sentence_ranges = []
     for para in paras:
         last_index = 0
-        cand_regex = re.compile(r'([。！？.!?]+[」』”’）】》〉"\')\]]*)(\s*)')
+        cand_regex = re.compile(r'([。！？.!?।॥؟۔]+[」』”’）】》〉"\')\]]*)(\s*)')
         matches = list(cand_regex.finditer(para))
         
         for match in matches:

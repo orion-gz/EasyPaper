@@ -6,16 +6,55 @@ is sent to telemetry or external embedding services.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import json
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Iterable, Sequence
 
-_TOKEN_RE = re.compile(r"[A-Za-z0-9가-힣_]{2,}")
-_PAGE_RE = re.compile(r"(?:page|pages|p\.?|페이지)\s*(\d+)(?:\s*[-–~]\s*(\d+))?", re.I)
+_PAGE_RE = re.compile(
+    r"(?:\b(?:page|pages|pp?\.?)|페이지|पृष्ठ|पेज)\s*(\d+)(?:\s*[-–~]\s*(\d+))?"
+    r"|(?:第\s*)?(\d+)(?:\s*[-–~〜]\s*(\d+))?\s*(?:[页頁]|ページ|페이지)",
+    re.I,
+)
 _CITATION_RE = re.compile(r"\[(p|pp)\.(\d+)(?:\s*[-–]\s*(\d+))?\]", re.I)
 _STOP = {"the", "and", "for", "that", "with", "this", "from", "what", "which", "문서", "페이지", "내용", "대한"}
+_LEGACY_TARGET_LABELS = {
+    "ko": "한국어",
+    "en": "영어",
+    "ja": "일본어",
+    "zh-hans": "중국어",
+}
+_SPECIAL_LANG_CODES = frozenset({"", "auto", "mul", "und"})
+_LANGUAGE_SCRIPT_GROUPS: dict[str, frozenset[str]] = {
+    "ja": frozenset({"han", "hiragana", "katakana"}),
+    "zh-hans": frozenset({"han"}),
+    "zh-hant": frozenset({"han"}),
+    "ko": frozenset({"hangul"}),
+    "hi": frozenset({"devanagari"}),
+    "bn": frozenset({"bengali"}),
+    "ar": frozenset({"arabic"}),
+    "he": frozenset({"hebrew"}),
+    "th": frozenset({"thai"}),
+    "ru": frozenset({"cyrillic"}),
+    "uk": frozenset({"cyrillic"}),
+    "bg": frozenset({"cyrillic"}),
+    "sr": frozenset({"cyrillic", "latin"}),
+    "el": frozenset({"greek"}),
+}
+_SCRIPT_TO_DEFAULT_LANG: dict[str, str] = {
+    "latin": "en",
+    "hangul": "ko",
+    "devanagari": "hi",
+    "bengali": "bn",
+    "arabic": "ar",
+    "hebrew": "he",
+    "cyrillic": "ru",
+    "greek": "el",
+    "thai": "th",
+}
 _PDF_PUNCTUATION = str.maketrans({
     "‘": "'", "’": "'", "‚": "'", "‛": "'",
     "“": '"', "”": '"', "„": '"', "‟": '"',
@@ -33,8 +72,52 @@ class ContextResult:
     evidence: tuple[dict, ...] = ()
 
 
+_SPACELESS_SCRIPTS = frozenset({"han", "hiragana", "katakana", "thai"})
+
+
+def _is_spaceless_char(ch: str) -> bool:
+    return _char_script_group(ch) in _SPACELESS_SCRIPTS
+
+
+def tokenize_multilingual(text: str) -> list[str]:
+    """Tokenize spaced scripts as word runs (len >= 2) and spaceless CJK/Thai runs as 2-grams."""
+    if not text:
+        return []
+    normalized = unicodedata.normalize("NFKC", str(text))
+    tokens: list[str] = []
+    spaced_buf: list[str] = []
+    spaceless_buf: list[str] = []
+
+    def flush_spaced() -> None:
+        if len(spaced_buf) >= 2:
+            tokens.append("".join(spaced_buf).casefold())
+        spaced_buf.clear()
+
+    def flush_spaceless() -> None:
+        if len(spaceless_buf) >= 2:
+            run = "".join(spaceless_buf)
+            tokens.extend(run[i:i + 2] for i in range(len(run) - 1))
+        spaceless_buf.clear()
+
+    for ch in normalized:
+        cat = unicodedata.category(ch)
+        if ch != "_" and cat[0] not in ("L", "M", "N"):
+            flush_spaced()
+            flush_spaceless()
+            continue
+        if _is_spaceless_char(ch):
+            flush_spaced()
+            spaceless_buf.append(ch)
+        else:
+            flush_spaceless()
+            spaced_buf.append(ch)
+    flush_spaced()
+    flush_spaceless()
+    return tokens
+
+
 def _tokens(text: str) -> list[str]:
-    return [t.casefold() for t in _TOKEN_RE.findall(text or "") if t.casefold() not in _STOP]
+    return [t for t in tokenize_multilingual(text or "") if t not in _STOP]
 
 
 def _normalized_pdf_text(text: str) -> tuple[str, list[int], list[int]]:
@@ -197,16 +280,26 @@ def index_document_chunks(doc_id: str, pages: list[dict]) -> int:
 
 def _requested_pages(question: str, total_pages: int) -> set[int]:
     result = set()
-    for start, end in _PAGE_RE.findall(question or ""):
-        a, b = int(start), int(end or start)
+    for match in _PAGE_RE.finditer(question or ""):
+        start = match.group(1) or match.group(3)
+        end = match.group(2) or match.group(4) or start
+        a, b = int(start), int(end)
         if a > b:
             a, b = b, a
         result.update(range(max(1, a), min(total_pages, b) + 1))
     return result
 
 
-def _fts_rows(doc_id: str, query: str) -> list[dict]:
-    terms = list(dict.fromkeys(_tokens(query)))[:12]
+def _fts_rows(doc_id: str, query: str, extra_terms: Sequence[str] = ()) -> list[dict]:
+    extra_tokens = [t for term in extra_terms for t in _tokens(term)]
+    query_tokens = _tokens(query)
+    # Prioritize expanded keywords and spaced tokens so the 12-term FTS5 cap
+    # never drops source-language terms behind CJK bigrams.
+    terms = list(dict.fromkeys(
+        extra_tokens
+        + [t for t in query_tokens if not any(_is_spaceless_char(c) for c in t)]
+        + query_tokens
+    ))[:12]
     if not terms:
         return []
     expression = " OR ".join(f'"{term.replace(chr(34), "")}"' for term in terms)
@@ -222,6 +315,306 @@ def _fts_rows(doc_id: str, query: str) -> list[dict]:
         return [dict(row) for row in rows]
     except Exception:
         return []
+
+
+def _extract_translation_body(raw: object) -> str:
+    """Safely extract text from translations.translation JSON wrappers or legacy strings."""
+    if not raw:
+        return ""
+    text = str(raw).strip()
+    if not text:
+        return ""
+    if text.startswith("{") or text.startswith("["):
+        try:
+            parsed = json.loads(text)
+            if isinstance(parsed, dict):
+                value = parsed.get("translation")
+                return value.strip() if isinstance(value, str) else ""
+            return parsed.strip() if isinstance(parsed, str) else ""
+        except (TypeError, ValueError):
+            if text.startswith("{"):
+                if re.match(r'^\{\s*"translation"\s*:\s*"', text):
+                    from services.db import extract_translation_text
+                    return extract_translation_text(text)
+                return ""
+    return text
+
+
+def _suffix_matches_target_lang(suffix: str, target_lang: str) -> bool:
+    clean_suffix = (suffix or "").strip().lower()
+    clean_target = (target_lang or "").strip().lower()
+    if not clean_suffix or not clean_target:
+        return False
+    targets = [clean_target]
+    legacy = _LEGACY_TARGET_LABELS.get(clean_target)
+    if legacy:
+        targets.append(legacy.lower())
+    for tag in targets:
+        if (
+            clean_suffix == tag
+            or clean_suffix.startswith(f"{tag}_")
+            or clean_suffix.endswith(f"_{tag}")
+            or f"_{tag}_" in clean_suffix
+        ):
+            return True
+    return False
+
+
+def _translated_page_rows(
+    doc_id: str,
+    query: str,
+    target_lang: str | None,
+    all_chunks: list[dict],
+    content_revision: int = 1,
+) -> list[dict]:
+    """Score cached translations and map matching page numbers back to verbatim source chunks."""
+    query_terms = set(_tokens(query))
+    if not query_terms or not all_chunks:
+        return []
+    from services.db import get_db
+    try:
+        with get_db() as conn:
+            db_rows = conn.execute(
+                """SELECT page_num, suffix, translation, saved_at
+                   FROM translations
+                   WHERE doc_id = ? AND content_revision = ?
+                   ORDER BY saved_at DESC""",
+                (doc_id, int(content_revision)),
+            ).fetchall()
+    except Exception:
+        return []
+    if not db_rows:
+        return []
+
+    if target_lang:
+        candidate_rows = [r for r in db_rows if _suffix_matches_target_lang(r["suffix"], target_lang)]
+        if not candidate_rows:
+            candidate_rows = [r for r in db_rows if not (r["suffix"] or "").strip()]
+    else:
+        candidate_rows = list(db_rows)
+    if not candidate_rows:
+        return []
+
+    page_scores: dict[int, int] = {}
+    for row in candidate_rows:
+        page_num = int(row["page_num"] or 0)
+        if page_num < 1:
+            continue
+        body = _extract_translation_body(row["translation"])
+        if not body:
+            continue
+        overlap = len(query_terms.intersection(_tokens(body)))
+        if overlap > page_scores.get(page_num, 0):
+            page_scores[page_num] = overlap
+    if not page_scores:
+        return []
+
+    top_pages = sorted(page_scores.items(), key=lambda item: (item[1], -item[0]), reverse=True)[:6]
+    score_by_page = dict(top_pages)
+    return [
+        {**chunk, "rank": -float(score_by_page[int(chunk["page_num"])])}
+        for chunk in all_chunks
+        if int(chunk["page_num"]) in score_by_page
+    ]
+
+
+def _char_script_group(ch: str) -> str | None:
+    if unicodedata.category(ch)[0] not in ("L", "M", "N"):
+        return None
+    cp = ord(ch)
+    if 0x0041 <= cp <= 0x024F or 0x1E00 <= cp <= 0x1EFF:
+        return "latin"
+    if 0x4E00 <= cp <= 0x9FFF or 0x3400 <= cp <= 0x4DBF or 0xF900 <= cp <= 0xFAFF or 0x20000 <= cp <= 0x2A6DF:
+        return "han"
+    if 0x3040 <= cp <= 0x309F:
+        return "hiragana"
+    if 0x30A0 <= cp <= 0x30FF or 0x31F0 <= cp <= 0x31FF or 0xFF65 <= cp <= 0xFF9F:
+        return "katakana"
+    if 0xAC00 <= cp <= 0xD7AF or 0x1100 <= cp <= 0x11FF or 0x3130 <= cp <= 0x318F:
+        return "hangul"
+    if 0x0900 <= cp <= 0x097F:
+        return "devanagari"
+    if 0x0980 <= cp <= 0x09FF:
+        return "bengali"
+    if 0x0600 <= cp <= 0x06FF or 0x0750 <= cp <= 0x077F or 0x08A0 <= cp <= 0x08FF:
+        return "arabic"
+    if 0x0590 <= cp <= 0x05FF:
+        return "hebrew"
+    if 0x0400 <= cp <= 0x052F:
+        return "cyrillic"
+    if 0x0370 <= cp <= 0x03FF:
+        return "greek"
+    if 0x0E00 <= cp <= 0x0E7F:
+        return "thai"
+    return None
+
+
+def _script_counts(text: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for ch in text or "":
+        if unicodedata.category(ch)[0] != "L":
+            continue
+        group = _char_script_group(ch)
+        if group:
+            counts[group] = counts.get(group, 0) + 1
+    return counts
+
+
+def _scripts_for_language(lang_code: str) -> frozenset[str]:
+    lowered = (lang_code or "").strip().lower()
+    if not lowered or lowered in _SPECIAL_LANG_CODES:
+        return frozenset()
+    return _LANGUAGE_SCRIPT_GROUPS.get(lowered, frozenset({"latin"}))
+
+
+def _resolve_doc_source_lang(doc: dict | None, pages: Sequence[dict] = ()) -> str | None:
+    if doc:
+        for field in ("detected_source_language", "source_language"):
+            candidate = str(doc.get(field) or "").strip()
+            if candidate and candidate.lower() not in _SPECIAL_LANG_CODES:
+                return candidate
+    sample = "\n".join(str(p.get("text") or "")[:600] for p in list(pages)[:4])[:2000]
+    counts = _script_counts(sample)
+    total = sum(counts.values())
+    if total < 10:
+        return None
+    if counts.get("hiragana", 0) + counts.get("katakana", 0) >= 5:
+        return "ja"
+    top_group, top_count = max(counts.items(), key=lambda item: item[1])
+    if top_count / total >= 0.6:
+        return _SCRIPT_TO_DEFAULT_LANG.get(top_group)
+    return None
+
+
+def _query_differs_from_source(question: str, doc: dict | None, pages: Sequence[dict] = ()) -> bool:
+    source_lang = _resolve_doc_source_lang(doc, pages)
+    if not source_lang:
+        return False
+    allowed = _scripts_for_language(source_lang)
+    if not allowed:
+        return False
+    terms = _tokens(question)
+    if not terms:
+        return False
+    q_scripts = set(_script_counts(" ".join(terms)).keys())
+    return bool(q_scripts - allowed)
+
+
+def _load_doc_safe(doc_id: str) -> dict | None:
+    if not doc_id:
+        return None
+    try:
+        from services.db import db_get_document
+        return db_get_document(doc_id)
+    except Exception:
+        return None
+
+
+def should_expand_query(
+    question: str,
+    context_result: ContextResult,
+    *,
+    doc: dict | None = None,
+    pages: Sequence[dict] = (),
+) -> tuple[bool, str]:
+    """Return (should_expand, source_lang) when lexical hits are sparse and query script differs."""
+    if context_result.retrieval_count >= 2:
+        return False, ""
+    if not _tokens(question):
+        return False, ""
+    total_pages = max((int(p.get("page_num") or 0) for p in pages), default=0)
+    if _requested_pages(question, total_pages):
+        return False, ""
+    chunks = chunk_pages(pages)
+    if len(chunks) <= 1:
+        return False, ""
+    if len(pages) <= 1 and len(context_result.evidence) >= len(chunks):
+        return False, ""
+    source_lang = _resolve_doc_source_lang(doc, pages)
+    if not source_lang:
+        return False, ""
+    if not _query_differs_from_source(question, {"detected_source_language": source_lang}, pages):
+        return False, ""
+    return True, source_lang
+
+
+def _parse_expanded_keywords(raw: str) -> list[str]:
+    cleaned = re.sub(r"^(?:keywords?|search\s+terms?)\s*[:：]\s*", "", (raw or "").strip(), flags=re.I)
+    parts = re.split(r"[,，、;\n]+", cleaned)
+    keywords: list[str] = []
+    seen: set[str] = set()
+    for part in parts:
+        term = re.sub(r"^(?:\d+[.)]\s*|[-*•]\s*)", "", part.strip())
+        term = term.strip("`'\"“”‘’[]().")
+        if len(term) < 2 and not any(_is_spaceless_char(ch) for ch in term):
+            continue
+        if not term:
+            continue
+        key = term.casefold()
+        if key not in seen:
+            seen.add(key)
+            keywords.append(term)
+        if len(keywords) >= 8:
+            break
+    return keywords
+
+
+async def expand_query_keywords(
+    question: str,
+    source_lang: str,
+    *,
+    doc: dict | None = None,
+    session_id: str | None = None,
+) -> list[str]:
+    """Translate cross-lingual query concepts into 0-8 source-language search keywords."""
+    clean_question = (question or "").strip()
+    if not clean_question:
+        return []
+    from services.languages import SPECIAL_SOURCE_LANGUAGE_CODES, language_name
+    if not source_lang or source_lang.lower() in SPECIAL_SOURCE_LANGUAGE_CODES:
+        return []
+    try:
+        target_lang_name = language_name(source_lang)
+    except (KeyError, ValueError):
+        return []
+
+    effective_doc = doc if doc is not None else (_load_doc_safe(session_id or "") or {"processing_policy": "inherit"})
+    from config import get_chat_provider
+    from services import llm_client, processing_policy
+
+    try:
+        processing_policy.ensure_processing_allowed(effective_doc, "chat")
+    except Exception:
+        return []
+    if processing_policy.has_local_only([effective_doc]) and not processing_policy.provider_is_local(get_chat_provider()):
+        return []
+
+    prompt = (
+        f"Translate the key concepts in this query into 3 to 8 concise comma-separated search keywords "
+        f"in {target_lang_name}. Return keywords only.\n\nQuery: {clean_question[:400]}"
+    )
+    ephemeral_id = llm_client.ephemeral_session_id(session_id or "_query_expansion")
+
+    async def _collect() -> str:
+        chunks: list[str] = []
+        async for token in llm_client.stream_chat(
+            "You extract concise document search keywords.",
+            [{"role": "user", "content": prompt}],
+            session_id=ephemeral_id,
+            usage_label="query_expansion",
+            effort_override="low",
+        ):
+            if token:
+                chunks.append(token)
+                if sum(len(chunk) for chunk in chunks) > 512:
+                    break
+        return "".join(chunks)
+
+    try:
+        raw = await asyncio.wait_for(_collect(), timeout=8.0)
+    except Exception:
+        return []
+    return _parse_expanded_keywords(raw)
 
 
 def _chunk_evidence(doc_id: str, revision: int, chunk: dict, page: dict) -> dict:
@@ -317,24 +710,71 @@ def restore_evidence(doc_id: str, pages: list[dict], revision: int, answer: str,
     return restored
 
 
+def _merge_ranked_rows(rows_by_key: dict[tuple[int, int], dict], new_rows: Iterable[dict]) -> None:
+    for row in new_rows:
+        key = (int(row["page_num"]), int(row.get("ordinal") or 0))
+        existing = rows_by_key.get(key)
+        if existing is None:
+            rows_by_key[key] = row
+        else:
+            rows_by_key[key] = {
+                **existing,
+                "rank": float(existing.get("rank") or 0.0) + float(row.get("rank") or 0.0),
+            }
+
+
 def retrieve_context(doc_id: str, pages: list[dict], question: str, current_page: int | None = None,
                      selected_text: str | None = None, budget: int = 40000, max_chunks: int = 14,
-                     content_revision: int = 1) -> ContextResult:
+                     content_revision: int = 1, doc: dict | None = None,
+                     extra_query_terms: Sequence[str] = (), target_lang: str | None = None) -> ContextResult:
     all_chunks = chunk_pages(pages)
     total_pages = max((int(p.get("page_num") or 0) for p in pages), default=0)
     from services.document_policy import feature_enabled
     fts_enabled = feature_enabled("document_fts")
-    rows = _fts_rows(doc_id, question) if fts_enabled else []
-    if fts_enabled and not rows and all_chunks:
+    extra_tokens = [t for term in extra_query_terms for t in _tokens(term)]
+    has_spaceless = any(
+        _is_spaceless_char(ch)
+        for ch in (question or "") + " " + " ".join(extra_query_terms or ())
+    )
+    fts_rows = _fts_rows(doc_id, question, extra_terms=extra_tokens) if fts_enabled else []
+    if fts_enabled and not fts_rows and all_chunks:
         index_document_chunks(doc_id, pages)
-        rows = _fts_rows(doc_id, question)
-    if not rows:
-        query_terms = set(_tokens(question))
-        rows = []
-        for chunk in all_chunks:
-            overlap = len(query_terms.intersection(_tokens(chunk["content"])))
-            if overlap:
-                rows.append({**chunk, "rank": -float(overlap)})
+        fts_rows = _fts_rows(doc_id, question, extra_terms=extra_tokens)
+
+    rows_by_key: dict[tuple[int, int], dict] = {}
+    _merge_ranked_rows(rows_by_key, fts_rows)
+
+    if not rows_by_key or has_spaceless:
+        query_terms = set(_tokens(question)) | set(extra_tokens)
+        if query_terms:
+            lexical_rows = [
+                {**chunk, "rank": -float(overlap)}
+                for chunk in all_chunks
+                if (overlap := len(query_terms.intersection(_tokens(chunk["content"]))))
+            ]
+            _merge_ranked_rows(rows_by_key, lexical_rows)
+
+    used_translated_pages = False
+    resolved_doc = doc
+    has_non_ascii_query = any(ord(ch) > 127 for ch in (question or ""))
+    if not rows_by_key or len(rows_by_key) < 2 or has_spaceless or has_non_ascii_query:
+        if resolved_doc is None and (not rows_by_key or has_non_ascii_query):
+            resolved_doc = _load_doc_safe(doc_id)
+        doc_source_lang = _resolve_doc_source_lang(resolved_doc, pages)
+        effective_target_lang = target_lang or (resolved_doc or {}).get("preferred_target_language")
+        if effective_target_lang and doc_source_lang and effective_target_lang.lower() == doc_source_lang.lower():
+            effective_target_lang = None
+        if not rows_by_key or _query_differs_from_source(question, resolved_doc, pages):
+            translated_rows = _translated_page_rows(
+                doc_id, question, effective_target_lang, all_chunks, content_revision=content_revision,
+            )
+            if translated_rows:
+                used_translated_pages = True
+                _merge_ranked_rows(rows_by_key, translated_rows)
+
+    rows = list(rows_by_key.values())
+    retrieval_count = len(rows)
+    used_query_expansion = bool(extra_tokens) and retrieval_count > 0
 
     requested = _requested_pages(question, total_pages)
     page_priority = set(requested)
@@ -398,10 +838,16 @@ def retrieve_context(doc_id: str, pages: list[dict], question: str, current_page
             continue
         blocks.append(block_text)
         evidence_items.append(evidence_item)
-    strategy = "fts5+page-proximity+section" if fts_enabled else "lexical+page-proximity+section"
+    strategy_parts = ["fts5" if fts_enabled else "lexical"]
+    if used_translated_pages:
+        strategy_parts.append("translated-page")
+    if used_query_expansion:
+        strategy_parts.append("query-expansion")
+    strategy_parts.extend(["page-proximity", "section"])
+    strategy = "+".join(strategy_parts)
     evidence_pages = frozenset(item["page_num"] for item in evidence_items if item["page_num"] > 0)
     return ContextResult(
-        "\n\n".join(blocks), evidence_pages, len(selected), strategy, tuple(evidence_items),
+        "\n\n".join(blocks), evidence_pages, retrieval_count, strategy, tuple(evidence_items),
     )
 
 
@@ -413,7 +859,7 @@ def validate_page_citations(answer: str, evidence_pages: set[int] | frozenset[in
         if cited and cited.issubset(evidence_pages):
             return match.group(0)
         invalid.append(match.group(0))
-        return "[제공된 근거에서 확인되지 않은 페이지 인용 제거]"
+        return "[unverified page citation removed]"
     return _CITATION_RE.sub(replace, answer or ""), invalid
 
 
@@ -423,7 +869,7 @@ _NUMBER_RE = re.compile(r"(?<![A-Za-z0-9_^-])\d+(?:[.,]\d+)?%?")
 # 코드 블록, 제목 줄, 목록 번호("1. ")는 주장이 아니라 서식이다.
 _NON_CLAIM_RE = re.compile(r"```.*?```|^[ \t]*#[^\n]*|^[ \t]*(?:[-*+]|\d+[.)])[ \t]+", re.S | re.M)
 # 문장부호 뒤에 붙은 인용("... BM25. [E:x]")은 앞 문장의 인용이다.
-_TRAILING_CITATION_RE = re.compile(r"([.!?。！？])((?:\s*\[E:[A-Za-z0-9_-]+\])+)")
+_TRAILING_CITATION_RE = re.compile(r"([.!?。！？।॥؟۔])((?:\s*\[E:[A-Za-z0-9_-]+\])+)")
 
 
 def validate_evidence_citations(answer: str, evidence: tuple[dict, ...] | list[dict]) -> tuple[str, list[dict], dict]:
@@ -440,7 +886,7 @@ def validate_evidence_citations(answer: str, evidence: tuple[dict, ...] | list[d
         item = by_id.get(evidence_id)
         if item is None:
             invalid_ids.append(evidence_id)
-            replacement = "[제공되지 않은 근거 ID 제거]"
+            replacement = "[unverified citation removed]"
             length_delta += len(replacement) - len(match.group())
             return replacement
         cited_ids.append(evidence_id)
@@ -455,7 +901,7 @@ def validate_evidence_citations(answer: str, evidence: tuple[dict, ...] | list[d
     # 수치는 문장마다 인용해야 하지만, 충분성은 문단(줄) 단위로 본다 - 문단 끝 인용 하나가 그 문단을 덮는다.
     claims_text = _TRAILING_CITATION_RE.sub(r"\2\1", _NON_CLAIM_RE.sub("", answer or ""))
     lines = [line.strip() for line in claims_text.splitlines() if line.strip()]
-    sentences = [part.strip() for line in lines for part in re.split(r"(?<=[.!?。！？])\s+", line) if part.strip()]
+    sentences = [part.strip() for line in lines for part in re.split(r"(?<=[.!?])\s+|(?<=[。！？।॥؟۔])\s*", line) if part.strip()]
     numeric_without_citation = [
         sentence[:240] for sentence in sentences
         if _NUMBER_RE.search(sentence) and not _EVIDENCE_CITATION_RE.search(sentence)

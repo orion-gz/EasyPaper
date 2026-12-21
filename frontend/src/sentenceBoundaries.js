@@ -35,7 +35,7 @@ export function splitIntoSentences(fullText) {
     if (!paraText.trim()) continue;
 
     // 문단 내부에서 구두점을 기준으로 2차 문장 분할
-    const candRegex = /([。！？.!?]+[」』”’）】》〉"')\]]*)(\s*)/g;
+    const candRegex = /([。！？.!?।॥؟۔]+[」』”’）】》〉"')\]]*)(\s*)/g;
     let lastSentenceIndex = 0;
     let sMatch;
 

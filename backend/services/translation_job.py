@@ -262,6 +262,9 @@ async def _run_job(session_id: str, pages: list, job: dict) -> None:
             _save_job(session_id, job)
             return
 
+    from services.languages import resolve_output_language
+    ui_locale = resolve_output_language(scope="ui", username=(doc or {}).get("username"))
+
     from services.document_policy import translation_cache_candidates
     suffix_candidates = translation_cache_candidates(
         document_mode, document_type, target_lang, style,
@@ -298,7 +301,7 @@ async def _run_job(session_id: str, pages: list, job: dict) -> None:
                     session_id, page_num,
                     json.dumps(cached, ensure_ascii=False), suffix,
                 )
-                _save_page_md(session_id, page_num, cached["translation"], suffix)
+                _save_page_md(session_id, page_num, cached["translation"], suffix, ui_locale=ui_locale)
             if page_num not in job["completed_pages"]:
                 job["completed_pages"].append(page_num)
                 scanned_any = True
@@ -407,7 +410,7 @@ async def _run_job(session_id: str, pages: list, job: dict) -> None:
 
                 # 라이브러리 JSON + MD 저장
                 save_translation(session_id, page_num, payload_json, suffix)
-                _save_page_md(session_id, page_num, cleaned_translation, suffix)
+                _save_page_md(session_id, page_num, cleaned_translation, suffix, ui_locale=ui_locale)
 
                 if page_num not in job["completed_pages"]:
                     job["completed_pages"].append(page_num)
@@ -433,7 +436,7 @@ async def _run_job(session_id: str, pages: list, job: dict) -> None:
             for page in pages
         )
         if all_pages_completed:
-            _build_full_md(session_id, pages, suffix)
+            _build_full_md(session_id, pages, suffix, ui_locale=ui_locale)
 
         # 학술 태그와 지식 그래프는 연구 문서 전용 후처리다. 일반 문서에는
         # 연구 분류·인용 관계를 억지로 생성하지 않고 번역 완료로 끝낸다.
@@ -524,28 +527,47 @@ async def _translate_page(
 #  MD 파일 저장
 # ─────────────────────────────────────────────────────────
 
-def _save_page_md(session_id: str, page_num: int, translation: str, suffix: str = "") -> None:
+def _save_page_md(
+    session_id: str,
+    page_num: int,
+    translation: str,
+    suffix: str = "",
+    ui_locale: str = "en",
+) -> None:
     """개별 페이지 MD 파일을 저장합니다."""
+    from services.pdf_export import get_export_labels
+
+    labels = get_export_labels(ui_locale)
+    heading = labels["page_heading"].format(n=page_num)
     dir_path = os.path.join(LIBRARY_DIR, session_id, "md")
     os.makedirs(dir_path, exist_ok=True)
     suffix_part = f"_{suffix}" if suffix else ""
     path = os.path.join(dir_path, f"page_{page_num}{suffix_part}.md")
     with open(path, "w", encoding="utf-8") as f:
-        f.write(f"## {page_num}페이지\n\n{translation}\n")
+        f.write(f"## {heading}\n\n{translation}\n")
 
 
-def _build_full_md(session_id: str, pages: list, suffix: str = "") -> None:
+def _build_full_md(
+    session_id: str,
+    pages: list,
+    suffix: str = "",
+    ui_locale: str = "en",
+) -> None:
     """번역 완료 후 전체 MD 파일을 생성합니다."""
+    from services.pdf_export import get_export_labels
+
+    labels = get_export_labels(ui_locale)
     doc = get_document(session_id)
     title = doc.get("filename", session_id) if doc else session_id
 
-    parts = [f"# {title}\n\n> EasyPaper 번역본 · {datetime.now(timezone.utc).strftime('%Y-%m-%d')}\n"]
+    parts = [f"# {title}\n\n> {labels['md_subtitle']} · {datetime.now(timezone.utc).strftime('%Y-%m-%d')}\n"]
 
     for page_data in sorted(pages, key=lambda p: p["page_num"]):
         page_num = page_data["page_num"]
         translation = get_translation(session_id, page_num, suffix, fallback=False)
         if translation:
-            parts.append(f"## {page_num}페이지\n\n{translation}")
+            heading = labels["page_heading"].format(n=page_num)
+            parts.append(f"## {heading}\n\n{translation}")
 
     suffix_part = f"_{suffix}" if suffix else ""
     full_path = os.path.join(LIBRARY_DIR, session_id, f"translation{suffix_part}.md")

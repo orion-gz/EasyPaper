@@ -43,7 +43,7 @@ def test_page_stream_creates_a_library_conversation_with_page_context(test_clien
     cid = events[0][1]["id"]
     assert seen["key"] == f"conv_{cid}" and seen["group"] == "chat"
     assert "[논문: Sparse Attention]" in seen["header"]
-    assert "Sparse Attention" not in seen["system"] and "논문 라이브러리" in seen["system"]
+    assert "Sparse Attention" not in seen["system"] and "Paper Library" in seen["system"]
     msgs = test_client.get(f"/api/conversations/{cid}/messages").json()["messages"]
     assert [m["content"] for m in msgs] == [Q, "Page Answer"]
 
@@ -86,7 +86,7 @@ def test_a_refused_page_send_leaves_no_conversation(test_client, isolated_dirs, 
 def test_general_mode_prompt_says_documents(test_client, isolated_dirs, monkeypatch):
     seen = _fake_stream(monkeypatch)
     _events(_ask(test_client, kind="dashboard", mode="general", new_conversation=True))
-    assert "문서 홈" in seen["system"] and "[문서: 제목]" in seen["system"]
+    assert "Document Home" in seen["system"] and "[Document: Title]" in seen["system"]
 
 
 def _paper_stream(monkeypatch):

@@ -280,8 +280,12 @@ def load_ranking(doc_id: str, target_lang: str) -> dict | None:
 def stored_rankings(docs: list[dict], username: str) -> dict[str, dict]:
     """The ranking of each document in the language the viewer shows it in, or else the latest one."""
     from services.db import db_get_language_settings, db_list_page_insights_for_docs
-    language = db_get_language_settings(username)['target_language']
-    wanted = {doc['id']: _suffix(doc.get('preferred_target_language') or language) for doc in docs}
+    from services.languages import resolve_output_language
+    user_settings = db_get_language_settings(username)
+    wanted = {
+        doc['id']: _suffix(resolve_output_language(scope='document', doc=doc, user_settings=user_settings))
+        for doc in docs
+    }
     rankings = {}
     for doc_id, stored in db_list_page_insights_for_docs(list(wanted), KIND).items():
         current = {suffix: content for suffix, content in reversed(stored) if suffix.startswith(_suffix(''))}

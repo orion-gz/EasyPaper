@@ -138,3 +138,21 @@ async def test_generate_primer_propagates_llm_failure_without_caching():
             )
 
     mock_save.assert_not_called()
+
+
+def test_document_overview_cache_defaults_to_english(isolated_dirs):
+    from services.primer import (
+        _OVERVIEW_CACHE_KIND,
+        _overview_cache_suffix,
+        get_cached_document_overview,
+        invalidate_document_overview,
+    )
+
+    isolated_dirs["db"].db_save_document("doc-ov-en", "testuser", "report.pdf", "/x/report.pdf", 1, {})
+    isolated_dirs["library"].save_page_insight(
+        "doc-ov-en", 0, _OVERVIEW_CACHE_KIND, '{"hook": "English overview"}',
+        suffix=_overview_cache_suffix("auto", "en", "report"),
+    )
+    assert get_cached_document_overview("doc-ov-en", "report") == {"hook": "English overview"}
+    invalidate_document_overview("doc-ov-en", "report")
+    assert get_cached_document_overview("doc-ov-en", "report") is None

@@ -130,6 +130,28 @@ async def _finish_stderr_drain(stderr_task) -> str:
         return ""
     return data.decode("utf-8", errors="replace") if data else ""
 
+_LANGUAGE_SPECIFIC_RULES: dict[str, str] = {
+    "ja": (
+        "Use consistent Japanese academic plain style (だ・である調) throughout; "
+        "do not mix です・ます調. Keep established English technical terms and "
+        "model/dataset names consistent with the glossary."
+    ),
+    "zh-Hant": (
+        "Use Traditional Chinese academic terminology standard in Taiwan/Hong Kong "
+        "(e.g., 演算法, 網路, 資訊, 強健性) rather than character-converting Mainland Simplified terms."
+    ),
+    "hi": (
+        "Write natural academic Hindi while preserving established English STEM/CS technical terms "
+        "(transliterated or in original English where researchers normally keep them); avoid forced "
+        "archaic Sanskrit neologisms. Keep ASCII Arabic numerals (0-9) and standard SI/engineering units."
+    ),
+    "bn": (
+        "Write natural academic Bengali while preserving established English STEM technical terms, "
+        "ASCII numerals (0-9), and standard units."
+    ),
+}
+
+
 def build_translation_prompt(
     text: str,
     source_lang: str,
@@ -149,10 +171,14 @@ def build_translation_prompt(
     preview_locale: str = "en",
 ) -> str:
     """Build the provider-neutral English translation prompt."""
-    from services.languages import language_name
+    from services.languages import language_name, normalize_document_language
 
     source_name = language_name(source_lang)
     target_name = language_name(target_lang)
+    try:
+        canonical_target = normalize_document_language(target_lang)
+    except ValueError:
+        canonical_target = target_lang
     if source_lang in {"auto", "mul", "und"}:
         language_instruction = (
             f"Identify the source language for each passage. Output only {target_name} "
@@ -173,11 +199,16 @@ def build_translation_prompt(
         document_policy_rules,
         style_rules.get(style, style_rules["academic"]),
         "Prefer terminology actually used by specialists writing in the target language. Preserve established untranslated technical terms, model names, dataset names, product names, and proper nouns.",
+    ]
+    lang_rule = _LANGUAGE_SPECIFIC_RULES.get(canonical_target)
+    if lang_rule and (canonical_target != "ja" or style == "academic"):
+        rules.append(lang_rule)
+    rules.extend([
         "Preserve paragraph breaks, URLs, DOIs, author names, email addresses, numbers, dates, units, code, commands, paths, and identifiers.",
         "Return the result immediately, without a preface, commentary, notes, or a translation label.",
         "Preserve every sentence marker such as [S0] or [S3:I] exactly once and in order. Never merge two source markers or invent a marker.",
         "Preserve **bold spans** using the same Markdown delimiters. Do not add bold elsewhere.",
-    ]
+    ])
     rules.append(
         "Omit mathematical expressions." if ignore_math
         else "Preserve mathematical meaning, variables, labels, and equation numbers; use valid LaTeX delimiters where needed."
@@ -3586,18 +3617,27 @@ JSON Array:"""
     )
 
 
-async def generate_reading_recommendations(titles: List[str], categories: List[str], session_id: str = None) -> List[dict]:
+async def generate_reading_recommendations(
+    titles: List[str],
+    categories: List[str],
+    session_id: str = None,
+    target_lang: str = "en",
+) -> List[dict]:
     """읽은 논문 제목/카테고리를 근거로 다음에 읽으면 좋을 논문 후보와 그
     이유를 추천한다. 반환값: [{"title": str, "reason": str}, ...]. 여기서
     추천된 제목은 LLM의 환각(존재하지 않는 논문을 지어내는 것)이 섞여 있을
     수 있고, 호출부(knowledge_graph.get_reading_recommendations)의 OpenAlex
     검증에서 일부가 걸러지므로, 최종 노출 목표(5개 이상)보다 넉넉하게
     8~12개를 요청해 필터링 후에도 충분한 개수가 남게 한다."""
+    from services.languages import language_name, resolve_output_language
+
+    lang = resolve_output_language(scope="workspace", requested=target_lang)
+    lang_label = f"{language_name(lang)} ({lang})"
     titles_list = "\n".join(f"- {t}" for t in titles)
-    categories_line = ", ".join(categories) if categories else "(알 수 없음)"
+    categories_line = ", ".join(categories) if categories else "(unknown)"
     prompt = f"""You are an expert research advisor. A researcher has read the following papers (research areas: {categories_line}). Recommend 8 to 12 OTHER real, existing academic papers they should read next to deepen or extend this line of research, with a short reason for each.
 
-Output ONLY a pure JSON array, with no markdown code fences, no explanations, and no extra prose. Each element must be an object with a "title" key (the paper's real title) and a "reason" key (one short sentence, in Korean, explaining why it's a good next read).
+Output ONLY a pure JSON array, with no markdown code fences, no explanations, and no extra prose. Each element must be an object with a "title" key (the paper's real title) and a "reason" key (one short sentence, in {lang_label}, explaining why it's a good next read).
 
 Already Read:
 {titles_list}
@@ -3612,7 +3652,11 @@ JSON Array:"""
     )
 
 
-async def generate_dashboard_insights(profile: dict, session_id: str = None) -> List[dict]:
+async def generate_dashboard_insights(
+    profile: dict,
+    session_id: str = None,
+    target_lang: str = "en",
+) -> List[dict]:
     """사용자의 최근 질문/메모 내용, 읽은 논문 통계, 관심 개념/카테고리를 근거로
     대시보드 "AI 인사이트" 카드에 표시할 개인화된 인사이트 3~5개를 생성한다.
     규칙 기반 격차 감지(knowledge_graph.get_knowledge_gaps)처럼 매번 똑같은 두
@@ -3623,21 +3667,25 @@ async def generate_dashboard_insights(profile: dict, session_id: str = None) -> 
     knowledge_graph.get_ai_insights가 만든다: {"stats": {...}, "notes": [str],
     "questions": [str], "concepts": [str], "categories": [str],
     "gap_hints": [str]}."""
+    from services.languages import language_name, resolve_output_language
+
+    lang = resolve_output_language(scope="workspace", requested=target_lang)
+    lang_label = f"{language_name(lang)} ({lang})"
     stats = profile.get("stats") or {}
-    notes_block = "\n".join(f"- {n}" for n in profile.get("notes") or []) or "(없음)"
-    questions_block = "\n".join(f"- {q}" for q in profile.get("questions") or []) or "(없음)"
-    concepts_line = ", ".join(profile.get("concepts") or []) or "(없음)"
-    categories_line = ", ".join(profile.get("categories") or []) or "(알 수 없음)"
-    gap_hints_block = "\n".join(f"- {g}" for g in profile.get("gap_hints") or []) or "(없음)"
+    notes_block = "\n".join(f"- {n}" for n in profile.get("notes") or []) or "(none)"
+    questions_block = "\n".join(f"- {q}" for q in profile.get("questions") or []) or "(none)"
+    concepts_line = ", ".join(profile.get("concepts") or []) or "(none)"
+    categories_line = ", ".join(profile.get("categories") or []) or "(unknown)"
+    gap_hints_block = "\n".join(f"- {g}" for g in profile.get("gap_hints") or []) or "(none)"
 
     prompt = f"""You are an experienced professor and thesis advisor mentoring this researcher on their reading and research practice, reviewing their actual recent questions and notes below before a 1-on-1 meeting. Do NOT write generic praise or generic advice that could apply to anyone - every insight must be clearly traceable to something specific in the data given.
 
-Write 3 to 5 short insights in Korean, covering a MIX of these four angles (skip an angle entirely if there isn't real evidence for it - never force a filler insight):
+Write 3 to 5 short insights in {lang_label}, covering a MIX of these four angles (skip an angle entirely if there isn't real evidence for it - never force a filler insight):
 
-1. "gap_diagnosis" (이해도 진단) - Read the QUESTIONS closely for signs of shallow or missing understanding: repeated confusion about the same concept, a surface-level question about something conceptually deep, or a prerequisite concept they seem to be missing given what they're reading. When you spot one, name the specific concept and suggest a concrete next step (what to review, what paper/section to revisit, or a sharper question to ask themselves).
-2. "mentor_advice" (교수자의 조언) - Give the kind of pointed, sometimes candid feedback a thesis advisor gives about research direction, reading habits, or blind spots - grounded in the actual pattern of what they've read/asked/noted, not generic productivity tips.
-3. "perspective" (바라보는 관점) - Help them step back and see their own recent activity from an angle they probably haven't noticed themselves: a connection between papers/concepts, a shift in focus over time, or a way to reframe what they're working on.
-4. "encouragement" (근거 있는 격려) - When there is concrete evidence of real progress (a well-formed question, growing depth, consistent effort), name that evidence specifically. Do not hand out generic cheerleading with no basis.
+1. "gap_diagnosis" (understanding diagnosis) - Read the QUESTIONS closely for signs of shallow or missing understanding: repeated confusion about the same concept, a surface-level question about something conceptually deep, or a prerequisite concept they seem to be missing given what they're reading. When you spot one, name the specific concept and suggest a concrete next step (what to review, what paper/section to revisit, or a sharper question to ask themselves).
+2. "mentor_advice" (advisor feedback) - Give the kind of pointed, sometimes candid feedback a thesis advisor gives about research direction, reading habits, or blind spots - grounded in the actual pattern of what they've read/asked/noted, not generic productivity tips.
+3. "perspective" (fresh perspective) - Help them step back and see their own recent activity from an angle they probably haven't noticed themselves: a connection between papers/concepts, a shift in focus over time, or a way to reframe what they're working on.
+4. "encouragement" (evidence-based encouragement) - When there is concrete evidence of real progress (a well-formed question, growing depth, consistent effort), name that evidence specifically. Do not hand out generic cheerleading with no basis.
 
 Research areas: {categories_line}
 Frequently studied concepts: {concepts_line}
@@ -3654,7 +3702,7 @@ Rule-detected gaps (for reference only, rephrase naturally and go deeper instead
 
 Output ONLY a pure JSON array, with no markdown code fences, no explanations, and no extra prose. Each element must be an object with:
 - "type": exactly one of "gap_diagnosis", "mentor_advice", "perspective", "encouragement"
-- "message": the insight itself, in Korean, one to three sentences, specific enough that the researcher would recognize exactly what it's referring to.
+- "message": the insight itself, in {lang_label}, one to three sentences, specific enough that the researcher would recognize exactly what it's referring to.
 
 JSON Array:"""
     return await _llm_json_array_with_retry(

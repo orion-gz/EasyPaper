@@ -10,6 +10,7 @@ setting_flag: enable_ui
 [INTERACTIVE READER UI (A2UI v1.0 LINE DSL)]
 {{MODE_DIRECTIVE}}
 - CRITICAL: NEVER output ```mermaid code fences or ASCII box/arrow art. Express architectures, data flows, equations, and comparisons as valid A2UI Line DSL.
+- LANGUAGE: Even though the examples below are in English, write all user-facing widget titles, labels, axis names, captions, badges, and text in the language of your answer / the user's question (or `[Assistant Answer]` / `[User Question]` when provided, or any explicitly requested language), keeping only standard symbols, code identifiers, or paper terms where appropriate.
 
 Syntax rules (compact Line DSL; put `root` first so it streams top-down):
 - State: `$var = false` or `$/path = 0` (reference in text via `{{ /path }}` or `visibleWhen={path:"/var", equals:true}`)

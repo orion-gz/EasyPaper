@@ -1,5 +1,6 @@
 import { setStatusState } from './statusState.js'
 import { icon } from './icons.js'
+import { applyLanguageAttributes } from './i18n.js'
 
 const EXPLAINABLE_LABEL_RE = /^(Figure|Table|Equation)\s+\S/
 
@@ -426,7 +427,7 @@ function errorMessageForCode(code, t) {
 
 const NON_RETRYABLE_CODES = new Set(['external_processing_blocked', 'lab_cli_image_unsupported'])
 
-export function renderFigureExplanations(rootEl, items, { t, run, reposition }) {
+export function renderFigureExplanations(rootEl, items, { t, run, reposition, targetLang = null }) {
   if (!rootEl) return
   const slots = [...rootEl.querySelectorAll('.figure-preview-ai-slot')]
   let changed = false
@@ -492,6 +493,7 @@ export function renderFigureExplanations(rootEl, items, { t, run, reposition }) 
         item.errorCode,
         item.result?.explanation || '',
         Boolean(globalThis.window?.katex),
+        targetLang || '',
       ])
       if (section.dataset.signature === signature) continue
       section.dataset.signature = signature
@@ -499,21 +501,25 @@ export function renderFigureExplanations(rootEl, items, { t, run, reposition }) 
 
       body.replaceChildren()
       if (item.state === 'checking') {
+        applyLanguageAttributes(body, null)
         const status = document.createElement('p')
         status.className = 'figure-preview-ai-status'
         setStatusState(status, t('viewer:figureExplanation.checking'), 'loading')
         body.append(status)
       } else if (item.state === 'loading' || item.state === 'not_analyzed') {
+        applyLanguageAttributes(body, null)
         const status = document.createElement('p')
         status.className = 'figure-preview-ai-status'
         setStatusState(status, t('viewer:figureExplanation.loading'), 'loading')
         body.append(status)
       } else if (item.state === 'error') {
+        applyLanguageAttributes(body, null)
         const status = document.createElement('p')
         status.className = 'figure-preview-ai-status'
         setStatusState(status, errorMessageForCode(item.errorCode, t), 'error')
         body.append(status)
       } else if (item.result?.explanation) {
+        applyLanguageAttributes(body, item.result?.target_lang || targetLang)
         renderExplanationBody(body, item.result.explanation)
       }
     }

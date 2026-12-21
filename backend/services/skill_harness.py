@@ -13,7 +13,11 @@ from services.a2ui_protocol import (
     extract_a2ui_from_text,
 )
 from services.llm_client import ephemeral_session_id, stream_chat
-from services.skill_registry import SkillDefinition, render_a2ui_skill_prompt
+from services.skill_registry import (
+    SkillDefinition,
+    format_output_language_directive,
+    render_a2ui_skill_prompt,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +31,8 @@ _A2UI_QUEUED_TURN_NOTE = (
 
 _EPHEMERAL_A2UI_CLOSING_DIRECTIVE = (
     "Output ONLY ONE valid <a2ui>...</a2ui> block. "
-    "Do not repeat the Markdown explanation or output <<<SQ>>>."
+    "Do not repeat the Markdown explanation or output <<<SQ>>>. "
+    "Write all widget titles, labels, captions, and text in the language of [Assistant Answer] / [User Question]."
 )
 
 _SLASH_PREFIX_RE = re.compile(
@@ -90,6 +95,7 @@ class SkillRunContext:
     allow_sandbox_visual: bool = False
     surface_id: str = ""
     explicit: bool = False
+    output_language: str = ""
 
 
 @dataclass
@@ -417,7 +423,8 @@ def _build_a2ui_ephemeral_user_prompt(ctx: SkillRunContext) -> str:
     if evidence_block:
         sections.append(f"[Supporting Evidence]\n{evidence_block}")
 
-    sections.append(_EPHEMERAL_A2UI_CLOSING_DIRECTIVE)
+    closing = f"{_EPHEMERAL_A2UI_CLOSING_DIRECTIVE}{format_output_language_directive(ctx.output_language)}"
+    sections.append(closing)
     return "\n\n".join(sections)
 
 
@@ -445,6 +452,7 @@ async def run_post_answer_skill(
             allow_sandbox_visual=ctx.allow_sandbox_visual,
             allowed_docs=ctx.allowed_docs_meta or None,
             ephemeral=True,
+            output_language=ctx.output_language,
         )
         user_prompt = _build_a2ui_ephemeral_user_prompt(ctx)
         eph_session = ephemeral_session_id(ctx.session_key or "_anonymous")

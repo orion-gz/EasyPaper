@@ -366,3 +366,18 @@ def test_insights_of_many_documents_come_from_current_revisions_newest_first(iso
     db.db_save_page_insight('b', 0, 'other', 'x')
     assert db.db_list_page_insights_for_docs(['a', 'b', 'missing'], 'reference_ranking') == {'a': [('v1_en', 'new'), ('v1_ko', 'old')]}
     assert db.db_list_page_insights_for_docs([], 'reference_ranking') == {}
+
+
+def test_stored_rankings_handles_none_target_language(isolated_dirs):
+    db = isolated_dirs['db']
+    db.db_save_document('doc-1', 'brandnewuser', 'p.pdf', '/x/p.pdf', 2, {'title': 'Paper'})
+    doc = db.db_get_document('doc-1')
+    en_payload = {'status': 'complete', 'target_lang': 'en', 'top': ['1'], 'items': {'1': {'score': 90, 'reason': 'English reason'}}}
+    ko_payload = {'status': 'complete', 'target_lang': 'ko', 'top': ['1'], 'items': {'1': {'score': 90, 'reason': 'Korean reason'}}}
+    # Save en first, ko second so ko is newer; a brand-new user (target_language=None) resolves to 'en' and must pick v1_en, never v1_None.
+    db.db_save_page_insight('doc-1', 0, ranking.KIND, json.dumps(en_payload), suffix=f'v{ranking.VERSION}_en')
+    db.db_save_page_insight('doc-1', 0, ranking.KIND, json.dumps(ko_payload), suffix=f'v{ranking.VERSION}_ko')
+
+    result = ranking.stored_rankings([doc], 'brandnewuser')
+    assert result['doc-1']['target_lang'] == 'en'
+    assert result['doc-1']['items']['1']['reason'] == 'English reason'

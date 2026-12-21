@@ -10757,5 +10757,479 @@
   },
   "onboarding:update.done": {
     "description": "Update onboarding button on the last slide that closes the dialog"
+  },
+  "settings:defaultReadingMode": {
+    "description": "Label for the user's global default reading mode selector in Settings (Bilingual vs Original only)."
+  },
+  "settings:defaultReadingModeDescription": {
+    "description": "Helper description under the Default reading mode setting explaining automatic source-only activation when source and target languages match."
+  },
+  "settings:readingModeBilingual": {
+    "description": "Option label in Default reading mode selector for side-by-side original and translation view."
+  },
+  "settings:readingModeSourceOnly": {
+    "description": "Option label in Default reading mode selector for original-language reading with the translation pane hidden."
+  },
+  "viewer:export.pdfSuffix": {
+    "description": "Localized filename suffix appended when downloading an annotated translated PDF if Content-Disposition does not provide filename*."
+  },
+  "viewer:sourceOnly.toggleToBilingual": {
+    "description": "Viewer toolbar pill button shown in Source-Only mode to enable translation or switch to Bilingual mode."
+  },
+  "viewer:sourceOnly.toggleToSourceOnly": {
+    "description": "Viewer kebab menu button shown in Bilingual mode to switch the open document to Source-Only (original-language) mode."
+  },
+  "viewer:sourceOnly.toolbarAria": {
+    "description": "Accessible group label for the Source-Only reading toolbar controls in the viewer header."
+  },
+  "viewer:sourceOnly.easyEnglish": {
+    "description": "Quick toolbar button in Source-Only mode that expands the companion pane onto the Easy English tab."
+  },
+  "viewer:sourceOnly.summary": {
+    "description": "Quick toolbar button in Source-Only mode that expands the companion pane onto the Page Summary tab."
+  },
+  "viewer:sourceOnly.keywords": {
+    "description": "Quick toolbar button in Source-Only mode that expands the companion pane onto the Keywords tab."
+  },
+  "viewer:sourceOnly.translateTo": {
+    "description": "Placeholder option inside the compact target-language selector shown in the companion pane when source and target languages are identical."
+  },
+  "viewer:sourceOnly.translateToAria": {
+    "description": "Accessible label for the compact target-language selector inside the companion pane tabs."
+  },
+  "viewer:sourceOnly.enabled": {
+    "description": "Toast confirmation shown when switching the active document to Source-Only (original-language) mode."
+  },
+  "viewer:sourceOnly.disabled": {
+    "description": "Toast confirmation shown when switching the active document back to Bilingual translation mode."
+  },
+  "chat:quote.imageFallback": {
+    "description": "Fallback label when a quoted page image in chat history cannot be loaded. {{page}} is the 1-based page number."
+  },
+  "chat:quote.imageFallbackNoPage": {
+    "description": "Fallback label when a quoted image in chat history has no page number and cannot be loaded."
+  },
+  "dashboard:readPapers": {
+    "description": "Stat label for the number of read papers in research mode."
+  },
+  "dashboard:readDocuments": {
+    "description": "Stat label for the number of read documents in general document mode."
+  },
+  "dashboard:documentReadingStreak": {
+    "description": "Summary card label for consecutive document reading days in general document mode."
+  },
+  "dashboard:researchStreak": {
+    "description": "Summary card label for consecutive research reading days in research mode."
+  },
+  "dashboard:recentDocuments": {
+    "description": "Heading and summary label for recently read documents in general document mode."
+  },
+  "dashboard:recentPapers": {
+    "description": "Heading for recently read papers in research mode."
+  },
+  "dashboard:focusTopic": {
+    "description": "Summary card label for the user's top focus topic in research mode."
+  },
+  "dashboard:noReadDocuments": {
+    "description": "Empty state note when no documents have been marked as read in general document mode."
+  },
+  "dashboard:noReadPapers": {
+    "description": "Empty state note when no papers have been marked as read in research mode."
+  },
+  "dashboard:documentActivityTimeline": {
+    "description": "Card heading for the activity timeline in general document mode."
+  },
+  "dashboard:researchTimeline": {
+    "description": "Card heading for the research activity timeline in research mode."
+  },
+  "dashboard:recommendationsLoading": {
+    "description": "Loading status shown while fetching AI paper recommendations."
+  },
+  "dashboard:categoryReadingPaper": {
+    "description": "Reading time category label for reading papers in research mode."
+  },
+  "dashboard:categoryReadingDocument": {
+    "description": "Reading time category label for reading documents in general document mode."
+  },
+  "dashboard:categoryAiChat": {
+    "description": "Reading time category label for AI chat activity."
+  },
+  "dashboard:categoryComparePaper": {
+    "description": "Reading time category label for comparing papers in research mode."
+  },
+  "dashboard:categoryCompareDocument": {
+    "description": "Reading time category label for comparing documents in general document mode."
+  },
+  "dashboard:untitledDocument": {
+    "description": "Fallback document title in reading history when no title or filename is available."
+  },
+  "dashboard:totalRegisteredPapers": {
+    "description": "All-time stat subtext for total added papers in research mode."
+  },
+  "dashboard:totalRegisteredDocuments": {
+    "description": "All-time stat subtext for total added documents in general document mode."
+  },
+  "dashboard:totalCompletedPapers": {
+    "description": "All-time stat subtext for total finished or read papers in research mode."
+  },
+  "dashboard:totalCompletedDocuments": {
+    "description": "All-time stat subtext for total finished or read documents in general document mode."
+  },
+  "dashboard:deletedPaper": {
+    "description": "Fallback label for a deleted paper in reading history."
+  },
+  "dashboard:deletedDocument": {
+    "description": "Fallback label for a deleted document in reading history."
+  },
+  "dashboard:deletedPaperNotice": {
+    "description": "Tooltip notice indicating a paper in reading history has been deleted."
+  },
+  "dashboard:deletedDocumentNotice": {
+    "description": "Tooltip notice indicating a document in reading history has been deleted."
+  },
+  "dashboard:noReadingTimePaper": {
+    "description": "Empty state message when no paper reading time has been recorded yet."
+  },
+  "dashboard:noReadingTimeDocument": {
+    "description": "Empty state message when no document reading time has been recorded yet."
+  },
+  "dashboard:topPapersByReadingTime": {
+    "description": "Card heading for top papers ranked by reading time in research mode."
+  },
+  "dashboard:topDocumentsByReadingTime": {
+    "description": "Card heading for top documents ranked by reading time in general document mode."
+  },
+  "dashboard:streakKeepGoing": {
+    "description": "Encouragement text when the user has an active reading streak."
+  },
+  "dashboard:streakStartPaper": {
+    "description": "Prompt to start a reading streak in research mode."
+  },
+  "dashboard:streakStartDocument": {
+    "description": "Prompt to start a reading streak in general document mode."
+  },
+  "dashboard:openPaperTooltip": {
+    "description": "Tooltip for opening a paper from the reading history timeline."
+  },
+  "dashboard:openDocumentTooltip": {
+    "description": "Tooltip for opening a document from the reading history timeline."
+  },
+  "dashboard:clickToOpenPaper": {
+    "description": "Tooltip action segment instructing the user to click to open a paper."
+  },
+  "dashboard:clickToOpenDocument": {
+    "description": "Tooltip action segment instructing the user to click to open a document."
+  },
+  "dashboard:readingRangeDeletedTooltip": {
+    "description": "Tooltip for a deleted entry with a start-to-end reading time range."
+  },
+  "dashboard:readingRangeTooltip": {
+    "description": "Tooltip for a reading session with start and end times plus click action."
+  },
+  "dashboard:readingTimeDeletedTooltip": {
+    "description": "Tooltip for a deleted entry with a single reading timestamp."
+  },
+  "dashboard:readingTimeTooltip": {
+    "description": "Tooltip for a reading event with a single timestamp plus click action."
+  },
+  "dashboard:notesNoSavedPapers": {
+    "description": "Empty state in the Notes sidebar when no papers are saved in research mode."
+  },
+  "dashboard:notesNoSavedDocuments": {
+    "description": "Empty state in the Notes sidebar when no documents are saved in general document mode."
+  },
+  "dashboard:notesNoMatchingPapers": {
+    "description": "Empty state in the Notes sidebar when no papers match the current search or filter."
+  },
+  "dashboard:notesNoMatchingDocuments": {
+    "description": "Empty state in the Notes sidebar when no documents match the current search or filter."
+  },
+  "dashboard:notesAllAnnotationsTab": {
+    "description": "Tab label on the Notes page showing all annotations combined."
+  },
+  "dashboard:notesEmptyHighlights": {
+    "description": "Empty state in the Notes highlights tab when no highlights exist."
+  },
+  "dashboard:notesEmptyUnderlines": {
+    "description": "Empty state in the Notes underlines tab when no underlines exist."
+  },
+  "dashboard:notesEmptyAll": {
+    "description": "Empty state in the Notes all-annotations tab when no annotations exist."
+  },
+  "dashboard:notesKeyFigureAlt": {
+    "description": "Alt text for the key figure image displayed in the Notes briefing tab."
+  },
+  "dashboard:notesGlossaryPaper": {
+    "description": "Section heading for paper glossary terms in the Notes briefing tab."
+  },
+  "dashboard:notesGlossaryDocument": {
+    "description": "Section heading for document key terms in the Notes briefing tab."
+  },
+  "dashboard:notesExpandCard": {
+    "description": "Button label to expand a truncated annotation card on the Notes page."
+  },
+  "dashboard:notesCollapseCard": {
+    "description": "Button label to collapse an expanded annotation card on the Notes page."
+  },
+  "dashboard:notesSelectPaperPrompt": {
+    "description": "First line of empty detail prompt on the Notes page in research mode."
+  },
+  "dashboard:notesSelectDocumentPrompt": {
+    "description": "First line of empty detail prompt on the Notes page in general document mode."
+  },
+  "dashboard:notesSelectPromptSub": {
+    "description": "Second line of empty detail prompt on the Notes page."
+  },
+  "dashboard:notesPaperListTitle": {
+    "description": "Sidebar heading on the Notes page in research mode."
+  },
+  "dashboard:notesDocumentListTitle": {
+    "description": "Sidebar heading on the Notes page in general document mode."
+  },
+  "dashboard:notesLoadPapersFailed": {
+    "description": "Error message when loading the paper list on the Notes page fails."
+  },
+  "dashboard:notesLoadDocumentsFailed": {
+    "description": "Error message when loading the document list on the Notes page fails."
+  },
+  "library:folder.deleteContentsTitlePaper": {
+    "description": "Dialog title asking how to handle papers inside a folder being deleted."
+  },
+  "library:folder.deleteContentsTitleDocument": {
+    "description": "Dialog title asking how to handle documents inside a folder being deleted."
+  },
+  "library:folder.deleteContentsCountPaper_one": {
+    "description": "Singular count message in folder deletion dialog for papers inside the folder tree."
+  },
+  "library:folder.deleteContentsCountPaper_other": {
+    "description": "Plural count message in folder deletion dialog for papers inside the folder tree."
+  },
+  "library:folder.deleteContentsCountDocument_one": {
+    "description": "Singular count message in folder deletion dialog for documents inside the folder tree."
+  },
+  "library:folder.deleteContentsCountDocument_other": {
+    "description": "Plural count message in folder deletion dialog for documents inside the folder tree."
+  },
+  "library:folder.deleteContentsQuestionPaper": {
+    "description": "Question asking what to do with papers inside a deleted folder."
+  },
+  "library:folder.deleteContentsQuestionDocument": {
+    "description": "Question asking what to do with documents inside a deleted folder."
+  },
+  "library:folder.subfolderCount_one": {
+    "description": "Singular subfolder count badge on a library folder row."
+  },
+  "library:folder.subfolderCount_other": {
+    "description": "Plural subfolder count badge on a library folder row."
+  },
+  "library:search.noResults": {
+    "description": "Empty state heading when a library search query returns no matches."
+  },
+  "library:tags.moreCount_one": {
+    "description": "Singular tooltip on the +N overflow tag chip on a library document card."
+  },
+  "library:tags.moreCount_other": {
+    "description": "Plural tooltip on the +N overflow tag chip on a library document card."
+  },
+  "library:tags.editPaperTitle": {
+    "description": "Modal title for editing tags of a paper in research mode."
+  },
+  "library:tags.editDocumentTitle": {
+    "description": "Modal title for editing tags of a document in general document mode."
+  },
+  "library:status.finishedDate": {
+    "description": "Chip showing the date when a document was marked finished."
+  },
+  "library:drag.paperCount_one": {
+    "description": "Singular drag preview label for dragging papers in the library."
+  },
+  "library:drag.paperCount_other": {
+    "description": "Plural drag preview label for dragging multiple papers in the library."
+  },
+  "library:drag.documentCount_one": {
+    "description": "Singular drag preview label for dragging documents in the library."
+  },
+  "library:drag.documentCount_other": {
+    "description": "Plural drag preview label for dragging multiple documents in the library."
+  },
+  "library:filter.onlyType": {
+    "description": "Tooltip on a document type chip that filters the library to show only that type."
+  },
+  "library:detail.emptyMemosPaper": {
+    "description": "Empty state when a paper has no memos saved."
+  },
+  "library:detail.emptyMemosDocument": {
+    "description": "Empty state when a document has no memos saved."
+  },
+  "library:detail.emptyChatsPaper": {
+    "description": "Empty state in the library detail panel when a paper has no AI conversations."
+  },
+  "library:detail.emptyChatsDocument": {
+    "description": "Empty state in the library detail panel when a document has no AI conversations."
+  },
+  "settings:modelGroup.defaultShort": {
+    "description": "Short badge name for the default model group when indicating an Ollama model is in use."
+  },
+  "settings:modelGroup.translationShort": {
+    "description": "Short badge name for the translation model group when indicating an Ollama model is in use."
+  },
+  "settings:modelGroup.chatShort": {
+    "description": "Short badge name for the chat model group when indicating an Ollama model is in use."
+  },
+  "settings:modelGroup.analysisShort": {
+    "description": "Short badge name for the analysis model group when indicating an Ollama model is in use."
+  },
+  "settings:modelGroup.libraryShort": {
+    "description": "Short badge name for the library model group when indicating an Ollama model is in use."
+  },
+  "settings:modelGroup.inUse": {
+    "description": "Badge showing which model groups are currently using an installed Ollama model."
+  },
+  "settings:parser.installing": {
+    "description": "Progress status shown while installing a PDF parser engine into the backend environment."
+  },
+  "settings:parser.installSuccess": {
+    "description": "Success status shown after installing a PDF parser engine."
+  },
+  "settings:parser.installError": {
+    "description": "Error status shown when installing a PDF parser engine fails."
+  },
+  "settings:changelog.loadFailed": {
+    "description": "Error message shown in the changelog modal when loading release notes fails."
+  },
+  "viewer:export.markdown": {
+    "description": "Export dropdown item for exporting the document as Markdown (.md)."
+  },
+  "viewer:export.pdfAnnotated": {
+    "description": "Export dropdown item for exporting an annotated PDF with translations and notes."
+  },
+  "viewer:translation.scopeCurrentDesc": {
+    "description": "Description in the translation scope dialog for translating only the current page."
+  },
+  "viewer:translation.scopeRemainingDesc": {
+    "description": "Description in the translation scope dialog for translating from the current page to the end."
+  },
+  "viewer:translation.scopeAllDesc": {
+    "description": "Description in the translation scope dialog for translating all pages of the document."
+  },
+  "viewer:annotation.highlightAdded": {
+    "description": "Toast notification shown when a highlight annotation is added."
+  },
+  "viewer:annotation.underlineAdded": {
+    "description": "Toast notification shown when an underline annotation is added."
+  },
+  "viewer:annotation.selectionRestored": {
+    "description": "Toast notification shown when multiple undone annotations in a selection are restored."
+  },
+  "viewer:annotation.highlightRestored": {
+    "description": "Toast notification shown when an undone highlight annotation is restored."
+  },
+  "viewer:annotation.underlineRestored": {
+    "description": "Toast notification shown when an undone underline annotation is restored."
+  },
+  "viewer:annotation.deletedRestored": {
+    "description": "Toast notification shown when cleared annotations and memos are restored via undo."
+  },
+  "viewer:annotation.deleted": {
+    "description": "Toast notification shown when a single annotation is deleted."
+  },
+  "viewer:annotation.selectionDeleted": {
+    "description": "Toast notification shown when annotations in the selected range are deleted."
+  },
+  "viewer:memo.restored": {
+    "description": "Toast notification shown when a deleted memo is restored via undo."
+  },
+  "viewer:memo.showAllHidden": {
+    "description": "Button label and tooltip to show all currently hidden memos in the viewer."
+  },
+  "viewer:memo.hideAll": {
+    "description": "Button label to hide all memos in the viewer."
+  },
+  "viewer:memo.hideAllTitle": {
+    "description": "Button tooltip for hiding all memos while keeping highlights visible."
+  },
+  "viewer:memo.allHidden": {
+    "description": "Toast notification shown when all memos are hidden."
+  },
+  "viewer:memo.allShown": {
+    "description": "Toast notification shown when all hidden memos are made visible again."
+  },
+  "viewer:memo.revealHidden": {
+    "description": "Tooltip on a sentence anchor to reveal an individually hidden memo."
+  },
+  "viewer:memo.useManualResize": {
+    "description": "Button label and tooltip to switch a floating memo from auto-sizing to manual resizing."
+  },
+  "viewer:memo.autoResizeToContent": {
+    "description": "Button label and tooltip to auto-size a floating memo to fit its content."
+  },
+  "viewer:memo.deleteConfirm": {
+    "description": "Confirmation prompt shown before deleting a floating memo."
+  },
+  "viewer:memo.deleteAction": {
+    "description": "Hover toolbar button tooltip and aria-label to delete an existing sentence memo."
+  },
+  "viewer:memo.addAction": {
+    "description": "Hover toolbar button tooltip and aria-label to add a new memo to a sentence."
+  },
+  "viewer:memo.deleted": {
+    "description": "Toast notification shown when a memo is deleted."
+  },
+  "viewer:memoFormat.placeholderBold": {
+    "description": "Placeholder text inserted when triggering the bold markdown shortcut with no selection."
+  },
+  "viewer:memoFormat.placeholderItalic": {
+    "description": "Placeholder text inserted when triggering the italic markdown shortcut with no selection."
+  },
+  "viewer:memoFormat.placeholderLink": {
+    "description": "Placeholder text inserted when triggering the link markdown shortcut with no selection."
+  },
+  "viewer:memoFormat.placeholderCode": {
+    "description": "Placeholder text inserted when triggering the inline code markdown shortcut with no selection."
+  },
+  "viewer:memoFormat.placeholderStrikethrough": {
+    "description": "Placeholder text inserted when triggering the strikethrough markdown shortcut with no selection."
+  },
+  "viewer:memoFormat.placeholderCodeBlock": {
+    "description": "Placeholder text inserted when triggering the code block markdown shortcut with no selection."
+  },
+  "viewer:figurePreview.loadFailed": {
+    "description": "Error message displayed inside the figure/table/equation preview tooltip when rendering fails."
+  },
+  "viewer:citationTooltip.findSourceLink": {
+    "description": "Button label in the citation hover tooltip to look up the original source paper link."
+  },
+  "viewer:citationTooltip.searchScholar": {
+    "description": "Button label in the citation hover tooltip to search Google Scholar for the cited paper."
+  },
+  "viewer:citationTooltip.searchScholarEach": {
+    "description": "Button label in the citation hover tooltip when multiple references can be searched individually on Google Scholar."
+  },
+  "viewer:citationTooltip.sourceNotFound": {
+    "description": "Result message in the citation hover tooltip when no source URL was found for a reference."
+  },
+  "viewer:citationTooltip.sourceNotFoundTryScholar": {
+    "description": "Result message in the citation hover tooltip suggesting Google Scholar when no source URL was found."
+  },
+  "viewer:citationTooltip.lookupError": {
+    "description": "Error message in the citation hover tooltip when looking up a reference link fails."
+  },
+  "viewer:export.mdSuffix": {
+    "description": "Filename suffix appended to the stripped document basename when downloading a translated Markdown export."
+  },
+  "errors:translation_unit_localized_warning": {
+    "description": "Non-fatal translation warning shown when measurement units were localized in the translation; {{units}} lists the localized units."
+  },
+  "errors:unsupported_reading_mode": {
+    "description": "API validation error shown when an unsupported reading mode value is submitted."
+  },
+  "library:search.resultCount_one": {
+    "description": "Library search result status summary for a single match; {{query}} is the search query and {{count}} is 1."
+  },
+  "library:search.resultCount_other": {
+    "description": "Library search result status summary for zero or multiple matches; {{query}} is the search query and {{count}} is the match count."
+  },
+  "settings:parser.installFailedToast": {
+    "description": "Error toast shown when installing a PDF parser engine fails; {{name}} is the parser name and {{message}} is the error message."
   }
 }

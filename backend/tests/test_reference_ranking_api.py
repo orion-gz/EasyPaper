@@ -122,3 +122,36 @@ def test_unknown_reference(client):
     with running(Model(grounded()), paper(3)):
         assert client.post(ANALYSIS.format('99'), json={}).status_code == 404
     assert client.get(ANALYSIS.format('99')).status_code == 404
+
+
+def test_reference_ranking_endpoints_resolve_omitted_target_lang(client, isolated_dirs):
+    db = isolated_dirs['db']
+
+    # 1. Brand-new user (no user_language_settings row): omitted target_lang resolves to "en", not "ko"
+    model_en = Model(grounded({'1': 85}))
+    with running(model_en, paper(3)):
+        created_en = client.post(RANKING, json={}).json()
+    assert created_en['target_lang'] == 'en'
+    assert 'English' in model_en.calls[0]['system']
+    assert client.get(RANKING).json()['target_lang'] == 'en'
+    assert client.get(RANKING, params={'target_lang': 'ko'}).json() == {'status': 'not_analyzed'}
+    assert client.get(ANALYSIS.format('1')).json()['status'] == 'complete'
+
+    # 2. User with target_language="ja": omitted target_lang resolves to "ja"
+    db.db_upsert_language_settings('testuser', 'en', 'auto', 'ja')
+    assert client.get(RANKING).json() == {'status': 'not_analyzed'}
+    model_ja = Model(grounded({'2': 92}))
+    with running(model_ja, paper(3)):
+        created_ja = client.post(RANKING, json={}).json()
+    assert created_ja['target_lang'] == 'ja'
+    assert 'Japanese' in model_ja.calls[0]['system']
+    assert client.get(RANKING).json()['target_lang'] == 'ja'
+
+    # 3. Document preferred_target_language takes precedence over user target_language
+    db.db_update_document_languages('doc-1', 'auto', 'fr')
+    model_fr = Model(grounded({'3': 88}))
+    with running(model_fr, paper(3)):
+        created_fr = client.post(RANKING, json={}).json()
+    assert created_fr['target_lang'] == 'fr'
+    assert 'French' in model_fr.calls[0]['system']
+    assert client.get(RANKING).json()['target_lang'] == 'fr'

@@ -1,7 +1,7 @@
 import { icon } from './icons.js'
 import { formatTranslationHtml } from './textFormat.js'
 import { renderMemoMarkdownHtml } from './memoMarkdown.js'
-import { getLocale, t } from './i18n.js'
+import { applyLanguageAttributes, getLocale, t } from './i18n.js'
 import { buildScholarSearchUrl } from './citationSearch.js'
 import { rankingError, relationLabel, relevanceLabel } from './referenceRanking.js'
 import {
@@ -706,6 +706,17 @@ export function createResearchGraphController(deps) {
         ${nodeData.caption || nodeData.reason ? `<div class="rg-preview-summary">${formatTranslationHtml(nodeData.caption || nodeData.reason || '')}</div>` : ''}
       `
     }
+    const previewSummary = card.querySelector('.rg-preview-summary')
+    if (previewSummary) {
+      if (nodeData.type === 'note') {
+        applyLanguageAttributes(previewSummary, null, { autoDir: true })
+      } else {
+        applyLanguageAttributes(
+          previewSummary,
+          nodeData.target_lang || nodeData.language || getTranslationOptions().targetLang,
+        )
+      }
+    }
     card.classList.remove('hidden')
   }
 
@@ -1399,6 +1410,10 @@ export function createResearchGraphController(deps) {
       if (libraryRecommendationsList) {
         if (isRecommendationsExpanded) {
           libraryRecommendationsList.innerHTML = renderRecItemsHtml(cachedRecommendations)
+          const recLang = getTranslationOptions().targetLang
+          libraryRecommendationsList.querySelectorAll('.rg-recommend-item-reason').forEach(el => {
+            applyLanguageAttributes(el, recLang)
+          })
           libraryRecommendationsList.classList.remove('hidden')
         } else {
           libraryRecommendationsList.classList.add('hidden')
@@ -1444,6 +1459,10 @@ export function createResearchGraphController(deps) {
       const { recommendations } = await fetchReadingRecommendations({ force })
       cachedRecommendations = recommendations?.length ? recommendations : null
       libraryRecommendationsList.innerHTML = renderRecItemsHtml(recommendations)
+      const recLang = getTranslationOptions().targetLang
+      libraryRecommendationsList.querySelectorAll('.rg-recommend-item-reason').forEach(el => {
+        applyLanguageAttributes(el, recLang)
+      })
     } catch (err) {
       console.error('[ResearchGraph] Failed to fetch reading recommendations:', err)
       libraryRecommendationsList.innerHTML = `<p class="rg-recommend-status rg-recommend-error">${icon('alertTriangle', 15, 'aria-hidden="true"')} ${escapeHtml(t('common:researchGraph.gaps.error'))}</p>`
@@ -2326,6 +2345,11 @@ export function createResearchGraphController(deps) {
       ` : ''}
     `
 
+    const edgeLang = edgeData.target_lang || edgeData.language || sourceData?.target_lang || getTranslationOptions().targetLang
+    detailsTarget.querySelectorAll('.rg-citation-evaluation .rg-detail-summary-text, .rg-citation-evaluation .rg-chat-data-pills').forEach(el => {
+      applyLanguageAttributes(el, edgeLang)
+    })
+
     $('rg-edge-compare-btn')?.addEventListener('click', () => {
       launchCompareByDocIds([sourceData.doc_id, targetData.doc_id])
     })
@@ -2502,6 +2526,10 @@ export function createResearchGraphController(deps) {
           ${renderRelatedNodesList(linkedPapers, '')}
         </div>
       `
+      const recLang = nodeData.target_lang || nodeData.language || getTranslationOptions().targetLang
+      detailsTarget.querySelectorAll('.rg-citation-evaluation .rg-detail-summary-text, .rg-citation-evaluation .rg-chat-data-pills, .rg-detail-summary-text').forEach(el => {
+        applyLanguageAttributes(el, recLang)
+      })
       $('rg-ref-resolve-btn')?.addEventListener('click', async event => {
         const button = event.currentTarget
         const status = $('rg-ref-resolve-status')
@@ -2699,6 +2727,9 @@ export function createResearchGraphController(deps) {
       `
       bindFocusControls(nodeData)
       renderRelatedWork(nodeData)
+      if (nodeData.summary) {
+        applyLanguageAttributes($('rg-detail-summary-text'), nodeData.target_lang || getTranslationOptions().targetLang)
+      }
       $('rg-fav-paper-btn')?.classList.toggle('active', isFavoriteDoc(nodeData.doc_id))
       $('rg-fav-paper-btn')?.addEventListener('click', () => {
         const nowFav = toggleFavoriteDoc(nodeData.doc_id)
@@ -2749,9 +2780,12 @@ export function createResearchGraphController(deps) {
             const primer = await fetchPrimer(nodeData.doc_id, targetLang)
             if (selectedNodeId !== nodeData.id) return
             const text = adaptiveBriefingSummary(primer) || primer.hook || primer.feynman || primer.lineage || ''
-            summaryEl.innerHTML = text
-              ? formatTranslationHtml(text)
-              : `<p class="rg-detail-empty">—</p>`
+            if (text) {
+              summaryEl.innerHTML = formatTranslationHtml(text)
+              applyLanguageAttributes(summaryEl, primer?.target_lang || targetLang)
+            } else {
+              summaryEl.innerHTML = `<p class="rg-detail-empty">—</p>`
+            }
           } catch {
             if (selectedNodeId === nodeData.id) {
               summaryEl.innerHTML = `<p class="rg-detail-empty">—</p>`

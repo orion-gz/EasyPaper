@@ -62,11 +62,13 @@ def test_ranked_citation_links_carry_the_evaluation(library):
 
 def test_the_ranking_in_the_users_language_wins_over_a_newer_one(library):
     library.db_upsert_paper_edge("citing", "attention", "citation", {"ref_num": "2", "relation": "background"})
-    for lang in ("ko", "en"):
+    for lang in ("en", "ko"):
         save(library, "citing", stored("citing", lang))
-    assert graph()[1]["citing", "attention"]["reason"] == "Reason in ko."
-    library.db_upsert_language_settings("testuser", "en", "auto", "ja")
+    # New user without language settings resolves to "en", beating the newer "ko" ranking.
     assert graph()[1]["citing", "attention"]["reason"] == "Reason in en."
+    # Switching to an unranked language ("ja") falls back to the newest stored ranking ("ko").
+    library.db_upsert_language_settings("testuser", "en", "auto", "ja")
+    assert graph()[1]["citing", "attention"]["reason"] == "Reason in ko."
 
 
 def test_a_repeated_citation_sync_keeps_the_evaluation(library):

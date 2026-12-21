@@ -39,20 +39,24 @@ def _should_defer_extraction(options: dict, engine: str, doc_id: str) -> bool:
 
 async def _store_upload_only(task_id, doc_id, pdf_path, options, engine, metadata_reader) -> dict:
     """Persist the PDF and light metadata; extraction happens on first open."""
-    from services.library import save_document
+    from services.languages import resolve_output_language
+    from services.library import attach_reading_mode, save_document
     from services.pdf_diagnostics import parser_version
     from services.pdf_layout import RULE_VERSION
     classification_status = "pending" if options.get("classification_method", "ai") == "ai" else "confirmed"
+    username = options.get("username", "admin")
     try:
         metadata = dict(await asyncio.to_thread(metadata_reader, pdf_path))
         total_pages = int(metadata.get("total_pages") or 0)
         metadata["layout_rule_version"] = RULE_VERSION
         metadata[EXTRACTION_DEFERRED] = True
         source_lang = options.get("source_lang", "auto")
-        target_lang = options.get("target_lang", "ko")
+        target_lang = resolve_output_language(
+            scope="document", requested=options.get("target_lang"), username=username,
+        )
         save_document(
             doc_id, options.get("filename") or "document.pdf", pdf_path,
-            total_pages, metadata, username=options.get("username", "admin"),
+            total_pages, metadata, username=username,
             document_mode=options.get("document_mode", "research"),
             document_type=options.get("document_type", "research_paper"),
             source_language=source_lang, detected_source_language="und",
@@ -67,7 +71,7 @@ async def _store_upload_only(task_id, doc_id, pdf_path, options, engine, metadat
         update_task(task_id, status="failed", last_error_code="invalid_pdf")
         raise
     update_task(task_id, status="succeeded", last_error_code=None)
-    return {
+    result = {
         "session_id": doc_id,
         "filename": options.get("filename") or "document.pdf",
         "total_pages": total_pages,
@@ -82,6 +86,7 @@ async def _store_upload_only(task_id, doc_id, pdf_path, options, engine, metadat
         "preferred_target_language": target_lang,
         "translation_skipped_reason": None,
     }
+    return attach_reading_mode(result, username=username)
 
 
 async def finalize_deferred_document(doc_id: str) -> None:
@@ -136,18 +141,42 @@ async def finalize_deferred_document(doc_id: str) -> None:
             )
             conn.commit()
 
-        from services.languages import detect_document_language
+        from services.db import db_get_language_settings
+        from services.languages import (
+            detect_document_language,
+            resolve_output_language,
+            resolve_reading_mode,
+            resolve_source_language,
+        )
+        from services.library import attach_reading_mode
         detection = detect_document_language(pages)
-        source_lang = session.get("source_language", "auto")
-        target_lang = session.get("preferred_target_language") or "ko"
+        source_lang = session.get("source_language") or doc.get("source_language") or "auto"
+        username = doc.get("username")
+        user_settings = db_get_language_settings(username) if username else {}
+        target_lang = resolve_output_language(
+            scope="document",
+            requested=session.get("preferred_target_language"),
+            doc=doc,
+            user_settings=user_settings,
+        )
         detected = str(detection["language"])
-        resolved = source_lang if source_lang != "auto" else detected
+        resolved = resolve_source_language(
+            {**session, "detected_source_language": detected}, source_lang,
+        )
+        metadata = {k: v for k, v in doc["metadata"].items() if k != EXTRACTION_DEFERRED}
+        effective_mode = resolve_reading_mode(
+            doc={**doc, "metadata": metadata},
+            user_settings=user_settings,
+            resolved_source_lang=resolved,
+            target_lang=target_lang,
+        )
         reason = None
         if source_lang == "auto" and not detection["supported"]:
             reason = "unsupported_source_language"
         elif resolved == target_lang:
             reason = "same_source_and_target_language"
-        metadata = {k: v for k, v in doc["metadata"].items() if k != EXTRACTION_DEFERRED}
+        elif effective_mode == "source_only":
+            reason = "source_only_mode"
         db_finalize_document_parse(
             doc_id, len(pages), metadata, detected,
             float(detection["confidence"]), engine, version,
@@ -156,6 +185,7 @@ async def finalize_deferred_document(doc_id: str) -> None:
             metadata=metadata, total_pages=len(pages), detected_source_language=detected,
             source_language_confidence=detection["confidence"], translation_skipped_reason=reason,
         )
+        attach_reading_mode(session, user_settings=user_settings)
         from services.observability import record_document_mode_event
         record_document_mode_event(
             doc.get("username", "admin"), "upload", doc.get("document_mode", "research"),
@@ -166,7 +196,7 @@ async def finalize_deferred_document(doc_id: str) -> None:
             start_classification_task(
                 doc_id, metadata.get("title") or doc.get("filename", "document.pdf"), pages,
             )
-        else:
+        elif doc.get("classification_status", "confirmed") == "confirmed":
             start_processing_after_classification(doc_id, sessions)
 
 
@@ -250,12 +280,25 @@ async def execute_parse_task(
         update_task(task_id, status="failed", last_error_code="parser_failed" if selected_engine in {"marker", "mineru"} else "invalid_pdf")
         raise
 
-    from services.languages import detect_document_language
+    from services.db import db_get_language_settings
+    from services.languages import (
+        detect_document_language,
+        resolve_output_language,
+        resolve_reading_mode,
+        resolve_source_language,
+    )
+    from services.library import attach_reading_mode
     detection = detect_document_language(pages)
+    username = options.get("username", "admin")
+    user_settings = db_get_language_settings(username) if username else {}
     source_lang = options.get("source_lang", "auto")
-    target_lang = options.get("target_lang", "ko")
+    target_lang = resolve_output_language(
+        scope="document", requested=options.get("target_lang"), user_settings=user_settings,
+    )
     detected_source_language = str(detection["language"])
-    resolved_source_language = source_lang if source_lang != "auto" else detected_source_language
+    resolved_source_language = resolve_source_language(
+        {"detected_source_language": detected_source_language}, source_lang,
+    )
     source_supported = bool(detection["supported"]) if source_lang == "auto" else True
     active_parser_engine = (pages[0].get("parser_engine") or "pymupdf") if pages else "pymupdf"
     from services.pdf_diagnostics import diagnose_pages, parser_version
@@ -368,12 +411,21 @@ async def execute_parse_task(
         "parser_version": active_parser_version,
     }
 
+    effective_mode = resolve_reading_mode(
+        doc=sessions[doc_id],
+        user_settings=user_settings,
+        resolved_source_lang=resolved_source_language,
+        target_lang=target_lang,
+    )
     translation_skipped_reason = None
     if not source_supported:
         translation_skipped_reason = "unsupported_source_language"
     elif resolved_source_language == target_lang:
         translation_skipped_reason = "same_source_and_target_language"
+    elif effective_mode == "source_only":
+        translation_skipped_reason = "source_only_mode"
     sessions[doc_id]["translation_skipped_reason"] = translation_skipped_reason
+    attach_reading_mode(sessions[doc_id], user_settings=user_settings)
 
     from services.document_tasks import latest_task
     if translation_starter is None:
@@ -448,7 +500,7 @@ async def execute_parse_task(
     update_task(task_id, status="succeeded", last_error_code=None)
     if classification_status == "confirmed":
         start_processing_after_classification(doc_id, sessions)
-    return {
+    result = {
         "session_id": doc_id,
         "filename": options.get("filename") or "document.pdf",
         "total_pages": len(pages),
@@ -461,8 +513,9 @@ async def execute_parse_task(
         "detected_source_language": detected_source_language,
         "source_language_confidence": float(detection["confidence"]),
         "preferred_target_language": target_lang,
-        "translation_skipped_reason": translation_skipped_reason,
+        "translation_skipped_reason": sessions[doc_id].get("translation_skipped_reason"),
     }
+    return attach_reading_mode(result, user_settings=user_settings)
 
 
 def resume_parse_task(task_id: str, sessions: dict, **execute_kwargs) -> asyncio.Task | None:
@@ -492,20 +545,63 @@ def resume_parse_task(task_id: str, sessions: dict, **execute_kwargs) -> asyncio
 def start_processing_after_classification(doc_id: str, sessions: dict) -> None:
     """Idempotently start deferred AI work after the user confirms a type."""
     from services.document_tasks import latest_task
-    from services.db import db_get_document
+    from services.db import db_get_document, db_get_language_settings
+    from services.languages import (
+        DOCUMENT_LANGUAGE_CODES,
+        normalize_reading_mode,
+        resolve_output_language,
+        resolve_reading_mode,
+        resolve_source_language,
+    )
     session = sessions.get(doc_id)
     doc = db_get_document(doc_id)
     if not session or not doc:
         return
+    if doc.get("classification_status", "confirmed") != "confirmed":
+        return
     options = (latest_task(doc_id, "parse") or {}).get("options") or session.get("processing_options") or {}
-    source = session.get("source_language", "auto")
-    resolved = session.get("detected_source_language", source) if source == "auto" else source
-    target = session.get("preferred_target_language") or options.get("target_lang", "ko")
+    source = session.get("source_language") or doc.get("source_language") or "auto"
+    detected_source = session.get("detected_source_language")
+    if not detected_source or detected_source == "und":
+        detected_source = doc.get("detected_source_language") or detected_source or "und"
+    resolved = resolve_source_language({"detected_source_language": detected_source}, source)
+    username = doc.get("username")
+    user_settings = db_get_language_settings(username) if username else {}
+    target = resolve_output_language(
+        scope="document",
+        requested=session.get("preferred_target_language"),
+        doc=doc,
+        user_settings=user_settings,
+    )
+    effective_mode = resolve_reading_mode(
+        doc=doc,
+        user_settings=user_settings,
+        resolved_source_lang=resolved,
+        target_lang=target,
+    )
+    try:
+        reading_mode_override = normalize_reading_mode(
+            (doc.get("metadata") or {}).get("reading_mode"), allow_none=True,
+        )
+    except ValueError:
+        reading_mode_override = None
+    reason = None
+    if resolved not in DOCUMENT_LANGUAGE_CODES:
+        reason = "unsupported_source_language"
+    elif resolved == target:
+        reason = "same_source_and_target_language"
+    elif effective_mode == "source_only":
+        reason = "source_only_mode"
+    session["translation_skipped_reason"] = reason
+    session["reading_mode_override"] = reading_mode_override
+    session["effective_reading_mode"] = effective_mode
     pages = session["pages"]
     if (
         options.get("translation_mode", "auto") == "auto"
         and len(pages) < LONG_DOCUMENT_PAGE_THRESHOLD
-        and resolved not in {"und", "mul", target}
+        and resolved in DOCUMENT_LANGUAGE_CODES
+        and resolved != target
+        and effective_mode != "source_only"
         and latest_task(doc_id, "translate") is None
     ):
         from services.translation_job import start_job

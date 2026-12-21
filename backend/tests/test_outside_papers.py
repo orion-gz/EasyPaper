@@ -38,7 +38,7 @@ def test_outside_papers_note_marks_unresolved_titles(monkeypatch):
         raise RuntimeError("openalex down")
     monkeypatch.setattr(op, "resolve_reference", resolve)
     monkeypatch.setattr(op, "_is_plausible_match", lambda q, r: True)
-    note = asyncio.run(op.outside_papers_note(["Found Paper (2019)", "Ghost Paper"], ["My Own Paper"], korean=True))
+    note = asyncio.run(op.outside_papers_note(["Found Paper (2019)", "Ghost Paper"], ["My Own Paper"], ui_locale="ko"))
     assert "[Found Paper](https://doi.org/10.1/x) (2019)" in note and "Ghost Paper — OpenAlex에서 찾지 못함" in note
 
 
@@ -46,10 +46,10 @@ def test_outside_papers_note_english_wording(monkeypatch):
     async def resolve(title):
         return None
     monkeypatch.setattr(op, "resolve_reference", resolve)
-    note = asyncio.run(op.outside_papers_note(["Ghost Paper"], [], korean=False))
+    note = asyncio.run(op.outside_papers_note(["Ghost Paper"], [], ui_locale="en"))
     assert note == ("\n\n**Papers outside your library (checked on OpenAlex)**\n"
                     "- Ghost Paper — not found on OpenAlex")
 
 
 def test_outside_papers_note_skips_library_titles_and_empty(monkeypatch):
-    assert asyncio.run(op.outside_papers_note(["My Own Paper (2020)"], ["My Own Paper"], korean=False)) == ""
+    assert asyncio.run(op.outside_papers_note(["My Own Paper (2020)"], ["My Own Paper"], ui_locale="en")) == ""

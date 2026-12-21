@@ -26,10 +26,71 @@ from services.db import (
     db_bulk_translation_rows,
     db_list_folders, db_get_folder, db_create_folder, db_update_folder, db_delete_folder,
     db_get_document_folder_map, db_move_documents_to_folder,
+    db_get_language_settings,
 )
 
 
-def _attach_processing_status(doc: dict) -> dict:
+def attach_reading_mode(
+    doc: dict,
+    user_settings: Optional[dict] = None,
+    *,
+    username: Optional[str] = None,
+) -> dict:
+    """Attach ``reading_mode_override`` and ``effective_reading_mode`` to a document or session payload."""
+    from services.languages import (
+        normalize_detected_language,
+        normalize_reading_mode,
+        resolve_output_language,
+        resolve_reading_mode,
+        resolve_source_language,
+    )
+
+    raw_meta = doc.get("metadata")
+    if isinstance(raw_meta, str):
+        try:
+            meta = json.loads(raw_meta)
+            if not isinstance(meta, dict):
+                meta = {}
+        except (TypeError, ValueError):
+            meta = {}
+    elif isinstance(raw_meta, dict):
+        meta = raw_meta
+    else:
+        meta = {}
+
+    try:
+        override = normalize_reading_mode(meta.get("reading_mode"), allow_none=True)
+    except ValueError:
+        override = None
+
+    effective_username = username if username is not None else doc.get("username")
+    settings = user_settings
+    if settings is None:
+        settings = db_get_language_settings(effective_username) if effective_username else {}
+
+    source_lang = doc.get("source_language") or "auto"
+    try:
+        resolved_source = resolve_source_language(doc, source_lang)
+    except ValueError:
+        resolved_source = normalize_detected_language(doc.get("detected_source_language") or "und")
+
+    target_lang = resolve_output_language(
+        scope="document",
+        doc=doc,
+        user_settings=settings,
+    )
+    effective_mode = resolve_reading_mode(
+        doc={**doc, "metadata": meta},
+        user_settings=settings,
+        resolved_source_lang=resolved_source,
+        target_lang=target_lang,
+    )
+    doc["reading_mode_override"] = override
+    doc["effective_reading_mode"] = effective_mode
+    return doc
+
+
+def _attach_processing_status(doc: dict, user_settings: Optional[dict] = None) -> dict:
     from services.processing_policy import document_processing_status
     doc["processing"] = document_processing_status(doc)
     kind = doc.get("content_kind") or "pdf"
@@ -37,6 +98,7 @@ def _attach_processing_status(doc: dict) -> dict:
     doc["content_kind"] = kind
     doc["total_units"] = int(doc.get("content_unit_count") or doc.get("total_pages") or 0)
     doc["capabilities"] = {"translation": True, "search": True, "annotations": True, "memos": True, "chat": True, "export_pdf": True, "coordinate_crop": kind == "pdf", "text_anchor_capture": kind == "html_article", "original_site": kind == "html_article"}
+    attach_reading_mode(doc, user_settings=user_settings)
     return doc
 
 
@@ -164,13 +226,19 @@ def list_documents(
 
     rows_by_doc = db_bulk_translation_rows([doc["id"] for doc in docs])
     folder_map = db_get_document_folder_map(username) if username else {}
+    settings_by_user: dict[str, dict] = {}
+    if username:
+        settings_by_user[username] = db_get_language_settings(username)
     for doc in docs:
         suffix = _translation_suffix_for_doc(
             doc, target_lang, style, ignore_math, ignore_table, ignore_refs,
         )
         doc["translated_pages"] = _resolve_translated_pages(rows_by_doc.get(doc["id"], []), suffix)
         doc["folder_id"] = folder_map.get(doc["id"])
-        _attach_processing_status(doc)
+        doc_user = doc.get("username") or username
+        if doc_user and doc_user not in settings_by_user:
+            settings_by_user[doc_user] = db_get_language_settings(doc_user)
+        _attach_processing_status(doc, user_settings=settings_by_user.get(doc_user, {}))
     return docs
 
 
@@ -186,11 +254,12 @@ def search_documents(username: str, query: str, only_trash: bool = False, docume
 
     rows_by_doc = db_bulk_translation_rows([doc["id"] for doc in docs])
     folder_map = db_get_document_folder_map(username) if username else {}
+    user_settings = db_get_language_settings(username) if username else {}
     for doc in docs:
         doc["folder_id"] = folder_map.get(doc["id"])
         pages = sorted({r[0] for r in rows_by_doc.get(doc["id"], [])})
         doc["translated_pages"] = pages
-        _attach_processing_status(doc)
+        _attach_processing_status(doc, user_settings=user_settings)
     return docs
 
 

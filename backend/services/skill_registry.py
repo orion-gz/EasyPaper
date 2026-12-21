@@ -392,6 +392,19 @@ def _load_builtin_a2ui_body() -> str:
     raise FileNotFoundError("Built-in a2ui/SKILL.md could not be loaded")
 
 
+def format_output_language_directive(output_language: str) -> str:
+    """Build an explicit widget output-language directive when a target tag is provided."""
+    out_lang = (output_language or "").strip()
+    if not out_lang:
+        return ""
+    try:
+        from services.languages import language_name
+        lang_label = f"{language_name(out_lang)} ({out_lang})"
+    except ValueError:
+        lang_label = out_lang
+    return f" Required widget output language: {lang_label}."
+
+
 def render_a2ui_skill_prompt(
     surface_kind: str = "single",
     *,
@@ -400,6 +413,7 @@ def render_a2ui_skill_prompt(
     allow_sandbox_visual: bool = False,
     allowed_docs: Optional[List[Dict[str, Any]]] = None,
     ephemeral: bool = False,
+    output_language: str = "",
 ) -> str:
     """Render `backend/skills/a2ui/SKILL.md` for standalone or ephemeral execution."""
     if surface_kind == "compare":
@@ -475,14 +489,18 @@ Optional interactive visualization widget (use ONLY when a custom plot or live s
     if ephemeral:
         mode_directive = (
             "Output ONLY ONE valid `<a2ui>...</a2ui>` block. "
-            "Do not repeat the Markdown explanation or output `<<<SQ>>>`."
+            "Do not repeat the Markdown explanation or output `<<<SQ>>>`. "
+            "Write all widget titles, labels, captions, and text in the language of `[Assistant Answer]` / `[User Question]`."
         )
     else:
         mode_directive = (
             "Always write a clear, complete Markdown/LaTeX answer first (followed by `<<<SQ>>>` if follow-up questions apply), "
             "then append ONE `<a2ui>...</a2ui>` block at the very end of your response. "
-            "Do NOT add `<a2ui>` for simple short answers."
+            "Do NOT add `<a2ui>` for simple short answers. "
+            "Write all widget titles, labels, captions, and text in the same language as your answer and the user's question."
         )
+
+    mode_directive = f"{mode_directive}{format_output_language_directive(output_language)}"
 
     template = _load_builtin_a2ui_body()
     rendered = (

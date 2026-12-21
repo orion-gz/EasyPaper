@@ -116,11 +116,17 @@ def find_chapter(chapters: list[dict], chapter_id: str) -> Optional[dict]:
 
 def match_chapter_request(question: str, chapters: list[dict]) -> Optional[dict]:
     text = (question or "").strip()
-    number_match = re.search(r"(?:chapter\s*|제?\s*)(\d+)\s*(?:장)?", text, re.IGNORECASE)
+    number_match = re.search(
+        r"(?:chapter\s*(\d+)|(?:제\s*)?(\d+)\s*장|(?:第\s*)?(\d+)\s*章|अध्याय\s*(\d+))",
+        text,
+        re.IGNORECASE,
+    )
     if number_match:
-        index = int(number_match.group(1)) - 1
-        if 0 <= index < len(chapters):
-            return chapters[index]
+        raw_num = next((group for group in number_match.groups() if group is not None), None)
+        if raw_num is not None:
+            index = int(raw_num) - 1
+            if 0 <= index < len(chapters):
+                return chapters[index]
     lowered = text.casefold()
     candidates = [chapter for chapter in chapters if len(chapter["title"]) >= 2 and chapter["title"].casefold() in lowered]
     return max(candidates, key=lambda chapter: len(chapter["title"]), default=None)

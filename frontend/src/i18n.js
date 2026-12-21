@@ -10,9 +10,65 @@ let translatingMutations = false
 const localizedTextNodes = new WeakMap()
 const localizedAttributes = new WeakMap()
 
+const RTL_LANGUAGE_CODES = new Set(['ar', 'he', 'fa', 'ur'])
+
+export function isRtlLanguage(code) {
+  if (typeof code !== 'string') return false
+  const primary = code.trim().replace(/_/g, '-').split('-', 1)[0].toLowerCase()
+  return RTL_LANGUAGE_CODES.has(primary)
+}
+
+export function applyLanguageAttributes(element, langCode, { autoDir = false } = {}) {
+  if (!element) return
+  const raw = typeof langCode === 'string' ? langCode.trim().replace(/_/g, '-') : ''
+  const normalized = raw && raw.toLowerCase() !== 'auto' ? raw : ''
+  const setAttr = (name, value) => {
+    if (typeof element.setAttribute === 'function') element.setAttribute(name, value)
+    else element[name] = value
+  }
+  const removeAttr = (name) => {
+    if (typeof element.removeAttribute === 'function') element.removeAttribute(name)
+    else if (element.attributes && Object.hasOwn(element.attributes, name)) delete element.attributes[name]
+    else if (Object.hasOwn(element, name)) delete element[name]
+  }
+  if (normalized) {
+    setAttr('lang', normalized)
+  } else {
+    removeAttr('lang')
+  }
+  if (autoDir) {
+    setAttr('dir', 'auto')
+  } else if (normalized) {
+    setAttr('dir', isRtlLanguage(normalized) ? 'rtl' : 'ltr')
+  } else {
+    removeAttr('dir')
+  }
+}
+
 export function browserLocale() {
-  const languages = typeof navigator === 'undefined' ? [] : (navigator.languages || [navigator.language])
-  return languages.some((value) => String(value).toLowerCase().startsWith('ko')) ? 'ko' : 'en'
+  const raw = typeof navigator === 'undefined'
+    ? []
+    : (navigator.languages?.length ? navigator.languages : [navigator.language])
+  for (const value of raw) {
+    const tag = String(value || '').trim().replace(/_/g, '-').toLowerCase()
+    if (!tag) continue
+    if (tag === 'en' || tag.startsWith('en-')) return 'en'
+    if (tag === 'ko' || tag.startsWith('ko-')) return 'ko'
+    if (tag === 'ja' || tag.startsWith('ja-')) return 'ja'
+    if (
+      tag === 'zh-hant' || tag.startsWith('zh-hant-')
+      || tag === 'zh-tw' || tag.startsWith('zh-tw-')
+      || tag === 'zh-hk' || tag.startsWith('zh-hk-')
+      || tag === 'zh-mo' || tag.startsWith('zh-mo-')
+    ) return 'en'
+    if (
+      tag === 'zh'
+      || tag === 'zh-hans' || tag.startsWith('zh-hans-')
+      || tag === 'zh-cn' || tag.startsWith('zh-cn-')
+      || tag === 'zh-sg' || tag.startsWith('zh-sg-')
+    ) return 'zh-Hans'
+  }
+  return 'en'
 }
 
 export function normalizeLocale(locale) {

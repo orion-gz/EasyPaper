@@ -441,7 +441,7 @@ async def test_reading_recommendations_never_seed_from_local_only(isolated_dirs,
     _local_only_doc(isolated_dirs, "rec-local")
     seen = []
 
-    async def fake_recommendations(titles, categories):
+    async def fake_recommendations(titles, categories, target_lang="en"):
         seen.extend(titles)
         return []
     monkeypatch.setattr("services.llm_client.generate_reading_recommendations", fake_recommendations)

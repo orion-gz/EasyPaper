@@ -45,7 +45,7 @@ def fake_generation(monkeypatch):
 def test_returns_cached_content_immediately_without_pending(test_client, isolated_dirs, fake_generation):
     _create_doc_owned_by(isolated_dirs, "doc-cached", "testuser")
     isolated_dirs["library"].save_page_insight(
-        "doc-cached", 0, "primer_v2", '{"hook": "cached hook"}', suffix="document-insights-v1:en:ko"
+        "doc-cached", 0, "primer_v2", '{"hook": "cached hook"}', suffix="document-insights-v1:en:en"
     )
     res = test_client.get("/api/library/doc-cached/primer")
     assert res.status_code == 200
@@ -142,3 +142,48 @@ def test_returns_cached_primer_for_unresolved_or_mixed_source(
 
     assert response.status_code == 200
     assert response.json() == {"hook": "cached hook"}
+
+
+def test_omitted_target_lang_resolves_from_doc_user_or_english(test_client, isolated_dirs, monkeypatch):
+    seen_targets: list[str] = []
+    session_state = {
+        "pages": [],
+        "metadata": {"title": "My Paper"},
+        "pdf_path": "/x/paper.pdf",
+        "source_language": "auto",
+        "detected_source_language": "en",
+        "preferred_target_language": None,
+    }
+    monkeypatch.setattr(primer_router, "require_session_owner", lambda *_: dict(session_state))
+    monkeypatch.setattr(
+        primer_router,
+        "_ensure_generation_started",
+        lambda doc_id, target_lang, source_lang, session, user: seen_targets.append(target_lang),
+    )
+
+    # 1. Brand-new user (no language settings): omitted target_lang resolves to "en", not "ko"
+    _create_doc_owned_by(isolated_dirs, "doc-resolve-en", "testuser")
+    assert test_client.get("/api/library/doc-resolve-en/primer").status_code == 200
+    assert test_client.post("/api/library/doc-resolve-en/primer/regenerate").status_code == 200
+    assert seen_targets == ["en", "en"]
+
+    # 2. User with saved target_language="ja": omitted target_lang resolves to "ja"
+    isolated_dirs["db"].db_upsert_language_settings("testuser", "en", "auto", "ja", "bilingual")
+    seen_targets.clear()
+    assert test_client.get("/api/library/doc-resolve-en/primer").status_code == 200
+    assert test_client.post("/api/library/doc-resolve-en/primer/regenerate").status_code == 200
+    assert seen_targets == ["ja", "ja"]
+
+    # 3. Document preferred_target_language="fr" overrides user setting when target_lang omitted
+    session_state["preferred_target_language"] = "fr"
+    seen_targets.clear()
+    assert test_client.get("/api/library/doc-resolve-en/primer").status_code == 200
+    assert seen_targets == ["fr"]
+
+    # 4. Explicit target_lang still works and invalid target_lang still returns 400
+    seen_targets.clear()
+    assert test_client.get("/api/library/doc-resolve-en/primer?target_lang=ko").status_code == 200
+    assert seen_targets == ["ko"]
+    bad = test_client.post("/api/library/doc-resolve-en/primer/regenerate?target_lang=xx")
+    assert bad.status_code == 400
+    assert bad.json()["code"] == "unsupported_target_language"

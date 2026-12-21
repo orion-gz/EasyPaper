@@ -569,5 +569,20 @@
   "modelGroup.paper2codeDesc": "— Code generation & verification",
   "modelGroup.figureTitle": "Figure/Table/Equation Explanation",
   "modelGroup.figureDesc": "— Overlay AI figure, table & equation explanations (vision model recommended)",
-  "modelGroup.figureShort": "Figure/Table/Equation"
+  "modelGroup.figureShort": "Figure/Table/Equation",
+  "defaultReadingMode": "Default reading mode",
+  "defaultReadingModeDescription": "Choose how documents open by default. Documents whose source and target languages match automatically open in original-only mode.",
+  "readingModeBilingual": "Bilingual (original + translation)",
+  "readingModeSourceOnly": "Original only (hide translation pane)",
+  "modelGroup.defaultShort": "Default",
+  "modelGroup.translationShort": "Translation",
+  "modelGroup.chatShort": "Chat",
+  "modelGroup.analysisShort": "Analysis",
+  "modelGroup.libraryShort": "Library",
+  "modelGroup.inUse": "({{groups}} in use)",
+  "parser.installing": "Installing [{{name}}] into the backend virtual environment…",
+  "parser.installSuccess": "[{{name}}] installed successfully!",
+  "parser.installError": "Installation error: {{message}}",
+  "parser.installFailedToast": "[{{name}}] Installation failed: {{message}}",
+  "changelog.loadFailed": "Failed to load changelog: {{message}}"
 }

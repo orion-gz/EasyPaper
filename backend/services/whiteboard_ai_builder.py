@@ -126,6 +126,350 @@ def _extract_bib_fields(meta: Dict[str, Any]) -> Tuple[str, str]:
 
 ALLOWED_RELATION_MODES = frozenset({"all", "both", "domain", "method", "lineage"})
 
+_UI_LABELS_BY_LOCALE: Dict[str, Dict[str, Any]] = {
+    "en": {
+        "domain_links": "{count} domain link(s)",
+        "method_links": "{count} method link(s)",
+        "citation_links": "{count} citation(s)",
+        "bib_links": "{count} shared-ref link(s)",
+        "graph_links": "{count} graph link(s)",
+        "cited_by_anchor_reason": "Cited by anchor paper",
+        "cites_label": "Cites",
+        "cites_anchor_reason": "Cites anchor paper",
+        "cites_anchor_label": "Cites anchor",
+        "user_linked_reason": "User-linked paper",
+        "shared_refs_label": "Shared {count} refs",
+        "shared_refs_reason": "Shares {count} references",
+        "both_axis_label": "both",
+        "domain_prefix": "Domain: {items}",
+        "method_prefix": "Method: {items}",
+        "shared_concepts_prefix": "Shared concepts: {items}",
+        "similar_content_label": "Similar content",
+        "lexical_similarity": "{pct}% lexical similarity ({terms})",
+        "related_label": "Related",
+        "err_select_anchor": "Select an anchor paper to find related papers.",
+        "err_anchor_not_found": "The selected anchor paper could not be found.",
+        "err_select_one_paper": "Select at least one research paper to build the whiteboard.",
+        "err_no_pdf_selected": "None of the selected items are PDF research papers compatible with the whiteboard.",
+        "err_no_pdf_library": "No PDF research papers found. Upload papers in your Library first.",
+        "err_no_pdf_folder": "No PDF research papers found in the selected folder.",
+        "err_no_board_papers": "There are no papers placed on the current board.",
+        "prompt_seed_user_msg": (
+            "Organize these related papers around the anchor paper ('{seed_title}'), "
+            "connecting every related paper to the anchor paper with clear explanations, "
+            "and stream the NDJSON commands in order."
+        ),
+        "prompt_default_user_msg": (
+            "Classify these papers by research theme and relationship, "
+            "and stream the NDJSON whiteboard commands in order."
+        ),
+        "arxiv_open": "Open on arXiv",
+        "open_paper": "Open Paper",
+        "search_arxiv": "Search arXiv",
+        "external_badge": "Recommended External Paper",
+        "zone_n": "Zone {num}",
+        "core_papers_zone": "1. Core Research Papers",
+        "external_zone_title": "Recommended External Papers",
+        "external_zone_desc": "Related published papers outside your library worth reading next",
+        "external_default_summary": "### Why Recommended\nComplements and extends the papers on this board.",
+        "matrix_title": "Paper Comparison Matrix",
+        "synthesis_full_title": "Synthesis & Follow-up Questions",
+        "core_summary": "Core Summary",
+        "key_concepts": "Key Concepts",
+        "my_notes": "My Notes",
+        "paper_overview": "Paper Overview",
+        "pages_line": "- Pages: {pages}p",
+        "seed_map_title": "{title} — Related Map",
+        "anchor_zone_title": "1. Anchor Paper",
+        "bucket_lineage": "Direct Citations & Shared References",
+        "bucket_both": "Same Domain & Methodology (Core Peers)",
+        "bucket_domain": "Same Domain (Alternative Approaches)",
+        "bucket_method": "Same Methodology (Cross-Domain)",
+        "bucket_other": "Shared Concepts & Semantically Related",
+        "seed_bucket_desc": "{count} paper(s) closely related to the anchor paper",
+        "matrix_cols": ["Paper", "Year", "Key Concepts", "Summary"],
+        "anchor_matrix_title": "Anchor-Centered Comparison Matrix",
+        "anchor_synth_title": "Anchor Relationship Overview",
+        "related_paper_summary_heading": "Related Paper Summary",
+        "anchor_synth_line": "- Connected **{count} related paper(s)** around anchor paper **{title}**.",
+        "board_title": "AI Research Board ({count} Papers)",
+        "additional_papers": "Additional Papers",
+        "selected_papers": "Selected Research Papers",
+        "board_overview_heading": "Board Overview",
+        "board_overview_body": (
+            "- Organized **{count} papers** using {signals} Research Graph signal(s).\n"
+            "- Select any cards and click **AI Synthesis Note** for deeper cross-paper synthesis."
+        ),
+        "synthesis_overview_title": "Synthesis Overview",
+        "stage_collecting_seed": "Collected anchor paper and {count} related paper(s).",
+        "stage_collecting_general": "Collected {count} paper(s) and {signals} Research Graph signal(s).",
+        "stage_analyzing_seed": "AI is mapping {count} related paper(s) around the anchor paper...",
+        "stage_analyzing_general": "AI is classifying {count} paper(s) and building whiteboard commands...",
+        "warning_fallback": "AI output could not be parsed; built the board deterministically from Research Graph signals.",
+        "rec_next_read": "Recommended next read",
+        "rec_paper_label": "Recommended paper",
+        "rec_paper_explanation": "External paper recommended by AI to extend the anchor paper's research context.",
+    },
+    "ko": {
+        "domain_links": "도메인 {count}건",
+        "method_links": "방법론 {count}건",
+        "citation_links": "인용 {count}건",
+        "bib_links": "공통 참고문헌 {count}건",
+        "graph_links": "관련 연결 {count}건",
+        "cited_by_anchor_reason": "기준 논문이 직접 인용",
+        "cites_label": "직접 인용",
+        "cites_anchor_reason": "기준 논문을 인용",
+        "cites_anchor_label": "기준 논문 인용",
+        "user_linked_reason": "사용자 연결 관계",
+        "shared_refs_label": "공통 참고문헌 {count}편",
+        "shared_refs_reason": "공통 참고문헌 {count}편",
+        "both_axis_label": "도메인+방법론",
+        "domain_prefix": "도메인: {items}",
+        "method_prefix": "방법론: {items}",
+        "shared_concepts_prefix": "공유 개념: {items}",
+        "similar_content_label": "내용 유사",
+        "lexical_similarity": "어휘 유사도 {pct}% ({terms})",
+        "related_label": "관련 연구",
+        "err_select_anchor": "연관 논문을 찾을 기준 논문을 선택해 주세요.",
+        "err_anchor_not_found": "선택한 기준 논문을 찾을 수 없습니다.",
+        "err_select_one_paper": "화이트보드에 추가할 논문을 하나 이상 선택해 주세요.",
+        "err_no_pdf_selected": "선택한 항목 중 화이트보드에 배치할 수 있는 PDF 연구 논문이 없습니다.",
+        "err_no_pdf_library": "자동 화이트보드를 작성할 PDF 연구 논문이 없습니다. 먼저 라이브러리에서 논문을 업로드해 주세요.",
+        "err_no_pdf_folder": "선택한 폴더에 PDF 연구 논문이 없습니다.",
+        "err_no_board_papers": "현재 보드에 배치된 논문이 없습니다.",
+        "prompt_seed_user_msg": (
+            "선택된 기준 논문('{seed_title}')을 중심으로 연관 논문들을 관계 유형별로 분류하고, "
+            "모든 연관 논문을 기준 논문과 연결하는 화이트보드 자동 작성 NDJSON 커맨드를 순서대로 출력해 주세요."
+        ),
+        "prompt_default_user_msg": (
+            "위 논문들을 유사한 연구 주제·방법론·관계 중심으로 분류하고, "
+            "화이트보드 자동 작성 NDJSON 커맨드를 순서대로 출력해 주세요."
+        ),
+        "arxiv_open": "arXiv 원문 보기",
+        "open_paper": "논문 링크 열기",
+        "search_arxiv": "arXiv 검색",
+        "external_badge": "라이브러리 외 추천 논문",
+        "zone_n": "구역 {num}",
+        "core_papers_zone": "1. 주요 연구 논문",
+        "external_zone_title": "추천 외부 논문 (미보유)",
+        "external_zone_desc": "라이브러리에 아직 없지만 함께 읽으면 좋은 연관 논문",
+        "external_default_summary": "### 추천 이유\n관련 연구 맥락을 확장하는 추천 외부 논문입니다.",
+        "matrix_title": "논문 비교 매트릭스",
+        "synthesis_full_title": "종합 인사이트 & 후속 연구 질문",
+        "core_summary": "핵심 요약",
+        "key_concepts": "주요 개념",
+        "my_notes": "내 기존 메모",
+        "paper_overview": "논문 개요",
+        "pages_line": "- 페이지 수: {pages}p",
+        "seed_map_title": "{title} — 연관 연구 맵",
+        "anchor_zone_title": "1. 기준 논문",
+        "bucket_lineage": "직접 인용 · 공통 참고문헌",
+        "bucket_both": "도메인 + 방법론 핵심 연관",
+        "bucket_domain": "같은 도메인 (대안·비교 접근)",
+        "bucket_method": "같은 방법론 (교차 도메인 기법)",
+        "bucket_other": "핵심 개념 · 내용 유사 논문",
+        "seed_bucket_desc": "기준 논문과 연관도가 높은 논문 {count}편",
+        "matrix_cols": ["논문", "연도", "핵심 개념", "요약"],
+        "anchor_matrix_title": "기준 논문 중심 비교 매트릭스",
+        "anchor_synth_title": "기준 논문 연관성 요약",
+        "related_paper_summary_heading": "연관 논문 탐색 결과",
+        "anchor_synth_line": "- 기준 논문 **{title}**을(를) 중심으로 연관 논문 **{count}편**을 연결했습니다.",
+        "board_title": "AI 연구 보드 ({count}편)",
+        "additional_papers": "추가 연구 논문",
+        "selected_papers": "주요 연구 논문",
+        "board_overview_heading": "구성 요약",
+        "board_overview_body": (
+            "- 총 **{count}편**의 논문을 Research Graph 관계 시그널({signals}건)을 바탕으로 분류했습니다.\n"
+            "- 각 논문 카드와 노트를 선택한 뒤 상단 **AI 종합 노트** 기능으로 심화 비교 분석을 이어갈 수 있습니다."
+        ),
+        "synthesis_overview_title": "종합 인사이트",
+        "stage_collecting_seed": "기준 논문과 연관 논문 {count}편을 수집했습니다.",
+        "stage_collecting_general": "논문 {count}편과 Research Graph 관계 {signals}건을 수집했습니다.",
+        "stage_analyzing_seed": "AI가 기준 논문을 중심으로 연관 논문 {count}편의 관계를 분석하는 중입니다...",
+        "stage_analyzing_general": "AI가 논문 {count}편의 유사 관계를 분류하고 화이트보드를 구성하는 중입니다...",
+        "warning_fallback": "AI 응답을 구조화하지 못해 Research Graph 관계 및 논문 메타데이터 기반으로 보드를 자동 구성했습니다.",
+        "rec_next_read": "추천 후속 논문",
+        "rec_paper_label": "추천 외부 논문",
+        "rec_paper_explanation": "기준 논문의 연구 맥락을 확장하기 위해 AI가 추천한 외부 논문입니다.",
+    },
+    "ja": {
+        "domain_links": "ドメイン関連 {count}件",
+        "method_links": "手法関連 {count}件",
+        "citation_links": "引用 {count}件",
+        "bib_links": "共通参考文献 {count}件",
+        "graph_links": "関連リンク {count}件",
+        "cited_by_anchor_reason": "基準論文が直接引用",
+        "cites_label": "直接引用",
+        "cites_anchor_reason": "基準論文を引用",
+        "cites_anchor_label": "基準論文を引用",
+        "user_linked_reason": "ユーザー接続関係",
+        "shared_refs_label": "共通参考文献 {count}件",
+        "shared_refs_reason": "共通参考文献 {count}件",
+        "both_axis_label": "ドメイン+手法",
+        "domain_prefix": "ドメイン: {items}",
+        "method_prefix": "手法: {items}",
+        "shared_concepts_prefix": "共通概念: {items}",
+        "similar_content_label": "内容類似",
+        "lexical_similarity": "語彙類似度 {pct}% ({terms})",
+        "related_label": "関連研究",
+        "err_select_anchor": "関連論文を探す基準論文を選択してください。",
+        "err_anchor_not_found": "選択した基準論文が見つかりません。",
+        "err_select_one_paper": "ホワイトボードを作成する研究論文を1件以上選択してください。",
+        "err_no_pdf_selected": "選択した項目にホワイトボードへ配置できるPDF研究論文がありません。",
+        "err_no_pdf_library": "自動ホワイトボードを作成するPDF研究論文がありません。先にライブラリへ論文をアップロードしてください。",
+        "err_no_pdf_folder": "選択したフォルダにPDF研究論文がありません。",
+        "err_no_board_papers": "現在のボードに配置された論文がありません。",
+        "prompt_seed_user_msg": (
+            "選択された基準論文（'{seed_title}'）を中心に関連論文を関係タイプ別に分類し、"
+            "すべての関連論文を基準論文と接続するホワイトボード自動作成NDJSONコマンドを順番に出力してください。"
+        ),
+        "prompt_default_user_msg": (
+            "上記の論文を類似する研究テーマ・手法・関係性ごとに分類し、"
+            "ホワイトボード自動作成NDJSONコマンドを順番に出力してください。"
+        ),
+        "arxiv_open": "arXivで開く",
+        "open_paper": "論文リンクを開く",
+        "search_arxiv": "arXiv検索",
+        "external_badge": "ライブラリ外の推薦論文",
+        "zone_n": "ゾーン {num}",
+        "core_papers_zone": "1. 主要研究論文",
+        "external_zone_title": "推薦外部論文（未所蔵）",
+        "external_zone_desc": "ライブラリに未登録で併読に有用な関連論文",
+        "external_default_summary": "### 推薦理由\nこのボードの研究文脈を補完・拡張する推薦論文です。",
+        "matrix_title": "論文比較マトリクス",
+        "synthesis_full_title": "総合インサイト＆後続研究の問い",
+        "core_summary": "コア要約",
+        "key_concepts": "主要概念",
+        "my_notes": "既存のメモ",
+        "paper_overview": "論文概要",
+        "pages_line": "- ページ数: {pages}p",
+        "seed_map_title": "{title} — 関連研究マップ",
+        "anchor_zone_title": "1. 基準論文",
+        "bucket_lineage": "直接引用・共通参考文献",
+        "bucket_both": "同一ドメイン＋手法（中核関連）",
+        "bucket_domain": "同一ドメイン（比較・代替手法）",
+        "bucket_method": "同一手法（異ドメイン応用）",
+        "bucket_other": "共通概念・内容類似論文",
+        "seed_bucket_desc": "基準論文と関連度が高い論文 {count}件",
+        "matrix_cols": ["論文", "年", "主要概念", "要約"],
+        "anchor_matrix_title": "基準論文中心の比較マトリクス",
+        "anchor_synth_title": "基準論文の関連性サマリー",
+        "related_paper_summary_heading": "関連論文の探索結果",
+        "anchor_synth_line": "- 基準論文 **{title}** を中心に関連論文 **{count}件** を接続しました。",
+        "board_title": "AI研究ボード（{count}件）",
+        "additional_papers": "追加研究論文",
+        "selected_papers": "主要研究論文",
+        "board_overview_heading": "構成サマリー",
+        "board_overview_body": (
+            "- 合計 **{count}件** の論文をResearch Graphの関係シグナル（{signals}件）に基づいて分類しました。\n"
+            "- カードやノートを選択して上部の **AI総合ノート** からさらに比較分析できます。"
+        ),
+        "synthesis_overview_title": "総合インサイト",
+        "stage_collecting_seed": "基準論文と関連論文 {count}件を収集しました。",
+        "stage_collecting_general": "論文 {count}件とResearch Graph関連 {signals}件を収集しました。",
+        "stage_analyzing_seed": "AIが基準論文を中心に関連論文 {count}件の関係を分析しています...",
+        "stage_analyzing_general": "AIが論文 {count}件の関連性を分類し、ホワイトボードを構成しています...",
+        "warning_fallback": "AI出力を構造化できなかったため、Research Graphと論文メタデータに基づいてボードを自動構成しました。",
+        "rec_next_read": "推薦関連論文",
+        "rec_paper_label": "推薦外部論文",
+        "rec_paper_explanation": "基準論文の研究文脈を広げるためにAIが推薦した外部論文です。",
+    },
+    "zh-Hans": {
+        "domain_links": "领域关联 {count}条",
+        "method_links": "方法关联 {count}条",
+        "citation_links": "引用 {count}条",
+        "bib_links": "共同参考文献 {count}条",
+        "graph_links": "关联连接 {count}条",
+        "cited_by_anchor_reason": "基准论文直接引用",
+        "cites_label": "直接引用",
+        "cites_anchor_reason": "引用基准论文",
+        "cites_anchor_label": "引用基准论文",
+        "user_linked_reason": "用户关联论文",
+        "shared_refs_label": "共同参考文献 {count}篇",
+        "shared_refs_reason": "共享 {count} 篇参考文献",
+        "both_axis_label": "领域+方法",
+        "domain_prefix": "领域: {items}",
+        "method_prefix": "方法: {items}",
+        "shared_concepts_prefix": "共享概念: {items}",
+        "similar_content_label": "内容相似",
+        "lexical_similarity": "词汇相似度 {pct}% ({terms})",
+        "related_label": "相关研究",
+        "err_select_anchor": "请选择用于查找相关论文的基准论文。",
+        "err_anchor_not_found": "未找到所选的基准论文。",
+        "err_select_one_paper": "请至少选择一篇研究论文以创建白板。",
+        "err_no_pdf_selected": "所选项目中没有可放置到白板的PDF研究论文。",
+        "err_no_pdf_library": "没有可用于自动构建白板的PDF研究论文。请先在文献库中上传论文。",
+        "err_no_pdf_folder": "所选文件夹中没有PDF研究论文。",
+        "err_no_board_papers": "当前白板上没有放置论文。",
+        "prompt_seed_user_msg": (
+            "请以所选基准论文（'{seed_title}'）为中心，按关系类型对相关论文进行分类，"
+            "并将所有相关论文连接到基准论文，按顺序输出白板自动构建NDJSON命令。"
+        ),
+        "prompt_default_user_msg": (
+            "请按研究主题、方法与关系对上述论文进行分类，"
+            "并按顺序输出白板自动构建NDJSON命令。"
+        ),
+        "arxiv_open": "在 arXiv 打开",
+        "open_paper": "打开论文链接",
+        "search_arxiv": "搜索 arXiv",
+        "external_badge": "库外推荐论文",
+        "zone_n": "分区 {num}",
+        "core_papers_zone": "1. 核心研究论文",
+        "external_zone_title": "推荐外部论文（未入库）",
+        "external_zone_desc": "文献库外值得延伸阅读的相关论文",
+        "external_default_summary": "### 推荐理由\n补充并扩展当前白板研究脉络的推荐论文。",
+        "matrix_title": "论文对比矩阵",
+        "synthesis_full_title": "综合洞察与后续研究问题",
+        "core_summary": "核心摘要",
+        "key_concepts": "关键概念",
+        "my_notes": "我的笔记",
+        "paper_overview": "论文概览",
+        "pages_line": "- 页数: {pages}p",
+        "seed_map_title": "{title} — 相关研究图谱",
+        "anchor_zone_title": "1. 基准论文",
+        "bucket_lineage": "直接引用与共同参考文献",
+        "bucket_both": "同领域与同方法（核心相关）",
+        "bucket_domain": "同领域（对比与替代方法）",
+        "bucket_method": "同方法（跨领域技术）",
+        "bucket_other": "共享概念与语义相关论文",
+        "seed_bucket_desc": "与基准论文高度相关的 {count} 篇论文",
+        "matrix_cols": ["论文", "年份", "关键概念", "摘要"],
+        "anchor_matrix_title": "以基准论文为中心的对比矩阵",
+        "anchor_synth_title": "基准论文关联概览",
+        "related_paper_summary_heading": "相关论文检索结果",
+        "anchor_synth_line": "- 已围绕基准论文 **{title}** 连接 **{count} 篇**相关论文。",
+        "board_title": "AI 研究白板（{count} 篇）",
+        "additional_papers": "补充研究论文",
+        "selected_papers": "主要研究论文",
+        "board_overview_heading": "白板概览",
+        "board_overview_body": (
+            "- 基于 Research Graph 的 {signals} 条关系信号整理了 **{count} 篇**论文。\n"
+            "- 选中任意卡片和笔记后，可点击 **AI 综合笔记** 进行深入对比分析。"
+        ),
+        "synthesis_overview_title": "综合洞察",
+        "stage_collecting_seed": "已收集基准论文及 {count} 篇相关论文。",
+        "stage_collecting_general": "已收集 {count} 篇论文及 {signals} 条 Research Graph 关系信号。",
+        "stage_analyzing_seed": "AI 正在围绕基准论文分析 {count} 篇相关论文的关系...",
+        "stage_analyzing_general": "AI 正在对 {count} 篇论文进行分类并构建白板...",
+        "warning_fallback": "无法解析 AI 输出，已基于 Research Graph 关系与论文元数据自动构建白板。",
+        "rec_next_read": "推荐延伸阅读",
+        "rec_paper_label": "推荐外部论文",
+        "rec_paper_explanation": "AI 推荐用于拓展基准论文研究脉络的外部论文。",
+    },
+}
+
+
+def _ui_labels(language: Optional[str]) -> Dict[str, Any]:
+    from services.languages import normalize_ui_locale
+
+    if language:
+        try:
+            locale = normalize_ui_locale(language)
+            return _UI_LABELS_BY_LOCALE[locale]
+        except ValueError:
+            pass
+    return _UI_LABELS_BY_LOCALE["en"]
+
 
 def normalize_relation_mode(value: Optional[str]) -> str:
     clean = str(value or "all").strip().lower()
@@ -454,10 +798,10 @@ def _discover_candidate_clusters(
     signals: Dict[str, Any],
     *,
     max_papers: int,
-    language: str = "ko",
+    language: str = "en",
 ) -> List[Dict[str, Any]]:
     """Group papers into axis-coherent candidate clusters (Core/Lineage, Domain, and Methodology)."""
-    is_ko = language != "en"
+    labels = _ui_labels(language)
     doc_map = {d["id"]: d for d in docs}
     edges: List[Dict[str, Any]] = signals.get("edges") or []
     axes_by_doc: Dict[str, Dict[str, Any]] = signals.get("axes_by_doc") or {}
@@ -541,26 +885,15 @@ def _discover_candidate_clusters(
         meth_count = sum(1 for e in internal if e.get("match_axis") in {"both", "method"})
 
         parts: List[str] = []
-        if is_ko:
-            if dom_count:
-                parts.append(f"도메인 {dom_count}건")
-            if meth_count:
-                parts.append(f"방법론 {meth_count}건")
-            if cit_count:
-                parts.append(f"인용 {cit_count}건")
-            if bib_count:
-                parts.append(f"공통 참고문헌 {bib_count}건")
-            reason = " · ".join(parts) or f"관련 연결 {len(internal)}건"
-        else:
-            if dom_count:
-                parts.append(f"{dom_count} domain link(s)")
-            if meth_count:
-                parts.append(f"{meth_count} method link(s)")
-            if cit_count:
-                parts.append(f"{cit_count} citation(s)")
-            if bib_count:
-                parts.append(f"{bib_count} shared-ref link(s)")
-            reason = " · ".join(parts) or f"{len(internal)} graph link(s)"
+        if dom_count:
+            parts.append(labels["domain_links"].format(count=dom_count))
+        if meth_count:
+            parts.append(labels["method_links"].format(count=meth_count))
+        if cit_count:
+            parts.append(labels["citation_links"].format(count=cit_count))
+        if bib_count:
+            parts.append(labels["bib_links"].format(count=bib_count))
+        reason = " · ".join(parts) or labels["graph_links"].format(count=len(internal))
 
         groups.append({
             "id": f"rec_{len(groups) + 1}",
@@ -772,14 +1105,14 @@ def rank_related_papers_for_seed(
     signals: Dict[str, Any],
     *,
     limit: int = MAX_AUTO_BUILD_PAPERS - 1,
-    language: str = "ko",
+    language: str = "en",
     relation_mode: str = "all",
 ) -> List[Dict[str, Any]]:
     """Rank owned PDF papers by explicit Lineage, Domain, and Methodology relatedness to `seed_doc_id`."""
     from services.knowledge_graph import _RELATION_VERIFY_MIN_CONFIDENCE
     from services.paper_tags import extract_paper_axes, match_axis_profiles
 
-    is_ko = language != "en"
+    labels = _ui_labels(language)
     doc_map = {d["id"]: d for d in docs}
     if seed_doc_id not in doc_map:
         return []
@@ -856,14 +1189,14 @@ def rank_related_papers_for_seed(
             if source == "citation":
                 if direction == "from_seed":
                     source = "citation"
-                    reasons.append("기준 논문이 직접 인용" if is_ko else "Cited by anchor paper")
-                    label = label or ("직접 인용" if is_ko else "Cites")
+                    reasons.append(labels["cited_by_anchor_reason"])
+                    label = label or labels["cites_label"]
                 else:
                     source = "cited_by"
-                    reasons.append("기준 논문을 인용" if is_ko else "Cites anchor paper")
-                    label = label or ("기준 논문 인용" if is_ko else "Cites anchor")
+                    reasons.append(labels["cites_anchor_reason"])
+                    label = label or labels["cites_anchor_label"]
             elif source == "user_link":
-                reasons.append(direct.get("reason") or ("사용자 연결 관계" if is_ko else "User-linked paper"))
+                reasons.append(direct.get("reason") or labels["user_linked_reason"])
 
         # 2. Bibliographic coupling (shared references >= 2)
         if shared_ref_count >= 2:
@@ -875,14 +1208,10 @@ def rank_related_papers_for_seed(
                 if not direct:
                     source = "bib_coupling"
                     relation_type = "related"
-                    label = f"공통 참고문헌 {shared_ref_count}편" if is_ko else f"Shared {shared_ref_count} refs"
+                    label = labels["shared_refs_label"].format(count=shared_ref_count)
             else:
                 score = min(0.99, score + 0.04)
-            reasons.append(
-                f"공통 참고문헌 {shared_ref_count}편"
-                if is_ko
-                else f"Shares {shared_ref_count} references"
-            )
+            reasons.append(labels["shared_refs_reason"].format(count=shared_ref_count))
 
         # 3. Domain & Methodology 2-axis matching (LLM verified first, else strict structured match)
         local_match = match_axis_profiles(seed_axes, axes_by_doc.get(did) or {})
@@ -920,7 +1249,7 @@ def rank_related_papers_for_seed(
                     relation_type = _normalize_relation_type(ver["relation"]) if ver["relation"] != "none" else "compares"
                     label = (
                         ", ".join(shared_domains[:1] + shared_methods[:1])
-                        or ("도메인+방법론" if ver["axis"] == "both" and is_ko else ver["axis"])
+                        or (labels["both_axis_label"] if ver["axis"] == "both" else ver["axis"])
                     )
             else:
                 score = min(0.99, score + 0.05)
@@ -929,17 +1258,9 @@ def rank_related_papers_for_seed(
                 reasons.append(ver["reason"])
             else:
                 if shared_domains:
-                    reasons.append(
-                        f"도메인: {', '.join(shared_domains[:2])}"
-                        if is_ko
-                        else f"Domain: {', '.join(shared_domains[:2])}"
-                    )
+                    reasons.append(labels["domain_prefix"].format(items=", ".join(shared_domains[:2])))
                 if shared_methods:
-                    reasons.append(
-                        f"방법론: {', '.join(shared_methods[:2])}"
-                        if is_ko
-                        else f"Method: {', '.join(shared_methods[:2])}"
-                    )
+                    reasons.append(labels["method_prefix"].format(items=", ".join(shared_methods[:2])))
         elif ver is None and local_match["axis"] != "none":
             if local_match["shared_domains"]:
                 matched_axes.append("domain")
@@ -968,17 +1289,9 @@ def rank_related_papers_for_seed(
                 score = min(0.99, score + 0.04)
 
             if shared_domains:
-                reasons.append(
-                    f"도메인: {', '.join(shared_domains[:2])}"
-                    if is_ko
-                    else f"Domain: {', '.join(shared_domains[:2])}"
-                )
+                reasons.append(labels["domain_prefix"].format(items=", ".join(shared_domains[:2])))
             if shared_methods:
-                reasons.append(
-                    f"방법론: {', '.join(shared_methods[:2])}"
-                    if is_ko
-                    else f"Method: {', '.join(shared_methods[:2])}"
-                )
+                reasons.append(labels["method_prefix"].format(items=", ".join(shared_methods[:2])))
 
         # 4. Shared concepts without kind (legacy concepts not already covered by domain/method concepts)
         other_concepts = {c.lower(): c for c in concepts_by_doc.get(did, [])}
@@ -993,11 +1306,7 @@ def rank_related_papers_for_seed(
                     label = ", ".join(shared_concepts[:2])
             else:
                 score = min(0.99, score + 0.04)
-            reasons.append(
-                f"공유 개념: {', '.join(shared_concepts[:3])}"
-                if is_ko
-                else f"Shared concepts: {', '.join(shared_concepts[:3])}"
-            )
+            reasons.append(labels["shared_concepts_prefix"].format(items=", ".join(shared_concepts[:3])))
 
         # 5. Tightened TF-IDF fallback for untagged / non-ML papers
         tfidf_entry = tfidf_scores.get(did)
@@ -1007,16 +1316,12 @@ def rank_related_papers_for_seed(
                 score = min(0.75, cos_val)
                 source = "semantic_tfidf"
                 relation_type = "related"
-                label = ", ".join(top_terms[:3]) or ("내용 유사" if is_ko else "Similar content")
+                label = ", ".join(top_terms[:3]) or labels["similar_content_label"]
             elif score > 0:
                 score = min(0.99, score + cos_val * 0.06)
             if top_terms and (not reasons or source == "semantic_tfidf"):
                 pct = int(round(cos_val * 100))
-                reasons.append(
-                    f"어휘 유사도 {pct}% ({', '.join(top_terms[:3])})"
-                    if is_ko
-                    else f"{pct}% lexical similarity ({', '.join(top_terms[:3])})"
-                )
+                reasons.append(labels["lexical_similarity"].format(pct=pct, terms=", ".join(top_terms[:3])))
 
         if score <= 0:
             continue
@@ -1048,7 +1353,7 @@ def rank_related_papers_for_seed(
             "shared_methods": shared_methods[:3],
             "shared_ref_count": shared_ref_count,
             "verified": is_verified,
-            "label": _clean_text(label or ("관련 연구" if is_ko else "Related"), 44),
+            "label": _clean_text(label or labels["related_label"], 44),
             "reason": _clean_text(" · ".join(dict.fromkeys(reasons)), 220),
         })
 
@@ -1064,12 +1369,19 @@ def get_auto_build_candidates(
     existing_doc_ids: Optional[List[str]] = None,
     seed_doc_id: Optional[str] = None,
     max_papers: int = DEFAULT_AUTO_BUILD_PAPERS,
-    language: str = "ko",
+    language: Optional[str] = None,
+    ui_locale: Optional[str] = None,
     relation_mode: str = "all",
 ) -> Dict[str, Any]:
     """Return owned research PDF papers + instant Research Graph cluster & seed-paper recommendations."""
     from services.db import db_get_document_folder_map
+    from services.languages import resolve_output_language
 
+    resolved_ui_locale = resolve_output_language(
+        scope="ui",
+        requested=ui_locale,
+        username=username,
+    )
     cap = clamp_max_papers(max_papers)
     clean_mode = normalize_relation_mode(relation_mode)
     all_docs = _list_pdf_research_documents(username)
@@ -1106,7 +1418,7 @@ def get_auto_build_candidates(
             "on_board": did in existing_set,
         })
 
-    recommended_groups = _discover_candidate_clusters(docs, signals, max_papers=cap, language=language)
+    recommended_groups = _discover_candidate_clusters(docs, signals, max_papers=cap, language=resolved_ui_locale)
 
     # If the user already has papers on the board, compute board papers + closest library neighbors
     owned_id_set = {d["id"] for d in docs}
@@ -1135,7 +1447,7 @@ def get_auto_build_candidates(
             docs,
             signals,
             limit=max(40, len(docs)),
-            language=language,
+            language=resolved_ui_locale,
             relation_mode="all",
         )
         if clean_mode == "all":
@@ -1174,14 +1486,15 @@ def _select_target_documents(
     existing_doc_ids: Optional[List[str]] = None,
     expand_board_related: bool = True,
     max_papers: int = DEFAULT_AUTO_BUILD_PAPERS,
-    language: str = "ko",
+    language: str = "en",
+    ui_locale: Optional[str] = None,
     relation_mode: str = "all",
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], List[Dict[str, Any]]]:
     """Resolve and validate the exact owned PDF research documents for an auto-build run."""
     from services.db import db_get_document_folder_map
     from services.ownership import require_owned_documents
 
-    is_ko = language != "en"
+    labels = _ui_labels(ui_locale or "en")
     cap = clamp_max_papers(max_papers)
     clean_mode = normalize_relation_mode(relation_mode)
     explicit_ids = list(dict.fromkeys(str(d).strip() for d in (doc_ids or []) if isinstance(d, str) and d.strip()))
@@ -1189,25 +1502,11 @@ def _select_target_documents(
 
     if scope == "seed":
         if not clean_seed:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "연관 논문을 찾을 기준 논문을 선택해 주세요."
-                    if is_ko
-                    else "Select an anchor paper to find related papers."
-                ),
-            )
+            raise HTTPException(status_code=400, detail=labels["err_select_anchor"])
         all_docs = _list_pdf_research_documents(username)
         pool_map = {d["id"]: d for d in all_docs}
         if clean_seed not in pool_map:
-            raise HTTPException(
-                status_code=404,
-                detail=(
-                    "선택한 기준 논문을 찾을 수 없습니다."
-                    if is_ko
-                    else "The selected anchor paper could not be found."
-                ),
-            )
+            raise HTTPException(status_code=404, detail=labels["err_anchor_not_found"])
         all_signals = _build_graph_signals(username, all_docs)
         ranked_related = rank_related_papers_for_seed(
             clean_seed,
@@ -1230,53 +1529,25 @@ def _select_target_documents(
         return selected, _build_graph_signals(username, selected), seed_related_list
 
     if scope == "manual" and not explicit_ids:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "화이트보드에 추가할 논문을 하나 이상 선택해 주세요."
-                if is_ko
-                else "Select at least one research paper to build the whiteboard."
-            ),
-        )
+        raise HTTPException(status_code=400, detail=labels["err_select_one_paper"])
 
     if explicit_ids:
         owned = require_owned_documents(explicit_ids[:cap], username)
         selected = [d for d in owned if (d.get("content_kind") or "pdf") == "pdf"]
         if not selected:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "선택한 항목 중 화이트보드에 배치할 수 있는 PDF 연구 논문이 없습니다."
-                    if is_ko
-                    else "None of the selected items are PDF research papers compatible with the whiteboard."
-                ),
-            )
+            raise HTTPException(status_code=400, detail=labels["err_no_pdf_selected"])
         signals = _build_graph_signals(username, selected)
         return selected, signals, []
 
     all_docs = _list_pdf_research_documents(username)
     if not all_docs:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "자동 화이트보드를 작성할 PDF 연구 논문이 없습니다. 먼저 라이브러리에서 논문을 업로드해 주세요."
-                if is_ko
-                else "No PDF research papers found. Upload papers in your Library first."
-            ),
-        )
+        raise HTTPException(status_code=400, detail=labels["err_no_pdf_library"])
 
     doc_folder_map = db_get_document_folder_map(username) or {}
     if scope == "folder" and folder_id:
         pool = [d for d in all_docs if doc_folder_map.get(d["id"]) == folder_id]
         if not pool:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "선택한 폴더에 PDF 연구 논문이 없습니다."
-                    if is_ko
-                    else "No PDF research papers found in the selected folder."
-                ),
-            )
+            raise HTTPException(status_code=400, detail=labels["err_no_pdf_folder"])
     else:
         pool = all_docs
 
@@ -1288,14 +1559,7 @@ def _select_target_documents(
             did for did in (existing_doc_ids or []) if isinstance(did, str) and did in pool_map
         ))
         if not board_owned:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "현재 보드에 배치된 논문이 없습니다."
-                    if is_ko
-                    else "There are no papers placed on the current board."
-                ),
-            )
+            raise HTTPException(status_code=400, detail=labels["err_no_board_papers"])
         chosen_ids = board_owned[:cap]
         if expand_board_related and len(chosen_ids) < cap:
             chosen_set = set(chosen_ids)
@@ -1464,21 +1728,23 @@ def _build_auto_build_prompts(
     include_matrix: bool,
     include_synthesis: bool,
     include_external_recommendations: bool = False,
-    language: str,
+    language: str = "en",
     seed_doc_id: Optional[str] = None,
     seed_related: Optional[List[Dict[str, Any]]] = None,
     relation_mode: str = "all",
     board_links: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[str, str]:
     """Construct the provider-agnostic NDJSON command protocol prompt."""
-    is_ko = language != "en"
+    from services.languages import language_name, resolve_output_language
+
+    resolved_lang = resolve_output_language(scope="workspace", requested=language)
+    target_name = language_name(resolved_lang)
+    preserve_terms = " (preserve standard English technical terms)" if resolved_lang != "en" else ""
     lang_rule = (
         "Write all titles, zone names, Markdown notes, relationship labels, relationship explanations, "
-        "matrix cells, and synthesis insights in clear, academic Korean (preserve standard English technical terms)."
-        if is_ko
-        else "Write all titles, zone names, Markdown notes, relationship labels, relationship explanations, "
-        "matrix cells, and synthesis insights in concise, academic English."
+        f"matrix cells, and synthesis insights in clear, academic {target_name} ({resolved_lang}){preserve_terms}."
     )
+    labels = _ui_labels(resolved_lang)
 
     seed_rel_by_id = {r["doc_id"]: r for r in (seed_related or [])}
     paper_blocks: List[str] = []
@@ -1567,7 +1833,7 @@ def _build_auto_build_prompts(
         }.get(normalize_relation_mode(relation_mode), "")
         seed_rules = (
             f"- ANCHOR PAPER MODE: The paper `{seed_doc_id}` is the researcher's chosen ANCHOR (seed) paper.\n"
-            f"- Put `{seed_doc_id}` in Zone 1 (color `blue`, titled e.g. '1. 기준 논문' / '1. Anchor Paper').\n"
+            f"- Put `{seed_doc_id}` in Zone 1 (color `blue`, titled e.g. '{labels['anchor_zone_title']}').\n"
             "- Organize the remaining related papers into Zones 2..K by CLEARLY distinguishing **Domain (research problem)** vs **Methodology (technique/algorithm)** relationships "
             "(e.g., direct citations/extensions, same domain + same method core peers, same domain with alternative methods, or cross-domain shared methodology).\n"
             + mode_guidance
@@ -1582,7 +1848,7 @@ def _build_auto_build_prompts(
             f"- EXTERNAL RECOMMENDATIONS ENABLED: Also recommend 2 to {MAX_EXTERNAL_RECOMMENDATIONS} REAL, well-known academic papers "
             "that are NOT already in the user's library above and directly complement, extend, or fill gaps in this research map.\n"
             "- Emit each external recommendation via `add_external_paper` with unique `ext_id` values (`ext_1`, `ext_2`, `ext_3`) "
-            "(either inside a dedicated zone such as '추천 외부 논문 (미보유)' / 'Recommended External Papers' or inside the most relevant thematic zone).\n"
+            f"(either inside a dedicated zone such as '{labels['external_zone_title']}' or inside the most relevant thematic zone).\n"
             "- NEVER guess or fabricate an arXiv ID/URL — omit URLs and provide the exact real paper title, authors, year, and concise Markdown summary (EasyPaper verifies arXiv/OpenAlex links automatically).\n"
             "- Connect each `ext_id` to relevant library `doc_id`(s) via `connect_papers` with a clear explanation of why the researcher should read it next.\n"
         )
@@ -1617,18 +1883,9 @@ def _build_auto_build_prompts(
 
     if seed_doc_id:
         seed_title = next((d["title"] for d in digests if d["doc_id"] == seed_doc_id), seed_doc_id)
-        default_user_msg = (
-            f"선택된 기준 논문('{seed_title}')을 중심으로 연관 논문들을 관계 유형별로 분류하고, "
-            "모든 연관 논문을 기준 논문과 연결하는 화이트보드 자동 작성 NDJSON 커맨드를 순서대로 출력해 주세요."
-            if is_ko
-            else f"Organize these related papers around the anchor paper ('{seed_title}'), connecting every related paper to the anchor paper with clear explanations, and stream the NDJSON commands in order."
-        )
+        default_user_msg = labels["prompt_seed_user_msg"].format(seed_title=seed_title)
     else:
-        default_user_msg = (
-            "위 논문들을 유사한 연구 주제·방법론·관계 중심으로 분류하고, 화이트보드 자동 작성 NDJSON 커맨드를 순서대로 출력해 주세요."
-            if is_ko
-            else "Classify these papers by research theme and relationship, and stream the NDJSON whiteboard commands in order."
-        )
+        default_user_msg = labels["prompt_default_user_msg"]
     final_user_msg = (user_prompt or "").strip()
     if final_user_msg:
         final_user_msg = f"{default_user_msg}\n\n[User Goal / Focus]\n{final_user_msg}"
@@ -1807,7 +2064,7 @@ async def _enrich_external_paper_command(cmd: Dict[str, Any], language: str, loo
     """Verify an external recommended paper via OpenAlex (arXiv preferred) and format its Markdown card."""
     from services.reference_linker import resolve_reference
 
-    is_ko = language != "en"
+    labels = _ui_labels(language)
     title = cmd["title"]
     year = cmd.get("year") or ""
     authors = cmd.get("authors") or ""
@@ -1844,22 +2101,12 @@ async def _enrich_external_paper_command(cmd: Dict[str, Any], language: str, loo
     meta_line = f"**{' · '.join(meta_parts)}**\n\n" if meta_parts else ""
 
     if url_verified:
-        link_label = "arXiv 원문 보기" if ("arxiv.org" in primary_url and is_ko) else (
-            "Open on arXiv" if "arxiv.org" in primary_url else ("논문 링크 열기" if is_ko else "Open Paper")
-        )
+        link_label = labels["arxiv_open"] if "arxiv.org" in primary_url else labels["open_paper"]
         links_md = f"🔗 [{link_label}]({primary_url}) · [Google Scholar]({scholar_url})"
     else:
-        links_md = (
-            f"🔎 [arXiv 검색]({arxiv_search_url}) · [Google Scholar]({scholar_url})"
-            if is_ko
-            else f"🔎 [Search arXiv]({arxiv_search_url}) · [Google Scholar]({scholar_url})"
-        )
+        links_md = f"🔎 [{labels['search_arxiv']}]({arxiv_search_url}) · [Google Scholar]({scholar_url})"
 
-    badge_line = (
-        f"> 🌐 **라이브러리 외 추천 논문** · {links_md}"
-        if is_ko
-        else f"> 🌐 **Recommended External Paper** · {links_md}"
-    )
+    badge_line = f"> 🌐 **{labels['external_badge']}** · {links_md}"
 
     body_md = f"{badge_line}\n\n{meta_line}{raw_summary}".strip()
     tags = list(cmd.get("tags") or [])
@@ -1905,6 +2152,7 @@ class _CommandValidator:
         self.include_synthesis = include_synthesis
         self.include_external_recommendations = include_external_recommendations
         self.language = language
+        self.labels = _ui_labels(language)
 
         self.zone_order: List[str] = []
         self.zone_set: Set[str] = set()
@@ -1960,9 +2208,7 @@ class _CommandValidator:
             if zone_id in self.zone_set:
                 return []
             idx = len(self.zone_order)
-            title = _clean_text(raw_cmd.get("title"), 80) or (
-                f"구역 {idx + 1}" if self.language != "en" else f"Zone {idx + 1}"
-            )
+            title = _clean_text(raw_cmd.get("title"), 80) or self.labels["zone_n"].format(num=idx + 1)
             color = _normalize_zone_color(raw_cmd.get("color"), idx)
             description = _clean_text(raw_cmd.get("description"), 220)
             self.zone_set.add(zone_id)
@@ -1990,7 +2236,7 @@ class _CommandValidator:
                     emitted.extend(self.process({
                         "op": "create_zone",
                         "zone_id": zone_id,
-                        "title": "1. 주요 연구 논문" if self.language != "en" else "1. Core Research Papers",
+                        "title": self.labels["core_papers_zone"],
                         "color": "blue",
                     }))
             self.placed_doc_ids.add(doc_id)
@@ -2056,22 +2302,14 @@ class _CommandValidator:
                     emitted.extend(self.process({
                         "op": "create_zone",
                         "zone_id": ext_zone_id,
-                        "title": "추천 외부 논문 (미보유)" if self.language != "en" else "Recommended External Papers",
+                        "title": self.labels["external_zone_title"],
                         "color": "amber",
-                        "description": (
-                            "라이브러리에 아직 없지만 함께 읽으면 좋은 연관 논문"
-                            if self.language != "en"
-                            else "Related published papers outside your library worth reading next"
-                        ),
+                        "description": self.labels["external_zone_desc"],
                     }))
                 zone_id = ext_zone_id
             summary = str(raw_cmd.get("summary") or raw_cmd.get("content") or raw_cmd.get("reason") or "").strip()
             if not summary:
-                summary = (
-                    "### 추천 이유\n관련 연구 맥락을 확장하는 추천 외부 논문입니다."
-                    if self.language != "en"
-                    else "### Why Recommended\nComplements and extends the papers on this board."
-                )
+                summary = self.labels["external_default_summary"]
             authors = _clean_text(raw_cmd.get("authors"), 120)
             year = re.sub(r"[^0-9]", "", str(raw_cmd.get("year") or ""))[:4]
             raw_tags = raw_cmd.get("tags") if isinstance(raw_cmd.get("tags"), list) else []
@@ -2140,9 +2378,7 @@ class _CommandValidator:
                     rows.append(padded)
             if not rows:
                 return []
-            title = _clean_text(raw_cmd.get("title"), 100) or (
-                "논문 비교 매트릭스" if self.language != "en" else "Paper Comparison Matrix"
-            )
+            title = _clean_text(raw_cmd.get("title"), 100) or self.labels["matrix_title"]
             self.has_matrix = True
             self.counts["has_matrix"] = True
             emitted.append({
@@ -2159,9 +2395,7 @@ class _CommandValidator:
             content = str(raw_cmd.get("content") or "").strip()
             if not content:
                 return []
-            title = _clean_text(raw_cmd.get("title"), 100) or (
-                "종합 인사이트 & 후속 연구 질문" if self.language != "en" else "Synthesis & Follow-up Questions"
-            )
+            title = _clean_text(raw_cmd.get("title"), 100) or self.labels["synthesis_full_title"]
             self.has_synthesis = True
             self.counts["has_synthesis"] = True
             emitted.append({
@@ -2175,28 +2409,24 @@ class _CommandValidator:
 
 
 def _build_metadata_note_content(digest: Dict[str, Any], language: str) -> str:
-    is_ko = language != "en"
+    labels = _ui_labels(language)
     lines: List[str] = []
     if digest["summary"]:
-        lines.append(f"### {'핵심 요약' if is_ko else 'Core Summary'}\n{digest['summary']}")
+        lines.append(f"### {labels['core_summary']}\n{digest['summary']}")
     if digest["concepts"]:
         lines.append(
-            f"### {'주요 개념' if is_ko else 'Key Concepts'}\n"
+            f"### {labels['key_concepts']}\n"
             + ", ".join(f"`{c}`" for c in digest["concepts"][:6])
         )
     if digest["memos"]:
         lines.append(
-            f"### {'내 기존 메모' if is_ko else 'My Notes'}\n"
+            f"### {labels['my_notes']}\n"
             + "\n".join(f"- {m}" for m in digest["memos"][:3])
         )
     if not lines:
         lines.append(
-            f"### {'논문 개요' if is_ko else 'Paper Overview'}\n"
-            + (
-                f"- 페이지 수: {digest['total_pages']}p"
-                if is_ko
-                else f"- Pages: {digest['total_pages']}p"
-            )
+            f"### {labels['paper_overview']}\n"
+            + labels["pages_line"].format(pages=digest["total_pages"])
         )
     return "\n\n".join(lines)
 
@@ -2226,12 +2456,12 @@ def _build_deterministic_fallback_commands(
     include_relations: bool,
     include_matrix: bool,
     include_synthesis: bool,
-    language: str,
+    language: str = "en",
     seed_doc_id: Optional[str] = None,
     seed_related: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """Pure Research Graph + metadata fallback so the board is always useful even if LLM output fails."""
-    is_ko = language != "en"
+    labels = _ui_labels(language)
     digest_by_id = {d["doc_id"]: d for d in digests}
 
     # Seed-centered deterministic layout: Zone 1 = Anchor Paper, Zones 2+ = Related papers grouped by relation source
@@ -2241,15 +2471,12 @@ def _build_deterministic_fallback_commands(
         commands: List[Dict[str, Any]] = [
             {
                 "op": "set_title",
-                "title": _clean_text(
-                    f"{seed_d['title']} — 연관 연구 맵" if is_ko else f"{seed_d['title']} — Related Map",
-                    96,
-                ),
+                "title": _clean_text(labels["seed_map_title"].format(title=seed_d["title"]), 96),
             },
             {
                 "op": "create_zone",
                 "zone_id": "z1",
-                "title": "1. 기준 논문" if is_ko else "1. Anchor Paper",
+                "title": labels["anchor_zone_title"],
                 "color": "blue",
                 "description": _clean_text(seed_d["title"], 180),
             },
@@ -2293,35 +2520,15 @@ def _build_deterministic_fallback_commands(
         zone_idx = 1
         seed_buckets: List[Tuple[str, str, List[str]]] = []
         if lineage_bucket:
-            seed_buckets.append((
-                "직접 인용 · 공통 참고문헌" if is_ko else "Direct Citations & Shared References",
-                "violet",
-                lineage_bucket,
-            ))
+            seed_buckets.append((labels["bucket_lineage"], "violet", lineage_bucket))
         if both_bucket:
-            seed_buckets.append((
-                "도메인 + 방법론 핵심 연관" if is_ko else "Same Domain & Methodology (Core Peers)",
-                "emerald",
-                both_bucket,
-            ))
+            seed_buckets.append((labels["bucket_both"], "emerald", both_bucket))
         if domain_bucket:
-            seed_buckets.append((
-                "같은 도메인 (대안·비교 접근)" if is_ko else "Same Domain (Alternative Approaches)",
-                "amber",
-                domain_bucket,
-            ))
+            seed_buckets.append((labels["bucket_domain"], "amber", domain_bucket))
         if method_bucket:
-            seed_buckets.append((
-                "같은 방법론 (교차 도메인 기법)" if is_ko else "Same Methodology (Cross-Domain)",
-                "rose",
-                method_bucket,
-            ))
+            seed_buckets.append((labels["bucket_method"], "rose", method_bucket))
         if other_bucket:
-            seed_buckets.append((
-                "핵심 개념 · 내용 유사 논문" if is_ko else "Shared Concepts & Semantically Related",
-                "neutral",
-                other_bucket,
-            ))
+            seed_buckets.append((labels["bucket_other"], "neutral", other_bucket))
 
         for label, color, member_ids in seed_buckets:
             zone_idx += 1
@@ -2331,11 +2538,7 @@ def _build_deterministic_fallback_commands(
                 "zone_id": zid,
                 "title": f"{zone_idx}. {label}",
                 "color": color,
-                "description": (
-                    f"기준 논문과 연관도가 높은 논문 {len(member_ids)}편"
-                    if is_ko
-                    else f"{len(member_ids)} paper(s) closely related to the anchor paper"
-                ),
+                "description": labels["seed_bucket_desc"].format(count=len(member_ids)),
             })
             for did in member_ids:
                 commands.append({"op": "add_paper", "zone_id": zid, "doc_id": did})
@@ -2355,17 +2558,13 @@ def _build_deterministic_fallback_commands(
                     "doc_id": did,
                     "relation_type": "related",
                     "direction": "from_seed",
-                    "label": "관련 연구" if is_ko else "Related",
+                    "label": labels["related_label"],
                     "reason": "",
                 }
                 commands.append(_build_seed_connector_command(seed_doc_id, rel))
 
         if include_matrix and digests:
-            cols = (
-                ["논문", "연도", "핵심 개념", "요약"]
-                if is_ko
-                else ["Paper", "Year", "Key Concepts", "Summary"]
-            )
+            cols = list(labels["matrix_cols"])
             rows = [
                 [
                     _clean_text(d["title"], 70),
@@ -2377,7 +2576,7 @@ def _build_deterministic_fallback_commands(
             ]
             commands.append({
                 "op": "add_matrix",
-                "title": "기준 논문 중심 비교 매트릭스" if is_ko else "Anchor-Centered Comparison Matrix",
+                "title": labels["anchor_matrix_title"],
                 "columns": cols,
                 "rows": rows,
             })
@@ -2385,14 +2584,10 @@ def _build_deterministic_fallback_commands(
         if include_synthesis and digests:
             commands.append({
                 "op": "add_synthesis",
-                "title": "기준 논문 연관성 요약" if is_ko else "Anchor Relationship Overview",
+                "title": labels["anchor_synth_title"],
                 "content": (
-                    f"### {'연관 논문 탐색 결과' if is_ko else 'Related Paper Summary'}\n"
-                    + (
-                        f"- 기준 논문 **{seed_d['title']}**을(를) 중심으로 연관 논문 **{len(related_ids)}편**을 연결했습니다."
-                        if is_ko
-                        else f"- Connected **{len(related_ids)} related paper(s)** around anchor paper **{seed_d['title']}**."
-                    )
+                    f"### {labels['related_paper_summary_heading']}\n"
+                    + labels["anchor_synth_line"].format(title=seed_d["title"], count=len(related_ids))
                 ),
             })
         return commands
@@ -2403,9 +2598,7 @@ def _build_deterministic_fallback_commands(
     commands: List[Dict[str, Any]] = []
     commands.append({
         "op": "set_title",
-        "title": (
-            f"AI 연구 보드 ({len(digests)}편)" if is_ko else f"AI Research Board ({len(digests)} Papers)"
-        ),
+        "title": labels["board_title"].format(count=len(digests)),
     })
 
     assigned: Set[str] = set()
@@ -2456,9 +2649,9 @@ def _build_deterministic_fallback_commands(
                 uncategorized.extend(cat_ids)
         if uncategorized:
             fallback_label = (
-                ("추가 연구 논문" if is_ko else "Additional Papers")
+                labels["additional_papers"]
                 if (zone_idx > 0 or grouped_buckets)
-                else ("주요 연구 논문" if is_ko else "Selected Research Papers")
+                else labels["selected_papers"]
             )
             grouped_buckets.append((fallback_label, uncategorized))
 
@@ -2496,11 +2689,7 @@ def _build_deterministic_fallback_commands(
             })
 
     if include_matrix and digests:
-        cols = (
-            ["논문", "연도", "핵심 개념", "요약"]
-            if is_ko
-            else ["Paper", "Year", "Key Concepts", "Summary"]
-        )
+        cols = list(labels["matrix_cols"])
         rows = [
             [
                 _clean_text(d["title"], 70),
@@ -2512,25 +2701,19 @@ def _build_deterministic_fallback_commands(
         ]
         commands.append({
             "op": "add_matrix",
-            "title": "논문 비교 매트릭스" if is_ko else "Paper Comparison Matrix",
+            "title": labels["matrix_title"],
             "columns": cols,
             "rows": rows,
         })
 
     if include_synthesis and digests:
         synth_content = (
-            f"### {'구성 요약' if is_ko else 'Board Overview'}\n"
-            + (
-                f"- 총 **{len(digests)}편**의 논문을 Research Graph 관계 시그널({len(signals['edges'])}건)을 바탕으로 분류했습니다.\n"
-                "- 각 논문 카드와 노트를 선택한 뒤 상단 **AI 종합 노트** 기능으로 심화 비교 분석을 이어갈 수 있습니다."
-                if is_ko
-                else f"- Organized **{len(digests)} papers** using {len(signals['edges'])} Research Graph signal(s).\n"
-                "- Select any cards and click **AI Synthesis Note** for deeper cross-paper synthesis."
-            )
+            f"### {labels['board_overview_heading']}\n"
+            + labels["board_overview_body"].format(count=len(digests), signals=len(signals["edges"]))
         )
         commands.append({
             "op": "add_synthesis",
-            "title": "종합 인사이트" if is_ko else "Synthesis Overview",
+            "title": labels["synthesis_overview_title"],
             "content": synth_content,
         })
 
@@ -2553,7 +2736,8 @@ async def stream_whiteboard_auto_build(
     include_matrix: bool = True,
     include_synthesis: bool = True,
     include_external_recommendations: bool = False,
-    language: str = "ko",
+    language: Optional[str] = None,
+    ui_locale: Optional[str] = None,
     relation_mode: str = "all",
     skeleton: bool = False,
     board_links: Optional[List[Dict[str, Any]]] = None,
@@ -2564,11 +2748,15 @@ async def stream_whiteboard_auto_build(
     layout (zones, papers, connectors). `board_links` lists connectors already drawn
     on the board so the LLM explains them when filling a board in place.
     """
+    from services.languages import resolve_output_language
     from services.llm_client import stream_chat
     from services.processing_policy import ensure_documents_processing_allowed, has_local_only
     from services.rate_limiter import enforce_rate_limit
 
-    is_ko = language != "en"
+    resolved_lang = resolve_output_language(scope="workspace", requested=language, username=username)
+    resolved_ui_locale = resolve_output_language(scope="ui", requested=ui_locale, username=username)
+    ui_labels = _ui_labels(resolved_ui_locale)
+    content_labels = _ui_labels(resolved_lang)
     active_seed_id = (seed_doc_id or "").strip() or None
     docs, signals, seed_related = _select_target_documents(
         username,
@@ -2579,7 +2767,8 @@ async def stream_whiteboard_auto_build(
         existing_doc_ids=existing_doc_ids,
         expand_board_related=expand_board_related,
         max_papers=max_papers,
-        language=language,
+        language=resolved_lang,
+        ui_locale=resolved_ui_locale,
         relation_mode=relation_mode,
     )
     if not skeleton:
@@ -2592,17 +2781,9 @@ async def stream_whiteboard_auto_build(
         "paper_count": len(docs),
         "signal_count": len(signals["edges"]),
         "message": (
-            f"기준 논문과 연관 논문 {max(0, len(docs) - 1)}편을 수집했습니다."
-            if is_ko and scope == "seed"
-            else (
-                f"Collected anchor paper and {max(0, len(docs) - 1)} related paper(s)."
-                if scope == "seed"
-                else (
-                    f"논문 {len(docs)}편과 Research Graph 관계 {len(signals['edges'])}건을 수집했습니다."
-                    if is_ko
-                    else f"Collected {len(docs)} paper(s) and {len(signals['edges'])} Research Graph signal(s)."
-                )
-            )
+            ui_labels["stage_collecting_seed"].format(count=max(0, len(docs) - 1))
+            if scope == "seed"
+            else ui_labels["stage_collecting_general"].format(count=len(docs), signals=len(signals["edges"]))
         ),
     }
 
@@ -2618,7 +2799,7 @@ async def stream_whiteboard_auto_build(
             include_matrix=False,
             include_synthesis=False,
             include_external_recommendations=False,
-            language=language,
+            language=resolved_lang,
         )
         for raw_cmd in _build_deterministic_fallback_commands(
             digests,
@@ -2627,7 +2808,7 @@ async def stream_whiteboard_auto_build(
             include_relations=True,
             include_matrix=False,
             include_synthesis=False,
-            language=language,
+            language=resolved_lang,
             seed_doc_id=effective_seed,
             seed_related=seed_related,
         ):
@@ -2642,17 +2823,9 @@ async def stream_whiteboard_auto_build(
         "paper_count": len(digests),
         "signal_count": len(signals["edges"]),
         "message": (
-            f"AI가 기준 논문을 중심으로 연관 논문 {max(0, len(digests) - 1)}편의 관계를 분석하는 중입니다..."
-            if is_ko and scope == "seed"
-            else (
-                f"AI is mapping {max(0, len(digests) - 1)} related paper(s) around the anchor paper..."
-                if scope == "seed"
-                else (
-                    f"AI가 논문 {len(digests)}편의 유사 관계를 분류하고 화이트보드를 구성하는 중입니다..."
-                    if is_ko
-                    else f"AI is classifying {len(digests)} paper(s) and building whiteboard commands..."
-                )
-            )
+            ui_labels["stage_analyzing_seed"].format(count=max(0, len(digests) - 1))
+            if scope == "seed"
+            else ui_labels["stage_analyzing_general"].format(count=len(digests))
         ),
     }
 
@@ -2665,7 +2838,7 @@ async def stream_whiteboard_auto_build(
         include_matrix=include_matrix,
         include_synthesis=include_synthesis,
         include_external_recommendations=include_external_recommendations,
-        language=language,
+        language=resolved_lang,
         seed_doc_id=effective_seed,
         seed_related=seed_related,
         relation_mode=relation_mode,
@@ -2679,7 +2852,7 @@ async def stream_whiteboard_auto_build(
         include_matrix=include_matrix,
         include_synthesis=include_synthesis,
         include_external_recommendations=include_external_recommendations,
-        language=language,
+        language=resolved_lang,
     )
     extractor = _IncrementalJsonExtractor()
     raw_chunks: List[str] = []
@@ -2690,7 +2863,7 @@ async def stream_whiteboard_auto_build(
     async def _finalize_command(cmd: Dict[str, Any]) -> Dict[str, Any]:
         if cmd.get("op") == "add_external_paper":
             # A local model saw local-only papers, so its suggestions must not reach OpenAlex.
-            return await _enrich_external_paper_command(cmd, language, lookup=not has_local_only(docs))
+            return await _enrich_external_paper_command(cmd, resolved_lang, lookup=not has_local_only(docs))
         return cmd
 
     try:
@@ -2735,11 +2908,7 @@ async def stream_whiteboard_auto_build(
         yield {
             "type": "warning",
             "code": "llm_fallback_graph",
-            "message": (
-                "AI 응답을 구조화하지 못해 Research Graph 관계 및 논문 메타데이터 기반으로 보드를 자동 구성했습니다."
-                if is_ko
-                else "AI output could not be parsed; built the board deterministically from Research Graph signals."
-            ),
+            "message": ui_labels["warning_fallback"],
             "detail": llm_error or "",
         }
         fallback_cmds = _build_deterministic_fallback_commands(
@@ -2749,7 +2918,7 @@ async def stream_whiteboard_auto_build(
             include_relations=include_relations,
             include_matrix=include_matrix,
             include_synthesis=include_synthesis,
-            language=language,
+            language=resolved_lang,
             seed_doc_id=effective_seed,
             seed_related=seed_related,
         )
@@ -2760,7 +2929,7 @@ async def stream_whiteboard_auto_build(
         if include_external_recommendations:
             try:
                 from services.knowledge_graph import get_cached_reading_recommendations
-                cached_recs = await get_cached_reading_recommendations(username) or []
+                cached_recs = await get_cached_reading_recommendations(username, target_lang=resolved_lang) or []
             except Exception:
                 cached_recs = []
             anchor_id = effective_seed or (digests[0]["doc_id"] if digests else None)
@@ -2783,7 +2952,7 @@ async def stream_whiteboard_auto_build(
                             "from_doc_id": anchor_id,
                             "to_doc_id": final_cmd["ext_id"],
                             "relation_type": "related",
-                            "label": "추천 후속 논문" if is_ko else "Recommended next read",
+                            "label": content_labels["rec_next_read"],
                             "explanation": str(rec.get("reason") or ""),
                         }):
                             yield {"type": "command", "command": conn_cmd}
@@ -2796,7 +2965,7 @@ async def stream_whiteboard_auto_build(
                 for valid_cmd in validator.process({
                     "op": "create_zone",
                     "zone_id": target_zone,
-                    "title": "추가 연구 논문" if is_ko else "Additional Papers",
+                    "title": content_labels["additional_papers"],
                     "color": "neutral",
                 }):
                     yield {"type": "command", "command": valid_cmd}
@@ -2808,7 +2977,7 @@ async def stream_whiteboard_auto_build(
                         "op": "add_paper_note",
                         "doc_id": d["doc_id"],
                         "title": _clean_text(d["title"], 72),
-                        "content": _build_metadata_note_content(d, language),
+                        "content": _build_metadata_note_content(d, resolved_lang),
                         "tags": d["categories"][:2] or d["concepts"][:2],
                     }):
                         yield {"type": "command", "command": valid_cmd}
@@ -2826,7 +2995,7 @@ async def stream_whiteboard_auto_build(
                     "doc_id": did,
                     "relation_type": "related",
                     "direction": "from_seed",
-                    "label": "관련 연구" if is_ko else "Related",
+                    "label": content_labels["related_label"],
                     "reason": "",
                 }
                 for valid_cmd in validator.process(_build_seed_connector_command(effective_seed, rel)):
@@ -2839,12 +3008,8 @@ async def stream_whiteboard_auto_build(
                     "from_doc_id": effective_seed,
                     "to_doc_id": ext_id,
                     "relation_type": "related",
-                    "label": "추천 외부 논문" if is_ko else "Recommended paper",
-                    "explanation": (
-                        "기준 논문의 연구 맥락을 확장하기 위해 AI가 추천한 외부 논문입니다."
-                        if is_ko
-                        else "External paper recommended by AI to extend the anchor paper's research context."
-                    ),
+                    "label": content_labels["rec_paper_label"],
+                    "explanation": content_labels["rec_paper_explanation"],
                 }):
                     yield {"type": "command", "command": valid_cmd}
         # If relations requested in non-seed mode but LLM emitted none, supplement from Research Graph signals

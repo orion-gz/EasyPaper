@@ -8,6 +8,7 @@
 import '../styles/whiteboard.css'
 import { icon } from '../icons.js'
 import { t, getLocale, formatRelativeTime } from '../i18n.js'
+import { getModeSetting } from '../modeSettings.js'
 import {
   fetchLibrary,
   fetchLibraryDocImages,
@@ -1501,7 +1502,7 @@ function mountWhiteboardPage(root, initialHost) {
       toast(t('whiteboard:autoBuild.alreadyRunning'), 'info')
       return
     }
-    const locale = getLocale() === 'en' ? 'en' : 'ko'
+    const targetLanguage = getModeSetting('targetLang', 'research') || getLocale() || 'en'
     const pdfPapers = papers.filter(d => (d.content_kind || 'pdf') === 'pdf')
     const pdfIdSet = new Set(pdfPapers.map(d => d.id))
     // From the home the last board's state is still loaded; the build goes to a new board.
@@ -1514,7 +1515,7 @@ function mountWhiteboardPage(root, initialHost) {
       initialScope: scope,
       initialSeedDocId: seedDocId,
       initialTargetMode: targetMode,
-      fetchCandidates: payload => fetchAutoBuildCandidatesAPI({ ...payload, language: locale }),
+      fetchCandidates: payload => fetchAutoBuildCandidatesAPI({ ...payload, language: targetLanguage }),
       onStartBuild: config => void runAiAutoBuild(config),
     })
   }
@@ -1559,7 +1560,7 @@ function mountWhiteboardPage(root, initialHost) {
   async function runAiAutoBuild(config) {
     if (isAutoBuilding || activeAutoBuildAbort) return
     isAutoBuilding = true
-    const locale = getLocale() === 'en' ? 'en' : 'ko'
+    const targetLanguage = getModeSetting('targetLang', 'research') || getLocale() || 'en'
     let controller = null
     let runBoardId = activeBoardId
 
@@ -1663,7 +1664,7 @@ function mountWhiteboardPage(root, initialHost) {
             include_external_recommendations: Boolean(config.includeExternalRecommendations),
             skeleton: Boolean(config.skeleton),
             board_links: config.boardLinks || [],
-            language: locale,
+            language: targetLanguage,
           },
           {
             signal: controller.signal,
@@ -2663,7 +2664,7 @@ function mountWhiteboardPage(root, initialHost) {
             prompt,
             docs: docsPayload,
             notes: notesPayload,
-            language: getLocale() === 'en' ? 'en' : 'ko',
+            language: getModeSetting('targetLang', 'research') || getLocale() || 'en',
           },
           {
             onToken: (_token, full) => {

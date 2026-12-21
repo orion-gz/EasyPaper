@@ -569,5 +569,20 @@
   "modelGroup.paper2codeDesc": "— 논문 코드 생성·검증",
   "modelGroup.figureTitle": "Figure/Table/수식 설명",
   "modelGroup.figureDesc": "— 오버레이 그림·표·수식 AI 설명 (비전 모델 권장)",
-  "modelGroup.figureShort": "그림·표·수식 설명"
+  "modelGroup.figureShort": "그림·표·수식 설명",
+  "defaultReadingMode": "기본 읽기 모드",
+  "defaultReadingModeDescription": "문서를 열 때 기본으로 적용할 읽기 방식입니다. 원문 언어와 번역 언어가 같으면 자동으로 원문 모드로 열립니다.",
+  "readingModeBilingual": "원문 + 번역 (이중 언어)",
+  "readingModeSourceOnly": "원문만 읽기 (번역 창 숨기기)",
+  "modelGroup.defaultShort": "기본",
+  "modelGroup.translationShort": "번역",
+  "modelGroup.chatShort": "채팅",
+  "modelGroup.analysisShort": "분석",
+  "modelGroup.libraryShort": "라이브러리",
+  "modelGroup.inUse": "({{groups}} 사용 중)",
+  "parser.installing": "백엔드 가상환경에 [{{name}}] 설치 진행 중…",
+  "parser.installSuccess": "[{{name}}] 설치가 성공적으로 완료되었습니다!",
+  "parser.installError": "설치 중 오류 발생: {{message}}",
+  "parser.installFailedToast": "[{{name}}] 설치 실패: {{message}}",
+  "changelog.loadFailed": "변경 이력을 불러오지 못했습니다: {{message}}"
 }

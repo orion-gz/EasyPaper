@@ -21,6 +21,37 @@
   --focus-ring-minimal: 0 0 0 2px color-mix(in srgb, var(--control-accent) 24%, transparent);
 }
 
+:lang(ko),
+:lang(en) {
+  --font-serif-editorial: 'Source Serif 4 Variable', 'Noto Serif KR Variable', Georgia, serif;
+  --font-reading: var(--font-body);
+}
+
+:lang(ja) {
+  --font-serif-editorial: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;
+  --font-reading: 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', sans-serif;
+}
+
+:lang(zh-Hans) {
+  --font-serif-editorial: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --font-reading: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+}
+
+:lang(zh-Hant) {
+  --font-serif-editorial: 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans TC', sans-serif;
+  --font-reading: 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans TC', sans-serif;
+}
+
+:lang(hi) {
+  --font-serif-editorial: 'Noto Sans Devanagari', 'Kohinoor Devanagari', 'Nirmala UI', sans-serif;
+  --font-reading: 'Noto Sans Devanagari', 'Kohinoor Devanagari', 'Nirmala UI', sans-serif;
+}
+
+:lang(bn) {
+  --font-serif-editorial: 'Noto Sans Bengali', 'Kohinoor Bangla', 'Nirmala UI', sans-serif;
+  --font-reading: 'Noto Sans Bengali', 'Kohinoor Bangla', 'Nirmala UI', sans-serif;
+}
+
 body.light-theme {
   --surface-hairline: inset 0 1px 0 rgba(255, 255, 255, 0.72);
   --shadow-minimal: 0 1px 2px rgba(15, 23, 42, 0.05);
@@ -33,6 +64,16 @@ body[data-ui-style="editorial"] {
   --radius-md: 7px;
   --radius-lg: 9px;
   --radius-xl: 11px;
+  --font-reading: var(--font-serif-editorial);
+}
+
+body[data-ui-style="editorial"] :lang(ko),
+body[data-ui-style="editorial"] :lang(en),
+body[data-ui-style="editorial"] :lang(ja),
+body[data-ui-style="editorial"] :lang(zh-Hans),
+body[data-ui-style="editorial"] :lang(zh-Hant),
+body[data-ui-style="editorial"] :lang(hi),
+body[data-ui-style="editorial"] :lang(bn) {
   --font-reading: var(--font-serif-editorial);
 }
 

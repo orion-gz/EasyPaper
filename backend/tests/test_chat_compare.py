@@ -218,7 +218,7 @@ def test_compare_stream_leaves_out_a_removed_paper_in_the_same_conversation(test
     assert res.status_code == 200 and seen["key"] == f"conv_{cid}" and seen["context_key"] == "cmp-doc-b"
     assert "BODY-a" in seen["system"] and "BODY-b" not in seen["system"] and "Paper B" not in seen["system"]
     # 남은 논문의 번호는 앞선 답변과 같다
-    assert "논문 3: Paper C" in seen["system"]
+    assert "Paper 3: Paper C" in seen["system"]
     assert len(test_client.get(f"/api/conversations/{cid}/messages").json()["messages"]) == 4
 
     assert ask(conversation_id=cid, excluded_doc_ids=ids).status_code == 400
@@ -447,3 +447,42 @@ def test_compare_stream_ephemeral_a2ui_evidence_interleaves_all_active_papers(
     for n, doc_id in zip(names, doc_ids):
         assert f"doc_id={doc_id}" in ev_section
         assert f"UNIQUE-{n}-P1" in ev_section
+
+
+def test_compare_evidence_quotes_use_english_paper_prefix(
+    test_client, isolated_dirs, monkeypatch,
+):
+    from types import SimpleNamespace
+
+    _create_doc(isolated_dirs, "cmp-doc-1", title="Alpha Method", text="Alpha details on page 1.")
+    _create_doc(isolated_dirs, "cmp-doc-2", title="Beta Method", text="Beta details on page 1.")
+
+    captured_contexts = []
+
+    async def fake_stream(system_prompt, history_messages, **_kwargs):
+        yield "Comparison summary."
+
+    async def fake_post_skill(skill, ctx, **_kwargs):
+        captured_contexts.append(ctx)
+        return SimpleNamespace(status="skipped", ui_surface=None)
+
+    monkeypatch.setattr(chat_module, "stream_chat", fake_stream)
+    monkeypatch.setattr(chat_module, "run_post_answer_skill", fake_post_skill)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+
+    res = test_client.post(
+        "/api/chat/compare/stream",
+        json={
+            "doc_ids": ["cmp-doc-1", "cmp-doc-2"],
+            "new_conversation": True,
+            "messages": [{"role": "user", "content": "Compare Alpha and Beta."}],
+            "requested_skills": ["a2ui"],
+        },
+    )
+    assert res.status_code == 200
+    assert len(captured_contexts) == 1
+    quotes = [item["quote"] for item in captured_contexts[0].evidence]
+    assert any(q.startswith("[Paper 1:") for q in quotes)
+    assert any(q.startswith("[Paper 2:") for q in quotes)
+    assert not any(q.startswith("[논문 ") for q in quotes)
+

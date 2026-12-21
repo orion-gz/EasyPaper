@@ -5,7 +5,7 @@ import { documentUiCopy } from '../documentUiCopy.js'
 
 import '../styles/ai-chats.css'
 import { icon } from '../icons.js'
-import { t } from '../i18n.js'
+import { formatDate, formatRelativeTime as intlFormatRelativeTime, t } from '../i18n.js'
 import {
   deleteConversationAPI, deletePaperChatsAPI, listChatsAPI, setChatPinOrderAPI, updateConversationAPI, updatePaperChatsAPI,
 } from '../api.js'
@@ -45,15 +45,9 @@ function formatRelativeTime(isoString) {
   const date = new Date(isoString)
   if (Number.isNaN(date.getTime())) return '-'
   const diffMs = Date.now() - date.getTime()
-  const min = Math.floor(diffMs / 60000)
-  if (min < 1) return '방금 전'
-  if (min < 60) return `${min}분 전`
-  const hour = Math.floor(min / 60)
-  if (hour < 24) return `${hour}시간 전`
-  const day = Math.floor(hour / 24)
-  if (day === 1) return '어제'
-  if (day < 7) return `${day}일 전`
-  return date.toLocaleDateString('ko-KR', { year: 'numeric', month: 'short', day: 'numeric' })
+  const day = Math.floor(diffMs / 86_400_000)
+  if (day >= 7) return formatDate(date, { year: 'numeric', month: 'short', day: 'numeric' })
+  return intlFormatRelativeTime(date)
 }
 
 // Where "open" goes for each kind. A comparison has no page of its own: its chat is the target.
