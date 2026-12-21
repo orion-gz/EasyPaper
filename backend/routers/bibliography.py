@@ -12,6 +12,7 @@ import stat
 import zipfile
 from pathlib import PurePosixPath
 from typing import Any, Optional
+from urllib.parse import quote
 
 from bs4 import BeautifulSoup
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
@@ -50,7 +51,9 @@ from services.db import (
     db_list_pending_imports,
     db_update_pending_import,
 )
+from services.languages import resolve_output_language
 from services.library import get_page_insight, patch_document_metadata
+from services.obsidian_export import export_obsidian_zip, export_single_obsidian_markdown
 from services.ownership import require_owned_document, require_owned_documents
 from services.processing_policy import has_local_only
 from services.rate_limiter import enforce_rate_limit
@@ -89,6 +92,21 @@ class ExportCitationsRequest(BaseModel):
     folder_id: Optional[str] = None
     scope: Optional[str] = None
     format: str = "bibtex"
+
+
+class ExportObsidianSingleRequest(BaseModel):
+    include_translation: bool = False
+    ui_locale: Optional[str] = None
+
+
+class ExportObsidianBatchRequest(BaseModel):
+    doc_ids: Optional[list[str]] = None
+    folder_id: Optional[str] = None
+    scope: Optional[str] = None
+    preserve_folders: bool = True
+    include_bibtex: bool = True
+    include_translation: bool = False
+    ui_locale: Optional[str] = None
 
 
 class BibliographyPatchRequest(BaseModel):
@@ -154,6 +172,14 @@ def _invalid_archive_error(reason: str, fallback: str) -> HTTPException:
 def _safe_download_stem(name: str, fallback: str = "citations") -> str:
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", (name or "").strip()).strip("._")
     return cleaned[:80] or fallback
+
+
+def _content_disposition_attachment(filename: str, fallback_name: str) -> str:
+    ascii_stem, ext = os.path.splitext(filename)
+    safe_ascii = _safe_download_stem(ascii_stem, fallback=os.path.splitext(fallback_name)[0])
+    safe_ext = re.sub(r"[^A-Za-z0-9.]+", "", ext) or os.path.splitext(fallback_name)[1]
+    encoded = quote(filename)
+    return f'attachment; filename="{safe_ascii}{safe_ext}"; filename*=UTF-8\'\'{encoded}'
 
 
 def _doc_to_export_entry(doc: dict, used_keys: set[str]) -> dict:
@@ -638,6 +664,83 @@ async def export_citations_batch(
     used_keys: set[str] = set()
     entries = [_doc_to_export_entry(doc, used_keys) for doc in docs]
     return _serialize_citations_response(entries, fmt, filename_stem=filename_stem)
+
+
+@router.post("/library/export-obsidian")
+async def export_obsidian_vault_zip(
+    body: Optional[ExportObsidianBatchRequest] = None,
+    current_user: str = Depends(get_current_user),
+):
+    """Export selected documents, a folder subtree, or the library as an Obsidian vault `.zip`."""
+    req = body or ExportObsidianBatchRequest()
+
+    if req.scope not in (None, "all", "selected", "folder", "research"):
+        raise HTTPException(status_code=400, detail="유효하지 않은 내보내기 범위입니다.")
+
+    folder_id = (req.folder_id or "").strip() or None
+    filename_stem = "easypaper-obsidian-vault"
+
+    if req.scope == "selected":
+        if not req.doc_ids:
+            raise HTTPException(status_code=400, detail="내보낼 문서를 선택해 주세요.")
+        unique_ids = list(dict.fromkeys(req.doc_ids))
+        docs = require_owned_documents(unique_ids, current_user)
+    elif req.scope == "folder":
+        if not folder_id:
+            raise HTTPException(status_code=400, detail="내보낼 폴더를 지정해 주세요.")
+        folder = db_get_folder(folder_id, current_user)
+        if not folder:
+            raise HTTPException(status_code=404, detail="폴더를 찾을 수 없습니다.")
+        folder_ids = _folder_subtree_ids(current_user, folder_id)
+        folder_map = db_get_document_folder_map(current_user)
+        docs = [
+            doc for doc in db_list_documents(current_user)
+            if folder_map.get(doc["id"]) in folder_ids
+        ]
+        filename_stem = _safe_download_stem(folder.get("name") or "obsidian-vault", fallback="obsidian-vault")
+    elif req.scope == "all":
+        docs = db_list_documents(current_user)
+    elif req.scope == "research":
+        docs = db_list_documents(current_user, document_mode="research")
+    else:
+        if req.doc_ids is not None:
+            unique_ids = list(dict.fromkeys(req.doc_ids))
+            docs = require_owned_documents(unique_ids, current_user)
+        elif folder_id is not None:
+            folder = db_get_folder(folder_id, current_user)
+            if not folder:
+                raise HTTPException(status_code=404, detail="폴더를 찾을 수 없습니다.")
+            folder_ids = _folder_subtree_ids(current_user, folder_id)
+            folder_map = db_get_document_folder_map(current_user)
+            docs = [
+                doc for doc in db_list_documents(current_user)
+                if folder_map.get(doc["id"]) in folder_ids
+            ]
+            filename_stem = _safe_download_stem(folder.get("name") or "obsidian-vault", fallback="obsidian-vault")
+        else:
+            docs = db_list_documents(current_user)
+
+    ui_locale = resolve_output_language(
+        scope="ui", requested=req.ui_locale, username=current_user
+    )
+    zip_bytes = await asyncio.to_thread(
+        export_obsidian_zip,
+        current_user,
+        [doc["id"] for doc in docs],
+        preserve_folders=req.preserve_folders,
+        include_bibtex=req.include_bibtex,
+        include_translation=req.include_translation,
+        ui_locale=ui_locale,
+    )
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": _content_disposition_attachment(
+                f"{filename_stem}.zip", "easypaper-obsidian-vault.zip"
+            )
+        },
+    )
 
 
 @router.post("/library/import-identifier")
@@ -1234,6 +1337,38 @@ async def export_single_citation(
     fmt = _normalize_export_format(format)
     entry = _doc_to_export_entry(doc, set())
     return _serialize_citations_response([entry], fmt, filename_stem=entry["citekey"])
+
+
+@router.post("/library/{doc_id}/export-obsidian")
+async def export_single_obsidian(
+    doc_id: str,
+    body: Optional[ExportObsidianSingleRequest] = None,
+    current_user: str = Depends(get_current_user),
+):
+    """Export a single owned paper as an Obsidian Markdown literature note."""
+    require_owned_document(doc_id, current_user)
+    req = body or ExportObsidianSingleRequest()
+    ui_locale = resolve_output_language(
+        scope="ui", requested=req.ui_locale, username=current_user
+    )
+    try:
+        filename, markdown = await asyncio.to_thread(
+            export_single_obsidian_markdown,
+            current_user,
+            doc_id,
+            include_translation=req.include_translation,
+            ui_locale=ui_locale,
+        )
+    except KeyError:
+        raise HTTPException(status_code=404, detail="문서를 찾을 수 없습니다.")
+
+    return Response(
+        content=markdown.encode("utf-8"),
+        media_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": _content_disposition_attachment(filename, "note.md")
+        },
+    )
 
 
 @router.get("/library/{doc_id}/related-references/export")
