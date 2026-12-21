@@ -2811,7 +2811,12 @@ async function prefetchCompletedTranslations(sessionId, generation, centerPage =
     try {
       const opts = getTranslationOptions()
       const res = await fetchLibraryTranslation(sessionId, pageNum, opts)
-      if (generation !== scrollViewerGeneration || state.sessionId !== sessionId || revision !== translationRevision || state.effectiveReadingMode === 'source_only') return
+      if (generation !== scrollViewerGeneration || state.sessionId !== sessionId || revision !== translationRevision || state.effectiveReadingMode === 'source_only') {
+        if (state.sessionId === sessionId && revision === translationRevision && state.translationCache[pageNum] === '__fetching__') {
+          delete state.translationCache[pageNum]
+        }
+        return
+      }
       state.translationCache[pageNum] = res.translation
       state.translationSentences[pageNum] = res.sentences || []
       state.translationWarnings[pageNum] = res.warnings || []

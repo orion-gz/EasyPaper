@@ -977,3 +977,98 @@ test('changing #setting-target-lang from same-language Source-Only activates Bil
   await expect(reader.locator('body')).not.toHaveClass(/source-only-mode/)
   await expect(reader.locator('#trans-content-1')).toContainText('一度だけ開始された翻訳')
 })
+
+test('toggling Source-Only -> Bilingual -> Source-Only -> Bilingual mid-prefetch does not wedge translation cache', async ({ page }) => {
+  const docMidPrefetch = {
+    id: 'doc-so-mid-prefetch',
+    filename: 'MidPrefetch.pdf',
+    total_pages: 1,
+    source_language: 'auto',
+    detected_source_language: 'en',
+    preferred_target_language: 'ja',
+    reading_mode_override: 'source_only',
+    effective_reading_mode: 'source_only',
+    metadata: { title: 'Mid Prefetch Paper', primer_shown: true, reading_mode: 'source_only' },
+    translated_pages: [1],
+    document_mode: 'research',
+    document_type: 'research_paper',
+    classification_status: 'confirmed',
+  }
+  let page1FetchCount = 0
+  let releaseFirstPage1Fetch = null
+  const firstPage1FetchStarted = new Promise(resolve => {
+    page.on('request', req => {
+      if (req.url().includes('/api/library/doc-so-mid-prefetch/translation/1')) resolve()
+    })
+  })
+
+  await mockBaseRoutes(page, {
+    documents: [docMidPrefetch],
+    languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'ja', default_reading_mode: 'source_only' },
+  })
+  await page.route('**/api/library/doc-so-mid-prefetch/pdf', route => route.fulfill({
+    status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
+  }))
+  await page.route('**/api/library/doc-so-mid-prefetch/languages', route => {
+    const body = route.request().postDataJSON() || {}
+    const mode = body.reading_mode || 'bilingual'
+    docMidPrefetch.reading_mode_override = mode
+    docMidPrefetch.effective_reading_mode = mode
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        source_language: 'auto',
+        preferred_target_language: 'ja',
+        reading_mode: mode,
+        effective_reading_mode: mode,
+      }),
+    })
+  })
+  await page.route('**/api/library/doc-so-mid-prefetch/translation/1**', async route => {
+    page1FetchCount += 1
+    if (page1FetchCount === 1) {
+      await new Promise(resolve => { releaseFirstPage1Fetch = resolve })
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ page: 1, translation: 'プリフェッチ復帰翻訳', sentences: [] }),
+    })
+  })
+  await page.route('**/api/jobs/doc-so-mid-prefetch/status', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ status: 'completed', total_pages: 1, completed_pages: [1] }),
+  }))
+
+  await gotoApp(page)
+  await page.evaluate(() => {
+    localStorage.setItem('easypaper_translation_mode_research', 'auto')
+    location.hash = '#viewer?id=doc-so-mid-prefetch'
+  })
+
+  const reader = activeReader(page)
+  await expect(reader.locator('#viewer-screen')).toHaveClass(/active/, { timeout: 20000 })
+  await expect(reader.locator('body')).toHaveClass(/source-only-mode/)
+  expect(page1FetchCount).toBe(0)
+
+  // Switch Source-Only -> Bilingual so activateBilingualTranslation() starts prefetchCompletedTranslations()
+  await reader.locator('#reading-mode-toggle-btn').click()
+  await firstPage1FetchStarted
+
+  // Immediately toggle back to Source-Only while page 1's prefetch is still in flight
+  await reader.locator('#toolbar-kebab-btn').click()
+  await reader.locator('#viewer-reading-mode-btn').click()
+  await expect(reader.locator('body')).toHaveClass(/source-only-mode/)
+
+  // Let the aborted prefetch resolve while in Source-Only mode (must clear '__fetching__' sentinel)
+  releaseFirstPage1Fetch()
+  await page.waitForTimeout(100)
+
+  // Toggle back to Bilingual: page 1 must re-fetch and render (not stay wedged on '__fetching__')
+  await reader.locator('#reading-mode-toggle-btn').click()
+  await expect(reader.locator('body')).not.toHaveClass(/source-only-mode/)
+  await expect(reader.locator('#trans-content-1')).toContainText('プリフェッチ復帰翻訳')
+  expect(page1FetchCount).toBeGreaterThanOrEqual(2)
+})
