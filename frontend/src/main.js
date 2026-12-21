@@ -4281,6 +4281,7 @@ const PROVIDER_CONFIG = [
       { value: 'qwen3.6:27b', label: 'qwen3.6 27b' },
       { value: 'qwen3.8:27b', label: 'qwen3.8 27b' },
       { value: 'qwen4:35b-a3b', label: 'qwen4 35b-a3b' },
+      { value: 'muse-glimmer-1.5:30b', label: 'muse-glimmer-1.5 30b' },
       { value: 'mistral-small3.2:24b', label: 'mistral-small3.2 24b' },
       { value: 'phi4-reasoning:14b', label: 'phi4-reasoning 14b' },
       { value: 'deepseek-r1:8b', label: 'deepseek-r1 8b' },
@@ -4334,12 +4335,13 @@ const PROVIDER_CONFIG = [
   },
   {
     id: 'gemini', label: 'Google Gemini', icon: icon('star', 13),
-    // https://aistudio.google.com/docs/models (2026-12-06)
+    // https://aistudio.google.com/docs/models (2026-12-21)
     // https://aistudio.google.com/docs/deprecations
     // Excludes deprecated Gemini 4 Argon (2026-12-15) and Gemini 3.1 Flash-Lite (2027-05-07).
     models: [
       { value: 'gemini-4-neon', label: 'Gemini 4 Neon' },
       { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
+      { value: 'gemini-helium', label: 'Gemini Helium' },
       { value: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
       { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
       { value: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
