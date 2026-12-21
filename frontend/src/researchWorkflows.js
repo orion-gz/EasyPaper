@@ -500,9 +500,22 @@ export function createResearchWorkflowsController({
     }
   }
 
+  let pendingDrawerPrevFocus = null
+
+  const isVisibleFocusable = el => (
+    el instanceof HTMLElement
+    && el.isConnected
+    && !el.disabled
+    && !el.hidden
+    && !el.classList.contains('hidden')
+    && el.offsetParent !== null
+  )
+
   function openPendingDrawer() {
     if (!drawerEl) return
+    pendingDrawerPrevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
     drawerOverlay?.classList.add('open')
+    drawerEl.inert = false
     drawerEl.classList.add('open')
     drawerEl.setAttribute('aria-hidden', 'false')
     renderPendingDrawerList()
@@ -512,15 +525,44 @@ export function createResearchWorkflowsController({
 
   function closePendingDrawer() {
     if (!drawerEl) return
+    const fallbackTarget = [badgeBtn, pendingDrawerPrevFocus, document.getElementById('lib-upload-btn')]
+      .find(el => el && !drawerEl.contains(el) && isVisibleFocusable(el))
+    if (fallbackTarget) {
+      fallbackTarget.focus()
+    } else if (drawerEl.contains(document.activeElement)) {
+      document.activeElement.blur?.()
+    }
     drawerOverlay?.classList.remove('open')
     drawerEl.classList.remove('open')
     drawerEl.setAttribute('aria-hidden', 'true')
-    if (badgeBtn && !badgeBtn.classList.contains('hidden')) badgeBtn.focus()
+    drawerEl.inert = true
+    pendingDrawerPrevFocus = null
   }
 
   badgeBtn?.addEventListener('click', openPendingDrawer)
   drawerOverlay?.addEventListener('click', closePendingDrawer)
   drawerCloseBtn?.addEventListener('click', closePendingDrawer)
+  drawerEl?.addEventListener('keydown', event => {
+    if (!drawerEl.classList.contains('open')) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      closePendingDrawer()
+      return
+    }
+    if (event.key !== 'Tab') return
+    const focusable = [...drawerEl.querySelectorAll('button:not([disabled]), input:not([disabled]):not([hidden]), a[href], [tabindex]:not([tabindex="-1"])')]
+      .filter(el => !el.hidden && !el.classList.contains('hidden') && el.offsetParent !== null)
+    if (!focusable.length) return
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    if (event.shiftKey && (document.activeElement === first || !drawerEl.contains(document.activeElement))) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && (document.activeElement === last || !drawerEl.contains(document.activeElement))) {
+      event.preventDefault()
+      first.focus()
+    }
+  })
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && drawerEl?.classList.contains('open')) {
       event.preventDefault()
@@ -537,7 +579,6 @@ export function createResearchWorkflowsController({
     tabFileBtn?.setAttribute('aria-selected', String(!isId))
     panelIdentifier?.classList.toggle('hidden', !isId)
     panelFile?.classList.toggle('hidden', isId)
-    if (isId) requestAnimationFrame(() => identifierInput?.focus())
   }
 
   function setStatusMessage(el, text, kind = 'info') {

@@ -229,6 +229,7 @@
 }
 
 .citation-file-dropzone {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -245,9 +246,25 @@
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.citation-file-dropzone:hover {
+.citation-file-dropzone:hover,
+.citation-file-dropzone:focus-within {
   border-color: var(--control-accent);
   background: var(--bg-hover);
+}
+
+.citation-file-dropzone:focus-within {
+  outline: 2px solid color-mix(in srgb, var(--control-accent) 45%, transparent);
+  outline-offset: 2px;
+}
+
+.citation-file-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
 }
 
 .citation-file-selected-name {
@@ -344,7 +361,8 @@
   border-left: 1px solid var(--border-strong);
   box-shadow: var(--shadow-md);
   transform: translateX(100%);
-  transition: transform 0.22s ease;
+  visibility: hidden;
+  transition: transform 0.22s ease, visibility 0s linear 0.22s;
   display: flex;
   flex-direction: column;
   z-index: 1100;
@@ -352,6 +370,8 @@
 
 .pending-pdfs-drawer.open {
   transform: translateX(0);
+  visibility: visible;
+  transition: transform 0.22s ease, visibility 0s linear 0s;
 }
 
 .pending-pdfs-header {

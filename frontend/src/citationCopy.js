@@ -493,11 +493,10 @@ export function openBibliographyEditModal({ doc, bibliography = {}, t, saveBibli
       arxiv_id: arxivInput.value.trim() || null,
       url: urlInput.value.trim() || null,
     }
+    const originalCitekey = String(bib.citekey || '').trim()
     const nextCitekey = citekeyInput.value.trim()
-    if (nextCitekey) {
-      payload.citekey = nextCitekey
-    } else if (bib.citekey) {
-      payload.citekey = null
+    if (nextCitekey !== originalCitekey) {
+      payload.citekey = nextCitekey || null
     }
 
     try {

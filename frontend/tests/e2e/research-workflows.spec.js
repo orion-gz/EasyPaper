@@ -71,7 +71,10 @@ test('library row menu, detail bibliography editor, and bulk selection citation 
           json: { detail: { code: 'citation_citekey_duplicate', params: { citekey: 'duplicate2019' } } },
         })
       }
-      const updatedBib = { ...doc1.metadata.bibliography, ...patchPayload, citekey_locked: true }
+      const nextLocked = Object.hasOwn(patchPayload, 'citekey')
+        ? Boolean(patchPayload.citekey)
+        : Boolean(doc1.metadata.bibliography.citekey_locked)
+      const updatedBib = { ...doc1.metadata.bibliography, ...patchPayload, citekey_locked: nextLocked }
       doc1.metadata = { ...doc1.metadata, bibliography: updatedBib }
       return route.fulfill({ json: { status: 'success', bibliography: updatedBib, metadata: doc1.metadata } })
     }
@@ -113,6 +116,18 @@ test('library row menu, detail bibliography editor, and bulk selection citation 
   await page.locator('#lib-detail-citation-bar .overleaf-copy-cite-btn').click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('\\cite{vaswani2017attention}')
 
+  // Editing venue alone must NOT send citekey or silently lock an unlocked citekey
+  await page.locator('#lib-detail-bib-edit-btn').click()
+  await expect(page.locator('#bibliography-edit-modal')).toBeVisible()
+  await page.locator('#bib-edit-venue').fill('NeurIPS 2017')
+  await page.locator('#bibliography-edit-save-btn').click()
+  await expect(page.locator('#bibliography-edit-modal')).toHaveCount(0)
+  expect(Object.hasOwn(patchPayload, 'citekey')).toBe(false)
+  expect(patchPayload.venue).toBe('NeurIPS 2017')
+  await expect(page.locator('#lib-detail-qi-venue')).toContainText('NeurIPS 2017')
+  await expect(page.locator('#lib-detail-qi-citekey .lib-detail-citekey-lock')).toHaveCount(0)
+
+  // Explicitly editing citekey handles 409 duplicate error inline, then sends citekey and locks it
   await page.locator('#lib-detail-bib-edit-btn').click()
   await expect(page.locator('#bibliography-edit-modal')).toBeVisible()
   await page.locator('#bib-edit-citekey').fill('duplicate2019')
@@ -121,11 +136,9 @@ test('library row menu, detail bibliography editor, and bulk selection citation 
   await expect(page.locator('#bibliography-edit-error')).toContainText('duplicate2019')
 
   await page.locator('#bib-edit-citekey').fill('vaswani2017transformer')
-  await page.locator('#bib-edit-venue').fill('NeurIPS 2017')
   await page.locator('#bibliography-edit-save-btn').click()
   await expect(page.locator('#bibliography-edit-modal')).toHaveCount(0)
   expect(patchPayload.citekey).toBe('vaswani2017transformer')
-  expect(patchPayload.venue).toBe('NeurIPS 2017')
   await expect(page.locator('#lib-detail-qi-citekey')).toContainText('vaswani2017transformer')
   await expect(page.locator('#lib-detail-qi-citekey .lib-detail-citekey-lock')).toBeVisible()
   await page.locator('#lib-detail-close-btn').click()
@@ -217,6 +230,8 @@ test('DOI/arXiv import, BibTeX upload, and Pending PDFs drawer attach/retry/dele
 
   await gotoApp(page)
   await expect(page.locator('#lib-pending-pdfs-btn')).toBeHidden()
+  await expect(page.locator('#pending-pdfs-drawer')).toHaveAttribute('inert', '')
+  await expect(page.locator('#pending-pdfs-drawer')).toHaveAttribute('aria-hidden', 'true')
 
   // 1. Open Add Document -> DOI/arXiv/BibTeX card -> submit paywalled DOI -> Pending PDFs badge shows 1
   await page.locator('#lib-upload-btn').click()
@@ -229,11 +244,14 @@ test('DOI/arXiv import, BibTeX upload, and Pending PDFs drawer attach/retry/dele
   await expect(page.locator('#lib-pending-pdfs-btn')).toBeVisible()
   await expect(page.locator('#lib-pending-pdfs-count')).toHaveText('1')
 
-  // 2. Upload .bib file via second tab -> shows summary + Open Pending PDFs button
+  // 2. Upload .bib file via second tab -> verify file input is keyboard-reachable via Tab
   await page.locator('#lib-upload-btn').click()
   await page.locator('#lib-add-paper-btn').click()
   await page.locator('#document-source-citation').click()
   await page.locator('#citation-import-tab-file').click()
+  await page.locator('#citation-import-tab-file').focus()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('#citations-file-input')).toBeFocused()
   await page.locator('#citations-file-input').setInputFiles({
     name: 'refs.bib',
     mimeType: 'application/x-bibtex',
@@ -244,10 +262,20 @@ test('DOI/arXiv import, BibTeX upload, and Pending PDFs drawer attach/retry/dele
   await expect(page.locator('#citations-file-import-status')).toBeVisible()
   await expect(page.locator('#lib-pending-pdfs-count')).toHaveText('2')
 
-  // 3. Open Pending PDFs drawer -> Retry OA (fails cleanly) -> Attach PDF -> Remove remaining
+  // 3. Open Pending PDFs drawer -> verify inert cleared & Tab trap -> Retry OA -> Attach PDF -> Remove last & close safely
   await page.locator('.citation-import-open-pending-btn').click()
-  await expect(page.locator('#pending-pdfs-drawer.open')).toBeVisible()
+  const drawer = page.locator('#pending-pdfs-drawer')
+  await expect(drawer).toHaveClass(/open/)
+  await expect(drawer).not.toHaveAttribute('inert', '')
+  await expect(drawer).toHaveAttribute('aria-hidden', 'false')
+  await expect(page.locator('#pending-pdfs-close-btn')).toBeFocused()
   await expect(page.locator('.pending-pdf-card')).toHaveCount(2)
+
+  // Shift+Tab from first control wraps to last button inside drawer; Tab from last wraps back to close button
+  await page.keyboard.press('Shift+Tab')
+  await expect(page.locator('.pending-pdf-card[data-pending-id="pend-2"] .pending-pdf-delete-btn')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('#pending-pdfs-close-btn')).toBeFocused()
 
   const card1 = page.locator('.pending-pdf-card[data-pending-id="pend-1"]')
   await card1.locator('.pending-pdf-retry-oa-btn').click()
@@ -264,6 +292,34 @@ test('DOI/arXiv import, BibTeX upload, and Pending PDFs drawer attach/retry/dele
   await page.locator('.pending-pdf-card[data-pending-id="pend-2"] .pending-pdf-delete-btn').click()
   await expect(page.locator('.pending-pdf-card')).toHaveCount(0)
   await expect(page.locator('#lib-pending-pdfs-btn')).toBeHidden()
+
+  // Closing drawer after removing last item restores focus outside drawer (to visible #lib-upload-btn) and re-applies inert
+  await page.keyboard.press('Escape')
+  await expect(drawer).not.toHaveClass(/open/)
+  await expect(drawer).toHaveAttribute('aria-hidden', 'true')
+  await expect(drawer).toHaveAttribute('inert', '')
+  await expect(page.locator('#lib-upload-btn')).toBeFocused()
+})
+
+test('document source modal traps Tab focus cleanly in General Mode when citation source is hidden', async ({ page }) => {
+  await mockBaseRoutes(page, { workspaceSettings: { preferred_workspace_mode: 'general' } })
+  await gotoApp(page)
+  await page.locator('#lib-upload-btn').click()
+  await page.locator('#lib-add-paper-btn').click()
+  await expect(page.locator('#document-source-modal')).toBeVisible()
+  await expect(page.locator('#document-source-citation')).toBeHidden()
+  await expect(page.locator('#document-source-local')).toBeFocused()
+
+  // Tab from #document-source-web must wrap back to #document-source-close (skipping hidden citation card)
+  await page.locator('#document-source-web').focus()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('#document-source-close')).toBeFocused()
+
+  // Shift+Tab from #document-source-close must wrap back to #document-source-web
+  await page.keyboard.press('Shift+Tab')
+  await expect(page.locator('#document-source-web')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#document-source-modal')).toBeHidden()
 })
 
 test('viewer kebab/export menu, citation hover card, and Related Work sidebar copy & download BibTeX', async ({ page, context }) => {

@@ -687,10 +687,10 @@
       <div id="citation-import-panel-file" class="citation-import-panel hidden" role="tabpanel" aria-labelledby="citation-import-tab-file">
         <form id="citations-file-import-form" class="citation-import-form">
           <label class="citation-file-dropzone" for="citations-file-input">
+            <input id="citations-file-input" class="citation-file-input" type="file" accept=".bib,.bibtex,.json,.csl,.zip,application/zip,application/json" />
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
             <span data-i18n="library:citationImport.fileLabel">Choose a .bib, CSL-JSON (.json), or Zotero/JabRef .zip file</span>
             <span id="citations-file-selected-name" class="citation-file-selected-name" data-i18n="library:citationImport.noFileSelected">No file selected</span>
-            <input id="citations-file-input" type="file" accept=".bib,.bibtex,.json,.csl,.zip,application/zip,application/json" hidden />
           </label>
           <label class="checkbox-label">
             <input id="citations-fetch-oa-checkbox" type="checkbox" />
@@ -706,7 +706,7 @@
     </div>
   </div>
   <div id="pending-pdfs-overlay" class="pending-pdfs-overlay"></div>
-  <aside id="pending-pdfs-drawer" class="pending-pdfs-drawer" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="pending-pdfs-title">
+  <aside id="pending-pdfs-drawer" class="pending-pdfs-drawer" role="dialog" aria-modal="true" aria-hidden="true" inert aria-labelledby="pending-pdfs-title">
     <div class="pending-pdfs-header">
       <div>
         <h2 id="pending-pdfs-title"><span data-i18n="library:pendingPdfs.title">Pending PDFs</span> <span id="pending-pdfs-drawer-count" class="lib-pending-pdfs-count">0</span></h2>

@@ -20842,7 +20842,11 @@ const researchWorkflowsController = createResearchWorkflowsController({
 
 function openDocumentSourceModal() {
   const isGeneral = workspaceModeController.getMode() === 'general'
-  $('document-source-citation')?.classList.toggle('hidden', isGeneral)
+  const citationCard = $('document-source-citation')
+  if (citationCard) {
+    citationCard.classList.toggle('hidden', isGeneral)
+    citationCard.disabled = isGeneral
+  }
   $('document-source-modal')?.querySelector('.document-source-modal-content')?.classList.toggle('has-three-sources', !isGeneral)
   $('document-source-modal')?.querySelector('.document-source-body')?.classList.toggle('has-three-sources', !isGeneral)
   setModalVisible($('document-source-modal'), true, $('document-source-local'))
@@ -20870,6 +20874,7 @@ for (const modal of [$('document-source-modal'), $('url-import-modal')].filter(B
     if (event.key === 'Escape') { event.preventDefault(); setModalVisible(modal, false); return }
     if (event.key !== 'Tab') return
     const focusable = [...modal.querySelectorAll('button:not([disabled]),input:not([disabled])')]
+      .filter(el => !el.classList.contains('hidden') && el.offsetParent !== null)
     if (!focusable.length) return
     const first = focusable[0], last = focusable[focusable.length - 1]
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
