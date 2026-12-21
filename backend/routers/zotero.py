@@ -404,10 +404,15 @@ async def update_zotero_connection(
         # Persist API key in SecretStore BEFORE writing to SQLite so storage errors leave DB untouched.
         try:
             if cleaned_api_key is not None:
+                persist_secret = (
+                    bool(body.save_credentials)
+                    if body.save_credentials is not None
+                    else bool(secrets.availability().get("available"))
+                )
                 secrets.put(
                     secret_key_name,
                     {"api_key": cleaned_api_key},
-                    persist=bool(body.save_credentials),
+                    persist=persist_secret,
                 )
             elif body.save_credentials is not None:
                 try:
@@ -551,7 +556,13 @@ async def list_zotero_groups(
                         "fallback": "Zotero connection is not configured.",
                     },
                 )
-            raw_groups = await client.list_groups(user_id)
+            try:
+                raw_groups = await client.list_groups(user_id)
+            except ZoteroAPIError as exc:
+                # Personal-only API keys may lack group read permissions (HTTP 403).
+                if exc.status_code != 403:
+                    raise
+                raw_groups = []
     except ZoteroAPIError as exc:
         _raise_http_for_zotero_error(exc)
 

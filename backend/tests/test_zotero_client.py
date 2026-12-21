@@ -559,3 +559,46 @@ async def test_zotero_web_client_attachment_redirect_ssrf_guards(monkeypatch):
         pdf = await zclient.download_attachment_pdf("users/1", "PEEROK", max_bytes=1024)
         assert pdf == b"%PDF-1.7\npublic-ok"
 
+
+async def test_zotero_web_client_short_page_pagination_advances_by_actual_page_len():
+    """Important #7: _fetch_paginated must advance start by len(page_data) and stop on empty page."""
+    observed_starts: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        start = int(request.url.params.get("start", "0"))
+        observed_starts.append(start)
+        if request.url.path == "/users/77/items":
+            if start == 0:
+                return httpx.Response(
+                    200,
+                    json=[{"key": f"ITEM{i:03d}", "version": 5} for i in range(40)],
+                    headers={"Total-Results": "80", "Last-Modified-Version": "5"},
+                )
+            if start == 40:
+                return httpx.Response(
+                    200,
+                    json=[{"key": f"ITEM{i:03d}", "version": 5} for i in range(40, 80)],
+                    headers={"Total-Results": "80", "Last-Modified-Version": "5"},
+                )
+        if request.url.path == "/users/77/collections":
+            return httpx.Response(
+                200,
+                json=[],
+                headers={"Total-Results": "10", "Last-Modified-Version": "6"},
+            )
+        raise AssertionError(f"Unexpected request: {request.url}")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as raw:
+        client = ZoteroWebClient("short-page-secret", client=raw)
+        items, ver, not_mod = await client.fetch_items("users/77")
+        assert not_mod is False
+        assert ver == 5
+        assert len(items) == 80
+        assert observed_starts == [0, 40]
+        assert items[0]["key"] == "ITEM000" and items[-1]["key"] == "ITEM079"
+
+        cols, cver, cnot_mod = await client.fetch_collections("users/77")
+        assert cols == []
+        assert cver == 6
+        assert cnot_mod is False
+

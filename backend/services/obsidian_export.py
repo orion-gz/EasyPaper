@@ -103,7 +103,7 @@ _LEGACY_TARGET_LANG_ALIASES: dict[str, str] = {
     "ja": "일본어",
     "zh-Hans": "중국어",
 }
-_MODERN_TRANS_TAIL_RE = re.compile(r"_math[01]_table[01]_refs[01]$")
+_MODERN_TRANS_TAIL_RE = re.compile(r"_math[01]_table[01]_refs[01](?:_lab_[0-9a-f]+)?$")
 _SRC_TARGET_LANG_RE = re.compile(r"(?:^|_)src[^_]+_([^_]+)_")
 _VER_TARGET_LANG_RE = re.compile(r"[-_]v\d+_([^_]+)_")
 
@@ -254,7 +254,7 @@ def sanitize_obsidian_filename(name: str) -> str:
         return "untitled"
     head = cleaned.split(".", 1)[0].strip().upper()
     if head in _WINDOWS_RESERVED_NAMES:
-        cleaned = f"{cleaned}_note"
+        cleaned = _truncate_utf8(f"_{cleaned}", _MAX_STEM_CHARS, _MAX_STEM_UTF8_BYTES).strip(" .")
     return cleaned
 
 
@@ -269,7 +269,7 @@ def _sanitize_folder_segment(name: str, folder_id: str = "") -> str:
         return f"folder_{suffix}" if suffix else "folder"
     head = cleaned.split(".", 1)[0].strip().upper()
     if head in _WINDOWS_RESERVED_NAMES:
-        cleaned = f"{cleaned}_dir"
+        cleaned = _truncate_utf8(f"_{cleaned}", _MAX_FOLDER_CHARS, _MAX_FOLDER_UTF8_BYTES).strip(" .")
     return cleaned
 
 
@@ -617,6 +617,7 @@ def render_paper_markdown(
     concepts: list[str],
     linked_docs: list[dict],
     filename_map: dict[str, str] | None = None,
+    citekey_override: str | None = None,
     include_translation: bool = False,
     translations: dict[int, str] | None = None,
     ui_locale: str = "en",
@@ -639,8 +640,10 @@ def render_paper_markdown(
     single_line_title = re.sub(r"\s+", " ", raw_title).strip() or "Untitled"
 
     norm_bib = normalize_bibliography(raw_bib, fallback_title=single_line_title)
+    resolved_override = _sanitize_citekey(citekey_override) if citekey_override else ""
     citekey = (
-        _sanitize_citekey(raw_bib.get("citekey"))
+        resolved_override
+        or _sanitize_citekey(raw_bib.get("citekey"))
         or norm_bib.get("citekey")
         or generate_citekey(raw_bib, set())
     )
@@ -1317,6 +1320,15 @@ def export_obsidian_zip(
         folders_by_id = {f["id"]: f for f in db_list_folders(username)}
         doc_folder_map = db_get_document_folder_map(username)
 
+    # Pre-compute deduplicated BibTeX entries & citekeys so YAML frontmatter matches references.bib identically.
+    used_bib_keys: set[str] = set()
+    bib_entries: list[dict] = []
+    resolved_citekeys: dict[str, str] = {}
+    for doc in selected_docs:
+        entry = _doc_to_bibtex_entry(doc, used_bib_keys)
+        bib_entries.append(entry)
+        resolved_citekeys[doc["id"]] = entry["citekey"]
+
     buf = io.BytesIO()
     written_paths: set[str] = set()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -1334,6 +1346,7 @@ def export_obsidian_zip(
                 concepts=concepts_by_doc.get(did) or [],
                 linked_docs=linked_by_doc.get(did) or [],
                 filename_map=filename_map,
+                citekey_override=resolved_citekeys.get(did),
                 include_translation=include_translation,
                 translations=translations,
                 ui_locale=effective_locale,
@@ -1362,8 +1375,6 @@ def export_obsidian_zip(
             zf.writestr(rel_path, md_content.encode("utf-8"))
 
         if include_bibtex:
-            used_bib_keys: set[str] = set()
-            bib_entries = [_doc_to_bibtex_entry(doc, used_bib_keys) for doc in selected_docs]
             bib_text = serialize_bibtex(bib_entries)
             zf.writestr("references.bib", bib_text.encode("utf-8"))
 

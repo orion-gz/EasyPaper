@@ -99,15 +99,26 @@ def _request_is_strictly_local(request: Any) -> bool:
                 return False
             if lower_name == "host" and val_str:
                 try:
-                    host_only = urlsplit(f"http://{val_str}").hostname
+                    parsed = urlsplit(f"http://{val_str}")
+                    _ = parsed.port
                 except ValueError:
                     return False
-                if not _is_loopback_host(host_only, allow_test_aliases=("testserver",)):
+                if (
+                    parsed.username is not None
+                    or parsed.password is not None
+                    or parsed.path
+                    or parsed.query
+                    or parsed.fragment
+                ):
+                    return False
+                if not _is_loopback_host(parsed.hostname, allow_test_aliases=("testserver",)):
                     return False
 
     client = getattr(request, "client", None)
-    client_host = getattr(client, "host", None) if client is not None else None
-    if client_host is not None and not _is_loopback_host(client_host, allow_test_aliases=("testclient",)):
+    if client is None:
+        return False
+    client_host = getattr(client, "host", None)
+    if not _is_loopback_host(client_host, allow_test_aliases=("testclient",)):
         return False
 
     url = getattr(request, "url", None)
@@ -247,12 +258,15 @@ class ZoteroLocalClient:
                     code="zotero_local_invalid_response",
                 )
 
+            if not page_data:
+                break
+
             results.extend(page_data)
             total_results = _parse_int_header(response.headers, "Total-Results")
-            start += DEFAULT_PAGE_LIMIT
+            start += len(page_data)
 
             if total_results is not None:
-                if start >= total_results or len(page_data) == 0:
+                if start >= total_results:
                     break
             else:
                 if len(page_data) < DEFAULT_PAGE_LIMIT:

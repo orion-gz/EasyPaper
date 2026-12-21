@@ -127,8 +127,13 @@ class RemoteGateway:
                     or path == '/api/library/pending-imports'
                     or path.startswith('/api/library/pending-imports/')
                     or bool(re.fullmatch(r'/api/session/[^/]+', path))
+                    or (
+                        request.method == 'DELETE'
+                        and path not in ('/api/library/export-citations', '/api/library/export-obsidian')
+                        and bool(re.fullmatch(r'/api/library/[^/]+', path))
+                    )
                     or bool(re.fullmatch(
-                        r'/api/library/[^/]+(?:/(?:permanent|restore|title|tags|languages|processing-policy|reparse-preview|bibliography|user-tags|external-notes)(?:/.*)?)?',
+                        r'/api/library/[^/]+/(?:permanent|restore|title|tags|languages|processing-policy|reparse-preview|bibliography|user-tags|external-notes)(?:/.*)?',
                         path,
                     ))
                     or path == '/api/zotero'

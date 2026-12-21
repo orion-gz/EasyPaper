@@ -22,7 +22,9 @@ from services import bibliography as bibliography_service
 from services import web_import as web_import_service
 from services.auth import get_current_user
 from services.bibtex import (
+    STANDARD_ENTRY_TYPES,
     _extract_year,
+    _normalize_entry_type,
     parse_bibtex,
     parse_csl_json,
     serialize_bibtex,
@@ -85,6 +87,7 @@ _FORMAT_META: dict[str, tuple[str, str]] = {
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 _YEAR_IN_TEXT_RE = re.compile(r"\b((?:19|20)\d{2})\b")
 _HTML_TAG_RE = re.compile(r"<[A-Za-z][^>]*>")
+_DOWNLOAD_FORBIDDEN_RE = re.compile(r'[\x00-\x1f\x7f\\/:*?"<>|;]+')
 
 
 class ExportCitationsRequest(BaseModel):
@@ -174,6 +177,12 @@ def _safe_download_stem(name: str, fallback: str = "citations") -> str:
     return cleaned[:80] or fallback
 
 
+def _safe_unicode_download_stem(name: str, fallback: str = "citations") -> str:
+    cleaned = _DOWNLOAD_FORBIDDEN_RE.sub("_", (name or "").strip())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ._")
+    return cleaned[:80] or fallback
+
+
 def _content_disposition_attachment(filename: str, fallback_name: str) -> str:
     ascii_stem, ext = os.path.splitext(filename)
     safe_ascii = _safe_download_stem(ascii_stem, fallback=os.path.splitext(fallback_name)[0])
@@ -216,10 +225,20 @@ def _doc_to_export_entry(doc: dict, used_keys: set[str]) -> dict:
     return entry
 
 
-def _serialize_citations_response(entries: list[dict], fmt: str, filename_stem: str) -> Response:
+def _serialize_citations_response(
+    entries: list[dict],
+    fmt: str,
+    filename_stem: str,
+    *,
+    fallback_stem: str = "citations",
+) -> Response:
     media_type, ext = _FORMAT_META[fmt]
-    safe_stem = _safe_download_stem(filename_stem)
-    headers = {"Content-Disposition": f'attachment; filename="{safe_stem}{ext}"'}
+    unicode_stem = _safe_unicode_download_stem(filename_stem, fallback=fallback_stem)
+    headers = {
+        "Content-Disposition": _content_disposition_attachment(
+            f"{unicode_stem}{ext}", f"{fallback_stem}{ext}"
+        )
+    }
     if fmt == "bibtex":
         body = serialize_bibtex(entries)
     elif fmt == "ris":
@@ -260,11 +279,31 @@ def _pending_note_html_to_external_notes(note_html: Optional[str], source: str) 
     if not note_html or not note_html.strip():
         return []
     raw = note_html.strip()
+
+    src_lower = (source or "").strip().lower()
+    if "zotero" in src_lower:
+        note_source = "zotero"
+    elif src_lower in ("bibtex", "csl-json", "zip"):
+        note_source = "bibtex"
+    else:
+        note_source = "manual"
+
     if raw.startswith("["):
         try:
             parsed = json.loads(raw)
             if isinstance(parsed, list):
-                return normalize_external_notes(parsed)
+                prepared: list[dict] = []
+                for entry in parsed:
+                    if not isinstance(entry, dict):
+                        continue
+                    item = dict(entry)
+                    raw_item_src = str(item.get("source") or "").strip().lower()
+                    if not raw_item_src:
+                        item["source"] = note_source
+                    elif "zotero" in raw_item_src:
+                        item["source"] = "zotero"
+                    prepared.append(item)
+                return normalize_external_notes(prepared)
         except (TypeError, ValueError):
             pass
 
@@ -278,14 +317,6 @@ def _pending_note_html_to_external_notes(note_html: Optional[str], source: str) 
 
     if not content_md:
         return []
-
-    src_lower = (source or "").strip().lower()
-    if "zotero" in src_lower:
-        note_source = "zotero"
-    elif src_lower in ("bibtex", "csl-json", "zip"):
-        note_source = "bibtex"
-    else:
-        note_source = "manual"
 
     return normalize_external_notes(
         [{"source": note_source, "title": "", "content_md": content_md}]
@@ -642,28 +673,57 @@ async def export_citations_batch(
     if body.scope not in (None, "all", "selected", "folder", "research"):
         raise HTTPException(status_code=400, detail="유효하지 않은 내보내기 범위입니다.")
 
+    folder_id = (body.folder_id or "").strip() or None
     filename_stem = "easypaper-citations"
-    if body.doc_ids is not None:
+    fallback_stem = "easypaper-citations"
+
+    if body.scope == "selected":
+        if not body.doc_ids:
+            raise HTTPException(status_code=400, detail="내보낼 문서를 선택해 주세요.")
         unique_ids = list(dict.fromkeys(body.doc_ids))
         docs = require_owned_documents(unique_ids, current_user)
-    elif body.folder_id is not None:
-        folder = db_get_folder(body.folder_id, current_user)
+    elif body.scope == "folder":
+        if not folder_id:
+            raise HTTPException(status_code=400, detail="내보낼 폴더를 지정해 주세요.")
+        folder = db_get_folder(folder_id, current_user)
         if not folder:
             raise HTTPException(status_code=404, detail="폴더를 찾을 수 없습니다.")
-        folder_ids = _folder_subtree_ids(current_user, body.folder_id)
+        folder_ids = _folder_subtree_ids(current_user, folder_id)
         folder_map = db_get_document_folder_map(current_user)
         docs = [
             doc for doc in db_list_documents(current_user)
             if folder_map.get(doc["id"]) in folder_ids
         ]
-        filename_stem = _safe_download_stem(folder.get("name") or "folder-citations")
+        filename_stem = _safe_unicode_download_stem(folder.get("name") or "", fallback="folder-citations")
+        fallback_stem = "folder-citations"
+    elif body.scope == "all":
+        docs = db_list_documents(current_user)
+    elif body.scope == "research":
+        docs = db_list_documents(current_user, document_mode="research")
     else:
-        mode_filter = "research" if body.scope == "research" else None
-        docs = db_list_documents(current_user, document_mode=mode_filter)
+        if body.doc_ids is not None:
+            unique_ids = list(dict.fromkeys(body.doc_ids))
+            docs = require_owned_documents(unique_ids, current_user)
+        elif folder_id is not None:
+            folder = db_get_folder(folder_id, current_user)
+            if not folder:
+                raise HTTPException(status_code=404, detail="폴더를 찾을 수 없습니다.")
+            folder_ids = _folder_subtree_ids(current_user, folder_id)
+            folder_map = db_get_document_folder_map(current_user)
+            docs = [
+                doc for doc in db_list_documents(current_user)
+                if folder_map.get(doc["id"]) in folder_ids
+            ]
+            filename_stem = _safe_unicode_download_stem(folder.get("name") or "", fallback="folder-citations")
+            fallback_stem = "folder-citations"
+        else:
+            docs = db_list_documents(current_user)
 
     used_keys: set[str] = set()
     entries = [_doc_to_export_entry(doc, used_keys) for doc in docs]
-    return _serialize_citations_response(entries, fmt, filename_stem=filename_stem)
+    return _serialize_citations_response(
+        entries, fmt, filename_stem=filename_stem, fallback_stem=fallback_stem
+    )
 
 
 @router.post("/library/export-obsidian")
@@ -697,7 +757,7 @@ async def export_obsidian_vault_zip(
             doc for doc in db_list_documents(current_user)
             if folder_map.get(doc["id"]) in folder_ids
         ]
-        filename_stem = _safe_download_stem(folder.get("name") or "obsidian-vault", fallback="obsidian-vault")
+        filename_stem = _safe_unicode_download_stem(folder.get("name") or "", fallback="obsidian-vault")
     elif req.scope == "all":
         docs = db_list_documents(current_user)
     elif req.scope == "research":
@@ -716,7 +776,7 @@ async def export_obsidian_vault_zip(
                 doc for doc in db_list_documents(current_user)
                 if folder_map.get(doc["id"]) in folder_ids
             ]
-            filename_stem = _safe_download_stem(folder.get("name") or "obsidian-vault", fallback="obsidian-vault")
+            filename_stem = _safe_unicode_download_stem(folder.get("name") or "", fallback="obsidian-vault")
         else:
             docs = db_list_documents(current_user)
 
@@ -1155,7 +1215,14 @@ async def list_pending_imports(
 ):
     """List pending PDF imports owned by the current user."""
     items = db_list_pending_imports(current_user, status=status)
-    return {"pending_imports": items, "total": len(items)}
+    sanitized_items: list[dict] = []
+    for item in items:
+        row = dict(item)
+        bib = row.get("bibliography")
+        if isinstance(bib, dict) and any(str(k).startswith("_") for k in bib):
+            row["bibliography"] = {k: v for k, v in bib.items() if not str(k).startswith("_")}
+        sanitized_items.append(row)
+    return {"pending_imports": sanitized_items, "total": len(sanitized_items)}
 
 
 @router.post("/library/pending-imports/{pending_id}/attach-pdf")
@@ -1183,6 +1250,7 @@ async def attach_pdf_to_pending_import(
         folder_id = None
 
     bib = dict(pending.get("bibliography") or {})
+    zotero_link_ctx = bib.pop("_zotero_pending_link", None)
     if not bib.get("title") and pending.get("title"):
         bib["title"] = pending["title"]
     external_notes = _pending_note_html_to_external_notes(
@@ -1203,6 +1271,15 @@ async def attach_pdf_to_pending_import(
         )
     except ValueError as exc:
         raise _map_ingest_value_error(exc) from exc
+
+    if pending.get("source") in ("zotero_web", "zotero_local"):
+        from services.zotero_sync import link_promoted_pending_import
+        link_promoted_pending_import(
+            current_user,
+            pending,
+            ingested,
+            zotero_link_ctx=zotero_link_ctx if isinstance(zotero_link_ctx, dict) else None,
+        )
 
     db_delete_pending_import(pending_id, current_user)
     return {
@@ -1225,6 +1302,7 @@ async def retry_oa_fetch_for_pending_import(
         raise HTTPException(status_code=404, detail="대기 중인 가져오기 항목을 찾을 수 없습니다.")
 
     bib = dict(pending.get("bibliography") or {})
+    zotero_link_ctx = bib.pop("_zotero_pending_link", None)
     if not bib.get("title") and pending.get("title"):
         bib["title"] = pending["title"]
 
@@ -1278,6 +1356,14 @@ async def retry_oa_fetch_for_pending_import(
                 external_notes=external_notes or None,
                 document_mode="research",
             )
+            if pending.get("source") in ("zotero_web", "zotero_local"):
+                from services.zotero_sync import link_promoted_pending_import
+                link_promoted_pending_import(
+                    current_user,
+                    pending,
+                    ingested,
+                    zotero_link_ctx=zotero_link_ctx if isinstance(zotero_link_ctx, dict) else None,
+                )
             db_delete_pending_import(pending_id, current_user)
             return {
                 "status": "imported",
@@ -1510,6 +1596,28 @@ async def patch_library_bibliography(
     merged = dict(existing_bib)
     for field in fields_set - {"citekey", "citekey_locked"}:
         merged[field] = getattr(body, field)
+
+    if "venue" in fields_set:
+        effective_type = _normalize_entry_type(merged.get("entry_type"))
+        if effective_type not in STANDARD_ENTRY_TYPES:
+            effective_type = "misc"
+        venue_val = (str(body.venue).strip() or None) if body.venue is not None else None
+        merged["venue"] = venue_val
+        if effective_type in ("inproceedings", "incollection"):
+            if "booktitle" not in fields_set:
+                merged["booktitle"] = venue_val
+            if "journal" not in fields_set:
+                merged["journal"] = None
+        elif effective_type == "article":
+            if "journal" not in fields_set:
+                merged["journal"] = venue_val
+            if "booktitle" not in fields_set:
+                merged["booktitle"] = None
+        else:
+            if "booktitle" not in fields_set:
+                merged["booktitle"] = None
+            if "journal" not in fields_set:
+                merged["journal"] = None
 
     keep_locked_citekey: Optional[str] = None
     if "citekey" in fields_set:

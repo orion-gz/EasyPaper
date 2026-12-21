@@ -241,7 +241,7 @@ _YEAR_RE = re.compile(r"\b(\d{4})\b")
 _PAGE_RANGE_RE = re.compile(r"\s*(?:---?|[–—−])\s*")
 _SIMPLE_PAGE_RANGE_RE = re.compile(r"^([A-Za-z]?\d+)-([A-Za-z]?\d+)$")
 _ACRONYM_TOKEN_RE = re.compile(r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*")
-_CITEKEY_UNSAFE_RE = re.compile(r"[\s,{}\"()=\\]+")
+_CITEKEY_UNSAFE_RE = re.compile(r"[\s,{}\"()=\\#%~]+")
 _VERBATIM_ESCAPABLE: frozenset[str] = frozenset({"\\", "{", "}", "_", "%", "&", "#"})
 _MAX_ACCENT_DEPTH = 64
 

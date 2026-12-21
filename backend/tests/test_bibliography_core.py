@@ -622,6 +622,7 @@ def test_remote_gateway_offline_blocks_track2_mutations(tmp_path):
         assert client.post("/api/library/pending-imports/p1/attach-pdf").status_code == 409
         assert client.post("/api/library/pending-imports/p1/fetch-oa").status_code == 409
         assert client.delete("/api/library/pending-imports/p1").status_code == 409
+        assert client.delete("/api/library/doc1").status_code == 409
         assert client.patch("/api/library/doc1/bibliography", json={"citekey": "k1"}).status_code == 409
         assert client.put("/api/library/doc1/user-tags", json={"tags": ["a"]}).status_code == 409
         assert client.put("/api/library/doc1/external-notes", json={"notes": []}).status_code == 409
@@ -630,10 +631,13 @@ def test_remote_gateway_offline_blocks_track2_mutations(tmp_path):
         assert client.delete("/api/zotero/connection").status_code == 409
         assert client.post("/api/zotero/conflicts/c1/resolve", json={"resolution": "keep_local"}).status_code == 409
 
-        # Read-only GET routes remain allowed in offline mode
+        # Read-only GET routes and read-only local batch/single export POST routes remain allowed in offline mode
         assert client.get("/api/library/doc1/bibliography").status_code == 200
         assert client.get("/api/library/pending-imports").status_code == 200
         assert client.get("/api/zotero/connection").status_code == 200
+        assert client.post("/api/library/export-citations", json={"scope": "all", "format": "bibtex"}).status_code == 200
+        assert client.post("/api/library/export-obsidian", json={"scope": "all"}).status_code == 200
+        assert client.post("/api/library/doc1/export-obsidian", json={}).status_code == 200
 
     # Verify main.app exposes app.state.desktop_connections
     import main as main_module

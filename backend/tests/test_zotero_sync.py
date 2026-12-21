@@ -1130,7 +1130,7 @@ async def test_managed_child_note_external_notes_and_note_edit_resolutions(isola
 # ── 7. Deletion policies, local_only exclusion, single-authority, 429, Lab ───
 
 
-async def test_deletion_policies_local_only_exclusion_and_single_authority(isolated_dirs):
+async def test_deletion_policies_local_only_exclusion_and_single_authority(isolated_dirs, monkeypatch):
     db = isolated_dirs["db"]
     alice = "alice"
     bob = "bob"
@@ -1150,6 +1150,12 @@ async def test_deletion_policies_local_only_exclusion_and_single_authority(isola
     assert exc_offline.value.status_code == 409
     assert exc_offline.value.detail["code"] == "zotero_delegated_to_remote"
 
+    # Fail immediately if web_import.fetch_url is ever invoked for local_only items
+    def _forbid_local_only_fetch(url: str, *args, **kwargs):
+        raise AssertionError(f"web_import.fetch_url must never be called for local_only docs: {url}")
+
+    monkeypatch.setattr("services.web_import.fetch_url", _forbid_local_only_fetch)
+
     # Seed alice's connection & bob's separate paper for Lab Mode isolation check
     db.db_upsert_zotero_connection(
         alice,
@@ -1168,7 +1174,19 @@ async def test_deletion_policies_local_only_exclusion_and_single_authority(isola
         bib={"citekey": "bob2026secret", "entry_type": "article", "title": "Bob Secret Paper", "year": 2026},
     )
 
-    # Seed alice's local_only document -> MUST be excluded with zero outbound calls
+    # Seed a Zotero-linked folder and place alice-local-only INSIDE it -> MUST still be excluded!
+    db.db_create_folder("folder-linked-lo", alice, "Linked Folder", None, "#64748b")
+    db.db_upsert_zotero_link(
+        alice,
+        "collection",
+        "folder-linked-lo",
+        "user:107",
+        "COL_LINKED",
+        last_synced_version=1,
+        base_snapshot={"name": "Linked Folder", "parent_collection_key": None},
+    )
+
+    # Seed alice's local_only document inside the Zotero-linked folder -> MUST be excluded with zero outbound calls
     _seed_doc(
         isolated_dirs,
         "alice-local-only",
@@ -1179,12 +1197,15 @@ async def test_deletion_policies_local_only_exclusion_and_single_authority(isola
             "entry_type": "article",
             "title": "Confidential Local Only Paper",
             "year": 2026,
+            "arxiv_id": "2601.99999",
         },
         processing_policy="local_only",
+        folder_id="folder-linked-lo",
     )
 
     fake = FakeZoteroWebClient()
     lib = fake.ensure_library("users/107", version=2)
+    lib["collections"] = [_zotero_collection("COL_LINKED", "Linked Folder", version=2)]
     lib["items"] = [
         _zotero_item("REM_TRASH", 2, title="Will Be Trashed Remotely", doi="10.1000/rem-trash"),
         _zotero_pdf_attachment("ATT_RT", "REM_TRASH", version=2),
@@ -1192,24 +1213,26 @@ async def test_deletion_policies_local_only_exclusion_and_single_authority(isola
         _zotero_pdf_attachment("ATT_RU", "REM_UNLINK", version=2),
         _zotero_item("REM_CONFLICT", 2, title="Edit Vs Remote Delete", doi="10.1000/rem-conflict"),
         _zotero_pdf_attachment("ATT_RC", "REM_CONFLICT", version=2),
+        _zotero_item("REM_FLIP_LO", 2, title="Flipped To Local Only Before Remote Delete", doi="10.1000/rem-flip-lo"),
+        _zotero_pdf_attachment("ATT_FL", "REM_FLIP_LO", version=2),
         _zotero_item("LOC_UNLINK", 2, title="Local Trash Unlink Only", doi="10.1000/loc-unlink"),
         _zotero_pdf_attachment("ATT_LU", "LOC_UNLINK", version=2),
         _zotero_item("LOC_MIRROR", 2, title="Local Trash Mirror", doi="10.1000/loc-mirror"),
         _zotero_pdf_attachment("ATT_LM", "LOC_MIRROR", version=2),
     ]
-    for att_k in ("ATT_RT", "ATT_RU", "ATT_RC", "ATT_LU", "ATT_LM"):
+    for att_k in ("ATT_RT", "ATT_RU", "ATT_RC", "ATT_FL", "ATT_LU", "ATT_LM"):
         lib["pdfs"][att_k] = _make_pdf_bytes(att_k)
 
     # Dry run first: zero DB writes & zero outbound writes, counts accurate
     dry_summary = await sync_user_library(alice, dry_run=True, web_client=fake)
     assert dry_summary["excluded_local_only"] == 1
-    assert db.db_list_zotero_links(alice) == []
+    assert db.db_list_zotero_links(alice, entity_type="item") == []
     assert not any(c[0] in ("write_items", "patch_item", "write_collections") for c in fake.calls)
 
     # Real initial sync
     fake.calls.clear()
     s1 = await sync_user_library(alice, web_client=fake)
-    assert s1["pulled"] == 5
+    assert s1["pulled"] == 6
     assert s1["excluded_local_only"] == 1
     # Zero outbound calls for local_only or bob's doc
     assert not any(c[0] in ("write_items", "patch_item") for c in fake.calls)
@@ -1225,10 +1248,25 @@ async def test_deletion_policies_local_only_exclusion_and_single_authority(isola
     rc_meta["bibliography"] = {**rc_meta["bibliography"], "year": 2025}
     db.db_update_document_metadata(rc_doc["id"], rc_meta)
 
-    # Remotely delete REM_TRASH and REM_CONFLICT (policy=trash)
+    # Flip previously synced REM_FLIP_LO to local_only AND edit its title locally before remote deletion
+    flip_doc_id = links_by_key["REM_FLIP_LO"]
+    flip_doc = db.db_get_document(flip_doc_id)
+    flip_meta = dict(flip_doc["metadata"])
+    flip_meta["bibliography"] = {**flip_meta["bibliography"], "title": "Confidential Local Only Edit"}
+    db.db_update_document_metadata(flip_doc_id, flip_meta)
+    db.db_update_processing_policy(flip_doc_id, "local_only")
+    db.db_upsert_zotero_link(alice, "note", flip_doc_id, "user:107", "NOTE_FLIP_LO", last_synced_version=2)
+
+    # Remotely delete REM_TRASH, REM_CONFLICT, and REM_FLIP_LO (policy=trash)
     lib["version"] = 3
-    lib["items"] = [i for i in lib["items"] if i["key"] not in ("REM_TRASH", "REM_CONFLICT")]
-    lib["deleted"] = {"collections": [], "items": ["REM_TRASH", "REM_CONFLICT"], "searches": [], "tags": [], "settings": []}
+    lib["items"] = [i for i in lib["items"] if i["key"] not in ("REM_TRASH", "REM_CONFLICT", "REM_FLIP_LO")]
+    lib["deleted"] = {
+        "collections": [],
+        "items": ["REM_TRASH", "REM_CONFLICT", "REM_FLIP_LO"],
+        "searches": [],
+        "tags": [],
+        "settings": [],
+    }
 
     # Locally trash LOC_UNLINK while local_delete_policy == 'unlink_only'
     db.db_soft_delete_document(links_by_key["LOC_UNLINK"])
@@ -1236,16 +1274,22 @@ async def test_deletion_policies_local_only_exclusion_and_single_authority(isola
     fake.calls.clear()
     s2 = await sync_user_library(alice, web_client=fake)
     assert s2["conflicts_opened"] == 1
-    assert s2["excluded_local_only"] == 1
+    assert s2["excluded_local_only"] == 2
 
     # REM_TRASH moved to EasyPaper trash & unlinked
     assert db.db_get_document(links_by_key["REM_TRASH"])["is_deleted"] == 1
     assert db.db_get_zotero_link_by_local(alice, "item", links_by_key["REM_TRASH"]) is None
 
-    # REM_CONFLICT NOT trashed; edit_vs_remote_delete conflict opened
+    # REM_FLIP_LO (flipped to local_only) is NEVER soft-deleted and NEVER opens a conflict; only stale links removed
+    assert db.db_get_document(flip_doc_id)["is_deleted"] == 0
+    assert db.db_get_zotero_link_by_local(alice, "item", flip_doc_id) is None
+    assert db.db_get_zotero_link_by_local(alice, "note", flip_doc_id) is None
+
+    # REM_CONFLICT NOT trashed; edit_vs_remote_delete conflict opened ONLY for REM_CONFLICT
     assert db.db_get_document(links_by_key["REM_CONFLICT"])["is_deleted"] == 0
     open_c = db.db_list_zotero_conflicts(alice, status="open")
     assert len(open_c) == 1
+    assert open_c[0]["local_id"] == links_by_key["REM_CONFLICT"]
     assert open_c[0]["conflict_kind"] == "edit_vs_remote_delete"
 
     # Lab Mode cross-user isolation: bob cannot resolve alice's conflict
@@ -1999,5 +2043,392 @@ async def test_handwritten_note_preserved_alongside_field_edit_conflict(isolated
     await sync_user_library(username, web_client=fake)
     refreshed2 = db.db_get_document(doc_id)
     assert any("Crucial hand-written note v2" in n["content_md"] for n in refreshed2["metadata"].get("external_notes") or [])
+
+
+async def test_zotero_pending_import_promotion_creates_link_and_preserves_metadata_without_duplication(
+    test_client, isolated_dirs, monkeypatch
+):
+    """Critical #1: Promoting Zotero Web (personal + group) and Local pending_imports via
+    attach-pdf and fetch-oa must create zotero_links, preserve secondary_collection_keys & all
+    hand-written notes, never leak _zotero_pending_link, and cause zero write_items duplicates."""
+    from services.web_import import FetchResult
+
+    db = isolated_dirs["db"]
+    username = "testuser"
+    db.db_upsert_zotero_connection(
+        username,
+        user_id="210",
+        group_ids=["910"],
+        allow_group_folder_push=False,
+        enabled=True,
+        prefer_local_api=False,
+        sync_notes=True,
+        sync_tags=True,
+        sync_collections=True,
+        sync_pdfs=True,
+    )
+
+    fake = FakeZoteroWebClient()
+    personal_lib = fake.ensure_library("users/210", version=5)
+    personal_lib["collections"] = [
+        _zotero_collection("PCOL_1", "Personal Primary", version=5),
+        _zotero_collection("PCOL_2", "Personal Secondary", version=5),
+    ]
+    personal_lib["items"] = [
+        _zotero_item(
+            "P_NOPDF",
+            5,
+            item_type="journalArticle",
+            title="Personal PDF-less Paper",
+            date="2024",
+            publication_title="JMLR",
+            doi="10.1000/personal-nopdf",
+            extra="Custom-Field: keep-me",
+            creators=[
+                {"creatorType": "author", "firstName": "Ada", "lastName": "Lovelace"},
+                {"creatorType": "editor", "firstName": "Charles", "lastName": "Babbage"},
+            ],
+            collections=["PCOL_1", "PCOL_2"],
+            tags=[{"tag": "manual-p", "type": 0}, {"tag": "auto-p", "type": 1}],
+        ),
+        _zotero_note("PNOTE_1", "P_NOPDF", "<p>Personal note one</p>", version=5),
+        _zotero_note("PNOTE_2", "P_NOPDF", "<p>Personal note two</p>", version=5),
+        _zotero_item(
+            "P_OA_RETRY",
+            5,
+            item_type="conferencePaper",
+            title="Personal OA Retry Paper",
+            date="2025",
+            proceedings_title="ICLR",
+            url="https://arxiv.org/abs/2501.00001",
+            collections=["PCOL_1", "PCOL_2"],
+            tags=[{"tag": "oa-tag", "type": 0}],
+        ),
+        _zotero_note("OANOTE_1", "P_OA_RETRY", "<p>OA note one</p>", version=5),
+        _zotero_note("OANOTE_2", "P_OA_RETRY", "<p>OA note two</p>", version=5),
+    ]
+
+    group_lib = fake.ensure_library("groups/910", version=7)
+    group_lib["collections"] = [
+        _zotero_collection("GCOL_1", "Group Primary", version=7),
+        _zotero_collection("GCOL_2", "Group Secondary", version=7),
+    ]
+    group_lib["items"] = [
+        _zotero_item(
+            "G_NOPDF",
+            7,
+            item_type="conferencePaper",
+            title="Group PDF-less Paper",
+            date="2025",
+            proceedings_title="NeurIPS",
+            doi="10.1000/group-nopdf",
+            collections=["GCOL_1", "GCOL_2"],
+            tags=[{"tag": "manual-g", "type": 0}, {"tag": "auto-g", "type": 1}],
+        ),
+        _zotero_note("GNOTE_1", "G_NOPDF", "<p>Group note alpha</p>", version=7),
+        _zotero_note("GNOTE_2", "G_NOPDF", "<p>Group note beta</p>", version=7),
+    ]
+
+    # 1. Pull queues all 3 PDF-less items (OA fetch temporarily fails during pull)
+    oa_ready = {"ok": False}
+
+    def fake_fetch_url(url: str):
+        if not oa_ready["ok"]:
+            raise RuntimeError("temporary OA outage")
+        return FetchResult("remote_pdf", url, "application/pdf", {}, content=_make_pdf_bytes("Personal OA Retry Paper"))
+
+    monkeypatch.setattr("services.web_import.fetch_url", fake_fetch_url)
+
+    s1 = await sync_user_library(username, web_client=fake)
+    assert s1["pending_pdfs"] == 3
+    assert s1["pulled"] == 0
+
+    # API list endpoint must not expose private _zotero_pending_link key
+    list_res = test_client.get("/api/library/pending-imports")
+    assert list_res.status_code == 200, list_res.text
+    for item in list_res.json()["pending_imports"]:
+        assert "_zotero_pending_link" not in (item.get("bibliography") or {})
+
+    pending_by_ext = {p["external_key"]: p for p in db.db_list_pending_imports(username)}
+    assert set(pending_by_ext.keys()) == {"P_NOPDF", "P_OA_RETRY", "G_NOPDF"}
+
+    # 2. Promote P_NOPDF & G_NOPDF via attach-pdf, and P_OA_RETRY via fetch-oa
+    p_attach = test_client.post(
+        f"/api/library/pending-imports/{pending_by_ext['P_NOPDF']['id']}/attach-pdf",
+        files={"file": ("personal.pdf", _make_pdf_bytes("Personal PDF-less Paper"), "application/pdf")},
+    )
+    assert p_attach.status_code == 200, p_attach.text
+    p_doc_id = p_attach.json()["doc_id"]
+
+    g_attach = test_client.post(
+        f"/api/library/pending-imports/{pending_by_ext['G_NOPDF']['id']}/attach-pdf",
+        files={"file": ("group.pdf", _make_pdf_bytes("Group PDF-less Paper"), "application/pdf")},
+    )
+    assert g_attach.status_code == 200, g_attach.text
+    g_doc_id = g_attach.json()["doc_id"]
+
+    oa_ready["ok"] = True
+    oa_retry = test_client.post(
+        f"/api/library/pending-imports/{pending_by_ext['P_OA_RETRY']['id']}/fetch-oa",
+    )
+    assert oa_retry.status_code == 200, oa_retry.text
+    assert oa_retry.json()["status"] == "imported"
+    oa_doc_id = oa_retry.json()["doc_id"]
+    oa_link = db.db_get_zotero_link_by_local(username, "item", oa_doc_id)
+    assert oa_link is not None
+    assert oa_link["zotero_library"] == "user:210"
+    assert oa_link["zotero_key"] == "P_OA_RETRY"
+    assert oa_link["base_snapshot"]["secondary_collection_keys"] == ["PCOL_2"]
+    oa_notes = db.db_get_document(oa_doc_id)["metadata"].get("external_notes") or []
+    assert {n["zotero_key"] for n in oa_notes} == {"OANOTE_1", "OANOTE_2"}
+
+    # Verify links, preserved metadata, and both hand-written notes for each doc
+    p_doc = db.db_get_document(p_doc_id)
+    assert "_zotero_pending_link" not in p_doc["metadata"]["bibliography"]
+    p_notes = p_doc["metadata"].get("external_notes") or []
+    assert len(p_notes) == 2
+    assert {n["zotero_key"] for n in p_notes} == {"PNOTE_1", "PNOTE_2"}
+    assert all(n["source"] == "zotero" for n in p_notes)
+    assert any("Personal note one" in n["content_md"] for n in p_notes)
+    assert any("Personal note two" in n["content_md"] for n in p_notes)
+
+    p_link = db.db_get_zotero_link_by_local(username, "item", p_doc_id)
+    assert p_link is not None
+    assert p_link["zotero_library"] == "user:210"
+    assert p_link["zotero_key"] == "P_NOPDF"
+    assert p_link["last_synced_version"] == 5
+    assert p_link["base_snapshot"]["secondary_collection_keys"] == ["PCOL_2"]
+    assert p_link["base_snapshot"]["remote_auto_tags"] == ["auto-p"]
+    assert p_link["base_snapshot"]["remote_item_type"] == "journalArticle"
+    assert p_link["base_snapshot"]["unmanaged_extra_lines"] == ["Custom-Field: keep-me"]
+    assert p_link["base_snapshot"]["non_author_creators"] == [
+        {"creatorType": "editor", "firstName": "Charles", "lastName": "Babbage"}
+    ]
+
+    g_doc = db.db_get_document(g_doc_id)
+    assert "_zotero_pending_link" not in g_doc["metadata"]["bibliography"]
+    g_notes = g_doc["metadata"].get("external_notes") or []
+    assert len(g_notes) == 2
+    assert {n["zotero_key"] for n in g_notes} == {"GNOTE_1", "GNOTE_2"}
+    assert any("Group note alpha" in n["content_md"] for n in g_notes)
+    assert any("Group note beta" in n["content_md"] for n in g_notes)
+
+    g_link = db.db_get_zotero_link_by_local(username, "item", g_doc_id)
+    assert g_link is not None
+    assert g_link["zotero_library"] == "group:910"
+    assert g_link["zotero_key"] == "G_NOPDF"
+    assert g_link["last_synced_version"] == 7
+    assert g_link["base_snapshot"]["secondary_collection_keys"] == ["GCOL_2"]
+
+    # 3. Next sync cycle (pull returns 304): ZERO write_items / patch_item calls!
+    fake.calls.clear()
+    s2 = await sync_user_library(username, web_client=fake)
+    assert s2["pushed"] == 0
+    assert not any(c[0] == "write_items" for c in fake.calls), f"Unexpected duplicate write_items: {fake.calls}"
+    assert not any(c[0] == "patch_item" for c in fake.calls), f"Unexpected patch_item: {fake.calls}"
+
+    # Links and secondary_collection_keys remain completely intact after next sync
+    p_link_after = db.db_get_zotero_link_by_local(username, "item", p_doc_id)
+    g_link_after = db.db_get_zotero_link_by_local(username, "item", g_doc_id)
+    assert p_link_after["zotero_library"] == "user:210"
+    assert p_link_after["base_snapshot"]["secondary_collection_keys"] == ["PCOL_2"]
+    assert g_link_after["zotero_library"] == "group:910"
+    assert g_link_after["base_snapshot"]["secondary_collection_keys"] == ["GCOL_2"]
+
+    # 4. Also verify zotero_local pending import promotion preserves zotero_links and both notes
+    local = FakeZoteroLocalClient()
+    local.collections = [
+        _zotero_collection("LCOL_A", "Local Primary", version=3),
+        _zotero_collection("LCOL_B", "Local Secondary", version=3),
+    ]
+    local.items = [
+        _zotero_item(
+            "L_NOPDF",
+            3,
+            title="Local PDF-less Paper",
+            date="2023",
+            proceedings_title="ICLR",
+            collections=["LCOL_A", "LCOL_B"],
+            tags=[{"tag": "local-tag", "type": 0}],
+        ),
+    ]
+    local.children["L_NOPDF"] = [
+        _zotero_note("LN_1", "L_NOPDF", "<p>Local note first</p>", version=3),
+        _zotero_note("LN_2", "L_NOPDF", "<p>Local note second</p>", version=3),
+    ]
+    loc_res = await import_from_zotero_local(username, fetch_pdfs=False, local_client=local)
+    assert loc_res["pending_pdfs"] == 1
+    loc_pending = next(p for p in db.db_list_pending_imports(username) if p["external_key"] == "L_NOPDF")
+    loc_attach = test_client.post(
+        f"/api/library/pending-imports/{loc_pending['id']}/attach-pdf",
+        files={"file": ("local.pdf", _make_pdf_bytes("Local PDF-less Paper"), "application/pdf")},
+    )
+    assert loc_attach.status_code == 200, loc_attach.text
+    loc_doc_id = loc_attach.json()["doc_id"]
+    loc_link = db.db_get_zotero_link_by_local(username, "item", loc_doc_id)
+    assert loc_link is not None
+    assert loc_link["zotero_library"] == "user:210"
+    assert loc_link["zotero_key"] == "L_NOPDF"
+    assert loc_link["base_snapshot"]["secondary_collection_keys"] == ["LCOL_B"]
+    loc_notes = db.db_get_document(loc_doc_id)["metadata"].get("external_notes") or []
+    assert len(loc_notes) == 2
+    assert {n["zotero_key"] for n in loc_notes} == {"LN_1", "LN_2"}
+
+
+async def test_remote_collection_deletion_unlink_only_does_not_resurrect(isolated_dirs):
+    """Important #2: Deleting a Zotero collection under remote_delete_policy=='unlink_only'
+    must keep the local folder, create a tombstone, and NOT recreate the collection on Zotero."""
+    db = isolated_dirs["db"]
+    username = "alice"
+    db.db_upsert_zotero_connection(
+        username,
+        user_id="212",
+        enabled=True,
+        prefer_local_api=False,
+        sync_collections=True,
+        sync_notes=False,
+        remote_delete_policy="unlink_only",
+    )
+
+    fake = FakeZoteroWebClient()
+    lib = fake.ensure_library("users/212", version=2)
+    lib["collections"] = [_zotero_collection("COL_KEEP_LOCAL", "Survey Papers", version=2)]
+
+    # 1. Initial sync pulls COL_KEEP_LOCAL into a local folder
+    await sync_user_library(username, web_client=fake)
+    folders = db.db_list_folders(username)
+    assert len(folders) == 1
+    folder_id = folders[0]["id"]
+    assert db.db_get_zotero_link_by_local(username, "collection", folder_id) is not None
+
+    # 2. Delete COL_KEEP_LOCAL remotely on Zotero
+    lib["version"] = 3
+    lib["collections"] = []
+    lib["deleted"] = {"collections": ["COL_KEEP_LOCAL"], "items": [], "searches": [], "tags": [], "settings": []}
+
+    fake.calls.clear()
+    await sync_user_library(username, web_client=fake)
+
+    # Local folder MUST survive, collection link removed, tombstone written, ZERO write_collections!
+    assert db.db_get_folder(folder_id, username) is not None
+    assert db.db_get_zotero_link_by_local(username, "collection", folder_id) is None
+    tombstone = db.db_get_zotero_link_by_local(username, "collection_unlinked", folder_id)
+    assert tombstone is not None
+    assert not any(c[0] == "write_collections" for c in fake.calls), f"Resurrected collection: {fake.calls}"
+
+    # 3. Subsequent sync ALSO does not resurrect the unlinked folder
+    fake.calls.clear()
+    await sync_user_library(username, web_client=fake)
+    assert not any(c[0] == "write_collections" for c in fake.calls)
+
+    # 4. Unlinking the connection cleans up the tombstone automatically
+    db.db_delete_zotero_connection(username, delete_links=True)
+    assert db.db_list_zotero_links(username) == []
+
+
+async def test_edit_vs_remote_delete_keep_local_guards_group_push_resolves_collection_and_clears_note_link(
+    isolated_dirs,
+):
+    """Important #4: edit_vs_remote_delete + keep_local must reject group fallback when
+    user_id is missing, resolve the local folder's collection in target_lib, and
+    unconditionally clear any stale managed note link."""
+    db = isolated_dirs["db"]
+    username = "alice"
+
+    # Case A: group:* conflict with allow_group_folder_push=False and missing user_id -> 409
+    # (Reproduce empty user_id via an existing connection updated to blank user_id, as well as no connection row)
+    _seed_doc(
+        isolated_dirs,
+        "doc-grp-noredir",
+        username,
+        "Group Doc No Personal ID",
+        bib={"citekey": "grp2026noredir", "entry_type": "article", "title": "Group Doc No Personal ID", "year": 2026},
+    )
+    c_grp = db.db_create_zotero_conflict(
+        username,
+        "item",
+        "doc-grp-noredir",
+        "group:888",
+        "G_DEL_1",
+        "edit_vs_remote_delete",
+        base={},
+        local={"bibliography": {"title": "Group Doc No Personal ID"}},
+        remote={"deleted": True},
+    )
+    fake = FakeZoteroWebClient()
+    fake.ensure_library("groups/888", version=2)
+    with pytest.raises(HTTPException) as exc_grp:
+        await resolve_zotero_conflict(username, c_grp["id"], "keep_local", web_client=fake)
+    assert exc_grp.value.status_code == 409
+    assert exc_grp.value.detail["code"] == "zotero_group_push_disabled"
+    assert not any(c[0] == "write_items" for c in fake.calls)
+
+    # Also verify empty string user_id on an existing connection row still raises 409 (never leaks to group:888)
+    db.db_upsert_zotero_connection(username, user_id="temp", group_ids=["888"], allow_group_folder_push=False)
+    db.db_upsert_zotero_connection(username, user_id="")
+    with pytest.raises(HTTPException) as exc_grp_blank:
+        await resolve_zotero_conflict(username, c_grp["id"], "keep_local", web_client=fake)
+    assert exc_grp_blank.value.status_code == 409
+    assert exc_grp_blank.value.detail["code"] == "zotero_group_push_disabled"
+    assert not any(c[0] == "write_items" for c in fake.calls)
+
+    # Case B: Personal library conflict with mapped local folder AND stale same-library note link
+    db.db_upsert_zotero_connection(
+        username,
+        user_id="211",
+        allow_group_folder_push=False,
+        enabled=True,
+        sync_collections=True,
+    )
+    db.db_create_folder("folder-recreate", username, "Transformers", None, "#3b82f6")
+    db.db_upsert_zotero_link(
+        username,
+        "collection",
+        "folder-recreate",
+        "user:211",
+        "COL_P_REC",
+        last_synced_version=2,
+        base_snapshot={"name": "Transformers", "parent_collection_key": None},
+    )
+    _seed_doc(
+        isolated_dirs,
+        "doc-recreate-1",
+        username,
+        "Recreated Paper With Folder",
+        bib={"citekey": "rec2026paper", "entry_type": "article", "title": "Recreated Paper With Folder", "year": 2026},
+        folder_id="folder-recreate",
+    )
+    db.db_upsert_zotero_link(username, "item", "doc-recreate-1", "user:211", "OLD_ITEM_K", last_synced_version=3)
+    db.db_upsert_zotero_link(username, "note", "doc-recreate-1", "user:211", "OLD_NOTE_K", last_synced_version=3)
+    c_pers = db.db_create_zotero_conflict(
+        username,
+        "item",
+        "doc-recreate-1",
+        "user:211",
+        "OLD_ITEM_K",
+        "edit_vs_remote_delete",
+        base={},
+        local={"bibliography": {"title": "Recreated Paper With Folder"}},
+        remote={"deleted": True},
+    )
+
+    fake.ensure_library("users/211", version=4)
+    fake.calls.clear()
+    resolved = await resolve_zotero_conflict(username, c_pers["id"], "keep_local", web_client=fake)
+    assert resolved["status"] == "resolved"
+
+    write_calls = [c for c in fake.calls if c[0] == "write_items"]
+    assert len(write_calls) == 1
+    assert write_calls[0][1] == "users/211"
+    assert write_calls[0][2][0]["collections"] == ["COL_P_REC"]
+
+    new_item_link = db.db_get_zotero_link_by_local(username, "item", "doc-recreate-1")
+    assert new_item_link is not None
+    assert new_item_link["zotero_library"] == "user:211"
+    assert new_item_link["zotero_key"] != "OLD_ITEM_K"
+    assert new_item_link["base_snapshot"]["primary_collection_key"] == "COL_P_REC"
+
+    # Stale managed note link MUST be deleted unconditionally even when target_lib == library_key!
+    assert db.db_get_zotero_link_by_local(username, "note", "doc-recreate-1") is None
 
 

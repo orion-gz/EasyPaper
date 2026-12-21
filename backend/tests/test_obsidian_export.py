@@ -806,3 +806,120 @@ def test_obsidian_translation_selects_preferred_language_with_modern_cache_suffi
     assert "English target translation" in res_en.text
     assert "한국어 최신 번역 텍스트" not in res_en.text
 
+
+def test_obsidian_lab_mode_translation_windows_reserved_dots_unicode_folder_and_citekey_parity(
+    test_client, isolated_dirs
+):
+    """Important #8: Lab Mode _lab_<hex> translation suffix, Windows reserved names with dots,
+    Unicode folder RFC 5987 Content-Disposition, and frontmatter/references.bib citekey parity."""
+    from urllib.parse import unquote
+    from services.document_policy import translation_cache_suffix
+    from services.obsidian_export import _sanitize_folder_segment, sanitize_obsidian_filename
+
+    # 1. Windows reserved names with dots must be prefixed with "_"
+    assert sanitize_obsidian_filename("CON") == "_CON"
+    assert sanitize_obsidian_filename("CON.1") == "_CON.1"
+    assert sanitize_obsidian_filename("COM1.txt") == "_COM1.txt"
+    assert _sanitize_folder_segment("AUX.2") == "_AUX.2"
+    assert _sanitize_folder_segment("NUL.bak") == "_NUL.bak"
+
+    db = isolated_dirs["db"]
+
+    # 2. Lab Mode translation suffix matches preferred target language
+    _seed_doc(
+        isolated_dirs,
+        "doc-lab-trans",
+        "testuser",
+        "Lab Mode Translation Paper",
+        bib={"citekey": "lab2026trans", "title": "Lab Mode Translation Paper"},
+    )
+    db.db_update_document_languages("doc-lab-trans", "en", "ko")
+    ko_lab_suffix = (
+        translation_cache_suffix("research", "research_paper", "ko", "academic", True, True, True, source_lang="en")
+        + "_lab_deadbeef01"
+    )
+    ja_lab_suffix = (
+        translation_cache_suffix("research", "research_paper", "ja", "academic", True, True, True, source_lang="en")
+        + "_lab_cafebabe02"
+    )
+    db.db_save_translation("doc-lab-trans", 1, json.dumps({"translation": "한국어 랩 모드 번역"}), suffix=ko_lab_suffix)
+    db.db_save_translation("doc-lab-trans", 1, json.dumps({"translation": "日本語ラボ翻訳"}), suffix=ja_lab_suffix)
+    with db.get_db() as conn:
+        conn.execute(
+            "UPDATE translations SET saved_at = '2026-01-01T00:00:00+00:00' WHERE doc_id = ? AND suffix = ?",
+            ("doc-lab-trans", ko_lab_suffix),
+        )
+        conn.execute(
+            "UPDATE translations SET saved_at = '2026-12-20T00:00:00+00:00' WHERE doc_id = ? AND suffix = ?",
+            ("doc-lab-trans", ja_lab_suffix),
+        )
+        conn.commit()
+
+    lab_res = test_client.post(
+        "/api/library/doc-lab-trans/export-obsidian",
+        json={"include_translation": True, "ui_locale": "en"},
+    )
+    assert lab_res.status_code == 200, lab_res.text
+    assert "한국어 랩 모드 번역" in lab_res.text
+    assert "日本語ラボ翻訳" not in lab_res.text
+
+    # 3. Unicode folder download name + colliding citekey frontmatter/references.bib parity
+    db.db_create_folder("folder-kr", "testuser", "딥러닝 논문", None, "#3b82f6")
+    _seed_doc(
+        isolated_dirs,
+        "doc-col-1",
+        "testuser",
+        "Colliding Paper Alpha",
+        bib={
+            "citekey": "smith2024paper",
+            "citekey_locked": True,
+            "entry_type": "article",
+            "title": "Colliding Paper Alpha",
+            "authors": ["John Smith"],
+            "year": 2024,
+        },
+        folder_id="folder-kr",
+    )
+    _seed_doc(
+        isolated_dirs,
+        "doc-col-2",
+        "testuser",
+        "Colliding Paper Beta",
+        bib={
+            "citekey": "smith2024paper",
+            "citekey_locked": True,
+            "entry_type": "article",
+            "title": "Colliding Paper Beta",
+            "authors": ["John Smith"],
+            "year": 2024,
+        },
+        folder_id="folder-kr",
+    )
+
+    zip_res = test_client.post(
+        "/api/library/export-obsidian",
+        json={"scope": "folder", "folder_id": "folder-kr", "include_bibtex": True, "ui_locale": "en"},
+    )
+    assert zip_res.status_code == 200, zip_res.text
+    cd = zip_res.headers["content-disposition"]
+    assert 'filename="easypaper-obsidian-vault.zip"' in cd
+    assert "filename*=UTF-8''" in cd
+    utf8_name = unquote(cd.split("filename*=UTF-8''", 1)[1].split(";", 1)[0].strip())
+    assert utf8_name == "딥러닝 논문.zip"
+
+    with zipfile.ZipFile(io.BytesIO(zip_res.content), "r") as zf:
+        bib_entries = parse_bibtex(zf.read("references.bib").decode("utf-8"))
+        bib_keys = {e["title"]: e["citekey"] for e in bib_entries}
+        assert len(set(bib_keys.values())) == 2
+
+        md_keys: dict[str, str] = {}
+        for name in zf.namelist():
+            if not name.endswith(".md"):
+                continue
+            text = zf.read(name).decode("utf-8")
+            fm_block = text.split("---", 2)[1]
+            fm = yaml.safe_load(fm_block)
+            md_keys[fm["title"]] = fm["citekey"]
+
+        assert md_keys == bib_keys
+

@@ -948,3 +948,92 @@ async def test_scheduler_two_tick_persists_cooldown_on_api_and_unexpected_errors
     b_count2 = await zotero_sync.run_zotero_scheduler_tick(local_app, now=clock["now"])
     assert b_count2 == 0
     assert bob_calls["count"] == 1
+
+
+def test_list_zotero_groups_personal_only_403_returns_empty_and_401_fails(
+    test_client, isolated_dirs, monkeypatch
+):
+    """Important #5: GET /api/zotero/groups must return empty list on HTTP 403
+    for personal-only API keys (matching POST /api/zotero/test) while failing on 401."""
+    from main import app
+    from routers import zotero as zotero_router
+
+    db = isolated_dirs["db"]
+    monkeypatch.setattr(lab, "settings", lambda: {"enabled": False})
+    monkeypatch.setattr(app.state, "desktop_connections", None, raising=False)
+    db.db_upsert_zotero_connection("testuser", user_id="12345", enabled=True)
+    secrets.put("zotero:testuser", {"api_key": "personal-only-key"}, persist=False)
+
+    status_box = {"status": 403}
+
+    class FakeGroupsClient:
+        def __init__(self, api_key: str):
+            self.api_key = api_key
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def list_groups(self, user_id: str):
+            raise ZoteroAPIError(
+                f"Zotero authentication failed (HTTP {status_box['status']})",
+                status_code=status_box["status"],
+                code="zotero_auth_failed",
+            )
+
+    monkeypatch.setattr(zotero_router, "ZoteroWebClient", FakeGroupsClient)
+
+    res_403 = test_client.get("/api/zotero/groups")
+    assert res_403.status_code == 200, res_403.text
+    assert res_403.json() == {"user_id": "12345", "groups": []}
+
+    status_box["status"] = 401
+    res_401 = test_client.get("/api/zotero/groups")
+    assert res_401.status_code == 400, res_401.text
+    assert res_401.json()["code"] == "zotero_auth_failed"
+
+
+def test_partial_put_api_key_without_save_credentials_preserves_persisted_secret(
+    test_client, isolated_dirs, monkeypatch
+):
+    """Important #6: Rotating api_key via partial PUT /api/zotero/connection with
+    save_credentials omitted must keep persisting the secret when secure storage is available,
+    while explicit save_credentials=False still switches to RAM-only and removes the file."""
+    from cryptography.fernet import Fernet
+    from main import app
+
+    monkeypatch.setattr(lab, "settings", lambda: {"enabled": False})
+    monkeypatch.setattr(app.state, "desktop_connections", None, raising=False)
+
+    fernet_key = Fernet.generate_key().decode()
+    monkeypatch.setenv("EASYPAPER_CONNECTION_KEY", fernet_key)
+
+    # 1. Initial persisted save
+    first = test_client.put(
+        "/api/zotero/connection",
+        json={"user_id": "222", "api_key": "initial-persisted-key", "save_credentials": True},
+    )
+    assert first.status_code == 200, first.text
+    secret_path = secrets.path("zotero:testuser")
+    assert secret_path.is_file()
+
+    # 2. Partial PUT rotating api_key with save_credentials OMITTED -> persists new key
+    rotated = test_client.put(
+        "/api/zotero/connection",
+        json={"api_key": "rotated-persisted-key"},
+    )
+    assert rotated.status_code == 200, rotated.text
+    assert secret_path.is_file()
+    secrets.memory.clear()
+    assert secrets.get("zotero:testuser").get("api_key") == "rotated-persisted-key"
+
+    # 3. Explicit save_credentials=False removes persisted file and keeps RAM-only
+    ram_only = test_client.put(
+        "/api/zotero/connection",
+        json={"api_key": "ram-only-secret-key", "save_credentials": False},
+    )
+    assert ram_only.status_code == 200, ram_only.text
+    assert not secret_path.exists()
+    assert secrets.get("zotero:testuser").get("api_key") == "ram-only-secret-key"

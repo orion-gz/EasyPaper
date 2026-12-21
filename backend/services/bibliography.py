@@ -75,7 +75,7 @@ _LATIN_TRANSLITERATIONS = str.maketrans(
     }
 )
 
-_CITEKEY_UNSAFE_RE = re.compile(r"[\s,{}\"()=\\]+")
+_CITEKEY_UNSAFE_RE = re.compile(r"[\s,{}\"()=\\#%~]+")
 _ARXIV_MODERN_ID = r"\d{4}\.\d{4,5}(?:v\d+)?"
 _ARXIV_LEGACY_ID = r"[a-z-]+(?:\.[A-Za-z]{2})?/\d{7}(?:v\d+)?"
 _ARXIV_ANY_ID = rf"(?:{_ARXIV_MODERN_ID}|{_ARXIV_LEGACY_ID})"

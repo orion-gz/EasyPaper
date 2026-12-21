@@ -340,3 +340,58 @@ async def test_zotero_local_status_errors_validation_and_lifecycle():
         assert owned._client.timeout.read == pytest.approx(30.0)
         assert owned._client.is_closed is False
     assert owned._client.is_closed is True
+
+
+async def test_zotero_local_host_injection_missing_client_and_short_page_pagination(monkeypatch):
+    """Important #7: Reject malformed Host headers with userinfo/path/query/fragment,
+    fail closed when request.client is None, and advance pagination by len(page_data)."""
+    import config
+    from services import lab
+
+    monkeypatch.setattr(lab, "settings", lambda: {"enabled": False})
+    monkeypatch.delenv("EASYPAPER_DESKTOP", raising=False)
+    monkeypatch.setattr(config, "APP_HOST", "127.0.0.1")
+    app = _make_app(desktop_enabled=None)
+
+    for bad_host in (
+        "evil.com@127.0.0.1",
+        "user:pass@127.0.0.1:8000",
+        "127.0.0.1/evil",
+        "127.0.0.1?foo=1",
+        "127.0.0.1#frag",
+        "127.0.0.1:notaport",
+    ):
+        assert is_local_instance(
+            app,
+            _make_request(headers={"Host": bad_host}, url_hostname=None),
+        ) is False, f"Expected Host={bad_host!r} to be rejected"
+
+    # Missing request.client fails closed
+    assert is_local_instance(app, _make_request(client_host=None)) is False
+
+    # Short-page pagination: server returns 40 + 40 items when Total-Results: 80
+    observed_starts: list[int] = []
+
+    def short_page_handler(request: httpx.Request) -> httpx.Response:
+        start = int(request.url.params.get("start", "0"))
+        observed_starts.append(start)
+        if start == 0:
+            return httpx.Response(
+                200,
+                json=[{"key": f"I{i:03d}"} for i in range(40)],
+                headers={"Total-Results": "80"},
+            )
+        if start == 40:
+            return httpx.Response(
+                200,
+                json=[{"key": f"I{i:03d}"} for i in range(40, 80)],
+                headers={"Total-Results": "80"},
+            )
+        return httpx.Response(200, json=[], headers={"Total-Results": "80"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(short_page_handler)) as raw:
+        local = ZoteroLocalClient(client=raw)
+        items = await local.fetch_items()
+        assert len(items) == 80
+        assert observed_starts == [0, 40]
+        assert items[0]["key"] == "I000" and items[-1]["key"] == "I079"

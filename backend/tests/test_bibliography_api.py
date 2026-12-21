@@ -1112,3 +1112,105 @@ def test_import_identifier_rejects_disabled_general_mode_before_network_or_db(
     assert db.db_list_pending_imports("testuser") == []
 
 
+def test_patch_venue_syncs_booktitle_journal_and_export_citations_strict_scope_and_unicode_cd(
+    test_client, isolated_dirs
+):
+    """Important #8 & #9: PATCH venue syncs/clears booktitle & journal for BibTeX output,
+    export-citations strictly validates scope, and Unicode folder names are preserved in RFC 5987."""
+    from urllib.parse import unquote
+
+    db = isolated_dirs["db"]
+    db.db_create_folder("folder-uni", "testuser", "강화학습 폴더", None, "#22c55e")
+    _seed_doc(
+        isolated_dirs,
+        "doc-venue",
+        "testuser",
+        "Venue Sync Paper",
+        bib={
+            "citekey": "venue2025paper",
+            "entry_type": "inproceedings",
+            "title": "Venue Sync Paper",
+            "authors": ["Ada Lovelace"],
+            "year": 2025,
+            "venue": "OldConf",
+            "booktitle": "OldConf",
+            "journal": "StaleJournal",
+        },
+        folder_id="folder-uni",
+    )
+
+    # 1a. PATCH venue on inproceedings -> updates booktitle & clears stale journal
+    p1 = test_client.patch("/api/library/doc-venue/bibliography", json={"venue": "ICML 2026"})
+    assert p1.status_code == 200, p1.text
+    bib1 = p1.json()["bibliography"]
+    assert bib1["venue"] == "ICML 2026"
+    assert bib1["booktitle"] == "ICML 2026"
+    assert bib1["journal"] is None
+    exp1 = test_client.get("/api/library/doc-venue/citation?format=bibtex")
+    assert exp1.status_code == 200
+    assert "booktitle = {ICML 2026}" in exp1.text
+    assert "OldConf" not in exp1.text
+    assert "StaleJournal" not in exp1.text
+
+    # 1b. PATCH venue + entry_type=article -> updates journal & clears stale booktitle
+    p2 = test_client.patch(
+        "/api/library/doc-venue/bibliography",
+        json={"entry_type": "article", "venue": "Nature Machine Intelligence"},
+    )
+    assert p2.status_code == 200, p2.text
+    bib2 = p2.json()["bibliography"]
+    assert bib2["journal"] == "Nature Machine Intelligence"
+    assert bib2["booktitle"] is None
+    exp2 = test_client.get("/api/library/doc-venue/citation?format=bibtex")
+    assert "journal = {Nature Machine Intelligence}" in exp2.text
+    assert "ICML 2026" not in exp2.text
+
+    # 1c. PATCH venue + entry_type=misc -> clears stale journal & booktitle; exports howpublished
+    p3 = test_client.patch(
+        "/api/library/doc-venue/bibliography",
+        json={"entry_type": "misc", "venue": "arXiv preprint"},
+    )
+    assert p3.status_code == 200, p3.text
+    bib3 = p3.json()["bibliography"]
+    assert bib3["venue"] == "arXiv preprint"
+    assert bib3["journal"] is None
+    assert bib3["booktitle"] is None
+    exp3 = test_client.get("/api/library/doc-venue/citation?format=bibtex")
+    assert "howpublished = {arXiv preprint}" in exp3.text
+    assert "Nature Machine Intelligence" not in exp3.text
+
+    # 2. Strict scope validation on POST /api/library/export-citations
+    assert test_client.post(
+        "/api/library/export-citations",
+        json={"scope": "selected", "format": "bibtex"},
+    ).status_code == 400
+    assert test_client.post(
+        "/api/library/export-citations",
+        json={"scope": "selected", "doc_ids": [], "format": "bibtex"},
+    ).status_code == 400
+    assert test_client.post(
+        "/api/library/export-citations",
+        json={"scope": "folder", "format": "bibtex"},
+    ).status_code == 400
+    assert test_client.post(
+        "/api/library/export-citations",
+        json={"scope": "folder", "folder_id": "   ", "format": "bibtex"},
+    ).status_code == 400
+    assert test_client.post(
+        "/api/library/export-citations",
+        json={"scope": "unknown_scope", "format": "bibtex"},
+    ).status_code == 400
+
+    # 3. Unicode folder download filename preserved via RFC 5987 filename*=UTF-8''
+    uni_res = test_client.post(
+        "/api/library/export-citations",
+        json={"scope": "folder", "folder_id": "folder-uni", "format": "bibtex"},
+    )
+    assert uni_res.status_code == 200, uni_res.text
+    cd = uni_res.headers["content-disposition"]
+    assert 'filename="folder-citations.bib"' in cd
+    assert "filename*=UTF-8''" in cd
+    utf8_name = unquote(cd.split("filename*=UTF-8''", 1)[1].split(";", 1)[0].strip())
+    assert utf8_name == "강화학습 폴더.bib"
+
+

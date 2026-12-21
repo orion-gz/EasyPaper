@@ -582,12 +582,15 @@ class ZoteroWebClient:
                     redact_secret=self._api_key,
                 )
 
+            if not page_data:
+                break
+
             results.extend(page_data)
             total_results = _parse_int_header(response.headers, "Total-Results")
-            start += DEFAULT_PAGE_LIMIT
+            start += len(page_data)
 
             if total_results is not None:
-                if start >= total_results or len(page_data) == 0:
+                if start >= total_results:
                     break
             else:
                 if len(page_data) < DEFAULT_PAGE_LIMIT:

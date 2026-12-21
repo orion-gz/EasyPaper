@@ -1562,6 +1562,9 @@ def _upsert_collections_from_zotero(
                 base_snapshot=snap,
                 local_hash=_sha256_obj({"name": col_name, "parent_id": target_parent_id}),
             )
+            unlinked_tombstone = db_get_zotero_link_by_local(username, "collection_unlinked", folder_id)
+            if unlinked_tombstone is not None:
+                db_delete_zotero_link(unlinked_tombstone["id"], username=username)
 
     return col_to_folder, synced_count
 
@@ -2034,6 +2037,15 @@ def _process_remote_deletions(
                     db_delete_zotero_link(nl["id"], username=username)
             continue
 
+        if has_local_only([doc]):
+            # Privacy boundary: never soft-delete a local_only doc or expose its local metadata in a conflict.
+            if not dry_run:
+                db_delete_zotero_link(item_link["id"], username=username)
+                nl = db_get_zotero_link_by_local(username, "note", doc_id)
+                if nl:
+                    db_delete_zotero_link(nl["id"], username=username)
+            continue
+
         if policy == "unlink_only":
             if not dry_run:
                 db_delete_zotero_link(item_link["id"], username=username)
@@ -2093,9 +2105,22 @@ def _process_remote_deletions(
         if col_link is None:
             continue
         if not dry_run:
+            folder_id = col_link["local_id"]
             db_delete_zotero_link(col_link["id"], username=username)
             if policy == "trash":
-                db_delete_folder(col_link["local_id"], username, delete_papers=False)
+                db_delete_folder(folder_id, username, delete_papers=False)
+            elif policy == "unlink_only":
+                # Persist an unlinked-folder tombstone so subsequent push phases do not resurrect it on Zotero.
+                db_upsert_zotero_link(
+                    username,
+                    "collection_unlinked",
+                    folder_id,
+                    "unlinked",
+                    f"unlinked:{folder_id}",
+                    last_synced_version=0,
+                    base_snapshot={"deleted_library": library_key, "deleted_collection_key": ckey},
+                    local_hash="",
+                )
 
 
 # ── Pull Phase (Per Library) ─────────────────────────────────────────────────
@@ -2567,23 +2592,51 @@ async def _pull_library(
                 summary["pulled"] += 1
                 continue
 
-        # No obtainable PDF -> queue in pending_imports
-        first_note_html = None
-        if item_notes:
-            first_note_html = str(_unwrap_zotero_data(item_notes[0]).get("note") or "") or None
-        _upsert_pending_import(
-            username,
-            source="zotero_web",
-            external_key=zkey,
-            bib=remote_bib_full,
-            folder_id=primary_folder_id if sync_collections else None,
-            tags=remote_effective_tags if sync_tags else [],
-            note_html=first_note_html,
-            pdf_url=oa_url,
-            existing_by_ext=existing_pending_by_ext,
-            dry_run=dry_run,
+        # No obtainable PDF -> queue in pending_imports preserving Zotero link context & all notes
+        existing_pending_row = existing_pending_by_ext.get(zkey)
+        existing_pending_lib = (
+            ((existing_pending_row.get("bibliography") or {}).get("_zotero_pending_link") or {}).get("zotero_library")
+            if isinstance(existing_pending_row, dict)
+            else None
         )
-        summary["pending_pdfs"] += 1
+        if not (
+            isinstance(existing_pending_lib, str)
+            and existing_pending_lib.startswith("user:")
+            and library_key.startswith("group:")
+        ):
+            pending_bib = {
+                **remote_bib_full,
+                "_zotero_pending_link": {
+                    "zotero_library": library_key,
+                    "zotero_key": zkey,
+                    "last_synced_version": zver,
+                    "base_snapshot": {
+                        "bibliography": remote_bib,
+                        "user_tags": remote_effective_tags if sync_tags else [],
+                        "remote_auto_tags": remote_auto_tags,
+                        "primary_collection_key": remote_primary_col,
+                        "secondary_collection_keys": remote_secondary_cols,
+                        "pushed_ai_tags": [],
+                        "remote_item_type": remote_item_type,
+                        "unmanaged_extra_lines": remote_unmanaged_extra,
+                        "non_author_creators": remote_non_author_creators,
+                    },
+                },
+            }
+            pending_note_html = json.dumps(ext_notes, ensure_ascii=False) if ext_notes else None
+            _upsert_pending_import(
+                username,
+                source="zotero_web",
+                external_key=zkey,
+                bib=pending_bib,
+                folder_id=primary_folder_id if sync_collections else None,
+                tags=remote_effective_tags if sync_tags else [],
+                note_html=pending_note_html,
+                pdf_url=oa_url,
+                existing_by_ext=existing_pending_by_ext,
+                dry_run=dry_run,
+            )
+            summary["pending_pdfs"] += 1
 
     # 4. Process notes attached to ALREADY-LINKED items that were NOT themselves in top_level_items
     if sync_notes:
@@ -2711,6 +2764,10 @@ async def _push_folders(
         return folder_to_col, pushed_versions, pushed_counts
 
     allow_group_push = bool(conn.get("allow_group_folder_push", False))
+    unlinked_folder_ids = {
+        l["local_id"]
+        for l in db_list_zotero_links(username, entity_type="collection_unlinked")
+    }
     folders = _topological_sort_folders(db_list_folders(username))
 
     for folder in folders:
@@ -2719,6 +2776,8 @@ async def _push_folders(
         parent_id = folder.get("parent_id")
 
         if link is None:
+            if fid in unlinked_folder_ids:
+                continue
             # Brand-new local folder ALWAYS pushes exclusively to personal library!
             parent_col_key = folder_to_col.get((personal_library, parent_id)) if parent_id else None
             payload = {"name": folder["name"], "parentCollection": parent_col_key or False}
@@ -3580,11 +3639,16 @@ async def _resolve_zotero_conflict_locked(
             },
         )
 
+    can_redirect_group_recreate = (
+        kind == "edit_vs_remote_delete"
+        and resolution == "keep_local"
+        and bool(str(conn.get("user_id") or "").strip())
+    )
     if (
         needs_remote_write
         and library_key.startswith("group:")
         and not conn.get("allow_group_folder_push")
-        and not (kind == "edit_vs_remote_delete" and resolution == "keep_local")
+        and not can_redirect_group_recreate
     ):
         raise HTTPException(
             status_code=409,
@@ -3894,19 +3958,54 @@ async def _resolve_zotero_conflict_locked(
                 meta = _doc_metadata(doc)
                 bib_full = _doc_to_bibliography(doc)
                 bib_synced = _extract_synced_bib(bib_full)
+                sync_tags = bool(conn.get("sync_tags", True))
+                sync_collections = bool(conn.get("sync_collections", True))
                 local_user_tags = normalize_user_tags(meta.get("user_tags") or [])
-                outbound_tags = _build_outbound_zotero_tags(
-                    local_user_tags,
-                    ai_tags=_extract_ai_tags(meta) if conn.get("push_ai_tags") else [],
-                    remote_auto_tags=[],
-                    sync_auto_tags=bool(conn.get("sync_auto_tags")),
+                local_ai_tags = _extract_ai_tags(meta) if conn.get("push_ai_tags") else []
+                outbound_tags = (
+                    _build_outbound_zotero_tags(
+                        local_user_tags,
+                        ai_tags=local_ai_tags,
+                        remote_auto_tags=[],
+                        sync_auto_tags=bool(conn.get("sync_auto_tags")),
+                    )
+                    if sync_tags
+                    else []
                 )
-                target_lib = (
-                    f"user:{conn['user_id']}"
-                    if (library_key.startswith("group:") and not conn.get("allow_group_folder_push") and conn.get("user_id"))
-                    else library_key
+                personal_uid = str(conn.get("user_id") or "").strip()
+                if library_key.startswith("group:") and not conn.get("allow_group_folder_push"):
+                    if not personal_uid:
+                        raise HTTPException(
+                            status_code=409,
+                            detail={
+                                "code": "zotero_group_push_disabled",
+                                "params": {},
+                                "fallback": "Pushing changes to a Zotero Group Library requires enabling allow_group_folder_push.",
+                            },
+                        )
+                    target_lib = f"user:{personal_uid}"
+                else:
+                    target_lib = library_key
+
+                local_primary_col: Optional[str] = None
+                if sync_collections:
+                    doc_folder_id = db_get_document_folder_map(username).get(doc_id)
+                    if doc_folder_id:
+                        target_col_links = db_list_zotero_links(
+                            username, entity_type="collection", zotero_library=target_lib
+                        )
+                        folder_to_target_col = {l["local_id"]: l["zotero_key"] for l in target_col_links}
+                        if target_lib.startswith("user:"):
+                            for l in db_list_zotero_links(
+                                username, entity_type="collection", zotero_library=_LOCAL_LIBRARY_KEY
+                            ):
+                                folder_to_target_col.setdefault(l["local_id"], l["zotero_key"])
+                        local_primary_col = folder_to_target_col.get(doc_folder_id)
+
+                outbound_cols = [local_primary_col] if local_primary_col else []
+                payload = bibliography_to_zotero_item(
+                    bib_full, tags=outbound_tags, collections=outbound_cols
                 )
-                payload = bibliography_to_zotero_item(bib_full, tags=outbound_tags, collections=[])
                 resp = await client.write_items(_library_key_to_prefix(target_lib), [payload])
                 new_key, new_ver, fail = _extract_write_result(resp, 0)
                 if fail is not None or not new_key:
@@ -3914,7 +4013,7 @@ async def _resolve_zotero_conflict_locked(
                 if link:
                     db_delete_zotero_link(link["id"], username=username)
                 stale_nl = db_get_zotero_link_by_local(username, "note", doc_id)
-                if stale_nl is not None and stale_nl["zotero_library"] != target_lib:
+                if stale_nl is not None:
                     db_delete_zotero_link(stale_nl["id"], username=username)
                 db_upsert_zotero_link(
                     username,
@@ -3925,11 +4024,11 @@ async def _resolve_zotero_conflict_locked(
                     last_synced_version=int(new_ver or 0),
                     base_snapshot={
                         "bibliography": bib_synced,
-                        "user_tags": local_user_tags,
+                        "user_tags": local_user_tags if sync_tags else [],
                         "remote_auto_tags": [],
-                        "primary_collection_key": None,
+                        "primary_collection_key": local_primary_col,
                         "secondary_collection_keys": [],
-                        "pushed_ai_tags": _extract_ai_tags(meta) if conn.get("push_ai_tags") else [],
+                        "pushed_ai_tags": local_ai_tags if sync_tags else [],
                         "remote_item_type": payload["itemType"],
                         "unmanaged_extra_lines": [],
                         "non_author_creators": [],
@@ -4256,19 +4355,34 @@ async def import_from_zotero_local(
                         summary["imported"] += 1
                         continue
 
-                first_note_html = (
-                    str(_unwrap_zotero_data(item_notes[0]).get("note") or "") or None
-                    if item_notes
-                    else None
-                )
+                pending_bib = {
+                    **bib_full,
+                    "_zotero_pending_link": {
+                        "zotero_library": library_key,
+                        "zotero_key": zkey,
+                        "last_synced_version": zver,
+                        "base_snapshot": {
+                            "bibliography": bib_synced,
+                            "user_tags": user_tags,
+                            "remote_auto_tags": remote_auto_tags,
+                            "primary_collection_key": primary_col_key,
+                            "secondary_collection_keys": secondary_col_keys,
+                            "pushed_ai_tags": [],
+                            "remote_item_type": local_item_type,
+                            "unmanaged_extra_lines": local_unmanaged_extra,
+                            "non_author_creators": local_non_author_creators,
+                        },
+                    },
+                }
+                pending_note_html = json.dumps(ext_notes, ensure_ascii=False) if ext_notes else None
                 _upsert_pending_import(
                     username,
                     source="zotero_local",
                     external_key=zkey,
-                    bib=bib_full,
+                    bib=pending_bib,
                     folder_id=primary_folder_id,
                     tags=user_tags,
-                    note_html=first_note_html,
+                    note_html=pending_note_html,
                     pdf_url=_candidate_oa_pdf_url(bib_full),
                     existing_by_ext=existing_pending_by_ext,
                     dry_run=False,
@@ -4279,6 +4393,104 @@ async def import_from_zotero_local(
                 await client.aclose()
 
     return summary
+
+
+def link_promoted_pending_import(
+    username: str,
+    pending: dict,
+    ingested: dict,
+    *,
+    zotero_link_ctx: Optional[dict] = None,
+) -> Optional[dict]:
+    """Create the `zotero_links` item row after promoting a Zotero `pending_imports` entry.
+
+    Preserves personal-vs-group precedence and avoids UNIQUE `IntegrityError` if an
+    active link already exists for either the local document or remote Zotero key.
+    """
+    source = str((pending or {}).get("source") or "").strip().lower()
+    if source not in ("zotero_web", "zotero_local"):
+        return None
+
+    doc_id = str((ingested or {}).get("id") or "").strip()
+    if not doc_id:
+        return None
+
+    ctx = zotero_link_ctx if isinstance(zotero_link_ctx, dict) else {}
+    zotero_library = str(ctx.get("zotero_library") or "").strip()
+    zotero_key = str(ctx.get("zotero_key") or (pending or {}).get("external_key") or "").strip()
+    raw_version = ctx.get("last_synced_version")
+    last_synced_version = (
+        int(raw_version)
+        if isinstance(raw_version, int) and not isinstance(raw_version, bool)
+        else 0
+    )
+
+    if not zotero_library and zotero_key:
+        conn = db_get_zotero_connection(username)
+        uid = str((conn or {}).get("user_id") or "").strip()
+        if uid:
+            zotero_library = f"user:{uid}"
+        elif source == "zotero_local":
+            zotero_library = _LOCAL_LIBRARY_KEY
+
+    if not zotero_library or not zotero_key:
+        return None
+
+    # Respect personal-vs-group precedence and prevent UNIQUE(username, entity_type, local_id) conflicts.
+    existing_local = db_get_zotero_link_by_local(username, "item", doc_id)
+    if existing_local is not None:
+        same_pair = (
+            existing_local["zotero_library"] == zotero_library
+            and existing_local["zotero_key"] == zotero_key
+        )
+        if not same_pair:
+            if existing_local["zotero_library"].startswith("user:") and zotero_library.startswith("group:"):
+                return existing_local
+            if existing_local["zotero_library"].startswith("group:") and zotero_library.startswith("user:"):
+                db_delete_zotero_link(existing_local["id"], username=username)
+                stale_note = db_get_zotero_link_by_local(username, "note", doc_id)
+                if stale_note is not None and stale_note["zotero_library"] != zotero_library:
+                    db_delete_zotero_link(stale_note["id"], username=username)
+            else:
+                return existing_local
+
+    # Prevent UNIQUE(username, entity_type, zotero_library, zotero_key) IntegrityError.
+    existing_remote = db_get_zotero_link_by_remote(username, "item", zotero_library, zotero_key)
+    if existing_remote is not None and existing_remote["local_id"] != doc_id:
+        other_doc = db_get_document(existing_remote["local_id"])
+        if other_doc is None or other_doc.get("is_deleted"):
+            stale_doc_id = existing_remote["local_id"]
+            db_delete_zotero_link(existing_remote["id"], username=username)
+            stale_note = db_get_zotero_link_by_local(username, "note", stale_doc_id)
+            if stale_note is not None:
+                db_delete_zotero_link(stale_note["id"], username=username)
+        else:
+            return None
+
+    ingested_bib = ingested.get("bibliography") if isinstance(ingested.get("bibliography"), dict) else {}
+    ingested_bib_synced = _extract_synced_bib(ingested_bib)
+    raw_snapshot = ctx.get("base_snapshot")
+    base_snapshot: dict[str, Any] = dict(raw_snapshot) if isinstance(raw_snapshot, dict) else {}
+    base_snapshot["bibliography"] = ingested_bib_synced
+    base_snapshot.setdefault("user_tags", normalize_user_tags((pending or {}).get("tags") or []))
+    base_snapshot.setdefault("remote_auto_tags", [])
+    base_snapshot.setdefault("primary_collection_key", None)
+    base_snapshot.setdefault("secondary_collection_keys", [])
+    base_snapshot.setdefault("pushed_ai_tags", [])
+    base_snapshot.setdefault("remote_item_type", None)
+    base_snapshot.setdefault("unmanaged_extra_lines", [])
+    base_snapshot.setdefault("non_author_creators", [])
+
+    return db_upsert_zotero_link(
+        username,
+        "item",
+        doc_id,
+        zotero_library,
+        zotero_key,
+        last_synced_version=last_synced_version,
+        base_snapshot=base_snapshot,
+        local_hash=_sha256_obj(ingested_bib_synced),
+    )
 
 
 # ── Background Periodic Sync Scheduler ───────────────────────────────────────

@@ -400,6 +400,22 @@ def test_percent_comments_tilde_spaces_and_special_roundtrip():
     assert reparsed == [entry]
 
 
+def test_citekey_sanitization_strips_percent_hash_tilde():
+    """Important #9: %, #, and ~ must be stripped from citekeys in both bibtex and bibliography."""
+    from services.bibliography import normalize_bibliography
+
+    dirty_key = "smith%2024#draft~v1"
+    serialized = serialize_bibtex([{"citekey": dirty_key, "entry_type": "article", "title": "Clean Key", "year": 2024}])
+    reparsed = parse_bibtex(serialized)
+    assert len(reparsed) == 1
+    assert reparsed[0]["citekey"] == "smith2024draftv1"
+    assert all(ch not in reparsed[0]["citekey"] for ch in "%#~")
+
+    norm = normalize_bibliography({"citekey": dirty_key, "title": "Clean Key", "year": 2024})
+    assert norm["citekey"] == "smith2024draftv1"
+    assert all(ch not in norm["citekey"] for ch in "%#~")
+
+
 def test_verbatim_fields_roundtrip_with_braces_and_backslashes():
     entries = [
         {
