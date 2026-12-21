@@ -78,8 +78,10 @@ let docNoteIsAdding = false
 let docNoteSaving = false
 let docNoteError = ''
 let docNoteDraft = null
+let docNoteSessionToken = 0
 
 function resetDocNoteEditorState() {
+  docNoteSessionToken += 1
   docNoteEditingId = null
   docNoteIsAdding = false
   docNoteSaving = false
@@ -842,6 +844,11 @@ function attachListeners(root) {
 
 async function persistDocumentNotes(root, entry, nextNotes) {
   const targetDocId = entry.doc.id
+  const generation = renderGeneration
+  const mutationToken = ++docNoteSessionToken
+  const isSameGeneration = () => generation === renderGeneration && root.classList.contains('active')
+  const isSameEditorSession = () => isSameGeneration() && selectedDocId === targetDocId && mutationToken === docNoteSessionToken
+
   docNoteSaving = true
   docNoteError = ''
   renderDetail(root)
@@ -853,13 +860,19 @@ async function persistDocumentNotes(root, entry, nextNotes) {
     entry.externalNotes = persisted
     entry.counts.externalNotes = persisted.length
     entry.hasAnyNotes = entryHasNotes(entry)
-    resetDocNoteEditorState()
+    if (isSameEditorSession()) resetDocNoteEditorState()
   } catch (err) {
-    docNoteSaving = false
-    docNoteError = err?.message || t('dashboard:notesDocumentNotesSaveFailed')
+    if (isSameEditorSession()) {
+      docNoteSaving = false
+      docNoteError = err?.message || t('dashboard:notesDocumentNotesSaveFailed')
+    }
   }
-  renderPaperList(root)
-  if (selectedDocId === targetDocId) renderDetail(root)
+  if (isSameGeneration()) {
+    renderPaperList(root)
+    if (selectedDocId === targetDocId && (mutationToken === docNoteSessionToken || (!docNoteIsAdding && !docNoteEditingId))) {
+      renderDetail(root)
+    }
+  }
 }
 
 function openAnnotationInViewer(card) {

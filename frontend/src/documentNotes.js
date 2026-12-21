@@ -1,4 +1,3 @@
-import DOMPurify from 'dompurify'
 import { icon } from './icons.js'
 import { formatMarkdownLatexHtml } from './textFormat.js'
 
@@ -242,22 +241,6 @@ function formatNoteTimestamp(iso) {
   return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-function renderSafeNoteMarkdown(contentMd) {
-  const hasDomPurify = typeof DOMPurify?.sanitize === 'function'
-  if (hasDomPurify) {
-    return formatMarkdownLatexHtml(contentMd)
-  }
-  const fallbackSanitize = (rawHtml) => {
-    const stripped = String(rawHtml || '')
-      .replace(/<script\b[\s\S]*?<\/script>/gi, '')
-      .replace(/<style\b[\s\S]*?<\/style>/gi, '')
-      .replace(/<\/?(?!p\b|br\b|strong\b|em\b|code\b|pre\b|ul\b|ol\b|li\b|blockquote\b|h[1-6]\b|hr\b)[a-z][a-z0-9-]*(?:\s+[^>]*)?>/gi, '')
-      .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    return stripped
-  }
-  return formatMarkdownLatexHtml(contentMd, { sanitize: fallbackSanitize })
-}
-
 function renderNoteFormHtml({ noteId = '', title = '', contentMd = '', saving = false, errorText = '', t }) {
   const disabledAttr = saving ? ' disabled' : ''
   const errorHtml = errorText
@@ -372,7 +355,7 @@ export function renderDocumentNotesHtml({
               </button>
             </div>
           </div>
-          ${note.content_md ? `<div class="notes-card-text notes-doc-note-body">${renderSafeNoteMarkdown(note.content_md)}</div>` : ''}
+          ${note.content_md ? `<div class="notes-card-text notes-doc-note-body">${formatMarkdownLatexHtml(note.content_md)}</div>` : ''}
         </article>
       `
     }).join('')

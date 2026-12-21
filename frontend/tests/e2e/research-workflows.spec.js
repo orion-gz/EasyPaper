@@ -632,8 +632,23 @@ test('Obsidian single .md and vault .zip export modal works from Library and Vie
   await page.keyboard.press('Escape')
   await expect(modal).toBeHidden()
 
-  // 2. Library Detail Panel -> Single paper Obsidian (.md) export with include_translation toggle
-  await page.locator('.doc-card[data-id="doc-obs-1"]').click()
+  // 2. Default card view kebab menu includes single-paper Obsidian (.md) export action
+  const card1 = page.locator('.doc-card[data-id="doc-obs-1"]')
+  await card1.locator('.doc-card-kebab-btn').click()
+  const cardObsidianItem = page.locator('.library-row-action-menu:visible .doc-card-export-obsidian-btn')
+  await expect(cardObsidianItem).toBeVisible()
+  await cardObsidianItem.click()
+  await expect(modal).toBeVisible()
+  await expect(page.locator('#obsidian-export-scope-group')).toBeHidden()
+  const cardMenuDownloadPromise = page.waitForEvent('download')
+  await page.locator('#obsidian-export-submit').click()
+  const cardMenuDownload = await cardMenuDownloadPromise
+  expect(cardMenuDownload.suggestedFilename()).toBe('vaswani2017attention.md')
+  expect(singlePayloads.at(-1)).toMatchObject({ include_translation: false })
+  await expect(modal).toBeHidden()
+
+  // 3. Library Detail Panel -> Single paper Obsidian (.md) export with include_translation toggle
+  await card1.click()
   await expect(page.locator('#lib-detail-panel.open')).toBeVisible()
   await page.locator('#lib-detail-citation-bar .overleaf-obsidian-btn').click()
   await expect(modal).toBeVisible()
@@ -649,7 +664,7 @@ test('Obsidian single .md and vault .zip export modal works from Library and Vie
   await expect(modal).toBeHidden()
   await page.locator('#lib-detail-close-btn').click()
 
-  // 2. Multi-select bulk export -> Vault (.zip) export with preserve_folders / include_bibtex / include_translation toggles
+  // 4. Multi-select bulk export -> Vault (.zip) export with preserve_folders / include_bibtex / include_translation toggles
   await page.locator('.doc-card[data-id="doc-obs-1"] .doc-card-check-btn').click()
   await page.locator('.doc-card[data-id="doc-obs-2"] .doc-card-check-btn').click()
   await page.locator('#lib-select-export-citations-btn').click()

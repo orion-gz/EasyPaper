@@ -192,14 +192,19 @@ test('upsertExternalNote, removeExternalNote, and serializeExternalNotesPayload 
   assert.equal(afterDelete[0].title, 'My Manual Summary')
 })
 
-test('renderDocumentNotesHtml renders external_notes independently and escapes untrusted HTML safely', () => {
+test('renderDocumentNotesHtml renders external_notes independently and fails closed when escaping untrusted HTML', () => {
   const html = renderDocumentNotesHtml({
     notes: [
       {
         id: 'note_xss',
         source: 'zotero',
         title: '<script>alert(1)</script> Safe Title',
-        content_md: 'Key finding with **bold** and <img src=x onerror=alert(2)>',
+        content_md: [
+          'Key finding with **bold**',
+          '<img src=x onerror=alert(2)>',
+          '<p title="x"onmouseover=alert(1)>hi</p>',
+          '<span style="background:url(javascript:alert(3))">bad</span>',
+        ].join('\n\n'),
         zotero_key: 'ZK_SAFE',
         updated_at: '2026-12-21T05:00:00Z',
       },
@@ -210,7 +215,17 @@ test('renderDocumentNotesHtml renders external_notes independently and escapes u
   assert.match(html, /data-note-id="note_xss"/)
   assert.match(html, /data-note-source="zotero"/)
   assert.match(html, /Zotero/)
-  assert.match(html, /Safe Title/)
-  assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/)
-  assert.doesNotMatch(html, /onerror=alert\(2\)/)
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt; Safe Title/)
+  assert.doesNotMatch(html, /<script\b/i)
+
+  const bodyMatch = html.match(/<div class="notes-card-text notes-doc-note-body">([\s\S]*?)<\/div>/)
+  assert.ok(bodyMatch, 'expected rendered document note body container')
+  const bodyHtml = bodyMatch[1]
+
+  // In non-DOM environments, formatMarkdownLatexHtml fails closed via escapeHtml:
+  // zero raw HTML tags survive inside the note body.
+  assert.equal(bodyHtml.includes('<'), false, 'body must not contain any unescaped HTML tags in non-DOM fallback')
+  assert.ok(bodyHtml.includes('&lt;img src=x onerror=alert(2)&gt;'))
+  assert.ok(bodyHtml.includes('&lt;p title=&quot;x&quot;onmouseover=alert(1)&gt;hi&lt;/p&gt;'))
+  assert.ok(bodyHtml.includes('&lt;span style=&quot;background:url(javascript:alert(3))&quot;&gt;bad&lt;/span&gt;'))
 })

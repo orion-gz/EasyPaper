@@ -766,6 +766,8 @@ export function createResearchWorkflowsController({
   const obsidianStatusEl = document.getElementById('obsidian-export-status')
   const obsidianSubmitBtn = document.getElementById('obsidian-export-submit')
 
+  let obsidianSessionToken = 0
+  let obsidianInFlightToken = null
   let obsidianCtx = {
     mode: 'vault',
     docId: null,
@@ -792,6 +794,8 @@ export function createResearchWorkflowsController({
     scope = null,
   } = {}) {
     if (!obsidianModal) return
+    obsidianSessionToken += 1
+    obsidianInFlightToken = null
     const selectedIds = Array.from(selectedDocIds || []).filter(Boolean)
     const isSingle = mode === 'single' && Boolean(docId)
     obsidianCtx = {
@@ -886,6 +890,8 @@ export function createResearchWorkflowsController({
 
   function closeObsidianExportModal() {
     if (!obsidianModal) return
+    obsidianSessionToken += 1
+    obsidianInFlightToken = null
     setModalVisible?.(obsidianModal, false)
   }
 
@@ -908,6 +914,9 @@ export function createResearchWorkflowsController({
 
   obsidianForm?.addEventListener('submit', async event => {
     event.preventDefault()
+    const sessionToken = obsidianSessionToken
+    if (obsidianInFlightToken === sessionToken) return
+    obsidianInFlightToken = sessionToken
     if (obsidianSubmitBtn) obsidianSubmitBtn.disabled = true
     setStatusMessage(obsidianStatusEl, t('library:obsidian.exporting'), 'loading')
     try {
@@ -919,7 +928,7 @@ export function createResearchWorkflowsController({
           uiLocale,
         })
         triggerBlobDownload(blob, filename, 'text/markdown;charset=utf-8')
-        closeObsidianExportModal()
+        if (sessionToken === obsidianSessionToken) closeObsidianExportModal()
         showToast?.(t('library:obsidian.exported', { filename }), 'success')
       } else {
         const selectedScopeEl = obsidianForm.querySelector('input[name="obsidian-export-scope"]:checked')
@@ -938,14 +947,19 @@ export function createResearchWorkflowsController({
         }
         const { blob, filename } = await exportObsidianVault(payload)
         triggerBlobDownload(blob, filename, 'application/zip')
-        closeObsidianExportModal()
+        if (sessionToken === obsidianSessionToken) closeObsidianExportModal()
         showToast?.(t('library:obsidian.exported', { filename }), 'success')
       }
     } catch (err) {
-      setStatusMessage(obsidianStatusEl, err?.message || t('library:obsidian.exportFailed'), 'error')
-      obsidianStatusEl?.focus()
+      if (sessionToken === obsidianSessionToken) {
+        setStatusMessage(obsidianStatusEl, err?.message || t('library:obsidian.exportFailed'), 'error')
+        obsidianStatusEl?.focus()
+      }
     } finally {
-      if (obsidianSubmitBtn) obsidianSubmitBtn.disabled = false
+      if (obsidianInFlightToken === sessionToken) obsidianInFlightToken = null
+      if (sessionToken === obsidianSessionToken && obsidianSubmitBtn) {
+        obsidianSubmitBtn.disabled = false
+      }
     }
   })
 

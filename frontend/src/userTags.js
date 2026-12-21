@@ -156,6 +156,8 @@ export function buildCardUserTagsHtml(doc, { maxShown = 2, escapeHtml, t } = {})
   return parts.join('')
 }
 
+let detailUserTagsRenderSeq = 0
+
 /**
  * Render and wire the inline freeform `user_tags` editor in the Library Detail Panel.
  */
@@ -172,7 +174,13 @@ export function renderDetailUserTagsSection({
 }) {
   if (!listEl) return
 
+  const renderToken = String(++detailUserTagsRenderSeq)
+  if (!listEl.dataset) listEl.dataset = {}
+  listEl.dataset.renderToken = renderToken
+  const isCurrentRender = () => listEl.dataset?.renderToken === renderToken
+
   const renderChips = (tags, disabled = false) => {
+    if (!isCurrentRender()) return
     listEl.replaceChildren()
     if (!tags.length) {
       const empty = document.createElement('p')
@@ -198,6 +206,7 @@ export function renderDetailUserTagsSection({
       removeBtn.title = t('library:userTags.removeAria', { tag })
       removeBtn.innerHTML = icon('x', 11, 'aria-hidden="true"')
       removeBtn.addEventListener('click', async () => {
+        if (!isCurrentRender()) return
         const nextTags = removeUserTagFromList(doc.metadata?.user_tags, tag)
         await commitTags(nextTags)
       })
@@ -208,7 +217,7 @@ export function renderDetailUserTagsSection({
   }
 
   const updateSuggestions = (currentTags) => {
-    if (!datalistEl) return
+    if (!datalistEl || !isCurrentRender()) return
     const currentLower = new Set(currentTags.map(tag => tag.toLowerCase()))
     const allFilters = collectUserTagFilters(allDocs)
     datalistEl.replaceChildren()
@@ -222,6 +231,7 @@ export function renderDetailUserTagsSection({
 
   let busy = false
   const setControlsDisabled = (isDisabled) => {
+    if (!isCurrentRender()) return
     busy = isDisabled
     if (inputEl) inputEl.disabled = isDisabled
     const submitBtn = formEl?.querySelector('button[type="submit"]')
@@ -230,24 +240,27 @@ export function renderDetailUserTagsSection({
   }
 
   const commitTags = async (nextTags) => {
-    if (busy || typeof onSaveTags !== 'function') return
+    if (busy || !isCurrentRender() || typeof onSaveTags !== 'function') return
     setControlsDisabled(true)
     try {
       const savedTags = await onSaveTags(nextTags)
+      if (!isCurrentRender()) return
       const normalized = normalizeUserTagsList(savedTags ?? nextTags)
       renderChips(normalized, false)
       updateSuggestions(normalized)
     } catch (err) {
+      if (!isCurrentRender()) return
       showToast?.(err?.message || t('library:userTags.saveFailed'), 'error')
       renderChips(normalizeUserTagsList(doc.metadata?.user_tags), false)
     } finally {
-      setControlsDisabled(false)
+      if (isCurrentRender()) setControlsDisabled(false)
     }
   }
 
   const initialTags = normalizeUserTagsList(doc.metadata?.user_tags)
   renderChips(initialTags, false)
   updateSuggestions(initialTags)
+  setControlsDisabled(false)
 
   if (inputEl) {
     inputEl.value = ''
@@ -258,7 +271,7 @@ export function renderDetailUserTagsSection({
   if (formEl) {
     formEl.onsubmit = async (event) => {
       event.preventDefault()
-      if (busy || !inputEl) return
+      if (busy || !isCurrentRender() || !inputEl) return
       const rawValue = inputEl.value
       // Allow comma-separated entry for rapid tagging as well as single tags.
       const parts = rawValue.split(',').map(part => part.trim()).filter(Boolean)

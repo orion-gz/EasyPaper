@@ -11115,12 +11115,7 @@ function createDocCard(doc) {
 
 
   wireDocItemEvents(card, doc, d.displayTitle)
-  enhanceLibraryRow(card, (docMode !== 'general' && state.currentLibraryTab !== 'trash')
-    ? {
-      onCopyBibtex: () => copyDocumentBibtex(doc, { showToast }),
-      onCopyCite: () => copyDocumentCite(doc, { showToast }),
-    }
-    : {})
+  enhanceLibraryRow(card, libraryRowMenuActions(doc, d.displayTitle))
 
   const expandBtn = card.querySelector('.doc-card-expand-btn')
   if (expandBtn) {
@@ -11986,6 +11981,20 @@ async function loadLibraryDetailRelated(doc) {
   }
 }
 
+function libraryRowMenuActions(doc, displayTitle) {
+  const docMode = doc.document_mode || 'research'
+  if (docMode === 'general' || state.currentLibraryTab === 'trash') return {}
+  return {
+    onCopyBibtex: () => copyDocumentBibtex(doc, { showToast }),
+    onCopyCite: () => copyDocumentCite(doc, { showToast }),
+    onExportObsidian: () => researchWorkflowsController.openObsidianExportModal({
+      mode: 'single',
+      docId: doc.id,
+      docTitle: displayTitle,
+    }),
+  }
+}
+
 function createDocListRow(doc) {
   const d = prepareDocItemHtml(doc)
   const docMode = doc.document_mode || 'research'
@@ -12022,17 +12031,7 @@ function createDocListRow(doc) {
       ${d.ctaBtnHtml}
     </div>`
   wireDocItemEvents(row, doc, d.displayTitle)
-  enhanceLibraryRow(row, (docMode !== 'general' && state.currentLibraryTab !== 'trash')
-    ? {
-      onCopyBibtex: () => copyDocumentBibtex(doc, { showToast }),
-      onCopyCite: () => copyDocumentCite(doc, { showToast }),
-      onExportObsidian: () => researchWorkflowsController.openObsidianExportModal({
-        mode: 'single',
-        docId: doc.id,
-        docTitle: d.displayTitle,
-      }),
-    }
-    : {})
+  enhanceLibraryRow(row, libraryRowMenuActions(doc, d.displayTitle))
   return row
 }
 
