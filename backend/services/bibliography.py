@@ -3,9 +3,12 @@ freeform user tags/external notes helpers, and DOI/arXiv identifier resolution."
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import os
 import re
+import shutil
 import unicodedata
 import uuid
 import xml.etree.ElementTree as ET
@@ -639,3 +642,237 @@ async def resolve_identifier_metadata(identifier: str) -> Optional[dict]:
         return await _fetch_arxiv_atom_metadata(arxiv_id)
 
     return None
+
+
+def collect_user_citekeys(
+    username: str,
+    *,
+    exclude_doc_id: str | None = None,
+    research_only: bool = True,
+) -> set[str]:
+    """Collect all non-empty citekeys currently used by active owned documents."""
+    from services.db import db_list_documents
+
+    docs = db_list_documents(
+        username,
+        document_mode="research" if research_only else None,
+    )
+    keys: set[str] = set()
+    for doc in docs:
+        if exclude_doc_id and doc.get("id") == exclude_doc_id:
+            continue
+        meta = _doc_metadata_dict(doc)
+        bib = meta.get("bibliography")
+        if isinstance(bib, dict):
+            citekey = str(bib.get("citekey") or "").strip()
+            if citekey:
+                keys.add(citekey)
+    return keys
+
+
+def _sanitize_pdf_filename(raw_filename: str, fallback_stem: str = "document") -> str:
+    base = os.path.basename((raw_filename or "").replace("\\", "/")).strip()
+    base = re.sub(r"[\x00-\x1f<>:\"/\\|?*]+", "_", base).strip(" .")
+    if not base:
+        clean_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", (fallback_stem or "").strip()).strip(" .") or "document"
+        base = f"{clean_stem}.pdf"
+    elif not base.lower().endswith(".pdf"):
+        base = f"{base}.pdf"
+    if len(base) > 180:
+        root, ext = os.path.splitext(base)
+        base = f"{root[:176]}{ext}"
+    return base
+
+
+async def ingest_pdf_with_bibliography(
+    username: str,
+    pdf_bytes: bytes,
+    filename: str,
+    bib: dict,
+    *,
+    folder_id: str | None = None,
+    user_tags: list[str] | None = None,
+    external_notes: list[dict] | None = None,
+    document_mode: str = "research",
+) -> dict:
+    """Validate and persist a PDF with canonical bibliography, user_tags, external_notes,
+    and folder assignment.
+
+    Shared by DOI/arXiv import, offline ZIP citation import, Pending PDF attach,
+    Zotero Web sync, and Zotero 7 Local import. Validates PDF magic header and size
+    up front, cleans up all staging/library files and DB rows on failure, registers
+    a confirmed research document, and records a durable deferred parse task honoring
+    Track 1's output language resolution and Source-Only mode.
+    """
+    from config import get_pdf_parser_engine
+    from services import library as library_service
+    from services.db import (
+        db_delete_document,
+        db_get_folder,
+        db_get_language_settings,
+        db_move_documents_to_folder,
+    )
+    from services.document_policy import feature_enabled, validate_classification
+    from services.document_tasks import create_task
+    from services.languages import resolve_output_language
+    from services.parse_job import EXTRACTION_DEFERRED
+    from services.pdf_diagnostics import parser_version
+    from services.pdf_layout import RULE_VERSION
+    from services.pdf_parser import get_pdf_metadata
+    from services.web_import import MAX_PDF_BYTES
+
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or len(pdf_bytes) == 0:
+        raise ValueError("invalid_pdf")
+    raw_bytes = bytes(pdf_bytes)
+    if len(raw_bytes) > MAX_PDF_BYTES:
+        raise ValueError("pdf_too_large")
+    if not raw_bytes.startswith(b"%PDF-"):
+        raise ValueError("invalid_pdf")
+
+    mode = (document_mode or "research").strip().lower()
+    document_type = "research_paper" if mode == "research" else "other"
+    validate_classification(mode, document_type, allow_deprecated=False)
+    if mode == "general" and not feature_enabled("general_document_mode"):
+        raise ValueError("general_document_mode_disabled")
+
+    if folder_id is not None:
+        if not db_get_folder(folder_id, username):
+            raise ValueError("folder_not_found")
+
+    doc_id = str(uuid.uuid4())
+    upload_root = library_service.UPLOAD_DIR
+    library_root = library_service.LIBRARY_DIR
+    session_dir = os.path.join(upload_root, doc_id)
+    library_doc_dir = os.path.join(library_root, doc_id)
+    os.makedirs(session_dir, exist_ok=False)
+    pdf_src_path = os.path.join(session_dir, "document.pdf")
+    saved_to_db = False
+
+    try:
+        partial_path = os.path.join(session_dir, "document.pdf.part")
+        with open(partial_path, "wb") as f:
+            f.write(raw_bytes)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(partial_path, pdf_src_path)
+
+        try:
+            pdf_meta = dict(await asyncio.to_thread(get_pdf_metadata, pdf_src_path))
+        except Exception as exc:
+            raise ValueError("invalid_pdf") from exc
+
+        total_pages = int(pdf_meta.get("total_pages") or 0)
+        if total_pages <= 0:
+            raise ValueError("invalid_pdf")
+
+        existing_keys = collect_user_citekeys(username, research_only=(mode == "research"))
+        existing_lower = {k.lower() for k in existing_keys}
+        raw_bib = dict(bib) if isinstance(bib, dict) else {}
+        raw_key = _sanitize_citekey(raw_bib.get("citekey"))
+        if raw_bib.get("citekey_locked") and raw_key and raw_key.lower() in existing_lower:
+            raw_bib["citekey_locked"] = False
+
+        fallback_title = (
+            str(pdf_meta.get("title") or "").strip()
+            or os.path.splitext(os.path.basename((filename or "").replace("\\", "/")))[0].strip()
+        )
+        normalized_bib = normalize_bibliography(
+            raw_bib,
+            fallback_title=fallback_title,
+            existing_keys=existing_keys,
+        )
+        safe_filename = _sanitize_pdf_filename(filename, fallback_stem=normalized_bib["citekey"])
+
+        metadata: dict[str, Any] = dict(pdf_meta)
+        resolved_title = (
+            normalized_bib.get("title")
+            or pdf_meta.get("title")
+            or os.path.splitext(safe_filename)[0]
+        )
+        metadata["title"] = resolved_title
+        if normalized_bib.get("authors") and not metadata.get("author"):
+            metadata["author"] = ", ".join(normalized_bib["authors"])
+        metadata["layout_rule_version"] = RULE_VERSION
+        metadata[EXTRACTION_DEFERRED] = True
+        metadata["bibliography"] = normalized_bib
+
+        norm_tags = normalize_user_tags(user_tags) if user_tags is not None else []
+        if norm_tags:
+            metadata["user_tags"] = norm_tags
+
+        norm_notes = normalize_external_notes(external_notes) if external_notes is not None else []
+        if norm_notes:
+            metadata["external_notes"] = norm_notes
+
+        user_settings = db_get_language_settings(username)
+        target_lang = resolve_output_language(
+            scope="document",
+            username=username,
+            user_settings=user_settings,
+        )
+        parser_engine = get_pdf_parser_engine()
+        p_version = parser_version(parser_engine)
+
+        library_service.save_document(
+            doc_id,
+            safe_filename,
+            pdf_src_path,
+            total_pages,
+            metadata,
+            username=username,
+            document_mode=mode,
+            document_type=document_type,
+            classification_status="confirmed",
+            source_language="auto",
+            detected_source_language="und",
+            source_language_confidence=None,
+            preferred_target_language=target_lang,
+            content_revision=1,
+            parser_engine=parser_engine,
+            parser_version=p_version,
+        )
+        saved_to_db = True
+
+        if folder_id is not None:
+            db_move_documents_to_folder([doc_id], username, folder_id)
+
+        parse_options = {
+            "parser_engine": parser_engine,
+            "defer_extraction": True,
+            "filename": safe_filename,
+            "file_size_mb": len(raw_bytes) / (1024 * 1024),
+            "username": username,
+            "target_lang": target_lang,
+            "source_lang": "auto",
+            "style": "academic",
+            "ignore_math": False,
+            "ignore_table": True,
+            "ignore_refs": False,
+            "translation_mode": "auto",
+            "keyword_mode": "manual",
+            "summary_mode": "manual",
+            "figure_explanation_mode": "manual",
+            "document_mode": mode,
+            "document_type": document_type,
+            "classification_method": "manual",
+        }
+        parse_task = create_task(doc_id, "parse", parse_options, status="succeeded")
+
+        doc = library_service.get_document(doc_id)
+        if not doc:
+            raise RuntimeError("document_persist_failed")
+        doc["folder_id"] = folder_id
+        doc["doc_id"] = doc_id
+        doc["bibliography"] = normalized_bib
+        doc["task_id"] = parse_task["id"]
+        return doc
+    except BaseException:
+        if saved_to_db:
+            try:
+                db_delete_document(doc_id)
+            except Exception:
+                pass
+        shutil.rmtree(library_doc_dir, ignore_errors=True)
+        raise
+    finally:
+        shutil.rmtree(session_dir, ignore_errors=True)

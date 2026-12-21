@@ -1602,11 +1602,12 @@ async def get_library_bibliography(
     """Library 상세 패널 Quick Info의 Venue/DOI/ArXiv/Citations를 채운다. 논문
     자체의 서지 정보는 데이터베이스에 없으므로, 제목으로 OpenAlex를 검색해서
     찾는다(참고문헌 링크 연결과 동일한 무료/키 불필요 API - services/
-    reference_linker.py). refresh=True 시 기존 캐시를 지우고 재검색합니다."""
+    reference_linker.py). refresh=True 시 기존 캐시를 지우고 재검색하되,
+    사용자가 잠근 citekey와 기존 구조화 필드는 보존합니다."""
     doc = require_owned_document(doc_id, current_user)
     meta = doc.get("metadata") or {}
 
-    cached = meta.get("bibliography")
+    cached = meta.get("bibliography") if isinstance(meta.get("bibliography"), dict) else None
     if cached and not refresh:
         return cached
 
@@ -1615,12 +1616,48 @@ async def get_library_bibliography(
     if has_local_only([doc]):
         return cached or empty  # not cached: lifting the policy later should look it up
 
+    from services.bibliography import collect_user_citekeys, normalize_bibliography
     from services.reference_linker import resolve_paper_metadata
     title = meta.get("title") or doc.get("filename") or ""
-    result = await resolve_paper_metadata(title)
+    existing_doi = cached.get("doi") if cached else None
+    existing_arxiv = cached.get("arxiv_id") if cached else None
+    if existing_doi or existing_arxiv:
+        result = await resolve_paper_metadata(title, doi=existing_doi, arxiv_id=existing_arxiv)
+    else:
+        result = await resolve_paper_metadata(title)
 
-    bibliography = result or empty
-    patch_document_metadata(doc_id, {"bibliography": bibliography})
+    locked_citekey = (
+        str(cached.get("citekey")).strip()
+        if cached and cached.get("citekey_locked") and cached.get("citekey")
+        else None
+    )
+    if result or cached:
+        merged = dict(cached or {})
+        if isinstance(result, dict):
+            if not locked_citekey:
+                merged.pop("citekey", None)
+                merged["citekey_locked"] = False
+            for key, value in result.items():
+                if key in ("citekey", "citekey_locked"):
+                    continue
+                if value is not None and value != "" and value != []:
+                    merged[key] = value
+                elif key not in merged:
+                    merged[key] = value
+        existing_keys = collect_user_citekeys(current_user, exclude_doc_id=doc_id, research_only=True)
+        bibliography = normalize_bibliography(
+            merged,
+            fallback_title=title,
+            existing_keys=existing_keys,
+            keep_locked_citekey=locked_citekey,
+        )
+    else:
+        bibliography = empty
+
+    persisted_meta = patch_document_metadata(doc_id, {"bibliography": bibliography})
+    from routers.upload import sessions
+    if doc_id in sessions and persisted_meta is not None:
+        sessions[doc_id]["metadata"] = persisted_meta
     return bibliography
 
 

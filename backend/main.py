@@ -46,6 +46,7 @@ logger = logging.getLogger(__name__)
 from config import CORS_ORIGINS, UPLOAD_DIR, APP_HOST, APP_PORT
 
 from routers import upload, translate, chat, web_import, data_transfer
+from routers import bibliography as bibliography_router
 from routers import library as library_router
 from routers import jobs as jobs_router
 from routers import auth as auth_router
@@ -168,6 +169,7 @@ app.include_router(web_import.router, prefix="/api", dependencies=[Depends(get_c
 app.include_router(translate.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Translate"])
 app.include_router(chat.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Chat"])
 app.include_router(conversations_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Conversations"])
+app.include_router(bibliography_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Bibliography"])
 app.include_router(library_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Library"])
 app.include_router(jobs_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Jobs"])
 app.include_router(tasks_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Tasks"])
