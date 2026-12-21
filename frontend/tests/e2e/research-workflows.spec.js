@@ -761,6 +761,7 @@ const NON_KOREAN_TRACK2_LOCALES = [
     integrationsLabel: 'Integrations',
     zoteroTitle: 'Zotero Web API v3 Sync',
     conflictTitle: 'Zotero Sync Conflicts',
+    conflictVenueLabel: 'Venue',
   },
   {
     locale: 'ja',
@@ -769,6 +770,7 @@ const NON_KOREAN_TRACK2_LOCALES = [
     integrationsLabel: '連携',
     zoteroTitle: 'Zotero Web API v3 同期',
     conflictTitle: 'Zotero同期の競合を解決',
+    conflictVenueLabel: '会議・ジャーナル',
   },
   {
     locale: 'zh-Hans',
@@ -777,6 +779,7 @@ const NON_KOREAN_TRACK2_LOCALES = [
     integrationsLabel: '集成',
     zoteroTitle: 'Zotero Web API v3 同步',
     conflictTitle: 'Zotero 同步冲突解决',
+    conflictVenueLabel: '会议 / 期刊',
   },
 ]
 
@@ -1077,6 +1080,9 @@ for (const cfg of NON_KOREAN_TRACK2_LOCALES) {
     const conflictModal = page.locator('#zotero-conflict-modal')
     await expect(conflictModal).toBeVisible()
     await expect(conflictModal.locator('#zotero-conflict-modal-title')).toHaveText(cfg.conflictTitle)
+    await expect(conflictModal.locator('.zotero-conflict-card')).toHaveCount(2)
+    await expect(conflictModal.locator('.zotero-conflict-card[data-conflict-id="conf-i18n-field"]')).toContainText(cfg.conflictVenueLabel)
+    await expect(conflictModal.locator('.zotero-conflict-card[data-conflict-id="conf-i18n-note"] .zotero-conflict-note-hint')).toBeVisible()
     await expect.poll(() => findVisibleHangul(page, { selectors: ['#zotero-conflict-modal'] })).toEqual([])
     await page.keyboard.press('Escape')
     await page.locator('#close-settings-btn').click()
