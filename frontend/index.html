@@ -968,6 +968,7 @@
             <span class="settings-nav-group-label" id="settings-group-management" aria-hidden="true" data-i18n="settings:navGroupManagement">Management</span>
             <button class="tab-btn" id="settings-nav-account" data-tab="tab-account" data-i18n="settings:categoryAccount" role="tab" aria-describedby="settings-group-management" aria-controls="tab-account" aria-selected="false" tabindex="-1">Account &amp; Security</button>
             <button class="tab-btn" id="settings-nav-lab" data-tab="tab-lab" role="tab" aria-describedby="settings-group-management" aria-controls="tab-lab" aria-selected="false" tabindex="-1">Lab Mode</button>
+            <button class="tab-btn" id="settings-nav-integrations" data-tab="tab-integrations" data-i18n="settings:categoryIntegrations" role="tab" aria-describedby="settings-group-management" aria-controls="tab-integrations" aria-selected="false" tabindex="-1">Integrations</button>
             <button class="tab-btn" id="settings-nav-data-system" data-tab="tab-data-system" data-i18n="settings:categoryDataSystem" role="tab" aria-describedby="settings-group-management" aria-controls="tab-data-system" aria-selected="false" tabindex="-1">Data</button>
             <button class="tab-btn" id="settings-nav-info" data-tab="tab-info" data-i18n="settings:categoryInfo" role="tab" aria-describedby="settings-group-management" aria-controls="tab-info" aria-selected="false" tabindex="-1">About &amp; System</button>
           </div>
@@ -1740,6 +1741,245 @@
         </form>
       </div>
 
+      <div id="tab-integrations" class="tab-pane" role="tabpanel" aria-labelledby="settings-nav-integrations">
+        <div class="modal-form zotero-integrations-pane">
+          <section id="zotero-section" class="form-group settings-action-card zotero-settings-card" aria-labelledby="zotero-section-heading">
+            <div class="zotero-card-header">
+              <div class="zotero-card-title-group">
+                <h3 id="zotero-section-heading" class="zotero-card-title" data-i18n="settings:zotero.title">Zotero Web API v3 Sync</h3>
+                <p class="zotero-card-subtitle" data-i18n="settings:zotero.subtitle">Bidirectional sync for bibliography, collections, user tags, managed notes, and PDFs.</p>
+              </div>
+              <div class="zotero-card-header-badges">
+                <span id="zotero-connection-status-badge" class="zotero-status-badge is-muted" role="status" aria-live="polite" data-i18n="settings:zotero.statusNotConfigured">Not configured</span>
+                <button type="button" id="zotero-open-conflicts-btn" class="btn btn-secondary zotero-conflicts-badge-btn hidden" aria-haspopup="dialog" aria-controls="zotero-conflict-modal">
+                  <span data-i18n="settings:zotero.openConflictsBtn">Resolve conflicts</span>
+                  <span id="zotero-open-conflicts-count" class="zotero-conflicts-count">0</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="zotero-delegated-banner" class="zotero-callout is-info hidden" role="status" aria-live="polite" data-i18n="settings:zotero.delegatedBanner">
+              Zotero sync runs on the connected remote EasyPaper server. Local Zotero sync settings are disabled on this client to prevent duplicate syncs.
+            </div>
+
+            <div id="zotero-credential-storage-notice" class="zotero-callout is-info hidden" role="status" aria-live="polite"></div>
+
+            <form id="zotero-connection-form" class="zotero-connection-form" novalidate>
+              <div class="zotero-field-grid">
+                <div class="form-group settings-row">
+                  <label for="zotero-user-id" data-i18n="settings:zotero.userIdLabel">Zotero User ID</label>
+                  <input type="text" id="zotero-user-id" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="e.g. 1234567" data-i18n-placeholder="settings:zotero.userIdPlaceholder" />
+                </div>
+
+                <div class="form-group settings-row">
+                  <div class="zotero-label-with-badge">
+                    <label for="zotero-api-key" data-i18n="settings:zotero.apiKeyLabel">Zotero API Key</label>
+                    <span id="zotero-api-key-status" class="zotero-key-saved-badge hidden" data-i18n="settings:zotero.apiKeySaved">Saved</span>
+                  </div>
+                  <input type="password" id="zotero-api-key" autocomplete="new-password" placeholder="Enter Zotero API key" data-i18n-placeholder="settings:zotero.apiKeyPlaceholder" />
+                </div>
+              </div>
+
+              <div class="zotero-test-row">
+                <label class="toggle-switch zotero-save-creds-toggle">
+                  <input type="checkbox" id="zotero-save-credentials" checked />
+                  <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                  <span class="toggle-switch-label" data-i18n="settings:zotero.saveCredentialsLabel">Save API key securely</span>
+                </label>
+                <button type="button" id="zotero-test-btn" class="btn btn-secondary" data-i18n="settings:zotero.testBtn">Test connection</button>
+              </div>
+              <p id="zotero-test-result" class="zotero-inline-status hidden" role="status" aria-live="polite"></p>
+
+              <div class="zotero-subsection">
+                <div class="zotero-subsection-header">
+                  <strong data-i18n="settings:zotero.syncScheduleHeading">Sync schedule &amp; libraries</strong>
+                </div>
+
+                <div class="toggle-switch-group">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-enabled" />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.enabledLabel">Enable automatic bidirectional sync</span>
+                      <small data-i18n="settings:zotero.enabledDesc">Periodically pulls Zotero changes and pushes non-local-only research papers to your personal library.</small>
+                    </span>
+                  </label>
+                </div>
+
+                <div class="form-group settings-row zotero-select-row">
+                  <label for="zotero-auto-sync-interval" data-i18n="settings:zotero.intervalLabel">Auto-sync interval</label>
+                  <select id="zotero-auto-sync-interval" class="form-select">
+                    <option value="0" data-i18n="settings:zotero.intervalManual">Manual only</option>
+                    <option value="5" data-i18n="settings:zotero.interval5">Every 5 minutes</option>
+                    <option value="15" selected data-i18n="settings:zotero.interval15">Every 15 minutes (default)</option>
+                    <option value="30" data-i18n="settings:zotero.interval30">Every 30 minutes</option>
+                    <option value="60" data-i18n="settings:zotero.interval60">Every 1 hour</option>
+                    <option value="360" data-i18n="settings:zotero.interval360">Every 6 hours</option>
+                    <option value="1440" data-i18n="settings:zotero.interval1440">Every 24 hours</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="zotero-groups-section" class="zotero-subsection">
+                <div class="zotero-subsection-header">
+                  <strong data-i18n="settings:zotero.groupsHeading">Group libraries</strong>
+                  <button type="button" id="zotero-load-groups-btn" class="btn btn-secondary zotero-compact-btn" data-i18n="settings:zotero.refreshGroupsBtn">Refresh groups</button>
+                </div>
+                <p class="zotero-help-text" data-i18n="settings:zotero.groupsPersonalWinsNote">Group libraries are pull-only by default so private papers never upload to shared groups. When the same paper exists in both libraries, your personal library takes priority.</p>
+                <div id="zotero-groups-list" class="zotero-groups-list"></div>
+                <div class="toggle-switch-group">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-allow-group-folder-push" />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.allowGroupPushLabel">Allow pushing updates to linked group folders</span>
+                      <small data-i18n="settings:zotero.allowGroupPushDesc">Off by default. When enabled, only items already inside a group-linked folder push back; new documents still push strictly to your personal library.</small>
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="zotero-subsection">
+                <div class="zotero-subsection-header">
+                  <strong data-i18n="settings:zotero.contentSyncHeading">Content &amp; tag sync</strong>
+                </div>
+                <div class="toggle-switch-group">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-sync-collections" checked />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.syncCollectionsLabel">Sync collections and folders</span>
+                      <small data-i18n="settings:zotero.syncCollectionsDesc">Maps primary folders while preserving additional Zotero collections without stripping them.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-sync-pdfs" checked />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.syncPdfsLabel">Download PDF attachments</span>
+                      <small data-i18n="settings:zotero.syncPdfsDesc">Downloads PDFs from Zotero Cloud or Open Access; items without a PDF are queued in Pending PDFs.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-prefer-local-api" checked />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.preferLocalApiLabel">Prefer Zotero 7 Local API for PDFs</span>
+                      <small data-i18n="settings:zotero.preferLocalApiDesc">Reads PDFs locally from Zotero 7 when reachable on this computer to avoid cloud storage limits.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-sync-notes" checked />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.syncNotesLabel">Sync notes (managed child note)</span>
+                      <small data-i18n="settings:zotero.syncNotesDesc">Imports hand-written Zotero notes into Document Notes and pushes one managed EasyPaper child note without overwriting yours.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-sync-tags" checked />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.syncTagsLabel">Sync freeform user tags</span>
+                      <small data-i18n="settings:zotero.syncTagsDesc">Synchronizes Zotero manual tags with EasyPaper freeform user tags while keeping the AI ontology separate.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-sync-auto-tags" />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.syncAutoTagsLabel">Import Zotero automatic tags</span>
+                      <small data-i18n="settings:zotero.syncAutoTagsDesc">Off by default. Includes Zotero publisher/translator automatic tags when pulling items.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-push-ai-tags" />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.pushAiTagsLabel">Push EasyPaper AI categories as Zotero tags</span>
+                      <small data-i18n="settings:zotero.pushAiTagsDesc">Off by default. Also exports EasyPaper's closed-ontology AI tags alongside your freeform user tags.</small>
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="zotero-subsection">
+                <div class="zotero-subsection-header">
+                  <strong data-i18n="settings:zotero.deletePolicyHeading">Deletion policies</strong>
+                </div>
+                <div class="form-group settings-row zotero-select-row">
+                  <label for="zotero-remote-delete-policy" data-i18n="settings:zotero.remoteDeleteLabel">When deleted in Zotero</label>
+                  <select id="zotero-remote-delete-policy" class="form-select">
+                    <option value="trash" selected data-i18n="settings:zotero.remoteDeleteTrash">Move EasyPaper document to Trash (default)</option>
+                    <option value="unlink_only" data-i18n="settings:zotero.remoteDeleteUnlink">Unlink only (keep EasyPaper document)</option>
+                  </select>
+                </div>
+                <div class="form-group settings-row zotero-select-row">
+                  <label for="zotero-local-delete-policy" data-i18n="settings:zotero.localDeleteLabel">When deleted in EasyPaper</label>
+                  <select id="zotero-local-delete-policy" class="form-select">
+                    <option value="unlink_only" selected data-i18n="settings:zotero.localDeleteUnlink">Unlink only — never delete in Zotero (default)</option>
+                    <option value="mirror_trash" data-i18n="settings:zotero.localDeleteMirror">Move linked Zotero item to Zotero Trash</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-actions zotero-form-actions">
+                <button type="submit" id="zotero-save-btn" class="btn btn-primary" data-i18n="settings:zotero.saveBtn">Save settings</button>
+                <button type="button" id="zotero-sync-now-btn" class="btn btn-secondary" disabled data-i18n="settings:zotero.syncNowBtn">Sync now</button>
+                <button type="button" id="zotero-disconnect-btn" class="btn btn-danger-outline hidden" data-i18n="settings:zotero.disconnectBtn">Disconnect</button>
+              </div>
+
+              <p id="zotero-form-status" class="zotero-inline-status hidden" role="status" aria-live="polite"></p>
+              <div id="zotero-last-sync-meta" class="zotero-last-sync-meta"></div>
+              <div id="zotero-sync-summary" class="zotero-sync-summary hidden" role="status" aria-live="polite"></div>
+            </form>
+          </section>
+
+          <section id="zotero-local-section" class="form-group settings-action-card zotero-local-card" aria-labelledby="zotero-local-heading">
+            <div class="zotero-card-header">
+              <div class="zotero-card-title-group">
+                <h3 id="zotero-local-heading" class="zotero-card-title" data-i18n="settings:zotero.localTitle">Zotero 7 Local Import (Read-Only)</h3>
+                <p class="zotero-card-subtitle" data-i18n="settings:zotero.localSubtitle">Import collections, metadata, notes, and local PDFs directly from Zotero 7 on this computer without cloud storage limits.</p>
+              </div>
+            </div>
+
+            <div id="zotero-local-unavailable-banner" class="zotero-callout is-warning hidden" role="status" aria-live="polite" data-i18n="settings:zotero.localUnavailableRemote">
+              Zotero 7 Local API is only available on local desktop or loopback EasyPaper instances and is disabled in remote or Lab Mode environments.
+            </div>
+
+            <div id="zotero-local-controls" class="zotero-local-controls">
+              <div class="zotero-local-toolbar">
+                <button type="button" id="zotero-local-check-btn" class="btn btn-secondary" data-i18n="settings:zotero.localCheckBtn">Check local Zotero 7</button>
+                <label class="toggle-switch zotero-local-pdf-toggle">
+                  <input type="checkbox" id="zotero-local-fetch-pdfs" checked />
+                  <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                  <span class="toggle-switch-label" data-i18n="settings:zotero.localFetchPdfsLabel">Include local PDF attachments</span>
+                </label>
+              </div>
+
+              <p id="zotero-local-status" class="zotero-inline-status hidden" role="status" aria-live="polite"></p>
+
+              <div id="zotero-local-collections-wrap" class="zotero-local-collections-wrap hidden">
+                <div class="zotero-subsection-header">
+                  <strong data-i18n="settings:zotero.localCollectionsHeading">Select collections (leave none checked to import all)</strong>
+                  <div class="zotero-local-selection-actions">
+                    <button type="button" id="zotero-local-select-all-btn" class="btn btn-secondary zotero-compact-btn" data-i18n="settings:zotero.selectAllBtn">Select all</button>
+                    <button type="button" id="zotero-local-clear-selection-btn" class="btn btn-secondary zotero-compact-btn" data-i18n="settings:zotero.clearSelectionBtn">Clear</button>
+                  </div>
+                </div>
+                <div id="zotero-local-collections-list" class="zotero-groups-list"></div>
+              </div>
+
+              <div class="form-actions zotero-form-actions">
+                <button type="button" id="zotero-local-import-btn" class="btn btn-primary" disabled data-i18n="settings:zotero.localImportAllBtn">Import from Zotero 7</button>
+              </div>
+
+              <div id="zotero-local-import-summary" class="zotero-sync-summary hidden" role="status" aria-live="polite"></div>
+            </div>
+          </section>
+        </div>
+      </div>
+
       <div id="tab-data-system" class="tab-pane" role="tabpanel" aria-labelledby="settings-nav-data-system">
         <div class="modal-form" data-settings-category-body="data-system">
           <div class="form-group settings-action-card settings-data-transfer">
@@ -1875,6 +2115,28 @@
     </div>
   </div>
 
+
+  <!-- Zotero 충돌 해결 모달 -->
+  <div id="zotero-conflict-modal" class="modal-overlay zotero-conflict-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="zotero-conflict-modal-title">
+    <div class="modal-content zotero-conflict-dialog">
+      <div class="modal-header">
+        <div class="zotero-conflict-header-title">
+          <h2 id="zotero-conflict-modal-title" data-i18n="settings:zotero.conflicts.modalTitle">Zotero Sync Conflicts</h2>
+          <span id="zotero-conflict-count-badge" class="zotero-conflicts-count">0</span>
+        </div>
+        <button type="button" id="zotero-conflict-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="zotero-conflict-body">
+        <p class="zotero-conflict-lead" data-i18n="settings:zotero.conflicts.modalLead">Review changes made in both EasyPaper and Zotero since your last sync and choose which version to keep.</p>
+        <div id="zotero-conflict-list" class="zotero-conflict-list"></div>
+      </div>
+      <div class="zotero-conflict-footer">
+        <button type="button" id="zotero-conflict-done-btn" class="btn btn-secondary" data-i18n="settings:zotero.conflicts.closeBtn">Close</button>
+      </div>
+    </div>
+  </div>
 
   <!-- 업로드 큐 팝업 -->
   <div id="upload-popup" class="upload-popup hidden" role="region" aria-labelledby="upload-popup-title">

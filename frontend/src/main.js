@@ -38,6 +38,7 @@ import {
   populateDetailQuickInfoBibliography,
 } from './researchWorkflows.js'
 import './styles/research-workflows.css'
+import { createZoteroSettingsController } from './zoteroSettings.js'
 import { createFigureExplanationController, renderFigureExplanations, renderFormattedInline, isExplainableFigureTarget, isUnnumberedEquationTarget, figureTargetKey } from './figureExplanation.js'
 import { fetchReferenceRanking, runReferenceRanking, analyzeReference, fetchFigureExplanation, explainFigure } from './library.js'
 import { installReaderPreferences, readerFeatureEnabled, onReaderPreferences } from './readerPreferences.js'
@@ -1240,6 +1241,7 @@ const tabPanes          = document.querySelectorAll('.tab-pane')
 
 const settingsCategoryMeta = {
   'tab-lab': [() => 'Lab Mode', () => t('settings:labDescription')],
+  'tab-integrations': [() => t('settings:categoryIntegrations'), () => t('settings:categoryIntegrationsDescription')],
   'tab-general': [() => t('settings:categoryGeneral'), () => t('settings:categoryGeneralDescription')],
   'tab-translation': [() => t('settings:categoryTranslation'), () => t('settings:categoryTranslationDescription')],
   'tab-viewer': [() => t('settings:categoryViewer'), () => t('settings:categoryViewerDescription')],
@@ -1351,6 +1353,8 @@ function initializeSettingsInformationArchitecture() {
   }
 }
 
+let zoteroSettingsController = null
+
 function activateSettingsCategory(paneId, { focus = false } = {}) {
   const activeButton = Array.from(tabBtns).find(button => button.dataset.tab === paneId) || tabBtns[0]
   if (!activeButton) return
@@ -1370,6 +1374,7 @@ function activateSettingsCategory(paneId, { focus = false } = {}) {
   document.dispatchEvent(new CustomEvent('easypaper:settings-category-changed', { detail: { category: activeButton.dataset.tab } }))
   if (activeButton.dataset.tab === 'tab-info') refreshSettingsAppInfo()
   if (activeButton.dataset.tab === 'tab-data-system') void refreshPageBitmapCacheStatus()
+  if (activeButton.dataset.tab === 'tab-integrations') void zoteroSettingsController?.onTabActivated()
 }
 
 initializeSettingsInformationArchitecture()
@@ -20991,6 +20996,17 @@ const researchWorkflowsController = createResearchWorkflowsController({
     if (libraryScreen.classList.contains('active')) await renderLibrary()
   },
   showToast,
+})
+
+zoteroSettingsController = createZoteroSettingsController({
+  setModalVisible,
+  showToast,
+  showConfirm: (message, opts) => showCustomConfirm(message, opts),
+  refreshLibrary: async () => {
+    invalidateLibraryGetCache()
+    if (libraryScreen.classList.contains('active')) await renderLibrary()
+  },
+  refreshPendingImports: opts => researchWorkflowsController.refreshPendingImports(opts),
 })
 
 $('lib-obsidian-export-btn')?.addEventListener('click', () => {

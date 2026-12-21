@@ -11681,5 +11681,575 @@
   },
   "viewer:obsidian.exportNote": {
     "description": "Menu item in viewer export format dropdown to export the current paper as an Obsidian .md note."
+  },
+  "settings:categoryIntegrations": {
+    "description": "Settings navigation tab title for external research workflow integrations such as Zotero."
+  },
+  "settings:categoryIntegrationsDescription": {
+    "description": "Settings header subtitle describing the Integrations category."
+  },
+  "settings:zotero.title": {
+    "description": "Card heading for Zotero Web API v3 bidirectional sync settings."
+  },
+  "settings:zotero.subtitle": {
+    "description": "Card subtitle summarizing what Zotero Web API v3 bidirectional sync synchronizes."
+  },
+  "settings:zotero.statusNotConfigured": {
+    "description": "Status badge when Zotero sync has not been configured yet."
+  },
+  "settings:zotero.statusConnected": {
+    "description": "Status badge when Zotero sync is configured and automatic sync is enabled."
+  },
+  "settings:zotero.statusPaused": {
+    "description": "Status badge when Zotero sync is configured but automatic sync is disabled."
+  },
+  "settings:zotero.statusError": {
+    "description": "Status badge when the last Zotero sync attempt ended with an error."
+  },
+  "settings:zotero.statusRateLimited": {
+    "description": "Status badge when Zotero Web API asked EasyPaper to back off due to rate limits."
+  },
+  "settings:zotero.statusDelegated": {
+    "description": "Status badge when Zotero sync is managed by a connected remote EasyPaper server."
+  },
+  "settings:zotero.openConflictsBtn": {
+    "description": "Button label in the Zotero card header to open the Conflict Resolution modal."
+  },
+  "settings:zotero.delegatedBanner": {
+    "description": "Informational banner shown on remote-connected desktop clients explaining that Zotero sync runs on the remote server."
+  },
+  "settings:zotero.storageAvailableInfo": {
+    "description": "Info notice indicating secure credential storage (OS keyring or encrypted server store) is available."
+  },
+  "settings:zotero.storageUnavailableWarning": {
+    "description": "Warning notice shown when credential_storage.available is false, explaining API keys can only be kept in session memory."
+  },
+  "settings:zotero.userIdLabel": {
+    "description": "Input label for the numeric Zotero User ID."
+  },
+  "settings:zotero.userIdPlaceholder": {
+    "description": "Placeholder for the numeric Zotero User ID input."
+  },
+  "settings:zotero.apiKeyLabel": {
+    "description": "Input label for the Zotero Web API v3 secret key."
+  },
+  "settings:zotero.apiKeySaved": {
+    "description": "Status pill displayed beside the API key label when a key is already stored in SecretStore."
+  },
+  "settings:zotero.apiKeyPlaceholder": {
+    "description": "Placeholder in the Zotero API key input when no key is saved yet."
+  },
+  "settings:zotero.apiKeyKeepPlaceholder": {
+    "description": "Placeholder in the Zotero API key input when a key is already stored, reminding user to leave blank to keep it."
+  },
+  "settings:zotero.saveCredentialsLabel": {
+    "description": "Toggle label for persisting the Zotero API key in SecretStore."
+  },
+  "settings:zotero.testBtn": {
+    "description": "Button to verify the entered or saved Zotero API key and fetch user ID and group libraries."
+  },
+  "settings:zotero.testingConnection": {
+    "description": "Status message while testing the Zotero Web API key."
+  },
+  "settings:zotero.apiKeyRequiredToTest": {
+    "description": "Validation message when user clicks Test connection without a saved or entered API key."
+  },
+  "settings:zotero.testSuccessUser": {
+    "description": "Success message after verifying a Zotero API key when username is returned; {{username}} and {{userId}} are Zotero account identifiers."
+  },
+  "settings:zotero.testSuccessId": {
+    "description": "Success message after verifying a Zotero API key when only user ID is returned; {{userId}} is the numeric ID."
+  },
+  "settings:zotero.syncScheduleHeading": {
+    "description": "Subsection heading for automatic sync enablement and interval selection."
+  },
+  "settings:zotero.enabledLabel": {
+    "description": "Toggle label for enabling background periodic bidirectional sync."
+  },
+  "settings:zotero.enabledDesc": {
+    "description": "Helper text explaining that automatic sync skips local_only documents and pushes new items to the personal library."
+  },
+  "settings:zotero.intervalLabel": {
+    "description": "Select label for choosing the background Zotero auto-sync interval."
+  },
+  "settings:zotero.intervalManual": {
+    "description": "Dropdown option disabling automatic interval polling (manual sync only)."
+  },
+  "settings:zotero.interval5": {
+    "description": "Dropdown option for 5-minute Zotero auto-sync interval."
+  },
+  "settings:zotero.interval15": {
+    "description": "Dropdown option for 15-minute Zotero auto-sync interval (default)."
+  },
+  "settings:zotero.interval30": {
+    "description": "Dropdown option for 30-minute Zotero auto-sync interval."
+  },
+  "settings:zotero.interval60": {
+    "description": "Dropdown option for 1-hour Zotero auto-sync interval."
+  },
+  "settings:zotero.interval360": {
+    "description": "Dropdown option for 6-hour Zotero auto-sync interval."
+  },
+  "settings:zotero.interval1440": {
+    "description": "Dropdown option for 24-hour Zotero auto-sync interval."
+  },
+  "settings:zotero.intervalMinutes": {
+    "description": "Fallback option text when server has a custom sync interval; {{minutes}} is the interval in minutes."
+  },
+  "settings:zotero.groupsHeading": {
+    "description": "Subsection heading for Zotero Group Libraries picker."
+  },
+  "settings:zotero.refreshGroupsBtn": {
+    "description": "Button label to fetch accessible Zotero group libraries from the API."
+  },
+  "settings:zotero.groupsPersonalWinsNote": {
+    "description": "Explanation that group libraries are pull-only by default and personal library takes deduplication priority."
+  },
+  "settings:zotero.groupsEmpty": {
+    "description": "Empty state text inside the Group Libraries list before testing or loading groups."
+  },
+  "settings:zotero.groupsLoaded": {
+    "description": "Toast message after loading Zotero group libraries; {{count}} is the number of groups returned."
+  },
+  "settings:zotero.groupFallbackName": {
+    "description": "Fallback display name for a selected group ID before group metadata is fetched; {{id}} is the group ID."
+  },
+  "settings:zotero.groupItemCount": {
+    "description": "Compact item count displayed on group library or local collection rows; {{count}} is a formatted number."
+  },
+  "settings:zotero.groupModePullOnly": {
+    "description": "Badge on each Zotero group row when allow_group_folder_push is off."
+  },
+  "settings:zotero.groupModeBidirectional": {
+    "description": "Badge on each Zotero group row when allow_group_folder_push is enabled."
+  },
+  "settings:zotero.allowGroupPushLabel": {
+    "description": "Opt-in toggle label for allow_group_folder_push."
+  },
+  "settings:zotero.allowGroupPushDesc": {
+    "description": "Description explaining that allow_group_folder_push is off by default and new documents still push only to personal library."
+  },
+  "settings:zotero.contentSyncHeading": {
+    "description": "Subsection heading for Zotero content and tag sync toggles."
+  },
+  "settings:zotero.syncCollectionsLabel": {
+    "description": "Toggle label for sync_collections."
+  },
+  "settings:zotero.syncCollectionsDesc": {
+    "description": "Description for sync_collections explaining primary folder mapping and preservation of secondary Zotero collections."
+  },
+  "settings:zotero.syncPdfsLabel": {
+    "description": "Toggle label for sync_pdfs."
+  },
+  "settings:zotero.syncPdfsDesc": {
+    "description": "Description for sync_pdfs explaining Pending PDFs queue when no PDF is available."
+  },
+  "settings:zotero.preferLocalApiLabel": {
+    "description": "Toggle label for prefer_local_api."
+  },
+  "settings:zotero.preferLocalApiDesc": {
+    "description": "Description for prefer_local_api."
+  },
+  "settings:zotero.syncNotesLabel": {
+    "description": "Toggle label for sync_notes."
+  },
+  "settings:zotero.syncNotesDesc": {
+    "description": "Description for sync_notes explaining Document Notes import and managed child note safety."
+  },
+  "settings:zotero.syncTagsLabel": {
+    "description": "Toggle label for sync_tags."
+  },
+  "settings:zotero.syncTagsDesc": {
+    "description": "Description for sync_tags explaining separation from closed ontology AI categories."
+  },
+  "settings:zotero.syncAutoTagsLabel": {
+    "description": "Opt-in toggle label for sync_auto_tags (default off)."
+  },
+  "settings:zotero.syncAutoTagsDesc": {
+    "description": "Description for sync_auto_tags."
+  },
+  "settings:zotero.pushAiTagsLabel": {
+    "description": "Opt-in toggle label for push_ai_tags (default off)."
+  },
+  "settings:zotero.pushAiTagsDesc": {
+    "description": "Description for push_ai_tags."
+  },
+  "settings:zotero.deletePolicyHeading": {
+    "description": "Subsection heading for remote and local deletion policies."
+  },
+  "settings:zotero.remoteDeleteLabel": {
+    "description": "Select label for remote_delete_policy."
+  },
+  "settings:zotero.remoteDeleteTrash": {
+    "description": "Option moving the linked EasyPaper document to Trash when deleted remotely (default)."
+  },
+  "settings:zotero.remoteDeleteUnlink": {
+    "description": "Option keeping the EasyPaper document and only removing the Zotero link when deleted remotely."
+  },
+  "settings:zotero.localDeleteLabel": {
+    "description": "Select label for local_delete_policy."
+  },
+  "settings:zotero.localDeleteUnlink": {
+    "description": "Default option never deleting Zotero items when deleted locally."
+  },
+  "settings:zotero.localDeleteMirror": {
+    "description": "Opt-in option moving the linked Zotero item to Zotero Trash when deleted locally."
+  },
+  "settings:zotero.saveBtn": {
+    "description": "Submit button to save Zotero connection settings."
+  },
+  "settings:zotero.saving": {
+    "description": "Inline status shown while saving Zotero settings."
+  },
+  "settings:zotero.saved": {
+    "description": "Status and toast message shown after saving Zotero settings."
+  },
+  "settings:zotero.invalidUserId": {
+    "description": "Validation error shown when the Zotero User ID is empty or non-numeric."
+  },
+  "settings:zotero.syncNowBtn": {
+    "description": "Button to trigger an immediate bidirectional Zotero sync."
+  },
+  "settings:zotero.syncingNow": {
+    "description": "Busy label on Sync now button while synchronization is running."
+  },
+  "settings:zotero.syncCompleted": {
+    "description": "Success toast after a manual Zotero sync completes without errors."
+  },
+  "settings:zotero.syncCompletedWithWarnings": {
+    "description": "Warning toast when a manual Zotero sync finishes with partial errors."
+  },
+  "settings:zotero.disconnectBtn": {
+    "description": "Button to remove the Zotero connection and delete stored API credentials."
+  },
+  "settings:zotero.disconnectConfirmTitle": {
+    "description": "Confirmation dialog title before disconnecting Zotero."
+  },
+  "settings:zotero.disconnectConfirmMessage": {
+    "description": "Confirmation dialog message before disconnecting Zotero."
+  },
+  "settings:zotero.disconnected": {
+    "description": "Status and toast message after disconnecting Zotero."
+  },
+  "settings:zotero.lastSyncedAt": {
+    "description": "Metadata line displaying the last completed sync timestamp; {{time}} is a localized date/time."
+  },
+  "settings:zotero.neverSynced": {
+    "description": "Metadata line shown when no Zotero sync has run yet."
+  },
+  "settings:zotero.backoffUntil": {
+    "description": "Metadata suffix shown when Zotero backoff cooldown is active; {{time}} is a localized timestamp."
+  },
+  "settings:zotero.lastErrorPrefix": {
+    "description": "Error line beneath last sync metadata; {{message}} is the formatted error."
+  },
+  "settings:zotero.syncSummaryTitle": {
+    "description": "Heading for the structured summary card shown after running Sync now."
+  },
+  "settings:zotero.metricPulled": {
+    "description": "Sync summary metric label for items pulled from Zotero."
+  },
+  "settings:zotero.metricPushed": {
+    "description": "Sync summary metric label for items pushed to Zotero."
+  },
+  "settings:zotero.metricMerged": {
+    "description": "Sync summary metric label for matched or auto-merged items."
+  },
+  "settings:zotero.metricPendingPdfs": {
+    "description": "Sync summary metric label for items queued in Pending PDFs."
+  },
+  "settings:zotero.metricConflicts": {
+    "description": "Sync summary metric label for conflicts opened during sync."
+  },
+  "settings:zotero.metricExcludedLocalOnly": {
+    "description": "Sync summary metric label for local_only documents excluded from outbound sync for privacy."
+  },
+  "settings:zotero.reviewConflictsBtn": {
+    "description": "CTA button inside the sync summary box to open the Conflict Resolver modal."
+  },
+  "settings:zotero.localTitle": {
+    "description": "Card heading for the Zotero 7 Local HTTP API selective import panel."
+  },
+  "settings:zotero.localSubtitle": {
+    "description": "Card subtitle explaining Zotero 7 Local API benefits."
+  },
+  "settings:zotero.localUnavailableRemote": {
+    "description": "Banner shown when local_api_available is false (remote or Lab Mode server)."
+  },
+  "settings:zotero.localCheckBtn": {
+    "description": "Button to probe the local Zotero 7 HTTP API via backend /api/zotero/local/status."
+  },
+  "settings:zotero.localChecking": {
+    "description": "Status message while probing Zotero 7 Local API."
+  },
+  "settings:zotero.localConnected": {
+    "description": "Status message when Zotero 7 Local API is reachable without a version header."
+  },
+  "settings:zotero.localConnectedVersion": {
+    "description": "Status message when Zotero 7 Local API is reachable with version info; {{version}} is the version string."
+  },
+  "settings:zotero.localDisabledHint": {
+    "description": "Guidance shown when Zotero 7 returns HTTP 403 because local API access is disabled in preferences."
+  },
+  "settings:zotero.localUnreachableHint": {
+    "description": "Guidance shown when Zotero 7 Local API is unreachable."
+  },
+  "settings:zotero.localFetchPdfsLabel": {
+    "description": "Toggle label for fetch_pdfs in the Zotero 7 Local API import panel."
+  },
+  "settings:zotero.localCollectionsHeading": {
+    "description": "Heading above the Zotero 7 local collections checklist."
+  },
+  "settings:zotero.localCollectionsEmpty": {
+    "description": "Empty state shown when Zotero 7 has no collections."
+  },
+  "settings:zotero.selectAllBtn": {
+    "description": "Button selecting all local Zotero collections in the checklist."
+  },
+  "settings:zotero.clearSelectionBtn": {
+    "description": "Button clearing selected local Zotero collections."
+  },
+  "settings:zotero.localImportAllBtn": {
+    "description": "Primary button label to import all items from Zotero 7 when no subset of collections is checked."
+  },
+  "settings:zotero.localImportSelectedBtn": {
+    "description": "Primary button label when specific local collections are selected; {{count}} is the selected collection count."
+  },
+  "settings:zotero.localImporting": {
+    "description": "Busy label while local Zotero 7 import is running."
+  },
+  "settings:zotero.localImportSummaryTitle": {
+    "description": "Heading for the summary panel after Zotero 7 local import completes."
+  },
+  "settings:zotero.metricImported": {
+    "description": "Local import summary metric label for newly imported documents."
+  },
+  "settings:zotero.metricCollectionsSynced": {
+    "description": "Local import summary metric label for collections mapped to folders."
+  },
+  "settings:zotero.localImportDone": {
+    "description": "Toast shown after Zotero 7 local import finishes; {{count}} is the formatted imported count."
+  },
+  "settings:zotero.conflicts.modalTitle": {
+    "description": "Dialog heading for the Zotero Conflict Resolution modal."
+  },
+  "settings:zotero.conflicts.modalLead": {
+    "description": "Introductory explanation inside the Conflict Resolution modal."
+  },
+  "settings:zotero.conflicts.closeBtn": {
+    "description": "Footer button closing the Conflict Resolution modal."
+  },
+  "settings:zotero.conflicts.loading": {
+    "description": "Loading message while fetching open Zotero conflicts."
+  },
+  "settings:zotero.conflicts.empty": {
+    "description": "Empty state shown in the Conflict Resolution modal when all conflicts are resolved."
+  },
+  "settings:zotero.conflicts.colField": {
+    "description": "Table column header for the conflicting field name."
+  },
+  "settings:zotero.conflicts.colBase": {
+    "description": "Table column header for the last-synced base value."
+  },
+  "settings:zotero.conflicts.colLocal": {
+    "description": "Column or pane heading for EasyPaper local snapshot."
+  },
+  "settings:zotero.conflicts.colRemote": {
+    "description": "Column or pane heading for Zotero remote snapshot."
+  },
+  "settings:zotero.conflicts.kindFieldEdit": {
+    "description": "Badge label for a field_edit conflict."
+  },
+  "settings:zotero.conflicts.kindNoteEdit": {
+    "description": "Badge label for a note_edit conflict."
+  },
+  "settings:zotero.conflicts.kindEditVsRemoteDelete": {
+    "description": "Badge label for an edit_vs_remote_delete conflict."
+  },
+  "settings:zotero.conflicts.kindEditVsLocalDelete": {
+    "description": "Badge label for an edit_vs_local_delete conflict."
+  },
+  "settings:zotero.conflicts.fieldTitle": {
+    "description": "Diff table row label for bibliography title."
+  },
+  "settings:zotero.conflicts.fieldAuthors": {
+    "description": "Diff table row label for bibliography authors."
+  },
+  "settings:zotero.conflicts.fieldYear": {
+    "description": "Diff table row label for publication year."
+  },
+  "settings:zotero.conflicts.fieldVenue": {
+    "description": "Diff table row label for publication venue."
+  },
+  "settings:zotero.conflicts.fieldBooktitle": {
+    "description": "Diff table row label for proceedings/book title."
+  },
+  "settings:zotero.conflicts.fieldJournal": {
+    "description": "Diff table row label for journal name."
+  },
+  "settings:zotero.conflicts.fieldVolume": {
+    "description": "Diff table row label for volume number."
+  },
+  "settings:zotero.conflicts.fieldIssue": {
+    "description": "Diff table row label for issue number."
+  },
+  "settings:zotero.conflicts.fieldPages": {
+    "description": "Diff table row label for page range."
+  },
+  "settings:zotero.conflicts.fieldPublisher": {
+    "description": "Diff table row label for publisher."
+  },
+  "settings:zotero.conflicts.fieldDoi": {
+    "description": "Diff table row label for DOI."
+  },
+  "settings:zotero.conflicts.fieldArxiv": {
+    "description": "Diff table row label for arXiv ID."
+  },
+  "settings:zotero.conflicts.fieldUrl": {
+    "description": "Diff table row label for URL."
+  },
+  "settings:zotero.conflicts.fieldEntryType": {
+    "description": "Diff table row label for BibTeX entry type."
+  },
+  "settings:zotero.conflicts.fieldUserTags": {
+    "description": "Diff table row label for freeform user tags."
+  },
+  "settings:zotero.conflicts.fieldCollection": {
+    "description": "Diff table row label for primary Zotero collection key."
+  },
+  "settings:zotero.conflicts.notePreservationHint": {
+    "description": "Explanatory note on note_edit conflicts detailing how Keep Zotero and Keep Both preserve Document Notes and PDF memos/highlights."
+  },
+  "settings:zotero.conflicts.localEditedSummary": {
+    "description": "Summary in edit_vs_remote_delete conflict local pane; {{title}} is the paper title."
+  },
+  "settings:zotero.conflicts.localTrashedSummary": {
+    "description": "Summary in edit_vs_local_delete conflict local pane."
+  },
+  "settings:zotero.conflicts.remoteDeletedSummary": {
+    "description": "Summary in edit_vs_remote_delete conflict remote pane."
+  },
+  "settings:zotero.conflicts.remoteEditedSummary": {
+    "description": "Summary in edit_vs_local_delete conflict remote pane."
+  },
+  "settings:zotero.conflicts.keepLocal": {
+    "description": "Conflict resolution button keeping the EasyPaper version."
+  },
+  "settings:zotero.conflicts.keepRemote": {
+    "description": "Conflict resolution button keeping the Zotero version."
+  },
+  "settings:zotero.conflicts.keepBoth": {
+    "description": "Conflict resolution button for note_edit keeping both versions."
+  },
+  "settings:zotero.conflicts.keepLocalReupload": {
+    "description": "Resolution button for edit_vs_remote_delete keeping local paper and re-uploading to Zotero."
+  },
+  "settings:zotero.conflicts.acceptRemoteDelete": {
+    "description": "Resolution button for edit_vs_remote_delete moving local paper to Trash."
+  },
+  "settings:zotero.conflicts.deleteInZotero": {
+    "description": "Resolution button for edit_vs_local_delete trashing the remote Zotero item."
+  },
+  "settings:zotero.conflicts.keepRemoteRestore": {
+    "description": "Resolution button for edit_vs_local_delete restoring the document from Trash."
+  },
+  "settings:zotero.conflicts.resolvedToast": {
+    "description": "Success toast after resolving a Zotero conflict."
+  },
+  "errors:zotero_invalid_config": {
+    "description": "Backend validation error for Zotero configuration field; {{field}} is the invalid field name."
+  },
+  "errors:zotero_delegated_to_remote": {
+    "description": "Backend error (HTTP 409) when a remote-connected desktop or offline client attempts local Zotero sync."
+  },
+  "errors:zotero_local_unavailable_remote": {
+    "description": "Backend error (HTTP 403) when Zotero 7 Local API is called on a remote or Lab Mode server."
+  },
+  "errors:zotero_credential_storage_unavailable": {
+    "description": "Backend error when persistent secure credential storage fails while saving a Zotero API key."
+  },
+  "errors:zotero_not_configured": {
+    "description": "Backend error when triggering Zotero sync before saving a connection."
+  },
+  "errors:zotero_api_key_missing": {
+    "description": "Backend error when no Zotero API key is present in SecretStore."
+  },
+  "errors:zotero_auth_failed": {
+    "description": "Backend error when Zotero Web API rejects the provided API key."
+  },
+  "errors:zotero_rate_limited": {
+    "description": "Backend error when Zotero Web API returns HTTP 429 or Backoff header."
+  },
+  "errors:zotero_backoff_active": {
+    "description": "Backend sync notice when a previous Zotero rate-limit/error backoff window has not elapsed yet."
+  },
+  "errors:zotero_precondition_failed": {
+    "description": "Backend error (HTTP 409/412) when a Zotero item changed remotely during an optimistic write."
+  },
+  "errors:zotero_api_error": {
+    "description": "Generic Zotero Web API error."
+  },
+  "errors:zotero_network_error": {
+    "description": "Network failure communicating with api.zotero.org."
+  },
+  "errors:zotero_invalid_response": {
+    "description": "Malformed JSON or unexpected schema from Zotero Web API."
+  },
+  "errors:zotero_pagination_limit": {
+    "description": "Safety pagination cap exceeded while fetching from Zotero Web API."
+  },
+  "errors:zotero_redirect_rejected": {
+    "description": "Unexpected HTTP redirect rejected for security by Zotero client."
+  },
+  "errors:zotero_file_too_large": {
+    "description": "Zotero PDF attachment exceeds configured MAX_FILE_SIZE_MB limit."
+  },
+  "errors:zotero_local_api_disabled": {
+    "description": "Zotero 7 local HTTP API returned HTTP 403 because local API access is turned off in Zotero."
+  },
+  "errors:zotero_local_unreachable": {
+    "description": "Zotero 7 local HTTP API is not reachable on loopback."
+  },
+  "errors:zotero_local_api_error": {
+    "description": "Generic Zotero 7 local HTTP API error."
+  },
+  "errors:zotero_local_redirect_rejected": {
+    "description": "Unexpected redirect rejected by Zotero 7 Local API client."
+  },
+  "errors:zotero_local_invalid_response": {
+    "description": "Invalid JSON response from Zotero 7 Local API."
+  },
+  "errors:zotero_local_pagination_limit": {
+    "description": "Safety pagination cap exceeded while reading from Zotero 7 Local API."
+  },
+  "errors:zotero_conflict_not_found": {
+    "description": "Requested Zotero conflict ID was not found."
+  },
+  "errors:zotero_conflict_already_resolved": {
+    "description": "Attempted to resolve a Zotero conflict that is already resolved."
+  },
+  "errors:zotero_invalid_resolution": {
+    "description": "Invalid conflict resolution action value."
+  },
+  "errors:zotero_resolution_not_supported": {
+    "description": "keep_both resolution requested for a non-note conflict."
+  },
+  "errors:zotero_group_push_disabled": {
+    "description": "Conflict resolution or push attempted to write to a Zotero Group Library while allow_group_folder_push is off."
+  },
+  "errors:zotero_note_copy_failed": {
+    "description": "Failed to create an unlinked Zotero child note copy during keep_both note conflict resolution."
+  },
+  "errors:zotero_collection_push_failed": {
+    "description": "Sync error item when pushing a folder to Zotero collections fails."
+  },
+  "errors:zotero_item_push_failed": {
+    "description": "Sync error item when pushing a paper to Zotero fails."
+  },
+  "errors:zotero_note_push_failed": {
+    "description": "Sync error item when pushing a managed child note to Zotero fails."
+  },
+  "errors:zotero_local_ingest_failed": {
+    "description": "Local import error item when ingesting a PDF from Zotero 7 fails."
   }
 }
