@@ -596,7 +596,7 @@ def _build_gemini_payload(
     effort = normalize_effort(effort_override)
     if effort:
         model_lower = (model or "").strip().lower()
-        if model_lower.startswith(("gemini-3", "gemini-4")):
+        if model_lower.startswith(("gemini-3", "gemini-4", "gemini-helium")):
             level = "LOW" if effort == "low" else ("MEDIUM" if effort == "medium" else "HIGH")
             generation_config["thinkingConfig"] = {"thinkingLevel": level}
             generation_config["maxOutputTokens"] = max(generation_config["maxOutputTokens"], 16384)

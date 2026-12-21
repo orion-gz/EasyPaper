@@ -58,7 +58,7 @@ async def get_agy_models():
         return {
             "ok": True,
             "models": [
-                # https://antigravity.google/docs/models and agy models (2026-12-06)
+                # https://antigravity.google/docs/models and agy models (2026-12-21)
                 "Gemini 4 Neon (Low)",
                 "Gemini 4 Neon (Medium)",
                 "Gemini 4 Neon (High)",
@@ -66,6 +66,10 @@ async def get_agy_models():
                 "Gemini 4 Carbon (Low)",
                 "Gemini 4 Carbon (Medium)",
                 "Gemini 4 Carbon (High)",
+                "Gemini Helium (Low)",
+                "Gemini Helium (Medium)",
+                "Gemini Helium (High)",
+                "Gemini Helium (XHigh)",
                 "Gemini 4 Hydrogen (Low)",
                 "Gemini 4 Hydrogen (Medium)",
                 "Gemini 4 Hydrogen (High)",
