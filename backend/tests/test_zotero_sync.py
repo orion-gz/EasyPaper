@@ -200,9 +200,18 @@ class FakeZoteroWebClient:
         self.libraries: dict[str, dict[str, Any]] = {}
         self.calls: list[tuple[str, str, Any]] = []
         self.patch_errors: dict[tuple[str, str], Exception] = {}
+        self.patch_version_jump: dict[tuple[str, str], int] = {}
         self.fetch_error: Exception | None = None
         self.backoff_on_fetch: int = 0
+        self.method_backoffs: dict[str, list[int]] = {}
         self._key_counter: int = 0
+
+    def _consume_backoff(self, method: str, default: int = 0) -> None:
+        queue = self.method_backoffs.get(method)
+        if queue:
+            self.last_backoff_seconds = queue.pop(0)
+        else:
+            self.last_backoff_seconds = default
 
     def ensure_library(self, prefix: str, version: int = 1) -> dict[str, Any]:
         return self.libraries.setdefault(
@@ -224,7 +233,7 @@ class FakeZoteroWebClient:
         self, library_prefix: str, *, since: int = 0
     ) -> tuple[list[dict], int, bool]:
         self.calls.append(("fetch_collections", library_prefix, {"since": since}))
-        self.last_backoff_seconds = self.backoff_on_fetch
+        self._consume_backoff("fetch_collections", self.backoff_on_fetch)
         if self.fetch_error is not None:
             raise self.fetch_error
         lib = self.ensure_library(library_prefix, version=0)
@@ -236,7 +245,7 @@ class FakeZoteroWebClient:
         self, library_prefix: str, *, since: int = 0, item_type: str | None = None
     ) -> tuple[list[dict], int, bool]:
         self.calls.append(("fetch_items", library_prefix, {"since": since, "item_type": item_type}))
-        self.last_backoff_seconds = self.backoff_on_fetch
+        self._consume_backoff("fetch_items", self.backoff_on_fetch)
         if self.fetch_error is not None:
             raise self.fetch_error
         lib = self.ensure_library(library_prefix, version=0)
@@ -249,11 +258,13 @@ class FakeZoteroWebClient:
 
     async def fetch_deleted(self, library_prefix: str, *, since: int = 0) -> tuple[dict, int]:
         self.calls.append(("fetch_deleted", library_prefix, {"since": since}))
+        self._consume_backoff("fetch_deleted", 0)
         lib = self.ensure_library(library_prefix, version=0)
         return dict(lib["deleted"]), lib["version"]
 
     async def write_collections(self, library_prefix: str, payload: list[dict]) -> dict:
         self.calls.append(("write_collections", library_prefix, payload))
+        self._consume_backoff("write_collections", 0)
         lib = self.ensure_library(library_prefix, version=0)
         successful: dict[str, dict] = {}
         success: dict[str, str] = {}
@@ -279,6 +290,7 @@ class FakeZoteroWebClient:
 
     async def write_items(self, library_prefix: str, payload: list[dict]) -> dict:
         self.calls.append(("write_items", library_prefix, payload))
+        self._consume_backoff("write_items", 0)
         lib = self.ensure_library(library_prefix, version=0)
         successful: dict[str, dict] = {}
         success: dict[str, str] = {}
@@ -306,26 +318,29 @@ class FakeZoteroWebClient:
         self, library_prefix: str, key: str, payload: dict, *, version: int
     ) -> int:
         self.calls.append(("patch_item", library_prefix, {"key": key, "payload": payload, "version": version}))
+        self._consume_backoff("patch_item", 0)
         err = self.patch_errors.get((library_prefix, key))
         if err is not None:
             raise err
         lib = self.ensure_library(library_prefix, version=0)
+        jump = self.patch_version_jump.pop((library_prefix, key), 1)
         for item in lib["items"]:
             if item["key"] == key:
                 if item["version"] != version:
                     raise ZoteroPreconditionError(detail="version mismatch")
-                lib["version"] += 1
+                lib["version"] += jump
                 ver = lib["version"]
                 item["version"] = ver
                 item["data"] = {**item["data"], **payload, "version": ver}
                 return ver
-        lib["version"] += 1
+        lib["version"] += jump
         return lib["version"]
 
     async def download_attachment_pdf(
         self, library_prefix: str, item_key: str, *, max_bytes: int | None = None
     ) -> bytes:
         self.calls.append(("download_attachment_pdf", library_prefix, {"item_key": item_key}))
+        self._consume_backoff("download_attachment_pdf", 0)
         lib = self.ensure_library(library_prefix, version=0)
         if item_key not in lib["pdfs"]:
             raise KeyError(f"missing pdf {item_key}")
@@ -416,19 +431,27 @@ def test_mapping_and_managed_note_helpers():
     assert z_out["tags"][0]["tag"] == "transformers"
     assert "Citation Key: vaswani2017custom" in z_out.get("extra", "")
 
-    # Managed child note rendering is deterministic and escapes HTML/XSS safely
+    # Managed child note rendering is deterministic, escapes HTML/XSS safely,
+    # includes manual/bibtex external_notes, and EXCLUDES source=="zotero" notes.
     doc = {
         "id": "doc-42",
         "metadata": {
             "title": "Paper <script>alert(1)</script>",
             "external_notes": [
                 {
-                    "id": "ext-1",
-                    "source": "zotero",
-                    "title": "Reading Notes",
+                    "id": "ext-manual",
+                    "source": "manual",
+                    "title": "Manual Summary",
                     "content_md": "Important derivation on page 3.",
+                    "zotero_key": None,
+                },
+                {
+                    "id": "ext-zotero",
+                    "source": "zotero",
+                    "title": "Zotero Hand Note",
+                    "content_md": "Hand-written Zotero content must not echo back.",
                     "zotero_key": "ZNOTE1",
-                }
+                },
             ],
         },
     }
@@ -453,6 +476,7 @@ def test_mapping_and_managed_note_helpers():
     assert "Check sqrt(d_k) scaling" in html_a
     assert "Introduces the Transformer architecture." in html_a
     assert "Important derivation on page 3." in html_a
+    assert "Hand-written Zotero content must not echo back." not in html_a
 
     # HTML -> Markdown sanitizer strips dangerous tags & javascript: links
     dirty_html = (
@@ -1512,4 +1536,468 @@ async def test_conflict_resolutions_edge_cases_and_local_pdf_preference(isolated
     assert res_del["status"] == "resolved"
     assert plib["items"][0]["data"].get("deleted") == 1
     assert db.db_get_zotero_link_by_local(username, "item", pers_doc_id) is None
+
+
+# ── Fix Round 1 Regression Tests (Findings 1–7) ──────────────────────────────
+
+
+async def test_handwritten_note_edit_with_managed_note_edit_no_spurious_conflict(isolated_dirs):
+    """Finding 1: Editing a hand-written Zotero note + managed note on Zotero must NOT
+    open a false note_edit conflict or duplicate Zotero notes into the managed child note."""
+    db = isolated_dirs["db"]
+    username = "alice"
+    db.db_upsert_zotero_connection(username, user_id="201", enabled=True, prefer_local_api=False, sync_notes=True)
+
+    fake = FakeZoteroWebClient()
+    lib = fake.ensure_library("users/201", version=2)
+    lib["items"] = [
+        _zotero_item("ITM_F1", 2, title="Notes Integrity Paper", doi="10.1000/f1-notes"),
+        _zotero_pdf_attachment("ATT_F1", "ITM_F1", version=2),
+        _zotero_note("HAND_F1", "ITM_F1", "<p>Hand note v1</p>", version=2),
+    ]
+    lib["pdfs"]["ATT_F1"] = _make_pdf_bytes("Notes Integrity Paper")
+
+    await sync_user_library(username, web_client=fake)
+    doc = db.db_list_documents(username)[0]
+    doc_id = doc["id"]
+
+    # Add a local memo so EasyPaper pushes its managed child note
+    db.db_put_memos(doc_id, {"page_1": [{"id": "m-f1", "sentenceText": "Quote", "content": "Local memo v1"}]})
+    await sync_user_library(username, web_client=fake)
+    note_link = db.db_get_zotero_link_by_local(username, "note", doc_id)
+    assert note_link is not None
+    managed_key = note_link["zotero_key"]
+    managed_item = next(i for i in lib["items"] if i["key"] == managed_key)
+    assert "Hand note v1" not in managed_item["data"]["note"]
+
+    # Remotely edit BOTH the hand-written note AND the managed note (ZERO local EasyPaper edits!)
+    hand_item = next(i for i in lib["items"] if i["key"] == "HAND_F1")
+    lib["version"] += 1
+    hand_item["version"] = lib["version"]
+    hand_item["data"]["version"] = lib["version"]
+    hand_item["data"]["note"] = "<p>Hand note v2 edited in Zotero</p>"
+    managed_item["version"] = lib["version"]
+    managed_item["data"]["version"] = lib["version"]
+    managed_item["data"]["note"] = f"{MANAGED_NOTE_HEADER_FMT.format(doc_id=doc_id)}\n<p>Remote managed edit</p>"
+
+    fake.calls.clear()
+    s_remote = await sync_user_library(username, web_client=fake)
+    assert s_remote["conflicts_opened"] == 0
+    assert db.db_list_zotero_conflicts(username, status="open") == []
+    assert not any(c[0] in ("patch_item", "write_items") for c in fake.calls)
+
+    refreshed = db.db_get_document(doc_id)
+    ext_texts = [n["content_md"] for n in refreshed["metadata"].get("external_notes") or []]
+    assert any("Hand note v2 edited in Zotero" in t for t in ext_texts)
+    assert any("Remote managed edit" in t for t in ext_texts)
+
+    # Now trigger a genuine conflict and resolve with keep_both -> remote text must NOT
+    # be re-embedded inside the pushed managed note's Document Notes section!
+    db.db_put_memos(doc_id, {"page_1": [{"id": "m-f1-2", "sentenceText": "Q2", "content": "Local memo v2"}]})
+    lib["version"] += 1
+    managed_item["version"] = lib["version"]
+    managed_item["data"]["version"] = lib["version"]
+    managed_item["data"]["note"] = f"{MANAGED_NOTE_HEADER_FMT.format(doc_id=doc_id)}\n<p>Unique Remote Beta Text</p>"
+
+    s_conf = await sync_user_library(username, web_client=fake)
+    assert s_conf["conflicts_opened"] == 1
+    conflict = db.db_list_zotero_conflicts(username, status="open")[0]
+    await resolve_zotero_conflict(username, conflict["id"], "keep_both", web_client=fake)
+
+    managed_after = next(i for i in lib["items"] if i["key"] == managed_key)
+    assert "Unique Remote Beta Text" not in managed_after["data"]["note"]
+    assert "Hand note v2 edited in Zotero" not in managed_after["data"]["note"]
+    assert "Local memo v2" in managed_after["data"]["note"]
+
+
+async def test_zotero_links_upgrades_and_stale_links_no_integrity_error(isolated_dirs):
+    """Finding 2: Upgrading local:0 folder/item links during push, upgrading group->user
+    when a group managed note link exists, and re-importing a trashed locally linked item
+    must never raise sqlite3.IntegrityError."""
+    db = isolated_dirs["db"]
+    username = "alice"
+
+    # Subcase A: local:0 folder & item imported BEFORE Web API connection; pull hits 304,
+    # then push upgrades BOTH local:0 links to user:202 without IntegrityError!
+    local = FakeZoteroLocalClient()
+    local.collections = [_zotero_collection("LCOL_A", "Orig Folder", version=5)]
+    local.items = [
+        _zotero_item("LITM_A", 5, title="Local Upgrade Paper", date="2023", collections=["LCOL_A"])
+    ]
+    local.children["LITM_A"] = [_zotero_pdf_attachment("LATT_A", "LITM_A", version=5)]
+    local.pdfs["LATT_A"] = _make_pdf_bytes("Local Upgrade Paper")
+
+    res_loc = await import_from_zotero_local(username, fetch_pdfs=True, local_client=local)
+    assert res_loc["imported"] == 1
+    doc_a = db.db_list_documents(username)[0]
+    folder_a = db.db_list_folders(username)[0]
+    assert db.db_get_zotero_link_by_local(username, "collection", folder_a["id"])["zotero_library"] == "local:0"
+    assert db.db_get_zotero_link_by_local(username, "item", doc_a["id"])["zotero_library"] == "local:0"
+
+    # Configure Web API at version=5 (so pull gets 304 and does NOT upgrade links during pull)
+    db.db_upsert_zotero_connection(
+        username, user_id="202", enabled=True, prefer_local_api=False, last_library_version=5, sync_notes=False
+    )
+    fake = FakeZoteroWebClient()
+    plib = fake.ensure_library("users/202", version=5)
+    plib["collections"] = [_zotero_collection("LCOL_A", "Orig Folder", version=5)]
+    plib["items"] = [_zotero_item("LITM_A", 5, title="Local Upgrade Paper", date="2023", collections=["LCOL_A"])]
+
+    # Modify folder name and item pages locally -> push must upgrade local:0 -> user:202 cleanly
+    db.db_update_folder(folder_a["id"], username, name="Renamed Folder")
+    meta_a = dict(doc_a["metadata"])
+    meta_a["bibliography"] = {**meta_a["bibliography"], "pages": "10-20"}
+    db.db_update_document_metadata(doc_a["id"], meta_a)
+
+    s_upg = await sync_user_library(username, web_client=fake)
+    assert s_upg["errors"] == []
+    assert s_upg["pushed"] == 2
+    assert db.db_get_zotero_link_by_local(username, "collection", folder_a["id"])["zotero_library"] == "user:202"
+    assert db.db_get_zotero_link_by_local(username, "item", doc_a["id"])["zotero_library"] == "user:202"
+    # Verify folder mapping worked even while folder was local:0 (did not drop LCOL_A!)
+    assert plib["items"][0]["data"]["collections"] == ["LCOL_A"]
+
+    # Subcase B: Doc linked to group:99 WITH a group managed note link -> same DOI arrives in user:202
+    doc_g = _seed_doc(
+        isolated_dirs,
+        "doc-grp-upg",
+        username,
+        "Group Then Personal Paper",
+        bib={
+            "citekey": "grp2024paper",
+            "entry_type": "article",
+            "title": "Group Then Personal Paper",
+            "year": 2024,
+            "doi": "10.1000/grp-to-pers",
+        },
+    )
+    db.db_put_memos(doc_g["id"], {"page_1": [{"id": "mg-1", "content": "Group memo"}]})
+    db.db_upsert_zotero_link(
+        username, "item", doc_g["id"], "group:99", "GRP_ITM_1", last_synced_version=2, base_snapshot={}
+    )
+    db.db_upsert_zotero_link(
+        username, "note", doc_g["id"], "group:99", "GRP_NOTE_1", last_synced_version=2, base_snapshot={"note_hash": "old"}
+    )
+
+    db.db_upsert_zotero_connection(username, sync_notes=True)
+    plib["version"] += 1
+    plib["items"].append(
+        _zotero_item("PERS_ITM_1", plib["version"], title="Group Then Personal Paper", date="2024", doi="10.1000/grp-to-pers")
+    )
+    s_g2p = await sync_user_library(username, web_client=fake)
+    assert s_g2p["errors"] == []
+    assert db.db_get_zotero_link_by_local(username, "item", doc_g["id"])["zotero_library"] == "user:202"
+    new_note_link = db.db_get_zotero_link_by_local(username, "note", doc_g["id"])
+    assert new_note_link is not None
+    assert new_note_link["zotero_library"] == "user:202"
+    assert new_note_link["zotero_key"] != "GRP_NOTE_1"
+
+    # Subcase C: Re-importing a locally linked item whose doc was trashed must not crash
+    db.db_soft_delete_document(doc_a["id"])
+    res_reimp = await import_from_zotero_local(username, fetch_pdfs=True, local_client=local)
+    assert res_reimp["imported"] == 1
+    assert res_reimp["errors"] == []
+    active_after = [d for d in db.db_list_documents(username) if d["metadata"]["bibliography"]["title"] == "Local Upgrade Paper"]
+    assert len(active_after) == 1
+    assert active_after[0]["id"] != doc_a["id"]
+
+
+async def test_surgical_patch_preserves_item_type_extra_and_non_author_creators(isolated_dirs):
+    """Finding 3: Folder-only, tag-only, and single-field bib PATCHes must send only
+    changed sections, preserving remote itemType (e.g. webpage/preprint), unmanaged extra
+    lines (e.g. PMID), and non-author creators (e.g. editor)."""
+    db = isolated_dirs["db"]
+    username = "alice"
+    db.db_upsert_zotero_connection(username, user_id="203", enabled=True, prefer_local_api=False, sync_notes=False)
+
+    fake = FakeZoteroWebClient()
+    lib = fake.ensure_library("users/203", version=4)
+    lib["collections"] = [
+        _zotero_collection("COL_A", "Alpha", version=4),
+        _zotero_collection("COL_B", "Beta", version=4),
+        _zotero_collection("COL_C", "Gamma", version=4),
+    ]
+    lib["items"] = [
+        _zotero_item(
+            "WEB_1",
+            4,
+            item_type="webpage",
+            title="Important Blog Post",
+            creators=[
+                {"creatorType": "author", "firstName": "Jane", "lastName": "Doe"},
+                {"creatorType": "editor", "firstName": "John", "lastName": "Editor"},
+            ],
+            date="2024",
+            url="https://example.org/post",
+            extra="PMID: 12345\nPMCID: PMC777\nCitation Key: doe2024blog",
+            collections=["COL_A", "COL_B"],
+            tags=[{"tag": "web"}],
+            extra_fields={"websiteTitle": "Research Blog"},
+        ),
+        _zotero_pdf_attachment("ATT_W1", "WEB_1", version=4),
+        _zotero_item(
+            "BOOK_1",
+            4,
+            item_type="book",
+            title="Foundations of ML",
+            date="2020",
+            extra="PMID: 99999",
+            collections=["COL_A"],
+        ),
+        _zotero_pdf_attachment("ATT_B1", "BOOK_1", version=4),
+    ]
+    lib["pdfs"]["ATT_W1"] = _make_pdf_bytes("Important Blog Post")
+    lib["pdfs"]["ATT_B1"] = _make_pdf_bytes("Foundations of ML")
+
+    await sync_user_library(username, web_client=fake)
+    links = {l["zotero_key"]: l["local_id"] for l in db.db_list_zotero_links(username, entity_type="item")}
+    folders = {f["name"]: f["id"] for f in db.db_list_folders(username)}
+    web_doc_id = links["WEB_1"]
+    book_doc_id = links["BOOK_1"]
+
+    # Subcase A: Folder-only move -> PATCH sends ONLY collections!
+    db.db_move_documents_to_folder([web_doc_id], username, folders["Gamma"])
+    fake.calls.clear()
+    await sync_user_library(username, web_client=fake)
+    patches_a = [c[2]["payload"] for c in fake.calls if c[0] == "patch_item" and c[2]["key"] == "WEB_1"]
+    assert patches_a == [{"collections": ["COL_C", "COL_B"]}]
+    assert lib["items"][0]["data"]["itemType"] == "webpage"
+    assert lib["items"][0]["data"]["websiteTitle"] == "Research Blog"
+    assert "PMID: 12345" in lib["items"][0]["data"]["extra"]
+
+    # Subcase B: Tag-only edit -> PATCH sends ONLY tags!
+    db.db_patch_document_metadata(web_doc_id, {"user_tags": ["web", "curated"]})
+    fake.calls.clear()
+    await sync_user_library(username, web_client=fake)
+    patches_b = [c[2]["payload"] for c in fake.calls if c[0] == "patch_item" and c[2]["key"] == "WEB_1"]
+    assert len(patches_b) == 1
+    assert set(patches_b[0].keys()) == {"tags"}
+
+    # Subcase C: Bib edit (title + authors) without changing entry_type -> preserves itemType,
+    # non-author editor creator, and unmanaged PMID/PMCID extra lines!
+    wdoc = db.db_get_document(web_doc_id)
+    wmeta = dict(wdoc["metadata"])
+    wmeta["bibliography"] = {
+        **wmeta["bibliography"],
+        "title": "Updated Blog Post",
+        "authors": ["Jane Doe", "Second Author"],
+    }
+    db.db_update_document_metadata(web_doc_id, wmeta)
+    fake.calls.clear()
+    await sync_user_library(username, web_client=fake)
+    patches_c = [c[2]["payload"] for c in fake.calls if c[0] == "patch_item" and c[2]["key"] == "WEB_1"]
+    assert len(patches_c) == 1
+    assert "itemType" not in patches_c[0]
+    assert patches_c[0]["title"] == "Updated Blog Post"
+    assert any(c.get("creatorType") == "editor" and c.get("lastName") == "Editor" for c in patches_c[0]["creators"])
+    assert "extra" not in patches_c[0]
+    assert "PMID: 12345" in lib["items"][0]["data"]["extra"]
+    assert lib["items"][0]["data"]["itemType"] == "webpage"
+
+    # Subcase D: Editing DOI on a `book` item (where DOI lives in `extra`) merges with preserved PMID!
+    bdoc = db.db_get_document(book_doc_id)
+    bmeta = dict(bdoc["metadata"])
+    bmeta["bibliography"] = {**bmeta["bibliography"], "doi": "10.1000/book-doi"}
+    db.db_update_document_metadata(book_doc_id, bmeta)
+    fake.calls.clear()
+    await sync_user_library(username, web_client=fake)
+    patches_d = [c[2]["payload"] for c in fake.calls if c[0] == "patch_item" and c[2]["key"] == "BOOK_1"]
+    assert len(patches_d) == 1
+    assert "itemType" not in patches_d[0]
+    assert "PMID: 99999" in patches_d[0]["extra"]
+    assert "DOI: 10.1000/book-doi" in patches_d[0]["extra"]
+
+
+async def test_per_library_watermark_does_not_skip_concurrent_group_edits(isolated_dirs):
+    """Finding 4: Pushes in personal library must NOT inflate the allowed version-gap window
+    for a group library (or vice versa)."""
+    db = isolated_dirs["db"]
+    username = "alice"
+    db.db_upsert_zotero_connection(
+        username,
+        user_id="204",
+        group_ids=["99"],
+        allow_group_folder_push=True,
+        enabled=True,
+        prefer_local_api=False,
+        sync_notes=False,
+    )
+
+    fake = FakeZoteroWebClient()
+    fake.ensure_library("users/204", version=2)
+    glib = fake.ensure_library("groups/99", version=10)
+    glib["items"] = [
+        _zotero_item("GRP_W1", 10, title="Group Paper", doi="10.1000/grp-wm"),
+        _zotero_pdf_attachment("GATT_W1", "GRP_W1", version=10),
+    ]
+    glib["pdfs"]["GATT_W1"] = _make_pdf_bytes("Group Paper")
+
+    # Initial sync pulls group item at version 10
+    await sync_user_library(username, web_client=fake)
+    grp_doc_id = db.db_get_zotero_link_by_remote(username, "item", "group:99", "GRP_W1")["local_id"]
+
+    # Create 5 brand-new local docs (which push to personal users/204 -> summary["pushed"] >= 5)
+    for idx in range(5):
+        _seed_doc(
+            isolated_dirs,
+            f"pers-doc-{idx}",
+            username,
+            f"Personal Paper {idx}",
+            bib={"citekey": f"p2026_{idx}", "entry_type": "article", "title": f"Personal Paper {idx}", "year": 2026},
+        )
+
+    # Edit the 1 group-linked item AND simulate 4 concurrent remote edits landing on groups/99
+    # between pull (v=10) and push (returns v=15 -> jump=5 > group_push_count=1!)
+    gdoc = db.db_get_document(grp_doc_id)
+    gmeta = dict(gdoc["metadata"])
+    gmeta["bibliography"] = {**gmeta["bibliography"], "pages": "1-9"}
+    db.db_update_document_metadata(grp_doc_id, gmeta)
+    fake.patch_version_jump[("groups/99", "GRP_W1")] = 5
+
+    s = await sync_user_library(username, web_client=fake)
+    assert s["pushed"] == 6  # 5 personal + 1 group
+    conn = db.db_get_zotero_connection(username)
+    # Group watermark MUST stay at 10 (not 15!) so concurrent versions 11..14 are pulled next sync!
+    assert conn["group_versions"]["99"] == 10
+
+
+async def test_resolve_zotero_conflict_acquires_user_sync_lock(isolated_dirs):
+    """Finding 5: resolve_zotero_conflict must serialize with _get_user_sync_lock(username)."""
+    import asyncio
+
+    db = isolated_dirs["db"]
+    username = "alice"
+    db.db_upsert_zotero_connection(username, user_id="205", enabled=True, prefer_local_api=False)
+    doc = _seed_doc(
+        isolated_dirs,
+        "doc-lock",
+        username,
+        "Lock Test Paper",
+        bib={"citekey": "lock2025", "entry_type": "article", "title": "Lock Test Paper", "year": 2025},
+    )
+    db.db_upsert_zotero_link(
+        username, "item", doc["id"], "user:205", "ITM_LOCK", last_synced_version=3, base_snapshot={}
+    )
+    conflict = db.db_create_zotero_conflict(
+        username,
+        "item",
+        doc["id"],
+        "user:205",
+        "ITM_LOCK",
+        "field_edit",
+        base={"bibliography": {"title": "Orig"}},
+        local={"bibliography": {"title": "Lock Test Paper"}},
+        remote={"bibliography": {"title": "Remote Title"}, "version": 4},
+    )
+
+    lock = zotero_sync._get_user_sync_lock(username)
+    await lock.acquire()
+    try:
+        task = asyncio.create_task(resolve_zotero_conflict(username, conflict["id"], "keep_remote"))
+        await asyncio.sleep(0.05)
+        assert not task.done(), "resolve_zotero_conflict should wait while user sync lock is held"
+    finally:
+        lock.release()
+
+    resolved = await task
+    assert resolved["status"] == "resolved"
+    assert db.db_get_document(doc["id"])["metadata"]["bibliography"]["title"] == "Remote Title"
+
+
+async def test_intermediate_backoff_headers_persisted_across_writes_and_downloads(isolated_dirs):
+    """Finding 6: Backoff headers returned by download_attachment_pdf or an intermediate
+    write call must be captured immediately and persisted to backoff_until."""
+    db = isolated_dirs["db"]
+    username = "alice"
+    db.db_upsert_zotero_connection(username, user_id="206", enabled=True, prefer_local_api=False, sync_notes=False)
+
+    # Subcase A: download_attachment_pdf returns Backoff=45, followed by write_items returning Backoff=0
+    fake = FakeZoteroWebClient()
+    lib = fake.ensure_library("users/206", version=2)
+    lib["items"] = [
+        _zotero_item("ITM_DL", 2, title="Backoff Download Paper", doi="10.1000/bo-dl"),
+        _zotero_pdf_attachment("ATT_DL", "ITM_DL", version=2),
+    ]
+    lib["pdfs"]["ATT_DL"] = _make_pdf_bytes("Backoff Download Paper")
+    _seed_doc(
+        isolated_dirs,
+        "doc-push-after-dl",
+        username,
+        "Local Push After DL",
+        bib={"citekey": "push2026dl", "entry_type": "article", "title": "Local Push After DL", "year": 2026},
+    )
+    fake.method_backoffs["download_attachment_pdf"] = [45]
+    fake.method_backoffs["write_items"] = [0]
+
+    await sync_user_library(username, web_client=fake)
+    conn_a = db.db_get_zotero_connection(username)
+    assert conn_a["backoff_until"] is not None
+    assert datetime.fromisoformat(conn_a["backoff_until"]) > datetime.now(timezone.utc) + timedelta(seconds=30)
+
+    # Subcase B: First write_items returns Backoff=90, second write_items returns Backoff=0
+    db.db_upsert_zotero_connection(username, backoff_until=None)
+    for idx in range(2):
+        _seed_doc(
+            isolated_dirs,
+            f"doc-push-bo-{idx}",
+            username,
+            f"Backoff Push Paper {idx}",
+            bib={"citekey": f"bopush2026_{idx}", "entry_type": "article", "title": f"Backoff Push Paper {idx}", "year": 2026},
+        )
+    fake.method_backoffs["write_items"] = [90, 0]
+    await sync_user_library(username, web_client=fake)
+    conn_b = db.db_get_zotero_connection(username)
+    assert conn_b["backoff_until"] is not None
+    assert datetime.fromisoformat(conn_b["backoff_until"]) > datetime.now(timezone.utc) + timedelta(seconds=70)
+
+
+async def test_handwritten_note_preserved_alongside_field_edit_conflict(isolated_dirs):
+    """Finding 7: Hand-written Zotero child notes arriving in the same delta as a new
+    or existing field_edit conflict must still be imported into metadata['external_notes']."""
+    db = isolated_dirs["db"]
+    username = "alice"
+    db.db_upsert_zotero_connection(username, user_id="207", enabled=True, prefer_local_api=False, sync_notes=True)
+
+    fake = FakeZoteroWebClient()
+    lib = fake.ensure_library("users/207", version=2)
+    lib["items"] = [
+        _zotero_item("ITM_C7", 2, title="Original Title", doi="10.1000/c7-note"),
+        _zotero_pdf_attachment("ATT_C7", "ITM_C7", version=2),
+    ]
+    lib["pdfs"]["ATT_C7"] = _make_pdf_bytes("Original Title")
+
+    await sync_user_library(username, web_client=fake)
+    doc = db.db_list_documents(username)[0]
+    doc_id = doc["id"]
+
+    # Local edit on title + remote edit on title (causes field_edit conflict) AND a brand-new
+    # hand-written child note arriving in the SAME delta!
+    meta = dict(doc["metadata"])
+    meta["bibliography"] = {**meta["bibliography"], "title": "Local Conflict Title"}
+    db.db_update_document_metadata(doc_id, meta)
+
+    lib["version"] = 3
+    lib["items"][0]["version"] = 3
+    lib["items"][0]["data"]["version"] = 3
+    lib["items"][0]["data"]["title"] = "Remote Conflict Title"
+    lib["items"].append(_zotero_note("HAND_C7", "ITM_C7", "<p>Crucial hand-written note v1</p>", version=3))
+
+    s2 = await sync_user_library(username, web_client=fake)
+    assert s2["conflicts_opened"] == 1
+    refreshed = db.db_get_document(doc_id)
+    assert any("Crucial hand-written note v1" in n["content_md"] for n in refreshed["metadata"].get("external_notes") or [])
+
+    # While field_edit conflict is STILL open, a subsequent delta updates the hand-written note
+    lib["version"] = 4
+    lib["items"][0]["version"] = 4
+    lib["items"][0]["data"]["version"] = 4
+    hand = next(i for i in lib["items"] if i["key"] == "HAND_C7")
+    hand["version"] = 4
+    hand["data"]["version"] = 4
+    hand["data"]["note"] = "<p>Crucial hand-written note v2</p>"
+
+    await sync_user_library(username, web_client=fake)
+    refreshed2 = db.db_get_document(doc_id)
+    assert any("Crucial hand-written note v2" in n["content_md"] for n in refreshed2["metadata"].get("external_notes") or [])
+
 

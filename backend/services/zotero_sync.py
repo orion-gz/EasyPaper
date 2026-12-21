@@ -123,11 +123,22 @@ _MANAGED_NOTE_HEADER_RE = re.compile(r"<!--\s*easypaper-note:v1\s+doc=([^>\s]+)\
 _EXTRA_CITEKEY_RE = re.compile(r"^\s*Citation\s+Key\s*:\s*(\S+)\s*$", re.IGNORECASE | re.MULTILINE)
 _EXTRA_DOI_RE = re.compile(r"^\s*DOI\s*:\s*(\S+)\s*$", re.IGNORECASE | re.MULTILINE)
 _EXTRA_ARXIV_RE = re.compile(r"^\s*arXiv\s*:\s*(\S+)\s*$", re.IGNORECASE | re.MULTILINE)
+_MANAGED_EXTRA_LINE_RE = re.compile(r"^\s*(?:Citation\s+Key|DOI|arXiv)\s*:", re.IGNORECASE)
 _ARXIV_PREFIX_RE = re.compile(r"^arxiv:\s*", re.IGNORECASE)
 _LIBRARY_KEY_RE = re.compile(r"^(user|group):([0-9]+)\Z")
 _DEFAULT_FOLDER_COLOR = "#64748b"
 _LOCAL_LIBRARY_KEY = "local:0"
 _DEFAULT_RATE_LIMIT_BACKOFF_S = 60
+
+_ZOTERO_NATIVE_DOI_TYPES: frozenset[str] = frozenset({"journalArticle", "conferencePaper", "preprint"})
+_ZOTERO_VOLUME_TYPES: frozenset[str] = frozenset(
+    {"journalArticle", "magazineArticle", "conferencePaper", "bookSection", "book"}
+)
+_ZOTERO_ISSUE_TYPES: frozenset[str] = frozenset({"journalArticle", "magazineArticle"})
+_ZOTERO_PAGES_TYPES: frozenset[str] = frozenset(
+    {"journalArticle", "magazineArticle", "newspaperArticle", "conferencePaper", "bookSection", "report"}
+)
+_ZOTERO_PUBLISHER_TYPES: frozenset[str] = frozenset({"conferencePaper", "bookSection", "book", "document"})
 
 SYNCED_BIB_FIELDS: tuple[str, ...] = (
     "entry_type",
@@ -241,6 +252,50 @@ def _sha256_text(text: str) -> str:
 def _sha256_obj(obj: Any) -> str:
     payload = json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return _sha256_text(payload)
+
+
+class _BackoffTracker:
+    """Captures the maximum Zotero Backoff / Retry-After delay observed across all API calls in a sync run."""
+
+    def __init__(self) -> None:
+        self.max_seconds: int = 0
+
+    def observe(self, client: Any) -> int:
+        delay = int(getattr(client, "last_backoff_seconds", 0) or 0)
+        if delay > self.max_seconds:
+            self.max_seconds = delay
+        return self.max_seconds
+
+
+def _replace_zotero_link(
+    username: str,
+    entity_type: str,
+    local_id: str,
+    zotero_library: str,
+    zotero_key: str,
+    *,
+    existing_link: Optional[dict] = None,
+    last_synced_version: int = 0,
+    base_snapshot: Any = None,
+    local_hash: str = "",
+) -> dict:
+    """Upsert a `zotero_links` row, first deleting `existing_link` whenever its library, key, or local_id changed."""
+    if existing_link is not None and (
+        existing_link["zotero_library"] != zotero_library
+        or existing_link["zotero_key"] != zotero_key
+        or existing_link["local_id"] != local_id
+    ):
+        db_delete_zotero_link(existing_link["id"], username=username)
+    return db_upsert_zotero_link(
+        username,
+        entity_type,
+        local_id,
+        zotero_library,
+        zotero_key,
+        last_synced_version=last_synced_version,
+        base_snapshot=base_snapshot,
+        local_hash=local_hash,
+    )
 
 
 def _get_api_key_for_user(username: str) -> str:
@@ -538,6 +593,179 @@ def bibliography_to_zotero_item(
     return payload
 
 
+def _extract_unmanaged_extra_lines(extra: Any) -> list[str]:
+    """Return non-empty lines from Zotero `extra` excluding EasyPaper-managed Citation Key / DOI / arXiv lines."""
+    if not extra or not isinstance(extra, str):
+        return []
+    lines: list[str] = []
+    for raw_line in extra.replace("\r\n", "\n").replace("\r", "\n").splitlines():
+        stripped = raw_line.strip()
+        if not stripped or _MANAGED_EXTRA_LINE_RE.match(stripped):
+            continue
+        lines.append(stripped)
+    return lines
+
+
+def _extract_non_author_creators(creators: Any) -> list[dict[str, Any]]:
+    """Preserve non-author Zotero creators (e.g. editor, translator) when at least one author exists."""
+    if not isinstance(creators, list):
+        return []
+    has_author = any(
+        isinstance(c, dict) and str(c.get("creatorType") or "").lower() == "author"
+        for c in creators
+    )
+    if not has_author:
+        return []
+    return [
+        dict(c)
+        for c in creators
+        if isinstance(c, dict) and str(c.get("creatorType") or "").lower() != "author"
+    ]
+
+
+def _compose_merged_extra(
+    *,
+    unmanaged_lines: list[str],
+    citekey: Optional[str],
+    doi: Optional[str],
+    arxiv_id: Optional[str],
+    item_type: str,
+) -> str:
+    lines: list[str] = [line for line in (unmanaged_lines or []) if str(line or "").strip()]
+    if citekey:
+        lines.append(f"Citation Key: {citekey}")
+    if doi and item_type not in _ZOTERO_NATIVE_DOI_TYPES:
+        lines.append(f"DOI: {doi}")
+    if arxiv_id and item_type != "preprint":
+        lines.append(f"arXiv: {arxiv_id}")
+    return "\n".join(lines)
+
+
+def _build_patch_payload_for_linked_item(
+    bib_full: dict[str, Any],
+    bib_synced: dict[str, Any],
+    base_bib: dict[str, Any],
+    *,
+    bib_changed: bool,
+    tags_changed: bool,
+    folder_changed: bool,
+    outbound_tags: list[dict[str, Any]],
+    outbound_cols: list[str],
+    sync_tags: bool,
+    sync_collections: bool,
+    base_snap: dict[str, Any],
+) -> dict[str, Any]:
+    """Build a minimal surgical Zotero PATCH payload containing only changed sections.
+
+    Preserves remote `itemType`, unmanaged `extra` lines (e.g. PMID/PMCID), and
+    non-author creators (`editor`/`translator`) whenever `entry_type` did not change.
+    """
+    patch: dict[str, Any] = {}
+    if folder_changed and sync_collections:
+        patch["collections"] = list(outbound_cols)
+    if tags_changed and sync_tags:
+        patch["tags"] = list(outbound_tags)
+    if not bib_changed:
+        return patch
+
+    changed_fields = {f for f in SYNCED_BIB_FIELDS if bib_synced.get(f) != base_bib.get(f)}
+    if not changed_fields:
+        return patch
+
+    remote_item_type = str(base_snap.get("remote_item_type") or "").strip() or None
+    unmanaged_extra = list(base_snap.get("unmanaged_extra_lines") or [])
+    non_author_creators = list(base_snap.get("non_author_creators") or [])
+
+    if "entry_type" in changed_fields or not remote_item_type:
+        full_payload = bibliography_to_zotero_item(
+            bib_full, tags=outbound_tags, collections=outbound_cols
+        )
+        if not (tags_changed and sync_tags):
+            full_payload.pop("tags", None)
+        if not (folder_changed and sync_collections):
+            full_payload.pop("collections", None)
+        if non_author_creators and isinstance(full_payload.get("creators"), list):
+            full_payload["creators"] = list(full_payload["creators"]) + non_author_creators
+        if unmanaged_extra:
+            full_payload["extra"] = _compose_merged_extra(
+                unmanaged_lines=unmanaged_extra,
+                citekey=bib_full.get("citekey"),
+                doi=bib_synced.get("doi"),
+                arxiv_id=bib_synced.get("arxiv_id"),
+                item_type=full_payload["itemType"],
+            )
+        patch.update(full_payload)
+        return patch
+
+    item_type = remote_item_type
+    needs_extra_update = False
+
+    if "title" in changed_fields:
+        patch["title"] = bib_synced.get("title") or ""
+    if "year" in changed_fields:
+        patch["date"] = str(bib_synced["year"]) if bib_synced.get("year") is not None else ""
+    if "url" in changed_fields:
+        patch["url"] = bib_synced.get("url") or ""
+    if "authors" in changed_fields:
+        patch["creators"] = _authors_to_creators(bib_synced.get("authors")) + non_author_creators
+
+    if changed_fields & {"venue", "journal", "booktitle"}:
+        if item_type in ("journalArticle", "magazineArticle", "newspaperArticle"):
+            patch["publicationTitle"] = bib_synced.get("journal") or bib_synced.get("venue") or ""
+        elif item_type == "conferencePaper":
+            venue = bib_synced.get("booktitle") or bib_synced.get("venue") or ""
+            patch["proceedingsTitle"] = venue
+            patch["conferenceName"] = bib_synced.get("venue") or venue
+        elif item_type == "bookSection":
+            patch["bookTitle"] = bib_synced.get("booktitle") or bib_synced.get("venue") or ""
+        elif item_type == "preprint":
+            patch["repository"] = bib_synced.get("venue") or ("arXiv" if bib_synced.get("arxiv_id") else "")
+        elif item_type == "report":
+            patch["institution"] = bib_synced.get("publisher") or bib_synced.get("venue") or ""
+        elif item_type == "thesis":
+            patch["university"] = bib_synced.get("publisher") or bib_synced.get("venue") or ""
+        elif item_type == "webpage":
+            patch["websiteTitle"] = bib_synced.get("venue") or ""
+
+    if "volume" in changed_fields and item_type in _ZOTERO_VOLUME_TYPES:
+        patch["volume"] = bib_synced.get("volume") or ""
+    if "issue" in changed_fields and item_type in _ZOTERO_ISSUE_TYPES:
+        patch["issue"] = bib_synced.get("issue") or ""
+    if "pages" in changed_fields and item_type in _ZOTERO_PAGES_TYPES:
+        patch["pages"] = bib_synced.get("pages") or ""
+    if "publisher" in changed_fields:
+        if item_type in _ZOTERO_PUBLISHER_TYPES:
+            patch["publisher"] = bib_synced.get("publisher") or ""
+        elif item_type == "report":
+            patch["institution"] = bib_synced.get("publisher") or bib_synced.get("venue") or ""
+        elif item_type == "thesis":
+            patch["university"] = bib_synced.get("publisher") or bib_synced.get("venue") or ""
+
+    if "doi" in changed_fields:
+        if item_type in _ZOTERO_NATIVE_DOI_TYPES:
+            patch["DOI"] = bib_synced.get("doi") or ""
+        else:
+            needs_extra_update = True
+
+    if "arxiv_id" in changed_fields:
+        if item_type == "preprint":
+            arxiv_val = bib_synced.get("arxiv_id")
+            patch["archiveID"] = f"arXiv:{arxiv_val}" if arxiv_val else ""
+        else:
+            needs_extra_update = True
+
+    if needs_extra_update:
+        patch["extra"] = _compose_merged_extra(
+            unmanaged_lines=unmanaged_extra,
+            citekey=bib_full.get("citekey"),
+            doi=bib_synced.get("doi"),
+            arxiv_id=bib_synced.get("arxiv_id"),
+            item_type=item_type,
+        )
+
+    return patch
+
+
 def _extract_synced_bib(bib: dict) -> dict[str, Any]:
     norm = normalize_bibliography(bib if isinstance(bib, dict) else {})
     result: dict[str, Any] = {}
@@ -758,8 +986,11 @@ def render_managed_child_note(
         parts.append("<h3>Memos</h3>")
         parts.extend(memo_blocks)
 
-    # 4. Document Notes (`external_notes`)
-    ext_notes = normalize_external_notes(meta.get("external_notes") or [])
+    # 4. Document Notes (`external_notes` authored outside Zotero; never echo Zotero notes back)
+    ext_notes = [
+        n for n in normalize_external_notes(meta.get("external_notes") or [])
+        if n.get("source") != "zotero"
+    ]
     if ext_notes:
         parts.append("<h3>Document Notes</h3>")
         for note in ext_notes:
@@ -1324,6 +1555,7 @@ async def _resolve_pdf_for_remote_item(
     conn: dict,
     web_client: Any,
     local_client: Any,
+    backoff_tracker: Optional[_BackoffTracker] = None,
 ) -> tuple[Optional[bytes], str, Optional[str]]:
     """Resolve PDF bytes in spec order:
     (a) Zotero 7 Local API (personal library + prefer_local_api),
@@ -1369,12 +1601,17 @@ async def _resolve_pdf_for_remote_item(
         if link_mode in ("", "imported_file", "imported_url"):
             try:
                 data = await web_client.download_attachment_pdf(library_prefix, att_key)
+                if backoff_tracker is not None:
+                    backoff_tracker.observe(web_client)
                 if data and data.startswith(b"%PDF-"):
                     return data, att_filename, None
             except ZoteroRateLimitError:
+                if backoff_tracker is not None:
+                    backoff_tracker.observe(web_client)
                 raise
             except (ZoteroAPIError, KeyError, Exception):
-                pass
+                if backoff_tracker is not None:
+                    backoff_tracker.observe(web_client)
 
     # (c) OA PDF fallback via SSRF-safe web_import.fetch_url
     oa_url = _candidate_oa_pdf_url(bib)
@@ -1833,14 +2070,14 @@ async def _pull_library(
     open_item_conflict_docs: set[str],
     open_note_conflict_docs: set[str],
     summary: dict[str, Any],
+    backoff_tracker: _BackoffTracker,
     dry_run: bool = False,
     dry_run_linked_doc_ids: Optional[set[str]] = None,
-) -> tuple[int, int]:
+) -> int:
     """Pull collections, items, notes, and deletions for a single Zotero library.
 
-    Returns `(new_library_version, max_backoff_seconds)`.
+    Returns `new_library_version`.
     """
-    max_backoff = 0
     col_not_modified = True
     col_version = since
     collections: list[dict] = []
@@ -1849,22 +2086,22 @@ async def _pull_library(
         collections, col_version, col_not_modified = await web_client.fetch_collections(
             library_prefix, since=since
         )
-        max_backoff = max(max_backoff, int(getattr(web_client, "last_backoff_seconds", 0) or 0))
+        backoff_tracker.observe(web_client)
 
     items, items_version, items_not_modified = await web_client.fetch_items(
         library_prefix, since=since
     )
-    max_backoff = max(max_backoff, int(getattr(web_client, "last_backoff_seconds", 0) or 0))
+    backoff_tracker.observe(web_client)
 
     # If both collections and items returned 304 Not Modified (at since > 0), nothing changed.
     if since > 0 and col_not_modified and items_not_modified:
-        return max(since, col_version, items_version), max_backoff
+        return max(since, col_version, items_version)
 
     deleted_payload: dict[str, Any] = {"collections": [], "items": []}
     deleted_version = since
     if since > 0:
         deleted_payload, deleted_version = await web_client.fetch_deleted(library_prefix, since=since)
-        max_backoff = max(max_backoff, int(getattr(web_client, "last_backoff_seconds", 0) or 0))
+        backoff_tracker.observe(web_client)
 
     new_version = max(since, col_version, items_version, deleted_version)
 
@@ -1936,6 +2173,9 @@ async def _pull_library(
         remote_bib_full = zotero_item_to_bibliography(data)
         remote_bib = _extract_synced_bib(remote_bib_full)
         remote_explicit_citekey = _extract_explicit_citekey_from_zotero(data)
+        remote_item_type = str(data.get("itemType") or "").strip() or None
+        remote_unmanaged_extra = _extract_unmanaged_extra_lines(data.get("extra"))
+        remote_non_author_creators = _extract_non_author_creators(data.get("creators"))
         remote_manual_tags, remote_auto_tags = _split_zotero_tags(data.get("tags"))
         remote_effective_tags = (
             normalize_user_tags(remote_manual_tags + remote_auto_tags)
@@ -1956,7 +2196,21 @@ async def _pull_library(
                 if not dry_run:
                     db_delete_zotero_link(link["id"], username=username)
                 continue
-            if doc_id in open_item_conflict_docs or doc.get("is_deleted") or has_local_only([doc]):
+            if doc.get("is_deleted") or has_local_only([doc]):
+                continue
+            if doc_id in open_item_conflict_docs:
+                # Parent item has an open field_edit conflict; still import/update child notes in this delta!
+                if sync_notes and notes_by_parent.get(zkey):
+                    _process_remote_notes_for_doc(
+                        username,
+                        doc,
+                        library_key=library_key,
+                        parent_item_key=zkey,
+                        note_items=notes_by_parent[zkey],
+                        open_note_conflict_docs=open_note_conflict_docs,
+                        summary=summary,
+                        dry_run=dry_run,
+                    )
                 continue
 
             base_snap = dict(link.get("base_snapshot") or {})
@@ -1989,6 +2243,9 @@ async def _pull_library(
                 "primary_collection_key": remote_primary_col,
                 "secondary_collection_keys": remote_secondary_cols,
                 "pushed_ai_tags": list(base_snap.get("pushed_ai_tags") or []),
+                "remote_item_type": remote_item_type,
+                "unmanaged_extra_lines": remote_unmanaged_extra,
+                "non_author_creators": remote_non_author_creators,
                 "explicit_citekey": remote_explicit_citekey,
                 "version": zver,
             }
@@ -2016,6 +2273,18 @@ async def _pull_library(
                     )
                 open_item_conflict_docs.add(doc_id)
                 summary["conflicts_opened"] += 1
+                # Still import hand-written child notes delivered in the same delta!
+                if sync_notes and notes_by_parent.get(zkey):
+                    _process_remote_notes_for_doc(
+                        username,
+                        doc,
+                        library_key=library_key,
+                        parent_item_key=zkey,
+                        note_items=notes_by_parent[zkey],
+                        open_note_conflict_docs=open_note_conflict_docs,
+                        summary=summary,
+                        dry_run=dry_run,
+                    )
                 continue
 
             if diff["local_needs_update"]:
@@ -2052,12 +2321,15 @@ async def _pull_library(
                 else:
                     summary["pulled"] += 1
             else:
-                # Only local changed or no change: refresh remote version & secondary keys
+                # Only local changed or no change: refresh remote version, secondary keys, & remote metadata preservation fields
                 if not dry_run:
                     updated_base = {
                         **base_snap,
                         "remote_auto_tags": remote_auto_tags,
                         "secondary_collection_keys": remote_secondary_cols,
+                        "remote_item_type": remote_item_type,
+                        "unmanaged_extra_lines": remote_unmanaged_extra,
+                        "non_author_creators": remote_non_author_creators,
                     }
                     if zver > link["last_synced_version"] or updated_base != base_snap:
                         db_upsert_zotero_link(
@@ -2103,6 +2375,9 @@ async def _pull_library(
                 if existing_local_link["zotero_library"].startswith("group:") and library_key.startswith("user:"):
                     if not dry_run:
                         db_delete_zotero_link(existing_local_link["id"], username=username)
+                        existing_note_link = db_get_zotero_link_by_local(username, "note", doc_id)
+                        if existing_note_link is not None and existing_note_link["zotero_library"] != library_key:
+                            db_delete_zotero_link(existing_note_link["id"], username=username)
                 else:
                     # Already linked in same library (different key) -> skip to prevent duplicates
                     continue
@@ -2152,6 +2427,9 @@ async def _pull_library(
                         "primary_collection_key": remote_primary_col,
                         "secondary_collection_keys": remote_secondary_cols,
                         "pushed_ai_tags": [],
+                        "remote_item_type": remote_item_type,
+                        "unmanaged_extra_lines": remote_unmanaged_extra,
+                        "non_author_creators": remote_non_author_creators,
                     },
                     local_hash=_sha256_obj(remote_bib),
                 )
@@ -2178,6 +2456,7 @@ async def _pull_library(
                 conn=conn,
                 web_client=web_client,
                 local_client=local_client,
+                backoff_tracker=backoff_tracker,
             )
         else:
             if _select_pdf_attachment(attachments_by_parent.get(zkey) or []):
@@ -2226,6 +2505,9 @@ async def _pull_library(
                         "primary_collection_key": remote_primary_col,
                         "secondary_collection_keys": remote_secondary_cols,
                         "pushed_ai_tags": [],
+                        "remote_item_type": remote_item_type,
+                        "unmanaged_extra_lines": remote_unmanaged_extra,
+                        "non_author_creators": remote_non_author_creators,
                     },
                     local_hash=_sha256_obj(_extract_synced_bib(ingested["bibliography"])),
                 )
@@ -2275,7 +2557,7 @@ async def _pull_library(
             if parent_link is None:
                 continue
             doc = db_get_document(parent_link["local_id"])
-            if doc is None or doc.get("is_deleted"):
+            if doc is None or doc.get("is_deleted") or has_local_only([doc]):
                 continue
             _process_remote_notes_for_doc(
                 username,
@@ -2302,7 +2584,7 @@ async def _pull_library(
             dry_run=dry_run,
         )
 
-    return new_version, max_backoff
+    return new_version
 
 
 # ── Push Phase Helpers ───────────────────────────────────────────────────────
@@ -2365,21 +2647,25 @@ async def _push_folders(
     personal_prefix: str,
     web_client: Any,
     summary: dict[str, Any],
+    backoff_tracker: _BackoffTracker,
     dry_run: bool = False,
-) -> tuple[dict[tuple[str, str], str], dict[str, int]]:
+) -> tuple[dict[tuple[str, str], str], dict[str, int], dict[str, int]]:
     """Push new folders exclusively to personal library, and updated linked folders where allowed.
 
-    Returns `(folder_to_col_by_lib, pushed_versions_by_lib)`.
+    Returns `(folder_to_col_by_lib, pushed_versions_by_lib, pushed_counts_by_lib)`.
     """
     all_col_links = db_list_zotero_links(username, entity_type="collection")
     link_by_folder: dict[str, dict] = {l["local_id"]: l for l in all_col_links}
-    folder_to_col: dict[tuple[str, str], str] = {
-        (l["zotero_library"], l["local_id"]): l["zotero_key"] for l in all_col_links
-    }
+    folder_to_col: dict[tuple[str, str], str] = {}
+    for l in all_col_links:
+        folder_to_col[(l["zotero_library"], l["local_id"])] = l["zotero_key"]
+        if l["zotero_library"] == _LOCAL_LIBRARY_KEY:
+            folder_to_col.setdefault((personal_library, l["local_id"]), l["zotero_key"])
     pushed_versions: dict[str, int] = {}
+    pushed_counts: dict[str, int] = {}
 
     if not conn.get("sync_collections", True):
-        return folder_to_col, pushed_versions
+        return folder_to_col, pushed_versions, pushed_counts
 
     allow_group_push = bool(conn.get("allow_group_folder_push", False))
     folders = _topological_sort_folders(db_list_folders(username))
@@ -2397,6 +2683,7 @@ async def _push_folders(
                 summary["pushed"] += 1
                 continue
             resp = await web_client.write_collections(personal_prefix, [payload])
+            backoff_tracker.observe(web_client)
             new_key, new_ver, fail = _extract_write_result(resp, 0)
             if fail is not None or not new_key:
                 summary["errors"].append({"code": "zotero_collection_push_failed", "folder_id": fid, "detail": str(fail)})
@@ -2414,6 +2701,7 @@ async def _push_folders(
             )
             folder_to_col[(personal_library, fid)] = new_key
             pushed_versions[personal_library] = max(pushed_versions.get(personal_library, 0), ver)
+            pushed_counts[personal_library] = pushed_counts.get(personal_library, 0) + 1
             summary["pushed"] += 1
         else:
             target_lib = link["zotero_library"]
@@ -2436,25 +2724,30 @@ async def _push_folders(
                 "parentCollection": parent_col_key or False,
             }
             resp = await web_client.write_collections(target_prefix, [payload])
+            backoff_tracker.observe(web_client)
             upd_key, upd_ver, fail = _extract_write_result(resp, 0)
             if fail is not None:
                 summary["errors"].append({"code": "zotero_collection_push_failed", "folder_id": fid, "detail": str(fail)})
                 continue
             ver = int(upd_ver or link["last_synced_version"])
-            db_upsert_zotero_link(
+            final_col_key = upd_key or link["zotero_key"]
+            _replace_zotero_link(
                 username,
                 "collection",
                 fid,
                 target_lib,
-                upd_key or link["zotero_key"],
+                final_col_key,
+                existing_link=link,
                 last_synced_version=ver,
                 base_snapshot={"name": folder["name"], "parent_collection_key": parent_col_key},
                 local_hash=_sha256_obj({"name": folder["name"], "parent_id": parent_id}),
             )
+            folder_to_col[(target_lib, fid)] = final_col_key
             pushed_versions[target_lib] = max(pushed_versions.get(target_lib, 0), ver)
+            pushed_counts[target_lib] = pushed_counts.get(target_lib, 0) + 1
             summary["pushed"] += 1
 
-    return folder_to_col, pushed_versions
+    return folder_to_col, pushed_versions, pushed_counts
 
 
 async def _push_managed_note_for_doc(
@@ -2467,6 +2760,8 @@ async def _push_managed_note_for_doc(
     web_client: Any,
     open_note_conflict_docs: set[str],
     pushed_versions: dict[str, int],
+    pushed_counts: dict[str, int],
+    backoff_tracker: _BackoffTracker,
     summary: dict[str, Any],
     dry_run: bool = False,
 ) -> None:
@@ -2478,6 +2773,12 @@ async def _push_managed_note_for_doc(
     memos = db_get_memos(doc_id) or {}
     briefing = _load_briefing_for_doc(doc_id, doc)
     note_link = db_get_zotero_link_by_local(username, "note", doc_id)
+
+    # Guard against stale cross-library note links (e.g. group:* note after item upgraded to user:*)
+    if note_link is not None and note_link["zotero_library"] not in (target_lib, _LOCAL_LIBRARY_KEY):
+        if not dry_run:
+            db_delete_zotero_link(note_link["id"], username=username)
+        note_link = None
 
     if note_link is None and not _has_easypaper_authored_notes(
         doc, annotations=annotations, memos=memos, briefing=briefing
@@ -2499,6 +2800,7 @@ async def _push_managed_note_for_doc(
             "tags": [{"tag": MANAGED_NOTE_TAG}],
         }
         resp = await web_client.write_items(target_prefix, [payload])
+        backoff_tracker.observe(web_client)
         new_key, new_ver, fail = _extract_write_result(resp, 0)
         if fail is not None or not new_key:
             summary["errors"].append({"code": "zotero_note_push_failed", "doc_id": doc_id, "detail": str(fail)})
@@ -2519,6 +2821,7 @@ async def _push_managed_note_for_doc(
             local_hash=note_hash,
         )
         pushed_versions[target_lib] = max(pushed_versions.get(target_lib, 0), ver)
+        pushed_counts[target_lib] = pushed_counts.get(target_lib, 0) + 1
         summary["pushed"] += 1
         return
 
@@ -2537,7 +2840,9 @@ async def _push_managed_note_for_doc(
             {"note": note_html, "tags": [{"tag": MANAGED_NOTE_TAG}]},
             version=note_link["last_synced_version"],
         )
+        backoff_tracker.observe(web_client)
     except ZoteroPreconditionError:
+        backoff_tracker.observe(web_client)
         summary["errors"].append(
             {
                 "code": "zotero_precondition_failed",
@@ -2548,12 +2853,13 @@ async def _push_managed_note_for_doc(
         )
         return
 
-    db_upsert_zotero_link(
+    _replace_zotero_link(
         username,
         "note",
         doc_id,
         target_lib,
         note_link["zotero_key"],
+        existing_link=note_link,
         last_synced_version=new_ver,
         base_snapshot={
             "note_hash": note_hash,
@@ -2563,6 +2869,7 @@ async def _push_managed_note_for_doc(
         local_hash=note_hash,
     )
     pushed_versions[target_lib] = max(pushed_versions.get(target_lib, 0), new_ver)
+    pushed_counts[target_lib] = pushed_counts.get(target_lib, 0) + 1
     summary["pushed"] += 1
 
 
@@ -2577,10 +2884,12 @@ async def _push_documents_and_notes(
     open_note_conflict_docs: set[str],
     web_client: Any,
     summary: dict[str, Any],
+    backoff_tracker: _BackoffTracker,
     dry_run: bool = False,
     dry_run_linked_doc_ids: Optional[set[str]] = None,
-) -> dict[str, int]:
+) -> tuple[dict[str, int], dict[str, int]]:
     pushed_versions: dict[str, int] = {}
+    pushed_counts: dict[str, int] = {}
     allow_group_push = bool(conn.get("allow_group_folder_push", False))
     sync_tags = bool(conn.get("sync_tags", True))
     sync_auto_tags = bool(conn.get("sync_auto_tags", False))
@@ -2632,7 +2941,9 @@ async def _push_documents_and_notes(
                         {"deleted": 1},
                         version=link["last_synced_version"],
                     )
+                    backoff_tracker.observe(web_client)
                 except ZoteroPreconditionError:
+                    backoff_tracker.observe(web_client)
                     db_create_zotero_conflict(
                         username,
                         "item",
@@ -2652,6 +2963,7 @@ async def _push_documents_and_notes(
                 if nl:
                     db_delete_zotero_link(nl["id"], username=username)
                 pushed_versions[target_lib] = max(pushed_versions.get(target_lib, 0), new_ver)
+                pushed_counts[target_lib] = pushed_counts.get(target_lib, 0) + 1
                 summary["pushed"] += 1
             continue
 
@@ -2691,6 +3003,7 @@ async def _push_documents_and_notes(
                 summary["pushed"] += 1
                 continue
             resp = await web_client.write_items(personal_prefix, [payload])
+            backoff_tracker.observe(web_client)
             new_key, new_ver, fail = _extract_write_result(resp, 0)
             if fail is not None or not new_key:
                 summary["errors"].append({"code": "zotero_item_push_failed", "doc_id": doc_id, "detail": str(fail)})
@@ -2710,10 +3023,14 @@ async def _push_documents_and_notes(
                     "primary_collection_key": primary_col_key,
                     "secondary_collection_keys": [],
                     "pushed_ai_tags": local_ai_tags if sync_tags else [],
+                    "remote_item_type": payload["itemType"],
+                    "unmanaged_extra_lines": [],
+                    "non_author_creators": [],
                 },
                 local_hash=_sha256_obj(bib_synced),
             )
             pushed_versions[personal_library] = max(pushed_versions.get(personal_library, 0), ver)
+            pushed_counts[personal_library] = pushed_counts.get(personal_library, 0) + 1
             summary["pushed"] += 1
 
             if sync_notes:
@@ -2726,6 +3043,8 @@ async def _push_documents_and_notes(
                     web_client=web_client,
                     open_note_conflict_docs=open_note_conflict_docs,
                     pushed_versions=pushed_versions,
+                    pushed_counts=pushed_counts,
+                    backoff_tracker=backoff_tracker,
                     summary=summary,
                     dry_run=dry_run,
                 )
@@ -2767,55 +3086,88 @@ async def _push_documents_and_notes(
                 remote_auto_tags=remote_auto_tags,
                 sync_auto_tags=sync_auto_tags,
             )
-            payload = bibliography_to_zotero_item(
-                bib_full, tags=outbound_tags, collections=outbound_cols
+            payload = _build_patch_payload_for_linked_item(
+                bib_full,
+                bib_synced,
+                base_bib,
+                bib_changed=bib_changed,
+                tags_changed=tags_changed,
+                folder_changed=folder_changed,
+                outbound_tags=outbound_tags,
+                outbound_cols=outbound_cols,
+                sync_tags=sync_tags,
+                sync_collections=sync_collections,
+                base_snap=base_snap,
             )
-            if not sync_tags:
-                payload.pop("tags", None)
-            if not sync_collections:
-                payload.pop("collections", None)
 
-            if dry_run:
-                summary["pushed"] += 1
-            else:
-                try:
-                    new_ver = await web_client.patch_item(
-                        target_prefix,
+            if payload:
+                if dry_run:
+                    summary["pushed"] += 1
+                else:
+                    try:
+                        new_ver = await web_client.patch_item(
+                            target_prefix,
+                            link["zotero_key"],
+                            payload,
+                            version=link["last_synced_version"],
+                        )
+                        backoff_tracker.observe(web_client)
+                    except ZoteroPreconditionError:
+                        backoff_tracker.observe(web_client)
+                        summary["errors"].append(
+                            {
+                                "code": "zotero_precondition_failed",
+                                "entity_type": "item",
+                                "doc_id": doc_id,
+                                "zotero_key": link["zotero_key"],
+                            }
+                        )
+                        continue
+
+                    preserved_secondary = [k for k in secondary_cols if k != local_primary_col]
+                    new_item_type = payload.get("itemType") or base_snap.get("remote_item_type")
+                    link = _replace_zotero_link(
+                        username,
+                        "item",
+                        doc_id,
+                        target_lib,
                         link["zotero_key"],
-                        payload,
-                        version=link["last_synced_version"],
+                        existing_link=link,
+                        last_synced_version=new_ver,
+                        base_snapshot={
+                            "bibliography": bib_synced,
+                            "user_tags": local_user_tags if sync_tags else base_user_tags,
+                            "remote_auto_tags": remote_auto_tags,
+                            "primary_collection_key": local_primary_col if sync_collections else base_primary_col,
+                            "secondary_collection_keys": preserved_secondary,
+                            "pushed_ai_tags": local_ai_tags if sync_tags else base_pushed_ai,
+                            "remote_item_type": new_item_type,
+                            "unmanaged_extra_lines": list(base_snap.get("unmanaged_extra_lines") or []),
+                            "non_author_creators": list(base_snap.get("non_author_creators") or []),
+                        },
+                        local_hash=_sha256_obj(bib_synced),
                     )
-                except ZoteroPreconditionError:
-                    summary["errors"].append(
-                        {
-                            "code": "zotero_precondition_failed",
-                            "entity_type": "item",
-                            "doc_id": doc_id,
-                            "zotero_key": link["zotero_key"],
-                        }
-                    )
-                    continue
-
+                    pushed_versions[target_lib] = max(pushed_versions.get(target_lib, 0), new_ver)
+                    pushed_counts[target_lib] = pushed_counts.get(target_lib, 0) + 1
+                    summary["pushed"] += 1
+            elif not dry_run:
+                # Only a field unsupported by remote_item_type changed: update base_snapshot without empty PATCH
                 preserved_secondary = [k for k in secondary_cols if k != local_primary_col]
-                link = db_upsert_zotero_link(
+                link = _replace_zotero_link(
                     username,
                     "item",
                     doc_id,
                     target_lib,
                     link["zotero_key"],
-                    last_synced_version=new_ver,
+                    existing_link=link,
+                    last_synced_version=link["last_synced_version"],
                     base_snapshot={
+                        **base_snap,
                         "bibliography": bib_synced,
-                        "user_tags": local_user_tags if sync_tags else base_user_tags,
-                        "remote_auto_tags": remote_auto_tags,
-                        "primary_collection_key": local_primary_col if sync_collections else base_primary_col,
                         "secondary_collection_keys": preserved_secondary,
-                        "pushed_ai_tags": local_ai_tags if sync_tags else base_pushed_ai,
                     },
                     local_hash=_sha256_obj(bib_synced),
                 )
-                pushed_versions[target_lib] = max(pushed_versions.get(target_lib, 0), new_ver)
-                summary["pushed"] += 1
 
         # Case D: Managed child note push
         if sync_notes:
@@ -2828,11 +3180,13 @@ async def _push_documents_and_notes(
                 web_client=web_client,
                 open_note_conflict_docs=open_note_conflict_docs,
                 pushed_versions=pushed_versions,
+                pushed_counts=pushed_counts,
+                backoff_tracker=backoff_tracker,
                 summary=summary,
                 dry_run=dry_run,
             )
 
-    return pushed_versions
+    return pushed_versions, pushed_counts
 
 
 # ── Public Orchestrators ─────────────────────────────────────────────────────
@@ -2914,7 +3268,7 @@ async def sync_user_library(
         open_item_conflict_docs = {c["local_id"] for c in open_conflicts if c["entity_type"] == "item"}
         open_note_conflict_docs = {c["local_id"] for c in open_conflicts if c["entity_type"] == "note"}
 
-        max_backoff_seconds = 0
+        backoff_tracker = _BackoffTracker()
         pull_versions: dict[str, int] = {}
 
         try:
@@ -2939,7 +3293,7 @@ async def sync_user_library(
 
             dry_run_linked_doc_ids: set[str] = set()
             for lib_key, lib_prefix, since_ver, gid in libraries_to_pull:
-                new_ver, backoff_s = await _pull_library(
+                new_ver = await _pull_library(
                     username,
                     library_key=lib_key,
                     library_prefix=lib_prefix,
@@ -2950,23 +3304,24 @@ async def sync_user_library(
                     open_item_conflict_docs=open_item_conflict_docs,
                     open_note_conflict_docs=open_note_conflict_docs,
                     summary=summary,
+                    backoff_tracker=backoff_tracker,
                     dry_run=dry_run,
                     dry_run_linked_doc_ids=dry_run_linked_doc_ids,
                 )
                 pull_versions[lib_key] = new_ver
-                max_backoff_seconds = max(max_backoff_seconds, backoff_s)
 
             # 2. PUSH PHASE: Folders, then documents + managed notes
-            folder_to_col, folder_push_vers = await _push_folders(
+            folder_to_col, folder_push_vers, folder_push_counts = await _push_folders(
                 username,
                 conn=conn,
                 personal_library=personal_library,
                 personal_prefix=personal_prefix,
                 web_client=client,
                 summary=summary,
+                backoff_tracker=backoff_tracker,
                 dry_run=dry_run,
             )
-            doc_push_vers = await _push_documents_and_notes(
+            doc_push_vers, doc_push_counts = await _push_documents_and_notes(
                 username,
                 conn=conn,
                 personal_library=personal_library,
@@ -2976,23 +3331,28 @@ async def sync_user_library(
                 open_note_conflict_docs=open_note_conflict_docs,
                 web_client=client,
                 summary=summary,
+                backoff_tracker=backoff_tracker,
                 dry_run=dry_run,
                 dry_run_linked_doc_ids=dry_run_linked_doc_ids,
             )
-            max_backoff_seconds = max(
-                max_backoff_seconds,
-                int(getattr(client, "last_backoff_seconds", 0) or 0),
-            )
+            backoff_tracker.observe(client)
 
-            # Advance library version watermarks safely:
-            # If pushes only advanced the version sequentially after pull (no concurrent remote gap),
-            # adopt the pushed version so the next cycle can 304; otherwise keep pull_version.
+            # Advance library version watermarks strictly per library:
+            # Only adopt pushed_ver when this specific library performed >= 1 write AND
+            # the version advance does not exceed that library's own push count.
             final_personal_ver = pull_versions.get(personal_library, int(conn.get("last_library_version") or 0))
             pushed_personal_ver = max(
                 folder_push_vers.get(personal_library, 0),
                 doc_push_vers.get(personal_library, 0),
             )
-            if pushed_personal_ver > final_personal_ver and pushed_personal_ver <= final_personal_ver + max(1, summary["pushed"]):
+            personal_push_count = (
+                folder_push_counts.get(personal_library, 0) + doc_push_counts.get(personal_library, 0)
+            )
+            if (
+                personal_push_count > 0
+                and pushed_personal_ver > final_personal_ver
+                and pushed_personal_ver <= final_personal_ver + personal_push_count
+            ):
                 final_personal_ver = pushed_personal_ver
 
             final_group_vers = dict(group_versions)
@@ -3000,11 +3360,13 @@ async def sync_user_library(
                 gkey = f"group:{gid}"
                 g_ver = pull_versions.get(gkey, int(group_versions.get(gid, 0)))
                 gp_ver = max(folder_push_vers.get(gkey, 0), doc_push_vers.get(gkey, 0))
-                if gp_ver > g_ver and gp_ver <= g_ver + max(1, summary["pushed"]):
+                g_push_count = folder_push_counts.get(gkey, 0) + doc_push_counts.get(gkey, 0)
+                if g_push_count > 0 and gp_ver > g_ver and gp_ver <= g_ver + g_push_count:
                     g_ver = gp_ver
                 final_group_vers[gid] = g_ver
 
             if not dry_run:
+                max_backoff_seconds = backoff_tracker.max_seconds
                 backoff_until_val = (
                     (_now_utc() + timedelta(seconds=max_backoff_seconds)).isoformat()
                     if max_backoff_seconds > 0
@@ -3027,9 +3389,10 @@ async def sync_user_library(
                 )
 
         except ZoteroRateLimitError as exc:
+            backoff_tracker.observe(client)
             delay = max(
                 int(exc.backoff_seconds or 0),
-                int(getattr(client, "last_backoff_seconds", 0) or 0),
+                backoff_tracker.max_seconds,
                 _DEFAULT_RATE_LIMIT_BACKOFF_S,
             )
             backoff_until_val = (_now_utc() + timedelta(seconds=delay)).isoformat()
@@ -3048,14 +3411,16 @@ async def sync_user_library(
                 }
             )
         except ZoteroAPIError as exc:
+            backoff_tracker.observe(client)
             if not dry_run:
                 updates: dict[str, Any] = {
                     "last_status": "error",
                     "last_error": str(exc),
                 }
-                if exc.backoff_seconds > 0:
+                delay = max(int(exc.backoff_seconds or 0), backoff_tracker.max_seconds)
+                if delay > 0:
                     updates["backoff_until"] = (
-                        _now_utc() + timedelta(seconds=exc.backoff_seconds)
+                        _now_utc() + timedelta(seconds=delay)
                     ).isoformat()
                 db_upsert_zotero_connection(username, **updates)
             summary["errors"].append(
@@ -3081,7 +3446,7 @@ async def resolve_zotero_conflict(
     *,
     web_client: Any = None,
 ) -> dict[str, Any]:
-    """Resolve an open Zotero conflict owned by `username`."""
+    """Resolve an open Zotero conflict owned by `username` under the per-user sync lock."""
     _ensure_sync_authority(username)
 
     if resolution not in ("keep_local", "keep_remote", "keep_both"):
@@ -3093,6 +3458,22 @@ async def resolve_zotero_conflict(
             },
         )
 
+    async with _get_user_sync_lock(username):
+        return await _resolve_zotero_conflict_locked(
+            username,
+            conflict_id,
+            resolution,
+            web_client=web_client,
+        )
+
+
+async def _resolve_zotero_conflict_locked(
+    username: str,
+    conflict_id: str,
+    resolution: Literal["keep_local", "keep_remote", "keep_both"],
+    *,
+    web_client: Any = None,
+) -> dict[str, Any]:
     conflict = db_get_zotero_conflict(conflict_id, username=username)
     if conflict is None:
         raise HTTPException(
@@ -3197,12 +3578,13 @@ async def resolve_zotero_conflict(
                         if r_col is None or target_fid is not None:
                             db_move_documents_to_folder([doc_id], username, target_fid)
                 new_ver = int(remote_snap.get("version") or (link["last_synced_version"] if link else 0))
-                db_upsert_zotero_link(
+                _replace_zotero_link(
                     username,
                     "item",
                     doc_id,
                     library_key,
                     zkey,
+                    existing_link=link,
                     last_synced_version=new_ver,
                     base_snapshot={k: v for k, v in remote_snap.items() if k not in ("version", "explicit_citekey")},
                     local_hash=_sha256_obj(remote_snap.get("bibliography") or {}),
@@ -3230,29 +3612,52 @@ async def resolve_zotero_conflict(
                     remote_auto_tags=remote_auto_tags,
                     sync_auto_tags=sync_auto_tags,
                 )
-                payload = bibliography_to_zotero_item(
-                    bib_full, tags=outbound_tags, collections=outbound_cols
+                remote_bib = remote_snap.get("bibliography") or {}
+                remote_user_tags = normalize_user_tags(remote_snap.get("user_tags") or [])
+                remote_pushed_ai = normalize_user_tags(remote_snap.get("pushed_ai_tags") or [])
+                patch_snap = {
+                    **((link or {}).get("base_snapshot") or {}),
+                    **remote_snap,
+                }
+                bib_changed = bib_synced != remote_bib
+                tags_changed = sync_tags and (
+                    {t.lower() for t in local_user_tags} != {t.lower() for t in remote_user_tags}
+                    or {t.lower() for t in local_ai_tags} != {t.lower() for t in remote_pushed_ai}
                 )
-                if not sync_tags:
-                    payload.pop("tags", None)
-                if not sync_collections:
-                    payload.pop("collections", None)
+                folder_changed = sync_collections and (local_primary_col != remote_snap.get("primary_collection_key"))
+                payload = _build_patch_payload_for_linked_item(
+                    bib_full,
+                    bib_synced,
+                    remote_bib,
+                    bib_changed=bib_changed,
+                    tags_changed=tags_changed,
+                    folder_changed=folder_changed,
+                    outbound_tags=outbound_tags,
+                    outbound_cols=outbound_cols,
+                    sync_tags=sync_tags,
+                    sync_collections=sync_collections,
+                    base_snap=patch_snap,
+                )
                 expected_ver = max(
                     int((link or {}).get("last_synced_version") or 0),
                     int(remote_snap.get("version") or 0),
                 )
-                new_ver = await client.patch_item(
-                    _library_key_to_prefix(library_key),
-                    zkey,
-                    payload,
-                    version=expected_ver,
-                )
-                db_upsert_zotero_link(
+                if payload:
+                    new_ver = await client.patch_item(
+                        _library_key_to_prefix(library_key),
+                        zkey,
+                        payload,
+                        version=expected_ver,
+                    )
+                else:
+                    new_ver = expected_ver
+                _replace_zotero_link(
                     username,
                     "item",
                     doc_id,
                     library_key,
                     zkey,
+                    existing_link=link,
                     last_synced_version=new_ver,
                     base_snapshot={
                         "bibliography": bib_synced,
@@ -3261,6 +3666,9 @@ async def resolve_zotero_conflict(
                         "primary_collection_key": local_primary_col,
                         "secondary_collection_keys": [k for k in secondary_cols if k != local_primary_col],
                         "pushed_ai_tags": local_ai_tags,
+                        "remote_item_type": payload.get("itemType") or patch_snap.get("remote_item_type"),
+                        "unmanaged_extra_lines": list(patch_snap.get("unmanaged_extra_lines") or []),
+                        "non_author_creators": list(patch_snap.get("non_author_creators") or []),
                     },
                     local_hash=_sha256_obj(bib_synced),
                 )
@@ -3427,6 +3835,9 @@ async def resolve_zotero_conflict(
                     raise ZoteroAPIError(f"Failed to re-create Zotero item: {fail}")
                 if link:
                     db_delete_zotero_link(link["id"], username=username)
+                stale_nl = db_get_zotero_link_by_local(username, "note", doc_id)
+                if stale_nl is not None and stale_nl["zotero_library"] != target_lib:
+                    db_delete_zotero_link(stale_nl["id"], username=username)
                 db_upsert_zotero_link(
                     username,
                     "item",
@@ -3441,6 +3852,9 @@ async def resolve_zotero_conflict(
                         "primary_collection_key": None,
                         "secondary_collection_keys": [],
                         "pushed_ai_tags": _extract_ai_tags(meta) if conn.get("push_ai_tags") else [],
+                        "remote_item_type": payload["itemType"],
+                        "unmanaged_extra_lines": [],
+                        "non_author_creators": [],
                     },
                     local_hash=_sha256_obj(bib_synced),
                 )
@@ -3606,6 +4020,9 @@ async def import_from_zotero_local(
 
                 bib_full = zotero_item_to_bibliography(data)
                 bib_synced = _extract_synced_bib(bib_full)
+                local_item_type = str(data.get("itemType") or "").strip() or None
+                local_unmanaged_extra = _extract_unmanaged_extra_lines(data.get("extra"))
+                local_non_author_creators = _extract_non_author_creators(data.get("creators"))
                 remote_manual_tags, remote_auto_tags = _split_zotero_tags(data.get("tags"))
                 user_tags = (
                     normalize_user_tags(remote_manual_tags + remote_auto_tags)
@@ -3626,6 +4043,15 @@ async def import_from_zotero_local(
                 matched_doc: Optional[dict] = None
                 if existing_link is not None:
                     matched_doc = db_get_document(existing_link["local_id"])
+                    if matched_doc is None or matched_doc.get("is_deleted"):
+                        # Remove stale link to missing/trashed doc so re-import never hits UNIQUE IntegrityError
+                        stale_doc_id = existing_link["local_id"]
+                        db_delete_zotero_link(existing_link["id"], username=username)
+                        stale_note_link = db_get_zotero_link_by_local(username, "note", stale_doc_id)
+                        if stale_note_link is not None:
+                            db_delete_zotero_link(stale_note_link["id"], username=username)
+                        existing_link = None
+                        matched_doc = None
                 if matched_doc is None:
                     matched_doc = find_matching_document(active_docs, bib_full)
 
@@ -3658,13 +4084,18 @@ async def import_from_zotero_local(
                     if primary_folder_id and not doc_folder_map.get(doc_id):
                         db_move_documents_to_folder([doc_id], username, primary_folder_id)
                         doc_folder_map[doc_id] = primary_folder_id
-                    if db_get_zotero_link_by_local(username, "item", doc_id) is None:
-                        db_upsert_zotero_link(
+                    current_local_link = db_get_zotero_link_by_local(username, "item", doc_id)
+                    if current_local_link is None or (
+                        current_local_link["zotero_library"] == _LOCAL_LIBRARY_KEY
+                        and library_key != _LOCAL_LIBRARY_KEY
+                    ):
+                        _replace_zotero_link(
                             username,
                             "item",
                             doc_id,
                             library_key,
                             zkey,
+                            existing_link=current_local_link,
                             last_synced_version=zver,
                             base_snapshot={
                                 "bibliography": bib_synced,
@@ -3673,6 +4104,9 @@ async def import_from_zotero_local(
                                 "primary_collection_key": primary_col_key,
                                 "secondary_collection_keys": secondary_col_keys,
                                 "pushed_ai_tags": [],
+                                "remote_item_type": local_item_type,
+                                "unmanaged_extra_lines": local_unmanaged_extra,
+                                "non_author_creators": local_non_author_creators,
                             },
                             local_hash=_sha256_obj(bib_synced),
                         )
@@ -3731,6 +4165,9 @@ async def import_from_zotero_local(
                                 "primary_collection_key": primary_col_key,
                                 "secondary_collection_keys": secondary_col_keys,
                                 "pushed_ai_tags": [],
+                                "remote_item_type": local_item_type,
+                                "unmanaged_extra_lines": local_unmanaged_extra,
+                                "non_author_creators": local_non_author_creators,
                             },
                             local_hash=_sha256_obj(ingested_bib_synced),
                         )
