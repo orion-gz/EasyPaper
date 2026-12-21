@@ -77,6 +77,7 @@ from services.db import (
     db_get_zotero_link_by_local,
     db_get_zotero_link_by_remote,
     db_list_documents,
+    db_list_enabled_zotero_connections,
     db_list_folders,
     db_list_page_insights_for_docs,
     db_list_pending_imports,
@@ -204,6 +205,7 @@ def _ensure_sync_authority(username: str, app: Any = None) -> None:
             status_code=409,
             detail={
                 "code": "zotero_delegated_to_remote",
+                "params": {},
                 "fallback": "Zotero sync is delegated to the connected remote EasyPaper server.",
             },
         )
@@ -299,13 +301,17 @@ def _replace_zotero_link(
 
 
 def _get_api_key_for_user(username: str) -> str:
-    stored = secrets.get(f"zotero:{username}")
+    try:
+        stored = secrets.get(f"zotero:{username}")
+    except HTTPException:
+        stored = None
     api_key = str((stored or {}).get("api_key") or "").strip()
     if not api_key:
         raise HTTPException(
             status_code=409,
             detail={
                 "code": "zotero_api_key_missing",
+                "params": {},
                 "fallback": "Zotero API key is missing. Re-enter your API key in Settings.",
             },
         )
@@ -3196,6 +3202,7 @@ async def sync_user_library(
     username: str,
     *,
     app: Any = None,
+    request: Any = None,
     dry_run: bool = False,
     force: bool = False,
     web_client: Any = None,
@@ -3224,6 +3231,7 @@ async def sync_user_library(
                 status_code=404,
                 detail={
                     "code": "zotero_not_configured",
+                    "params": {},
                     "fallback": "Zotero connection is not configured.",
                 },
             )
@@ -3245,7 +3253,7 @@ async def sync_user_library(
 
         owns_local_client = False
         effective_local_client = local_client
-        if effective_local_client is None and conn.get("prefer_local_api") and is_local_instance(app):
+        if effective_local_client is None and conn.get("prefer_local_api") and is_local_instance(app, request):
             probe = ZoteroLocalClient()
             try:
                 status = await probe.check_status()
@@ -3444,16 +3452,18 @@ async def resolve_zotero_conflict(
     conflict_id: str,
     resolution: Literal["keep_local", "keep_remote", "keep_both"],
     *,
+    app: Any = None,
     web_client: Any = None,
 ) -> dict[str, Any]:
     """Resolve an open Zotero conflict owned by `username` under the per-user sync lock."""
-    _ensure_sync_authority(username)
+    _ensure_sync_authority(username, app=app)
 
     if resolution not in ("keep_local", "keep_remote", "keep_both"):
         raise HTTPException(
             status_code=400,
             detail={
                 "code": "zotero_invalid_resolution",
+                "params": {},
                 "fallback": "Resolution must be keep_local, keep_remote, or keep_both.",
             },
         )
@@ -3480,6 +3490,7 @@ async def _resolve_zotero_conflict_locked(
             status_code=404,
             detail={
                 "code": "zotero_conflict_not_found",
+                "params": {},
                 "fallback": "Zotero conflict not found.",
             },
         )
@@ -3488,6 +3499,7 @@ async def _resolve_zotero_conflict_locked(
             status_code=409,
             detail={
                 "code": "zotero_conflict_already_resolved",
+                "params": {},
                 "fallback": "Zotero conflict is already resolved.",
             },
         )
@@ -3498,6 +3510,7 @@ async def _resolve_zotero_conflict_locked(
             status_code=400,
             detail={
                 "code": "zotero_resolution_not_supported",
+                "params": {},
                 "fallback": "keep_both is only supported for note_edit conflicts.",
             },
         )
@@ -3520,6 +3533,7 @@ async def _resolve_zotero_conflict_locked(
             status_code=409,
             detail={
                 "code": "external_processing_blocked",
+                "params": {},
                 "fallback": "This document allows local processing only and cannot be pushed to Zotero.",
             },
         )
@@ -3534,6 +3548,7 @@ async def _resolve_zotero_conflict_locked(
             status_code=409,
             detail={
                 "code": "zotero_group_push_disabled",
+                "params": {},
                 "fallback": "Pushing changes to a Zotero Group Library requires enabling allow_group_folder_push.",
             },
         )
@@ -3591,7 +3606,14 @@ async def _resolve_zotero_conflict_locked(
                 )
             else:  # keep_local
                 if doc is None:
-                    raise HTTPException(status_code=404, detail={"code": "document_not_found"})
+                    raise HTTPException(
+                        status_code=404,
+                        detail={
+                            "code": "document_not_found",
+                            "params": {},
+                            "fallback": "Document not found.",
+                        },
+                    )
                 meta = _doc_metadata(doc)
                 bib_full = _doc_to_bibliography(doc)
                 bib_synced = _extract_synced_bib(bib_full)
@@ -3675,7 +3697,14 @@ async def _resolve_zotero_conflict_locked(
 
         elif kind == "note_edit":
             if doc is None:
-                raise HTTPException(status_code=404, detail={"code": "document_not_found"})
+                raise HTTPException(
+                    status_code=404,
+                    detail={
+                        "code": "document_not_found",
+                        "params": {},
+                        "fallback": "Document not found.",
+                    },
+                )
             note_link = db_get_zotero_link_by_local(username, "note", doc_id)
             item_link = db_get_zotero_link_by_local(username, "item", doc_id)
             remote_info = conflict.get("remote") or {}
@@ -3812,7 +3841,14 @@ async def _resolve_zotero_conflict_locked(
                     db_delete_zotero_link(nl["id"], username=username)
             else:  # keep_local: re-create item on Zotero
                 if doc is None:
-                    raise HTTPException(status_code=404, detail={"code": "document_not_found"})
+                    raise HTTPException(
+                        status_code=404,
+                        detail={
+                            "code": "document_not_found",
+                            "params": {},
+                            "fallback": "Document not found.",
+                        },
+                    )
                 meta = _doc_metadata(doc)
                 bib_full = _doc_to_bibliography(doc)
                 bib_synced = _extract_synced_bib(bib_full)
@@ -3907,6 +3943,7 @@ async def import_from_zotero_local(
     *,
     collection_keys: list[str] | None = None,
     fetch_pdfs: bool = True,
+    app: Any = None,
     local_client: Any = None,
 ) -> dict[str, Any]:
     """Import items, collections, notes, tags, and local PDFs from Zotero 7 Local API.
@@ -3915,7 +3952,7 @@ async def import_from_zotero_local(
     exists, otherwise `local:0`) so a later Zotero Web API sync pairs immediately
     by `zotero_key` with zero duplicates.
     """
-    _ensure_sync_authority(username)
+    _ensure_sync_authority(username, app=app)
 
     summary: dict[str, Any] = {
         "imported": 0,
@@ -4200,3 +4237,85 @@ async def import_from_zotero_local(
                 await client.aclose()
 
     return summary
+
+
+# ── Background Periodic Sync Scheduler ───────────────────────────────────────
+
+ZOTERO_SCHEDULER_INTERVAL_SECONDS = 60.0
+
+
+async def run_zotero_scheduler_tick(
+    app: Any = None,
+    *,
+    now: Optional[datetime] = None,
+) -> int:
+    """Run a single background scheduler tick across all due enabled Zotero connections.
+
+    Respects:
+    - Single-authority rule: skips all users when `is_remote_desktop_client(app)` is True.
+    - Offline isolation: skips any `offline-*` username.
+    - Per-connection interval: skips manual-only (`auto_sync_interval_min <= 0`) and
+      recently synced connections (`last_synced_at + auto_sync_interval_min > now`).
+    - Rate-limit backoff: skips connections with active `backoff_until`.
+    - Concurrency: skips users whose sync lock is already held by an active sync.
+
+    Returns the number of user libraries synced during this tick.
+    """
+    if is_remote_desktop_client(app):
+        return 0
+
+    current_time = now or _now_utc()
+    connections = db_list_enabled_zotero_connections()
+    synced_count = 0
+
+    for conn in connections:
+        username = str(conn.get("username") or "").strip()
+        if not username or username.startswith("offline-"):
+            continue
+
+        interval_min = int(conn.get("auto_sync_interval_min") or 0)
+        if interval_min <= 0:
+            continue
+
+        if _is_backoff_active(conn.get("backoff_until"), now=current_time):
+            continue
+
+        last_synced = _parse_iso_datetime(conn.get("last_synced_at"))
+        if last_synced is not None and last_synced + timedelta(minutes=interval_min) > current_time:
+            continue
+
+        if _get_user_sync_lock(username).locked():
+            continue
+
+        try:
+            await sync_user_library(username, app=app)
+            synced_count += 1
+        except asyncio.CancelledError:
+            raise
+        except HTTPException as exc:
+            logger.debug(
+                "Skipping scheduled Zotero sync for user %s (HTTP %s)",
+                username,
+                exc.status_code,
+            )
+        except Exception:
+            logger.exception("Scheduled Zotero sync failed for user %s", username)
+
+    return synced_count
+
+
+async def zotero_scheduler_loop(
+    app: Any,
+    *,
+    interval_seconds: float = ZOTERO_SCHEDULER_INTERVAL_SECONDS,
+) -> None:
+    """Periodic background loop invoking `run_zotero_scheduler_tick` until cancelled."""
+    sleep_s = max(1.0, float(interval_seconds))
+    while True:
+        await asyncio.sleep(sleep_s)
+        try:
+            await run_zotero_scheduler_tick(app)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Zotero background scheduler tick encountered an error")
