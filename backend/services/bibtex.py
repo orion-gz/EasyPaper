@@ -242,7 +242,8 @@ _PAGE_RANGE_RE = re.compile(r"\s*(?:---?|[–—−])\s*")
 _SIMPLE_PAGE_RANGE_RE = re.compile(r"^([A-Za-z]?\d+)-([A-Za-z]?\d+)$")
 _ACRONYM_TOKEN_RE = re.compile(r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*")
 _CITEKEY_UNSAFE_RE = re.compile(r"[\s,{}\"()=\\]+")
-_VERBATIM_UNESCAPE_RE = re.compile(r"\\([_%&#])")
+_VERBATIM_ESCAPABLE: frozenset[str] = frozenset({"\\", "{", "}", "_", "%", "&", "#"})
+_MAX_ACCENT_DEPTH = 64
 
 
 def _normalize_entry_type(raw: Any) -> str:
@@ -272,13 +273,30 @@ def _extract_year(value: Any) -> int | None:
     return int(match.group(1))
 
 
+def _unescape_bibtex_verbatim(value: str) -> str:
+    """Unescape verbatim BibTeX fields (doi, url, eprint) symmetrically in a single pass."""
+    if "\\" not in value:
+        return value
+    out: list[str] = []
+    n = len(value)
+    i = 0
+    while i < n:
+        ch = value[i]
+        if ch == "\\" and i + 1 < n and value[i + 1] in _VERBATIM_ESCAPABLE:
+            out.append(value[i + 1])
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _normalize_doi(raw: str | None) -> str | None:
     if not raw:
         return None
     cleaned = raw.strip()
     if cleaned.startswith("<") and cleaned.endswith(">"):
         cleaned = cleaned[1:-1].strip()
-    cleaned = _VERBATIM_UNESCAPE_RE.sub(r"\1", cleaned)
     cleaned = _DOI_PREFIX_RE.sub("", cleaned).strip()
     return cleaned or None
 
@@ -286,7 +304,7 @@ def _normalize_doi(raw: str | None) -> str | None:
 def _normalize_url(raw: str | None) -> str | None:
     if not raw:
         return None
-    cleaned = _VERBATIM_UNESCAPE_RE.sub(r"\1", raw.strip())
+    cleaned = raw.strip()
     return cleaned or None
 
 
@@ -350,84 +368,71 @@ def _extract_arxiv_id(
     return None
 
 
-def _read_braced_span(text: str, pos: int) -> tuple[str, int]:
-    """Read a balanced {...} span starting at `pos` (where text[pos] == '{')."""
-    n = len(text)
-    pos += 1
-    depth = 1
-    out: list[str] = []
-    while pos < n and depth > 0:
-        ch = text[pos]
-        if ch == "\\" and pos + 1 < n and text[pos + 1] in ("\\", "{", "}"):
-            out.append(text[pos : pos + 2])
-            pos += 2
-            continue
-        if ch == "{":
-            depth += 1
-            out.append(ch)
-        elif ch == "}":
-            depth -= 1
-            if depth > 0:
-                out.append(ch)
-        else:
-            out.append(ch)
-        pos += 1
-    return "".join(out), pos
-
-
-def _apply_combining_accent(arg: str, combining: str, accent_symbol: str | None = None) -> str:
-    cleaned = arg.strip()
+def _finalize_accent_buffer(
+    content: str,
+    combining: str,
+    accent_symbol: str | None = None,
+) -> str:
+    cleaned = content.strip()
     if not cleaned:
         return accent_symbol or ""
-    if cleaned in (r"\i", r"\j"):
-        base = cleaned[1]
-        return unicodedata.normalize("NFC", base + combining)
-    if cleaned.startswith((r"\i", r"\j")) and (len(cleaned) == 2 or not cleaned[2].isalpha()):
-        base = cleaned[1]
-        rest = _decode_latex(cleaned[2:], convert_dashes=False)
-        return unicodedata.normalize("NFC", base + combining) + rest
-    decoded = _decode_latex(cleaned, convert_dashes=False)
-    if not decoded:
-        return accent_symbol or ""
-    return unicodedata.normalize("NFC", decoded[0] + combining) + decoded[1:]
+    base = cleaned[0]
+    if base == "ı":
+        base = "i"
+    elif base == "ȷ":
+        base = "j"
+    return unicodedata.normalize("NFC", base + combining) + cleaned[1:]
 
 
 def _decode_latex(text: str, *, convert_dashes: bool = True) -> str:
-    """Decode common LaTeX accents, commands, escapes, dashes, and grouping braces."""
+    """Iteratively decode common LaTeX accents, commands, escapes, dashes, and braces."""
     if not text:
         return ""
 
-    out: list[str] = []
+    # Each frame: [output_chunks, combining_mark | None, accent_symbol | None, brace_depth]
+    stack: list[list[Any]] = [[[], None, None, 0]]
     n = len(text)
     i = 0
 
     while i < n:
         ch = text[i]
 
-        if ch in ("{", "}"):
+        if ch == "{":
+            stack[-1][3] += 1
+            i += 1
+            continue
+
+        if ch == "}":
+            if stack[-1][3] > 0:
+                stack[-1][3] -= 1
+            elif len(stack) > 1:
+                buf, combining, accent_symbol, _ = stack.pop()
+                stack[-1][0].append(
+                    _finalize_accent_buffer("".join(buf), combining, accent_symbol)
+                )
             i += 1
             continue
 
         if ch == "~":
-            out.append(" ")
+            stack[-1][0].append(" ")
             i += 1
             continue
 
-        if convert_dashes and ch == "-":
+        if convert_dashes and len(stack) == 1 and ch == "-":
             if i + 2 < n and text[i + 1] == "-" and text[i + 2] == "-":
-                out.append("—")
+                stack[-1][0].append("—")
                 i += 3
                 continue
             if i + 1 < n and text[i + 1] == "-":
-                out.append("–")
+                stack[-1][0].append("–")
                 i += 2
                 continue
-            out.append(ch)
+            stack[-1][0].append(ch)
             i += 1
             continue
 
         if ch != "\\" or i + 1 >= n:
-            out.append(ch)
+            stack[-1][0].append(ch)
             i += 1
             continue
 
@@ -438,27 +443,29 @@ def _decode_latex(text: str, *, convert_dashes: bool = True) -> str:
             combining = _SYMBOL_ACCENTS[nxt]
             j = i + 2
             if j < n and text[j] == "{":
-                arg, j = _read_braced_span(text, j)
-                out.append(_apply_combining_accent(arg, combining, accent_symbol=nxt))
-                i = j
+                if len(stack) - 1 < _MAX_ACCENT_DEPTH:
+                    stack.append([[], combining, nxt, 0])
+                else:
+                    stack[-1][3] += 1
+                i = j + 1
                 continue
             if j + 1 < n and text[j] == "\\" and text[j + 1] in ("i", "j") and (
                 j + 2 >= n or not text[j + 2].isalpha()
             ):
-                out.append(unicodedata.normalize("NFC", text[j + 1] + combining))
+                stack[-1][0].append(unicodedata.normalize("NFC", text[j + 1] + combining))
                 i = j + 2
                 continue
             if j < n and text[j].isalpha():
-                out.append(unicodedata.normalize("NFC", text[j] + combining))
+                stack[-1][0].append(unicodedata.normalize("NFC", text[j] + combining))
                 i = j + 1
                 continue
-            out.append(nxt)
+            stack[-1][0].append(nxt)
             i = j
             continue
 
         # Escaped punctuation: \%, \&, \_, \#, \$, \{, \}, \\, etc.
         if nxt in _ESCAPED_PUNCT:
-            out.append(_ESCAPED_PUNCT[nxt])
+            stack[-1][0].append(_ESCAPED_PUNCT[nxt])
             i += 2
             continue
 
@@ -476,18 +483,20 @@ def _decode_latex(text: str, *, convert_dashes: bool = True) -> str:
                 while k < n and text[k] == " ":
                     k += 1
                 if k < n and text[k] == "{":
-                    arg, k = _read_braced_span(text, k)
-                    out.append(_apply_combining_accent(arg, combining))
-                    i = k
+                    if len(stack) - 1 < _MAX_ACCENT_DEPTH:
+                        stack.append([[], combining, None, 0])
+                    else:
+                        stack[-1][3] += 1
+                    i = k + 1
                     continue
                 if k < n and text[k].isalpha():
-                    out.append(unicodedata.normalize("NFC", text[k] + combining))
+                    stack[-1][0].append(unicodedata.normalize("NFC", text[k] + combining))
                     i = k + 1
                     continue
 
             # Standalone commands: \o, \ss, \aa, \textbackslash, etc.
             if cmd in _STANDALONE_COMMANDS:
-                out.append(_STANDALONE_COMMANDS[cmd])
+                stack[-1][0].append(_STANDALONE_COMMANDS[cmd])
                 if j + 1 < n and text[j] == "{" and text[j + 1] == "}":
                     j += 2
                 else:
@@ -502,14 +511,20 @@ def _decode_latex(text: str, *, convert_dashes: bool = True) -> str:
                 continue
 
             # Unknown control word: preserve verbatim.
-            out.append(text[i:j])
+            stack[-1][0].append(text[i:j])
             i = j
             continue
 
-        out.append(ch)
+        stack[-1][0].append(ch)
         i += 1
 
-    return re.sub(r"\s+", " ", "".join(out)).strip()
+    while len(stack) > 1:
+        buf, combining, accent_symbol, _ = stack.pop()
+        stack[-1][0].append(
+            _finalize_accent_buffer("".join(buf), combining, accent_symbol)
+        )
+
+    return re.sub(r"\s+", " ", "".join(stack[0][0])).strip()
 
 
 def _split_top_level_and(raw: str) -> list[str]:
@@ -655,7 +670,7 @@ def _unescape_file_component(text: str) -> str:
     i = 0
     while i < n:
         ch = text[i]
-        if ch == "\\" and i + 1 < n and text[i + 1] in ("\\", ":", ";"):
+        if ch == "\\" and i + 1 < n and text[i + 1] in ("\\", ":", ";", "{", "}"):
             out.append(text[i + 1])
             i += 2
             continue
@@ -714,6 +729,8 @@ def _escape_file_component(text: str) -> str:
         text.replace("\\", "\\\\")
         .replace(":", "\\:")
         .replace(";", "\\;")
+        .replace("{", r"\{")
+        .replace("}", r"\}")
     )
 
 
@@ -788,10 +805,6 @@ class _BibTeXParser:
                 entries.append(parsed)
         return entries
 
-    def _skip_ws(self) -> None:
-        while self.pos < self.n and self.text[self.pos].isspace():
-            self.pos += 1
-
     def _skip_ws_and_comments(self) -> None:
         while self.pos < self.n:
             ch = self.text[self.pos]
@@ -811,6 +824,15 @@ class _BibTeXParser:
                 self.pos += 1
             else:
                 break
+        return self.text[start : self.pos]
+
+    def _read_name(self) -> str:
+        start = self.pos
+        while self.pos < self.n:
+            ch = self.text[self.pos]
+            if ch.isspace() or ch in (",", "=", "#", "{", "}", "(", ")", '"', "%"):
+                break
+            self.pos += 1
         return self.text[start : self.pos]
 
     def _skip_balanced(self, open_ch: str, close_ch: str) -> None:
@@ -846,9 +868,9 @@ class _BibTeXParser:
 
     def _parse_string_macro(self, open_ch: str, close_ch: str) -> None:
         self.pos += 1  # consume open_ch
-        self._skip_ws()
-        name = self._read_identifier()
-        self._skip_ws()
+        self._skip_ws_and_comments()
+        name = self._read_name()
+        self._skip_ws_and_comments()
         if self.pos < self.n and self.text[self.pos] == "=":
             self.pos += 1
             val = self._parse_value(close_ch)
@@ -867,6 +889,10 @@ class _BibTeXParser:
             if ch == '"' and brace_depth == 0:
                 in_quote = not in_quote
             elif not in_quote:
+                if brace_depth == 0 and ch == "%":
+                    nl = self.text.find("\n", self.pos)
+                    self.pos = self.n if nl == -1 else nl + 1
+                    continue
                 if ch == "{":
                     brace_depth += 1
                 elif ch == "}":
@@ -891,6 +917,10 @@ class _BibTeXParser:
             if ch == '"' and brace_depth == 0:
                 in_quote = not in_quote
             elif not in_quote:
+                if brace_depth == 0 and ch == "%":
+                    nl = self.text.find("\n", self.pos)
+                    self.pos = self.n if nl == -1 else nl + 1
+                    continue
                 if ch == "{":
                     brace_depth += 1
                 elif ch == "}":
@@ -913,17 +943,17 @@ class _BibTeXParser:
         close_ch: str,
     ) -> tuple[str, str, dict[str, str]] | None:
         self.pos += 1  # consume open_ch
-        self._skip_ws()
+        self._skip_ws_and_comments()
 
         key_start = self.pos
         while self.pos < self.n:
             ch = self.text[self.pos]
-            if ch.isspace() or ch in (",", close_ch):
+            if ch.isspace() or ch in (",", close_ch, "%"):
                 break
             self.pos += 1
         citekey = self.text[key_start : self.pos].strip()
 
-        self._skip_ws()
+        self._skip_ws_and_comments()
         fields: dict[str, str] = {}
 
         if self.pos < self.n and self.text[self.pos] == close_ch:
@@ -950,7 +980,7 @@ class _BibTeXParser:
                 break
 
             loop_start = self.pos
-            field_name = self._read_identifier()
+            field_name = self._read_name()
             self._skip_ws_and_comments()
 
             if not field_name or self.pos >= self.n or self.text[self.pos] != "=":
@@ -963,7 +993,7 @@ class _BibTeXParser:
             value = self._parse_value(close_ch)
             fields[field_name.lower()] = value
 
-            self._skip_ws()
+            self._skip_ws_and_comments()
             if self.pos < self.n and self.text[self.pos] == ",":
                 self.pos += 1
 
@@ -974,7 +1004,7 @@ class _BibTeXParser:
     def _parse_value(self, entry_close_ch: str) -> str:
         parts: list[str] = []
         while self.pos < self.n:
-            self._skip_ws()
+            self._skip_ws_and_comments()
             if self.pos >= self.n:
                 break
             ch = self.text[self.pos]
@@ -985,13 +1015,7 @@ class _BibTeXParser:
             elif ch in (",", entry_close_ch):
                 break
             else:
-                tok_start = self.pos
-                while self.pos < self.n:
-                    c = self.text[self.pos]
-                    if c.isspace() or c in (",", "=", "#", "{", "}", "(", ")", '"'):
-                        break
-                    self.pos += 1
-                token = self.text[tok_start : self.pos]
+                token = self._read_name()
                 if not token:
                     break
                 if token.isdigit():
@@ -999,7 +1023,7 @@ class _BibTeXParser:
                 else:
                     parts.append(self.strings.get(token.lower(), token))
 
-            self._skip_ws()
+            self._skip_ws_and_comments()
             if self.pos < self.n and self.text[self.pos] == "#":
                 self.pos += 1
                 continue
@@ -1095,12 +1119,16 @@ def _normalize_parsed_entry(
         _decode_latex(fields.get("publisher") or fields.get("organization") or "")
     )
 
-    doi = _normalize_doi(fields.get("doi"))
-    url = _normalize_url(fields.get("url"))
+    raw_doi = fields.get("doi")
+    raw_url = fields.get("url")
+    doi = _normalize_doi(_unescape_bibtex_verbatim(raw_doi) if raw_doi else None)
+    url = _normalize_url(_unescape_bibtex_verbatim(raw_url) if raw_url else None)
     note = _clean_optional_str(_decode_latex(fields.get("note") or fields.get("annote") or ""))
+    raw_arxiv = fields.get("arxiv") or fields.get("arxivid") or fields.get("arxiv_id")
+    raw_eprint = fields.get("eprint")
     arxiv_id = _extract_arxiv_id(
-        arxiv_field=fields.get("arxiv") or fields.get("arxivid") or fields.get("arxiv_id"),
-        eprint=fields.get("eprint"),
+        arxiv_field=_unescape_bibtex_verbatim(raw_arxiv) if raw_arxiv else None,
+        eprint=_unescape_bibtex_verbatim(raw_eprint) if raw_eprint else None,
         archive_prefix=fields.get("archiveprefix") or fields.get("eprinttype"),
         doi=doi,
         url=url,
@@ -1227,7 +1255,11 @@ def _sanitize_citekey(raw: Any, fallback_index: int) -> str:
 
 
 def _escape_bibtex_verbatim(value: str) -> str:
-    return value.replace("{", r"\{").replace("}", r"\}")
+    return (
+        value.replace("\\", "\\\\")
+        .replace("{", r"\{")
+        .replace("}", r"\}")
+    )
 
 
 def serialize_bibtex(entries: list[dict]) -> str:
@@ -1323,7 +1355,7 @@ def serialize_bibtex(entries: list[dict]) -> str:
         if isinstance(files, list) and files:
             serialized_files = _serialize_bibtex_file_field(files)
             if serialized_files:
-                fields.append(("file", _escape_bibtex_verbatim(serialized_files)))
+                fields.append(("file", serialized_files))
 
         note = _clean_optional_str(entry.get("note"))
         if note:

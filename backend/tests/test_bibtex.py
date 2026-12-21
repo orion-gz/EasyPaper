@@ -399,3 +399,116 @@ def test_percent_comments_tilde_spaces_and_special_roundtrip():
     reparsed = parse_bibtex(serialize_bibtex([entry]))
     assert reparsed == [entry]
 
+
+def test_verbatim_fields_roundtrip_with_braces_and_backslashes():
+    entries = [
+        {
+            "citekey": "braces_url_2025",
+            "entry_type": "misc",
+            "title": "URL and File Braces",
+            "authors": ["Ada Lovelace"],
+            "year": 2025,
+            "venue": None,
+            "booktitle": None,
+            "journal": None,
+            "volume": None,
+            "issue": None,
+            "pages": None,
+            "publisher": None,
+            "doi": "10.1000/a{b}c",
+            "arxiv_id": None,
+            "url": "https://example.org/items/{id}",
+            "tags": [],
+            "files": [
+                {
+                    "description": "Draft {v1}",
+                    "path": "files/{id}/paper.pdf",
+                    "mime": "application/pdf",
+                }
+            ],
+            "note": "First note survives",
+        },
+        {
+            "citekey": "backslash_brace_2025",
+            "entry_type": "article",
+            "title": "Adversarial Backslash Brace",
+            "authors": ["Alan Turing"],
+            "year": 2025,
+            "venue": "Journal",
+            "booktitle": None,
+            "journal": "Journal",
+            "volume": None,
+            "issue": None,
+            "pages": None,
+            "publisher": None,
+            "doi": r"10.1000/a\}b\\",
+            "arxiv_id": None,
+            "url": r"https://example.org/a\}b\c",
+            "tags": [],
+            "files": [
+                {
+                    "description": r"Draft {v1} \}",
+                    "path": r"files/a\}b\c.pdf",
+                    "mime": "application/pdf",
+                }
+            ],
+            "note": "Trailing note must survive",
+        },
+    ]
+
+    rendered = serialize_bibtex(entries)
+    reparsed = parse_bibtex(rendered)
+    assert reparsed == entries
+
+    # Third-party BibTeX files that escape _, %, &, # in doi/url still unescape cleanly.
+    external = r"""
+    @misc{ext_esc,
+      title = {External},
+      doi = {10.1000/a\_b},
+      url = {https://example.org/a\_b\%20c\&d\#e}
+    }
+    """
+    ext_parsed = parse_bibtex(external)
+    assert ext_parsed[0]["doi"] == "10.1000/a_b"
+    assert ext_parsed[0]["url"] == "https://example.org/a_b%20c&d#e"
+
+
+def test_deeply_nested_latex_accents_do_not_overflow_recursion():
+    nested_closed = r'\"{' * 1500 + "u" + "}" * 1500
+    nested_unclosed = r'\"{' * 1500 + "u"
+    bib = (
+        f"@article{{deep_accents, title = {{{nested_closed}}}, year = 2024}}\n"
+        f"@article{{multi_accent, title = {{\\d{{\\^{{e}}}} \\'{{\\i}} \\~{{}}}}, year = 2024}}\n"
+        f"@article{{unclosed_accents, title = {{{nested_unclosed}}}}}\n"
+    )
+    entries = parse_bibtex(bib)
+    assert len(entries) == 3
+    assert entries[0]["citekey"] == "deep_accents"
+    assert entries[0]["year"] == 2024
+    assert entries[0]["title"]  # non-empty, did not raise RecursionError
+    assert entries[1]["title"] == "ệ í ~"
+    assert entries[2]["citekey"] == "unclosed_accents"
+    assert entries[2]["title"]
+
+
+def test_string_macro_dotted_names_and_percent_comments():
+    bib = """
+    @string{
+      % comment before dotted macro name
+      proc.icml = % comment before macro value
+        "Proceedings of " # "ICML" % trailing comment
+    }
+    @inproceedings{icml2024,
+      title = {Dotted Macro Test},
+      booktitle = proc.icml # " 2024",
+      year = 2024%inline comment
+    }
+    """
+    entries = parse_bibtex(bib)
+    assert len(entries) == 1
+    assert entries[0]["citekey"] == "icml2024"
+    assert entries[0]["booktitle"] == "Proceedings of ICML 2024"
+    assert entries[0]["venue"] == "Proceedings of ICML 2024"
+    assert entries[0]["year"] == 2024
+
+
