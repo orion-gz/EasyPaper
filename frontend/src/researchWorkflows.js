@@ -416,10 +416,12 @@ export function createResearchWorkflowsController({
         if (!pdfFile) return
         attachBtn.disabled = true
         try {
+          const removedIndex = pendingItems.findIndex(p => p.id === item.id)
           await attachPdfToPendingImport(item.id, pdfFile)
           pendingItems = pendingItems.filter(p => p.id !== item.id)
           updateBadgeVisibility()
           renderPendingDrawerList()
+          restorePendingDrawerFocus(removedIndex >= 0 ? removedIndex : 0)
           showToast?.(t('library:pendingPdfs.attachedSuccess'), 'success')
           await refreshLibrary?.()
         } catch (err) {
@@ -439,11 +441,13 @@ export function createResearchWorkflowsController({
       retryBtn.addEventListener('click', async () => {
         retryBtn.disabled = true
         try {
+          const removedIndex = pendingItems.findIndex(p => p.id === item.id)
           const result = await retryPendingImportOa(item.id)
           if (result.status === 'imported') {
             pendingItems = pendingItems.filter(p => p.id !== item.id)
             updateBadgeVisibility()
             renderPendingDrawerList()
+            restorePendingDrawerFocus(removedIndex >= 0 ? removedIndex : 0)
             showToast?.(t('library:pendingPdfs.oaSuccess'), 'success')
             await refreshLibrary?.()
           } else {
@@ -453,6 +457,7 @@ export function createResearchWorkflowsController({
               pendingItems = pendingItems.map(p => (p.id === item.id ? { ...p, status: 'failed', error_code: result.error_code || 'oa_pdf_not_found' } : p))
             }
             renderPendingDrawerList()
+            restorePendingDrawerFocus(removedIndex >= 0 ? removedIndex : 0)
             showToast?.(errorMessage({ code: result.error_code || 'oa_pdf_not_found' }, t('library:pendingPdfs.oaUnavailable')), 'warning')
           }
         } catch (err) {
@@ -471,10 +476,12 @@ export function createResearchWorkflowsController({
       deleteBtn.addEventListener('click', async () => {
         deleteBtn.disabled = true
         try {
+          const removedIndex = pendingItems.findIndex(p => p.id === item.id)
           await deletePendingImport(item.id)
           pendingItems = pendingItems.filter(p => p.id !== item.id)
           updateBadgeVisibility()
           renderPendingDrawerList()
+          restorePendingDrawerFocus(removedIndex >= 0 ? removedIndex : 0)
           showToast?.(t('library:pendingPdfs.removed'), 'success')
         } catch (err) {
           showToast?.(err?.message || t('errors:unknown'), 'error')
@@ -488,6 +495,23 @@ export function createResearchWorkflowsController({
     }
   }
 
+  function restorePendingDrawerFocus(removedIndex = 0) {
+    if (!drawerEl?.classList.contains('open')) return
+    if (drawerEl.contains(document.activeElement) && document.activeElement !== drawerEl) return
+    const cards = Array.from(drawerListEl?.querySelectorAll('.pending-pdf-card') || [])
+    if (cards.length > 0) {
+      const targetIdx = Math.min(Math.max(0, removedIndex), cards.length - 1)
+      const targetBtn = cards[targetIdx]?.querySelector('button:not([disabled])')
+      if (targetBtn instanceof HTMLElement && isVisibleFocusable(targetBtn)) {
+        targetBtn.focus()
+        return
+      }
+    }
+    if (isVisibleFocusable(drawerCloseBtn)) {
+      drawerCloseBtn.focus()
+    }
+  }
+
   async function refreshPendingImports({ silent = true } = {}) {
     const token = ++pendingRequestToken
     try {
@@ -495,7 +519,10 @@ export function createResearchWorkflowsController({
       if (token !== pendingRequestToken) return pendingItems
       pendingItems = Array.isArray(data?.pending_imports) ? data.pending_imports : []
       updateBadgeVisibility()
-      if (drawerEl?.classList.contains('open')) renderPendingDrawerList()
+      if (drawerEl?.classList.contains('open')) {
+        renderPendingDrawerList()
+        restorePendingDrawerFocus(0)
+      }
       return pendingItems
     } catch (err) {
       if (token !== pendingRequestToken) return pendingItems
@@ -597,6 +624,7 @@ export function createResearchWorkflowsController({
 
   function clearImportStatuses() {
     if (identifierStatus) { identifierStatus.classList.add('hidden'); identifierStatus.textContent = '' }
+    identifierInput?.removeAttribute('aria-invalid')
     if (fileStatus) { fileStatus.classList.add('hidden'); fileStatus.replaceChildren() }
   }
 
@@ -622,15 +650,20 @@ export function createResearchWorkflowsController({
     if (event.target === citationModal) closeCitationImportModal()
   })
   citationModal?.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { event.preventDefault(); closeCitationImportModal(); return }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeCitationImportModal(); return }
     if (event.key !== 'Tab') return
+    event.stopPropagation()
     const focusable = [...citationModal.querySelectorAll('button:not([disabled]), input:not([disabled]):not([hidden])')]
       .filter(el => el.offsetParent !== null)
-    if (!focusable.length) return
+    if (!focusable.length) { event.preventDefault(); return }
     const first = focusable[0]
     const last = focusable[focusable.length - 1]
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+  })
+
+  identifierInput?.addEventListener('input', () => {
+    identifierInput.removeAttribute('aria-invalid')
   })
 
   fileInput?.addEventListener('change', () => {
@@ -647,6 +680,7 @@ export function createResearchWorkflowsController({
     event.preventDefault()
     const raw = identifierInput?.value.trim() || ''
     if (!raw) return
+    identifierInput?.removeAttribute('aria-invalid')
     if (identifierSubmitBtn) identifierSubmitBtn.disabled = true
     setStatusMessage(identifierStatus, t('library:citationImport.resolving'), 'loading')
     try {
@@ -901,11 +935,12 @@ export function createResearchWorkflowsController({
     if (event.target === obsidianModal) closeObsidianExportModal()
   })
   obsidianModal?.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { event.preventDefault(); closeObsidianExportModal(); return }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeObsidianExportModal(); return }
     if (event.key !== 'Tab') return
+    event.stopPropagation()
     const focusable = [...obsidianModal.querySelectorAll('button:not([disabled]), input:not([disabled]):not([hidden])')]
       .filter(el => !el.hidden && !el.classList.contains('hidden') && el.offsetParent !== null && !(el.type === 'radio' && !el.checked))
-    if (!focusable.length) return
+    if (!focusable.length) { event.preventDefault(); return }
     const first = focusable[0]
     const last = focusable[focusable.length - 1]
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }

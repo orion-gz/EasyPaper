@@ -1108,3 +1108,164 @@ for (const cfg of NON_KOREAN_TRACK2_LOCALES) {
     })).toEqual([])
   })
 }
+
+test('search results survive user-tag edit, invalid chat time does not throw, identifier aria-invalid clears, pending drawer restores focus, and modal Tab does not double-fire', async ({ page }) => {
+  const docAttn = makeDoc('doc-attn', 'Attention Is All You Need', {
+    citekey: 'vaswani2017attention',
+    entry_type: 'inproceedings',
+    title: 'Attention Is All You Need',
+    authors: ['Ashish Vaswani'],
+    year: 2017,
+    venue: 'NeurIPS',
+  })
+  const docOther = makeDoc('doc-other', 'Diffusion Models Beat GANs', {
+    citekey: 'dhariwal2021diffusion',
+    entry_type: 'inproceedings',
+    title: 'Diffusion Models Beat GANs',
+    authors: ['Prafulla Dhariwal'],
+    year: 2021,
+    venue: 'NeurIPS',
+  })
+  let pendingItems = [
+    {
+      id: 'pend-focus-1',
+      source: 'zotero_web',
+      title: 'Pending Paper One',
+      bibliography: { citekey: 'one2024pending', title: 'Pending Paper One', year: 2024 },
+      status: 'awaiting_pdf',
+      tags: [],
+    },
+    {
+      id: 'pend-focus-2',
+      source: 'zotero_web',
+      title: 'Pending Paper Two',
+      bibliography: { citekey: 'two2024pending', title: 'Pending Paper Two', year: 2024 },
+      status: 'awaiting_pdf',
+      tags: [],
+    },
+  ]
+
+  await mockBaseRoutes(page, {
+    documents: [docAttn, docOther],
+    languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'en' },
+  })
+  await page.route('**/api/library/search*', route => route.fulfill({
+    json: { documents: [docAttn] },
+  }))
+  await page.route('**/api/library/doc-attn/primer*', route => route.fulfill({
+    json: { status: 'ready', hook: 'Self-attention overview.' },
+  }))
+  await page.route('**/api/library/doc-attn/bibliography*', route => route.fulfill({
+    json: docAttn.metadata.bibliography,
+  }))
+  await page.route('**/api/library/doc-attn/user-tags', route => {
+    const body = route.request().postDataJSON()
+    docAttn.metadata = { ...docAttn.metadata, user_tags: body.tags || [] }
+    return route.fulfill({
+      json: { status: 'success', user_tags: docAttn.metadata.user_tags, metadata: docAttn.metadata },
+    })
+  })
+  await page.route('**/api/conversations*', route => route.fulfill({
+    json: {
+      conversations: [
+        { id: 'conv-bad-ts', title: 'Malformed Timestamp Chat', last_message_at: 'not-a-valid-date' },
+      ],
+    },
+  }))
+  await page.route('**/api/library/import-identifier', route => route.fulfill({
+    status: 400,
+    json: { detail: { code: 'invalid_identifier', fallback: 'Invalid DOI or arXiv identifier.' } },
+  }))
+  await page.route('**/api/library/pending-imports', route => route.fulfill({
+    json: { pending_imports: pendingItems, total: pendingItems.length },
+  }))
+  await page.route('**/api/library/pending-imports/*', route => {
+    if (route.request().method() === 'DELETE') {
+      const id = route.request().url().split('/').pop()
+      pendingItems = pendingItems.filter(p => p.id !== id)
+      return route.fulfill({ json: { status: 'deleted', pending_import_id: id } })
+    }
+    return route.fallback()
+  })
+
+  await gotoApp(page)
+
+  // 1. Active library search must stay intact when editing user tags on a search result
+  await page.locator('#library-search-input').fill('Attention')
+  await expect(page.locator('#library-search-status')).toBeVisible()
+  await expect(page.locator('#library-grid .doc-card')).toHaveCount(1)
+  await expect(page.locator('#library-grid .doc-card[data-id="doc-attn"]')).toBeVisible()
+
+  await page.locator('#library-grid .doc-card[data-id="doc-attn"]').click()
+  await expect(page.locator('#lib-detail-panel.open')).toBeVisible()
+  await page.locator('#lib-detail-user-tag-input').fill('Transformers')
+  await page.locator('#lib-detail-user-tag-add-btn').click()
+  await expect(page.locator('#lib-detail-user-tags')).toContainText('Transformers')
+  await expect(page.locator('#library-search-status')).toBeVisible()
+  await expect(page.locator('#library-grid .doc-card')).toHaveCount(1)
+  await expect(page.locator('#library-grid .doc-card[data-id="doc-attn"]')).toContainText('Transformers')
+
+  // 2. Invalid chat timestamp in detail Questions tab renders cleanly without RangeError
+  await page.locator('#lib-detail-panel .lib-detail-tab[data-tab="questions"]').click()
+  await expect(page.locator('#lib-detail-panel-questions')).toContainText('Malformed Timestamp Chat')
+  await page.locator('#lib-detail-close-btn').click()
+  await page.locator('#library-search-clear-btn').click()
+
+  // 3. #identifier-import-input clears aria-invalid on input and on modal reopen
+  await page.locator('#lib-upload-btn').click()
+  await page.locator('#lib-add-paper-btn').click()
+  await page.locator('#document-source-citation').click()
+  const citationModal = page.locator('#citation-import-modal')
+  await expect(citationModal).toBeVisible()
+  const idInput = page.locator('#identifier-import-input')
+  await idInput.fill('bad-identifier')
+  await page.locator('#identifier-import-submit').click()
+  await expect(idInput).toHaveAttribute('aria-invalid', 'true')
+  await idInput.type('1')
+  await expect(idInput).not.toHaveAttribute('aria-invalid', 'true')
+
+  // Re-trigger aria-invalid, close & reopen modal -> clearImportStatuses clears aria-invalid
+  await page.locator('#identifier-import-submit').click()
+  await expect(idInput).toHaveAttribute('aria-invalid', 'true')
+
+  // 4. Tab wrapping inside #citation-import-modal does not double-fire via global modal handler
+  const citLastBtn = page.locator('#identifier-import-submit')
+  await citLastBtn.focus()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('#citation-import-close')).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(citLastBtn).toBeFocused()
+
+  await page.keyboard.press('Escape')
+  await expect(citationModal).not.toHaveClass(/is-visible/)
+  await page.locator('#lib-upload-btn').click()
+  await page.locator('#lib-add-paper-btn').click()
+  await page.locator('#document-source-citation').click()
+  await expect(idInput).not.toHaveAttribute('aria-invalid', 'true')
+  await page.keyboard.press('Escape')
+
+  // 5. Tab wrapping inside #obsidian-export-modal (with radio buttons) does not double-fire
+  await page.locator('#lib-obsidian-export-btn').click()
+  const obsModal = page.locator('#obsidian-export-modal')
+  await expect(obsModal).toBeVisible()
+  await page.locator('#obsidian-export-submit').focus()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('#obsidian-export-close')).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(page.locator('#obsidian-export-submit')).toBeFocused()
+  await page.keyboard.press('Escape')
+
+  // 6. Removing cards inside #pending-pdfs-drawer restores focus to next card button, then close button
+  await page.locator('#lib-pending-pdfs-btn').click()
+  const drawer = page.locator('#pending-pdfs-drawer')
+  await expect(drawer).toHaveClass(/open/)
+  await expect(drawer.locator('.pending-pdf-card')).toHaveCount(2)
+
+  await drawer.locator('.pending-pdf-card').first().locator('.pending-pdf-delete-btn').click()
+  await expect(drawer.locator('.pending-pdf-card')).toHaveCount(1)
+  await expect(drawer.locator('.pending-pdf-card').first().locator('.pending-pdf-attach-btn')).toBeFocused()
+
+  await drawer.locator('.pending-pdf-card').first().locator('.pending-pdf-delete-btn').click()
+  await expect(drawer.locator('.pending-pdf-card')).toHaveCount(0)
+  await expect(page.locator('#pending-pdfs-close-btn')).toBeFocused()
+})

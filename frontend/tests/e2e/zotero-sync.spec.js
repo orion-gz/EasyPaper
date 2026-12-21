@@ -651,3 +651,105 @@ test('concurrent conflict resolution keeps in-flight card disabled across re-ren
   await expect(cardB.locator('[data-resolution="keep_local"]')).toBeEnabled()
   await expect(cardB.locator('[data-resolution="keep_remote"]')).toBeEnabled()
 })
+
+test('locale switch preserves unsaved API key and re-renders sync/local summaries; conflict resolve tolerates refreshLibrary failure', async ({ page }) => {
+  let connState = makeConnection({
+    configured: true,
+    user_id: '555999',
+    has_api_key: true,
+    enabled: true,
+    local_api_available: true,
+    open_conflicts_count: 1,
+  })
+  let openConflicts = [
+    {
+      id: 'conf-refresh-err',
+      entity_type: 'item',
+      local_id: 'doc-r1',
+      doc_title: 'Conflict Surviving Refresh Failure',
+      zotero_library: 'user:555999',
+      zotero_key: 'ITEM_R1',
+      conflict_kind: 'field_edit',
+      base: { bibliography: { title: 'Base' } },
+      local: { bibliography: { title: 'Local' } },
+      remote: { bibliography: { title: 'Remote' } },
+      status: 'open',
+      resolution: null,
+      created_at: '2026-12-21T06:00:00Z',
+      resolved_at: null,
+    },
+  ]
+  let failLibraryRefresh = false
+
+  await mockBaseRoutes(page, {
+    documents: [],
+    languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'en' },
+  })
+  await page.route('**/api/library', route => {
+    if (failLibraryRefresh && route.request().method() === 'GET') {
+      return route.fulfill({ status: 500, json: { detail: 'Transient library failure' } })
+    }
+    return route.fallback()
+  })
+  await page.route('**/api/zotero/connection*', route => route.fulfill({ json: connState }))
+  await page.route('**/api/zotero/sync', route => route.fulfill({
+    json: { pulled: 3, pushed: 1, merged: 0, pending_pdfs: 1, conflicts_opened: 1, excluded_local_only: 0, errors: [] },
+  }))
+  await page.route('**/api/zotero/local/status', route => route.fulfill({
+    json: { available: true, zotero_version: '7.0.12' },
+  }))
+  await page.route('**/api/zotero/local/collections', route => route.fulfill({
+    json: { collections: [{ key: 'COL_L1', name: 'NLP', parent_collection: null, num_items: 4 }] },
+  }))
+  await page.route('**/api/zotero/local/import', route => route.fulfill({
+    json: { imported: 2, merged: 1, pending_pdfs: 0, collections_synced: 1, errors: [] },
+  }))
+  await page.route('**/api/zotero/conflicts?*', route => route.fulfill({
+    json: { conflicts: openConflicts, count: openConflicts.length },
+  }))
+  await page.route('**/api/zotero/conflicts/conf-refresh-err/resolve', route => {
+    openConflicts = []
+    connState = { ...connState, open_conflicts_count: 0 }
+    return route.fulfill({ json: { id: 'conf-refresh-err', status: 'resolved', resolution: 'keep_local' } })
+  })
+
+  await gotoApp(page)
+  await page.locator('#sidebar-settings-btn').click()
+  await page.locator('#settings-nav-integrations').click()
+
+  // Trigger sync summary & local import summary in English
+  await page.locator('#zotero-sync-now-btn').click()
+  await expect(page.locator('#zotero-sync-summary')).toBeVisible()
+  await expect(page.locator('#zotero-sync-summary')).toContainText('Pulled')
+
+  await page.locator('#zotero-local-check-btn').click()
+  await expect(page.locator('#zotero-local-import-btn')).toBeEnabled()
+  await page.locator('#zotero-local-import-btn').click()
+  await expect(page.locator('#zotero-local-import-summary')).toBeVisible()
+  await expect(page.locator('#zotero-local-import-summary')).toContainText('Imported')
+
+  // Type an unsaved API key draft, then switch UI locale to Korean via settings
+  await page.locator('#zotero-api-key').fill('unsaved-draft-key-xyz')
+  await page.locator('#settings-nav-general').click()
+  await page.locator('#setting-ui-locale').selectOption('ko')
+  await page.locator('#settings-nav-integrations').click()
+
+  // Unsaved API key text must be preserved, and both cached summaries re-rendered in Korean!
+  await expect(page.locator('#zotero-api-key')).toHaveValue('unsaved-draft-key-xyz')
+  await expect(page.locator('#zotero-sync-summary')).not.toContainText('Pulled')
+  await expect(page.locator('#zotero-local-import-summary')).not.toContainText('Imported')
+  await expect(page.locator('#zotero-sync-summary .zotero-summary-title')).toHaveText(/동기화/)
+  await expect(page.locator('#zotero-local-import-summary .zotero-summary-title')).toHaveText(/로컬/)
+
+  // Resolve conflict when subsequent refreshLibrary() throws -> conflict removed & success toast preserved
+  failLibraryRefresh = true
+  await page.locator('#zotero-open-conflicts-btn').click()
+  const modal = page.locator('#zotero-conflict-modal')
+  const card = modal.locator('.zotero-conflict-card[data-conflict-id="conf-refresh-err"]')
+  await expect(card).toBeVisible()
+  await card.locator('[data-resolution="keep_local"]').click()
+
+  await expect(card).toHaveCount(0)
+  await expect(modal.locator('.zotero-conflict-card-error')).toHaveCount(0)
+  await expect(page.locator('.toast.success').last()).toBeVisible()
+})

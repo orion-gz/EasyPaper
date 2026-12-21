@@ -209,6 +209,8 @@ export function createZoteroSettingsController({
   const conflictErrors = new Map()
   let saveCredentialsDirty = false
   let sessionSaveCredentialsPreference = null
+  let lastSyncSummary = null
+  let lastLocalImportSummary = null
 
   // Async session tokens & busy flags
   let refreshSessionToken = 0
@@ -304,10 +306,12 @@ export function createZoteroSettingsController({
     }
   }
 
-  function renderApiKeyState() {
+  function renderApiKeyState({ clearInput = true } = {}) {
     if (!apiKeyInput) return
     // Security guarantee: NEVER prefill an existing secret.
-    apiKeyInput.value = ''
+    if (clearInput) {
+      apiKeyInput.value = ''
+    }
     if (conn.has_api_key) {
       apiKeyInput.dataset.i18nPlaceholder = 'settings:zotero.apiKeyKeepPlaceholder'
       apiKeyInput.placeholder = t('settings:zotero.apiKeyKeepPlaceholder')
@@ -489,12 +493,12 @@ export function createZoteroSettingsController({
     }
   }
 
-  function applyConnectionToForm(nextConn, { preserveSaveCredentialsChoice = false } = {}) {
+  function applyConnectionToForm(nextConn, { preserveSaveCredentialsChoice = false, clearApiKeyInput = true } = {}) {
     conn = { ...defaultConnectionState(), ...(nextConn || {}) }
     selectedGroupIds = new Set((conn.group_ids || []).map(g => String(g).trim()).filter(Boolean))
 
     if (userIdInput) userIdInput.value = conn.user_id || ''
-    renderApiKeyState()
+    renderApiKeyState({ clearInput: clearApiKeyInput })
 
     const storageAvailable = conn.credential_storage?.available !== false
     if (!storageAvailable) {
@@ -541,6 +545,7 @@ export function createZoteroSettingsController({
   }
 
   function renderSyncSummary(summary) {
+    lastSyncSummary = summary || null
     if (!syncSummaryEl) return
     syncSummaryEl.replaceChildren()
     if (!summary) {
@@ -674,6 +679,7 @@ export function createZoteroSettingsController({
   }
 
   function renderLocalImportSummary(summary) {
+    lastLocalImportSummary = summary || null
     if (!localImportSummaryEl) return
     localImportSummaryEl.replaceChildren()
     if (!summary) {
@@ -720,12 +726,12 @@ export function createZoteroSettingsController({
     localImportSummaryEl.classList.remove('hidden')
   }
 
-  async function refresh({ silent = false } = {}) {
+  async function refresh({ silent = false, clearApiKeyInput = false } = {}) {
     const token = ++refreshSessionToken
     try {
       const data = await zoteroFetch('/connection')
       if (token !== refreshSessionToken) return
-      applyConnectionToForm(data)
+      applyConnectionToForm(data, { clearApiKeyInput })
     } catch (err) {
       if (token !== refreshSessionToken) return
       if (!silent) {
@@ -862,7 +868,7 @@ export function createZoteroSettingsController({
       try {
         const refreshedConn = await zoteroFetch('/connection')
         if (syncToken !== refreshSessionToken) return
-        applyConnectionToForm(refreshedConn, { preserveSaveCredentialsChoice: true })
+        applyConnectionToForm(refreshedConn, { preserveSaveCredentialsChoice: true, clearApiKeyInput: false })
       } catch {
         if (syncToken !== refreshSessionToken) return
         // Still render sync summary even if connection refresh fails
@@ -1276,12 +1282,14 @@ export function createZoteroSettingsController({
       }
     }
 
+    let resolvedSuccessfully = false
     try {
       await zoteroFetch(`/conflicts/${encodeURIComponent(conflictId)}/resolve`, {
         method: 'POST',
         body: { resolution },
       })
       if (sessionToken !== conflictModalSessionToken) return
+      resolvedSuccessfully = true
       const removedIndex = openConflicts.findIndex(c => c.id === conflictId)
       const activeBefore = document.activeElement
       const activeConflictId = activeBefore?.closest?.('.zotero-conflict-card')?.dataset?.conflictId || null
@@ -1313,7 +1321,6 @@ export function createZoteroSettingsController({
       }
 
       invalidateLibraryGetCache()
-      await refreshLibrary?.()
       showToast?.(t('settings:zotero.conflicts.resolvedToast'), 'success')
     } catch (err) {
       if (sessionToken !== conflictModalSessionToken) return
@@ -1335,6 +1342,14 @@ export function createZoteroSettingsController({
           const failedIdx = openConflicts.findIndex(c => c.id === conflictId)
           focusNextConflictTarget(failedIdx >= 0 ? failedIdx : 0)
         }
+      }
+    }
+
+    if (resolvedSuccessfully) {
+      try {
+        await refreshLibrary?.()
+      } catch {
+        // Non-fatal: conflict is already resolved on the server; preserve success toast & UI state.
       }
     }
   }
@@ -1502,10 +1517,12 @@ export function createZoteroSettingsController({
   document.addEventListener('easypaper:locale-changed', () => {
     renderStatusBadge()
     renderCredentialStorageNotice()
-    renderApiKeyState()
+    renderApiKeyState({ clearInput: false })
     renderLastSyncMeta()
     renderGroupsList()
     renderLocalCollections()
+    if (lastSyncSummary) renderSyncSummary(lastSyncSummary)
+    if (lastLocalImportSummary) renderLocalImportSummary(lastLocalImportSummary)
     if (conflictModal && !conflictModal.classList.contains('hidden')) {
       renderConflictList()
     }

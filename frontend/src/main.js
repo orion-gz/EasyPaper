@@ -9636,7 +9636,9 @@ async function renderLibrary() {
 // 렌더링 함수들이 있었지만 각 페이지 전용 모듈로 옮겨졌다.
 function formatChatSessionTime(isoString) {
   if (!isoString) return ''
-  return formatDate(isoString, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  const d = new Date(isoString)
+  if (Number.isNaN(d.getTime())) return ''
+  return formatDate(d, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 // ── 주석 조회 (메모 / 하이라이트 / 언더라인 목록) ───────────────────────
@@ -11826,7 +11828,17 @@ async function loadLibraryDetailOverview(doc) {
       if (cached) cached.metadata = doc.metadata
       const userTagDefs = renderLibraryUserTagFilters(currentLibraryDocs)
       updateLibraryCategoryFilterVisibility(libraryCategoryFilters?.childElementCount > 0, userTagDefs.length > 0)
-      filterLibraryCards(currentLibraryDocs, { animateFlip: false })
+      if (isLibrarySearchActive) {
+        const existingItem = Array.from(
+          libraryGrid?.querySelectorAll('.doc-card[data-id], .doc-list-row[data-id]') || []
+        ).find(el => el.dataset.id === doc.id)
+        if (existingItem) {
+          const createItem = !isMinimalUi() && libraryViewMode === 'list' ? createDocListRow : createDocCard
+          existingItem.replaceWith(createItem(cached || doc))
+        }
+      } else {
+        filterLibraryCards(currentLibraryDocs, { animateFlip: false })
+      }
       showToast(t('library:userTags.saved'), 'success')
       return persistedTags
     },
