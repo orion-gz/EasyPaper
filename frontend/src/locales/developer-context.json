@@ -12326,5 +12326,209 @@
   },
   "errors:general_document_mode_disabled": {
     "description": "Error when a request targets General Mode while the general_document_mode feature flag is disabled."
+  },
+  "navigation:writing": {
+    "description": "Sidebar navigation item and workspace tab label for the research-mode writing assistant."
+  },
+  "writing:tool.label": {
+    "description": "Accessible label of the tabs that switch between the three writing tools."
+  },
+  "writing:tool.evidence": {
+    "description": "Tab and submit button: find passages in the user's papers that support or contradict a sentence."
+  },
+  "writing:tool.check": {
+    "description": "Tab: check that each citation in a draft is backed by the cited paper."
+  },
+  "writing:tool.draft": {
+    "description": "Tab: draft a related-work section from selected papers."
+  },
+  "writing:evidence.hint": {
+    "description": "Explains the evidence tool above its input."
+  },
+  "writing:evidence.label": {
+    "description": "Label of the evidence tool's text field."
+  },
+  "writing:evidence.placeholder": {
+    "description": "Example sentence in the evidence tool's empty text field."
+  },
+  "writing:evidence.empty": {
+    "description": "Shown when the search finds no passage at all."
+  },
+  "writing:evidence.noneSettles": {
+    "description": "Shown when papers were found but the AI judged all of them unrelated."
+  },
+  "writing:evidence.unrelated": {
+    "description": "Collapsed group of papers whose passages neither support nor contradict the sentence."
+  },
+  "writing:evidence.terms": {
+    "description": "Lists the search terms the AI derived from the sentence."
+  },
+  "writing:check.hint": {
+    "description": "Explains the citation check above its input."
+  },
+  "writing:check.label": {
+    "description": "Label of the citation check's text field."
+  },
+  "writing:check.placeholder": {
+    "description": "Example draft in the citation check's empty text field. Keep the citation command."
+  },
+  "writing:check.run": {
+    "description": "Button that starts the citation check."
+  },
+  "writing:check.none": {
+    "description": "Shown when the pasted draft contains no readable citation."
+  },
+  "writing:check.missing": {
+    "description": "Explains a citation whose key matches no paper."
+  },
+  "writing:check.skipped": {
+    "description": "Shown when a draft has more citations than one check covers."
+  },
+  "writing:check.limits": {
+    "description": "Note under the results on the limits of the check. The quoted label is verdict.unrelated."
+  },
+  "writing:draft.hint": {
+    "description": "Explains the draft tool above its input."
+  },
+  "writing:draft.papers": {
+    "description": "Heading of the paper list to draft from, followed by a count such as 3/10."
+  },
+  "writing:draft.search": {
+    "description": "Placeholder and label of the paper list's filter."
+  },
+  "writing:draft.loading": {
+    "description": "Screen-reader label while the paper list loads."
+  },
+  "writing:draft.noPapers": {
+    "description": "Shown in the paper list when the library is empty."
+  },
+  "writing:draft.noMatch": {
+    "description": "Shown when the paper filter matches nothing."
+  },
+  "writing:draft.focus": {
+    "description": "Label of the optional field describing the user's own paper."
+  },
+  "writing:draft.focusPlaceholder": {
+    "description": "Example topic in the empty focus field."
+  },
+  "writing:draft.language": {
+    "description": "Label of the language picker for the draft."
+  },
+  "writing:draft.run": {
+    "description": "Button that starts drafting."
+  },
+  "writing:draft.copyLatex": {
+    "description": "Copies the draft with \\cite commands."
+  },
+  "writing:draft.copyMarkdown": {
+    "description": "Copies the draft with [@key] citations."
+  },
+  "writing:draft.verify": {
+    "description": "Sends the finished draft to the citation check."
+  },
+  "writing:draft.evidence": {
+    "description": "Heading of the panel with the passages behind the selected sentence."
+  },
+  "writing:draft.evidenceHint": {
+    "description": "Shown in the evidence panel before a sentence is selected."
+  },
+  "writing:draft.noEvidence": {
+    "description": "Shown when the selected sentence has no supporting passage."
+  },
+  "writing:draft.unused": {
+    "description": "Lists selected papers the draft does not cite."
+  },
+  "writing:action.stop": {
+    "description": "Button that stops the running tool."
+  },
+  "writing:action.open": {
+    "description": "Opens the paper in the reader."
+  },
+  "writing:action.openPage": {
+    "description": "Opens the paper in the reader at a page."
+  },
+  "writing:action.showPassages": {
+    "description": "Expands the passages the verdict was based on."
+  },
+  "writing:stage.index": {
+    "description": "Progress while papers are added to the full-text index."
+  },
+  "writing:stage.search": {
+    "description": "Progress while passages are searched."
+  },
+  "writing:stage.judge": {
+    "description": "Progress while the AI judges the passages."
+  },
+  "writing:stage.write": {
+    "description": "Progress while the draft is written."
+  },
+  "writing:verdict.supports": {
+    "description": "Verdict: the paper backs the claim."
+  },
+  "writing:verdict.partial": {
+    "description": "Verdict: the paper backs only part of the claim."
+  },
+  "writing:verdict.contradicts": {
+    "description": "Verdict: the paper says the opposite."
+  },
+  "writing:verdict.unrelated": {
+    "description": "Verdict: no passage found settles the claim."
+  },
+  "writing:verdict.unverified": {
+    "description": "Verdict missing, with the reason shown below."
+  },
+  "writing:verdict.missing": {
+    "description": "The citation key matches no paper."
+  },
+  "writing:verdict.pending": {
+    "description": "The AI has not judged this item yet."
+  },
+  "writing:meaning.title": {
+    "description": "Heading of the verdict legend shown before the first run."
+  },
+  "writing:meaning.supports": {
+    "description": "Legend: what the verdict verdict.supports means."
+  },
+  "writing:meaning.partial": {
+    "description": "Legend: what the verdict verdict.partial means."
+  },
+  "writing:meaning.contradicts": {
+    "description": "Legend: what the verdict verdict.contradicts means."
+  },
+  "writing:meaning.unrelated": {
+    "description": "Legend: what the verdict verdict.unrelated means."
+  },
+  "writing:why.no_answer": {
+    "description": "Reason for a missing verdict."
+  },
+  "writing:why.quote_not_found": {
+    "description": "Reason for a missing verdict."
+  },
+  "writing:why.no_text": {
+    "description": "Reason for a missing verdict."
+  },
+  "writing:why.local_only": {
+    "description": "Reason for a missing verdict."
+  },
+  "writing:why.unavailable": {
+    "description": "Reason for a missing verdict."
+  },
+  "writing:why.ai_failed": {
+    "description": "Reason for a missing verdict."
+  },
+  "writing:notice.ai_failed": {
+    "description": "Notice when the AI provider failed; detail is the provider's message."
+  },
+  "writing:notice.terms_failed": {
+    "description": "Notice when search-term generation failed."
+  },
+  "writing:notice.sentences_lost": {
+    "description": "Notice when part of the AI's draft could not be read."
+  },
+  "writing:error.no_text": {
+    "description": "Error when no passage is available for a draft."
+  },
+  "writing:error.bad_answer": {
+    "description": "Error when the AI's draft could not be read."
   }
 }

@@ -40,6 +40,7 @@ Switch between local use and a remote EasyPaper server in the desktop app. Sync 
 - Side-by-side source and AI translation with sentence-level alignment
 - Context-aware AI chat, pre-reading briefs, summaries, and vocabulary support
 - Research workspace with library, AI Chats, research graph, reading analytics, and recommendations
+- Writing assistant that finds evidence for your sentences in your library, checks the citations in a draft, and drafts related work with every sentence linked to its source passages
 - Annotations, highlights, floating memos, and annotated PDF export
 - Reference, figure, table, and equation overlays for research PDFs
 - Native desktop apps for Windows, macOS, and Linux, plus a self-hosted web app
