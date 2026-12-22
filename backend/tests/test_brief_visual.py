@@ -1,4 +1,9 @@
 """services/brief_visual.py: the at-a-glance picture of the Brief."""
+import asyncio
+import json
+from contextlib import contextmanager
+from unittest.mock import patch
+
 import pytest
 
 from services import brief_visual
@@ -85,3 +90,183 @@ def test_text_that_only_a_script_would_draw_does_not_count():
     raw = '<visual title="x"><div id="root"></div><script>const label = "The encoder feeds the decoder in this long text";</script></visual>'
     with pytest.raises(ValueError, match="text"):
         brief_visual.validate_visual(raw, "doc", 12)
+
+
+# ── running and storing ───────────────────────────────────────────────────
+
+PAPER = _pages("Problem and idea.", "How it works.", "What came out.")
+BAD = GOOD.replace("The encoder", "The object location")
+
+
+class Model:
+    """Stands in for the provider at the stream boundary."""
+
+    def __init__(self, *answers, before=None):
+        self.answers, self.before, self.calls = list(answers), before, []
+
+    async def stream(self, system, messages, **options):
+        self.calls.append({"system": system, "request": messages[-1]["content"], **options})
+        if self.before:
+            await self.before()
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        yield answer
+
+
+@contextmanager
+def running(model, pages=PAPER):
+    with patch("services.library.get_pdf_path", return_value="/fake.pdf"), \
+         patch("services.reparse.load_document_pages", return_value=pages), \
+         patch("services.llm_client.stream_chat", new=model.stream):
+        yield
+
+
+@pytest.fixture
+def doc(isolated_dirs):
+    brief_visual._failed.clear()
+
+    def save(doc_id="doc-1", username="testuser", **fields):
+        isolated_dirs["db"].db_save_document(doc_id, username, "paper.pdf", "/x/paper.pdf", 3, {"title": "Paper"}, **fields)
+        return isolated_dirs["db"].db_get_document(doc_id)
+    return save
+
+
+async def finish():
+    while brief_visual._running:
+        await asyncio.gather(*brief_visual._running.values(), return_exceptions=True)
+        await asyncio.sleep(0)
+
+
+def html_of(state):
+    return next(item for item in state["visual"]["components"] if item["type"] == "SandboxVisual")["html"]
+
+
+@pytest.mark.asyncio
+async def test_a_picture_is_generated_once_and_stored(doc):
+    paper, model = doc(), Model(GOOD)
+    with running(model):
+        assert brief_visual.get_state(paper, "ko") == {"status": "none", "visual": None}
+        assert brief_visual.start(paper, "ko")["status"] == "pending"
+        # Closing and reopening the Brief joins the run that is already going.
+        assert brief_visual.start(paper, "ko")["status"] == "pending"
+        await finish()
+        state = brief_visual.start(paper, "ko")
+    assert state["status"] == "ready" and "The encoder feeds the decoder" in html_of(state)
+    [call] = model.calls
+    assert (call["config_group"], call["usage_label"]) == ("analysis", "brief_visual")
+    assert "--- Page 2 ---\nHow it works." in call["request"] and "Korean" in call["system"]
+    assert brief_visual.get_state(paper, "en")["status"] == "none"
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_picture_is_repaired_once_with_the_reason(doc):
+    paper, model = doc(), Model(BAD, GOOD)
+    with running(model):
+        brief_visual.start(paper, "ko")
+        await finish()
+        assert brief_visual.get_state(paper, "ko")["status"] == "ready"
+    assert len(model.calls) == 2
+    repair = model.calls[1]["request"]
+    assert "location" in repair.split("\n")[0] and "--- Page 1 ---" in repair
+
+
+@pytest.mark.asyncio
+async def test_a_failure_waits_for_the_reader_to_retry(doc):
+    paper, model = doc(), Model(BAD, BAD, GOOD)
+    with running(model):
+        brief_visual.start(paper, "ko")
+        await finish()
+        assert brief_visual.start(paper, "ko") == {"status": "failed", "visual": None}
+        assert len(model.calls) == 2
+        assert brief_visual.start(paper, "ko", force=True)["status"] == "pending"
+        await finish()
+        assert brief_visual.get_state(paper, "ko")["status"] == "ready"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_rerun_keeps_the_stored_picture(doc):
+    paper, model = doc(), Model(GOOD, RuntimeError("provider down"))
+    with running(model):
+        brief_visual.start(paper, "ko")
+        await finish()
+        state = brief_visual.start(paper, "ko", force=True)
+        assert state["status"] == "pending" and state["visual"]
+        await finish()
+        state = brief_visual.get_state(paper, "ko")
+    assert state["status"] == "failed" and "The encoder" in html_of(state)
+
+
+@pytest.mark.asyncio
+async def test_a_paper_without_text_fails_without_asking_the_model(doc):
+    paper, model = doc(), Model(GOOD)
+    with running(model, _pages("", " ")):
+        brief_visual.start(paper, "ko")
+        await finish()
+        assert brief_visual.get_state(paper, "ko")["status"] == "failed"
+    assert model.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_picture_of_a_replaced_document_is_not_stored(doc, isolated_dirs):
+    paper = doc()
+
+    async def replace():
+        doc(content_revision=2)
+    with running(Model(GOOD, before=replace)):
+        brief_visual.start(paper, "ko")
+        await finish()
+    current = isolated_dirs["db"].db_get_document("doc-1")
+    assert brief_visual.get_state(current, "ko") == {"status": "none", "visual": None}
+
+
+def test_a_stored_picture_is_checked_again_when_it_is_read(doc, isolated_dirs):
+    """Imported data and library sync bring rows this server never checked."""
+    paper = doc()
+    surface = brief_visual.validate_visual(GOOD, "doc-1", 3)
+    root = surface["components"][0]
+
+    def store(content):
+        isolated_dirs["db"].db_save_page_insight("doc-1", 0, brief_visual.KIND, content, suffix="ko")
+    store(json.dumps(surface))
+    assert brief_visual.get_state(paper, "ko")["status"] == "ready"
+    root["html"] += '<iframe src="x"></iframe>'
+    store(json.dumps(surface))
+    assert brief_visual.get_state(paper, "ko") == {"status": "none", "visual": None}
+    for broken in ("not json", "[]", "null", '{"components": [1]}'):
+        store(broken)
+        assert brief_visual.get_state(paper, "ko")["status"] == "none", broken
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fields", [{"processing_policy": "local_only"}, {"document_mode": "general"}])
+async def test_local_only_and_general_documents_have_no_picture(doc, fields):
+    paper, model = doc(**fields), Model(GOOD)
+    with running(model):
+        assert brief_visual.start(paper, "ko", force=True) == {"status": "unavailable", "visual": None}
+        await finish()
+        assert brief_visual.get_state(paper, "ko")["status"] == "unavailable"
+    assert model.calls == []
+
+
+# ── API ───────────────────────────────────────────────────────────────────
+
+def test_the_api_reports_with_get_and_starts_with_post(test_client, doc):
+    import time
+    doc()
+    doc("theirs", "someone")
+    model, url = Model(GOOD), "/api/library/doc-1/brief-visual"
+    with running(model):
+        assert test_client.get(url, params={"target_lang": "ko"}).json() == {"status": "none", "visual": None}
+        assert model.calls == []
+        assert test_client.post(url, json={"target_lang": "ko"}).json()["status"] == "pending"
+        for _ in range(100):
+            state = test_client.get(url, params={"target_lang": "ko"}).json()
+            if state["status"] != "pending":
+                break
+            time.sleep(0.02)
+    assert state["status"] == "ready" and "The encoder" in html_of(state)
+    assert test_client.post(url, json={"target_lang": "nonsense"}).status_code == 400
+    for theirs in (test_client.get("/api/library/theirs/brief-visual"),
+                   test_client.post("/api/library/theirs/brief-visual", json={})):
+        assert theirs.status_code in (403, 404)

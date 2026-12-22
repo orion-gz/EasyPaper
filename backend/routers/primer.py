@@ -3,6 +3,7 @@ import time
 
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
 from routers.upload import require_session_owner
 from services.llm_client import ephemeral_session_id
@@ -198,6 +199,29 @@ async def regenerate_primer(doc_id: str, target_lang: str | None = None, current
     _ensure_generation_started(doc_id, target_lang, source_lang, session, current_user)
     await asyncio.sleep(0)
     return {"status": "pending"}
+
+
+class BriefVisualRequest(BaseModel):
+    target_lang: str | None = None
+    force: bool = False
+
+
+@router.get("/library/{doc_id}/brief-visual")
+async def get_brief_visual(doc_id: str, target_lang: str | None = None, current_user: str = Depends(get_current_user)):
+    """브리핑 그림의 상태를 반환합니다. 화면이 반복해서 조회하므로 생성은 시작하지 않습니다."""
+    from services.brief_visual import get_state
+    doc = require_owned_document(doc_id, current_user)
+    target, _ = _validated_languages(doc, target_lang, current_user)
+    return get_state(doc, target)
+
+
+@router.post("/library/{doc_id}/brief-visual")
+async def start_brief_visual(doc_id: str, body: BriefVisualRequest, current_user: str = Depends(get_current_user)):
+    """저장된 브리핑 그림을 반환하거나 백그라운드 생성을 시작합니다. force는 새로 만듭니다."""
+    from services.brief_visual import start
+    doc = require_owned_document(doc_id, current_user)
+    target, _ = _validated_languages(doc, body.target_lang, current_user)
+    return start(doc, target, body.force)
 
 
 @router.get("/library/{doc_id}/primer-figure")

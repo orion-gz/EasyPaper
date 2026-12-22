@@ -1268,6 +1268,9 @@ async def stream_chat(
     elif config_group == "figure":
         provider = get_figure_provider()
         model = get_figure_model()
+    elif config_group == "analysis":
+        provider = get_analysis_provider()
+        model = get_analysis_model()
     elif config_group == "chat":
         provider = get_chat_provider()
         model = get_chat_model()

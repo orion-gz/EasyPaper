@@ -3,13 +3,19 @@
 It is generated apart from the Brief text, so a slow or broken picture never costs the reader the text.
 Format, security checks and styling are those of the HTML visuals in the chat.
 """
+import asyncio
 import html as html_lib
+import json
+import logging
 import re
 
 from services.briefing_policy import LONG_DOCUMENT_PAGE_THRESHOLD, select_briefing_excerpts
 
+logger = logging.getLogger(__name__)
+
 KIND = "brief_visual_v1"
 MAX_SOURCE_CHARS = 60_000
+TIMEOUT_SECONDS = 480
 MIN_VISIBLE_CHARS = 40
 OMITTED = "\n\n[... middle of the paper omitted ...]\n\n"
 
@@ -17,6 +23,10 @@ _RULES_START = "Rules for HTML visual blocks"
 _RULES_END = "- {{SURFACE_HINT}}"
 _PAGE_MARKER_RE = re.compile(r"--- Page \d+ ---\n")
 _PAGE_LINK_RE = re.compile(r"""data-ep-page\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.IGNORECASE)
+
+_running: dict[tuple, asyncio.Task] = {}
+# A failure waits for the reader to retry, so opening the Brief again never pays for the same failure twice.
+_failed: set[tuple] = set()
 
 
 # ── source ────────────────────────────────────────────────────────────────
@@ -141,3 +151,101 @@ def validate_visual(raw: str, doc_id: str, total_pages: int) -> dict:
     _check_surface(surface, total_pages)
     _root(surface).pop("caption", None)  # The screen shows its own note below the picture.
     return surface
+
+
+# ── running and storing ───────────────────────────────────────────────────
+
+def _load(doc: dict, target_lang: str) -> dict | None:
+    """The stored picture, checked again because imports and library sync write rows this server never saw."""
+    from services.a2ui_protocol import compile_and_validate_surface_dict
+    from services.library import get_page_insight
+    stored = get_page_insight(doc["id"], 0, KIND, suffix=target_lang)
+    if not stored:
+        return None
+    total_pages = _total_pages(doc)
+    try:
+        return _check_surface(compile_and_validate_surface_dict(
+            json.loads(stored), surface_id=f"brief-visual-{doc['id']}", allowed_doc_ids={doc["id"]},
+            total_pages_by_doc={doc["id"]: total_pages}, default_doc_id=doc["id"],
+            allow_sandbox_visual=True), total_pages)
+    except (ValueError, TypeError, AttributeError, KeyError):
+        logger.warning("The stored Brief visual of %s is not usable", doc["id"])
+        return None
+
+
+def _total_pages(doc: dict) -> int:
+    return doc.get("total_pages") or 99_999
+
+
+def _save(doc: dict, target_lang: str, surface: dict) -> None:
+    from services.db import db_save_page_insight
+    from services.library import get_document
+    revision = doc.get("content_revision", 1)
+    current = get_document(doc["id"])
+    if not current or current.get("content_revision", 1) != revision:
+        raise ValueError("the document changed while the picture was drawn")
+    db_save_page_insight(doc["id"], 0, KIND, json.dumps(surface, ensure_ascii=False),
+                         suffix=target_lang, content_revision=revision)
+
+
+async def _generate(doc: dict, target_lang: str) -> None:
+    from config import get_analysis_provider
+    from services import llm_client
+    from services.library import get_pdf_path
+    from services.reparse import load_document_pages
+    pages = await asyncio.to_thread(lambda: load_document_pages(doc["id"], doc, get_pdf_path(doc["id"])))
+    budget = llm_client.OLLAMA_CONTEXT_BUDGET_CHARS if get_analysis_provider() == "ollama" else MAX_SOURCE_CHARS
+    source = await asyncio.to_thread(build_source, pages, doc.get("document_type") or "research_paper", budget)
+    if not source:
+        raise ValueError("the document has no text")
+    title = (doc.get("metadata") or {}).get("title") or doc.get("filename", "")
+    request = message = f"Paper: {title}\n\n[PAPER TEXT]\n{source}\n[END PAPER TEXT]"
+    for attempt in range(2):
+        raw = "".join([token async for token in llm_client.stream_chat(
+            build_instruction(target_lang), [{"role": "user", "content": message}],
+            session_id=llm_client.ephemeral_session_id(doc["id"]), config_group="analysis",
+            usage_label="brief_visual")])
+        try:
+            surface = validate_visual(raw, doc["id"], _total_pages(doc))
+            break
+        except ValueError as exc:
+            if attempt:
+                raise
+            # CLI providers read only the latest message, so the repair carries the whole request.
+            message = (f"Your visual was rejected: {exc}. Return the corrected <visual> block only.\n"
+                       f"Previous response:\n{raw[:20000]}\nOriginal request:\n{request}")
+    _save(doc, target_lang, surface)
+
+
+def _key(doc: dict, target_lang: str) -> tuple:
+    return doc["id"], doc.get("content_revision", 1), target_lang
+
+
+def get_state(doc: dict, target_lang: str) -> dict:
+    """What the Brief shows now. Never starts a run."""
+    from services.processing_policy import has_local_only
+    # The chat keeps sandboxed HTML away from local-only documents as well.
+    if doc.get("document_mode", "research") != "research" or has_local_only([doc]):
+        return {"status": "unavailable", "visual": None}
+    visual, key = _load(doc, target_lang), _key(doc, target_lang)
+    status = ("pending" if key in _running else "failed" if key in _failed else "ready" if visual else "none")
+    return {"status": status, "visual": visual}
+
+
+def start(doc: dict, target_lang: str, force: bool = False) -> dict:
+    """Begin a run unless there is a picture, a run or a failure already. `force` draws a new one."""
+    state, key = get_state(doc, target_lang), _key(doc, target_lang)
+    if state["status"] in ("unavailable", "pending") or (state["status"] != "none" and not force):
+        return state
+
+    async def run():
+        try:
+            await asyncio.wait_for(_generate(doc, target_lang), TIMEOUT_SECONDS)
+        except Exception:
+            logger.exception("The Brief visual of %s could not be drawn", doc["id"])
+            _failed.add(key)
+        finally:
+            _running.pop(key, None)
+    _failed.discard(key)
+    _running[key] = asyncio.create_task(run())
+    return {**state, "status": "pending"}
