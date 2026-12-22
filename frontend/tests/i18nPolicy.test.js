@@ -51,7 +51,7 @@ test('UI_LOCALES exposes en, ja, ko, zh-Hans and normalizeLocale routes supporte
   assert.equal(normalizeLocale('ar'), 'en')
 })
 
-test('every locale in UI_LOCALES has all 13 namespaces with identical leaf keys and placeholders matching en', async () => {
+test('every locale in UI_LOCALES has all 14 namespaces with identical leaf keys and placeholders matching en', async () => {
   const { readFileSync, readdirSync, existsSync } = await import('node:fs')
   const { fileURLToPath } = await import('node:url')
   const { join } = await import('node:path')
@@ -71,6 +71,7 @@ test('every locale in UI_LOCALES has all 13 namespaces with identical leaf keys 
     'updates',
     'viewer',
     'whiteboard',
+    'writing',
   ]
   const localeRoot = fileURLToPath(new URL('../src/locales/', import.meta.url))
   const collectLeaves = (obj, prefix = '') => {

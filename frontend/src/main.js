@@ -8138,7 +8138,7 @@ async function showLibraryScreen(shouldPushState = true, targetPage) {
 // ── 워크스페이스 셸: 사이드바 / 탑네비 / 최상위 페이지 라우팅 ──────────────
 // 6개 페이지(Dashboard/Library/Reading History/AI Chats/Notes/Research Graph)는
 // 각각 #page-<id> 섹션으로 존재하며, 사이드바 클릭이나 해시 변경 시 이 함수 하나로 전환한다.
-const WORKSPACE_PAGES = ['dashboard', 'library', 'history', 'chats', 'notes', 'graph', 'whiteboard', 'paper2code']
+const WORKSPACE_PAGES = ['dashboard', 'library', 'history', 'chats', 'notes', 'graph', 'whiteboard', 'paper2code', 'writing']
 async function showWorkspacePage(pageId, options = {}) {
   if (tabWorkspace) return tabWorkspace.openPage(pageId, options)
   return renderWorkspacePage(pageId, options)
@@ -8148,6 +8148,12 @@ function isWorkspacePageVisible(pageId) {
 }
 // A page moving between its home and one of its items records the move as a history entry.
 const workspacePageNavigator = () => tabWorkspace && (hash => tabWorkspace.route(hash, { push: true }))
+
+function openDocumentPage(docId, pageNum) {
+  const hash = `#viewer?id=${encodeURIComponent(docId)}${pageNum ? `&page=${encodeURIComponent(pageNum)}` : ''}`
+  if (tabWorkspace) tabWorkspace.route(hash, { push: true })
+  else location.hash = hash
+}
 
 function buildPaper2CodeHost(route = null) {
   return {
@@ -8163,11 +8169,7 @@ function buildPaper2CodeHost(route = null) {
       const context = paper2codePageModule?.getPaper2CodeAiContext()
       if (context) aiPanel?.open({ target: { kind: 'paper2code', id: context.docId, label: context.title }, quote: { text: quote.code, ...quote } })
     },
-    openDocumentPage: (docId, pageNum) => {
-      const hash = `#viewer?id=${encodeURIComponent(docId)}${pageNum ? `&page=${encodeURIComponent(pageNum)}` : ''}`
-      if (tabWorkspace) tabWorkspace.route(hash, { push: true })
-      else location.hash = hash
-    },
+    openDocumentPage,
     getDefaultGenerationModel: () => {
       if (labModelCatalog.enabled) {
         return {
@@ -8199,7 +8201,7 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     saved.status = activeStatusFilter
     saved.search = librarySearchInput?.value || ''
   }
-  if (workspaceModeController.getMode() === "general" && (pageId === "graph" || pageId === "whiteboard" || pageId === "paper2code")) pageId = "dashboard"
+  if (workspaceModeController.getMode() === "general" && (pageId === "graph" || pageId === "whiteboard" || pageId === "paper2code" || pageId === "writing")) pageId = "dashboard"
   if (updateCurrent) state.currentWorkspacePage = pageId
 
   if (updateCurrent && sidebarNav) {
@@ -8278,11 +8280,7 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
       onAiContextChange: () => aiPanel?.contextChanged(),
       showToast,
       showCustomConfirm,
-      openDocumentPage: (docId, pageNum) => {
-        const hash = `#viewer?id=${encodeURIComponent(docId)}${pageNum ? `&page=${encodeURIComponent(pageNum)}` : ''}`
-        if (tabWorkspace) tabWorkspace.route(hash, { push: true })
-        else location.hash = hash
-      },
+      openDocumentPage,
       openCompareDocs: docIds => openCompareChat(docIds),
       getTranslationOptions: () => getTranslationOptions('research'),
       mountAiModelPicker: (containerEl) => {
@@ -8300,6 +8298,10 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     paper2codePageModule = await import('./pages/paper2codePage.js')
     if (!isCurrent()) return
     await paper2codePageModule.renderPaper2CodePage(buildPaper2CodeHost(route))
+  } else if (pageId === 'writing') {
+    const { renderWritingPage } = await import('./pages/writingPage.js')
+    if (!isCurrent()) return
+    await renderWritingPage({ showToast, openDocumentPage })
   } else if (pageId === 'dashboard') {
     const { renderDashboardPage } = await import('./pages/dashboardPage.js')
     if (!isCurrent()) return

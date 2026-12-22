@@ -16,5 +16,6 @@ export const FEATURE_NAMESPACES = {
   chat: ['chat', 'errors'],
   whiteboard: ['whiteboard', 'library', 'errors'],
   paper2code: ['paper2code', 'chat', 'library', 'settings', 'errors'],
+  writing: ['writing', 'library', 'errors'],
   updates: ['updates', 'errors'],
 }
