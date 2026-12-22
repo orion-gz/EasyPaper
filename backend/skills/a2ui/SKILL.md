@@ -1,6 +1,6 @@
 ---
 name: a2ui
-description: Render interactive visual widgets (architecture diagrams, formula explorers with sliders, algorithm steppers, charts, heatmaps, comparison tables, timelines, quizzes, checklists, custom sandboxes). Prefer this over Mermaid or ASCII art whenever a visual or interactive widget helps the reader.
+description: Render interactive visual widgets — model architecture diagrams, custom HTML/SVG visuals with KaTeX math (token attention arcs, geometry/rotations, memory hierarchies, live simulators), charts, heatmaps, comparisons, timelines, quizzes, and checklists.
 mode: post_answer
 surfaces: [single, compare, graph]
 user_invocable: true
