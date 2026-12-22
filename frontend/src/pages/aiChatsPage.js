@@ -5,6 +5,7 @@ import { documentUiCopy } from '../documentUiCopy.js'
 
 import '../styles/ai-chats.css'
 import { icon } from '../icons.js'
+import { skel, skeletonLabel } from '../statusState.js'
 import { formatDate, formatRelativeTime as intlFormatRelativeTime, t } from '../i18n.js'
 import {
   deleteConversationAPI, deletePaperChatsAPI, listChatsAPI, setChatPinOrderAPI, updateConversationAPI, updatePaperChatsAPI,
@@ -399,7 +400,8 @@ export async function renderAiChatsPage(documentMode = 'research', { adapters, t
   renderViewPicker()
   const main = container.querySelector('.aic-pane-main')
   setDrilled(false)
-  main.innerHTML = `<div class="aic-state" role="status">${icon('refreshCw', 20)}</div>`
+  main.innerHTML = `${skeletonLabel(t('common:status.loading'))}<div class="aic-rows">${
+    `<div class="skel-aic-row skel-card"><div class="skel-stack" style="flex:1;gap:7px;padding:8px 4px 8px 10px">${skel('72%', 13)}${skel('46%', 11)}</div></div>`.repeat(8)}</div>`
   try {
     const data = await listChatsAPI()
     page.rows = data.conversations || []

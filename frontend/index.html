@@ -935,7 +935,7 @@
         <button type="button" id="full-changelog-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
       </div>
       <div class="utility-modal-body">
-        <div id="full-changelog-loading" class="utility-modal-empty">불러오는 중…</div>
+        <div id="full-changelog-loading" class="skel-stack" style="padding:8px 0"><span class="sr-only" role="status">불러오는 중…</span><span class="skel" style="width:32%;height:18px;margin-bottom:6px"></span><span class="skel" style="width:100%"></span><span class="skel" style="width:93%"></span><span class="skel" style="width:78%"></span><span class="skel" style="width:28%;height:16px;margin:10px 0 6px"></span><span class="skel" style="width:96%"></span><span class="skel" style="width:64%"></span></div>
         <div id="full-changelog-content" class="full-changelog-content hidden"></div>
       </div>
     </div>
@@ -2193,8 +2193,13 @@
         </button>
       </div>
 
-      <div id="primer-loading" class="primer-loading">
-        <div class="spinner"></div>
+      <div id="primer-loading" class="primer-loading" role="status">
+        <span class="skel" style="width:56%;height:22px;margin-bottom:14px"></span>
+        <span class="skel" style="width:100%"></span>
+        <span class="skel" style="width:94%"></span>
+        <span class="skel" style="width:97%"></span>
+        <span class="skel" style="width:88%"></span>
+        <span class="skel" style="width:62%"></span>
         <p>읽기 전 브리핑을 준비하고 있어요…</p>
       </div>
 

@@ -11,6 +11,7 @@ import { fetchLibrary, fetchPrimer } from '../library.js'
 import { putDocumentExternalNotes } from '../bibliographyApi.js'
 import { syncDocumentAnnotations } from '../annotationSync.js'
 import { icon } from '../icons.js'
+import { skel, skeletonLabel, skeletonLines } from '../statusState.js'
 import { lastActivityIso } from '../readPages.js'
 import { formatTranslationHtml, formatMarkdownLatexHtml, applyKatexToElement } from '../textFormat.js'
 import { documentTypeLabel } from '../documentModes.js'
@@ -392,7 +393,7 @@ function renderPrimerSection(_labelIcon, labelText, innerHtml) {
 function renderSummaryTabContent(docId) {
   const cached = summaryCache.get(summaryCacheKey(docId))
   if (!cached || cached.status === 'loading') {
-    return `<div class="notes-summary-loading">${icon('refreshCw', 20)}<span>읽기 전 브리핑을 불러오는 중…</span></div>`
+    return skeletonLines('읽기 전 브리핑을 불러오는 중…', ['100%', '96%', '88%', '93%', '61%'])
   }
   if (cached.status === 'error') {
     return `<div class="notes-empty" role="alert">${icon('alertTriangle', 24, 'aria-hidden="true"')}<p>브리핑을 불러오지 못했습니다.</p><button type="button" class="notes-summary-retry">${t('common:briefing.retry')}</button></div>`
@@ -910,15 +911,15 @@ function shellHtml() {
             <button type="button" class="notes-filter-tab-btn" data-filter="favorites">${icon('star', 12)} 즐겨찾기 <span class="notes-filter-count-fav">0</span></button>
           </div>
           <div class="notes-paper-list-items">
-            <div class="notes-empty"><p>불러오는 중…</p></div>
+            ${skeletonLabel('불러오는 중…')}
+            ${`<div class="skel-notes-row skel-card">${skel(40, 40)}<div class="skel-stack" style="flex:1">${skel('88%', 13)}${skel('56%', 11)}${skel('44%', 16)}</div></div>`.repeat(6)}
           </div>
         </aside>
         <div class="pane-resizer"></div>
         <section class="notes-detail">
-          <div class="notes-detail-empty">
-            ${icon('fileText', 40)}
-            <p>불러오는 중…</p>
-          </div>
+          <div class="notes-paper-header">${skel(56, 56)}<div class="notes-paper-header-info skel-stack">${skel('62%', 18)}${skel('36%', 12)}</div></div>
+          <div class="notes-tabs" style="padding-block:15px">${skel(64, 14).repeat(4)}</div>
+          <div class="notes-tab-content skel-stack">${skel('100%')}${skel('94%')}${skel('97%')}${skel('82%')}${skel('90%')}${skel('58%')}</div>
         </section>
       </div>
     </div>
@@ -949,6 +950,7 @@ export async function renderNotesPage(documentMode = 'research') {
     if (isCurrent()) {
       const listEl = root.querySelector('.notes-paper-list-items')
       if (listEl) listEl.innerHTML = `<div class="notes-empty" role="alert">${icon('alertTriangle', 24, 'aria-hidden="true"')}<p>${escapeHtml(activeDocumentMode === 'general' ? t('dashboard:notesLoadDocumentsFailed') : t('dashboard:notesLoadPapersFailed'))}</p></div>`
+      root.querySelector('.notes-detail')?.replaceChildren()
     }
     return
   }

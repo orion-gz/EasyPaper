@@ -367,7 +367,8 @@ body.light-theme .library-search-input::placeholder {
   grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
   gap: 12px;
 }
-.library-grid.compact-view .doc-card {
+.library-grid.compact-view .doc-card,
+.library-grid.compact-view .skel-doc-card {
   border-radius: var(--radius-md);
 }
 .library-grid.compact-view .doc-card-zone {
@@ -393,6 +394,7 @@ body.light-theme .library-search-input::placeholder {
 }
 .library-grid.compact-view .doc-card-tags,
 .library-grid.compact-view .doc-card-meta,
+.library-grid.compact-view .skel-doc-meta,
 .library-grid.compact-view .lib-card-progress {
   display: none;
 }

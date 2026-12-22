@@ -11,6 +11,7 @@ import './../styles/dashboard.css'
 import '../styles/reading-history.css'
 import { fetchLibraryDashboard, fetchLibraryTimeline, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibrary, fetchLibraryGraph, fetchReadingTimeStats, fetchReadingAnalyticsSummary } from '../library.js'
 import { icon } from '../icons.js'
+import { skel, skeletonLabel } from '../statusState.js'
 import { readPageCount, lastActivityIso, hasReadActivity, computeStreakDays, todayKey, addDaysKey, isWithinDaysLocal, isoToLocalDateKey, keyToLocalDate } from '../readPages.js'
 import { periodStats, sumSecondsByDayRange, formatDuration, deltaDurationHtml, getCategoryLabel, CATEGORY_COLOR_VAR, CATEGORY_ORDER } from './readingHistoryPage.js'
 import { formatTranslationHtml, applyKatexToElement } from '../textFormat.js'
@@ -873,7 +874,8 @@ function attachHandlers(root, documentMode = 'research') {
       if (triggerBtn) triggerBtn.disabled = true
       if (refreshBtn) refreshBtn.disabled = true
 
-      recsBody.innerHTML = emptyNote(t('dashboard:recommendationsLoading'))
+      recsBody.innerHTML = `${skeletonLabel(t('dashboard:recommendationsLoading'))}<ul class="dash-rec-list">${
+        `<li class="dash-rec-item skel-stack">${skel('78%', 13)}${skel('94%', 11)}</li>`.repeat(3)}</ul>`
       try {
         const { recommendations } = await fetchReadingRecommendations({ force })
         if (!recommendations || recommendations.length === 0) {
@@ -899,6 +901,20 @@ function attachHandlers(root, documentMode = 'research') {
   }
 }
 
+// Same grid as the loaded dashboard (stat ledger + card rows), so nothing jumps when data lands.
+function dashboardSkeletonHtml(isGeneral) {
+  const statCard = `<div class="dash-stat-card">${skel('52%', 12)}${skel('38%', 24)}${skel('64%', 11)}</div>`
+  const card = `<div class="dash-card skel-card"><div class="dash-card-head">${skel('42%', 16)}</div>
+    <div class="skel-stack">${skel('100%')}${skel('86%')}${skel('94%')}${skel('72%')}${skel('90%')}${skel('58%')}</div></div>`
+  return `
+    <div class="dash-root ${isGeneral ? 'is-general' : ''}">
+      ${skeletonLabel('대시보드를 불러오는 중…')}
+      <div class="dash-stat-grid">${statCard.repeat(isGeneral ? 5 : 6)}</div>
+      <div class="dash-row dash-row-3">${card.repeat(isGeneral ? 2 : 3)}</div>
+      <div class="dash-row dash-row-recent">${card.repeat(isGeneral ? 2 : 3)}</div>
+    </div>`
+}
+
 // ── 진입점 ──────────────────────────────────────────────────────────
 export async function renderDashboardPage(documentMode = 'research') {
   const el = document.getElementById('page-dashboard')
@@ -908,7 +924,7 @@ export async function renderDashboardPage(documentMode = 'research') {
   const isCurrent = () => generation === renderGeneration && el.classList.contains('active')
     && document.body.dataset.workspaceMode === documentMode
 
-  el.innerHTML = `<div class="dash-loading">${icon('refreshCw', 20)}<span>대시보드를 불러오는 중…</span></div>`
+  el.innerHTML = dashboardSkeletonHtml(isGeneralDocumentMode)
 
   let dashboard, timelineData, libraryData, graphData, readingStats, cachedRecs, analyticsSummary, weeklyReadingStats
   try {

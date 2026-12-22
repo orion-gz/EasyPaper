@@ -11,6 +11,7 @@
 
 import { fetchLibraryTimeline, fetchLibraryDashboard, fetchLibrary, fetchReadingTimeStats, fetchReadingAnalyticsSummary } from '../library.js'
 import { icon } from '../icons.js'
+import { skel, skeletonLabel } from '../statusState.js'
 import { countUniqueVerifiedPages, readPageCount, lastActivityIso, lastActivityDateKey, isoToLocalDateKey } from '../readPages.js'
 import { t, formatDate, formatNumber } from '../i18n.js'
 import { bindSlidingIndicator, enableAutoAnimate, enableAutoAnimateAll } from '../interactiveUi.js'
@@ -375,6 +376,23 @@ function hideRhTooltip() {
 }
 
 // ── 렌더 ───────────────────────────────────────────────────
+// Same header, stat ledger and two columns as the loaded page.
+function readingHistorySkeletonHtml() {
+  const statCard = `<div class="rh-stat-card">${skel('52%', 12)}${skel('38%', 24)}${skel('64%', 11)}</div>`
+  const card = body => `<div class="rh-card skel-card"><div class="rh-card-head">${skel('34%', 16)}</div>${body}</div>`
+  const lines = `<div class="skel-stack">${skel('100%')}${skel('88%')}${skel('94%')}${skel('66%')}</div>`
+  return `
+    <div class="rh-page">
+      ${skeletonLabel('읽기 기록을 불러오는 중…')}
+      <div class="rh-header"><div></div><div class="rh-header-chips">${skel(88, 24).repeat(3)}</div></div>
+      <div class="rh-stat-grid">${statCard.repeat(7)}</div>
+      <div class="rh-columns">
+        <div class="rh-col">${card(skel('100%', 132))}${card(lines)}</div>
+        <div class="rh-col">${card(lines)}${card(lines)}</div>
+      </div>
+    </div>`
+}
+
 export async function renderReadingHistoryPage(documentMode = 'research') {
   const el = document.getElementById('page-history')
   if (!el) return
@@ -384,7 +402,7 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
   const isCurrent = () => generation === renderGeneration && el.classList.contains('active')
 
   hideRhTooltip() // 다른 페이지로 이동한 뒤에도 뜬 채로 남아있지 않도록
-  el.innerHTML = `<div class="rh-page"><div class="rh-empty" role="status">${icon('refreshCw', 20, 'aria-hidden="true"')}읽기 기록을 불러오는 중…</div></div>`
+  el.innerHTML = readingHistorySkeletonHtml()
 
   let events = []
   let dashboard = null

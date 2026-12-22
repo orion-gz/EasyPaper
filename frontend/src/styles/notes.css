@@ -171,7 +171,8 @@
 }
 .notes-paper-list-items::-webkit-scrollbar { display: none; }
 
-.notes-paper-row {
+.notes-paper-row,
+.skel-notes-row {
   display: flex;
   gap: 10px;
   padding: 10px 10px;
@@ -539,14 +540,6 @@
 .notes-fav-btn-lg { align-self: center; }
 
 /* ── 요약 탭 ── */
-.notes-summary-loading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 24px 4px;
-  color: var(--text-tertiary);
-  font-size: 13px;
-}
 .notes-summary-text {
   padding: 4px;
   font-size: 14px;

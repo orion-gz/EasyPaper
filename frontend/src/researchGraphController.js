@@ -1,4 +1,5 @@
 import { icon } from './icons.js'
+import { skeletonLines } from './statusState.js'
 import { formatTranslationHtml } from './textFormat.js'
 import { renderMemoMarkdownHtml } from './memoMarkdown.js'
 import { applyLanguageAttributes, getLocale, t } from './i18n.js'
@@ -1454,7 +1455,7 @@ export function createResearchGraphController(deps) {
     if (refreshBtn) refreshBtn.disabled = true
     isRecommendationsExpanded = true
     libraryRecommendationsList.classList.remove('hidden')
-    libraryRecommendationsList.innerHTML = `<p class="rg-recommend-status">${escapeHtml(t('common:status.loading'))}</p>`
+    libraryRecommendationsList.innerHTML = skeletonLines(t('common:status.loading'), ['84%', '58%', '90%', '46%'])
     try {
       const { recommendations } = await fetchReadingRecommendations({ force })
       cachedRecommendations = recommendations?.length ? recommendations : null
@@ -1644,7 +1645,7 @@ export function createResearchGraphController(deps) {
     setInspectorCollapsed(false)
     const detailsTarget = getDetailsContainer()
     if (detailsTarget) {
-      detailsTarget.innerHTML = `<p class="rg-detail-loading">${escapeHtml(t('common:researchGraph.gaps.loading'))}</p>`
+      detailsTarget.innerHTML = skeletonLines(t('common:researchGraph.gaps.loading'), ['48%', '100%', '92%', '70%', '44%', '96%', '82%'])
     }
     try {
       if (!cachedGaps) {
@@ -2699,7 +2700,7 @@ export function createResearchGraphController(deps) {
         ${prereqCalloutHtml}
         <div class="rg-detail-section">
           <div id="rg-detail-summary-text" class="rg-detail-summary-text">
-            ${nodeData.summary ? formatTranslationHtml(nodeData.summary) : `<p class="rg-detail-loading">${escapeHtml(t('common:status.loading'))}</p>`}
+            ${nodeData.summary ? formatTranslationHtml(nodeData.summary) : skeletonLines(t('common:status.loading'))}
           </div>
         </div>
         ${userLinksHtml}
@@ -2899,7 +2900,7 @@ export function createResearchGraphController(deps) {
       questionsBtn.addEventListener('click', async () => {
         const listEl = $('kg-related-questions-list')
         if (!listEl) return
-        listEl.innerHTML = `<p class="rg-detail-loading">${escapeHtml(t('common:status.loading'))}</p>`
+        listEl.innerHTML = skeletonLines(t('common:status.loading'), ['88%', '72%', '80%'])
         try {
           const { questions } = await fetchGraphNodeQuestions(nodeData.id)
           listEl.innerHTML = renderRelatedQuestionsList(questions, nodeData.type === 'paper' ? nodeData.doc_id : null)

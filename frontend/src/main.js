@@ -5,7 +5,7 @@ import { enhanceLibraryRow } from './libraryRowMenu.js'
 import { installCodeCopy, chatMessageText } from './chatCodeBlocks.js'
 import { formatChatHtml as formatChatMarkup, extractSelectionText, sanitizeMarkedHtml } from './aiPanel/chatFormat.js'
 import { installFieldFeedback } from './fieldFeedback.js'
-import { setStatusState } from './statusState.js'
+import { setStatusState, skel, skeletonLabel, skeletonLines } from './statusState.js'
 import { initializeLabModels } from './labModels.js'
 import { activateAccountStorage } from './accountStorage.js'
 import { initializeLabMode } from './labMode.js'
@@ -9505,10 +9505,9 @@ async function renderLibrary() {
   if (libraryFilterRow) libraryFilterRow.style.display = 'flex'
   isLibrarySearchActive = false
 
-  const loadingState = document.createElement('div')
-  loadingState.className = 'lib-empty'
-  setStatusState(loadingState, t('common:status.loading'), 'loading', { skeleton: true })
-  libraryGrid.replaceChildren(loadingState)
+  libraryGrid.classList.toggle('list-view', !isMinimalUi() && libraryViewMode === 'list')
+  libraryGrid.classList.toggle('compact-view', !isMinimalUi() && libraryViewMode === 'compact')
+  libraryGrid.innerHTML = librarySkeletonHtml()
   libraryCategoryFilters.innerHTML = ''
   if (libraryUserTagFilters) {
     libraryUserTagFilters.replaceChildren()
@@ -9629,6 +9628,26 @@ async function renderLibrary() {
     setStatusState(errorState, t('common:status.libraryError'), 'error', { action: { label: t('common:briefing.retry'), run: renderLibrary } })
     libraryGrid.replaceChildren(errorState)
   }
+}
+
+// Placeholder items in the active view (card, compact, list or minimal) while the library loads.
+// Item roots use skel-* classes so selectors for real cards (.doc-card, .doc-list-row) never match them.
+function librarySkeletonHtml() {
+  const thumb = `<div class="lib-card-thumb">${skel('100%', '100%')}</div>`
+  let item
+  if (isMinimalUi()) {
+    item = `<div class="skel-doc-card skel-card" style="flex-direction:row;align-items:center;gap:12px;padding:14px">${thumb}
+      <div class="skel-stack" style="flex:1">${skel('88%', 13)}${skel('54%', 13)}</div></div>`
+  } else if (libraryViewMode === 'list') {
+    item = `<div class="skel-doc-list-row skel-card">${skel('38%', 15)}${skel('72px', 20)}${skel('96px', 11)}
+      <div style="margin-left:auto">${skel('88px', 30)}</div></div>`
+  } else {
+    item = `<div class="skel-doc-card skel-card"><div class="doc-card-zone">
+      <div class="lib-card-top">${thumb}<div class="lib-card-top-body">${skel('92%', 13)}${skel('64%', 13)}${skel('72px', 20)}</div></div>
+      <div class="skel-doc-meta">${skel('46%', 11)}</div></div>
+      <div class="doc-card-footer">${skel('100%', 32)}</div></div>`
+  }
+  return skeletonLabel(t('common:status.loading')) + item.repeat(8)
 }
 
 // AI Chats/Notes 페이지(pages/aiChatsPage.js, pages/notesPage.js)와 Library 상세 패널이
@@ -11846,7 +11865,7 @@ async function loadLibraryDetailOverview(doc) {
 
   const myToken = ++libraryDetailSummaryReqToken
   const summaryEl = $('lib-detail-summary-text')
-  if (summaryEl) summaryEl.innerHTML = `<p class="lib-detail-summary-loading">AI 요약을 불러오는 중…</p>`
+  if (summaryEl) summaryEl.innerHTML = skeletonLines('AI 요약을 불러오는 중…')
   try {
     const targetLang = getTranslationOptions().targetLang
     const data = await fetchPrimer(doc.id, targetLang)
