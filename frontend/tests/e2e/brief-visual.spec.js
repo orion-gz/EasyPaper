@@ -184,6 +184,16 @@ test('Notes shows the picture in the briefing tab and opens the viewer on the li
   await expect.poll(() => page.evaluate(() => location.hash)).toContain('viewer?id=bv&page=2')
 })
 
+test('the controls of a picture are translated in Notes even when the chat texts arrive late', async ({ page }) => {
+  await setUp(page, { answers: [ready({ js: 'document.body.dataset.ran = 1' })] })
+  await page.route(/assets\/chat-[^/]*\.js$/, async route => {
+    await new Promise(resolve => setTimeout(resolve, 3000))
+    await route.continue()
+  })
+  await openNotes(page)
+  await expect(page.locator('.notes-tab-content .a2ui-sandbox-controls')).toHaveText('초기화')
+})
+
 test('a picture that arrives late never shows up under another paper', async ({ page }) => {
   await setUp(page, { docs: [paper('first'), paper('second')] })
   let release

@@ -22,6 +22,7 @@ OMITTED = "\n\n[... middle of the paper omitted ...]\n\n"
 _RULES_START = "Rules for HTML visual blocks"
 _RULES_END = "- {{SURFACE_HINT}}"
 _PAGE_MARKER_RE = re.compile(r"--- Page \d+ ---\n")
+_VIEWPORT_HEIGHT_RE = re.compile(r"(?<![\w.])[\d.]+[dsl]?vh\b", re.IGNORECASE)
 _PAGE_LINK_RE = re.compile(r"""data-ep-page\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.IGNORECASE)
 
 _running: dict[tuple, asyncio.Task] = {}
@@ -94,8 +95,8 @@ How to build it:
 - It must fit any width from 260px to 900px without horizontal scrolling. Below 480px everything stands in one
   column. Draw each arrow once and turn that same element with transform: rotate(90deg) there; a second arrow
   that is meant to be hidden often stays visible. At 560px the picture should be at most 600px high.
-- Animate with CSS only, never with SVG <animate>. Text is at least 12px. It must be readable in the light and the dark theme, so take every colour from the
-  theme tokens.
+- Animate with CSS only, never with SVG <animate>. Text is at least 12px. It must be readable in the light and
+  the dark theme, so take every colour from the theme tokens.
 - The word "location" is refused anywhere, even in visible text. Write "position" or "place" instead.
 
 {rules}
@@ -163,7 +164,11 @@ def validate_visual(raw: str, doc_id: str, total_pages: int) -> dict:
     if reason:
         raise ValueError(_rejection(raw))
     _check_surface(surface, total_pages)
-    _root(surface).pop("caption", None)  # The screen shows its own note below the picture.
+    root = _root(surface)
+    root.pop("caption", None)  # The screen shows its own note below the picture.
+    # The frame takes the height of its content, so content sized by the frame would grow without end.
+    for part in ("html", "css"):
+        root[part] = _VIEWPORT_HEIGHT_RE.sub("auto", root.get(part) or "")
     return surface
 
 

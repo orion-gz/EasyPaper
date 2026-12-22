@@ -86,6 +86,14 @@ def test_a_rejected_picture_says_why(raw, reason):
         brief_visual.validate_visual(raw, "doc", 12)
 
 
+def test_a_picture_never_sizes_itself_by_the_height_of_its_own_frame():
+    raw = GOOD.replace(".new {", ".wrap { min-height: 100vh; height: calc(100dvh - 2px); } .new {").replace(
+        '<div class="ep-card">', '<div class="ep-card" style="min-height:90.5vh">')
+    root = brief_visual._root(brief_visual.validate_visual(raw, "doc", 3))
+    assert "vh" not in root["css"] + root["html"]
+    assert ".wrap { min-height: auto;" in root["css"] and 'style="min-height:auto"' in root["html"]
+
+
 def test_text_that_only_a_script_would_draw_does_not_count():
     raw = '<visual title="x"><div id="root"></div><script>const label = "The encoder feeds the decoder in this long text";</script></visual>'
     with pytest.raises(ValueError, match="text"):
