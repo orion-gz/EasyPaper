@@ -65,6 +65,18 @@ _SKILL_MARKER_ANY_RE = re.compile(
     re.MULTILINE | re.IGNORECASE | re.ASCII,
 )
 
+_SKILL_MARKER_EOF_UNCLOSED_RE = re.compile(
+    r"^[ \t\-*]*<<<SKILL:([a-z][a-z0-9_-]{0,31})(?:\|([^\r\n]{0,200}))?$",
+    re.IGNORECASE | re.ASCII,
+)
+
+_TRAILING_MARKER_JUNK_RE = re.compile(r"[>】【\]\[。\.]+$")
+
+
+def _clean_marker_focus(raw_focus: Optional[str]) -> str:
+    return _TRAILING_MARKER_JUNK_RE.sub("", (raw_focus or "").strip()).strip()
+
+
 _MARKER_HEAD = "<<<SKILL:"
 _MARKER_HEAD_RE = re.compile(r"<<<SKILL:", re.IGNORECASE | re.ASCII)
 _MARKER_CLOSE = ">>>"
@@ -231,6 +243,26 @@ def extract_skill_invocations(
         return ""
 
     cleaned = _SKILL_MARKER_ANY_RE.sub(_replace, text)
+    # Recover a standalone unclosed `<<<SKILL:...` line at EOF (e.g., if a CLI drops closing `>>>`)
+    if cleaned:
+        lines = cleaned.splitlines()
+        while lines and not lines[-1].strip():
+            lines.pop()
+        if lines:
+            eof_match = _SKILL_MARKER_EOF_UNCLOSED_RE.fullmatch(lines[-1])
+            if eof_match:
+                canonical = enabled.get((eof_match.group(1) or "").lower())
+                if canonical and canonical not in seen:
+                    seen.add(canonical)
+                    invocations.append(
+                        SkillInvocation(
+                            name=canonical,
+                            focus=_clean_marker_focus(eof_match.group(2)),
+                            explicit=False,
+                        )
+                    )
+                lines.pop()
+                cleaned = "\n".join(lines)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     return cleaned, invocations
 
@@ -364,6 +396,13 @@ class SkillMarkerStreamFilter:
     def finish(self) -> Tuple[str, List[SkillInvocation]]:
         tail = ""
         if self._buf:
+            if self._at_line_start:
+                eof_match = _SKILL_MARKER_EOF_UNCLOSED_RE.fullmatch(self._buf.rstrip("\r\n"))
+                if eof_match and not _SKILL_MARKER_LINE_FULL_RE.fullmatch(self._buf):
+                    self._record_invocation(eof_match.group(1), _clean_marker_focus(eof_match.group(2)))
+                    self._buf = ""
+                    self._at_line_start = True
+                    return "", list(self._invocations)
             tail = self._process_complete_line(self._buf, self._at_line_start)
             self._buf = ""
         self._at_line_start = True

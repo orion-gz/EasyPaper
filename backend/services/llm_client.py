@@ -1185,6 +1185,27 @@ def _recent_history(history: list) -> list:
     return recent
 
 
+_CODEX_A2UI_TURN_REMINDER = (
+    "[Skills reminder] Whenever explaining an architecture, algorithm, math/geometric intuition, "
+    "chart, comparison, simulator, or quiz where a visual helps, do NOT draw Mermaid/ASCII — "
+    "end with ONE exact line (after <<<SQ>>> if present): <<<SKILL:a2ui|brief focus>>> "
+    "(keep focus concise and always close with >>>). Omit only for plain factual/short answers."
+)
+
+_CODEX_GENERIC_TURN_REMINDER = (
+    "[Skills reminder] If a previously listed skill genuinely helps this turn, append ONE line "
+    "at the very end: <<<SKILL:name|short focus>>>. Omit otherwise."
+)
+
+
+def _codex_turn_skills_reminder(skills_catalog: str) -> str:
+    if not skills_catalog:
+        return ""
+    if "- a2ui:" in skills_catalog:
+        return _CODEX_A2UI_TURN_REMINDER
+    return _CODEX_GENERIC_TURN_REMINDER
+
+
 def _turn_context_block(header: str, evidence, already_sent: dict | None = None) -> str:
     """이번 질문에 딸린 문서 컨텍스트. CLI 세션이 이미 본문을 받은 근거는 ID만 적는다."""
     from services.context_retrieval import format_evidence_block
@@ -1281,6 +1302,14 @@ async def stream_chat(
             and bool(skills_catalog)
             and (provider_meta.get("skills_catalog_version") != skills_catalog_version)
         )
+        needs_codex_reminder = (
+            provider == "codex"
+            and (not include_full_context)
+            and (not needs_catalog_catchup)
+            and bool(skills_catalog)
+            and "[Skill queued:" not in (turn_header or "")
+        )
+        codex_reminder = _codex_turn_skills_reminder(skills_catalog) if needs_codex_reminder else ""
 
         def cli_prompt(full: bool, already_sent: dict) -> str:
             parts = [f"System instructions:\n{system_prompt}\n"] if full else []
@@ -1289,6 +1318,8 @@ async def stream_chat(
             block = _turn_context_block(turn_header, turn_evidence, already_sent)
             if block:
                 parts.append(block)
+            if not full and codex_reminder:
+                parts.append(codex_reminder)
             if history_messages:
                 parts.append(f"User Question:\n{question}")
             return "\n".join(parts)

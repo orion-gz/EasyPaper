@@ -628,3 +628,22 @@ def test_detect_a2ui_visual_intent_matches_explicit_requests_and_blocks_false_po
     assert detect_a2ui_visual_intent(quoted_visual) == "이 부분을 구조도로 그려줘"
 
 
+def test_unclosed_eof_skill_marker_is_recovered_and_stripped_in_batch_and_stream():
+    skills = list_enabled_skills("single", {"enable_ui": True})
+    raw = "RoPE 설명 본문입니다.\n<<<SKILL:a2ui|RoPE 회전 시각화】【。"
+    cleaned, invs = extract_skill_invocations(raw, skills)
+    assert cleaned == "RoPE 설명 본문입니다."
+    assert len(invs) == 1
+    assert invs[0].name == "a2ui"
+    assert invs[0].focus == "RoPE 회전 시각화"
+
+    flt = SkillMarkerStreamFilter(skills)
+    out = "".join(flt.feed(ch) for ch in raw)
+    tail, stream_invs = flt.finish()
+    assert (out + tail).strip() == "RoPE 설명 본문입니다."
+    assert "<<<SKILL:" not in (out + tail)
+    assert len(stream_invs) == 1
+    assert stream_invs[0].name == "a2ui"
+    assert stream_invs[0].focus == "RoPE 회전 시각화"
+
+
