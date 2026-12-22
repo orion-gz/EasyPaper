@@ -58,7 +58,9 @@ def test_catalog_prompt_is_compact_and_version_digest_is_deterministic():
     catalog_sq = build_skills_catalog_prompt(skills, include_sq_hint=True)
     catalog_plain = build_skills_catalog_prompt(skills, include_sq_hint=False)
     assert "[AVAILABLE SKILLS]" in catalog_sq
+    assert "MUST append ONE marker line" in catalog_sq
     assert "<<<SKILL:name|short focus>>>" in catalog_sq
+    assert "KaTeX" in catalog_sq
     assert "<<<SQ>>>" in catalog_sq
     assert "<<<SQ>>>" not in catalog_plain
     assert len(catalog_sq) < 750

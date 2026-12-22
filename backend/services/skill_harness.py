@@ -78,6 +78,63 @@ _MAX_ANSWER_CHARS = 6000
 _MAX_EVIDENCE_QUOTE_CHARS = 1000
 _MAX_EVIDENCE_TOTAL_CHARS = 6000
 
+_QUOTED_PROMPT_SEP_RE = re.compile(
+    r"\n\n(?:\[(?:질문|Question)\]:|(?:질문|Question):)\n",
+    re.IGNORECASE,
+)
+
+_VISUAL_OPT_OUT_RE = re.compile(
+    r"(?:그림|다이어그램|도식|시각화|위젯|차트|그래프)\s*(?:없이|말고|빼고|제외)"
+    r"|텍스트로만|글로만|말로만"
+    r"|\b(?:no|without)\s+(?:a\s+|any\s+)?(?:diagram|visual(?:ization|isation)?|chart|graph|plot|widget|drawing)\b"
+    r"|\btext[\s-]+only\b",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_VISUAL_INTENT_RE = re.compile(
+    r"(?:"
+    # Korean explicit visualization / diagram / interactive widget requests
+    r"그려\s*(?:줘|보|줄|주|달)"
+    r"|그림으로\s*(?:그려|보여|표현|설명|정리|만들)"
+    r"|도식(?:화|으로|\s*그려|\s*보여)"
+    r"|구조도(?:를|로|\s*그려|\s*보여|\s*만들)?"
+    r"|아키텍처\s*(?:도|그림|다이어그램|그려|보여|시각화)"
+    r"|다이어그램|흐름도|플로우차트|시각화"
+    r"|시뮬레이터|시뮬레이션\s*(?:만들|보여|그려)"
+    r"|(?:차트|그래프|히트맵|타임라인|비교표)(?:로|를|을)?\s*(?:그려|보여|만들|표현|정리)"
+    r"|퀴즈\s*(?:내|만들|출제)|체크리스트\s*(?:만들|작성|정리)"
+    r"|인터랙티브(?:하게|로)?\s*(?:보여|만들|설명|탐색|그려|위젯|시각화)"
+    # English explicit visualization / diagram / interactive widget requests
+    r"|\b(?:visuali[sz](?:e|ation)|flowchart|simulator)\b"
+    r"|\b(?:draw|sketch|render|diagram|plot|chart|simulate)\b(?=\s+(?:the|a|an|this|it|how|out|me|my)\b|\s*$)"
+    r"|\b(?:make|build|create|show|generate)\s+(?:me\s+)?(?:a|an|the)?\s*"
+    r"(?:diagram|flowchart|chart|graph|plot|heatmap|timeline|comparison\s+table|quiz|checklist|visual|architecture|interactive)\b"
+    r"|\binteractive\s+(?:widget|visual|demo|explorer|chart|diagram|quiz|calculator|simulator|stepper)\b"
+    r"|\bquiz\s+me\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def detect_a2ui_visual_intent(question: str) -> str:
+    """Zero-token safety net: return a focus hint when the user explicitly requests a visual/diagram.
+
+    Strips quoted-passage wrappers so words inside PDF quotes do not trigger false positives,
+    and respects explicit text-only opt-outs.
+    """
+    if not isinstance(question, str) or not question.strip():
+        return ""
+    # Extract only the user's own question when wrapped with a quoted text/image prefix.
+    parts = _QUOTED_PROMPT_SEP_RE.split(question, maxsplit=1)
+    user_part = parts[1].strip() if len(parts) == 2 else question.strip()
+    if not user_part:
+        return ""
+    if _VISUAL_OPT_OUT_RE.search(user_part):
+        return ""
+    if not _EXPLICIT_VISUAL_INTENT_RE.search(user_part):
+        return ""
+    return re.sub(r"\s+", " ", user_part)[:_MAX_FOCUS_CHARS]
+
 
 @dataclass
 class SkillInvocation:

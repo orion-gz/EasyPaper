@@ -10,6 +10,7 @@ from services.skill_harness import (
     SkillResult,
     SkillRunContext,
     build_queued_skill_turn_note,
+    detect_a2ui_visual_intent,
     extract_skill_invocations,
     parse_slash_skill_prefix,
     run_post_answer_skill,
@@ -577,5 +578,53 @@ async def test_run_post_answer_skill_html_first_compiles_visual_and_supports_dsl
     )
     res_blocked = await run_post_answer_skill(skill, ctx_blocked, stream_fn=fake_html_stream)
     assert res_blocked.status == "failed" and res_blocked.failure_reason == "no_a2ui_block"
+
+
+def test_detect_a2ui_visual_intent_matches_explicit_requests_and_blocks_false_positives():
+    # Positive Korean & English explicit visualization requests
+    for prompt in [
+        "이 논문 모델 구조를 그림으로 그려줘",
+        "RoPE 회전 원리를 시각화해줘",
+        "FlashAttention 메모리 계층 도식화해줘",
+        "KV-Cache 시뮬레이터 만들어줘",
+        "두 논문 차이점 비교표로 정리해줘",
+        "핵심 내용 퀴즈 내줘",
+        "Draw the Transformer encoder architecture",
+        "Visualize how RoPE preserves relative position",
+        "Plot the softmax temperature curve",
+        "Make an interactive calculator for KV cache memory",
+        "Quiz me on section 3",
+    ]:
+        assert detect_a2ui_visual_intent(prompt), f"Expected visual intent match for: {prompt!r}"
+
+    # Opt-out guards
+    assert detect_a2ui_visual_intent("그림 없이 텍스트로만 모델 구조 설명해줘") == ""
+    assert detect_a2ui_visual_intent("Explain the architecture without a diagram, text only") == ""
+
+    # Plain factual / reading questions must NOT trigger false positives
+    for plain in [
+        "이 논문 요약해줘",
+        "Figure 3에서 정확도가 몇 퍼센트야?",
+        "3페이지 그림 설명해줘",
+        "Explain the diagram on page 3",
+        "What is the plot of Chapter 2?",
+        "이 논문에서 사용한 데이터셋은 뭐야?",
+    ]:
+        assert detect_a2ui_visual_intent(plain) == "", f"Unexpected false positive for: {plain!r}"
+
+    # Quoted paper passage mentioning "diagram" / "chart" must NOT trigger on a plain question
+    quoted = (
+        "[인용된 본문 내용 (Page 3)]\n"
+        "Figure 2 shows the architecture diagram and flowchart.\n\n"
+        "[질문]:\n이 문장이 무슨 뜻이야?"
+    )
+    assert detect_a2ui_visual_intent(quoted) == ""
+
+    quoted_visual = (
+        "[인용된 본문 내용 (Page 3)]\n"
+        "Multi-head attention projects Q, K, V.\n\n"
+        "[질문]:\n이 부분을 구조도로 그려줘"
+    )
+    assert detect_a2ui_visual_intent(quoted_visual) == "이 부분을 구조도로 그려줘"
 
 

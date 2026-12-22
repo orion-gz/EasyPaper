@@ -1158,3 +1158,73 @@ def test_chat_stream_ephemeral_html_first_visual_emits_and_persists_sandbox_visu
     last_msg = isolated_dirs["db"].db_get_chat_history("grounded-doc", include_revision=True)[-1]
     assert last_msg["ui"]["components"][0]["type"] == "SandboxVisual"
 
+
+def test_chat_stream_visual_intent_safety_net_and_mermaid_precedence(
+    test_client, grounded_doc, isolated_dirs, monkeypatch,
+):
+    import routers.chat as chat_router
+
+    # Case 1: Model forgets <<<SKILL:a2ui>>> AND emits no Mermaid on explicit visual prompt -> safety net triggers
+    calls = []
+
+    async def fake_stream_forgot_marker(system_prompt, messages, session_id=None, usage_label=None, turn_evidence=(), **_kwargs):
+        calls.append({"usage_label": usage_label, "messages": messages})
+        if usage_label == "a2ui_skill":
+            yield (
+                '<visual title="RoPE 회전 직관" height="240">'
+                '<div class="ep-card">$$\\langle R_m q, R_n k \\rangle$$</div>'
+                "</visual>"
+            )
+            return
+        eid = turn_evidence[0]["evidence_id"]
+        yield f"RoPE는 복소평면 회전으로 상대 거리를 보존합니다 [E:{eid}]."
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream_forgot_marker)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_chat_model", lambda: "gpt-4o")
+
+    res = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "RoPE 회전 원리를 시각화해줘"}],
+        "enable_ui": True,
+        "enable_sandbox_visual": True,
+    })
+    assert res.status_code == 200
+    events = _events(res)
+    assert len(calls) == 2
+    assert calls[1]["usage_label"] == "a2ui_skill"
+    assert "a2ui" in dict(events)
+    assert dict(events)["a2ui"]["components"][0]["type"] == "SandboxVisual"
+
+    # Case 2: Model emits convertible Mermaid on "그려줘" -> Mermaid fast-path wins at 0 extra LLM calls
+    calls.clear()
+
+    async def fake_stream_mermaid(system_prompt, messages, usage_label=None, turn_evidence=(), **_kwargs):
+        calls.append({"usage_label": usage_label})
+        eid = turn_evidence[0]["evidence_id"]
+        yield f"구조 요약 [E:{eid}].\n\n```mermaid\nflowchart TB\n  A[Input] --> B[Encoder]\n```"
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream_mermaid)
+    res_m = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "모델 구조 그려줘"}],
+        "enable_ui": True,
+        "enable_sandbox_visual": True,
+    })
+    assert res_m.status_code == 200
+    assert len(calls) == 1
+    assert dict(_events(res_m))["a2ui"]["components"][0]["type"] == "ArchitectureDiagram"
+
+    # Case 3: User opts out ("그림 없이 텍스트로만") -> safety net does NOT fire
+    calls.clear()
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream_forgot_marker)
+    res_opt = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc",
+        "messages": [{"role": "user", "content": "그림 없이 텍스트로만 모델 구조 그려줘"}],
+        "enable_ui": True,
+        "enable_sandbox_visual": True,
+    })
+    assert res_opt.status_code == 200
+    assert len(calls) == 1
+    assert "a2ui" not in dict(_events(res_opt))
+
