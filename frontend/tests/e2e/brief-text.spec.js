@@ -89,7 +89,9 @@ test('a related paper opens from the library, and others are looked up only on r
   expect(lookups).toEqual([])
   await brief(reader).getByRole('button', { name: '원문 찾기' }).click()
   await brief(reader).getByRole('button', { name: '다시 시도' }).click() // the first lookup failed
-  await expect(brief(reader).getByRole('link', { name: 'Pulsar: sphere rendering' })).toHaveAttribute('href', 'https://example.org/pulsar')
+  const found = brief(reader).getByRole('link', { name: 'Pulsar: sphere rendering' })
+  await expect(found).toHaveAttribute('href', 'https://example.org/pulsar')
+  await expect(found).toBeFocused() // the button that had the focus is gone
   expect(lookups).toEqual(['/api/library/one/references/7', '/api/library/one/references/7'])
 
   await brief(reader).getByRole('button', { name: '내 라이브러리에서 열기' }).click()
@@ -102,6 +104,7 @@ test('a suggested question waits in the AI panel below an existing draft', async
   await setUp(page, [paper('one')])
   const reader = await openToolbarBrief(page)
   const question = brief(reader).getByRole('button', { name: '메모리는 얼마나 쓰나?' })
+  await expect(question).toHaveCSS('text-decoration-line', 'underline')
   await question.click()
   await expect(panelInput(page)).toHaveValue('메모리는 얼마나 쓰나?')
   await expect(page.locator('#ai-panel')).toContainText('Paper one')

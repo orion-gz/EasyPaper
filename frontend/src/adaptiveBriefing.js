@@ -136,6 +136,8 @@ async function findPaper(button, docId, t = translate) {
     Object.assign(result, { href: found.url, target: '_blank', rel: 'noopener', textContent: found.title || found.url })
   }
   button.replaceWith(result)
+  // The focus went away with the button, unless the reader has moved on.
+  if (document.activeElement === document.body) result.focus()
 }
 
 /** One listener for every briefing drawn into `container`. `paper()` is the `{ id, label }` it belongs to. */

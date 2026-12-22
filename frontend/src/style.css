@@ -10589,8 +10589,8 @@ body.light-theme .pdf-equation-explain-btn {
 .primer-adaptive-section .brief-visual-note { margin: 0; }
 .primer-related-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 13px; }
 .primer-related-links a { color: var(--control-accent-text); overflow-wrap: anywhere; }
-.primer-list button.primer-question-btn { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.primer-list button.primer-question-btn:hover { color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }
+.primer-list button.primer-question-btn { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: underline var(--border-strong); text-underline-offset: 4px; cursor: pointer; }
+.primer-list button.primer-question-btn:hover { color: var(--text-primary); text-decoration-color: currentColor; }
 
 /* Focus mode keeps layout and selection coordinates untouched; only this fixed visual layer changes. */
 .focus-settings { display: grid; gap: 10px; padding: 8px 0; }
