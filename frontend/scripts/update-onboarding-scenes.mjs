@@ -676,6 +676,247 @@ const a2ui = {
   },
 }
 
+// The Attention paper's bibliography (pp.10-12) and an AI ranking of its ten most related references.
+const ATTENTION_REFERENCES = {
+  1: 'Jimmy Lei Ba, Jamie Ryan Kiros, and Geoffrey E Hinton. Layer normalization. arXiv preprint arXiv:1607.06450, 2016.',
+  2: 'Dzmitry Bahdanau, Kyunghyun Cho, and Yoshua Bengio. Neural machine translation by jointly learning to align and translate. CoRR, abs/1409.0473, 2014.',
+  5: 'Kyunghyun Cho, Bart van Merrienboer, Caglar Gulcehre, Fethi Bougares, Holger Schwenk, and Yoshua Bengio. Learning phrase representations using rnn encoder-decoder for statistical machine translation. CoRR, abs/1406.1078, 2014.',
+  7: 'Junyoung Chung, Çaglar Gülçehre, Kyunghyun Cho, and Yoshua Bengio. Empirical evaluation of gated recurrent neural networks on sequence modeling. CoRR, abs/1412.3555, 2014.',
+  9: 'Jonas Gehring, Michael Auli, David Grangier, Denis Yarats, and Yann N. Dauphin. Convolutional sequence to sequence learning. arXiv preprint arXiv:1705.03122v2, 2017.',
+  11: 'Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun. Deep residual learning for image recognition. In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition, pages 770–778, 2016.',
+  13: 'Sepp Hochreiter and Jürgen Schmidhuber. Long short-term memory. Neural computation, 9(8):1735–1780, 1997.',
+  15: 'Rafal Jozefowicz, Oriol Vinyals, Mike Schuster, Noam Shazeer, and Yonghui Wu. Exploring the limits of language modeling. arXiv preprint arXiv:1602.02410, 2016.',
+  16: 'Łukasz Kaiser and Samy Bengio. Can active memory replace attention? In Advances in Neural Information Processing Systems, (NIPS), 2016.',
+  18: 'Nal Kalchbrenner, Lasse Espeholt, Karen Simonyan, Aaron van den Oord, Alex Graves, and Koray Kavukcuoglu. Neural machine translation in linear time. arXiv preprint arXiv:1610.10099v2, 2017.',
+  19: 'Yoon Kim, Carl Denton, Luong Hoang, and Alexander M. Rush. Structured attention networks. In International Conference on Learning Representations, 2017.',
+  21: 'Oleksii Kuchaiev and Boris Ginsburg. Factorization tricks for LSTM networks. arXiv preprint arXiv:1703.10722, 2017.',
+  24: 'Minh-Thang Luong, Hieu Pham, and Christopher D Manning. Effective approaches to attention-based neural machine translation. arXiv preprint arXiv:1508.04025, 2015.',
+  27: 'Ankur Parikh, Oscar Täckström, Dipanjan Das, and Jakob Uszkoreit. A decomposable attention model. In Empirical Methods in Natural Language Processing, 2016.',
+  32: 'Noam Shazeer, Azalia Mirhoseini, Krzysztof Maziarz, Andy Davis, Quoc Le, Geoffrey Hinton, and Jeff Dean. Outrageously large neural networks: The sparsely-gated mixture-of-experts layer. arXiv preprint arXiv:1701.06538, 2017.',
+  35: 'Ilya Sutskever, Oriol Vinyals, and Quoc VV Le. Sequence to sequence learning with neural networks. In Advances in Neural Information Processing Systems, pages 3104–3112, 2014.',
+  38: 'Yonghui Wu, Mike Schuster, Zhifeng Chen, Quoc V Le, Mohammad Norouzi, et al. Google\'s neural machine translation system: Bridging the gap between human and machine translation. arXiv preprint arXiv:1609.08144, 2016.',
+}
+function rankingData(locale) {
+  const k = (ko, en) => pick(locale, ko, en)
+  const rows = [
+    [2, 'extends', [2, 4, 5], k('원문과 번역을 어텐션으로 정렬하는 방법을 처음 제시했습니다. 이 논문은 순환 없이 어텐션만 남겨 확장합니다.', 'Introduced attention to align source and target words; this paper keeps the attention and drops the recurrence.'), ['additive attention', 'encoder-decoder']],
+    [9, 'contrasts', [2, 5, 6], k('합성곱으로 병렬화한 번역 모델로, 거리에 따라 연산이 늘어나는 점을 대조합니다.', 'Parallel translation with convolutions; the paper contrasts how its cost grows with distance.'), ['ConvS2S', k('병렬화', 'parallelism')]],
+    [18, 'baseline', [2, 7, 8], k('번역 품질과 학습 비용을 비교하는 기준 모델입니다.', 'A baseline for translation quality and training cost.'), ['ByteNet', 'BLEU']],
+    [24, 'uses', [2], k('점곱 어텐션을 가져와 √d_k로 나누는 형태로 바꿉니다.', 'Its dot-product attention is reused, scaled by √d_k.'), ['dot-product attention']],
+    [16, 'background', [2], k('합성곱으로 병렬 계산하는 이전 연구로 소개합니다.', 'Cited as earlier work that computes in parallel with convolutions.'), ['Extended Neural GPU']],
+    [35, 'background', [2], k('인코더-디코더 번역의 출발점이 된 순환 모델입니다.', 'The recurrent model that started encoder-decoder translation.'), ['seq2seq']],
+    [13, 'contrasts', [2], k('순차 계산 때문에 병렬화가 어려운 대표 모델로 대조합니다.', 'Contrasted as the sequential model that resists parallel training.'), ['LSTM']],
+    [11, 'uses', [3], k('각 층의 잔차 연결을 그대로 씁니다.', 'Every sub-layer uses its residual connection.'), [k('잔차 연결', 'residual connection')]],
+    [1, 'uses', [3], k('잔차 연결 뒤의 층 정규화에 씁니다.', 'Applied as the normalization after each residual connection.'), ['layer normalization']],
+    [32, 'baseline', [2, 8], k('조건부 계산으로 효율을 높인 비교 모델입니다.', 'A baseline that gains efficiency through conditional computation.'), ['mixture-of-experts']],
+  ]
+  const items = Object.fromEntries(rows.map(([key, relation, pages, reason, concepts], index) => [key, {
+    score: 96 - index * 4, rank: index + 1, relation, reason, concepts, pages, entry_page: key < 5 ? 10 : key < 25 ? 11 : 12,
+    text: ATTENTION_REFERENCES[key], target_lang: locale,
+  }]))
+  return {
+    ...readerData(locale),
+    ranking: { status: 'complete', target_lang: locale, analyzed_at: '2026-12-20T00:00:00Z', top: rows.map(([key]) => String(key)), items },
+  }
+}
+
+const related = {
+  data: rankingData,
+  async routes(page, data) {
+    await readerRoutes(page)
+    await page.route('**/api/library/doc_attention/references', route => route.fulfill(json({ references: ATTENTION_REFERENCES, style: 'bracket', start_page: 10 })))
+    // Ranking is not automatic by default: the paper has none until the tab's button asks for it.
+    let ranked = false
+    await page.route('**/api/library/doc_attention/reference-ranking*', async route => {
+      if (route.request().method() === 'POST') {
+        await new Promise(done => setTimeout(done, 1800))
+        ranked = true
+      }
+      return route.fulfill(json(ranked ? data.ranking : { status: 'not_analyzed' }))
+    })
+  },
+  async prepare(page) {
+    await page.evaluate(() => localStorage.setItem('easypaper_figure_overlay_trigger_research', 'hover'))
+    await page.reload()
+    await page.locator('#page-dashboard.active').waitFor()
+    await collapseSidebar(page)
+    await openAttention(page)
+    await showPage(page, 2)
+    await reader(page).locator('.pdf-page-wrapper[data-page="2"] .citation-marker-box').first().waitFor({ state: 'attached', timeout: 20000 })
+    await page.waitForTimeout(1200)
+  },
+  async play(page, move) {
+    const view = reader(page)
+    await page.waitForTimeout(500)
+    // The sidebar tab lists the ten references the paper relies on most.
+    await move.click(view.locator('#outline-toggle-btn'))
+    await move.click(view.locator('[data-navigation="references"]'), { pause: 400 })
+    await page.waitForTimeout(700)
+    await move.click(view.locator('#related-references-panel .related-references-header-actions button').first(), { pause: 400 })
+    const rows = view.locator('#related-references-panel .related-reference')
+    await rows.first().waitFor({ timeout: 15000 })
+    await page.waitForTimeout(1800)
+    await move.glide(rows.first(), 30)
+    await page.waitForTimeout(1000)
+    await rows.nth(1).evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+    await page.waitForTimeout(900)
+    // A page button scrolls to where the reference is cited and flashes the citation.
+    await move.click(rows.nth(1).locator('.related-reference-page').nth(1), { pause: 400 })
+    await page.waitForTimeout(1800)
+    // Related works are highlighted in the text, and their preview says why each one is cited.
+    // Come in from the empty margin on its right: crossing [38] on the way would open that preview instead.
+    const box = await view.locator('.pdf-page-wrapper[data-page="5"] .is-top-reference[data-ref-num="9"]').first().boundingBox()
+    const y = box.y + box.height / 2
+    await page.mouse.move(box.x + 70, y + 40, { steps: 26 })
+    await page.mouse.move(box.x + 70, y, { steps: 8 })
+    await page.mouse.move(box.x + box.width / 2, y, { steps: 12 })
+    await page.waitForTimeout(3800)
+  },
+}
+
+// Citation clip: the library's papers with their bibliography, copied for Overleaf and exported for Obsidian.
+const BIBLIOGRAPHY = {
+  doc_attention: { citekey: 'vaswani2017attention', entry_type: 'inproceedings', title: 'Attention Is All You Need', year: 2017, venue: 'NeurIPS',
+    authors: ['Ashish Vaswani', 'Noam Shazeer', 'Niki Parmar', 'Jakob Uszkoreit', 'Llion Jones', 'Aidan N. Gomez', 'Łukasz Kaiser', 'Illia Polosukhin'],
+    doi: '10.48550/arXiv.1706.03762', arxiv_id: '1706.03762', citation_count: 182000 },
+  doc_flash: { citekey: 'dao2022flashattention', entry_type: 'inproceedings', title: PAPERS[1][1], year: 2022, venue: 'NeurIPS',
+    authors: ['Tri Dao', 'Daniel Y. Fu', 'Stefano Ermon', 'Atri Rudra', 'Christopher Ré'], doi: '10.48550/arXiv.2205.14135', arxiv_id: '2205.14135', citation_count: 3100 },
+  doc_mamba: { citekey: 'gu2023mamba', entry_type: 'article', title: PAPERS[2][1], year: 2023, venue: 'arXiv',
+    authors: ['Albert Gu', 'Tri Dao'], doi: '10.48550/arXiv.2312.00752', arxiv_id: '2312.00752', citation_count: 2600 },
+}
+const bibtex = ({ citekey, entry_type, title, authors, year, venue }) =>
+  `@${entry_type}{${citekey},\n  title = {{${title}}},\n  author = {${authors.join(' and ')}},\n  year = {${year}},\n  ${entry_type === 'article' ? 'journal' : 'booktitle'} = {${venue}}\n}`
+
+const cite = {
+  data: () => ({ documents: documents.map((doc, index) => ({ ...doc, folder_id: null, created_at: `2026-12-${18 + index}T09:00:00Z`, metadata: { ...doc.metadata, bibliography: { ...BIBLIOGRAPHY[doc.id], citekey_locked: false } } })), folders: [] }),
+  async routes(page) {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.route(/\/api\/library\/doc_[a-z]+\/bibliography/, route => route.fulfill(json(BIBLIOGRAPHY[route.request().url().split('/').at(-2)])))
+    await page.route(/\/api\/library\/doc_[a-z]+\/citation/, route => {
+      const bib = BIBLIOGRAPHY[new URL(route.request().url()).pathname.split('/').at(-2)]
+      return route.fulfill({ contentType: 'application/x-bibtex; charset=utf-8', headers: { 'Content-Disposition': `attachment; filename="${bib.citekey}.bib"` }, body: bibtex(bib) })
+    })
+    await page.route('**/api/library/export-citations', route => route.fulfill({ contentType: 'text/plain; charset=utf-8',
+      headers: { 'Content-Disposition': 'attachment; filename="selected.bib"' }, body: Object.values(BIBLIOGRAPHY).map(bibtex).join('\n\n') }))
+    await page.route('**/api/library/export-obsidian', route => route.fulfill({ contentType: 'application/zip',
+      headers: { 'Content-Disposition': 'attachment; filename="easypaper-obsidian-vault.zip"' }, body: Buffer.from(`PK\x05\x06${'\x00'.repeat(18)}`) }))
+  },
+  async prepare(page) {
+    await collapseSidebar(page)
+    await page.locator('.sidebar-nav-item[data-page="library"]').click()
+    await page.locator('#page-library.active').waitFor()
+    await page.waitForTimeout(600)
+  },
+  async play(page, move) {
+    await page.waitForTimeout(400)
+    // The detail panel shows the citation key and venue, and copies \cite{} for Overleaf.
+    await move.click(page.locator('.doc-card[data-id="doc_attention"] .doc-card-title'))
+    await page.locator('#lib-detail-qi-citekey').filter({ hasText: 'vaswani2017attention' }).waitFor()
+    await page.waitForTimeout(1600)
+    await move.click(page.locator('#lib-detail-citation-bar .overleaf-copy-cite-btn'), { pause: 400 })
+    await page.waitForTimeout(1600)
+    await move.click(page.locator('#lib-detail-close-btn'), { pause: 200 })
+    await page.waitForTimeout(500)
+    // Several papers at once: one \cite{a,b,c} and a vault for Obsidian.
+    for (const id of ['doc_attention', 'doc_flash', 'doc_mamba']) {
+      await move.click(page.locator(`.doc-card[data-id="${id}"] .doc-card-check-btn`), { pause: 150, steps: 18 })
+    }
+    await page.waitForTimeout(500)
+    await move.click(page.locator('#lib-select-cite-btn'), { pause: 400 })
+    await page.waitForTimeout(1600)
+    await move.click(page.locator('#lib-select-export-citations-btn'), { pause: 300 })
+    await page.waitForTimeout(900)
+    await move.click(page.locator('#lib-select-export-menu [data-obsidian-vault="selected"]'), { pause: 400 })
+    await page.locator('#obsidian-export-modal').waitFor()
+    await page.waitForTimeout(1400)
+    await move.click(page.locator('#obsidian-export-submit'), { pause: 500 })
+    await page.waitForTimeout(2200)
+  },
+}
+
+// Zotero clip: Settings → Integrations, a sync, and the two conflicts it found resolved side by side.
+function zoteroData(locale) {
+  const k = (ko, en) => pick(locale, ko, en)
+  const connection = {
+    configured: true, user_id: '8414032', library_type: 'user', group_ids: [], allow_group_folder_push: false, enabled: true,
+    auto_sync_interval_min: 15, remote_delete_policy: 'trash', local_delete_policy: 'unlink_only', prefer_local_api: true,
+    sync_notes: true, sync_tags: true, sync_auto_tags: false, push_ai_tags: false, sync_collections: true, sync_pdfs: true,
+    last_library_version: 412, group_versions: {}, last_synced_at: '2026-12-21T09:30:00Z', last_status: 'ok', last_error: null,
+    backoff_until: null, updated_at: '2026-12-21T09:30:00Z', has_api_key: true, credential_storage: { available: true },
+    local_api_available: true, delegated_to_remote: false, open_conflicts_count: 0,
+  }
+  const conflict = (id, kind, fields) => ({ id, entity_type: kind === 'note_edit' ? 'note' : 'item', local_id: 'doc_attention',
+    doc_title: 'Attention Is All You Need', zotero_library: 'user:8414032', zotero_key: `ITEM${id}`, conflict_kind: kind,
+    status: 'open', resolution: null, created_at: '2026-12-22T09:00:00Z', resolved_at: null, ...fields })
+  return {
+    ...readerData(locale), connection,
+    summary: { pulled: 6, pushed: 3, merged: 2, pending_pdfs: 1, conflicts_opened: 2, excluded_local_only: 1, errors: [] },
+    conflicts: [
+      conflict('1', 'field_edit', {
+        base: { bibliography: { title: 'Attention Is All You Need', venue: 'arXiv', year: 2017 }, user_tags: ['transformer'] },
+        local: { bibliography: { title: 'Attention Is All You Need', venue: 'NeurIPS', year: 2017 }, user_tags: ['transformer', k('필독', 'must-read')] },
+        remote: { bibliography: { title: 'Attention Is All You Need', venue: 'NIPS 2017', year: 2017 }, user_tags: ['transformer', 'nlp'] },
+      }),
+      conflict('2', 'note_edit', {
+        base: { note_hash: 'h0' },
+        local: { html: `<!-- easypaper-note:v1 doc=doc_attention --><p>${k('핵심 주장: 순환과 합성곱 없이 어텐션만 사용', 'Core claim: attention only, no recurrence or convolution')}</p>`, hash: 'h1' },
+        remote: { html: `<p>${k('세미나 발표용: 3.2절 수식 정리', 'For the seminar: summarize the equations in section 3.2')}</p>`, markdown: k('세미나 발표용: 3.2절 수식 정리', 'For the seminar: summarize the equations in section 3.2'), hash: 'h2' },
+      }),
+    ],
+  }
+}
+
+const zotero = {
+  data: zoteroData,
+  async routes(page, data) {
+    let connection = data.connection, conflicts = []
+    await page.route('**/api/zotero/connection*', route => route.fulfill(json(connection)))
+    await page.route('**/api/zotero/sync', async route => {
+      await new Promise(done => setTimeout(done, 1600))
+      conflicts = data.conflicts
+      connection = { ...connection, last_synced_at: new Date().toISOString(), open_conflicts_count: conflicts.length }
+      return route.fulfill(json(data.summary))
+    })
+    await page.route('**/api/zotero/conflicts?*', route => route.fulfill(json({ conflicts, count: conflicts.length })))
+    await page.route('**/api/zotero/conflicts/*/resolve', route => {
+      const id = route.request().url().split('/conflicts/')[1].split('/')[0]
+      const found = conflicts.find(item => item.id === id)
+      conflicts = conflicts.filter(item => item.id !== id)
+      connection = { ...connection, open_conflicts_count: conflicts.length }
+      return route.fulfill(json({ ...found, status: 'resolved', resolution: route.request().postDataJSON().resolution, resolved_at: new Date().toISOString() }))
+    })
+  },
+  async prepare(page) {
+    await collapseSidebar(page)
+    await page.locator('.sidebar-nav-item[data-page="library"]').click()
+    await page.locator('#page-library.active').waitFor()
+    await page.waitForTimeout(600)
+  },
+  async play(page, move) {
+    await page.waitForTimeout(400)
+    await move.click(page.locator('#sidebar-settings-btn'))
+    await move.click(page.locator('#settings-nav-integrations'), { pause: 400 })
+    const sync = page.locator('#zotero-sync-now-btn')
+    await sync.waitFor()
+    await page.waitForTimeout(1400)
+    await sync.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+    await page.waitForTimeout(900)
+    await move.click(sync, { pause: 400 })
+    await page.locator('#zotero-sync-summary [data-metric="pulled"]').waitFor({ timeout: 15000 })
+    await page.waitForTimeout(1800)
+    // An edit made on both sides waits for a choice instead of being overwritten.
+    await move.click(page.locator('#zotero-open-conflicts-btn'), { pause: 400 })
+    const modal = page.locator('#zotero-conflict-modal')
+    await modal.locator('.zotero-conflict-card').first().waitFor()
+    await page.waitForTimeout(2200)
+    await move.click(modal.locator('.zotero-conflict-card[data-conflict-id="1"] [data-resolution="keep_local"]'), { pause: 500 })
+    await page.waitForTimeout(1400)
+    await move.click(modal.locator('.zotero-conflict-card[data-conflict-id="2"] [data-resolution="keep_both"]'), { pause: 500 })
+    await modal.locator('.zotero-conflict-empty').waitFor()
+    await page.waitForTimeout(2000)
+  },
+}
+
 // SSE responses arrive event by event, like the real server, so the UI animates as it builds.
 // A stream entry is [delayMs, payload] or [delayMs, payload, eventName] for named events.
 export function installStreams(streams) {
@@ -700,6 +941,6 @@ export function installStreams(streams) {
   }
 }
 
-export const scenes = { viewer, chat, annotate, whiteboard, graph, paper2code, a2ui, explain }
+export const scenes = { viewer, chat, annotate, whiteboard, graph, paper2code, a2ui, explain, related, cite, zotero }
 // The in-app update tour uses these; --site records every scene.
-export const ONBOARDING_SCENES = ['a2ui', 'explain', 'whiteboard', 'graph', 'paper2code', 'chat']
+export const ONBOARDING_SCENES = ['related', 'cite', 'zotero', 'a2ui', 'explain', 'whiteboard', 'graph', 'paper2code', 'chat']

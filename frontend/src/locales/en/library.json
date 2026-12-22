@@ -97,6 +97,8 @@
   "drag.documentCount_one": "{{count}} document",
   "drag.documentCount_other": "{{count}} documents",
   "filter.onlyType": "Show only {{type}}",
+  "selection.count": "{{count}} selected",
+  "detail.subtitle": "Added {{date}} · {{pages}} pages",
   "detail.emptyMemosPaper": "No memos saved for this paper.",
   "detail.emptyMemosDocument": "No memos saved for this document.",
   "detail.emptyChatsPaper": "No AI conversations for this paper yet.",

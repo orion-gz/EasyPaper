@@ -4677,6 +4677,11 @@ async function checkAuthentication() {
     await refreshSystemSettings()
     // 첫 온보딩을 띄운 실행에서는 새 기능 소개를 다음 실행으로 미룬다.
     const firstRunShown = await maybeShowOnboarding()
+    // 신규 사용자는 직전 버전의 소개를 본 것으로 둔다. 다음 실행에는 이번 버전의 새 기능만 보고,
+    // 예전 버전에서 올라온 기존 사용자만 그동안 쌓인 소개를 모두 본다.
+    if (firstRunShown && localStorage.getItem(UPDATE_ONBOARDING_VERSION_KEY) === null) {
+      localStorage.setItem(UPDATE_ONBOARDING_VERSION_KEY, String(CURRENT_UPDATE_ONBOARDING_VERSION - 1))
+    }
     const showUpdateOnboarding = () => { if (!firstRunShown) maybeShowUpdateOnboarding() }
     lastKnownServerBootId = auth.boot_id || lastKnownServerBootId
     systemUpdateAllowed = !isTauriDesktop && auth.is_admin !== false && auth.system_update_supported !== false
@@ -8441,7 +8446,7 @@ function renderSelectToolbar(toolbar, count) {
   if (count > 0 && state.currentLibraryTab !== 'trash') {
     toolbar.classList.remove('hidden')
     const countEl = $('lib-select-count')
-    if (countEl) countEl.textContent = `${count}개 선택됨`
+    if (countEl) countEl.textContent = t('library:selection.count', { count })
 
     const compareBtn = $('lib-select-compare-btn')
     if (compareBtn) compareBtn.disabled = (count < 2 || count > 5)
@@ -9591,7 +9596,7 @@ async function renderLibrary() {
       allBtn.className = `category-filter-btn ${activeCategoryFilter === 'ALL' ? 'active' : ''}`
       allBtn.dataset.category = 'ALL'
       allBtn.setAttribute('aria-pressed', String(activeCategoryFilter === 'ALL'))
-      allBtn.innerHTML = `${icon('book', 13, 'style="vertical-align:-2px;margin-right:3px"')}전체 (${docs.length})`
+      allBtn.innerHTML = `${icon('book', 13, 'style="vertical-align:-2px;margin-right:3px"')}${escapeHtml(t('common:legacy.ui.0624'))} (${docs.length})`
       allBtn.addEventListener('click', () => {
         if (!isMinimalUi()) {
           activeCategoryFilter = 'ALL'
@@ -11516,7 +11521,7 @@ function openLibraryDetailPanel(doc) {
   const subtitleEl = $('lib-detail-subtitle')
   if (subtitleEl) {
     const date = formatDocAddedDate(doc.created_at)
-    subtitleEl.textContent = `등록 ${date} · ${doc.total_pages || 1}페이지`
+    subtitleEl.textContent = t('library:detail.subtitle', { date, pages: doc.total_pages || 1 })
   }
   const processingBadge = $('lib-detail-processing-badge')
   if (processingBadge) processingBadge.innerHTML = processingBadgeHtml(doc)
