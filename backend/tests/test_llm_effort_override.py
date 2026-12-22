@@ -819,3 +819,9 @@ async def test_lab_scoped_handles_slash_session_id_and_skips_chat_context_marker
         lambda *a, **k: pytest.fail("_mark_chat_context_sent must not write ai_session.json in Lab Mode"),
     )
     llm_client._mark_chat_context_sent("doc_base/paper2code", "claude_code")
+
+
+def test_codex_luna_keeps_max_effort():
+    for model in ("gpt-5.6-luna", "gpt-6-luna"):
+        assert llm_client._map_cli_effort("codex", model, "max") == "max"
+        assert llm_client._map_cli_effort("codex", model, "ultra") == "max"

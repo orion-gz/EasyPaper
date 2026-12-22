@@ -395,7 +395,7 @@ test('AI panel on the graph page uses the chat model dropdown and effort slider'
   await page.locator('#ai-panel-toggle').click()
   const picker = page.locator('#ai-panel #ai-panel-provider')
   await expect(picker).toBeVisible()
-  await expect(picker.locator('.picker-label')).toContainText('Sonnet 5.5')
+  await expect(picker.locator('.picker-label')).toContainText('Sonnet 5.6')
 
   // Reasoning effort details + slider are shown for effort-capable models
   const effort = picker.locator('.picker-effort')
@@ -415,8 +415,8 @@ test('AI panel on the graph page uses the chat model dropdown and effort slider'
   // Changing model via dropdown saves the chat model, which every panel conversation uses
   await picker.locator('.provider-picker-btn').click()
   await expect(picker.locator('.provider-picker-panel')).toBeVisible()
-  await picker.locator('.picker-model-item', { hasText: 'Opus 5.5' }).click()
-  await expect(picker.locator('.picker-label')).toContainText('Opus 5.5')
+  await picker.locator('.picker-model-item', { hasText: 'Opus 5.6' }).click()
+  await expect(picker.locator('.picker-label')).toContainText('Opus 5.6')
   await expect.poll(() => savedPayloads.at(-1)?.chat_model).toBe('opus|medium')
 })
 
