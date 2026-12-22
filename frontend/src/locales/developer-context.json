@@ -10447,7 +10447,7 @@
     "description": "AI panel answer action that asks the same question again."
   },
   "chat:panel.errorReset": {
-    "description": "Answer error card: when the usage limit lifts; a date with relative time, or the provider's own wording."
+    "description": "Answer error card: label beside the time the usage limit lifts."
   },
   "chat:panel.errorSettings": {
     "description": "Answer error card button that opens Settings > AI & Models."
