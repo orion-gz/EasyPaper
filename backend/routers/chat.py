@@ -56,6 +56,7 @@ from services.db import (
 from services.languages import language_name, resolve_output_language
 from services.library import save_chat_quote_image
 from services.auth import get_current_user
+from services.generation_errors import chat_error_payload
 from services.rate_limiter import enforce_rate_limit
 
 logger = logging.getLogger(__name__)
@@ -674,7 +675,8 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                         if task_status == "succeeded":
                             yield _sse("done", {"deferred": True, "retry_original": True})
                         else:
-                            yield _sse("error", {"message": "Chapter summary generation failed.", "task_id": task["id"]})
+                            yield _sse("error", {"code": (current or {}).get("last_error_code") or "generation_failed",
+                                                 "message": "Chapter summary generation failed.", "task_id": task["id"]})
                             yield _sse("done", {"failed": True})
 
                     return StreamingResponse(deferred_chapter_stream(), media_type="text/event-stream")
@@ -1007,7 +1009,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 yield _sse("a2ui", ui_surface)
             yield _sse("done", {"answer_message_id": answer_chat_id, "suggested_questions": suggested_questions})
         except Exception as exc:
-            yield _sse("error", {"code": "chat_stream_failed", "message": str(exc)})
+            yield _sse("error", chat_error_payload(exc))
             yield _sse("done", {"failed": True})
 
     return StreamingResponse(
@@ -1042,7 +1044,7 @@ async def _sse_answer(conversation: dict, announce: bool, tokens, save_answer, e
         answer_id = save_answer("".join(full_response).strip())
         yield _sse("done", {"answer_message_id": answer_id})
     except Exception as exc:
-        yield _sse("error", {"code": "chat_stream_failed", "message": str(exc)})
+        yield _sse("error", chat_error_payload(exc))
         yield _sse("done", {"failed": True})
 
 
@@ -1541,7 +1543,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 yield _sse("a2ui_status", {"state": "idle"})
             yield _sse("done", {"answer_message_id": answer_id})
         except Exception as exc:
-            yield _sse("error", {"code": "graph_chat_stream_failed", "message": str(exc)})
+            yield _sse("error", chat_error_payload(exc))
             yield _sse("done", {"failed": True})
 
     return _sse_response(graph_event_generator())
@@ -1822,7 +1824,7 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
                 yield _sse("a2ui_status", {"state": "idle"})
             yield _sse("done", {"answer_message_id": answer_chat_id})
         except Exception as exc:
-            yield _sse("error", {"code": "compare_chat_stream_failed", "message": str(exc)})
+            yield _sse("error", chat_error_payload(exc))
             yield _sse("done", {"failed": True})
 
     return _sse_response(event_generator())
