@@ -499,4 +499,83 @@ def test_ephemeral_a2ui_prompt_pins_answer_language():
     )
     assert "Japanese (ja)" in _build_a2ui_ephemeral_user_prompt(ctx_with_lang)
     assert "Japanese (ja)" in render_a2ui_skill_prompt("single", ephemeral=True, output_language="ja")
+    assert "Japanese (ja)" in render_a2ui_skill_prompt(
+        "single", ephemeral=True, allow_sandbox_visual=True, output_language="ja"
+    )
+
+
+@pytest.mark.asyncio
+async def test_run_post_answer_skill_html_first_compiles_visual_and_supports_dsl_fallback_and_policy():
+    skill = list_enabled_skills("single", {"enable_ui": True})[0]
+    seen = {}
+
+    async def fake_html_stream(system_prompt, history_messages, **_kw):
+        seen["system"] = system_prompt
+        seen["user"] = history_messages[-1]["content"]
+        yield (
+            '<visual title="Multi-Head Attention" caption="Parallel heads" height="320">\n'
+            "<style>.wrap { display: grid; gap: 8px; }</style>\n"
+            '<div class="wrap"><svg viewBox="0 0 320 120"><rect width="320" height="120" rx="8"/></svg>'
+            '<button class="ep-cite" data-ep-page="4">p. 4</button></div>\n'
+            "</visual>"
+        )
+
+    ctx_allowed = SkillRunContext(
+        surface_kind="single",
+        session_key="conv_html_1",
+        user_question="Draw Multi-Head Attention",
+        answer_text="MHA projects Q, K, V in parallel.",
+        focus_hint="MHA diagram",
+        allowed_doc_ids={"doc1"},
+        total_pages_by_doc={"doc1": 10},
+        default_doc_id="doc1",
+        allow_sandbox_visual=True,
+        surface_id="msg_html_1",
+        output_language="ko",
+    )
+    res_html = await run_post_answer_skill(skill, ctx_allowed, stream_fn=fake_html_stream)
+    assert res_html.status == "ok" and res_html.ui_surface is not None
+    assert res_html.ui_surface["components"][0]["type"] == "SandboxVisual"
+    assert res_html.ui_surface["components"][0]["title"] == "Multi-Head Attention"
+    assert "<visual" in seen["system"]
+    assert "Output ONLY ONE" in seen["user"]
+    assert "<visual" in seen["user"]
+    assert "Korean (ko)" in seen["user"]
+
+    # Fallback: when allow_sandbox_visual=True but model emits <a2ui> DSL, still compiles cleanly
+    async def fake_dsl_fallback(*_a, **_kw):
+        yield (
+            "<a2ui>\n"
+            'root = ArchitectureDiagram(title="Net", direction="BT", '
+            'nodes=[{id:"a", label:"In", kind:"input", page_num:1}, {id:"b", label:"Out", kind:"output"}], '
+            'edges=[{from:"a", to:"b"}])\n'
+            "</a2ui>"
+        )
+
+    res_dsl = await run_post_answer_skill(skill, ctx_allowed, stream_fn=fake_dsl_fallback)
+    assert res_dsl.status == "ok" and res_dsl.ui_surface is not None
+    assert res_dsl.ui_surface["components"][0]["type"] == "ArchitectureDiagram"
+
+    # Security: unsafe external script inside <visual> rejected
+    async def fake_unsafe_html(*_a, **_kw):
+        yield '<visual title="Bad"><script src="https://evil.test/x.js"></script><div>x</div></visual>'
+
+    res_bad = await run_post_answer_skill(skill, ctx_allowed, stream_fn=fake_unsafe_html)
+    assert res_bad.status == "failed" and res_bad.failure_reason == "validation_rejected"
+
+    # Policy: allow_sandbox_visual=False (e.g., local_only) must NOT accept raw <visual> HTML
+    ctx_blocked = SkillRunContext(
+        surface_kind="single",
+        session_key="conv_local_1",
+        user_question="Draw Multi-Head Attention",
+        answer_text="MHA projects Q, K, V.",
+        allowed_doc_ids={"doc1"},
+        total_pages_by_doc={"doc1": 10},
+        default_doc_id="doc1",
+        allow_sandbox_visual=False,
+        surface_id="msg_local_1",
+    )
+    res_blocked = await run_post_answer_skill(skill, ctx_blocked, stream_fn=fake_html_stream)
+    assert res_blocked.status == "failed" and res_blocked.failure_reason == "no_a2ui_block"
+
 

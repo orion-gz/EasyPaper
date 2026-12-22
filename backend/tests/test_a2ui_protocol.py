@@ -1023,6 +1023,85 @@ def test_architecture_diagram_supports_bt_direction_25d_stack_and_span():
     assert "stack" in prompt
 
 
+def test_extract_and_compile_html_visual_supports_visual_tag_and_html_fence_and_enforces_security():
+    from services.a2ui_protocol import (
+        compile_html_visual_surface_with_reason,
+        extract_html_visual_from_text,
+    )
+
+    raw_visual = (
+        '<visual title="Encoder Block" caption="Bottom-to-top flow" height="360">\n'
+        "<style>.box { border: 1px solid var(--ep-border); }</style>\n"
+        '<div class="box"><button class="ep-cite" data-ep-page="3">p. 3</button></div>\n'
+        "<script>window.easypaper.resize();</script>\n"
+        "</visual>"
+    )
+    meta, body = extract_html_visual_from_text(raw_visual)
+    assert meta == {"title": "Encoder Block", "caption": "Bottom-to-top flow", "height": 360}
+    assert body is not None
+
+    surface, reason = compile_html_visual_surface_with_reason(
+        raw_visual,
+        surface_id="vis_1",
+        allow_sandbox_visual=True,
+    )
+    assert reason is None and surface is not None
+    assert surface["rootId"] == "root"
+    comp = surface["components"][0]
+    assert comp["type"] == "SandboxVisual"
+    assert comp["title"] == "Encoder Block"
+    assert comp["caption"] == "Bottom-to-top flow"
+    assert comp["height"] == 360
+    assert ".box" in comp["css"]
+    assert "<style>" not in comp["html"]
+    assert "<script>" not in comp["html"]
+    assert "data-ep-page=\"3\"" in comp["html"]
+    assert "window.easypaper.resize();" in comp["js"]
+
+    # Fenced ```html full document boilerplate is unwrapped cleanly and <title> extracted
+    raw_fence = (
+        "```html\n"
+        "<!doctype html><html><head><title>Softmax Curve</title>"
+        "<style>svg{width:100%}</style></head>"
+        "<body><svg viewBox='0 0 200 80'><rect width='200' height='80'/></svg></body></html>\n"
+        "```"
+    )
+    surface_fence, reason_fence = compile_html_visual_surface_with_reason(
+        raw_fence,
+        surface_id="vis_2",
+        allow_sandbox_visual=True,
+    )
+    assert reason_fence is None and surface_fence is not None
+    comp2 = surface_fence["components"][0]
+    assert comp2["type"] == "SandboxVisual"
+    assert comp2["title"] == "Softmax Curve"
+    assert "<!doctype" not in comp2["html"].lower()
+    assert "<html" not in comp2["html"].lower()
+    assert "<svg" in comp2["html"]
+    assert "svg{width:100%}" in comp2["css"]
+    assert comp2["js"] == ""
+
+    # Disallowed sandbox policy rejects raw HTML cleanly
+    assert compile_html_visual_surface_with_reason(
+        raw_visual,
+        surface_id="vis_blocked",
+        allow_sandbox_visual=False,
+    ) == (None, "validation_rejected")
+
+    # Unsafe external script / iframe / fetch must be rejected (never silently stripped)
+    for bad in (
+        '<visual title="Bad"><script src="https://evil.test/x.js"></script><div>ok</div></visual>',
+        '<visual title="Bad"><iframe srcdoc="x"></iframe><div>ok</div></visual>',
+        '<visual title="Bad"><div>ok</div><script>fetch("https://evil.test")</script></visual>',
+    ):
+        assert compile_html_visual_surface_with_reason(
+            bad,
+            surface_id="vis_bad",
+            allow_sandbox_visual=True,
+        ) == (None, "validation_rejected")
+
+
+
 
 
 

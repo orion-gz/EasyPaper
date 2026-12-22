@@ -114,19 +114,53 @@ def test_get_skills_root_resolves_env_and_frozen_meipass(tmp_path, monkeypatch):
 
 
 def test_render_a2ui_skill_prompt_and_compile_reasons():
+    from services.a2ui_protocol import compile_html_visual_surface_with_reason
+
     prompt = build_a2ui_prompt_instructions("single", document_mode="research", allow_sandbox_visual=False)
     assert '"BT"' in prompt and "stack" in prompt and "SandboxVisual" not in prompt
+    prompt_with_sb = build_a2ui_prompt_instructions("single", document_mode="research", allow_sandbox_visual=True)
+    assert "SandboxVisual" in prompt_with_sb
     general = build_a2ui_prompt_instructions("single", document_mode="general", allow_sandbox_visual=False)
     assert "MatrixHeatmap" not in general
-    eph = render_a2ui_skill_prompt(
+
+    # Ephemeral + allow_sandbox_visual=False stays on declarative A2UI Line DSL
+    eph_decl = render_a2ui_skill_prompt(
+        "single",
+        allow_sandbox_visual=False,
+        allowed_docs=[{"doc_id": "doc1", "title": "Attention Is All You Need", "total_pages": 15}],
+        ephemeral=True,
+    )
+    assert "Output ONLY ONE valid `<a2ui>...</a2ui>` block" in eph_decl
+    assert "SandboxVisual" not in eph_decl
+    assert 'doc_id="doc1"' in eph_decl
+
+    # Ephemeral + allow_sandbox_visual=True switches to HTML-first visual template with verified example
+    eph_html = render_a2ui_skill_prompt(
         "single",
         allow_sandbox_visual=True,
         allowed_docs=[{"doc_id": "doc1", "title": "Attention Is All You Need", "total_pages": 15}],
         ephemeral=True,
+        output_language="ko",
     )
-    assert "Output ONLY ONE valid `<a2ui>...</a2ui>` block" in eph
-    assert "SandboxVisual" in eph
-    assert 'doc_id="doc1"' in eph
+    assert "<visual" in eph_html
+    assert "var(--ep-accent)" in eph_html
+    assert "data-ep-page" in eph_html
+    assert "window.easypaper.jumpPage" in eph_html
+    assert 'doc_id="doc1"' in eph_html
+    assert "Korean (ko)" in eph_html
+    assert "titles" in eph_html and "labels" in eph_html and "captions" in eph_html
+    assert "[Assistant Answer]" in eph_html and "[User Question]" in eph_html
+
+    visual_blocks = re.findall(r"<visual\b[\s\S]*?</visual>", eph_html, flags=re.IGNORECASE)
+    assert len(visual_blocks) >= 1
+    for idx, vblock in enumerate(visual_blocks):
+        vsurf, vreason = compile_html_visual_surface_with_reason(
+            vblock,
+            surface_id=f"html_example_{idx}",
+            allow_sandbox_visual=True,
+        )
+        assert vreason is None and vsurf is not None, f"HTML_VISUAL.md example #{idx} failed validation: {vreason}"
+        assert vsurf["components"][0]["type"] == "SandboxVisual"
 
     assert compile_and_validate_surface_with_reason(
         "", surface_id="s", allowed_doc_ids={"d"}, total_pages_by_doc={"d": 1},

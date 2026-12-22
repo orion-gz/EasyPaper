@@ -392,6 +392,18 @@ def _load_builtin_a2ui_body() -> str:
     raise FileNotFoundError("Built-in a2ui/SKILL.md could not be loaded")
 
 
+def _load_builtin_html_visual_body() -> str:
+    """Load the HTML-first visual template alongside `a2ui/SKILL.md`."""
+    candidates = [
+        get_skills_root() / "a2ui" / "HTML_VISUAL.md",
+        Path(__file__).resolve().parent.parent / "skills" / "a2ui" / "HTML_VISUAL.md",
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path.read_text(encoding="utf-8").strip()
+    raise FileNotFoundError("Built-in a2ui/HTML_VISUAL.md could not be loaded")
+
+
 def format_output_language_directive(output_language: str) -> str:
     """Build an explicit widget output-language directive when a target tag is provided."""
     out_lang = (output_language or "").strip()
@@ -476,6 +488,36 @@ def render_a2ui_skill_prompt(
                 lines.append(f'  - doc_id="{did}" ({title}{page_part})')
         if lines:
             docs_block = "\nAllowed doc_id values:\n" + "\n".join(lines)
+
+    if ephemeral and allow_sandbox_visual:
+        if surface_kind == "compare":
+            html_hint = (
+                "For multi-paper comparison, build a clean editorial side-by-side matrix, tradeoff visual, or interactive chart "
+                "using `.ep-card` / `.ep-grid` / inline SVG, and include `data-ep-doc` + `data-ep-page` on `.ep-cite` buttons."
+            )
+        elif surface_kind == "graph":
+            html_hint = (
+                "For research-graph synthesis, build a clean lineage timeline, relationship map SVG, or comparative synthesis visual "
+                "using `.ep-card` / inline SVG, and include `data-ep-doc` + `data-ep-page` on `.ep-cite` buttons."
+            )
+        elif document_mode == "general":
+            html_hint = (
+                f"For general document ({document_type}), build a clear structured visual (flowchart SVG, timeline, option comparison, "
+                "or interactive step/checklist view) with `.ep-cite` page-jump buttons."
+            )
+        else:
+            html_hint = (
+                f"For research document ({document_type}), prefer crisp inline SVG architecture diagrams, interactive parameter/equation "
+                "explorers (with `<input type=\"range\">` updating SVG curves), algorithm steppers, attention heatmaps, or metric breakdowns "
+                "using EasyPaper `--ep-*` tokens and `.ep-cite` page-jump buttons."
+            )
+        html_template = _load_builtin_html_visual_body()
+        rendered_html = (
+            html_template.replace("{{SURFACE_HINT}}", html_hint)
+            .replace("{{ALLOWED_DOCS}}", docs_block)
+            .replace("{{OUTPUT_LANGUAGE}}", format_output_language_directive(output_language))
+        )
+        return f"\n{rendered_html}" if not rendered_html.startswith("\n") else rendered_html
 
     sandbox_block = ""
     if allow_sandbox_visual:

@@ -10,7 +10,9 @@ from typing import Any, AsyncIterator, Callable, Dict, List, Literal, Optional, 
 
 from services.a2ui_protocol import (
     compile_and_validate_surface_with_reason,
+    compile_html_visual_surface_with_reason,
     extract_a2ui_from_text,
+    extract_html_visual_from_text,
 )
 from services.llm_client import ephemeral_session_id, stream_chat
 from services.skill_registry import (
@@ -33,6 +35,12 @@ _EPHEMERAL_A2UI_CLOSING_DIRECTIVE = (
     "Output ONLY ONE valid <a2ui>...</a2ui> block. "
     "Do not repeat the Markdown explanation or output <<<SQ>>>. "
     "Write all widget titles, labels, captions, and text in the language of [Assistant Answer] / [User Question]."
+)
+
+_EPHEMERAL_HTML_CLOSING_DIRECTIVE = (
+    'Output ONLY ONE self-contained <visual title="...">...</visual> HTML/SVG block. '
+    "Do not repeat the Markdown explanation or output <<<SQ>>>. "
+    "Write all visual titles, labels, captions, and text in the language of [Assistant Answer] / [User Question]."
 )
 
 _SLASH_PREFIX_RE = re.compile(
@@ -423,7 +431,12 @@ def _build_a2ui_ephemeral_user_prompt(ctx: SkillRunContext) -> str:
     if evidence_block:
         sections.append(f"[Supporting Evidence]\n{evidence_block}")
 
-    closing = f"{_EPHEMERAL_A2UI_CLOSING_DIRECTIVE}{format_output_language_directive(ctx.output_language)}"
+    base_closing = (
+        _EPHEMERAL_HTML_CLOSING_DIRECTIVE
+        if ctx.allow_sandbox_visual
+        else _EPHEMERAL_A2UI_CLOSING_DIRECTIVE
+    )
+    closing = f"{base_closing}{format_output_language_directive(ctx.output_language)}"
     sections.append(closing)
     return "\n\n".join(sections)
 
@@ -482,6 +495,38 @@ async def run_post_answer_skill(
             status="failed",
             failure_reason="timeout_or_error",
         )
+
+    if ctx.allow_sandbox_visual:
+        _, raw_html = extract_html_visual_from_text(raw)
+        if raw_html:
+            surface, reason = compile_html_visual_surface_with_reason(
+                raw,
+                surface_id=ctx.surface_id or "a2ui_skill",
+                allowed_doc_ids=ctx.allowed_doc_ids,
+                total_pages_by_doc=ctx.total_pages_by_doc,
+                valid_evidence_ids=ctx.valid_evidence_ids,
+                default_doc_id=ctx.default_doc_id,
+                allow_sandbox_visual=True,
+            )
+            if surface is None:
+                failure_reason = reason or "validation_rejected"
+                logger.warning(
+                    "a2ui html visual compile failed (surface=%s, reason=%s, chars=%d, snippet=%r)",
+                    ctx.surface_kind,
+                    failure_reason,
+                    len(raw_html),
+                    raw_html[:200],
+                )
+                return SkillResult(
+                    skill_name="a2ui",
+                    status="failed",
+                    failure_reason=failure_reason,
+                )
+            return SkillResult(
+                skill_name="a2ui",
+                status="ok",
+                ui_surface=surface,
+            )
 
     _, raw_a2ui = extract_a2ui_from_text(raw)
     if not raw_a2ui:
