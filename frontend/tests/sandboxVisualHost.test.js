@@ -138,5 +138,8 @@ test('buildSandboxSrcdoc injects editorial utility classes, jumpPage helper, and
   assert.match(html, /function jumpPage\s*\(/)
   assert.match(html, /jumpPage\s*:\s*jumpPage/)
   assert.match(html, /data-ep-page/)
+  // Root <html> must paint an opaque --ep-bg canvas + matching color-scheme so dark-mode iframes never flash white
+  assert.match(html, /html\s*\{[\s\S]*color-scheme:\s*var\(--ep-color-scheme/)
+  assert.match(html, /html\s*\{[\s\S]*background:\s*var\(--ep-bg/)
 })
 

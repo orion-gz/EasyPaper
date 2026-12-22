@@ -55,28 +55,31 @@ function serializeThemeVars(themeTokens) {
 
 export function readEasyPaperThemeTokens() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return {}
-  const style = window.getComputedStyle(document.body || document.documentElement)
+  const body = document.body || document.documentElement
+  const isLight = Boolean(body?.classList?.contains('light-theme'))
+  const style = window.getComputedStyle(body)
   const pick = (name, fallback) => {
     const v = style.getPropertyValue(name).trim()
     return v || fallback
   }
-  const border = pick('--chat-border', pick('--border-strong', pick('--border', '#334155')))
-  const text = pick('--chat-text', pick('--text-primary', '#e2e8f0'))
+  const text = pick('--chat-text', pick('--text-primary', isLight ? '#0f172a' : '#f3f4f6'))
+  const bg = pick('--chat-bg', pick('--bg-base', isLight ? '#f8fafc' : '#06050a'))
   return {
-    '--ep-bg': pick('--chat-bg', pick('--bg-base', '#0f172a')),
-    '--ep-surface': pick('--bg-surface', '#1e293b'),
-    '--ep-elevated': pick('--bg-elevated', '#273449'),
-    '--ep-well': `color-mix(in srgb, ${text} 4.5%, transparent)`,
+    '--ep-color-scheme': isLight ? 'light' : 'dark',
+    '--ep-bg': bg,
+    '--ep-surface': pick('--bg-surface', isLight ? '#ffffff' : '#0d0b16'),
+    '--ep-elevated': pick('--bg-elevated', isLight ? '#f1f5f9' : '#171426'),
+    '--ep-well': `color-mix(in srgb, ${text} 5%, transparent)`,
     '--ep-hover': pick('--bg-hover', `color-mix(in srgb, ${text} 8%, transparent)`),
     '--ep-text': text,
-    '--ep-text-secondary': pick('--text-secondary', '#94a3b8'),
-    '--ep-text-muted': pick('--text-muted', '#64748b'),
-    '--ep-border': border,
-    '--ep-border-subtle': `color-mix(in srgb, ${border} 58%, transparent)`,
-    '--ep-accent': pick('--control-accent', pick('--accent', '#3b82f6')),
+    '--ep-text-secondary': pick('--text-secondary', isLight ? '#475569' : '#a1a1aa'),
+    '--ep-text-muted': pick('--text-muted', isLight ? '#64748b' : '#9ca3af'),
+    '--ep-border': `color-mix(in srgb, ${text} 16%, transparent)`,
+    '--ep-border-subtle': `color-mix(in srgb, ${text} 9%, transparent)`,
+    '--ep-accent': pick('--control-accent', pick('--accent', '#2563eb')),
     '--ep-on-accent': pick('--on-accent', '#ffffff'),
     '--ep-info': pick('--info', '#0ea5e9'),
-    '--ep-success': pick('--success', '#22c55e'),
+    '--ep-success': pick('--success', '#10b981'),
     '--ep-warning': pick('--warning', '#f59e0b'),
     '--ep-error': pick('--error', '#ef4444'),
     '--ep-font': pick('--font-body', pick('--font-sans', 'system-ui, -apple-system, sans-serif')),
@@ -101,12 +104,21 @@ export function buildSandboxSrcdoc({ html = '', css = '', js = '', themeTokens =
 ${varsCss}
 }
 *, *::before, *::after { box-sizing: border-box; }
-html, body {
+html {
   margin: 0;
   padding: 0;
   height: auto;
   min-height: 0;
-  background: transparent;
+  color-scheme: var(--ep-color-scheme, dark);
+  background: var(--ep-bg, #0d0b16);
+  overflow-x: hidden;
+}
+body {
+  margin: 0;
+  padding: 0;
+  height: auto;
+  min-height: 0;
+  background: var(--ep-surface, transparent);
   color: var(--ep-text, inherit);
   font-family: var(--ep-font, system-ui, -apple-system, sans-serif);
   font-size: 13px;
@@ -477,11 +489,13 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
     allowNextLoad = true
     errorBanner.classList.add('hidden')
     errorBanner.textContent = ''
+    const themeTokens = readEasyPaperThemeTokens()
+    iframe.style.colorScheme = themeTokens['--ep-color-scheme'] || 'dark'
     iframe.srcdoc = buildSandboxSrcdoc({
       html: component.html || '',
       css: component.css || '',
       js: component.js || '',
-      themeTokens: readEasyPaperThemeTokens(),
+      themeTokens,
       channelToken,
     })
   }
@@ -567,8 +581,10 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
         return
       }
       try {
+        const themeTokens = readEasyPaperThemeTokens()
+        iframe.style.colorScheme = themeTokens['--ep-color-scheme'] || 'dark'
         iframe.contentWindow?.postMessage(
-          { token: channelToken, type: 'ep:theme', tokens: readEasyPaperThemeTokens() },
+          { token: channelToken, type: 'ep:theme', tokens: themeTokens },
           '*',
         )
       } catch { /* ignore */ }
