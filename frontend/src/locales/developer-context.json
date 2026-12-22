@@ -10446,8 +10446,14 @@
   "chat:panel.regenerate": {
     "description": "AI panel answer action that asks the same question again."
   },
-  "chat:panel.error": {
-    "description": "Prefix of the inline AI panel error bubble; the error message follows."
+  "chat:panel.errorReset": {
+    "description": "Answer error card: when the usage limit lifts; a date with relative time, or the provider's own wording."
+  },
+  "chat:panel.errorSettings": {
+    "description": "Answer error card button that opens Settings > AI & Models."
+  },
+  "chat:panel.errorDetail": {
+    "description": "Answer error card disclosure holding the provider's raw error text."
   },
   "chat:panel.askSelection": {
     "description": "Floating button shown over text selected inside an AI answer; quotes the selection into the next question."
@@ -12326,5 +12332,68 @@
   },
   "errors:general_document_mode_disabled": {
     "description": "Error when a request targets General Mode while the general_document_mode feature flag is disabled."
+  },
+  "errors:quota_exceeded": {
+    "description": "Answer error card: the account's usage quota is used up."
+  },
+  "errors:insufficient_credits": {
+    "description": "Answer error card: the provider account has no credits, balance or spend limit left."
+  },
+  "errors:client_outdated": {
+    "description": "Answer error card: the AI CLI must be updated before it can serve the request."
+  },
+  "errors:context_too_long": {
+    "description": "Answer error card: the prompt exceeds the model's context window."
+  },
+  "errors:api_key_missing": {
+    "description": "Answer error card: the selected API provider has no saved key."
+  },
+  "errors:cli_not_installed": {
+    "description": "Answer error card: the selected CLI's executable does not exist."
+  },
+  "errors:app_rate_limited": {
+    "description": "Answer error card: EasyPaper's own per-user request limit was hit."
+  },
+  "errors:title.quota_exceeded": {
+    "description": "Answer error card title: Usage limit reached."
+  },
+  "errors:title.insufficient_credits": {
+    "description": "Answer error card title: Not enough credits."
+  },
+  "errors:title.unsupported_model": {
+    "description": "Answer error card title: Model selection error."
+  },
+  "errors:title.client_outdated": {
+    "description": "Answer error card title: Update required."
+  },
+  "errors:title.authentication_failed": {
+    "description": "Answer error card title: Sign-in required."
+  },
+  "errors:title.api_key_missing": {
+    "description": "Answer error card title: API key missing."
+  },
+  "errors:title.cli_not_installed": {
+    "description": "Answer error card title: CLI not installed."
+  },
+  "errors:title.external_processing_blocked": {
+    "description": "Answer error card title: Local processing only."
+  },
+  "errors:title.network_error": {
+    "description": "Answer error card title: Connection failed."
+  },
+  "errors:title.rate_limited": {
+    "description": "Answer error card title: Too many requests."
+  },
+  "errors:title.context_too_long": {
+    "description": "Answer error card title: Too much to read at once."
+  },
+  "errors:title.provider_unavailable": {
+    "description": "Answer error card title: AI service unavailable."
+  },
+  "errors:title.timeout": {
+    "description": "Answer error card title: No response in time."
+  },
+  "errors:title.generic": {
+    "description": "Answer error card title: Unknown error."
   }
 }

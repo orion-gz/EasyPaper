@@ -91,6 +91,25 @@ body.ai-panel-resizing iframe { pointer-events: none; }
 .ai-panel-readonly[hidden] { display: none; }
 
 .ai-panel-messages { flex: 1 1 auto; min-height: 0; }
+
+/* ── Answer error card (errorCard.js) ── */
+.chat-error-card {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-md);
+  background: var(--bg-elevated); color: var(--text-primary);
+}
+.chat-error-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
+.chat-error-head svg { flex-shrink: 0; color: var(--warning); }
+.chat-error-provider { margin-inline-start: auto; font-size: 11px; color: var(--text-muted); }
+.chat-message .chat-error-card p { margin: 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.chat-message .chat-error-card .chat-error-reset { font-size: 12px; color: var(--text-secondary); }
+.chat-error-command { align-self: flex-start; padding: 3px 8px; border-radius: var(--radius-sm); background: var(--bg-hover); font-family: var(--font-mono); font-size: 12px; user-select: all; }
+.chat-error-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-error-actions .chat-retry-message-btn { margin-top: 0; }
+.chat-error-actions .chat-retry-message-btn:hover { background: var(--bg-hover); }
+.chat-error-detail { font-size: 12px; color: var(--text-secondary); }
+.chat-error-detail summary { cursor: pointer; }
+.chat-message .chat-error-card .chat-error-detail pre { margin: 6px 0 0; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 11px; line-height: 1.5; }
 .ai-panel-composer { flex-shrink: 0; }
 /* A board can bring a dozen papers: three rows, and half of the fourth to show that they scroll. */
 .ai-panel-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; max-height: 108px; overflow-y: auto; }

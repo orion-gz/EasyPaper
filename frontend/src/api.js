@@ -8,7 +8,14 @@ async function apiError(response, fallback = '') {
   const err = new Error(errorMessage(payload, fallback))
   err.status = response.status
   err.code = payload?.detail?.code || payload?.code
+  err.params = payload?.detail?.params || payload?.params
   return err
+}
+
+// The server itself could not be reached (or went away mid-answer), unlike an error it reported.
+function serverUnreachable(error) {
+  if (error.name !== 'AbortError') error.code = 'network'
+  throw error
 }
 
 export async function getLanguagesAPI() {
@@ -704,7 +711,10 @@ async function _consumeChatStreamResponse(res, { onToken, onDone, onError, onEve
       if (payload?.delta && typeof onToken === 'function') onToken(payload.delta)
     } else if (eventName === 'error') {
       failed = true
-      if (typeof onError === 'function') onError(new Error(payload?.message || 'Chat stream failed'))
+      if (typeof onError === 'function') {
+        onError(Object.assign(new Error(payload?.message || 'Chat stream failed'),
+          { code: payload?.code, params: payload?.params, detail: payload?.message }))
+      }
     } else if (eventName === 'done' && payload?.retry_original) {
       retryOriginal = true
       if (typeof onRetryOriginal === 'function') onRetryOriginal()
@@ -743,7 +753,7 @@ async function _consumeChatStreamResponse(res, { onToken, onDone, onError, onEve
   }
 
   while (true) {
-    const { value, done } = await reader.read()
+    const { value, done } = await reader.read().catch(serverUnreachable)
     if (done) break
     buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
     consume()
@@ -791,7 +801,7 @@ export function streamEvents(path, body, { onToken, onDone, onError, onEvent = n
       const res = await fetch(API_BASE + path, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: requestBody,
         signal: controller.signal,
-      })
+      }).catch(serverUnreachable)
       if (!res.ok) { failed = true; onError(await apiError(res)); return }
       const outcome = await _consumeChatStreamResponse(res, { onToken, onDone, onError, onEvent })
       if (outcome.retryOriginal && !outcome.failed && !controller.signal.aborted) {

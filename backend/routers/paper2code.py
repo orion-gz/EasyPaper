@@ -24,6 +24,7 @@ from services.document_tasks import get_task
 from services.llm_client import ephemeral_session_id, get_sent_evidence, stream_with_override
 from services.ownership import require_owned_document as require_document_owner
 from services.processing_policy import ensure_processing_allowed, provider_is_local
+from services.generation_errors import chat_error_payload
 from services.rate_limiter import enforce_rate_limit
 
 router = APIRouter()
@@ -1099,7 +1100,7 @@ async def stream_paper2code_chat(
             yield _sse("verification", verification)
             yield _sse("done", {"answer_message_id": answer_message_id})
         except Exception as exc:
-            yield _sse("error", {"code": "chat_stream_failed", "message": str(exc)})
+            yield _sse("error", chat_error_payload(exc))
             yield _sse("done", {"failed": True})
 
     return StreamingResponse(
