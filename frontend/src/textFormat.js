@@ -5,6 +5,7 @@
 // Notes 요약 탭에서도 그대로 재사용하려고 별도 모듈로 뺐다.
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
+import { t } from './i18n.js'
 
 const INDENT_MARK = String.fromCharCode(0xE000)
 
@@ -22,12 +23,12 @@ export function linkPageCitations(html, totalPages, id = null) {
     const start = Number(startText)
     const end = Number(endText)
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > maximum) return match
-    return `<button type="button" class="chat-page-citation" data-page-citation="${start}" data-page-citation-end="${end}" title="${start}–${end}페이지로 이동">[pp.${start}-${end}]</button>`
+    return `<button type="button" class="chat-page-citation" data-page-citation="${start}" data-page-citation-end="${end}" title="${t('viewer:goToPage', { page: `${start}–${end}` })}">[pp.${start}-${end}]</button>`
   })
   return rangeLinked.replace(/\[p\.(\d+)\]/gi, (match, pageText) => {
     const page = Number(pageText)
     if (!Number.isInteger(page) || page < 1 || page > maximum) return match
-    return `<button type="button" class="chat-page-citation" data-page-citation="${page}"${id ? ` data-evidence-id="${id}"` : ''} title="${page}페이지로 이동">[p.${page}]</button>`
+    return `<button type="button" class="chat-page-citation" data-page-citation="${page}"${id ? ` data-evidence-id="${id}"` : ''} title="${t('viewer:goToPage', { page })}">[p.${page}]</button>`
   })
 }
 

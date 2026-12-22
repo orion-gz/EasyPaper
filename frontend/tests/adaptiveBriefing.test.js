@@ -120,6 +120,18 @@ test('review answers stay folded, last before reading and first after it', () =>
   assert.ok(after.indexOf('Why?') < after.indexOf('Idea') && after.indexOf('Top') < after.indexOf('Why?'))
 })
 
+test('the reading path comes first until the paper is read', () => {
+  const data = { headline: 'Top', sections: [
+    { id: 'idea', kind: 'prose', content: 'Idea' },
+    { id: 'reading_path', kind: 'bullets', title: 'Path', items: [{ title: 'Table 1', pages: '3', focus: 'speed' }] },
+    { id: 'review', kind: 'quiz', title: 'Review', items: [{ question: 'Why?', answer: 'Because' }] },
+  ] }
+  const order = options => ['Top', 'Idea', 'Table 1', 'Why?']
+    .map(text => [render(data, options).indexOf(text), text]).sort(([a], [b]) => a - b).map(([, text]) => text)
+  assert.deepEqual(order(), ['Top', 'Table 1', 'Idea', 'Why?'])
+  assert.deepEqual(order({ finished: true }), ['Top', 'Why?', 'Idea', 'Table 1'])
+})
+
 test('suggested questions are buttons only where they can be asked', () => {
   const data = { sections: [], suggested_questions: ['Is a < b "always"?'] }
   assert.match(render(data, { askable: true }), /<button[^>]*data-brief-question="Is a &lt; b &quot;always&quot;\?"/)

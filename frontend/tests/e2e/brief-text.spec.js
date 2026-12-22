@@ -120,7 +120,7 @@ test('a suggested question waits in the AI panel below an existing draft', async
 test('marking a paper as read leads to the review', async ({ page }) => {
   await setUp(page, [paper('one')])
   const reader = await openToolbarBrief(page)
-  await expect(brief(reader).locator('.primer-label').first()).toHaveText('연구 문제')
+  await expect(brief(reader).locator('.primer-label').first()).toHaveText('읽는 순서')
   await reader.locator('#primer-close-btn').click()
   await evaluateReader(page, () => document.querySelector('#viewer-read-toggle-btn').click())
   await reader.locator('.toast-action-btn').click()

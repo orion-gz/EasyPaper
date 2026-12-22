@@ -3869,12 +3869,6 @@
   "common:legacy.ui.1109": {
     "description": "Shared runtime-composed interface text."
   },
-  "common:legacy.ui.1110": {
-    "description": "Shared runtime-composed interface text."
-  },
-  "common:legacy.ui.1111": {
-    "description": "Shared runtime-composed interface text."
-  },
   "common:login.heading": {
     "description": "Academic paper translation"
   },
@@ -8437,7 +8431,7 @@
     "description": "Viewer floating Focus mode toggle; Shift+F keyboard shortcut."
   },
   "viewer:goToPage": {
-    "description": "PDF viewer outline or page navigation label."
+    "description": "PDF viewer outline or page navigation label, also the tooltip of page links in AI answers and briefings. {{page}} is a page or a range such as 4–6."
   },
   "viewer:kebab.sectionActions": {
     "description": "Section heading inside the viewer overflow menu for translation operations and cache management."

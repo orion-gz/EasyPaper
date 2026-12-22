@@ -24,8 +24,8 @@ export function adaptiveBriefingSummary(data) {
 }
 
 /**
- * `totalPages` turns page references into links, `finished` moves the review to the top and `askable`
- * turns the suggested questions into buttons. bindAdaptiveBriefing handles the clicks.
+ * `totalPages` turns page references into links and `askable` the suggested questions into buttons.
+ * The reading path comes first, or the review once the paper is `finished`. bindAdaptiveBriefing handles the clicks.
  */
 export function renderAdaptiveBriefingHtml(data, {
   totalPages = 0, finished = false, askable = false, t = translate,
@@ -99,10 +99,8 @@ export function renderAdaptiveBriefingHtml(data, {
   const headline = data.headline
     ? `<div class="primer-hook-section"><p class="primer-hook-text">${rich(data.headline)}</p></div>`
     : ''
-  const isReview = section => section.kind === 'quiz'
-  const ordered = finished
-    ? [...data.sections.filter(isReview), ...data.sections.filter(section => !isReview(section))]
-    : data.sections
+  const leads = section => finished ? section.kind === 'quiz' : section.id === 'reading_path'
+  const ordered = [...data.sections.filter(leads), ...data.sections.filter(section => !leads(section))]
   const sections = ordered.map(section => `
     <section class="primer-adaptive-section" data-kind="${escape(section.kind || 'prose')}">
       <div class="primer-label"><span>${escape(section.title || section.id)}</span></div>
