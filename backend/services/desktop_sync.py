@@ -151,6 +151,8 @@ class DesktopSync:
                 async with gate.exclusive(username):
                     local = await run_in_threadpool(sync.export_snapshot, username, root / 'local.zip', manager.offline(target))
                     expected_raw = sync.raw_fingerprint(username)
+                if 'glossary' not in remote.get('capabilities', []):
+                    local.pop('glossary')
                 previous = sync.peer_state(username, remote['account'])
                 if manager.offline(target):
                     local['sync']['scope'] = 'user-data'
@@ -266,6 +268,8 @@ class DesktopSync:
                 current = await run_in_threadpool(sync.export_snapshot, username, root / 'current.zip', manager.offline(target))
                 expected_raw = sync.raw_fingerprint(username)
                 sent = await run_in_threadpool(sync.read_snapshot, root / 'request.zip')
+                if 'glossary' not in sent:  # The server does not support it: not part of this exchange.
+                    current.pop('glossary')
                 if sent['sync'].get('scope') == 'user-data':
                     received['files'].update(received['sync'].get('cached_files', {}))
                     await run_in_threadpool(sync.write_snapshot, received,

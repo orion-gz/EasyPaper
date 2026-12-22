@@ -4668,7 +4668,7 @@
     "description": "Desktop remote connection offline library option: accessServer"
   },
   "desktop:acknowledgeDeletion": {
-    "description": "Desktop connection and synchronization interface: I understand that the selected library, including its notes and history, will be replaced."
+    "description": "Desktop connection and synchronization interface: I understand that the selected library, including its notes, history and glossary, will be replaced."
   },
   "desktop:actionHelp": {
     "description": "Two-way desktop library synchronization: Saving this choice does not delete data. After signing in, preview and confirm the synchronization. Account credentials and AI settings stay on each device."
@@ -4707,10 +4707,10 @@
     "description": "Two-way desktop library synchronization: Combine both libraries. After the first synchronization, edits and deletions are reflected in both directions. Conflicting changes will not be overwritten automatically."
   },
   "desktop:confirmReplaceLocal": {
-    "description": "Two-way desktop library synchronization: Delete the existing local library and replace it with the server library, including notes and history. The server library is kept. This requires your confirmation."
+    "description": "Two-way desktop library synchronization: Delete the existing local library and replace it with the server library, including notes, history and your glossary. The server library is kept. This requires your confirmation."
   },
   "desktop:confirmReplaceRemote": {
-    "description": "Two-way desktop library synchronization: Delete the existing server library and replace it with this computer’s library, including notes and history. This affects the signed-in server account. This requires your confirmation."
+    "description": "Two-way desktop library synchronization: Delete the existing server library and replace it with this computer’s library, including notes, history and your glossary. This affects the signed-in server account. This requires your confirmation."
   },
   "desktop:confirmSync": {
     "description": "Two-way desktop library synchronization: Confirm and synchronize"
@@ -4914,7 +4914,7 @@
     "description": "Two-way desktop library synchronization: Changes conflict. Automatic overwriting has stopped. Review both libraries, then retry or explicitly select which side should replace the other."
   },
   "desktop:syncHelp": {
-    "description": "Two-way desktop library synchronization: Sync saved documents, originals, translations, notes and reading records in both directions without adding duplicate copies. Concurrent edits stop for your decision. Both the app and server must support synchronization."
+    "description": "Two-way desktop library synchronization: Sync saved documents, originals, translations, notes, reading records and your glossary in both directions without adding duplicate copies. Concurrent edits stop for your decision. Both the app and server must support synchronization."
   },
   "desktop:syncNow": {
     "description": "Two-way desktop library synchronization: Preview synchronization"
@@ -7595,6 +7595,27 @@
   "settings:prompt.text": {
     "description": "Translation prompt editor: Source text"
   },
+  "settings:glossary.title": {
+    "description": "Heading and accessible name of the list of the user's own translation terms"
+  },
+  "settings:glossary.hint": {
+    "description": "Help above the glossary textarea: line format, one list per target language, existing translations do not change"
+  },
+  "settings:glossary.placeholder": {
+    "description": "Example line in the empty glossary textarea"
+  },
+  "settings:glossary.save": {
+    "description": "Button that saves the glossary"
+  },
+  "settings:glossary.saved": {
+    "description": "Status after the glossary was saved"
+  },
+  "settings:glossary.badLines": {
+    "description": "Error naming the lines that are not in the source = translation format; lines is a comma-separated list of line numbers"
+  },
+  "settings:glossary.saveFailed": {
+    "description": "Error when the server refuses the glossary; the usual cause is too many terms"
+  },
   "settings:prompt.title": {
     "description": "Translation prompt editor: Translation prompt"
   },
@@ -8108,6 +8129,9 @@
   },
   "viewer:comfort.findCommand": {
     "description": "Find in document"
+  },
+  "viewer:comfort.passageResult": {
+    "description": "Command palette group of matches inside the text of documents"
   },
   "viewer:comfort.memoResult": {
     "description": "Memo"

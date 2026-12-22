@@ -2,12 +2,14 @@
 import json
 from services.db import get_db, db_search_documents, _escape_like
 from services.conversations import legacy_conversation_id
+from services.library_passages import search_passages
 
 
 def search_workspace(username: str, query: str, mode: str) -> list[dict]:
     query = query.strip()
     if query:
-        docs = db_search_documents(username, query, document_mode=mode, limit=20)
+        # Text inside a document comes back as passages, with its page.
+        docs = db_search_documents(username, query, document_mode=mode, limit=20, body=False)
     else:
         with get_db() as conn:
             rows = conn.execute(
@@ -33,6 +35,7 @@ def search_workspace(username: str, query: str, mode: str) -> list[dict]:
             (username, mode, '%' + _escape_like(query) + '%'),
         ).fetchall()
     results.extend(memo_results)
+    results.extend(search_passages(username, query, mode))
     for row in questions:
         results.append({'kind': 'question', 'doc_id': row['doc_id'], 'title': row['filename'], 'text': _snippet(row['content'], query), 'question': row['question_index'],
                         'conversation_id': row['conversation_id'] or legacy_conversation_id(row['doc_id']), 'message_id': row['id']})

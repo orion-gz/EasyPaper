@@ -1021,9 +1021,10 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
 OUTSIDE_NOTE_TIMEOUT = 6  # seconds the OpenAlex check may delay saving an answer
 
 
-async def _sse_answer(conversation: dict, announce: bool, tokens, save_answer, events=(), finish=None):
+async def _sse_answer(conversation: dict, announce: bool, tokens, save_answer, events=(), finish=None, closing=None):
     """Stream model tokens as `answer` events into a conversation; save the answer at the end.
-    `events` are (name, payload) pairs sent after `conversation`; `finish(answer)` may return a last delta."""
+    `events` are (name, payload) pairs sent after `conversation`; `finish(answer)` may return a last delta;
+    `closing(answer_id)` returns the pairs sent once the answer is saved."""
     if announce:
         yield _sse("conversation", {key: conversation[key] for key in ("id", "kind", "target", "title")})
     for name, payload in events:
@@ -1042,6 +1043,8 @@ async def _sse_answer(conversation: dict, announce: bool, tokens, save_answer, e
                 full_response.append(extra)
                 yield _sse("answer", {"delta": extra})
         answer_id = save_answer("".join(full_response).strip())
+        for name, payload in closing(answer_id) if closing else ():
+            yield _sse(name, payload)
         yield _sse("done", {"answer_message_id": answer_id})
     except Exception as exc:
         yield _sse("error", chat_error_payload(exc))
@@ -1830,6 +1833,40 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
     return _sse_response(event_generator())
 
 
+INDEX_CATCH_UP_TIMEOUT = 5  # seconds a library question waits for documents that still lack a search index
+
+
+async def _library_passages(username: str, data: PageChatRequest, question: str, external: bool) -> List[dict]:
+    """Excerpts from the library's own text for this question. The selection, else the visible list, sets the scope."""
+    from config import get_chat_model, get_chat_provider
+    from services import library_passages as passages
+    from services.context_retrieval import expand_query_keywords
+
+    question = normalize_quote_markers(question)
+    terms = passages.question_terms(question)
+    if not terms:
+        return []
+    try:
+        await asyncio.wait_for(asyncio.to_thread(passages.index_missing_documents, username), INDEX_CATCH_UP_TIMEOUT)
+    except asyncio.TimeoutError:
+        pass  # the thread goes on; the next question sees the rest
+    scope = {"doc_ids": data.selected_doc_ids or data.visible_doc_ids, "external": external}
+    ollama = get_chat_provider() == "ollama"
+    keywords: List[str] = []
+    if not ollama or (get_chat_model() or "").strip():
+        language = await asyncio.to_thread(passages.language_to_search, username, data.mode, terms, **scope)
+        if language:
+            keywords = await expand_query_keywords(
+                question, language, doc={"processing_policy": "inherit"}, session_id="library",
+                extra_instruction=" If it only asks to organise, count or recommend items, not about what they say, return NONE.")
+            if [word.casefold() for word in keywords] == ["none"]:
+                return []
+    # The page context already takes 12k characters of Ollama's budget.
+    size = {"budget": 4_000} if ollama else {}
+    return await asyncio.to_thread(
+        passages.retrieve_library_passages, username, data.mode, terms, extra_terms=keywords, **scope, **size)
+
+
 @router.post("/chat/page/stream")
 async def chat_page_stream(data: PageChatRequest, current_user: str = Depends(get_current_user)):
     """라이브러리·홈·기록·노트 화면 대화. 화면 데이터는 서버가 만들어 매 질문의 블록으로 보낸다."""
@@ -1844,6 +1881,12 @@ async def chat_page_stream(data: PageChatRequest, current_user: str = Depends(ge
         current_user, data.kind, data.mode,
         PageState(tuple(data.selected_doc_ids), tuple(data.visible_doc_ids), data.period_days),
         external=external)
+    evidence: List[dict] = []
+    if data.kind == "library":
+        try:
+            evidence = await _library_passages(current_user, data, latest_question, external)
+        except Exception:  # the question can still be answered from the list
+            logger.exception("library passage search failed")
     conversation = conversation or await asyncio.to_thread(
         create_conversation, current_user, data.kind, data.mode, conversation_title(latest_question))
     conv_id = conversation["id"]
@@ -1879,10 +1922,34 @@ async def chat_page_stream(data: PageChatRequest, current_user: str = Depends(ge
             except Exception:
                 logging.getLogger(__name__).exception("outside papers note failed")
                 return ""
+    from services.library_passages import PASSAGE_RULE, CitedAnswer, restore_library_passages
+    # The rule travels with the excerpts: a resumed CLI session never gets a changed system prompt.
     tokens = stream_chat(system_prompt, history_messages,
-                         session_id=conversation["session_key"], config_group="chat", turn_header=context.text)
+                         session_id=conversation["session_key"], config_group="chat",
+                         turn_header=f"{context.text}\n\n{PASSAGE_RULE}" if evidence else context.text,
+                         turn_evidence=evidence)
     if finish:
         tokens = until_marker(tokens, tail)
+    closing = None
+    if data.kind == "library":
+        async def restore(labels: List[str]) -> List[dict]:
+            from config import get_chat_provider
+            from services.llm_client import get_sent_evidence
+            sent = get_sent_evidence(conversation["session_key"], get_chat_provider())
+            wanted = {label: sent[label] for label in labels if label in sent}
+            return await asyncio.to_thread(restore_library_passages, current_user, data.mode, wanted, external)
+
+        answer = CitedAnswer(evidence, restore)
+        tokens = answer.stream(tokens)
+
+        def closing(answer_id):
+            cited, verification = answer.result()
+            if not answer_id or not (cited or verification["risks"]):
+                return []
+            db_save_chat_verification(answer_id, verification)
+            db_save_chat_evidence(answer_id, "", cited, verification)
+            return [("evidence", {"answer_message_id": answer_id, "items": cited}), ("verification", verification)]
+
     events = [("excluded", {"count": context.local_only_hidden})] if context.local_only_hidden else ()
     return _sse_response(_sse_answer(conversation, not data.conversation_id, tokens, save_answer,
-                                     events=events, finish=finish))
+                                     events=events, finish=finish, closing=closing))

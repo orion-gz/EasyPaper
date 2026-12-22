@@ -14,7 +14,7 @@ import tempfile
 import uuid
 import zipfile
 
-from services import data_transfer as transfer, db
+from services import data_transfer as transfer, db, glossary
 
 PROTOCOL = 1
 # Documents and derived artifacts belong to the server in offline mode.
@@ -114,7 +114,10 @@ def content(manifest):
     # not account-owned edits. Their canonical identities carry the relations.
     for table in ('concepts', 'concept_edges'):
         tables[table] = [comparable(table, row) for row in tables[table]]
-    return {'tables': tables, 'files': manifest['files']}
+    result = {'tables': tables, 'files': manifest['files']}
+    if 'glossary' in manifest:  # The order of terms is a display choice of each device.
+        result['glossary'] = sorted([lang, dumps(term)] for (lang, _), term in glossary.by_term(manifest['glossary']).items())
+    return result
 
 
 def comparable(table, row):
@@ -237,6 +240,10 @@ class CanonicalExport:
             if r.get('id') is not None
         }
         live_sync_doc_ids = set(sync_pages_by_doc)
+        # The other language settings stay on each device. A top-level key, unlike
+        # a table column, is ignored by versions that do not know the glossary.
+        language_settings = manifest['tables']['user_language_settings']
+        manifest['glossary'] = json.loads(language_settings[0]['glossary'] or '{}') if language_settings else {}
         for table, rows in manifest['tables'].items():
             if table in PREFERENCES or table == 'reparse_previews':
                 manifest['tables'][table] = []
@@ -334,6 +341,10 @@ def index_rows(table, rows):
 def merge_snapshots(base, local, remote):
     """Three-way record merge. Concurrent edits/deletion-vs-edit stop safely."""
     result = copy.deepcopy(remote)
+    if 'glossary' in local and 'glossary' in remote:
+        result['glossary'] = glossary.merge((base or {}).get('glossary'), local['glossary'], remote['glossary'])
+    else:  # A missing glossary means "not supported", never "everything deleted".
+        result.pop('glossary', None)
     conflicts = []
     base = base or {'tables': {table: [] for table in transfer.TABLES}, 'files': {}}
     for table in transfer.TABLES:
@@ -493,6 +504,10 @@ def exchange(username, incoming, destination_dir):
         expected_raw = raw_fingerprint(username)
         if policy != 'merge' and meta.get('expected_remote') != fingerprint(current):
             raise SyncConflict([{'table': 'confirmation', 'key': 'server changed since preview'}])
+        if 'glossary' not in local:
+            # An older app. A glossary it never received must not enter the checkpoint:
+            # after an update its own list would look like the user deleted ours.
+            current.pop('glossary', None)
         if offline:
             merged = offline_merge(previous['manifest'] if previous else None, local, current, policy)
         elif policy == 'replace_local':

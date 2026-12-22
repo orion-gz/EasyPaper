@@ -418,7 +418,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       return node
     }
     const stale = message.stale ? `<span class="chat-stale-revision-badge">${t('chat:staleRevision')}</span>` : ''
-    bubble.innerHTML = stale + formatChatHtml(message.content || '', { totalPages: adapter.totalPages?.(target) || 0, verification: message.verification || null })
+    bubble.innerHTML = stale + formatChatHtml(message.content || '', { totalPages: adapter.totalPages?.(target) || 0, verification: message.verification || null, evidence: message.evidence || [] })
     attachEvidenceToBubble(bubble, message.evidence || [])
     applyKatexToElement(bubble)
     if (message.ui) {

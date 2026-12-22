@@ -8,12 +8,13 @@ import { isMinimalUi } from './minimalUi.js'
 import { t, loadFeatureNamespaces } from './i18n.js'
 import { readerFeatureEnabled, onReaderPreferences } from './readerPreferences.js'
 
-const KIND_RANK = { document: 0, memo: 1, question: 2, command: 3 }
+const KIND_RANK = { document: 0, memo: 1, passage: 2, question: 3, command: 4 }
 const PAGE_ICONS = { dashboard: 'home', library: 'bookOpen', history: 'clock', chats: 'messageCircle', notes: 'fileText', whiteboard: 'whiteboard', paper2code: 'code2', writing: 'edit3' }
 
 function itemIconName(item) {
   if (item.kind === 'document') return 'fileText'
   if (item.kind === 'memo') return 'edit3'
+  if (item.kind === 'passage') return 'alignLeft'
   if (item.kind === 'question') return 'messageCircle'
   if (PAGE_ICONS[item.id]) return PAGE_ICONS[item.id]
   if (['settings', 'general', 'translation', 'viewer', 'shortcuts', 'automation', 'model', 'account', 'data-system', 'info'].includes(item.id)) return 'settings'
@@ -28,14 +29,18 @@ function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+// A passage holds every word of the query, not always side by side.
+const queryWords = query => [query, ...query.split(/\s+/).filter(word => word.length > 1 || /[^\x00-\x7f]/.test(word))]
+
 function createHighlightedContent(text, needle) {
   const str = String(text || '')
   const frag = document.createDocumentFragment()
-  if (!needle || needle.length > 80) {
+  const needles = [needle].flat().filter(Boolean)
+  if (!needles.length || needles[0].length > 80) {
     frag.append(document.createTextNode(str))
     return frag
   }
-  const regex = new RegExp(escapeRegExp(needle), 'gi')
+  const regex = new RegExp(needles.map(escapeRegExp).join('|'), 'gi')
   let lastIndex = 0
   let matches = 0
   let match
@@ -164,6 +169,7 @@ export function installCommandSearch({ shell, mode, runtime, navigate, actions, 
     close()
     const params = new URLSearchParams({ id: item.doc_id })
     if (item.kind === 'memo') { params.set('page', item.page); if (item.memo_id) params.set('memoId', item.memo_id) }
+    if (item.kind === 'passage') { params.set('page', item.page); if (item.quote) params.set('quote', item.quote) }
     if (item.kind === 'question') { params.set('conversation', item.conversation_id); params.set('message', item.message_id) }
     navigate(`#viewer?${params}`)
   }
@@ -171,7 +177,7 @@ export function installCommandSearch({ shell, mode, runtime, navigate, actions, 
     const ordered = [...next].sort((a, b) => (KIND_RANK[a.kind] ?? 9) - (KIND_RANK[b.kind] ?? 9) || Number(Boolean(a.disabled)) - Number(Boolean(b.disabled)))
     items = ordered; list.replaceChildren()
     input.setAttribute('aria-expanded', String(items.length > 0))
-    const labels = { document: t('viewer:comfort.documentResult'), memo: t('viewer:comfort.memoResult'), question: t('viewer:comfort.questionResult'), command: t('viewer:comfort.commandResult') }
+    const labels = { document: t('viewer:comfort.documentResult'), memo: t('viewer:comfort.memoResult'), passage: t('viewer:comfort.passageResult'), question: t('viewer:comfort.questionResult'), command: t('viewer:comfort.commandResult') }
     const groups = new Map()
     items.forEach((item, index) => {
       let groupEl = groups.get(item.kind)
@@ -210,7 +216,7 @@ export function installCommandSearch({ shell, mode, runtime, navigate, actions, 
       if (item.kind === 'command') {
         detail.textContent = item.disabled || ''
       } else {
-        detail.append(createHighlightedContent(item.text || '', highlightNeedle))
+        detail.append(createHighlightedContent(item.text || '', item.kind === 'passage' ? queryWords(highlightNeedle) : highlightNeedle))
       }
       body.append(title, detail)
 
