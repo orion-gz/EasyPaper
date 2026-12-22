@@ -140,6 +140,36 @@
   "common:briefing.visualRedraw": {
     "description": "Button that draws a new at-a-glance picture. It does not change the briefing text."
   },
+  "common:briefing.askQuestion": {
+    "description": "Tooltip of a suggested question in the briefing. The question is not sent automatically."
+  },
+  "common:briefing.findPaper": {
+    "description": "Button next to a related paper in the briefing. Looks up a link to the paper outside the library."
+  },
+  "common:briefing.findingPaper": {
+    "description": "Replaces the find-paper button while the link is being looked up."
+  },
+  "common:briefing.hypothesis": {
+    "description": "Label of the hypothesis in a hypothesis-method-result entry of a paper briefing."
+  },
+  "common:briefing.inLibrary": {
+    "description": "Button next to a related paper in the briefing. Opens the copy in the reader's own library."
+  },
+  "common:briefing.method": {
+    "description": "Label of the method in a hypothesis-method-result entry of a paper briefing."
+  },
+  "common:briefing.open": {
+    "description": "Action in the notification shown after a paper is marked as read. Opens its briefing, which then starts with the review questions."
+  },
+  "common:briefing.paperNotFound": {
+    "description": "Replaces the find-paper button when the lookup returned no link."
+  },
+  "common:briefing.result": {
+    "description": "Label of the result in a hypothesis-method-result entry of a paper briefing."
+  },
+  "common:briefing.reviewHint": {
+    "description": "Above the review questions of a briefing, whose answers are folded."
+  },
   "common:briefing.visualTitle": {
     "description": "Heading above the AI-drawn picture of a paper's structure and core idea in the briefing."
   },

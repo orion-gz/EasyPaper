@@ -221,6 +221,21 @@ def test_numbered_references_are_found(paper_with_references):
         [{"key": "12", "doc_id": "mip"}], [{"key": "7"}]]
 
 
+def test_an_author_and_year_find_their_entry_in_a_numbered_list(paper_with_references):
+    paper_with_references["references"] = {
+        "19": "Kelvin Guu, Tatsunori B. Hashimoto, and Percy Liang. Generating sentences by editing prototypes. 2018.",
+        "20": "Kelvin Guu, Kenton Lee, and Ming-Wei Chang. REALM: Retrieval-augmented language models. 2020.",
+        "31": "Kenton Lee, Ming-Wei Chang, and Kristina Toutanova. Latent retrieval. 2019.",
+        "40": "Müller, T., Evans, A. Instant neural graphics primitives. ACM Trans. Graph., 2022.",
+        "41": "T. Müller and C. Schied. A second paper of the same author and year. 2022.",
+    }
+    assert [item["links"] for item in _linked(
+        {"title": "REALM (Guu et al., 2020)"}, {"title": "ORQA (Lee et al., 2019)"},
+        {"title": "Lee et al., 2020"}, {"title": "Lee, 2020"},  # only a co-author of an entry from that year
+        {"title": "Müller et al., 2022"},  # two entries fit, so neither is claimed
+    )] == [[{"key": "20"}], [{"key": "31"}], [], [], []]
+
+
 def test_a_local_only_document_links_to_the_library_but_offers_no_outside_lookup(paper_with_references, isolated_dirs):
     with patch("services.processing_policy.has_local_only", return_value=True):
         assert [item["links"] for item in _linked({"ref": "Barron et al., 2022"}, {"ref": "Kim, 2021"})] == [

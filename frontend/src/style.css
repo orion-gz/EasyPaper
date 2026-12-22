@@ -2469,7 +2469,7 @@ body.light-theme .doc-preview-overlay {
   letter-spacing: -0.01em;
   color: var(--text-primary);
 }
-.brief-visual button.brief-visual-btn {
+:is(.brief-visual, .primer-related-links) button.brief-visual-btn {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -2478,8 +2478,8 @@ body.light-theme .doc-preview-overlay {
   font-size: 12px;
   cursor: pointer;
 }
-.brief-visual button.brief-visual-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
-.brief-visual button.brief-visual-btn:disabled { opacity: 0.5; cursor: default; }
+:is(.brief-visual, .primer-related-links) button.brief-visual-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+:is(.brief-visual, .primer-related-links) button.brief-visual-btn:disabled { opacity: 0.5; cursor: default; }
 .brief-visual .chat-a2ui-host { margin-top: 0; }
 .brief-visual .a2ui-sandbox-title { white-space: normal; }
 .brief-visual-state {
@@ -10586,6 +10586,11 @@ body.light-theme .pdf-equation-explain-btn {
 .primer-adaptive-roadmap > strong { color: var(--text-primary); font-weight: 620; }
 .primer-adaptive-roadmap > small { color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 .primer-adaptive-roadmap > span { grid-column: 1 / -1; line-height: 1.55; }
+.primer-adaptive-section .brief-visual-note { margin: 0; }
+.primer-related-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 13px; }
+.primer-related-links a { color: var(--control-accent-text); overflow-wrap: anywhere; }
+.primer-list button.primer-question-btn { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.primer-list button.primer-question-btn:hover { color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }
 
 /* Focus mode keeps layout and selection coordinates untouched; only this fixed visual layer changes. */
 .focus-settings { display: grid; gap: 10px; padding: 8px 0; }

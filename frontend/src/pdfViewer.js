@@ -97,9 +97,8 @@ async function loadPDFJS() {
   return pdfjsLib
 }
 
-export async function loadPDF(url, onProgress, signal) {
+export async function loadPDF(url, onProgress) {
   await loadPDFJS()
-  if (signal?.aborted) return null
   const myGeneration = ++loadGeneration
   // WebKit은 파괴된 worker의 진행 중인 렌더를 즉시 reject할 수 있다.
   // 새 문서가 로드되기 시작한 시점부터 기존 렌더를 오래된 작업으로 표시해
@@ -112,7 +111,6 @@ export async function loadPDF(url, onProgress, signal) {
     if (myGeneration === loadGeneration) onProgress?.(progress)
   }
   pdfLoadingTask = loadingTask
-  signal?.addEventListener('abort', () => { void loadingTask.destroy().catch(() => {}) }, { once: true })
 
   if (previousLoadingTask && previousLoadingTask !== loadingTask) {
     previousLoadingTask.destroy().catch(() => {})
@@ -122,7 +120,7 @@ export async function loadPDF(url, onProgress, signal) {
   try {
     nextPdfDoc = await loadingTask.promise
   } catch (error) {
-    if (myGeneration !== loadGeneration || signal?.aborted) return null
+    if (myGeneration !== loadGeneration) return null
     throw error
   }
   if (myGeneration !== loadGeneration) {

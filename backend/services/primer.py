@@ -627,6 +627,15 @@ def _first_text(item: dict, *fields: str) -> str:
     return next((text for field in fields if (text := str(item.get(field) or "").strip())), "")
 
 
+def _numbered_entry(raw: str, references: dict) -> str | None:
+    """The one entry of a numbered list whose first author and year are those of an author-year key."""
+    from services.citation_matching import author_year_key
+    cited = re.fullmatch(r"([^\d+]+)(?:\+\D+)?(\d{4})[a-z]?", raw)
+    fits = [key for key, text in references.items() if cited and key.isdigit() and cited[2] in text
+            and cited[1] in map(author_year_key, re.split(r",|&|\band\b", text)[0].split())]
+    return fits[0] if len(fits) == 1 else None
+
+
 def _reference_keys(cite: str, name: str, references: dict) -> list[str]:
     """The entries of the reference list that a related paper names, by its citation or else by its title."""
     from services.citation_matching import citation_matches, resolve_key
@@ -635,8 +644,13 @@ def _reference_keys(cite: str, name: str, references: dict) -> list[str]:
         bare = text.strip("[]() ")
         # A lone "Kim, 2021" or "12" is only read as a citation inside its brackets.
         for candidate in (text, f"[{bare}]" if bare.isdigit() else f"({bare})"):
-            for _, _, found in citation_matches(candidate):
-                keys += [key for raw in found if (key := resolve_key(raw, references)) and key not in keys]
+            for start, end, found in citation_matches(candidate):
+                # Names and years also occur in the entries of co-authors, so they are no part of a title.
+                name = name.replace(candidate[start:end].strip("[]()"), " ")
+                for raw in found:
+                    key = resolve_key(raw, references) or _numbered_entry(raw, references)
+                    if key and key not in keys:
+                        keys.append(key)
         if keys:
             return keys
     words = _normalize_words(name)

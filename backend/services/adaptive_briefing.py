@@ -8,6 +8,7 @@ _PAPER_RULES = """Rules for papers:
 - The excerpts are the paper's body, not only its abstract. Cover the method, the results and the limits it reports.
   Copy numbers exactly, with their dataset or metric, and show mixed results as mixed.
 - Leave a section out only when the excerpts really say nothing about it.
+- limitations: limits of the work itself. Never write about the excerpts, such as an appendix missing from them.
 - related papers: at most six cited works that matter most for understanding this one, one work per entry. "ref" is the
   citation exactly as the text prints it, such as "[12]" or "Kim et al., 2021". "title" is the name of the work or
   method. "relation" says in one sentence what this paper takes from it or does differently.

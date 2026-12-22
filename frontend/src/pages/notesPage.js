@@ -17,7 +17,7 @@ import { formatTranslationHtml, formatMarkdownLatexHtml, applyKatexToElement } f
 import { documentTypeLabel } from '../documentModes.js'
 import { t } from '../i18n.js'
 import { getModeSetting } from '../modeSettings.js'
-import { hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from '../adaptiveBriefing.js'
+import { bindAdaptiveBriefing, hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from '../adaptiveBriefing.js'
 import { briefVisualEnabled, mountBriefVisual } from '../briefVisual.js'
 import { bindSlidingIndicator, enableAutoAnimate } from '../interactiveUi.js'
 import { installPaneResizer } from '../paneResizer.js'
@@ -401,7 +401,10 @@ function renderSummaryTabContent(docId) {
   }
   const data = cached.data || {}
   if (hasAdaptiveBriefing(data)) {
-    return `<div class="brief-visual"></div><div class="notes-primer-content primer-adaptive-sections">${renderAdaptiveBriefingHtml(data, { suggestedQuestions: t('common:briefing.suggestedQuestions') })}</div>`
+    const doc = allPapers.find(entry => entry.doc.id === docId)?.doc
+    return `<div class="brief-visual"></div><div class="notes-primer-content primer-adaptive-sections">${renderAdaptiveBriefingHtml(data, {
+      totalPages: doc?.total_pages, finished: doc?.metadata?.read === true, askable: Boolean(window.__easypaperAiPanel),
+    })}</div>`
   }
   if (!primerHasAnyContent(data)) {
     return `<div class="notes-empty">${icon('fileText', 24, 'aria-hidden="true"')}<p>${notesCopy("이 논문에는 아직 생성된 브리핑이 없습니다.<br/>뷰어에서 논문을 열면 자동으로 생성됩니다.", "이 문서에는 아직 생성된 브리핑이 없습니다.<br/>뷰어에서 문서를 열면 자동으로 생성됩니다.")}</p></div>`
@@ -475,6 +478,8 @@ function renderSummaryTabContent(docId) {
   return `<div class="brief-visual"></div><div class="notes-primer-content">${parts.join('')}</div>`
 }
 
+const openPage = (docId, page) => { location.hash = `viewer?${new URLSearchParams({ id: docId, page })}` }
+
 let unmountBriefVisual = () => {}
 
 // Runs after every render of the tab, so the picture of the previous paper stops waiting first.
@@ -488,7 +493,7 @@ function showBriefVisual(root) {
     docId,
     targetLang: getModeSetting('targetLang', activeDocumentMode),
     totalPages: allPapers.find(entry => entry.doc.id === docId)?.doc.total_pages,
-    onJumpPage: page => { location.hash = `viewer?${new URLSearchParams({ id: docId, page })}` },
+    onJumpPage: page => openPage(docId, page),
   })
 }
 
@@ -812,6 +817,16 @@ function attachListeners(root) {
     if (openBtn && openBtn.dataset.docId) {
       location.hash = 'viewer?id=' + encodeURIComponent(openBtn.dataset.docId)
     }
+  })
+
+  bindAdaptiveBriefing(root, {
+    paper: () => {
+      const { doc } = allPapers.find(entry => entry.doc.id === selectedDocId)
+      return { id: doc.id, label: doc.metadata?.title || doc.filename }
+    },
+    panel: () => window.__easypaperAiPanel,
+    onJumpPage: page => openPage(selectedDocId, page),
+    onOpenPaper: docId => { location.hash = `viewer?${new URLSearchParams({ id: docId })}` },
   })
 
   root.addEventListener('change', (e) => {
