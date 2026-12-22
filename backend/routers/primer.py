@@ -12,7 +12,7 @@ from services.ownership import require_owned_document
 from services.primer import (get_cached_primer, invalidate_primer_cache,
     get_cached_document_overview, invalidate_document_overview,
     generate_adaptive_document_briefing, get_cached_adaptive_briefing,
-    invalidate_adaptive_briefing)
+    invalidate_adaptive_briefing, link_related_papers)
 from services.library import get_primer_figure_path
 
 router = APIRouter()
@@ -166,7 +166,7 @@ async def get_primer(doc_id: str, target_lang: str | None = None, current_user: 
             else get_cached_primer(doc_id, target_lang=target_lang, source_lang=source_lang)
         )
     if cached:
-        return cached
+        return await asyncio.to_thread(link_related_papers, cached, doc_id, current_user)
     from services.document_tasks import list_tasks
     matching = next((task for task in list_tasks(doc_id)
                      if task["kind"] == "primer"

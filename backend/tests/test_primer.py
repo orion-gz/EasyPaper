@@ -156,3 +156,83 @@ def test_document_overview_cache_defaults_to_english(isolated_dirs):
     assert get_cached_document_overview("doc-ov-en", "report") == {"hook": "English overview"}
     invalidate_document_overview("doc-ov-en", "report")
     assert get_cached_document_overview("doc-ov-en", "report") is None
+
+
+# ── related papers of the briefing ──
+
+REFERENCES = {
+    "barron2022": "Barron, J., Mildenhall, B. Mip-NeRF 360: Unbounded anti-aliased neural radiance fields. CVPR, 2022.",
+    "kim2021": "Kim, S. Sparse point rendering for large scenes. ICCV, 2021.",
+    "snavely2006": "Snavely, N., Seitz, S. Photo tourism: exploring photo collections in 3D. SIGGRAPH, 2006.",
+}
+
+
+@pytest.fixture
+def paper_with_references(isolated_dirs, monkeypatch):
+    db = isolated_dirs["db"]
+    db.db_save_document("paper", "testuser", "paper.pdf", "/x/paper.pdf", 9, {"title": "Gaussian Splatting"})
+    db.db_save_document("mip", "testuser", "mip.pdf", "/x/mip.pdf", 9,
+                        {"title": "Mip-NeRF 360: Unbounded Anti-Aliased Neural Radiance Fields"})
+    state = {"references": REFERENCES}
+    monkeypatch.setattr("services.reference_parser.load_reference_list", lambda doc, cached_only=False: state)
+    return state
+
+
+def _related(*items):
+    return {"schema_version": 3, "headline": "h", "sections": [
+        {"id": "limitations", "kind": "bullets", "items": ["memory"]},
+        {"id": "related_papers", "kind": "citation_graph", "content": "", "items": list(items)},
+    ]}
+
+
+def _linked(*items):
+    return primer_module.link_related_papers(_related(*items), "paper", "testuser")["sections"][1]["items"]
+
+
+def test_related_papers_lead_to_the_library_or_to_their_reference(paper_with_references):
+    assert _linked(
+        {"ref": "Barron et al., 2022", "title": "Mip-NeRF 360", "relation": "The quality to beat"},
+        {"ref": "(Kim, 2021)", "title": "Sparse points", "relation": "Point rendering"},
+        {"ref": "Nobody et al., 1999", "title": "Unknown", "relation": "Not in the list"},
+    ) == [
+        {"name": "Mip-NeRF 360", "cite": "Barron et al., 2022", "relation": "The quality to beat",
+         "links": [{"key": "barron2022", "doc_id": "mip"}]},
+        {"name": "Sparse points", "cite": "(Kim, 2021)", "relation": "Point rendering", "links": [{"key": "kim2021"}]},
+        {"name": "Unknown", "cite": "Nobody et al., 1999", "relation": "Not in the list", "links": []},
+    ]
+
+
+def test_related_papers_of_stored_briefings_are_linked_too(paper_with_references):
+    first, second, third, fourth = _linked(
+        {"citation": "Barron et al. 2022 (Mip-NeRF360); Snavely et al. 2006", "context": "Baselines"},
+        {"paper": "Photo tourism: exploring photo collections in 3D", "role": "Camera poses"},
+        "Kim et al. (2021)", {"unexpected": 3},
+    )
+    assert first == {"name": "Barron et al. 2022 (Mip-NeRF360); Snavely et al. 2006", "cite": "", "relation": "Baselines",
+                     "links": [{"key": "barron2022", "doc_id": "mip"}, {"key": "snavely2006"}]}
+    assert second["links"] == [{"key": "snavely2006"}] and second["relation"] == "Camera poses"
+    assert third == {"name": "Kim et al. (2021)", "cite": "", "relation": "", "links": [{"key": "kim2021"}]}
+    assert fourth == {"name": "3", "cite": "", "relation": "", "links": []}
+
+
+def test_numbered_references_are_found(paper_with_references):
+    paper_with_references["references"] = {"7": REFERENCES["kim2021"], "12": REFERENCES["barron2022"]}
+    assert [item["links"] for item in _linked({"ref": "[12]", "title": "Mip"}, {"ref": "7", "title": "Points"})] == [
+        [{"key": "12", "doc_id": "mip"}], [{"key": "7"}]]
+
+
+def test_a_local_only_document_links_to_the_library_but_offers_no_outside_lookup(paper_with_references, isolated_dirs):
+    with patch("services.processing_policy.has_local_only", return_value=True):
+        assert [item["links"] for item in _linked({"ref": "Barron et al., 2022"}, {"ref": "Kim, 2021"})] == [
+            [{"doc_id": "mip"}], []]
+
+
+def test_a_briefing_survives_an_unreadable_reference_list(isolated_dirs, monkeypatch):
+    isolated_dirs["db"].db_save_document("paper", "testuser", "paper.pdf", "/x/paper.pdf", 9, {"title": "T"})
+
+    def broken(doc, cached_only=False):
+        raise RuntimeError("parser failed")
+    monkeypatch.setattr("services.reference_parser.load_reference_list", broken)
+    assert _linked({"ref": "Kim, 2021", "title": "Points"})[0]["links"] == []
+    briefing = {"schema_version": 3, "sections": [{"id": "limitations", "kind": "bullets", "items": []}]}
+    assert primer_module.link_related_papers(briefing, "paper", "testuser") is briefing

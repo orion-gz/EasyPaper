@@ -623,6 +623,62 @@ def get_cached_adaptive_briefing(
     return value if isinstance(value, dict) and value.get("schema_version") == 3 else None
 
 
+def _first_text(item: dict, *fields: str) -> str:
+    return next((text for field in fields if (text := str(item.get(field) or "").strip())), "")
+
+
+def _reference_keys(cite: str, name: str, references: dict) -> list[str]:
+    """The entries of the reference list that a related paper names, by its citation or else by its title."""
+    from services.citation_matching import citation_matches, resolve_key
+    keys = []
+    for text in filter(None, (cite, name)):
+        bare = text.strip("[]() ")
+        # A lone "Kim, 2021" or "12" is only read as a citation inside its brackets.
+        for candidate in (text, f"[{bare}]" if bare.isdigit() else f"({bare})"):
+            for _, _, found in citation_matches(candidate):
+                keys += [key for raw in found if (key := resolve_key(raw, references)) and key not in keys]
+        if keys:
+            return keys
+    words = _normalize_words(name)
+    matches = [(match[0], key) for key, text in references.items() if (match := match_reference(text, words, None, None))]
+    return [max(matches)[1]] if matches else []
+
+
+def link_related_papers(briefing: dict, doc_id: str, username: str) -> dict:
+    """The briefing with its related papers tied to the reference list and to the user's library.
+
+    Computed on every read, so a paper added later is linked without writing the briefing again."""
+    from services.db import db_get_document
+    from services.processing_policy import has_local_only
+    from services.reference_parser import load_reference_list
+    if not any(section.get("kind") == "citation_graph" for section in briefing.get("sections") or []):
+        return briefing
+    doc = db_get_document(doc_id) or {"id": doc_id}
+    try:
+        references = (load_reference_list(doc, cached_only=True) or {}).get("references") or {}
+    except (FileNotFoundError, RuntimeError):
+        references = {}
+    # All of them, so that a similar title cannot claim the paper of another reference.
+    owned = {match["ref_num"]: match["doc_id"] for match in _match_library_references(references, doc_id, username)}
+    outside = not has_local_only([doc])
+
+    def link(item) -> dict:
+        fields = item if isinstance(item, dict) else {"title": item}
+        cite = _first_text(fields, "ref")
+        name = _first_text(fields, "title", "paper", "citation", "name") or cite or _first_text(fields, *fields)
+        links = []
+        for key in _reference_keys(cite, name, references):
+            target = ({"key": key} if outside else {}) | ({"doc_id": owned[key]} if key in owned else {})
+            links += [target] if target else []
+        return {"name": name, "cite": cite if cite != name else "",
+                "relation": _first_text(fields, "relation", "context", "role", "description"), "links": links}
+
+    return {**briefing, "sections": [
+        {**section, "items": [link(item) for item in section.get("items") or []]}
+        if section.get("kind") == "citation_graph" else section
+        for section in briefing["sections"]]}
+
+
 def invalidate_adaptive_briefing(
     doc_id: str, document_type: str, target_lang: str = "ko", source_lang: str = "auto",
 ) -> None:
@@ -655,18 +711,19 @@ def _cached_briefing(doc_id: str, target_lang: str, any_lang: bool = True) -> Op
 
 def build_document_profile(doc_id: str, target_lang: str = "ko") -> str:
     """캐시된 briefing을 짧은 문서 개요로 만든다. 없으면 ""(새 LLM 호출 안 함)."""
+    from services.briefing_policy import clean_page_refs
     briefing = _cached_briefing(doc_id, target_lang) if doc_id else None
     if not briefing:
         return ""
     lines = [str(briefing.get("headline") or "")]
     for section in briefing.get("sections") or []:
-        if section.get("kind") == "citation_graph":
+        if section.get("kind") in ("citation_graph", "quiz"):
             continue
         body = section.get("content") or "; ".join(
             " / ".join(map(str, item.values())) if isinstance(item, dict) else str(item)
             for item in section.get("items") or []
         )
-        lines.append(f"{section.get('title')}: {body[:300]}")
+        lines.append(f"{section.get('title')}: {clean_page_refs(body)[:300]}")
     return "\n".join(line for line in lines if line.strip())[:PROFILE_CHARS]
 
 

@@ -923,3 +923,15 @@ def test_obsidian_lab_mode_translation_windows_reserved_dots_unicode_folder_and_
 
         assert md_keys == bib_keys
 
+
+
+def test_briefing_export_keeps_the_guide_and_the_review_questions():
+    from services.obsidian_export import _render_briefing_lines
+    lines = _render_briefing_lines({"schema_version": 3, "headline": "Fast radiance fields", "sections": [
+        {"id": "reading_path", "title": "Reading path", "kind": "bullets",
+         "items": [{"title": "Figure 2", "pages": "4", "focus": "the pipeline"}]},
+        {"id": "review", "title": "Review", "kind": "quiz",
+         "items": [{"question": "Why is it fast?", "answer": "Tiles [p.6]"}]},
+    ]})
+    assert "- **Figure 2**: the pipeline" in lines
+    assert "- **Why is it fast?**: Tiles [p.6]" in lines

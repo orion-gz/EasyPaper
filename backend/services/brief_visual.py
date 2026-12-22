@@ -9,19 +9,16 @@ import json
 import logging
 import re
 
-from services.briefing_policy import LONG_DOCUMENT_PAGE_THRESHOLD, select_briefing_excerpts
+from services.briefing_policy import LONG_DOCUMENT_PAGE_THRESHOLD, paper_source, select_briefing_excerpts
 
 logger = logging.getLogger(__name__)
 
 KIND = "brief_visual_v1"
-MAX_SOURCE_CHARS = 60_000
 TIMEOUT_SECONDS = 480
 MIN_VISIBLE_CHARS = 40
-OMITTED = "\n\n[... middle of the paper omitted ...]\n\n"
 
 _RULES_START = "Rules for HTML visual blocks"
 _RULES_END = "- {{SURFACE_HINT}}"
-_PAGE_MARKER_RE = re.compile(r"--- Page \d+ ---\n")
 _VIEWPORT_HEIGHT_RE = re.compile(r"(?<![\w.])[\d.]+[dsl]?vh\b", re.IGNORECASE)
 _PAGE_LINK_RE = re.compile(r"""data-ep-page\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.IGNORECASE)
 
@@ -32,24 +29,11 @@ _failed: set[tuple] = set()
 
 # ── source ────────────────────────────────────────────────────────────────
 
-def build_source(pages: list[dict], document_type: str, budget: int = MAX_SOURCE_CHARS) -> str:
-    """The paper's body with page markers, up to the page where the references start."""
-    from services.reference_parser import find_reference_start_page_index
+def build_source(pages: list[dict], document_type: str) -> str:
+    """What the written Brief reads too, so the picture and the text cannot tell different stories."""
     if len(pages) >= LONG_DOCUMENT_PAGE_THRESHOLD:
-        return select_briefing_excerpts(pages, document_type)[0][:budget]
-    # The conclusion often shares a page with the references, so that page stays in.
-    last = find_reference_start_page_index(pages)
-    body = pages if last is None else pages[:last + 1]
-    source = "\n\n".join(
-        f"--- Page {page.get('page_num') or index} ---\n{page['text'].strip()}"
-        for index, page in enumerate(body, 1) if (page.get("text") or "").strip())
-    if len(source) <= budget:
-        return source
-    # Three quarters from the start, where problem and method are, and the rest from the results.
-    tail_size = budget // 4
-    cut = len(source) - tail_size
-    marker = _PAGE_MARKER_RE.findall(source[:cut])[-1]
-    return source[:budget - tail_size - len(OMITTED) - len(marker)] + OMITTED + marker + source[cut:]
+        return select_briefing_excerpts(pages, document_type)[0]
+    return paper_source(pages)
 
 
 # ── instruction ───────────────────────────────────────────────────────────
@@ -208,13 +192,11 @@ def _save(doc: dict, target_lang: str, surface: dict) -> None:
 
 
 async def _generate(doc: dict, target_lang: str) -> None:
-    from config import get_analysis_provider
     from services import llm_client
     from services.library import get_pdf_path
     from services.reparse import load_document_pages
     pages = await asyncio.to_thread(lambda: load_document_pages(doc["id"], doc, get_pdf_path(doc["id"])))
-    budget = llm_client.OLLAMA_CONTEXT_BUDGET_CHARS if get_analysis_provider() == "ollama" else MAX_SOURCE_CHARS
-    source = await asyncio.to_thread(build_source, pages, doc.get("document_type") or "research_paper", budget)
+    source = await asyncio.to_thread(build_source, pages, doc.get("document_type") or "research_paper")
     if not source:
         raise ValueError("the document has no text")
     title = (doc.get("metadata") or {}).get("title") or doc.get("filename", "")

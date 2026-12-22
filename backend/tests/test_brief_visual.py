@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from services import brief_visual
-from services.briefing_policy import select_briefing_excerpts
+from services.briefing_policy import OMITTED, paper_body, select_briefing_excerpts
 
 
 def _pages(*texts):
@@ -34,9 +34,9 @@ def test_source_marks_pages_and_stops_after_the_page_where_references_start():
 
 def test_long_source_keeps_the_start_and_the_end_within_the_budget():
     pages = _pages(*(f"page{number} " + "x" * 2000 for number in range(1, 21)))
-    source = brief_visual.build_source(pages, "research_paper", budget=8000)
+    source = paper_body(pages, 8000)
     assert len(source) <= 8000
-    head, tail = source.split(brief_visual.OMITTED)
+    head, tail = source.split(OMITTED)
     assert "page1 " in head and "page20 " not in head and "x" * 1000 in tail
     assert 2.5 < len(head) / len(tail) < 3.5
     # The tail starts in the middle of a page, so its page number has to be repeated.
