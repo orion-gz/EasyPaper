@@ -839,3 +839,61 @@ test('AI Panel clears a2ui_status building indicator on idle before done while p
   await expect(finalBubble).toContainText('Sparse attention reduces cost to O(L log L).')
   await expect(finalBubble.locator('strong')).toHaveText('O(L log L)')
 })
+
+test('Static HTML-first SandboxVisual omits Reset/redundant tag and supports declarative [data-ep-page] jumps', async ({ page }) => {
+  const staticHtmlSurface = {
+    version: '1.0',
+    surfaceId: 'html_first_static_1',
+    catalogId: 'https://easypaper.app/catalogs/reader-primitives/v1/catalog.json',
+    rootId: 'root',
+    dataModel: {},
+    components: [{
+      id: 'root',
+      type: 'SandboxVisual',
+      title: 'Sparse Routing Overview',
+      caption: 'Zero-JS SVG diagram with declarative page jump',
+      height: 240,
+      html: '<div class="ep-stack"><div class="ep-card"><svg viewBox="0 0 320 90" style="width:100%;height:auto;display:block"><rect x="10" y="15" width="120" height="50" rx="8" fill="var(--ep-well)" stroke="var(--ep-accent)"/></svg></div><div class="ep-row"><span class="ep-badge ep-badge--accent">O(L log L)</span><button id="cite-p2" type="button" class="ep-cite" data-ep-page="2">p. 2 Method</button></div></div>',
+      css: '',
+      js: '',
+    }],
+  }
+
+  await mockBaseRoutes(page, { documents: [docA] })
+  await page.route('**/api/library/*/pdf', route => route.fulfill({
+    status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
+  }))
+  const conversation = { id: 'conv_html_static', kind: 'document', target: docA.id, target_label: docA.metadata.title, title: docA.metadata.title, legacy: 0, created_at: docA.created_at }
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({
+        json: {
+          conversation,
+          messages: [
+            { id: 1, role: 'user', content: 'Explain sparse routing visually', content_revision: 1, stale: false },
+            { id: 2, role: 'assistant', content: 'Here is the visual overview.', content_revision: 1, stale: false, evidence: [], ui: staticHtmlSurface },
+          ],
+        },
+      })
+    : route.fulfill({ json: { conversations: [conversation] } }))
+
+  await gotoApp(page)
+  await page.evaluate(id => { location.hash = `#viewer?id=${id}` }, docA.id)
+  await expect(page.locator('.workspace-document-frame:not([hidden])').contentFrame().locator('#document-find')).toBeVisible({ timeout: 20000 })
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('#ai-panel')).toBeVisible()
+
+  const wrap = page.locator('#ai-panel-messages .a2ui-sandbox-wrap').first()
+  await expect(wrap).toBeVisible()
+  await expect(wrap.locator('.a2ui-sandbox-title')).toHaveText('Sparse Routing Overview')
+  await expect(wrap.locator('.a2ui-sandbox-tag')).toHaveCount(0)
+  // Static zero-JS visual should only render Expand button (no Reset button)
+  await expect(wrap.locator('.a2ui-sandbox-btn')).toHaveCount(1)
+
+  const frame = page.frameLocator('#ai-panel-messages iframe.a2ui-sandbox-frame').first()
+  const citeBtn = frame.locator('#cite-p2')
+  await expect(citeBtn).toBeVisible()
+  await citeBtn.click()
+  // No error banner triggered and viewer frame remains responsive
+  await expect(wrap.locator('.a2ui-sandbox-error')).toHaveClass(/hidden/)
+})
+

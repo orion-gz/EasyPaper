@@ -110,3 +110,33 @@ test('clampSandboxHeight keeps iframe height within safe bounds', () => {
   assert.equal(clampSandboxHeight(2000), 640)
   assert.equal(clampSandboxHeight('invalid'), 280)
 })
+
+test('buildSandboxSrcdoc injects editorial utility classes, jumpPage helper, and [data-ep-page] delegation before user CSS', () => {
+  const html = buildSandboxSrcdoc({
+    html: '<div class="ep-card"><button class="ep-cite" data-ep-page="4">p. 4</button></div>',
+    css: '.ep-card { border-radius: 10px; }',
+    js: '',
+    themeTokens: {
+      '--ep-well': 'rgba(148, 163, 184, 0.06)',
+      '--ep-border-subtle': 'rgba(148, 163, 184, 0.14)',
+      '--ep-hover': 'rgba(148, 163, 184, 0.1)',
+      '--ep-info': '#0ea5e9',
+      '--ep-mono': 'ui-monospace, monospace',
+    },
+    channelToken: 'tok_ed_1',
+  })
+
+  assert.match(html, /--ep-well:\s*rgba\(148, 163, 184, 0\.06\);/)
+  assert.match(html, /--ep-border-subtle:\s*rgba\(148, 163, 184, 0\.14\);/)
+  assert.match(html, /--ep-mono:\s*ui-monospace, monospace;/)
+  assert.match(html, /\.ep-card\s*\{/)
+  assert.match(html, /\.ep-cite\s*\{/)
+  assert.match(html, /\.ep-badge\s*\{/)
+  // User CSS must come AFTER built-in editorial utility classes so LLM overrides win
+  assert.ok(html.indexOf('.ep-card {') < html.indexOf('.ep-card { border-radius: 10px; }'))
+  // Bridge exposes jumpPage helper and delegates [data-ep-page] clicks without needing LLM JS
+  assert.match(html, /function jumpPage\s*\(/)
+  assert.match(html, /jumpPage\s*:\s*jumpPage/)
+  assert.match(html, /data-ep-page/)
+})
+

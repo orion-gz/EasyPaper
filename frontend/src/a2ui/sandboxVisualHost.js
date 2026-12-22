@@ -60,20 +60,27 @@ export function readEasyPaperThemeTokens() {
     const v = style.getPropertyValue(name).trim()
     return v || fallback
   }
+  const border = pick('--chat-border', pick('--border-strong', pick('--border', '#334155')))
+  const text = pick('--chat-text', pick('--text-primary', '#e2e8f0'))
   return {
     '--ep-bg': pick('--chat-bg', pick('--bg-base', '#0f172a')),
     '--ep-surface': pick('--bg-surface', '#1e293b'),
     '--ep-elevated': pick('--bg-elevated', '#273449'),
-    '--ep-text': pick('--chat-text', pick('--text-primary', '#e2e8f0')),
+    '--ep-well': `color-mix(in srgb, ${text} 4.5%, transparent)`,
+    '--ep-hover': pick('--bg-hover', `color-mix(in srgb, ${text} 8%, transparent)`),
+    '--ep-text': text,
     '--ep-text-secondary': pick('--text-secondary', '#94a3b8'),
     '--ep-text-muted': pick('--text-muted', '#64748b'),
-    '--ep-border': pick('--chat-border', pick('--border', '#334155')),
+    '--ep-border': border,
+    '--ep-border-subtle': `color-mix(in srgb, ${border} 58%, transparent)`,
     '--ep-accent': pick('--control-accent', pick('--accent', '#3b82f6')),
     '--ep-on-accent': pick('--on-accent', '#ffffff'),
+    '--ep-info': pick('--info', '#0ea5e9'),
     '--ep-success': pick('--success', '#22c55e'),
     '--ep-warning': pick('--warning', '#f59e0b'),
     '--ep-error': pick('--error', '#ef4444'),
-    '--ep-font': pick('--font-sans', 'system-ui, -apple-system, sans-serif'),
+    '--ep-font': pick('--font-body', pick('--font-sans', 'system-ui, -apple-system, sans-serif')),
+    '--ep-mono': pick('--font-mono', 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'),
   }
 }
 
@@ -99,20 +106,118 @@ html, body {
   padding: 0;
   height: auto;
   min-height: 0;
-  background: var(--ep-surface, transparent);
+  background: transparent;
   color: var(--ep-text, inherit);
   font-family: var(--ep-font, system-ui, -apple-system, sans-serif);
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
   overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
 }
 #__ep_root__ {
-  padding: 14px;
+  padding: 13px 14px;
   display: flow-root;
 }
+h1, h2, h3, h4, p { margin: 0; }
+h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; line-height: 1.35; }
+p { color: var(--ep-text-secondary, inherit); }
+code, pre {
+  font-family: var(--ep-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12px;
+}
+svg { font-family: var(--ep-font, system-ui, -apple-system, sans-serif); max-width: 100%; }
 button, input, select {
   font: inherit;
   color: inherit;
+}
+input[type="range"] { accent-color: var(--ep-accent, #2563eb); cursor: pointer; }
+.ep-stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ep-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.ep-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+@media (max-width: 340px) {
+  .ep-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.ep-card {
+  border: 1px solid var(--ep-border-subtle, var(--ep-border, rgba(148, 163, 184, 0.24)));
+  border-radius: 7px;
+  background: var(--ep-well, rgba(148, 163, 184, 0.05));
+  padding: 10px 12px;
+  min-width: 0;
+}
+.ep-kv {
+  border: 1px solid var(--ep-border-subtle, var(--ep-border, rgba(148, 163, 184, 0.24)));
+  border-radius: 7px;
+  background: var(--ep-well, rgba(148, 163, 184, 0.05));
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ep-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--ep-border, rgba(148, 163, 184, 0.3));
+  background: var(--ep-well, rgba(148, 163, 184, 0.07));
+  color: var(--ep-text-secondary, inherit);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.ep-badge--accent {
+  border-color: color-mix(in srgb, var(--ep-accent, #2563eb) 36%, var(--ep-border, transparent));
+  background: color-mix(in srgb, var(--ep-accent, #2563eb) 11%, transparent);
+  color: var(--ep-accent, #2563eb);
+}
+.ep-badge--info {
+  border-color: color-mix(in srgb, var(--ep-info, #0ea5e9) 36%, var(--ep-border, transparent));
+  background: color-mix(in srgb, var(--ep-info, #0ea5e9) 11%, transparent);
+  color: var(--ep-info, #0ea5e9);
+}
+.ep-badge--success {
+  border-color: color-mix(in srgb, var(--ep-success, #22c55e) 36%, var(--ep-border, transparent));
+  background: color-mix(in srgb, var(--ep-success, #22c55e) 11%, transparent);
+  color: var(--ep-success, #22c55e);
+}
+.ep-badge--warning {
+  border-color: color-mix(in srgb, var(--ep-warning, #f59e0b) 36%, var(--ep-border, transparent));
+  background: color-mix(in srgb, var(--ep-warning, #f59e0b) 11%, transparent);
+  color: var(--ep-warning, #f59e0b);
+}
+.ep-cite {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--ep-border, rgba(148, 163, 184, 0.32));
+  background: transparent;
+  color: var(--ep-text-secondary, inherit);
+  font-size: 11.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.ep-cite:hover {
+  background: var(--ep-hover, rgba(148, 163, 184, 0.1));
+  border-color: color-mix(in srgb, var(--ep-accent, #2563eb) 45%, var(--ep-border, transparent));
+  color: var(--ep-text, inherit);
+}
+.ep-cite:focus-visible {
+  outline: 2px solid var(--ep-accent, #2563eb);
+  outline-offset: 1px;
 }
 ${safeCss}
 </style>
@@ -136,12 +241,31 @@ ${safeCss}
       post({ type: 'ep:resize', height: h });
     }
   }
+  function jumpPage(pageNum, docId, quote) {
+    var n = Number(pageNum);
+    if (!Number.isInteger(n) || n < 1) return;
+    var act = { scope: 'local', name: 'jump_page', page_num: n };
+    if (docId) act.doc_id = String(docId);
+    if (quote) act.quote = String(quote);
+    post({ type: 'ep:action', action: act });
+  }
   window.easypaper = Object.freeze({
     resize: function () { lastReported = 0; reportHeight(); },
     emitAction: function (action) {
       if (!action || typeof action !== 'object') return;
       post({ type: 'ep:action', action: action });
-    }
+    },
+    jumpPage: jumpPage
+  });
+  document.addEventListener('click', function (ev) {
+    var target = ev && ev.target;
+    var el = target && target.closest ? target.closest('[data-ep-page]') : null;
+    if (!el) return;
+    jumpPage(
+      el.getAttribute('data-ep-page'),
+      el.getAttribute('data-ep-doc') || '',
+      el.getAttribute('data-ep-quote') || ''
+    );
   });
   window.addEventListener('message', function (ev) {
     var d = ev && ev.data;
@@ -292,23 +416,33 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
   titleGroup.className = 'a2ui-sandbox-title-group'
   const titleEl = document.createElement('span')
   titleEl.className = 'a2ui-sandbox-title'
-  titleEl.textContent = component.title || t('chat:a2ui.sandboxBadge') || 'Interactive Visual'
-  const badgeEl = document.createElement('span')
-  badgeEl.className = 'a2ui-sandbox-tag'
-  badgeEl.textContent = t('chat:a2ui.sandboxBadge') || 'Interactive Visual'
-  titleGroup.append(titleEl, badgeEl)
+  const explicitTitle = String(component.title || '').trim()
+  const fallbackBadge = t('chat:a2ui.sandboxBadge') || 'Interactive Visual'
+  titleEl.textContent = explicitTitle || fallbackBadge
+  titleGroup.append(titleEl)
+  if (!explicitTitle) {
+    const badgeEl = document.createElement('span')
+    badgeEl.className = 'a2ui-sandbox-tag'
+    badgeEl.textContent = fallbackBadge
+    titleGroup.append(badgeEl)
+  }
 
+  const hasInteractiveScript = Boolean(String(component.js || '').trim())
   const controls = document.createElement('div')
   controls.className = 'a2ui-sandbox-controls'
-  const resetBtn = document.createElement('button')
-  resetBtn.type = 'button'
-  resetBtn.className = 'a2ui-sandbox-btn'
-  resetBtn.textContent = t('chat:a2ui.sandboxReset') || 'Reset'
+  let resetBtn = null
+  if (hasInteractiveScript) {
+    resetBtn = document.createElement('button')
+    resetBtn.type = 'button'
+    resetBtn.className = 'a2ui-sandbox-btn'
+    resetBtn.textContent = t('chat:a2ui.sandboxReset') || 'Reset'
+    controls.append(resetBtn)
+  }
   const expandBtn = document.createElement('button')
   expandBtn.type = 'button'
   expandBtn.className = 'a2ui-sandbox-btn'
   expandBtn.textContent = t('chat:a2ui.sandboxExpand') || 'Expand'
-  controls.append(resetBtn, expandBtn)
+  controls.append(expandBtn)
 
   header.append(titleGroup, controls)
   wrap.appendChild(header)
@@ -325,6 +459,7 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
   iframe.setAttribute('title', component.title || 'Interactive Visual')
 
   let baseHeight = clampSandboxHeight(component.height)
+  let measuredHeight = baseHeight
   let expanded = false
   iframe.style.height = `${baseHeight}px`
 
@@ -373,13 +508,16 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
     wrap.appendChild(cap)
   }
 
-  resetBtn.addEventListener('click', () => {
-    mountSrcdoc()
-  })
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      mountSrcdoc()
+    })
+  }
 
   expandBtn.addEventListener('click', () => {
     expanded = !expanded
-    iframe.style.height = `${expanded ? Math.max(baseHeight, 520) : baseHeight}px`
+    const expandedHeight = Math.min(Math.max(measuredHeight, baseHeight, 520), 960)
+    iframe.style.height = `${expanded ? expandedHeight : baseHeight}px`
     expandBtn.textContent = expanded
       ? (t('chat:a2ui.sandboxCollapse') || 'Compact')
       : (t('chat:a2ui.sandboxExpand') || 'Expand')
@@ -393,8 +531,16 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
     if (!isValidSandboxMessage(event, iframe.contentWindow, channelToken)) return
     const msg = event.data
     if (msg.type === 'ep:resize') {
+      const rawH = Number(msg.height)
+      if (Number.isFinite(rawH) && rawH > 0) {
+        measuredHeight = Math.round(rawH)
+      }
       baseHeight = clampSandboxHeight(msg.height)
-      if (!expanded) iframe.style.height = `${baseHeight}px`
+      if (!expanded) {
+        iframe.style.height = `${baseHeight}px`
+      } else {
+        iframe.style.height = `${Math.min(Math.max(measuredHeight, baseHeight, 520), 960)}px`
+      }
     } else if (msg.type === 'ep:action' && msg.action && typeof onAction === 'function') {
       const userActive = Boolean(navigator?.userActivation?.isActive)
       const sanitized = sanitizeSandboxBridgeAction(msg.action, {
