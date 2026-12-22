@@ -6,8 +6,13 @@ import { createSandboxVisualElement } from './a2ui/sandboxVisualHost.js'
 
 const POLL_INTERVAL_MS = 3000
 const POLL_MAX_ATTEMPTS = 180 // longer than the 480 seconds the server allows itself
-// Near zero instead of `none`: an element that fades in would otherwise stay invisible.
-const REDUCED_MOTION_CSS = `@media (prefers-reduced-motion: reduce) {
+const MAX_HEIGHT = 2400 // the briefing scrolls, so the picture does not scroll inside itself
+// Comes before the styles of the model. Narrow screens may scroll a wide drawing but never cut it off.
+// Motion is reduced to near zero instead of `none`: an element that fades in would otherwise stay invisible.
+const BASE_CSS = `
+#__ep_root__ { overflow-x: auto; overflow-wrap: anywhere; word-break: keep-all; }
+.ep-cite { white-space: nowrap; flex-shrink: 0; }
+@media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important; transition-delay: 0s !important;
@@ -60,8 +65,9 @@ export function mountBriefVisual(container, { docId, targetLang, totalPages, onJ
     if (!root || JSON.stringify(root) === shown) return
     shown = JSON.stringify(root)
     drop()
-    frame = createSandboxVisualElement({ ...root, css: REDUCED_MOTION_CSS + (root.css || '') }, {
+    frame = createSandboxVisualElement({ ...root, css: BASE_CSS + (root.css || '') }, {
       t,
+      maxHeight: MAX_HEIGHT,
       bridgeContext: { allowedDocIds: new Set([docId]), totalPagesByDoc: { [docId]: totalPages }, defaultDocId: docId },
       onAction: action => {
         // The click that opened the briefing still counts as a gesture for some seconds, so a script could

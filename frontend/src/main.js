@@ -12193,6 +12193,7 @@ let primerVisualDocId = null
 function showPrimerVisual(doc) {
   if (!primerResolve || primerCurrentDoc !== doc || primerVisualDocId === doc.id) return
   if (!briefVisualEnabled(doc.document_mode || state.currentDocumentMode)) return
+  unmountPrimerVisual()
   const unmount = mountBriefVisual($('primer-visual'), {
     docId: doc.id,
     targetLang: getTranslationOptions().targetLang,

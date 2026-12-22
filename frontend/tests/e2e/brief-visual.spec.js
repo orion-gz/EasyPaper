@@ -113,6 +113,13 @@ test('redrawing keeps the current picture until the new one arrives', async ({ p
   expect(requests[1].body.force).toBe(true)
 })
 
+test('a tall picture is shown whole instead of scrolling inside the briefing', async ({ page }) => {
+  await setUp(page, { answers: [ready({ html: '<div style="height:1200px">Tall drawing</div>' })] })
+  const reader = await openToolbarBrief(page)
+  const frame = reader.locator('.brief-visual iframe.a2ui-sandbox-frame')
+  await expect.poll(async () => (await frame.boundingBox())?.height).toBeGreaterThan(1200)
+})
+
 test('a broken script of the model leaves the picture and its page links working', async ({ page }) => {
   await setUp(page, { answers: [ready({ js: 'function ( {' })] })
   const reader = await openToolbarBrief(page)

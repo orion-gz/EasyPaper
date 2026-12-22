@@ -69,18 +69,32 @@ What to show:
   short legend how it is marked, and do not rely on colour alone.
 - Use only components, relations and numbers that the text states. Leave out what it does not say, and never
   fill a gap with a typical design. Copy numbers exactly, with their dataset or metric.
-- After the problem, the idea, each main component and each number, link the page that states it:
+- Do not claim an order, a cause, simultaneity or superiority that the text does not state. When the results are
+  mixed, show that too instead of only the best cases.
+- Give every box that states something from the paper one link to the page that says so, at the end of the box and
+  never inside a sentence:
   <button type="button" class="ep-cite" data-ep-page="3">p. 3</button>
   The number is the N of the "--- Page N ---" marker above that text. Never use data-ep-doc.
-- Few words: labels and short phrases, no paragraphs. Explain a term the first time if it is not common.
+
+Keep it a picture, not a summary. The written briefing below it has the details:
+- The diagram is a drawing: at most eight boxes joined by arrows that show what flows or follows, not a grid of
+  text cards. A label on an arrow is welcome.
+- A box holds a name and at most one line of about ten words that says what it does in plain language.
+  The problem and the idea get one sentence each.
+- No bullet lists, hyperparameters, thresholds or implementation details. At most one formula, and only when it is
+  the idea itself.
+- Results are the two to four numbers that show best what came out, large, each with what it is compared to.
+- Explain a term in a few words when a reader from a neighbouring field would not know it.
 
 How to build it:
 - The picture must be complete with HTML, SVG and CSS alone. Use JavaScript only for extras such as stepping
   through the flow; without it nothing may be missing or hidden.
 - Prefer HTML boxes laid out with CSS grid or flex, because their text wraps. Use SVG for arrows and shapes, and
   only short labels inside it, so that no text overlaps or is cut off.
-- It must fit any width from 320px to 900px without horizontal scrolling. At 560px it should be at most 600px high.
-- Text is at least 12px. It must be readable in the light and the dark theme, so take every colour from the
+- It must fit any width from 260px to 900px without horizontal scrolling. Below 480px everything stands in one
+  column. Draw each arrow once and turn that same element with transform: rotate(90deg) there; a second arrow
+  that is meant to be hidden often stays visible. At 560px the picture should be at most 600px high.
+- Animate with CSS only, never with SVG <animate>. Text is at least 12px. It must be readable in the light and the dark theme, so take every colour from the
   theme tokens.
 - The word "location" is refused anywhere, even in visible text. Write "position" or "place" instead.
 
@@ -89,7 +103,7 @@ How to build it:
 Write all text in {language}. Keep names of models, datasets, metrics and established technical terms as in the paper.
 Answer with exactly one block and nothing else:
 <visual title="..." height="...">...</visual>
-The title is the paper's core idea in one short sentence."""
+The title is the paper's core idea in at most ten words. It is shown above the picture, so do not repeat it inside."""
 
 
 def _html_rules() -> str:
