@@ -136,6 +136,27 @@ function arrayBufferToBase64(buffer) {
   return btoa(binary)
 }
 
+export function extractKatexFontFaceSource(cssText) {
+  const text = String(cssText || '')
+  const inlineDataMatch = text.match(/url\(\s*["']?(data:(?:font|application)\/(?:x-font-)?(woff2?|truetype);base64,[^"')]+)["']?\s*\)/i)
+  if (inlineDataMatch) {
+    return {
+      kind: 'data',
+      url: inlineDataMatch[1],
+      format: inlineDataMatch[2].toLowerCase(),
+    }
+  }
+  const woff2Match = text.match(/url\(\s*["']?([^"')]+?\.woff2(?:\?[^"')]+)?)["']?\s*\)/i)
+  if (woff2Match) {
+    return { kind: 'fetch', url: woff2Match[1], format: 'woff2', mime: 'font/woff2' }
+  }
+  const woffMatch = text.match(/url\(\s*["']?([^"')]+?\.woff(?:\?[^"')]+)?)["']?\s*\)/i)
+  if (woffMatch) {
+    return { kind: 'fetch', url: woffMatch[1], format: 'woff', mime: 'font/woff' }
+  }
+  return null
+}
+
 async function loadOfflineKatexCss() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return ''
   if (cachedOfflineKatexCssPromise) return cachedOfflineKatexCssPromise
@@ -149,21 +170,28 @@ async function loadOfflineKatexCss() {
         if (rule.type === CSSRule.FONT_FACE_RULE) {
           const family = (rule.style?.getPropertyValue('font-family') || '').replace(/['"]/g, '').trim()
           if (!/^KaTeX_/i.test(family)) continue
-          const cssText = rule.cssText || ''
-          const woff2Match = cssText.match(/url\(["']?([^"')]+?\.woff2(?:\?[^"')]+)?)["']?\)/i)
-          if (!woff2Match) continue
-          const resolvedUrl = new URL(woff2Match[1], baseHref || window.location.href)
-          // Only inline same-origin bundled fonts (never touch external hosts)
-          if (resolvedUrl.origin !== window.location.origin) continue
+          const source = extractKatexFontFaceSource(rule.cssText || '')
+          if (!source) continue
           const fontWeight = rule.style?.getPropertyValue('font-weight') || 'normal'
           const fontStyle = rule.style?.getPropertyValue('font-style') || 'normal'
+          if (source.kind === 'data') {
+            fontFaceTasks.push(
+              Promise.resolve(
+                `@font-face{font-family:"${family}";font-style:${fontStyle};font-weight:${fontWeight};src:url("${source.url}") format("${source.format}");}`,
+              ),
+            )
+            continue
+          }
+          const resolvedUrl = new URL(source.url, baseHref || window.location.href)
+          // Only inline same-origin bundled fonts (never touch external hosts)
+          if (resolvedUrl.origin !== window.location.origin) continue
           fontFaceTasks.push(
             fetch(resolvedUrl.href)
               .then((res) => (res.ok ? res.arrayBuffer() : null))
               .then((buf) => {
                 if (!buf) return ''
                 const b64 = arrayBufferToBase64(buf)
-                return `@font-face{font-family:"${family}";font-style:${fontStyle};font-weight:${fontWeight};src:url("data:font/woff2;base64,${b64}") format("woff2");}`
+                return `@font-face{font-family:"${family}";font-style:${fontStyle};font-weight:${fontWeight};src:url("data:${source.mime};base64,${b64}") format("${source.format}");}`
               })
               .catch(() => ''),
           )

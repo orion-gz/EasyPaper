@@ -7,6 +7,7 @@ import {
   clampSandboxHeight,
   sanitizeSandboxBridgeAction,
   renderSandboxHtmlMath,
+  extractKatexFontFaceSource,
 } from '../src/a2ui/sandboxVisualHost.js'
 
 test('buildSandboxSrcdoc injects strict offline meta CSP, head bridge before HTML, and #__ep_root__ wrapper', () => {
@@ -183,6 +184,37 @@ test('renderSandboxHtmlMath renders display/inline LaTeX via KaTeX while preserv
   })
   assert.ok(doc.indexOf('.katex { font-size: 1.05em; }') > 0)
   assert.ok(doc.indexOf('.katex { font-size: 1.05em; }') < doc.indexOf('.custom { color: red; }'))
+})
+
+test('extractKatexFontFaceSource supports both Vite-inlined data: woff2 URIs (e.g. KaTeX_Size3) and bundled URLs', () => {
+  const inlined = extractKatexFontFaceSource(
+    '@font-face { font-family: KaTeX_Size3; src: url("data:font/woff2;base64,d09GMgAB") format("woff2"), url("/assets/KaTeX_Size3.woff") format("woff"); }',
+  )
+  assert.deepEqual(inlined, {
+    kind: 'data',
+    url: 'data:font/woff2;base64,d09GMgAB',
+    format: 'woff2',
+  })
+
+  const fetched = extractKatexFontFaceSource(
+    '@font-face { font-family: KaTeX_Main; src: url("/assets/KaTeX_Main-Regular-B22Nviop.woff2") format("woff2"); }',
+  )
+  assert.deepEqual(fetched, {
+    kind: 'fetch',
+    url: '/assets/KaTeX_Main-Regular-B22Nviop.woff2',
+    format: 'woff2',
+    mime: 'font/woff2',
+  })
+
+  const woffOnly = extractKatexFontFaceSource(
+    '@font-face { font-family: KaTeX_Size3; src: url("/assets/KaTeX_Size3.woff") format("woff"); }',
+  )
+  assert.deepEqual(woffOnly, {
+    kind: 'fetch',
+    url: '/assets/KaTeX_Size3.woff',
+    format: 'woff',
+    mime: 'font/woff',
+  })
 })
 
 
