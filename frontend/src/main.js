@@ -4795,13 +4795,13 @@ const PROVIDER_CONFIG = [
   },
   {
     id: 'claude_code', label: 'Claude Code', icon: icon('terminal', 13),
-    // https://code.claude.com/docs/en/model-config (2026-12-06)
+    // https://code.claude.com/docs/en/model-config (2026-12-22)
     models: [
-      { value: 'sonnet|low', label: 'Sonnet · Low', group: 'Sonnet 5.5' },
-      { value: 'sonnet|medium', label: 'Sonnet · Medium', group: 'Sonnet 5.5' },
-      { value: 'sonnet|high', label: 'Sonnet · High', group: 'Sonnet 5.5' },
-      { value: 'sonnet|xhigh', label: 'Sonnet · xHigh', group: 'Sonnet 5.5' },
-      { value: 'sonnet|max', label: 'Sonnet · Max', group: 'Sonnet 5.5' },
+      { value: 'sonnet|low', label: 'Sonnet · Low', group: 'Sonnet 5.6' },
+      { value: 'sonnet|medium', label: 'Sonnet · Medium', group: 'Sonnet 5.6' },
+      { value: 'sonnet|high', label: 'Sonnet · High', group: 'Sonnet 5.6' },
+      { value: 'sonnet|xhigh', label: 'Sonnet · xHigh', group: 'Sonnet 5.6' },
+      { value: 'sonnet|max', label: 'Sonnet · Max', group: 'Sonnet 5.6' },
       { value: 'claude-fable-5-2|low', label: 'Fable · Low', group: 'Fable 5.2' },
       { value: 'claude-fable-5-2|medium', label: 'Fable · Medium', group: 'Fable 5.2' },
       { value: 'claude-fable-5-2|high', label: 'Fable · High', group: 'Fable 5.2' },
@@ -4817,11 +4817,11 @@ const PROVIDER_CONFIG = [
       { value: 'claude-fable-5|high', label: 'Fable · High', group: 'Fable 5' },
       { value: 'claude-fable-5|xhigh', label: 'Fable · xHigh', group: 'Fable 5' },
       { value: 'claude-fable-5|max', label: 'Fable · Max', group: 'Fable 5' },
-      { value: 'opus|low', label: 'Opus · Low', group: 'Opus 5.5' },
-      { value: 'opus|medium', label: 'Opus · Medium', group: 'Opus 5.5' },
-      { value: 'opus|high', label: 'Opus · High', group: 'Opus 5.5' },
-      { value: 'opus|xhigh', label: 'Opus · xHigh', group: 'Opus 5.5' },
-      { value: 'opus|max', label: 'Opus · Max', group: 'Opus 5.5' },
+      { value: 'opus|low', label: 'Opus · Low', group: 'Opus 5.6' },
+      { value: 'opus|medium', label: 'Opus · Medium', group: 'Opus 5.6' },
+      { value: 'opus|high', label: 'Opus · High', group: 'Opus 5.6' },
+      { value: 'opus|xhigh', label: 'Opus · xHigh', group: 'Opus 5.6' },
+      { value: 'opus|max', label: 'Opus · Max', group: 'Opus 5.6' },
       { value: 'claude-haiku-5-5|low', label: 'Haiku · Low', group: 'Haiku 5.5' },
       { value: 'claude-haiku-5-5|medium', label: 'Haiku · Medium', group: 'Haiku 5.5' },
       { value: 'claude-haiku-5-5|high', label: 'Haiku · High', group: 'Haiku 5.5' },
@@ -4831,8 +4831,8 @@ const PROVIDER_CONFIG = [
   },
   {
     id: 'codex', label: 'Codex', icon: icon('code', 13),
-    // https://developers.openai.com/codex/models (2026-12-18)
-    // Excludes retired GPT-5.5 (2026-10-14) and removed GPT-5.6 models (2026-12-02).
+    // https://developers.openai.com/codex/models (2026-12-22)
+    // Excludes retired GPT-5.5 (2026-10-14) and removed GPT-5.6 Sol/Terra (2026-12-02).
     models: [
       { value: 'gpt-6.3-astra|low', label: 'GPT-6.3 Astra · Low', group: 'GPT-6.3 Astra' },
       { value: 'gpt-6.3-astra|medium', label: 'GPT-6.3 Astra · Medium', group: 'GPT-6.3 Astra' },
@@ -4886,6 +4886,12 @@ const PROVIDER_CONFIG = [
       { value: 'gpt-6-luna|high',   label: 'Luna · High',   group: 'GPT-6 Luna' },
       { value: 'gpt-6-luna|xhigh',  label: 'Luna · xHigh',  group: 'GPT-6 Luna' },
       { value: 'gpt-6-luna|max',    label: 'Luna · Max',    group: 'GPT-6 Luna' },
+      // GPT-5.6 Luna
+      { value: 'gpt-5.6-luna|low', label: 'Luna · Low', group: 'GPT-5.6 Luna' },
+      { value: 'gpt-5.6-luna|medium', label: 'Luna · Medium', group: 'GPT-5.6 Luna' },
+      { value: 'gpt-5.6-luna|high', label: 'Luna · High', group: 'GPT-5.6 Luna' },
+      { value: 'gpt-5.6-luna|xhigh', label: 'Luna · xHigh', group: 'GPT-5.6 Luna' },
+      { value: 'gpt-5.6-luna|max', label: 'Luna · Max', group: 'GPT-5.6 Luna' },
     ]
   },
   {
@@ -4931,15 +4937,17 @@ const PROVIDER_CONFIG = [
   },
   {
     id: 'claude', label: 'Anthropic Claude', icon: icon('cpu', 13),
-    // https://platform.claude.com/docs/en/models/overview (2026-12-06)
+    // https://platform.claude.com/docs/en/models/overview (2026-12-22)
     // https://platform.claude.com/docs/en/about-claude/model-deprecations
     // Excludes deprecated Claude Opus 4.5 and retired Claude Sonnet 4.5 / 4 / 3.x models.
     models: [
       { value: 'claude-fable-5-2', label: 'Claude Fable 5.2' },
       { value: 'claude-fable-5-1', label: 'Claude Fable 5.1' },
       { value: 'claude-fable-5', label: 'Claude Fable 5' },
+      { value: 'claude-opus-5-6', label: 'Claude Opus 5.6' },
       { value: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
       { value: 'claude-opus-5', label: 'Claude Opus 5' },
+      { value: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6' },
       { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
       { value: 'claude-sonnet-5', label: 'Claude Sonnet 5' },
       { value: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },

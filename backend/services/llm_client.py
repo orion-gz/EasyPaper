@@ -783,9 +783,10 @@ def _map_cli_effort(provider: str, model: Optional[str], effort: Optional[str]) 
         return "max" if norm == "ultra" else norm
     if provider == "codex":
         is_gpt6 = model_base.startswith(("gpt-6-", "gpt-6.")) or model_base == "gpt-6"
-        if not is_gpt6:
+        is_luna = model_base.startswith(("gpt-6-luna", "gpt-5.6-luna"))
+        if not is_gpt6 and not is_luna:
             return "high" if norm in ("max", "ultra") else norm
-        if model_base.startswith("gpt-6-luna"):
+        if is_luna:
             return "max" if norm == "ultra" else norm
         return norm
     if provider == "antigravity":
