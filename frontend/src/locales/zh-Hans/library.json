@@ -97,6 +97,8 @@
   "drag.documentCount_one": "{{count}} 份文档",
   "drag.documentCount_other": "{{count}} 份文档",
   "filter.onlyType": "仅显示{{type}}",
+  "selection.count": "已选 {{count}} 项",
+  "detail.subtitle": "{{date}} 添加 · {{pages}} 页",
   "detail.emptyMemosPaper": "此论文暂无保存的批注。",
   "detail.emptyMemosDocument": "此文档暂无保存的批注。",
   "detail.emptyChatsPaper": "此论文暂无 AI 对话。",

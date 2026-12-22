@@ -10677,6 +10677,57 @@
   "onboarding:update.stepperAria": {
     "description": "Accessible name of the update onboarding slide stepper"
   },
+  "onboarding:update.relatedTitle": {
+    "description": "Update onboarding slide title for the AI-ranked related work (top ten references) in the reader sidebar"
+  },
+  "onboarding:update.relatedText": {
+    "description": "Update onboarding slide text: the Related tab of the reader sidebar ranks the ten most related references with the reason each is cited; a page button jumps to the citation, which is highlighted in the text"
+  },
+  "onboarding:update.citeTitle": {
+    "description": "Update onboarding slide title for copying citations (BibTeX, \\cite{}) and exporting papers"
+  },
+  "onboarding:update.citeText": {
+    "description": "Update onboarding slide text: copy BibTeX or \\cite{} for Overleaf from paper details; export several papers as .bib, RIS or CSL-JSON, or as Obsidian notes. Keep \\cite{} verbatim"
+  },
+  "onboarding:update.zoteroTitle": {
+    "description": "Update onboarding slide title for two-way Zotero sync"
+  },
+  "onboarding:update.zoteroText": {
+    "description": "Update onboarding slide text: connect Zotero in Settings → Integrations to sync collections, bibliographic details, tags and notes both ways, and resolve items changed on both sides by comparing them"
+  },
+  "onboarding:update.moreWorkflowText": {
+    "description": "Update onboarding slide text under the list of smaller improvements for multilingual reading and organizing papers"
+  },
+  "onboarding:update.moreLanguages": {
+    "description": "Update onboarding list item title about the new Japanese and Simplified Chinese interface languages"
+  },
+  "onboarding:update.moreLanguagesText": {
+    "description": "Update onboarding list item text: where to choose 日本語 or 简体中文 (keep these two native names as they appear in the language menu)"
+  },
+  "onboarding:update.moreSourceOnly": {
+    "description": "Update onboarding list item title about Source-Only reading (original text without the translation pane)"
+  },
+  "onboarding:update.moreSourceOnlyText": {
+    "description": "Update onboarding list item text: documents already in the translation language open without the translation pane; the default reading mode setting can always show the original only"
+  },
+  "onboarding:update.moreTags": {
+    "description": "Update onboarding list item title about freeform user tags and the Document Notes tab"
+  },
+  "onboarding:update.moreTagsText": {
+    "description": "Update onboarding list item text: add your own tags in paper details to filter the library; edit notes imported from Zotero or BibTeX under Document Notes on the Notes page"
+  },
+  "onboarding:update.moreVisuals": {
+    "description": "Update onboarding list item title about richer visuals in AI answers"
+  },
+  "onboarding:update.moreVisualsText": {
+    "description": "Update onboarding list item text: typing /a2ui in the AI input requests widgets for the next answer; more kinds of visuals; equations render offline. Keep /a2ui verbatim"
+  },
+  "onboarding:update.moreNewModels": {
+    "description": "Update onboarding list item title about newly added AI models"
+  },
+  "onboarding:update.moreNewModelsText": {
+    "description": "Update onboarding list item text listing new models in the AI model settings; keep the model names verbatim"
+  },
   "onboarding:update.a2uiTitle": {
     "description": "Update onboarding slide title for AI answers that contain interactive widgets (A2UI)"
   },
@@ -11054,6 +11105,12 @@
   },
   "library:filter.onlyType": {
     "description": "Tooltip on a document type chip that filters the library to show only that type."
+  },
+  "library:selection.count": {
+    "description": "Library selection toolbar: number of selected documents"
+  },
+  "library:detail.subtitle": {
+    "description": "Library detail panel subtitle: date the document was added and its page count"
   },
   "library:detail.emptyMemosPaper": {
     "description": "Empty state when a paper has no memos saved."

@@ -97,6 +97,8 @@
   "drag.documentCount_one": "{{count}}개 문서",
   "drag.documentCount_other": "{{count}}개 문서",
   "filter.onlyType": "{{type}} 유형만 보기",
+  "selection.count": "{{count}}개 선택됨",
+  "detail.subtitle": "등록 {{date}} · {{pages}}페이지",
   "detail.emptyMemosPaper": "이 논문에 남긴 메모가 없습니다.",
   "detail.emptyMemosDocument": "이 문서에 남긴 메모가 없습니다.",
   "detail.emptyChatsPaper": "이 논문에 대해 나눈 AI 대화가 없습니다.",
