@@ -18,6 +18,7 @@ import { documentTypeLabel } from '../documentModes.js'
 import { t } from '../i18n.js'
 import { getModeSetting } from '../modeSettings.js'
 import { hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from '../adaptiveBriefing.js'
+import { briefVisualEnabled, mountBriefVisual } from '../briefVisual.js'
 import { bindSlidingIndicator, enableAutoAnimate } from '../interactiveUi.js'
 import { installPaneResizer } from '../paneResizer.js'
 import {
@@ -400,7 +401,7 @@ function renderSummaryTabContent(docId) {
   }
   const data = cached.data || {}
   if (hasAdaptiveBriefing(data)) {
-    return `<div class="notes-primer-content primer-adaptive-sections">${renderAdaptiveBriefingHtml(data, { suggestedQuestions: t('common:briefing.suggestedQuestions') })}</div>`
+    return `<div class="brief-visual"></div><div class="notes-primer-content primer-adaptive-sections">${renderAdaptiveBriefingHtml(data, { suggestedQuestions: t('common:briefing.suggestedQuestions') })}</div>`
   }
   if (!primerHasAnyContent(data)) {
     return `<div class="notes-empty">${icon('fileText', 24, 'aria-hidden="true"')}<p>${notesCopy("이 논문에는 아직 생성된 브리핑이 없습니다.<br/>뷰어에서 논문을 열면 자동으로 생성됩니다.", "이 문서에는 아직 생성된 브리핑이 없습니다.<br/>뷰어에서 문서를 열면 자동으로 생성됩니다.")}</p></div>`
@@ -471,7 +472,24 @@ function renderSummaryTabContent(docId) {
       `<div class="primer-glossary">${itemsHtml}</div>`))
   }
 
-  return `<div class="notes-primer-content">${parts.join('')}</div>`
+  return `<div class="brief-visual"></div><div class="notes-primer-content">${parts.join('')}</div>`
+}
+
+let unmountBriefVisual = () => {}
+
+// Runs after every render of the tab, so the picture of the previous paper stops waiting first.
+function showBriefVisual(root) {
+  unmountBriefVisual()
+  unmountBriefVisual = () => {}
+  const container = root.querySelector('.notes-tab-content .brief-visual')
+  if (!container || !briefVisualEnabled(activeDocumentMode)) return
+  const docId = selectedDocId
+  unmountBriefVisual = mountBriefVisual(container, {
+    docId,
+    targetLang: getModeSetting('targetLang', activeDocumentMode),
+    totalPages: allPapers.find(entry => entry.doc.id === docId)?.doc.total_pages,
+    onJumpPage: page => { location.hash = `viewer?${new URLSearchParams({ id: docId, page })}` },
+  })
 }
 
 function ensureSummaryLoaded(root, docId) {
@@ -494,6 +512,7 @@ function ensureSummaryLoaded(root, docId) {
       if (contentEl) {
         contentEl.innerHTML = renderSummaryTabContent(docId)
         applyKatexToElement(contentEl)
+        showBriefVisual(root)
       }
     }
   })
@@ -596,6 +615,7 @@ function renderDetail(root) {
         <p>${escapeHtml(activeDocumentMode === 'general' ? t('dashboard:notesSelectDocumentPrompt') : t('dashboard:notesSelectPaperPrompt'))}<br/>${escapeHtml(t('dashboard:notesSelectPromptSub'))}</p>
       </div>
     `
+    showBriefVisual(root)
     emitAiContext()
     return
   }
@@ -636,6 +656,7 @@ function renderDetail(root) {
   bindSlidingIndicator(detailEl.querySelector('.notes-tabs'), { itemSelector: '.notes-tab-btn', variant: 'underline' })
   enableAutoAnimate(detailEl.querySelector('.notes-card-list'))
 
+  showBriefVisual(root)
   if (activeSubtab === 'summary') ensureSummaryLoaded(root, entry.doc.id)
   emitAiContext()
 }

@@ -159,3 +159,55 @@ test('the picture fits a phone without horizontal scrolling', async ({ page }) =
     return scroller.scrollWidth - scroller.clientWidth
   })).toBeLessThanOrEqual(0)
 })
+
+// ── Notes ────────────────────────────────────────────────────────────────
+
+const openNotes = async page => {
+  await page.goto('/index.html')
+  await page.locator('#page-dashboard.active').waitFor()
+  await page.locator('.sidebar-nav-item[data-page="notes"]').click()
+}
+
+test('Notes shows the picture in the briefing tab and opens the viewer on the linked page', async ({ page }) => {
+  await setUp(page)
+  await openNotes(page)
+  const notes = page.locator('.notes-tab-content')
+  await expect(notes).toContainText('Briefing text')
+  await picture(notes).getByRole('button', { name: 'p. 2' }).click()
+  await expect.poll(() => page.evaluate(() => location.hash)).toContain('viewer?id=bv&page=2')
+})
+
+test('a picture that arrives late never shows up under another paper', async ({ page }) => {
+  await setUp(page, { docs: [paper('first'), paper('second')] })
+  let release
+  const held = new Promise(resolve => { release = resolve })
+  await page.route('**/api/library/first/brief-visual**', async route => {
+    await held
+    await route.fulfill({ json: ready({ text: 'Picture of the first paper' }) })
+  })
+  await page.route('**/api/library/second/brief-visual**', route => route.fulfill({ json: ready({ text: 'Picture of the second paper' }) }))
+  await openNotes(page)
+  const asked = page.waitForRequest('**/api/library/first/brief-visual**')
+  await page.locator('.notes-paper-row', { hasText: 'Paper first' }).click()
+  await asked
+  await page.locator('.notes-paper-row', { hasText: 'Paper second' }).click()
+  const notes = page.locator('.notes-tab-content')
+  await expect(picture(notes).getByText('Picture of the second paper')).toBeVisible()
+  const late = page.waitForResponse('**/api/library/first/brief-visual**')
+  release()
+  await late
+  await page.waitForTimeout(300)
+  await expect(notes.locator('.brief-visual iframe')).toHaveCount(1)
+  await expect(picture(notes).getByText('Picture of the second paper')).toBeVisible()
+})
+
+test('Notes of general documents asks for no picture', async ({ page }) => {
+  const requests = await setUp(page, { docs: [{ ...paper(), document_mode: 'general', document_type: 'manual' }] })
+  await page.route('**/api/settings/workspace', route => route.fulfill({ json: {
+    onboarding_version: 1, current_onboarding_version: 1, preferred_workspace_mode: 'general', document_type_options: {},
+  } }))
+  await openNotes(page)
+  await expect(page.locator('.notes-tab-content')).toContainText('Briefing text')
+  await page.waitForTimeout(300)
+  expect(requests).toEqual([])
+})

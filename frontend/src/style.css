@@ -2454,7 +2454,7 @@ body.light-theme .doc-preview-overlay {
 
 /* At-a-glance picture above the briefing, in the viewer and in Notes */
 .brief-visual:empty { display: none; }
-.primer-tab-panels > .brief-visual { flex-shrink: 0; margin-bottom: 24px; }
+.brief-visual { flex-shrink: 0; margin-bottom: 24px; }
 .brief-visual-header {
   display: flex;
   align-items: center;
