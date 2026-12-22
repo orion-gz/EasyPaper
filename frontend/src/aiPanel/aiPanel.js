@@ -9,6 +9,7 @@ import { mountChatQuestionNav } from '../chatQuestionNav.js'
 import { chatMessageText } from '../chatCodeBlocks.js'
 import { mountOrUpdateA2uiHost, createA2uiBuildingIndicator, cleanupA2uiSurfaces } from '../a2ui/a2uiRenderer.js'
 import { getModeSetting } from '../modeSettings.js'
+import { chatErrorCard } from './errorCard.js'
 import { createPanelState } from './panelState.js'
 import {
   attachEvidenceToBubble, bindEvidenceCardPositioning, buildQuotedImagePayload, buildQuotedTextPayload, escapeHtml, extractSelectionText, formatChatHtml,
@@ -559,19 +560,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
 
   function errorElement(record) {
     const node = element('div', 'chat-message assistant')
-    const bubble = element('div', 'message-bubble')
-    applyLanguageAttributes(bubble, null, { autoDir: true })
-    const text = element('span', 'chat-error-text')
-    text.innerHTML = icon('alertTriangle', 13)
-    text.append(`${t('chat:panel.error')} ${record.error.message}`)
-    bubble.append(text)
-    if (record.error.retry) {
-      const retry = element('button', 'chat-retry-message-btn', t('chat:retrySameQuestion'))
-      retry.type = 'button'
-      retry.addEventListener('click', () => retryLast(record))
-      bubble.append(retry)
-    }
-    node.append(bubble)
+    node.append(chatErrorCard(record.error.cause, { onRetry: record.error.retry ? () => retryLast(record) : null }))
     return node
   }
 
@@ -746,14 +735,14 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
           record.messages.pop()
           forgetConversation(token.conversationId)
           if (!showing) return
-          recordOf(state.current()).error = { message: error.message }
+          recordOf(state.current()).error = { cause: error }
           if (!input.value.trim()) input.value = question
           autosize()
           renderThread()
           return
         }
         if (pending.text) record.messages.push({ role: 'assistant', content: pending.text })
-        record.error = { message: error.message, retry: !pending.text }
+        record.error = { cause: error, retry: !pending.text }
         rerender(record)
       },
       onEvent(name, payload) {

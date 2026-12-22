@@ -8,9 +8,10 @@ import os
 import httpx
 from fastapi import HTTPException
 from services import lab
+from services.generation_errors import provider_error
 from services.lab_context import identity
 
-PROVIDERS = {'claude_code', 'codex', 'antigravity'}
+PROVIDERS = {'claude_code': 'Claude Code', 'codex': 'Codex', 'antigravity': 'Antigravity'}
 
 
 def client():
@@ -34,13 +35,17 @@ async def stream(provider, prompt, model, session_id):
             'model': model, 'session': session_id,
         }) as response:
             response.raise_for_status()
+            tail = ''
             async for line in response.aiter_lines():
                 lab.require_access(username)
                 if line:
                     value = json.loads(line)
                     if value.get('error'):
-                        raise RuntimeError(value['error'])
-                    yield value.get('text', '')
+                        # The runner drops stderr; the CLI's own reason, if any, is the last text it printed.
+                        raise provider_error(PROVIDERS[provider], value['error'], tail, value['error'], lab=True)
+                    text = value.get('text', '')
+                    tail = (tail + text)[-500:]
+                    yield text
 
 
 async def operation(username, provider, action):

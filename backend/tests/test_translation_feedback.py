@@ -100,7 +100,7 @@ async def test_cli_timeout_has_safe_structured_code(monkeypatch):
         await llm_client._read_chunk_with_timeout(process, label='Antigravity CLI')
     assert process.killed
     assert generation_error_payload(error.value)['code'] == 'cli_response_timeout'
-    assert generation_error_payload(error.value)['params'] == {'seconds': 0.01}
+    assert generation_error_payload(error.value)['params'] == {'seconds': 0.01, 'provider': 'Antigravity CLI'}
 
 
 def test_raw_provider_error_is_not_exposed():

@@ -430,6 +430,41 @@ test('sending into a conversation whose paper was deleted shows the error and ke
   await expect(page.locator('.ai-panel-conv-title')).toHaveText('새 대화')
 })
 
+test('a failed answer explains the cause, links to the model settings and can be retried', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  const failures = [
+    { code: 'quota_exceeded', params: { provider: 'Claude Code', reset_text: '3pm (UTC)' }, message: "Claude Code CLI 실행 실패 (code=1): You've hit your limit" },
+    { code: 'generation_failed', params: {}, message: 'something odd' },
+  ]
+  let sent = 0
+  await page.route('**/api/chat/stream', route => {
+    const failure = failures[sent++]
+    return route.fulfill({ contentType: 'text/event-stream', body: failure
+      ? sse([['error', failure], ['done', { failed: true }]]) : sse(answerFrames('Recovered')) })
+  })
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await ask(page, 'Why?')
+  const card = page.locator('#ai-panel-messages .chat-error-card')
+  await expect(card.locator('.chat-error-title')).toHaveText('사용 한도에 도달했습니다')
+  await expect(card.locator('.chat-error-provider')).toHaveText('Claude Code')
+  await expect(card.locator('.chat-error-reset')).toContainText('3pm (UTC)')
+  await expect(card.locator('.chat-error-detail pre')).toBeHidden()  // known cause: raw text on demand
+  await card.locator('.chat-error-settings').click()
+  await expect(page.locator('#tab-model')).toBeVisible()
+  await page.locator('#close-settings-btn').click()
+
+  await card.locator('.chat-retry-message-btn').first().click()
+  await expect(card.locator('.chat-error-title')).toHaveText('알 수 없는 오류')
+  await expect(card.locator('.chat-error-detail pre')).toHaveText('something odd')
+  await expect(card.locator('.chat-error-detail pre')).toBeVisible()
+  await expect(card.locator('.chat-error-settings')).toHaveCount(0)
+  await card.locator('.chat-retry-message-btn').click()
+  await expect(assistant(page)).toHaveText(/Recovered/)
+  await expect(card).toHaveCount(0)
+})
+
 test('queued event shows the waiting label until the answer starts', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await setupPanel(page)
