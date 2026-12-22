@@ -143,6 +143,8 @@ def test_render_a2ui_skill_prompt_and_compile_reasons():
         output_language="ko",
     )
     assert "<visual" in eph_html
+    assert "ArchitectureDiagram" in eph_html
+    assert "KaTeX" in eph_html
     assert "var(--ep-accent)" in eph_html
     assert "data-ep-page" in eph_html
     assert "window.easypaper.jumpPage" in eph_html
@@ -151,7 +153,7 @@ def test_render_a2ui_skill_prompt_and_compile_reasons():
     assert "titles" in eph_html and "labels" in eph_html and "captions" in eph_html
     assert "[Assistant Answer]" in eph_html and "[User Question]" in eph_html
 
-    visual_blocks = re.findall(r"<visual\b[\s\S]*?</visual>", eph_html, flags=re.IGNORECASE)
+    visual_blocks = re.findall(r"^<visual\b[\s\S]*?^</visual>", eph_html, flags=re.IGNORECASE | re.MULTILINE)
     assert len(visual_blocks) >= 1
     for idx, vblock in enumerate(visual_blocks):
         vsurf, vreason = compile_html_visual_surface_with_reason(
@@ -161,6 +163,19 @@ def test_render_a2ui_skill_prompt_and_compile_reasons():
         )
         assert vreason is None and vsurf is not None, f"HTML_VISUAL.md example #{idx} failed validation: {vreason}"
         assert vsurf["components"][0]["type"] == "SandboxVisual"
+
+    a2ui_blocks = re.findall(r"^<a2ui>([\s\S]*?)^</a2ui>", eph_html, flags=re.IGNORECASE | re.MULTILINE)
+    assert len(a2ui_blocks) >= 1
+    for idx, ablock in enumerate(a2ui_blocks):
+        asurf = compile_and_validate_surface(
+            ablock,
+            surface_id=f"hybrid_a2ui_example_{idx}",
+            allowed_doc_ids={"doc1"},
+            total_pages_by_doc={"doc1": 10},
+            default_doc_id="doc1",
+            allow_sandbox_visual=True,
+        )
+        assert asurf is not None, f"HTML_VISUAL.md <a2ui> example #{idx} failed compilation"
 
     assert compile_and_validate_surface_with_reason(
         "", surface_id="s", allowed_doc_ids={"d"}, total_pages_by_doc={"d": 1},

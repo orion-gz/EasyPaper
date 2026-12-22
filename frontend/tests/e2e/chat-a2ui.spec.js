@@ -853,7 +853,7 @@ test('Static HTML-first SandboxVisual omits Reset/redundant tag and supports dec
       title: 'Sparse Routing Overview',
       caption: 'Zero-JS SVG diagram with declarative page jump',
       height: 240,
-      html: '<div class="ep-stack"><div class="ep-card"><svg viewBox="0 0 320 90" style="width:100%;height:auto;display:block"><rect x="10" y="15" width="120" height="50" rx="8" fill="var(--ep-well)" stroke="var(--ep-accent)"/></svg></div><div class="ep-row"><span class="ep-badge ep-badge--accent">O(L log L)</span><button id="cite-p2" type="button" class="ep-cite" data-ep-page="2">p. 2 Method</button></div></div>',
+      html: '<div class="ep-stack"><div class="ep-card">$$\\sigma(x / \\tau) = \\frac{1}{1 + e^{-x/\\tau}}$$</div><div class="ep-card"><svg viewBox="0 0 320 90" style="width:100%;height:auto;display:block"><rect x="10" y="15" width="120" height="50" rx="8" fill="var(--ep-well)" stroke="var(--ep-accent)"/></svg></div><div class="ep-row"><span class="ep-badge ep-badge--accent">O(L log L)</span><button id="cite-p2" type="button" class="ep-cite" data-ep-page="2">p. 2 Method</button></div></div>',
       css: '',
       js: '',
     }],
@@ -890,6 +890,8 @@ test('Static HTML-first SandboxVisual omits Reset/redundant tag and supports dec
   await expect(wrap.locator('.a2ui-sandbox-btn')).toHaveCount(1)
 
   const frame = page.frameLocator('#ai-panel-messages iframe.a2ui-sandbox-frame').first()
+  // Offline bundled KaTeX renders crisp display equation inside strict srcdoc iframe
+  await expect(frame.locator('.katex-display .katex')).toBeVisible()
   const citeBtn = frame.locator('#cite-p2')
   await expect(citeBtn).toBeVisible()
   await citeBtn.click()

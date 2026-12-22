@@ -27,6 +27,172 @@ const UNSAFE_CSS_VALUE = /[{};<>]|url\s*\(|@import|expression\s*\(/i
 const SANDBOX_LOCAL_ACTIONS = new Set(['jump_page', 'set_state', 'toggle_state', 'copy_text'])
 const SANDBOX_AGENT_COOLDOWN_MS = 3000
 
+const _RAW_SKIP_RE = /<(script|style|code|pre|svg|textarea)\b[^>]*>[\s\S]*?<\/\1>/gi
+const _EXPLICIT_MATH_RE = /<(div|span)\b([^>]*\bclass\s*=\s*["'][^"']*\bep-math(?:-block)?\b[^"']*["'][^>]*)>([\s\S]*?)<\/\1>/gi
+const _DATA_TEX_ATTR_RE = /\bdata-tex\s*=\s*(?:"([^"]*)"|'([^']*)')/i
+
+function decodeBasicHtmlEntities(text) {
+  return String(text || '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+}
+
+export function renderSandboxHtmlMath(rawHtml, { katexEngine, output = 'html' } = {}) {
+  const source = String(rawHtml || '')
+  const katex = katexEngine === undefined ? globalThis.window?.katex : katexEngine
+  if (!source || !katex || typeof katex.renderToString !== 'function') {
+    return { html: source, hasMath: false }
+  }
+
+  let hasMath = false
+  const stash = []
+  const hold = (chunk) => {
+    const idx = stash.push(chunk) - 1
+    return `\u0000EP_STASH_${idx}\u0000`
+  }
+
+  const renderTex = (rawFormula, displayMode) => {
+    const formula = decodeBasicHtmlEntities(rawFormula).trim()
+    if (!formula) return null
+    try {
+      const rendered = katex.renderToString(formula, {
+        displayMode,
+        throwOnError: false,
+        strict: false,
+        output,
+      })
+      hasMath = true
+      return displayMode
+        ? `<div class="ep-math-display">${rendered}</div>`
+        : `<span class="ep-math-inline">${rendered}</span>`
+    } catch {
+      return null
+    }
+  }
+
+  // 1. Protect tags whose internals must never undergo LaTeX rewriting
+  let working = source.replace(_RAW_SKIP_RE, (m) => hold(m))
+
+  // 2. Render explicit <span class="ep-math"> / <div class="ep-math-block"> elements
+  working = working.replace(_EXPLICIT_MATH_RE, (full, tag, attrs, inner) => {
+    const isDisplay = tag.toLowerCase() === 'div' || /\bep-math-block\b/.test(attrs)
+    const texAttrMatch = _DATA_TEX_ATTR_RE.exec(attrs)
+    const rawTex = texAttrMatch ? (texAttrMatch[1] ?? texAttrMatch[2] ?? '') : inner
+    const out = renderTex(rawTex, isDisplay)
+    return out ? hold(out) : hold(full)
+  })
+
+  // 3. Rewrite text nodes only (never HTML tag attributes)
+  const renderTextSegment = (segment) => {
+    if (!segment || (!segment.includes('$') && !segment.includes('\\(') && !segment.includes('\\['))) {
+      return segment
+    }
+    let out = segment
+    out = out.replace(/\$\$([\s\S]+?)\$\$/g, (m, tex) => {
+      const r = renderTex(tex, true)
+      return r ? hold(r) : m
+    })
+    out = out.replace(/\\\[([\s\S]+?)\\\]/g, (m, tex) => {
+      const r = renderTex(tex, true)
+      return r ? hold(r) : m
+    })
+    out = out.replace(/\\\(([\s\S]+?)\\\)/g, (m, tex) => {
+      const r = renderTex(tex, false)
+      return r ? hold(r) : m
+    })
+    out = out.replace(/(^|[^\\$A-Za-z0-9])\$([^\s$][^$\n]*?[^\s$\\]|[^\s$\\])\$(?![0-9$])/g, (m, prefix, tex) => {
+      // Skip plain currency ranges/lists like "$10, $20"
+      if (/^\d[\d.,]*$/.test(tex)) return m
+      const r = renderTex(tex, false)
+      return r ? `${prefix}${hold(r)}` : m
+    })
+    return out
+  }
+
+  working = working
+    .split(/(<[^>]+>)/g)
+    .map((part, idx) => (idx % 2 === 1 ? part : renderTextSegment(part)))
+    .join('')
+
+  // Restore placeholders (nested holds resolved cleanly in reverse order)
+  for (let i = stash.length - 1; i >= 0; i--) {
+    working = working.replace(`\u0000EP_STASH_${i}\u0000`, () => stash[i])
+  }
+  return { html: working, hasMath }
+}
+
+let cachedOfflineKatexCssPromise = null
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer)
+  let binary = ''
+  const step = 0x8000
+  for (let i = 0; i < bytes.length; i += step) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + step))
+  }
+  return btoa(binary)
+}
+
+async function loadOfflineKatexCss() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return ''
+  if (cachedOfflineKatexCssPromise) return cachedOfflineKatexCssPromise
+  cachedOfflineKatexCssPromise = (async () => {
+    const cssRules = []
+    const fontFaceTasks = []
+    const sheets = Array.from(document.styleSheets || [])
+
+    const visitRules = (rules, baseHref) => {
+      for (const rule of Array.from(rules || [])) {
+        if (rule.type === CSSRule.FONT_FACE_RULE) {
+          const family = (rule.style?.getPropertyValue('font-family') || '').replace(/['"]/g, '').trim()
+          if (!/^KaTeX_/i.test(family)) continue
+          const cssText = rule.cssText || ''
+          const woff2Match = cssText.match(/url\(["']?([^"')]+?\.woff2(?:\?[^"')]+)?)["']?\)/i)
+          if (!woff2Match) continue
+          const resolvedUrl = new URL(woff2Match[1], baseHref || window.location.href)
+          // Only inline same-origin bundled fonts (never touch external hosts)
+          if (resolvedUrl.origin !== window.location.origin) continue
+          const fontWeight = rule.style?.getPropertyValue('font-weight') || 'normal'
+          const fontStyle = rule.style?.getPropertyValue('font-style') || 'normal'
+          fontFaceTasks.push(
+            fetch(resolvedUrl.href)
+              .then((res) => (res.ok ? res.arrayBuffer() : null))
+              .then((buf) => {
+                if (!buf) return ''
+                const b64 = arrayBufferToBase64(buf)
+                return `@font-face{font-family:"${family}";font-style:${fontStyle};font-weight:${fontWeight};src:url("data:font/woff2;base64,${b64}") format("woff2");}`
+              })
+              .catch(() => ''),
+          )
+        } else if (rule.type === CSSRule.STYLE_RULE) {
+          if (rule.selectorText && rule.selectorText.includes('.katex')) {
+            cssRules.push(rule.cssText)
+          }
+        } else if (rule.cssRules && rule.cssRules.length) {
+          visitRules(rule.cssRules, baseHref)
+        }
+      }
+    }
+
+    for (const sheet of sheets) {
+      try {
+        visitRules(sheet.cssRules, sheet.href)
+      } catch { /* ignore inaccessible sheets */ }
+    }
+
+    if (!cssRules.length) return ''
+    const resolvedFonts = (await Promise.all(fontFaceTasks)).filter(Boolean)
+    return `${resolvedFonts.join('\n')}\n${cssRules.join('\n')}`
+  })().catch(() => {
+    cachedOfflineKatexCssPromise = null
+    return ''
+  })
+  return cachedOfflineKatexCssPromise
+}
+
 export function clampSandboxHeight(rawHeight) {
   const num = Number(rawHeight)
   if (!Number.isFinite(num)) return 280
@@ -87,8 +253,9 @@ export function readEasyPaperThemeTokens() {
   }
 }
 
-export function buildSandboxSrcdoc({ html = '', css = '', js = '', themeTokens = {}, channelToken = '' }) {
+export function buildSandboxSrcdoc({ html = '', css = '', js = '', extraCss = '', themeTokens = {}, channelToken = '' }) {
   const varsCss = serializeThemeVars(themeTokens)
+  const safeExtraCss = escapeStyleClose(extraCss)
   const safeCss = escapeStyleClose(css)
   const safeJs = escapeScriptClose(js)
   const tokenJson = JSON.stringify(String(channelToken || ''))
@@ -230,6 +397,22 @@ input[type="range"] { accent-color: var(--ep-accent, #2563eb); cursor: pointer; 
 .ep-cite:focus-visible {
   outline: 2px solid var(--ep-accent, #2563eb);
   outline-offset: 1px;
+}
+${safeExtraCss}
+.ep-math-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 0;
+  text-align: center;
+}
+.ep-math-display .katex-display {
+  margin: 0.2em 0;
+}
+.ep-math-inline .katex {
+  font-size: 1.06em;
+}
+.katex {
+  color: var(--ep-text, inherit);
 }
 ${safeCss}
 </style>
@@ -469,6 +652,7 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
   iframe.setAttribute('referrerpolicy', 'no-referrer')
   iframe.setAttribute('loading', 'lazy')
   iframe.setAttribute('title', component.title || 'Interactive Visual')
+  iframe.style.colorScheme = readEasyPaperThemeTokens()['--ep-color-scheme'] || 'dark'
 
   let baseHeight = clampSandboxHeight(component.height)
   let measuredHeight = baseHeight
@@ -484,19 +668,43 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
     errorBanner.classList.remove('hidden')
   }
 
+  let mountSeq = 0
+
   const mountSrcdoc = () => {
-    channelToken = generateChannelToken()
-    allowNextLoad = true
-    errorBanner.classList.add('hidden')
-    errorBanner.textContent = ''
-    const themeTokens = readEasyPaperThemeTokens()
-    iframe.style.colorScheme = themeTokens['--ep-color-scheme'] || 'dark'
-    iframe.srcdoc = buildSandboxSrcdoc({
-      html: component.html || '',
-      css: component.css || '',
-      js: component.js || '',
-      themeTokens,
-      channelToken,
+    const seq = ++mountSeq
+    const rawHtml = component.html || ''
+    const { html: mathHtml, hasMath } = renderSandboxHtmlMath(rawHtml)
+
+    const applySrcdoc = (finalHtml, extraCss = '') => {
+      if (seq !== mountSeq) return
+      channelToken = generateChannelToken()
+      allowNextLoad = true
+      errorBanner.classList.add('hidden')
+      errorBanner.textContent = ''
+      const themeTokens = readEasyPaperThemeTokens()
+      iframe.style.colorScheme = themeTokens['--ep-color-scheme'] || 'dark'
+      iframe.srcdoc = buildSandboxSrcdoc({
+        html: finalHtml,
+        css: component.css || '',
+        js: component.js || '',
+        extraCss,
+        themeTokens,
+        channelToken,
+      })
+    }
+
+    if (!hasMath) {
+      applySrcdoc(rawHtml, '')
+      return
+    }
+
+    loadOfflineKatexCss().then((katexCss) => {
+      if (katexCss) {
+        applySrcdoc(mathHtml, katexCss)
+      } else {
+        const fallback = renderSandboxHtmlMath(rawHtml, { output: 'mathml' })
+        applySrcdoc(fallback.html, '')
+      }
     })
   }
 
