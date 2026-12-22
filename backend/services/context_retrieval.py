@@ -79,6 +79,10 @@ def _is_spaceless_char(ch: str) -> bool:
     return _char_script_group(ch) in _SPACELESS_SCRIPTS
 
 
+def has_spaceless_script(text: str) -> bool:
+    return any(_is_spaceless_char(ch) for ch in text or "")
+
+
 def tokenize_multilingual(text: str) -> list[str]:
     """Tokenize spaced scripts as word runs (len >= 2) and spaceless CJK/Thai runs as 2-grams."""
     if not text:
@@ -570,6 +574,7 @@ async def expand_query_keywords(
     *,
     doc: dict | None = None,
     session_id: str | None = None,
+    extra_instruction: str = "",
 ) -> list[str]:
     """Translate cross-lingual query concepts into 0-8 source-language search keywords."""
     clean_question = (question or "").strip()
@@ -596,7 +601,7 @@ async def expand_query_keywords(
 
     prompt = (
         f"Translate the key concepts in this query into 3 to 8 concise comma-separated search keywords "
-        f"in {target_lang_name}. Return keywords only.\n\nQuery: {clean_question[:400]}"
+        f"in {target_lang_name}. Return keywords only.{extra_instruction}\n\nQuery: {clean_question[:400]}"
     )
     ephemeral_id = llm_client.ephemeral_session_id(session_id or "_query_expansion")
 

@@ -1,4 +1,4 @@
-import { errorMessage } from './i18n.js'
+import { errorMessage, t } from './i18n.js'
 import { translationError } from './translationFeedback.js'
 
 const API_BASE = '/api'
@@ -36,6 +36,21 @@ export async function saveLanguageSettingsAPI(payload) {
   })
   if (!res.ok) throw new Error(errorMessage(await res.json().catch(() => ({})),
     "Language settings save failed"))
+  return res.json()
+}
+
+export async function getGlossaryAPI(targetLanguage) {
+  const res = await fetch(`${API_BASE}/settings/glossary?target_language=${encodeURIComponent(targetLanguage)}`, { cache: "no-store" })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
+}
+
+export async function saveGlossaryAPI(targetLanguage, terms, base) {
+  const res = await fetch(`${API_BASE}/settings/glossary`, {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target_language: targetLanguage, terms, base }),
+  })
+  if (!res.ok) throw await apiError(res, t('settings:glossary.saveFailed'))
   return res.json()
 }
 
