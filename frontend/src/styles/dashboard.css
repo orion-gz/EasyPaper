@@ -6,7 +6,6 @@
   gap: 20px;
 }
 
-.dash-loading,
 .dash-error {
   display: flex;
   flex-direction: column;
@@ -18,23 +17,6 @@
   font-size: 13px;
 }
 .dash-error svg { color: var(--error); }
-
-/* ── 공용 로딩 표시 (대시보드·읽기 기록·노트·AI 채팅): refreshCw 20px 회전 ── */
-.dash-loading svg,
-.rh-empty[role="status"] > svg,
-.notes-summary-loading svg,
-.aic-state[role="status"] > svg {
-  width: 20px;
-  height: 20px;
-  color: var(--text-muted);
-  animation: spin 1s linear infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .dash-loading svg,
-  .rh-empty[role="status"] > svg,
-  .notes-summary-loading svg,
-  .aic-state[role="status"] > svg { animation: none; }
-}
 
 /* ── 활동 유형 색 (대시보드 타임라인·읽기 기록 타임라인 공용) ──
    body에도 선언해 body.light-theme의 --rh-c* 재정의가 반영되도록 한다. */

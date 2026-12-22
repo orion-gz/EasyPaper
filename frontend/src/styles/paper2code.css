@@ -657,7 +657,8 @@ body.light-theme .p2c-badge-ineligible { color: #b45309; }
   gap: 10px;
 }
 
-.p2c-empty-paper-card {
+.p2c-empty-paper-card,
+.skel-p2c-card {
   display: flex;
   flex-direction: column;
   gap: 8px;

@@ -9,6 +9,7 @@
  */
 
 import { icon } from '../icons.js'
+import { skel, skeletonLabel } from '../statusState.js'
 import { t, getLocale, errorMessage } from '../i18n.js'
 import {
   fetchPaper2CodePapersAPI,
@@ -626,7 +627,14 @@ function mountPaper2CodePage(root, initialHost) {
         </div>
       </header>
       <div class="p2c-body">
-        <main class="p2c-stage-area" id="p2c-stage-area"></main>
+        <main class="p2c-stage-area" id="p2c-stage-area">
+          <div class="p2c-empty-state">
+            ${skeletonLabel(t('common:status.loading'))}
+            <div class="p2c-empty-card">${skel(54, 54)}${skel('36%', 22)}${skel('62%', 14)}
+              <div class="p2c-empty-paper-grid">${`<div class="skel-p2c-card skel-card">${skel('86%', 14)}${skel('40%', 12)}</div>`.repeat(4)}</div>
+            </div>
+          </div>
+        </main>
       </div>
     </div>
   `
@@ -1055,6 +1063,19 @@ function mountPaper2CodePage(root, initialHost) {
   // Through the workspace router, so back/forward can step between the home and papers.
   function openPaper(docId) {
     return host.navigate ? host.navigate(buildPaper2CodeRoute(docId)) : selectPaper(docId)
+  }
+
+  // Shaped like the pre-generation card; the fetch result decides the real view.
+  function renderLoadingView() {
+    destroyEditor()
+    destroyPregenPicker()
+    stageAreaEl.innerHTML = `<div class="p2c-pregen-wrap">${skeletonLabel(t('common:status.loading'))}
+      <section class="p2c-pregen-card">
+        <div class="p2c-pregen-header">${skel(84, 18)}${skel('46%', 22)}${skel('86%', 13)}</div>
+        ${skel('100%', 40)}${`<div class="skel-stack">${skel('22%', 14)}${skel('64%', 12)}${skel('100%', 36)}</div>`.repeat(3)}
+        <div class="p2c-pregen-footer">${skel(110, 32)}</div>
+      </section>
+    </div>`
   }
 
   // ── View Rendering: Pre-Generation Confirmation ─────────────────────────
@@ -3151,7 +3172,8 @@ function mountPaper2CodePage(root, initialHost) {
     }
     includeUserEditsFullEx = false
     projectState = null
-    renderCurrentStage()
+    renderTopbarState()
+    renderLoadingView()
 
     try {
       const data = await fetchPaper2CodeProjectAPI(docId)

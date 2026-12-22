@@ -6,6 +6,7 @@
  */
 
 import { icon } from '../icons.js'
+import { skeletonLines } from '../statusState.js'
 import { t } from '../i18n.js'
 import { renderMemoMarkdownHtml } from '../memoMarkdown.js'
 import {
@@ -791,7 +792,7 @@ export function createWhiteboardCanvas({
         : `<div class="wb-translation-empty">${escapeHtml(t('whiteboard:page.noTranslation'))}</div>`
       return
     }
-    bodyEl.innerHTML = `<div class="wb-translation-loading">${escapeHtml(t('whiteboard:page.loadingTranslation'))}</div>`
+    bodyEl.innerHTML = skeletonLines(t('whiteboard:page.loadingTranslation'), ['100%', '92%', '97%', '86%', '94%', '58%'])
     Promise.resolve(onLoadPageTranslation?.(item.docId, pageNum)).then(text => {
       translationCache.set(cacheKey, text || null)
       if (!bodyEl.isConnected) return

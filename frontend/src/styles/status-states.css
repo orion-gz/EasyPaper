@@ -94,16 +94,6 @@
   margin-right: 6px;
   color: var(--warning);
 }
-:is(.dash-loading, .notes-summary-loading) {
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.7;
-  gap: 12px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .notes-summary-loading svg,
-  .dash-loading svg { animation: none; }
-}
 @media (max-width: 480px) {
   .workspace-load-error { padding: 24px 20px; }
 }
@@ -147,10 +137,29 @@
 }
 .status-action:hover { background: var(--bg-hover); }
 .status-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
-.status-skeleton {
-  display: block; flex-basis: 100%; width: min(320px, 100%); height: 64px;
-  border-radius: var(--radius-md); background: var(--bg-hover);
-  animation: status-pulse 1.5s ease-in-out infinite;
+
+/* Skeleton loading: placeholder bars in the shape of the view being loaded.
+   Tinted from --text-primary so they read on every theme; a highlight sweeps across. */
+.skel {
+  position: relative;
+  display: block;
+  flex: none;
+  max-width: 100%;
+  height: 12px;
+  overflow: hidden;
+  border-radius: var(--radius-xs, 5px);
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
 }
-@keyframes status-pulse { 50% { opacity: .4; } }
-@media (prefers-reduced-motion: reduce) { .status-skeleton { animation: none; } }
+.skel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text-primary) 7%, transparent), transparent);
+  transform: translateX(-100%);
+  animation: skel-sweep 1.6s ease-in-out infinite;
+}
+@keyframes skel-sweep { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .skel::after { display: none; } }
+.skel-stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+/* Placeholder cards borrow the real card classes for layout, never their interactions. */
+.skel-card { pointer-events: none; }

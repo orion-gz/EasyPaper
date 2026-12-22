@@ -68,7 +68,8 @@
 
 .aic-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 /* 행을 누르면 대화(논문별 보기에서는 그 논문의 대화 목록)가 열린다. 고정·메뉴 버튼은 마우스를 올리면 보인다. */
-.aic-row {
+.aic-row,
+.skel-aic-row {
   position: relative;
   display: flex;
   align-items: center;

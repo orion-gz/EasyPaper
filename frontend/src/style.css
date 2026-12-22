@@ -1729,7 +1729,8 @@ body.light-theme .toast.error { color: #dc2626; }
 
 /* 문서 카드 - 미리보기 팝업과 동일한 톤(중립 배경, 굵은 산세리프 제목, 단일 브랜드
    색만 사용)으로 통일. 카테고리별로 색이 달라지는 장식은 쓰지 않는다. */
-.doc-card {
+.doc-card,
+.skel-doc-card {
   background: var(--bg-card);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
@@ -1998,7 +1999,8 @@ body.light-theme .toast.error { color: #dc2626; }
   flex-direction: column;
   gap: 8px;
 }
-.doc-list-row {
+.doc-list-row,
+.skel-doc-list-row {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -2329,15 +2331,14 @@ body.light-theme .doc-preview-overlay {
   to { transform: rotate(360deg); }
 }
 
+/* Skeleton in the shape of the briefing: title, then a paragraph. */
 .primer-loading {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 64px 24px;
+  gap: 10px;
+  padding: 24px 88px 32px 28px;
 }
-.primer-loading .spinner { width: 22px; height: 22px; border-width: 2px; }
-.primer-loading p { font-size: 13px; color: var(--text-secondary); }
+.primer-loading p { margin: 12px 0 0; font-size: 13px; color: var(--text-secondary); }
 
 .primer-error {
   display: flex;

@@ -7,6 +7,7 @@
 
 import '../styles/whiteboard.css'
 import { icon } from '../icons.js'
+import { skel, skeletonLabel } from '../statusState.js'
 import { t, getLocale, formatRelativeTime } from '../i18n.js'
 import { getModeSetting } from '../modeSettings.js'
 import {
@@ -342,13 +343,16 @@ function mountWhiteboardPage(root, initialHost) {
       <section class="wb-home" id="wb-home" aria-labelledby="wb-home-title">
         <div class="wb-home-inner">
           <div class="wb-home-head">
-            <h2 class="wb-home-title" id="wb-home-title"></h2>
+            <h2 class="wb-home-title" id="wb-home-title">${escapeHtml(t('whiteboard:home.title'))}</h2>
             <button type="button" class="wb-action-pill wb-action-pill-ai ai-action-btn" id="wb-home-ai-build-btn" title="${escapeHtml(t('whiteboard:autoBuild.topbarTitle'))}">
               ${icon('sparkles', 14)}
               <span>${escapeHtml(t('whiteboard:autoBuild.topbarBtn'))}</span>
             </button>
           </div>
-          <div class="wb-home-grid" id="wb-home-grid"></div>
+          <div class="wb-home-grid" id="wb-home-grid">
+            ${skeletonLabel(t('common:status.loading'))}
+            ${`<div class="skel-wb-card skel-card"><span class="skel" style="aspect-ratio:16/9;height:auto;margin-bottom:4px"></span>${skel('68%', 14)}${skel('44%', 11)}</div>`.repeat(4)}
+          </div>
         </div>
       </section>
 

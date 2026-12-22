@@ -1007,7 +1007,7 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
   font-weight: 650;
   color: var(--text-tertiary);
 }
-.rg-detail-empty, .rg-detail-loading { margin: 0; font-size: 13px; color: var(--text-tertiary); }
+.rg-detail-empty { margin: 0; font-size: 13px; color: var(--text-tertiary); }
 .rg-detail-error { margin: 0; font-size: 13px; color: var(--error); }
 .rg-detail-summary-text { font-size: 13px; line-height: 1.65; color: var(--text-secondary); }
 .rg-detail-note-text { font-size: 13px; line-height: 1.6; color: var(--text-secondary); margin: 0 0 14px; overflow-wrap: anywhere; }
