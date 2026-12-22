@@ -74,7 +74,7 @@
   "interactiveChatWidgets": "AI 回复中的交互式 UI 组件（A2UI）",
   "interactiveChatWidgetsDescription": "随回答一并生成交互式架构图、公式浏览器、对比表、指标卡片、测验和清单。",
   "sandboxChatVisuals": "动态可视化与模拟器（Sandbox）",
-  "sandboxChatVisualsDescription": "在隔离沙箱中渲染自定义交互图表与模拟器（本地或小参数 Ollama / vLLM 模型可能出错）。",
+  "sandboxChatVisualsDescription": "在隔离沙箱中渲染自定义交互图表、模拟器以及导读中的“一图概览”（本地或小参数 Ollama / vLLM 模型可能出错）。",
   "sandboxChatVisualsOllamaNote": "提示：当前启用了本地或自托管 Ollama / vLLM 模型。较小的模型在生成动态 HTML/JS 可视化时可能出现排版异常或脚本错误。如渲染效果不佳，建议关闭此项，仅使用内置声明式组件（架构图、公式浏览器等）。",
   "themeLightEnabled": "已切换至浅色模式",
   "themeDarkEnabled": "已切换至深色模式",

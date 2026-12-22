@@ -125,6 +125,24 @@
   "common:briefing.title": {
     "description": "Eyebrow for an adaptive document briefing."
   },
+  "common:briefing.visualFailed": {
+    "description": "Shown when generating the at-a-glance picture failed. A retry button follows."
+  },
+  "common:briefing.visualLocalOnly": {
+    "description": "Explains why a document restricted to local processing has no at-a-glance picture."
+  },
+  "common:briefing.visualNote": {
+    "description": "Note below the at-a-glance picture."
+  },
+  "common:briefing.visualPending": {
+    "description": "Status while the at-a-glance picture is being generated. The briefing text is already readable."
+  },
+  "common:briefing.visualRedraw": {
+    "description": "Button that draws a new at-a-glance picture. It does not change the briefing text."
+  },
+  "common:briefing.visualTitle": {
+    "description": "Heading above the AI-drawn picture of a paper's structure and core idea in the briefing."
+  },
   "common:chatInput.collapse": {
     "description": "Accessible label for collapsing the document-chat input."
   },

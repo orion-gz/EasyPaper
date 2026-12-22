@@ -2452,6 +2452,52 @@ body.light-theme .doc-preview-overlay {
   letter-spacing: -0.01em;
 }
 
+/* At-a-glance picture above the briefing, in the viewer and in Notes */
+.brief-visual:empty { display: none; }
+.primer-tab-panels > .brief-visual { flex-shrink: 0; margin-bottom: 24px; }
+.brief-visual-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.brief-visual-header h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+.brief-visual button.brief-visual-btn {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.brief-visual button.brief-visual-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.brief-visual button.brief-visual-btn:disabled { opacity: 0.5; cursor: default; }
+.brief-visual .chat-a2ui-host { margin-top: 0; }
+.brief-visual .a2ui-sandbox-title { white-space: normal; }
+.brief-visual-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.brief-visual-state[hidden] { display: none; }
+.brief-visual-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
 /* 섹션 소제목: 22×22 색칠 아이콘 박스 없이 정돈된 타이포그래피만 사용 */
 .primer-label {
   display: flex;

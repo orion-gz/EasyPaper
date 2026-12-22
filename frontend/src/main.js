@@ -130,6 +130,7 @@ import { classificationModalMarkup, recommendedClassification } from './classifi
 import { renderChapterSummaryHtml, renderFullSummaryHtml } from './chapterSummaryView.js'
 import { classifyHeatmapConceptAxis, sortHeatmapMatrix } from './researchGraphModel.js'
 import { createResearchGraphController } from './researchGraphController.js'
+import { briefVisualEnabled, mountBriefVisual } from './briefVisual.js'
 import { mountOrUpdateA2uiHost, createA2uiBuildingIndicator, cleanupA2uiSurfaces } from './a2ui/a2uiRenderer.js'
 import { createToastController } from './toastController.js'
 import { checkPaper2CodeEligibilityAndNotify, navigateToPaper2Code, PAPER2CODE_DOC_HANDOFF_KEY } from './paper2code/paper2codeNav.js'
@@ -12162,6 +12163,7 @@ let primerResolve = null
 function hidePrimerModal(result) {
   const wasGate = primerCurrentMode === 'gate'
   closeOverlayModal(primerModal)
+  unmountPrimerVisual()
   if (wasGate) notifyWorkspace('gate-modal', { open: false })
   if (primerResolve) {
     const resolve = primerResolve
@@ -12181,6 +12183,32 @@ function switchPrimerTab(tabName) {
   document.querySelectorAll('.primer-tab-panel').forEach(panel => {
     panel.classList.toggle('active', panel.dataset.panel === tabName)
   })
+  $('primer-visual')?.classList.toggle('hidden', tabName !== 'overview')
+}
+
+let unmountPrimerVisual = () => {}
+let primerVisualDocId = null
+
+// The picture follows the text, stays while the text is regenerated, and leaves with the modal.
+function showPrimerVisual(doc) {
+  if (!primerResolve || primerCurrentDoc !== doc || primerVisualDocId === doc.id) return
+  if (!briefVisualEnabled(doc.document_mode || state.currentDocumentMode)) return
+  const unmount = mountBriefVisual($('primer-visual'), {
+    docId: doc.id,
+    targetLang: getTranslationOptions().targetLang,
+    totalPages: doc.total_pages ?? state.totalPages,
+    onJumpPage: page => {
+      if (primerCurrentMode === 'gate') return hidePrimerModal({ page })
+      hidePrimerModal()
+      dispatchA2uiLocalAction({ name: 'jump_page', page_num: page }, { surfaceKind: 'viewer', docId: doc.id })
+    },
+  })
+  primerVisualDocId = doc.id
+  unmountPrimerVisual = () => {
+    unmount()
+    primerVisualDocId = null
+    unmountPrimerVisual = () => {}
+  }
 }
 
 function togglePrimerTabButton(tabName, visible) {
@@ -12371,6 +12399,7 @@ function renderPrimerContent(doc, data, mode) {
   primerTabsBar?.classList.toggle('hidden', isAdaptive)
   document.querySelectorAll('.primer-tab-panel').forEach(panel => panel.classList.toggle('hidden', isAdaptive))
   if (isAdaptive) {
+    $('primer-visual')?.classList.remove('hidden')
     primerTitle.textContent = displayTitle
     if (primerEyebrow) primerEyebrow.textContent = data.length_policy === 'long' ? t('common:briefing.sampledTitle') : t('common:briefing.title')
     applyKatexToElement(primerAdaptiveSections)
@@ -12445,6 +12474,7 @@ function _loadPrimerInto(doc, mode, dataPromise) {
       primerLoading.classList.add('hidden')
       primerError.classList.add('hidden')
       primerBody.classList.remove('hidden')
+      showPrimerVisual(doc)
     })
     .catch(err => {
       settled = true
@@ -13283,6 +13313,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
       viewerPrimerBtn.classList.toggle('hidden', isResearchDocument && state.disablePrimer)
       viewerPrimerBtn.title = isResearchDocument ? '읽기 전 브리핑 다시 보기' : '문서 개요 보기'
     }
+    let briefPage // the page link the reader followed in the briefing
     if (!state.disablePrimer && isResearchDocument && !preparing) {
       const meta = state.currentDocMetadata
       const alreadyShown = meta.primer_shown === true
@@ -13306,6 +13337,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
             docOpeningId = null
             return openFromLibrary(gateResult.redirect)
           }
+          briefPage = gateResult?.page
         }
       }
     }
@@ -13353,6 +13385,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
       hideOutlineSidebar()
       notifyWorkspace('load-progress', { stage: 'rendering', percent: 70 })
       await renderArticleDocument(doc)
+      if (briefPage > 1) scrollToPage(viewerScrollContainer, briefPage, { instant: true })
       void triggerViewerPaper2CodeEligibilityCheck(doc, isCurrentOpen)
       return
     }
@@ -13367,7 +13400,8 @@ async function openFromLibrary(doc, shouldPushState = true) {
 
     // 책갈피: 설정에서 끄지 않았고 마지막으로 읽던 위치가 저장되어 있으면 그 페이지로,
     // 아니면 1페이지로
-    const savedLastPage = state.disableBookmark || !readerFeatureEnabled('restoreReading') ? null : doc.metadata?.last_page
+    const savedLastPage = briefPage
+      ?? (state.disableBookmark || !readerFeatureEnabled('restoreReading') ? null : doc.metadata?.last_page)
     const restorePage = (Number.isInteger(savedLastPage) && savedLastPage >= 1 && savedLastPage <= doc.total_pages)
       ? savedLastPage
       : 1

@@ -74,7 +74,7 @@
   "interactiveChatWidgets": "AI回答内のインタラクティブUIウィジェット（A2UI）",
   "interactiveChatWidgetsDescription": "回答とあわせて、アーキテクチャ図、数式エクスプローラー、比較表、指標カード、クイズ、チェックリストなどのインタラクティブウィジェットを生成します。",
   "sandboxChatVisuals": "動的ビジュアルとシミュレーター（Sandbox）",
-  "sandboxChatVisualsDescription": "隔離されたサンドボックス内でカスタムのインタラクティブグラフやシミュレーターを描画します（ローカル／小型のOllamaやvLLMモデルではエラーが発生する場合があります）。",
+  "sandboxChatVisualsDescription": "隔離されたサンドボックス内でカスタムのインタラクティブグラフ、シミュレーター、ブリーフィングの「ひと目でわかる図」を描画します（ローカル／小型のOllamaやvLLMモデルではエラーが発生する場合があります）。",
   "sandboxChatVisualsOllamaNote": "注意: 現在、ローカルまたはセルフホストのOllama／vLLMモデルが有効です。小型モデルでは動的HTML/JSビジュアルのレイアウト崩れやスクリプトエラーが起きる場合があります。描画が安定しない場合はオフにして、組み込みの宣言型ウィジェット（アーキテクチャ図、数式エクスプローラーなど）のみを使用してください。",
   "themeLightEnabled": "ライトモードに切り替えました",
   "themeDarkEnabled": "ダークモードに切り替えました",
