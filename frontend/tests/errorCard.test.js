@@ -31,6 +31,12 @@ test('an outdated CLI names its update command, except in Lab Mode', () => {
   assert.equal(describeChatError(error({ provider: 'Codex', lab: true })).command, '')
 })
 
+test('raw ids and CLI labels do not reach the card', () => {
+  const provider = (code, value) => describeChatError(Object.assign(new Error('x'), { code, params: { provider: value } })).provider
+  assert.equal(provider('cli_response_timeout', 'Codex CLI'), 'Codex')
+  assert.equal(provider('external_processing_blocked', 'claude_code'), '')
+})
+
 test('failures without a provider cause are told apart', async () => {
   const offline = await failWith(async () => { throw new TypeError('Failed to fetch') })
   assert.equal(offline.code, 'network')

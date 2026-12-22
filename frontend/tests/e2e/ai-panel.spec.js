@@ -450,15 +450,17 @@ test('a failed answer explains the cause, links to the model settings and can be
   await expect(card.locator('.chat-error-title')).toHaveText('사용 한도에 도달했습니다')
   await expect(card.locator('.chat-error-provider')).toHaveText('Claude Code')
   await expect(card.locator('.chat-error-reset')).toContainText('3pm (UTC)')
-  await expect(card.locator('.chat-error-detail pre')).toBeHidden()  // known cause: raw text on demand
+  await expect(card.locator('.chat-error-detail')).toBeHidden()  // known cause: raw text on demand
+  await card.locator('.chat-error-detail-toggle').click()
+  await expect(card.locator('.chat-error-detail')).toContainText("You've hit your limit")
   await card.locator('.chat-error-settings').click()
   await expect(page.locator('#tab-model')).toBeVisible()
   await page.locator('#close-settings-btn').click()
 
-  await card.locator('.chat-retry-message-btn').first().click()
+  await card.locator('.chat-retry-message-btn').click()
   await expect(card.locator('.chat-error-title')).toHaveText('알 수 없는 오류')
-  await expect(card.locator('.chat-error-detail pre')).toHaveText('something odd')
-  await expect(card.locator('.chat-error-detail pre')).toBeVisible()
+  await expect(card.locator('.chat-error-detail')).toHaveText('something odd')
+  await expect(card.locator('.chat-error-detail')).toBeVisible()
   await expect(card.locator('.chat-error-settings')).toHaveCount(0)
   await card.locator('.chat-retry-message-btn').click()
   await expect(assistant(page)).toHaveText(/Recovered/)
