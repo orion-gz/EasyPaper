@@ -64,7 +64,8 @@ test('기존 사용자에게 새 기능 소개를 한 번 보여주고 설정에
   await page.click('.tab-btn[data-tab="tab-info"]')
   await page.click('#restart-update-onboarding')
   await expect(modal).not.toHaveClass(/hidden/)
-  await expect(modal.locator('.guide-step')).toHaveCount(14)
+  // The button replays this release only, even for a user who just saw the older slides too.
+  await expect(modal.locator('.guide-step')).toHaveCount(7)
   await expect(page.locator('#update-onboarding-heading')).toHaveText('논문 한눈에 보기')
   await page.keyboard.press('Escape')
   await expect(modal).toHaveClass(/hidden/)

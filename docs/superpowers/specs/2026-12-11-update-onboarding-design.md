@@ -48,7 +48,8 @@ slide with a short text list and no video. Changes that are hard to explain simp
   - If the post-update "update complete" notice appears, open the tour after that notice closes. In every other
     case open the tour right after boot.
 - **Re-open.** Settings → Info has an `업데이트 온보딩` button to the right of the existing `온보딩` button. It
-  shows every slide: the recordings with the newest features first, then the lists of smaller improvements.
+  shows the current version's slides only, whatever the user has already seen: its recordings, then its list of
+  smaller improvements. Slides of earlier versions appear only in the automatic tour after an upgrade.
 - **Size.** The dialog is up to 960px wide and shrinks with the viewport height, so the 16:10 video and the text
   fit without scrolling on 720px-tall screens.
 - **Research-only note.** The whiteboard, research graph, Paper2Code, paper briefings, the writing assistant, related
