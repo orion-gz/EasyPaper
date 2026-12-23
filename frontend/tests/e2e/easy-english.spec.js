@@ -201,6 +201,63 @@ test('web source highlights stay inside the original scroll pane', async ({ page
   }
 })
 
+for (const scale of [0.8, 1, 1.25]) test(`source highlights cover the sentence down to the pane edge at UI scale ${scale}`, async ({ page }) => {
+  // Low enough that the page extends past the pane at every scale.
+  await page.setViewportSize({ width: 1600, height: 500 })
+  await page.addInitScript(value => localStorage.setItem('easypaper_ui_scale', String(value)), scale)
+  const { reader } = await setup(page)
+  await reader.locator('[data-tab="easy-english"]').click()
+  await reader.locator('#easy-english-content-1 button').click()
+  const group = reader.locator('.easy-english-sentence')
+  await expect(group).toBeVisible()
+  // One sentence near the top of the pane, one at its bottom edge.
+  for (const offset of [120, -40]) {
+    const { sentence, highlights } = await reader.locator('.textLayer').first().evaluate((layer, offset) => {
+      const pane = document.querySelector('#viewer-scroll-container').getBoundingClientRect(), origin = layer.getBoundingClientRect()
+      const zoom = Number(document.documentElement.style.zoom) || 1
+      const span = document.createElement('span')
+      span.textContent = 'Sample PDF A - page 1'
+      const top = offset > 0 ? pane.top + offset : pane.bottom + offset
+      Object.assign(span.style, { position: 'absolute', left: '40px', top: `${(top - origin.top) / zoom}px`, fontSize: '16px', transform: 'none' })
+      layer.replaceChildren(span)
+      document.querySelector('.easy-english-sentence').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      const range = document.createRange()
+      range.selectNodeContents(span)
+      const box = ({ left, top, width, height }) => [left, top, width, height].map(Math.round)
+      return { sentence: box(range.getBoundingClientRect()), highlights: [...document.querySelectorAll('.easy-source-highlight')].map(e => box(e.getBoundingClientRect())) }
+    }, offset)
+    expect(highlights, `offset ${offset}`).toHaveLength(1)
+    for (let i = 0; i < 4; i++) expect(Math.abs(highlights[0][i] - sentence[i]), `offset ${offset} edge ${i}: ${highlights[0]} vs ${sentence}`).toBeLessThanOrEqual(2)
+  }
+})
+
+for (const scale of [0.8, 1, 1.25]) test(`activating a sentence scrolls its source to the same place at UI scale ${scale}`, async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 500 })
+  await page.addInitScript(value => localStorage.setItem('easypaper_ui_scale', String(value)), scale)
+  const { reader } = await setup(page)
+  await reader.locator('[data-tab="easy-english"]').click()
+  await reader.locator('#easy-english-content-1 button').click()
+  await expect(reader.locator('.easy-english-sentence')).toBeVisible()
+  await reader.locator('.textLayer').first().evaluate(layer => {
+    const span = document.createElement('span')
+    span.textContent = 'Sample PDF A - page 1'
+    Object.assign(span.style, { position: 'absolute', left: '40px', top: '80%', fontSize: '16px', transform: 'none' })
+    layer.replaceChildren(span)
+    const pane = document.querySelector('#viewer-scroll-container')
+    // A single short page would hit the end of the scroll range first.
+    const spacer = document.createElement('div')
+    spacer.style.cssText = 'flex: none; height: 1000px'
+    pane.append(spacer)
+    pane.scrollTop = 0
+    document.querySelector('.easy-english-sentence').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  // The source should come to rest a third of the way down the pane.
+  await expect.poll(() => reader.locator('.textLayer span').first().evaluate(span => {
+    const pane = document.querySelector('#viewer-scroll-container').getBoundingClientRect()
+    return Math.round(Math.abs(span.getBoundingClientRect().top - pane.top - pane.height / 3))
+  }), { timeout: 5000 }).toBeLessThanOrEqual(3)
+})
+
 test('PDF fallback highlights only matching glyph spans and suppresses translation hover', async ({ page }) => {
   const { reader } = await setup(page)
   await reader.locator('[data-tab="easy-english"]').click()

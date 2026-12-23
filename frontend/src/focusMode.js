@@ -81,7 +81,9 @@ export function revealFocusTranslation(elements) {
 
 export function visibleFocusRects(element) {
   let rects = Array.from(element.getClientRects())
-  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+  // <html> reports the viewport as its clientWidth/clientHeight, ignoring its own
+  // UI-scale zoom, so it must not take part. Callers clip to the window instead.
+  for (let parent = element.parentElement; parent && parent !== document.documentElement; parent = parent.parentElement) {
     const style = getComputedStyle(parent)
     const clipX = /auto|scroll|hidden|clip/.test(style.overflowX)
     const clipY = /auto|scroll|hidden|clip/.test(style.overflowY)
@@ -196,7 +198,7 @@ export function createFocusMagnification(pair, viewportRects, scale, preserveNat
   const groups = [], erasures = []
   const containment = element => {
     const bounds = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
-    for (let parent = element?.parentElement; parent; parent = parent.parentElement) {
+    for (let parent = element?.parentElement; parent && parent !== document.documentElement; parent = parent.parentElement) {
       const style = getComputedStyle(parent)
       const panel = parent.matches('.pdf-page-inner, .pdf-page-wrapper, .trans-page-content')
       const clipX = panel || /auto|scroll|hidden|clip/.test(style.overflowX)
@@ -295,7 +297,9 @@ export function createFocusMagnification(pair, viewportRects, scale, preserveNat
   // Markdown and math split a sentence into multiple spans. Transform their
   // union once, so each fragment keeps its position relative to the others.
   for (const [host, elements] of translationHosts) {
-    const bounds = host.getBoundingClientRect(), zoom = bounds.width / host.offsetWidth || 1
+    // offsetWidth is rounded, so a zoom derived from it alters glyph widths and
+    // can wrap the copy differently from the paragraph it covers.
+    const bounds = host.getBoundingClientRect(), zoom = Number.parseFloat(getComputedStyle(document.documentElement).zoom) || 1
     const clone = copyStyledTree(host)
     Object.assign(clone.style, { position: 'absolute', right: 'auto', bottom: 'auto', margin: '0', width: `${bounds.width / zoom}px`, height: 'auto', boxSizing: 'border-box', transform: 'none', zoom: String(zoom) })
     build(elements.flatMap(visibleFocusRects), (crop, rect) => {

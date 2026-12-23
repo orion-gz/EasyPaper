@@ -49,16 +49,20 @@ export function clipSourceRect(rect, bounds) {
 
 export function visibleSourceBounds(root) {
   const bounds = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
-  for (let node = root; node; node = node.parentElement) {
+  // <html> reports the viewport as its client size, ignoring its own zoom; the
+  // window bounds above already cover it.
+  for (let node = root; node && node !== document.documentElement; node = node.parentElement) {
     const style = getComputedStyle(node), rect = node.getBoundingClientRect()
-    const left = rect.left + node.clientLeft, top = rect.top + node.clientTop
+    // Client sizes are unzoomed CSS pixels, rectangles are viewport pixels.
+    const sx = rect.width / node.offsetWidth || 1, sy = rect.height / node.offsetHeight || 1
+    const left = rect.left + node.clientLeft * sx, top = rect.top + node.clientTop * sy
     if (/(auto|scroll|hidden|clip)/.test(style.overflowX)) {
       bounds.left = Math.max(bounds.left, left)
-      bounds.right = Math.min(bounds.right, left + node.clientWidth)
+      bounds.right = Math.min(bounds.right, left + node.clientWidth * sx)
     }
     if (/(auto|scroll|hidden|clip)/.test(style.overflowY)) {
       bounds.top = Math.max(bounds.top, top)
-      bounds.bottom = Math.min(bounds.bottom, top + node.clientHeight)
+      bounds.bottom = Math.min(bounds.bottom, top + node.clientHeight * sy)
     }
   }
   return bounds
