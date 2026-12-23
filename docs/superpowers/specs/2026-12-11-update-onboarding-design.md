@@ -7,16 +7,18 @@ features of the current release. This is version 4 of the tour:
 
 - Version 1 (1.7.0): whiteboard, research graph, Paper2Code.
 - Version 2 (1.7.0): global AI assistant panel.
-- Version 3 (1.7.1): AI answers with interactive widgets (A2UI), AI explanations of figures, tables and equations,
-  and a list of smaller improvements.
+- Version 3 (1.7.1): AI answers with interactive widgets (A2UI), AI explanations of figures, tables and equations
+  (now a version 4 slide), and a list of smaller improvements.
 - Version 4 (1.7.2, not released yet): paper briefings with an at-a-glance picture, text search and questions across the
   library, the writing assistant, AI-ranked related work in the reader sidebar, citation copy and export (BibTeX,
-  Overleaf `\cite{}`, Obsidian), two-way Zotero sync, and a list of smaller improvements (Japanese and Chinese
-  interface, Source-Only reading, user tags and document notes, richer AI visuals, a personal glossary, clearer AI
-  errors, new models). Features that land before the 1.7.2 release join this version instead of starting a new one.
+  Overleaf `\cite{}`, Obsidian), two-way Zotero sync, and two lists of smaller improvements: reading and translation
+  (equations in translations, scanned PDFs, Source-Only reading, a personal glossary, Japanese and Chinese interface),
+  and AI and organizing (live CLI answers, clearer AI errors, richer AI visuals, new models, user tags and document
+  notes, faster pages). The AI explanations slide moved here from version 3 with a new recording, because an equation
+  is now explained with a click. Features that land before the 1.7.2 release join this version instead of starting a new one.
 
-Each feature gets one slide with a looping demo recorded from the real app. The smaller improvements share one
-slide with a short text list and no video. Changes that are hard to explain simply are left out of it.
+Each feature gets one slide with a looping demo recorded from the real app. The smaller improvements share
+slides with a short text list and no video. Changes that are hard to explain simply are left out of it.
 
 ## Decisions
 
@@ -39,7 +41,7 @@ slide with a short text list and no video. Changes that are hard to explain simp
     support shows an empty frame. This is a known limitation.
 - **Auto-show rule (option A).** Show once per `CURRENT_UPDATE_ONBOARDING_VERSION`.
   - Every slide has a `since` version. The automatic tour shows only slides newer than the version the user last
-    saw, so someone who finished version 3 sees just the seven new slides, and someone who upgrades from an older
+    saw, so someone who finished version 3 sees just the nine new slides, and someone who upgrades from an older
     version (or never saw a tour) sees everything newer than what they saw.
   - A new user is treated as having seen the previous version: the launch that shows the first-run onboarding
     stores `CURRENT_UPDATE_ONBOARDING_VERSION - 1` when no tour version is stored yet, so the next launch shows
@@ -48,7 +50,7 @@ slide with a short text list and no video. Changes that are hard to explain simp
   - If the post-update "update complete" notice appears, open the tour after that notice closes. In every other
     case open the tour right after boot.
 - **Re-open.** Settings → Info has an `업데이트 온보딩` button to the right of the existing `온보딩` button. It
-  shows the current version's slides only, whatever the user has already seen: its recordings, then its list of
+  shows the current version's slides only, whatever the user has already seen: its recordings, then its lists of
   smaller improvements. Slides of earlier versions appear only in the automatic tour after an upgrade.
 - **Size.** The dialog is up to 960px wide and shrinks with the viewport height, so the 16:10 video and the text
   fit without scrolling on 720px-tall screens.

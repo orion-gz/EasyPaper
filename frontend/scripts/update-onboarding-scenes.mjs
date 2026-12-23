@@ -580,8 +580,10 @@ const explain = {
     await bringIntoView(page, 4, region, 'center')
     await page.waitForTimeout(900)
     await move.glide(region)
-    await page.waitForTimeout(500)
-    await move.click(region.locator('.pdf-equation-explain-btn'), { pause: 400, steps: 14 })
+    await page.waitForTimeout(700)
+    // The region ignores pointer events; the viewer finds it from the click position.
+    await page.mouse.down()
+    await page.mouse.up()
     await readExplanation(page, move, 3400)
   },
 }
