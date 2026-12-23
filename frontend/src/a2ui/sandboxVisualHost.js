@@ -221,10 +221,10 @@ async function loadOfflineKatexCss() {
   return cachedOfflineKatexCssPromise
 }
 
-export function clampSandboxHeight(rawHeight) {
+export function clampSandboxHeight(rawHeight, maxHeight = 640) {
   const num = Number(rawHeight)
   if (!Number.isFinite(num)) return 280
-  return Math.max(140, Math.min(640, Math.round(num)))
+  return Math.max(140, Math.min(maxHeight, Math.round(num)))
 }
 
 function escapeStyleClose(css) {
@@ -626,7 +626,8 @@ function generateChannelToken() {
   return 'ep_sb_' + Math.random().toString(36).slice(2) + Date.now().toString(36)
 }
 
-export function createSandboxVisualElement(component, { onAction, bridgeContext = {}, t: rawT } = {}) {
+// With `maxHeight` the frame shows its whole content up to that height, so it needs no expand button.
+export function createSandboxVisualElement(component, { onAction, bridgeContext = {}, maxHeight, t: rawT } = {}) {
   const t = typeof rawT === 'function' ? rawT : (_k, fallback) => fallback || ''
   const wrap = document.createElement('section')
   wrap.className = 'a2ui-sandbox-wrap'
@@ -665,7 +666,7 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
   expandBtn.type = 'button'
   expandBtn.className = 'a2ui-sandbox-btn'
   expandBtn.textContent = t('chat:a2ui.sandboxExpand') || 'Expand'
-  controls.append(expandBtn)
+  if (!maxHeight) controls.append(expandBtn)
 
   header.append(titleGroup, controls)
   wrap.appendChild(header)
@@ -682,7 +683,7 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
   iframe.setAttribute('title', component.title || 'Interactive Visual')
   iframe.style.colorScheme = readEasyPaperThemeTokens()['--ep-color-scheme'] || 'dark'
 
-  let baseHeight = clampSandboxHeight(component.height)
+  let baseHeight = clampSandboxHeight(component.height, maxHeight)
   let measuredHeight = baseHeight
   let expanded = false
   iframe.style.height = `${baseHeight}px`
@@ -785,7 +786,7 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
       if (Number.isFinite(rawH) && rawH > 0) {
         measuredHeight = Math.round(rawH)
       }
-      baseHeight = clampSandboxHeight(msg.height)
+      baseHeight = clampSandboxHeight(msg.height, maxHeight)
       if (!expanded) {
         iframe.style.height = `${baseHeight}px`
       } else {

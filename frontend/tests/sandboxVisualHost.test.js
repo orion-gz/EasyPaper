@@ -111,6 +111,8 @@ test('clampSandboxHeight keeps iframe height within safe bounds', () => {
   assert.equal(clampSandboxHeight(50), 140)
   assert.equal(clampSandboxHeight(320), 320)
   assert.equal(clampSandboxHeight(2000), 640)
+  assert.equal(clampSandboxHeight(2000, 2400), 2000)
+  assert.equal(clampSandboxHeight(9000, 2400), 2400)
   assert.equal(clampSandboxHeight('invalid'), 280)
 })
 

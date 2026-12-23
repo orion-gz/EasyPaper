@@ -126,11 +126,13 @@ import {
 } from './languagePreferences.js'
 import { canRetryTranslationTask, isTranslationTaskRunning, shouldRetryFailedTranslationTask } from './translationTaskState.js'
 import { applyUiScale, loadUiScale, saveUiScale, syncSelectValue, syncUiScaleControl } from './uiScale.js'
-import { adaptiveBriefingSummary, hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from './adaptiveBriefing.js'
+import { adaptiveBriefingSummary, bindAdaptiveBriefing, hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from './adaptiveBriefing.js'
+import { openExternalUrl } from './externalUrl.js'
 import { classificationModalMarkup, recommendedClassification } from './classificationConfirmationView.js'
 import { renderChapterSummaryHtml, renderFullSummaryHtml } from './chapterSummaryView.js'
 import { classifyHeatmapConceptAxis, sortHeatmapMatrix } from './researchGraphModel.js'
 import { createResearchGraphController } from './researchGraphController.js'
+import { briefVisualEnabled, mountBriefVisual } from './briefVisual.js'
 import { mountOrUpdateA2uiHost, createA2uiBuildingIndicator, cleanupA2uiSurfaces } from './a2ui/a2uiRenderer.js'
 import { createToastController } from './toastController.js'
 import { checkPaper2CodeEligibilityAndNotify, navigateToPaper2Code, PAPER2CODE_DOC_HANDOFF_KEY } from './paper2code/paper2codeNav.js'
@@ -4410,7 +4412,12 @@ if (viewerReadToggleBtn) {
       state.currentDocMetadata.read_at = payload.read_at
       viewerReadToggleBtn.classList.toggle('active', nextReadState)
       toolbarKebabMenu?.classList.add('hidden')
-      showToast(nextReadState ? documentUiCopy('읽은 논문으로 표시되었습니다.', state.currentDocumentMode) : '보관함으로 이동되었습니다.', 'success')
+      const message = nextReadState ? documentUiCopy('읽은 논문으로 표시되었습니다.', state.currentDocumentMode) : '보관함으로 이동되었습니다.'
+      if (nextReadState && state.currentDocumentMode === 'research' && viewerPrimerBtn && !state.disablePrimer) {
+        showActionToast(message, { type: 'success', actionLabel: t('common:briefing.open'), onAction: () => viewerPrimerBtn.click() })
+      } else {
+        showToast(message, 'success')
+      }
       await loadLibraryCount()
     } catch (err) {
       showToast('상태 변경 실패: ' + err.message, 'error')
@@ -12170,6 +12177,7 @@ let primerResolve = null
 function hidePrimerModal(result) {
   const wasGate = primerCurrentMode === 'gate'
   closeOverlayModal(primerModal)
+  unmountPrimerVisual()
   if (wasGate) notifyWorkspace('gate-modal', { open: false })
   if (primerResolve) {
     const resolve = primerResolve
@@ -12189,6 +12197,41 @@ function switchPrimerTab(tabName) {
   document.querySelectorAll('.primer-tab-panel').forEach(panel => {
     panel.classList.toggle('active', panel.dataset.panel === tabName)
   })
+  $('primer-visual')?.classList.toggle('hidden', tabName !== 'overview')
+}
+
+function leavePrimerForPage(page) {
+  if (primerCurrentMode === 'gate') return hidePrimerModal({ page })
+  hidePrimerModal()
+  dispatchA2uiLocalAction({ name: 'jump_page', page_num: page }, { surfaceKind: 'viewer', docId: primerCurrentDoc.id })
+}
+
+// This tab goes on with its own paper. The other one gets a tab, an address and an AI chat of its own.
+function leavePrimerForPaper(docId) {
+  hidePrimerModal()
+  notifyWorkspace('navigate', `#viewer?id=${encodeURIComponent(docId)}`)
+}
+
+let unmountPrimerVisual = () => {}
+let primerVisualDocId = null
+
+// The picture follows the text, stays while the text is regenerated, and leaves with the modal.
+function showPrimerVisual(doc) {
+  if (!primerResolve || primerCurrentDoc !== doc || primerVisualDocId === doc.id) return
+  if (!briefVisualEnabled(doc.document_mode || state.currentDocumentMode)) return
+  unmountPrimerVisual()
+  const unmount = mountBriefVisual($('primer-visual'), {
+    docId: doc.id,
+    targetLang: getTranslationOptions().targetLang,
+    totalPages: doc.total_pages ?? state.totalPages,
+    onJumpPage: leavePrimerForPage,
+  })
+  primerVisualDocId = doc.id
+  unmountPrimerVisual = () => {
+    unmount()
+    primerVisualDocId = null
+    unmountPrimerVisual = () => {}
+  }
 }
 
 function togglePrimerTabButton(tabName, visible) {
@@ -12275,7 +12318,7 @@ function renderPrimerGlossary(data) {
   applyKatexToElement(primerGlossary)
 }
 
-function renderPrimerCitationGraph(container, citationGraph, mode) {
+function renderPrimerCitationGraph(container, citationGraph) {
   const section = primerGraphSection
   const libraryMatches = (citationGraph && citationGraph.library) || []
   const externalMatches = (citationGraph && citationGraph.external) || []
@@ -12319,21 +12362,10 @@ function renderPrimerCitationGraph(container, citationGraph, mode) {
   container.innerHTML = svg
 
   container.querySelectorAll('.primer-graph-node-group').forEach(g => {
-    g.addEventListener('click', async () => {
+    g.addEventListener('click', () => {
       const n = positioned[parseInt(g.dataset.idx, 10)]
       if (n.kind === 'library') {
-        const targetDoc = await fetchLibraryDoc(n.doc_id).catch(() => null)
-        if (!targetDoc) return
-        if (mode === 'gate') {
-          // gate 모드는 openFromLibrary가 이 모달의 프로미스를 await하며 대기
-          // 중이므로, 여기서 곧장 openFromLibrary를 호출하면 원래 문서 로딩과
-          // 동시에 실행되어 state가 뒤섞인다. 대신 redirect 시그널로 resolve해
-          // 호출부가 원래 문서 로딩을 건너뛰고 순서대로 이 논문을 열게 한다.
-          hidePrimerModal({ redirect: targetDoc })
-        } else {
-          hidePrimerModal()
-          openFromLibrary(targetDoc)
-        }
+        leavePrimerForPaper(n.doc_id)
       } else if (n.url) {
         window.open(n.url, '_blank', 'noopener')
       }
@@ -12362,13 +12394,15 @@ function setPrimerModeCopy(isOverview) {
   setTabLabel('feynman', isOverview ? '핵심 내용' : '쉽게 이해하기')
 }
 
-function renderPrimerContent(doc, data, mode) {
+function renderPrimerContent(doc, data) {
   const displayTitle = (doc.metadata && doc.metadata.title) ? doc.metadata.title : doc.filename
   const primerLang = data?.target_lang || getTranslationOptions().targetLang
   const isAdaptive = hasAdaptiveBriefing(data)
   if (primerAdaptiveSections) {
     primerAdaptiveSections.classList.toggle('hidden', !isAdaptive)
-    primerAdaptiveSections.innerHTML = isAdaptive ? renderAdaptiveBriefingHtml(data, { suggestedQuestions: t('common:briefing.suggestedQuestions') }) : ''
+    primerAdaptiveSections.innerHTML = isAdaptive ? renderAdaptiveBriefingHtml(data, {
+      totalPages: doc.total_pages ?? state.totalPages, finished: doc.metadata?.read === true, askable: Boolean(shellAiPanel()),
+    }) : ''
     if (isAdaptive) {
       applyLanguageAttributes(primerAdaptiveSections, primerLang)
       primerAdaptiveSections.querySelectorAll('.primer-adaptive-content').forEach(node => {
@@ -12379,6 +12413,7 @@ function renderPrimerContent(doc, data, mode) {
   primerTabsBar?.classList.toggle('hidden', isAdaptive)
   document.querySelectorAll('.primer-tab-panel').forEach(panel => panel.classList.toggle('hidden', isAdaptive))
   if (isAdaptive) {
+    $('primer-visual')?.classList.remove('hidden')
     primerTitle.textContent = displayTitle
     if (primerEyebrow) primerEyebrow.textContent = data.length_policy === 'long' ? t('common:briefing.sampledTitle') : t('common:briefing.title')
     applyKatexToElement(primerAdaptiveSections)
@@ -12424,7 +12459,7 @@ function renderPrimerContent(doc, data, mode) {
   applyLanguageAttributes(primerExperimentFlow, primerLang)
   renderPrimerGlossary(data)
   applyLanguageAttributes(primerGlossary, primerLang)
-  renderPrimerCitationGraph(primerGraph, data.citation_graph, mode)
+  renderPrimerCitationGraph(primerGraph, data.citation_graph)
 
   switchPrimerTab('overview')
 }
@@ -12433,7 +12468,7 @@ function renderPrimerContent(doc, data, mode) {
 let primerCurrentDoc = null
 let primerCurrentMode = 'gate'
 
-function _loadPrimerInto(doc, mode, dataPromise) {
+function _loadPrimerInto(doc, dataPromise) {
   // 이미 캐시된 브리핑은 fetch가 수십~수백ms 안에 끝나는 경우가 많다. 그때마다
   // 로딩 화면을 곧장 띄웠다 지우면 눈 깜짝할 사이에 스피너가 번쩍이는 flicker로
   // 보인다. 응답이 실제로 늦어질 때만(200ms 초과) 로딩 상태를 노출한다.
@@ -12449,10 +12484,11 @@ function _loadPrimerInto(doc, mode, dataPromise) {
     .then(data => {
       settled = true
       window.clearTimeout(loadingTimer)
-      renderPrimerContent(doc, data, mode)
+      renderPrimerContent(doc, data)
       primerLoading.classList.add('hidden')
       primerError.classList.add('hidden')
       primerBody.classList.remove('hidden')
+      showPrimerVisual(doc)
     })
     .catch(err => {
       settled = true
@@ -12479,14 +12515,13 @@ async function showPrimerModal(doc, { mode = 'gate' } = {}) {
     const isOverview = (doc.document_mode || state.currentDocumentMode) === 'general'
     setPrimerModeCopy(isOverview)
     if (primerEyebrow) primerEyebrow.textContent = isOverview ? '문서 개요' : '읽기 전 브리핑'
-    _loadPrimerInto(doc, mode, fetchPrimer(doc.id, targetLang))
+    _loadPrimerInto(doc, fetchPrimer(doc.id, targetLang))
   })
 }
 
 async function regenerateCurrentPrimer() {
   if (!primerCurrentDoc || (primerRegenerateBtn && primerRegenerateBtn.disabled)) return
   const doc = primerCurrentDoc
-  const mode = primerCurrentMode
   const targetLang = getTranslationOptions().targetLang
 
   if (primerRegenerateBtn) {
@@ -12495,7 +12530,7 @@ async function regenerateCurrentPrimer() {
   }
   try {
     await regeneratePrimer(doc.id, targetLang)
-    await _loadPrimerInto(doc, mode, fetchPrimer(doc.id, targetLang))
+    await _loadPrimerInto(doc, fetchPrimer(doc.id, targetLang))
   } catch (err) {
     console.error('브리핑 재생성 실패:', err)
     primerLoading.classList.add('hidden')
@@ -12508,6 +12543,14 @@ async function regenerateCurrentPrimer() {
   }
 }
 
+if (primerAdaptiveSections) {
+  bindAdaptiveBriefing(primerAdaptiveSections, {
+    paper: () => ({ id: primerCurrentDoc.id, label: primerTitle.textContent }),
+    panel: () => shellAiPanel(),
+    onJumpPage: leavePrimerForPage,
+    onOpenPaper: leavePrimerForPaper,
+  })
+}
 if (primerRegenerateBtn) primerRegenerateBtn.addEventListener('click', regenerateCurrentPrimer)
 if (primerCloseBtn) primerCloseBtn.addEventListener('click', hidePrimerModal)
 if (primerSkipBtn) primerSkipBtn.addEventListener('click', hidePrimerModal)
@@ -13277,12 +13320,11 @@ async function openFromLibrary(doc, shouldPushState = true) {
     // 배포 전 업로드분)는 "이미 열람한 적 있는지"(독서완료 표시 또는 마지막
     // 읽던 페이지 존재)로 판단해, 이미 여러 번 읽은 논문에 갑자기 브리핑이
     // 뜨지 않도록 그 자리에서 primer_shown을 백필한다.
-    const pdfAbort = new AbortController()
     let pdfOpen
     function startPdf() {
       pdfOpen ??= loadPDF('/api/library/' + doc.id + '/pdf', ({ loaded, total }) => {
         if (isCurrentOpen() && total > 0) notifyWorkspace('load-progress', { stage: 'loading', percent: 25 + Math.min(1, loaded / total) * 40 })
-      }, pdfAbort.signal)
+      })
       return pdfOpen
     }
     const isResearchDocument = (doc.document_mode || "research") === "research"
@@ -13291,6 +13333,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
       viewerPrimerBtn.classList.toggle('hidden', isResearchDocument && state.disablePrimer)
       viewerPrimerBtn.title = isResearchDocument ? '읽기 전 브리핑 다시 보기' : '문서 개요 보기'
     }
+    let briefPage // the page link the reader followed in the briefing
     if (!state.disablePrimer && isResearchDocument && !preparing) {
       const meta = state.currentDocMetadata
       const alreadyShown = meta.primer_shown === true
@@ -13305,15 +13348,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
           if (!isCurrentOpen()) return
           state.currentDocMetadata.primer_shown = true
           updateLibraryDocMetadata(doc.id, { primer_shown: true }).catch(() => {})
-          // 브리핑의 인용 그래프에서 내 라이브러리의 다른 논문으로 바로 이동한
-          // 경우 - 지금 열던 이 문서(doc)는 아직 로딩을 시작하지도 않았으므로
-          // 이어서 로딩하지 않고, 대신 그 논문을 새로 연다 (finally에서
-          // docOpeningId가 정리된 뒤에 호출해야 재진입 가드에 걸리지 않는다).
-          if (gateResult && gateResult.redirect) {
-            pdfAbort.abort()
-            docOpeningId = null
-            return openFromLibrary(gateResult.redirect)
-          }
+          briefPage = gateResult?.page
         }
       }
     }
@@ -13361,6 +13396,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
       hideOutlineSidebar()
       notifyWorkspace('load-progress', { stage: 'rendering', percent: 70 })
       await renderArticleDocument(doc)
+      if (briefPage > 1) scrollToPage(viewerScrollContainer, briefPage, { instant: true })
       void triggerViewerPaper2CodeEligibilityCheck(doc, isCurrentOpen)
       return
     }
@@ -13375,7 +13411,8 @@ async function openFromLibrary(doc, shouldPushState = true) {
 
     // 책갈피: 설정에서 끄지 않았고 마지막으로 읽던 위치가 저장되어 있으면 그 페이지로,
     // 아니면 1페이지로
-    const savedLastPage = state.disableBookmark || !readerFeatureEnabled('restoreReading') ? null : doc.metadata?.last_page
+    const savedLastPage = briefPage
+      ?? (state.disableBookmark || !readerFeatureEnabled('restoreReading') ? null : doc.metadata?.last_page)
     const restorePage = (Number.isInteger(savedLastPage) && savedLastPage >= 1 && savedLastPage <= doc.total_pages)
       ? savedLastPage
       : 1
@@ -17808,25 +17845,6 @@ let citationTooltipDocId = null
 let citationTooltipReferences = []
 let citationTooltipBoxEl = null
 let citationTooltipPinned = false
-
-// Tauri 데스크탑 webview는 보안상 window.open()/target="_blank"로 외부
-// URL을 새 탭으로 열어주지 않는다(웹 브라우저와 달리 시스템 기본 브라우저를
-// 열 권한이 없음) - Google Scholar 검색/참고문헌 링크가 데스크탑 앱에서만
-// 아무 반응 없던 원인. @tauri-apps/plugin-opener의 openUrl()로 시스템 기본
-// 브라우저를 명시적으로 열어준다. 웹 배포에서는 isTauriDesktop이 항상
-// false라 기존 window.open 그대로 동작(동일 frontend/dist 재사용).
-async function openExternalUrl(url) {
-  if (isTauriDesktop) {
-    try {
-      const { openUrl } = await import('@tauri-apps/plugin-opener')
-      await openUrl(url)
-      return
-    } catch (err) {
-      console.warn('Failed to open external link via desktop opener, falling back to browser:', err)
-    }
-  }
-  window.open(url, '_blank', 'noopener')
-}
 
 function getOrCreateCitationTooltip() {
   if (citationTooltipEl) return citationTooltipEl

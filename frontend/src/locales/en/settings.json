@@ -81,7 +81,7 @@
   "interactiveChatWidgets": "Interactive UI widgets in AI answers (A2UI)",
   "interactiveChatWidgetsDescription": "Generate interactive architecture diagrams, formula explorers, comparison tables, metric cards, quizzes, and checklists alongside answers.",
   "sandboxChatVisuals": "Dynamic visuals and simulators (Sandbox)",
-  "sandboxChatVisualsDescription": "Render custom interactive plots and simulators inside an isolated sandbox (local/small Ollama or vLLM models may produce errors).",
+  "sandboxChatVisualsDescription": "Render custom interactive plots, simulators and the at-a-glance picture of the briefing inside an isolated sandbox (local/small Ollama or vLLM models may produce errors).",
   "sandboxChatVisualsOllamaNote": "Warning: A local/self-hosted Ollama or vLLM model is currently active. Smaller models may produce layout issues or script errors in dynamic HTML/JS visuals. If visuals render poorly, turn this off to rely on built-in declarative widgets (Architecture Diagram, Formula Explorer, etc.).",
   "themeLightEnabled": "Switched to light mode",
   "themeDarkEnabled": "Switched to dark mode",

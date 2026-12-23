@@ -11,6 +11,11 @@ LONG_DOCUMENT_PAGE_THRESHOLD = 50
 MAX_LONG_DOCUMENT_SEGMENTS = 16
 MAX_LONG_DOCUMENT_CHARS = 16_000
 MAX_GLOSSARY_TERMS = 40
+MAX_PAPER_CHARS = 60_000
+# Antigravity takes the whole prompt as one command-line argument, and Linux allows 131,072 bytes for one.
+# The rest is for the instructions and the previous answer of a repair.
+MAX_ARGUMENT_SOURCE_BYTES = 75_000
+OMITTED = "\n\n[... middle of the paper omitted ...]\n\n"
 
 
 @dataclass(frozen=True)
@@ -19,6 +24,13 @@ class BriefingSection:
     title: str
     kind: str = "prose"
 
+
+# Every research type ends with these two. They guide the reader and are not evidence-backed content.
+GUIDE_SECTIONS = (
+    BriefingSection("reading_path", "읽는 순서", "bullets"),
+    BriefingSection("review", "읽은 후 확인", "quiz"),
+)
+RESEARCH_TYPES = ("research_paper", "review_survey", "thesis", "preprint", "academic_report")
 
 SECTION_POLICIES: dict[str, tuple[BriefingSection, ...]] = {
     "research_paper": (
@@ -102,6 +114,7 @@ SECTION_POLICIES: dict[str, tuple[BriefingSection, ...]] = {
         ("cautions", "주의점", "bullets"), ("terms", "용어", "glossary"),
     )),
 }
+SECTION_POLICIES.update({name: SECTION_POLICIES[name] + GUIDE_SECTIONS for name in RESEARCH_TYPES})
 
 
 # Structurally valid output can still be useless. These anchors express the
@@ -182,6 +195,78 @@ def _short_type_positions(nonempty: list[tuple[int, dict]], document_type: str) 
     return sorted(positions)
 
 
+_PAGE_MARKER_RE = re.compile(r"^--- Page (\d+) ---\n", re.MULTILINE)
+
+
+def page_numbers(source: str) -> list[int]:
+    """The pages whose text is in the source."""
+    return [int(number) for number in _PAGE_MARKER_RE.findall(source)]
+
+
+def paper_body(pages: list[dict], budget: int = MAX_PAPER_CHARS) -> str:
+    """The body with page markers, up to the page where the references start."""
+    from services.reference_parser import find_reference_start_page_index
+    # The conclusion often shares a page with the references, so that page stays in.
+    last = find_reference_start_page_index(pages)
+    body = pages if last is None else pages[:last + 1]
+    source = "\n\n".join(
+        f"--- Page {page.get('page_num') or index} ---\n{page['text'].strip()}"
+        for index, page in enumerate(body, 1) if (page.get("text") or "").strip())
+    if len(source) <= budget:
+        return source
+    # Three quarters from the start, where problem and method are, and the rest from the results.
+    tail_size = budget // 4
+    cut = len(source) - tail_size
+    marker = [match.group(0) for match in _PAGE_MARKER_RE.finditer(source[:cut])][-1]
+    return source[:budget - tail_size - len(OMITTED) - len(marker)] + OMITTED + marker + source[cut:]
+
+
+def paper_source(pages: list[dict]) -> str:
+    """As much of the body as the model that writes briefings can take."""
+    from config import get_analysis_provider
+    from services.llm_client import OLLAMA_CONTEXT_BUDGET_CHARS
+    provider = get_analysis_provider()
+    source = paper_body(pages, OLLAMA_CONTEXT_BUDGET_CHARS if provider == "ollama" else MAX_PAPER_CHARS)
+    while provider == "antigravity" and len(source.encode()) > MAX_ARGUMENT_SOURCE_BYTES:
+        source = paper_body(pages, int(len(source) * 0.95))
+    return source
+
+
+_PAGE_REF_RE = re.compile(
+    r"(\s*)[\[(]\s*pp?\.\s*(\d+(?:\s*[-–—,;]\s*(?:pp?\.\s*)?\d+)*)\s*[\])]")
+
+
+def clean_page_refs(text: str, pages: set[int] | frozenset[int] = frozenset()) -> str:
+    """Page references in the one form the screens link, `[p.4]` or `[pp.4-6]`, without pages nobody sent."""
+    def rewrite(match: re.Match) -> str:
+        references = []
+        for part in re.split(r"[,;]", match.group(2)):
+            numbers = [int(number) for number in re.findall(r"\d+", part)]
+            if not pages.issuperset(numbers):
+                continue
+            first, last = numbers[0], numbers[-1]
+            references.append(f"[pp.{first}-{last}]" if first < last else f"[p.{first}]")
+        return match.group(1) + "".join(references) if references else ""
+    return _PAGE_REF_RE.sub(rewrite, text)
+
+
+def _clean_item(item, pages: set[int] | frozenset[int]):
+    if isinstance(item, str):
+        return clean_page_refs(item, pages)
+    if isinstance(item, dict):
+        return {key: _clean_item(value, pages) for key, value in item.items()}
+    return item
+
+
+def _known_pages_only(item, pages: set[int] | frozenset[int]):
+    if not isinstance(item, dict) or "pages" not in item:
+        return item
+    numbers = [int(number) for number in re.findall(r"\d+", str(item["pages"]))]
+    if numbers and pages.issuperset(numbers):
+        return item
+    return {key: value for key, value in item.items() if key != "pages"}
+
+
 def select_briefing_excerpts(pages: list[dict], document_type: str) -> tuple[str, str, list[int]]:
     nonempty = [(index, page) for index, page in enumerate(pages) if (page.get("text") or "").strip()]
     if not nonempty:
@@ -206,15 +291,13 @@ def select_briefing_excerpts(pages: list[dict], document_type: str) -> tuple[str
         selected = [nonempty[pos] for pos in sorted(positions)]
         per_segment = max(400, MAX_LONG_DOCUMENT_CHARS // max(1, len(selected)))
     else:
-        if document_type in {"research_paper", "review_survey", "preprint", "academic_report"}:
-            from services.section_parser import detect_sections
-            detected = detect_sections(pages)
-            text = "\n\n".join(value for value in detected.values() if value)
-            return text[:MAX_LONG_DOCUMENT_CHARS], "short", [page.get("page_num", index + 1) for index, page in nonempty]
+        if document_type in RESEARCH_TYPES:
+            text = paper_source(pages)
+            return text, "short", page_numbers(text)
         positions = _short_type_positions(nonempty, document_type)
         selected = [nonempty[position] for position in positions]
         per_segment = max(400, MAX_LONG_DOCUMENT_CHARS // max(1, len(selected)))
-    chunks, used, page_numbers = [], 0, []
+    chunks, used, sampled = [], 0, []
     for index, page in selected:
         number = int(page.get("page_num") or index + 1)
         prefix = f"--- Page {number} ---\n"
@@ -223,10 +306,10 @@ def select_briefing_excerpts(pages: list[dict], document_type: str) -> tuple[str
         if chunk:
             chunks.append(chunk)
             used += len(chunk)
-            page_numbers.append(number)
+            sampled.append(number)
         if used >= MAX_LONG_DOCUMENT_CHARS:
             break
-    return "\n\n".join(chunks)[:MAX_LONG_DOCUMENT_CHARS], "long" if is_long else "short", page_numbers
+    return "\n\n".join(chunks)[:MAX_LONG_DOCUMENT_CHARS], "long" if is_long else "short", sampled
 
 
 def build_chapter_guided_excerpts(pages: list[dict], chapters: list[dict]) -> str:
@@ -278,6 +361,7 @@ def briefing_quality_issues(value: dict, document_type: str, chapters: list[dict
     nonempty_count = sum(
         bool(str(section.get("content") or "").strip() or section.get("items"))
         for section in sections.values()
+        if section.get("id") not in {guide.id for guide in GUIDE_SECTIONS}
     )
     minimum_sections = 3 if document_type == "academic_book" else 2
     if nonempty_count < minimum_sections:
@@ -300,7 +384,8 @@ def briefing_quality_issues(value: dict, document_type: str, chapters: list[dict
     return issues
 
 
-def normalize_briefing(value: dict, document_mode: str, document_type: str, length_policy: str) -> dict:
+def normalize_briefing(value: dict, document_mode: str, document_type: str, length_policy: str,
+                       source_pages: set[int] | frozenset[int] = frozenset()) -> dict:
     raw_sections = value.get("sections") if isinstance(value, dict) else []
     allowed = {section.id: section for section in section_policy(document_type)}
     sections = []
@@ -309,8 +394,11 @@ def normalize_briefing(value: dict, document_mode: str, document_type: str, leng
             continue
         policy = allowed[raw["id"]]
         kind = policy.kind
-        content = str(raw.get("content") or "").strip()
+        content = clean_page_refs(str(raw.get("content") or ""), source_pages).strip()
         items = raw.get("items") if isinstance(raw.get("items"), list) else []
+        items = [_clean_item(item, source_pages) for item in items]
+        if policy.id == "reading_path":
+            items = [_known_pages_only(item, source_pages) for item in items]
         if content or items:
             sections.append({"id": policy.id, "title": str(raw.get("title") or policy.title).strip()[:120], "kind": kind, "content": content, "items": items})
     return {
@@ -318,9 +406,10 @@ def normalize_briefing(value: dict, document_mode: str, document_type: str, leng
         "document_mode": document_mode,
         "document_type": document_type,
         "length_policy": length_policy,
-        "headline": str(value.get("headline") or "").strip(),
+        "headline": clean_page_refs(str(value.get("headline") or "")).strip(),
         "sections": sections,
-        "suggested_questions": [str(item).strip() for item in (value.get("suggested_questions") or [])[:5] if str(item).strip()],
+        "suggested_questions": [
+            clean_page_refs(str(item)).strip() for item in (value.get("suggested_questions") or [])[:5] if str(item).strip()],
         # 번역 프롬프트 용어집(원어 → 번역어). 문서당 briefing 한 번에서 같이 받는다.
         "glossary": [
             {"source": str(item["source"]).strip()[:80], "target": str(item["target"]).strip()[:80]}

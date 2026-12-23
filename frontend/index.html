@@ -1252,7 +1252,7 @@
               <label class="toggle-switch">
                 <input type="checkbox" id="setting-disable-a2ui-sandbox" />
                 <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
-                <span class="toggle-switch-label"><span data-i18n="settings:sandboxChatVisuals">Dynamic visuals and simulators (Sandbox)</span><small data-i18n="settings:sandboxChatVisualsDescription">Render custom interactive plots and simulators inside an isolated sandbox (local/small Ollama or vLLM models may produce errors).</small><small id="setting-a2ui-sandbox-ollama-note" class="setting-ollama-sandbox-note hidden" data-i18n="settings:sandboxChatVisualsOllamaNote">Warning: A local/self-hosted Ollama or vLLM model is currently active. Smaller models may produce layout issues or script errors in dynamic HTML/JS visuals.</small></span>
+                <span class="toggle-switch-label"><span data-i18n="settings:sandboxChatVisuals">Dynamic visuals and simulators (Sandbox)</span><small data-i18n="settings:sandboxChatVisualsDescription">Render custom interactive plots, simulators and the at-a-glance picture of the briefing inside an isolated sandbox (local/small Ollama or vLLM models may produce errors).</small><small id="setting-a2ui-sandbox-ollama-note" class="setting-ollama-sandbox-note hidden" data-i18n="settings:sandboxChatVisualsOllamaNote">Warning: A local/self-hosted Ollama or vLLM model is currently active. Smaller models may produce layout issues or script errors in dynamic HTML/JS visuals.</small></span>
               </label>
             </div>
           </div>
@@ -2247,6 +2247,7 @@
         </div>
 
         <div class="primer-tab-panels">
+          <div id="primer-visual" class="brief-visual"></div>
           <div id="primer-adaptive-sections" class="primer-adaptive-sections hidden"></div>
           <div class="primer-tab-panel active" data-panel="overview">
             <div id="primer-hook-section" class="primer-hook-section hidden">

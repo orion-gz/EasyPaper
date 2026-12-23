@@ -591,6 +591,11 @@ export const runReferenceRanking = (context, force = false) => referenceRequest(
 export const analyzeReference = (context, refKey) =>
   referenceRequest(context, `references/${encodeURIComponent(refKey)}/analysis`, {})
 
+// The at-a-glance picture of the briefing. Starting returns a stored picture or begins a run; fetching only reports.
+export const startBriefVisual = (docId, targetLang, force = false) =>
+  referenceRequest({ docId, targetLang }, 'brief-visual', { force })
+export const fetchBriefVisual = (docId, targetLang) => referenceRequest({ docId, targetLang }, 'brief-visual')
+
 function unnumberedEquationBBox(target) {
   if (!target || target.label !== 'Equation') return null
   const left = Number(target.left)
