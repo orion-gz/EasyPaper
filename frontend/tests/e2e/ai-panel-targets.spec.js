@@ -392,6 +392,28 @@ test('Paper2Code page chats about the open paper; the editor Ask AI quotes code 
   await expect(panel(page).locator('.ai-panel-doc .ai-panel-chip-remove')).toHaveCount(0)
 })
 
+test('"This document" lists the paper\'s viewer and Paper2Code conversations together', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const row = (id, kind, target, title) => ({ id, kind, target, title, target_label: 'Paper', legacy: 0, created_at: '2026-12-10T00:00:00Z' })
+  await setupPaper2Code(page, [
+    row('doc-a', 'document', 'doc-A', 'Viewer question'),
+    row('p2c-a', 'paper2code', 'doc-A', 'Code question'),
+    row('doc-b', 'document', 'doc-B', 'Other paper question'),
+  ])
+  await page.locator('#ai-panel-toggle').click()
+  // The page still opens on its own kind, not on the newer viewer conversation.
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('Code question')
+  await panel(page).locator('#ai-panel-list-toggle').click()
+  await expect(panel(page).locator('[data-list-scope="target"]')).toHaveAttribute('aria-selected', 'true')
+  await expect(panel(page).locator('.ai-panel-list-title')).toHaveText(['Viewer question', 'Code question'])
+  await expect(panel(page).locator('.ai-panel-list-meta').nth(0)).not.toContainText('Paper2Code')
+  await expect(panel(page).locator('.ai-panel-list-meta').nth(1)).toContainText('Paper2Code')
+  await panel(page).locator('.ai-panel-list-open').first().click()
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('Viewer question')
+  await panel(page).locator('#ai-panel-list-toggle').click()
+  await expect(panel(page).locator('.ai-panel-list-title')).toHaveText(['Viewer question', 'Code question'])
+})
+
 test('opening the panel on Paper2Code enters the paper\'s most recent code conversation', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const saved = {

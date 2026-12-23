@@ -29,6 +29,8 @@ const DEFAULT_WIDTH = 400
 
 const SUGGESTED_KEY = 'easypaper_ai_panel_suggested_'
 const VERIFY_PATTERN = /근거\s*검증|verify\s+(?:the\s+)?evidence/i
+// Two kinds that chat about one paper, both with its document id as the target.
+const PAPER_KINDS = ['document', 'paper2code']
 const SPINNER = '<svg class="typing-spinner" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>'
 
 const clampWidth = value => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Number(value) || DEFAULT_WIDTH))
@@ -226,8 +228,10 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       button.setAttribute('aria-selected', String(button.dataset.listScope === scope))
       button.hidden = !target && button.dataset.listScope === 'target'
     })
+    // Page kinds share a target id (the workspace mode), so only a paper's list may leave the kind out.
+    const filter = scope === 'target' ? { target: target.id, kind: PAPER_KINDS.includes(target.kind) ? undefined : target.kind } : {}
     try {
-      listRows = (await listConversationsAPI(scope === 'target' ? { kind: target.kind, target: target.id } : {})) || []
+      listRows = (await listConversationsAPI(filter)) || []
     } catch (error) {
       listRows = []
       toast(error.message, 'error')
@@ -245,7 +249,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       title.textContent = row.title || t('chat:panel.untitled')
       const meta = document.createElement('span')
       meta.className = 'ai-panel-list-meta'
-      meta.textContent = [scope === 'all' ? (row.target_label || kindLabel(row.kind)) : '', formatWhen(row.last_message_at || row.created_at)]
+      meta.textContent = [scope === 'all' ? (row.target_label || kindLabel(row.kind)) : row.kind === 'paper2code' ? kindLabel(row.kind) : '', formatWhen(row.last_message_at || row.created_at)]
         .filter(Boolean).join(' · ')
       open.append(title, meta)
       open.addEventListener('click', () => pickConversation(row))
