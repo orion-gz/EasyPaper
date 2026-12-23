@@ -10915,8 +10915,15 @@ body.light-theme .figure-preview-tooltip.pinned .figure-preview-toolbar {
 }
 
 /* Memo margin lanes preserve the PDF's own coordinate system. */
-.page-pair.has-aligned-memos { max-width: none; flex-shrink: 0; align-self: flex-start; }
-.page-pair.has-aligned-memos > .pdf-page-wrapper { align-self: flex-start; }
+.page-pair.has-aligned-memos,
+.viewer-scroll-container.has-aligned-memos > .page-pair { max-width: none; flex-shrink: 0; align-self: flex-start; }
+.viewer-scroll-container.has-aligned-memos > .page-pair {
+  padding-left: var(--memo-side-padding, var(--page-pair-padding));
+  padding-right: var(--memo-side-padding, var(--page-pair-padding));
+  column-gap: var(--memo-column-gap, var(--page-pair-gap));
+}
+.page-pair.has-aligned-memos > .pdf-page-wrapper,
+.viewer-scroll-container.has-aligned-memos > .page-pair > .pdf-page-wrapper { align-self: flex-start; }
 .memo-margin-lane { position: absolute; top: 0; overflow: visible; z-index: var(--z-floating); }
 .memo-margin-lane[hidden] { display: none; }
 .memo-margin-scroll { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
@@ -10954,7 +10961,7 @@ body.light-theme .figure-preview-tooltip.pinned .figure-preview-toolbar {
 
 /* Page-scoped actions sit above the paper without covering its content. */
 .page-pair { position: relative; padding-top: 64px; }
-.page-memo-toolbar { position: absolute; top: 14px; left: 28px; display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
+.page-memo-toolbar { position: absolute; top: 14px; left: calc(28px + var(--memo-side-padding, var(--page-pair-padding)) - var(--page-pair-padding)); display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
 .page-memo-toolbar > span { margin-right: 4px; }
 .page-memo-toolbar button:disabled { opacity: .4; cursor: default; }
 .page-memo-toolbar button:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 2px; }

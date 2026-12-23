@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { activeReader, mockBaseRoutes, gotoApp, SAMPLE_PDF_A } from './helpers.js'
+import { activeReader, mockBaseRoutes, gotoApp, multipagePdf, SAMPLE_PDF_A } from './helpers.js'
 
 async function openViewerWithMemo(page, memoOverrides = {}, extraMemos = [], uiLocale = 'ko') {
   const doc = {
@@ -232,3 +232,154 @@ for (const side of ['left', 'right']) {
     })).toBe(0)
   })
 }
+
+async function openMultipageViewerWithMemos(page, memosByPage, { rightPosition = 'outside', viewport = { width: 1600, height: 900 } } = {}) {
+  await page.setViewportSize(viewport)
+  const doc = {
+    id: 'doc-multi-memo',
+    filename: 'MultipageMemo.pdf',
+    total_pages: 3,
+    metadata: { title: 'Multipage memo document' },
+    translated_pages: [1, 2, 3],
+  }
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.route('**/api/library/doc-multi-memo/pdf', route => {
+    route.fulfill({ status: 200, contentType: 'application/pdf', body: multipagePdf(3) })
+  })
+  await page.route('**/api/library/doc-multi-memo/translation/**', route => {
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ translation: 'Cached translation.', sentences: [] }),
+    })
+  })
+  await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null } }))
+  await gotoApp(page)
+  await page.evaluate(({ memosByPage, rightPosition }) => {
+    localStorage.setItem('easypaper_hydrated_doc-multi-memo', '1')
+    localStorage.setItem('easypaper_reader_memoRightPosition', rightPosition)
+    localStorage.setItem('easypaper_memos_doc-multi-memo', JSON.stringify(memosByPage))
+    location.hash = '#viewer?id=doc-multi-memo'
+  }, { memosByPage, rightPosition })
+  await expect.poll(() => activeReader(page).locator('#viewer-scroll-container').evaluate(el => {
+    const p1 = el.querySelector('.pdf-page-wrapper[data-page="1"]')
+    const p2 = el.querySelector('.pdf-page-wrapper[data-page="2"]')
+    return Boolean(p1?.querySelector('.textLayer') && p2?.offsetWidth && p1.offsetWidth * 2 < el.clientWidth)
+  }), { timeout: 15000 }).toBe(true)
+}
+
+for (const mode of [
+  { label: 'left', side: 'left', rightPosition: 'outside' },
+  { label: 'right-outside', side: 'right', rightPosition: 'outside' },
+  { label: 'right-between', side: 'right', rightPosition: 'between' },
+]) {
+  test(`pages with and without aligned memos stay horizontally aligned (${mode.label})`, async ({ page }) => {
+    test.setTimeout(60000)
+    await openMultipageViewerWithMemos(page, {
+      page_1: [{
+        id: 'memo-p1',
+        pageNum: 1,
+        sentenceIdx: 0,
+        sentenceText: 'Page 1 anchor',
+        content: 'Page 1 memo',
+        x: 10,
+        y: 10,
+        alignment: mode.side,
+        autoSize: false,
+        width: 260,
+        height: 180,
+      }],
+    }, { rightPosition: mode.rightPosition })
+
+    const reader = activeReader(page)
+    await expect(reader.locator(`.page-pair[data-page="1"] .memo-margin-${mode.side} .floating-memo`)).toBeVisible()
+
+    const measure = () => reader.locator('#viewer-scroll-container').evaluate(scroll => {
+      const s = scroll.getBoundingClientRect()
+      const pair1 = scroll.querySelector('.page-pair[data-page="1"]')
+      const pair2 = scroll.querySelector('.page-pair[data-page="2"]')
+      const p1 = pair1.querySelector('.pdf-page-wrapper').getBoundingClientRect()
+      const p2 = pair2.querySelector('.pdf-page-wrapper').getBoundingClientRect()
+      const t1 = pair1.querySelector('.trans-page-block').getBoundingClientRect()
+      const t2 = pair2.querySelector('.trans-page-block').getBoundingClientRect()
+      const tb1 = pair1.querySelector('.page-memo-toolbar')?.getBoundingClientRect()
+      const tb2 = pair2.querySelector('.page-memo-toolbar')?.getBoundingClientRect()
+      return {
+        pdfLeftDiff: Math.abs(p1.left - p2.left),
+        pdfWidthDiff: Math.abs(p1.width - p2.width),
+        transLeftDiff: Math.abs(t1.left - t2.left),
+        transWidthDiff: Math.abs(t1.width - t2.width),
+        toolbarLeftDiff: tb1 && tb2 ? Math.abs(tb1.left - tb2.left) : 0,
+        toolbarOverPaper: tb1 ? tb1.left >= p1.left - 1 : true,
+        paperInsideViewport: p1.left >= s.left - 1,
+        transInsideViewport: t1.right <= s.right + 1,
+      }
+    })
+
+    await expect.poll(measure).toEqual({
+      pdfLeftDiff: 0,
+      pdfWidthDiff: 0,
+      transLeftDiff: 0,
+      transWidthDiff: 0,
+      toolbarLeftDiff: 0,
+      toolbarOverPaper: true,
+      paperInsideViewport: true,
+      transInsideViewport: mode.rightPosition === 'outside' ? true : expect.any(Boolean),
+    })
+
+    // Deleting the last aligned memo removes shared margin space cleanly while keeping pages aligned.
+    await reader.locator('.floating-memo[data-id="memo-p1"] .delete-btn').click()
+    await reader.locator('.custom-confirm-modal .confirm-btn').click()
+    await expect(reader.locator('.floating-memo[data-id="memo-p1"]')).toHaveCount(0)
+    await expect(reader.locator('#viewer-scroll-container')).not.toHaveClass(/has-aligned-memos/)
+    await expect.poll(() => reader.locator('#viewer-scroll-container').evaluate(scroll => {
+      const p1 = scroll.querySelector('.pdf-page-wrapper[data-page="1"]').getBoundingClientRect()
+      const p2 = scroll.querySelector('.pdf-page-wrapper[data-page="2"]').getBoundingClientRect()
+      return Math.round(Math.abs(p1.left - p2.left))
+    })).toBe(0)
+  })
+}
+
+test('fit-width preserves paper width when only a later page has aligned memos', async ({ page }) => {
+  test.setTimeout(60000)
+  await openMultipageViewerWithMemos(page, {
+    page_2: [{
+      id: 'memo-p2',
+      pageNum: 2,
+      sentenceIdx: 0,
+      sentenceText: 'Page 2 anchor',
+      content: 'Page 2 memo',
+      x: 10,
+      y: 10,
+      autoSize: false,
+      width: 280,
+      height: 180,
+    }],
+  })
+  const reader = activeReader(page)
+  const paperWidth = () => reader.locator('.pdf-page-wrapper[data-page="1"]').evaluate(el => el.offsetWidth)
+  await reader.locator('#document-fit-width').click()
+  await page.waitForTimeout(300)
+  const beforeWidth = await paperWidth()
+
+  await reader.locator('.page-pair[data-page="2"]').scrollIntoViewIfNeeded()
+  const memo2 = reader.locator('.floating-memo[data-id="memo-p2"]')
+  await expect(memo2).toBeVisible({ timeout: 15000 })
+  await memo2.locator('[data-memo-align="left"]').click()
+  await expect(reader.locator('#viewer-scroll-container')).toHaveClass(/has-aligned-memos/)
+  await reader.locator('#document-fit-width').click()
+  await page.waitForTimeout(300)
+
+  expect(await paperWidth()).toBeCloseTo(beforeWidth, 0)
+  const diff = await reader.locator('#viewer-scroll-container').evaluate(scroll => {
+    const p1 = scroll.querySelector('.pdf-page-wrapper[data-page="1"]').getBoundingClientRect()
+    const p2 = scroll.querySelector('.pdf-page-wrapper[data-page="2"]').getBoundingClientRect()
+    const t1 = scroll.querySelector('.page-pair[data-page="1"] .trans-page-block').getBoundingClientRect()
+    const t2 = scroll.querySelector('.page-pair[data-page="2"] .trans-page-block').getBoundingClientRect()
+    return {
+      pdfLeftDiff: Math.round(Math.abs(p1.left - p2.left)),
+      transLeftDiff: Math.round(Math.abs(t1.left - t2.left)),
+    }
+  })
+  expect(diff).toEqual({ pdfLeftDiff: 0, transLeftDiff: 0 })
+})

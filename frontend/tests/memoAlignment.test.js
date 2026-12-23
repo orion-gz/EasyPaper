@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { compareMemoAnchors, stackMemoCards } from '../src/memoAlignment.js'
+import { compareMemoAnchors, computeSharedMemoSpace, stackMemoCards } from '../src/memoAlignment.js'
 import { getMemoLayoutPreferences } from '../src/readerPreferenceStore.js'
 
 test('sorts by source anchor with stable ties and unanchored notes last', () => {
@@ -15,4 +15,15 @@ test('layout preferences validate values and tolerate unavailable storage', () =
   assert.deepEqual(getMemoLayoutPreferences({ getItem: () => 'invalid' }), { rightPosition: 'outside', overflow: 'expand' })
   assert.deepEqual(getMemoLayoutPreferences({ getItem: key => key.endsWith('memoOverflow') ? 'scroll' : 'between' }), { rightPosition: 'between', overflow: 'scroll' })
   assert.deepEqual(getMemoLayoutPreferences({ getItem() { throw Error() } }), { rightPosition: 'outside', overflow: 'expand' })
+})
+test('aggregates shared memo alignment space across all pages in a document', () => {
+  assert.deepEqual(computeSharedMemoSpace([]), { hasAligned: false, sidePadding: 0, columnGap: 0 })
+  assert.deepEqual(computeSharedMemoSpace([
+    { sidePadding: 264, columnGap: 0 },
+    { sidePadding: 344, columnGap: 0 },
+  ]), { hasAligned: true, sidePadding: 344, columnGap: 0 })
+  assert.deepEqual(computeSharedMemoSpace([
+    { sidePadding: 0, columnGap: 292 },
+    { sidePadding: 304, columnGap: 0 },
+  ]), { hasAligned: true, sidePadding: 304, columnGap: 292 })
 })

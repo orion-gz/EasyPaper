@@ -78,7 +78,7 @@ export function installReaderTools(adapter, { scroll, toolbar, floating, changed
         const horizontal = style => style ? ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, key) => sum + (parseFloat(style[key]) || 0), 0) : 0
         // Fit the document at its normal size. Aligned memo lanes add scrollable
         // space around it, rather than taking width away from the paper.
-        const aligned = pair?.classList.contains('has-aligned-memos')
+        const aligned = pair?.classList.contains('has-aligned-memos') || scroll.classList.contains('has-aligned-memos')
         const pairHorizontal = aligned
           ? horizontal(pairStyle) - parseFloat(pairStyle.paddingLeft) - parseFloat(pairStyle.paddingRight)
             + 2 * (parseFloat(pairStyle.getPropertyValue('--page-pair-padding')) || 28)
