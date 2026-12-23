@@ -590,6 +590,7 @@
   "parser.installing": "正在后端虚拟环境中安装 [{{name}}]…",
   "parser.installSuccess": "[{{name}}] 安装成功！",
   "parser.installError": "安装出错：{{message}}",
+  "parser.markerOcrOff": "运行 EasyPaper 的计算机未安装 {{tool}}，因此 Marker 的 OCR 已关闭。公式不会转换为 LaTeX，扫描页面由 Tesseract 识别。安装后即可开启，但没有 GPU 时速度非常慢。",
   "parser.installFailedToast": "[{{name}}] 安装失败：{{message}}",
   "changelog.loadFailed": "加载更新日志失败：{{message}}",
   "categoryIntegrations": "集成",

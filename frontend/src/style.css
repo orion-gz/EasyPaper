@@ -10168,6 +10168,16 @@ body.light-theme .pdf-equation-explain-btn {
   font-size: 13px;
   color: var(--text-secondary);
 }
+.parser-ocr-notice {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.5;
+}
 .parser-pros-cons {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

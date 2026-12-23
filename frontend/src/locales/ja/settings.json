@@ -590,6 +590,7 @@
   "parser.installing": "バックエンドの仮想環境に [{{name}}] をインストール中…",
   "parser.installSuccess": "[{{name}}] のインストールが完了しました！",
   "parser.installError": "インストールエラー: {{message}}",
+  "parser.markerOcrOff": "EasyPaperを実行しているコンピューターに{{tool}}がないため、MarkerのOCRはオフです。数式はLaTeXに変換されず、スキャンしたページはTesseractで読み取ります。インストールするとオンになりますが、GPUがない場合は非常に遅くなります。",
   "parser.installFailedToast": "[{{name}}] インストールに失敗しました: {{message}}",
   "changelog.loadFailed": "変更履歴の読み込みに失敗しました: {{message}}",
   "categoryIntegrations": "連携",

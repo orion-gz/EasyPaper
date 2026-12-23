@@ -563,11 +563,12 @@ async def get_pdf_parsers_info(current_user: str = Depends(require_admin_user)):
         {
             "id": "marker",
             "name": "Marker (AI Markdown)",
-            "description": "AI 딥러닝 논문 파서 (LaTeX 수식, 표, 2단 레이아웃 지원)",
-            "pros": "수식을 LaTeX 변환, 정교한 오버레이 크롭",
+            "description": "AI 딥러닝 논문 파서 (표, 2단 레이아웃 지원, 수식 LaTeX 변환은 OCR 필요)",
+            "pros": "표와 2단 레이아웃 정밀 분석, 정교한 오버레이 크롭",
             "cons": "PyTorch/Vision 포함 (대용량), 처리 속도 느림",
             "size_info": "약 2.5 GB (PyTorch & Vision 모델 포함)",
             "installed": _is_pdf_parser_installed("marker"),
+            "ocr_missing_tool": venv_manager.marker_ocr_missing_tool(),
             "install_package": "marker-pdf"
         },
         {
