@@ -4404,6 +4404,10 @@ code.math-pending {
 .custom-select-picker .provider-picker-panel {
   min-width: max(100%, 180px);
 }
+/* A fixed panel resolves 100% against the viewport, so match the model picker instead. */
+.custom-select-picker .provider-picker-panel.is-fixed-floating {
+  min-width: 240px;
+}
 .custom-select-picker.open-upward .provider-picker-panel {
   top: auto;
   bottom: calc(100% + 6px);
