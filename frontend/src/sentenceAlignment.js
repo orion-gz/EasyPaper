@@ -98,6 +98,10 @@ export function alignSentencesToText(fullText, sentencesList, pageNum = '?') {
   const cleanSents = (sentencesList || []).map(s => {
     let text = s || '';
 
+    // 번역 패널의 본문은 렌더링된 수식을 LaTeX로 복원한 텍스트라 변환 없이 그대로 일치한다.
+    const literal = normalizePdfText(text, { includeMathSymbols: true }).clean;
+    if (text.includes('\\') && cleanText.includes(literal)) return literal;
+
     // 1. 표준 수학 함수명 (\log -> log, \exp -> exp)
     for (const op of LATEX_MATH_OPERATORS) {
       text = text.replace(new RegExp('\\\\' + op + '(?![a-zA-Z])', 'g'), op);

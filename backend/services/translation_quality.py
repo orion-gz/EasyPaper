@@ -63,6 +63,13 @@ def normalize_numerals(text: str) -> str:
     return (text or "").translate(_NUMERAL_TRANSLATION)
 
 
+def _unwrap_latex_values(text: str) -> str:
+    r"""Read values typeset in LaTeX ($5\,\text{mm}$, $10\%$, $1{,}000$) as plain text."""
+    text = re.sub(r"\\(?:text|mathrm|mathbf|mathit|operatorname)\{([^{}]*)\}", r"\1", text)
+    text = text.replace("{,}", ",").replace(r"\%", "%")
+    return re.sub(r"\\[,;:! ]|~", " ", text)
+
+
 def _strip_grouping_commas(text: str) -> str:
     """Strip Western (1,000,000) and Indian (10,00,000) thousands commas while keeping decimal points."""
     return _GROUPING_COMMA_NUMBER_RE.sub(lambda m: m.group(1).replace(",", ""), text)
@@ -126,7 +133,7 @@ def _match_number_unit(literal: str, normalized_translation: str) -> str:
 def validate_translation_integrity(source: str, translation: str) -> dict:
     protected, verbatim_values = _extract_protected_literals(source)
     raw_translation = translation or ""
-    normalized_translation = _strip_grouping_commas(normalize_numerals(raw_translation))
+    normalized_translation = _strip_grouping_commas(normalize_numerals(_unwrap_latex_values(raw_translation)))
     missing: list[str] = []
     localized_units: list[str] = []
 

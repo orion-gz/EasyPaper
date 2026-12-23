@@ -35,7 +35,8 @@ export function splitIntoSentences(fullText) {
     if (!paraText.trim()) continue;
 
     // 문단 내부에서 구두점을 기준으로 2차 문장 분할
-    const candRegex = /([。！？.!?।॥؟۔]+[」』”’）】》〉"')\]]*)(\s*)/g;
+    // PDF 텍스트는 수식의 말줄임표를 ". . ."로 띄어 쓰므로 하나의 구두점으로 묶는다.
+    const candRegex = /((?:\.(?:\s?\.){2,}[。！？.!?।॥؟۔]*|[。！？.!?।॥؟۔]+)[」』”’）】》〉"')\]]*)(\s*)/g;
     let lastSentenceIndex = 0;
     let sMatch;
 
@@ -89,6 +90,15 @@ export function splitIntoSentences(fullText) {
       if (isPeriod && /^[=<>+\u2212\u22c5*/\u00d7\u00f7^_]/.test(nextChar)) continue;
 
       const sentenceText = paraText.substring(lastSentenceIndex, puncIndex + punc.length);
+
+      // 말줄임표(점 3개)는 새 문장의 첫 글자가 뒤따를 때만 문장 끝이다
+      // (예: "{0, . . . , L}", "p(x0 . . . xL)", "1, 2, ... n"). 괄호가 열려 있으면 수식 내부로 본다.
+      if (/^\.(?:\s?\.){2}[^。！？.!?।॥؟۔]*$/.test(punc)) {
+        const opened = (sentenceText.match(/[([{]/g) || []).length;
+        const closed = (sentenceText.match(/[)\]}]/g) || []).length;
+        if (opened > closed || !/^[\p{Lu}\p{Lt}\p{Lo}"“'‘「『《]/u.test(nextChar)) continue;
+      }
+
       if (sentenceText.trim()) {
         sentenceRanges.push({
           text: sentenceText,

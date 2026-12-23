@@ -102,3 +102,13 @@ def test_japanese_short_unit_aliases_reject_prefix_collisions(source, translatio
     if expected_valid:
         assert result["localized_units"] == [source]
 
+
+@pytest.mark.parametrize("source,translation", [
+    ("The gap is x = 5 mm wide.", r"간격은 $x = 5\,\text{mm}$이다."),
+    ("A rate of p = 10% holds.", r"비율은 $p = 10\%$이다."),
+    ("We use N = 1,000 items.", r"$N = 1{,}000$개를 쓴다."),
+    ("Sampled at f = 20 kHz.", r"$f = 20~\mathrm{kHz}$로 샘플링한다."),
+])
+def test_values_written_in_latex_are_not_reported_missing(source, translation):
+    assert validate_translation_integrity(source, translation)["missing"] == []
+    assert validate_translation_integrity(source, "없음")["missing"]
