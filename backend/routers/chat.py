@@ -12,7 +12,9 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
 from routers.upload import sessions, ensure_session, require_session_owner
 from services.ownership import require_owned_document, require_owned_documents
-from services.llm_client import AnswerRestart, claude_code_busy, ephemeral_session_id, live_tokens, stream_chat
+from services.llm_client import AnswerRestart, claude_code_busy, ephemeral_session_id, live_tokens, resumed_evidence, stream_chat
+from services.document_outline import document_outline, sections_in_question
+from services.page_reading import PageReader, PagesRequested, reading_prompt, strip_requests
 from services.outside_papers import PAPER_LIST_RULE, outside_papers_note, parse_paper_lines, until_marker
 from services.page_context import PageState, build_page_context
 from services.conversations import (GRAPH_TARGET, add_conversation_docs, asked_again, compare_key, compare_target,
@@ -86,6 +88,11 @@ def normalize_quote_markers(text: str) -> str:
     return text
 
 
+def _own_words(question: str) -> str:
+    """The question without the quoted passage above it, which may name sections of its own."""
+    return re.split(r"\n\n\[?Question\]?:\n", question, maxsplit=1)[-1] if question.startswith("[Quoted") else question
+
+
 def normalize_history_for_llm(messages: list[dict]) -> list[dict]:
     """Return copied history dicts with user quote markers normalized for LLM calls."""
     copied: list[dict] = []
@@ -128,7 +135,7 @@ def _split_followups(answer: str) -> tuple[str, list[str]]:
 
 # An unfinished tail that may still turn into a marker, a citation, a fenced block or a follow-up line.
 _LIVE_TAIL_RE = re.compile(
-    r"(?:<{1,3}(?:S[^\n]{0,260})?|<a[^>\n]{0,80}|\[(?:E(?::[A-Za-z0-9_-]*)?)?|`{1,2}|```[^\n]{0,40}"
+    r"(?:<{1,3}(?:S[^\n]{0,260}|R(?:E(?:A(?:D[^\n]{0,80})?)?)?)?|<a[^>\n]{0,80}|\[(?:E(?::[A-Za-z0-9_-]*)?)?|`{1,2}|```[^\n]{0,40}"
     r"|(?:^|\n)[ \t\-*>]*(?:S(?:Q(?:[1-3][^\n]*)?)?)?)$",
     re.IGNORECASE,
 )
@@ -141,7 +148,7 @@ def _live_answer(raw: str, skills: Sequence[SkillDefinition], enable_ui: bool, e
     Takes the same steps as the finished answer, so text already shown stays as it is.
     ponytail: rereads the whole answer for every token; keep parser state if answers reach 100k characters."""
     from services.context_retrieval import _EVIDENCE_CITATION_RE
-    text, _ = extract_skill_invocations(raw, skills)
+    text, _ = extract_skill_invocations(strip_requests(raw), skills)
     raw_ui = None
     if enable_ui:
         text, raw_ui = extract_a2ui_from_text(text)
@@ -796,14 +803,20 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
     content_revision = int(session.get("content_revision") or 1)
     retrieval_question = normalize_quote_markers(latest_question)
     retrieval_started = perf_counter()
-    retrieval_kwargs = {"budget": OLLAMA_CONTEXT_BUDGET_CHARS} if provider == "ollama" else {}
+    outline = await asyncio.to_thread(
+        document_outline, pages, session.get("pdf_path") or "", session.get("content_kind") or "pdf")
+    asked_sections = sections_in_question(_own_words(retrieval_question), outline, current_page)
+    # Ollama의 16k context에는 페이지를 더 실을 자리가 없다. 질문한 절만 먼저 보낸다.
+    may_request_pages = bool(pages) and provider != "ollama"
+    retrieval_kwargs = {
+        "sections": asked_sections, **({"budget": OLLAMA_CONTEXT_BUDGET_CHARS} if provider == "ollama" else {})}
     context_result = retrieve_context(
         session_id, pages, retrieval_question, current_page=current_page,
         selected_text=selected_text, content_revision=content_revision,
         doc=rag_doc, target_lang=resolved_doc_lang,
         **retrieval_kwargs,
     )
-    if context_result.retrieval_count < 2 and not (provider == "ollama" and not (model or "").strip()):
+    if context_result.retrieval_count < 2 and not asked_sections and not (provider == "ollama" and not (model or "").strip()):
         should_expand, expand_source_lang = should_expand_query(
             retrieval_question, context_result, doc=rag_doc, pages=pages,
         )
@@ -877,6 +890,8 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
     skills_catalog_version = compute_skills_catalog_version(enabled_skills)
     profile = build_document_profile(session_id, resolved_doc_lang)
     system_prompt = build_assistant_prompt(document_mode, document_type, filename, profile) + _followup_rules(document_mode, document_type)
+    if may_request_pages:
+        system_prompt = f"{system_prompt}\n\n{reading_prompt(outline, total_pages)}"
     if skills_catalog:
         system_prompt = f"{system_prompt}\n\n{skills_catalog}"
     history_messages, bare_output_lang = _prepare_llm_history(
@@ -937,12 +952,24 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                               **{item["evidence_id"]: item["page_num"] for item in context_result.evidence}}
             raw_output = shown = ""
             building = False
-            async for token in live_tokens(stream_chat(
-                system_prompt, history_messages, session_id=cli_key, page_image_b64=page_image,
-                turn_header="\n\n".join(turn_header), turn_evidence=context_result.evidence,
-                page_image_page=rendered_page,
-                skills_catalog=skills_catalog, skills_catalog_version=skills_catalog_version,
-            )):
+            reader = PageReader(
+                session_id, pages, content_revision, context_result.evidence,
+                earlier=resumed_evidence(cli_key, provider), omitted=context_result.omitted_pages,
+                can_request=may_request_pages, sections=asked_sections)
+
+            def ask(reading_header, turn_evidence, messages):
+                return live_tokens(stream_chat(
+                    system_prompt, messages, session_id=cli_key, page_image_b64=page_image,
+                    turn_header="\n\n".join(filter(None, [*turn_header, reading_header])), turn_evidence=turn_evidence,
+                    page_image_page=rendered_page,
+                    skills_catalog=skills_catalog, skills_catalog_version=skills_catalog_version,
+                ))
+
+            async for token in reader.answer(history_messages, ask):
+                if isinstance(token, PagesRequested):
+                    evidence_pages.update({item["evidence_id"]: item["page_num"] for item in reader.evidence})
+                    yield _sse("reading", {"pages": token.pages})
+                    continue
                 if isinstance(token, AnswerRestart):
                     raw_output = shown = ""
                     yield _sse("answer_replace", {"text": ""})
@@ -954,15 +981,15 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 if has_ui and not building:
                     building = True
                     yield _sse("a2ui_status", {"state": "building"})
-            stripped_output, emitted_invocations = extract_skill_invocations(raw_output, enabled_skills)
+            stripped_output, emitted_invocations = extract_skill_invocations(strip_requests(raw_output), enabled_skills)
             if data.enable_ui:
                 raw_markdown, raw_a2ui = extract_a2ui_from_text(stripped_output)
             else:
                 raw_markdown, raw_a2ui = stripped_output.strip(), None
             answer, suggested_questions = _split_followups(raw_markdown.strip())
             # A resumed CLI session may cite evidence it received in earlier turns.
-            evidence = list(context_result.evidence) + restore_evidence(
-                session_id, pages, content_revision, answer, context_result.evidence,
+            evidence = reader.evidence + restore_evidence(
+                session_id, pages, content_revision, answer, reader.evidence,
                 get_sent_evidence(cli_key, provider),
             )
             assistant_content, cited_evidence, verification = validate_evidence_citations(answer, evidence)

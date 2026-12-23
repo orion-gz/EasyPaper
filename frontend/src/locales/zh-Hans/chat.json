@@ -86,6 +86,7 @@
   "panel.deleteConfirm": "确定要删除“{{title}}”吗？此操作仅删除对话及消息，不会删除论文，且无法恢复。",
   "panel.cancel": "取消",
   "panel.waiting": "正在等待另一条回复完成…",
+  "panel.reading": "正在阅读 p.{{pages}}…",
   "panel.stopped": "已停止生成回复。",
   "panel.copy": "复制",
   "panel.copied": "已复制到剪贴板。",
