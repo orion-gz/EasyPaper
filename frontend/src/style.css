@@ -6597,6 +6597,8 @@ body.light-theme .floating-memo-render code {
   overflow: auto;
   gap: 14px;
 }
+/* 드롭다운 패널이 다이얼로그 경계에서 잘리지 않게 한다. */
+.custom-confirm-modal:has(.custom-select-picker) { overflow: visible; }
 .custom-confirm-modal-wrapper.active .custom-confirm-modal {
   transform: scale(1);
 }
