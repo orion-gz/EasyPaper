@@ -35,6 +35,7 @@ from services.skill_harness import (
     SkillMarkerStreamFilter,
     SkillRunContext,
     build_queued_skill_turn_note,
+    detect_a2ui_visual_intent,
     extract_skill_invocations,
     parse_slash_skill_prefix,
     run_post_answer_skill,
@@ -460,6 +461,20 @@ def _resolve_a2ui_trigger(
     if not explicit and emitted is None:
         return None
     return a2ui_skill, (emitted.focus if emitted else ""), explicit
+
+
+def _resolve_a2ui_visual_intent_fallback(
+    enabled_skills: Sequence[SkillDefinition],
+    latest_question: str,
+) -> Optional[Tuple[SkillDefinition, str, bool]]:
+    """Zero-token safety net when the model omits `<<<SKILL:a2ui>>>` on an explicit visual request."""
+    a2ui_skill = next((s for s in enabled_skills if s.name == "a2ui"), None)
+    if a2ui_skill is None:
+        return None
+    focus = detect_a2ui_visual_intent(latest_question)
+    if not focus:
+        return None
+    return a2ui_skill, focus, False
 
 
 def _append_turn_skill_headers(
@@ -1013,6 +1028,8 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 if mermaid_hit:
                     ui_surface, span = mermaid_hit
                     assistant_content = strip_mermaid_block(assistant_content, *span)
+                else:
+                    a2ui_trigger = _resolve_a2ui_visual_intent_fallback(enabled_skills, latest_question)
 
             if not assistant_content.startswith(shown):  # e.g. a citation whose evidence is gone
                 yield _sse("answer_replace", {"text": assistant_content})
@@ -1567,6 +1584,26 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 if (ui_surface is None and data.enable_ui)
                 else None
             )
+            # Priority 3: zero-token Mermaid fast-path before visual-intent fallback
+            if ui_surface is None and a2ui_trigger is None and data.enable_ui:
+                mermaid_hit = convert_mermaid_to_a2ui(
+                    assistant_content,
+                    surface_id=f"graph_{answer_id}" if answer_id is not None else surface_id,
+                    allowed_doc_ids=allowed_doc_set,
+                    total_pages_by_doc=total_pages_by_doc,
+                    default_doc_id=default_doc,
+                )
+                if mermaid_hit:
+                    ui_surface, _ = mermaid_hit
+                    if answer_id is None:
+                        answer_id = db_save_chat_message(
+                            message_doc, "assistant", assistant_content, conversation_id=message_doc,
+                        )
+                    if answer_id is not None:
+                        ui_surface["surfaceId"] = f"graph_{answer_id}"
+                        db_save_chat_ui(answer_id, ui_surface)
+                else:
+                    a2ui_trigger = _resolve_a2ui_visual_intent_fallback(enabled_skills, latest_question)
             # Priority 2: ephemeral post-answer a2ui skill
             if ui_surface is None and a2ui_trigger is not None:
                 a2ui_skill, a2ui_focus, a2ui_explicit = a2ui_trigger
@@ -1602,27 +1639,10 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                     yield _sse("a2ui", ui_surface)
                 else:
                     yield _sse("a2ui_status", {"state": "idle"})
-            # Priority 3: zero-token Mermaid fast-path (without mutating streamed text)
-            elif ui_surface is None and data.enable_ui:
-                mermaid_hit = convert_mermaid_to_a2ui(
-                    assistant_content,
-                    surface_id=f"graph_{answer_id}" if answer_id is not None else surface_id,
-                    allowed_doc_ids=allowed_doc_set,
-                    total_pages_by_doc=total_pages_by_doc,
-                    default_doc_id=default_doc,
-                )
-                if mermaid_hit:
-                    ui_surface, _ = mermaid_hit
-                    if answer_id is None:
-                        answer_id = save_answer(assistant_content)
-                    if answer_id is not None:
-                        ui_surface["surfaceId"] = f"graph_{answer_id}"
-                        db_save_chat_ui(answer_id, ui_surface)
-                    yield _sse("a2ui", ui_surface)
-                elif emitted_building:
-                    yield _sse("a2ui_status", {"state": "idle"})
             elif ui_surface:
                 yield _sse("a2ui", ui_surface)
+            elif emitted_building:
+                yield _sse("a2ui_status", {"state": "idle"})
             yield _sse("done", {"answer_message_id": answer_id})
         except Exception as exc:
             yield _sse("error", chat_error_payload(exc))
@@ -1833,6 +1853,31 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
                 if (ui_surface is None and data.enable_ui)
                 else None
             )
+            # Priority 3: zero-token Mermaid fast-path before visual-intent fallback
+            if ui_surface is None and a2ui_trigger is None and data.enable_ui:
+                mermaid_hit = convert_mermaid_to_a2ui(
+                    assistant_content,
+                    surface_id=f"cmp_{answer_chat_id}" if answer_chat_id is not None else surface_id,
+                    allowed_doc_ids=allowed_doc_set,
+                    total_pages_by_doc=total_pages_by_doc,
+                    default_doc_id=None,
+                )
+                if mermaid_hit:
+                    ui_surface, _ = mermaid_hit
+                    if answer_chat_id is None:
+                        answer_chat_id = db_save_chat_message(
+                            compare_id, "assistant", assistant_content, conversation_id=scope,
+                        )
+                        if question_chat_id is not None and not synced_question:
+                            from services.knowledge_graph import sync_question_for_graph
+                            asyncio.create_task(
+                                sync_question_for_graph(question_chat_id, compare_id, latest_question)
+                            )
+                    if answer_chat_id is not None:
+                        ui_surface["surfaceId"] = f"cmp_{answer_chat_id}"
+                        db_save_chat_ui(answer_chat_id, ui_surface)
+                else:
+                    a2ui_trigger = _resolve_a2ui_visual_intent_fallback(enabled_skills, latest_question)
             # Priority 2: ephemeral post-answer a2ui skill
             if ui_surface is None and a2ui_trigger is not None:
                 a2ui_skill, a2ui_focus, a2ui_explicit = a2ui_trigger
@@ -1873,32 +1918,10 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
                     yield _sse("a2ui", ui_surface)
                 else:
                     yield _sse("a2ui_status", {"state": "idle"})
-            # Priority 3: zero-token Mermaid fast-path (without mutating streamed text)
-            elif ui_surface is None and data.enable_ui:
-                mermaid_hit = convert_mermaid_to_a2ui(
-                    assistant_content,
-                    surface_id=f"cmp_{answer_chat_id}" if answer_chat_id is not None else surface_id,
-                    allowed_doc_ids=allowed_doc_set,
-                    total_pages_by_doc=total_pages_by_doc,
-                    default_doc_id=None,
-                )
-                if mermaid_hit:
-                    ui_surface, _ = mermaid_hit
-                    if answer_chat_id is None:
-                        answer_chat_id = save_answer(assistant_content)
-                        if question_chat_id is not None and not synced_question:
-                            from services.knowledge_graph import sync_question_for_graph
-                            asyncio.create_task(
-                                sync_question_for_graph(question_chat_id, compare_id, latest_question)
-                            )
-                    if answer_chat_id is not None:
-                        ui_surface["surfaceId"] = f"cmp_{answer_chat_id}"
-                        db_save_chat_ui(answer_chat_id, ui_surface)
-                    yield _sse("a2ui", ui_surface)
-                elif emitted_building:
-                    yield _sse("a2ui_status", {"state": "idle"})
             elif ui_surface:
                 yield _sse("a2ui", ui_surface)
+            elif emitted_building:
+                yield _sse("a2ui_status", {"state": "idle"})
             yield _sse("done", {"answer_message_id": answer_chat_id})
         except Exception as exc:
             yield _sse("error", chat_error_payload(exc))

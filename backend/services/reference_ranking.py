@@ -244,14 +244,14 @@ score is the relevance of the reference to understanding the current paper, 0-10
 Write reason in {language}.'''
 
 
-async def _ask(doc_id: str, instruction: str, payload: str, validate):
+async def ask_validated(doc_id: str, instruction: str, payload: str, validate, usage_label: str = KIND):
     """One-shot call with a single repair for malformed output. Transport errors are not retried."""
     from services import llm_client
     message = payload
     for attempt in range(2):
         raw = ''.join([token async for token in llm_client.stream_chat(
             instruction, [{'role': 'user', 'content': message}],
-            session_id=llm_client.ephemeral_session_id(doc_id), usage_label=KIND)])
+            session_id=llm_client.ephemeral_session_id(doc_id), usage_label=usage_label)])
         try:
             return validate(raw)
         except ValueError as exc:
@@ -389,7 +389,7 @@ async def _rank(doc: dict, target_lang: str) -> dict:
         keys = [item['key'] for item in sent]
         instruction = _RANKING_TASK.format(
             rules=_RULES, count=min(TOP_LIMIT, len(keys)), language=language_name(target_lang))
-        ranked = await asyncio.wait_for(_ask(
+        ranked = await asyncio.wait_for(ask_validated(
             doc['id'], instruction, _payload(doc, sections, references=sent),
             lambda raw: validate_ranking(raw, keys, owner)), TIMEOUT_SECONDS)
 
@@ -440,7 +440,7 @@ async def _explain(doc: dict, ref_key: str, target_lang: str) -> dict:
             detail = _Detail(**_json_objects(raw)[0])
             _check_evidence(ref_key, detail.evidence_ids, owner)
             return detail
-        detail = await asyncio.wait_for(_ask(
+        detail = await asyncio.wait_for(ask_validated(
             doc['id'], _DETAIL_TASK.format(rules=_RULES, language=language_name(target_lang)),
             _payload(doc, sections, target=target), validate), TIMEOUT_SECONDS)
         item.update(relation=detail.relation, reason=detail.reason, concepts=detail.concepts)

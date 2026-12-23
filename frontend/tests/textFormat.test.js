@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import i18next from 'i18next'
 
 import { formatMarkdownLatexHtml, linkPageCitations } from '../src/textFormat.js'
+import viewerTexts from '../src/locales/en/viewer.json' with { type: 'json' }
 import { normalizeMemoColor, prepareMemoMarkdown, renderMemoMarkdownHtml } from '../src/memoMarkdown.js'
 
 const passthrough = html => html
@@ -68,6 +70,13 @@ test('유효한 단일·범위 페이지 인용만 이동 버튼으로 만든다
   assert.match(html, /data-page-citation="4" data-page-citation-end="6"/)
   assert.match(html, /\[p\.12\]/)
   assert.match(html, /\[pp\.8-7\]/)
+})
+
+test('페이지 인용의 툴팁은 화면 언어로 표시한다', async () => {
+  await i18next.init({ lng: 'en', resources: { en: { viewer: viewerTexts } } })
+  const html = linkPageCitations('[p.3] [pp.4-6]', 10)
+  assert.match(html, /title="Go to page 3"/)
+  assert.match(html, /title="Go to page 4–6"/)
 })
 
 test('메모 콜아웃 마커를 blockquote 안의 안전한 HTML로 변환한다', () => {

@@ -126,11 +126,13 @@ import {
 } from './languagePreferences.js'
 import { canRetryTranslationTask, isTranslationTaskRunning, shouldRetryFailedTranslationTask } from './translationTaskState.js'
 import { applyUiScale, loadUiScale, saveUiScale, syncSelectValue, syncUiScaleControl } from './uiScale.js'
-import { adaptiveBriefingSummary, hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from './adaptiveBriefing.js'
+import { adaptiveBriefingSummary, bindAdaptiveBriefing, hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from './adaptiveBriefing.js'
+import { openExternalUrl } from './externalUrl.js'
 import { classificationModalMarkup, recommendedClassification } from './classificationConfirmationView.js'
 import { renderChapterSummaryHtml, renderFullSummaryHtml } from './chapterSummaryView.js'
 import { classifyHeatmapConceptAxis, sortHeatmapMatrix } from './researchGraphModel.js'
 import { createResearchGraphController } from './researchGraphController.js'
+import { briefVisualEnabled, mountBriefVisual } from './briefVisual.js'
 import { mountOrUpdateA2uiHost, createA2uiBuildingIndicator, cleanupA2uiSurfaces } from './a2ui/a2uiRenderer.js'
 import { createToastController } from './toastController.js'
 import { checkPaper2CodeEligibilityAndNotify, navigateToPaper2Code, PAPER2CODE_DOC_HANDOFF_KEY } from './paper2code/paper2codeNav.js'
@@ -4478,7 +4480,12 @@ if (viewerReadToggleBtn) {
       state.currentDocMetadata.read_at = payload.read_at
       viewerReadToggleBtn.classList.toggle('active', nextReadState)
       toolbarKebabMenu?.classList.add('hidden')
-      showToast(nextReadState ? documentUiCopy('읽은 논문으로 표시되었습니다.', state.currentDocumentMode) : '보관함으로 이동되었습니다.', 'success')
+      const message = nextReadState ? documentUiCopy('읽은 논문으로 표시되었습니다.', state.currentDocumentMode) : '보관함으로 이동되었습니다.'
+      if (nextReadState && state.currentDocumentMode === 'research' && viewerPrimerBtn && !state.disablePrimer) {
+        showActionToast(message, { type: 'success', actionLabel: t('common:briefing.open'), onAction: () => viewerPrimerBtn.click() })
+      } else {
+        showToast(message, 'success')
+      }
       await loadLibraryCount()
     } catch (err) {
       showToast('상태 변경 실패: ' + err.message, 'error')
@@ -4747,6 +4754,11 @@ async function checkAuthentication() {
     await refreshSystemSettings()
     // 첫 온보딩을 띄운 실행에서는 새 기능 소개를 다음 실행으로 미룬다.
     const firstRunShown = await maybeShowOnboarding()
+    // 신규 사용자는 직전 버전의 소개를 본 것으로 둔다. 다음 실행에는 이번 버전의 새 기능만 보고,
+    // 예전 버전에서 올라온 기존 사용자만 그동안 쌓인 소개를 모두 본다.
+    if (firstRunShown && localStorage.getItem(UPDATE_ONBOARDING_VERSION_KEY) === null) {
+      localStorage.setItem(UPDATE_ONBOARDING_VERSION_KEY, String(CURRENT_UPDATE_ONBOARDING_VERSION - 1))
+    }
     const showUpdateOnboarding = () => { if (!firstRunShown) maybeShowUpdateOnboarding() }
     lastKnownServerBootId = auth.boot_id || lastKnownServerBootId
     systemUpdateAllowed = !isTauriDesktop && auth.is_admin !== false && auth.system_update_supported !== false
@@ -4865,13 +4877,13 @@ const PROVIDER_CONFIG = [
   },
   {
     id: 'claude_code', label: 'Claude Code', icon: icon('terminal', 13),
-    // https://code.claude.com/docs/en/model-config (2026-12-06)
+    // https://code.claude.com/docs/en/model-config (2026-12-22)
     models: [
-      { value: 'sonnet|low', label: 'Sonnet · Low', group: 'Sonnet 5.5' },
-      { value: 'sonnet|medium', label: 'Sonnet · Medium', group: 'Sonnet 5.5' },
-      { value: 'sonnet|high', label: 'Sonnet · High', group: 'Sonnet 5.5' },
-      { value: 'sonnet|xhigh', label: 'Sonnet · xHigh', group: 'Sonnet 5.5' },
-      { value: 'sonnet|max', label: 'Sonnet · Max', group: 'Sonnet 5.5' },
+      { value: 'sonnet|low', label: 'Sonnet · Low', group: 'Sonnet 5.6' },
+      { value: 'sonnet|medium', label: 'Sonnet · Medium', group: 'Sonnet 5.6' },
+      { value: 'sonnet|high', label: 'Sonnet · High', group: 'Sonnet 5.6' },
+      { value: 'sonnet|xhigh', label: 'Sonnet · xHigh', group: 'Sonnet 5.6' },
+      { value: 'sonnet|max', label: 'Sonnet · Max', group: 'Sonnet 5.6' },
       { value: 'claude-fable-5-2|low', label: 'Fable · Low', group: 'Fable 5.2' },
       { value: 'claude-fable-5-2|medium', label: 'Fable · Medium', group: 'Fable 5.2' },
       { value: 'claude-fable-5-2|high', label: 'Fable · High', group: 'Fable 5.2' },
@@ -4887,11 +4899,11 @@ const PROVIDER_CONFIG = [
       { value: 'claude-fable-5|high', label: 'Fable · High', group: 'Fable 5' },
       { value: 'claude-fable-5|xhigh', label: 'Fable · xHigh', group: 'Fable 5' },
       { value: 'claude-fable-5|max', label: 'Fable · Max', group: 'Fable 5' },
-      { value: 'opus|low', label: 'Opus · Low', group: 'Opus 5.5' },
-      { value: 'opus|medium', label: 'Opus · Medium', group: 'Opus 5.5' },
-      { value: 'opus|high', label: 'Opus · High', group: 'Opus 5.5' },
-      { value: 'opus|xhigh', label: 'Opus · xHigh', group: 'Opus 5.5' },
-      { value: 'opus|max', label: 'Opus · Max', group: 'Opus 5.5' },
+      { value: 'opus|low', label: 'Opus · Low', group: 'Opus 5.6' },
+      { value: 'opus|medium', label: 'Opus · Medium', group: 'Opus 5.6' },
+      { value: 'opus|high', label: 'Opus · High', group: 'Opus 5.6' },
+      { value: 'opus|xhigh', label: 'Opus · xHigh', group: 'Opus 5.6' },
+      { value: 'opus|max', label: 'Opus · Max', group: 'Opus 5.6' },
       { value: 'claude-haiku-5-5|low', label: 'Haiku · Low', group: 'Haiku 5.5' },
       { value: 'claude-haiku-5-5|medium', label: 'Haiku · Medium', group: 'Haiku 5.5' },
       { value: 'claude-haiku-5-5|high', label: 'Haiku · High', group: 'Haiku 5.5' },
@@ -4901,8 +4913,8 @@ const PROVIDER_CONFIG = [
   },
   {
     id: 'codex', label: 'Codex', icon: icon('code', 13),
-    // https://developers.openai.com/codex/models (2026-12-18)
-    // Excludes retired GPT-5.5 (2026-10-14) and removed GPT-5.6 models (2026-12-02).
+    // https://developers.openai.com/codex/models (2026-12-22)
+    // Excludes retired GPT-5.5 (2026-10-14) and removed GPT-5.6 Sol/Terra (2026-12-02).
     models: [
       { value: 'gpt-6.3-astra|low', label: 'GPT-6.3 Astra · Low', group: 'GPT-6.3 Astra' },
       { value: 'gpt-6.3-astra|medium', label: 'GPT-6.3 Astra · Medium', group: 'GPT-6.3 Astra' },
@@ -4956,6 +4968,12 @@ const PROVIDER_CONFIG = [
       { value: 'gpt-6-luna|high',   label: 'Luna · High',   group: 'GPT-6 Luna' },
       { value: 'gpt-6-luna|xhigh',  label: 'Luna · xHigh',  group: 'GPT-6 Luna' },
       { value: 'gpt-6-luna|max',    label: 'Luna · Max',    group: 'GPT-6 Luna' },
+      // GPT-5.6 Luna
+      { value: 'gpt-5.6-luna|low', label: 'Luna · Low', group: 'GPT-5.6 Luna' },
+      { value: 'gpt-5.6-luna|medium', label: 'Luna · Medium', group: 'GPT-5.6 Luna' },
+      { value: 'gpt-5.6-luna|high', label: 'Luna · High', group: 'GPT-5.6 Luna' },
+      { value: 'gpt-5.6-luna|xhigh', label: 'Luna · xHigh', group: 'GPT-5.6 Luna' },
+      { value: 'gpt-5.6-luna|max', label: 'Luna · Max', group: 'GPT-5.6 Luna' },
     ]
   },
   {
@@ -5001,15 +5019,17 @@ const PROVIDER_CONFIG = [
   },
   {
     id: 'claude', label: 'Anthropic Claude', icon: icon('cpu', 13),
-    // https://platform.claude.com/docs/en/models/overview (2026-12-06)
+    // https://platform.claude.com/docs/en/models/overview (2026-12-22)
     // https://platform.claude.com/docs/en/about-claude/model-deprecations
     // Excludes deprecated Claude Opus 4.5 and retired Claude Sonnet 4.5 / 4 / 3.x models.
     models: [
       { value: 'claude-fable-5-2', label: 'Claude Fable 5.2' },
       { value: 'claude-fable-5-1', label: 'Claude Fable 5.1' },
       { value: 'claude-fable-5', label: 'Claude Fable 5' },
+      { value: 'claude-opus-5-6', label: 'Claude Opus 5.6' },
       { value: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
       { value: 'claude-opus-5', label: 'Claude Opus 5' },
+      { value: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6' },
       { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
       { value: 'claude-sonnet-5', label: 'Claude Sonnet 5' },
       { value: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
@@ -8201,7 +8221,7 @@ async function showLibraryScreen(shouldPushState = true, targetPage) {
 // ── 워크스페이스 셸: 사이드바 / 탑네비 / 최상위 페이지 라우팅 ──────────────
 // 6개 페이지(Dashboard/Library/Reading History/AI Chats/Notes/Research Graph)는
 // 각각 #page-<id> 섹션으로 존재하며, 사이드바 클릭이나 해시 변경 시 이 함수 하나로 전환한다.
-const WORKSPACE_PAGES = ['dashboard', 'library', 'history', 'chats', 'notes', 'graph', 'whiteboard', 'paper2code']
+const WORKSPACE_PAGES = ['dashboard', 'library', 'history', 'chats', 'notes', 'graph', 'whiteboard', 'paper2code', 'writing']
 async function showWorkspacePage(pageId, options = {}) {
   if (tabWorkspace) return tabWorkspace.openPage(pageId, options)
   return renderWorkspacePage(pageId, options)
@@ -8211,6 +8231,12 @@ function isWorkspacePageVisible(pageId) {
 }
 // A page moving between its home and one of its items records the move as a history entry.
 const workspacePageNavigator = () => tabWorkspace && (hash => tabWorkspace.route(hash, { push: true }))
+
+function openDocumentPage(docId, pageNum) {
+  const hash = `#viewer?id=${encodeURIComponent(docId)}${pageNum ? `&page=${encodeURIComponent(pageNum)}` : ''}`
+  if (tabWorkspace) tabWorkspace.route(hash, { push: true })
+  else location.hash = hash
+}
 
 function buildPaper2CodeHost(route = null) {
   return {
@@ -8258,7 +8284,7 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     saved.status = activeStatusFilter
     saved.search = librarySearchInput?.value || ''
   }
-  if (workspaceModeController.getMode() === "general" && (pageId === "graph" || pageId === "whiteboard" || pageId === "paper2code")) pageId = "dashboard"
+  if (workspaceModeController.getMode() === "general" && (pageId === "graph" || pageId === "whiteboard" || pageId === "paper2code" || pageId === "writing")) pageId = "dashboard"
   if (updateCurrent) state.currentWorkspacePage = pageId
 
   if (updateCurrent && sidebarNav) {
@@ -8359,6 +8385,10 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     paper2codePageModule = await import('./pages/paper2codePage.js')
     if (!isCurrent()) return
     await paper2codePageModule.renderPaper2CodePage(buildPaper2CodeHost(route))
+  } else if (pageId === 'writing') {
+    const { renderWritingPage } = await import('./pages/writingPage.js')
+    if (!isCurrent()) return
+    await renderWritingPage({ showToast, openDocumentPage })
   } else if (pageId === 'dashboard') {
     const { renderDashboardPage } = await import('./pages/dashboardPage.js')
     if (!isCurrent()) return
@@ -8513,7 +8543,7 @@ function renderSelectToolbar(toolbar, count) {
   if (count > 0 && state.currentLibraryTab !== 'trash') {
     toolbar.classList.remove('hidden')
     const countEl = $('lib-select-count')
-    if (countEl) countEl.textContent = `${count}개 선택됨`
+    if (countEl) countEl.textContent = t('library:selection.count', { count })
 
     const compareBtn = $('lib-select-compare-btn')
     if (compareBtn) compareBtn.disabled = (count < 2 || count > 5)
@@ -9667,7 +9697,7 @@ async function renderLibrary() {
       allBtn.className = `category-filter-btn ${activeCategoryFilter === 'ALL' ? 'active' : ''}`
       allBtn.dataset.category = 'ALL'
       allBtn.setAttribute('aria-pressed', String(activeCategoryFilter === 'ALL'))
-      allBtn.innerHTML = `${icon('book', 13, 'style="vertical-align:-2px;margin-right:3px"')}전체 (${docs.length})`
+      allBtn.innerHTML = `${icon('book', 13, 'style="vertical-align:-2px;margin-right:3px"')}${escapeHtml(t('common:legacy.ui.0624'))} (${docs.length})`
       allBtn.addEventListener('click', () => {
         if (!isMinimalUi()) {
           activeCategoryFilter = 'ALL'
@@ -10335,12 +10365,6 @@ async function openAnnotationTarget(doc, pageNum) {
 }
 
 // The document may live in a tab of its own, so the page travels in the route.
-function openDocumentPage(docId, pageNum) {
-  const hash = `#viewer?id=${encodeURIComponent(docId)}${pageNum ? `&page=${encodeURIComponent(pageNum)}` : ''}`
-  if (tabWorkspace) tabWorkspace.route(hash, { push: true })
-  else location.hash = hash
-}
-
 let currentLibraryDocs = []
 
 // ── 라이브러리 화면에서 번역 중인 문서의 진행률을 실시간으로 갱신 ──────────
@@ -11590,7 +11614,7 @@ function openLibraryDetailPanel(doc) {
   const subtitleEl = $('lib-detail-subtitle')
   if (subtitleEl) {
     const date = formatDocAddedDate(doc.created_at)
-    subtitleEl.textContent = `등록 ${date} · ${doc.total_pages || 1}페이지`
+    subtitleEl.textContent = t('library:detail.subtitle', { date, pages: doc.total_pages || 1 })
   }
   const processingBadge = $('lib-detail-processing-badge')
   if (processingBadge) processingBadge.innerHTML = processingBadgeHtml(doc)
@@ -12222,6 +12246,7 @@ let primerResolve = null
 function hidePrimerModal(result) {
   const wasGate = primerCurrentMode === 'gate'
   closeOverlayModal(primerModal)
+  unmountPrimerVisual()
   if (wasGate) notifyWorkspace('gate-modal', { open: false })
   if (primerResolve) {
     const resolve = primerResolve
@@ -12241,6 +12266,41 @@ function switchPrimerTab(tabName) {
   document.querySelectorAll('.primer-tab-panel').forEach(panel => {
     panel.classList.toggle('active', panel.dataset.panel === tabName)
   })
+  $('primer-visual')?.classList.toggle('hidden', tabName !== 'overview')
+}
+
+function leavePrimerForPage(page) {
+  if (primerCurrentMode === 'gate') return hidePrimerModal({ page })
+  hidePrimerModal()
+  dispatchA2uiLocalAction({ name: 'jump_page', page_num: page }, { surfaceKind: 'viewer', docId: primerCurrentDoc.id })
+}
+
+// This tab goes on with its own paper. The other one gets a tab, an address and an AI chat of its own.
+function leavePrimerForPaper(docId) {
+  hidePrimerModal()
+  notifyWorkspace('navigate', `#viewer?id=${encodeURIComponent(docId)}`)
+}
+
+let unmountPrimerVisual = () => {}
+let primerVisualDocId = null
+
+// The picture follows the text, stays while the text is regenerated, and leaves with the modal.
+function showPrimerVisual(doc) {
+  if (!primerResolve || primerCurrentDoc !== doc || primerVisualDocId === doc.id) return
+  if (!briefVisualEnabled(doc.document_mode || state.currentDocumentMode)) return
+  unmountPrimerVisual()
+  const unmount = mountBriefVisual($('primer-visual'), {
+    docId: doc.id,
+    targetLang: getTranslationOptions().targetLang,
+    totalPages: doc.total_pages ?? state.totalPages,
+    onJumpPage: leavePrimerForPage,
+  })
+  primerVisualDocId = doc.id
+  unmountPrimerVisual = () => {
+    unmount()
+    primerVisualDocId = null
+    unmountPrimerVisual = () => {}
+  }
 }
 
 function togglePrimerTabButton(tabName, visible) {
@@ -12327,7 +12387,7 @@ function renderPrimerGlossary(data) {
   applyKatexToElement(primerGlossary)
 }
 
-function renderPrimerCitationGraph(container, citationGraph, mode) {
+function renderPrimerCitationGraph(container, citationGraph) {
   const section = primerGraphSection
   const libraryMatches = (citationGraph && citationGraph.library) || []
   const externalMatches = (citationGraph && citationGraph.external) || []
@@ -12371,21 +12431,10 @@ function renderPrimerCitationGraph(container, citationGraph, mode) {
   container.innerHTML = svg
 
   container.querySelectorAll('.primer-graph-node-group').forEach(g => {
-    g.addEventListener('click', async () => {
+    g.addEventListener('click', () => {
       const n = positioned[parseInt(g.dataset.idx, 10)]
       if (n.kind === 'library') {
-        const targetDoc = await fetchLibraryDoc(n.doc_id).catch(() => null)
-        if (!targetDoc) return
-        if (mode === 'gate') {
-          // gate 모드는 openFromLibrary가 이 모달의 프로미스를 await하며 대기
-          // 중이므로, 여기서 곧장 openFromLibrary를 호출하면 원래 문서 로딩과
-          // 동시에 실행되어 state가 뒤섞인다. 대신 redirect 시그널로 resolve해
-          // 호출부가 원래 문서 로딩을 건너뛰고 순서대로 이 논문을 열게 한다.
-          hidePrimerModal({ redirect: targetDoc })
-        } else {
-          hidePrimerModal()
-          openFromLibrary(targetDoc)
-        }
+        leavePrimerForPaper(n.doc_id)
       } else if (n.url) {
         window.open(n.url, '_blank', 'noopener')
       }
@@ -12414,13 +12463,15 @@ function setPrimerModeCopy(isOverview) {
   setTabLabel('feynman', isOverview ? '핵심 내용' : '쉽게 이해하기')
 }
 
-function renderPrimerContent(doc, data, mode) {
+function renderPrimerContent(doc, data) {
   const displayTitle = (doc.metadata && doc.metadata.title) ? doc.metadata.title : doc.filename
   const primerLang = data?.target_lang || getTranslationOptions().targetLang
   const isAdaptive = hasAdaptiveBriefing(data)
   if (primerAdaptiveSections) {
     primerAdaptiveSections.classList.toggle('hidden', !isAdaptive)
-    primerAdaptiveSections.innerHTML = isAdaptive ? renderAdaptiveBriefingHtml(data, { suggestedQuestions: t('common:briefing.suggestedQuestions') }) : ''
+    primerAdaptiveSections.innerHTML = isAdaptive ? renderAdaptiveBriefingHtml(data, {
+      totalPages: doc.total_pages ?? state.totalPages, finished: doc.metadata?.read === true, askable: Boolean(shellAiPanel()),
+    }) : ''
     if (isAdaptive) {
       applyLanguageAttributes(primerAdaptiveSections, primerLang)
       primerAdaptiveSections.querySelectorAll('.primer-adaptive-content').forEach(node => {
@@ -12431,6 +12482,7 @@ function renderPrimerContent(doc, data, mode) {
   primerTabsBar?.classList.toggle('hidden', isAdaptive)
   document.querySelectorAll('.primer-tab-panel').forEach(panel => panel.classList.toggle('hidden', isAdaptive))
   if (isAdaptive) {
+    $('primer-visual')?.classList.remove('hidden')
     primerTitle.textContent = displayTitle
     if (primerEyebrow) primerEyebrow.textContent = data.length_policy === 'long' ? t('common:briefing.sampledTitle') : t('common:briefing.title')
     applyKatexToElement(primerAdaptiveSections)
@@ -12476,7 +12528,7 @@ function renderPrimerContent(doc, data, mode) {
   applyLanguageAttributes(primerExperimentFlow, primerLang)
   renderPrimerGlossary(data)
   applyLanguageAttributes(primerGlossary, primerLang)
-  renderPrimerCitationGraph(primerGraph, data.citation_graph, mode)
+  renderPrimerCitationGraph(primerGraph, data.citation_graph)
 
   switchPrimerTab('overview')
 }
@@ -12485,7 +12537,7 @@ function renderPrimerContent(doc, data, mode) {
 let primerCurrentDoc = null
 let primerCurrentMode = 'gate'
 
-function _loadPrimerInto(doc, mode, dataPromise) {
+function _loadPrimerInto(doc, dataPromise) {
   // 이미 캐시된 브리핑은 fetch가 수십~수백ms 안에 끝나는 경우가 많다. 그때마다
   // 로딩 화면을 곧장 띄웠다 지우면 눈 깜짝할 사이에 스피너가 번쩍이는 flicker로
   // 보인다. 응답이 실제로 늦어질 때만(200ms 초과) 로딩 상태를 노출한다.
@@ -12501,10 +12553,11 @@ function _loadPrimerInto(doc, mode, dataPromise) {
     .then(data => {
       settled = true
       window.clearTimeout(loadingTimer)
-      renderPrimerContent(doc, data, mode)
+      renderPrimerContent(doc, data)
       primerLoading.classList.add('hidden')
       primerError.classList.add('hidden')
       primerBody.classList.remove('hidden')
+      showPrimerVisual(doc)
     })
     .catch(err => {
       settled = true
@@ -12531,14 +12584,13 @@ async function showPrimerModal(doc, { mode = 'gate' } = {}) {
     const isOverview = (doc.document_mode || state.currentDocumentMode) === 'general'
     setPrimerModeCopy(isOverview)
     if (primerEyebrow) primerEyebrow.textContent = isOverview ? '문서 개요' : '읽기 전 브리핑'
-    _loadPrimerInto(doc, mode, fetchPrimer(doc.id, targetLang))
+    _loadPrimerInto(doc, fetchPrimer(doc.id, targetLang))
   })
 }
 
 async function regenerateCurrentPrimer() {
   if (!primerCurrentDoc || (primerRegenerateBtn && primerRegenerateBtn.disabled)) return
   const doc = primerCurrentDoc
-  const mode = primerCurrentMode
   const targetLang = getTranslationOptions().targetLang
 
   if (primerRegenerateBtn) {
@@ -12547,7 +12599,7 @@ async function regenerateCurrentPrimer() {
   }
   try {
     await regeneratePrimer(doc.id, targetLang)
-    await _loadPrimerInto(doc, mode, fetchPrimer(doc.id, targetLang))
+    await _loadPrimerInto(doc, fetchPrimer(doc.id, targetLang))
   } catch (err) {
     console.error('브리핑 재생성 실패:', err)
     primerLoading.classList.add('hidden')
@@ -12560,6 +12612,14 @@ async function regenerateCurrentPrimer() {
   }
 }
 
+if (primerAdaptiveSections) {
+  bindAdaptiveBriefing(primerAdaptiveSections, {
+    paper: () => ({ id: primerCurrentDoc.id, label: primerTitle.textContent }),
+    panel: () => shellAiPanel(),
+    onJumpPage: leavePrimerForPage,
+    onOpenPaper: leavePrimerForPaper,
+  })
+}
 if (primerRegenerateBtn) primerRegenerateBtn.addEventListener('click', regenerateCurrentPrimer)
 if (primerCloseBtn) primerCloseBtn.addEventListener('click', hidePrimerModal)
 if (primerSkipBtn) primerSkipBtn.addEventListener('click', hidePrimerModal)
@@ -13330,12 +13390,11 @@ async function openFromLibrary(doc, shouldPushState = true) {
     // 배포 전 업로드분)는 "이미 열람한 적 있는지"(독서완료 표시 또는 마지막
     // 읽던 페이지 존재)로 판단해, 이미 여러 번 읽은 논문에 갑자기 브리핑이
     // 뜨지 않도록 그 자리에서 primer_shown을 백필한다.
-    const pdfAbort = new AbortController()
     let pdfOpen
     function startPdf() {
       pdfOpen ??= loadPDF('/api/library/' + doc.id + '/pdf', ({ loaded, total }) => {
         if (isCurrentOpen() && total > 0) notifyWorkspace('load-progress', { stage: 'loading', percent: 25 + Math.min(1, loaded / total) * 40 })
-      }, pdfAbort.signal)
+      })
       return pdfOpen
     }
     const isResearchDocument = (doc.document_mode || "research") === "research"
@@ -13344,6 +13403,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
       viewerPrimerBtn.classList.toggle('hidden', isResearchDocument && state.disablePrimer)
       viewerPrimerBtn.title = isResearchDocument ? '읽기 전 브리핑 다시 보기' : '문서 개요 보기'
     }
+    let briefPage // the page link the reader followed in the briefing
     if (!state.disablePrimer && isResearchDocument && !preparing) {
       const meta = state.currentDocMetadata
       const alreadyShown = meta.primer_shown === true
@@ -13358,15 +13418,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
           if (!isCurrentOpen()) return
           state.currentDocMetadata.primer_shown = true
           updateLibraryDocMetadata(doc.id, { primer_shown: true }).catch(() => {})
-          // 브리핑의 인용 그래프에서 내 라이브러리의 다른 논문으로 바로 이동한
-          // 경우 - 지금 열던 이 문서(doc)는 아직 로딩을 시작하지도 않았으므로
-          // 이어서 로딩하지 않고, 대신 그 논문을 새로 연다 (finally에서
-          // docOpeningId가 정리된 뒤에 호출해야 재진입 가드에 걸리지 않는다).
-          if (gateResult && gateResult.redirect) {
-            pdfAbort.abort()
-            docOpeningId = null
-            return openFromLibrary(gateResult.redirect)
-          }
+          briefPage = gateResult?.page
         }
       }
     }
@@ -13415,6 +13467,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
       notifyWorkspace('load-progress', { stage: 'rendering', percent: 70 })
       await renderArticleDocument(doc)
       if (activeViewerAnnotationTarget) await navigateToViewerAnnotation(activeViewerAnnotationTarget)
+      if (briefPage > 1) scrollToPage(viewerScrollContainer, briefPage, { instant: true })
       void triggerViewerPaper2CodeEligibilityCheck(doc, isCurrentOpen)
       return
     }
@@ -13429,7 +13482,8 @@ async function openFromLibrary(doc, shouldPushState = true) {
 
     // 책갈피: 설정에서 끄지 않았고 마지막으로 읽던 위치가 저장되어 있으면 그 페이지로,
     // 아니면 1페이지로
-    const savedLastPage = state.disableBookmark || !readerFeatureEnabled('restoreReading') ? null : doc.metadata?.last_page
+    const savedLastPage = briefPage
+      ?? (state.disableBookmark || !readerFeatureEnabled('restoreReading') ? null : doc.metadata?.last_page)
     const restorePage = (Number.isInteger(savedLastPage) && savedLastPage >= 1 && savedLastPage <= doc.total_pages)
       ? savedLastPage
       : 1
@@ -17872,25 +17926,6 @@ let citationTooltipDocId = null
 let citationTooltipReferences = []
 let citationTooltipBoxEl = null
 let citationTooltipPinned = false
-
-// Tauri 데스크탑 webview는 보안상 window.open()/target="_blank"로 외부
-// URL을 새 탭으로 열어주지 않는다(웹 브라우저와 달리 시스템 기본 브라우저를
-// 열 권한이 없음) - Google Scholar 검색/참고문헌 링크가 데스크탑 앱에서만
-// 아무 반응 없던 원인. @tauri-apps/plugin-opener의 openUrl()로 시스템 기본
-// 브라우저를 명시적으로 열어준다. 웹 배포에서는 isTauriDesktop이 항상
-// false라 기존 window.open 그대로 동작(동일 frontend/dist 재사용).
-async function openExternalUrl(url) {
-  if (isTauriDesktop) {
-    try {
-      const { openUrl } = await import('@tauri-apps/plugin-opener')
-      await openUrl(url)
-      return
-    } catch (err) {
-      console.warn('Failed to open external link via desktop opener, falling back to browser:', err)
-    }
-  }
-  window.open(url, '_blank', 'noopener')
-}
 
 function getOrCreateCitationTooltip() {
   if (citationTooltipEl) return citationTooltipEl

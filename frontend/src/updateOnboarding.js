@@ -7,6 +7,16 @@ import './styles/update-onboarding.css'
 // user last saw; the manual one shows all, newest first. Each kind has a screen recording per locale and theme in
 // public/update-onboarding/, made by scripts/record-update-onboarding.mjs. A slide with `items` is a plain list instead.
 const slides = () => [
+  { since: 4, kind: 'related', title: t('onboarding:update.relatedTitle'), text: t('onboarding:update.relatedText'), researchOnly: true },
+  { since: 4, kind: 'cite', title: t('onboarding:update.citeTitle'), text: t('onboarding:update.citeText'), researchOnly: true },
+  { since: 4, kind: 'zotero', title: t('onboarding:update.zoteroTitle'), text: t('onboarding:update.zoteroText') },
+  { since: 4, title: t('onboarding:update.moreTitle'), text: t('onboarding:update.moreWorkflowText'), items: [
+    [t('onboarding:update.moreLanguages'), t('onboarding:update.moreLanguagesText')],
+    [t('onboarding:update.moreSourceOnly'), t('onboarding:update.moreSourceOnlyText')],
+    [t('onboarding:update.moreTags'), t('onboarding:update.moreTagsText')],
+    [t('onboarding:update.moreVisuals'), t('onboarding:update.moreVisualsText')],
+    [t('onboarding:update.moreNewModels'), t('onboarding:update.moreNewModelsText')],
+  ] },
   { since: 3, kind: 'a2ui', title: t('onboarding:update.a2uiTitle'), text: t('onboarding:update.a2uiText') },
   { since: 3, kind: 'explain', title: t('onboarding:update.explainTitle'), text: t('onboarding:update.explainText') },
   { since: 3, title: t('onboarding:update.moreTitle'), text: t('onboarding:update.moreText'), items: [

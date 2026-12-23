@@ -10,6 +10,7 @@ from services.skill_harness import (
     SkillResult,
     SkillRunContext,
     build_queued_skill_turn_note,
+    detect_a2ui_visual_intent,
     extract_skill_invocations,
     parse_slash_skill_prefix,
     run_post_answer_skill,
@@ -499,4 +500,150 @@ def test_ephemeral_a2ui_prompt_pins_answer_language():
     )
     assert "Japanese (ja)" in _build_a2ui_ephemeral_user_prompt(ctx_with_lang)
     assert "Japanese (ja)" in render_a2ui_skill_prompt("single", ephemeral=True, output_language="ja")
+    assert "Japanese (ja)" in render_a2ui_skill_prompt(
+        "single", ephemeral=True, allow_sandbox_visual=True, output_language="ja"
+    )
+
+
+@pytest.mark.asyncio
+async def test_run_post_answer_skill_html_first_compiles_visual_and_supports_dsl_fallback_and_policy():
+    skill = list_enabled_skills("single", {"enable_ui": True})[0]
+    seen = {}
+
+    async def fake_html_stream(system_prompt, history_messages, **_kw):
+        seen["system"] = system_prompt
+        seen["user"] = history_messages[-1]["content"]
+        yield (
+            '<visual title="Multi-Head Attention" caption="Parallel heads" height="320">\n'
+            "<style>.wrap { display: grid; gap: 8px; }</style>\n"
+            '<div class="wrap"><svg viewBox="0 0 320 120"><rect width="320" height="120" rx="8"/></svg>'
+            '<button class="ep-cite" data-ep-page="4">p. 4</button></div>\n'
+            "</visual>"
+        )
+
+    ctx_allowed = SkillRunContext(
+        surface_kind="single",
+        session_key="conv_html_1",
+        user_question="Draw Multi-Head Attention",
+        answer_text="MHA projects Q, K, V in parallel.",
+        focus_hint="MHA diagram",
+        allowed_doc_ids={"doc1"},
+        total_pages_by_doc={"doc1": 10},
+        default_doc_id="doc1",
+        allow_sandbox_visual=True,
+        surface_id="msg_html_1",
+        output_language="ko",
+    )
+    res_html = await run_post_answer_skill(skill, ctx_allowed, stream_fn=fake_html_stream)
+    assert res_html.status == "ok" and res_html.ui_surface is not None
+    assert res_html.ui_surface["components"][0]["type"] == "SandboxVisual"
+    assert res_html.ui_surface["components"][0]["title"] == "Multi-Head Attention"
+    assert "<visual" in seen["system"]
+    assert "Output ONLY ONE" in seen["user"]
+    assert "<visual" in seen["user"]
+    assert "Korean (ko)" in seen["user"]
+
+    # Fallback: when allow_sandbox_visual=True but model emits <a2ui> DSL, still compiles cleanly
+    async def fake_dsl_fallback(*_a, **_kw):
+        yield (
+            "<a2ui>\n"
+            'root = ArchitectureDiagram(title="Net", direction="BT", '
+            'nodes=[{id:"a", label:"In", kind:"input", page_num:1}, {id:"b", label:"Out", kind:"output"}], '
+            'edges=[{from:"a", to:"b"}])\n'
+            "</a2ui>"
+        )
+
+    res_dsl = await run_post_answer_skill(skill, ctx_allowed, stream_fn=fake_dsl_fallback)
+    assert res_dsl.status == "ok" and res_dsl.ui_surface is not None
+    assert res_dsl.ui_surface["components"][0]["type"] == "ArchitectureDiagram"
+
+    # Security: unsafe external script inside <visual> rejected
+    async def fake_unsafe_html(*_a, **_kw):
+        yield '<visual title="Bad"><script src="https://evil.test/x.js"></script><div>x</div></visual>'
+
+    res_bad = await run_post_answer_skill(skill, ctx_allowed, stream_fn=fake_unsafe_html)
+    assert res_bad.status == "failed" and res_bad.failure_reason == "validation_rejected"
+
+    # Policy: allow_sandbox_visual=False (e.g., local_only) must NOT accept raw <visual> HTML
+    ctx_blocked = SkillRunContext(
+        surface_kind="single",
+        session_key="conv_local_1",
+        user_question="Draw Multi-Head Attention",
+        answer_text="MHA projects Q, K, V.",
+        allowed_doc_ids={"doc1"},
+        total_pages_by_doc={"doc1": 10},
+        default_doc_id="doc1",
+        allow_sandbox_visual=False,
+        surface_id="msg_local_1",
+    )
+    res_blocked = await run_post_answer_skill(skill, ctx_blocked, stream_fn=fake_html_stream)
+    assert res_blocked.status == "failed" and res_blocked.failure_reason == "no_a2ui_block"
+
+
+def test_detect_a2ui_visual_intent_matches_explicit_requests_and_blocks_false_positives():
+    # Positive Korean & English explicit visualization requests
+    for prompt in [
+        "이 논문 모델 구조를 그림으로 그려줘",
+        "RoPE 회전 원리를 시각화해줘",
+        "FlashAttention 메모리 계층 도식화해줘",
+        "KV-Cache 시뮬레이터 만들어줘",
+        "두 논문 차이점 비교표로 정리해줘",
+        "핵심 내용 퀴즈 내줘",
+        "Draw the Transformer encoder architecture",
+        "Visualize how RoPE preserves relative position",
+        "Plot the softmax temperature curve",
+        "Make an interactive calculator for KV cache memory",
+        "Quiz me on section 3",
+    ]:
+        assert detect_a2ui_visual_intent(prompt), f"Expected visual intent match for: {prompt!r}"
+
+    # Opt-out guards
+    assert detect_a2ui_visual_intent("그림 없이 텍스트로만 모델 구조 설명해줘") == ""
+    assert detect_a2ui_visual_intent("Explain the architecture without a diagram, text only") == ""
+
+    # Plain factual / reading questions must NOT trigger false positives
+    for plain in [
+        "이 논문 요약해줘",
+        "Figure 3에서 정확도가 몇 퍼센트야?",
+        "3페이지 그림 설명해줘",
+        "Explain the diagram on page 3",
+        "What is the plot of Chapter 2?",
+        "이 논문에서 사용한 데이터셋은 뭐야?",
+    ]:
+        assert detect_a2ui_visual_intent(plain) == "", f"Unexpected false positive for: {plain!r}"
+
+    # Quoted paper passage mentioning "diagram" / "chart" must NOT trigger on a plain question
+    quoted = (
+        "[인용된 본문 내용 (Page 3)]\n"
+        "Figure 2 shows the architecture diagram and flowchart.\n\n"
+        "[질문]:\n이 문장이 무슨 뜻이야?"
+    )
+    assert detect_a2ui_visual_intent(quoted) == ""
+
+    quoted_visual = (
+        "[인용된 본문 내용 (Page 3)]\n"
+        "Multi-head attention projects Q, K, V.\n\n"
+        "[질문]:\n이 부분을 구조도로 그려줘"
+    )
+    assert detect_a2ui_visual_intent(quoted_visual) == "이 부분을 구조도로 그려줘"
+
+
+def test_unclosed_eof_skill_marker_is_recovered_and_stripped_in_batch_and_stream():
+    skills = list_enabled_skills("single", {"enable_ui": True})
+    raw = "RoPE 설명 본문입니다.\n<<<SKILL:a2ui|RoPE 회전 시각화】【。"
+    cleaned, invs = extract_skill_invocations(raw, skills)
+    assert cleaned == "RoPE 설명 본문입니다."
+    assert len(invs) == 1
+    assert invs[0].name == "a2ui"
+    assert invs[0].focus == "RoPE 회전 시각화"
+
+    flt = SkillMarkerStreamFilter(skills)
+    out = "".join(flt.feed(ch) for ch in raw)
+    tail, stream_invs = flt.finish()
+    assert (out + tail).strip() == "RoPE 설명 본문입니다."
+    assert "<<<SKILL:" not in (out + tail)
+    assert len(stream_invs) == 1
+    assert stream_invs[0].name == "a2ui"
+    assert stream_invs[0].focus == "RoPE 회전 시각화"
+
 

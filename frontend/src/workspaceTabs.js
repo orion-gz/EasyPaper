@@ -378,7 +378,7 @@ export function createWorkspaceTabs(adapter) {
   scaleObserver.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-theme-id'] })
   syncScale()
 
-  const icons = { dashboard: 'home', library: 'bookOpen', chats: 'messageCircle', notes: 'fileText', history: 'clock', graph: 'network', whiteboard: 'whiteboard', paper2code: 'code2' }
+  const icons = { dashboard: 'home', library: 'bookOpen', chats: 'messageCircle', notes: 'fileText', history: 'clock', graph: 'network', whiteboard: 'whiteboard', paper2code: 'code2', writing: 'edit3' }
   function tabIconName(tab) { return tab.kind === 'document' ? 'fileText' : icons[tab.target] }
   function title(tab) { return tab.kind === 'page' ? adapter.pageLabel(tab.target) : tab.title }
   function report(error) { adapter.toast(error?.message || t('navigation:tabs.loadError'), 'error') }
@@ -1331,7 +1331,7 @@ export function createWorkspaceTabs(adapter) {
     openPage(page, { pushState = true, route } = {}) {
       return enqueue(async () => {
         if (isMinimalUi() && page !== 'library') page = 'library'
-        if (!WORKSPACE_PAGES.includes(page) || (adapter.mode() === 'general' && (page === 'graph' || page === 'whiteboard' || page === 'paper2code'))) page = 'dashboard'
+        if (!WORKSPACE_PAGES.includes(page) || (adapter.mode() === 'general' && (page === 'graph' || page === 'whiteboard' || page === 'paper2code' || page === 'writing'))) page = 'dashboard'
         const tab = store.openTab('page', page, adapter.pageLabel(page))
         // Explicit sidebar navigation returns to the page root.
         store.update(tab.id, { route: route?.startsWith(`#${page}?`) ? route : `#${page}` })

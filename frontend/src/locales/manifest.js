@@ -10,11 +10,12 @@ export const FEATURE_NAMESPACES = {
   settings: ['settings', 'errors'],
   dashboard: ['dashboard', 'errors'],
   history: ['dashboard', 'errors'],
-  notes: ['dashboard', 'library', 'errors'],
+  notes: ['dashboard', 'library', 'chat', 'errors'],
   library: ['library', 'errors'],
   viewer: ['viewer', 'chat', 'errors'],
   chat: ['chat', 'errors'],
   whiteboard: ['whiteboard', 'library', 'errors'],
   paper2code: ['paper2code', 'chat', 'library', 'settings', 'errors'],
+  writing: ['writing', 'library', 'errors'],
   updates: ['updates', 'errors'],
 }

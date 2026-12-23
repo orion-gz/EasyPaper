@@ -88,9 +88,13 @@ async def test_stream_chat_selects_chat_and_whiteboard_model_groups(monkeypatch)
     chat_tokens = [tok async for tok in llm_client.stream_chat("sys", [{"role": "user", "content": "hi"}], usage_label="graph")]
     wb_tokens = [tok async for tok in llm_client.stream_chat("sys", [{"role": "user", "content": "hi"}], config_group="whiteboard")]
 
+    monkeypatch.setattr(llm_client, "get_analysis_provider", lambda: "openai")
+    monkeypatch.setattr(llm_client, "get_analysis_model", lambda: "analysis-model")
+    [tok async for tok in llm_client.stream_chat("sys", [{"role": "user", "content": "hi"}], config_group="analysis")]
+
     assert chat_tokens == ["ok-openai"]
     assert wb_tokens == ["ok-gemini"]
-    assert seen == [("openai", "gpt-5.4"), ("gemini", "gemini-4-neon")]
+    assert seen == [("openai", "gpt-5.4"), ("gemini", "gemini-4-neon"), ("openai", "analysis-model")]
     with pytest.raises(ValueError):
         [tok async for tok in llm_client.stream_chat("sys", [{"role": "user", "content": "hi"}], config_group="graph")]
 

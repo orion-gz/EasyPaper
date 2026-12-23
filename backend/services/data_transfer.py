@@ -172,6 +172,9 @@ def export_archive(username, browser_data, destination, *, sync_export=None):
                     'chat_lists': chat_lists}
         if sync_export:
             manifest = sync_export.transform(manifest)
+        else:
+            # Not a table: versions that do not know this key ignore it instead of refusing the backup.
+            manifest['chat_lists'] = chat_lists
         payload = json.dumps(manifest, ensure_ascii=False).encode('utf-8')
         if len(payload) > MAX_MANIFEST_BYTES or expanded_bytes + len(payload) > MAX_EXPANDED_BYTES:
             raise InvalidArchive('Backup manifest exceeds supported size limits.')

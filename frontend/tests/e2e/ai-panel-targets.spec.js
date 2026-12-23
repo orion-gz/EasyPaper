@@ -626,10 +626,10 @@ test('the Paper2Code page model picker and the Paper2Code settings group are one
   await page.locator('[data-page="paper2code"]').click()
 
   const pagePicker = page.locator('#p2c-topbar-model-picker')
-  await expect(pagePicker.locator('.picker-label')).toContainText('Opus 5.5')
+  await expect(pagePicker.locator('.picker-label')).toContainText('Opus 5.6')
   await page.locator('#p2c-kebab-btn').click()
   await pagePicker.locator('.provider-picker-btn').click()
-  await pagePicker.locator('.picker-model-item', { hasText: 'Sonnet 5.5' }).click()
+  await pagePicker.locator('.picker-model-item', { hasText: 'Sonnet 5.6' }).click()
   await expect.poll(() => saved.at(-1)?.paper2code_model).toMatch(/^sonnet\|/)
   expect(Object.keys(saved.at(-1)).sort()).toEqual(['paper2code_model', 'paper2code_provider'])
 
@@ -637,12 +637,12 @@ test('the Paper2Code page model picker and the Paper2Code settings group are one
   await page.locator('#settings-nav-model').click()
   await page.locator('#tab-model details', { has: page.locator('#setting-paper2code-provider') }).evaluate(el => { el.open = true })
   const settingPicker = page.locator('#setting-paper2code-provider')
-  await expect(settingPicker.locator('.picker-label')).toContainText('Sonnet 5.5')
+  await expect(settingPicker.locator('.picker-label')).toContainText('Sonnet 5.6')
   await expect(page.locator('#setting-graph-provider')).toHaveCount(0)
   await settingPicker.locator('.provider-picker-btn').click()
-  await settingPicker.locator('.picker-model-item', { hasText: 'Opus 5.5' }).first().click()
+  await settingPicker.locator('.picker-model-item', { hasText: 'Opus 5.6' }).first().click()
   await expect.poll(() => saved.at(-1)?.paper2code_model).toMatch(/^opus\|/)
-  await expect(pagePicker.locator('.picker-label')).toContainText('Opus 5.5')
+  await expect(pagePicker.locator('.picker-label')).toContainText('Opus 5.6')
 })
 
 test('AI Chats: a view picker in the list header, a readable column, no panel list, and the side panel steps aside', async ({ page }) => {

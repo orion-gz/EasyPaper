@@ -66,6 +66,7 @@ export function createWorkspaceModeController({
       chats: copy.chats.value, notes: copy.notes.value, graph: t('navigation:graph'),
       whiteboard: copy.whiteboard?.value || t('navigation:whiteboard'),
       paper2code: copy.paper2code?.value || t('navigation:paper2code'),
+      writing: t('navigation:writing'),
     }[pageId] || ''
   }
 

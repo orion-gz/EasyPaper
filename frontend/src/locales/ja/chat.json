@@ -8,7 +8,7 @@
   "composer.a2uiToggle": "次のメッセージでインタラクティブなA2UIウィジェットを強制生成（/a2ui）",
   "composer.a2uiRemove": "A2UIスキルを解除",
   "compare.promptMethod": "主要な手法と設計上の選択を比較してください。",
-  "retrySameQuestion": "同じ質問をもう一度送信",
+  "retrySameQuestion": "もう一度送信",
   "staleRevision": "以前の文書解析に基づく回答",
   "evidence.source": "文書原文の根拠",
   "evidence.verified": "原文の引用をリンク済み",
@@ -91,13 +91,11 @@
   "panel.copied": "クリップボードにコピーしました。",
   "panel.copyFailed": "コピーに失敗しました",
   "panel.regenerate": "再生成",
-  "panel.errorReset": "リセット: {{time}}",
-  "panel.errorSettings": "AI・モデル設定を開く",
+  "panel.errorReset": "リセット",
+  "panel.errorSettings": "モデル設定",
   "panel.errorDetail": "エラーの原文",
   "panel.askSelection": "AIに質問",
-  "panel.emptyAnswer": "回答が空でした。もう一度お試しください。",
   "panel.readonly": "この会話の対象論文が削除されたため、新しい質問はできません。これまでの履歴は閲覧できます。",
-  "panel.regenerateConfirm": "この回答を再生成すると、続くメッセージ{{count}}件が削除されます。続けますか？",
   "panel.targets.graph": "Research Graph",
   "panel.targets.whiteboard": "ホワイトボード",
   "panel.targets.compare": "論文比較",
@@ -160,5 +158,7 @@
   "chats.deletePaperConfirm": "「{{title}}」の会話（{{count}}件）を削除しますか？ロック済みの会話は残ります。メッセージは復元できません。",
   "chats.keptLocked": "ロック済みの会話 {{count}} 件を保持しました。",
   "quote.imageFallback": "引用画像（{{page}}ページ）",
-  "quote.imageFallbackNoPage": "引用画像"
+  "quote.imageFallbackNoPage": "引用画像",
+  "panel.emptyAnswer": "回答が空でした。もう一度お試しください。",
+  "panel.regenerateConfirm": "この回答を再生成すると、続くメッセージ{{count}}件が削除されます。続けますか？"
 }

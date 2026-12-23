@@ -27,10 +27,204 @@ const UNSAFE_CSS_VALUE = /[{};<>]|url\s*\(|@import|expression\s*\(/i
 const SANDBOX_LOCAL_ACTIONS = new Set(['jump_page', 'set_state', 'toggle_state', 'copy_text'])
 const SANDBOX_AGENT_COOLDOWN_MS = 3000
 
-export function clampSandboxHeight(rawHeight) {
+const _RAW_SKIP_RE = /<(script|style|code|pre|svg|textarea)\b[^>]*>[\s\S]*?<\/\1>/gi
+const _EXPLICIT_MATH_RE = /<(div|span)\b([^>]*\bclass\s*=\s*["'][^"']*\bep-math(?:-block)?\b[^"']*["'][^>]*)>([\s\S]*?)<\/\1>/gi
+const _DATA_TEX_ATTR_RE = /\bdata-tex\s*=\s*(?:"([^"]*)"|'([^']*)')/i
+
+function decodeBasicHtmlEntities(text) {
+  return String(text || '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+}
+
+export function renderSandboxHtmlMath(rawHtml, { katexEngine, output = 'html' } = {}) {
+  const source = String(rawHtml || '')
+  const katex = katexEngine === undefined ? globalThis.window?.katex : katexEngine
+  if (!source || !katex || typeof katex.renderToString !== 'function') {
+    return { html: source, hasMath: false }
+  }
+
+  let hasMath = false
+  const stash = []
+  const hold = (chunk) => {
+    const idx = stash.push(chunk) - 1
+    return `\u0000EP_STASH_${idx}\u0000`
+  }
+
+  const renderTex = (rawFormula, displayMode) => {
+    const formula = decodeBasicHtmlEntities(rawFormula).trim()
+    if (!formula) return null
+    try {
+      const rendered = katex.renderToString(formula, {
+        displayMode,
+        throwOnError: false,
+        strict: false,
+        output,
+      })
+      hasMath = true
+      return displayMode
+        ? `<div class="ep-math-display">${rendered}</div>`
+        : `<span class="ep-math-inline">${rendered}</span>`
+    } catch {
+      return null
+    }
+  }
+
+  // 1. Protect tags whose internals must never undergo LaTeX rewriting
+  let working = source.replace(_RAW_SKIP_RE, (m) => hold(m))
+
+  // 2. Render explicit <span class="ep-math"> / <div class="ep-math-block"> elements
+  working = working.replace(_EXPLICIT_MATH_RE, (full, tag, attrs, inner) => {
+    const isDisplay = tag.toLowerCase() === 'div' || /\bep-math-block\b/.test(attrs)
+    const texAttrMatch = _DATA_TEX_ATTR_RE.exec(attrs)
+    const rawTex = texAttrMatch ? (texAttrMatch[1] ?? texAttrMatch[2] ?? '') : inner
+    const out = renderTex(rawTex, isDisplay)
+    return out ? hold(out) : hold(full)
+  })
+
+  // 3. Rewrite text nodes only (never HTML tag attributes)
+  const renderTextSegment = (segment) => {
+    if (!segment || (!segment.includes('$') && !segment.includes('\\(') && !segment.includes('\\['))) {
+      return segment
+    }
+    let out = segment
+    out = out.replace(/\$\$([\s\S]+?)\$\$/g, (m, tex) => {
+      const r = renderTex(tex, true)
+      return r ? hold(r) : m
+    })
+    out = out.replace(/\\\[([\s\S]+?)\\\]/g, (m, tex) => {
+      const r = renderTex(tex, true)
+      return r ? hold(r) : m
+    })
+    out = out.replace(/\\\(([\s\S]+?)\\\)/g, (m, tex) => {
+      const r = renderTex(tex, false)
+      return r ? hold(r) : m
+    })
+    out = out.replace(/(^|[^\\$A-Za-z0-9])\$([^\s$][^$\n]*?[^\s$\\]|[^\s$\\])\$(?![0-9$])/g, (m, prefix, tex) => {
+      // Skip plain currency ranges/lists like "$10, $20"
+      if (/^\d[\d.,]*$/.test(tex)) return m
+      const r = renderTex(tex, false)
+      return r ? `${prefix}${hold(r)}` : m
+    })
+    return out
+  }
+
+  working = working
+    .split(/(<[^>]+>)/g)
+    .map((part, idx) => (idx % 2 === 1 ? part : renderTextSegment(part)))
+    .join('')
+
+  // Restore placeholders (nested holds resolved cleanly in reverse order)
+  for (let i = stash.length - 1; i >= 0; i--) {
+    working = working.replace(`\u0000EP_STASH_${i}\u0000`, () => stash[i])
+  }
+  return { html: working, hasMath }
+}
+
+let cachedOfflineKatexCssPromise = null
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer)
+  let binary = ''
+  const step = 0x8000
+  for (let i = 0; i < bytes.length; i += step) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + step))
+  }
+  return btoa(binary)
+}
+
+export function extractKatexFontFaceSource(cssText) {
+  const text = String(cssText || '')
+  const inlineDataMatch = text.match(/url\(\s*["']?(data:(?:font|application)\/(?:x-font-)?(woff2?|truetype);base64,[^"')]+)["']?\s*\)/i)
+  if (inlineDataMatch) {
+    return {
+      kind: 'data',
+      url: inlineDataMatch[1],
+      format: inlineDataMatch[2].toLowerCase(),
+    }
+  }
+  const woff2Match = text.match(/url\(\s*["']?([^"')]+?\.woff2(?:\?[^"')]+)?)["']?\s*\)/i)
+  if (woff2Match) {
+    return { kind: 'fetch', url: woff2Match[1], format: 'woff2', mime: 'font/woff2' }
+  }
+  const woffMatch = text.match(/url\(\s*["']?([^"')]+?\.woff(?:\?[^"')]+)?)["']?\s*\)/i)
+  if (woffMatch) {
+    return { kind: 'fetch', url: woffMatch[1], format: 'woff', mime: 'font/woff' }
+  }
+  return null
+}
+
+async function loadOfflineKatexCss() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return ''
+  if (cachedOfflineKatexCssPromise) return cachedOfflineKatexCssPromise
+  cachedOfflineKatexCssPromise = (async () => {
+    const cssRules = []
+    const fontFaceTasks = []
+    const sheets = Array.from(document.styleSheets || [])
+
+    const visitRules = (rules, baseHref) => {
+      for (const rule of Array.from(rules || [])) {
+        if (rule.type === CSSRule.FONT_FACE_RULE) {
+          const family = (rule.style?.getPropertyValue('font-family') || '').replace(/['"]/g, '').trim()
+          if (!/^KaTeX_/i.test(family)) continue
+          const source = extractKatexFontFaceSource(rule.cssText || '')
+          if (!source) continue
+          const fontWeight = rule.style?.getPropertyValue('font-weight') || 'normal'
+          const fontStyle = rule.style?.getPropertyValue('font-style') || 'normal'
+          if (source.kind === 'data') {
+            fontFaceTasks.push(
+              Promise.resolve(
+                `@font-face{font-family:"${family}";font-style:${fontStyle};font-weight:${fontWeight};src:url("${source.url}") format("${source.format}");}`,
+              ),
+            )
+            continue
+          }
+          const resolvedUrl = new URL(source.url, baseHref || window.location.href)
+          // Only inline same-origin bundled fonts (never touch external hosts)
+          if (resolvedUrl.origin !== window.location.origin) continue
+          fontFaceTasks.push(
+            fetch(resolvedUrl.href)
+              .then((res) => (res.ok ? res.arrayBuffer() : null))
+              .then((buf) => {
+                if (!buf) return ''
+                const b64 = arrayBufferToBase64(buf)
+                return `@font-face{font-family:"${family}";font-style:${fontStyle};font-weight:${fontWeight};src:url("data:${source.mime};base64,${b64}") format("${source.format}");}`
+              })
+              .catch(() => ''),
+          )
+        } else if (rule.type === CSSRule.STYLE_RULE) {
+          if (rule.selectorText && rule.selectorText.includes('.katex')) {
+            cssRules.push(rule.cssText)
+          }
+        } else if (rule.cssRules && rule.cssRules.length) {
+          visitRules(rule.cssRules, baseHref)
+        }
+      }
+    }
+
+    for (const sheet of sheets) {
+      try {
+        visitRules(sheet.cssRules, sheet.href)
+      } catch { /* ignore inaccessible sheets */ }
+    }
+
+    if (!cssRules.length) return ''
+    const resolvedFonts = (await Promise.all(fontFaceTasks)).filter(Boolean)
+    return `${resolvedFonts.join('\n')}\n${cssRules.join('\n')}`
+  })().catch(() => {
+    cachedOfflineKatexCssPromise = null
+    return ''
+  })
+  return cachedOfflineKatexCssPromise
+}
+
+export function clampSandboxHeight(rawHeight, maxHeight = 640) {
   const num = Number(rawHeight)
   if (!Number.isFinite(num)) return 280
-  return Math.max(140, Math.min(640, Math.round(num)))
+  return Math.max(140, Math.min(maxHeight, Math.round(num)))
 }
 
 function escapeStyleClose(css) {
@@ -55,30 +249,41 @@ function serializeThemeVars(themeTokens) {
 
 export function readEasyPaperThemeTokens() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return {}
-  const style = window.getComputedStyle(document.body || document.documentElement)
+  const body = document.body || document.documentElement
+  const isLight = Boolean(body?.classList?.contains('light-theme'))
+  const style = window.getComputedStyle(body)
   const pick = (name, fallback) => {
     const v = style.getPropertyValue(name).trim()
     return v || fallback
   }
+  const text = pick('--chat-text', pick('--text-primary', isLight ? '#0f172a' : '#f3f4f6'))
+  const bg = pick('--chat-bg', pick('--bg-base', isLight ? '#f8fafc' : '#06050a'))
   return {
-    '--ep-bg': pick('--chat-bg', pick('--bg-base', '#0f172a')),
-    '--ep-surface': pick('--bg-surface', '#1e293b'),
-    '--ep-elevated': pick('--bg-elevated', '#273449'),
-    '--ep-text': pick('--chat-text', pick('--text-primary', '#e2e8f0')),
-    '--ep-text-secondary': pick('--text-secondary', '#94a3b8'),
-    '--ep-text-muted': pick('--text-muted', '#64748b'),
-    '--ep-border': pick('--chat-border', pick('--border', '#334155')),
-    '--ep-accent': pick('--control-accent', pick('--accent', '#3b82f6')),
+    '--ep-color-scheme': isLight ? 'light' : 'dark',
+    '--ep-bg': bg,
+    '--ep-surface': pick('--bg-surface', isLight ? '#ffffff' : '#0d0b16'),
+    '--ep-elevated': pick('--bg-elevated', isLight ? '#f1f5f9' : '#171426'),
+    '--ep-well': `color-mix(in srgb, ${text} 5%, transparent)`,
+    '--ep-hover': pick('--bg-hover', `color-mix(in srgb, ${text} 8%, transparent)`),
+    '--ep-text': text,
+    '--ep-text-secondary': pick('--text-secondary', isLight ? '#475569' : '#a1a1aa'),
+    '--ep-text-muted': pick('--text-muted', isLight ? '#64748b' : '#9ca3af'),
+    '--ep-border': `color-mix(in srgb, ${text} 16%, transparent)`,
+    '--ep-border-subtle': `color-mix(in srgb, ${text} 9%, transparent)`,
+    '--ep-accent': pick('--control-accent', pick('--accent', '#2563eb')),
     '--ep-on-accent': pick('--on-accent', '#ffffff'),
-    '--ep-success': pick('--success', '#22c55e'),
+    '--ep-info': pick('--info', '#0ea5e9'),
+    '--ep-success': pick('--success', '#10b981'),
     '--ep-warning': pick('--warning', '#f59e0b'),
     '--ep-error': pick('--error', '#ef4444'),
-    '--ep-font': pick('--font-sans', 'system-ui, -apple-system, sans-serif'),
+    '--ep-font': pick('--font-body', pick('--font-sans', 'system-ui, -apple-system, sans-serif')),
+    '--ep-mono': pick('--font-mono', 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'),
   }
 }
 
-export function buildSandboxSrcdoc({ html = '', css = '', js = '', themeTokens = {}, channelToken = '' }) {
+export function buildSandboxSrcdoc({ html = '', css = '', js = '', extraCss = '', themeTokens = {}, channelToken = '' }) {
   const varsCss = serializeThemeVars(themeTokens)
+  const safeExtraCss = escapeStyleClose(extraCss)
   const safeCss = escapeStyleClose(css)
   const safeJs = escapeScriptClose(js)
   const tokenJson = JSON.stringify(String(channelToken || ''))
@@ -94,7 +299,16 @@ export function buildSandboxSrcdoc({ html = '', css = '', js = '', themeTokens =
 ${varsCss}
 }
 *, *::before, *::after { box-sizing: border-box; }
-html, body {
+html {
+  margin: 0;
+  padding: 0;
+  height: auto;
+  min-height: 0;
+  color-scheme: var(--ep-color-scheme, dark);
+  background: var(--ep-bg, #0d0b16);
+  overflow-x: hidden;
+}
+body {
   margin: 0;
   padding: 0;
   height: auto;
@@ -103,16 +317,130 @@ html, body {
   color: var(--ep-text, inherit);
   font-family: var(--ep-font, system-ui, -apple-system, sans-serif);
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
   overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
 }
 #__ep_root__ {
-  padding: 14px;
+  padding: 13px 14px;
   display: flow-root;
 }
+h1, h2, h3, h4, p { margin: 0; }
+h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; line-height: 1.35; }
+p { color: var(--ep-text-secondary, inherit); }
+code, pre {
+  font-family: var(--ep-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12px;
+}
+svg { font-family: var(--ep-font, system-ui, -apple-system, sans-serif); max-width: 100%; }
 button, input, select {
   font: inherit;
   color: inherit;
+}
+input[type="range"] { accent-color: var(--ep-accent, #2563eb); cursor: pointer; }
+.ep-stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ep-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.ep-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+@media (max-width: 340px) {
+  .ep-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.ep-card {
+  border: 1px solid var(--ep-border-subtle, var(--ep-border, rgba(148, 163, 184, 0.24)));
+  border-radius: 7px;
+  background: var(--ep-well, rgba(148, 163, 184, 0.05));
+  padding: 10px 12px;
+  min-width: 0;
+}
+.ep-kv {
+  border: 1px solid var(--ep-border-subtle, var(--ep-border, rgba(148, 163, 184, 0.24)));
+  border-radius: 7px;
+  background: var(--ep-well, rgba(148, 163, 184, 0.05));
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ep-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--ep-border, rgba(148, 163, 184, 0.3));
+  background: var(--ep-well, rgba(148, 163, 184, 0.07));
+  color: var(--ep-text-secondary, inherit);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.ep-badge--accent {
+  border-color: color-mix(in srgb, var(--ep-accent, #2563eb) 36%, var(--ep-border, transparent));
+  background: color-mix(in srgb, var(--ep-accent, #2563eb) 11%, transparent);
+  color: var(--ep-accent, #2563eb);
+}
+.ep-badge--info {
+  border-color: color-mix(in srgb, var(--ep-info, #0ea5e9) 36%, var(--ep-border, transparent));
+  background: color-mix(in srgb, var(--ep-info, #0ea5e9) 11%, transparent);
+  color: var(--ep-info, #0ea5e9);
+}
+.ep-badge--success {
+  border-color: color-mix(in srgb, var(--ep-success, #22c55e) 36%, var(--ep-border, transparent));
+  background: color-mix(in srgb, var(--ep-success, #22c55e) 11%, transparent);
+  color: var(--ep-success, #22c55e);
+}
+.ep-badge--warning {
+  border-color: color-mix(in srgb, var(--ep-warning, #f59e0b) 36%, var(--ep-border, transparent));
+  background: color-mix(in srgb, var(--ep-warning, #f59e0b) 11%, transparent);
+  color: var(--ep-warning, #f59e0b);
+}
+.ep-cite {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--ep-border, rgba(148, 163, 184, 0.32));
+  background: transparent;
+  color: var(--ep-text-secondary, inherit);
+  font-size: 11.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.ep-cite:hover {
+  background: var(--ep-hover, rgba(148, 163, 184, 0.1));
+  border-color: color-mix(in srgb, var(--ep-accent, #2563eb) 45%, var(--ep-border, transparent));
+  color: var(--ep-text, inherit);
+}
+.ep-cite:focus-visible {
+  outline: 2px solid var(--ep-accent, #2563eb);
+  outline-offset: 1px;
+}
+${safeExtraCss}
+.ep-math-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 0;
+  text-align: center;
+}
+.ep-math-display .katex-display {
+  margin: 0.2em 0;
+}
+.ep-math-inline .katex {
+  font-size: 1.06em;
+}
+.katex {
+  color: var(--ep-text, inherit);
 }
 ${safeCss}
 </style>
@@ -136,12 +464,31 @@ ${safeCss}
       post({ type: 'ep:resize', height: h });
     }
   }
+  function jumpPage(pageNum, docId, quote) {
+    var n = Number(pageNum);
+    if (!Number.isInteger(n) || n < 1) return;
+    var act = { scope: 'local', name: 'jump_page', page_num: n };
+    if (docId) act.doc_id = String(docId);
+    if (quote) act.quote = String(quote);
+    post({ type: 'ep:action', action: act });
+  }
   window.easypaper = Object.freeze({
     resize: function () { lastReported = 0; reportHeight(); },
     emitAction: function (action) {
       if (!action || typeof action !== 'object') return;
       post({ type: 'ep:action', action: action });
-    }
+    },
+    jumpPage: jumpPage
+  });
+  document.addEventListener('click', function (ev) {
+    var target = ev && ev.target;
+    var el = target && target.closest ? target.closest('[data-ep-page]') : null;
+    if (!el) return;
+    jumpPage(
+      el.getAttribute('data-ep-page'),
+      el.getAttribute('data-ep-doc') || '',
+      el.getAttribute('data-ep-quote') || ''
+    );
   });
   window.addEventListener('message', function (ev) {
     var d = ev && ev.data;
@@ -279,7 +626,8 @@ function generateChannelToken() {
   return 'ep_sb_' + Math.random().toString(36).slice(2) + Date.now().toString(36)
 }
 
-export function createSandboxVisualElement(component, { onAction, bridgeContext = {}, t: rawT } = {}) {
+// With `maxHeight` the frame shows its whole content up to that height, so it needs no expand button.
+export function createSandboxVisualElement(component, { onAction, bridgeContext = {}, maxHeight, t: rawT } = {}) {
   const t = typeof rawT === 'function' ? rawT : (_k, fallback) => fallback || ''
   const wrap = document.createElement('section')
   wrap.className = 'a2ui-sandbox-wrap'
@@ -292,23 +640,33 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
   titleGroup.className = 'a2ui-sandbox-title-group'
   const titleEl = document.createElement('span')
   titleEl.className = 'a2ui-sandbox-title'
-  titleEl.textContent = component.title || t('chat:a2ui.sandboxBadge') || 'Interactive Visual'
-  const badgeEl = document.createElement('span')
-  badgeEl.className = 'a2ui-sandbox-tag'
-  badgeEl.textContent = t('chat:a2ui.sandboxBadge') || 'Interactive Visual'
-  titleGroup.append(titleEl, badgeEl)
+  const explicitTitle = String(component.title || '').trim()
+  const fallbackBadge = t('chat:a2ui.sandboxBadge') || 'Interactive Visual'
+  titleEl.textContent = explicitTitle || fallbackBadge
+  titleGroup.append(titleEl)
+  if (!explicitTitle) {
+    const badgeEl = document.createElement('span')
+    badgeEl.className = 'a2ui-sandbox-tag'
+    badgeEl.textContent = fallbackBadge
+    titleGroup.append(badgeEl)
+  }
 
+  const hasInteractiveScript = Boolean(String(component.js || '').trim())
   const controls = document.createElement('div')
   controls.className = 'a2ui-sandbox-controls'
-  const resetBtn = document.createElement('button')
-  resetBtn.type = 'button'
-  resetBtn.className = 'a2ui-sandbox-btn'
-  resetBtn.textContent = t('chat:a2ui.sandboxReset') || 'Reset'
+  let resetBtn = null
+  if (hasInteractiveScript) {
+    resetBtn = document.createElement('button')
+    resetBtn.type = 'button'
+    resetBtn.className = 'a2ui-sandbox-btn'
+    resetBtn.textContent = t('chat:a2ui.sandboxReset') || 'Reset'
+    controls.append(resetBtn)
+  }
   const expandBtn = document.createElement('button')
   expandBtn.type = 'button'
   expandBtn.className = 'a2ui-sandbox-btn'
   expandBtn.textContent = t('chat:a2ui.sandboxExpand') || 'Expand'
-  controls.append(resetBtn, expandBtn)
+  if (!maxHeight) controls.append(expandBtn)
 
   header.append(titleGroup, controls)
   wrap.appendChild(header)
@@ -323,8 +681,10 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
   iframe.setAttribute('referrerpolicy', 'no-referrer')
   iframe.setAttribute('loading', 'lazy')
   iframe.setAttribute('title', component.title || 'Interactive Visual')
+  iframe.style.colorScheme = readEasyPaperThemeTokens()['--ep-color-scheme'] || 'dark'
 
-  let baseHeight = clampSandboxHeight(component.height)
+  let baseHeight = clampSandboxHeight(component.height, maxHeight)
+  let measuredHeight = baseHeight
   let expanded = false
   iframe.style.height = `${baseHeight}px`
 
@@ -337,17 +697,43 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
     errorBanner.classList.remove('hidden')
   }
 
+  let mountSeq = 0
+
   const mountSrcdoc = () => {
-    channelToken = generateChannelToken()
-    allowNextLoad = true
-    errorBanner.classList.add('hidden')
-    errorBanner.textContent = ''
-    iframe.srcdoc = buildSandboxSrcdoc({
-      html: component.html || '',
-      css: component.css || '',
-      js: component.js || '',
-      themeTokens: readEasyPaperThemeTokens(),
-      channelToken,
+    const seq = ++mountSeq
+    const rawHtml = component.html || ''
+    const { html: mathHtml, hasMath } = renderSandboxHtmlMath(rawHtml)
+
+    const applySrcdoc = (finalHtml, extraCss = '') => {
+      if (seq !== mountSeq) return
+      channelToken = generateChannelToken()
+      allowNextLoad = true
+      errorBanner.classList.add('hidden')
+      errorBanner.textContent = ''
+      const themeTokens = readEasyPaperThemeTokens()
+      iframe.style.colorScheme = themeTokens['--ep-color-scheme'] || 'dark'
+      iframe.srcdoc = buildSandboxSrcdoc({
+        html: finalHtml,
+        css: component.css || '',
+        js: component.js || '',
+        extraCss,
+        themeTokens,
+        channelToken,
+      })
+    }
+
+    if (!hasMath) {
+      applySrcdoc(rawHtml, '')
+      return
+    }
+
+    loadOfflineKatexCss().then((katexCss) => {
+      if (katexCss) {
+        applySrcdoc(mathHtml, katexCss)
+      } else {
+        const fallback = renderSandboxHtmlMath(rawHtml, { output: 'mathml' })
+        applySrcdoc(fallback.html, '')
+      }
     })
   }
 
@@ -373,13 +759,16 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
     wrap.appendChild(cap)
   }
 
-  resetBtn.addEventListener('click', () => {
-    mountSrcdoc()
-  })
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      mountSrcdoc()
+    })
+  }
 
   expandBtn.addEventListener('click', () => {
     expanded = !expanded
-    iframe.style.height = `${expanded ? Math.max(baseHeight, 520) : baseHeight}px`
+    const expandedHeight = Math.min(Math.max(measuredHeight, baseHeight, 520), 960)
+    iframe.style.height = `${expanded ? expandedHeight : baseHeight}px`
     expandBtn.textContent = expanded
       ? (t('chat:a2ui.sandboxCollapse') || 'Compact')
       : (t('chat:a2ui.sandboxExpand') || 'Expand')
@@ -393,8 +782,16 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
     if (!isValidSandboxMessage(event, iframe.contentWindow, channelToken)) return
     const msg = event.data
     if (msg.type === 'ep:resize') {
-      baseHeight = clampSandboxHeight(msg.height)
-      if (!expanded) iframe.style.height = `${baseHeight}px`
+      const rawH = Number(msg.height)
+      if (Number.isFinite(rawH) && rawH > 0) {
+        measuredHeight = Math.round(rawH)
+      }
+      baseHeight = clampSandboxHeight(msg.height, maxHeight)
+      if (!expanded) {
+        iframe.style.height = `${baseHeight}px`
+      } else {
+        iframe.style.height = `${Math.min(Math.max(measuredHeight, baseHeight, 520), 960)}px`
+      }
     } else if (msg.type === 'ep:action' && msg.action && typeof onAction === 'function') {
       const userActive = Boolean(navigator?.userActivation?.isActive)
       const sanitized = sanitizeSandboxBridgeAction(msg.action, {
@@ -421,8 +818,10 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
         return
       }
       try {
+        const themeTokens = readEasyPaperThemeTokens()
+        iframe.style.colorScheme = themeTokens['--ep-color-scheme'] || 'dark'
         iframe.contentWindow?.postMessage(
-          { token: channelToken, type: 'ep:theme', tokens: readEasyPaperThemeTokens() },
+          { token: channelToken, type: 'ep:theme', tokens: themeTokens },
           '*',
         )
       } catch { /* ignore */ }

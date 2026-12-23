@@ -187,3 +187,17 @@ def test_omitted_target_lang_resolves_from_doc_user_or_english(test_client, isol
     bad = test_client.post("/api/library/doc-resolve-en/primer/regenerate?target_lang=xx")
     assert bad.status_code == 400
     assert bad.json()["code"] == "unsupported_target_language"
+
+
+def test_the_stored_briefing_is_returned_with_linked_papers(test_client, isolated_dirs, fake_generation):
+    _create_doc_owned_by(isolated_dirs, "doc-linked", "testuser")
+    isolated_dirs["library"].save_page_insight(
+        "doc-linked", 0, "reference_list",
+        '{"references": {"kim2021": "Kim, S. Sparse point rendering. ICCV, 2021."}, "style": null, "start_page": 3}', suffix="v2")
+    isolated_dirs["library"].save_page_insight(
+        "doc-linked", 0, "adaptive_briefing_v3",
+        '{"schema_version": 3, "sections": [{"id": "related_papers", "kind": "citation_graph", "items": ["Kim (2021)"]}]}',
+        suffix="adaptive-briefing-v4:en:en:research_paper")
+    res = test_client.get("/api/library/doc-linked/primer", params={"target_lang": "en"})
+    assert res.json()["sections"][0]["items"] == [
+        {"name": "Kim (2021)", "cite": "", "relation": "", "links": [{"key": "kim2021"}]}]

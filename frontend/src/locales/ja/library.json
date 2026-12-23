@@ -98,6 +98,8 @@
   "drag.documentCount_one": "{{count}}件の文書",
   "drag.documentCount_other": "{{count}}件の文書",
   "filter.onlyType": "{{type}} のみ表示",
+  "selection.count": "{{count}}件選択中",
+  "detail.subtitle": "{{date}} 追加 · {{pages}} ページ",
   "detail.emptyMemosPaper": "この論文に保存されたメモはありません。",
   "detail.emptyMemosDocument": "この文書に保存されたメモはありません。",
   "detail.emptyChatsPaper": "この論文に関するAI会話はまだありません。",

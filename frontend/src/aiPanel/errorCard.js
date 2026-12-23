@@ -1,4 +1,5 @@
 // Why an answer failed: the cause, what to do about it, when a limit lifts, and the provider's own words.
+import { copyTextWithFeedback } from '../citationCopy.js'
 import { applyLanguageAttributes, formatDate, formatRelativeTime, t } from '../i18n.js'
 import { icon } from '../icons.js'
 
@@ -31,7 +32,8 @@ const COMMANDS = {
 
 function resetTime({ reset_at: at, reset_text: text } = {}) {
   if (!at) return text || ''
-  return `${formatDate(at, { dateStyle: 'medium', timeStyle: 'short' })} (${formatRelativeTime(at)})`
+  const date = formatDate(at, { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  return `${date} (${formatRelativeTime(at)})`
 }
 
 /** `error`: from api.js — `code` and `params` say why, `detail` is the provider's raw text. */
@@ -39,11 +41,12 @@ export function describeChatError(error) {
   // EasyPaper's own request limit answers 429 without a code.
   const code = error.code || (error.status === 429 ? 'app_rate_limited' : '')
   const cause = Object.hasOwn(CAUSES, code) ? CAUSES[code] : null
-  const params = error.params || {}
+  // The policy check names raw ids ("codex", "chat"); every request from the panel is a chat.
+  const params = code === 'external_processing_blocked' ? { operation: t('navigation:tabs.chat') } : error.params || {}
   return {
     title: t(`errors:title.${cause ? cause.title || code : 'generic'}`),
     body: cause ? t(`errors:${code}`, params) : error.detail ? t('errors:generation_failed') : error.message,
-    provider: params.provider || '',
+    provider: (params.provider || '').replace(/ CLI$/, ''),
     reset: resetTime(params),
     command: params.lab ? '' : COMMANDS[code]?.[params.provider] || '',
     detail: error.detail || '',
@@ -59,33 +62,51 @@ export function chatErrorCard(error, { onRetry = null } = {}) {
   if (error.code) card.dataset.errorCode = error.code
 
   const head = make('div', 'chat-error-head')
-  head.innerHTML = icon('alertTriangle', 15)
   head.append(make('strong', 'chat-error-title', info.title))
   if (info.provider) head.append(make('span', 'chat-error-provider', info.provider))
-  const body = make('p', 'chat-error-text', info.body)
+  const body = make('div', 'chat-error-text', info.body)
   applyLanguageAttributes(body, null, { autoDir: true })
   card.append(head, body)
-  if (info.reset) card.append(make('p', 'chat-error-reset', t('chat:panel.errorReset', { time: info.reset })))
-  if (info.command) card.append(make('code', 'chat-error-command', info.command))
+  if (info.reset) {
+    const row = make('div', 'chat-error-reset')
+    row.append(make('span', '', t('chat:panel.errorReset')), make('span', 'chat-error-reset-time', info.reset))
+    card.append(row)
+  }
+  if (info.command) {
+    const copy = Object.assign(make('button', 'chat-error-command'), { type: 'button' })
+    const label = make('span', '', t('chat:panel.copy'))
+    label.dataset.copyLabel = ''
+    copy.append(make('code', '', info.command), label)
+    copy.addEventListener('click', () => copyTextWithFeedback(info.command, { button: copy, copiedLabel: t('chat:code.copied') }))
+    card.append(copy)
+  }
 
   const actions = make('div', 'chat-error-actions')
   const button = (className, label, onClick) => {
     const node = Object.assign(make('button', className, label), { type: 'button' })
     node.addEventListener('click', onClick)
     actions.append(node)
+    return node
   }
-  if (onRetry) button('chat-retry-message-btn', t('chat:retrySameQuestion'), onRetry)
+  // The first button is the emphasized one: where settings can fix the cause, asking again comes after.
   if (info.settings) {
-    button('chat-retry-message-btn chat-error-settings', t('chat:panel.errorSettings'), () => document.dispatchEvent(
+    button('chat-error-settings', t('chat:panel.errorSettings'), () => document.dispatchEvent(
       new CustomEvent('easypaper:open-settings', { detail: { category: 'tab-model' } })))
   }
-  if (actions.childElementCount) card.append(actions)
+  if (onRetry) button('chat-retry-message-btn', t('chat:retrySameQuestion'), onRetry)
 
-  if (info.detail) {
-    const details = make('details', 'chat-error-detail')
-    details.open = !info.known  // with no known cause, the raw text is the only clue
-    details.append(make('summary', '', t('chat:panel.errorDetail')), make('pre', '', info.detail))
-    card.append(details)
+  const raw = info.detail ? make('div', 'chat-error-detail', info.detail) : ''
+  if (raw && info.known) {
+    raw.hidden = true
+    const toggle = button('chat-error-detail-toggle', t('chat:panel.errorDetail'), () => {
+      raw.hidden = !raw.hidden
+      toggle.setAttribute('aria-expanded', String(!raw.hidden))
+    })
+    toggle.setAttribute('aria-expanded', 'false')
+    toggle.insertAdjacentHTML('beforeend', icon('chevronDown', 14))
+    card.append(actions, raw)
+  } else {
+    card.append(raw, actions)  // with no known cause, the raw text is the only clue
   }
   return card
 }

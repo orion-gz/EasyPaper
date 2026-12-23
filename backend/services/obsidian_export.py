@@ -554,7 +554,7 @@ def _render_briefing_lines(briefing: Optional[dict]) -> list[str]:
                             label = lv
                             break
                     detail = ""
-                    for dk in ("detail", "summary", "description", "text", "definition", "answer", "content"):
+                    for dk in ("detail", "summary", "description", "text", "definition", "answer", "content", "focus"):
                         dv = str(item.get(dk) or "").strip()
                         if dv and dv != label:
                             detail = dv

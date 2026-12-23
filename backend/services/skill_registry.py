@@ -349,17 +349,23 @@ def build_skills_catalog_prompt(
         return ""
     sq_part = " (after <<<SQ>>> if follow-up questions are present)" if include_sq_hint else ""
     has_a2ui = any(s.name == "a2ui" for s in skills)
-    mermaid_note = (
-        "Do NOT draw Mermaid (```mermaid) or ASCII diagrams when the `a2ui` skill applies; "
-        "instead explain concisely in Markdown and emit the skill marker. "
-        if has_a2ui
-        else ""
-    )
+    if has_a2ui:
+        trigger_rule = (
+            "Whenever the user asks to draw, diagram, visualize, plot, simulate, compare visually, "
+            "quiz, or build visual intuition (architectures, attention/token flows, math/geometry, "
+            "memory/hardware, charts, timelines), you MUST append ONE marker line at the very end"
+            f"{sq_part} instead of Mermaid (```mermaid) or ASCII art:"
+        )
+    else:
+        trigger_rule = (
+            "If a skill genuinely helps this turn, append ONE marker line at the very end of your response"
+            f"{sq_part}:"
+        )
     lines = [
         "[AVAILABLE SKILLS]",
-        f"If a skill genuinely helps this turn, append ONE marker line at the very end of your response{sq_part}:",
+        trigger_rule,
         "<<<SKILL:name|short focus>>>",
-        f"{mermaid_note}Omit the marker for simple short answers.",
+        "Omit the marker for plain factual or short text answers.",
         "Available skills:",
     ]
     for skill in skills:
@@ -390,6 +396,18 @@ def _load_builtin_a2ui_body() -> str:
         if meta is not None:
             return body
     raise FileNotFoundError("Built-in a2ui/SKILL.md could not be loaded")
+
+
+def _load_builtin_html_visual_body() -> str:
+    """Load the HTML-first visual template alongside `a2ui/SKILL.md`."""
+    candidates = [
+        get_skills_root() / "a2ui" / "HTML_VISUAL.md",
+        Path(__file__).resolve().parent.parent / "skills" / "a2ui" / "HTML_VISUAL.md",
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path.read_text(encoding="utf-8").strip()
+    raise FileNotFoundError("Built-in a2ui/HTML_VISUAL.md could not be loaded")
 
 
 def format_output_language_directive(output_language: str) -> str:
@@ -476,6 +494,36 @@ def render_a2ui_skill_prompt(
                 lines.append(f'  - doc_id="{did}" ({title}{page_part})')
         if lines:
             docs_block = "\nAllowed doc_id values:\n" + "\n".join(lines)
+
+    if ephemeral and allow_sandbox_visual:
+        if surface_kind == "compare":
+            html_hint = (
+                "For multi-paper comparison, build a clean editorial side-by-side matrix, tradeoff visual, or interactive chart "
+                "using `.ep-card` / `.ep-grid` / inline SVG, and include `data-ep-doc` + `data-ep-page` on `.ep-cite` buttons."
+            )
+        elif surface_kind == "graph":
+            html_hint = (
+                "For research-graph synthesis, build a clean lineage timeline, relationship map SVG, or comparative synthesis visual "
+                "using `.ep-card` / inline SVG, and include `data-ep-doc` + `data-ep-page` on `.ep-cite` buttons."
+            )
+        elif document_mode == "general":
+            html_hint = (
+                f"For general document ({document_type}), build a clear structured visual (flowchart SVG, timeline, option comparison, "
+                "or interactive step/checklist view) with `.ep-cite` page-jump buttons."
+            )
+        else:
+            html_hint = (
+                f"For research document ({document_type}), prefer crisp inline SVG architecture diagrams, interactive parameter/equation "
+                "explorers (with `<input type=\"range\">` updating SVG curves), algorithm steppers, attention heatmaps, or metric breakdowns "
+                "using EasyPaper `--ep-*` tokens and `.ep-cite` page-jump buttons."
+            )
+        html_template = _load_builtin_html_visual_body()
+        rendered_html = (
+            html_template.replace("{{SURFACE_HINT}}", html_hint)
+            .replace("{{ALLOWED_DOCS}}", docs_block)
+            .replace("{{OUTPUT_LANGUAGE}}", format_output_language_directive(output_language))
+        )
+        return f"\n{rendered_html}" if not rendered_html.startswith("\n") else rendered_html
 
     sandbox_block = ""
     if allow_sandbox_visual:

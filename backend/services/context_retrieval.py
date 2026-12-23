@@ -294,19 +294,24 @@ def _requested_pages(question: str, total_pages: int) -> set[int]:
     return result
 
 
-def _fts_rows(doc_id: str, query: str, extra_terms: Sequence[str] = ()) -> list[dict]:
+def fts_expression(query: str, extra_terms: Sequence[str] = (), limit: int = 12) -> str:
+    """OR expression for document_chunks_fts, or "" when nothing is searchable."""
     extra_tokens = [t for term in extra_terms for t in _tokens(term)]
     query_tokens = _tokens(query)
-    # Prioritize expanded keywords and spaced tokens so the 12-term FTS5 cap
+    # Prioritize expanded keywords and spaced tokens so the term cap
     # never drops source-language terms behind CJK bigrams.
     terms = list(dict.fromkeys(
         extra_tokens
         + [t for t in query_tokens if not any(_is_spaceless_char(c) for c in t)]
         + query_tokens
-    ))[:12]
-    if not terms:
+    ))[:limit]
+    return " OR ".join(f'"{term.replace(chr(34), "")}"' for term in terms)
+
+
+def _fts_rows(doc_id: str, query: str, extra_terms: Sequence[str] = ()) -> list[dict]:
+    expression = fts_expression(query, extra_terms)
+    if not expression:
         return []
-    expression = " OR ".join(f'"{term.replace(chr(34), "")}"' for term in terms)
     from services.db import get_db
     try:
         with get_db() as conn:

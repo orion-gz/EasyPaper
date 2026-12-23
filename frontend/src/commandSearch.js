@@ -9,7 +9,7 @@ import { t, loadFeatureNamespaces } from './i18n.js'
 import { readerFeatureEnabled, onReaderPreferences } from './readerPreferences.js'
 
 const KIND_RANK = { document: 0, memo: 1, passage: 2, question: 3, command: 4 }
-const PAGE_ICONS = { dashboard: 'home', library: 'bookOpen', history: 'clock', chats: 'messageCircle', notes: 'fileText', whiteboard: 'whiteboard', paper2code: 'code2' }
+const PAGE_ICONS = { dashboard: 'home', library: 'bookOpen', history: 'clock', chats: 'messageCircle', notes: 'fileText', whiteboard: 'whiteboard', paper2code: 'code2', writing: 'edit3' }
 
 function itemIconName(item) {
   if (item.kind === 'document') return 'fileText'
@@ -112,7 +112,7 @@ export function installCommandSearch({ shell, mode, runtime, navigate, actions, 
       ['data-system', t('settings:categoryDataSystem'), 'export import backup cache'],
       ['info', t('settings:categoryInfo'), 'about update version'],
     ].map(([id, text, keywords]) => ({ id, text, keywords, global: true, run: () => openSettings(`tab-${id}`) }))
-    const pages = ['dashboard', 'library', 'history', 'chats', 'notes', ...(mode() === 'general' ? [] : ['whiteboard', 'paper2code'])]
+    const pages = ['dashboard', 'library', 'history', 'chats', 'notes', ...(mode() === 'general' ? [] : ['whiteboard', 'paper2code', 'writing'])]
       .filter(page => !isMinimalUi() || page === 'library')
       .map(page => ({ id: page, text: t(`navigation:${page}`), global: true, run: () => document.querySelector(`.sidebar-nav-item[data-page="${page}"]`)?.click() }))
     return [

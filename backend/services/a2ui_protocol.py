@@ -16,6 +16,7 @@ Architecture (Option B — Hybrid Primitive Composition + Isolated SandboxVisual
 
 from __future__ import annotations
 
+import html as html_lib
 import json
 import math
 import re
@@ -193,6 +194,23 @@ _POSITIONAL_PARAMS: Dict[str, Tuple[str, ...]] = {
 
 _A2UI_OPEN_TAG_RE = re.compile(r"<a2ui(?:\s[^>]*)?>", re.IGNORECASE)
 _A2UI_OPEN_FENCE_RE = re.compile(r"```a2ui[ \t]*\r?\n", re.IGNORECASE)
+_VISUAL_TAG_RE = re.compile(r"<visual(?:\s+([^>]*))?>([\s\S]*?)</visual>", re.IGNORECASE)
+_VISUAL_OPEN_UNCLOSED_RE = re.compile(r"<visual(?:\s+([^>]*))?>([\s\S]+)$", re.IGNORECASE)
+_HTML_FENCE_RE = re.compile(
+    r"^[ \t]*```[ \t]*html[ \t]*\r?\n([\s\S]*?)(?:^[ \t]*```[ \t]*(?=\r?\n|$)|\Z)",
+    re.IGNORECASE | re.MULTILINE,
+)
+_VISUAL_ATTR_RE = re.compile(
+    r"""([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""",
+)
+_HTML_STYLE_BLOCK_RE = re.compile(r"<style\b[^>]*>([\s\S]*?)</style>", re.IGNORECASE)
+_HTML_SCRIPT_BLOCK_RE = re.compile(r"<script\b[^>]*>([\s\S]*?)</script>", re.IGNORECASE)
+_HTML_TITLE_TAG_RE = re.compile(r"<title\b[^>]*>([\s\S]*?)</title>", re.IGNORECASE)
+_HTML_HEADING_TAG_RE = re.compile(r"<h[12]\b[^>]*>([\s\S]*?)</h[12]>", re.IGNORECASE)
+_HTML_DOCTYPE_RE = re.compile(r"<!doctype\b[^>]*>", re.IGNORECASE)
+_HTML_HEAD_BLOCK_RE = re.compile(r"<head\b[^>]*>[\s\S]*?</head>", re.IGNORECASE)
+_HTML_OUTER_TAG_RE = re.compile(r"</?(?:html|body)\b[^>]*>", re.IGNORECASE)
+_HTML_STRIP_TAGS_RE = re.compile(r"<[^>]+>")
 _SAFE_MATH_EXPR_RE = re.compile(r"^[0-9a-zA-Z_+\-*/^().,\s]{1,180}$")
 _SAFE_PARAM_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,15}$")
 _SCI_NUM_RE = re.compile(r"\b\d+(?:\.\d+)?[eE][+-]?\d+\b")
@@ -2231,6 +2249,131 @@ def compile_and_validate_surface_with_reason(
         valid_evidence_ids=valid_evidence_ids,
         default_doc_id=default_doc_id,
         allow_sandbox_visual=allow_sandbox_visual,
+    )
+    if surface is None:
+        return None, "validation_rejected"
+    return surface, None
+
+
+def extract_html_visual_from_text(raw_text: str) -> Tuple[Dict[str, Any], Optional[str]]:
+    """Extract a direct `<visual ...>...</visual>` or fenced ```html block from model output."""
+    if not isinstance(raw_text, str) or not raw_text.strip():
+        return {}, None
+
+    meta: Dict[str, Any] = {}
+    m = _VISUAL_TAG_RE.search(raw_text)
+    if m is None:
+        m = _VISUAL_OPEN_UNCLOSED_RE.search(raw_text)
+    if m is not None:
+        raw_attrs = m.group(1) or ""
+        body = (m.group(2) or "").strip()
+        for attr_m in _VISUAL_ATTR_RE.finditer(raw_attrs):
+            key = attr_m.group(1).strip().lower()
+            val = attr_m.group(2) if attr_m.group(2) is not None else (
+                attr_m.group(3) if attr_m.group(3) is not None else (attr_m.group(4) or "")
+            )
+            val = html_lib.unescape(val).strip()
+            if key == "title" and val:
+                meta["title"] = val[:120]
+            elif key == "caption" and val:
+                meta["caption"] = val[:300]
+            elif key == "height" and val:
+                parsed_h = _clean_int(val, None)
+                if parsed_h is not None:
+                    meta["height"] = max(140, min(640, parsed_h))
+        return meta, (body if body else None)
+
+    fm = _HTML_FENCE_RE.search(raw_text)
+    if fm is not None:
+        body = (fm.group(1) or "").strip()
+        return meta, (body if body else None)
+
+    return {}, None
+
+
+def compile_html_visual_surface_with_reason(
+    raw_text: str,
+    *,
+    surface_id: str,
+    allowed_doc_ids: Optional[Set[str]] = None,
+    total_pages_by_doc: Optional[Dict[str, int]] = None,
+    valid_evidence_ids: Optional[Set[str]] = None,
+    default_doc_id: Optional[str] = None,
+    allow_sandbox_visual: bool = False,
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """Compile a direct `<visual>` / ```html block into a validated `SandboxVisual` surface."""
+    meta, raw_body = extract_html_visual_from_text(raw_text)
+    if not raw_body:
+        return None, "empty"
+    if not allow_sandbox_visual:
+        return None, "validation_rejected"
+    if len(raw_body) > MAX_SANDBOX_TOTAL_CHARS:
+        return None, "validation_rejected"
+
+    # Security scan on raw input BEFORE removing <head>/<style>/<script> so unsafe tags never slip through.
+    for pattern in _UNSAFE_SANDBOX_PATTERNS:
+        if pattern.search(raw_body):
+            return None, "validation_rejected"
+
+    title = _clean_str(meta.get("title"), 120)
+    if not title:
+        title_m = _HTML_TITLE_TAG_RE.search(raw_body)
+        if title_m:
+            title = _clean_str(html_lib.unescape(_HTML_STRIP_TAGS_RE.sub("", title_m.group(1))), 120)
+
+    css_parts: List[str] = []
+    js_parts: List[str] = []
+
+    def _collect_css(match: re.Match) -> str:
+        chunk = (match.group(1) or "").strip()
+        if chunk:
+            css_parts.append(chunk)
+        return ""
+
+    def _collect_js(match: re.Match) -> str:
+        chunk = (match.group(1) or "").strip()
+        if chunk:
+            js_parts.append(chunk)
+        return ""
+
+    working = _HTML_STYLE_BLOCK_RE.sub(_collect_css, raw_body)
+    working = _HTML_SCRIPT_BLOCK_RE.sub(_collect_js, working)
+    working = _HTML_DOCTYPE_RE.sub("", working)
+    working = _HTML_HEAD_BLOCK_RE.sub("", working)
+    working = _HTML_OUTER_TAG_RE.sub("", working)
+    clean_html = working.strip()
+    clean_css = "\n\n".join(css_parts).strip()
+    clean_js = "\n\n".join(js_parts).strip()
+
+    if not clean_html or not _is_sandbox_code_safe(clean_html, clean_css, clean_js):
+        return None, "validation_rejected"
+
+    if not title:
+        heading_m = _HTML_HEADING_TAG_RE.search(clean_html)
+        if heading_m:
+            title = _clean_str(html_lib.unescape(_HTML_STRIP_TAGS_RE.sub("", heading_m.group(1))), 120)
+    title = title or "Interactive Visual"
+
+    node: Dict[str, Any] = {
+        "id": "root",
+        "type": SANDBOX_COMPONENT_TYPE,
+        "title": title,
+        "html": clean_html,
+        "css": clean_css,
+        "js": clean_js,
+        "height": meta.get("height", 320),
+    }
+    if meta.get("caption"):
+        node["caption"] = meta["caption"]
+
+    surface = compile_and_validate_surface_dict(
+        {"rootId": "root", "components": [node], "dataModel": {}},
+        surface_id=surface_id,
+        allowed_doc_ids=allowed_doc_ids if allowed_doc_ids is not None else set(),
+        total_pages_by_doc=total_pages_by_doc if total_pages_by_doc is not None else {},
+        valid_evidence_ids=valid_evidence_ids,
+        default_doc_id=default_doc_id,
+        allow_sandbox_visual=True,
     )
     if surface is None:
         return None, "validation_rejected"
