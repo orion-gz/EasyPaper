@@ -14261,7 +14261,8 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
     button.disabled = !pageMemos.length
   })
   if (!anchorsOnly) {
-    releaseMemoAlignment(pageWrapper)
+    const preserveSpace = !allMemosHidden && pageMemos.some(memo => !memo.hidden && (memo.alignment === 'left' || memo.alignment === 'right'))
+    releaseMemoAlignment(pageWrapper, { preserveSpace })
     pageWrapper.querySelectorAll('.floating-memo').forEach(el => {
       el._memoResizeObserver?.disconnect()
       if (el._memoResizeSaveTimer) clearTimeout(el._memoResizeSaveTimer)
