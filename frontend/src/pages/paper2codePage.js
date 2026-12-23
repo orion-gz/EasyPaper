@@ -11,6 +11,7 @@
 import { icon } from '../icons.js'
 import { skel, skeletonLabel } from '../statusState.js'
 import { t, getLocale, errorMessage } from '../i18n.js'
+import { formatTranslationHtml } from '../textFormat.js'
 import {
   fetchPaper2CodePapersAPI,
   fetchPaper2CodeEligibilityAPI,
@@ -52,6 +53,17 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
+}
+
+/**
+ * Render AI-written prose (summaries, verification notes) with LaTeX and inline code.
+ * Code spans are split off first so a `$` inside code is never read as math.
+ */
+export function renderProseHtml(text) {
+  return String(text ?? '')
+    .split(/`([^`\n]+)`/)
+    .map((part, i) => (i % 2 ? `<code>${escapeHtml(part)}</code>` : formatTranslationHtml(part)))
+    .join('')
 }
 
 /**
@@ -1207,7 +1219,7 @@ function mountPaper2CodePage(root, initialHost) {
 
       const reasonEl = doc.createElement('p')
       reasonEl.className = 'p2c-elig-reason'
-      reasonEl.textContent = elig.reason || t('paper2code:pregen.eligibilityIneligibleFallback')
+      reasonEl.innerHTML = renderProseHtml(elig.reason || t('paper2code:pregen.eligibilityIneligibleFallback'))
 
       const overrideWrap = doc.createElement('label')
       overrideWrap.className = 'p2c-checkbox-row p2c-override-row'
@@ -1233,7 +1245,7 @@ function mountPaper2CodePage(root, initialHost) {
       if (elig?.reason) {
         const reasonEl = doc.createElement('p')
         reasonEl.className = 'p2c-elig-reason'
-        reasonEl.textContent = elig.reason
+        reasonEl.innerHTML = renderProseHtml(elig.reason)
         eligBox.append(reasonEl)
       }
     }
@@ -1651,7 +1663,7 @@ function mountPaper2CodePage(root, initialHost) {
     if (project.overview_summary) {
       const ovSummary = doc.createElement('p')
       ovSummary.className = 'p2c-overview-summary'
-      ovSummary.textContent = project.overview_summary
+      ovSummary.innerHTML = renderProseHtml(project.overview_summary)
       overviewCard.append(ovSummary)
     }
 
@@ -1955,7 +1967,7 @@ function mountPaper2CodePage(root, initialHost) {
         cat.textContent = getVerificationCategoryLabel(note?.category)
         const msg = doc.createElement('span')
         msg.className = 'p2c-verify-note-msg'
-        msg.textContent = String(note?.message || '')
+        msg.innerHTML = renderProseHtml(note?.message)
         item.append(cat, msg)
         details.append(item)
       }
@@ -2370,12 +2382,12 @@ function mountPaper2CodePage(root, initialHost) {
     if (target.type === 'concept' && target.concept.summary) {
       const summaryEl = doc.createElement('p')
       summaryEl.className = 'p2c-concept-summary'
-      summaryEl.textContent = target.concept.summary
+      summaryEl.innerHTML = renderProseHtml(target.concept.summary)
       header.append(summaryEl)
     } else if (target.type === 'full_example' && project.full_example_verification?.summary) {
       const summaryEl = doc.createElement('p')
       summaryEl.className = 'p2c-concept-summary'
-      summaryEl.textContent = project.full_example_verification.summary
+      summaryEl.innerHTML = renderProseHtml(project.full_example_verification.summary)
       header.append(summaryEl)
     }
 

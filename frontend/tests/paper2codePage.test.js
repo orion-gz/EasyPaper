@@ -17,6 +17,7 @@ import {
   resolveFailureBannerError,
   shouldConfirmFullExampleRegenerate,
   getPaper2CodeAiContext,
+  renderProseHtml,
 } from '../src/pages/paper2codePage.js'
 
 function createMemoryStorage() {
@@ -1624,4 +1625,45 @@ test('a dropped progress stream is joined again until the run ends', async (t) =
   assert.equal(editors.length, 1, 'the finished project opens by itself')
   assert.equal(toasts.at(-1).kind, 'success')
   assert.ok(doc.rootPage.querySelector('#p2c-editor-host'))
+})
+
+test('AI prose renders LaTeX and inline code while keeping other text literal', async (t) => {
+  const prevWindow = globalThis.window
+  globalThis.window = { katex: { renderToString: (formula) => `<i>${formula}</i>` } }
+  t.after(() => { globalThis.window = prevWindow })
+
+  const html = renderProseHtml('$\\mu_l$와 `x["$a"] < $b`, Vec<T>, a/__init__.py <img src=x onerror=1>')
+  assert.match(html, /class="katex-inline-wrap"[^>]*><i>\\mu_l<\/i>/)
+  assert.ok(html.includes('<code>x[&quot;$a&quot;] &lt; $b</code>'), html)
+  assert.ok(html.includes('Vec&lt;T&gt;, a/__init__.py &lt;img'), html)
+  assert.equal(renderProseHtml(null), '')
+
+  const docId = 'doc-latex'
+  const { doc, session, host } = setupControllerHarness(t, {
+    fetchImpl: async (url) => {
+      const s = String(url)
+      if (s.endsWith('/api/paper2code/papers')) {
+        return jsonResponse({ papers: [{ doc_id: docId, title: 'PCN', eligible: true, has_project: true }] })
+      }
+      if (s.endsWith(`/api/paper2code/${docId}`)) {
+        return jsonResponse({
+          doc_id: docId,
+          document: { id: docId, title: 'PCN', content_revision: 1, processing_policy: 'inherit' },
+          eligibility: { doc_id: docId, content_revision: 1, status: 'ready', eligible: true, detected_repos: [] },
+          project: { doc_id: docId, status: 'ready', source_type: 'ai_generated', language: 'python', overview_summary: 'Energy $F$', verification_summary: { total: 1, verified: 1, warning: 0, discrepancy: 0 } },
+          concepts: [{ id: 'c1', title: 'Core', summary: 'Layer $L$ via `forward`', original_code: 'x = 1', user_code: null, verification_status: 'verified', verification_notes: [{ severity: 'info', category: 'equation', message: 'Matches $x_l$' }], key_lines: [] }],
+          comments: [],
+        })
+      }
+      return jsonResponse({ messages: [] })
+    },
+  })
+  session.setItem('easypaper_paper2code_doc', docId)
+  await renderPaper2CodePage(host)
+
+  for (const cls of ['p2c-overview-summary', 'p2c-concept-summary', 'p2c-verify-note-msg']) {
+    const el = doc.rootPage.querySelector(`.${cls}`)
+    assert.ok(el?.querySelector('.katex-inline-wrap'), `${cls} should render LaTeX`)
+    assert.equal(el.textContent.includes('$'), false)
+  }
 })
