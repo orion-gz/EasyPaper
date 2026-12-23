@@ -99,11 +99,16 @@
 
     <section class="features wrap" id="features" aria-labelledby="features-title">
       <div class="features-side">
-        <h2 id="features-title" data-i18n="features.title">What you can do with a paper open</h2>
+        <h2 id="features-title" data-i18n="features.title">Read, search and write with your papers</h2>
         <p class="section-lead" data-i18n="features.lead"></p>
         <div class="tabs" role="tablist" aria-orientation="vertical" data-i18n-aria="features.title" aria-label="Features">
           <button type="button" role="tab" id="tab-chat" data-scene="a2ui" aria-selected="true" aria-controls="feature-panel"><span class="mark" data-i18n="scene.a2ui.tab">Document chat</span></button>
+          <button type="button" role="tab" id="tab-brief" data-scene="brief" aria-selected="false" aria-controls="feature-panel" tabindex="-1"><span class="mark" data-i18n="scene.brief.tab">Papers at a glance</span></button>
+          <button type="button" role="tab" id="tab-explain" data-scene="explain" aria-selected="false" aria-controls="feature-panel" tabindex="-1"><span class="mark" data-i18n="scene.explain.tab">Figure and equation explanations</span></button>
           <button type="button" role="tab" id="tab-annotate" data-scene="annotate" aria-selected="false" aria-controls="feature-panel" tabindex="-1"><span class="mark" data-i18n="scene.annotate.tab">Highlights and notes</span></button>
+          <button type="button" role="tab" id="tab-search" data-scene="search" aria-selected="false" aria-controls="feature-panel" tabindex="-1"><span class="mark" data-i18n="scene.search.tab">Search and ask your library</span></button>
+          <button type="button" role="tab" id="tab-related" data-scene="related" aria-selected="false" aria-controls="feature-panel" tabindex="-1"><span class="mark" data-i18n="scene.related.tab">Related work</span></button>
+          <button type="button" role="tab" id="tab-writing" data-scene="writing" aria-selected="false" aria-controls="feature-panel" tabindex="-1"><span class="mark" data-i18n="scene.writing.tab">Writing assistant</span></button>
           <button type="button" role="tab" id="tab-graph" data-scene="graph" aria-selected="false" aria-controls="feature-panel" tabindex="-1"><span class="mark" data-i18n="scene.graph.tab">Research graph</span></button>
           <button type="button" role="tab" id="tab-whiteboard" data-scene="whiteboard" aria-selected="false" aria-controls="feature-panel" tabindex="-1"><span class="mark" data-i18n="scene.whiteboard.tab">Whiteboard</span></button>
           <button type="button" role="tab" id="tab-paper2code" data-scene="paper2code" aria-selected="false" aria-controls="feature-panel" tabindex="-1"><span class="mark" data-i18n="scene.paper2code.tab">Paper2Code</span></button>
@@ -142,6 +147,18 @@
           <dd><span data-i18n="more.refs.text"></span> <a href="https://github.com/orion-gz/EasyPaper/blob/main/docs/features/reference-analysis.md" data-i18n="more.guide">Guide</a></dd>
         </div>
         <div>
+          <dt data-i18n="more.translate.title">Glossary and translation quality</dt>
+          <dd data-i18n="more.translate.text"></dd>
+        </div>
+        <div>
+          <dt data-i18n="more.cite.title">Citations and export</dt>
+          <dd data-i18n="more.cite.text"></dd>
+        </div>
+        <div>
+          <dt data-i18n="more.zotero.title">Zotero sync</dt>
+          <dd data-i18n="more.zotero.text"></dd>
+        </div>
+        <div>
           <dt data-i18n="more.lab.title">Lab Mode</dt>
           <dd><span data-i18n="more.lab.text"></span> <a data-doc-ko="docs/lab-mode.ko.md" data-doc-en="docs/lab-mode.md" href="https://github.com/orion-gz/EasyPaper/blob/main/docs/lab-mode.md" data-i18n="more.guide">Guide</a></dd>
         </div>
@@ -150,12 +167,16 @@
           <dd><span data-i18n="more.remote.text"></span> <a href="https://github.com/orion-gz/EasyPaper/blob/main/docs/desktop-remote-server.md" data-i18n="more.guide">Guide</a></dd>
         </div>
         <div>
-          <dt data-i18n="more.search.title">Search and command palette</dt>
+          <dt data-i18n="more.search.title">Command palette and task center</dt>
           <dd><span data-i18n="more.search.text"></span> <kbd>Ctrl</kbd> <kbd>K</kbd></dd>
         </div>
         <div>
           <dt data-i18n="more.backup.title">Export and backup</dt>
           <dd><span data-i18n="more.backup.text"></span> <a href="https://github.com/orion-gz/EasyPaper/blob/main/docs/user-data-transfer.md" data-i18n="more.guide">Guide</a></dd>
+        </div>
+        <div>
+          <dt data-i18n="more.languages.title">Interface languages</dt>
+          <dd data-i18n="more.languages.text"></dd>
         </div>
       </dl>
     </section>
