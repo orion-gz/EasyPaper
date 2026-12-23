@@ -10497,6 +10497,9 @@
   "chat:panel.waiting": {
     "description": "AI panel typing indicator while the local AI provider is busy with another answer and this request is queued."
   },
+  "chat:panel.reading": {
+    "description": "AI panel typing indicator while the AI reads more pages of the document before it answers. {{pages}} is a list of page numbers and ranges such as 6, 8–9."
+  },
   "chat:panel.stopped": {
     "description": "Toast after the user stops a streaming answer in the AI panel."
   },

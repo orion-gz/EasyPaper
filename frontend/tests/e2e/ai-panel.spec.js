@@ -499,6 +499,23 @@ test('queued event shows the waiting label until the answer starts', async ({ pa
   expect(pending).toBeNull()
 })
 
+test('the pages the AI reads before it answers are shown', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await controlChatStream(page)
+  await ask(page, 'How do 2.2 and 3.1 differ?')
+  const typing = page.locator('#ai-panel-messages .temp-typing')
+  await page.evaluate(() => window.__pushChat('event: reading\ndata: {"pages":[6,8,9]}\n\n'))
+  await expect(typing).toHaveText('p.6, 8–9 읽는 중…')
+  await page.evaluate(() => window.__pushChat('event: reading\ndata: {"pages":[11]}\n\n'))
+  await expect(typing).toHaveText('p.11 읽는 중…')
+  await page.evaluate(() => { window.__pushChat('event: answer\ndata: {"delta":"They differ"}\n\nevent: done\ndata: {}\n\n'); window.__endChat() })
+  await expect(assistant(page)).toHaveText(/They differ/)
+  await expect(typing).toHaveCount(0)
+})
+
 test('an answer that fails midway can be asked again and leaves no half answer behind', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await setupPanel(page)

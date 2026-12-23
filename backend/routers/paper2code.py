@@ -22,11 +22,13 @@ from services.context_retrieval import restore_evidence, retrieve_context, valid
 from services.conversations import (
     conversation_title, create_conversation, drop_messages_after, message_key, require_conversation,
 )
+from services.document_outline import document_outline, sections_in_question
 from services.document_policy import build_assistant_prompt
 from services.document_tasks import get_task
-from services.llm_client import (AnswerRestart, ephemeral_session_id, get_sent_evidence, live_tokens,
-                                 stream_with_override)
+from services.llm_client import (OLLAMA_CONTEXT_BUDGET_CHARS, AnswerRestart, ephemeral_session_id, get_sent_evidence, live_tokens,
+                                 resumed_evidence, stream_with_override)
 from services.ownership import require_owned_document as require_document_owner
+from services.page_reading import PageReader, PagesRequested, reading_prompt, strip_requests
 from services.processing_policy import ensure_processing_allowed, provider_is_local
 from services.generation_errors import chat_error_payload
 from services.rate_limiter import enforce_rate_limit
@@ -990,12 +992,18 @@ async def stream_paper2code_chat(
     content_revision = int(session.get("content_revision") or 1)
     clean_question = req.question.strip()
 
+    outline = await asyncio.to_thread(
+        document_outline, pages, session.get("pdf_path") or "", session.get("content_kind") or "pdf")
+    asked_sections = sections_in_question(clean_question, outline, retrieval_page)
+    may_request_pages = bool(pages) and effective_provider != "ollama"
     context_result = retrieve_context(
         doc_id,
         pages,
         clean_question,
         current_page=retrieval_page,
         content_revision=content_revision,
+        sections=asked_sections,
+        **({"budget": OLLAMA_CONTEXT_BUDGET_CHARS} if effective_provider == "ollama" else {}),
     )
 
     # 새 대화는 거절될 수 있는 검사가 다 끝난 뒤에 만든다(빈 대화가 목록에 남지 않게).
@@ -1021,6 +1029,8 @@ async def stream_paper2code_chat(
         "line comments, and quoted lines) AND the paper evidence blocks. "
         "Clearly distinguish the paper's stated algorithm/equations from any user edits or practical implementation details."
     )
+    if may_request_pages:
+        system_prompt += f"\n\n{reading_prompt(outline, total_pages)}"
 
     prior_messages = [{"role": row["role"], "content": row["content"]} for row in prior_rows[-_MAX_CHAT_HISTORY_TURNS:]]
 
@@ -1052,18 +1062,30 @@ async def stream_paper2code_chat(
             evidence_pages = {**get_sent_evidence(session_key, active_provider),
                               **{item["evidence_id"]: item["page_num"] for item in context_result.evidence}}
             raw_output = shown = ""
-            async for token in live_tokens(stream_with_override(
-                system_prompt,
-                history_messages,
-                provider=req_provider,
-                model=req_model,
-                effort=req_effort,
-                session_id=session_key,
-                is_chat=True,
-                usage_label="paper2code_chat",
-                turn_header=code_ctx_block,
-                turn_evidence=context_result.evidence,
-            )):
+            reader = PageReader(
+                doc_id, pages, content_revision, context_result.evidence,
+                earlier=resumed_evidence(session_key, active_provider), omitted=context_result.omitted_pages,
+                can_request=may_request_pages, sections=asked_sections)
+
+            def ask(reading_header, turn_evidence, messages):
+                return live_tokens(stream_with_override(
+                    system_prompt,
+                    messages,
+                    provider=req_provider,
+                    model=req_model,
+                    effort=req_effort,
+                    session_id=session_key,
+                    is_chat=True,
+                    usage_label="paper2code_chat",
+                    turn_header="\n\n".join(filter(None, [code_ctx_block, reading_header])),
+                    turn_evidence=turn_evidence,
+                ))
+
+            async for token in reader.answer(history_messages, ask):
+                if isinstance(token, PagesRequested):
+                    evidence_pages.update({item["evidence_id"]: item["page_num"] for item in reader.evidence})
+                    yield _sse("reading", {"pages": token.pages})
+                    continue
                 if isinstance(token, AnswerRestart):
                     raw_output = shown = ""
                     yield _sse("answer_replace", {"text": ""})
@@ -1073,10 +1095,10 @@ async def stream_paper2code_chat(
                     yield _sse("answer", {"delta": live[len(shown):]})
                     shown = live
 
-            answer = raw_output.strip()
+            answer = strip_requests(raw_output).strip()
             # A resumed CLI session may cite evidence it received in earlier turns.
-            evidence = list(context_result.evidence) + restore_evidence(
-                doc_id, pages, content_revision, answer, context_result.evidence,
+            evidence = reader.evidence + restore_evidence(
+                doc_id, pages, content_revision, answer, reader.evidence,
                 get_sent_evidence(session_key, active_provider),
             )
             assistant_content, cited_evidence, verification = validate_evidence_citations(answer, evidence)

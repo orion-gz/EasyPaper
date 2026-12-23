@@ -86,6 +86,7 @@
   "panel.deleteConfirm": "「{{title}}」を削除しますか？論文は削除されず、この会話とメッセージのみが削除されます。この操作は元に戻せません。",
   "panel.cancel": "キャンセル",
   "panel.waiting": "別の回答が完了するのを待っています…",
+  "panel.reading": "p.{{pages}} を読んでいます…",
   "panel.stopped": "回答の生成を停止しました。",
   "panel.copy": "コピー",
   "panel.copied": "クリップボードにコピーしました。",

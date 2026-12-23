@@ -86,6 +86,7 @@
   "panel.deleteConfirm": "Delete \"{{title}}\"? Only this conversation and its messages are deleted, not the paper, and they cannot be recovered.",
   "panel.cancel": "Cancel",
   "panel.waiting": "Waiting for another answer to finish…",
+  "panel.reading": "Reading p.{{pages}}…",
   "panel.stopped": "Answer generation stopped.",
   "panel.copy": "Copy",
   "panel.copied": "Copied to clipboard.",

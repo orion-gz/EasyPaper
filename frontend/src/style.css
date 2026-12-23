@@ -3659,8 +3659,10 @@ body.light-theme .chat-messages::-webkit-scrollbar-thumb:hover {
   max-width: 88%;
   animation: chatBubbleFade 0.25s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
+/* The evidence card is position:fixed, so the entrance transform must end at once.
+   `animation: none` would replay the entrance when the pointer leaves. */
 .chat-message:has(.chat-page-citation:hover, .chat-page-citation:focus-visible) {
-  animation: none;
+  animation-duration: 0s;
 }
 
 .chat-message.assistant {
@@ -4401,6 +4403,10 @@ code.math-pending {
 }
 .custom-select-picker .provider-picker-panel {
   min-width: max(100%, 180px);
+}
+/* A fixed panel resolves 100% against the viewport, so match the model picker instead. */
+.custom-select-picker .provider-picker-panel.is-fixed-floating {
+  min-width: 240px;
 }
 .custom-select-picker.open-upward .provider-picker-panel {
   top: auto;
@@ -6595,6 +6601,8 @@ body.light-theme .floating-memo-render code {
   overflow: auto;
   gap: 14px;
 }
+/* 드롭다운 패널이 다이얼로그 경계에서 잘리지 않게 한다. */
+.custom-confirm-modal:has(.custom-select-picker) { overflow: visible; }
 .custom-confirm-modal-wrapper.active .custom-confirm-modal {
   transform: scale(1);
 }
