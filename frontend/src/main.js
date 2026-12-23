@@ -78,7 +78,7 @@ import { applyDesktopUpdate } from './desktopUpdate.js'
 import { renderReleaseNotes, installReleaseNotesLinks } from './releaseNotes.js'
 import './styles/release-notes.css'
 import { pageCoordinates } from './pdfCoordinates.js'
-import { mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange, sentenceCharParts, contiguousSentenceBounds, fillUnmappedRanges } from './pdfSentenceGeometry.js'
+import { mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange, sentenceCharParts, contiguousSentenceBounds, fillUnmappedRanges, equationPieces, equationDisplayRect, isFormulaText } from './pdfSentenceGeometry.js'
 import './styles/shell.css'
 import './styles/library-page.css'
 import './styles/research-graph.css'
@@ -95,7 +95,7 @@ import { defaultDocumentType, loadDocumentTypeOptions, saveDocumentTypeOptions, 
 import DOMPurify from 'dompurify'
 import { mountArticleViewer } from './articleViewer.js'
 import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, getFullChangelogAPI, listConversationsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, getGlossaryAPI, saveGlossaryAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
-import { sourceMappingRects, refreshTextLayerGeometry, loadPDF, renderScrollView, scrollToPage, reRenderAll, clearPdfTextRecoveryCache, getScale, getTotalPages, getPDFOutline, getPDFPageDimensions, renderFigureCrop, renderRegionDataUrl } from './pdfViewer.js'
+import { sourceMappingRects, getPageEquationPieces, refreshTextLayerGeometry, loadPDF, renderScrollView, scrollToPage, reRenderAll, clearPdfTextRecoveryCache, getScale, getTotalPages, getPDFOutline, getPDFPageDimensions, renderFigureCrop, renderRegionDataUrl } from './pdfViewer.js'
 import { getPageCacheStats, clearAllPageCaches } from './pdfPageCache.js'
 import { invalidateLibraryGetCache, fetchLibrary, fetchLibraryDoc, fetchLibraryFolders, createLibraryFolder, updateLibraryFolder, deleteLibraryFolder, moveLibraryDocuments, deleteLibraryDoc, fetchLibraryTranslation, fetchLibraryDocImages, resolveFigureReference, updateLibraryDocMetadata, updateLibraryDocTitle, updateLibraryTranslation, fetchLibraryTrash, restoreLibraryDoc, emptyLibraryTrash, deleteLibraryDocPermanently, searchLibrary, exportAnnotatedPdf, fetchLibraryReferences, resolveLibraryReference, fetchPrimer, regeneratePrimer, fetchLibraryBibliography, fetchLibraryGraph, fetchGraphNodeQuestions, searchGraphNodes, upsertLibraryGraphLink, deleteLibraryGraphLink, respondLibraryGraphSuggestion, resyncLibraryGraph, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibraryHeatmapMatrix, fetchLibraryGaps, sendReadingHeartbeat, fetchPaperTagOntology, updatePaperTags, reclassifyPaperTags } from './library.js'
 import { ensureLocalResourceIds, hasPendingAnnotationSync, recordLocalResourceChange, syncDocumentAnnotations } from './annotationSync.js'
@@ -17130,16 +17130,20 @@ function renderFigureRefOverlayLayer(textLayerDiv, pageNum) {
   }
 }
 
+function equationsOverlap(a, b) {
+  const vOverlap = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top)
+  const hOverlap = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left)
+  if (vOverlap <= 0 || hOverlap <= 0) return false
+  const minH = Math.max(0.1, Math.min(a.height, b.height))
+  const minW = Math.max(0.1, Math.min(a.width, b.width))
+  return (vOverlap / minH) >= 0.4 && (hOverlap / minW) >= 0.25
+}
+
 function collectDirectPageEquations(textLayerDiv, pageNum) {
   const results = []
-  const overlapEnough = (a, b) => {
-    const vOverlap = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top)
-    const hOverlap = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left)
-    if (vOverlap <= 0 || hOverlap <= 0) return false
-    const minH = Math.max(0.1, Math.min(a.height, b.height))
-    const minW = Math.max(0.1, Math.min(a.width, b.width))
-    return (vOverlap / minH) >= 0.4 && (hOverlap / minW) >= 0.25
-  }
+
+  // 라벨 없는 이미지는 번호 없는 수식일 수도 있으므로 Figure/Table만 본다.
+  const figures = (state.documentImages || []).filter(img => img.page === pageNum && /^(?:Figure|Table)\b/.test(img.label || ''))
 
   for (const img of (state.documentImages || [])) {
     if (img.page !== pageNum) continue
@@ -17184,12 +17188,38 @@ function collectDirectPageEquations(textLayerDiv, pageNum) {
         caption: null,
         unnumberedEquation: true,
       }
-      if (results.some(existing => overlapEnough(existing, candidate))) continue
+      // 링크, 표의 행, 차트 글자도 수학 기호 때문에 수식 줄로 잡힌다. 문장 분할은 그대로 두고 박스만 만들지 않는다.
+      // 문장 경계가 줄을 자르면("…/forum?" + "id=9") 조각만으로는 구분할 수 없어 줄 전체를 본다.
+      if (!isFormulaText(r.lineText || r.text || '')) continue
+      if ([...results, ...figures].some(existing => equationsOverlap(existing, candidate))) continue
       results.push(candidate)
     }
   }
 
   return results
+}
+
+// 화면에 그릴 수식 영역(%). 원본 박스에서 수식 번호("(2)")와 딸려 온 본문 줄을 뺀다.
+// target 자체는 설명 캐시 키로 쓰이므로 바꾸지 않는다.
+function equationDisplayRects(targets, textLayerDiv, pageNum) {
+  const vtm = state.virtualTextMaps?.[pageNum]
+  const coordinates = pageCoordinates(textLayerDiv.closest('.pdf-page-inner') || textLayerDiv)
+  if (!vtm || !(coordinates.width > 0) || !(coordinates.height > 0)) return targets
+  const runs = vtm.spans.filter(span => span.charStart !== undefined).map(span => ({
+    start: span.charStart, end: span.charEnd, rect: coordinates.rectToLocal(span.el.getBoundingClientRect()),
+  }))
+  const pieces = equationPieces(vtm.fullText, runs, (start, end) => getSentenceRects({ charParts: [{ start, end }] }, vtm, textLayerDiv))
+  const labels = targets.map(target => target.label)
+  return targets.map(target => equationDisplayRect(target, labels, pieces, coordinates.width, coordinates.height))
+}
+
+// 미리보기 크롭 영역. 참조 표기로 열면 수식이 있는 쪽이 화면에 없을 수 있어 PDF에서 바로 읽는다.
+async function figurePreviewRegion(target) {
+  if (figureTargetKind(target) !== 'equation') return target
+  const text = await getPageEquationPieces(target.page).catch(() => null)
+  if (!text) return target
+  const labels = (state.documentImages || []).filter(img => img.page === target.page && typeof img.label === 'string').map(img => img.label)
+  return equationDisplayRect(target, labels, text.pieces, text.width, text.height)
 }
 
 function renderDirectEquationTriggers(textLayerDiv, pageNum) {
@@ -17206,16 +17236,21 @@ function renderDirectEquationTriggers(textLayerDiv, pageNum) {
   if (!equations.length) return
 
   const frag = document.createDocumentFragment()
-  for (const target of equations) {
+  const displayRects = equationDisplayRects(equations, textLayerDiv, pageNum)
+  const numbered = displayRects.filter((_, index) => !isUnnumberedEquationTarget(equations[index]))
+  for (const [index, target] of equations.entries()) {
+    const display = displayRects[index]
+    // 원본 박스가 수식 중간에서 시작하면 앞부분이 번호 없는 수식으로 한 번 더 잡힌다.
+    if (isUnnumberedEquationTarget(target) && numbered.some(rect => equationsOverlap(rect, display))) continue
     const region = document.createElement('div')
     region.className = 'pdf-equation-region'
-    if (target.top < 4.5) region.classList.add('is-near-top')
+    if (display.top < 4.5) region.classList.add('is-near-top')
     region.dataset.eqPage = String(pageNum)
     region.dataset.eqKey = figureTargetKey(target)
-    region.style.left = `${target.left}%`
-    region.style.top = `${target.top}%`
-    region.style.width = `${target.width}%`
-    region.style.height = `${target.height}%`
+    region.style.left = `${display.left}%`
+    region.style.top = `${display.top}%`
+    region.style.width = `${display.width}%`
+    region.style.height = `${display.height}%`
 
     const btn = document.createElement('button')
     btn.type = 'button'
@@ -17627,7 +17662,7 @@ function renderFigurePreviewImages(tooltip, targets, requestId, { keepExisting =
     const loadingEl = itemEl.querySelector('.figure-preview-tooltip-loading')
     const imgEl = itemEl.querySelector('.figure-preview-tooltip-img')
     try {
-      const dataUrl = await renderFigureCrop(target.page, target, {
+      const dataUrl = await renderFigureCrop(target.page, await figurePreviewRegion(target), {
         displayWidth,
         signal: controller.signal,
       })
@@ -19300,7 +19335,7 @@ function segmentPdfElements(container, pageNum) {
         nextRanges.push({
           start: overlapStart, end: overlapEnd, charStart: overlapStart, charEnd: overlapEnd,
           sentenceIdx: 10000 + overlapStart, originalSentenceIdx: sent.sentenceIdx,
-          text: fullText.substring(overlapStart, overlapEnd), isEquation: true
+          text: fullText.substring(overlapStart, overlapEnd), isEquation: true, lineText: eq.text
         });
         if (sent.charEnd > overlapEnd) {
           nextRanges.push({ ...sent, charStart: overlapEnd, start: overlapEnd, text: fullText.substring(overlapEnd, sent.charEnd) });

@@ -211,6 +211,13 @@ _IMAGES_CACHE_SUFFIX = "_images_extract.json"
 _PROVISIONAL_IMAGES_SUFFIX = "_provisional_images.json"
 # Invalidate labels extracted before chapter-qualified figure numbers were supported.
 IMAGES_LABEL_VERSION = 5
+_RULE_LABEL_VERSION = 6
+
+
+def images_label_version(engine: str | None) -> int:
+    """Marker and MinerU find equations with a model, so a change to our own
+    detection rules must not throw away their expensive results."""
+    return IMAGES_LABEL_VERSION if engine in {"marker", "mineru"} else _RULE_LABEL_VERSION
 
 
 def _images_cache_path(doc_id: str, content_revision: int = 1) -> str:
@@ -236,7 +243,7 @@ def get_cached_images(doc_id: str, pdf_path: str, engine: str | None = None,
             data = json.load(f)
         if (
             data.get("cache_schema_version") != PAGES_CACHE_SCHEMA_VERSION
-            or data.get("images_label_version") != IMAGES_LABEL_VERSION
+            or data.get("images_label_version") != images_label_version(expected_engine)
             or int(data.get("content_revision") or 1) != revision
             or data.get("pdf_fingerprint") != pdf_fingerprint(pdf_path)
             or data.get("parser_engine") != expected_engine
@@ -262,7 +269,7 @@ def save_images_cache(doc_id: str, pdf_path: str, images: list, engine: str | No
             actual_version = version
         atomic_write_text(_images_cache_path(doc_id, revision), json.dumps({
             "cache_schema_version": PAGES_CACHE_SCHEMA_VERSION,
-            "images_label_version": IMAGES_LABEL_VERSION,
+            "images_label_version": images_label_version(actual_engine),
             "content_revision": revision,
             "pdf_fingerprint": pdf_fingerprint(pdf_path),
             "parser_engine": actual_engine,

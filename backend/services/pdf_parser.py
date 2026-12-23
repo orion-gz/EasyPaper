@@ -1879,8 +1879,10 @@ def _looks_like_prose(text: str) -> bool:
     # 만족해 산문으로 오판되고, 정작 그 줄에 붙어야 할 수식 번호 "(9)"만
     # 따로 떨어져 나가 번호 하나만 확대된 아주 작은 오버레이가 되던 문제가
     # 실제 논문 PDF에서 재현됨.
-    if _MATH_OPERATOR_RE.search(text):
-        return False
+    return not _MATH_OPERATOR_RE.search(text) and _is_wordy(text)
+
+
+def _is_wordy(text: str) -> bool:
     words = text.split()
     if len(words) < _EQ_PROSE_MIN_WORDS:
         return False
@@ -1890,6 +1892,35 @@ def _looks_like_prose(text: str) -> bool:
         return False
     long_words = [w for w in alpha_words if len(w) >= 3]
     return len(long_words) >= len(alpha_words) * _EQ_PROSE_MIN_LONG_WORD_RATIO
+
+
+# 수식 번호 판정에만 쓰는 넓은 연산자 집합(∼, ⟨부등호⟩, + 등 포함).
+_EQ_BODY_OPERATOR_RE = re.compile(r"[=<>+~\u2200-\u22ff]")
+_EQ_MARGIN_TOLERANCE = 4.0
+
+
+def _is_equation_number(bbox: tuple, body: str, lines: List[tuple], prose_rights: List[float]) -> bool:
+    """줄 끝의 "(3)"이 수식 번호인지, 표 칸("Few-Shot (8)")·본문("... and (3)")·
+    위첨자("h(2)")인지 가린다. body는 같은 줄에서 번호 앞에 있는 텍스트다."""
+    def is_math(text: str) -> bool:
+        return bool(_EQ_BODY_OPERATOR_RE.search(text) and re.search(r"[^\W\d_]", text)) and not _is_wordy(text)
+
+    if body.strip():
+        # 번호는 수식과 떨어져 있다. 붙어 있으면 "f(1)" 같은 인자나 위첨자다.
+        return body[-1].isspace() and (is_math(body) or not re.search(r"\w", body))
+
+    row = [
+        (ln, text) for ln, text in lines
+        if ln != bbox and text and ln[2] <= bbox[0] + 2 and _vertical_overlap_ratio(bbox, ln) >= _EQ_ABSORB_MIN_VOVERLAP
+    ]
+    height = bbox[3] - bbox[1]
+    gap = bbox[0] - max((ln[2] for ln, _ in row), default=float("-inf"))
+    if any(_is_wordy(text) and bbox[0] - ln[2] < height for ln, text in row):
+        return False  # 문장이 "(3)"으로 끝난 줄
+    # 번호는 단의 오른쪽 끝에 맞춰 놓인다. 본문 줄이 없어 끝을 모르면 믿는다.
+    if not prose_rights or any(abs(bbox[2] - right) <= _EQ_MARGIN_TOLERANCE for right in prose_rights):
+        return True
+    return gap >= height and any(is_math(text) for _, text in row)
 
 
 def _vertical_overlap_ratio(a: list, b: list) -> float:
@@ -1930,7 +1961,7 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
 
     all_lines = []  # (x0, y0, x1, y1) - 페이지 내 모든 텍스트 줄
     line_texts: Dict[tuple, str] = {}  # bbox -> 그 줄의 텍스트 (산문 판별용)
-    candidates = []  # (line_bbox, number)
+    numbered = {}  # line_bbox -> (number, 번호 앞 텍스트). 겹쳐 찍힌 같은 줄은 하나로 센다.
     column_blocks = []  # _detect_two_column이 기대하는 (x0,y0,x1,y1,text) 블록 목록
     for b in blocks:
         block_text_parts = []
@@ -1947,7 +1978,7 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
                 continue
             m = _EQUATION_LINE_RE.search(line_text)
             if m and m.group(1):
-                candidates.append((bbox, m.group(1)))
+                numbered[bbox] = (m.group(1), line_text[:m.start()])
                 continue  # 번호 붙은 줄 자신은 아래 본문 bbox 계산에서 제외
             if body_bbox is None:
                 body_bbox = list(bbox)
@@ -1972,6 +2003,13 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
         # 나머지 줄들은 여전히 진짜 컬럼 신호이기 때문).
         if body_bbox is not None:
             column_blocks.append((body_bbox[0], body_bbox[1], body_bbox[2], body_bbox[3], "".join(block_text_parts)))
+
+    texts = [(ln, line_texts[tuple(ln)]) for ln in all_lines]
+    prose_rights = [ln[2] for ln, text in texts if ln[2] - ln[0] >= page_width * 0.2 and _is_wordy(text)]
+    candidates = [
+        (bbox, number) for bbox, (number, body) in numbered.items()
+        if _is_equation_number(bbox, body, texts, prose_rights)
+    ]  # (line_bbox, number)
 
     # 2단 레이아웃인 페이지에서만 좌/우 컬럼을 구분해 흡수를 제한한다(아래
     # same_column 헬퍼). 1단 레이아웃 논문은 수식 본문이 왼쪽에서 시작해
