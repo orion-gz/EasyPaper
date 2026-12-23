@@ -1,4 +1,4 @@
-from fastapi import Request, APIRouter, HTTPException, Depends, Query
+from fastapi import Request, APIRouter, BackgroundTasks, HTTPException, Depends, Query
 from fastapi.responses import FileResponse, Response
 from pathlib import Path
 from datetime import date
@@ -233,11 +233,15 @@ async def empty_library_trash(
 
 @router.get("/library/command-search")
 async def command_search(
+    background: BackgroundTasks,
     q: str = Query(default="", max_length=200),
     document_mode: Literal["research", "general"] = "research",
     current_user: str = Depends(get_current_user),
 ):
     from services.workspace_search import search_workspace
+    if not q.strip():  # the palette just opened: catch up on synced or imported documents before the user types
+        from services.library_passages import index_missing_documents
+        background.add_task(index_missing_documents, current_user)
     return {"results": await asyncio.to_thread(search_workspace, current_user, q, document_mode)}
 
 

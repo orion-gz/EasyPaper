@@ -92,24 +92,42 @@ body.ai-panel-resizing iframe { pointer-events: none; }
 
 .ai-panel-messages { flex: 1 1 auto; min-height: 0; }
 
-/* ── Answer error card (errorCard.js) ── */
+/* ── Answer error (errorCard.js) ── */
+.chat-message:has(> .chat-error-card) { width: 100%; max-width: 460px; }
 .chat-error-card {
-  display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px;
-  border: 1px solid var(--border-strong); border-radius: var(--radius-md);
-  background: var(--bg-elevated); color: var(--text-primary);
+  --error-tint: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  --error-line: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  display: flex; flex-direction: column; padding: 16px; border-radius: var(--radius-lg); background: var(--error-tint);
+  font-size: 13px; line-height: 1.6; color: var(--text-subtle-readable); overflow-wrap: anywhere;
 }
-.chat-error-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
-.chat-error-head svg { flex-shrink: 0; color: var(--warning); }
-.chat-error-provider { margin-inline-start: auto; font-size: 11px; color: var(--text-muted); }
-.chat-message .chat-error-card p { margin: 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
-.chat-message .chat-error-card .chat-error-reset { font-size: 12px; color: var(--text-secondary); }
-.chat-error-command { align-self: flex-start; padding: 3px 8px; border-radius: var(--radius-sm); background: var(--bg-hover); font-family: var(--font-mono); font-size: 12px; user-select: all; }
-.chat-error-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.chat-error-actions .chat-retry-message-btn { margin-top: 0; }
-.chat-error-actions .chat-retry-message-btn:hover { background: var(--bg-hover); }
-.chat-error-detail { font-size: 12px; color: var(--text-secondary); }
-.chat-error-detail summary { cursor: pointer; }
-.chat-message .chat-error-card .chat-error-detail pre { margin: 6px 0 0; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 11px; line-height: 1.5; }
+.chat-error-card:lang(ko) { word-break: keep-all; }
+.chat-error-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; column-gap: 12px; }
+.chat-error-title { font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--text-primary); }
+.chat-error-provider { font-size: 12px; }
+.chat-error-text { margin-top: 4px; text-wrap: pretty; }
+.chat-error-reset, .chat-error-command {
+  display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; margin-top: 12px; font-size: 12px;
+}
+.chat-error-reset { padding-top: 12px; border-top: 1px solid var(--error-line); }
+.chat-error-reset-time { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.chat-error-command { padding: 8px 12px; border: 1px solid var(--error-line); border-radius: var(--radius-md); background: transparent; font: inherit; font-size: 12px; color: inherit; text-align: start; cursor: pointer; transition: background-color 120ms ease; }
+.chat-error-command:hover { background: var(--error-line); color: var(--text-primary); }
+.chat-message .chat-error-card code { padding: 0; border: 0; background: none; color: var(--text-primary); }
+.chat-error-actions { display: flex; flex-wrap: wrap; gap: 4px 0; margin-top: 16px; }
+.chat-error-actions:empty { display: none; }
+.chat-error-actions button {
+  display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-md); background: transparent;
+  color: inherit; font: inherit; font-size: 13px; font-weight: 500; line-height: 1; cursor: pointer; transition: background-color 120ms ease, color 120ms ease;
+}
+.chat-error-actions button:not(:first-child):hover { background: var(--error-line); color: var(--text-primary); }
+.chat-error-actions button:first-child { background: var(--control-accent); color: var(--on-accent); }
+.chat-error-actions button:first-child:hover { filter: brightness(1.08); }
+.chat-error-actions .chat-error-detail-toggle { margin-inline-start: auto; margin-inline-end: -8px; padding: 0 8px; font-size: 12px; font-weight: 400; }
+.chat-error-detail-toggle svg { transition: transform 160ms ease-out; }
+.chat-error-detail-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.chat-error-card button:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 2px; }
+.chat-error-detail { max-height: 160px; margin-top: 12px; overflow-y: auto; font-size: 12px; white-space: pre-wrap; }
+@media (prefers-reduced-motion: reduce) { .chat-error-card button, .chat-error-detail-toggle svg { transition: none; } }
 .ai-panel-composer { flex-shrink: 0; }
 /* A board can bring a dozen papers: three rows, and half of the fourth to show that they scroll. */
 .ai-panel-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; max-height: 108px; overflow-y: auto; }

@@ -49,7 +49,9 @@ Switch between local use and a remote EasyPaper server in the desktop app. Sync 
 
 - Background OCR and analysis, collapsible outline, return to the previous reading position, and focus reading
 - Reference preview cards and reading priorities, pinnable figure, table, and equation previews, and pinned PDF regions
-- Workspace search and command palette (`Ctrl/Cmd+K`), with document processing progress and retries in the task center
+- Workspace search and command palette (`Ctrl/Cmd+K`) that also look inside documents and their translations, and library-wide questions answered with links to the source pages
+- Your own glossary, for terms that should always be translated your way
+- Document processing progress and retries in the task center
 - Markdown memos with margin alignment and ZIP backup and import for documents, translations, chats, annotations, and reading history
 
 ## Quick start

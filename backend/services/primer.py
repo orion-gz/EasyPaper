@@ -741,14 +741,38 @@ def build_document_profile(doc_id: str, target_lang: str = "ko") -> str:
     return "\n".join(line for line in lines if line.strip())[:PROFILE_CHARS]
 
 
+def _term_on_page(source: str, page_text: str) -> bool:
+    # A PDF line break may split a multi-word term.
+    words = r"\s+".join(re.escape(word) for word in source.split())
+    return bool(re.search(rf"(?<![A-Za-z0-9]){words}(?:e?s)?(?![A-Za-z0-9])", page_text, re.IGNORECASE))
+
+
+def _user_glossary(doc_id: str, target_lang: str) -> list[dict]:
+    """문서 주인이 설정에서 정한 용어."""
+    from services.db import db_get_document, db_get_glossary
+    from services.languages import normalize_document_language
+    doc = db_get_document(doc_id)
+    if not doc:
+        return []
+    try:
+        lang = normalize_document_language(target_lang, allow_legacy=True)
+    except ValueError:
+        return []
+    return db_get_glossary(doc["username"]).get(lang, [])
+
+
 def build_glossary(doc_id: str, page_text: str, target_lang: str = "ko", limit: int = 15) -> str:
-    """briefing 용어집 중 이 페이지에 나오는 용어만 '원어 → 번역어' 줄로 만든다."""
-    # ponytail: 문서당 briefing 한 번에서 뽑은 용어만 쓴다. 페이지 키워드·챕터 용어에는
+    """이 페이지에 나오는 용어만 '원어 → 번역어' 줄로 만든다. 사용자가 정한 용어가 briefing 용어보다 앞선다."""
+    # ponytail: briefing 용어는 문서당 briefing 한 번에서 뽑은 것만 쓴다. 페이지 키워드·챕터 용어에는
     # 번역어가 없어 뺐다. 긴 책에서 부족하면 챕터 요약 프롬프트에도 glossary를 받는다.
-    briefing = _cached_briefing(doc_id, target_lang, any_lang=False) if doc_id else None
-    lines = [
-        f"{term['source']} → {term['target']}"
-        for term in (briefing or {}).get("glossary") or []
-        if re.search(rf"(?<![A-Za-z0-9]){re.escape(term['source'])}(?![A-Za-z0-9])", page_text, re.IGNORECASE)
-    ]
-    return "\n".join(lines[:limit])
+    if not doc_id:
+        return ""
+    user_terms = _user_glossary(doc_id, target_lang)
+    briefing = _cached_briefing(doc_id, target_lang, any_lang=False) or {}
+    own = {term["source"].casefold() for term in user_terms}
+    lines = [f"{t['source']} → {t['target']}" for t in user_terms if _term_on_page(t["source"], page_text)][:40]
+    lines += [
+        f"{t['source']} → {t['target']}" for t in briefing.get("glossary") or []
+        if t["source"].casefold() not in own and _term_on_page(t["source"], page_text)
+    ][:max(0, limit - len(lines))]
+    return "\n".join(lines)

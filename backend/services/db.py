@@ -6,6 +6,8 @@ import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Dict, Any, Tuple
 
+from services.glossary import merge as merge_glossary
+
 # DB_PATH 환경변수가 있으면 그대로 쓰고(Docker 등에서 데이터 볼륨 경로로
 # 지정), 없으면 기존과 동일하게 backend/의 부모 기준 경로를 그대로 쓴다.
 DB_PATH = os.getenv("DB_PATH") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "easypaper.db")
@@ -748,6 +750,11 @@ def init_db():
             )
         except sqlite3.OperationalError:
             pass
+        try:
+            # {target_lang: [{"source", "target"}]}
+            cursor.execute("ALTER TABLE user_language_settings ADD COLUMN glossary TEXT")
+        except sqlite3.OperationalError:
+            pass
         if not uls_existed:
             cursor.execute(
                 """INSERT OR IGNORE INTO user_language_settings
@@ -1263,31 +1270,41 @@ def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def db_search_documents(username: str, query: str, only_trash: bool = False, document_mode: Optional[str] = None, limit: Optional[int] = None) -> list:
-    """Search metadata, translations, and indexed original page paragraphs."""
+def db_search_documents(username: str, query: str, only_trash: bool = False, document_mode: Optional[str] = None,
+                        limit: Optional[int] = None, body: bool = True) -> list:
+    """Search metadata and, with `body`, translations and indexed original page paragraphs."""
+    from services.context_retrieval import has_spaceless_script, tokenize_multilingual
     is_deleted_val = 1 if only_trash else 0
     like_query = f"%{_escape_like(query)}%"
     fts_doc_ids: list[str] = []
-    tokens = list(dict.fromkeys(re.findall(r"[A-Za-z0-9가-힣_]{2,}", query or "")))[:12]
+    tokens = list(dict.fromkeys(tokenize_multilingual(query)))[:12] if body else []
 
     with get_db() as conn:
         cursor = conn.cursor()
         if tokens:
-            expression = " OR ".join(f'"{token.replace(chr(34), "")}"' for token in tokens)
+            # unicode61 keeps a run of CJK text as one token, so MATCH cannot find words inside it.
+            spaceless = has_spaceless_script(query)
+            condition = "content LIKE ? ESCAPE '\\'" if spaceless else "document_chunks_fts MATCH ?"
+            # A Korean noun is indexed together with its particle ("메커니즘을"), so it is matched as a prefix.
+            expression = like_query if spaceless else " OR ".join(
+                f'"{token}"' + ("*" if "가" <= token[-1] <= "힣" else "") for token in tokens)
             try:
                 fts_doc_ids = [row["doc_id"] for row in cursor.execute(
-                    "SELECT DISTINCT doc_id FROM document_chunks_fts WHERE document_chunks_fts MATCH ? LIMIT 200",
-                    (expression,),
+                    f"""SELECT DISTINCT doc_id FROM document_chunks_fts WHERE {condition}
+                        AND doc_id IN (SELECT id FROM documents WHERE username = ?)""",
+                    (expression, username),
                 ).fetchall()]
             except sqlite3.OperationalError:
                 fts_doc_ids = []
 
         original_clause = ""
-        params: list[Any] = [username, is_deleted_val, document_mode, document_mode, like_query, like_query, like_query]
+        params: list[Any] = [username, is_deleted_val, document_mode, document_mode, like_query, like_query]
+        if body:
+            original_clause = " OR t.translation LIKE ? ESCAPE '\\'"
+            params.append(like_query)
         if fts_doc_ids:
-            placeholders = ",".join("?" for _ in fts_doc_ids)
-            original_clause = f" OR d.id IN ({placeholders})"
-            params.extend(fts_doc_ids)
+            original_clause += " OR d.id IN (SELECT value FROM json_each(?))"
+            params.append(json.dumps(fts_doc_ids))
         cursor.execute(
             f"""
             SELECT DISTINCT d.id, d.username, d.filename, d.pdf_path, d.total_pages,
@@ -1302,7 +1319,6 @@ def db_search_documents(username: str, query: str, only_trash: bool = False, doc
               AND (
                     d.filename LIKE ? ESCAPE '\\'
                  OR d.metadata LIKE ? ESCAPE '\\'
-                 OR t.translation LIKE ? ESCAPE '\\'
                  {original_clause}
               )
             ORDER BY d.created_at DESC LIMIT ?
@@ -1625,7 +1641,7 @@ def db_save_chat_evidence(answer_message_id: int, doc_id: str, evidence: List[Di
                 translation_quote, char_start, char_end, occurrence, bbox, verification, created_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             [(
-                int(answer_message_id), doc_id, item["evidence_id"],
+                int(answer_message_id), item.get("doc_id") or doc_id, item["evidence_id"],
                 int(item.get("content_revision") or 1), int(item["page_num"]),
                 item.get("section"), item.get("quote") or "",
                 item.get("translation_quote"), item.get("char_start"), item.get("char_end"),
@@ -1640,7 +1656,7 @@ def db_save_chat_evidence(answer_message_id: int, doc_id: str, evidence: List[Di
 def db_get_chat_evidence(answer_message_id: int) -> List[Dict[str, Any]]:
     with get_db() as conn:
         rows = conn.execute(
-            """SELECT evidence_id, content_revision, page_num, section, quote, translation_quote, char_start,
+            """SELECT doc_id, evidence_id, content_revision, page_num, section, quote, translation_quote, char_start,
                       char_end, occurrence, bbox, verification
                FROM chat_evidence WHERE answer_message_id = ? ORDER BY id""",
             (int(answer_message_id),),
@@ -1682,7 +1698,7 @@ def db_get_chat_history(doc_id: str, include_revision: bool = False,
         if answer_ids:
             placeholders = ",".join("?" for _ in answer_ids)
             evidence_rows = conn.execute(
-                f"""SELECT answer_message_id, evidence_id, content_revision, page_num, section, quote,
+                f"""SELECT answer_message_id, doc_id, evidence_id, content_revision, page_num, section, quote,
                            translation_quote, char_start, char_end, occurrence, bbox, verification
                     FROM chat_evidence WHERE answer_message_id IN ({placeholders}) ORDER BY id""",
                 answer_ids,
@@ -2080,7 +2096,8 @@ def db_get_language_settings(username: str) -> dict:
             "target_language": None,
             "default_reading_mode": "bilingual",
         }
-    return dict(row)
+    # Empty: the row exists only for the glossary and no language was chosen yet.
+    return {**dict(row), "target_language": row["target_language"] or None}
 
 
 def db_upsert_language_settings(
@@ -2120,6 +2137,41 @@ def db_upsert_language_settings(
         )
         conn.commit()
     return db_get_language_settings(username)
+
+
+def db_get_glossary(username: str) -> Dict[str, List[Dict[str, str]]]:
+    """The user's own translation terms by target language."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT glossary FROM user_language_settings WHERE username = ?", (username,)).fetchone()
+    return json.loads(row["glossary"]) if row and row["glossary"] else {}
+
+
+def db_write_glossary(conn, username: str, glossary: Dict[str, List[Dict[str, str]]]) -> None:
+    conn.execute(
+        """INSERT INTO user_language_settings (username, target_language, glossary, updated_at)
+           VALUES (?, '', ?, ?)
+           ON CONFLICT(username) DO UPDATE SET glossary=excluded.glossary, updated_at=excluded.updated_at""",
+        (username, json.dumps(glossary, ensure_ascii=False), datetime.now(timezone.utc).isoformat()),
+    )
+
+
+def db_set_glossary(username: str, target_lang: str, terms: List[Dict[str, str]],
+                    base: Optional[List[Dict[str, str]]] = None) -> List[Dict[str, str]]:
+    """Save one language and return what is stored. `base` is the list the edit started from:
+    with it, terms that arrived since (a sync, another tab) are kept."""
+    with get_db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT glossary FROM user_language_settings WHERE username = ?", (username,)).fetchone()
+        glossary = json.loads(row["glossary"]) if row and row["glossary"] else {}
+        if base is not None:
+            stored = {target_lang: glossary.get(target_lang, [])}
+            terms = merge_glossary({target_lang: base}, {target_lang: terms}, stored).get(target_lang, [])
+        glossary[target_lang] = terms
+        db_write_glossary(conn, username, glossary)
+        conn.commit()
+    return terms
 
 
 def db_update_document_languages(doc_id: str, source_language: str,

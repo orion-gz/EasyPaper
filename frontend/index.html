@@ -1719,6 +1719,19 @@
       <div id="tab-advanced" class="tab-pane">
         <form id="advanced-settings-form" class="modal-form">
           <div class="form-group">
+            <fieldset id="setting-glossary" class="prompt-editor" disabled>
+              <legend data-i18n="settings:glossary.title">My glossary</legend>
+              <section data-role="simple">
+                <p id="glossary-hint" data-i18n="settings:glossary.hint">Write one “source = translation” per line, and translations always use your wording. Each target language has its own list. Pages that are already translated change only when you translate them again.</p>
+                <textarea data-role="template" rows="6" spellcheck="false" placeholder="attention = your translation" data-i18n-placeholder="settings:glossary.placeholder" aria-label="My glossary" data-i18n-aria-label="settings:glossary.title" aria-describedby="glossary-hint"></textarea>
+              </section>
+              <div class="prompt-row">
+                <button type="button" class="btn btn-primary" data-i18n="settings:glossary.save">Save</button>
+              </div>
+              <output aria-live="polite"></output>
+            </fieldset>
+          </div>
+          <div class="form-group">
             <fieldset id="setting-prompt-template" class="prompt-editor" disabled>
               <legend data-i18n="settings:prompt.title">Translation prompt</legend>
               <div data-role="modes" class="segmented-control"></div>

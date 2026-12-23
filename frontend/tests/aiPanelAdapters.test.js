@@ -130,6 +130,16 @@ test('page adapter: one target per page kind and workspace mode', () => {
   assert.equal(adapter.targetOf({ kind: 'page', target: 'library' }).id, 'general')
 })
 
+test('page adapter: a citation opens its own document at the quote', () => {
+  const opened = []
+  const adapter = createPageAdapter({ kind: 'library', mode: () => 'research', label: () => '', context: () => null, navigate: hash => opened.push(hash) })
+  adapter.onCitation({}, { dataset: { pageCitation: '7' } })
+  adapter.onCitation({}, { dataset: { docId: 'doc/1', pageCitation: '7', evidenceQuote: 'q'.repeat(900) } })
+  assert.equal(opened.length, 1)
+  const params = new URLSearchParams(opened[0].split('?')[1])
+  assert.deepEqual([params.get('id'), params.get('page'), params.get('quote').length, params.get('occurrence')], ['doc/1', '7', 300, '1'])
+})
+
 test('page adapter: live state only for the mode on screen', () => {
   const live = { selectedDocIds: ['a'], visibleDocIds: ['a', 'b'] }
   const adapter = createPageAdapter({ kind: 'library', mode: () => 'research', label: () => '', context: () => live })

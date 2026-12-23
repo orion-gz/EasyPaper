@@ -170,6 +170,7 @@ export function attachEvidenceToBubble(bubble, evidenceItems = []) {
       : !hasExplicitLinks && candidates?.length === 1 ? candidates[0] : null
     if (!item) return
     button.dataset.evidenceId = item.evidence_id
+    if (item.doc_id) button.dataset.docId = item.doc_id
     button.dataset.evidenceQuote = item.quote || ""
     button.dataset.evidenceOccurrence = String(item.occurrence || 1)
     const card = document.createElement("span")
@@ -329,7 +330,8 @@ export function renderVerificationBadge(messageElement, verification) {
   messageElement.appendChild(badge)
 }
 
-export function formatChatHtml(text, { totalPages = 0, verification = null } = {}) {
+/** Without `totalPages` (an answer about several documents) only citations backed by `evidence` become links. */
+export function formatChatHtml(text, { totalPages = 0, verification = null, evidence = [] } = {}) {
   if (!text) return ''
 
   // 0. 문장 정렬용 태그([S0], [S1] 등) 제거
@@ -420,7 +422,8 @@ export function formatChatHtml(text, { totalPages = 0, verification = null } = {
   if (linkedCitations.length) {
     html = html.replace(new RegExp(`${marker}(\\d+)END`, 'g'), (_, index) => {
       const { citation, id } = linkedCitations[Number(index)]
-      return linkPageCitations(citation, totalPages, id)
+      const known = evidence.some(item => item.evidence_id === id)
+      return linkPageCitations(citation, totalPages || (known ? Number.MAX_SAFE_INTEGER : 0), id)
     })
   }
   return decorateCodeBlocks(html)
