@@ -158,5 +158,7 @@
   "chats.deletePaperConfirm": "Delete the conversations of \"{{title}}\" ({{count}})? Locked ones stay. Messages can't be recovered.",
   "chats.keptLocked": "Kept locked conversations: {{count}}.",
   "quote.imageFallback": "Quoted image (Page {{page}})",
-  "quote.imageFallbackNoPage": "Quoted image"
+  "quote.imageFallbackNoPage": "Quoted image",
+  "panel.emptyAnswer": "The answer came back empty. Try again.",
+  "panel.regenerateConfirm": "Regenerating this answer deletes everything after it (messages: {{count}}). Continue?"
 }

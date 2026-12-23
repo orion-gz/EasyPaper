@@ -594,6 +594,7 @@
   "changelog.loadFailed": "Failed to load changelog: {{message}}",
   "categoryIntegrations": "Integrations",
   "categoryIntegrationsDescription": "Connect external reference managers such as Zotero Web API v3 and Zotero 7 Local API.",
+  "notLoadedNotSaved": "Your saved settings could not be loaded, so this change was not saved. Please make it again in a moment.",
   "zotero.title": "Zotero Web API v3 Sync",
   "zotero.subtitle": "Bidirectional delta sync for bibliography, collections, freeform user tags, managed notes, and PDFs.",
   "zotero.statusNotConfigured": "Not configured",

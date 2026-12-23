@@ -631,7 +631,7 @@ test('the Paper2Code page model picker and the Paper2Code settings group are one
   await pagePicker.locator('.provider-picker-btn').click()
   await pagePicker.locator('.picker-model-item', { hasText: 'Sonnet 5.6' }).click()
   await expect.poll(() => saved.at(-1)?.paper2code_model).toMatch(/^sonnet\|/)
-  expect(saved.at(-1).chat_model).toBe('sonnet|medium')
+  expect(Object.keys(saved.at(-1)).sort()).toEqual(['paper2code_model', 'paper2code_provider'])
 
   await page.locator('#sidebar-settings-btn').click()
   await page.locator('#settings-nav-model').click()

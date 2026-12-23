@@ -81,6 +81,7 @@ class SyncTransaction:
             raise transfer.InvalidArchive('Library changed during synchronization. Retry after current work finishes.')
         current = transfer._snapshot(conn, self.username)
         self.old_documents = {r['id'] for r in current['documents']}
+        self.old_conversations = {r['id'] for r in current['conversations']}
         sessions = self.old_documents | {r['id'] for r in current['compare_sessions']}
         old = []
         self.preserved_documents = set()

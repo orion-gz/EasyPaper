@@ -138,7 +138,7 @@ def test_claude_waiter_rechecks_provider_after_session_lock(session_library, mon
     async def fake_create_subprocess_exec(*args, **kwargs):
         return FakeProcess(len(prompts))
 
-    async def fake_read_chunk(process, label=None):
+    async def fake_read_chunk(process, label=None, timeout=None):
         if process.index == 0 and not first_read_started.is_set():
             first_read_started.set()
             await release_first.wait()

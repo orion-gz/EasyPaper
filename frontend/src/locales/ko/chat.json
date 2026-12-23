@@ -158,5 +158,7 @@
   "chats.deletePaperConfirm": "\"{{title}}\"의 대화 {{count}}개를 삭제할까요? 잠긴 대화는 남습니다. 메시지는 복구할 수 없습니다.",
   "chats.keptLocked": "잠긴 대화 {{count}}개는 남겨 두었습니다.",
   "quote.imageFallback": "인용된 이미지 (Page {{page}})",
-  "quote.imageFallbackNoPage": "인용된 이미지"
+  "quote.imageFallbackNoPage": "인용된 이미지",
+  "panel.emptyAnswer": "답변이 비어 있습니다. 다시 시도해 주세요.",
+  "panel.regenerateConfirm": "이 답변을 다시 생성하면 뒤에 이어진 메시지 {{count}}개가 삭제됩니다. 계속할까요?"
 }

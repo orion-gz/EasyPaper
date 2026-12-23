@@ -46,12 +46,13 @@ export function createWhiteboardAdapter({ board, loadBoard, composerTools = null
       if (context?.scope === 'selection') return t('chat:whiteboard.scopeSelection', { count: context.count })
       return context?.scope === 'visible' ? t('chat:whiteboard.scopeVisible') : t('chat:whiteboard.scopeBoard')
     },
-    stream({ target, conversationId, newConversation, messages, context, onToken, onDone, onError, onEvent }) {
+    stream({ target, conversationId, newConversation, regenerateId, messages, context, onToken, onDone, onError, onEvent }) {
       return streamGraphChatAPI({
         kind: 'whiteboard',
         board_id: target.id,
         conversation_id: conversationId || undefined,
         new_conversation: newConversation || undefined,
+        regenerate_message_id: regenerateId || undefined,
         messages,
         related_doc_ids: context.docIds || [],
         excluded_doc_ids: context.excludedDocIds || [],

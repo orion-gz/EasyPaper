@@ -594,6 +594,7 @@
   "changelog.loadFailed": "加载更新日志失败：{{message}}",
   "categoryIntegrations": "集成",
   "categoryIntegrationsDescription": "连接 Zotero Web API v3 和 Zotero 7 本地 API 等外部文献管理工具。",
+  "notLoadedNotSaved": "未能加载已保存的设置，因此此更改未保存。请稍后重新更改。",
   "zotero.title": "Zotero Web API v3 同步",
   "zotero.subtitle": "双向增量同步书目信息、分类集合、自定义标签、托管笔记与 PDF 附件。",
   "zotero.statusNotConfigured": "未配置",

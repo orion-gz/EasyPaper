@@ -1,4 +1,5 @@
 import { icon } from './icons.js'
+import { t } from './i18n.js'
 
 // Text stays a text node so translated messages and server errors remain safe.
 export function setStatusState(element, message, kind = 'empty', { action } = {}) {
@@ -20,6 +21,13 @@ export function setStatusState(element, message, kind = 'empty', { action } = {}
     button.addEventListener('click', action.run)
     element.append(button)
   }
+}
+
+/** Above a page some of whose requests failed, so missing records are not read as zero. */
+export function partialLoadNotice(retry) {
+  const notice = document.createElement('div')
+  setStatusState(notice, t('dashboard:partialLoadFailed'), 'error', { action: { label: t('common:briefing.retry'), run: retry } })
+  return notice
 }
 
 // Skeleton placeholders: bars stand in for the text and media a loading view will show.

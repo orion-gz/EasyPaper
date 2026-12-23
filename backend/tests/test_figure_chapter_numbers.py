@@ -97,3 +97,82 @@ def test_unlabelled_engine_figures_recover_adjacent_textbook_captions(tmp_path):
 def test_textbook_caption_notation(caption, label):
     from services.pdf_parser import _match_label_from_caption_text
     assert _match_label_from_caption_text(caption)[0] == label
+
+
+@pytest.mark.parametrize("caption,label", [
+    ("표 1. 데이터셋별 정확도", "Table 1"),
+    ("표 1.데이터셋별 정확도", "Table 1"),   # MinerU drops the space
+    ("표\u00a01 데이터셋별 정확도", "Table 1"),
+    ("표 1 실험 결과", "Table 1"),
+    ("표 2-1 이미지 분류 성능", "Table 2-1"),
+    ("그림 3 제안하는 시스템 구조", "Figure 3"),
+    ("[표 1] 실험 결과", "Table 1"),
+    ("<표 2-1> 변수의 정의", "Table 2-1"),
+    ("〈그림 3〉 연구 모형", "Figure 3"),
+    ("【표 4】", "Table 4"),
+    ("<표 5>실험 결과", "Table 5"),
+    ("<표 Ⅳ-1> 연구대상자의 일반적 특성", "Table IV-1"),
+    ("<표 IV-1> 연구대상자의 일반적 특성", "Table IV-1"),
+    ("[그림 Ⅱ-3] 연구 모형", "Figure II-3"),
+    ("그림 ⅱ-3. 연구 모형", "Figure II-3"),
+    ("표 Ⅳ. 실험 결과", "Table IV"),
+    ("Table Ⅲ.2: Results", "Table III.2"),
+])
+def test_korean_captions_are_labelled(caption, label):
+    from services.pdf_parser import _match_label_from_caption_text
+    assert _match_label_from_caption_text(caption)[0] == label
+
+
+@pytest.mark.parametrize("text", [
+    "표 1은 데이터셋별 정확도를 보여준다.",
+    "표 1 은 데이터셋별 정확도를 보여준다.",
+    "표 3개를 비교하였다.",
+    "표 1 및 표 2에서 보듯이",
+    "표 1 참조).",
+    "그림 2에서 보듯이 성능이 향상되었다.",
+    "그림 2.1에서 보듯이 성능이 향상되었다.",
+    "[그림 1]과 같이 구성하였다.",
+    "<표 1>에서는 결과를 비교하였다.",
+    "<표 1>, <표 2>에 제시하였다.",
+    "표본 1 집단",
+    "표 Ⅳ-1은 연구대상자의 특성을 보여준다.",
+    "<표 Ⅳ-1>과 같이 구성하였다.",
+])
+def test_korean_body_sentences_are_not_captions(text):
+    from services.pdf_parser import _match_label_from_caption_text
+    assert _match_label_from_caption_text(text)[0] is None
+
+
+@pytest.mark.parametrize("text,role", [
+    ("표 1. 데이터셋별 정확도", "caption"),
+    ("[표 1] 데이터셋별 정확도", "caption"),
+    ("<그림 2-1> 연구 모형", "caption"),
+    ("<표 Ⅳ-1> 연구대상자의 특성", "caption"),
+    ("표 Ⅳ. 연구대상자의 특성", "caption"),
+    ("<표 Ⅳ-1>은 연구대상자의 특성이다.", "body"),
+    ("표 Ⅳ는 연구대상자의 특성이다.", "body"),
+    ("표 1은 데이터셋별 정확도를 보여준다.", "body"),
+    ("그림 2.1에서 보듯이 성능이 향상되었다.", "body"),
+    ("[그림 1]과 같이 구성하였다.", "body"),
+])
+def test_reading_order_keeps_korean_sentences_in_the_body(text, role):
+    from services.pdf_layout import _role
+    assert _role({"text": text, "bbox": [50, 300, 500, 320]}, 800) == role
+
+
+def test_a_roman_chapter_label_can_be_explained():
+    from services.figure_explanation import parse_figure_label
+    assert parse_figure_label("Table IV-1") == ("Table", "IV-1")
+
+
+def test_body_mentions_of_a_roman_chapter_label_are_found():
+    from services.figure_explanation import collect_figure_contexts
+    pages = [{"page_num": 1, "text": (
+        "<표 Ⅳ-1> 연구대상자의 일반적 특성\n\n연구대상자의 특성은 <표 Ⅳ-1>과 같다.\n\n"
+        "그림 ⅱ-3은 연구 모형이다.\n\nTable IV-2 lists the groups.")}]
+    def quotes(label, caption=None):
+        return [item["quote"] for item in collect_figure_contexts(pages, label, caption=caption, figure_page=1)]
+    assert quotes("Table IV-1", "<표 Ⅳ-1> 연구대상자의 일반적 특성") == ["연구대상자의 특성은 <표 IV-1>과 같다."]
+    assert quotes("Figure II-3") == ["그림 II-3은 연구 모형이다."]
+    assert quotes("Table IV-2") == ["Table IV-2 lists the groups."]
+    assert quotes("Table IV") == []

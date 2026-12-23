@@ -186,7 +186,11 @@ test('web source highlights stay inside the original scroll pane', async ({ page
   })
   await group.dispatchEvent('mouseover')
   await expect(reader.locator('.easy-source-highlight')).toHaveCount(0)
-  await source.evaluate(node => { node.scrollTop = 0 })
+  // The scroll event comes a frame later and clears highlights, so let it pass first.
+  await source.evaluate(node => new Promise(done => {
+    node.addEventListener('scroll', () => requestAnimationFrame(done), { once: true })
+    node.scrollTop = 0
+  }))
   await group.dispatchEvent('mouseover')
   await expect(reader.locator('.easy-source-highlight')).not.toHaveCount(0)
   const pane = await source.boundingBox()

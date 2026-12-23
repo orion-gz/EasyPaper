@@ -158,5 +158,7 @@
   "chats.deletePaperConfirm": "确定要删除“{{title}}”的 {{count}} 个对话吗？已锁定的对话将被保留，删除后的消息无法恢复。",
   "chats.keptLocked": "已保留 {{count}} 个锁定对话。",
   "quote.imageFallback": "引用图像（第 {{page}} 页）",
-  "quote.imageFallbackNoPage": "引用图像"
+  "quote.imageFallbackNoPage": "引用图像",
+  "panel.emptyAnswer": "返回的回答为空，请重试。",
+  "panel.regenerateConfirm": "重新生成此回答会删除其后的 {{count}} 条消息。是否继续？"
 }

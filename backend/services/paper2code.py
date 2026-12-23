@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -15,7 +16,7 @@ from fastapi import HTTPException
 
 from config import get_chat_model, get_chat_provider, get_paper2code_model, get_paper2code_provider
 from services import db, document_tasks, document_workers, lab, lab_context, paper2code_github
-from services.document_tasks import create_task, get_task, list_tasks, request_cancel, update_task
+from services.document_tasks import create_task, get_task, is_shutting_down, list_tasks, request_cancel, update_task
 from services.llm_client import complete_json_with_override, ephemeral_session_id
 from services.processing_policy import ensure_processing_allowed
 from services.reference_parser import extract_paper_identifiers, find_reference_start_page_index
@@ -86,6 +87,28 @@ def _prose_language_label(code: str) -> str:
         return language_name(code)
     except Exception:
         return code
+
+
+_UNVERIFIED_NOTES = {
+    "ko": "AI 검증 결과를 받지 못해 논문과 일치하는지 확인하지 못했습니다.",
+    "ja": "AIによる検証結果を取得できなかったため、論文との一致を確認できていません。",
+    "zh-Hans": "未获得 AI 验证结果，尚未确认该代码与论文一致。",
+    "en": "No AI verification result came back, so this code has not been checked against the paper.",
+}
+
+
+def _unverified_note(prose_language: str) -> dict[str, str]:
+    message = _UNVERIFIED_NOTES.get(prose_language) or _UNVERIFIED_NOTES["en"]
+    return {"severity": "warning", "category": "practical_difference", "message": message}
+
+
+async def _verification_json(*args: Any, **kwargs: Any) -> Any:
+    """The verifier's answer, or None when it stays unreadable: the code it was about is still worth keeping."""
+    try:
+        return await complete_json_with_override(*args, usage_label="paper2code_verify", **kwargs)
+    except json.JSONDecodeError:
+        logger.warning("Paper2Code verification returned unreadable JSON")
+        return None
 
 
 def _normalize_code_language(value: Optional[str], *, fallback: str = "python") -> str:
@@ -407,6 +430,8 @@ def cleanup_aborted_task(
     emit_event: bool = True,
 ) -> None:
     """Safely reconcile Paper2Code DB state and SSE subscribers when a task fails or is cancelled."""
+    if is_shutting_down():
+        return
     stored_error = (
         error_msg[:500]
         if cancelled or error_params or error_code == "generation_failed"
@@ -862,10 +887,10 @@ async def _verify_concepts_semantic(
             f"Code:\n{_wrap_untrusted('untrusted_code', c['original_code'])}"
         )
     user_prompt = f"Source type: {source_type} | Language: {language}\n\n" + "\n\n".join(concept_blocks) + f"\n\n{paper_ctx}"
-    raw = await complete_json_with_override(
+    raw = await _verification_json(
         system_prompt, user_prompt,
         provider=provider, model=model, effort=effort,
-        session_id=ephemeral_session_id(doc_id), usage_label="paper2code_verify",
+        session_id=ephemeral_session_id(doc_id),
     )
     overall_summary = str((raw or {}).get("summary") or "").strip() if isinstance(raw, dict) else ""
     by_idx: dict[int, dict[str, Any]] = {}
@@ -878,10 +903,12 @@ async def _verify_concepts_semantic(
 
     for idx, concept in enumerate(concepts):
         entry = by_idx.get(idx, {})
-        sem_status = str(entry.get("status") or "verified").strip().lower()
+        sem_status = str(entry.get("status") or "").strip().lower()
+        sem_notes = _normalize_notes(entry.get("notes"))
         if sem_status not in _VALID_VERIFICATION_STATUSES:
             sem_status = "warning"
-        concept["verification_notes"] = _merge_notes(concept.get("verification_notes") or [], _normalize_notes(entry.get("notes")))
+            sem_notes = sem_notes or [_unverified_note(prose_language)]
+        concept["verification_notes"] = _merge_notes(concept.get("verification_notes") or [], sem_notes)
 
         final_status = sem_status
         if concept.get("_missing_repo_file") or (not concept.get("_syntax_ok", True) and not is_github):
@@ -1296,18 +1323,20 @@ async def _verify_full_example(
         '"notes": [{"severity": "info|warning|error", "category": "syntax|equation|shape|runnable", "message": "..."}]}'
     )
     syntax_state = "PASS" if syntax.get("ok") else "FAIL: " + "; ".join(syntax.get("issues") or [])
-    raw = await complete_json_with_override(
+    raw = await _verification_json(
         system_prompt,
         f"Language: {language} | Static syntax: {syntax_state}\n\n{_wrap_untrusted('untrusted_code', code)}\n\n{paper_ctx}",
         provider=provider, model=model, effort=effort,
-        session_id=ephemeral_session_id(doc_id), usage_label="paper2code_verify",
+        session_id=ephemeral_session_id(doc_id),
     )
-    status, summary, sem_notes = "verified", "", []
-    if isinstance(raw, dict):
-        cand_status = str(raw.get("status") or "verified").strip().lower()
-        status = cand_status if cand_status in _VALID_VERIFICATION_STATUSES else "warning"
-        summary = str(raw.get("summary") or "").strip()
-        sem_notes = _normalize_notes(raw.get("notes"))
+    if not isinstance(raw, dict):
+        raw = {}
+    status = str(raw.get("status") or "").strip().lower()
+    summary = str(raw.get("summary") or "").strip()
+    sem_notes = _normalize_notes(raw.get("notes"))
+    if status not in _VALID_VERIFICATION_STATUSES:
+        status = "warning"
+        sem_notes = sem_notes or [_unverified_note(prose_language)]
     if not syntax.get("ok"):
         status = "discrepancy"
     return status, summary, _merge_notes(det_notes, sem_notes), bool(syntax.get("ok"))

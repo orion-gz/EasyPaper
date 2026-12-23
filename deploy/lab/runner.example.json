@@ -6,17 +6,10 @@
     "claude_code": {
       "image": "easypaper-cli:claude-2.1.311",
       "run": [
-        "claude",
-        "--permission-mode",
-        "dontAsk",
-        "--tools",
-        "",
-        "--output-format",
-        "text",
-        "--model",
-        "{model}",
-        "--print",
-        "-"
+        "python3",
+        "/opt/easypaper/cli_stream_adapter.py",
+        "claude_code",
+        "{model}"
       ],
       "login": [
         "claude",
@@ -37,16 +30,10 @@
     "codex": {
       "image": "easypaper-cli:codex-0.165.0",
       "run": [
+        "python3",
+        "/opt/easypaper/cli_stream_adapter.py",
         "codex",
-        "exec",
-        "--skip-git-repo-check",
-        "--ephemeral",
-        "--ignore-user-config",
-        "--sandbox",
-        "read-only",
-        "--model",
-        "{model}",
-        "-"
+        "{model}"
       ],
       "login": [
         "codex",

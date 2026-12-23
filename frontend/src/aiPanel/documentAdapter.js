@@ -26,10 +26,10 @@ export function createDocumentAdapter({ tabs, composerTools = null, loadDocument
       if (runtimeOf(target) || pageCounts.has(target.id)) return null
       return loadDocument(target.id).then(doc => { pageCounts.set(target.id, Number(doc?.total_pages) || 0) })
     },
-    stream({ target, conversationId, newConversation, messages, context = {}, image, onToken, onDone, onError, onEvent }) {
+    stream({ target, conversationId, newConversation, regenerateId, messages, context = {}, image, onToken, onDone, onError, onEvent }) {
       const page = context.page || context.currentPage || null
       return streamChatAPI(target.id, messages, onToken, onDone, onError, image, {
-        conversationId, newConversation,
+        conversationId, newConversation, regenerateId,
         currentPage: page,
         selectedText: context.selectedText,
         screenContext: page ? { mode: 'viewer', page_num: page, include_visual: null } : { mode: 'standalone', include_visual: false },

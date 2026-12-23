@@ -14,7 +14,7 @@ from typing import Optional
 from config import LIBRARY_DIR, get_trans_provider
 from services.atomic_io import atomic_write_text
 from services.chunker import split_into_chunks, align_sentences, tag_source_text, parse_tagged_translation
-from services.llm_client import stream_translation
+from services.llm_client import AnswerRestart, live_tokens, stream_translation
 from services.library import save_translation, get_translation, get_translation_full, get_document, get_pdf_path
 from services.pdf_parser import render_page_image_base64
 
@@ -25,6 +25,9 @@ _VISION_CAPABLE_PROVIDERS = ("openai", "gemini", "claude")
 
 # 메모리 내 활성 잡 ( session_id → asyncio.Task )
 _running_tasks: dict[str, asyncio.Task] = {}
+
+# 문서별로 지금 쓰고 있는 페이지. 쓰는 동안 보여 주기만 하고 저장하지 않는다.
+_live_pages: dict[str, dict] = {}
 
 
 # ─────────────────────────────────────────────────────────
@@ -93,8 +96,11 @@ def _save_job(session_id: str, job: dict) -> None:
 # ─────────────────────────────────────────────────────────
 
 def get_job_status(session_id: str) -> Optional[dict]:
-    """잡 상태를 반환합니다."""
-    return _load_job(session_id)
+    """잡 상태를 반환합니다. 번역 중인 페이지가 있으면 지금까지 쓴 글을 함께 준다."""
+    job, live = _load_job(session_id), _live_pages.get(session_id)
+    if job and live:
+        job["live_page"] = {"page_num": live["page_num"], "text": "\n\n".join([*live["done"], "".join(live["tokens"])])}
+    return job
 
 
 def start_job(
@@ -314,6 +320,12 @@ async def _run_job(session_id: str, pages: list, job: dict) -> None:
         for page_data in job_pages:
             page_num = page_data["page_num"]
 
+            # 휴지통으로 옮긴 문서에는 AI 호출을 더 쓰지 않는다. 복원하면 이어서 번역할 수 있다.
+            if (get_document(session_id) or {}).get("is_deleted"):
+                job["status"] = "cancelled"
+                _save_job(session_id, job)
+                return
+
             # 이미 완료된 페이지는 스킵 (동일 옵션의 영구 저장 확인)
             if get_translation(session_id, page_num, suffix, fallback=False) is not None:
                 if page_num not in job["completed_pages"]:
@@ -359,22 +371,27 @@ async def _run_job(session_id: str, pages: list, job: dict) -> None:
                     current = get_document(session_id)
                     if current:
                         ensure_processing_allowed(current, "translate")
-                    return await _translate_page(
-                        tagged_text,
-                        target_lang=target_lang,
-                        source_lang=source_lang,
-                        style=style,
-                        ignore_math=ignore_math,
-                        ignore_table=ignore_table,
-                        ignore_refs=ignore_refs,
-                        doc_title=doc_title,
-                        prev_context=prev_context,
-                        session_id=session_id,
-                        page_num=page_num,
-                        document_mode=document_mode,
-                        document_type=document_type,
-                        page_image_b64=page_image_b64,
-                    )
+                    # 답이 비어 있으면 일시적인 오류일 수 있어 한 번만 더 묻는다.
+                    for _ in range(2):
+                        answer = await _translate_page(
+                            tagged_text,
+                            target_lang=target_lang,
+                            source_lang=source_lang,
+                            style=style,
+                            ignore_math=ignore_math,
+                            ignore_table=ignore_table,
+                            ignore_refs=ignore_refs,
+                            doc_title=doc_title,
+                            prev_context=prev_context,
+                            session_id=session_id,
+                            page_num=page_num,
+                            document_mode=document_mode,
+                            document_type=document_type,
+                            page_image_b64=page_image_b64,
+                        )
+                        if answer.strip() or not text:
+                            break
+                    return answer
 
                 def record_retry(_attempt: int, code: str, retry_at: str) -> None:
                     job["status"] = "retry_wait"
@@ -394,9 +411,12 @@ async def _run_job(session_id: str, pages: list, job: dict) -> None:
                 cleaned_translation, sentences = parse_tagged_translation(translation, src_sentences)
                 from services.pdf_layout import attach_source_mappings
                 attach_source_mappings(sentences, page_data)
+                from services.translation_quality import check_translation_integrity, reject_empty_translation
+                # 표나 참고문헌만 있는 쪽은 생략 옵션 때문에 비어 있을 수 있다.
+                if not (ignore_table or ignore_refs):
+                    reject_empty_translation(text, cleaned_translation)
                 warnings = []
                 if document_mode == "general":
-                    from services.translation_quality import check_translation_integrity
                     warnings = check_translation_integrity(
                         text, cleaned_translation, style=style, ignore_math=ignore_math,
                         ignore_table=ignore_table, ignore_refs=ignore_refs,
@@ -497,30 +517,38 @@ async def _translate_page(
         return ""
     chunks = split_into_chunks(text)
     results = []
-    for chunk_idx, chunk in enumerate(chunks):
-        # 첫 청크면 이전 페이지 번역 결과 사용, 그 외에는 페이지 내 이전 청크들의 누적 번역 사용
-        current_prev = prev_context if chunk_idx == 0 else "\n\n".join(results)
+    tokens: list[str] = []
+    live = _live_pages[session_id] = {"page_num": page_num, "done": results, "tokens": tokens}
+    try:
+        for chunk_idx, chunk in enumerate(chunks):
+            # 첫 청크면 이전 페이지 번역 결과 사용, 그 외에는 페이지 내 이전 청크들의 누적 번역 사용
+            current_prev = prev_context if chunk_idx == 0 else "\n\n".join(results)
 
-        tokens: list[str] = []
-        async for token in stream_translation(
-            chunk,
-            target_lang=target_lang,
-            source_lang=source_lang,
-            style=style,
-            ignore_math=ignore_math,
-            ignore_table=ignore_table,
-            ignore_refs=ignore_refs,
-            doc_title=doc_title,
-            prev_context=current_prev,
-            page_image_b64=page_image_b64,
-            document_mode=document_mode,
-            document_type=document_type,
-            session_id=session_id,
-            page_num=page_num
-        ):
-            tokens.append(token)
-        results.append("".join(tokens))
-    return "\n\n".join(results)
+            async for token in live_tokens(stream_translation(
+                chunk,
+                target_lang=target_lang,
+                source_lang=source_lang,
+                style=style,
+                ignore_math=ignore_math,
+                ignore_table=ignore_table,
+                ignore_refs=ignore_refs,
+                doc_title=doc_title,
+                prev_context=current_prev,
+                page_image_b64=page_image_b64,
+                document_mode=document_mode,
+                document_type=document_type,
+                session_id=session_id,
+                page_num=page_num
+            )):
+                if isinstance(token, AnswerRestart):
+                    tokens.clear()
+                tokens.append(token)
+            results.append("".join(tokens))
+            tokens.clear()
+        return "\n\n".join(results)
+    finally:
+        if _live_pages.get(session_id) is live:  # a restarted job may already be writing its own
+            del _live_pages[session_id]
 
 
 # ─────────────────────────────────────────────────────────

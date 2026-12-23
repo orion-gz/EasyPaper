@@ -139,6 +139,8 @@ class UserTagsUpdateRequest(BaseModel):
 
 class ExternalNotesUpdateRequest(BaseModel):
     notes: list[dict[str, Any]] = Field(default_factory=list)
+    # id -> updated_at of the notes the page had loaded; without it the list replaces what is stored.
+    known: Optional[dict[str, str]] = None
 
 
 class ImportIdentifierRequest(BaseModel):
@@ -1650,7 +1652,8 @@ async def patch_library_bibliography(
     elif existing_bib.get("citekey_locked") and existing_bib.get("citekey"):
         keep_locked_citekey = str(existing_bib["citekey"]).strip()
 
-    if not merged.get("source"):
+    edited = bool(fields_set - {"citekey", "citekey_locked"})
+    if not merged.get("source") or (edited and merged["source"] == "openalex"):
         merged["source"] = "manual"
 
     fallback_title = str(meta.get("title") or doc.get("filename") or "")
@@ -1686,9 +1689,17 @@ async def put_library_external_notes(
     body: ExternalNotesUpdateRequest,
     current_user: str = Depends(get_current_user),
 ):
-    """Replace document-level external_notes without touching annotations, memos, or tags."""
-    require_owned_document(doc_id, current_user)
+    """Save document-level external_notes without touching annotations, memos, or tags."""
+    doc = require_owned_document(doc_id, current_user)
     normalized = normalize_external_notes(body.notes)
+    if body.known is not None:
+        # A note this page did not touch keeps its stored state: a Zotero sync or another device may have changed it.
+        stored = {note["id"]: note for note in normalize_external_notes((doc.get("metadata") or {}).get("external_notes") or [])}
+        sent = {note["id"] for note in normalized}
+        normalized = [
+            note if note["updated_at"] != body.known.get(note["id"]) else stored[note["id"]]
+            for note in normalized if note["updated_at"] != body.known.get(note["id"]) or note["id"] in stored
+        ] + [note for note_id, note in stored.items() if note_id not in body.known and note_id not in sent]
     persisted_meta = patch_document_metadata(doc_id, {"external_notes": normalized})
     _sync_live_session_metadata(doc_id, persisted_meta)
     return {"status": "success", "external_notes": normalized, "metadata": persisted_meta}

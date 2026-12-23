@@ -50,6 +50,10 @@
 
 설정의 **내 용어집**은 대상 언어별·용어별로 병합한다. 양쪽에서 추가한 용어는 합치고 한쪽의 수정·삭제는 반대쪽에 반영한다. 같은 용어를 양쪽에서 다르게 고쳐도 동기화를 중단하지 않고 동기화를 시작한 기기(데스크톱)의 값을 사용한다. 한쪽에서 삭제하고 다른 쪽에서 수정했다면 수정한 값을 남긴다. 용어 순서는 동기화하지 않는다. 앱이나 서버 중 한쪽이 이 기능을 지원하지 않는 버전이면(`/user-data/sync/info`의 `capabilities`에 `glossary`가 없음) 용어집은 양쪽에 그대로 두고 나머지만 동기화한다. 이미 번역한 페이지는 다시 번역해야 새 용어가 적용된다.
 
+### AI 채팅 목록 설정
+
+대화와 논문 그룹의 이름·고정·잠금은 항목별로 병합한다. 한 기기에서 이름을 바꾸고 다른 기기에서 고정하면 둘 다 남는다. 같은 항목을 양쪽에서 다르게 바꿔도 동기화를 중단하지 않고 동기화를 시작한 기기의 값을 쓴다. 한쪽에서 지운 대화의 고정 순서만 다른 쪽에서 바뀌었으면 삭제를 따르고, 이름을 바꾸거나 잠갔으면 어느 쪽을 남길지 묻는다. 그래프 대화가 어느 논문에 묶이는지도 함께 옮긴다. 이 기능이 없는 버전과 동기화할 때는 각 기기의 그룹 설정을 그대로 둔다.
+
 ## 구현 및 검증
 
 - `EASYPAPER_DESKTOP=1`인 로컬 sidecar만 `/desktop/connection`, `/desktop/download`를 등록한다. 웹·Docker 배포에는 등록하지 않는다.
@@ -63,7 +67,7 @@
 
 ```sh
 python -m pytest backend/tests/test_desktop_connection.py backend/tests/test_user_data_transfer.py backend/tests/test_startup_recovery.py backend/tests/test_content_security_policy.py -q
-python -m pytest backend/tests/test_library_sync.py backend/tests/test_desktop_sync.py backend/tests/test_desktop_sync_network.py backend/tests/test_glossary_sync.py -q
+python -m pytest backend/tests/test_library_sync.py backend/tests/test_desktop_sync.py backend/tests/test_desktop_sync_network.py backend/tests/test_glossary_sync.py backend/tests/test_chat_list_sync.py -q
 cd frontend
 npm ci
 npm run build

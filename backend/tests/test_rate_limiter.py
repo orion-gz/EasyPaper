@@ -54,3 +54,11 @@ def test_upload_endpoint_enforces_configured_limit(test_client, monkeypatch):
     assert first.status_code == 400
     assert second.status_code == 429
     assert second.headers["Retry-After"] == "60"
+
+
+def test_a_folder_of_papers_can_be_uploaded_in_one_go():
+    from services.rate_limiter import DEFAULT_RATE_POLICIES
+
+    limiter = SlidingWindowRateLimiter(DEFAULT_RATE_POLICIES)
+    for _ in range(100):
+        limiter.check("upload", "alice")

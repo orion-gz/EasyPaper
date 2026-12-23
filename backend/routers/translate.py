@@ -8,7 +8,7 @@ from config import get_trans_provider
 from routers.upload import require_session_owner
 from services.auth import get_current_user
 from services.chunker import split_into_chunks, align_sentences, tag_source_text, parse_tagged_translation
-from services.llm_client import stream_translation, check_ollama_health
+from services.llm_client import AnswerRestart, check_ollama_health, live_tokens, stream_translation
 from services.cache import get_cached_translation, save_translation_cache, get_cached_translation_full
 from services.library import save_translation as lib_save_translation, get_translation as lib_get_translation, get_translation_full as lib_get_translation_full, clear_translations as lib_clear_translations
 from services.pdf_parser import render_page_image_base64
@@ -164,7 +164,7 @@ async def translate_page(
 
                 # LLM 스트리밍 (사용자 지정 옵션 동적 바인딩)
                 chunk_result = []
-                async for token in stream_translation(
+                async for token in live_tokens(stream_translation(
                     chunk,
                     target_lang=target_lang,
                     source_lang=source_lang,
@@ -179,9 +179,14 @@ async def translate_page(
                     document_mode=document_mode,
                     document_type=document_type,
                     page_image_b64=page_image_b64
-                ):
+                )):
+                    event = {"content": token, "done": False, "cached": False}
+                    if isinstance(token, AnswerRestart):
+                        chunk_result.clear()
+                        # This text replaces all of the page that was sent before it.
+                        event.update(content="\n\n".join([*full_translation, token]), restart=True)
                     chunk_result.append(token)
-                    data = json.dumps({"content": token, "done": False, "cached": False}, ensure_ascii=False)
+                    data = json.dumps(event, ensure_ascii=False)
                     yield f"data: {data}\n\n"
 
                 full_translation.append("".join(chunk_result))
@@ -193,9 +198,12 @@ async def translate_page(
             cleaned_translation, sentences = parse_tagged_translation(complete_translation, src_sentences)
             from services.pdf_layout import attach_source_mappings
             attach_source_mappings(sentences, page_data)
+            from services.translation_quality import check_translation_integrity, reject_empty_translation
+            # 표나 참고문헌만 있는 쪽은 생략 옵션 때문에 비어 있을 수 있다.
+            if not (ignore_table or ignore_refs):
+                reject_empty_translation(page_text, cleaned_translation)
             warnings = []
             if document_mode == "general":
-                from services.translation_quality import check_translation_integrity
                 warnings = check_translation_integrity(
                     page_text, cleaned_translation, style=style, ignore_math=ignore_math,
                     ignore_table=ignore_table, ignore_refs=ignore_refs,

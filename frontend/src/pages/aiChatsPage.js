@@ -221,8 +221,8 @@ async function act(item, action) {
       await update({ title: isConversation || title !== item.group.paper.title ? title : '' })
     } else if (action === 'delete') {
       const message = isConversation
-        ? t('chat:panel.deleteConfirm', { title: escapeHtml(item.title) })
-        : t('chat:chats.deletePaperConfirm', { title: escapeHtml(item.title), count: removed.length })
+        ? t('chat:panel.deleteConfirm', { title: item.title })
+        : t('chat:chats.deletePaperConfirm', { title: item.title, count: removed.length })
       if (!await confirm(message)) return
       if (isConversation) await deleteConversationAPI(item.id)
       else {

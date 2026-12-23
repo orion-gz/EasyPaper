@@ -71,6 +71,7 @@
   "article.memo": "Memo",
   "article.memoPrompt": "Memo text",
   "article.capture": "Capture section",
+  "article.removeMark": "Remove mark",
   "batch.failure": "{{success}} completed, {{failed}} failed. Try the failed items again.",
   "row.rename": "Rename",
   "row.actions": "Document actions",

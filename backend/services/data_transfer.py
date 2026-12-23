@@ -96,15 +96,20 @@ def _snapshot(conn, username):
     return tables
 
 
+def _chat_lists(conn, username, tables):
+    """AI Chats list state that is not in `tables`: paper groups, and the papers of graph chats."""
+    live = {r['id'] for r in tables['documents']}
+    return {
+        'chat_paper_groups': [r for r in _rows(conn, 'chat_paper_groups', 'WHERE username = ?', (username,)) if r['doc_id'] in live],
+        'conversation_docs': _in_rows(conn, 'conversation_docs', 'conversation_id', {r['id'] for r in tables['conversations']}),
+    }
+
+
 def export_archive(username, browser_data, destination, *, sync_export=None):
     with closing(db.get_db()) as conn:
         conn.execute('BEGIN')
         tables = _snapshot(conn, username)
-        live = {r['id'] for r in tables['documents']}
-        chat_lists = {
-            'chat_paper_groups': [r for r in _rows(conn, 'chat_paper_groups', 'WHERE username = ?', (username,)) if r['doc_id'] in live],
-            'conversation_docs': _in_rows(conn, 'conversation_docs', 'conversation_id', {r['id'] for r in tables['conversations']}),
-        }
+        chat_lists = _chat_lists(conn, username, tables)
         conn.rollback()
     if sync_export:
         sync_export.prepare(tables)
@@ -162,7 +167,9 @@ def export_archive(username, browser_data, destination, *, sync_export=None):
         manifest = {'format': FORMAT, 'version': VERSION,
                     'exported_at': datetime.now(timezone.utc).isoformat(),
                     'tables': tables, 'browser_data': filter_browser_data(browser_data, sessions, username, {r['id'] for r in tables['reading_sessions']}),
-                    'system_settings': system_settings(), 'files': files}
+                    'system_settings': system_settings(), 'files': files,
+                    # Not a table: versions that do not know this key ignore it instead of refusing the backup.
+                    'chat_lists': chat_lists}
         if sync_export:
             manifest = sync_export.transform(manifest)
         else:
@@ -607,8 +614,11 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         sync_context.record(table, old_id, row.get('id', inserted))
                     if table == 'chats':
                         maps['chats'][old_id] = inserted
-            if not sync_context:
-                _restore_chat_lists(conn, manifest.get('chat_lists'), username, live_document_ids, maps['conversations'])
+            if sync_context and 'chat_lists' in manifest:
+                conn.execute('DELETE FROM chat_paper_groups WHERE username = ?', (username,))
+                conn.executemany('DELETE FROM conversation_docs WHERE conversation_id = ?',
+                                 [(conversation,) for conversation in sync_context.old_conversations])
+            _restore_chat_lists(conn, manifest.get('chat_lists'), username, live_document_ids, maps['conversations'])
             if sync_context:
                 if 'glossary' in manifest:
                     db.db_write_glossary(conn, username, manifest['glossary'])

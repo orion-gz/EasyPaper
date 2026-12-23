@@ -61,7 +61,8 @@ def normalize_whiteboard_state(raw: Any) -> Dict[str, Any]:
     base = default_whiteboard_state()
     if not isinstance(raw, dict):
         return base
-    base["schemaVersion"] = int(raw.get("schemaVersion") or 1)
+    schema_version = raw.get("schemaVersion")
+    base["schemaVersion"] = schema_version if isinstance(schema_version, int) and schema_version > 0 else 1
     grid_style = raw.get("gridStyle")
     base["gridStyle"] = grid_style if grid_style in ("dots", "grid", "none") else "dots"
     for dict_field in ("groups", "items", "frames", "connectors"):

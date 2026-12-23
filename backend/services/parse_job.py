@@ -257,10 +257,11 @@ async def execute_parse_task(
         return await _store_upload_only(task_id, doc_id, pdf_path, options, selected_engine, metadata_reader)
     try:
         if selected_engine in {"marker", "mineru"}:
-            from services.reparse import parse_document_isolated
+            from services.reparse import _source_language_option, parse_document_isolated
             metadata, parser_payload = await asyncio.gather(
                 asyncio.to_thread(metadata_reader, pdf_path),
-                asyncio.to_thread(parse_document_isolated, pdf_path, selected_engine),
+                asyncio.to_thread(parse_document_isolated, pdf_path, selected_engine,
+                                  **_source_language_option(selected_engine, options.get("source_lang"))),
             )
             pages = parser_payload["pages"]
         else:

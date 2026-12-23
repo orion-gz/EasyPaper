@@ -129,3 +129,55 @@ test('웹 문서 새로고침은 일반 문서 번역 설정과 질문 초안을
   await expect(page.locator('#ai-panel-input')).toHaveValue('Article draft')
   await expect(frame.locator('#outline-sidebar')).toBeHidden()
 })
+
+test('본문 링크는 문서 탭을 떠나지 않는다: 같은 문서의 앵커는 이동하고 외부 링크는 새 창으로 연다', async ({ page }) => {
+  const blocks = [
+    { ...manifest.blocks[0], html: '<p data-block-id="block-1" style="min-height:200vh">See <a href="https://other.test/page#frag">elsewhere</a> and <a href="https://example.test#details">details</a></p>' },
+    { ...manifest.blocks[1], html: '<p data-block-id="block-2" id="details">Second section body</p>' },
+  ]
+  await openArticle(page, { ...manifest, blocks, source_url: 'https://example.test' })
+  const reader = activeReader(page)
+  await page.context().route('https://other.test/**', route => route.fulfill({ contentType: 'text/html', body: 'other site' }))
+  const popup = page.waitForEvent('popup', { timeout: 5000 })
+  await reader.getByRole('link', { name: 'elsewhere' }).click()
+  expect((await popup).url()).toBe('https://other.test/page#frag')
+  await expect(reader.locator('.article-viewer')).toBeVisible()
+
+  await reader.getByRole('link', { name: 'details' }).click()
+  await expect(reader.locator('#details')).toBeInViewport()
+  await expect(reader.locator('.article-viewer')).toBeVisible()
+})
+
+test('웹 문서의 하이라이트를 눌러 삭제한다', async ({ page }) => {
+  await openArticle(page)
+  const reader = activeReader(page)
+  await reader.locator('[data-block-id="block-1"]').evaluate(node => { const range = document.createRange(); range.setStart(node.firstChild, 0); range.setEnd(node.firstChild, 6); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); node.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 100, clientY: 100 })) })
+  await reader.locator('.article-selection-tools [data-action="highlight"]').click()
+  await expect(reader.locator('.article-highlight')).toHaveText('Unique')
+
+  await reader.locator('.article-highlight').click()
+  await expect(reader.locator('.article-selection-tools [data-action="highlight"]')).toBeHidden()
+  await reader.locator('.article-selection-tools [data-action="remove"]').click()
+  await expect(reader.locator('.article-highlight')).toHaveCount(0)
+  await expect(reader.locator('[data-block-id="block-1"]')).toHaveText('Unique searchable source text')
+  await expect(reader.locator('.article-selection-tools')).toBeHidden()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('easypaper_annotations_web-1')).section_1)).toEqual([])
+})
+
+test('웹 문서에 남긴 메모와 하이라이트가 노트 페이지에 나오고 그 절로 이동한다', async ({ page }) => {
+  const blocks = [{ ...manifest.blocks[0], html: '<p data-block-id="block-1" style="min-height:200vh">Unique searchable source text</p>' }, manifest.blocks[1]]
+  await openArticle(page, { ...manifest, blocks })
+  await page.evaluate(() => {
+    const anchor = { unit_id: 'section-2', block_id: 'block-2', start: 0, end: 6, exact: 'Second' }
+    localStorage.setItem('easypaper_memos_web-1', JSON.stringify({ section_2: [{ id: 'm1', content: 'Web memo', sentenceText: 'Second', anchor, createdAt: '2026-01-02T00:00:00Z' }] }))
+    localStorage.setItem('easypaper_annotations_web-1', JSON.stringify({ section_2: [{ id: 'h1', type: 'highlight', text: 'Second', color: '#eab308', anchor, createdAt: '2026-01-02T00:00:00Z' }] }))
+  })
+  await page.reload()
+  await page.evaluate(() => { location.hash = '#notes' })
+  await page.locator('.notes-tab-btn[data-subtab="all"]').click()
+  const cards = page.locator('.notes-annotation-card')
+  await expect(cards).toHaveCount(2)
+  await expect(cards.first()).toContainText('2')
+  await cards.filter({ hasText: 'Web memo' }).click()
+  await expect(activeReader(page).locator('.article-memo', { hasText: 'Web memo' })).toBeInViewport({ timeout: 15000 })
+})

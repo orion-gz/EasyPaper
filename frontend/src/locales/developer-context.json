@@ -9771,9 +9771,6 @@
   "whiteboard:relations.supports": {
     "description": "Research Whiteboard UI string (relations.supports): Supports"
   },
-  "whiteboard:save.conflict": {
-    "description": "Research Whiteboard UI string (save.conflict): Sync conflict"
-  },
   "whiteboard:save.conflictWarning": {
     "description": "Research Whiteboard UI string (save.conflictWarning): This board was updated elsewhere. Reload to get the latest version."
   },
@@ -12692,5 +12689,41 @@
   },
   "errors:title.generic": {
     "description": "Answer error card title: Unknown error."
+  },
+  "library:article.removeMark": {
+    "description": "Button in the web document popover that deletes the clicked highlight or underline."
+  },
+  "whiteboard:save.conflictCopied": {
+    "description": "Toast after another window saved the board first and the edits on screen were stored as a new board named title."
+  },
+  "whiteboard:save.conflictCopyTitle": {
+    "description": "Title of the board created from the edits on screen after a save conflict; title is the original board name."
+  },
+  "whiteboard:save.discard": {
+    "description": "Confirm button that leaves the board without its unsaved changes."
+  },
+  "whiteboard:save.leaveUnsaved": {
+    "description": "Confirmation shown when the user leaves a board whose latest changes could not be saved."
+  },
+  "whiteboard:autoBuild.fillOverwrite": {
+    "description": "Confirmation before fill-with-AI rewrites notes that already have text; count is the number of such notes."
+  },
+  "chat:panel.emptyAnswer": {
+    "description": "Shown in the chat error card when the model finished without any text."
+  },
+  "chat:panel.regenerateConfirm": {
+    "description": "Confirm dialog before regenerating an earlier answer; count is the number of later messages that will be removed."
+  },
+  "dashboard:notesDocumentNotesDeleteConfirm": {
+    "description": "Confirm dialog before deleting a document note; title is the note title."
+  },
+  "dashboard:notesSectionRef": {
+    "description": "Badge on a note card from a web document; number is the section number."
+  },
+  "dashboard:partialLoadFailed": {
+    "description": "Notice above the dashboard or reading history when some of their requests failed."
+  },
+  "settings:notLoadedNotSaved": {
+    "description": "Error toast when a setting is changed before the stored settings could be loaded; nothing was saved."
   }
 }

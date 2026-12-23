@@ -27,6 +27,10 @@ def test_empty_output_is_not_accepted_with_omission_options():
     assert error.value.document_task_error_code == 'translation_empty'
 
 
+def test_a_page_without_text_has_nothing_to_reject():
+    assert check_translation_integrity('  ', '') == []
+
+
 @pytest.mark.parametrize('ignore_table', [True, False])
 def test_page_stream_preserves_integrity_feedback(test_client, monkeypatch, ignore_table):
     from routers import translate

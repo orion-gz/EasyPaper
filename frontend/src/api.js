@@ -264,7 +264,7 @@ export async function getTranslationStatus(sessionId) {
  * @param {string} sessionId
  * @param {number} pageNum
  * @param {object} options - {targetLang, style, ignoreMath, ignoreTable, ignoreRefs}
- * @param {function} onToken - 토큰이 수신될 때마다 호출
+ * @param {function} onToken - 토큰이 수신될 때마다 호출 (text, cached, restart). restart면 앞서 받은 글을 모두 대신한다
  * @param {function} onDone - 완료 시 호출 (cached, sentences)
  * @param {function} onError - 오류 시 호출
  * @returns {function} abort - 번역 중단 함수
@@ -308,7 +308,7 @@ export function streamTranslation(sessionId, pageNum, options, onToken, onDone, 
               return
             }
             if (data.content) {
-              onToken(data.content, data.cached || false)
+              onToken(data.content, data.cached || false, data.restart || false)
             }
             if (data.done) {
               onDone(data.cached || false, data.sentences || [], data.warnings || [])
@@ -775,10 +775,8 @@ async function _consumeChatStreamResponse(res, { onToken, onDone, onError, onEve
   }
   buffer += decoder.decode().replace(/\r\n/g, '\n')
   consume()
-  if (!retryOriginal && !completed && !failed) {
-    completed = true
-    if (typeof onDone === 'function') onDone()
-  }
+  // Every answer ends with `done`; without it the connection was lost partway.
+  if (!retryOriginal && !completed && !failed) serverUnreachable(new Error('The answer stream ended early.'))
   return { retryOriginal, failed }
 }
 
@@ -798,6 +796,7 @@ export function streamChatAPI(sessionId, messages, onToken, onDone, onError, ima
     requested_skills: Array.isArray(requestedSkills) && requestedSkills.length ? requestedSkills : undefined,
     conversation_id: context.conversationId || undefined,
     new_conversation: context.newConversation ? true : undefined,
+    regenerate_message_id: context.regenerateId || undefined,
   }, { onToken, onDone, onError, onEvent })
 }
 

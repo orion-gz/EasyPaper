@@ -594,6 +594,7 @@
   "changelog.loadFailed": "変更履歴の読み込みに失敗しました: {{message}}",
   "categoryIntegrations": "連携",
   "categoryIntegrationsDescription": "Zotero Web API v3やZotero 7ローカルAPIなどの外部文献管理ツールと連携します。",
+  "notLoadedNotSaved": "保存済みの設定を読み込めなかったため、変更は保存されていません。しばらくしてからもう一度変更してください。",
   "zotero.title": "Zotero Web API v3 同期",
   "zotero.subtitle": "書誌情報、コレクション、ユーザータグ、管理ノート、PDFを双方向で差分同期します。",
   "zotero.statusNotConfigured": "未設定",

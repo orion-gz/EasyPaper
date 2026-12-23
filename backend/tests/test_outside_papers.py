@@ -53,3 +53,21 @@ def test_outside_papers_note_english_wording(monkeypatch):
 
 def test_outside_papers_note_skips_library_titles_and_empty(monkeypatch):
     assert asyncio.run(op.outside_papers_note(["My Own Paper (2020)"], ["My Own Paper"], ui_locale="en")) == ""
+
+
+def test_until_marker_forgets_an_answer_that_the_model_starts_again():
+    from services.llm_client import AnswerRestart
+    tail = []
+
+    async def tokens():
+        for token in ["Old text ", op.PAPERS_MARKER, "\n- Old Paper", AnswerRestart("New "), "text ", op.PAPERS_MARKER, "\n- New Paper"]:
+            yield token
+
+    async def run():
+        shown = ""
+        async for token in op.until_marker(tokens(), tail):
+            shown = token if isinstance(token, AnswerRestart) else shown + token
+        return shown
+
+    assert asyncio.run(run()) == "New text "
+    assert op.parse_paper_lines("".join(tail)) == ["New Paper"]

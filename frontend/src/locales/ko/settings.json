@@ -594,6 +594,7 @@
   "changelog.loadFailed": "변경 이력을 불러오지 못했습니다: {{message}}",
   "categoryIntegrations": "연동",
   "categoryIntegrationsDescription": "Zotero Web API v3 및 Zotero 7 로컬 API 등 외부 참고문헌 관리 도구를 연동합니다.",
+  "notLoadedNotSaved": "저장된 설정을 불러오지 못해 변경 내용을 저장하지 않았습니다. 잠시 후 다시 변경해 주세요.",
   "zotero.title": "Zotero Web API v3 동기화",
   "zotero.subtitle": "서지 정보, 컬렉션, 사용자 태그, 관리형 노트, PDF를 양방향으로 증분 동기화합니다.",
   "zotero.statusNotConfigured": "미설정",

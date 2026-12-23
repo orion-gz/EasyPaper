@@ -158,3 +158,24 @@ def test_toc_carries_heading_depth_and_skips_split_continuations(tmp_path):
     manifest, pages = web_import.extract_article(result, tmp_path / "article")
     assert [unit["title"] for unit in manifest["units"]] == ["Book", "Part A", "Part A", "Detail B"]
     assert [(item["title"], item["level"]) for item in manifest["toc"]] == [("Book", 0), ("Part A", 1), ("Detail B", 2)]
+
+
+@pytest.mark.parametrize("widget, code", [
+    ('<form><input type="password" name="pw"></form>', "login_required"),
+    ('<script src="https://www.google.com/recaptcha/api.js"></script>', "challenge_page"),
+])
+def test_a_readable_article_with_a_login_box_or_captcha_script_is_imported(monkeypatch, widget, code):
+    monkeypatch.setattr(web_import, "_validate_url", lambda url: None)
+
+    def fetch(body):
+        html = f"<!doctype html><html><head><title>Post</title></head><body>{widget}{body}</body></html>"
+        transport = httpx.MockTransport(lambda request: httpx.Response(
+            200, headers={"content-type": "text/html"}, content=html.encode(), request=request))
+        with httpx.Client(transport=transport) as client:
+            return web_import.fetch_url("https://example.test/post", client)
+
+    article = "<article><h1>Post</h1>" + "<p>A public paragraph that anyone can read without an account.</p>" * 30 + "</article>"
+    assert fetch(article).kind == "web_article"
+    with pytest.raises(WebImportError) as exc:
+        fetch("<p>Please continue.</p>")
+    assert exc.value.code == code

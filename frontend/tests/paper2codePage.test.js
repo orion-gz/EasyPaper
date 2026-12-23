@@ -1490,3 +1490,138 @@ test('Ask AI hands the code quote to the AI panel and the page reports its paper
   await doc.rootPage.querySelector('#p2c-ask-code-btn').click()
   assert.deepEqual(opened, [{ quote: { code: 'x = 1', label: 'Core', lineStart: 1, lineEnd: 1 } }])
 })
+
+// ── Keeping edits ───────────────────────────────────────────────────────────
+
+/** A ready two-concept project; `onPatch(body, conceptId, init)` answers saves, `onEvents()` the SSE endpoint. */
+async function openTwoConceptProject(t, { docId, onPatch, onEvents, status = 'ready' }) {
+  const project = {
+    doc_id: docId,
+    document: { id: docId, title: 'Paper', content_revision: 1, processing_policy: 'inherit' },
+    eligibility: { doc_id: docId, content_revision: 1, status: 'ready', eligible: true, detected_repos: [] },
+    project: { doc_id: docId, status, source_type: 'ai_generated', language: 'python', verification_summary: { total: 2, verified: 2, warning: 0, discrepancy: 0 } },
+    concepts: ['c1', 'c2'].map((id) => ({ id, title: id, original_code: `${id} = 1`, user_code: null, verification_status: 'verified', verification_notes: [], key_lines: [] })),
+    comments: [],
+  }
+  const harness = setupControllerHarness(t, {
+    fetchImpl: async (url, init = {}) => {
+      const s = String(url)
+      if (s.endsWith('/api/paper2code/papers')) return jsonResponse({ papers: [{ doc_id: docId, title: 'Paper', eligible: true, has_project: true }] })
+      if (s.endsWith(`/api/paper2code/${docId}`)) return jsonResponse(project)
+      if (s.endsWith('/events')) return onEvents(project)
+      const conceptId = s.match(/\/concepts\/([^/]+)$/)?.[1]
+      if (conceptId && init.method === 'PATCH') return onPatch(JSON.parse(init.body), conceptId, init)
+      return jsonResponse({})
+    },
+  })
+  harness.session.setItem('easypaper_paper2code_doc', docId)
+  const rendered = renderPaper2CodePage(harness.host)
+  if (status === 'ready') await rendered
+  return { ...harness, project, rendered }
+}
+
+test('an edit whose save failed is still there after switching concepts, and is saved later', async (t) => {
+  let failing = true
+  const saved = []
+  const { doc, editors, toasts } = await openTwoConceptProject(t, {
+    docId: 'doc-failed-save',
+    onPatch: (body, conceptId) => {
+      if (failing) return jsonResponse({ detail: 'boom' }, 500)
+      saved.push([conceptId, body.user_code])
+      return jsonResponse({ id: conceptId, user_code: body.user_code, comments: [] })
+    },
+  })
+  editors.at(-1).setCodeFromTest('c1 = "mine"')
+  editors.at(-1).flush()
+  await flushAsync()
+  assert.equal(toasts.filter((x) => x.kind === 'error').length, 1)
+
+  const openConcept = async (index) => {
+    await doc.rootPage.querySelectorAll('.p2c-nav-item')[index].click()
+    await flushAsync()
+  }
+  await openConcept(1)
+  assert.equal(editors.at(-1).getCode(), 'c2 = 1')
+  await openConcept(0)
+  assert.equal(editors.at(-1).getCode(), 'c1 = "mine"')
+  assert.equal(doc.rootPage.querySelector('#p2c-save-status').dataset.state, 'error')
+
+  failing = false
+  await flushAsync(5200)
+  assert.deepEqual(saved.at(-1), ['c1', 'c1 = "mine"'])
+  assert.equal(doc.rootPage.querySelector('#p2c-save-status').dataset.state, 'saved')
+})
+
+test('saves of the same code are sent in order, so a slow older one cannot win', async (t) => {
+  const arrived = []
+  let releaseFirst
+  const { editors } = await openTwoConceptProject(t, {
+    docId: 'doc-save-order',
+    onPatch: async (body, conceptId) => {
+      arrived.push(body.user_code)
+      if (arrived.length === 1) await new Promise((resolve) => { releaseFirst = resolve })
+      return jsonResponse({ id: conceptId, user_code: body.user_code, comments: [] })
+    },
+  })
+  const editor = editors.at(-1)
+  for (const code of ['A', 'AB', 'ABC']) {
+    editor.setCodeFromTest(code)
+    editor.flush()
+    await flushAsync()
+  }
+  assert.deepEqual(arrived, ['A'])
+  releaseFirst()
+  await flushAsync()
+  assert.deepEqual(arrived, ['A', 'ABC'])
+})
+
+test('closing the window sends the code typed last', async (t) => {
+  const listeners = {}
+  const previous = globalThis.addEventListener
+  globalThis.addEventListener = (type, fn) => { listeners[type] = fn }
+  t.after(() => { globalThis.addEventListener = previous })
+  const sent = []
+  let status = 503
+  const { editors } = await openTwoConceptProject(t, {
+    docId: 'doc-unload',
+    onPatch: (body, conceptId, init) => {
+      sent.push([body.user_code, init.keepalive])
+      return jsonResponse({ id: conceptId, user_code: body.user_code, comments: [] }, status)
+    },
+  })
+  const close = () => {
+    let held = false
+    listeners.beforeunload({ preventDefault: () => { held = true } })
+    return held
+  }
+  assert.equal(close(), false)
+  editors.at(-1).setCodeFromTest('last words')
+  assert.equal(close(), false)
+  assert.deepEqual(sent, [['last words', true]])
+  await flushAsync()
+  assert.equal(close(), true, 'an edit the server refused must not vanish silently')
+  status = 200
+  editors.at(-1).setCodeFromTest('last words!')
+  editors.at(-1).flush()
+  await flushAsync()
+  assert.equal(close(), false)
+})
+
+test('a dropped progress stream is joined again until the run ends', async (t) => {
+  let subscriptions = 0
+  const { doc, editors, toasts, rendered } = await openTwoConceptProject(t, {
+    docId: 'doc-sse-drop',
+    status: 'generating',
+    onEvents: (project) => {
+      subscriptions += 1
+      if (subscriptions === 1) return sseResponse(['event: snapshot\ndata: {"stage":"analyzing","step":1,"total_steps":4,"status":"generating"}\n\n'])
+      project.project.status = 'ready'
+      return sseResponse(['event: complete\ndata: {"type":"complete","status":"ready"}\n\n'])
+    },
+  })
+  await rendered
+  assert.equal(subscriptions, 2)
+  assert.equal(editors.length, 1, 'the finished project opens by itself')
+  assert.equal(toasts.at(-1).kind, 'success')
+  assert.ok(doc.rootPage.querySelector('#p2c-editor-host'))
+})

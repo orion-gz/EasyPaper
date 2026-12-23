@@ -1962,7 +1962,10 @@ def db_update_folder(folder_id: str, username: str, **updates: Any) -> bool:
         conn.commit()
         return cursor.rowcount == 1
 
-def db_delete_folder(folder_id: str, username: str, delete_papers: bool = False) -> bool:
+def db_delete_folder(folder_id: str, username: str, delete_papers: bool = False,
+                     document_mode: Optional[str] = None) -> bool:
+    """Delete a folder tree. Folders are shared by both workspaces, so
+    ``document_mode`` limits which documents go to the trash; the others move out."""
     with get_db() as conn:
         rows = conn.execute(
             """
@@ -1986,8 +1989,9 @@ def db_delete_folder(folder_id: str, username: str, delete_papers: bool = False)
         # 삭제를 선택한 경우 하위 폴더를 포함한 트리 전체의 논문을 휴지통으로 보낸다.
         if delete_papers:
             conn.execute(
-                f"UPDATE documents SET is_deleted = 1 WHERE username = ? AND id IN (SELECT doc_id FROM document_folders WHERE folder_id IN ({placeholders}))",
-                (username, *folder_ids),
+                f"UPDATE documents SET is_deleted = 1 WHERE username = ? AND (? IS NULL OR document_mode = ?) "
+                f"AND id IN (SELECT doc_id FROM document_folders WHERE folder_id IN ({placeholders}))",
+                (username, document_mode, document_mode, *folder_ids),
             )
         conn.execute(f"UPDATE document_folders SET folder_id = NULL WHERE folder_id IN ({placeholders})", folder_ids)
         conn.execute(
@@ -3579,6 +3583,9 @@ def db_update_whiteboard(
 ) -> tuple[Optional[Dict[str, Any]], bool]:
     """Update a whiteboard and atomically increment version.
 
+    Moving the view alone is not an edit: it leaves the version and the
+    modified time as they are.
+
     Returns ``(record, conflict)``. When the whiteboard does not exist or is
     owned by another user, returns ``(None, False)``. When ``expected_version``
     is provided and differs from the stored version, returns ``(current, True)``
@@ -3604,6 +3611,8 @@ def db_update_whiteboard(
         next_viewport = viewport_json if viewport_json is not None else current["viewport_json"]
         next_state = state_json if state_json is not None else current["state_json"]
         next_version = int(current["version"]) + 1
+        if title is None and state_json is None:
+            next_version, now = int(current["version"]), current["updated_at"]
 
         if expected_version is not None:
             cur = conn.execute(

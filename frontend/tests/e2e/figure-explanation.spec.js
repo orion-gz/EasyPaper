@@ -333,7 +333,10 @@ test('direct PDF equation hover buttons explain numbered and unnumbered equation
   const unnumBox = await unnumberedRegion.boundingBox()
   await page.mouse.move(unnumBox.x + unnumBox.width / 2, unnumBox.y + unnumBox.height / 2)
   await expect(unnumberedRegion).toHaveClass(/is-hovered/)
-  await unnumberedRegion.locator('.pdf-equation-explain-btn').click()
+  const unnumberedBtn = unnumberedRegion.locator('.pdf-equation-explain-btn')
+  // Clicking mid-transition makes Playwright retry with a scroll, and scrolling clears the hover.
+  await expect(unnumberedBtn).toHaveCSS('opacity', '1')
+  await unnumberedBtn.click()
 
   await expect(preview).toBeVisible()
   await expect(ai).toContainText('Unnumbered energy relation')

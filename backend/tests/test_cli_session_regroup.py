@@ -274,7 +274,7 @@ def test_antigravity_lost_conversation_restarts_in_a_new_one(isolated_dirs, monk
             return Proc(code=1, err=f'error: conversation "{old_conv}" not found')
         return Proc(out=b"ok")
 
-    async def read(process, label=None):
+    async def read(process, label=None, timeout=None):
         return process.chunks.pop(0)
 
     async def wait(process, label=None):

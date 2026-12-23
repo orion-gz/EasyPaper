@@ -823,6 +823,13 @@ export function createWorkspaceTabs(adapter) {
     const hash = tab.route || (tab.kind === 'document' ? `#viewer?id=${encodeURIComponent(tab.target)}` : `#${tab.target}`)
     if (push && location.hash !== hash) history.pushState({ screen: tab.kind === 'document' ? 'viewer' : 'library', page: tab.target, docId: tab.kind === 'document' ? tab.target : undefined }, '', hash)
   }
+  // A page link applies once. Kept in the saved tab, it would win over the
+  // reading position the next time the app opens.
+  async function followRoute(ownerStore, id, runtime, route) {
+    await runtime.navigate(route)
+    const tab = ownerStore.tabs.find(item => item.id === id)
+    if (tab?.route === route && route) ownerStore.update(id, { route: undefined })
+  }
   function makeFrame(tab) {
     const existing = frames.get(tab.id)
     if (existing) return existing
@@ -964,7 +971,7 @@ export function createWorkspaceTabs(adapter) {
           // PDF resumption belongs to this document, not the navigation queue.
           runtime.setActive(true).then(async () => {
             if (token !== generation || record.closed || !visibleIds.has(tab.id)) return
-            if (routeTabId === tab.id && route) await runtime.navigate(route)
+            if (routeTabId === tab.id && route) await followRoute(ownerStore, tab.id, runtime, route)
           }).catch(report)
         }
       } else {
@@ -1231,7 +1238,7 @@ export function createWorkspaceTabs(adapter) {
       const tab = record.store.visibleTabs.find(tab => tab.id === id)
       const refreshContext = record.refreshContext
       runtime.restore(refreshContext?.reading || tab?.reading).then(async () => {
-        if (!refreshContext) await runtime.navigate(tab?.route || '')
+        if (!refreshContext) await followRoute(record.store, id, runtime, tab?.route || '')
         record.loaded = true
         syncLoadingFor(id, record)
         delete record.refreshContext

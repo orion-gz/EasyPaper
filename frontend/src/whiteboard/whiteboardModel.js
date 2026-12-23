@@ -638,10 +638,10 @@ export function deleteGroupInState(state, groupId, includeDetached = false) {
   if (!state.groups[groupId]) return
   const removedItemIds = new Set()
   for (const [id, item] of Object.entries(state.items)) {
-    if (item.groupId === groupId && (includeDetached || !item.detached)) {
+    if (item.groupId === groupId && !item.locked && (includeDetached || !item.detached)) {
       removedItemIds.add(id)
       delete state.items[id]
-    } else if (item.groupId === groupId && item.detached) {
+    } else if (item.groupId === groupId) {
       item.groupId = null
     }
   }
@@ -789,7 +789,7 @@ export function moveFrameWithContents(state, frameId, dx, dy) {
 }
 
 export function alignItemsInState(state, itemIds, alignment) {
-  const items = itemIds.map(id => state.items[id]).filter(Boolean)
+  const items = itemIds.map(id => state.items[id]).filter(item => item && !item.locked)
   if (items.length < 2) return false
   if (alignment === 'left') {
     const minX = Math.min(...items.map(i => i.x))

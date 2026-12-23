@@ -11,7 +11,7 @@ import './../styles/dashboard.css'
 import '../styles/reading-history.css'
 import { fetchLibraryDashboard, fetchLibraryTimeline, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibrary, fetchLibraryGraph, fetchReadingTimeStats, fetchReadingAnalyticsSummary } from '../library.js'
 import { icon } from '../icons.js'
-import { skel, skeletonLabel } from '../statusState.js'
+import { partialLoadNotice, setStatusState, skel, skeletonLabel } from '../statusState.js'
 import { readPageCount, lastActivityIso, hasReadActivity, computeStreakDays, todayKey, addDaysKey, isWithinDaysLocal, isoToLocalDateKey, keyToLocalDate } from '../readPages.js'
 import { periodStats, sumSecondsByDayRange, formatDuration, deltaDurationHtml, getCategoryLabel, CATEGORY_COLOR_VAR, CATEGORY_ORDER } from './readingHistoryPage.js'
 import { formatTranslationHtml, applyKatexToElement } from '../textFormat.js'
@@ -927,16 +927,19 @@ export async function renderDashboardPage(documentMode = 'research') {
   el.innerHTML = dashboardSkeletonHtml(isGeneralDocumentMode)
 
   let dashboard, timelineData, libraryData, graphData, readingStats, cachedRecs, analyticsSummary, weeklyReadingStats
+  let partial = false
+  const optional = promise => promise.catch(err => { console.error('Dashboard: request failed:', err); partial = true; return null })
+  const retry = () => renderDashboardPage(documentMode)
   try {
     const results = await Promise.all([
-      isGeneralDocumentMode ? Promise.resolve(null) : fetchLibraryDashboard().catch(() => null),
-      fetchLibraryTimeline().catch(() => ({ events: [] })),
-      fetchLibrary({ documentMode }).catch(() => null),
-      isGeneralDocumentMode ? Promise.resolve(null) : fetchLibraryGraph().catch(() => null),
-      fetchReadingTimeStats(null, documentMode).catch(() => null),
+      isGeneralDocumentMode ? Promise.resolve(null) : optional(fetchLibraryDashboard()),
+      optional(fetchLibraryTimeline()),
+      fetchLibrary({ documentMode }),
+      isGeneralDocumentMode ? Promise.resolve(null) : optional(fetchLibraryGraph()),
+      optional(fetchReadingTimeStats(null, documentMode)),
       isGeneralDocumentMode ? Promise.resolve({ recommendations: null }) : fetchCachedReadingRecommendations().catch(() => ({ recommendations: null })),
-      fetchReadingAnalyticsSummary(null, documentMode).catch(() => null),
-      fetchReadingTimeStats(7, documentMode).catch(() => null),
+      optional(fetchReadingAnalyticsSummary(null, documentMode)),
+      optional(fetchReadingTimeStats(7, documentMode)),
     ])
     dashboard = results[0]
     timelineData = results[1]
@@ -949,7 +952,8 @@ export async function renderDashboardPage(documentMode = 'research') {
   } catch (err) {
     console.error('Failed to load dashboard data:', err)
     if (isCurrent()) {
-      el.innerHTML = `<div class="dash-error">${icon('alertTriangle', 20)}<p>대시보드를 불러오지 못했습니다.</p></div>`
+      el.innerHTML = '<div class="dash-error"></div>'
+      setStatusState(el.querySelector('.dash-error'), '대시보드를 불러오지 못했습니다.', 'error', { action: { label: t('common:briefing.retry'), run: retry } })
     }
     return
   }
@@ -1015,6 +1019,7 @@ export async function renderDashboardPage(documentMode = 'research') {
       </div>
     `
 
+    if (partial) el.querySelector('.dash-root').prepend(partialLoadNotice(retry))
     applyKatexToElement(el.querySelector('.dash-insight-list'))
     const contentLang = resolveDashboardContentLang(documentMode)
     applyDashboardInsightsLanguage(el, insights, contentLang)

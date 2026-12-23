@@ -71,6 +71,7 @@
   "article.memo": "メモ",
   "article.memoPrompt": "メモの内容",
   "article.capture": "区間をキャプチャ",
+  "article.removeMark": "マークを削除",
   "batch.failure": "{{success}}件完了、{{failed}}件失敗しました。失敗した項目を再試行してください。",
   "row.rename": "名前を変更",
   "row.actions": "文書の操作",

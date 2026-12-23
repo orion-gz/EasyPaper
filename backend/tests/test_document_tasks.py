@@ -344,3 +344,53 @@ def test_task_center_uses_two_queries_and_excludes_page_payloads(isolated_dirs, 
     assert len(tasks) == 4
     assert all(task['total_pages'] == 3 and 'pages' not in task for task in tasks)
     assert len([sql for sql in statements if sql.lstrip().upper().startswith('SELECT')]) == 2
+
+
+@pytest.mark.asyncio
+async def test_server_shutdown_leaves_running_translation_recoverable(isolated_dirs, monkeypatch):
+    from services import document_tasks, translation_job
+
+    doc_id = _doc(isolated_dirs)
+    started = asyncio.Event()
+
+    async def never_finishes(*_args, **_kwargs):
+        started.set()
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(translation_job, "_translate_page", never_finishes)
+    translation_job.start_job(doc_id, [{"page_num": 1, "text": "Hello world."}], page_numbers=[1])
+    worker = translation_job._running_tasks[doc_id]
+    await asyncio.wait_for(started.wait(), 5)
+
+    document_tasks.set_shutting_down(True)
+    worker.cancel()
+    await asyncio.gather(worker, return_exceptions=True)
+
+    task = document_tasks.latest_task(doc_id, "translate")
+    assert task["status"] == "running"
+    assert task["cancel_requested"] is False
+    assert [item["id"] for item in document_tasks.recoverable_tasks()] == [task["id"]]
+
+
+@pytest.mark.asyncio
+async def test_server_shutdown_leaves_running_classification_recoverable(isolated_dirs, monkeypatch):
+    from services import document_classification, document_tasks
+
+    doc_id = _doc(isolated_dirs)
+    started = asyncio.Event()
+
+    async def never_finishes(*_args, **_kwargs):
+        started.set()
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(document_classification, "recommend_classification", never_finishes)
+    task = document_classification.start_classification_task(doc_id, "Paper", [{"page_num": 1, "text": "Hello"}])
+    worker = document_classification._running[task["id"]]
+    await asyncio.wait_for(started.wait(), 5)
+
+    document_tasks.set_shutting_down(True)
+    worker.cancel()
+    await asyncio.gather(worker, return_exceptions=True)
+
+    assert document_tasks.get_task(task["id"])["status"] == "running"
+    assert isolated_dirs["db"].db_get_document(doc_id)["classification_status"] != "failed"

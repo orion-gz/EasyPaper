@@ -496,3 +496,33 @@ def test_import_skips_conversation_of_a_missing_whiteboard(dataset):
     assert {r['kind'] for r in list_conversations('carol') if not r['legacy']} == {'graph', 'compare', 'library'}
     with dataset['db'].get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM chats WHERE content LIKE 'whiteboard%'").fetchone()[0] == 2  # alice's only
+
+
+def test_roundtrip_keeps_paper_group_names_and_the_papers_of_graph_chats(dataset):
+    from services.conversations import add_conversation_docs, create_conversation
+    graph = create_conversation('alice', 'graph', 'graph', 'Graph chat')
+    add_conversation_docs(graph['id'], ['paper-a'])
+    with dataset['db'].get_db() as conn:
+        conn.execute("INSERT INTO chat_paper_groups VALUES('alice','paper-a','My group',3,1)")
+        conn.execute("INSERT INTO chat_paper_groups VALUES('bob','private-b','Private',NULL,0)")
+
+    archive = backup(dataset)
+    with zipfile.ZipFile(archive) as handle:
+        assert 'Private' not in handle.read('manifest.json').decode()
+    paper = transfer.import_archive('carol', archive)['id_map']['paper-a']
+    with dataset['db'].get_db() as conn:
+        groups = [tuple(row) for row in conn.execute("SELECT doc_id,title,pin_order,locked FROM chat_paper_groups WHERE username='carol'")]
+        docs = [row['doc_id'] for row in conn.execute(
+            "SELECT d.doc_id FROM conversation_docs d JOIN conversations c ON c.id=d.conversation_id WHERE c.username='carol'")]
+    assert groups == [(paper, 'My group', 3, 1)]
+    assert docs == [paper]
+
+
+def test_import_ignores_paper_groups_of_papers_that_are_not_in_the_backup(dataset):
+    def foreign(manifest, _entries):
+        manifest['chat_lists'] = {'chat_paper_groups': [{'doc_id': 'private-b', 'title': 'x', 'pin_order': None, 'locked': 0}],
+                                  'conversation_docs': [{'conversation_id': 'nope', 'doc_id': 'private-b'}]}
+    transfer.import_archive('carol', rewrite(backup(dataset), foreign))
+    with dataset['db'].get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM chat_paper_groups WHERE username='carol'").fetchone()[0] == 0
+        assert conn.execute('SELECT COUNT(*) FROM conversation_docs').fetchone()[0] == 0

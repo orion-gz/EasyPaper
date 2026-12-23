@@ -163,6 +163,13 @@ def assert_translation_integrity(source: str, translation: str) -> None:
         _raise_integrity_error(result["missing"])
 
 
+def reject_empty_translation(source: str, translation: str) -> None:
+    from services.generation_errors import GenerationError
+
+    if source.strip() and not translation.strip():
+        raise GenerationError("translation_empty", "Translation returned no text.")
+
+
 def check_translation_integrity(source: str, translation: str, *, style: str = "academic",
                                 ignore_math: bool = False, ignore_table: bool = False,
                                 ignore_refs: bool = False) -> list[dict]:
@@ -172,11 +179,7 @@ def check_translation_integrity(source: str, translation: str, *, style: str = "
     insufficient. Surface missing literals as warnings for selective requests;
     keep strict rejection for full translations and always reject empty output.
     """
-    from services.generation_errors import GenerationError
-
-    if not translation.strip():
-        raise GenerationError("translation_empty", "Translation returned no text.")
-
+    reject_empty_translation(source, translation)
     result = validate_translation_integrity(source, translation)
     if result["missing"]:
         try:

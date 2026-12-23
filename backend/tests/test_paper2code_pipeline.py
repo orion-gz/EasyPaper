@@ -1,4 +1,5 @@
 import asyncio
+import json
 import pytest
 from fastapi import HTTPException
 
@@ -1079,3 +1080,50 @@ async def test_worker_failures_preserve_classified_error_codes_and_lab_eligibili
         assert db.db_get_paper2code_eligibility("doc_err")["status"] == "ready"
     finally:
         lab_context.identity.reset(unset_tok)
+
+
+async def _generate_two_concepts(tmp_path, monkeypatch, doc_id, verify):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / f"{doc_id}.db"))
+    db.init_db()
+    _seed_user_and_doc(tmp_path, doc_id)
+
+    async def fake_json(*args, **kwargs):
+        if kwargs.get("usage_label") == "paper2code_verify":
+            return verify()
+        return {
+            "overview_summary": "Two steps", "language": "python", "framework": "",
+            "concepts": [
+                {"title": f"Step {i}", "summary": "S", "code": f"def step_{i}(x):\n    return x\n", "key_lines": [1]}
+                for i in range(2)
+            ],
+        }
+
+    monkeypatch.setattr("services.paper2code.complete_json_with_override", fake_json)
+    task = paper2code.start_generation_task(
+        doc_id, db.db_get_document(doc_id), [{"page_num": 1, "text": "1. Method\nAlgorithm 1"}], str(tmp_path / "paper.pdf"),
+        provider="openai", model="gpt-6.2-astra", effort="low",
+        language="python", framework="", repo_url_override=None, force_ai_only=True,
+    )
+    await paper2code._running[task["id"]]
+    return db.db_get_paper2code_project(doc_id), db.db_list_paper2code_concepts(doc_id)
+
+
+@pytest.mark.asyncio
+async def test_a_concept_the_verifier_skipped_is_not_called_verified(tmp_path, monkeypatch):
+    _, concepts = await _generate_two_concepts(
+        tmp_path, monkeypatch, "doc_skip",
+        lambda: {"summary": "One checked", "concepts": [{"index": 0, "status": "verified", "notes": []}]},
+    )
+    assert [c["verification_status"] for c in concepts] == ["verified", "warning"]
+    assert concepts[0]["verification_notes"] == []
+    assert concepts[1]["verification_notes"], "the reader has to see why it is not verified"
+
+
+@pytest.mark.asyncio
+async def test_unreadable_verification_keeps_the_generated_code(tmp_path, monkeypatch):
+    def broken():
+        raise json.JSONDecodeError("Expecting value", "", 0)
+
+    project, concepts = await _generate_two_concepts(tmp_path, monkeypatch, "doc_badjson", broken)
+    assert project["status"] == "ready"
+    assert [c["verification_status"] for c in concepts] == ["warning", "warning"]

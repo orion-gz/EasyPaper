@@ -66,6 +66,14 @@ test('stream http error carries the code', () => withFetch(
   },
 ))
 
+test('a stream that ends without done is a lost connection, not an answer', () => withFetch(
+  () => sse([['answer', { delta: 'Half' }]]),
+  async () => {
+    const error = await new Promise((resolve, reject) => streamChatAPI('doc', [], () => {}, () => reject(new Error('done')), resolve))
+    assert.equal(error.code, 'network')
+  },
+))
+
 test('streamGraphChatAPI parses conversation, answer and done events', () => withFetch(
   () => sse([['conversation', { id: 'c1' }], ['answer', { delta: 'Hi ' }], ['answer', { delta: 'there' }], ['done', { answer_message_id: 7 }]]),
   async calls => {

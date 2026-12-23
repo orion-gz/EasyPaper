@@ -112,3 +112,11 @@ test('recording still works when randomUUID is unavailable on HTTP origins', asy
   await box.flush()
   assert.equal(saved.length, 0)
 })
+
+test('reading time is recorded on the local calendar day', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 22, 0, 30) })
+  const sent = []
+  const outbox = createReadingOutbox({ storage: storage(), username: 'u', send: (...args) => { sent.push(args); return true } })
+  outbox.record('d1', 'reading', 30)
+  return outbox.flush().then(() => assert.equal(sent[0][3].day, '2026-12-22'))
+})

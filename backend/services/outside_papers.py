@@ -6,6 +6,7 @@ from typing import AsyncIterator
 
 from services.knowledge_graph import OPENALEX_RECOMMENDATION_CONCURRENCY
 from services.languages import normalize_ui_locale
+from services.llm_client import AnswerRestart
 from services.primer import _is_plausible_match, _normalize_words
 from services.reference_linker import resolve_reference
 
@@ -42,6 +43,10 @@ async def until_marker(tokens: AsyncIterator[str], tail: list) -> AsyncIterator[
     """Yield the answer before PAPERS_MARKER; everything after it goes to `tail`."""
     held, found = "", False
     async for token in tokens:
+        if isinstance(token, AnswerRestart):
+            held, found = "", False
+            tail.clear()
+            yield AnswerRestart()
         if found:
             tail.append(token)
             continue

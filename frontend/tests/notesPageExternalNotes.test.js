@@ -229,3 +229,14 @@ test('renderDocumentNotesHtml renders external_notes independently and fails clo
   assert.ok(bodyHtml.includes('&lt;p title=&quot;x&quot;onmouseover=alert(1)&gt;hi&lt;/p&gt;'))
   assert.ok(bodyHtml.includes('&lt;span style=&quot;background:url(javascript:alert(3))&quot;&gt;bad&lt;/span&gt;'))
 })
+
+test('buildPaperNotesSummary includes the sections of a web document', () => {
+  const summary = buildPaperNotesSummary({
+    doc: { id: 'web-1', content_kind: 'html_article' },
+    annotationsByPage: { section_2: [{ id: 'h1', type: 'highlight', text: 'Second' }] },
+    memosByPage: { section_3: [{ id: 'm1', content: 'Web memo' }], section_x: [{ id: 'bad', content: 'ignored' }] },
+  })
+  assert.deepEqual(summary.counts, { memo: 1, highlight: 1, underline: 0, externalNotes: 0 })
+  assert.equal(summary.items.highlight[0].page, 2)
+  assert.equal(summary.items.memo[0].page, 3)
+})

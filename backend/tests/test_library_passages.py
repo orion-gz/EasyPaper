@@ -213,3 +213,25 @@ def test_a_failing_search_still_answers(test_client, isolated_dirs, monkeypatch)
     _answer_with(monkeypatch, lambda _e: ["Answer"])
     events = _ask(test_client, "warmup schedule?", new_conversation=True)
     assert events[-1][0] == "done" and "error" not in dict(events)
+
+
+def test_an_answer_the_model_starts_again_keeps_only_its_own_citations():
+    import asyncio
+    from services.library_passages import CitedAnswer
+    from services.llm_client import AnswerRestart
+    evidence = [{"evidence_id": f"ev_{digit * 20}", "page_num": page, "quote": "q", "doc_id": "d"}
+                for digit, page in (("a", 1), ("b", 2))]
+
+    async def tokens():
+        for token in [f"Old [E:ev_{'a' * 20}] and [E:ev_", AnswerRestart(" New"), f" claim [E:ev_{'b' * 20}]."]:
+            yield token
+
+    async def run():
+        answer, shown = CitedAnswer(evidence, None), ""
+        async for token in answer.stream(tokens()):
+            shown = token if isinstance(token, AnswerRestart) else shown + token
+        return shown, answer.result()
+
+    shown, (cited, verification) = asyncio.run(run())
+    assert shown == "New claim [p.2]."
+    assert [item["page_num"] for item in cited] == [2] and verification["risks"] == []

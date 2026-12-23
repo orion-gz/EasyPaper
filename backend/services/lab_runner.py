@@ -10,7 +10,9 @@ from fastapi import HTTPException
 from services import lab
 from services.generation_errors import provider_error
 from services.lab_context import identity
+from services.llm_client import AnswerRestart, _live_output
 
+RESTART = '\x1e'  # deploy/lab/cli_stream_adapter.py: the model wrote its answer anew
 PROVIDERS = {'claude_code': 'Claude Code', 'codex': 'Codex', 'antigravity': 'Antigravity'}
 
 
@@ -22,6 +24,7 @@ def client():
 
 
 async def stream(provider, prompt, model, session_id):
+    live, held = _live_output.get(), ''
     username = identity.get()
     if lab.settings()['enabled']:
         from services.lab_runtime import ensure_owner
@@ -45,7 +48,16 @@ async def stream(provider, prompt, model, session_id):
                         raise provider_error(PROVIDERS[provider], value['error'], tail, value['error'], lab=True)
                     text = value.get('text', '')
                     tail = (tail + text)[-500:]
-                    yield text
+                    kept, *anew = text.split(RESTART)
+                    if not live:
+                        held = anew[-1] if anew else held + kept
+                        continue
+                    if kept:
+                        yield kept
+                    for text in anew:
+                        yield AnswerRestart(text)
+    if held:
+        yield held
 
 
 async def operation(username, provider, action):

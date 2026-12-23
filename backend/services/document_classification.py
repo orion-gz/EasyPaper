@@ -79,7 +79,7 @@ def start_classification_task(
     doc_id: str, title: str, pages: list[dict], *, durable_task_id: str | None = None,
 ) -> dict:
     """Start or resume one durable classification recommendation."""
-    from services.document_tasks import create_task, get_task, latest_task, update_task
+    from services.document_tasks import create_task, get_task, is_shutting_down, latest_task, update_task
     active = latest_task(doc_id, "classification")
     if active and active["status"] in {"queued", "running", "retry_wait"} and active["id"] != durable_task_id:
         return active
@@ -106,6 +106,8 @@ def start_classification_task(
             db_update_document_classification_recommendation(doc_id, "needs_confirmation", result=result)
             update_task(task["id"], status="succeeded")
         except asyncio.CancelledError:
+            if is_shutting_down():
+                raise
             db_update_document_classification_recommendation(doc_id, "failed", error="classification_cancelled")
             update_task(task["id"], status="cancelled", cancel_requested=True)
             raise

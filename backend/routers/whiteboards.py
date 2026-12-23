@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from services.auth import get_current_user
 from services.languages import resolve_output_language
+from services.llm_client import AnswerRestart, live_tokens
 from services.whiteboards import (
     create_whiteboard,
     delete_whiteboard,
@@ -139,14 +140,14 @@ async def api_whiteboard_ai_synthesize(
     notes = [item.model_dump() for item in body.notes]
     resolved_lang = resolve_output_language(scope="workspace", requested=body.language, username=current_user)
     ui_locale = resolve_output_language(scope="ui", username=current_user)
-    stream = stream_whiteboard_synthesis(
+    stream = live_tokens(stream_whiteboard_synthesis(
         current_user,
         prompt=body.prompt,
         doc_selections=doc_selections,
         notes=notes,
         language=resolved_lang,
         ui_locale=ui_locale,
-    )
+    ))
     # Prime generator so validation / ownership / rate-limit errors return proper HTTP status before streaming
     try:
         first_chunk = await anext(stream)
@@ -160,7 +161,9 @@ async def api_whiteboard_ai_synthesize(
             if first_chunk is not None:
                 yield f"data: {json.dumps({'token': first_chunk}, ensure_ascii=False)}\n\n"
             async for chunk in stream:
-                yield f"data: {json.dumps({'token': chunk}, ensure_ascii=False)}\n\n"
+                # `restart`: this token replaces the text sent before it
+                event = {'token': chunk, **({'restart': True} if isinstance(chunk, AnswerRestart) else {})}
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
             yield f"data: {json.dumps({'done': True})}\n\n"
         except Exception as exc:
             yield f"data: {json.dumps({'error': str(exc)}, ensure_ascii=False)}\n\n"

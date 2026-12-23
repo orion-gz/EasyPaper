@@ -17,6 +17,7 @@ import {
   fetchLibraryTranslation,
 } from '../library.js'
 import { syncDocumentAnnotations } from '../annotationSync.js'
+import { fitsKeepalive } from '../keepalive.js'
 import {
   createWhiteboardAPI,
   deleteWhiteboardAPI,
@@ -109,6 +110,7 @@ const STICKY_COLORS = ['amber', 'mint', 'sky', 'rose', 'violet', 'neutral']
 const FRAME_COLORS = ['blue', 'emerald', 'amber', 'violet', 'rose', 'neutral']
 const RELATION_TYPES = ['related', 'cites', 'extends', 'compares', 'contradicts', 'supports']
 const FILL_MAX_PAPERS = 10 // backend MAX_AUTO_BUILD_PAPERS
+const SAVE_RETRY_MS = 5000
 
 let activeController = null
 
@@ -187,6 +189,9 @@ function mountWhiteboardPage(root, initialHost) {
   let dirty = false
   let saveTimer = null
   let savingPromise = null
+  let viewportDirty = false
+  let saveFailed = false
+  let routedBoardId = null
   let papers = []
   let folders = []
   let papersById = new Map()
@@ -542,50 +547,49 @@ function mountWhiteboardPage(root, initialHost) {
       saved: t('whiteboard:save.saved'),
       unsaved: t('whiteboard:save.unsaved'),
       saving: t('whiteboard:save.saving'),
-      conflict: t('whiteboard:save.conflict'),
       error: t('whiteboard:save.error'),
     }
     saveStatusEl.textContent = labels[statusKey] || labels.saved
     saveStatusEl.dataset.state = statusKey
   }
 
+  function armSaveTimer(delayMs = 1100) {
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = setTimeout(() => {
+      saveTimer = null
+      void flushSave()
+    }, delayMs)
+  }
+
   function scheduleSave(immediate = false) {
     if (!activeBoardId) return
     dirty = true
     setSaveStatus('unsaved')
-    if (saveTimer) clearTimeout(saveTimer)
-    if (immediate) {
-      void flushSave()
-      return
-    }
-    saveTimer = setTimeout(() => {
-      saveTimer = null
-      void flushSave()
-    }, 1100)
+    if (immediate) void flushSave()
+    else armSaveTimer()
   }
 
-  async function flushSave() {
+  async function flushSave({ keepalive = false } = {}) {
     if (saveTimer) {
       clearTimeout(saveTimer)
       saveTimer = null
     }
-    if (!activeBoardId || !dirty) return
-    if (savingPromise) {
-      await savingPromise
-      if (!dirty) return
-    }
+    if (savingPromise) await savingPromise
+    if (!activeBoardId || !(dirty || viewportDirty)) return
     const targetId = activeBoardId
-    const expectedVersion = boardVersion
+    // Where the user is looking is not an edit: it is stored without raising the board's version.
+    const edited = dirty
     const payload = {
-      title: boardTitle,
       viewport: { ...viewport },
-      state: boardState,
-      expected_version: expectedVersion,
+      ...(edited && { title: boardTitle, state: boardState, expected_version: boardVersion }),
     }
     dirty = false
-    setSaveStatus('saving')
-    savingPromise = updateWhiteboardAPI(targetId, payload)
+    viewportDirty = false
+    if (edited) setSaveStatus('saving')
+    savingPromise = updateWhiteboardAPI(targetId, payload, { keepalive })
       .then(updated => {
+        if (!edited) return
+        saveFailed = false
         const entry = boards.find(b => b.id === targetId)
         if (entry) {
           entry.title = updated.title
@@ -599,19 +603,69 @@ function mountWhiteboardPage(root, initialHost) {
         }
       })
       .catch(err => {
-        if (err?.status === 409) {
-          setSaveStatus('conflict')
-          toast(t('whiteboard:save.conflictWarning'), 'warning')
-        } else {
-          dirty = true
-          setSaveStatus('error')
-          toast(err?.message || t('whiteboard:save.error'), 'error')
-        }
+        if (!edited) return
+        if (err?.status === 409 || err?.status === 404) return keepEditsAsNewBoard(targetId)
+        throw err
+      })
+      .catch(err => {
+        dirty = true
+        setSaveStatus('error')
+        if (!saveFailed) toast(err?.message || t('whiteboard:save.error'), 'error')
+        saveFailed = true
+        // A board over the size limit is refused every time; wait for the next edit instead.
+        if (err?.status !== 413) armSaveTimer(SAVE_RETRY_MS)
       })
       .finally(() => {
         savingPromise = null
       })
     await savingPromise
+  }
+
+  // Another window changed or deleted this board first. What is on screen moves to a new board,
+  // so neither version is overwritten.
+  async function keepEditsAsNewBoard(targetId) {
+    const copy = await createWhiteboardAPI({
+      title: t('whiteboard:save.conflictCopyTitle', { title: boardTitle }),
+      viewport: { ...viewport },
+      state: boardState,
+    })
+    boards.unshift({
+      id: copy.id,
+      title: copy.title,
+      version: copy.version,
+      updated_at: copy.updated_at,
+      paper_count: copy.paper_count,
+      item_count: copy.item_count,
+    })
+    saveFailed = false
+    activeBoardId = copy.id
+    boardTitle = copy.title
+    boardVersion = copy.version
+    renderBoardSelect()
+    setSaveStatus(dirty ? 'unsaved' : 'saved')
+    toast(t('whiteboard:save.conflictCopied', { title: copy.title }), 'warning')
+    // Not when the user is already on the way to another board.
+    if (routedBoardId === targetId) void host.navigate?.(boardRoute(copy.id))
+    host.onAiTargetChange?.()
+  }
+
+  function confirmDialog(message, options) {
+    return typeof host.showCustomConfirm === 'function'
+      ? host.showCustomConfirm(message, { cancelText: t('whiteboard:common.cancel'), ...options })
+      : Promise.resolve(globalThis.confirm?.(message) ?? true)
+  }
+
+  /** Saves the open board; when that fails, only an explicit "discard" lets the user leave it. */
+  async function canLeaveBoard() {
+    await flushSave()
+    if (!activeBoardId || !dirty) return true
+    const discard = await confirmDialog(t('whiteboard:save.leaveUnsaved'), {
+      title: t('whiteboard:save.error'),
+      confirmText: t('whiteboard:save.discard'),
+      danger: true,
+    })
+    if (discard) dirty = false
+    return discard
   }
 
   function handleMutate({ recordHistory = false, resetToolToSelect = false } = {}) {
@@ -884,7 +938,13 @@ function mountWhiteboardPage(root, initialHost) {
     getSuggestedLinks: () => suggestedLinks.filter(link => !dismissedLinkIds.has(link.id)),
     getDocTitle,
     onMutate: handleMutate,
-    onViewportChanged: () => { scheduleSave(false); scheduleAiContextChange() },
+    onViewportChanged: () => {
+      if (activeBoardId) {
+        viewportDirty = true
+        armSaveTimer()
+      }
+      scheduleAiContextChange()
+    },
     onSelectionChanged: sel => { renderSelectionBar(sel); host.onAiContextChange?.() },
     onDropPaper: async (docId, opts) => {
       const doc = papersById.get(docId)
@@ -1006,12 +1066,12 @@ function mountWhiteboardPage(root, initialHost) {
         y: viewport.y,
         zoom: viewport.zoom,
       })
-      handleMutate({ recordHistory: false })
+      handleMutate({ recordHistory: true })
       toast(t('whiteboard:views.savedToast', { name }), 'success')
     },
     onDeleteViewBookmark: viewId => {
       boardState.savedViews = (boardState.savedViews || []).filter(v => v.id !== viewId)
-      handleMutate({ recordHistory: false })
+      handleMutate({ recordHistory: true })
     },
     onJumpToRef: (docId, pageNum) => {
       if (!focusPaperOnBoard(docId, pageNum)) {
@@ -1525,7 +1585,7 @@ function mountWhiteboardPage(root, initialHost) {
   }
 
   // Write AI content onto the current board as it is (see createWhiteboardFillExecutor).
-  function runBoardFill() {
+  async function runBoardFill() {
     if (isAutoBuilding || activeAutoBuildAbort) {
       toast(t('whiteboard:autoBuild.alreadyRunning'), 'info')
       return
@@ -1540,6 +1600,13 @@ function mountWhiteboardPage(root, initialHost) {
       toast(t('whiteboard:autoBuild.fillTruncated', { count: FILL_MAX_PAPERS }), 'info')
     }
     const usedIds = new Set(docIds.slice(0, FILL_MAX_PAPERS))
+    const writtenNotes = Object.values(boardState.items || {})
+      .filter(it => it.type === 'markdown' && usedIds.has(it.sourceDocId) && !it.isExternalRecommendation && it.content?.trim())
+    if (writtenNotes.length && !(await confirmDialog(t('whiteboard:autoBuild.fillOverwrite', { count: writtenNotes.length }), {
+      title: t('whiteboard:autoBuild.fillBtn'),
+      confirmText: t('whiteboard:autoBuild.fillBtn'),
+      danger: false,
+    }))) return
     const docByGroup = new Map(Object.values(boardState.groups || {}).map(g => [g.id, g.docId]))
     const boardLinks = Object.values(boardState.connectors || {})
       .map(c => ({
@@ -1572,7 +1639,7 @@ function mountWhiteboardPage(root, initialHost) {
       canvas.clearSelection()
       // From the home there is no board to append to.
       if (config.targetMode === 'new-board' || !activeBoardId) {
-        if (dirty) await flushSave()
+        if (!(await canLeaveBoard())) return
         const created = await createWhiteboardAPI({
           title: t('whiteboard:board.defaultName', { index: boards.length + 1 }),
         })
@@ -1619,6 +1686,7 @@ function mountWhiteboardPage(root, initialHost) {
       let appliedCommands = 0
       let focusedOnce = false
       let wasAborted = false
+      let buildError = null
 
       const flushVisualUpdate = (forceFocus = false) => {
         if (renderTimer) {
@@ -1692,11 +1760,10 @@ function mountWhiteboardPage(root, initialHost) {
           },
         )
       } catch (err) {
-        if (err?.name === 'AbortError') {
-          wasAborted = true
-        } else {
-          throw err
-        }
+        if (err?.name === 'AbortError') wasAborted = true
+        // What was already written stays on the board, so it has to be saved and undoable below.
+        else if (appliedCommands > 0) buildError = err
+        else throw err
       } finally {
         if (renderTimer) clearTimeout(renderTimer)
       }
@@ -1706,7 +1773,7 @@ function mountWhiteboardPage(root, initialHost) {
 
       const summary = executor.getSummary()
       if (appliedCommands > 0) {
-        if (!wasAborted && canAutoRename && summary.suggestedTitle && summary.suggestedTitle !== boardTitle) {
+        if (!wasAborted && !buildError && canAutoRename && summary.suggestedTitle && summary.suggestedTitle !== boardTitle) {
           boardTitle = summary.suggestedTitle
           const entry = boards.find(b => b.id === activeBoardId)
           if (entry) entry.title = boardTitle
@@ -1715,6 +1782,7 @@ function mountWhiteboardPage(root, initialHost) {
         canvas.renderAll()
         if (summary.bounds) canvas.focusBounds(summary.bounds)
         handleMutate({ recordHistory: true })
+        if (buildError) throw buildError
         if (wasAborted) {
           toast(t('whiteboard:autoBuild.stoppedToast'), 'info')
         } else if (config.fill) {
@@ -2641,6 +2709,7 @@ function mountWhiteboardPage(root, initialHost) {
     overlay.querySelector('.wb-synth-run-btn').addEventListener('click', async () => {
       const prompt = promptInput.value.trim()
       close()
+      const boardId = activeBoardId
       const bounds = computeContentBounds(boardState, selectedItems.map(i => i.id))
       const noteId = createId('md')
       const noteItem = {
@@ -2676,18 +2745,27 @@ function mountWhiteboardPage(root, initialHost) {
               const now = performance.now()
               if (now - lastRender > 90) {
                 lastRender = now
-                canvas.renderItems()
+                canvas.refreshItem(noteItem)
               }
             },
           },
         )
-        noteItem.content = finalText || ''
-        canvas.renderItems()
-        handleMutate({ recordHistory: true })
+        if (!finalText) throw new Error(t('whiteboard:ai.generateFailed'))
+        noteItem.content = finalText
+        if (activeBoardId === boardId) {
+          // Undo and redo swap the whole state, so the note may no longer be in it.
+          boardState.items[noteId] = noteItem
+          canvas.renderItems()
+          handleMutate({ recordHistory: true })
+        } else {
+          const board = await getWhiteboardAPI(boardId)
+          board.state.items[noteId] = noteItem
+          await updateWhiteboardAPI(boardId, { state: board.state, expected_version: board.version })
+        }
         toast(t('whiteboard:ai.generatedSuccess'), 'success')
       } catch (err) {
-        noteItem.content = `> [!WARNING]\n> ${err?.message || t('whiteboard:ai.generateFailed')}`
-        canvas.renderItems()
+        noteItem.content = `${err?.partial ? `${err.partial}\n\n` : ''}> [!WARNING]\n> ${err?.message || t('whiteboard:ai.generateFailed')}`
+        canvas.refreshItem(noteItem)
         toast(err?.message || t('whiteboard:ai.generateFailed'), 'error')
       }
     })
@@ -2770,11 +2848,13 @@ function mountWhiteboardPage(root, initialHost) {
         toast(t('whiteboard:export.exportedJson'), 'success')
       } else if (kind === 'png') {
         const sel = canvas.getSelection()
+        const selectedItemIds = sel.itemIds.size > 0 ? sel.itemIds : null
+        await canvas.renderPagesForExport(selectedItemIds)
         const ok = await downloadBoardPng({
           title: boardTitle,
           state: boardState,
           worldElement: canvas.worldElement,
-          selectedItemIds: sel.itemIds.size > 0 ? sel.itemIds : null,
+          selectedItemIds,
         })
         toast(ok ? t('whiteboard:export.exportedPng') : t('whiteboard:export.emptyBoard'), ok ? 'success' : 'info')
       }
@@ -2853,7 +2933,7 @@ function mountWhiteboardPage(root, initialHost) {
       activeAutoBuildAbort = null
       renderAiBuildHud(null)
     }
-    if (activeBoardId && dirty) await flushSave()
+    await flushSave()
     const detail = await getWhiteboardAPI(boardId)
     if (!isCurrent()) return
     // Shown before rendering: a hidden canvas measures 0×0 and skips its PDF pages.
@@ -2864,6 +2944,7 @@ function mountWhiteboardPage(root, initialHost) {
     viewport = detail.viewport || { x: 80, y: 60, zoom: 1 }
     boardState = normalizeBoardState(detail.state)
     dirty = false
+    viewportDirty = false
     suggestedLinks = []
     dismissedLinkIds.clear()
     updateSuggestedLinkBadge()
@@ -2889,7 +2970,6 @@ function mountWhiteboardPage(root, initialHost) {
       renderAiBuildHud(null)
     }
     await flushSave()
-    await savingPromise
     await fetchBoards()
     if (!isCurrent()) return
     activeBoardId = null
@@ -2982,10 +3062,7 @@ function mountWhiteboardPage(root, initialHost) {
   async function deleteBoard(id) {
     const title = boards.find(b => b.id === id)?.title ?? boardTitle
     const confirmMsg = t('whiteboard:board.confirmDelete', { title })
-    const ok = typeof host.showCustomConfirm === 'function'
-      ? await host.showCustomConfirm(confirmMsg, { title: t('whiteboard:board.delete'), confirmText: t('whiteboard:common.delete'), cancelText: t('whiteboard:common.cancel'), danger: true })
-      : globalThis.confirm?.(confirmMsg) ?? true
-    if (!ok) return false
+    if (!(await confirmDialog(confirmMsg, { title: t('whiteboard:board.delete'), confirmText: t('whiteboard:common.delete'), danger: true }))) return false
     try {
       await deleteWhiteboardAPI(id)
     } catch (err) {
@@ -3003,8 +3080,14 @@ function mountWhiteboardPage(root, initialHost) {
     const seq = ++routeSeq
     const isCurrent = () => seq === routeSeq
     const id = boardIdOfRoute(route)
+    routedBoardId = id
+    if (id && id === activeBoardId) return
+    if (!(await canLeaveBoard())) {
+      if (isCurrent()) void host.navigate?.(boardRoute(activeBoardId))
+      return
+    }
+    if (!isCurrent()) return
     if (!id) return showHome(isCurrent)
-    if (id === activeBoardId) return
     try {
       await loadBoard(id, { isCurrent })
     } catch (err) {
@@ -3020,7 +3103,7 @@ function mountWhiteboardPage(root, initialHost) {
 
   async function createBoard() {
     try {
-      if (dirty) await flushSave()
+      if (!(await canLeaveBoard())) return
       const created = await createWhiteboardAPI({
         title: t('whiteboard:board.defaultName', { index: boards.length + 1 }),
       })
@@ -3092,7 +3175,10 @@ function mountWhiteboardPage(root, initialHost) {
     input.addEventListener('blur', () => finish(true))
     input.addEventListener('keydown', e => {
       if (e.key === 'Enter') finish(true)
-      if (e.key === 'Escape') finish(false)
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        finish(false)
+      }
     })
     input.focus()
     input.select()
@@ -3101,7 +3187,7 @@ function mountWhiteboardPage(root, initialHost) {
   async function duplicateBoard() {
     if (!activeBoardId) return
     try {
-      if (dirty) await flushSave()
+      if (!(await canLeaveBoard())) return
       const copy = await duplicateWhiteboardAPI(activeBoardId)
       boards.unshift({
         id: copy.id,
@@ -3213,7 +3299,8 @@ function mountWhiteboardPage(root, initialHost) {
       return
     }
     if (isEditableTarget(event.target)) {
-      if (event.key === 'Escape' && root.contains(event.target)) {
+      // These inputs take Escape themselves, to put the old text back.
+      if (event.key === 'Escape' && root.contains(event.target) && !event.target.matches('.wb-board-option-input, .wb-connector-label-input, .wb-frame-title-input')) {
         event.preventDefault()
         event.stopPropagation()
         event.target.blur?.()
@@ -3264,7 +3351,8 @@ function mountWhiteboardPage(root, initialHost) {
       return
     }
     if (mod && event.code === 'KeyC') {
-      if (copySelectedItems()) {
+      // Text selected elsewhere (the AI panel, a rendered note) is what the user means to copy.
+      if (!String(window.getSelection() || '').trim() && copySelectedItems()) {
         event.preventDefault()
         event.stopPropagation()
       }
@@ -3410,22 +3498,13 @@ function mountWhiteboardPage(root, initialHost) {
   }
   window.addEventListener('keydown', onKeyDown, true)
 
-  const onBeforeUnload = () => {
-    if (dirty && activeBoardId) {
-      const payload = JSON.stringify({
-        title: boardTitle,
-        viewport,
-        state: boardState,
-      })
-      try {
-        fetch(`/api/whiteboards/${encodeURIComponent(activeBoardId)}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: payload,
-          keepalive: true,
-        })
-      } catch {}
-    }
+  const onBeforeUnload = event => {
+    const saving = saveStatusEl.dataset.state === 'saving'
+    if (!activeBoardId || !(dirty || viewportDirty || saving)) return
+    // A board too large for keepalive has to hold the window open until it is saved.
+    const keepalive = !dirty || fitsKeepalive(JSON.stringify(boardState))
+    if (saving || !keepalive) event.preventDefault()
+    void flushSave({ keepalive })
   }
   window.addEventListener('beforeunload', onBeforeUnload)
 

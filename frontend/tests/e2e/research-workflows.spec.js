@@ -581,6 +581,7 @@ test('Notes page Document Notes renders and edits external_notes independently o
 
   // Delete the manual note -> count returns to 1 and Zotero note remains intact
   await page.locator('.notes-doc-note-card[data-note-source="manual"] .notes-doc-note-delete-btn').click()
+  await page.locator('.custom-confirm-modal .confirm-btn').click()
   await expect(docNotesTab.locator('.notes-tab-count')).toHaveText('1')
   await expect(page.locator('.notes-doc-note-card[data-note-id="note_z1"]')).toBeVisible()
 })

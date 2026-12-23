@@ -44,8 +44,9 @@ export function createPageAdapter({ kind, mode, label, context, composerTools = 
         mode: target.id,
         conversation_id: conversationId || undefined,
         new_conversation: newConversation || undefined,
+        regenerate_message_id: regenerateId || undefined,
         messages,
-        selected_doc_ids: (live.selectedDocIds || []).slice(0, 500), // server caps; ids only order the context
+        selected_doc_ids: (live.selectedDocIds || []).slice(0, 500), // server caps; ids order the context and scope the text search
         visible_doc_ids: (live.visibleDocIds || []).slice(0, 5000),
         period_days: live.periodDays ?? null,
       }, { onToken, onDone, onError, onEvent })

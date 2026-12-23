@@ -6094,7 +6094,7 @@ button.related-reference-title:hover { text-decoration: underline 1px; text-unde
 .outline-item.depth-3 { padding-left: 40px; font-weight: 400; opacity: 0.65; }
 
 /* ── 문장 더블클릭 수정 모드 스타일 ── */
-.trans-sentence.inline-editing {
+.inline-editing {
   background: color-mix(in srgb, var(--control-accent) 15%, transparent) !important;
   outline: 2px solid var(--accent-mid) !important;
   border-radius: var(--radius-sm);

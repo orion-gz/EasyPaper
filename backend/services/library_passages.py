@@ -18,6 +18,7 @@ from typing import Iterable, Optional, Sequence
 
 from services import context_retrieval as retrieval
 from services.db import _escape_like, get_db
+from services.llm_client import AnswerRestart
 
 PASSAGE_RULE = """[Excerpts found in the text of the user's items]
 Each excerpt below starts with [E:id], its page and its item's title.
@@ -345,6 +346,9 @@ class CitedAnswer:
     async def stream(self, tokens):
         pending = ""
         async for token in tokens:
+            if isinstance(token, AnswerRestart):
+                self._raw = pending = ""
+                yield AnswerRestart()
             if not self._raw:
                 token = token.lstrip()  # the saved answer is stripped, and citation offsets count from its start
             self._raw += token

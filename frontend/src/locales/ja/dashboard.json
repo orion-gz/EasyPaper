@@ -123,6 +123,9 @@
   "notesDocumentNotesContentPlaceholder": "文書全体のノートをMarkdownで入力してください…",
   "notesDocumentNotesSave": "保存",
   "notesDocumentNotesCancel": "キャンセル",
+  "notesDocumentNotesDeleteConfirm": "ノート「{{title}}」を削除しますか？この操作は元に戻せません。",
   "notesDocumentNotesRequired": "タイトルまたはノート本文を入力してください。",
-  "notesDocumentNotesSaveFailed": "文書ノートを保存できませんでした。"
+  "notesDocumentNotesSaveFailed": "文書ノートを保存できませんでした。",
+  "notesSectionRef": "セクション {{number}}",
+  "partialLoadFailed": "一部の記録を読み込めませんでした。表示中の数値は実際より少ない可能性があります。"
 }

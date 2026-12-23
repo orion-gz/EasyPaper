@@ -34,7 +34,7 @@ async def sync_info(request: Request, current_user: str = Depends(get_current_us
             if offline:
                 await run_in_threadpool(library_sync.prepare_offline_documents, current_user)
             manifest = await run_in_threadpool(library_sync.export_snapshot, current_user, Path(temp) / 'snapshot.zip', offline)
-    return {'capabilities': ['offline-user-data', 'offline-user-data-v2', 'glossary'], 'protocol': library_sync.PROTOCOL, 'account': manifest['sync']['account'],
+    return {'capabilities': ['offline-user-data', 'offline-user-data-v2', *library_sync.OPTIONAL_KEYS], 'protocol': library_sync.PROTOCOL, 'account': manifest['sync']['account'],
             'revision': library_sync.fingerprint(manifest), 'documents': len(manifest['tables']['documents'])}
 
 

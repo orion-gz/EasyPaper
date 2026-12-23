@@ -174,8 +174,8 @@ async def patch_library_folder(folder_id: str, body: FolderUpdateRequest, curren
     return {"ok": True}
 
 @router.delete("/library/folders/{folder_id}")
-async def delete_library_folder(folder_id: str, delete_papers: bool = False, current_user: str = Depends(get_current_user)):
-    if not delete_folder(current_user, folder_id, delete_papers): raise HTTPException(status_code=404, detail="폴더를 찾을 수 없습니다.")
+async def delete_library_folder(folder_id: str, delete_papers: bool = False, document_mode: Optional[str] = None, current_user: str = Depends(get_current_user)):
+    if not delete_folder(current_user, folder_id, delete_papers, document_mode): raise HTTPException(status_code=404, detail="폴더를 찾을 수 없습니다.")
     return {"ok": True}
 
 @router.post("/library/documents/move")
@@ -1012,7 +1012,8 @@ async def export_annotated_pdf(
         if doc.get("content_kind") == "html_article":
             from services.pdf_export import generate_article_pdf
             manifest = json.loads(Path(pdf_path).read_text(encoding="utf-8"))
-            pdf_bytes = generate_article_pdf(
+            pdf_bytes = await asyncio.to_thread(
+                generate_article_pdf,
                 manifest,
                 translations,
                 payload.memos,
@@ -1023,7 +1024,8 @@ async def export_annotated_pdf(
             )
         else:
             from services.pdf_export import generate_annotated_pdf
-            pdf_bytes = generate_annotated_pdf(
+            pdf_bytes = await asyncio.to_thread(
+                generate_annotated_pdf,
                 pdf_path,
                 payload.annotations,
                 translations,
@@ -1621,14 +1623,16 @@ async def get_library_bibliography(
         return cached or empty  # not cached: lifting the policy later should look it up
 
     from services.bibliography import collect_user_citekeys, normalize_bibliography
-    from services.reference_linker import resolve_paper_metadata
+    from services.reference_linker import PaperLookupUnavailable, resolve_paper_metadata
     title = meta.get("title") or doc.get("filename") or ""
     existing_doi = cached.get("doi") if cached else None
     existing_arxiv = cached.get("arxiv_id") if cached else None
-    if existing_doi or existing_arxiv:
-        result = await resolve_paper_metadata(title, doi=existing_doi, arxiv_id=existing_arxiv)
-    else:
-        result = await resolve_paper_metadata(title)
+    try:
+        result = await resolve_paper_metadata(
+            title, doi=existing_doi, arxiv_id=existing_arxiv, raise_unavailable=True,
+        )
+    except PaperLookupUnavailable:
+        return cached or empty  # not cached: the next visit tries again
 
     locked_citekey = (
         str(cached.get("citekey")).strip()
@@ -1665,6 +1669,19 @@ async def get_library_bibliography(
     return bibliography
 
 
+def _stale_bibliography_keys(doc: dict) -> tuple[str, ...]:
+    """A new title invalidates only a bibliography that was looked up by title.
+
+    One the user edited, locked, or imported from another tool is their data.
+    """
+    bibliography = (doc.get("metadata") or {}).get("bibliography")
+    if isinstance(bibliography, dict) and (
+        bibliography.get("citekey_locked") or bibliography.get("source") not in (None, "", "openalex")
+    ):
+        return ()
+    return ("bibliography",)
+
+
 @router.put("/library/{doc_id}/title")
 async def update_doc_title(
     doc_id: str,
@@ -1672,7 +1689,7 @@ async def update_doc_title(
     current_user: str = Depends(get_current_user),
 ):
     """Update a document title through an explicit, persistent write path."""
-    require_owned_document(doc_id, current_user)
+    doc = require_owned_document(doc_id, current_user)
     title = body.title.strip()
     if not title:
         raise HTTPException(status_code=400, detail="제목을 입력해주세요.")
@@ -1682,7 +1699,7 @@ async def update_doc_title(
     persisted_meta = patch_document_metadata(
         doc_id,
         {"title": title, "title_source": "manual"},
-        remove_keys=("bibliography",),
+        remove_keys=_stale_bibliography_keys(doc),
     )
 
     from routers.upload import sessions
@@ -1760,7 +1777,7 @@ async def update_doc_metadata(
         updates["title_source"] = "manual"
 
     if "title" in payload and payload["title"] != old_title:
-        remove_keys = ("bibliography",)
+        remove_keys = _stale_bibliography_keys(doc)
     else:
         remove_keys = ()
 
