@@ -171,6 +171,25 @@ test('global AI panel evidence hover card stays unclipped at left, right, top, a
     expect(g.cardRect.bottom).toBeLessThanOrEqual(g.viewport.height)
   }
 
+  // Leaving a citation must not replay the message entrance animation, which looks like a refresh.
+  const message = page.locator('#ai-panel-messages .chat-message.assistant')
+  await message.evaluate(async el => {
+    await Promise.all(el.getAnimations().map(animation => animation.finished))
+    el.dataset.replays = '0'
+    el.addEventListener('animationstart', event => {
+      if (event.target === el) el.dataset.replays = String(Number(el.dataset.replays) + 1)
+    })
+  })
+  for (let i = 0; i < 2; i++) {
+    await citations.first().hover()
+    await expect(citations.first().locator('.chat-evidence-card')).toBeVisible()
+    await page.mouse.move(5, 5)
+    await expect(citations.first().locator('.chat-evidence-card')).toBeHidden()
+    await message.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  }
+  await expect(message).toHaveAttribute('data-replays', '0')
+  await citations.first().hover()
+
   // Verify LaTeX formulas render properly via KaTeX inside the evidence card
   // and legacy truncated JSON translation wrappers are unwrapped cleanly.
   const latexState = await citations.first().evaluate(btn => {
