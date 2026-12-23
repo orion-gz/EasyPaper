@@ -782,6 +782,9 @@ body.light-theme .document-resource-memo:not(.color-default) .document-resource-
     min-width: 0;
     max-width: none;
   }
+  .viewer-scroll-container[data-reading-pane="translation"].has-aligned-memos > .page-pair {
+    --memo-side-padding: var(--page-pair-padding);
+  }
   [data-reading-pane="translation"] .trans-tabs { overflow-x: auto; }
 }
 
