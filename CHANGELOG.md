@@ -2,6 +2,44 @@
 
 EasyPaper의 변경 이력입니다. 데스크톱 릴리스는 버전별로, 이전 변경 사항은 병합된 날짜별로 정리합니다.
 
+## 1.7.2 - 2026-12-23
+
+### 한국어 (1.7.1 → 1.7.2)
+
+- 논문 브리핑을 기존 한계, 핵심 아이디어, 구조, 결과를 담은 그림 한 장으로 시작하고, 브리핑 글은 논문 본문을 근거로 쪽 링크, 읽는 순서, 관련 논문, 복습 질문을 함께 제공
+- 통합 검색과 명령 팔레트에서 모든 문서의 본문과 번역문을 검색하고, 라이브러리 화면의 질문에는 문서 본문을 근거로 해당 쪽을 여는 인용과 함께 답변
+- 연구 모드에 글쓰기 보조를 추가: 문장을 뒷받침하거나 반박하는 구절 찾기, 초안의 인용 검증, 논문 2~10편으로 문장마다 근거가 연결된 관련 연구 초안 작성을 지원하며 로컬 전용 논문은 외부 AI로 보내지 않음
+- AI가 논문의 참고문헌을 평가해 관련이 깊은 10편을 인용 이유와 함께 새 사이드바 탭, 본문, 연구 그래프에 표시하고, 더 다양한 본문 인용 형식과 참고문헌 목록을 올바르게 연결
+- Zotero와 컬렉션, 서지 정보, 태그, 노트를 양방향으로 동기화하고, 로컬 Zotero 7에서 가져오며, 충돌한 항목은 나란히 비교해 해결
+- DOI, arXiv, BibTeX, CSL-JSON으로 논문을 가져오고, BibTeX나 `\cite{}` 복사와 `.bib`, RIS, CSL-JSON, Obsidian 노트 내보내기를 지원하며, 내 태그와 문서 노트를 추가
+- 일본어와 중국어(간체) 화면, 번역이 필요 없는 문서를 위한 원문만 읽기 모드, 번역할 때 항상 지키는 내 용어집을 추가
+- 수식을 클릭하면 바로 설명하고, 수식 상자를 수식 자체에 맞추며, PDF 추출 과정에서 깨진 수식을 번역문에서 LaTeX로 복원
+- `/a2ui`로 인터랙티브 위젯을 직접 요청할 수 있고, 더 풍부한 구조도와 오프라인 수식 렌더링을 제공하며, AI가 답하기 전에 절 전체를 읽거나 필요한 쪽을 더 요청
+- Claude Code와 Codex의 답변과 번역을 쓰는 대로 표시하고, AI 답변이 실패하면 오류 카드로 원인을 안내
+- 모델 목록에 Claude Opus 5.6과 Sonnet 5.6, GPT-6.3 Astra, Gemini Helium, Qwen 3.8과 4, Muse Glimmer 1.5를 추가하고 GPT-5.6 Luna를 복원
+- Marker가 놓친 기호, 수식, 캡션을 복원하고, Marker가 OCR 없이 실행되면 알려 주며, 스캔 PDF의 언어에 맞춰 MinerU의 글자 인식 모델을 선택
+- 대시보드, 읽기 기록, 라이브러리를 더 빠르게 불러오고, 화면을 불러오는 동안 스켈레톤을 표시
+- 100%가 아닌 화면 배율에서 집중 모드, 원문 강조, 드래그 선택의 위치가 어긋나는 문제, 메모를 열었을 때의 페이지 정렬, 업로드를 멈추게 하던 AI 분류 대화상자를 수정하고, 뷰어, 라이브러리, 화이트보드, Paper2Code, 채팅, 노트, 동기화의 여러 버그를 수정
+- 새 기능을 소개하는 업데이트 둘러보기 슬라이드를 추가하고, 설정의 버튼은 이번 릴리스의 슬라이드만 다시 재생
+
+### English (1.7.1 → 1.7.2)
+
+- Open a paper briefing with one picture of its earlier limits, key idea, structure, and results. Briefing text is now grounded in the paper body with page links, a reading path, related papers, and review questions.
+- Search the body text and translations of every document from workspace search and the command palette, and ask questions on the library page that are answered from your documents with citations that open the page.
+- Add a writing assistant in research mode: find passages that support or contradict a sentence, check the citations in a draft, and draft related work from 2–10 papers with every sentence linked to its source. Local-only papers are never sent to external AI.
+- Rank a paper's references with AI and explain the ten most relevant in a new sidebar tab, in the text, and in the research graph. More in-text citation forms and bibliography layouts are linked correctly.
+- Sync collections, bibliographic data, tags, and notes with Zotero in both directions, import from a local Zotero 7, and resolve conflicts side by side.
+- Import papers by DOI, arXiv, BibTeX, or CSL-JSON, copy BibTeX or `\cite{}`, export `.bib`, RIS, CSL-JSON, and Obsidian notes, and add your own tags and document notes.
+- Add Japanese and Simplified Chinese interfaces, a source-only reading mode for documents that need no translation, and a personal glossary that translations must follow.
+- Explain an equation by clicking it, fit equation boxes to the formula itself, and restore formulas that PDF extraction flattened as LaTeX in translations.
+- Request an interactive widget with `/a2ui`, with richer architecture diagrams and offline math rendering, and let the AI read whole sections or ask for more pages before it answers.
+- Show Claude Code and Codex answers and translations while they are written, and explain why an AI answer failed with an error card.
+- Add Claude Opus 5.6 and Sonnet 5.6, GPT-6.3 Astra, Gemini Helium, Qwen 3.8 and 4, and Muse Glimmer 1.5 to the model lists, and restore GPT-5.6 Luna.
+- Recover symbols, formulas, and captions that Marker lost, tell you when Marker runs without OCR, and match MinerU's text recognition to the language of scanned PDFs.
+- Load the dashboard, reading history, and library faster, and show skeleton placeholders while screens load.
+- Fix focus mode, source highlights, and drag selection at UI scales other than 100%, page alignment with memos open, AI classification dialogs that stalled uploads, and other bugs across the viewer, library, whiteboard, Paper2Code, chat, notes, and sync.
+- Add update tour slides for the new features; the Settings button replays only this release's slides.
+
 ## 1.7.1 - 2026-12-16
 
 ### 한국어 (1.7.0 → 1.7.1)
