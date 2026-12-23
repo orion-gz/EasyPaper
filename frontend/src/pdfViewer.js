@@ -1,4 +1,4 @@
-import { projectSourceRects, sourceMappingMatchesRevision, mergePdfSentenceLineRects } from './pdfSentenceGeometry.js'
+import { projectSourceRects, sourceMappingMatchesRevision, mergePdfSentenceLineRects, textContentPieces } from './pdfSentenceGeometry.js'
 /**
  * PDF.js 기반 연속 스크롤 뷰어
  * - 모든 페이지를 세로로 쌓아 스크롤
@@ -206,6 +206,14 @@ export async function renderFigureCrop(pageNum, imgPercent, options = {}) {
     console.error(`Figure crop render failed p.${pageNum}:`, e)
     return null
   }
+}
+
+// Text pieces of one page, in scale-1 page coordinates, whether or not it is on screen.
+export async function getPageEquationPieces(pageNum) {
+  const page = await pdfDoc.getPage(pageNum)
+  const viewport = page.getViewport({ scale: 1 })
+  const content = pdfNativeTextContentCache.get(pageNum) || await page.getTextContent()
+  return { pieces: textContentPieces(content, viewport), width: viewport.width, height: viewport.height }
 }
 
 // A bounded, uncached high-res data URL snapshot for arbitrary user drag-captures (AI chat).

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
-import { normalizePdfText, mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange, fillUnmappedRanges } from '../src/pdfSentenceGeometry.js'
+import { normalizePdfText, mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange, fillUnmappedRanges, equationFormulaRect, equationDisplayRect, textContentPieces, isFormulaText } from '../src/pdfSentenceGeometry.js'
 
 import { alignSentencesToText as align } from '../src/sentenceAlignment.js'
 
@@ -108,4 +108,86 @@ test('text-layer fallback never guesses between repeated phrases', () => {
   const ranges = fillUnmappedRanges([unresolved, unresolved], fullText,
     () => align(fullText, ['Repeated sentence.', 'Repeated sentence.']))
   assert.deepEqual(ranges, [unresolved, unresolved])
+})
+
+const piece = (text, left, right, top, extra) => ({ text, left, top, width: right - left, height: 10, ...extra })
+const boxOf = (left, top, right, bottom) => ({ left, top, width: right - left, height: bottom - top })
+const edges = r => [r.left, r.top, r.left + r.width, r.top + r.height].map(v => Math.round(v * 10) / 10)
+
+test('an equation region leaves out the number and the prose lines its box ran into', () => {
+  const pieces = [
+    piece('We minimise the sum of all errors', 50, 300, 80),
+    piece('over', 305, 500, 80),
+    piece('every layer:', 50, 110, 92),
+    piece('F = a + b', 200, 300, 110),
+    piece('(2)', 488, 500, 110, { number: 'own' }),
+    piece('where the errors are', 50, 200, 128),
+    piece('x', 203, 208, 128),
+    piece('and the weights stay fixed', 211, 500, 128),
+  ]
+  assert.deepEqual(edges(equationFormulaRect(boxOf(46, 84, 504, 136), pieces)), [196, 105, 304, 125])
+  // Without prose around it only the number goes, and the box is never exceeded.
+  assert.deepEqual(edges(equationFormulaRect(boxOf(199, 109, 504, 121), pieces)), [199, 109, 304, 121])
+})
+
+test('an equation region keeps every row of its own formula and none of its neighbour', () => {
+  const rows = [
+    piece('number of correct predictions', 200, 330, 100),
+    piece('acc =', 160, 195, 106),
+    piece('number of all predictions', 205, 325, 113),
+    piece('(3)', 488, 500, 106, { number: 'own' }),
+    piece('G = c', 160, 220, 130),
+    piece('(4)', 488, 500, 130, { number: 'other' }),
+  ]
+  assert.deepEqual(edges(equationFormulaRect(boxOf(156, 96, 504, 138), rows)), [156, 96, 334, 126.5])
+})
+
+test('an equation region copes with boxes and numbers that do not line up', () => {
+  // The number was pushed below a formula that fills the line.
+  const wide = [piece('F = MHA(K, Q) + b', 50, 498, 100), piece('(8)', 488, 500, 112, { number: 'own' }), piece('where this is the output', 50, 500, 126)]
+  assert.deepEqual(edges(equationFormulaRect(boxOf(46, 96, 504, 126), wide)), [46, 96, 502, 113.5])
+  // The box starts inside the formula, and the page has line numbers in its margin.
+  const cut = [piece('It is given by the following', 50, 500, 80), piece('182', 20, 32, 100), piece('R(X) =', 150, 196, 100), piece('D + E', 200, 260, 100), piece('(1)', 488, 500, 100, { number: 'own' })]
+  assert.deepEqual(edges(equationFormulaRect(boxOf(198, 96, 504, 114), cut)), [150, 96, 264, 114])
+  // Neither the column beside it nor a short line of prose left of the box is part of it.
+  const columns = [piece('It is given by the following', 50, 300, 80), piece('as shown here:', 50, 120, 92), piece('F = a', 130, 180, 104), piece('(2)', 288, 300, 104, { number: 'own' }),
+    piece('another column runs next to it', 312, 560, 92), piece('x + y', 312, 340, 104), piece('and it has text as well', 312, 560, 116)]
+  assert.deepEqual(edges(equationFormulaRect(boxOf(128, 90, 304, 124), columns)), [128, 102, 184, 119])
+  // Nothing to orient by: the caller keeps the box.
+  assert.equal(equationFormulaRect(boxOf(46, 96, 504, 120), [piece('F = a', 50, 90, 100)]), null)
+  assert.equal(equationFormulaRect(boxOf(480, 96, 504, 120), [piece('(1)', 488, 500, 100, { number: 'own' })]), null)
+})
+
+test('rows between two numbered equations part at the widest gap', () => {
+  // (8) is centred on four rows, so its first row is nearer to (7).
+  const rows = [piece('B = I', 200, 240, 100), piece('(7)', 488, 500, 100, { number: 'own' }),
+    ...[122, 137, 152, 167].map(top => piece('= C + D', 180, 260, top)), piece('(8)', 488, 500, 144.5, { number: 'other' })]
+  assert.deepEqual(edges(equationFormulaRect(boxOf(176, 96, 504, 134), rows)), [196, 96, 244, 115])
+  const lower = rows.map(p => p.number ? { ...p, number: p.number === 'own' ? 'other' : 'own' } : p)
+  assert.deepEqual(edges(equationFormulaRect(boxOf(176, 116, 504, 181), lower)), [176, 117, 264, 181])
+  // A root sign reaches up into the widest gap without closing it.
+  const root = [...lower.slice(0, 2), piece('√', 230, 238, 109), ...lower.slice(2)]
+  assert.deepEqual(edges(equationFormulaRect(boxOf(176, 116, 504, 181), root)), [176, 117, 264, 181])
+})
+
+test('lines that only share symbols with formulas are not equations', () => {
+  for (const text of ['E = m * c^2 + lambda', 'x ∼ N (0, 1)', 'l ∈ R T×N×D, l = 1...L', 'MultiHead(Q, K, V ) = Concat(head1, ...headh)W O (3)', 'α ≤ β', 'qθ(z) (log pθ(z) − log qθ(z)) dz']) {
+    assert.equal(isFormulaText(text), true, text)
+  }
+  for (const text of ['6https://openreview.net/forum?id=abc', '//openreview.net/forum?id=abc', 'Placement @ #=7', '28×', 'FLOPs (G) 1.9×', '1.98 µJ↓4×',
+    '= 7 / 12', '\\text {Attention}(Q, K) =', 'rate of 2 × 10−3.', 'heads. The model is set to K = 4', '· number of attention heads, W = 3', 'B Solution of −DKL(qφ(z)), Gaussian case']) {
+    assert.equal(isFormulaText(text), false, text)
+  }
+})
+
+test('PDF text content gives the same formula box, also with the number in the same run', () => {
+  const item = (str, x, y, width) => ({ str, width, height: 10, fontName: 'f', transform: [10, 0, 0, 10, x, y] })
+  const viewport = { transform: [1, 0, 0, -1, 0, 800], scale: 1 }
+  const target = { label: 'Equation 2', left: 16, top: 24, width: 68, height: 3 }
+  for (const items of [[item('F = a + b', 100, 600, 90), item(' ', 190, 600, 290), item('(2)', 480, 600, 20)], [item('F = a + b          (2)', 100, 600, 220)]]) {
+    const pieces = textContentPieces({ items, styles: { f: { ascent: 0.8 } } }, viewport)
+    const box = equationDisplayRect(target, ['Equation 2'], pieces, 600, 800)
+    assert.deepEqual([box.left * 6, box.top * 8, (box.left + box.width) * 6].map(Math.round), [96, 192, 194])
+  }
+  assert.equal(equationDisplayRect(target, ['Equation 2'], [], 600, 800), target)
 })

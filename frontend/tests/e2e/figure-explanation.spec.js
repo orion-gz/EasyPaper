@@ -306,6 +306,8 @@ test('direct PDF equation hover buttons explain numbered and unnumbered equation
   // Resting on the equation must not open the sentence menu (700ms dwell), which would cover the button.
   await page.waitForTimeout(1000)
   await expect(reader.locator('#selection-menu:not(.hidden)')).toHaveCount(0)
+  // Clicking during the fade-in makes Playwright scroll, and scrolling hides the button.
+  await expect(numberedBtn).toHaveCSS('opacity', '1')
   await numberedBtn.click()
 
   const preview = reader.locator('.figure-preview-tooltip:not(.hidden)')
@@ -350,6 +352,62 @@ test('direct PDF equation hover buttons explain numbered and unnumbered equation
   expect(unnumPost.bbox.height).toBeGreaterThan(0.5)
 })
 
+test('equation regions cover the formula without its number', async ({ page }) => {
+  const doc = { id: 'eq-number', filename: 'Numbers.pdf', total_pages: 1, metadata: { title: 'Numbers' }, translated_pages: [] }
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.route('**/api/library/eq-number/pdf', route => route.fulfill({
+    contentType: 'application/pdf',
+    body: multipagePdf(1, () => [
+      'BT /F1 14 Tf 60 660 Td (The loss is the sum of squared errors at each layer:) Tj ET',
+      'BT /F1 14 Tf 100 580 Td (F = a * x + b) Tj ET',
+      'BT /F1 14 Tf 520 580 Td (\\(2\\)) Tj ET',
+      'BT /F1 14 Tf 60 500 Td (The appendix uses another relation for the energy:) Tj ET',
+      'BT /F1 14 Tf 120 420 Td (E = m * c + d) Tj ET',
+      'BT /F1 14 Tf 505 420 Td (\\(A.1\\)) Tj ET',
+      // Neither a link nor a row of a table is an equation.
+      'BT /F1 14 Tf 60 340 Td (https://example.org/forum?id=9) Tj ET',
+      'BT /F1 14 Tf 120 260 Td (k = 7) Tj ET',
+    ].join('\n')),
+  }))
+  await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null } }))
+  await page.route('**/api/library/eq-number/figures/explanation*', route => route.fulfill({ json: { status: 'not_analyzed' } }))
+  await page.route('**/api/library/eq-number/images?**', route => route.fulfill({
+    json: {
+      start: 1, end: 1, images: [
+        { page: 1, label: 'Equation 2', left: 15.7, top: 24.6, width: 73.5, height: 3.6, caption: null },
+        { page: 1, label: 'Table 1', left: 10, top: 62, width: 80, height: 10, caption: null },
+      ],
+    },
+  }))
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=eq-number' })
+  const reader = activeReader(page)
+  const pageEl = reader.locator('.pdf-page-wrapper[data-page="1"]')
+  await expect(pageEl.locator('.pdf-equation-region[data-eq-key^="Equation 2"]')).toHaveCount(1, { timeout: 15000 })
+  await expect(pageEl.locator('.pdf-equation-region')).toHaveCount(2)
+
+  for (const [key, formula, number] of [['Equation 2', 'F = a', '(2)'], ['Equation@', 'E = m', '(A.1)']]) {
+    const region = await pageEl.locator(`.pdf-equation-region[data-eq-key^="${key}"]`).boundingBox()
+    const body = await pageEl.locator('.textLayer span', { hasText: formula }).first().boundingBox()
+    const tag = await pageEl.locator('.textLayer span', { hasText: number }).first().boundingBox()
+    expect(region.x).toBeLessThanOrEqual(body.x)
+    expect(region.x + region.width).toBeGreaterThanOrEqual(body.x + body.width)
+    expect(region.x + region.width).toBeLessThan(body.x + body.width + 20)
+    expect(region.x + region.width).toBeLessThan(tag.x)
+  }
+
+  // The preview shows the same area: the box from the server is 16 times as wide as high.
+  const region = pageEl.locator('.pdf-equation-region[data-eq-key^="Equation 2"]')
+  const box = await region.boundingBox()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(region.locator('.pdf-equation-explain-btn')).toHaveCSS('opacity', '1')
+  await region.locator('.pdf-equation-explain-btn').click()
+  const image = reader.locator('.figure-preview-tooltip:not(.hidden) .figure-preview-tooltip-img')
+  await expect(image).toBeVisible()
+  const ratio = await image.evaluate(img => img.decode().then(() => img.naturalWidth / img.naturalHeight))
+  expect(Math.abs(ratio - box.width / box.height)).toBeLessThan(0.6)
+})
+
 test('hover dwell cancels before 500ms and pinned panel finishes mid-load independently', async ({ page }) => {
   let releaseFig1
   const fig1Gate = new Promise(resolve => { releaseFig1 = resolve })
@@ -372,9 +430,13 @@ test('hover dwell cancels before 500ms and pinned panel finishes mid-load indepe
   })
 
   // Quick hover & leave before 500ms -> GET cache check runs, zero POST calls
-  await markers.nth(0).hover()
   const hoverTooltip = reader.locator('.figure-preview-tooltip:not(.hidden)')
-  await expect(hoverTooltip).toBeVisible()
+  // A page that is still scrolling into place after loading ignores the hover, so enter again.
+  await expect(async () => {
+    await page.mouse.move(0, 0)
+    await markers.nth(0).hover()
+    await expect(hoverTooltip).toBeVisible({ timeout: 1000 })
+  }).toPass({ timeout: 10000 })
   await page.mouse.move(0, 0)
   await expect(hoverTooltip).toHaveCount(0)
   await page.waitForTimeout(600)

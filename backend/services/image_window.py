@@ -15,7 +15,7 @@ import fitz
 
 from config import CACHE_DIR
 from services.atomic_io import atomic_write_text
-from services.cache import IMAGES_LABEL_VERSION, get_cached_images, get_cached_pages
+from services.cache import get_cached_images, get_cached_pages, images_label_version
 from services.reparse import _worker_command, document_parse_lock
 
 _ORIG_SUBPROCESS_RUN = subprocess.run
@@ -35,7 +35,7 @@ def _cache_identity(doc_id, doc, pdf_path):
     version = doc.get("parser_version")
     revision = int(doc.get("content_revision") or 1)
     stat = os.stat(pdf_path)
-    parts = (doc_id, engine, version, revision, stat.st_mtime_ns, stat.st_size, IMAGES_LABEL_VERSION)
+    parts = (doc_id, engine, version, revision, stat.st_mtime_ns, stat.st_size, images_label_version(engine))
     return hashlib.sha256(str(parts).encode()).hexdigest()
 
 

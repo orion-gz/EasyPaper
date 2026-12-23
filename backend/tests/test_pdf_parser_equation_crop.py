@@ -147,10 +147,10 @@ def test_piecewise_equation_captures_all_case_lines(tmp_path):
     assert y1 - y0 > 30
 
 
-def test_false_positive_equation_number_does_not_bridge_columns(tmp_path):
-    """2단 레이아웃에서 로마 숫자로 오인식될 수 있는 괄호 약어(예: "(MI)")가
-    실제 수식이 아니더라도, 좌/우 컬럼을 가로질러 양쪽 문단을 통째로
-    삼키면 안 된다.
+def test_equation_number_does_not_bridge_columns(tmp_path):
+    """2단 레이아웃에서 오른쪽 컬럼의 수식이 좌/우 컬럼을 가로질러 왼쪽
+    문단까지 삼키면 안 되고, 로마 숫자처럼 생긴 괄호 약어(예: "(MI)")는
+    수식으로 잡히면 안 된다.
 
     insert_textbox()로 각 컬럼을 한 문단(하나의 PyMuPDF 블록에 여러 줄이
     자동 줄바꿈되어 들어감)으로 만든다 - insert_text()를 줄마다 따로
@@ -163,7 +163,9 @@ def test_false_positive_equation_number_does_not_bridge_columns(tmp_path):
         "Subsequently the simple classifier module based on fully connected "
         "layers is followed to predict the categories for EEG signals here we "
         "also devise a visualization strategy to project the class activation "
-        "mapping onto the brain topography finally we have conducted many experiments."
+        "mapping onto the brain topography finally we have conducted many experiments "
+        "on three public datasets and compared the results with those of several other "
+        "methods that were trained on the same recordings under the same conditions."
     )
     # "(MI)"로 끝나는 줄바꿈이 자연스럽게 생기도록 자동 줄바꿈에 맡긴다.
     right_text = (
@@ -173,13 +175,16 @@ def test_false_positive_equation_number_does_not_bridge_columns(tmp_path):
         "the filter bank is further embedded for frequency rhythms here."
     )
     page.insert_textbox(fitz.Rect(50, 90, 300, 200), left_text, fontsize=9)
-    page.insert_textbox(fitz.Rect(320, 90, 570, 200), right_text, fontsize=9)
+    page.insert_textbox(fitz.Rect(320, 90, 570, 160), right_text, fontsize=9)
+    page.insert_text((400, 163), "y = a x + b", fontsize=9)
+    page.insert_text((555, 163), "(3)", fontsize=9)
     path = tmp_path / "two_column.pdf"
     doc.save(str(path))
     doc.close()
 
     result = extract_pdf_images(str(path))
-    entries = [r for r in result if r.get("label") == "Equation MI"]
+    assert not [r for r in result if r.get("label") == "Equation MI"]
+    entries = [r for r in result if r.get("label") == "Equation 3"]
     assert len(entries) == 1
     x0, _, x1, _ = _pt(entries[0], page_width=612, page_height=792)
     # 왼쪽 컬럼(약 50~300pt)까지 번져서는 안 된다 - 오른쪽 컬럼(약 320pt~) 안에만 있어야 한다.
@@ -355,3 +360,48 @@ def test_equation_body_with_subscript_like_variable_names_is_absorbed(tmp_path):
     # 번호("(1)", x=520)만 잡히면 안 된다.
     assert x0 < 210, f"수식 본문이 산문으로 오판되어 흡수되지 않음: {entries[0]}"
     assert x1 > 530
+
+
+def _equation_labels(tmp_path, *texts):
+    """본문 두 줄(오른쪽 끝이 단의 끝)과 주어진 (x, y, 텍스트)로 만든 쪽의 수식 라벨."""
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    prose = "The results in this section were measured on the same machine as all of the others before."
+    right = 50 + fitz.get_text_length(prose, fontsize=11)
+    page.insert_text((50, 100), prose, fontsize=11)
+    page.insert_text((50, 700), prose, fontsize=11)
+    for x, y, text in texts:
+        x = right - fitz.get_text_length(text, fontsize=11) if x is None else x
+        page.insert_text((x, y), text, fontsize=11)
+    path = tmp_path / "labels.pdf"
+    doc.save(str(path))
+    doc.close()
+    return sorted(r["label"] for r in extract_pdf_images(str(path)) if (r.get("label") or "").startswith("Equation"))
+
+
+def test_parenthesised_numbers_that_are_not_equation_numbers(tmp_path):
+    """표 칸, 본문 끝, 함수 인자·위첨자는 수식 번호가 아니다."""
+    assert _equation_labels(
+        tmp_path,
+        (60, 200, "Few-Shot (8)"), (200, 200, "14.0"), (260, 200, "67.9"),  # 표의 행 이름
+        (60, 220, "12.3 (350)"), (200, 220, "(350)"),  # 표본 수를 적은 칸
+        (None, 300, "this can be trained with very limited data and (3)"),  # 단 끝에서 끝난 본문
+        (60, 400, "p = f(1)"),  # 함수 인자
+        (60, 420, "Trainable params (M)"),
+    ) == []
+
+
+def test_numbered_equations_are_kept(tmp_path):
+    assert _equation_labels(
+        tmp_path,
+        (200, 200, "y = a x + b"), (None, 200, "(1)"),  # 단 끝에 맞춘 번호
+        (200, 300, "u = v + w (2)"),  # 한 줄로 합쳐진 번호
+        (200, 400, "p < q"), (400, 400, "(3)"),  # 단 끝이 아닌 탭 위치의 번호
+        (200, 500, "maximum"), (None, 500, "(4)"),  # 연산자 없는 수식
+    ) == ["Equation 1", "Equation 2", "Equation 3", "Equation 4"]
+
+
+def test_number_printed_twice_does_not_break_extraction(tmp_path):
+    """같은 자리에 두 번 찍힌 번호 때문에 그 쪽의 그림·표 추출까지 실패했다."""
+    twice = (None, 200, "(1)")
+    assert _equation_labels(tmp_path, (200, 200, "y = a x + b"), twice, twice) == ["Equation 1"]

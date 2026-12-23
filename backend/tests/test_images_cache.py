@@ -81,3 +81,19 @@ def test_legacy_figure_labels_are_reextracted(isolated_dirs, tmp_path):
     data.pop('images_label_version')
     path.write_text(json.dumps(data))
     assert get_cached_images('doc-1', str(pdf_path)) is None
+
+
+def test_new_equation_rules_keep_model_based_results(isolated_dirs, tmp_path):
+    """규칙이 바뀌어도 다시 돌리기 비싼 Marker/MinerU 결과는 버리지 않는다."""
+    import json
+    from pathlib import Path
+    from services.cache import IMAGES_LABEL_VERSION, _images_cache_path
+
+    pdf_path = tmp_path / 'doc.pdf'
+    _make_pdf(pdf_path)
+    images = [{"page": 1, "label": "Equation 8"}]
+    for engine, expected in (("mineru", images), ("marker", images), ("pymupdf", None)):
+        save_images_cache('doc-1', str(pdf_path), images, engine, "1")
+        path = Path(_images_cache_path('doc-1'))
+        path.write_text(json.dumps({**json.loads(path.read_text()), "images_label_version": IMAGES_LABEL_VERSION}))
+        assert get_cached_images('doc-1', str(pdf_path), engine, "1") == expected
