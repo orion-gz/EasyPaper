@@ -271,3 +271,30 @@ def test_packaged_mineru_never_launches_source_builds(tmp_path, monkeypatch, has
         ["--easypaper-install-pdf-parser", "mineru"]
     ) == 0
     assert venv_manager.is_parser_installed("mineru")
+
+
+def _marker_ocr_host(monkeypatch, *binaries, nvidia=False, **env):
+    for name in ("SURYA_INFERENCE_URL", "SURYA_INFERENCE_BACKEND", "LLAMA_CPP_BINARY"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    found = {*binaries, *(["nvidia-smi"] if nvidia else [])}
+    monkeypatch.setattr(venv_manager.shutil, "which", lambda name: f"/bin/{name}" if name in found else None)
+    monkeypatch.setattr(venv_manager.os.path, "exists", lambda _path: False)
+    return venv_manager.marker_ocr_missing_tool()
+
+
+def test_marker_ocr_names_the_missing_tool(monkeypatch):
+    assert _marker_ocr_host(monkeypatch) == "llama-server"
+    assert _marker_ocr_host(monkeypatch, "llama-server") is None
+    # surya serves the model from a vLLM container on NVIDIA machines.
+    assert _marker_ocr_host(monkeypatch, "llama-server", nvidia=True) == "Docker"
+    assert _marker_ocr_host(monkeypatch, "docker", nvidia=True) is None
+
+
+def test_marker_ocr_honours_surya_settings(monkeypatch, tmp_path):
+    binary = tmp_path / "my-llama"
+    binary.write_text("")
+    assert _marker_ocr_host(monkeypatch, SURYA_INFERENCE_URL="http://127.0.0.1:9/v1") is None
+    assert _marker_ocr_host(monkeypatch, LLAMA_CPP_BINARY=str(binary)) is None
+    assert _marker_ocr_host(monkeypatch, "llama-server", nvidia=True, SURYA_INFERENCE_BACKEND="llamacpp") is None

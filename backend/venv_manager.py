@@ -54,6 +54,20 @@ def is_parser_installed(engine: str) -> bool:
     return os.path.isdir(os.path.join(parser_packages_dir(engine), package[1]))
 
 
+def marker_ocr_missing_tool() -> str | None:
+    """Marker OCR(surya)에 필요한데 이 기기에 없는 프로그램 이름. OCR을 쓸 수 있으면 None.
+
+    surya.inference의 백엔드 선택(NVIDIA GPU는 Docker의 vLLM, 그 외에는 llama-server)과
+    같은 판단이지만, torch를 불러오지 않아 설정 화면 요청에서도 바로 답할 수 있다."""
+    if os.getenv("SURYA_INFERENCE_URL"):
+        return None
+    nvidia = os.path.exists("/dev/nvidia0") or shutil.which("nvidia-smi")
+    if (os.getenv("SURYA_INFERENCE_BACKEND") or ("vllm" if nvidia else "llamacpp")).lower() == "vllm":
+        return None if shutil.which("docker") else "Docker"
+    binary = os.getenv("LLAMA_CPP_BINARY") or "llama-server"
+    return None if os.path.isfile(binary) or shutil.which(binary) else "llama-server"
+
+
 def parser_install_command(engine: str) -> list[str]:
     """현재 sidecar를 제한된 pip 설치 모드로 다시 실행하는 명령."""
     if engine not in PARSER_PACKAGES:
