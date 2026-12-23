@@ -148,7 +148,7 @@ def test_figure_settings_fallback_override_and_data_transfer(monkeypatch):
     assert "figure_model" in data_transfer.SYSTEM_KEYS
 
 
-def test_system_settings_api_round_trips_figure_provider_and_validates(test_client, monkeypatch):
+def test_system_settings_api_round_trips_figure_provider_and_validates(test_client, monkeypatch, stored_settings):
     import routers.auth as auth_router
 
     saved = {}
@@ -236,3 +236,44 @@ async def test_stream_chat_selects_figure_group_and_forwards_effort(monkeypatch)
     ]
 
 
+
+
+@pytest.fixture
+def stored_settings(monkeypatch, tmp_path):
+    """Real settings storage in a temporary .env, restored after the test."""
+    names = ["OLLAMA_HOST", "TRANS_SERVER_ID", "OPENAI_API_KEY", "GEMINI_API_KEY", "CLAUDE_API_KEY",
+             "GITHUB_TOKEN", "OPENALEX_MAILTO", "PDF_PARSER_ENGINE"]
+    names += [f"{group}_{part}" for part in ("PROVIDER", "MODEL") for group in (
+        "TRANS", "CHAT", "DEFAULT_AI", "ANALYSIS", "LIBRARY", "PAPER2CODE", "WHITEBOARD", "FIGURE")]
+    for name in names:
+        monkeypatch.setattr(config, name, "")
+    monkeypatch.setattr(config, "_get_config_dir", lambda: str(tmp_path))
+    for name, value in {"OLLAMA_HOST": "http://ollama:11434", "TRANS_PROVIDER": "ollama", "TRANS_MODEL": "trans",
+                        "CHAT_PROVIDER": "openai", "CHAT_MODEL": "chat", "OPENAI_API_KEY": "key",
+                        "OPENALEX_MAILTO": "old@example.org", "PDF_PARSER_ENGINE": "pdfplumber"}.items():
+        monkeypatch.setattr(config, name, value)
+    return config
+
+
+def test_saving_one_setting_keeps_choices_made_in_another_window(test_client, stored_settings):
+    assert test_client.post("/api/settings/system", json={
+        "trans_provider": "codex", "trans_model": "new"}).status_code == 200
+    # The second window still shows the old translation model and sends only what it changed.
+    saved = test_client.post("/api/settings/system", json={"openalex_mailto": "me@example.org"})
+
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["restarting"] is False
+    assert (config.TRANS_PROVIDER, config.TRANS_MODEL) == ("codex", "new")
+    assert config.OPENALEX_MAILTO == "me@example.org"
+    assert (config.OLLAMA_HOST, config.OPENAI_API_KEY) == ("http://ollama:11434", "key")
+    assert config.PDF_PARSER_ENGINE == "pdfplumber"
+
+
+def test_changing_the_chat_model_leaves_features_that_followed_it_where_they_were(test_client, stored_settings):
+    response = test_client.post("/api/settings/system", json={"chat_provider": "codex", "chat_model": "new"})
+
+    assert response.status_code == 200, response.text
+    assert (config.get_chat_provider(), config.get_chat_model()) == ("codex", "new")
+    assert (config.get_analysis_provider(), config.get_analysis_model()) == ("openai", "chat")
+    assert (config.get_figure_provider(), config.get_figure_model()) == ("openai", "chat")
+    assert (config.get_default_ai_provider(), config.get_default_ai_model()) == ("ollama", "trans")

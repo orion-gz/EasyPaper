@@ -4668,7 +4668,7 @@
     "description": "Desktop remote connection offline library option: accessServer"
   },
   "desktop:acknowledgeDeletion": {
-    "description": "Desktop connection and synchronization interface: I understand that the selected library, including its notes and history, will be replaced."
+    "description": "Desktop connection and synchronization interface: I understand that the selected library, including its notes, history and glossary, will be replaced."
   },
   "desktop:actionHelp": {
     "description": "Two-way desktop library synchronization: Saving this choice does not delete data. After signing in, preview and confirm the synchronization. Account credentials and AI settings stay on each device."
@@ -4707,10 +4707,10 @@
     "description": "Two-way desktop library synchronization: Combine both libraries. After the first synchronization, edits and deletions are reflected in both directions. Conflicting changes will not be overwritten automatically."
   },
   "desktop:confirmReplaceLocal": {
-    "description": "Two-way desktop library synchronization: Delete the existing local library and replace it with the server library, including notes and history. The server library is kept. This requires your confirmation."
+    "description": "Two-way desktop library synchronization: Delete the existing local library and replace it with the server library, including notes, history and your glossary. The server library is kept. This requires your confirmation."
   },
   "desktop:confirmReplaceRemote": {
-    "description": "Two-way desktop library synchronization: Delete the existing server library and replace it with this computer’s library, including notes and history. This affects the signed-in server account. This requires your confirmation."
+    "description": "Two-way desktop library synchronization: Delete the existing server library and replace it with this computer’s library, including notes, history and your glossary. This affects the signed-in server account. This requires your confirmation."
   },
   "desktop:confirmSync": {
     "description": "Two-way desktop library synchronization: Confirm and synchronize"
@@ -4914,7 +4914,7 @@
     "description": "Two-way desktop library synchronization: Changes conflict. Automatic overwriting has stopped. Review both libraries, then retry or explicitly select which side should replace the other."
   },
   "desktop:syncHelp": {
-    "description": "Two-way desktop library synchronization: Sync saved documents, originals, translations, notes and reading records in both directions without adding duplicate copies. Concurrent edits stop for your decision. Both the app and server must support synchronization."
+    "description": "Two-way desktop library synchronization: Sync saved documents, originals, translations, notes, reading records and your glossary in both directions without adding duplicate copies. Concurrent edits stop for your decision. Both the app and server must support synchronization."
   },
   "desktop:syncNow": {
     "description": "Two-way desktop library synchronization: Preview synchronization"
@@ -5110,6 +5110,9 @@
   },
   "library:article.original": {
     "description": "Web article viewer label for article.original."
+  },
+  "library:article.removeMark": {
+    "description": "Button in the web document popover that deletes the clicked highlight or underline."
   },
   "library:article.search": {
     "description": "Web article viewer label for article.search."
@@ -7595,6 +7598,27 @@
   "settings:prompt.text": {
     "description": "Translation prompt editor: Source text"
   },
+  "settings:glossary.title": {
+    "description": "Heading and accessible name of the list of the user's own translation terms"
+  },
+  "settings:glossary.hint": {
+    "description": "Help above the glossary textarea: line format, one list per target language, existing translations do not change"
+  },
+  "settings:glossary.placeholder": {
+    "description": "Example line in the empty glossary textarea"
+  },
+  "settings:glossary.save": {
+    "description": "Button that saves the glossary"
+  },
+  "settings:glossary.saved": {
+    "description": "Status after the glossary was saved"
+  },
+  "settings:glossary.badLines": {
+    "description": "Error naming the lines that are not in the source = translation format; lines is a comma-separated list of line numbers"
+  },
+  "settings:glossary.saveFailed": {
+    "description": "Error when the server refuses the glossary; the usual cause is too many terms"
+  },
   "settings:prompt.title": {
     "description": "Translation prompt editor: Translation prompt"
   },
@@ -8108,6 +8132,9 @@
   },
   "viewer:comfort.findCommand": {
     "description": "Find in document"
+  },
+  "viewer:comfort.passageResult": {
+    "description": "Command palette group of matches inside the text of documents"
   },
   "viewer:comfort.memoResult": {
     "description": "Memo"
@@ -9705,14 +9732,23 @@
   "whiteboard:relations.supports": {
     "description": "Research Whiteboard UI string (relations.supports): Supports"
   },
-  "whiteboard:save.conflict": {
-    "description": "Research Whiteboard UI string (save.conflict): Sync conflict"
+  "whiteboard:save.conflictCopied": {
+    "description": "Toast after another window saved the board first and the edits on screen were stored as a new board named title."
+  },
+  "whiteboard:save.conflictCopyTitle": {
+    "description": "Title of the board created from the edits on screen after a save conflict; title is the original board name."
   },
   "whiteboard:save.conflictWarning": {
     "description": "Research Whiteboard UI string (save.conflictWarning): This board was updated elsewhere. Reload to get the latest version."
   },
+  "whiteboard:save.discard": {
+    "description": "Confirm button that leaves the board without its unsaved changes."
+  },
   "whiteboard:save.error": {
     "description": "Research Whiteboard UI string (save.error): Save failed"
+  },
+  "whiteboard:save.leaveUnsaved": {
+    "description": "Confirmation shown when the user leaves a board whose latest changes could not be saved."
   },
   "whiteboard:save.saved": {
     "description": "Research Whiteboard UI string (save.saved): Saved"
@@ -10347,6 +10383,9 @@
   "whiteboard:autoBuild.fillDoneToast": {
     "description": "Success toast after fill-with-AI; notes and connectors are counts of written items."
   },
+  "whiteboard:autoBuild.fillOverwrite": {
+    "description": "Confirmation before fill-with-AI rewrites notes that already have text; count is the number of such notes."
+  },
   "whiteboard:autoBuild.skeletonDoneToast": {
     "description": "Success toast after building a link skeleton without AI; papers and connectors are counts."
   },
@@ -10446,14 +10485,26 @@
   "chat:panel.regenerate": {
     "description": "AI panel answer action that asks the same question again."
   },
-  "chat:panel.error": {
-    "description": "Prefix of the inline AI panel error bubble; the error message follows."
+  "chat:panel.errorReset": {
+    "description": "Answer error card: when the usage limit lifts; a date with relative time, or the provider's own wording."
+  },
+  "chat:panel.errorSettings": {
+    "description": "Answer error card button that opens Settings > AI & Models."
+  },
+  "chat:panel.errorDetail": {
+    "description": "Answer error card disclosure holding the provider's raw error text."
   },
   "chat:panel.askSelection": {
     "description": "Floating button shown over text selected inside an AI answer; quotes the selection into the next question."
   },
+  "chat:panel.emptyAnswer": {
+    "description": "Shown in the chat error card when the model finished without any text."
+  },
   "chat:panel.readonly": {
     "description": "Notice above the AI panel composer when the shown conversation is read-only because one of its papers was deleted."
+  },
+  "chat:panel.regenerateConfirm": {
+    "description": "Confirm dialog before regenerating an earlier answer; count is the number of later messages that will be removed."
   },
   "chat:panel.targets.graph": {
     "description": "AI panel header and conversation-list label for a conversation about the Research Graph when no more specific name is known."
@@ -11565,11 +11616,20 @@
   "dashboard:notesDocumentNotesCancel": {
     "description": "Cancel button label to close the Document Notes editor without saving."
   },
+  "dashboard:notesDocumentNotesDeleteConfirm": {
+    "description": "Confirm dialog before deleting a document note; title is the note title."
+  },
   "dashboard:notesDocumentNotesRequired": {
     "description": "Validation error shown when saving a document note with both title and content empty."
   },
   "dashboard:notesDocumentNotesSaveFailed": {
     "description": "Error message shown when persisting document notes to the backend fails."
+  },
+  "dashboard:notesSectionRef": {
+    "description": "Badge on a note card from a web document; number is the section number."
+  },
+  "dashboard:partialLoadFailed": {
+    "description": "Notice above the dashboard or reading history when some of their requests failed."
   },
   "library:userTags.heading": {
     "description": "Heading for the freeform personal user tags section in the library detail panel."
@@ -12269,5 +12329,71 @@
   },
   "errors:general_document_mode_disabled": {
     "description": "Error when a request targets General Mode while the general_document_mode feature flag is disabled."
+  },
+  "errors:quota_exceeded": {
+    "description": "Answer error card: the account's usage quota is used up."
+  },
+  "errors:insufficient_credits": {
+    "description": "Answer error card: the provider account has no credits, balance or spend limit left."
+  },
+  "errors:client_outdated": {
+    "description": "Answer error card: the AI CLI must be updated before it can serve the request."
+  },
+  "errors:context_too_long": {
+    "description": "Answer error card: the prompt exceeds the model's context window."
+  },
+  "errors:api_key_missing": {
+    "description": "Answer error card: the selected API provider has no saved key."
+  },
+  "errors:cli_not_installed": {
+    "description": "Answer error card: the selected CLI's executable does not exist."
+  },
+  "errors:app_rate_limited": {
+    "description": "Answer error card: EasyPaper's own per-user request limit was hit."
+  },
+  "errors:title.quota_exceeded": {
+    "description": "Answer error card title: Usage limit reached."
+  },
+  "errors:title.insufficient_credits": {
+    "description": "Answer error card title: Not enough credits."
+  },
+  "errors:title.unsupported_model": {
+    "description": "Answer error card title: Model selection error."
+  },
+  "errors:title.client_outdated": {
+    "description": "Answer error card title: Update required."
+  },
+  "errors:title.authentication_failed": {
+    "description": "Answer error card title: Sign-in required."
+  },
+  "errors:title.api_key_missing": {
+    "description": "Answer error card title: API key missing."
+  },
+  "errors:title.cli_not_installed": {
+    "description": "Answer error card title: CLI not installed."
+  },
+  "errors:title.external_processing_blocked": {
+    "description": "Answer error card title: Local processing only."
+  },
+  "errors:title.network_error": {
+    "description": "Answer error card title: Connection failed."
+  },
+  "errors:title.rate_limited": {
+    "description": "Answer error card title: Too many requests."
+  },
+  "errors:title.context_too_long": {
+    "description": "Answer error card title: Too much to read at once."
+  },
+  "errors:title.provider_unavailable": {
+    "description": "Answer error card title: AI service unavailable."
+  },
+  "errors:title.timeout": {
+    "description": "Answer error card title: No response in time."
+  },
+  "errors:title.generic": {
+    "description": "Answer error card title: Unknown error."
+  },
+  "settings:notLoadedNotSaved": {
+    "description": "Error toast when a setting is changed before the stored settings could be loaded; nothing was saved."
   }
 }

@@ -1,4 +1,4 @@
-import { errorMessage } from './i18n.js'
+import { errorMessage, t } from './i18n.js'
 import { translationError } from './translationFeedback.js'
 
 const API_BASE = '/api'
@@ -8,7 +8,14 @@ async function apiError(response, fallback = '') {
   const err = new Error(errorMessage(payload, fallback))
   err.status = response.status
   err.code = payload?.detail?.code || payload?.code
+  err.params = payload?.detail?.params || payload?.params
   return err
+}
+
+// The server itself could not be reached (or went away mid-answer), unlike an error it reported.
+function serverUnreachable(error) {
+  if (error.name !== 'AbortError') error.code = 'network'
+  throw error
 }
 
 export async function getLanguagesAPI() {
@@ -29,6 +36,21 @@ export async function saveLanguageSettingsAPI(payload) {
   })
   if (!res.ok) throw new Error(errorMessage(await res.json().catch(() => ({})),
     "Language settings save failed"))
+  return res.json()
+}
+
+export async function getGlossaryAPI(targetLanguage) {
+  const res = await fetch(`${API_BASE}/settings/glossary?target_language=${encodeURIComponent(targetLanguage)}`, { cache: "no-store" })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
+}
+
+export async function saveGlossaryAPI(targetLanguage, terms, base) {
+  const res = await fetch(`${API_BASE}/settings/glossary`, {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target_language: targetLanguage, terms, base }),
+  })
+  if (!res.ok) throw await apiError(res, t('settings:glossary.saveFailed'))
   return res.json()
 }
 
@@ -242,7 +264,7 @@ export async function getTranslationStatus(sessionId) {
  * @param {string} sessionId
  * @param {number} pageNum
  * @param {object} options - {targetLang, style, ignoreMath, ignoreTable, ignoreRefs}
- * @param {function} onToken - 토큰이 수신될 때마다 호출
+ * @param {function} onToken - 토큰이 수신될 때마다 호출 (text, cached, restart). restart면 앞서 받은 글을 모두 대신한다
  * @param {function} onDone - 완료 시 호출 (cached, sentences)
  * @param {function} onError - 오류 시 호출
  * @returns {function} abort - 번역 중단 함수
@@ -286,7 +308,7 @@ export function streamTranslation(sessionId, pageNum, options, onToken, onDone, 
               return
             }
             if (data.content) {
-              onToken(data.content, data.cached || false)
+              onToken(data.content, data.cached || false, data.restart || false)
             }
             if (data.done) {
               onDone(data.cached || false, data.sentences || [], data.warnings || [])
@@ -704,7 +726,10 @@ async function _consumeChatStreamResponse(res, { onToken, onDone, onError, onEve
       if (payload?.delta && typeof onToken === 'function') onToken(payload.delta)
     } else if (eventName === 'error') {
       failed = true
-      if (typeof onError === 'function') onError(new Error(payload?.message || 'Chat stream failed'))
+      if (typeof onError === 'function') {
+        onError(Object.assign(new Error(payload?.message || 'Chat stream failed'),
+          { code: payload?.code, params: payload?.params, detail: payload?.message }))
+      }
     } else if (eventName === 'done' && payload?.retry_original) {
       retryOriginal = true
       if (typeof onRetryOriginal === 'function') onRetryOriginal()
@@ -743,17 +768,15 @@ async function _consumeChatStreamResponse(res, { onToken, onDone, onError, onEve
   }
 
   while (true) {
-    const { value, done } = await reader.read()
+    const { value, done } = await reader.read().catch(serverUnreachable)
     if (done) break
     buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
     consume()
   }
   buffer += decoder.decode().replace(/\r\n/g, '\n')
   consume()
-  if (!retryOriginal && !completed && !failed) {
-    completed = true
-    if (typeof onDone === 'function') onDone()
-  }
+  // Every answer ends with `done`; without it the connection was lost partway.
+  if (!retryOriginal && !completed && !failed) serverUnreachable(new Error('The answer stream ended early.'))
   return { retryOriginal, failed }
 }
 
@@ -773,6 +796,7 @@ export function streamChatAPI(sessionId, messages, onToken, onDone, onError, ima
     requested_skills: Array.isArray(requestedSkills) && requestedSkills.length ? requestedSkills : undefined,
     conversation_id: context.conversationId || undefined,
     new_conversation: context.newConversation ? true : undefined,
+    regenerate_message_id: context.regenerateId || undefined,
   }, { onToken, onDone, onError, onEvent })
 }
 
@@ -791,7 +815,7 @@ export function streamEvents(path, body, { onToken, onDone, onError, onEvent = n
       const res = await fetch(API_BASE + path, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: requestBody,
         signal: controller.signal,
-      })
+      }).catch(serverUnreachable)
       if (!res.ok) { failed = true; onError(await apiError(res)); return }
       const outcome = await _consumeChatStreamResponse(res, { onToken, onDone, onError, onEvent })
       if (outcome.retryOriginal && !outcome.failed && !controller.signal.aborted) {

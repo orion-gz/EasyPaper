@@ -10,6 +10,7 @@ import {
   addPaperToState,
   serializeBoardForAi,
   alignItemsInState,
+  deleteGroupInState,
   buildBoardOutline,
   buildConnectorGeometry,
   clampPageGap,
@@ -532,4 +533,19 @@ test('serializeBoardForAi leaves out a removed paper with every item taken from 
   assert.deepEqual(serializeBoardForAi(s, null, { excluded }), { text: 'Paper: Paper One\nSticky: key idea', docIds: ['p1'] })
   assert.deepEqual(serializeBoardForAi(s, new Set(['n1', 'm2']), { excluded }), { text: 'Sticky: key idea', docIds: [] })
   assert.deepEqual(serializeBoardForAi(s).docIds, ['p1', 'p2'])
+})
+
+test('locked items stay put when aligning and survive deleting their paper group', () => {
+  const state = createEmptyBoardState()
+  const page = (id, x, extra) => { state.items[id] = { id, type: 'page', groupId: 'g1', x, y: 0, w: 100, h: 100, ...extra } }
+  state.groups.g1 = { id: 'g1' }
+  page('a', 0); page('b', 200); page('kept', 400, { locked: true })
+
+  alignItemsInState(state, ['a', 'b', 'kept'], 'left')
+  assert.deepEqual(['a', 'b', 'kept'].map(id => state.items[id].x), [0, 0, 400])
+
+  deleteGroupInState(state, 'g1')
+  assert.deepEqual(Object.keys(state.items), ['kept'])
+  assert.equal(state.items.kept.groupId, null)
+  assert.equal(state.groups.g1, undefined)
 })

@@ -11,7 +11,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from services import db, library, cache
+from services import db, glossary, library, cache
 from services.conversations import PAGE_KINDS, compare_target
 
 FORMAT = 'easypaper-user-data'
@@ -96,10 +96,20 @@ def _snapshot(conn, username):
     return tables
 
 
+def _chat_lists(conn, username, tables):
+    """AI Chats list state that is not in `tables`: paper groups, and the papers of graph chats."""
+    live = {r['id'] for r in tables['documents']}
+    return {
+        'chat_paper_groups': [r for r in _rows(conn, 'chat_paper_groups', 'WHERE username = ?', (username,)) if r['doc_id'] in live],
+        'conversation_docs': _in_rows(conn, 'conversation_docs', 'conversation_id', {r['id'] for r in tables['conversations']}),
+    }
+
+
 def export_archive(username, browser_data, destination, *, sync_export=None):
     with closing(db.get_db()) as conn:
         conn.execute('BEGIN')
         tables = _snapshot(conn, username)
+        chat_lists = _chat_lists(conn, username, tables)
         conn.rollback()
     if sync_export:
         sync_export.prepare(tables)
@@ -157,7 +167,9 @@ def export_archive(username, browser_data, destination, *, sync_export=None):
         manifest = {'format': FORMAT, 'version': VERSION,
                     'exported_at': datetime.now(timezone.utc).isoformat(),
                     'tables': tables, 'browser_data': filter_browser_data(browser_data, sessions, username, {r['id'] for r in tables['reading_sessions']}),
-                    'system_settings': system_settings(), 'files': files}
+                    'system_settings': system_settings(), 'files': files,
+                    # Not a table: versions that do not know this key ignore it instead of refusing the backup.
+                    'chat_lists': chat_lists}
         if sync_export:
             manifest = sync_export.transform(manifest)
         payload = json.dumps(manifest, ensure_ascii=False).encode('utf-8')
@@ -198,6 +210,9 @@ def _read_archive(archive):
     for rows in tables.values():
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
             raise InvalidArchive('Invalid table data.')
+    glossaries = [json.loads(row.get('glossary') or '{}') for row in tables['user_language_settings']]
+    if not all(map(glossary.is_valid, [manifest.get('glossary', {}), *glossaries])):
+        raise InvalidArchive('Invalid glossary.')
     browser = manifest.get('browser_data', {})
     if not isinstance(manifest.get('system_settings', {}), dict):
         raise InvalidArchive('Invalid system settings.')
@@ -368,6 +383,21 @@ def _remap_paper2code_chat_code_ref(code_ref_json, concept_ids):
     if not changed:
         return code_ref_json
     return json.dumps(ref, ensure_ascii=False, separators=(',', ':'))
+
+
+def _restore_chat_lists(conn, lists, username, documents, conversations):
+    """AI Chats list state. Rows about papers or chats outside the backup are left out."""
+    if not isinstance(lists, dict):
+        return
+    for row in lists.get('chat_paper_groups', []):
+        if row['doc_id'] in documents:
+            pin = row['pin_order'] if isinstance(row['pin_order'], int) else None
+            conn.execute('INSERT INTO chat_paper_groups (username, doc_id, title, pin_order, locked) VALUES (?, ?, ?, ?, ?)',
+                         (username, documents[row['doc_id']], str(row['title']), pin, int(bool(row['locked']))))
+    for row in lists.get('conversation_docs', []):
+        if row['conversation_id'] in conversations and row['doc_id'] in documents:
+            conn.execute('INSERT OR IGNORE INTO conversation_docs (conversation_id, doc_id) VALUES (?, ?)',
+                         (conversations[row['conversation_id']], documents[row['doc_id']]))
 
 
 def import_archive(username, source, *, preserve_user_settings=False, sync_context=None):
@@ -565,6 +595,10 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                     if table in ('user_workspace_settings', 'user_language_settings', 'user_reading_profiles'):
                         if preserve_user_settings:
                             continue
+                        if table == 'user_language_settings' and 'glossary' not in row:
+                            # A backup from before the glossary existed must not erase the current one.
+                            kept = conn.execute('SELECT glossary FROM user_language_settings WHERE username=?', (username,)).fetchone()
+                            row['glossary'] = kept['glossary'] if kept else None
                         conn.execute(f'DELETE FROM "{table}" WHERE username=?', (username,))
                     if table == 'reading_time_receipts':
                         row['request_id'] = maps['receipts'][row['request_id']]
@@ -577,7 +611,14 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         sync_context.record(table, old_id, row.get('id', inserted))
                     if table == 'chats':
                         maps['chats'][old_id] = inserted
+            if sync_context and 'chat_lists' in manifest:
+                conn.execute('DELETE FROM chat_paper_groups WHERE username = ?', (username,))
+                conn.executemany('DELETE FROM conversation_docs WHERE conversation_id = ?',
+                                 [(conversation,) for conversation in sync_context.old_conversations])
+            _restore_chat_lists(conn, manifest.get('chat_lists'), username, live_document_ids, maps['conversations'])
             if sync_context:
+                if 'glossary' in manifest:
+                    db.db_write_glossary(conn, username, manifest['glossary'])
                 sync_context.move_old_files()
             for path, target, label, new in staged:
                 root = target if label == 'cache' else Path(library.LIBRARY_DIR if label == 'library' else library.UPLOAD_DIR) / new

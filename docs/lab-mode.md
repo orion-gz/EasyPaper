@@ -88,7 +88,7 @@ provision an account entry for each immutable ID returned by `/api/lab/users`:
   "providers": {
     "claude_code": {
       "image": "YOUR_PINNED_CLI_IMAGE",
-      "run": ["claude", "--permission-mode", "dontAsk", "--tools", "", "--output-format", "text", "--model", "{model}", "--print", "-"],
+      "run": ["python3", "/opt/easypaper/cli_stream_adapter.py", "claude_code", "{model}"],
       "login": ["claude", "auth", "login"],
       "status": ["claude", "auth", "status"],
       "logout": ["claude", "auth", "logout"]
@@ -103,8 +103,16 @@ provider image. Verify the installed CLI's commands before enabling a provider.
 Commands are operator-owned arrays, never shell strings supplied by members.
 `run` receives the prompt on stdin and must emit answer text on stdout. Providers
 using structured output need a wrapper inside the image/root filesystem to emit
-text. Add `codex` and `antigravity` profiles using verified commands for the pinned
-versions. Do not put tokens in these command arrays.
+text. Claude Code and Codex print an answer only once it is complete, so their
+profiles run `cli_stream_adapter.py`, which the build recipes install at
+`/opt/easypaper/` and which prints the answer while the CLI writes it. To get this
+on an existing installation, rebuild the images/rootfs with the recipes above (or
+copy the adapter into the rootfs) and take the two `run` commands from the
+updated `runner.example.json`; the previous commands keep working without live
+output. A wrapper may print the control character U+001E when the model starts its
+answer again: EasyPaper then drops the text before it. Add `codex` and
+`antigravity` profiles using verified commands for the pinned versions. Do not put
+tokens in these command arrays.
 
 For Docker the runner starts a read-only container with no capabilities, an
 unprivileged UID, bounded memory/processes, private temporary storage, and only

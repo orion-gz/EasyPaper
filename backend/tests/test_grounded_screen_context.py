@@ -111,13 +111,13 @@ def test_screen_context_visual_attachment_rules(
     })
     assert response.status_code == 200
     events = _events(response)
-    assert [name for name, _ in events] == ["context", "answer", "evidence", "verification", "done"]
+    assert [name for name, _ in events] == ["context", "question", "answer", "evidence", "verification", "done"]
     context = events[0][1]
     assert context["visual_included"] is expect_visual
     assert bool(captures[0]) is expect_visual
     assert context["current_page_text_included"] is (screen_context["mode"] == "viewer")
-    assert "[p.1]" in events[1][1]["delta"]
-    evidence = events[2][1]["items"]
+    assert "[p.1]" in events[2][1]["delta"]
+    evidence = events[3][1]["items"]
     assert evidence and evidence[0]["quote"].startswith("Figure 1")
     assert evidence[0]["translation_quote"].startswith("그림 1")
     history = isolated_dirs["db"].db_get_chat_history("grounded-doc", include_revision=True)
@@ -1113,3 +1113,65 @@ def test_chat_stream_ephemeral_a2ui_exception_emits_idle_and_clean_done(
     answer2 = "".join(payload["delta"] for name, payload in events2 if name == "answer")
     assert "정상 답변 유지 [p.1]." in answer2
     assert any("timeout_or_error" in rec.message and "FileNotFoundError" in rec.message for rec in caplog.records)
+
+
+def _stream_document_chat(test_client, monkeypatch, tokens):
+    """Answer with these tokens; "@" stands for the ID of evidence supplied with the question."""
+    import routers.chat as chat_router
+
+    async def fake_stream(*args, turn_evidence=(), **kwargs):
+        for token in tokens:
+            yield token.replace("@", turn_evidence[0]["evidence_id"]) if turn_evidence else token
+
+    monkeypatch.setattr(chat_router, "stream_chat", fake_stream)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_chat_model", lambda: "gpt-4o")
+    response = test_client.post("/api/chat/stream", json={
+        "session_id": "grounded-doc", "messages": [{"role": "user", "content": "Explain the accuracy result"}]})
+    assert response.status_code == 200, response.text
+    return _events(response)
+
+
+def _saved_answer(isolated_dirs):
+    return isolated_dirs["db"].db_get_chat_history("grounded-doc")[-1]["content"]
+
+
+def test_answer_appears_while_it_is_being_generated(test_client, grounded_doc, isolated_dirs, monkeypatch):
+    events = _stream_document_chat(test_client, monkeypatch, [
+        "\n\nAccuracy improved", " here [E:", "@", "].", " More text", ".\n\n<<<S", "Q>>>\nSQ1: What", " next?\n"])
+    deltas = [payload["delta"] for name, payload in events if name == "answer"]
+
+    assert deltas == ["Accuracy improved", " here", " [p.1].", " More text", "."]
+    assert "answer_replace" not in dict(events)
+    assert "".join(deltas) == _saved_answer(isolated_dirs)
+    assert dict(events)["done"]["suggested_questions"] == ["What next?"]
+
+
+@pytest.mark.parametrize("answer", [
+    "Loss is $a < b$ and x<<2.\n\n- one\n- two [E:@]\n\n| a | b |\n|---|---|\n| 1 | [E:@] |\n\nSo it holds.",
+    "Intro\n\n\n\nSection [E:ev_missing] text\n```python\nprint('<a>')\n```\nEnd `x` S\n\nSQ1: One?\nSQ2: Two?",
+    "Before.\n\n```a2ui\nroot = Card(\"T\", [Text(\"hi\")])\n```\n\nAfter the panel.",
+    "Before.\n\n```mermaid\nflowchart TD\n  A[Input] --> B[Output]\n```\n\nAfter the diagram.",
+    "Body text.\n<<<SKILL:a2ui|show a chart>>>\n<<<SQ>>>\nSQ1: One?",
+], ids=["markdown", "code-and-unmarked-questions", "inline-ui", "mermaid", "skill-marker"])
+def test_live_answer_never_shows_text_that_the_finished_answer_lacks(
+    test_client, grounded_doc, isolated_dirs, monkeypatch, answer,
+):
+    # One character at a time: every marker, fence and citation is cut at every possible place.
+    events = _stream_document_chat(test_client, monkeypatch, list(answer))
+    names = [name for name, _ in events]
+
+    assert "answer_replace" not in names and names[-1] == "done"
+    assert names.count("answer") > 5
+    assert "".join(payload["delta"] for name, payload in events if name == "answer") == _saved_answer(isolated_dirs)
+
+
+def test_answer_that_final_checks_change_is_replaced(test_client, grounded_doc, isolated_dirs, monkeypatch):
+    import services.llm_client as llm_client
+    # The session once sent this evidence, but the document no longer contains it.
+    monkeypatch.setattr(llm_client, "get_sent_evidence", lambda *args: {"ev_old": 1})
+    events = _stream_document_chat(test_client, monkeypatch, ["Old claim [E:ev_old]", " and more."])
+
+    assert [payload["delta"] for name, payload in events if name == "answer"] == ["Old claim [p.1]", " and more."]
+    replaced = dict(events)["answer_replace"]["text"]
+    assert replaced == "Old claim [unverified citation removed] and more." == _saved_answer(isolated_dirs)

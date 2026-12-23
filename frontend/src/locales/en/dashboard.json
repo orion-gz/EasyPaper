@@ -123,6 +123,9 @@
   "notesDocumentNotesContentPlaceholder": "Write document-level notes in Markdown…",
   "notesDocumentNotesSave": "Save",
   "notesDocumentNotesCancel": "Cancel",
+  "notesDocumentNotesDeleteConfirm": "Delete the note \"{{title}}\"? This cannot be undone.",
   "notesDocumentNotesRequired": "Enter a title or note content.",
-  "notesDocumentNotesSaveFailed": "Could not save document notes."
+  "notesDocumentNotesSaveFailed": "Could not save document notes.",
+  "notesSectionRef": "Section {{number}}",
+  "partialLoadFailed": "Some records could not be loaded, so the numbers shown may be too low."
 }

@@ -121,3 +121,58 @@ test('서버 tombstone은 오래된 로컬 항목의 부활을 막는다', async
   assert.deepEqual(result.data, {})
   assert.equal(patched, false)
 })
+
+// A server that keeps items the way backend/services/annotation_sync.py does.
+function fakeServer() {
+  const state = snapshot()
+  const calls = []
+  return {
+    state, calls, beforeResponse: null,
+    fetchSnapshot: async () => structuredClone(state),
+    async patchMutations(_docId, { mutations }) {
+      calls.push(structuredClone(mutations))
+      const results = mutations.map(mutation => {
+        const { item_id: id, base_version: base } = mutation
+        const current = (state.data.page_1 || []).find(item => item.id === id)
+        const version = state.item_versions[id] || 0
+        if (base !== version) return { mutation_id: mutation.mutation_id, item_id: id, conflict_copy: true }
+        state.data.page_1 = (state.data.page_1 || []).filter(item => item !== current)
+        if (mutation.operation === 'upsert') state.data.page_1.push(mutation.item)
+        state.item_versions[id] = ++state.revision
+        return { mutation_id: mutation.mutation_id, item_id: id, applied: true }
+      })
+      const response = structuredClone({ ...state, results })
+      await this.beforeResponse?.()
+      this.beforeResponse = null
+      return response
+    },
+  }
+}
+
+test('전송 중에 이어서 고친 메모는 충돌 사본이 아니라 같은 메모의 수정으로 보낸다', async () => {
+  const storage = new MemoryStorage()
+  const server = fakeServer()
+  recordLocalResourceChange('memos', 'doc', { page_1: [{ id: 'memo', content: 'first' }] }, storage)
+  server.beforeResponse = () => recordLocalResourceChange(
+    'memos', 'doc', { page_1: [{ id: 'memo', content: 'first and more' }] }, storage)
+
+  await syncResource('memos', 'doc', { storage, config: server })
+  const result = await syncResource('memos', 'doc', { storage, config: server })
+
+  assert.deepEqual(result.conflicts, [])
+  assert.deepEqual(result.data.page_1, [{ id: 'memo', content: 'first and more' }])
+})
+
+test('전송 중에 지운 새 메모는 다음 동기화 뒤에 되살아나지 않는다', async () => {
+  const storage = new MemoryStorage()
+  const server = fakeServer()
+  recordLocalResourceChange('memos', 'doc', { page_1: [{ id: 'memo', content: 'gone' }] }, storage)
+  server.beforeResponse = () => recordLocalResourceChange('memos', 'doc', {}, storage)
+
+  await syncResource('memos', 'doc', { storage, config: server })
+  const result = await syncResource('memos', 'doc', { storage, config: server })
+
+  assert.deepEqual(result.conflicts, [])
+  assert.deepEqual(result.data.page_1 || [], [])
+  assert.deepEqual(server.state.data.page_1, [])
+})

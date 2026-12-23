@@ -19,6 +19,14 @@ DIRECTIONS = {"ltr", "rtl", "vertical-rl", "vertical-lr"}
 SEPARATE = {"figure", "table", "equation", "caption", "footnote", "header", "footer", "page_number"}
 
 
+_ROMAN_CHARS = {code: unicodedata.normalize("NFKC", chr(code)).upper() for code in range(0x2160, 0x2180)}
+
+
+def ascii_roman(text):
+    """Write the single-character Roman numerals of Korean theses with letters: "표 Ⅳ-1" is "표 IV-1"."""
+    return text.translate(_ROMAN_CHARS)
+
+
 def normalized(text):
     chars, offsets = [], []
     for i, char in enumerate(text):
@@ -102,8 +110,11 @@ def _role(block, height):
     role = block.get("role")
     if role and role != "body":
         return role
-    text = block.get("text", "").strip()
-    if re.match(r"^(?:Fig(?:ure)?\.?|Table|그림|표)\s*\d", text, re.I):
+    text = ascii_roman(block.get("text", "").strip())
+    # "표 1은 ..." and "[그림 1]과 ..." are sentences, not captions.
+    if re.match(r"^(?:Fig(?:ure)?\.?|Table)\s*\d"
+                r"|^[\[<〈《【]?\s*(?:그림|표)\s*(?:[IVXLC]+[.\-–])?\d(?!(?:[.\-–]?\d)*[\]>〉》】]?[가-힣])"
+                r"|^[\[<〈《【]?\s*(?:그림|표)\s*[IVXLC]+(?![A-Z\d가-힣]|[\]>〉》】][가-힣]|[.\-–]\d)", text, re.I):
         return "caption"
     box = block.get("bbox")
     if valid_bbox(box) and (box[1] < height * .06 or box[3] > height * .94):

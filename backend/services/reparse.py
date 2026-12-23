@@ -84,7 +84,35 @@ def _staging_path(doc_id: str, task_id: str) -> str:
     return os.path.join(LIBRARY_DIR, doc_id, "reparse_previews", f"{task_id}.json")
 
 
-def _worker_command(engine: str, pdf_path: str, output_path: str) -> tuple[list[str], dict[str, str]]:
+# MinerU reads scans and table cells with one text model per language group. Its default model only
+# knows English and, in newer versions, Chinese and Japanese. Languages not listed use "latin".
+_MINERU_LANGUAGES = {
+    "en": "en", "he": "en", "bn": "en", "ko": "korean", "ja": "japan", "zh-Hans": "ch", "zh-Hant": "chinese_cht",
+    "ru": "east_slavic", "uk": "east_slavic", "bg": "cyrillic", "sr": "cyrillic",
+    "el": "el", "ar": "arabic", "hi": "devanagari", "th": "th",
+}
+
+
+def _mineru_language(pdf_path: str, source_language: str | None) -> str:
+    """The reader's choice, else the script of the PDF's own text. "auto" has the worker look at a scan's pages."""
+    if source_language not in {None, "", "auto", "mul", "und"}:
+        return _MINERU_LANGUAGES.get(source_language, "latin")
+    import fitz
+    from services.ocr_language import text_model
+    try:
+        with fitz.open(pdf_path) as doc:
+            pages = [doc[index].get_text() for index in range(min(len(doc), 20))]
+    except Exception:  # the worker reports an unreadable file
+        return "en"
+    text = "".join(pages)
+    model = text_model(text)
+    # A download notice stamped on each scanned page is in English whatever the paper is in.
+    return "auto" if model == "en" and sum(char.isalpha() for char in text) < 100 * len(pages) else model
+
+
+def _worker_command(
+    engine: str, pdf_path: str, output_path: str, source_language: str | None = "auto",
+) -> tuple[list[str], dict[str, str]]:
     import venv_manager
 
     env = dict(os.environ)
@@ -102,6 +130,8 @@ def _worker_command(engine: str, pdf_path: str, output_path: str) -> tuple[list[
         package_dir = venv_manager.parser_packages_dir(engine)
         existing = env.get("PYTHONPATH")
         env["PYTHONPATH"] = package_dir if not existing else os.pathsep.join((package_dir, existing))
+    if engine == "mineru":
+        env["EASYPAPER_MINERU_LANGUAGE"] = _mineru_language(pdf_path, source_language)
 
     backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     command = [
@@ -181,6 +211,11 @@ async def reset_document_parser_cache(doc_id: str, engine: str, version: str, se
         return result
 
 
+def _source_language_option(engine: str, source_language: str | None) -> dict[str, str]:
+    """Extra argument for ``parse_document_isolated`` when the reader chose the document's language."""
+    return {"source_language": source_language} if engine == "mineru" and source_language not in {None, "", "auto"} else {}
+
+
 def load_document_parse(doc_id: str, doc: dict, pdf_path: str, *, text_only=False) -> dict:
     """Share one extraction and both disk caches between text and region requests."""
     from services.cache import (
@@ -204,6 +239,7 @@ def load_document_parse(doc_id: str, doc: dict, pdf_path: str, *, text_only=Fals
                     "parser_engine": engine, "parser_version": version}
         payload = parse_document_isolated(
             pdf_path, engine, **({"text_only": True} if text_only else {}),
+            **_source_language_option(engine, doc.get("source_language")),
             normalize_layout=bool((doc.get("metadata") or {}).get("layout_rule_version")),
         )
         actual_version = payload["parser_version"]
@@ -262,14 +298,15 @@ def validate_parser_runtime(engine: str) -> dict:
     return payload
 
 
-def parse_document_isolated(pdf_path: str, engine: str, *, normalize_layout: bool = True, text_only=False) -> dict:
+def parse_document_isolated(pdf_path: str, engine: str, *, normalize_layout: bool = True, text_only=False,
+                            source_language: str = "auto") -> dict:
     """Run an applied advanced parser in its managed environment without changing globals."""
     import subprocess
     import tempfile
 
     with tempfile.TemporaryDirectory(prefix="easypaper-parser-") as temp_dir:
         output_path = os.path.join(temp_dir, "result.json")
-        command, env = _worker_command(engine, pdf_path, output_path)
+        command, env = _worker_command(engine, pdf_path, output_path, source_language)
         if text_only:
             command.append("--text-only")
         if not normalize_layout:
@@ -302,7 +339,9 @@ def parse_document_isolated(pdf_path: str, engine: str, *, normalize_layout: boo
 
 async def _run_preview(task_id: str, pdf_path: str) -> None:
     with get_db() as conn:
-        row = conn.execute("SELECT * FROM reparse_previews WHERE id = ?", (task_id,)).fetchone()
+        row = conn.execute(
+            """SELECT p.*, d.source_language FROM reparse_previews p LEFT JOIN documents d ON d.id = p.doc_id
+               WHERE p.id = ?""", (task_id,)).fetchone()
         if not row:
             return
         preview = dict(row)
@@ -315,7 +354,8 @@ async def _run_preview(task_id: str, pdf_path: str) -> None:
     output_path = preview["staging_path"]
     process = None
     try:
-        command, env = _worker_command(preview["candidate_engine"], pdf_path, output_path)
+        command, env = await asyncio.to_thread(
+            _worker_command, preview["candidate_engine"], pdf_path, output_path, preview["source_language"])
         process = await asyncio.create_subprocess_exec(
             *command,
             cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -345,6 +385,9 @@ async def _run_preview(task_id: str, pdf_path: str) -> None:
         if process is not None and process.returncode is None:
             process.kill()
             await process.wait()
+        from services.document_tasks import is_shutting_down
+        if is_shutting_down():
+            raise
         with get_db() as conn:
             conn.execute(
                 "UPDATE reparse_previews SET status = 'cancelled', updated_at = ? WHERE id = ?",

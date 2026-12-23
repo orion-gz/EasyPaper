@@ -1,3 +1,5 @@
+import { todayKey } from './readPages.js'
+
 // A reader may be visible while keyboard focus remains on the workspace tab bar.
 export function isReadingWindowActive(win = window) {
   const doc = win.document
@@ -67,7 +69,7 @@ export function createReadingOutbox({ storage, username, send, onSaved = () => {
     record(docId, category, seconds) {
       for (let remaining = seconds; remaining > 0;) {
         const amount = Math.min(120, remaining)
-        persist({ requestId: uuid(), docId, category, seconds: amount, day: new Date().toISOString().slice(0, 10) })
+        persist({ requestId: uuid(), docId, category, seconds: amount, day: todayKey() })
         remaining -= amount
       }
     },

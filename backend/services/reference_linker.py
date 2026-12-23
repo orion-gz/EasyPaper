@@ -343,11 +343,16 @@ def _extract_oa_pdf_url(work: dict, arxiv_id: Optional[str]) -> Optional[str]:
     return None
 
 
+class PaperLookupUnavailable(Exception):
+    """OpenAlex did not answer, which says nothing about whether the paper exists."""
+
+
 async def resolve_paper_metadata(
     title: str,
     *,
     doi: Optional[str] = None,
     arxiv_id: Optional[str] = None,
+    raise_unavailable: bool = False,
 ) -> Optional[dict]:
     """논문 자신의 제목(또는 DOI/arXiv ID)으로 OpenAlex를 검색해 서지 정보를 반환합니다.
 
@@ -395,10 +400,12 @@ async def resolve_paper_metadata(
     try:
         async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_SECONDS) as client:
             works: list[dict] = []
+            failed_status = None
             for params in query_plan:
                 resp = await client.get(_OPENALEX_WORKS_URL, params=params)
                 if resp.status_code != 200:
                     logger.warning(f"OpenAlex 논문 검색 실패: status={resp.status_code}")
+                    failed_status = resp.status_code
                     continue
                 data = resp.json()
                 if isinstance(data, dict) and isinstance(data.get("results"), list):
@@ -411,6 +418,8 @@ async def resolve_paper_metadata(
                     break
 
             if not works:
+                if failed_status is not None:
+                    raise PaperLookupUnavailable(f"OpenAlex status {failed_status}")
                 return None
 
             best_work = None
@@ -480,6 +489,8 @@ async def resolve_paper_metadata(
             }
     except Exception as e:
         logger.warning(f"논문 메타데이터 검색 중 오류: {e}")
+        if raise_unavailable:
+            raise PaperLookupUnavailable(str(e)) from e
         return None
 
 

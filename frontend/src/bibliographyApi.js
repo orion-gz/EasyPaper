@@ -84,11 +84,11 @@ export async function putDocumentUserTags(docId, tags) {
   return res.json()
 }
 
-export async function putDocumentExternalNotes(docId, notes) {
+export async function putDocumentExternalNotes(docId, notes, known) {
   const res = await fetch(`${API_BASE}/library/${encodeURIComponent(docId)}/external-notes`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ notes }),
+    body: JSON.stringify({ notes, known }),
   })
   if (!res.ok) await throwApiError(res)
   invalidateLibraryGetCache()

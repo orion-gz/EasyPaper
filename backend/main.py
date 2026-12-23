@@ -70,8 +70,9 @@ async def lifespan(_app: FastAPI):
     """Initialize storage, then recover library work without blocking startup."""
     from services.db import init_db
     from services.usage_tracker import init_usage_table
-    from services import paper2code
+    from services import document_tasks, paper2code
 
+    document_tasks.set_shutting_down(False)
     init_db()
     init_usage_table()
     paper2code.recover_stale_projects()
@@ -107,6 +108,7 @@ async def lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        document_tasks.set_shutting_down(True)
         zotero_scheduler_task.cancel()
         with suppress(asyncio.CancelledError):
             await zotero_scheduler_task

@@ -565,6 +565,30 @@ def test_collect_figure_contexts_handles_chapter_dotted_dashed_subfig_korean_and
     assert collect_figure_contexts(pages, "Table C", figure_page=1) == []
 
 
+def test_collect_figure_contexts_reads_korean_table_and_equation_references():
+    from services.figure_explanation import collect_figure_contexts
+
+    pages = [{"page_num": 1, "text": (
+        "표 1은 데이터셋별 정확도를 비교한다.\n\n"
+        "표 2와 3에서 학습 시간을 정리하였다.\n\n"
+        "세부 설정은 [표 4~6]에 제시하였다.\n\n"
+        "손실 함수는 식 (7)과 같이 정의한다.\n\n"
+        "발표 8에서는 표 9개를 사용하였고 공식 9도 언급하였다."
+    )}]
+
+    def quotes(label):
+        return [item["quote"] for item in collect_figure_contexts(pages, label, figure_page=1)]
+
+    assert "표 1은" in quotes("Table 1")[0]
+    assert "표 2와 3" in quotes("Table 2")[0]
+    assert "표 2와 3" in quotes("Table 3")[0]
+    assert "표 4~6" in quotes("Table 5")[0]
+    assert "식 (7)" in quotes("Equation 7")[0]
+    assert quotes("Table 8") == []
+    assert quotes("Table 9") == []
+    assert quotes("Equation 9") == []
+
+
 def test_collect_figure_contexts_filters_markdown_bold_sentinel_and_single_newline_captions():
     from services.figure_explanation import collect_figure_contexts
 

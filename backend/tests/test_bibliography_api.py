@@ -1214,3 +1214,73 @@ def test_patch_venue_syncs_booktitle_journal_and_export_citations_strict_scope_a
     assert utf8_name == "강화학습 폴더.bib"
 
 
+
+
+@pytest.mark.parametrize("route", ["title", "metadata"])
+def test_title_change_keeps_bibliography_the_user_owns(test_client, isolated_dirs, route):
+    imported = {"citekey": "my2020key", "citekey_locked": True, "venue": "My Venue", "source": "openalex"}
+    _seed_doc(isolated_dirs, "locked", "testuser", "Old", bib=imported)
+    _seed_doc(isolated_dirs, "zotero", "testuser", "Old", bib={"venue": "Imported Venue", "source": "zotero"})
+    _seed_doc(isolated_dirs, "looked-up", "testuser", "Old", bib={"venue": "Guess", "source": "openalex"})
+
+    kept = {
+        doc_id: test_client.put(f"/api/library/{doc_id}/{route}", json={"title": "New"}).json()["metadata"].get("bibliography")
+        for doc_id in ("locked", "zotero", "looked-up")
+    }
+
+    assert kept["locked"] == imported
+    assert kept["zotero"]["venue"] == "Imported Venue"
+    assert kept["looked-up"] is None  # looked up again by the new title
+
+
+def test_title_change_keeps_a_hand_edited_bibliography(test_client, isolated_dirs):
+    _seed_doc(isolated_dirs, "doc", "testuser", "Old", bib={"venue": "Guess", "source": "openalex"})
+    assert test_client.patch("/api/library/doc/bibliography", json={"venue": "Right Venue"}).status_code == 200
+
+    metadata = test_client.put("/api/library/doc/title", json={"title": "New"}).json()["metadata"]
+
+    assert metadata["bibliography"]["venue"] == "Right Venue"
+
+
+@pytest.mark.parametrize("failure", ["rate_limited", "offline"])
+def test_failed_bibliography_lookup_is_tried_again(test_client, isolated_dirs, monkeypatch, failure):
+    import httpx
+    import services.reference_linker as linker
+
+    calls = []
+
+    class Client:
+        def __init__(self, *_args, **_kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *_args): return False
+        async def get(self, *_args, **_kwargs):
+            calls.append(1)
+            if failure == "offline":
+                raise httpx.ConnectError("offline")
+            return httpx.Response(429, json={})
+
+    monkeypatch.setattr(linker.httpx, "AsyncClient", Client)
+    _seed_doc(isolated_dirs, "doc", "testuser", "Attention Is All You Need")
+
+    assert test_client.get("/api/library/doc/bibliography").json()["venue"] is None
+    first = len(calls)
+    test_client.get("/api/library/doc/bibliography")
+
+    assert first > 0
+    assert len(calls) == first * 2
+
+
+def test_saving_notes_keeps_what_changed_elsewhere_since_the_page_loaded(test_client, isolated_dirs):
+    note = lambda note_id, content, day: {  # noqa: E731
+        "id": note_id, "source": "manual", "title": note_id, "content_md": content, "zotero_key": None, "updated_at": f"2026-01-0{day}T00:00:00Z"}
+    loaded = [note("mine", "old", 1), note("synced", "old", 1), note("deleted-here", "x", 1), note("deleted-there", "x", 1)]
+    stored = [note("mine", "old", 1), note("synced", "changed by Zotero", 2), note("deleted-here", "x", 1), note("added-there", "new", 2)]
+    _seed_doc(isolated_dirs, "doc-merge", "testuser", "Paper", extra_meta={"external_notes": stored})
+
+    response = test_client.put("/api/library/doc-merge/external-notes", json={
+        "notes": [note("mine", "edited", 3), loaded[1], loaded[3], note("created-here", "new", 3)],
+        "known": {item["id"]: item["updated_at"] for item in loaded},
+    })
+
+    assert {item["id"]: item["content_md"] for item in response.json()["external_notes"]} == {
+        "mine": "edited", "synced": "changed by Zotero", "created-here": "new", "added-there": "new"}

@@ -9,9 +9,10 @@ import { mountChatQuestionNav } from '../chatQuestionNav.js'
 import { chatMessageText } from '../chatCodeBlocks.js'
 import { mountOrUpdateA2uiHost, createA2uiBuildingIndicator, cleanupA2uiSurfaces } from '../a2ui/a2uiRenderer.js'
 import { getModeSetting } from '../modeSettings.js'
+import { chatErrorCard } from './errorCard.js'
 import { createPanelState } from './panelState.js'
 import {
-  attachEvidenceToBubble, bindEvidenceCardPositioning, buildQuotedImagePayload, buildQuotedTextPayload, escapeHtml, extractSelectionText, formatChatHtml,
+  attachEvidenceToBubble, bindEvidenceCardPositioning, buildQuotedImagePayload, buildQuotedTextPayload, extractSelectionText, formatChatHtml,
   formatUserChatHtml, parseQuotedTextChatPayload, renderVerificationBadge,
 } from './chatFormat.js'
 import {
@@ -19,6 +20,8 @@ import {
 } from './skillComposer.js'
 import '../styles/ai-panel.css'
 
+// What a question carries besides its text. Answering it again sends these again, whatever is on screen by then.
+const TURN_FIELDS = ['verifyEvidence', 'uiAction', 'requestedSkills', 'quote', 'selectedText', 'page', 'currentPage', 'targetType', 'conceptId']
 const WIDTH_KEY = 'easypaper_ai_panel_width'
 const MIN_WIDTH = 320
 const MAX_WIDTH = 640
@@ -278,7 +281,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   }
 
   async function removeConversation(row) {
-    if (!await confirm(t('chat:panel.deleteConfirm', { title: escapeHtml(row.title || t('chat:panel.untitled')) }))) return
+    if (!await confirm(t('chat:panel.deleteConfirm', { title: row.title || t('chat:panel.untitled') }))) return
     try {
       await deleteConversationAPI(row.id)
     } catch (error) {
@@ -314,7 +317,22 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   // `excluded`: reference documents the user took out of the shown target's questions.
   const contextOptions = target => ({ onScreen: !inline && keyOf(target) === focusedKey, excluded: state.get().excluded })
   const contextOf = target => ({ ...adapterFor(target).getContext(target, contextOptions(target)), excludedDocIds: [...state.get().excluded] })
-  const rerender = record => { if (isShown(record)) renderThread() }
+  const rerender = record => { if (isShown(record)) keepReadingPlace(renderThread) }
+  // Instant: during the list's smooth scroll the position would not be at the end yet, and following would stop.
+  const scrollMessages = top => messagesEl.scrollTo({ top, behavior: 'instant' })
+  // Follow the answer only while the reader is at the end; someone who scrolled up is reading.
+  function keepReadingPlace(update) {
+    const { scrollTop, scrollHeight, clientHeight } = messagesEl
+    update()
+    scrollMessages(scrollHeight - scrollTop - clientHeight > 40 ? scrollTop : messagesEl.scrollHeight)
+  }
+  // The composer or a notice above it can take room from the list; a reader at the end stays at the end.
+  let listHeight = 0
+  new ResizeObserver(() => {
+    const { scrollTop, scrollHeight, clientHeight } = messagesEl
+    if (clientHeight < listHeight && scrollHeight - scrollTop - listHeight <= 40) scrollMessages(scrollHeight)
+    listHeight = clientHeight
+  }).observe(messagesEl)
   const readSuggested = id => { try { return JSON.parse(localStorage.getItem(SUGGESTED_KEY + id) || 'null') } catch { return null } }
   function writeSuggested(id, questions) {
     try {
@@ -417,7 +435,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       return node
     }
     const stale = message.stale ? `<span class="chat-stale-revision-badge">${t('chat:staleRevision')}</span>` : ''
-    bubble.innerHTML = stale + formatChatHtml(message.content || '', { totalPages: adapter.totalPages?.(target) || 0, verification: message.verification || null })
+    bubble.innerHTML = stale + formatChatHtml(message.content || '', { totalPages: adapter.totalPages?.(target) || 0, verification: message.verification || null, evidence: message.evidence || [] })
     attachEvidenceToBubble(bubble, message.evidence || [])
     applyKatexToElement(bubble)
     if (message.ui) {
@@ -552,26 +570,15 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     if (!isShown(record) || !record.pending) return
     const next = pendingElement(record.pending, target, record)
     const current = messagesEl.querySelector('[data-pending]')
-    if (current) current.replaceWith(next)
-    else messagesEl.append(next)
-    messagesEl.scrollTop = messagesEl.scrollHeight
+    keepReadingPlace(() => {
+      if (current) current.replaceWith(next)
+      else messagesEl.append(next)
+    })
   }
 
   function errorElement(record) {
     const node = element('div', 'chat-message assistant')
-    const bubble = element('div', 'message-bubble')
-    applyLanguageAttributes(bubble, null, { autoDir: true })
-    const text = element('span', 'chat-error-text')
-    text.innerHTML = icon('alertTriangle', 13)
-    text.append(`${t('chat:panel.error')} ${record.error.message}`)
-    bubble.append(text)
-    if (record.error.retry) {
-      const retry = element('button', 'chat-retry-message-btn', t('chat:retrySameQuestion'))
-      retry.type = 'button'
-      retry.addEventListener('click', () => retryLast(record))
-      bubble.append(retry)
-    }
-    node.append(bubble)
+    node.append(chatErrorCard(record.error.cause, { onRetry: record.error.retry ? () => retryLast(record) : null }))
     return node
   }
 
@@ -688,7 +695,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       if (!nodes.length && record.loaded) nodes.push(starterElement(view.target))
     }
     messagesEl.replaceChildren(...nodes.filter(Boolean))
-    messagesEl.scrollTop = messagesEl.scrollHeight
+    scrollMessages(messagesEl.scrollHeight)
     const focused = focusMessageId != null && messagesEl.querySelector(`[data-message-id="${CSS.escape(String(focusMessageId))}"]`)
     if (focused) {
       focusMessageId = null
@@ -704,7 +711,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   // ── Send flow ──
   // The stream belongs to the view it started in: a tab switch mid-answer keeps
   // filling that view's record, and the answer shows again when the view returns.
-  function stream(view, record, { context, image = null, question = '' }) {
+  // `previous`: the messages before a regeneration. The server keeps them until the new answer is saved.
+  function stream(view, record, { context, image = null, question = '', regenerateId = null, previous = null }) {
     if (record.readonly) return
     const target = view.target
     const adapter = adapterFor(target)
@@ -712,15 +720,36 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     record.error = null
     record.suggested = null
     if (token.conversationId) writeSuggested(token.conversationId, null)
-    const pending = { text: '', queued: false, evidence: [], verification: null, ui: null, uiBuilding: false, totalPages: adapter.totalPages?.(target) || 0, token, stop: null }
+    const pending = { text: '', queued: false, evidence: [], verification: null, ui: null, uiBuilding: false, totalPages: adapter.totalPages?.(target) || 0, token, stop: null, question, previous }
+    const asked = record.messages.at(-1)
     record.pending = pending
     renderThread()
     let conversationId = token.conversationId
     const finish = () => { state.endStream(token); if (record.pending === pending) record.pending = null }
+    const fail = error => {
+      finish()
+      if (error.code === 'conversation_not_found' && token.conversationId) {
+        const showing = isShown(record)
+        record.messages.pop()
+        forgetConversation(token.conversationId)
+        if (!showing) return
+        recordOf(state.current()).error = { cause: error }
+        if (!input.value.trim()) input.value = question
+        autosize()
+        renderThread()
+        return
+      }
+      if (previous) record.messages = previous
+      else if (pending.text) record.messages.push({ role: 'assistant', content: pending.text })
+      const partial = !previous && Boolean(pending.text)
+      record.error = { cause: error, partial, retry: partial || record.messages.at(-1)?.role === 'user' }
+      rerender(record)
+    }
     pending.stop = adapter.stream({
       target,
       conversationId: token.conversationId,
       newConversation: !token.conversationId,
+      regenerateId,
       messages: record.messages.map(({ role, content }) => ({ role, content })),
       context,
       image,
@@ -730,6 +759,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         updatePending(record)
       },
       onDone(done) {
+        if (!pending.text.trim() && !pending.ui) { fail(new Error(t('chat:panel.emptyAnswer'))); return }
         finish()
         record.messages.push({ role: 'assistant', content: pending.text, evidence: pending.evidence, verification: pending.verification, ui: pending.ui })
         const questions = context.suggestedQuestions === false ? [] : (done?.suggested_questions || [])
@@ -739,23 +769,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         // The other panel (side vs. AI Chats page) may cache this thread: tell it to reload.
         if (conversationId) document.dispatchEvent(new CustomEvent('easypaper:conversation-updated', { detail: { id: conversationId, from: api } }))
       },
-      onError(error) {
-        finish()
-        if (error.code === 'conversation_not_found' && token.conversationId) {
-          const showing = isShown(record)
-          record.messages.pop()
-          forgetConversation(token.conversationId)
-          if (!showing) return
-          recordOf(state.current()).error = { message: error.message }
-          if (!input.value.trim()) input.value = question
-          autosize()
-          renderThread()
-          return
-        }
-        if (pending.text) record.messages.push({ role: 'assistant', content: pending.text })
-        record.error = { message: error.message, retry: !pending.text }
-        rerender(record)
-      },
+      onError: fail,
       onEvent(name, payload) {
         if (name === 'conversation' && payload?.id) {
           state.created(payload, token)
@@ -764,10 +778,16 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
           record.title = payload.title || ''
           if (isShown(record)) renderHeader()
           if (!listEl.hidden) void refreshList()
+        } else if (name === 'question' && payload?.message_id) {
+          asked.id = payload.message_id
         } else if (name === 'excluded' && payload?.count) {
           toast(t('chat:page.excluded', { count: payload.count }), 'info')
         } else if (name === 'queued') {
           pending.queued = true
+          updatePending(record)
+        } else if (name === 'answer_replace') {
+          // The finished answer differs from what was streamed, for example a citation was removed.
+          pending.text = payload?.text || ''
           updatePending(record)
         } else if (name === 'evidence') pending.evidence = payload?.items || []
         else if (name === 'verification') pending.verification = payload
@@ -856,23 +876,48 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       activeSkills.clear()
       renderChips()
     }
-    record.messages.push({ role: 'user', content })
+    const turn = Object.fromEntries(TURN_FIELDS.filter(field => context[field] !== undefined).map(field => [field, context[field]]))
+    record.messages.push({ role: 'user', content, turn, image })
     stream(view, record, { context, image, question: messageText })
   }
 
-  function regenerate(record, index) {
+  // A question read back from the server still tells its quoted passage and page.
+  function turnOf({ turn, content, stale }) {
+    if (turn) return turn
+    const quoted = parseQuotedTextChatPayload(content)
+    if (quoted?.pageNum && !stale) return { selectedText: quoted.quote, page: quoted.pageNum }
+    const imagePage = Number(content.match(/^\[인용된 이미지 \(Page (\d+)\)/)?.[1])
+    return imagePage ? { page: imagePage } : {}
+  }
+
+  function answerAgain(record, previous = null) {
     const view = state.current()
-    if (record.pending || !isShown(record)) return
+    const asked = record.messages.at(-1)
+    stream(view, record, {
+      context: { ...contextOf(view.target), ...a2uiPrefsFor(view.target), ...turnOf(asked) },
+      image: asked.image, regenerateId: asked.id, previous,
+    })
+  }
+
+  async function regenerate(record, index) {
+    const ready = () => !record.pending && isShown(record)
     const userIndex = record.messages.slice(0, index).findLastIndex(message => message.role === 'user')
-    if (userIndex < 0) return
-    record.messages.length = userIndex + 1
-    stream(view, record, { context: { ...contextOf(view.target), ...a2uiPrefsFor(view.target) } })
+    if (!ready() || userIndex < 0) return
+    const previous = record.messages
+    const later = previous.length - 1 - index
+    if (later > 0) {
+      const label = t('chat:panel.regenerate')
+      if (!await confirm(t('chat:panel.regenerateConfirm', { count: later }), { title: label, confirmText: label })) return
+      if (!ready() || record.messages !== previous) return
+    }
+    record.messages = previous.slice(0, userIndex + 1)
+    answerAgain(record, previous)
   }
 
   function retryLast(record) {
-    const view = state.current()
-    if (record.pending || !isShown(record) || record.messages.at(-1)?.role !== 'user') return
-    stream(view, record, { context: { ...contextOf(view.target), ...a2uiPrefsFor(view.target) } })
+    if (record.pending || !isShown(record)) return
+    if (record.error?.partial) record.messages.pop()  // the unfinished answer, which the server did not save
+    if (record.messages.at(-1)?.role === 'user') answerAgain(record)
   }
 
   function stop() {
@@ -883,8 +928,13 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     pending.stop?.()
     state.endStream(pending.token)
     record.pending = null
-    if (pending.text) record.messages.push({ role: 'assistant', content: pending.text })
-    else record.messages.pop()
+    if (pending.previous) record.messages = pending.previous
+    else if (pending.text) record.messages.push({ role: 'assistant', content: pending.text })
+    else {
+      record.messages.pop()
+      if (!input.value.trim()) input.value = pending.question
+      autosize()
+    }
     toast(t('chat:panel.stopped'), 'info')
     renderThread()
   }

@@ -62,12 +62,46 @@ for (const [text, labels] of [
   ['Fig. 2 (a)', ['Figure 2']],
   ['fig. iv', ['Figure IV']],
   ['Tab. A.2', ['Table A.2']],
+  ['표 1', ['Table 1']],
+  ['표 2-1', ['Table 2-1']],
+  ['Table 2-1', ['Table 2-1']],
+  ['표 1과 2', ['Table 1', 'Table 2']],
+  ['표 1, 2 및 4', ['Table 1', 'Table 2', 'Table 4']],
+  ['그림 3~5', ['Figure 3', 'Figure 4', 'Figure 5']],
+  ['<표 Ⅳ-1>', ['Table IV-1']],
+  ['표 IV-1', ['Table IV-1']],
+  ['그림 ⅱ-3', ['Figure II-3']],
+  ['Tables Ⅳ-1 and Ⅳ-2', ['Table IV-1', 'Table IV-2']],
+  ['표 Ⅳ', ['Table IV']],
+  ['식 (3)', ['Equation 3']],
+  ['식(3)', ['Equation 3']],
+  ['수식 (3)과 (4)', ['Equation 3', 'Equation 4']],
+  ['식 (2)~(4)', ['Equation 2', 'Equation 3', 'Equation 4']],
 ]) {
   test(`figure spelling: ${text}`, () => {
-    assert.deepEqual(references(text), [{ text, labels }])
+    assert.deepEqual(references(text), [{ text: text.replace(/[<>]/g, ''), labels }])
   })
 }
 
 for (const text of ['Figure IVX', 'Figure Introduction', 'Figure 2nd', 'Figure 4.18th', 'Tablet A.1', 'Fig. S1st', 'Fig 1-2nd']) {
   test(`does not link a partial identifier: ${text}`, () => assert.deepEqual(references(text), []))
 }
+
+test('korean references stop at the number, before the particle', () => {
+  assert.deepEqual(references('표 1은 정확도를, 그림 2에서 구조를 보인다.'), [
+    { text: '표 1', labels: ['Table 1'] },
+    { text: '그림 2', labels: ['Figure 2'] },
+  ])
+  assert.deepEqual(references('표 1과 2020년 자료')[0], { text: '표 1', labels: ['Table 1'] })
+})
+
+for (const text of ['발표 1', '공식 1', '표 3개', '그림 2장', '표본 1']) {
+  test(`does not link an ordinary Korean word: ${text}`, () => assert.deepEqual(references(text), []))
+}
+
+test('a dash is read as a range only when the caller asks for one', () => {
+  const list = (payload, keyword, asRange) => JSON.parse(vm.runInContext(
+    `JSON.stringify(parseFigureTableNumberList(${JSON.stringify(payload)}, ${JSON.stringify(keyword)}, ${asRange}))`, context))
+  assert.deepEqual(list('1-3', '표', false), ['1-3'])
+  assert.deepEqual(list('1-3', '표', true), ['1', '2', '3'])
+})

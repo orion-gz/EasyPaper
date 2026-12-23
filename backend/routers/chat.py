@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import hashlib
 import json
 import logging
@@ -11,11 +12,12 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
 from routers.upload import sessions, ensure_session, require_session_owner
 from services.ownership import require_owned_document, require_owned_documents
-from services.llm_client import stream_chat, ephemeral_session_id, claude_code_busy
+from services.llm_client import AnswerRestart, claude_code_busy, ephemeral_session_id, live_tokens, stream_chat
 from services.outside_papers import PAPER_LIST_RULE, outside_papers_note, parse_paper_lines, until_marker
 from services.page_context import PageState, build_page_context
-from services.conversations import (GRAPH_TARGET, add_conversation_docs, compare_key, compare_target,
-                                    conversation_title, create_conversation, message_key, require_conversation)
+from services.conversations import (GRAPH_TARGET, add_conversation_docs, asked_again, compare_key, compare_target,
+                                    conversation_title, create_conversation, drop_messages_after, message_key,
+                                    require_conversation)
 from services.a2ui_protocol import (
     A2uiStreamSplitter,
     MAX_ACTION_CONTEXT_BYTES,
@@ -44,6 +46,7 @@ from services.skill_registry import (
     list_enabled_skills,
 )
 from services.db import (
+    db_get_chat_history,
     db_save_chat_message,
     db_get_translation,
     extract_translation_text,
@@ -53,8 +56,9 @@ from services.db import (
     db_upsert_compare_session,
 )
 from services.languages import language_name, resolve_output_language
-from services.library import save_chat_quote_image
+from services.library import get_chat_quote_image_path, save_chat_quote_image
 from services.auth import get_current_user
+from services.generation_errors import chat_error_payload
 from services.rate_limiter import enforce_rate_limit
 
 logger = logging.getLogger(__name__)
@@ -119,6 +123,37 @@ def _split_followups(answer: str) -> tuple[str, list[str]]:
         body, lines = "\n".join(lines[:cut]), lines[cut:]
     questions = [m.group(1).strip().rstrip("*").strip() for line in lines if (m := _FOLLOWUP_LINE_RE.match(line))]
     return body.rstrip(), questions[:3]
+
+
+# An unfinished tail that may still turn into a marker, a citation, a fenced block or a follow-up line.
+_LIVE_TAIL_RE = re.compile(
+    r"(?:<{1,3}(?:S[^\n]{0,260})?|<a[^>\n]{0,80}|\[(?:E(?::[A-Za-z0-9_-]*)?)?|`{1,2}|```[^\n]{0,40}"
+    r"|(?:^|\n)[ \t\-*>]*(?:S(?:Q(?:[1-3][^\n]*)?)?)?)$",
+    re.IGNORECASE,
+)
+_LIVE_MERMAID_RE = re.compile(r"^[ \t]*```[ \t]*mermaid", re.IGNORECASE | re.MULTILINE)
+
+
+def _live_answer(raw: str, skills: Sequence[SkillDefinition], enable_ui: bool, evidence_pages: dict) -> tuple[str, bool]:
+    """(The part of a growing answer that can be shown now, whether it has an inline UI block).
+
+    Takes the same steps as the finished answer, so text already shown stays as it is.
+    ponytail: rereads the whole answer for every token; keep parser state if answers reach 100k characters."""
+    from services.context_retrieval import _EVIDENCE_CITATION_RE
+    text, _ = extract_skill_invocations(raw, skills)
+    raw_ui = None
+    if enable_ui:
+        text, raw_ui = extract_a2ui_from_text(text)
+        if mermaid := _LIVE_MERMAID_RE.search(text):  # a finished diagram may be replaced by a UI panel
+            text = text[:mermaid.start()]
+    text = text.partition(_FOLLOWUP_MARKER)[0].rstrip()
+    if tail := _LIVE_TAIL_RE.search(text, max(0, len(text) - 300)):
+        text = text[:tail.start()]
+    text, _ = _split_followups(text)
+    return _EVIDENCE_CITATION_RE.sub(
+        lambda m: f"[p.{evidence_pages[m.group(1)]}]" if m.group(1) in evidence_pages else "[unverified citation removed]",
+        text,
+    ), raw_ui is not None
 
 
 router = APIRouter()
@@ -187,6 +222,7 @@ class ChatRequest(BaseModel):
     # AI 패널 대화. 둘 다 없으면 예전처럼 문서의 legacy 기록에 이어 쓴다.
     conversation_id: Optional[str] = Field(default=None, max_length=64)
     new_conversation: bool = False
+    regenerate_message_id: Optional[int] = Field(default=None, ge=1)
 
 
 class ScreenContext(BaseModel):
@@ -214,6 +250,7 @@ class CompareChatRequest(BaseModel):
     excluded_doc_ids: List[str] = Field(default_factory=list, max_length=5)
     conversation_id: Optional[str] = Field(default=None, max_length=64)
     new_conversation: bool = False
+    regenerate_message_id: Optional[int] = Field(default=None, ge=1)
     messages: List[ChatMessage] = Field(max_length=MAX_CHAT_MESSAGES)
     enable_ui: bool = True
     enable_sandbox_visual: bool = True
@@ -234,6 +271,7 @@ class GraphChatRequest(BaseModel):
     graph_context: Optional[str] = Field(default=None, max_length=12_000)
     conversation_id: Optional[str] = Field(default=None, max_length=64)
     new_conversation: bool = False
+    regenerate_message_id: Optional[int] = Field(default=None, ge=1)
     messages: List[ChatMessage] = Field(max_length=MAX_CHAT_MESSAGES)
     enable_ui: bool = True
     enable_sandbox_visual: bool = True
@@ -249,6 +287,7 @@ class PageChatRequest(BaseModel):
     period_days: Optional[int] = Field(default=None, ge=1, le=3660)
     conversation_id: Optional[str] = Field(default=None, max_length=64)
     new_conversation: bool = False
+    regenerate_message_id: Optional[int] = Field(default=None, ge=1)
     messages: List[ChatMessage] = Field(max_length=MAX_CHAT_MESSAGES)
 
 
@@ -494,17 +533,24 @@ async def _stream_live_turn_with_filters(
     emitted_building = False
 
     if enable_ui:
-        splitter = A2uiStreamSplitter(
-            incremental_compiler=lambda buf: compile_and_validate_surface(
-                buf,
-                surface_id=surface_id,
-                allowed_doc_ids=allowed_doc_ids,
-                total_pages_by_doc=total_pages_by_doc,
-                default_doc_id=default_doc_id,
-                allow_sandbox_visual=False,
-            ),
-        )
+        def new_splitter() -> A2uiStreamSplitter:
+            return A2uiStreamSplitter(
+                incremental_compiler=lambda buf: compile_and_validate_surface(
+                    buf,
+                    surface_id=surface_id,
+                    allowed_doc_ids=allowed_doc_ids,
+                    total_pages_by_doc=total_pages_by_doc,
+                    default_doc_id=default_doc_id,
+                    allow_sandbox_visual=False,
+                ),
+            )
+
+        splitter = new_splitter()
         async for token in token_stream:
+            if isinstance(token, AnswerRestart):
+                splitter, marker_filter = new_splitter(), SkillMarkerStreamFilter(enabled_skills)
+                text_parts.clear()
+                yield _sse("answer_replace", {"text": ""})
             for ev_type, payload in splitter.feed(token):
                 if ev_type == "text":
                     cleaned = marker_filter.feed(payload)
@@ -527,6 +573,10 @@ async def _stream_live_turn_with_filters(
                     yield _sse("answer", {"delta": cleaned})
     else:
         async for token in token_stream:
+            if isinstance(token, AnswerRestart):
+                marker_filter = SkillMarkerStreamFilter(enabled_skills)
+                text_parts.clear()
+                yield _sse("answer_replace", {"text": ""})
             if token:
                 cleaned = marker_filter.feed(token)
                 if cleaned:
@@ -564,6 +614,38 @@ def _validated_selected_text(
             "fallback": "Selected text was not found on the current document page.",
         })
     return canonical
+
+
+def _saved_quote_image(doc_id: str, question: str) -> Optional[str]:
+    """질문에 인용한 이미지를 저장본에서 다시 읽는다. 다시 생성할 때 화면은 원본 이미지를 갖고 있지 않다."""
+    marker = _QUOTE_IMAGE_MARKER_RE.match(question)
+    path = get_chat_quote_image_path(doc_id, marker.group(1)) if marker else None
+    if not path:
+        return None
+    with open(path, "rb") as file:
+        return base64.b64encode(file.read()).decode()
+
+
+def _save_question(conversation: Optional[dict], doc_id: str, scope: Optional[str], question: Optional[str],
+                   *, role: str = "user", regenerate_id: Optional[int] = None):
+    """질문을 저장하고 (질문 행 id, 답변 저장 함수)를 돌려준다.
+
+    같은 질문에 다시 답할 때는 저장된 질문 행을 그대로 쓰고, 예전 답변과 그 뒤 대화는 새 답변을
+    저장할 때 지운다. 그래서 생성이 실패하면 예전 대화가 그대로 남는다.
+    """
+    again = question_id = asked_again(conversation, regenerate_id)
+    if not again and question is not None:
+        question_id = db_save_chat_message(doc_id, role, question, conversation_id=scope)
+        if question_id is None:  # 답을 못 받은 질문을 그대로 다시 보냈다. 이미 저장된 행이 그 질문이다.
+            history = db_get_chat_history(doc_id, include_revision=True, conversation_id=scope)
+            question_id = history[-1]["id"] if history else None
+
+    def save_answer(answer: str) -> Optional[int]:
+        if again:
+            drop_messages_after(conversation, again)
+        return db_save_chat_message(doc_id, "assistant", answer, conversation_id=scope)
+
+    return question_id, save_answer
 
 
 async def _semantic_verify_answer(answer: str, evidence: list[dict], session_id: str) -> dict:
@@ -611,6 +693,8 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
 
     enabled_skills = list_enabled_skills("single", {"enable_ui": data.enable_ui})
     raw_question = data.messages[-1].content if data.messages else ""
+    if data.regenerate_message_id and not data.image_base64:
+        data.image_base64 = await asyncio.to_thread(_saved_quote_image, session_id, raw_question)
     is_user_text_msg = bool(
         data.messages
         and data.messages[-1].role == "user"
@@ -659,18 +743,20 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                         if task_status == "succeeded":
                             yield _sse("done", {"deferred": True, "retry_original": True})
                         else:
-                            yield _sse("error", {"message": "Chapter summary generation failed.", "task_id": task["id"]})
+                            yield _sse("error", {"code": (current or {}).get("last_error_code") or "generation_failed",
+                                                 "message": "Chapter summary generation failed.", "task_id": task["id"]})
                             yield _sse("done", {"failed": True})
 
                     return StreamingResponse(deferred_chapter_stream(), media_type="text/event-stream")
     total_pages = max((int(page.get("page_num") or 0) for page in pages), default=0)
-    if current_page and current_page > total_pages:
+    # 추출한 쪽이 없는 문서는 쪽 번호와 인용을 확인할 근거가 없다. 막지 않고 그 정보 없이 답한다.
+    if current_page and total_pages and current_page > total_pages:
         raise HTTPException(status_code=400, detail={
             "code": "screen_page_out_of_range",
             "params": {"page_num": current_page, "total_pages": total_pages},
             "fallback": "The requested viewer page is outside this document.",
         })
-    selected_text = _validated_selected_text(pages, current_page, data.selected_text)
+    selected_text = _validated_selected_text(pages, current_page, data.selected_text) if pages else None
     enforce_rate_limit("chat", current_user)
     from config import get_chat_model, get_chat_provider
     provider = get_chat_provider()
@@ -796,11 +882,11 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
     cli_key = conversation["session_key"] if conversation else session_id
     conversation_scope = conversation["id"] if conversation and not conversation["legacy"] else None
 
-    question_chat_id = None
-    if data.messages:
-        latest_msg = data.messages[-1]
-        question_chat_id = db_save_chat_message(
-            session_id, latest_msg.role, latest_question, conversation_id=conversation_scope)
+    latest_msg = data.messages[-1] if data.messages else None
+    question_chat_id, save_answer = _save_question(
+        conversation, session_id, conversation_scope, latest_question if latest_msg else None,
+        role=latest_msg.role if latest_msg else "user", regenerate_id=data.regenerate_message_id)
+    if latest_msg:
         if data.image_base64:
             marker_match = _QUOTE_IMAGE_MARKER_RE.match(latest_msg.content)
             if marker_match:
@@ -828,23 +914,36 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
         yield _sse("context", context_payload)
         if provider == "claude_code" and claude_code_busy():
             yield _sse("queued", {"reason": "provider_busy"})
+        yield _sse("question", {"message_id": question_chat_id})
         try:
-            full_response = []
-            async for token in stream_chat(
+            from services.context_retrieval import restore_evidence, validate_evidence_citations
+            from services.llm_client import get_sent_evidence
+            evidence_pages = {**get_sent_evidence(cli_key, provider),
+                              **{item["evidence_id"]: item["page_num"] for item in context_result.evidence}}
+            raw_output = shown = ""
+            building = False
+            async for token in live_tokens(stream_chat(
                 system_prompt, history_messages, session_id=cli_key, page_image_b64=page_image,
                 turn_header="\n\n".join(turn_header), turn_evidence=context_result.evidence,
                 page_image_page=rendered_page,
                 skills_catalog=skills_catalog, skills_catalog_version=skills_catalog_version,
-            ):
-                full_response.append(token)
-            raw_output = "".join(full_response)
+            )):
+                if isinstance(token, AnswerRestart):
+                    raw_output = shown = ""
+                    yield _sse("answer_replace", {"text": ""})
+                raw_output += token
+                live, has_ui = _live_answer(raw_output, enabled_skills, data.enable_ui, evidence_pages)
+                if len(live) > len(shown) and live.startswith(shown):
+                    yield _sse("answer", {"delta": live[len(shown):]})
+                    shown = live
+                if has_ui and not building:
+                    building = True
+                    yield _sse("a2ui_status", {"state": "building"})
             stripped_output, emitted_invocations = extract_skill_invocations(raw_output, enabled_skills)
             if data.enable_ui:
                 raw_markdown, raw_a2ui = extract_a2ui_from_text(stripped_output)
             else:
                 raw_markdown, raw_a2ui = stripped_output.strip(), None
-            from services.context_retrieval import restore_evidence, validate_evidence_citations
-            from services.llm_client import get_sent_evidence
             answer, suggested_questions = _split_followups(raw_markdown.strip())
             # A resumed CLI session may cite evidence it received in earlier turns.
             evidence = list(context_result.evidence) + restore_evidence(
@@ -902,7 +1001,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 if (ui_surface is None and data.enable_ui)
                 else None
             )
-            # Priority 3 (pre-stream Mermaid fast-path): strip raw fence before streaming buffered answer
+            # Priority 3 (Mermaid fast-path): the live answer stops before the fence, so it can still be removed
             if ui_surface is None and a2ui_trigger is None and data.enable_ui:
                 mermaid_hit = convert_mermaid_to_a2ui(
                     assistant_content,
@@ -915,13 +1014,14 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                     ui_surface, span = mermaid_hit
                     assistant_content = strip_mermaid_block(assistant_content, *span)
 
-            for offset in range(0, len(assistant_content), 240):
-                yield _sse("answer", {"delta": assistant_content[offset:offset + 240]})
+            if not assistant_content.startswith(shown):  # e.g. a citation whose evidence is gone
+                yield _sse("answer_replace", {"text": assistant_content})
+            elif len(assistant_content) > len(shown):
+                yield _sse("answer", {"delta": assistant_content[len(shown):]})
             answer_chat_id = None
             synced_question = False
             if assistant_content or ui_surface:
-                answer_chat_id = db_save_chat_message(
-                    session_id, "assistant", assistant_content, conversation_id=conversation_scope)
+                answer_chat_id = save_answer(assistant_content)
                 if answer_chat_id is not None:
                     db_save_chat_verification(answer_chat_id, verification)
                     db_save_chat_evidence(answer_chat_id, session_id, cited_evidence, verification)
@@ -970,8 +1070,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 if res.status == "ok" and res.ui_surface:
                     ui_surface = res.ui_surface
                     if answer_chat_id is None:
-                        answer_chat_id = db_save_chat_message(
-                            session_id, "assistant", assistant_content, conversation_id=conversation_scope)
+                        answer_chat_id = save_answer(assistant_content)
                         if answer_chat_id is not None:
                             db_save_chat_verification(answer_chat_id, verification)
                             db_save_chat_evidence(answer_chat_id, session_id, cited_evidence, verification)
@@ -990,7 +1089,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 yield _sse("a2ui", ui_surface)
             yield _sse("done", {"answer_message_id": answer_chat_id, "suggested_questions": suggested_questions})
         except Exception as exc:
-            yield _sse("error", {"code": "chat_stream_failed", "message": str(exc)})
+            yield _sse("error", chat_error_payload(exc))
             yield _sse("done", {"failed": True})
 
     return StreamingResponse(
@@ -1002,16 +1101,21 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
 OUTSIDE_NOTE_TIMEOUT = 6  # seconds the OpenAlex check may delay saving an answer
 
 
-async def _sse_answer(conversation: dict, announce: bool, tokens, save_answer, events=(), finish=None):
+async def _sse_answer(conversation: dict, announce: bool, tokens, question_id, save_answer, events=(), finish=None, closing=None):
     """Stream model tokens as `answer` events into a conversation; save the answer at the end.
-    `events` are (name, payload) pairs sent after `conversation`; `finish(answer)` may return a last delta."""
+    `events` are (name, payload) pairs sent after `conversation`; `finish(answer)` may return a last delta;
+    `closing(answer_id)` returns the pairs sent once the answer is saved."""
     if announce:
         yield _sse("conversation", {key: conversation[key] for key in ("id", "kind", "target", "title")})
     for name, payload in events:
         yield _sse(name, payload)
+    yield _sse("question", {"message_id": question_id})
     try:
         full_response = []
         async for token in tokens:
+            if isinstance(token, AnswerRestart):
+                full_response.clear()
+                yield _sse("answer_replace", {"text": ""})
             full_response.append(token)
             yield _sse("answer", {"delta": token})
         if finish:
@@ -1022,10 +1126,13 @@ async def _sse_answer(conversation: dict, announce: bool, tokens, save_answer, e
             if extra:
                 full_response.append(extra)
                 yield _sse("answer", {"delta": extra})
-        answer_id = save_answer("".join(full_response).strip())
+        answer = "".join(full_response).strip()
+        answer_id = save_answer(answer) if answer else None
+        for name, payload in closing(answer_id) if closing else ():
+            yield _sse(name, payload)
         yield _sse("done", {"answer_message_id": answer_id})
     except Exception as exc:
-        yield _sse("error", {"code": "chat_stream_failed", "message": str(exc)})
+        yield _sse("error", chat_error_payload(exc))
         yield _sse("done", {"failed": True})
 
 
@@ -1351,15 +1458,13 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
     if doc_ids and not whiteboard:
         # A board's chats follow the papers on the board; a graph chat remembers the papers it asked about.
         await asyncio.to_thread(add_conversation_docs, message_doc, doc_ids)
-    await asyncio.to_thread(db_save_chat_message, message_doc, "user", latest_question, conversation_id=message_doc)
-
-    def save_answer(answer: str):
-        return db_save_chat_message(message_doc, "assistant", answer, conversation_id=message_doc) if answer else None
+    question_id, save_answer = await asyncio.to_thread(
+        _save_question, conversation, message_doc, message_doc, latest_question, regenerate_id=data.regenerate_message_id)
 
     announce = not data.conversation_id
     context_key = ",".join(sorted(excluded_set))
     if whiteboard:
-        tokens = stream_chat(
+        tokens = live_tokens(stream_chat(
             WHITEBOARD_SYSTEM_PROMPT,
             history_messages,
             session_id=conversation["session_key"],
@@ -1367,8 +1472,8 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
             turn_header="\n\n".join(header),
             turn_evidence=meta_items + chunk_items,
             context_key=context_key,
-        )
-        return _sse_response(_sse_answer(conversation, announce, tokens, save_answer))
+        ))
+        return _sse_response(_sse_answer(conversation, announce, tokens, question_id, save_answer))
 
     provider = get_chat_provider()
     active_graph_pairs = [(doc_id, doc) for doc_id, doc in zip(doc_ids, docs) if doc_id not in excluded_set]
@@ -1406,6 +1511,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
     async def graph_event_generator():
         if announce:
             yield _sse("conversation", {key: conversation[key] for key in ("id", "kind", "target", "title")})
+        yield _sse("question", {"message_id": question_id})
         try:
             stream_state: Dict[str, Any] = {}
             token_stream = stream_chat(
@@ -1420,7 +1526,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 skills_catalog_version=skills_catalog_version,
             )
             async for sse_frame in _stream_live_turn_with_filters(
-                token_stream,
+                live_tokens(token_stream),
                 enable_ui=data.enable_ui,
                 enabled_skills=enabled_skills,
                 surface_id=surface_id,
@@ -1451,7 +1557,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
 
             answer_id = None
             if assistant_content or ui_surface:
-                answer_id = db_save_chat_message(message_doc, "assistant", assistant_content, conversation_id=message_doc)
+                answer_id = save_answer(assistant_content)
                 if answer_id is not None and ui_surface:
                     ui_surface["surfaceId"] = f"graph_{answer_id}"
                     db_save_chat_ui(answer_id, ui_surface)
@@ -1489,9 +1595,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 if res.status == "ok" and res.ui_surface:
                     ui_surface = res.ui_surface
                     if answer_id is None:
-                        answer_id = db_save_chat_message(
-                            message_doc, "assistant", assistant_content, conversation_id=message_doc,
-                        )
+                        answer_id = save_answer(assistant_content)
                     if answer_id is not None:
                         ui_surface["surfaceId"] = f"graph_{answer_id}"
                         db_save_chat_ui(answer_id, ui_surface)
@@ -1510,9 +1614,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 if mermaid_hit:
                     ui_surface, _ = mermaid_hit
                     if answer_id is None:
-                        answer_id = db_save_chat_message(
-                            message_doc, "assistant", assistant_content, conversation_id=message_doc,
-                        )
+                        answer_id = save_answer(assistant_content)
                     if answer_id is not None:
                         ui_surface["surfaceId"] = f"graph_{answer_id}"
                         db_save_chat_ui(answer_id, ui_surface)
@@ -1523,7 +1625,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 yield _sse("a2ui", ui_surface)
             yield _sse("done", {"answer_message_id": answer_id})
         except Exception as exc:
-            yield _sse("error", {"code": "graph_chat_stream_failed", "message": str(exc)})
+            yield _sse("error", chat_error_payload(exc))
             yield _sse("done", {"failed": True})
 
     return _sse_response(graph_event_generator())
@@ -1659,9 +1761,8 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
         username=current_user,
     )
     _, scope = message_key(conversation)
-    question_chat_id = None
-    if data.messages:
-        question_chat_id = db_save_chat_message(compare_id, "user", latest_question, conversation_id=scope)
+    question_chat_id, save_answer = _save_question(
+        conversation, compare_id, scope, latest_question if data.messages else None, regenerate_id=data.regenerate_message_id)
 
     allowed_doc_set = set(read_ids)
     context_key = ",".join(sorted(excluded))
@@ -1671,6 +1772,7 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
     async def event_generator():
         if announce:
             yield _sse("conversation", {key: conversation[key] for key in ("id", "kind", "target", "title")})
+        yield _sse("question", {"message_id": question_chat_id})
         try:
             stream_state: Dict[str, Any] = {}
             token_stream = stream_chat(
@@ -1683,7 +1785,7 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
                 skills_catalog_version=skills_catalog_version,
             )
             async for sse_frame in _stream_live_turn_with_filters(
-                token_stream,
+                live_tokens(token_stream),
                 enable_ui=data.enable_ui,
                 enabled_skills=enabled_skills,
                 surface_id=surface_id,
@@ -1715,7 +1817,7 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
             answer_chat_id = None
             synced_question = False
             if assistant_content or ui_surface:
-                answer_chat_id = db_save_chat_message(compare_id, "assistant", assistant_content, conversation_id=scope)
+                answer_chat_id = save_answer(assistant_content)
                 if answer_chat_id is not None and ui_surface:
                     ui_surface["surfaceId"] = f"cmp_{answer_chat_id}"
                     db_save_chat_ui(answer_chat_id, ui_surface)
@@ -1759,9 +1861,7 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
                 if res.status == "ok" and res.ui_surface:
                     ui_surface = res.ui_surface
                     if answer_chat_id is None:
-                        answer_chat_id = db_save_chat_message(
-                            compare_id, "assistant", assistant_content, conversation_id=scope,
-                        )
+                        answer_chat_id = save_answer(assistant_content)
                         if question_chat_id is not None and not synced_question:
                             from services.knowledge_graph import sync_question_for_graph
                             asyncio.create_task(
@@ -1785,9 +1885,7 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
                 if mermaid_hit:
                     ui_surface, _ = mermaid_hit
                     if answer_chat_id is None:
-                        answer_chat_id = db_save_chat_message(
-                            compare_id, "assistant", assistant_content, conversation_id=scope,
-                        )
+                        answer_chat_id = save_answer(assistant_content)
                         if question_chat_id is not None and not synced_question:
                             from services.knowledge_graph import sync_question_for_graph
                             asyncio.create_task(
@@ -1803,10 +1901,44 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
                 yield _sse("a2ui", ui_surface)
             yield _sse("done", {"answer_message_id": answer_chat_id})
         except Exception as exc:
-            yield _sse("error", {"code": "compare_chat_stream_failed", "message": str(exc)})
+            yield _sse("error", chat_error_payload(exc))
             yield _sse("done", {"failed": True})
 
     return _sse_response(event_generator())
+
+
+INDEX_CATCH_UP_TIMEOUT = 5  # seconds a library question waits for documents that still lack a search index
+
+
+async def _library_passages(username: str, data: PageChatRequest, question: str, external: bool) -> List[dict]:
+    """Excerpts from the library's own text for this question. The selection, else the visible list, sets the scope."""
+    from config import get_chat_model, get_chat_provider
+    from services import library_passages as passages
+    from services.context_retrieval import expand_query_keywords
+
+    question = normalize_quote_markers(question)
+    terms = passages.question_terms(question)
+    if not terms:
+        return []
+    try:
+        await asyncio.wait_for(asyncio.to_thread(passages.index_missing_documents, username), INDEX_CATCH_UP_TIMEOUT)
+    except asyncio.TimeoutError:
+        pass  # the thread goes on; the next question sees the rest
+    scope = {"doc_ids": data.selected_doc_ids or data.visible_doc_ids, "external": external}
+    ollama = get_chat_provider() == "ollama"
+    keywords: List[str] = []
+    if not ollama or (get_chat_model() or "").strip():
+        language = await asyncio.to_thread(passages.language_to_search, username, data.mode, terms, **scope)
+        if language:
+            keywords = await expand_query_keywords(
+                question, language, doc={"processing_policy": "inherit"}, session_id="library",
+                extra_instruction=" If it only asks to organise, count or recommend items, not about what they say, return NONE.")
+            if [word.casefold() for word in keywords] == ["none"]:
+                return []
+    # The page context already takes 12k characters of Ollama's budget.
+    size = {"budget": 4_000} if ollama else {}
+    return await asyncio.to_thread(
+        passages.retrieve_library_passages, username, data.mode, terms, extra_terms=keywords, **scope, **size)
 
 
 @router.post("/chat/page/stream")
@@ -1823,13 +1955,17 @@ async def chat_page_stream(data: PageChatRequest, current_user: str = Depends(ge
         current_user, data.kind, data.mode,
         PageState(tuple(data.selected_doc_ids), tuple(data.visible_doc_ids), data.period_days),
         external=external)
+    evidence: List[dict] = []
+    if data.kind == "library":
+        try:
+            evidence = await _library_passages(current_user, data, latest_question, external)
+        except Exception:  # the question can still be answered from the list
+            logger.exception("library passage search failed")
     conversation = conversation or await asyncio.to_thread(
         create_conversation, current_user, data.kind, data.mode, conversation_title(latest_question))
     conv_id = conversation["id"]
-    await asyncio.to_thread(db_save_chat_message, conv_id, "user", latest_question, conversation_id=conv_id)
-
-    def save_answer(answer: str):
-        return db_save_chat_message(conv_id, "assistant", answer, conversation_id=conv_id) if answer else None
+    question_id, save_answer = await asyncio.to_thread(
+        _save_question, conversation, conv_id, conv_id, latest_question, regenerate_id=data.regenerate_message_id)
 
     history_messages = normalize_history_for_llm([{"role": msg.role, "content": msg.content} for msg in data.messages])
     system_prompt = page_system_prompt(data.kind, data.mode)
@@ -1858,10 +1994,33 @@ async def chat_page_stream(data: PageChatRequest, current_user: str = Depends(ge
             except Exception:
                 logging.getLogger(__name__).exception("outside papers note failed")
                 return ""
-    tokens = stream_chat(system_prompt, history_messages,
-                         session_id=conversation["session_key"], config_group="chat", turn_header=context.text)
+    from services.library_passages import PASSAGE_RULE, CitedAnswer, restore_library_passages
+    # The rule travels with the excerpts: a resumed CLI session never gets a changed system prompt.
+    tokens = live_tokens(stream_chat(
+        system_prompt, history_messages, session_id=conversation["session_key"], config_group="chat",
+        turn_header=f"{context.text}\n\n{PASSAGE_RULE}" if evidence else context.text, turn_evidence=evidence))
     if finish:
         tokens = until_marker(tokens, tail)
+    closing = None
+    if data.kind == "library":
+        async def restore(labels: List[str]) -> List[dict]:
+            from config import get_chat_provider
+            from services.llm_client import get_sent_evidence
+            sent = get_sent_evidence(conversation["session_key"], get_chat_provider())
+            wanted = {label: sent[label] for label in labels if label in sent}
+            return await asyncio.to_thread(restore_library_passages, current_user, data.mode, wanted, external)
+
+        answer = CitedAnswer(evidence, restore)
+        tokens = answer.stream(tokens)
+
+        def closing(answer_id):
+            cited, verification = answer.result()
+            if not answer_id or not (cited or verification["risks"]):
+                return []
+            db_save_chat_verification(answer_id, verification)
+            db_save_chat_evidence(answer_id, "", cited, verification)
+            return [("evidence", {"answer_message_id": answer_id, "items": cited}), ("verification", verification)]
+
     events = [("excluded", {"count": context.local_only_hidden})] if context.local_only_hidden else ()
-    return _sse_response(_sse_answer(conversation, not data.conversation_id, tokens, save_answer,
-                                     events=events, finish=finish))
+    return _sse_response(_sse_answer(conversation, not data.conversation_id, tokens, question_id, save_answer,
+                                     events=events, finish=finish, closing=closing))

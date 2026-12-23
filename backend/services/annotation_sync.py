@@ -205,7 +205,10 @@ def apply_mutations(resource: str, doc_id: str, client_id: str, mutations: list[
                 item = {**(mutation.get("item") or {}), "id": item_id}
                 if current_item == item:
                     result["already_applied"] = True
-                elif current_item is None and item_id not in snapshot["tombstones"] and base_version == 0:
+                elif current_item is None and base_version == (current_version if tombstone else 0):
+                    # A tombstone whose version the client already knows means the
+                    # client is undoing that delete, so the same item comes back.
+                    snapshot["tombstones"].pop(item_id, None)
                     snapshot["revision"] += 1
                     snapshot["data"].setdefault(mutation["page_key"], []).append(item)
                     snapshot["item_versions"][item_id] = snapshot["revision"]

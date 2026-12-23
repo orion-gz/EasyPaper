@@ -18,7 +18,8 @@ async function openGuide(page, clock = true, scheme = 'dark') {
   }
   if (clock) {
     const now = new Date('2026-11-04T12:00:00Z')
-    await page.clock.install({ time: now })
+    // The installed clock runs until it is paused, and it cannot be paused in its own past.
+    await page.clock.install({ time: now.getTime() - 60_000 })
     await page.clock.pauseAt(now)
   }
   await page.evaluate(() => document.dispatchEvent(new CustomEvent('easypaper:open-settings', { detail: { category: 'tab-general' } })))

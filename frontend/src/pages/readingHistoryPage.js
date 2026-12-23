@@ -11,7 +11,7 @@
 
 import { fetchLibraryTimeline, fetchLibraryDashboard, fetchLibrary, fetchReadingTimeStats, fetchReadingAnalyticsSummary } from '../library.js'
 import { icon } from '../icons.js'
-import { skel, skeletonLabel } from '../statusState.js'
+import { partialLoadNotice, setStatusState, skel, skeletonLabel } from '../statusState.js'
 import { countUniqueVerifiedPages, readPageCount, lastActivityIso, lastActivityDateKey, isoToLocalDateKey } from '../readPages.js'
 import { t, formatDate, formatNumber } from '../i18n.js'
 import { bindSlidingIndicator, enableAutoAnimate, enableAutoAnimateAll } from '../interactiveUi.js'
@@ -98,7 +98,7 @@ const DAY_MS = 86400000
 const weekdayLabels = () => [t('dashboard:weekdayMon'), '', t('dashboard:weekdayWed'), '', t('dashboard:weekdayFri'), '', t('dashboard:weekdaySun')]
 
 // ── 날짜 키 유틸: 로컬 자정 기준 "YYYY-MM-DD". 이벤트 timestamp는
-// 백엔드가 UTC ISO 문자열로 내려주므로 .slice(0,10) 자체가 이미 날짜 키다. ──
+// 백엔드가 UTC ISO 문자열로 내려주므로 로컬 날짜로 바꿔 묶는다. ──
 function localDateToKey(d) {
   const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0')
   return `${y}-${m}-${day}`
@@ -117,7 +117,7 @@ function todayKey() {
   return localDateToKey(d)
 }
 function eventKey(e) {
-  return (e.timestamp || '').slice(0, 10)
+  return isoToLocalDateKey(e.timestamp)
 }
 
 function formatDayLabel(dateKey) {
@@ -409,13 +409,16 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
   let libraryDocs = []
   let readingStats = null
   let analyticsSummary = null
+  let partial = false
+  const optional = promise => promise.catch(err => { console.error('Reading history: request failed:', err); partial = true; return null })
+  const retry = () => renderReadingHistoryPage(documentMode)
   try {
     const [timelineRes, dashboardRes, libraryRes, readingStatsRes, analyticsSummaryRes] = await Promise.all([
-      fetchLibraryTimeline().catch(() => ({ events: [] })),
-      fetchLibraryDashboard().catch(() => null),
-      fetchLibrary({ documentMode }).catch(() => ({ documents: [] })),
-      fetchReadingTimeStats(null, documentMode).catch(() => null),
-      fetchReadingAnalyticsSummary(null, documentMode).catch(() => null),
+      optional(fetchLibraryTimeline()),
+      optional(fetchLibraryDashboard()),
+      fetchLibrary({ documentMode }),
+      optional(fetchReadingTimeStats(null, documentMode)),
+      optional(fetchReadingAnalyticsSummary(null, documentMode)),
     ])
     libraryDocs = libraryRes?.documents || []
     const visibleDocIds = new Set(libraryDocs.map(doc => doc.id))
@@ -426,7 +429,8 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
   } catch (err) {
     console.error('Failed to load reading history:', err)
     if (isCurrent()) {
-      el.innerHTML = `<div class="rh-page"><div class="rh-empty" role="alert">${icon('alertTriangle', 24, 'aria-hidden="true"')}읽기 기록을 불러오지 못했습니다.</div></div>`
+      el.innerHTML = '<div class="rh-page"><div class="rh-empty"></div></div>'
+      setStatusState(el.querySelector('.rh-empty'), '읽기 기록을 불러오지 못했습니다.', 'error', { action: { label: t('common:briefing.retry'), run: retry } })
     }
     return
   }
@@ -899,6 +903,7 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
       </div>
     </div>
   `
+  if (partial) el.querySelector('.rh-page')?.prepend(partialLoadNotice(retry))
 
   // ── All Activities: 필터 + 더보기 상태 ──
   let currentPeriod = '30'

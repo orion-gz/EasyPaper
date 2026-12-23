@@ -3,7 +3,14 @@
  * and AI streaming synthesis into Markdown research notes.
  */
 
+import { t } from '../i18n.js'
+
 const API_BASE = '/api'
+
+// The connection closed before the server said it was done.
+function cutOff(partial = '') {
+  return Object.assign(new Error(t('errors:network')), { code: 'network', partial })
+}
 
 async function parseError(res, fallback) {
   const body = await res.json().catch(() => ({}))
@@ -38,11 +45,12 @@ export async function getWhiteboardAPI(boardId) {
   return res.json()
 }
 
-export async function updateWhiteboardAPI(boardId, payload) {
+export async function updateWhiteboardAPI(boardId, payload, { keepalive = false } = {}) {
   const res = await fetch(`${API_BASE}/whiteboards/${encodeURIComponent(boardId)}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+    keepalive,
   })
   if (!res.ok) throw await parseError(res, 'Failed to save whiteboard')
   return res.json()
@@ -90,6 +98,7 @@ export async function streamSynthesizeNoteAPI(payload, { onToken, signal } = {})
   const decoder = new TextDecoder()
   let buffer = ''
   let accumulated = ''
+  let finished = false
 
   while (true) {
     const { value, done } = await reader.read()
@@ -105,8 +114,9 @@ export async function streamSynthesizeNoteAPI(payload, { onToken, signal } = {})
       try {
         const event = JSON.parse(jsonText)
         if (event.error) throw new Error(event.error)
-        if (event.token) {
-          accumulated += event.token
+        if (event.done) finished = true
+        if (event.token || event.restart) {
+          accumulated = (event.restart ? '' : accumulated) + event.token // restart: the answer is written anew
           onToken?.(event.token, accumulated)
         }
       } catch (err) {
@@ -115,6 +125,7 @@ export async function streamSynthesizeNoteAPI(payload, { onToken, signal } = {})
       }
     }
   }
+  if (!finished) throw cutOff(accumulated)
   return accumulated
 }
 
@@ -190,5 +201,6 @@ export async function streamAutoBuildWhiteboardAPI(
       }
     }
   }
+  if (!doneSummary) throw cutOff()
   return doneSummary
 }

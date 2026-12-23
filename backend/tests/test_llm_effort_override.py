@@ -578,7 +578,7 @@ async def test_cli_isolation_and_antigravity_embedded_effort(tmp_path, monkeypat
         exec_calls.append({"args": args, "kwargs": kwargs})
         return FakeProcess([b"ok"])
 
-    async def fake_read(process, label=None):
+    async def fake_read(process, label=None, timeout=None):
         return process.chunks.pop(0)
 
     async def fake_wait(process, label=None):

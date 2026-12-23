@@ -71,6 +71,7 @@
   "article.memo": "批注",
   "article.memoPrompt": "批注内容",
   "article.capture": "截取选区",
+  "article.removeMark": "删除标记",
   "batch.failure": "已完成 {{success}} 项，失败 {{failed}} 项。请重试失败项目。",
   "row.rename": "重命名",
   "row.actions": "文档操作",

@@ -19,13 +19,14 @@ export function createCompareAdapter({ composerTools = null, docTitle = id => id
     // Taking a paper out keeps the conversation: its target stays the full set.
     docs: (target, { excluded } = {}) => target.id.split(',').filter(id => !excluded?.has(id)).map(id => ({ id, title: docTitle(id) })),
     starterPrompt: () => t('chat:compare.promptMethod'),
-    stream({ target, conversationId, newConversation, messages, context = {}, onToken, onDone, onError, onEvent }) {
+    stream({ target, conversationId, newConversation, regenerateId, messages, context = {}, onToken, onDone, onError, onEvent }) {
       const requestedSkills = context.requestedSkills ?? context.requested_skills
       return streamCompareChatAPI({
         doc_ids: target.id.split(','),
         excluded_doc_ids: context.excludedDocIds || [],
         conversation_id: conversationId || undefined,
         new_conversation: newConversation || undefined,
+        regenerate_message_id: regenerateId || undefined,
         messages,
         enable_ui: context.enableUi !== undefined ? Boolean(context.enableUi) : true,
         enable_sandbox_visual: context.enableSandboxVisual !== undefined ? Boolean(context.enableSandboxVisual) : true,

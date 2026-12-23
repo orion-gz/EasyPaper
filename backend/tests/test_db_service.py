@@ -382,3 +382,28 @@ def test_chat_ui_payload_persists_and_preserves_legacy_history_shape(isolated_di
     assert rich_history[0]["ui"] is None
     assert rich_history[1]["ui"] == surface
 
+
+
+def test_delete_folder_trashes_only_documents_of_the_given_mode(isolated_dirs):
+    db = isolated_dirs["db"]
+    db.db_create_folder("shared", "admin", "Shared", None, "#64748b")
+    db.db_save_document("paper", "admin", "paper.pdf", "/x", 1, {}, document_mode="research")
+    db.db_save_document("contract", "admin", "contract.pdf", "/x", 1, {}, document_mode="general", document_type="other")
+    db.db_move_documents_to_folder(["paper", "contract"], "admin", "shared")
+
+    assert db.db_delete_folder("shared", "admin", delete_papers=True, document_mode="research") is True
+
+    assert {doc["id"] for doc in db.db_list_documents("admin", only_trash=True)} == {"paper"}
+    assert {doc["id"] for doc in db.db_list_documents("admin")} == {"contract"}
+
+
+def test_delete_folder_api_passes_the_document_mode(test_client, isolated_dirs):
+    db = isolated_dirs["db"]
+    db.db_create_folder("shared", "testuser", "Shared", None, "#64748b")
+    db.db_save_document("contract", "testuser", "contract.pdf", "/x", 1, {}, document_mode="general", document_type="other")
+    db.db_move_documents_to_folder(["contract"], "testuser", "shared")
+
+    response = test_client.delete("/api/library/folders/shared", params={"delete_papers": True, "document_mode": "research"})
+
+    assert response.status_code == 200
+    assert {doc["id"] for doc in db.db_list_documents("testuser")} == {"contract"}

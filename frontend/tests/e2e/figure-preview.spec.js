@@ -1,17 +1,18 @@
 import { test, expect } from '@playwright/test'
 import { activeReader, mockBaseRoutes, gotoApp } from './helpers.js'
 
-function multipagePdf(count, contentForPage) {
+function multipagePdf(count, contentForPage, toUnicode) {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     `<< /Type /Pages /Count ${count} /Kids [${Array.from({ length: count }, (_, i) => `${4 + i * 2} 0 R`).join(' ')}] >>`,
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica${toUnicode ? ` /ToUnicode ${4 + count * 2} 0 R` : ''} >>`,
   ]
   for (let i = 0; i < count; i++) {
     const content = contentForPage?.(i + 1) ?? `BT /F1 18 Tf 50 700 Td (Performance page ${i + 1}) Tj ET`
     objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`)
     objects.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`)
   }
+  if (toUnicode) objects.push(`<< /Length ${toUnicode.length} >>\nstream\n${toUnicode}\nendstream`)
   let pdf = '%PDF-1.4\n'
   const offsets = [0]
   objects.forEach((object, i) => { offsets.push(pdf.length); pdf += `${i + 1} 0 obj\n${object}\nendobj\n` })
@@ -23,7 +24,7 @@ function multipagePdf(count, contentForPage) {
 }
 
 
-async function openDocument(page, trigger = 'hover', labels = ['Figure 1', 'Table 1', 'Equation 1'], indexed = labels) {
+async function openDocument(page, trigger = 'hover', labels = ['Figure 1', 'Table 1', 'Equation 1'], indexed = labels, figurePage = 2) {
   const doc = { id: 'preview', filename: 'Preview.pdf', total_pages: 2, metadata: { title: 'Preview' }, translated_pages: [] }
   await mockBaseRoutes(page, { documents: [doc] })
   await page.addInitScript(trigger => localStorage.setItem('easypaper_figure_overlay_trigger_research', trigger), trigger)
@@ -31,7 +32,7 @@ async function openDocument(page, trigger = 'hover', labels = ['Figure 1', 'Tabl
     () => `BT /F1 16 Tf 50 600 Td (See ${labels.join(', ')}.) Tj ET`) }))
   await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null } }))
   await page.route('**/api/library/preview/images?**', route => route.fulfill({ json: { start: 1, end: 2, images:
-    indexed.map(label => ({ page: 2, label, left: 10, top: 20, width: 30, height: 20 }))
+    indexed.map(label => ({ page: figurePage, label, left: 10, top: 20, width: 30, height: 20 }))
   } }))
   await gotoApp(page)
   await page.evaluate(() => { location.hash = '#viewer?id=preview' })
@@ -83,6 +84,12 @@ test('click previews stay open, pin independently, move, collapse and close', as
   await page.evaluate(() => localStorage.setItem('easypaper_disable_figure_overlay_research', 'true'))
   await expect(reader.locator('.figure-preview-tooltip.pinned')).toHaveCount(0)
   await expect(markers).toHaveCount(0)
+})
+
+test('a preview that cannot be drawn says so instead of loading forever', async ({ page }) => {
+  const { reader, markers } = await openDocument(page, 'click', undefined, undefined, 9)
+  await markers.first().click()
+  await expect(reader.locator('.figure-preview-tooltip-loading')).toHaveText('미리보기를 불러올 수 없습니다.')
 })
 
 test('default hover preview dismisses and keyboard activation stays open until Escape', async ({ page }) => {
@@ -352,4 +359,27 @@ test('hover preview is suppressed while actively scrolling and works after scrol
   await markers.first().hover()
   await expect(preview).toBeVisible()
   await expect(preview.locator('.figure-preview-tooltip-img')).toBeVisible()
+})
+
+test('Korean table and equation references link to their targets', async ({ page }) => {
+  // The five capital letters read as Korean: A 표, B 식, C 과, D 은, E 개.
+  const korean = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap
+1 begincodespacerange <00> <FF> endcodespacerange
+2 beginbfrange <20> <40> <0020> <46> <7E> <0046> endbfrange
+5 beginbfchar <41> <D45C> <42> <C2DD> <43> <ACFC> <44> <C740> <45> <AC1C> endbfchar
+endcmap end end`
+  await mockBaseRoutes(page, { documents: [
+    { id: 'korean', filename: 'Korean.pdf', total_pages: 2, metadata: { title: 'Korean' }, translated_pages: [] }] })
+  await page.route('**/api/library/korean/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(2,
+    () => 'BT /F1 16 Tf 50 600 Td (A 2-1D x, B \\(4\\)C \\(5\\), A 4-6, A 9E) Tj ET', korean) }))
+  await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null } }))
+  const labels = ['Table 1', 'Table 2', 'Table 2-1', 'Table 4', 'Table 5', 'Table 6', 'Table 9', 'Equation 4', 'Equation 5']
+  await page.route('**/api/library/korean/images?**', route => route.fulfill({ json: { start: 1, end: 2, images:
+    labels.map(label => ({ page: 2, label, left: 10, top: 20, width: 30, height: 20 })) } }))
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=korean' })
+  const markers = activeReader(page).locator('.pdf-page-wrapper[data-page="1"] .figure-ref-marker-box')
+  await expect(markers).toHaveCount(3)
+  const names = await markers.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label').match(/(Table|Equation) [\d-]+/g)))
+  expect(names).toEqual([['Table 2-1'], ['Equation 4', 'Equation 5'], ['Table 4', 'Table 5', 'Table 6']])
 })

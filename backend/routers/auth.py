@@ -289,23 +289,24 @@ async def set_skip_login_endpoint(data: SkipLoginRequest, current_user: str = De
 
 
 class SystemSettingsRequest(BaseModel):
-    ollama_host: str
-    trans_provider: str
-    trans_model: str
-    chat_provider: str
-    chat_model: str
-    default_ai_provider: str = ""
-    default_ai_model: str = ""
-    analysis_provider: str = ""
-    analysis_model: str = ""
-    library_provider: str = ""
-    library_model: str = ""
-    paper2code_provider: str = ""
-    paper2code_model: str = ""
-    whiteboard_provider: str = ""
-    whiteboard_model: str = ""
-    figure_provider: str = ""
-    figure_model: str = ""
+    """A field that is not sent keeps its stored value, so two open windows do not undo each other."""
+    ollama_host: str | None = None
+    trans_provider: str | None = None
+    trans_model: str | None = None
+    chat_provider: str | None = None
+    chat_model: str | None = None
+    default_ai_provider: str | None = None
+    default_ai_model: str | None = None
+    analysis_provider: str | None = None
+    analysis_model: str | None = None
+    library_provider: str | None = None
+    library_model: str | None = None
+    paper2code_provider: str | None = None
+    paper2code_model: str | None = None
+    whiteboard_provider: str | None = None
+    whiteboard_model: str | None = None
+    figure_provider: str | None = None
+    figure_model: str | None = None
     openai_api_key: str = ""
     gemini_api_key: str = ""
     claude_api_key: str = ""
@@ -314,10 +315,30 @@ class SystemSettingsRequest(BaseModel):
     delete_gemini_api_key: bool = False
     delete_claude_api_key: bool = False
     delete_github_token: bool = False
-    openalex_mailto: str = ""
+    openalex_mailto: str | None = None
     translation_prompt_template: str | None = None
     translation_prompt_editor: str | None = None
-    pdf_parser_engine: str = "pymupdf"
+    pdf_parser_engine: str | None = None
+
+
+# A feature without its own model follows another one (see the getters in config).
+_FOLLOWED_MODEL_GROUP = {
+    "trans": None, "chat": None, "default_ai": "trans", "analysis": "chat", "library": "analysis",
+    "paper2code": "analysis", "whiteboard": "chat", "figure": "analysis",
+}
+
+
+def _stored_model_settings() -> dict[str, str]:
+    """Stored provider and model per feature. A follower gets the value it follows now, so changing
+    the followed feature alone does not move it."""
+    import config as cfg
+    stored: dict[str, str] = {}
+    for group, followed in _FOLLOWED_MODEL_GROUP.items():
+        for part in ("provider", "model"):
+            stored[f"{group}_{part}"] = (
+                getattr(cfg, f"{group}_{part}".upper()) or stored.get(f"{followed}_{part}", ""))
+    return stored
+
 
 def _masked_key_status(value: str) -> dict:
     value = value or ""
@@ -391,29 +412,25 @@ async def get_system_settings(current_user: str = Depends(get_current_user)):
 
 @router.post("/settings/system")
 async def save_system_settings(data: SystemSettingsRequest, current_user: str = Depends(require_admin_user)):
-    trans_provider = data.trans_provider.strip().lower()
-    chat_provider = data.chat_provider.strip().lower()
-    default_ai_provider = data.default_ai_provider.strip().lower()
-    analysis_provider = data.analysis_provider.strip().lower()
-    library_provider = data.library_provider.strip().lower()
-    paper2code_provider = data.paper2code_provider.strip().lower()
-    whiteboard_provider = data.whiteboard_provider.strip().lower()
-    figure_provider = data.figure_provider.strip().lower()
-    pdf_parser_engine = data.pdf_parser_engine.strip().lower() if data.pdf_parser_engine else "pymupdf"
-    
+    models = {
+        name: value.strip().lower() if name.endswith("_provider") else value.strip()
+        for name, value in data.model_dump(exclude_none=True).items()
+        if name.endswith(("_provider", "_model"))
+    }
     valid_providers = ["ollama", "openai", "gemini", "claude", "antigravity", "claude_code", "codex"]
-    providers = [trans_provider, chat_provider]
-    optional_providers = [default_ai_provider, analysis_provider, library_provider, paper2code_provider, whiteboard_provider, figure_provider]
-    if any(provider not in valid_providers for provider in providers) or any(
-        provider and provider not in valid_providers for provider in optional_providers
+    if any(
+        value not in valid_providers and (value or name in {"trans_provider", "chat_provider"})
+        for name, value in models.items() if name.endswith("_provider")
     ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="올바르지 않은 AI 제공업체입니다."
         )
-        
+
+    engine_sent = data.pdf_parser_engine is not None
+    pdf_parser_engine = (data.pdf_parser_engine.strip().lower() or "pymupdf") if engine_sent else get_pdf_parser_engine()
     valid_parsers = ["pymupdf", "pdfplumber", "marker", "mineru"]
-    if pdf_parser_engine not in valid_parsers:
+    if engine_sent and pdf_parser_engine not in valid_parsers:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="올바르지 않은 PDF 파서 엔진입니다."
@@ -434,39 +451,27 @@ async def save_system_settings(data: SystemSettingsRequest, current_user: str = 
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"{pdf_parser_engine} 실행 검증 실패: {exc}") from exc
 
-    restart_needed = venv_manager.restart_required_for_engine(pdf_parser_engine)
+    restart_needed = engine_sent and venv_manager.restart_required_for_engine(pdf_parser_engine)
 
     openai_api_key = "" if data.delete_openai_api_key else (data.openai_api_key.strip() or get_openai_api_key())
     gemini_api_key = "" if data.delete_gemini_api_key else (data.gemini_api_key.strip() or get_gemini_api_key())
     claude_api_key = "" if data.delete_claude_api_key else (data.claude_api_key.strip() or get_claude_api_key())
     github_token = "" if data.delete_github_token else (data.github_token.strip() or get_github_token())
 
-    if not data.trans_model.isprintable() and data.trans_model:
+    if not models.get("trans_model", "").isprintable():
         raise HTTPException(400, "Invalid translation model name.")
+    # Read the stored values here, after the last await, so a save from another window is not lost.
+    import config as cfg
     update_system_settings(
-        ollama_host=data.ollama_host.strip(),
-        trans_provider=trans_provider,
-        trans_model=data.trans_model.strip(),
-        chat_provider=chat_provider,
-        chat_model=data.chat_model.strip(),
-        default_ai_provider=default_ai_provider,
-        default_ai_model=data.default_ai_model.strip(),
-        analysis_provider=analysis_provider,
-        analysis_model=data.analysis_model.strip(),
-        library_provider=library_provider,
-        library_model=data.library_model.strip(),
-        paper2code_provider=paper2code_provider,
-        paper2code_model=data.paper2code_model.strip(),
-        whiteboard_provider=whiteboard_provider,
-        whiteboard_model=data.whiteboard_model.strip(),
-        figure_provider=figure_provider,
-        figure_model=data.figure_model.strip(),
+        **{**_stored_model_settings(), **models},
+        # get_ollama_host() may name an assigned inference server, which is not a stored setting.
+        ollama_host=cfg.OLLAMA_HOST if data.ollama_host is None else data.ollama_host.strip(),
         openai_api_key=openai_api_key,
         gemini_api_key=gemini_api_key,
         claude_api_key=claude_api_key,
         github_token=github_token,
-        openalex_mailto=data.openalex_mailto.strip(),
-        pdf_parser_engine=pdf_parser_engine
+        openalex_mailto=get_openalex_mailto() if data.openalex_mailto is None else data.openalex_mailto.strip(),
+        pdf_parser_engine=pdf_parser_engine,
     )
 
     # 고급 설정: 번역 프롬프트 템플릿 저장

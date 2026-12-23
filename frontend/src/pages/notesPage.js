@@ -80,6 +80,9 @@ let docNoteSaving = false
 let docNoteError = ''
 let docNoteDraft = null
 let docNoteSessionToken = 0
+// 쓰던 문서 노트. 다른 논문으로 옮기거나 페이지를 떠나도 저장하거나 취소할 때까지 남긴다.
+const keptDocNotes = new Map() // docId -> { isAdding, editingId, draft, error }
+let confirmDialog = async () => true
 
 function resetDocNoteEditorState() {
   docNoteSessionToken += 1
@@ -88,6 +91,24 @@ function resetDocNoteEditorState() {
   docNoteSaving = false
   docNoteError = ''
   docNoteDraft = null
+}
+
+function stashDocNoteEditor() {
+  // 저장 중인 노트는 결과를 받은 persistDocumentNotes가 처리한다.
+  if (selectedDocId && !docNoteSaving && (docNoteIsAdding || docNoteEditingId)) {
+    keptDocNotes.set(selectedDocId, { isAdding: docNoteIsAdding, editingId: docNoteEditingId, draft: docNoteDraft, error: docNoteError })
+  }
+  resetDocNoteEditorState()
+}
+
+function restoreDocNoteEditor() {
+  const kept = keptDocNotes.get(selectedDocId)
+  if (!kept) return
+  keptDocNotes.delete(selectedDocId)
+  docNoteIsAdding = kept.isAdding
+  docNoteEditingId = kept.editingId
+  docNoteDraft = kept.draft
+  docNoteError = kept.error
 }
 
 // 요약(primer)은 문서당 LLM 호출 비용이 있으므로 탭을 실제로 열었을 때만
@@ -115,18 +136,6 @@ function readLocalMemos(docId) {
     return raw ? JSON.parse(raw) : {}
   } catch {
     return {}
-  }
-}
-
-async function getDocAnnotationsAndMemos(docId) {
-  try {
-    const synced = await syncDocumentAnnotations(docId)
-    return {
-      annotationsByPage: synced.annotations.data,
-      memosByPage: synced.memos.data,
-    }
-  } catch {
-    return { annotationsByPage: readLocalAnnotations(docId), memosByPage: readLocalMemos(docId) }
   }
 }
 
@@ -160,9 +169,8 @@ function formatTs(d) {
 
 // 논문 하나에 대한 메모/하이라이트/언더라인(page_<N>)과 문서 단위 external_notes를
 // 독립적으로 집계한다.
-async function buildPaperEntry(doc) {
-  const { annotationsByPage, memosByPage } = await getDocAnnotationsAndMemos(doc.id)
-  const summary = buildPaperNotesSummary({ doc, annotationsByPage, memosByPage })
+function buildPaperEntry(doc) {
+  const summary = buildPaperNotesSummary({ doc, annotationsByPage: readLocalAnnotations(doc.id), memosByPage: readLocalMemos(doc.id) })
 
   const meta = doc.metadata || {}
   const title = meta.title || doc.filename
@@ -515,7 +523,7 @@ function renderAnnotationCard(item) {
   return `
     <div class="notes-annotation-card notes-card-${item.kind} ${canExpand ? 'notes-card-collapsible' : ''}"${style} ${targetData} role="link" tabindex="0" aria-label="${item.page}페이지 ${escapeHtml(item.kind)} 위치로 이동">
       <div class="notes-card-top">
-        <span class="notes-card-badge">${icon(iconName, 12)}p. ${item.page}</span>
+        <span class="notes-card-badge">${icon(iconName, 12)}${item.isSection ? escapeHtml(t('dashboard:notesSectionRef', { number: item.page })) : `p. ${item.page}`}</span>
         ${tsHtml}
       </div>
       <div class="notes-card-text">${formatMarkdownLatexHtml(item.text)}</div>
@@ -701,8 +709,9 @@ function attachListeners(root) {
     if (row) {
       const docId = row.dataset.docId
       if (docId && docId !== selectedDocId) {
+        stashDocNoteEditor()
         selectedDocId = docId
-        resetDocNoteEditorState()
+        restoreDocNoteEditor()
         renderPaperList(root)
         renderDetail(root)
       }
@@ -715,7 +724,6 @@ function attachListeners(root) {
       const key = tabBtn.dataset.subtab
       if (key && key !== activeSubtab) {
         activeSubtab = key
-        resetDocNoteEditorState()
         renderDetail(root)
       }
       return
@@ -760,9 +768,8 @@ function attachListeners(root) {
     if (deleteDocNoteBtn) {
       const noteId = deleteDocNoteBtn.dataset.noteId
       const entry = allPapers.find(en => en.doc.id === selectedDocId)
-      if (entry && noteId && !docNoteSaving) {
-        void persistDocumentNotes(root, entry, removeExternalNote(entry.externalNotes, noteId))
-      }
+      const note = entry?.externalNotes.find(item => item.id === noteId)
+      if (note && !docNoteSaving) void deleteDocumentNote(root, entry, note)
       return
     }
 
@@ -798,6 +805,15 @@ function attachListeners(root) {
     if (!select) return
     annotationSortMode = select.value
     renderDetail(root)
+  })
+
+  root.addEventListener('input', (e) => {
+    const form = e.target.closest('.notes-doc-note-form')
+    if (!form) return
+    docNoteDraft = {
+      title: form.querySelector('.notes-doc-note-title-input').value,
+      content_md: form.querySelector('.notes-doc-note-content-input').value,
+    }
   })
 
   root.addEventListener('submit', (e) => {
@@ -843,8 +859,19 @@ function attachListeners(root) {
   })
 }
 
-async function persistDocumentNotes(root, entry, nextNotes) {
+async function deleteDocumentNote(root, entry, note) {
+  const title = note.title || t('dashboard:notesDocumentNotesUntitled')
+  const label = t('dashboard:notesDocumentNotesDelete')
+  const confirmed = await confirmDialog(t('dashboard:notesDocumentNotesDeleteConfirm', { title }), {
+    title: label, confirmText: label, cancelText: t('dashboard:notesDocumentNotesCancel'),
+  })
+  if (confirmed && !docNoteSaving) await persistDocumentNotes(root, entry, removeExternalNote(entry.externalNotes, note.id), { closesEditor: false })
+}
+
+async function persistDocumentNotes(root, entry, nextNotes, { closesEditor = true } = {}) {
   const targetDocId = entry.doc.id
+  const writing = docNoteIsAdding || docNoteEditingId
+    ? { isAdding: docNoteIsAdding, editingId: docNoteEditingId, draft: docNoteDraft } : null
   const generation = renderGeneration
   const mutationToken = ++docNoteSessionToken
   const isSameGeneration = () => generation === renderGeneration && root.classList.contains('active')
@@ -853,19 +880,27 @@ async function persistDocumentNotes(root, entry, nextNotes) {
   docNoteSaving = true
   docNoteError = ''
   renderDetail(root)
+  let error = ''
   try {
     const payload = serializeExternalNotesPayload(nextNotes)
-    const result = await putDocumentExternalNotes(targetDocId, payload)
+    const known = Object.fromEntries(entry.externalNotes.map(note => [note.id, note.updated_at || '']))
+    const result = await putDocumentExternalNotes(targetDocId, payload, known)
     const persisted = normalizeExternalNotesList(result?.external_notes ?? payload)
     entry.doc.metadata = result?.metadata || { ...(entry.doc.metadata || {}), external_notes: persisted }
     entry.externalNotes = persisted
     entry.counts.externalNotes = persisted.length
     entry.hasAnyNotes = entryHasNotes(entry)
-    if (isSameEditorSession()) resetDocNoteEditorState()
   } catch (err) {
-    if (isSameEditorSession()) {
-      docNoteSaving = false
-      docNoteError = err?.message || t('dashboard:notesDocumentNotesSaveFailed')
+    error = err?.message || t('dashboard:notesDocumentNotesSaveFailed')
+  }
+  const stillWriting = Boolean(error) || !closesEditor
+  if (isSameEditorSession()) {
+    if (stillWriting) { docNoteSaving = false; docNoteError = error } else resetDocNoteEditorState()
+  } else if (writing && stillWriting) {
+    keptDocNotes.set(targetDocId, { ...writing, error })
+    if (root.classList.contains('active') && selectedDocId === targetDocId && !docNoteIsAdding && !docNoteEditingId) {
+      restoreDocNoteEditor()
+      renderDetail(root)
     }
   }
   if (isSameGeneration()) {
@@ -926,7 +961,34 @@ function shellHtml() {
   `
 }
 
-export async function renderNotesPage(documentMode = 'research') {
+// 저장해 둔 주석으로 목록을 먼저 보여준 뒤, 문서마다 서버와 맞추고 달라진 것만 다시 그린다.
+async function syncPaperEntries(root, isCurrent) {
+  const waiting = sortPapers(allPapers)
+  const selected = waiting.findIndex(entry => entry.doc.id === selectedDocId)
+  if (selected > 0) waiting.unshift(...waiting.splice(selected, 1))
+  const worker = async () => {
+    while (waiting.length && isCurrent()) {
+      const entry = waiting.shift()
+      try { await syncDocumentAnnotations(entry.doc.id) } catch { continue } // 오프라인: 저장해 둔 것을 그대로 쓴다.
+      if (!isCurrent()) return
+      const { items, counts } = buildPaperEntry(entry.doc)
+      if (JSON.stringify(items) === JSON.stringify(entry.items)) continue
+      Object.assign(entry, { items, counts: { ...counts, externalNotes: entry.counts.externalNotes } })
+      entry.hasAnyNotes = entryHasNotes(entry)
+      root.querySelector(`.notes-paper-row[data-doc-id="${CSS.escape(entry.doc.id)}"]`)?.remove()
+      renderPaperList(root)
+      if (entry.doc.id !== selectedDocId) continue
+      if (entry.items[activeSubtab]) renderDetail(root)
+      else root.querySelectorAll('.notes-tab-btn').forEach(button => { // 쓰는 중인 노트와 브리핑은 건드리지 않는다.
+        const count = button.querySelector('.notes-tab-count')
+        if (count) count.textContent = String(subtabBadgeCount(entry, button.dataset.subtab))
+      })
+    }
+  }
+  await Promise.all(Array.from({ length: 4 }, worker))
+}
+
+export async function renderNotesPage(documentMode = 'research', { confirm } = {}) {
   const root = document.getElementById('page-notes')
   if (!root) return
   for (const [key, cached] of summaryCache) {
@@ -934,7 +996,8 @@ export async function renderNotesPage(documentMode = 'research') {
   }
   const generation = ++renderGeneration
   activeDocumentMode = documentMode === 'general' ? 'general' : 'research'
-  resetDocNoteEditorState()
+  if (confirm) confirmDialog = confirm
+  stashDocNoteEditor()
   const isCurrent = () => generation === renderGeneration && root.classList.contains('active')
 
   root.innerHTML = shellHtml()
@@ -965,9 +1028,7 @@ export async function renderNotesPage(documentMode = 'research') {
     return
   }
 
-  const loadedPapers = await Promise.all(docs.map(buildPaperEntry))
-  if (!isCurrent()) return
-  allPapers = loadedPapers
+  allPapers = docs.map(buildPaperEntry)
 
   if (!selectedDocId || !allPapers.some(e => e.doc.id === selectedDocId)) {
     selectedDocId = sortPapers(allPapers)[0].doc.id
@@ -978,6 +1039,8 @@ export async function renderNotesPage(documentMode = 'research') {
   const searchInput = root.querySelector('.notes-search-input')
   if (searchInput) searchInput.value = searchQuery
 
+  restoreDocNoteEditor()
   renderPaperList(root)
   renderDetail(root)
+  await syncPaperEntries(root, isCurrent)
 }

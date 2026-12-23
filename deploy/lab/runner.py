@@ -4,6 +4,7 @@ All images/root filesystems, executable arguments and UID assignments come from
 an operator-owned configuration. HTTP callers cannot supply commands or paths.
 """
 import asyncio
+import codecs
 import json
 import os
 import pwd
@@ -159,8 +160,10 @@ async def execute(data, action, on_chunk):
         writer = None if action == 'login' else asyncio.create_task(feed())
         try:
             async with asyncio.timeout(600):
+                decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
                 while chunk := await process.stdout.read(4096):
-                    await on_chunk(chunk.decode('utf-8', errors='replace'))
+                    if text := decoder.decode(chunk):  # a read may end inside a character
+                        await on_chunk(text)
                 if writer:
                     await writer
                 return await process.wait()

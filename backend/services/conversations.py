@@ -289,20 +289,39 @@ def messages_for_session_key(session_key: str) -> Optional[List[Dict[str, Any]]]
     return conversation_messages(dict(row)) if row else None
 
 
-def _delete(conversation: Dict[str, Any]) -> None:
-    doc_id, scope = message_key(conversation)
+def asked_again(conversation: Optional[Dict[str, Any]], message_id: Optional[int]) -> Optional[int]:
+    """다시 답할 질문의 행 id. 이 대화의 사용자 메시지가 아니면 None이고, 그때는 새 질문으로 다룬다."""
+    if not conversation or not message_id:
+        return None
+    return next((message["id"] for message in conversation_messages(conversation)
+                 if message["id"] == message_id and message["role"] == "user"), None)
+
+
+def drop_messages_after(conversation: Dict[str, Any], message_id: int) -> None:
     with get_db() as conn:
-        if conversation["kind"] == "paper2code":
-            conn.execute("DELETE FROM paper2code_chats WHERE doc_id = ? AND conversation_id IS ?", (doc_id, scope))
-        else:
-            chat_ids = [row["id"] for row in conn.execute(
-                "SELECT id FROM chats WHERE doc_id = ? AND conversation_id IS ?", (doc_id, scope),
-            ).fetchall()]
-            if chat_ids:
-                marks = ",".join("?" for _ in chat_ids)
-                for table, column in (("chat_evidence", "answer_message_id"), ("question_concepts", "chat_id"),
-                                      ("question_papers", "chat_id"), ("chats", "id")):
-                    conn.execute(f"DELETE FROM {table} WHERE {column} IN ({marks})", chat_ids)
+        _delete_messages(conn, conversation, after=message_id)
+        conn.commit()
+
+
+def _delete_messages(conn, conversation: Dict[str, Any], after: int = 0) -> None:
+    doc_id, scope = message_key(conversation)
+    if conversation["kind"] == "paper2code":
+        conn.execute("DELETE FROM paper2code_chats WHERE doc_id = ? AND conversation_id IS ? AND id > ?",
+                     (doc_id, scope, after))
+        return
+    chat_ids = [row["id"] for row in conn.execute(
+        "SELECT id FROM chats WHERE doc_id = ? AND conversation_id IS ? AND id > ?", (doc_id, scope, after),
+    ).fetchall()]
+    if chat_ids:
+        marks = ",".join("?" for _ in chat_ids)
+        for table, column in (("chat_evidence", "answer_message_id"), ("question_concepts", "chat_id"),
+                              ("question_papers", "chat_id"), ("chats", "id")):
+            conn.execute(f"DELETE FROM {table} WHERE {column} IN ({marks})", chat_ids)
+
+
+def _delete(conversation: Dict[str, Any]) -> None:
+    with get_db() as conn:
+        _delete_messages(conn, conversation)
         conn.execute("DELETE FROM conversation_docs WHERE conversation_id = ?", (conversation["id"],))
         conn.execute("DELETE FROM conversations WHERE id = ?", (conversation["id"],))
         conn.commit()

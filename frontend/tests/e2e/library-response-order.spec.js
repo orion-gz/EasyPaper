@@ -50,3 +50,23 @@ test('regression: delayed archive response must not expose permanent delete for 
  await page.waitForTimeout(400)
  await expect(page.locator('.doc-card[data-id="audit-a"] .doc-permanent-delete-btn')).toHaveCount(0)
 })
+test('a tab picked before the opening library page has its strings stays picked', async ({page}) => {
+ await mockBaseRoutes(page,{documents:docs})
+ const trashDoc={...docs[0],id:'trash-a',metadata:{title:'Deleted'}}
+ await page.route('**/api/library/trash*',route=>route.fulfill({json:{documents:[trashDoc],total:1}}))
+ await gotoApp(page,{navigateToLibrary:false})
+ await expect(page.locator('#page-dashboard.active')).toBeVisible()
+ // The app's own chunks are loaded by now, so this holds only the page's strings.
+ let release, waiting=false
+ const gate=new Promise(r=>release=r)
+ await page.route(/\/assets\/library-[^/]*\.js$/,async route=>{waiting=true;await gate;await route.continue()})
+ await page.locator('.sidebar-nav-item[data-page="library"]').click()
+ await expect(page.locator('#page-library.active')).toBeVisible()
+ await expect.poll(()=>waiting).toBe(true)
+ await page.locator('#lib-tab-trash').click()
+ release()
+ await expect(page.locator('.doc-card[data-id="trash-a"]')).toBeVisible()
+ await expect(page.locator('#lib-tab-trash')).toHaveAttribute('aria-pressed','true')
+ await page.waitForTimeout(400)
+ await expect(page.locator('.doc-card[data-id="audit-a"]')).toHaveCount(0)
+})

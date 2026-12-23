@@ -12,9 +12,10 @@ import logging
 import re
 import threading
 import weakref
+from contextvars import ContextVar
 from typing import Any, AsyncGenerator, Optional
 from services.atomic_io import atomic_write_text
-from services.generation_errors import GenerationError
+from services.generation_errors import GenerationError, provider_error
 from config import (
     DEFAULT_PROMPT_TEMPLATE,
     get_ollama_host,
@@ -52,9 +53,47 @@ logger = logging.getLogger(__name__)
 # 그 락을 영원히 붙잡아 해당 문서의 번역/채팅/인사이트 호출이 서버
 # 재시작 전까지 전부 막히는 문제가 있었다.
 CLI_STALL_TIMEOUT_SECONDS = 120
+# Claude Code는 답을 다 만든 뒤 한 번에 출력해서, 첫 출력까지의 시간이 곧 생성 시간이다.
+# 긴 답변이 중간에 잘리지 않게 더 기다린다.
+CLAUDE_CODE_ANSWER_TIMEOUT_SECONDS = 600
 # stdout이 이미 EOF로 닫힌 뒤에는 프로세스가 곧 종료되어야 정상이므로,
 # wait()에는 훨씬 짧은 타임아웃만 준다.
 CLI_EXIT_TIMEOUT_SECONDS = 10
+# 이벤트 한 줄에 답변 전체나 읽은 이미지가 들어온다. asyncio 기본값(64KB)으로는 긴 답변에서 끊긴다.
+CLI_LINE_LIMIT = 64 * 1024 * 1024
+
+
+class AnswerRestart(str):
+    """A token that replaces everything yielded before it: the model wrote its answer anew, after
+    reading an image or after a dropped connection."""
+
+
+_live_output: ContextVar = ContextVar("llm_live_output", default=False)
+
+
+async def live_tokens(stream):
+    """Read ``stream`` with the CLI providers handing over text as it is written.
+
+    Only for callers that show the text at once and handle AnswerRestart. All others get the
+    finished answer, so they never see text that is taken back."""
+    async with contextlib.aclosing(stream):
+        while True:
+            mark = _live_output.set(True)
+            try:
+                token = await anext(stream)
+            except StopAsyncIteration:
+                return
+            finally:
+                _live_output.reset(mark)
+            yield token
+
+
+async def _spawn_cli(label: str, cmd: list, **kwargs):
+    """CLI 서브프로세스를 띄운다. 실행 파일이 없으면 "설치 필요"로 구분되는 오류를 던진다."""
+    try:
+        return await asyncio.create_subprocess_exec(*_exec_args(cmd), **kwargs)
+    except FileNotFoundError as exc:
+        raise GenerationError("cli_not_installed", f"{label} 실행 파일을 찾을 수 없습니다: {cmd[0]}", provider=label) from exc
 
 
 async def _kill_process_safely(process):
@@ -69,13 +108,14 @@ async def _kill_process_safely(process):
         pass
 
 
-async def _read_chunk_with_timeout(process, size: int = 1024, label: str = "CLI"):
+async def _read_chunk_with_timeout(process, size: int = 1024, label: str = "CLI", timeout: float | None = None):
     """process.stdout.read()에 정체 타임아웃을 적용. 타임아웃 시 프로세스를 죽이고 예외를 던진다."""
+    seconds = timeout or CLI_STALL_TIMEOUT_SECONDS
     try:
-        return await asyncio.wait_for(process.stdout.read(size), timeout=CLI_STALL_TIMEOUT_SECONDS)
+        return await asyncio.wait_for(process.stdout.read(size), timeout=seconds)
     except asyncio.TimeoutError:
         await _kill_process_safely(process)
-        raise GenerationError("cli_response_timeout", f"{label} 응답이 {CLI_STALL_TIMEOUT_SECONDS}초 이상 없어 중단했습니다(멈춘 것으로 판단).", seconds=CLI_STALL_TIMEOUT_SECONDS)
+        raise GenerationError("cli_response_timeout", f"{label} 응답이 {seconds}초 이상 없어 중단했습니다(멈춘 것으로 판단).", seconds=seconds, provider=label)
 
 
 async def _readline_with_timeout(process, label: str = "CLI"):
@@ -84,7 +124,7 @@ async def _readline_with_timeout(process, label: str = "CLI"):
         return await asyncio.wait_for(process.stdout.readline(), timeout=CLI_STALL_TIMEOUT_SECONDS)
     except asyncio.TimeoutError:
         await _kill_process_safely(process)
-        raise GenerationError("cli_response_timeout", f"{label} 응답이 {CLI_STALL_TIMEOUT_SECONDS}초 이상 없어 중단했습니다(멈춘 것으로 판단).", seconds=CLI_STALL_TIMEOUT_SECONDS)
+        raise GenerationError("cli_response_timeout", f"{label} 응답이 {CLI_STALL_TIMEOUT_SECONDS}초 이상 없어 중단했습니다(멈춘 것으로 판단).", seconds=CLI_STALL_TIMEOUT_SECONDS, provider=label)
 
 
 async def _wait_with_timeout(process, label: str = "CLI"):
@@ -93,7 +133,7 @@ async def _wait_with_timeout(process, label: str = "CLI"):
         await asyncio.wait_for(process.wait(), timeout=CLI_EXIT_TIMEOUT_SECONDS)
     except asyncio.TimeoutError:
         await _kill_process_safely(process)
-        raise GenerationError("cli_exit_timeout", f"{label} 프로세스가 출력 종료 후에도 {CLI_EXIT_TIMEOUT_SECONDS}초 이상 종료되지 않아 강제 종료했습니다.", seconds=CLI_EXIT_TIMEOUT_SECONDS)
+        raise GenerationError("cli_exit_timeout", f"{label} 프로세스가 출력 종료 후에도 {CLI_EXIT_TIMEOUT_SECONDS}초 이상 종료되지 않아 강제 종료했습니다.", seconds=CLI_EXIT_TIMEOUT_SECONDS, provider=label)
 
 
 def _start_stderr_drain(process):
@@ -415,27 +455,26 @@ async def _stream_translation(
         yield token
 
 
-class _ProviderResponseError(RuntimeError):
-    pass
-
-
 async def _ensure_provider_response_ok(
     response: httpx.Response, provider: str, include_body: bool = True
 ) -> None:
-    """원격 provider의 비정상 응답을 기존 RuntimeError 계약으로 변환한다."""
+    """원격 provider의 비정상 응답을 원인 코드가 붙은 GenerationError로 변환한다."""
     if response.status_code == 200:
         return
-    body = await response.aread()
-    detail = f": {body.decode()[:200]}" if include_body else ""
-    raise _ProviderResponseError(f"{provider} API 오류 (HTTP {response.status_code}){detail}")
+    body = (await response.aread()).decode(errors="replace")
+    detail = f": {body[:200]}" if include_body else ""
+    raise provider_error(
+        provider, f"{provider} API 오류 (HTTP {response.status_code}){detail}", body,
+        status=response.status_code, retry_after=response.headers.get("retry-after"),
+    )
 
 
 def _raise_provider_transport_error(provider: str, exc: Exception) -> None:
     """세 provider가 공유하는 연결/타임아웃 오류 문구를 일관되게 만든다."""
     if isinstance(exc, httpx.ConnectError):
-        raise RuntimeError(f"{provider} 서버에 연결할 수 없습니다.")
+        raise GenerationError("network_error", f"{provider} 서버에 연결할 수 없습니다.", provider=provider)
     if isinstance(exc, httpx.TimeoutException):
-        raise RuntimeError(f"{provider} 요청 시간이 초과되었습니다.")
+        raise GenerationError("timeout", f"{provider} 요청 시간이 초과되었습니다.", provider=provider)
     raise exc
 
 
@@ -725,11 +764,7 @@ async def _stream_ollama_chat(
                 f"{ollama_host}/api/chat",
                 json=constrain_payload(payload),
             ) as response:
-                if response.status_code != 200:
-                    body = await response.aread()
-                    raise RuntimeError(
-                        f"Ollama API 오류 (HTTP {response.status_code}): {body.decode()[:200]}"
-                    )
+                await _ensure_provider_response_ok(response, "Ollama")
 
                 async for line in response.aiter_lines():
                     if not line.strip():
@@ -738,7 +773,7 @@ async def _stream_ollama_chat(
                         data = json.loads(line)
 
                         if data.get("error"):
-                            raise RuntimeError(f"Ollama 오류: {data['error']}")
+                            raise provider_error("Ollama", f"Ollama 오류: {data['error']}", str(data["error"]))
 
                         message = data.get("message", {})
                         token = message.get("content", "")
@@ -753,9 +788,9 @@ async def _stream_ollama_chat(
                         continue
 
     except httpx.ConnectError:
-        raise RuntimeError(f"Ollama 서버에 연결할 수 없습니다. ({ollama_host})")
+        raise GenerationError("network_error", f"Ollama 서버에 연결할 수 없습니다. ({ollama_host})", provider="Ollama")
     except httpx.TimeoutException:
-        raise RuntimeError(timeout_msg)
+        raise GenerationError("timeout", timeout_msg, provider="Ollama")
     except httpx.HTTPStatusError as e:
         raise RuntimeError(f"Ollama HTTP 오류: {e.response.status_code}")
 
@@ -821,7 +856,7 @@ async def _stream_openai_impl(
     if local_vllm and not api_key:
         api_key = 'local'
     if not api_key:
-        raise RuntimeError("OpenAI API Key가 설정되지 않았습니다. 설정에서 입력해 주세요.")
+        raise GenerationError("api_key_missing", "OpenAI API Key가 설정되지 않았습니다. 설정에서 입력해 주세요.", provider="OpenAI")
         
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -947,7 +982,7 @@ async def stream_gemini(
 ) -> AsyncGenerator[str, None]:
     api_key = get_gemini_api_key()
     if not api_key:
-        raise RuntimeError("Gemini API Key가 설정되지 않았습니다. 설정에서 입력해 주세요.")
+        raise GenerationError("api_key_missing", "Gemini API Key가 설정되지 않았습니다. 설정에서 입력해 주세요.", provider="Gemini")
 
     headers = {
         "Content-Type": "application/json",
@@ -1045,7 +1080,7 @@ async def stream_gemini(
 
     except (httpx.ConnectError, httpx.TimeoutException) as exc:
         _raise_provider_transport_error("Gemini", exc)
-    except _ProviderResponseError:
+    except GenerationError:
         raise
     except Exception:
         raise RuntimeError("Gemini 요청 처리 중 오류가 발생했습니다.")
@@ -1060,7 +1095,7 @@ async def stream_claude(
 ) -> AsyncGenerator[str, None]:
     api_key = get_claude_api_key()
     if not api_key:
-        raise RuntimeError("Claude API Key가 설정되지 않았습니다. 설정에서 입력해 주세요.")
+        raise GenerationError("api_key_missing", "Claude API Key가 설정되지 않았습니다. 설정에서 입력해 주세요.", provider="Claude")
         
     headers = {
         "x-api-key": api_key,
@@ -1791,15 +1826,6 @@ def _get_claude_code_session_lock(session_id: str):
     return _keyed_lock(_claude_code_session_locks, session_id, asyncio.Lock)
 
 
-_CLAUDE_CODE_CONTROL_PREFIXES = ("Not logged in", "Login expired", "No conversation found")
-
-
-def _may_be_claude_code_control_output(text: str) -> bool:
-    """실패 안내가 답변처럼 스트리밍되지 않도록 출력 앞부분만 잠시 보류한다."""
-    stripped = text.lstrip()
-    return any(prefix.startswith(stripped) or stripped.startswith(prefix) for prefix in _CLAUDE_CODE_CONTROL_PREFIXES)
-
-
 # CLI는 사용자 자신의 설정(hook·plugin·language·MCP·CLAUDE.md)을 그대로 불러와 EasyPaper
 # 호출마다 수천 token을 더하고 답변 언어까지 바꿨다(실측: Claude Code "OK" 한 번에
 # 10.8k token, 영어 질문에 한국어 답). Windows cmd.exe가 인자 속 개행을 자르므로 한 줄.
@@ -1827,6 +1853,47 @@ def _cli_support_file(name: str, content: str) -> str:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     atomic_write_text(path, content)
     return path
+
+
+class _ClaudeLiveAnswer:
+    """Reads the events of ``claude --output-format stream-json --include-partial-messages``."""
+
+    def __init__(self):
+        self.shown = ""  # what the reader has of the current answer
+        self.result = ""  # what text output would have printed, or the reason of a failure
+        self.stray = []
+        self._restart = False
+
+    def feed(self, line: bytes) -> Optional[str]:
+        """The next token to hand over, if this line has one."""
+        try:
+            event = json.loads(line)
+        except ValueError:
+            self.stray.append(line.decode("utf-8", errors="replace"))
+            return None
+        if event.get("type") == "result":
+            self.result = event.get("result") or "\n".join(event.get("errors") or [])
+        inner = event.get("event") or {}
+        if inner.get("type") == "message_start":
+            # 파일을 읽기 전에 한 말이나 끊긴 답은 최종 답이 아니다. text 출력도 마지막 메시지만 낸다.
+            self._restart = bool(self.shown)
+        text = (inner.get("delta") or {}).get("text") if inner.get("type") == "content_block_delta" else None
+        if not text:
+            return None
+        if self._restart:
+            self._restart = False
+            self.shown = text
+            return AnswerRestart(text)
+        self.shown += text
+        return text
+
+    def rest(self) -> Optional[str]:
+        """What is still missing from the finished answer."""
+        if not self.result or self.shown.strip() == self.result.strip():
+            return None
+        if self.result.startswith(self.shown):
+            return self.result[len(self.shown):]
+        return AnswerRestart(self.result)
 
 
 @lab_scoped
@@ -1872,11 +1939,14 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
     #
     # 사용자 hook·language·slash command·MCP를 끄고 Claude Code 기본 코딩 에이전트 system
     # prompt를 출력 지침으로 바꾼다(실측 10.8k→2.6k token). --bare는 OAuth를 안 읽어 못 쓴다.
+    live = _ClaudeLiveAnswer() if _live_output.get() else None
     base_cmd = [
         claude_path, "--permission-mode", "dontAsk", "--tools", "Read",
         "--settings", _cli_support_file("claude_code_settings.json", _CLAUDE_CODE_SETTINGS),
         "--disable-slash-commands", "--strict-mcp-config", "--system-prompt", _CLI_OUTPUT_GUIDE,
-        "--output-format", "text", "--print", "-",
+        *(["--output-format", "stream-json", "--include-partial-messages", "--verbose"] if live
+          else ["--output-format", "text"]),
+        "--print", "-",
     ]
 
     # 인증은 사용자의 Claude Code 설정(로그인 키체인/자격증명 파일)을 그대로 쓴다.
@@ -1961,8 +2031,8 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
             process = None
             stderr_task = None
             try:
-                process = await asyncio.create_subprocess_exec(
-                    *_exec_args(cmd),
+                process = await _spawn_cli(
+                    "Claude Code", cmd,
                     stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
@@ -1975,41 +2045,40 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
                 await process.stdin.drain()
                 process.stdin.close()
 
+                # text 모드는 답변을 다 만든 뒤 한 번에 출력하고(실측: 첫 조각 29.03초, EOF 29.36초)
+                # 한도·모델·로그인 오류도 stdout에 쓴다. 종료 코드를 볼 때까지 들고 있어야 오류
+                # 안내가 답변처럼 나가지 않는다.
+                # 실시간 출력(stream-json)은 오류를 답변과 다른 이벤트로 알려 주므로 바로 넘긴다.
                 decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-                produced_output = False
-                held_output = ""
-                stdout_tail = ""
-
+                output = []
+                pending = b""
                 while True:
-                    chunk = await _read_chunk_with_timeout(process, label="Claude Code CLI")
+                    chunk = await _read_chunk_with_timeout(
+                        process, label="Claude Code CLI", timeout=CLAUDE_CODE_ANSWER_TIMEOUT_SECONDS,
+                        **({"size": 65536} if live else {}))
+                    if live:
+                        *lines, pending = (pending + (chunk or b"\n")).split(b"\n")
+                        for line in filter(None, lines):
+                            if token := live.feed(line):
+                                yield token
                     if not chunk:
                         break
-                    decoded = decoder.decode(chunk)
-                    if decoded:
-                        stdout_tail = (stdout_tail + decoded)[-2000:]
-                        if not produced_output:
-                            held_output += decoded
-                            if len(held_output) <= 2000 and _may_be_claude_code_control_output(held_output):
-                                continue
-                            decoded, held_output = held_output, ""
-                        produced_output = True
-                        yield decoded
-
-                final_decoded = decoder.decode(b"", final=True)
-                if final_decoded:
-                    stdout_tail = (stdout_tail + final_decoded)[-2000:]
-                    if produced_output:
-                        yield final_decoded
-                    else:
-                        held_output += final_decoded
+                    if not live:
+                        output.append(decoder.decode(chunk))
+                output.append(decoder.decode(b"", final=True))
 
                 await _wait_with_timeout(process, label="Claude Code CLI")
+                if live:
+                    if process.returncode == 0 and (token := live.rest()):
+                        yield token
+                    output = [] if process.returncode == 0 else [live.result, *live.stray]
 
                 if process.returncode == 0:
-                    if held_output:
-                        yield held_output
-                    # ponytail: Claude Code는 --output-format text라 token 수를 모른다(호출 수만 기록).
-                    # 측정이 필요해지면 stream-json으로 바꿔 result 이벤트의 usage를 읽는다.
+                    for part in output:
+                        if part:
+                            yield part
+                    # ponytail: text 출력은 token 수를 알려 주지 않아 호출 수만 기록한다. 측정이 필요해지면
+                    # 모든 호출을 stream-json으로 바꿔 result 이벤트의 usage를 읽는다.
                     _record_cli_call("claude_code", model_name, usage_label, is_chat)
                     # provider_switched였을 때만이 아니라 매번 기록해야 한다 - 그래야
                     # antigravity를 한 번도 안 써서 ai_session.json이 아예 없던
@@ -2021,6 +2090,7 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
                     return
 
                 stderr_out = await _finish_stderr_drain(stderr_task)
+                stdout_out = "".join(output).strip()
 
                 # --resume 대상 세션이 아직 존재하지 않는 최초 호출인 경우에만
                 # --session-id로 세션을 새로 만들며 1회 재시도한다. (provider가
@@ -2028,10 +2098,9 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
                 # 폴더로 바꾸는 배포 시점처럼 이전에 다른 cwd에서 만들어진
                 # 세션이라 이번 cwd에서는 못 찾는 경우도 여기로 들어온다.)
                 if (
-                    not produced_output
-                    and attempt == 0
+                    attempt == 0
                     and session_flag[:1] == ["--resume"]
-                    and "No conversation found" in (stderr_out + stdout_tail)
+                    and "No conversation found" in (stderr_out + stdout_out)
                 ):
                     session_flag = ["--session-id", cli_session_id]
                     # 새로 만드는 세션은 이전 대화를 전혀 모른다. "이미 보냄"
@@ -2046,19 +2115,16 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
                     encoded_prompt = f"{catchup_prefix}{prompt}".encode("utf-8")
                     continue
 
-                logger.error("Claude Code CLI 실패: code=%s stderr=%s", process.returncode, stderr_out)
-                if any(marker in (stderr_out + stdout_tail) for marker in ("Not logged in", "Login expired", "Please run /login")):
-                    raise GenerationError(
-                        "authentication_failed",
-                        "Claude Code CLI 로그인이 필요합니다. 터미널에서 `claude`에 로그인한 뒤 다시 시도해 주세요.",
-                    )
+                logger.error("Claude Code CLI 실패: code=%s stdout=%s stderr=%s", process.returncode, stdout_out[:500], stderr_out)
                 # 실패를 조용히 삼키고 그냥 return하면, 호출부는 빈 결과를 "정상
                 # 번역 완료"로 착각해 빈 문자열을 캐시에 영구 저장해버린다.
                 # 예외를 던져서 라우터/job 쪽의 기존 실패 처리 로직(에러 응답,
                 # failed_pages 기록 등)이 실제로 작동하게 한다.
-                raise RuntimeError(
+                raise provider_error(
+                    "Claude Code",
                     f"Claude Code CLI 실행 실패 (code={process.returncode}): "
-                    f"{stderr_out.strip()[:500] or '알 수 없는 오류'}"
+                    f"{(stdout_out or stderr_out.strip())[:500] or '알 수 없는 오류'}",
+                    stdout_out, stderr_out, fallback="cli_execution_failed", exit_code=process.returncode,
                 )
             except Exception as e:
                 logger.error(f"Claude Code CLI 실행 예외: {e}")
@@ -2080,6 +2146,98 @@ def _get_codex_session_lock(session_id: str) -> asyncio.Lock:
     return _keyed_lock(_codex_session_locks, session_id, asyncio.Lock)
 
 
+async def _codex_live_turn(cmd, env, cwd, model, effort, thread_id, ephemeral, text, image_path, turn):
+    """One question over ``codex app-server``, the only Codex interface that sends text as it is written.
+
+    Fills ``turn``: ``thread_id``, ``usage`` and ``thread_usage`` (of the whole conversation); ``begun`` once the
+    question was accepted; ``done`` after a complete answer; else ``error``."""
+    process = await _spawn_cli(
+        "Codex", cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE, env=env, cwd=cwd, limit=CLI_LINE_LIMIT)
+    stderr_task = _start_stderr_drain(process)
+
+    async def send(**message):
+        # 바로 끝난 프로세스의 이유는 아래에서 stdout과 stderr로 읽는다.
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            process.stdin.write(json.dumps(message).encode() + b"\n")
+            await process.stdin.drain()
+
+    try:
+        await send(id=0, method="initialize", params={"clientInfo": {"name": "easypaper", "version": "1"}})
+        await send(method="initialized")
+        options = {"cwd": cwd, "sandbox": "read-only", "approvalPolicy": "never", **({"model": model} if model else {})}
+        if thread_id:
+            await send(id=1, method="thread/resume", params={**options, "threadId": thread_id, "excludeTurns": True})
+        else:
+            await send(id=1, method="thread/start", params={**options, "ephemeral": ephemeral})
+        answer, written, unfinished, restart = "", "", False, False
+        aside, aside_text = "", ""  # 답을 쓰기 전에 하는 진행 설명. 답이 따로 없을 때만 쓴다.
+        while line := await _readline_with_timeout(process, label="Codex CLI"):
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            method, params = message.get("method"), message.get("params") or {}
+            item = params.get("item") or {}
+            if method and "id" in message:  # 승인을 물어도 답할 사람이 없다.
+                await send(id=message["id"], error={"code": -32601, "message": "Not supported"})
+            elif "error" in message and not method:
+                turn["error"] = str(message["error"].get("message") or "")
+                return
+            elif message.get("id") == 1:
+                turn["thread_id"] = message["result"]["thread"]["id"]
+                question = [{"type": "text", "text": text}]
+                if image_path:
+                    question.append({"type": "localImage", "path": image_path})
+                await send(id=2, method="turn/start", params={
+                    "threadId": turn["thread_id"], "input": question, **({"effort": effort} if effort else {})})
+            elif message.get("id") == 2:
+                turn["begun"] = message["result"]["turn"]["id"]
+            elif method == "thread/tokenUsage/updated" and params.get("turnId") == turn.get("begun"):
+                # 이어받은 thread는 지난 질문의 사용량부터 다시 알려 준다.
+                names = {"input_tokens": "inputTokens", "output_tokens": "outputTokens",
+                         "cache_read_tokens": "cachedInputTokens", "cache_write_tokens": "cacheWriteInputTokens"}
+                last, total = params["tokenUsage"]["last"], params["tokenUsage"].get("total") or {}
+                used = turn.setdefault("usage", {})
+                for key, name in names.items():
+                    used[key] = used.get(key, 0) + (last.get(name) or 0)
+                turn["thread_usage"] = {key: total.get(name) or 0 for key, name in names.items()}
+            elif item.get("type") == "agentMessage" and item.get("phase") == "commentary":
+                aside, aside_text = item["id"], item.get("text") or aside_text
+            elif method == "item/started" and item.get("type") == "agentMessage":
+                restart = unfinished and bool(written)  # 연결이 끊겨 처음부터 다시 쓰는 답
+                written, unfinished = "", True
+            elif method == "item/agentMessage/delta" and params.get("itemId") != aside:
+                written += params["delta"]
+                yield AnswerRestart(answer + written) if restart else params["delta"]
+                restart = False
+            elif method == "item/completed" and item.get("type") == "agentMessage":
+                full = item.get("text") or written
+                if restart or not full.startswith(written):
+                    yield AnswerRestart(answer + full)
+                elif len(full) > len(written):
+                    yield full[len(written):]
+                answer, written, unfinished, restart = answer + full, "", False, False
+            elif method == "error" and not params.get("willRetry"):
+                turn["error"] = str((params.get("error") or {}).get("message") or "")
+            elif method == "turn/completed":
+                failure = params["turn"].get("error") or {}
+                turn["error"] = str(failure.get("message") or turn.get("error") or "")
+                if not answer and aside_text and params["turn"].get("status") == "completed":
+                    answer = aside_text
+                    yield answer
+                turn["done"] = params["turn"].get("status") == "completed" and bool(answer)
+                process.stdin.close()  # 입력이 닫히면 대화를 저장하고 스스로 끝난다.
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(process.wait(), timeout=CLI_EXIT_TIMEOUT_SECONDS)
+                return
+        turn["error"] = turn.get("error") or await _finish_stderr_drain(stderr_task)
+    finally:
+        if process.returncode is None:
+            await _kill_process_safely(process)
+        stderr_task.cancel()
+
+
 @lab_scoped
 async def stream_codex(prompt: str, model: str = None, session_id: str = None, is_chat: bool = False, usage_label: str = None, effort_override: str = None, image_path: str = None, fresh_prompt: str = None) -> AsyncGenerator[str, None]:
     from services.lab import settings as lab_settings
@@ -2091,10 +2249,8 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
 
     """Codex CLI(`codex exec`)로 번역/채팅/인사이트를 생성합니다.
 
-    codex exec --json은 claude/antigravity와 달리 토큰 단위 스트리밍을 제공하지
-    않고, 한 턴이 끝나면 완성된 메시지를 item.completed 이벤트 하나로 통째로
-    내려준다. 그래서 응답을 받은 뒤 작은 조각으로 나눠 짧은 지연을 두고
-    순차적으로 yield해 다른 provider와 동일한 점진적 스트리밍 UX를 흉내낸다.
+    codex exec --json은 한 턴이 끝나면 완성된 메시지를 통째로 내려준다. 답을 바로 보여 주는
+    호출(live_tokens)은 codex app-server로 묻고, 그 방식을 못 쓰는 버전이면 exec로 답한다.
     """
     import asyncio
     import os
@@ -2135,6 +2291,14 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
         effort_level = _map_cli_effort("codex", model_name, effort_level) or effort_level
 
     ephemeral = is_ephemeral_session(session_id)
+    live = _live_output.get()
+    # 코딩 에이전트 기본 지침 대신 출력 지침을 쓰고(실측 15.2k→11.8k token) 사용자 hook을
+    # 끈다. 값이 TOML로 안 읽히면 문자열로 쓰이므로 경로를 그대로 넘긴다. 모르는 key는
+    # 구버전이 무시하므로 프롬프트 앞 출력 지침(output_guide)은 그대로 둔다.
+    config_args = ["-c", f"model_instructions_file={_cli_support_file('codex_instructions.md', _CLI_OUTPUT_GUIDE)}",
+                   "-c", "features.hooks=false"]
+    if effort_level:
+        config_args += ["-c", f"model_reasoning_effort={effort_level}"]
 
     def build_cmd(resume_id, use_ephemeral_flag=True):
         cmd = [codex_path, "exec"]
@@ -2146,16 +2310,9 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
         # 혹시라도 모델이 툴을 사용하려 들 경우를 대비해 read-only 샌드박스로 제한한다.
         # (`-s/--sandbox`는 `codex exec resume` 서브커맨드에서는 지원되지 않으므로,
         # resume에도 공통으로 통하는 `-c sandbox_mode=` config override를 사용한다.)
-        cmd += ["--json", "--skip-git-repo-check", "-c", "sandbox_mode=read-only"]
-        # 코딩 에이전트 기본 지침 대신 출력 지침을 쓰고(실측 15.2k→11.8k token) 사용자 hook을
-        # 끈다. 값이 TOML로 안 읽히면 문자열로 쓰이므로 경로를 그대로 넘긴다. 모르는 key는
-        # 구버전이 무시하므로 프롬프트 앞 출력 지침(output_guide)은 그대로 둔다.
-        cmd += ["-c", f"model_instructions_file={_cli_support_file('codex_instructions.md', _CLI_OUTPUT_GUIDE)}",
-                "-c", "features.hooks=false"]
+        cmd += ["--json", "--skip-git-repo-check", "-c", "sandbox_mode=read-only", *config_args]
         if model_name:
             cmd += ["-m", model_name]
-        if effort_level:
-            cmd += ["-c", f"model_reasoning_effort={effort_level}"]
         # codex CLI는 -i/--image로 로컬 이미지 파일을 프롬프트에 직접 첨부하는
         # 기능을 공식 지원한다(exec, exec resume 서브커맨드 모두). agy처럼 모델이
         # 파일 도구로 직접 열어보게 유도할 필요 없이, CLI 자체가 이미지를 읽어
@@ -2184,16 +2341,55 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
         output_guide = f"{_CLI_OUTPUT_GUIDE}\n\n"
         encoded_prompt = f"{output_guide}{catchup_prefix}{prompt}".encode("utf-8")
 
+        def start_new_thread():
+            # 새 thread는 이전 대화를 모르므로 Claude Code 경로와 같이
+            # 플래그를 버리고 전체 프롬프트·채팅 이력으로 시작한다.
+            nonlocal thread_id, prompt, catchup_prefix, encoded_prompt
+            thread_id = None
+            _forget_native_session(session_id, "codex")
+            if fresh_prompt:
+                prompt = fresh_prompt
+            if is_chat and not catchup_prefix:
+                catchup_prefix = _build_catchup_prefix(session_id)
+            encoded_prompt = f"{output_guide}{catchup_prefix}{prompt}".encode("utf-8")
+
         for attempt in range(2):
+            if live:
+                turn = {}
+                async for token in _codex_live_turn(
+                    [codex_path, "app-server", *config_args], env, session_cwd, model_name, effort_level,
+                    thread_id, ephemeral, encoded_prompt.decode("utf-8"), image_path, turn,
+                ):
+                    yield token
+                if turn.get("done"):
+                    _record_cli_call("codex", model_name, usage_label, is_chat, turn.get("usage"))
+                    if session_id:
+                        save_provider_session_meta(session_id, provider="codex", conversation_id=turn["thread_id"],
+                                                   thread_usage=turn.get("thread_usage"))
+                    return
+                reason = turn.get("error") or ""
+                if turn.get("begun"):
+                    logger.error(f"Codex CLI 실패(app-server): {reason[:500]}")
+                    raise provider_error(
+                        "Codex", f"Codex CLI 실행 실패: {reason.strip()[:500] or '알 수 없는 오류'}",
+                        reason, fallback="cli_execution_failed",
+                    )
+                if attempt == 0 and thread_id and "no rollout found" in reason:
+                    start_new_thread()
+                    continue
+                logger.warning(f"Codex app-server를 쓸 수 없어 exec로 답합니다: {reason[:300]}")
+                live = False
             cmd = build_cmd(thread_id, use_ephemeral_flag)
+            process = None
             try:
-                process = await asyncio.create_subprocess_exec(
-                    *_exec_args(cmd),
+                process = await _spawn_cli(
+                    "Codex", cmd,
                     stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     env=env,
-                    cwd=session_cwd
+                    cwd=session_cwd,
+                    limit=CLI_LINE_LIMIT,
                 )
                 stderr_task = _start_stderr_drain(process)
 
@@ -2204,6 +2400,7 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
                 new_thread_id = None
                 message_parts = []
                 turn_usage = {}
+                reported_error = ""  # codex --json은 한도·모델·버전 오류를 stderr가 아니라 이벤트로 알린다
 
                 while True:
                     line = await _readline_with_timeout(process, label="Codex CLI")
@@ -2221,6 +2418,9 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
                         new_thread_id = event.get("thread_id")
                     elif ev_type == "turn.completed":
                         turn_usage = event.get("usage") or {}
+                    elif ev_type in ("error", "turn.failed"):
+                        failure = event.get("error") if isinstance(event.get("error"), dict) else event
+                        reported_error = str(failure.get("message") or reported_error)
                     elif ev_type == "item.completed":
                         item = event.get("item") or {}
                         if item.get("type") == "agent_message":
@@ -2233,21 +2433,25 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
 
                 if process.returncode == 0 and final_text:
                     # codex의 input_tokens는 캐시에서 읽은 것(cached_input_tokens)을 포함한다.
-                    _record_cli_call("codex", model_name, usage_label, is_chat, {
-                        "input_tokens": turn_usage.get("input_tokens"),
-                        "output_tokens": turn_usage.get("output_tokens"),
-                        "cache_read_tokens": turn_usage.get("cached_input_tokens"),
-                        "cache_write_tokens": turn_usage.get("cache_write_input_tokens"),
-                    } if turn_usage else None)
-                    CHUNK_SIZE = 24
-                    for i in range(0, len(final_text), CHUNK_SIZE):
-                        yield final_text[i:i + CHUNK_SIZE]
-                        await asyncio.sleep(0.012)
-
+                    thread_usage = {
+                        "input_tokens": turn_usage.get("input_tokens") or 0,
+                        "output_tokens": turn_usage.get("output_tokens") or 0,
+                        "cache_read_tokens": turn_usage.get("cached_input_tokens") or 0,
+                        "cache_write_tokens": turn_usage.get("cache_write_input_tokens") or 0,
+                    } if turn_usage else None
+                    usage = thread_usage
+                    if usage and thread_id:
+                        # exec는 이 질문이 아니라 이어받은 대화 전체의 합계를 알려 준다. 앞선 합계를
+                        # 모르는 대화(이전 버전에서 시작)는 이번 한 번만 호출 수로 기록한다.
+                        before = provider_meta.get("thread_usage")
+                        usage = {key: max(0, count - before[key]) for key, count in usage.items()} if before else None
+                    _record_cli_call("codex", model_name, usage_label, is_chat, usage)
+                    yield final_text
                     if session_id:
                         # resume한 기존 thread는 new_thread_id 이벤트가 없을 수 있어도,
                         # 이 provider가 마지막으로 사용됐다는 정보는 갱신해야 한다.
-                        save_provider_session_meta(session_id, provider="codex", conversation_id=new_thread_id)
+                        save_provider_session_meta(session_id, provider="codex", conversation_id=new_thread_id,
+                                                   thread_usage=thread_usage)
                     return
 
                 stderr_out = await _finish_stderr_drain(stderr_task)
@@ -2259,33 +2463,31 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
                     and thread_id
                     and ("no rollout found" in stderr_out or "thread/resume" in stderr_out)
                 ):
-                    # 새 thread는 이전 대화를 모르므로 Claude Code 경로와 같이
-                    # 플래그를 버리고 전체 프롬프트·채팅 이력으로 시작한다.
-                    thread_id = None
-                    _forget_native_session(session_id, "codex")
-                    if fresh_prompt:
-                        prompt = fresh_prompt
-                    if is_chat and not catchup_prefix:
-                        catchup_prefix = _build_catchup_prefix(session_id)
-                    encoded_prompt = f"{output_guide}{catchup_prefix}{prompt}".encode("utf-8")
+                    start_new_thread()
                     continue
                 # --ephemeral을 모르는 구버전 codex는 플래그 없이 1회 재시도한다.
                 if not final_text and attempt == 0 and ephemeral and "--ephemeral" in stderr_out:
                     use_ephemeral_flag = False
                     continue
 
-                logger.error(f"Codex CLI 실패: code={process.returncode} stderr={stderr_out}")
+                logger.error(f"Codex CLI 실패: code={process.returncode} error={reported_error[:500]} stderr={stderr_out}")
                 # 실패를 조용히 삼키고 그냥 return하면, 호출부는 빈 결과를 "정상
                 # 번역 완료"로 착각해 빈 문자열을 캐시에 영구 저장해버린다.
                 # 예외를 던져서 라우터/job 쪽의 기존 실패 처리 로직(에러 응답,
                 # failed_pages 기록 등)이 실제로 작동하게 한다.
-                raise RuntimeError(
+                raise provider_error(
+                    "Codex",
                     f"Codex CLI 실행 실패 (code={process.returncode}): "
-                    f"{stderr_out.strip()[:500] or '알 수 없는 오류'}"
+                    f"{(reported_error or stderr_out).strip()[:500] or '알 수 없는 오류'}",
+                    reported_error, stderr_out, fallback="cli_execution_failed", exit_code=process.returncode,
                 )
             except Exception as e:
                 logger.error(f"Codex CLI 실행 예외: {e}")
                 raise
+            finally:
+                # 사용자가 답을 멈추면 CLI도 함께 끝낸다. 두면 끝까지 답을 만들며 사용량을 쓴다.
+                if process is not None and process.returncode is None:
+                    await _kill_process_safely(process)
 
 
 def translation_session_id(doc_id: str) -> str:
@@ -2416,7 +2618,8 @@ def _write_session_meta(path: str, data: dict) -> None:
     atomic_write_text(path, json.dumps(data))
 
 
-def save_provider_session_meta(session_id: str, provider: str, conversation_id: str = None) -> None:
+def save_provider_session_meta(session_id: str, provider: str, conversation_id: str = None,
+                               thread_usage: Optional[dict] = None) -> None:
     """특정 provider의 세션만 갱신하고 다른 provider 항목은 보존합니다."""
     if not session_id or not provider or is_ephemeral_session(session_id):
         return
@@ -2425,7 +2628,11 @@ def save_provider_session_meta(session_id: str, provider: str, conversation_id: 
             existing = _load_session_meta(session_id) or {"providers": {}}
             provider_meta = existing.setdefault("providers", {}).setdefault(provider, {})
             if conversation_id:
+                if conversation_id != provider_meta.get("conversation_id"):
+                    provider_meta.pop("thread_usage", None)
                 provider_meta["conversation_id"] = conversation_id
+            if thread_usage:
+                provider_meta["thread_usage"] = thread_usage
             existing["last_provider"] = provider
             _write_session_meta(_ai_session_meta_path(session_id), existing)
     except Exception as e:
@@ -2750,8 +2957,8 @@ async def stream_antigravity(
             init_cmd.extend(["--print", init_prompt])
 
             try:
-                init_proc = await asyncio.create_subprocess_exec(
-                    *_exec_args(init_cmd),
+                init_proc = await _spawn_cli(
+                    "Antigravity", init_cmd,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     env=get_agy_env(),
@@ -2822,8 +3029,8 @@ async def stream_antigravity(
     cmd.extend(["--print", guided_prompt])
 
     try:
-        process = await asyncio.create_subprocess_exec(
-            *_exec_args(cmd),
+        process = await _spawn_cli(
+            "Antigravity", cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=get_agy_env(),
@@ -2874,11 +3081,11 @@ async def stream_antigravity(
                     yield token
                 return
             logger.error(f"Antigravity CLI 실패: code={process.returncode} stderr={stderr_out[:500]}")
-            raise GenerationError(
-                "cli_execution_failed",
+            raise provider_error(
+                "Antigravity",
                 f"Antigravity CLI 실행 실패 (code={process.returncode}): "
                 f"{stderr_out.strip()[:500] or '알 수 없는 오류'}",
-                exit_code=process.returncode,
+                stderr_out, fallback="cli_execution_failed", exit_code=process.returncode,
             )
         if session_id:
             # 이미 존재하던 conversation을 resume한 호출도 마지막 provider를

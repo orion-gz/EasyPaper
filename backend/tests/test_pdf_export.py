@@ -484,3 +484,30 @@ def test_export_annotated_pdf_uses_resolved_target_lang_when_omitted(test_client
     assert res.status_code == 200
     assert captured["target_lang"] == "ja"
     assert captured["translations"] == {"1": "日本語のキャッシュ翻訳"}
+
+
+def test_building_the_pdf_does_not_block_other_requests(test_client, isolated_dirs, monkeypatch):
+    import asyncio
+    import services.pdf_export as pdf_export
+
+    pdf_file = isolated_dirs["library_dir"] / "doc-exp-thread" / "document.pdf"
+    pdf_file.parent.mkdir(parents=True, exist_ok=True)
+    doc_pdf = fitz.open()
+    doc_pdf.new_page()
+    doc_pdf.save(str(pdf_file))
+    doc_pdf.close()
+    isolated_dirs["db"].db_save_document("doc-exp-thread", "testuser", "paper.pdf", str(pdf_file), 1, {"title": "Paper"})
+
+    on_event_loop = []
+
+    def fake_generate(*_args, **_kwargs):
+        try:
+            asyncio.get_running_loop()
+            on_event_loop.append(True)
+        except RuntimeError:
+            on_event_loop.append(False)
+        return b"%PDF-1.4\n%%EOF"
+
+    monkeypatch.setattr(pdf_export, "generate_annotated_pdf", fake_generate)
+    assert test_client.post("/api/library/doc-exp-thread/export-pdf", json={}).status_code == 200
+    assert on_event_loop == [False]

@@ -5,6 +5,8 @@ import re
 from functools import lru_cache
 from typing import List, Dict, Any, Optional, Sequence, Tuple
 
+from services.pdf_layout import ascii_roman
+
 
 def extract_pages(
     pdf_path: str,
@@ -1229,12 +1231,24 @@ _ROMAN_NUMERAL_RE = r"(?=[MDCLXVI])M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:
 # "Table N"으로 시작하는 문장(번호 뒤에 소문자 동사가 곧장 이어짐)은 캡션이
 # 아니므로 걸러내야 한다. re.IGNORECASE가 걸린 상태에서도 이 판별만은
 # 대소문자를 구분해야 하므로 (?-i:...)로 지역 범위에서 대소문자 구분을 켠다.
-_CAPTION_FOLLOW_RE = r"(?=\s*(?:[:.\-–—*|♦]|$|(?-i:[A-Z0-9])))"
+# 한국어 캡션은 구두점 없이 한글 제목이 이어지거나("표 1 실험 결과") 번호를 괄호로
+# 감싼다("[표 1] 실험 결과", "<그림 2-1> 모형"). 번호 뒤에 조사가 오면 본문 문장이다
+# ("표 1은 ...", "[그림 1]과 같이"). 둥근 괄호는 본문 참조 "(Figure 1)"과 구분되지
+# 않아 인정하지 않는다.
+_CAPTION_PARTICLE_RE = (
+    r"(?:(?:에서|에|까지|부터|으로|로|과|와|보다|처럼)(?:은|는|도|만|의)?"
+    r"|은|는|이|가|을|를|의|도|만|및|참[조고])(?![가-힣])"
+)
+_CAPTION_FOLLOW_RE = (
+    r"(?=\s*(?:[:.\-–—*|♦]|$|(?-i:[A-Z0-9]))"
+    rf"|\s+(?!{_CAPTION_PARTICLE_RE})[가-힣]"
+    rf"|\s*[\]>〉》】]\s*(?:[:.\-–—*|♦]|$|(?-i:[A-Z0-9])|(?!{_CAPTION_PARTICLE_RE})[가-힣]))"
+)
 # Keep appendix identifiers distinct from subfigure suffixes and Roman numerals.
-_CAPTION_NUMBER_RE = rf"(?:(?:[A-Z][.．\-‐‑–—−:_]?)?\d+(?:[.．\-‐‑–—−:_]\d+)*|{_ROMAN_NUMERAL_RE}(?![A-Z]))"
+_CAPTION_NUMBER_RE = rf"(?:(?:{_ROMAN_NUMERAL_RE}[.．\-‐‑–—−:_]|[A-Z][.．\-‐‑–—−:_]?)?\d+(?:[.．\-‐‑–—−:_]\d+)*|{_ROMAN_NUMERAL_RE}(?![A-Z]))"
 _CAPTION_SUBFIG_RE = r"(?:[A-Z](?![A-Z0-9]|\.\d)|\s*\(\s*[A-Z](?:\s*[-–—,]\s*[A-Z])*\s*\))"
 _CAPTION_RE = re.compile(
-    rf"^\s*(Fig(?:ure)?|그림|Tab(?:le)?)[.．]?\s*({_CAPTION_NUMBER_RE})(?![.．‐‑–—−:_-]\d)"
+    rf"^\s*(?:[\[<〈《【]\s*)?(Fig(?:ure)?|그림|Tab(?:le)?|표)[.．]?\s*({_CAPTION_NUMBER_RE})(?![.．‐‑–—−:_-]\d)"
     rf"(?:{_CAPTION_SUBFIG_RE})?(?![A-Z0-9]|[.．‐‑–—−:_-]\d){_CAPTION_FOLLOW_RE}", re.IGNORECASE
 )
 # 수식 번호: 줄 끝에 "(3)"처럼 소괄호 숫자(또는 로마 숫자)만 단독으로 오는 경우만
@@ -1395,7 +1409,7 @@ def _normalize_caption_number(number: str) -> str:
 def _match_label_from_caption_text(caption_text: Optional[str]) -> "tuple[Optional[str], Optional[str]]":
     if not caption_text:
         return None, None
-    m = _CAPTION_RE.match(re.sub(r"\*+", "", caption_text))
+    m = _CAPTION_RE.match(ascii_roman(re.sub(r"\*+", "", caption_text)))
     if not m or not m.group(2):
         return None, None
     kind = "Figure" if m.group(1).lower() in {"fig", "figure", "그림"} else "Table"
@@ -1466,13 +1480,19 @@ def _run_mineru(pdf_path: str) -> tuple:
     with open(pdf_path, "rb") as f:
         pdf_bytes = f.read()
 
+    # reparse._worker_command picks the model for the document's language, except for a scan.
+    language = os.environ.get("EASYPAPER_MINERU_LANGUAGE") or "en"
+    if language == "auto":
+        from services.ocr_language import scan_model
+        language = scan_model(pdf_path)
+
     pdf_file_name = "doc"
     with tempfile.TemporaryDirectory() as tmp_dir:
         do_parse(
             output_dir=tmp_dir,
             pdf_file_names=[pdf_file_name],
             pdf_bytes_list=[pdf_bytes],
-            p_lang_list=["en"],
+            p_lang_list=[language],
             backend="pipeline",
             f_draw_layout_bbox=False,
             f_draw_span_bbox=False,
@@ -1583,7 +1603,7 @@ def _find_page_captions(page: "fitz.Page") -> List[Dict[str, Any]]:
         for i, plain_text in enumerate(plain_line_texts):
             if not plain_text:
                 continue
-            m = _CAPTION_RE.match(plain_text)
+            m = _CAPTION_RE.match(ascii_roman(plain_text))
             # 로마 숫자 대안 분기(_ROMAN_NUMERAL_RE)는 lookahead만으로는 빈 문자열
             # 매칭을 완전히 막지 못한다 - "Table Introduction..."처럼 로마 숫자
             # 글자(I/V/X/L/C/D/M)로 시작하는 일반 단어가 뒤따르면 숫자 그룹이
@@ -2197,6 +2217,26 @@ def _has_caption_between(y0: float, y1: float, captions: List[Dict[str, Any]]) -
     return False
 
 
+def upright_page(doc, index: int):
+    """Return page ``index`` in its displayed orientation, plus documents to close.
+
+    PyMuPDF reports text, images and drawings of a rotated page in unrotated
+    coordinates while ``page.rect`` is already rotated, so every region of such
+    a page would land in the wrong place. A rotated page is redrawn once,
+    upright; other pages are returned untouched.
+    """
+    page = doc[index]
+    if not page.rotation:
+        return page, ()
+    single = fitz.open()
+    single.insert_pdf(doc, from_page=index, to_page=index)
+    single[0].set_rotation(0)
+    upright = fitz.open()
+    target = upright.new_page(width=page.rect.width, height=page.rect.height)
+    target.show_pdf_page(target.rect, single, 0, rotate=-page.rotation)
+    return target, (upright, single)
+
+
 def _attach_pdf_figure_captions(pdf_path, regions):
     """Recover missing engine captions from adjacent PDF text on the same page."""
     pending = {}
@@ -2212,16 +2252,18 @@ def _attach_pdf_figure_captions(pdf_path, regions):
         return regions
     with fitz.open(pdf_path) as doc:
         for number, figures in pending.items():
-            page = doc[number - 1]
+            page, copies = upright_page(doc, number - 1)
+            page_rect = page.rect
             used = known_labels.get(number, set())
             captions = [cap for cap in _find_page_captions(page)
                         if cap["label"].startswith("Figure ") and cap["label"] not in used]
+            for copy in copies:
+                copy.close()
             candidates = []
             for figure in figures:
                 x, y = figure["left"], figure["top"]
                 rect = fitz.Rect(x, y, x + figure["width"], y + figure["height"])
-                rect *= fitz.Matrix(page.rect.width / 100, page.rect.height / 100)
-                rect *= page.derotation_matrix
+                rect *= fitz.Matrix(page_rect.width / 100, page_rect.height / 100)
                 for cap in captions:
                     match = _match_caption_for_rect(rect, [cap])
                     if match["label"]:
@@ -2324,7 +2366,7 @@ def _extract_pdf_images_impl(
     # ── 1단계: 대상 페이지의 캡션과 후보 사각형을 먼저 수집 ──
     pages_data = []
     for page_num in target_pages:
-        page = doc[page_num]
+        page, copies = upright_page(doc, page_num)
         page_width = page.rect.width
         page_height = page.rect.height
         if page_width == 0 or page_height == 0:
@@ -2332,6 +2374,7 @@ def _extract_pdf_images_impl(
             continue
 
         page_captions = _find_page_captions(page)
+        page_equations = _find_page_equations(page)
         raw_rects = []
 
         # pdfplumber 엔진인 경우 표(Table) 영역 추적 추가
@@ -2361,7 +2404,10 @@ def _extract_pdf_images_impl(
         # 2-1. 내장 테이블 Finder 감지
         try:
             from services.pdf_tables import page_table_bboxes
-            for x0, y0, x1, y1 in page_table_bboxes(page, pdf_path):
+            # The shared cache holds unrotated coordinates; an upright copy has its own.
+            table_boxes = [table.bbox for table in page.find_tables().tables] if copies \
+                else page_table_bboxes(page, pdf_path)
+            for x0, y0, x1, y1 in table_boxes:
                 if x1 - x0 >= 15 and y1 - y0 >= 15:
                     raw_rects.append([x0, y0, x1, y1])
         except Exception:
@@ -2466,19 +2512,20 @@ def _extract_pdf_images_impl(
         # 3. 바운딩 박스 그룹화 (인접 임계값을 4.0포인트로 대폭 좁혀서 과도하게 커지는 현상 방지)
         merged_rects = merge_bboxes(raw_rects, threshold=4.0)
 
-        pages_data.append((page_num, page_width, page_height, page_captions, merged_rects))
+        for copy in copies:
+            copy.close()
+        pages_data.append((page_num, page_width, page_height, page_captions, page_equations, merged_rects))
 
     # ── 방향 확정: 문서 전체의 Table 캡션/사각형 배치를 보고 한 번만 결정한다 ──
     table_caption_below = _resolve_table_caption_direction(
-        [(pd[3], pd[4]) for pd in pages_data if pd is not None]
+        [(pd[3], pd[5]) for pd in pages_data if pd is not None]
     )
 
     # ── 2단계: 확정된 방향으로 실제 매칭·그룹화·출력 ──
     for entry in pages_data:
         if entry is None:
             continue
-        page_num, page_width, page_height, page_captions, merged_rects = entry
-        page = doc[page_num]
+        page_num, page_width, page_height, page_captions, page_equations, merged_rects = entry
 
         # 4. 캡션 매칭 - 그림이 여러 서브플롯(sub-panel)으로 나뉘어 그려진
         # 경우(예: "왼쪽/오른쪽" 두 그래프로 구성된 Figure), 각 서브플롯이
@@ -2595,7 +2642,7 @@ def _extract_pdf_images_impl(
         # 5. 번호 매겨진 수식 - 그림/표와 달리 별도 그래픽 영역이 아니라 텍스트 한
         # 줄이므로, 위의 40pt 최소 크기 필터를 거치지 않고 그 줄의 bbox에 작은
         # 패딩만 적용해 바로 추가한다.
-        for eq in _find_page_equations(page):
+        for eq in page_equations:
             ex0, ey0, ex1, ey1 = eq["bbox"]
             x0 = max(0.0, ex0 - 4.0)
             y0 = max(0.0, ey0 - 4.0)

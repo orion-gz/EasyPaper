@@ -39,12 +39,13 @@ export function createGraphAdapter({ graph, composerTools = null }) {
       return context.papers?.length ? t('chat:page.scopeSelected', { count: context.papers.length }) : t('chat:graph.scopeOverview')
     },
     starterPrompt: (target, options) => (contextOf(options).nodeLabel ? t('chat:graph.starterNode') : t('chat:graph.starterOverview')),
-    stream({ conversationId, newConversation, messages, context = {}, onToken, onDone, onError, onEvent }) {
+    stream({ conversationId, newConversation, regenerateId, messages, context = {}, onToken, onDone, onError, onEvent }) {
       const requestedSkills = context.requestedSkills ?? context.requested_skills
       return streamGraphChatAPI({
         kind: 'graph',
         conversation_id: conversationId || undefined,
         new_conversation: newConversation || undefined,
+        regenerate_message_id: regenerateId || undefined,
         messages,
         node_id: context.nodeId || null,
         node_type: context.nodeType || null,

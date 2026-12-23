@@ -123,6 +123,9 @@
   "notesDocumentNotesContentPlaceholder": "使用 Markdown 撰写文档级笔记…",
   "notesDocumentNotesSave": "保存",
   "notesDocumentNotesCancel": "取消",
+  "notesDocumentNotesDeleteConfirm": "确定要删除笔记“{{title}}”吗？此操作无法撤销。",
   "notesDocumentNotesRequired": "请输入标题或笔记内容。",
-  "notesDocumentNotesSaveFailed": "无法保存文档笔记。"
+  "notesDocumentNotesSaveFailed": "无法保存文档笔记。",
+  "notesSectionRef": "第 {{number}} 节",
+  "partialLoadFailed": "部分记录无法加载，显示的数字可能低于实际值。"
 }

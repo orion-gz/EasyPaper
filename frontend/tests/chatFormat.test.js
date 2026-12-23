@@ -37,6 +37,14 @@ test('verification citation_links attach evidence ids', () => {
   assert.match(html, /data-evidence-id="ev_abc"/)
 })
 
+test('without a page count only citations with known evidence become links', () => {
+  const verification = { citation_links: { 2: 'lib_a', 9: 'lib_gone' } }
+  const html = formatChatHtml('A [p.12] [p.3] [p.4]', { verification, evidence: [{ evidence_id: 'lib_a', page_num: 12 }] })
+  assert.equal(html.match(/<button/g).length, 1)
+  assert.match(html, /data-page-citation="12" data-evidence-id="lib_a"/)
+  assert.match(html, /\[p\.3\] \[p\.4\]/)
+})
+
 test('user image quote uses the caller-provided source and localizes fallback label', () => {
   const html = formatUserChatHtml('[인용된 이미지 (Page 3)|q1]\n\n질문:\nwhat', { imageSrc: id => `/x/${id}` })
   assert.match(html, /src="\/x\/q1"/)

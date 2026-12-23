@@ -140,31 +140,51 @@ export async function mountArticleViewer(options) {
   const deleteMemo = (key, id) => { const all = loadMemos(); all[key] = (all[key] || []).filter(item => item.id !== id); saveMemos(all) }
   restoreResources(root, loadAnnotations(), loadMemos(), renderMarkdown, deleteMemo)
 
+  // The element of this same page a link points to, if the saved copy has it.
+  const linkedElement = link => {
+    let url, source; try { source = new URL(manifest.source_url); url = new URL(link.getAttribute('href'), source) } catch { return null }
+    if (!url.hash || !snapshot.contains(link) || url.href.split('#')[0] !== source.href.split('#')[0]) return null
+    try { return snapshot.querySelector(`#${CSS.escape(decodeURIComponent(url.hash.slice(1)))}`) } catch { return null }
+  }
   const referencePreview = document.createElement('div'); referencePreview.className = 'article-reference-preview hidden'; document.body.appendChild(referencePreview)
   root.addEventListener('mouseover', event => {
     const link = event.target.closest('a[href]'); if (!link) return
-    let parsed; try { parsed = new URL(link.href, manifest.source_url) } catch { return }
-    if (parsed.hash) {
-      const target = root.querySelector(`#${CSS.escape(parsed.hash.slice(1))}`)
-      if (target) { referencePreview.replaceChildren(target.cloneNode(true)); referencePreview.classList.remove('hidden'); referencePreview.style.left = `${Math.min(event.clientX + 12, window.innerWidth - 380)}px`; referencePreview.style.top = `${Math.min(event.clientY + 12, window.innerHeight - 260)}px` }
-    }
+    const target = linkedElement(link)
+    if (target) { const copy = target.cloneNode(true); copy.removeAttribute('id'); referencePreview.replaceChildren(copy); referencePreview.classList.remove('hidden'); referencePreview.style.left = `${Math.min(event.clientX + 12, window.innerWidth - 380)}px`; referencePreview.style.top = `${Math.min(event.clientY + 12, window.innerHeight - 260)}px` }
   })
   root.addEventListener('mouseout', event => { if (event.target.closest('a[href]')) referencePreview.classList.add('hidden') })
-  root.addEventListener('click', event => { const link = event.target.closest('a[href]'); if (link && !link.hash) { link.target = '_blank'; link.rel = 'noopener noreferrer' } })
+  // Any other link leaves the app: opened in place it would replace the document tab.
+  root.addEventListener('click', event => {
+    const link = event.target.closest('a[href]'); if (!link) return
+    const target = linkedElement(link)
+    if (target) { event.preventDefault(); target.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+    else { link.target = '_blank'; link.rel = 'noopener noreferrer' }
+  })
 
   const selectionTools = document.createElement('div'); selectionTools.className = 'article-selection-tools hidden'
-  selectionTools.innerHTML = `<button type="button" data-action="highlight">${labels.highlight}</button><button type="button" data-action="underline">${labels.underline}</button><button type="button" data-action="memo">${labels.memo}</button>`; document.body.appendChild(selectionTools)
+  selectionTools.innerHTML = `<button type="button" data-action="highlight">${labels.highlight}</button><button type="button" data-action="underline">${labels.underline}</button><button type="button" data-action="memo">${labels.memo}</button><button type="button" data-action="remove">${labels.removeMark}</button>`; document.body.appendChild(selectionTools)
   for (const action of ['translate', 'explain']) {
     const button = document.createElement('button'); button.type = 'button'; button.dataset.action = action; button.dataset.i18n = `viewer:comfort.${action}`; button.textContent = t(button.dataset.i18n); selectionTools.prepend(button)
   }
+  // The highlight or underline last clicked; the same popover then offers only its removal.
+  let markedId = null
   const unsubscribePreferences = onReaderPreferences(() => { if (!readerFeatureEnabled('quickActions')) selectionTools.classList.add('hidden') })
   root.addEventListener('mouseup', event => {
     event.stopPropagation()
-    setTimeout(() => { const context = selectionContext(root); if (!context || !readerFeatureEnabled('quickActions')) { selectionTools.classList.add('hidden'); return }; selectionTools.classList.remove('hidden'); selectionTools.style.left = `${event.clientX}px`; selectionTools.style.top = `${event.clientY + 8}px` }, 0)
+    setTimeout(() => { const context = selectionContext(root); markedId = context ? null : event.target.closest('[data-annotation-id]')?.dataset.annotationId || null; if (!markedId && (!context || !readerFeatureEnabled('quickActions'))) { selectionTools.classList.add('hidden'); return }; selectionTools.querySelectorAll('[data-action]').forEach(button => { button.hidden = (button.dataset.action === 'remove') !== Boolean(markedId) }); selectionTools.classList.remove('hidden'); selectionTools.style.left = `${event.clientX}px`; selectionTools.style.top = `${event.clientY + 8}px` }, 0)
   })
   selectionTools.addEventListener('mousedown', event => event.preventDefault())
   selectionTools.addEventListener('click', event => {
-    const action = event.target.closest('[data-action]')?.dataset.action; const context = selectionContext(root); if (!action || !context) return
+    const action = event.target.closest('[data-action]')?.dataset.action
+    if (action === 'remove') {
+      const all = loadAnnotations()
+      for (const key of Object.keys(all)) all[key] = all[key].filter(item => item.id !== markedId)
+      saveAnnotations(all)
+      root.querySelectorAll(`[data-annotation-id="${CSS.escape(markedId)}"]`).forEach(mark => { const parent = mark.parentNode; mark.replaceWith(...mark.childNodes); parent.normalize() })
+      selectionTools.classList.add('hidden')
+      return
+    }
+    const context = selectionContext(root); if (!action || !context) return
     const key = `section_${context.unitIndex}`
     if (!readerFeatureEnabled('quickActions')) return
     if (action === 'translate' || action === 'explain') {

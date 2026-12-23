@@ -66,7 +66,9 @@ class _WindowJob:
     waste RAM/VRAM.
     """
 
-    def __init__(self, doc_id: str, identity: str, engine: str, pdf_path: str, pages: tuple[int, ...], cache_dir: str):
+    def __init__(self, doc_id: str, identity: str, engine: str, pdf_path: str, pages: tuple[int, ...], cache_dir: str,
+                 source_language: str | None = None):
+        self.source_language = source_language
         self.doc_id = doc_id
         self.identity = identity
         self.engine = engine
@@ -173,7 +175,7 @@ def _run_precise_window_job(job: _WindowJob) -> None:
                 subset.save(subset_path)
             if job.cancelled:
                 return
-            command, env = _worker_command(job.engine, subset_path, output_path)
+            command, env = _worker_command(job.engine, subset_path, output_path, job.source_language)
             with job._lock:
                 if job.cancelled:
                     return
@@ -243,6 +245,7 @@ def schedule_precise_window_job(
     pages: list[int],
     *,
     cache_dir: str | None = None,
+    source_language: str | None = None,
 ) -> _WindowJob | None:
     """Replace any older window extraction job for doc_id with the latest requested pages."""
     target_pages = tuple(sorted(set(pages)))
@@ -262,7 +265,7 @@ def schedule_precise_window_job(
             snap = existing.snapshot_progress()
             _stopping_window_jobs[doc_id] = existing
             _last_preempted_info[doc_id] = {**snap, "at": time.monotonic()}
-        job = _WindowJob(doc_id, identity, engine, pdf_path, target_pages, resolved_cache_dir)
+        job = _WindowJob(doc_id, identity, engine, pdf_path, target_pages, resolved_cache_dir, source_language)
         _active_window_jobs[doc_id] = job
     if prev_to_cancel is not None:
         prev_to_cancel.cancel()
@@ -372,6 +375,7 @@ def load_image_window(doc_id, doc, pdf_path, page, *, single=False):
                 bg_missing = [n for n in range(bg_start, bg_end + 1) if not cache_path(n).exists()]
                 job = schedule_precise_window_job(
                     doc_id, identity, engine, pdf_path, bg_missing, cache_dir=str(CACHE_DIR),
+                    source_language=doc.get("source_language"),
                 )
                 missing_provisional = [n for n in missing if not provisional_path(n).exists()]
                 if missing_provisional:
@@ -401,7 +405,7 @@ def load_image_window(doc_id, doc, pdf_path, page, *, single=False):
                             for n in missing:
                                 subset.insert_pdf(source, from_page=n - 1, to_page=n - 1)
                             subset.save(path)
-                        command, env = _worker_command(engine, path, output)
+                        command, env = _worker_command(engine, path, output, doc.get("source_language"))
                         result = subprocess.run([*command, "--images-only"], env=env,
                                                 capture_output=True, timeout=1800)
                         if result.returncode:

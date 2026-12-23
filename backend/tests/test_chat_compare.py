@@ -184,7 +184,7 @@ def test_compare_legacy_conversation_keeps_cmp_key(test_client, isolated_dirs, m
         "doc_ids": ["cmp-doc-a", "cmp-doc-b"], "conversation_id": legacy["id"],
         "messages": [{"role": "user", "content": "이어서"}]})
 
-    assert [n for n, _ in _events(res)][0] == "answer"
+    assert [n for n, _ in _events(res)][:2] == ["question", "answer"]
     assert seen["key"] == key
     assert [m["content"] for m in db.db_get_chat_history(key)] == ["예전 질문", "예전 답", "이어서", "Hello World"]
 

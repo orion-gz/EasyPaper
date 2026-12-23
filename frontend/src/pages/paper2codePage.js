@@ -35,6 +35,7 @@ import {
   commentsForTarget,
 } from '../paper2code/paper2codeModel.js'
 import { createPaper2CodeEditor } from '../paper2code/paper2codeEditor.js'
+import { fitsKeepalive } from '../keepalive.js'
 import { PAPER2CODE_DOC_HANDOFF_KEY, buildPaper2CodeRoute } from '../paper2code/paper2codeNav.js'
 
 const P2C_GEN_MODEL_KEY = 'easypaper_paper2code_gen_model'
@@ -486,6 +487,9 @@ export async function renderPaper2CodePage(host = {}) {
   await activeController.init()
 }
 
+const SAVE_RETRY_MS = 5000
+const SSE_RECONNECT_MS = 2000
+
 const docOfRoute = (route) => new URLSearchParams(String(route || '').split('?')[1] || '').get('doc')
 
 function mountPaper2CodePage(root, initialHost) {
@@ -510,7 +514,6 @@ function mountPaper2CodePage(root, initialHost) {
   let navOpen = safeStorageGet(storage, P2C_NAV_OPEN_KEY) !== 'false'
   let saveState = 'saved' // saved | saving | error
   let pendingSavePromise = null
-  let resetEpoch = 0
   let dirtyLive = false
   let selectionSnapshot = { code: '', lineStart: 1, lineEnd: 1 }
 
@@ -2468,11 +2471,12 @@ function mountPaper2CodePage(root, initialHost) {
     ) {
       return
     }
-    await flushActiveEditorSave()
-    if (destroyed) return
+    // No need to wait for the server: an unsaved edit stays in the loaded project.
+    editor?.flush?.()
     activeTarget = { type: nextTarget.type, conceptId: nextTarget.conceptId ?? null }
     commentsMenuOpen = false
-    saveState = 'saved'
+    const unsaved = unsavedEdits.get(editKey(activeTarget))
+    saveState = !unsaved ? 'saved' : (unsaved.failed ? 'error' : 'saving')
     host.onAiContextChange?.()
     const leftPane = stageAreaEl.querySelector('#p2c-left-pane')
     const centerPane = stageAreaEl.querySelector('#p2c-center-pane')
@@ -2505,84 +2509,132 @@ function mountPaper2CodePage(root, initialHost) {
       : (state === 'error' ? t('paper2code:center.saveFailed') : t('paper2code:center.saved'))
   }
 
+  // Edits the server has not confirmed yet, only the latest per concept or full example. They are
+  // sent one request at a time, so an older save can never land on top of a newer one.
+  const unsavedEdits = new Map()
+  let saveRetryTimer = null
+  let saveFailing = false
+  const editKey = ({ docId = selectedDocId, type, conceptId }) => [docId, type, conceptId || ''].join('/')
+
+  /** Shows an unsaved edit in the loaded project, so leaving and reopening the concept keeps it. */
+  function applyUnsavedEdit(edit) {
+    if (!projectState?.project || selectedDocId !== edit.docId) return
+    const userCode = edit.isReset ? null : edit.code
+    if (edit.type === 'full_example') {
+      projectState.project = { ...projectState.project, full_example_user_code: userCode }
+    } else {
+      projectState.concepts = (projectState.concepts || []).map((c) => (
+        c.id === edit.conceptId ? { ...c, user_code: userCode } : c
+      ))
+    }
+  }
+
+  function setLoadedProject(data) {
+    projectState = data
+    for (const edit of unsavedEdits.values()) applyUnsavedEdit(edit)
+  }
+
+  function saveUnsavedEdits() {
+    clearTimeout(saveRetryTimer)
+    saveRetryTimer = null
+    const previous = pendingSavePromise
+    const run = (async () => {
+      if (previous) await previous
+      for (const [key, edit] of [...unsavedEdits]) {
+        if (unsavedEdits.get(key) === edit) await sendEdit(key, edit)
+      }
+    })()
+    pendingSavePromise = run
+    return run.finally(() => {
+      if (pendingSavePromise === run) pendingSavePromise = null
+    })
+  }
+
+  async function sendEdit(key, edit) {
+    const isActive = () => {
+      const target = destroyed || selectedDocId !== edit.docId ? null : getActiveTargetData()
+      return Boolean(target) && editKey(target) === key
+    }
+    edit.sent = true
+    if (isActive()) updateSaveBadge('saving')
+    const options = edit.isReset
+      ? { reset: true, commentAnchors: edit.anchors }
+      : { userCode: edit.code, commentAnchors: edit.anchors }
+    let res
+    try {
+      res = edit.type === 'full_example'
+        ? await saveFullExampleCodeAPI(edit.docId, options)
+        : await saveConceptCodeAPI(edit.docId, edit.conceptId, options)
+    } catch (err) {
+      if (err?.status === 404 && edit.anchors.length) {
+        // A comment was deleted meanwhile; the code itself can still be saved.
+        edit.anchors = []
+        return sendEdit(key, edit)
+      }
+      edit.failed = true
+      if (destroyed) return
+      // 404: the concept is gone, because the code was generated again.
+      if (err?.status === 404) unsavedEdits.delete(key)
+      else if (!err?.status || err.status >= 500 || err.status === 401 || err.status === 429) {
+        saveRetryTimer ||= setTimeout(() => void saveUnsavedEdits(), SAVE_RETRY_MS)
+      }
+      if (isActive()) updateSaveBadge('error')
+      if (!saveFailing) toast(resolveTaskErrorMessage(err, t('paper2code:center.saveFailed')), 'error')
+      saveFailing = true
+      return
+    }
+
+    saveFailing = false
+    if (unsavedEdits.get(key) !== edit) return
+    unsavedEdits.delete(key)
+    if (destroyed || selectedDocId !== edit.docId || !projectState) return
+
+    if (Array.isArray(res.comments)) {
+      const otherComments = (projectState.comments || []).filter((c) => (
+        edit.type === 'full_example'
+          ? c.target_type !== 'full_example'
+          : !(c.target_type === 'concept' && c.p2c_concept_id === edit.conceptId)
+      ))
+      projectState.comments = [...otherComments, ...res.comments]
+    }
+    if (isActive()) {
+      if (Array.isArray(res.comments)) populateCommentsJumpMenu(res.comments)
+      dirtyLive = !edit.isReset
+      updateSaveBadge('saved')
+      stageAreaEl.querySelector('#p2c-edited-badge')?.classList.toggle('hidden', edit.isReset)
+      stageAreaEl.querySelector('#p2c-reset-code-btn')?.classList.toggle('hidden', edit.isReset)
+    }
+    const leftPane = stageAreaEl.querySelector('#p2c-left-pane')
+    if (leftPane) renderLeftPane(leftPane)
+  }
+
   async function handleEditorSave(nextCode, anchors) {
-    const targetDocId = selectedDocId
     const target = getActiveTargetData()
-    if (!targetDocId || !target || !projectState) return
-    const saveEpoch = resetEpoch
+    if (!selectedDocId || !target || !projectState) return
 
     const targetCommentIds = new Set(
       commentsForTarget(projectState.comments || [], target.type, target.conceptId).map((c) => c.id),
     )
-    const filteredAnchors = Array.isArray(anchors)
-      ? anchors
+    const edit = {
+      docId: selectedDocId,
+      type: target.type,
+      conceptId: target.conceptId,
+      code: nextCode,
+      isReset: nextCode === target.originalCode,
+      anchors: (Array.isArray(anchors) ? anchors : [])
         .filter((a) => a && a.id && targetCommentIds.has(a.id))
-        .map((a) => ({ id: a.id, line_start: a.line_start, line_end: a.line_end }))
-      : []
-
-    const isReset = nextCode === target.originalCode
-    const patchOpts = isReset
-      ? { reset: true, commentAnchors: filteredAnchors }
-      : { userCode: nextCode, commentAnchors: filteredAnchors }
-
-    updateSaveBadge('saving')
-
-    const runSave = (async () => {
-      try {
-        if (resetEpoch !== saveEpoch) return
-        const res = target.type === 'full_example'
-          ? await saveFullExampleCodeAPI(targetDocId, patchOpts)
-          : await saveConceptCodeAPI(targetDocId, target.conceptId, patchOpts)
-
-        if (destroyed || selectedDocId !== targetDocId || resetEpoch !== saveEpoch) return
-
-        // Update in-memory concept or project + comments
-        if (target.type === 'full_example') {
-          projectState.project = {
-            ...projectState.project,
-            full_example_user_code: res.full_example_user_code ?? (isReset ? null : nextCode),
-          }
-        } else {
-          projectState.concepts = (projectState.concepts || []).map((c) => (
-            c.id === target.conceptId
-              ? { ...c, user_code: res.user_code ?? (isReset ? null : nextCode) }
-              : c
-          ))
-        }
-
-        if (Array.isArray(res.comments)) {
-          const otherComments = (projectState.comments || []).filter((c) => (
-            target.type === 'full_example'
-              ? c.target_type !== 'full_example'
-              : !(c.target_type === 'concept' && c.p2c_concept_id === target.conceptId)
-          ))
-          projectState.comments = [...otherComments, ...res.comments]
-          populateCommentsJumpMenu(res.comments)
-        }
-
-        dirtyLive = !isReset
-        updateSaveBadge('saved')
-        const editedEl = stageAreaEl.querySelector('#p2c-edited-badge')
-        const resetEl = stageAreaEl.querySelector('#p2c-reset-code-btn')
-        if (editedEl) editedEl.classList.toggle('hidden', isReset)
-        if (resetEl) resetEl.classList.toggle('hidden', isReset)
-        const leftPane = stageAreaEl.querySelector('#p2c-left-pane')
-        if (leftPane) renderLeftPane(leftPane)
-      } catch (err) {
-        if (destroyed) return
-        updateSaveBadge('error')
-        toast(resolveTaskErrorMessage(err, t('paper2code:center.saveFailed')), 'error')
-      }
-    })()
-
-    pendingSavePromise = runSave
-    try {
-      await runSave
-    } finally {
-      if (pendingSavePromise === runSave) {
-        pendingSavePromise = null
-      }
+        .map((a) => ({ id: a.id, line_start: a.line_start, line_end: a.line_end })),
     }
+    unsavedEdits.set(editKey(edit), edit)
+    applyUnsavedEdit(edit)
+    await saveUnsavedEdits()
+  }
+
+  // The debounced edit still has to leave the window; one that cannot holds the window open instead.
+  const onBeforeUnload = (event) => {
+    editor?.flush?.()
+    const stuck = [...unsavedEdits.values()].some((edit) => edit.failed || !edit.sent || !fitsKeepalive(edit.code))
+    if (stuck) event.preventDefault()
   }
 
   async function handleResetCode(target) {
@@ -2599,7 +2651,7 @@ function mountPaper2CodePage(root, initialHost) {
     const resetBtnEl = stageAreaEl.querySelector('#p2c-reset-code-btn')
     if (resetBtnEl) resetBtnEl.disabled = true
     editor?.cancelPendingSave?.()
-    resetEpoch += 1
+    unsavedEdits.delete(editKey(target))
     if (pendingSavePromise) {
       try {
         await pendingSavePromise
@@ -2822,14 +2874,34 @@ function mountPaper2CodePage(root, initialHost) {
     renderCurrentStage()
 
     let terminalEvent = null
+    let follow = streamFn
+    let attempts = 0
+    const onEvent = (event) => {
+      const tType = event?.type
+      if (tType === 'complete' || tType === 'failed' || tType === 'cancelled' || tType === 'error') {
+        terminalEvent = event
+      }
+      attempts = 0
+      handleSseEvent(event, docId)
+    }
     try {
-      await streamFn(ctrl.signal, (event) => {
-        const tType = event?.type
-        if (tType === 'complete' || tType === 'failed' || tType === 'cancelled' || tType === 'error') {
-          terminalEvent = event
+      while (!terminalEvent) {
+        try {
+          await follow(ctrl.signal, onEvent)
+        } catch (err) {
+          // Only a lost connection is worth another try, not an answer that refuses the request.
+          const connectionLost = err instanceof TypeError || (follow !== streamFn && err?.status >= 500)
+          if (!connectionLost) throw err
         }
-        handleSseEvent(event, docId)
-      })
+        if (ctrl.signal.aborted || destroyed || selectedDocId !== docId) return
+        if (terminalEvent) break
+        // The run goes on in the server, so join it again; if it has ended, the server says how.
+        if (follow === streamFn) toast(t('errors:network'), 'warning')
+        await new Promise((resolve) => setTimeout(resolve, Math.min(30_000, SSE_RECONNECT_MS * 2 ** attempts)))
+        attempts += 1
+        if (ctrl.signal.aborted || destroyed || selectedDocId !== docId) return
+        follow = (signal, onStreamEvent) => subscribePaper2CodeEventsAPI(docId, { onEvent: onStreamEvent, signal })
+      }
     } catch (err) {
       if (ctrl.signal.aborted || err?.name === 'AbortError' || destroyed) return
       isStreamingProgress = false
@@ -2862,8 +2934,8 @@ function mountPaper2CodePage(root, initialHost) {
           : t('paper2code:progress.completedToast'),
         'success',
       )
-    } else {
-      toast(t('errors:network'), 'warning')
+      // The new example replaces the old one, along with any edit of it still waiting to be saved.
+      if (initialKind === 'paper2code_full_example') unsavedEdits.delete(editKey({ docId, type: 'full_example' }))
     }
 
     await flushActiveEditorSave()
@@ -3108,14 +3180,14 @@ function mountPaper2CodePage(root, initialHost) {
       const stillHasConcept = activeTarget.conceptId && concepts.some((c) => c.id === activeTarget.conceptId)
       if (hadActiveConceptEditor && stillHasConcept) {
         // Keep the user's active concept editor intact while updating full-example status in left nav & topbar.
-        projectState = projData
+        setLoadedProject(projData)
         renderTopbarState()
         const leftPane = stageAreaEl.querySelector('#p2c-left-pane')
         if (leftPane) renderLeftPane(leftPane)
         host.onAiContextChange?.()
         return
       }
-      projectState = projData
+      setLoadedProject(projData)
       if (preferTarget === 'full_example') {
         activeTarget = { type: 'full_example', conceptId: null }
       } else if (preferTarget === 'first_concept' || activeTarget.type !== 'full_example') {
@@ -3179,7 +3251,7 @@ function mountPaper2CodePage(root, initialHost) {
       const data = await fetchPaper2CodeProjectAPI(docId)
       if (destroyed || seq !== loadSequence || selectedDocId !== docId) return
 
-      projectState = data
+      setLoadedProject(data)
       const concepts = data?.concepts || []
       activeTarget = { type: 'concept', conceptId: concepts[0]?.id ?? null }
       if (data?.project) {
@@ -3288,6 +3360,7 @@ function mountPaper2CodePage(root, initialHost) {
   doc.addEventListener('click', onDocClick)
   doc.addEventListener('keydown', onDocKeyDown)
   doc.addEventListener('easypaper:locale-changed', onLocaleChanged)
+  globalThis.addEventListener?.('beforeunload', onBeforeUnload)
 
   navToggleBtn.addEventListener('click', () => setNavOpen(!navOpen))
   paperPickerBtn.addEventListener('click', (e) => {
@@ -3378,6 +3451,7 @@ function mountPaper2CodePage(root, initialHost) {
       doc.removeEventListener('click', onDocClick)
       doc.removeEventListener('keydown', onDocKeyDown)
       doc.removeEventListener('easypaper:locale-changed', onLocaleChanged)
+      globalThis.removeEventListener?.('beforeunload', onBeforeUnload)
       root.replaceChildren()
     },
   }

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 
 import config
+from services.pdf_layout import ascii_roman
 from services.reference_parser import document_regions
 
 VERSION = 1
@@ -24,26 +25,30 @@ _NON_RETRYABLE_BATCH_CODES = frozenset({
 })
 
 _LABEL_RE = re.compile(r"^(Figure|Table|Equation)\s+(\S.{0,70})$")
-_ROMAN_RE = r"(?-i:(?=[MDCLXVI])M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3}))(?![A-Za-z0-9]|\.\d)"
-_NUM_CORE_RE = r"(?:[A-Za-z][.．\-‐‑–—−:_]?)?\d+(?:[.．\-‐‑–—−:_]\d+)*"
+_ROMAN_BODY_RE = r"(?-i:(?=[MDCLXVI])M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3}))"
+_ROMAN_RE = rf"{_ROMAN_BODY_RE}(?![A-Za-z0-9]|\.\d)"
+_NUM_CORE_RE = rf"(?:{_ROMAN_BODY_RE}[.．\-‐‑–—−:_]|[A-Za-z][.．\-‐‑–—−:_]?)?\d+(?:[.．\-‐‑–—−:_]\d+)*"
 _SUBFIG_RE = r"(?:[A-Za-z](?![A-Za-z0-9]|\.\d)|\s*\(\s*[A-Za-z](?:\s*[-–—,]\s*[A-Za-z])*\s*\))"
 _SINGLE_ITEM_RE = rf"(?:{_NUM_CORE_RE}(?!\.\d)(?:{_SUBFIG_RE}|(?![A-Za-z0-9]))|{_ROMAN_RE})"
-_LIST_ITEM = rf"(?:\d{{1,3}}\s*[-–—]\s*\d{{1,3}}(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9])|{_SINGLE_ITEM_RE})"
-_LIST_TAIL = rf"(?:\s*(?:,\s*(?:and\s+)?|\s+and\s+|\s*&\s*){_LIST_ITEM})*"
+_LIST_ITEM = rf"(?:\d{{1,3}}\s*[-–—~∼〜～]\s*\d{{1,3}}(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9])|{_SINGLE_ITEM_RE})"
+_LIST_SEP_RE = r"\s*(?:,\s*(?:and\s+)?|\s+and\s+|\s*&\s*|(?:과|와|및)\s*)"
+_LIST_TAIL = rf"(?:{_LIST_SEP_RE}{_LIST_ITEM})*"
 _EQ_SINGLE_ITEM_RE = rf"(?:\(\s*{_NUM_CORE_RE}[a-z]?\s*\)|{_NUM_CORE_RE}[a-z]?(?!\.\d)(?![A-Za-z0-9]))"
-_EQ_LIST_ITEM = rf"(?:\(?\s*\d{{1,3}}\s*\)?\s*[-–—]\s*\(?\s*\d{{1,3}}\s*\)?(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9])|{_EQ_SINGLE_ITEM_RE})"
-_EQ_LIST_TAIL = rf"(?:\s*(?:,\s*(?:and\s+)?|\s+and\s+|\s*&\s*){_EQ_LIST_ITEM})*"
+_EQ_LIST_ITEM = rf"(?:\(?\s*\d{{1,3}}\s*\)?\s*[-–—~∼〜～]\s*\(?\s*\d{{1,3}}\s*\)?(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9])|{_EQ_SINGLE_ITEM_RE})"
+_EQ_LIST_TAIL = rf"(?:{_LIST_SEP_RE}{_EQ_LIST_ITEM})*"
+# "표 3개", "그림 2장" and "2020년" count things; they do not name one.
+_LIST_END_RE = r"(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9]|[개장종건년월일차배회명층점초분시쪽단]|가지|번째)"
 _KIND_PATTERNS = {
     "Figure": re.compile(
-        rf"(?<![A-Za-z0-9])(Figures?\b|Figs?\b|그림)[.．]?\s*({_LIST_ITEM}{_LIST_TAIL})(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9])",
+        rf"(?<![A-Za-z0-9])(Figures?\b|Figs?\b|(?<![가-힣])그림)[.．]?\s*({_LIST_ITEM}{_LIST_TAIL}){_LIST_END_RE}",
         re.IGNORECASE,
     ),
     "Table": re.compile(
-        rf"(?<![A-Za-z0-9])(Tables?\b|Tabs?\b)[.．]?\s*({_LIST_ITEM}{_LIST_TAIL})(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9])",
+        rf"(?<![A-Za-z0-9])(Tables?\b|Tabs?\b|(?<![가-힣])표)[.．]?\s*({_LIST_ITEM}{_LIST_TAIL}){_LIST_END_RE}",
         re.IGNORECASE,
     ),
     "Equation": re.compile(
-        rf"(?<![A-Za-z0-9])(Equations?\b|Eqns?\b|Eqs?\b|식)[.．]?\s*({_EQ_LIST_ITEM}{_EQ_LIST_TAIL})(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9])",
+        rf"(?<![A-Za-z0-9])(Equations?\b|Eqns?\b|Eqs?\b|(?<![가-힣])(?:수식|방정식|식))[.．]?\s*({_EQ_LIST_ITEM}{_EQ_LIST_TAIL}){_LIST_END_RE}",
         re.IGNORECASE,
     ),
 }
@@ -131,16 +136,16 @@ def _normalize_id_token(token: str) -> str:
 def _expand_identifiers(raw_list: str, keyword: str = "") -> set[str]:
     found: set[str] = set()
     is_plural = keyword.strip().rstrip(".").lower().endswith("s")
-    parts = re.split(r"\s*(?:,|;|&|\band\b)\s*", raw_list, flags=re.IGNORECASE)
+    parts = re.split(r"\s*(?:,|;|&|\band\b|과|와|및)\s*", raw_list, flags=re.IGNORECASE)
     for part in parts:
         token = part.strip().rstrip(".")
         if not token:
             continue
-        span = re.fullmatch(r"\(?\s*(\d{1,3})\s*\)?\s*([-–—])\s*\(?\s*(\d{1,3})\s*\)?", token)
+        span = re.fullmatch(r"\(?\s*(\d{1,3})\s*\)?\s*([-–—~∼〜～])\s*\(?\s*(\d{1,3})\s*\)?", token)
         if span:
             start, sep, end = int(span.group(1)), span.group(2), int(span.group(3))
             found.add(f"{start}-{end}")
-            if 0 <= end - start <= 30 and (is_plural or sep in ("–", "—") or (end - start) >= 2):
+            if 0 <= end - start <= 30 and (is_plural or sep != "-" or (end - start) >= 2):
                 found.update(str(n) for n in range(start, end + 1))
             continue
         norm = _normalize_id_token(token)
@@ -154,7 +159,7 @@ def _expand_identifiers(raw_list: str, keyword: str = "") -> set[str]:
 
 
 def _strip_markup(text: str) -> str:
-    cleaned = (text or "").replace("\ue000", "").replace("**", "")
+    cleaned = ascii_roman(text or "").replace("\ue000", "").replace("**", "")
     return re.sub(r"\s+", " ", cleaned).strip().lower()
 
 
@@ -198,6 +203,7 @@ def collect_figure_contexts(
     for page_num, _section, bibliography, text in document_regions(pages):
         if bibliography or not text:
             continue
+        text = ascii_roman(text)
         for match in pattern.finditer(text):
             if target_id not in _expand_identifiers(match.group(2), match.group(1)):
                 continue
@@ -246,7 +252,8 @@ def collect_equation_surrounding_context(
         with fitz.open(pdf_path) as pdf:
             if page_num < 1 or page_num > len(pdf):
                 return "", ""
-            page = pdf[page_num - 1]
+            from services.pdf_parser import upright_page
+            page, copies = upright_page(pdf, page_num - 1)
             pw = float(page.rect.width or 0)
             ph = float(page.rect.height or 0)
             if pw <= 0 or ph <= 0:
@@ -260,7 +267,10 @@ def collect_equation_surrounding_context(
             raw_blocks: list[tuple[float, float, float, float, str]] = []
             left_half_count = 0
             right_half_count = 0
-            for block in page.get_text("blocks") or []:
+            text_blocks = page.get_text("blocks") or []
+            for copy in copies:
+                copy.close()
+            for block in text_blocks:
                 if len(block) < 7 or block[6] != 0:
                     continue
                 bx0, by0, bx1, by1, raw_text = float(block[0]), float(block[1]), float(block[2]), float(block[3]), str(block[4] or "")

@@ -430,13 +430,43 @@ test('sending into a conversation whose paper was deleted shows the error and ke
   await expect(page.locator('.ai-panel-conv-title')).toHaveText('새 대화')
 })
 
-test('queued event shows the waiting label until the answer starts', async ({ page }) => {
+test('a failed answer explains the cause, links to the model settings and can be retried', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await setupPanel(page)
-  let pending = null
-  await page.route('**/api/chat/stream', route => { pending = route })
+  const failures = [
+    { code: 'quota_exceeded', params: { provider: 'Claude Code', reset_text: '3pm (UTC)' }, message: "Claude Code CLI 실행 실패 (code=1): You've hit your limit" },
+    { code: 'generation_failed', params: {}, message: 'something odd' },
+  ]
+  let sent = 0
+  await page.route('**/api/chat/stream', route => {
+    const failure = failures[sent++]
+    return route.fulfill({ contentType: 'text/event-stream', body: failure
+      ? sse([['error', failure], ['done', { failed: true }]]) : sse(answerFrames('Recovered')) })
+  })
   await openDoc(page, 'doc-A')
   await page.locator('#ai-panel-toggle').click()
+  await ask(page, 'Why?')
+  const card = page.locator('#ai-panel-messages .chat-error-card')
+  await expect(card.locator('.chat-error-title')).toHaveText('사용 한도에 도달했습니다')
+  await expect(card.locator('.chat-error-provider')).toHaveText('Claude Code')
+  await expect(card.locator('.chat-error-reset')).toContainText('3pm (UTC)')
+  await expect(card.locator('.chat-error-detail pre')).toBeHidden()  // known cause: raw text on demand
+  await card.locator('.chat-error-settings').click()
+  await expect(page.locator('#tab-model')).toBeVisible()
+  await page.locator('#close-settings-btn').click()
+
+  await card.locator('.chat-retry-message-btn').first().click()
+  await expect(card.locator('.chat-error-title')).toHaveText('알 수 없는 오류')
+  await expect(card.locator('.chat-error-detail pre')).toHaveText('something odd')
+  await expect(card.locator('.chat-error-detail pre')).toBeVisible()
+  await expect(card.locator('.chat-error-settings')).toHaveCount(0)
+  await card.locator('.chat-retry-message-btn').click()
+  await expect(assistant(page)).toHaveText(/Recovered/)
+  await expect(card).toHaveCount(0)
+})
+
+// Answer the next document chat by hand: __pushChat(text) sends SSE text, __endChat() closes the stream.
+async function controlChatStream(page) {
   await page.evaluate(() => {
     const original = window.fetch
     window.fetch = async (url, init) => {
@@ -449,12 +479,67 @@ test('queued event shows the waiting label until the answer starts', async ({ pa
       return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
     }
   })
+}
+
+test('queued event shows the waiting label until the answer starts', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  let pending = null
+  await page.route('**/api/chat/stream', route => { pending = route })
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await controlChatStream(page)
   await ask(page, 'Busy?')
   await page.evaluate(() => window.__pushChat('event: context\ndata: {"mode":"viewer"}\n\nevent: queued\ndata: {"reason":"provider_busy"}\n\n'))
   await expect(page.locator('#ai-panel-messages .temp-typing')).toContainText('대기')
   await page.evaluate(() => { window.__pushChat('event: answer\ndata: {"delta":"Done now"}\n\nevent: done\ndata: {}\n\n'); window.__endChat() })
   await expect(assistant(page)).toHaveText(/Done now/)
   expect(pending).toBeNull()
+})
+
+test('an answer that fails midway can be asked again and leaves no half answer behind', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  const asked = []
+  await page.route('**/api/chat/stream', route => {
+    asked.push(route.request().postDataJSON())
+    return route.fulfill({ contentType: 'text/event-stream', body: asked.length === 1
+      ? sse([['question', { message_id: 5 }], ['answer', { delta: 'Half of the ans' }], ['error', { message: 'something odd' }], ['done', { failed: true }]])
+      : sse([['question', { message_id: 5 }], ['answer', { delta: 'The whole answer' }], ['done', { answer_message_id: 6 }]]) })
+  })
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await ask(page, 'Why?')
+  const card = page.locator('#ai-panel-messages .chat-error-card')
+  await expect(card).toBeVisible()
+  await expect(assistant(page).first()).toContainText('Half of the ans')
+  await card.locator('.chat-retry-message-btn').click()
+  await expect(assistant(page)).toHaveCount(1)
+  await expect(assistant(page)).toContainText('The whole answer')
+  await expect(card).toHaveCount(0)
+  expect(asked[1].regenerate_message_id).toBe(5)
+  expect(asked[1].messages.map(message => message.role)).toEqual(['user'])
+})
+
+test('a live answer is replaced when the final checks change it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await controlChatStream(page)
+  await ask(page, 'Why?')
+  const push = frames => page.evaluate(text => window.__pushChat(text), sse(frames))
+  const thread = page.locator('#ai-panel-messages')
+  await push([['answer', { delta: 'Old claim [p.1]' }]])
+  await expect(thread).toContainText('Old claim')
+  await push([['answer', { delta: ' and more.' }]])
+  await expect(thread).toContainText('and more.')
+  await push([['answer_replace', { text: 'Old claim [unverified citation removed] and more.' }]])
+  await expect(thread).toContainText('Old claim [unverified citation removed] and more.')
+  await push([['done', { answer_message_id: 7 }]])
+  await page.evaluate(() => window.__endChat())
+  await expect(assistant(page)).toContainText('Old claim [unverified citation removed] and more.')
+  await expect(assistant(page)).toHaveCount(1)
 })
 
 test('opening a paper enters its most recent conversation', async ({ page }) => {

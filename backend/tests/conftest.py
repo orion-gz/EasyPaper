@@ -34,6 +34,14 @@ def _fresh_rate_limits():
     request_rate_limiter.reset()
 
 
+@pytest.fixture(autouse=True)
+def _server_is_running():
+    """A test that runs the app lifespan leaves the process marked as stopping."""
+    from services import document_tasks
+    yield
+    document_tasks.set_shutting_down(False)
+
+
 @pytest.fixture()
 def isolated_dirs(tmp_path, monkeypatch):
     """UPLOAD_DIR/LIBRARY_DIR/CACHE_DIR/DB_PATH를 임시 디렉터리로 격리한다."""

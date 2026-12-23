@@ -1,4 +1,5 @@
 import { createPromptEditor } from './promptEditor.js'
+import { createGlossarySettings } from './glossarySettings.js'
 import { renderOutlineTree } from './outlineTree.js'
 import { createAnnotationAnchor, resolveAnnotationAnchor } from './annotationAnchor.js'
 import { enhanceLibraryRow } from './libraryRowMenu.js'
@@ -93,7 +94,7 @@ import { parseStructuredVocabulary, renderStructuredVocabulary } from "./vocabul
 import { defaultDocumentType, loadDocumentTypeOptions, saveDocumentTypeOptions, CURRENT_ONBOARDING_VERSION, ONBOARDING_VERSION_KEY, CURRENT_UPDATE_ONBOARDING_VERSION, UPDATE_ONBOARDING_VERSION_KEY } from "./documentModes.js"
 import DOMPurify from 'dompurify'
 import { mountArticleViewer } from './articleViewer.js'
-import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, getFullChangelogAPI, listConversationsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
+import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, getFullChangelogAPI, listConversationsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, getGlossaryAPI, saveGlossaryAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
 import { sourceMappingRects, refreshTextLayerGeometry, loadPDF, renderScrollView, scrollToPage, reRenderAll, clearPdfTextRecoveryCache, getScale, getTotalPages, getPDFOutline, getPDFPageDimensions, renderFigureCrop, renderRegionDataUrl } from './pdfViewer.js'
 import { getPageCacheStats, clearAllPageCaches } from './pdfPageCache.js'
 import { invalidateLibraryGetCache, fetchLibrary, fetchLibraryDoc, fetchLibraryFolders, createLibraryFolder, updateLibraryFolder, deleteLibraryFolder, moveLibraryDocuments, deleteLibraryDoc, fetchLibraryTranslation, fetchLibraryDocImages, resolveFigureReference, updateLibraryDocMetadata, updateLibraryDocTitle, updateLibraryTranslation, fetchLibraryTrash, restoreLibraryDoc, emptyLibraryTrash, deleteLibraryDocPermanently, searchLibrary, exportAnnotatedPdf, fetchLibraryReferences, resolveLibraryReference, fetchPrimer, regeneratePrimer, fetchLibraryBibliography, fetchLibraryGraph, fetchGraphNodeQuestions, searchGraphNodes, upsertLibraryGraphLink, deleteLibraryGraphLink, respondLibraryGraphSuggestion, resyncLibraryGraph, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibraryHeatmapMatrix, fetchLibraryGaps, sendReadingHeartbeat, fetchPaperTagOntology, updatePaperTags, reclassifyPaperTags } from './library.js'
@@ -144,7 +145,7 @@ let readingHistoryPageModule = null
 let paper2codePageModule = null
 let aiChatsPageModule = null
 let aiPanelAdapters = null
-const confirmConversationDelete = message => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel') })
+const confirmConversationDelete = (message, options) => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel'), ...options })
 // `#chat?id=<doc>`: the AI Chats page opens that paper's latest conversation on its next render.
 let pendingChatDoc = null
 // The host owns shell policy; storage events also cover settings in reader frames.
@@ -1282,6 +1283,7 @@ function initializeSettingsInformationArchitecture() {
   for (const id of ['setting-source-lang', 'setting-target-lang', 'setting-default-reading-mode', 'setting-trans-style', 'setting-translation-mode', 'setting-easy-english-mode', 'setting-ignore-math']) {
     moveSettingsGroup(id, translationBody)
   }
+  moveSettingsGroup('setting-glossary', translationBody)
   moveSettingsGroup('setting-prompt-template', translationBody)
   $('tab-advanced')?.remove()
 
@@ -1316,7 +1318,7 @@ function initializeSettingsInformationArchitecture() {
   $('system-update-section')?.classList.add('settings-action-card')
   $('tauri-update-section')?.classList.add('settings-action-card')
   $('setting-skip-login-checkbox')?.closest('.form-group')?.classList.add('settings-action-card', 'settings-action-card-danger')
-  $('setting-prompt-template')?.closest('.form-group')?.classList.add('settings-stack-card')
+  for (const id of ['setting-glossary', 'setting-prompt-template']) $(id)?.closest('.form-group')?.classList.add('settings-stack-card')
   $('tab-info')?.querySelector('.form-group')?.classList.add('settings-action-card')
   $('change-credentials-form')?.querySelector('.form-actions')?.classList.add('settings-action-footer')
 
@@ -2424,14 +2426,19 @@ async function handleFiles(uploadItems, targetFolderId = null) {
     }
     if (result.document_mode === 'general' && getKeywordMode(result.document_mode) === 'auto' && result.total_pages > 20) {
       const languageOptions = getTranslationOptions(result.document_mode)
-      const estimate = await estimateInsightJobAPI(result.session_id, 'keywords', languageOptions.targetLang, languageOptions.sourceLang)
-      const confirmed = await showCustomConfirm(
-        `빈 페이지와 기존 캐시를 제외하고 최대 ${estimate.estimated_calls}회의 AI 호출이 예상됩니다. 전체 고급 어휘 생성을 시작할까요?`,
-        { title: '장문 어휘 생성', confirmText: '생성 시작', danger: false },
-      )
-      if (confirmed) {
-        await startInsightJobAPI(result.session_id, 'keywords', languageOptions.targetLang, languageOptions.sourceLang, true)
-        showInsightJobProgress(result.session_id, 'keywords', `${title} · 고급 어휘`)
+      try {
+        const estimate = await estimateInsightJobAPI(result.session_id, 'keywords', languageOptions.targetLang, languageOptions.sourceLang)
+        const confirmed = await showCustomConfirm(
+          `빈 페이지와 기존 캐시를 제외하고 최대 ${estimate.estimated_calls}회의 AI 호출이 예상됩니다. 전체 고급 어휘 생성을 시작할까요?`,
+          { title: '장문 어휘 생성', confirmText: '생성 시작', danger: false },
+        )
+        if (confirmed) {
+          await startInsightJobAPI(result.session_id, 'keywords', languageOptions.targetLang, languageOptions.sourceLang, true)
+          showInsightJobProgress(result.session_id, 'keywords', `${title} · 고급 어휘`)
+        }
+      } catch (error) {
+        // The upload itself is done: the remaining documents and the library still have to be updated.
+        showToast(error.message, 'error')
       }
     }
     saveDocumentTypeOptions(result.document_type, { ...rememberedTypeOptions, ...getTranslationOptions(result.document_mode) })
@@ -3249,6 +3256,39 @@ function renderInsightContent(contentEl, kind, text) {
   applyKatexToElement(contentEl)
 }
 
+const TRANSLATING_HTML = `
+    <div class="trans-waiting">
+      <div class="trans-wait-spinner"></div>
+      <span>번역 중…</span>
+    </div>`
+
+function isPageOnScreen(pageNum) {
+  const pane = $(`trans-content-${pageNum}`)
+  const rect = (pane?.closest('.page-pair, .article-unit') || pane)?.getBoundingClientRect()
+  return !!rect && !document.hidden && rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight
+}
+
+// Shows the part of a page's translation that is written so far. renderTransContent() puts the finished one in its place.
+function renderLiveTranslation(pageNum, text) {
+  const contentEl = $(`trans-content-${pageNum}`)
+  if (!contentEl || state.translatedPages.has(pageNum) || !isPageOnScreen(pageNum)) return
+  if (isActivelyScrolling() && state.currentContentKind !== 'html_article') return
+  let el = contentEl.querySelector('.trans-text.is-live')
+  if (!el) {
+    renderedTranslationContent.delete(contentEl)
+    contentEl.innerHTML = TRANSLATING_HTML
+    el = document.createElement('div')
+    el.className = 'trans-text is-live'
+    el.setAttribute('aria-busy', 'true')
+    applyLanguageAttributes(el, getTranslationOptions().targetLang)
+    contentEl.prepend(el)
+  }
+  const selection = window.getSelection()
+  if (selection && !selection.isCollapsed && el.contains(selection.anchorNode)) return
+  el.innerHTML = formatTranslationHtml(text.replace(/\[(?:[sS]\d*(?::[A-Za-z]*)?)?$/, '')) // a sentence tag that is only half here
+  applyKatexToElement(el)
+}
+
 // ── 페이지 번역 ───────────────────────────────────
 // 번역 모드가 'scroll'이거나 'pane'에서 사용자가 버튼을 눌렀을 때, 페이지 하나를
 // 그 자리에서 즉시 번역한다(/translate/{id}/{page}
@@ -3267,20 +3307,25 @@ function translatePage(pageNum) {
   state.translatingPages.add(pageNum)
 
   // 스피너 + 대기 상태 표시
-  contentEl.innerHTML = `
-    <div class="trans-waiting">
-      <div class="trans-wait-spinner"></div>
-      <span>번역 중…</span>
-    </div>`
+  contentEl.innerHTML = TRANSLATING_HTML
   if (statusEl) statusEl.textContent = '번역 중…'
 
   const currentSessionId = state.sessionId
   const revision = translationRevision
   let buffer = ''
+  let liveTimer = null
   const abort = streamTranslation(
     currentSessionId, pageNum, getTranslationOptions(),
-    (token) => { buffer += token },
+    (token, cached, restart) => {
+      buffer = restart ? token : buffer + token
+      if (cached || liveTimer) return
+      liveTimer = setTimeout(() => {
+        liveTimer = null
+        if (translationRevision === revision && state.sessionId === currentSessionId) renderLiveTranslation(pageNum, buffer)
+      }, 150)
+    },
     (cached, sentences, warnings = []) => {
+      clearTimeout(liveTimer)
       if (translationRevision !== revision || state.sessionId !== currentSessionId) return
       pageTranslationAborts.delete(pageNum)
       state.translatingPages.delete(pageNum)
@@ -3292,6 +3337,7 @@ function translatePage(pageNum) {
       renderTransContent(pageNum, buffer, false)
     },
     (err) => {
+      clearTimeout(liveTimer)
       if (translationRevision !== revision || state.sessionId !== currentSessionId) return
       pageTranslationAborts.delete(pageNum)
       state.translatingPages.delete(pageNum)
@@ -3460,6 +3506,25 @@ function startJobPolling(sessionId) {
   // 동시에 getPageTranslation을 중복 요청/렌더링하게 되므로, 이전 poll()이
   // 아직 진행 중이면 이번 tick은 건너뛴다.
   let pollInFlight = false
+  let livePage = null
+  let liveTimer = null
+
+  // The page the job is writing right now. It is looked at more often while the reader can see it.
+  function showLivePage(job) {
+    const options = getTranslationOptions()
+    const wanted = job.options?.target_lang === options.targetLang && job.options.style === options.style &&
+      job.options.ignore_math === options.ignoreMath && job.options.ignore_table === options.ignoreTable && job.options.ignore_refs === options.ignoreRefs
+    const live = wanted && job.live_page && !state.translatingPages.has(job.live_page.page_num) ? job.live_page : null
+    if (livePage && livePage !== live?.page_num && !state.translatedPages.has(livePage)) {
+      const contentEl = $(`trans-content-${livePage}`)
+      if (contentEl?.querySelector('.is-live')) contentEl.innerHTML = getTranslationPlaceholderHtml(livePage)
+    }
+    livePage = live?.page_num ?? null
+    clearTimeout(liveTimer)
+    if (!live) return
+    renderLiveTranslation(livePage, live.text)
+    if (isPageOnScreen(livePage)) liveTimer = setTimeout(() => { if (state.pollingTimer === timer) void poll() }, 1000)
+  }
 
   async function poll() {
     if (!state.sessionId || state.sessionId !== sessionId || revision !== translationRevision) return
@@ -3482,6 +3547,8 @@ function startJobPolling(sessionId) {
           renderTransContent(pageNum, data.translation, false)
         }
       }
+
+      showLivePage(job)
 
       state.translationTaskId = job.task_id || null
       state.translationTaskStatus = job.task_status || null
@@ -3511,8 +3578,8 @@ function startJobPolling(sessionId) {
     }
   }
 
+  const timer = state.pollingTimer = setInterval(poll, 5000)
   poll()
-  state.pollingTimer = setInterval(poll, 5000)
 }
 
 // ── 스크롤 동기화 ─────────────────────────────────
@@ -3527,15 +3594,18 @@ syncScrollBtn.addEventListener('click', () => {
 })
 
 // ── 페이지 점프 (숫자 입력 후 Enter) ─────────────
+function commitPageInput() {
+  const num = Math.max(1, Math.min(parseInt(pageInput.value, 10) || state.currentPage || 1, state.totalPages))
+  pageInput.value = num
+  return num
+}
 pageInput.addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter') return
-  const num = Math.max(1, Math.min(parseInt(e.target.value) || 1, state.totalPages))
-  pageInput.value = num
-  scrollToPage(viewerScrollContainer, num)
+  if (e.key !== 'Enter' || e.isComposing) return
+  scrollToPage(viewerScrollContainer, commitPageInput())
 })
-pageInput.addEventListener('blur', (e) => {
-  const num = Math.max(1, Math.min(parseInt(e.target.value) || 1, state.totalPages))
-  pageInput.value = num
+pageInput.addEventListener('blur', () => {
+  const num = commitPageInput()
+  if (num !== state.currentPage) scrollToPage(viewerScrollContainer, num)
 })
 
 // ── 우측 하단 floating 스크롤 내비게이션 (맨 위로/이전 페이지/다음 페이지/맨 아래로) ──
@@ -4646,7 +4716,7 @@ async function checkAuthentication() {
       }
       const documentAdapter = createDocumentAdapter({ tabs: tabWorkspace, composerTools: aiPanelProvider, loadDocument: fetchLibraryDoc, saveQuoteImage: saveChatQuoteImage, quoteImageSource: chatQuoteImageSource, navigate: hash => { location.hash = hash } })
       const docTitle = createDocTitles(fetchLibraryDoc)
-      aiPanelAdapters ||= { ...Object.fromEntries(PAGE_KINDS.map(kind => [kind, createPageAdapter({ kind, mode: () => workspaceModeController.getMode(), label: k => workspaceModeController.getPageLabel(k), context: () => pageAiContext(kind), composerTools: aiPanelProvider })])), document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider, docTitle }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: aiPanelProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: aiPanelProvider, docTitle }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: paper2codeAiProvider, modelSelection: () => paper2codeChatPicker.getValue(), navigate: hash => { location.hash = hash } }) }
+      aiPanelAdapters ||= { ...Object.fromEntries(PAGE_KINDS.map(kind => [kind, createPageAdapter({ kind, mode: () => workspaceModeController.getMode(), label: k => workspaceModeController.getPageLabel(k), context: () => pageAiContext(kind), composerTools: aiPanelProvider, navigate: hash => { location.hash = hash } })])), document: documentAdapter, compare: createCompareAdapter({ composerTools: aiPanelProvider, docTitle }), graph: createGraphAdapter({ graph: () => researchGraphController, composerTools: aiPanelProvider }), whiteboard: createWhiteboardAdapter({ board: () => whiteboardPageModule?.getWhiteboardAiContext() || null, loadBoard: getWhiteboardAPI, composerTools: aiPanelProvider, docTitle }), paper2code: createPaper2CodeAdapter({ page: () => paper2codePageModule?.getPaper2CodeAiContext() || null, composerTools: paper2codeAiProvider, modelSelection: () => paper2codeChatPicker.getValue(), navigate: hash => { location.hash = hash } }) }
       aiPanel ||= installAiPanel({ tabs: tabWorkspace, adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete, openExternal: openExternalUrl })
       // Back/forward sit at the left end of the top bar.
       if (!$('workspace-history-nav')) mountHistoryNav(document.querySelector('.workspace-topnav'))
@@ -5712,7 +5782,7 @@ const settingPdfParserPicker = new PdfParserPicker($('setting-pdf-parser-picker'
           return
         }
       }
-      const res = await autoSaveSystemSettings({ silent: needsRestartWarning })
+      const res = await autoSaveSystemSettings({ silent: needsRestartWarning, fields: { pdf_parser_engine: selectedId } })
       if (!res) {
         settingPdfParserPicker.setParsersData(pdfParsersData, currentSavedPdfEngine)
         updateParserCardInfo(currentSavedPdfEngine)
@@ -5888,9 +5958,21 @@ function updateSettingsUIVisibility() {
   }
 }
 
-async function refreshSystemSettings() {
+// Form values as last loaded or saved. Null until the stored settings are loaded: the form then only holds defaults.
+let savedSystemSettings = null
+let receivedSystemSettings = ''
+
+async function refreshSystemSettings({ ifChanged = false } = {}) {
   try {
+    const before = JSON.stringify(savedSystemSettings)
     const sys = await getSystemSettingsAPI()
+    const received = JSON.stringify(sys)
+    if (ifChanged) {
+      // Keep input that is not saved yet, and a value this window saved while the answer was on its way.
+      const unsaved = JSON.stringify(systemSettingsFromForm()) !== before || promptEditor.dirty()
+      if (received === receivedSystemSettings || (savedSystemSettings && unsaved)) return
+    }
+    receivedSystemSettings = received
 
     state.availableOllamaModels = sys.available_models || []
 
@@ -5963,6 +6045,7 @@ async function refreshSystemSettings() {
     paper2codePageModule?.setPaper2CodeGenerationModel(settingPaper2CodePicker.getValue())
 
     promptEditor.load(sys)
+    savedSystemSettings = systemSettingsFromForm()
     updateSettingsUIVisibility()
     renderOllamaInstalledModels()
     updateRecommendModelButtons()
@@ -5972,6 +6055,22 @@ async function refreshSystemSettings() {
     console.warn('System settings load error:', err)
   }
 }
+
+// Another window of this browser announces its save; one on another device is noticed on return to this window.
+let systemSettingsStale = false
+function syncSystemSettings() {
+  if (document.hidden || !window.innerWidth) return
+  if (!systemSettingsStale && settingsModal.classList.contains('hidden')) return
+  systemSettingsStale = false
+  void refreshSystemSettings({ ifChanged: true })
+}
+window.addEventListener('focus', syncSystemSettings)
+document.addEventListener('visibilitychange', syncSystemSettings)
+window.addEventListener('storage', event => {
+  if (event.key !== 'easypaper_easy_english_model_revision') return
+  systemSettingsStale = true
+  syncSystemSettings()
+})
 
 function renderOllamaInstalledModels() {
   const container = $('ollama-installed-models-list')
@@ -6247,7 +6346,7 @@ function openPdfParserInstallModal(parser) {
       if (statusText) statusText.innerHTML = succMsg
       if (inlineStatusText) inlineStatusText.innerHTML = succMsg
       if (doneBtn) doneBtn.classList.remove('hidden')
-      const res = await autoSaveSystemSettings({ silent: true })
+      const res = await autoSaveSystemSettings({ silent: true, fields: { pdf_parser_engine: parser.id } })
       if (!res) {
         await refreshSystemSettings()
         return
@@ -6295,49 +6394,7 @@ if (parserInstallDoneBtn) {
 // ── Provider + Model 통합 변경 헬퍼 ──────────────────
 async function changeProviderAndModel(type, newProvider, newModel) {
   try {
-    const sys = await getSystemSettingsAPI()
-    const nextTrans = {
-      provider: type === 'trans' ? newProvider : (sys.trans_provider || 'antigravity'),
-      model: type === 'trans' ? newModel : (sys.trans_model || '')
-    }
-    const nextChat = {
-      provider: type === 'chat' ? newProvider : (sys.chat_provider || 'antigravity'),
-      model: type === 'chat' ? newModel : (sys.chat_model || '')
-    }
-    const nextPaper2Code = {
-      provider: type === 'paper2code' ? newProvider : (sys.paper2code_provider || sys.analysis_provider || sys.chat_provider || 'antigravity'),
-      model: type === 'paper2code' ? newModel : (sys.paper2code_model || sys.analysis_model || sys.chat_model || '')
-    }
-    const nextWhiteboard = {
-      provider: type === 'whiteboard' ? newProvider : (sys.whiteboard_provider || sys.chat_provider || 'antigravity'),
-      model: type === 'whiteboard' ? newModel : (sys.whiteboard_model || sys.chat_model || '')
-    }
-    const payload = {
-      ollama_host: sys.ollama_host || '',
-      default_ai_provider: sys.default_ai_provider || sys.trans_provider || 'antigravity',
-      default_ai_model: sys.default_ai_model || sys.trans_model || '',
-      trans_provider: nextTrans.provider,
-      trans_model: nextTrans.model,
-      chat_provider: nextChat.provider,
-      chat_model: nextChat.model,
-      analysis_provider: sys.analysis_provider || sys.chat_provider || 'antigravity',
-      analysis_model: sys.analysis_model || sys.chat_model || '',
-      library_provider: sys.library_provider || sys.analysis_provider || sys.chat_provider || 'antigravity',
-      library_model: sys.library_model || sys.analysis_model || sys.chat_model || '',
-      whiteboard_provider: nextWhiteboard.provider,
-      whiteboard_model: nextWhiteboard.model,
-      paper2code_provider: nextPaper2Code.provider,
-      paper2code_model: nextPaper2Code.model,
-      figure_provider: sys.figure_provider || sys.analysis_provider || sys.chat_provider || 'antigravity',
-      figure_model: sys.figure_model || sys.analysis_model || sys.chat_model || '',
-      openai_api_key: '',
-      gemini_api_key: '',
-      claude_api_key: '',
-      github_token: '',
-      openalex_mailto: sys.openalex_mailto || '',
-      pdf_parser_engine: sys.pdf_parser_engine || 'pymupdf'
-    }
-    await saveSystemSettingsAPI(payload)
+    await saveSystemSettingsAPI({ [`${type}_provider`]: newProvider, [`${type}_model`]: newModel || '' })
     localStorage.setItem('easypaper_easy_english_model_revision', String(Date.now()))
     easyEnglishController?.reset()
     easyEnglishController?.schedule()
@@ -6359,6 +6416,10 @@ async function changeProviderAndModel(type, newProvider, newModel) {
       settingChatPicker.setValue(newProvider, newModel)
       updateActiveChatEngineFromProvider(newProvider)
       if (settingChatSameAsDefault) settingChatSameAsDefault.checked = false
+    }
+    if (savedSystemSettings) {
+      const form = systemSettingsFromForm()
+      for (const key of [`${type}_provider`, `${type}_model`]) savedSystemSettings[key] = form[key]
     }
     applyDefaultModelToChildren()
     await checkAIStatus()
@@ -6385,6 +6446,7 @@ async function openSettingsCategory(category = 'tab-general') {
 
   // 2. 일반 설정값 로드
   syncModeSettings(workspaceModeController.getMode())
+  void glossarySettings.refresh()
   syncSelectValue(settingToolbarPosition, getToolbarPosition())
   // 아래 항목은 모드와 관계없는 공통 뷰어 설정이다.
   settingDisableHoverTooltip.checked = !state.disableHoverTooltip
@@ -6868,11 +6930,7 @@ settingToolbarAutoHide.addEventListener('change', () => {
   if (!state.toolbarAutoHide) setToolbarHidden(false)
 })
 
-// 모델 설정(시스템 설정) + 고급 설정(번역 프롬프트)은 백엔드에 하나의 설정
-// 객체로 저장되므로, 저장 버튼 없이 두 탭의 어느 필드든 값이 바뀌면 즉시 이
-// 통합 함수로 전체 설정을 다시 저장한다. 모델이 아직 선택되지 않은 초기
-// 로딩 상태에서는 조용히 건너뛴다(에러 토스트 없이).
-async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
+function systemSettingsFromForm() {
   const { provider: defaultProvider, model: defaultModel } = settingDefaultAiPicker.getValue()
   let { provider: transProvider, model: transModel } = settingTransPicker.getValue()
   if (settingTransSameAsDefault && settingTransSameAsDefault.checked) {
@@ -6910,9 +6968,7 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     figureModel = defaultModel
   }
 
-  const pdfParserEngine = (typeof settingPdfParserPicker !== 'undefined' && settingPdfParserPicker) ? settingPdfParserPicker.getValue() : 'pymupdf'
-
-  const settings = {
+  return {
     ollama_host: settingOllamaHost ? settingOllamaHost.value.trim() : '',
     default_ai_provider: defaultProvider || 'antigravity',
     default_ai_model: defaultModel || '',
@@ -6939,21 +6995,37 @@ async function autoSaveSystemSettings({ silent = false, prompt = {} } = {}) {
     delete_claude_api_key: settingClaudeKey?.dataset.deleteRequested === 'true',
     delete_github_token: settingGithubToken?.dataset.deleteRequested === 'true',
     openalex_mailto: settingOpenAlexMailto ? settingOpenAlexMailto.value.trim() : '',
-    ...prompt,
-    pdf_parser_engine: pdfParserEngine
   }
+}
+
+// 모델 설정(시스템 설정) + 고급 설정(번역 프롬프트)은 저장 버튼 없이 값이 바뀌면 즉시
+// 저장한다. 이 창에서 바뀐 필드만 보내므로, 다른 창이나 기기에서 그 사이 바꾼 값을
+// 이 창의 오래된 폼 값으로 되돌리지 않는다. fields는 폼 비교와 관계없이 보낼 값이다.
+async function autoSaveSystemSettings({ silent = false, fields = {} } = {}) {
+  if (!savedSystemSettings) {
+    // There is nothing to compare with, so saving now could store the form's defaults.
+    await refreshSystemSettings()
+    showToast(t('settings:notLoadedNotSaved'), 'error')
+    return null
+  }
+  const settings = systemSettingsFromForm()
+  const changed = Object.fromEntries(Object.entries(settings).filter(([key]) =>
+    // A provider and its model only make sense together.
+    [key, key.replace(/_provider$/, '_model'), key.replace(/_model$/, '_provider')]
+      .some(name => settings[name] !== savedSystemSettings[name])))
 
   try {
-    const res = await saveSystemSettingsAPI(settings)
+    const res = await saveSystemSettingsAPI({ ...changed, ...fields })
+    Object.assign(savedSystemSettings, changed)
     localStorage.setItem('easypaper_easy_english_model_revision', String(Date.now()))
     easyEnglishController?.reset()
     easyEnglishController?.schedule()
     hideFigurePreviewTooltip()
     // sync compact pickers
-    if (transProvider && transModel) viewerTransPicker.setValue(transProvider, transModel)
-    if (chatProvider && chatModel) chatSidebarPicker.setValue(chatProvider, chatModel)
-    if (whiteboardProvider && whiteboardModel) whiteboardAiPicker?.setValue(whiteboardProvider, whiteboardModel)
-    if (paper2codeProvider) paper2codePageModule?.setPaper2CodeGenerationModel({ provider: paper2codeProvider, model: paper2codeModel })
+    if (settings.trans_model) viewerTransPicker.setValue(settings.trans_provider, settings.trans_model)
+    if (settings.chat_model) chatSidebarPicker.setValue(settings.chat_provider, settings.chat_model)
+    if (settings.whiteboard_model) whiteboardAiPicker?.setValue(settings.whiteboard_provider, settings.whiteboard_model)
+    paper2codePageModule?.setPaper2CodeGenerationModel({ provider: settings.paper2code_provider, model: settings.paper2code_model })
     if (!silent) showToast('설정이 저장되었습니다.', 'success')
     checkAIStatus()
     return res
@@ -6977,9 +7049,8 @@ document.querySelectorAll('[data-api-key-delete]').forEach(button => {
     if (!input) return
     input.value = ''
     input.dataset.deleteRequested = 'true'
-    await autoSaveSystemSettings({ silent: true })
-    await refreshSystemSettings()
-    showToast(t('settings:saved'), 'success')
+    if (await autoSaveSystemSettings()) await refreshSystemSettings()
+    else input.dataset.deleteRequested = 'false'
   })
 })
 
@@ -6995,8 +7066,13 @@ modelSettingChildren.forEach(child => {
   if (child.checkbox) child.checkbox.addEventListener('change', () => autoSaveSystemSettings())
 })
 
+const glossarySettings = createGlossarySettings($('setting-glossary'), {
+  language: () => settingTargetLang.value, load: getGlossaryAPI, save: saveGlossaryAPI,
+})
+settingTargetLang.addEventListener('change', () => { void glossarySettings.refresh() })
+
 const promptEditor = createPromptEditor($('setting-prompt-template'), t,
-  prompt => autoSaveSystemSettings({ prompt }),
+  prompt => autoSaveSystemSettings({ fields: prompt }),
   () => ({ ...getTranslationOptions(settingsTranslationModeContext), documentMode: settingsTranslationModeContext,
     documentType: state.currentDocumentType || 'research_paper' }))
 
@@ -8150,11 +8226,7 @@ function buildPaper2CodeHost(route = null) {
       const context = paper2codePageModule?.getPaper2CodeAiContext()
       if (context) aiPanel?.open({ target: { kind: 'paper2code', id: context.docId, label: context.title }, quote: { text: quote.code, ...quote } })
     },
-    openDocumentPage: (docId, pageNum) => {
-      const hash = `#viewer?id=${encodeURIComponent(docId)}${pageNum ? `&page=${encodeURIComponent(pageNum)}` : ''}`
-      if (tabWorkspace) tabWorkspace.route(hash, { push: true })
-      else location.hash = hash
-    },
+    openDocumentPage,
     getDefaultGenerationModel: () => {
       if (labModelCatalog.enabled) {
         return {
@@ -8212,6 +8284,15 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     history.pushState({ screen: 'library', page: pageId }, '', `#${pageId}`)
   }
 
+  // The page is already on screen, so restore its tab and filters before waiting: a click during the wait counts.
+  if (pageId === 'library') {
+    const saved = workspaceLibraryState[workspaceModeController.getMode()]
+    state.currentLibraryTab = saved.tab
+    activeCategoryFilter = saved.category
+    activeUserTagFilter = saved.userTag || null
+    activeStatusFilter = saved.status
+    syncLibraryTabUI(saved.tab, { resetFilters: false })
+  }
   await loadFeatureNamespaces(pageId === 'chats' ? 'chat' : pageId)
   if (!isCurrent()) return
 
@@ -8230,11 +8311,6 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
   }
   if (pageId === 'library') {
     const saved = workspaceLibraryState[workspaceModeController.getMode()]
-    state.currentLibraryTab = saved.tab
-    activeCategoryFilter = saved.category
-    activeUserTagFilter = saved.userTag || null
-    activeStatusFilter = saved.status
-    syncLibraryTabUI(saved.tab, { resetFilters: false })
     await renderLibrary()
     if (!isCurrent()) return
     if (librarySearchInput && saved.search) {
@@ -8251,7 +8327,7 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
   } else if (pageId === 'notes') {
     notesPageModule = await import('./pages/notesPage.js')
     if (!isCurrent()) return
-    await notesPageModule.renderNotesPage(workspaceModeController.getMode())
+    await notesPageModule.renderNotesPage(workspaceModeController.getMode(), { confirm: showCustomConfirm })
   } else if (pageId === 'graph') {
     await renderLibraryGraphTab()
   } else if (pageId === 'whiteboard') {
@@ -8265,11 +8341,7 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
       onAiContextChange: () => aiPanel?.contextChanged(),
       showToast,
       showCustomConfirm,
-      openDocumentPage: (docId, pageNum) => {
-        const hash = `#viewer?id=${encodeURIComponent(docId)}${pageNum ? `&page=${encodeURIComponent(pageNum)}` : ''}`
-        if (tabWorkspace) tabWorkspace.route(hash, { push: true })
-        else location.hash = hash
-      },
+      openDocumentPage,
       openCompareDocs: docIds => openCompareChat(docIds),
       getTranslationOptions: () => getTranslationOptions('research'),
       mountAiModelPicker: (containerEl) => {
@@ -8592,7 +8664,12 @@ function initSelectToolbarEvents() {
     const ok = await showCustomConfirm(`선택한 ${count}개 ${documentUiCopy('논문을', workspaceModeController.getMode())} 삭제할까요? (휴지통으로 이동합니다)`, { title: documentUiCopy('논문 삭제', workspaceModeController.getMode()), confirmText: '삭제', danger: true })
     if (!ok) return
     try {
-      const succeeded = await runLibraryBatch(ids, deleteLibraryDoc)
+      const trashed = []
+      const succeeded = await runLibraryBatch(ids, async id => {
+        await deleteLibraryDoc(id)
+        trashed.push(id)
+      })
+      if (trashed.length) pushLibraryUndo({ kind: 'trash', ids: trashed })
       if (succeeded) showToast(`${count}개 ${documentUiCopy('논문이', workspaceModeController.getMode())} 휴지통으로 이동되었습니다.`, 'success')
       await renderLibrary()
     } catch {
@@ -8791,9 +8868,12 @@ document.addEventListener('keydown', async e => {
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && focusedFolder) {
     e.preventDefault()
     await requestDeleteFolder(focusedFolder)
-  } else if ((e.key === 'F2' || e.key === 'Enter') && focusedFolder) {
+  } else if (e.key === 'F2' && focusedFolder) {
     e.preventDefault()
     await requestRenameFolder(focusedFolder)
+  } else if (e.key === 'Enter' && focusedFolder) {
+    e.preventDefault()
+    navigateLibraryFolder(focusedFolder.id)
   } else if (e.key === 'Escape') {
     clearDocSelection()
     libraryClipboard = null
@@ -8925,21 +9005,9 @@ function pushLibraryUndo(action) {
   if (libraryUndoStack.length > 30) libraryUndoStack.shift()
 }
 
-function discardUndoActionsForDeletedItems(folderIds, paperIds) {
-  for (let index = libraryUndoStack.length - 1; index >= 0; index--) {
-    const action = libraryUndoStack[index]
-    if (action.kind === 'documents') {
-      action.entries = action.entries.filter(entry => (
-        !paperIds.has(entry.id) && !folderIds.has(entry.folderId)
-      ))
-      if (action.entries.length === 0) libraryUndoStack.splice(index, 1)
-    } else if (
-      (action.kind === 'folderMove' && (folderIds.has(action.id) || folderIds.has(action.parentId))) ||
-      (action.kind === 'folderUpdate' && folderIds.has(action.id))
-    ) {
-      libraryUndoStack.splice(index, 1)
-    }
-  }
+async function trashDocumentWithUndo(docId) {
+  await deleteLibraryDoc(docId)
+  pushLibraryUndo({ kind: 'trash', ids: [docId] })
 }
 
 async function moveDocumentsWithUndo(docIds, folderId) {
@@ -8967,6 +9035,8 @@ async function undoLastLibraryAction() {
       const groups = new Map()
       action.entries.forEach(entry => { const key = entry.folderId || ''; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(entry.id) })
       for (const [folderId, ids] of groups) await moveLibraryDocuments(ids, folderId || null)
+    } else if (action.kind === 'trash') {
+      for (const id of action.ids) await restoreLibraryDoc(id)
     } else if (action.kind === 'folderMove') await updateLibraryFolder(action.id, { parent_id: action.parentId, move: true })
     else if (action.kind === 'folderUpdate') await updateLibraryFolder(action.id, action.payload)
     showToast('마지막 작업을 되돌렸습니다.', 'success')
@@ -9126,8 +9196,9 @@ async function requestDeleteFolder(folder) {
     if (choice === null) return
     deletePapers = choice
   }
-  await deleteLibraryFolder(folder.id, deletePapers)
-  discardUndoActionsForDeletedItems(folderIds, deletePapers ? new Set(papersInTree.map(doc => doc.id)) : new Set())
+  await deleteLibraryFolder(folder.id, deletePapers, workspaceModeController.getMode())
+  // A deleted folder cannot come back, and undo must not skip over it to an older action.
+  libraryUndoStack.length = 0
   await renderLibrary()
 }
 
@@ -9268,7 +9339,7 @@ async function deleteDocFromContextMenu(doc) {
   const displayTitle = doc.metadata?.title || doc.filename
   const ok = await showCustomConfirm(`"${displayTitle}"을 삭제할까요? (휴지통으로 이동합니다)`, { title: documentUiCopy('논문 삭제', workspaceModeController.getMode()), confirmText: '삭제', danger: true })
   if (!ok) return
-  await deleteLibraryDoc(doc.id)
+  await trashDocumentWithUndo(doc.id)
   showToast('휴지통으로 이동되었습니다.', 'success')
   await renderLibrary()
 }
@@ -9474,36 +9545,41 @@ function ensureLibraryChrome() {
 }
 
 let libraryRenderGeneration = 0
+let renderedLibraryView = null
 async function renderLibrary() {
   cancelLibrarySearch()
   const generation = ++libraryRenderGeneration
   const tab = state.currentLibraryTab
   const mode = workspaceModeController.getMode()
+  // Reloading the list after an edit keeps the search and the open detail panel.
+  const sameView = renderedLibraryView === `${mode}:${tab}`
+  renderedLibraryView = `${mode}:${tab}`
+  const keepSearch = sameView && isLibrarySearchActive
   const isCurrent = () => generation === libraryRenderGeneration
     && tab === state.currentLibraryTab && mode === workspaceModeController.getMode()
   // Library 페이지의 새 UI 조각(상태 탭/정렬 드롭다운/상세 패널)이 아직 없으면 삽입한다.
   ensureLibraryChrome()
   ensureLibraryFolderUI()
-  closeLibraryDetailPanel()
+  if (!sameView) closeLibraryDetailPanel()
   // 상세 패널의 "관련 자료" 탭이 쓰는 지식 그래프 캐시도 목록을 새로 불러올 때 함께 무효화한다.
   libraryGraphCacheForDetail = null
 
   // 탭 전환 등으로 목록을 새로 불러올 때는 검색 상태를 초기화한다 - 검색
   // 결과가 다른 탭의 목록과 뒤섞여 보이는 것을 방지
   if (librarySearchInput) {
-    librarySearchInput.value = ''
+    if (!keepSearch) librarySearchInput.value = ''
     librarySearchInput.placeholder = workspaceModeController.getMode() === 'general'
       ? '문서 제목, 파일명, 번역된 내용 검색…'
       : '논문 제목, 파일명, 번역된 내용 검색…'
   }
-  if (librarySearchClearBtn) librarySearchClearBtn.classList.add('hidden')
+  if (librarySearchClearBtn) librarySearchClearBtn.classList.toggle('hidden', !keepSearch)
   if (librarySearchStatus) librarySearchStatus.classList.add('hidden')
   // #library-filter-row의 display:flex는 CSS 클래스가 아닌 인라인 스타일로만
   // 선언되어 있어서, ''로 지우면(인라인 속성 제거) flex가 아니라 div의 기본값인
   // block으로 되돌아가 카테고리 태그/보기 전환 버튼이 옆으로 나란히 배치되지
   // 못하고 세로로 붙어버린다. 반드시 'flex'로 명시적으로 되돌려야 한다.
-  if (libraryFilterRow) libraryFilterRow.style.display = 'flex'
-  isLibrarySearchActive = false
+  if (libraryFilterRow) libraryFilterRow.style.display = keepSearch ? 'none' : 'flex'
+  isLibrarySearchActive = keepSearch
 
   libraryGrid.classList.toggle('list-view', !isMinimalUi() && libraryViewMode === 'list')
   libraryGrid.classList.toggle('compact-view', !isMinimalUi() && libraryViewMode === 'compact')
@@ -9619,7 +9695,16 @@ async function renderLibrary() {
     updateLibraryCategoryFilterVisibility(filterDefs.length > 0, userTagDefs.length > 0)
 
     // Initial card rendering
-    filterLibraryCards(docs)
+    if (keepSearch && isLibrarySearchActive) {
+      currentLibraryDocs = docs
+      await runLibrarySearch(librarySearchInput.value.trim(), librarySearchGeneration)
+    } else {
+      filterLibraryCards(docs)
+    }
+    if (!isCurrent() || !libraryDetailDoc) return
+    const openDoc = docs.find(doc => doc.id === libraryDetailDoc.id)
+    if (openDoc) libraryDetailDoc = openDoc
+    else closeLibraryDetailPanel()
   } catch (err) {
     if (!isCurrent()) return
     console.error(err)
@@ -10246,14 +10331,14 @@ async function renderLibraryGraphTab(options = {}) {
 // 메모/하이라이트/언더라인 항목을 클릭하면 해당 논문을 열고 해당 페이지로 이동한다.
 // Notes 페이지(pages/notesPage.js)와 Library 상세 패널에서 공유해서 쓴다.
 async function openAnnotationTarget(doc, pageNum) {
-  try {
-    const freshDoc = await fetchLibraryDoc(doc.id)
-    await openFromLibrary(freshDoc)
-    scrollToPage(viewerScrollContainer, pageNum)
-  } catch (err) {
-    console.error('주석에서 논문 열기 실패:', err)
-    showToast(documentUiCopy('논문을 불러오지 못했습니다.', workspaceModeController.getMode()), 'error')
-  }
+  openDocumentPage(doc.id, pageNum)
+}
+
+// The document may live in a tab of its own, so the page travels in the route.
+function openDocumentPage(docId, pageNum) {
+  const hash = `#viewer?id=${encodeURIComponent(docId)}${pageNum ? `&page=${encodeURIComponent(pageNum)}` : ''}`
+  if (tabWorkspace) tabWorkspace.route(hash, { push: true })
+  else location.hash = hash
 }
 
 let currentLibraryDocs = []
@@ -10306,21 +10391,8 @@ async function refreshLibraryProgress() {
 
 // 카드 전체를 다시 그리지 않고 진행률 바/텍스트만 갱신 (카드/리스트 뷰 공용)
 function updateDocItemProgress(container, doc) {
-  const translated = doc.translated_pages?.length || 0
-  const total = doc.total_pages || 1
-  const pct = Math.round((translated / total) * 100)
-  const isDone = translated >= total
-  const progressRow = container.querySelector('.doc-card-progress-row')
-  if (!progressRow) return
-  if (isDone) {
-    const slot = progressRow.closest('.doc-list-progress-slot')
-    ;(slot || progressRow).remove()
-    return
-  }
-  const bar = progressRow.querySelector('.doc-progress-bar')
-  const text = progressRow.querySelector('span')
-  if (bar) bar.style.width = `${pct}%`
-  if (text) text.textContent = `${translated}/${total} · ${pct}%`
+  const slot = container.querySelector('.doc-list-progress-slot')
+  if (slot) slot.innerHTML = prepareDocItemHtml(doc).progressHtml
 }
 
 function renderLibraryUserTagFilters(docs) {
@@ -10346,7 +10418,9 @@ function filterLibraryCards(docs, { animateFlip = true } = {}) {
     const category = isMinimalUi() ? 'ALL' : activeCategoryFilter
     const userTag = isMinimalUi() ? null : activeUserTagFilter
     const status = isMinimalUi() ? 'all' : activeStatusFilter
+    // The numbers on the status tabs count every folder, so their lists do too.
     const hasGlobalFilter = category !== 'ALL' || Boolean(userTag)
+      || (state.currentLibraryTab !== 'trash' && status !== 'all')
     currentLibraryDocs = docs
     libraryGrid.innerHTML = ''
     libraryGrid.classList.toggle('list-view', !isMinimalUi() && libraryViewMode === 'list')
@@ -10780,7 +10854,7 @@ function wireDocItemEvents(container, doc, displayTitle) {
       const ok = await showCustomConfirm(`"${displayTitle}"을 삭제할까요? (휴지통으로 이동합니다)`, { title: documentUiCopy('논문 삭제', workspaceModeController.getMode()), confirmText: '삭제', danger: true })
       if (!ok) return
       try {
-        await deleteLibraryDoc(doc.id)
+        await trashDocumentWithUndo(doc.id)
         showToast('휴지통으로 이동되었습니다.', 'success')
         await renderLibrary()
       } catch {
@@ -10925,7 +10999,7 @@ function wireDocItemEvents(container, doc, displayTitle) {
   }
 
   container.addEventListener('click', (e) => {
-    if (e.target.closest('.doc-card-kebab-wrapper, .doc-edit-btn, .doc-open-btn, .doc-restore-btn, .doc-permanent-delete-btn, .doc-card-fav-btn, .doc-card-expand-btn')) return
+    if (e.target.closest('input, .doc-card-kebab-wrapper, .doc-edit-btn, .doc-open-btn, .doc-restore-btn, .doc-permanent-delete-btn, .doc-card-fav-btn, .doc-card-expand-btn')) return
 
     if (selectedDocIds.size > 0) {
       toggleDocSelection(doc.id)
@@ -11123,7 +11197,7 @@ function createDocCard(doc) {
   }
 
   card.addEventListener('click', (e) => {
-    if (e.target.closest('.doc-card-kebab-wrapper, .doc-edit-btn, .doc-open-btn, .doc-restore-btn, .doc-permanent-delete-btn, .doc-card-fav-btn, .doc-card-expand-btn')) return
+    if (e.target.closest('input, .doc-card-kebab-wrapper, .doc-edit-btn, .doc-open-btn, .doc-restore-btn, .doc-permanent-delete-btn, .doc-card-fav-btn, .doc-card-expand-btn')) return
 
     if (selectedDocIds.size > 0) {
       toggleDocSelection(doc.id)
@@ -11485,7 +11559,7 @@ function ensureLibraryDetailPanel() {
     const ok = await showCustomConfirm(`"${displayTitle}"을 삭제할까요? (휴지통으로 이동합니다)`, { title: documentUiCopy('논문 삭제', workspaceModeController.getMode()), confirmText: '삭제', danger: true })
     if (!ok) return
     try {
-      await deleteLibraryDoc(doc.id)
+      await trashDocumentWithUndo(doc.id)
       showToast('휴지통으로 이동되었습니다.', 'success')
       closeLibraryDetailPanel()
       await renderLibrary()
@@ -11622,7 +11696,7 @@ function startLibraryDetailTitleEdit(doc) {
         showToast('제목이 변경되었습니다.', 'success')
         titleEl.textContent = newTitle
         await renderLibrary()
-        if ((doc.document_mode || 'research') === 'research') fetchLibraryBibliography(doc.id, true).then(biblio => {
+        if ((doc.document_mode || 'research') === 'research') fetchLibraryBibliography(doc.id).then(biblio => {
           doc.metadata = { ...(doc.metadata || {}), bibliography: biblio }
           populateDetailQuickInfoBibliography(biblio, formatNumber)
         }).catch(() => {})
@@ -11639,6 +11713,7 @@ function startLibraryDetailTitleEdit(doc) {
     if (ev.key === 'Enter') { ev.preventDefault(); await save() }
     else if (ev.key === 'Escape') {
       ev.preventDefault()
+      ev.stopPropagation()
       isSaving = true
       titleEl.textContent = oldTitle
       input.replaceWith(titleEl)
@@ -13110,6 +13185,7 @@ async function syncAnnotationsNow(docId, { keepalive = false, refresh = true } =
         }
         if (changed.size) refreshSyncedAnnotationView(changed)
       }
+      if (hasPendingAnnotationSync(docId)) scheduleAnnotationSync(docId)
       return result
     })
     .catch(error => {
@@ -13338,6 +13414,7 @@ async function openFromLibrary(doc, shouldPushState = true) {
       hideOutlineSidebar()
       notifyWorkspace('load-progress', { stage: 'rendering', percent: 70 })
       await renderArticleDocument(doc)
+      if (activeViewerAnnotationTarget) await navigateToViewerAnnotation(activeViewerAnnotationTarget)
       void triggerViewerPaper2CodeEligibilityCheck(doc, isCurrentOpen)
       return
     }
@@ -13536,22 +13613,19 @@ function saveAnnotations(sessionId, annotations) {
 
 // textLayer 내 텍스트 전체에 대한 선택 위치(Character Offset) 구하기
 function getPageTextOffset(range, textLayerDiv) {
-  let startOffset = null
-  let endOffset = null
-  let currentPos = 0
-
-  const walker = document.createTreeWalker(textLayerDiv, NodeFilter.SHOW_TEXT)
-  while (walker.nextNode()) {
-    const node = walker.currentNode
-    if (node === range.startContainer) {
-      startOffset = currentPos + range.startOffset
-    }
-    if (node === range.endContainer) {
-      endOffset = currentPos + range.endOffset
-    }
-    currentPos += node.length
+  // A triple click ends the range on an element, not inside a text node, so
+  // the offset is the length of the text before the boundary.
+  const offsetAt = (container, offset) => {
+    if (!textLayerDiv.contains(container)) return null
+    const before = document.createRange()
+    before.setStart(textLayerDiv, 0)
+    before.setEnd(container, offset)
+    return before.toString().length
   }
-  return { startOffset, endOffset }
+  return {
+    startOffset: offsetAt(range.startContainer, range.startOffset),
+    endOffset: offsetAt(range.endContainer, range.endOffset),
+  }
 }
 
 function hexToRgba(hex, alpha) {
@@ -13607,7 +13681,8 @@ function domOffsetsToVtmRange(textLayerDiv, vtm, startOffset, endOffset) {
     const nextPos = currentPos + node.length
     const nr = vtm.nodeRanges.find(item => item.node === node)
     if (nr) {
-      if (charStart === null && startOffset >= currentPos && startOffset <= nextPos) {
+      // A start on the border of two nodes belongs to the second one.
+      if ((charStart === null || startOffset === currentPos) && startOffset >= currentPos && startOffset <= nextPos) {
         charStart = nr.start + Math.min(node.length, startOffset - currentPos)
       }
       if (charEnd === null && endOffset >= currentPos && endOffset <= nextPos) {
@@ -13807,14 +13882,14 @@ function showCustomConfirm(message, { title = '확인', confirmText = '확인', 
       <div class="custom-confirm-modal">
         <div class="custom-confirm-modal-header">
           ${iconHtml}
-          <span class="custom-confirm-modal-title">${title}</span>
+          <span class="custom-confirm-modal-title">${escapeHtml(title)}</span>
         </div>
         <div class="custom-confirm-modal-body">
-          ${message.replace(/\n/g, '<br>')}
+          ${escapeHtml(message).replace(/\n/g, '<br>')}
         </div>
         <div class="custom-confirm-modal-footer">
-          <button class="custom-confirm-btn cancel-btn">${cancelText}</button>
-          <button class="${confirmBtnClass}">${confirmText}</button>
+          <button class="custom-confirm-btn cancel-btn">${escapeHtml(cancelText)}</button>
+          <button class="${confirmBtnClass}">${escapeHtml(confirmText)}</button>
         </div>
       </div>
     `
@@ -13947,6 +14022,24 @@ function saveMemos(sessionId, memos) {
 // 삭제 직후 일정 시간 안에는 Ctrl+Z로 되살릴 수 있도록 최근 삭제 내역을 스택으로 보관한다.
 const ANNOTATION_UNDO_WINDOW_MS = 8000
 let annotationUndoStack = []
+
+// Write one memo back. The page's other memos come from storage, so memos
+// synced from another device while a card is open are kept.
+function saveMemo(pageNum, memo) {
+  const memos = loadMemos(state.sessionId)
+  const pageMemos = memos[`page_${pageNum}`] || []
+  const index = pageMemos.findIndex(item => item.id === memo.id)
+  if (index < 0) pageMemos.push(memo)
+  else pageMemos[index] = memo
+  memos[`page_${pageNum}`] = pageMemos
+  saveMemos(state.sessionId, memos)
+}
+
+function removeMemo(pageNum, memo) {
+  const memos = loadMemos(state.sessionId)
+  memos[`page_${pageNum}`] = (memos[`page_${pageNum}`] || []).filter(item => item.id !== memo.id)
+  saveMemos(state.sessionId, memos)
+}
 
 function pushAnnotationUndo(action) {
   annotationUndoStack.push({ ...action, expiresAt: Date.now() + ANNOTATION_UNDO_WINDOW_MS })
@@ -14261,9 +14354,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
 
     const revealHiddenMemo = () => {
       memo.hidden = false
-      const allMemosObj = loadMemos(state.sessionId)
-      allMemosObj[`page_${pageNum}`] = pageMemos
-      saveMemos(state.sessionId, allMemosObj)
+      saveMemo(pageNum, memo)
       renderPageMemos(pageNum)
     }
 
@@ -14349,9 +14440,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
     let memoEditStartContent = memo.content
 
     function persistMemoChange() {
-      const allMemosObj = loadMemos(state.sessionId)
-      allMemosObj[`page_${pageNum}`] = pageMemos
-      saveMemos(state.sessionId, allMemosObj)
+      saveMemo(pageNum, memo)
     }
 
     function resizeTextareaToContent(textarea) {
@@ -14667,9 +14756,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
           e.preventDefault()
           const confirmDelete = await showCustomConfirm(t('viewer:memo.deleteConfirm'))
           if (confirmDelete) {
-            const allMemosObj = loadMemos(state.sessionId)
-            allMemosObj[`page_${pageNum}`] = pageMemos.filter(m => m.id !== memo.id)
-            saveMemos(state.sessionId, allMemosObj)
+            removeMemo(pageNum, memo)
             pushAnnotationUndo({ kind: 'memo', pageNum, memo })
 
             // 본문의 선택 영역 및 고정 하이라이트 지우기
@@ -14716,9 +14803,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
           e.stopPropagation()
           const confirmDelete = await showCustomConfirm(t('viewer:memo.deleteConfirm'))
           if (confirmDelete) {
-            const allMemosObj = loadMemos(state.sessionId)
-            allMemosObj[`page_${pageNum}`] = pageMemos.filter(m => m.id !== memo.id)
-            saveMemos(state.sessionId, allMemosObj)
+            removeMemo(pageNum, memo)
             pushAnnotationUndo({ kind: 'memo', pageNum, memo })
 
             // 본문의 선택 영역 및 고정 하이라이트 지우기
@@ -14738,8 +14823,8 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
     memoEl.innerHTML = `
       <div class="floating-memo-header" tabindex="0" role="group" aria-label="${t('viewer:a11y.memoMove')}">
         <div class="floating-memo-heading">
-          <div class="floating-memo-title" title="${sentenceText}">
-            <span>${icon('edit3', 12, 'style="vertical-align:-2px;margin-right:2px"')}${shortTitle}</span>
+          <div class="floating-memo-title" title="${escapeHtml(sentenceText)}">
+            <span>${icon('edit3', 12, 'style="vertical-align:-2px;margin-right:2px"')}${escapeHtml(shortTitle)}</span>
           </div>
           <div class="floating-memo-controls">
             <div class="floating-memo-actions"></div>
@@ -14820,9 +14905,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
     collapseBtn.addEventListener('click', (e) => {
       e.stopPropagation()
       memo.collapsed = !memo.collapsed
-      const allMemosObj = loadMemos(state.sessionId)
-      allMemosObj[`page_${pageNum}`] = pageMemos
-      saveMemos(state.sessionId, allMemosObj)
+      persistMemoChange()
 
       memoEl.classList.toggle('collapsed', memo.collapsed)
       memoEl.style.height = memo.collapsed || memoAutoSize || !Number.isFinite(memo.height)
@@ -14837,9 +14920,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
     hideBtn.addEventListener('click', (e) => {
       e.stopPropagation()
       memo.hidden = true
-      const allMemosObj = loadMemos(state.sessionId)
-      allMemosObj[`page_${pageNum}`] = pageMemos
-      saveMemos(state.sessionId, allMemosObj)
+      persistMemoChange()
       renderPageMemos(pageNum)
     })
 
@@ -14886,9 +14967,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
         const selectedColor = dot.getAttribute('data-color')
 
         memo.color = selectedColor
-        const allMemosObj = loadMemos(state.sessionId)
-        allMemosObj[`page_${pageNum}`] = pageMemos
-        saveMemos(state.sessionId, allMemosObj)
+        persistMemoChange()
 
         // 카드뿐 아니라 원문 하이라이트(색상 클래스)도 함께 갱신되어야 하므로
         // 전체 재렌더링을 통해 두 경로(카드 UI + VTM/폴백 하이라이트)를 동기화한다
@@ -14922,9 +15001,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
 
         if (memoEl._memoResizeSaveTimer) clearTimeout(memoEl._memoResizeSaveTimer)
         memoEl._memoResizeSaveTimer = setTimeout(() => {
-          const allMemosObj = loadMemos(state.sessionId)
-          allMemosObj[`page_${pageNum}`] = pageMemos
-          saveMemos(state.sessionId, allMemosObj)
+          persistMemoChange()
           memoEl._memoResizeSaveTimer = null
         }, 250)
       })
@@ -14954,9 +15031,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
       memoEl.style.width = `${memo.width}px`
       memoEl.style.height = `${memo.height}px`
       updateMemoConnectorLine(pageWrapper, memo)
-      const allMemosObj = loadMemos(state.sessionId)
-      allMemosObj[`page_${pageNum}`] = pageMemos
-      saveMemos(state.sessionId, allMemosObj)
+      persistMemoChange()
       announceA11y(t('viewer:a11y.memoSize', { width: memo.width, height: memo.height }))
     })
 
@@ -14978,9 +15053,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
       memoEl.style.left = `${memo.x}%`
       memoEl.style.top = `${memo.y}%`
       updateMemoConnectorLine(pageWrapper, memo)
-      const allMemosObj = loadMemos(state.sessionId)
-      allMemosObj[`page_${pageNum}`] = pageMemos
-      saveMemos(state.sessionId, allMemosObj)
+      persistMemoChange()
       announceA11y(t('viewer:a11y.memoPosition', { x: Math.round(memoEl.offsetLeft), y: Math.round(memoEl.offsetTop) }))
     })
     header.addEventListener('mousedown', (e) => {
@@ -15014,10 +15087,7 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
       const onMouseUp = () => {
         document.removeEventListener('mousemove', onMouseMove)
         document.removeEventListener('mouseup', onMouseUp)
-
-        const allMemosObj = loadMemos(state.sessionId)
-        allMemosObj[`page_${pageNum}`] = pageMemos
-        saveMemos(state.sessionId, allMemosObj)
+        persistMemoChange()
       }
 
       document.addEventListener('mousemove', onMouseMove)
@@ -15164,6 +15234,8 @@ function createFloatingMemoForSentence(pageNum, sentenceIdx, explicitRange) {
   globalAnalyticsTracker.trackInteraction('memo', pageNum)
 
   renderPageMemos(pageNum)
+  pageWrapper.closest('.page-pair, .pdf-page-wrapper')
+    .querySelector(`.floating-memo[data-id="${newMemo.id}"] .floating-memo-textarea`)?.focus({ preventScroll: true })
 }
 
 // ── 팝업 툴팁 선택 메뉴 관리 ──
@@ -15621,8 +15693,7 @@ function createAnnHoverTooltip() {
         annotations[`page_${pageNum}`] = annotations[`page_${pageNum}`].filter(ann => {
           if (ann.type !== annType) return true
           if (!resolveAnnotationAnchor(textLayerDiv.textContent || '', ann)) return true
-          const isOverlapping = (ann.startOffset >= annStartOffset && ann.startOffset <= annEndOffset) ||
-                                (ann.endOffset   >= annStartOffset && ann.endOffset   <= annEndOffset)
+          const isOverlapping = ann.startOffset < annEndOffset && ann.endOffset > annStartOffset
           if (isOverlapping) removed.push(ann)
           return !isOverlapping
         })
@@ -15662,8 +15733,8 @@ function createAnnHoverTooltip() {
                 annotations[`page_${pageNum}`] = annotations[`page_${pageNum}`].filter(ann => {
                   if (!resolveAnnotationAnchor(textLayerDiv.textContent || '', ann)) return true
                   if (ann.type !== annType) return true
-                  const isOverlapping = (ann.startOffset >= sentenceOffsets.startOffset && ann.startOffset <= sentenceOffsets.endOffset) ||
-                                        (ann.endOffset   >= sentenceOffsets.startOffset && ann.endOffset   <= sentenceOffsets.endOffset)
+                  const isOverlapping = ann.startOffset < sentenceOffsets.endOffset
+                    && ann.endOffset > sentenceOffsets.startOffset
                   if (isOverlapping) removed.push(ann)
                   return !isOverlapping
                 })
@@ -15688,10 +15759,7 @@ function createAnnHoverTooltip() {
 
     if (activeHoveredMemo) {
       // 이미 존재하는 메모 삭제
-      const allMemosObj = loadMemos(state.sessionId)
-      const pageMemos = allMemosObj[`page_${activeHoveredPageNum}`] || []
-      allMemosObj[`page_${activeHoveredPageNum}`] = pageMemos.filter(m => m.id !== activeHoveredMemo.id)
-      saveMemos(state.sessionId, allMemosObj)
+      removeMemo(activeHoveredPageNum, activeHoveredMemo)
       pushAnnotationUndo({ kind: 'memo', pageNum: activeHoveredPageNum, memo: activeHoveredMemo })
       showToast(t('viewer:memo.deleted'), 'success')
       renderPageMemos(activeHoveredPageNum)
@@ -15933,9 +16001,11 @@ function selectionOverlapsExistingAnnotation(range, textLayerDiv, pageNum) {
   const sentenceRanges = state.pdfPageSentences && state.pdfPageSentences[pageNum]
   const allMemos = loadMemos(state.sessionId)
   const pageMemos = allMemos[`page_${pageNum}`] || []
-  if (sentenceRanges && pageMemos.length > 0) {
+  const vtm = state.virtualTextMaps?.[pageNum]
+  const selected = vtm && domOffsetsToVtmRange(textLayerDiv, vtm, offsets.startOffset, offsets.endOffset)
+  if (sentenceRanges && selected && pageMemos.length > 0) {
     return sentenceRanges.some(sr => {
-      if (!(sr.charStart < offsets.endOffset && sr.charEnd > offsets.startOffset)) return false
+      if (!(sr.charStart < selected.charEnd && sr.charEnd > selected.charStart)) return false
       const idx = sr.sentenceIdx >= 10000 ? (sr.originalSentenceIdx ?? sr.sentenceIdx) : sr.sentenceIdx
       return pageMemos.some(m => m.sentenceIdx === idx)
     })
@@ -15965,10 +16035,13 @@ function clearAnnotationsInRange(range, textLayerDiv, pageNum) {
   const sentenceRanges = state.pdfPageSentences && state.pdfPageSentences[pageNum]
   const allMemosObj = loadMemos(state.sessionId)
   const pageMemos = allMemosObj[`page_${pageNum}`] || []
-  if (sentenceRanges && pageMemos.length > 0) {
+  // Sentence ranges index the virtual text map, not the text layer.
+  const vtm = state.virtualTextMaps?.[pageNum]
+  const selected = vtm && domOffsetsToVtmRange(textLayerDiv, vtm, offsets.startOffset, offsets.endOffset)
+  if (sentenceRanges && selected && pageMemos.length > 0) {
     const overlappingSentenceIdxs = new Set(
       sentenceRanges
-        .filter(sr => sr.charStart < offsets.endOffset && sr.charEnd > offsets.startOffset)
+        .filter(sr => sr.charStart < selected.charEnd && sr.charEnd > selected.charStart)
         .map(sr => sr.sentenceIdx >= 10000 ? (sr.originalSentenceIdx ?? sr.sentenceIdx) : sr.sentenceIdx)
     )
     if (overlappingSentenceIdxs.size > 0) {
@@ -16264,7 +16337,7 @@ window.onTextLayerRendered = (textLayerDiv, pageNum) => {
 
   const transBlock = $(`trans-content-${pageNum}`)
   if (transBlock) {
-    const transTextEl = transBlock.querySelector('.trans-text')
+    const transTextEl = transBlock.querySelector('.trans-text:not(.is-live)')
     if (transTextEl && !transTextEl.dataset.segmented) {
       segmentElementIntoSentences(transTextEl, pageNum, 'trans-sentence')
     }
@@ -16717,12 +16790,13 @@ function renderCitationOverlayLayer(textLayerDiv, pageNum) {
 // 매긴다(부록 표/수식에 흔함). backend(pdf_parser.py)의 _ROMAN_NUMERAL_RE와 동일한
 // 표준 로마 숫자(1~3999) 검증 패턴 - "IVX" 같은 무효한 조합은 배제한다. 맨 앞의
 // lookahead는 그룹이 전부 빈 문자열로 매칭되어 공백이 "로마 숫자"로 인정되는 것을 막는다.
-const ROMAN_NUMERAL_SRC = '(?=[MDCLXVI])M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})'
+// 한국어 학위논문은 "표 Ⅳ-1"처럼 한 글자짜리 로마 숫자(Ⅳ)를 장 번호로 쓴다.
+const ROMAN_NUMERAL_SRC = '(?:(?=[MDCLXVI])M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})|[Ⅰ-Ⅿ]+)'
 
 // Preserve chapter and appendix numbers (4.18, S1, A.1) as complete labels.
-const FIGURE_TABLE_NUM_SRC = `(?:(?:[A-Z][.‐‑–—−:_-]?)?\\d+(?:[.:_]\\d+)*|${ROMAN_NUMERAL_SRC}(?![a-zA-Z]))`
+const FIGURE_TABLE_NUM_SRC = `(?:(?:${ROMAN_NUMERAL_SRC}[.‐‑–—−:_-]|[A-Z][.‐‑–—−:_-]?)?\\d+(?:[.:_]\\d+)*|${ROMAN_NUMERAL_SRC}(?![a-zA-Z]))`
 // 숫자 본체 하나: "(1)"처럼 괄호로 감싼 형태(Equation 표기에 흔함) 또는 맨 숫자.
-const CHAPTER_FIGURE_NUM_SRC = `(?:[A-Z][.．‐‑–—−:_-]?)?\\d+(?:[.．‐‑–—−:_-]\\d+)*`
+const CHAPTER_FIGURE_NUM_SRC = `(?:${ROMAN_NUMERAL_SRC}[.．‐‑–—−:_-]|[A-Z][.．‐‑–—−:_-]?)?\\d+(?:[.．‐‑–—−:_-]\\d+)*`
 const FIGURE_REF_NUMBER_SRC = `(?:${CHAPTER_FIGURE_NUM_SRC}|${ROMAN_NUMERAL_SRC}(?![A-Z]))`
 const FIGURE_TABLE_NUM_CORE_SRC = `(?:\\(\\s*${FIGURE_REF_NUMBER_SRC}\\s*\\)|${FIGURE_REF_NUMBER_SRC})`
 // Subfigure 접미사: 숫자 바로 뒤에 공백 없이 붙는 글자 하나("Fig. 2f", "Figure 5B")
@@ -16736,7 +16810,7 @@ const FIGURE_TABLE_SUBFIG_SUFFIX_SRC =
 const FIGURE_TABLE_NUM_ITEM_SRC =
   `${FIGURE_TABLE_NUM_CORE_SRC}(?!\\.\\d)(?:${FIGURE_TABLE_SUBFIG_SUFFIX_SRC}|(?![a-zA-Z0-9]))`
 // 새 숫자를 잇는 느슨한 연결어(공백 허용): "Figs. 1 and 2", "Tables 1, 2", "Figs. 3-5".
-const FIGURE_TABLE_LOOSE_CONNECTOR_SRC = `\\s*(?:[-–—,]|and|&)\\s*`
+const FIGURE_TABLE_LOOSE_CONNECTOR_SRC = `\\s*(?:[-–—~∼〜～,]|and|&|과|와|및)\\s*`
 // subfigure 글자만 이어붙이는 빡빡한 연결어(공백 없음): "Fig. 6a,c"의 ",c",
 // "Fig. 2a-d"의 "-d". 공백이 있으면("Fig. 3, a detailed...") 일반 문장의 일부일
 // 가능성이 높으므로, subfigure 이어붙이기는 반드시 공백이 없는 경우만 인정한다.
@@ -16754,16 +16828,19 @@ const FIGURE_TABLE_CONT_ITEM_SRC =
 // 접미사로 파싱되어 "Tab"만 키워드로 잘못 채택되는 경우가 있다(Tables?가 실패하면
 // 엔진이 Tabs? 같은 더 짧은 대안으로 백트래킹하기 때문). \b를 두면 "Tab"과 그
 // 다음 글자 사이에 실제 단어 경계가 없는 이상 이 대안 자체가 거부된다.
+// 맨 끝의 한글 단위는 "표 3개", "그림 2장", "표 1과 2020년"처럼 번호가 아니라 개수나
+// 연도인 숫자를 참조에서 빼기 위한 것이다.
 const FIGURE_TABLE_REF_RE = new RegExp(
-  `(?<![\\p{L}\\p{N}])(Figures?\\b|Figs?\\b|그림|Tables?\\b|Tabs?\\b|Equations?\\b|Eqns?\\b|Eqs?\\b)[.．]?\\s*` +
-  `(${FIGURE_TABLE_NUM_ITEM_SRC}(?:${FIGURE_TABLE_CONT_ITEM_SRC})*)(?![.．‐‑–—−:_-]\\d|[A-Z0-9])`,
+  `(?<![\\p{L}\\p{N}])(Figures?\\b|Figs?\\b|그림|Tables?\\b|Tabs?\\b|표|Equations?\\b|Eqns?\\b|Eqs?\\b|수식|방정식|식)[.．]?\\s*` +
+  `(${FIGURE_TABLE_NUM_ITEM_SRC}(?:${FIGURE_TABLE_CONT_ITEM_SRC})*)` +
+  `(?![.．‐‑–—−:_-]\\d|[A-Z0-9]|[개장종건년월일차배회명층점초분시쪽단]|가지|번째)`,
   'giu'
 )
 
 function normalizeFigureTableKind(keyword) {
   const kw = keyword.toLowerCase()
   if (/^(?:fig|그림)/.test(kw)) return 'Figure'
-  if (kw.startsWith('tab')) return 'Table'
+  if (/^(?:tab|표)/.test(kw)) return 'Table'
   return 'Equation'
 }
 
@@ -16776,8 +16853,10 @@ function normalizeFigureTableKind(keyword) {
 //   직전 숫자의 subfigure 이어붙이기로 보고 무시한다.
 // - 공백이 있는 연결어(", "/" and "/" & ") 뒤에 오는 숫자는 새로운 대상이다.
 // - 대시로 이어진 순수 아라비아 숫자 두 개("3-5")는 그 사이 숫자를 모두 포함하는
-//   범위로 펼친다(로마 숫자 범위는 흔치 않아 지원하지 않음).
-function parseFigureTableNumberList(payload, keyword) {
+//   범위로 펼친다(로마 숫자 범위는 흔치 않아 지원하지 않음). 단수 키워드 뒤의
+//   대시("Table 2-1", "그림 1-3")는 장 번호로 먼저 읽는다. asRange를 주면 단수
+//   키워드여도 범위로 읽는다.
+function parseFigureTableNumberList(payload, keyword, asRange = false) {
   const numbers = []
   let i = 0
   const s = payload.replace(/[‐‑−]/g, '-').replace(/．/g, '.')
@@ -16788,12 +16867,12 @@ function parseFigureTableNumberList(payload, keyword) {
     return (m && m.index === i) ? m : null
   }
 
-  const singularFigure = /^(?:fig|figure|그림)$/i.test(keyword)
-  const numberSource = singularFigure ? FIGURE_REF_NUMBER_SRC : FIGURE_TABLE_NUM_SRC
+  const readsChapters = !asRange && !/s$/i.test(keyword)
+  const numberSource = readsChapters ? FIGURE_REF_NUMBER_SRC : FIGURE_TABLE_NUM_SRC
   const numCoreRe = new RegExp(`\\(?\\s*(${numberSource})\\s*\\)?`, 'iy')
   const subfigSkipRe = new RegExp(FIGURE_TABLE_SUBFIG_SUFFIX_SRC, 'iy')
   const tightConnRe = new RegExp(FIGURE_TABLE_TIGHT_CONNECTOR_SRC, 'y')
-  const looseConnRe = new RegExp(`\\s*(?:([-–—])|,|and|&)\\s*`, 'iy')
+  const looseConnRe = new RegExp(`\\s*(?:([-–—~∼〜～])|,|and|&|과|와|및)\\s*`, 'iy')
   const bareLetterRe = new RegExp(FIGURE_TABLE_BARE_LETTER_ITEM_SRC, 'y')
 
   function readNumber() {
@@ -16801,7 +16880,7 @@ function parseFigureTableNumberList(payload, keyword) {
     if (!m) return null
     i += m[0].length
     const raw = m[1]
-    const value = raw.toUpperCase().replace(/[–—]/g, '-')
+    const value = raw.normalize('NFKC').toUpperCase().replace(/[–—]/g, '-') // the label has "IV" for "Ⅳ"
     const isRoman = !/\d/.test(value)
     const sm = matchHere(subfigSkipRe) // subfigure 접미사는 건너뛰기만 함
     if (sm) i += sm[0].length
@@ -16881,11 +16960,19 @@ function renderFigureRefOverlayLayer(textLayerDiv, pageNum) {
     // 빈 문자열로 매칭될 수 있다 - 이런 경우는 실제 참조 표기가 아니므로 건너뛴다.
     if (!match[2]) continue
     const kind = normalizeFigureTableKind(match[1])
-    const numbers = parseFigureTableNumberList(match[2], match[1])
+    const findTargets = list => list.map(n => images.find(img => img.label === `${kind} ${n}`)).filter(Boolean)
+    let numbers = parseFigureTableNumberList(match[2], match[1])
+    let targets = findTargets(numbers)
+    if (!targets.length) {
+      // "표 1-3" can also mean 1 through 3. Trust that reading only when the document has all of them.
+      const range = parseFigureTableNumberList(match[2], match[1], true)
+      const rangeTargets = findTargets(range)
+      if (Number(range[0]) < Number(range.at(-1)) && rangeTargets.length === range.length) {
+        numbers = range
+        targets = rangeTargets
+      }
+    }
     const labels = numbers.map(n => `${kind} ${n}`)
-    const targets = numbers
-      .map(n => images.find(img => img.label === `${kind} ${n}`))
-      .filter(Boolean)
     if (!labels.length || (!targets.length && (kind !== 'Figure' || !docId))) continue
 
     const rects = getSentenceRects({ charStart: match.index, charEnd: match.index + match[0].length }, vtm, textLayerDiv)
@@ -17477,13 +17564,13 @@ function renderFigurePreviewImages(tooltip, targets, requestId, { keepExisting =
   if (!itemsEl) return
 
   let succeeded = 0
-  targets.forEach(async (t, idx) => {
+  targets.forEach(async (target, idx) => {
     const itemEl = itemsEl.querySelector(`.figure-preview-tooltip-item[data-idx="${idx}"]`)
     if (!itemEl) return
     const loadingEl = itemEl.querySelector('.figure-preview-tooltip-loading')
     const imgEl = itemEl.querySelector('.figure-preview-tooltip-img')
     try {
-      const dataUrl = await renderFigureCrop(t.page, t, {
+      const dataUrl = await renderFigureCrop(target.page, target, {
         displayWidth,
         signal: controller.signal,
       })
@@ -20600,6 +20687,12 @@ async function navigateToViewerAnnotation(target) {
   if (!target || target.page > state.totalPages) return
   window.__easypaperDocument?.rememberReference()
   activeViewerAnnotationTarget = target
+  const section = viewerScrollContainer.querySelector(`.article-unit[data-unit-index="${target.page}"]`)
+  if (section) {
+    const memo = target.memoId && section.querySelector(`[data-memo-id="${CSS.escape(target.memoId)}"]`)
+    ;(memo || section).scrollIntoView({ block: memo ? 'center' : 'start', behavior: 'instant' })
+    return
+  }
   scrollToPage(viewerScrollContainer, target.page, { instant: true })
   if (target.quote) {
     await locateTermInPdf(target.page, target.quote, target.occurrence)
@@ -20923,8 +21016,6 @@ if (viewerScrollContainer) {
     const span = e.target.closest('.trans-sentence')
     if (!span) return
 
-    if (span.getAttribute('contenteditable') === 'true') return
-
     e.preventDefault()
     e.stopPropagation()
 
@@ -20932,14 +21023,25 @@ if (viewerScrollContainer) {
     const sentenceIdx = parseInt(span.dataset.sentenceIdx)
     if (isNaN(pageNum) || isNaN(sentenceIdx)) return
 
-    const originalText = span.textContent.trim()
-    span.contentEditable = true
-    span.classList.add('inline-editing')
-    span.focus()
+    const sessionId = state.sessionId
+    const sentence = state.translationSentences?.[pageNum]?.[sentenceIdx]
+    const originalText = sentence?.trans
+    if (!originalText) return
+
+    // Bold text and formulas split one sentence into several elements. Edit the
+    // source text of the whole sentence in one box and hide the pieces meanwhile.
+    const pieces = [...$(`trans-content-${pageNum}`).querySelectorAll(`.trans-sentence[data-sentence-idx="${sentenceIdx}"]`)]
+    const editor = document.createElement('span')
+    editor.className = 'inline-editing'
+    editor.contentEditable = 'true'
+    editor.textContent = originalText
+    pieces[0].before(editor)
+    pieces.forEach(piece => { piece.hidden = true })
+    editor.focus()
 
     // 포커스 시 텍스트 맨 뒤에 캐럿 배치
     const range = document.createRange()
-    range.selectNodeContents(span)
+    range.selectNodeContents(editor)
     range.collapse(false)
     const selection = window.getSelection()
     selection.removeAllRanges()
@@ -20950,44 +21052,37 @@ if (viewerScrollContainer) {
     async function finishEdit(commit) {
       if (finished) return
       finished = true
-      span.contentEditable = false
-      span.classList.remove('inline-editing')
+      editor.contentEditable = 'false'
+      const newText = editor.textContent.trim()
+      const restore = () => {
+        editor.remove()
+        pieces.forEach(piece => { piece.hidden = false })
+      }
+      if (!commit || !newText || newText === originalText) return restore()
 
-      if (commit) {
-        const newText = span.textContent.trim()
-        if (newText && newText !== originalText) {
-          try {
-            // 1. 상태 업데이트
-            const oldText = state.translationSentences[pageNum][sentenceIdx].trans
-            state.translationSentences[pageNum][sentenceIdx].trans = newText
-
-            // 캐시 텍스트 치환
-            if (state.translationCache[pageNum]) {
-              state.translationCache[pageNum] = state.translationCache[pageNum].replace(oldText, newText)
-            }
-
-            // 2. 백엔드 API 연동 저장
-            const payload = {
-              translation: state.translationCache[pageNum],
-              sentences: state.translationSentences[pageNum]
-            }
-            await updateLibraryTranslation(state.sessionId, pageNum, payload, getTranslationOptions())
-
-            showToast('문장 번역이 수정되어 저장되었습니다.', 'success')
-          } catch (err) {
-            console.error("Failed to save edited translation:", err)
-            showToast('번역 수정 저장 실패', 'error')
-            span.textContent = originalText
-          }
-        } else {
-          span.textContent = originalText
-        }
-      } else {
-        span.textContent = originalText
+      try {
+        const translation = state.translationCache[pageNum]
+        if (!translation?.includes(originalText)) throw new Error('Edited sentence is no longer in the translation')
+        const updated = translation.replace(originalText, () => newText)
+        const sentences = state.translationSentences[pageNum].map((item, index) => (
+          index === sentenceIdx ? { ...item, trans: newText } : item
+        ))
+        await updateLibraryTranslation(sessionId, pageNum, { translation: updated, sentences }, getTranslationOptions())
+        showToast('문장 번역이 수정되어 저장되었습니다.', 'success')
+        restore()
+        if (state.sessionId !== sessionId || state.translationCache[pageNum] !== translation) return
+        state.translationSentences[pageNum] = sentences
+        state.translationCache[pageNum] = updated
+        renderTransContent(pageNum, updated)
+      } catch (err) {
+        console.error("Failed to save edited translation:", err)
+        showToast('번역 수정 저장 실패', 'error')
+        restore()
       }
     }
 
-    span.addEventListener('keydown', (evt) => {
+    editor.addEventListener('keydown', (evt) => {
+      if (evt.isComposing) return
       if (evt.key === 'Enter') {
         evt.preventDefault()
         finishEdit(true)
@@ -20997,7 +21092,7 @@ if (viewerScrollContainer) {
       }
     })
 
-    span.addEventListener('blur', () => {
+    editor.addEventListener('blur', () => {
       finishEdit(true)
     })
   })
@@ -21166,7 +21261,7 @@ async function renderArticleDocument(doc) {
       zoomOut: t('library:article.zoomOut'), zoomIn: t('library:article.zoomIn'), openOriginal: t('library:article.openOriginal'),
       embedFailed: t('library:article.embedFailed'), embedBlocked: t('library:article.embedBlocked'),
       translationPending: t('library:article.translationPending'), highlight: t('library:article.highlight'),
-      underline: t('library:article.underline'), memo: t('library:article.memo'), memoPrompt: t('library:article.memoPrompt'), capture: t('library:article.capture'),
+      underline: t('library:article.underline'), removeMark: t('library:article.removeMark'), memo: t('library:article.memo'), memoPrompt: t('library:article.memoPrompt'), capture: t('library:article.capture'),
     },
     onZoom: zoom => { state.zoom = zoom },
     onCurrentUnit: index => { state.currentPage = index; pageInput.value = index; syncVisibleCompanionTab(index); easyEnglishController?.schedule() },

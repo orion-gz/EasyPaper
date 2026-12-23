@@ -142,14 +142,14 @@ export function annotationTimestamp(annotation) {
 }
 
 function parseStrictPageNumber(pageKey) {
-  const match = /^page_(\d+)$/.exec(String(pageKey || ''))
+  const match = /^(?:page|section)_(\d+)$/.exec(String(pageKey || ''))
   if (!match) return null
   const num = Number.parseInt(match[1], 10)
   return Number.isInteger(num) && num >= 1 ? num : null
 }
 
 /**
- * Aggregate page-anchored annotations/memos (`page_<N>` numeric keys only) AND
+ * Aggregate page-anchored annotations/memos (`page_<N>`, or `section_<N>` in a web document) AND
  * document-level `doc.metadata.external_notes` strictly independently.
  */
 export function buildPaperNotesSummary({ doc, annotationsByPage = {}, memosByPage = {} }) {
@@ -172,6 +172,7 @@ export function buildPaperNotesSummary({ doc, annotationsByPage = {}, memosByPag
           kind: 'memo',
           docId,
           page: pageNum,
+          isSection: pageKey.startsWith('section_'),
           ts,
           text,
           color,
@@ -192,6 +193,7 @@ export function buildPaperNotesSummary({ doc, annotationsByPage = {}, memosByPag
           kind: ann?.type,
           docId,
           page: pageNum,
+          isSection: pageKey.startsWith('section_'),
           ts: annotationTimestamp(ann),
           text: ann?.text || '(내용 없음)',
           color: ann?.color || null,
@@ -289,7 +291,8 @@ export function renderDocumentNotesHtml({
   t,
 }) {
   const normalized = normalizeExternalNotesList(notes)
-  const addDisabled = isAdding || saving ? ' disabled' : ''
+  // One editor at a time: opening another would drop what is being written.
+  const openDisabled = isAdding || editingId || saving ? ' disabled' : ''
 
   const addFormHtml = isAdding
     ? `<div class="notes-doc-note-editor-card">${renderNoteFormHtml({
@@ -345,7 +348,7 @@ export function renderDocumentNotesHtml({
             </div>
             <div class="notes-doc-note-meta-right">
               ${ts ? `<span class="notes-card-ts">${escapeHtml(ts)}</span>` : ''}
-              <button type="button" class="notes-doc-note-action-btn notes-doc-note-edit-btn" data-note-id="${escapeHtml(note.id)}" aria-label="${escapeHtml(t('dashboard:notesDocumentNotesEdit'))}" title="${escapeHtml(t('dashboard:notesDocumentNotesEdit'))}"${saving ? ' disabled' : ''}>
+              <button type="button" class="notes-doc-note-action-btn notes-doc-note-edit-btn" data-note-id="${escapeHtml(note.id)}" aria-label="${escapeHtml(t('dashboard:notesDocumentNotesEdit'))}" title="${escapeHtml(t('dashboard:notesDocumentNotesEdit'))}"${openDisabled}>
                 ${icon('edit3', 13, 'aria-hidden="true"')}
                 <span>${escapeHtml(t('dashboard:notesDocumentNotesEdit'))}</span>
               </button>
@@ -374,7 +377,7 @@ export function renderDocumentNotesHtml({
           <h3 id="notes-doc-notes-heading">${escapeHtml(t('dashboard:notesDocumentNotesTitle'))}</h3>
           <p class="notes-document-notes-hint">${escapeHtml(t('dashboard:notesDocumentNotesHint'))}</p>
         </div>
-        <button type="button" class="btn btn-secondary notes-doc-note-add-btn"${addDisabled}>
+        <button type="button" class="btn btn-secondary notes-doc-note-add-btn"${openDisabled}>
           ${icon('plus', 13, 'aria-hidden="true"')}
           <span>${escapeHtml(t('dashboard:notesDocumentNotesAdd'))}</span>
         </button>
