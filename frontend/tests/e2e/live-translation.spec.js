@@ -94,8 +94,9 @@ test('the page a whole-document job is writing is shown, and put back when the j
   await page.route('**/api/jobs/doc-live/page/1**', route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ page_num: 1, translation: '완성된 번역.', sentences: [] }) }))
 
+  // Without a page being written the status is asked for every 5 s, as long as an assertion waits by default.
   job = { ...running, live_page: { page_num: 1, text: '[S0] 쓰는 ' } }
-  await expect(content.locator('.trans-text')).toHaveText('쓰는')
+  await expect(content.locator('.trans-text')).toHaveText('쓰는', { timeout: 10_000 })
   job = { ...running, live_page: { page_num: 1, text: '[S0] 쓰는 중인 번역 [S1' } }
   await expect(content.locator('.trans-text')).toHaveText('쓰는 중인 번역', { timeout: 4000 })   // sooner than the usual 5 s
   job = { ...running, task_status: 'retry_wait' }
@@ -109,6 +110,6 @@ test('the page a whole-document job is writing is shown, and put back when the j
   await expect(content).not.toContainText('川は')
 
   job = { ...running, status: 'completed', task_status: 'succeeded', completed_pages: [1] }
-  await expect(content.locator('.trans-text')).toHaveText('완성된 번역.')
+  await expect(content.locator('.trans-text')).toHaveText('완성된 번역.', { timeout: 10_000 })
   await expect(content).not.toContainText('번역 중')
 })
