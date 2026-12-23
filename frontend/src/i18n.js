@@ -201,10 +201,14 @@ function replaceTextPreservingOuterWhitespace(raw, value) {
   return leading + value + trailing
 }
 
+// Text of documents and AI answers can equal a screen text ("초록": abstract, or the colour green), so it is left alone.
+const UNMAPPED_TEXT = 'script, style, [data-i18n], [data-i18n-skip], '
+  + '.trans-text, .textLayer, .insight-summary-box, .insight-keyword-def, .message-bubble'
+
 function translateMappedUiText(root) {
   const translateTextNode = node => {
     const parent = node.parentElement
-    if (!parent || parent.closest('script, style, [data-i18n], [data-i18n-skip]')) return
+    if (!parent || parent.closest(UNMAPPED_TEXT)) return
     const key = localizedTextNodes.get(node) || mappedKey(node.nodeValue)
     const value = loadedTranslation(key)
     if (!value) return

@@ -106,6 +106,30 @@ test('English locale has no visible Korean UI in the PDF viewer', async ({ page 
   await expect.poll(() => visibleKoreanUi(page, true)).toEqual([])
 })
 
+// "초록" is both a paper's abstract and the name of a highlight colour in the screen texts.
+test('translated text and AI answers keep words that are also screen texts', async ({ page }) => {
+  const doc = { id: 'doc-abstract', filename: 'Abstract.pdf', total_pages: 1, document_mode: 'research', metadata: { title: 'Abstract', primer_shown: true }, translated_pages: [1] }
+  await mockBaseRoutes(page, { documents: [doc], languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'ko' } })
+  await page.route('**/api/library/doc-abstract/pdf', route => route.fulfill({ contentType: 'application/pdf', body: SAMPLE_PDF_A }))
+  await page.route('**/api/library/doc-abstract/translation/1*', route => route.fulfill({ json: { page: 1, translation: '초록\n\n본문입니다.', sentences: [] } }))
+  await page.route('**/api/conversations**', route => route.fulfill({ json: { conversations: [] } }))
+  await page.route('**/api/chat/stream', route => route.fulfill({ contentType: 'text/event-stream', body: [
+    ['conversation', { id: 'c1', kind: 'document', target: 'doc-abstract', title: 'q' }], ['answer', { delta: '**초록**' }], ['done', {}],
+  ].map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join('') }))
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=doc-abstract' })
+  const reader = activeReader(page)
+  await expect(reader.locator('.cached-badge')).toHaveText('Cache', { timeout: 20000 })
+  await expect(reader.locator('.trans-text')).toContainText('본문입니다.')
+  await expect(reader.locator('.trans-text')).toContainText('초록')
+
+  await page.locator('#ai-panel-toggle').click()
+  await page.locator('#ai-panel-input').fill('q')
+  await page.locator('#ai-panel-input').press('Enter')
+  await expect(page.locator('#ai-panel-messages .chat-message.assistant .message-actions').last()).toBeVisible()
+  await expect(page.locator('#ai-panel-messages .chat-message.assistant .message-bubble').last()).toHaveText('초록')
+})
+
 test('viewer language pickers share the model picker grid and persist custom selections', async ({ page }) => {
   const doc = {
     id: 'doc-language-picker', filename: 'Languages.pdf', total_pages: 1,

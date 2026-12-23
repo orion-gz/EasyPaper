@@ -10749,6 +10749,21 @@
   "onboarding:update.stepperAria": {
     "description": "Accessible name of the update onboarding slide stepper"
   },
+  "onboarding:update.briefTitle": {
+    "description": "Update onboarding slide title for the paper briefing with an at-a-glance picture"
+  },
+  "onboarding:update.briefText": {
+    "description": "Update onboarding slide text: the briefing shows a picture with the problem, idea, structure and results, a reading path, and page numbers that open the paper on that page"
+  },
+  "onboarding:update.searchTitle": {
+    "description": "Update onboarding slide title for searching the text of all documents and asking the library questions"
+  },
+  "onboarding:update.searchText": {
+    "description": "Update onboarding slide text: Ctrl/Cmd+K searches the text and translations of all documents; the AI panel on the library page answers from the documents with page citations. Keep Ctrl/Cmd+K verbatim"
+  },
+  "onboarding:update.writingText": {
+    "description": "Update onboarding slide text for the writing assistant page: find evidence for a sentence, check the citations of a draft, and draft related work from chosen papers with a source for each sentence"
+  },
   "onboarding:update.relatedTitle": {
     "description": "Update onboarding slide title for the AI-ranked related work (top ten references) in the reader sidebar"
   },
@@ -10768,7 +10783,7 @@
     "description": "Update onboarding slide text: connect Zotero in Settings → Integrations to sync collections, bibliographic details, tags and notes both ways, and resolve items changed on both sides by comparing them"
   },
   "onboarding:update.moreWorkflowText": {
-    "description": "Update onboarding slide text under the list of smaller improvements for multilingual reading and organizing papers"
+    "description": "Update onboarding slide text under the list of smaller improvements for translation, organizing papers and using AI"
   },
   "onboarding:update.moreLanguages": {
     "description": "Update onboarding list item title about the new Japanese and Simplified Chinese interface languages"
@@ -10793,6 +10808,18 @@
   },
   "onboarding:update.moreVisualsText": {
     "description": "Update onboarding list item text: typing /a2ui in the AI input requests widgets for the next answer; more kinds of visuals; equations render offline. Keep /a2ui verbatim"
+  },
+  "onboarding:update.moreGlossary": {
+    "description": "Update onboarding list item title about the personal translation glossary; same name as settings:glossary.title"
+  },
+  "onboarding:update.moreGlossaryText": {
+    "description": "Update onboarding list item text: glossary lines in Settings → Translation have the form source = target; use an example that fits the locale"
+  },
+  "onboarding:update.moreErrors": {
+    "description": "Update onboarding list item title about the card that explains why an AI answer failed"
+  },
+  "onboarding:update.moreErrorsText": {
+    "description": "Update onboarding list item text: a failed AI answer shows its cause (usage limit, expired login and so on) and what to do"
   },
   "onboarding:update.moreNewModels": {
     "description": "Update onboarding list item title about newly added AI models"
