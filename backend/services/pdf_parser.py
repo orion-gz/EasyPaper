@@ -3,6 +3,7 @@ import fitz  # PyMuPDF
 import os
 import re
 from functools import lru_cache
+from html import unescape
 from typing import List, Dict, Any, Optional, Sequence, Tuple
 
 from services.pdf_layout import ascii_roman
@@ -115,20 +116,28 @@ def _extract_pages_pdfplumber(pdf_path: str, *, on_progress: Optional[Any] = Non
 
 def _extract_pages_marker(pdf_path: str) -> List[Dict[str, Any]]:
     try:
-        from marker.renderers.json import JSONRenderer
+        from services.pdf_text_recovery import needs_text_recovery
 
-        document, converter = _build_marker_document(pdf_path)
-        json_output = converter.resolve_dependencies(JSONRenderer)(document)
+        page_trees, converter = _marker_json_pages(pdf_path)
+        ocr_off = bool((converter.config or {}).get("disable_ocr"))
+        recovery_context = {}
 
         pages = []
-        for idx, page_json in enumerate(json_output.children):
-            text_content = clean_text_for_translation(_marker_page_text(page_json))
-            pages.append({
-                "page_num": idx + 1,
-                "text": text_content,
-                "blocks": _marker_layout_blocks(page_json),
-                "parser_engine": "marker"
-            })
+        with fitz.open(pdf_path) as source:
+            for idx, page_json in enumerate(page_trees):
+                if ocr_off and needs_text_recovery(source[idx]):
+                    # Without its OCR, Marker returns a scanned page as one empty figure.
+                    # Read it like the other parsers do, or report why that failed.
+                    recovered = _extract_page(source[idx], idx + 1, recovery_context)
+                    recovered["parser_engine"] = "marker"
+                    pages.append(recovered)
+                    continue
+                pages.append({
+                    "page_num": idx + 1,
+                    "text": clean_text_for_translation(_marker_page_text(page_json)),
+                    "blocks": _marker_layout_blocks(page_json),
+                    "parser_engine": "marker"
+                })
         if not pages:
             raise RuntimeError("Marker returned no pages")
         return pages
@@ -1278,22 +1287,11 @@ def _get_marker_artifacts():
 
 
 def _marker_ocr_backend_unavailable() -> bool:
-    """surya 0.22+ VLM OCR on CPU/MPS requires an external llama-server binary
-    (or SURYA_INFERENCE_URL). When neither is present, disable VLM OCR upfront so
-    Marker uses its RF-DETR layout model + pdftext without raising SpawnError."""
-    import shutil
-    try:
-        from surya.inference import _autodetect_backend
-        from surya.settings import settings as surya_settings
-        if getattr(surya_settings, "SURYA_INFERENCE_URL", None):
-            return False
-        if _autodetect_backend() == "llamacpp":
-            binary = getattr(surya_settings, "LLAMA_CPP_BINARY", None) or "llama-server"
-            if not (os.path.isfile(binary) or shutil.which(binary)):
-                return True
-    except Exception:
-        pass
-    return False
+    """surya 0.22+ serves its OCR model from an external program. When that is missing,
+    disable OCR upfront so Marker uses its RF-DETR layout model + pdftext without
+    raising SpawnError. Settings show the same check to the user."""
+    from venv_manager import marker_ocr_missing_tool
+    return marker_ocr_missing_tool() is not None
 
 
 @lru_cache(maxsize=2)
@@ -1312,9 +1310,74 @@ def _build_marker_document(pdf_path: str):
     return document, converter
 
 
+_ASTRAL_CHAR = "[\U00010000-\U0010ffff]"
+_BROKEN_ASTRAL_RE = re.compile("(?:\ufffd\ufffd)+")
+
+
+def _restore_astral_symbols(block_html: str, page_text: str) -> str:
+    """Put back symbols such as 𝜆 that pdftext turns into two U+FFFD.
+
+    PDFium hands out characters beyond U+FFFF as two UTF-16 halves and pdftext replaces
+    each half. page_text is PDFium's own, correctly decoded text of the same page, so the
+    characters around the gap identify the symbol. An ambiguous gap stays as it is."""
+    def compact(text):
+        # Marker rewrites quotes, line-end hyphens and spaces.
+        return re.sub(r"[\s\-‐‑'‘’]+", "", text)
+
+    def context(part):
+        plain = compact(unescape(re.sub(r"<[^>]*>", "", part)))
+        return [_ASTRAL_CHAR if unit == "\ufffd\ufffd" else re.escape(unit)
+                for unit in re.findall("\ufffd\ufffd|.", plain, re.S)]
+
+    source = compact(page_text)
+
+    def restore(match):
+        before, after = context(block_html[:match.start()]), context(block_html[match.end():])
+        symbols = f"({_ASTRAL_CHAR}{{{len(match.group()) // 2}}})"
+        for size in (12, 6, 3):
+            left, right = before[-size:], after[:size]
+            if sum(unit != _ASTRAL_CHAR for unit in left + right) < 3:
+                break
+            found = set(re.findall("".join(left) + symbols + "".join(right), source))
+            if len(found) == 1:
+                return found.pop()
+            if found:
+                break
+        return match.group()
+
+    return _BROKEN_ASTRAL_RE.sub(restore, block_html)
+
+
+def _pdfium_page_texts(pdf_path: str) -> List[str]:
+    import pypdfium2 as pdfium  # installed with marker-pdf
+    doc = pdfium.PdfDocument(pdf_path)
+    try:
+        return [page.get_textpage().get_text_range() for page in doc]
+    finally:
+        doc.close()
+
+
+def _marker_json_pages(pdf_path: str) -> tuple:
+    """Marker's page trees with broken symbols restored, and the converter that built them."""
+    from marker.renderers.json import JSONRenderer
+    document, converter = _build_marker_document(pdf_path)
+    pages = converter.resolve_dependencies(JSONRenderer)(document).children
+    texts = None
+    for index, page in enumerate(pages):
+        pending = [page]
+        while pending:
+            block = pending.pop()
+            pending.extend(block.children or [])
+            if "\ufffd\ufffd" in (block.html or ""):
+                if texts is None:
+                    texts = _pdfium_page_texts(pdf_path)
+                block.html = _restore_astral_symbols(block.html, texts[index])
+    return pages, converter
+
+
 # 텍스트 스트림에서 제외할 블록 타입 - 이미지 자체는 텍스트가 아니므로 번역
 # 대상에서 빠지는 게 맞다(pymupdf 경로의 벡터 그림 필터링과 같은 의도).
-_MARKER_SKIP_TEXT_TYPES = {"Figure", "Picture", "Diagram", "FigureGroup", "PictureGroup"}
+_MARKER_SKIP_TEXT_TYPES = {"Figure", "Picture", "Diagram"}
 # 오버레이 후보로 그대로 쓸 그룹 타입 - marker가 이미지/표와 그 캡션을 하나로
 # 묶어서 감지해주므로, 우리가 직접 캡션-도형 거리 매칭을 할 필요가 없다.
 _MARKER_GROUP_REGION_TYPES = {"FigureGroup", "TableGroup", "PictureGroup"}
@@ -1323,10 +1386,16 @@ _MARKER_LEAF_REGION_TYPES = {"Table", "Figure", "Picture", "Diagram"}
 
 def _marker_html_to_text(block_html: str) -> str:
     """marker 블록의 html 조각을 일반 텍스트로 변환한다. 볼드(<strong>/<b>)는
-    pymupdf 경로와 동일하게 마크다운(**...**)으로 남겨 서식 정보를 보존한다."""
+    pymupdf 경로와 동일하게 마크다운(**...**)으로 남겨 서식 정보를 보존한다.
+    OCR이 만든 <math>는 MinerU와 같은 $...$ / $$...$$ 표기로 남긴다."""
     from bs4 import BeautifulSoup
     marked = re.sub(r"<(strong|b)\b[^>]*>(.*?)</\1>", r"**\2**", block_html or "", flags=re.S | re.I)
-    return BeautifulSoup(marked, "html.parser").get_text(" ", strip=True)
+    soup = BeautifulSoup(marked, "html.parser")
+    for math in soup.find_all("math"):
+        latex = math.get_text().strip()
+        display = math.get("display") == "block"
+        math.replace_with((f"$$\n{latex}\n$$" if display else f"${latex}$") if latex else "")
+    return soup.get_text(" ", strip=True)
 
 
 def _marker_collect_text(block, parts: List[str], blocks: list | None = None) -> None:
@@ -1346,16 +1415,20 @@ def _marker_collect_text(block, parts: List[str], blocks: list | None = None) ->
 
 def _marker_page_text(page_json) -> str:
     parts: List[str] = []
+    captions: List[str] = []  # after the body, so a figure never splits a paragraph
     blocks = []
     for child in page_json.children or []:
-        _marker_collect_text(child, parts, blocks)
+        if child.block_type in {"FigureGroup", "PictureGroup"}:
+            _marker_collect_text(child, captions)
+        else:
+            _marker_collect_text(child, parts, blocks)
     bbox = getattr(page_json, "bbox", None)
     if bbox and len(blocks) == len(parts):
         width = bbox[2] - bbox[0]
         starts = _detect_three_columns(blocks, width)
         if starts:
             parts = [b[4] for b in _sort_three_columns(blocks, width, starts)]
-    return "\n\n".join(parts)
+    return "\n\n".join(parts + captions)
 
 
 def _marker_layout_blocks(page_json) -> List[Dict[str, Any]]:
@@ -1450,7 +1523,7 @@ def _marker_page_regions(page_json) -> List[Dict[str, Any]]:
                 regions.append({**pct, "label": None, "caption": None, "_figure": bt != "Table"})
             return
         if bt == "Equation":
-            eq_text = re.sub(r"\*+", "", _marker_html_to_text(block.html))
+            eq_text = re.sub(r"[*$]+", "", _marker_html_to_text(block.html))
             m = _EQUATION_LINE_RE.search(eq_text)
             label = f"Equation {m.group(1)}" if m and m.group(1) else None
             pct = to_percent(block.bbox)
@@ -2338,11 +2411,8 @@ def extract_pdf_images(
     # 섞어 쓰면 안 된다. 실패하면 호출자에게 오류를 전달한다.
     if engine == "marker":
         try:
-            from marker.renderers.json import JSONRenderer
-            document, converter = _build_marker_document(pdf_path)
-            json_output = converter.resolve_dependencies(JSONRenderer)(document)
             images_data = []
-            for idx, page_json in enumerate(json_output.children):
+            for idx, page_json in enumerate(_marker_json_pages(pdf_path)[0]):
                 for region in _marker_page_regions(page_json):
                     images_data.append({"page": idx + 1, **region})
             return _attach_pdf_figure_captions(pdf_path, images_data)

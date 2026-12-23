@@ -27,7 +27,7 @@ class FakeMarkerBlock:
         self.children = children
 
 
-def test_marker_page_text_skips_figures_keeps_text():
+def test_marker_page_text_puts_figure_captions_after_the_body():
     page = FakeMarkerBlock(
         "Page",
         bbox=[0, 0, 1000, 1300],
@@ -43,11 +43,8 @@ def test_marker_page_text_skips_figures_keeps_text():
 
     text = _marker_page_text(page)
 
-    assert "Introduction paragraph." in text
-    assert "Conclusion paragraph." in text
-    # 그림/캡션은 본문 텍스트 스트림에서 빠져야 한다 (pymupdf 경로의 벡터
-    # 그림 필터링과 동일한 의도)
-    assert "A test figure" not in text
+    # MinerU 경로와 같다: 캡션은 번역·채팅에 필요하지만 본문 문단 사이에 끼지 않는다.
+    assert text == "Introduction paragraph.\n\nConclusion paragraph.\n\n**Figure 1.** A test figure."
 
 
 def test_marker_page_regions_detects_labeled_figure_group():
@@ -362,3 +359,116 @@ def test_find_cross_page_split_after_a_figure_drawn_first_on_the_next_page():
     # A paragraph that ends on its own page is never split by a far-away shared phrase.
     shared = "of the embedding hierarchy in turn and"
     assert _find_cross_page_split(current, current, caption + " " + shared) is None
+
+
+def test_marker_layout_blocks_translate_figure_captions():
+    from services.pdf_parser import _marker_layout_blocks
+    page = FakeMarkerBlock("Page", bbox=[0, 0, 1000, 1000], children=[
+        FakeMarkerBlock("FigureGroup", bbox=[100, 400, 600, 800], children=[
+            FakeMarkerBlock("Figure", bbox=[100, 400, 600, 750]),
+            FakeMarkerBlock("Caption", html="<p>Figure 1. A test figure.</p>", bbox=[100, 760, 600, 800]),
+        ]),
+    ])
+    assert [(b["role"], b["include_in_translation"]) for b in _marker_layout_blocks(page)] == [
+        ("figure", False), ("caption", True)]
+
+
+def test_marker_math_keeps_latex_delimiters():
+    from services.pdf_parser import _marker_html_to_text
+    assert _marker_html_to_text(
+        '<p>a model <math display="inline">q_{\\phi}(z) &lt; 1</math> of <b>x</b></p>'
+    ) == "a model $q_{\\phi}(z) < 1$ of **x**"
+    assert _marker_html_to_text('<p><math display="block">E = mc^2 \\quad (3)</math></p>') == "$$\nE = mc^2 \\quad (3)\n$$"
+    assert _marker_html_to_text("<p>empty <math></math> formula</p>") == "empty formula"
+
+
+def test_marker_page_regions_numbers_ocr_equation():
+    page = FakeMarkerBlock("Page", bbox=[0, 0, 1000, 1300], children=[
+        FakeMarkerBlock("Equation", html='<p><math display="block">E = mc^2 \\quad (3)</math></p>', bbox=[100, 100, 400, 150]),
+    ])
+    assert _marker_page_regions(page)[0]["label"] == "Equation 3"
+
+
+BROKEN = "\ufffd\ufffd"  # pdftext writes one U+FFFD for each half of a surrogate pair
+
+
+def test_restore_astral_symbols_from_surrounding_text():
+    from services.pdf_parser import _restore_astral_symbols
+    source = "We divide their scale by a factor of 𝜙 = 1.6 which we set. A threshold 𝜏pos of 𝑅𝑆 is 𝛼-blended."
+    html = (f"<p>divide their scale by a factor of <i>{BROKEN}</i> = 1.6 which</p>"
+            f"<p>A threshold {BROKEN}<sub>pos</sub> of {BROKEN}{BROKEN} is {BROKEN} blended</p>")
+    assert _restore_astral_symbols(html, source) == (
+        "<p>divide their scale by a factor of <i>𝜙</i> = 1.6 which</p>"
+        "<p>A threshold 𝜏<sub>pos</sub> of 𝑅𝑆 is 𝛼 blended</p>")
+
+
+def test_restore_astral_symbols_never_guesses():
+    from services.pdf_parser import _restore_astral_symbols
+    # Two candidates fit the same context.
+    assert _restore_astral_symbols(f"value {BROKEN} here", "value 𝑎 here, value 𝑏 here") == f"value {BROKEN} here"
+    # Too little context to tell symbols apart.
+    assert _restore_astral_symbols(f"C {BROKEN}", "loss C 𝐼 only") == f"C {BROKEN}"
+    # A lone replacement character is not a surrogate pair.
+    assert _restore_astral_symbols("value \ufffd here", "value 𝑎 here") == "value \ufffd here"
+
+
+def _fake_marker(monkeypatch, pages, *, disable_ocr, texts):
+    import sys
+    import types
+    from services import pdf_parser
+
+    renderer = types.ModuleType("marker.renderers.json")
+    renderer.JSONRenderer = object
+    monkeypatch.setitem(sys.modules, "marker.renderers.json", renderer)
+    converter = types.SimpleNamespace(
+        config={"disable_ocr": disable_ocr},
+        resolve_dependencies=lambda _cls: lambda _doc: types.SimpleNamespace(children=pages))
+    monkeypatch.setattr(pdf_parser, "_build_marker_document", lambda _path: (object(), converter))
+    monkeypatch.setattr(pdf_parser, "_pdfium_page_texts", lambda _path: texts)
+
+
+def _pdf(tmp_path, *kinds):
+    import fitz
+    path = tmp_path / "doc.pdf"
+    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 20, 20))
+    pix.clear_with(255)
+    with fitz.open() as doc:
+        for kind in kinds:
+            page = doc.new_page()
+            page.insert_image(page.rect, pixmap=pix) if kind == "scan" else page.insert_text((50, 100), kind)
+        doc.save(path)
+    return str(path)
+
+
+def test_marker_pages_and_regions_restore_broken_symbols(monkeypatch, tmp_path):
+    from services import pdf_parser
+    page = FakeMarkerBlock("Page", bbox=[0, 0, 1000, 1000], children=[
+        FakeMarkerBlock("Text", html=f"<p>a factor of {BROKEN} was used</p>", bbox=[50, 50, 500, 100]),
+        FakeMarkerBlock("FigureGroup", bbox=[100, 400, 600, 800], children=[
+            FakeMarkerBlock("Caption", html=f"<p>Figure 1: effect of {BROKEN} on loss</p>", bbox=[100, 760, 600, 800])]),
+    ])
+    _fake_marker(monkeypatch, [page], disable_ocr=True, texts=["a factor of 𝜙 was used\nFigure 1: effect of 𝜆 on loss"])
+    path = _pdf(tmp_path, "a factor")
+    result = pdf_parser._extract_pages_marker(path)[0]
+    assert result["text"] == "a factor of 𝜙 was used\n\nFigure 1: effect of 𝜆 on loss"
+    assert result["blocks"][0]["text"] == "a factor of 𝜙 was used"
+    assert pdf_parser._marker_page_regions(pdf_parser._marker_json_pages(path)[0][0])[0]["caption"] == "Figure 1: effect of 𝜆 on loss"
+
+
+def test_marker_reads_scanned_pages_with_tesseract_when_its_ocr_is_off(monkeypatch, tmp_path):
+    from services import pdf_parser
+    text = FakeMarkerBlock("Page", bbox=[0, 0, 1000, 1000], children=[
+        FakeMarkerBlock("Text", html="<p>Digital page</p>", bbox=[50, 50, 500, 100])])
+    scan = FakeMarkerBlock("Page", bbox=[0, 0, 1000, 1000], children=[FakeMarkerBlock("Figure", bbox=[0, 0, 1000, 1000])])
+    monkeypatch.setattr(pdf_parser, "_extract_page", lambda _page, num, _context: {
+        "page_num": num, "text": "Recovered", "blocks": [], "text_recovery": "ocr"})
+    path = _pdf(tmp_path, "Digital page", "scan")
+
+    _fake_marker(monkeypatch, [text, scan], disable_ocr=True, texts=["", ""])
+    pages = pdf_parser._extract_pages_marker(path)
+    assert [(p["page_num"], p["text"], p["parser_engine"]) for p in pages] == [
+        (1, "Digital page", "marker"), (2, "Recovered", "marker")]
+
+    # Marker's own OCR already read the page: keep its answer.
+    _fake_marker(monkeypatch, [text, scan], disable_ocr=False, texts=["", ""])
+    assert pdf_parser._extract_pages_marker(path)[1]["text"] == ""

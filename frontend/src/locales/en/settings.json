@@ -590,6 +590,7 @@
   "parser.installing": "Installing [{{name}}] into the backend virtual environment…",
   "parser.installSuccess": "[{{name}}] installed successfully!",
   "parser.installError": "Installation error: {{message}}",
+  "parser.markerOcrOff": "Marker's OCR is off because {{tool}} is not installed on the computer that runs EasyPaper. Formulas are not converted to LaTeX, and scanned pages are read with Tesseract. Installing it turns OCR on, but without a GPU it is very slow.",
   "parser.installFailedToast": "[{{name}}] Installation failed: {{message}}",
   "changelog.loadFailed": "Failed to load changelog: {{message}}",
   "categoryIntegrations": "Integrations",

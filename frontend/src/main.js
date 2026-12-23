@@ -6222,7 +6222,7 @@ let targetInstallParserId = null
 const PARSER_FALLBACK_META = {
   pymupdf: { id: 'pymupdf', name: 'PyMuPDF (fitz)', installed: true, size_info: '0 MB', description: '기본 제공 파서 - 텍스트 중심 문서에서 초고속으로 작동합니다.', pros: '초고속 (몇 ms 내 처리), 별도 설치 필요 없음', cons: '2단 복잡 구조, 수식 텍스트 엉킴 발생 가능' },
   pdfplumber: { id: 'pdfplumber', name: 'pdfplumber', installed: false, size_info: '약 15 MB', description: 'Python 기반 파서 - 표(Table) 추출 및 텍스트 위치 정밀 추적에 강점.', pros: '표(Table) 파싱 우수, 정밀 좌표 추적', cons: '소폭 더 큼, 수식 OCR 미지정' },
-  marker: { id: 'marker', name: 'Marker (AI Markdown)', installed: false, size_info: '약 2.5 GB', description: '딥러닝 비전/레이아웃 AI - 문서 전체를 깨끗한 Markdown/LaTeX 수식으로 변환.', pros: '수식, 표, 2단 레이아웃 매우 정밀 분석', cons: '최초 모델 설치 시 대용량 다운로드 필요' },
+  marker: { id: 'marker', name: 'Marker (AI Markdown)', installed: false, size_info: '약 2.5 GB', description: '딥러닝 비전/레이아웃 AI - 문서의 표와 2단 레이아웃을 분석합니다. 수식을 LaTeX로 바꾸려면 OCR이 필요합니다.', pros: '표와 2단 레이아웃 정밀 분석', cons: '최초 모델 설치 시 대용량 다운로드 필요' },
   mineru: { id: 'mineru', name: 'MinerU (Magic-PDF)', installed: false, size_info: '약 3.0 GB', description: 'OpenDataLab 학술 서적 및 복잡 레이아웃 전문 추출 파서.', pros: '복잡 서적, 수식, 다단 구조 추출 최강', cons: '최초 모델 설치 시 대용량 다운로드 필요' }
 }
 
@@ -6276,6 +6276,7 @@ function updateParserCardInfo(engineId) {
   if (cardDesc) cardDesc.textContent = parser.description
   if (cardPros) cardPros.textContent = parser.pros
   if (cardCons) cardCons.textContent = parser.cons
+  updateParserOcrNotice($('pdf-parser-card-ocr-notice'), parser)
 
   // 설치 버튼: pymupdf 제외, 미설치인 경우만 표시
   if (installRow) {
@@ -6324,6 +6325,14 @@ function updateParserCardInfo(engineId) {
       }
     })
   }
+}
+
+// Marker가 OCR 없이 돌아갈 때의 안내. 해당하지 않는 파서면 숨긴다.
+function updateParserOcrNotice(notice, parser) {
+  const tool = parser?.ocr_missing_tool
+  if (!notice) return
+  notice.textContent = tool ? t('settings:parser.markerOcrOff', { tool }) : ''
+  notice.classList.toggle('hidden', !tool)
 }
 
 function openPdfParserInstallModal(parser) {
@@ -11316,6 +11325,7 @@ function chooseReparseEngine(currentEngine) {
               ${choices.map(parser => `<option value="${escapeHtml(parser.id)}">${escapeHtml(parser.name || parser.id)}</option>`).join('')}
             </select>
           </label>
+          <p class="parser-ocr-notice hidden" role="status"></p>
         </div>
         <div class="custom-confirm-modal-footer">
           <button class="custom-confirm-btn cancel-btn">${t('library:reparse.cancel')}</button>
@@ -11324,6 +11334,10 @@ function chooseReparseEngine(currentEngine) {
       </div>`
     document.body.appendChild(modal)
     const select = modal.querySelector('select')
+    const showOcrNotice = () => updateParserOcrNotice(
+      modal.querySelector('.parser-ocr-notice'), choices.find(parser => parser.id === select.value))
+    select.addEventListener('change', showOcrNotice)
+    showOcrNotice()
     const close = value => {
       modal.classList.remove('active')
       setTimeout(() => { modal.remove(); resolve(value) }, 180)
@@ -11387,6 +11401,7 @@ async function runDocumentReparseFlow(doc) {
     const parserInfo = await fetchPdfParsersInfoAPI()
     pdfParsersData = parserInfo.parsers || []
   }
+  await loadNamespaces(['settings'])
   const engine = await chooseReparseEngine(doc.parser_engine || 'pymupdf')
   if (!engine) return
   showToast(t('library:reparse.running'), 'info')

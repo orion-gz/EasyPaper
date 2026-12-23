@@ -408,7 +408,7 @@
     "description": "Mode-specific document terminology for shared application controls and messages: 대화할 문서 정보를 불러올 수 없습니다."
   },
   "common:legacy.documentCopy.legacy.ui.0173": {
-    "description": "Shared document UI message: 딥러닝 비전/레이아웃 AI - 문서 전체를 깨끗한 Markdown/LaTeX 수식으로 변환."
+    "description": "Shared document UI message: 딥러닝 비전/레이아웃 AI - 문서의 표와 2단 레이아웃을 분석합니다. 수식을 LaTeX로 바꾸려면 OCR이 필요합니다."
   },
   "common:legacy.documentCopy.legacy.ui.0224": {
     "description": "Mode-specific document terminology for shared application controls and messages: 모든 문서를 확인했네요"
@@ -11393,6 +11393,9 @@
   },
   "library:search.resultCount_other": {
     "description": "Library search result status summary for zero or multiple matches; {{query}} is the search query and {{count}} is the match count."
+  },
+  "settings:parser.markerOcrOff": {
+    "description": "Notice in PDF parser settings and the reparse dialog when Marker runs without OCR; {{tool}} is the missing program (llama-server or Docker)."
   },
   "settings:parser.installFailedToast": {
     "description": "Error toast shown when installing a PDF parser engine fails; {{name}} is the parser name and {{message}} is the error message."
