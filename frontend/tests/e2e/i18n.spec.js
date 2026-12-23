@@ -192,7 +192,16 @@ test('viewer language pickers share the model picker grid and persist custom sel
   expect(Number(statusStyle.fontWeight)).toBeGreaterThanOrEqual(700)
   expect(statusStyle.color).not.toBe(statusStyle.bodyColor)
 
-  await buttons[0].click()
+  // The panels are position: fixed here, so a percentage width would follow the viewport.
+  const panelWidths = []
+  for (const button of [buttons[2], buttons[1], buttons[0]]) {
+    await button.click()
+    const panel = button.locator('xpath=following-sibling::*[contains(@class, "provider-picker-panel")]')
+    await expect(panel).toBeVisible()
+    panelWidths.push((await panel.boundingBox()).width)
+  }
+  expect(Math.max(...panelWidths) - Math.min(...panelWidths)).toBeLessThan(1)
+
   await expect(buttons[0]).toHaveAttribute('aria-expanded', 'true')
   await activeReader(page).locator('#document-source-lang-picker-panel [data-value="ja"]').click()
   await expect(buttons[0]).toContainText('Japanese')
