@@ -408,6 +408,66 @@ test('equation regions cover the formula without its number', async ({ page }) =
   expect(Math.abs(ratio - box.width / box.height)).toBeLessThan(0.6)
 })
 
+for (const focusMode of [false, true]) test(`clicking an equation explains it, while dragging over it still selects its text (focus mode ${focusMode ? 'on' : 'off'})`, async ({ page }) => {
+  const doc = { id: 'eq-click', filename: 'Click.pdf', total_pages: 1, metadata: { title: 'Click' }, translated_pages: [] }
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.addInitScript(focusMode => {
+    localStorage.setItem('easypaper_figure_auto_explain_research', 'false')
+    localStorage.setItem('easypaper_focus_mode_enabled_research', String(focusMode))
+  }, focusMode)
+  await page.route('**/api/library/eq-click/pdf', route => route.fulfill({
+    contentType: 'application/pdf',
+    body: multipagePdf(1, () => [
+      'BT /F1 14 Tf 60 560 Td (We compute the attention weights as follows:) Tj ET',
+      'BT /F1 14 Tf 100 480 Td (y = alpha * x + beta) Tj ET',
+    ].join('\n')),
+  }))
+  await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null } }))
+  await page.route('**/api/library/eq-click/images?**', route => route.fulfill({ json: { start: 1, end: 1, images: [] } }))
+  const posts = []
+  await page.route('**/api/library/eq-click/figures/explanation*', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { status: 'not_analyzed' } })
+    posts.push(route.request().postDataJSON())
+    return route.fulfill({ json: { status: 'complete', label: 'Equation', kind: 'Equation', page: 1, explanation: 'A linear map.' } })
+  })
+
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=eq-click' })
+  const reader = activeReader(page)
+  const pageEl = reader.locator('.pdf-page-wrapper[data-page="1"]')
+  const region = pageEl.locator('.pdf-equation-region')
+  await expect(region).toHaveCount(1, { timeout: 15000 })
+  const preview = reader.locator('.figure-preview-tooltip:not(.hidden)')
+  const selected = () => pageEl.evaluate(el => el.ownerDocument.getSelection().toString())
+  const box = await region.boundingBox()
+  const y = box.y + box.height / 2
+
+  // A drag selects the formula and a click on the sentence above keeps its own action.
+  await page.mouse.move(box.x + 12, y)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width - 12, y, { steps: 5 })
+  await page.mouse.up()
+  expect((await selected()).length).toBeGreaterThan(5)
+  await expect(preview).toHaveCount(0)
+  const prose = await pageEl.locator('.textLayer span', { hasText: 'We compute' }).first().boundingBox()
+  await page.mouse.click(prose.x + 40, prose.y + prose.height / 2)
+  await expect(pageEl.locator('.sentence-active-box')).not.toHaveCount(0)
+  await expect(preview).toHaveCount(0)
+  expect(posts).toHaveLength(0)
+
+  await page.mouse.click(box.x + box.width / 2, y)
+  await expect(preview).toBeVisible()
+  await expect(preview.locator('.figure-preview-ai')).toContainText('A linear map.')
+  expect(posts).toHaveLength(1)
+  expect(posts[0].label).toBe('Equation')
+  expect(posts[0].bbox).toBeTruthy()
+
+  // Passing the sentence above on the way to the preview must not close it.
+  await page.mouse.move(prose.x + 40, prose.y + prose.height / 2, { steps: 4 })
+  await page.waitForTimeout(400)
+  await expect(preview).toBeVisible()
+})
+
 test('hover dwell cancels before 500ms and pinned panel finishes mid-load independently', async ({ page }) => {
   let releaseFig1
   const fig1Gate = new Promise(resolve => { releaseFig1 = resolve })

@@ -17322,6 +17322,14 @@ function clearHoveredEquationRegion() {
   }
 }
 
+// 영역은 텍스트 선택을 막지 않도록 pointer-events가 없어 좌표로 찾는다.
+function equationRegionAtPoint(pageWrapper, x, y) {
+  return [...pageWrapper.querySelectorAll('.pdf-equation-region')].find(region => {
+    const rect = region.getBoundingClientRect()
+    return x >= rect.left - 4 && x <= rect.right + 4 && y >= rect.top - 4 && y <= rect.bottom + 4
+  }) || null
+}
+
 function updateDirectEquationHover(e) {
   if (state.isSelectionDragging || viewerScrollContainer?.classList.contains('crop-mode')) {
     clearHoveredEquationRegion()
@@ -17342,22 +17350,7 @@ function updateDirectEquationHover(e) {
     clearHoveredEquationRegion()
     return
   }
-  const regions = pageWrapper.querySelectorAll('.pdf-equation-region')
-  if (!regions.length) {
-    clearHoveredEquationRegion()
-    return
-  }
-  let matched = null
-  for (const region of regions) {
-    const rect = region.getBoundingClientRect()
-    if (
-      e.clientX >= rect.left - 4 && e.clientX <= rect.right + 4
-      && e.clientY >= rect.top - 4 && e.clientY <= rect.bottom + 4
-    ) {
-      matched = region
-      break
-    }
-  }
+  let matched = equationRegionAtPoint(pageWrapper, e.clientX, e.clientY)
   if (!matched && activeHoveredEquationRegion && activeHoveredEquationRegion.closest('.pdf-page-wrapper') === pageWrapper) {
     const rect = activeHoveredEquationRegion.getBoundingClientRect()
     if (
@@ -20285,6 +20278,23 @@ if (viewerScrollContainer) {
       }
 
       const detected = detectSentenceAtMouse(e);
+
+      // 수식 클릭은 '수식 설명' 버튼과 같다. 번역 쪽으로 스크롤하면 미리보기가 닫히므로 문장 동작은 하지 않는다.
+      const equationRegion = equationRegionAtPoint(e.target.closest('.pdf-page-wrapper'), e.clientX, e.clientY);
+      const focusSettings = focusModeController.settings;
+      if (equationRegion && !(focusSettings.enabled && focusSettings.hideOverlays)) {
+        const explainBtn = equationRegion.querySelector('.pdf-equation-explain-btn');
+        if (focusSettings.enabled && detected) {
+          // Focus 모드는 고정된 문장에 속한 미리보기만 남기므로 수식의 문장을 고정하고 버튼을 그 문장에 묶는다.
+          const { pageNum, sentenceRange, charIdx } = detected;
+          Object.assign(explainBtn.dataset, { focusPage: pageNum, focusStart: charIdx, focusEnd: charIdx + 1 });
+          const ref = focusRef(pageNum, sentenceRange, charIdx);
+          if (!focusModeController.pinned || !focusModeController.sameRef(ref, focusModeController.current)) focusModeController.togglePin(ref);
+        }
+        explainBtn.click();
+        return;
+      }
+
       if (!detected) {
       focusModeController.leave()
         applyActiveHighlight(null, null);
