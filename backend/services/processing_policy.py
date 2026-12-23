@@ -144,28 +144,38 @@ def ensure_documents_processing_allowed(
     return [ensure_processing_allowed(doc, operation, provider) for doc in documents]
 
 
-def document_processing_status(document: dict, operation: str | None = None) -> dict:
+def workspace_disclosure() -> dict:
+    """What the current user's provider settings send off the machine.
+
+    It is the same for every document but costs dozens of settings queries, so a
+    list of documents reads it once and passes it to document_processing_status()."""
+    operations = ("translate", "chat", "insight", "recommendation", "figure_explanation")
+    providers = {name: provider_for_operation(name) for name in operations}
+    disclosures = {
+        name: processing_disclosure(provider, name) for name, provider in providers.items()
+    }
+    external_operations = [name for name, value in disclosures.items() if not value["local_processing"]]
+    transfer_items = list(dict.fromkeys(
+        item for name in external_operations for item in disclosures[name]["transfer_items"]
+    ))
+    return {
+        "provider": providers["chat"],
+        "providers": providers,
+        "local_processing": not external_operations,
+        "badge": "external_transfer" if external_operations else "local_processing",
+        "external_operations": external_operations,
+        "transfer_items": transfer_items,
+    }
+
+
+def document_processing_status(
+    document: dict, operation: str | None = None, disclosure: dict | None = None,
+) -> dict:
     policy = normalize_processing_policy(document.get("processing_policy", "inherit"))
     if operation is not None:
         disclosure = processing_disclosure(provider_for_operation(operation), operation)
     else:
-        operations = ("translate", "chat", "insight", "recommendation", "figure_explanation")
-        providers = {name: provider_for_operation(name) for name in operations}
-        disclosures = {
-            name: processing_disclosure(provider, name) for name, provider in providers.items()
-        }
-        external_operations = [name for name, value in disclosures.items() if not value["local_processing"]]
-        transfer_items = list(dict.fromkeys(
-            item for name in external_operations for item in disclosures[name]["transfer_items"]
-        ))
-        disclosure = {
-            "provider": providers["chat"],
-            "providers": providers,
-            "local_processing": not external_operations,
-            "badge": "external_transfer" if external_operations else "local_processing",
-            "external_operations": external_operations,
-            "transfer_items": transfer_items,
-        }
+        disclosure = dict(disclosure or workspace_disclosure())  # a copy: a local-only document changes it below
     if policy == "local_only":
         disclosure["badge"] = "local_only"
         disclosure["blocked_external_operations"] = disclosure.get("external_operations", [])

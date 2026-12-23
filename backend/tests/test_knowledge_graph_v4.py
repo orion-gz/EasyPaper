@@ -380,7 +380,10 @@ def test_gap_skips_unread_paper_without_notes(test_client, isolated_dirs):
 def test_dashboard_stats_and_recent_lists(test_client, isolated_dirs, monkeypatch):
     import services.llm_client as llm_client
 
+    generated = []
+
     async def fake_generate_insights(profile, session_id=None, target_lang="en"):
+        generated.append(profile)
         return [{"type": "summary", "message": "테스트 인사이트"}]
 
     monkeypatch.setattr(llm_client, "generate_dashboard_insights", fake_generate_insights)
@@ -415,7 +418,44 @@ def test_dashboard_stats_and_recent_lists(test_client, isolated_dirs, monkeypatc
     assert any(q["summary"] == "질문 테스트" for q in data["recent_questions"])
     assert any(n["summary"] == "메모 테스트" for n in data["recent_notes"])
     assert any(p["doc_id"] == "doc-dash-1" for p in data["recent_papers"])
-    assert data["insights"] == [{"type": "summary", "message": "테스트 인사이트"}]
+    # 대시보드 화면 전체가 LLM 응답을 기다리지 않도록 인사이트는 별도 요청으로만 만든다.
+    assert generated == []
+    assert "insights" not in data
+
+    res = test_client.get("/api/library/dashboard/insights")
+    assert res.status_code == 200
+    assert res.json() == {"insights": [{"type": "summary", "message": "테스트 인사이트"}]}
+    assert len(generated) == 1
+
+
+@pytest.mark.asyncio
+async def test_concurrent_insight_requests_share_one_generation(isolated_dirs, monkeypatch):
+    """대시보드를 나갔다 바로 돌아와도 진행 중인 LLM 호출을 다시 시작하지 않는다."""
+    import asyncio
+    import services.llm_client as llm_client
+    import services.knowledge_graph as knowledge_graph
+
+    _create_doc_owned_by(isolated_dirs, "doc-insight-shared", "testuser", {"title": "Shared Paper"})
+    calls = []
+    release = asyncio.Event()
+
+    async def fake_generate_insights(profile, session_id=None, target_lang="en"):
+        calls.append(profile)
+        await release.wait()
+        return [{"type": "summary", "message": "공유"}]
+
+    monkeypatch.setattr(llm_client, "generate_dashboard_insights", fake_generate_insights)
+
+    first = asyncio.create_task(knowledge_graph.get_shared_ai_insights("testuser"))
+    second = asyncio.create_task(knowledge_graph.get_shared_ai_insights("testuser"))
+    await asyncio.sleep(0.05)
+    first.cancel()  # 한 요청이 끊겨도 다른 요청은 결과를 받아야 한다.
+    release.set()
+
+    assert await second == [{"type": "summary", "message": "공유"}]
+    assert len(calls) == 1
+    await asyncio.sleep(0)
+    assert knowledge_graph._insight_tasks == {}
 
 
 def test_dashboard_excludes_other_users_data(test_client, isolated_dirs):

@@ -9,9 +9,9 @@ import { documentUiCopy } from '../documentUiCopy.js'
 // fetchReadingTimeStats()로 가져온 것이다.
 import './../styles/dashboard.css'
 import '../styles/reading-history.css'
-import { fetchLibraryDashboard, fetchLibraryTimeline, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibrary, fetchLibraryGraph, fetchReadingTimeStats, fetchReadingAnalyticsSummary } from '../library.js'
+import { fetchLibraryDashboard, fetchDashboardInsights, fetchLibraryTimeline, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibrary, fetchLibraryGraph, fetchReadingTimeStats, fetchReadingAnalyticsSummary, loadView } from '../library.js'
 import { icon } from '../icons.js'
-import { partialLoadNotice, setStatusState, skel, skeletonLabel } from '../statusState.js'
+import { partialLoadNotice, setStatusState, skel, skeletonLabel, skeletonLines } from '../statusState.js'
 import { readPageCount, lastActivityIso, hasReadActivity, computeStreakDays, todayKey, addDaysKey, isWithinDaysLocal, isoToLocalDateKey, keyToLocalDate } from '../readPages.js'
 import { periodStats, sumSecondsByDayRange, formatDuration, deltaDurationHtml, getCategoryLabel, CATEGORY_COLOR_VAR, CATEGORY_ORDER } from './readingHistoryPage.js'
 import { formatTranslationHtml, applyKatexToElement } from '../textFormat.js'
@@ -137,21 +137,50 @@ const INSIGHT_TYPE_ICON = {
   no_notes_paper: 'edit3',
 }
 
-function renderInsightsCard(insights) {
-  const items = (insights || []).slice(0, 4)
+// 카드 틀만 먼저 그리고 내용은 loadInsights가 채운다 - 캐시가 없는 날에는 LLM
+// 응답까지 수십 초가 걸릴 수 있어 대시보드 전체가 기다리게 하지 않는다.
+function renderInsightsCard() {
   return `
     <div class="dash-card dash-card-insights">
       <div class="dash-card-head"><h3>${icon('lightbulb', 15)}AI 인사이트</h3></div>
-      ${items.length === 0
-        ? emptyNote('아직 표시할 인사이트가 없습니다. 논문을 더 읽고 질문/메모를 남기면 여기에 제안이 쌓입니다.')
-        : `<ul class="dash-insight-list">${items.map(g => `
-            <li class="dash-insight-item">
-              <span class="dash-insight-icon">${icon(INSIGHT_TYPE_ICON[g.type] || 'lightbulb', 14)}</span>
-              <span>${formatTranslationHtml(g.message)}</span>
-            </li>`).join('')}</ul>`
-      }
+      <div data-insights-body></div>
     </div>
   `
+}
+
+function renderInsightItemsHtml(insights) {
+  const items = (insights || []).slice(0, 4)
+  return items.length === 0
+    ? emptyNote('아직 표시할 인사이트가 없습니다. 논문을 더 읽고 질문/메모를 남기면 여기에 제안이 쌓입니다.')
+    : `<ul class="dash-insight-list">${items.map(g => `
+        <li class="dash-insight-item">
+          <span class="dash-insight-icon">${icon(INSIGHT_TYPE_ICON[g.type] || 'lightbulb', 14)}</span>
+          <span>${formatTranslationHtml(g.message)}</span>
+        </li>`).join('')}</ul>`
+}
+
+async function loadInsights(body, contentLang) {
+  try {
+    await loadView(`insights:${contentLang}`, {
+      load: async () => ({ data: (await fetchDashboardInsights()).insights || [] }),
+      showPlaceholder: () => {
+        body.innerHTML = skeletonLines(t('dashboard:insightsLoading'), ['100%', '86%', '94%', '72%', '90%', '58%'])
+      },
+      show: insights => {
+        body.innerHTML = renderInsightItemsHtml(insights)
+        applyKatexToElement(body.querySelector('.dash-insight-list'))
+        applyDashboardInsightsLanguage(body, insights, contentLang)
+      },
+      showStale: err => console.error('Dashboard: insights could not be refreshed:', err),
+    })
+  } catch (err) {
+    console.error('Dashboard: insights failed:', err)
+    const note = document.createElement('div')
+    // A TypeError is a lost connection; its browser text means nothing to the reader.
+    setStatusState(note, err instanceof TypeError ? t('dashboard:insightsLoadFailed') : err.message, 'error',
+      { action: { label: t('common:briefing.retry'), run: () => loadInsights(body, contentLang) } })
+    body.replaceChildren(note)
+  }
 }
 
 // ── 이번 주 활동 ── Reading History 통계 엔진과 동일한 주간 집계 데이터를 공유하여 시각화한다.
@@ -924,14 +953,11 @@ export async function renderDashboardPage(documentMode = 'research') {
   const isCurrent = () => generation === renderGeneration && el.classList.contains('active')
     && document.body.dataset.workspaceMode === documentMode
 
-  el.innerHTML = dashboardSkeletonHtml(isGeneralDocumentMode)
-
-  let dashboard, timelineData, libraryData, graphData, readingStats, cachedRecs, analyticsSummary, weeklyReadingStats
-  let partial = false
-  const optional = promise => promise.catch(err => { console.error('Dashboard: request failed:', err); partial = true; return null })
   const retry = () => renderDashboardPage(documentMode)
-  try {
-    const results = await Promise.all([
+  const load = async () => {
+    let partial = false
+    const optional = promise => promise.catch(err => { console.error('Dashboard: request failed:', err); partial = true; return null })
+    const data = await Promise.all([
       isGeneralDocumentMode ? Promise.resolve(null) : optional(fetchLibraryDashboard()),
       optional(fetchLibraryTimeline()),
       fetchLibrary({ documentMode }),
@@ -941,25 +967,32 @@ export async function renderDashboardPage(documentMode = 'research') {
       optional(fetchReadingAnalyticsSummary(null, documentMode)),
       optional(fetchReadingTimeStats(7, documentMode)),
     ])
-    dashboard = results[0]
-    timelineData = results[1]
-    libraryData = results[2]
-    graphData = results[3]
-    readingStats = results[4]
-    cachedRecs = results[5]
-    analyticsSummary = results[6]
-    weeklyReadingStats = results[7]
+    return { data, partial }
+  }
+  try {
+    await loadView(`dashboard:${documentMode}`, {
+      load,
+      showPlaceholder: () => { el.innerHTML = dashboardSkeletonHtml(isGeneralDocumentMode) },
+      show: (data, state) => { if (isCurrent()) drawDashboard(el, documentMode, data, { ...state, retry }) },
+      showStale: () => {
+        if (isCurrent()) el.querySelector('.dash-root')?.prepend(partialLoadNotice(retry, t('common:status.stale')))
+      },
+    })
   } catch (err) {
     console.error('Failed to load dashboard data:', err)
     if (isCurrent()) {
       el.innerHTML = '<div class="dash-error"></div>'
       setStatusState(el.querySelector('.dash-error'), '대시보드를 불러오지 못했습니다.', 'error', { action: { label: t('common:briefing.retry'), run: retry } })
     }
-    return
   }
+}
 
-  if (!isCurrent()) return
-
+function drawDashboard(el, documentMode, data, { partial, refreshed, retry }) {
+  const isGeneralDocumentMode = documentMode === 'general'
+  const [dashboard, timelineData, libraryData, graphData, readingStats, cachedRecs, analyticsSummary, weeklyReadingStats] = data
+  // Cards that load by themselves are carried over, so a redraw neither restarts nor loses their request.
+  const insightsBefore = refreshed ? el.querySelector('[data-insights-body]') : null
+  const recsBefore = el.querySelector('.dash-card-recs:has(.skel)')
   try {
     const docs = (libraryData && Array.isArray(libraryData.documents)) ? libraryData.documents : []
     if (!isGeneralDocumentMode && Array.isArray(libraryData?.documents) && docs.length === 0) {
@@ -979,7 +1012,6 @@ export async function renderDashboardPage(documentMode = 'research') {
       total_notes: events.filter(event => event?.type === 'note').length,
     } : ((dashboard && dashboard.stats) ? dashboard.stats : {})
     const heatmap = (dashboard && Array.isArray(dashboard.heatmap)) ? dashboard.heatmap : []
-    const insights = (dashboard && Array.isArray(dashboard.insights)) ? dashboard.insights : []
     const recentQuestions = isGeneralDocumentMode
       ? events.filter(event => event?.type === 'question')
         .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
@@ -1002,7 +1034,7 @@ export async function renderDashboardPage(documentMode = 'research') {
         ${!isGeneralDocumentMode && docs.length ? renderResearchEntry(docs) : ''}
         ${renderStatGrid(stats, curr7, weeklyPagesRead, isGeneralDocumentMode)}
         <div class="dash-row dash-row-3">
-          ${isGeneralDocumentMode ? '' : renderInsightsCard(insights)}
+          ${isGeneralDocumentMode ? '' : renderInsightsCard()}
           ${renderWeeklyActivityCard(curr7, weeklyPagesRead, weeklySeconds, stats, readingStats, docs, isGeneralDocumentMode)}
           ${renderProgressSummaryCard(events, heatmap, weeklySeconds, prevWeeklySeconds, analyticsSummary, weeklyReadingStats?.total_seconds_by_category, docs, isGeneralDocumentMode, readingStats?.total_seconds_by_day)}
         </div>
@@ -1020,16 +1052,16 @@ export async function renderDashboardPage(documentMode = 'research') {
     `
 
     if (partial) el.querySelector('.dash-root').prepend(partialLoadNotice(retry))
-    applyKatexToElement(el.querySelector('.dash-insight-list'))
     const contentLang = resolveDashboardContentLang(documentMode)
-    applyDashboardInsightsLanguage(el, insights, contentLang)
     applyDashboardRecommendationLanguage(el.querySelector('[data-recs-body]'), contentLang)
-    enableAutoAnimateAll(['.dash-insight-list', '.dash-activity-list', '.dash-paper-list', '.dash-question-list', '.dash-timeline-list', '[data-recs-body]'], el)
+    enableAutoAnimateAll(['.dash-activity-list', '.dash-paper-list', '.dash-question-list', '.dash-timeline-list', '[data-recs-body]'], el)
     attachHandlers(el, documentMode)
+    if (recsBefore) el.querySelector('.dash-card-recs')?.replaceWith(recsBefore)
+    const insightsBody = el.querySelector('[data-insights-body]')
+    if (insightsBody && insightsBefore) insightsBody.replaceWith(insightsBefore)
+    else if (insightsBody) loadInsights(insightsBody, contentLang)
   } catch (renderErr) {
     console.error('Failed to render dashboard:', renderErr)
-    if (isCurrent()) {
-      el.innerHTML = `<div class="dash-error">${icon('alertTriangle', 20)}<p>대시보드를 불러오지 못했습니다.</p></div>`
-    }
+    el.innerHTML = `<div class="dash-error">${icon('alertTriangle', 20)}<p>대시보드를 불러오지 못했습니다.</p></div>`
   }
 }

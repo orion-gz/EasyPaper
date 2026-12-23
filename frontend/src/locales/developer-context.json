@@ -4571,6 +4571,9 @@
   "common:status.libraryError": {
     "description": "Accessible status.libraryError label in the status-ui UI."
   },
+  "common:status.stale": {
+    "description": "Notice on the dashboard, reading history or library when a refresh failed and the previous data stays on screen."
+  },
   "common:status.loading": {
     "description": "Accessible status.loading label in the status-ui UI."
   },
@@ -10991,6 +10994,12 @@
   },
   "dashboard:recommendationsLoading": {
     "description": "Loading status shown while fetching AI paper recommendations."
+  },
+  "dashboard:insightsLoading": {
+    "description": "Screen reader status while the AI insights card on the dashboard loads."
+  },
+  "dashboard:insightsLoadFailed": {
+    "description": "Error in the AI insights card on the dashboard, shown next to a retry button."
   },
   "dashboard:categoryReadingPaper": {
     "description": "Reading time category label for reading papers in research mode."

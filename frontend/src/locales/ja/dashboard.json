@@ -57,6 +57,8 @@
   "documentActivityTimeline": "文書アクティビティタイムライン",
   "researchTimeline": "研究タイムライン",
   "recommendationsLoading": "おすすめ論文を探しています…（少々お時間がかかる場合があります）",
+  "insightsLoading": "AIインサイトを準備しています…",
+  "insightsLoadFailed": "AIインサイトを読み込めませんでした。",
   "categoryReadingPaper": "論文閲覧",
   "categoryReadingDocument": "文書閲覧",
   "categoryAiChat": "AIチャット",

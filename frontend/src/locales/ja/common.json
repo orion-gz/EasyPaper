@@ -1268,6 +1268,7 @@
   "legacy.documentCopy.legacy.ui.0113": "文書の移動に失敗しました",
   "legacy.documentCopy.chatEmpty": "文書ビューアからAIアシスタントに質問してみましょう",
   "status.libraryError": "ライブラリを読み込めませんでした。",
+  "status.stale": "最新の内容を読み込めなかったため、以前の内容を表示しています。",
   "status.loading": "読み込み中…",
   "status.upload": "文書をアップロード",
   "researchGraph.nodeType.paper": "論文",

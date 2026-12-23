@@ -9,7 +9,7 @@
 // 이전의 활동에는 시간 데이터가 없을 수 있다 - 그런 경우 위젯은 "아직 기록된
 // 읽기 시간이 없습니다"로 정직하게 표시한다.
 
-import { fetchLibraryTimeline, fetchLibraryDashboard, fetchLibrary, fetchReadingTimeStats, fetchReadingAnalyticsSummary } from '../library.js'
+import { fetchLibraryTimeline, fetchLibraryDashboard, fetchLibrary, fetchReadingTimeStats, fetchReadingAnalyticsSummary, loadView } from '../library.js'
 import { icon } from '../icons.js'
 import { partialLoadNotice, setStatusState, skel, skeletonLabel } from '../statusState.js'
 import { countUniqueVerifiedPages, readPageCount, lastActivityIso, lastActivityDateKey, isoToLocalDateKey } from '../readPages.js'
@@ -397,45 +397,52 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
   const el = document.getElementById('page-history')
   if (!el) return
   const generation = ++renderGeneration
-  const isGeneralDocumentMode = documentMode === "general"
-  const modeCopy = (researchCopy, generalCopy) => isGeneralDocumentMode ? generalCopy : researchCopy
   const isCurrent = () => generation === renderGeneration && el.classList.contains('active')
 
   hideRhTooltip() // 다른 페이지로 이동한 뒤에도 뜬 채로 남아있지 않도록
-  el.innerHTML = readingHistorySkeletonHtml()
-
-  let events = []
-  let dashboard = null
-  let libraryDocs = []
-  let readingStats = null
-  let analyticsSummary = null
-  let partial = false
-  const optional = promise => promise.catch(err => { console.error('Reading history: request failed:', err); partial = true; return null })
   const retry = () => renderReadingHistoryPage(documentMode)
-  try {
-    const [timelineRes, dashboardRes, libraryRes, readingStatsRes, analyticsSummaryRes] = await Promise.all([
+  const load = async () => {
+    let partial = false
+    const optional = promise => promise.catch(err => { console.error('Reading history: request failed:', err); partial = true; return null })
+    const data = await Promise.all([
       optional(fetchLibraryTimeline()),
       optional(fetchLibraryDashboard()),
       fetchLibrary({ documentMode }),
       optional(fetchReadingTimeStats(null, documentMode)),
       optional(fetchReadingAnalyticsSummary(null, documentMode)),
     ])
-    libraryDocs = libraryRes?.documents || []
-    const visibleDocIds = new Set(libraryDocs.map(doc => doc.id))
-    events = (timelineRes?.events || []).filter(event => !event.doc_id || visibleDocIds.has(event.doc_id))
-    dashboard = documentMode === 'research' ? dashboardRes : null
-    readingStats = readingStatsRes
-    analyticsSummary = analyticsSummaryRes
+    return { data, partial }
+  }
+  try {
+    await loadView(`history:${documentMode}`, {
+      load,
+      showPlaceholder: () => { el.innerHTML = readingHistorySkeletonHtml() },
+      show: (data, state) => { if (isCurrent()) drawReadingHistory(el, documentMode, data, { ...state, retry }) },
+      showStale: () => {
+        if (isCurrent()) el.querySelector('.rh-page')?.prepend(partialLoadNotice(retry, t('common:status.stale')))
+      },
+    })
   } catch (err) {
     console.error('Failed to load reading history:', err)
     if (isCurrent()) {
       el.innerHTML = '<div class="rh-page"><div class="rh-empty"></div></div>'
       setStatusState(el.querySelector('.rh-empty'), '읽기 기록을 불러오지 못했습니다.', 'error', { action: { label: t('common:briefing.retry'), run: retry } })
     }
-    return
   }
+}
 
-  if (!isCurrent()) return
+function drawReadingHistory(el, documentMode, data, { partial, refreshed, retry }) {
+  const isGeneralDocumentMode = documentMode === "general"
+  const modeCopy = (researchCopy, generalCopy) => isGeneralDocumentMode ? generalCopy : researchCopy
+  const [timelineRes, dashboardRes, libraryRes, readingStats, analyticsSummary] = data
+  const libraryDocs = libraryRes?.documents || []
+  const visibleDocIds = new Set(libraryDocs.map(doc => doc.id))
+  const events = (timelineRes?.events || []).filter(event => !event.doc_id || visibleDocIds.has(event.doc_id))
+  const dashboard = documentMode === 'research' ? dashboardRes : null
+  // A redraw with newer data keeps the period and the activity type the reader has picked meanwhile.
+  const picked = refreshed ? [...el.querySelectorAll('.rh-chip.active, .rh-tab-btn.active')].map(button =>
+    button.dataset.period ? `.rh-chip[data-period="${button.dataset.period}"]` : `.rh-tab-btn[data-type="${button.dataset.type}"]`) : []
+  hideRhTooltip()
 
   const docsById = new Map(libraryDocs.map(d => [d.id, d]))
   // readingStats.title_by_doc: 하트비트 시 스냅샷된 doc별 제목 (영구 삭제 후에도 복원 가능)
@@ -1141,5 +1148,6 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
   bindSlidingIndicator(periodChipsEl, { itemSelector: '.rh-chip', variant: 'pill' })
   bindSlidingIndicator(tabsEl, { itemSelector: '.rh-tab-btn', variant: 'pill' })
   enableAutoAnimateAll(['.rh-top-list'], el)
+  for (const selector of picked) el.querySelector(`${selector}:not(.active)`)?.click()
 }
 
