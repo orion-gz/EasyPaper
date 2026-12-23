@@ -917,6 +917,272 @@ const zotero = {
   },
 }
 
+// Briefing clip: the at-a-glance picture, the clickable text below it, and a jump from it to the paper.
+function briefData(locale) {
+  const k = (ko, en) => pick(locale, ko, en)
+  const cite = page => `<button type="button" class="ep-cite" data-ep-page="${page}">p. ${page}</button>`
+  const box = (title, text, page, accent = false) => `<div class="ep-card node${accent ? ' new' : ''}"><strong>${title}</strong><p>${text}</p>${cite(page)}</div>`
+  const step = (tone, label, title, text, page) => `<div class="ep-card"><span class="ep-badge ep-badge--${tone}">${label}</span><h3>${title}</h3><p>${text}</p>${cite(page)}</div>`
+  const visual = {
+    version: '1.0', surfaceId: 'brief-visual', rootId: 'root', dataModel: {},
+    components: [{
+      id: 'root', type: 'SandboxVisual', title: k('순환 없이 어텐션만으로 번역하기', 'Translation with attention, without recurrence'), height: 400, js: '',
+      css: `
+        .story { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+        .story h3 { margin: 6px 0 2px; font-size: 13.5px; } .story p, .node p { margin: 0 0 6px; font-size: 12px; }
+        .flow { display: grid; grid-template-columns: 1fr 16px 1.25fr 16px 1.25fr 16px 1fr; }
+        .flow > i { align-self: center; text-align: center; font-style: normal; color: var(--ep-text-muted); }
+        .node { text-align: center; } .node.new { border-color: var(--ep-accent); background: color-mix(in srgb, var(--ep-accent) 9%, transparent); }`,
+      html: `<div class="story">
+          ${step('warning', k('기존 한계', 'Limit'), k('한 단어씩 계산', 'One word at a time'), k('순환 신경망은 앞 단어를 기다려야 해서 병렬로 학습하기 어렵습니다.', 'Recurrent networks wait for the previous word, so training is hard to parallelize.'), 2)}
+          ${step('accent', k('핵심 아이디어', 'Idea'), k('어텐션만 사용', 'Attention only'), k('모든 단어가 서로를 한 번에 바라봅니다.', 'Every word looks at every other word in a single step.'), 2)}
+          ${step('success', k('주요 결과', 'Result'), 'BLEU 28.4', k('영어-독일어 번역에서 최고 점수. GPU 8개로 3.5일 학습했습니다.', 'Best English-German score, after 3.5 days on eight GPUs.'), 8)}
+        </div>
+        <div class="flow">
+          ${box(k('입력', 'Input'), k('임베딩 + 위치 정보', 'Embedding + position'), 6)}<i>→</i>
+          ${box(k('인코더 ×6', 'Encoder ×6'), k('멀티헤드 어텐션 + 피드포워드', 'Multi-head attention + feed-forward'), 3, true)}<i>→</i>
+          ${box(k('디코더 ×6', 'Decoder ×6'), k('뒤 단어를 가린 어텐션', 'Later words masked'), 3, true)}<i>→</i>
+          ${box(k('출력', 'Output'), k('다음 단어 확률', 'Next-word odds'), 5)}
+        </div>`,
+    }],
+  }
+  const section = (id, title, kind, rest) => ({ id, title, kind, ...rest })
+  const data = readerData()
+  return {
+    documents: data.documents.map(doc => ({ ...doc, metadata: { ...doc.metadata, primer_shown: true } })), folders: [], visual,
+    primer: {
+      schema_version: 3, target_lang: locale, sampled_pages: Array.from({ length: 10 }, (_, index) => index + 1),
+      headline: k('순환과 합성곱을 버리고 어텐션만으로 번역 품질과 학습 속도를 함께 높인 논문입니다.', 'Drops recurrence and convolution: attention alone improves both translation quality and training speed.'),
+      sections: [
+        section('reading_path', k('읽는 순서', 'Reading path'), 'bullets', { items: [
+          { title: 'Figure 1', pages: '3', focus: k('인코더와 디코더가 어떻게 이어지는지 먼저 보세요.', 'See how the encoder and decoder connect first.') },
+          { title: k('3.2절 어텐션', 'Section 3.2, Attention'), pages: '3-5', focus: k('√d_k로 나누는 이유와 헤드를 나누는 이유를 확인하세요.', 'Why it divides by √d_k, and why it splits into heads.') },
+          { title: 'Table 2', pages: '8', focus: k('번역 점수와 학습 비용을 이전 모델과 비교하세요.', 'Compare the score and training cost with earlier models.') },
+        ] }),
+        section('research_question', k('연구 문제', 'Research question'), 'prose', { content: k('순환 구조 없이도 멀리 떨어진 단어 사이의 관계를 배울 수 있는가 [p.2].', 'Can a model relate distant words without recurrence [p.2]?') }),
+        section('related_papers', k('관련 논문', 'Related papers'), 'citation_graph', { items: [
+          { name: 'ConvS2S', cite: '[9]', relation: k('합성곱으로 병렬화한 비교 대상 [p.2]', 'The convolutional model it is compared with [p.2]'), links: [{ key: '9' }] },
+        ] }),
+        section('review', k('읽은 후 확인', 'Check yourself'), 'quiz', { items: [
+          { question: k('왜 √d_k로 나누는가?', 'Why divide by √d_k?'), answer: k('내적이 커지면 소프트맥스의 기울기가 사라지기 때문입니다 [p.4].', 'Large dot products push the softmax to where gradients vanish [p.4].') },
+        ] }),
+      ],
+      suggested_questions: [k('위치 인코딩으로 사인 함수를 쓴 이유는?', 'Why use sine functions for the positional encoding?')],
+    },
+  }
+}
+
+const brief = {
+  data: briefData,
+  async routes(page, data) {
+    await readerRoutes(page)
+    await page.route('**/api/library/doc_attention/primer?*', route => route.fulfill(json(data.primer)))
+    await page.route('**/api/library/doc_attention/brief-visual**', route => route.fulfill(json({ status: 'ready', visual: data.visual })))
+  },
+  async prepare(page) {
+    // The recorder turns briefings off for every clip; the research key wins over that.
+    await page.evaluate(() => localStorage.setItem('easypaper_disable_primer_research', 'false'))
+    await page.reload()
+    await page.locator('#page-dashboard.active').waitFor()
+    await collapseSidebar(page)
+    await openAttention(page)
+    await page.waitForTimeout(1500)
+  },
+  async play(page, move) {
+    const view = reader(page)
+    await page.waitForTimeout(500)
+    await move.click(view.locator('#viewer-primer-btn'), { pause: 400 })
+    const picture = view.locator('.brief-visual iframe.a2ui-sandbox-frame').contentFrame()
+    await picture.locator('.flow').waitFor({ timeout: 15000 })
+    await page.waitForTimeout(1800)
+    await move.glide(picture.locator('.node.new').first(), 30)
+    await page.waitForTimeout(1500)
+    // Below the picture: what to read first, and questions to check yourself with afterwards.
+    const text = view.locator('#primer-adaptive-sections')
+    const reveal = (locator, block) => locator.evaluate((element, block) => element.scrollIntoView({ block, behavior: 'smooth' }), block)
+    await reveal(text.locator('.primer-adaptive-section').first(), 'center')
+    await page.waitForTimeout(2600)
+    await reveal(text.locator('.primer-adaptive-section').last(), 'end')
+    await page.waitForTimeout(1300)
+    await move.click(text.locator('[data-kind="quiz"] summary').first(), { pause: 400 })
+    await page.waitForTimeout(2000)
+    // A page number closes the briefing and opens the paper there.
+    await reveal(text.locator('.primer-adaptive-section').first(), 'center')
+    await page.waitForTimeout(1000)
+    await move.click(text.locator('.primer-adaptive-roadmap [data-page-citation="3"]').first(), { pause: 500 })
+    await page.waitForTimeout(2800)
+  },
+}
+
+// Search clip: the command palette finds text inside the papers, then the library itself answers a question.
+const FLASH_QUOTE = 'Transformers are slow and memory-hungry on long sequences, since the time and memory complexity of self-attention are quadratic in sequence length.'
+const MAMBA_QUOTE = 'Mamba enjoys fast inference (5× higher throughput than Transformers) and linear scaling in sequence length'
+function searchData(locale) {
+  const k = (ko, en) => pick(locale, ko, en)
+  const passage = (doc_id, page, text) => ({ kind: 'passage', doc_id, title: documents.find(doc => doc.id === doc_id).metadata.title, page, text, quote: text })
+  const question = k('긴 시퀀스에서 어텐션 비용을 어떻게 줄였어?', 'How do my papers cut the cost of attention on long sequences?')
+  const answer = k(
+    '논문 두 편이 서로 다른 방법을 씁니다.\n\n- **FlashAttention**은 어텐션 결과를 그대로 두고 GPU 메모리를 읽고 쓰는 횟수를 줄입니다 [p.1].\n- **Mamba**는 어텐션을 쓰지 않는 상태 공간 모델로, 계산량이 길이에 비례해 늘어납니다 [p.1].',
+    'Two papers take different routes.\n\n- **FlashAttention** keeps attention exact and reduces reads and writes to GPU memory [p.1].\n- **Mamba** replaces attention with a state space model whose cost grows linearly with length [p.1].',
+  )
+  // The page finds a citation by the position of its closing bracket in the answer.
+  const ends = [...answer.matchAll(/\[p\.\d+\]/g)].map(match => match.index)
+  const evidence = (evidence_id, doc_id, quote) => ({ evidence_id, doc_id, page_num: 1, section: documents.find(doc => doc.id === doc_id).metadata.title, quote, occurrence: 1 })
+  return {
+    ...readerData(), question,
+    results: [
+      passage('doc_flash', 1, FLASH_QUOTE),
+      passage('doc_mamba', 2, 'its performance improves with longer context up to million-length sequences.'),
+      passage('doc_attention', 6, 'it may allow the model to extrapolate to sequence lengths longer than the ones encountered during training.'),
+    ],
+    streams: { '/api/chat/page/stream': [
+      [300, { id: 'lib-1', kind: 'library', target: 'research', title: question }, 'conversation'],
+      [900, { delta: '' }, 'answer'],
+      ...answer.match(/[\s\S]{1,12}/g).map(delta => [45, { delta }, 'answer']),
+      [100, { answer_message_id: 2, items: [
+        evidence('lib_flash', 'doc_flash', 'We propose FlashAttention, an IO-aware exact attention algorithm that uses tiling to reduce the number of memory reads/writes'),
+        evidence('lib_mamba', 'doc_mamba', MAMBA_QUOTE),
+      ] }, 'evidence'],
+      [100, { status: 'verified_structure', risks: [], citation_links: { [ends[0]]: 'lib_flash', [ends[1]]: 'lib_mamba' } }, 'verification'],
+      [100, { answer_message_id: 2 }, 'done'],
+    ] },
+  }
+}
+
+const search = {
+  data: searchData,
+  async routes(page, data) {
+    await readerRoutes(page)
+    await page.route('**/api/library/command-search?*', route => {
+      const query = new URL(route.request().url()).searchParams.get('q')
+      return route.fulfill(json({ results: query ? data.results : [] }))
+    })
+  },
+  async prepare(page) {
+    await collapseSidebar(page)
+    // The paper is already open in a tab, so both jumps land on the text instead of a loading screen.
+    await page.evaluate(() => { location.hash = '#viewer?id=doc_flash' })
+    await reader(page).locator('.pdf-page-wrapper[data-page="1"] .textLayer span').first().waitFor({ state: 'attached', timeout: 20000 })
+    await page.waitForTimeout(1200)
+    await page.locator('.sidebar-nav-item[data-page="library"]').click()
+    await page.locator('#page-library.active').waitFor()
+    await page.waitForTimeout(600)
+  },
+  async play(page, move, data) {
+    await page.waitForTimeout(500)
+    // Ctrl/Cmd+K searches the text of every paper, not only the titles.
+    await page.keyboard.press('Control+k')
+    const input = page.locator('#reader-command-dialog input')
+    await input.waitFor()
+    await page.waitForTimeout(700)
+    await input.pressSequentially('long sequences', { delay: 85 })
+    const hit = page.locator('#reader-command-group-passage + [role="option"]')
+    await hit.waitFor()
+    await page.waitForTimeout(1600)
+    await move.click(hit, { pause: 500 })
+    await page.frameLocator('iframe[data-document-id="doc_flash"]').locator('.sentence-located-box').first().waitFor({ state: 'attached', timeout: 20000 })
+    await page.waitForTimeout(2000)
+    // On the library page the AI answers from the text of the papers and cites them.
+    await move.click(page.locator('.sidebar-nav-item[data-page="library"]'))
+    await page.locator('#page-library.active').waitFor()
+    await move.click(page.locator('#ai-panel-toggle'))
+    const ask = page.locator('#ai-panel-input')
+    await move.click(ask, { pause: 300 })
+    await ask.pressSequentially(data.question, { delay: 45 })
+    await page.waitForTimeout(300)
+    await ask.press('Enter')
+    const citations = page.locator('#ai-panel-messages .chat-page-citation')
+    await citations.nth(1).waitFor({ timeout: 20000 })
+    await page.waitForTimeout(1800)
+    await move.click(citations.first(), { pause: 500 })
+    await page.locator('iframe[data-document-id="doc_flash"]:not([hidden])').waitFor()
+    await page.waitForTimeout(1500)
+    await page.mouse.move(1000, 560, { steps: 20 })
+    await page.waitForTimeout(2200)
+  },
+}
+
+// Writing assistant clip: evidence for one sentence of a draft, then a related work draft from three papers.
+function writingData(locale) {
+  const k = (ko, en) => pick(locale, ko, en)
+  const paper = id => {
+    const { title, authors, year, citekey } = BIBLIOGRAPHY[id]
+    return { doc_id: id, title, authors, year, citekey }
+  }
+  const candidate = (id, doc, page, text) => ({ id, ...paper(doc), passages: [{ page, text }] })
+  const verdict = (id, value, page, before, quote, after, reason) => ({ id, verdict: value, why: '', page, before, quote, after, reason })
+  const faster = 'self-attention layers are faster than recurrent layers when the sequence length n is smaller than the representation dimensionality d'
+  const sentence = (paragraph, text, ...evidence) => ({ paragraph, text, evidence: evidence.map(([doc_id, page, text]) => ({ doc_id, page, text })) })
+  return {
+    documents: documents.map((doc, index) => ({ ...doc, folder_id: null, created_at: `2026-12-${18 + index}T09:00:00Z`, metadata: { ...doc.metadata, bibliography: BIBLIOGRAPHY[doc.id] } })),
+    folders: [],
+    claim: k('셀프 어텐션은 시퀀스가 길어질수록 느려진다.', 'Self-attention gets slower as sequences grow longer.'),
+    focus: k('긴 문서를 위한 효율적인 어텐션', 'Efficient attention for long documents'),
+    streams: {
+      '/api/writing/evidence': [
+        [300, { stage: 'search' }, 'status'],
+        [900, { terms: ['self-attention', 'sequence length', 'complexity'], items: [
+          candidate('1', 'doc_flash', 1, FLASH_QUOTE),
+          candidate('2', 'doc_attention', 6, `In terms of computational complexity, ${faster}`),
+        ] }, 'candidates'],
+        [200, { stage: 'judge', done: 0, total: 2 }, 'status'],
+        [900, { items: [verdict('1', 'supports', 1, '', FLASH_QUOTE, '', k('계산 시간이 길이의 제곱에 비례해 늘어난다고 직접 말합니다.', 'States directly that time grows with the square of the length.'))] }, 'verdicts'],
+        [900, { items: [verdict('2', 'partial', 6, 'In terms of computational complexity, ', faster, '', k('짧은 시퀀스에서는 순환 층보다 빠르다고 조건을 답니다.', 'Adds a condition: on short sequences it is faster than recurrent layers.'))] }, 'verdicts'],
+        [100, {}, 'done'],
+      ],
+      '/api/writing/draft': [
+        [300, { items: Object.keys(BIBLIOGRAPHY).map(paper) }, 'papers'],
+        [200, { stage: 'write' }, 'status'],
+        [900, sentence(1, 'The Transformer replaces recurrence with attention, which connects all positions in a constant number of sequential operations.',
+          ['doc_attention', 6, 'a self-attention layer connects all positions with a constant number of sequentially executed operations']), 'sentence'],
+        [700, sentence(1, 'Its cost, however, grows quadratically with sequence length.', ['doc_flash', 1, FLASH_QUOTE]), 'sentence'],
+        [700, sentence(1, 'FlashAttention keeps attention exact and reduces memory reads and writes through tiling.',
+          ['doc_flash', 1, 'We propose FlashAttention, an IO-aware exact attention algorithm that uses tiling to reduce the number of memory reads/writes']), 'sentence'],
+        [700, sentence(1, 'Mamba avoids attention altogether and scales linearly.',
+          ['doc_mamba', 1, `We integrate these selective SSMs into a simplified end-to-end neural network architecture without attention or even MLP blocks (Mamba). ${MAMBA_QUOTE}`]), 'sentence'],
+        [200, { cited_doc_ids: Object.keys(BIBLIOGRAPHY), bibtex: Object.values(BIBLIOGRAPHY).map(bibtex).join('\n\n') }, 'done'],
+      ],
+    },
+  }
+}
+
+const writing = {
+  data: writingData,
+  async prepare(page) {
+    await collapseSidebar(page)
+    await page.locator('.sidebar-nav-item[data-page="library"]').click()
+    await page.locator('#page-library.active').waitFor()
+    await page.waitForTimeout(600)
+  },
+  async play(page, move, data) {
+    await page.waitForTimeout(400)
+    await move.click(page.locator('.sidebar-nav-item[data-page="writing"]'))
+    const evidence = page.locator('#wr-panel-evidence')
+    await move.click(evidence.locator('textarea'), { pause: 300 })
+    await evidence.locator('textarea').pressSequentially(data.claim, { delay: 45 })
+    await move.click(evidence.locator('.wr-run'))
+    const partial = evidence.locator('.wr-item', { has: page.locator('mark[data-verdict="partial"]') })
+    await partial.waitFor({ timeout: 15000 })
+    await partial.evaluate(element => element.scrollIntoView({ block: 'end', behavior: 'smooth' }))
+    await page.waitForTimeout(3000)
+    await page.locator('#wr-tab-draft').evaluate(element => element.scrollIntoView({ block: 'end', behavior: 'smooth' }))
+    await page.waitForTimeout(600)
+    // Three papers become a related work paragraph whose sentences keep their sources.
+    await move.click(page.locator('#wr-tab-draft'), { pause: 300 })
+    const draft = page.locator('#wr-panel-draft')
+    for (const id of Object.keys(BIBLIOGRAPHY)) await move.click(draft.locator(`.wr-pick:has(input[value="${id}"])`), { pause: 120, steps: 16 })
+    await move.click(draft.locator('textarea'), { pause: 200 })
+    await draft.locator('textarea').pressSequentially(data.focus, { delay: 35 })
+    await move.click(draft.locator('.wr-run'))
+    const sentences = draft.locator('.wr-draft-sentence')
+    await sentences.nth(3).waitFor({ timeout: 15000 })
+    await draft.locator('.wr-draft-layout').evaluate(element => element.scrollIntoView({ block: 'end', behavior: 'smooth' }))
+    await page.waitForTimeout(1200)
+    await move.click(sentences.nth(2), { pause: 400 })
+    await page.waitForTimeout(3000)
+  },
+}
+
 // SSE responses arrive event by event, like the real server, so the UI animates as it builds.
 // A stream entry is [delayMs, payload] or [delayMs, payload, eventName] for named events.
 export function installStreams(streams) {
@@ -941,6 +1207,6 @@ export function installStreams(streams) {
   }
 }
 
-export const scenes = { viewer, chat, annotate, whiteboard, graph, paper2code, a2ui, explain, related, cite, zotero }
+export const scenes = { viewer, chat, annotate, whiteboard, graph, paper2code, a2ui, explain, related, cite, zotero, brief, search, writing }
 // The in-app update tour uses these; --site records every scene.
-export const ONBOARDING_SCENES = ['related', 'cite', 'zotero', 'a2ui', 'explain', 'whiteboard', 'graph', 'paper2code', 'chat']
+export const ONBOARDING_SCENES = ['brief', 'search', 'writing', 'related', 'cite', 'zotero', 'a2ui', 'explain', 'whiteboard', 'graph', 'paper2code', 'chat']

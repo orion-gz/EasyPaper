@@ -4,21 +4,31 @@ import { CURRENT_UPDATE_ONBOARDING_VERSION, UPDATE_ONBOARDING_VERSION_KEY } from
 import './styles/update-onboarding.css'
 
 // `since` is the tour version that introduced the slide. The automatic tour shows only slides newer than the version the
-// user last saw; the manual one shows all, newest first. Each kind has a screen recording per locale and theme in
-// public/update-onboarding/, made by scripts/record-update-onboarding.mjs. A slide with `items` is a plain list instead.
+// user last saw; the manual one shows all. Recordings come first and lists last, the newest first in both. Each kind has
+// a screen recording per locale and theme in public/update-onboarding/, made by scripts/record-update-onboarding.mjs.
+// A slide with `items` is a plain list instead.
 const slides = () => [
+  { since: 4, kind: 'brief', title: t('onboarding:update.briefTitle'), text: t('onboarding:update.briefText'), researchOnly: true },
+  { since: 4, kind: 'search', title: t('onboarding:update.searchTitle'), text: t('onboarding:update.searchText') },
+  { since: 4, kind: 'writing', title: t('navigation:writing'), text: t('onboarding:update.writingText'), researchOnly: true },
   { since: 4, kind: 'related', title: t('onboarding:update.relatedTitle'), text: t('onboarding:update.relatedText'), researchOnly: true },
   { since: 4, kind: 'cite', title: t('onboarding:update.citeTitle'), text: t('onboarding:update.citeText'), researchOnly: true },
   { since: 4, kind: 'zotero', title: t('onboarding:update.zoteroTitle'), text: t('onboarding:update.zoteroText') },
+  { since: 3, kind: 'a2ui', title: t('onboarding:update.a2uiTitle'), text: t('onboarding:update.a2uiText') },
+  { since: 3, kind: 'explain', title: t('onboarding:update.explainTitle'), text: t('onboarding:update.explainText') },
+  { since: 1, kind: 'whiteboard', title: t('navigation:whiteboard'), text: t('onboarding:update.whiteboardText'), researchOnly: true },
+  { since: 1, kind: 'graph', title: t('navigation:graph'), text: t('onboarding:update.graphText'), researchOnly: true },
+  { since: 1, kind: 'paper2code', title: t('navigation:paper2code'), text: t('onboarding:update.paper2codeText'), researchOnly: true },
+  { since: 2, kind: 'chat', title: t('onboarding:update.aiPanelTitle'), text: t('onboarding:update.aiPanelText') },
   { since: 4, title: t('onboarding:update.moreTitle'), text: t('onboarding:update.moreWorkflowText'), items: [
     [t('onboarding:update.moreLanguages'), t('onboarding:update.moreLanguagesText')],
     [t('onboarding:update.moreSourceOnly'), t('onboarding:update.moreSourceOnlyText')],
     [t('onboarding:update.moreTags'), t('onboarding:update.moreTagsText')],
     [t('onboarding:update.moreVisuals'), t('onboarding:update.moreVisualsText')],
+    [t('onboarding:update.moreGlossary'), t('onboarding:update.moreGlossaryText')],
+    [t('onboarding:update.moreErrors'), t('onboarding:update.moreErrorsText')],
     [t('onboarding:update.moreNewModels'), t('onboarding:update.moreNewModelsText')],
   ] },
-  { since: 3, kind: 'a2ui', title: t('onboarding:update.a2uiTitle'), text: t('onboarding:update.a2uiText') },
-  { since: 3, kind: 'explain', title: t('onboarding:update.explainTitle'), text: t('onboarding:update.explainText') },
   { since: 3, title: t('onboarding:update.moreTitle'), text: t('onboarding:update.moreText'), items: [
     [t('onboarding:update.moreAiPanel'), t('onboarding:update.moreAiPanelText')],
     [t('onboarding:update.moreZoom'), t('onboarding:update.moreZoomText')],
@@ -26,10 +36,6 @@ const slides = () => [
     [t('onboarding:update.moreModels'), t('onboarding:update.moreModelsText')],
     [t('onboarding:update.moreLocalOnly'), t('onboarding:update.moreLocalOnlyText')],
   ] },
-  { since: 1, kind: 'whiteboard', title: t('navigation:whiteboard'), text: t('onboarding:update.whiteboardText'), researchOnly: true },
-  { since: 1, kind: 'graph', title: t('navigation:graph'), text: t('onboarding:update.graphText'), researchOnly: true },
-  { since: 1, kind: 'paper2code', title: t('navigation:paper2code'), text: t('onboarding:update.paper2codeText'), researchOnly: true },
-  { since: 2, kind: 'chat', title: t('onboarding:update.aiPanelTitle'), text: t('onboarding:update.aiPanelText') },
 ]
 
 export function createUpdateOnboarding({ openOverlayModal, closeOverlayModal, getMode }) {

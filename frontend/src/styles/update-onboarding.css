@@ -47,6 +47,8 @@
 .update-onboarding-body .guide-stepper { margin-bottom: 4px; }
 /* Seven slide names do not fit in one row, nor do three on a phone. The heading below names the current slide. */
 #update-onboarding-stepper:has(.guide-step:nth-child(5)) .guide-step:not(.is-active) .guide-step-label { display: none; }
+/* The whole tour has too many steps for even one name. */
+#update-onboarding-stepper:has(.guide-step:nth-child(10)) .guide-step-label { display: none; }
 @media (max-width: 640px) {
   #update-onboarding-stepper .guide-step:not(.is-active) .guide-step-label { display: none; }
 }
@@ -85,6 +87,13 @@
 }
 #update-onboarding-list li { font-size: 14px; line-height: 1.6; color: var(--text-secondary); }
 #update-onboarding-list strong { display: block; color: var(--text-primary); }
+/* Names beside their text, so a list of seven fits the video's frame without scrolling. */
+@media (min-width: 641px) {
+  #update-onboarding-list li { display: grid; grid-template-columns: 28% minmax(0, 1fr); column-gap: 16px; }
+}
+@media (min-width: 641px) and (max-height: 760px) {
+  #update-onboarding-list li { font-size: 13px; line-height: 1.5; }
+}
 
 .update-onboarding-controls {
   display: flex;
