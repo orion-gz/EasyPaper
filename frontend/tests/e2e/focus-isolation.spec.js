@@ -388,6 +388,29 @@ for (const zoom of [0.8, 1, 1.25]) {
     expect(brightest).toBeLessThan(150)
   })
 
+  test(`sentences at the viewport edge are not cropped at UI scale ${zoom}`, async ({ page }) => {
+    // The app hides overflow on <html>, whose clientWidth/clientHeight ignore its own zoom.
+    await page.setContent(`<!doctype html><style>
+      html, body { margin:0; height:100%; overflow:hidden; }
+      .trans-page-content { position:fixed; right:0; bottom:0; width:300px; height:120px; overflow:auto; }
+      p { margin:0; position:absolute; right:10px; bottom:10px; width:260.4px; font:18px/26px sans-serif; }
+    </style><div class="trans-page-content"><p><span>A translated sentence across multiple lines at the edge.</span></p></div>`)
+    const { native, visible, width, scale, copyZoom } = await page.evaluate(async ({ moduleSource, zoom }) => {
+      const { createFocusMagnification, visibleFocusRects } = await import(URL.createObjectURL(new Blob([moduleSource], { type: 'text/javascript' })))
+      document.documentElement.style.zoom = String(zoom)
+      const element = document.querySelector('span')
+      const edges = rects => Array.from(rects, ({ left, top, right, bottom }) => [left, top, right, bottom].map(Math.round))
+      const visible = visibleFocusRects(element)
+      const group = createFocusMagnification({ elements: [element] }, visible, 1.04).find(e => e.dataset.kind === 'translation')
+      return { native: edges(element.getClientRects()), visible: edges(visible), width: group?.focusTransform.width, scale: group?.focusTransform.scale, copyZoom: Number(group?.querySelector('p').style.zoom) }
+    }, { moduleSource, zoom })
+    expect(visible).toEqual(native)
+    expect(width).toBeCloseTo(Math.max(...native.map(r => r[2])) - Math.min(...native.map(r => r[0])), -1)
+    expect(scale).toBeCloseTo(1.04)
+    // A zoom derived from the rounded offsetWidth changes glyph widths, so the copy wraps differently.
+    expect(copyZoom).toBe(zoom)
+  })
+
   test(`magnified sentences stay inside bordered panes at UI scale ${zoom}`, async ({ page }) => {
     await page.setContent(`<style>
       .pane { position:absolute; top:80px; width:240px; height:180px; border:5px solid; overflow:auto; }

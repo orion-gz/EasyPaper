@@ -2980,18 +2980,20 @@ function easyEnglish() {
       }))
     },
     revealSource: (page, box) => {
+      // box and the bounds are viewport pixels; scrolling takes unzoomed CSS pixels.
+      const zoom = Number(document.documentElement.style.zoom) || 1
       const article = viewerScrollContainer.querySelector(`.article-unit[data-unit-index="${page}"] .article-original`)
       if (article) {
         const pane = article.getBoundingClientRect()
         if (box.top < pane.top || box.top + box.height > pane.bottom) {
-          article.scrollBy({ top: box.top - pane.top - pane.height / 3, behavior: 'smooth' })
+          article.scrollBy({ top: (box.top - pane.top - pane.height / 3) / zoom, behavior: 'smooth' })
         }
         article.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         return
       }
       const bounds = viewerScrollContainer.getBoundingClientRect()
       if (box.top < bounds.top || box.top + box.height > bounds.bottom) {
-        viewerScrollContainer.scrollBy({ top: box.top - bounds.top - bounds.height / 3, behavior: 'smooth' })
+        viewerScrollContainer.scrollBy({ top: (box.top - bounds.top - bounds.height / 3) / zoom, behavior: 'smooth' })
       }
     },
   })
