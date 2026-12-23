@@ -10785,8 +10785,35 @@
   "onboarding:update.zoteroText": {
     "description": "Update onboarding slide text: connect Zotero in Settings → Integrations to sync collections, bibliographic details, tags and notes both ways, and resolve items changed on both sides by comparing them"
   },
-  "onboarding:update.moreWorkflowText": {
-    "description": "Update onboarding slide text under the list of smaller improvements for translation, organizing papers and using AI"
+  "onboarding:update.moreReadingText": {
+    "description": "Update onboarding slide text above the list of smaller improvements for reading and translating documents"
+  },
+  "onboarding:update.moreAiText": {
+    "description": "Update onboarding slide text above the list of smaller improvements for using AI and organizing papers"
+  },
+  "onboarding:update.moreMath": {
+    "description": "Update onboarding list item title: math in translations is now rendered as proper equations"
+  },
+  "onboarding:update.moreMathText": {
+    "description": "Update onboarding list item text: garbled math in translations is fixed; documents translated earlier need to be translated again"
+  },
+  "onboarding:update.moreScans": {
+    "description": "Update onboarding list item title about better text recognition (OCR) in scanned PDFs"
+  },
+  "onboarding:update.moreScansText": {
+    "description": "Update onboarding list item text: the MinerU parser picks the text recognition model that fits the language of a scanned document; documents parsed earlier need to be parsed again"
+  },
+  "onboarding:update.moreLive": {
+    "description": "Update onboarding list item title: AI output appears while it is being written"
+  },
+  "onboarding:update.moreLiveText": {
+    "description": "Update onboarding list item text: answers and translations made with the Claude Code and Codex command line tools now stream while they are written. Keep the product names verbatim"
+  },
+  "onboarding:update.moreFaster": {
+    "description": "Update onboarding list item title about shorter loading of the dashboard, reading history and library"
+  },
+  "onboarding:update.moreFasterText": {
+    "description": "Update onboarding list item text: returning to the dashboard, reading history or library shows the previous content at once and refreshes it in the background"
   },
   "onboarding:update.moreLanguages": {
     "description": "Update onboarding list item title about the new Japanese and Simplified Chinese interface languages"
@@ -10840,7 +10867,7 @@
     "description": "Update onboarding slide title for AI explanations of figures, tables and equations"
   },
   "onboarding:update.explainText": {
-    "description": "Update onboarding slide text: hovering a figure or table mention shows it with an AI explanation once auto-explain is turned on in Settings; equations have their own Explain button"
+    "description": "Update onboarding slide text: hovering a figure or table mention shows it with an AI explanation once auto-explain is turned on in Settings; clicking an equation explains it"
   },
   "onboarding:update.moreTitle": {
     "description": "Update onboarding slide title for the list of smaller improvements in this release"
