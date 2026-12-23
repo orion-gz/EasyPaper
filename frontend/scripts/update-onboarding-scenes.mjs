@@ -493,6 +493,13 @@ const annotate = {
     await move.click(view.locator('#chat-toggle-btn'))
     await move.click(view.locator('#document-tool-notes'), { pause: 400 })
     await page.waitForTimeout(800)
+    // The paper grows when the panel opens: scroll the highlight and the memo back into view, from the margin beside the text.
+    await page.mouse.move(712, 330, { steps: 24 })
+    for (let step = 0; step < 10; step += 1) {
+      await page.mouse.wheel(0, 22)
+      await page.waitForTimeout(50)
+    }
+    await page.waitForTimeout(400)
     await page.mouse.move(930, 420, { steps: 24 })
     await page.waitForTimeout(2200)
   },

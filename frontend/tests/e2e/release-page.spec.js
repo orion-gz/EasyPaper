@@ -214,8 +214,8 @@ test.describe('demos', () => {
     await page.goto(SITE)
     await page.locator('[role="tab"][aria-selected="true"]').focus()
     await page.keyboard.press('ArrowDown')
-    await expect(page.locator('[role="tab"][data-scene="annotate"]')).toHaveAttribute('aria-selected', 'true')
-    await expect(page.locator('[role="tab"][data-scene="annotate"]')).toBeFocused()
+    await expect(page.locator('[role="tab"][data-scene="brief"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('[role="tab"][data-scene="brief"]')).toBeFocused()
     await page.keyboard.press('ArrowUp')
     await expect(page.locator('[role="tab"][data-scene="a2ui"]')).toHaveAttribute('aria-selected', 'true')
     await expect(page.locator('[role="tablist"]')).toHaveAttribute('aria-orientation', 'vertical')
@@ -299,6 +299,14 @@ test.describe('reduced motion', () => {
     expect(await video.evaluate(node => node.paused)).toBe(true)
     await expect(page.locator('.video-play').first()).toBeVisible()
   })
+})
+
+test('every scene has a clip and a poster per language and theme', () => {
+  const html = fs.readFileSync(path.join(SITE_DIR, 'index.html'), 'utf8')
+  const scenes = new Set([...html.matchAll(/data-scene="(\w+)"/g)].map(match => match[1]))
+  expect(scenes.size).toBe(11)
+  const expected = [...scenes].flatMap(scene => ['ko', 'en'].flatMap(locale => ['light', 'dark'].flatMap(theme => ['mp4', 'jpg'].map(type => `${scene}-${locale}-${theme}.${type}`))))
+  expect(fs.readdirSync(path.join(SITE_DIR, 'media')).sort()).toEqual(expected.sort())
 })
 
 test('local URLs are relative', () => {
