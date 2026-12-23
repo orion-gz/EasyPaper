@@ -1221,7 +1221,8 @@ let updateOnboardingController = null
 let afterUpdateCompleteClosed = null
 
 async function maybeShowUpdateOnboarding(force = false) {
-  const seen = force ? 0 : Number(localStorage.getItem(UPDATE_ONBOARDING_VERSION_KEY) || 0)
+  // The Settings button (force) replays this release's slides only.
+  const seen = force ? CURRENT_UPDATE_ONBOARDING_VERSION - 1 : Number(localStorage.getItem(UPDATE_ONBOARDING_VERSION_KEY) || 0)
   if (seen >= CURRENT_UPDATE_ONBOARDING_VERSION) return
   if (!updateOnboardingController) {
     const { createUpdateOnboarding } = await import('./updateOnboarding.js')
