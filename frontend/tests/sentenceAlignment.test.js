@@ -177,3 +177,14 @@ test('merged alignment preserves multilingual out-of-order captions and raw punc
   assert.equal(fullText.slice(result[0].start, result[0].end), body)
   assert.equal(fullText.slice(result[1].start, result[1].end), caption)
 })
+
+test('translated sentences keep their range when the text itself is LaTeX', () => {
+  // The translation pane rebuilds "$...$" from the rendered formulas, so both sides are LaTeX.
+  const sentences = [
+    '즉 $\\bar{\\varepsilon}_{l,t} = \\bar{x}_{l,t} - \\bar{\\mu}_{l,t}$이다. 이는 아래로 전파된다.',
+    '입력 층은 $\\bar{x}_{L,t}$로 표기한다.',
+  ]
+  const text = sentences.join(' ')
+  const ranges = alignSentencesToText(text, sentences)
+  assert.deepEqual(ranges.map(r => text.slice(r.start, r.end)), sentences)
+})

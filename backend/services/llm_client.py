@@ -200,6 +200,19 @@ _LANGUAGE_SPECIFIC_RULES: dict[str, str] = {
 }
 
 
+# PDF 텍스트 추출은 수식을 "x¯L,t"처럼 평평한 글자로 풀어 놓는다. 이를 LaTeX로 되돌리라고
+# 명시하지 않으면 깨진 기호를 그대로 베끼는 모델이 있어, 뷰어가 수식으로 렌더링할 수 없다
+# (실측: Antigravity의 Claude Sonnet은 수식 문장 8개 중 8개를 베꼈고, Gemini·Claude Code·Codex는
+# 스스로 LaTeX로 썼다. 이 규칙을 넣으면 네 조합 모두 0개).
+MATH_RULE = (
+    r"Write every mathematical expression in LaTeX: $...$ inline, including single variables with subscripts or accents, "
+    r"and $$...$$ for displayed equations. PDF text extraction flattens formulas, so restore the notation the authors wrote: "
+    r'"θˆi,j" is $\hat{\theta}_{i,j}$ and "L = 1 N P i kxi − yik 2" is $$L = \frac{1}{N} \sum_i \|x_i - y_i\|^2$$. '
+    r"Never copy flattened math as plain text. Preserve its meaning, variables, labels, and equation numbers. "
+    r"Keep ordinary numbers, percentages, units, currency, and citations outside formulas as plain text."
+)
+
+
 def build_translation_prompt(
     text: str,
     source_lang: str,
@@ -259,7 +272,7 @@ def build_translation_prompt(
     ])
     rules.append(
         "Omit mathematical expressions." if ignore_math
-        else "Preserve mathematical meaning, variables, labels, and equation numbers; use valid LaTeX delimiters where needed."
+        else MATH_RULE
     )
     rules.append(
         "Omit tables completely and never emit Markdown tables." if ignore_table

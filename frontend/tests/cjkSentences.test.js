@@ -28,6 +28,20 @@ for (const [text, expected] of [
   ['هل هذا صحيح؟ نعم.', ['هل هذا صحيح؟', 'نعم.']],
   ['یہ پہلا جملہ ہے۔ دوسرا جملہ۔', ['یہ پہلا جملہ ہے۔', 'دوسرا جملہ۔']],
   ['第一句。第二句！', ['第一句。', '第二句！']],
+  // An ellipsis inside a formula is not a sentence end, spaced or not.
+  ['Layers l ∈ {0, . . . , L − 1}. In this case, it moves.', ['Layers l ∈ {0, . . . , L − 1}.', 'In this case, it moves.']],
+  ['Layers l ∈ {0,...,L − 1}. In this case, it moves.', ['Layers l ∈ {0,...,L − 1}.', 'In this case, it moves.']],
+  ['We infer p(¯x0,t . . . x¯L−1,t|x¯L). This is hard.', ['We infer p(¯x0,t . . . x¯L−1,t|x¯L).', 'This is hard.']],
+  ['We infer p(x0 . . . ¯xL) now. This is hard.', ['We infer p(x0 . . . ¯xL) now.', 'This is hard.']],
+  ['The set (W1 . . . WL) is fixed. Next.', ['The set (W1 . . . WL) is fixed.', 'Next.']],
+  ['For n = 1, 2, . . . we repeat. Next.', ['For n = 1, 2, . . . we repeat.', 'Next.']],
+  ['Wait... Then it stopped.', ['Wait...', 'Then it stopped.']],
+  ['Wait . . . Then it stopped.', ['Wait . . .', 'Then it stopped.']],
+  ['For n = 1, 2, . . . . Then stop.', ['For n = 1, 2, . . . .', 'Then stop.']],
+  ['(He waited...) Then it stopped.', ['(He waited...)', 'Then it stopped.']],
+  ['글쎄... 그렇다.', ['글쎄...', '그렇다.']],
+  ['Really...? Yes.', ['Really...?', 'Yes.']],
+  ['Intro . . . . . . 12 Methods . . . . . . 15', ['Intro . . . . . .', '12 Methods . . . . . .', '15']],
 ]) {
   test(`sentence boundaries preserve offsets: ${text}`, () => {
     const ranges = Array.from(split(text))

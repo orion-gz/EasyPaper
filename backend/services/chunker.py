@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from typing import List
 
 from services.pdf_parser import _INDENT_SENTINEL
@@ -114,7 +115,8 @@ def split_into_sentences(text: str) -> List[str]:
     sentence_ranges = []
     for para in paras:
         last_index = 0
-        cand_regex = re.compile(r'([。！？.!?।॥؟۔]+[」』”’）】》〉"\')\]]*)(\s*)')
+        # PDF 텍스트는 수식의 말줄임표를 ". . ."로 띄어 쓰므로 하나의 구두점으로 묶는다.
+        cand_regex = re.compile(r'((?:\.(?:\s?\.){2,}[。！？.!?।॥؟۔]*|[。！？.!?।॥؟۔]+)[」』”’）】》〉"\')\]]*)(\s*)')
         matches = list(cand_regex.finditer(para))
         
         for match in matches:
@@ -162,6 +164,18 @@ def split_into_sentences(text: str) -> List[str]:
                 continue
 
             sentence_text = para[last_index:punc_index + len(punc)]
+
+            # 말줄임표(점 3개)는 새 문장의 첫 글자가 뒤따를 때만 문장 끝이다
+            # (예: "{0, . . . , L}", "p(x0 . . . xL)", "1, 2, ... n"). 괄호가 열려 있으면 수식 내부로 본다.
+            if re.match(r'\.(?:\s?\.){2}[^。！？.!?।॥؟۔]*$', punc):
+                opened = len(re.findall(r'[(\[{]', sentence_text))
+                closed = len(re.findall(r'[)\]}]', sentence_text))
+                # JS는 UTF-16 단위로 읽으므로 BMP 밖의 수학 글자(𝑋)는 문장 시작으로 보지 않는다.
+                starts_sentence = next_char in '"“\'‘「『《' or (
+                    ord(next_char) < 0x10000 and unicodedata.category(next_char) in {'Lu', 'Lt', 'Lo'})
+                if opened > closed or not starts_sentence:
+                    continue
+
             if sentence_text.strip():
                 sentence_ranges.append(sentence_text.strip())
             last_index = next_index
