@@ -14,6 +14,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Iterable, Sequence
 
+from services.document_outline import Section
+
 _PAGE_RE = re.compile(
     r"(?:\b(?:page|pages|pp?\.?)|페이지|पृष्ठ|पेज)\s*(\d+)(?:\s*[-–~]\s*(\d+))?"
     r"|(?:第\s*)?(\d+)(?:\s*[-–~〜]\s*(\d+))?\s*(?:[页頁]|ページ|페이지)",
@@ -70,6 +72,8 @@ class ContextResult:
     retrieval_count: int
     strategy: str
     evidence: tuple[dict, ...] = ()
+    # Pages of the requested sections whose text did not fit the budget.
+    omitted_pages: frozenset[int] = frozenset()
 
 
 _SPACELESS_SCRIPTS = frozenset({"han", "hiragana", "katakana", "thai"})
@@ -264,6 +268,42 @@ def chunk_pages(pages: Iterable[dict], max_chars: int = 1800) -> list[dict]:
         if bucket:
             chunks.append({"page_num": page_num, "ordinal": ordinal, "section": current_section, "content": bucket})
     return chunks
+
+
+def section_chunks(pages: Sequence[dict], chunks: Sequence[dict], section: Section) -> list[dict]:
+    """Chunks that hold any text of the section, in reading order."""
+    texts = {int(page.get("page_num") or 0): str(page.get("text") or "") for page in pages}
+    result = []
+    position, page_num = 0, None
+    for chunk in chunks:
+        page = int(chunk["page_num"])
+        if not section.start_page <= page <= section.end_page:
+            continue
+        text = texts.get(page, "")
+        if page != page_num:
+            page_num, position = page, 0
+        first_line = str(chunk["content"]).split("\n", 1)[0]
+        found = text.find(first_line, position)
+        start = found if found >= 0 else position
+        end = position = start + len(first_line)
+        end = max(end, start + len(chunk["content"]))
+        if page == section.start_page and end <= section.start or page == section.end_page and start >= section.end:
+            continue
+        result.append(chunk)
+    return result
+
+
+def page_coverage(doc_id: str, pages: Sequence[dict], revision: int, evidence_ids: Iterable[str]) -> tuple[list[int], list[int]]:
+    """(pages whose whole text is in the evidence, pages of which only a part is)."""
+    ids = set(evidence_ids)
+    held: dict[int, list[bool]] = {}
+    pages_by_num = {int(page.get("page_num") or 0): page for page in pages}
+    for chunk in chunk_pages(pages):
+        page = int(chunk["page_num"])
+        held.setdefault(page, []).append(
+            _chunk_evidence(doc_id, revision, chunk, pages_by_num[page])["evidence_id"] in ids)
+    return [page for page, parts in held.items() if all(parts)], [
+        page for page, parts in held.items() if any(parts) and not all(parts)]
 
 
 def index_document_chunks(doc_id: str, pages: list[dict]) -> int:
@@ -736,7 +776,10 @@ def _merge_ranked_rows(rows_by_key: dict[tuple[int, int], dict], new_rows: Itera
 def retrieve_context(doc_id: str, pages: list[dict], question: str, current_page: int | None = None,
                      selected_text: str | None = None, budget: int = 40000, max_chunks: int = 14,
                      content_revision: int = 1, doc: dict | None = None,
-                     extra_query_terms: Sequence[str] = (), target_lang: str | None = None) -> ContextResult:
+                     extra_query_terms: Sequence[str] = (), target_lang: str | None = None,
+                     sections: Sequence[Section] = ()) -> ContextResult:
+    """`sections` are the ones the question names (document_outline.sections_in_question): all of their
+    text goes first, then the page on screen, then what the search finds."""
     all_chunks = chunk_pages(pages)
     total_pages = max((int(p.get("page_num") or 0) for p in pages), default=0)
     from services.document_policy import feature_enabled
@@ -803,6 +846,15 @@ def retrieve_context(doc_id: str, pages: list[dict], question: str, current_page
     selected = []
     seen = set()
 
+    def key_of(chunk: dict) -> tuple[int, int]:
+        return int(chunk["page_num"]), int(chunk.get("ordinal") or 0)
+
+    for section in sections:
+        for c in section_chunks(pages, all_chunks, section):
+            if key_of(c) not in seen:
+                selected.append(c); seen.add(key_of(c))
+    in_sections = set(seen)
+
     # Always retain explicit/current page evidence, even when query terms are sparse.
     for c in all_chunks:
         if int(c["page_num"]) in page_priority:
@@ -826,6 +878,7 @@ def retrieve_context(doc_id: str, pages: list[dict], question: str, current_page
 
     blocks = []
     evidence_items = []
+    omitted_pages = set()
     pages_by_num = {int(page.get("page_num") or 0): page for page in pages}
     if selected_text:
         page_num = current_page if current_page and current_page > 0 else 0
@@ -845,6 +898,8 @@ def retrieve_context(doc_id: str, pages: list[dict], question: str, current_page
         )
         block_text = format_evidence_block(evidence_item)
         if sum(len(item) + 2 for item in blocks) + len(block_text) > budget:
+            if key_of(row) in in_sections:
+                omitted_pages.add(page_num)
             continue
         blocks.append(block_text)
         evidence_items.append(evidence_item)
@@ -857,7 +912,7 @@ def retrieve_context(doc_id: str, pages: list[dict], question: str, current_page
     strategy = "+".join(strategy_parts)
     evidence_pages = frozenset(item["page_num"] for item in evidence_items if item["page_num"] > 0)
     return ContextResult(
-        "\n\n".join(blocks), evidence_pages, retrieval_count, strategy, tuple(evidence_items),
+        "\n\n".join(blocks), evidence_pages, retrieval_count, strategy, tuple(evidence_items), frozenset(omitted_pages),
     )
 
 

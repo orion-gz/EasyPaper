@@ -2750,6 +2750,15 @@ def get_sent_evidence(session_id: str, provider: str) -> dict:
     return dict(sent) if isinstance(sent, dict) else {}
 
 
+def resumed_evidence(session_id: str, provider: str) -> dict:
+    """이번 질문이 이어 갈 CLI 대화가 이미 본문을 받은 근거. 대화가 너무 커서 새로 시작할 차례면
+    먼저 갈아타므로, 새 대화가 모르는 페이지를 받았다고 알리지 않는다. API provider는 늘 비어 있다."""
+    if provider not in _CLI_PROVIDERS:
+        return {}
+    _rotate_large_session(session_id, provider)
+    return get_sent_evidence(session_id, provider) if _chat_context_already_sent(session_id, provider) else {}
+
+
 def _record_sent_evidence(session_id: str, provider: str, evidence) -> None:
     """방금 보낸 근거를 장부 끝으로 옮기고 상한을 넘는 오래된 근거를 버린다.
     세션이 새로 시작되면(reset_cli_session, _forget_native_session) provider meta와

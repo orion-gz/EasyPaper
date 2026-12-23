@@ -33,6 +33,17 @@ const VERIFY_PATTERN = /근거\s*검증|verify\s+(?:the\s+)?evidence/i
 const PAPER_KINDS = ['document', 'paper2code']
 const SPINNER = '<svg class="typing-spinner" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>'
 
+/** [6, 8, 9] as "6, 8–9". */
+function pageRanges(pages) {
+  const runs = []
+  for (const page of [...pages].sort((a, b) => a - b)) {
+    const last = runs.at(-1)
+    if (last && page === last[1] + 1) last[1] = page
+    else runs.push([page, page])
+  }
+  return runs.map(([first, last]) => first === last ? `${first}` : `${first}–${last}`).join(', ')
+}
+
 const clampWidth = value => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Number(value) || DEFAULT_WIDTH))
 const readWidth = () => {
   try { return clampWidth(localStorage.getItem(WIDTH_KEY)) } catch { return DEFAULT_WIDTH }
@@ -566,7 +577,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     }
     node.classList.add('temp-typing')
     bubble.innerHTML = `<div class="typing-container" role="status" aria-live="polite">${SPINNER}<span class="typing-text"></span></div>`
-    bubble.querySelector('.typing-text').textContent = pending.queued ? t('chat:panel.waiting') : t('common:legacy.ui.1046')
+    bubble.querySelector('.typing-text').textContent = pending.queued ? t('chat:panel.waiting')
+      : pending.reading ? t('chat:panel.reading', { pages: pageRanges(pending.reading) }) : t('common:legacy.ui.1046')
     return node
   }
 
@@ -788,6 +800,11 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
           toast(t('chat:page.excluded', { count: payload.count }), 'info')
         } else if (name === 'queued') {
           pending.queued = true
+          updatePending(record)
+        } else if (name === 'reading' && payload?.pages?.length) {
+          // The model asked for more pages of the document before it answers.
+          pending.queued = false
+          pending.reading = payload.pages
           updatePending(record)
         } else if (name === 'answer_replace') {
           // The finished answer differs from what was streamed, for example a citation was removed.
