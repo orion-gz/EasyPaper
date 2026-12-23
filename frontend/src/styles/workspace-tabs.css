@@ -27,7 +27,6 @@ body.has-tab-workspace, body.document-workspace-runtime { --topbar-h: 48px; }
 .workspace-tab.active { background: var(--bg-surface); border-color: var(--border-strong); box-shadow: var(--surface-hairline), var(--shadow-minimal); }
 body[data-ui-style="editorial"] .workspace-tab { border-radius: var(--radius-md) var(--radius-md) 0 0; align-self: flex-end; height: 38px; }
 body[data-ui-style="editorial"] .workspace-tab.active { border-bottom-color: transparent; box-shadow: none; }
-body[data-ui-style="editorial"] .workspace-tab.active::before { content: ''; position: absolute; top: 0; left: 10px; right: 10px; height: 2px; border-radius: 0 0 2px 2px; background: var(--control-accent); }
 .workspace-tab [role=tab] { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; height: 100%; border: 0; background: none; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: 12px; font-weight: 500; }
 .workspace-tab.active [role=tab] { color: var(--text-primary); font-weight: 600; }
 .workspace-tab [role=tab] svg { flex-shrink: 0; width: 14px; height: 14px; color: var(--text-muted); transition: color 140ms ease; }
