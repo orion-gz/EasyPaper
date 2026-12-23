@@ -57,6 +57,8 @@
   "documentActivityTimeline": "Document activity timeline",
   "researchTimeline": "Research timeline",
   "recommendationsLoading": "Finding recommended papers… (this may take a moment)",
+  "insightsLoading": "Preparing AI insights…",
+  "insightsLoadFailed": "AI insights could not be loaded.",
   "categoryReadingPaper": "Paper reading",
   "categoryReadingDocument": "Document reading",
   "categoryAiChat": "AI chat",

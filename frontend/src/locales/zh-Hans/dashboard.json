@@ -57,6 +57,8 @@
   "documentActivityTimeline": "文档活动时间线",
   "researchTimeline": "研究时间线",
   "recommendationsLoading": "正在查找推荐论文…（可能需要片刻）",
+  "insightsLoading": "正在生成 AI 洞察…",
+  "insightsLoadFailed": "无法加载 AI 洞察。",
   "categoryReadingPaper": "论文阅读",
   "categoryReadingDocument": "文档阅读",
   "categoryAiChat": "AI 对话",

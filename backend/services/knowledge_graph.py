@@ -1394,12 +1394,9 @@ def _queue_figure_nodes(doc_ids: List[str], nodes: list, edges: list) -> None:
     재생성되면 바뀔 수 있음 - 인용 매칭처럼 완벽하지 않아도 되는 수준으로
     받아들인다). 라벨이 없는(캡션 매칭 실패) 사각형은 사용자에게 의미가
     없으므로 노드로 만들지 않는다."""
-    from services.library import get_document, get_pdf_path
+    from services.library import get_pdf_path
     from services.cache import get_cached_images
     for doc_id in doc_ids:
-        doc = get_document(doc_id)
-        if not doc:
-            continue
         pdf_path = get_pdf_path(doc_id)
         if not pdf_path:
             continue
@@ -2864,18 +2861,28 @@ async def get_ai_insights(
     return insights
 
 
-async def get_dashboard_summary(
-    username: str,
-    target_lang: Optional[str] = None,
-    ui_locale: Optional[str] = None,
-) -> dict:
+_insight_tasks: Dict[str, "asyncio.Task[List[dict]]"] = {}
+
+
+async def get_shared_ai_insights(username: str) -> List[dict]:
+    """진행 중인 생성이 있으면 새 LLM 호출을 시작하지 않고 그 결과를 함께 기다린다.
+    인사이트 카드는 대시보드가 이미 보이는 상태에서 따로 로딩되므로, 생성이 끝나기
+    전에 사용자가 다른 화면에 다녀오는 일이 흔하다."""
+    task = _insight_tasks.get(username)
+    if task is None:
+        task = asyncio.create_task(get_ai_insights(username))
+        _insight_tasks[username] = task
+        task.add_done_callback(lambda _: _insight_tasks.pop(username, None))
+    return await asyncio.shield(task)  # 요청 하나가 끊겨도 생성은 계속되어 캐시에 남는다.
+
+
+async def get_dashboard_summary(username: str) -> dict:
     """지식 그래프 탭의 "대시보드" 뷰에 필요한 데이터를 한 번에 모은다.
-    새 집계 로직 없이 get_concept_heatmap/get_ai_insights/
-    get_activity_timeline을 조합할 뿐이다."""
+    새 집계 로직 없이 get_concept_heatmap/get_activity_timeline을 조합할 뿐이다.
+    AI 인사이트는 LLM을 기다릴 수 있어 여기 넣지 않는다(get_shared_ai_insights)."""
     docs = _list_research_documents(username)  # 이미 created_at DESC 정렬됨
 
     heatmap = await get_concept_heatmap(username)
-    insights = await get_ai_insights(username, target_lang=target_lang, ui_locale=ui_locale)
     timeline = await get_activity_timeline(username, document_mode="research")
 
     recent_questions = [e for e in timeline if e["type"] == "question"][:10]
@@ -2904,7 +2911,6 @@ async def get_dashboard_summary(
     return {
         "stats": stats,
         "heatmap": heatmap[:10],
-        "insights": insights,
         "recent_questions": recent_questions,
         "recent_notes": recent_notes,
         "recent_papers": recent_papers,

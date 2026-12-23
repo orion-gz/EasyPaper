@@ -24,9 +24,9 @@ export function setStatusState(element, message, kind = 'empty', { action } = {}
 }
 
 /** Above a page some of whose requests failed, so missing records are not read as zero. */
-export function partialLoadNotice(retry) {
+export function partialLoadNotice(retry, message = t('dashboard:partialLoadFailed')) {
   const notice = document.createElement('div')
-  setStatusState(notice, t('dashboard:partialLoadFailed'), 'error', { action: { label: t('common:briefing.retry'), run: retry } })
+  setStatusState(notice, message, 'error', { action: { label: t('common:briefing.retry'), run: retry } })
   return notice
 }
 

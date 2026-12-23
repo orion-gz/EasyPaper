@@ -90,9 +90,9 @@ def attach_reading_mode(
     return doc
 
 
-def _attach_processing_status(doc: dict, user_settings: Optional[dict] = None) -> dict:
+def _attach_processing_status(doc: dict, user_settings: Optional[dict] = None, disclosure: Optional[dict] = None) -> dict:
     from services.processing_policy import document_processing_status
-    doc["processing"] = document_processing_status(doc)
+    doc["processing"] = document_processing_status(doc, disclosure=disclosure)
     kind = doc.get("content_kind") or "pdf"
     doc["source_origin"] = doc.get("source_origin") or "local"
     doc["content_kind"] = kind
@@ -229,6 +229,8 @@ def list_documents(
     settings_by_user: dict[str, dict] = {}
     if username:
         settings_by_user[username] = db_get_language_settings(username)
+    from services.processing_policy import workspace_disclosure
+    disclosure = workspace_disclosure()
     for doc in docs:
         suffix = _translation_suffix_for_doc(
             doc, target_lang, style, ignore_math, ignore_table, ignore_refs,
@@ -238,7 +240,7 @@ def list_documents(
         doc_user = doc.get("username") or username
         if doc_user and doc_user not in settings_by_user:
             settings_by_user[doc_user] = db_get_language_settings(doc_user)
-        _attach_processing_status(doc, user_settings=settings_by_user.get(doc_user, {}))
+        _attach_processing_status(doc, user_settings=settings_by_user.get(doc_user, {}), disclosure=disclosure)
     return docs
 
 
@@ -255,11 +257,13 @@ def search_documents(username: str, query: str, only_trash: bool = False, docume
     rows_by_doc = db_bulk_translation_rows([doc["id"] for doc in docs])
     folder_map = db_get_document_folder_map(username) if username else {}
     user_settings = db_get_language_settings(username) if username else {}
+    from services.processing_policy import workspace_disclosure
+    disclosure = workspace_disclosure()
     for doc in docs:
         doc["folder_id"] = folder_map.get(doc["id"])
         pages = sorted({r[0] for r in rows_by_doc.get(doc["id"], [])})
         doc["translated_pages"] = pages
-        _attach_processing_status(doc, user_settings=user_settings)
+        _attach_processing_status(doc, user_settings=user_settings, disclosure=disclosure)
     return docs
 
 

@@ -23,8 +23,54 @@ async function fetchJsonWithSharedTtl(url, errorMessage, { fresh = false } = {})
   return promise
 }
 
-export function invalidateLibraryGetCache() {
+// What each page last showed, as JSON, so a page opened again appears at once.
+// In memory only: a paper list must not stay on the device after the tab closes.
+const viewSnapshots = new Map()
+let snapshotEpoch = 0
+
+/** After an edit. keepSnapshots is for reading time: old numbers may show briefly, a deleted paper may not. */
+export function invalidateLibraryGetCache({ keepSnapshots = false } = {}) {
   sharedGetCache.clear()
+  if (keepSnapshots) return
+  viewSnapshots.clear()
+  snapshotEpoch += 1
+}
+
+/**
+ * Show a page from its last data right away, then load it again and redraw only if something changed.
+ *
+ * load() resolves to { data, partial }. show(data, { partial, refreshed }) draws it; refreshed means the
+ * page is already on screen. showStale() runs when the new data could not be loaded and the old stays.
+ * Without old data, showPlaceholder() runs first and a failed load rejects.
+ * A result is not kept when an edit or a logout happened during its load.
+ */
+export async function loadView(key, { load, show, showPlaceholder, showStale, useSnapshot = true }) {
+  const old = useSnapshot ? viewSnapshots.get(key) : undefined
+  const epoch = snapshotEpoch
+  if (old === undefined) showPlaceholder?.()
+  const loading = load()
+  if (old !== undefined) {
+    loading.catch(() => {}) // handled below, once the old data is on screen
+    await show(JSON.parse(old), { partial: false, refreshed: false })
+  }
+  let result
+  try {
+    result = await loading
+  } catch (err) {
+    if (old === undefined) throw err
+    showStale?.(err)
+    return
+  }
+  // Edited meanwhile: this answer may predate the edit and would undo it on screen. The next visit loads anew.
+  if (old !== undefined && epoch !== snapshotEpoch) return
+  const { data, partial = false } = result
+  if (partial && old !== undefined) {
+    showStale?.()
+    return
+  }
+  const json = JSON.stringify(data)
+  if (!partial && epoch === snapshotEpoch) viewSnapshots.set(key, json)
+  if (json !== old) await show(data, { partial, refreshed: old !== undefined })
 }
 
 function buildQuery(options = {}) {
@@ -41,8 +87,8 @@ function buildQuery(options = {}) {
   return query ? "?" + query : ""
 }
 
-export async function fetchLibrary(options = {}) {
-  return fetchJsonWithSharedTtl(`${API_BASE}/library${buildQuery(options)}`, '라이브러리 조회 실패')
+export async function fetchLibrary(options = {}, { fresh = false } = {}) {
+  return fetchJsonWithSharedTtl(`${API_BASE}/library${buildQuery(options)}`, '라이브러리 조회 실패', { fresh })
 }
 
 
@@ -443,6 +489,13 @@ export async function fetchLibraryGaps() {
 
 export async function fetchLibraryDashboard() {
   return fetchJsonWithSharedTtl(`${API_BASE}/library/dashboard`, '대시보드 조회 실패')
+}
+
+// Separate from the dashboard request: without a cached result this waits for a model.
+export async function fetchDashboardInsights() {
+  const res = await fetch(`${API_BASE}/library/dashboard/insights`)
+  if (!res.ok) throw parseApiError(await res.json().catch(() => null), t('dashboard:insightsLoadFailed'))
+  return res.json()
 }
 
 // 뷰어/비교 화면이 보이고 포커스된 동안 주기적으로 경과 초를 보고한다(main.js의

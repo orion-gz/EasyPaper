@@ -97,7 +97,7 @@ import { mountArticleViewer } from './articleViewer.js'
 import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, getFullChangelogAPI, listConversationsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, getGlossaryAPI, saveGlossaryAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
 import { sourceMappingRects, getPageEquationPieces, refreshTextLayerGeometry, loadPDF, renderScrollView, scrollToPage, reRenderAll, clearPdfTextRecoveryCache, getScale, getTotalPages, getPDFOutline, getPDFPageDimensions, renderFigureCrop, renderRegionDataUrl } from './pdfViewer.js'
 import { getPageCacheStats, clearAllPageCaches } from './pdfPageCache.js'
-import { invalidateLibraryGetCache, fetchLibrary, fetchLibraryDoc, fetchLibraryFolders, createLibraryFolder, updateLibraryFolder, deleteLibraryFolder, moveLibraryDocuments, deleteLibraryDoc, fetchLibraryTranslation, fetchLibraryDocImages, resolveFigureReference, updateLibraryDocMetadata, updateLibraryDocTitle, updateLibraryTranslation, fetchLibraryTrash, restoreLibraryDoc, emptyLibraryTrash, deleteLibraryDocPermanently, searchLibrary, exportAnnotatedPdf, fetchLibraryReferences, resolveLibraryReference, fetchPrimer, regeneratePrimer, fetchLibraryBibliography, fetchLibraryGraph, fetchGraphNodeQuestions, searchGraphNodes, upsertLibraryGraphLink, deleteLibraryGraphLink, respondLibraryGraphSuggestion, resyncLibraryGraph, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibraryHeatmapMatrix, fetchLibraryGaps, sendReadingHeartbeat, fetchPaperTagOntology, updatePaperTags, reclassifyPaperTags } from './library.js'
+import { invalidateLibraryGetCache, loadView, fetchLibrary, fetchLibraryDoc, fetchLibraryFolders, createLibraryFolder, updateLibraryFolder, deleteLibraryFolder, moveLibraryDocuments, deleteLibraryDoc, fetchLibraryTranslation, fetchLibraryDocImages, resolveFigureReference, updateLibraryDocMetadata, updateLibraryDocTitle, updateLibraryTranslation, fetchLibraryTrash, restoreLibraryDoc, emptyLibraryTrash, deleteLibraryDocPermanently, searchLibrary, exportAnnotatedPdf, fetchLibraryReferences, resolveLibraryReference, fetchPrimer, regeneratePrimer, fetchLibraryBibliography, fetchLibraryGraph, fetchGraphNodeQuestions, searchGraphNodes, upsertLibraryGraphLink, deleteLibraryGraphLink, respondLibraryGraphSuggestion, resyncLibraryGraph, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibraryHeatmapMatrix, fetchLibraryGaps, sendReadingHeartbeat, fetchPaperTagOntology, updatePaperTags, reclassifyPaperTags } from './library.js'
 import { ensureLocalResourceIds, hasPendingAnnotationSync, recordLocalResourceChange, syncDocumentAnnotations } from './annotationSync.js'
 import { icon } from './icons.js'
 import { mountHistoryNav } from './historyNav.js'
@@ -2126,6 +2126,7 @@ function showLogin() {
   tabWorkspace?.hide()
   aiPanel?.reset()
   aiChatsPageModule?.resetAiChatsPage()
+  invalidateLibraryGetCache() // the next account must not see this one's papers
   state.username = null
   notifyWorkspace('auth-expired')
   stopLibraryPolling()
@@ -4627,7 +4628,7 @@ async function checkAuthentication() {
           send: (...args) => state.username === outbox.username ? sendReadingHeartbeat(...args) : Promise.resolve(false),
           onRename: username => { state.username = username },
           onSaved: () => {
-            invalidateLibraryGetCache()
+            invalidateLibraryGetCache({ keepSnapshots: true })
             document.dispatchEvent(new Event('easypaper:reading-saved'))
           },
         })
@@ -4660,7 +4661,7 @@ async function checkAuthentication() {
         },
         pageLabel: page => workspaceModeController.getPageLabel(page),
         locale: getLocale,
-        invalidateReadData: invalidateLibraryGetCache,
+        invalidateReadData: () => invalidateLibraryGetCache({ keepSnapshots: true }),
         toast: showToast, upload: openDocumentSourceModal, authExpired: showLogin,
         uploadFile: () => fileInput.click(),
         importUrl: () => $('document-source-web').click(),
@@ -8340,7 +8341,7 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
   }
   if (pageId === 'library') {
     const saved = workspaceLibraryState[workspaceModeController.getMode()]
-    await renderLibrary()
+    await renderLibrary({ useSnapshot: true })
     if (!isCurrent()) return
     if (librarySearchInput && saved.search) {
       librarySearchInput.value = saved.search
@@ -9579,7 +9580,9 @@ function ensureLibraryChrome() {
 
 let libraryRenderGeneration = 0
 let renderedLibraryView = null
-async function renderLibrary() {
+// useSnapshot is for opening the page: it returns once the last list is on screen and refreshes it afterwards.
+// After an edit the caller needs the new list, so the default waits for the server.
+async function renderLibrary({ useSnapshot = false } = {}) {
   cancelLibrarySearch()
   const generation = ++libraryRenderGeneration
   const tab = state.currentLibraryTab
@@ -9616,26 +9619,55 @@ async function renderLibrary() {
 
   libraryGrid.classList.toggle('list-view', !isMinimalUi() && libraryViewMode === 'list')
   libraryGrid.classList.toggle('compact-view', !isMinimalUi() && libraryViewMode === 'compact')
-  libraryGrid.innerHTML = librarySkeletonHtml()
-  libraryCategoryFilters.innerHTML = ''
-  if (libraryUserTagFilters) {
-    libraryUserTagFilters.replaceChildren()
-    libraryUserTagFilters.classList.add('hidden')
-  }
-  updateLibraryCategoryFilterVisibility(false, false)
-  try {
-    let data
-    if (state.currentLibraryTab === 'trash') {
-      data = await fetchLibraryTrash({ ...getTranslationOptions(workspaceModeController.getMode()), documentMode: workspaceModeController.getMode() })
-    } else {
-      data = await fetchLibrary({ ...getTranslationOptions(workspaceModeController.getMode()), documentMode: workspaceModeController.getMode() })
-    }
+  const options = { ...getTranslationOptions(mode), documentMode: mode }
+  let onScreen
+  const loading = loadView(`library:${tab}:${JSON.stringify(options)}`, {
+    useSnapshot,
+    load: async () => {
+      // The progress polling keeps the shared list warm, so opening the page asks for a new one.
+      const [list, folders] = await Promise.all(tab === 'trash'
+        ? [fetchLibraryTrash(options)] : [fetchLibrary(options, { fresh: useSnapshot }), fetchLibraryFolders()])
+      return { data: { documents: list.documents || [], folders: folders?.folders || [] } }
+    },
+    showPlaceholder: () => {
+      libraryGrid.innerHTML = librarySkeletonHtml()
+      libraryCategoryFilters.innerHTML = ''
+      if (libraryUserTagFilters) {
+        libraryUserTagFilters.replaceChildren()
+        libraryUserTagFilters.classList.add('hidden')
+      }
+      updateLibraryCategoryFilterVisibility(false, false)
+    },
+    show: (data, { refreshed }) => { if (isCurrent()) return (onScreen = drawLibrary(data, refreshed)) },
+    showStale: err => {
+      console.error(err)
+      if (isCurrent()) showToast(t('common:status.stale'), 'error')
+    },
+  }).then(() => { if (isCurrent()) refreshLibraryBadges() }).catch(err => {
     if (!isCurrent()) return
-    const allDocs = data.documents || []
-    if (state.currentLibraryTab !== 'trash') {
-      const foldersData = await fetchLibraryFolders()
-      if (!isCurrent()) return
-      libraryFolders = foldersData.folders || []
+    console.error(err)
+    const errorState = document.createElement('div')
+    errorState.className = 'lib-empty'
+    setStatusState(errorState, t('common:status.libraryError'), 'error', { action: { label: t('common:briefing.retry'), run: () => renderLibrary() } })
+    libraryGrid.replaceChildren(errorState)
+  })
+  await (onScreen?.catch(() => {}) || loading) // a drawing error is reported by loading
+
+  function refreshLibraryBadges() {
+    // 휴지통 탭 노출 여부/배지도 여기서 함께 최신화한다 - 문서 하나를
+    // 조작한 뒤(읽음 표시/삭제/복원 등) 호출부가 매번 loadLibraryCount()를
+    // 별도로 또 호출해 GET /api/library(+trash)를 중복으로 쏘지 않도록.
+    // 지금 보고 있는 탭이 마침 휴지통이면 drawLibrary가 받아온 목록을 그대로 쓰고,
+    // 아니면 화면 갱신을 막지 않게 백그라운드로 별도 조회한다.
+    researchWorkflowsController?.updateBadgeVisibility()
+    if (tab === 'trash') return
+    refreshTrashTabVisibility()
+    if (mode !== 'general') void researchWorkflowsController?.refreshPendingImports({ silent: true })
+  }
+
+  async function drawLibrary({ documents: allDocs, folders }, refreshed) {
+    if (tab !== 'trash') {
+      libraryFolders = folders
       if (activeLibraryFolderId && !libraryFolders.some(f => f.id === activeLibraryFolderId)) {
         activeLibraryFolderId = null
         if (history.state?.screen === 'library' && history.state?.page === 'library') {
@@ -9648,21 +9680,7 @@ async function renderLibrary() {
     // 보관함 뱃지에는 안읽은 논문 개수 표시 (휴지통이 아닐 때만 적용하거나, archive 기준 개수 표시)
     updateUnreadBadge(allDocs)
 
-    // 휴지통 탭 노출 여부/배지도 여기서 함께 최신화한다 - 문서 하나를
-    // 조작한 뒤(읽음 표시/삭제/복원 등) 호출부가 매번 loadLibraryCount()를
-    // 별도로 또 호출해 GET /api/library(+trash)를 중복으로 쏘지 않도록.
-    // 지금 보고 있는 탭이 마침 휴지통이면 이미 받아온 목록을 그대로 쓰고,
-    // 아니면 화면 갱신을 막지 않게 백그라운드로 별도 조회한다.
-    if (state.currentLibraryTab === 'trash') {
-      updateTrashTabVisibility(allDocs)
-      researchWorkflowsController?.updateBadgeVisibility()
-    } else {
-      refreshTrashTabVisibility()
-      researchWorkflowsController?.updateBadgeVisibility()
-      if (workspaceModeController.getMode() !== 'general') {
-        void researchWorkflowsController?.refreshPendingImports({ silent: true })
-      }
-    }
+    if (tab === 'trash') updateTrashTabVisibility(allDocs)
 
     // data는 위에서 이미 currentLibraryTab(archive: 전체 / trash: 휴지통)에 맞춰 조회됨
     const docs = allDocs
@@ -9694,6 +9712,7 @@ async function renderLibrary() {
     if (activeCategoryFilter !== 'ALL' && !filterDefs.some(item => item.value === activeCategoryFilter)) {
       if (!isMinimalUi()) activeCategoryFilter = 'ALL'
     }
+    libraryCategoryFilters.innerHTML = ''
     if (filterDefs.length > 0) {
       const allBtn = document.createElement('button')
       allBtn.type = 'button'
@@ -9727,10 +9746,12 @@ async function renderLibrary() {
     const userTagDefs = renderLibraryUserTagFilters(docs)
     updateLibraryCategoryFilterVisibility(filterDefs.length > 0, userTagDefs.length > 0)
 
-    // Initial card rendering
-    if (keepSearch && isLibrarySearchActive) {
+    if (isLibrarySearchActive) {
+      // The grid holds search results: keep them, and use the new list when the search ends.
       currentLibraryDocs = docs
-      await runLibrarySearch(librarySearchInput.value.trim(), librarySearchGeneration)
+      if (!refreshed) await runLibrarySearch(librarySearchInput.value.trim(), librarySearchGeneration)
+    } else if (refreshed) {
+      withoutAutoAnimate(libraryGrid, () => filterLibraryCards(docs, { animateFlip: false }))
     } else {
       filterLibraryCards(docs)
     }
@@ -9738,13 +9759,6 @@ async function renderLibrary() {
     const openDoc = docs.find(doc => doc.id === libraryDetailDoc.id)
     if (openDoc) libraryDetailDoc = openDoc
     else closeLibraryDetailPanel()
-  } catch (err) {
-    if (!isCurrent()) return
-    console.error(err)
-    const errorState = document.createElement('div')
-    errorState.className = 'lib-empty'
-    setStatusState(errorState, t('common:status.libraryError'), 'error', { action: { label: t('common:briefing.retry'), run: renderLibrary } })
-    libraryGrid.replaceChildren(errorState)
   }
 }
 

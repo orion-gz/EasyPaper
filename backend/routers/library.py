@@ -469,6 +469,14 @@ async def get_library_dashboard(current_user: str = Depends(get_current_user)):
     return await get_dashboard_summary(current_user)
 
 
+@router.get("/library/dashboard/insights")
+async def get_library_dashboard_insights(current_user: str = Depends(get_current_user)):
+    """대시보드 "AI 인사이트" 카드의 내용을 반환합니다. 하루 단위 캐시가 없으면
+    LLM 응답을 기다리므로 /library/dashboard와 분리되어 있습니다."""
+    from services.knowledge_graph import get_shared_ai_insights
+    return {"insights": await get_shared_ai_insights(current_user)}
+
+
 class ReadingHeartbeatRequest(BaseModel):
     seconds: int
     category: str = "reading"

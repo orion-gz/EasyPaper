@@ -1268,6 +1268,7 @@
   "legacy.documentCopy.legacy.ui.0113": "Failed to move document",
   "legacy.documentCopy.chatEmpty": "Start asking the AI assistant questions in the document viewer",
   "status.libraryError": "Could not load your library.",
+  "status.stale": "The latest data could not be loaded, so earlier data is shown.",
   "status.loading": "Loading…",
   "status.upload": "Upload document",
   "researchGraph.nodeType.paper": "Paper",

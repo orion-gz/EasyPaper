@@ -122,6 +122,7 @@ export async function mockBaseRoutes(page, {
     }
     const emptyLibraryViews = {
       '/api/library/dashboard': { stats: {}, recent_papers: [] },
+      '/api/library/dashboard/insights': { insights: [] },
       '/api/library/graph': { nodes: [], edges: [] },
       '/api/library/timeline': { events: [] },
       '/api/library/reading-stats': { total_seconds: 0, total_seconds_by_day: {}, paper_stats: [] },

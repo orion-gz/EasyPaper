@@ -1268,6 +1268,7 @@
   "legacy.documentCopy.legacy.ui.0113": "移动文档失败",
   "legacy.documentCopy.chatEmpty": "在文档阅读器中开始向 AI 助手提问",
   "status.libraryError": "无法加载您的文库。",
+  "status.stale": "无法加载最新内容，当前显示的是之前的内容。",
   "status.loading": "加载中…",
   "status.upload": "上传文档",
   "researchGraph.nodeType.paper": "论文",

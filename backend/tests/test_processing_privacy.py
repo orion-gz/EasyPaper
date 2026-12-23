@@ -403,6 +403,44 @@ def test_figure_explanation_processing_policy_and_status(monkeypatch):
 
 
 
+def test_document_lists_resolve_providers_once_for_all_documents(isolated_dirs, monkeypatch):
+    """Provider settings are the same for every document, so a list must not read them per document."""
+    from services import lab
+    from services.library import list_documents, search_documents
+
+    calls = []
+    original = lab.selection
+    monkeypatch.setattr(lab, "selection", lambda: calls.append(True) or original())
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+
+    def lookups(load):
+        calls.clear()
+        documents = load()
+        return len(calls), {doc["id"]: doc["processing"] for doc in documents}
+
+    loaders = (
+        lambda: list_documents("testuser"),
+        lambda: search_documents("testuser", "paper"),
+    )
+    _create_doc(isolated_dirs, "status-inherit-1")
+    single = [lookups(load)[0] for load in loaders]
+    assert all(single)
+
+    _create_doc(isolated_dirs, "status-inherit-2")
+    _local_only_doc(isolated_dirs, "status-local")
+    for load, expected in zip(loaders, single):
+        count, statuses = lookups(load)
+        assert len(statuses) == 3
+        assert count == expected
+        # The local-only document must not leak its status into the others.
+        assert statuses["status-local"]["badge"] == "local_only"
+        assert statuses["status-local"]["blocked_external_operations"]
+        for doc_id in ("status-inherit-1", "status-inherit-2"):
+            assert statuses[doc_id]["badge"] == "external_transfer"
+            assert statuses[doc_id]["transfer_items"]
+            assert "blocked_external_operations" not in statuses[doc_id]
+
+
 def _local_only_doc(isolated_dirs, doc_id):
     _create_doc(isolated_dirs, doc_id)
     isolated_dirs["db"].db_update_processing_policy(doc_id, "local_only")

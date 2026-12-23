@@ -57,6 +57,8 @@
   "documentActivityTimeline": "문서 활동 타임라인",
   "researchTimeline": "연구 타임라인",
   "recommendationsLoading": "추천 논문을 찾는 중입니다… (다소 시간이 걸릴 수 있어요)",
+  "insightsLoading": "AI 인사이트를 만드는 중입니다…",
+  "insightsLoadFailed": "AI 인사이트를 불러오지 못했습니다.",
   "categoryReadingPaper": "논문 읽기",
   "categoryReadingDocument": "문서 읽기",
   "categoryAiChat": "AI 채팅",
