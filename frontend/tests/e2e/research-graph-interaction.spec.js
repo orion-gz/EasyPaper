@@ -455,6 +455,32 @@ test('a citation link explains why one paper cites another', async ({ page }) =>
   await expect(panel.locator('.rg-chat-data-pill')).toHaveText(['self-attention', '<img src=x>'])
 })
 
+test('a link between papers shows its strength when it or one of its papers is clicked', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.canvasTexts = new Set()
+    const { fillText } = CanvasRenderingContext2D.prototype
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+      window.canvasTexts.add(text)
+      return fillText.call(this, text, ...rest)
+    }
+  })
+  await openGraph(page, {
+    ...EVALUATED_GRAPH,
+    edges: [{ source: 'paper:p1', target: 'paper:p2', type: 'same_domain', verified: true, score: 0.93, shared_domain: 'Vision', reason: '' }],
+  })
+  const drawn = () => page.evaluate(() => [...window.canvasTexts].filter(text => text.includes('%')))
+  expect(await drawn()).toEqual([])
+
+  await page.locator('.rg-physics-canvas').click()
+  const panel = page.locator('#library-graph-detail-panel')
+  await expect(panel.locator('.rg-citation-method-pill')).toHaveText(['AI 검증됨', '관련도 93%'])
+  await expect.poll(drawn).toEqual(['Vision · 93%'])
+
+  await page.mouse.move(5, 5)
+  await panel.locator('[data-rg-focus-node="paper:p1"]').click()
+  await expect.poll(drawn).toEqual(['Vision · 93%', '93%'])
+})
+
 const ref = (rank, score, title, extra = {}) => ({
   rank, score, text: `[${rank}] A. Author, "${title}," 2020.`, relation: 'baseline', reason: `${title}과 성능을 비교한다.`,
   concepts: ['sparse attention'], pages: [2], ...extra,

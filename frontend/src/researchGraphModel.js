@@ -85,6 +85,13 @@ export const DEFAULT_PHYSICS_CONFIG = {
   showArrows: true,
 }
 
+// How strongly two papers are linked, 0-100: the AI relevance of a citation, or the score of an
+// automatic link. Null for links that nothing has rated.
+export function paperEdgeStrength({ relevance, score }) {
+  const value = relevance ?? (score ?? NaN) * 100
+  return Number.isFinite(value) ? Math.round(value) : null
+}
+
 export const EDGE_TYPE_SPECS = {
   user_link: {
     type: 'user_link',

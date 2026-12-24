@@ -20,6 +20,7 @@ import {
   computeCitationLineage,
   nodeShapeSvg,
   edgeSampleSvg,
+  paperEdgeStrength,
   enrichGraphElements,
   computeGraphSummary,
   extractStructuredTagGroups,
@@ -177,7 +178,7 @@ function computeGraphDataSignature(data) {
   const edges = Array.isArray(data?.edges) ? data.edges : []
   const nodeIds = nodes.map(n => String(n?.id ?? '')).sort()
   const edgeKeys = edges
-    .map(e => `${e?.source ?? ''}|${e?.target ?? ''}|${e?.type ?? ''}|${e?.ref_num ?? ''}|${e?.category ?? ''}|${e?.shared_domain ?? ''}|${e?.shared_method ?? ''}|${e?.shared_ref_count ?? ''}|${e?.verified ? 'v' : ''}|${e?.relation ?? ''}`)
+    .map(e => `${e?.source ?? ''}|${e?.target ?? ''}|${e?.type ?? ''}|${e?.ref_num ?? ''}|${e?.category ?? ''}|${e?.shared_domain ?? ''}|${e?.shared_method ?? ''}|${e?.shared_ref_count ?? ''}|${e?.verified ? 'v' : ''}|${e?.relation ?? ''}|${e?.relevance ?? e?.score ?? ''}`)
     .sort()
   const syncKey = data?.sync_status
     ? `${data.sync_status.synced_papers ?? 0}/${data.sync_status.total_papers ?? 0}/${data.sync_status.pending_papers ?? 0}/${data.sync_status.pending_tags ?? 0}/${data.sync_status.pending_relations ?? 0}/${data.sync_status.domain_edges ?? 0}/${data.sync_status.method_edges ?? 0}/${data.sync_status.bib_coupling_edges ?? 0}/${data.sync_status.verified_edges ?? 0}/${data.sync_status.suggested_edges ?? 0}`
@@ -2198,11 +2199,10 @@ export function createResearchGraphController(deps) {
         ? t('common:researchGraph.edge.citationRef', { ref: refNum })
         : t('common:researchGraph.edge.citationGeneric')
       const methodLabel = formatCitationMatchMethod(matchMethod)
-      const methodPillHtml = methodLabel
-        ? `<span class="rg-citation-method-pill">${escapeHtml(methodLabel)}</span>`
-        : ''
+      const extraPillsHtml = [methodLabel, edgeData.evaluated ? '' : relevanceLabel({}, t)].filter(Boolean)
+        .map(pill => `<span class="rg-citation-method-pill">${escapeHtml(pill)}</span>`).join('')
       citationMetaHtml = `
-        ${renderCitationEvaluation({ ...edgeData, relation: citRel }, methodPillHtml)}
+        ${renderCitationEvaluation({ ...edgeData, relation: citRel }, extraPillsHtml)}
         ${citCtx ? `<blockquote class="rg-citation-quote">“${escapeHtml(citCtx)}”</blockquote>` : ''}
       `
     } else if (edgeData.type === 'bib_coupling') {
@@ -2217,9 +2217,6 @@ export function createResearchGraphController(deps) {
       evidenceText = edgeData.reason && edgeData.reason !== `Domain: ${domLabel}`
         ? `${baseText} · ${edgeData.reason}`
         : baseText
-      if (edgeData.verified) {
-        citationMetaHtml = `<div class="rg-citation-pills"><span class="rg-citation-method-pill">${escapeHtml(t('common:researchGraph.edge.verifiedBadge'))}</span></div>`
-      }
     } else if (edgeData.type === 'same_method') {
       const methLabel = edgeData.shared_method || (Array.isArray(edgeData.shared_methods) ? edgeData.shared_methods.join(', ') : '')
       const baseText = methLabel
@@ -2228,9 +2225,6 @@ export function createResearchGraphController(deps) {
       evidenceText = edgeData.reason && edgeData.reason !== `Method: ${methLabel}`
         ? `${baseText} · ${edgeData.reason}`
         : baseText
-      if (edgeData.verified) {
-        citationMetaHtml = `<div class="rg-citation-pills"><span class="rg-citation-method-pill">${escapeHtml(t('common:researchGraph.edge.verifiedBadge'))}</span></div>`
-      }
     } else if (edgeData.type === 'suggested_link') {
       const pct = Math.round(Number(edgeData.score || 0) * 100)
       evidenceText = edgeData.reason
@@ -2250,13 +2244,21 @@ export function createResearchGraphController(deps) {
       evidenceText = getGraphEdgeTypeLabel(edgeData.type)
     }
 
+    const isDismissableAutoEdge =
+      bothPapers && (edgeData.type === 'same_domain' || edgeData.type === 'same_method' || edgeData.type === 'bib_coupling')
+
+    if (isDismissableAutoEdge) {
+      const pills = [
+        edgeData.verified ? t('common:researchGraph.edge.verifiedBadge') : '',
+        relevanceLabel({ score: paperEdgeStrength(edgeData) }, t),
+      ].filter(Boolean)
+      citationMetaHtml = `<div class="rg-citation-pills">${pills.map(pill => `<span class="rg-citation-method-pill">${escapeHtml(pill)}</span>`).join('')}</div>`
+    }
+
     const suggestedTerms = [
       ...(Array.isArray(edgeData.shared_concepts) ? edgeData.shared_concepts : []),
       ...(Array.isArray(edgeData.shared_terms) ? edgeData.shared_terms : []),
     ].slice(0, 6)
-
-    const isDismissableAutoEdge =
-      bothPapers && (edgeData.type === 'same_domain' || edgeData.type === 'same_method' || edgeData.type === 'bib_coupling')
 
     const userLinkEditorHtml = isUserLink
       ? `

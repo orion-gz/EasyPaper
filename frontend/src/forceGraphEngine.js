@@ -9,6 +9,7 @@ import {
   placeLabelsWithoutOverlap,
   truncateNodeLabel,
   normalizeCytoscapeColor,
+  paperEdgeStrength,
 } from './researchGraphModel.js'
 
 const MIN_ZOOM = 0.18
@@ -124,9 +125,12 @@ function getUserLinkColor(relation, palette) {
   return palette.accent
 }
 
-/** Citation links the AI evaluated are drawn thicker the more relevant the cited paper is. */
-export function citationEdgeWidth({ relevance }) {
-  return Number.isFinite(relevance) ? 1.2 + relevance / 100 * 1.2 : 1.35
+/**
+ * Links between papers are drawn thicker the stronger they are, from 1px to 5px. Most scores lie
+ * between 80 and 93, so the width grows with the fourth power to keep them apart.
+ */
+export function edgeWidthForStrength(strength, unrated) {
+  return strength === null ? unrated : 1 + 4 * (strength / 100) ** 4
 }
 
 // ── Barnes-Hut Quadtree for fast O(N log N) pairwise repulsion ───────────────
@@ -1338,6 +1342,7 @@ export function createForceGraphEngine(
     })
 
     // 1. Draw Edges
+    const pills = []
     for (let i = 0; i < visibleEdges.length; i++) {
       const e = visibleEdges[i]
       const etype = e.data.type
@@ -1370,7 +1375,7 @@ export function createForceGraphEngine(
         baseColor = (citRel && citRel !== 'background')
           ? getUserLinkColor(citRel, palette)
           : palette.edgeCitation
-        baseWidth = citationEdgeWidth(e.data)
+        baseWidth = 1.35
         baseAlpha = palette.isLight ? 0.58 : 0.52
         if (e.data.isGhost) dash = [4, 4]
       } else if (etype === 'bib_coupling') {
@@ -1420,6 +1425,9 @@ export function createForceGraphEngine(
         dash = [4, 4]
       }
 
+      const strength = paperEdgeStrength(e.data)
+      baseWidth = edgeWidthForStrength(strength, baseWidth)
+
       const hasSemanticEdgeColor =
         etype === 'user_link' ||
         etype === 'bib_coupling' ||
@@ -1430,7 +1438,7 @@ export function createForceGraphEngine(
 
       if (isSelected || isPath) {
         baseColor = (!isPath && hasSemanticEdgeColor) ? baseColor : palette.accent
-        baseWidth = 2.8
+        baseWidth = Math.max(baseWidth + 0.6, 2.8)
         baseAlpha = 1
       } else if (isHovered || isFocused) {
         if (!hasSemanticEdgeColor) baseColor = palette.accent
@@ -1453,14 +1461,9 @@ export function createForceGraphEngine(
           )
         : null
 
-      targetCtx.beginPath()
-      targetCtx.moveTo(pA.x, pA.y)
-      if (ctrl) targetCtx.quadraticCurveTo(ctrl.x, ctrl.y, pB.x, pB.y)
-      else targetCtx.lineTo(pB.x, pB.y)
-      targetCtx.stroke()
-      targetCtx.setLineDash([])
-
-      // Directional arrow for citation and user_link
+      // Directional arrow for citation and user_link. The line ends at its base, so that a thick line does not hide it.
+      let arrow = null
+      let lineEnd = pB
       if (physicsConfig.showArrows && (etype === 'citation' || etype === 'user_link')) {
         const targetScreenR = clamp(e.targetNode.baseRadius * physicsConfig.nodeScale * camZoom, 3.2, 34) + 4.5
         const fromX = ctrl ? ctrl.x : pA.x
@@ -1472,17 +1475,29 @@ export function createForceGraphEngine(
           const angle = Math.atan2(dy, dx)
           const tipX = pB.x - Math.cos(angle) * targetScreenR
           const tipY = pB.y - Math.sin(angle) * targetScreenR
-          const arrowSize = clamp(6.5 + (isSelected || isHovered ? 2 : 0), 5.5, 9.5)
-          drawArrowhead(targetCtx, tipX, tipY, angle, arrowSize, hexToRgba(baseColor, Math.min(1, finalAlpha + 0.12)))
+          const size = Math.max(isSelected || isHovered ? 8.5 : 6.5, baseWidth * 2.6)
+          arrow = { tipX, tipY, angle, size }
+          lineEnd = { x: tipX - Math.cos(angle) * size * 0.78, y: tipY - Math.sin(angle) * size * 0.78 }
         }
       }
+
+      targetCtx.beginPath()
+      targetCtx.moveTo(pA.x, pA.y)
+      if (ctrl) targetCtx.quadraticCurveTo(ctrl.x, ctrl.y, lineEnd.x, lineEnd.y)
+      else targetCtx.lineTo(lineEnd.x, lineEnd.y)
+      targetCtx.stroke()
+      targetCtx.setLineDash([])
+      if (arrow) drawArrowhead(targetCtx, arrow.tipX, arrow.tipY, arrow.angle, arrow.size, hexToRgba(baseColor, Math.min(1, finalAlpha + 0.12)))
 
       // Inline relation pill on user_link (always when focused/zoomed), classified citation, or domain/method edges (on hover/select)
       const citRel = etype === 'citation' ? (e.data.relation || e.data.detail?.relation) : null
       const showUserRelPill = etype === 'user_link' && (isSelected || isHovered || isFocused || camZoom >= 0.92)
       const showCitationRelPill = etype === 'citation' && citRel && citRel !== 'background' && (isSelected || isHovered || isFocused)
       const showAxisPill = (etype === 'same_domain' || etype === 'same_method' || etype === 'bib_coupling') && (isSelected || isHovered)
-      if (showUserRelPill || showCitationRelPill || showAxisPill) {
+      // The strength shows on a link that is pointed at or selected, and on every link of a selected paper
+      const touchesSelectedNode = e.sourceNode.id === selectedNodeId || e.targetNode.id === selectedNodeId
+      const showStrength = strength !== null && (isSelected || isHovered || (isFocused && touchesSelectedNode))
+      if (showUserRelPill || showCitationRelPill || showAxisPill || showStrength) {
         const mid = ctrl
           ? quadBezierPoint(0.5, pA.x, pA.y, ctrl.x, ctrl.y, pB.x, pB.y)
           : { x: (pA.x + pB.x) / 2, y: (pA.y + pB.y) / 2 }
@@ -1492,35 +1507,43 @@ export function createForceGraphEngine(
           relLabel = relationLabels[relKey] || relKey
         } else if (showCitationRelPill) {
           relLabel = relationLabels.citation?.[citRel] || citRel
-        } else if (etype === 'same_domain') {
+        } else if (showAxisPill && etype === 'same_domain') {
           relLabel = e.data.shared_domain || relationLabels.same_domain || 'Domain'
-        } else if (etype === 'same_method') {
+        } else if (showAxisPill && etype === 'same_method') {
           relLabel = e.data.shared_method || relationLabels.same_method || 'Method'
-        } else if (etype === 'bib_coupling') {
+        } else if (showAxisPill) {
           relLabel = relationLabels.bib_coupling || `Refs (${e.data.shared_ref_count || 2})`
         }
         if (relLabel.length > 26) relLabel = `${relLabel.slice(0, 25)}…`
-        targetCtx.font = '600 9.5px Inter, -apple-system, BlinkMacSystemFont, sans-serif'
-        const tw = targetCtx.measureText(relLabel).width
-        const pw = tw + 10
-        const ph = 16
-        targetCtx.fillStyle = hexToRgba(palette.bgPanel, 0.92 * e.visualOpacity)
-        targetCtx.strokeStyle = hexToRgba(baseColor, 0.75 * e.visualOpacity)
-        targetCtx.lineWidth = 1
-        targetCtx.beginPath()
-        drawRoundedRectPath(targetCtx, mid.x - pw / 2, mid.y - ph / 2, pw, ph, 8)
-        targetCtx.fill()
-        targetCtx.stroke()
-        targetCtx.fillStyle = palette.isLight
-          ? hexToRgba(baseColor, Math.min(1, e.visualOpacity + 0.1))
-          : hexToRgba(palette.textPrimary, Math.min(1, e.visualOpacity + 0.1))
-        targetCtx.textAlign = 'center'
-        targetCtx.textBaseline = 'middle'
-        targetCtx.fillText(relLabel, mid.x, mid.y + 0.5)
+        if (showStrength) relLabel = relLabel ? `${relLabel} · ${strength}%` : `${strength}%`
+        pills.push({ mid, relLabel, baseColor, opacity: e.visualOpacity })
       }
 
       targetCtx.restore()
     }
+
+    // Labels go on top of every line
+    targetCtx.save()
+    for (const { mid, relLabel, baseColor, opacity } of pills) {
+      targetCtx.font = '600 9.5px Inter, -apple-system, BlinkMacSystemFont, sans-serif'
+      const tw = targetCtx.measureText(relLabel).width
+      const pw = tw + 10
+      const ph = 16
+      targetCtx.fillStyle = hexToRgba(palette.bgPanel, 0.92 * opacity)
+      targetCtx.strokeStyle = hexToRgba(baseColor, 0.75 * opacity)
+      targetCtx.lineWidth = 1
+      targetCtx.beginPath()
+      drawRoundedRectPath(targetCtx, mid.x - pw / 2, mid.y - ph / 2, pw, ph, 8)
+      targetCtx.fill()
+      targetCtx.stroke()
+      targetCtx.fillStyle = palette.isLight
+        ? hexToRgba(baseColor, Math.min(1, opacity + 0.1))
+        : hexToRgba(palette.textPrimary, Math.min(1, opacity + 0.1))
+      targetCtx.textAlign = 'center'
+      targetCtx.textBaseline = 'middle'
+      targetCtx.fillText(relLabel, mid.x, mid.y + 0.5)
+    }
+    targetCtx.restore()
 
     // 2. Draw interactive link creation tether
     if (linkingSourceNode && linkPointerWorld) {

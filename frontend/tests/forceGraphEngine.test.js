@@ -12,9 +12,10 @@ import {
   computeTagFilteredSubgraphIds,
   placeLabelsWithoutOverlap,
   getLensPreset,
+  paperEdgeStrength,
 } from '../src/researchGraphModel.js'
 import {
-  citationEdgeWidth,
+  edgeWidthForStrength,
   clientPointToCanvasLocal,
   stepPhysicsSimulation,
   findShortestPathInGraph,
@@ -342,8 +343,17 @@ test('enrichGraphElements exposes paperDomain/paperMethod and computeTagFiltered
   assert.equal(methIds.has('paper:p2'), false)
 })
 
-test('evaluated citation links grow with their relevance', () => {
-  assert.equal(citationEdgeWidth({}), 1.35)
-  assert.equal(citationEdgeWidth({ relevance: 0 }), 1.2)
-  assert.equal(citationEdgeWidth({ relevance: 100 }), 2.4)
+test('links between papers are rated 0-100 whatever the source of the rating', () => {
+  assert.equal(paperEdgeStrength({ type: 'citation', relevance: 87 }), 87)
+  assert.equal(paperEdgeStrength({ type: 'citation', relevance: 0 }), 0)
+  assert.equal(paperEdgeStrength({ type: 'same_domain', score: 0.926 }), 93)
+  assert.equal(paperEdgeStrength({ type: 'citation', ref_num: 3 }), null)
+  assert.equal(paperEdgeStrength({ type: 'user_link', score: null }), null)
+})
+
+test('links grow with their strength, and visibly so in the 80-93 range most scores fall in', () => {
+  assert.equal(edgeWidthForStrength(null, 1.35), 1.35)
+  assert.equal(edgeWidthForStrength(0, 1.35), 1)
+  assert.equal(edgeWidthForStrength(100, 1.35), 5)
+  assert.ok(edgeWidthForStrength(93, 1) - edgeWidthForStrength(80, 1) > 1)
 })
