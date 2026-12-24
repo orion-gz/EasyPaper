@@ -30,6 +30,11 @@ def flow_text(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
+def is_mark(text):
+    """Whether a block holds nothing to read: a tick of an axis, the letter of a panel or the number of a line."""
+    return bool(re.fullmatch(r"\d{1,5}", text)) or len(text) < 3 and not re.fullmatch(rf"[{_WIDE}\uac00-\ud7a3]{{2}}", text)
+
+
 def line_break(line, other):
     """What stands between two lines of a block. Cells of one table row are lines too and keep a space between them."""
     a, b = line["bbox"], other["bbox"]
