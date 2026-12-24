@@ -53,19 +53,22 @@ for (const mode of ['general', 'research']) {
             expect(Math.abs(metrics.width - line.width * metrics.expectedScale)).toBeLessThan(1)
             expect(Math.abs(metrics.x - 72 * metrics.expectedScale)).toBeLessThan(1)
             const bounds = await span.boundingBox()
-            await page.mouse.move(bounds.x + 8, bounds.y + bounds.height / 2)
-            const boxes = activeReader(page).locator('.sentence-hover-box')
-            await expect(boxes.first()).toBeVisible()
-            const error = await span.evaluate(el => {
-              const range = document.createRange(); range.selectNodeContents(el)
-              const target = range.getBoundingClientRect()
-              const boxes = [...el.closest('.pdf-page-inner').querySelectorAll('.sentence-hover-box')]
-              return Math.min(...boxes.map(box => {
-                const r = box.getBoundingClientRect()
-                return Math.max(Math.abs(r.left - target.left), Math.abs(r.top - target.top), Math.abs(r.right - target.right), Math.abs(r.bottom - target.bottom))
-              }))
-            })
-            expect(error).toBeLessThan(1)
+            // The right half of the last letter still belongs to the line.
+            for (const x of [bounds.x + 8, bounds.x + bounds.width - 1]) {
+              await page.mouse.move(x, bounds.y + bounds.height / 2)
+              const boxes = activeReader(page).locator('.sentence-hover-box')
+              await expect(boxes.first()).toBeVisible()
+              const error = await span.evaluate(el => {
+                const range = document.createRange(); range.selectNodeContents(el)
+                const target = range.getBoundingClientRect()
+                const boxes = [...el.closest('.pdf-page-inner').querySelectorAll('.sentence-hover-box')]
+                return Math.min(...boxes.map(box => {
+                  const r = box.getBoundingClientRect()
+                  return Math.max(Math.abs(r.left - target.left), Math.abs(r.top - target.top), Math.abs(r.right - target.right), Math.abs(r.bottom - target.bottom))
+                }))
+              })
+              expect(error).toBeLessThan(1)
+            }
           }
         })
       }

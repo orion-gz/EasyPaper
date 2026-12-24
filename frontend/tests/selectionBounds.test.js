@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import { alignSentencesToText as align } from '../src/sentenceAlignment.js'
-import { mergePdfHighlightRects, mergePdfSentenceLineRects, projectSourceRects, mappedSentenceRange, sentenceCharParts, contiguousSentenceBounds, fillUnmappedRanges } from '../src/pdfSentenceGeometry.js'
+import { mergePdfHighlightRects, mergePdfSentenceLineRects, projectSourceRects, mappedSentenceRange, sentenceCharParts, contiguousSentenceBounds, inSmallGap, fillUnmappedRanges } from '../src/pdfSentenceGeometry.js'
 import { createFocusBackdropRects } from '../src/focusMode.js'
 
 for (const [full, sources] of [
@@ -77,6 +77,12 @@ test('reassembling sentence fragments preserves intervening unrelated text as a 
   assert.deepEqual(contiguousSentenceBounds({ charParts: [{ start: 0, end: 3 }, { start: 4, end: 7 }] }, 'One two'), { start: 0, end: 7 })
 })
 
+// A big operator is drawn below its line, and the width of a letter is only estimated. Such letters miss their glyph box.
+test('a few letters without a glyph box do not cut a sentence', () => {
+  const full = 'F = \u220fL\u22121 l=0 p(x).'
+  assert.deepEqual(contiguousSentenceBounds({ charParts: [{ start: 0, end: 3 }, { start: 9, end: full.length }] }, full), { start: 0, end: full.length })
+})
+
 // Exercise production DOM-range collection with glyph-level geometry, including
 // an unrelated glyph whose centre lies inside the old merged line box.
 const main = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8')
@@ -104,6 +110,16 @@ test('sourceMappedRanges excludes a PDF.js character between source glyphs', () 
   })
   const result = map([{ src: 'AC', source_mapping: mapping }], { nodeRanges: [{ node: { length: 3 }, start: 0, end: 3 }] }, container, 1)
   assert.deepEqual(JSON.parse(JSON.stringify(result[0].charParts)), [{ start: 0, end: 1 }, { start: 2, end: 3 }])
+})
+
+test('a letter without a glyph box belongs to the sentence around it', () => {
+  const at = loadFunction('findSentenceAtChar', '// 마우스 위치로부터', { inSmallGap })
+  const formula = { sourceMapping: mapping, charParts: [{ start: 0, end: 3 }, { start: 8, end: 12 }, { start: 30, end: 40 }] }
+  const number = { sourceMapping: mapping, charParts: [{ start: 5, end: 6 }] }
+  assert.equal(at(4, [formula, number]), formula)
+  assert.equal(at(5, [formula, number]), number)
+  assert.equal(at(20, [formula, number]), null)
+  assert.equal(at(41, [formula, number]), null)
 })
 
 test('hover and active highlight DOM ranges merge symbol-split spans on a line without spanning distant gaps', () => {
