@@ -42,10 +42,11 @@ def test_references_first_uses_shared_worker(test_client, isolated_dirs, monkeyp
     def parse(*args, **kwargs):
         calls.append(args[1])
         return {'parser_engine': engine, 'parser_version': 'worker-version',
-                'pages': [{'page_num': 1, 'text': 'Selected parser text.', 'blocks': [], 'parser_engine': engine}], 'images': []}
+                'pages': [{'page_num': 1, 'text': 'Selected parser text [1].\n\nReferences\n\n[1] Someone. A Paper. 2020.',
+                           'blocks': [], 'parser_engine': engine}], 'images': []}
     monkeypatch.setattr(reparse, 'parse_document_isolated', parse)
     monkeypatch.setattr(pdf_parser, 'extract_pages', lambda *a, **k: pytest.fail('server parser used'))
-    assert test_client.get('/api/library/reparse-doc/references').status_code == 200
+    assert test_client.get('/api/library/reparse-doc/references').json()['references'] == {'1': 'Someone. A Paper. 2020.'}
     assert ensure_session('reparse-doc')
     doc = isolated_dirs['db'].db_get_document('reparse-doc')
     assert doc['parser_version'] == 'worker-version'

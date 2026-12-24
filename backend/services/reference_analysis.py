@@ -1,7 +1,7 @@
 """The sentences of a document that cite each of its references."""
 import re
 
-from services.citation_matching import citation_matches, resolve_key
+from services.citation_matching import known_citations
 from services.reference_parser import document_regions
 
 
@@ -38,10 +38,7 @@ def find_contexts(pages, references, style=None):
     for page_num, section, bibliography, text in document_regions(pages):
         if bibliography:
             continue
-        for start, end, cited in sorted(citation_matches(text, style)):
-            keys = list(dict.fromkeys(filter(None, (resolve_key(key, references) for key in cited))))
-            if not keys:
-                continue
+        for start, end, keys, grouped in known_citations(text, style, references):
             boundary = text.rfind('\n\n', 0, start)
             left = max(boundary + 2 if boundary >= 0 else 0, start - 600)
             right = text.find('\n\n', end)
@@ -51,10 +48,10 @@ def find_contexts(pages, references, style=None):
             for key in keys:
                 identity = (key, page_num, section, re.sub(r'\s+', ' ', quote))
                 if identity in seen:
-                    seen[identity]['grouped'] |= len(cited) > 1
+                    seen[identity]['grouped'] |= grouped
                     continue
                 item = {'page_num': page_num, 'section': section, 'quote': quote, 'at': at,
-                        'grouped': len(cited) > 1}
+                        'grouped': grouped}
                 seen[identity] = item
                 found[key].append(item)
     return found
