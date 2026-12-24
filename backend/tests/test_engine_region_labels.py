@@ -173,6 +173,17 @@ def test_saved_marker_group_is_reduced_to_its_picture(tmp_path):
     assert labels(regions) == {"Figure 2": [60, 80, 280, 185], "Figure 3": [60, 210, 280, 315]}
 
 
+def test_a_saved_caption_that_was_cut_off_gets_its_end_from_the_saved_page(tmp_path):
+    """Captions used to end after 600 characters."""
+    caption = "Figure 2: " + "One more sentence about this panel. " * 20 + "The end."
+    path = pdf(tmp_path, [(60, 330, "Figure 2: One more sentence about this panel.")])
+    picture = {**saved(60, 210, 280, 315, "Figure 2"), "caption": caption[:600]}
+    pages = [{"page_num": 1, "blocks": [
+        {"text": caption, "type": 1, "role": "figure", "bbox": [98, 265, 457, 398]}]}]
+    [found] = relabel_saved_regions(path, [picture], pages)
+    assert found["caption"] == caption
+
+
 def test_side_panels_join_when_the_caption_is_printed_in_two_columns(tmp_path):
     """The first column of a journal caption does not reach the panels on the right."""
     path = pdf(tmp_path, [(60, 300, "Fig. 5 | A caption in two columns")])

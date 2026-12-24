@@ -2578,8 +2578,8 @@ def relabel_saved_regions(
 ) -> List[Dict[str, Any]]:
     """Apply the current label rules to a Marker/MinerU result without running the model again.
 
-    The saved pages still hold what the model read: the text of each equation and, for Marker,
-    the picture inside each group."""
+    The saved pages still hold what the model read: the text of each equation and caption and,
+    for Marker, the picture inside each group."""
     blocks: Dict[int, List[tuple]] = {}
     for page in pages or []:
         for block in page.get("blocks") or []:
@@ -2601,9 +2601,12 @@ def relabel_saved_regions(
             continue
         bodies = [box for box, block in near if block.get("role") in ("figure", "table") and block.get("type") == 0
                   and left <= (box[0] + box[2]) / 2 <= right and top <= (box[1] + box[3]) / 2 <= bottom]
+        caption = region["caption"]
+        if caption and len(caption) == 600:  # the limit when these results were saved
+            caption = next((block["text"][:2000] for _, block in near if block["text"].startswith(caption)), caption)
         for x0, y0, x1, y1 in bodies or [(left, top, right, bottom)]:
             fresh.append({**region, "left": x0 / 10, "top": y0 / 10, "width": (x1 - x0) / 10,
-                          "height": (y1 - y0) / 10, "_equation": False})
+                          "height": (y1 - y0) / 10, "caption": caption, "_equation": False})
     return _label_engine_regions(pdf_path, fresh)
 
 
