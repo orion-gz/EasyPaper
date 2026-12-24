@@ -11,6 +11,7 @@ on:
     paths:
       - "frontend/**"
       - "website/**"
+      - "src-tauri/**" # read by the desktop window and CSP tests
       - ".github/workflows/frontend-test.yml"
       - ".github/workflows/deploy.yml"
   # main pushes are already checked through Deploy to Server's workflow_call.
@@ -20,9 +21,9 @@ on:
 permissions:
   contents: read
 
-# Cancel superseded PR runs, but let deployment callers finish their checks.
+# Cancel superseded PR runs. Other runs get their own group: main pushes must not wait for each other.
 concurrency:
-  group: frontend-test-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: frontend-test-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -63,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -84,11 +85,12 @@ jobs:
 
       - name: Install Playwright browser
         working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        # No --with-deps: ubuntu-latest already ships Chrome's libraries, and the apt mirror stalled for up to 15 minutes.
+        run: npx playwright install chromium
 
       - name: Run E2E tests
         working-directory: frontend
-        run: npm run test:e2e -- --shard=${{ matrix.shard }}/4 --workers=2
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/5 --workers=4
 
       - name: Upload E2E failure artifacts
         if: failure()
@@ -103,7 +105,12 @@ jobs:
 
   macos-pdf-geometry:
     if: ${{ !inputs.skip_macos }}
-    runs-on: macos-15
+    # Not macos-15: arm64 runners are short of capacity, and jobs were cancelled after 15 minutes in the queue.
+    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -121,12 +128,12 @@ jobs:
         run: npm run build
       - name: Verify PDF geometry and workspace on macOS WebKit
         working-directory: frontend
-        run: npm run test:e2e:webkit -- tests/e2e/pdf-text-geometry.spec.js tests/e2e/pdf-text-layer-alignment.spec.js tests/e2e/pdf-viewer-race.spec.js tests/e2e/focus-isolation.spec.js tests/e2e/pdf-text-recovery.spec.js tests/e2e/workspace-tabs.spec.js tests/e2e/workspace-csp.spec.js tests/e2e/viewer-memo.spec.js tests/e2e/viewer-capture.spec.js tests/e2e/citation-links.spec.js tests/e2e/viewer-reading-position.spec.js tests/e2e/viewer-chat-scale.spec.js tests/e2e/custom-themes.spec.js tests/e2e/translation-policy.spec.js --workers=2
+        run: npm run test:e2e:webkit -- tests/e2e/pdf-text-geometry.spec.js tests/e2e/pdf-text-layer-alignment.spec.js tests/e2e/pdf-viewer-race.spec.js tests/e2e/focus-isolation.spec.js tests/e2e/pdf-text-recovery.spec.js tests/e2e/workspace-tabs.spec.js tests/e2e/workspace-csp.spec.js tests/e2e/viewer-memo.spec.js tests/e2e/viewer-capture.spec.js tests/e2e/citation-links.spec.js tests/e2e/viewer-reading-position.spec.js tests/e2e/viewer-chat-scale.spec.js tests/e2e/custom-themes.spec.js tests/e2e/translation-policy.spec.js --shard=${{ matrix.shard }}/4 --workers=3
       - name: Upload PDF geometry failure artifacts
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: macos-pdf-geometry-report
+          name: macos-pdf-geometry-report-${{ matrix.shard }}
           path: |
             frontend/playwright-report
             frontend/test-results

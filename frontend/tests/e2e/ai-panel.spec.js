@@ -360,9 +360,10 @@ test('PDF selection Ask AI quotes into the panel even when it shows another docu
   await expect(page.locator('.ai-panel-target')).toHaveText('Document B')
 
   const frame = await (await page.locator('iframe[data-document-id="doc-A"]').elementHandle()).contentFrame()
-  await frame.locator('.textLayer[data-segmented="true"]').first().waitFor()
-  const rect = await frame.evaluate(() => {
-    const span = [...document.querySelectorAll('.textLayer span')].find(node => node.textContent.includes('Sample'))
+  // The split resizes the page, which rebuilds the text layer: select in the same step that finds the text.
+  const selection = await frame.waitForFunction(() => {
+    const span = [...document.querySelectorAll('.textLayer[data-segmented="true"] span')].find(node => node.textContent.includes('Sample'))
+    if (!span) return null
     const text = span.firstChild
     const range = document.createRange()
     range.setStart(text, text.textContent.indexOf('Sample'))
@@ -373,6 +374,7 @@ test('PDF selection Ask AI quotes into the panel even when it shows another docu
     const box = range.getBoundingClientRect()
     return { x: box.left + 3, y: box.top + 3 }
   })
+  const rect = await selection.jsonValue()
   const frameBox = await page.locator('iframe[data-document-id="doc-A"]').boundingBox()
   const width = await frame.evaluate(() => window.innerWidth)
   const scale = frameBox.width / width

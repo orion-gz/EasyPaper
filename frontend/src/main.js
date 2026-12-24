@@ -9142,7 +9142,9 @@ function showCustomTextDialog({ title, label, value = '', confirmText = '확인'
     modal.querySelector('.confirm-btn').addEventListener('click', () => close(input.value.trim() || null))
     input.addEventListener('keydown', e => { if (e.key === 'Enter') close(input.value.trim() || null); if (e.key === 'Escape') close(null) })
     modal.addEventListener('click', e => { if (e.target === modal) close(null) })
-    setTimeout(() => { modal.classList.add('active'); input.focus(); input.select() }, 10)
+    input.focus()
+    input.select()
+    setTimeout(() => modal.classList.add('active'), 10)
   })
 }
 
@@ -11346,7 +11348,8 @@ function chooseReparseEngine(currentEngine) {
     modal.querySelector('.confirm-btn').addEventListener('click', () => close(select.value))
     modal.addEventListener('keydown', event => { if (event.key === 'Escape') close(null) })
     modal.addEventListener('click', event => { if (event.target === modal) close(null) })
-    setTimeout(() => { modal.classList.add('active'); select.focus() }, 10)
+    select.focus()
+    setTimeout(() => modal.classList.add('active'), 10)
   })
 }
 
@@ -11392,7 +11395,8 @@ function showReparseComparison(preview) {
     modal.querySelector('.confirm-btn').addEventListener('click', () => close(true))
     modal.addEventListener('keydown', event => { if (event.key === 'Escape') close(false) })
     modal.addEventListener('click', event => { if (event.target === modal) close(false) })
-    setTimeout(() => { modal.classList.add('active'); modal.querySelector('.cancel-btn').focus() }, 10)
+    modal.querySelector('.cancel-btn').focus()
+    setTimeout(() => modal.classList.add('active'), 10)
   })
 }
 
@@ -21215,11 +21219,8 @@ function setModalVisible(modal, visible, focusTarget = null) {
   if (!modal) return
   if (visible) {
     openOverlayModal(modal)
-    if (focusTarget) {
-      requestAnimationFrame(() => {
-        if (modal.classList.contains('is-visible')) focusTarget.focus()
-      })
-    }
+    // At once, not in the next frame: each modal handles Escape itself, so a key pressed before the focus arrives is lost.
+    focusTarget?.focus()
   } else {
     closeOverlayModal(modal)
   }

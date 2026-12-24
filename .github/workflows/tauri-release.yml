@@ -41,10 +41,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # On PRs the Backend Test and Frontend Test workflows already run these.
   backend-tests:
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/backend-test.yml
 
   frontend-tests:
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/frontend-test.yml
     with:
       skip_macos: true

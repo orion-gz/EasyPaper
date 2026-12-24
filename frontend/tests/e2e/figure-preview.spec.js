@@ -94,9 +94,13 @@ test('a preview that cannot be drawn says so instead of loading forever', async 
 
 test('default hover preview dismisses and keyboard activation stays open until Escape', async ({ page }) => {
   const { reader, markers } = await openDocument(page)
-  await markers.first().hover()
   const preview = reader.locator('.figure-preview-tooltip:not(.hidden)')
-  await expect(preview).toBeVisible()
+  // The reader ignores hovers while a page is still scrolling into place after loading.
+  await expect(async () => {
+    await page.mouse.move(0, 0)
+    await markers.first().hover()
+    await expect(preview).toBeVisible({ timeout: 1000 })
+  }).toPass()
   await page.mouse.move(0, 0)
   await expect(preview).toHaveCount(0)
   await markers.first().focus()

@@ -234,8 +234,10 @@ for (const light of [false, true]) test(`capture controls and scrolling are acce
   const content = panel.locator('.capture-overlay-content')
   await content.focus()
   await expect(content).toBeFocused()
-  await page.keyboard.press('ArrowDown')
+  // WebKit scrolls only while the key is down; a short press can end before the first frame.
+  await page.keyboard.down('ArrowDown')
   await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  await page.keyboard.up('ArrowDown')
   // The panel uses a defined theme token, not a hardcoded dark fallback.
   expect(await panel.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(await panel.evaluate(el => {
     const probe = document.createElement('div'); probe.style.background = 'var(--bg-panel)'; el.append(probe)

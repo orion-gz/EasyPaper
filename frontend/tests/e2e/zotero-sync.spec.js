@@ -127,6 +127,11 @@ test('Settings -> Integrations -> Zotero renders defaults, storage warning, remo
   await expect(page.locator('#zotero-allow-group-folder-push')).not.toBeChecked()
   await expect(page.locator('#zotero-sync-auto-tags')).not.toBeChecked()
   await expect(page.locator('#zotero-push-ai-tags')).not.toBeChecked()
+  // Focusing a toggle's hidden checkbox must not scroll the dialog away under the next click.
+  expect(await page.locator('#zotero-sync-auto-tags').evaluate(input => {
+    input.focus()
+    return input.closest('.settings-dialog').scrollTop
+  })).toBe(0)
   await expect(page.locator('#zotero-remote-delete-policy')).toHaveValue('trash')
   await expect(page.locator('#zotero-local-delete-policy')).toHaveValue('unlink_only')
 

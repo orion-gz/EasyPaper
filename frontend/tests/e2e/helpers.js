@@ -47,6 +47,10 @@ export async function mockBaseRoutes(page, {
   // Tests start with the update onboarding (feature tour) already seen unless they seed a value first.
   await page.addInitScript(() => {
     if (localStorage.getItem('easypaper_update_onboarding_version') === null) localStorage.setItem('easypaper_update_onboarding_version', '999')
+    // The settings pane scrolls smoothly, and a click that lands while it is still moving is lost.
+    const instantScroll = new CSSStyleSheet()
+    instantScroll.replaceSync('.settings-content { scroll-behavior: auto !important }')
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, instantScroll]
   })
   // Desktop window tests use a native bridge stub; the connection bootstrap
   // still needs the local-only control endpoint before any API requests.

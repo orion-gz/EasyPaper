@@ -604,7 +604,9 @@ function alignedMoveMemo(id, charStart, alignment) {
 }
 
 async function memoPagePosition(memo) {
-  return memo.evaluate(el => {
+  return memo.evaluate(async el => {
+    // Attaching the card to another parent replays its scale-in animation, which shifts the measured box.
+    await Promise.allSettled(el.getAnimations().map(animation => animation.finished))
     const wrapper = el.closest('.pdf-page-wrapper')
     const card = el.getBoundingClientRect()
     const origin = wrapper.getBoundingClientRect()

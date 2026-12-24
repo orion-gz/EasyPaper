@@ -151,6 +151,8 @@ test('hover starts keyboard navigation and hidden translations still reveal the 
   await page.keyboard.press('ArrowDown')
   expect(await page.evaluate(() => window.controller.current.sentenceIdx)).toBe(1)
   await page.locator('#editor').evaluate(e => e.blur())
+  // Scrolling back put the first sentence under the pointer, and WebKit reports that hover late.
+  await page.mouse.move(5, 230)
   await page.keyboard.press('Escape')
   expect(await page.evaluate(() => window.controller.current)).toBeNull()
   await page.evaluate(() => window.controller.destroy())
@@ -625,7 +627,12 @@ test('real PDF hover reveals source and translation together and clears on viewe
   await expect.poll(async () => (await enlargedSource.boundingBox())?.width || 0).toBeGreaterThan(sourceBefore.width * 1.4)
   await expect.poll(async () => (await source.boundingBox())?.width || 0).toBeCloseTo(sourceBefore.width, 0)
   const magnified = (await page.screenshot({ scale: 'css', path: test.info().outputPath('magnified-150.png') })).toString('base64')
-  const enlargedBoxes = await Promise.all((await activeReader(page).locator('.focus-mode-magnification').all()).map(element => element.boundingBox()))
+  // The copies are rebuilt when the layout settles; a box is null while its copy is being replaced.
+  let enlargedBoxes
+  await expect.poll(async () => {
+    enlargedBoxes = await Promise.all((await activeReader(page).locator('.focus-mode-magnification').all()).map(element => element.boundingBox()))
+    return enlargedBoxes.length > 0 && enlargedBoxes.every(Boolean)
+  }).toBe(true)
   const glyphs = await evaluateReader(page, async ({ magnified, enlargedBoxes }) => {
     const image = new Image(); image.src = `data:image/png;base64,${magnified}`; await image.decode()
     const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height

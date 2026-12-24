@@ -150,7 +150,7 @@ async def execute(data, action, on_chunk):
             try:
                 process.stdin.write(prompt.encode())
                 await process.stdin.drain()
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, RuntimeError):  # uvloop: RuntimeError once the CLI has exited
                 pass
             finally:
                 process.stdin.close()

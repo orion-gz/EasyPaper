@@ -3363,6 +3363,8 @@ body.light-theme .pdf-annotation-underline {
   padding: 8px 4px;
 }
 .toggle-switch {
+  /* Keep the hidden checkbox beside its label: focusing it must not scroll the page. */
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
