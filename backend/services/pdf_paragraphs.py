@@ -72,6 +72,33 @@ def join_lines(blocks):
     return [result[key] for key in sorted(result)]
 
 
+def texts_in_boxes(blocks, regions, page_width):
+    """Which blocks inside drawn regions are text to read: captions, and what stands in a frame or on a tinted ground.
+
+    `regions` maps the number of such a block to its region. The labels of a drawing are short, narrower than the
+    drawing or smaller than the text of the page. The rows of a table consist of several narrow pieces."""
+    rows = {at: _rows(block, at) if block.get("lines") else [] for at, block in enumerate(blocks)}
+    size = _quantile([(row["size"], row["count"]) for own in rows.values() for row in own], .5) or 0
+
+    def is_paragraph(at):
+        width = regions[at][2] - regions[at][0]
+        return len(rows[at]) > 1 and width > .3 * page_width and any(
+            max(right - left for left, right, _ in row["pieces"]) > .6 * width and row["size"] > .7 * size
+            and (len(row["text"].split()) > 4 or len(_WORD_RE.findall(row["text"])) > 11) for row in rows[at])
+
+    paragraphs = {at for at in regions if is_paragraph(at)}
+    kept = paragraphs | {at for at in regions if rows[at] and _marker(rows[at][0]) in ("Figure", "Table")}
+    for region in {tuple(regions[at]) for at in paragraphs}:
+        inside = [at for at in regions if tuple(regions[at]) == region]
+        letters = Counter()
+        for at in inside:
+            letters[at in paragraphs] += sum(row["count"] for row in rows[at])
+        if letters[True] > letters[False]:  # a box of text, not a drawing with a paragraph in it: headings and short items too
+            edges = [blocks[at]["bbox"][0] for at in inside if at in paragraphs]
+            kept.update(at for at in inside if rows[at] and any(abs(blocks[at]["bbox"][0] - x) < 3 for x in edges))
+    return kept
+
+
 def _quantile(values, share):
     """The number below which this share of the letters lies, of (number, letters) pairs."""
     rest = share * sum(count for _, count in values)
