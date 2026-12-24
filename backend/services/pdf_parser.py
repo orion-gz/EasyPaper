@@ -8,7 +8,7 @@ from html import unescape
 from typing import List, Dict, Any, Optional, Sequence, Tuple
 
 from services.pdf_layout import EQUATION_TAG_RE, ascii_roman, without_formula_source
-from services.pdf_paragraphs import flow_text, join_lines, line_break, texts_in_boxes
+from services.pdf_paragraphs import flow_text, is_mark, join_lines, line_break, texts_in_boxes
 
 
 def extract_pages(
@@ -703,7 +703,7 @@ def _build_text(blocks: list) -> str:
         if len(block) < 5:
             continue
         text = block[4].strip()
-        if not text or len(text) < 3:
+        if is_mark(text):
             continue
         is_indented = block[5] if len(block) > 5 else False
         # 하이픈으로 끊긴 단어 복원 (줄 끝/시작이 볼드 마커(**)로 감싸져 있어도 병합됨 -

@@ -14,11 +14,11 @@ import re
 import unicodedata
 from collections import Counter
 
-from services.pdf_paragraphs import flow_text, join_lines, line_break
+from services.pdf_paragraphs import _quantile, flow_text, is_mark, join_lines, line_break
 
 RULE_VERSION = "2"
 DIRECTIONS = {"ltr", "rtl", "vertical-rl", "vertical-lr"}
-SEPARATE = {"figure", "table", "equation", "caption", "footnote", "header", "footer", "page_number"}
+SEPARATE = {"figure", "table", "equation", "caption", "footnote", "header", "footer", "page_number", "label"}
 
 
 _ROMAN_CHARS = {code: unicodedata.normalize("NFKC", chr(code)).upper() for code in range(0x2160, 0x2180)}
@@ -176,6 +176,10 @@ def native_blocks(page, raw=None, formulas=()):
     return result
 
 
+def _turned(block):
+    return any(abs(line.get("dir", [1, 0])[1]) > .5 or line.get("wmode") == 1 for line in block.get("lines", []))
+
+
 def _direction(block):
     explicit = block.get("writing_direction")
     if explicit in DIRECTIONS:
@@ -184,7 +188,7 @@ def _direction(block):
     if any(line.get("wmode") == 1 for line in lines):
         # PDF wmode specifies vertical glyph advance, not column progression.
         return "vertical-rl", True
-    if any(abs(line.get("dir", [1, 0])[1]) > .5 for line in lines):
+    if _turned(block):
         return "ltr", True
     classes = [unicodedata.bidirectional(c) for c in block.get("text", "")]
     rtl, ltr = sum(c in {"R", "AL"} for c in classes), classes.count("L")
@@ -376,6 +380,35 @@ def _order(blocks, direction, region="r0"):
     # Overlapping boxes can be a table, an article beside a sidebar, or a
     # diagram. Their relative order needs semantic evidence.
     return sorted(blocks, key=lambda b: (b["bbox"][1], b["bbox"][0])), True
+
+
+def _listed_as_printed(blocks, direction):
+    """Whether the parser lists the paragraphs as they are read, down one column and then down the next one.
+
+    A label between two columns or a piece of a formula closes the gaps that `_order` cuts at. Such pieces tell nothing
+    about the paragraphs, whose own places leave no doubt unless one of them is printed across another one."""
+    letters = [len(normalized(b.get("text", ""))[0]) for b in blocks]
+    boxes = [b["bbox"] for b, count in zip(blocks, letters) if count >= min(100, max(letters) * .1)]
+    if direction not in ("ltr", "rtl") or len(boxes) > 300:  # more pieces than any page has paragraphs
+        return False
+    below, above = [[] for _ in boxes], [0] * len(boxes)
+    for (i, a), (j, b) in itertools.permutations(enumerate(boxes), 2):
+        if min(a[2], b[2]) - max(a[0], b[0]) <= .2 * min(a[2] - a[0], b[2] - b[0]):
+            continue
+        if min(a[3], b[3]) - max(a[1], b[1]) > .5 * min(a[3] - a[1], b[3] - b[1]):
+            return False
+        if a[1] + a[3] < b[1] + b[3]:
+            below[i].append(j)
+            above[j] += 1
+    unread = set(range(len(boxes)))
+    for i in range(len(boxes)):
+        if i != min((j for j in unread if not above[j]), key=lambda j: (
+                -boxes[j][2] if direction == "rtl" else boxes[j][0], boxes[j][1])):
+            return False
+        unread.remove(i)
+        for j in below[i]:
+            above[j] -= 1
+    return True
 
 
 def _match_geometry(block, streams):
@@ -716,8 +749,11 @@ def _reads_across(native):
         # The number of a heading, an equation, a page or a reference is no column. Other text has
         # to follow closely, or after the space that separates a label ("A.1") from its heading.
         if not any(re.fullmatch(r"\W*\d[\d.]*[a-z]?\W*|\[[^\]]*\]", b["text"]) for b in (left, right)):
-            height = left["bbox"][3] - left["bbox"][1]
-            if right["bbox"][0] - left["bbox"][2] > (2 if len(left["text"]) <= 4 else .8) * height:
+            a, b = left["bbox"], right["bbox"]
+            height = a[3] - a[1]
+            if not stacked and min(abs(a[1] - b[1]), abs(a[3] - b[3])) < .25 * height:
+                continue  # the cells of one table row, however far apart
+            if b[0] - a[2] > (2 if len(left["text"]) <= 4 else .8) * height:
                 return False
     return True
 
@@ -777,7 +813,7 @@ def normalize_page(page, native, width, height, revision, resolve=None):
     blocks.extend(copy.deepcopy(page.get("_layout_objects", [])))
     if not blocks and page.get("text"):
         blocks = [{"text": page["text"], "bbox": None, "type": 0}]
-    reasons, stream = [], None
+    reasons, turned, stream = [], [], None
     streams = [(source, _glyph_stream([source])) for source in native]
     for i, block in enumerate(blocks):
         block["id"] = f"p{page['page_num']}-b{i}"
@@ -809,14 +845,22 @@ def normalize_page(page, native, width, height, revision, resolve=None):
         if not valid_bbox(block.get("bbox")):
             reasons.append("missing_coordinates")
         block["role"] = _role(block, height, edges)
-        if block["role"] == "page_number":
+        if block["role"] == "page_number" or page.get("parser_engine") != "mineru" and is_mark(block.get("text", "").strip()):
             block.setdefault("include_in_translation", False)
         direction, uncertain = _direction(block)
         block["writing_direction"] = direction
-        if uncertain:
+        if uncertain and _turned(block):
+            turned.append(block)
+        elif uncertain:
             reasons.append("ambiguous_direction")
         block["group_id"] = block.get("group_id", block["id"])
         block["region_id"] = "r0"
+    if 2 * sum(len(b["text"]) for b in turned) > sum(len(b.get("text", "")) for b in blocks):
+        reasons.append("ambiguous_direction")
+    else:  # the labels of an axis, a stamp in the margin
+        for block in turned:
+            if not _stands_apart(block):
+                block["role"] = "label"
     body = [b for b in blocks if not _stands_apart(b)]
     directions = {b["writing_direction"] for b in body if b["role"] != "equation"}
     if len(directions) > 1:
@@ -826,8 +870,11 @@ def normalize_page(page, native, width, height, revision, resolve=None):
     parser_order = page.get("parser_engine") == "mineru"
     ordered = blocks
     if not parser_order and blocks and all(valid_bbox(b.get("bbox")) for b in blocks):
-        ordered, conflict = _order(body, next(iter(directions), "ltr")) if body else ([], False)
-        if conflict:
+        direction = next(iter(directions), "ltr")
+        ordered, conflict = _order(body, direction) if body else ([], False)
+        if conflict and _listed_as_printed(body, direction):
+            ordered = body
+        elif conflict:
             reasons.append("region_conflict")
         separate = [b for b in blocks if _stands_apart(b)]
         for caption in [b for b in separate if b["role"] == "caption"]:
@@ -839,7 +886,7 @@ def normalize_page(page, native, width, height, revision, resolve=None):
                 obj = min(objects, key=lambda b: min(abs(b["bbox"][3] - caption["bbox"][1]), abs(caption["bbox"][3] - b["bbox"][1])))
                 caption["object_id"] = obj["id"]
                 caption["group_id"] = obj["group_id"]
-        rank = {"figure": 0, "table": 0, "equation": 0, "caption": 1, "footnote": 2, "header": 3, "footer": 3, "page_number": 3}
+        rank = {"figure": 0, "table": 0, "equation": 0, "caption": 1, "footnote": 2, "header": 3, "footer": 3, "page_number": 3, "label": 3}
         by_id = {b["id"]: b for b in separate}
         def object_order(block):
             anchor = by_id.get(block.get("object_id"), block)
@@ -848,7 +895,7 @@ def normalize_page(page, native, width, height, revision, resolve=None):
     if page.get("text_recovery") == "failed":
         reasons.append("ocr_failed")
     method = "parser" if parser_order else "rules"
-    if reasons:
+    if set(reasons) - {"source_mapping_failed"}:
         ordered = blocks  # retain parser order and text on any unresolved page
         method = "parser_fallback"
         if resolve and blocks and not parser_order:
@@ -908,7 +955,7 @@ def normalize_page(page, native, width, height, revision, resolve=None):
         [revision, RULE_VERSION, result["layout"]["model"], result["text"],
          [(b["id"], b.get("text_range"), b.get("source_chars")) for b in ordered]],
         sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    result["reading_order_suspicious"] = bool(reasons)
+    result["reading_order_suspicious"] = not can_rebuild
     return result
 
 
@@ -996,8 +1043,8 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
                     if area and overlap / area > .8:
                         block.update(role=role, group_id=group)
                         break
-            sizes = sorted(line["font_size"] for b in native for line in b.get("lines", []) if line.get("font_size"))
-            median_size = sizes[len(sizes) // 2] if sizes else 0
+            # By letters, since the labels of a plot can be more lines than the text.
+            median_size = _quantile([(line["font_size"], line["end"] - line["start"]) for b in native for line in b["lines"]], .5)
             for block in native:
                 size = max((line.get("font_size", 0) for line in block.get("lines", [])), default=0)
                 if not block.get("role") and median_size:

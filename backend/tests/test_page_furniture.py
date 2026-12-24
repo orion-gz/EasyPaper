@@ -42,6 +42,10 @@ def roles(page):
     return {block["text"]: block["role"] for block in page["blocks"] if block["text"]}
 
 
+def role_of(page, text):
+    return next(block["role"] for block in page["blocks"] if text in block["text"])
+
+
 @pytest.mark.parametrize("form", ["- {} -", "[{}]", "{}", "2-{}", "| {} |"])
 def test_the_number_of_the_page_is_known_by_its_growth(tmp_path, form):
     for n, page in enumerate(paper(tmp_path, lambda n: [(form.format(470 + n), 290, 735)]), 1):
@@ -58,7 +62,7 @@ def test_the_numbers_can_start_again(tmp_path):
 def test_a_running_head_in_two_parts_does_not_come_between_the_columns(tmp_path):
     edges = [("A. Writer et al.", 60, 40), ("Journal of Pages 261 (2025) 125364", 380, 40)]
     for n, page in enumerate(paper(tmp_path, lambda n: edges), 1):
-        assert roles(page)["A. Writer et al."] == roles(page)["Journal of Pages 261 (2025) 125364"] == "header"
+        assert role_of(page, "A. Writer et al.") == role_of(page, "Journal of Pages 261 (2025) 125364") == "header"
         assert page["text"].startswith(body(n))
 
 
@@ -76,7 +80,7 @@ def test_a_running_head_in_several_pieces(tmp_path):
 def test_the_rows_of_a_running_head_can_overlap(tmp_path):
     edges = lambda n: [("Volume 4", 60, 40, 20), ("A. Writer et al.", 300, 41), (str(n), 540, 40, 20)]
     for page in paper(tmp_path, edges):
-        assert roles(page)["Volume 4"] == roles(page)["A. Writer et al."] == "header"
+        assert role_of(page, "Volume 4") == role_of(page, "A. Writer et al.") == "header"
 
 
 def test_a_page_number_beside_the_text(tmp_path):
@@ -127,4 +131,4 @@ def test_a_title_that_stays_for_several_slides_is_no_running_head(tmp_path):
 
 def test_the_letters_of_figure_panels_are_no_running_head(tmp_path):
     for page in paper(tmp_path, lambda n: [("a", 60, 60), ("b", 320, 60)]):
-        assert roles(page)["a"] == roles(page)["b"] == "body"
+        assert roles(page)["a b"] == "body"

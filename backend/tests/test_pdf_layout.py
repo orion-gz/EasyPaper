@@ -433,14 +433,15 @@ def test_an_extreme_font_height_without_outlines_falls_back_to_the_baseline():
 
 
 def test_sentences_keep_their_glyphs_when_the_reading_order_stays_unconfirmed(tmp_path):
-    path = tmp_path / 'credit.pdf'
+    path = tmp_path / 'across.pdf'
     with fitz.open() as doc:
         page = doc.new_page(width=600, height=800)
-        # A line that ends in a space, two equal labels and a vertical photo credit.
+        # A line that ends in a space, two equal labels and words that are printed across each other.
         page.insert_text((60, 200), ['Those with wide data paths are as fast ', 'as those with narrow ones. The end.'], fontsize=10)
         page.insert_text((60, 300), 'Total cost', fontsize=10)
         page.insert_text((60, 400), 'Total cost', fontsize=10)
-        page.insert_text((40, 700), 'PHOTO BY SOMEBODY', fontsize=6, rotate=90)
+        page.insert_text((60, 600), ['Large words', 'of a picture'], fontsize=20)
+        page.insert_text((150, 605), ['Small words', 'of a picture'], fontsize=9)
         doc.save(path)
     page = extract_pages(str(path), 'pymupdf')[0]
     assert page['layout']['method'] == 'parser_fallback'
