@@ -1,3 +1,7 @@
+// LaTeX spans. Prices such as "$5 ... $10" are not math: no space follows the opening $ or
+// precedes the closing one, and no digit follows the closing $. (Same rule as MATH_SPAN in Python)
+const MATH_SPAN = /\$\$[\s\S]*?\$\$|(?<!\\)\$(?=\S)[^$]*?(?<=\S)\$(?!\d)/g;
+
 // Shared by PDF selection and bounded text alignment. Offsets are UTF-16.
 export function splitIntoSentences(fullText) {
   const sentenceRanges = [];
@@ -37,10 +41,12 @@ export function splitIntoSentences(fullText) {
     // 문단 내부에서 구두점을 기준으로 2차 문장 분할
     // PDF 텍스트는 수식의 말줄임표를 ". . ."로 띄어 쓰므로 하나의 구두점으로 묶는다.
     const candRegex = /((?:\.(?:\s?\.){2,}[。！？.!?।॥؟۔]*|[。！？.!?।॥؟۔]+)[」』”’）】》〉"')\]]*)(\s*)/g;
+    // 수식 안의 마침표(\left., "0 . \tag{3}")는 문장 끝이 아니므로 같은 길이로 가리고 찾는다.
+    const masked = paraText.replace(MATH_SPAN, m => '\0'.repeat(m.length));
     let lastSentenceIndex = 0;
     let sMatch;
 
-    while ((sMatch = candRegex.exec(paraText)) !== null) {
+    while ((sMatch = candRegex.exec(masked)) !== null) {
       const puncIndex = sMatch.index;
       const punc = sMatch[1];
       const whitespace = sMatch[2];
@@ -65,7 +71,7 @@ export function splitIntoSentences(fullText) {
 
       // 섹션 번호 형식 ("1.", "2.1.") 등은 단일 문장으로 분할하지 않음
       if (isPeriod) {
-        const leftText = paraText.substring(lastSentenceIndex, puncIndex).trim();
+        const leftText = masked.substring(lastSentenceIndex, puncIndex).trim();
         if (/^\d+(\.\d+)*$/.test(leftText)) {
           continue;
         }
