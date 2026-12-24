@@ -3,7 +3,8 @@ import fitz
 import pytest
 
 from services.pdf_parser import (
-    _label_engine_regions, _marker_page_regions, _mineru_page_regions, relabel_saved_regions,
+    _find_page_captions, _label_engine_regions, _marker_page_regions, _match_label_from_caption_text,
+    _mineru_page_regions, relabel_saved_regions,
 )
 
 W, H = 612, 792
@@ -121,6 +122,17 @@ def test_equation_number_comes_from_the_pdf_when_the_engine_lost_it(tmp_path):
     regions = _label_engine_regions(path, [
         region(248, 288, 310, 304, equation=True), region(248, 388, 310, 404, equation=True)])
     assert labels(regions) == {"Equation 7": [248, 288, 310, 304], None: [248, 388, 310, 404]}
+
+
+def test_a_long_caption_keeps_its_end():
+    """One caption in nine of real papers is longer than 600 characters, the longest has 1,420."""
+    caption = "Figure 1: " + "One more sentence about this panel. " * 38 + "The end."
+    with fitz.open() as doc:
+        page = doc.new_page(width=W, height=H)
+        page.insert_textbox((60, 200, 550, 500), caption, fontsize=9)
+        [found] = _find_page_captions(page)
+    assert found["text"].endswith("The end.")
+    assert _match_label_from_caption_text(caption)[1].endswith("The end.")
 
 
 class Block:

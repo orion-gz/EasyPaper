@@ -1487,7 +1487,7 @@ def _match_label_from_caption_text(caption_text: Optional[str]) -> "tuple[Option
     if not m or not m.group(2):
         return None, None
     kind = "Figure" if m.group(1).lower() in {"fig", "figure", "그림"} else "Table"
-    return f"{kind} " + _normalize_caption_number(m.group(2)), caption_text[:600]
+    return f"{kind} " + _normalize_caption_number(m.group(2)), caption_text[:2000]
 
 
 def _equation_label(text: str) -> Optional[str]:
@@ -1724,7 +1724,7 @@ def _find_page_captions(page: "fitz.Page") -> List[Dict[str, Any]]:
             captions.append({
                 "label": f"{kind} {number}",
                 "bbox": (bx0, by0, bx1, by1),
-                "text": caption_text[:600],
+                "text": caption_text[:2000],
             })
     return captions
 
