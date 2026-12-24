@@ -406,10 +406,11 @@ test('equation regions cover the formula without its number', async ({ page }) =
   expect(Math.abs(ratio - box.width / box.height)).toBeLessThan(0.6)
 })
 
-async function openEquationPage(page, content, { pageAttributes, translation, easySentences } = {}) {
+async function openEquationPage(page, content, { pageAttributes, translation, easySentences, images } = {}) {
   const doc = { id: 'eq-page', filename: 'Equations.pdf', total_pages: 1, metadata: { title: 'Equations' }, source_language: 'en', translated_pages: translation ? [1] : [] }
   await mockBaseRoutes(page, { documents: [doc] })
   if (easySentences) await page.route('**/api/easy-english/eq-page/*', route => route.fulfill({ json: { page_num: 1, text: '', sentences: easySentences, cached: true, done: true } }))
+  if (images) await page.route('**/api/library/eq-page/images?**', route => route.fulfill({ json: { start: 1, end: 1, images } }))
   if (translation) await page.route('**/api/library/eq-page/translation/1**', route => route.fulfill({ json: translation }))
   await page.route('**/api/library/eq-page/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(1, () => content.join('\n'), pageAttributes) }))
   await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null, layout: { layout_revision: 'r1' } } }))
@@ -456,6 +457,26 @@ test('a displayed formula split over several text lines gets one region', async 
     expect(regions.map(region => spans.filter(span => inside(span, region)).length)).toEqual([6, 1, 1])
     expect(regions[0].right).toBeLessThan(label.left)
   }).toPass({ timeout: 10000 })
+})
+
+test('a formula under the box of a numbered one gets its own region', async ({ page }) => {
+  const formulas = { 'Equation 2': 'C = t * a', 'Equation@': 'a = b - d' }
+  const pageEl = await openEquationPage(page, [
+    'BT /F1 12 Tf 60 660 Td (The color of a pixel is the sum over all of the samples on its ray:) Tj ET',
+    `BT /F1 12 Tf 170 620 Td (${formulas['Equation 2']}) Tj ET`,
+    'BT /F1 12 Tf 520 620 Td (\\(2\\)) Tj ET',
+    'BT /F1 12 Tf 60 596 Td (with) Tj ET',
+    `BT /F1 12 Tf 150 572 Td (${formulas['Equation@']}) Tj ET`,
+    'BT /F1 12 Tf 60 540 Td (This is the same as the model of volume rendering in the previous work.) Tj ET',
+  ], { images: [{ page: 1, label: 'Equation 2', left: 9, top: 20, width: 80, height: 9, caption: null }] })
+  await expect(pageEl.locator('.pdf-equation-region')).toHaveCount(2, { timeout: 15000 })
+  for (const [key, text] of Object.entries(formulas)) {
+    const region = await pageEl.locator(`.pdf-equation-region[data-eq-key^="${key}"]`).boundingBox()
+    const formula = await pageEl.locator('.textLayer span', { hasText: text }).boundingBox()
+    expect(region.y).toBeLessThanOrEqual(formula.y)
+    expect(region.y + region.height).toBeGreaterThanOrEqual(formula.y + formula.height)
+    expect(region.height).toBeLessThan(formula.height * 2.5)
+  }
 })
 
 for (const uiScale of [1, 0.8]) {

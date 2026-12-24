@@ -17223,8 +17223,9 @@ function collectDirectPageEquations(textLayerDiv, pageNum) {
         unnumberedEquation: true,
         equationNumber: block.number,
       }
-      // 번호가 있는 행은 높은 괄호 때문에 이웃 행과 겹쳐도 서로 다른 수식이다.
-      if ([...(block.number ? labelled : results), ...figures].some(existing => equationsOverlap(existing, candidate))) continue
+      // 번호가 있는 행은 높은 괄호 때문에 이웃 행과 겹쳐도 서로 다른 수식이다. 번호 있는 수식의 원본 박스는
+      // 아래의 다른 수식까지 덮을 수 있으므로, 번호 없는 수식은 그릴 때 실제 수식 영역과 비교한다.
+      if ([...(block.number ? labelled : results.slice(labelled.length)), ...figures].some(existing => equationsOverlap(existing, candidate))) continue
       results.push(candidate)
     }
   }

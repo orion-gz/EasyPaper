@@ -282,6 +282,7 @@ test('math in running text, lists and tables gets no formula block', () => {
   assert.deepEqual(blocksOf(piece('v(z) = y.', 50, 100, 80)), [[50, 80, 100, 90]])
   assert.deepEqual(blocksOf(piece('v(z) = y.', 50, 100, 72), piece('(3)', 488, 500, 72, { id: '3' })), [[50, 72, 500, 82]])
   assert.deepEqual(blocksOf(piece('Precision = TP / (TP + FP)', 50, 180, 80)), [[50, 80, 180, 90]])
+  for (const clause of ['where k′(0) = 1.', 'Let v(z) = y.']) assert.deepEqual(blocksOf(piece(clause, 50, 130, 80)), [], clause)
 })
 
 test('values given in charts and captions get no formula block', () => {

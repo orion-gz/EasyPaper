@@ -108,6 +108,8 @@ const MATH_WORDS = new Set(['log', 'exp', 'max', 'min', 'arg', 'argmax', 'argmin
 // "MHA(" is a function name, not a word of prose.
 const proseWords = text => (text.match(/\p{L}{3,}(?!\p{L}|\s*\()/gu) || [])
   .filter(w => !MATH_WORDS.has(w.toLowerCase()) && !/^\p{Script=Greek}+$/u.test(w))
+// "where k = 1" goes on with the sentence around a formula.
+const CLAUSE_RE = /^\s*(?:where|with|and|for|if|since|when|then|so|let)\b/i
 const PHRASE_RE = /(?:\p{L}{2,}[\s,]+){2}\p{L}{2,}/u
 
 // Whether a line that was picked out by its math symbols can be a displayed formula.
@@ -318,7 +320,7 @@ export function equationBlocks(found, pieces) {
       // Inline math needs no box, but a line at the text margin can be a formula with words in it.
       const rows = prose.filter(l => l.pieces.some(p => holds(seed, p)))
       if (rows.length) blocks.push({ ...seed, pieces: rows.flatMap(l => l.pieces),
-        isFormula: rows.every(l => l.pieces.every(p => holds(seed, p))) && isDisplayed(rows) })
+        isFormula: rows.every(l => !CLAUSE_RE.test(l.text) && l.pieces.every(p => holds(seed, p))) && isDisplayed(rows) })
       continue
     }
 
