@@ -16,6 +16,8 @@ for (const width of [390, 1280]) {
     const editor = page.locator('#lab-inference-form .ssh-connection-form')
     const host = editor.locator('[id$="-host"]')
     await expect(host).toHaveValue('gpu')
+    // A reload of the saved values is still running while the form is inert; it would restore the host.
+    await expect(page.locator('#lab-inference-form')).toHaveJSProperty('inert', false)
     await host.fill('')
     await editor.locator('button.btn-secondary').click()
     await expect(host).toHaveAttribute('aria-invalid', 'true')

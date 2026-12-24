@@ -173,6 +173,8 @@ for (const action of ['merge', 'replace_local', 'replace_remote']) {
     await expect(page.locator('#page-dashboard.active')).toBeVisible()
     await page.locator('.desktop-connection-badge').click()
     const dialog = page.getByRole('dialog')
+    // The saved connection loads after the dialog opens and resets the action.
+    await expect(dialog.locator('[data-url]')).toHaveValue('https://papers.example.com')
     await dialog.locator('[data-action]').selectOption(action)
     await dialog.locator('[data-sync]').click()
     await expect(dialog.locator('[data-preview-summary]')).toContainText('문서 2개')

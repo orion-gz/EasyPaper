@@ -28,13 +28,14 @@ test('폴더 리스트를 논문 행처럼 표시하고 메뉴가 스크롤 높�
 
   const paper = grid.locator('.doc-list-row[data-id="doc-root"]')
   const [folderBox, paperBox] = await Promise.all([folder.boundingBox(), paper.boundingBox()])
-  expect(folderBox.height).toBe(64)
-  expect(folderBox.height).toBe(paperBox.height)
+  // Sub-pixel layout can report 63.99997.
+  expect(folderBox.height).toBeCloseTo(64, 1)
+  expect(folderBox.height).toBeCloseTo(paperBox.height, 1)
 
   await grid.evaluate(el => { el.style.height = '100px'; el.style.maxHeight = '100px'; el.style.flex = '0 0 100px' })
   const [constrainedFolderBox, constrainedPaperBox] = await Promise.all([folder.boundingBox(), paper.boundingBox()])
-  expect(constrainedFolderBox.height).toBe(64)
-  expect(constrainedPaperBox.height).toBe(64)
+  expect(constrainedFolderBox.height).toBeCloseTo(64, 1)
+  expect(constrainedPaperBox.height).toBeCloseTo(64, 1)
   const constrainedGrid = await grid.evaluate(el => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }))
   expect(constrainedGrid.scrollHeight).toBeGreaterThan(constrainedGrid.clientHeight)
   await grid.evaluate(el => { el.style.removeProperty('height'); el.style.removeProperty('max-height'); el.style.removeProperty('flex') })

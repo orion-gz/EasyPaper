@@ -157,8 +157,9 @@ test('워크스페이스 모드별 테마와 강조색을 독립적으로 적용
   expect(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--accent-mid').trim())).toBe('#e0677a')
   await page.reload()
   await page.locator('#workspace-mode-switch [data-workspace-mode="general"]').click()
+  // Both modes are light by now, so only the accent shows that the switch is done.
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--accent-mid').trim())).toBe('#5457b8')
   await expect(page.locator('body')).toHaveClass(/light-theme/)
-  expect(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--accent-mid').trim())).toBe('#5457b8')
 })
 
 test('설정 모달을 빠르게 다시 열어도 열린 상태를 유지한다', async ({ page }) => {

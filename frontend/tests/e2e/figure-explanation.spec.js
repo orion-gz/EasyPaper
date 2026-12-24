@@ -439,7 +439,9 @@ for (const focusMode of [false, true]) test(`clicking an equation explains it, w
   await expect(region).toHaveCount(1, { timeout: 15000 })
   const preview = reader.locator('.figure-preview-tooltip:not(.hidden)')
   const selected = () => pageEl.evaluate(el => el.ownerDocument.getSelection().toString())
-  const box = await region.boundingBox()
+  // The region is null for a moment when the text layer is rebuilt after loading.
+  let box
+  await expect.poll(async () => { box = await region.boundingBox(); return box }).not.toBeNull()
   const y = box.y + box.height / 2
 
   // A drag selects the formula and a click on the sentence above keeps its own action.
