@@ -154,10 +154,25 @@ def test_korean_body_sentences_are_not_captions(text):
     ("표 1은 데이터셋별 정확도를 보여준다.", "body"),
     ("그림 2.1에서 보듯이 성능이 향상되었다.", "body"),
     ("[그림 1]과 같이 구성하였다.", "body"),
+    ("Figure 2(a) shows linear interpolation plots.", "body"),
+    ("Table 8 summarizes the results.", "body"),
+    ("Fig. 8 shows the performance of the model.", "body"),
+    ("Figure 2: (a) Linear interpolation plots.", "caption"),
+    ("Table 8 Summary of the results", "caption"),
+    ("TABLE II", "caption"),
+    ("FIGURE A.5.16 The ALU control", "caption"),
+    ("**Fig. 1:** The method in one picture.", "caption"),
 ])
-def test_reading_order_keeps_korean_sentences_in_the_body(text, role):
+def test_reading_order_keeps_sentences_in_the_body(text, role):
     from services.pdf_layout import _role
     assert _role({"text": text, "bbox": [50, 300, 500, 320]}, 800) == role
+
+
+def test_a_caption_in_large_letters_is_not_a_title():
+    from services.pdf_layout import _role
+    box = [50, 300, 500, 320]
+    assert _role({"text": "Figure 1: The method.", "bbox": box, "role": "title"}, 800) == "caption"
+    assert _role({"text": "1. The method", "bbox": box, "role": "title"}, 800) == "title"
 
 
 def test_a_roman_chapter_label_can_be_explained():

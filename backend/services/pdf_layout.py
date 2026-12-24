@@ -190,20 +190,19 @@ def _direction(block):
 
 
 def _role(block, height):
-    role = block.get("role")
-    if role and role != "body":
+    from services.pdf_parser import _match_label_from_caption_text
+    role = block.get("role") or "body"
+    if role not in ("body", "title"):
         return role
-    text = ascii_roman(block.get("text", "").strip())
-    # "표 1은 ..." and "[그림 1]과 ..." are sentences, not captions.
-    if re.match(r"^(?:Fig(?:ure)?\.?|Table)\s*\d"
-                r"|^[\[<〈《【]?\s*(?:그림|표)\s*(?:[IVXLC]+[.\-–])?\d(?!(?:[.\-–]?\d)*[\]>〉》】]?[가-힣])"
-                r"|^[\[<〈《【]?\s*(?:그림|표)\s*[IVXLC]+(?![A-Z\d가-힣]|[\]>〉》】][가-힣]|[.\-–]\d)", text, re.I):
+    text = block.get("text", "").strip()
+    # "Table 1 shows ..." and "표 1은 ..." are sentences, not captions.
+    if _match_label_from_caption_text(text)[0]:
         return "caption"
     box = block.get("bbox")
     if valid_bbox(box) and (box[1] < height * .06 or box[3] > height * .94):
         if re.fullmatch(r"\d{1,5}", text):
             return "page_number"
-    return "body"
+    return role
 
 
 def _stands_apart(block):
