@@ -5,10 +5,8 @@ Never manufacture a source position when exact normalized text cannot be found.
 """
 from __future__ import annotations
 
-import bisect
 import copy
 import hashlib
-import itertools
 import json
 import math
 import re
@@ -43,6 +41,49 @@ def valid_bbox(box):
             and box[2] > box[0] and box[3] > box[1])
 
 
+def _oversized(span):
+    """TeX's symbol fonts declare up to three lines below the baseline for every glyph."""
+    return span.get("ascender", 0) - span.get("descender", 0) > 1.5
+
+
+def _glyph_key(font, origin):
+    return font, round(origin[0], 1), round(origin[1], 1)
+
+
+def _drawn_heights(page):
+    """Top and bottom of the drawn shape of each glyph in an oversized font."""
+    import fitz
+    mupdf = fitz.mupdf
+    files = {}
+    for xref, _, _, name, *_ in page.get_fonts(full=True):
+        files.setdefault(name.split("+")[-1], set()).add(xref)
+    fonts, shapes, heights = {}, {}, {}
+    for span in page.get_texttrace():
+        name, size = span["font"], span["size"]
+        if not _oversized(span):
+            continue
+        if name not in fonts:
+            fonts[name] = None
+            try:
+                # Two subsets of a font (one from an embedded figure) number their glyphs differently.
+                data = page.parent.extract_font(min(files[name]))[3] if len(files.get(name, ())) == 1 else None
+                fonts[name] = fitz.Font(fontbuffer=data) if data else None
+            except Exception:
+                pass  # a font file MuPDF cannot open on its own
+        if fonts[name] is None:
+            continue
+        for _, glyph, origin, _ in span["chars"]:
+            if (name, glyph) not in shapes:
+                path = mupdf.fz_outline_glyph(fonts[name].this, glyph, mupdf.FzMatrix(1, 0, 0, 1, 0, 0))
+                shapes[name, glyph] = path.m_internal and mupdf.ll_fz_bound_path(
+                    path.m_internal, None, mupdf.ll_fz_make_matrix(1, 0, 0, 1, 0, 0))
+            shape = shapes[name, glyph]
+            # A minus sign or a dot keeps the height of a normal line.
+            if shape and shape.y1 - shape.y0 >= .5:
+                heights[_glyph_key(name, origin)] = origin[1] - shape.y1 * size, origin[1] - shape.y0 * size
+    return heights
+
+
 def native_blocks(page, raw=None):
     raw = raw or page.get_text("rawdict", flags=0)
     # Some producers put multiple columns into one PDF text block. Separate
@@ -63,7 +104,7 @@ def native_blocks(page, raw=None):
                              "bbox": [min(l["bbox"][0] for l in group), min(l["bbox"][1] for l in group),
                                       max(l["bbox"][2] for l in group), max(l["bbox"][3] for l in group)]})
     raw["blocks"] = expanded
-    result = []
+    result, heights = [], None
     for block in raw.get("blocks", []):
         if not block.get("lines"):
             continue
@@ -71,10 +112,17 @@ def native_blocks(page, raw=None):
         for line in block["lines"]:
             start = len(text)
             for span in line.get("spans", []):
+                oversized = _oversized(span) and line.get("dir", [1, 0])[0] > .99
+                if oversized and heights is None:
+                    heights = _drawn_heights(page) if page else {}
                 # OCR DICT output supplies span geometry only. Keep the complete
                 # span box; do not interpolate fictional glyph positions.
                 for char in span.get("chars", [{"c": span.get("text", ""), "bbox": span["bbox"]}]):
                     value, box = char["c"], list(char["bbox"])
+                    if oversized and "origin" in char:
+                        base, size = char["origin"][1], span["size"]
+                        box[1], box[3] = heights.get(_glyph_key(span["font"], char["origin"]),
+                                                     (base - .75 * size, base + .25 * size))
                     # A ligature glyph ("fi") yields a zero-width trailing letter; the
                     # letter is drawn by the preceding glyph, so it shares that box.
                     if not valid_bbox(box) and text and chars and chars[-1]:
@@ -184,35 +232,30 @@ def _order(blocks, direction, region="r0"):
     return sorted(blocks, key=lambda b: (b["bbox"][1], b["bbox"][0])), True
 
 
-def _match_geometry(block, native):
+def _match_geometry(block, streams):
     target, offsets = normalized(block.get("text", ""))
     if not target:
         return False
-    candidates = []
-    for source in native:
-        value, positions = normalized(source["text"])
+    box, candidates = block.get("bbox"), []
+    for source, (value, owner, raw) in streams:
         start = value.find(target)
         while start >= 0:
-            box = block.get("bbox")
-            # Restrict repeated phrases by the parser's actual source rectangle.
-            if not valid_bbox(box) or (min(box[2], source["bbox"][2]) > max(box[0], source["bbox"][0])
-                                       and min(box[3], source["bbox"][3]) > max(box[1], source["bbox"][1])):
-                candidates.append((source, positions[start:start + len(target)]))
+            placed = dict(zip(offsets, owner[start:start + len(target)]))
+            distance = 0
+            if valid_bbox(box) and not _overlap(box, source["bbox"]):
+                # A caption is printed beside the parser's box of its figure. Short text is too common to go by.
+                printed = _union([raw[r][1] for r in placed.values()])
+                distance = max(box[0] - printed[2], printed[0] - box[2], box[1] - printed[3], printed[1] - box[3], 1)
+            if not distance or len(target) >= 12:
+                candidates.append((distance, source, placed, raw))
             start = value.find(target, start + 1)
+    # Restrict repeated phrases by the parser's actual source rectangle.
+    nearest = min((c[0] for c in candidates), default=0)
+    candidates = [c for c in candidates if c[0] == nearest]
     if len(candidates) != 1:
         return False
-    source, positions = candidates[0]
-    chars = [None] * len(block["text"])
-    for index, position in zip(offsets, positions):
-        chars[index] = source["source_chars"][position]
-    # Retain punctuation and spaces when the anchored source gap is identical.
-    # Normalization establishes anchors only; it must not clip sentence endings.
-    anchors = list(dict.fromkeys(zip(offsets, positions)))
-    anchors = [(-1, positions[0] - offsets[0] - 1)] + anchors
-    anchors.append((len(block["text"]), positions[-1] + len(block["text"]) - offsets[-1]))
-    for (a, x), (b, y) in zip(anchors, anchors[1:]):
-        if x >= -1 and block["text"][a + 1:b] == source["text"][x + 1:y]:
-            chars[a + 1:b] = source["source_chars"][x + 1:y]
+    _, source, placed, raw = candidates[0]
+    chars = _fill_gaps(block["text"], placed, raw)
     block["source_chars"] = chars
     block["lines"] = source["lines"]
     if source.get("role") and block.get("role", "body") == "body":
@@ -220,10 +263,14 @@ def _match_geometry(block, native):
     if source.get("group_id"):
         block.setdefault("group_id", source["group_id"])
     block["source_bbox"] = source["bbox"]
-    if not valid_bbox(block.get("bbox")):
+    if not valid_bbox(box):
         # The source block may also hold neighbouring paragraphs; use only matched glyphs.
         block["bbox"] = _union([chars[i] for i in offsets])
     return True
+
+
+def _overlap(a, b):
+    return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
 
 def _union(boxes):
@@ -235,15 +282,126 @@ def _union(boxes):
 _MATH = re.compile(r"\$\$.*?\$\$|\$[^$]+\$|<(su[bp])>.*?</\1>|[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]", re.S)
 
 
+# LaTeX that prints no glyph of its own.
+_NO_GLYPH = re.compile(r"</?su[bp]>|\\(?:left|right|math[a-z]+|boldsymbol|operatorname|text[a-z]*|[dt]?frac"
+                       r"|q?quad|tag|begin|end)\b|[\s{}$^_&\ue000]")
+
+
+def _same_row(box, other):
+    shared = min(box[3], other[3]) - max(box[1], other[1])
+    return shared > .3 * min(box[3] - box[1], other[3] - other[1])
+
+
+def _reads_after(box, other, sign=1):
+    """Whether `box` is right of `other` on its row or on a lower row (sign -1: left of or above it)."""
+    axis = 0 if _same_row(box, other) else 1
+    return sign * (box[axis] + box[axis + 2] - other[axis] - other[axis + 2]) >= 0
+
+
+def _fill_gaps(text, placed, raw, math=frozenset(), inside=lambda r: False):
+    """One box per character, starting from the characters in `placed`, whose glyph number is known.
+
+    Whatever the parser made of them, the glyphs printed between two placed characters belong to
+    the text between them: punctuation, a formula, a letter it misread, or a hyphen it removed at
+    a line end. `math` holds the offsets inside formulas. `inside` tells whether a glyph lies in
+    the parser box; math drawn elsewhere in the content stream and formulas at either end of the
+    block are looked up there. Text that the page does not print keeps None."""
+    chars = [None] * len(text)
+    for offset, r in placed.items():
+        chars[offset] = raw[r][1]
+    used, order, own = set(placed.values()), sorted(placed), None
+    for left, right in zip([None, *order], [*order, None]):
+        gap = list(range(0 if left is None else left + 1, len(text) if right is None else right))
+        a, b = placed.get(left), placed.get(right)
+        if not gap and (a is None or b is None or b == a + 1):
+            continue
+        both = a is not None and b is not None
+
+        # The PDF often prints exactly the same characters here, except for spaces at a line break.
+        if both:
+            found = range(a + 1, b)
+        elif a is not None:
+            found = range(a + 1, min(len(raw), a + 1 + len(gap)))
+        else:
+            found = range(max(0, b - len(gap)), b) if b is not None else ()
+        if not any(raw[r][0].isspace() for r in found):
+            gap = [o for o in gap if not text[o].isspace()]
+            if a is not None and b is None:
+                found = found[:len(gap)]
+            elif b is not None and a is None:
+                found = found[len(found) - len(gap):]
+        if gap and len(gap) == len(found) and all(text[o] == raw[r][0] for o, r in zip(gap, found)):
+            for offset, r in zip(gap, found):
+                chars[offset] = raw[r][1]
+            used.update(found)
+            continue
+
+        def between(numbers):
+            before, after = raw[a][1] if a is not None else None, raw[b][1] if b is not None else None
+            if both and not _same_row(after, before) and after[1] < before[1]:  # the next column
+                return [r for r in numbers if r not in used and (
+                    _same_row(raw[r][1], before) and _reads_after(raw[r][1], before)
+                    or _same_row(raw[r][1], after) and _reads_after(raw[r][1], after, -1))]
+            return [r for r in numbers if r not in used
+                    and (before is None or _reads_after(raw[r][1], before))
+                    and (after is None or _reads_after(raw[r][1], after, -1))]
+
+        formula, limit = any(o in math for o in gap), 2 * len(gap) + 16
+        if own is None and (formula or not both):
+            own = [r for r in range(len(raw)) if inside(r)]
+        end = a if a is not None else b
+        if both:
+            found = between(range(a + 1, b)) if a < b <= a + 1 + limit else []
+            if not found and formula:
+                found = between(own)
+        else:
+            found = between(own if end is None or inside(end) else
+                            [r for r in range(len(raw)) if raw[r][2] == raw[end][2]])
+            size = len(re.sub(r"\\[A-Za-z]+", "x", _NO_GLYPH.sub("", "".join(text[o] for o in gap))))
+            if end is not None and (not inside(end) or len(found) > 2 * size + 4):
+                # Outside the parser box, or if that reaches into another line, only the length
+                # of the text tells where the block ends.
+                found = [r for r in found if not raw[r][0].isspace()]
+                found = found[:size] if b is None else found[len(found) - size:]
+
+        # Equal characters next to a placed one are certain.
+        while gap and found and a is not None and gap[0] not in math and text[gap[0]] == raw[found[0]][0]:
+            used.add(found[0])
+            chars[gap.pop(0)] = raw[found.pop(0)][1]
+        while gap and found and b is not None and gap[-1] not in math and text[gap[-1]] == raw[found[-1]][0]:
+            used.add(found[-1])
+            chars[gap.pop()] = raw[found.pop()][1]
+
+        letters = len(normalized("".join(text[o] for o in gap if o not in math))[0])
+        if not gap:
+            for r in found if both or len(found) <= 2 else ():
+                for offset in (left, right):
+                    if offset is not None and _same_row(raw[r][1], chars[offset]):
+                        chars[offset] = _union([chars[offset], raw[r][1]])
+                        used.add(r)
+                        break
+        elif found and (formula and letters <= 2 or both and letters <= 3 * len(found) and (formula or len(found) <= limit)):
+            for j, offset in enumerate(gap):
+                first = j * len(found) // len(gap)
+                part = [raw[r][1] for r in found[first:max(first + 1, (j + 1) * len(found) // len(gap))]]
+                chars[offset] = _union([box for box in part if _same_row(box, part[0])])
+            used.update(found)
+        elif not found and end is not None and letters <= 2:
+            # The parser invented a symbol or a letter; it shares its neighbour's box.
+            for offset in gap:
+                chars[offset] = chars[left if left is not None else right]
+    return chars
+
+
 def _glyph_stream(native):
-    """Visible page glyphs in native order, and the normalized letters that index them."""
+    """Page glyphs in native order as (character, box, block), and the normalized letters that index them."""
     raw, value, owner = [], [], []
-    for source in native:
+    for number, source in enumerate(native):
         index = {}
         for position, (char, box) in enumerate(zip(source["text"], source["source_chars"])):
-            if box and not char.isspace():
+            if box:
                 index[position] = len(raw)
-                raw.append((char, box))
+                raw.append((char, box, number))
         letters, positions = normalized(source["text"])
         for letter, position in zip(letters, positions):
             if position in index:
@@ -255,13 +413,13 @@ def _glyph_stream(native):
 def _match_pieces(block, stream):
     """Map parser text that is not a verbatim substring of one PDF text block.
 
-    Literal text must equal the PDF glyphs. A LaTeX or <sup>/<sub> span takes the real
-    glyphs between its literal neighbours, or the glyphs inside the parser box when it
-    opens or closes the block (display equations). Text outside its box, such as a
-    paragraph continuing in the next column or a caption beside its figure box, is
-    placed only at a unique occurrence of at least 12 normalized characters. Text that
-    cannot be placed (a word the parser misread) stays without geometry and makes the
-    block unresolved, but the rest keeps its glyphs, so its other sentences still map.
+    Literal text must equal the PDF letters. It starts inside the parser box and continues close
+    behind the previous piece. Text outside its box, such as a paragraph continuing in the next
+    column or a caption beside its figure box, is placed only at a unique occurrence of at least
+    12 normalized characters. `_fill_gaps` then gives LaTeX, <sup>/<sub> spans and misread letters
+    the real glyphs between their placed neighbours. Text that cannot be placed stays without
+    geometry and makes the block unresolved, but the rest keeps its glyphs, so its other sentences
+    still map.
     """
     text, box = block.get("text", ""), block.get("bbox")
     value, owner, raw = stream
@@ -326,9 +484,14 @@ def _match_pieces(block, stream):
                 if p >= 0:
                     break
             if p < 0:
-                # Resume at the next unique 12-letter run; the skipped letters stay unplaced.
-                for j in range(i + 1, len(letters) - 11):
-                    p = unique(letters[j:j + 12], lambda q: True)
+                # Resume at the next letters printed close by, or at the next unique 12-letter
+                # run; the skipped letters stay unplaced.
+                for j in range(i + 1, len(letters) - 2):
+                    if prev is not None and j - i <= 24:
+                        probe = letters[j:j + 6]
+                        p = value.find(probe, prev + 1, prev + 1 + j - i + gap + len(probe))
+                    if p < 0 and len(letters) - j >= 12:
+                        p = unique(letters[j:j + 12], lambda q: True)
                     if p >= 0:
                         i = j
                         break
@@ -341,47 +504,8 @@ def _match_pieces(block, stream):
             i, prev = i + n, p + n - 1
         gap = 8
 
-    chars = [None] * len(text)
-    for offset, g in glyph.items():
-        chars[offset] = raw[owner[g]][1]
-    mapped = sorted(glyph)
-    used, math = {owner[g] for g in glyph.values()}, set()
-    for kind, _, offsets in pieces:
-        if kind != "math":
-            continue
-        math.update(offsets)
-        k = bisect.bisect_left(mapped, offsets[0])
-        a = owner[glyph[mapped[k - 1]]] if k else None
-        k = bisect.bisect_right(mapped, offsets[-1])
-        b = owner[glyph[mapped[k]]] if k < len(mapped) else None
-        reach = 2 * (len(offsets) + 8)
-        # Glyphs between the neighbours first; otherwise unused glyphs inside the parser
-        # box (math drawn later in the content stream, or a display equation). Glyphs
-        # that literal text already claimed are never borrowed.
-        spans = []
-        if a is not None and b is not None and 0 <= b - a - 1 <= reach:
-            spans.append(range(a + 1, b))
-        if a is not None:
-            spans.append(itertools.islice((r for r in range(a + 1, len(raw)) if inside(r) and r not in used), reach))
-        if b is not None:
-            spans.append(reversed(list(itertools.islice(
-                (r for r in range(b - 1, -1, -1) if inside(r) and r not in used), reach))))
-        if a is None and b is None:
-            spans.append(r for r in range(len(raw)) if inside(r))
-        span = next((found for found in ([r for r in s if r not in used] for s in spans) if found), [])
-        if not span:
-            continue
-        for j, offset in enumerate(offsets):
-            chars[offset] = raw[span[j * len(span) // len(offsets)]][1]
-    # Keep punctuation boxes where the parser text and the PDF agree glyph for glyph.
-    for offset in mapped:
-        x, r = offset + 1, owner[glyph[offset]] + 1
-        while x < len(text) and r < len(raw) and chars[x] is None and x not in math:
-            if not text[x].isspace():
-                if text[x] != raw[r][0]:
-                    break
-                chars[x], r = raw[r][1], r + 1
-            x += 1
+    math = {offset for match in _MATH.finditer(text) for offset in range(*match.span())}
+    chars = _fill_gaps(text, {offset: owner[g] for offset, g in glyph.items()}, raw, math, inside)
     if not any(chars):
         return False
     block["source_chars"] = chars
@@ -392,9 +516,33 @@ def _match_pieces(block, stream):
     return all(chars[offset] is not None for offset in normalized(text)[1])
 
 
+def _reads_across(native):
+    """Whether side by side pieces form one line of text or one table instead of columns."""
+    if native[0].get("group_id") and len({b.get("group_id") for b in native}) == 1:
+        return True
+    stacked = 0
+    for source in native:
+        boxes = [line["bbox"] for line in source["lines"]]
+        stacked += max(b[1] for b in boxes) >= min(b[3] for b in boxes)
+    if stacked > 1 or max(b["bbox"][1] for b in native) >= min(b["bbox"][3] for b in native):
+        return False
+    row = sorted(native, key=lambda b: b["bbox"][0])
+    for left, right in zip(row, row[1:]):
+        # The number of a heading, an equation, a page or a reference is no column. Other text has
+        # to follow closely, or after the space that separates a label ("A.1") from its heading.
+        if not any(re.fullmatch(r"\W*\d[\d.]*[a-z]?\W*|\[[^\]]*\]", b["text"]) for b in (left, right)):
+            height = left["bbox"][3] - left["bbox"][1]
+            if right["bbox"][0] - left["bbox"][2] > (2 if len(left["text"]) <= 4 else .8) * height:
+                return False
+    return True
+
+
 def _split_coarse(blocks, native):
     if len(blocks) != 1 or len(native) < 2:
         return blocks
+    if _reads_across(native):  # a heading beside its number, an equation beside its label
+        main = max(native, key=lambda b: len(b["text"]))
+        return [{**{key: main[key] for key in ("role", "group_id") if main.get(key)}, **blocks[0]}]
     text, _ = normalized(blocks[0].get("text", ""))
     intervals = []
     for source in native:
@@ -436,6 +584,7 @@ def normalize_page(page, native, width, height, revision, resolve=None):
     if not blocks and page.get("text"):
         blocks = [{"text": page["text"], "bbox": None, "type": 0}]
     reasons, stream = [], None
+    streams = [(source, _glyph_stream([source])) for source in native]
     for i, block in enumerate(blocks):
         block["id"] = f"p{page['page_num']}-b{i}"
         block["original_index"] = i
@@ -446,12 +595,12 @@ def normalize_page(page, native, width, height, revision, resolve=None):
         if page.get("parser_engine") == "pymupdf" or block.get("coordinate_space") == "unrotated-top-left":
             block["source_text"] = block.get("text", "")
             text = re.sub(r'-\*{0,2}\n\*{0,2}(\w)', r'\1', block["source_text"])
-            text = re.sub(r'(?<!\n)\n(?!\n)', ' ', text).strip()
+            text = re.sub(r'\s+', ' ', text).strip()  # as in the text of the page
             if block.get("is_indented"):
                 text = "\ue000" + text
             block["text"] = text
             block.pop("source_chars", None)
-        mapped = bool(block.get("source_chars")) or _match_geometry(block, native)
+        mapped = bool(block.get("source_chars")) or _match_geometry(block, streams)
         if not mapped and block.get("text", "").strip():
             stream = stream or _glyph_stream(native)
             mapped = _match_pieces(block, stream)
@@ -527,10 +676,23 @@ def normalize_page(page, native, width, height, revision, resolve=None):
     if can_rebuild:
         result["text"] = "\n\n".join(parts)
     if not can_rebuild:
+        # The parser wrote its blocks in this order, usually one per paragraph; equal ones go in turn.
+        paragraphs, rest = {}, []
+        for match in re.finditer(r"\S(?:(?!\n\n).)*", result["text"], re.S):
+            paragraphs.setdefault(match.group().rstrip(), []).append(match.start())
         for block in ordered:
             value = block.get("text", "").strip()
-            if value and result["text"].count(value) == 1 and block.get("include_in_translation", True):
-                start = result["text"].index(value)
+            if value and block.get("include_in_translation", True):
+                if paragraphs.get(value):
+                    start = paragraphs[value].pop(0)
+                    block["text_range"] = [start, start + len(value)]
+                else:
+                    rest.append((block, value))
+        taken = [b["text_range"] for b in ordered if b.get("text_range")]
+        for block, value in rest:
+            # A page number the parser left out can also occur inside a sentence of another block.
+            start = result["text"].find(value)
+            if result["text"].count(value) == 1 and all(start + len(value) <= a or start >= b for a, b in taken):
                 block["text_range"] = [start, start + len(value)]
     result["blocks"] = ordered
     result["word_count"] = len(result.get("text", "").split())
