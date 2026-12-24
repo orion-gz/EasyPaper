@@ -12,7 +12,7 @@ import math
 import re
 import unicodedata
 
-RULE_VERSION = "1"
+RULE_VERSION = "2"
 DIRECTIONS = {"ltr", "rtl", "vertical-rl", "vertical-lr"}
 SEPARATE = {"figure", "table", "equation", "caption", "footnote", "header", "footer", "page_number"}
 
@@ -84,14 +84,26 @@ def _drawn_heights(page):
     return heights
 
 
-def native_blocks(page, raw=None):
+def printed_height(span, origin, heights):
+    """Top and bottom of a glyph in an oversized font."""
+    base, size = origin[1], span["size"]
+    return heights.get(_glyph_key(span["font"], origin), (base - .75 * size, base + .25 * size))
+
+
+def native_blocks(page, raw=None, formulas=()):
     raw = raw or page.get_text("rawdict", flags=0)
+    if formulas:
+        from services.pdf_parser import _formulas_apart
+        raw["blocks"] = _formulas_apart(raw["blocks"], formulas)
     # Some producers put multiple columns into one PDF text block. Separate
     # disconnected horizontal line intervals before assigning stable IDs.
     expanded = []
     for block in raw.get("blocks", []):
         lines = block.get("lines", [])
         if not lines:
+            continue
+        if block.get("role") == "equation":
+            expanded.append(block)
             continue
         components = []
         for line in sorted(lines, key=lambda item: item["bbox"][0]):
@@ -120,9 +132,7 @@ def native_blocks(page, raw=None):
                 for char in span.get("chars", [{"c": span.get("text", ""), "bbox": span["bbox"]}]):
                     value, box = char["c"], list(char["bbox"])
                     if oversized and "origin" in char:
-                        base, size = char["origin"][1], span["size"]
-                        box[1], box[3] = heights.get(_glyph_key(span["font"], char["origin"]),
-                                                     (base - .75 * size, base + .25 * size))
+                        box[1], box[3] = printed_height(span, char["origin"], heights)
                     # A ligature glyph ("fi") yields a zero-width trailing letter; the
                     # letter is drawn by the preceding glyph, so it shares that box.
                     if not valid_bbox(box) and text and chars and chars[-1]:
@@ -169,6 +179,11 @@ def _role(block, height):
         if re.fullmatch(r"\d{1,5}", text):
             return "page_number"
     return "body"
+
+
+def _stands_apart(block):
+    """Whether a block is read after the body text. A formula belongs to the sentences around it."""
+    return block.get("role") in SEPARATE and not (block["role"] == "equation" and block.get("text", "").strip())
 
 
 def _gaps(blocks, axis):
@@ -575,7 +590,7 @@ def normalize_page(page, native, width, height, revision, resolve=None):
         candidates = [b for b in native if not valid_bbox(box) or
                       (b["bbox"][0] >= box[0] - 1 and b["bbox"][1] >= box[1] - 1
                        and b["bbox"][2] <= box[2] + 1 and b["bbox"][3] <= box[3] + 1)]
-        split = _split_coarse([original], candidates)
+        split = [original] if original.get("role") == "equation" else _split_coarse([original], candidates)
         for part in split:
             for key in ("role", "include_in_translation", "is_indented"):
                 if key in original:
@@ -620,8 +635,8 @@ def normalize_page(page, native, width, height, revision, resolve=None):
             reasons.append("ambiguous_direction")
         block["group_id"] = block.get("group_id", block["id"])
         block["region_id"] = "r0"
-    body = [b for b in blocks if b["role"] not in SEPARATE]
-    directions = {b["writing_direction"] for b in body}
+    body = [b for b in blocks if not _stands_apart(b)]
+    directions = {b["writing_direction"] for b in body if b["role"] != "equation"}
     if len(directions) > 1:
         reasons.append("mixed_directions")
     # MinerU orders blocks with its own layout model. Geometric cuts misread its
@@ -632,7 +647,7 @@ def normalize_page(page, native, width, height, revision, resolve=None):
         ordered, conflict = _order(body, next(iter(directions), "ltr")) if body else ([], False)
         if conflict:
             reasons.append("region_conflict")
-        separate = [b for b in blocks if b["role"] in SEPARATE]
+        separate = [b for b in blocks if _stands_apart(b)]
         for caption in [b for b in separate if b["role"] == "caption"]:
             objects = [b for b in separate if b["role"] in {"figure", "table", "equation"}
                        and min(b["bbox"][2], caption["bbox"][2]) > max(b["bbox"][0], caption["bbox"][0])]
@@ -741,7 +756,7 @@ def validate_ai_order(answer, blocks):
                 last = value
     separated = False
     for block in result:
-        if block.get("role") in SEPARATE:
+        if _stands_apart(block):
             separated = True
         elif separated:
             raise ValueError("object interrupts body")
@@ -770,13 +785,15 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
                                      if b[6] == 0 and (b[1] < rect.height * .07 or b[3] > rect.height * .93)))
         for index, page in enumerate(pages, start=1):
             source = doc[page["page_num"] - 1]
-            native = page.get("_layout_native") or native_blocks(source)
+            from services.pdf_parser import _find_page_equations, _find_vector_figure_rects
+            apart = page.get("_formulas")  # the parser made one block of each
+            formulas = _find_page_equations(source) if apart is None else apart
+            native = page.get("_layout_native") or native_blocks(source, formulas=apart or ())
             # normalize_page deep-copies; a shallow copy is enough here.
-            page = {k: v for k, v in page.items() if k != "_layout_native"}
+            page = {k: v for k, v in page.items() if k not in ("_layout_native", "_formulas")}
             # PyMuPDF boxes are always unrotated, including rotated/cropped PDFs.
             rect = source.rect * source.derotation_matrix
-            from services.pdf_parser import _find_page_equations, _find_vector_figure_rects
-            regions = [(item["bbox"], "equation", f"equation-{index}") for index, item in enumerate(_find_page_equations(source))]
+            regions = [(item["bbox"], "equation", f"equation-{index}") for index, item in enumerate(formulas)]
             # Table detection is optional geometric evidence; never drop text.
             from services.pdf_tables import page_table_bboxes
             regions.extend((box, "table", f"table-{index}") for index, box in enumerate(page_table_bboxes(source, pdf_path)))

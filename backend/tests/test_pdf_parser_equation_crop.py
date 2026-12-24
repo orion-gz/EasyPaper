@@ -35,6 +35,7 @@ _find_page_equations()의 진화 과정에서 실제로 관찰된 네 가지 오
 """
 
 import fitz
+import pytest
 
 from services.pdf_parser import extract_pdf_images
 
@@ -412,7 +413,8 @@ def test_page_without_text_lines_needs_a_formula_beside_the_number(tmp_path):
     assert _equation_labels(tmp_path, *words, (200, 200, "y = a x + b"), (480, 200, "(1)"), prose="") == ["Equation 1"]
 
 
-def test_full_width_text_around_a_number_means_one_column(tmp_path):
+@pytest.mark.parametrize("script", [False, True])  # 첨자 "x_i^e"는 본문 한 행을 두 줄로 나눈다.
+def test_full_width_text_around_a_number_means_one_column(tmp_path, script):
     """나란히 놓인 두 캡션 때문에 2단으로 잘못 본 쪽에서 번호만 잡히면 안 된다."""
     doc = fitz.open()
     page = doc.new_page(width=612, height=792)
@@ -421,8 +423,14 @@ def test_full_width_text_around_a_number_means_one_column(tmp_path):
     page.insert_textbox(fitz.Rect(318, 400, 504, 520), caption, fontsize=9)
     prose = "The energy that every operation of the whole network takes is estimated from the values given above."
     right = 108 + fitz.get_text_length(prose, fontsize=9)
+    first, second = prose[:48], prose[48:]
+    middle = 108 + fitz.get_text_length(first, fontsize=9)
     for y in (180, 260, 340):
-        page.insert_text((108, y), prose, fontsize=9)
+        page.insert_text((108, y), first if script else prose, fontsize=9)
+        if script:
+            page.insert_text((middle - 3, y - 3), "e", fontsize=5)
+            page.insert_text((middle - 3, y + 2), "i", fontsize=5)
+            page.insert_text((middle, y), second, fontsize=9)
     for y, x, body, number in ((220, 240, "- P(b) = 4.6 x F(b)", "(23)"), (300, 120, "- Q(b) = 0.9 x S(b)", "(24)")):
         page.insert_text((x, y), "1", fontsize=9)  # 숫자뿐인 조각도 본문 안에서는 수식이다.
         page.insert_text((x + 20, y), body, fontsize=9)
