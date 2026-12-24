@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { activeReader, evaluateReader, mockBaseRoutes, gotoApp, SAMPLE_PDF_CITATION, waitForReaderReady } from './helpers.js'
+import { activeReader, evaluateReader, mockBaseRoutes, multipagePdf, gotoApp, SAMPLE_PDF_CITATION, waitForReaderReady } from './helpers.js'
 
 test('Focus reference preview follows its sentence and is hidden only in Focus mode when configured', async ({ page }) => {
   test.setTimeout(60000)
@@ -225,4 +225,22 @@ test('citation previews follow click mode and live activation changes', async ({
   await expect(tooltip).toBeHidden()
   await marker.hover()
   await expect(tooltip).toBeHidden()
+})
+
+test('a citation that continues below a line with an index has its marker', async ({ page }) => {
+  const doc = { id: 'doc-C', filename: 'Citation.pdf', total_pages: 1, metadata: { title: 'Citation' }, translated_pages: [] }
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.route('**/api/library/doc-C/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(1, () => `BT /F1 10 Tf
+1 0 0 1 72 700 Tm (The state x) Tj /F1 7 Tf 1 0 0 1 122 696 Tm (L-1) Tj
+/F1 10 Tf 1 0 0 1 133 700 Tm (is inferred by variational inference \\(Beal, 2003; Jordan, Ghahramani,) Tj
+1 0 0 1 72 689 Tm (Jaakkola, & Saul, 1998; Wainwright & Jordan, 2008\\). In general, it approximates the posterior.) Tj ET`) }))
+  await page.route('**/api/library/doc-C/references', route => route.fulfill({ json: { style: 'author-year', start_page: 2, references: {
+    beal2003: 'Beal, M. J. (2003). Variational algorithms.', jordan1998: 'Jordan, M. I., et al. (1998). An introduction.',
+    wainwright2008: 'Wainwright, M. J., & Jordan, M. I. (2008). Graphical models.' } } }))
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=doc-C' })
+  await expect(activeReader(page).locator('.citation-marker-box').first()).toBeAttached({ timeout: 15000 })
+  // The citation is drawn as one box on each of its two lines.
+  const marked = await activeReader(page).locator('.citation-marker-box').evaluateAll(boxes => [...new Set(boxes.map(box => box.dataset.refNum))])
+  expect(marked).toEqual(['beal2003', 'jordan1998', 'wainwright2008'])
 })
