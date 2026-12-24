@@ -25,21 +25,22 @@ const NAME = `${PARTICLES}${SURNAME}(?:\\s+${SURNAME})?`
 const YEAR = '(?:19|20)\\d{2}'
 const YEARS = `${YEAR}(?:[a-z](?:\\s*,\\s*[a-z]\\b)+|[a-z]?\\b)(?:\\s*(?:,|and|&)\\s*${YEAR}[a-z]?\\b)*`
 const ET_AL = '\\s+et\\s+al\\b\\.?'
-const LAST_AUTHOR = `,?\\s+(?:and|&)\\s+${NAME}(?:${ET_AL})?` // "Fridovich-Keil and Yu et al."
+const LAST_AUTHOR = `,?\\s+(?:and|&)\\s+(?:${PARTICLES}${SURNAME}${ET_AL}|${NAME})` // "Fridovich-Keil and Yu et al."
 const MORE_AUTHORS = `(?:\\s*,\\s+(?:\\p{Lu}\\.\\s*)*${NAME}){1,20}`
 const WORD_START = '(?<![\\p{L}\\p{N}_])'
 
 const PARENTHETICAL_RE = new RegExp(`[(\\[]([^()\\[\\]]*\\b${YEAR}[^()\\[\\]]*)[)\\]]`, 'gu')
 // Inside parentheses the names may stand right before the year without "et al." or "and".
 const INNER_RE = new RegExp(
-  `${PARTICLES}(${SURNAME})(?:${ET_AL}|${MORE_AUTHORS}(?:${LAST_AUTHOR}|,${ET_AL})|${LAST_AUTHOR})?,?\\s+(${YEARS})`, 'gu')
+  `${PARTICLES}(${SURNAME})(?:,?${ET_AL}|${MORE_AUTHORS}(?:${LAST_AUTHOR}|,${ET_AL})|${LAST_AUTHOR})?,?\\s+(${YEARS})`, 'gu')
 const CLAUSE_START_RE = new RegExp(`^\\s*${PARTICLES}(${SURNAME})`, 'u')
 const FIRST_YEARS_RE = new RegExp(`\\b(${YEARS})`, 'u')
 // In running text a bare "June 2026" is a date, so a joined author or a parenthesis is required.
+// The longer list comes first: "Li, Wu, and Xu (2020)" is no work by Wu.
 const NARRATIVE_RES = [
-  new RegExp(`${WORD_START}${PARTICLES}(${SURNAME})(?:(?:${ET_AL}|${LAST_AUTHOR})(?:['’]s)?,?\\s*\\(?|(?:['’]s)?\\s*\\()\\s*(${YEARS})`, 'gu'),
-  new RegExp(`${WORD_START}${PARTICLES}(${SURNAME})${MORE_AUTHORS}(?:${LAST_AUTHOR}|,${ET_AL})(?:['’]s)?,?\\s*\\(?\\s*(${YEARS})`, 'gu'),
-]
+  `${MORE_AUTHORS}(?:${LAST_AUTHOR}|,${ET_AL})(?:['’]s)?,?\\s*[(\\[]?`,
+  `(?:(?:,?${ET_AL}|${LAST_AUTHOR})(?:['’]s)?,?\\s*[(\\[]?|(?:['’]s)?\\s*[(\\[])`,
+].map(rest => new RegExp(`${WORD_START}${PARTICLES}(${SURNAME})${rest}\\s*(${YEARS})`, 'gu'))
 
 // Reads a name broken at the end of a line, "Schul- man", as one word. The length stays the same.
 function joinBrokenNames(text) {
@@ -52,10 +53,17 @@ function nameKey(surname) {
 }
 
 // "gu+goel2022a" also finds an entry stored as "gu+goel2022", "gu2022a" or "gu2022".
+function resolveKey(key, refMap) {
+  const forms = [key, key.replace(/\+\D+(?=\d{4})/, '')].flatMap(form => [form, form.replace(/(?<=\d{4})[a-z]$/, '')])
+  const known = forms.find(form => refMap[form])
+  if (known || /^\d+$/.test(key)) return known
+  // A line end can add a hyphen to a name or take one away: "Le-Cun", "BenHamu".
+  const bare = forms.map(form => form.replaceAll('-', ''))
+  return Object.keys(refMap).find(entry => bare.includes(entry.replaceAll('-', '')))
+}
+
 function resolveKeys(keys, refMap) {
-  const known = keys.map(key => [key, key.replace(/\+\D+(?=\d{4})/, '')]
-    .flatMap(form => [form, form.replace(/(?<=\d{4})[a-z]$/, '')]).find(form => refMap[form]))
-  return [...new Set(known.filter(Boolean))]
+  return [...new Set(keys.map(key => resolveKey(key, refMap)).filter(Boolean))]
 }
 
 function numberKeys(item) {
@@ -114,10 +122,17 @@ function clauseMarkers(text) {
 }
 
 function narrativeMarkers(text) {
-  return NARRATIVE_RES.flatMap(pattern => [...text.matchAll(pattern)].map(match => {
-    const end = match.index + match[0].length
-    return { start: match.index, end: end + (text[end] === ')' ? 1 : 0), keys: yearKeys(match) }
-  }))
+  const markers = []
+  for (const pattern of NARRATIVE_RES) {
+    pattern.lastIndex = 0
+    for (let match; (match = pattern.exec(text));) {
+      const end = pattern.lastIndex
+      markers.push({ start: match.index, end: end + (/[)\]]/.test(text[end]) ? 1 : 0), keys: yearKeys(match) })
+      // The list is read again without its first name, which may be no author: "However, Li, Wu, and Xu (2020)".
+      if (match[0].includes(',')) pattern.lastIndex = match.index + match[0].indexOf(',') + 1
+    }
+  }
+  return markers
 }
 
 /**
