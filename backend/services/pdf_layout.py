@@ -41,6 +41,25 @@ def valid_bbox(box):
             and box[2] > box[0] and box[3] > box[1])
 
 
+# A string with a TeX command, index or group. Unicode strings (a byte order mark) are true replacements, like ligatures.
+_FORMULA_SOURCE_RE = re.compile(
+    rb"/ActualText(?=\s*\((?!\xfe\xff|\\376\\377)(?:(?!BDC).)*?(?:[_^{}]|\\\\[A-Za-z]))", re.S)
+
+
+def without_formula_source(page):
+    """Let MuPDF read the printed letters of formulas, as pdf.js does.
+
+    LaTeX packages for accessible papers store the source of each formula as the text to copy, which
+    MuPDF spreads over the letters: "\\m ath c al {G}". This changes the opened document only, not the file."""
+    doc = page.parent
+    for xref in filter(doc.xref_is_stream, page.get_contents()):
+        stream = doc.xref_stream(xref)
+        printed = _FORMULA_SOURCE_RE.sub(b"/FormulaSource", stream)
+        if printed != stream:
+            doc.update_stream(xref, printed)
+    return page
+
+
 def _oversized(span):
     """TeX's symbol fonts declare up to three lines below the baseline for every glyph."""
     return span.get("ascender", 0) - span.get("descender", 0) > 1.5
@@ -801,7 +820,7 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
     with fitz.open(pdf_path) as doc:
         margin_counts = Counter()
         for page in pages:
-            source = doc[page["page_num"] - 1]
+            source = without_formula_source(doc[page["page_num"] - 1])
             rect = source.rect * source.derotation_matrix
             margins = source.get_text("blocks")
             margin_counts.update(set(normalized(b[4])[0] for b in margins
