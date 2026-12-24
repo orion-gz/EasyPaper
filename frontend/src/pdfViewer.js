@@ -1,4 +1,4 @@
-import { projectSourceRects, sourceMappingMatchesRevision, mergePdfSentenceLineRects, textContentPieces } from './pdfSentenceGeometry.js'
+import { projectSourceRects, sourceMappingMatchesRevision, textContentPieces } from './pdfSentenceGeometry.js'
 /**
  * PDF.js 기반 연속 스크롤 뷰어
  * - 모든 페이지를 세로로 쌓아 스크롤
@@ -1184,11 +1184,10 @@ export async function getPDFOutline() {
   }
 }
 
-export function sourceMappingRects(pageNum, mapping, { mergeLines = false } = {}) {
+export function sourceMappingRects(pageNum, mapping) {
   const layer = renderedTextLayers.get(Number(pageNum))
   if (!layer || !sourceMappingMatchesRevision(mapping, layer.container.dataset.sourceRevision)) return []
-  const rects = projectSourceRects(mapping, layer.viewport)
-  return mergeLines ? mergePdfSentenceLineRects(rects) : rects
+  return projectSourceRects(mapping, layer.viewport)
 }
 
 

@@ -8350,7 +8350,7 @@ body.light-theme .figure-preview-ai-body code {
 }
 .pdf-equation-explain-btn {
   position: absolute;
-  top: -26px;
+  top: max(-26px, var(--visible-top, -26px));
   right: 0;
   z-index: 6;
   display: inline-flex;
@@ -8374,7 +8374,7 @@ body.light-theme .figure-preview-ai-body code {
   transition: opacity 0.14s ease, transform 0.14s ease, border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 .pdf-equation-region.is-near-top .pdf-equation-explain-btn {
-  top: 2px;
+  top: max(2px, var(--visible-top, 2px));
   right: 2px;
 }
 .pdf-equation-region.is-hovered .pdf-equation-explain-btn,

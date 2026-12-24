@@ -36,6 +36,9 @@ test('isExplainableFigureTarget accepts Figure, Table, named Equation, and unnum
   const unnum = { label: 'Equation', page: 3, left: 10.1, top: 40.2, width: 50, height: 5 }
   assert.equal(isUnnumberedEquationTarget(unnum), true)
   assert.equal(isExplainableFigureTarget(unnum), true)
+  // A derivation can fill most of a page.
+  assert.equal(isUnnumberedEquationTarget({ ...unnum, top: 6, height: 88 }), true)
+  assert.equal(isUnnumberedEquationTarget({ ...unnum, height: 101 }), false)
   assert.equal(isExplainableFigureTarget({ label: 'Equation', page: 3 }), false)
   assert.equal(isExplainableFigureTarget({ label: '', page: 1 }), false)
   assert.equal(isExplainableFigureTarget(null), false)

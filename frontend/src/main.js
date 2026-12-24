@@ -78,7 +78,7 @@ import { applyDesktopUpdate } from './desktopUpdate.js'
 import { renderReleaseNotes, installReleaseNotesLinks } from './releaseNotes.js'
 import './styles/release-notes.css'
 import { pageCoordinates } from './pdfCoordinates.js'
-import { mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange, sentenceCharParts, contiguousSentenceBounds, fillUnmappedRanges, equationPieces, equationDisplayRect, isFormulaText } from './pdfSentenceGeometry.js'
+import { mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange, sentenceCharParts, contiguousSentenceBounds, fillUnmappedRanges, equationPieces, equationBlocks, equationDisplayRect, isFormulaText } from './pdfSentenceGeometry.js'
 import './styles/shell.css'
 import './styles/library-page.css'
 import './styles/research-graph.css'
@@ -2976,7 +2976,8 @@ function easyEnglish() {
       const bounds = canvas.getBoundingClientRect()
       const sx = bounds.width / Number.parseFloat(canvas.style.width)
       const sy = bounds.height / Number.parseFloat(canvas.style.height)
-      return sourceMappingRects(page, pair.source_mapping, { mergeLines: true }).map(rect => ({
+      const areas = equationAreas(canvas.closest('.pdf-page-wrapper'), { width: bounds.width / sx, height: bounds.height / sy })
+      return mergePdfSentenceLineRects(sourceMappingRects(page, pair.source_mapping), areas, true).map(rect => ({
         left: bounds.left + rect.left * sx, top: bounds.top + rect.top * sy,
         width: rect.width * sx, height: rect.height * sy,
       }))
@@ -16361,9 +16362,10 @@ function schedulePdfSelectionOverlay() {
           }
         }
       }
-      const boxes = mergePdfSentenceLineRects(rects);
+      const pageWrapper = layer.closest('.pdf-page-wrapper');
+      const boxes = mergePdfSentenceLineRects(rects, equationAreas(pageWrapper, coordinates));
       if (boxes.length) {
-        const overlay = getOrCreateOverlay(layer.closest('.pdf-page-wrapper'));
+        const overlay = getOrCreateOverlay(pageWrapper);
         clearOverlayBoxes(overlay, 'sentence-hover-box', 'sentence-equation-box');
         renderSentenceOverlay(overlay, boxes, 'sentence-selection-box');
         layer.classList.add('pdf-box-selection');
@@ -16435,6 +16437,8 @@ window.onTextLayerRendered = (textLayerDiv, pageNum) => {
   }
 
   if (!state.sessionId) return
+  // 하이라이트와 메모는 수식 영역을 보고 한 수식을 박스 하나로 그리므로 영역이 먼저 있어야 한다.
+  renderDirectEquationTriggers(textLayerDiv, pageNum)
   const annotations = loadAnnotations(state.sessionId)
   if (annotations[`page_${pageNum}`]) {
     applyAnnotationsFromOffsets(textLayerDiv, annotations["page_" + pageNum], pageNum)
@@ -16443,7 +16447,6 @@ window.onTextLayerRendered = (textLayerDiv, pageNum) => {
   renderImageOverlayLayer(textLayerDiv, pageNum)
   renderCitationOverlayLayer(textLayerDiv, pageNum)
   renderFigureRefOverlayLayer(textLayerDiv, pageNum)
-  renderDirectEquationTriggers(textLayerDiv, pageNum)
 
   // Keep existing memo cards mounted through fit/zoom rerenders so focus, DOM
   // state and keyboard actions survive. Recalculate their connector geometry.
@@ -17186,32 +17189,29 @@ function collectDirectPageEquations(textLayerDiv, pageNum) {
     results.push({ ...img })
   }
 
+  // 문장 범위가 아니라 검출된 줄을 쓴다. 문장 경계는 줄을 자르고, 번역이 있는 쪽의 문장에는 수식 표시가 없다.
+  // 링크, 표의 행, 차트 글자도 수학 기호 때문에 수식 줄로 잡히므로 뺀다.
   const vtm = state.virtualTextMaps?.[pageNum]
-  const sentenceRanges = state.pdfPageSentences?.[pageNum]
-  const pw = textLayerDiv?.offsetWidth || 0
-  const ph = textLayerDiv?.offsetHeight || 0
-  if (vtm && sentenceRanges && pw > 0 && ph > 0) {
-    for (const r of sentenceRanges) {
-      if (!r?.isEquation) continue
-      const rects = getSentenceRects(r, vtm, textLayerDiv)
-      if (!rects || !rects.length) continue
-      let minL = Infinity, minT = Infinity, maxR = -Infinity, maxB = -Infinity
-      for (const rect of rects) {
-        if (rect.left < minL) minL = rect.left
-        if (rect.top < minT) minT = rect.top
-        if (rect.left + rect.width > maxR) maxR = rect.left + rect.width
-        if (rect.top + rect.height > maxB) maxB = rect.top + rect.height
-      }
-      if (!Number.isFinite(minL) || maxR <= minL || maxB <= minT) continue
+  const lines = vtm ? findDisplayEquationsFromVTM(vtm).filter(line => isFormulaText(line.text)) : []
+  const layout = lines.length ? equationLayout(textLayerDiv, pageNum) : null
+  if (layout) {
+    const labelled = [...results]
+    // 텍스트 레이어의 offset 크기는 회전된 쪽에서 가로세로가 바뀌므로 화면에 보이는 쪽 크기를 쓴다.
+    // 그 밖의 쪽에서 이미 저장된 설명의 키가 달라지지 않도록 offset 크기처럼 정수로 맞춘다.
+    const pw = Math.round(layout.width)
+    const ph = Math.round(layout.height)
+    // 큰 연산자의 위아래 첨자, 분수, 여러 행은 따로 떨어진 줄로 잡히므로 줄마다가 아니라 수식마다 박스를 만든다.
+    const found = lines.map(line => layout.measure(line.start, line.end))
+    for (const block of equationBlocks(found, layout.pieces)) {
       const padX = 0.8
       const padY = 0.6
-      const left = Math.max(0, (minL / pw) * 100 - padX)
-      const top = Math.max(0, (minT / ph) * 100 - padY)
-      const right = Math.min(100, (maxR / pw) * 100 + padX)
-      const bottom = Math.min(100, (maxB / ph) * 100 + padY)
+      const left = Math.max(0, (block.left / pw) * 100 - padX)
+      const top = Math.max(0, (block.top / ph) * 100 - padY)
+      const right = Math.min(100, ((block.left + block.width) / pw) * 100 + padX)
+      const bottom = Math.min(100, ((block.top + block.height) / ph) * 100 + padY)
       const width = Math.round((right - left) * 100) / 100
       const height = Math.round((bottom - top) * 100) / 100
-      if (width < 3 || height < 0.8 || height > 45) continue
+      if (width < 3 || height < 0.8) continue
       const candidate = {
         page: pageNum,
         left: Math.round(left * 100) / 100,
@@ -17221,11 +17221,11 @@ function collectDirectPageEquations(textLayerDiv, pageNum) {
         label: 'Equation',
         caption: null,
         unnumberedEquation: true,
+        equationNumber: block.number,
       }
-      // 링크, 표의 행, 차트 글자도 수학 기호 때문에 수식 줄로 잡힌다. 문장 분할은 그대로 두고 박스만 만들지 않는다.
-      // 문장 경계가 줄을 자르면("…/forum?" + "id=9") 조각만으로는 구분할 수 없어 줄 전체를 본다.
-      if (!isFormulaText(r.lineText || r.text || '')) continue
-      if ([...results, ...figures].some(existing => equationsOverlap(existing, candidate))) continue
+      // 번호가 있는 행은 높은 괄호 때문에 이웃 행과 겹쳐도 서로 다른 수식이다. 번호 있는 수식의 원본 박스는
+      // 아래의 다른 수식까지 덮을 수 있으므로, 번호 없는 수식은 그릴 때 실제 수식 영역과 비교한다.
+      if ([...(block.number ? labelled : results.slice(labelled.length)), ...figures].some(existing => equationsOverlap(existing, candidate))) continue
       results.push(candidate)
     }
   }
@@ -17233,18 +17233,30 @@ function collectDirectPageEquations(textLayerDiv, pageNum) {
   return results
 }
 
+// 텍스트 레이어의 조각들과, 글자 범위의 사각형을 재는 measure.
+function equationLayout(textLayerDiv, pageNum) {
+  const vtm = state.virtualTextMaps?.[pageNum]
+  const { width, height, rectToLocal } = pageCoordinates(textLayerDiv.closest('.pdf-page-inner') || textLayerDiv)
+  if (!vtm || !(width > 0) || !(height > 0)) return null
+  // 옆으로 누운 글자(차트의 축 제목 등)는 수식에서 뺀다. 조금 기운 스캔본의 글자는 남긴다.
+  // 회전된 쪽에서는 쪽 각도를 더해야 화면에 보이는 각도가 된다.
+  const pageAngle = Number(textLayerDiv.dataset.mainRotation) || 0
+  const isUpright = el => Math.cos(((parseFloat(el.style.getPropertyValue('--rotate')) || 0) + pageAngle) * Math.PI / 180) > 0.5
+  const runs = vtm.spans.filter(span => span.charStart !== undefined && isUpright(span.el)).map(span => ({
+    start: span.charStart, end: span.charEnd,
+    rect: { ...rectToLocal(span.el.getBoundingClientRect()), isCode: span.el.style.fontFamily.includes('monospace') },
+  }))
+  const measure = (start, end) => getSentenceRects({ charParts: [{ start, end }] }, vtm, textLayerDiv)
+  return { pieces: equationPieces(vtm.fullText, runs, measure), measure, width, height }
+}
+
 // 화면에 그릴 수식 영역(%). 원본 박스에서 수식 번호("(2)")와 딸려 온 본문 줄을 뺀다.
 // target 자체는 설명 캐시 키로 쓰이므로 바꾸지 않는다.
 function equationDisplayRects(targets, textLayerDiv, pageNum) {
-  const vtm = state.virtualTextMaps?.[pageNum]
-  const coordinates = pageCoordinates(textLayerDiv.closest('.pdf-page-inner') || textLayerDiv)
-  if (!vtm || !(coordinates.width > 0) || !(coordinates.height > 0)) return targets
-  const runs = vtm.spans.filter(span => span.charStart !== undefined).map(span => ({
-    start: span.charStart, end: span.charEnd, rect: coordinates.rectToLocal(span.el.getBoundingClientRect()),
-  }))
-  const pieces = equationPieces(vtm.fullText, runs, (start, end) => getSentenceRects({ charParts: [{ start, end }] }, vtm, textLayerDiv))
+  const layout = equationLayout(textLayerDiv, pageNum)
+  if (!layout) return targets
   const labels = targets.map(target => target.label)
-  return targets.map(target => equationDisplayRect(target, labels, pieces, coordinates.width, coordinates.height))
+  return targets.map(target => equationDisplayRect(target, labels, layout.pieces, layout.width, layout.height))
 }
 
 // 미리보기 크롭 영역. 참조 표기로 열면 수식이 있는 쪽이 화면에 없을 수 있어 PDF에서 바로 읽는다.
@@ -17285,6 +17297,7 @@ function renderDirectEquationTriggers(textLayerDiv, pageNum) {
     region.style.top = `${display.top}%`
     region.style.width = `${display.width}%`
     region.style.height = `${display.height}%`
+    region.dataset.right = display.right ?? display.left + display.width
 
     const btn = document.createElement('button')
     btn.type = 'button'
@@ -17382,6 +17395,9 @@ function updateDirectEquationHover(e) {
   if (matched !== activeHoveredEquationRegion) {
     clearHoveredEquationRegion()
     if (matched) {
+      // 화면보다 긴 수식은 위쪽이 가려져 있어도 버튼이 보이는 곳에 오게 한다.
+      const visible = pageCoordinates(matched).rectToLocal(viewerScrollContainer.getBoundingClientRect())
+      matched.style.setProperty('--visible-top', `${visible.top + 8}px`)
       matched.classList.add('is-hovered')
       activeHoveredEquationRegion = matched
     }
@@ -19111,12 +19127,13 @@ function sourceMappedRanges(sentences, vtm, container, pageNum) {
 }
 
 function getSentenceRects(sentenceRange, vtm, containerEl) {
+  const pageWrapper = containerEl.closest('.pdf-page-wrapper');
+  const coordinates = pageCoordinates(containerEl.closest('.pdf-page-inner') || containerEl);
+  const areas = equationAreas(pageWrapper, coordinates);
   if (sentenceRange.sourceMapping) {
-    const pageNum = containerEl.closest('.pdf-page-wrapper')?.dataset.page;
-    return mergePdfSentenceLineRects(sourceMappingRects(pageNum, sentenceRange.sourceMapping));
+    return mergePdfSentenceLineRects(sourceMappingRects(pageWrapper?.dataset.page, sentenceRange.sourceMapping), areas, true);
   }
   const { nodeRanges } = vtm;
-  const coordinates = pageCoordinates(containerEl.closest('.pdf-page-inner') || containerEl);
   const mergedRects = [];
 
   for (const part of sentenceCharParts(sentenceRange)) {
@@ -19143,7 +19160,19 @@ function getSentenceRects(sentenceRange, vtm, containerEl) {
     }
 
   }
-  return mergePdfSentenceLineRects(mergedRects);
+  // 글자 범위로 고른 강조(드래그, 저장한 하이라이트)는 고른 만큼만 칠한다.
+  return mergePdfSentenceLineRects(mergedRects, areas, sentenceRange.sentenceIdx !== undefined);
+}
+
+// 쪽에 그려 둔 수식 영역을 오른쪽의 수식 번호까지 넓힌 것. 한 수식의 강조를 박스 하나로 합칠 때 쓴다.
+function equationAreas(pageWrapper, { left = 0, top = 0, width, height }) {
+  return [...pageWrapper?.querySelectorAll('.pdf-equation-region') ?? []].map(({ style, dataset }) => ({
+    left: left + parseFloat(style.left) / 100 * width,
+    top: top + parseFloat(style.top) / 100 * height,
+    width: (dataset.right - parseFloat(style.left)) / 100 * width,
+    formulaWidth: parseFloat(style.width) / 100 * width,
+    height: parseFloat(style.height) / 100 * height,
+  }));
 }
 
 // 오버레이 레이어에 하이라이트 상자를 드로잉
@@ -19995,10 +20024,12 @@ function focusPairRects(ref) {
   }
   // Focus crops, blur openings and tint must share the same continuous source
   // lines as hover highlights. Keep viewport coordinates for the fixed layer.
-  const sourceLineRects = mergePdfSentenceLineRects(sourceRects).map(rect => ({
+  const sourceCanvas = viewerScrollContainer.querySelector(`.pdf-page-wrapper[data-page="${ref.pageNum}"] canvas`)
+  const areas = sourceCanvas ? equationAreas(sourceCanvas.closest('.pdf-page-wrapper'), sourceCanvas.getBoundingClientRect()) : []
+  const sourceLineRects = mergePdfSentenceLineRects(sourceRects, areas, true).map(rect => ({
     ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height,
   }))
-  return { sourceRange: sentenceRange, sourceRects: sourceLineRects, translationRects, sourceCanvas: viewerScrollContainer.querySelector(`.pdf-page-wrapper[data-page="${ref.pageNum}"] canvas`), elements: Array.from(viewerScrollContainer.querySelectorAll(`.trans-sentence[data-page="${ref.pageNum}"][data-sentence-idx="${idx}"]`)) }
+  return { sourceRange: sentenceRange, sourceRects: sourceLineRects, translationRects, sourceCanvas, elements: Array.from(viewerScrollContainer.querySelectorAll(`.trans-sentence[data-page="${ref.pageNum}"][data-sentence-idx="${idx}"]`)) }
 }
 
 function listFocusSentences() {
