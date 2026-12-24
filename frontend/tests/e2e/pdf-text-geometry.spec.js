@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
 import { waitForReaderReady, activeReader, evaluateReader, readerPoint, mockBaseRoutes, gotoApp } from './helpers.js'
 
-test.setTimeout(120_000)
+test.slow()
 
 const pdf = fs.readFileSync(new URL('./fixtures/text-geometry.pdf', import.meta.url))
 // PDF points: Times Roman 12pt at (72,100), Times Italic 12pt at (72,150),

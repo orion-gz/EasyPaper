@@ -35,7 +35,7 @@ test('inactive light/general selection does not change active research/dark appe
 })
 
 test('custom colors, duplicate, cancellation and delete use transactional drafts', async ({ page }) => {
-  test.setTimeout(60000) // Includes repeated modal open/close and native dialogs on WebKit.
+  test.slow() // Includes repeated modal open/close and native dialogs on WebKit.
   await setup(page)
   await page.locator('[data-theme-copy]').click()
   await page.locator('[data-theme-name]').fill('My violet theme')
@@ -180,7 +180,7 @@ test('English settings and preview layout remain usable at increased UI scale', 
 })
 
 test('full theme and region tokens reach active, inactive and newly opened reader frames', async ({ page }) => {
-  test.setTimeout(60000) // Three complete PDF runtimes must initialize.
+  test.slow() // Three complete PDF runtimes must initialize.
   const documents = ['theme-a', 'theme-b', 'theme-c'].map(id => ({ id, filename: id + '.pdf', total_pages: 1, metadata: { primer_shown: true }, translated_pages: [1] }))
   await mockBaseRoutes(page, { documents })
   await page.route('**/api/library/*/pdf', route => route.fulfill({ contentType: 'application/pdf', body: SAMPLE_PDF_A }))
@@ -189,7 +189,7 @@ test('full theme and region tokens reach active, inactive and newly opened reade
   const frame = id => page.frameLocator('iframe[data-document-id="' + id + '"]')
   async function open(id) {
     await page.evaluate(id => { location.hash = '#viewer?id=' + id }, id)
-    await expect(frame(id).locator('#viewer-scroll-container')).toBeVisible({ timeout: 20000 })
+    await frame(id).locator('#viewer-scroll-container').waitFor()
   }
   await open('theme-a'); await open('theme-b')
   await page.locator('#sidebar-settings-btn').click()
@@ -267,7 +267,7 @@ for (const scheme of ['light', 'dark']) {
     await expect(card).toHaveCSS('background-color', 'rgb(85, 102, 119)')
     await page.evaluate(() => { location.hash = '#viewer?id=theme-colors' })
     const frame = page.frameLocator('iframe[data-document-id="theme-colors"]')
-    await expect(frame.locator('.trans-text').first()).toBeVisible({ timeout: 20000 })
+    await frame.locator('.trans-text').first().waitFor()
     await expect(frame.locator('.trans-text').first()).toHaveCSS('color', 'rgb(171, 205, 239)')
     await expect(frame.locator('.panels')).toHaveCSS('border-top-color', 'rgb(18, 0, 52)')
     await expect(frame.locator('.trans-page-block').first()).toHaveCSS('border-top-color', 'rgb(0, 255, 0)')
@@ -321,7 +321,7 @@ test('UI craft style preview stays isolated until applied and syncs identically 
   await gotoApp(page)
   await page.evaluate(() => { location.hash = '#viewer?id=craft-doc' })
   const frame = page.frameLocator('iframe[data-document-id="craft-doc"]')
-  await expect(frame.locator('#viewer-scroll-container')).toBeVisible({ timeout: 20000 })
+  await frame.locator('#viewer-scroll-container').waitFor()
 
   await page.locator('#sidebar-settings-btn').click()
   await expect(page.locator('body')).toHaveAttribute('data-ui-style', 'precision')

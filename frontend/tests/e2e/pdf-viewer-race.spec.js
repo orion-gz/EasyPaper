@@ -23,7 +23,7 @@ test('문서를 빠르게 연속 전환해도 최종적으로 올바른 문서 �
   await gotoApp(page)
 
   await page.evaluate(() => { location.hash = '#viewer?id=doc-A' })
-  await expect(activeReader(page).locator('.pdf-page-wrapper canvas')).toBeAttached({ timeout: 15000 })
+  await activeReader(page).locator('.pdf-page-wrapper canvas').waitFor({ state: 'attached' })
 
   const initialCanvas = await evaluateReader(page, () => {
     const wrapper = document.querySelector('.pdf-page-wrapper[data-page="1"]')
@@ -41,7 +41,7 @@ test('문서를 빠르게 연속 전환해도 최종적으로 올바른 문서 �
   await page.evaluate(() => { location.hash = '#viewer?id=doc-B' })
 
   await expect(activeReader(page).locator('#doc-title')).toHaveText('Document B')
-  await expect(activeReader(page).locator('.pdf-page-wrapper[data-page="1"] canvas')).toBeAttached({ timeout: 5_000 })
+  await activeReader(page).locator('.pdf-page-wrapper[data-page="1"] canvas').waitFor({ state: 'attached' })
 
   const finalState = await evaluateReader(page, () => {
     const wrappers = document.querySelectorAll('.pdf-page-wrapper')

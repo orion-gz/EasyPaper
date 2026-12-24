@@ -524,7 +524,7 @@ for (const scale of [0.8, 1, 1.25]) {
 
 test('real PDF hover reveals source and translation together and clears on viewer exit', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 })
-  test.setTimeout(60000)
+  test.slow()
   const doc = { id: 'focus-pdf', filename: 'focus.pdf', total_pages: 1, translated_pages: [1], metadata: { title: 'Focus' } }
   const pdf = fs.readFileSync(new URL('./fixtures/text-geometry.pdf', import.meta.url))
   await mockBaseRoutes(page, { documents: [doc] })
@@ -540,7 +540,7 @@ test('real PDF hover reveals source and translation together and clears on viewe
     location.hash = '#viewer?id=focus-pdf'
   })
   const source = activeReader(page).locator('.textLayer span').filter({ hasText: 'The quick brown fox' }).first()
-  await expect(source).toBeVisible({ timeout: 15000 })
+  await source.waitFor()
   const translation = activeReader(page).locator('.trans-sentence').first()
   await expect(translation).toBeVisible()
   // Put the matching translation below its own scroll viewport, not below the page.
@@ -783,7 +783,7 @@ for (const previewClass of ['figure-preview-tooltip', 'citation-tooltip']) {
   })
 }
 test('viewer focus button and Shift+F toggle persisted focus without affecting typing', async ({ page }) => {
-  test.setTimeout(60000)
+  test.slow()
   const doc = { id: 'focus-pdf', filename: 'focus.pdf', total_pages: 1, translated_pages: [1], metadata: { title: 'Focus' } }
   const pdf = fs.readFileSync(new URL('./fixtures/text-geometry.pdf', import.meta.url))
   await mockBaseRoutes(page, { documents: [doc] })
@@ -799,7 +799,7 @@ test('viewer focus button and Shift+F toggle persisted focus without affecting t
     location.hash = '#viewer?id=focus-pdf'
   })
   const source = activeReader(page).locator('.textLayer span').filter({ hasText: 'The quick brown fox' }).first()
-  await expect(source).toBeVisible({ timeout: 15000 })
+  await source.waitFor()
   const translation = activeReader(page).locator('.trans-sentence').first()
   await expect(translation).toBeVisible()
 
@@ -826,7 +826,7 @@ test('viewer focus button and Shift+F toggle persisted focus without affecting t
   await page.keyboard.press('Shift+F')
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await page.reload()
-  await expect(toggle).toBeVisible({ timeout: 15000 })
+  await toggle.waitFor()
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await page.evaluate(() => { location.hash = '#library' })
   await expect(page.locator('.workspace-document-frame:not([hidden])')).toHaveCount(0)
