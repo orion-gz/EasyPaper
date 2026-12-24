@@ -406,12 +406,13 @@ test('equation regions cover the formula without its number', async ({ page }) =
   expect(Math.abs(ratio - box.width / box.height)).toBeLessThan(0.6)
 })
 
-async function openEquationPage(page, content, { pageAttributes, translation } = {}) {
-  const doc = { id: 'eq-page', filename: 'Equations.pdf', total_pages: 1, metadata: { title: 'Equations' }, translated_pages: translation ? [1] : [] }
+async function openEquationPage(page, content, { pageAttributes, translation, easySentences } = {}) {
+  const doc = { id: 'eq-page', filename: 'Equations.pdf', total_pages: 1, metadata: { title: 'Equations' }, source_language: 'en', translated_pages: translation ? [1] : [] }
   await mockBaseRoutes(page, { documents: [doc] })
+  if (easySentences) await page.route('**/api/easy-english/eq-page/*', route => route.fulfill({ json: { page_num: 1, text: '', sentences: easySentences, cached: true, done: true } }))
   if (translation) await page.route('**/api/library/eq-page/translation/1**', route => route.fulfill({ json: translation }))
   await page.route('**/api/library/eq-page/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(1, () => content.join('\n'), pageAttributes) }))
-  await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null } }))
+  await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null, layout: { layout_revision: 'r1' } } }))
   await page.route('**/api/library/eq-page/figures/explanation*', route => route.fulfill({ json: { status: 'not_analyzed' } }))
   await gotoApp(page)
   await page.evaluate(() => { location.hash = '#viewer?id=eq-page' })
@@ -550,6 +551,67 @@ test('a displayed formula keeps its region when a translated page is drawn anew'
   await activeReader(page).locator('#zoom-in-btn').click()
   await expect.poll(async () => (await pageEl.boundingBox()).height).toBeGreaterThan(height + 10)
   await expect(pageEl.locator('.pdf-equation-region:not([data-stale])')).toHaveCount(1, { timeout: 10000 })
+})
+
+// A fraction, a condition after a wide gap and the number at the right margin.
+const FRACTION_PAGE = [
+  'BT /F1 12 Tf 60 660 Td (The error of the whole network is the sum over all of its layers:) Tj ET',
+  'BT /F1 12 Tf 170 600 Td (F =) Tj ET',
+  'BT /F1 12 Tf 200 608 Td (a * x + b) Tj ET',
+  'BT /F1 12 Tf 205 592 Td (c + d) Tj ET',
+  'BT /F1 12 Tf 300 600 Td (x > 0) Tj ET',
+  'BT /F1 12 Tf 520 600 Td (\\(2\\)) Tj ET',
+]
+
+test('a displayed formula is selected, highlighted and hovered as one box', async ({ page }) => {
+  const pageEl = await openEquationPage(page, FRACTION_PAGE)
+  await expect(pageEl.locator('.pdf-equation-region')).toHaveCount(1, { timeout: 15000 })
+  const piece = text => pageEl.locator('.textLayer span', { hasText: text }).first()
+  const expectOneBox = selector => expect(async () => {
+    const [first, top, bottom, number] = await Promise.all(['F =', 'a * x', 'c + d', '(2)'].map(text => piece(text).boundingBox()))
+    const boxes = (await Promise.all((await pageEl.locator(selector).all()).map(box => box.boundingBox()))).filter(box => box.y + box.height > top.y)
+    expect(boxes).toHaveLength(1)
+    expect(Math.abs(boxes[0].x - first.x)).toBeLessThan(2)
+    expect(Math.abs(boxes[0].x + boxes[0].width - number.x - number.width)).toBeLessThan(2)
+    expect(Math.abs(boxes[0].y - top.y)).toBeLessThan(2)
+    expect(Math.abs(boxes[0].y + boxes[0].height - bottom.y - bottom.height)).toBeLessThan(2)
+  }).toPass({ timeout: 10000 })
+
+  const start = await piece('F =').boundingBox(), end = await piece('(2)').boundingBox()
+  await page.mouse.move(start.x + 1, start.y + start.height / 2)
+  await expectOneBox('.sentence-hover-box, .sentence-equation-box')
+  await page.mouse.down()
+  await page.mouse.move(end.x + end.width - 1, end.y + end.height / 2, { steps: 8 })
+  await page.mouse.up()
+  await expectOneBox('.sentence-selection-box')
+
+  await activeReader(page).locator('#selection-menu .highlight-btn').click()
+  await expectOneBox('.pdf-annotation-highlight')
+  // The saved highlight is drawn together with the page.
+  const height = (await pageEl.boundingBox()).height
+  await activeReader(page).locator('#zoom-in-btn').click()
+  await expect.poll(async () => (await pageEl.boundingBox()).height).toBeGreaterThan(height + 10)
+  await expectOneBox('.pdf-annotation-highlight')
+})
+
+test('focus mode keeps a displayed formula in one piece', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('easypaper_focus_mode_enabled_research', 'true'))
+  const pageEl = await openEquationPage(page, FRACTION_PAGE)
+  await expect(pageEl.locator('.pdf-equation-region')).toHaveCount(1, { timeout: 15000 })
+  await pageEl.locator('.textLayer span', { hasText: 'F =' }).hover()
+  await expect(activeReader(page).locator('.focus-mode-erasure')).toHaveCount(1)
+})
+
+test('easy English marks a displayed formula of the original as one box', async ({ page }) => {
+  const rects = [[170, 181, 187, 195], [200, 173, 252, 187], [205, 189, 235, 203], [300, 181, 330, 195]]
+  const pageEl = await openEquationPage(page, FRACTION_PAGE, { easySentences: [{
+    source_sentence_id: 'S0', source_text: 'F = (a * x + b) / (c + d), x > 0', easy_sentences: ['F is a ratio.'], paragraph: 0,
+    source_mapping: { status: 'exact', layout_revision: 'r1', coordinate_space: 'unrotated-top-left', segments: [{ rects }] },
+  }] })
+  await expect(pageEl.locator('.pdf-equation-region')).toHaveCount(1, { timeout: 15000 })
+  await activeReader(page).locator('[data-tab="easy-english"]').click()
+  await activeReader(page).locator('.easy-english-sentence').hover()
+  await expect(activeReader(page).locator('.easy-source-highlight')).toHaveCount(1)
 })
 
 test('hover dwell cancels before 500ms and pinned panel finishes mid-load independently', async ({ page }) => {

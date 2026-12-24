@@ -44,15 +44,19 @@ export function mergePdfHighlightRects(rects) {
 }
 
 // Merge glyph/symbol/subscript spans belonging to the same sentence line into
-// one continuous line box without bridging multi-column gutters.
-export function mergePdfSentenceLineRects(rects) {
-  const valid = []
+// one continuous line box without bridging multi-column gutters. A displayed
+// formula has several baselines and wide gaps in a row; what lies in one of the
+// `equations` areas gets a single box.
+export function mergePdfSentenceLineRects(rects, equations = []) {
+  const valid = [], formulas = new Map()
   for (const rect of rects || []) {
     const width = (rect.right ?? rect.left + rect.width) - rect.left
     const height = (rect.bottom ?? rect.top + rect.height) - rect.top
-    if ([rect.left, rect.top, width, height].every(Number.isFinite) && width > 0 && height > 0) {
-      valid.push({ left: rect.left, top: rect.top, width, height })
-    }
+    if (![rect.left, rect.top, width, height].every(Number.isFinite) || width <= 0 || height <= 0) continue
+    const r = { left: rect.left, top: rect.top, width, height }
+    const equation = equations.find(area => holds(area, r))
+    if (equation) formulas.set(equation, formulas.has(equation) ? union(formulas.get(equation), r) : r)
+    else valid.push(r)
   }
   const lines = []
   for (const r of valid.sort((a, b) => a.top - b.top || a.left - b.left)) {
@@ -73,7 +77,8 @@ export function mergePdfSentenceLineRects(rects) {
       lines.push({ top: r.top, bottom: rBottom, height: r.height, center: rCenter, rects: [r] })
     }
   }
-  return lines.flatMap(line => {
+  for (const r of formulas.values()) lines.push({ top: r.top, rects: [r] })
+  return lines.sort((a, b) => a.top - b.top).flatMap(line => {
     const boxes = []
     for (const r of line.rects.sort((a, b) => a.left - b.left)) {
       const last = boxes.at(-1)

@@ -2976,7 +2976,8 @@ function easyEnglish() {
       const bounds = canvas.getBoundingClientRect()
       const sx = bounds.width / Number.parseFloat(canvas.style.width)
       const sy = bounds.height / Number.parseFloat(canvas.style.height)
-      return sourceMappingRects(page, pair.source_mapping, { mergeLines: true }).map(rect => ({
+      const areas = equationAreas(canvas.closest('.pdf-page-wrapper'), { width: bounds.width / sx, height: bounds.height / sy })
+      return mergePdfSentenceLineRects(sourceMappingRects(page, pair.source_mapping), areas).map(rect => ({
         left: bounds.left + rect.left * sx, top: bounds.top + rect.top * sy,
         width: rect.width * sx, height: rect.height * sy,
       }))
@@ -16361,9 +16362,10 @@ function schedulePdfSelectionOverlay() {
           }
         }
       }
-      const boxes = mergePdfSentenceLineRects(rects);
+      const pageWrapper = layer.closest('.pdf-page-wrapper');
+      const boxes = mergePdfSentenceLineRects(rects, equationAreas(pageWrapper, coordinates));
       if (boxes.length) {
-        const overlay = getOrCreateOverlay(layer.closest('.pdf-page-wrapper'));
+        const overlay = getOrCreateOverlay(pageWrapper);
         clearOverlayBoxes(overlay, 'sentence-hover-box', 'sentence-equation-box');
         renderSentenceOverlay(overlay, boxes, 'sentence-selection-box');
         layer.classList.add('pdf-box-selection');
@@ -16435,6 +16437,8 @@ window.onTextLayerRendered = (textLayerDiv, pageNum) => {
   }
 
   if (!state.sessionId) return
+  // 하이라이트와 메모는 수식 영역을 보고 한 수식을 박스 하나로 그리므로 영역이 먼저 있어야 한다.
+  renderDirectEquationTriggers(textLayerDiv, pageNum)
   const annotations = loadAnnotations(state.sessionId)
   if (annotations[`page_${pageNum}`]) {
     applyAnnotationsFromOffsets(textLayerDiv, annotations["page_" + pageNum], pageNum)
@@ -16443,7 +16447,6 @@ window.onTextLayerRendered = (textLayerDiv, pageNum) => {
   renderImageOverlayLayer(textLayerDiv, pageNum)
   renderCitationOverlayLayer(textLayerDiv, pageNum)
   renderFigureRefOverlayLayer(textLayerDiv, pageNum)
-  renderDirectEquationTriggers(textLayerDiv, pageNum)
 
   // Keep existing memo cards mounted through fit/zoom rerenders so focus, DOM
   // state and keyboard actions survive. Recalculate their connector geometry.
@@ -17293,6 +17296,7 @@ function renderDirectEquationTriggers(textLayerDiv, pageNum) {
     region.style.top = `${display.top}%`
     region.style.width = `${display.width}%`
     region.style.height = `${display.height}%`
+    region.dataset.right = Math.max(display.left + display.width, target.left + target.width)
 
     const btn = document.createElement('button')
     btn.type = 'button'
@@ -19122,12 +19126,13 @@ function sourceMappedRanges(sentences, vtm, container, pageNum) {
 }
 
 function getSentenceRects(sentenceRange, vtm, containerEl) {
+  const pageWrapper = containerEl.closest('.pdf-page-wrapper');
+  const coordinates = pageCoordinates(containerEl.closest('.pdf-page-inner') || containerEl);
+  const areas = equationAreas(pageWrapper, coordinates);
   if (sentenceRange.sourceMapping) {
-    const pageNum = containerEl.closest('.pdf-page-wrapper')?.dataset.page;
-    return mergePdfSentenceLineRects(sourceMappingRects(pageNum, sentenceRange.sourceMapping));
+    return mergePdfSentenceLineRects(sourceMappingRects(pageWrapper?.dataset.page, sentenceRange.sourceMapping), areas);
   }
   const { nodeRanges } = vtm;
-  const coordinates = pageCoordinates(containerEl.closest('.pdf-page-inner') || containerEl);
   const mergedRects = [];
 
   for (const part of sentenceCharParts(sentenceRange)) {
@@ -19154,7 +19159,17 @@ function getSentenceRects(sentenceRange, vtm, containerEl) {
     }
 
   }
-  return mergePdfSentenceLineRects(mergedRects);
+  return mergePdfSentenceLineRects(mergedRects, areas);
+}
+
+// 쪽에 그려 둔 수식 영역을 오른쪽의 수식 번호까지 넓힌 것. 한 수식의 강조를 박스 하나로 합칠 때 쓴다.
+function equationAreas(pageWrapper, { left = 0, top = 0, width, height }) {
+  return [...pageWrapper?.querySelectorAll('.pdf-equation-region') ?? []].map(({ style, dataset }) => ({
+    left: left + parseFloat(style.left) / 100 * width,
+    top: top + parseFloat(style.top) / 100 * height,
+    width: (dataset.right - parseFloat(style.left)) / 100 * width,
+    height: parseFloat(style.height) / 100 * height,
+  }));
 }
 
 // 오버레이 레이어에 하이라이트 상자를 드로잉
@@ -20006,10 +20021,12 @@ function focusPairRects(ref) {
   }
   // Focus crops, blur openings and tint must share the same continuous source
   // lines as hover highlights. Keep viewport coordinates for the fixed layer.
-  const sourceLineRects = mergePdfSentenceLineRects(sourceRects).map(rect => ({
+  const sourceCanvas = viewerScrollContainer.querySelector(`.pdf-page-wrapper[data-page="${ref.pageNum}"] canvas`)
+  const areas = sourceCanvas ? equationAreas(sourceCanvas.closest('.pdf-page-wrapper'), sourceCanvas.getBoundingClientRect()) : []
+  const sourceLineRects = mergePdfSentenceLineRects(sourceRects, areas).map(rect => ({
     ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height,
   }))
-  return { sourceRange: sentenceRange, sourceRects: sourceLineRects, translationRects, sourceCanvas: viewerScrollContainer.querySelector(`.pdf-page-wrapper[data-page="${ref.pageNum}"] canvas`), elements: Array.from(viewerScrollContainer.querySelectorAll(`.trans-sentence[data-page="${ref.pageNum}"][data-sentence-idx="${idx}"]`)) }
+  return { sourceRange: sentenceRange, sourceRects: sourceLineRects, translationRects, sourceCanvas, elements: Array.from(viewerScrollContainer.querySelectorAll(`.trans-sentence[data-page="${ref.pageNum}"][data-sentence-idx="${idx}"]`)) }
 }
 
 function listFocusSentences() {

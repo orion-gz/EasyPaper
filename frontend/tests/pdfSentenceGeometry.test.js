@@ -56,6 +56,17 @@ test('separate lines and column gutters stay separate', () => {
   assert.equal(mergePdfSentenceLineRects(rects).length, 3)
 })
 
+test('a displayed formula is one box beside the lines of its sentence', () => {
+  const above = { left: 10, top: 10, width: 300, height: 12 }, below = { left: 10, top: 80, width: 300, height: 12 }
+  // A fraction, a condition after a wide gap and the number at the right margin.
+  const formula = [{ left: 60, top: 40, width: 20, height: 12 }, { left: 90, top: 32, width: 40, height: 12 },
+    { left: 95, top: 48, width: 30, height: 12 }, { left: 200, top: 40, width: 30, height: 12 }, { left: 290, top: 40, width: 20, height: 12 }]
+  const area = { left: 55, top: 28, width: 260, height: 36 }
+  assert.deepEqual(mergePdfSentenceLineRects([above, ...formula, below], [area]), [above, { left: 60, top: 32, width: 250, height: 28 }, below])
+  // Selecting a part of it paints no more than that part.
+  assert.deepEqual(mergePdfSentenceLineRects(formula.slice(0, 3), [area]), [{ left: 60, top: 32, width: 70, height: 28 }])
+})
+
 test('translation maps all fragments around a displayed equation', () => {
   const result = mappedSentenceRange([
     { sentenceIdx: 0, charStart: 0, charEnd: 10 },
