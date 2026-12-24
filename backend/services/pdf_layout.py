@@ -14,7 +14,7 @@ import re
 import unicodedata
 from collections import Counter
 
-from services.pdf_paragraphs import _quantile, flow_text, is_mark, join_lines, line_break
+from services.pdf_paragraphs import _quantile, flow_text, is_mark, is_open, is_words, join_lines, line_break, starts_anew
 
 RULE_VERSION = "2"
 DIRECTIONS = {"ltr", "rtl", "vertical-rl", "vertical-lr"}
@@ -780,6 +780,58 @@ def _split_coarse(blocks, native):
     return [{**copy.deepcopy(source), "type": 0, "coordinate_space": "unrotated-top-left"} for _, _, source in intervals]
 
 
+def _printed_rows(block):
+    """The glyph boxes of each printed row of a paragraph and the usual heights of its letters, one for each font."""
+    rows, heights = [], Counter()
+    for box in filter(None, block.get("source_chars") or ()):
+        height, last = box[3] - box[1], rows and rows[-1][-1]
+        if last and not (box[0] < last[0] and box[1] + box[3] > last[1] + last[3] + height):
+            rows[-1].append(box)
+        else:
+            rows.append([box])
+        heights[round(height, 1)] += 1
+    return rows, [height for height, count in heights.items() if count > .25 * heights.total()]
+
+
+def _join_parts(blocks):
+    """Put the rest of a paragraph behind the part that ends with its column or above a figure.
+
+    Returns the blocks in their new order and the ids of these rests."""
+    figures = [b["bbox"] for b in blocks if b["role"] in ("figure", "table", "caption") and valid_bbox(b.get("bbox"))]
+    result, rests, columns, part = [], set(), [], None
+    for block in blocks:
+        rows, heights = _printed_rows(block)
+        at, text = len(result), block.get("text", "").strip()
+        is_text = bool(heights) and block["writing_direction"] == "ltr" and block["role"] != "equation"
+        if part and is_text:
+            if max(heights) < .94 * min(part["heights"]) and (is_words(text) or re.fullmatch(r"[\d\s.,%−–-]+", text)
+                                                              or any(_overlap(f, block["bbox"]) for f in figures)):
+                result.append(block)  # a note, or a label of the figure between the parts
+                continue
+            height, last, first = max(heights), _union(part["rows"][-1]), _union(rows[0])
+            band = [min(last[0], first[0]), last[3], max(last[2], first[2]), first[1]]
+            is_apart = first[3] < last[1] or first[0] > last[2] or any(valid_bbox(band) and _overlap(f, band) for f in figures)
+            word = len(text.split()[0]) * (first[2] - first[0]) / len(rows[0])
+            is_flush = len(rows) > 1 and abs(first[0] - rows[1][0][0]) < .8 * height
+            if is_apart and any(.94 < a / b < 1.06 for a in heights for b in part["heights"]) and (
+                    re.match(r"\ue000?(?:[a-z]{2}|a\s)", text) and part["room"] < max(1.2 * height, word + .2 * height)
+                    or part["room"] < 1.2 * height and is_flush and not starts_anew(text)):
+                at = part["at"] + 1
+                rests.add(block["id"])
+        result.insert(at, block)
+        part = None
+        if not is_text:
+            continue
+        height, left, right = max(heights), min(row[0][0] for row in rows), max(row[-1][2] for row in rows)
+        if len(rows) > 2 or len(rows) == 2 and abs(rows[0][-1][2] - rows[1][-1][2]) < .5 * height:
+            columns.append((left, right, height))
+        edge = next((right for x, right, h in reversed(columns) if abs(x - left) < 3 * height and .94 < h / height < 1.06), None)
+        cells = any(b[0] - a[2] > 1.5 * height for a, b in itertools.pairwise(rows[-1]))
+        if edge and right - left > 12 * height and not cells and is_open(text):
+            part = {"at": at, "rows": rows, "heights": heights, "room": edge - rows[-1][-1][2]}
+    return result, rests
+
+
 def _paragraph_starts(text):
     """{paragraph: [where it starts, each time it is written]}"""
     starts = {}
@@ -907,19 +959,33 @@ def normalize_page(page, native, width, height, revision, resolve=None):
             except Exception:
                 reasons.append("vision_failed")
     can_rebuild = method != "parser_fallback"
+    rests = set()
+    if can_rebuild and not parser_order:
+        ordered, rests = _join_parts(ordered)
     parts, cursor = [], 0
     for index, block in enumerate(ordered):
         block["reading_order"] = index
         text = block.get("text", "").strip()
         block["text"] = block.get("text", "")
         if can_rebuild and text and block.get("include_in_translation", True):
-            if parts:
+            if block["id"] in rests:
+                if text[0] == "\ue000":  # no new paragraph
+                    block.update(text=text[1:], source_chars=block["source_chars"][1:])
+                    text = text[1:]
+                joint = flow_text(f"{parts[-1][-1]}\n{text[0]}")  # "a b", "ab" or, for a cut word, "b"
+                parts[-1] = parts[-1][:-1] + joint[:-1]
+                cursor += len(joint) - 2
+                if len(joint) == 1:
+                    previous["text_range"][1] -= 1
+            elif parts:
+                parts.append("\n\n")
                 cursor += 2
             block["text_range"] = [cursor, cursor + len(text)]
             cursor += len(text)
             parts.append(text)
+            previous = block
     if can_rebuild:
-        result["text"] = "\n\n".join(parts)
+        result["text"] = "".join(parts)
     if not can_rebuild:
         # The parser wrote its blocks in this order, usually one per paragraph; equal ones go in turn.
         paragraphs, numbers, rest = _paragraph_starts(result["text"]), [], []
