@@ -8,6 +8,7 @@ from html import unescape
 from typing import List, Dict, Any, Optional, Sequence, Tuple
 
 from services.pdf_layout import EQUATION_TAG_RE, ascii_roman, without_formula_source
+from services.pdf_paragraphs import flow_text, join_lines, line_break
 
 
 def extract_pages(
@@ -459,6 +460,7 @@ def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict
         if not page.rotation:
             extra["_formulas"] = _find_page_equations(page)
             raw["blocks"] = _formulas_apart(raw["blocks"], extra["_formulas"])
+        raw["blocks"] = join_lines(raw["blocks"])
     blocks = []
     preserved = []
     for b in raw["blocks"]:
@@ -551,7 +553,7 @@ def _build_block_text_and_indent(block: dict) -> tuple[str, bool]:
     """dict 모드 블록 하나에서 줄 단위로 텍스트를 조립합니다.
     볼드로 표시된 글자 구간은 번역 후에도 살아남도록 마크다운(**...**)으로 감싸고,
     이 블록이 원문에서 첫 줄 들여쓰기가 적용된 문단인지 함께 판별합니다."""
-    line_texts = []
+    text, last = "", None
     line_x0s = []
     for line in block["lines"]:
         spans = line.get("spans", [])
@@ -559,10 +561,9 @@ def _build_block_text_and_indent(block: dict) -> tuple[str, bool]:
             continue
         line_text = _spans_to_bold_markdown(spans)
         if line_text.strip():
-            line_texts.append(line_text)
+            text += line_break(last, line) + line_text if last else line_text
+            last = line
             line_x0s.append(line["bbox"][0])
-
-    text = "\n".join(line_texts)
 
     is_indented = False
     if len(line_x0s) >= 2:
@@ -706,10 +707,7 @@ def _build_text(blocks: list) -> str:
         # 볼드 단어가 하이픈으로 줄바꿈되면 "**Perfor-**\n**mance**"처럼 되는데, 이 경우
         # 이음매의 마커만 제거해도 각 줄이 자기 완결적으로 감싸져 있었으므로 최종적으로
         # "**Performance**"로 올바르게 합쳐진다)
-        text = re.sub(r'-\*{0,2}\n\*{0,2}(\w)', r'\1', text)
-        # 단일 줄바꿈은 공백으로 (단락 내)
-        text = re.sub(r'(?<!\n)\n(?!\n)', ' ', text)
-        text = re.sub(r'\s+', ' ', text).strip()
+        text = flow_text(text)
         if text:
             if is_indented:
                 text = _INDENT_SENTINEL + text

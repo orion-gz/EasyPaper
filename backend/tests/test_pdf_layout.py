@@ -173,7 +173,8 @@ def test_scanned_page_uses_ocr_geometry(tmp_path, monkeypatch):
         assert needs_text_recovery(page)
         doc.save(path)
     raw = {'blocks': [{'bbox': [30, 70, 180, 90], 'lines': [{'bbox': [30, 70, 180, 90], 'wmode': 0,
-           'dir': [1, 0], 'spans': [{'text': 'Recovered sentence.', 'bbox': [30, 70, 180, 90], 'size': 10, 'flags': 0}]}]}]}
+           'dir': [1, 0], 'spans': [{'text': 'Recovered sentence.', 'bbox': [30, 70, 180, 90], 'size': 10, 'flags': 0,
+           'font': 'GlyphLessFont', 'origin': [30, 86]}]}]}]}
     monkeypatch.setattr('services.pdf_text_recovery.recover_text', lambda *args: raw)
     page = extract_pages(str(path), 'pymupdf')[0]
     assert page['text_recovery'] == 'ocr'
@@ -374,7 +375,8 @@ def test_mineru_text_absent_from_the_pdf_stays_unresolved(tmp_path):
 
 def test_ligature_letters_share_the_ligature_glyph_box():
     # PyMuPDF splits the "fi" ligature glyph into "f" plus a zero-width "i".
-    raw = {'blocks': [{'bbox': [10, 10, 30, 20], 'lines': [{'bbox': [10, 10, 30, 20], 'spans': [{'bbox': [10, 10, 30, 20], 'size': 10, 'chars': [
+    raw = {'blocks': [{'bbox': [10, 10, 30, 20], 'lines': [{'bbox': [10, 10, 30, 20], 'dir': [1, 0], 'spans': [
+        {'bbox': [10, 10, 30, 20], 'size': 10, 'flags': 0, 'font': 'F', 'origin': [10, 18], 'chars': [
         {'c': 'f', 'bbox': [10, 10, 16, 20]}, {'c': 'i', 'bbox': [16, 10, 16, 20]}, {'c': 'e', 'bbox': [16, 10, 21, 20]}]}]}]}]}
     [source] = native_blocks(None, raw)
     assert source['source_chars'] == [[10, 10, 16, 20], [10, 10, 16, 20], [16, 10, 21, 20]]
@@ -423,7 +425,7 @@ def test_glyphs_of_a_font_with_an_extreme_height_keep_to_their_own_line(tmp_path
 
 
 def test_an_extreme_font_height_without_outlines_falls_back_to_the_baseline():
-    span = {'bbox': [10, 80, 16, 130], 'size': 10, 'font': 'CMEX10', 'ascender': .77, 'descender': -2.96,
+    span = {'bbox': [10, 80, 16, 130], 'size': 10, 'font': 'CMEX10', 'ascender': .77, 'descender': -2.96, 'flags': 0, 'origin': [10, 100],
             'chars': [{'c': 'x', 'bbox': [10, 80, 16, 130], 'origin': [10, 100]}]}
     raw = {'blocks': [{'bbox': [10, 80, 16, 130], 'lines': [{'bbox': [10, 80, 16, 130], 'dir': [1, 0], 'spans': [span]}]}]}
     [source] = native_blocks(None, raw)
