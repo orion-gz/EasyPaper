@@ -151,3 +151,32 @@ def test_the_conditions_of_a_formula_with_cases_belong_to_it(tmp_path, pitch):
              ("0", 230, 140 + pitch), ("otherwise,", 244, 140 + pitch), ("(5)", 508, 140)]
     page = page_of(tmp_path, [(ABOVE, 72, 100), *cases, (BELOW, 72, 190)])
     assert page["text"].split("\n\n") == [ABOVE, "s(t) = { 1 if the neuron spikes 0 otherwise, (5)", BELOW]
+
+
+@pytest.mark.parametrize("replacement, text", [
+    (rb"(\\protect \\mathbf  {x}_i^e)", "where xi is the input of the model"),
+    (rb"(\040\040x_i)", "where xi is the input of the model"),
+    (b"(\xfe\xff\x00f\x00f\x00i)", "where ffi is the input of the model"),
+    (b"<FEFF006600660069>", "where ffi is the input of the model"),
+])
+def test_the_latex_source_stored_with_a_formula_is_not_its_text(tmp_path, replacement, text):
+    """Some papers store it as the text to copy. The viewer and the reader see the printed letters."""
+    path = tmp_path / "formula.pdf"
+    with fitz.open() as doc:
+        page = doc.new_page(width=595, height=842)
+        for word, x in (("where", 72), ("xi", 102), ("is the input of the model", 115)):
+            page.insert_text((x, 100), word, fontsize=10)
+        xref = page.get_contents()[1]
+        doc.update_stream(xref, b"/Span<</ActualText" + replacement + b">>BDC\n" + doc.xref_stream(xref) + b"\nEMC")
+        doc.save(path)
+    assert extract_pages(str(path), "pymupdf")[0]["text"] == text
+
+
+def test_a_page_with_a_missing_content_stream_keeps_its_text(tmp_path):
+    path = tmp_path / "damaged.pdf"
+    with fitz.open() as doc:
+        page = doc.new_page(width=595, height=842)
+        page.insert_text((72, 100), "The file ends too early", fontsize=10)
+        doc.xref_set_key(page.xref, "Contents", f"[{page.get_contents()[0]} 0 R 9999 0 R]")
+        doc.save(path)
+    assert extract_pages(str(path), "pymupdf")[0]["text"] == "The file ends too early"
