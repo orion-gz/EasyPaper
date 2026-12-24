@@ -26,8 +26,12 @@ shown. A stored result is always shown without a new AI call.
 
 - **Links between your papers**: when the citing paper has a ranking, its citation
   links show how the cited paper is used, why it is cited, its concepts and the
-  relevance. A more relevant link is drawn wider. Without a ranking a link keeps the
-  earlier rule-based description.
+  relevance. Without a ranking a link keeps the earlier rule-based description.
+- **Line width**: a stronger link between two papers is drawn wider, from 1 to 5
+  pixels. The strength is the relevance of a citation, or the score of a link by
+  domain, method, shared references or suggestion. Click a link to see its strength,
+  or a paper to see those of all its links. Citations without a ranking and links you
+  made yourself have no strength and keep a fixed width.
 - **Show related work**: select one paper and press the button to see those of its ten
   most related references that are not in your library. They are dashed, temporary
   nodes: they are not saved, do not count in the statistics and disappear when
