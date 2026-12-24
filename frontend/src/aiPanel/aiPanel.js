@@ -12,7 +12,7 @@ import { getModeSetting } from '../modeSettings.js'
 import { chatErrorCard } from './errorCard.js'
 import { createPanelState } from './panelState.js'
 import {
-  attachEvidenceToBubble, bindEvidenceCardPositioning, buildQuotedImagePayload, buildQuotedTextPayload, extractSelectionText, formatChatHtml,
+  attachEvidenceToBubble, bindEvidenceCardPositioning, buildQuotedImagePayload, buildQuotedTextPayload, escapeHtml, extractSelectionText, formatChatHtml,
   formatUserChatHtml, parseQuotedTextChatPayload, renderVerificationBadge,
 } from './chatFormat.js'
 import {
@@ -42,6 +42,28 @@ function pageRanges(pages) {
     else runs.push([page, page])
   }
   return runs.map(([first, last]) => first === last ? `${first}` : `${first}–${last}`).join(', ')
+}
+
+/**
+ * Write `html` into an answer bubble, leaving the leading blocks that did not change (and a widget
+ * after the text) alone: drawn anew on every token they would blink and lose their scroll position.
+ */
+function updateBlocks(bubble, html) {
+  const template = document.createElement('template')
+  template.innerHTML = html
+  const next = template.content
+  const end = bubble.querySelector(':scope > :is(.chat-a2ui-host, .a2ui-building-indicator)')
+  let node = bubble.firstChild
+  while (node !== end && next.firstChild?.isEqualNode(node)) {
+    next.firstChild.remove()
+    node = node.nextSibling
+  }
+  while (node !== end) {
+    const following = node.nextSibling
+    node.remove()
+    node = following
+  }
+  bubble.insertBefore(next, end)
 }
 
 const clampWidth = value => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Number(value) || DEFAULT_WIDTH))
@@ -332,7 +354,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   // `excluded`: reference documents the user took out of the shown target's questions.
   const contextOptions = target => ({ onScreen: !inline && keyOf(target) === focusedKey, excluded: state.get().excluded })
   const contextOf = target => ({ ...adapterFor(target).getContext(target, contextOptions(target)), excludedDocIds: [...state.get().excluded] })
-  const rerender = record => { if (isShown(record)) keepReadingPlace(renderThread) }
+  const rerender = record => { if (isShown(record)) keepReadingPlace(() => renderThread({ keep: true })) }
   // Instant: during the list's smooth scroll the position would not be at the end yet, and following would stop.
   const scrollMessages = top => messagesEl.scrollTo({ top, behavior: 'instant' })
   // Follow the answer only while the reader is at the end; someone who scrolled up is reading.
@@ -438,6 +460,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   function messageElement(target, record, message, index) {
     const adapter = adapterFor(target)
     const node = element('div', `chat-message ${message.role}`)
+    node.shownMessage = message
     if (message.id != null) node.dataset.messageId = message.id
     const bubble = element('div', 'message-bubble')
     applyLanguageAttributes(bubble, null, { autoDir: true })
@@ -563,32 +586,36 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const bubble = element('div', 'message-bubble')
     applyLanguageAttributes(bubble, null, { autoDir: true })
     node.append(bubble)
-    if (pending.text.trim() || pending.ui || pending.uiBuilding) {
-      if (pending.text.trim()) {
-        bubble.innerHTML = formatChatHtml(pending.text, { totalPages: pending.totalPages })
-      }
-      if (pending.ui && target && record) {
-        mountA2uiIntoBubble(bubble, target, record, pending.ui)
-      }
-      if (pending.uiBuilding) {
-        bubble.append(createA2uiBuildingIndicator(t))
-      }
-      return node
-    }
-    node.classList.add('temp-typing')
-    bubble.innerHTML = `<div class="typing-container" role="status" aria-live="polite">${SPINNER}<span class="typing-text"></span></div>`
-    bubble.querySelector('.typing-text').textContent = pending.queued ? t('chat:panel.waiting')
-      : pending.reading ? t('chat:panel.reading', { pages: pageRanges(pending.reading) }) : t('common:legacy.ui.1046')
+    fillPending(node, pending, target, record)
     return node
+  }
+
+  function fillPending(node, pending, target, record) {
+    const bubble = node.firstElementChild
+    const started = Boolean(pending.text.trim() || pending.ui || pending.uiBuilding)
+    node.classList.toggle('temp-typing', !started)
+    if (!started) {
+      const label = pending.queued ? t('chat:panel.waiting')
+        : pending.reading ? t('chat:panel.reading', { pages: pageRanges(pending.reading) }) : t('common:legacy.ui.1046')
+      updateBlocks(bubble, `<div class="typing-container" role="status" aria-live="polite">${SPINNER}<span class="typing-text">${escapeHtml(label)}</span></div>`)
+      return
+    }
+    updateBlocks(bubble, pending.text.trim() ? formatChatHtml(pending.text, { totalPages: pending.totalPages }) : '')
+    if (pending.ui && node.shownUi !== pending.ui) {
+      node.shownUi = pending.ui
+      mountA2uiIntoBubble(bubble, target, record, pending.ui)
+    }
+    const indicator = bubble.querySelector(':scope > .a2ui-building-indicator')
+    if (!pending.uiBuilding) indicator?.remove()
+    else if (!indicator || indicator !== bubble.lastElementChild) bubble.append(indicator || createA2uiBuildingIndicator(t))
   }
 
   function updatePending(record, target = state.current().target) {
     if (!isShown(record) || !record.pending) return
-    const next = pendingElement(record.pending, target, record)
     const current = messagesEl.querySelector('[data-pending]')
     keepReadingPlace(() => {
-      if (current) current.replaceWith(next)
-      else messagesEl.append(next)
+      if (current) fillPending(current, record.pending, target, record)
+      else messagesEl.append(pendingElement(record.pending, target, record))
     })
   }
 
@@ -699,18 +726,28 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     sendButton.title = sendButton.getAttribute('aria-label')
   }
 
-  function renderThread() {
-    cleanupA2uiSurfaces(messagesEl)
+  // `keep`: only the last turn changed, so the messages above it stay as they are. Drawing them
+  // anew would reload the visuals in them.
+  function renderThread({ keep = false } = {}) {
     const view = state.current()
+    const shown = new Map(keep ? [...messagesEl.children].map(node => [node.shownMessage, node]) : [])
     const nodes = []
     if (view.target) {
       const record = recordOf(view)
-      record.messages.forEach((message, index) => nodes.push(messageElement(view.target, record, message, index)))
+      record.messages.forEach((message, index) => nodes.push(shown.get(message) || messageElement(view.target, record, message, index)))
       if (record.pending) nodes.push(pendingElement(record.pending, view.target, record))
       if (record.error) nodes.push(errorElement(record))
       if (!nodes.length && record.loaded) nodes.push(starterElement(view.target))
     }
-    messagesEl.replaceChildren(...nodes.filter(Boolean))
+    for (const node of [...messagesEl.children]) {
+      if (nodes.includes(node)) {
+        node.querySelector(':scope > .suggested-questions')?.remove()  // they belong to the last answer only
+        continue
+      }
+      cleanupA2uiSurfaces(node)
+      node.remove()
+    }
+    messagesEl.append(...nodes.filter(node => node && !node.isConnected))
     scrollMessages(messagesEl.scrollHeight)
     const focused = focusMessageId != null && messagesEl.querySelector(`[data-message-id="${CSS.escape(String(focusMessageId))}"]`)
     if (focused) {
@@ -739,7 +776,9 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const pending = { text: '', queued: false, evidence: [], verification: null, ui: null, uiBuilding: false, totalPages: adapter.totalPages?.(target) || 0, token, stop: null, question, previous }
     const asked = record.messages.at(-1)
     record.pending = pending
-    renderThread()
+    const before = new Set(messagesEl.children)
+    renderThread({ keep: true })
+    for (const node of messagesEl.children) node.classList.toggle('is-new', !before.has(node))
     let conversationId = token.conversationId
     const finish = () => { state.endStream(token); if (record.pending === pending) record.pending = null }
     const fail = error => {
@@ -957,7 +996,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       autosize()
     }
     toast(t('chat:panel.stopped'), 'info')
-    renderThread()
+    renderThread({ keep: true })
   }
 
   // ── Composer ──

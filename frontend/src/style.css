@@ -3659,6 +3659,9 @@ body.light-theme .chat-messages::-webkit-scrollbar-thumb:hover {
   display: flex;
   flex-direction: column;
   max-width: 88%;
+}
+/* Only a turn that was just asked enters; the thread is drawn again far more often than it grows. */
+.chat-message.is-new {
   animation: chatBubbleFade 0.25s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 /* The evidence card is position:fixed, so the entrance transform must end at once.
