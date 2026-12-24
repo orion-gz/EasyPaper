@@ -2073,6 +2073,11 @@ _PHRASE_RE = re.compile(rf"(?:{_WORD}[\s,-]+){{2,}}{_WORD}", re.I)
 _CJK_PHRASE_RE = re.compile(r"(?:[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3].*?){5}")
 
 
+# "where k(0) = 1.", but not "loss = " or "Attention(Q".
+_SENTENCE_START_RE = re.compile(rf"(?=[^\W\d_]{{3}}){_WORD}[,:]?\s+[^\W_]", re.I)
+_LIST_MARKER_RE = re.compile(r"(?:[•◦▪‣–-]|\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)])\s", re.I)
+
+
 def _has_phrase(text: str) -> bool:
     """Whether a line holds a part of a sentence. Variables with an index ("xi yj zk") look like short words."""
     return bool(_CJK_PHRASE_RE.search(text)) or "\\" not in text and any(
@@ -2118,8 +2123,10 @@ def _formula_lines(number: tuple, group: set, column: Dict[tuple, List[float]], 
 
     `column` holds the printed boxes of the lines around it. The group may hold parts of the
     sentences above and below. A row of prose starts at or left of the formula, "if the neuron
-    spikes" does not. The last line of its paragraph can be too short for a phrase ("as in (a):").
-    Everything beyond a row of prose is no part of the formula either."""
+    spikes" does not. The last line of its paragraph can be too short for a phrase ("as in (a):"),
+    and so can a sentence below the formula ("where k(0) = 1."). They start where the prose starts,
+    or beside the marker of its list item. Everything beyond a row of prose is no part of the
+    formula either."""
     top, bottom = min(column[ln][1] for ln in group), max(column[ln][3] for ln in group)
     column = {ln: box for ln, box in column.items() if box[3] >= top - 4 and box[1] <= bottom + 4}
     middle = {ln: (box[1] + box[3]) / 2 for ln, box in column.items()}
@@ -2136,9 +2143,10 @@ def _formula_lines(number: tuple, group: set, column: Dict[tuple, List[float]], 
             begin, end = _row_span(ln, column, column[ln][3] - column[ln][1])
             if begin <= left + 2 and end > first:
                 prose.append(ln)
-    begins = {(other[0], p) for p in prose for other in column if beside(p, other)}
+    begins = {(other, p) for p in prose for other in column if beside(p, other)}
     prose += [ln for ln in group if ln not in main and ln[0] < left - 2 and any(
-        abs(ln[0] - x) <= 2 and _vertical_gap(column[p], column[ln]) <= 4 for x, p in begins)]
+        -2 <= ln[0] - other[0] <= (30 if _LIST_MARKER_RE.match(texts[other]) else 2)
+        and (_SENTENCE_START_RE.match(texts[ln]) or _vertical_gap(column[p], column[ln]) <= 4) for other, p in begins)]
 
     def outside(ln: tuple) -> bool:
         return ln not in main and any(

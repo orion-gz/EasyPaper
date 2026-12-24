@@ -80,8 +80,12 @@ def test_prose_right_below_a_formula_stays_prose(tmp_path):
     assert formula_in(page, 4) == "L = 1 N S i=1 f(x) - g(x), (4)"
 
 
+def moved_left(distance):
+    return [(text, x - distance, *rest) for text, x, *rest in FRACTION[:-1]] + FRACTION[-1:]
+
+
 # The same formula close to the left margin.
-LEFT = [(text, x - 120, *rest) for text, x, *rest in FRACTION[:-1]] + FRACTION[-1:]
+LEFT = moved_left(120)
 
 
 def formula_in(page, number):
@@ -111,6 +115,24 @@ def test_a_sentence_with_a_tall_symbol_above_a_formula_stays_prose(tmp_path):
 def test_the_short_last_line_of_the_paragraph_above_a_formula_stays_prose(tmp_path, last):
     page = page_of(tmp_path, [([ABOVE[:-1] + " and the", last], 72, 106), *LEFT, (BELOW, 72, 180)])
     assert formula_in(page, 4) == "L = 1 N S i=1 f(x) - g(x), (4)"
+
+
+@pytest.mark.parametrize("marker", ["2. ", "(a) ", "- "])
+def test_the_short_last_line_of_a_list_item_above_a_formula_stays_prose(tmp_path, marker):
+    indent = 72 + fitz.get_text_length(marker, fontsize=10)
+    page = page_of(tmp_path, [(marker + ABOVE[:-1] + " and the", 72, 106), ("becomes 0.2;", indent, 118), *moved_left(30), (BELOW, 72, 180)])
+    assert formula_in(page, 4) == "L = 1 N S i=1 f(x) - g(x), (4)"
+
+
+def test_a_short_sentence_with_a_formula_in_it_stays_prose(tmp_path):
+    page = page_of(tmp_path, [(ABOVE, 72, 118), *moved_left(30), ("where k(0) = 1.", 72, 168), (BELOW, 72, 186)])
+    assert formula_in(page, 4) == "L = 1 N S i=1 f(x) - g(x), (4)"
+
+
+def test_the_first_row_of_a_long_formula_may_start_at_the_margin(tmp_path):
+    rows = [("loss = f(x) + g(x) + h(x) + f(y) + g(y)", 72, 134), ("+ h(y) + f(z)", 200, 150), ("(6)", 508, 150)]
+    page = page_of(tmp_path, [(ABOVE, 72, 108), *rows, (BELOW, 72, 190)])
+    assert formula_in(page, 6) == "loss = f(x) + g(x) + h(x) + f(y) + g(y) + h(y) + f(z) (6)"
 
 
 @pytest.mark.parametrize("font, below", [("korea", "여기 이 값은 늘 같다."), ("china-s", "其中分母是一个批次的样本数。")])
