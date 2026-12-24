@@ -31,7 +31,7 @@ _UPPER = 'A-Z' + ''.join(chr(code) for code in range(0xC0, 0x250) if chr(code).i
 # Python counts two of them as letters. They must fit only one side of "letter or accent" inside a
 # repetition, or a run of them takes exponential time.
 _MARKS = _ACCENTS.replace('ˇ', '').replace('ˆ', '')
-SURNAME = rf"(?:[{_ACCENTS}]\s?)?[{_UPPER}](?:[^\W\d_]|[{_MARKS}'’‑-])+"
+SURNAME = rf"(?:[{_ACCENTS}]\s?)?[{_UPPER}](?:[^\W\d_]|[{_MARKS}'’‑\xad-])+"
 PARTICLES = r'(?:(?:van|von|der|den|de|del|della|di|da|dos|du|la|le|ten|ter|el|al|bin|ibn)\s+)*'
 # Co-authors may have a two-word surname: "Felleman and Van Essen 1991".
 _NAME = rf'{PARTICLES}{SURNAME}(?:\s+{SURNAME})?'
@@ -96,8 +96,13 @@ def _year_keys(surname: str, others: str, years: str) -> list[str]:
     return keys
 
 
+def _join_broken_names(text: str) -> str:
+    """Read a name broken at the end of a line, "Schul- man", as one word. The length stays the same."""
+    return re.sub(r'-(\s+)(?=([^\W\d_]))', lambda m: ('\xad' if m[2].islower() else '-') + '\xad' * len(m[1]), text)
+
+
 def _author_year_matches(text):
-    taken = []
+    text, taken = _join_broken_names(text), []
     for match in _PARENTHETICAL.finditer(text):
         keys = []
         for clause in match[1].split(';'):

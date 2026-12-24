@@ -19,7 +19,7 @@ const SUPERSCRIPT_RE = new RegExp(
 
 // PDFs often keep an accent as its own character next to the letter: "Aky¨urek".
 const ACCENTS = '¨´`ˇ˜¸ˆ˚˘˙˝˛\\u0300-\\u036f'
-const SURNAME = `(?:[${ACCENTS}]\\s?)?\\p{Lu}(?:[\\p{L}${ACCENTS}'’‑\\-])+`
+const SURNAME = `(?:[${ACCENTS}]\\s?)?\\p{Lu}(?:[\\p{L}${ACCENTS}'’‑\\u00ad\\-])+`
 const PARTICLES = '(?:(?:van|von|der|den|de|del|della|di|da|dos|du|la|le|ten|ter|el|al|bin|ibn)\\s+)*'
 const NAME = `${PARTICLES}${SURNAME}(?:\\s+${SURNAME})?`
 const YEAR = '(?:19|20)\\d{2}'
@@ -40,6 +40,11 @@ const NARRATIVE_RES = [
   new RegExp(`${WORD_START}${PARTICLES}(${SURNAME})(?:(?:${ET_AL}|${LAST_AUTHOR})(?:['’]s)?,?\\s*\\(?|(?:['’]s)?\\s*\\()\\s*(${YEARS})`, 'gu'),
   new RegExp(`${WORD_START}${PARTICLES}(${SURNAME})${MORE_AUTHORS}(?:${LAST_AUTHOR}|,${ET_AL})(?:['’]s)?,?\\s*\\(?\\s*(${YEARS})`, 'gu'),
 ]
+
+// Reads a name broken at the end of a line, "Schul- man", as one word. The length stays the same.
+function joinBrokenNames(text) {
+  return text.replace(/-(\s+)(?=(\p{L}))/gu, (_, space, next) => (/\p{Ll}/u.test(next) ? '\u00ad' : '-') + '\u00ad'.repeat(space.length))
+}
 
 function nameKey(surname) {
   const plain = surname.normalize('NFKD').replaceAll('’', "'").replaceAll('‑', '-').replace(/[^\p{L}'-]/gu, '')
@@ -138,8 +143,9 @@ export function findCitationMarkers(fullText, { refMap, style = null, isSuperscr
       .flatMap(match => itemMarkers(match[0], match.index)))
   }
   if (!style || style === 'author-year') {
-    add(clauseMarkers(fullText))
-    add(narrativeMarkers(fullText))
+    const text = joinBrokenNames(fullText)
+    add(clauseMarkers(text))
+    add(narrativeMarkers(text))
   }
   return found.sort((a, b) => a.start - b.start)
 }

@@ -17,6 +17,7 @@
  {"name":"narrative","style":"author-year","refs":["li2023"],"text":"Li and Wang (2023) proposed this.","keys":["li2023"]},
  {"name":"two word co-author","style":"author-year","refs":["felleman1991","delorme1999"],"text":"(Felleman and Van Essen 1991; Delorme, Gautrais, Van Rullen, & Thorpe, 1999)","keys":["felleman1991","delorme1999"]},
  {"name":"sentence adverb before two authors","style":"author-year","refs":["smith2020"],"text":"However, Smith and Jones (2020) disagree.","keys":["smith2020"]},
+ {"name":"a name broken at the end of a line","style":"author-year","refs":["schulman2017","banerjee2005","fridovich-keil2022"],"text":"PPO (Schul-\nman et al., 2017; Baner- jee & Lavie, 2005) and Fridovich-\nKeil et al. (2022)","keys":["schulman2017","banerjee2005","fridovich-keil2022"]},
  {"name":"two first authors","style":"author-year","refs":["fridovich-keil2022"],"text":"grids [Fridovich-Keil and Yu et al. 2022] and Fridovich-Keil and Yu et al. (2022)","keys":["fridovich-keil2022","fridovich-keil2022"]},
  {"name":"the second author tells two papers apart","style":"author-year","refs":["gu+goel2022","gu+gupta2022","gu+johnson2021"],"text":"(Gu, Goel, and Ré 2022; Gu, Gupta, et al. 2022) and Gu, Johnson, Goel, et al. (2021)","keys":["gu+goel2022","gu+gupta2022","gu+johnson2021"]},
  {"name":"the second author is not needed otherwise","style":"author-year","refs":["gu2022","li2023a"],"text":"(Gu and Goel 2022) and Li, Wang, and Xu (2023a)","keys":["gu2022","li2023a"]},
