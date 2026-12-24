@@ -795,6 +795,8 @@ export function createWorkspaceTabs(adapter) {
     }
     const focusedTabElId = tabGroupsEl.contains(document.activeElement) ? document.activeElement.closest('[data-tab-id]')?.dataset.tabId : null
     const currentSplit = store.split
+    // Emptying the lists can reset their scroll offset (WebKit does so after a drop).
+    const scrolled = [leftGroup.list, rightGroup.list].map(list => [list, list.scrollLeft])
     leftGroup.list.replaceChildren()
     rightGroup.list.replaceChildren()
     if (currentSplit) {
@@ -807,6 +809,7 @@ export function createWorkspaceTabs(adapter) {
         leftGroup.list.append(createTabItem(tab, index, null))
       }
     }
+    for (const [list, left] of scrolled) if (list.scrollLeft !== left) list.scrollLeft = left
     if (store.active) outlet.setAttribute('aria-labelledby', `workspace-tab-${encodeURIComponent(store.activeTabId)}`)
     const active = tabGroupsEl.querySelector('[aria-selected="true"]')
     if (focusedTabElId) tabGroupsEl.querySelector(`[data-tab-id="${CSS.escape(focusedTabElId)}"] [role="tab"]`)?.focus({ preventScroll: true })
