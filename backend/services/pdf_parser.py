@@ -7,7 +7,7 @@ from functools import lru_cache
 from html import unescape
 from typing import List, Dict, Any, Optional, Sequence, Tuple
 
-from services.pdf_layout import ascii_roman
+from services.pdf_layout import EQUATION_TAG_RE, ascii_roman
 
 
 def extract_pages(
@@ -1272,7 +1272,6 @@ _CAPTION_RE = re.compile(
 # 배제됨). 로마 숫자는 대문자만 인정한다(re.IGNORECASE를 안 씀) - 본문에
 # 흔한 "(i)", "(ii)" 같은 소문자 열거 표기를 수식 번호로 오인하지 않기 위함이다.
 _EQUATION_LINE_RE = re.compile(rf"\((\d{{1,3}}|{_ROMAN_NUMERAL_RE})\)\s*$")
-_EQUATION_TAG_RE = re.compile(r"\\tag\s*\*?\s*\{([^{}]*)\}")
 
 
 # ── Marker 엔진 연동 ──────────────────────────────────────────────────────
@@ -1504,7 +1503,7 @@ def _match_label_from_caption_text(caption_text: Optional[str]) -> "tuple[Option
 
 def _equation_label(text: str) -> Optional[str]:
     """Label of a displayed equation. MinerU writes its number as "\\tag{2}", Marker as "(2)"."""
-    tag = _EQUATION_TAG_RE.search(text)
+    tag = EQUATION_TAG_RE.search(text)
     if tag:
         number = re.sub(r"[\s()]", "", tag.group(1))
         return f"Equation {_normalize_caption_number(number)}" if re.fullmatch(_CAPTION_NUMBER_RE, number) else None

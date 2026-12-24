@@ -302,6 +302,10 @@ _NO_GLYPH = re.compile(r"</?su[bp]>|\\(?:left|right|math[a-z]+|boldsymbol|operat
                        r"|q?quad|tag|begin|end)\b|[\s{}$^_&\ue000]")
 
 
+# MinerU's number of a displayed formula.
+EQUATION_TAG_RE = re.compile(r"\\tag\s*\*?\s*\{([^{}]*)\}")
+
+
 def _same_row(box, other):
     shared = min(box[3], other[3]) - max(box[1], other[1])
     return shared > .3 * min(box[3] - box[1], other[3] - other[1])
@@ -425,6 +429,19 @@ def _glyph_stream(native):
     return "".join(value), owner, raw
 
 
+def _printed_number(tag, box, raw):
+    """The glyphs of the "(1)" that a formula with "\\tag{1}" has beside it, often outside its parser box."""
+    number, found = "(" + re.sub(r"[\s()]", "", tag.group(1)) + ")", []
+    for match in re.finditer(re.escape(number), "".join(char for char, *_ in raw)):
+        first, last = raw[match.start()][1], raw[match.end() - 1][1]
+        before = next((raw[r][1] for r in range(match.start() - 1, -1, -1) if not raw[r][0].isspace()), None)
+        # In "f(1)" and "as in (1)" something stands close in front of it.
+        apart = before is None or not _same_row(before, first) or not -1 <= first[0] - before[2] < (first[3] - first[1]) / 2
+        if apart and _same_row(first, box):
+            found.append((max(first[0] - box[2], box[0] - last[2], 0), range(*match.span())))
+    return min(found, key=lambda item: item[0])[1] if found else ()
+
+
 def _match_pieces(block, stream):
     """Map parser text that is not a verbatim substring of one PDF text block.
 
@@ -438,11 +455,15 @@ def _match_pieces(block, stream):
     """
     text, box = block.get("text", ""), block.get("bbox")
     value, owner, raw = stream
+    tag = EQUATION_TAG_RE.search(text)
+    number = _printed_number(tag, box, raw) if tag and valid_bbox(box) else ()
+    if number:
+        text = text[:tag.start()] + text[tag.end():]
 
     def inside(r):
         b = raw[r][1]
         x, y = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
-        return valid_bbox(box) and box[0] - 2 <= x <= box[2] + 2 and box[1] - 2 <= y <= box[3] + 2
+        return r not in number and valid_bbox(box) and box[0] - 2 <= x <= box[2] + 2 and box[1] - 2 <= y <= box[3] + 2
 
     def unique(probe, keep, times=1):
         hits, start = [], value.find(probe)
@@ -524,12 +545,14 @@ def _match_pieces(block, stream):
     chars = _fill_gaps(text, {offset: owner[g] for offset, g in glyph.items()}, raw, math, inside)
     if not any(chars):
         return False
+    if number:
+        chars[tag.start():tag.start()] = [_union([raw[r][1] for r in number])] * len(tag.group())
     block["source_chars"] = chars
     block["lines"] = []
     block["source_bbox"] = _union([c for c in chars if c])
     if not valid_bbox(box):
         block["bbox"] = block["source_bbox"]
-    return all(chars[offset] is not None for offset in normalized(text)[1])
+    return all(chars[offset] is not None for offset in normalized(block["text"])[1])
 
 
 def _reads_across(native):
