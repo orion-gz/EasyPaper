@@ -485,6 +485,8 @@ def highlighted(tmp_path, placements, blocks, src):
     ('The bound on this divergence is $\\mathcal { F } _ { t }$', ['The bound on this divergence is Ft']),
     # One letter the parser misread, and one it lost.
     ('Second sentence has QQQ word for thee.', ['Second sentence has xyzzy word for the e.']),
+    # An opening that the text itself repeats, beside letters the parser could not decode.
+    ('L = ( 1 - \ufffd\ufffd)L 1 + \ufffd\ufffdLD-SSIM (7)', ['L = (1 - k)L1 + kLD-SSIM (7)']),
 ])
 def test_a_sentence_covers_every_glyph_between_its_words(tmp_path, src, lines):
     placements = [(line, 40, 100 + 12 * i) for i, line in enumerate(lines)]

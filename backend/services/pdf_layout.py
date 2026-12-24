@@ -429,13 +429,13 @@ def _match_pieces(block, stream):
         x, y = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
         return valid_bbox(box) and box[0] - 2 <= x <= box[2] + 2 and box[1] - 2 <= y <= box[3] + 2
 
-    def unique(probe, keep):
+    def unique(probe, keep, times=1):
         hits, start = [], value.find(probe)
-        while start >= 0 and len(hits) < 2:
+        while start >= 0 and len(hits) <= times:
             if keep(start):
                 hits.append(start)
             start = value.find(probe, start + 1)
-        return hits[0] if len(hits) == 1 else -1
+        return hits[0] if len(hits) in (1, times) else -1
 
     pieces, last = [], 0
     for match in [*_MATH.finditer(text), None]:
@@ -478,7 +478,8 @@ def _match_pieces(block, stream):
                 if prev is not None and i == 0:
                     p = value.find(probe, prev + 1, prev + 1 + gap + size)
                 elif prev is None:
-                    p = unique(probe, lambda q: inside(owner[q]))
+                    # Letters that the text itself repeats open it where they are printed first.
+                    p = unique(probe, lambda q: inside(owner[q]), normalized(text)[0].count(probe))
                 if p < 0 and size >= 12:
                     p = unique(probe, lambda q: True)
                 if p >= 0:
