@@ -94,10 +94,10 @@ _LETTERED_APPENDIX_RE = re.compile(r"^\*\*A[.:]?(?:\*\*\s+\*\*|\s+)[A-Z].*\*\*$"
 # 온다는 차이가 있어, 콤마 뒤에 이름이 이어질 때만 항목 시작으로 인정한다. "Below, we
 # provide ..." 같은 부록의 문장도 같은 이유로 걸러진다(그 대가로 저자 이니셜 없이 "Google, 2023."처럼 곧장 연도가 오는
 # 극히 드문 기관 저자 항목은 놓칠 수 있음).
-_AUTHOR_YEAR_SURNAME_WORD_SRC = r"[A-ZÀ-Ö][A-Za-zÀ-ÖØ-öø-ÿ\-']*"
+_AUTHOR_YEAR_SURNAME_WORD_SRC = rf"[{_UPPER}](?:[^\W\d_]|[{_MARKS}'’‑-])*"  # "Cireşan", "O’Connor", "Marˆcelja"
 _AUTHOR_YEAR_SURNAME_SRC = (
     "(" + _AUTHOR_YEAR_SURNAME_WORD_SRC + ")"
-    r"(?:\s" + _AUTHOR_YEAR_SURNAME_WORD_SRC + r")*"
+    r"(?:\s" + PARTICLES + _AUTHOR_YEAR_SURNAME_WORD_SRC + r")*"  # "Van der Maaten"
 )
 _AUTHOR_YEAR_SURNAME_END_SRC = rf",\s(?=[{_UPPER}{_ACCENTS}]|et\s|and\s|van\s|von\s|de\s|der\s)"
 # 항목 경계 자체를 텍스트 전체에서 찾을 때 쓴다(_parse_author_year_entries 참고) -
@@ -125,6 +125,12 @@ _SURNAME_FIRST_BOUNDARY_RE = re.compile(
     # 앞 항목이 URL처럼 마침표 없이 끝나면 문단 경계에 기댄다. 줄이 바뀐 제목과 구분하려고
     # 쉼표 뒤가 대문자일 때만 인정한다.
     r"|(?<![,&])\n(?=" + _SURNAME_FIRST_SRC + r",\s[" + _UPPER + r"]))"
+)
+
+# "DeepMind. Gemini Diffusion, 2025."에는 저자임을 알려 줄 쉼표도 이니셜도 없다. 제목의 문장과 모양이
+# 같으므로 본문이 인용한 기관일 때만 항목의 시작으로 본다(_split_organisations).
+_ORGANISATION_RE = re.compile(
+    rf"(?:^|(?<=[.!?,\d])\s)(?={_NOT_AUTHOR_SRC}{SURNAME}(?:\s(?:and\s)?{SURNAME}){{0,3}}\.\s)"
 )
 
 # 이름이 성보다 먼저 오는 목록: "Josh Achiam, Steven Adler, et al. Gpt-4 technical report. 2023."
@@ -291,11 +297,15 @@ def _clean_bibliography(text: str) -> str:
     return '\n'.join(filter(None, (re.sub(r'\s+', ' ', paragraph).strip() for paragraph in paragraphs)))
 
 
+def _without_page_number(line: str) -> str:
+    return re.sub(r"^\d+\s+|\s+\d+$", "", line.strip())
+
+
 def _running_heads(pages: List[dict]) -> set[str]:
     """Lines printed at the top or bottom of three or more pages, such as "Under review at ..."."""
     counts: Counter[str] = Counter()
     for page in pages:
-        lines = [line.strip() for line in (page.get("text") or "").splitlines() if line.strip()]
+        lines = [_without_page_number(line) for line in (page.get("text") or "").splitlines() if line.strip()]
         counts.update({*lines[:1], *lines[-1:]})
     return {line for line, count in counts.items() if count >= 3 and re.search(r"[^\W\d_]{4}", line)
             and _match_section_header_prefix(line) is None}
@@ -319,7 +329,7 @@ def _parse_references(pages: List[dict]) -> ReferenceList:
     body, lists, heads = [], {}, _running_heads(pages)
     for page_num, _section, bibliography, text in document_regions(pages):
         if bibliography:
-            text = '\n'.join(line for line in text.split('\n') if line.strip() not in heads)
+            text = '\n'.join(line for line in text.split('\n') if _without_page_number(line) not in heads)
             lists.setdefault(bibliography, []).append((page_num, _clean_bibliography(text)))
         else:
             body.append(text)
@@ -435,14 +445,15 @@ def _split_at(text: str, boundary: "re.Pattern") -> list[tuple[int, str]]:
     2단 레이아웃 논문은 여러 항목이 줄바꿈 없이 한 블록으로 추출되는 경우가 흔하므로,
     물리적 줄이 아니라 저자 이름이 시작되는 모양 자체를 텍스트 전체에서 찾는다."""
     # Boundaries that only look ahead end where the entry starts; the others name the entry itself.
-    starts = sorted({m.start("entry") if m.lastgroup == "entry" else m.end() for m in boundary.finditer(text)})
+    starts = {m.start("entry") if m.lastgroup == "entry" else m.end() for m in boundary.finditer(text)}
+    starts = sorted(starts | {0} if _ORGANISATION_RE.match(text) else starts)
     return [(start, re.sub(r"\s+", " ", text[start:end]).strip())
             for start, end in zip(starts, starts[1:] + [len(text)])]
 
 
 def _entry_keys(text: str, surname_first: bool) -> list[str]:
     """Every key this entry could be cited by, the most likely one first. Empty without a year."""
-    if surname_first and not _AUTHOR_YEAR_ENTRY_START_RE.match(text):
+    if surname_first and not (_AUTHOR_YEAR_ENTRY_START_RE.match(text) or _ORGANISATION_RE.match(text)):
         return []
     printed = _YEAR_RE.search(text)
     years = [printed[1] or printed[2]] if printed else []
@@ -486,6 +497,18 @@ def _second_author_keys(segments, options, cited) -> tuple[dict[int, str], set[s
     return keys, unclear
 
 
+def _split_organisations(segments: list[tuple[int, str]], cited: set[str]) -> Iterator[tuple[int, str]]:
+    for start, text in segments:
+        begin = 0
+        for match in _ORGANISATION_RE.finditer(text):
+            keys = _entry_keys(text[match.end():match.end() + _MAX_ENTRY_LENGTH], False)
+            # Before the year of an entry such a word is its title.
+            if cited.intersection(keys) and _ANY_YEAR_RE.search(text, begin, match.start()):
+                yield start + begin, text[begin:match.start()]
+                begin = match.end()
+        yield start + begin, text[begin:]
+
+
 def _key_entries(segments: list[tuple[int, str]], surname_first: bool, cited: set[str],
                  numbers: Optional[list[str]] = None):
     """Key each entry by the surname and year its own body uses.
@@ -496,7 +519,7 @@ def _key_entries(segments: list[tuple[int, str]], surname_first: bool, cited: se
     """
     cited = {form for key in cited for form in key_forms(key)}
     joined: list[tuple[int, str]] = []
-    for start, text in segments:
+    for start, text in segments if numbers else _split_organisations(segments, cited):
         # A title or a publisher can look like an author and cut an entry before its year.
         cut_off = not numbers and joined and not _ANY_YEAR_RE.search(joined[-1][1])
         if cut_off and not cited.intersection(_entry_keys(text, surname_first)):
@@ -636,15 +659,21 @@ def load_reference_list(doc: dict, cached_only: bool = False) -> Optional[dict]:
     from services.pdf_parser import extract_pages
     from services.reparse import load_document_pages
 
-    # Until v3 a bibliography that the parser had dropped was stored as an empty list.
-    for suffix in ("v3", "v2"):
+    def stored(suffix: str) -> Optional[dict]:
         try:
-            cached = json.loads(get_page_insight(doc["id"], 0, "reference_list", suffix=suffix) or "null")
+            return json.loads(get_page_insight(doc["id"], 0, "reference_list", suffix=suffix) or "null")
         except ValueError:
-            continue
-        if cached and (cached["references"] or suffix == "v3"):
-            return cached
+            return None
+
+    if current := stored("v3"):
+        return current
     pdf_path = get_pdf_path(doc["id"])
+    # Until v3 entries were missed, and a bibliography that the parser had dropped was stored as an empty
+    # list. Such a list is read again unless that means running the parser, which can take minutes.
+    older = stored("v2")
+    older = older if older and older["references"] else None
+    if older and not (pdf_path and get_cached_pages(doc["id"], pdf_path)):
+        return older
     if not pdf_path:
         raise FileNotFoundError(doc["id"])
     try:
@@ -659,6 +688,8 @@ def load_reference_list(doc: dict, cached_only: bool = False) -> Optional[dict]:
         if doc.get("parser_engine") in {"marker", "mineru"}:
             raise RuntimeError(f"{doc['parser_engine']} 파서 실행 실패: {exc}") from exc
         parsed = ReferenceList()
+    if older and not parsed.entries:
+        return older
     result = {"references": parsed.entries, "style": parsed.style, "start_page": parsed.start_page}
     if parsed.entries or not cached_only:
         save_page_insight(doc["id"], 0, "reference_list", json.dumps(result, ensure_ascii=False), suffix="v3")

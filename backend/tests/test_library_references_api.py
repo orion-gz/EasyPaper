@@ -191,6 +191,25 @@ def test_bibliography_missing_from_the_model_text_is_read_from_the_pdf(isolated_
     load.assert_called_once()
 
 
+def test_a_list_from_older_rules_is_read_again_only_from_stored_pages(isolated_dirs, tmp_path):
+    """예전 규칙은 항목을 빠뜨렸다. 저장된 본문이 있으면 다시 읽고, 없으면 PDF를 다시 분석하지 않고 그대로 쓴다."""
+    from services.reference_parser import load_reference_list
+    doc, pdf_path = _model_doc(isolated_dirs, tmp_path)
+    before = {"jones2021": "Jones, B. Tree papers. 2021. O’Connor, P. Spiking papers. 2016."}
+    isolated_dirs["db"].db_save_page_insight("doc-1", 0, "reference_list", _stored(before, "author-year", 2), suffix="v2")
+    pages = [{"page_num": 1, "text": "Trees (Jones, 2021) and spikes (O’Connor, 2016) are useful."},
+             {"page_num": 2, "text": f"References\n\n{before['jones2021']}"}]
+
+    with patch("services.library.get_pdf_path", return_value=pdf_path), \
+         patch("services.reparse.load_document_pages", return_value=pages) as load:
+        assert load_reference_list(doc)["references"] == before
+        load.assert_not_called()
+        with patch("services.cache.get_cached_pages", return_value=_MODEL_PAGES):  # without the bibliography
+            assert load_reference_list(doc, cached_only=True)["references"] == before
+        with patch("services.cache.get_cached_pages", return_value=pages):
+            assert sorted(load_reference_list(doc)["references"]) == ["jones2021", "o'connor2016"]
+
+
 def test_a_document_without_a_bibliography_is_read_only_once(isolated_dirs, tmp_path):
     from services.reference_parser import load_reference_list
     doc, pdf_path = _model_doc(isolated_dirs, tmp_path, entries=())
