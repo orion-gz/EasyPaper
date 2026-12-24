@@ -7,6 +7,8 @@ extract_pdf_images()는 페이지마다 find_tables()/get_drawings() 등을 두
 
 import os
 
+import fitz
+
 from services.cache import get_cached_images, save_images_cache, clear_all_images_cache
 
 
@@ -97,3 +99,26 @@ def test_new_equation_rules_keep_model_based_results(isolated_dirs, tmp_path):
         path = Path(_images_cache_path('doc-1'))
         path.write_text(json.dumps({**json.loads(path.read_text()), "images_label_version": IMAGES_LABEL_VERSION}))
         assert get_cached_images('doc-1', str(pdf_path), engine, "1") == expected
+
+
+def test_older_model_results_are_relabelled_from_the_saved_pages(isolated_dirs, tmp_path):
+    """라벨 규칙이 바뀌면 Marker/MinerU 결과는 모델을 다시 돌리지 않고 저장된 페이지와 PDF로 고친다."""
+    import json
+    from pathlib import Path
+    from services.cache import IMAGES_LABEL_VERSION, _images_cache_path, save_pages_cache
+
+    pdf_path = tmp_path / 'doc.pdf'
+    with fitz.open() as doc:
+        doc.new_page(width=500, height=500)
+        doc.save(pdf_path)
+    save_pages_cache('doc-1', str(pdf_path), [{"page_num": 1, "text": "x", "parser_engine": "mineru", "blocks": [
+        {"text": "$$\nx = y \\tag{7}\n$$", "type": 0, "role": "body", "bbox": [100, 200, 300, 240]}]}], "mineru", "1")
+    old = {"page": 1, "left": 10, "top": 20, "width": 20, "height": 4, "label": None, "caption": None}
+    save_images_cache('doc-1', str(pdf_path), [old], "mineru", "1")
+    path = Path(_images_cache_path('doc-1'))
+    path.write_text(json.dumps({**json.loads(path.read_text()), "images_label_version": 5}))
+
+    expected = [{**old, "label": "Equation 7"}]
+    assert get_cached_images('doc-1', str(pdf_path), "mineru", "1") == expected
+    assert json.loads(path.read_text())["images_label_version"] == IMAGES_LABEL_VERSION
+    assert get_cached_images('doc-1', str(pdf_path), "mineru", "1") == expected

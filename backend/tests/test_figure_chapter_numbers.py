@@ -69,7 +69,7 @@ def test_caption_does_not_accept_partial_identifiers(text):
 
 
 def test_unlabelled_engine_figures_recover_adjacent_textbook_captions(tmp_path):
-    from services.pdf_parser import _attach_pdf_figure_captions
+    from services.pdf_parser import _label_engine_regions
 
     path = tmp_path / "chapter.pdf"
     regions = []
@@ -78,9 +78,9 @@ def test_unlabelled_engine_figures_recover_adjacent_textbook_captions(tmp_path):
             page = doc.new_page(width=500, height=500)
             page.insert_htmlbox(fitz.Rect(40, 169, 400, 210), label + "  ♦  Textbook diagram")
             regions.append(dict(page=page_num, left=5, top=10, width=70, height=24,
-                                label=None, caption=None, _figure=True))
+                                label=None, caption=None, _equation=False))
         doc.save(path)
-    assert [r["label"] for r in _attach_pdf_figure_captions(path, regions)] == [
+    assert [r["label"] for r in _label_engine_regions(path, regions)] == [
         "Figure 1.1", "Figure 1.2"]
 
 
