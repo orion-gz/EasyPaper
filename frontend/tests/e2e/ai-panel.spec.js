@@ -563,6 +563,48 @@ test('a live answer is replaced when the final checks change it', async ({ page 
   await expect(assistant(page)).toHaveCount(1)
 })
 
+test('an answer grows in place: nothing on screen is drawn anew or fades in again', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page, { conversations: [{ ...convA, messages: [{ id: 1, role: 'user', content: 'Old question' }, { id: 2, role: 'assistant', content: 'Old answer' }] }] })
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  const thread = page.locator('#ai-panel-messages')
+  await expect(thread).toContainText('Old answer')
+  await controlChatStream(page)
+  // Every element that leaves the thread, and every entrance that runs on something other than the new turn.
+  await thread.evaluate(list => {
+    window.__removed = []
+    new MutationObserver(records => records.forEach(record => window.__removed.push(...[...record.removedNodes].map(node => node.textContent.trim()))))
+      .observe(list, { childList: true, subtree: true })
+  })
+  const removed = () => page.evaluate(() => window.__removed.splice(0).filter(Boolean))
+  const fading = () => thread.evaluate(list => [...list.children].filter(node => node.getAnimations().length).map(node => node.textContent.trim()))
+  const push = frames => page.evaluate(text => window.__pushChat(text), sse(frames))
+
+  await ask(page, 'New question')
+  await expect(thread.locator('[data-pending]')).toBeVisible()
+  expect((await fading()).filter(text => text.includes('Old'))).toEqual([])
+  expect(await removed()).toEqual([])
+  await push([['answer', { delta: 'First **part** with $x^2$.\n\nSecond' }]])
+  await expect(thread).toContainText('Second')
+  await expect.poll(fading).toEqual([])
+  await removed()
+
+  for (const word of ['paragraph', 'keeps', 'growing']) {
+    await push([['answer', { delta: ` ${word}` }]])
+    await expect(thread).toContainText(word)
+    expect(await fading()).toEqual([])
+  }
+  // Only the paragraph being written is replaced.
+  expect(await removed()).toEqual(['Second', 'Second paragraph', 'Second paragraph keeps'])
+
+  await push([['done', { answer_message_id: 7 }]])
+  await expect(thread.locator('[data-pending]')).toHaveCount(0)
+  expect(await fading()).toEqual([])
+  expect((await removed()).filter(text => text.includes('Old'))).toEqual([])
+  await expect(assistant(page)).toHaveCount(2)
+})
+
 test('opening a paper enters its most recent conversation', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const older = { ...convA, id: 'conv-a-old', title: 'Older', last_message_at: '2026-11-01T00:00:00Z', messages: [] }
