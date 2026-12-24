@@ -79,7 +79,7 @@ import { applyDesktopUpdate } from './desktopUpdate.js'
 import { renderReleaseNotes, installReleaseNotesLinks } from './releaseNotes.js'
 import './styles/release-notes.css'
 import { pageCoordinates } from './pdfCoordinates.js'
-import { mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange, sentenceCharParts, contiguousSentenceBounds, fillUnmappedRanges, equationPieces, equationBlocks, equationDisplayRect, isFormulaText } from './pdfSentenceGeometry.js'
+import { mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange, sentenceCharParts, contiguousSentenceBounds, inSmallGap, fillUnmappedRanges, equationPieces, equationBlocks, equationDisplayRect, isFormulaText } from './pdfSentenceGeometry.js'
 import './styles/shell.css'
 import './styles/library-page.css'
 import './styles/research-graph.css'
@@ -19671,11 +19671,12 @@ function findSentenceAtChar(charIdx, sentenceRanges) {
       }
     }
   }
-  return best;
+  return best ?? sentenceRanges.find(r => r.sourceMapping && inSmallGap(r, charIdx)) ?? null;
 }
 
 // 마우스 위치로부터 대략적인 charIdx를 추정 (caretRangeFromPoint 또는 비율 계산 폴백)
-function estimateCharIdxFromPoint(x, y, vtm) {
+// caret은 글자 사이의 위치라서 글자의 오른쪽 절반에서는 다음 글자를 가리킨다. 드래그 범위의 경계에만 쓴다.
+function estimateCharIdxFromPoint(x, y, vtm, { caret = false } = {}) {
   // 방법 1: caretRangeFromPoint / caretPositionFromPoint
   // 단, caretRangeFromPoint는 마우스 바로 아래가 아닌 인접 스팬이나 다른 줄의
   // 텍스트 노드로 스냅될 수 있으므로, 반환된 노드의 실제 바운딩 박스 근처에
@@ -19694,7 +19695,7 @@ function estimateCharIdxFromPoint(x, y, vtm) {
     if (nr) {
       const rect = getNodeClientRect(nr.node);
       if (!rect || (x >= rect.left - 8 && x <= rect.right + 8 && y >= rect.top - 6 && y <= rect.bottom + 6)) {
-        return nr.start + offset;
+        return nr.start + (caret ? offset : letterAtCaret(nr.node, offset, x, y));
       }
     }
   }
@@ -19730,7 +19731,7 @@ function estimateCharIdxFromPoint(x, y, vtm) {
           const distance = Math.abs(x - centerX);
           if (distance < bestDistance) { best = item; bestDistance = distance; }
         }
-        if (best) return nr.start + best.offset + (x > rect.left + (best.left + best.width / 2) * rect.width ? 1 : 0);
+        if (best) return nr.start + best.offset + (caret && x > rect.left + (best.left + best.width / 2) * rect.width ? 1 : 0);
         return nr.start;
       }
       // 같은 줄 내 기호/수식 스팬 사이의 좁은 빈틈에 마우스가 위치한 경우
@@ -19744,6 +19745,17 @@ function estimateCharIdxFromPoint(x, y, vtm) {
     } catch(e) { /* no-op */ }
   }
   return closestGapIdx;
+}
+
+// caret 앞뒤의 두 글자 중 포인터 아래에 있는 글자
+function letterAtCaret(node, offset, x, y) {
+  if (offset === 0) return 0
+  if (offset >= node.length) return node.length - 1
+  const range = document.createRange()
+  range.setStart(node, offset - 1)
+  range.setEnd(node, offset)
+  const { left, right, top, bottom } = range.getBoundingClientRect()
+  return x >= left && x <= right && y >= top && y <= bottom ? offset - 1 : offset
 }
 
 // DOM Range(사용자가 실제로 드래그해서 선택한 범위)의 시작/끝 지점을 VTM
@@ -19766,7 +19778,7 @@ function getVtmCharRangeFromSelection(range, vtm) {
       rect = el ? el.getBoundingClientRect() : null;
     }
     if (!rect) return -1;
-    return estimateCharIdxFromPoint(rect.left, rect.top + rect.height / 2, vtm);
+    return estimateCharIdxFromPoint(rect.left, rect.top + rect.height / 2, vtm, { caret: true });
   }
 
   const startIdx = resolveOffset(range.startContainer, range.startOffset, false);

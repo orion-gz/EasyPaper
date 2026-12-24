@@ -458,10 +458,20 @@ export function sentenceCharParts(range) {
   return result
 }
 
+// Big operators are drawn off their line, and the width of a letter is only estimated, so a letter can miss its
+// glyph box. A few such letters, with the blanks around them, do not cut a sentence.
+const SMALL_GAP = 7
+
+export function inSmallGap({ charParts = [] }, index) {
+  return charParts.some((part, i) => i && index >= charParts[i - 1].end && index < part.start
+    && part.start - charParts[i - 1].end <= SMALL_GAP)
+}
+
 export function contiguousSentenceBounds(range, fullText) {
   const parts = sentenceCharParts(range)
   if (!parts.length || parts.at(-1).end > fullText.length) return null
-  if (parts.some((part, index) => index && fullText.slice(parts[index - 1].end, part.start).trim())) return null
+  if (parts.some((part, index) => index && part.start - parts[index - 1].end > SMALL_GAP
+    && fullText.slice(parts[index - 1].end, part.start).trim())) return null
   return { start: parts[0].start, end: parts.at(-1).end }
 }
 
