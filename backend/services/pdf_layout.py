@@ -12,6 +12,8 @@ import math
 import re
 import unicodedata
 
+from services.pdf_paragraphs import flow_text, join_lines, line_break
+
 RULE_VERSION = "2"
 DIRECTIONS = {"ltr", "rtl", "vertical-rl", "vertical-lr"}
 SEPARATE = {"figure", "table", "equation", "caption", "footnote", "header", "footer", "page_number"}
@@ -114,6 +116,7 @@ def native_blocks(page, raw=None, formulas=()):
     if formulas:
         from services.pdf_parser import _formulas_apart
         raw["blocks"] = _formulas_apart(raw["blocks"], formulas)
+    raw["blocks"] = join_lines(raw["blocks"])
     # Some producers put multiple columns into one PDF text block. Separate
     # disconnected horizontal line intervals before assigning stable IDs.
     expanded = []
@@ -131,7 +134,9 @@ def native_blocks(page, raw=None, formulas=()):
             else:
                 components.append([line])
         for group in components:
-            expanded.append({**block, "lines": sorted(group, key=lambda line: (line["bbox"][1], line["bbox"][0])),
+            # The lines of one column keep their order, as in the text of the page.
+            expanded.append({**block, "lines": lines if len(components) == 1 else
+                             sorted(group, key=lambda line: (line["bbox"][1], line["bbox"][0])),
                              "bbox": [min(l["bbox"][0] for l in group), min(l["bbox"][1] for l in group),
                                       max(l["bbox"][2] for l in group), max(l["bbox"][3] for l in group)]})
     raw["blocks"] = expanded
@@ -140,7 +145,7 @@ def native_blocks(page, raw=None, formulas=()):
         if not block.get("lines"):
             continue
         text, chars, lines = "", [], []
-        for line in block["lines"]:
+        for index, line in enumerate(block["lines"]):
             start = len(text)
             for span in line.get("spans", []):
                 oversized = _oversized(span) and line.get("dir", [1, 0])[0] > .99
@@ -161,8 +166,9 @@ def native_blocks(page, raw=None, formulas=()):
             lines.append({"start": start, "end": len(text), "bbox": list(line["bbox"]),
                           "wmode": line.get("wmode", 0), "dir": line.get("dir", [1, 0]),
                           "font_size": max((span.get("size", 0) for span in line.get("spans", [])), default=0)})
-            text += "\n"
-            chars.append(None)
+            space = line_break(line, block["lines"][index + 1]) if index + 1 < len(block["lines"]) else "\n"
+            text += space
+            chars.extend([None] * len(space))
         result.append({"text": text.rstrip(), "bbox": list(block["bbox"]),
                        "source_chars": chars[:len(text.rstrip())], "lines": lines})
     return result
@@ -652,8 +658,7 @@ def normalize_page(page, native, width, height, revision, resolve=None):
                              block["bbox"][2] * width / 1000, block["bbox"][3] * height / 1000]
         if page.get("parser_engine") == "pymupdf" or block.get("coordinate_space") == "unrotated-top-left":
             block["source_text"] = block.get("text", "")
-            text = re.sub(r'-\*{0,2}\n\*{0,2}(\w)', r'\1', block["source_text"])
-            text = re.sub(r'\s+', ' ', text).strip()  # as in the text of the page
+            text = flow_text(block["source_text"])  # as in the text of the page
             if block.get("is_indented"):
                 text = "\ue000" + text
             block["text"] = text

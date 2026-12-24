@@ -1,0 +1,280 @@
+"""Paragraphs that MuPDF cuts into several text blocks.
+
+MuPDF starts a block at every line more than 1.4 text heights below the last one, the usual distance in Korean, Chinese
+and Japanese papers and in manuscripts. It also starts one at a line that begins further left or right than the last
+one, as after the indented first line of a paragraph or the first line of a list item, and at a raised letter. Each
+piece became a paragraph of its own, and the sentence across them became two.
+"""
+from __future__ import annotations
+
+import re
+from bisect import bisect_left
+from collections import Counter
+from itertools import pairwise
+
+_MUPDF_LIMIT = 1.4
+_WIDE = "\u2e80-\u303f\u3041-\u30ff\u3400-\u9fff\uf900-\ufaff\uff01-\uff60"  # Chinese and Japanese, set without spaces
+_RTL_RE = re.compile("[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]")
+_WORD_RE = re.compile(r"[\u3041-\u30ff\u3400-\u9fff\uac00-\ud7a3]|[^\W\d_]{3,}")
+_SENTENCE_END_RE = re.compile(r"[.．。!！?？:：][\"'”’」』)）\]］]*\s*$")
+_BULLET_RE = re.compile(r"\s*(?:[•◦▪‣※❖\uf020-\uf0ff]|\d{1,3}:\s)")  # "12: return x" is a line of an algorithm
+_ITEM_RE = re.compile(r"\s*([•◦▪‣※❖·・–-](?=\s*\S)|[\[(（［]\s*(?:\d{1,3}|[A-Za-z]|[ivx]{1,4}|[가-힣]|[^\W\d][^\]］)）]{1,30}\d\d[a-z]?)\s*[\])）］]"
+                      r"|(?:\d{1,3}|[a-z])[.)．](?=\s*\D)|(?:\d{1,2}|[A-Z])[.．](?:\d{1,2}[.．]){0,2}\d{1,2}[.．]?(?=\s+\D)|[①-⑳])")
+_CONTENTS_RE = re.compile(r"(?:[.．·・…]\s*){4,}[\divxl]*\s*$", re.I)
+
+
+def flow_text(text):
+    """A paragraph on one line. Chinese and Japanese lines go on without a space, a cut word without its hyphen."""
+    text = re.sub(r"-\*{0,2}\n\*{0,2}(\w)", r"\1", text)
+    text = re.sub(rf"(?<=[{_WIDE}])(\**)\n(\**)(?=[{_WIDE}])", r"\1\2", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def line_break(line, other):
+    """What stands between two lines of a block. Cells of one table row are lines too and keep a space between them."""
+    a, b = line["bbox"], other["bbox"]
+    same_row = min(a[3], b[3]) - max(a[1], b[1]) > .5 * min(a[3] - a[1], b[3] - b[1])
+    return " \n" if same_row and b[0] - a[2] > .5 * (a[3] - a[1]) else "\n"
+
+
+def join_lines(blocks):
+    """Make one block of the lines of each paragraph."""
+    units = [_rows(block, at) for at, block in enumerate(blocks)
+             if block.get("lines") and not block.get("role") and all(line["dir"][0] > .99 for line in block["lines"])]
+    units = sorted((rows for rows in units if rows), key=lambda rows: rows[0]["base"])
+    if all(row["code"] for rows in units for row in rows):  # a typewriter or OCR wrote the page
+        for row in (row for rows in units for row in rows):
+            row["code"] = False
+    units = _finish_rows(units)
+    pairs = [pair for rows in units for pair in pairwise(rows)]
+    step = _regular_distance(pairs + [(units[i][-1], units[j][0]) for i, j in _next_units(units, 3).items()])
+    below = _next_units(units, step)
+    ends = Counter(2 * round(row["box"][2] / 2) for rows in units for row in rows if _width(row) >= 14 * row["size"])
+    edges = [x for x, count in ends.items() if count >= max(3, .1 * sum(ends.values()))]
+    result = {(at, 0): block for at, block in enumerate(blocks)}
+    for head in set(range(len(units))) - set(below.values()):
+        chain = [head]
+        while chain[-1] in below:
+            chain.append(below[chain[-1]])
+        paragraphs = _paragraphs([units[i] for i in chain], edges, step)
+        for order, rows in enumerate(paragraphs):
+            block = blocks[rows[0]["blocks"][0]]
+            # Links are often printed after the rest of their row. A formula and a note in the margin keep their order.
+            lines = [line for row in rows for line in (sorted(row["lines"], key=lambda line: line["bbox"][0])
+                                                       if row["level"] and (len(rows) == 1 or not _is_apart(row)) else row["lines"])]
+            if len(lines) == len(block["lines"]) and all(a is b for a, b in zip(lines, block["lines"])):
+                continue
+            for at in {at for row in rows for at in row["blocks"]}:
+                result.pop((at, 0), None)
+            box = [min(line["bbox"][0] for line in lines), min(line["bbox"][1] for line in lines),
+                   max(line["bbox"][2] for line in lines), max(line["bbox"][3] for line in lines)]
+            result[min(row["blocks"][0] for row in rows), order + 1] = {**block, "lines": lines, "bbox": box}
+    return [result[key] for key in sorted(result)]
+
+
+def _quantile(values, share):
+    """The number below which this share of the letters lies, of (number, letters) pairs."""
+    rest = share * sum(count for _, count in values)
+    for number, count in sorted(values):
+        rest -= count
+        if rest <= 0:
+            return number
+
+
+def _rows(block, at):
+    """The printed rows of a block. MuPDF cuts a row into several lines at wide gaps and raised letters."""
+    rows = []
+    for line in block["lines"]:
+        texts = [span.get("text") or "".join(c["c"] for c in span.get("chars", ())) for span in line["spans"]]
+        text = "".join(texts)
+        if not text:
+            continue
+        if _RTL_RE.search(text):
+            return []  # the rules look for the end of a paragraph on the right
+        # Up to half of a line can be raised citation numbers. OCR gives every word its own size.
+        size = _quantile([(span["size"], len(part)) for span, part in zip(line["spans"], texts)], .8)
+        base = _quantile([(span["origin"][1], len(part)) for span, part in zip(line["spans"], texts) if span["size"] > .85 * size], .5)
+        piece = {"blocks": [at], "lines": [line], "box": list(line["bbox"]), "text": text, "count": len(text), "size": size, "base": base,
+                 "pieces": [(line["bbox"][0], line["bbox"][2], text)], "spaced": " " in text.strip(), "level": True,
+                 "fonts": {span["font"] for span in line["spans"]},
+                 "code": _quantile([(span["flags"] & 8, len(part)) for span, part in zip(line["spans"], texts)], .5)}
+        _put(rows, piece)
+    return rows
+
+
+def _on_row(row, piece):
+    """Whether a piece is printed on a row, as raised letters and tall brackets are."""
+    main, other = sorted((row, piece), key=lambda r: -r["count"])
+    top, bottom = other["box"][1], other["box"][3]
+    if other["count"] < 3 and bottom - top > 1.5 * main["size"]:  # a bracket: its own baseline is near its top
+        return top + .25 * (bottom - top) < main["base"] < bottom
+    return abs(main["base"] - other["base"]) < .6 * main["size"]
+
+
+def _put(rows, piece):
+    """Add a piece to the last row if it is printed there. The piece with the most letters tells the size and baseline."""
+    if not rows or not _on_row(rows[-1], piece):
+        rows.append(piece)
+        return
+    row = rows[-1]
+    a, b = row["box"], piece["box"]
+    row["level"] &= piece["level"] and abs(row["base"] - piece["base"]) < .1 * row["size"]
+    if piece["count"] > row["count"]:
+        row.update({key: piece[key] for key in ("size", "count", "base", "code")})
+    row.update(blocks=row["blocks"] + piece["blocks"], lines=row["lines"] + piece["lines"], text=f"{row['text']} {piece['text']}",
+               fonts=row["fonts"] | piece["fonts"], pieces=row["pieces"] + piece["pieces"],
+               spaced=row["spaced"] or piece["spaced"], box=[min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])])
+
+
+def _marker(row):
+    """The kind of marker that a list item or a caption begins with, such as "[0]", "0.0" or "Figure"."""
+    from services.pdf_parser import _match_label_from_caption_text
+    label, _ = _match_label_from_caption_text(row["text"])
+    if label:
+        return label.split()[0]
+    marker = _ITEM_RE.match(row["text"])
+    return marker and re.sub(r"\w+", "0", marker[1])
+
+
+def _width(row):
+    return row["box"][2] - row["box"][0]
+
+
+def _is_apart(row):
+    """Whether a row holds the cells of a table or a line of code. The words of a line stretched to the margin stand
+    apart too, but all by the same distance."""
+    (_, end, first), *rest = sorted(row["pieces"])
+    gaps = []
+    for left, right, _ in rest:
+        gaps.append(left - end)
+        end = max(end, right)
+    if re.fullmatch(r"\s*\W?\w{0,3}\W?\s*", first):  # the marker of a list item
+        gaps = gaps[1:]
+    stretched = len(gaps) > 1 and max(gaps) - min(gaps) < .3 * row["size"] and not row["spaced"]
+    return row["code"] or max(gaps, default=0) > 1.2 * row["size"] and not stretched
+
+
+def _is_prose(row):
+    """Whether a row reads as text, not as a formula or the numbers of a table or of a chart."""
+    letters = sum(map(len, _WORD_RE.findall(row["text"])))
+    return letters >= 8 and letters > .4 * len(re.sub(r"\s", "", row["text"])) and not _is_apart(row)
+
+
+def _finish_rows(units):
+    """Put rows together that a raised letter cut in two."""
+    bases = [rows[0]["base"] for rows in units]
+    for rows in units:
+        at = bisect_left(bases, rows[-1]["base"] - rows[-1]["size"]) if rows else len(units)
+        while at < len(units) and bases[at] <= rows[-1]["base"] + rows[-1]["size"]:
+            row, others = rows[-1], units[at]
+            at += 1
+            if (others and others is not rows and _on_row(row, others[0]) and any(map(_is_prose, rows[-2:] + others[:1]))
+                    and -.5 * row["size"] < others[0]["box"][0] - row["box"][2] < .7 * row["size"]):
+                for piece in others:
+                    _put(rows, piece)
+                others.clear()
+    return [rows for rows in units if rows]
+
+
+def _distance(row, other):
+    return (other["base"] - row["base"]) / row["size"]
+
+
+def _regular_distance(pairs):
+    """The largest distance, in text heights, at which sentences of the page run on from line to line."""
+    steps = [(_distance(row, other), other["count"]) for row, other in pairs
+             if _width(row) >= 14 * row["size"] and _is_prose(row) and not _SENTENCE_END_RE.search(row["text"])
+             and re.match(r"\s*[^\W\dA-Z_]", other["text"])]
+    total = sum(count for _, count in steps)
+    for step, _ in sorted(steps, reverse=True):
+        near = [count for distance, count in steps if .94 * step <= distance <= step]
+        if len(near) >= 2 and sum(near) >= .15 * total:
+            return step
+    return 0
+
+
+def _next_units(units, step):
+    """The unit that goes on below each one at the line distance of its text."""
+    below, taken = {}, set()
+    for i, rows in enumerate(units):
+        row = rows[-1]
+        for j in range(i + 1, len(units)):
+            other = units[j][0]
+            if other["base"] > row["base"] + 3 * row["size"]:
+                break
+            shared = min(row["box"][2], other["box"][2]) - max(row["box"][0], other["box"][0])
+            if other["base"] <= row["base"] + .5 * row["size"] or shared <= .5 * min(_width(row), _width(other)):
+                continue
+            inner = sorted(_distance(a, b) for lines in (rows, units[j]) for a, b in pairwise(lines))
+            regular = inner[len(inner) // 2] if inner else step or 1.2
+            limit = 1.15 if _SENTENCE_END_RE.search(row["text"]) else 1.35
+            if (j not in taken and abs(row["size"] - other["size"]) <= .15 * row["size"] and _is_prose(row) and not _is_apart(other)
+                    and _distance(row, other) <= limit * regular):
+                below[i] = j
+                taken.add(j)
+            break
+    return below
+
+
+def _paragraphs(chain, edges, step):
+    """The rows of each paragraph in blocks that follow each other at the line distance."""
+    rows = [row for unit in chain for row in unit]
+    em = rows[0]["size"]
+    lefts, right = [row["box"][0] for row in rows], max(row["box"][2] for row in rows)
+    if right - min(lefts) < 14 * em:
+        return chain
+    if len(rows) < 4:  # too few to show where their column ends
+        right = max([right, *(edge for edge in edges if edge - right < 10 * em)])
+    justified = sum(right - row["box"][2] <= .5 * em for row in rows) >= .5 * len(rows)
+    ends = [_has_room(row, other, right, justified) for row, other in pairwise(rows)]
+    starts = {id(unit[0]) for unit in chain}
+    result = [rows[:1]]
+    for i, other in enumerate(rows[1:]):
+        row = rows[i]
+        if id(other) not in starts:  # MuPDF put these lines together
+            if _distance(row, other) < max(_MUPDF_LIMIT, .9 * step):
+                result[-1].append(other)
+                continue
+            if right - row["box"][2] < 6 * em and not _SENTENCE_END_RE.search(row["text"]):
+                ends[i] = False  # lines of different length, not the last one of a paragraph
+        is_first = len(result[-1]) == 1 or ends[i - 1]
+        flows = any(sum(near) <= .5 * len(near) for near in (ends, ends[max(0, i - 2):i + 3]))  # not a list of short lines
+        if not ends[i] and (flows or is_first and _marker(row)) and _goes_on(result[-1], other, is_first, lefts):
+            result[-1].append(other)
+        else:
+            result.append([other])
+    return result
+
+
+def _has_room(row, other, right, justified):
+    """Whether the first word of the next line had fitted on this one, so the line was ended on purpose."""
+    word = re.match(r"\s*(\S*)", other["text"])[1]
+    room = 2 * row["size"]
+    if not justified and not re.match(f"[{_WIDE}]", word):
+        room = max(room, _width(other) * len(word) / len(other["text"]) + .5 * row["size"])
+    return right - row["box"][2] > room
+
+
+def _goes_on(rows, other, is_first, lefts):
+    """Whether `other` goes on with the paragraph `rows` that ends in a full line. `lefts` tells where the lines begin."""
+    row, marker = rows[-1], _marker(other)
+    em, ended = row["size"], _SENTENCE_END_RE.search(row["text"])
+    # A sentence can begin with a citation like "[1]", so only the items of a list tell that it is a marker.
+    if marker and (marker == _marker(rows[0]) or ended and marker[0] not in "[［"):
+        return False
+    if _CONTENTS_RE.search(row["text"]) or _BULLET_RE.match(other["text"]):
+        return False
+    is_open = not ended and (re.search(r"[,，、]\s*$", row["text"]) or re.match(r"\s*[a-z]{2}", other["text"]))
+    if not row["fonts"] & other["fonts"] and not is_open:
+        return False  # a heading
+    shift = other["box"][0] - row["box"][0]
+    centred = abs(row["box"][2] - other["box"][2] + row["box"][0] - other["box"][0]) < .25 * em
+    if abs(shift) <= .6 * em or centred and is_open:
+        return True
+    if not is_first or abs(shift) > 6 * em:
+        return False
+    # Only the first line of a paragraph starts elsewhere than the others: indented, or with the others hanging.
+    if is_open or _marker(row) or not centred and (shift < 0 or not ended):
+        return True
+    here, there = (sum(abs(left - r["box"][0]) <= .6 * em for left in lefts) for r in (row, other))
+    return there >= here and (there > 1 or not centred)
