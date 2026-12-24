@@ -31,7 +31,7 @@ _UPPER = 'A-Z' + ''.join(chr(code) for code in range(0xC0, 0x250) if chr(code).i
 # Python counts two of them as letters. They must fit only one side of "letter or accent" inside a
 # repetition, or a run of them takes exponential time.
 _MARKS = _ACCENTS.replace('ˇ', '').replace('ˆ', '')
-SURNAME = rf"(?:[{_ACCENTS}]\s?)?[{_UPPER}](?:[^\W\d_]|[{_MARKS}'’‑-])+"
+SURNAME = rf"(?:[{_ACCENTS}]\s?)?[{_UPPER}](?:[^\W\d_]|[{_MARKS}'’‑\xad-])+"
 PARTICLES = r'(?:(?:van|von|der|den|de|del|della|di|da|dos|du|la|le|ten|ter|el|al|bin|ibn)\s+)*'
 # Co-authors may have a two-word surname: "Felleman and Van Essen 1991".
 _NAME = rf'{PARTICLES}{SURNAME}(?:\s+{SURNAME})?'
@@ -39,20 +39,20 @@ _YEAR = r'(?:19|20)\d{2}'
 _YEARS = (rf'{_YEAR}(?:[a-z](?:\s*,\s*[a-z]\b)+|[a-z]?\b)'
           rf'(?:\s*(?:,|and|&)\s*{_YEAR}[a-z]?\b)*')
 _ET_AL = r'\s+et\s+al\b\.?'
-_LAST_AUTHOR = rf',?\s+(?:and|&)\s+{_NAME}'
+_LAST_AUTHOR = rf',?\s+(?:and|&)\s+(?:{PARTICLES}{SURNAME}{_ET_AL}|{_NAME})'  # "Fridovich-Keil and Yu et al."
 _MORE_AUTHORS = rf'(?:\s*,\s+(?:[{_UPPER}]\.\s*)*{_NAME}){{1,20}}'
 
 _PARENTHETICAL = re.compile(rf'[(\[]([^()\[\]]*\b{_YEAR}[^()\[\]]*)[)\]]')
 # Inside parentheses the names may stand right before the year without "et al." or "and".
 _INNER = re.compile(rf'{PARTICLES}({SURNAME})'
-                    rf'(?:{_ET_AL}|{_MORE_AUTHORS}(?:{_LAST_AUTHOR}|,{_ET_AL})|{_LAST_AUTHOR})?,?\s+({_YEARS})')
+                    rf'(?:,?{_ET_AL}|{_MORE_AUTHORS}(?:{_LAST_AUTHOR}|,{_ET_AL})|{_LAST_AUTHOR})?,?\s+({_YEARS})')
 _CLAUSE_START = re.compile(rf'\s*{PARTICLES}({SURNAME})')
 _FIRST_YEARS = re.compile(rf'\b({_YEARS})')
 # In running text a bare "June 2026" is a date, so a joined author or a parenthesis is required.
-_NARRATIVE = [
-    re.compile(rf"\b{PARTICLES}({SURNAME})(?:(?:{_ET_AL}|{_LAST_AUTHOR})(?:['’]s)?,?\s*\(?|(?:['’]s)?\s*\()\s*({_YEARS})"),
-    re.compile(rf"\b{PARTICLES}({SURNAME}){_MORE_AUTHORS}(?:{_LAST_AUTHOR}|,{_ET_AL})(?:['’]s)?,?\s*\(?\s*({_YEARS})"),
-]
+_NARRATIVE = [re.compile(rf"\b{PARTICLES}({SURNAME}){rest}\s*({_YEARS})") for rest in (
+    rf"(?:(?:,?{_ET_AL}|{_LAST_AUTHOR})(?:['’]s)?,?\s*[(\[]?|(?:['’]s)?\s*[(\[])",
+    rf"{_MORE_AUTHORS}(?:{_LAST_AUTHOR}|,{_ET_AL})(?:['’]s)?,?\s*[(\[]?",
+)]
 
 
 def author_year_key(surname: str, year: str = '') -> str:
@@ -69,7 +69,13 @@ def key_forms(key: str) -> list[str]:
 
 
 def resolve_key(key: str, references: Mapping[str, str]) -> str | None:
-    return next((form for form in key_forms(key) if form in references), None)
+    forms = key_forms(key)
+    known = next((form for form in forms if form in references), None)
+    if known or key.isdigit():
+        return known
+    # A line end can add a hyphen to a name or take one away: "Le-Cun", "BenHamu".
+    bare = {form.replace('-', '') for form in forms}
+    return next((entry for entry in references if entry.replace('-', '') in bare), None)
 
 
 def _number_keys(items: str) -> list[str]:
@@ -96,8 +102,13 @@ def _year_keys(surname: str, others: str, years: str) -> list[str]:
     return keys
 
 
+def _join_broken_names(text: str) -> str:
+    """Read a name broken at the end of a line, "Schul- man", as one word. The length stays the same."""
+    return re.sub(r'-(\s+)(?=([^\W\d_]))', lambda m: ('\xad' if m[2].islower() else '-') + '\xad' * len(m[1]), text)
+
+
 def _author_year_matches(text):
-    taken = []
+    text, taken = _join_broken_names(text), []
     for match in _PARENTHETICAL.finditer(text):
         keys = []
         for clause in match[1].split(';'):
@@ -111,10 +122,13 @@ def _author_year_matches(text):
             taken.append((match.start(), match.end()))
             yield match.start(), match.end(), keys
     for pattern in _NARRATIVE:
-        for match in pattern.finditer(text):
+        position = 0
+        while match := pattern.search(text, position):
+            # The list is read again without its first name, which may be no author: "However, Li, Wu, and Xu (2020)".
+            position = text.find(',', match.start(), match.end()) + 1 or match.end()
             if any(start <= match.start() < end for start, end in taken):
                 continue
-            end = match.end() + (text[match.end():match.end() + 1] == ')')
+            end = match.end() + (text[match.end():match.end() + 1] in (')', ']'))
             yield match.start(), end, _year_keys(match[1], text[match.end(1):match.start(2)], match[2])
 
 
@@ -135,3 +149,17 @@ def citation_matches(text: str, style: CitationStyle | None = None) -> Iterator[
             yield match.start(), match.end(), _number_keys(match[1])
     if style in (None, 'author-year'):
         yield from _author_year_matches(text)
+
+
+def known_citations(text: str, style: CitationStyle | None, references: Mapping[str, str]
+                    ) -> Iterator[tuple[int, int, list[str], bool]]:
+    """Yield (start, end, entries, whether it names several works) for what the bibliography has, in reading order.
+
+    "However, Tavanaei, Masquelier, and Maida (2018)" has several readings. The longest with an entry counts.
+    """
+    last_end = 0
+    for start, end, cited in sorted(citation_matches(text, style)):
+        entries = list(dict.fromkeys(filter(None, (resolve_key(key, references) for key in cited))))
+        if entries and start >= last_end:
+            last_end = end
+            yield start, end, entries, len(cited) > 1

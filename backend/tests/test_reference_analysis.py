@@ -96,6 +96,14 @@ def test_unheaded_documents_keep_distributed_fallback_and_small_budget():
     assert collect_contexts(pages, '1', limit=0) == []
 
 
+def test_the_last_two_of_three_authors_are_no_citation_of_their_own():
+    pages = [{'page_num': 1, 'text': 'Tavanaei, Masquelier, and Maida (2018b) improved it.\n\n'
+                                     'However, Masquelier and Kheradpisheh (2018) disagree.'}]
+    found = find_contexts(pages, {'tavanaei+masquelier2018b': '', 'masquelier2018': ''}, 'author-year')
+    assert [item['quote'] for item in found['tavanaei+masquelier2018b']] == ['Tavanaei, Masquelier, and Maida (2018b) improved it.']
+    assert [item['quote'] for item in found['masquelier2018']] == ['However, Masquelier and Kheradpisheh (2018) disagree.']
+
+
 def test_contexts_do_not_join_across_sections_or_removed_bibliography():
     text = ('Methods\nWe implement [1].\nReferences\n[1] Someone. Title.\n'
             'Appendix A\nWe extend [1].')

@@ -239,10 +239,10 @@ def sanitize_mineru_pages(pages: List[Dict[str, Any]], pdf_path: str) -> List[Di
         for block in curr_p.get("blocks", []):
             txt = block.get("text", "")
             b_type = block.get("type", 0)
-            bbox = block.get("bbox") or [0.0, 0.0, 1000.0, 1000.0]
+            bbox = block.get("bbox")  # None: 위치를 모르는 문단이므로 여백으로 보지 않는다
 
             # 헤더/푸터 및 저널 메타데이터 블록 정제
-            if b_type == 0 and len(txt) < 120 and (bbox[1] < 75.0 or bbox[3] > 905.0):
+            if bbox and b_type == 0 and len(txt) < 120 and (bbox[1] < 75.0 or bbox[3] > 905.0):
                 if re.search(r'\b(?:Volume\s*\d+|Article\s*[a-z]?\d+|doi:|http[s]?://|www\.|Check\s+for\s+updates|esa|ECOSPHERE)\b', txt, re.IGNORECASE):
                     continue
                 if txt.startswith("<sub>") and txt.endswith("</sub>"):
@@ -287,13 +287,12 @@ def _build_mineru_pages(content_list: Any, total_pages: int = 0, pdf_path: Optio
                 fitz_page_texts = [d[p].get_text() for p in range(len(d))]
                 if total_pages <= 0:
                     total_pages = len(d)
+                content_list = [_mineru_code_from_pdf(item, d) for item in content_list]
         except Exception:
             pass
 
     adjusted_items: List[Dict[str, Any]] = []
-    for item in content_list:
-        if not isinstance(item, dict):
-            continue
+    for item in [part for item in content_list if isinstance(item, dict) for part in _mineru_item_parts(item)]:
         p_idx = item.get("page_idx", 0)
         t = item.get("type")
         raw_txt = _mineru_item_text(item)
@@ -354,8 +353,8 @@ def _build_mineru_pages(content_list: Any, total_pages: int = 0, pdf_path: Optio
             else:
                 bbox = [0.0, 0.0, 1000.0, 1000.0]
 
-            # 저널 메타데이터/여백 헤더-푸터 추가 방어 (패턴 매칭)
-            if bbox and (bbox[1] < 75.0 or bbox[3] > 905.0) and len(txt) < 120:
+            # 저널 메타데이터/여백 헤더-푸터 추가 방어 (패턴 매칭). 참고문헌의 doi/URL은 본문이다.
+            if t != "list" and bbox and (bbox[1] < 75.0 or bbox[3] > 905.0) and len(txt) < 120:
                 if re.search(r'\b(?:Volume\s*\d+|Article\s*[a-z]?\d+|doi:|http[s]?://|www\.|Check\s+for\s+updates|esa|ECOSPHERE)\b', txt, re.IGNORECASE):
                     excluded = True
                 if txt.startswith("<sub>") and txt.endswith("</sub>"):
@@ -1295,18 +1294,24 @@ def _marker_ocr_backend_unavailable() -> bool:
     return marker_ocr_missing_tool() is not None
 
 
+# OCR이 없으면 Marker의 글자 품질 검사는 쪽을 OCR로 넘기지 못하고 원문만 버린다. 수식 글자가 많은 쪽이
+# 통째로 비지 않도록 검사 기준을 모두 끈다.
+_MARKER_WITHOUT_OCR = {"disable_ocr": True, "ocr_invalid_chars": (), "ocr_space_threshold": 1,
+                       "ocr_newline_threshold": 1, "ocr_alphanum_threshold": 0}
+
+
 @lru_cache(maxsize=2)
 def _build_marker_document(pdf_path: str):
     from marker.converters.pdf import PdfConverter
     artifacts = _get_marker_artifacts()
-    config = {"disable_ocr": True} if _marker_ocr_backend_unavailable() else None
+    config = dict(_MARKER_WITHOUT_OCR) if _marker_ocr_backend_unavailable() else None
     converter = PdfConverter(artifact_dict=artifacts, **({"config": config} if config else {}))
     try:
         document = converter.build_document(pdf_path)
     except Exception as exc:
         if "llama-server" not in str(exc) or (config and config.get("disable_ocr")):
             raise
-        converter = PdfConverter(artifact_dict=artifacts, config={"disable_ocr": True})
+        converter = PdfConverter(artifact_dict=artifacts, config=dict(_MARKER_WITHOUT_OCR))
         document = converter.build_document(pdf_path)
     return document, converter
 
@@ -1585,6 +1590,37 @@ def _run_mineru(pdf_path: str) -> tuple:
         with open(content_list_path, "r", encoding="utf-8") as f:
             content_list = json.load(f)
     return tuple(content_list)
+
+
+def _mineru_code_from_pdf(item: Any, doc: fitz.Document) -> Any:
+    """알고리즘/코드 본문을 PDF 원문으로 바꾼다. MinerU는 여기서 행과 수식 글자를 자주 잃는다. 그림으로 들어간
+    코드는 다른 그림 속 글자처럼 제외되고, 원문이 없는 스캔 쪽과 좌표가 다른 회전된 쪽은 MinerU가 읽은 글자를 그대로 쓴다."""
+    if not isinstance(item, dict) or item.get("type") != "code" or not item.get("bbox"):
+        return item
+    page = doc[item.get("page_idx", 0)]
+    if page.rotation or not page.get_text().strip():
+        return item
+    x0, y0, x1, y1 = item["bbox"]
+    width, height = page.rect.width / 1000, page.rect.height / 1000
+    return {**item, "code_body": page.get_text(clip=(x0 * width, y0 * height, x1 * width, y1 * height)).strip()}
+
+
+def _mineru_item_parts(item: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """content_list 항목을 문단 단위 항목으로 펼친다. MinerU는 참고문헌, 코드/알고리즘, 표·그림 각주를
+    "text"가 아닌 별도 키에 담는다. 항목의 bbox가 가리키지 않는 문단은 bbox를 None으로 두어 PDF 텍스트
+    레이어에서 위치를 찾게 한다."""
+    t = item.get("type")
+    if t == "list":
+        # 이어진 참고문헌은 한 항목으로 합쳐지고 bbox는 그중 첫 문헌만 가리킨다.
+        parts = [{**item, "text": text, "bbox": None if index else item.get("bbox")}
+                 for index, text in enumerate(item.get("list_items") or [])]
+    elif t == "code":
+        body = re.sub(r"\A```\w*\n|\n```\Z", "", item.get("code_body") or "")
+        parts = [{**item, "text": text} for text in [*(item.get("code_caption") or []), body]]
+    else:
+        parts = [item]
+    return parts + [{**item, "text": note, f"{t}_caption": [note], "bbox": None}
+                    for note in item.get(f"{t}_footnote") or []]
 
 
 def _mineru_item_text(item: Dict[str, Any]) -> str:

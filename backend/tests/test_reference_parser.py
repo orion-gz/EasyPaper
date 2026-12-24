@@ -1,6 +1,8 @@
 """services/reference_parser.py 테스트 - References/참고문헌 섹션 파싱."""
 
+import pytest
 from test_reference_analysis import collect_contexts
+from services.citation_matching import citation_matches, resolve_key
 from services.reference_parser import extract_citation_context, extract_reference_list, parse_references
 
 
@@ -379,12 +381,30 @@ def test_initials_without_commas_list():
 
 
 def test_two_word_surname_is_keyed_the_way_the_body_cites_it():
-    pages = [{"page_num": 1, "text": "Code models (Ben Allal et al., 2024) and sound (van den Oord et al., 2017)."},
+    pages = [{"page_num": 1, "text": "Code models (Ben Allal et al., 2024), sound (van den Oord et al., 2017) and maps (Van der Maaten & Hinton, 2008)."},
              {"page_num": 2, "text": "References\n\nBen Allal, L., Li, R., and Kocetkov, D. SantaCoder. In DL4C, 2024.\n\n"
                                      "van den Oord, A., Vinyals, O., and Kavukcuoglu, K. Neural discrete representation learning. "
-                                     "In NeurIPS, 2017."}]
+                                     "In NeurIPS, 2017. Van der Maaten, L. and Hinton, G. Visualizing data using t-SNE. JMLR, 2008."}]
     parsed = parse_references(pages)
-    assert set(parsed.entries) == {"allal2024", "oord2017"}
+    assert set(parsed.entries) == {"allal2024", "oord2017", "maaten2008"}
+
+
+def test_an_entry_starts_at_a_name_with_any_letter_or_apostrophe():
+    # An accent can stand as a character of its own, as in "Marˆcelja".
+    pages = [{"page_num": 1, "text": (
+        "Gated units (Chung et al., 2014) and committees (Cireşan et al., 2012) learn features (Marˆcelja, 1980), "
+        "as do reservoirs (Lukoševičius & Jaeger, 2009) and spiking networks (O’Connor & Welling, 2016)."
+    )}, {"page_num": 2, "text": (
+        "References\n\nChung, J., & Bengio, Y. (2014). Evaluation of gated networks. arXiv:1412.3555. "
+        "Cireşan, D., & Meier, U. (2012). Multi-column networks. In CVPR (pp. 3642–3649). "
+        "Lukoševičius, M., & Jaeger, H. (2009). Reservoir computing. Computer Science Review, 3, 127–149. "
+        "Marˆcelja, S. (1980). Responses of simple cells. JOSA, 70, 1297–1300. "
+        "O’Connor, P., & Welling, M. (2016). Deep spiking networks. arXiv:1602.08323."
+    )}]
+    entries = parse_references(pages).entries
+    assert [entry.split(",")[0] for entry in entries.values()] == ["Chung", "Cireşan", "Lukoševičius", "Marˆcelja", "O’Connor"]
+    cited = [key for _, _, keys in citation_matches(pages[0]["text"], "author-year") for key in keys]
+    assert len(cited) == 5 and all(resolve_key(key, entries) for key in cited)
 
 
 def test_stray_numbered_marker_does_not_replace_author_year_list():
@@ -495,15 +515,19 @@ def test_prose_after_an_author_year_list_is_not_a_reference():
     assert set(parse_references(pages).entries) == {"song2022", "zhou2024"}
 
 
-def test_running_heads_stay_out_of_entries():
-    head = "Under review as a conference paper at ICLR 2025"
-    pages = [{"page_num": 1, "text": f"{head}\nGiven (Glorot et al., 2011) and (Grootswagers & Hebart, 2022)."},
-             {"page_num": 2, "text": f"{head}\nReferences\n\nXavier Glorot, Antoine Bordes, and Yoshua Bengio. Deep sparse rectifiers. "
+@pytest.mark.parametrize("heads", [
+    ["Under review as a conference paper at ICLR 2025"] * 3,
+    ["A. Glorot et al. / Neural Networks 111 (2019) 47–63 59", "60 A. Glorot et al. / Neural Networks 111 (2019) 47–63",
+     "A. Glorot et al. / Neural Networks 111 (2019) 47–63 61"],
+], ids=["alone", "with the page number"])
+def test_running_heads_stay_out_of_entries(heads):
+    pages = [{"page_num": 1, "text": f"{heads[0]}\nGiven (Glorot et al., 2011) and (Grootswagers & Hebart, 2022)."},
+             {"page_num": 2, "text": f"{heads[1]}\nReferences\n\nXavier Glorot, Antoine Bordes, and Yoshua Bengio. Deep sparse rectifiers. "
                                      "In AISTATS, pp. 315–323. JMLR Workshop and Conference Proceedings, 2011."},
-             {"page_num": 3, "text": f"{head}\n\nTijl Grootswagers and Martin N Hebart. Human eeg recordings. Scientific Data, 2022."}]
+             {"page_num": 3, "text": f"{heads[2]}\n\nTijl Grootswagers and Martin N Hebart. Human eeg recordings. Scientific Data, 2022."}]
     parsed = parse_references(pages)
     assert set(parsed.entries) == {"glorot2011", "grootswagers2022"}
-    assert not any("Under review" in text for text in parsed.entries.values())
+    assert not any("Under review" in text or "Neural Networks" in text for text in parsed.entries.values())
 
 
 def test_organisation_is_keyed_by_the_word_next_to_the_year():
@@ -511,6 +535,26 @@ def test_organisation_is_keyed_by_the_word_next_to_the_year():
              {"page_num": 2, "text": "References\n\nTypeSafe AI. 2026a. Pricing. Accessed 20 September 2026.\n\n"
                                      "TypeSafe AI. 2026b. Models. Accessed 20 September 2026."}]
     assert set(parse_references(pages).entries) == {"ai2026a", "ai2026b"}
+
+
+def test_a_cited_organisation_without_a_comma_starts_an_entry():
+    # "Mamba" and "Agents" are cited like authors in a table, but they are titles in the list.
+    body = {"page_num": 1, "text": "Models (Anthropic, 2024; OpenAI, 2023; Google DeepMind, 2025) plan (Cheng et al., 2026; Gu & Dao, 2024; "
+                                   "Wu et al., 2024) better than Mamba (2024) and Agents (2024)."}
+    lists = {
+        "surname first": "Anthropic. Claude 3 model card, 2024.\n\nCheng, S., and Ho, J. Reasoning. In AAAI, 2026. 2, 6\n\n"
+                         "Google DeepMind. Gemini Diffusion, 2025. URL https://deepmind.google. 1\n\n"
+                         "Gu, A. and Dao, T. Mamba: Linear-time sequence modeling. In COLM, 2024.\n\n"
+                         "OpenAI. GPT-4 technical report. arXiv:2303.08774, 2023. Wu, Q., and Li, R. Agents. Nature. A preprint, 2024.",
+        "given name first": "Anthropic. Claude 3 model card, 2024.\n\nShan Cheng and Jo Ho. Reasoning. In AAAI, 2026.\n\n"
+                            "Google DeepMind. Gemini Diffusion, 2025. URL https://deepmind.google.\n\n"
+                            "Albert Gu and Tri Dao. Mamba: Linear-time sequence modeling. In COLM, 2024.\n\n"
+                            "OpenAI. GPT-4 technical report. arXiv:2303.08774, 2023.\n\nQi Wu and Rui Li. Agents. Nature. A preprint, 2024.",
+    }
+    for name, text in lists.items():
+        entries = parse_references([body, {"page_num": 2, "text": "References\n\n" + text}]).entries
+        assert list(entries) == ["anthropic2024", "cheng2026", "deepmind2025", "gu2024", "openai2023", "wu2024"], name
+        assert entries["openai2023"].endswith("2023.") and entries["wu2024"].endswith("Agents. Nature. A preprint, 2024."), name
 
 
 def test_numbered_list_cited_by_author_and_year():
@@ -575,4 +619,14 @@ def test_a_long_author_index_does_not_stall_the_server():
                                                for page in range(40))]
     started = time.perf_counter()
     assert parse_references(pages).entries == {}
+    assert time.perf_counter() - started < 3
+
+
+@pytest.mark.parametrize("sentence", ["Table Lookup. The value is read. ", "OpenAI. The value of 2019 is read. "])
+def test_a_long_text_after_the_heading_does_not_stall_the_server(sentence):
+    import time
+    pages = [{"page_num": 1, "text": "We follow Smith et al. (2020) and OpenAI (2023)."},
+             {"page_num": 2, "text": "References\n\nFoundation. " + sentence * 4000}]
+    started = time.perf_counter()
+    parse_references(pages)
     assert time.perf_counter() - started < 3
