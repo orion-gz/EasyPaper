@@ -2014,10 +2014,11 @@ def _is_equation_number(bbox: tuple, body: str, lines: List[tuple], prose_rights
     gap = bbox[0] - max((ln[2] for ln, _ in row), default=float("-inf"))
     if any(_is_wordy(text) and bbox[0] - ln[2] < height for ln, text in row):
         return False  # 문장이 "(3)"으로 끝난 줄
-    # 번호는 단의 오른쪽 끝에 맞춰 놓인다. 본문 줄이 없어 끝을 모르면 믿는다.
-    if not prose_rights or any(abs(bbox[2] - right) <= _EQ_MARGIN_TOLERANCE for right in prose_rights):
+    # 번호는 단의 오른쪽 끝에 맞춰 놓인다.
+    if any(abs(bbox[2] - right) <= _EQ_MARGIN_TOLERANCE for right in prose_rights):
         return True
-    return gap >= height and any(is_math(text) for _, text in row)
+    # 본문 줄이 없으면 그 끝도, 낱말처럼 생긴 변수명과 문장의 차이도 알 수 없어 연산자만 본다.
+    return gap >= height and any(is_math(text) if prose_rights else _EQ_BODY_OPERATOR_RE.search(text) for _, text in row)
 
 
 def _vertical_overlap_ratio(a: list, b: list) -> float:
@@ -2102,10 +2103,10 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
             column_blocks.append((body_bbox[0], body_bbox[1], body_bbox[2], body_bbox[3], "".join(block_text_parts)))
 
     texts = [(ln, line_texts[tuple(ln)]) for ln in all_lines]
-    prose_rights = [ln[2] for ln, text in texts if ln[2] - ln[0] >= page_width * 0.2 and _is_wordy(text)]
+    prose = [ln for ln, text in texts if ln[2] - ln[0] >= page_width * 0.2 and _is_wordy(text)]
     candidates = [
         (bbox, number) for bbox, (number, body) in numbered.items()
-        if _is_equation_number(bbox, body, texts, prose_rights)
+        if _is_equation_number(bbox, body, texts, [ln[2] for ln in prose])
     ]  # (line_bbox, number)
 
     # 2단 레이아웃인 페이지에서만 좌/우 컬럼을 구분해 흡수를 제한한다(아래
@@ -2118,10 +2119,25 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
     # 컬럼의 문단 텍스트를 통째로 삼켜버리는 문제가 있었다.
     is_two_column = _detect_two_column(column_blocks, page_width)
 
-    def _same_column(a_center_x: float, ln: tuple) -> bool:
-        if not is_two_column:
+    def _in_full_width_text(number: tuple) -> bool:
+        """번호 위아래의 가장 가까운 본문 줄이 페이지 중앙을 가로지르는지 본다.
+        나란히 놓인 캡션이나 표 때문에 2단으로 본 페이지도 그런 자리는 1단이다."""
+        lines = [ln for ln in prose if ln[0] < number[2] and ln[2] > number[0]]
+        nearest = sorted((ln for ln in lines if ln[3] <= number[3]), key=lambda ln: ln[3])[-1:]
+        nearest += sorted((ln for ln in lines if ln[1] >= number[1]), key=lambda ln: ln[1])[:1]
+        return bool(nearest) and all(ln[0] < page_width * 0.4 and ln[2] > page_width * 0.6 for ln in nearest)
+
+    in_column = {bbox for bbox, _ in candidates if is_two_column and not _in_full_width_text(bbox)}
+
+    def _same_column(number: tuple, ln: tuple) -> bool:
+        if number not in in_column:
             return True
-        return ((ln[0] + ln[2]) / 2 < page_width / 2) == (a_center_x < page_width / 2)
+        return (ln[0] + ln[2] < page_width) == (number[0] + number[2] < page_width)
+
+    # 여백에 찍힌 줄 번호는 행이 겹치거나 가까워도 수식의 일부가 아니다.
+    if prose:
+        text_left, text_right = min(ln[0] for ln in prose), max(ln[2] for ln in prose)
+        all_lines = [ln for ln, text in texts if not (text.isdigit() and (ln[2] <= text_left or ln[0] >= text_right))]
 
     # 다른 번호 매겨진 수식 줄 자신은 절대 흡수 대상이 되면 안 된다 - 안 그러면
     # (22)/(23)/(24)처럼 촘촘히 쌓인 서로 다른 수식들이 gap 임계값 안에 들어와
@@ -2141,16 +2157,14 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
     row_groups: List[set] = []
     row_rects: List[list] = []
     for cbbox, _ in candidates:
-        lx0, ly0, lx1, ly1 = cbbox
-        eq_center_x = (lx0 + lx1) / 2
-        rect = [lx0, ly0, lx1, ly1]
+        rect = list(cbbox)
         group = {cbbox}
         for _ in range(_EQ_ABSORB_MAX_ITERATIONS):
             absorbed_any = False
             for ln in all_lines:
                 if ln in group or ln in candidate_bboxes:
                     continue
-                if not _same_column(eq_center_x, ln):
+                if not _same_column(cbbox, ln):
                     continue
                 # 전체 폭(컬럼 마진-투-마진)에 가까운 줄은 justified 문단
                 # 특유의 폭이지 같은 행에서 쪼개진 수식 조각일 수 없다. 이
@@ -2219,14 +2233,13 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
     # 이어붙는 문제가 생긴다.
     equations = []
     for idx, (cbbox, number) in enumerate(candidates):
-        eq_center_x = (cbbox[0] + cbbox[2]) / 2
         own_group = row_groups[idx]
         other_groups_union = set().union(*(g for i, g in enumerate(row_groups) if i != idx)) if len(row_groups) > 1 else set()
         rect = list(row_rects[idx])
         remaining = [
             list(ln) for ln in all_lines
             if ln not in own_group and ln not in other_groups_union and ln not in candidate_bboxes
-            and _same_column(eq_center_x, ln)
+            and _same_column(cbbox, ln)
         ]
         # 문단 본문 줄의 전형적인 폭 추정치 - 반드시 이 수식과 같은 컬럼(2단
         # 레이아웃이면 좌/우 중 한쪽, 1단이면 페이지 전체)에서 관찰된 "진짜

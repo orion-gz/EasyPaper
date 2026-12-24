@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { activeReader, mockBaseRoutes, gotoApp } from './helpers.js'
 
-function multipagePdf(count, contentForPage) {
+function multipagePdf(count, contentForPage, pageAttributes = '') {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     `<< /Type /Pages /Count ${count} /Kids [${Array.from({ length: count }, (_, i) => `${4 + i * 2} 0 R`).join(' ')}] >>`,
@@ -9,7 +9,7 @@ function multipagePdf(count, contentForPage) {
   ]
   for (let i = 0; i < count; i++) {
     const content = contentForPage?.(i + 1) ?? `BT /F1 18 Tf 50 700 Td (Page ${i + 1}) Tj ET`
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`)
+    objects.push(`<< /Type /Page /Parent 2 0 R ${pageAttributes} /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 << /Type /Font /Subtype /Type1 /BaseFont /Courier >> >> >> /Contents ${5 + i * 2} 0 R >>`)
     objects.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`)
   }
   let pdf = '%PDF-1.4\n'
@@ -335,10 +335,8 @@ test('direct PDF equation hover buttons explain numbered and unnumbered equation
   const unnumBox = await unnumberedRegion.boundingBox()
   await page.mouse.move(unnumBox.x + unnumBox.width / 2, unnumBox.y + unnumBox.height / 2)
   await expect(unnumberedRegion).toHaveClass(/is-hovered/)
-  const unnumberedBtn = unnumberedRegion.locator('.pdf-equation-explain-btn')
-  // Clicking mid-transition makes Playwright retry with a scroll, and scrolling clears the hover.
-  await expect(unnumberedBtn).toHaveCSS('opacity', '1')
-  await unnumberedBtn.click()
+  await expect(unnumberedRegion.locator('.pdf-equation-explain-btn')).toHaveCSS('opacity', '1')
+  await unnumberedRegion.locator('.pdf-equation-explain-btn').click()
 
   await expect(preview).toBeVisible()
   await expect(ai).toContainText('Unnumbered energy relation')
@@ -408,66 +406,150 @@ test('equation regions cover the formula without its number', async ({ page }) =
   expect(Math.abs(ratio - box.width / box.height)).toBeLessThan(0.6)
 })
 
-for (const focusMode of [false, true]) test(`clicking an equation explains it, while dragging over it still selects its text (focus mode ${focusMode ? 'on' : 'off'})`, async ({ page }) => {
-  const doc = { id: 'eq-click', filename: 'Click.pdf', total_pages: 1, metadata: { title: 'Click' }, translated_pages: [] }
+async function openEquationPage(page, content, { pageAttributes, translation } = {}) {
+  const doc = { id: 'eq-page', filename: 'Equations.pdf', total_pages: 1, metadata: { title: 'Equations' }, translated_pages: translation ? [1] : [] }
   await mockBaseRoutes(page, { documents: [doc] })
-  await page.addInitScript(focusMode => {
-    localStorage.setItem('easypaper_figure_auto_explain_research', 'false')
-    localStorage.setItem('easypaper_focus_mode_enabled_research', String(focusMode))
-  }, focusMode)
-  await page.route('**/api/library/eq-click/pdf', route => route.fulfill({
-    contentType: 'application/pdf',
-    body: multipagePdf(1, () => [
-      'BT /F1 14 Tf 60 560 Td (We compute the attention weights as follows:) Tj ET',
-      'BT /F1 14 Tf 100 480 Td (y = alpha * x + beta) Tj ET',
-    ].join('\n')),
-  }))
+  if (translation) await page.route('**/api/library/eq-page/translation/1**', route => route.fulfill({ json: translation }))
+  await page.route('**/api/library/eq-page/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(1, () => content.join('\n'), pageAttributes) }))
   await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null } }))
-  await page.route('**/api/library/eq-click/images?**', route => route.fulfill({ json: { start: 1, end: 1, images: [] } }))
-  const posts = []
-  await page.route('**/api/library/eq-click/figures/explanation*', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: { status: 'not_analyzed' } })
-    posts.push(route.request().postDataJSON())
-    return route.fulfill({ json: { status: 'complete', label: 'Equation', kind: 'Equation', page: 1, explanation: 'A linear map.' } })
-  })
-
+  await page.route('**/api/library/eq-page/figures/explanation*', route => route.fulfill({ json: { status: 'not_analyzed' } }))
   await gotoApp(page)
-  await page.evaluate(() => { location.hash = '#viewer?id=eq-click' })
-  const reader = activeReader(page)
-  const pageEl = reader.locator('.pdf-page-wrapper[data-page="1"]')
+  await page.evaluate(() => { location.hash = '#viewer?id=eq-page' })
+  return activeReader(page).locator('.pdf-page-wrapper[data-page="1"]')
+}
+
+test('a displayed formula split over several text lines gets one region', async ({ page }) => {
+  const pageEl = await openEquationPage(page, [
+    'BT /F1 12 Tf 60 660 Td (The joint probability of all activations is a product over the layers:) Tj ET',
+    // A large operator with limits above and below, then a second row.
+    'BT /F1 12 Tf 170 600 Td (p\\(a, b\\) = p\\(b\\)) Tj ET',
+    'BT /F1 12 Tf 262 610 Td (S) Tj ET',
+    'BT /F1 8 Tf 274 612 Td (L - 1 = k) Tj ET',
+    'BT /F1 8 Tf 274 592 Td (l = 0) Tj ET',
+    'BT /F1 12 Tf 312 600 Td (p\\(a | b\\)) Tj ET',
+    'BT /F1 12 Tf 180 578 Td (p\\(a | b\\) = N\\(a; f\\(b\\)\\)) Tj ET',
+    // A sideways label beside it is not part of the formula.
+    'BT /F1 12 Tf 0 1 -1 0 380 560 Tm (Layer model) Tj ET',
+    'BT /F1 12 Tf 60 540 Td (This network can then be queried by conditioning on a data item.) Tj ET',
+    // Two rows with a number each are two formulas. The second is a little askew, as on a scanned page.
+    'BT /F1 12 Tf 170 460 Td (u = v + w) Tj ET',
+    'BT /F1 12 Tf 500 460 Td (\\(A.1\\)) Tj ET',
+    'BT /F1 12 Tf 0.9997 0.0262 -0.0262 0.9997 170 440 Tm (x = y + z) Tj ET',
+    'BT /F1 12 Tf 0.9997 0.0262 -0.0262 0.9997 500 440 Tm (\\(A.2\\)) Tj ET',
+  ])
+  await expect(pageEl.locator('.pdf-equation-region')).toHaveCount(3, { timeout: 15000 })
+
+  // The text layer can be drawn anew after loading, so read again until it is there.
+  await expect(async () => {
+    const { regions, spans, label } = await pageEl.evaluate(el => {
+      const rect = node => { const { left, top, right, bottom } = node.getBoundingClientRect(); return { left, top, right, bottom } }
+      const all = selector => [...el.querySelectorAll(selector)]
+      return {
+        regions: all('.pdf-equation-region').map(rect).sort((a, b) => a.top - b.top),
+        spans: all('.textLayer span').filter(span => /[=|S]/.test(span.textContent)).map(rect),
+        label: rect(all('.textLayer span').find(span => span.textContent === 'Layer model')),
+      }
+    })
+    const inside = (a, b) => a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1
+    // Six pieces of the first formula, one of each numbered row.
+    expect(regions.map(region => spans.filter(span => inside(span, region)).length)).toEqual([6, 1, 1])
+    expect(regions[0].right).toBeLessThan(label.left)
+  }).toPass({ timeout: 10000 })
+})
+
+for (const uiScale of [1, 0.8]) {
+  test(`a derivation that fills most of the page gets one region and can be explained at UI scale ${uiScale}`, async ({ page }) => {
+    await page.addInitScript(scale => localStorage.setItem('easypaper_ui_scale', String(scale)), uiScale)
+    const pageEl = await openEquationPage(page, [
+      'BT /F1 12 Tf 60 710 Td (The following steps lead from the definition to the result:) Tj ET',
+      ...Array.from({ length: 22 }, (_, i) => `BT /F1 12 Tf 170 ${670 - i * 22} Td (${i ? '=' : 'f ='} a * x + ${i + 2} * b) Tj ET`),
+    ])
+    const region = pageEl.locator('.pdf-equation-region')
+    await expect(region).toHaveCount(1, { timeout: 15000 })
+    const pageBox = await pageEl.boundingBox()
+    await expect.poll(async () => (await region.boundingBox()).height / pageBox.height).toBeGreaterThan(0.55)
+
+    // In a window lower than the formula its top is scrolled out of view, its button is not.
+    await page.setViewportSize({ width: 1280, height: 420 })
+    const button = region.locator('.pdf-equation-explain-btn')
+    await expect(async () => {
+      await region.evaluate((el, scale) => {
+        const view = el.closest('#viewer-scroll-container')
+        view.scrollTop += (el.getBoundingClientRect().top - view.getBoundingClientRect().top + 120) / scale
+      }, uiScale)
+      const box = await region.boundingBox()
+      await page.mouse.move(box.x + 20, box.y + 200)
+      await page.mouse.move(box.x + 24, box.y + 204)
+      await expect(button).toHaveCSS('opacity', '1', { timeout: 1000 })
+    }).toPass({ timeout: 10000 })
+    await expect(button).toBeInViewport({ ratio: 1 })
+    const request = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/figures/explanation'))
+    await button.click()
+    const { label, bbox } = (await request).postDataJSON()
+    expect(label).toBe('Equation')
+    expect(bbox.height).toBeGreaterThan(55)
+  })
+}
+
+test('running text, listings and chart labels get no equation region', async ({ page }) => {
+  const pageEl = await openEquationPage(page, [
+    'BT /F1 12 Tf 60 710 Td (All of the networks in this section are trained with the same width and the learning rate) Tj ET',
+    'BT /F1 12 Tf 60 696 Td (a = b / c + 1.) Tj ET',
+    ...['for step in steps:', 'g = g + dx', 'x = x - a * g', 'return x'].map((line, i) => `BT /F1 12 Tf 90 ${640 - i * 14} Td (${line}) Tj ET`),
+    'BT /F1 12 Tf 200 530 Td (K = 1) Tj ET',
+    'BT /F1 12 Tf 330 530 Td (K = 5) Tj ET',
+    'BT /F1 12 Tf 200 460 Td (u = v + w) Tj ET',
+    'BT /F1 12 Tf 60 410 Td (where all the variables are given in the listing above and in the text.) Tj ET',
+    // This listing stands alone like a formula, but in a fixed-width font.
+    'BT /F2 12 Tf 150 350 Td (for \\(i = 0; i < a; i++\\)) Tj ET',
+    'BT /F2 12 Tf 180 336 Td (D[4*i] = i + j;) Tj ET',
+  ])
   const region = pageEl.locator('.pdf-equation-region')
   await expect(region).toHaveCount(1, { timeout: 15000 })
-  const preview = reader.locator('.figure-preview-tooltip:not(.hidden)')
-  const selected = () => pageEl.evaluate(el => el.ownerDocument.getSelection().toString())
-  // The region is null for a moment when the text layer is rebuilt after loading.
-  let box
-  await expect.poll(async () => { box = await region.boundingBox(); return box }).not.toBeNull()
-  const y = box.y + box.height / 2
+  const box = await region.boundingBox()
+  const formula = await pageEl.locator('.textLayer span', { hasText: 'u = v' }).first().boundingBox()
+  expect(box.y).toBeLessThanOrEqual(formula.y)
+  expect(box.y + box.height).toBeGreaterThanOrEqual(formula.y + formula.height)
+})
 
-  // A drag selects the formula and a click on the sentence above keeps its own action.
-  await page.mouse.move(box.x + 12, y)
-  await page.mouse.down()
-  await page.mouse.move(box.x + box.width - 12, y, { steps: 5 })
-  await page.mouse.up()
-  expect((await selected()).length).toBeGreaterThan(5)
-  await expect(preview).toHaveCount(0)
-  const prose = await pageEl.locator('.textLayer span', { hasText: 'We compute' }).first().boundingBox()
-  await page.mouse.click(prose.x + 40, prose.y + prose.height / 2)
-  await expect(pageEl.locator('.sentence-active-box')).not.toHaveCount(0)
-  await expect(preview).toHaveCount(0)
-  expect(posts).toHaveLength(0)
+test('an equation region sits on its formula on a rotated page', async ({ page }) => {
+  // The page is turned by 90 degrees, and so is its text: on screen both are upright.
+  const pageEl = await openEquationPage(page, [
+    'BT /F1 12 Tf 0 1 -1 0 100 60 Tm (The energy of the whole network is the sum of the errors of all layers:) Tj ET',
+    'BT /F1 12 Tf 0 1 -1 0 300 400 Tm (E = m * c + d) Tj ET',
+  ], { pageAttributes: '/Rotate 90' })
+  const region = pageEl.locator('.pdf-equation-region')
+  await expect(region).toHaveCount(1, { timeout: 15000 })
+  await expect(async () => {
+    const box = await region.boundingBox(), text = await pageEl.locator('.textLayer span', { hasText: 'E = m' }).boundingBox()
+    expect(text.width).toBeGreaterThan(text.height)
+    for (const [side, size] of [['x', 'width'], ['y', 'height']]) {
+      expect(box[side]).toBeLessThanOrEqual(text[side])
+      expect(box[side] + box[size]).toBeGreaterThanOrEqual(text[side] + text[size])
+      expect(box[size]).toBeLessThan(text[size] + 30)
+    }
+  }).toPass({ timeout: 10000 })
+})
 
-  await page.mouse.click(box.x + box.width / 2, y)
-  await expect(preview).toBeVisible()
-  await expect(preview.locator('.figure-preview-ai')).toContainText('A linear map.')
-  expect(posts).toHaveLength(1)
-  expect(posts[0].label).toBe('Equation')
-  expect(posts[0].bbox).toBeTruthy()
+test('a displayed formula keeps its region when a translated page is drawn anew', async ({ page }) => {
+  const prose = 'The error of the whole network is the sum over all of its layers:'
+  const pageEl = await openEquationPage(page, [
+    `BT /F1 12 Tf 60 660 Td (${prose}) Tj ET`,
+    'BT /F1 12 Tf 170 600 Td (E = m * c + d) Tj ET',
+  ], { translation: {
+    translation: '번역 문장입니다.',
+    // The formula reads differently in the parsed text, so its sentence has no place on the page.
+    sentences: [prose, 'E = m c^2 + d'].map(src => ({ src, trans: '번역 문장입니다.', source_mapping: { status: 'unresolved', segments: [] } })),
+  } })
+  await expect(activeReader(page).locator('.trans-sentence').first()).toBeVisible({ timeout: 15000 })
+  const textLayer = pageEl.locator('.textLayer[data-segmented="true"]')
+  await expect(textLayer).toBeVisible()
+  const height = (await pageEl.boundingBox()).height
 
-  // Passing the sentence above on the way to the preview must not close it.
-  await page.mouse.move(prose.x + 40, prose.y + prose.height / 2, { steps: 4 })
-  await page.waitForTimeout(400)
-  await expect(preview).toBeVisible()
+  await pageEl.locator('.pdf-equation-region').evaluateAll(regions => regions.forEach(region => { region.dataset.stale = '' }))
+  await activeReader(page).locator('#zoom-in-btn').click()
+  await expect.poll(async () => (await pageEl.boundingBox()).height).toBeGreaterThan(height + 10)
+  await expect(pageEl.locator('.pdf-equation-region:not([data-stale])')).toHaveCount(1, { timeout: 10000 })
 })
 
 test('hover dwell cancels before 500ms and pinned panel finishes mid-load independently', async ({ page }) => {

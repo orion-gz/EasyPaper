@@ -178,17 +178,22 @@ def test_equation_number_does_not_bridge_columns(tmp_path):
     page.insert_textbox(fitz.Rect(320, 90, 570, 160), right_text, fontsize=9)
     page.insert_text((400, 163), "y = a x + b", fontsize=9)
     page.insert_text((555, 163), "(3)", fontsize=9)
+    # 왼쪽 컬럼에도 같은 높이에 다른 수식이 있다.
+    page.insert_text((120, 230), "u = v + w", fontsize=9)
+    page.insert_text((400, 230), "r = s t", fontsize=9)
+    page.insert_text((555, 230), "(4)", fontsize=9)
     path = tmp_path / "two_column.pdf"
     doc.save(str(path))
     doc.close()
 
     result = extract_pdf_images(str(path))
     assert not [r for r in result if r.get("label") == "Equation MI"]
-    entries = [r for r in result if r.get("label") == "Equation 3"]
-    assert len(entries) == 1
-    x0, _, x1, _ = _pt(entries[0], page_width=612, page_height=792)
-    # 왼쪽 컬럼(약 50~300pt)까지 번져서는 안 된다 - 오른쪽 컬럼(약 320pt~) 안에만 있어야 한다.
-    assert x0 > 300
+    for label in ("Equation 3", "Equation 4"):
+        entries = [r for r in result if r.get("label") == label]
+        assert len(entries) == 1
+        x0, _, x1, _ = _pt(entries[0], page_width=612, page_height=792)
+        # 왼쪽 컬럼(약 50~300pt)까지 번져서는 안 된다 - 오른쪽 컬럼(약 320pt~) 안에만 있어야 한다.
+        assert x0 > 300
 
 
 def test_tall_shared_line_is_not_double_claimed_by_two_equations(tmp_path):
@@ -362,11 +367,10 @@ def test_equation_body_with_subscript_like_variable_names_is_absorbed(tmp_path):
     assert x1 > 530
 
 
-def _equation_labels(tmp_path, *texts):
+def _equation_labels(tmp_path, *texts, prose="The results in this section were measured on the same machine as all of the others before."):
     """본문 두 줄(오른쪽 끝이 단의 끝)과 주어진 (x, y, 텍스트)로 만든 쪽의 수식 라벨."""
     doc = fitz.open()
     page = doc.new_page(width=595, height=842)
-    prose = "The results in this section were measured on the same machine as all of the others before."
     right = 50 + fitz.get_text_length(prose, fontsize=11)
     page.insert_text((50, 100), prose, fontsize=11)
     page.insert_text((50, 700), prose, fontsize=11)
@@ -388,6 +392,7 @@ def test_parenthesised_numbers_that_are_not_equation_numbers(tmp_path):
         (None, 300, "this can be trained with very limited data and (3)"),  # 단 끝에서 끝난 본문
         (60, 400, "p = f(1)"),  # 함수 인자
         (60, 420, "Trainable params (M)"),
+        (60, 440, "where K = 4 was used for all of the runs and"), (400, 440, "(5)"),  # 수식이 섞인 본문
     ) == []
 
 
@@ -399,6 +404,41 @@ def test_numbered_equations_are_kept(tmp_path):
         (200, 400, "p < q"), (400, 400, "(3)"),  # 단 끝이 아닌 탭 위치의 번호
         (200, 500, "maximum"), (None, 500, "(4)"),  # 연산자 없는 수식
     ) == ["Equation 1", "Equation 2", "Equation 3", "Equation 4"]
+
+
+def test_page_without_text_lines_needs_a_formula_beside_the_number(tmp_path):
+    """낱말마다 줄이 따로인 PDF에는 단의 끝을 알려 줄 본문 줄이 없다."""
+    words = [(72, 100, "Desideratum"), (160, 100, "(I)"), (200, 100, "Degrees"), (270, 100, "of"), (310, 100, "Plausibility")]
+    assert _equation_labels(tmp_path, *words, (200, 200, "y = a x + b"), (480, 200, "(1)"), prose="") == ["Equation 1"]
+
+
+def test_full_width_text_around_a_number_means_one_column(tmp_path):
+    """나란히 놓인 두 캡션 때문에 2단으로 잘못 본 쪽에서 번호만 잡히면 안 된다."""
+    doc = fitz.open()
+    page = doc.new_page(width=612, height=792)
+    caption = "Trade-offs between the energy use and the accuracy of all models that were trained for this comparison. " * 3
+    page.insert_textbox(fitz.Rect(108, 400, 296, 520), caption, fontsize=9)
+    page.insert_textbox(fitz.Rect(318, 400, 504, 520), caption, fontsize=9)
+    prose = "The energy that every operation of the whole network takes is estimated from the values given above."
+    right = 108 + fitz.get_text_length(prose, fontsize=9)
+    for y in (180, 260, 340):
+        page.insert_text((108, y), prose, fontsize=9)
+    for y, x, body, number in ((220, 240, "- P(b) = 4.6 x F(b)", "(23)"), (300, 120, "- Q(b) = 0.9 x S(b)", "(24)")):
+        page.insert_text((x, y), "1", fontsize=9)  # 숫자뿐인 조각도 본문 안에서는 수식이다.
+        page.insert_text((x + 20, y), body, fontsize=9)
+        page.insert_text((right - fitz.get_text_length(number, fontsize=9), y), number, fontsize=9)
+        for line in range(-2, 3):  # 여백의 줄 번호
+            page.insert_text((73, y + line * 12), str(270 + line), fontsize=9)
+    path = tmp_path / "captions.pdf"
+    doc.save(str(path))
+    doc.close()
+
+    boxes = {r["label"]: _pt(r, page_width=612, page_height=792) for r in extract_pdf_images(str(path)) if (r.get("label") or "").startswith("Equation")}
+    assert sorted(boxes) == ["Equation 23", "Equation 24"]
+    for number, left in (("23", 240), ("24", 120)):  # 가운데 놓인 수식과 왼쪽에 붙은 수식
+        x0, y0, x1, y1 = boxes[f"Equation {number}"]
+        assert left - 5 < x0 <= left and x1 > right - 2
+        assert y1 - y0 < 25
 
 
 def test_number_printed_twice_does_not_break_extraction(tmp_path):

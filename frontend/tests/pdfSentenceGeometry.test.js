@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
-import { normalizePdfText, mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange, fillUnmappedRanges, equationFormulaRect, equationDisplayRect, textContentPieces, isFormulaText } from '../src/pdfSentenceGeometry.js'
+import { normalizePdfText, mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange, fillUnmappedRanges, equationBlocks, equationFormulaRect, equationDisplayRect, textContentPieces, isFormulaText } from '../src/pdfSentenceGeometry.js'
 
 import { alignSentencesToText as align } from '../src/sentenceAlignment.js'
 
@@ -158,6 +158,19 @@ test('an equation region copes with boxes and numbers that do not line up', () =
   assert.equal(equationFormulaRect(boxOf(480, 96, 504, 120), [piece('(1)', 488, 500, 100, { number: 'own' })]), null)
 })
 
+test('an equation region leaves out the end of a list item and brackets that rise out of a sentence', () => {
+  const item = [piece('2. Update the norm. We can directly normalise the update so that it', 50, 500, 80), piece('becomes 0.2;', 62, 120, 92),
+    piece('W = a − b', 200, 300, 106), piece('(6)', 488, 500, 106, { number: 'own' })]
+  assert.deepEqual(edges(equationFormulaRect(boxOf(58, 88, 504, 120), item)), [196, 102, 304, 120])
+  const sentence = [piece('as given by the bound below', 50, 500, 80), piece('K = a − b', 200, 300, 110), piece('(20)', 480, 500, 110, { number: 'own' }),
+    piece('With this expectation the estimator satisfies E', 50, 330, 133), piece('[', 332, 336, 122), piece('K ] = c', 338, 400, 131)]
+  assert.deepEqual(edges(equationFormulaRect(boxOf(196, 106, 504, 146), sentence)), [196, 106, 304, 122])
+  // An indented row is part of the formula when the text line above it ended early.
+  const rows = [piece('The input goes through all layers before it is projected into the final', 50, 500, 80), piece('feature representation:', 50, 170, 92),
+    piece('F = Conv2D(E)', 62, 200, 106), piece('G = Conv2D(F)', 62, 200, 120), piece('(5)', 488, 500, 120, { number: 'own' })]
+  assert.deepEqual(edges(equationFormulaRect(boxOf(58, 102, 504, 134), rows)), [58, 102, 204, 134])
+})
+
 test('rows between two numbered equations part at the widest gap', () => {
   // (8) is centred on four rows, so its first row is nearer to (7).
   const rows = [piece('B = I', 200, 240, 100), piece('(7)', 488, 500, 100, { number: 'own' }),
@@ -168,6 +181,130 @@ test('rows between two numbered equations part at the widest gap', () => {
   // A root sign reaches up into the widest gap without closing it.
   const root = [...lower.slice(0, 2), piece('√', 230, 238, 109), ...lower.slice(2)]
   assert.deepEqual(edges(equationFormulaRect(boxOf(176, 116, 504, 181), root)), [176, 117, 264, 181])
+  // A tall bracket reaches into the row above, but the region does not.
+  const bracket = [...lower, piece('(', 172, 176, 108, { height: 40 })]
+  assert.deepEqual(edges(equationFormulaRect(boxOf(176, 116, 504, 181), bracket)), [172, 116, 264, 181])
+  // A row of small letters is found by its number.
+  const small = [piece('a/b', 200, 230, 101, { height: 7 }), piece('(1)', 488, 500, 100, { number: 'other' }),
+    piece('c = d', 200, 240, 124), piece('= e', 200, 240, 156), piece('(2)', 488, 500, 140, { number: 'own' })]
+  assert.deepEqual(edges(equationFormulaRect(boxOf(190, 118, 504, 170), small)), [196, 119, 244, 170])
+})
+
+test('text lines of one displayed formula become one block', () => {
+  // Real geometry: the product sign, its limits and the second row are text lines of their own.
+  const pieces = [
+    piece('with parameters and an identity covariance', 67, 508, 566), piece('I:', 67, 75, 577),
+    piece('p(x0,t ... xL,t) = p(xL,t)', 199, 296, 596), piece('∏', 298, 310, 587),
+    piece('L−1', 310, 324, 590, { height: 7 }), piece('l=0', 310, 322, 604, { height: 7 }), piece('p(xl,t|xl+1,t)', 326, 377, 596),
+    piece('p(xl,t|xl+1,t) = N(xl,t; f(xl+1,t), I).', 205, 368, 613),
+    piece('This network can then be queried by conditioning on a data item', 67, 508, 629),
+  ]
+  const lines = [[2], [3, 4], [5, 6], [7]].map(line => line.map(i => pieces[i]))
+  assert.deepEqual(equationBlocks(lines, pieces).map(edges), [[199, 587, 377, 623]])
+})
+
+test('formula rows with a number each become a block each', () => {
+  const pieces = [
+    piece('so that both of them follow from the text', 50, 500, 80),
+    piece('a = b + c', 200, 260, 110), piece('(5.1)', 478, 500, 110, { id: '5.1' }),
+    // The number in the superscript belongs to the formula.
+    piece('x', 200, 206, 126), piece('(1)', 207, 217, 124, { id: '1', height: 7 }), piece('= d', 220, 240, 126), piece('(5.2)', 478, 500, 126, { id: '5.2' }),
+    piece('and this is the text that comes after them', 50, 500, 150),
+  ]
+  const found = [[pieces[1], pieces[2]], pieces.slice(3, 7)]
+  const blocks = equationBlocks(found, pieces)
+  assert.deepEqual(blocks.map(edges), [[200, 110, 500, 120], [200, 124, 500, 136]])
+  assert.deepEqual(blocks.map(block => block.number), ['5.1', '5.2'])
+  // Text lines that end early do not hide the numbers at the end of the column.
+  const short = pieces.map(p => p.width > 300 ? { ...p, width: 170 } : p)
+  assert.deepEqual(equationBlocks(found, short).map(block => block.number), ['5.1', '5.2'])
+  // Neither a number inside the formula nor one of the column beside it is taken for its number.
+  const inside = [short[0], piece('y = f', 200, 240, 110), piece('(1)', 241, 255, 110, { id: '1' }), piece('+ c', 258, 280, 110)]
+  assert.deepEqual(equationBlocks([inside.slice(1)], inside).map(b => [...edges(b), b.number]), [[200, 110, 280, 120, undefined]])
+  const columns = [piece('The left column has text of its own', 50, 250, 80), piece('and so does the column on the right', 270, 470, 80),
+    piece('F = a', 100, 150, 110), piece('G = b', 330, 380, 110), piece('(7)', 455, 470, 110, { id: '7' })]
+  assert.deepEqual(equationBlocks([[columns[2]], [columns[3]]], columns).map(b => [...edges(b), b.number]),
+    [[100, 110, 150, 120, undefined], [330, 110, 470, 120, '7']])
+})
+
+test('a formula block takes in neither prose nor the page number nor other table rows', () => {
+  const text = piece('The text of this page fills the whole column', 50, 500, 60)
+  const blocksOf = (...pieces) => equationBlocks(pieces.filter(p => p.text.includes('=')).map(p => [p]), [text, ...pieces]).map(edges)
+  // Text between two formulas, at the left end of a row, or in a row above that starts with math.
+  assert.deepEqual(blocksOf(piece('F = a', 200, 240, 100), piece('Therefore:', 50, 100, 110), piece('G = b', 200, 240, 120)), [[200, 100, 240, 110], [200, 120, 240, 130]])
+  assert.deepEqual(blocksOf(piece('by', 50, 60, 100), piece('F = a', 100, 140, 100)), [[100, 100, 140, 110]])
+  assert.deepEqual(blocksOf(piece('into the following estimator:', 120, 260, 88), piece('F = a', 200, 240, 100)), [[200, 100, 240, 110]])
+  // The box around both formulas would cover the text beside the first.
+  assert.deepEqual(blocksOf(piece('so that we get', 50, 150, 100), piece('F = a', 170, 210, 100), piece('G = b', 110, 160, 112)), [[170, 100, 210, 110], [110, 112, 160, 122]])
+  assert.deepEqual(blocksOf(piece('F = a', 260, 300, 750), piece('12', 275, 285, 768)), [[260, 750, 300, 760]])
+})
+
+test('math in running text, lists and tables gets no formula block', () => {
+  const text = piece('The text of this page fills the whole column', 50, 500, 60)
+  const blocksOf = (...pieces) => equationBlocks(pieces.filter(p => /[=←]/.test(p.text)).map(p => [p]), [text, ...pieces]).map(edges)
+  assert.deepEqual(blocksOf(piece('where the width is', 50, 150, 100), piece('w = d / h', 155, 200, 100)), [])
+  // The last line of a paragraph and the lines of an algorithm start where the line above does.
+  for (const line of ['v(z) = y.', 'so width = d / h.']) assert.deepEqual(blocksOf(piece(line, 50, 130, 72)), [], line)
+  assert.deepEqual(blocksOf(piece('g ← g + 1', 80, 140, 100), piece('repeat until it converges', 80, 190, 112)), [])
+  assert.deepEqual(blocksOf(...[100, 112, 124, 136].flatMap(top => ['small', 'depth = d + 4', 'width', 'heads'].map((cell, i) => piece(cell, 100 + i * 60, 145 + i * 60, top)))), [])
+  // An indented listing stands alone like a formula, but not in the font of one.
+  const listing = isCode => blocksOf(piece('for (i = 0; i < a; i++)', 80, 200, 100, { isCode }), piece('D[4*i] = i + j;', 100, 180, 112, { isCode }))
+  assert.deepEqual([listing(true), listing(false)], [[], [[80, 100, 200, 122]]])
+  assert.deepEqual(blocksOf(piece('width = d / h', 50, 130, 100, { isCode: true })), [])
+  // A name in that font does not make code of the formula around it.
+  assert.deepEqual(blocksOf(piece('H =', 200, 220, 100), piece('argmax', 222, 260, 100, { isCode: true }), piece('r + c', 262, 290, 100)), [[200, 100, 290, 110]])
+  // The second line of a slide's bullet point starts below the text of the first, not below the bullet.
+  assert.deepEqual(blocksOf(piece('▪', 80, 86, 100), piece('one-hop transmission delay', 95, 210, 100), piece('= 0.1 msec', 95, 150, 112)), [])
+  // Space around it or a number makes the same line a formula, also with words at the text margin.
+  assert.deepEqual(blocksOf(piece('v(z) = y.', 50, 100, 80)), [[50, 80, 100, 90]])
+  assert.deepEqual(blocksOf(piece('v(z) = y.', 50, 100, 72), piece('(3)', 488, 500, 72, { id: '3' })), [[50, 72, 500, 82]])
+  assert.deepEqual(blocksOf(piece('Precision = TP / (TP + FP)', 50, 180, 80)), [[50, 80, 180, 90]])
+})
+
+test('values given in charts and captions get no formula block', () => {
+  const text = piece('The text of this page fills the whole column', 50, 500, 60)
+  const blocksOf = (...pieces) => equationBlocks(pieces.filter(p => /[=<≥∼]/.test(p.text)).map(p => [p]), [text, ...pieces]).map(edges)
+  for (const label of ['K = 1 K = 5', 'Time t = 0 t = 2 t = 4', 'Cycle Time = 250ps, CPI = 2.0', '(e) WD=5e-4', 'Flips at q ≥ 0 . 9', 'p < 0.05', '15 ∼ 2000 2 Yes, ∼ 5.6:1']) {
+    assert.deepEqual(blocksOf(piece(label, 200, 300, 100), piece('b', 330, 336, 100), piece('0', 190, 196, 112)), [], label)
+  }
+  assert.deepEqual(blocksOf(piece('Table 2: RSA encryption, e = 5, n = 35', 50, 240, 100)), [])
+  for (const formula of ['y = 2x', 'dθ/dt = 0', 'E[X] = 3', 'F = 1 + a', 'f(x) = 0', 'x = 1 M', 'x ∼ N(0, 1)', 'k ∼ 2n']) {
+    assert.deepEqual(blocksOf(piece(formula, 200, 260, 100)), [[200, 100, 260, 110]], formula)
+  }
+  // The formula below such a label does not take it in.
+  assert.deepEqual(blocksOf(piece('K = 1', 200, 230, 100), piece('F = a if the value is positive', 210, 340, 113)), [[210, 113, 340, 123]])
+  // One over N in front of a sum looks like a value; the sum sign itself can come out as a letter.
+  assert.deepEqual(blocksOf(piece('L = 1', 200, 232, 94), piece('N', 225, 232, 106), piece('N', 240, 247, 88), piece('X', 238, 250, 100), piece('i=1', 238, 250, 112), piece('ℓ i', 254, 264, 100)),
+    [[200, 88, 264, 122]])
+})
+
+test('letters in parentheses are not the number of an unnumbered formula', () => {
+  const target = { label: 'Equation', left: 20, top: 20, width: 40, height: 4 }
+  const pieces = [piece('RMS', 100, 130, 100), piece('(X)', 130, 150, 100, { id: 'X' }), piece('= 1', 155, 180, 100)]
+  assert.equal(equationDisplayRect(target, ['Equation'], pieces, 500, 500), target)
+  // Its number is known from the text around it.
+  const tagged = [...pieces, piece('(A.1)', 280, 300, 100, { id: 'A.1' })]
+  const box = equationDisplayRect({ ...target, equationNumber: 'A.1' }, ['Equation'], tagged, 500, 500)
+  assert.deepEqual(edges({ left: box.left * 5, top: box.top * 5, width: box.width * 5, height: box.height * 5 }), [100, 100, 184, 115])
+  // Nor do they count as one more number of a numbered formula when they end a text line.
+  const page = [piece('F = a', 200, 250, 100), piece('(7)', 488, 500, 100, { id: '7' }), piece('The nodes are the union of all sets, written as R', 50, 478, 130),
+    piece('(X)', 480, 494, 130, { id: 'X' }), piece('and more text of this paragraph follows here', 50, 500, 142)]
+  const own = equationDisplayRect({ label: 'Equation 7', left: 9, top: 19, width: 92, height: 13 }, ['Equation 7'], page, 500, 500)
+  assert.deepEqual(edges({ left: own.left * 5, top: own.top * 5, width: own.width * 5, height: own.height * 5 }), [196, 95, 254, 115])
+})
+
+test('a formula found as one block keeps rows that stand apart', () => {
+  const pieces = [piece('a = b / c', 200, 300, 100), piece('= d + e', 230, 300, 121), piece('(3.18)', 478, 500, 121, { id: '3.18' })]
+  const [block] = equationBlocks([[pieces[0]], [pieces[1]]], pieces)
+  assert.deepEqual([...edges(block), block.number], [200, 100, 500, 131, '3.18'])
+  const target = { label: 'Equation', equationNumber: block.number, left: block.left / 5 - 1, top: block.top / 5 - 1, width: block.width / 5 + 2, height: block.height / 5 + 2 }
+  const shown = label => {
+    const box = equationDisplayRect({ ...target, label }, [label], pieces, 500, 500)
+    return edges({ left: box.left * 5, top: box.top * 5, width: box.width * 5, height: box.height * 5 })
+  }
+  assert.deepEqual(shown('Equation'), [196, 95, 304, 136])
+  // The box of an equation the server found can hold another formula above it.
+  assert.deepEqual(shown('Equation 3.18'), [226, 116, 304, 136])
 })
 
 test('lines that only share symbols with formulas are not equations', () => {
