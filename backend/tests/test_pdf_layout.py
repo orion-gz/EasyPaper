@@ -81,6 +81,23 @@ def test_roles_and_caption_link():
     assert result['original_blocks'] == blocks
 
 
+def test_a_formula_keeps_its_place_between_the_paragraphs():
+    blocks = [block('The loss is', [30, 80, 280, 120]), block('L = x + y (1)', [80, 140, 280, 160], role='equation'),
+              block('where x is the input.', [30, 180, 280, 220])]
+    result = normalize([blocks[0], blocks[2], blocks[1]])
+    assert result['layout']['method'] == 'rules'
+    assert result['text'] == 'The loss is\n\nL = x + y (1)\n\nwhere x is the input.'
+
+
+def test_vision_may_put_a_formula_between_paragraphs():
+    blocks = [{**b, 'id': str(i)} for i, b in enumerate(
+        [block('Body', [30, 80, 280, 120]), block('L = x (1)', [30, 140, 280, 160], role='equation'), block('More', [30, 180, 280, 220])])]
+    assert [b['id'] for b in validate_ai_order(answer(blocks), blocks)] == ['0', '1', '2']
+    blocks[1].update(role='figure', text='')
+    with pytest.raises(ValueError, match='object interrupts body'):
+        validate_ai_order(answer(blocks), blocks)
+
+
 def answer(blocks):
     return {'blocks': [{'id': b['id'], 'region': 'region', 'group': b['id'], 'direction': 'ltr'} for b in blocks]}
 
@@ -351,8 +368,8 @@ def test_ligature_letters_share_the_ligature_glyph_box():
 
 
 
-def test_glyphs_of_a_font_with_an_extreme_height_keep_to_their_own_line(tmp_path):
-    """TeX's symbol fonts declare up to three lines below the baseline for every glyph."""
+def tall_font(path):
+    """A font like TeX's symbol fonts: it declares three lines below the baseline for every glyph."""
     builder = pytest.importorskip('fontTools.fontBuilder').FontBuilder(1000, isTTF=True)
     from fontTools.pens.ttGlyphPen import TTGlyphPen
 
@@ -374,10 +391,15 @@ def test_glyphs_of_a_font_with_an_extreme_height_keep_to_their_own_line(tmp_path
     builder.setupNameTable({'familyName': 'Tall', 'styleName': 'Regular'})
     builder.setupOS2(sTypoAscender=770, sTypoDescender=-2960, usWinAscent=770, usWinDescent=2960)
     builder.setupPost()
-    builder.save(tmp_path / 'tall.ttf')
+    builder.save(path)
+    return str(path)
+
+
+def test_glyphs_of_a_font_with_an_extreme_height_keep_to_their_own_line(tmp_path):
+    """TeX's symbol fonts declare up to three lines below the baseline for every glyph."""
     with fitz.open() as doc:
         page = doc.new_page(width=600, height=800)
-        page.insert_font(fontname='tall', fontfile=str(tmp_path / 'tall.ttf'))
+        page.insert_font(fontname='tall', fontfile=tall_font(tmp_path / 'tall.ttf'))
         page.insert_text((100, 100), 'S-', fontname='tall', fontsize=10)
         [source] = native_blocks(page)
     assert source['text'] == 'S-'
