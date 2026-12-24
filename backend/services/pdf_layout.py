@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import itertools
 import json
 import math
 import re
 import unicodedata
+from collections import Counter
 
 from services.pdf_paragraphs import flow_text, join_lines, line_break
 
@@ -189,9 +191,114 @@ def _direction(block):
     return ("rtl" if rtl > ltr else "ltr"), bool(rtl and ltr and min(rtl, ltr) / max(rtl, ltr) > .4)
 
 
-def _role(block, height):
+# A page number at either end of a line, also behind the number of its chapter ("2-21"), but not a section such as "3.1".
+_END_NUMBER_RE = (r"^[\s|·•\[-]*(?:\d{{1,4}}[:\-–])?({0})(?![.,]?\d)"
+                  r"|(?<!\d)(?<!\d[.,])(?:\d{{1,4}}[:\-–])?({0})[\s|·•\]-]*$")
+
+
+def _end_numbers(text):
+    return {int(first or last) for first, last in re.findall(_END_NUMBER_RE.format(r"\d{1,4}"), text)}
+
+
+def _without_number(text, number):
+    """The letters of a line, without the page number."""
+    if number is not None:
+        text = re.sub(_END_NUMBER_RE.format(number), "", text, count=1)
+    return re.sub(r"[\W_]+", "", text).casefold()
+
+
+def _edge_rows(page):
+    """The three outermost rows of text at the top of a page and the three at its bottom, each from the edge inwards.
+
+    A row is (height in steps of 4 pt from that edge, inner end, texts that are printed apart from each other)."""
+    height = (page.rect * page.derotation_matrix).height
+    lines = sorted((sum(line["bbox"][1::2]) / 2, line["bbox"], text)
+                   for block in page.get_text("dict", flags=0)["blocks"] for line in block["lines"] if line["dir"][0] > .99
+                   for text in [unicodedata.normalize("NFKC", "".join(span["text"] for span in line["spans"]))]
+                   if re.search(r"[^\W_]", text))
+    rows = []
+    for middle, box, text in lines:
+        if not rows or middle - rows[-1][0] > 3:
+            rows.append((middle, []))
+        rows[-1][1].append((box, text))
+
+    def texts(row):
+        result, right = [], -math.inf
+        for box, text in sorted(row, key=lambda part: part[0][0]):
+            if -1 < box[0] - right < 3:  # a number of which each digit is a line of its own
+                result[-1] += text
+            else:
+                result.append(text)
+            right = box[2]
+        return result
+
+    return ([(round(middle / 4), max(box[3] for box, _ in row), texts(row)) for middle, row in rows[:3]],
+            [(round((middle - height) / 4), min(box[1] for box, _ in row), texts(row)) for middle, row in rows[:-4:-1]])
+
+
+def _running_heads(doc, pages):
+    """For each page its printed number, the end of its running head and the start of its running foot.
+
+    A running head stands at the same height on several pages. It repeats its text or holds the page
+    number, which grows with the pages. At the height of body text most lines do neither."""
+    rows = {page["page_num"]: _edge_rows(without_formula_source(doc[page["page_num"] - 1])) for page in pages}
+    texts = [(n, height, text) for n, sides in rows.items() for side in sides for height, _, row in side for text in row]
+
+    def count(cells):
+        """How often a value is found at a height, give or take a step."""
+        found = Counter(cells)
+        return lambda value, height: sum(found[value, height + step] for step in (-1, 0, 1))
+
+    ahead = {n: set() for n in rows}
+    for n, height, text in texts:
+        ahead[n].update((number - n, height) for number in _end_numbers(text) if number)
+
+    def printed_number(n):
+        """How far the numbers are ahead of the pages shows on the pages around, best on the nearest."""
+        around = [m for m in range(n - 5, n + 6) if m in ahead]
+        pages_ahead = count(cell for m in around for cell in ahead[m])
+        _, _, offset = min(((abs(m - n), -pages_ahead(*cell), cell[0]) for m in around for cell in ahead[m]
+                            if pages_ahead(*cell) >= max(2, len(around) * .3)), default=(0, 0, -n))
+        return max(n + offset, 0) or None
+
+    numbers = {n: printed_number(n) for n in rows}
+    pages_with = count((text, height) for _, height, text in {(n, height, _without_number(text, numbers[n])) for n, height, text in texts})
+
+    def repeats(n, height, text):
+        letters = _without_number(text, numbers[n])
+        return numbers[n] in _end_numbers(text) or len(letters) > 1 and pages_with(letters, height) > 1
+
+    printed = count((None, height) for _, height, _ in texts)
+    repeated = count((None, height) for n, height, text in texts if repeats(n, height, text))
+
+    def is_head(n, height, row):
+        if repeated(None, height) * 2 <= printed(None, height):
+            return False
+        # Several slides in a row can have the same title.
+        slide = doc[n - 1].rect.width > doc[n - 1].rect.height
+        return any(numbers[n] in _end_numbers(text) for text in row) or not (slide and height > 0) and all(repeats(n, height, text) for text in row)
+
+    def ends(n, side):
+        return [inner for _, inner, _ in itertools.takewhile(lambda row: is_head(n, row[0], row[2]), side)]
+
+    return {n: (numbers[n], max([-math.inf, *ends(n, head)]), min([math.inf, *ends(n, foot)])) for n, (head, foot) in rows.items()}
+
+
+def _edge_role(block, height, number, head, foot):
+    """The role of a block that is a part of the running head or foot, or nothing but the page number."""
+    box, text = block.get("bbox"), unicodedata.normalize("NFKC", block.get("text", ""))
+    if not valid_bbox(box) or not text.strip():
+        return None
+    if number in _end_numbers(text) and not _without_number(text, number) and (box[3] < height * .2 or box[1] > height * .8):
+        return "page_number"
+    return "header" if box[3] <= head + 1 else "footer" if box[1] >= foot - 1 else None
+
+
+def _role(block, height, edges=(None, -math.inf, math.inf)):
     from services.pdf_parser import _match_label_from_caption_text
     role = block.get("role") or "body"
+    if role in ("body", "title", "footnote"):
+        role = _edge_role(block, height, *edges) or role
     if role not in ("body", "title"):
         return role
     text = block.get("text", "").strip()
@@ -199,7 +306,7 @@ def _role(block, height):
     if _match_label_from_caption_text(text)[0]:
         return "caption"
     box = block.get("bbox")
-    if valid_bbox(box) and (box[1] < height * .06 or box[3] > height * .94):
+    if edges[0] is None and valid_bbox(box) and (box[1] < height * .06 or box[3] > height * .94):
         if re.fullmatch(r"\d{1,5}", text):
             return "page_number"
     return role
@@ -622,9 +729,18 @@ def _split_coarse(blocks, native):
     return [{**copy.deepcopy(source), "type": 0, "coordinate_space": "unrotated-top-left"} for _, _, source in intervals]
 
 
+def _paragraph_starts(text):
+    """{paragraph: [where it starts, each time it is written]}"""
+    starts = {}
+    for match in re.finditer(r"\S(?:(?!\n\n).)*", text, re.S):
+        starts.setdefault(match.group().rstrip(), []).append(match.start())
+    return starts
+
+
 def normalize_page(page, native, width, height, revision, resolve=None):
     result = copy.deepcopy(page)
     result.pop("_layout_objects", None)
+    edges = result.pop("_edges", (None, -math.inf, math.inf))
     result["original_text"] = page.get("text", "")
     result["original_blocks"] = copy.deepcopy(page.get("blocks", []))
     blocks = []
@@ -672,7 +788,7 @@ def normalize_page(page, native, width, height, revision, resolve=None):
             reasons.append("source_mapping_failed")
         if not valid_bbox(block.get("bbox")):
             reasons.append("missing_coordinates")
-        block["role"] = _role(block, height)
+        block["role"] = _role(block, height, edges)
         if block["role"] == "page_number":
             block.setdefault("include_in_translation", False)
         direction, uncertain = _direction(block)
@@ -739,20 +855,27 @@ def normalize_page(page, native, width, height, revision, resolve=None):
         result["text"] = "\n\n".join(parts)
     if not can_rebuild:
         # The parser wrote its blocks in this order, usually one per paragraph; equal ones go in turn.
-        paragraphs, rest = {}, []
-        for match in re.finditer(r"\S(?:(?!\n\n).)*", result["text"], re.S):
-            paragraphs.setdefault(match.group().rstrip(), []).append(match.start())
+        paragraphs, numbers, rest = _paragraph_starts(result["text"]), [], []
         for block in ordered:
             value = block.get("text", "").strip()
-            if value and block.get("include_in_translation", True):
-                if paragraphs.get(value):
+            if paragraphs.get(value):
+                start = paragraphs[value].pop(0)
+                if block["role"] == "page_number":
+                    numbers.append((start, start + len(value)))
+        for start, end in sorted(numbers, reverse=True):
+            result["text"] = f"{result['text'][:start].rstrip()}\n\n{result['text'][end:].lstrip()}".strip()
+        paragraphs = _paragraph_starts(result["text"])
+        for block in ordered:
+            value, number = block.get("text", "").strip(), block["role"] == "page_number"
+            if value and (number or block.get("include_in_translation", True)):
+                if not number and paragraphs.get(value):
                     start = paragraphs[value].pop(0)
                     block["text_range"] = [start, start + len(value)]
                 else:
                     rest.append((block, value))
         taken = [b["text_range"] for b in ordered if b.get("text_range")]
         for block, value in rest:
-            # A page number the parser left out can also occur inside a sentence of another block.
+            # A page number can be a part of the paragraph beside it. One the parser left out can also occur inside a sentence of another block.
             start = result["text"].find(value)
             if result["text"].count(value) == 1 and all(start + len(value) <= a or start >= b for a, b in taken):
                 block["text_range"] = [start, start + len(value)]
@@ -820,15 +943,8 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
     revision = pdf_fingerprint(pdf_path)
     result = []
     total = len(pages)
-    from collections import Counter
     with fitz.open(pdf_path) as doc:
-        margin_counts = Counter()
-        for page in pages:
-            source = without_formula_source(doc[page["page_num"] - 1])
-            rect = source.rect * source.derotation_matrix
-            margins = source.get_text("blocks")
-            margin_counts.update(set(normalized(b[4])[0] for b in margins
-                                     if b[6] == 0 and (b[1] < rect.height * .07 or b[3] > rect.height * .93)))
+        edges = _running_heads(doc, pages)
         for index, page in enumerate(pages, start=1):
             source = doc[page["page_num"] - 1]
             from services.pdf_parser import _find_page_equations, _find_vector_figure_rects
@@ -864,16 +980,12 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
             median_size = sizes[len(sizes) // 2] if sizes else 0
             for block in native:
                 size = max((line.get("font_size", 0) for line in block.get("lines", [])), default=0)
-                if margin_counts[normalized(block["text"])[0]] >= 2:
-                    if block["bbox"][1] < rect.height * .07:
-                        block["role"] = "header"
-                    elif block["bbox"][3] > rect.height * .93:
-                        block["role"] = "footer"
                 if not block.get("role") and median_size:
                     if size > median_size * 1.35:
                         block["role"] = "title"
                     elif size < median_size * .85 and block["bbox"][1] > rect.height * .8:
                         block["role"] = "footnote"
+            page["_edges"] = edges[page["page_num"]]
             resolve = resolver_for_page(pdf_path, page["page_num"], revision)
             result.append(normalize_page(page, native, rect.width, rect.height, revision, resolve))
             if on_progress is not None:
