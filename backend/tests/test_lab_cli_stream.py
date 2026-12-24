@@ -132,6 +132,28 @@ def test_runner_keeps_characters_that_a_read_cuts_in_half(monkeypatch):
     assert "".join(chunks) == "a" + "가" * 5000
 
 
+def test_runner_keeps_the_answer_of_a_cli_that_exits_before_reading_the_prompt(monkeypatch):
+    uvloop = pytest.importorskip("uvloop")  # the loop uvicorn runs; its closed pipe raises RuntimeError
+    monkeypatch.setattr(runner, "command", lambda *a: ([sys.executable, "-c", "print('answer')"], [sys.executable, "-c", "pass"]))
+    start = asyncio.create_subprocess_exec
+
+    async def start_and_let_exit(*args, **kwargs):
+        process = await start(*args, **kwargs)
+        await process.wait()
+        return process
+
+    monkeypatch.setattr(runner.asyncio, "create_subprocess_exec", start_and_let_exit)
+    chunks = []
+
+    async def emit(text):
+        chunks.append(text)
+
+    request = runner.Inference(account="a" * 32, provider="codex", prompt="question")
+    with asyncio.Runner(loop_factory=uvloop.new_event_loop) as loop:
+        assert loop.run(runner.execute(request, "run", emit)) == 0
+    assert "".join(chunks) == "answer\n"
+
+
 @pytest.mark.parametrize("live", [True, False])
 @pytest.mark.parametrize("pieces, live_tokens, answer", [
     (["one ", "two"], ["one ", "two"], "one two"),
