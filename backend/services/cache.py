@@ -210,8 +210,9 @@ def clear_all_pages_cache() -> "tuple[int, int]":
 _IMAGES_CACHE_SUFFIX = "_images_extract.json"
 _PROVISIONAL_IMAGES_SUFFIX = "_provisional_images.json"
 # Invalidate labels extracted before chapter-qualified figure numbers were supported.
-IMAGES_LABEL_VERSION = 5
-_RULE_LABEL_VERSION = 6
+IMAGES_LABEL_VERSION = 6
+_RELABEL_FROM_VERSION = 5  # get_cached_images corrects these model results without the model
+_RULE_LABEL_VERSION = 7
 
 
 def images_label_version(engine: str | None) -> int:
@@ -241,15 +242,23 @@ def get_cached_images(doc_id: str, pdf_path: str, engine: str | None = None,
         expected_engine, expected_version = _document_parser_identity(doc_id, engine, version)
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
+        label_version = data.get("images_label_version")
+        relabel = expected_engine in {"marker", "mineru"} and label_version == _RELABEL_FROM_VERSION
         if (
             data.get("cache_schema_version") != PAGES_CACHE_SCHEMA_VERSION
-            or data.get("images_label_version") != images_label_version(expected_engine)
+            or (label_version != images_label_version(expected_engine) and not relabel)
             or int(data.get("content_revision") or 1) != revision
             or data.get("pdf_fingerprint") != pdf_fingerprint(pdf_path)
             or data.get("parser_engine") != expected_engine
             or data.get("parser_version") != expected_version
         ):
             return None
+        if relabel:
+            from services.pdf_parser import relabel_saved_regions
+            pages = get_cached_pages(doc_id, pdf_path, expected_engine, expected_version, revision)
+            data["images"] = relabel_saved_regions(pdf_path, data["images"], pages)
+            data["images_label_version"] = IMAGES_LABEL_VERSION
+            atomic_write_text(path, json.dumps(data, ensure_ascii=False))
         return data.get("images")
     except Exception:
         return None
