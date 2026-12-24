@@ -1588,11 +1588,11 @@ def _run_mineru(pdf_path: str) -> tuple:
 
 def _mineru_code_from_pdf(item: Any, doc: fitz.Document) -> Any:
     """알고리즘/코드 본문을 PDF 원문으로 바꾼다. MinerU는 여기서 행과 수식 글자를 자주 잃는다. 그림으로 들어간
-    코드는 다른 그림 속 글자처럼 제외되고, 원문이 없는 스캔 쪽은 MinerU가 읽은 글자를 그대로 쓴다."""
+    코드는 다른 그림 속 글자처럼 제외되고, 원문이 없는 스캔 쪽과 좌표가 다른 회전된 쪽은 MinerU가 읽은 글자를 그대로 쓴다."""
     if not isinstance(item, dict) or item.get("type") != "code" or not item.get("bbox"):
         return item
     page = doc[item.get("page_idx", 0)]
-    if not page.get_text().strip():
+    if page.rotation or not page.get_text().strip():
         return item
     x0, y0, x1, y1 = item["bbox"]
     width, height = page.rect.width / 1000, page.rect.height / 1000

@@ -558,6 +558,9 @@ def test_mineru_algorithms_are_read_from_the_pdf(tmp_path):
         pixels = fitz.Pixmap(fitz.csGRAY, fitz.IRect(0, 0, 40, 40), False)
         drawn.insert_image((60, 100, 400, 200), pixmap=pixels)
         pdf.new_page(width=600, height=800).insert_image((0, 0, 600, 800), pixmap=pixels)
+        turned = pdf.new_page(width=600, height=800)
+        turned.insert_text((60, 120), "Printed sideways")
+        turned.set_rotation(90)
         pdf.save(path)
 
     code = {"type": "code", "sub_type": "code", "code_caption": [], "code_footnote": [], "bbox": [95, 125, 700, 260],
@@ -567,8 +570,9 @@ def test_mineru_algorithms_are_read_from_the_pdf(tmp_path):
         {"type": "text", "text": "The steps are drawn below.", "bbox": [95, 60, 700, 80], "page_idx": 1},
         {**code, "page_idx": 1},
         {**code, "page_idx": 2},
+        {**code, "page_idx": 3},
     ], pdf_path=path)
 
     assert pages[0]["text"].split("\n") == ["Algorithm 1 Search", "for each item do", "  score = rate(item)", "end for"]
     assert pages[1]["text"] == "The steps are drawn below."
-    assert pages[2]["text"] == "Algorithm 1 Search\n\ufffd = rate(item)"
+    assert pages[2]["text"] == pages[3]["text"] == "Algorithm 1 Search\n\ufffd = rate(item)"
