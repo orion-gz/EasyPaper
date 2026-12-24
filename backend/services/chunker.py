@@ -94,6 +94,11 @@ def _split_by_sentences(text: str, max_chars: int) -> List[str]:
     return chunks if chunks else [text]
 
 
+# LaTeX가 놓인 구간. "$5 ... $10" 같은 금액은 수식이 아니다: 여는 $ 뒤와 닫는 $ 앞에는 공백이 없고,
+# 닫는 $ 뒤에는 숫자가 오지 않는다. (JS의 MATH_SPAN과 일치하는 규칙)
+MATH_SPAN = re.compile(r"\$\$.*?\$\$|(?<!\\)\$(?=\S)[^$]*?(?<=\S)\$(?!\d)", re.S)
+
+
 def split_into_sentences(text: str) -> List[str]:
     """
     텍스트를 단락과 문장 단위로 분리합니다.
@@ -116,8 +121,10 @@ def split_into_sentences(text: str) -> List[str]:
     for para in paras:
         last_index = 0
         # PDF 텍스트는 수식의 말줄임표를 ". . ."로 띄어 쓰므로 하나의 구두점으로 묶는다.
+        # 수식 안의 마침표(\left., "0 . \tag{3}")는 문장 끝이 아니므로 같은 길이로 가리고 찾는다.
+        masked = MATH_SPAN.sub(lambda m: "\0" * len(m.group()), para)
         cand_regex = re.compile(r'((?:\.(?:\s?\.){2,}[。！？.!?।॥؟۔]*|[。！？.!?।॥؟۔]+)[」』”’）】》〉"\')\]]*)(\s*)')
-        matches = list(cand_regex.finditer(para))
+        matches = list(cand_regex.finditer(masked))
         
         for match in matches:
             punc_index = match.start()
@@ -137,7 +144,7 @@ def split_into_sentences(text: str) -> List[str]:
             
             # 섹션 번호 형식 ("1.", "2.1.") 등은 단일 문장으로 분할하지 않음
             if is_period:
-                left_text = para[last_index:punc_index].strip()
+                left_text = masked[last_index:punc_index].strip()
                 if re.match(r'^\d+(\.\d+)*$', left_text):
                     continue
                     

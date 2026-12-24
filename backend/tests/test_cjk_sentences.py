@@ -42,6 +42,11 @@ from services.chunker import split_into_sentences, tag_source_text, parse_tagged
     ('글쎄... 그렇다.', ['글쎄...', '그렇다.']),
     ('Really...? Yes.', ['Really...?', 'Yes.']),
     ('Intro . . . . . . 12 Methods . . . . . . 15', ['Intro . . . . . .', '12 Methods . . . . . .', '15']),
+    # A full stop inside LaTeX is part of the formula.
+    ('$$\n\\left. \\frac { a } { b } \\right| = 0 . \\tag{3}\n$$', ['$$\n\\left. \\frac { a } { b } \\right| = 0 . \\tag{3}\n$$']),
+    ('The $x _ { t } \\mathrm { i . e . , } y$ term is small. Next.', ['The $x _ { t } \\mathrm { i . e . , } y$ term is small.', 'Next.']),
+    ('It moves at time $t$. The next step follows.', ['It moves at time $t$.', 'The next step follows.']),
+    ('It costs $5. We paid $10. Done.', ['It costs $5.', 'We paid $10.', 'Done.']),
 ])
 def test_sentence_boundaries(text, expected):
     assert split_into_sentences(text) == expected

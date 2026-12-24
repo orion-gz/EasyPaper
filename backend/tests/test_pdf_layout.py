@@ -351,6 +351,88 @@ def test_ligature_letters_share_the_ligature_glyph_box():
 
 
 
+def test_glyphs_of_a_font_with_an_extreme_height_keep_to_their_own_line(tmp_path):
+    """TeX's symbol fonts declare up to three lines below the baseline for every glyph."""
+    builder = pytest.importorskip('fontTools.fontBuilder').FontBuilder(1000, isTTF=True)
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+
+    def rectangle(x0, y0, x1, y1):
+        pen = TTGlyphPen(None)
+        pen.moveTo((x0, y0))
+        for point in ((x0, y1), (x1, y1), (x1, y0)):
+            pen.lineTo(point)
+        pen.closePath()
+        return pen.glyph()
+
+    # A summation sign that hangs from the baseline, and a minus sign.
+    glyphs = {'.notdef': rectangle(0, 0, 10, 10), 'S': rectangle(50, -1400, 950, 0), 'hyphen': rectangle(80, 230, 690, 270)}
+    builder.setupGlyphOrder(list(glyphs))
+    builder.setupCharacterMap({ord('S'): 'S', ord('-'): 'hyphen'})
+    builder.setupGlyf(glyphs)
+    builder.setupHorizontalMetrics({name: (1000, 0) for name in glyphs})
+    builder.setupHorizontalHeader(ascent=770, descent=-2960)
+    builder.setupNameTable({'familyName': 'Tall', 'styleName': 'Regular'})
+    builder.setupOS2(sTypoAscender=770, sTypoDescender=-2960, usWinAscent=770, usWinDescent=2960)
+    builder.setupPost()
+    builder.save(tmp_path / 'tall.ttf')
+    with fitz.open() as doc:
+        page = doc.new_page(width=600, height=800)
+        page.insert_font(fontname='tall', fontfile=str(tmp_path / 'tall.ttf'))
+        page.insert_text((100, 100), 'S-', fontname='tall', fontsize=10)
+        [source] = native_blocks(page)
+    assert source['text'] == 'S-'
+    summation, minus = source['source_chars']
+    assert summation[1::2] == pytest.approx([100, 114], abs=.2)
+    # A flat glyph gets the height of a normal line, not its own.
+    assert minus[1::2] == pytest.approx([92.5, 102.5], abs=.2)
+
+
+def test_an_extreme_font_height_without_outlines_falls_back_to_the_baseline():
+    span = {'bbox': [10, 80, 16, 130], 'size': 10, 'font': 'CMEX10', 'ascender': .77, 'descender': -2.96,
+            'chars': [{'c': 'x', 'bbox': [10, 80, 16, 130], 'origin': [10, 100]}]}
+    raw = {'blocks': [{'bbox': [10, 80, 16, 130], 'lines': [{'bbox': [10, 80, 16, 130], 'dir': [1, 0], 'spans': [span]}]}]}
+    [source] = native_blocks(None, raw)
+    assert source['source_chars'] == [[10, 92.5, 16, 102.5]]
+
+
+def test_sentences_keep_their_glyphs_when_the_reading_order_stays_unconfirmed(tmp_path):
+    path = tmp_path / 'credit.pdf'
+    with fitz.open() as doc:
+        page = doc.new_page(width=600, height=800)
+        # A line that ends in a space, two equal labels and a vertical photo credit.
+        page.insert_text((60, 200), ['Those with wide data paths are as fast ', 'as those with narrow ones. The end.'], fontsize=10)
+        page.insert_text((60, 300), 'Total cost', fontsize=10)
+        page.insert_text((60, 400), 'Total cost', fontsize=10)
+        page.insert_text((40, 700), 'PHOTO BY SOMEBODY', fontsize=6, rotate=90)
+        doc.save(path)
+    page = extract_pages(str(path), 'pymupdf')[0]
+    assert page['layout']['method'] == 'parser_fallback'
+    sentences = [{'src': src} for src in ('Those with wide data paths are as fast as those with narrow ones.', 'The end.',
+                                          'Total cost', 'Total cost')]
+    attach_source_mappings(sentences, page)
+    assert [s['source_mapping']['status'] for s in sentences] == ['exact'] * 4
+    first, second = [s['source_mapping']['segments'][0]['rects'][0] for s in sentences[2:]]
+    assert first[3] < 310 < second[1]
+
+
+def test_one_line_of_text_is_not_split_into_columns(tmp_path):
+    path = tmp_path / 'heading.pdf'
+    with fitz.open() as doc:
+        page = doc.new_page(width=600, height=800)
+        # PyMuPDF reports the number and the title as two lines of one block.
+        page.insert_text((60, 200), '1', fontsize=10)
+        page.insert_text((78, 200), 'Introduction', fontsize=10)
+        page.insert_text((60, 260), 'Deep models are trained with large amounts of data on many devices.', fontsize=10)
+        page.insert_text((150, 300), 'a = b + c', fontsize=10)
+        page.insert_text((220, 300), '(1)', fontsize=10)
+        doc.save(path)
+    page = extract_pages(str(path), 'pymupdf')[0]
+    assert page['text'].split('\n\n') == ['1 Introduction', 'Deep models are trained with large amounts of data on many devices.', 'a = b + c (1)']
+    sentences = [{'src': src} for src in page['text'].split('\n\n')]
+    attach_source_mappings(sentences, page)
+    assert [s['source_mapping']['status'] for s in sentences] == ['exact'] * 3
+
+
 def test_mineru_keeps_its_own_reading_order():
     # Each display row is "equation | domain". Geometric column cuts would read every
     # equation before every domain; MinerU's layout model reads row by row.
@@ -369,11 +451,89 @@ def test_mineru_keeps_its_own_reading_order():
 
 
 def test_unplaceable_parser_text_leaves_only_its_sentence_unresolved(tmp_path):
-    # MinerU misread one word; the sentences around it still map exactly.
-    src = 'First sentence is right here. Second sentence has QQQ word. Third sentence is fine too.'
-    page = mineru_layout(tmp_path, [('First sentence is right here.', 40, 100), ('Second sentence has xyzzy word.', 40, 115),
+    # MinerU invented a phrase; the sentences around it still map exactly.
+    second = 'Second sentence has a phrase nobody printed here word.'
+    src = f'First sentence is right here. {second} Third sentence is fine too.'
+    page = mineru_layout(tmp_path, [('First sentence is right here.', 40, 100), ('Second sentence has word.', 40, 115),
                                     ('Third sentence is fine too.', 40, 130)], [{'text': src, 'bbox': [38, 88, 300, 134]}])
     assert page['blocks'][0]['mapping_status'] == 'unresolved'
-    sentences = [{'src': 'First sentence is right here.'}, {'src': 'Second sentence has QQQ word.'}, {'src': 'Third sentence is fine too.'}]
+    sentences = [{'src': 'First sentence is right here.'}, {'src': second}, {'src': 'Third sentence is fine too.'}]
     attach_source_mappings(sentences, page)
     assert [s['source_mapping']['status'] for s in sentences] == ['exact', 'unresolved', 'exact']
+
+
+def highlighted(tmp_path, placements, blocks, src):
+    """The PDF glyphs, in page order, under the boxes of one sentence of a MinerU page."""
+    mapping = exact(mineru_layout(tmp_path, placements, blocks), src)
+    assert mapping['status'] == 'exact'
+    rects = [r for s in mapping['segments'] for r in s['rects']]
+    with fitz.open(tmp_path / 'layout.pdf') as doc:
+        glyphs = [(c, box) for b in native_blocks(doc[0]) for c, box in zip(b['text'], b['source_chars'])
+                  if box and not c.isspace()]
+    return ''.join(c for c, box in glyphs if any(
+        r[0] <= (box[0] + box[2]) / 2 <= r[2] and r[1] <= (box[1] + box[3]) / 2 <= r[3] for r in rects))
+
+
+@pytest.mark.parametrize('src,lines', [
+    # Punctuation at a line break, and the hyphen the parser removed.
+    ('We compute the mean, then the experimental variance.', ['We compute the mean,', 'then the experi-', 'mental variance.']),
+    # A bracket that opens a line.
+    ('We compute the mean value (over all trials) here.', ['We compute the mean value', '(over all trials) here.']),
+    # Fewer LaTeX characters than glyphs.
+    ('The size of $f$, and more, is known.', ['The size of f(x), and more, is known.']),
+    # A formula of several rows of glyphs that ends the paragraph.
+    ('The bound on this divergence is $\\mathcal { F } _ { t }$', ['The bound on this divergence is Ft']),
+    # One letter the parser misread, and one it lost.
+    ('Second sentence has QQQ word for thee.', ['Second sentence has xyzzy word for the e.']),
+    # An opening that the text itself repeats, beside letters the parser could not decode.
+    ('L = ( 1 - \ufffd\ufffd)L 1 + \ufffd\ufffdLD-SSIM (7)', ['L = (1 - k)L1 + kLD-SSIM (7)']),
+])
+def test_a_sentence_covers_every_glyph_between_its_words(tmp_path, src, lines):
+    placements = [(line, 40, 100 + 12 * i) for i, line in enumerate(lines)]
+    block = {'text': src, 'bbox': [38, 88, 400, 92 + 12 * len(lines)]}
+    assert highlighted(tmp_path, placements, [block], src) == ''.join(''.join(lines).split())
+
+
+def test_a_paragraph_carried_over_from_the_previous_page_keeps_its_last_formula(tmp_path):
+    # The parser box belongs to the previous page, so the block has none here.
+    src = 'are optimized by minimizing an upper bound on this divergence $\\mathcal { F } _ { t }$'
+    placements = [('are optimized by minimizing an upper bound', 40, 100), ('on this divergence Ft', 40, 112),
+                  ('The next paragraph starts on this line.', 40, 124)]
+    page = mineru_layout(tmp_path, placements, [{'text': src, 'bbox': [38, 88, 400, 116]}])
+    page = normalize_page({'page_num': 1, 'parser_engine': 'mineru', 'text': src, 'blocks': [{'text': src, 'type': 0, 'bbox': None}]},
+                          native_of(tmp_path), 600, 800, 'rev')
+    mapping = exact(page, src)
+    assert mapping['status'] == 'exact'
+    assert max(r[3] for s in mapping['segments'] for r in s['rects']) < 118
+
+
+def test_a_formula_at_the_start_of_a_block_leaves_the_line_above_alone(tmp_path):
+    """The box of a block that starts with a summation sign reaches into the line above."""
+    page = mineru_layout(tmp_path, [('Two terms of the sum are given on the line right above it here', 60, 200),
+                                    ('L S', 60, 214), ('f(z) is the value of the term', 80, 214)],
+                         [{'text': '$L \\sum$ f(z) is the value of the term', 'bbox': [60, 192, 300, 218]}])
+    assert page['blocks'][0]['mapping_status'] == 'exact'
+    assert all(box[1] > 200 for box in page['blocks'][0]['source_chars'] if box)
+
+
+def native_of(tmp_path):
+    with fitz.open(tmp_path / 'layout.pdf') as doc:
+        return native_blocks(doc[0])
+
+
+def test_a_formula_without_glyphs_borrows_none_from_another_sentence(tmp_path):
+    first, second = 'The value $x _ { t }$ of it holds.', 'Another, longer sentence follows.'
+    placements = [('The value of it holds. Another, longer sentence follows.', 40, 100)]
+    block = {'text': f'{first} {second}', 'bbox': [38, 88, 400, 104]}
+    assert highlighted(tmp_path, placements, [block], first) == 'Thevalueofitholds.'
+    assert highlighted(tmp_path, placements, [block], second) == 'Another,longersentencefollows.'
+
+
+def test_a_panel_title_repeated_by_the_caption_maps_to_the_one_beside_the_panel(tmp_path):
+    # MinerU gives the box of the picture; its title is printed below it.
+    title = '(b) Sketch of a Generative PCN'
+    placements = [(title, 60, 210), ('Figure 1: (a) Overview. ' + title + '.', 40, 260)]
+    page = mineru_layout(tmp_path, placements, [{'text': title, 'bbox': [50, 100, 250, 198]}])
+    mapping = exact(page, title)
+    assert mapping['status'] == 'exact'
+    assert all(195 < r[1] < 215 for s in mapping['segments'] for r in s['rects'])
