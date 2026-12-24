@@ -512,7 +512,7 @@ def test_every_chat_stream_hands_the_visual_format_to_the_skill(test_client, iso
     monkeypatch.setattr("config.get_chat_model", lambda: "gpt-4o")
 
     body = {**target, "messages": [{"role": "user", "content": "Explain."}], "requested_skills": ["a2ui"]}
-    for extra in ({}, {"visual_format": "html"}, {"visual_format": "a2ui"}):
+    for extra in ({}, {"visual_format": "sandbox"}, {"visual_format": "a2ui"}):
         assert test_client.post(path, json={**body, **extra}).status_code == 200
-    assert formats == ["auto", "html", "a2ui"]
-    assert test_client.post(path, json={**body, "visual_format": "pdf"}).status_code == 422
+    assert formats == ["auto", "sandbox", "a2ui"]
+    assert test_client.post(path, json={**body, "visual_format": "html"}).status_code == 422

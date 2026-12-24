@@ -218,9 +218,9 @@ test('documentAdapter, compareAdapter, and graphAdapter forward requested_skills
       onError: reject,
     }))
 
-    await run(docAdapter, { kind: 'document', id: 'd1' }, { requestedSkills: ['a2ui'], visualFormat: 'html' })
-    await run(cmpAdapter, { kind: 'compare', id: 'd1,d2' }, { requestedSkills: ['a2ui'], visualFormat: 'html' })
-    await run(graphAdapter, { kind: 'graph', id: 'graph' }, { requestedSkills: ['a2ui'], visualFormat: 'html' })
+    await run(docAdapter, { kind: 'document', id: 'd1' }, { requestedSkills: ['a2ui'], visualFormat: 'sandbox' })
+    await run(cmpAdapter, { kind: 'compare', id: 'd1,d2' }, { requestedSkills: ['a2ui'], visualFormat: 'sandbox' })
+    await run(graphAdapter, { kind: 'graph', id: 'graph' }, { requestedSkills: ['a2ui'], visualFormat: 'sandbox' })
 
     assert.equal(calls[0].url, '/api/chat/stream')
     assert.deepEqual(calls[0].body.requested_skills, ['a2ui'])
@@ -228,7 +228,7 @@ test('documentAdapter, compareAdapter, and graphAdapter forward requested_skills
     assert.deepEqual(calls[1].body.requested_skills, ['a2ui'])
     assert.equal(calls[2].url, '/api/chat/graph/stream')
     assert.deepEqual(calls[2].body.requested_skills, ['a2ui'])
-    assert.deepEqual(calls.map(call => call.body.visual_format), ['html', 'html', 'html'])
+    assert.deepEqual(calls.map(call => call.body.visual_format), ['sandbox', 'sandbox', 'sandbox'])
 
     await run(docAdapter, { kind: 'document', id: 'd1' }, { requestedSkills: [] })
     await run(cmpAdapter, { kind: 'compare', id: 'd1,d2' }, { requestedSkills: [] })

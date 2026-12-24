@@ -618,12 +618,12 @@ async def test_a2ui_format_neither_offers_nor_accepts_html():
 
 
 @pytest.mark.asyncio
-async def test_html_format_asks_for_html_unless_the_sandbox_is_not_allowed():
-    res, seen = await _run_in_format("html", _HTML_REPLY)
+async def test_sandbox_format_asks_for_html_unless_the_sandbox_is_not_allowed():
+    res, seen = await _run_in_format("sandbox", _HTML_REPLY)
     assert seen["user"].endswith("The user chose HTML: output the `<visual>` block, never `<a2ui>`.")
     assert res.ui_surface["components"][0]["type"] == "SandboxVisual"
 
-    res, seen = await _run_in_format("html", _WIDGET_REPLY, allow_sandbox_visual=False)
+    res, seen = await _run_in_format("sandbox", _WIDGET_REPLY, allow_sandbox_visual=False)
     assert "<visual" not in seen["system"] + seen["user"]
     assert res.ui_surface["components"][0]["type"] == "Metric"
 

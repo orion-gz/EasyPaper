@@ -23,7 +23,7 @@ const SETTING_FLAG_PREF_KEYS = new Map([
 ])
 
 /** Slash commands that run the a2ui skill in one format. The composer button leaves the format to the model. */
-const VISUAL_FORMATS = ['a2ui', 'html']
+const VISUAL_FORMATS = ['a2ui', 'sandbox']
 
 const SLASH_TRIGGER_RE = /^\s*\/([a-z][a-z0-9_-]{0,31})\s+([\s\S]*)$/i
 const SLASH_PREFIX_RE = /^\s*\/([a-z][a-z0-9_-]{0,31})(?:\s+([\s\S]*))?$/i
@@ -73,6 +73,15 @@ export function availableSkillsForTarget(skills, targetKind, uiPrefs = {}) {
     && skill.surfaces.includes(surface)
     && isSettingFlagEnabled(skill.setting_flag, uiPrefs)
   ))
+}
+
+/** The commands that fit what is typed so far: all of them for a bare `/`, none unless the input is just the start of a name. */
+export function listSlashCommands(inputValue, availableSkills, { enableSandboxVisual = false } = {}) {
+  const typed = /^\s*\/([a-z0-9_-]*)$/i.exec(inputValue)?.[1].toLowerCase()
+  if (typed == null) return []
+  return availableSkills
+    .flatMap(({ name, description }) => (name === 'a2ui' ? VISUAL_FORMATS : [name]).map((command) => ({ name: command, description })))
+    .filter(({ name }) => name.startsWith(typed) && (name !== 'sandbox' || enableSandboxVisual))
 }
 
 /** Parse a leading `/skill ` prefix once trailing whitespace is typed so the composer can activate a chip. */

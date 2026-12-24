@@ -23,8 +23,8 @@ from services.skill_registry import (
 
 logger = logging.getLogger(__name__)
 
-# `auto` lets the model pick widgets or HTML for each answer; /a2ui and /html fix it.
-VisualFormat = Literal["auto", "a2ui", "html"]
+# `auto` lets the model pick widgets or HTML for each answer; /a2ui and /sandbox fix it.
+VisualFormat = Literal["auto", "a2ui", "sandbox"]
 
 BARE_SKILL_DEFAULT_PROMPT = "Visualize the key structure or concepts from the current context."
 
@@ -541,7 +541,7 @@ def _build_a2ui_ephemeral_user_prompt(ctx: SkillRunContext) -> str:
         else _EPHEMERAL_A2UI_CLOSING_DIRECTIVE
     )
     closing = f"{base_closing}{format_output_language_directive(ctx.output_language)}"
-    if ctx.visual_format == "html" and ctx.allow_sandbox_visual:
+    if ctx.visual_format == "sandbox" and ctx.allow_sandbox_visual:
         closing += _HTML_CHOSEN_DIRECTIVE
     sections.append(closing)
     return "\n\n".join(sections)
