@@ -354,7 +354,7 @@ def build_skills_catalog_prompt(
             "Whenever the user asks to draw, diagram, visualize, plot, simulate, compare visually, "
             "quiz, or build visual intuition (architectures, attention/token flows, math/geometry, "
             "memory/hardware, charts, timelines), you MUST append ONE marker line at the very end"
-            f"{sq_part} instead of Mermaid (```mermaid) or ASCII art:"
+            f"{sq_part} instead of Mermaid (```mermaid), ASCII art or HTML code:"
         )
     else:
         trigger_rule = (

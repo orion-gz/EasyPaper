@@ -22,6 +22,9 @@ const SETTING_FLAG_PREF_KEYS = new Map([
   ['enable_sandbox_visual', 'enableSandboxVisual'],
 ])
 
+/** Slash commands that run the a2ui skill in one format. The composer button leaves the format to the model. */
+const VISUAL_FORMATS = ['a2ui', 'html']
+
 const SLASH_TRIGGER_RE = /^\s*\/([a-z][a-z0-9_-]{0,31})\s+([\s\S]*)$/i
 const SLASH_PREFIX_RE = /^\s*\/([a-z][a-z0-9_-]{0,31})(?:\s+([\s\S]*))?$/i
 
@@ -44,6 +47,13 @@ function findAvailableSkill(rawName, availableSkills) {
     && skill.user_invocable !== false
     && skill.name.toLowerCase() === needle
   )) || null
+}
+
+function findSlashSkill(rawName, availableSkills) {
+  const name = rawName.toLowerCase()
+  const visualFormat = VISUAL_FORMATS.includes(name) ? name : null
+  const skill = findAvailableSkill(visualFormat ? 'a2ui' : name, availableSkills)
+  return skill && { skillName: skill.name, visualFormat }
 }
 
 function docIdsFromAdapter(adapter, target, contextOptions) {
@@ -72,12 +82,8 @@ export function extractInlineSlashSkillTrigger(inputValue, availableSkills) {
   }
   const match = SLASH_TRIGGER_RE.exec(inputValue)
   if (!match) return null
-  const matched = findAvailableSkill(match[1], availableSkills)
-  if (!matched) return null
-  return {
-    skillName: matched.name,
-    remainder: match[2] ?? '',
-  }
+  const matched = findSlashSkill(match[1], availableSkills)
+  return matched && { ...matched, remainder: match[2] ?? '' }
 }
 
 /** Merge active composer chips with an optional leading `/skill` prefix into a normalized submission payload. */
@@ -94,11 +100,13 @@ export function resolveSubmissionSkills(text, activeSkills, availableSkills) {
 
   let cleanedText = rawText.trim()
   let activateOnly = false
+  let visualFormat = null
   const match = SLASH_PREFIX_RE.exec(rawText)
   if (match) {
-    const slashSkill = findAvailableSkill(match[1], availableSkills)
+    const slashSkill = findSlashSkill(match[1], availableSkills)
     if (slashSkill) {
-      addSkill(slashSkill.name)
+      addSkill(slashSkill.skillName)
+      visualFormat = slashSkill.visualFormat
       cleanedText = (match[2] || '').trim()
       // A bare `/skill` command activates the chip instead of dispatching an empty question.
       activateOnly = cleanedText.length === 0
@@ -111,6 +119,7 @@ export function resolveSubmissionSkills(text, activeSkills, availableSkills) {
 
   return {
     requestedSkills: ordered,
+    visualFormat,
     text: cleanedText,
     activateOnly,
   }

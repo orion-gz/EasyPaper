@@ -21,7 +21,7 @@ import {
 import '../styles/ai-panel.css'
 
 // What a question carries besides its text. Answering it again sends these again, whatever is on screen by then.
-const TURN_FIELDS = ['verifyEvidence', 'uiAction', 'requestedSkills', 'quote', 'selectedText', 'page', 'currentPage', 'targetType', 'conceptId']
+const TURN_FIELDS = ['verifyEvidence', 'uiAction', 'requestedSkills', 'visualFormat', 'quote', 'selectedText', 'page', 'currentPage', 'targetType', 'conceptId']
 const WIDTH_KEY = 'easypaper_ai_panel_width'
 const MIN_WIDTH = 320
 const MAX_WIDTH = 640
@@ -85,6 +85,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   let width = readWidth()
   let catalogSkills = DEFAULT_SKILLS
   const activeSkills = new Set()
+  let visualFormat = null  // set by /a2ui and /html; with null the model picks widgets or HTML
 
   const toggleButton = document.createElement('button')
   toggleButton.type = 'button'
@@ -648,6 +649,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const hasA2ui = availableNames.has('a2ui')
     skillToggleButton.hidden = !hasA2ui
     skillToggleButton.setAttribute('aria-pressed', String(hasA2ui && activeSkills.has('a2ui')))
+    // Without the Sandbox there is no HTML: /html makes a widget, and the chip says so.
+    if (visualFormat === 'html' && !a2uiPrefsFor(target).enableSandboxVisual) visualFormat = 'a2ui'
     const nodes = []
     for (const skill of available) {
       if (!activeSkills.has(skill.name)) continue
@@ -655,7 +658,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       chip.dataset.skill = skill.name
       if (skill.description) chip.title = skill.description
       chip.insertAdjacentHTML('beforeend', icon('layoutGrid', 12))
-      chip.append(element('span', 'ai-panel-chip-text', skill.name.toUpperCase()))
+      const label = skill.name === 'a2ui' ? visualFormat?.toUpperCase() || t('chat:composer.a2uiLabel') : skill.name.toUpperCase()
+      chip.append(element('span', 'ai-panel-chip-text', label))
       const remove = element('button', 'ai-panel-chip-remove')
       remove.type = 'button'
       remove.setAttribute('aria-label', skill.name === 'a2ui' ? t('chat:composer.a2uiRemove') : `Remove ${skill.name}`)
@@ -888,10 +892,13 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const target = view.target
     let messageText = rawText
     let requestedSkills = []
+    let format = null
     if (promptOverride == null) {
       const resolved = resolveSubmissionSkills(rawText, activeSkills, availableSkillsForCurrent(target))
+      format = resolved.visualFormat ?? visualFormat
       if (resolved.activateOnly) {
         for (const skillName of resolved.requestedSkills) activeSkills.add(skillName)
+        visualFormat = format
         input.value = ''
         autosize()
         renderChips()
@@ -910,7 +917,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       enableUi: uiPrefs.enableUi,
       enableSandboxVisual: uiPrefs.enableSandboxVisual,
       uiAction: uiAction || undefined,
-      ...(requestedSkills.length ? { requestedSkills } : {}),
+      ...(requestedSkills.length ? { requestedSkills, visualFormat: format ?? undefined } : {}),
     }
     let content = messageText
     let image = null
@@ -1026,6 +1033,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   skillToggleButton.addEventListener('click', () => {
     if (activeSkills.has('a2ui')) activeSkills.delete('a2ui')
     else activeSkills.add('a2ui')
+    visualFormat = null
     renderChips()
     input.focus({ preventScroll: true })
   })
@@ -1034,6 +1042,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const trigger = extractInlineSlashSkillTrigger(input.value, availableSkillsForCurrent(state.get().target))
     if (!trigger) return
     activeSkills.add(trigger.skillName)
+    visualFormat = trigger.visualFormat
     input.value = trigger.remainder
     autosize()
     renderChips()

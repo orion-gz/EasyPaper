@@ -36,6 +36,7 @@ from services.skill_harness import (
     SkillInvocation,
     SkillMarkerStreamFilter,
     SkillRunContext,
+    VisualFormat,
     build_queued_skill_turn_note,
     detect_a2ui_visual_intent,
     extract_skill_invocations,
@@ -227,6 +228,7 @@ class ChatRequest(BaseModel):
     enable_sandbox_visual: bool = True
     ui_action: Optional[UiActionPayload] = None
     requested_skills: List[str] = Field(default_factory=list, max_length=4)
+    visual_format: VisualFormat = "auto"
     # AI 패널 대화. 둘 다 없으면 예전처럼 문서의 legacy 기록에 이어 쓴다.
     conversation_id: Optional[str] = Field(default=None, max_length=64)
     new_conversation: bool = False
@@ -264,6 +266,7 @@ class CompareChatRequest(BaseModel):
     enable_sandbox_visual: bool = True
     ui_action: Optional[UiActionPayload] = None
     requested_skills: List[str] = Field(default_factory=list, max_length=4)
+    visual_format: VisualFormat = "auto"
 
 
 class GraphChatRequest(BaseModel):
@@ -285,6 +288,7 @@ class GraphChatRequest(BaseModel):
     enable_sandbox_visual: bool = True
     ui_action: Optional[UiActionPayload] = None
     requested_skills: List[str] = Field(default_factory=list, max_length=4)
+    visual_format: VisualFormat = "auto"
 
 
 class PageChatRequest(BaseModel):
@@ -1106,6 +1110,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                     document_type=document_type,
                     allowed_docs_meta=allowed_docs_meta,
                     allow_sandbox_visual=allow_sandbox,
+                    visual_format=data.visual_format,
                     surface_id=f"msg_{answer_chat_id}" if answer_chat_id is not None else f"msg_{uuid.uuid4().hex[:10]}",
                     explicit=a2ui_explicit,
                     output_language=bare_output_lang,
@@ -1651,6 +1656,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                     document_type="research_paper",
                     allowed_docs_meta=allowed_docs_meta,
                     allow_sandbox_visual=allow_sandbox,
+                    visual_format=data.visual_format,
                     surface_id=f"graph_{answer_id}" if answer_id is not None else surface_id,
                     explicit=a2ui_explicit,
                     output_language=bare_output_lang,
@@ -1925,6 +1931,7 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
                     document_type="research_paper",
                     allowed_docs_meta=allowed_docs_meta,
                     allow_sandbox_visual=allow_sandbox,
+                    visual_format=data.visual_format,
                     surface_id=f"cmp_{answer_chat_id}" if answer_chat_id is not None else surface_id,
                     explicit=a2ui_explicit,
                     output_language=bare_output_lang,

@@ -62,8 +62,8 @@ test('availableSkillsForTarget respects user_invocable, compare/graph surfaces, 
 test('extractInlineSlashSkillTrigger activates chip on trailing whitespace only', () => {
   const avail = availableSkillsForTarget(DEFAULT_SKILLS, 'document', { enableUi: true })
   assert.equal(extractInlineSlashSkillTrigger('/a2ui', avail), null)
-  assert.deepEqual(extractInlineSlashSkillTrigger('/a2ui ', avail), { skillName: 'a2ui', remainder: '' })
-  assert.deepEqual(extractInlineSlashSkillTrigger('/A2UI draw net', avail), { skillName: 'a2ui', remainder: 'draw net' })
+  assert.deepEqual(extractInlineSlashSkillTrigger('/a2ui ', avail), { skillName: 'a2ui', visualFormat: 'a2ui', remainder: '' })
+  assert.deepEqual(extractInlineSlashSkillTrigger('/A2UI draw net', avail), { skillName: 'a2ui', visualFormat: 'a2ui', remainder: 'draw net' })
   assert.equal(extractInlineSlashSkillTrigger('/other ', avail), null)
   assert.equal(extractInlineSlashSkillTrigger('hello /a2ui ', avail), null)
 })
@@ -72,27 +72,41 @@ test('resolveSubmissionSkills merges active chip and slash prefix and handles ba
   const avail = availableSkillsForTarget(DEFAULT_SKILLS, 'document', { enableUi: true })
   assert.deepEqual(
     resolveSubmissionSkills('/a2ui 모델 구조 그려줘', new Set(), avail),
-    { requestedSkills: ['a2ui'], text: '모델 구조 그려줘', activateOnly: false },
+    { requestedSkills: ['a2ui'], visualFormat: 'a2ui', text: '모델 구조 그려줘', activateOnly: false },
   )
   assert.deepEqual(
     resolveSubmissionSkills('/a2ui', new Set(), avail),
-    { requestedSkills: ['a2ui'], text: '', activateOnly: true },
+    { requestedSkills: ['a2ui'], visualFormat: 'a2ui', text: '', activateOnly: true },
   )
   assert.deepEqual(
     resolveSubmissionSkills('/A2UI   ', new Set(), avail),
-    { requestedSkills: ['a2ui'], text: '', activateOnly: true },
+    { requestedSkills: ['a2ui'], visualFormat: 'a2ui', text: '', activateOnly: true },
   )
   assert.deepEqual(
     resolveSubmissionSkills('Draw it', new Set(['a2ui']), avail),
-    { requestedSkills: ['a2ui'], text: 'Draw it', activateOnly: false },
+    { requestedSkills: ['a2ui'], visualFormat: null, text: 'Draw it', activateOnly: false },
   )
   assert.deepEqual(
     resolveSubmissionSkills('/a2ui Draw it', new Set(['a2ui']), avail),
-    { requestedSkills: ['a2ui'], text: 'Draw it', activateOnly: false },
+    { requestedSkills: ['a2ui'], visualFormat: 'a2ui', text: 'Draw it', activateOnly: false },
   )
   assert.deepEqual(
     resolveSubmissionSkills('Draw it', new Set(['a2ui']), []),
-    { requestedSkills: [], text: 'Draw it', activateOnly: false },
+    { requestedSkills: [], visualFormat: null, text: 'Draw it', activateOnly: false },
+  )
+})
+
+test('/html runs the a2ui skill in HTML, also over a chip that left the format open', () => {
+  const avail = availableSkillsForTarget(DEFAULT_SKILLS, 'document', { enableUi: true })
+  assert.deepEqual(extractInlineSlashSkillTrigger('/HTML draw net', avail), { skillName: 'a2ui', visualFormat: 'html', remainder: 'draw net' })
+  assert.equal(extractInlineSlashSkillTrigger('/html ', []), null)
+  assert.deepEqual(
+    resolveSubmissionSkills('/html', new Set(), avail),
+    { requestedSkills: ['a2ui'], visualFormat: 'html', text: '', activateOnly: true },
+  )
+  assert.deepEqual(
+    resolveSubmissionSkills('/html Draw it', new Set(['a2ui']), avail),
+    { requestedSkills: ['a2ui'], visualFormat: 'html', text: 'Draw it', activateOnly: false },
   )
 })
 

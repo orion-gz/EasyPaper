@@ -38,6 +38,7 @@ export function createDocumentAdapter({ tabs, composerTools = null, loadDocument
         enableSandboxVisual: context.enableSandboxVisual,
         uiAction: context.uiAction,
         requestedSkills: context.requestedSkills ?? context.requested_skills,
+        visualFormat: context.visualFormat,
       }, onEvent)
     },
     totalPages: target => Number(contextOf(target).totalPages) || 0,

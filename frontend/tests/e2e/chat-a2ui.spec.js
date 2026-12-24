@@ -657,7 +657,7 @@ test('ArchitectureDiagram renders 2.5D stacked cards, parallel ghost arrows, bra
   await expect(surface.locator('.a2ui-arch-detail-stack')).toHaveText('h')
 })
 
-test('AI Panel composer supports [A2UI] toggle, /a2ui slash chip, one-shot requested_skills dispatch, and live Settings toggle', async ({ page }) => {
+test('AI Panel composer supports the visual toggle, /a2ui and /html chips, one-shot requested_skills dispatch, and live Settings toggles', async ({ page }) => {
   await mockBaseRoutes(page, { documents: [docA, docB] })
   await page.route('**/api/skills', route => route.fulfill({
     status: 200,
@@ -699,19 +699,21 @@ test('AI Panel composer supports [A2UI] toggle, /a2ui slash chip, one-shot reque
   const skillChip = page.locator('#ai-panel-chips .ai-panel-skill[data-skill="a2ui"]')
   const input = page.locator('#ai-panel-input')
 
-  // (a) [A2UI] toggle activates chip, dispatches requested_skills: ['a2ui'], and resets one-shot after send
+  // (a) The toggle activates a chip that leaves the format open, dispatches requested_skills: ['a2ui'], and resets one-shot after send
   await expect(toggleBtn).toBeVisible()
+  await expect(toggleBtn).toHaveText('시각화')
   await expect(toggleBtn).toHaveAttribute('aria-pressed', 'false')
   await expect(skillChip).toHaveCount(0)
 
   await toggleBtn.click()
   await expect(toggleBtn).toHaveAttribute('aria-pressed', 'true')
-  await expect(skillChip).toBeVisible()
+  await expect(skillChip).toHaveText('시각화')
 
   await input.fill('Compare encoder layers')
   await page.click('#ai-panel-send')
   await expect.poll(() => compareRequests.length).toBe(1)
   expect(compareRequests[0].requested_skills).toEqual(['a2ui'])
+  expect(compareRequests[0].visual_format).toBeUndefined()
   await expect(toggleBtn).toHaveAttribute('aria-pressed', 'false')
   await expect(skillChip).toHaveCount(0)
 
@@ -723,7 +725,7 @@ test('AI Panel composer supports [A2UI] toggle, /a2ui slash chip, one-shot reque
 
   // (b) Typing `/a2ui ` converts into active chip; pressing Enter on bare `/a2ui` activates chip without sending
   await input.fill('/a2ui ')
-  await expect(skillChip).toBeVisible()
+  await expect(skillChip).toHaveText('A2UI')
   await expect(toggleBtn).toHaveAttribute('aria-pressed', 'true')
   await expect(input).toHaveValue('')
   expect(compareRequests.length).toBe(2)
@@ -740,9 +742,33 @@ test('AI Panel composer supports [A2UI] toggle, /a2ui slash chip, one-shot reque
   await page.waitForTimeout(150)
   expect(compareRequests.length).toBe(2)
 
-  // (d) Toggling #setting-disable-a2ui-widgets in Settings immediately updates the already-open AI Panel
+  // (c) A slash command fixes the format of one question, and a retry of that question keeps it
+  await input.fill('/html Draw the encoder')
+  await expect(skillChip).toHaveText('HTML')
+  await expect(input).toHaveValue('Draw the encoder')
+  await page.click('#ai-panel-send')
+  await expect.poll(() => compareRequests.length).toBe(3)
+  expect(compareRequests[2]).toMatchObject({ requested_skills: ['a2ui'], visual_format: 'html' })
+  await expect(skillChip).toHaveCount(0)
+  await page.locator('#ai-panel-messages .chat-message.assistant').last().getByRole('button', { name: '다시 생성' }).click()
+  await expect.poll(() => compareRequests.length).toBe(4)
+  expect(compareRequests[3]).toMatchObject({ requested_skills: ['a2ui'], visual_format: 'html' })
+
+  // After /html the toggle leaves the format open again
+  await input.fill('/html ')
+  await expect(skillChip).toHaveText('HTML')
+  await toggleBtn.click()
+  await toggleBtn.click()
+  await expect(skillChip).toHaveText('시각화')
+  await toggleBtn.click()
+
+  // (d) Toggling the Sandbox or the widgets in Settings immediately updates the already-open AI Panel
+  await input.fill('/html ')
   await page.click('#sidebar-settings-btn')
   await page.click('#settings-nav-automation')
+  await expect(skillChip).toHaveText('HTML')
+  await page.locator('label.toggle-switch:has(#setting-disable-a2ui-sandbox)').click()
+  await expect(skillChip).toHaveText('A2UI')
   const widgetsCheckbox = page.locator('#setting-disable-a2ui-widgets')
   const widgetsToggle = page.locator('label.toggle-switch:has(#setting-disable-a2ui-widgets)')
   await expect(widgetsCheckbox).toBeChecked()
