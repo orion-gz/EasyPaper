@@ -164,7 +164,8 @@ export function translateDocument(root = document) {
   ]
   select('[data-i18n]').forEach((element) => {
     const value = t(element.dataset.i18n)
-    if (value) element.textContent = value
+    // Safari sends no click when the text under a pressed pointer is replaced, even by the same text.
+    if (value && element.textContent !== value) element.textContent = value
   })
   const bindings = [
     ['placeholder', 'i18nPlaceholder', 'data-i18n-placeholder'],

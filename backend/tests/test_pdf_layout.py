@@ -335,6 +335,19 @@ def test_mineru_display_equation_maps_to_the_glyphs_inside_its_box(tmp_path):
     assert all(190 <= r[0] and r[2] <= 300 for s in mapping['segments'] for r in s['rects'])
 
 
+@pytest.mark.parametrize('right', [250, 425])  # MinerU's box can end before the number
+def test_the_number_of_a_mineru_equation_maps_to_the_printed_number(tmp_path, right):
+    src = '$$\nx = a + b \\tag{1}\n$$'
+    page = mineru_layout(tmp_path, [('Equation (1) comes first.', 40, 100), ('x = a + b', 200, 140), ('(1)', 400, 140),
+                                    ('(1) in another column.', 440, 140)], [{'text': src, 'bbox': [190, 128, right, 146]}])
+    chars, tag = page['blocks'][0]['source_chars'], src.index('\\tag')
+    width = fitz.get_text_length
+    assert [chars[src.index('1')][i] for i in (0, 2)] == pytest.approx([400, 400 + width('(1)', fontsize=10)], abs=.1)
+    formula = [box for box in chars[:tag] + chars[tag + len('\\tag{1}'):] if box]
+    assert [formula[0][0], formula[-1][2]] == pytest.approx([200, 200 + width('x = a + b', fontsize=10)], abs=.1)
+    assert exact(page, src)['status'] == 'exact'
+
+
 def test_mineru_paragraph_continues_in_next_column_past_a_footnote(tmp_path):
     # Content order: left column, footnote, right column. MinerU merges the paragraph
     # and gives only the left part's box.
