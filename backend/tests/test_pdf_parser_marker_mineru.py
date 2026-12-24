@@ -320,8 +320,16 @@ def test_build_marker_document_falls_back_to_disable_ocr_when_llama_server_missi
 
     doc, conv = pdf_parser._build_marker_document("sample.pdf")
     assert doc == {"doc": "sample.pdf", "disable_ocr": True}
-    assert conv.config == {"disable_ocr": True}
-    assert calls == [{}, {"disable_ocr": True}]
+    # Marker's text checks send a page to OCR. Without OCR they would only empty the page,
+    # for example one with many math letters, which pdftext returns as U+FFFD.
+    assert conv.config == {"disable_ocr": True, "ocr_invalid_chars": (), "ocr_space_threshold": 1,
+                           "ocr_newline_threshold": 1, "ocr_alphanum_threshold": 0}
+    assert calls == [{}, conv.config]
+    pdf_parser.clear_parser_memory_cache()
+
+    # The same settings apply when the missing OCR backend is known beforehand.
+    monkeypatch.setattr(pdf_parser, "_marker_ocr_backend_unavailable", lambda: True)
+    assert pdf_parser._build_marker_document("sample.pdf")[1].config == conv.config
     pdf_parser.clear_parser_memory_cache()
 
 
@@ -472,3 +480,95 @@ def test_marker_reads_scanned_pages_with_tesseract_when_its_ocr_is_off(monkeypat
     # Marker's own OCR already read the page: keep its answer.
     _fake_marker(monkeypatch, [text, scan], disable_ocr=False, texts=["", ""])
     assert pdf_parser._extract_pages_marker(path)[1]["text"] == ""
+
+
+def test_mineru_reference_entries_are_kept_as_paragraphs():
+    """MinerU는 참고문헌을 "text" 없이 list_items로만 준다."""
+    from services.pdf_parser import _build_mineru_pages
+
+    entries = ["Smith, J. (2020). A paper on graphs. Journal of Graphs, 1, 2-3.",
+               "Doe, A., and Roe, B. (2021). Another paper. In Proceedings of Things."]
+    pages = _build_mineru_pages([
+        {"type": "text", "text": "References", "text_level": 1, "bbox": [112, 500, 300, 515], "page_idx": 0},
+        {"type": "list", "sub_type": "ref_text", "list_items": entries, "bbox": [112, 525, 880, 540], "page_idx": 0},
+    ], 1)
+
+    assert pages[0]["text"] == "\n\n".join(["References", *entries])
+    # The item box covers only the first entry; the PDF text layer places the others.
+    assert [block["bbox"] for block in pages[0]["blocks"][1:]] == [[112, 525, 880, 540], None]
+
+
+def test_mineru_algorithms_and_object_footnotes_are_kept():
+    from services.pdf_parser import _build_mineru_pages
+
+    pages = _build_mineru_pages([
+        {"type": "text", "text": "Training follows the steps below.", "bbox": [100, 100, 900, 120], "page_idx": 0},
+        {"type": "code", "sub_type": "algorithm", "code_caption": ["Algorithm 1 Training"],
+         "code_body": "1: for each batch do", "code_footnote": ["Batches are shuffled."],
+         "bbox": [100, 200, 900, 400], "page_idx": 0},
+        {"type": "table", "table_caption": ["Table 1: Scores."], "table_body": "<table></table>",
+         "table_footnote": ["Best values are bold."], "bbox": [100, 500, 900, 700], "page_idx": 0},
+        {"type": "image", "image_caption": ["Figure 1: Overview."], "image_footnote": ["Source: authors."],
+         "bbox": [100, 710, 900, 800], "page_idx": 0},
+        {"type": "chart", "chart_caption": ["Figure 2: Loss."], "chart_footnote": ["Lower is better."],
+         "bbox": [100, 810, 900, 900], "page_idx": 0},
+    ], 1)
+
+    assert pages[0]["text"].split("\n\n") == [
+        "Training follows the steps below.",
+        "Algorithm 1 Training", "1: for each batch do", "Batches are shuffled.",
+        "Table 1: Scores.", "Best values are bold.",
+        "Figure 1: Overview.", "Source: authors.",
+        "Figure 2: Loss.", "Lower is better.",
+    ]
+
+
+def test_mineru_references_with_links_are_not_page_margins(monkeypatch):
+    """쪽 맨 위에서 시작하는 짧은 참고문헌은 doi나 URL이 있어도 머리글이 아니다."""
+    from services import pdf_parser
+
+    entries = ["[7] OpenAI. GPT-4. https://openai.com/gpt-4, 2023.", "[8] A. Smith. Graphs. doi:10.1000/182, 2020."]
+    pages = pdf_parser._build_mineru_pages([
+        {"type": "list", "sub_type": "ref_text", "list_items": entries, "bbox": [80, 68, 480, 90], "page_idx": 0},
+    ], 1)
+    assert pages[0]["text"] == "\n\n".join(entries)
+
+    # Pages saved without a layout go through the margin filter again when they are read.
+    class FakeDoc:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def __len__(self): return 1
+        def __getitem__(self, index): return type("P", (), {"get_text": lambda self: "text"})()
+    monkeypatch.setattr(pdf_parser.fitz, "open", lambda path: FakeDoc())
+    monkeypatch.setattr(pdf_parser.os.path, "exists", lambda path: True)
+    assert entries[1] in pdf_parser.sanitize_mineru_pages(pages, "doc.pdf")[0]["text"]
+
+
+def test_mineru_algorithms_are_read_from_the_pdf(tmp_path):
+    """MinerU는 알고리즘의 행과 수식 글자를 잃는다. 원문이 있으면 원문을, 그림이면 제외하고, 스캔이면 OCR을 쓴다."""
+    import fitz
+    from services.pdf_parser import _build_mineru_pages
+
+    path = str(tmp_path / "algorithms.pdf")
+    with fitz.open() as pdf:
+        pdf.new_page(width=600, height=800).insert_text(
+            (60, 120), ["Algorithm 1 Search", "for each item do", "  score = rate(item)", "end for"])
+        drawn = pdf.new_page(width=600, height=800)
+        drawn.insert_text((60, 60), "The steps are drawn below.")
+        pixels = fitz.Pixmap(fitz.csGRAY, fitz.IRect(0, 0, 40, 40), False)
+        drawn.insert_image((60, 100, 400, 200), pixmap=pixels)
+        pdf.new_page(width=600, height=800).insert_image((0, 0, 600, 800), pixmap=pixels)
+        pdf.save(path)
+
+    code = {"type": "code", "sub_type": "code", "code_caption": [], "code_footnote": [], "bbox": [95, 125, 700, 260],
+            "code_body": "```csv\nAlgorithm 1 Search\n\ufffd = rate(item)\n```"}
+    pages = _build_mineru_pages([
+        {**code, "page_idx": 0},
+        {"type": "text", "text": "The steps are drawn below.", "bbox": [95, 60, 700, 80], "page_idx": 1},
+        {**code, "page_idx": 1},
+        {**code, "page_idx": 2},
+    ], pdf_path=path)
+
+    assert pages[0]["text"].split("\n") == ["Algorithm 1 Search", "for each item do", "  score = rate(item)", "end for"]
+    assert pages[1]["text"] == "The steps are drawn below."
+    assert pages[2]["text"] == "Algorithm 1 Search\n\ufffd = rate(item)"

@@ -157,3 +157,59 @@ def test_resolve_reference_reads_the_list_when_the_viewer_never_opened_the_docum
 def test_get_references_without_a_pdf_returns_404(test_client, isolated_dirs):
     _create_doc(isolated_dirs)
     assert test_client.get("/api/library/doc-1/references").status_code == 404
+
+
+def _model_doc(isolated_dirs, tmp_path, entries=("Smith, A. Graph papers. 2020.", "Jones, B. Tree papers. 2021.")):
+    """A document read by MinerU whose PDF holds a bibliography that MinerU's page text lacks."""
+    import fitz
+    _create_doc(isolated_dirs)
+    pdf_path = tmp_path / "paper.pdf"
+    with fitz.open() as pdf:
+        pdf.new_page().insert_text((72, 72), "Graphs (Smith, 2020) and trees (Jones, 2021) are useful.")
+        if entries:
+            pdf.new_page().insert_text((72, 72), ["References", *entries], fontsize=11)
+        pdf.save(pdf_path)
+    return {"id": "doc-1", "parser_engine": "mineru"}, str(pdf_path)
+
+
+_MODEL_PAGES = [{"page_num": 1, "text": "Graphs (Smith, 2020) and trees (Jones, 2021) are useful."},
+                {"page_num": 2, "text": ""}]
+
+
+def test_bibliography_missing_from_the_model_text_is_read_from_the_pdf(isolated_dirs, tmp_path):
+    """예전 버전이 저장한 빈 목록을 믿지 않고, 모델이 놓친 참고문헌은 PDF 텍스트에서 읽는다."""
+    from services.reference_parser import load_reference_list
+    doc, pdf_path = _model_doc(isolated_dirs, tmp_path)
+    isolated_dirs["db"].db_save_page_insight("doc-1", 0, "reference_list", _stored({}, None, None), suffix="v2")
+
+    with patch("services.library.get_pdf_path", return_value=pdf_path), \
+         patch("services.reparse.load_document_pages", return_value=_MODEL_PAGES) as load:
+        found = load_reference_list(doc)
+        assert sorted(found["references"]) == ["jones2021", "smith2020"]
+        assert (found["style"], found["start_page"]) == ("author-year", 2)
+        assert load_reference_list(doc) == found
+    load.assert_called_once()
+
+
+def test_a_document_without_a_bibliography_is_read_only_once(isolated_dirs, tmp_path):
+    from services.reference_parser import load_reference_list
+    doc, pdf_path = _model_doc(isolated_dirs, tmp_path, entries=())
+
+    with patch("services.library.get_pdf_path", return_value=pdf_path), \
+         patch("services.cache.get_cached_pages", return_value=_MODEL_PAGES), \
+         patch("services.reparse.load_document_pages", return_value=_MODEL_PAGES) as load:
+        # Stored pages alone cannot tell that the PDF has no bibliography either.
+        assert load_reference_list(doc, cached_only=True)["references"] == {}
+        assert load_reference_list(doc)["references"] == {}
+        assert load_reference_list(doc)["references"] == {}
+    load.assert_called_once()
+
+
+def test_clearing_the_parser_cache_reads_the_bibliography_again(test_client, isolated_dirs):
+    """캐시를 지우면 본문을 다시 추출하므로, 예전 본문에서 읽은 참고문헌 목록도 남기지 않는다."""
+    _create_doc(isolated_dirs)
+    db = isolated_dirs["db"]
+    db.db_save_page_insight("doc-1", 0, "reference_list", _stored({"1": "The only entry the old text had."}), suffix="v2")
+    assert test_client.post("/api/library/doc-1/clear-cache").status_code == 200
+    assert db.db_get_document("doc-1")["content_revision"] == 1
+    assert db.db_get_page_insight("doc-1", 0, "reference_list", "v2") is None

@@ -633,14 +633,17 @@ def load_reference_list(doc: dict, cached_only: bool = False) -> Optional[dict]:
     """
     from services.cache import get_cached_pages
     from services.library import get_page_insight, get_pdf_path, save_page_insight
+    from services.pdf_parser import extract_pages
     from services.reparse import load_document_pages
 
-    cached = get_page_insight(doc["id"], 0, "reference_list", suffix="v2")
-    if cached is not None:
+    # Until v3 a bibliography that the parser had dropped was stored as an empty list.
+    for suffix in ("v3", "v2"):
         try:
-            return json.loads(cached)
+            cached = json.loads(get_page_insight(doc["id"], 0, "reference_list", suffix=suffix) or "null")
         except ValueError:
-            pass
+            continue
+        if cached and (cached["references"] or suffix == "v3"):
+            return cached
     pdf_path = get_pdf_path(doc["id"])
     if not pdf_path:
         raise FileNotFoundError(doc["id"])
@@ -649,12 +652,16 @@ def load_reference_list(doc: dict, cached_only: bool = False) -> Optional[dict]:
         if cached_only and not pages:
             return None
         parsed = parse_references(pages)
+        if not parsed.entries and not cached_only and doc.get("parser_engine") in {"marker", "mineru"}:
+            # The model can miss the bibliography; the PDF's own text still has it.
+            parsed = parse_references(extract_pages(pdf_path, "pymupdf", normalize_layout=False))
     except Exception as exc:
         if doc.get("parser_engine") in {"marker", "mineru"}:
             raise RuntimeError(f"{doc['parser_engine']} 파서 실행 실패: {exc}") from exc
         parsed = ReferenceList()
     result = {"references": parsed.entries, "style": parsed.style, "start_page": parsed.start_page}
-    save_page_insight(doc["id"], 0, "reference_list", json.dumps(result, ensure_ascii=False), suffix="v2")
+    if parsed.entries or not cached_only:
+        save_page_insight(doc["id"], 0, "reference_list", json.dumps(result, ensure_ascii=False), suffix="v3")
     return result
 
 

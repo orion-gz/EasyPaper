@@ -186,6 +186,8 @@ async def reset_document_parser_cache(doc_id: str, engine: str, version: str, se
                         (engine, version, json.dumps(metadata, ensure_ascii=False), doc_id),
                     )
                     conn.execute("DELETE FROM document_chunks_fts WHERE doc_id = ?", (doc_id,))
+                # Read from the page text, so it has to follow the text that is extracted next.
+                conn.execute("DELETE FROM page_insights WHERE doc_id = ? AND kind = 'reference_list'", (doc_id,))
                 conn.commit()
             result = clear_document_cache(doc_id)
             if changed:
