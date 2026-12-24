@@ -2977,7 +2977,7 @@ function easyEnglish() {
       const sx = bounds.width / Number.parseFloat(canvas.style.width)
       const sy = bounds.height / Number.parseFloat(canvas.style.height)
       const areas = equationAreas(canvas.closest('.pdf-page-wrapper'), { width: bounds.width / sx, height: bounds.height / sy })
-      return mergePdfSentenceLineRects(sourceMappingRects(page, pair.source_mapping), areas).map(rect => ({
+      return mergePdfSentenceLineRects(sourceMappingRects(page, pair.source_mapping), areas, true).map(rect => ({
         left: bounds.left + rect.left * sx, top: bounds.top + rect.top * sy,
         width: rect.width * sx, height: rect.height * sy,
       }))
@@ -19130,7 +19130,7 @@ function getSentenceRects(sentenceRange, vtm, containerEl) {
   const coordinates = pageCoordinates(containerEl.closest('.pdf-page-inner') || containerEl);
   const areas = equationAreas(pageWrapper, coordinates);
   if (sentenceRange.sourceMapping) {
-    return mergePdfSentenceLineRects(sourceMappingRects(pageWrapper?.dataset.page, sentenceRange.sourceMapping), areas);
+    return mergePdfSentenceLineRects(sourceMappingRects(pageWrapper?.dataset.page, sentenceRange.sourceMapping), areas, true);
   }
   const { nodeRanges } = vtm;
   const mergedRects = [];
@@ -19159,7 +19159,8 @@ function getSentenceRects(sentenceRange, vtm, containerEl) {
     }
 
   }
-  return mergePdfSentenceLineRects(mergedRects, areas);
+  // 글자 범위로 고른 강조(드래그, 저장한 하이라이트)는 고른 만큼만 칠한다.
+  return mergePdfSentenceLineRects(mergedRects, areas, sentenceRange.sentenceIdx !== undefined);
 }
 
 // 쪽에 그려 둔 수식 영역을 오른쪽의 수식 번호까지 넓힌 것. 한 수식의 강조를 박스 하나로 합칠 때 쓴다.
@@ -19168,6 +19169,7 @@ function equationAreas(pageWrapper, { left = 0, top = 0, width, height }) {
     left: left + parseFloat(style.left) / 100 * width,
     top: top + parseFloat(style.top) / 100 * height,
     width: (dataset.right - parseFloat(style.left)) / 100 * width,
+    formulaWidth: parseFloat(style.width) / 100 * width,
     height: parseFloat(style.height) / 100 * height,
   }));
 }
@@ -20023,7 +20025,7 @@ function focusPairRects(ref) {
   // lines as hover highlights. Keep viewport coordinates for the fixed layer.
   const sourceCanvas = viewerScrollContainer.querySelector(`.pdf-page-wrapper[data-page="${ref.pageNum}"] canvas`)
   const areas = sourceCanvas ? equationAreas(sourceCanvas.closest('.pdf-page-wrapper'), sourceCanvas.getBoundingClientRect()) : []
-  const sourceLineRects = mergePdfSentenceLineRects(sourceRects, areas).map(rect => ({
+  const sourceLineRects = mergePdfSentenceLineRects(sourceRects, areas, true).map(rect => ({
     ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height,
   }))
   return { sourceRange: sentenceRange, sourceRects: sourceLineRects, translationRects, sourceCanvas, elements: Array.from(viewerScrollContainer.querySelectorAll(`.trans-sentence[data-page="${ref.pageNum}"][data-sentence-idx="${idx}"]`)) }

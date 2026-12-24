@@ -70,6 +70,15 @@ test('a displayed formula is one box beside the lines of its sentence', () => {
   assert.deepEqual(mergePdfSentenceLineRects(next, [area, { ...area, top: 64 }]), [{ left: 60, top: 64, width: 64, height: 20 }])
 })
 
+test('a sentence that holds a part of a formula marks all of it', () => {
+  // The text layer and PyMuPDF can end a sentence at a large operator or a limit.
+  const area = { left: 55, top: 28, width: 260, height: 36, formulaWidth: 190 }
+  const formula = { left: 55, top: 28, width: 190, height: 36 }
+  assert.deepEqual(mergePdfSentenceLineRects([{ left: 95, top: 48, width: 30, height: 12 }], [area], true), [formula])
+  const number = { left: 290, top: 40, width: 20, height: 12 }
+  assert.deepEqual(mergePdfSentenceLineRects([number], [area], true), [{ ...formula, width: 255 }])
+})
+
 test('translation maps all fragments around a displayed equation', () => {
   const result = mappedSentenceRange([
     { sentenceIdx: 0, charStart: 0, charEnd: 10 },

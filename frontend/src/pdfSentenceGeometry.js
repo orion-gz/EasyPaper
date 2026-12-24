@@ -46,8 +46,9 @@ export function mergePdfHighlightRects(rects) {
 // Merge glyph/symbol/subscript spans belonging to the same sentence line into
 // one continuous line box without bridging multi-column gutters. A displayed
 // formula has several baselines and wide gaps in a row; what lies in one of the
-// `equations` areas gets a single box.
-export function mergePdfSentenceLineRects(rects, equations = []) {
+// `equations` areas gets a single box. A sentence can hold no more than a part of
+// a formula, because a large operator or a limit ended it, but it marks the `whole`.
+export function mergePdfSentenceLineRects(rects, equations = [], whole = false) {
   const valid = [], formulas = new Map()
   let equation
   for (const rect of rects || []) {
@@ -58,7 +59,7 @@ export function mergePdfSentenceLineRects(rects, equations = []) {
     // A tall bracket can start in the row of the formula above; it stays with the piece before it.
     const isInside = equation && across(equation, r) > 0 && shared(equation, r) > height / 3
     equation = isInside ? equation : equations.find(area => holds(area, r))
-    if (equation) formulas.set(equation, formulas.has(equation) ? union(formulas.get(equation), r) : r)
+    if (equation) formulas.set(equation, union(formulas.get(equation) ?? (whole ? { ...equation, width: equation.formulaWidth } : r), r))
     else valid.push(r)
   }
   const lines = []

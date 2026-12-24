@@ -567,19 +567,20 @@ test('a displayed formula is selected, highlighted and hovered as one box', asyn
   const pageEl = await openEquationPage(page, FRACTION_PAGE)
   await expect(pageEl.locator('.pdf-equation-region')).toHaveCount(1, { timeout: 15000 })
   const piece = text => pageEl.locator('.textLayer span', { hasText: text }).first()
-  const expectOneBox = selector => expect(async () => {
+  const expectOneBox = (selector, margin = 2) => expect(async () => {
     const [first, top, bottom, number] = await Promise.all(['F =', 'a * x', 'c + d', '(2)'].map(text => piece(text).boundingBox()))
     const boxes = (await Promise.all((await pageEl.locator(selector).all()).map(box => box.boundingBox()))).filter(box => box.y + box.height > top.y)
     expect(boxes).toHaveLength(1)
-    expect(Math.abs(boxes[0].x - first.x)).toBeLessThan(2)
-    expect(Math.abs(boxes[0].x + boxes[0].width - number.x - number.width)).toBeLessThan(2)
-    expect(Math.abs(boxes[0].y - top.y)).toBeLessThan(2)
-    expect(Math.abs(boxes[0].y + boxes[0].height - bottom.y - bottom.height)).toBeLessThan(2)
+    expect(Math.abs(boxes[0].x - first.x)).toBeLessThan(margin)
+    expect(Math.abs(boxes[0].x + boxes[0].width - number.x - number.width)).toBeLessThan(margin)
+    expect(Math.abs(boxes[0].y - top.y)).toBeLessThan(margin)
+    expect(Math.abs(boxes[0].y + boxes[0].height - bottom.y - bottom.height)).toBeLessThan(margin)
   }).toPass({ timeout: 10000 })
 
   const start = await piece('F =').boundingBox(), end = await piece('(2)').boundingBox()
   await page.mouse.move(start.x + 1, start.y + start.height / 2)
-  await expectOneBox('.sentence-hover-box, .sentence-equation-box')
+  // A sentence marks the region of the formula, which leaves some room around it.
+  await expectOneBox('.sentence-hover-box, .sentence-equation-box', 10)
   await page.mouse.down()
   await page.mouse.move(end.x + end.width - 1, end.y + end.height / 2, { steps: 8 })
   await page.mouse.up()
@@ -593,6 +594,39 @@ test('a displayed formula is selected, highlighted and hovered as one box', asyn
   await expect.poll(async () => (await pageEl.boundingBox()).height).toBeGreaterThan(height + 10)
   await expectOneBox('.pdf-annotation-highlight')
 })
+
+for (const translated of [false, true]) {
+  test(`pointing at any part of a displayed formula highlights all of it on ${translated ? 'a translated' : 'an untranslated'} page`, async ({ page }) => {
+    // The large operator ends a sentence, in the text layer as well as in the parsed text.
+    const parts = [['F =', 170, 600, 12, 21], ['S', 200, 596, 24, 16], ['a * x + b', 222, 600, 12, 48]]
+    const sentences = parts.map(([src, x, y, size, width]) => ({ src, trans: `번역 ${src}`, source_mapping: {
+      status: 'exact', layout_revision: 'r1', coordinate_space: 'unrotated-top-left',
+      segments: [{ rects: [[x, 792 - y - size * 0.8, x + width, 792 - y + size * 0.2]] }],
+    } }))
+    const pageEl = await openEquationPage(page, [
+      'BT /F1 12 Tf 60 660 Td (The error of the whole network is the sum over all of its layers:) Tj ET',
+      ...parts.map(([text, x, y, size]) => `BT /F1 ${size} Tf ${x} ${y} Td (${text}) Tj ET`),
+      'BT /F1 12 Tf 520 600 Td (\\(2\\)) Tj ET',
+    ], translated ? { translation: { translation: sentences.map(s => s.trans).join('\n\n'), sentences } } : {})
+    const region = pageEl.locator('.pdf-equation-region')
+    await expect(region).toHaveCount(1, { timeout: 15000 })
+    if (translated) await expect(activeReader(page).locator('.trans-sentence')).toHaveCount(3, { timeout: 15000 })
+    const highlight = pageEl.locator('.sentence-hover-box, .sentence-equation-box')
+    for (const [text] of parts) {
+      await expect(async () => {
+        await page.mouse.move(5, 5)
+        await pageEl.locator('.textLayer span', { hasText: text }).last().hover()
+        await expect(highlight).not.toHaveCount(0, { timeout: 1000 })
+        const formula = await region.boundingBox()
+        // The text before the formula can belong to the same sentence.
+        const boxes = (await Promise.all((await highlight.all()).map(box => box.boundingBox()))).filter(box => box.y + box.height > formula.y)
+        expect(boxes).toHaveLength(1)
+        expect(boxes[0].x + boxes[0].width).toBeGreaterThan(formula.x + formula.width - 2)
+        expect(Math.abs(boxes[0].x - formula.x)).toBeLessThan(2)
+      }).toPass({ timeout: 10000 })
+    }
+  })
+}
 
 test('focus mode keeps a displayed formula in one piece', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('easypaper_focus_mode_enabled_research', 'true'))
