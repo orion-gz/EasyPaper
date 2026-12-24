@@ -8,7 +8,7 @@ from html import unescape
 from typing import List, Dict, Any, Optional, Sequence, Tuple
 
 from services.pdf_layout import EQUATION_TAG_RE, ascii_roman, without_formula_source
-from services.pdf_paragraphs import flow_text, join_lines, line_break
+from services.pdf_paragraphs import flow_text, join_lines, line_break, texts_in_boxes
 
 
 def extract_pages(
@@ -463,14 +463,17 @@ def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict
         raw["blocks"] = join_lines(raw["blocks"])
     blocks = []
     preserved = []
-    for b in raw["blocks"]:
+    drawn = {at: rect for at, b in enumerate(raw["blocks"]) if b.get("lines")
+             for rect in figure_rects if _rect_mostly_inside_any(*b["bbox"], [rect])}
+    labels = set(drawn) - texts_in_boxes(raw["blocks"], drawn, page_width) if drawn else set()
+    for at, b in enumerate(raw["blocks"]):
         if "lines" not in b or not b["lines"]:
             continue
         text, is_indented = _build_block_text_and_indent(b)
         if not text.strip():
             continue
         x0, y0, x1, y1 = b["bbox"]
-        if figure_rects and _rect_mostly_inside_any(x0, y0, x1, y1, figure_rects):
+        if at in labels:
             preserved.append({"bbox": [x0, y0, x1, y1], "text": text, "type": 0,
                               "role": "figure", "include_in_translation": False})
             continue
