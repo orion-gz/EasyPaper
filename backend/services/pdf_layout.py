@@ -560,6 +560,21 @@ def _glyph_stream(native):
     return "".join(value), owner, raw
 
 
+def _table_stream(native, table):
+    """The same for a table, row by row as it is printed. The PDF may draw it column by column."""
+    rows = []
+    for item in sorted(_glyph_stream(native)[2], key=lambda item: item[1][1] + item[1][3]):
+        box = item[1]
+        if _overlap(box, table):
+            if rows and _same_row(rows[-1][0][1], box):
+                rows[-1].append(item)
+            else:
+                rows.append([item])
+    raw = [item for row in rows for item in sorted(row, key=lambda item: item[1][0])]
+    letters = [(letter, index) for index, (char, *_) in enumerate(raw) for letter in normalized(char)[0]]
+    return "".join(letter for letter, _ in letters), [index for _, index in letters], raw
+
+
 def _printed_number(tag, box, raw):
     """The glyphs of the "(1)" that a formula with "\\tag{1}" has beside it, often outside its parser box."""
     number, found = "(" + re.sub(r"[\s()]", "", tag.group(1)) + ")", []
@@ -782,6 +797,11 @@ def normalize_page(page, native, width, height, revision, resolve=None):
         if not mapped and block.get("text", "").strip():
             stream = stream or _glyph_stream(native)
             mapped = _match_pieces(block, stream)
+            if not mapped and block.get("role") == "table" and valid_bbox(block.get("bbox")):
+                by_rows = dict(block)
+                mapped = _match_pieces(by_rows, _table_stream(native, block["bbox"]))
+                if mapped or sum(map(bool, by_rows.get("source_chars", ()))) > sum(map(bool, block.get("source_chars", ()))):
+                    block.update(by_rows)
         block["mapping_status"] = "exact" if mapped else "unresolved"
         block["source_bbox"] = block.get("source_bbox", block.get("bbox"))
         if not mapped and block.get("text", "").strip():

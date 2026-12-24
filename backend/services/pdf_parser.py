@@ -1463,6 +1463,10 @@ def _marker_layout_blocks(page_json) -> List[Dict[str, Any]]:
                 walk(child, group, excluded)
             return
         text = _marker_html_to_text(block.html)
+        if not text and block.children:  # a table without recognised cells holds its lines
+            lines: List[str] = []
+            _marker_collect_text(block, lines)
+            text = "\n\n".join(lines)
         if not text and kind not in _MARKER_LEAF_REGION_TYPES:
             return
         box = block.bbox
