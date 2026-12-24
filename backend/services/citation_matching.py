@@ -39,7 +39,7 @@ _YEAR = r'(?:19|20)\d{2}'
 _YEARS = (rf'{_YEAR}(?:[a-z](?:\s*,\s*[a-z]\b)+|[a-z]?\b)'
           rf'(?:\s*(?:,|and|&)\s*{_YEAR}[a-z]?\b)*')
 _ET_AL = r'\s+et\s+al\b\.?'
-_LAST_AUTHOR = rf',?\s+(?:and|&)\s+{_NAME}'
+_LAST_AUTHOR = rf',?\s+(?:and|&)\s+{_NAME}(?:{_ET_AL})?'  # "Fridovich-Keil and Yu et al."
 _MORE_AUTHORS = rf'(?:\s*,\s+(?:[{_UPPER}]\.\s*)*{_NAME}){{1,20}}'
 
 _PARENTHETICAL = re.compile(rf'[(\[]([^()\[\]]*\b{_YEAR}[^()\[\]]*)[)\]]')

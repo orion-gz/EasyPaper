@@ -25,7 +25,7 @@ const NAME = `${PARTICLES}${SURNAME}(?:\\s+${SURNAME})?`
 const YEAR = '(?:19|20)\\d{2}'
 const YEARS = `${YEAR}(?:[a-z](?:\\s*,\\s*[a-z]\\b)+|[a-z]?\\b)(?:\\s*(?:,|and|&)\\s*${YEAR}[a-z]?\\b)*`
 const ET_AL = '\\s+et\\s+al\\b\\.?'
-const LAST_AUTHOR = `,?\\s+(?:and|&)\\s+${NAME}`
+const LAST_AUTHOR = `,?\\s+(?:and|&)\\s+${NAME}(?:${ET_AL})?` // "Fridovich-Keil and Yu et al."
 const MORE_AUTHORS = `(?:\\s*,\\s+(?:\\p{Lu}\\.\\s*)*${NAME}){1,20}`
 const WORD_START = '(?<![\\p{L}\\p{N}_])'
 
