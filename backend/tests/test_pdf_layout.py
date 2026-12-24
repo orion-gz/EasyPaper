@@ -558,6 +558,18 @@ def native_of(tmp_path):
         return native_blocks(doc[0])
 
 
+def test_a_table_drawn_by_columns_is_found_by_rows(tmp_path):
+    # Marker writes a table row by row, also one that the PDF draws column by column.
+    rows = [('Plenoxels', '0.626', '23.08'), ('INGP-Base', '0.671', '25.30'), ('Plenoxels', '0.719', '21.08')]
+    placements = [(row[n], 40 + 100 * n, 100 + 14 * y) for n in range(3) for y, row in enumerate(rows)]
+    texts = [' '.join(row) for row in rows]
+    page = mineru_layout(tmp_path, placements, [{'text': '\n\n'.join(texts), 'role': 'table', 'bbox': [38, 88, 300, 134]}])
+    for y, text in enumerate(texts):
+        mapping = exact(page, text)
+        assert mapping['status'] == 'exact'
+        assert all(86 + 14 * y < r[1] and r[3] < 106 + 14 * y for s in mapping['segments'] for r in s['rects'])
+
+
 def test_a_formula_without_glyphs_borrows_none_from_another_sentence(tmp_path):
     first, second = 'The value $x _ { t }$ of it holds.', 'Another, longer sentence follows.'
     placements = [('The value of it holds. Another, longer sentence follows.', 40, 100)]

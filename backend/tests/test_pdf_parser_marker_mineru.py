@@ -381,6 +381,15 @@ def test_marker_layout_blocks_translate_figure_captions():
         ("figure", False), ("caption", True)]
 
 
+def test_marker_keeps_the_rows_of_a_table_without_cells():
+    from services.pdf_parser import _marker_layout_blocks
+    # A table whose cells Marker cannot tell apart has its text in the lines below it only.
+    rows = [FakeMarkerBlock("Line", "<p>Method PSNR FPS</p>", bbox=[10, 10, 90, 20]), FakeMarkerBlock("Line", "<p>Ours 27.2 134</p>", bbox=[10, 20, 90, 30])]
+    cells = FakeMarkerBlock("Table", "<table><tr><td>Mic</td><td>33.3</td></tr></table>", bbox=[10, 40, 90, 50], children=[FakeMarkerBlock("TableCell", "<td>Mic</td>")])
+    page = FakeMarkerBlock("Page", bbox=[0, 0, 100, 100], children=[FakeMarkerBlock("Table", "<p></p>", bbox=[10, 10, 90, 30], children=rows), cells])
+    assert [(b["role"], b["text"]) for b in _marker_layout_blocks(page)] == [("table", "Method PSNR FPS\n\nOurs 27.2 134"), ("table", "Mic 33.3")]
+
+
 def test_marker_math_keeps_latex_delimiters():
     from services.pdf_parser import _marker_html_to_text
     assert _marker_html_to_text(
