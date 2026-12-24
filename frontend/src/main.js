@@ -17296,7 +17296,7 @@ function renderDirectEquationTriggers(textLayerDiv, pageNum) {
     region.style.top = `${display.top}%`
     region.style.width = `${display.width}%`
     region.style.height = `${display.height}%`
-    region.dataset.right = Math.max(display.left + display.width, target.left + target.width)
+    region.dataset.right = display.right ?? display.left + display.width
 
     const btn = document.createElement('button')
     btn.type = 'button'

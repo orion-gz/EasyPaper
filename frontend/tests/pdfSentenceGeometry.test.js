@@ -65,6 +65,9 @@ test('a displayed formula is one box beside the lines of its sentence', () => {
   assert.deepEqual(mergePdfSentenceLineRects([above, ...formula, below], [area]), [above, { left: 60, top: 32, width: 250, height: 28 }, below])
   // Selecting a part of it paints no more than that part.
   assert.deepEqual(mergePdfSentenceLineRects(formula.slice(0, 3), [area]), [{ left: 60, top: 32, width: 70, height: 28 }])
+  // A tall bracket that starts in the row of the formula above stays with its own and leaves that row alone.
+  const next = [{ left: 60, top: 70, width: 40, height: 12 }, { left: 100, top: 56, width: 4, height: 14 }, { left: 104, top: 76, width: 20, height: 8 }]
+  assert.deepEqual(mergePdfSentenceLineRects(next, [area, { ...area, top: 64 }]), [{ left: 60, top: 64, width: 64, height: 20 }])
 })
 
 test('translation maps all fragments around a displayed equation', () => {
@@ -302,6 +305,14 @@ test('letters in parentheses are not the number of an unnumbered formula', () =>
     piece('(X)', 480, 494, 130, { id: 'X' }), piece('and more text of this paragraph follows here', 50, 500, 142)]
   const own = equationDisplayRect({ label: 'Equation 7', left: 9, top: 19, width: 92, height: 13 }, ['Equation 7'], page, 500, 500)
   assert.deepEqual(edges({ left: own.left * 5, top: own.top * 5, width: own.width * 5, height: own.height * 5 }), [196, 95, 254, 115])
+})
+
+test('a box that ends before its number reaches to it', () => {
+  // MinerU boxes hold the drawn formula only. The text layer puts a tall bracket a little higher.
+  const pieces = [piece('F = a', 200, 250, 100), piece('|', 250, 254, 93), piece('(7)', 480, 500, 100, { id: '7' }), piece('as in', 700, 730, 100), piece('(7)', 735, 755, 100, { id: '7' })]
+  const target = { label: 'Equation 7', left: 19.9, top: 10, width: 6, height: 1.1 }
+  const box = equationDisplayRect(target, ['Equation 7'], pieces, 1000, 1000)
+  assert.deepEqual([...edges({ left: box.left * 10, top: box.top * 10, width: box.width * 10, height: box.height * 10 }), Math.round(box.right * 10)], [199, 93, 258, 111, 500])
 })
 
 test('a formula found as one block keeps rows that stand apart', () => {

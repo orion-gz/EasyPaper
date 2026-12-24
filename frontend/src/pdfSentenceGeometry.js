@@ -49,12 +49,15 @@ export function mergePdfHighlightRects(rects) {
 // `equations` areas gets a single box.
 export function mergePdfSentenceLineRects(rects, equations = []) {
   const valid = [], formulas = new Map()
+  let equation
   for (const rect of rects || []) {
     const width = (rect.right ?? rect.left + rect.width) - rect.left
     const height = (rect.bottom ?? rect.top + rect.height) - rect.top
     if (![rect.left, rect.top, width, height].every(Number.isFinite) || width <= 0 || height <= 0) continue
     const r = { left: rect.left, top: rect.top, width, height }
-    const equation = equations.find(area => holds(area, r))
+    // A tall bracket can start in the row of the formula above; it stays with the piece before it.
+    const isInside = equation && across(equation, r) > 0 && shared(equation, r) > height / 3
+    equation = isInside ? equation : equations.find(area => holds(area, r))
     if (equation) formulas.set(equation, formulas.has(equation) ? union(formulas.get(equation), r) : r)
     else valid.push(r)
   }
@@ -77,7 +80,11 @@ export function mergePdfSentenceLineRects(rects, equations = []) {
       lines.push({ top: r.top, bottom: rBottom, height: r.height, center: rCenter, rects: [r] })
     }
   }
-  for (const r of formulas.values()) lines.push({ top: r.top, rects: [r] })
+  for (const [area, box] of formulas) {
+    // The text layer draws a tall bracket off its ink, over the row of the formula above.
+    const top = Math.max(box.top, area.top)
+    lines.push({ top, rects: [{ ...box, top, height: Math.min(bottom(box), bottom(area)) - top }] })
+  }
   return lines.sort((a, b) => a.top - b.top).flatMap(line => {
     const boxes = []
     for (const r of line.rects.sort((a, b) => a.left - b.left)) {
@@ -409,8 +416,9 @@ export function textContentPieces({ items, styles }, viewport) {
   return equationPieces(fullText, runs, measure)
 }
 
-// The formula inside a target's box, both in percent of the page. `labels` are the
-// labels of all equations on the page; without a number to go by the box stays.
+// The formula inside a target's box, both in percent of the page; `right` is where its
+// number ends. `labels` are the labels of all equations on the page; without a number to
+// go by the box stays.
 export function equationDisplayRect(target, labels, pieces, width, height) {
   const number = label => /^Equation\s+(\S+)/.exec(label)?.[1]
   const known = target.equationNumber ?? number(target.label), taken = new Set(labels.map(number))
@@ -418,14 +426,20 @@ export function equationDisplayRect(target, labels, pieces, width, height) {
   const isOwn = id => id === known || (target.label !== 'Equation' && !taken.has(id))
   // The "(X)" that ends a text line is no neighbour of (7) either.
   const isNumber = id => !known || /\d/.test(id) === /\d/.test(known)
+  const box = { left: target.left / 100 * width, top: target.top / 100 * height, width: target.width / 100 * width, height: target.height / 100 * height }
+  // MinerU's boxes end before the number, so reach to the nearest one on their rows.
+  const tag = pieces.filter(p => p.id && p.id === known && right(p) > box.left && middle(p) >= box.top && middle(p) <= bottom(box))
+    .sort((a, b) => a.left - b.left)[0]
+  if (tag) box.width = Math.max(box.width, right(tag) - box.left)
   const rect = equationFormulaRect(
-    { left: target.left / 100 * width, top: target.top / 100 * height, width: target.width / 100 * width, height: target.height / 100 * height },
+    box,
     pieces.map(p => p.id && isNumber(p.id) ? { ...p, number: isOwn(p.id) ? 'own' : 'other' } : p),
     // The box of an unnumbered target came from equationBlocks and holds nothing else.
     target.label === 'Equation' ? ROW_GAP : undefined,
   )
   return rect
-    ? { left: rect.left / width * 100, top: rect.top / height * 100, width: rect.width / width * 100, height: rect.height / height * 100 }
+    ? { left: rect.left / width * 100, top: rect.top / height * 100, width: rect.width / width * 100, height: rect.height / height * 100,
+      right: Math.max(right(rect), right(box)) / width * 100 }
     : target
 }
 
