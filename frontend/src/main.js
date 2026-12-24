@@ -11,6 +11,7 @@ import { initializeLabModels } from './labModels.js'
 import { activateAccountStorage } from './accountStorage.js'
 import { initializeLabMode } from './labMode.js'
 import { splitIntoSentences } from './sentenceBoundaries.js'
+import { groupTextLines } from './pdfTextLayer.js'
 import { installMemoAlignment, releaseMemoAlignment } from './memoAlignment.js'
 import { createCaptureOverlayManager } from './captureOverlay.js'
 import { renderPinnedCapture } from './pdfViewer.js'
@@ -18884,38 +18885,7 @@ function buildVirtualTextMap(container, pageNum) {
   // 특히 잦고, 기하학적 방법만으로는 "우연히 가까움"과 "진짜 같은 줄"을 구분할
   // 수 없었다). 따라서 원래 순서를 그대로 신뢰하고, "같은 시각적 줄"인지만 그
   // 순서를 따라가며 판정한다.
-  //
-  // 세로 구간이 겹치는 동안 줄을 이어붙이는 구간 병합(interval merging)은 그대로
-  // 쓰되, 순서를 따라갈 때 위험한 지점이 하나 있다: 왼쪽 컬럼의 마지막 줄에서
-  // 오른쪽 컬럼의 첫 줄로 넘어갈 때 top이 페이지 하단에서 상단으로 "역행"한다.
-  // 이 역행한 top이 마침 직전 줄의 늘어난 세로 구간(envelope) 안에 들어가면 두
-  // 컬럼이 하나의 줄로 잘못 합쳐진다. 그래서 세로 구간이 겹치는지 뿐 아니라, 그
-  // 줄이 시작된 top에서 위로 크게 벗어나지 않는지도 함께 확인한다 - 첨자는
-  // 기준선보다 위/아래로 살짝만(~6~8px) 벗어나지만, 컬럼 전환은 수백 px씩
-  // 역행하므로 이 둘은 확실히 구분된다.
-  const LINE_ENVELOPE_REACH = 8;
-  const lineGroups = [];
-  let currentLine = [];
-  let lineTop = null;
-  let envelopeBottom = -Infinity;
-  for (const s of spans) {
-    const sBottom = s.top + LINE_ENVELOPE_REACH;
-    const withinLine = currentLine.length > 0
-      && s.top < envelopeBottom
-      && s.top > lineTop - LINE_ENVELOPE_REACH;
-    if (currentLine.length === 0 || withinLine) {
-      if (currentLine.length === 0) lineTop = s.top;
-      currentLine.push(s);
-      envelopeBottom = Math.max(envelopeBottom, sBottom);
-    } else {
-      lineGroups.push(currentLine);
-      currentLine = [s];
-      lineTop = s.top;
-      envelopeBottom = sBottom;
-    }
-  }
-  if (currentLine.length > 0) lineGroups.push(currentLine);
-
+  const lineGroups = groupTextLines(spans);
   lineGroups.forEach((line, idx) => line.forEach(s => { s.lineIndex = idx; }));
   const sortedSpans = lineGroups.flat();
 
