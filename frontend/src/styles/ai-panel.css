@@ -180,6 +180,22 @@ body.ai-panel-resizing iframe { pointer-events: none; }
 }
 .ai-panel-skill-toggle:disabled { opacity: 0.5; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .ai-panel-skill-toggle { transition: none; } }
+/* The skills that `/` lists, right above the chat box and as wide as it (-1px covers its border). */
+.ai-panel .chat-input-box { position: relative; }
+.ai-panel-commands {
+  position: absolute; inset-inline: -1px; bottom: calc(100% + 6px); padding: var(--menu-pad);
+  background: linear-gradient(var(--menu-bg), var(--menu-bg)), var(--bg-base);
+  border: 1px solid var(--menu-border); border-radius: var(--menu-radius); box-shadow: var(--menu-shadow);
+}
+.ai-panel-commands[hidden] { display: none; }
+.ai-panel-command {
+  display: flex; align-items: baseline; gap: 12px; padding: 7px var(--menu-item-pad-x); border-radius: var(--radius-sm);
+  font-size: 12px; line-height: 1.45; color: var(--text-secondary); cursor: pointer;
+}
+.ai-panel-command:lang(ko) { word-break: keep-all; }
+.ai-panel-command strong { flex-shrink: 0; min-width: 60px; font-size: var(--control-font); font-weight: 600; color: var(--text-primary); }
+.ai-panel-command:hover { background: color-mix(in srgb, var(--bg-hover) 68%, transparent); }
+.ai-panel-command[aria-selected="true"] { background: var(--bg-hover); }
 .ai-panel .chat-input-box.expanded .chat-input-textarea { flex: none; height: clamp(180px, 40vh, 420px) !important; max-height: none; }
 
 .ai-panel .message-actions { display: flex; gap: 8px; margin-top: 4px; align-self: flex-start; }

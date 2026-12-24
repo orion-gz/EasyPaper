@@ -1244,7 +1244,7 @@ def _recent_history(history: list) -> list:
 
 _CODEX_A2UI_TURN_REMINDER = (
     "[Skills reminder] Whenever explaining an architecture, algorithm, math/geometric intuition, "
-    "chart, comparison, simulator, or quiz where a visual helps, do NOT draw Mermaid/ASCII — "
+    "chart, comparison, simulator, or quiz where a visual helps, do NOT draw Mermaid/ASCII or write HTML code — "
     "end with ONE exact line (after <<<SQ>>> if present): <<<SKILL:a2ui|brief focus>>> "
     "(keep focus concise and always close with >>>). Omit only for plain factual/short answers."
 )

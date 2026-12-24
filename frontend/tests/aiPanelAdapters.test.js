@@ -197,7 +197,7 @@ test('a graph node without its own paper sends neither its label nor its text', 
   assert.deepEqual(context.relatedDocIds, ['p2'])
 })
 
-test('documentAdapter, compareAdapter, and graphAdapter forward requested_skills when non-empty and omit when empty', async () => {
+test('documentAdapter, compareAdapter, and graphAdapter forward requested_skills and visual_format when set and omit them otherwise', async () => {
   const calls = []
   const realFetch = globalThis.fetch
   globalThis.fetch = async (url, init = {}) => {
@@ -218,9 +218,9 @@ test('documentAdapter, compareAdapter, and graphAdapter forward requested_skills
       onError: reject,
     }))
 
-    await run(docAdapter, { kind: 'document', id: 'd1' }, { requestedSkills: ['a2ui'] })
-    await run(cmpAdapter, { kind: 'compare', id: 'd1,d2' }, { requestedSkills: ['a2ui'] })
-    await run(graphAdapter, { kind: 'graph', id: 'graph' }, { requestedSkills: ['a2ui'] })
+    await run(docAdapter, { kind: 'document', id: 'd1' }, { requestedSkills: ['a2ui'], visualFormat: 'sandbox' })
+    await run(cmpAdapter, { kind: 'compare', id: 'd1,d2' }, { requestedSkills: ['a2ui'], visualFormat: 'sandbox' })
+    await run(graphAdapter, { kind: 'graph', id: 'graph' }, { requestedSkills: ['a2ui'], visualFormat: 'sandbox' })
 
     assert.equal(calls[0].url, '/api/chat/stream')
     assert.deepEqual(calls[0].body.requested_skills, ['a2ui'])
@@ -228,6 +228,7 @@ test('documentAdapter, compareAdapter, and graphAdapter forward requested_skills
     assert.deepEqual(calls[1].body.requested_skills, ['a2ui'])
     assert.equal(calls[2].url, '/api/chat/graph/stream')
     assert.deepEqual(calls[2].body.requested_skills, ['a2ui'])
+    assert.deepEqual(calls.map(call => call.body.visual_format), ['sandbox', 'sandbox', 'sandbox'])
 
     await run(docAdapter, { kind: 'document', id: 'd1' }, { requestedSkills: [] })
     await run(cmpAdapter, { kind: 'compare', id: 'd1,d2' }, { requestedSkills: [] })
@@ -236,6 +237,7 @@ test('documentAdapter, compareAdapter, and graphAdapter forward requested_skills
     assert.equal(Object.hasOwn(calls[3].body, 'requested_skills'), false)
     assert.equal(Object.hasOwn(calls[4].body, 'requested_skills'), false)
     assert.equal(Object.hasOwn(calls[5].body, 'requested_skills'), false)
+    assert.ok(calls.slice(3).every(call => !Object.hasOwn(call.body, 'visual_format')))
   } finally {
     globalThis.fetch = realFetch
   }

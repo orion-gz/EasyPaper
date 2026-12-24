@@ -190,9 +190,9 @@ def test_queued_skill_turn_note_handles_a2ui_and_pre_answer_hook(tmp_path):
     a2ui_skills = list_enabled_skills("single", {"enable_ui": True})
     note = build_queued_skill_turn_note(["a2ui"], a2ui_skills)
     assert note == (
-        "[Skill queued: a2ui] An interactive A2UI widget will be generated automatically "
+        "[Skill queued: a2ui] An interactive visual (widget or HTML) will be generated automatically "
         "after your explanation. Write a clear, concise Markdown/LaTeX explanation and "
-        "do NOT draw Mermaid or ASCII diagrams."
+        "do NOT draw Mermaid or ASCII diagrams or write HTML code."
     )
     assert build_queued_skill_turn_note(["unknown"], a2ui_skills) == ""
     assert build_queued_skill_turn_note([], a2ui_skills) == ""
@@ -578,6 +578,65 @@ async def test_run_post_answer_skill_html_first_compiles_visual_and_supports_dsl
     )
     res_blocked = await run_post_answer_skill(skill, ctx_blocked, stream_fn=fake_html_stream)
     assert res_blocked.status == "failed" and res_blocked.failure_reason == "no_a2ui_block"
+
+
+async def _run_in_format(visual_format, reply, *, allow_sandbox_visual=True):
+    """Run the skill in one format; return the result and the prompts the model saw."""
+    seen = {}
+
+    async def fake_stream(system_prompt, history_messages, **_kw):
+        seen.update(system=system_prompt, user=history_messages[-1]["content"])
+        yield reply
+
+    ctx = SkillRunContext(
+        surface_kind="single",
+        session_key="conv_format",
+        user_question="Show the heads",
+        answer_text="There are 8 heads.",
+        allowed_doc_ids={"doc1"},
+        total_pages_by_doc={"doc1": 5},
+        default_doc_id="doc1",
+        allow_sandbox_visual=allow_sandbox_visual,
+        visual_format=visual_format,
+    )
+    skill = list_enabled_skills("single", {"enable_ui": True})[0]
+    return await run_post_answer_skill(skill, ctx, stream_fn=fake_stream), seen
+
+
+_WIDGET_REPLY = '<a2ui>\nroot = Metric(label="Heads", value="8", page_num=1)\n</a2ui>'
+_HTML_REPLY = '<visual title="Heads"><div class="ep-card">8 heads</div></visual>'
+
+
+@pytest.mark.asyncio
+async def test_a2ui_format_neither_offers_nor_accepts_html():
+    res, seen = await _run_in_format("a2ui", _HTML_REPLY)
+    assert "<visual" not in seen["system"] + seen["user"]
+    assert res.status == "failed" and res.failure_reason == "no_a2ui_block"
+
+    res, _ = await _run_in_format("a2ui", _WIDGET_REPLY)
+    assert res.ui_surface["components"][0]["type"] == "Metric"
+
+
+@pytest.mark.asyncio
+async def test_sandbox_format_asks_for_html_unless_the_sandbox_is_not_allowed():
+    res, seen = await _run_in_format("sandbox", _HTML_REPLY)
+    assert seen["user"].endswith("The user chose HTML: output the `<visual>` block, never `<a2ui>`.")
+    assert res.ui_surface["components"][0]["type"] == "SandboxVisual"
+
+    res, seen = await _run_in_format("sandbox", _WIDGET_REPLY, allow_sandbox_visual=False)
+    assert "<visual" not in seen["system"] + seen["user"]
+    assert res.ui_surface["components"][0]["type"] == "Metric"
+
+
+@pytest.mark.asyncio
+async def test_auto_format_takes_either_and_follows_a_format_named_in_the_question():
+    res, seen = await _run_in_format("auto", _HTML_REPLY)
+    assert "If [User Question] asks for a format by name" in seen["user"]
+    assert "The user chose HTML" not in seen["user"]
+    assert res.ui_surface["components"][0]["type"] == "SandboxVisual"
+
+    res, _ = await _run_in_format("auto", _WIDGET_REPLY)
+    assert res.ui_surface["components"][0]["type"] == "Metric"
 
 
 def test_detect_a2ui_visual_intent_matches_explicit_requests_and_blocks_false_positives():

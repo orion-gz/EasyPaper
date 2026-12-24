@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import logging
 import re
 from typing import Any, AsyncIterator, Callable, Dict, List, Literal, Optional, Sequence, Set, Tuple
@@ -23,12 +23,15 @@ from services.skill_registry import (
 
 logger = logging.getLogger(__name__)
 
+# `auto` lets the model pick widgets or HTML for each answer; /a2ui and /sandbox fix it.
+VisualFormat = Literal["auto", "a2ui", "sandbox"]
+
 BARE_SKILL_DEFAULT_PROMPT = "Visualize the key structure or concepts from the current context."
 
 _A2UI_QUEUED_TURN_NOTE = (
-    "[Skill queued: a2ui] An interactive A2UI widget will be generated automatically "
+    "[Skill queued: a2ui] An interactive visual (widget or HTML) will be generated automatically "
     "after your explanation. Write a clear, concise Markdown/LaTeX explanation and "
-    "do NOT draw Mermaid or ASCII diagrams."
+    "do NOT draw Mermaid or ASCII diagrams or write HTML code."
 )
 
 _EPHEMERAL_A2UI_CLOSING_DIRECTIVE = (
@@ -40,9 +43,12 @@ _EPHEMERAL_A2UI_CLOSING_DIRECTIVE = (
 _EPHEMERAL_HTML_CLOSING_DIRECTIVE = (
     'Output ONLY ONE block: either `<a2ui>...</a2ui>` (preferred for `ArchitectureDiagram` model diagrams, tables, or quizzes) '
     'or a self-contained `<visual title="...">...</visual>` HTML/SVG block (preferred for bespoke visual explainers, token arcs, geometry, memory tiling, or live simulators; `$$...$$`/`$...$` KaTeX supported). '
+    "If [User Question] asks for a format by name, that decides: HTML or sandbox means `<visual>`, A2UI means `<a2ui>`. "
     "Do not repeat the Markdown explanation or output <<<SQ>>>. "
     "Write all visual titles, labels, captions, and text in the language of [Assistant Answer] / [User Question]."
 )
+
+_HTML_CHOSEN_DIRECTIVE = " The user chose HTML: output the `<visual>` block, never `<a2ui>`."
 
 _SLASH_PREFIX_RE = re.compile(
     r"^\s*/([a-z][a-z0-9_-]{0,31})(?:\s+([\s\S]*))?$",
@@ -171,6 +177,7 @@ class SkillRunContext:
     document_type: str = "research_paper"
     allowed_docs_meta: List[Dict[str, Any]] = field(default_factory=list)
     allow_sandbox_visual: bool = False
+    visual_format: VisualFormat = "auto"
     surface_id: str = ""
     explicit: bool = False
     output_language: str = ""
@@ -534,6 +541,8 @@ def _build_a2ui_ephemeral_user_prompt(ctx: SkillRunContext) -> str:
         else _EPHEMERAL_A2UI_CLOSING_DIRECTIVE
     )
     closing = f"{base_closing}{format_output_language_directive(ctx.output_language)}"
+    if ctx.visual_format == "sandbox" and ctx.allow_sandbox_visual:
+        closing += _HTML_CHOSEN_DIRECTIVE
     sections.append(closing)
     return "\n\n".join(sections)
 
@@ -552,6 +561,10 @@ async def run_post_answer_skill(
             status="skipped",
             failure_reason="unsupported_skill",
         )
+
+    if ctx.visual_format == "a2ui":
+        # The path of a blocked sandbox: HTML is neither offered nor accepted.
+        ctx = replace(ctx, allow_sandbox_visual=False)
 
     active_stream_fn = stream_fn or stream_chat
     try:

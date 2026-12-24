@@ -94,6 +94,19 @@ test('narrow screens overlay the panel', async ({ page }) => {
   expect(after.width).toBe(before.width)
 })
 
+test('the send button stays inside the composer at the narrowest panel width', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('easypaper_ai_panel_width', '320'))
+  await setupPanel(page)
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('#ai-panel-skill-a2ui')).toBeVisible()
+  await expect(page.locator('#ai-panel-provider .picker-label')).not.toBeEmpty()
+  const composer = await page.locator('#ai-panel .chat-input-box').boundingBox()
+  const send = await page.locator('#ai-panel-send').boundingBox()
+  expect(send.x + send.width).toBeLessThanOrEqual(composer.x + composer.width)
+})
+
 test('panel follows the focused split pane', async ({ page }) => {
   test.slow()
   await page.setViewportSize({ width: 1600, height: 900 })

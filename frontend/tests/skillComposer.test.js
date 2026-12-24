@@ -6,6 +6,7 @@ import {
   availableSkillsForTarget,
   buildSandboxBridgeContext,
   extractInlineSlashSkillTrigger,
+  listSlashCommands,
   resolveSubmissionSkills,
   surfaceForTargetKind,
 } from '../src/aiPanel/skillComposer.js'
@@ -62,8 +63,8 @@ test('availableSkillsForTarget respects user_invocable, compare/graph surfaces, 
 test('extractInlineSlashSkillTrigger activates chip on trailing whitespace only', () => {
   const avail = availableSkillsForTarget(DEFAULT_SKILLS, 'document', { enableUi: true })
   assert.equal(extractInlineSlashSkillTrigger('/a2ui', avail), null)
-  assert.deepEqual(extractInlineSlashSkillTrigger('/a2ui ', avail), { skillName: 'a2ui', remainder: '' })
-  assert.deepEqual(extractInlineSlashSkillTrigger('/A2UI draw net', avail), { skillName: 'a2ui', remainder: 'draw net' })
+  assert.deepEqual(extractInlineSlashSkillTrigger('/a2ui ', avail), { skillName: 'a2ui', visualFormat: 'a2ui', remainder: '' })
+  assert.deepEqual(extractInlineSlashSkillTrigger('/A2UI draw net', avail), { skillName: 'a2ui', visualFormat: 'a2ui', remainder: 'draw net' })
   assert.equal(extractInlineSlashSkillTrigger('/other ', avail), null)
   assert.equal(extractInlineSlashSkillTrigger('hello /a2ui ', avail), null)
 })
@@ -72,28 +73,55 @@ test('resolveSubmissionSkills merges active chip and slash prefix and handles ba
   const avail = availableSkillsForTarget(DEFAULT_SKILLS, 'document', { enableUi: true })
   assert.deepEqual(
     resolveSubmissionSkills('/a2ui 모델 구조 그려줘', new Set(), avail),
-    { requestedSkills: ['a2ui'], text: '모델 구조 그려줘', activateOnly: false },
+    { requestedSkills: ['a2ui'], visualFormat: 'a2ui', text: '모델 구조 그려줘', activateOnly: false },
   )
   assert.deepEqual(
     resolveSubmissionSkills('/a2ui', new Set(), avail),
-    { requestedSkills: ['a2ui'], text: '', activateOnly: true },
+    { requestedSkills: ['a2ui'], visualFormat: 'a2ui', text: '', activateOnly: true },
   )
   assert.deepEqual(
     resolveSubmissionSkills('/A2UI   ', new Set(), avail),
-    { requestedSkills: ['a2ui'], text: '', activateOnly: true },
+    { requestedSkills: ['a2ui'], visualFormat: 'a2ui', text: '', activateOnly: true },
   )
   assert.deepEqual(
     resolveSubmissionSkills('Draw it', new Set(['a2ui']), avail),
-    { requestedSkills: ['a2ui'], text: 'Draw it', activateOnly: false },
+    { requestedSkills: ['a2ui'], visualFormat: null, text: 'Draw it', activateOnly: false },
   )
   assert.deepEqual(
     resolveSubmissionSkills('/a2ui Draw it', new Set(['a2ui']), avail),
-    { requestedSkills: ['a2ui'], text: 'Draw it', activateOnly: false },
+    { requestedSkills: ['a2ui'], visualFormat: 'a2ui', text: 'Draw it', activateOnly: false },
   )
   assert.deepEqual(
     resolveSubmissionSkills('Draw it', new Set(['a2ui']), []),
-    { requestedSkills: [], text: 'Draw it', activateOnly: false },
+    { requestedSkills: [], visualFormat: null, text: 'Draw it', activateOnly: false },
   )
+})
+
+test('/sandbox runs the a2ui skill in the sandbox format, also over a chip that left the format open', () => {
+  const avail = availableSkillsForTarget(DEFAULT_SKILLS, 'document', { enableUi: true })
+  assert.deepEqual(extractInlineSlashSkillTrigger('/SANDBOX draw net', avail), { skillName: 'a2ui', visualFormat: 'sandbox', remainder: 'draw net' })
+  assert.equal(extractInlineSlashSkillTrigger('/sandbox ', []), null)
+  assert.deepEqual(
+    resolveSubmissionSkills('/sandbox', new Set(), avail),
+    { requestedSkills: ['a2ui'], visualFormat: 'sandbox', text: '', activateOnly: true },
+  )
+  assert.deepEqual(
+    resolveSubmissionSkills('/sandbox Draw it', new Set(['a2ui']), avail),
+    { requestedSkills: ['a2ui'], visualFormat: 'sandbox', text: 'Draw it', activateOnly: false },
+  )
+})
+
+test('listSlashCommands lists every skill for `/` and narrows the list while a name is typed', () => {
+  const outline = { name: 'outline', description: 'Write an outline.', surfaces: ['single'], user_invocable: true }
+  const avail = availableSkillsForTarget([...DEFAULT_SKILLS, outline], 'document', { enableUi: true })
+  const names = (text, prefs = { enableSandboxVisual: true }) => listSlashCommands(text, avail, prefs).map(command => command.name)
+  assert.deepEqual(names('/'), ['a2ui', 'sandbox', 'outline'])
+  assert.deepEqual(names('/S'), ['sandbox'])
+  assert.deepEqual(names('/a2ui'), ['a2ui'])
+  for (const text of ['', 'hello', 'hello /', '/ ', '/sandbox draw', '/nope', '/a2ui/file.py']) assert.deepEqual(names(text), [], text)
+  assert.deepEqual(names('/', { enableSandboxVisual: false }), ['a2ui', 'outline'])
+  assert.deepEqual(listSlashCommands('/', [], { enableSandboxVisual: true }), [])
+  assert.equal(listSlashCommands('/out', avail, {})[0].description, 'Write an outline.')
 })
 
 test('buildSandboxBridgeContext always returns a Set enforcing compare/graph exclusions and off-screen strict deny', () => {

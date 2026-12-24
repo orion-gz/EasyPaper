@@ -32,6 +32,7 @@ export function createCompareAdapter({ composerTools = null, docTitle = id => id
         enable_sandbox_visual: context.enableSandboxVisual !== undefined ? Boolean(context.enableSandboxVisual) : true,
         ui_action: context.uiAction || undefined,
         requested_skills: Array.isArray(requestedSkills) && requestedSkills.length ? requestedSkills : undefined,
+        visual_format: context.visualFormat || undefined,
       }, { onToken, onDone, onError, onEvent })
     },
   }

@@ -22,6 +22,9 @@ const SETTING_FLAG_PREF_KEYS = new Map([
   ['enable_sandbox_visual', 'enableSandboxVisual'],
 ])
 
+/** Slash commands that run the a2ui skill in one format. The composer button leaves the format to the model. */
+const VISUAL_FORMATS = ['a2ui', 'sandbox']
+
 const SLASH_TRIGGER_RE = /^\s*\/([a-z][a-z0-9_-]{0,31})\s+([\s\S]*)$/i
 const SLASH_PREFIX_RE = /^\s*\/([a-z][a-z0-9_-]{0,31})(?:\s+([\s\S]*))?$/i
 
@@ -46,6 +49,13 @@ function findAvailableSkill(rawName, availableSkills) {
   )) || null
 }
 
+function findSlashSkill(rawName, availableSkills) {
+  const name = rawName.toLowerCase()
+  const visualFormat = VISUAL_FORMATS.includes(name) ? name : null
+  const skill = findAvailableSkill(visualFormat ? 'a2ui' : name, availableSkills)
+  return skill && { skillName: skill.name, visualFormat }
+}
+
 function docIdsFromAdapter(adapter, target, contextOptions) {
   const docs = adapter.docs(target, contextOptions) || []
   return docs.map((doc) => doc?.id).filter((id) => typeof id === 'string' && id.trim())
@@ -65,6 +75,15 @@ export function availableSkillsForTarget(skills, targetKind, uiPrefs = {}) {
   ))
 }
 
+/** The commands that fit what is typed so far: all of them for a bare `/`, none unless the input is just the start of a name. */
+export function listSlashCommands(inputValue, availableSkills, { enableSandboxVisual = false } = {}) {
+  const typed = /^\s*\/([a-z0-9_-]*)$/i.exec(inputValue)?.[1].toLowerCase()
+  if (typed == null) return []
+  return availableSkills
+    .flatMap(({ name, description }) => (name === 'a2ui' ? VISUAL_FORMATS : [name]).map((command) => ({ name: command, description })))
+    .filter(({ name }) => name.startsWith(typed) && (name !== 'sandbox' || enableSandboxVisual))
+}
+
 /** Parse a leading `/skill ` prefix once trailing whitespace is typed so the composer can activate a chip. */
 export function extractInlineSlashSkillTrigger(inputValue, availableSkills) {
   if (typeof inputValue !== 'string' || !Array.isArray(availableSkills) || !availableSkills.length) {
@@ -72,12 +91,8 @@ export function extractInlineSlashSkillTrigger(inputValue, availableSkills) {
   }
   const match = SLASH_TRIGGER_RE.exec(inputValue)
   if (!match) return null
-  const matched = findAvailableSkill(match[1], availableSkills)
-  if (!matched) return null
-  return {
-    skillName: matched.name,
-    remainder: match[2] ?? '',
-  }
+  const matched = findSlashSkill(match[1], availableSkills)
+  return matched && { ...matched, remainder: match[2] ?? '' }
 }
 
 /** Merge active composer chips with an optional leading `/skill` prefix into a normalized submission payload. */
@@ -94,11 +109,13 @@ export function resolveSubmissionSkills(text, activeSkills, availableSkills) {
 
   let cleanedText = rawText.trim()
   let activateOnly = false
+  let visualFormat = null
   const match = SLASH_PREFIX_RE.exec(rawText)
   if (match) {
-    const slashSkill = findAvailableSkill(match[1], availableSkills)
+    const slashSkill = findSlashSkill(match[1], availableSkills)
     if (slashSkill) {
-      addSkill(slashSkill.name)
+      addSkill(slashSkill.skillName)
+      visualFormat = slashSkill.visualFormat
       cleanedText = (match[2] || '').trim()
       // A bare `/skill` command activates the chip instead of dispatching an empty question.
       activateOnly = cleanedText.length === 0
@@ -111,6 +128,7 @@ export function resolveSubmissionSkills(text, activeSkills, availableSkills) {
 
   return {
     requestedSkills: ordered,
+    visualFormat,
     text: cleanedText,
     activateOnly,
   }

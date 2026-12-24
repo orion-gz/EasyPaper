@@ -486,3 +486,33 @@ def test_compare_evidence_quotes_use_english_paper_prefix(
     assert any(q.startswith("[Paper 2:") for q in quotes)
     assert not any(q.startswith("[논문 ") for q in quotes)
 
+
+@pytest.mark.parametrize("path, target", [
+    ("/api/chat/stream", {"session_id": "cmp-doc-1"}),
+    ("/api/chat/compare/stream", {"doc_ids": ["cmp-doc-1", "cmp-doc-2"]}),
+    ("/api/chat/graph/stream", {"primary_doc_id": "cmp-doc-1", "related_doc_ids": ["cmp-doc-2"]}),
+])
+def test_every_chat_stream_hands_the_visual_format_to_the_skill(test_client, isolated_dirs, monkeypatch, path, target):
+    from types import SimpleNamespace
+
+    _create_doc(isolated_dirs, "cmp-doc-1", title="Alpha Method")
+    _create_doc(isolated_dirs, "cmp-doc-2", title="Beta Method")
+    formats = []
+
+    async def fake_stream(*_args, **_kwargs):
+        yield "An answer."
+
+    async def fake_post_skill(skill, ctx, **_kwargs):
+        formats.append(ctx.visual_format)
+        return SimpleNamespace(status="skipped", ui_surface=None)
+
+    monkeypatch.setattr(chat_module, "stream_chat", fake_stream)
+    monkeypatch.setattr(chat_module, "run_post_answer_skill", fake_post_skill)
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_chat_model", lambda: "gpt-4o")
+
+    body = {**target, "messages": [{"role": "user", "content": "Explain."}], "requested_skills": ["a2ui"]}
+    for extra in ({}, {"visual_format": "sandbox"}, {"visual_format": "a2ui"}):
+        assert test_client.post(path, json={**body, **extra}).status_code == 200
+    assert formats == ["auto", "sandbox", "a2ui"]
+    assert test_client.post(path, json={**body, "visual_format": "html"}).status_code == 422

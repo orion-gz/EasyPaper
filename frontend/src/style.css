@@ -3897,7 +3897,10 @@ body.light-theme .chat-input-textarea::placeholder {
 }
 
 /* ── Chat Model Picker inside Footer Refinement ── */
+/* In a narrow panel the model name is cut short, so the buttons after it stay inside the box. */
+.chat-input-footer .provider-picker { min-width: 0; }
 .chat-input-footer .provider-picker-btn {
+  max-width: 100%;
   height: 28px !important;
   min-width: unset !important;
   font-size: 12px !important;

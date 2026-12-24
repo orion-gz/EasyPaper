@@ -794,6 +794,7 @@ export function streamChatAPI(sessionId, messages, onToken, onDone, onError, ima
     enable_sandbox_visual: context.enableSandboxVisual !== undefined ? Boolean(context.enableSandboxVisual) : true,
     ui_action: context.uiAction || undefined,
     requested_skills: Array.isArray(requestedSkills) && requestedSkills.length ? requestedSkills : undefined,
+    visual_format: context.visualFormat || undefined,
     conversation_id: context.conversationId || undefined,
     new_conversation: context.newConversation ? true : undefined,
     regenerate_message_id: context.regenerateId || undefined,

@@ -400,6 +400,7 @@ def test_codex_only_turn2_skills_reminder_and_non_codex_isolation(isolated_dirs,
     p2, p2_fresh = codex_seen[-1]
     assert "[AVAILABLE SKILLS]" not in p2
     assert "[Skills reminder]" in p2
+    assert "do NOT draw Mermaid/ASCII or write HTML code" in p2
     assert "<<<SKILL:a2ui|brief focus>>>" in p2
     # Must appear AFTER [END UNTRUSTED context] and BEFORE User Question
     assert p2.index("[END UNTRUSTED context]") < p2.index("[Skills reminder]") < p2.index("User Question:")

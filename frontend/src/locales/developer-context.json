@@ -18,13 +18,22 @@
     "description": "Starter prompt chip in compare chat comparing methodologies."
   },
   "chat:composer.a2uiLabel": {
-    "description": "Compact label on the composer toggle button that enables the interactive A2UI widget skill for the next message."
+    "description": "Compact label on the composer toggle button that adds a visual to the next answer, and on its chip. The model chooses the format, so do not name one here."
   },
   "chat:composer.a2uiRemove": {
-    "description": "Accessible label for removing the active A2UI skill chip from the chat composer."
+    "description": "Accessible label for removing the active visual chip from the chat composer."
+  },
+  "chat:composer.a2uiSkill": {
+    "description": "Short description of /a2ui in the list that opens when the user types / in the chat composer: visuals built from ready-made widgets."
   },
   "chat:composer.a2uiToggle": {
-    "description": "Tooltip and accessible label for the composer button that forces an interactive A2UI widget on the next message (/a2ui)."
+    "description": "Tooltip and accessible label for the composer button that adds a visual to the next answer. /a2ui and /sandbox are commands the user types to set the format; keep them unchanged."
+  },
+  "chat:composer.sandboxSkill": {
+    "description": "Short description of /sandbox in the list that opens when the user types / in the chat composer: visuals the model writes itself in HTML."
+  },
+  "chat:composer.skillList": {
+    "description": "Accessible name of the list of skills that opens when the user types / in the chat composer."
   },
   "chat:composer.removeQuote": {
     "description": "Accessible label for removing an attached passage or figure chip in the chat composer."

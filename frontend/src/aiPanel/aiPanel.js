@@ -16,12 +16,12 @@ import {
   formatUserChatHtml, parseQuotedTextChatPayload, renderVerificationBadge,
 } from './chatFormat.js'
 import {
-  DEFAULT_SKILLS, availableSkillsForTarget, buildSandboxBridgeContext, extractInlineSlashSkillTrigger, resolveSubmissionSkills,
+  DEFAULT_SKILLS, availableSkillsForTarget, buildSandboxBridgeContext, extractInlineSlashSkillTrigger, listSlashCommands, resolveSubmissionSkills,
 } from './skillComposer.js'
 import '../styles/ai-panel.css'
 
 // What a question carries besides its text. Answering it again sends these again, whatever is on screen by then.
-const TURN_FIELDS = ['verifyEvidence', 'uiAction', 'requestedSkills', 'quote', 'selectedText', 'page', 'currentPage', 'targetType', 'conceptId']
+const TURN_FIELDS = ['verifyEvidence', 'uiAction', 'requestedSkills', 'visualFormat', 'quote', 'selectedText', 'page', 'currentPage', 'targetType', 'conceptId']
 const WIDTH_KEY = 'easypaper_ai_panel_width'
 const MIN_WIDTH = 320
 const MAX_WIDTH = 640
@@ -85,6 +85,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   let width = readWidth()
   let catalogSkills = DEFAULT_SKILLS
   const activeSkills = new Set()
+  let visualFormat = null  // set by /a2ui and /sandbox; with null the model picks widgets or HTML
 
   const toggleButton = document.createElement('button')
   toggleButton.type = 'button'
@@ -126,7 +127,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     <div class="chat-input-area ai-panel-composer">
       <div id="${idp}-chips" class="ai-panel-chips"></div>
       <div class="chat-input-box" data-slot="prompt-input">
-        <textarea id="${idp}-input" class="chat-input-textarea" rows="1"></textarea>
+        <div id="${idp}-commands" class="ai-panel-commands" role="listbox" hidden></div>
+        <textarea id="${idp}-input" class="chat-input-textarea" rows="1" aria-autocomplete="list" aria-controls="${idp}-commands"></textarea>
         <div class="chat-input-footer">
           <div class="chat-input-actions">
             <button type="button" id="${idp}-skill-a2ui" class="ai-panel-skill-toggle" aria-pressed="false" hidden>${icon('layoutGrid', 13)}<span></span></button>
@@ -153,6 +155,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   const sendButton = $(`#${idp}-send`)
   const expandButton = $(`#${idp}-expand`)
   const skillToggleButton = $(`#${idp}-skill-a2ui`)
+  const commandList = $(`#${idp}-commands`)
   const askSelection = $('.ai-panel-ask-selection')
   const messagesEl = $(`#${idp}-messages`)
   mountChatQuestionNav(messagesEl)
@@ -193,6 +196,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     skillToggleButton.querySelector('span').textContent = t('chat:composer.a2uiLabel')
     skillToggleButton.title = t('chat:composer.a2uiToggle')
     skillToggleButton.setAttribute('aria-label', t('chat:composer.a2uiToggle'))
+    commandList.setAttribute('aria-label', t('chat:composer.skillList'))
     labelExpand()
     renderHeader()
     if (!root.hidden) renderThread()
@@ -648,6 +652,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const hasA2ui = availableNames.has('a2ui')
     skillToggleButton.hidden = !hasA2ui
     skillToggleButton.setAttribute('aria-pressed', String(hasA2ui && activeSkills.has('a2ui')))
+    // With the Sandbox turned off /sandbox makes a widget, and the chip says so.
+    if (visualFormat === 'sandbox' && !a2uiPrefsFor(target).enableSandboxVisual) visualFormat = 'a2ui'
     const nodes = []
     for (const skill of available) {
       if (!activeSkills.has(skill.name)) continue
@@ -655,7 +661,8 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       chip.dataset.skill = skill.name
       if (skill.description) chip.title = skill.description
       chip.insertAdjacentHTML('beforeend', icon('layoutGrid', 12))
-      chip.append(element('span', 'ai-panel-chip-text', skill.name.toUpperCase()))
+      const label = skill.name === 'a2ui' ? visualFormat?.toUpperCase() || t('chat:composer.a2uiLabel') : skill.name.toUpperCase()
+      chip.append(element('span', 'ai-panel-chip-text', label))
       const remove = element('button', 'ai-panel-chip-remove')
       remove.type = 'button'
       remove.setAttribute('aria-label', skill.name === 'a2ui' ? t('chat:composer.a2uiRemove') : `Remove ${skill.name}`)
@@ -888,10 +895,13 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const target = view.target
     let messageText = rawText
     let requestedSkills = []
+    let format = null
     if (promptOverride == null) {
       const resolved = resolveSubmissionSkills(rawText, activeSkills, availableSkillsForCurrent(target))
+      format = resolved.visualFormat ?? visualFormat
       if (resolved.activateOnly) {
         for (const skillName of resolved.requestedSkills) activeSkills.add(skillName)
+        visualFormat = format
         input.value = ''
         autosize()
         renderChips()
@@ -910,7 +920,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       enableUi: uiPrefs.enableUi,
       enableSandboxVisual: uiPrefs.enableSandboxVisual,
       uiAction: uiAction || undefined,
-      ...(requestedSkills.length ? { requestedSkills } : {}),
+      ...(requestedSkills.length ? { requestedSkills, visualFormat: format ?? undefined } : {}),
     }
     let content = messageText
     let image = null
@@ -1018,27 +1028,76 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     if (!expanded) autosize()
     input.focus()
   })
+
+  // Typing `/` lists the skills, and more letters narrow the list.
+  function closeCommands() {
+    commandList.hidden = true
+    input.removeAttribute('aria-activedescendant')
+  }
+  function markCommand(option) {
+    for (const each of commandList.children) each.setAttribute('aria-selected', String(each === option))
+    input.setAttribute('aria-activedescendant', option.id)
+  }
+  function renderCommands() {
+    const { target } = state.get()
+    const text = { a2ui: t('chat:composer.a2uiSkill'), sandbox: t('chat:composer.sandboxSkill') }
+    const commands = listSlashCommands(input.value, availableSkillsForCurrent(target), a2uiPrefsFor(target))
+    commandList.replaceChildren(...commands.map(({ name, description }) => {
+      const option = element('div', 'ai-panel-command')
+      option.id = `${idp}-command-${name}`
+      option.setAttribute('role', 'option')
+      option.append(element('strong', '', `/${name}`), element('span', '', text[name] || description))
+      option.addEventListener('click', () => {
+        input.value = `/${name} `
+        input.dispatchEvent(new Event('input'))  // the same as typing it
+      })
+      return option
+    }))
+    if (!commands.length) return closeCommands()
+    commandList.hidden = false
+    markCommand(commandList.firstElementChild)
+  }
+  /** Whether the open list used the key. */
+  function commandKey(event) {
+    if (commandList.hidden || event.shiftKey) return false
+    const marked = commandList.querySelector('[aria-selected="true"]')
+    if (event.key === 'ArrowDown') markCommand(marked.nextElementSibling || commandList.firstElementChild)
+    else if (event.key === 'ArrowUp') markCommand(marked.previousElementSibling || commandList.lastElementChild)
+    else if (event.key === 'Enter' || event.key === 'Tab') marked.click()
+    else if (event.key === 'Escape') closeCommands()
+    else return false
+    event.preventDefault()
+    event.stopPropagation()
+    return true
+  }
+  commandList.addEventListener('mousedown', event => event.preventDefault())  // keeps the cursor in the input
+  input.addEventListener('blur', closeCommands)
+
   input.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+    if (event.isComposing || event.keyCode === 229 || commandKey(event)) return
+    if (event.key !== 'Enter' || event.shiftKey) return
     event.preventDefault()
     void send()
   })
   skillToggleButton.addEventListener('click', () => {
     if (activeSkills.has('a2ui')) activeSkills.delete('a2ui')
     else activeSkills.add('a2ui')
+    visualFormat = null
     renderChips()
     input.focus({ preventScroll: true })
   })
   input.addEventListener('input', () => {
-    autosize()
     const trigger = extractInlineSlashSkillTrigger(input.value, availableSkillsForCurrent(state.get().target))
-    if (!trigger) return
-    activeSkills.add(trigger.skillName)
-    input.value = trigger.remainder
+    if (trigger) {
+      activeSkills.add(trigger.skillName)
+      visualFormat = trigger.visualFormat ?? visualFormat  // another skill leaves the format alone
+      input.value = trigger.remainder
+      renderChips()
+    }
     autosize()
-    renderChips()
+    renderCommands()
   })
-  input.addEventListener('focus', renderChips)
+  input.addEventListener('focus', () => { renderChips(); renderCommands() })
   sendButton.addEventListener('click', () => {
     const view = state.current()
     if (view.target && recordOf(view).pending) stop()
