@@ -128,7 +128,8 @@ jobs:
         run: npm run build
       - name: Verify PDF geometry and workspace on macOS WebKit
         working-directory: frontend
-        run: npm run test:e2e:webkit -- tests/e2e/pdf-text-geometry.spec.js tests/e2e/pdf-text-layer-alignment.spec.js tests/e2e/pdf-viewer-race.spec.js tests/e2e/focus-isolation.spec.js tests/e2e/pdf-text-recovery.spec.js tests/e2e/workspace-tabs.spec.js tests/e2e/workspace-csp.spec.js tests/e2e/viewer-memo.spec.js tests/e2e/viewer-capture.spec.js tests/e2e/citation-links.spec.js tests/e2e/viewer-reading-position.spec.js tests/e2e/viewer-chat-scale.spec.js tests/e2e/custom-themes.spec.js tests/e2e/translation-policy.spec.js --shard=${{ matrix.shard }}/4 --workers=3
+        # A third worker does not finish sooner, it only makes each test 1.5 times slower and run out of time.
+        run: npm run test:e2e:webkit -- tests/e2e/pdf-text-geometry.spec.js tests/e2e/pdf-text-layer-alignment.spec.js tests/e2e/pdf-viewer-race.spec.js tests/e2e/focus-isolation.spec.js tests/e2e/pdf-text-recovery.spec.js tests/e2e/workspace-tabs.spec.js tests/e2e/workspace-csp.spec.js tests/e2e/viewer-memo.spec.js tests/e2e/viewer-capture.spec.js tests/e2e/citation-links.spec.js tests/e2e/viewer-reading-position.spec.js tests/e2e/viewer-chat-scale.spec.js tests/e2e/custom-themes.spec.js tests/e2e/translation-policy.spec.js --shard=${{ matrix.shard }}/4 --workers=2
       - name: Upload PDF geometry failure artifacts
         if: failure()
         uses: actions/upload-artifact@v4

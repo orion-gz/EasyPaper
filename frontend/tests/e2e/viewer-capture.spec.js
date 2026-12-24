@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test'
 import { activeReader, evaluateReader, readerPoint, mockBaseRoutes, gotoApp, waitForReaderReady } from './helpers.js'
 
 test.use({ deviceScaleFactor: 2 })
-test.setTimeout(60000)
+test.slow()
 
 function multipagePdf(count, contentForPage) {
   const objects = [
@@ -34,7 +34,8 @@ async function openPDF(page) {
   await page.route('**/api/library/capture/translation/1**', route => route.fulfill({ json: { translation: 'Cached page one.', sentences: [] } }))
   await gotoApp(page)
   await page.evaluate(() => { location.hash = '#viewer?id=capture' })
-  await expect(activeReader(page).locator('.pdf-page-wrapper[data-page="1"] .textLayer')).toContainText('Performance page 1', { timeout: 20000 })
+  await waitForReaderReady(page)
+  await expect(activeReader(page).locator('.pdf-page-wrapper[data-page="1"] .textLayer')).toContainText('Performance page 1')
   await expect(activeReader(page).locator('#pin-capture-btn')).toBeVisible()
 }
 
@@ -124,7 +125,7 @@ test('limits captures and keeps image dimensions independent of display zoom', a
   await activeReader(page).locator('#zoom-in-btn').click()
   expect(await panels.first().locator('img').evaluate(img => [img.naturalWidth, img.naturalHeight])).toEqual(dimensions)
   await page.reload()
-  await expect(activeReader(page).locator('#pin-capture-btn')).toBeVisible({ timeout: 20000 })
+  await activeReader(page).locator('#pin-capture-btn').waitFor()
   await expect(activeReader(page).locator('.capture-overlay')).toHaveCount(0)
 })
 
@@ -147,7 +148,6 @@ test('failed image encoding releases capture mode and allows retry', async ({ pa
 })
 
 test('document switches clear captures and discard pending images', async ({ page }) => {
-  test.setTimeout(60000) // Loads two isolated document runtimes and encodes a capture.
   await openPDF(page)
   const replacement = { id: 'capture-next', filename: 'Next.pdf', total_pages: 2, metadata: { title: 'Next PDF' }, translated_pages: [] }
   await page.route('**/api/library/capture-next', route => route.fulfill({ json: replacement }))
@@ -235,8 +235,10 @@ for (const light of [false, true]) test(`capture controls and scrolling are acce
   await content.focus()
   await expect(content).toBeFocused()
   // WebKit scrolls only while the key is down; a short press can end before the first frame.
+  // Wait for the event instead of polling: a slow machine is too busy drawing the frames to answer in time.
+  await content.evaluate(el => { el.scrolled = new Promise(resolve => el.addEventListener('scroll', () => resolve(el.scrollTop), { once: true })) })
   await page.keyboard.down('ArrowDown')
-  await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  expect(await content.evaluate(el => el.scrolled)).toBeGreaterThan(0)
   await page.keyboard.up('ArrowDown')
   // The panel uses a defined theme token, not a hardcoded dark fallback.
   expect(await panel.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(await panel.evaluate(el => {

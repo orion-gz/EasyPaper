@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { activeReader, evaluateReader, mockBaseRoutes, multipagePdf, gotoApp, SAMPLE_PDF_CITATION, waitForReaderReady } from './helpers.js'
 
 test('Focus reference preview follows its sentence and is hidden only in Focus mode when configured', async ({ page }) => {
-  test.setTimeout(60000)
+  test.slow()
   const doc = { id: 'doc-C', filename: 'Citation.pdf', total_pages: 1, metadata: { title: 'Citation' }, translated_pages: [] }
   await mockBaseRoutes(page, { documents: [doc] })
   await page.route('**/api/library/doc-C/pdf', route => route.fulfill({ contentType: 'application/pdf', body: SAMPLE_PDF_CITATION }))
@@ -14,7 +14,7 @@ test('Focus reference preview follows its sentence and is hidden only in Focus m
     location.hash = '#viewer?id=doc-C'
   })
   const marker = activeReader(page).locator('.citation-marker-box').first()
-  await expect(marker).toBeVisible({ timeout: 15000 })
+  await marker.waitFor()
   await marker.hover()
   // Focus magnifies and moves the real citation control on the next frame.
   // Follow the relocated marker before checking its hover preview.
@@ -239,7 +239,7 @@ test('a citation that continues below a line with an index has its marker', asyn
     wainwright2008: 'Wainwright, M. J., & Jordan, M. I. (2008). Graphical models.' } } }))
   await gotoApp(page)
   await page.evaluate(() => { location.hash = '#viewer?id=doc-C' })
-  await expect(activeReader(page).locator('.citation-marker-box').first()).toBeAttached({ timeout: 15000 })
+  await activeReader(page).locator('.citation-marker-box').first().waitFor({ state: 'attached' })
   // The citation is drawn as one box on each of its two lines.
   const marked = await activeReader(page).locator('.citation-marker-box').evaluateAll(boxes => [...new Set(boxes.map(box => box.dataset.refNum))])
   expect(marked).toEqual(['beal2003', 'jordan1998', 'wainwright2008'])

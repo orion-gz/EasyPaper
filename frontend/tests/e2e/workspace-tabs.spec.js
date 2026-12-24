@@ -31,7 +31,7 @@ const tab = (page, id) => page.locator(`.workspace-tab[data-tab-id="${id}"] [rol
 const reader = (page, id) => page.frameLocator(`iframe[data-document-id="${id}"]`)
 async function open(page, id) {
   await page.evaluate(id => { location.hash = `#viewer?id=${id}` }, id)
-  await expect(reader(page, id).locator('#document-find')).toBeVisible({ timeout: 20000 })
+  await reader(page, id).locator('#document-find').waitFor()
 }
 test('PDF reading remains available while analysis runs and after analysis fails', async ({ page }) => {
   let status = 'running'
@@ -140,7 +140,7 @@ test('OCR completion preserves memo editing and relocates highlights and underli
   expect(annotations.map(ann => ocrText.slice(ann.startOffset, ann.endOffset))).toEqual(['Sample', 'PDF'])
   // Reloading starts from native text again, then returns to OCR without shifting annotations.
   await page.reload()
-  await expect(reader(page, 'tab-a').locator('#document-find')).toBeVisible({ timeout: 20000 })
+  await reader(page, 'tab-a').locator('#document-find').waitFor()
   await expect(reader(page, 'tab-a').locator('.pdf-annotation-highlight')).toHaveAttribute('data-start-offset', '11')
   await expect(reader(page, 'tab-a').locator('.floating-memo .floating-memo-render')).toHaveText('편집 중인 메모 📚')
 })
@@ -196,11 +196,11 @@ test('common shell, document isolation, menu singleton, close and restore', asyn
   await expect(page.locator('.workspace-tab[data-tab-id="page:library"]')).toHaveCount(1)
   await tab(page, 'document:tab-b').click()
   await page.reload()
-  await expect(reader(page, 'tab-b').locator('#document-find')).toBeVisible({ timeout: 20000 })
+  await reader(page, 'tab-b').locator('#document-find').waitFor()
   await expect(page.locator('.workspace-tab[data-tab-id^="document:"]')).toHaveCount(2)
   await expect(page.locator('iframe[data-document-id="tab-a"]')).toHaveCount(0)
   await tab(page, 'document:tab-a').click()
-  await expect(reader(page, 'tab-a').locator('#document-tool-notes')).toHaveAttribute('aria-selected', 'true', { timeout: 20000 })
+  await reader(page, 'tab-a').locator('#document-tool-notes[aria-selected="true"]').waitFor()
   expect(await reader(page, 'tab-a').locator('body').evaluate(() => window.__liveMarker)).toBeUndefined()
   await page.locator('.workspace-tab[data-tab-id="document:tab-a"] .workspace-tab-close').click()
   await expect(page.locator('.workspace-tab[data-tab-id="document:tab-a"]')).toHaveCount(0)
@@ -284,7 +284,7 @@ test('legacy reading settings do not hide translations or reopen the outline', a
   await frame.locator('#outline-toggle-btn').click()
   await expect(frame.locator('#outline-sidebar')).toBeVisible()
   await page.reload()
-  await expect(reader(page, 'tab-a').locator('#document-find')).toBeVisible({ timeout: 20000 })
+  await reader(page, 'tab-a').locator('#document-find').waitFor()
   await expect(reader(page, 'tab-a').locator('#outline-sidebar')).toBeHidden()
 })
 
@@ -332,7 +332,7 @@ test('failed document can retry; deleted document is removed', async ({ page }) 
   await expect(reader(page, 'tab-a').locator('.workspace-load-error')).toBeVisible()
   fail = false
   await reader(page, 'tab-a').locator('.workspace-load-error button').click()
-  await expect(reader(page, 'tab-a').locator('#document-find')).toBeVisible({ timeout: 15000 })
+  await reader(page, 'tab-a').locator('#document-find').waitFor()
   await page.evaluate(() => { location.hash = '#viewer?id=deleted' })
   await expect(page.locator('.workspace-tab[data-tab-id="document:deleted"]')).toHaveCount(0)
   await expect(tab(page, 'document:tab-a')).toHaveAttribute('aria-selected', 'true')
@@ -383,7 +383,7 @@ test('fit width follows panels and resize; manual zoom and fit preference surviv
   await open(page, 'tab-b')
   await tab(page, 'document:tab-a').click()
   await page.reload()
-  await expect(frame.locator('#document-fit-width')).toHaveAttribute('aria-pressed', 'true', { timeout: 20000 })
+  await frame.locator('#document-fit-width[aria-pressed="true"]').waitFor()
   await expect.poll(fits).toBe(true)
 })
 
@@ -539,7 +539,7 @@ test('research and general workspaces restore their own tabs', async ({ page }) 
 })
 
 test('twelve document runtimes keep only the active PDF rendered and release on close', async ({ page, browserName }, testInfo) => {
-  test.setTimeout(120000)
+  test.slow()
   const many = Array.from({ length: 12 }, (_, index) => ({ ...documents[0], id: `many-${index}`, filename: `Document ${index}.pdf` }))
   await mockBaseRoutes(page, { documents: many })
   await page.route('**/api/library/many-*/pdf', route => route.fulfill({ contentType: 'application/pdf', body: SAMPLE_PDF_A }))
