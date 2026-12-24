@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import itertools
 import json
 import math
 import re
@@ -91,7 +92,7 @@ def normalize_equation_bbox(bbox: dict | None) -> dict:
         raise ValueError("Equation bounding box must contain finite numbers")
     if left < 0.0 or left >= 100.0 or top < 0.0 or top >= 100.0:
         raise ValueError("Equation bounding box origin out of bounds")
-    if width < 1.0 or width > 100.0 or height < 0.5 or height > 50.0:
+    if width < 1.0 or width > 100.0 or height < 0.5 or height > 100.0:
         raise ValueError("Equation bounding box dimensions out of bounds")
     width = min(width, 100.0 - left)
     height = min(height, 100.0 - top)
@@ -317,6 +318,10 @@ def collect_equation_surrounding_context(
     return before, after
 
 
+def _suffix_of(identity: list) -> str:
+    return hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
+
+
 def cache_suffix(
     label: str,
     figure_page: int,
@@ -340,7 +345,29 @@ def cache_suffix(
     else:
         norm_label = _normalize_label(label)
         identity = [VERSION, norm_label, int(figure_page), target_lang, active_provider, active_model]
-    return hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
+    return _suffix_of(identity)
+
+
+def _explanation_of_moved_box(doc_id: str, figure_page: int, target_lang: str, bbox: dict) -> str | None:
+    """Saved explanation of the same unnumbered formula from when its box was drawn a little differently.
+
+    Browsers and app versions draw a box up to one rounding step apart, and older boxes ended
+    before the equation number at the right margin. Keys are hashes, so nearby boxes are tried in turn.
+    """
+    from services import db as db_svc
+
+    saved = dict(db_svc.db_list_page_insights(doc_id, 0, "figure_explanation"))
+    if not saved:
+        return None
+    provider, model = config.get_figure_provider(), config.get_figure_model()
+    page, left, top, width, height = _unnumbered_equation_key(figure_page, normalize_equation_bbox(bbox))
+    for old_width in range(width + 1, 0, -1):
+        for dx, dy, dh in itertools.product((0, -1, 1), repeat=3):
+            box = [page, left + dx, top + dy, old_width, height + dh]
+            raw = saved.get(_suffix_of(["unnumbered_equation", VERSION, *box, target_lang, provider, model]))
+            if raw:
+                return raw
+    return None
 
 
 def _has_precise_page_cache(doc: dict, pdf_path: str, page_num: int, label: str | None = None) -> bool:
@@ -387,12 +414,15 @@ def get_cached_explanation(
     """Pure cache lookup for GET; never invokes AI or spawns layout extraction."""
     from services import library as library_svc
 
-    if _is_unnumbered_equation_request(label, bbox):
+    unnumbered = _is_unnumbered_equation_request(label, bbox)
+    if unnumbered:
         suffix = cache_suffix("Equation", figure_page, target_lang, bbox=bbox)
     else:
         norm_label = _normalize_label(label)
         suffix = cache_suffix(norm_label, figure_page, target_lang)
     raw = library_svc.get_page_insight(doc["id"], 0, "figure_explanation", suffix=suffix)
+    if not raw and unnumbered:
+        raw = _explanation_of_moved_box(doc["id"], figure_page, target_lang, bbox)
     if not raw:
         return {"status": "not_analyzed"}
     try:

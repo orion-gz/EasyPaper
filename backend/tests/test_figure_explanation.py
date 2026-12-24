@@ -888,12 +888,69 @@ def test_equation_explanation_api_named_and_unnumbered_bbox(test_client, isolate
 
     # Partial bbox query params -> 422
     assert test_client.get(url, params={"label": "Equation", "figure_page": 1, "left": 10}).status_code == 422
-    # Oversized height (> 50%) -> 422
-    assert test_client.post(url, json={"label": "Equation", "figure_page": 1, "bbox": {"left": 5, "top": 5, "width": 50, "height": 70}}).status_code == 422
+    # Taller than the page -> 422
+    assert test_client.post(url, json={"label": "Equation", "figure_page": 1, "bbox": {"left": 5, "top": 5, "width": 50, "height": 170}}).status_code == 422
+    # A derivation can fill most of a page.
+    tall = test_client.post(url, json={"label": "Equation", "figure_page": 1, "target_lang": "ko", "bbox": {"left": 5, "top": 5, "width": 50, "height": 88}})
+    assert tall.status_code == 200, tall.text
     # Out-of-range page -> 404 without invoking LLM
     calls_before = len(captured)
     assert test_client.post(url, json={"label": "Equation", "figure_page": 99, "bbox": bbox}).status_code == 404
     assert len(captured) == calls_before
+
+
+def test_unnumbered_equation_explanation_is_found_after_its_box_moved(test_client, isolated_dirs, tmp_path, monkeypatch):
+    pdf_path = _make_sample_pdf(tmp_path)
+    isolated_dirs["db"].db_save_document("doc-moved", "testuser", "eq.pdf", pdf_path, 3, {"title": "Eq Paper"})
+    calls = 0
+
+    async def fake_stream_chat(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        yield f"explanation {calls}"
+
+    monkeypatch.setattr("services.library.get_pdf_path", lambda _doc_id: pdf_path)
+    monkeypatch.setattr("services.llm_client.stream_chat", fake_stream_chat)
+    monkeypatch.setattr("config.get_figure_provider", lambda: "openai")
+    monkeypatch.setattr("config.get_figure_model", lambda: "gpt-4o-mini")
+    url = "/api/library/doc-moved/figures/explanation"
+    saved_box = {"left": 20.0, "top": 30.0, "width": 40.0, "height": 6.0}
+
+    def post(box, **extra):
+        response = test_client.post(url, json={"label": "Equation", "figure_page": 1, "target_lang": "ko", "bbox": box, **extra})
+        assert response.status_code == 200, response.text
+        return response.json()["explanation"]
+
+    def get(box, **extra):
+        response = test_client.get(url, params={"label": "Equation", "figure_page": 1, "target_lang": "ko", **box, **extra})
+        assert response.status_code == 200, response.text
+        return response.json().get("explanation")
+
+    assert post(saved_box) == "explanation 1"
+
+    # Another browser or version draws the box a rounding step off on every side.
+    shifted = {"left": 19.6, "top": 30.4, "width": 40.6, "height": 6.4}
+    # The box now reaches to the equation number at the text margin.
+    with_number = {**saved_box, "width": 68.0}
+    for box in (shifted, with_number):
+        assert get(box) == "explanation 1"
+        assert post(box) == "explanation 1"
+    assert calls == 1
+
+    # Other formulas, and a formula the saved box covered one row of, keep their own explanation.
+    for box in (
+        {**saved_box, "top": 32.0},
+        {**saved_box, "left": 24.0},
+        {**saved_box, "height": 14.0},
+    ):
+        assert get(box) is None
+    assert get(saved_box, figure_page=2) is None
+    assert get(saved_box, target_lang="ja") is None
+
+    # A new explanation for the moved box wins there; the old box keeps the old one.
+    assert post(shifted, force=True) == "explanation 2"
+    assert get(shifted) == "explanation 2"
+    assert get(saved_box) == "explanation 1"
 
 
 def test_collect_explainable_targets_filters_deduplicates_and_orders():

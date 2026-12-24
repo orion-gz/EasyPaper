@@ -15,7 +15,7 @@ export function isUnnumberedEquationTarget(target) {
     && Number.isFinite(left) && left >= 0 && left < 100
     && Number.isFinite(top) && top >= 0 && top < 100
     && Number.isFinite(width) && width >= 1 && width <= 100
-    && Number.isFinite(height) && height >= 0.5 && height <= 50
+    && Number.isFinite(height) && height >= 0.5 && height <= 100
 }
 
 export function isExplainableFigureTarget(target) {

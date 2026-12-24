@@ -89,7 +89,7 @@ const fakeDocument = { createRange: () => ({
   getClientRects() { return [{ left: this.start * 10, top: 0, width: (this.end - this.start) * 10, height: 10 }] },
 }) }
 const coordinates = () => ({ rectToLocal: r => r })
-const container = { closest: () => ({ dataset: { page: '1' } }) }
+const container = { closest: () => ({ dataset: { page: '1' }, querySelectorAll: () => [] }) }
 
 test('sourceMappedRanges excludes a PDF.js character between source glyphs', () => {
   const getNodeClientRect = node => {
