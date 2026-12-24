@@ -17,6 +17,7 @@ _WIDE = "\u2e80-\u303f\u3041-\u30ff\u3400-\u9fff\uf900-\ufaff\uff01-\uff60"  # C
 _RTL_RE = re.compile("[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]")
 _WORD_RE = re.compile(r"[\u3041-\u30ff\u3400-\u9fff\uac00-\ud7a3]|[^\W\d_]{3,}")
 _SENTENCE_END_RE = re.compile(r"[.．。!！?？:：][\"'”’」』)）\]］]*\s*$")
+_NOTE_RE = re.compile(r"[^\W\d][.!?][\"'”’)]*\d{1,3}(?:[,–-]\d{1,3})*\s*$")  # the number of a footnote or a reference: "the last column.12"
 _BULLET_RE = re.compile(r"\s*(?:[•◦▪‣※❖\uf020-\uf0ff]|\d{1,3}:\s)")  # "12: return x" is a line of an algorithm
 _ITEM_RE = re.compile(r"\s*([•◦▪‣※❖·・–-](?=\s*\S)|[\[(（［]\s*(?:\d{1,3}|[A-Za-z]|[ivx]{1,4}|[가-힣]|[^\W\d][^\]］)）]{1,30}\d\d[a-z]?)\s*[\])）］]"
                       r"|(?:\d{1,3}|[a-z])[.)．](?=\s*\D)|(?:\d{1,2}|[A-Z])[.．](?:\d{1,2}[.．]){0,2}\d{1,2}[.．]?(?=\s+\D)|[①-⑳])")
@@ -33,6 +34,16 @@ def flow_text(text):
 def is_mark(text):
     """Whether a block holds nothing to read: a tick of an axis, the letter of a panel or the number of a line."""
     return bool(re.fullmatch(r"\d{1,5}", text)) or len(text) < 3 and not re.fullmatch(rf"[{_WIDE}\uac00-\ud7a3]{{2}}", text)
+
+
+def is_open(text):
+    """Whether running text stops in the middle of a sentence."""
+    return is_words(text) and not _SENTENCE_END_RE.search(text.rstrip("*")) and not _NOTE_RE.search(text)
+
+
+def starts_anew(text):
+    """Whether a paragraph begins like a heading, an item of a list or a caption."""
+    return text.startswith("**") or not is_words(text) or bool(_BULLET_RE.match(text) or _marker({"text": text}))
 
 
 def line_break(line, other):
@@ -186,10 +197,14 @@ def _is_apart(row):
     return row["code"] or max(gaps, default=0) > 1.2 * row["size"] and not stretched
 
 
+def is_words(text):
+    letters = sum(map(len, _WORD_RE.findall(text)))
+    return letters >= 8 and letters > .4 * len(re.sub(r"[\s*]", "", text))
+
+
 def _is_prose(row):
     """Whether a row reads as text, not as a formula or the numbers of a table or of a chart."""
-    letters = sum(map(len, _WORD_RE.findall(row["text"])))
-    return letters >= 8 and letters > .4 * len(re.sub(r"\s", "", row["text"])) and not _is_apart(row)
+    return is_words(row["text"]) and not _is_apart(row)
 
 
 def _finish_rows(units):

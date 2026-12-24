@@ -5,8 +5,8 @@ import pytest
 from services.pdf_layout import attach_source_mappings
 from services.pdf_parser import extract_pages
 
-LEFT = ["The method reads the page from the left to", "the right and from the top to the bottom, so", "that the last line of the first column and"]
-RIGHT = ["the first line of the second one are read in", "one go. Nothing that stands at the edge of the", "page may come between them."]
+LEFT = ["The method reads the page from the left to", "the right and from the top to the bottom, so", "that the last line in the first column and the"]
+RIGHT = ["first line of the second one are read in one", "go. Nothing that stands at the edge of the page", "may come between them."]
 TREES = ["ash", "birch", "cedar", "elm", "fir", "hazel", "larch", "maple"]
 
 
@@ -16,7 +16,8 @@ def columns(n):
 
 
 def body(n):
-    return "\n\n".join(" ".join(column) for column in columns(n))
+    """The sentence that goes on in the second column is read in one go."""
+    return " ".join(sum(columns(n), []))
 
 
 @pytest.fixture(autouse=True)
