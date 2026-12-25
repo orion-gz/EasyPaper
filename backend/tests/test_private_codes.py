@@ -1,5 +1,7 @@
-"""Fonts that tell a code of their own for each letter: the equation font of Hangul (HWP) and the Symbol font of Windows."""
+"""Fonts that tell a code of their own for each letter: the equation font of Hangul (HWP) and the Symbol font of Windows.
+The fonts of TeX for sums and tall brackets, which tell nothing."""
 
+import fitz
 import pytest
 
 from services.pdf_korean import read_text
@@ -64,3 +66,27 @@ def test_the_middle_of_a_high_bracket(tmp_path):
         heights = {line_text(line): line["bbox"][3] - line["bbox"][1]
                    for block in read_text(readable(doc[0]))["blocks"] for line in block["lines"]}
     assert heights["⎜"] == pytest.approx(20 / 10 * heights["가각"])
+
+
+@pytest.mark.parametrize("family, codes, table, expected", [
+    ("CMEX10", "X12\x5a", None, "∑⎞⎡∫"),
+    ("ABCDEF+CMEX9", "P@", b"1 beginbfchar <40> <f8ed> endbfchar", "∑⎝"),  # Adobe's code for the lower end of a bracket
+    ("txexs", "X\xaf", b"1 beginbfchar <af> <222b> endbfchar", "∑∫"),  # what the file tells stays
+    ("bbding", "!%", b"", "✓✗"),
+    ("Dingbats", "37", None, "✓✗"),
+    ("Helvetica", "X12", None, "X12"),
+])
+def test_signs_of_fonts_that_do_not_tell_their_characters(family, codes, table, expected):
+    with fitz.open() as doc:
+        page = doc.new_page()
+        page.insert_font("F0", fontbuffer=fitz.Font("helv").buffer, set_simple=True)
+        page.insert_text((60, 100), codes, fontname="F0")
+        [font] = [font[0] for font in page.get_fonts()]
+        doc.xref_set_key(font, "BaseFont", f"/{family}")
+        doc.xref_set_key(font, "Encoding", "null")
+        if table is not None:
+            number = doc.get_new_xref()
+            doc.update_object(number, "<<>>")
+            doc.update_stream(number, b"begincmap 1 begincodespacerange <00> <ff> endcodespacerange " + table + b" endcmap")
+            doc.xref_set_key(font, "ToUnicode", f"{number} 0 R")
+        assert "".join(readable(page).get_text().split()) == expected

@@ -10,6 +10,8 @@ which is a "c", for the end of a line.
 
 macOS empties the table that tells the characters of a Chinese, Japanese or Korean font when it saves a file again.
 
+The fonts of TeX for sums, integrals and tall brackets seldom tell their characters. MuPDF read none of them, or "X" for a sum.
+
 The equation font of Hangul (HWP) and the Symbol font of Windows tell private codes instead of characters.
 """
 from __future__ import annotations
@@ -61,9 +63,19 @@ _PRIVATE_CODES = {name: {first + at: char for first, chars in parts.items() for 
 }.items()}
 
 
+# The same for fonts of signs whose codes mean the same in every file. TeX has each bracket and each sum in several sizes.
+_TEX_SIGNS = {
+    0x00: "()[]⌊⌋⌈⌉{}⟨⟩|‖/\\", 0x10: "()()[]⌊⌋⌈⌉{}⟨⟩/\\", 0x20: "()[]⌊⌋⌈⌉{}⟨⟩/\\/\\", 0x30: "⎛⎞⎡⎤⎣⎦⎢⎥⎧⎫⎩⎭⎨⎬⎪⏐⎝⎠⎜⎟⟨⟩⊔⊔∮∮⊙⊙⊕⊕⊗⊗",
+    0x50: "∑∏∫⋃⋂⨄⋀⋁∑∏∫⋃⋂⨄⋀⋁∐∐ˆˆˆ˜˜˜[]⌊⌋⌈⌉{}√√√√√⎸⎾‖↑↓⏞⏞⏟⏟⇑⇓"}
+_SIGN_CODES = {name: {first + at: char for first, chars in parts.items() for at, char in enumerate(chars)} for name, parts in {
+    "cmex": _TEX_SIGNS, "blex": _TEX_SIGNS, "txex": _TEX_SIGNS, "bbding": {0x21: "✓✓✗✗✗"},
+    "dingbats": {0x33: "✓✔✕✖✗✘", 0xac: "①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺❻❼❽❾❿"}}.items()}
+
+
 def readable(page):
     """Repair the text of a page. This changes the opened document only, not the file."""
     name_characters(page)
+    _name_signs(page)
     doc, scales, saved = page.parent, _add_sized_fonts(page), [1]
 
     def sized(match):
@@ -125,6 +137,33 @@ def name_characters(page):
     return private or any(known for _, _, known in _nameless_fonts(page))
 
 
+def _tell(doc, table, chars, digits=4):
+    """Add {letter: character} to a table of characters. An entry replaces an earlier one of the same letter."""
+    entries = "".join(f"<{letter:0{digits}x}><{ord(char):04x}>" for letter, char in chars.items())
+    doc.update_stream(table, doc.xref_stream(table).replace(b"endcmap", f"{len(chars)} beginbfchar {entries} endbfchar endcmap".encode()))
+    fitz.TOOLS.store_shrink(100)  # MuPDF keeps the fonts that it has read.
+
+
+def _name_signs(page):
+    """Tell the characters of the fonts for signs. They have names of their own, which MuPDF does not know."""
+    doc = page.parent
+    if not hasattr(doc, "_sign_fonts"):
+        doc._sign_fonts = set()
+    for xref, _, kind, name, *_ in page.get_fonts():
+        chars = next((chars for part, chars in _SIGN_CODES.items() if part in name.lower()), None)
+        if not chars or kind != "Type1" or xref in doc._sign_fonts:
+            continue
+        doc._sign_fonts.add(xref)
+        kind, table = doc.xref_get_key(xref, "ToUnicode")
+        table = int(table.split()[0]) if kind == "xref" else 0
+        if not table:
+            table = doc.get_new_xref()
+            doc.update_object(table, "<<>>")
+            doc.update_stream(table, b"begincmap 1 begincodespacerange <00> <ff> endcodespacerange endcmap")
+            doc.xref_set_key(xref, "ToUnicode", f"{table} 0 R")
+        _tell(doc, table, chars, 2)
+
+
 def _name_private_codes(page):
     """Returns whether the page has a font with private codes that are known."""
     mupdf, doc, pdf, fonts = fitz.mupdf, page.parent, page._pdf_page().doc(), page.get_fonts()
@@ -136,10 +175,7 @@ def _name_private_codes(page):
         if chars and xref not in doc._private_fonts and mupdf.pdf_is_stream(table):
             codes, table = mupdf.pdf_load_embedded_cmap(pdf, table), mupdf.pdf_to_num(table)
             found = {letter: chars[code] for letter in range(0x10000) if (code := mupdf.pdf_lookup_cmap(codes, letter)) in chars}
-            entries = "".join(f"<{letter:04x}><{ord(char):04x}>" for letter, char in found.items())
-            # An entry replaces an earlier one of the same letter.
-            doc.update_stream(table, doc.xref_stream(table).replace(b"endcmap", f"{len(found)} beginbfchar {entries} endbfchar endcmap".encode()))
-            fitz.TOOLS.store_shrink(100)
+            _tell(doc, table, found)
             doc._private_fonts[xref] = bool(found)
     return any(doc._private_fonts.get(font[0]) for font in fonts)
 
