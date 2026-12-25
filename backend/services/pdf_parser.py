@@ -11,6 +11,7 @@ from typing import List, Dict, Any, Optional, Sequence, Tuple
 from services.pdf_layout import EQUATION_TAG_RE, ascii_forms
 from services.pdf_paragraphs import flow_text, is_mark, join_lines, line_break, texts_in_boxes
 from services.pdf_readable import readable
+from services.pdf_tables import find_table_boxes, page_table_bboxes, visible_drawings, visible_pictures
 
 
 def extract_pages(
@@ -1046,13 +1047,19 @@ def merge_bboxes(rects: list, threshold: float = 15.0) -> list:
 # 구분선 등)은 실제 그림이 아니라 장식 요소로 보고 텍스트 필터링 대상에서 제외한다.
 _VECTOR_FIGURE_MIN_SIZE = 60.0
 
+# A smaller group of drawings is mostly a box around a note or an example, so it hides no text and is no
+# figure by itself. Next to a caption it is a panel of that figure.
+_FIGURE_PANEL_MIN_SIZE = 25.0
+
 # 텍스트 블록이 그림 영역에 "속한다"고 판단하는 최소 겹침 비율. 그림 바로 옆/아래에
 # 붙어 시작하는 본문 문단이 가장자리만 살짝 겹치는 경우까지 오탐하지 않도록 과반
 # 이상 겹칠 때만 그림 내부 텍스트로 간주한다.
 _FIGURE_OVERLAP_RATIO = 0.6
 
 
-def _find_vector_figure_rects(page: "fitz.Page", drawings: Optional[list] = None) -> List[List[float]]:
+def _find_vector_figure_rects(
+    page: "fitz.Page", drawings: Optional[list] = None, min_size: float = _VECTOR_FIGURE_MIN_SIZE,
+) -> List[List[float]]:
     """
     페이지에서 벡터 그래픽(선/도형)만으로 그려진 다이어그램/차트 영역을 찾습니다.
 
@@ -1063,7 +1070,7 @@ def _find_vector_figure_rects(page: "fitz.Page", drawings: Optional[list] = None
     쓰이고(extract_pages 경로), 그림 오버레이용 bbox 후보 수집(extract_pdf_images
     경로)에도 재사용된다.
 
-    drawings를 미리 계산해 둔 경우(호출부가 이미 page.get_drawings()를 호출했다면)
+    drawings를 미리 계산해 둔 경우(호출부가 이미 visible_drawings()를 호출했다면)
     인자로 넘겨 중복 호출을 피할 수 있다.
     """
     page_width = page.rect.width
@@ -1071,7 +1078,7 @@ def _find_vector_figure_rects(page: "fitz.Page", drawings: Optional[list] = None
 
     if drawings is None:
         try:
-            drawings = page.get_drawings()
+            drawings, _ = visible_drawings(page)
         except Exception:
             return []
 
@@ -1098,10 +1105,7 @@ def _find_vector_figure_rects(page: "fitz.Page", drawings: Optional[list] = None
         return []
 
     merged = merge_bboxes(vector_rects, threshold=10.0)
-    return [
-        r for r in merged
-        if (r[2] - r[0]) >= _VECTOR_FIGURE_MIN_SIZE and (r[3] - r[1]) >= _VECTOR_FIGURE_MIN_SIZE
-    ]
+    return [r for r in merged if min(r[2] - r[0], r[3] - r[1]) >= min_size]
 
 
 def _rect_mostly_inside_any(x0: float, y0: float, x1: float, y1: float, rects: List[List[float]]) -> bool:
@@ -2948,23 +2952,14 @@ def _extract_pdf_images_impl(
                 pass
 
         # 1. 래스터 이미지(Raster Images) 좌표 수집
-        page_imgs = page.get_image_info(xrefs=True)
-        for img in page_imgs:
-            bbox = img.get("bbox")
-            if not bbox:
-                continue
-            x0, y0, x1, y1 = bbox
-            w = x1 - x0
-            h = y1 - y0
-            if w >= 15 and h >= 15:
+        for x0, y0, x1, y1 in visible_pictures(page):
+            if x1 - x0 >= 15 and y1 - y0 >= 15:
                 raw_rects.append([x0, y0, x1, y1])
                 
         # 2-1. 내장 테이블 Finder 감지
         try:
-            from services.pdf_tables import page_table_bboxes
             # The shared cache holds unrotated coordinates; an upright copy has its own.
-            table_boxes = [table.bbox for table in page.find_tables().tables] if copies \
-                else page_table_bboxes(page, pdf_path)
+            table_boxes = find_table_boxes(page) if copies else page_table_bboxes(page, pdf_path)
             for x0, y0, x1, y1 in table_boxes:
                 if x1 - x0 >= 15 and y1 - y0 >= 15:
                     raw_rects.append([x0, y0, x1, y1])
@@ -2974,7 +2969,7 @@ def _extract_pdf_images_impl(
         # 2-2. 가로 테이블 구분선(booktabs 등) 감지 Heuristic
         drawings = []
         try:
-            drawings = page.get_drawings()
+            drawings, _ = visible_drawings(page)
             horizontal_lines = []
             for d in drawings:
                 r = d.get("rect")
@@ -3064,15 +3059,20 @@ def _extract_pdf_images_impl(
 
         # 2-3. 벡터 그래픽으로 그려진 다이어그램/차트 감지. 아키텍처 다이어그램처럼
         # 래스터 이미지가 아니라 선/도형(벡터 패스)만으로 그려진 그림은
-        # get_image_info()로 잡히지 않아 이전 단계들을 모두 건너뛴다.
-        raw_rects.extend(_find_vector_figure_rects(page, drawings=drawings))
+        # visible_pictures()로 잡히지 않아 이전 단계들을 모두 건너뛴다.
+        vector_rects = _find_vector_figure_rects(page, drawings=drawings, min_size=_FIGURE_PANEL_MIN_SIZE)
+        panels = [r for r in vector_rects if min(r[2] - r[0], r[3] - r[1]) < _VECTOR_FIGURE_MIN_SIZE]
+        raw_rects.extend(r for r in vector_rects if r not in panels)
 
         # 3. 바운딩 박스 그룹화 (인접 임계값을 4.0포인트로 대폭 좁혀서 과도하게 커지는 현상 방지)
         merged_rects = merge_bboxes(raw_rects, threshold=4.0)
+        # Shaded cells belong to their table, a legend to the picture it lies in.
+        panels = [r for r in panels if not _rect_mostly_inside_any(*r, merged_rects)]
 
         for copy in copies:
             copy.close()
-        pages_data.append((page_num, page_width, page_height, page_captions, page_equations, merged_rects, lines))
+        pages_data.append(
+            (page_num, page_width, page_height, page_captions, page_equations, merged_rects, panels, lines))
 
     # ── 방향 확정: 문서 전체의 Table 캡션/사각형 배치를 보고 한 번만 결정한다 ──
     table_caption_below = _resolve_table_caption_direction(
@@ -3083,11 +3083,11 @@ def _extract_pdf_images_impl(
     for entry in pages_data:
         if entry is None:
             continue
-        page_num, page_width, page_height, page_captions, page_equations, merged_rects, lines = entry
+        page_num, page_width, page_height, page_captions, page_equations, merged_rects, panels, lines = entry
 
         # 4. 캡션 매칭과 서브패널 묶기
         label_groups, unlabeled_rects = _group_rects_by_caption(
-            merged_rects, page_captions, table_caption_below=table_caption_below, lines=lines)
+            merged_rects + panels, page_captions, table_caption_below=table_caption_below, lines=lines)
 
         def _emit(rect: list, label: Optional[str], caption_text: Optional[str], caption_top: float = page_height) -> None:
             # 여백(Padding) 8포인트 적용하여 차트 라벨이나 테이블 테두리가 잘리지 않도록 안전 확보.
@@ -3116,7 +3116,8 @@ def _extract_pdf_images_impl(
         for label, g in label_groups.items():
             _emit(g["rect"], label, g["text"], g.get("caption_top", page_height))
         for rect in unlabeled_rects:
-            _emit(rect, None, None)
+            if rect not in panels:
+                _emit(rect, None, None)
 
         # 5. 번호 매겨진 수식 - 그림/표와 달리 별도 그래픽 영역이 아니라 텍스트 한
         # 줄이므로, 위의 40pt 최소 크기 필터를 거치지 않고 그 줄의 bbox에 작은
