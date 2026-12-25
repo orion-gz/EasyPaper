@@ -1,12 +1,19 @@
 """Recover unmapped PDF glyphs locally; never interpret glyph IDs as Unicode."""
 from __future__ import annotations
 
+import io
+import math
 import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 import fitz
+from PIL import Image, ImageFilter
+
+from services.pdf_paragraphs import _bounds
 
 
 class TextRecoveryError(RuntimeError):
@@ -85,13 +92,90 @@ def recover_text(page: fitz.Page, context: dict) -> dict:
     if not set(language.split("+")).issubset(installed):
         raise TextRecoveryError("pdf_ocr_language_missing")
     try:
-        textpage = page.get_textpage_ocr(language=language, dpi=200, full=True, tessdata=directory)
-        result = textpage.extractDICT(sort=True)
-        if not any(span.get("text", "").strip() for block in result["blocks"]
-                   for line in block.get("lines", []) for span in line["spans"]):
-            raise TextRecoveryError("pdf_ocr_failed")
-        return result
-    except TextRecoveryError:
-        raise
+        blocks = _read_page(page, language, directory)
     except Exception as exc:
         raise TextRecoveryError("pdf_ocr_failed") from exc
+    if not blocks:
+        raise TextRecoveryError("pdf_ocr_failed")
+    return {"blocks": blocks}
+
+
+_DPI = 200
+_XHTML = "{http://www.w3.org/1999/xhtml}"
+
+
+def _read_page(page: fitz.Page, language: str, directory: str) -> list[dict]:
+    """The paragraphs that the tesseract program finds on a page, as get_text("dict") gives blocks.
+
+    PyMuPDF has Tesseract built in, but holds the interpreter while it reads, which stops the server for seconds, and
+    takes the page for one block of text, which mixes the lines of two columns.
+    """
+    picture = page.get_pixmap(dpi=_DPI).tobytes("png")
+    if "kor" in language.split("+"):
+        # The parts of a Hangul syllable do not touch. The layout analysis takes them for specks and loses whole lines.
+        with io.BytesIO() as wider:
+            Image.open(io.BytesIO(picture)).filter(ImageFilter.MinFilter(3)).save(wider, "png")
+            picture = wider.getvalue()
+    with tempfile.TemporaryDirectory(prefix="easypaper-ocr-") as folder:
+        output = os.path.join(folder, "page")
+        subprocess.run(["tesseract", "stdin", output, "-l", language, "--tessdata-dir", directory, "--dpi", str(_DPI),
+                        "--psm", "3", "-c", "tessedit_create_hocr=1", "-c", "tessedit_create_txt=1"],
+                       input=picture, capture_output=True, check=True, timeout=600,
+                       env={**os.environ, "OMP_THREAD_LIMIT": "1"})
+        paragraphs = list(ElementTree.parse(output + ".hocr").iter(f"{_XHTML}p"))
+        plain = Path(output + ".txt").read_text(encoding="utf-8")
+    # In hOCR every letter of Korean, Chinese and Japanese can be a word. Only the plain text tells their spaces.
+    spaced = {"".join(line.split()): line.strip() for line in plain.splitlines()}
+    to_points = fitz.Matrix(72 / _DPI, 72 / _DPI) * page.derotation_matrix
+    blocks = []
+    for paragraph in paragraphs:
+        words = _words(paragraph)
+        # Drawings and formulas give words too, but Tesseract is not sure of them.
+        if sum(word["x_wconf"][0] * len(text) for word, text in words) >= 45 * sum(len(text) for _, text in words) > 0:
+            lines = [piece for line in paragraph for piece in _line_pieces(line, spaced, to_points)]
+            blocks.append({"type": 0, "bbox": _bounds(lines), "lines": lines})
+    return blocks
+
+
+def _measures(element) -> dict[str, list[float]]:
+    """The numbers in the title of an hOCR element, such as "bbox 10 20 30 40; x_wconf 95"."""
+    return {name: [float(number) for number in numbers.split()]
+            for name, numbers in re.findall(r"(\w+)((?: -?[\d.]+)+)", element.get("title", ""))}
+
+
+def _words(element) -> list[tuple[dict, str]]:
+    words = [(_measures(word), "".join(word.itertext()).strip())
+             for word in element.iter(f"{_XHTML}span") if word.get("class") == "ocrx_word"]
+    return [(word, text) for word, text in words if text]
+
+
+def _line_pieces(element, spaced: dict[str, str], to_points: fitz.Matrix) -> list[dict]:
+    """A line with a span for each word, cut at wide gaps like the lines of native text."""
+    words, line = _words(element), _measures(element)
+    if not words:
+        return []
+    left, top, _, bottom = line["bbox"]
+    size, angle = line.get("x_size", [bottom - top])[0], math.radians(line.get("textangle", [0])[0])
+    slope, base = line.get("baseline", (0, 0))
+    texts = [text for _, text in words]
+    rest = spaced.get("".join(texts)) or " ".join(texts)
+    pieces, end = [], None
+    for word, text in words:
+        x0, y0, x1, y1 = word["bbox"]
+        foot = y1
+        if not angle:  # words are as high as their letters, but native text is as high as its font
+            foot = bottom + base + slope * (x0 - left)
+            y0, y1 = foot - .9 * size, foot + .2 * size
+        if end is None or not angle and x0 - end > 1.2 * size:
+            pieces.append([])
+        end = x1
+        rest = rest[len(text):]
+        pieces[-1].append({"text": text + " " * rest[:1].isspace(), "bbox": tuple(fitz.Rect(x0, y0, x1, y1) * to_points),
+                           "origin": tuple(fitz.Point(x0, foot) * to_points), "size": size * 72 / _DPI,
+                           "font": "", "flags": 0, "color": 0})
+        rest = rest.lstrip()
+    for spans in pieces:
+        spans[-1]["text"] = spans[-1]["text"].rstrip()
+    along = fitz.Point(math.cos(angle), -math.sin(angle)) * to_points - fitz.Point(0, 0) * to_points
+    direction = tuple(along.unit)
+    return [{"spans": spans, "wmode": 0, "dir": direction, "bbox": _bounds(spans)} for spans in pieces]
