@@ -16898,7 +16898,7 @@ const FIGURE_TABLE_NUM_SRC = `(?:(?:${ROMAN_NUMERAL_SRC}[.‐‑–—−:_-]|[A
 // 숫자 본체 하나: "(1)"처럼 괄호로 감싼 형태(Equation 표기에 흔함) 또는 맨 숫자.
 const CHAPTER_FIGURE_NUM_SRC = `(?:${ROMAN_NUMERAL_SRC}[.．‐‑–—−:_-]|[A-Z][.．‐‑–—−:_-]?)?\\d+(?:[.．‐‑–—−:_-]\\d+)*`
 const FIGURE_REF_NUMBER_SRC = `(?:${CHAPTER_FIGURE_NUM_SRC}|${ROMAN_NUMERAL_SRC}(?![A-Z]))`
-const FIGURE_TABLE_NUM_CORE_SRC = `(?:\\(\\s*${FIGURE_REF_NUMBER_SRC}\\s*\\)|${FIGURE_REF_NUMBER_SRC})`
+const FIGURE_TABLE_NUM_CORE_SRC = `(?:\\(\\s*${FIGURE_REF_NUMBER_SRC}[a-z]?\\s*\\)|${FIGURE_REF_NUMBER_SRC})`
 // Subfigure 접미사: 숫자 바로 뒤에 공백 없이 붙는 글자 하나("Fig. 2f", "Figure 5B")
 // 또는 괄호로 묶인 글자 목록("Fig. 4(a,b,c)", "Fig. 2(a)"). 뒤에 글자/숫자가 더
 // 이어지면("Fig. 2nd"의 "nd") 서수 등 참조와 무관한 단어의 일부일 수 있으므로
@@ -16948,7 +16948,8 @@ function normalizeFigureTableKind(keyword) {
 // 개별 Figure/Table/Equation 번호 목록으로 펼친다.
 // - 숫자 뒤에 공백 없이 붙는 subfigure 접미사(글자, "(a,b,c)")는 무시한다
 //   (backend가 여러 subfigure 패널을 하나의 bbox로 병합해 저장하므로
-//   documentImages 매칭에는 상위 Figure 번호만 있으면 된다).
+//   documentImages 매칭에는 상위 Figure 번호만 있으면 된다). 수식은 "(3a)"와 "(3b)"가
+//   서로 다른 수식이므로 글자를 남긴다.
 // - 빡빡한 연결어(공백 없는 ','/'-') 뒤에 오는 글자 하나는 새 숫자가 아니라
 //   직전 숫자의 subfigure 이어붙이기로 보고 무시한다.
 // - 공백이 있는 연결어(", "/" and "/" & ") 뒤에 오는 숫자는 새로운 대상이다.
@@ -16969,7 +16970,7 @@ function parseFigureTableNumberList(payload, keyword, asRange = false) {
 
   const readsChapters = !asRange && !/s$/i.test(keyword)
   const numberSource = readsChapters ? FIGURE_REF_NUMBER_SRC : FIGURE_TABLE_NUM_SRC
-  const numCoreRe = new RegExp(`\\(?\\s*(${numberSource})\\s*\\)?`, 'iy')
+  const numCoreRe = new RegExp(`\\(?\\s*(${numberSource})([a-z](?=\\s*\\)))?\\s*\\)?`, 'iy')
   const subfigSkipRe = new RegExp(FIGURE_TABLE_SUBFIG_SUFFIX_SRC, 'iy')
   const tightConnRe = new RegExp(FIGURE_TABLE_TIGHT_CONNECTOR_SRC, 'y')
   const looseConnRe = new RegExp(`\\s*(?:([-–—~∼〜～])|,|and|&|과|와|및)\\s*`, 'iy')
@@ -16980,17 +16981,18 @@ function parseFigureTableNumberList(payload, keyword, asRange = false) {
     if (!m) return null
     i += m[0].length
     const raw = m[1]
-    const value = raw.normalize('NFKC').toUpperCase().replace(/[–—]/g, '-') // the label has "IV" for "Ⅳ"
-    const isRoman = !/\d/.test(value)
+    let value = raw.normalize('NFKC').toUpperCase().replace(/[–—]/g, '-') // the label has "IV" for "Ⅳ"
     const sm = matchHere(subfigSkipRe) // subfigure 접미사는 건너뛰기만 함
     if (sm) i += sm[0].length
-    return { value, isRoman }
+    const letter = m[2] || sm?.[0]
+    if (letter?.length === 1 && normalizeFigureTableKind(keyword) === 'Equation') value += letter.toLowerCase()
+    return { value, isNumeric: /\d$/.test(value) }
   }
 
   const first = readNumber()
   if (!first) return []
   numbers.push(first.value)
-  let lastWasNumeric = !first.isRoman
+  let lastWasNumeric = first.isNumeric
 
   while (i < s.length) {
     const save = i
@@ -17009,7 +17011,7 @@ function parseFigureTableNumberList(payload, keyword, asRange = false) {
       i += lm[0].length
       const next = readNumber()
       if (next) {
-        if (isDash && lastWasNumeric && !next.isRoman) {
+        if (isDash && lastWasNumeric && next.isNumeric) {
           const startParts = numbers[numbers.length - 1].match(/^(.*?)(\d+)$/)
           const endParts = next.value.match(/^(.*?)(\d+)$/)
           const start = Number(startParts[2])
@@ -17024,7 +17026,7 @@ function parseFigureTableNumberList(payload, keyword, asRange = false) {
         } else {
           numbers.push(next.value)
         }
-        lastWasNumeric = !next.isRoman
+        lastWasNumeric = next.isNumeric
         continue
       }
       i = save
@@ -17060,7 +17062,9 @@ function renderFigureRefOverlayLayer(textLayerDiv, pageNum) {
     // 빈 문자열로 매칭될 수 있다 - 이런 경우는 실제 참조 표기가 아니므로 건너뛴다.
     if (!match[2]) continue
     const kind = normalizeFigureTableKind(match[1])
-    const findTargets = list => list.map(n => images.find(img => img.label === `${kind} ${n}`)).filter(Boolean)
+    const find = n => images.find(img => img.label === `${kind} ${n}`)
+    // "Eq. (3a)"의 a는 한 번호를 쓰는 수식의 첫 줄을 가리키기도 한다.
+    const findTargets = list => list.map(n => find(n) || find(n.replace(/[a-z]$/, ''))).filter(Boolean)
     let numbers = parseFigureTableNumberList(match[2], match[1])
     let targets = findTargets(numbers)
     if (!targets.length) {

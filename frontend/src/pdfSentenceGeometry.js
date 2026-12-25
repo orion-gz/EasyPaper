@@ -357,7 +357,8 @@ export function equationBlocks(found, pieces) {
   return blocks.filter(block => block.isFormula)
 }
 
-const EQUATION_NUMBER_RE = /\(\s*((?:[A-Z]\.?)?\d{1,3}(?:[.\-–]\d{1,3})*[a-z]?|[IVXLCDM]+)\s*\)/g
+// The same numbers as in backend/services/pdf_parser.py: "(3)", "(1.4)", "(A-1)", "(II.3)", "(3a)", "（３．２）"
+const EQUATION_NUMBER_RE = /[(（]\s*((?:(?:[IVXLCDM]+[.\-‐‑–—−]|[A-Z][.\-‐‑–—−]?)?\d{1,3}|[０-９]{1,3})(?:[.\-‐‑–—−．][\d０-９]{1,3})*[a-z]?|[IVXLCDM]+)\s*[)）]/g
 
 // Text pieces for equationFormulaRect. A number can share a run with its formula,
 // so runs are cut at every number. `measure(start, end)` returns the rectangles of
@@ -381,7 +382,7 @@ export function equationPieces(fullText, runs, measure) {
     for (const m of inside) {
       cut(start, Math.max(start, m.index))
       // A number spread over several runs is measured once, where it starts.
-      if (m.index >= run.start) cut(m.index, m.index + m[0].length, m[1])
+      if (m.index >= run.start) cut(m.index, m.index + m[0].length, m[1].normalize('NFKC').replace(/[‐‑–—−]/g, '-'))
       start = Math.max(start, Math.min(run.end, m.index + m[0].length))
     }
     cut(start, run.end)

@@ -109,6 +109,9 @@ def test_a_sentence_that_starts_with_a_figure_number_is_not_a_caption(tmp_path):
     ("$$\n\\mathcal { F } = x ^ { 2 } .\\tag{2}\n$$", "Equation 2"),
     ("$$\nE = m c ^ { 2 } \\tag { 4.12 }\n$$", "Equation 4.12"),
     ("$$\nE = m c ^ { 2 } \\tag{A.1}\n$$", "Equation A.1"),
+    ("$$\nE = m c ^ { 2 } \\tag{3a}\n$$", "Equation 3a"),
+    ("$$\nE = m c ^ { 2 } \\tag { 3 . 1 }\n$$", "Equation 3.1"),
+    ("E = mc2 (1–9)", "Equation 1-9"),
     ("$$\nE = m c ^ { 2 }\n$$", None),
     ("$$\nE = m c ^ { 2 } \\tag{*}\n$$", None),
 ])
