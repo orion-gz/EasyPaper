@@ -1966,7 +1966,7 @@ _EQ_ABSORB_MAX_TOTAL_WIDTH_RATIO = 0.95
 # 오탐지 "(MI)" 같은 의사 수식 번호에서 관찰됨). 진짜 여러 행짜리 수식은
 # 아무리 커도 이 값보다 훨씬 작으므로, 이 상한은 정상적인 수식은 절대 자르지
 # 않으면서 폭주만 막는다.
-_EQ_ABSORB_MAX_TOTAL_HEIGHT = 120.0
+_EQ_ABSORB_MAX_TOTAL_HEIGHT = 260.0
 
 # 흡수 후보 줄의 텍스트가 "일반 산문 문장"처럼 보이면(도입/설명 문장 등)
 # 흡수 대상에서 제외한다. 공백으로 나눈 토큰이 일정 개수 이상이고 그중
@@ -2045,13 +2045,14 @@ def _is_equation_number(bbox: tuple, number: str, body: str, lines: List[tuple],
         return bool(_EQ_BODY_OPERATOR_RE.search(text) and re.search(r"[^\W\d_]", text)) and not _is_wordy(text)
 
     height = bbox[3] - bbox[1]
+    at_edge = any(abs(bbox[2] - right) <= _EQ_MARGIN_TOLERANCE for right in prose_rights)
     beside = [(ln, text) for ln, text in lines
               if ln != bbox and text and _vertical_overlap_ratio(bbox, ln) >= _EQ_ABSORB_MIN_VOVERLAP]
     if body.strip():
         if any(ln[0] < bbox[2] + height / 2 and ln[2] > bbox[2] + 2 for ln, _ in beside):
             return False  # 수식이 오른쪽으로 이어지면 "h⁽²⁾ + ..."의 위첨자다.
-        # 번호는 수식과 떨어져 있다. 붙어 있으면 "f(1)" 같은 인자나 위첨자다.
-        return body[-1].isspace() and (
+        # 번호는 수식과 떨어져 있다. 붙어 있으면 "f(1)" 같은 인자나 위첨자다. 단을 꽉 채운 수식은 "(10.23)"에 닿기도 한다.
+        return (body[-1].isspace() or at_edge and "." in number) and (
             is_math(body) or not re.search(r"\w", body)
             # "∑ P[r|s] log2 P[r|s] . (4.7)"처럼 등호가 앞 조각에 있을 수 있다.
             or not re.search(rf"\b{_WORD}\b", body) and any(is_math(text) and ln[0] < bbox[0] for ln, text in beside)
@@ -2065,20 +2066,23 @@ def _is_equation_number(bbox: tuple, number: str, body: str, lines: List[tuple],
     if "." in number and (number.startswith("0") or row and _TABLE_VALUE_RE.fullmatch(max(row, key=lambda part: part[0][2])[1])):
         return False
     # 번호는 단의 오른쪽 끝에 맞춰 놓인다.
-    if any(abs(bbox[2] - right) <= _EQ_MARGIN_TOLERANCE for right in prose_rights):
+    if at_edge:
         return True
     # 본문 줄이 없으면 그 끝도, 낱말처럼 생긴 변수명과 문장의 차이도 알 수 없어 연산자만 본다.
     return gap >= height and any(is_math(text) if prose_rights else _EQ_BODY_OPERATOR_RE.search(text) for _, text in row)
 
 
 # Three words in a row. Inside a formula only the conditions of its cases have that many.
-_WORD = r"(?!(?:log|ln|exp|arg|max|min|sup|inf|lim|sin|cos|tan|softmax|sigmoid)\b)[^\W\d_]{2,}"
+_WORD = r"(?!(?:log|ln|exp|arg|max|min|sup|inf|lim|sin|cos|tan|softmax|sigmoid)\b)[^\W\d_ˆ]{2,}"
 _PHRASE_RE = re.compile(rf"(?:{_WORD}[\s,-]+){{2,}}{_WORD}", re.I)
 _CJK_PHRASE_RE = re.compile(r"(?:[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3].*?){5}")
 
 
 # "where k(0) = 1.", but not "loss = " or "Attention(Q".
 _SENTENCE_START_RE = re.compile(rf"(?=[^\W\d_]{{3}}){_WORD}[,:]?\s+[^\W_]", re.I)
+# "and", "is given by", "(by equation 2.49)"
+_BETWEEN_FORMULAS_RE = re.compile(
+    rf"{_CJK_LETTER_RE.pattern}|\(?(?=[^\W\d_]{{3}}|(?:as|by|if|in|is|of|or|so|to|we)\b){_WORD}(?:[,:;.]?\s+[^\W_]|[,:;.)]*$)", re.I)
 _LIST_MARKER_RE = re.compile(r"(?:[•◦▪‣–-]|\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)])\s", re.I)
 
 
@@ -2088,20 +2092,14 @@ def _has_phrase(text: str) -> bool:
         len(re.findall(r"[^\W\d_]{3,}", match.group())) > 1 for match in _PHRASE_RE.finditer(text))
 
 
-def _printed_boxes(page: "fitz.Page", blocks: List[dict]) -> Dict[tuple, List[float]]:
-    """The box of each line without the empty room that TeX's symbol fonts declare below their glyphs."""
+def _printed_box(page: "fitz.Page", line: dict) -> tuple:
+    """The box of a line without the empty room that TeX's symbol fonts declare below their glyphs."""
     from services.pdf_layout import _drawn_heights, _oversized, printed_height
-    heights, result = None, {}
-    for ln in (ln for block in blocks for ln in block.get("lines", [])):
-        boxes = []
-        for span in ln["spans"]:
-            box = list(span["bbox"])
-            if _oversized(span) and ln["dir"][0] > .99:
-                heights = _drawn_heights(page) if heights is None else heights
-                box[1], box[3] = printed_height(span, span["origin"], heights)
-            boxes.append(box)
-        result[tuple(ln["bbox"])] = _union_box(boxes or [ln["bbox"]])
-    return result
+    if line["dir"][0] <= .99 or not any(map(_oversized, line["spans"])):
+        return tuple(line["bbox"])
+    heights = _drawn_heights(page)
+    tops, bottoms = zip(*(printed_height(span, span["origin"], heights) if _oversized(span) else span["bbox"][1::2] for span in line["spans"]))
+    return line["bbox"][0], min(tops), line["bbox"][2], max(bottoms)
 
 
 def _is_formula_row(text: str) -> bool:
@@ -2110,9 +2108,9 @@ def _is_formula_row(text: str) -> bool:
     return bool(has_operator) and not re.search(rf"{_WORD}\s+{_WORD}", text, re.I)
 
 
-def _row_span(ln: tuple, boxes: Dict[tuple, Sequence[float]], max_gap: float) -> Tuple[float, float]:
+def _row_span(ln: tuple, lines: List[tuple], max_gap: float) -> Tuple[float, float]:
     """Where the row of text begins and ends that a line is a piece of. An index cuts a row in two."""
-    row = [other for other in boxes if _vertical_overlap_ratio(boxes[ln], boxes[other]) >= 0.5]
+    row = [other for other in lines if _vertical_overlap_ratio(ln, other) >= 0.5]
     left, right = ln[0], ln[2]
     for other in sorted(row, key=lambda other: -other[2]):
         if other[0] < left <= other[2] + max_gap:
@@ -2123,45 +2121,47 @@ def _row_span(ln: tuple, boxes: Dict[tuple, Sequence[float]], max_gap: float) ->
     return left, right
 
 
-def _formula_lines(number: tuple, group: set, column: Dict[tuple, List[float]], texts: Dict[tuple, str]) -> List[tuple]:
+def _formula_lines(number: tuple, group: set, column: List[tuple], texts: Dict[tuple, str], edges: List[float]) -> List[tuple]:
     """The lines of a numbered formula, out of the group that stands near its number.
 
-    `column` holds the printed boxes of the lines around it. The group may hold parts of the
-    sentences above and below. A row of prose starts at or left of the formula, "if the neuron
+    `column` holds the lines around it, `edges` tells where the lines of running text begin.
+    The group may hold parts of the sentences above and below. A row of prose starts at or left of the formula, "if the neuron
     spikes" does not. The last line of its paragraph can be too short for a phrase ("as in (a):"),
     and so can a sentence below the formula ("where k(0) = 1."). They start where the prose starts,
     or beside the marker of its list item. Everything beyond a row of prose is no part of the
     formula either."""
-    top, bottom = min(column[ln][1] for ln in group), max(column[ln][3] for ln in group)
-    column = {ln: box for ln, box in column.items() if box[3] >= top - 4 and box[1] <= bottom + 4}
-    middle = {ln: (box[1] + box[3]) / 2 for ln, box in column.items()}
+    top, bottom = min(ln[1] for ln in group), max(ln[3] for ln in group)
+    column = [ln for ln in column if ln[3] >= top - 4 and ln[1] <= bottom + 4]
+    middle = {ln: (ln[1] + ln[3]) / 2 for ln in column}
 
     def beside(a: tuple, b: tuple, share: float = 0.5) -> bool:
-        return _vertical_overlap_ratio(column[a], column[b]) >= share
+        return _vertical_overlap_ratio(a, b) >= share
 
     main = [ln for ln in column if beside(number, ln, _EQ_ABSORB_MIN_VOVERLAP)]
+    words = {ln for ln in column if ln not in main and _BETWEEN_FORMULAS_RE.match(texts[ln]) and any(abs(ln[0] - x) <= 2 for x in edges)}
     first = min(ln[0] for ln in group)
     left = min(ln[0] for ln in (group.intersection(main) - {number} or set(main) - {number} or group))
     prose = []
     for ln in column:
         if ln not in main and _has_phrase(texts[ln]) and ln[0] < number[2]:
-            begin, end = _row_span(ln, column, column[ln][3] - column[ln][1])
+            begin, end = _row_span(ln, column, ln[3] - ln[1])
             if begin <= left + 2 and end > first:
                 prose.append(ln)
     begins = {(other, p) for p in prose for other in column if beside(p, other)}
-    prose += [ln for ln in group if ln not in main and ln[0] < left - 2 and (_CJK_LETTER_RE.match(texts[ln]) or any(
+    prose += [ln for ln in column if ln not in main and (
+        ln in words and (ln[0] < left - 2 or not any(beside(ln, other) for other in column if other != ln)) or ln[0] < left - 2 and any(
         -2 <= ln[0] - other[0] <= (30 if _LIST_MARKER_RE.match(texts[other]) else 2)
-        and (_SENTENCE_START_RE.match(texts[ln]) or _vertical_gap(column[p], column[ln]) <= 4) for other, p in begins))]
+        and (_SENTENCE_START_RE.match(texts[ln]) or _vertical_gap(p, ln) <= 4) for other, p in begins))]
 
     def outside(ln: tuple) -> bool:
         return ln not in main and any(
             beside(p, ln) or (middle[p] - middle[number]) * (middle[ln] - middle[p]) > 0 for p in prose)
 
     lines = [ln for ln in group if not outside(ln)]
-    top, bottom = min(column[ln][1] for ln in lines), max(column[ln][3] for ln in lines)
+    top, bottom = min(ln[1] for ln in lines), max(ln[3] for ln in lines)
     # "if the neuron spikes" reads like prose, but it stands between the formula and its number.
     return lines + [ln for ln in column if ln not in group and not outside(ln)
-                    and left <= ln[0] and ln[2] < number[0] and top <= middle[ln] <= bottom]
+                    and left < ln[2] < number[0] and top <= middle[ln] <= bottom]
 
 
 def _vertical_overlap_ratio(a: list, b: list) -> float:
@@ -2201,6 +2201,7 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
     blocks = _page_dict_blocks(page)
 
     all_lines = []  # (x0, y0, x1, y1) - 페이지 내 모든 텍스트 줄
+    sources: Dict[tuple, tuple] = {}  # 그 줄의 원래 bbox
     line_texts: Dict[tuple, str] = {}  # bbox -> 그 줄의 텍스트 (산문 판별용)
     numbered = {}  # line_bbox -> (number, 번호 앞 텍스트). 겹쳐 찍힌 같은 줄은 하나로 센다.
     column_blocks = []  # _detect_two_column이 기대하는 (x0,y0,x1,y1,text) 블록 목록
@@ -2208,16 +2209,15 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
         block_text_parts = []
         body_bbox = None  # 번호가 붙은 줄을 제외한 "본문" 줄들의 합집합 bbox
         for ln in b.get("lines", []):
-            bbox = ln.get("bbox")
-            if not bbox:
-                continue
-            all_lines.append(bbox)
             # 중국과 일본의 논문은 수식과 번호를 전각 글자로 쓰기도 한다: "ｙ＝ａｘ （３）"
             line_text = unicodedata.normalize("NFKC", "".join(span.get("text", "") for span in ln.get("spans", []))).strip()
-            line_texts[tuple(bbox)] = line_text
-            block_text_parts.append(line_text)
-            if not line_text:
+            if not line_text or not ln.get("bbox"):
                 continue
+            bbox = _printed_box(page, ln)
+            sources[bbox] = tuple(ln["bbox"])
+            all_lines.append(bbox)
+            line_texts[bbox] = line_text
+            block_text_parts.append(line_text)
             m = _EQUATION_LINE_RE.search(line_text)
             if m and m.group(1):
                 numbered[bbox] = (m.group(1), line_text[:m.start()])
@@ -2246,7 +2246,7 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
         if body_bbox is not None:
             column_blocks.append((body_bbox[0], body_bbox[1], body_bbox[2], body_bbox[3], "".join(block_text_parts)))
 
-    texts = [(ln, line_texts[tuple(ln)]) for ln in all_lines]
+    texts = [(ln, line_texts[ln]) for ln in all_lines]
     prose = [ln for ln, text in texts if ln[2] - ln[0] >= page_width * 0.2 and _is_wordy(text)]
     candidates = [
         (bbox, number) for bbox, (number, body) in numbered.items()
@@ -2269,22 +2269,23 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
         lines = [ln for ln in prose if ln[0] < number[2] and ln[2] > number[0]]
         nearest = sorted((ln for ln in lines if ln[3] <= number[3]), key=lambda ln: ln[3])[-1:]
         nearest += sorted((ln for ln in lines if ln[1] >= number[1]), key=lambda ln: ln[1])[:1]
-        boxes = {ln: ln for ln in all_lines}
-        spans = [_row_span(ln, boxes, _COLUMN_MIN_GAP) for ln in nearest]
+        spans = [_row_span(ln, all_lines, _COLUMN_MIN_GAP) for ln in nearest]
         return bool(spans) and all(left < page_width * 0.4 and right > page_width * 0.6 for left, right in spans)
 
     in_column = {bbox for bbox, _ in candidates if is_two_column and not _in_full_width_text(bbox)}
 
     def _same_column(number: tuple, ln: tuple) -> bool:
+        if ln[0] >= number[2]:
+            return False
         if number not in in_column:
             return True
         return (ln[0] + ln[2] < page_width) == (number[0] + number[2] < page_width)
 
-    # 여백에 찍힌 줄 번호와 맨 아래 가운데의 쪽수는 행이 겹치거나 가까워도 수식의 일부가 아니다.
+    # 여백에 찍힌 줄 번호나 주석, 맨 아래 가운데의 쪽수는 행이 겹치거나 가까워도 수식의 일부가 아니다.
     if prose:
         text_left, text_right = min(ln[0] for ln in prose), max(ln[2] for ln in prose)
         lowest = max(all_lines, key=lambda ln: ln[1] + ln[3])
-        all_lines = [ln for ln, text in texts if not (text.isdigit() and (
+        all_lines = [ln for ln, text in texts if ln[2] > text_left - _COLUMN_MIN_GAP and not (text.isdigit() and (
             ln[2] <= text_left or ln[0] >= text_right or ln == lowest and abs(ln[0] + ln[2] - text_left - text_right) < 4))]
 
     # 다른 번호 매겨진 수식 줄 자신은 절대 흡수 대상이 되면 안 된다 - 안 그러면
@@ -2380,7 +2381,6 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
     # 건드리지 않는다 - 안 그러면 촘촘히 쌓인 서로 다른 수식끼리 다리처럼
     # 이어붙는 문제가 생긴다.
     claims = []
-    printed = _printed_boxes(page, blocks) if candidates else {}
     for idx, (cbbox, number) in enumerate(candidates):
         own_group = set(row_groups[idx])
         other_groups_union = set().union(*(g for i, g in enumerate(row_groups) if i != idx)) if len(row_groups) > 1 else set()
@@ -2445,9 +2445,10 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
                 # v_gap < 0은 이미 겹친다는 뜻(1단계 겹침 비율 임계값에는 못
                 # 미쳤지만 어느 정도 겹치는 경우 포함) - "붙어 있다"는 점에서
                 # 작은 양(+) 간격보다 오히려 더 가까우므로 그대로 통과시킨다.
+                # 번호만 따로 있는 줄(수식이 넓거나 여러 행일 때)은 수식까지의 가로 거리를 알려 주지 않는다.
                 same_construct = (
                     v_gap <= _EQ_ABSORB_MAX_GAP
-                    and h_gap <= _EQ_ABSORB_MAX_HGAP
+                    and (h_gap <= _EQ_ABSORB_MAX_HGAP or own_group == {cbbox})
                     and (width <= column_width_estimate * _EQ_ABSORB_MAX_WIDTH_RATIO
                          or _is_formula_row(line_texts[tuple(ln)]))
                 )
@@ -2464,12 +2465,18 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
             if not absorbed_any:
                 break
 
-        column = {ln: printed[ln] for ln in all_lines if ln not in other_groups_union and _same_column(cbbox, ln)}
-        claims.append(_formula_lines(cbbox, own_group, column, line_texts))
+        column = [ln for ln in all_lines if ln not in other_groups_union and _same_column(cbbox, ln)]
+        claims.append(_formula_lines(cbbox, own_group, column, line_texts, [ln[0] for ln in prose]))
 
-    # What stands between two formulas, such as the limit of a sum, belongs to the nearer number.
+    # What stands between two formulas, such as the limit of a sum, belongs to the nearer row. TeX prints the number
+    # of a wide formula on a line of its own below it.
+    rows = {number: {ln for ln in lines if ln != number and _vertical_overlap_ratio(number, ln) >= _EQ_ABSORB_MIN_VOVERLAP} or {
+        ln for ln in lines if 0 < number[1] - (ln[1] + ln[3]) / 2 < 2.5 * (number[3] - number[1])} or {number}
+        for (number, _), lines in zip(candidates, claims)}
+
     def distance(ln: tuple, number: tuple) -> float:
-        return abs(sum(printed[ln][1::2]) - sum(printed[number][1::2]))
+        box = _union_box(rows[number])
+        return max(box[1] - ln[3], ln[1] - box[3])  # negative inside the row
 
     nearest = {}
     for (cbbox, _), lines in zip(candidates, claims):
@@ -2479,7 +2486,7 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
     equations = []
     for (cbbox, number), lines in zip(candidates, claims):
         lines = [ln for ln in lines if nearest[ln] == cbbox]
-        equations.append({"label": _equation_label(f"({number})"), "bbox": _union_box(lines), "lines": lines})
+        equations.append({"label": _equation_label(f"({number})"), "bbox": _union_box(lines), "lines": [sources[ln] for ln in lines]})
     return equations
 
 
@@ -2506,8 +2513,8 @@ def _formulas_apart(blocks: List[dict], formulas: List[Dict[str, Any]]) -> List[
                 result.append(part(list(run)))
             else:
                 pieces[index].append((block["number"], list(run)))
-    return result + [part([ln for _, run in sorted(piece, key=lambda p: p[0]) for ln in run], role="equation")
-                     for piece in pieces if piece]
+    return result + [part([ln for _, run in sorted(piece, key=lambda p: p[0]) for ln in run], role="equation", bbox=formula["bbox"])
+                     for formula, piece in zip(formulas, pieces) if piece]
 
 
 def _vertical_gap(a: list, b: list) -> float:

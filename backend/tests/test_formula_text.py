@@ -202,3 +202,109 @@ def test_a_page_with_a_missing_content_stream_keeps_its_text(tmp_path):
         doc.xref_set_key(page.xref, "Contents", f"[{page.get_contents()[0]} 0 R 9999 0 R]")
         doc.save(path)
     assert extract_pages(str(path), "pymupdf")[0]["text"] == "The file ends too early"
+
+
+def test_the_block_of_a_formula_ends_where_its_letters_do(tmp_path):
+    """The font of the sum declares a height of three lines below it, down to the text that follows."""
+    formula = [(text, *place, *(("tall",) if text == "S" else ())) for text, *place in LEFT]
+    page = page_of(tmp_path, [(ABOVE, 72, 100), *formula, (BELOW, 72, 172)], tall_font(tmp_path / "tall.ttf"))
+    block = next(b for b in page["blocks"] if b["text"].startswith("L ="))
+    assert block["role"] == "equation" and block["bbox"][3] < 162
+
+
+@pytest.mark.parametrize("note", [("mean loss", 14, 140, 8), ("mean loss", 530, 140, 8)])
+def test_a_note_in_the_margin_beside_a_formula_is_no_part_of_it(tmp_path, note):
+    page = page_of(tmp_path, [(ABOVE, 72, 100), *FRACTION, note, (BELOW, 72, 180)])
+    assert formula_in(page, 4) == "L = 1 N S i=1 f(x) - g(x), (4)"
+
+
+@pytest.mark.parametrize("words", ["and", "where", "is given by", "(by equation 2.49)"])
+def test_words_between_two_formulas_are_no_part_of_them(tmp_path, words):
+    second = [("y = a x + b", 110, 190), ("(5)", 508, 190)]
+    page = page_of(tmp_path, [(ABOVE, 72, 100), *moved_left(90), (words, 72, 170), *second, (BELOW, 72, 220)])
+    assert page["text"].split("\n\n") == [ABOVE, "L = 1 N S i=1 f(x) - g(x), (4)", words, "y = a x + b (5)", BELOW]
+
+
+def test_words_between_two_formulas_are_no_column(tmp_path):
+    """Formulas in the middle of the page leave a gap between them and the margin."""
+    above, below = "After every step of training, " + ABOVE.lower(), BELOW[:-1] + " of ours."
+    page = page_of(tmp_path, [(above, 72, 100), *FRACTION, ("and", 72, 170), ("y = a x + b", 200, 190), ("(5)", 508, 190), (below, 72, 220)])
+    assert page["text"].split("\n\n") == [above, "L = 1 N S i=1 f(x) - g(x), (4)", "and", "y = a x + b (5)", below]
+
+
+def test_a_column_of_text_beside_formulas_is_read_as_a_whole(tmp_path):
+    first, second = (["The first model reads the words of", "one batch and ends there."], ["The second one goes on with the", "next batch and never ends."])
+    page = page_of(tmp_path, [
+        ("After every step of training, " + ABOVE.lower(), 72, 100), (first, 72, 140), ("y = a x + b", 330, 146), ("(5)", 508, 146),
+        (second, 72, 190), ("z = c x + d", 330, 196), ("(6)", 508, 196), (BELOW[:-1] + " of ours.", 72, 240)])
+    assert page["text"].split("\n\n")[1:-1] == [" ".join(first), " ".join(second), "y = a x + b (5)", "z = c x + d (6)"]
+
+
+def test_a_word_alone_below_a_formula_at_the_margin_is_no_part_of_it(tmp_path):
+    page = page_of(tmp_path, [(ABOVE, 72, 100), *moved_left(128), ("while", 72, 165), (BELOW, 72, 210)])
+    assert formula_in(page, 4) == "L = 1 N S i=1 f(x) - g(x), (4)"
+
+
+def test_a_long_formula_can_start_with_a_word_at_the_margin(tmp_path):
+    rows = [("Loss", 72, 134), ("= f(x) + g(x) + h(x) + f(y) + g(y)", 100, 134), ("+ h(y) + f(z)", 200, 150), ("(6)", 508, 150)]
+    page = page_of(tmp_path, [(ABOVE, 72, 108), *rows, (BELOW, 72, 190)])
+    assert formula_in(page, 6) == "Loss = f(x) + g(x) + h(x) + f(y) + g(y) + h(y) + f(z) (6)"
+
+
+def test_a_number_on_the_line_below_its_formula(tmp_path):
+    """TeX moves the number of a wide formula there. What stands above the next formula belongs to that one."""
+    right = 72 + fitz.get_text_length(BELOW, fontsize=10) - fitz.get_text_length("(2.75)", fontsize=10)
+    first = [("y = a b c", 90, 130), ("+ d e f + g h i + k l m + n o p + q r s + t u v + x", 150, 130), ("(2.75)", right, 144)]
+    second = [("z =", 90, 174), ("M", 121, 158, 7), ("S", 120, 176, 14), ("j=1", 119, 187, 7), ("h(x) + d e f + g h i + k l m + n o p + q r s", 140, 174), ("(2.76)", right, 200)]
+    page = page_of(tmp_path, [(ABOVE, 72, 100), *first, *second, (BELOW, 72, 230)])
+    assert formula_in(page, 2.75) == "y = a b c + d e f + g h i + k l m + n o p + q r s + t u v + x (2.75)"
+    assert formula_in(page, 2.76) == "z = M S j=1 h(x) + d e f + g h i + k l m + n o p + q r s (2.76)"
+
+
+def test_a_formula_of_many_rows_is_whole(tmp_path):
+    rows = [("y =", 180, 180), *(("+ a x + b" if at else "a x + b", 200, 120 + 15 * at) for at in range(9)), ("(7)", 508, 180)]
+    page = page_of(tmp_path, [(ABOVE, 72, 90), *rows, (BELOW, 72, 280)])
+    assert formula_in(page, 7).count("a x + b") == 9
+
+
+def test_a_blank_line_at_the_margin_is_no_part_of_a_formula(tmp_path):
+    page = page_of(tmp_path, [(ABOVE, 72, 100), ("  ", 72, 140), *FRACTION, (BELOW, 72, 180)])
+    block = next(b for b in page["blocks"] if b["text"].startswith("L ="))
+    assert block["bbox"][0] > 195
+
+
+def test_a_number_between_the_rows_of_its_formula(tmp_path):
+    right = 72 + fitz.get_text_length(BELOW, fontsize=10) - fitz.get_text_length("(1-11)", fontsize=10)
+    rows = [("f = a b", 200, 134), ("g = a c", 200, 154), ("h = b c", 200, 174), ("k = c d", 200, 194), ("(1-11)", right, 164)]
+    page = page_of(tmp_path, [(ABOVE, 72, 100), *rows, (BELOW, 72, 230)])
+    assert formula_in(page, "1-11") == "f = a b g = a c h = b c k = c d (1-11)"
+
+
+def test_letters_with_accents_are_no_words(tmp_path):
+    path = tmp_path / "formula.pdf"
+    with fitz.open() as doc:
+        page = doc.new_page(width=595, height=842)
+        writer = fitz.TextWriter(page.rect)
+        for text, x, y in ((ABOVE, 72, 100), ("E =", 76, 134), ("Wi,jWi,kˆhjˆhk", 100, 134), ("+ c(v)", 120, 150), ("(5)", 508, 150), (BELOW, 72, 190)):
+            writer.append((x, y), text, fitz.Font("helv"), 10)
+        writer.write_text(page)
+        doc.save(path)
+    assert formula_in(extract_pages(str(path), "pymupdf")[0], 5) == "E = Wi,jWi,kˆhjˆhk + c(v) (5)"
+
+
+def test_a_formula_can_start_with_words(tmp_path):
+    """TeX prints the "_" of log_learning_rate apart, so the words start left of all other pieces."""
+    rows = [("log learning rate", 180, 140), ("_", 194, 140), ("_", 232, 140), ("~ u(-1, -5)", 262, 140), ("(11)", 508, 140)]
+    page = page_of(tmp_path, [(ABOVE, 72, 100), *rows, (BELOW, 72, 180)])
+    assert "log learning rate" in formula_in(page, 11)
+
+
+def test_a_word_between_the_rows_of_a_formula(tmp_path):
+    rows = [("y = a b", 200, 134), ("with", 200, 148), ("c = d + e", 200, 162), ("(5)", 508, 162)]
+    page = page_of(tmp_path, [(ABOVE, 72, 100), *rows, (BELOW, 72, 200)])
+    assert formula_in(page, 5) == "y = a b with c = d + e (5)"
+
+
+def test_a_sentence_of_a_word_and_a_formula_stays_prose(tmp_path):
+    page = page_of(tmp_path, [(ABOVE, 72, 100), *moved_left(90), ("where", 72, 168), ("x = 2.", 112, 168), (BELOW, 72, 200)])
+    assert formula_in(page, 4) == "L = 1 N S i=1 f(x) - g(x), (4)"

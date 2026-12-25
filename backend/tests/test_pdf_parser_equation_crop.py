@@ -449,6 +449,10 @@ def test_the_last_piece_of_a_formula_can_lack_an_operator(tmp_path):
     ) == ["Equation 4.7"]
 
 
+def test_a_formula_can_touch_its_number_at_the_end_of_the_column(tmp_path):
+    assert _equation_labels(tmp_path, (None, 200, "L = q(h) + log p(v, h) - t L(10.23)"), (None, 300, "p = q(h) + f(1)")) == ["Equation 10.23"]
+
+
 def test_a_long_formula_above_its_number_is_taken_in(tmp_path):
     """줄을 꽉 채운 수식은 번호가 다음 줄에 찍힌다. 마지막 조각은 넓고 등호가 없다."""
     [equation] = _equations(

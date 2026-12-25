@@ -49,6 +49,9 @@ def _with_spaces(raw):
         for span in line["spans"]:
             chars = []
             for char in span["chars"]:
+                if char["c"] in "⎜⎟" and "hwpEQ" in span["font"]:  # drawn in the top tenth of its box, which is stretched
+                    x0, y0, x1, y1 = char["bbox"]
+                    char["bbox"] = x0, y0, x1, y0 + (y1 - y0) / 10
                 if (last and not last["c"].isspace() and not char["c"].isspace() and _HANGUL_RE.search(last["c"] + char["c"])
                         and char["bbox"][0] - last["bbox"][2] > _GAP * span["size"]):
                     chars.append({**last, "c": " ", "bbox": (last["bbox"][2], last["bbox"][1], char["bbox"][0], last["bbox"][3])})

@@ -60,6 +60,8 @@ def _glyph_key(font, origin):
 
 def _drawn_heights(page):
     """Top and bottom of the drawn shape of each glyph in an oversized font."""
+    if hasattr(page, "_drawn_heights"):
+        return page._drawn_heights
     import fitz
     mupdf = fitz.mupdf
     files = {}
@@ -89,6 +91,7 @@ def _drawn_heights(page):
             # A minus sign or a dot keeps the height of a normal line.
             if shape and shape.y1 - shape.y0 >= .5:
                 heights[_glyph_key(name, origin)] = origin[1] - shape.y1 * size, origin[1] - shape.y0 * size
+    page._drawn_heights = heights
     return heights
 
 
@@ -352,6 +355,10 @@ def _order(blocks, direction, region="r0"):
         cut = sum(gap) / 2
         groups = [[b for b in blocks if b["bbox"][axis] < cut],
                   [b for b in blocks if b["bbox"][axis] >= cut]]
+        if axis == 0 and _gaps(blocks, 1) and any(
+                all(b.get("role") == "equation" for b in formulas) and all(len(b.get("lines", ())) == 1 for b in words)
+                for words, formulas in (groups, groups[::-1])):
+            continue  # "yields" at the margin between two displayed formulas is no column of its own
         if axis == 0 and direction in {"rtl", "vertical-rl"}:
             groups.reverse()
         ordered, conflict = [], False

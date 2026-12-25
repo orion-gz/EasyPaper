@@ -2,7 +2,10 @@
 
 import pytest
 
+from services.pdf_korean import read_text
+from services.pdf_paragraphs import line_text
 from services.pdf_parser import extract_pages
+from services.pdf_readable import readable
 from tests.test_fonts_without_characters import document, lines
 
 
@@ -52,3 +55,12 @@ def test_codes_of_other_fonts_stay(tmp_path):
     path = paper(tmp_path, "Logos", "2 beginbfrange <0001> <0109> <e000> <0200> <0219> <0061> endbfrange", lines([0x200, 0x201, 0xe6]))
     page, = extract_pages(path, "pymupdf")
     assert page["text"] == "ab\ue0e5" and "text_layer" not in page
+
+
+def test_the_middle_of_a_high_bracket(tmp_path):
+    """Hangul stretches this letter over the whole bracket. It is drawn in the top tenth of its box, which reaches far below."""
+    text = "BT /F1 12 Tf 1 0 0 20 100 500 Tm <007e> Tj ET " + lines([0x200, 0x201], y=400)
+    with document(text, family="HyhwpEQ", table="2 beginbfrange <0001> <0109> <e000> <0200> <0219> <ac00> endbfrange") as doc:
+        heights = {line_text(line): line["bbox"][3] - line["bbox"][1]
+                   for block in read_text(readable(doc[0]))["blocks"] for line in block["lines"]}
+    assert heights["⎜"] == pytest.approx(20 / 10 * heights["가각"])
