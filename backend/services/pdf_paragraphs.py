@@ -55,6 +55,7 @@ def line_break(line, other):
 
 def join_lines(blocks):
     """Make one block of the lines of each paragraph."""
+    blocks = [part for block in blocks for part in _captions_apart(block)]
     units = [_rows(block, at) for at, block in enumerate(blocks)
              if block.get("lines") and not block.get("role") and all(line["dir"][0] > .99 for line in block["lines"])]
     units = sorted((rows for rows in units if rows), key=lambda rows: rows[0]["base"])
@@ -82,10 +83,26 @@ def join_lines(blocks):
                 continue
             for at in {at for row in rows for at in row["blocks"]}:
                 result.pop((at, 0), None)
-            box = [min(line["bbox"][0] for line in lines), min(line["bbox"][1] for line in lines),
-                   max(line["bbox"][2] for line in lines), max(line["bbox"][3] for line in lines)]
-            result[min(row["blocks"][0] for row in rows), order + 1] = {**block, "lines": lines, "bbox": box}
+            result[min(row["blocks"][0] for row in rows), order + 1] = {**block, "lines": lines, "bbox": _bounds(lines)}
     return [result[key] for key in sorted(result)]
+
+
+def _bounds(lines):
+    return [*(min(line["bbox"][i] for line in lines) for i in (0, 1)), *(max(line["bbox"][i] for line in lines) for i in (2, 3))]
+
+
+def _text(span):
+    return span.get("text") or "".join(c["c"] for c in span.get("chars", ()))
+
+
+def _captions_apart(block):
+    """MuPDF makes one block of the captions of two figures that stand side by side on one line."""
+    lines = block.get("lines") or []
+    kinds = [_marker({"text": "".join(map(_text, line["spans"]))}) for line in lines] if len(lines) > 1 else []
+    cuts = [at for at, kind in enumerate(kinds) if kind in ("Figure", "Table")]
+    if len(cuts) < 2 or cuts[0]:
+        return [block]
+    return [{**block, "lines": lines[a:b], "bbox": _bounds(lines[a:b])} for a, b in pairwise([*cuts, len(lines)])]
 
 
 def texts_in_boxes(blocks, regions, page_width):
@@ -128,7 +145,7 @@ def _rows(block, at):
     """The printed rows of a block. MuPDF cuts a row into several lines at wide gaps and raised letters."""
     rows = []
     for line in block["lines"]:
-        texts = [span.get("text") or "".join(c["c"] for c in span.get("chars", ())) for span in line["spans"]]
+        texts = list(map(_text, line["spans"]))
         text = "".join(texts)
         if not text:
             continue

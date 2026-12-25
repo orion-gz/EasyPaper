@@ -4,7 +4,7 @@
 
 import fitz
 
-from services.pdf_parser import extract_pages, extract_pdf_images
+from services.pdf_parser import extract_pages, extract_pdf_images, get_pdf_metadata
 from services.pdf_tables import find_table_boxes, visible_pictures
 
 
@@ -181,3 +181,26 @@ def test_every_kind_of_picture_ends_at_the_page_and_at_its_clip_path():
         assert [[round(v) for v in box] for box in visible_pictures(page)] == expected
         page.set_rotation(90)
         assert [[round(v) for v in box] for box in visible_pictures(page)] == expected and page.rotation == 90
+
+
+def test_pictures_are_not_decoded_to_read_the_text_around_them(tmp_path, monkeypatch):
+    """With the text of a page PyMuPDF returns the bytes of its pictures, which takes minutes if they are large."""
+    path, get_text, kinds = str(tmp_path / "picture.pdf"), fitz.Page.get_text, set()
+    with fitz.open() as doc:
+        page = doc.new_page(width=595, height=842)
+        page.insert_text((60, 60), "A Paper with a Large Picture", fontsize=18)
+        page.insert_image((60, 100, 260, 300), pixmap=fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 9, 9), False))
+        page.insert_text((60, 320), "Figure 1: The picture.", fontsize=9)
+        doc.save(path)
+
+    def noted(page, *args, **options):
+        found = get_text(page, *args, **options)
+        if isinstance(found, dict):
+            kinds.update(block["type"] for block in found["blocks"])
+        return found
+
+    monkeypatch.setattr(fitz.Page, "get_text", noted)
+    assert get_pdf_metadata(path)["title"] == "A Paper with a Large Picture"
+    assert "Figure 1" in extract_pages(path, "pymupdf")[0]["text"]
+    assert extract_pdf_images(path)[0]["label"] == "Figure 1"
+    assert kinds == {0}
