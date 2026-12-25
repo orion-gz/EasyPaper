@@ -260,11 +260,12 @@ def test_a_figure_does_not_reach_across_a_heading(paper):
     assert abs(regions["Figure 1"].y0 - axes.y0) < 2
 
 
-def test_the_letter_of_a_panel_can_be_large(paper):
+@pytest.mark.parametrize("size, font", [(14, "helv"), (10, "tiro")])  # the second one like the text
+def test_the_letter_of_a_panel_belongs_to_the_figure(paper, size, font):
     page, read = paper
     paragraph(page, 400, BELOW)
     chart(page)
-    letter = write(page, 136, 196, "A", 14)
+    letter = write(page, 136, 196, "A", size, font)
     caption(page, 345)
     regions, _ = read()
     assert holds(regions["Figure 1"], letter)
