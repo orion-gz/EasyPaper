@@ -8,7 +8,7 @@ import unicodedata
 from collections import Counter
 from typing import Any, Iterable
 
-PAGES_CACHE_SCHEMA_VERSION = 4
+PAGES_CACHE_SCHEMA_VERSION = 5
 _PARSER_DISTRIBUTIONS = {
     "pymupdf": "PyMuPDF",
     "pdfplumber": "pdfplumber",

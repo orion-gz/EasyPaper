@@ -123,7 +123,7 @@ def _document_parser_identity(doc_id: str, engine: str | None,
     return resolved_engine, version if version is not None else resolved_version
 
 
-_REARRANGE_FROM_SCHEMA = 3  # get_cached_pages arranges these model results by the current rules without the model
+_REARRANGE_FROM_SCHEMAS = {3, 4}  # get_cached_pages arranges these model results by the current rules without the model
 
 
 def get_cached_pages(doc_id: str, pdf_path: str, engine: str | None = None,
@@ -142,7 +142,7 @@ def get_cached_pages(doc_id: str, pdf_path: str, engine: str | None = None,
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
         schema = data.get("cache_schema_version")
-        rearrange = expected_engine in {"marker", "mineru"} and schema == _REARRANGE_FROM_SCHEMA
+        rearrange = expected_engine in {"marker", "mineru"} and schema in _REARRANGE_FROM_SCHEMAS
         if (
             (schema != PAGES_CACHE_SCHEMA_VERSION and not rearrange)
             or int(data.get("content_revision") or 1) != revision
@@ -254,7 +254,7 @@ def get_cached_images(doc_id: str, pdf_path: str, engine: str | None = None,
         label_version = data.get("images_label_version")
         relabel = expected_engine in {"marker", "mineru"} and label_version == _RELABEL_FROM_VERSION
         if (
-            data.get("cache_schema_version") not in {_REARRANGE_FROM_SCHEMA, PAGES_CACHE_SCHEMA_VERSION}
+            data.get("cache_schema_version") not in {*_REARRANGE_FROM_SCHEMAS, PAGES_CACHE_SCHEMA_VERSION}
             or (label_version != images_label_version(expected_engine) and not relabel)
             or int(data.get("content_revision") or 1) != revision
             or data.get("pdf_fingerprint") != pdf_fingerprint(pdf_path)

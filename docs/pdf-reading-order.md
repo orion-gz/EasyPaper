@@ -14,11 +14,14 @@ insights and summaries from the previous revision are no longer current;
 annotations, memos and chat history remain stored.
 
 The common stage reconciles parser blocks against native character geometry or
-OCR geometry. It separates disconnected columns, cuts regions around spanning
-headings, and orders columns according to writing direction. Marker structure,
-MinerU roles, detected tables/equations, repeated margins and footnotes provide
-additional evidence. Objects and captions follow the body. Original parser text
-and blocks remain available as `original_text` and `original_blocks`.
+OCR geometry. What Marker or MinerU reads differently from the printed letters
+beneath it, such as "diferent" for a ligature, is spelled as the PDF spells it;
+formulas and tables stay as the model wrote them. It separates disconnected
+columns, cuts regions around spanning headings, and orders columns according to
+writing direction. Marker structure, MinerU roles, detected tables/equations,
+repeated margins and footnotes provide additional evidence. Objects and captions
+follow the body. Original parser text and blocks remain available as
+`original_text` and `original_blocks`.
 
 Each block carries an ID, source geometry, role, region/group, writing direction,
 reading order and mapping status. `layout` records the rules version, source PDF

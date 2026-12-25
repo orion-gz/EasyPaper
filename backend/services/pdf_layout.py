@@ -6,6 +6,7 @@ Never manufacture a source position when exact normalized text cannot be found.
 from __future__ import annotations
 
 import copy
+import difflib
 import hashlib
 import itertools
 import json
@@ -726,6 +727,75 @@ def _match_pieces(block, stream):
     return all(chars[offset] is not None for offset in normalized(block["text"])[1])
 
 
+_WIDE_RE = re.compile("[\u3040-\u30ff\u3400-\u9fff]")
+_ACCENT_RE = re.compile("[\xa8\xaf\xb4\xb8\u02b0-\u036f]")  # printed apart from its letter
+_WORD_END_RE = re.compile(r"[^\W\u3040-\u30ff\u3400-\u9fff]*[^\w\s(\[{「『（［【〈《“‘]*")
+
+
+def _narrow(text):
+    """Letters and digits in the form a model writes them in, not as wide as a Chinese character."""
+    return "".join(unicodedata.normalize("NFKC", c) if c.isalnum() else c for c in text)
+
+
+def _with_printed_letters(text, printed):
+    """The text of a model with the letters it lost or misread, and with the spaces it left out between words."""
+    letters, offsets = normalized(text)
+    others, places = normalized(printed)
+    matcher = difflib.SequenceMatcher(None, letters, others, autojunk=False)
+    if matcher.ratio() < .8:
+        return text
+    edits = []  # [start, end, new text]
+    for op, i, j, k, l in matcher.get_opcodes():
+        if op == "equal":
+            for a, b in zip(range(i + 1, j), range(k + 1, l)):
+                pair = text[offsets[a - 1]] + text[offsets[a]]
+                space, other = text[offsets[a - 1] + 1:offsets[a]], printed[places[b - 1] + 1:places[b]]
+                if not space and other.isspace() and not _WIDE_RE.search(pair):
+                    edits.append((offsets[a], offsets[a], " "))
+                elif space.isspace() and not other and re.fullmatch("[\uac00-\ud7a3]{2}", pair):
+                    edits.append((offsets[a - 1] + 1, offsets[a], ""))  # a word cut by the end of a line
+        elif op == "replace":
+            edits.append((offsets[i], offsets[j - 1] + 1, printed[places[k]:places[l - 1] + 1]))
+        elif op == "insert" and i < len(letters):  # with the spaces and signs around it
+            edits.append((offsets[i - 1] + 1 if i else offsets[0], offsets[i], printed[places[k - 1] + 1 if k else 0:places[l]]))
+    for start, end, new in reversed(edits):
+        if not _ACCENT_RE.search(text[start:end] + new):
+            text = text[:start] + new + text[end:]
+    return text
+
+
+def _as_printed(text, chars, native, places):
+    """Correct the words a model has read by the letters of the PDF. Formulas and raised marks stay as the model wrote them.
+
+    `places` tells from the box of a glyph which character of which native block it stands for."""
+    parts, cursor = [], 0
+    for match in [*_MATH.finditer(text), None]:
+        runs = []  # [first and last offset, native block, first and last character there]
+        for offset in range(cursor, match.start() if match else len(text)):
+            place = text[offset].isalnum() and chars[offset] and places.get(tuple(chars[offset]))
+            if not place:
+                continue
+            number, position = place
+            follows = runs and number == runs[-1][2] and 0 <= position - runs[-1][4] <= offset - runs[-1][1] + 12
+            if normalized(text[offset])[0] not in normalized(native[number]["text"][position])[0]:
+                # A misread letter goes on with a word. Alone it could belong to a word that the page prints elsewhere.
+                if not follows or (offset, position) != (runs[-1][1] + 1, runs[-1][4] + 1):
+                    continue
+            if follows:
+                runs[-1][1], runs[-1][4] = offset, position
+            else:
+                runs.append([offset, offset, number, position, position])
+        for first, last, number, p, q in runs:
+            parts += [text[cursor:first], _with_printed_letters(text[first:last + 1], _narrow(flow_text(native[number]["text"][p:q + 1])))]
+            cursor = last + 1
+        if not match and runs and not text[cursor:].strip():
+            rest = native[number]["text"][q + 1:]
+            parts.append(_narrow(_WORD_END_RE.match(rest).group()))
+        parts.append(text[cursor:match.end() if match else len(text)])
+        cursor = match.end() if match else len(text)
+    return "".join(parts)
+
+
 def _reads_across(native):
     """Whether side by side pieces form one line of text or one table instead of columns."""
     if native[0].get("group_id") and len({b.get("group_id") for b in native}) == 1:
@@ -858,7 +928,7 @@ def normalize_page(page, native, width, height, revision, resolve=None):
     blocks.extend(copy.deepcopy(page.get("_layout_objects", [])))
     if not blocks and page.get("text"):
         blocks = [{"text": page["text"], "bbox": None, "type": 0}]
-    reasons, turned, stream = [], [], None
+    reasons, turned, stream, places = [], [], None, None
     streams = [(source, _glyph_stream([source])) for source in native]
     for i, block in enumerate(blocks):
         block["id"] = f"p{page['page_num']}-b{i}"
@@ -883,6 +953,17 @@ def normalize_page(page, native, width, height, revision, resolve=None):
                 mapped = _match_pieces(by_rows, _table_stream(native, block["bbox"]))
                 if mapped or sum(map(bool, by_rows.get("source_chars", ()))) > sum(map(bool, block.get("source_chars", ()))):
                     block.update(by_rows)
+        if page.get("parser_engine") in ("marker", "mineru") and block.get("source_chars") and block.get("role") not in ("table", "equation"):
+            if places is None:
+                places = {tuple(box): (number, position) for number, source in enumerate(native)
+                          for position, box in enumerate(source["source_chars"]) if box}
+            text = _as_printed(block["text"], block["source_chars"], native, places)
+            if text != block["text"]:
+                paragraph = rf"(?:\A|(?<=\n\n)){re.escape(block['text'].strip())}(?=\n\n|\Z)"
+                result["text"] = re.sub(paragraph, lambda _: text.strip(), result.get("text", ""), count=1)
+                block["text"] = text
+                stream = stream or _glyph_stream(native)
+                mapped = _match_geometry(block, streams) or _match_pieces(block, stream)
         block["mapping_status"] = "exact" if mapped else "unresolved"
         block["source_bbox"] = block.get("source_bbox", block.get("bbox"))
         if not mapped and block.get("text", "").strip():
