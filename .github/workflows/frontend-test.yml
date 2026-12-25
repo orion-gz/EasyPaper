@@ -107,6 +107,8 @@ jobs:
     if: ${{ !inputs.skip_macos }}
     # Not macos-15: arm64 runners are short of capacity, and jobs were cancelled after 15 minutes in the queue.
     runs-on: macos-15-intel
+    # A shard takes 4 to 17 minutes. One stood still for half an hour, with both workers and their time limits.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

@@ -1,7 +1,8 @@
 name: Retry Jobs Without a Runner
 
 # GitHub cancels a job that no hosted runner takes within 15 minutes, which happens to macOS jobs
-# at busy times. Such a job never ran, so start it again instead of leaving the pull request red.
+# at busy times, and one that stands still on its runner until its time limit. Neither says anything
+# about the code, so start it again instead of leaving the pull request red.
 on:
   workflow_run:
     workflows: [Frontend Test]
@@ -16,14 +17,14 @@ jobs:
     if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 4
     runs-on: ubuntu-latest
     steps:
-      - name: Start jobs again that no runner took
+      - name: Start jobs again that no runner took or finished
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
         run: |
-          # A newer push cancels jobs too; only this message means that no runner was found.
+          # A newer push cancels jobs too; only these messages mean that the runner is to blame.
           for id in $(gh api "$RUN/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "cancelled") | .id'); do
-            if gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[].message' | grep -q 'not acquired by Runner'; then
+            if gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[].message' | grep -q 'not acquired by Runner\|exceeded the maximum execution time'; then
               gh api -X POST "$RUN/rerun-failed-jobs"
               exit
             fi
