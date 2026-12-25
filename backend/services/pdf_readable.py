@@ -9,6 +9,8 @@ glyphs are named after their codes. MuPDF took the name "1" for the character nu
 which is a "c", for the end of a line.
 
 macOS empties the table that tells the characters of a Chinese, Japanese or Korean font when it saves a file again.
+
+The equation font of Hangul (HWP) and the Symbol font of Windows tell private codes instead of characters.
 """
 from __future__ import annotations
 
@@ -46,6 +48,18 @@ _FREQUENT = {
     "Korea1": "이다는을의에가한고하지로은를사기도어대자서인나아일리시수해제",
 }
 
+# {a part of the name of a font: {private code: character}}. The bar of a fraction or a root is no character.
+_PRIVATE_CODES = {name: {first + at: char for first, chars in parts.items() for at, char in enumerate(chars)} for name, parts in {
+    "hwpeq": {
+        0xe000: string.ascii_uppercase + string.ascii_lowercase + "1234567890", 0xe043: "*()−=+[]{}|;:", 0xe052: ",./<>", 0xe05b: "∫√",
+        0xe063: "ˆ", 0xe067: "∑∏", 0xe06d: " →", 0xe078: "⎧⎨⎩⎪⎛⎜⎝⎞⎟⎠", 0xe085: "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρστυφχψω",
+        0xe0e5: string.ascii_lowercase, 0xe100: "⎡|⎤⎣⎦⎥"},
+    "symbol": {
+        0xf020: " !∀#∃%&∋()∗+,−./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_", 0xf061: "αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼",
+        0xf0a0: "€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…", 0xf0bf: "↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪",
+        0xf0f1: "〉∫⌠⎮⌡⎞⎟⎠⎤⎥⎦⎫⎬⎭"},
+}.items()}
+
 
 def readable(page):
     """Repair the text of a page. This changes the opened document only, not the file."""
@@ -77,12 +91,14 @@ def readable(page):
 
 
 def name_characters(page):
-    """Read letters by their numbers in a character collection of Adobe if their font does not tell the characters.
+    """Tell the characters of fonts that do not tell them: letters with private codes, and those that have a number in a
+    character collection of Adobe.
 
     Returns whether the page has such a font. pdf.js cannot read it."""
     mupdf, doc, pdf, fonts = fitz.mupdf, page.parent, page._pdf_page().doc(), _nameless_fonts(page)
+    private = _name_private_codes(page)
     if all(collection for _, _, collection in fonts):
-        return bool(fonts)
+        return private or bool(fonts)
     codes, collection = defaultdict(Counter), None
     nearest = sorted(range(len(doc)), key=lambda number: abs(number - page.number))[:20]
     while nearest and not collection and sum(map(Counter.total, codes.values())) < 2000:
@@ -106,7 +122,26 @@ def name_characters(page):
             mupdf.pdf_dict_dels(font, "ToUnicode")
             mupdf.pdf_dict_puts(font, "Collection", mupdf.pdf_new_name(collection))
             fitz.TOOLS.store_shrink(100)  # MuPDF keeps the fonts that it has read.
-    return any(known for _, _, known in _nameless_fonts(page))
+    return private or any(known for _, _, known in _nameless_fonts(page))
+
+
+def _name_private_codes(page):
+    """Returns whether the page has a font with private codes that are known."""
+    mupdf, doc, pdf, fonts = fitz.mupdf, page.parent, page._pdf_page().doc(), page.get_fonts()
+    if not hasattr(doc, "_private_fonts"):
+        doc._private_fonts = {}
+    for xref, _, _, name, *_ in fonts:
+        chars = next((chars for part, chars in _PRIVATE_CODES.items() if part in name.lower()), None)
+        table = mupdf.pdf_dict_gets(mupdf.pdf_new_indirect(pdf, xref, 0), "ToUnicode")
+        if chars and xref not in doc._private_fonts and mupdf.pdf_is_stream(table):
+            codes, table = mupdf.pdf_load_embedded_cmap(pdf, table), mupdf.pdf_to_num(table)
+            found = {letter: chars[code] for letter in range(0x10000) if (code := mupdf.pdf_lookup_cmap(codes, letter)) in chars}
+            entries = "".join(f"<{letter:04x}><{ord(char):04x}>" for letter, char in found.items())
+            # An entry replaces an earlier one of the same letter.
+            doc.update_stream(table, doc.xref_stream(table).replace(b"endcmap", f"{len(found)} beginbfchar {entries} endbfchar endcmap".encode()))
+            fitz.TOOLS.store_shrink(100)
+            doc._private_fonts[xref] = bool(found)
+    return any(doc._private_fonts.get(font[0]) for font in fonts)
 
 
 def _letters(font):

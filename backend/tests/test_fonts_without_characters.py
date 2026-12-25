@@ -42,7 +42,7 @@ def lines(numbers, y=100, font="F1", length=30):
                    for at, start in enumerate(range(0, len(numbers), length)))
 
 
-def document(*pages, ordering="Identity", table=""):
+def document(*pages, ordering="Identity", table="", family="font"):
     """The fonts F1 and F2 have these entries in their table of characters."""
     doc = fitz.open()
     fonts = {}
@@ -50,10 +50,10 @@ def document(*pages, ordering="Identity", table=""):
         characters, parts, fonts[name] = (doc.get_new_xref() for _ in range(3))
         doc.update_object(characters, "<<>>")
         doc.update_stream(characters, f"begincmap 1 begincodespacerange <0000><ffff> endcodespacerange {table} endcmap".encode())
-        doc.update_object(parts, f"""<</Type/Font/Subtype/CIDFontType2/BaseFont/ABCDEF+font{name}/DW 1000
+        doc.update_object(parts, f"""<</Type/Font/Subtype/CIDFontType2/BaseFont/ABCDEF+{family}{name}/DW 1000
             /CIDSystemInfo<</Registry(Adobe)/Ordering({ordering})/Supplement 0>>
-            /FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+font{name}/Flags 4/FontBBox[0 -120 1000 880]/Ascent 880/Descent -120>>>>""")
-        doc.update_object(fonts[name], f"""<</Type/Font/Subtype/Type0/BaseFont/ABCDEF+font{name}/Encoding/Identity-H
+            /FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+{family}{name}/Flags 4/FontBBox[0 -120 1000 880]/Ascent 880/Descent -120>>>>""")
+        doc.update_object(fonts[name], f"""<</Type/Font/Subtype/Type0/BaseFont/ABCDEF+{family}{name}/Encoding/Identity-H
             /DescendantFonts[{parts} 0 R]/ToUnicode {f'{characters} 0 R' if table is not None else 'null'}>>""")
     for content in pages:
         page, stream = doc.new_page(width=612, height=792), doc.get_new_xref()

@@ -1,0 +1,54 @@
+"""Fonts that tell a code of their own for each letter: the equation font of Hangul (HWP) and the Symbol font of Windows."""
+
+import pytest
+
+from services.pdf_parser import extract_pages
+from tests.test_fonts_without_characters import document, lines
+
+
+def paper(tmp_path, family, table, *contents):
+    path = str(tmp_path / "paper.pdf")
+    with document(*contents, family=family, table=table) as doc:
+        doc.save(path)
+    return path
+
+
+def text_of(path):
+    return [page["text"] for page in extract_pages(path, "pymupdf")]
+
+
+# "A = successor(x) − 10", as the glyph numbers 1, 2, ...
+HWP = [0xe000, 0xe047, *(0xe0e5 + ord(char) - ord("a") for char in "successor"), 0xe044, 0xe0fc, 0xe045, 0xe046, 0xe034, 0xe03d]
+
+
+@pytest.mark.parametrize("table", [
+    f"{len(HWP)} beginbfchar " + " ".join(f"<{at:04x}> <{code:04x}>" for at, code in enumerate(HWP, 1)) + " endbfchar",
+    f"1 beginbfrange <0001> <{len(HWP):04x}> [{' '.join(f'<{code:04X}>' for code in HWP)}] endbfrange",
+], ids=["one by one", "a list"])
+def test_letters_of_hwp_equations(tmp_path, table):
+    path = paper(tmp_path, "HyhwpEQ", table, lines(range(1, len(HWP) + 1)))
+    assert text_of(path) == ["A=successor(x)−10"]
+
+
+def test_a_range_of_codes(tmp_path):
+    """1 to 9 stand before 0, and the brackets behind them."""
+    path = paper(tmp_path, "HyhwpEQ", "1 beginbfrange <0001> <0109> <e000> endbfrange", lines([0x35, 0x3e, 0x45, 0x9e, 0x46, 0x5d]))
+    assert text_of(path) == ["10(α)√"]
+
+
+def test_letters_of_the_symbol_font(tmp_path):
+    table = "2 beginbfchar <0001> <0033> <0002> <D835DC65> endbfchar 1 beginbfrange <0003> <00e2> <f020> endbfrange"
+    path = paper(tmp_path, "SymbolMT", table, lines([1, 0x97, 1, 0x0e, 0x44, 0x94, 2]))
+    assert text_of(path) == ["3×3+α±\U0001d465"]
+
+
+def test_the_viewer_gets_the_letters_too(tmp_path):
+    path = paper(tmp_path, "HyhwpEQ", "1 beginbfrange <0001> <0109> <e000> endbfrange", lines([0xe6, 0xe7]), "")
+    page, empty = extract_pages(path, "pymupdf")
+    assert [span["text"] for span in page["text_layer"]] == ["ab"]
+
+
+def test_codes_of_other_fonts_stay(tmp_path):
+    path = paper(tmp_path, "Logos", "2 beginbfrange <0001> <0109> <e000> <0200> <0219> <0061> endbfrange", lines([0x200, 0x201, 0xe6]))
+    page, = extract_pages(path, "pymupdf")
+    assert page["text"] == "ab\ue0e5" and "text_layer" not in page
