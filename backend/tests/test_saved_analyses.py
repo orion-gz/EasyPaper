@@ -33,8 +33,8 @@ def test_a_paper_without_a_layout_gets_one_and_its_translation_finds_its_places(
 
 
 @pytest.mark.parametrize("engine", ["marker", "mineru"])
-@pytest.mark.parametrize("original", [True, False])
-def test_results_of_a_model_are_kept_and_only_arranged_again(isolated_dirs, monkeypatch, engine, original):
+@pytest.mark.parametrize("original, schema", [(False, 3), (True, 3), (True, 4)])
+def test_results_of_a_model_are_kept_and_only_arranged_again(isolated_dirs, monkeypatch, engine, original, schema):
     from services import cache, reparse
     monkeypatch.setattr(reparse, "parse_document_isolated", lambda *a, **k: pytest.fail("the model ran again"))
     path = _make_document(isolated_dirs)
@@ -43,7 +43,7 @@ def test_results_of_a_model_are_kept_and_only_arranged_again(isolated_dirs, monk
     if original:  # an older layout read it wrongly
         page = {**page, "original_text": TEXT, "original_blocks": page["blocks"], "text": "wrong", "layout": {"rule_version": "1"},
                 "blocks": [{**page["blocks"][0], "text": "wrong", "id": "p1-b0"}]}
-    _store(path, [page], engine, "1", 3)
+    _store(path, [page], engine, "1", schema)
     [renewed] = cache.get_cached_pages("reparse-doc", str(path), engine, "1")
     assert renewed["text"] == TEXT and renewed["blocks"][0]["text_range"] == [0, len(TEXT)] and renewed["original_text"] == TEXT
     renewed = json.loads(json.dumps(renewed))
@@ -61,13 +61,14 @@ def test_a_scanned_page_keeps_the_places_that_ocr_found(isolated_dirs):
     assert cache.get_cached_pages("reparse-doc", str(path), "marker", "1") == [page]
 
 
-def test_regions_found_by_a_model_stay_valid(isolated_dirs):
+@pytest.mark.parametrize("schema", [3, 4])
+def test_regions_found_by_a_model_stay_valid(isolated_dirs, schema):
     from services import cache
     path = _make_document(isolated_dirs)
     region = {"page": 1, "left": 10, "top": 20, "width": 20, "height": 4, "label": "Figure 1", "caption": None}
     cache.save_images_cache("reparse-doc", str(path), [region], "marker", "1")
     stored = Path(cache._images_cache_path("reparse-doc"))
-    stored.write_text(json.dumps({**json.loads(stored.read_text()), "cache_schema_version": 3}))
+    stored.write_text(json.dumps({**json.loads(stored.read_text()), "cache_schema_version": schema}))
     assert cache.get_cached_images("reparse-doc", str(path), "marker", "1") == [region]
 
 
