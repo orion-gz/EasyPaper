@@ -12,8 +12,12 @@ CitationStyle = Literal['bracket', 'superscript', 'author-year']
 
 _DASH = r'[-–—‑−]'
 
-_LABEL = r'(?:\d{1,3}|[A-Za-z]{1,6}\+?\d{2,4}[a-z]?)'
-_ITEM = rf'(?:\d{{1,3}}\s*{_DASH}\s*\d{{1,3}}|{_LABEL})'
+# Chinese and Japanese papers print "［１，３－５］", too.
+HALF_WIDTH = {code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}
+
+# "12", "BCV13", and "van der Maaten 08" or "奥村12" of Japanese journals
+LABEL = r"(?:\d{1,3}|[A-Za-z]{1,6}\+?\d{2,4}[a-z]?|[^\W\d_](?:[^\W\d_]|[\s.'’‑-]){0,40}\d{2}[a-z]?)"
+_ITEM = rf'(?:\d{{1,3}}\s*{_DASH}\s*\d{{1,3}}|{LABEL})'
 # The optional tail joins ranges printed as two brackets: [3]–[6].
 _BRACKET = re.compile(
     rf'\[\s*({_ITEM}(?:\s*[,;]\s*{_ITEM})*)\s*\](?:\s*{_DASH}\s*\[\s*(\d{{1,3}})\s*\])?')
@@ -73,9 +77,9 @@ def resolve_key(key: str, references: Mapping[str, str]) -> str | None:
     known = next((form for form in forms if form in references), None)
     if known or key.isdigit():
         return known
-    # A line end can add a hyphen to a name or take one away: "Le-Cun", "BenHamu".
-    bare = {form.replace('-', '') for form in forms}
-    return next((entry for entry in references if entry.replace('-', '') in bare), None)
+    # A line end can add a hyphen or a space to a name or take one away: "Le-Cun", "BenHamu".
+    bare = {re.sub(r'[-\s]', '', form) for form in forms}
+    return next((entry for entry in references if re.sub(r'[-\s]', '', entry) in bare), None)
 
 
 def _number_keys(items: str) -> list[str]:
@@ -138,6 +142,7 @@ def citation_matches(text: str, style: CitationStyle | None = None) -> Iterator[
     Without a style, bracket and author-year forms are both read. Superscripts are only read on
     request, because bare digits after a word are usually not citations.
     """
+    text = text.translate(HALF_WIDTH)
     if style in (None, 'bracket'):
         for match in _BRACKET.finditer(text):
             keys = _number_keys(match[1])

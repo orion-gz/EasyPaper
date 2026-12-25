@@ -29,5 +29,9 @@
  {"name":"the second author tells two papers apart","style":"author-year","refs":["gu+goel2022","gu+gupta2022","gu+johnson2021"],"text":"(Gu, Goel, and Ré 2022; Gu, Gupta, et al. 2022) and Gu, Johnson, Goel, et al. (2021)","keys":["gu+goel2022","gu+gupta2022","gu+johnson2021"]},
  {"name":"the second author is not needed otherwise","style":"author-year","refs":["gu2022","li2023a"],"text":"(Gu and Goel 2022) and Li, Wang, and Xu (2023a)","keys":["gu2022","li2023a"]},
  {"name":"an abbreviation before the name is no author","style":"author-year","refs":["gu2022"],"text":"models (SSMs, Gu et al. 2022) work","keys":["gu2022"]},
- {"name":"ordinary year is not a citation","style":"author-year","refs":["june2026","in2020"],"text":"In June 2026 and In 2020 we ran it.","keys":[]}
+ {"name":"ordinary year is not a citation","style":"author-year","refs":["june2026","in2020"],"text":"In June 2026 and In 2020 we ran it.","keys":[]},
+ {"name":"names with two digits, as Japanese journals print them","style":"bracket","refs":["Lei 16","Moosavi-Dezfooli 16","団22","奥村12"],"text":"手法[Lei 16,Moosavi-\nDezfooli 16]と[奥村12]，および [団 22]","keys":["Lei 16","Moosavi-Dezfooli 16","奥村12","団22"]},
+ {"name":"a bracket that only looks like a name with two digits","style":"bracket","refs":["Lei 16"],"text":"as Table 2 shows [see Section 12]","keys":[]},
+ {"name":"full-width brackets and digits","style":"bracket","refs":["1","3","4","5"],"text":"已经得到广泛应用［１，３－５］．","keys":["1","3","4","5"]},
+ {"name":"full-width parentheses","style":"author-year","refs":["bengio2013"],"text":"表現学習（Bengio, 2013）","keys":["bengio2013"]}
 ]

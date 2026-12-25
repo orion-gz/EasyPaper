@@ -5,12 +5,13 @@
 
 const DASH = '[-–—‑−]'
 
-const LABEL = '(?:\\d{1,3}|[A-Za-z]{1,6}\\+?\\d{2,4}[a-z]?)'
+// "12", "BCV13", and "van der Maaten 08" or "奥村12" of Japanese journals
+const LABEL = "(?:\\d{1,3}|[A-Za-z]{1,6}\\+?\\d{2,4}[a-z]?|\\p{L}[\\p{L}\\s.'’‑\\-]{0,40}\\d{2}[a-z]?)"
 const ITEM = `(?:\\d{1,3}\\s*${DASH}\\s*\\d{1,3}|${LABEL})`
-const ITEM_RE = new RegExp(ITEM, 'g')
+const ITEM_RE = new RegExp(ITEM, 'gu')
 // The optional tail joins ranges printed as two brackets: [3]–[6].
 const BRACKET_RE = new RegExp(
-  `\\[\\s*(${ITEM}(?:\\s*[,;]\\s*${ITEM})*)\\s*\\](?:\\s*${DASH}\\s*\\[\\s*(\\d{1,3})\\s*\\])?`, 'g')
+  `\\[\\s*(${ITEM}(?:\\s*[,;]\\s*${ITEM})*)\\s*\\](?:\\s*${DASH}\\s*\\[\\s*(\\d{1,3})\\s*\\])?`, 'gu')
 
 // Bare digits after a word. The glyph size decides whether they really are superscripts.
 const SUPERSCRIPT_RE = new RegExp(
@@ -57,9 +58,9 @@ function resolveKey(key, refMap) {
   const forms = [key, key.replace(/\+\D+(?=\d{4})/, '')].flatMap(form => [form, form.replace(/(?<=\d{4})[a-z]$/, '')])
   const known = forms.find(form => refMap[form])
   if (known || /^\d+$/.test(key)) return known
-  // A line end can add a hyphen to a name or take one away: "Le-Cun", "BenHamu".
-  const bare = forms.map(form => form.replaceAll('-', ''))
-  return Object.keys(refMap).find(entry => bare.includes(entry.replaceAll('-', '')))
+  // A line end can add a hyphen or a space to a name or take one away: "Le-Cun", "BenHamu".
+  const bare = forms.map(form => form.replace(/[-\s]/g, ''))
+  return Object.keys(refMap).find(entry => bare.includes(entry.replace(/[-\s]/g, '')))
 }
 
 function resolveKeys(keys, refMap) {
@@ -143,6 +144,8 @@ function narrativeMarkers(text) {
  * @returns {{ start: number, end: number, keys: string[] }[]}
  */
 export function findCitationMarkers(fullText, { refMap, style = null, isSuperscript = () => true }) {
+  // Chinese and Japanese papers print "［１，３－５］", too.
+  fullText = fullText.replace(/[！-～]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
   const found = []
   const add = markers => {
     for (const marker of markers) {
