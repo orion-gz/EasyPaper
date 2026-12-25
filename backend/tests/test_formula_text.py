@@ -308,3 +308,42 @@ def test_a_word_between_the_rows_of_a_formula(tmp_path):
 def test_a_sentence_of_a_word_and_a_formula_stays_prose(tmp_path):
     page = page_of(tmp_path, [(ABOVE, 72, 100), *moved_left(90), ("where", 72, 168), ("x = 2.", 112, 168), (BELOW, 72, 200)])
     assert formula_in(page, 4) == "L = 1 N S i=1 f(x) - g(x), (4)"
+
+
+UNNUMBERED = [("Q(k, c) =", 200, 140), ("N", 249, 131, 7), ("S", 246, 146, 20), ("i=1", 247, 156, 7), ("(y", 268, 140),
+              ("i", 276, 143, 7), ("- m),", 281, 140)]
+
+
+def test_the_pieces_of_a_formula_without_a_number_are_one_paragraph(tmp_path):
+    page = page_of(tmp_path, [(ABOVE, 72, 100), *UNNUMBERED, (BELOW, 72, 180)])
+    first, formula, last = page["text"].split("\n\n")
+    assert (first, last) == (ABOVE, BELOW)
+    assert sorted("".join(formula.split())) == sorted("".join("".join(text.split()) for text, *_ in UNNUMBERED))
+    [block] = [b for b in page["blocks"] if "Q(k" in b["text"]]
+    assert block["role"] == "equation" and block["mapping_status"] == "exact"
+
+
+@pytest.mark.parametrize("pieces", [
+    [("x = 1", 240, 140), ("(a + b + c + d + e) since y = 2", 268, 148)],  # a sentence
+    [("0.6", 200, 140), ("= 0.7", 222, 148)],  # the ticks of an axis
+    [("a 7.7 ± 0.2", 200, 140), ("b 7.5 ± 0.5", 262, 148)],  # cells of a table
+    [("x + y", 200, 140), ("a b", 232, 148)],
+    [("4: H = f(x)", 200, 140), ("5: y = g(H)", 256, 148)],  # an algorithm
+    [("a = b", 200, 140), ("c = d", 260, 148)]])  # two formulas
+def test_what_stands_side_by_side_is_not_always_a_formula(tmp_path, pieces):
+    path = tmp_path / "pieces.pdf"
+    with fitz.open() as doc:
+        page = doc.new_page(width=595, height=842)
+        for text, x, y, *size in pieces:
+            page.insert_text((x, y), text, fontsize=size[0] if size else 10)
+        assert pdf_parser._find_formula_pieces(page, [], []) == []
+
+
+def test_a_formula_in_a_figure_belongs_to_it():
+    with fitz.open() as doc:
+        page = doc.new_page(width=595, height=842)
+        for text, x, y, *size in UNNUMBERED:
+            page.insert_text((x, y), text, fontsize=size[0] if size else 10)
+        [formula] = pdf_parser._find_formula_pieces(page, [], [])
+        assert len(formula["lines"]) >= 4
+        assert pdf_parser._find_formula_pieces(page, [], [[190, 100, 500, 200]]) == []

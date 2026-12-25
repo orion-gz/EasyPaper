@@ -12,7 +12,7 @@ from typing import List, Dict, Any, Optional, Sequence, Tuple
 from services.pdf_figures import surroundings, with_labels
 from services.pdf_layout import EQUATION_TAG_RE, ascii_forms, normalized
 from services.pdf_korean import read_text
-from services.pdf_paragraphs import flow_text, is_mark, join_caption_columns, join_lines, line_break, on_one_row, prose_rows, texts_in_boxes
+from services.pdf_paragraphs import flow_text, is_mark, join_caption_columns, join_lines, line_break, line_text, on_one_row, prose_rows, texts_in_boxes
 from services.pdf_readable import readable
 from services.pdf_tables import find_table_boxes, page_table_bboxes, ruled_tables, visible_drawings, visible_pictures
 
@@ -498,6 +498,7 @@ def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict
         raw = read_text(page, sort=True, flags=_TEXT_FLAGS & ~fitz.TEXT_CID_FOR_UNKNOWN_UNICODE)
         if not page.rotation:
             extra["_formulas"] = _find_page_equations(page)
+            extra["_formulas"] += _find_formula_pieces(page, extra["_formulas"], figure_rects)
             raw["blocks"], names = _labels_apart(_formulas_apart(raw["blocks"], extra["_formulas"]),
                                                  _find_figure_labels(page, drawings, extra["_formulas"], figure_rects))
         raw["blocks"] = join_caption_columns(join_lines(raw["blocks"])) + names
@@ -2530,6 +2531,40 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
 
 def _union_box(boxes: Sequence[Sequence[float]]) -> List[float]:
     return [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+
+
+# Words of a sentence, not those that formulas have, such as the name of a function.
+_SENTENCE_WORD_RE = re.compile(r"\b(?!(?:where|with|otherwise|else|then|softmax|argmax|argmin|tanh|sigmoid)\b)[A-Za-z][a-z]{3,}\b(?!\()")
+_ALGORITHM_LINE_RE = re.compile(r"\s*\d{1,3}:\s")
+
+
+def _find_formula_pieces(page: "fitz.Page", numbered: List[Dict[str, Any]], figure_rects: List[list]) -> List[Dict[str, Any]]:
+    """The formulas without a number that PDF text blocks tear at every fraction, sum and tall bracket."""
+    taken = {line for formula in numbered for line in formula["lines"]}
+    away = figure_rects + visible_pictures(page)
+    formulas: List[Dict[str, Any]] = []
+    for block in _page_dict_blocks(page):
+        lines = block.get("lines", [])
+        text = " ".join(map(line_text, lines))
+        letters = len(re.sub(r"\s", "", text))
+        if (not letters or any(tuple(line["bbox"]) in taken or line["dir"][0] < .99 for line in lines)
+                or _CJK_LETTER_RE.search(text) or _SENTENCE_WORD_RE.search(text) or _ALGORITHM_LINE_RE.match(text)
+                or sum(map(len, re.findall(r"[A-Za-z]{3,}", text))) > .35 * letters
+                or _rect_mostly_inside_any(*block["bbox"], away)):
+            continue
+        formula = {"bbox": list(block["bbox"]), "lines": [tuple(line["bbox"]) for line in lines], "text": text, "blocks": 1,
+                   "size": max(span["size"] for line in lines for span in line["spans"])}
+        # Side by side on one row. A piece can be close to several others.
+        while near := next((other for other in formulas if _vertical_overlap_ratio(other["bbox"], formula["bbox"]) > _EQ_ABSORB_MIN_VOVERLAP and
+                            _horizontal_gap(other["bbox"], formula["bbox"]) < 1.5 * max(other["size"], formula["size"])), None):
+            formulas.remove(near)
+            formula = {"bbox": _union_box([near["bbox"], formula["bbox"]]), "lines": near["lines"] + formula["lines"],
+                       "text": f"{near['text']} {formula['text']}", "blocks": near["blocks"] + formula["blocks"],
+                       "size": max(near["size"], formula["size"])}
+        formulas.append(formula)
+    # The ticks of an axis can hold signs, too, but no letters. A table has "7.7 ± 0.2".
+    return [formula for formula in formulas if formula["blocks"] > 1 and _MATH_OPERATOR_RE.search(formula["text"].replace("±", ""))
+            and re.search(r"[^\W\d_]", formula["text"])]
 
 
 def _formulas_apart(blocks: List[dict], formulas: List[Dict[str, Any]]) -> List[dict]:
