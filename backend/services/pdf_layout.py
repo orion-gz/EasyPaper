@@ -586,12 +586,13 @@ def _glyph_stream(native):
     return "".join(value), owner, raw
 
 
-def _table_stream(native, table):
-    """The same for a table, row by row as it is printed. The PDF may draw it column by column."""
+def _row_stream(native, block):
+    """The same for one block, row by row as it is printed. The PDF may hold a table column by column, and the
+    tall brackets of a formula before or after everything between them."""
     rows = []
     for item in sorted(_glyph_stream(native)[2], key=lambda item: item[1][1] + item[1][3]):
         box = item[1]
-        if _overlap(box, table):
+        if _overlap(box, block):
             if rows and _same_row(rows[-1][0][1], box):
                 rows[-1].append(item)
             else:
@@ -725,6 +726,18 @@ def _match_pieces(block, stream):
     if not valid_bbox(box):
         block["bbox"] = block["source_bbox"]
     return all(chars[offset] is not None for offset in normalized(block["text"])[1])
+
+
+def _match_signs(block, raw):
+    """Map a block without any letter, such as "= ×" in a figure, to the same signs printed inside its box."""
+    text = block["text"]
+    signs, printed = [i for i, char in enumerate(text) if not char.isspace()], [g for g in raw if not g[0].isspace()]
+    if normalized(text)[0] or [text[i] for i in signs] != [char for char, *_ in printed]:
+        return False
+    boxes = dict(zip(signs, (box for _, box, _ in printed)))
+    block["source_chars"] = [boxes.get(i) for i in range(len(text))]
+    block["lines"] = []
+    return True
 
 
 _WIDE_RE = re.compile("[\u3040-\u30ff\u3400-\u9fff]")
@@ -948,9 +961,9 @@ def normalize_page(page, native, width, height, revision, resolve=None):
         if not mapped and block.get("text", "").strip():
             stream = stream or _glyph_stream(native)
             mapped = _match_pieces(block, stream)
-            if not mapped and block.get("role") == "table" and valid_bbox(block.get("bbox")):
-                by_rows = dict(block)
-                mapped = _match_pieces(by_rows, _table_stream(native, block["bbox"]))
+            if not mapped and valid_bbox(block.get("bbox")):
+                by_rows, rows = dict(block), _row_stream(native, block["bbox"])
+                mapped = _match_pieces(by_rows, rows) or _match_signs(by_rows, rows[2])
                 if mapped or sum(map(bool, by_rows.get("source_chars", ()))) > sum(map(bool, block.get("source_chars", ()))):
                     block.update(by_rows)
         if page.get("parser_engine") in ("marker", "mineru") and page.get("text_recovery") != "ocr" and block.get("source_chars") and block.get("role") not in ("table", "equation"):
