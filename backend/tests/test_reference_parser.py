@@ -630,3 +630,34 @@ def test_a_long_text_after_the_heading_does_not_stall_the_server(sentence):
     started = time.perf_counter()
     parse_references(pages)
     assert time.perf_counter() - started < 3
+
+
+@pytest.mark.parametrize("heading", ["♢参 考 文 献♢", "参考文献", "参考文献(References)", "References:", "引用文献"])
+def test_a_japanese_list_with_names_as_keys(heading):
+    pages = [{"page_num": 1, "text": "要約手法[Lei 16,奥村12]がある．"},
+             {"page_num": 2, "text": heading + "\n\n[Lei 16] Lei, T.: Rationalizing neural predictions, in Proc. of EMNLP (2016)\n\n"
+                                     "[奥村12] 奥村 学：トピックモデル (2012)\n\n著 者 紹 介\n\n奥村 学は東京の研究者である．"}]
+    parsed = parse_references(pages)
+    assert parsed.entries == {"Lei 16": "Lei, T.: Rationalizing neural predictions, in Proc. of EMNLP (2016)", "奥村12": "奥村 学:トピックモデル (2012)"}
+    assert parsed.style == "bracket"
+    assert [c["page_num"] for c in collect_contexts(pages, "奥村12", style="bracket")] == [1]
+
+
+@pytest.mark.parametrize("heading", ["附录 A 证明", "作者简介"])
+def test_a_chinese_list_in_full_width_letters(heading):
+    pages = [{"page_num": 1, "text": "深度学习［１－２］得到广泛应用．"},
+             {"page_num": 2, "text": f"参考文献\n\n［１］ Ｈｉｎｔｏｎ Ｇ Ｅ．Ｎａｔｕｒｅ，２００６．\n\n［２］ 张荣．计算机学报，２０１８．\n\n{heading}\n\n定理１的证明．"}]
+    parsed = parse_references(pages)
+    assert parsed.entries == {"1": "Hinton G E.Nature,2006.", "2": "张荣.计算机学报,2018."} and parsed.style == "bracket"
+
+
+def test_a_sentence_about_references_is_no_heading():
+    pages = [{"page_num": 1, "text": "参考文献の数は次のとおり．\n\n[Lei 16] を参照．"}]
+    assert parse_references(pages).entries == {}
+
+
+@pytest.mark.parametrize("heading", ["부록-A: 크리깅 모델", "♢付 録♢", "저자 소개"])
+def test_a_korean_list_with_numbers_in_parentheses(heading):
+    pages = [{"page_num": 1, "text": "크리깅 모델은 널리 쓰인다.(1)"},
+             {"page_num": 2, "text": f"참고문헌\n\n(1) Kim, M. S., 2008, “Basic Theory,” FunctionBay, Inc. (2) 이재훈, 2003, “최적 설계,” Vol. 16, No. 4\n\n{heading}\n\n이 논문의 모델이다."}]
+    assert parse_references(pages).entries == {"1": "Kim, M. S., 2008, “Basic Theory,” FunctionBay, Inc.", "2": "이재훈, 2003, “최적 설계,” Vol. 16, No. 4"}

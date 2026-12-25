@@ -29,7 +29,7 @@ from itertools import accumulate, islice
 from typing import Dict, List, Optional
 
 from services.citation_matching import (
-    _ACCENTS, _MARKS, _UPPER, PARTICLES, SURNAME, CitationStyle, author_year_key, citation_matches, key_forms,
+    _ACCENTS, _MARKS, _UPPER, HALF_WIDTH, LABEL, PARTICLES, SURNAME, CitationStyle, author_year_key, citation_matches, key_forms,
     resolve_key,
 )
 from services.pdf_parser import _INDENT_SENTINEL
@@ -38,37 +38,37 @@ from services.pdf_parser import _INDENT_SENTINEL
 # 렌더링 시 "**R** **EFERENCES**"처럼 글자 사이에 공백이 끼어드는 경우까지
 # 대응하기 위함이다(별표는 별도로 먼저 제거).
 _HEADER_PREFIX_RE = re.compile(
-    r"^\s*(?:r\s*e\s*f\s*e\s*r\s*e\s*n\s*c\s*e\s*s|b\s*i\s*b\s*l\s*i\s*o\s*g\s*r\s*a\s*p\s*h\s*y|"
-    r"literature\s+cited|참\s*고\s*문\s*헌)\b",
+    r"^\W*(?:r\s*e\s*f\s*e\s*r\s*e\s*n\s*c\s*e\s*s|b\s*i\s*b\s*l\s*i\s*o\s*g\s*r\s*a\s*p\s*h\s*y|"
+    r"literature\s+cited|참\s*고\s*문\s*헌|[参參]\s*考\s*文\s*[献獻]|引\s*用\s*文\s*献)\b",
     re.IGNORECASE,
 )
 # 대괄호 키는 순수 숫자([12]) 또는 "저자 이니셜+연도" 꼴([BCV13], [Dev86],
-# [LBH+15])만 인정하고, 숫자가 전혀 없는 순수 알파벳 키는 거부한다 -
+# [LBH+15], [Lei 16], [奥村12])만 인정하고, 숫자가 전혀 없는 순수 알파벳 키는 거부한다 -
 # 참고문헌 항목 안에는 "... 2021. [Online]. Available: ..." 처럼 서지
 # 매체를 나타내는 대괄호 표기([Online], [Internet], [Software] 등)가 실제로
 # 흔히 등장하는데, 이런 단어들이 새 항목의 시작으로 오인되면 그 뒤 진짜
 # 항목들이 전부 직전 항목에 잘못 흡수되어 버린다.
-_BRACKET_KEY_RE = re.compile(r"\d{1,3}|[A-Za-z]{1,6}\+?\d{2,4}[a-z]?")
-_BRACKET_ENTRY_RE = re.compile(r"^\s*\[(" + _BRACKET_KEY_RE.pattern + r")\]\s*(.+)")
+_BRACKET_ENTRY_RE = re.compile(rf"^\s*\[({LABEL})\]\s*(.+)")
 _PLAIN_NUMBERED_ENTRY_RE = re.compile(r"^\s*(\d{1,3})[.)]\s+(.+)")
 
 # 아래 두 정규식은 줄 시작(^)에 앵커하지 않고 텍스트 전체에서 "항목이 시작하는
 # 지점" 자체를 찾는 데 쓴다(_extract_marker_entries) - 매치와 매치 사이 구간을
 # 그대로 항목 텍스트로 잘라내므로, 항목 중간에 줄바꿈이 끼어 있든 두 항목이
 # 줄바꿈 없이 붙어 있든 항목 경계를 정확히 잡아낼 수 있다.
-_BRACKET_MARKER_RE = re.compile(r"\[(" + _BRACKET_KEY_RE.pattern + r")\]")
+_BRACKET_MARKER_RE = re.compile(rf"\[({LABEL})\]")
 # 평문 번호형은 대괄호보다 오탐 위험이 크다(항목 안에 흔한 "vol. 12," 같은
 # 숫자+마침표와 구분이 안 됨) - 뒤에 대문자/한글이 바로 이어질 때만 후보로
 # 인정하고, _extract_marker_entries에서 1부터 정확히 연속되는 번호만 채택해
 # 우연히 일치하는 페이지/연도 숫자를 걸러낸다.
-# "Šali", "van der Maaten"와 "wwPDB"로 시작하는 항목도 있다.
+# "Šali", "van der Maaten"와 "wwPDB"로 시작하는 항목도 있고, 번호를 "(1)"로 쓰는 학회지도 있다.
 _PLAIN_NUMBERED_MARKER_RE = re.compile(
-    rf"(?:^|\s)(\d{{1,3}})[.)]\s+(?={PARTICLES}[{_UPPER}가-힣]|[a-z]{{1,4}}[A-Z])")
+    rf"(?:^|\s)\(?(\d{{1,3}})[.)]\s+(?={PARTICLES}[{_UPPER}가-힣]|[a-z]{{1,4}}[A-Z])")
 
-# References 섹션 뒤에 곧바로 이어지는 Appendix 표제 - 표제만 딱 담긴 줄에만
+# References 섹션 뒤에 곧바로 이어지는 Appendix나 저자 소개 표제 - 표제만 딱 담긴 줄에만
 # 일치하도록(문장 중간의 "see Appendix B" 같은 언급과 구분) 줄 전체를 앵커링한다.
 _APPENDIX_HEADER_RE = re.compile(
-    r"^(?:appendix|supplementary material|supplemental material)(?:\s+[A-Z0-9]{1,3})?\.?$",
+    r"^(?:appendix|supplementary material|supplemental material)(?:\s+[A-Z0-9]{1,3})?\.?$"
+    r"|^\W*(?:(?:付\s*録|附\s*[录錄]|부\s*록)(?:[\s-]*[A-Z0-9]{1,3})?(?:[:.\s].{1,40})?|著\s*者\s*紹\s*介|作者[简簡]介|저\s*자\s*소\s*개)\W*$",
     re.IGNORECASE,
 )
 
@@ -182,8 +182,10 @@ def _match_section_header_prefix(line: str) -> Optional[str]:
         return None
 
     remainder = no_asterisks[m.end():].strip()
-    if not remainder:
-        return remainder
+    if not re.search(r"\w", remainder):  # "References:", "♢参 考 文 献♢"
+        return ""
+    if re.match(r"\W", remainder) and _HEADER_PREFIX_RE.match(remainder):  # "参考文献(References)"
+        return _match_section_header_prefix(remainder)
     if (_BRACKET_ENTRY_RE.match(remainder) or _PLAIN_NUMBERED_ENTRY_RE.match(remainder)
             or _AUTHOR_YEAR_ENTRY_START_RE.match(remainder)):
         return remainder
@@ -292,7 +294,7 @@ def _clean_bibliography(text: str) -> str:
     """Drop layout marks. Paragraph breaks stay as one newline because entries often start there."""
     # pdf_parser.py가 들여쓴 문단 앞에 붙이는 내부 표시(_INDENT_SENTINEL)는 hanging indent로
     # 줄이 바뀐 항목에도 붙는다. 그대로 두면 화면에 보이는 원문에 섞여 나온다.
-    text = _LINE_NUMBERS_RE.sub('\n\n', text.replace(_INDENT_SENTINEL, ''))
+    text = _LINE_NUMBERS_RE.sub('\n\n', text.replace(_INDENT_SENTINEL, '').translate(HALF_WIDTH))
     paragraphs = re.split(r'\n\s*\n', text.replace('**', ''))
     return '\n'.join(filter(None, (re.sub(r'\s+', ' ', paragraph).strip() for paragraph in paragraphs)))
 
