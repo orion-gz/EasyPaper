@@ -1074,11 +1074,11 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
             rect = source.rect * source.derotation_matrix
             regions = [(item["bbox"], "equation", f"equation-{index}") for index, item in enumerate(formulas)]
             # Table detection is optional geometric evidence; never drop text.
-            from services.pdf_tables import page_table_bboxes
+            from services.pdf_tables import page_table_bboxes, visible_pictures
             regions.extend((box, "table", f"table-{index}") for index, box in enumerate(page_table_bboxes(source, pdf_path)))
             objects = list(regions)
             if not page.get("text_recovery"):
-                figures = [item["bbox"] for item in source.get_image_info()] + _find_vector_figure_rects(source)
+                figures = visible_pictures(source) + _find_vector_figure_rects(source)
                 objects.extend((box, "figure", f"figure-{index}") for index, box in enumerate(figures))
             page["_layout_objects"] = [
                 {"bbox": list(box), "text": "", "type": 1, "role": role, "group_id": group,
