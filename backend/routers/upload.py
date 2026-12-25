@@ -86,16 +86,9 @@ def _restore_session(session_id: str) -> bool:
                     update_progress(session_id, phase, pct, current, total, revision)
 
                 try:
-                    pages = extract_pages(
-                        pdf_path, engine=parser_engine,
-                        normalize_layout=bool((doc.get("metadata") or {}).get("layout_rule_version")),
-                        on_progress=_report_progress,
-                    )
+                    pages = extract_pages(pdf_path, engine=parser_engine, on_progress=_report_progress)
                 except TypeError:
-                    pages = extract_pages(
-                        pdf_path, engine=parser_engine,
-                        normalize_layout=bool((doc.get("metadata") or {}).get("layout_rule_version")),
-                    )
+                    pages = extract_pages(pdf_path, engine=parser_engine)
                 from services.pdf_diagnostics import parser_version as resolve_parser_version
                 parser_version = resolve_parser_version(parser_engine)
             if parser_engine not in {"marker", "mineru"}:

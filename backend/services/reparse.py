@@ -243,7 +243,6 @@ def load_document_parse(doc_id: str, doc: dict, pdf_path: str, *, text_only=Fals
         payload = parse_document_isolated(
             pdf_path, engine, **({"text_only": True} if text_only else {}),
             **_source_language_option(engine, doc.get("source_language")),
-            normalize_layout=bool((doc.get("metadata") or {}).get("layout_rule_version")),
         )
         actual_version = payload["parser_version"]
         with get_db() as conn:
@@ -279,8 +278,7 @@ def load_document_pages(doc_id: str, doc: dict, pdf_path: str) -> list[dict]:
             pages = pages_from_manifest(pdf_path)
         else:
             from services.pdf_parser import extract_pages
-            pages = extract_pages(pdf_path, engine,
-                                  normalize_layout=bool((doc.get("metadata") or {}).get("layout_rule_version")))
+            pages = extract_pages(pdf_path, engine)
         save_pages_cache(doc_id, pdf_path, pages, engine, version, revision, strict=True)
     return pages
 
@@ -301,7 +299,7 @@ def validate_parser_runtime(engine: str) -> dict:
     return payload
 
 
-def parse_document_isolated(pdf_path: str, engine: str, *, normalize_layout: bool = True, text_only=False,
+def parse_document_isolated(pdf_path: str, engine: str, *, text_only=False,
                             source_language: str = "auto") -> dict:
     """Run an applied advanced parser in its managed environment without changing globals."""
     import subprocess
@@ -312,8 +310,6 @@ def parse_document_isolated(pdf_path: str, engine: str, *, normalize_layout: boo
         command, env = _worker_command(engine, pdf_path, output_path, source_language)
         if text_only:
             command.append("--text-only")
-        if not normalize_layout:
-            command.append("--legacy-layout")
         result = subprocess.run(
             command,
             cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),

@@ -52,9 +52,6 @@ def extract_pages(
         for page in pages:
             page.pop("_layout_native", None)
             page.pop("_formulas", None)
-            if page.get("parser_engine") == "mineru":
-                page["blocks"] = [b for b in page["blocks"] if b.get("role") != "footnote" and b.get("include_in_translation", True)]
-                page["text"] = clean_text_for_translation("\n\n".join(b["text"] for b in page["blocks"]))
         return pages
     return normalize_document(pages, pdf_path, on_progress=on_progress)
 

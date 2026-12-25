@@ -246,9 +246,9 @@ def test_sentence_ending_punctuation_has_real_geometry(tmp_path):
         assert list(chars[-1]['bbox']) in segment['rects']
 
 
-def test_legacy_document_does_not_run_layout(tmp_path, monkeypatch):
-    path = make_pdf(tmp_path, [('Legacy document.', 30, 80)])
-    monkeypatch.setattr('services.pdf_layout.normalize_document', lambda *args: pytest.fail('implicit migration'))
+def test_plain_text_is_read_without_a_layout(tmp_path, monkeypatch):
+    path = make_pdf(tmp_path, [('Plain text.', 30, 80)])
+    monkeypatch.setattr('services.pdf_layout.normalize_document', lambda *args: pytest.fail('arranged'))
     assert 'layout' not in extract_pages(str(path), 'pymupdf', normalize_layout=False)[0]
 
 

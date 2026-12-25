@@ -1063,6 +1063,15 @@ def validate_ai_order(answer, blocks):
     return result
 
 
+def arrange_again(pages, pdf_path):
+    """Apply the current rules to the stored result of a model. What OCR read on a page is stored without its places,
+    so such a page stays as it is."""
+    raw = [{"page_num": page["page_num"], "parser_engine": page.get("parser_engine"), "text": page.get("original_text", page.get("text", "")),
+            "blocks": page.get("original_blocks", page.get("blocks", []))} for page in pages if page.get("text_recovery") in (None, "characters")]
+    arranged = {page["page_num"]: page for page in normalize_document(raw, pdf_path)}
+    return [arranged.get(page["page_num"], page) for page in pages]
+
+
 def normalize_document(pages, pdf_path, *, on_progress=None):
     import fitz
     from services.pdf_diagnostics import pdf_fingerprint

@@ -1,10 +1,16 @@
 # PDF reading order and source mapping
 
-New PDF uploads pass all four parsers through `services/pdf_layout.py`. Existing
-cached documents keep their order. Use the library's reparse preview and Apply
-controls to opt an existing document into the new layout. Applying a preview
-uses the existing content-revision transaction: translations, sentence mappings,
-page insights and summaries from the previous revision are no longer current;
+All four parsers pass through `services/pdf_layout.py`. A document that an older
+version analysed is analysed again when it is opened: `PAGES_CACHE_SCHEMA_VERSION`
+tells the versions apart, so raise it when the rules for text or order change.
+Stored results of Marker and MinerU are only arranged again, without the model
+(`arrange_again`). Translations, annotations, memos and chat history stay as they
+are. The places of stored sentences are computed for the new analysis whenever a
+translation is delivered; text that an old analysis missed needs a new translation.
+
+The library's reparse preview and Apply controls change the parser of a document.
+Applying a preview uses the content-revision transaction: translations, page
+insights and summaries from the previous revision are no longer current;
 annotations, memos and chat history remain stored.
 
 The common stage reconciles parser blocks against native character geometry or
