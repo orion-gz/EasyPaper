@@ -7,8 +7,9 @@ from functools import lru_cache
 from html import unescape
 from typing import List, Dict, Any, Optional, Sequence, Tuple
 
-from services.pdf_layout import EQUATION_TAG_RE, ascii_roman, without_formula_source
+from services.pdf_layout import EQUATION_TAG_RE, ascii_roman
 from services.pdf_paragraphs import flow_text, is_mark, join_lines, line_break, texts_in_boxes
+from services.pdf_readable import readable
 
 
 def extract_pages(
@@ -424,7 +425,7 @@ def _extract_pages_mineru(pdf_path: str) -> List[Dict[str, Any]]:
 
 def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict[str, Any]:
     """단일 페이지에서 텍스트를 추출합니다."""
-    without_formula_source(page)
+    readable(page)
     page_width = page.rect.width
 
     # matplotlib 등으로 그려 PDF에 벡터 그래픽(선/도형)으로 삽입된 차트/다이어그램은
@@ -774,7 +775,7 @@ def _extract_paper_title(doc: fitz.Document) -> str:
         return ""
 
     try:
-        page = doc[0]
+        page = readable(doc[0])
         height = page.rect.height
         blocks = page.get_text("dict")["blocks"]
         spans_info = []
@@ -2561,7 +2562,7 @@ def upright_page(doc, index: int):
     a page would land in the wrong place. A rotated page is redrawn once,
     upright; other pages are returned untouched.
     """
-    page = without_formula_source(doc[index])
+    page = readable(doc[index])
     if not page.rotation:
         return page, ()
     single = fitz.open()

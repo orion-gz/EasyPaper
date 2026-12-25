@@ -15,6 +15,7 @@ import unicodedata
 from collections import Counter
 
 from services.pdf_paragraphs import _quantile, flow_text, is_mark, is_open, is_words, join_lines, line_break, starts_anew
+from services.pdf_readable import readable
 
 RULE_VERSION = "2"
 DIRECTIONS = {"ltr", "rtl", "vertical-rl", "vertical-lr"}
@@ -43,25 +44,6 @@ def valid_bbox(box):
     return (isinstance(box, (list, tuple)) and len(box) == 4
             and all(isinstance(v, (int, float)) and math.isfinite(v) for v in box)
             and box[2] > box[0] and box[3] > box[1])
-
-
-# A string with a TeX command, index or group. Unicode strings (a byte order mark) are true replacements, like ligatures.
-_FORMULA_SOURCE_RE = re.compile(
-    rb"/ActualText(?=\s*\((?!\xfe\xff|\\376\\377)(?:(?!BDC).)*?(?:[_^{}]|\\\\[A-Za-z]))", re.S)
-
-
-def without_formula_source(page):
-    """Let MuPDF read the printed letters of formulas, as pdf.js does.
-
-    LaTeX packages for accessible papers store the source of each formula as the text to copy, which
-    MuPDF spreads over the letters: "\\m ath c al {G}". This changes the opened document only, not the file."""
-    doc = page.parent
-    for xref in filter(doc.xref_is_stream, page.get_contents()):
-        stream = doc.xref_stream(xref)
-        printed = _FORMULA_SOURCE_RE.sub(b"/FormulaSource", stream)
-        if printed != stream:
-            doc.update_stream(xref, printed)
-    return page
 
 
 def _oversized(span):
@@ -245,7 +227,7 @@ def _running_heads(doc, pages):
 
     A running head stands at the same height on several pages. It repeats its text or holds the page
     number, which grows with the pages. At the height of body text most lines do neither."""
-    rows = {page["page_num"]: _edge_rows(without_formula_source(doc[page["page_num"] - 1])) for page in pages}
+    rows = {page["page_num"]: _edge_rows(readable(doc[page["page_num"] - 1])) for page in pages}
     texts = [(n, height, text) for n, sides in rows.items() for side in sides for height, _, row in side for text in row]
 
     def count(cells):
