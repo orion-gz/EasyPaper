@@ -1984,6 +1984,7 @@ _EQ_ABSORB_MAX_TOTAL_HEIGHT = 120.0
 # 문장이 폭 비율 가드(아래 _EQ_ABSORB_MAX_WIDTH_RATIO)만으로는 걸러지지
 # 않고 거의 항상 흡수되는 문제를 이 판별로 막는다.
 _PROSE_WORD_RE = re.compile(r"^[A-Za-z]+$")
+_CJK_LETTER_RE = re.compile("[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3]")
 _EQ_PROSE_MIN_WORDS = 3
 _EQ_PROSE_MIN_ALPHA_RATIO = 0.6
 _EQ_PROSE_MIN_LONG_WORD_RATIO = 0.5
@@ -2015,6 +2016,8 @@ def _looks_like_prose(text: str) -> bool:
 
 
 def _is_wordy(text: str) -> bool:
+    if len(_CJK_LETTER_RE.findall(text)) > max(4, len(re.findall(r"[^\W\d_]", text)) / 2):
+        return True
     words = text.split()
     if len(words) < _EQ_PROSE_MIN_WORDS:
         return False
@@ -2138,7 +2141,7 @@ def _formula_lines(number: tuple, group: set, column: Dict[tuple, List[float]], 
 
     main = [ln for ln in column if beside(number, ln, _EQ_ABSORB_MIN_VOVERLAP)]
     first = min(ln[0] for ln in group)
-    left = min(ln[0] for ln in (group.intersection(main) - {number} or group))
+    left = min(ln[0] for ln in (group.intersection(main) - {number} or set(main) - {number} or group))
     prose = []
     for ln in column:
         if ln not in main and _has_phrase(texts[ln]) and ln[0] < number[2]:
@@ -2146,9 +2149,9 @@ def _formula_lines(number: tuple, group: set, column: Dict[tuple, List[float]], 
             if begin <= left + 2 and end > first:
                 prose.append(ln)
     begins = {(other, p) for p in prose for other in column if beside(p, other)}
-    prose += [ln for ln in group if ln not in main and ln[0] < left - 2 and any(
+    prose += [ln for ln in group if ln not in main and ln[0] < left - 2 and (_CJK_LETTER_RE.match(texts[ln]) or any(
         -2 <= ln[0] - other[0] <= (30 if _LIST_MARKER_RE.match(texts[other]) else 2)
-        and (_SENTENCE_START_RE.match(texts[ln]) or _vertical_gap(column[p], column[ln]) <= 4) for other, p in begins)]
+        and (_SENTENCE_START_RE.match(texts[ln]) or _vertical_gap(column[p], column[ln]) <= 4) for other, p in begins))]
 
     def outside(ln: tuple) -> bool:
         return ln not in main and any(
@@ -2158,7 +2161,7 @@ def _formula_lines(number: tuple, group: set, column: Dict[tuple, List[float]], 
     top, bottom = min(column[ln][1] for ln in lines), max(column[ln][3] for ln in lines)
     # "if the neuron spikes" reads like prose, but it stands between the formula and its number.
     return lines + [ln for ln in column if ln not in group and not outside(ln)
-                    and left < ln[0] and ln[2] < number[0] and top <= middle[ln] <= bottom]
+                    and left <= ln[0] and ln[2] < number[0] and top <= middle[ln] <= bottom]
 
 
 def _vertical_overlap_ratio(a: list, b: list) -> float:
