@@ -10,7 +10,7 @@ from typing import Literal
 
 CitationStyle = Literal['bracket', 'superscript', 'author-year']
 
-_DASH = r'[-–—‑−]'
+_DASH = r'[-–—‑−~∼〜]'
 
 # Chinese and Japanese papers print "［１，３－５］", too.
 HALF_WIDTH = {code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}
@@ -24,10 +24,13 @@ _BRACKET = re.compile(
 
 # ponytail: plain text has no font size, so "conv1" also looks like a superscript here. Only
 # documents whose bibliography matches this style use it, and the viewer checks the glyph size.
+_NO_CITATION = ''.join(rf'(?<!{word})' for word in (r'Fig\.', r'Figs\.', r'Eq\.', r'Eqs\.', r'Sec\.', r'Tab\.', r'Ref\.', r'No\.', '식', '그림', '표', '[式図表]'))
 _SUPERSCRIPT = re.compile(
-    r'(?:(?<=[a-z]{2})|(?<=[)\]”’"])|(?<=[^\d\s][.,;:]))'
-    r'(?<!Fig\.)(?<!Figs\.)(?<!Eq\.)(?<!Eqs\.)(?<!Sec\.)(?<!Tab\.)(?<!Ref\.)(?<!No\.)'
-    rf'(\d{{1,3}}(?:(?:,|{_DASH})\d{{1,3}})*)(?=[\s.,;:)\]]|$)')
+    r'(?:(?<=[a-z]{2})|(?<=[)\]”’"])|(?<=[^\d\s][.,;:]))' + _NO_CITATION +
+    rf'(\d{{1,3}}(?:(?:,|{_DASH})\d{{1,3}})*)(?=[\s.,;:)\]]|$)'
+    # Korean and Japanese journals raise "(1)", "(4~6)" or "1),2)".
+    r'|(?:(?<=[a-z]{2})|(?<=[가-힣\u3041-\u30ff\u3400-\u9fff”’"])|(?<=[^\d\s][.,;:]))' + _NO_CITATION +
+    rf'(\(?\d{{1,3}}\)?(?:(?:,\s?|{_DASH})\(?\d{{1,3}}\)?)*(?<=\)))')
 
 # PDFs often keep an accent as its own character next to the letter: "Aky¨urek".
 _ACCENTS = '¨´`ˇ˜¸ˆ˚˘˙˝˛̀-ͯ'
@@ -151,7 +154,7 @@ def citation_matches(text: str, style: CitationStyle | None = None) -> Iterator[
             yield match.start(), match.end(), keys
     if style == 'superscript':
         for match in _SUPERSCRIPT.finditer(text):
-            yield match.start(), match.end(), _number_keys(match[1])
+            yield match.start(), match.end(), _number_keys(re.sub(r'[()]', '', match[0]))
     if style in (None, 'author-year'):
         yield from _author_year_matches(text)
 

@@ -90,7 +90,7 @@ not answer within six minutes on a busy machine.
 ## Finding the citations
 
 `reference_parser.py` reads the bibliography in several ways and keeps the reading
-that the body cites most. It supports numbers in brackets, superscripts, names with
+that the body cites most. It supports numbers in brackets, superscripts such as "3" or "(3)", names with
 years, numbered lists that the body cites by name and year, lists in several parts
 and lists without a heading, which are searched by their shape up to the end of the
 document. `citation_matching.py` finds the citations in the extracted text and
