@@ -59,9 +59,10 @@ def unindexed_documents(docs: Sequence[dict]) -> list[dict]:
 
 def _plain_pages(pdf_path: str) -> list[dict]:
     import fitz
+    from services.pdf_readable import readable
     with fitz.open(pdf_path) as pdf:
         return [{"page_num": number, "text": "\n\n".join(
-            block[4].strip() for block in page.get_text("blocks") if block[6] == 0)}
+            block[4].strip() for block in readable(page).get_text("blocks") if block[6] == 0)}
             for number, page in enumerate(pdf, 1)]
 
 

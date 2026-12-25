@@ -99,9 +99,10 @@ def _mineru_language(pdf_path: str, source_language: str | None) -> str:
         return _MINERU_LANGUAGES.get(source_language, "latin")
     import fitz
     from services.ocr_language import text_model
+    from services.pdf_readable import readable
     try:
         with fitz.open(pdf_path) as doc:
-            pages = [doc[index].get_text() for index in range(min(len(doc), 20))]
+            pages = [readable(doc[index]).get_text() for index in range(min(len(doc), 20))]
     except Exception:  # the worker reports an unreadable file
         return "en"
     text = "".join(pages)

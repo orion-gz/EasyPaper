@@ -445,18 +445,13 @@ def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict
     # 전부 버린다. 블록 분할/정렬 결과는 "blocks" 모드와 동일함을 확인했으므로
     # (같은 sort=True 옵션, 같은 bbox), 기존 2단 레이아웃 감지/정렬 함수는
     # bbox 튜플 형태만 맞춰주면 그대로 재사용할 수 있다.
-    from services.pdf_text_recovery import needs_text_recovery, recover_text, TextRecoveryError
+    from services.pdf_text_recovery import needs_text_recovery, recover_text, text_layer, TextRecoveryError
     extra = {}
     if needs_text_recovery(page):
         try:
             raw = recover_text(page, recovery_context if recovery_context is not None else {})
             from services.pdf_layout import native_blocks
-            extra = {"text_recovery": "ocr", "_layout_native": native_blocks(page, raw), "text_layer": [
-                {"text": span["text"], "bbox": list(span["bbox"]),
-                 "hasEOL": index == len(line["spans"]) - 1}
-                for block in raw["blocks"] for line in block.get("lines", [])
-                for index, span in enumerate(line["spans"]) if span["text"].strip()
-            ]}
+            extra = {"text_recovery": "ocr", "_layout_native": native_blocks(page, raw), "text_layer": text_layer(raw)}
             figure_rects = []
         except TextRecoveryError as exc:
             return {"page_num": page_num, "text": "", "blocks": [], "word_count": 0,

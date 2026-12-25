@@ -2,10 +2,18 @@
 
 Some PDFs contain visible glyphs but no Unicode mapping. Interpreting their CID
 numbers as Unicode can produce plausible Greek, Arabic, or other unrelated text.
-EasyPaper checks extraction with `TEXT_CID_FOR_UNKNOWN_UNICODE` disabled and uses
-local Tesseract OCR for pages with substantial unmapped text. The original PDF is
-not modified or uploaded to an OCR service. Translation and the selectable viewer
-layer share the recovered text and its page coordinates.
+EasyPaper checks extraction with `TEXT_CID_FOR_UNKNOWN_UNICODE` disabled. The
+original PDF is not modified or uploaded to an OCR service. Translation and the
+selectable viewer layer share the recovered text and its page coordinates.
+
+macOS drops the Unicode mapping of Chinese, Japanese and Korean fonts when it saves
+a PDF again, but the letters often keep the numbers of Adobe's character collection
+for the language (Adobe-Japan1, -GB1, -CNS1 or -Korea1). When the text of such fonts
+makes sense in one of these collections, because the characters that every text of
+the language repeats make up at least a fifth of it, it is read exactly and at once.
+
+Pages with other substantial unmapped text, and scans, are read by local Tesseract
+OCR.
 
 Tesseract runs as a program of its own, so the server keeps answering while a page
 is read. Its layout analysis separates columns and paragraphs.

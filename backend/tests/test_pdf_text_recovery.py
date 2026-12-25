@@ -313,11 +313,11 @@ def test_rebuilt_cache_corrects_old_greek_detection(isolated_dirs, tmp_path, mon
 
 
 @pytest.mark.skipif(not os.environ.get("EASYPAPER_TEST_JAPANESE_PDF"), reason="User PDF is not redistributed")
-def test_linux_textbook_real_ocr():
+def test_linux_textbook_needs_no_ocr(monkeypatch):
     from services.languages import detect_document_language
+    monkeypatch.setattr(recovery, "recover_text", lambda *_args: pytest.fail("OCR was used"))
     with fitz.open(os.environ["EASYPAPER_TEST_JAPANESE_PDF"]) as doc:
         assert recovery.needs_text_recovery(doc[10])
         result = _extract_page(doc[10], 11)
-    assert result["text_recovery"] == "ocr"
     assert "Linux" in result["text"] and "基本ソフト" in result["text"]
     assert detect_document_language([result])["language"] == "ja"

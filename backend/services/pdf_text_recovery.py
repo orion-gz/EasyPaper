@@ -32,6 +32,12 @@ def needs_text_recovery(page: fitz.Page) -> bool:
     return visible.count("\ufffd") >= 3 and visible.count("\ufffd") / len(visible) >= 0.02
 
 
+def text_layer(raw: dict) -> list[dict]:
+    """The text of a page for the viewer, which cannot read it from the file."""
+    lines = [[span for span in line["spans"] if span["text"].strip()] for block in raw["blocks"] for line in block.get("lines", [])]
+    return [{"text": span["text"], "bbox": list(span["bbox"]), "hasEOL": span is line[-1]} for line in lines for span in line]
+
+
 def _ocr_config() -> tuple[str, list[str]]:
     try:
         result = subprocess.run(["tesseract", "--list-langs"], capture_output=True,
