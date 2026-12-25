@@ -143,7 +143,76 @@ def test_korean_body_sentences_are_not_captions(text):
     assert _match_label_from_caption_text(text)[0] is None
 
 
+@pytest.mark.parametrize("caption,label", [
+    ("図2: Fタームの付与根拠箇所の例", "Figure 2"),
+    ("図１：提案手法の構成", "Figure 1"),
+    ("図 1 提案手法の構成", "Figure 1"),
+    ("図 2-1　システムの概要", "Figure 2-1"),
+    ("表3", "Table 3"),
+    ("表１　実験結果", "Table 1"),
+    ("图１　深度学习发展历史", "Figure 1"),
+    ("图 3 卷积与池化操作示意图", "Figure 3"),
+    ("圖 4. 系統架構", "Figure 4"),
+    ("表 2 比较结果", "Table 2"),
+    ("图 5 中国人口分布", "Figure 5"),
+    ("Ｆｉｇ．３　Ｔｈｅｉｌｌｕｓｔｒａｔｉｏｎ", "Figure 3"),
+    ("Ｔａｂｌｅ　２　Ｒｅｓｕｌｔｓ", "Table 2"),
+    ("［図1］ 提案手法", "Figure 1"),
+    ("(그림1) Image generators with CIPS", "Figure 1"),
+    ("(표 2) 실험 결과", "Table 2"),
+    ("（图１）系统结构", "Figure 1"),
+    ("（表２）　実験結果", "Table 2"),
+])
+def test_chinese_japanese_and_bracketed_captions_are_labelled(caption, label):
+    from services.pdf_parser import _match_label_from_caption_text
+    assert _match_label_from_caption_text(caption)[0] == label
+
+
+@pytest.mark.parametrize("text", [
+    "図1に示すように，提案手法は二つの部分からなる．",
+    "図 1 に示す．",
+    "図2(a)は誤差の変化を表す．",
+    "表3 は，ポジティブとネガティブの文章を表す．",
+    "表5 から表9 に，各手法の結果を示す．",
+    "表10 に，提案手法の結果を示す．",
+    "図1，図2に示す．",
+    "图1中的空心圆圈表示深度学习的发展．",
+    "图 1 中的空心圆圈",
+    "图1所示的结构",
+    "图 2 给出了网络的结构．",
+    "图 2 展示了网络的结构．",
+    "表 2 列出了实验结果．",
+    "表 1 和表 2 比较了两种方法．",
+    "图 3 为网络结构．",
+    "表示1",
+    "(그림 1)과 같이 구성하였다.",
+    "(그림 1)은 구조를 보여준다.",
+    "(그림 1). 따라서 구조가 단순하다.",
+    "(그림 1)",
+    "(图1)所示的结构",
+    "(図1)に示す．",
+    "(Figure 1) We show the model.",
+])
+def test_chinese_and_japanese_body_sentences_are_not_captions(text):
+    from services.pdf_parser import _match_label_from_caption_text
+    assert _match_label_from_caption_text(text)[0] is None
+
+
+def test_a_reference_in_brackets_inside_a_paragraph_is_no_caption(tmp_path):
+    from services.pdf_parser import _find_page_captions
+    path = tmp_path / "brackets.pdf"
+    with fitz.open() as doc:
+        page = doc.new_page(width=500, height=500)
+        page.insert_text((60, 100), ["제안하는 방법의 전체 구조는 다음과 같이", "(그림 1) 모델 구조와 학습 과정으로 나뉜다."], fontname="korea", fontsize=10)
+        page.insert_text((60, 300), "(그림 2) 모델 구조", fontname="korea", fontsize=10)
+        doc.save(path)
+    with fitz.open(path) as doc:
+        assert [c["label"] for c in _find_page_captions(doc[0])] == ["Figure 2"]
+
+
 @pytest.mark.parametrize("text,role", [
+    ("表1：実験対象のテーマとその統計値", "caption"),
+    ("表1 に示すように，複数の技術分野がある．", "body"),
     ("표 1. 데이터셋별 정확도", "caption"),
     ("[표 1] 데이터셋별 정확도", "caption"),
     ("<그림 2-1> 연구 모형", "caption"),

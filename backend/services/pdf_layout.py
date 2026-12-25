@@ -22,12 +22,14 @@ DIRECTIONS = {"ltr", "rtl", "vertical-rl", "vertical-lr"}
 SEPARATE = {"figure", "table", "equation", "caption", "footnote", "header", "footer", "page_number", "label"}
 
 
-_ROMAN_CHARS = {code: unicodedata.normalize("NFKC", chr(code)).upper() for code in range(0x2160, 0x2180)}
+_ASCII_FORMS = {code: unicodedata.normalize("NFKC", chr(code)).upper() for code in range(0x2160, 0x2180)}
+_ASCII_FORMS |= {0xFF01 + i: 0x21 + i for i in range(94)}
 
 
-def ascii_roman(text):
-    """Write the single-character Roman numerals of Korean theses with letters: "표 Ⅳ-1" is "표 IV-1"."""
-    return text.translate(_ROMAN_CHARS)
+def ascii_forms(text):
+    """Write the full-width characters of Chinese and Japanese papers, "表１", as "表1", and the single-character
+    Roman numerals of Korean theses, "표 Ⅳ-1", as "표 IV-1"."""
+    return text.translate(_ASCII_FORMS)
 
 
 def normalized(text):

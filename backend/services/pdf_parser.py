@@ -8,7 +8,7 @@ from functools import lru_cache
 from html import unescape
 from typing import List, Dict, Any, Optional, Sequence, Tuple
 
-from services.pdf_layout import EQUATION_TAG_RE, ascii_roman
+from services.pdf_layout import EQUATION_TAG_RE, ascii_forms
 from services.pdf_paragraphs import flow_text, is_mark, join_lines, line_break, texts_in_boxes
 from services.pdf_readable import readable
 
@@ -1252,24 +1252,29 @@ _ROMAN_NUMERAL_RE = r"(?=[MDCLXVI])M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:
 # 대소문자를 구분해야 하므로 (?-i:...)로 지역 범위에서 대소문자 구분을 켠다.
 # 한국어 캡션은 구두점 없이 한글 제목이 이어지거나("표 1 실험 결과") 번호를 괄호로
 # 감싼다("[표 1] 실험 결과", "<그림 2-1> 모형"). 번호 뒤에 조사가 오면 본문 문장이다
-# ("표 1은 ...", "[그림 1]과 같이"). 둥근 괄호는 본문 참조 "(Figure 1)"과 구분되지
-# 않아 인정하지 않는다.
+# ("표 1은 ...", "[그림 1]과 같이"). 일본어·중국어 캡션도 같은 규칙을 따른다("図１　提案手法",
+# "图 1 网络结构"). 번호 뒤의 히라가나와 "给出", "所示" 같은 말은 본문 문장이라는 뜻이다.
+# 둥근 괄호는 본문 참조 "(Figure 1)"과 구분되지 않으므로, 한·중·일 논문에서 괄호 바로 뒤에
+# 제목이 이어질 때("(그림 1) 시스템 구조")만 인정한다.
 _CAPTION_PARTICLE_RE = (
-    r"(?:(?:에서|에|까지|부터|으로|로|과|와|보다|처럼)(?:은|는|도|만|의)?"
+    r"(?:(?:(?:에서|에|까지|부터|으로|로|과|와|보다|처럼)(?:은|는|도|만|의)?"
     r"|은|는|이|가|을|를|의|도|만|및|참[조고])(?![가-힣])"
+    r"|[所给給为為是和与與及的]|中[的,给給展显顯列可]|展示|[显顯]示|列出|表[示明]|[描概]述|反映|可[以知见見]|参[照考])"
 )
+_CAPTION_TITLE_RE = rf"(?:(?-i:[A-Z0-9])|(?!{_CAPTION_PARTICLE_RE})[가-힣\u30a1-\u30ff\u3400-\u9fff])"
 _CAPTION_FOLLOW_RE = (
     r"(?=\s*(?:[:.\-–—*|♦]|$|(?-i:[A-Z0-9]))"
-    rf"|\s+(?!{_CAPTION_PARTICLE_RE})[가-힣]"
-    rf"|\s*[\]>〉》】]\s*(?:[:.\-–—*|♦]|$|(?-i:[A-Z0-9])|(?!{_CAPTION_PARTICLE_RE})[가-힣]))"
+    rf"|\s+{_CAPTION_TITLE_RE}"
+    rf"|\s*[\]>〉》】]\s*(?:[:.\-–—*|♦]|$|{_CAPTION_TITLE_RE}))"
 )
 # Keep appendix identifiers distinct from subfigure suffixes and Roman numerals.
 _CAPTION_NUMBER_RE = rf"(?:(?:{_ROMAN_NUMERAL_RE}[.．\-‐‑–—−:_]|[A-Z][.．\-‐‑–—−:_]?)?\d+(?:[.．\-‐‑–—−:_]\d+)*|{_ROMAN_NUMERAL_RE}(?![A-Z]))"
 _CAPTION_SUBFIG_RE = r"(?:[A-Z](?![A-Z0-9]|\.\d)|\s*\(\s*[A-Z](?:\s*[-–—,]\s*[A-Z])*\s*\))"
 _CAPTION_RE = re.compile(
-    rf"^\s*(?:[\[<〈《【]\s*)?(Fig(?:ure)?|그림|Tab(?:le)?|표)[.．]?\s*({_CAPTION_NUMBER_RE})(?![.．‐‑–—−:_-]\d)"
+    rf"^\s*(?:[\[<〈《【]\s*)?(Fig(?:ure)?|그림|[図图圖]|Tab(?:le)?|[표表])[.．]?\s*({_CAPTION_NUMBER_RE})(?![.．‐‑–—−:_-]\d)"
     rf"(?:{_CAPTION_SUBFIG_RE})?(?![A-Z0-9]|[.．‐‑–—−:_-]\d){_CAPTION_FOLLOW_RE}", re.IGNORECASE
 )
+_ROUND_CAPTION_RE = re.compile(rf"^\s*\(\s*((?:그림|[図图圖표表])[^()]*)\)(?=\s*{_CAPTION_TITLE_RE})")
 # 수식 번호: 줄 끝에 "(3)"처럼 소괄호 숫자(또는 로마 숫자)만 단독으로 오는 경우만
 # 인정한다. 인용 연도("...(2020)")와 헷갈리지 않도록 자릿수를 1~3자리로 제한한다
 # (수식 번호가 999개를 넘는 논문은 사실상 없음. 반면 연도는 항상 4자리라 자동으로
@@ -1504,14 +1509,26 @@ def _normalize_caption_number(number: str) -> str:
     return re.sub("[‐‑–—−]", "-", number.upper()).replace("．", ".")
 
 
-def _match_label_from_caption_text(caption_text: Optional[str]) -> "tuple[Optional[str], Optional[str]]":
-    if not caption_text:
-        return None, None
-    m = _CAPTION_RE.match(ascii_roman(re.sub(r"\*+", "", caption_text)))
+def _caption_label(text: str) -> Optional[str]:
+    """The label of the caption that begins with this text, "Figure 1" for "그림 1. ...", "[図１] ..." and "(图1) ..."."""
+    m = _CAPTION_RE.match(_ROUND_CAPTION_RE.sub(r"[\1]", ascii_forms(re.sub(r"\*+", "", text))))
+    # 로마 숫자 대안 분기(_ROMAN_NUMERAL_RE)는 lookahead만으로는 빈 문자열
+    # 매칭을 완전히 막지 못한다 - "Table Introduction..."처럼 로마 숫자
+    # 글자(I/V/X/L/C/D/M)로 시작하는 일반 단어가 뒤따르면 숫자 그룹이
+    # 빈 문자열로 매칭되고도 \b 경계 조건은 통과해버린다. group(2)가
+    # 비어 있으면 실제 캡션이 아니므로 명시적으로 걸러낸다.
     if not m or not m.group(2):
-        return None, None
-    kind = "Figure" if m.group(1).lower() in {"fig", "figure", "그림"} else "Table"
-    return f"{kind} " + _normalize_caption_number(m.group(2)), caption_text[:2000]
+        return None
+    # 로마 숫자는 대소문자 상관없이 매칭되지만("fig. iv"도 허용), 프론트엔드의
+    # 본문 참조 매칭과 항상 같은 대문자 표기로 라벨을 맞춰야 한다(대문자
+    # 로마 숫자가 관례이므로 digit은 그대로 두고 로마 숫자만 사실상 영향받음).
+    kind = "Table" if re.match("tab|[표表]", m.group(1), re.I) else "Figure"
+    return f"{kind} {_normalize_caption_number(m.group(2))}"
+
+
+def _match_label_from_caption_text(caption_text: Optional[str]) -> "tuple[Optional[str], Optional[str]]":
+    label = _caption_label(caption_text or "")
+    return label, caption_text[:2000] if label else None
 
 
 def _equation_label(text: str) -> Optional[str]:
@@ -1736,29 +1753,17 @@ def _find_page_captions(page: "fitz.Page") -> List[Dict[str, Any]]:
         plain_line_texts = [re.sub(r"\*+", "", t) for t in line_texts]
         starts = []
         for i, plain_text in enumerate(plain_line_texts):
-            if not plain_text:
+            label = _caption_label(plain_text)
+            if not label:
                 continue
-            m = _CAPTION_RE.match(ascii_roman(plain_text))
-            # 로마 숫자 대안 분기(_ROMAN_NUMERAL_RE)는 lookahead만으로는 빈 문자열
-            # 매칭을 완전히 막지 못한다 - "Table Introduction..."처럼 로마 숫자
-            # 글자(I/V/X/L/C/D/M)로 시작하는 일반 단어가 뒤따르면 숫자 그룹이
-            # 빈 문자열로 매칭되고도 \b 경계 조건은 통과해버린다. group(2)가
-            # 비어 있으면 실제 캡션이 아니므로 명시적으로 걸러낸다.
-            if not m or not m.group(2):
-                continue
-            if i and _SENTENCE_BEFORE_REFERENCE_RE.search(plain_line_texts[i - 1]):
+            if i and (_SENTENCE_BEFORE_REFERENCE_RE.search(plain_line_texts[i - 1]) or plain_text[0] in "(（"):
                 continue
             # 한 블록에서 캡션은 한 번만 인정한다(이후 줄은 그 캡션의 본문). 나란히 놓인 두 그림의
             # 한 줄짜리 캡션만은 같은 높이에서 시작하면서 한 블록으로 묶여 나온다.
             if starts and abs(lines[i]["bbox"][1] - lines[starts[0][0]]["bbox"][1]) > 3:
                 continue
-            starts.append((i, m))
-        for (i, m), end in zip(starts, [i for i, _ in starts[1:]] + [len(lines)]):
-            kind = "Figure" if m.group(1).lower() in {"fig", "figure", "그림"} else "Table"
-            # 로마 숫자는 대소문자 상관없이 매칭되지만("fig. iv"도 허용), 프론트엔드의
-            # 본문 참조 매칭과 항상 같은 대문자 표기로 라벨을 맞춰야 한다(대문자
-            # 로마 숫자가 관례이므로 digit은 그대로 두고 로마 숫자만 사실상 영향받음).
-            number = _normalize_caption_number(m.group(2))
+            starts.append((i, label))
+        for (i, label), end in zip(starts, [i for i, _ in starts[1:]] + [len(lines)]):
             caption_lines = lines[i:end]
             caption_text = " ".join(t for t in line_texts[i:end] if t).strip()
             # bbox는 매칭된 첫 줄이 아니라, caption_text와 마찬가지로 블록 끝까지
@@ -1774,7 +1779,7 @@ def _find_page_captions(page: "fitz.Page") -> List[Dict[str, Any]]:
             bx1 = max(ln["bbox"][2] for ln in caption_lines)
             by1 = max(ln["bbox"][3] for ln in caption_lines)
             captions.append({
-                "label": f"{kind} {number}",
+                "label": label,
                 "bbox": (bx0, by0, bx1, by1),
                 "text": caption_text[:2000],
             })

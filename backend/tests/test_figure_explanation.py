@@ -589,6 +589,32 @@ def test_collect_figure_contexts_reads_korean_table_and_equation_references():
     assert quotes("Equation 9") == []
 
 
+def test_collect_figure_contexts_reads_chinese_and_japanese_references():
+    from services.figure_explanation import collect_figure_contexts
+
+    pages = [{"page_num": 1, "text": "\n\n".join([
+        "深度学习发展历史如图１所示。",
+        "前向传播公式如式（４）～（６）所示。",
+        "由公式(9)可知，结果见表2、3。",
+        "図 8（ａ）および 10 に学習曲線を示す。",
+        "数式(11)と(12)を用いる。",
+        "学習率は 10⁻³ とする（表７）。",
+        "本文は代表 1 名が発表 1 件を行い，方式 9 と图20个を比べた。",
+    ])}]
+
+    def quotes(label):
+        return [item["quote"] for item in collect_figure_contexts(pages, label)]
+
+    assert quotes("Figure 1") == ["深度学习发展历史如图1所示。"]
+    assert all("(4)~(6)" in quotes(f"Equation {n}")[0] for n in (4, 5, 6))
+    assert len(quotes("Equation 9")) == 1 and "公式(9)" in quotes("Equation 9")[0]
+    assert quotes("Table 2") == quotes("Table 3") and len(quotes("Table 3")) == 1
+    assert quotes("Figure 8") == quotes("Figure 10") and len(quotes("Figure 10")) == 1
+    assert quotes("Equation 11") == quotes("Equation 12") and len(quotes("Equation 12")) == 1
+    assert quotes("Table 7") == ["学習率は 10⁻³ とする(表7)。"]
+    assert not quotes("Table 1") and not quotes("Figure 20")
+
+
 def test_collect_figure_contexts_filters_markdown_bold_sentinel_and_single_newline_captions():
     from services.figure_explanation import collect_figure_contexts
 
