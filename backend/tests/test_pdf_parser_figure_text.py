@@ -136,7 +136,7 @@ def test_shaded_cells_of_a_table_are_no_panel_of_the_figure_below_it(tmp_path):
     path = tmp_path / "shaded.pdf"
     with fitz.open() as doc:
         page = doc.new_page(width=595, height=842)
-        page.insert_text((100, 90), "Table 1: Results.", fontsize=9)
+        page.insert_text((100, 88), "Table 1: Results.", fontsize=9)
         for y in (100, 115, 200):
             page.draw_line((100, y), (400, y))
         page.draw_rect((150, 160, 350, 195), color=(1, .8, .6), fill=(1, .8, .6))

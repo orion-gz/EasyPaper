@@ -1795,20 +1795,30 @@ def _find_page_captions(page: "fitz.Page") -> List[Dict[str, Any]]:
     return captions
 
 
+def _caption_distance(rect: list, box: Sequence[float], above: bool) -> Optional[float]:
+    """How far a caption stands above or below a rectangle, None if it does not belong there.
+
+    It can be a little inside at this edge: the hidden background of a drawing can reach over the caption, and some
+    papers print the caption in the box of the figure."""
+    if min(rect[2], box[2]) <= max(rect[0], box[0]):
+        return None
+    gap = rect[1] - box[3] if above else box[1] - rect[3]
+    return gap if -min(30.0, (rect[3] - rect[1]) * 0.35) <= gap <= 40 else None
+
+
 def _match_caption_for_rect(
     rect: list, captions: List[Dict[str, Any]], table_caption_below: bool = False,
     figure_caption_above: bool = False,
 ) -> Dict[str, Any]:
     """
     주어진 이미지/테이블 사각형과 가장 가까운 캡션을 찾아 라벨+전문을 반환합니다.
-    캡션은 보통 그림 바로 아래에 위치하므로(Figure는 항상 이 방향으로 고정),
-    표는 문서 전체에서 통일된 한쪽 방향(table_caption_below로 결정)에 있다고
-    보고, 상하 인접 캡션 중 그 방향에 맞고 가로 범위가 겹치는 것들 가운데
+    그림과 표의 캡션은 각각 문서 전체에서 통일된 한쪽 방향에 있다고 보고,
+    상하 인접 캡션 중 그 방향에 맞고 가로 범위가 겹치는 것들 가운데
     세로 거리가 가장 짧은 것을 채택합니다.
 
-    Table 방향은 이 함수를 사각형 하나하나에 대해 호출할 때마다 다시 판단하지
-    않고, extract_pdf_images가 문서 전체를 훑어 _resolve_table_caption_direction()으로
-    미리 확정한 값을 table_caption_below로 넘겨받아 고정으로 쓴다. 사각형 단위로
+    방향은 이 함수를 사각형 하나하나에 대해 호출할 때마다 다시 판단하지
+    않고, extract_pdf_images가 문서 전체를 훑어 _caption_sides()로 미리 확정한
+    값을 넘겨받아 고정으로 쓴다. 사각형 단위로
     "관례 방향 우선 시도 후 실패하면 반대 방향도 허용" 식으로 처리했던 이전
     구현은, 표가 여러 개 연속으로 배치된 문서(캡션이 표 아래에 오는 문서)에서
     특정 표(예: Table 9)가 자기 위에 있는 "이전 표(Table 8)의 캡션"을 - 그
@@ -1832,56 +1842,20 @@ def _match_caption_for_rect(
     보고 인정하되, 이후 크롭 시 캡션 줄을 침범하지 않도록 clip_y0/clip_y1로
     잘라낼 경계를 함께 반환한다.
     """
-    x0, y0, x1, y1 = rect
-    edge_margin = min(30.0, (y1 - y0) * 0.35)
     best = None
     for cap in captions:
-        cx0, cy0, cx1, cy1 = cap["bbox"]
-        # 가로 방향 겹침 여부 확인 (캡션이 그림/표 폭 범위와 어느 정도 겹쳐야 함)
-        overlap = min(x1, cx1) - max(x0, cx0)
-        if overlap <= 0:
-            continue
-        is_table_caption = cap["label"].startswith("Table")
-        # 이 캡션 종류가 이 방향(위/아래)에서 유효한지 여부. Table은 확정된
-        # 문서 전체 관례(table_caption_below)를 따르고, Figure는 레이아웃 모델의 상자로
-        # "위"라고 확인된 문서(figure_caption_above)가 아니면 "아래"만 허용한다.
-        valid_above = (not table_caption_below) if is_table_caption else figure_caption_above
-        valid_below = not valid_above
-        clip_y0 = None
-        clip_y1 = None
-        if cy1 <= y0:
-            # 캡션이 사각형 위에 있는 경우
-            if not valid_above:
-                continue
-            dist = y0 - cy1
-        elif cy0 >= y1:
-            # 캡션이 사각형 아래에 있는 경우
-            if not valid_below:
-                continue
-            dist = cy0 - y1
-        elif cy1 <= y0 + edge_margin:
-            # 사각형 상단 가장자리 부근까지 캡션이 파고든 경우 - 사실상 바로
-            # 위에 있는 캡션으로 보고 인정하되, 캡션 끝 지점에서 잘라낸다
-            if not valid_above:
-                continue
-            dist = 0.0
-            clip_y0 = cy1
-        elif cy0 >= y1 - edge_margin:
-            if not valid_below:
-                continue
-            dist = 0.0
-            clip_y1 = cy0
-        else:
-            continue  # 사각형 중심부까지 깊이 겹치는 캡션은 대상에서 제외
-        if dist > 40.0:
-            continue
-        if best is None or dist < best["dist"]:
+        # Table은 확정된 문서 전체 관례(table_caption_below)를 따르고, Figure는 "위"라고
+        # 확인된 문서(figure_caption_above)가 아니면 "아래"만 허용한다.
+        above = (not table_caption_below) if cap["label"].startswith("Table") else figure_caption_above
+        dist = _caption_distance(rect, cap["bbox"], above)
+        if dist is not None and (best is None or dist < best["dist"]):
+            _, top, _, bottom = cap["bbox"]
             best = {
                 "label": cap["label"],
                 "text": cap["text"],
                 "dist": dist,
-                "clip_y0": clip_y0,
-                "clip_y1": clip_y1,
+                "clip_y0": bottom if above and bottom > rect[1] else None,
+                "clip_y1": top if not above and top < rect[3] else None,
             }
     if best is None:
         return {"label": None, "text": None, "clip_y0": None, "clip_y1": None}
@@ -1914,24 +1888,10 @@ def _resolve_table_caption_direction(
         for page_idx, (page_captions, merged_rects) in enumerate(pages_data):
             table_caps = [c for c in page_captions if c["label"].startswith(kind)]
             for ci, cap in enumerate(table_caps):
-                cx0, cy0, cx1, cy1 = cap["bbox"]
                 for ri, r in enumerate(merged_rects):
-                    rx0, ry0, rx1, ry1 = r
-                    overlap = min(cx1, rx1) - max(cx0, rx0)
-                    if overlap <= 0:
-                        continue
-                    if prefer_below:
-                        # 캡션이 사각형 아래 => 사각형이 캡션보다 위
-                        if ry1 > cy0:
-                            continue
-                        dist = cy0 - ry1
-                    else:
-                        if ry0 < cy1:
-                            continue
-                        dist = ry0 - cy1
-                    if dist > 40.0:
-                        continue
-                    candidates.append((dist, page_idx, ci, ri))
+                    dist = _caption_distance(r, cap["bbox"], not prefer_below)
+                    if dist is not None:
+                        candidates.append((dist, page_idx, ci, ri))
 
         candidates.sort(key=lambda t: t[0])
         used_caps = set()
@@ -1960,6 +1920,12 @@ def _resolve_table_caption_direction(
     if below_matched == 0:
         return False  # 판단 근거가 전혀 없으면 기본값(위쪽) 유지
     return below_dist < above_dist
+
+
+def _caption_sides(pages_data: "List[tuple[List[Dict[str, Any]], List[list]]]") -> Dict[str, bool]:
+    """On which side of its tables and figures a paper prints the captions."""
+    return {"table_caption_below": _resolve_table_caption_direction(pages_data),
+            "figure_caption_above": not _resolve_table_caption_direction(pages_data, "Figure")}
 
 
 # 수식 번호가 매겨진 텍스트 줄을 중심으로 같은 수식에 속할 만한 이웃 줄을
@@ -2755,10 +2721,12 @@ def _group_rects_by_caption(
                 still_unlabeled.append(u)
         unlabeled_rects = still_unlabeled
 
-    # 4-2. 그림과 캡션 사이의 줄은 "(a) ..." 같은 패널 제목이다.
+    # 4-2. 여백은 캡션에서 끝난다. 아래 캡션과의 사이에 있는 줄은 "(a) ..." 같은 패널 제목이나 표의 주석이다.
     for label, g in label_groups.items():
         rect, caption = g["rect"], caption_boxes.get(label)
-        if not label.startswith("Figure") or not caption or caption[1] < rect[3]:
+        if caption and caption[3] <= rect[1]:
+            g["caption_bottom"] = caption[3]
+        if not caption or caption[1] < rect[3]:
             continue
         g["caption_top"] = caption[1]
         titles = [ln for ln in lines if rect[3] - 2 <= ln[1] and ln[3] <= caption[1] + 2
@@ -2800,11 +2768,11 @@ def _find_page_visuals(page: "fitz.Page", drawings: List[dict], captions: List[D
 
 
 def _group_with_labels(rects: List[list], panels: List[list], captions: List[Dict[str, Any]], lines: Sequence[tuple],
-                       around: tuple, *, table_caption_below: bool) -> tuple:
+                       around: tuple, sides: Dict[str, bool]) -> tuple:
     """_group_rects_by_caption() with the labels around each figure, which `around` holds as surroundings() and
     _find_page_visuals() return them."""
     labels, walls, pieces = around
-    options = {"table_caption_below": table_caption_below, "lines": lines}
+    options = {**sides, "lines": lines}
     groups, unlabeled = _group_rects_by_caption(rects + panels, captions, **options)
 
     def grow(boxes):
@@ -2823,7 +2791,12 @@ def _group_with_labels(rects: List[list], panels: List[list], captions: List[Dic
         groups.update(found)
         add_labels(list(found))
     frames = [g["rect"] for name, g in groups.items() if name.startswith("Figure")]
-    return groups, [rect for rect in unlabeled if not _rect_mostly_inside_any(*rect, frames)]
+    unlabeled = [rect for rect in unlabeled if not _rect_mostly_inside_any(*rect, frames)]
+    # A single caption can stand on the other side than the rest of them.
+    missing = [caption for caption in captions if caption["label"] not in groups]
+    found, unlabeled = _group_rects_by_caption(
+        unlabeled, missing, lines=lines, **{side: not value for side, value in sides.items()})
+    return {**groups, **found}, unlabeled
 
 
 def _find_figure_labels(page: "fitz.Page", drawings: List[dict], formulas: List[Dict[str, Any]]) -> set:
@@ -2835,7 +2808,7 @@ def _find_figure_labels(page: "fitz.Page", drawings: List[dict], formulas: List[
     rects, panels, _, pieces = _find_page_visuals(page, drawings, captions, tables)
     labels, walls = surroundings(_page_dict_blocks(page), [item["bbox"] for item in captions + formulas])
     groups, _ = _group_with_labels(rects, panels, captions, _text_lines(page), (labels, walls, pieces),
-                                   table_caption_below=_resolve_table_caption_direction([(captions, rects)]))
+                                   _caption_sides([(captions, rects)]))
     frames = [g["rect"] for label, g in groups.items() if label.startswith("Figure")]
     return {box for box, *_ in labels if _rect_mostly_inside_any(*box, frames) and not _rect_mostly_inside_any(*box, rects)}
 
@@ -2890,9 +2863,7 @@ def _label_engine_regions(pdf_path: str, regions: List[Dict[str, Any]]) -> List[
             for copy in copies:
                 copy.close()
 
-    placed = [(captions, rects) for *_, rects, _, _, captions, _ in pages]
-    sides = {"table_caption_below": _resolve_table_caption_direction(placed),
-             "figure_caption_above": not _resolve_table_caption_direction(placed, "Figure")}
+    sides = _caption_sides([(captions, rects) for *_, rects, _, _, captions, _ in pages])
     result = []
     for number, scale, visuals, rects, equations, printed, captions, lines in pages:
         groups, unnamed = _group_rects_by_caption(rects, captions, engine_labels=visuals, lines=lines, **sides)
@@ -3084,10 +3055,8 @@ def _extract_pdf_images_impl(
         pages_data.append(
             (page_num, page_width, page_height, page_captions, page_equations, merged_rects, panels, passages, lines, around))
 
-    # ── 방향 확정: 문서 전체의 Table 캡션/사각형 배치를 보고 한 번만 결정한다 ──
-    table_caption_below = _resolve_table_caption_direction(
-        [(pd[3], pd[5]) for pd in pages_data if pd is not None]
-    )
+    # ── 방향 확정: 문서 전체의 캡션/사각형 배치를 보고 한 번만 결정한다 ──
+    sides = _caption_sides([(pd[3], pd[5]) for pd in pages_data if pd is not None])
 
     # ── 2단계: 확정된 방향으로 실제 매칭·그룹화·출력 ──
     for entry in pages_data:
@@ -3097,21 +3066,23 @@ def _extract_pdf_images_impl(
 
         # 4. 캡션 매칭과 서브패널 묶기
         label_groups, unlabeled_rects = _group_with_labels(
-            merged_rects, panels, page_captions, lines, around, table_caption_below=table_caption_below)
+            merged_rects, panels, page_captions, lines, around, sides)
 
-        def _emit(rect: list, label: Optional[str], caption_text: Optional[str], caption_top: float = page_height) -> None:
-            # 여백(Padding) 8포인트 적용하여 차트 라벨이나 테이블 테두리가 잘리지 않도록 안전 확보.
-            # 바로 아래 캡션의 첫 줄은 침범하지 않는다.
+        def _emit(rect: list, label: Optional[str], caption_text: Optional[str],
+                  caption_bottom: float = 0.0, caption_top: float = page_height) -> None:
+            # 여백(Padding) 8포인트 적용하여 차트 라벨이나 테이블 테두리가 잘리지 않도록 안전 확보
             x0 = max(0.0, rect[0] - 8.0)
             y0 = max(0.0, rect[1] - 8.0)
             x1 = min(page_width, rect[2] + 8.0)
-            y1 = min(caption_top, rect[3] + 8.0)
+            y1 = min(page_height, rect[3] + 8.0)
+            # 최종 크기가 가로/세로 40포인트 이상인 진짜 그림/테이블만 선별
+            if x1 - x0 < 40 or y1 - y0 < 40:
+                return
 
+            # 여백이 바로 위나 아래의 캡션을 침범하지 않게 한다.
+            y0, y1 = max(y0, caption_bottom), min(y1, caption_top)
             w = x1 - x0
             h = y1 - y0
-            # 최종 크기가 가로/세로 40포인트 이상인 진짜 그림/테이블만 선별
-            if w < 40 or h < 40:
-                return
 
             images_data.append({
                 "page": page_num + 1,
@@ -3124,7 +3095,7 @@ def _extract_pdf_images_impl(
             })
 
         for label, g in label_groups.items():
-            _emit(g["rect"], label, g["text"], g.get("caption_top", page_height))
+            _emit(g["rect"], label, g["text"], g.get("caption_bottom", 0.0), g.get("caption_top", page_height))
         for rect in unlabeled_rects:
             if rect not in panels and rect not in passages:
                 _emit(rect, None, None)
