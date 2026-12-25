@@ -65,7 +65,7 @@ def line_break(line, other):
 
 def join_lines(blocks):
     """Make one block of the lines of each paragraph."""
-    blocks = [part for block in blocks for part in _captions_apart(block)]
+    blocks = [part for block in _notes_apart(blocks) for part in _captions_apart(block)]
     units = [_rows(block, at) for at, block in enumerate(blocks)
              if block.get("lines") and not block.get("role") and all(line["dir"][0] > .99 for line in block["lines"])]
     units = sorted((rows for rows in units if rows), key=lambda rows: rows[0]["base"])
@@ -117,6 +117,41 @@ def _captions_apart(block):
     if len(cuts) < 2 or cuts[0]:
         return [block]
     return [{**block, "lines": lines[a:b], "bbox": _bounds(lines[a:b])} for a, b in pairwise([*cuts, len(lines)])]
+
+
+def _notes_apart(blocks):
+    """MuPDF makes one block of a paragraph and the terms that a textbook prints beside it in the margin."""
+    flat = [block for block in blocks if block.get("lines") and not block.get("role") and all(line["dir"][0] > .99 for line in block["lines"])]
+    size = {id(line): max(span["size"] for span in line["spans"]) for block in flat for line in block["lines"]}
+    texts = [[line for line in block["lines"] if line["bbox"][2] - line["bbox"][0] >= 14 * size[id(line)] and is_words(line_text(line))] for block in flat]
+    if not any(texts):
+        return blocks
+    left, _, right, _ = _bounds([line for lines in texts for line in lines])
+    outside = [[line for line in block["lines"] if line["bbox"][2] < left - .5 * size[id(line)] or line["bbox"][0] > right + .5 * size[id(line)]]
+               for block in flat]
+    # In a table or a list of terms, most texts have one on the left of their first line.
+    listed = [any(on_one_row(lines[0], line) for beside in outside for line in beside if line["bbox"][0] < left) for lines in texts if len(lines) > 1]
+    if 2 * sum(listed) >= len(listed):
+        return blocks
+    notes = {}
+    for block, lines, beside in zip(flat, texts, outside):
+        words = " ".join(map(line_text, beside))
+        if _WORD_RE.search(words) and not _marker({"text": words}) and (
+                len(beside) == len(block["lines"]) or lines and any(on_one_row(line, beside[0]) for line in block["lines"] if line not in beside)):
+            notes[id(block)] = beside
+    result = []
+    for block in blocks:
+        beside = notes.get(id(block), [])
+        rest = [line for line in block.get("lines") or [] if not any(line is note for note in beside)]
+        if rest or not beside:
+            result.append({**block, "lines": rest, "bbox": _bounds(rest)} if beside else block)
+        parts = []
+        for line in beside:
+            if not parts or line["bbox"][1] - parts[-1][-1]["bbox"][3] > .5 * size[id(line)]:
+                parts.append([])
+            parts[-1].append(line)
+        result += [{**block, "lines": part, "bbox": _bounds(part), "role": "footnote"} for part in parts]
+    return result
 
 
 def texts_in_boxes(blocks, regions, page_width):
