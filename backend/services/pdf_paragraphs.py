@@ -46,11 +46,15 @@ def starts_anew(text):
     return text.startswith("**") or not is_words(text) or bool(_BULLET_RE.match(text) or _marker({"text": text}))
 
 
+def on_one_row(line, other):
+    a, b = line["bbox"], other["bbox"]
+    return min(a[3], b[3]) - max(a[1], b[1]) > .5 * min(a[3] - a[1], b[3] - b[1])
+
+
 def line_break(line, other):
     """What stands between two lines of a block. Cells of one table row are lines too and keep a space between them."""
     a, b = line["bbox"], other["bbox"]
-    same_row = min(a[3], b[3]) - max(a[1], b[1]) > .5 * min(a[3] - a[1], b[3] - b[1])
-    return " \n" if same_row and b[0] - a[2] > .5 * (a[3] - a[1]) else "\n"
+    return " \n" if on_one_row(line, other) and b[0] - a[2] > .5 * (a[3] - a[1]) else "\n"
 
 
 def join_lines(blocks):

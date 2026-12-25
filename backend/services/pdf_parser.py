@@ -11,7 +11,7 @@ from typing import List, Dict, Any, Optional, Sequence, Tuple
 
 from services.pdf_figures import surroundings, with_labels
 from services.pdf_layout import EQUATION_TAG_RE, ascii_forms
-from services.pdf_paragraphs import flow_text, is_mark, join_lines, line_break, prose_rows, texts_in_boxes
+from services.pdf_paragraphs import flow_text, is_mark, join_lines, line_break, on_one_row, prose_rows, texts_in_boxes
 from services.pdf_readable import readable
 from services.pdf_tables import find_table_boxes, page_table_bboxes, ruled_tables, visible_drawings, visible_pictures
 
@@ -1753,8 +1753,7 @@ def _find_page_captions(page: "fitz.Page") -> List[Dict[str, Any]]:
     실패하므로, 매칭 전용으로 별표를 제거한 버전을 따로 만들어 사용한다.
     """
     captions = []
-    blocks = _page_dict_blocks(page)
-    for b in blocks:
+    for b in join_lines(_page_dict_blocks(page)):
         lines = b.get("lines")
         if not lines:
             continue
@@ -1765,7 +1764,8 @@ def _find_page_captions(page: "fitz.Page") -> List[Dict[str, Any]]:
             label = _caption_label(plain_text)
             if not label:
                 continue
-            if i and (_SENTENCE_BEFORE_REFERENCE_RE.search(plain_line_texts[i - 1]) or plain_text[0] in "(（"):
+            if i and (_SENTENCE_BEFORE_REFERENCE_RE.search(plain_line_texts[i - 1]) or plain_text[0] in "(（"
+                      or not starts and on_one_row(lines[i - 1], lines[i])):  # a link at the end of a row of text
                 continue
             # 한 블록에서 캡션은 한 번만 인정한다(이후 줄은 그 캡션의 본문). 나란히 놓인 두 그림의
             # 한 줄짜리 캡션만은 같은 높이에서 시작하면서 한 블록으로 묶여 나온다.
@@ -1774,7 +1774,7 @@ def _find_page_captions(page: "fitz.Page") -> List[Dict[str, Any]]:
             starts.append((i, label))
         for (i, label), end in zip(starts, [i for i, _ in starts[1:]] + [len(lines)]):
             caption_lines = lines[i:end]
-            caption_text = " ".join(t for t in line_texts[i:end] if t).strip()
+            caption_text = flow_text(_build_block_text_and_indent({"lines": caption_lines})[0])
             # bbox는 매칭된 첫 줄이 아니라, caption_text와 마찬가지로 블록 끝까지
             # 이어지는 캡션 전체 줄들의 합집합으로 잡는다 - 캡션이 여러 줄에 걸쳐
             # 길게 줄바꿈되는 경우(실제 관찰됨: 설명이 긴 Table 캡션이 6~7줄까지
