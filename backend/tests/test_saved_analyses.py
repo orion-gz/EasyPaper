@@ -61,7 +61,7 @@ def test_a_scanned_page_keeps_the_places_that_ocr_found(isolated_dirs):
     assert cache.get_cached_pages("reparse-doc", str(path), "marker", "1") == [page]
 
 
-@pytest.mark.parametrize("schema", [3, 4])
+@pytest.mark.parametrize("schema", [3, 4, 5])
 def test_regions_found_by_a_model_stay_valid(isolated_dirs, schema):
     from services import cache
     path = _make_document(isolated_dirs)

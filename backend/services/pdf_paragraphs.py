@@ -33,6 +33,18 @@ def flow_text(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
+def is_spaceless(text):
+    """Whether a text is Chinese or Japanese."""
+    letters = len(re.findall(f"[{_WIDE}]", text))
+    return letters > len(re.findall("[\uac00-\ud7a3]", text)) and 8 * letters > len(text)
+
+
+def is_close(before, behind):
+    """Whether one of the texts ends at a Latin letter or sign and the other one at a Chinese or Japanese character."""
+    sides = before[-1:] + behind[:1]
+    return bool(re.fullmatch(rf"[{_WIDE}][!-~]|[!-~][{_WIDE}]", sides))
+
+
 def is_mark(text):
     """Whether a block holds nothing to read: a tick of an axis, the letter of a panel or the number of a line."""
     return bool(re.fullmatch(r"\d{1,5}", text)) or len(text) < 3 and not re.fullmatch(rf"[{_WIDE}\uac00-\ud7a3]{{2}}", text)
@@ -58,6 +70,10 @@ def line_break(line, other):
     a, b = line["bbox"], other["bbox"]
     if on_one_row(line, other) and b[0] - a[2] > .5 * (a[3] - a[1]):
         return " \n"
+    before, behind = line_text(line).strip(), line_text(other).strip()
+    touching = abs(b[0] - a[2]) + abs(a[1] - b[1]) + abs(a[3] - b[3]) < .1 * (a[3] - a[1])
+    if touching and before[-1:].isdigit() and behind[:1].isdigit() or is_close(before, behind) and is_spaceless(before + behind):
+        return f"{CUT_WORD}\n"
     word_ends = line.get("word_ends")
     full = b[2] - a[2] < 2 * (a[3] - a[1])  # there was no room for the rest of a word
     return f"{CUT_WORD}\n" if word_ends and full and not word_ends(line_text(line), line_text(other)) else "\n"
@@ -419,7 +435,8 @@ def _goes_on(rows, other, is_first, lefts, margins):
     row, marker = rows[-1], _marker(other)
     em, ended = row["size"], _SENTENCE_END_RE.search(row["text"])
     # A sentence can begin with a citation like "[1]", so only the items of a list tell that it is a marker.
-    if marker and (marker == _marker(rows[0]) or ended and marker[0] not in "[［"):
+    outside = other["box"][0] < row["box"][0] - .6 * em
+    if marker and (marker == _marker(rows[0]) or ended and (marker[0] not in "[［" or outside)):
         return False
     if _CONTENTS_RE.search(row["text"]) or _BULLET_RE.match(other["text"]):
         return False

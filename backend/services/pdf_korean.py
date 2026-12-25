@@ -4,6 +4,9 @@ MuPDF makes a space of a wide gap behind Latin letters only. Many Korean papers 
 whole line became one word. Korean lines also break inside words: "알고리 / 즘". A paper that prints its spaces prints one
 at the end of a line that ends with a word. In the others the letters beside the break tell it, by how often a word ends
 between them elsewhere in the paper.
+
+Chinese papers set with Founder software tell wide characters for Latin letters and signs of usual width, and print
+gaps between the words as well.
 """
 from __future__ import annotations
 
@@ -11,10 +14,15 @@ import re
 from collections import defaultdict
 from itertools import pairwise
 
-from services.pdf_paragraphs import join_lines, line_text
+from services.pdf_paragraphs import _WIDE, is_close, is_spaceless, join_lines, line_text
 
 _HANGUL_RE = re.compile("[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]")
 _GAP = .15  # of the letter size, as MuPDF has it for Latin letters. Gaps inside words are below .1, spaces above .2.
+_WIDE_LETTER_RE = re.compile("[\uff10-\uff19\uff21-\uff3a\uff41-\uff5a]")
+_LATIN_RUN_RE = re.compile(rf"[^{_WIDE}\uac00-\ud7a3]*(?:[\uff01-\uff5e][^{_WIDE}\uac00-\ud7a3]*)+")
+_APART_RE = re.compile(r"[\w&][\w&([]|[,;:!?)\]][\w&(\[]|\.[A-Z]")  # characters that a space can stand between
+_PAIR_RE = re.compile(r"\([^()]*\)|\[[^][]*\]")
+_NARROW = {0xff01 + at: 0x21 + at for at in range(94)}
 _PAGES = 40  # enough letters to learn from
 
 
@@ -23,10 +31,19 @@ def read_text(page, kind="dict", **options):
 
     The box of a line leaves out the blanks at its ends: Hangul (HWP) puts the number of a formula in its place with them."""
     raw = page.get_text(kind, **options)
-    if any(_HANGUL_RE.search(line_text(line)) for line in _lines(raw)):
-        raw = _with_spaces(page.get_text("rawdict", **options))
+    text = "".join(map(line_text, _lines(raw)))
+    korean = bool(_HANGUL_RE.search(text))
+    if korean or is_spaceless(text):
+        raw = page.get_text("rawdict", **options)
         for line in _lines(raw):
-            line["word_ends"] = word_ends(page.parent)
+            if is_spaceless(text):
+                _narrow_letters(line)
+                _without_spaces(line)
+        if korean:
+            _with_spaces(raw)
+        for line in _lines(raw):
+            if korean:
+                line["word_ends"] = word_ends(page.parent)
             for span in line["spans"] if kind == "dict" else ():
                 span["text"] = "".join(char["c"] for char in span.pop("chars"))
     return raw
@@ -41,6 +58,40 @@ def word_ends(doc):
 
 def _lines(raw):
     return [line for block in raw["blocks"] for line in block.get("lines", ())]
+
+
+def _narrow_letters(line):
+    """Write Latin letters that are printed in their usual width as such, and the spaces between their words."""
+    chars = [(char, span["size"]) for span in line["spans"] for char in span["chars"]]
+    if not any(_WIDE_LETTER_RE.match(char["c"]) and char["bbox"][2] - char["bbox"][0] < .7 * size for char, size in chars):
+        return
+    text, spaces = "".join(char["c"] for char, _ in chars), {}
+    for run in _LATIN_RUN_RE.finditer(text):
+        start, end = run.span()
+        while start < end and start and not text[start].isalnum():  # the signs beside Chinese words belong to them
+            start += 1
+        while start < end < len(text) and not text[end - 1].isalnum():
+            end -= 1
+        narrow = text[start:end].translate(_NARROW)
+        paired = {at for pair in _PAIR_RE.finditer(narrow) for at in (pair.start(), pair.end() - 1)}
+        for at, c in enumerate(narrow):
+            char, size = chars[start + at]
+            if c not in "()[]" or at in paired:
+                char["c"] = c
+            last = chars[start + at - 1][0]["bbox"]
+            if at and _APART_RE.match(narrow, at - 1) and char["bbox"][0] - last[2] > (.6 if narrow[at - 1:at + 1].isdigit() else .2) * size:
+                spaces[id(char)] = {**char, "c": " ", "bbox": (last[2], last[1], char["bbox"][0], last[3])}
+    for span in line["spans"]:
+        span["chars"] = [c for char in span["chars"] for c in (spaces.get(id(char)), char) if c]
+
+
+def _without_spaces(line):
+    """Leave out the spaces of MuPDF for the small gaps that Chinese and Japanese papers print beside Latin letters."""
+    chars = [(char, span["size"]) for span in line["spans"] for char in span["chars"]]
+    small = {id(b) for (a, _), (b, size), (c, _) in zip(chars, chars[1:], chars[2:])
+             if b["c"] == " " and c["bbox"][0] - a["bbox"][2] < .6 * size and is_close(a["c"], c["c"])}
+    for span in line["spans"]:
+        span["chars"] = [char for char in span["chars"] if id(char) not in small]
 
 
 def _with_spaces(raw):

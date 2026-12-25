@@ -12,7 +12,8 @@ macOS empties the table that tells the characters of a Chinese, Japanese or Kore
 
 The fonts of TeX for sums, integrals and tall brackets seldom tell their characters. MuPDF read none of them, or "X" for a sum.
 
-The equation font of Hangul (HWP) and the Symbol font of Windows tell private codes instead of characters.
+The equation font of Hangul (HWP), the Symbol font of Windows and the Latin fonts of Founder, which Chinese journals are
+set with, tell private codes instead of characters.
 """
 from __future__ import annotations
 
@@ -60,6 +61,7 @@ _PRIVATE_CODES = {name: {first + at: char for first, chars in parts.items() for 
         0xf020: " !∀#∃%&∋()∗+,−./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_", 0xf061: "αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼",
         0xf0a0: "€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…", 0xf0bf: "↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪",
         0xf0f1: "〉∫⌠⎮⌡⎞⎟⎠⎤⎥⎦⎫⎬⎭"},
+    **dict.fromkeys(("e-bz", "e-bx", "e-hz", "e-fz"), {0xe011: "-", 0xe539: "Ł", 0xe545: "á"}), "o3-pk": {0xe5f8: "®"},
 }.items()}
 
 
