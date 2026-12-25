@@ -84,7 +84,7 @@ async def get_page_translation(
         target_lang, style, ignore_math, ignore_table, ignore_refs, source_lang,
     )
     
-    from services.library import get_translation_full
+    from services.library import get_translation_full, place_sentences
     full_cached = {"translation": "", "sentences": []}
     for suffix in suffix_candidates:
         full_cached = get_translation_full(session_id, page_num, suffix, fallback=False)
@@ -99,7 +99,7 @@ async def get_page_translation(
     return {
         "page_num": page_num,
         "translation": full_cached["translation"],
-        "sentences": full_cached.get("sentences", []),
+        "sentences": place_sentences(session_id, page_num, full_cached.get("sentences", [])),
         "warnings": full_cached.get("warnings", [])
     }
 

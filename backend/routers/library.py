@@ -903,14 +903,14 @@ async def get_library_translation(
         doc, target_lang, style, ignore_math, ignore_table, ignore_refs,
     )
         
-    from services.library import get_translation_full
+    from services.library import get_translation_full, place_sentences
     full_cached = get_translation_full(doc_id, page_num, suffix)
     if not full_cached.get("translation"):
         raise HTTPException(status_code=404, detail="번역이 없습니다.")
     return {
         "page": page_num,
         "translation": full_cached["translation"],
-        "sentences": full_cached.get("sentences", []),
+        "sentences": place_sentences(doc_id, page_num, full_cached.get("sentences", [])),
         "warnings": full_cached.get("warnings", [])
     }
 
