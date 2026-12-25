@@ -440,3 +440,15 @@ def test_a_full_stop_ends_a_reference_and_a_formula_ends_no_line_of_text():
     cut = [block((formula, 150, 357, 60, 72, 68)), *(block((text, 72, 357, 76 + 16 * i, 88 + 16 * i, 84 + 16 * i)) for i, text in enumerate(ENGLISH[:3]))]
     assert joined(cut) == [formula, "|".join(ENGLISH[:3])]
     assert joined([*cut[1:], block(("1", 210, 215, 124, 136, 132))]) == ["|".join(ENGLISH[:3]), "1"]
+
+
+def test_the_captions_of_two_figures_side_by_side_stay_apart():
+    """MuPDF makes one block of them if each is one line long and no picture was printed between them."""
+    captions = ("Fig. 9. Maps of the attention", 60, 210, 100, 112, 109), ("Fig. 10. Results of the tasks", 320, 470, 100, 112, 109)
+    assert joined([block(*captions)]) == [text for text, *_ in captions]
+    for together in (
+        [("Fig. 9. The attention of", 60, 210, 100, 112, 109), ("(a) small ones", 320, 390, 100, 112, 109)],
+        [("Fig. 9. The same tasks as in", 60, 210, 100, 112, 109), ("Table 1. Higher is better", 60, 200, 112, 124, 121)],
+        [("Results of the tasks", 60, 210, 100, 112, 109), ("Table 1", 320, 360, 100, 112, 109)],  # a row of a table
+    ):
+        assert joined([block(*together)]) == ["|".join(text for text, *_ in together)]

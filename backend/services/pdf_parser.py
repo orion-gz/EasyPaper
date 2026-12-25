@@ -14,6 +14,8 @@ from services.pdf_paragraphs import flow_text, is_mark, join_lines, line_break, 
 from services.pdf_readable import readable
 from services.pdf_tables import find_table_boxes, page_table_bboxes, ruled_tables, visible_drawings, visible_pictures
 
+_TEXT_FLAGS = fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES  # Large pictures take minutes to decode.
+
 
 def extract_pages(
     pdf_path: str,
@@ -460,7 +462,7 @@ def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict
             return {"page_num": page_num, "text": "", "blocks": [], "word_count": 0,
                     "text_recovery": "failed", "text_recovery_error": str(exc), "text_layer": []}
     else:
-        raw = page.get_text("dict", sort=True, flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_CID_FOR_UNKNOWN_UNICODE)
+        raw = page.get_text("dict", sort=True, flags=_TEXT_FLAGS & ~fitz.TEXT_CID_FOR_UNKNOWN_UNICODE)
         if not page.rotation:
             extra["_formulas"] = _find_page_equations(page)
             raw["blocks"] = _formulas_apart(raw["blocks"], extra["_formulas"])
@@ -780,7 +782,7 @@ def _extract_paper_title(doc: fitz.Document) -> str:
     try:
         page = readable(doc[0])
         height = page.rect.height
-        blocks = page.get_text("dict")["blocks"]
+        blocks = page.get_text("dict", flags=_TEXT_FLAGS)["blocks"]
         spans_info = []
         for block in blocks:
             for line in block.get("lines", []):
@@ -1719,7 +1721,7 @@ def _page_dict_blocks(page: "fitz.Page") -> list:
     cached = _dict_cache
     if cached[0] is doc and cached[1] == page.number:
         return cached[2]
-    blocks = page.get_text("dict")["blocks"]
+    blocks = page.get_text("dict", flags=_TEXT_FLAGS)["blocks"]
     _dict_cache = (doc, page.number, blocks)
     return blocks
 
