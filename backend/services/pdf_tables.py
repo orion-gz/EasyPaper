@@ -12,10 +12,22 @@ from collections import OrderedDict
 from functools import lru_cache
 
 import fitz
+import pymupdf.table
 
 _MAX_DOCS = 4
 _cache: "OrderedDict[str, dict[int, list[list[float]]]]" = OrderedDict()
 _lock = threading.Lock()
+_finder_lock = threading.Lock()  # page.find_tables() keeps the characters and lines of its page in global variables.
+
+
+class _FinderTools:
+    """find_tables() makes all text boxes of the process lower while it runs, also those that another thread reads
+    meanwhile, and they stay so if it fails or runs in two threads. Here it cannot; _grids() looks for text itself."""
+    set_small_glyph_heights = staticmethod(lambda on=None: False)
+    _insert_contents = staticmethod(fitz.TOOLS._insert_contents)
+
+
+pymupdf.table.TOOLS = _FinderTools
 
 
 @lru_cache(maxsize=32)
@@ -95,8 +107,18 @@ def _share(a, b) -> float:
     return max(width, 0) * max(height, 0) / max((a[2] - a[0]) * (a[3] - a[1]), 1)
 
 
+def _grids(page) -> list[list[float]]:
+    """The boxes of the tables with lines around their cells. A chart without text in it is none."""
+    words = page.get_text("words")
+    with _finder_lock:
+        boxes = [list(t.bbox) for t in page.find_tables().tables]
+    # The box of a word above a chart reaches into the chart, its letters do not.
+    return [b for b in boxes if any(b[0] < x1 and x0 < b[2] and b[1] < y1 - .2 * (y1 - y0) and y0 + .2 * (y1 - y0) < b[3]
+                                    for x0, y0, x1, y1, *_ in words)]
+
+
 def find_table_boxes(page) -> list[list[float]]:
-    boxes = [list(t.bbox) for t in page.find_tables().tables]
+    boxes = _grids(page)
     drawings, hidden = visible_drawings(page) if boxes else ([], False)
     if not hidden:
         return boxes
@@ -104,7 +126,7 @@ def find_table_boxes(page) -> list[list[float]]:
     # table smaller or drops it. It finds no new ones, because the edge of a clip path is no line of a table.
     page.get_drawings = lambda: drawings
     try:
-        visible = [list(t.bbox) for t in page.find_tables().tables]
+        visible = _grids(page)
     finally:
         del page.get_drawings
     found = []
