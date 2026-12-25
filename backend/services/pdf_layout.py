@@ -953,7 +953,7 @@ def normalize_page(page, native, width, height, revision, resolve=None):
                 mapped = _match_pieces(by_rows, _table_stream(native, block["bbox"]))
                 if mapped or sum(map(bool, by_rows.get("source_chars", ()))) > sum(map(bool, block.get("source_chars", ()))):
                     block.update(by_rows)
-        if page.get("parser_engine") in ("marker", "mineru") and block.get("source_chars") and block.get("role") not in ("table", "equation"):
+        if page.get("parser_engine") in ("marker", "mineru") and page.get("text_recovery") != "ocr" and block.get("source_chars") and block.get("role") not in ("table", "equation"):
             if places is None:
                 places = {tuple(box): (number, position) for number, source in enumerate(native)
                           for position, box in enumerate(source["source_chars"]) if box}
@@ -1145,20 +1145,20 @@ def validate_ai_order(answer, blocks):
 
 
 def arrange_again(pages, pdf_path):
-    """Apply the current rules to the stored result of a model. What OCR read on a page is stored without its places,
-    so such a page stays as it is."""
+    """Apply the current rules to the stored result of a model, without OCR, which takes seconds for a page. What it
+    read on a page is stored without its places, so such a page stays as it is."""
     raw = [{"page_num": page["page_num"], "parser_engine": page.get("parser_engine"), "text": page.get("original_text", page.get("text", "")),
             "blocks": page.get("original_blocks", page.get("blocks", []))} for page in pages if page.get("text_recovery") in (None, "characters")]
-    arranged = {page["page_num"]: page for page in normalize_document(raw, pdf_path)}
+    arranged = {page["page_num"]: page for page in normalize_document(raw, pdf_path, read_scans=False)}
     return [arranged.get(page["page_num"], page) for page in pages]
 
 
-def normalize_document(pages, pdf_path, *, on_progress=None):
+def normalize_document(pages, pdf_path, *, on_progress=None, read_scans=True):
     import fitz
     from services.pdf_diagnostics import pdf_fingerprint
     from services.pdf_layout_vision import resolver_for_page
-    from services.pdf_text_recovery import text_layer
-    revision = pdf_fingerprint(pdf_path)
+    from services.pdf_text_recovery import TextRecoveryError, needs_text_recovery, recover_text, text_layer, turn_boxes
+    revision, recovery_context = pdf_fingerprint(pdf_path), {}
     result = []
     total = len(pages)
     with fitz.open(pdf_path) as doc:
@@ -1170,14 +1170,25 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
             apart = page.get("_formulas")  # the parser made one block of each
             formulas = _find_page_equations(source) if apart is None else apart
             native = page.get("_layout_native") or native_blocks(source, formulas=apart or ())
+            if (read_scans and page.get("parser_engine") in ("marker", "mineru") and page.get("text") and not page.get("text_recovery")
+                    and needs_text_recovery(source)):
+                try:  # The model tells the text of a scan, but not where each letter stands.
+                    raw = recover_text(source, recovery_context)
+                    native = native_blocks(source, raw)
+                    page = {**page, "text_recovery": "ocr", "text_layer": text_layer(raw)}
+                except TextRecoveryError:
+                    pass
             # normalize_page deep-copies; a shallow copy is enough here.
-            page = {k: v for k, v in page.items() if k not in ("_layout_native", "_formulas")}
+            turn = page.get("_turn")  # OCR has read a page that lies on its side
+            page = {k: v for k, v in page.items() if k not in ("_layout_native", "_formulas", "_turn")}
             # PyMuPDF boxes are always unrotated, including rotated/cropped PDFs.
             rect = source.rect * source.derotation_matrix
             regions = [(item["bbox"], "equation", f"equation-{index}") for index, item in enumerate(formulas)]
             drawings, _ = visible_drawings(source)
             # Table detection is optional geometric evidence; never drop text.
             regions.extend((box, "table", f"table-{index}") for index, box in enumerate(page_tables(source, pdf_path, drawings)))
+            if turn:
+                rect, regions = rect * turn, []
             objects = list(regions)
             if not page.get("text_recovery"):
                 figures = visible_pictures(source) + _find_vector_figure_rects(source, drawings)
@@ -1210,8 +1221,11 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
             page["_edges"] = edges[page["page_num"]]
             if re.search("[\uac00-\ud7a3]", page.get("text", "")):
                 page["_word_ends"] = word_ends(doc)
-            resolve = resolver_for_page(pdf_path, page["page_num"], revision)
+            resolve = None if turn else resolver_for_page(pdf_path, page["page_num"], revision)
             result.append(normalize_page(page, native, rect.width, rect.height, revision, resolve))
+            if turn:
+                result[-1].update({key: turn_boxes(result[-1][key], ~turn) for key in ("blocks", "original_blocks")})
+                result[-1]["layout"].update(width=rect.height if turn.b else rect.width, height=rect.width if turn.b else rect.height)
             if on_progress is not None:
                 on_progress("layout", index, total)
     return result

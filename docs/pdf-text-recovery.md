@@ -13,10 +13,14 @@ makes sense in one of these collections, because the characters that every text 
 the language repeats make up at least a fifth of it, it is read exactly and at once.
 
 Pages with other substantial unmapped text, and scans, are read by local Tesseract
-OCR.
+OCR. A page counts as a scan also if its only text is what an archive has printed in
+the margin of the picture. When Marker or MinerU has read a scan, their text is kept
+and Tesseract adds the place of each word, which selection and highlights need.
 
 Tesseract runs as a program of its own, so the server keeps answering while a page
-is read. Its layout analysis separates columns and paragraphs.
+is read. Its layout analysis separates columns and paragraphs. With its model `osd`,
+which the packages below include, it also reads pages that were scanned on their side
+or upside down.
 
 Docker includes Tesseract language models. For native installations:
 
