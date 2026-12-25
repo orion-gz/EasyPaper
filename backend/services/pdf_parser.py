@@ -471,7 +471,7 @@ def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict
         if "lines" not in b or not b["lines"]:
             continue
         text, is_indented = _build_block_text_and_indent(b)
-        if not text.strip():
+        if not text.strip() or "\ufffd" in text and not re.search(r"[^\W_]", text):  # empty, or nothing of it can be read
             continue
         x0, y0, x1, y1 = b["bbox"]
         if at in labels:

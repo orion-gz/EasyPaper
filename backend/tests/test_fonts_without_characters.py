@@ -131,8 +131,18 @@ def test_a_collection_that_the_file_tells_needs_no_help(tmp_path):
 def test_a_latin_font_keeps_its_own_numbers(tmp_path):
     """The fonts of Windows number the letter A with 36, the collections with 34."""
     text = TEXTS["Japan1"] * 3
-    page, = parsed(tmp_path, lines(codes(text)) + lines([ord(char) - 29 for char in "Linux"], y=400, font="F2"))
-    assert letters(page["text"]) == text + "\ufffd" * 5
+    path = saved(tmp_path, lines(codes(text)) + lines([ord(char) - 29 for char in "Linux"], y=400, font="F2"))
+    with fitz.open(path) as doc:
+        read = readable(doc[0]).get_text(flags=fitz.TEXTFLAGS_TEXT & ~fitz.TEXT_CID_FOR_UNKNOWN_UNICODE)
+    assert letters(read) == text + "\ufffd" * 5
+    page, = extract_pages(path, "pymupdf")
+    assert letters(page["text"]) == text  # nobody can translate the rest
+
+
+def test_a_paragraph_is_left_out_only_if_nothing_of_it_can_be_read(tmp_path):
+    rows = [*codes("操作の"), 60000], codes("。。。"), [60000, 60001]
+    page, = parsed(tmp_path, lines(codes(TEXTS["Japan1"])) + "".join(lines(row, y=400 + 60 * at) for at, row in enumerate(rows)))
+    assert page["text"].split("\n\n")[1:] == ["操作の\ufffd", "。。。"]
 
 
 def test_letters_that_were_read_before_are_read_again():
