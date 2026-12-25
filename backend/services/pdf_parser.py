@@ -541,13 +541,12 @@ def _spans_to_bold_markdown(spans: List[dict]) -> str:
     """한 줄(line)의 span 목록을 이어붙이되, 볼드로 표시된 구간은 마크다운
     (**...**)으로 감싼다. 본문 텍스트(_build_block_text_and_indent)뿐 아니라
     Figure/Table 캡션 추출(_find_page_captions)에서도 원문의 볼드 서식을
-    그대로 프론트엔드까지 전달하기 위해 공용으로 쓰인다."""
+    그대로 프론트엔드까지 전달하기 위해 공용으로 쓰인다. 작은 대문자나 첨자처럼 크기나
+    폰트가 바뀌면 span이 나뉘므로, 이어진 볼드 span은 한 구간으로 본다."""
     parts = []
-    for span in spans:
-        t = span.get("text", "")
-        if not t:
-            continue
-        if _is_bold_span(span) and t.strip():
+    for bold, group in itertools.groupby((span for span in spans if span.get("text")), key=_is_bold_span):
+        t = "".join(span["text"] for span in group)
+        if bold and t.strip():
             # 앞뒤 공백은 마크다운 표시 밖으로 빼서 "** text **"처럼 어색해지지 않게 함
             lead = t[:len(t) - len(t.lstrip())]
             trail = t[len(t.rstrip()):]
