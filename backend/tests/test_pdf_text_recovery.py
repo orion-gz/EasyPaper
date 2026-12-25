@@ -1,4 +1,8 @@
 import os
+import shutil
+import threading
+import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import fitz
@@ -53,23 +57,158 @@ def test_recovered_text_and_viewer_coordinates_share_one_source(monkeypatch):
     assert result["text_layer"][0]["bbox"] == list(raw["blocks"][0]["lines"][0]["spans"][0]["bbox"])
 
 
-def test_pages_sharing_fonts_select_their_own_script(monkeypatch):
+def _line(top, *words, more=""):
+    """A line of 30 pixels as Tesseract describes it. Words are (text, left, right) and their confidence if it is low."""
+    spans = "".join(f"<span class='ocrx_word' title='bbox {left} {top} {right} {top + 30}; x_wconf {(*rest, 95)[0]}'>{text}</span>"
+                    for text, left, right, *rest in words)
+    return (f"<span class='ocr_line' title='bbox {words[0][1]} {top} {words[-1][2]} {top + 30}; "
+            f"{more or 'baseline 0 -6; '}x_size 30; x_descenders 6; x_ascenders 6'>{spans}</span>")
+
+
+def _fake_tesseract(monkeypatch, paragraphs, text="", scripts=("Latin",)):
+    """Stands in for the program: names the script of a page, then leaves its result in the files asked for."""
+    calls, scripts = [], iter(scripts)
+    hocr = ("<html xmlns='http://www.w3.org/1999/xhtml'><body><div class='ocr_page'><div class='ocr_carea'>"
+            + "".join(f"<p class='ocr_par'>{''.join(lines)}</p>" for lines in paragraphs) + "</div></div></body></html>")
+
+    def run(command, **options):
+        if command[command.index("--psm") + 1] == "0":
+            return SimpleNamespace(stdout=f"Script: {next(scripts)}\n".encode())
+        calls.append((command, options["input"]))
+        Path(command[2] + ".hocr").write_text(hocr, encoding="utf-8")
+        Path(command[2] + ".txt").write_text(text, encoding="utf-8")
+
     monkeypatch.delenv("EASYPAPER_OCR_LANGUAGES", raising=False)
     monkeypatch.setattr(recovery, "_ocr_config", lambda: ("/models", ["eng", "jpn", "kor"]))
-    scripts = iter([b"Script: Japanese\n", b"Script: Korean\n"])
-    monkeypatch.setattr(recovery.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=next(scripts)))
-    selected = []
-    class Page:
-        def get_pixmap(self, **kwargs):
-            return SimpleNamespace(tobytes=lambda *a: b"png")
-        def get_textpage_ocr(self, **kwargs):
-            selected.append(kwargs["language"])
-            return SimpleNamespace(extractDICT=lambda **kw: {"blocks": [
-                {"lines": [{"spans": [{"text": "Recovered text"}]}]}]})
-    context = {}
-    recovery.recover_text(Page(), context)
-    recovery.recover_text(Page(), context)
-    assert selected == ["jpn+eng", "kor+eng"]
+    monkeypatch.setattr(recovery.subprocess, "run", run)
+    return calls
+
+
+def _texts(raw):
+    return [["".join(span["text"] for span in line["spans"]) for line in block["lines"]] for block in raw["blocks"]]
+
+
+def test_pages_sharing_fonts_select_their_own_script(monkeypatch):
+    calls = _fake_tesseract(monkeypatch, [[_line(200, ("Recovered", 200, 330))]], scripts=["Japanese", "Korean"])
+    with fitz.open() as doc:
+        page, context = doc.new_page(), {}
+        recovery.recover_text(page, context)
+        recovery.recover_text(page, context)
+    assert [command[command.index("-l") + 1] for command, _ in calls] == ["jpn+eng", "kor+eng"]
+
+
+def test_ocr_gives_paragraphs_lines_and_words(monkeypatch):
+    _fake_tesseract(monkeypatch, [[_line(200, ("Deep", 200, 270), ("learning", 280, 400)), _line(240, ("works.", 200, 290))],
+                                  [_line(200, ("AT&amp;T", 900, 990)), _line(240, ("a", 900, 920), ("slope", 930, 1010), more="baseline .1 -8; ")]])
+    with fitz.open() as doc:
+        raw = recovery.recover_text(doc.new_page(), {})
+    assert _texts(raw) == [["Deep learning", "works."], ["AT&T", "a slope"]]
+    word, scale = raw["blocks"][0]["lines"][0]["spans"][1], 72 / 200
+    assert word["origin"] == pytest.approx((280 * scale, 224 * scale))
+    assert (word["bbox"][0], word["bbox"][2]) == pytest.approx((280 * scale, 400 * scale))
+    assert word["bbox"][1] < 201 * scale and word["bbox"][3] > 229 * scale
+    assert raw["blocks"][1]["bbox"][0] == pytest.approx(900 * scale)
+    assert raw["blocks"][1]["lines"][1]["spans"][1]["origin"][1] == pytest.approx((270 - 8 + .1 * 30) * scale)
+
+
+def test_words_that_are_single_letters_take_their_spaces_from_the_plain_text(monkeypatch):
+    _fake_tesseract(monkeypatch, [[_line(200, ("생", 200, 228), ("성", 232, 260), ("자", 264, 292), ("모델", 300, 356), ("GAN", 364, 420))]],
+                    "생성자 모델 GAN\n", ["Korean"])
+    with fitz.open() as doc:
+        raw = recovery.recover_text(doc.new_page(), {})
+    assert _texts(raw) == [["생성자 모델 GAN"]]
+
+
+def test_cells_of_a_row_are_lines_of_their_own_as_in_native_text(monkeypatch):
+    _fake_tesseract(monkeypatch, [[_line(200, ("Model", 200, 280), ("A", 290, 305), ("0.91", 500, 560))]])
+    with fitz.open() as doc:
+        raw = recovery.recover_text(doc.new_page(), {})
+    assert _texts(raw) == [["Model A", "0.91"]]
+
+
+def test_what_ocr_makes_of_drawings_and_formulas_is_left_out(monkeypatch):
+    _fake_tesseract(monkeypatch, [[_line(200, ("A", 200, 220, 5), ("clear", 230, 300), ("sentenee", 310, 420, 30))],
+                                  [_line(400, ("a|", 200, 230, 12), ("—e", 240, 280, 60))]])
+    with fitz.open() as doc:
+        raw = recovery.recover_text(doc.new_page(), {})
+    assert _texts(raw) == [["A clear sentenee"]]
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_ocr_boxes_stand_where_native_text_would(monkeypatch, rotation):
+    """Text upright for the reader of a turned page, once printed and once read by OCR."""
+    with fitz.open() as doc:
+        page = doc.new_page()
+        page.set_rotation(rotation)
+        page.insert_text(fitz.Point(72, 100) * page.derotation_matrix, "Upright", fontsize=11, rotate=rotation)
+        native = page.get_text("dict")["blocks"][0]["lines"][0]
+        left, right = 200, 200 + round(fitz.get_text_length("Upright", fontsize=11) / .36)
+        _fake_tesseract(monkeypatch, [[_line(254, ("Upright", left, right))]])
+        line = recovery.recover_text(page, {})["blocks"][0]["lines"][0]
+    assert line["dir"] == pytest.approx(native["dir"], abs=.01)
+    assert line["spans"][0]["origin"] == pytest.approx(native["spans"][0]["origin"], abs=.5)
+    assert line["bbox"] == pytest.approx(native["bbox"], abs=3)
+
+
+def test_turned_text_on_a_scan_keeps_its_direction(monkeypatch):
+    _fake_tesseract(monkeypatch, [[_line(200, ("Accuracy", 100, 130), more="textangle 90; ")]])
+    with fitz.open() as doc:
+        line = recovery.recover_text(doc.new_page(), {})["blocks"][0]["lines"][0]
+    assert line["dir"] == pytest.approx((0, -1), abs=.01)
+    assert line["bbox"] == pytest.approx([36, 72, 46.8, 82.8])
+
+
+def test_the_parts_of_hangul_syllables_are_joined_for_the_layout_analysis(monkeypatch):
+    dark = {}
+    for script in ("Korean", "Japanese"):
+        calls = _fake_tesseract(monkeypatch, [[_line(200, ("I", 200, 210))]], scripts=[script])
+        with fitz.open() as doc:
+            page = doc.new_page()
+            page.insert_text((72, 72), "I I I I I I", fontsize=10)
+            recovery.recover_text(page, {})
+        dark[script] = sum(value < 128 for value in fitz.Pixmap(calls[0][1]).samples)
+    assert dark["Korean"] > 1.5 * dark["Japanese"]
+
+
+@pytest.mark.parametrize("result", [[], recovery.subprocess.CalledProcessError(1, "tesseract"),
+                                    recovery.subprocess.TimeoutExpired("tesseract", 1)])
+def test_a_page_that_ocr_cannot_read_is_reported(monkeypatch, result):
+    _fake_tesseract(monkeypatch, result if result == [] else [])
+    if result:
+        run = recovery.subprocess.run
+        monkeypatch.setattr(recovery.subprocess, "run", lambda command, **options: (
+            run(command, **options) if "0" in command else (_ for _ in ()).throw(result)))
+    with fitz.open() as doc, pytest.raises(recovery.TextRecoveryError, match="pdf_ocr_failed"):
+        recovery.recover_text(doc.new_page(), {})
+
+
+@pytest.mark.skipif(not shutil.which("tesseract"), reason="needs the tesseract program")
+def test_a_scan_is_read_column_by_column_while_the_server_goes_on(monkeypatch):
+    monkeypatch.delenv("EASYPAPER_OCR_LANGUAGES", raising=False)
+    left = "The first column tells how the samples were taken from the river and how long they were kept in the dark. " * 6
+    right = "Another column reports what the instruments measured after the third week of the long experiment. " * 6
+    with fitz.open() as printed, fitz.open() as scanned:
+        page = printed.new_page()
+        page.insert_textbox((60, 80, 290, 700), left, fontsize=10, fontname="tiro")
+        page.insert_textbox((315, 86, 545, 700), right, fontsize=10, fontname="tiro")
+        scan = scanned.new_page()
+        scan.insert_image(scan.rect, pixmap=page.get_pixmap(dpi=200))
+        beats, done = [time.monotonic()], threading.Event()
+
+        def beat():
+            while not done.wait(.01):
+                beats.append(time.monotonic())
+
+        other = threading.Thread(target=beat)
+        other.start()
+        try:
+            result = _extract_page(scan, 1)
+        finally:
+            done.set()
+            other.join()
+    assert result["text_recovery"] == "ocr"
+    assert " ".join(result["text"].split()) == f"{left}{right}".strip()
+    assert max(b - a for a, b in zip(beats, beats[1:])) < .5 * (beats[-1] - beats[0])
 
 
 def test_recovery_endpoint_is_owned(test_client, monkeypatch):

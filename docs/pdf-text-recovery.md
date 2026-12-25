@@ -7,6 +7,9 @@ local Tesseract OCR for pages with substantial unmapped text. The original PDF i
 not modified or uploaded to an OCR service. Translation and the selectable viewer
 layer share the recovered text and its page coordinates.
 
+Tesseract runs as a program of its own, so the server keeps answering while a page
+is read. Its layout analysis separates columns and paragraphs.
+
 Docker includes Tesseract language models. For native installations:
 
 - Debian/Ubuntu: `sudo apt-get install tesseract-ocr tesseract-ocr-all`
