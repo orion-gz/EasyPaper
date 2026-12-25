@@ -3850,8 +3850,9 @@ function requestZoom(newZoom, clientX, clientY) {
 // 트랙패드 핀치: 브라우저가 Ctrl+wheel 이벤트로 합성하며, 배율 s인 핀치를
 // deltaY = -100 * ln(s)로 보낸다. 그대로 되돌려야 페이지가 손가락과 같은 속도로 커진다.
 // 실제 Ctrl 키와 함께 굴린 휠은 같은 이벤트가 훨씬 큰 값으로 오므로 키 상태로 구분한다.
-let ctrlHeld = false
-const trackCtrlKey = (e) => { ctrlHeld = Boolean(e.ctrlKey) }
+// 키 이벤트는 포커스가 있는 창에만 오므로, 셸과 나란히 연 문서들이 셸 창에 상태를 함께 둔다.
+const shellWindow = isDocumentRuntime ? window.parent : window
+const trackCtrlKey = (e) => { shellWindow.__easypaperCtrlHeld = Boolean(e.ctrlKey) }
 window.addEventListener('keydown', trackCtrlKey, true)
 window.addEventListener('keyup', trackCtrlKey, true)
 window.addEventListener('blur', trackCtrlKey)
@@ -3861,7 +3862,7 @@ viewerScrollContainer.addEventListener('wheel', (e) => {
   e.preventDefault()
   const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? viewerScrollContainer.clientHeight : 1)
   // 휠 한 칸이 한 번에 과도하게 확대/축소되지 않도록 이벤트당 변화를 약 1.35배로 제한한다.
-  const growth = Math.max(-0.3, Math.min(0.3, -delta * (ctrlHeld ? 0.003 : 0.01)))
+  const growth = Math.max(-0.3, Math.min(0.3, -delta * (shellWindow.__easypaperCtrlHeld ? 0.003 : 0.01)))
   requestZoom(state.zoom * Math.exp(growth), e.clientX, e.clientY)
 }, { passive: false })
 

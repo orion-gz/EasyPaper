@@ -573,24 +573,32 @@ test('a pinch zooms as far as the fingers move and a wheel notch stays moderate'
   await page.evaluate(() => { location.hash = '#viewer?id=zoom-speed' })
   const wrapper = activeReader(page).locator('.pdf-page-wrapper[data-page="1"]')
   await expect(wrapper.locator('.textLayer')).toContainText('Performance page 1')
-  const zoomBy = ({ deltas, ctrlHeld = false }) => wrapper.evaluate(async (node, { deltas, ctrlHeld }) => {
+  const zoomBy = deltas => wrapper.evaluate(async (node, deltas) => {
     const before = node.getBoundingClientRect().width
-    window.dispatchEvent(new KeyboardEvent(ctrlHeld ? 'keydown' : 'keyup', { key: 'Control', ctrlKey: ctrlHeld }))
     for (const deltaY of deltas) {
       node.closest('#viewer-scroll-container').dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY, bubbles: true, cancelable: true }))
     }
     do await new Promise(requestAnimationFrame)
     while (node.style.transform)
     return node.getBoundingClientRect().width / before
-  }, { deltas, ctrlHeld })
+  }, deltas)
   // Browsers send a pinch of scale s as ctrl+wheel events that add up to deltaY = -100 * ln(s).
   const pinch = scale => Array(12).fill(-100 * Math.log(scale) / 12)
-  expect(await zoomBy({ deltas: pinch(1.5) })).toBeCloseTo(1.5, 1)
-  expect(await zoomBy({ deltas: pinch(1 / 1.5) })).toBeCloseTo(1 / 1.5, 1)
-  // One notch of a real wheel sends the same event with a far larger delta.
-  for (const ctrlHeld of [true, false]) {
-    expect(await zoomBy({ deltas: [-100], ctrlHeld })).toBeCloseTo(1.35, 1)
-    expect(await zoomBy({ deltas: [100], ctrlHeld })).toBeCloseTo(1 / 1.35, 1)
+  expect(await zoomBy(pinch(1.5))).toBeCloseTo(1.5, 1)
+  expect(await zoomBy(pinch(1 / 1.5))).toBeCloseTo(1 / 1.5, 1)
+  // A real wheel sends the same event with far larger deltas, as one notch or as many fine steps.
+  const expectModerate = async deltas => {
+    expect(await zoomBy(deltas)).toBeCloseTo(1.35, 1)
+    expect(await zoomBy(deltas.map(delta => -delta))).toBeCloseTo(1 / 1.35, 1)
+  }
+  await expectModerate([-100])
+  // Its Ctrl key is reported only where the keyboard focus is: outside the reader at first, then in it.
+  for (const focused of ['shell', 'reader']) {
+    if (focused === 'reader') await activeReader(page).locator('#viewer-scroll-container').focus()
+    await page.keyboard.down('Control')
+    await expectModerate([-100])
+    await expectModerate(Array(10).fill(-10))
+    await page.keyboard.up('Control')
   }
 })
 
