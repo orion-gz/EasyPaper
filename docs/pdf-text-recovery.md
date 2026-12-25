@@ -17,8 +17,9 @@ Docker includes Tesseract language models. For native installations:
 - Windows: install Tesseract, add its executable directory to PATH, and install
   the source language's traineddata files in its tessdata directory.
 
-`TESSDATA_PREFIX` may point to the tessdata directory. By default, script detection
-selects from installed models, with English for mixed technical terms. Set
+`TESSDATA_PREFIX` may point to the tessdata directory. By default, the detected
+scripts of the document and of each page select from the installed models, with
+English for mixed technical terms. Set
 `EASYPAPER_OCR_LANGUAGES=jpn+eng` (or any installed Tesseract language codes) to
 override that selection. Restart the backend and reparse documents after changing
 models or this setting. Missing models are reported as recovery failures; damaged
