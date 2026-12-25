@@ -123,7 +123,7 @@ def _document_parser_identity(doc_id: str, engine: str | None,
     return resolved_engine, version if version is not None else resolved_version
 
 
-_REARRANGE_FROM_SCHEMAS = {3, 4}  # get_cached_pages arranges these model results by the current rules without the model
+_REARRANGE_FROM_SCHEMAS = {3, 4, 5}  # get_cached_pages arranges these model results by the current rules without the model
 
 
 def get_cached_pages(doc_id: str, pdf_path: str, engine: str | None = None,

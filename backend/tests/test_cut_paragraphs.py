@@ -389,6 +389,16 @@ def test_a_full_last_line_without_a_full_stop_does_not_join_two_references():
     assert joined([block((text, 72, 357, 60 + 16 * i, 72 + 16 * i, 68 + 16 * i)) for i, text in enumerate(named)]) == named
 
 
+def test_a_reference_starts_left_of_the_full_line_of_its_translation():
+    """Chinese journals give a reference in Chinese and, below it, in English."""
+    rows = [("[31] Dicecco R, Lacey G. Caffeinated FPGAs: a framework for convolutional networks. Piscataway, 2017.", 63, 530),
+            ("[32] A review of convolutional neural networks (in Chinese), 2017.", 63, 350),
+            ("Zhou F Y, Jin L P, Dong J. Review of convolutional networks. Chinese Journal of Computers, 2017.", 87, 515),
+            ("[33] Sutskever I. Training recurrent neural networks. Toronto, 2013.", 63, 406)]
+    entries = [block((text, x0, x1, 60 + 13 * i, 72 + 13 * i, 68 + 13 * i)) for i, (text, x0, x1) in enumerate(rows)]
+    assert joined(entries)[-1] == rows[-1][0]
+
+
 def test_the_heading_of_a_group_of_table_rows_stays_apart():
     rows = [(f"{name} benchmark {value} of the answers [−4.2, +3.9]", 79) for name, value in (("easy", "95.0"), ("hard", "68.2"), ("normal", "87.7"))]
     rows = [("Difficulty of the questions", 72), *rows, ("Domain of the questions", 72), *rows]
