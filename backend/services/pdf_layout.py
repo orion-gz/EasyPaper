@@ -919,7 +919,7 @@ def normalize_page(page, native, width, height, revision, resolve=None):
         candidates = [b for b in native if not valid_bbox(box) or
                       (b["bbox"][0] >= box[0] - 1 and b["bbox"][1] >= box[1] - 1
                        and b["bbox"][2] <= box[2] + 1 and b["bbox"][3] <= box[3] + 1)]
-        split = [original] if original.get("role") == "equation" else _split_coarse([original], candidates)
+        split = [original] if original.get("role") in ("equation", "caption") else _split_coarse([original], candidates)
         for part in split:
             for key in ("role", "include_in_translation", "is_indented"):
                 if key in original:
