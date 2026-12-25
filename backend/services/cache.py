@@ -212,7 +212,7 @@ _PROVISIONAL_IMAGES_SUFFIX = "_provisional_images.json"
 # Invalidate labels extracted before chapter-qualified figure numbers were supported.
 IMAGES_LABEL_VERSION = 6
 _RELABEL_FROM_VERSION = 5  # get_cached_images corrects these model results without the model
-_RULE_LABEL_VERSION = 15
+_RULE_LABEL_VERSION = 16
 
 
 def images_label_version(engine: str | None) -> int:
