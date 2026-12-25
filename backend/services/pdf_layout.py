@@ -15,7 +15,7 @@ import unicodedata
 from collections import Counter
 
 from services.pdf_paragraphs import _quantile, flow_text, is_mark, is_open, is_words, join_lines, line_break, starts_anew
-from services.pdf_readable import readable
+from services.pdf_readable import name_characters, readable
 
 RULE_VERSION = "2"
 DIRECTIONS = {"ltr", "rtl", "vertical-rl", "vertical-lr"}
@@ -1057,6 +1057,7 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
     import fitz
     from services.pdf_diagnostics import pdf_fingerprint
     from services.pdf_layout_vision import resolver_for_page
+    from services.pdf_text_recovery import text_layer
     revision = pdf_fingerprint(pdf_path)
     result = []
     total = len(pages)
@@ -1064,7 +1065,7 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
         edges = _running_heads(doc, pages)
         for index, page in enumerate(pages, start=1):
             source = doc[page["page_num"] - 1]
-            from services.pdf_parser import _find_page_equations, _find_vector_figure_rects, page_tables
+            from services.pdf_parser import _TEXT_FLAGS, _find_page_equations, _find_vector_figure_rects, page_tables
             from services.pdf_tables import visible_drawings, visible_pictures
             apart = page.get("_formulas")  # the parser made one block of each
             formulas = _find_page_equations(source) if apart is None else apart
@@ -1103,6 +1104,9 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
                         block["role"] = "title"
                     elif size < median_size * .85 and block["bbox"][1] > rect.height * .8:
                         block["role"] = "footnote"
+            if not page.get("text_recovery") and name_characters(source):
+                page.update(text_recovery="characters", text_layer=text_layer(
+                    source.get_text("dict", sort=True, flags=_TEXT_FLAGS & ~fitz.TEXT_CID_FOR_UNKNOWN_UNICODE)))
             page["_edges"] = edges[page["page_num"]]
             resolve = resolver_for_page(pdf_path, page["page_num"], revision)
             result.append(normalize_page(page, native, rect.width, rect.height, revision, resolve))

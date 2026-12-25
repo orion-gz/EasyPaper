@@ -7,11 +7,14 @@ Acrobat Distiller and Ghostscript made pictures of the letters of old LaTeX pape
 40 units high. MuPDF compares the gaps between letters with the size, so every piece of a word became a line. The
 glyphs are named after their codes. MuPDF took the name "1" for the character number 1, and Ghostscript the name "CR",
 which is a "c", for the end of a line.
+
+macOS empties the table that tells the characters of a Chinese, Japanese or Korean font when it saves a file again.
 """
 from __future__ import annotations
 
 import re
 import string
+from collections import Counter, defaultdict
 
 import fitz
 
@@ -31,9 +34,22 @@ _GLYPH_BOX_RE = re.compile(rb"\s+".join([rb"(" + _NUMBER + rb")"] * 4) + rb"\s+d
 # Characters that the text fonts of TeX keep at another place than ASCII.
 _TEX_TEXT = {11: "ff", 12: "fi", 13: "fl", 14: "ffi", 15: "ffl", 34: "\u201d", 92: "\u201c", 123: "\u2013", 124: "\u2014"}
 
+_NAMED_RE = re.compile(rb"beginbf(?:char|range)\s*<")  # a table that tells at least one character
+_LATIN = 230  # The collections of Adobe begin with the Latin letters.
+# About a third of a text consists of these characters.
+_FREQUENT = {
+    "Japan1": "のにはをたがでてとしいるなす、。",
+    "GB1": "的一是不了在人有我他这个们中来上大为和国地到以说时要就出会可也你对生能而子那得于着下自之年过发后作里用道行所然家种事成方多"
+           "经么去法学如都同现当没动面起看定天分还进好小部其些主样理心她本前开但因只从想实日，。、",
+    "CNS1": "的一是不了在人有我他這個們中來上大為和國地到以說時要就出會可也你對生能而子那得於著下自之年過發後作裡用道行所然家種事成方多"
+            "經麼去法學如都同現當沒動面起看定天分還進好小部其些主樣理心她本前開但因只從想實日，。、",
+    "Korea1": "이다는을의에가한고하지로은를사기도어대자서인나아일리시수해제",
+}
+
 
 def readable(page):
     """Repair the text of a page. This changes the opened document only, not the file."""
+    name_characters(page)
     doc, scales, saved = page.parent, _add_sized_fonts(page), [1]
 
     def sized(match):
@@ -58,6 +74,70 @@ def readable(page):
         if printed != stream:
             doc.update_stream(xref, printed)
     return page
+
+
+def name_characters(page):
+    """Read letters by their numbers in a character collection of Adobe if their font does not tell the characters.
+
+    Returns whether the page has such a font. pdf.js cannot read it."""
+    mupdf, doc, pdf, fonts = fitz.mupdf, page.parent, page._pdf_page().doc(), _nameless_fonts(page)
+    if all(collection for _, _, collection in fonts):
+        return bool(fonts)
+    codes, collection = defaultdict(Counter), None
+    nearest = sorted(range(len(doc)), key=lambda number: abs(number - page.number))[:20]
+    while nearest and not collection and sum(map(Counter.total, codes.values())) < 2000:
+        near = doc[nearest.pop(0)]
+        around = _nameless_fonts(near)
+        collection = next((known for _, _, known in around if known), None)
+        names = {name for name, _, known in around if not known}
+        for block in near.get_text("dict", flags=fitz.TEXT_CID_FOR_UNKNOWN_UNICODE)["blocks"] if names else ():
+            for span in (span for line in block["lines"] for span in line["spans"] if span["font"] in names):
+                codes[span["font"]].update(map(ord, span["text"]))
+    collection = collection or _collection(sum(codes.values(), Counter()))
+    # A Latin font has numbers of its own, which are small.
+    own = {name for name, count in codes.items() if sum(n for code, n in count.items() if code > _LATIN) > count.total() / 5}
+    for name, font, known in fonts if collection else ():
+        if name in own and not known:
+            system = mupdf.pdf_new_dict(pdf, 3)
+            mupdf.pdf_dict_puts(system, "Registry", mupdf.pdf_new_text_string("Adobe"))
+            mupdf.pdf_dict_puts(system, "Ordering", mupdf.pdf_new_text_string(collection))
+            mupdf.pdf_dict_puts(system, "Supplement", mupdf.pdf_new_int(0))
+            mupdf.pdf_dict_puts(_letters(font), "CIDSystemInfo", system)
+            mupdf.pdf_dict_dels(font, "ToUnicode")
+            mupdf.pdf_dict_puts(font, "Collection", mupdf.pdf_new_name(collection))
+            fitz.TOOLS.store_shrink(100)  # MuPDF keeps the fonts that it has read.
+    return any(known for _, _, known in _nameless_fonts(page))
+
+
+def _letters(font):
+    return fitz.mupdf.pdf_array_get(fitz.mupdf.pdf_dict_gets(font, "DescendantFonts"), 0)
+
+
+def _nameless_fonts(page):
+    """(name, font, collection) of the fonts that number their letters without telling the characters.
+
+    The collection is None until it is found."""
+    mupdf, doc, pdf, fonts = fitz.mupdf, page.parent, page._pdf_page().doc(), []
+    for xref, _, kind, name, *_ in page.get_fonts():
+        if kind != "Type0":
+            continue
+        font = mupdf.pdf_new_indirect(pdf, xref, 0)
+        found, table = (mupdf.pdf_dict_gets(font, key) for key in ("Collection", "ToUnicode"))
+        ordering = mupdf.pdf_to_text_string(mupdf.pdf_dict_gets(mupdf.pdf_dict_gets(_letters(font), "CIDSystemInfo"), "Ordering"))
+        if mupdf.pdf_is_name(found) or ordering not in _FREQUENT and not (
+                mupdf.pdf_is_stream(table) and _NAMED_RE.search(doc.xref_stream(mupdf.pdf_to_num(table)) or b"")):
+            fonts.append((re.sub(r"^.{6}\+", "", name), font, mupdf.pdf_to_name(found) or None))
+    return fonts
+
+
+def _collection(codes):
+    """The character collection by which letters with these numbers make a text."""
+    def frequent(name):
+        characters = fitz.mupdf.pdf_load_system_cmap(f"Adobe-{name}-UCS2")
+        return sum(n for code, n in codes.items() if chr(max(0, fitz.mupdf.pdf_lookup_cmap(characters, code))) in _FREQUENT[name])
+
+    best = max(_FREQUENT, key=frequent)
+    return best if frequent(best) >= max(20, sum(n for code, n in codes.items() if code > _LATIN) / 5) else None
 
 
 def _add_sized_fonts(page):
