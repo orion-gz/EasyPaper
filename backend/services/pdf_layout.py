@@ -1064,7 +1064,8 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
         edges = _running_heads(doc, pages)
         for index, page in enumerate(pages, start=1):
             source = doc[page["page_num"] - 1]
-            from services.pdf_parser import _find_page_equations, _find_vector_figure_rects
+            from services.pdf_parser import _find_page_equations, _find_vector_figure_rects, page_tables
+            from services.pdf_tables import visible_drawings, visible_pictures
             apart = page.get("_formulas")  # the parser made one block of each
             formulas = _find_page_equations(source) if apart is None else apart
             native = page.get("_layout_native") or native_blocks(source, formulas=apart or ())
@@ -1073,12 +1074,12 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
             # PyMuPDF boxes are always unrotated, including rotated/cropped PDFs.
             rect = source.rect * source.derotation_matrix
             regions = [(item["bbox"], "equation", f"equation-{index}") for index, item in enumerate(formulas)]
+            drawings, _ = visible_drawings(source)
             # Table detection is optional geometric evidence; never drop text.
-            from services.pdf_tables import page_table_bboxes, visible_pictures
-            regions.extend((box, "table", f"table-{index}") for index, box in enumerate(page_table_bboxes(source, pdf_path)))
+            regions.extend((box, "table", f"table-{index}") for index, box in enumerate(page_tables(source, pdf_path, drawings)))
             objects = list(regions)
             if not page.get("text_recovery"):
-                figures = visible_pictures(source) + _find_vector_figure_rects(source)
+                figures = visible_pictures(source) + _find_vector_figure_rects(source, drawings)
                 objects.extend((box, "figure", f"figure-{index}") for index, box in enumerate(figures))
             page["_layout_objects"] = [
                 {"bbox": list(box), "text": "", "type": 1, "role": role, "group_id": group,

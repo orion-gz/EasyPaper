@@ -1,6 +1,7 @@
 import base64
 import fitz  # PyMuPDF
 import itertools
+import math
 import os
 import re
 import unicodedata
@@ -11,7 +12,7 @@ from typing import List, Dict, Any, Optional, Sequence, Tuple
 from services.pdf_layout import EQUATION_TAG_RE, ascii_forms
 from services.pdf_paragraphs import flow_text, is_mark, join_lines, line_break, texts_in_boxes
 from services.pdf_readable import readable
-from services.pdf_tables import find_table_boxes, page_table_bboxes, visible_drawings, visible_pictures
+from services.pdf_tables import find_table_boxes, page_table_bboxes, ruled_tables, visible_drawings, visible_pictures
 
 
 def extract_pages(
@@ -1077,10 +1078,7 @@ def _find_vector_figure_rects(
     page_height = page.rect.height
 
     if drawings is None:
-        try:
-            drawings, _ = visible_drawings(page)
-        except Exception:
-            return []
+        drawings, _ = visible_drawings(page)
 
     vector_rects = []
     for d in drawings:
@@ -1724,6 +1722,11 @@ def _page_dict_blocks(page: "fitz.Page") -> list:
     blocks = page.get_text("dict")["blocks"]
     _dict_cache = (doc, page.number, blocks)
     return blocks
+
+
+def _text_lines(page: "fitz.Page") -> list:
+    """The boxes of the lines of text on a page."""
+    return [line["bbox"] for block in _page_dict_blocks(page) for line in block.get("lines", [])]
 
 
 # "... as shown in / Fig. 2(c). A qualitative ..." is a sentence that wraps, not a caption.
@@ -2565,21 +2568,28 @@ _PANEL_ABSORB_MAX_SIDE_GAP = 12.0  # 2단 논문의 단 사이 여백(보통 18p
 
 
 def _has_caption_between(y0: float, y1: float, captions: List[Dict[str, Any]]) -> bool:
-    """두 y좌표 사이에 캡션 줄(예: "TABLE III")의 중심이 존재하는지 확인합니다.
-
-    booktabs 구분선 체이닝(아래 2-2 섹션)이 표 하나의 top/mid/bottom rule을
-    묶으려는 의도인데, 인접 임계값(100pt)이 표 내부 줄 간격보다 관대해서 캡션
-    하나만 사이에 두고 붙어 있는 서로 다른 두 표까지 하나의 체인으로 묶어버리는
-    경우가 있었다(예: Table II/III/IV가 좁은 컬럼에 촘촘히 이어질 때 셋이
-    하나의 거대한 사각형으로 합쳐져 그중 캡션 하나에만 라벨이 붙고 나머지 표는
-    오버레이가 아예 안 만들어짐). 두 구분선 사이에 캡션이 끼어 있다면 그 지점은
-    항상 표 경계이므로, 체인을 여기서 끊어야 한다.
-    """
+    """두 y좌표 사이에 캡션 줄(예: "TABLE III")의 중심이 있는지 확인합니다. 있으면 그림과 표의 경계입니다."""
     for cap in captions:
         cy0, cy1 = cap["bbox"][1], cap["bbox"][3]
         if y0 < (cy0 + cy1) / 2 < y1:
             return True
     return False
+
+
+def page_tables(page: "fitz.Page", pdf_path: str, drawings: list) -> List[list]:
+    """The boxes of the tables on a page: those with a grid, and those between level rules beside a table caption.
+
+    An abstract or an algorithm often stands between rules, too."""
+    boxes, captions = page_table_bboxes(page, pdf_path), _find_page_captions(page)
+    if any(caption["label"].startswith("Table") for caption in captions):
+        drawn = [*(d["rect"] for d in drawings), *visible_pictures(page)]
+        height = (page.rect * page.derotation_matrix).height
+        for box in ruled_tables(drawn, captions, _text_lines(page), height):
+            gap, label = min(((_vertical_gap(box, caption["bbox"]), caption["label"]) for caption in captions
+                              if _horizontal_overlap_ratio(box, caption["bbox"]) > 0), default=(math.inf, ""))
+            if gap <= 40 and label.startswith("Table"):
+                boxes.append(box)
+    return merge_bboxes(boxes, threshold=0)
 
 
 def upright_page(doc, index: int):
@@ -2936,7 +2946,7 @@ def _extract_pdf_images_impl(
 
         page_captions = _find_page_captions(page)
         page_equations = _find_page_equations(page)
-        lines = [ln["bbox"] for block in _page_dict_blocks(page) for ln in block.get("lines", [])]
+        lines = _text_lines(page)
         raw_rects = []
 
         # pdfplumber 엔진인 경우 표(Table) 영역 추적 추가
@@ -2952,7 +2962,8 @@ def _extract_pdf_images_impl(
                 pass
 
         # 1. 래스터 이미지(Raster Images) 좌표 수집
-        for x0, y0, x1, y1 in visible_pictures(page):
+        pictures = visible_pictures(page)
+        for x0, y0, x1, y1 in pictures:
             if x1 - x0 >= 15 and y1 - y0 >= 15:
                 raw_rects.append([x0, y0, x1, y1])
                 
@@ -2966,96 +2977,9 @@ def _extract_pdf_images_impl(
         except Exception:
             pass
 
-        # 2-2. 가로 테이블 구분선(booktabs 등) 감지 Heuristic
-        drawings = []
-        try:
-            drawings, _ = visible_drawings(page)
-            horizontal_lines = []
-            for d in drawings:
-                r = d.get("rect")
-                if not r:
-                    continue
-                w = r.x1 - r.x0
-                h = r.y1 - r.y0
-                if w > 80 and h < 3: # 가로 방향 얇은 선 수집
-                    # running header / footer 필터링: 페이지 상단 65pt 이내 또는 하단 65pt 이내의 선 제외
-                    if r.y0 < 65 or r.y1 > page_height - 65:
-                        continue
-                    horizontal_lines.append([r.x0, r.y0, r.x1, r.y1])
-            
-            if len(horizontal_lines) >= 2:
-                # 가로 정렬도(overlap ratio) 기반의 alignment families 그룹화
-                families = []
-                for line in horizontal_lines:
-                    placed = False
-                    for fam in families:
-                        rep = fam[0] # Family 대표 선
-                        # 두 선의 수평 겹침 비율(overlap ratio) 계산
-                        intersection = max(0.0, min(line[2], rep[2]) - max(line[0], rep[0]))
-                        union = max(line[2], rep[2]) - min(line[0], rep[0])
-                        ratio = intersection / union if union > 0.0 else 0.0
-                        
-                        if ratio > 0.85:
-                            fam.append(line)
-                            placed = True
-                            break
-                    if not placed:
-                        families.append([line])
-                
-                # 각 패밀리 내부에서 세로 방향 인접 선들을 그룹화
-                for fam in families:
-                    if len(fam) < 2:
-                        continue
-                    fam.sort(key=lambda x: x[1])
-                    
-                    table_groups = []
-                    current_group = [fam[0]]
-                    for line in fam[1:]:
-                        last_line = current_group[-1]
-                        y_diff = line[1] - last_line[3]
-
-                        # 인접 임계값(100pt) 안이어도 두 선 사이에 캡션이 끼어
-                        # 있으면 서로 다른 표의 경계이므로 체인을 끊는다.
-                        if y_diff < 100 and not _has_caption_between(last_line[3], line[1], page_captions):
-                            current_group.append(line)
-                        else:
-                            table_groups.append(current_group)
-                            current_group = [line]
-                    table_groups.append(current_group)
-
-                    # booktabs 스타일 표는 상단 규칙(top rule)-헤더 구분선(header rule)은
-                    # 서로 가까이 붙어 있지만, 데이터 행이 많으면 맨 아래 규칙(bottom
-                    # rule)까지의 거리가 100pt를 훌쩍 넘는 경우가 실제로 있다(실측:
-                    # 데이터 행 없이 top+header rule만 17pt 간격, bottom rule까지는
-                    # 173pt). 이런 경우 위 100pt 임계값 때문에 bottom rule 혼자만의
-                    # group으로 떨어져 나가고, 아래 len(group)>=2 필터에 걸려 완전히
-                    # 버려진다 - 그러면 표의 세로 범위가 top/header rule 사이의
-                    # 얇은 띠 하나로만 잡혀, 실제 표 본문(데이터 행 전체)이 오버레이
-                    # 범위에서 통째로 빠지는 문제가 있었다. 캡션이 사이에 끼지 않은
-                    # (=서로 다른 표의 경계가 아닌) 단독 선 group은 직전 group에
-                    # 이어붙여, 이 단독 선을 "먼 아래쪽 bottom rule"로 인정한다.
-                    merged_groups: list = []
-                    for group in table_groups:
-                        if (
-                            len(group) == 1
-                            and merged_groups
-                            and not _has_caption_between(
-                                merged_groups[-1][-1][3], group[0][1], page_captions
-                            )
-                        ):
-                            merged_groups[-1].append(group[0])
-                        else:
-                            merged_groups.append(group)
-
-                    for group in merged_groups:
-                        if len(group) >= 2:
-                            gx0 = min(l[0] for l in group)
-                            gy0 = min(l[1] for l in group)
-                            gx1 = max(l[2] for l in group)
-                            gy1 = max(l[3] for l in group)
-                            raw_rects.append([gx0, gy0, gx1, gy1])
-        except Exception:
-            pass
+        # 2-2. 가로 구분선(booktabs 등) 사이의 테이블
+        drawings, _ = visible_drawings(page)
+        raw_rects.extend(ruled_tables([*(d["rect"] for d in drawings), *pictures], page_captions, lines, page_height))
 
         # 2-3. 벡터 그래픽으로 그려진 다이어그램/차트 감지. 아키텍처 다이어그램처럼
         # 래스터 이미지가 아니라 선/도형(벡터 패스)만으로 그려진 그림은
