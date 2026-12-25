@@ -3,6 +3,7 @@ import fitz  # PyMuPDF
 import itertools
 import os
 import re
+import unicodedata
 from functools import lru_cache
 from html import unescape
 from typing import List, Dict, Any, Optional, Sequence, Tuple
@@ -1274,7 +1275,12 @@ _CAPTION_RE = re.compile(
 # (수식 번호가 999개를 넘는 논문은 사실상 없음. 반면 연도는 항상 4자리라 자동으로
 # 배제됨). 로마 숫자는 대문자만 인정한다(re.IGNORECASE를 안 씀) - 본문에
 # 흔한 "(i)", "(ii)" 같은 소문자 열거 표기를 수식 번호로 오인하지 않기 위함이다.
-_EQUATION_LINE_RE = re.compile(rf"\((\d{{1,3}}|{_ROMAN_NUMERAL_RE})\)\s*$")
+# 책과 학위논문, 부록의 번호에는 장이 붙고("(1.4)", "(2-1)", "(A.3)") 한 수식을 나눈 번호에는
+# 글자가 붙는다("(3a)").
+_EQUATION_NUMBER_RE = (
+    rf"(?:(?:{_ROMAN_NUMERAL_RE}[.\-‐‑–—−]|[A-Z][.\-‐‑–—−]?)?\d{{1,3}}(?:[.\-‐‑–—−]\d{{1,3}})*[a-z]?|{_ROMAN_NUMERAL_RE})"
+)
+_EQUATION_LINE_RE = re.compile(rf"\(\s*({_EQUATION_NUMBER_RE})\s*\)\s*$")
 
 
 # ── Marker 엔진 연동 ──────────────────────────────────────────────────────
@@ -1511,11 +1517,8 @@ def _match_label_from_caption_text(caption_text: Optional[str]) -> "tuple[Option
 def _equation_label(text: str) -> Optional[str]:
     """Label of a displayed equation. MinerU writes its number as "\\tag{2}", Marker as "(2)"."""
     tag = EQUATION_TAG_RE.search(text)
-    if tag:
-        number = re.sub(r"[\s()]", "", tag.group(1))
-        return f"Equation {_normalize_caption_number(number)}" if re.fullmatch(_CAPTION_NUMBER_RE, number) else None
-    m = _EQUATION_LINE_RE.search(text)
-    return f"Equation {m.group(1)}" if m and m.group(1) else None
+    m = _EQUATION_LINE_RE.search("(" + re.sub(r"[\s()]", "", tag.group(1)) + ")" if tag else text)
+    return "Equation " + re.sub("[‐‑–—−]", "-", m.group(1)) if m and m.group(1) else None
 
 
 def _marker_page_regions(page_json) -> List[Dict[str, Any]]:
@@ -2048,24 +2051,36 @@ _EQ_BODY_OPERATOR_RE = re.compile(r"[=<>+~\u2200-\u22ff]")
 _EQ_MARGIN_TOLERANCE = 4.0
 
 
-def _is_equation_number(bbox: tuple, body: str, lines: List[tuple], prose_rights: List[float]) -> bool:
+# "0.41**", "-0.31", "(1.15)"
+_TABLE_VALUE_RE = re.compile(r"\(?[-+−–]?\d*\.\d+\)?[%*†‡]*")
+
+
+def _is_equation_number(bbox: tuple, number: str, body: str, lines: List[tuple], prose_rights: List[float]) -> bool:
     """줄 끝의 "(3)"이 수식 번호인지, 표 칸("Few-Shot (8)")·본문("... and (3)")·
     위첨자("h(2)")인지 가린다. body는 같은 줄에서 번호 앞에 있는 텍스트다."""
     def is_math(text: str) -> bool:
         return bool(_EQ_BODY_OPERATOR_RE.search(text) and re.search(r"[^\W\d_]", text)) and not _is_wordy(text)
 
-    if body.strip():
-        # 번호는 수식과 떨어져 있다. 붙어 있으면 "f(1)" 같은 인자나 위첨자다.
-        return body[-1].isspace() and (is_math(body) or not re.search(r"\w", body))
-
-    row = [
-        (ln, text) for ln, text in lines
-        if ln != bbox and text and ln[2] <= bbox[0] + 2 and _vertical_overlap_ratio(bbox, ln) >= _EQ_ABSORB_MIN_VOVERLAP
-    ]
     height = bbox[3] - bbox[1]
+    beside = [(ln, text) for ln, text in lines
+              if ln != bbox and text and _vertical_overlap_ratio(bbox, ln) >= _EQ_ABSORB_MIN_VOVERLAP]
+    if body.strip():
+        if any(ln[0] < bbox[2] + height / 2 and ln[2] > bbox[2] + 2 for ln, _ in beside):
+            return False  # 수식이 오른쪽으로 이어지면 "h⁽²⁾ + ..."의 위첨자다.
+        # 번호는 수식과 떨어져 있다. 붙어 있으면 "f(1)" 같은 인자나 위첨자다.
+        return body[-1].isspace() and (
+            is_math(body) or not re.search(r"\w", body)
+            # "∑ P[r|s] log2 P[r|s] . (4.7)"처럼 등호가 앞 조각에 있을 수 있다.
+            or not re.search(rf"\b{_WORD}\b", body) and any(is_math(text) and ln[0] < bbox[0] for ln, text in beside)
+        )
+
+    row = [(ln, text) for ln, text in beside if ln[2] <= bbox[0] + 2]
     gap = bbox[0] - max((ln[2] for ln, _ in row), default=float("-inf"))
     if any(_is_wordy(text) and bbox[0] - ln[2] < height for ln, text in row):
         return False  # 문장이 "(3)"으로 끝난 줄
+    # 표는 값 뒤나 아래에 오차를 괄호로 적는다("0.41 (2.15)"). 장 번호는 0부터 세지 않는다.
+    if "." in number and (number.startswith("0") or row and _TABLE_VALUE_RE.fullmatch(max(row, key=lambda part: part[0][2])[1])):
+        return False
     # 번호는 단의 오른쪽 끝에 맞춰 놓인다.
     if any(abs(bbox[2] - right) <= _EQ_MARGIN_TOLERANCE for right in prose_rights):
         return True
@@ -2108,7 +2123,8 @@ def _printed_boxes(page: "fitz.Page", blocks: List[dict]) -> Dict[tuple, List[fl
 
 def _is_formula_row(text: str) -> bool:
     """Whether a line is as wide as running text only because its formula is long."""
-    return bool(_MATH_OPERATOR_RE.search(text)) and not re.search(rf"{_WORD}\s+{_WORD}", text, re.I)
+    has_operator = _MATH_OPERATOR_RE.search(text) or _EQ_BODY_OPERATOR_RE.search(text)
+    return bool(has_operator) and not re.search(rf"{_WORD}\s+{_WORD}", text, re.I)
 
 
 def _row_span(ln: tuple, boxes: Dict[tuple, Sequence[float]], max_gap: float) -> Tuple[float, float]:
@@ -2213,7 +2229,8 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
             if not bbox:
                 continue
             all_lines.append(bbox)
-            line_text = "".join(span.get("text", "") for span in ln.get("spans", [])).strip()
+            # 중국과 일본의 논문은 수식과 번호를 전각 글자로 쓰기도 한다: "ｙ＝ａｘ （３）"
+            line_text = unicodedata.normalize("NFKC", "".join(span.get("text", "") for span in ln.get("spans", []))).strip()
             line_texts[tuple(bbox)] = line_text
             block_text_parts.append(line_text)
             if not line_text:
@@ -2250,7 +2267,7 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
     prose = [ln for ln, text in texts if ln[2] - ln[0] >= page_width * 0.2 and _is_wordy(text)]
     candidates = [
         (bbox, number) for bbox, (number, body) in numbered.items()
-        if _is_equation_number(bbox, body, texts, [ln[2] for ln in prose])
+        if _is_equation_number(bbox, number, body, texts, [ln[2] for ln in prose])
     ]  # (line_bbox, number)
 
     # 2단 레이아웃인 페이지에서만 좌/우 컬럼을 구분해 흡수를 제한한다(아래
@@ -2280,10 +2297,12 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
             return True
         return (ln[0] + ln[2] < page_width) == (number[0] + number[2] < page_width)
 
-    # 여백에 찍힌 줄 번호는 행이 겹치거나 가까워도 수식의 일부가 아니다.
+    # 여백에 찍힌 줄 번호와 맨 아래 가운데의 쪽수는 행이 겹치거나 가까워도 수식의 일부가 아니다.
     if prose:
         text_left, text_right = min(ln[0] for ln in prose), max(ln[2] for ln in prose)
-        all_lines = [ln for ln, text in texts if not (text.isdigit() and (ln[2] <= text_left or ln[0] >= text_right))]
+        lowest = max(all_lines, key=lambda ln: ln[1] + ln[3])
+        all_lines = [ln for ln, text in texts if not (text.isdigit() and (
+            ln[2] <= text_left or ln[0] >= text_right or ln == lowest and abs(ln[0] + ln[2] - text_left - text_right) < 4))]
 
     # 다른 번호 매겨진 수식 줄 자신은 절대 흡수 대상이 되면 안 된다 - 안 그러면
     # (22)/(23)/(24)처럼 촘촘히 쌓인 서로 다른 수식들이 gap 임계값 안에 들어와
@@ -2477,7 +2496,7 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
     equations = []
     for (cbbox, number), lines in zip(candidates, claims):
         lines = [ln for ln in lines if nearest[ln] == cbbox]
-        equations.append({"label": f"Equation {number}", "bbox": _union_box(lines), "lines": lines})
+        equations.append({"label": _equation_label(f"({number})"), "bbox": _union_box(lines), "lines": lines})
     return equations
 
 

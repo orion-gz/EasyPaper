@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
-import { normalizePdfText, mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange, fillUnmappedRanges, equationBlocks, equationFormulaRect, equationDisplayRect, textContentPieces, isFormulaText } from '../src/pdfSentenceGeometry.js'
+import { normalizePdfText, mergePdfHighlightRects, mergePdfSentenceLineRects, mappedSentenceRange, fillUnmappedRanges, equationBlocks, equationFormulaRect, equationPieces, equationDisplayRect, textContentPieces, isFormulaText } from '../src/pdfSentenceGeometry.js'
 
 import { alignSentencesToText as align } from '../src/sentenceAlignment.js'
 
@@ -315,6 +315,13 @@ test('letters in parentheses are not the number of an unnumbered formula', () =>
     piece('(X)', 480, 494, 130, { id: 'X' }), piece('and more text of this paragraph follows here', 50, 500, 142)]
   const own = equationDisplayRect({ label: 'Equation 7', left: 9, top: 19, width: 92, height: 13 }, ['Equation 7'], page, 500, 500)
   assert.deepEqual(edges({ left: own.left * 5, top: own.top * 5, width: own.width * 5, height: own.height * 5 }), [196, 95, 254, 115])
+})
+
+test('a printed number takes the form of its label', () => {
+  for (const [printed, id] of [['(1.4)', '1.4'], ['(3a)', '3a'], ['(1–9)', '1-9'], ['(A‑1)', 'A-1'], ['(II.3)', 'II.3'], ['（３）', '3'], ['（３．２）', '3.2']]) {
+    const [number] = equationPieces(printed, [{ start: 0, end: printed.length, rect: {} }], () => [{}])
+    assert.equal(number.id, id, printed)
+  }
 })
 
 test('a box that ends before its number reaches to it', () => {

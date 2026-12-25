@@ -368,20 +368,24 @@ def test_equation_body_with_subscript_like_variable_names_is_absorbed(tmp_path):
     assert x1 > 530
 
 
-def _equation_labels(tmp_path, *texts, prose="The results in this section were measured on the same machine as all of the others before."):
-    """본문 두 줄(오른쪽 끝이 단의 끝)과 주어진 (x, y, 텍스트)로 만든 쪽의 수식 라벨."""
+def _equations(tmp_path, *texts, prose="The results in this section were measured on the same machine as all of the others before.", font="helv"):
+    """본문 두 줄(오른쪽 끝이 단의 끝)과 주어진 (x, y, 텍스트)로 만든 쪽의 번호 수식."""
     doc = fitz.open()
     page = doc.new_page(width=595, height=842)
     right = 50 + fitz.get_text_length(prose, fontsize=11)
     page.insert_text((50, 100), prose, fontsize=11)
     page.insert_text((50, 700), prose, fontsize=11)
     for x, y, text in texts:
-        x = right - fitz.get_text_length(text, fontsize=11) if x is None else x
-        page.insert_text((x, y), text, fontsize=11)
+        x = right - fitz.get_text_length(text, fontname=font, fontsize=11) if x is None else x
+        page.insert_text((x, y), text, fontname=font, fontsize=11)
     path = tmp_path / "labels.pdf"
     doc.save(str(path))
     doc.close()
-    return sorted(r["label"] for r in extract_pdf_images(str(path)) if (r.get("label") or "").startswith("Equation"))
+    return [r for r in extract_pdf_images(str(path)) if (r.get("label") or "").startswith("Equation")]
+
+
+def _equation_labels(*args, **options):
+    return sorted(r["label"] for r in _equations(*args, **options))
 
 
 def test_parenthesised_numbers_that_are_not_equation_numbers(tmp_path):
@@ -405,6 +409,62 @@ def test_numbered_equations_are_kept(tmp_path):
         (200, 400, "p < q"), (400, 400, "(3)"),  # 단 끝이 아닌 탭 위치의 번호
         (200, 500, "maximum"), (None, 500, "(4)"),  # 연산자 없는 수식
     ) == ["Equation 1", "Equation 2", "Equation 3", "Equation 4"]
+
+
+@pytest.mark.parametrize("number, label", [
+    ("(1.4)", "1.4"), ("(2-1)", "2-1"), ("(A.3)", "A.3"), ("(B2)", "B2"), ("(II.3)", "II.3"), ("(3a)", "3a"), ("( 5 )", "5"),
+])
+def test_the_number_can_have_a_chapter_or_a_letter(tmp_path, number, label):
+    assert _equation_labels(tmp_path, (200, 200, "y = a x + b"), (None, 200, number)) == [f"Equation {label}"]
+
+
+@pytest.mark.parametrize("number, label", [("（３）", "3"), ("（３．２）", "3.2")])
+def test_the_number_can_be_in_full_width_letters(tmp_path, number, label):
+    assert _equation_labels(tmp_path, (200, 200, "ｙ＝ａｘ＋ｂ"), (None, 200, number), font="china-s") == [f"Equation {label}"]
+
+
+def test_the_values_of_a_table_are_not_chapter_numbers(tmp_path):
+    """오차나 t 값을 괄호에 적은 표가 단의 폭을 다 쓰면 마지막 열이 수식 번호 자리에 온다."""
+    assert _equation_labels(
+        tmp_path,
+        (60, 200, "Math > 3.32"), (300, 200, "0.18"), (None, 200, "(0.02)"),
+        (60, 220, "Reading > 3.32"), (300, 220, "0.41**"), (None, 220, "(2.15)"),
+        (300, 240, "(1.15)"), (None, 240, "(1.21)"),  # 값 아래에 적은 오차
+    ) == []
+
+
+def test_an_index_inside_a_formula_is_not_its_number(tmp_path):
+    """TeX의 위첨자 "h⁽²⁾"는 수식 조각의 끝에 오기도 한다. 아래첨자 뒤에 수식이 이어진다."""
+    assert _equation_labels(
+        tmp_path, (120, 200, "y = a + b (2)"), (165, 207, "k"), (183, 200, "+ d = 1"), (None, 200, "(20.27)"),
+    ) == ["Equation 20.27"]
+
+
+def test_the_last_piece_of_a_formula_can_lack_an_operator(tmp_path):
+    assert _equation_labels(
+        tmp_path,
+        (120, 200, "I = H + "), (None, 200, "P[s]P[r|s] log2 P[r|s] . (4.7)"),
+        (120, 220, "I = H + "), (None, 220, "which holds for (8)"),  # 문장의 끝
+        (60, 240, "ResNet"), (None, 240, "B x (9)"),  # 표의 칸
+    ) == ["Equation 4.7"]
+
+
+def test_a_long_formula_above_its_number_is_taken_in(tmp_path):
+    """줄을 꽉 채운 수식은 번호가 다음 줄에 찍힌다. 마지막 조각은 넓고 등호가 없다."""
+    [equation] = _equations(
+        tmp_path, (90, 200, "y = a b"), (150, 200, "+ (dd X X dd) + Tr(dd X X dd X X dd X X dd X X dd X X dd)"), (None, 216, "(3)"))
+    x0, y0, x1, y1 = _pt(equation)
+    assert x0 < 92 and y0 < 192
+
+
+def test_the_page_number_below_a_formula_is_no_part_of_it(tmp_path):
+    """아래 여백이 넓은 책은 쪽수가 _EQ_PAGE_MARGIN_EXCLUDE보다 안쪽에 있다."""
+    text = (50, 680, "The last line of a paragraph on this page.")
+    [equation] = _equations(tmp_path, text, (200, 740, "y = a x + b"), (None, 740, "(5.54)"), (261, 757, "129"))
+    assert _pt(equation)[3] < 750
+    # 분모는 수식의 일부다.
+    [equation] = _equations(tmp_path, text, (200, 740, "y = a x +"), (252, 732, "b"), (252, 747, "2"), (None, 740, "(5.54)"))
+    assert _pt(equation)[3] > 749
 
 
 def test_page_without_text_lines_needs_a_formula_beside_the_number(tmp_path):
