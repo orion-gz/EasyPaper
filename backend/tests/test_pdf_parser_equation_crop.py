@@ -473,20 +473,26 @@ def test_page_without_text_lines_needs_a_formula_beside_the_number(tmp_path):
     assert _equation_labels(tmp_path, *words, (200, 200, "y = a x + b"), (480, 200, "(1)"), prose="") == ["Equation 1"]
 
 
-@pytest.mark.parametrize("script", [False, True])  # 첨자 "x_i^e"는 본문 한 행을 두 줄로 나눈다.
-def test_full_width_text_around_a_number_means_one_column(tmp_path, script):
+KOREAN = "제안한 방법은 기존 방법보다 적은 자료를 이용하여 영상을 학습하고 분류한다. "
+
+
+@pytest.mark.parametrize("script,prose,font", [
+    (False, "The energy that every operation of the whole network takes is estimated from the values given above.", "helv"),
+    (True, "The energy that every operation of the whole network takes is estimated from the values given above.", "helv"),
+    (False, KOREAN, "korea"),
+])  # 첨자 "x_i^e"는 본문 한 행을 두 줄로 나눈다.
+def test_full_width_text_around_a_number_means_one_column(tmp_path, script, prose, font):
     """나란히 놓인 두 캡션 때문에 2단으로 잘못 본 쪽에서 번호만 잡히면 안 된다."""
     doc = fitz.open()
     page = doc.new_page(width=612, height=792)
     caption = "Trade-offs between the energy use and the accuracy of all models that were trained for this comparison. " * 3
     page.insert_textbox(fitz.Rect(108, 400, 296, 520), caption, fontsize=9)
     page.insert_textbox(fitz.Rect(318, 400, 504, 520), caption, fontsize=9)
-    prose = "The energy that every operation of the whole network takes is estimated from the values given above."
-    right = 108 + fitz.get_text_length(prose, fontsize=9)
+    right = 108 + fitz.get_text_length(prose, font, 9)
     first, second = prose[:48], prose[48:]
     middle = 108 + fitz.get_text_length(first, fontsize=9)
     for y in (180, 260, 340):
-        page.insert_text((108, y), first if script else prose, fontsize=9)
+        page.insert_text((108, y), first if script else prose, fontsize=9, fontname=font)
         if script:
             page.insert_text((middle - 3, y - 3), "e", fontsize=5)
             page.insert_text((middle - 3, y + 2), "i", fontsize=5)
@@ -507,6 +513,71 @@ def test_full_width_text_around_a_number_means_one_column(tmp_path, script):
         x0, y0, x1, y1 = boxes[f"Equation {number}"]
         assert left - 5 < x0 <= left and x1 > right - 2
         assert y1 - y0 < 25
+
+
+def test_korean_text_in_the_other_column_is_no_part_of_a_formula(tmp_path):
+    """영문 낱말만 세면 한글 쪽의 본문 줄은 영문 캡션뿐이라, 캡션이 단을 가로지르는 쪽을 1단으로 보았다."""
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    page.insert_text((180, 100), "Figure 1. The shape of all test functions with two peaks", fontsize=9)
+    for y in range(130, 700, 16):
+        page.insert_text((310, y), KOREAN[:23], fontsize=10, fontname="korea")
+        if abs(y - 300) > 20:
+            page.insert_text((50, y), KOREAN[:23], fontsize=10, fontname="korea")
+    page.insert_text((60, 300), "f(x) = 1 - x + y", fontsize=10)
+    page.insert_text((255, 300), "(8)", fontsize=10)
+    path = tmp_path / "columns.pdf"
+    doc.save(str(path))
+    doc.close()
+    [equation] = [r for r in extract_pdf_images(str(path)) if (r.get("label") or "").startswith("Equation")]
+    x0, y0, x1, y1 = _pt(equation)
+    assert 50 < x0 < 60 and 268 < x1 < 280 and y1 - y0 < 25
+
+
+@pytest.mark.parametrize("rows", [
+    [(120, 254, "y = a x + b")],
+    [(150, 254, "y = a x + f"), (120, 270, "where f is the activation function.")],  # 번호는 설명 줄에 있다.
+])
+def test_the_last_korean_line_above_a_formula_is_no_part_of_it(tmp_path, rows):
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    line = KOREAN[:27]
+    for y, text in ((194, line), (214, line), (234, "로 한다."), (300, line)):
+        page.insert_text((50, y), text, fontsize=11, fontname="korea")
+    right = 50 + fitz.get_text_length(line, "korea", 11)
+    for x, y, text in rows + [(right - 14, rows[-1][1], "(5)")]:
+        page.insert_text((x, y), text, fontsize=11)
+    path = tmp_path / "last_line.pdf"
+    doc.save(str(path))
+    doc.close()
+    [equation] = [r for r in extract_pdf_images(str(path)) if (r.get("label") or "").startswith("Equation")]
+    x0, y0, x1, y1 = _pt(equation)
+    assert 110 < x0 < 120 and y0 > 236
+
+
+def test_korean_words_in_a_formula(tmp_path):
+    """첨자의 낱말과 경우를 나누는 짧은 말은 문장이 아니다."""
+    rows = (200, 200, "Lsum = Lab분류 + Lcd검출 + Lef회귀 (3)"), (200, 300, "y ="), (240, 292, "1 (x > 0)"), (240, 310, "0 (그 외)"), (None, 300, "(4)")
+    first, second = sorted(_equations(tmp_path, *rows, font="korea"), key=lambda r: r["label"])
+    assert (first["label"], second["label"]) == ("Equation 3", "Equation 4")
+    assert _pt(second)[1] < 285 and _pt(second)[3] > 310
+
+
+def test_blanks_around_the_number_in_a_korean_paper(tmp_path):
+    """한글 문서는 번호의 자리를 빈칸으로 맞추기도 한다. 빈칸까지 재면 번호가 단의 끝을 넘는다."""
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    line = KOREAN[:27]
+    right = 50 + fitz.get_text_length(line, "korea", 11)
+    for y in (200, 300):
+        page.insert_text((50, y), line, fontsize=11, fontname="korea")
+    for x, text in ((120, "y"), (130, "="), (145, "x"), (right - fitz.get_text_length("      (10)", fontsize=11), "      (10)  ")):
+        page.insert_text((x, 250), text, fontsize=11)
+    path = tmp_path / "blanks.pdf"
+    doc.save(str(path))
+    doc.close()
+    [equation] = [r for r in extract_pdf_images(str(path)) if (r.get("label") or "").startswith("Equation")]
+    assert _pt(equation)[2] < right + 6
 
 
 def test_number_printed_twice_does_not_break_extraction(tmp_path):

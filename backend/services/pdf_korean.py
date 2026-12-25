@@ -19,7 +19,9 @@ _PAGES = 40  # enough letters to learn from
 
 
 def read_text(page, kind="dict", **options):
-    """page.get_text(kind) with the spaces between Korean words. `line["word_ends"]` tells whether a word ends with a line."""
+    """page.get_text(kind) with the spaces between Korean words. `line["word_ends"]` tells whether a word ends with a line.
+
+    The box of a line leaves out the blanks at its ends: Hangul (HWP) puts the number of a formula in its place with them."""
     raw = page.get_text(kind, **options)
     if any(_HANGUL_RE.search(line_text(line)) for line in _lines(raw)):
         raw = _with_spaces(page.get_text("rawdict", **options))
@@ -53,6 +55,9 @@ def _with_spaces(raw):
                 chars.append(char)
                 last = char
             span["chars"] = chars
+        printed = [char["bbox"] for span in line["spans"] for char in span["chars"] if not char["c"].isspace()]
+        if printed:
+            line["bbox"] = tuple(edge(box[i] for box in printed) for i, edge in enumerate((min, min, max, max)))
     return raw
 
 
