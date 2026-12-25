@@ -99,6 +99,17 @@ def _split_by_sentences(text: str, max_chars: int) -> List[str]:
 MATH_SPAN = re.compile(r"\$\$.*?\$\$|(?<!\\)\$(?=\S)[^$]*?(?<=\S)\$(?!\d)", re.S)
 
 
+# 제목에 속하는 번호와 이름표: "1.", "2.1.", "A.1.", "IV.", "Fig. 3.", "표 2." (JS의 LABEL과 일치)
+_LABEL_RE = re.compile(
+    r"(?:\*\*)?(?:(?:[A-Z]\.?)?\d+(?:\. ?\d+)*|(?:[A-Za-z]+\.?|[^\W\d_]{1,4}) ?(?:[A-Z]\.?)?\d{1,3}(?:\.\d+)*"
+    r"|(?:[A-Za-z]+\.? )?(?:[A-Z]|[IVX]+))")
+
+# 약어처럼 보이는 말 뒤에서도 새 문장을 여는 낱말: "... in Appendix B. We show" (JS의 STARTER와 일치)
+_STARTER_RE = re.compile(
+    r"(?:\*\*)?(?:The|We|In|For|This|These|It|As|When|While|Then|If|To|All|They|By|From|Moreover|Finally|However"
+    r"|Our|Here|Since|Note|Thus|Hence|There|Each|Both|That)\b")
+
+
 def split_into_sentences(text: str) -> List[str]:
     """
     텍스트를 단락과 문장 단위로 분리합니다.
@@ -123,7 +134,7 @@ def split_into_sentences(text: str) -> List[str]:
         # PDF 텍스트는 수식의 말줄임표를 ". . ."로 띄어 쓰므로 하나의 구두점으로 묶는다.
         # 수식 안의 마침표(\left., "0 . \tag{3}")는 문장 끝이 아니므로 같은 길이로 가리고 찾는다.
         masked = MATH_SPAN.sub(lambda m: "\0" * len(m.group()), para)
-        cand_regex = re.compile(r'((?:\.(?:\s?\.){2,}[。！？.!?।॥؟۔]*|[。！？.!?।॥؟۔]+)[」』”’）】》〉"\')\]]*)(\s*)')
+        cand_regex = re.compile(r'((?:\.(?:\s?\.){2,}[。．！？.!?।॥؟۔]*|[。．！？.!?।॥؟۔]+)(?:[」』”’）】》〉"\')\]]|\*\*(?=\s|$))*)(\s*)')
         matches = list(cand_regex.finditer(masked))
         
         for match in matches:
@@ -139,35 +150,44 @@ def split_into_sentences(text: str) -> List[str]:
                 last_index = next_index
                 continue
                 
-            next_char = para[next_index]
-            is_period = '.' in punc
-            
-            # 섹션 번호 형식 ("1.", "2.1.") 등은 단일 문장으로 분할하지 않음
-            if is_period:
-                left_text = masked[last_index:punc_index].strip()
-                if re.match(r'^\d+(\.\d+)*$', left_text):
+            # 굵은 글씨 표시는 문장 경계를 바꾸지 않는다: "... by default. **Results.** We ..."
+            if re.match(r'\*\*[^\W\d_]', para[next_index:next_index + 3]):
+                next_char = para[next_index + 2]
+            else:
+                next_char = para[next_index]
+            # 전각 글자("Ｆｉｇ．１", "９４．２％")도 반각과 같은 규칙으로 읽는다.
+            left_text = unicodedata.normalize('NFKC', masked[last_index:punc_index]).strip()
+            following = unicodedata.normalize('NFKC', next_char)
+
+            if '.' in punc or '．' in punc:
+                if _LABEL_RE.fullmatch(left_text) or left_text.endswith('('):
                     continue
                     
                 if re.search(r'\b(?:e\.g|i\.e)$', left_text, re.I):
                     continue
 
-                # 약어 매칭
+                # 약어, 머리글자("J. Smith"), 점으로 이은 약어("w.r.t. the")
                 words = re.split(r'[\s,()\[\]{}.]+', left_text)
                 last_word = re.sub(r'[^a-z]', '', words[-1].lower()) if words else ''
-                if (last_word in abbreviations and not (last_word in {'etc', 'al'} and next_char.isupper())) or (len(last_word) == 1 and last_word.isalpha() and next_char.isupper()):
-                    continue
+                if not _STARTER_RE.match(para, next_index):
+                    if last_word in abbreviations and not (last_word in {'etc', 'al'} and following.isupper()):
+                        continue
+                    if last_word in {'figure', 'table'} and re.match(r'\d', following):
+                        continue
+                    if (re.search(r'(?<![^\W\d_])(?:[A-Z]|[A-Za-z](?:\. ?[A-Za-z])+)$', left_text)
+                            and (following.isupper() or following.islower())):
+                        continue
                     
-                # 소수점 패턴 (\d.\d)
-                char_before_punc = para[punc_index - 1] if punc_index > 0 else ''
-                if not whitespace and char_before_punc.isdigit() and next_char.isdigit():
+                # 소수점 패턴 (\d.\d)과 부록 번호 ("Table A.1")
+                if not whitespace and re.search(r'(?:\d|(?<![A-Za-z\d])[A-Z])$', left_text) and re.match(r'\d', following):
+                    continue
+
+                # 수식 연산자가 바로 뒤따르는 경우 문장을 끊지 않음
+                if re.match(r'[=<>+\u2212\u22c5*/\u00d7\u00f7^_]', following):
                     continue
                     
             # Internal dotted abbreviations and domains are not sentence endings.
-            if is_period and not whitespace and re.match(r'[a-z]', next_char) and re.search(r'[A-Za-z]$', para[:punc_index]):
-                continue
-
-            # 수식 연산자가 바로 뒤따르는 경우 문장을 끊지 않음
-            if is_period and re.match(r'[=<>+\u2212\u22c5*/\u00d7\u00f7^_]', next_char):
+            if not whitespace and re.match(r'[a-z]', following) and re.search(r'[A-Za-z]$', left_text):
                 continue
 
             sentence_text = para[last_index:punc_index + len(punc)]
@@ -178,6 +198,8 @@ def split_into_sentences(text: str) -> List[str]:
                 opened = len(re.findall(r'[(\[{]', sentence_text))
                 closed = len(re.findall(r'[)\]}]', sentence_text))
                 # JS는 UTF-16 단위로 읽으므로 BMP 밖의 수학 글자(𝑋)는 문장 시작으로 보지 않는다.
+                # 굵은 글자(**X**G)도 수식의 변수로 본다.
+                next_char = para[next_index]
                 starts_sentence = next_char in '"“\'‘「『《' or (
                     ord(next_char) < 0x10000 and unicodedata.category(next_char) in {'Lu', 'Lt', 'Lo'})
                 if opened > closed or not starts_sentence:

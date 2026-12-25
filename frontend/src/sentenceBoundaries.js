@@ -2,6 +2,13 @@
 // precedes the closing one, and no digit follows the closing $. (Same rule as MATH_SPAN in Python)
 const MATH_SPAN = /\$\$[\s\S]*?\$\$|(?<!\\)\$(?=\S)[^$]*?(?<=\S)\$(?!\d)/g;
 
+// Numbers and labels that belong to a title: "1.", "2.1.", "A.1.", "IV.", "Fig. 3.", "표 2." (Same as _LABEL_RE in Python)
+const LABEL = /^(?:\*\*)?(?:(?:[A-Z]\.?)?\d+(?:\. ?\d+)*|(?:[A-Za-z]+\.?|\p{L}{1,4}) ?(?:[A-Z]\.?)?\d{1,3}(?:\.\d+)*|(?:[A-Za-z]+\.? )?(?:[A-Z]|[IVX]+))$/u;
+
+// Words that open a new sentence even after what looks like an abbreviation: "... in Appendix B. We show"
+// (Same as _STARTER_RE in Python)
+const STARTER = /^(?:\*\*)?(?:The|We|In|For|This|These|It|As|When|While|Then|If|To|All|They|By|From|Moreover|Finally|However|Our|Here|Since|Note|Thus|Hence|There|Each|Both|That)(?![\p{L}\p{N}_])/u;
+
 // Shared by PDF selection and bounded text alignment. Offsets are UTF-16.
 export function splitIntoSentences(fullText) {
   const sentenceRanges = [];
@@ -40,7 +47,7 @@ export function splitIntoSentences(fullText) {
 
     // 문단 내부에서 구두점을 기준으로 2차 문장 분할
     // PDF 텍스트는 수식의 말줄임표를 ". . ."로 띄어 쓰므로 하나의 구두점으로 묶는다.
-    const candRegex = /((?:\.(?:\s?\.){2,}[。！？.!?।॥؟۔]*|[。！？.!?।॥؟۔]+)[」』”’）】》〉"')\]]*)(\s*)/g;
+    const candRegex = /((?:\.(?:\s?\.){2,}[。．！？.!?।॥؟۔]*|[。．！？.!?।॥؟۔]+)(?:[」』”’）】》〉"')\]]|\*\*(?=\s|$))*)(\s*)/g;
     // 수식 안의 마침표(\left., "0 . \tag{3}")는 문장 끝이 아니므로 같은 길이로 가리고 찾는다.
     const masked = paraText.replace(MATH_SPAN, m => '\0'.repeat(m.length));
     let lastSentenceIndex = 0;
@@ -66,34 +73,36 @@ export function splitIntoSentences(fullText) {
         continue;
       }
 
-      const nextChar = paraText[nextIndex];
-      const isPeriod = punc.includes('.');
+      // 굵은 글씨 표시는 문장 경계를 바꾸지 않는다: "... by default. **Results.** We ..."
+      const rest = paraText.slice(nextIndex);
+      const nextChar = rest[/^\*\*\p{L}/u.test(rest) ? 2 : 0];
+      // 전각 글자("Ｆｉｇ．１", "９４．２％")도 반각과 같은 규칙으로 읽는다.
+      const leftText = masked.substring(lastSentenceIndex, puncIndex).normalize('NFKC').trim();
+      const following = nextChar.normalize('NFKC');
 
-      // 섹션 번호 형식 ("1.", "2.1.") 등은 단일 문장으로 분할하지 않음
-      if (isPeriod) {
-        const leftText = masked.substring(lastSentenceIndex, puncIndex).trim();
-        if (/^\d+(\.\d+)*$/.test(leftText)) {
-          continue;
-        }
+      if (/[.．]/.test(punc)) {
+        if (LABEL.test(leftText) || leftText.endsWith('(')) continue;
 
         if (/\b(?:e\.g|i\.e)$/i.test(leftText)) continue;
 
-        // 약어 매칭
+        // 약어, 머리글자("J. Smith"), 점으로 이은 약어("w.r.t. the")
         const words = leftText.split(/[\s,()\[\]{}.]+/);
         const lastWord = words.length > 0 ? words[words.length - 1].toLowerCase().replace(/[^a-z]/g, '') : '';
-        const isAbbreviation = (abbreviations.has(lastWord) && !(['etc', 'al'].includes(lastWord) && /^[A-Z]/.test(nextChar))) || (lastWord.length === 1 && /^[a-z]$/i.test(lastWord) && /^[A-Z]/.test(nextChar));
-        if (isAbbreviation) continue;
+        if (!STARTER.test(rest)) {
+          if (abbreviations.has(lastWord) && !(['etc', 'al'].includes(lastWord) && /^\p{Lu}/u.test(following))) continue;
+          if (['figure', 'table'].includes(lastWord) && /^\d/.test(following)) continue;
+          if (/(?<!\p{L})(?:[A-Z]|[A-Za-z](?:\. ?[A-Za-z])+)$/u.test(leftText) && /^[\p{Lu}\p{Ll}]/u.test(following)) continue;
+        }
 
-        // 소수점 패턴 (\d.\d)
-        const charBeforePunc = paraText[puncIndex - 1];
-        if (!whitespace && charBeforePunc && /\d/.test(charBeforePunc) && /^\d/.test(nextChar)) continue;
+        // 소수점 패턴 (\d.\d)과 부록 번호 ("Table A.1")
+        if (!whitespace && /(?:\d|(?<![A-Za-z\d])[A-Z])$/.test(leftText) && /^\d/.test(following)) continue;
+
+        // 수식/등식 중간의 점이나 연산자 앞에서는 문장을 끊지 않음 (예: "x = 0.38 + y", "a. = b")
+        if (/^[=<>+\u2212\u22c5*/\u00d7\u00f7^_]/.test(following)) continue;
       }
 
       // Preserve internal dotted abbreviations and domains.
-      if (isPeriod && !whitespace && /^[a-z]/.test(nextChar) && /[A-Za-z]$/.test(paraText.slice(0, puncIndex))) continue;
-
-      // 수식/등식 중간의 점이나 연산자 앞에서는 문장을 끊지 않음 (예: "x = 0.38 + y", "a. = b")
-      if (isPeriod && /^[=<>+\u2212\u22c5*/\u00d7\u00f7^_]/.test(nextChar)) continue;
+      if (!whitespace && /^[a-z]/.test(following) && /[A-Za-z]$/.test(leftText)) continue;
 
       const sentenceText = paraText.substring(lastSentenceIndex, puncIndex + punc.length);
 
@@ -102,7 +111,8 @@ export function splitIntoSentences(fullText) {
       if (/^\.(?:\s?\.){2}[^。！？.!?।॥؟۔]*$/.test(punc)) {
         const opened = (sentenceText.match(/[([{]/g) || []).length;
         const closed = (sentenceText.match(/[)\]}]/g) || []).length;
-        if (opened > closed || !/^[\p{Lu}\p{Lt}\p{Lo}"“'‘「『《]/u.test(nextChar)) continue;
+        // 굵은 글자(**X**G)도 수식의 변수로 본다.
+        if (opened > closed || !/^[\p{Lu}\p{Lt}\p{Lo}"“'‘「『《]/u.test(rest[0])) continue;
       }
 
       if (sentenceText.trim()) {

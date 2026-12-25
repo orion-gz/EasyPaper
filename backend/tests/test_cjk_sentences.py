@@ -47,6 +47,47 @@ from services.chunker import split_into_sentences, tag_source_text, parse_tagged
     ('The $x _ { t } \\mathrm { i . e . , } y$ term is small. Next.', ['The $x _ { t } \\mathrm { i . e . , } y$ term is small.', 'Next.']),
     ('It moves at time $t$. The next step follows.', ['It moves at time $t$.', 'The next step follows.']),
     ('It costs $5. We paid $10. Done.', ['It costs $5.', 'We paid $10.', 'Done.']),
+    # The number of a section belongs to its title, in bold type and in an appendix too.
+    ('**1. Introduction**', ['**1. Introduction**']),
+    ('**4.1. Datasets** We use three. All are public.', ['**4.1. Datasets** We use three.', 'All are public.']),
+    ('A.1. Data preparation', ['A.1. Data preparation']),
+    ('**B.2. Other algorithms**', ['**B.2. Other algorithms**']),
+    ('The results in Table A.1 show it. Done.', ['The results in Table A.1 show it.', 'Done.']),
+    # Many Japanese papers end their sentences with a wide full stop.
+    ('本稿では手法を提案する．次に，精度を示す．', ['本稿では手法を提案する．', '次に，精度を示す．']),
+    ('精度は９４．２％である．次の文．', ['精度は９４．２％である．', '次の文．']),
+    ('１．はじめに', ['１．はじめに']),
+    ('２．１．実験設定', ['２．１．実験設定']),
+    # Bold marks do not change where a sentence ends.
+    ("It is the default. **Other methods.** As shown, it works. Next.", ["It is the default.", "**Other methods.**", "As shown, it works.", "Next."]),
+    ("It is reported. **Stage 1** is first.", ["It is reported.", "**Stage 1** is first."]),
+    ("**One ends. Two ends.** Three.", ["**One ends.", "Two ends.**", "Three."]),
+    ("Blood Med. **30**, 3601 (2024).", ["Blood Med. **30**, 3601 (2024)."]),
+    ("The rows **X**1 ... **X**G follow. Next.", ["The rows **X**1 ... **X**G follow.", "Next."]),
+    # The label of a caption or a part belongs to its title.
+    ("Figure 2. Results of the test. Next.", ["Figure 2. Results of the test.", "Next."]),
+    ("**Fig. 3.** The number of operations. Next.", ["**Fig. 3.** The number of operations.", "Next."]),
+    ("TABLE II. The settings. Next.", ["TABLE II. The settings.", "Next."]),
+    ("**IV. EXPERIMENTS**", ["**IV. EXPERIMENTS**"]),
+    ("B. The model", ["B. The model"]),
+    ("Fig. S3. Other runs", ["Fig. S3. Other runs"]),
+    ("그림 3. 실험 결과. 다음 문장.", ["그림 3. 실험 결과.", "다음 문장."]),
+    ("図３．提案手法．次の文．", ["図３．提案手法．", "次の文．"]),
+    ("网络的总层数为 3．下一句．", ["网络的总层数为 3．", "下一句．"]),
+    ("Ｆｉｇ．１ Ｔｈｅ ｈｉｓｔｏｒｙ", ["Ｆｉｇ．１ Ｔｈｅ ｈｉｓｔｏｒｙ"]),
+    ("As Figure. 6 shows, it is small. Next.", ["As Figure. 6 shows, it is small.", "Next."]),
+    ("See the figure. Next.", ["See the figure.", "Next."]),
+    ("Received 2021. Accepted now.", ["Received 2021.", "Accepted now."]),
+    ("2021. 11. 23", ["2021. 11. 23"]),
+    # Names and dotted abbreviations go on, a variable ends its sentence.
+    ("The gradient w.r.t. the input of i.i.d. samples. Next.", ["The gradient w.r.t. the input of i.i.d. samples.", "Next."]),
+    ("By J. Smith, K. et al. and L. van der Maaten. Next.", ["By J. Smith, K. et al. and L. van der Maaten.", "Next."]),
+    ("By J. d. R. Mill and N. d. Freitas. Next.", ["By J. d. R. Mill and N. d. Freitas.", "Next."]),
+    ("It holds for each i. Larger values follow.", ["It holds for each i.", "Larger values follow."]),
+    ("More is in Appendix B. We show it here.", ["More is in Appendix B.", "We show it here."]),
+    ("The samples are i.i.d. The rest follows.", ["The samples are i.i.d.", "The rest follows."]),
+    ("The map g(.) is fixed. Next.", ["The map g(.) is fixed.", "Next."]),
+    ("Open example.org/forum?id=3 first. Next.", ["Open example.org/forum?id=3 first.", "Next."]),
 ])
 def test_sentence_boundaries(text, expected):
     assert split_into_sentences(text) == expected
