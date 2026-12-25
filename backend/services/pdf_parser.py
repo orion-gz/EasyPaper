@@ -10,7 +10,7 @@ from html import unescape
 from typing import List, Dict, Any, Optional, Sequence, Tuple
 
 from services.pdf_figures import surroundings, with_labels
-from services.pdf_layout import EQUATION_TAG_RE, ascii_forms
+from services.pdf_layout import EQUATION_TAG_RE, ascii_forms, normalized
 from services.pdf_korean import read_text
 from services.pdf_paragraphs import flow_text, is_mark, join_lines, line_break, on_one_row, prose_rows, texts_in_boxes
 from services.pdf_readable import readable
@@ -178,12 +178,42 @@ def normalize_with_offsets(text: str) -> List[_TextToken]:
     return tokens
 
 
+def _line_ends(page_text: str) -> Tuple[str, List[int]]:
+    """The letters of a page and the places between its lines."""
+    lines = [normalized(line)[0] for line in page_text.splitlines()]
+    return "".join(lines), [0, *itertools.accumulate(map(len, lines))]
+
+
+def _cut_at_page_end(text: str, page_text: str, next_text: str) -> Optional[Tuple[str, str]]:
+    """Cut a paragraph at the letter where the last line of one page meets the first line of the next."""
+    letters, offsets = normalized(text)
+    page, ends = _line_ends(page_text)
+    following, starts = _line_ends(next_text)
+    line_ends = {page[end - 10:end] for end in ends if end >= 10}
+    line_starts = {following[start:start + size] for start in starts for size in range(1, 11)}
+    for i in range(10, len(letters)):
+        if letters[i - 10:i] in line_ends and letters[i:i + 10] in line_starts and letters[i - 10:i + 10] not in page:
+            break
+    else:
+        return None
+    cut = offsets[i]
+    if text.count("$", 0, cut) % 2:
+        cut = text.rindex("$", 0, cut)  # a formula goes to the next page as a whole
+    while text[cut - 1] in "([{「『（［【〈《“‘":
+        cut -= 1
+    divided = text[cut - 1:cut + 1].isalpha() and not _CJK_LETTER_RE.search(text[cut - 1:cut + 1])
+    return text[:cut].strip() + "-" * divided, text[cut:].strip()
+
+
 def _find_cross_page_split(item_text: str, current_fitz_text: str, next_fitz_text: str) -> Optional[Tuple[str, str]]:
     """MinerU가 다음 페이지로 이어진 문단을 현재 페이지 블록에 조기 병합해버린 경우,
     실제 PDF 텍스트 레이어(PyMuPDF)와 대조하여 분할 지점(part_curr, part_next)을 찾습니다."""
     if not item_text or not next_fitz_text:
         return None
+    if parts := _cut_at_page_end(item_text, current_fitz_text, next_fitz_text):
+        return parts
 
+    # A line that begins or ends with a formula is not spelled as printed: compare words.
     def _norm_words(text: str) -> List[str]:
         t = re.sub(r'-\s*\n\s*', '', text)
         t = re.sub(r'[^a-zA-Z0-9\u3131-\uD79D\u4e00-\u9fff]+', ' ', t)
