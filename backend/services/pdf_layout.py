@@ -14,7 +14,8 @@ import re
 import unicodedata
 from collections import Counter
 
-from services.pdf_paragraphs import _quantile, flow_text, is_mark, is_open, is_words, join_lines, line_break, starts_anew
+from services.pdf_korean import read_text, word_ends
+from services.pdf_paragraphs import CUT_WORD, _quantile, flow_text, is_mark, is_open, is_words, join_lines, line_break, starts_anew
 from services.pdf_readable import name_characters, readable
 
 RULE_VERSION = "2"
@@ -98,7 +99,7 @@ def printed_height(span, origin, heights):
 
 
 def native_blocks(page, raw=None, formulas=()):
-    raw = raw or page.get_text("rawdict", flags=0)
+    raw = raw or read_text(page, "rawdict", flags=0)
     if formulas:
         from services.pdf_parser import _formulas_apart
         raw["blocks"] = _formulas_apart(raw["blocks"], formulas)
@@ -828,6 +829,7 @@ def normalize_page(page, native, width, height, revision, resolve=None):
     result = copy.deepcopy(page)
     result.pop("_layout_objects", None)
     edges = result.pop("_edges", (None, -math.inf, math.inf))
+    ends = result.pop("_word_ends", None)
     result["original_text"] = page.get("text", "")
     result["original_blocks"] = copy.deepcopy(page.get("blocks", []))
     blocks = []
@@ -956,7 +958,8 @@ def normalize_page(page, native, width, height, revision, resolve=None):
                 if text[0] == "\ue000":  # no new paragraph
                     block.update(text=text[1:], source_chars=block["source_chars"][1:])
                     text = text[1:]
-                joint = flow_text(f"{parts[-1][-1]}\n{text[0]}")  # "a b", "ab" or, for a cut word, "b"
+                cut = CUT_WORD if ends and not ends(previous.get("source_text", parts[-1]), text) else ""
+                joint = flow_text(f"{parts[-1][-1]}{cut}\n{text[0]}")  # "a b", "ab" or, for a hyphen, "b"
                 parts[-1] = parts[-1][:-1] + joint[:-1]
                 cursor += len(joint) - 2
                 if len(joint) == 1:
@@ -1106,8 +1109,10 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
                         block["role"] = "footnote"
             if not page.get("text_recovery") and name_characters(source):
                 page.update(text_recovery="characters", text_layer=text_layer(
-                    source.get_text("dict", sort=True, flags=_TEXT_FLAGS & ~fitz.TEXT_CID_FOR_UNKNOWN_UNICODE)))
+                    read_text(source, sort=True, flags=_TEXT_FLAGS & ~fitz.TEXT_CID_FOR_UNKNOWN_UNICODE)))
             page["_edges"] = edges[page["page_num"]]
+            if re.search("[\uac00-\ud7a3]", page.get("text", "")):
+                page["_word_ends"] = word_ends(doc)
             resolve = resolver_for_page(pdf_path, page["page_num"], revision)
             result.append(normalize_page(page, native, rect.width, rect.height, revision, resolve))
             if on_progress is not None:

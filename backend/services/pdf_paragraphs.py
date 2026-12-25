@@ -12,6 +12,7 @@ from bisect import bisect_left
 from collections import Counter
 from itertools import pairwise
 
+CUT_WORD = "\u2060"  # stands behind a line that ends inside a Korean word
 _MUPDF_LIMIT = 1.4
 _WIDE = "\u2e80-\u303f\u3041-\u30ff\u3400-\u9fff\uf900-\ufaff\uff01-\uff60"  # Chinese and Japanese, set without spaces
 _RTL_RE = re.compile("[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]")
@@ -26,6 +27,7 @@ _CONTENTS_RE = re.compile(r"(?:[.．·・…]\s*){4,}[\divxl]*\s*$", re.I)
 
 def flow_text(text):
     """A paragraph on one line. Chinese and Japanese lines go on without a space, a cut word without its hyphen."""
+    text = re.sub(rf"\*\*{CUT_WORD}\n\*\*|{CUT_WORD}\n", "", text)
     text = re.sub(r"-\*{0,2}\n\*{0,2}(\w)", r"\1", text)
     text = re.sub(rf"(?<=[{_WIDE}])(\**)\n(\**)(?=[{_WIDE}])", r"\1\2", text)
     return re.sub(r"\s+", " ", text).strip()
@@ -54,7 +56,11 @@ def on_one_row(line, other):
 def line_break(line, other):
     """What stands between two lines of a block. Cells of one table row are lines too and keep a space between them."""
     a, b = line["bbox"], other["bbox"]
-    return " \n" if on_one_row(line, other) and b[0] - a[2] > .5 * (a[3] - a[1]) else "\n"
+    if on_one_row(line, other) and b[0] - a[2] > .5 * (a[3] - a[1]):
+        return " \n"
+    word_ends = line.get("word_ends")
+    full = b[2] - a[2] < 2 * (a[3] - a[1])  # there was no room for the rest of a word
+    return f"{CUT_WORD}\n" if word_ends and full and not word_ends(line_text(line), line_text(other)) else "\n"
 
 
 def join_lines(blocks):
@@ -99,10 +105,14 @@ def _text(span):
     return span.get("text") or "".join(c["c"] for c in span.get("chars", ()))
 
 
+def line_text(line):
+    return "".join(map(_text, line["spans"]))
+
+
 def _captions_apart(block):
     """MuPDF makes one block of the captions of two figures that stand side by side on one line."""
     lines = block.get("lines") or []
-    kinds = [_marker({"text": "".join(map(_text, line["spans"]))}) for line in lines] if len(lines) > 1 else []
+    kinds = [_marker({"text": line_text(line)}) for line in lines] if len(lines) > 1 else []
     cuts = [at for at, kind in enumerate(kinds) if kind in ("Figure", "Table")]
     if len(cuts) < 2 or cuts[0]:
         return [block]
