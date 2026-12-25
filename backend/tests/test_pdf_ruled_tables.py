@@ -15,7 +15,7 @@ def new_page(tmp_path):
         page = doc.new_page(width=595, height=842)
 
         def regions():
-            """{label: [left, top, right, bottom]} without the margin that every region gets."""
+            """{label: [left, top, right, bottom]} without the margin that a region gets where no caption is in the way."""
             path = tmp_path / "page.pdf"
             doc.save(path)
             found = {}
@@ -43,7 +43,7 @@ def rows(page, first, last, columns=(60, 200, 320), step=12):
 def test_groups_of_rows_between_double_rules_are_one_table(new_page):
     """The rules under the head and around the names of the groups are close, those around the rows far apart."""
     page, regions = new_page
-    page.insert_text((50, 90), "Table 1: Models of three kinds.", fontsize=9)
+    page.insert_text((50, 88), "Table 1: Models of three kinds.", fontsize=9)
     rules(page, 50, 500, 100, 112, 124, 264, 276, 400)
     rows(page, 109, 393)
     assert regions() == {"Table 1": [50, 100, 500, 400]}
@@ -51,7 +51,7 @@ def test_groups_of_rows_between_double_rules_are_one_table(new_page):
 
 def test_a_rule_can_have_a_piece_for_each_cell(new_page):
     page, regions = new_page
-    page.insert_text((50, 90), "Table 1: Results.", fontsize=9)
+    page.insert_text((50, 88), "Table 1: Results.", fontsize=9)
     page.draw_rect((50, 99.8, 500, 100.2), color=None, fill=(0, 0, 0))
     # The pieces are not quite level, and one was drawn twice.
     for left, right, y in ((50, 122, 239), (120, 260, 239.3), (120, 260, 239.7), (260, 380, 239), (379, 500, 239.3)):
@@ -62,7 +62,7 @@ def test_a_rule_can_have_a_piece_for_each_cell(new_page):
 
 def test_a_rule_can_be_a_thin_picture(new_page):
     page, regions = new_page
-    page.insert_text((50, 90), "Table 1: Results.", fontsize=9)
+    page.insert_text((50, 88), "Table 1: Results.", fontsize=9)
     for y in (100, 114, 180):
         page.insert_image((50, y, 400, y + .5), pixmap=fitz.Pixmap(fitz.csGRAY, fitz.IRect(0, 0, 1, 1), False), keep_proportion=False)
     rows(page, 110, 170)
@@ -98,7 +98,7 @@ def test_the_rule_of_a_running_head_is_no_part_of_the_table_below_it(new_page):
 
 def test_a_reference_in_a_cell_does_not_cut_a_table(new_page):
     page, regions = new_page
-    page.insert_text((50, 90), "Table 1: Where to find what.", fontsize=9)
+    page.insert_text((50, 88), "Table 1: Where to find what.", fontsize=9)
     rules(page, 50, 500, 100, 114, 300)
     rows(page, 110, 290, columns=(60, 200))
     page.insert_text((400, 206), "Table 9", fontsize=7)
@@ -107,10 +107,10 @@ def test_a_reference_in_a_cell_does_not_cut_a_table(new_page):
 
 def test_two_tables_with_a_caption_between_them_stay_apart(new_page):
     page, regions = new_page
-    page.insert_text((50, 90), "Table 1: Results.", fontsize=9)
+    page.insert_text((50, 88), "Table 1: Results.", fontsize=9)
     rules(page, 50, 500, 100, 114, 160, 200, 214, 280)
     rows(page, 110, 154)
-    page.insert_text((50, 190), "Table 2: More results.", fontsize=9)
+    page.insert_text((50, 188), "Table 2: More results.", fontsize=9)
     rows(page, 210, 270)
     assert regions() == {"Table 1": [50, 100, 500, 160], "Table 2": [50, 200, 500, 280]}
 
@@ -199,7 +199,7 @@ def test_only_text_between_rules_beside_a_table_caption_is_a_table(new_page, tmp
 def test_a_table_with_a_frame_around_some_rows_is_one_table(new_page, tmp_path):
     """The frame is a grid of its own, which find_tables() sees."""
     page, _ = new_page
-    page.insert_text((50, 90), "Table 1: Results.", fontsize=9)
+    page.insert_text((50, 88), "Table 1: Results.", fontsize=9)
     rules(page, 50, 500, 100, 250)
     rows(page, 120, 240, step=24)
     rules(page, 50, 500, 158, 182, 206)
