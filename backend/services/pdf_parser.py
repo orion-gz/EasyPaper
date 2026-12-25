@@ -10,7 +10,7 @@ from html import unescape
 from typing import List, Dict, Any, Optional, Sequence, Tuple
 
 from services.pdf_layout import EQUATION_TAG_RE, ascii_forms
-from services.pdf_paragraphs import flow_text, is_mark, join_lines, line_break, texts_in_boxes
+from services.pdf_paragraphs import flow_text, is_mark, join_lines, line_break, prose_rows, texts_in_boxes
 from services.pdf_readable import readable
 from services.pdf_tables import find_table_boxes, page_table_bboxes, ruled_tables, visible_drawings, visible_pictures
 
@@ -2609,6 +2609,19 @@ def upright_page(doc, index: int):
     return target, (upright, single)
 
 
+_ALGORITHM_RE = re.compile(r"\s*(?:algorithm|알고리즘|算法|アルゴリズム)\s*\d", re.IGNORECASE)
+
+
+def _is_running_text(rect: list, blocks: List[dict]) -> bool:
+    """Whether level rules mark off a title, an abstract or references, not a table. An algorithm is a region like a figure."""
+    x0, y0, x1, y1 = rect
+    covered = sum(max(0.0, min(x1, row[2]) - max(x0, row[0])) * max(0.0, min(y1, row[3]) - max(y0, row[1]))
+                  for row in prose_rows(blocks))
+    return covered >= .2 * (x1 - x0) * (y1 - y0) and not any(
+        _ALGORITHM_RE.match("".join(span["text"] for span in line["spans"])) and _rect_mostly_inside_any(*line["bbox"], [rect])
+        for block in blocks for line in block.get("lines", []))
+
+
 def _is_side_panel(rect: list, u: list, caption: Optional[tuple]) -> bool:
     """캡션과 직접 매칭되지 않은 u가 캡션이 있는 rect와 같은 행의 패널인지 확인합니다.
 
@@ -2976,7 +2989,7 @@ def _extract_pdf_images_impl(
 
         # 2-2. 가로 구분선(booktabs 등) 사이의 테이블
         drawings, _ = visible_drawings(page)
-        raw_rects.extend(ruled_tables([*(d["rect"] for d in drawings), *pictures], page_captions, lines, page_height))
+        ruled = ruled_tables([*(d["rect"] for d in drawings), *pictures], page_captions, lines, page_height)
 
         # 2-3. 벡터 그래픽으로 그려진 다이어그램/차트 감지. 아키텍처 다이어그램처럼
         # 래스터 이미지가 아니라 선/도형(벡터 패스)만으로 그려진 그림은
@@ -2986,14 +2999,17 @@ def _extract_pdf_images_impl(
         raw_rects.extend(r for r in vector_rects if r not in panels)
 
         # 3. 바운딩 박스 그룹화 (인접 임계값을 4.0포인트로 대폭 좁혀서 과도하게 커지는 현상 방지)
-        merged_rects = merge_bboxes(raw_rects, threshold=4.0)
+        merged_rects = merge_bboxes(raw_rects + ruled, threshold=4.0)
+        # Text between level rules is a table only if a caption says so.
+        passages = [r for r in merged_rects if not _rect_mostly_inside_any(*r, raw_rects)
+                    and _is_running_text(r, _page_dict_blocks(page))]
         # Shaded cells belong to their table, a legend to the picture it lies in.
         panels = [r for r in panels if not _rect_mostly_inside_any(*r, merged_rects)]
 
         for copy in copies:
             copy.close()
         pages_data.append(
-            (page_num, page_width, page_height, page_captions, page_equations, merged_rects, panels, lines))
+            (page_num, page_width, page_height, page_captions, page_equations, merged_rects, panels, passages, lines))
 
     # ── 방향 확정: 문서 전체의 Table 캡션/사각형 배치를 보고 한 번만 결정한다 ──
     table_caption_below = _resolve_table_caption_direction(
@@ -3004,7 +3020,7 @@ def _extract_pdf_images_impl(
     for entry in pages_data:
         if entry is None:
             continue
-        page_num, page_width, page_height, page_captions, page_equations, merged_rects, panels, lines = entry
+        page_num, page_width, page_height, page_captions, page_equations, merged_rects, panels, passages, lines = entry
 
         # 4. 캡션 매칭과 서브패널 묶기
         label_groups, unlabeled_rects = _group_rects_by_caption(
@@ -3037,7 +3053,7 @@ def _extract_pdf_images_impl(
         for label, g in label_groups.items():
             _emit(g["rect"], label, g["text"], g.get("caption_top", page_height))
         for rect in unlabeled_rects:
-            if rect not in panels:
+            if rect not in panels and rect not in passages:
                 _emit(rect, None, None)
 
         # 5. 번호 매겨진 수식 - 그림/표와 달리 별도 그래픽 영역이 아니라 텍스트 한

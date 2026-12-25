@@ -132,6 +132,11 @@ def texts_in_boxes(blocks, regions, page_width):
     return kept
 
 
+def prose_rows(blocks):
+    """The boxes of the rows of running text on a page."""
+    return [row["box"] for at, block in enumerate(blocks) if block.get("lines") for row in _rows(block, at) if _is_prose(row)]
+
+
 def _quantile(values, share):
     """The number below which this share of the letters lies, of (number, letters) pairs."""
     rest = share * sum(count for _, count in values)
