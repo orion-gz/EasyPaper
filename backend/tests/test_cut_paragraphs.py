@@ -309,11 +309,11 @@ def test_a_link_printed_after_its_row_keeps_its_place(tmp_path):
     assert paragraphs(page_of(tmp_path, rows, "helv")) == [f"Figure 1.3 {rest} {' '.join(ENGLISH[1:])}"]
 
 
-def test_a_note_in_the_margin_stays_where_it_was_printed():
+def test_a_note_in_the_margin_is_a_paragraph_of_its_own():
     first, second, third = ENGLISH[:3]
     cut = [block((first, 72, 372, 91, 103, 100), (second, 72, 372, 103, 115, 112), ("sharp and patch", 390, 450, 103, 115, 112),
                  ("electrodes", 390, 430, 115, 127, 124), (third, 72, 372, 115, 127, 124))]
-    assert joined(cut) == [f"{first}|{second}|sharp and patch|electrodes|{third}"]
+    assert joined(cut) == [f"{first}|{second}|{third}", "sharp and patch|electrodes"]
 
 
 def test_a_running_head_is_read_from_left_to_right():
@@ -452,3 +452,44 @@ def test_the_captions_of_two_figures_side_by_side_stay_apart():
         [("Results of the tasks", 60, 210, 100, 112, 109), ("Table 1", 320, 360, 100, 112, 109)],  # a row of a table
     ):
         assert joined([block(*together)]) == ["|".join(text for text, *_ in together)]
+
+
+def test_the_terms_in_the_margin_of_a_textbook_are_no_part_of_the_sentences_beside_them(tmp_path):
+    text = ["the dendritic tree allows a neuron to receive inputs from many other cells", "through its synapses. The figure does not show the full extent of the long",
+            "axons of these cells. Axons from single neurons can traverse large parts of", "the brain or, in some cases, of the entire body. The membrane potential is",
+            "the difference between the inside and the outside of a cell, and it changes", "when ions flow through the channels."]
+    notes = {2: ("axons and", "dendrites"), 5: ("ion channels",)}
+    rows = []
+    for at, line in enumerate(text):
+        rows.append((line, 144, 100 + 14 * at, 10, "helv"))
+        rows += [(note, 50, 100 + 14 * (at + i), 10, "helv") for i, note in enumerate(notes.get(at, ()))]
+    page = page_of(tmp_path, rows)
+    assert paragraphs(page) == [" ".join(text), "axons and dendrites", "ion channels"]
+
+
+def text_block(top, *beside, x=144, count=3):
+    """Lines of text and what stands beside them: (text, x, number of the line)."""
+    rows = [(ENGLISH[at % len(ENGLISH)], x, x + 324, top + 12 * at) for at in range(count)] + [(text, left, left + 5 * len(text), top + 12 * at) for text, left, at in beside]
+    return block(*((text, left, right, y - 9, y + 3, y) for text, left, right, y in sorted(rows, key=lambda row: row[3])))
+
+
+def test_what_a_list_explains_keeps_its_terms():
+    listed = [text_block(100, ("Kernel", 50, 0)), text_block(160, ("Threshold", 50, 0)), text_block(220)]
+    assert joined(listed) == ["|".join(line["spans"][0]["text"] for line in part["lines"]) for part in listed]
+    assert len(joined([*listed, text_block(280), text_block(340)])) == 7  # two terms in the margin of a page of text
+    assert len(joined([text_block(100, ("Kernel", 480, 0)), text_block(160, ("Threshold", 480, 0))])) == 4  # terms stand on the left
+
+
+def test_marks_and_what_is_not_beside_the_text_are_no_notes():
+    text = "|".join(ENGLISH[:3])
+    for note in (("(12)", 480, 1), ("= 3", 480, 1), ("[Bengio03]", 80, 1), ("• first", 80, 1)):
+        assert len(joined([text_block(100, note)])) == 1
+    assert len(joined([text_block(100, ("the end.", 60, 3))])) == 1  # the text goes on below a picture
+    assert joined([text_block(100, ("the end.", 60, 2))]) == [text, "the end."]
+
+
+def test_a_term_that_mupdf_already_set_apart_is_a_note_too():
+    blocks = join_lines([text_block(100), block(("Kernel", 50, 85, 103, 115, 112))])
+    assert [part.get("role") for part in blocks] == [None, "footnote"]
+    rows = [text_block(top, count=1) for top in (140, 170)]  # of a table, set further right than its heading
+    assert [part.get("role") for part in join_lines([block(("Parameters", 50, 105, 91, 103, 100)), *rows])] == [None] * 3
