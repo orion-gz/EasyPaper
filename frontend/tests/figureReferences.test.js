@@ -9,8 +9,8 @@ const context = vm.createContext({})
 vm.runInContext(source.slice(source.indexOf('const ROMAN_NUMERAL_SRC'), source.indexOf('function renderFigureRefOverlayLayer')), context)
 function references(text) {
   context.text = text
-  return JSON.parse(vm.runInContext(`JSON.stringify(Array.from(text.matchAll(FIGURE_TABLE_REF_RE), match => ({
-    text: match[0], labels: parseFigureTableNumberList(match[2], match[1]).map(n => normalizeFigureTableKind(match[1]) + ' ' + n)
+  return JSON.parse(vm.runInContext(`JSON.stringify(Array.from(halfWidth(text).matchAll(FIGURE_TABLE_REF_RE), match => ({
+    text: text.slice(match.index, match.index + match[0].length), labels: parseFigureTableNumberList(match[2], match[1]).map(n => normalizeFigureTableKind(match[1]) + ' ' + n)
   })))`, context))
 }
 
@@ -111,3 +111,30 @@ test('a dash is read as a range only when the caller asks for one', () => {
   assert.deepEqual(list('1-3', '표', false), ['1-3'])
   assert.deepEqual(list('1-3', '표', true), ['1', '2', '3'])
 })
+
+for (const [text, found] of [
+  ['其发展历史如图 １所示．图 １中的空心圆圈', [['图 １', 'Figure 1'], ['图 １', 'Figure 1']]],
+  ['前向传播公式如式（１）、式（２）所示：', [['式（１）', 'Equation 1'], ['式（２）', 'Equation 2']]],
+  ['前向传播公式如式（４）～（６）所示：', [['式（４）～（６）', 'Equation 4', 'Equation 5', 'Equation 6']]],
+  ['由公式(3)和方程(4)可知', [['公式(3)', 'Equation 3'], ['方程(4)', 'Equation 4']]],
+  ['如图1和2、表1、2与4所示', [['图1和2', 'Figure 1', 'Figure 2'], ['表1、2与4', 'Table 1', 'Table 2', 'Table 4']]],
+  ['图1至3给出了结果，表2.1列出了参数', [['图1至3', 'Figure 1', 'Figure 2', 'Figure 3'], ['表2.1', 'Table 2.1']]],
+  ['如圖1及2所示', [['圖1及2', 'Figure 1', 'Figure 2']]],
+  ['図2及び3に示す', [['図2及び3', 'Figure 2', 'Figure 3']]],
+  ['とした条件（図 5（ａ）），比較的に', [['図 5（ａ）', 'Figure 5']]],
+  ['精度を表 3 に示す．図 2 より，同', [['表 3', 'Table 3'], ['図 2', 'Figure 2']]],
+  ['表 5 から表 9 に，図1と図2を', [['表 5', 'Table 5'], ['表 9', 'Table 9'], ['図1', 'Figure 1'], ['図2', 'Figure 2']]],
+  ['図1および2，数式(3)と(4)，方程式（5）', [['図1および2', 'Figure 1', 'Figure 2'], ['数式(3)と(4)', 'Equation 3', 'Equation 4'], ['方程式（5）', 'Equation 5']]],
+  ['図１．２のように，表A.1を', [['図１．２', 'Figure 1.2'], ['表A.1', 'Table A.1']]],
+]) {
+  test(`Chinese and Japanese references: ${text}`, () => {
+    assert.deepEqual(references(text), found.map(([text, ...labels]) => ({ text, labels })))
+  })
+}
+
+for (const text of [
+  '图3个', '图像 2', '図 2枚', '表3种', '表 10年間', '図書 1', '2020年図表 1', // counts and longer words
+  '代表 1 人', '発表 1', '发表1篇', '附表1', '地図 2', '意图2', '方式1', '形式 (1)', '模式(2)', '株式 3', '程式1',
+]) {
+  test(`does not link an ordinary Chinese or Japanese word: ${text}`, () => assert.deepEqual(references(text), []))
+}

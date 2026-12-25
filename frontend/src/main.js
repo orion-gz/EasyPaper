@@ -16910,7 +16910,9 @@ const FIGURE_TABLE_SUBFIG_SUFFIX_SRC =
 const FIGURE_TABLE_NUM_ITEM_SRC =
   `${FIGURE_TABLE_NUM_CORE_SRC}(?!\\.\\d)(?:${FIGURE_TABLE_SUBFIG_SUFFIX_SRC}|(?![a-zA-Z0-9]))`
 // 새 숫자를 잇는 느슨한 연결어(공백 허용): "Figs. 1 and 2", "Tables 1, 2", "Figs. 3-5".
-const FIGURE_TABLE_LOOSE_CONNECTOR_SRC = `\\s*(?:[-–—~∼〜～,]|and|&|과|와|및)\\s*`
+const FIGURE_TABLE_DASH_SRC = `[-–—~∼〜～至到]`
+const FIGURE_TABLE_AND_SRC = `[,、&]|and|과|와|및|[和与與とや]|および|及び?`
+const FIGURE_TABLE_LOOSE_CONNECTOR_SRC = `\\s*(?:${FIGURE_TABLE_DASH_SRC}|${FIGURE_TABLE_AND_SRC})\\s*`
 // subfigure 글자만 이어붙이는 빡빡한 연결어(공백 없음): "Fig. 6a,c"의 ",c",
 // "Fig. 2a-d"의 "-d". 공백이 있으면("Fig. 3, a detailed...") 일반 문장의 일부일
 // 가능성이 높으므로, subfigure 이어붙이기는 반드시 공백이 없는 경우만 인정한다.
@@ -16929,18 +16931,28 @@ const FIGURE_TABLE_CONT_ITEM_SRC =
 // 엔진이 Tabs? 같은 더 짧은 대안으로 백트래킹하기 때문). \b를 두면 "Tab"과 그
 // 다음 글자 사이에 실제 단어 경계가 없는 이상 이 대안 자체가 거부된다.
 // 맨 끝의 한글 단위는 "표 3개", "그림 2장", "표 1과 2020년"처럼 번호가 아니라 개수나
-// 연도인 숫자를 참조에서 빼기 위한 것이다.
+// 연도인 숫자를 참조에서 빼기 위한 것이다. 중국어·일본어 단위("图3个", "表2枚")도 같다.
+// Chinese and Japanese words follow the text without a space ("如图1", "数式(3)"), so only the
+// letters that make another word of them ("地図", "代表", "方式") are refused in front.
+const FIGURE_TABLE_CJK_KEYWORD_SRC =
+  `(?<![地構构意企附付版])[図图圖]|(?<![代発发發公年図图圖列別别附付])表|公式|方程式?|(?<![方形模様樣样正株格版程型])[数數]?式`
 const FIGURE_TABLE_REF_RE = new RegExp(
-  `(?<![\\p{L}\\p{N}])(Figures?\\b|Figs?\\b|그림|Tables?\\b|Tabs?\\b|표|Equations?\\b|Eqns?\\b|Eqs?\\b|수식|방정식|식)[.．]?\\s*` +
+  `((?<![\\p{L}\\p{N}])(?:Figures?\\b|Figs?\\b|그림|Tables?\\b|Tabs?\\b|표|Equations?\\b|Eqns?\\b|Eqs?\\b|수식|방정식|식)` +
+  `|${FIGURE_TABLE_CJK_KEYWORD_SRC})[.．]?\\s*` +
   `(${FIGURE_TABLE_NUM_ITEM_SRC}(?:${FIGURE_TABLE_CONT_ITEM_SRC})*)` +
-  `(?![.．‐‑–—−:_-]\\d|[A-Z0-9]|[개장종건년월일차배회명층점초분시쪽단]|가지|번째)`,
+  `(?![.．‐‑–—−:_-]\\d|[A-Z0-9]|[개장종건년월일차배회명층점초분시쪽단]|가지|번째|[個个枚張张幅種种年月日頁页つ])`,
   'giu'
 )
 
+// Full-width text ("图１", "式（３）") is matched as its half-width twin; every offset stays the same.
+function halfWidth(text) {
+  return text.replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+}
+
 function normalizeFigureTableKind(keyword) {
   const kw = keyword.toLowerCase()
-  if (/^(?:fig|그림)/.test(kw)) return 'Figure'
-  if (/^(?:tab|표)/.test(kw)) return 'Table'
+  if (/^(?:fig|그림|[図图圖])/.test(kw)) return 'Figure'
+  if (/^(?:tab|표|表)/.test(kw)) return 'Table'
   return 'Equation'
 }
 
@@ -16973,7 +16985,7 @@ function parseFigureTableNumberList(payload, keyword, asRange = false) {
   const numCoreRe = new RegExp(`\\(?\\s*(${numberSource})([a-z](?=\\s*\\)))?\\s*\\)?`, 'iy')
   const subfigSkipRe = new RegExp(FIGURE_TABLE_SUBFIG_SUFFIX_SRC, 'iy')
   const tightConnRe = new RegExp(FIGURE_TABLE_TIGHT_CONNECTOR_SRC, 'y')
-  const looseConnRe = new RegExp(`\\s*(?:([-–—~∼〜～])|,|and|&|과|와|및)\\s*`, 'iy')
+  const looseConnRe = new RegExp(`\\s*(?:(${FIGURE_TABLE_DASH_SRC})|${FIGURE_TABLE_AND_SRC})\\s*`, 'iy')
   const bareLetterRe = new RegExp(FIGURE_TABLE_BARE_LETTER_ITEM_SRC, 'y')
 
   function readNumber() {
@@ -17056,7 +17068,8 @@ function renderFigureRefOverlayLayer(textLayerDiv, pageNum) {
 
   FIGURE_TABLE_REF_RE.lastIndex = 0
   let match
-  while ((match = FIGURE_TABLE_REF_RE.exec(vtm.fullText)) !== null) {
+  const text = halfWidth(vtm.fullText)
+  while ((match = FIGURE_TABLE_REF_RE.exec(text)) !== null) {
     // 로마 숫자 대안 분기는 lookahead만으로 빈 문자열 매칭을 완전히 막지 못해
     // "Table Introduction..."처럼 로마 숫자 글자로 시작하는 일반 단어도 숫자 그룹이
     // 빈 문자열로 매칭될 수 있다 - 이런 경우는 실제 참조 표기가 아니므로 건너뛴다.

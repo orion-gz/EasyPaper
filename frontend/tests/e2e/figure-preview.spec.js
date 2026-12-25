@@ -365,25 +365,34 @@ test('hover preview is suppressed while actively scrolling and works after scrol
   await expect(preview.locator('.figure-preview-tooltip-img')).toBeVisible()
 })
 
-test('Korean table and equation references link to their targets', async ({ page }) => {
-  // The five capital letters read as Korean: A 표, B 식, C 과, D 은, E 개.
-  const korean = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap
+for (const [language, letters, line, expected] of [
+  // The first capital letters of the page read as these characters.
+  ['Korean', '표식과은개', 'A 2-1D x, B \\(4\\)C \\(5\\), A 4-6, A 9E',
+    [['Table 2-1'], ['Equation 4', 'Equation 5'], ['Table 4', 'Table 5', 'Table 6']]],
+  ['Chinese', '表式（）５如个', 'FA 4, FBCEDFBC4D, A 9G',
+    [['Table 4'], ['Equation 5'], ['Equation 4']]],
+]) {
+  test(`${language} table and equation references link to their targets`, async ({ page }) => {
+    const hex = value => value.toString(16).toUpperCase().padStart(4, '0')
+    const after = 0x41 + letters.length
+    const toUnicode = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap
 1 begincodespacerange <00> <FF> endcodespacerange
-2 beginbfrange <20> <40> <0020> <46> <7E> <0046> endbfrange
-5 beginbfchar <41> <D45C> <42> <C2DD> <43> <ACFC> <44> <C740> <45> <AC1C> endbfchar
+2 beginbfrange <20> <40> <0020> <${hex(after).slice(2)}> <7E> <${hex(after)}> endbfrange
+${letters.length} beginbfchar ${[...letters].map((c, i) => `<${hex(0x41 + i).slice(2)}> <${hex(c.charCodeAt(0))}>`).join(' ')} endbfchar
 endcmap end end`
-  await mockBaseRoutes(page, { documents: [
-    { id: 'korean', filename: 'Korean.pdf', total_pages: 2, metadata: { title: 'Korean' }, translated_pages: [] }] })
-  await page.route('**/api/library/korean/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(2,
-    () => 'BT /F1 16 Tf 50 600 Td (A 2-1D x, B \\(4\\)C \\(5\\), A 4-6, A 9E) Tj ET', korean) }))
-  await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null } }))
-  const labels = ['Table 1', 'Table 2', 'Table 2-1', 'Table 4', 'Table 5', 'Table 6', 'Table 9', 'Equation 4', 'Equation 5']
-  await page.route('**/api/library/korean/images?**', route => route.fulfill({ json: { start: 1, end: 2, images:
-    labels.map(label => ({ page: 2, label, left: 10, top: 20, width: 30, height: 20 })) } }))
-  await gotoApp(page)
-  await page.evaluate(() => { location.hash = '#viewer?id=korean' })
-  const markers = activeReader(page).locator('.pdf-page-wrapper[data-page="1"] .figure-ref-marker-box')
-  await expect(markers).toHaveCount(3)
-  const names = await markers.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label').match(/(Table|Equation) [\d-]+/g)))
-  expect(names).toEqual([['Table 2-1'], ['Equation 4', 'Equation 5'], ['Table 4', 'Table 5', 'Table 6']])
-})
+    await mockBaseRoutes(page, { documents: [
+      { id: 'cjk', filename: 'CJK.pdf', total_pages: 2, metadata: { title: 'CJK' }, translated_pages: [] }] })
+    await page.route('**/api/library/cjk/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(2,
+      () => `BT /F1 16 Tf 50 600 Td (${line}) Tj ET`, toUnicode) }))
+    await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null } }))
+    const labels = ['Table 1', 'Table 2', 'Table 2-1', 'Table 4', 'Table 5', 'Table 6', 'Table 9', 'Equation 4', 'Equation 5']
+    await page.route('**/api/library/cjk/images?**', route => route.fulfill({ json: { start: 1, end: 2, images:
+      labels.map(label => ({ page: 2, label, left: 10, top: 20, width: 30, height: 20 })) } }))
+    await gotoApp(page)
+    await page.evaluate(() => { location.hash = '#viewer?id=cjk' })
+    const markers = activeReader(page).locator('.pdf-page-wrapper[data-page="1"] .figure-ref-marker-box')
+    await expect(markers).toHaveCount(3)
+    const names = await markers.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label').match(/(Table|Equation) [\d-]+/g)))
+    expect(names).toEqual(expected)
+  })
+}

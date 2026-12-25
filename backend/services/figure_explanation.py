@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 
 import config
-from services.pdf_layout import ascii_roman
+from services.pdf_layout import ascii_forms
 from services.reference_parser import document_regions
 
 VERSION = 1
@@ -31,25 +31,33 @@ _ROMAN_RE = rf"{_ROMAN_BODY_RE}(?![A-Za-z0-9]|\.\d)"
 _NUM_CORE_RE = rf"(?:{_ROMAN_BODY_RE}[.．\-‐‑–—−:_]|[A-Za-z][.．\-‐‑–—−:_]?)?\d+(?:[.．\-‐‑–—−:_]\d+)*"
 _SUBFIG_RE = r"(?:[A-Za-z](?![A-Za-z0-9]|\.\d)|\s*\(\s*[A-Za-z](?:\s*[-–—,]\s*[A-Za-z])*\s*\))"
 _SINGLE_ITEM_RE = rf"(?:{_NUM_CORE_RE}(?!\.\d)(?:{_SUBFIG_RE}|(?![A-Za-z0-9]))|{_ROMAN_RE})"
-_LIST_ITEM = rf"(?:\d{{1,3}}\s*[-–—~∼〜～]\s*\d{{1,3}}(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9])|{_SINGLE_ITEM_RE})"
-_LIST_SEP_RE = r"\s*(?:,\s*(?:and\s+)?|\s+and\s+|\s*&\s*|(?:과|와|및)\s*)"
+_RANGE_SEP_RE = r"[-–—~∼〜～至到]"
+_LIST_ITEM = rf"(?:\d{{1,3}}\s*{_RANGE_SEP_RE}\s*\d{{1,3}}(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9])|{_SINGLE_ITEM_RE})"
+_CJK_AND_RE = r"과|와|및|[、和与與とや]|および|及び?"
+_LIST_SEP_RE = rf"\s*(?:,\s*(?:and\s+)?|\s+and\s+|\s*&\s*|(?:{_CJK_AND_RE})\s*)"
 _LIST_TAIL = rf"(?:{_LIST_SEP_RE}{_LIST_ITEM})*"
 _EQ_SINGLE_ITEM_RE = rf"(?:\(\s*{_NUM_CORE_RE}[a-z]?\s*\)|{_NUM_CORE_RE}[a-z]?(?!\.\d)(?![A-Za-z0-9]))"
-_EQ_LIST_ITEM = rf"(?:\(?\s*\d{{1,3}}\s*\)?\s*[-–—~∼〜～]\s*\(?\s*\d{{1,3}}\s*\)?(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9])|{_EQ_SINGLE_ITEM_RE})"
+_EQ_LIST_ITEM = rf"(?:\(?\s*\d{{1,3}}\s*\)?\s*{_RANGE_SEP_RE}\s*\(?\s*\d{{1,3}}\s*\)?(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9])|{_EQ_SINGLE_ITEM_RE})"
 _EQ_LIST_TAIL = rf"(?:{_LIST_SEP_RE}{_EQ_LIST_ITEM})*"
-# "표 3개", "그림 2장" and "2020년" count things; they do not name one.
-_LIST_END_RE = r"(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9]|[개장종건년월일차배회명층점초분시쪽단]|가지|번째)"
+# "표 3개", "그림 2장", "图3个" and "2020년" count things; they do not name one.
+_LIST_END_RE = r"(?![.．\-‐‑–—−:_]\d|[A-Za-z0-9]|[개장종건년월일차배회명층점초분시쪽단]|가지|번째|[個个枚張张幅種种年月日頁页つ])"
+# Chinese and Japanese words follow the text without a space ("如图1"); the letters refused in front
+# of them make another word ("地図", "代表", "方式"). The viewer has the same rule in main.js.
 _KIND_PATTERNS = {
     "Figure": re.compile(
-        rf"(?<![A-Za-z0-9])(Figures?\b|Figs?\b|(?<![가-힣])그림)[.．]?\s*({_LIST_ITEM}{_LIST_TAIL}){_LIST_END_RE}",
+        r"((?<![A-Za-z0-9])(?:Figures?\b|Figs?\b|(?<![가-힣])그림)|(?<![地構构意企附付版])[図图圖])"
+        rf"[.．]?\s*({_LIST_ITEM}{_LIST_TAIL}){_LIST_END_RE}",
         re.IGNORECASE,
     ),
     "Table": re.compile(
-        rf"(?<![A-Za-z0-9])(Tables?\b|Tabs?\b|(?<![가-힣])표)[.．]?\s*({_LIST_ITEM}{_LIST_TAIL}){_LIST_END_RE}",
+        r"((?<![A-Za-z0-9])(?:Tables?\b|Tabs?\b|(?<![가-힣])표)|(?<![代発发發公年図图圖列別别附付])表)"
+        rf"[.．]?\s*({_LIST_ITEM}{_LIST_TAIL}){_LIST_END_RE}",
         re.IGNORECASE,
     ),
     "Equation": re.compile(
-        rf"(?<![A-Za-z0-9])(Equations?\b|Eqns?\b|Eqs?\b|(?<![가-힣])(?:수식|방정식|식))[.．]?\s*({_EQ_LIST_ITEM}{_EQ_LIST_TAIL}){_LIST_END_RE}",
+        r"((?<![A-Za-z0-9])(?:Equations?\b|Eqns?\b|Eqs?\b|(?<![가-힣])(?:수식|방정식|식))"
+        r"|公式|方程式?|(?<![方形模様樣样正株格版程型])[数數]?式)"
+        rf"[.．]?\s*({_EQ_LIST_ITEM}{_EQ_LIST_TAIL}){_LIST_END_RE}",
         re.IGNORECASE,
     ),
 }
@@ -137,12 +145,12 @@ def _normalize_id_token(token: str) -> str:
 def _expand_identifiers(raw_list: str, keyword: str = "") -> set[str]:
     found: set[str] = set()
     is_plural = keyword.strip().rstrip(".").lower().endswith("s")
-    parts = re.split(r"\s*(?:,|;|&|\band\b|과|와|및)\s*", raw_list, flags=re.IGNORECASE)
+    parts = re.split(rf"\s*(?:,|;|&|\band\b|{_CJK_AND_RE})\s*", raw_list, flags=re.IGNORECASE)
     for part in parts:
         token = part.strip().rstrip(".")
         if not token:
             continue
-        span = re.fullmatch(r"\(?\s*(\d{1,3})\s*\)?\s*([-–—~∼〜～])\s*\(?\s*(\d{1,3})\s*\)?", token)
+        span = re.fullmatch(rf"\(?\s*(\d{{1,3}})\s*\)?\s*({_RANGE_SEP_RE})\s*\(?\s*(\d{{1,3}})\s*\)?", token)
         if span:
             start, sep, end = int(span.group(1)), span.group(2), int(span.group(3))
             found.add(f"{start}-{end}")
@@ -160,7 +168,7 @@ def _expand_identifiers(raw_list: str, keyword: str = "") -> set[str]:
 
 
 def _strip_markup(text: str) -> str:
-    cleaned = ascii_roman(text or "").replace("\ue000", "").replace("**", "")
+    cleaned = ascii_forms(text or "").replace("\ue000", "").replace("**", "")
     return re.sub(r"\s+", " ", cleaned).strip().lower()
 
 
@@ -204,7 +212,7 @@ def collect_figure_contexts(
     for page_num, _section, bibliography, text in document_regions(pages):
         if bibliography or not text:
             continue
-        text = ascii_roman(text)
+        text = ascii_forms(text)
         for match in pattern.finditer(text):
             if target_id not in _expand_identifiers(match.group(2), match.group(1)):
                 continue
