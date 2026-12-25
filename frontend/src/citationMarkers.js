@@ -3,7 +3,7 @@
 // backend/services/citation_matching.py applies the same rules to the extracted text. Both are
 // tested against backend/tests/fixtures/citation_cases.json, so a change here belongs there too.
 
-const DASH = '[-–—‑−]'
+const DASH = '[-–—‑−~∼〜]'
 
 // "12", "BCV13", and "van der Maaten 08" or "奥村12" of Japanese journals
 const LABEL = "(?:\\d{1,3}|[A-Za-z]{1,6}\\+?\\d{2,4}[a-z]?|\\p{L}[\\p{L}\\s.'’‑\\-]{0,40}\\d{2}[a-z]?)"
@@ -14,9 +14,12 @@ const BRACKET_RE = new RegExp(
   `\\[\\s*(${ITEM}(?:\\s*[,;]\\s*${ITEM})*)\\s*\\](?:\\s*${DASH}\\s*\\[\\s*(\\d{1,3})\\s*\\])?`, 'gu')
 
 // Bare digits after a word. The glyph size decides whether they really are superscripts.
+const NO_CITATION = '(?<!\\b(?:Figs?|Eqs?|Sec|Tab|Ref|No)\\.|식|그림|표|[式図表])'
 const SUPERSCRIPT_RE = new RegExp(
-  `(?:(?<=[a-z]{2})|(?<=[)\\]”’"])|(?<=[^\\d\\s][.,;:]))(?<!\\b(?:Figs?|Eqs?|Sec|Tab|Ref|No)\\.)`
-  + `(\\d{1,3}(?:(?:,|${DASH})\\d{1,3})*)(?=[\\s.,;:)\\]]|$)`, 'g')
+  `(?:(?<=[a-z]{2})|(?<=[)\\]”’"])|(?<=[^\\d\\s][.,;:]))${NO_CITATION}(\\d{1,3}(?:(?:,|${DASH})\\d{1,3})*)(?=[\\s.,;:)\\]]|$)`
+  // Korean and Japanese journals raise "(1)", "(4~6)" or "1),2)".
+  + `|(?:(?<=[a-z]{2})|(?<=[가-힣\\u3041-\\u30ff\\u3400-\\u9fff”’"])|(?<=[^\\d\\s][.,;:]))${NO_CITATION}`
+  + `(\\(?\\d{1,3}\\)?(?:(?:,\\s?|${DASH})\\(?\\d{1,3}\\)?)*(?<=\\)))`, 'g')
 
 // PDFs often keep an accent as its own character next to the letter: "Aky¨urek".
 const ACCENTS = '¨´`ˇ˜¸ˆ˚˘˙˝˛\\u0300-\\u036f'

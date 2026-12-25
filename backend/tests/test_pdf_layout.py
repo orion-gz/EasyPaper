@@ -587,3 +587,29 @@ def test_a_panel_title_repeated_by_the_caption_maps_to_the_one_beside_the_panel(
     mapping = exact(page, title)
     assert mapping['status'] == 'exact'
     assert all(195 < r[1] < 215 for s in mapping['segments'] for r in s['rects'])
+
+
+def test_a_line_drawn_in_pieces_is_found_as_it_is_printed(tmp_path):
+    # The tall bracket of a formula begins higher, so that its end comes before the rest of the line.
+    path = make_pdf(tmp_path, [('Wi', 40, 100), ('( Yi(0), Yi(1)', 60, 100), (') Xi.', 124, 100)])
+    with fitz.open(path) as doc:
+        start, middle, end = native_blocks(doc[0])
+    text = 'Wi ( Yi(0), Yi(1) ) Xi.'
+    page = normalize_page({'page_num': 1, 'text': text, 'blocks': [{'text': text, 'bbox': [40, 88, 152, 104]}]}, [start, end, middle], 600, 800, 'rev')
+    placed = page['blocks'][0]
+    assert placed['mapping_status'] == 'exact'
+    lefts = [box[0] for char, box in zip(text, placed['source_chars']) if char != ' ']
+    assert lefts == sorted(lefts)
+
+
+def test_signs_without_a_letter_have_a_place(tmp_path):
+    with fitz.open(make_pdf(tmp_path, [('=', 40, 100), ('+', 60, 100), ('=', 40, 300)])) as doc:
+        native = native_blocks(doc[0])
+
+    def placed(text):
+        page = normalize_page({'page_num': 1, 'text': text, 'blocks': [{'text': text, 'bbox': [38, 88, 70, 104]}]}, native, 600, 800, 'rev')
+        return page['blocks'][0]
+    signs = placed('= +')
+    assert signs['mapping_status'] == 'exact'
+    assert [box and round(box[0]) for box in signs['source_chars']] == [40, None, 60]
+    assert placed('= -')['mapping_status'] == 'unresolved'

@@ -661,3 +661,12 @@ def test_a_korean_list_with_numbers_in_parentheses(heading):
     pages = [{"page_num": 1, "text": "크리깅 모델은 널리 쓰인다.(1)"},
              {"page_num": 2, "text": f"참고문헌\n\n(1) Kim, M. S., 2008, “Basic Theory,” FunctionBay, Inc. (2) 이재훈, 2003, “최적 설계,” Vol. 16, No. 4\n\n{heading}\n\n이 논문의 모델이다."}]
     assert parse_references(pages).entries == {"1": "Kim, M. S., 2008, “Basic Theory,” FunctionBay, Inc.", "2": "이재훈, 2003, “최적 설계,” Vol. 16, No. 4"}
+
+
+def test_raised_numbers_in_round_brackets_cite_a_list_numbered_in_the_same_way():
+    """Journals of the Korean Society of Mechanical Engineers."""
+    pages = [{"page_num": 1, "text": "매체의 거동을 해석하는 방법이 제안되었다.(1) 제어기의 이득 값을 찾는 연구가 있다.(2,3) 종이는 다음 식 (4)와 같다."},
+             {"page_num": 2, "text": "참고문헌\n\n(1) Simpson, T. W., 2001, Kriging Models, Vol. 39. (2) Lee, J. H., 2003, Optimum Design, Vol. 16. "
+                                     "(3) Cha, H. Y., 2007, Paper Feeding."}]
+    parsed = parse_references(pages)
+    assert parsed.style == "superscript" and list(parsed.entries) == ["1", "2", "3"]

@@ -6,6 +6,7 @@ per page and share the result between them.
 """
 from __future__ import annotations
 
+import itertools
 import os
 import threading
 from collections import OrderedDict
@@ -163,6 +164,28 @@ def _rules(boxes, axis) -> list[list[float]]:
     return rules
 
 
+def _open_rows(rule, captions, lines) -> list[float]:
+    """The box of a table whose only rule is the one below its head: from its caption to the last of its rows."""
+    above = [caption["bbox"][3] for caption in captions if caption["label"].startswith("Table")
+             and 0 < rule[1] - caption["bbox"][3] < 80 and caption["bbox"][0] < rule[2] and caption["bbox"][2] > rule[0]]
+    if not above:
+        return rule
+    across = [line for line in lines if line[0] < rule[2] and line[2] > rule[0]]
+    rows, bottom = [], rule[3]
+    for line in sorted((line for line in across if line[1] + line[3] > 2 * rule[3]), key=lambda line: line[1] + line[3]):
+        if rows and (line[1] + line[3]) / 2 < bottom:
+            rows[-1].append(line)
+        elif line[1] - bottom < 2 * (line[3] - line[1]):
+            rows.append([line])
+        else:
+            break
+        bottom = max(bottom, line[3])
+    cells = list(itertools.takewhile(lambda row: len(row) > 1 and all(
+        rule[0] - 5 < line[0] and line[2] < rule[2] + 5 for line in row), rows))
+    head = [line for line in across if max(above) < (line[1] + line[3]) / 2 < rule[1]]
+    return _union([rule, *head, *itertools.chain(*cells)]) if len(cells) > 1 else rule
+
+
 def ruled_tables(boxes, captions, lines, height) -> list[list[float]]:
     """Tables between level rules of the same length, as most papers print them.
 
@@ -211,6 +234,8 @@ def ruled_tables(boxes, captions, lines, height) -> list[list[float]]:
             # A table can have one rule, below its head. The upright rules that cross it show its rows.
             box = _union([box, *(u for u in upright if box[0] - 2 < u[0] and u[2] < box[2] + 2
                                  and any(u[1] - 2 < rule[1] < u[3] + 2 for rule in part))])
+            if box[3] - box[1] < 3:
+                box = _open_rows(box, captions, lines)
             if box[3] - box[1] >= 15:
                 tables.append(box)
     return tables

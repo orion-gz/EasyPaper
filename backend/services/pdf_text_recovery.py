@@ -36,13 +36,57 @@ def needs_text_recovery(page: fitz.Page) -> bool:
 
     # OCR replaces the whole page. The labels of a chart and some signs in formulas do not justify that if the lines
     # of text can be read.
-    return unread(lines) >= .5 or unread([line for line in lines if len(line) >= 20] or lines) >= .07
+    return unread(lines) >= .5 or unread([line for line in lines if len(line) >= 20] or lines) >= .07 or (
+        len("".join(lines)) < 400 and is_stamped_scan(page))
+
+
+def is_stamped_scan(page: fitz.Page) -> bool:
+    """Whether the only text of a scanned page is what an archive has printed in its margin."""
+    full, margin = page.rect * page.derotation_matrix, .08
+    pictures = sum(abs(fitz.Rect(picture["bbox"]) & full) for picture in page.get_image_info())
+    inner = full + (margin * full.width, margin * full.height, -margin * full.width, -margin * full.height)
+    texts = [fitz.Rect(block[:4]) for block in page.get_text("blocks", flags=0)]
+    return bool(texts) and pictures > .8 * abs(full) and not any(inner.contains((box.tl + box.br) / 2) for box in texts)
 
 
 def text_layer(raw: dict) -> list[dict]:
     """The text of a page for the viewer, which cannot read it from the file."""
     lines = [[span for span in line["spans"] if span["text"].strip()] for block in raw["blocks"] for line in block.get("lines", [])]
     return [{"text": span["text"], "bbox": list(span["bbox"]), "hasEOL": span is line[-1]} for line in lines for span in line]
+
+
+def turn_upright(raw: dict, page: fitz.Rect) -> fitz.Matrix | None:
+    """Turn what was read on a page that lies on its side or stands on its head, since the rules for columns and
+    paragraphs expect lines from left to right. Returns the way from the page to the turned one."""
+    directions = Counter()
+    for block in raw["blocks"]:
+        for line in block["lines"]:
+            directions[tuple(map(round, line["dir"]))] += sum(len(span["text"]) for span in line["spans"])
+    x, y = directions.most_common(1)[0][0]
+    if abs(x) + abs(y) != 1 or x == 1:
+        return None
+    turn = fitz.Matrix(x, -y, y, x, 0, 0)
+    corner = (page * turn).tl
+    turn = turn * fitz.Matrix(1, 0, 0, 1, -corner.x, -corner.y)
+    raw["blocks"] = turn_boxes(raw["blocks"], turn)
+    for block in raw["blocks"]:
+        for line in block["lines"]:
+            along = fitz.Point(line["dir"]) * turn - fitz.Point(0, 0) * turn
+            line["dir"] = tuple(along)
+            for span in line["spans"]:
+                span["origin"] = tuple(fitz.Point(span["origin"]) * turn)
+    return turn
+
+
+def turn_boxes(value, turn: fitz.Matrix):
+    """A copy of blocks with every box in them turned."""
+    if isinstance(value, dict):
+        return {key: turn_boxes(item, turn) for key, item in value.items()}
+    if not isinstance(value, (list, tuple)):
+        return value
+    if len(value) == 4 and all(isinstance(item, (int, float)) for item in value):
+        return list(fitz.Rect(value) * turn)
+    return [turn_boxes(item, turn) for item in value]
 
 
 def _ocr_config() -> tuple[str, list[str]]:
@@ -154,7 +198,8 @@ def _read_page(page: fitz.Page, picture: bytes, language: str, directory: str) -
     with tempfile.TemporaryDirectory(prefix="easypaper-ocr-") as folder:
         output = os.path.join(folder, "page")
         subprocess.run(["tesseract", "stdin", output, "-l", language, "--tessdata-dir", directory, "--dpi", str(_DPI),
-                        "--psm", "3", "-c", "tessedit_create_hocr=1", "-c", "tessedit_create_txt=1"],
+                        "--psm", "1" if Path(directory, "osd.traineddata").exists() else "3",  # 1 turns a page that lies on its side
+                        "-c", "tessedit_create_hocr=1", "-c", "tessedit_create_txt=1"],
                        input=picture, capture_output=True, check=True, timeout=600,
                        env={**os.environ, "OMP_THREAD_LIMIT": "1"})
         paragraphs = list(ElementTree.parse(output + ".hocr").iter(f"{_XHTML}p"))

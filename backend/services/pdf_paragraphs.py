@@ -197,6 +197,36 @@ def texts_in_boxes(blocks, regions, page_width):
     return kept
 
 
+def join_caption_columns(blocks):
+    """Make one block of a caption that is set in two columns, as journals like Nature do."""
+    rows = {at: _rows(block, at) for at, block in enumerate(blocks)
+            if block.get("lines") and all(line["dir"][0] > .99 for line in block["lines"])}
+    result, taken = list(blocks), set()
+    for at, own in rows.items():
+        if not own or _marker(own[0]) not in ("Figure", "Table"):
+            continue
+        box, em, fonts = blocks[at]["bbox"], own[0]["size"], frozenset().union(*(row["fonts"] for row in own))
+
+        def is_alike(row):
+            return abs(row["size"] - em) < .05 * em and row["fonts"] & fonts
+
+        beside = [other for other, others in rows.items() if others and _marker(others[0]) not in ("Figure", "Table")
+                  and 0 < blocks[other]["bbox"][0] - box[2] < 6 * em and others[0]["base"] > own[0]["base"] - .2 * em
+                  and blocks[other]["bbox"][3] < box[3] + .5 * em
+                  and all(map(is_alike, others))]
+        beside.sort(key=lambda other: rows[other][0]["base"])
+        if not beside or abs(rows[beside[0]][0]["base"] - own[0]["base"]) > .2 * em:
+            continue
+        left, top, right, _ = blocks[beside[0]]["bbox"]
+        # A column of body text goes on above.
+        if not any(-1.5 * em < row["box"][3] - top < .5 * em and row["box"][0] < right and row["box"][2] > left and is_alike(row)
+                   for others in rows.values() for row in others if row["base"] < own[0]["base"] - .5 * em):
+            lines = [line for part in [at, *beside] for line in blocks[part]["lines"]]
+            result[at] = {**blocks[at], "lines": lines, "bbox": _bounds(lines), "role": "caption"}
+            taken.update(beside)
+    return [block for at, block in enumerate(result) if at not in taken]
+
+
 def prose_rows(blocks):
     """The boxes of the rows of running text on a page."""
     return [row["box"] for at, block in enumerate(blocks) if block.get("lines") for row in _rows(block, at) if _is_prose(row)]

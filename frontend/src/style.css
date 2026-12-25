@@ -910,6 +910,7 @@ body.toolbar-hidden .panels {
 .pdf-page-wrapper {
   position: relative;
   flex-shrink: 0;
+  transform-origin: 0 0; /* 줌 미리보기(main.js)가 왼쪽 위를 기준으로 키운다 */
 }
 
 .pdf-page-inner {

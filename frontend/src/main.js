@@ -66,7 +66,7 @@ import { createPaper2CodeAdapter } from './aiPanel/paper2codeAdapter.js'
 import { getWhiteboardAPI } from './whiteboard/whiteboardApi.js'
 import { initializeDesktopWindow } from './desktopWindow.js'
 import { initUiStyleSync } from './themes/uiStyleEngine.js'
-import { installProximitySpotlight, bindSlidingIndicator, enableAutoAnimate, withoutAutoAnimate, flipKeyedRebuild } from './interactiveUi.js'
+import { installProximitySpotlight, bindSlidingIndicator, enableAutoAnimate, withoutAutoAnimate, flipKeyedRebuild, prefersReducedMotion } from './interactiveUi.js'
 
 initUiStyleSync(document)
 installProximitySpotlight(document)
@@ -3664,6 +3664,9 @@ let zoomPreviewFrame = null
 let displayedGestureZoom = null
 let zoomPreviewTime = null
 let zoomAnchor = null
+// 미리보기가 목표 배율을 따라가는 시정수와, 마지막 입력 뒤 실제 배율로 다시 그리기까지의 대기 시간.
+const ZOOM_EASE_MS = 30
+const ZOOM_COMMIT_DELAY_MS = 150
 
 function cancelZoomGesture() {
   clearTimeout(zoomGestureTimer)
@@ -3676,9 +3679,9 @@ function cancelZoomGesture() {
   zoomAnchor = null
 }
 
-// 제스처 지점(커서/두 손가락 중심) 아래의 원문 위치를 기억해, 위쪽 페이지들이
+// 제스처 지점(커서/두 손가락 중심) 아래의 원문 위치를 기억해, 페이지들이
 // 커지거나 줄어도 그 지점이 화면에서 움직이지 않게 한다.
-function captureZoomAnchor(clientY) {
+function captureZoomAnchor(clientX, clientY) {
   const box = viewerScrollContainer.getBoundingClientRect()
   const y = Math.min(box.bottom, Math.max(box.top, clientY ?? box.top + box.height / 2))
   const pair = document.elementFromPoint(box.left + box.width / 2, y)?.closest('.page-pair')
@@ -3686,7 +3689,10 @@ function captureZoomAnchor(clientY) {
   const wrapper = pair?.querySelector('.pdf-page-wrapper')
   if (!wrapper) return null
   const rect = wrapper.getBoundingClientRect()
-  return { wrapper, y, fraction: (y - rect.top) / rect.height }
+  // 번역 창처럼 커지지 않는 곳을 가리키면 원문의 가까운 가장자리를 기준으로 삼는다.
+  // 버튼처럼 가리키는 지점이 없으면 가로 위치는 그대로 둔다.
+  const x = clientX === undefined ? null : Math.min(rect.right, Math.max(rect.left, clientX))
+  return { wrapper, x, y, fractionX: (x - rect.left) / rect.width, fraction: (y - rect.top) / rect.height }
 }
 
 function applyZoomPreviewTransform(previewValue) {
@@ -3700,7 +3706,8 @@ function applyZoomPreviewTransform(previewValue) {
   for (let i = Math.max(0, center - span); i <= Math.min(zoomPreviewPages.length - 1, center + span); i++) {
     const w = zoomPreviewPages[i]
     const { width, height } = getPDFPageDimensions(i + 1)
-    w.style.transformOrigin = '0 0'
+    // 별도 레이어로 올려야 매 프레임 글자와 캔버스를 다시 그리지 않고 배율만 바꾼다.
+    w.style.willChange = 'transform'
     w.style.transform = `scale(${ratio})`
     // transform은 레이아웃을 바꾸지 않으므로, 커밋 후와 같은 자리를 마진으로 미리
     // 차지해 카드 프레임과 번역 블록이 원문과 같은 프레임에 함께 커지게 한다.
@@ -3716,12 +3723,14 @@ function keepZoomAnchor(anchor) {
   const rect = anchor.wrapper.getBoundingClientRect()
   const scale = viewerScrollContainer.getBoundingClientRect().width / viewerScrollContainer.offsetWidth || 1
   viewerScrollContainer.scrollTop += (rect.top + rect.height * anchor.fraction - anchor.y) / scale
+  if (anchor.x !== null) viewerScrollContainer.scrollLeft += (rect.left + rect.width * anchor.fractionX - anchor.x) / scale
   return true
 }
 
 function clearZoomPreviewTransform() {
   focusModeController?.scheduleRender()
   viewerScrollContainer.querySelectorAll('.pdf-page-wrapper').forEach(w => {
+    w.style.willChange = ''
     w.style.transform = ''
     w.style.margin = ''
   })
@@ -3797,11 +3806,11 @@ async function setZoom(newZoom) {
   focusModeController?.scheduleRender()
 }
 
-zoomInBtn.addEventListener('click',  () => setZoom(state.zoom + 0.2))
-zoomOutBtn.addEventListener('click', () => setZoom(state.zoom - 0.2))
+zoomInBtn.addEventListener('click',  () => requestZoom(state.zoom + 0.2))
+zoomOutBtn.addEventListener('click', () => requestZoom(state.zoom - 0.2))
 
-// 제스처 중에는 previewZoom(라벨) + CSS transform(시각적 미리보기)으로 즉시
-// 반응하다가, 제스처가 잠시 멈추면(디바운스) 그 시점의 최종 값으로 실제
+// 버튼과 제스처는 previewZoom(라벨) + CSS transform(시각적 미리보기)으로 즉시
+// 반응하다가, 입력이 잠시 멈추면(디바운스) 그 시점의 최종 값으로 실제
 // 재렌더링을 한 번만 실행한다.
 function animateZoomPreview(timestamp) {
   zoomPreviewFrame = null
@@ -3809,14 +3818,16 @@ function animateZoomPreview(timestamp) {
   // 입력 이벤트가 몰려도 DOM 쓰기는 화면 갱신당 한 번만 실행한다.
   const elapsed = zoomPreviewTime === null ? 16 : timestamp - zoomPreviewTime
   zoomPreviewTime = timestamp
-  displayedGestureZoom += (state.zoom - displayedGestureZoom) * (1 - Math.exp(-elapsed / 45))
-  const settled = Math.abs(state.zoom - displayedGestureZoom) < 0.001
+  displayedGestureZoom += (state.zoom - displayedGestureZoom) * (1 - Math.exp(-elapsed / ZOOM_EASE_MS))
+  const settled = prefersReducedMotion() || Math.abs(state.zoom - displayedGestureZoom) < 0.001
   if (settled) displayedGestureZoom = state.zoom
   applyZoomPreviewTransform(displayedGestureZoom)
   if (!settled) zoomPreviewFrame = requestAnimationFrame(animateZoomPreview)
 }
 
-function requestZoomFromGesture(newZoom, clientY) {
+function requestZoom(newZoom, clientX, clientY) {
+  // 웹 문서는 CSS 변수 하나로 배율이 바뀌므로 미리보기 없이 바로 적용한다.
+  if (state.currentContentKind === 'html_article') return setZoom(newZoom)
   const previousZoom = state.zoom
   newZoom = previewZoom(newZoom)
   if (newZoom === previousZoom) return
@@ -3824,7 +3835,7 @@ function requestZoomFromGesture(newZoom, clientY) {
   if (displayedGestureZoom === null) {
     lastCommittedZoom = getScale()
     displayedGestureZoom = lastCommittedZoom
-    zoomAnchor = captureZoomAnchor(clientY)
+    zoomAnchor = captureZoomAnchor(clientX, clientY)
   }
   if (zoomPreviewFrame === null) {
     zoomPreviewTime = null
@@ -3832,20 +3843,27 @@ function requestZoomFromGesture(newZoom, clientY) {
   }
   clearTimeout(zoomGestureTimer)
   if (pinchStartDist === null) {
-    zoomGestureTimer = setTimeout(() => setZoom(state.zoom), 250)
+    zoomGestureTimer = setTimeout(() => setZoom(state.zoom), ZOOM_COMMIT_DELAY_MS)
   }
 }
 
-// 트랙패드 핀치: 브라우저가 Ctrl+wheel 이벤트로 합성해서 보낸다(맥/윈도우 공통).
-// 기본 동작(브라우저 페이지 전체 확대)을 막고 대신 뷰어 줌으로 처리한다.
+// 트랙패드 핀치: 브라우저가 Ctrl+wheel 이벤트로 합성하며, 배율 s인 핀치를
+// deltaY = -100 * ln(s)로 보낸다. 그대로 되돌려야 페이지가 손가락과 같은 속도로 커진다.
+// 실제 Ctrl 키와 함께 굴린 휠은 같은 이벤트가 훨씬 큰 값으로 오므로 키 상태로 구분한다.
+// 키 이벤트는 포커스가 있는 창에만 오므로, 셸과 나란히 연 문서들이 셸 창에 상태를 함께 둔다.
+const shellWindow = isDocumentRuntime ? window.parent : window
+const trackCtrlKey = (e) => { shellWindow.__easypaperCtrlHeld = Boolean(e.ctrlKey) }
+window.addEventListener('keydown', trackCtrlKey, true)
+window.addEventListener('keyup', trackCtrlKey, true)
+window.addEventListener('blur', trackCtrlKey)
 viewerScrollContainer.addEventListener('wheel', (e) => {
   if (!e.ctrlKey) return
+  // 기본 동작(브라우저 페이지 전체 확대)을 막고 대신 뷰어 줌으로 처리한다.
   e.preventDefault()
-  // 지수 스케일링 사용 - 매끄러운 트랙패드 핀치(작은 deltaY가 연속으로 여러 번)와
-  // 마우스 휠 한 칸(±100 안팎의 큰 deltaY가 단발성으로) 양쪽 모두에서 한 번에
-  // 과도하게 확대/축소되지 않도록 함
   const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? viewerScrollContainer.clientHeight : 1)
-  requestZoomFromGesture(state.zoom * Math.exp(-delta * 0.002), e.clientY)
+  // 휠 한 칸이 한 번에 과도하게 확대/축소되지 않도록 이벤트당 변화를 약 1.35배로 제한한다.
+  const growth = Math.max(-0.3, Math.min(0.3, -delta * (shellWindow.__easypaperCtrlHeld ? 0.003 : 0.01)))
+  requestZoom(state.zoom * Math.exp(growth), e.clientX, e.clientY)
 }, { passive: false })
 
 // 터치스크린 핀치: 두 손가락 사이 거리 변화 비율만큼 확대/축소
@@ -3867,7 +3885,7 @@ viewerScrollContainer.addEventListener('touchmove', (e) => {
   if (e.touches.length === 2 && pinchStartDist) {
     e.preventDefault()
     const scale = getTouchDistance(e.touches) / pinchStartDist
-    requestZoomFromGesture(pinchStartZoom * scale, (e.touches[0].clientY + e.touches[1].clientY) / 2)
+    requestZoom(pinchStartZoom * scale, (e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2)
   }
 }, { passive: false })
 function finishTouchZoom(e) {
@@ -3875,7 +3893,7 @@ function finishTouchZoom(e) {
     pinchStartDist = null
     pinchStartZoom = null
     // 손가락을 뗀 뒤 남은 보간이 끝난 다음 커밋해야 마지막 크기 변화가 튀지 않는다.
-    if (displayedGestureZoom !== null) zoomGestureTimer = setTimeout(() => setZoom(state.zoom), 250)
+    if (displayedGestureZoom !== null) zoomGestureTimer = setTimeout(() => setZoom(state.zoom), ZOOM_COMMIT_DELAY_MS)
   }
 }
 viewerScrollContainer.addEventListener('touchend', finishTouchZoom)
@@ -21412,7 +21430,7 @@ async function renderArticleDocument(doc) {
       translationPending: t('library:article.translationPending'), highlight: t('library:article.highlight'),
       underline: t('library:article.underline'), removeMark: t('library:article.removeMark'), memo: t('library:article.memo'), memoPrompt: t('library:article.memoPrompt'), capture: t('library:article.capture'),
     },
-    onZoom: zoom => { state.zoom = zoom },
+    onZoom: zoom => { state.zoom = zoom; zoomLabel.textContent = `${Math.round(zoom * 100)}%` },
     onCurrentUnit: index => { state.currentPage = index; pageInput.value = index; syncVisibleCompanionTab(index); easyEnglishController?.schedule() },
     onQuickAction: (action, text, page) => askAiWithPrompt(() => askAIAssistant(text, { sourcePage: page }), action === 'translate' ? t('viewer:comfort.translatePrompt', { language: getTranslationOptions().targetLang }) : t('viewer:comfort.explainPrompt')),
     onCapture: (dataUrl, index) => askAIAssistantImage(dataUrl, index),

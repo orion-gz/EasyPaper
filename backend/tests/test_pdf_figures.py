@@ -3,6 +3,7 @@
 import fitz
 import pytest
 
+from services.pdf_paragraphs import join_caption_columns
 from services.pdf_parser import extract_pages, extract_pdf_images
 
 ABOVE = "The upper paragraph has two rows of running text that tell the reader what the next figure shows, as papers do."
@@ -259,11 +260,12 @@ def test_a_figure_does_not_reach_across_a_heading(paper):
     assert abs(regions["Figure 1"].y0 - axes.y0) < 2
 
 
-def test_the_letter_of_a_panel_can_be_large(paper):
+@pytest.mark.parametrize("size, font", [(14, "helv"), (10, "tiro")])  # the second one like the text
+def test_the_letter_of_a_panel_belongs_to_the_figure(paper, size, font):
     page, read = paper
     paragraph(page, 400, BELOW)
     chart(page)
-    letter = write(page, 136, 196, "A", 14)
+    letter = write(page, 136, 196, "A", size, font)
     caption(page, 345)
     regions, _ = read()
     assert holds(regions["Figure 1"], letter)
@@ -369,3 +371,67 @@ def test_a_row_of_many_labels_is_no_running_text(paper):
     regions, text = read()
     assert holds(regions["Figure 1"], label) and holds(regions["Figure 1"], names)
     assert "Filter" not in text
+
+
+def test_labels_printed_on_a_picture_leave_the_text(paper):
+    page, read = paper
+    paragraph(page, 100, ABOVE)
+    picture(page, 150, 200, 400, 320)
+    for n, y in enumerate(range(220, 300, 16)):
+        write(page, 170, y, f"Dataset {n}")
+    caption(page, 340)
+    paragraph(page, 400, BELOW)
+    _, text = read()
+    assert "Dataset" not in text and "Figure 1: Accuracy" in text
+
+
+def test_the_lines_of_an_algorithm_between_rules_stay_in_the_text(paper):
+    page, read = paper
+    paragraph(page, 100, ABOVE)
+    for y in (200, 214, 290):
+        page.draw_line((60, y), (400, y), width=.5)
+    for y, row in ((210, "Algorithm 1 The search"), (230, "1: for x in X do"), (244, "2: y = f(x)"), (258, "3: end for"), (272, "4: return y")):
+        write(page, 64, y, row, 8, "cour")
+    caption(page, 310, "Figure 1: The algorithm.")
+    _, text = read()
+    assert "1: for x in X do" in text and "3: end for" in text
+
+
+HALVES = ("Figure 1: The caption of a wide figure is set in two columns below it, and its text goes on at the top of the",
+          "right one with the same letters as in the left one. Only its last row can be shorter than the others are.")
+
+
+@pytest.mark.parametrize("font, above, extra, joined", [
+    ("tiro", None, "", True),
+    ("helv", None, "", False),  # body text beside the caption of a narrow figure
+    ("tiro", "A paragraph in small letters goes on here", "", False),
+    ("tiro", None, " And this column goes on below the caption, as text does." * 3, False),
+    ("tiro", None, "Figure 2: ", False)])
+def test_a_caption_can_be_set_in_two_columns(paper, font, above, extra, joined):
+    page, read = paper
+    picture(page, 60, 200, 535, 320)
+
+    def column(x, y, text, size, font="tiro"):
+        page.insert_textbox((x, y, x + 225, y + 200), text, fontsize=size, fontname=font, lineheight=1.2)
+    if above:
+        write(page, 310, 330, above, 7, "tiro")
+    column(60, 332, HALVES[0], 7)
+    column(310, 332, extra + HALVES[1] if extra.endswith(": ") else HALVES[1] + extra, 7, font)
+    column(60, 420, ABOVE, 10)
+    column(310, 420, BELOW, 10)
+    _, text = read()
+    assert (" ".join(HALVES) in text) is joined
+    assert (HALVES[0] + " " in text) is joined
+
+
+@pytest.mark.parametrize("left, right, lower, count", [
+    (HALVES[0], HALVES[1], 0, 1),
+    (HALVES[0], "A note beside the second row", 8.8, 2)])
+def test_what_stands_beside_a_caption_can_be_something_else(left, right, lower, count):
+    blocks = []
+    for x, y, text in ((60, 332, left), (310, 332 + lower, right)):
+        with fitz.open() as doc:  # each on a page of its own, since MuPDF likes to make one block of them
+            page = doc.new_page()
+            page.insert_textbox((x, y, x + 225, 400), text, fontsize=7, fontname="tiro", lineheight=1.2)
+            blocks += page.get_text("dict")["blocks"]
+    assert len(blocks) == 2 and len(join_caption_columns(blocks)) == count

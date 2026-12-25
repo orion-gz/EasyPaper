@@ -11,7 +11,7 @@ from collections import Counter
 
 from services.pdf_paragraphs import _WIDE, _quantile
 
-_NUMBER_RE = re.compile(r"[\d.,:%\s\-−–+×·eEkKMB$€/()°]*\d[\d.,:%\s\-−–+×·eEkKMB$€/()°]*")  # "0.5", "1e-3", "10k", "$4.19"
+_NUMBER_RE = re.compile(r"[A-Za-z]|[\d.,:%\s\-−–+×·eEkKMB$€/()°]*\d[\d.,:%\s\-−–+×·eEkKMB$€/()°]*")  # "0.5", "1e-3", "10k", "$4.19", or the letter of a panel
 _ADDRESS_RE = re.compile(r"https?:|www\.|\S@[^\W\d]\S*\.\w")  # not "Pass@k" or "mAP@0.5"
 _REACH, _REACH_OF_OWN_FONT, _REACH_OF_LINES = 14, 30, 3  # in pt
 

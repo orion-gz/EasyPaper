@@ -12,7 +12,7 @@ from typing import List, Dict, Any, Optional, Sequence, Tuple
 from services.pdf_figures import surroundings, with_labels
 from services.pdf_layout import EQUATION_TAG_RE, ascii_forms, normalized
 from services.pdf_korean import read_text
-from services.pdf_paragraphs import flow_text, is_mark, join_lines, line_break, on_one_row, prose_rows, texts_in_boxes
+from services.pdf_paragraphs import flow_text, is_mark, join_caption_columns, join_lines, line_break, line_text, on_one_row, prose_rows, texts_in_boxes
 from services.pdf_readable import readable
 from services.pdf_tables import find_table_boxes, page_table_bboxes, ruled_tables, visible_drawings, visible_pictures
 
@@ -52,6 +52,9 @@ def extract_pages(
         for page in pages:
             page.pop("_layout_native", None)
             page.pop("_formulas", None)
+            if turn := page.pop("_turn", None):
+                from services.pdf_text_recovery import turn_boxes
+                page["blocks"] = turn_boxes(page["blocks"], ~turn)
         return pages
     return normalize_document(pages, pdf_path, on_progress=on_progress)
 
@@ -475,24 +478,30 @@ def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict
     # 전부 버린다. 블록 분할/정렬 결과는 "blocks" 모드와 동일함을 확인했으므로
     # (같은 sort=True 옵션, 같은 bbox), 기존 2단 레이아웃 감지/정렬 함수는
     # bbox 튜플 형태만 맞춰주면 그대로 재사용할 수 있다.
-    from services.pdf_text_recovery import needs_text_recovery, recover_text, text_layer, TextRecoveryError
+    from services.pdf_text_recovery import is_stamped_scan, needs_text_recovery, recover_text, text_layer, turn_upright, TextRecoveryError
     extra, names = {}, []
     if needs_text_recovery(page):
         try:
             raw = recover_text(page, recovery_context if recovery_context is not None else {})
             from services.pdf_layout import native_blocks
-            extra = {"text_recovery": "ocr", "_layout_native": native_blocks(page, raw), "text_layer": text_layer(raw)}
+            extra = {"text_recovery": "ocr", "text_layer": text_layer(raw)}
+            full = page.rect * page.derotation_matrix
+            if turn := turn_upright(raw, full):
+                extra["_turn"], page_width = turn, (full * turn).width
+            extra["_layout_native"] = native_blocks(page, raw)
             figure_rects = []
         except TextRecoveryError as exc:
-            return {"page_num": page_num, "text": "", "blocks": [], "word_count": 0,
-                    "text_recovery": "failed", "text_recovery_error": str(exc), "text_layer": []}
-    else:
+            if not is_stamped_scan(page):
+                return {"page_num": page_num, "text": "", "blocks": [], "word_count": 0,
+                        "text_recovery": "failed", "text_recovery_error": str(exc), "text_layer": []}
+    if not extra:
         raw = read_text(page, sort=True, flags=_TEXT_FLAGS & ~fitz.TEXT_CID_FOR_UNKNOWN_UNICODE)
         if not page.rotation:
             extra["_formulas"] = _find_page_equations(page)
+            extra["_formulas"] += _find_formula_pieces(page, extra["_formulas"], figure_rects)
             raw["blocks"], names = _labels_apart(_formulas_apart(raw["blocks"], extra["_formulas"]),
-                                                 _find_figure_labels(page, drawings, extra["_formulas"]))
-        raw["blocks"] = join_lines(raw["blocks"]) + names
+                                                 _find_figure_labels(page, drawings, extra["_formulas"], figure_rects))
+        raw["blocks"] = join_caption_columns(join_lines(raw["blocks"])) + names
     blocks = []
     preserved = []
     # A legend can stand in one row across several charts.
@@ -1780,7 +1789,7 @@ def _find_page_captions(page: "fitz.Page") -> List[Dict[str, Any]]:
     실패하므로, 매칭 전용으로 별표를 제거한 버전을 따로 만들어 사용한다.
     """
     captions = []
-    for b in join_lines(_page_dict_blocks(page)):
+    for b in join_caption_columns(join_lines(_page_dict_blocks(page))):
         lines = b.get("lines")
         if not lines:
             continue
@@ -1822,6 +1831,9 @@ def _find_page_captions(page: "fitz.Page") -> List[Dict[str, Any]]:
     return captions
 
 
+_CAPTION_MAX_GAP = 50.0
+
+
 def _caption_distance(rect: list, box: Sequence[float], above: bool) -> Optional[float]:
     """How far a caption stands above or below a rectangle, None if it does not belong there.
 
@@ -1830,7 +1842,7 @@ def _caption_distance(rect: list, box: Sequence[float], above: bool) -> Optional
     if min(rect[2], box[2]) <= max(rect[0], box[0]):
         return None
     gap = rect[1] - box[3] if above else box[1] - rect[3]
-    return gap if -min(30.0, (rect[3] - rect[1]) * 0.35) <= gap <= 40 else None
+    return gap if -min(30.0, (rect[3] - rect[1]) * 0.35) <= gap <= _CAPTION_MAX_GAP else None
 
 
 def _match_caption_for_rect(
@@ -2521,6 +2533,40 @@ def _union_box(boxes: Sequence[Sequence[float]]) -> List[float]:
     return [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
 
 
+# Words of a sentence, not those that formulas have, such as the name of a function.
+_SENTENCE_WORD_RE = re.compile(r"\b(?!(?:where|with|otherwise|else|then|softmax|argmax|argmin|tanh|sigmoid)\b)[A-Za-z][a-z]{3,}\b(?!\()")
+_ALGORITHM_LINE_RE = re.compile(r"\s*\d{1,3}:\s")
+
+
+def _find_formula_pieces(page: "fitz.Page", numbered: List[Dict[str, Any]], figure_rects: List[list]) -> List[Dict[str, Any]]:
+    """The formulas without a number that PDF text blocks tear at every fraction, sum and tall bracket."""
+    taken = {line for formula in numbered for line in formula["lines"]}
+    away = figure_rects + visible_pictures(page)
+    formulas: List[Dict[str, Any]] = []
+    for block in _page_dict_blocks(page):
+        lines = block.get("lines", [])
+        text = " ".join(map(line_text, lines))
+        letters = len(re.sub(r"\s", "", text))
+        if (not letters or any(tuple(line["bbox"]) in taken or line["dir"][0] < .99 for line in lines)
+                or _CJK_LETTER_RE.search(text) or _SENTENCE_WORD_RE.search(text) or _ALGORITHM_LINE_RE.match(text)
+                or sum(map(len, re.findall(r"[A-Za-z]{3,}", text))) > .35 * letters
+                or _rect_mostly_inside_any(*block["bbox"], away)):
+            continue
+        formula = {"bbox": list(block["bbox"]), "lines": [tuple(line["bbox"]) for line in lines], "text": text, "blocks": 1,
+                   "size": max(span["size"] for line in lines for span in line["spans"])}
+        # Side by side on one row. A piece can be close to several others.
+        while near := next((other for other in formulas if _vertical_overlap_ratio(other["bbox"], formula["bbox"]) > _EQ_ABSORB_MIN_VOVERLAP and
+                            _horizontal_gap(other["bbox"], formula["bbox"]) < 1.5 * max(other["size"], formula["size"])), None):
+            formulas.remove(near)
+            formula = {"bbox": _union_box([near["bbox"], formula["bbox"]]), "lines": near["lines"] + formula["lines"],
+                       "text": f"{near['text']} {formula['text']}", "blocks": near["blocks"] + formula["blocks"],
+                       "size": max(near["size"], formula["size"])}
+        formulas.append(formula)
+    # The ticks of an axis can hold signs, too, but no letters. A table has "7.7 ± 0.2".
+    return [formula for formula in formulas if formula["blocks"] > 1 and _MATH_OPERATOR_RE.search(formula["text"].replace("±", ""))
+            and re.search(r"[^\W\d_]", formula["text"])]
+
+
 def _formulas_apart(blocks: List[dict], formulas: List[Dict[str, Any]]) -> List[dict]:
     """Give each numbered formula a block of its own, with its lines in the order they are printed.
 
@@ -2592,7 +2638,7 @@ def page_tables(page: "fitz.Page", pdf_path: str, drawings: list) -> List[list]:
         for box in ruled_tables(drawn, captions, _text_lines(page), height):
             gap, label = min(((_vertical_gap(box, caption["bbox"]), caption["label"]) for caption in captions
                               if _horizontal_overlap_ratio(box, caption["bbox"]) > 0), default=(math.inf, ""))
-            if gap <= 40 and label.startswith("Table"):
+            if gap <= _CAPTION_MAX_GAP and label.startswith("Table"):
                 boxes.append(box)
     return merge_bboxes(boxes, threshold=0)
 
@@ -2625,9 +2671,12 @@ def _is_running_text(rect: list, blocks: List[dict]) -> bool:
     x0, y0, x1, y1 = rect
     covered = sum(max(0.0, min(x1, row[2]) - max(x0, row[0])) * max(0.0, min(y1, row[3]) - max(y0, row[1]))
                   for row in prose_rows(blocks))
-    return covered >= .2 * (x1 - x0) * (y1 - y0) and not any(
-        _ALGORITHM_RE.match("".join(span["text"] for span in line["spans"])) and _rect_mostly_inside_any(*line["bbox"], [rect])
-        for block in blocks for line in block.get("lines", []))
+    return covered >= .2 * (x1 - x0) * (y1 - y0) and not _is_algorithm(rect, blocks)
+
+
+def _is_algorithm(rect: list, blocks: List[dict]) -> bool:
+    return any(_ALGORITHM_RE.match("".join(span["text"] for span in line["spans"])) and _rect_mostly_inside_any(*line["bbox"], [rect])
+               for block in blocks for line in block.get("lines", []))
 
 
 def _is_side_panel(rect: list, u: list, caption: Optional[tuple]) -> bool:
@@ -2836,8 +2885,9 @@ def _group_with_labels(rects: List[list], panels: List[list], captions: List[Dic
     return {**groups, **found}, unlabeled
 
 
-def _find_figure_labels(page: "fitz.Page", drawings: List[dict], formulas: List[Dict[str, Any]]) -> set:
-    """The boxes of the lines that label a figure from outside of its drawings and pictures."""
+def _find_figure_labels(page: "fitz.Page", drawings: List[dict], formulas: List[Dict[str, Any]],
+                        figure_rects: List[list]) -> set:
+    """The boxes of the lines that label a figure around its drawings (figure_rects) or on its pictures."""
     captions, name = _find_page_captions(page), page.parent.name
     if not any(caption["label"].startswith("Figure") for caption in captions):
         return set()
@@ -2847,7 +2897,8 @@ def _find_figure_labels(page: "fitz.Page", drawings: List[dict], formulas: List[
     groups, _ = _group_with_labels(rects, panels, captions, _text_lines(page), (labels, walls, pieces),
                                    _caption_sides([(captions, rects)]))
     frames = [g["rect"] for label, g in groups.items() if label.startswith("Figure")]
-    return {box for box, *_ in labels if _rect_mostly_inside_any(*box, frames) and not _rect_mostly_inside_any(*box, rects)}
+    others = figure_rects + [rect for rect in rects if _is_algorithm(rect, _page_dict_blocks(page))]
+    return {box for box, *_ in labels if _rect_mostly_inside_any(*box, frames) and not _rect_mostly_inside_any(*box, others)}
 
 
 def _labels_apart(blocks: List[dict], labels: set) -> "tuple[List[dict], List[dict]]":

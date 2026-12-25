@@ -586,12 +586,13 @@ def _glyph_stream(native):
     return "".join(value), owner, raw
 
 
-def _table_stream(native, table):
-    """The same for a table, row by row as it is printed. The PDF may draw it column by column."""
+def _row_stream(native, block):
+    """The same for one block, row by row as it is printed. The PDF may hold a table column by column, and the
+    tall brackets of a formula before or after everything between them."""
     rows = []
     for item in sorted(_glyph_stream(native)[2], key=lambda item: item[1][1] + item[1][3]):
         box = item[1]
-        if _overlap(box, table):
+        if _overlap(box, block):
             if rows and _same_row(rows[-1][0][1], box):
                 rows[-1].append(item)
             else:
@@ -725,6 +726,18 @@ def _match_pieces(block, stream):
     if not valid_bbox(box):
         block["bbox"] = block["source_bbox"]
     return all(chars[offset] is not None for offset in normalized(block["text"])[1])
+
+
+def _match_signs(block, raw):
+    """Map a block without any letter, such as "= ×" in a figure, to the same signs printed inside its box."""
+    text = block["text"]
+    signs, printed = [i for i, char in enumerate(text) if not char.isspace()], [g for g in raw if not g[0].isspace()]
+    if normalized(text)[0] or [text[i] for i in signs] != [char for char, *_ in printed]:
+        return False
+    boxes = dict(zip(signs, (box for _, box, _ in printed)))
+    block["source_chars"] = [boxes.get(i) for i in range(len(text))]
+    block["lines"] = []
+    return True
 
 
 _WIDE_RE = re.compile("[\u3040-\u30ff\u3400-\u9fff]")
@@ -919,7 +932,7 @@ def normalize_page(page, native, width, height, revision, resolve=None):
         candidates = [b for b in native if not valid_bbox(box) or
                       (b["bbox"][0] >= box[0] - 1 and b["bbox"][1] >= box[1] - 1
                        and b["bbox"][2] <= box[2] + 1 and b["bbox"][3] <= box[3] + 1)]
-        split = [original] if original.get("role") == "equation" else _split_coarse([original], candidates)
+        split = [original] if original.get("role") in ("equation", "caption") else _split_coarse([original], candidates)
         for part in split:
             for key in ("role", "include_in_translation", "is_indented"):
                 if key in original:
@@ -948,12 +961,12 @@ def normalize_page(page, native, width, height, revision, resolve=None):
         if not mapped and block.get("text", "").strip():
             stream = stream or _glyph_stream(native)
             mapped = _match_pieces(block, stream)
-            if not mapped and block.get("role") == "table" and valid_bbox(block.get("bbox")):
-                by_rows = dict(block)
-                mapped = _match_pieces(by_rows, _table_stream(native, block["bbox"]))
+            if not mapped and valid_bbox(block.get("bbox")):
+                by_rows, rows = dict(block), _row_stream(native, block["bbox"])
+                mapped = _match_pieces(by_rows, rows) or _match_signs(by_rows, rows[2])
                 if mapped or sum(map(bool, by_rows.get("source_chars", ()))) > sum(map(bool, block.get("source_chars", ()))):
                     block.update(by_rows)
-        if page.get("parser_engine") in ("marker", "mineru") and block.get("source_chars") and block.get("role") not in ("table", "equation"):
+        if page.get("parser_engine") in ("marker", "mineru") and page.get("text_recovery") != "ocr" and block.get("source_chars") and block.get("role") not in ("table", "equation"):
             if places is None:
                 places = {tuple(box): (number, position) for number, source in enumerate(native)
                           for position, box in enumerate(source["source_chars"]) if box}
@@ -1145,20 +1158,20 @@ def validate_ai_order(answer, blocks):
 
 
 def arrange_again(pages, pdf_path):
-    """Apply the current rules to the stored result of a model. What OCR read on a page is stored without its places,
-    so such a page stays as it is."""
+    """Apply the current rules to the stored result of a model, without OCR, which takes seconds for a page. What it
+    read on a page is stored without its places, so such a page stays as it is."""
     raw = [{"page_num": page["page_num"], "parser_engine": page.get("parser_engine"), "text": page.get("original_text", page.get("text", "")),
             "blocks": page.get("original_blocks", page.get("blocks", []))} for page in pages if page.get("text_recovery") in (None, "characters")]
-    arranged = {page["page_num"]: page for page in normalize_document(raw, pdf_path)}
+    arranged = {page["page_num"]: page for page in normalize_document(raw, pdf_path, read_scans=False)}
     return [arranged.get(page["page_num"], page) for page in pages]
 
 
-def normalize_document(pages, pdf_path, *, on_progress=None):
+def normalize_document(pages, pdf_path, *, on_progress=None, read_scans=True):
     import fitz
     from services.pdf_diagnostics import pdf_fingerprint
     from services.pdf_layout_vision import resolver_for_page
-    from services.pdf_text_recovery import text_layer
-    revision = pdf_fingerprint(pdf_path)
+    from services.pdf_text_recovery import TextRecoveryError, needs_text_recovery, recover_text, text_layer, turn_boxes
+    revision, recovery_context = pdf_fingerprint(pdf_path), {}
     result = []
     total = len(pages)
     with fitz.open(pdf_path) as doc:
@@ -1170,14 +1183,25 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
             apart = page.get("_formulas")  # the parser made one block of each
             formulas = _find_page_equations(source) if apart is None else apart
             native = page.get("_layout_native") or native_blocks(source, formulas=apart or ())
+            if (read_scans and page.get("parser_engine") in ("marker", "mineru") and page.get("text") and not page.get("text_recovery")
+                    and needs_text_recovery(source)):
+                try:  # The model tells the text of a scan, but not where each letter stands.
+                    raw = recover_text(source, recovery_context)
+                    native = native_blocks(source, raw)
+                    page = {**page, "text_recovery": "ocr", "text_layer": text_layer(raw)}
+                except TextRecoveryError:
+                    pass
             # normalize_page deep-copies; a shallow copy is enough here.
-            page = {k: v for k, v in page.items() if k not in ("_layout_native", "_formulas")}
+            turn = page.get("_turn")  # OCR has read a page that lies on its side
+            page = {k: v for k, v in page.items() if k not in ("_layout_native", "_formulas", "_turn")}
             # PyMuPDF boxes are always unrotated, including rotated/cropped PDFs.
             rect = source.rect * source.derotation_matrix
             regions = [(item["bbox"], "equation", f"equation-{index}") for index, item in enumerate(formulas)]
             drawings, _ = visible_drawings(source)
             # Table detection is optional geometric evidence; never drop text.
             regions.extend((box, "table", f"table-{index}") for index, box in enumerate(page_tables(source, pdf_path, drawings)))
+            if turn:
+                rect, regions = rect * turn, []
             objects = list(regions)
             if not page.get("text_recovery"):
                 figures = visible_pictures(source) + _find_vector_figure_rects(source, drawings)
@@ -1210,8 +1234,11 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
             page["_edges"] = edges[page["page_num"]]
             if re.search("[\uac00-\ud7a3]", page.get("text", "")):
                 page["_word_ends"] = word_ends(doc)
-            resolve = resolver_for_page(pdf_path, page["page_num"], revision)
+            resolve = None if turn else resolver_for_page(pdf_path, page["page_num"], revision)
             result.append(normalize_page(page, native, rect.width, rect.height, revision, resolve))
+            if turn:
+                result[-1].update({key: turn_boxes(result[-1][key], ~turn) for key in ("blocks", "original_blocks")})
+                result[-1]["layout"].update(width=rect.height if turn.b else rect.width, height=rect.width if turn.b else rect.height)
             if on_progress is not None:
                 on_progress("layout", index, total)
     return result

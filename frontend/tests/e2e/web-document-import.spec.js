@@ -31,6 +31,20 @@ test('저장된 HTML 원문과 번역, 목차, 검색, 원본 폴백을 표시�
   await activeReader(page).locator('[data-tab="original"]').click(); await expect(activeReader(page).locator('.article-original-site')).toContainText('브라우저에서 원본을 열어주세요')
 })
 
+test('저장된 HTML은 핀치한 만큼 바로 확대되고 배율 표시가 따라온다', async ({ page }) => {
+  await openArticle(page)
+  const reader = activeReader(page)
+  const zoomed = await reader.locator('.article-viewer').evaluate(root => {
+    // 배율 1.5인 핀치는 합이 -100 * ln(1.5)인 Ctrl+wheel 이벤트로 온다.
+    for (let i = 0; i < 10; i++) root.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -10 * Math.log(1.5), bubbles: true, cancelable: true }))
+    return Number(root.style.getPropertyValue('--article-zoom'))
+  })
+  expect(zoomed).toBeCloseTo(1.5, 2)
+  await expect(reader.locator('#zoom-level')).toHaveText('150%')
+  await reader.locator('#zoom-out-btn').click()
+  await expect(reader.locator('#zoom-level')).toHaveText('130%')
+})
+
 
 test('열어 둔 HTML의 보이는 번역만 재검증하고 바뀐 결과를 표시한다', async ({ page }) => {
   // Keep section two outside the viewport throughout the refresh.
