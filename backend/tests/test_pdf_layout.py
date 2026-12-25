@@ -591,11 +591,11 @@ def test_a_panel_title_repeated_by_the_caption_maps_to_the_one_beside_the_panel(
 
 def test_a_line_drawn_in_pieces_is_found_as_it_is_printed(tmp_path):
     # The tall bracket of a formula begins higher, so that its end comes before the rest of the line.
-    path = make_pdf(tmp_path, [('Wi', 40, 100), (') Xi.', 122, 98), ('(', 60, 100), ('Yi(0), Yi(1)', 64, 100)])
+    path = make_pdf(tmp_path, [('Wi', 40, 100), ('( Yi(0), Yi(1)', 60, 100), (') Xi.', 124, 100)])
     with fitz.open(path) as doc:
-        native = native_blocks(doc[0])
+        start, middle, end = native_blocks(doc[0])
     text = 'Wi ( Yi(0), Yi(1) ) Xi.'
-    page = normalize_page({'page_num': 1, 'text': text, 'blocks': [{'text': text, 'bbox': [40, 88, 150, 104]}]}, native, 600, 800, 'rev')
+    page = normalize_page({'page_num': 1, 'text': text, 'blocks': [{'text': text, 'bbox': [40, 88, 152, 104]}]}, [start, end, middle], 600, 800, 'rev')
     placed = page['blocks'][0]
     assert placed['mapping_status'] == 'exact'
     lefts = [box[0] for char, box in zip(text, placed['source_chars']) if char != ' ']
