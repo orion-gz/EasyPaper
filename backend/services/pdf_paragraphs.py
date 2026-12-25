@@ -151,6 +151,8 @@ def _on_row(row, piece):
     top, bottom = other["box"][1], other["box"][3]
     if other["count"] < 3 and bottom - top > 1.5 * main["size"]:  # a bracket: its own baseline is near its top
         return top + .25 * (bottom - top) < main["base"] < bottom
+    if other["count"] < 3 and other["size"] < .8 * main["size"]:  # the index below "argmin"
+        return abs(main["base"] - other["base"]) < main["size"]
     return abs(main["base"] - other["base"]) < .6 * main["size"]
 
 
@@ -176,7 +178,7 @@ def _marker(row):
     if label:
         return label.split()[0]
     marker = _ITEM_RE.match(row["text"])
-    return marker and re.sub(r"\w+", "0", marker[1])
+    return marker and re.sub(r"\w[\w\s-]*", "0", marker[1])
 
 
 def _width(row):
@@ -197,9 +199,9 @@ def _is_apart(row):
     return row["code"] or max(gaps, default=0) > 1.2 * row["size"] and not stretched
 
 
-def is_words(text):
+def is_words(text, share=.4):
     letters = sum(map(len, _WORD_RE.findall(text)))
-    return letters >= 8 and letters > .4 * len(re.sub(r"[\s*]", "", text))
+    return letters >= 8 and letters > share * len(re.sub(r"[\s*]", "", text))
 
 
 def _is_prose(row):
@@ -255,8 +257,8 @@ def _next_units(units, step):
             inner = sorted(_distance(a, b) for lines in (rows, units[j]) for a, b in pairwise(lines))
             regular = inner[len(inner) // 2] if inner else step or 1.2
             limit = 1.15 if _SENTENCE_END_RE.search(row["text"]) else 1.35
-            if (j not in taken and abs(row["size"] - other["size"]) <= .15 * row["size"] and _is_prose(row) and not _is_apart(other)
-                    and _distance(row, other) <= limit * regular):
+            if (j not in taken and abs(row["size"] - other["size"]) <= .15 * row["size"] and not _is_apart(row) and not _is_apart(other)
+                    and is_words(row["text"], .25) and _distance(row, other) <= limit * regular):  # a line of names or years has few letters
                 below[i] = j
                 taken.add(j)
             break
@@ -272,8 +274,10 @@ def _paragraphs(chain, edges, step):
         return chain
     if len(rows) < 4:  # too few to show where their column ends
         right = max([right, *(edge for edge in edges if edge - right < 10 * em)])
-    justified = sum(right - row["box"][2] <= .5 * em for row in rows) >= .5 * len(rows)
-    ends = [_has_room(row, other, right, justified) for row, other in pairwise(rows)]
+    full = sum(right - row["box"][2] <= .5 * em for row in rows)
+    justified = full >= .5 * len(rows)
+    margins = _margins(rows)
+    ends = [_has_room(row, other, right, justified) and all(abs(row["box"][2] - x) > .5 * em for x in margins) for row, other in pairwise(rows)]
     starts = {id(unit[0]) for unit in chain}
     result = [rows[:1]]
     for i, other in enumerate(rows[1:]):
@@ -285,8 +289,8 @@ def _paragraphs(chain, edges, step):
             if right - row["box"][2] < 6 * em and not _SENTENCE_END_RE.search(row["text"]):
                 ends[i] = False  # lines of different length, not the last one of a paragraph
         is_first = len(result[-1]) == 1 or ends[i - 1]
-        flows = any(sum(near) <= .5 * len(near) for near in (ends, ends[max(0, i - 2):i + 3]))  # not a list of short lines
-        if not ends[i] and (flows or is_first and _marker(row)) and _goes_on(result[-1], other, is_first, lefts):
+        flows = full > 2 or any(sum(near) <= .5 * len(near) for near in (ends, ends[max(0, i - 2):i + 3]))  # not a list of short lines
+        if not ends[i] and (flows or is_first and _marker(row)) and _goes_on(result[-1], other, is_first, lefts, margins):
             result[-1].append(other)
         else:
             result.append([other])
@@ -302,8 +306,15 @@ def _has_room(row, other, right, justified):
     return right - row["box"][2] > room
 
 
-def _goes_on(rows, other, is_first, lefts):
-    """Whether `other` goes on with the paragraph `rows` that ends in a full line. `lefts` tells where the lines begin."""
+def _margins(rows):
+    """Where three rows in succession end. Beside a figure the rows are shorter, and one row can be too long."""
+    ends = [row["box"][2] for row in rows]
+    return [b for a, b, c in zip(ends, ends[1:], ends[2:]) if max(a, b, c) - min(a, b, c) <= .5 * rows[0]["size"]]
+
+
+def _goes_on(rows, other, is_first, lefts, margins):
+    """Whether `other` goes on with the paragraph `rows` that ends in a full line. `lefts` tells where the lines begin,
+    `margins` where the full ones end."""
     row, marker = rows[-1], _marker(other)
     em, ended = row["size"], _SENTENCE_END_RE.search(row["text"])
     # A sentence can begin with a citation like "[1]", so only the items of a list tell that it is a marker.
@@ -314,14 +325,19 @@ def _goes_on(rows, other, is_first, lefts):
     is_open = not ended and (re.search(r"[,，、]\s*$", row["text"]) or re.match(r"\s*[a-z]{2}", other["text"]))
     if not row["fonts"] & other["fonts"] and not is_open:
         return False  # a heading
-    shift = other["box"][0] - row["box"][0]
-    centred = abs(row["box"][2] - other["box"][2] + row["box"][0] - other["box"][0]) < .25 * em
-    if abs(shift) <= .6 * em or centred and is_open:
+    shift, far = other["box"][0] - row["box"][0], other["box"][2] - row["box"][2]
+    centred = abs(shift + far) < .25 * em
+    if abs(shift) <= .6 * em or centred and is_open or abs(shift + far) < 1.3 * em and _marker(rows[0]) in ("Figure", "Table"):
+        return True
+    if min(shift * far, abs(shift) - 2.5 * em, abs(far) - 2.5 * em) > 0 and any(abs(other["box"][2] - x) <= .5 * em for x in margins):
+        return False  # a caption over two columns and the column below it
+    here, there = (sum(abs(left - r["box"][0]) <= .6 * em for left in lefts) for r in (row, other))
+    # The lines begin elsewhere beside a figure. An indented line begins a paragraph, or it goes on with a hanging one.
+    if not ended and (min(here, there) > 1 if abs(shift) > 2.5 * em else there > here and not _marker(rows[0])):
         return True
     if not is_first or abs(shift) > 6 * em:
         return False
     # Only the first line of a paragraph starts elsewhere than the others: indented, or with the others hanging.
     if is_open or _marker(row) or not centred and (shift < 0 or not ended):
         return True
-    here, there = (sum(abs(left - r["box"][0]) <= .6 * em for left in lefts) for r in (row, other))
     return there >= here and (there > 1 or not centred)
