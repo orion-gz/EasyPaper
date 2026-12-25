@@ -59,3 +59,32 @@ for (const rotation of [0, 90]) {
   }
 }
 }
+
+test('a translation opened during the analysis finds its sentences when the analysis is ready', async ({ page }) => {
+  const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/reading-order-0.json', import.meta.url)))
+  const pdf = fs.readFileSync(new URL('./fixtures/reading-order-0.pdf', import.meta.url))
+  const old = fixture.sentences.map(s => ({ ...s, source_mapping: { ...s.source_mapping, layout_revision: 'old' } }))
+  let ready = false
+  await mockBaseRoutes(page, { documents: [{ id: 'order', filename: 'order.pdf', total_pages: 1,
+    metadata: { title: 'Reading order' }, translated_pages: [1], preparation: { status: 'running' } }] })
+  await page.route('**/api/library/order/pdf', route => route.fulfill({ contentType: 'application/pdf', body: pdf }))
+  await page.route('**/api/library/order/preparation', route => route.fulfill({ json: { status: ready ? 'ready' : 'running' } }))
+  await page.route('**/api/library/order/translation/1**', route => route.fulfill({ json: {
+    translation: fixture.sentences.map(s => s.trans).join('\n\n'), sentences: ready ? fixture.sentences : old,
+  } }))
+  await page.route('**/api/pdf-text/order/1?nonblocking=true', route => route.fulfill({ json: {
+    spans: [], ...(ready ? { layout: { ...fixture.layout, reasons: [] } } : { preparation: { status: 'running' } }),
+  } }))
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=order' })
+  const reader = activeReader(page)
+  await expect(reader.locator('.trans-sentence')).toHaveCount(fixture.sentences.length, { timeout: 15_000 })
+  ready = true
+  await expect(reader.locator('#viewer-preparation-status')).toHaveCount(0, { timeout: 15_000 })
+  // Without its place a repeated phrase is never guessed.
+  await expect(async () => {
+    await page.mouse.move(5, 5)
+    await reader.locator('.trans-sentence[data-sentence-idx="1"]').first().hover()
+    await expect(reader.locator('.sentence-hover-box').first()).toBeAttached({ timeout: 1000 })
+  }).toPass({ timeout: 15_000 })
+})

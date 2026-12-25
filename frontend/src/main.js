@@ -13194,6 +13194,11 @@ async function finishDocumentPreparation(doc, isCurrentOpen, { blocking = false 
         await new Promise(resolve => setTimeout(resolve, 150))
         if (!isCurrentOpen()) return
       }
+      // Sentences that were loaded during the analysis have no places on the analysed pages yet.
+      await Promise.all(Object.keys(state.translationSentences).map(async page => {
+        const translation = await fetchLibraryTranslation(doc.id, page, getTranslationOptions()).catch(() => null)
+        if (translation && isCurrentOpen()) state.translationSentences[page] = translation.sentences || []
+      }))
       // Upgrade native PDF selection to OCR/layout text after analysis completes.
       if (isCurrentOpen()) {
         clearPdfTextRecoveryCache()

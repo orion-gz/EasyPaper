@@ -10,7 +10,7 @@ from services.auth import get_current_user
 from services.chunker import split_into_chunks, align_sentences, tag_source_text, parse_tagged_translation
 from services.llm_client import AnswerRestart, check_ollama_health, live_tokens, stream_translation
 from services.cache import get_cached_translation, save_translation_cache, get_cached_translation_full
-from services.library import save_translation as lib_save_translation, get_translation as lib_get_translation, get_translation_full as lib_get_translation_full, clear_translations as lib_clear_translations
+from services.library import save_translation as lib_save_translation, get_translation as lib_get_translation, get_translation_full as lib_get_translation_full, clear_translations as lib_clear_translations, place_sentences
 from services.pdf_parser import render_page_image_base64
 from services.rate_limiter import enforce_rate_limit
 from services.document_policy import translation_cache_candidates
@@ -106,7 +106,7 @@ async def translate_page(
             if full_cached.get("translation"):
                 break
         cached_text = full_cached.get("translation")
-        cached_sentences = full_cached.get("sentences", [])
+        cached_sentences = place_sentences(session_id, page_num, full_cached.get("sentences", []))
 
         if cached_text:
             chunk_size = 100

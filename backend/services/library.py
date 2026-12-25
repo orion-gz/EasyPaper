@@ -523,6 +523,18 @@ def get_translation_full(doc_id: str, page_num: int, suffix: str = "", fallback:
     return {"translation": val or "", "sentences": []}
 
 
+def place_sentences(doc_id: str, page_num: int, sentences: list) -> list:
+    """저장된 번역 문장의 원문 위치를, 이후 PDF를 다시 분석한 페이지에 맞춥니다."""
+    from routers.upload import sessions
+    from services.pdf_layout import attach_source_mappings
+    pages = (sessions.get(doc_id) or {}).get("pages") or []
+    page = next((page for page in pages if page["page_num"] == page_num), {})
+    revision = (page.get("layout") or {}).get("layout_revision")
+    if revision and any((s.get("source_mapping") or {}).get("layout_revision") != revision for s in sentences):
+        attach_source_mappings(sentences, page)
+    return sentences
+
+
 def clear_translations(doc_id: str) -> None:
     """데이터베이스에서 모든 번역 데이터를 지웁니다."""
     db_clear_translations(doc_id)

@@ -1126,37 +1126,89 @@ def normalize_document(pages, pdf_path, *, on_progress=None):
     return result
 
 
+def _sentence_places(targets, text, value, offsets):
+    """{index: (start, end)} of the sentences in the normalized text of their page.
+
+    An older analysis of the page may have missed letters or listed the paragraphs in another order."""
+    from services.chunker import split_into_sentences
+    size = 10  # letters that hardly stand together twice on a page
+    places, cursor, grams = {}, 0, {}
+
+    def fits(start, end):
+        """A short text must not be a part of a word or of a number."""
+        return end - start >= size or all(p in (0, len(value)) or offsets[p] - offsets[p - 1] > 1 for p in (start, end))
+
+    for i, target in enumerate(targets):
+        start = cursor
+        if not value.startswith(target, start) or not fits(start, start + len(target)):
+            start = value.find(target) if len(target) >= size and value.count(target) == 1 else -1
+        if target and start >= 0:
+            cursor = start + len(target)
+            places[i] = start, cursor
+    if len(places) == sum(map(bool, targets)):
+        return places
+    bounds = [0, *itertools.accumulate(len(normalized(s)[0]) for s in split_into_sentences(text)), len(value)]
+    for p in range(len(value) - size + 1):
+        gram = value[p:p + size]
+        grams[gram] = None if gram in grams else p
+    for i, target in enumerate(targets):
+        if not target or i in places:
+            continue
+        before = next((places[j][1] for j in range(i - 1, -1, -1) if j in places), 0)
+        same = [(m.start(), m.start() + len(target)) for m in re.finditer(f"(?={re.escape(target)})", value)]
+        same = [(a, b) for a, b in same if fits(a, b) and not any(a < d and c < b for c, d in places.values())]
+        if same:
+            places[i] = min(same, key=lambda place: abs(place[0] - before))
+            continue
+        hits = [(p - at, at, p) for at in range(len(target) - size + 1) if (p := grams.get(target[at:at + size])) is not None]
+        shift = sorted(hits)[len(hits) // 2][0] if hits else 0
+        hits = [(at, p) for d, at, p in hits if abs(d - shift) < .3 * len(target)]
+        if not hits:
+            continue
+        ends = [*bounds, *itertools.chain(*places.values())]
+        start = max(end for end in ends if end <= min(p for _, p in hits))
+        end = min(end for end in ends if end >= max(p for _, p in hits) + size)
+        if len({n for at, _ in hits for n in range(at, at + size)}) >= max(.3 * len(target), .6 * (end - start)):
+            places[i] = start, end
+    return places
+
+
 def attach_source_mappings(sentences, page):
     """Attach exact character ranges and boxes. Legacy pages keep their old schema."""
     if not page.get("layout"):
         return sentences
-    text = page.get("text", "")
+    text, spans = page.get("text", ""), []
+    for block in page.get("blocks", []):
+        span = block.get("text_range")
+        if not span and (part := block.get("text", "").strip()):
+            # An older analysis may have read a label of a figure or a running head as text.
+            span = [len(text) + 2, len(text) + 2 + len(part)]
+            text += "\n\n" + part
+        spans.append(span)
     value, offsets = normalized(text)
-    cursor = 0
+    targets = [normalized(sentence.get("src", "")) for sentence in sentences]
+    places = _sentence_places([target for target, _ in targets], text, value, offsets)
     for index, sentence in enumerate(sentences):
         source_text = sentence.get("src", "")
-        target, source_offsets = normalized(source_text)
-        start = value.find(target, cursor) if target else -1
+        source_offsets = targets[index][1]
         mapping = {"status": "unresolved", "segments": [], "coordinate_space": "unrotated-top-left",
                    "source_revision": page["layout"]["source_revision"]}
         layout_revision = page["layout"].get("layout_revision", page["layout"]["source_revision"])
         mapping["layout_revision"] = layout_revision
         sentence["id"] = f"{layout_revision[:12]}-p{page['page_num']}-s{index}"
         sentence["source_mapping"] = mapping
-        if start < 0:
+        if index not in places:
             continue
-        end = start + len(target)
+        start, end = places[index]
         raw_start, raw_end = offsets[start], offsets[end - 1] + 1
         prefix, suffix = source_text[:source_offsets[0]], source_text[source_offsets[-1] + 1:]
         if prefix and raw_start >= len(prefix) and text[raw_start - len(prefix):raw_start] == prefix:
             raw_start -= len(prefix)
         if suffix and text[raw_end:raw_end + len(suffix)] == suffix:
             raw_end += len(suffix)
-        cursor = end
         segments = []
         covered = ""
-        for block in page.get("blocks", []):
-            span = block.get("text_range")
+        for block, span in zip(page.get("blocks", []), spans):
             if not span:
                 continue
             a, b = max(raw_start, span[0]), min(raw_end, span[1])
@@ -1179,6 +1231,6 @@ def attach_source_mappings(sentences, page):
             covered += normalized(part)[0]
             segments.append({"block_id": block["id"], "char_range": [local_a + leading, local_b + leading],
                              "writing_direction": block.get("writing_direction", "ltr"), "rects": boxes})
-        if segments and covered == target:
+        if segments and covered == value[start:end]:
             mapping.update(status="exact", text_range=[raw_start, raw_end], segments=segments)
     return sentences
