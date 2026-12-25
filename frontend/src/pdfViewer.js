@@ -57,14 +57,16 @@ let scrollSettleListeners = new Set()
 
 function markScrollingActive() {
   activeScrolling = true
-  if (scrollSettleTimer !== null) clearTimeout(scrollSettleTimer)
-  scrollSettleTimer = setTimeout(() => {
-    scrollSettleTimer = null
-    activeScrolling = false
-    const listeners = [...scrollSettleListeners]
-    scrollSettleListeners.clear()
-    for (const fn of listeners) fn()
-  }, 150)
+  clearTimeout(scrollSettleTimer)
+  scrollSettleTimer = setTimeout(settleScrolling, 150)
+}
+
+function settleScrolling() {
+  clearTimeout(scrollSettleTimer)
+  activeScrolling = false
+  const listeners = [...scrollSettleListeners]
+  scrollSettleListeners.clear()
+  for (const fn of listeners) fn()
 }
 
 function waitForScrollSettleOrImmediate(isUrgent, signal) {
@@ -604,6 +606,9 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
     if (first !== renderPriorityPage) direction = Math.sign(first - renderPriorityPage)
     const key = first + '/' + last + '/' + direction
     if (key === previousWindow) return
+    // Scrolling before the first frame only held the zoom anchor or went to the saved page.
+    // The reader is not scrolling, so it must not hold back this render.
+    if (!previousWindow) settleScrolling()
     previousWindow = key
     renderPriorityPage = first
     visibleEnd = last
@@ -921,10 +926,14 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
     let earlyCacheRendered = false
     let canvas = null
     let textLayerDiv = null
+    // After a zoom the old bitmap still fills the page. A first pass with fewer pixels would only
+    // blur it until the full-resolution render, so let the old bitmap stand in for the first pass.
+    const previous = inner.querySelector('canvas[data-rendered]')
+    const keepsBitmap = Boolean(useTwoStagePreview && cachedDim && previous?.width >= Math.floor(cachedDim.width * currentScale))
 
     // Fast path: if we know the page dimensions and have a cached bitmap in L1/IndexedDB,
     // draw and mount the cached canvas BEFORE awaiting pdfDoc.getPage(pageNum) from the worker!
-    if (docId && cachedDim) {
+    if (docId && cachedDim && !keepsBitmap) {
       const estWidth = cachedDim.width * currentScale
       const estHeight = cachedDim.height * currentScale
       const targetPixelW = Math.floor(estWidth * firstPassRatio)
@@ -991,7 +1000,7 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
 
     if (!earlyCacheRendered) {
       // 캔버스
-      canvas = document.createElement('canvas')
+      canvas = keepsBitmap ? previous : document.createElement('canvas')
       canvas.style.width  = `${viewport.width}px`
       canvas.style.height = `${viewport.height}px`
 
@@ -1080,14 +1089,14 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
     job.dpr = dpr
     job.needsHiResUpgrade = useTwoStagePreview
     if (!earlyCacheRendered) {
-      const firstOk = await renderCanvasAtScale(canvas, firstPassRatio)
+      const firstOk = keepsBitmap || await renderCanvasAtScale(canvas, firstPassRatio)
       if (!firstOk || stale()) { canvas.width = 0; canvas.height = 0; return }
 
       canvas.dataset.rendered = 'true'
       job.canvasRendered = true
-      job.hiResRendered = !useTwoStagePreview && dpr > 1.15
+      job.hiResRendered = keepsBitmap && canvas.width > Math.floor(viewport.width)
       window.onTextLayerReleased?.(inner.querySelector('.textLayer'), pageNum)
-      inner.querySelectorAll('canvas').forEach(previous => { previous.width = 0; previous.height = 0 })
+      inner.querySelectorAll('canvas').forEach(old => { if (old !== canvas) { old.width = 0; old.height = 0 } })
       inner.replaceChildren(canvas, textLayerDiv)
       onCanvasReady?.(canvas)
     }

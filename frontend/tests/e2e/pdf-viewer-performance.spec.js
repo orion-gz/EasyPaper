@@ -488,15 +488,18 @@ test('wheel zoom batches input and eases toward the final scale', async ({ page 
   })
   expect(preview.immediate).toBe('')
   expect(preview.firstFrame).toBeGreaterThan(1)
-  expect(preview.firstFrame).toBeLessThan(Math.exp(0.1))
+  expect(preview.firstFrame).toBeLessThan(Math.exp(0.5))
   expect(preview.writes).toBeLessThanOrEqual(3)
-  await expect.poll(() => wrapper.evaluate(node => node.getBoundingClientRect().width)).toBeCloseTo(initialWidth * Math.exp(0.1), 0)
+  // The 1px border on both sides does not zoom.
+  await expect.poll(() => wrapper.evaluate(node => node.getBoundingClientRect().width)).toBeCloseTo((initialWidth - 2) * Math.exp(0.5) + 2, 0)
   await expect(wrapper).toHaveCSS('transform', 'none')
   await expect(wrapper.locator('.textLayer')).toContainText('Performance page 1')
   await wrapper.evaluate(node => {
-    node.closest('#viewer-scroll-container').dispatchEvent(new WheelEvent('wheel', {
-      ctrlKey: true, deltaY: 50, bubbles: true, cancelable: true,
-    }))
+    for (let i = 0; i < 10; i++) {
+      node.closest('#viewer-scroll-container').dispatchEvent(new WheelEvent('wheel', {
+        ctrlKey: true, deltaY: 5, bubbles: true, cancelable: true,
+      }))
+    }
   })
   await expect.poll(() => wrapper.evaluate(node => node.getBoundingClientRect().width)).toBeCloseTo(initialWidth, 0)
   await expect(wrapper).toHaveCSS('transform', 'none')
@@ -522,6 +525,7 @@ test('wheel zoom resizes the page frame with the page and commits without a jump
     const pair = node.closest('.page-pair')
     const box = scroll.getBoundingClientRect()
     const focusY = box.top + box.height * 0.4
+    const focusX = node.getBoundingClientRect().left + node.getBoundingClientRect().width * 0.8
     const samples = []
     let sampling = true
     const sample = () => {
@@ -531,12 +535,14 @@ test('wheel zoom resizes the page frame with the page and commits without a jump
         frame: pair.getBoundingClientRect().width - page.width,
         translation: pair.querySelector('.trans-page-block').getBoundingClientRect().height - page.height,
         focus: (focusY - page.top) / page.height,
+        focusX: (focusX - page.left) / page.width,
       })
       if (sampling) requestAnimationFrame(sample)
     }
-    requestAnimationFrame(sample)
     for (let i = 0; i < 15; i++) {
-      scroll.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -8, clientY: focusY, bubbles: true, cancelable: true }))
+      scroll.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -3, clientX: focusX, clientY: focusY, bubbles: true, cancelable: true }))
+      // The first input ends "fit to width", which gives the translation its full width back.
+      if (i === 0) sample()
       await new Promise(resolve => setTimeout(resolve, 16))
     }
     while (node.style.transform) await new Promise(requestAnimationFrame)
@@ -544,7 +550,7 @@ test('wheel zoom resizes the page frame with the page and commits without a jump
     sampling = false
     const spread = key => Math.max(...samples.map(s => s[key])) - Math.min(...samples.map(s => s[key]))
     return {
-      frame: spread('frame'), translation: spread('translation'), focus: spread('focus'),
+      frame: spread('frame'), translation: spread('translation'), focus: spread('focus'), focusX: spread('focusX'),
       grew: samples.at(-1).page / samples[0].page, overshoot: Math.max(...samples.map(s => s.page)) - samples.at(-1).page,
     }
   })
@@ -554,7 +560,83 @@ test('wheel zoom resizes the page frame with the page and commits without a jump
   expect(result.translation).toBeLessThan(6)
   // The point under the pointer stays put, and the commit does not rescale the page twice.
   expect(result.focus).toBeLessThan(0.01)
+  expect(result.focusX).toBeLessThan(0.02)
   expect(result.overshoot).toBeLessThan(3)
+})
+
+test('a pinch zooms as far as the fingers move and a wheel notch stays moderate', async ({ page }) => {
+  const doc = { id: 'zoom-speed', filename: 'Zoom.pdf', total_pages: 2, metadata: { title: 'Zoom' }, translated_pages: [] }
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.route('**/api/library/zoom-speed/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(2) }))
+  await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null } }))
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=zoom-speed' })
+  const wrapper = activeReader(page).locator('.pdf-page-wrapper[data-page="1"]')
+  await expect(wrapper.locator('.textLayer')).toContainText('Performance page 1')
+  const zoomBy = deltas => wrapper.evaluate(async (node, deltas) => {
+    const before = node.getBoundingClientRect().width
+    for (const deltaY of deltas) {
+      node.closest('#viewer-scroll-container').dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY, bubbles: true, cancelable: true }))
+    }
+    do await new Promise(requestAnimationFrame)
+    while (node.style.transform)
+    return node.getBoundingClientRect().width / before
+  }, deltas)
+  // Browsers send a pinch of scale s as ctrl+wheel events that add up to deltaY = -100 * ln(s).
+  const pinch = scale => Array(12).fill(-100 * Math.log(scale) / 12)
+  expect(await zoomBy(pinch(1.5))).toBeCloseTo(1.5, 1)
+  expect(await zoomBy(pinch(1 / 1.5))).toBeCloseTo(1 / 1.5, 1)
+  // A real wheel sends the same event with far larger deltas, as one notch or as many fine steps.
+  const expectModerate = async deltas => {
+    expect(await zoomBy(deltas)).toBeCloseTo(1.35, 1)
+    expect(await zoomBy(deltas.map(delta => -delta))).toBeCloseTo(1 / 1.35, 1)
+  }
+  await expectModerate([-100])
+  // Its Ctrl key is reported only where the keyboard focus is: outside the reader at first, then in it.
+  for (const focused of ['shell', 'reader']) {
+    if (focused === 'reader') await activeReader(page).locator('#viewer-scroll-container').focus()
+    await page.keyboard.down('Control')
+    await expectModerate([-100])
+    await expectModerate(Array(10).fill(-10))
+    await page.keyboard.up('Control')
+  }
+})
+
+test('zoom buttons ease to the new size and the page never turns blurrier on the way', async ({ page }) => {
+  const doc = { id: 'zoom-button', filename: 'Zoom.pdf', total_pages: 2, metadata: { title: 'Zoom' }, translated_pages: [] }
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.route('**/api/library/zoom-button/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(2) }))
+  await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null } }))
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=zoom-button' })
+  const wrapper = activeReader(page).locator('.pdf-page-wrapper[data-page="1"]')
+  const sharpness = () => wrapper.evaluate(node => node.querySelector('canvas[data-rendered]')?.width / node.getBoundingClientRect().width)
+  for (const button of ['#zoom-in-btn', '#zoom-out-btn']) {
+    await expect.poll(sharpness).toBeGreaterThan(1.9)
+    const result = await wrapper.evaluate(async (node, button) => {
+      const samples = []
+      const sample = () => {
+        const width = node.getBoundingClientRect().width
+        const canvas = node.querySelector('canvas[data-rendered]')
+        samples.push({ width, sharpness: canvas ? canvas.width / width : 0 })
+      }
+      sample()
+      document.querySelector(button).click()
+      const start = performance.now()
+      while (performance.now() - start < 1200) { await new Promise(requestAnimationFrame); sample() }
+      const from = samples[0].width, to = samples.at(-1).width
+      const progress = samples.map(s => (s.width - from) / (to - from))
+      return {
+        growth: to / from, between: progress.filter(p => p > 0.02 && p < 0.98).length,
+        blurriest: Math.min(...samples.map(s => s.sharpness)), stretched: samples[0].sharpness * Math.min(1, from / to), final: samples.at(-1).sharpness,
+      }
+    }, button)
+    expect(Math.abs(result.growth - 1)).toBeGreaterThan(0.1)
+    expect(result.between).toBeGreaterThan(0)
+    // The old bitmap stays until the new full-resolution one replaces it.
+    expect(result.blurriest).toBeGreaterThan(result.stretched - 0.05)
+    expect(result.final).toBeGreaterThan(1.9)
+  }
 })
 
 test('expanded memo margins retain their footprint while scrolling away and back', async ({ page }) => {
