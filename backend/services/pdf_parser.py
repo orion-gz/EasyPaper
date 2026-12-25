@@ -1822,6 +1822,9 @@ def _find_page_captions(page: "fitz.Page") -> List[Dict[str, Any]]:
     return captions
 
 
+_CAPTION_MAX_GAP = 50.0
+
+
 def _caption_distance(rect: list, box: Sequence[float], above: bool) -> Optional[float]:
     """How far a caption stands above or below a rectangle, None if it does not belong there.
 
@@ -1830,7 +1833,7 @@ def _caption_distance(rect: list, box: Sequence[float], above: bool) -> Optional
     if min(rect[2], box[2]) <= max(rect[0], box[0]):
         return None
     gap = rect[1] - box[3] if above else box[1] - rect[3]
-    return gap if -min(30.0, (rect[3] - rect[1]) * 0.35) <= gap <= 40 else None
+    return gap if -min(30.0, (rect[3] - rect[1]) * 0.35) <= gap <= _CAPTION_MAX_GAP else None
 
 
 def _match_caption_for_rect(
@@ -2592,7 +2595,7 @@ def page_tables(page: "fitz.Page", pdf_path: str, drawings: list) -> List[list]:
         for box in ruled_tables(drawn, captions, _text_lines(page), height):
             gap, label = min(((_vertical_gap(box, caption["bbox"]), caption["label"]) for caption in captions
                               if _horizontal_overlap_ratio(box, caption["bbox"]) > 0), default=(math.inf, ""))
-            if gap <= 40 and label.startswith("Table"):
+            if gap <= _CAPTION_MAX_GAP and label.startswith("Table"):
                 boxes.append(box)
     return merge_bboxes(boxes, threshold=0)
 

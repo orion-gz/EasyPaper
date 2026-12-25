@@ -79,6 +79,51 @@ def test_an_upright_rule_shows_how_high_a_table_with_one_level_rule_is(new_page)
     assert regions() == {"Table 1": [50, 100, 400, 220]}
 
 
+def test_a_table_with_one_rule_goes_from_its_head_to_its_last_row(new_page):
+    page, regions = new_page
+    page.insert_text((50, 88), "Table 1: Only the head has a rule.", fontsize=9)
+    rows(page, 120, 120)
+    rules(page, 50, 400, 126)
+    rows(page, 138, 162)
+    rows(page, 186, 186)  # a group of its own
+    rows(page, 230, 242)  # something else
+    [box] = regions().values()
+    assert box[0] == 50 and 110 <= box[1] <= 115 and box[2] == 400 and 186 <= box[3] <= 190
+
+
+@pytest.mark.parametrize("caption, columns, last", [
+    ("Table 1: The next lines are no cells.", (60,), 162),
+    ("Table 1: One row is no table.", (60, 200, 320), 138),
+    ("Table 1: These rows reach over the rule.", (60, 200, 395), 162),
+    ("Figure 1: A figure above some rows.", (60, 200, 320), 162)])
+def test_one_rule_below_a_caption_can_be_something_else(new_page, caption, columns, last):
+    page, regions = new_page
+    page.insert_text((50, 88), caption, fontsize=9)
+    rows(page, 120, 120)
+    rules(page, 50, 400, 126)
+    rows(page, 138, last, columns)
+    assert regions() == {}
+
+
+def test_one_rule_far_below_a_caption_is_not_its_table(new_page):
+    page, regions = new_page
+    page.insert_text((50, 88), "Table 1: Its table is on the next page.", fontsize=9)
+    rows(page, 200, 200)
+    rules(page, 50, 400, 206)
+    rows(page, 218, 242)
+    assert regions() == {}
+
+
+def test_a_caption_can_stand_a_few_lines_above_its_table(new_page, tmp_path):
+    page, regions = new_page
+    page.insert_text((50, 88), "Table 1: Results.", fontsize=9)
+    rules(page, 50, 400, 132, 146, 210)
+    rows(page, 142, 202)
+    assert regions() == {"Table 1": [50, 132, 400, 210]}
+    [page] = extract_pages(str(tmp_path / "page.pdf"), "pymupdf")
+    assert {b["role"] for b in page["blocks"] if "cell" in b["text"]} == {"table"}
+
+
 def test_a_table_at_the_top_of_a_page_begins_with_its_own_rule(new_page):
     page, regions = new_page
     rules(page, 50, 500, 54, 68, 160)
