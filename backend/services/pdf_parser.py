@@ -11,6 +11,7 @@ from typing import List, Dict, Any, Optional, Sequence, Tuple
 
 from services.pdf_figures import surroundings, with_labels
 from services.pdf_layout import EQUATION_TAG_RE, ascii_forms
+from services.pdf_korean import read_text
 from services.pdf_paragraphs import flow_text, is_mark, join_lines, line_break, on_one_row, prose_rows, texts_in_boxes
 from services.pdf_readable import readable
 from services.pdf_tables import find_table_boxes, page_table_bboxes, ruled_tables, visible_drawings, visible_pictures
@@ -459,7 +460,7 @@ def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict
             return {"page_num": page_num, "text": "", "blocks": [], "word_count": 0,
                     "text_recovery": "failed", "text_recovery_error": str(exc), "text_layer": []}
     else:
-        raw = page.get_text("dict", sort=True, flags=_TEXT_FLAGS & ~fitz.TEXT_CID_FOR_UNKNOWN_UNICODE)
+        raw = read_text(page, sort=True, flags=_TEXT_FLAGS & ~fitz.TEXT_CID_FOR_UNKNOWN_UNICODE)
         if not page.rotation:
             extra["_formulas"] = _find_page_equations(page)
             raw["blocks"], names = _labels_apart(_formulas_apart(raw["blocks"], extra["_formulas"]),
@@ -1720,7 +1721,7 @@ def _page_dict_blocks(page: "fitz.Page") -> list:
     cached = _dict_cache
     if cached[0] is doc and cached[1] == page.number:
         return cached[2]
-    blocks = page.get_text("dict", flags=_TEXT_FLAGS)["blocks"]
+    blocks = read_text(page, flags=_TEXT_FLAGS)["blocks"]
     _dict_cache = (doc, page.number, blocks)
     return blocks
 
