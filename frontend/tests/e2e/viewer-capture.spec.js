@@ -236,7 +236,8 @@ for (const light of [false, true]) test(`capture controls and scrolling are acce
   await expect(content).toBeFocused()
   // WebKit scrolls only while the key is down; a short press can end before the first frame.
   // Wait for the event instead of polling: a slow machine is too busy drawing the frames to answer in time.
-  await content.evaluate(el => { el.scrolled = new Promise(resolve => el.addEventListener('scroll', () => resolve(el.scrollTop), { once: true })) })
+  // The first event can come before the box has moved by a whole pixel, so take the first one with a position.
+  await content.evaluate(el => { el.scrolled = new Promise(resolve => el.addEventListener('scroll', () => el.scrollTop > 0 && resolve(el.scrollTop))) })
   await page.keyboard.down('ArrowDown')
   expect(await content.evaluate(el => el.scrolled)).toBeGreaterThan(0)
   await page.keyboard.up('ArrowDown')
