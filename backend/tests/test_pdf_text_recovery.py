@@ -30,6 +30,23 @@ def test_valid_scripts_and_sparse_missing_symbols_do_not_trigger_ocr(text):
     assert not recovery.needs_text_recovery(Page())
 
 
+BODY = "Every line of this paragraph can be read.\n"
+UNREAD = "\ufffd" * 25 + " Linux\n"
+
+
+@pytest.mark.parametrize("text, needed", [
+    (BODY * 10 + "\ufffd\ufffd\ufffd\ufffd1\n" * 60, False),  # the labels of a chart
+    ("The sum \ufffd of these terms is not \ufffd larger.\n" * 20, False),  # signs of a formula font
+    (BODY * 10 + UNREAD * 3, True),
+    (BODY + "\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\n" * 30, True),  # narrow columns and a footer
+    ("Slide 1\nResults\n" + "\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\n", True),
+    ("Figure 1\n\ufffd\ufffd\n", False),
+])
+def test_ocr_replaces_a_page_only_if_its_running_text_cannot_be_read(text, needed):
+    page = SimpleNamespace(get_text=lambda *_args, **_kwargs: text)
+    assert recovery.needs_text_recovery(page) is needed
+
+
 def test_missing_ocr_never_sends_corrupted_text_to_translation(monkeypatch):
     with fitz.open() as doc:
         page = doc.new_page()

@@ -25,11 +25,18 @@ class TextRecoveryError(RuntimeError):
 
 def needs_text_recovery(page: fitz.Page) -> bool:
     text = page.get_text("text", flags=fitz.TEXTFLAGS_TEXT & ~fitz.TEXT_CID_FOR_UNKNOWN_UNICODE)
-    visible = "".join(text.split())
-    if not visible:
+    lines = [line for line in ("".join(line.split()) for line in text.splitlines()) if line]
+    if not lines:
         return bool(page.get_images())
-    # A few missing symbols do not justify replacing otherwise usable text.
-    return visible.count("\ufffd") >= 3 and visible.count("\ufffd") / len(visible) >= 0.02
+
+    def unread(lines):
+        letters = "".join(lines)
+        missing = letters.count("\ufffd")
+        return missing / len(letters) if missing >= 3 else 0
+
+    # OCR replaces the whole page. The labels of a chart and some signs in formulas do not justify that if the lines
+    # of text can be read.
+    return unread(lines) >= .5 or unread([line for line in lines if len(line) >= 20] or lines) >= .07
 
 
 def text_layer(raw: dict) -> list[dict]:
