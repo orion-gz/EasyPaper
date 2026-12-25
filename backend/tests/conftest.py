@@ -97,6 +97,13 @@ def test_client(isolated_dirs, monkeypatch):
     from services.db import db_set_meta
     from services.library import CLI_SESSION_MIGRATION_KEY
     db_set_meta(CLI_SESSION_MIGRATION_KEY, "1")
+    # The recovery of interrupted tasks runs in the background as well. It takes
+    # a task a test has just created for an interrupted one and restarts it.
+    from routers import upload
+
+    async def nothing_to_recover():
+        pass
+    monkeypatch.setattr(upload, "restore_sessions_from_library", nothing_to_recover)
     with TestClient(app) as client:
         yield client
     app.dependency_overrides.pop(get_current_user, None)
