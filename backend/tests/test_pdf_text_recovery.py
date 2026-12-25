@@ -65,36 +65,69 @@ def _line(top, *words, more=""):
             f"{more or 'baseline 0 -6; '}x_size 30; x_descenders 6; x_ascenders 6'>{spans}</span>")
 
 
-def _fake_tesseract(monkeypatch, paragraphs, text="", scripts=("Latin",)):
+def _fake_tesseract(monkeypatch, paragraphs, text="", scripts=("Latin", "Latin")):
     """Stands in for the program: names the script of a page, then leaves its result in the files asked for."""
     calls, scripts = [], iter(scripts)
     hocr = ("<html xmlns='http://www.w3.org/1999/xhtml'><body><div class='ocr_page'><div class='ocr_carea'>"
             + "".join(f"<p class='ocr_par'>{''.join(lines)}</p>" for lines in paragraphs) + "</div></div></body></html>")
 
     def run(command, **options):
-        if command[command.index("--psm") + 1] == "0":
-            return SimpleNamespace(stdout=f"Script: {next(scripts)}\n".encode())
         calls.append((command, options["input"]))
+        if command[command.index("--psm") + 1] == "0":
+            script = next(scripts)
+            return SimpleNamespace(stdout=f"Script: {script}\n".encode() if script else b"")
         Path(command[2] + ".hocr").write_text(hocr, encoding="utf-8")
         Path(command[2] + ".txt").write_text(text, encoding="utf-8")
 
     monkeypatch.delenv("EASYPAPER_OCR_LANGUAGES", raising=False)
-    monkeypatch.setattr(recovery, "_ocr_config", lambda: ("/models", ["eng", "jpn", "kor"]))
+    monkeypatch.setattr(recovery, "_ocr_config", lambda: ("/models", ["deu", "eng", "jpn", "kor", "rus"]))
     monkeypatch.setattr(recovery.subprocess, "run", run)
     return calls
+
+
+def _languages(calls):
+    return [command[command.index("-l") + 1] for command, _ in calls if "-l" in command]
 
 
 def _texts(raw):
     return [["".join(span["text"] for span in line["spans"]) for line in block["lines"]] for block in raw["blocks"]]
 
 
-def test_pages_sharing_fonts_select_their_own_script(monkeypatch):
-    calls = _fake_tesseract(monkeypatch, [[_line(200, ("Recovered", 200, 330))]], scripts=["Japanese", "Korean"])
+@pytest.mark.parametrize("pages, own, languages", [
+    (["Japanese"] * 4 + ["Korean"], ["Japanese", "Korean"], ["jpn+eng", "jpn+kor+eng"]),
+    # The abstract and the references of a Korean paper are in English, but Korean stands on the same pages.
+    (["Latin", "Korean", "Latin", None, "Korean"], ["Korean", "Latin"], ["kor+eng", "kor+eng"]),
+    # A page of few letters is taken for any script or for none.
+    (["Latin", "Cyrillic", None, "Latin", None], [None, "Cyrillic"], ["deu+eng", "deu+eng+rus"]),
+    (["Thai"] * 5, ["Latin", "Korean"], ["deu+eng", "kor+eng"]),
+    (["Runic"] * 5, ["Latin", None], ["deu+eng", "deu+eng+jpn+kor+rus"]),
+])
+def test_pages_are_read_in_the_scripts_of_the_document_and_their_own(monkeypatch, pages, own, languages):
+    calls = _fake_tesseract(monkeypatch, [[_line(200, ("Recovered", 200, 330))]], scripts=[*pages, *own])
     with fitz.open() as doc:
-        page, context = doc.new_page(), {}
-        recovery.recover_text(page, context)
-        recovery.recover_text(page, context)
-    assert [command[command.index("-l") + 1] for command, _ in calls] == ["jpn+eng", "kor+eng"]
+        for _ in range(12):
+            doc.new_page()
+        context = {}
+        recovery.recover_text(doc[7], context)
+        recovery.recover_text(doc[8], context)
+    assert _languages(calls) == languages
+
+
+def test_the_script_is_looked_for_in_the_picture_that_is_read(monkeypatch):
+    """In a coarser one Latin letters were taken for Cyrillic."""
+    calls = _fake_tesseract(monkeypatch, [[_line(200, ("Recovered", 200, 330))]])
+    with fitz.open() as doc:
+        page = doc.new_page()
+        page.insert_text((72, 72), "Recovered")
+        recovery.recover_text(page, {})
+    assert len({picture for _, picture in calls}) == 1
+
+
+def test_a_script_without_its_model_is_reported(monkeypatch):
+    calls = _fake_tesseract(monkeypatch, [], scripts=["Thai", "Thai"])
+    with fitz.open() as doc, pytest.raises(recovery.TextRecoveryError, match="pdf_ocr_language_missing"):
+        recovery.recover_text(doc.new_page(), {})
+    assert _languages(calls) == []
 
 
 def test_ocr_gives_paragraphs_lines_and_words(monkeypatch):
@@ -113,7 +146,7 @@ def test_ocr_gives_paragraphs_lines_and_words(monkeypatch):
 
 def test_words_that_are_single_letters_take_their_spaces_from_the_plain_text(monkeypatch):
     _fake_tesseract(monkeypatch, [[_line(200, ("생", 200, 228), ("성", 232, 260), ("자", 264, 292), ("모델", 300, 356), ("GAN", 364, 420))]],
-                    "생성자 모델 GAN\n", ["Korean"])
+                    "생성자 모델 GAN\n", ["Korean"] * 2)
     with fitz.open() as doc:
         raw = recovery.recover_text(doc.new_page(), {})
     assert _texts(raw) == [["생성자 모델 GAN"]]
@@ -161,12 +194,12 @@ def test_turned_text_on_a_scan_keeps_its_direction(monkeypatch):
 def test_the_parts_of_hangul_syllables_are_joined_for_the_layout_analysis(monkeypatch):
     dark = {}
     for script in ("Korean", "Japanese"):
-        calls = _fake_tesseract(monkeypatch, [[_line(200, ("I", 200, 210))]], scripts=[script])
+        calls = _fake_tesseract(monkeypatch, [[_line(200, ("I", 200, 210))]], scripts=[script] * 2)
         with fitz.open() as doc:
             page = doc.new_page()
             page.insert_text((72, 72), "I I I I I I", fontsize=10)
             recovery.recover_text(page, {})
-        dark[script] = sum(value < 128 for value in fitz.Pixmap(calls[0][1]).samples)
+        dark[script] = sum(value < 128 for value in fitz.Pixmap(calls[-1][1]).samples)
     assert dark["Korean"] > 1.5 * dark["Japanese"]
 
 

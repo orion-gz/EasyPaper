@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import tempfile
+from collections import Counter
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -63,36 +64,32 @@ def recover_text(page: fitz.Page, context: dict) -> dict:
     if "config" not in context:
         context["config"] = _ocr_config()
     directory, installed = context["config"]
-    override = os.environ.get("EASYPAPER_OCR_LANGUAGES", "").strip()
-    # Fonts may cover several scripts. Detect each page independently so a
-    # multilingual document can reuse one font without reusing the wrong model.
-    language = override
+    picture = _picture(page)
+    language = os.environ.get("EASYPAPER_OCR_LANGUAGES", "").strip()
     if not language:
-        supported = set().union(*_SCRIPT_LANGUAGES.values())
-        selected = [lang for lang in installed if lang in supported]
+        def languages(scripts):
+            wanted = set().union(*(_SCRIPT_LANGUAGES.get(script, ()) for script in scripts))
+            return [lang for lang in installed if lang in wanted]
+
+        if not languages(_SCRIPT_LANGUAGES):
+            raise TextRecoveryError("pdf_ocr_language_missing")
+        if "script" not in context:
+            context["script"] = _usual_script(page.parent, directory)
+        # Fonts may cover several scripts. Detect each page independently so a
+        # multilingual document can reuse one font without reusing the wrong model.
+        usual, own = context["script"], _script(picture, directory)
+        # English is read along anyway, so an English page in a paper of another script needs nothing more.
+        selected = own == "Latin" and languages([usual]) or languages(
+            {usual, own} & _SCRIPT_LANGUAGES.keys() or _SCRIPT_LANGUAGES)
         if not selected:
             raise TextRecoveryError("pdf_ocr_language_missing")
-        try:
-            pixmap = page.get_pixmap(dpi=120)
-            result = subprocess.run(
-                ["tesseract", "stdin", "stdout", "--psm", "0", "--tessdata-dir", directory],
-                input=pixmap.tobytes("png"), capture_output=True, timeout=30,
-                env={**os.environ, "OMP_THREAD_LIMIT": "1"},
-            )
-            script = re.search(r"^Script: (.+)$", result.stdout.decode(), re.MULTILINE)
-            if script and script.group(1) in _SCRIPT_LANGUAGES:
-                selected = [lang for lang in installed if lang in _SCRIPT_LANGUAGES[script.group(1)]]
-                if not selected:
-                    raise TextRecoveryError("pdf_ocr_language_missing")
-                if "eng" in installed and "eng" not in selected:
-                    selected.append("eng")
-        except (OSError, subprocess.SubprocessError):
-            pass
+        if "eng" in installed and "eng" not in selected:
+            selected.append("eng")
         language = "+".join(selected)
     if not set(language.split("+")).issubset(installed):
         raise TextRecoveryError("pdf_ocr_language_missing")
     try:
-        blocks = _read_page(page, language, directory)
+        blocks = _read_page(page, picture, language, directory)
     except Exception as exc:
         raise TextRecoveryError("pdf_ocr_failed") from exc
     if not blocks:
@@ -104,13 +101,38 @@ _DPI = 200
 _XHTML = "{http://www.w3.org/1999/xhtml}"
 
 
-def _read_page(page: fitz.Page, language: str, directory: str) -> list[dict]:
+def _picture(page: fitz.Page) -> bytes:
+    return page.get_pixmap(dpi=_DPI).tobytes("png")
+
+
+def _script(picture: bytes, directory: str) -> str | None:
+    """The script that Tesseract takes a page for."""
+    try:
+        output = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "0", "--tessdata-dir", directory],
+                                input=picture, capture_output=True, timeout=30,
+                                env={**os.environ, "OMP_THREAD_LIMIT": "1"}).stdout.decode()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    script = re.search(r"^Script: (.+)$", output, re.MULTILINE)
+    return script and script[1]
+
+
+def _usual_script(document: fitz.Document, directory: str) -> str | None:
+    """The script of a document, looking at five pages."""
+    pages = sorted({len(document) * part // 5 for part in range(5)})
+    found = Counter(_script(_picture(document[at]), directory) for at in pages)
+    del found[None]
+    # Papers in any script have pages in English, such as their references. English papers have none in another script.
+    others = {script: count for script, count in found.items() if script != "Latin" and 3 * count >= len(pages)}
+    return max(others or found, key=found.get, default=None)
+
+
+def _read_page(page: fitz.Page, picture: bytes, language: str, directory: str) -> list[dict]:
     """The paragraphs that the tesseract program finds on a page, as get_text("dict") gives blocks.
 
     PyMuPDF has Tesseract built in, but holds the interpreter while it reads, which stops the server for seconds, and
     takes the page for one block of text, which mixes the lines of two columns.
     """
-    picture = page.get_pixmap(dpi=_DPI).tobytes("png")
     if "kor" in language.split("+"):
         # The parts of a Hangul syllable do not touch. The layout analysis takes them for specks and loses whole lines.
         with io.BytesIO() as wider:
