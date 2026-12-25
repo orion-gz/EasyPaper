@@ -131,10 +131,10 @@ def test_a_raised_letter_at_the_end_of_a_row_does_not_cut_the_paragraph(tmp_path
 
 
 def block(*pieces):
-    """A text block of MuPDF with one line for each (text, x0, x1, top, bottom, baseline)."""
+    """A text block of MuPDF with one line for each (text, x0, x1, top, bottom, baseline[, size])."""
     lines = [{"dir": (1, 0), "bbox": (x0, top, x1, bottom),
-              "spans": [{"text": text, "size": 10, "origin": (x0, base), "font": "Text", "flags": 4}]}
-             for text, x0, x1, top, bottom, base in pieces]
+              "spans": [{"text": text, "size": size[0] if size else 10, "origin": (x0, base), "font": "Text", "flags": 4}]}
+             for text, x0, x1, top, bottom, base, *size in pieces]
     return {"type": 0, "bbox": (min(p[1] for p in pieces), min(p[3] for p in pieces), max(p[2] for p in pieces),
                                 max(p[4] for p in pieces)), "lines": lines}
 
@@ -333,3 +333,110 @@ def test_the_caption_in_a_second_language_is_a_paragraph_of_its_own():
     cut = [block((text, 72, 357, 60 + 16 * i, 72 + 16 * i, 68 + 16 * i)) for i, text in enumerate(ENGLISH[:3])]
     cut += [block((text, 72, 357, 160 + 16 * i, 172 + 16 * i, 168 + 16 * i)) for i, text in enumerate(captions)]
     assert joined(cut) == ["|".join(ENGLISH[:3]), *captions]
+
+
+@pytest.mark.parametrize("rows", [
+    [(1, 27), (0, 28), (0, 16), (0, 16), (0, 16), (0, 6)],  # beside a figure on the right
+    [(1, 17), (0, 18), (0, 18), (0, 23), (0, 18), (0, 5)],  # with a line that is too long
+    [(12, 16), (12, 16), (12, 16), (0, 28), (0, 28), (0, 5)],  # beside a figure on the left and below it
+    [(1, 27), (0, 28), (0, 28), (12, 16), (12, 9)],  # above and beside a figure on the left
+])
+def test_a_paragraph_keeps_its_lines_beside_a_figure(tmp_path, rows):
+    text = FIRST[:-1] + "，" + SECOND
+    placed = [(text[sum(width for _, width in rows[:i]):][:width], 72 + 10 * shift, 100 + 16 * i, 10)
+              for i, (shift, width) in enumerate(rows)]
+    assert paragraphs(page_of(tmp_path, placed)) == ["".join(row[0] for row in placed)]
+
+
+def test_an_indented_line_that_mupdf_put_below_a_full_one_begins_its_paragraph():
+    rows = [(ENGLISH[0], 72), (ENGLISH[1], 72), ("[3] shows that the method needs no training and works as well for", 82)]
+    cut = [block(*((text, x, 372, 60 + 13 * i, 72 + 13 * i, 68 + 13 * i) for i, (text, x) in enumerate(rows))),
+           *(block((text, 72, right, y, y + 12, y + 8)) for text, right, y in ((ENGLISH[2], 372, 99), (ENGLISH[3], 160, 112)))]
+    assert joined(cut) == ["|".join([*(text for text, _ in rows), *ENGLISH[2:]])]
+
+
+def test_the_short_last_line_of_a_centred_caption_belongs_to_it():
+    text = [block((row, 72, 357, 60 + 16 * i, 72 + 16 * i, 68 + 16 * i)) for i, row in enumerate(ENGLISH[:3])]
+    for first, second in (("그림 7. 셔플링과 정규화가 추가된 딥러닝 모델의 값과 ", "데이터의 모습"),
+                          ("Fig. 5 Comparison of the accuracy of two prediction ", "Models of Pages")):
+        cut = [*text, block((first, 85, 347, 160, 172, 168)), block((second, 175, 246, 176, 188, 184))]  # the first line ends in a space
+        assert joined(cut) == ["|".join(ENGLISH[:3]), f"{first}|{second}"]
+
+
+def test_a_line_full_of_numbers_or_names_belongs_to_its_paragraph():
+    for row, other, hang in (("6편, 2019년 13편, 2020년 26편, 2021년에는 14편의 논문이 출", "판된 것을 확인하였다. 그림 1을 통해 출판되는 탐사 분야의 논문", 0),
+                             ("Kim, H.J., Lee, B.S., Jung, Y.H., Jung, J.H., Kim, B.Y.,", "and Han, S.U. (2020), Searching of photos in large archives of", 9)):
+        cut = [block((row, 72, 357, 60, 72, 68)), block((other, 72 + hang, 357, 76, 88, 84)), block(("the last ten years.", 72 + hang, 160, 92, 104, 100))]
+        assert joined(cut) == [f"{row}|{other}|the last ten years."]
+    formula = [block(("y = max(a, b) + min(c, d) + p(x, y) + q(x, y) + r(x, y)", 80, 357, 60, 72, 68)), block((ENGLISH[1], 72, 357, 76, 88, 84))]
+    assert len(joined(formula)) == 2
+
+
+def test_the_index_below_a_formula_in_the_text_does_not_cut_the_paragraph():
+    cut = [block((ENGLISH[0], 72, 357, 60, 72, 68)),
+           block((ENGLISH[1], 72, 357, 76, 88, 84), ("letters (m = argmin", 72, 200, 92, 104, 100), ("k", 180, 185, 103, 110, 108.5, 7), ("P(k)) and all of the values", 204, 357, 92, 104, 100)),
+           block((ENGLISH[2], 72, 357, 108, 120, 116)), block((ENGLISH[3], 72, 160, 124, 136, 132))]
+    assert joined(cut) == ["|".join([*ENGLISH[:2], "letters (m = argmin", "k", "P(k)) and all of the values", *ENGLISH[2:]])]
+
+
+def test_a_full_last_line_without_a_full_stop_does_not_join_two_references():
+    kim = [("Kim, H.J., Lee, B.S., and Jung, Y.H. (2020), Searching of the", 72), ("photos in large archives of the papers, Journal of Images of", 81),
+           ("the World, Vol. 38, No. 1, pp. 23-33. (in Korean with abstract)", 81)]
+    lee = [("Lee, K.H., Chung, M.W., and Shin, D.H. (2020), Localization of", 72), ("damage at bridges with cameras, Journal of Civil Engineers", 81)]
+    cut = [block((text, x, 357, 60 + 16 * i, 72 + 16 * i, 68 + 16 * i)) for i, (text, x) in enumerate(kim + lee)]
+    assert joined(cut) == ["|".join(text for text, _ in rows) for rows in (kim, lee)]
+    named = ["[富永17] 富永泰規：外国特許文献への分類付与に関する機械学習(2017)", "[Zichao 16] Zichao, Y., Yang, D., Dyer, C., He, X., and Smola (2016)"]
+    assert joined([block((text, 72, 357, 60 + 16 * i, 72 + 16 * i, 68 + 16 * i)) for i, text in enumerate(named)]) == named
+
+
+def test_the_heading_of_a_group_of_table_rows_stays_apart():
+    rows = [(f"{name} benchmark {value} of the answers [−4.2, +3.9]", 79) for name, value in (("easy", "95.0"), ("hard", "68.2"), ("normal", "87.7"))]
+    rows = [("Difficulty of the questions", 72), *rows, ("Domain of the questions", 72), *rows]
+    cut = [block(*((text, x, 357 if x > 72 else 180, 60 + 15 * i, 72 + 15 * i, 68 + 15 * i) for i, (text, x) in enumerate(rows)))]
+    assert [text.split("|")[0] for text in joined(cut) if "Domain" in text] == ["Domain of the questions"]
+
+
+def test_a_caption_over_two_columns_stays_apart_from_the_column_below():
+    caption = "(그림2) Structure of the model that is a DAE (Denoising Autoencoders)"
+    cut = [block((caption, 104, 501, 62, 74, 70)), block((ENGLISH[0], 53, 286, 82, 94, 90)),
+           *(block((text, 42, right, y, y + 12, y + 8)) for text, right, y in ((ENGLISH[1], 286, 98), (ENGLISH[2], 286, 114), (ENGLISH[3], 160, 130)))]
+    assert joined(cut) == [caption, "|".join(ENGLISH)]
+
+
+def test_a_full_stop_beside_the_column_does_not_cut_a_short_paragraph():
+    rows = [("今後，摂動の候補を選択する際の優先度を見直すこと", 82, 312), ("で，生成される文書の品質の改善やクエリ数の削減を図る．", 72, 317)]
+    assert joined([block((text, x0, x1, 60 + 13 * i, 70 + 13 * i, 68 + 13 * i)) for i, (text, x0, x1) in enumerate(rows)]) == ["|".join(row[0] for row in rows)]
+
+
+def test_the_last_line_belongs_to_a_line_that_begins_behind_a_formula():
+    rows = [("is the ratio between the current and the old values, and it", 130, 372), ("denotes the advantage.", 72, 190)]
+    assert joined([block((text, x0, x1, 60 + 13 * i, 72 + 13 * i, 68 + 13 * i)) for i, (text, x0, x1) in enumerate(rows)]) == ["|".join(row[0] for row in rows)]
+
+
+def test_the_paragraph_after_a_list_stays_apart_from_its_last_item():
+    item = [("• The images of the cloud service that we used for all of the", 72), ("tests of the last years (Text Analytics)", 82)]
+    text = [(row, 72) for row in ("Models of the language are used in many papers of the last", *ENGLISH[1:3])]
+    cut = [block((row, x, 357, 60 + 16 * i, 72 + 16 * i, 68 + 16 * i)) for i, (row, x) in enumerate(item + text)]
+    assert joined(cut) == ["|".join(row for row, _ in rows) for rows in (item, text)]
+
+
+def test_references_of_one_full_and_one_short_line_keep_their_lines():
+    lists = [[(f"[{n}] Butts, D., and Weng, C. Temporal precision in the code of vision. Nature reviews", 72, 532), ("of Neuroscience, 449(7158), 92-95.", 88, 250)] for n in range(1, 5)]
+    lists += [[(f"[{n}] Seo, J. A chip with many cores. Nature, 2011.", 72, 250 + 20 * n)] for n in range(5, 8)]
+    lists += [[("[8] 胡琴琴．基于文档的数据可视化技术研究与应用［Ｄ］．北京工业大学．", 72, 376)],
+              [("ＨｕＱＱ．Ｒｅｓｅａｒｃｈｏｎｄａｔａｉｎｄｏｃｕｍｅｎｔｓ［Ｄ］．Ｂｅｉｊｉｎｇ，", 88, 530), ("２０１６．", 88, 116)]]
+    text = [(row, 72, 532 if row != ENGLISH[3] else 160) for row in ENGLISH]  # tells the line distance of the page
+    cut = [block((text, x0, x1, 60 + 16 * i, 72 + 16 * i, 68 + 16 * i)) for i, (text, x0, x1) in enumerate(text + sum(lists, []))]
+    assert joined(cut)[1:] == ["|".join(row[0] for row in rows) for rows in lists]
+
+
+def test_a_full_stop_ends_a_reference_and_a_formula_ends_no_line_of_text():
+    first = [("Butts, D., Weng, C., and Jin, J. (2007). Temporal precision", 72), ("of codes. In Advances in neural information systems of 2007.", 81)]
+    second = [("Seo, J., Brezzo, B., and Liu, Y. (2011). A chip with many", 72), ("cores that finds its way. In Custom integrated circuits.", 81)]
+    text = [(row, 72) for row in ENGLISH]  # tells the line distance of the page
+    cut = [block((text, x, 357 if text != ENGLISH[3] else 160, 60 + 16 * i, 72 + 16 * i, 68 + 16 * i)) for i, (text, x) in enumerate(text + first + second)]
+    assert joined(cut)[1:] == ["|".join(row[0] for row in rows) for rows in (first, second)]
+    formula = "D = { sequence of values i | value in the set E, i = 1, 2, 3 } (2)"
+    cut = [block((formula, 150, 357, 60, 72, 68)), *(block((text, 72, 357, 76 + 16 * i, 88 + 16 * i, 84 + 16 * i)) for i, text in enumerate(ENGLISH[:3]))]
+    assert joined(cut) == [formula, "|".join(ENGLISH[:3])]
+    assert joined([*cut[1:], block(("1", 210, 215, 124, 136, 132))]) == ["|".join(ENGLISH[:3]), "1"]
