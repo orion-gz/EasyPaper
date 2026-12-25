@@ -9,6 +9,7 @@ from functools import lru_cache
 from html import unescape
 from typing import List, Dict, Any, Optional, Sequence, Tuple
 
+from services.pdf_figures import surroundings, with_labels
 from services.pdf_layout import EQUATION_TAG_RE, ascii_forms
 from services.pdf_paragraphs import flow_text, is_mark, join_lines, line_break, prose_rows, texts_in_boxes
 from services.pdf_readable import readable
@@ -438,7 +439,8 @@ def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict
     # 존재해서 get_text()에 본문 블록과 구분 없이 그대로 섞여 나온다. 이를 걸러내기
     # 위해 벡터 그림 영역을 먼저 찾아두고, 아래에서 이 영역과 대부분 겹치는 텍스트
     # 블록은 본문에서 제외한다.
-    figure_rects = _find_vector_figure_rects(page)
+    drawings, _ = visible_drawings(page)
+    figure_rects = _find_vector_figure_rects(page, drawings)
 
     # "dict" 모드로 추출해야 줄/글자 단위 상세 정보(볼드 여부, 줄별 x좌표)에
     # 접근할 수 있다 - "blocks" 모드는 블록의 좌표+텍스트만 주고 스타일 정보를
@@ -446,7 +448,7 @@ def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict
     # (같은 sort=True 옵션, 같은 bbox), 기존 2단 레이아웃 감지/정렬 함수는
     # bbox 튜플 형태만 맞춰주면 그대로 재사용할 수 있다.
     from services.pdf_text_recovery import needs_text_recovery, recover_text, text_layer, TextRecoveryError
-    extra = {}
+    extra, names = {}, []
     if needs_text_recovery(page):
         try:
             raw = recover_text(page, recovery_context if recovery_context is not None else {})
@@ -460,12 +462,15 @@ def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict
         raw = page.get_text("dict", sort=True, flags=_TEXT_FLAGS & ~fitz.TEXT_CID_FOR_UNKNOWN_UNICODE)
         if not page.rotation:
             extra["_formulas"] = _find_page_equations(page)
-            raw["blocks"] = _formulas_apart(raw["blocks"], extra["_formulas"])
-        raw["blocks"] = join_lines(raw["blocks"])
+            raw["blocks"], names = _labels_apart(_formulas_apart(raw["blocks"], extra["_formulas"]),
+                                                 _find_figure_labels(page, drawings, extra["_formulas"]))
+        raw["blocks"] = join_lines(raw["blocks"]) + names
     blocks = []
     preserved = []
-    drawn = {at: rect for at, b in enumerate(raw["blocks"]) if b.get("lines")
-             for rect in figure_rects if _rect_mostly_inside_any(*b["bbox"], [rect])}
+    # A legend can stand in one row across several charts.
+    drawn = {at: rect for at, b in enumerate(raw["blocks"]) if b.get("lines") for rect in figure_rects
+             if _rect_mostly_inside_any(*b["bbox"], [rect]) or _rect_mostly_inside_any(*b["lines"][0]["bbox"], [rect])
+             and all(_rect_mostly_inside_any(*ln["bbox"], figure_rects) for ln in b["lines"])}
     labels = set(drawn) - texts_in_boxes(raw["blocks"], drawn, page_width) if drawn else set()
     for at, b in enumerate(raw["blocks"]):
         if "lines" not in b or not b["lines"]:
@@ -474,7 +479,7 @@ def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict
         if not text.strip() or "\ufffd" in text and not re.search(r"[^\W_]", text):  # empty, or nothing of it can be read
             continue
         x0, y0, x1, y1 = b["bbox"]
-        if at in labels:
+        if at in labels or b.get("role") == "figure":
             preserved.append({"bbox": [x0, y0, x1, y1], "text": text, "type": 0,
                               "role": "figure", "include_in_translation": False})
             continue
@@ -2763,6 +2768,93 @@ def _group_rects_by_caption(
     return label_groups, unlabeled_rects
 
 
+def _find_page_visuals(page: "fitz.Page", drawings: List[dict], captions: List[Dict[str, Any]], tables: List[list]) -> tuple:
+    """The boxes of the pictures, tables and drawings of a page, of those too small to be a figure without a caption, of
+    those that hold mere text, and of the pieces outside of them all, each with whether it is a picture."""
+    # 1. 래스터 이미지(Raster Images) 좌표 수집
+    pictures = visible_pictures(page)
+    # 2-1. 내장 테이블 Finder가 찾은 표
+    raw_rects = [list(box) for box in [*pictures, *tables] if box[2] - box[0] >= 15 and box[3] - box[1] >= 15]
+
+    # 2-2. 가로 구분선(booktabs 등) 사이의 테이블
+    drawn = [*(d["rect"] for d in drawings), *pictures]
+    ruled = ruled_tables(drawn, captions, _text_lines(page), page.rect.height)
+
+    # 2-3. 벡터 그래픽으로 그려진 다이어그램/차트 감지. 아키텍처 다이어그램처럼
+    # 래스터 이미지가 아니라 선/도형(벡터 패스)만으로 그려진 그림은
+    # visible_pictures()로 잡히지 않아 이전 단계들을 모두 건너뛴다.
+    vector_rects = _find_vector_figure_rects(page, drawings=drawings, min_size=_FIGURE_PANEL_MIN_SIZE)
+    panels = [r for r in vector_rects if min(r[2] - r[0], r[3] - r[1]) < _VECTOR_FIGURE_MIN_SIZE]
+    raw_rects.extend(r for r in vector_rects if r not in panels)
+
+    # 3. 바운딩 박스 그룹화 (인접 임계값을 4.0포인트로 대폭 좁혀서 과도하게 커지는 현상 방지)
+    merged_rects = merge_bboxes(raw_rects + ruled, threshold=4.0)
+    # Text between level rules is a table only if a caption says so.
+    passages = [r for r in merged_rects if not _rect_mostly_inside_any(*r, raw_rects)
+                and _is_running_text(r, _page_dict_blocks(page))]
+    # Shaded cells belong to their table, a legend to the picture it lies in.
+    panels = [r for r in panels if not _rect_mostly_inside_any(*r, merged_rects)]
+    pieces = [(tuple(box), at >= len(drawings)) for at, box in enumerate(drawn) if not any(
+        r[0] <= box[0] and r[1] <= box[1] and box[2] <= r[2] and box[3] <= r[3] for r in merged_rects)]
+    return merged_rects, panels, passages, pieces
+
+
+def _group_with_labels(rects: List[list], panels: List[list], captions: List[Dict[str, Any]], lines: Sequence[tuple],
+                       around: tuple, *, table_caption_below: bool) -> tuple:
+    """_group_rects_by_caption() with the labels around each figure, which `around` holds as surroundings() and
+    _find_page_visuals() return them."""
+    labels, walls, pieces = around
+    options = {"table_caption_below": table_caption_below, "lines": lines}
+    groups, unlabeled = _group_rects_by_caption(rects + panels, captions, **options)
+
+    def grow(boxes):
+        return with_labels(boxes, labels, walls + [g["rect"] for g in groups.values()],
+                           pieces + [(rect, True) for rect in unlabeled])
+
+    def add_labels(names):
+        for name, rect in zip(names, grow([groups[name]["rect"] for name in names])):
+            groups[name]["rect"] = rect
+
+    add_labels([name for name in groups if name.startswith("Figure")])
+    if unlabeled and any(caption["label"].startswith("Figure") and caption["label"] not in groups for caption in captions):
+        # The labels below a figure can keep it far from its caption.
+        found, _ = _group_rects_by_caption(grow(unlabeled), captions, **options)
+        found = {name: g for name, g in found.items() if name.startswith("Figure") and name not in groups}
+        groups.update(found)
+        add_labels(list(found))
+    frames = [g["rect"] for name, g in groups.items() if name.startswith("Figure")]
+    return groups, [rect for rect in unlabeled if not _rect_mostly_inside_any(*rect, frames)]
+
+
+def _find_figure_labels(page: "fitz.Page", drawings: List[dict], formulas: List[Dict[str, Any]]) -> set:
+    """The boxes of the lines that label a figure from outside of its drawings and pictures."""
+    captions, name = _find_page_captions(page), page.parent.name
+    if not any(caption["label"].startswith("Figure") for caption in captions):
+        return set()
+    tables = page_table_bboxes(page, name) if name else find_table_boxes(page)
+    rects, panels, _, pieces = _find_page_visuals(page, drawings, captions, tables)
+    labels, walls = surroundings(_page_dict_blocks(page), [item["bbox"] for item in captions + formulas])
+    groups, _ = _group_with_labels(rects, panels, captions, _text_lines(page), (labels, walls, pieces),
+                                   table_caption_below=_resolve_table_caption_direction([(captions, rects)]))
+    frames = [g["rect"] for label, g in groups.items() if label.startswith("Figure")]
+    return {box for box, *_ in labels if _rect_mostly_inside_any(*box, frames) and not _rect_mostly_inside_any(*box, rects)}
+
+
+def _labels_apart(blocks: List[dict], labels: set) -> "tuple[List[dict], List[dict]]":
+    """Take the labels of the figures out of the paragraphs of a page."""
+    rest, apart = [], []
+    for block in blocks:
+        own, others = [], []
+        for line in block.get("lines", []):
+            (own if tuple(line["bbox"]) in labels else others).append(line)
+        if own:
+            apart.append({"lines": own, "bbox": _union_box([ln["bbox"] for ln in own]), "role": "figure"})
+            block = {**block, "lines": others, "bbox": _union_box([ln["bbox"] for ln in others or own])}
+        if others or not own:
+            rest.append(block)
+    return rest, apart
+
+
 def _label_engine_regions(pdf_path: str, regions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Name the boxes of a layout model after the captions and numbers printed next to them.
 
@@ -2945,7 +3037,8 @@ def _extract_pdf_images_impl(
         target_pages = list(range(len(doc)))
 
     # ── 1단계: 대상 페이지의 캡션과 후보 사각형을 먼저 수집 ──
-    pages_data = []
+    from services.pdf_layout import _running_heads
+    pages_data, heads = [], {}
     for page_num in target_pages:
         page, copies = upright_page(doc, page_num)
         page_width = page.rect.width
@@ -2957,7 +3050,7 @@ def _extract_pdf_images_impl(
         page_captions = _find_page_captions(page)
         page_equations = _find_page_equations(page)
         lines = _text_lines(page)
-        raw_rects = []
+        tables = []
 
         # pdfplumber 엔진인 경우 표(Table) 영역 추적 추가
         if pl_pdf is not None:
@@ -2966,50 +3059,30 @@ def _extract_pdf_images_impl(
                     pl_page = pl_pdf.pages[page_num]
                     for tbl in pl_page.find_tables():
                         bbox = tbl.bbox # (x0, top, x1, bottom)
-                        raw_rects.append([bbox[0], bbox[1], bbox[2], bbox[3]])
+                        tables.append([bbox[0], bbox[1], bbox[2], bbox[3]])
                     pl_page.close()
             except Exception:
                 pass
 
-        # 1. 래스터 이미지(Raster Images) 좌표 수집
-        pictures = visible_pictures(page)
-        for x0, y0, x1, y1 in pictures:
-            if x1 - x0 >= 15 and y1 - y0 >= 15:
-                raw_rects.append([x0, y0, x1, y1])
-                
-        # 2-1. 내장 테이블 Finder 감지
         try:
             # The shared cache holds unrotated coordinates; an upright copy has its own.
-            table_boxes = find_table_boxes(page) if copies else page_table_bboxes(page, pdf_path)
-            for x0, y0, x1, y1 in table_boxes:
-                if x1 - x0 >= 15 and y1 - y0 >= 15:
-                    raw_rects.append([x0, y0, x1, y1])
+            tables += find_table_boxes(page) if copies else page_table_bboxes(page, pdf_path)
         except Exception:
             pass
-
-        # 2-2. 가로 구분선(booktabs 등) 사이의 테이블
-        drawings, _ = visible_drawings(page)
-        ruled = ruled_tables([*(d["rect"] for d in drawings), *pictures], page_captions, lines, page_height)
-
-        # 2-3. 벡터 그래픽으로 그려진 다이어그램/차트 감지. 아키텍처 다이어그램처럼
-        # 래스터 이미지가 아니라 선/도형(벡터 패스)만으로 그려진 그림은
-        # visible_pictures()로 잡히지 않아 이전 단계들을 모두 건너뛴다.
-        vector_rects = _find_vector_figure_rects(page, drawings=drawings, min_size=_FIGURE_PANEL_MIN_SIZE)
-        panels = [r for r in vector_rects if min(r[2] - r[0], r[3] - r[1]) < _VECTOR_FIGURE_MIN_SIZE]
-        raw_rects.extend(r for r in vector_rects if r not in panels)
-
-        # 3. 바운딩 박스 그룹화 (인접 임계값을 4.0포인트로 대폭 좁혀서 과도하게 커지는 현상 방지)
-        merged_rects = merge_bboxes(raw_rects + ruled, threshold=4.0)
-        # Text between level rules is a table only if a caption says so.
-        passages = [r for r in merged_rects if not _rect_mostly_inside_any(*r, raw_rects)
-                    and _is_running_text(r, _page_dict_blocks(page))]
-        # Shaded cells belong to their table, a legend to the picture it lies in.
-        panels = [r for r in panels if not _rect_mostly_inside_any(*r, merged_rects)]
+        merged_rects, panels, passages, pieces = _find_page_visuals(
+            page, visible_drawings(page)[0], page_captions, tables)
+        around = [], [], []
+        if any(cap["label"].startswith("Figure") for cap in page_captions):
+            if not heads:
+                near = {m for n in target_pages for m in range(max(n - 5, 0), min(n + 6, len(doc)))}
+                heads = _running_heads(doc, [{"page_num": m + 1} for m in sorted(near)])
+            apart = [item["bbox"] for item in page_captions + page_equations]
+            around = (*surroundings(_page_dict_blocks(page), apart, *heads[page_num + 1][1:]), pieces)
 
         for copy in copies:
             copy.close()
         pages_data.append(
-            (page_num, page_width, page_height, page_captions, page_equations, merged_rects, panels, passages, lines))
+            (page_num, page_width, page_height, page_captions, page_equations, merged_rects, panels, passages, lines, around))
 
     # ── 방향 확정: 문서 전체의 Table 캡션/사각형 배치를 보고 한 번만 결정한다 ──
     table_caption_below = _resolve_table_caption_direction(
@@ -3020,11 +3093,11 @@ def _extract_pdf_images_impl(
     for entry in pages_data:
         if entry is None:
             continue
-        page_num, page_width, page_height, page_captions, page_equations, merged_rects, panels, passages, lines = entry
+        page_num, page_width, page_height, page_captions, page_equations, merged_rects, panels, passages, lines, around = entry
 
         # 4. 캡션 매칭과 서브패널 묶기
-        label_groups, unlabeled_rects = _group_rects_by_caption(
-            merged_rects + panels, page_captions, table_caption_below=table_caption_below, lines=lines)
+        label_groups, unlabeled_rects = _group_with_labels(
+            merged_rects, panels, page_captions, lines, around, table_caption_below=table_caption_below)
 
         def _emit(rect: list, label: Optional[str], caption_text: Optional[str], caption_top: float = page_height) -> None:
             # 여백(Padding) 8포인트 적용하여 차트 라벨이나 테이블 테두리가 잘리지 않도록 안전 확보.
