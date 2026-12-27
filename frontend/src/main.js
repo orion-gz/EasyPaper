@@ -4870,7 +4870,7 @@ const PROVIDER_CONFIG = [
   {
     id: 'antigravity', label: 'Antigravity', icon: icon('zap', 13),
     models: [
-      // https://antigravity.google/docs/models and agy models (2026-12-06)
+      // https://antigravity.google/docs/models and agy models (2026-12-27)
       // Excludes consumer-retired/enterprise-only models (Gemini 4 Argon, Gemini 3.8/3.7/3.6 Flash, Gemini 3.1 Pro)
       // and unsupported Claude Max effort variants.
       { value: 'gemini-4-neon-low', label: 'Neon · Low', group: 'Gemini 4 Neon' },
@@ -4890,7 +4890,6 @@ const PROVIDER_CONFIG = [
       { value: 'gemini-4-hydrogen-xhigh', label: 'Hydrogen · xHigh', group: 'Gemini 4 Hydrogen' },
       { value: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)', group: 'Orchestrator' },
       { value: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon)', group: 'Orchestrator' },
-      { value: 'gemini-pro-orchestrator-argon', label: 'Orchestrator (Argon)', group: 'Orchestrator' },
       { value: 'Claude Sonnet 5.5 (Low)', label: 'Sonnet · Low', group: 'Claude Sonnet 5.5' },
       { value: 'Claude Sonnet 5.5 (Medium)', label: 'Sonnet · Medium', group: 'Claude Sonnet 5.5' },
       { value: 'Claude Sonnet 5.5 (High)', label: 'Sonnet · High', group: 'Claude Sonnet 5.5' },

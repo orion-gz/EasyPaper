@@ -2928,8 +2928,9 @@ async def stream_antigravity(
     fresh_prompt: str = None,
     _retrying_lost_conversation: bool = False,
 ) -> AsyncGenerator[str, None]:
-    if model and model.strip() == "gemini-pro-orchestrator-g1-pro":
-        model = "gemini-pro-orchestrator-argon"
+    # agy no longer knows the Argon orchestrator (or its older G1 Pro ID) and rejects it.
+    if model and model.strip() in ("gemini-pro-orchestrator-argon", "gemini-pro-orchestrator-g1-pro"):
+        model = "gemini-pro-orchestrator"
 
     from services.lab import settings as lab_settings
     if lab_settings()['enabled']:

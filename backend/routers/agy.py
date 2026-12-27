@@ -58,7 +58,7 @@ async def get_agy_models():
         return {
             "ok": True,
             "models": [
-                # https://antigravity.google/docs/models and agy models (2026-12-21)
+                # https://antigravity.google/docs/models and agy models (2026-12-27)
                 "Gemini 4 Neon (Low)",
                 "Gemini 4 Neon (Medium)",
                 "Gemini 4 Neon (High)",
@@ -76,7 +76,6 @@ async def get_agy_models():
                 "Gemini 4 Hydrogen (XHigh)",
                 "Orchestrator (Neon)",
                 "Orchestrator (Carbon)",
-                "Orchestrator (Argon)",
                 "Claude Sonnet 5.5 (Low)",
                 "Claude Sonnet 5.5 (Medium)",
                 "Claude Sonnet 5.5 (High)",
