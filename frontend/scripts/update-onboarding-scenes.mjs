@@ -1192,6 +1192,242 @@ const writing = {
   },
 }
 
+// The / skill list and an HTML answer: a small attention simulator the reader can click. Its weights are made up.
+function sandboxData(locale) {
+  const k = (ko, en) => pick(locale, ko, en)
+  const question = k('단어를 누르면 어텐션이 보이는 시뮬레이터를 만들어줘', 'Make a simulator that shows the attention of the word I select')
+  const visual = {
+    id: 'sim', type: 'SandboxVisual', title: k('셀프 어텐션 시뮬레이터', 'Self-attention simulator'), height: 330,
+    css: `
+      .words { display: flex; justify-content: space-between; } .words button, .words span { width: 13%; padding: 6px 0; text-align: center; font-size: 12.5px; }
+      .words button { border: 1px solid var(--ep-border); border-radius: 8px; background: var(--ep-surface); color: var(--ep-text); cursor: pointer; }
+      .words button.on { border-color: var(--ep-accent); background: var(--ep-accent); color: var(--ep-on-accent); }
+      .words small { display: block; color: var(--ep-text-muted); font-variant-numeric: tabular-nums; }
+      svg { display: block; width: 100%; height: 118px; } line { stroke: var(--ep-accent); stroke-linecap: round; transition: stroke-width .3s, opacity .3s; }
+      label { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12.5px; } input { flex: 1; accent-color: var(--ep-accent); }`,
+    html: `<div class="words" id="from"></div><svg viewBox="0 0 700 118" preserveAspectRatio="none" id="links"></svg><div class="words" id="to"></div>
+      <label>${k('집중도', 'Focus')}<input id="focus" type="range" min="0.2" max="2" step="0.02" value="1"></label>`,
+    js: `
+      const words = ['The', 'animal', 'slept', 'because', 'it', 'was', 'tired']
+      const score = { animal: { animal: 2.4, slept: 1.6, tired: 1.2 }, it: { animal: 3.4, tired: 2, slept: 1, it: 1 }, tired: { animal: 2.6, was: 1.6, it: 1.8, tired: 1.4 }, slept: { animal: 2.6, slept: 1.6, because: 1.2 } }
+      const $ = id => document.getElementById(id)
+      const x = index => 700 * (0.065 + index * 0.145)
+      let chosen = 'animal'
+      $('from').innerHTML = words.map(word => '<button type="button">' + word + '</button>').join('')
+      $('to').innerHTML = words.map(word => '<span>' + word + '<small></small></span>').join('')
+      $('links').innerHTML = words.map((word, index) => '<line y1="4" y2="114" x2="' + x(index) + '"/>').join('')
+      function draw() {
+        const powers = words.map(word => Math.exp(((score[chosen] || {})[word] || 0) * $('focus').value))
+        const total = powers.reduce((sum, value) => sum + value, 0)
+        words.forEach((word, index) => {
+          const weight = powers[index] / total, line = $('links').children[index]
+          line.setAttribute('x1', x(words.indexOf(chosen)))
+          line.style.strokeWidth = 1 + weight * 16
+          line.style.opacity = 0.15 + weight
+          $('to').children[index].lastChild.textContent = Math.round(weight * 100) + '%'
+          $('from').children[index].classList.toggle('on', word === chosen)
+        })
+      }
+      $('from').addEventListener('click', event => { if (event.target.tagName === 'BUTTON') { chosen = event.target.textContent; draw() } })
+      $('focus').addEventListener('input', draw)
+      draw()`,
+  }
+  const surface = { version: '1.0', surfaceId: 'msg_sim', catalogId: 'https://easypaper.app/catalogs/reader-primitives/v1/catalog.json', rootId: 'root', dataModel: {},
+    components: [{ id: 'root', type: 'Column', gap: 'sm', children: ['sim'] }, visual] }
+  const answer = k('단어마다 다른 단어를 얼마나 참고하는지 보여 줍니다 [p.13]. 위쪽 단어를 눌러 보세요. 수치는 설명을 위한 예시입니다.', 'It shows how much each word looks at the others [p.13]. Select a word in the top row. The numbers are only an example.')
+  return {
+    ...readerData(locale), question,
+    streams: { '/api/chat/stream': [
+      [300, { id: 'c1', kind: 'document', target: 'doc_attention', target_label: 'Attention Is All You Need', title: question, legacy: 0, created_at: '2026-12-26T00:00:00Z' }, 'conversation'],
+      [200, { mode: 'viewer', page_num: 1, a2ui_enabled: true, sandbox_visual_allowed: true }, 'context'],
+      ...answer.match(/[\s\S]{1,10}/g).map(delta => [45, { delta }, 'answer']),
+      [200, { state: 'building' }, 'a2ui_status'],
+      [1100, surface, 'a2ui'],
+      [100, { items: [] }, 'evidence'],
+      [100, { status: 'verified_structure', risks: [] }, 'verification'],
+      [100, { suggested_questions: [] }, 'done'],
+    ] },
+  }
+}
+
+const sandbox = {
+  data: sandboxData,
+  async routes(page) {
+    await readerRoutes(page)
+    await page.route('**/api/skills', route => route.fulfill(json({ skills: [
+      { name: 'a2ui', description: 'Render interactive visual widgets.', mode: 'post_answer', surfaces: ['single', 'compare', 'graph'], user_invocable: true, setting_flag: 'enable_ui' },
+    ] })))
+  },
+  prepare: a2ui.prepare,
+  async play(page, move, data) {
+    const input = page.locator('#ai-panel-input')
+    await move.click(input, { pause: 300 })
+    await input.pressSequentially('/')
+    const options = page.locator('#ai-panel').getByRole('option')
+    await options.nth(1).waitFor()
+    await page.waitForTimeout(1100)
+    await move.click(options.nth(1), { pause: 600 })
+    await page.waitForTimeout(500)
+    await input.pressSequentially(data.question, { delay: 45 })
+    await page.waitForTimeout(300)
+    await input.press('Enter')
+    const simulator = page.locator('#ai-panel-messages iframe.a2ui-sandbox-frame').last().contentFrame()
+    await simulator.locator('#from button').first().waitFor({ timeout: 20000 })
+    await page.waitForTimeout(1300)
+    await move.click(simulator.locator('#from button').nth(4), { pause: 300 })
+    await page.waitForTimeout(1700)
+    await move.click(simulator.locator('#from button').nth(6), { pause: 300 })
+    await page.waitForTimeout(1500)
+    await move.click(simulator.locator('#from button').nth(4), { pause: 300 })
+    const box = await simulator.locator('#focus').boundingBox()
+    const y = box.y + box.height / 2
+    await page.mouse.move(box.x + box.width * 0.45, y, { steps: 20 })
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width * 0.08, y, { steps: 40 })
+    await page.mouse.move(box.x + box.width * 0.95, y, { steps: 60 })
+    await page.mouse.up()
+    await page.waitForTimeout(2400)
+  },
+}
+
+// Links between papers carry a strength: the relevance the AI gave a citation, or the score of a shared topic.
+const STRENGTH_LINKS = [
+  ['bert', 'att', 96, 'uses'], ['gpt3', 'att', 91, 'uses'], ['vit', 'att', 88, 'extends'], ['txl', 'att', 93, 'extends'], ['flash', 'att', 84, 'extends'],
+  ['long', 'att', 78, 'extends'], ['mamba', 'att', 62, 'baseline'], ['gpt3', 'bert', 74, 'baseline'], ['long', 'txl', 81, 'baseline'], ['mamba', 'flash', 45, 'background'],
+]
+const strength = {
+  data(locale) {
+    const data = graph.data(locale)
+    const reason = { 'bert att': pick(locale, 'Transformer 인코더를 그대로 쌓아 모델 전체를 구성합니다.', 'Its whole model is a stack of Transformer encoders.') }
+    data.graph.edges = STRENGTH_LINKS.map(([source, target, relevance, relation], index) => ({
+      source: `paper:${source}`, target: `paper:${target}`, type: 'citation', ref_num: index + 1, match_method: 'title',
+      relation, relevance, evaluated: true, reason: reason[`${source} ${target}`] || '', concepts: source === 'bert' ? ['self-attention', 'encoder'] : [],
+    }))
+    data.graph.nodes = data.graph.nodes.filter(node => node.type === 'paper')
+    return data
+  },
+  routes: graph.routes,
+  async prepare(page) {
+    await graph.prepare(page)
+    // The graph is a canvas: remember where each label was last drawn, to point at a link.
+    await page.evaluate(() => {
+      window.__labels = {}
+      const { fillText } = CanvasRenderingContext2D.prototype
+      CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+        const canvas = this.canvas, point = this.getTransform().transformPoint(new DOMPoint(x, y))
+        if (canvas.isConnected) {
+          const rect = canvas.getBoundingClientRect()
+          window.__labels[text] = { x: rect.left + point.x * rect.width / canvas.width, y: rect.top + point.y * rect.height / canvas.height }
+        }
+        return fillText.call(this, text, x, y, ...rest)
+      }
+    })
+  },
+  async play(page, move) {
+    await page.waitForTimeout(400)
+    await move.click(page.locator('.sidebar-nav-item[data-page="graph"]'))
+    await page.locator('.rg-physics-canvas').waitFor()
+    await page.waitForTimeout(3000)
+    // Picking a paper in the search centres it, so the side panel does not cover its links.
+    const search = page.locator('#library-graph-search-input')
+    await move.click(search)
+    await search.pressSequentially('Attention', { delay: 70 })
+    await move.click(page.locator('[data-rg-search-pick="paper:att"]'), { pause: 300 })
+    await page.waitForTimeout(2800)
+    const { x, y } = await page.evaluate(() => Object.entries(window.__labels).find(([text]) => text.includes('96%'))[1])
+    // Around the graph from below, since every link on the way lights up.
+    for (const point of [[130, y + 150], [x + 40, y + 150], [x, y]]) await page.mouse.move(...point, { steps: 16 })
+    await page.waitForTimeout(500)
+    await page.mouse.down()
+    await page.mouse.up()
+    await page.waitForTimeout(3600)
+  },
+}
+
+// Reader clips that show the paper alone, without the translation next to it, so that it fills the window.
+const paperOnly = () => {
+  const data = readerData()
+  return { ...data, documents: data.documents.map(doc => ({ ...doc, metadata: { ...doc.metadata, reading_mode: 'source_only' } })) }
+}
+async function openPaperOnly(page) {
+  await collapseSidebar(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=doc_attention' })
+  await reader(page).locator('.textLayer span').first().waitFor({ state: 'attached', timeout: 20000 })
+}
+// A touchpad pinch; page.mouse.wheel with Ctrl held is a wheel zoom, which has another speed.
+async function pinch(page, { x, y }, scaleFactor) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.synthesizePinchGesture', { x, y, scaleFactor, relativeSpeed: 260, gestureSourceType: 'mouse' })
+  await cdp.detach()
+}
+
+// A formula printed on several rows reacts as one piece: pointing, selecting and highlighting.
+const multiHeadFormula = page => reader(page).locator('.pdf-page-wrapper[data-page="5"] .pdf-equation-region').first()
+const formula = {
+  data: paperOnly,
+  routes: readerRoutes,
+  async prepare(page) {
+    await openPaperOnly(page)
+    await bringIntoView(page, 5, multiHeadFormula(page), 'center')
+    const box = await multiHeadFormula(page).boundingBox()
+    await pinch(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, 2)
+    await page.waitForTimeout(1500)
+    await multiHeadFormula(page).evaluate(element => element.scrollIntoView({ block: 'center' }))
+    await page.waitForTimeout(1000)
+  },
+  async play(page, move) {
+    const box = await multiHeadFormula(page).boundingBox()
+    const at = (x, y, steps) => page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps })
+    await page.waitForTimeout(700)
+    await at(0.62, 0.74, 34)
+    await page.waitForTimeout(1300)
+    await at(0.35, 0.27, 24)
+    await page.waitForTimeout(900)
+    await at(0.025, 0.27, 20)
+    await page.waitForTimeout(250)
+    await page.mouse.down()
+    await at(0.975, 0.74, 44)
+    await page.mouse.up()
+    await page.waitForTimeout(700)
+    await move.click(reader(page).locator('#selection-menu .highlight-btn'), { pause: 400 })
+    await page.waitForTimeout(500)
+    // Rest in the margin: over a sentence its quick actions would open.
+    await at(-0.5, 2.2, 26)
+    await page.waitForTimeout(2600)
+  },
+}
+
+// Zooming keeps the point under the fingers in place, and the page turns sharp soon after.
+const zoom = {
+  data: paperOnly,
+  routes: readerRoutes,
+  async prepare(page) {
+    await openPaperOnly(page)
+    await bringIntoView(page, 4, referenceMarker(page, 4, 'Figure 2'), 'center')
+    await page.waitForTimeout(1500)
+  },
+  async play(page, move) {
+    const view = reader(page)
+    const figure = { x: 700, y: 260 }
+    await page.waitForTimeout(500)
+    await page.mouse.move(figure.x, figure.y, { steps: 26 })
+    await page.waitForTimeout(500)
+    await pinch(page, figure, 2.1)
+    await page.waitForTimeout(1700)
+    await pinch(page, figure, 1 / 2.1)
+    await page.waitForTimeout(1000)
+    const formula = await equationRegion(page).boundingBox()
+    const point = { x: formula.x + formula.width / 2, y: formula.y + formula.height / 2 }
+    await page.mouse.move(point.x, point.y, { steps: 26 })
+    await page.waitForTimeout(400)
+    await pinch(page, point, 2.6)
+    await page.waitForTimeout(1500)
+    // The buttons ease to the next size as well.
+    for (let step = 0; step < 3; step += 1) await move.click(view.locator('#zoom-out-btn'), { pause: 350 })
+    await page.waitForTimeout(1800)
+  },
+}
+
 // SSE responses arrive event by event, like the real server, so the UI animates as it builds.
 // A stream entry is [delayMs, payload] or [delayMs, payload, eventName] for named events.
 export function installStreams(streams) {
@@ -1216,6 +1452,6 @@ export function installStreams(streams) {
   }
 }
 
-export const scenes = { viewer, chat, annotate, whiteboard, graph, paper2code, a2ui, explain, related, cite, zotero, brief, search, writing }
+export const scenes = { viewer, chat, annotate, whiteboard, graph, paper2code, a2ui, explain, related, cite, zotero, brief, search, writing, sandbox, strength, formula, zoom }
 // The in-app update tour uses these; --site records every scene.
-export const ONBOARDING_SCENES = ['brief', 'search', 'writing', 'related', 'cite', 'zotero', 'a2ui', 'explain', 'whiteboard', 'graph', 'paper2code', 'chat']
+export const ONBOARDING_SCENES = ['brief', 'search', 'writing', 'related', 'cite', 'zotero', 'a2ui', 'explain', 'whiteboard', 'graph', 'paper2code', 'chat', 'sandbox', 'zoom', 'formula', 'strength']

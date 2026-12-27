@@ -18,14 +18,14 @@ test('기존 사용자에게 새 기능 소개를 한 번 보여주고 설정에
   const modal = page.locator('#update-onboarding-modal')
   await expect(modal).not.toHaveClass(/hidden/)
   await expect(page.locator('#onboarding-modal')).toHaveClass(/hidden/)
-  await expect(modal.locator('.guide-step')).toHaveCount(15)
-  await expect(page.locator('#update-onboarding-heading')).toHaveText('논문 한눈에 보기')
+  await expect(modal.locator('.guide-step')).toHaveCount(20)
+  await expect(page.locator('#update-onboarding-heading')).toHaveText('/로 시각화 요청')
   await expect(page.locator('#update-onboarding-prev')).toBeDisabled()
   await expect(page.locator('#update-onboarding-mode-note')).toBeHidden()
   const video = page.locator('#update-onboarding-screen')
-  await expect(video).toHaveAttribute('src', '/update-onboarding/brief-ko-dark.webm')
-  await expect(video).toHaveAttribute('aria-label', '논문 한눈에 보기 사용 장면 미리보기')
-  // Fifteen slide names must not push the video past the dialog.
+  await expect(video).toHaveAttribute('src', '/update-onboarding/sandbox-ko-dark.webm')
+  await expect(video).toHaveAttribute('aria-label', '/로 시각화 요청 사용 장면 미리보기')
+  // Twenty slide names must not push the video past the dialog.
   expect(await page.locator('.update-onboarding-body').evaluate(body => body.scrollWidth <= body.clientWidth)).toBe(true)
   await expect.poll(() => video.evaluate(v => v.currentTime), { timeout: 8000 }).toBeGreaterThan(0.5)
 
@@ -36,6 +36,7 @@ test('기존 사용자에게 새 기능 소개를 한 번 보여주고 설정에
   await expect.poll(() => video.evaluate(v => v.paused)).toBe(true)
 
   for (const [heading, kind] of [
+    ['더 빠른 확대·축소', 'zoom'], ['수식을 한 덩어리로', 'formula'], ['논문 사이의 연결 강도', 'strength'], ['논문 한눈에 보기', 'brief'],
     ['본문 검색과 라이브러리 질문', 'search'], ['글쓰기 보조', 'writing'], ['관련 연구', 'related'], ['인용 복사·내보내기', 'cite'],
     ['Zotero 동기화', 'zotero'], ['그림·표·수식 AI 설명', 'explain'], ['대화형 AI 답변', 'a2ui'], ['화이트보드', 'whiteboard'],
     ['연구 그래프', 'graph'], ['Paper2Code', 'paper2code'], ['AI 어시스턴트', 'chat'],
@@ -45,7 +46,7 @@ test('기존 사용자에게 새 기능 소개를 한 번 보여주고 설정에
     await expect(video).toHaveAttribute('src', `/update-onboarding/${kind}-ko-dark.webm`)
   }
   // The lists of smaller changes close the tour, this release's first.
-  for (const first of ['번역문 수식 표시', '실시간 답변과 번역', '질문에 쓸 문서 고르기']) {
+  for (const first of ['잘리지 않는 그림·표 미리보기', '번역문 수식 표시', '실시간 답변과 번역', '질문에 쓸 문서 고르기']) {
     await page.click('#update-onboarding-next')
     await expect(page.locator('#update-onboarding-heading')).toHaveText('그 밖에 좋아진 점')
     await expect(page.locator('#update-onboarding-list li').first()).toContainText(first)
@@ -53,7 +54,7 @@ test('기존 사용자에게 새 기능 소개를 한 번 보여주고 설정에
   await expect(page.locator('#update-onboarding-next')).toHaveText('시작하기')
   await page.click('#update-onboarding-next')
   await expect(modal).toHaveClass(/hidden/)
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('easypaper_update_onboarding_version'))).toBe('4')
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('easypaper_update_onboarding_version'))).toBe('5')
 
   await page.reload()
   await page.locator('#page-dashboard.active').waitFor({ state: 'visible' })
@@ -65,8 +66,8 @@ test('기존 사용자에게 새 기능 소개를 한 번 보여주고 설정에
   await page.click('#restart-update-onboarding')
   await expect(modal).not.toHaveClass(/hidden/)
   // The button replays this release only, even for a user who just saw the older slides too.
-  await expect(modal.locator('.guide-step')).toHaveCount(9)
-  await expect(page.locator('#update-onboarding-heading')).toHaveText('논문 한눈에 보기')
+  await expect(modal.locator('.guide-step')).toHaveCount(5)
+  await expect(page.locator('#update-onboarding-heading')).toHaveText('/로 시각화 요청')
   await page.keyboard.press('Escape')
   await expect(modal).toHaveClass(/hidden/)
 })
@@ -90,14 +91,14 @@ test('신규 사용자는 다음 실행에 이번 버전의 새 기능만 본다
   })
   await page.goto('/index.html')
   await expect(page.locator('#onboarding-modal')).not.toHaveClass(/hidden/)
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('easypaper_update_onboarding_version'))).toBe('3')
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('easypaper_update_onboarding_version'))).toBe('4')
 
   await page.evaluate(() => localStorage.setItem('easypaper_onboarding_seen', '1'))
   await page.reload()
   const modal = page.locator('#update-onboarding-modal')
   await expect(modal).not.toHaveClass(/hidden/)
-  await expect(modal.locator('.guide-step')).toHaveCount(9)
-  await expect(page.locator('#update-onboarding-heading')).toHaveText('논문 한눈에 보기')
+  await expect(modal.locator('.guide-step')).toHaveCount(5)
+  await expect(page.locator('#update-onboarding-heading')).toHaveText('/로 시각화 요청')
 })
 
 test('업데이트 완료 안내를 닫은 뒤 새 기능 소개를 라이트 테마 영상으로 띄운다', async ({ page }) => {
@@ -112,7 +113,7 @@ test('업데이트 완료 안내를 닫은 뒤 새 기능 소개를 라이트 �
   await expect(page.locator('#update-onboarding-modal')).toHaveClass(/hidden/)
   await page.click('#update-complete-confirm-btn')
   await expect(page.locator('#update-onboarding-modal')).not.toHaveClass(/hidden/)
-  await expect(page.locator('#update-onboarding-screen')).toHaveAttribute('src', '/update-onboarding/brief-ko-light.webm')
+  await expect(page.locator('#update-onboarding-screen')).toHaveAttribute('src', '/update-onboarding/sandbox-ko-light.webm')
 })
 
 test('동작 줄이기 설정에서는 마지막 장면에 멈춰 있다가 재생 버튼으로 재생한다', async ({ page }) => {
@@ -122,8 +123,8 @@ test('동작 줄이기 설정에서는 마지막 장면에 멈춰 있다가 재�
   await page.goto('/index.html')
   const modal = page.locator('#update-onboarding-modal')
   await expect(modal).not.toHaveClass(/hidden/)
-  // The paper briefing lives in Research mode, so General-mode users get the note on its slide.
-  await expect(page.locator('#update-onboarding-mode-note')).toBeVisible()
+  // Visuals in AI answers work in both workspace modes, so the slide has no Research-mode note.
+  await expect(page.locator('#update-onboarding-mode-note')).toBeHidden()
   // The test server has no Range support, so the seek to the final frame is not asserted here.
   const video = page.locator('#update-onboarding-screen')
   await expect.poll(() => video.evaluate(v => v.readyState >= 2 && v.paused), { timeout: 8000 }).toBe(true)
@@ -133,8 +134,12 @@ test('동작 줄이기 설정에서는 마지막 장면에 멈춰 있다가 재�
   await toggle.click()
   await expect.poll(() => video.evaluate(v => !v.paused && v.currentTime < 5), { timeout: 8000 }).toBe(true)
 
-  // Zotero sync works in both modes; the whiteboard is Research-only and has the note again.
-  for (let step = 0; step < 5; step += 1) await page.click('#update-onboarding-next')
+  // The research graph is Research-only, so General-mode users get the note on its slide.
+  for (let step = 0; step < 3; step += 1) await page.click('#update-onboarding-next')
+  await expect(page.locator('#update-onboarding-heading')).toHaveText('논문 사이의 연결 강도')
+  await expect(page.locator('#update-onboarding-mode-note')).toBeVisible()
+  // Zotero sync works in both modes; the whiteboard has the note again.
+  for (let step = 0; step < 6; step += 1) await page.click('#update-onboarding-next')
   await expect(page.locator('#update-onboarding-heading')).toHaveText('Zotero 동기화')
   await expect(page.locator('#update-onboarding-mode-note')).toBeHidden()
   for (let step = 0; step < 3; step += 1) await page.click('#update-onboarding-next')
@@ -147,14 +152,14 @@ test('동작 줄이기 설정에서는 마지막 장면에 멈춰 있다가 재�
 })
 
 test('이전 소개를 본 사용자에게는 새 슬라이드만 보여준다', async ({ page }) => {
-  await seedUnseenTour(page, '3')
+  await seedUnseenTour(page, '4')
   await mockBaseRoutes(page)
   await page.goto('/index.html')
   const modal = page.locator('#update-onboarding-modal')
   await expect(modal).not.toHaveClass(/hidden/)
-  await expect(modal.locator('.guide-step')).toHaveCount(9)
-  await expect(page.locator('#update-onboarding-heading')).toHaveText('논문 한눈에 보기')
-  for (const heading of ['본문 검색과 라이브러리 질문', '글쓰기 보조', '관련 연구', '인용 복사·내보내기', 'Zotero 동기화', '그림·표·수식 AI 설명']) {
+  await expect(modal.locator('.guide-step')).toHaveCount(5)
+  await expect(page.locator('#update-onboarding-heading')).toHaveText('/로 시각화 요청')
+  for (const heading of ['더 빠른 확대·축소', '수식을 한 덩어리로', '논문 사이의 연결 강도']) {
     await page.click('#update-onboarding-next')
     await expect(page.locator('#update-onboarding-heading')).toHaveText(heading)
   }
@@ -163,15 +168,11 @@ test('이전 소개를 본 사용자에게는 새 슬라이드만 보여준다',
 
   // The list slide replaces the video and its pause button; going back restores both.
   const list = page.locator('#update-onboarding-list'), video = page.locator('#update-onboarding-screen')
-  await expect(list.locator('li')).toHaveCount(5)
+  await expect(list.locator('li')).toHaveCount(7)
   await page.setViewportSize({ width: 1024, height: 720 })
   const overflow = () => page.locator('.update-onboarding-body').evaluate(body => body.scrollHeight - body.clientHeight)
   expect(await overflow()).toBeLessThanOrEqual(0)
-  await page.click('#update-onboarding-next')
-  await expect(list.locator('li')).toHaveCount(6)
   await expect(page.locator('#update-onboarding-next')).toHaveText('시작하기')
-  expect(await overflow()).toBeLessThanOrEqual(0)
-  await page.click('#update-onboarding-prev')
   await expect(video).toBeHidden()
   await expect(page.locator('#update-onboarding-toggle')).toBeHidden()
   await expect.poll(() => video.evaluate(v => v.paused)).toBe(true)
