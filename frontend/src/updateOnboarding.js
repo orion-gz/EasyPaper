@@ -9,6 +9,10 @@ import './styles/update-onboarding.css'
 // scripts/record-update-onboarding.mjs.
 // A slide with `items` is a plain list instead.
 const slides = () => [
+  { since: 5, kind: 'sandbox', title: t('onboarding:update.sandboxTitle'), text: t('onboarding:update.sandboxText') },
+  { since: 5, kind: 'zoom', title: t('onboarding:update.zoomTitle'), text: t('onboarding:update.zoomText') },
+  { since: 5, kind: 'formula', title: t('onboarding:update.formulaTitle'), text: t('onboarding:update.formulaText') },
+  { since: 5, kind: 'strength', title: t('onboarding:update.strengthTitle'), text: t('onboarding:update.strengthText'), researchOnly: true },
   { since: 4, kind: 'brief', title: t('onboarding:update.briefTitle'), text: t('onboarding:update.briefText'), researchOnly: true },
   { since: 4, kind: 'search', title: t('onboarding:update.searchTitle'), text: t('onboarding:update.searchText') },
   { since: 4, kind: 'writing', title: t('navigation:writing'), text: t('onboarding:update.writingText'), researchOnly: true },
@@ -21,6 +25,15 @@ const slides = () => [
   { since: 1, kind: 'graph', title: t('navigation:graph'), text: t('onboarding:update.graphText'), researchOnly: true },
   { since: 1, kind: 'paper2code', title: t('navigation:paper2code'), text: t('onboarding:update.paper2codeText'), researchOnly: true },
   { since: 2, kind: 'chat', title: t('onboarding:update.aiPanelTitle'), text: t('onboarding:update.aiPanelText') },
+  { since: 5, title: t('onboarding:update.moreTitle'), text: t('onboarding:update.moreParsingText'), items: [
+    [t('onboarding:update.morePreviews'), t('onboarding:update.morePreviewsText')],
+    [t('onboarding:update.moreSplits'), t('onboarding:update.moreSplitsText')],
+    [t('onboarding:update.moreCjk'), t('onboarding:update.moreCjkText')],
+    [t('onboarding:update.moreScanPages'), t('onboarding:update.moreScanPagesText')],
+    [t('onboarding:update.moreNumbers'), t('onboarding:update.moreNumbersText')],
+    [t('onboarding:update.moreSaved'), t('onboarding:update.moreSavedText')],
+    [t('onboarding:update.moreFlicker'), t('onboarding:update.moreFlickerText')],
+  ] },
   { since: 4, title: t('onboarding:update.moreTitle'), text: t('onboarding:update.moreReadingText'), items: [
     [t('onboarding:update.moreMath'), t('onboarding:update.moreMathText')],
     [t('onboarding:update.moreScans'), t('onboarding:update.moreScansText')],

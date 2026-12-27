@@ -10761,6 +10761,75 @@
   "onboarding:update.stepperAria": {
     "description": "Accessible name of the update onboarding slide stepper"
   },
+  "onboarding:update.sandboxTitle": {
+    "description": "Update onboarding slide title for the / skill list in the AI input and the visual formats it offers"
+  },
+  "onboarding:update.sandboxText": {
+    "description": "Update onboarding slide text: typing / in the AI input lists the skills; /sandbox makes interactive HTML drawings and simulators, /a2ui makes widgets; the Visual button (chat:composer.a2uiLabel) lets the AI pick the format. Keep /, /sandbox and /a2ui verbatim"
+  },
+  "onboarding:update.zoomTitle": {
+    "description": "Update onboarding slide title for faster zooming in the reader"
+  },
+  "onboarding:update.zoomText": {
+    "description": "Update onboarding slide text: a touchpad pinch zooms at the speed of the fingers, the point under the pointer stays in place, and the page turns sharp soon after. Two lines at most"
+  },
+  "onboarding:update.formulaTitle": {
+    "description": "Update onboarding slide title: a displayed formula reacts as one piece"
+  },
+  "onboarding:update.formulaText": {
+    "description": "Update onboarding slide text: a formula printed on several lines is highlighted, selected and shown in Focus mode (viewer:focusMode) as a whole, with or without a number"
+  },
+  "onboarding:update.strengthTitle": {
+    "description": "Update onboarding slide title for link strength in the research graph"
+  },
+  "onboarding:update.strengthText": {
+    "description": "Update onboarding slide text: links get thicker with relevance; selecting a paper or a link shows the percentage; citations have a relevance after \"Rank related work\" (viewer:referenceRanking.run)"
+  },
+  "onboarding:update.moreParsingText": {
+    "description": "Update onboarding slide text above the list of smaller improvements to PDF parsing and AI answers"
+  },
+  "onboarding:update.morePreviews": {
+    "description": "Name of a smaller improvement: figure and table previews are no longer cut off"
+  },
+  "onboarding:update.morePreviewsText": {
+    "description": "Update onboarding list text: previews include axis names, legend and the full caption"
+  },
+  "onboarding:update.moreSplits": {
+    "description": "Name of a smaller improvement: sentences are split more accurately"
+  },
+  "onboarding:update.moreSplitsText": {
+    "description": "Update onboarding list text: page numbers and table cells stay out of sentences; sentences across columns or figures are joined"
+  },
+  "onboarding:update.moreCjk": {
+    "description": "Name of a smaller improvement: papers in Korean, Japanese and Chinese are read better"
+  },
+  "onboarding:update.moreCjkText": {
+    "description": "Update onboarding list text: word spaces and words divided at line ends are read correctly; references, figures and tables are linked"
+  },
+  "onboarding:update.moreScanPages": {
+    "description": "Name of a smaller improvement: scanned documents"
+  },
+  "onboarding:update.moreScanPagesText": {
+    "description": "Update onboarding list text: two-column and sideways scans are read in order after parsing again"
+  },
+  "onboarding:update.moreNumbers": {
+    "description": "Name of a smaller improvement: more numbering styles are recognized"
+  },
+  "onboarding:update.moreNumbersText": {
+    "description": "Update onboarding list text: formula numbers with a chapter or appendix letter and raised citations. Keep the examples verbatim"
+  },
+  "onboarding:update.moreSaved": {
+    "description": "Name of a smaller improvement: papers parsed earlier get the new rules too"
+  },
+  "onboarding:update.moreSavedText": {
+    "description": "Update onboarding list text: earlier papers are updated when opened; translations and memos stay; a new translation includes newly recovered text"
+  },
+  "onboarding:update.moreFlicker": {
+    "description": "Name of a smaller improvement: AI answers no longer flicker"
+  },
+  "onboarding:update.moreFlickerText": {
+    "description": "Update onboarding list text: the conversation does not flicker while an answer streams and earlier visuals are not reloaded"
+  },
   "onboarding:update.briefTitle": {
     "description": "Update onboarding slide title for the paper briefing with an at-a-glance picture"
   },
