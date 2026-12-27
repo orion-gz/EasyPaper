@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-use tauri::Manager;
+use tauri::{Manager, PhysicalSize};
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 /// CreateProcess에 이 플래그를 주지 않으면, PyInstaller onedir sidecar는
 /// 콘솔 서브시스템 실행파일이라 Windows가 새 콘솔 창을 띄워준다. Tauri
@@ -182,9 +183,18 @@ fn kill_sidecar(state: &tauri::State<SidecarState>) {
 /// 경로에 새 버전 파일을 덮어쓰지 못하고 "Error opening file for writing"
 /// 오류로 멈춘다 - 자동 업데이트로 설치를 시작하기 전에 sidecar를 먼저
 /// 종료해 파일 잠금을 풀어줘야 한다.
+///
+/// Windows updater는 설치 직전 std::process::exit로 끝나 RunEvent::Exit가 오지
+/// 않으므로, 이번 실행에서 바꾼 창 크기도 여기서 저장한다.
 #[tauri::command]
-fn kill_backend_sidecar(state: tauri::State<SidecarState>) -> Result<(), String> {
+fn kill_backend_sidecar(
+    app: tauri::AppHandle,
+    state: tauri::State<SidecarState>,
+) -> Result<(), String> {
     log::info!("update install requested, killing sidecar to release locked files");
+    if let Err(error) = app.save_window_state(window_state_flags()) {
+        log::warn!("could not save window state: {}", error);
+    }
     stop_sidecar(&state)
 }
 
@@ -207,12 +217,65 @@ fn die_msg(context: &str) -> ! {
     std::process::exit(1);
 }
 
+/// 다음 실행에 복원할 창 상태. VISIBLE/DECORATIONS는 tauri.*.conf.json의 플랫폼별
+/// 설정이 기준이어야 하므로 저장된 값으로 덮어쓰지 않는다.
+fn window_state_flags() -> StateFlags {
+    StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED | StateFlags::FULLSCREEN
+}
+
+/// 창 내용이 모니터 작업 영역보다 크면 테두리까지 들어가는 크기를 돌려준다.
+/// Windows에서 화면에 붙인 창은 보이지 않는 테두리만큼 outer가 작업 영역을
+/// 넘는 것이 정상이라, 넘쳤는지는 inner로만 판단한다.
+fn size_within_area(
+    inner: PhysicalSize<u32>,
+    outer: PhysicalSize<u32>,
+    area: PhysicalSize<u32>,
+) -> Option<PhysicalSize<u32>> {
+    if inner.width <= area.width && inner.height <= area.height {
+        return None;
+    }
+    let max_width = area
+        .width
+        .saturating_sub(outer.width.saturating_sub(inner.width));
+    let max_height = area
+        .height
+        .saturating_sub(outer.height.saturating_sub(inner.height));
+    Some(PhysicalSize::new(
+        inner.width.min(max_width),
+        inner.height.min(max_height),
+    ))
+}
+
+/// 외장 모니터에서 키운 크기를 더 작은 화면에서 복원하면 창 버튼이 화면 밖으로
+/// 나갈 수 있어 현재 모니터에 맞게 줄인다.
+fn shrink_window_to_monitor(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    if window.is_maximized()? || window.is_fullscreen()? {
+        return Ok(());
+    }
+    let Some(monitor) = window.current_monitor()? else {
+        return Ok(());
+    };
+    let area = monitor.work_area();
+    if let Some(size) = size_within_area(window.inner_size()?, window.outer_size()?, area.size) {
+        window.set_size(size)?;
+        // center()는 비동기로 적용되는 set_size 이전 크기로 계산해 창이 화면 위로
+        // 벗어나므로, 크기와 무관한 작업 영역 왼쪽 위에 둔다.
+        window.set_position(area.position)?;
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(window_state_flags())
+                .build(),
+        )
         .manage(SidecarState(Mutex::new(None)))
         .manage(StartupState::default())
         .invoke_handler(tauri::generate_handler![
@@ -354,7 +417,12 @@ pub fn run() {
                 .get_webview_window("main")
                 .unwrap_or_else(|| die_msg("main 윈도우를 찾을 수 없습니다"));
             std::thread::spawn(move || {
+                // 복원된 크기는 이벤트 루프가 돌기 시작해야 적용되므로 setup()이
+                // 아니라 이 스레드에서, 백엔드 응답을 기다린 뒤 확인한다.
                 let result = wait_for_backend(port, Duration::from_secs(120), &app_handle);
+                if let Err(error) = shrink_window_to_monitor(&window) {
+                    log::warn!("could not fit window to monitor: {}", error);
+                }
                 let result = result.and_then(|()| {
                     let url = format!("http://127.0.0.1:{port}/");
                     log::info!("backend ready, navigating window to {}", url);
@@ -389,4 +457,25 @@ pub fn run() {
                 kill_sidecar(&app_handle.state::<SidecarState>());
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restored_window_shrinks_only_when_larger_than_monitor() {
+        let size = PhysicalSize::new;
+        let area = size(1280, 700);
+        assert_eq!(
+            size_within_area(size(1700, 950), size(1704, 972), area),
+            Some(size(1276, 678))
+        );
+        assert_eq!(
+            size_within_area(size(1700, 500), size(1700, 500), area),
+            Some(size(1280, 500))
+        );
+        // Windows 화면 분할: outer만 보이지 않는 테두리만큼 넘친다.
+        assert_eq!(size_within_area(size(640, 700), size(654, 707), area), None);
+    }
 }
