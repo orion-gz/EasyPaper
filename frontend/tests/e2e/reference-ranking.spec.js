@@ -208,6 +208,23 @@ test('the citation preview keeps its labelled actions in one row', async ({ page
   expect(await layout()).toEqual({ rows: 1, labelled: true })
 })
 
+test('the Scholar links of a citation range line up with their numbers', async ({ page }) => {
+  const { reader } = await openRankedPaper(page)
+  await reader.locator('.pdf-page-wrapper[data-page="2"]').scrollIntoViewIfNeeded()
+  await reader.locator('.pdf-page-wrapper[data-page="2"] .citation-marker-box[data-ref-num="10,11,12"]').first().click()
+  await reader.locator('.citation-tooltip-scholar-btn').click()
+  const rows = reader.locator('.citation-tooltip-scholar-results .citation-tooltip-result-item')
+  await expect(rows).toHaveCount(3)
+  const offsets = await rows.evaluateAll(items => items.map(item => {
+    const middle = element => { const { top, height } = element.getBoundingClientRect(); return top + height / 2 }
+    // Without the padding of the key.
+    const text = document.createRange()
+    text.selectNodeContents(item.querySelector('.citation-tooltip-multi-key'))
+    return Math.abs(middle(text) - middle(item.querySelector('a > span')))
+  }))
+  expect(Math.max(...offsets)).toBeLessThanOrEqual(1)
+})
+
 async function openRelated(reader) {
   await reader.locator('#outline-toggle-btn').click()
   await reader.locator('[data-navigation="references"]').click()

@@ -216,6 +216,8 @@ export function ensureCitationTooltipCopyActions(actionsContainer, { t, onCopyBi
     clearTimeout(Number(btn.dataset.copyTimer || 0))
     btn.classList.remove('is-copied')
     setCitationAction(btn, iconName, label, title)
+    // Lies over the action's own icon and takes its place while the button is `is-copied`.
+    btn.querySelector('svg').insertAdjacentHTML('afterend', icon('check', 16, 'class="citation-action-check" aria-hidden="true"'))
     btn._citationCopyHandler = handler
     return btn
   }

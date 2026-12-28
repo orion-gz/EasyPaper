@@ -7921,6 +7921,8 @@ body .citation-tooltip :is(.citation-tooltip-result, .citation-tooltip-scholar-r
 .citation-tooltip-result-item > .citation-tooltip-multi-key {
   flex-shrink: 0;
 }
+/* The links carry this padding, so the key starts on the line of their title. */
+.citation-tooltip-result-item:has(> a) > .citation-tooltip-multi-key { padding-top: 4px; }
 .citation-tooltip-result-empty {
   color: color-mix(in srgb, var(--text-secondary) 55%, var(--text-primary));
 }
@@ -7957,6 +7959,32 @@ body .citation-tooltip :is(.citation-tooltip-result, .citation-tooltip-scholar-r
 .citation-tooltip-actions .citation-tooltip-action-btn:hover:not(:disabled) { border-color: transparent; }
 .citation-tooltip-actions .citation-tooltip-action-btn:hover:not(:disabled) svg { color: var(--text-primary); }
 .citation-tooltip-actions .citation-tooltip-action-btn[aria-disabled="true"] { opacity: 0.6; cursor: wait; }
+/* Copied: the icon turns into a check mark and back, and the new label rises into place. */
+.citation-tooltip-actions .citation-tooltip-action-btn { position: relative; }
+.citation-tooltip-actions .citation-tooltip-action-btn svg:not(.spin) {
+  transition: opacity 0.18s ease, transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.citation-tooltip-actions .citation-action-check {
+  position: absolute;
+  top: 8px;
+  left: calc(50% - 8px);
+  opacity: 0;
+  transform: scale(0.4) rotate(-20deg);
+}
+.citation-tooltip-actions .is-copied svg:not(.citation-action-check) { opacity: 0; transform: scale(0.4); }
+.citation-tooltip-actions .citation-tooltip-action-btn.is-copied:not(:disabled) .citation-action-check {
+  opacity: 1;
+  transform: none;
+  color: var(--success);
+}
+.citation-tooltip-actions .is-copied [data-copy-label] { animation: citationCopiedLabel 0.24s cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes citationCopiedLabel {
+  from { opacity: 0; transform: translateY(5px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .citation-tooltip-actions .citation-tooltip-action-btn svg:not(.spin) { transition: none; }
+  .citation-tooltip-actions .is-copied [data-copy-label] { animation: none; }
+}
 .citation-tooltip-analysis:not(:empty) {
   margin-bottom: 6px;
 }
