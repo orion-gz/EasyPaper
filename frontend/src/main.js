@@ -16,7 +16,7 @@ import { installMemoAlignment, releaseMemoAlignment } from './memoAlignment.js'
 import { createCaptureOverlayManager } from './captureOverlay.js'
 import { renderPinnedCapture } from './pdfViewer.js'
 import './styles/capture-overlay.css'
-import { createReferenceRankingController, ensureCitationTooltipCopyActions, renderReferenceCards, renderRelatedReferences } from './referenceRanking.js'
+import { createReferenceRankingController, ensureCitationTooltipCopyActions, renderReferenceCards, renderRelatedReferences, setCitationAction } from './referenceRanking.js'
 import { createOverleafActionGroup } from './citationCopy.js'
 import { putDocumentUserTags } from './bibliographyApi.js'
 import {
@@ -41,7 +41,7 @@ import {
 } from './researchWorkflows.js'
 import './styles/research-workflows.css'
 import { createZoteroSettingsController } from './zoteroSettings.js'
-import { createFigureExplanationController, renderFigureExplanations, renderFormattedInline, isExplainableFigureTarget, isUnnumberedEquationTarget, figureTargetKey } from './figureExplanation.js'
+import { createFigureExplanationController, renderFigureExplanations, renderFormattedInline, isExplainableFigureTarget, isUnnumberedEquationTarget, collectDirectFigureTargets, figureTargetKey } from './figureExplanation.js'
 import { fetchReferenceRanking, runReferenceRanking, analyzeReference, fetchFigureExplanation, explainFigure } from './library.js'
 import { installReaderPreferences, readerFeatureEnabled, onReaderPreferences } from './readerPreferences.js'
 import { initializeDataTransfer } from './dataTransfer.js'
@@ -6885,6 +6885,7 @@ function refreshAllPageOverlays() {
     renderCitationOverlayLayer(textLayerDiv, pageNum)
     renderFigureRefOverlayLayer(textLayerDiv, pageNum)
     renderDirectEquationTriggers(textLayerDiv, pageNum)
+    renderDirectFigureTriggers(textLayerDiv, pageNum)
   })
 }
 
@@ -12790,6 +12791,7 @@ function scheduleImageOverlayDomRefresh(windowState, docId, start, end) {
     }
     renderFigureRefOverlayLayer(textLayerDiv, pageNum)
     renderDirectEquationTriggers(textLayerDiv, pageNum)
+    renderDirectFigureTriggers(textLayerDiv, pageNum)
   }
 
   if (!isActivelyScrolling()) {
@@ -16483,6 +16485,7 @@ window.onTextLayerRendered = (textLayerDiv, pageNum) => {
   renderImageOverlayLayer(textLayerDiv, pageNum)
   renderCitationOverlayLayer(textLayerDiv, pageNum)
   renderFigureRefOverlayLayer(textLayerDiv, pageNum)
+  renderDirectFigureTriggers(textLayerDiv, pageNum)
 
   // Keep existing memo cards mounted through fit/zoom rerenders so focus, DOM
   // state and keyboard actions survive. Recalculate their connector geometry.
@@ -17457,6 +17460,152 @@ function updateDirectEquationHover(e) {
   }
 }
 
+function renderDirectFigureTriggers(textLayerDiv, pageNum) {
+  const pageWrapper = textLayerDiv?.closest('.pdf-page-wrapper')
+  if (!pageWrapper) return
+  const overlay = getOrCreateOverlay(pageWrapper)
+  overlay.querySelectorAll('.pdf-figure-region').forEach(el => {
+    if (el === activeHoveredFigureRegion) activeHoveredFigureRegion = null
+    el.remove()
+  })
+  if (!state.currentDocId) return
+
+  const figures = collectDirectFigureTargets(state.documentImages, pageNum)
+  if (!figures.length) return
+
+  const frag = document.createDocumentFragment()
+  for (const target of figures) {
+    const kind = figureTargetKind(target)
+    const key = figureTargetKey(target)
+    const region = document.createElement('div')
+    region.className = 'pdf-figure-region'
+    if (target.top < 4.5) region.classList.add('is-near-top')
+    region.dataset.kind = kind
+    region.dataset.figPage = String(pageNum)
+    region.dataset.figKey = key
+    region.style.left = `${target.left}%`
+    region.style.top = `${target.top}%`
+    region.style.width = `${target.width}%`
+    region.style.height = `${target.height}%`
+
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'pdf-figure-explain-btn'
+    const btnLabel = kind === 'table'
+      ? t('viewer:figureExplanation.explainTableBtn')
+      : t('viewer:figureExplanation.explainFigureBtn')
+    const ariaLabel = t('viewer:figureExplanation.explainTargetAria', { label: target.label })
+    btn.setAttribute('aria-label', ariaLabel)
+    btn.title = ariaLabel
+    btn.dataset.figPage = String(pageNum)
+    btn.dataset.figKey = key
+    btn.innerHTML = `${icon('sparkles', 12, 'aria-hidden="true"')}<span>${escapeHtml(btnLabel)}</span>`
+    btn.addEventListener('pointerdown', event => {
+      event.stopPropagation()
+    })
+    btn.addEventListener('mousedown', event => {
+      event.stopPropagation()
+    })
+    btn.addEventListener('click', event => {
+      event.preventDefault()
+      event.stopPropagation()
+      window.getSelection()?.removeAllRanges()
+      hideSelectionMenu()
+      globalAnalyticsTracker.trackInteraction(kind === 'table' ? 'tableClick' : 'figureClick', pageNum)
+      showFigurePreviewTooltip([target], btn, { focus: true, forceExplain: true })
+    })
+    region.appendChild(btn)
+    frag.appendChild(region)
+  }
+  overlay.appendChild(frag)
+
+  // Rebind open preview anchors if late image metadata replaced this page's figure/table buttons.
+  for (const preview of [...pinnedFigurePreviews, figurePreviewTooltipEl]) {
+    const previous = preview?.previewAnchor
+    if (!previous || previous.isConnected || !previous.classList?.contains('pdf-figure-explain-btn')) continue
+    if (Number(previous.dataset.figPage) !== pageNum) continue
+    const replacement = overlay.querySelector(`.pdf-figure-explain-btn[data-fig-key="${CSS.escape(previous.dataset.figKey || '')}"]`)
+      || overlay.querySelector('.pdf-figure-explain-btn')
+    if (!replacement) continue
+    preview.previewAnchor = replacement
+    if (figurePreviewBoxEl === previous) {
+      figurePreviewBoxEl = replacement
+      replacement.setAttribute('aria-expanded', 'true')
+    }
+  }
+}
+
+let activeHoveredFigureRegion = null
+function clearHoveredFigureRegion() {
+  if (activeHoveredFigureRegion) {
+    activeHoveredFigureRegion.classList.remove('is-hovered')
+    activeHoveredFigureRegion = null
+  }
+}
+
+function figureRegionAtPoint(pageWrapper, x, y) {
+  let best = null
+  let bestArea = Infinity
+  for (const region of pageWrapper.querySelectorAll('.pdf-figure-region')) {
+    const rect = region.getBoundingClientRect()
+    if (x >= rect.left - 4 && x <= rect.right + 4 && y >= rect.top - 4 && y <= rect.bottom + 4) {
+      const area = rect.width * rect.height
+      if (area < bestArea) {
+        bestArea = area
+        best = region
+      }
+    }
+  }
+  return best
+}
+
+function updateDirectFigureHover(e) {
+  if (state.isSelectionDragging || viewerScrollContainer?.classList.contains('crop-mode')) {
+    clearHoveredFigureRegion()
+    return
+  }
+  const directBtn = e.target?.closest?.('.pdf-figure-explain-btn')
+  if (directBtn) {
+    clearHoveredEquationRegion()
+    const region = directBtn.closest('.pdf-figure-region')
+    if (region && region !== activeHoveredFigureRegion) {
+      clearHoveredFigureRegion()
+      region.classList.add('is-hovered')
+      activeHoveredFigureRegion = region
+    }
+    return
+  }
+  if (activeHoveredEquationRegion) {
+    clearHoveredFigureRegion()
+    return
+  }
+  const pageWrapper = e.target?.closest?.('.pdf-page-wrapper')
+  if (!pageWrapper) {
+    clearHoveredFigureRegion()
+    return
+  }
+  let matched = figureRegionAtPoint(pageWrapper, e.clientX, e.clientY)
+  if (!matched && activeHoveredFigureRegion && activeHoveredFigureRegion.closest('.pdf-page-wrapper') === pageWrapper) {
+    const rect = activeHoveredFigureRegion.getBoundingClientRect()
+    if (
+      e.clientX >= rect.left - 4 && e.clientX <= rect.right + 4
+      && e.clientY >= rect.top - 30 && e.clientY <= rect.bottom + 4
+    ) {
+      matched = activeHoveredFigureRegion
+    }
+  }
+  if (matched !== activeHoveredFigureRegion) {
+    clearHoveredFigureRegion()
+    if (matched) {
+      const visible = pageCoordinates(matched).rectToLocal(viewerScrollContainer.getBoundingClientRect())
+      const maxTop = Math.max(2, matched.offsetHeight - 28)
+      matched.style.setProperty('--visible-top', `${Math.min(visible.top + 8, maxTop)}px`)
+      matched.classList.add('is-hovered')
+      activeHoveredFigureRegion = matched
+    }
+  }
+}
+
 // ── Figure/Table/Equation 참조 호버 미리보기 툴팁 ──────────
 let figurePreviewTooltipEl = null
 let figurePreviewHideTimer = null
@@ -17686,7 +17835,13 @@ function getOrCreateFigurePreviewTooltip() {
     onChange: items => renderFigureExplanations(el, items, {
       t,
       targetLang: getTranslationOptions().targetLang,
-      run: (key, force) => el.explanationController.run(key, force),
+      run: (key, force) => {
+        if (el === figurePreviewTooltipEl && !pinnedFigurePreviews.has(el)) {
+          figurePreviewClickOpened = true
+          if (figurePreviewHideTimer) { clearTimeout(figurePreviewHideTimer); figurePreviewHideTimer = null }
+        }
+        return el.explanationController.run(key, force)
+      },
       reposition: () => {
         if (el === figurePreviewTooltipEl && !pinnedFigurePreviews.has(el)) positionFigurePreviewTooltip()
       },
@@ -17857,7 +18012,8 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false, forceEx
     getFigureExplanationMode(state.currentDocumentMode) === 'auto'
     || Boolean(state.documentHasFigureExplanations)
   )
-  const shouldExplain = autoExplainOnHover || showCachedOnly
+  const manualOnly = !autoExplainOnHover && !showCachedOnly
+  const hasDoc = Boolean(state.currentDocId)
   itemsEl.innerHTML = targets.map((target, idx) => {
     const displayLabel = displayLabelFor(target)
     const itemKind = figureTargetKind(target)
@@ -17871,7 +18027,7 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false, forceEx
         </div>
         ${target.caption ? '<div class="figure-preview-tooltip-caption"></div>' : ''}
       </button>
-      ${shouldExplain && isExplainableFigureTarget(target) ? `<div class="figure-preview-ai-slot" data-figure-key="${escapeHtml(figureTargetKey(target))}"></div>` : ''}
+      ${hasDoc && isExplainableFigureTarget(target) ? `<div class="figure-preview-ai-slot" data-figure-key="${escapeHtml(figureTargetKey(target))}"></div>` : ''}
     </div>
   `
   }).join('')
@@ -17882,7 +18038,7 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false, forceEx
   })
 
   tooltip.classList.remove('hidden')
-  if (shouldExplain && state.currentDocId) {
+  if (hasDoc) {
     const eligible = targets.filter(isExplainableFigureTarget)
     if (eligible.length) {
       tooltip.explanationController?.open(
@@ -17891,6 +18047,7 @@ async function showFigurePreviewTooltip(targets, boxEl, { focus = false, forceEx
         {
           delay: forceExplain || focus || state.figureOverlayTrigger === 'click' ? 0 : 500,
           cacheOnly: showCachedOnly,
+          manual: manualOnly,
         },
       )
     } else {
@@ -17928,6 +18085,7 @@ function scheduleFigurePreviewTooltipHide() {
 document.addEventListener('scroll', event => {
   if (figurePreviewTooltipEl?.contains(event.target)) return
   clearHoveredEquationRegion()
+  clearHoveredFigureRegion()
   if (figurePreviewTooltipEl && !figurePreviewTooltipEl.classList.contains('hidden')) hideFigurePreviewTooltip()
 }, true)
 
@@ -17935,7 +18093,7 @@ document.addEventListener('pointerdown', event => {
   if (
     figurePreviewTooltipEl?.contains(event.target)
     || figurePreviewBoxEl?.contains(event.target)
-    || event.target?.closest?.('.pdf-equation-explain-btn')
+    || event.target?.closest?.('.pdf-equation-explain-btn, .pdf-figure-explain-btn')
   ) return
   hideFigurePreviewTooltip()
 })
@@ -18074,8 +18232,9 @@ function getOrCreateCitationTooltip() {
     <div class="citation-tooltip-result hidden"></div>
     <div class="citation-tooltip-scholar-results hidden"></div>
     <div class="citation-tooltip-actions">
-      <button type="button" class="citation-tooltip-action-btn citation-tooltip-resolve-btn">${icon('search', 12, 'style="vertical-align:-2px;margin-right:4px"')}${escapeHtml(t('viewer:citationTooltip.findSourceLink'))}</button>
-      <button type="button" class="citation-tooltip-action-btn citation-tooltip-scholar-btn">${icon('externalLink', 12, 'style="vertical-align:-2px;margin-right:4px"')}${escapeHtml(t('viewer:citationTooltip.searchScholar'))}</button>
+      <button type="button" class="citation-tooltip-action-btn citation-tooltip-rank-btn" hidden></button>
+      <button type="button" class="citation-tooltip-action-btn citation-tooltip-resolve-btn"></button>
+      <button type="button" class="citation-tooltip-action-btn citation-tooltip-scholar-btn"></button>
     </div>
   `
   document.body.appendChild(el)
@@ -18102,6 +18261,7 @@ function getOrCreateCitationTooltip() {
     hideCitationTooltip()
     trigger?.focus()
   })
+  el.querySelector('.citation-tooltip-rank-btn').addEventListener('click', () => { void referenceRankingController.run() })
   el.querySelector('.citation-tooltip-resolve-btn').addEventListener('click', (e) => {
     e.stopPropagation()
     resolveCitationTooltip()
@@ -18168,7 +18328,8 @@ function renderCitationTooltipRanking() {
     referenceRankingController.getState(), {
       t,
       targetLang: referenceRankingLanguage || getTranslationOptions().targetLang,
-      onRun: referenceRankingController.run, onAnalyze: referenceRankingController.analyze, reposition: positionCitationTooltip,
+      runButton: citationTooltipEl.querySelector('.citation-tooltip-rank-btn'),
+      onAnalyze: referenceRankingController.analyze, reposition: positionCitationTooltip,
     })
 }
 
@@ -18201,10 +18362,10 @@ function showCitationTooltip(docId, refKeys, refMap, boxEl, { focus = false } = 
   scholarResultsEl.innerHTML = ''
   const resolveBtn = tooltip.querySelector('.citation-tooltip-resolve-btn')
   resolveBtn.disabled = false
-  resolveBtn.innerHTML = `${icon('search', 12, 'style="vertical-align:-2px;margin-right:4px"')}${escapeHtml(t('viewer:citationTooltip.findSourceLink'))}`
+  setCitationAction(resolveBtn, 'search', t('viewer:referenceRanking.resolve'), t('viewer:citationTooltip.findSourceLink'))
   const scholarBtn = tooltip.querySelector('.citation-tooltip-scholar-btn')
   const scholarLabel = refKeys.length > 1 ? t('viewer:citationTooltip.searchScholarEach') : t('viewer:citationTooltip.searchScholar')
-  scholarBtn.innerHTML = `${icon('externalLink', 12, 'style="vertical-align:-2px;margin-right:4px"')}${escapeHtml(scholarLabel)}`
+  setCitationAction(scholarBtn, 'graduationCap', 'Scholar', scholarLabel)
   const buildHoverRefEntries = () => {
     const rankedItems = referenceRankingController.getState().items || {}
     return citationTooltipReferences.map(ref => ({
@@ -18253,7 +18414,7 @@ async function resolveCitationTooltip() {
     citationTooltipReferences.map(ref => ref.key).join('\u0000') === requestedRefs.map(ref => ref.key).join('\u0000')
 
   resolveBtn.disabled = true
-  resolveBtn.innerHTML = `${icon('refreshCw', 12, 'style="vertical-align:-2px;margin-right:4px"')}찾는 중…`
+  setCitationAction(resolveBtn, 'refreshCw', t('viewer:referenceRanking.resolving'), t('viewer:citationTooltip.findSourceLink'), 'class="spin"')
 
   try {
     const results = await Promise.all(requestedRefs.map(async ref => {
@@ -18294,7 +18455,7 @@ async function resolveCitationTooltip() {
   } finally {
     if (!isCurrentRequest()) return
     resolveBtn.disabled = false
-    resolveBtn.innerHTML = `${icon('search', 12, 'style="vertical-align:-2px;margin-right:4px"')}다시 찾기`
+    setCitationAction(resolveBtn, 'search', t('viewer:referenceRanking.resolve'), t('viewer:citationTooltip.findSourceLink'))
     positionCitationTooltip()
   }
 }
@@ -18782,7 +18943,7 @@ document.addEventListener('copy', (e) => {
 });
 
 document.addEventListener('mousedown', (e) => {
-  if (e.target.closest('.pdf-equation-explain-btn')) return;
+  if (e.target.closest('.pdf-equation-explain-btn, .pdf-figure-explain-btn')) return;
   state.isSelectionDragging = true;
   if (viewerScrollContainer) {
     viewerScrollContainer.classList.add('selection-dragging');
@@ -20094,8 +20255,8 @@ function startDwellSelection(pageNum, sentenceRange) {
   sentenceHoverTimer = setTimeout(() => {
     sentenceHoverTimer = null
     if (state.isSelectionDragging) return
-    // 수식 위에서는 문장 메뉴가 '수식 설명' 버튼을 덮으므로 띄우지 않는다.
-    if (activeHoveredEquationRegion) { dwellInterrupted = true; return }
+    // 수식·그림·표 위에서는 문장 메뉴가 직접 설명 버튼을 덮으므로 띄우지 않는다.
+    if (activeHoveredEquationRegion || activeHoveredFigureRegion) { dwellInterrupted = true; return }
     const selection = window.getSelection()
     if (selection && !selection.isCollapsed) return
 
@@ -20143,6 +20304,7 @@ if (viewerScrollContainer) {
     // 번역 패널 호버는 mouseover로 처리됨 (기존 trans-sentence 방식 유지)
     if (e.target.closest('.trans-page-block')) {
       clearHoveredEquationRegion()
+      clearHoveredFigureRegion()
       const element = e.target.closest('.trans-sentence')
       if (element) {
         focusModeController.focus(translationFocusRef(Number(element.dataset.page), Number(element.dataset.sentenceIdx), element, e))
@@ -20153,6 +20315,7 @@ if (viewerScrollContainer) {
 
     // PDF textLayer 위 문장 감지
     updateDirectEquationHover(e);
+    updateDirectFigureHover(e);
     const referenceMarker = e.target.closest('.citation-marker-box, .figure-ref-marker-box')
     if (referenceMarker && focusModeController.settings.enabled) {
       prepareFocusPreview(referenceMarker)
@@ -20300,6 +20463,7 @@ if (viewerScrollContainer) {
   });
   viewerScrollContainer.addEventListener('mouseleave', () => {
     clearHoveredEquationRegion()
+    clearHoveredFigureRegion()
     // 지나친 문장의 드웰이 남아 있으면 마우스가 옮겨 간 미리보기 뒤에 문장 메뉴가 뜬다.
     if (sentenceHoverTimer) { clearTimeout(sentenceHoverTimer); sentenceHoverTimer = null; dwellInterrupted = true }
   });

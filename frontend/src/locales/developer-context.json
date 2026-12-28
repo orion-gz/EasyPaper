@@ -8766,6 +8766,18 @@
   "viewer:figureExplanation.explainEquationAria": {
     "description": "Accessible aria-label and tooltip for the direct PDF equation explanation button ({{label}} is e.g. Equation 3 or Equation)."
   },
+  "viewer:figureExplanation.explainFigureBtn": {
+    "description": "Compact hover pill button label shown at the corner of a labeled figure directly on a PDF page."
+  },
+  "viewer:figureExplanation.explainTableBtn": {
+    "description": "Compact hover pill button label shown at the corner of a labeled table directly on a PDF page."
+  },
+  "viewer:figureExplanation.explainManualBtn": {
+    "description": "Manual trigger button shown inside the reference preview tooltip when auto-explain is off and no explanation is displayed yet."
+  },
+  "viewer:figureExplanation.explainTargetAria": {
+    "description": "Accessible aria-label and tooltip for manual or direct PDF figure/table/equation explanation buttons ({{label}} is e.g. Figure 1, Table 2, or Equation)."
+  },
   "viewer:source.aria": {
     "description": "Document source language"
   },
@@ -11492,6 +11504,9 @@
   },
   "viewer:figurePreview.loadFailed": {
     "description": "Error message displayed inside the figure/table/equation preview tooltip when rendering fails."
+  },
+  "viewer:citationTooltip.analyzeValue": {
+    "description": "Very short label under an icon in the citation hover tooltip's action bar (about 60px wide). Ranks how worthwhile the cited papers are to read; the full wording is referenceRanking.runFromPreview."
   },
   "viewer:citationTooltip.findSourceLink": {
     "description": "Button label in the citation hover tooltip to look up the original source paper link."
