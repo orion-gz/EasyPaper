@@ -9,6 +9,7 @@ import hashlib
 from http.cookies import CookieError, SimpleCookie
 import json
 import logging
+import os
 import re
 from pathlib import Path
 import socket
@@ -58,6 +59,21 @@ def upstream_headers(request, target):
         cookie['session_token'] = token
         headers['cookie'] = cookie.output(header='', sep='').strip()
     return headers
+
+
+def loopback_socket(port):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if os.name == 'posix':
+            # Closed UI connections hold the saved port in TIME_WAIT for up to a
+            # minute, which is longer than an app update takes to restart. Windows
+            # does not need this, and there it would allow sharing a live port.
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(('127.0.0.1', port))
+    except OSError:
+        sock.close()
+        raise
+    return sock
 
 
 class GatewayServer(uvicorn.Server):
@@ -337,23 +353,21 @@ class DesktopConnections:
             raise HTTPException(409, 'The saved connection port is in use by this app. Restart EasyPaper and retry.')
         if not isinstance(preferred, int) or not 1024 <= preferred <= 65535:
             preferred = 0
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
-            sock.bind(('127.0.0.1', preferred))
+            sock = loopback_socket(preferred)
             if not preferred:
                 reserved = set(self.config['ports'].values()) | {self.local_port}
                 for _ in range(100):
                     if sock.getsockname()[1] not in reserved:
                         break
                     sock.close()
-                    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                    sock.bind(('127.0.0.1', 0))
+                    sock = loopback_socket(0)
                 else:
+                    sock.close()
                     raise OSError('No unused connection origin available')
         except OSError:
             # Never silently reuse another origin: it may contain another
             # server's browser data. Let the user free the saved port and retry.
-            sock.close()
             raise HTTPException(409, f'Connection port {preferred} is in use. Close the other application and retry.')
         sock.listen(128)
         sock.setblocking(False)
