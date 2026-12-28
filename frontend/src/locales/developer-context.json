@@ -12872,5 +12872,62 @@
   },
   "settings:notLoadedNotSaved": {
     "description": "Error toast when a setting is changed before the stored settings could be loaded; nothing was saved."
+  },
+  "onboarding:tour": {
+    "description": "Last step of first-run setup. Button that opens the feature tour."
+  },
+  "onboarding:features.title": {
+    "description": "Title of the feature tour that new users see after setup."
+  },
+  "onboarding:features.stepperAria": {
+    "description": "Accessible label of the list of slides in the feature tour."
+  },
+  "onboarding:features.viewerTitle": {
+    "description": "Feature tour. Title of the sentence-aligned reader slide."
+  },
+  "onboarding:features.viewerText": {
+    "description": "Feature tour. Text of the sentence-aligned reader slide."
+  },
+  "onboarding:features.chatTitle": {
+    "description": "Feature tour. Title of the AI chat slide."
+  },
+  "onboarding:features.chatText": {
+    "description": "Feature tour. Text of the AI chat slide."
+  },
+  "onboarding:features.annotateTitle": {
+    "description": "Feature tour. Title of the highlights and memos slide."
+  },
+  "onboarding:features.annotateText": {
+    "description": "Feature tour. Text of the highlights and memos slide."
+  },
+  "onboarding:features.moreTitle": {
+    "description": "Feature tour. Title of the last slide, a list of further features."
+  },
+  "onboarding:features.moreText": {
+    "description": "Feature tour. Text of the last slide. Names the settings tab (settings:categoryInfo) and its button (onboarding:restart)."
+  },
+  "onboarding:features.moreMaps": {
+    "description": "Feature tour list. Names must match navigation:graph and navigation:whiteboard."
+  },
+  "onboarding:features.moreMapsText": {
+    "description": "Feature tour list. Text of the research graph and whiteboard entry."
+  },
+  "onboarding:features.moreVisualsText": {
+    "description": "Feature tour list. Text below onboarding:update.sandboxTitle."
+  },
+  "onboarding:features.moreImport": {
+    "description": "Feature tour list. Title of the import entry."
+  },
+  "onboarding:features.moreImportText": {
+    "description": "Feature tour list. Text of the import entry."
+  },
+  "onboarding:features.moreZoteroText": {
+    "description": "Feature tour list. Text below onboarding:update.zoteroTitle. Names the settings tab settings:categoryIntegrations."
+  },
+  "onboarding:features.moreBackup": {
+    "description": "Feature tour list. Title of the backup entry."
+  },
+  "onboarding:features.moreBackupText": {
+    "description": "Feature tour list. Text of the backup entry. Names the settings tab settings:categoryDataSystem."
   }
 }

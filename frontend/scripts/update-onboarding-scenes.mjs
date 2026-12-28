@@ -392,7 +392,16 @@ const viewer = {
     await move.click(page.locator('.doc-card[data-id="doc_attention"] .doc-open-btn'))
     const view = reader(page)
     await view.locator('.trans-sentence[data-page="1"]').first().waitFor({ timeout: 20000 })
-    await page.waitForTimeout(1800)
+    await page.waitForTimeout(1200)
+    const scroll = async steps => {
+      for (let step = 0; step < steps; step += 1) {
+        await page.mouse.wheel(0, 55)
+        await page.waitForTimeout(40)
+      }
+    }
+    // Lift the abstract above the floating toolbar, which would cover its translation.
+    await scroll(4)
+    await page.waitForTimeout(700)
     // Hover abstract sentences in the translation, then in the PDF: both sides light up together.
     for (const index of [3, 5, 7]) {
       await glideToSentence(page, view.locator(`.trans-sentence[data-page="1"][data-sentence-idx="${index}"]`).first())
@@ -401,10 +410,7 @@ const viewer = {
     await move.glide(view.locator('.textLayer span', { hasText: 'Experiments on two machine' }).first(), 30)
     await page.waitForTimeout(1400)
     // Scroll one page down and point at a sentence of the introduction; this frame becomes the poster.
-    for (let step = 0; step < 7; step += 1) {
-      await page.mouse.wheel(0, 110)
-      await page.waitForTimeout(70)
-    }
+    await scroll(10)
     await page.waitForTimeout(900)
     await glideToSentence(page, view.locator('.trans-sentence[data-page="2"][data-sentence-idx="3"]').first())
     await page.waitForTimeout(2200)
@@ -470,6 +476,10 @@ const annotate = {
   async prepare(page) {
     await collapseSidebar(page)
     await openAttention(page)
+    // Lift the abstract, so the memo opens above the toolbar and the window's edge. Over the PDF, since the
+    // translation scrolls by itself.
+    await page.mouse.move(300, 420)
+    await page.mouse.wheel(0, 220)
     await page.waitForTimeout(1500)
   },
   async play(page, move, data) {
@@ -1453,5 +1463,5 @@ export function installStreams(streams) {
 }
 
 export const scenes = { viewer, chat, annotate, whiteboard, graph, paper2code, a2ui, explain, related, cite, zotero, brief, search, writing, sandbox, strength, formula, zoom }
-// The in-app update tour uses these; --site records every scene.
-export const ONBOARDING_SCENES = ['brief', 'search', 'writing', 'related', 'cite', 'zotero', 'a2ui', 'explain', 'whiteboard', 'graph', 'paper2code', 'chat', 'sandbox', 'zoom', 'formula', 'strength']
+// The in-app tours use these; --site records every scene.
+export const ONBOARDING_SCENES = ['viewer', 'annotate', 'brief', 'search', 'writing', 'related', 'cite', 'zotero', 'a2ui', 'explain', 'whiteboard', 'graph', 'paper2code', 'chat', 'sandbox', 'zoom', 'formula', 'strength']

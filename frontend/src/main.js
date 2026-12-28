@@ -92,7 +92,7 @@ import { createWorkspaceModeController } from "./workspaceModeController.js"
 import { getModeSetting, normalizeSettingsMode, setModeSetting } from './modeSettings.js'
 import { FocusModeController, isFocusKeyboardExcluded, visibleFocusRects } from './focusMode.js'
 import { parseStructuredVocabulary, renderStructuredVocabulary } from "./vocabularyView.js"
-import { defaultDocumentType, loadDocumentTypeOptions, saveDocumentTypeOptions, CURRENT_ONBOARDING_VERSION, ONBOARDING_VERSION_KEY, CURRENT_UPDATE_ONBOARDING_VERSION, UPDATE_ONBOARDING_VERSION_KEY } from "./documentModes.js"
+import { defaultDocumentType, loadDocumentTypeOptions, saveDocumentTypeOptions, CURRENT_ONBOARDING_VERSION, ONBOARDING_VERSION_KEY, CURRENT_UPDATE_ONBOARDING_VERSION, UPDATE_ONBOARDING_VERSION_KEY, FEATURE_TOUR_PENDING_KEY } from "./documentModes.js"
 import DOMPurify from 'dompurify'
 import { mountArticleViewer } from './articleViewer.js'
 import { uploadPDF, importURL, getArticleAPI, checkHealth, streamTranslation, getJobStatus, getPageTranslation, loginAPI, logoutAPI, checkAuthAPI, changeCredentialsAPI, getSkipLoginAPI, setSkipLoginAPI, getSystemSettingsAPI, saveSystemSettingsAPI, restartJobAPI, streamPullModelAPI, deleteModelAPI, clearTranslationCacheAPI, clearPagesCacheAPI, clearSingleDocCacheAPI, cancelJobAPI, triggerSystemUpdateAPI, getSystemUpdateStatusAPI, checkForUpdateAPI, streamPageInsightAPI, getOllamaStatusAPI, streamInstallOllamaAPI, fetchCliAvailability, getUpdateCheckConfigAPI, setUpdateCheckConfigAPI, getPostUpdateNoticeAPI, getUpdateDeveloperCommentAPI, getFullChangelogAPI, listConversationsAPI, fetchPdfParsersInfoAPI, installPdfParserAPI, uninstallPdfParserAPI, fetchDocumentTypesAPI, getWorkspaceSettingsAPI, patchWorkspaceSettingsAPI, patchDocumentClassificationAPI, getDocumentClassificationAPI, confirmDocumentClassificationAPI, estimateInsightJobAPI, startInsightJobAPI, getInsightJobStatusAPI, cancelInsightJobAPI, getLanguagesAPI, getLanguageSettingsAPI, saveLanguageSettingsAPI, getGlossaryAPI, saveGlossaryAPI, patchDocumentLanguagesAPI, patchDocumentProcessingPolicyAPI, retryDocumentTaskAPI, cancelDocumentTaskAPI, createReparsePreviewAPI, getReparsePreviewAPI, applyReparsePreviewAPI, getDocumentChaptersAPI, getChapterSummaryAPI, getFullSummaryEstimateAPI, startFullSummaryAPI, getFullSummaryStatusAPI } from './api.js'
@@ -1197,7 +1197,7 @@ async function maybeShowOnboarding(force = false) {
   if (!onboardingController) {
     const { createOnboarding } = await import('./onboarding.js')
     onboardingController = createOnboarding({
-      openOverlayModal, closeOverlayModal, refreshSystemSettings,
+      openOverlayModal, closeOverlayModal, refreshSystemSettings, showFeatureTour,
       providerConfig: PROVIDER_CONFIG,
       onWorkspaceSelected: async (mode) => {
         await patchWorkspaceSettingsAPI({ preferred_workspace_mode: mode })
@@ -1214,22 +1214,32 @@ $('restart-onboarding')?.addEventListener('click', () => {
   maybeShowOnboarding(true)
 })
 
-// 업데이트 온보딩(새 기능 소개)도 아직 보지 않은 버전일 때만 별도 청크로 로드한다.
+// 기능 둘러보기(신규 사용자)와 업데이트 온보딩(기존 사용자의 새 기능 소개)은 같은 창을 쓴다. 업데이트 온보딩도 아직 보지 않은 버전일 때만 별도 청크로 로드한다.
 let updateOnboardingController = null
 // 업데이트 완료 안내가 떠 있으면 그 창을 닫은 뒤 새 기능 소개를 이어서 띄운다.
 let afterUpdateCompleteClosed = null
 
-async function maybeShowUpdateOnboarding(force = false) {
-  // The Settings button (force) replays this release's slides only.
-  const seen = force ? CURRENT_UPDATE_ONBOARDING_VERSION - 1 : Number(localStorage.getItem(UPDATE_ONBOARDING_VERSION_KEY) || 0)
-  if (seen >= CURRENT_UPDATE_ONBOARDING_VERSION) return
+async function loadUpdateOnboarding() {
   if (!updateOnboardingController) {
     const { createUpdateOnboarding } = await import('./updateOnboarding.js')
     updateOnboardingController = createUpdateOnboarding({
       openOverlayModal, closeOverlayModal, getMode: () => workspaceModeController.getMode(),
     })
   }
-  updateOnboardingController.show(seen)
+  return updateOnboardingController
+}
+
+async function showFeatureTour() {
+  const tour = await loadUpdateOnboarding()
+  localStorage.removeItem(FEATURE_TOUR_PENDING_KEY)
+  tour.showFeatures(() => $('file-input').click())
+}
+
+async function maybeShowUpdateOnboarding(force = false) {
+  // The Settings button (force) replays this release's slides only.
+  const seen = force ? CURRENT_UPDATE_ONBOARDING_VERSION - 1 : Number(localStorage.getItem(UPDATE_ONBOARDING_VERSION_KEY) || 0)
+  if (seen >= CURRENT_UPDATE_ONBOARDING_VERSION) return
+  ;(await loadUpdateOnboarding()).show(seen)
 }
 
 $('restart-update-onboarding')?.addEventListener('click', () => {
@@ -4774,14 +4784,19 @@ async function checkAuthentication() {
       return
     }
     await refreshSystemSettings()
-    // 첫 온보딩을 띄운 실행에서는 새 기능 소개를 다음 실행으로 미룬다.
+    // 첫 온보딩을 띄운 실행에서는 다른 소개를 자동으로 띄우지 않는다.
     const firstRunShown = await maybeShowOnboarding()
-    // 신규 사용자는 직전 버전의 소개를 본 것으로 둔다. 다음 실행에는 이번 버전의 새 기능만 보고,
-    // 예전 버전에서 올라온 기존 사용자만 그동안 쌓인 소개를 모두 본다.
+    // 신규 사용자는 변경점 대신 전체 기능 둘러보기를 본다. 설정을 마칠 때 열지 않았으면 다음 실행에 띄운다.
+    // 예전 버전에서 올라온 기존 사용자만 그동안 쌓인 새 기능 소개를 모두 본다.
     if (firstRunShown && localStorage.getItem(UPDATE_ONBOARDING_VERSION_KEY) === null) {
-      localStorage.setItem(UPDATE_ONBOARDING_VERSION_KEY, String(CURRENT_UPDATE_ONBOARDING_VERSION - 1))
+      localStorage.setItem(UPDATE_ONBOARDING_VERSION_KEY, String(CURRENT_UPDATE_ONBOARDING_VERSION))
+      localStorage.setItem(FEATURE_TOUR_PENDING_KEY, '1')
     }
-    const showUpdateOnboarding = () => { if (!firstRunShown) maybeShowUpdateOnboarding() }
+    const showUpdateOnboarding = () => {
+      if (firstRunShown) return
+      if (localStorage.getItem(FEATURE_TOUR_PENDING_KEY)) showFeatureTour()
+      else maybeShowUpdateOnboarding()
+    }
     lastKnownServerBootId = auth.boot_id || lastKnownServerBootId
     systemUpdateAllowed = !isTauriDesktop && auth.is_admin !== false && auth.system_update_supported !== false
     if (systemUpdateSection) {
