@@ -189,6 +189,26 @@ def test_gateway_origins_are_persistent_and_separate(manager):
     asyncio.run(scenario())
 
 
+def test_quick_restart_keeps_remote_connection(manager):
+    # An app update restarts the backend while the closed UI connection is still in TIME_WAIT.
+    async def scenario():
+        port = await manager.ensure_gateway(TARGET)
+        manager.config.update(enabled=True, server_url=TARGET, onboarded=True)
+        manager.save()
+        async with httpx.AsyncClient(trust_env=False) as client:
+            assert (await client.get(f'http://127.0.0.1:{port}/')).status_code == 200
+            await manager.close()
+        restored = DesktopConnections(manager.app, manager.config_path, 8000)
+        try:
+            await restored.start()
+            assert restored.config_error is None
+            assert restored.config['enabled']
+            assert restored.config['ports'][TARGET] == port
+        finally:
+            await restored.close()
+    asyncio.run(scenario())
+
+
 def test_occupied_saved_port_does_not_switch_storage_origin(manager):
     with closing(socket.socket()) as blocker:
         blocker.bind(('127.0.0.1', 0))
