@@ -13,13 +13,14 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 from routers.upload import sessions, ensure_session, require_session_owner
 from services.ownership import require_owned_document, require_owned_documents
 from services.llm_client import AnswerRestart, claude_code_busy, ephemeral_session_id, live_tokens, resumed_evidence, stream_chat
+from services.chat_memory import Recalling, open_memory
 from services.document_outline import document_outline, sections_in_question
 from services.page_reading import PageReader, PagesRequested, reading_prompt, strip_requests
 from services.outside_papers import PAPER_LIST_RULE, outside_papers_note, parse_paper_lines, until_marker
 from services.page_context import PageState, build_page_context
 from services.conversations import (GRAPH_TARGET, add_conversation_docs, asked_again, compare_key, compare_target,
-                                    conversation_title, create_conversation, drop_messages_after, message_key,
-                                    require_conversation)
+                                    conversation_title, create_conversation, drop_messages_after,
+                                    legacy_conversation_id, message_key, require_conversation)
 from services.a2ui_protocol import (
     A2uiStreamSplitter,
     MAX_ACTION_CONTEXT_BYTES,
@@ -233,6 +234,8 @@ class ChatRequest(BaseModel):
     conversation_id: Optional[str] = Field(default=None, max_length=64)
     new_conversation: bool = False
     regenerate_message_id: Optional[int] = Field(default=None, ge=1)
+    # 다른 대화와 생성물을 찾아볼 수 있게 할지(services/chat_memory.py). 보내지 않는 클라이언트는 예전과 같다.
+    use_memory: bool = False
 
 
 class ScreenContext(BaseModel):
@@ -928,6 +931,9 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                     save_chat_quote_image(session_id, marker_match.group(1), data.image_base64)
                 except Exception as exc:
                     print(f"[chat_stream] quoted image save failed ({session_id}): {exc}")
+    memory = await open_memory(
+        current_user, latest_question, enabled=data.use_memory, provider=provider, open_ids=[session_id],
+        conversation_id=conversation["id"] if conversation else legacy_conversation_id(session_id))
 
     async def event_generator():
         if data.new_conversation and conversation:
@@ -962,17 +968,21 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 can_request=may_request_pages, sections=asked_sections)
 
             def ask(reading_header, turn_evidence, messages):
-                return live_tokens(stream_chat(
-                    system_prompt, messages, session_id=cli_key, page_image_b64=page_image,
-                    turn_header="\n\n".join(filter(None, [*turn_header, reading_header])), turn_evidence=turn_evidence,
+                return memory.answer(messages, lambda found, asked: live_tokens(stream_chat(
+                    system_prompt, asked, session_id=cli_key, page_image_b64=page_image,
+                    turn_header="\n\n".join(filter(None, [*turn_header, reading_header, found])), turn_evidence=turn_evidence,
                     page_image_page=rendered_page,
                     skills_catalog=skills_catalog, skills_catalog_version=skills_catalog_version,
-                ))
+                    memory_prompt=memory.prompt, memory_reminder=memory.reminder,
+                )), pages=reader.may_request)
 
             async for token in reader.answer(history_messages, ask):
                 if isinstance(token, PagesRequested):
                     evidence_pages.update({item["evidence_id"]: item["page_num"] for item in reader.evidence})
                     yield _sse("reading", {"pages": token.pages})
+                    continue
+                if isinstance(token, Recalling):
+                    yield _sse("recalling", {"words": token.words})
                     continue
                 if isinstance(token, AnswerRestart):
                     raw_output = shown = ""
@@ -997,6 +1007,7 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                 get_sent_evidence(cli_key, provider),
             )
             assistant_content, cited_evidence, verification = validate_evidence_citations(answer, evidence)
+            verification = memory.annotate(verification)
             for item in cited_evidence:
                 translated_page = db_get_translation(
                     session_id, int(item["page_num"]), fallback=True,
