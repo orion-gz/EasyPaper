@@ -55,7 +55,7 @@
   "prompt.missing": "Insert the source text before applying.",
   "labInitialPassword": "Initial password (blank generates automatically)",
   "labDelete": "Delete member",
-  "labDeleteConfirm": "Delete the member account {{username}}?",
+  "labDeleteConfirm": "Delete the member account {{username}}? Their documents and chats stay on the server, but nobody can open them in the app again. This also applies to a new account with the same name.",
   "labModeSettings": "Lab settings",
   "labInferenceSettings": "Shared inference",
   "labPersonalSettings": "Personal model",

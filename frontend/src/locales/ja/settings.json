@@ -55,7 +55,7 @@
   "prompt.missing": "適用する前に原文プレースホルダーを挿入してください。",
   "labInitialPassword": "初期パスワード（空欄で自動生成）",
   "labDelete": "メンバーを削除",
-  "labDeleteConfirm": "メンバーアカウント {{username}} を削除しますか？",
+  "labDeleteConfirm": "メンバーアカウント {{username}} を削除しますか？このメンバーの文書と会話はサーバーに残りますが、アプリで再び開くことはできません。同じ名前でアカウントを作り直しても同じです。",
   "labModeSettings": "Lab設定",
   "labInferenceSettings": "共有推論サーバー",
   "labPersonalSettings": "個人モデル",
