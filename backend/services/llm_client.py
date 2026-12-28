@@ -5,6 +5,7 @@ from services.usage_tracker import usage_labeled
 import asyncio
 import contextlib
 import functools
+import hashlib
 import httpx
 import inspect
 import json
@@ -597,21 +598,22 @@ def _build_claude_payload(
 
     cache_prompt puts prompt-cache breakpoints on the system prompt and on the
     message before the latest question, so the next turn reads system + history
-    from cache. Prefixes under the model's minimum (512-4096 tokens) just don't cache."""
+    from cache. Prefixes under the model's minimum (512-4096 tokens) just don't cache.
+    Every system message gets its own breakpoint, so a change in a later one keeps the earlier ones cached."""
     claude_messages = []
-    system_prompt = ""
+    system_prompts = []
     for msg in messages:
         if msg["role"] == "system":
-            system_prompt = msg["content"]
+            system_prompts.append(msg["content"])
         else:
             claude_messages.append({
                 "role": msg["role"],
                 "content": msg["content"],
             })
 
+    system_prompt = "\n\n".join(system_prompts)
     if cache_prompt:
-        if system_prompt:
-            system_prompt = [{"type": "text", "text": system_prompt, "cache_control": {"type": "ephemeral"}}]
+        system_prompt = [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}} for text in system_prompts if text]
         if len(claude_messages) >= 2 and claude_messages[-2]["content"]:
             prior = claude_messages[-2]
             blocks = prior["content"] if isinstance(prior["content"], list) else [{"type": "text", "text": prior["content"]}]
@@ -1283,6 +1285,34 @@ def _turn_context_block(header: str, evidence, already_sent: dict | None = None)
     return "\n\n".join(parts)
 
 
+def _memory_version(memory_prompt: str) -> str:
+    return hashlib.sha256(memory_prompt.encode("utf-8")).hexdigest()[:16] if memory_prompt else ""
+
+
+def _memory_turn(session_id: str, provider: str, memory_prompt: Optional[str], memory_reminder: str) -> str:
+    """이어 가는 CLI 대화에 이번에 보낼 기억 안내. 이미 받은 목차면 한 줄 알림만, 달라졌으면 전체를 다시 보낸다."""
+    if memory_prompt is None:
+        return ""
+    known = (get_provider_session_meta(session_id, provider) or {}).get("memory_version")
+    if (known or "") == _memory_version(memory_prompt):
+        return memory_reminder if memory_prompt else ""
+    if not memory_prompt:
+        return "(The reader turned memory off. Do not use the earlier list and do not ask for stored things.)"
+    return memory_prompt if known is None else f"(This list replaces the earlier one.)\n{memory_prompt}"
+
+
+def _record_memory(session_id: str, provider: str, memory_prompt: Optional[str]) -> None:
+    """방금 보낸 기억 안내를 장부에 적는다. 목차를 받은 적 없는 대화에는 "꺼짐"을 적지 않는다."""
+    if memory_prompt is None:
+        return
+    version = _memory_version(memory_prompt)
+
+    def update(meta: dict) -> None:
+        if version or "memory_version" in meta:
+            meta["memory_version"] = version
+    _update_provider_meta(session_id, provider, update)
+
+
 @usage_labeled(lambda args: args["usage_label"] or args["config_group"])
 @lab_scoped
 async def stream_chat(
@@ -1299,6 +1329,8 @@ async def stream_chat(
     context_key: str = "",
     skills_catalog: str = "",
     skills_catalog_version: str = "",
+    memory_prompt: Optional[str] = None,
+    memory_reminder: str = "",
 ) -> AsyncGenerator[str, None]:
     """
     논문 관련 질문 답변 결과를 스트리밍합니다. (선택된 AI Provider에 따름)
@@ -1314,6 +1346,10 @@ async def stream_chat(
 
     context_key는 사용자가 질문에서 뺀 문서 집합이다. CLI 세션은 한 번 받은 본문을 계속
     기억하므로, 이 값이 바뀌면 새 세션을 열어 지금 문서만 다시 보낸다.
+
+    memory_prompt는 다른 대화와 생성물을 찾아보는 규칙과 목차다(chat_memory). None이면 기억을 모르는
+    호출, ""이면 사용자가 끈 것이다. API에는 system 뒤에 매번 붙고, CLI 세션은 처음과 바뀔 때만 받는다.
+    그 사이 질문에는 memory_reminder 한 줄만 붙는다.
     """
     if config_group == "whiteboard":
         provider = get_whiteboard_provider()
@@ -1370,9 +1406,11 @@ async def stream_chat(
             and "[Skill queued:" not in (turn_header or "")
         )
         codex_reminder = _codex_turn_skills_reminder(skills_catalog) if needs_codex_reminder else ""
+        full_system = f"{system_prompt}\n\n{memory_prompt}" if memory_prompt else system_prompt
+        memory_turn = _memory_turn(session_id, provider, memory_prompt, memory_reminder)
 
         def cli_prompt(full: bool, already_sent: dict) -> str:
-            parts = [f"System instructions:\n{system_prompt}\n"] if full else []
+            parts = [f"System instructions:\n{full_system}\n"] if full else []
             if not full and needs_catalog_catchup:
                 parts.append(skills_catalog)
             block = _turn_context_block(turn_header, turn_evidence, already_sent)
@@ -1380,6 +1418,9 @@ async def stream_chat(
                 parts.append(block)
             if not full and codex_reminder:
                 parts.append(codex_reminder)
+            # 근거 본문 위에 두면 모델이 놓친다. 질문 바로 앞에 둔다.
+            if not full and memory_turn:
+                parts.append(memory_turn)
             if history_messages:
                 parts.append(f"User Question:\n{question}")
             return "\n".join(parts)
@@ -1414,6 +1455,7 @@ async def stream_chat(
                 provider,
                 lambda meta: meta.__setitem__("skills_catalog_version", skills_catalog_version),
             )
+        _record_memory(session_id, provider, memory_prompt)
         _add_sent_chars(session_id, provider, sent_chars)
         if turn_evidence:
             _record_sent_evidence(session_id, provider, turn_evidence)
@@ -1427,7 +1469,13 @@ async def stream_chat(
         history_messages = history_messages[:-1] + [
             {**history_messages[-1], "content": f"{block}\n\nUser Question:\n{question_text}"}
         ]
-    messages = [{"role": "system", "content": system_prompt}] + _recent_history(history_messages)
+    system_messages = [{"role": "system", "content": system_prompt}]
+    if memory_prompt and provider == "claude":
+        # 목차가 바뀌어도 앞의 system prompt는 캐시에서 읽게 따로 싣는다.
+        system_messages.append({"role": "system", "content": memory_prompt})
+    elif memory_prompt:
+        system_messages[0]["content"] += f"\n\n{memory_prompt}"
+    messages = system_messages + _recent_history(history_messages)
 
     effort_kwargs = {"effort_override": effort_override} if effort_override is not None else {}
 
