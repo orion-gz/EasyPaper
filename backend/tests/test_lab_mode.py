@@ -54,6 +54,23 @@ def test_disabled_mode_and_member_admin_denial(environment):
     assert client.get('/api/auth/me').status_code == 403
 
 
+def test_renaming_the_master_keeps_the_account_and_ends_its_sessions(environment, monkeypatch):
+    import config
+    from routers import auth
+    client, master = environment
+    client.app.include_router(auth.router, prefix='/api')
+    monkeypatch.setattr(auth, 'update_credentials_in_env', lambda username, _: monkeypatch.setattr(config, 'APP_USERNAME', username))
+    before, session = lab.account(master), create_session_token(master)
+
+    body = {'current_password': 'master-secret', 'new_username': 'renamed', 'new_password': 'another-secret'}
+    assert client.post('/api/auth/change-credentials', json=body).status_code == 200
+
+    after = lab.account('renamed')
+    assert (after['id'], after['session_version']) == (before['id'], before['session_version'] + 1)
+    assert lab.account(master) is None
+    assert not verify_session_token(session)
+
+
 def test_cache_salt_scope_and_personal_configuration(environment):
     client, master = environment
     client.post('/api/lab/users', json={'username': 'alice'})

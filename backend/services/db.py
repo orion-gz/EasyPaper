@@ -1106,36 +1106,22 @@ def update_user_credentials(old_username: str, new_username: str, new_password_h
                 (new_username, new_password_hash, old_username)
             )
             # 사용자별 데이터 테이블은 SQLite의 ON UPDATE CASCADE에 의존하지
-            # 않고 같은 트랜잭션에서 명시적으로 함께 갱신한다. 그렇지 않으면
-            # 아이디 변경 후 문서, 읽기 기록, EMA 프로필, 비교 세션이 예전
-            # 아이디에 남아 새 아이디로 조회되지 않는다.
+            # 않고 같은 트랜잭션에서 명시적으로 함께 갱신한다. 대상은 username
+            # 열이 있는 모든 테이블이다. 손으로 적은 목록에는 나중에 생긴
+            # 테이블이 빠져, 아이디 변경 후 대화와 화이트보드가 예전 아이디에
+            # 남고 새 아이디로 조회되지 않았다.
+            # 여기까지 왔으면 새 아이디를 쓰는 계정은 없다. 그 아이디로 남아
+            # 있던 행이 겹치면 지금 계정의 행으로 바꾼다.
             if new_username != old_username:
-                for table in (
-                    "documents",
-                    "reading_time",
-                    "reading_time_receipts",
-                    "reading_sessions",
-                    "reading_page_evidence",
-                    "paper_reading_stats",
-                    "user_reading_profiles",
-                    "compare_sessions",
-                    "folders",
-                    "user_workspace_settings",
-                    "user_language_settings",
-                    "pending_imports",
-                    "zotero_connections",
-                    "zotero_links",
-                    "zotero_conflicts",
-                ):
+                tables = cursor.execute(
+                    "SELECT t.name FROM sqlite_master t JOIN pragma_table_info(t.name) c "
+                    "WHERE t.type = 'table' AND t.name != 'users' AND c.name = 'username'"
+                ).fetchall()
+                for (table,) in tables:
                     cursor.execute(
-                        f"UPDATE {table} SET username = ? WHERE username = ?",
+                        f'UPDATE OR REPLACE "{table}" SET username = ? WHERE username = ?',
                         (new_username, old_username),
                     )
-                # Keep synchronization identity and checkpoints across account
-                # renames; a new identity would duplicate previously synced data.
-                for table in ('library_sync_ids', 'library_sync_accounts', 'library_sync_peers'):
-                    if cursor.execute('SELECT 1 FROM sqlite_master WHERE type="table" AND name=?', (table,)).fetchone():
-                        cursor.execute(f'UPDATE {table} SET username=? WHERE username=?', (new_username, old_username))
             conn.commit()
             return True
     except Exception:

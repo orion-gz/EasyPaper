@@ -159,6 +159,62 @@ def test_update_user_credentials_propagates_username_to_user_data(isolated_dirs)
             ).fetchone()[0] == 0
 
 
+def test_renaming_the_account_keeps_chats_and_whiteboards(isolated_dirs):
+    """아이디를 바꾸면 AI 대화, 논문 묶음 이름, 화이트보드가 사라지던 문제의 회귀 테스트."""
+    from services import conversations, whiteboards
+    db = isolated_dirs["db"]
+    db.db_save_document("doc-1", "admin", "p1.pdf", "/x", 1, {})
+    board = whiteboards.create_whiteboard("admin", "보드")["id"]
+    created = {
+        conversations.create_conversation("admin", kind, target, "질문")["id"]
+        for kind, target in (("document", "doc-1"), ("whiteboard", board), ("library", "research"))
+    }
+    conversations.update_paper_group("admin", "doc-1", title="먼저 읽을 것")
+
+    assert db.update_user_credentials("admin", "newname", "newhash:abcd") is True
+
+    chats = conversations.list_conversations("newname")
+    assert {chat["id"] for chat in chats} == created
+    assert conversations.paper_groups("newname", chats)["doc-1"]["name"] == "먼저 읽을 것"
+    assert [item["id"] for item in whiteboards.list_whiteboards("newname")] == [board]
+    assert conversations.list_conversations("admin") == []
+    assert whiteboards.list_whiteboards("admin") == []
+
+
+def test_renaming_back_shows_chats_left_under_the_earlier_name(isolated_dirs):
+    """예전 버전에서 아이디를 바꾼 사람의 대화는 옛 아이디에 남아 있다. 그 아이디로 되돌리면 다시 보인다.
+    같은 논문의 묶음이 양쪽에 있으면 지금 쓰던 것이 남는다."""
+    from services import conversations
+    db = isolated_dirs["db"]
+    db.db_save_document("doc-1", "admin", "p1.pdf", "/x", 1, {})
+    left = conversations.create_conversation("earlier", "document", "doc-1", "예전 질문")["id"]
+    with db.get_db() as conn:
+        conn.execute("INSERT INTO chat_paper_groups (username, doc_id, title) VALUES ('earlier', 'doc-1', '예전 이름')")
+    current = conversations.create_conversation("admin", "document", "doc-1", "지금 질문")["id"]
+    conversations.update_paper_group("admin", "doc-1", title="지금 이름")
+
+    assert db.update_user_credentials("admin", "earlier", "newhash:abcd") is True
+
+    chats = conversations.list_conversations("earlier")
+    assert {chat["id"] for chat in chats} == {left, current}
+    assert conversations.paper_groups("earlier", chats)["doc-1"]["name"] == "지금 이름"
+
+
+def test_renaming_to_another_accounts_name_changes_nothing(isolated_dirs):
+    """이미 있는 계정의 아이디로는 바꿀 수 없고, 두 계정의 데이터도 그대로다."""
+    from services import conversations
+    db = isolated_dirs["db"]
+    db.create_user("bob", "hash")
+    mine = conversations.create_conversation("admin", "library", "research", "내 질문")["id"]
+    theirs = conversations.create_conversation("bob", "library", "research", "다른 사람 질문")["id"]
+
+    assert db.update_user_credentials("admin", "bob", "newhash:abcd") is False
+
+    assert [chat["id"] for chat in conversations.list_conversations("admin")] == [mine]
+    assert [chat["id"] for chat in conversations.list_conversations("bob")] == [theirs]
+    assert db.get_user("bob")["password_hash"] == "hash"
+
+
 def test_update_user_credentials_same_username_is_noop_for_documents(isolated_dirs):
     """비밀번호만 바꾸고 아이디는 그대로인 경우, 불필요한 UPDATE가 안전하게 스킵된다."""
     db = isolated_dirs["db"]
