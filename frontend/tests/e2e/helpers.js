@@ -278,3 +278,19 @@ export async function askAiPanel(page, text) {
 }
 
 export const aiPanelAnswer = page => page.locator('#ai-panel-messages .chat-message.assistant:not(.temp-typing) .message-bubble').last()
+
+// Answer the next document chat by hand: __pushChat(text) sends SSE text, __endChat() closes the stream.
+export async function controlChatStream(page) {
+  await page.evaluate(() => {
+    const original = window.fetch
+    window.fetch = async (url, init) => {
+      if (!String(url).includes('/api/chat/stream')) return original(url, init)
+      const encoder = new TextEncoder()
+      let push
+      const body = new ReadableStream({ start(controller) { push = controller } })
+      window.__pushChat = text => push.enqueue(encoder.encode(text))
+      window.__endChat = () => push.close()
+      return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+    }
+  })
+}

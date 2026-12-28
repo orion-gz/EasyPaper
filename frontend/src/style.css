@@ -9388,6 +9388,9 @@ body.light-theme .pdf-figure-explain-btn {
 .chat-page-citation:hover .chat-evidence-card, .chat-page-citation:focus-visible .chat-evidence-card { display:block; }
 .chat-verification-badge { align-self:flex-start; margin:4px 0 0; padding:3px 8px; border:1px solid var(--success); border-radius:999px; color:var(--success); font-size:10px; }
 .chat-verification-badge.risk { border-color:var(--warning); color:var(--warning); }
+.chat-memory-sources { margin:4px 0 0; color:var(--text-secondary); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
+.chat-memory-link { color:inherit; text-underline-offset:2px; }
+.chat-memory-link:hover { color:var(--text-primary); }
 
 
 /* Keyboard accessibility */
@@ -9839,6 +9842,10 @@ body.light-theme .pdf-figure-explain-btn {
 }
 #memory-counts {
   font-size: 13px;
+  line-height: 1.5;
+}
+#memory-counts:lang(ko) {
+  word-break: keep-all;
 }
 #tab-automation .settings-automation-note {
   font-size: 11px;

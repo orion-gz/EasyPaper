@@ -10566,6 +10566,36 @@
   "chat:panel.reading": {
     "description": "AI panel typing indicator while the AI reads more pages of the document before it answers. {{pages}} is a list of page numbers and ranges such as 6, 8–9."
   },
+  "chat:panel.recalling": {
+    "description": "AI panel typing indicator while the AI looks something up in the reader's other chats and results before it answers. {{words}} are its search words."
+  },
+  "chat:panel.recallingAny": {
+    "description": "The same indicator when the AI named no search words."
+  },
+  "chat:memory.sources": {
+    "description": "Under an AI answer, before the list of papers and whiteboards the AI looked up for it, such as \"LoRA (code, chat), other chats\"."
+  },
+  "chat:memory.brief": {
+    "description": "Kind of a looked-up item, in brackets after a paper title: the AI briefing of the paper."
+  },
+  "chat:memory.summary": {
+    "description": "Kind of a looked-up item, in brackets after a paper title: an AI summary."
+  },
+  "chat:memory.code": {
+    "description": "Kind of a looked-up item, in brackets after a paper title: code made by Paper2Code."
+  },
+  "chat:memory.whiteboard": {
+    "description": "Kind of a looked-up item, in brackets after the title of a whiteboard: what is on the board."
+  },
+  "chat:memory.memo": {
+    "description": "Kind of a looked-up item, in brackets after a paper title: the reader's memo on the paper."
+  },
+  "chat:memory.question": {
+    "description": "Kind of a looked-up item, in brackets after a title: an earlier question to the AI and its answer."
+  },
+  "chat:memory.otherChats": {
+    "description": "In the same list: chats that belong to no single paper or whiteboard."
+  },
   "chat:panel.stopped": {
     "description": "Toast after the user stops a streaming answer in the AI panel."
   },

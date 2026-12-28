@@ -330,6 +330,33 @@ export function renderVerificationBadge(messageElement, verification) {
   messageElement.appendChild(badge)
 }
 
+const MEMORY_KINDS = {
+  brief: () => t('chat:memory.brief'),
+  summary: () => t('chat:memory.summary'),
+  code: () => t('chat:memory.code'),
+  whiteboard: () => t('chat:memory.whiteboard'),
+  memo: () => t('chat:memory.memo'),
+  question: () => t('chat:memory.question'),
+}
+
+/** What the AI looked up for this answer: papers and boards as links, each with the kinds of what was found there. */
+export function renderMemorySources(messageElement, sources) {
+  if (!sources?.length) return
+  const line = document.createElement('div')
+  line.className = 'chat-memory-sources'
+  line.append(`${t('chat:memory.sources')} `)
+  sources.forEach(({ id, kind, title, found }, index) => {
+    if (index) line.append(', ')
+    if (kind === 'other') { line.append(t('chat:memory.otherChats')); return }
+    const link = document.createElement('a')
+    link.className = 'chat-memory-link'  // without a class it gets the theme's link color, too dim at this size
+    link.href = (kind === 'board' ? '#whiteboard?board=' : '#viewer?id=') + encodeURIComponent(id)
+    link.textContent = title
+    line.append(link, ` (${found.map(name => MEMORY_KINDS[name]?.() || name).join(', ')})`)
+  })
+  messageElement.append(line)
+}
+
 /** Without `totalPages` (an answer about several documents) only citations backed by `evidence` become links. */
 export function formatChatHtml(text, { totalPages = 0, verification = null, evidence = [] } = {}) {
   if (!text) return ''

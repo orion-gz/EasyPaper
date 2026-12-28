@@ -1,15 +1,19 @@
 import { test, expect } from '@playwright/test'
-import { SAMPLE_PDF_A, aiPanelAnswer, askAiPanel, gotoApp, mockBaseRoutes, openAiPanel, reloadToLibrary } from './helpers.js'
+import { SAMPLE_PDF_A, aiPanelAnswer, askAiPanel, controlChatStream, gotoApp, mockBaseRoutes, openAiPanel, reloadToLibrary } from './helpers.js'
 
-const paper = { id: 'doc-A', filename: 'DocA.pdf', total_pages: 1, metadata: { title: 'Document A', primer_shown: true }, translated_pages: [] }
+const paper = (id, title) => ({ id, filename: `${id}.pdf`, total_pages: 1, metadata: { title, primer_shown: true }, translated_pages: [] })
+const answerMessage = page => page.locator('#ai-panel-messages .chat-message.assistant:not(.temp-typing)').last()
 const sse = frames => frames.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('')
 
-/** The app with one paper. `answers` are the SSE frames of one answer each; resolves to the requests that were sent. */
-async function setup(page, { answers = [] } = {}) {
+/** The app with two papers. `answers` are the SSE frames of one answer each, `saved` the messages of a conversation
+ * about the first paper; resolves to the requests that were sent. */
+async function setup(page, { answers = [], saved = null } = {}) {
   const requests = []
-  await mockBaseRoutes(page, { documents: [paper] })
-  await page.route('**/api/library/doc-A/pdf', route => route.fulfill({ contentType: 'application/pdf', body: SAMPLE_PDF_A }))
-  await page.route('**/api/conversations**', route => route.fulfill({ json: { conversations: [] } }))
+  const conversation = { id: 'c1', kind: 'document', target: 'doc-A', title: 'Saved', last_message_at: '2026-12-01T00:00:00Z' }
+  await mockBaseRoutes(page, { documents: [paper('doc-A', 'Document A'), paper('doc-B', 'LoRA <b>')] })
+  await page.route('**/api/library/*/pdf', route => route.fulfill({ contentType: 'application/pdf', body: SAMPLE_PDF_A }))
+  await page.route('**/api/conversations**', route => route.fulfill({ json: route.request().url().includes('/c1')
+    ? { conversation, messages: saved } : { conversations: saved ? [conversation] : [] } }))
   await page.route('**/api/memory', route => route.fulfill({ json: {
     counts: { question: 212, brief: 24, summary: 6, code: 5, whiteboard: 0, memo: 31 } } }))
   await page.route('**/api/chat/stream', route => {
@@ -43,4 +47,54 @@ test('turning memory off in the settings', async ({ page }) => {
   await askAiPanel(page, 'What did we find?')
   await expect(aiPanelAnswer(page)).toContainText('Without memory.')
   expect(requests.map(request => request.use_memory)).toEqual([false])
+})
+
+test('what the AI looks up is shown while it searches and stays with the answer', async ({ page }) => {
+  await setup(page)
+  await openAiPanel(page, 'doc-A')
+  await controlChatStream(page)
+  await askAiPanel(page, 'How does its loss differ from the code we made?')
+  const push = (event, data) => page.evaluate(text => window.__pushChat(text), sse([[event, data]]))
+  const typing = page.locator('#ai-panel-messages .temp-typing')
+
+  await push('reading', { pages: [2] })
+  await push('recalling', { words: '' })
+  await expect(typing).toHaveText('기억에서 찾는 중…')
+  await push('recalling', { words: 'a <b> & c' })
+  await expect(typing).toHaveText('기억에서 찾는 중: a <b> & c')
+  await push('recalling', { words: '손실 함수, loss function' })
+  await push('reading', { pages: [4] })
+  await expect(typing).toHaveText('기억에서 찾는 중: 손실 함수, loss function · p.4 읽는 중…')
+
+  await push('answer', { delta: 'They differ' })
+  await push('verification', { risks: [], memory: [{ id: 'doc-B', kind: 'paper', title: 'LoRA <b>', found: ['code', 'question'] }] })
+  await push('done', {})
+  await page.evaluate(() => window.__endChat())
+  await expect(answerMessage(page)).toContainText('They differ')
+  await expect(answerMessage(page)).toContainText('기억에서 찾아본 것: LoRA <b> (코드, 대화)')
+})
+
+test('a saved answer still shows what was looked up, and a title opens it', async ({ page }) => {
+  const found = [
+    { id: 'doc-B', kind: 'paper', title: 'LoRA <b>', found: ['brief', 'summary', 'code', 'memo', 'question'] },
+    { id: 'board 1', kind: 'board', title: '손실 비교', found: ['whiteboard'] },
+    { id: '', kind: 'other', title: 'Other chats', found: ['question'] },
+  ]
+  await setup(page, { saved: [
+    { id: 1, role: 'user', content: 'What did we find?' },
+    { id: 2, role: 'assistant', content: 'A lot.', verification: { risks: [], memory: found } },
+    { id: 3, role: 'user', content: 'And in this paper?' },
+    { id: 4, role: 'assistant', content: 'Nothing new.', verification: { risks: [] } },
+  ] })
+  await openAiPanel(page, 'doc-A')
+  const [first, second] = [0, 1].map(index => page.locator('#ai-panel-messages .chat-message.assistant').nth(index))
+  await expect(first).toContainText(
+    '기억에서 찾아본 것: LoRA <b> (브리핑, 요약, 코드, 논문 메모, 대화), 손실 비교 (화이트보드), 그 밖의 대화')
+  await expect(second).toContainText('Nothing new.')
+  await expect(second).not.toContainText('기억에서')
+  await expect(first.getByRole('link', { name: '손실 비교' })).toHaveAttribute('href', '#whiteboard?board=board%201')
+  await expect(first.getByRole('link')).toHaveCount(2)
+  await first.getByRole('link', { name: 'LoRA <b>' }).click()
+  await expect(page.locator('.workspace-tab[data-tab-id="document:doc-B"]')).toBeVisible()
+  await expect(page).toHaveURL(/#viewer\?id=doc-B$/)
 })
