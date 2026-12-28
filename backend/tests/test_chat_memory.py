@@ -11,7 +11,7 @@ from services.chat_memory import Recalling, open_memory
 from services.llm_client import AnswerRestart
 from services.memory_items import OTHER_CHATS, Shelf, _digest
 from services.page_reading import PageReader, PagesRequested
-from test_memory_items import paper, stored  # noqa: F401  (fixture)
+from test_memory_items import chat, paper, stored  # noqa: F401  (fixture)
 from test_page_reading import PAGES, _evidence
 
 LORA = "p" + _digest("lora")[:3]
@@ -65,6 +65,7 @@ REPLIES = {
         ["<<<READ:6>>>", "<<<READ:6>>>", "<<<READ:6>>>\n" + R, "Done"], [READS, LOOKS_UP], "Done"),
     "a remark before the line": (["I need my notes.\n" + R, "Done"], [LOOKS_UP], "Done"),
     "a long draft before the line": ([[LONG, AnswerRestart(R)], "Done"], [LOOKS_UP], "Done"),
+    "a remark, then only a line": (["I need my notes.\n" + R, R], [LOOKS_UP], ""),
     "an answer before the line": ([LONG + "\n" + R], [], LONG.strip()),
     "a second recall": ([R, R], [LOOKS_UP], ""),
     "only looks like a line": (["a < b, x <<< 3, <<<SQ>>>"], [], "a < b, x <<< 3, <<<SQ>>>"),
@@ -80,6 +81,28 @@ def test_one_question_ends_in_one_answer(stored, name):
         items, found, _ = run(replies, size=size)
         assert (len(found), shown(items)) == (len(replies), text)
         assert [item for item in items if not isinstance(item, str)] == events
+
+
+def test_a_remark_is_gone_while_the_model_looks_something_up(stored):
+    """What it looks for is shown only as long as there is no text."""
+    memory, seen = open_(), []
+
+    async def ask(_header, _evidence, messages):
+        async def model(looked_up, _asked):
+            seen.append(bool(looked_up))
+            yield "Done" if looked_up else "I need my notes.\n" + R
+        async for item in memory.answer(messages, model):
+            yield item
+
+    async def collect():
+        text = ""
+        async for item in PageReader("lora", PAGES, 1, _evidence(5)).answer([{"role": "user", "content": QUESTION}], ask):
+            if isinstance(item, str):
+                text = str(item) if isinstance(item, AnswerRestart) else text + item
+                if len(seen) == 1:
+                    first_call = text
+        return first_call, text
+    assert asyncio.run(collect()) == ("", "Done")
 
 
 def test_what_was_found_stays_for_the_rest_of_the_question(stored):
@@ -129,6 +152,18 @@ def test_how_a_request_is_read(stored, request_, words, everywhere):
     assert "LoRA" in titles and ("Variants" in titles) is everywhere      # the question's own words fit LoRA
 
 
+def test_only_the_reader_s_own_words_are_searched(stored):
+    """The panel puts a selected passage above the question. Its words would find what other passages were about."""
+    def quoted(passage, question):
+        return f'[인용된 본문 내용 (Page 4, chars 1200-1290)]:\n"{passage}"\n\n[질문]:\n{question}'
+    for n in range(8):
+        chat("testuser", "document", "attn", "Q " + quoted("We evaluate on three benchmarks.", f"Which {n}?"), "A ImageNet.")
+    items, found, _ = run(["<<<RECALL: temperature>>>", "Done"], question=quoted("Three benchmarks evaluate the objective.", "Like in my code?"))
+    assert "temperature = 0.07" in found[1] and "ImageNet" not in found[1]
+    items, _, _ = run([f"<<<RECALL: {LORA}>>>", "Done"], question=quoted("Three benchmarks.", "Like in my code?"))
+    assert items[0] == Recalling("like, code")
+
+
 def test_the_sources_name_each_place_once_with_what_was_found(stored):
     def sources(words):
         memory = open_(question="zebra?")
@@ -164,6 +199,16 @@ def test_off_ollama_and_errors_answer_without_memory(stored, monkeypatch):
         assert memory.reminder == ""
         items, found, _ = run([f"Answer.\n{R}"], memory)
         assert found == [""] and shown(items) == "Answer."
+
+
+@pytest.mark.parametrize("enabled", [False, True], ids=["off", "unreadable"])
+def test_a_request_without_a_memory_is_answered_all_the_same(stored, monkeypatch, caplog, enabled):
+    """A resumed conversation has the list from an earlier question, so the model can still ask."""
+    monkeypatch.setattr(chat_memory, "Shelf", lambda *_args: 1 / 0)
+    memory = open_(enabled=enabled)
+    items, found, _ = run([R, "Done"], memory)
+    assert items == ["Don", "e"] and found[1].endswith("Nothing was found.") and memory.sources == []
+    assert "could not be searched" not in caplog.text  # it does not even try
 
 
 def test_an_error_while_searching_does_not_stop_the_answer(stored, monkeypatch):

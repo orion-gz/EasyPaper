@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass
 from typing import AsyncIterator, Callable, Collection, Sequence
 
+from services.conversations import own_words
 from services.library_passages import question_terms
 from services.llm_client import AnswerRestart
 from services.memory_items import KINDS, Item, Place, Shelf, search
@@ -85,13 +86,12 @@ class ChatMemory:
         self._username, self._question = username, question
         self._conversation_id, self._excluded = conversation_id, excluded
         self._refs = set(refs)
-        self._may_recall = bool(prompt)
-        self._found, self._told = "", False
+        self._found, self._told = "", False  # what was looked up, once per question
 
     @property
     def reminder(self) -> str:
         """For a conversation that has the list already."""
-        return _REMINDER if self._may_recall else ""
+        return _REMINDER if self.prompt and not self._found else ""
 
     def _read_request(self, request: str) -> tuple[list[str], str]:
         """(ids from the list, search words) of the line the model wrote."""
@@ -110,7 +110,8 @@ class ChatMemory:
     async def _recall(self, refs: Sequence[str], words: str) -> str:
         places, found = [], []
         try:
-            places, found = await asyncio.to_thread(self._search, refs, words)
+            if self.prompt:
+                places, found = await asyncio.to_thread(self._search, refs, words)
         except Exception:
             logger.exception("AI chat memory could not be searched")
         logger.info("AI chat memory: %d items, %d characters", len(found), sum(len(item.text) for item in found))
@@ -155,14 +156,16 @@ class ChatMemory:
                     elif out:
                         yield out
                         shown = True
-            request = _RECALL.search(raw) if self._may_recall else None
-            if not request or len(strip_requests(_ANY.sub("", raw)).strip()) > _REMARK_CHARS:
+            request = None if self._found else _RECALL.search(raw)
+            # Without a list the model may still ask, because a resumed conversation has one from an earlier
+            # question. It is asked again only when it said nothing else.
+            if not request or len(strip_requests(_ANY.sub("", raw)).strip()) > (_REMARK_CHARS if self.prompt else 0):
                 if rest := _ANY.sub("", held):
                     yield rest
                 return
-            self._may_recall = False
             refs, words = self._read_request(request.group(1))
-            yield Recalling(words)
+            if self.prompt:
+                yield Recalling(words)
             self._found = await self._recall(refs, words)
             if pages and "<<<READ:" in raw.upper():
                 return  # the PageReader has that line and asks again; that call carries what was found
@@ -189,6 +192,7 @@ async def open_memory(username: str, question: str, *, enabled: bool, provider: 
 
     `open_ids` are the papers or the board on screen, `excluded` papers the reader took out of the question,
     `subject` is what the chat is about."""
+    question = own_words(question)
     # A local Ollama model has a 16k context that the document fills already.
     if not enabled or provider == "ollama":
         return ChatMemory()

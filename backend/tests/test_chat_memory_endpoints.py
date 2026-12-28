@@ -98,7 +98,8 @@ def test_stop_during_the_recall_saves_no_answer(test_client, paper, stored, monk
     assert [message["role"] for message in messages] == ["user"]
 
 
-def test_only_marker_lines_is_no_answer(test_client, paper, stored, monkeypatch):
-    _model(monkeypatch, _recall("LoRA", "loss"), _recall("LoRA", "rank"))
+@pytest.mark.parametrize("remark", ["", "I need my notes.\n"])
+def test_only_marker_lines_is_no_answer(test_client, paper, stored, monkeypatch, remark):
+    _model(monkeypatch, lambda ev: remark + _recall("LoRA", "loss")(ev), _recall("LoRA", "rank"))
     events = _ask(test_client, "손실 함수는?", use_memory=True)
     assert _shown(events) == "" and dict(events)["done"]["answer_message_id"] is None

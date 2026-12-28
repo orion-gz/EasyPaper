@@ -163,6 +163,9 @@ class PageReader:
                         yield token
                         continue
                     if isinstance(token, AnswerRestart):
+                        if shown and not token:  # nothing replaces the text so far, so nothing to wait for
+                            yield token
+                            shown = False
                         text, holding, restarted = "", True, shown
                     text += token
                     if holding and _may_be_request(text):
