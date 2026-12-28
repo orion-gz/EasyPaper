@@ -6314,6 +6314,24 @@
   "settings:categoryModelDescription": {
     "description": "Settings information architecture label or description for categoryModelDescription."
   },
+  "settings:categoryMemory": {
+    "description": "Settings tab about the AI chats' memory of other chats and results."
+  },
+  "settings:categoryMemoryDescription": {
+    "description": "Under the Memory tab's title. Says that what was found goes to the AI provider of the current chat, and local-only documents never leave the computer."
+  },
+  "settings:memory.use": {
+    "description": "Switch for this browser; on by default."
+  },
+  "settings:memory.available": {
+    "description": "Heading above the numbers of things the AI chats can look up."
+  },
+  "settings:memory.counts": {
+    "description": "Numbers of stored items by kind. Written so that no plural forms are needed."
+  },
+  "settings:memory.availableNote": {
+    "description": "Nothing is copied into memory; the AI reads the stored chats and results themselves."
+  },
   "settings:categoryNavigation": {
     "description": "Settings information architecture label or description for categoryNavigation."
   },

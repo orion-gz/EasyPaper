@@ -1,4 +1,5 @@
 import { errorMessage, t } from './i18n.js'
+import { memoryEnabled } from './memorySettings.js'
 import { translationError } from './translationFeedback.js'
 
 const API_BASE = '/api'
@@ -782,7 +783,7 @@ async function _consumeChatStreamResponse(res, { onToken, onDone, onError, onEve
 
 export function streamChatAPI(sessionId, messages, onToken, onDone, onError, imageBase64, context = {}, onEvent = null) {
   const requestedSkills = context?.requestedSkills ?? context?.requested_skills
-  return streamEvents('/chat/stream', {
+  return streamChat('/chat/stream', {
     session_id: sessionId,
     messages,
     image_base64: imageBase64 || undefined,
@@ -829,6 +830,18 @@ export function streamEvents(path, body, { onToken, onDone, onError, onEvent = n
 
   runRequest()
   return () => controller.abort()
+}
+
+/** An AI chat's stream. Its request says whether the model may look up other chats and results. */
+export function streamChat(path, body, handlers) {
+  return streamEvents(path, { ...body, use_memory: memoryEnabled() }, handlers)
+}
+
+/** { counts }: how much of each kind the AI chats can look up. */
+export async function getMemoryAPI() {
+  const res = await fetch(`${API_BASE}/memory`, { cache: "no-store" })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
 }
 
 /**
@@ -914,16 +927,16 @@ export const setChatPinOrderAPI = ({ conversations = [], papers = [] }) => sendC
 
 /** 여러 논문 비교 대화 스트림. body: {doc_ids, messages, conversation_id?, new_conversation?} */
 export function streamCompareChatAPI(body, handlers) {
-  return streamEvents('/chat/compare/stream', body, handlers)
+  return streamChat('/chat/compare/stream', body, handlers)
 }
 
 /** Research Graph·화이트보드 대화 스트림. body: {kind, board_id?, node_*, related_doc_ids, graph_context, messages, ...} */
 export function streamGraphChatAPI(body, handlers) {
-  return streamEvents('/chat/graph/stream', body, handlers)
+  return streamChat('/chat/graph/stream', body, handlers)
 }
 
 export function streamPageChatAPI(body, handlers) {
-  return streamEvents('/chat/page/stream', body, handlers)
+  return streamChat('/chat/page/stream', body, handlers)
 }
 
 /** Fetch user-invocable skill metadata from GET /api/skills. */

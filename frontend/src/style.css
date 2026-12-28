@@ -9837,6 +9837,9 @@ body.light-theme .pdf-figure-explain-btn {
 #tab-automation .toggle-switch-group > .toggle-switch:first-child {
   border-top: 0;
 }
+#memory-counts {
+  font-size: 13px;
+}
 #tab-automation .settings-automation-note {
   font-size: 11px;
   color: var(--text-secondary);
