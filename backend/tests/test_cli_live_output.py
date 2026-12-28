@@ -364,10 +364,10 @@ def _ask_group(client, chat, isolated_dirs, **extra):
         **body, "kind": chat, "primary_doc_id": ids[0], "related_doc_ids": ids[1:], **extra})
 
 
-def _ask_page(client, chat, isolated_dirs):
+def _ask_page(client, chat, isolated_dirs, **extra):
     return client.post("/api/chat/page/stream", json={
         "kind": chat, "mode": "research", "new_conversation": True,
-        "messages": [{"role": "user", "content": "What next?"}]})
+        "messages": [{"role": "user", "content": "What next?"}], **extra})
 
 
 @pytest.mark.parametrize("chat, ask", [

@@ -306,6 +306,7 @@ class PageChatRequest(BaseModel):
     new_conversation: bool = False
     regenerate_message_id: Optional[int] = Field(default=None, ge=1)
     messages: List[ChatMessage] = Field(max_length=MAX_CHAT_MESSAGES)
+    use_memory: bool = False
 
 
 # kind -> (page research, page general, purpose research, purpose general)
@@ -1191,6 +1192,9 @@ async def _sse_answer(conversation: dict, announce: bool, tokens, question_id, s
     try:
         full_response = []
         async for token in tokens:
+            if isinstance(token, Recalling):
+                yield _sse("recalling", {"words": token.words})
+                continue
             if isinstance(token, AnswerRestart):
                 full_response.clear()
                 yield _sse("answer_replace", {"text": ""})
@@ -1541,19 +1545,26 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
 
     announce = not data.conversation_id
     context_key = ",".join(sorted(excluded_set))
+    provider = get_chat_provider()
+    memory = await open_memory(
+        current_user, latest_question, enabled=data.use_memory, provider=provider, conversation_id=conversation["id"],
+        open_ids=[board["id"]] if board else (), excluded=excluded_set,
+        subject="this board" if board else "the selected papers")
     if whiteboard:
-        tokens = live_tokens(stream_chat(
+        tokens = memory.answer(history_messages, lambda found, asked: live_tokens(stream_chat(
             WHITEBOARD_SYSTEM_PROMPT,
-            history_messages,
+            asked,
             session_id=conversation["session_key"],
             usage_label=data.kind,
-            turn_header="\n\n".join(header),
+            turn_header="\n\n".join(filter(None, [*header, found])),
             turn_evidence=meta_items + chunk_items,
             context_key=context_key,
-        ))
-        return _sse_response(_sse_answer(conversation, announce, tokens, question_id, save_answer))
+            memory_prompt=memory.prompt,
+            memory_reminder=memory.reminder,
+        )))
+        return _sse_response(_sse_answer(conversation, announce, tokens, question_id, save_answer,
+                                         closing=lambda answer_id: _memory_events(memory, answer_id)))
 
-    provider = get_chat_provider()
     active_graph_pairs = [(doc_id, doc) for doc_id, doc in zip(doc_ids, docs) if doc_id not in excluded_set]
     active_doc_ids = [doc_id for doc_id, _ in active_graph_pairs]
     has_local_only_doc = any(d.get("processing_policy") == "local_only" for d in docs)
@@ -1577,10 +1588,6 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
     if skills_catalog:
         system_prompt = f"{system_prompt}\n\n{skills_catalog}"
     _append_turn_skill_headers(header, data.ui_action, effective_requested_skills, enabled_skills)
-
-    memory = await open_memory(
-        current_user, latest_question, enabled=data.use_memory, provider=provider,
-        conversation_id=conversation["id"], excluded=excluded_set, subject="the selected papers")
 
     allowed_doc_set = set(active_doc_ids)
     default_doc = (
@@ -2095,17 +2102,24 @@ async def chat_page_stream(data: PageChatRequest, current_user: str = Depends(ge
             except Exception:
                 logging.getLogger(__name__).exception("outside papers note failed")
                 return ""
+    from config import get_chat_provider
     from services.library_passages import PASSAGE_RULE, CitedAnswer, restore_library_passages
+    memory = await open_memory(
+        current_user, latest_question, enabled=data.use_memory, provider=get_chat_provider(),
+        conversation_id=conv_id, subject="the page on screen")
     # The rule travels with the excerpts: a resumed CLI session never gets a changed system prompt.
-    tokens = live_tokens(stream_chat(
-        system_prompt, history_messages, session_id=conversation["session_key"], config_group="chat",
-        turn_header=f"{context.text}\n\n{PASSAGE_RULE}" if evidence else context.text, turn_evidence=evidence))
+    header = [context.text, PASSAGE_RULE if evidence else ""]
+    tokens = memory.answer(history_messages, lambda found, asked: live_tokens(stream_chat(
+        system_prompt, asked, session_id=conversation["session_key"], config_group="chat",
+        turn_header="\n\n".join(filter(None, [*header, found])), turn_evidence=evidence,
+        memory_prompt=memory.prompt, memory_reminder=memory.reminder)))
     if finish:
         tokens = until_marker(tokens, tail)
-    closing = None
+
+    def closing(answer_id):
+        return _memory_events(memory, answer_id)
     if data.kind == "library":
         async def restore(labels: List[str]) -> List[dict]:
-            from config import get_chat_provider
             from services.llm_client import get_sent_evidence
             sent = get_sent_evidence(conversation["session_key"], get_chat_provider())
             wanted = {label: sent[label] for label in labels if label in sent}
@@ -2116,8 +2130,9 @@ async def chat_page_stream(data: PageChatRequest, current_user: str = Depends(ge
 
         def closing(answer_id):
             cited, verification = answer.result()
-            if not answer_id or not (cited or verification["risks"]):
+            if not answer_id or not (cited or verification["risks"] or memory.sources):
                 return []
+            verification = memory.annotate(verification)
             db_save_chat_verification(answer_id, verification)
             db_save_chat_evidence(answer_id, "", cited, verification)
             return [("evidence", {"answer_message_id": answer_id, "items": cited}), ("verification", verification)]

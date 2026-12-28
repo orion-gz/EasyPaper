@@ -3,8 +3,11 @@ import asyncio
 
 import pytest
 
+from services.memory_items import Shelf
+from tests.test_chat_page import _patch_resolver
 from tests.test_chat_page_reading import _ask, _claude_code, _events, _model, _shown, paper  # noqa: F401  (fixture)
-from tests.test_cli_live_output import _ask_group
+from tests.test_cli_live_output import _ask_group, _ask_page
+from tests.test_library_passages import _doc
 from tests.test_memory_items import chat, ref, stored  # noqa: F401  (fixture)
 
 
@@ -124,20 +127,26 @@ def test_paper2code_recalls_and_reads_in_one_more_call(test_client, paper, store
 
 
 @pytest.fixture()
-def ask_group(test_client, stored, isolated_dirs, monkeypatch):
-    """Asks a chat about the papers "Sparse Attention Transformer" and "Vanilla Transformer"."""
+def ask_chat(test_client, stored, isolated_dirs, monkeypatch):
+    """Asks a chat about the screen, or about the papers "Sparse Attention Transformer" and "Vanilla Transformer"."""
     from routers.chat import sessions
     monkeypatch.setattr("config.get_chat_provider", lambda: "claude_code")
-    yield lambda kind, **extra: _events(_ask_group(test_client, kind, isolated_dirs, use_memory=True, **extra))
+
+    def ask(kind, **extra):
+        send = _ask_group if kind in ("compare", "graph", "whiteboard") else _ask_page
+        return _events(send(test_client, kind, isolated_dirs, use_memory=True, **extra))
+    yield ask
     for doc_id in ("rgchat-doc-1", "rgchat-doc-2"):
         sessions.pop(doc_id, None)
 
 
-@pytest.mark.parametrize("enable_ui", [True, False])
-@pytest.mark.parametrize("kind", ["compare", "graph"])
-def test_group_chats_recall(ask_group, test_client, monkeypatch, kind, enable_ui):
+@pytest.mark.parametrize("kind, extra", [
+    ("compare", {}), ("compare", {"enable_ui": False}), ("graph", {}), ("graph", {"enable_ui": False}), ("whiteboard", {}),
+    ("library", {}), ("library", {"mode": "general"}), ("dashboard", {}), ("history", {}), ("notes", {}),
+])
+def test_the_other_chats_recall(ask_chat, test_client, monkeypatch, kind, extra):
     calls = _model(monkeypatch, lambda ev: "I need my notes.\n" + _recall("LoRA", "loss")(ev), lambda _ev: "LoRA keeps it at 0.07.")
-    events = ask_group(kind, enable_ui=enable_ui)
+    events = ask_chat(kind, **extra)
     names = [name for name, _ in events]
     assert events.count(("recalling", {"words": "loss"})) == 1 and names[-2:] == ["verification", "done"]
     assert len(calls) == 2 and "temperature = 0.07" in calls[1]["header"]
@@ -147,21 +156,23 @@ def test_group_chats_recall(ask_group, test_client, monkeypatch, kind, enable_ui
     assert [source["title"] for source in answer["verification"]["memory"]] == ["LoRA"] and "RECALL" not in str((question, answer))
 
 
-@pytest.mark.parametrize("kind", ["compare", "graph"])
-def test_a_paper_taken_out_of_the_question_is_not_looked_up(ask_group, monkeypatch, kind):
+@pytest.mark.parametrize("kind", ["compare", "graph", "whiteboard"])
+def test_a_paper_taken_out_of_the_question_is_not_looked_up(ask_chat, monkeypatch, kind):
     chat("testuser", "document", "rgchat-doc-2", "Q Which year?", "A PUBLISHED 2017")
     chat("testuser", "compare", "rgchat-doc-1,rgchat-doc-2", "Q Which one is older?", "A PUBLISHED three years apart")
     calls = _model(monkeypatch, *[lambda _ev: "<<<RECALL: published>>>", lambda _ev: "Done."] * 2)
-    ask_group(kind)
-    ask_group(kind, excluded_doc_ids=["rgchat-doc-2"], related_doc_ids=[])
+    ask_chat(kind)
+    ask_chat(kind, excluded_doc_ids=["rgchat-doc-2"], related_doc_ids=[])
     everything, found_all, without, found = calls
     assert "| Vanilla Transformer | questions" in everything["memory"] and found_all["header"].count("PUBLISHED") == 2
     assert "| Sparse Attention Transformer | memos\n" in without["memory"] and "[FOUND IN MEMORY for published]" in found["header"]
     assert not any(word in without["memory"] + found["header"] for word in ("Vanilla", "PUBLISHED"))
+    # The selection in the graph and on a board changes from question to question, the compared papers do not.
+    assert ("(open now) | Sparse Attention Transformer |" in without["memory"]) is (kind == "compare")
 
 
 @pytest.mark.parametrize("kind", ["compare", "graph"])
-def test_a_widget_after_the_answer_gets_no_memory(ask_group, stored, monkeypatch, kind):
+def test_a_widget_after_the_answer_gets_no_memory(ask_chat, stored, monkeypatch, kind):
     saved = []
 
     def widget(_ev):  # the reader may stop here, so the answer has to have its sources already
@@ -169,7 +180,39 @@ def test_a_widget_after_the_answer_gets_no_memory(ask_group, stored, monkeypatch
             saved.extend(conn.execute("SELECT content, evidence_verification FROM chats ORDER BY id DESC LIMIT 1").fetchone())
         return "No widget."
     calls = _model(monkeypatch, _recall("LoRA", "loss"), lambda _ev: "LoRA keeps it at 0.07.", widget)
-    events = ask_group(kind, requested_skills=["a2ui"])
+    events = ask_chat(kind, requested_skills=["a2ui"])
     assert [call["memory"] is None for call in calls] == [False, False, True] and "MEMORY" not in calls[2]["header"]
     assert saved[0] == "LoRA keeps it at 0.07." and '"title": "LoRA"' in saved[1]
     assert dict(events)["done"]["answer_message_id"]
+
+
+def test_the_open_board_comes_first(ask_chat, monkeypatch):
+    calls = _model(monkeypatch, lambda _ev: "Done.")
+    ask_chat("whiteboard", board_id=next(place.id for place in Shelf("testuser").places if place.title == "Variants"))
+    assert f"Stored:\n{ref('Variants')} (open now) | Variants | whiteboard, questions\n" in calls[0]["memory"]
+
+
+def test_library_citations_and_sources_share_one_verification(ask_chat, test_client, isolated_dirs, monkeypatch):
+    _doc(isolated_dirs, "p1", "Sparse Models", ["Intro.", "Warmup hurts recall in sparse models."])
+    _model(monkeypatch, _recall("LoRA", "loss"), lambda ev: f"LoRA keeps it at 0.07, warmup hurts it here [E:{ev[2]}].")
+    events = ask_chat("library", messages=[{"role": "user", "content": "Does warmup hurt recall?"}])
+    assert _shown(events) == "LoRA keeps it at 0.07, warmup hurts it here [p.2]."
+    verification = dict(events)["verification"]
+    assert [source["title"] for source in verification["memory"]] == ["LoRA"] and verification["risks"] == []
+    answer = _messages(test_client, events)[1]
+    assert answer["verification"]["citation_links"] == verification["citation_links"] != {}
+    assert answer["verification"]["memory"] == verification["memory"] and [i["doc_id"] for i in answer["evidence"]] == ["p1"]
+
+
+@pytest.mark.parametrize("kind", ["library", "dashboard"])
+def test_the_outside_papers_note_still_follows_a_recall(ask_chat, test_client, monkeypatch, kind):
+    looked_up = []
+    _patch_resolver(monkeypatch)
+    monkeypatch.setattr("services.outside_papers._is_plausible_match", lambda title, _found: looked_up.append(title) or True)
+    _model(monkeypatch, lambda ev: _recall("LoRA", "loss")(ev) + "\n<<<PAPERS>>>\n- Too Early (2001)",
+           lambda _ev: "LoRA keeps it at 0.07.\n<<<PAPERS>>>\n- Found Paper (2019)\n")
+    events = ask_chat(kind)
+    answer = _messages(test_client, events)[1]
+    assert answer["content"] == _shown(events).strip() and "<<<" not in str(events) and len(looked_up) == 1
+    assert answer["content"].startswith("LoRA keeps it at 0.07.\n") and "[Found Paper](https://doi.org/10.1/x) (2019)" in answer["content"]
+    assert [source["title"] for source in answer["verification"]["memory"]] == ["LoRA"]
