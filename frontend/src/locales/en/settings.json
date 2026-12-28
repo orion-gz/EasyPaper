@@ -150,7 +150,7 @@
   "autoGenerateFigureExplanations": "Auto-generate figure, table & equation explanations",
   "autoGenerateFigureExplanationsDescription": "Pre-generate AI explanations in the background for extracted figures, tables, and numbered equations when processing a new document · Uses AI tokens (model: Settings → AI & Models)",
   "categoryModelDescription": "Manage AI engines, provider credentials, Ollama, and OpenAlex.",
-  "categoryMemoryDescription": "When it needs them, the AI looks up chats you had and results you made with other papers. What it finds goes to the AI of the current chat. Local-only documents are never sent outside.",
+  "categoryMemoryDescription": "When it needs them, the AI looks up chats you had and results you made with other papers and general documents. What it finds goes to the AI of the current chat. Local-only documents are never sent outside.",
   "memory.use": "Use memory in AI chats",
   "memory.available": "What the AI can look up",
   "memory.counts": "Questions: {{question}}, briefings: {{brief}}, summaries: {{summary}}, code: {{code}}, whiteboards: {{whiteboard}}, paper memos: {{memo}}",

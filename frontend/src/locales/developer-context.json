@@ -6318,7 +6318,7 @@
     "description": "Settings tab about the AI chats' memory of other chats and results."
   },
   "settings:categoryMemoryDescription": {
-    "description": "Under the Memory tab's title. Says that what was found goes to the AI provider of the current chat, and local-only documents never leave the computer."
+    "description": "Under the Memory tab's title. Says that chats and results of papers and of general documents (the two workspace modes) are looked up alike, that what was found goes to the AI provider of the current chat, and that local-only documents never leave the computer."
   },
   "settings:memory.use": {
     "description": "Switch for this browser; on by default."

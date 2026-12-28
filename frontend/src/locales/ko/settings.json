@@ -150,7 +150,7 @@
   "autoGenerateFigureExplanations": "Figure/Table/수식 AI 설명 자동 생성",
   "autoGenerateFigureExplanationsDescription": "새 문서 처리 후 추출된 그림·표·수식의 오버레이 AI 설명을 백그라운드에서 미리 생성합니다 · AI 토큰 사용 (모델: 설정 → AI·모델)",
   "categoryModelDescription": "AI 엔진, 계정·API 인증, 로컬 모델(Ollama) 및 참고문헌 조회 설정을 관리합니다.",
-  "categoryMemoryDescription": "다른 논문에서 나눈 대화와 만든 결과를 AI가 필요할 때 찾아봅니다. 찾은 내용은 지금 대화에 쓰는 AI로 보냅니다. 로컬 전용 문서는 외부로 보내지 않습니다.",
+  "categoryMemoryDescription": "다른 논문과 일반 문서에서 나눈 대화와 만든 결과를 AI가 필요할 때 찾아봅니다. 찾은 내용은 지금 대화에 쓰는 AI로 보냅니다. 로컬 전용 문서는 외부로 보내지 않습니다.",
   "memory.use": "AI 대화에서 기억 사용",
   "memory.available": "AI가 찾아볼 수 있는 것",
   "memory.counts": "질문과 답변 {{question}}개, 브리핑 {{brief}}개, 요약 {{summary}}개, 코드 {{code}}개, 화이트보드 {{whiteboard}}개, 논문 메모 {{memo}}개",

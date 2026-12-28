@@ -150,7 +150,7 @@
   "autoGenerateFigureExplanations": "自动生成图表与公式解析",
   "autoGenerateFigureExplanationsDescription": "处理新文档时，在后台预先为提取出的插图、表格与带编号公式生成 AI 解析 · 消耗 AI token（模型配置：设置 → AI 与模型）",
   "categoryModelDescription": "管理 AI 引擎、服务商凭据、Ollama 与 OpenAlex 设置。",
-  "categoryMemoryDescription": "AI 会在需要时查阅您在其他论文中的对话和生成的结果。查到的内容会发送给当前对话所用的 AI。仅本地处理的文档不会发送至外部。",
+  "categoryMemoryDescription": "AI 会在需要时查阅您在其他论文和普通文档中的对话和生成的结果。查到的内容会发送给当前对话所用的 AI。仅本地处理的文档不会发送至外部。",
   "memory.use": "在 AI 对话中使用记忆",
   "memory.available": "AI 可以查阅的内容",
   "memory.counts": "问答 {{question}} 条、导读 {{brief}} 份、总结 {{summary}} 份、代码 {{code}} 份、白板 {{whiteboard}} 个、论文批注 {{memo}} 条",
