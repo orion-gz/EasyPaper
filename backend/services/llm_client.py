@@ -3329,6 +3329,8 @@ async def _dispatch_stream_with_override(
     bypass_local_vllm: bool = False,
     turn_header: str = "",
     turn_evidence=(),
+    memory_prompt: Optional[str] = None,
+    memory_reminder: str = "",
 ) -> AsyncGenerator[str, None]:
     from services import lab
 
@@ -3361,9 +3363,14 @@ async def _dispatch_stream_with_override(
         if not active_model:
             raise ValueError(f"model is required for provider '{active_provider}'")
 
-    def with_turn_context(already_sent: dict) -> list:
-        """이번 질문의 문서 컨텍스트를 마지막 사용자 메시지 앞에 붙인 history."""
-        block = _turn_context_block(turn_header, turn_evidence, already_sent)
+    # 코드 생성처럼 대화가 아닌 호출은 기억을 받지 않는다.
+    if not is_chat:
+        memory_prompt = None
+    full_system = f"{system_prompt}\n\n{memory_prompt}" if memory_prompt else system_prompt
+
+    def with_turn_context(already_sent: dict, memory_turn: str = "") -> list:
+        """이번 질문의 문서 컨텍스트와 기억 안내를 마지막 사용자 메시지 앞에 붙인 history."""
+        block = "\n\n".join(filter(None, [_turn_context_block(turn_header, turn_evidence, already_sent), memory_turn]))
         if not block or not history_messages or history_messages[-1].get("role") != "user":
             return list(history_messages or [])
         last = history_messages[-1]
@@ -3379,9 +3386,10 @@ async def _dispatch_stream_with_override(
             _rotate_large_session(session_id, active_provider)
         first_cli_turn = (not is_chat) or (not _chat_context_already_sent(session_id, active_provider))
         sent = {} if first_cli_turn else get_sent_evidence(session_id, active_provider)
+        memory_turn = "" if first_cli_turn else _memory_turn(session_id, active_provider, memory_prompt, memory_reminder)
         cli_prompt = _format_cli_override_prompt(
-            system_prompt,
-            with_turn_context(sent),
+            full_system,
+            with_turn_context(sent, memory_turn),
             include_system=first_cli_turn,
             include_prior_recap=first_cli_turn,
             is_chat=is_chat,
@@ -3391,7 +3399,7 @@ async def _dispatch_stream_with_override(
         if not first_cli_turn:
             # 이어 붙일 대화가 사라져 새 세션을 열면 첫 턴과 같은 전체 프롬프트를 보낸다.
             cli_kwargs["fresh_prompt"] = _format_cli_override_prompt(
-                system_prompt, with_turn_context({}), include_system=True, include_prior_recap=True, is_chat=is_chat,
+                full_system, with_turn_context({}), include_system=True, include_prior_recap=True, is_chat=is_chat,
             )
         streamer = cli_streamers[active_provider](
             cli_prompt,
@@ -3411,12 +3419,13 @@ async def _dispatch_stream_with_override(
         # streamer가 플래그를 지웠고, 이제 다시 전체 컨텍스트를 받은 상태다.
         if is_chat and session_id and not use_lab_selection and not lab.settings()["enabled"]:
             _mark_chat_context_sent(session_id, active_provider)
+            _record_memory(session_id, active_provider, memory_prompt)
             _add_sent_chars(session_id, active_provider, sent_chars)
             if turn_evidence:
                 _record_sent_evidence(session_id, active_provider, turn_evidence)
         return
 
-    messages = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + with_turn_context({})
+    messages = ([{"role": "system", "content": full_system}] if full_system else []) + with_turn_context({})
     if active_provider == "openai":
         openai_kwargs: dict[str, Any] = {
             "model": active_model,
@@ -3475,6 +3484,8 @@ async def _stream_with_override_scoped(
     use_lab_selection: bool = True,
     turn_header: str = "",
     turn_evidence=(),
+    memory_prompt: Optional[str] = None,
+    memory_reminder: str = "",
 ) -> AsyncGenerator[str, None]:
     async for token in _dispatch_stream_with_override(
         system_prompt,
@@ -3490,6 +3501,8 @@ async def _stream_with_override_scoped(
         bypass_local_vllm=False,
         turn_header=turn_header,
         turn_evidence=turn_evidence,
+        memory_prompt=memory_prompt,
+        memory_reminder=memory_reminder,
     ):
         yield token
 
@@ -3508,11 +3521,14 @@ async def stream_with_override(
     usage_label: str = "paper2code",
     turn_header: str = "",
     turn_evidence=(),
+    memory_prompt: Optional[str] = None,
+    memory_reminder: str = "",
 ) -> AsyncGenerator[str, None]:
     """Stream completion using explicit provider/model/effort overrides while respecting Lab Mode.
 
     turn_header/turn_evidence는 stream_chat과 같다: 마지막 질문에 붙고, CLI 채팅 세션은
-    이미 본문을 받은 근거를 ID로만 받는다."""
+    이미 본문을 받은 근거를 ID로만 받는다. memory_prompt/memory_reminder도 stream_chat과 같고,
+    대화(is_chat)에만 쓴다."""
     from services import lab
 
     lab_enabled = bool(lab.settings()["enabled"])
@@ -3531,6 +3547,8 @@ async def stream_with_override(
             use_lab_selection=lab_enabled,
             turn_header=turn_header,
             turn_evidence=turn_evidence,
+            memory_prompt=memory_prompt,
+            memory_reminder=memory_reminder,
         ):
             yield token
         return
@@ -3549,6 +3567,8 @@ async def stream_with_override(
         bypass_local_vllm=(explicit_provider == "openai"),
         turn_header=turn_header,
         turn_evidence=turn_evidence,
+        memory_prompt=memory_prompt,
+        memory_reminder=memory_reminder,
     ):
         yield token
 

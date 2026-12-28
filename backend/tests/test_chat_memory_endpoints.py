@@ -3,7 +3,7 @@ import asyncio
 
 import pytest
 
-from tests.test_chat_page_reading import _ask, _claude_code, _model, _shown, paper  # noqa: F401  (fixture)
+from tests.test_chat_page_reading import _ask, _claude_code, _events, _model, _shown, paper  # noqa: F401  (fixture)
 from tests.test_memory_items import chat, ref, stored  # noqa: F401  (fixture)
 
 
@@ -103,3 +103,20 @@ def test_only_marker_lines_is_no_answer(test_client, paper, stored, monkeypatch,
     _model(monkeypatch, lambda ev: remark + _recall("LoRA", "loss")(ev), _recall("LoRA", "rank"))
     events = _ask(test_client, "손실 함수는?", use_memory=True)
     assert _shown(events) == "" and dict(events)["done"]["answer_message_id"] is None
+
+
+def test_paper2code_recalls_and_reads_in_one_more_call(test_client, paper, stored, monkeypatch):
+    stored.db_upsert_paper2code_project("grounded-doc", status="ready", language="python", overview_summary="A")
+    concept, = stored.db_replace_paper2code_concepts("grounded-doc", [{"title": "Loss", "original_code": "loss = 0"}])
+    monkeypatch.setattr("routers.paper2code.get_chat_provider", lambda: "claude_code")
+    calls = _model(monkeypatch, lambda ev: "<<<READ:6>>>\n" + _recall("LoRA", "loss")(ev),
+                   lambda ev: f"LoRA keeps it at 0.07, here it is 91 [E:{ev[6]}].", target="routers.paper2code.stream_with_override")
+    events = _events(test_client.post("/api/paper2code/grounded-doc/chat/stream", json={
+        "question": "전에 만든 손실 함수랑 뭐가 달라?", "concept_id": concept["id"], "use_memory": True}))
+    assert len(calls) == 2 and 6 in calls[1]["pages"] and "temperature = 0.07" in calls[1]["header"]
+    assert ("recalling", {"words": "loss"}) in events and ("reading", {"pages": [6]}) in events
+    assert _shown(events) == "LoRA keeps it at 0.07, here it is 91 [p.6]."
+    question, answer = _messages(test_client, events)
+    assert answer["content"] == _shown(events) and [item["page_num"] for item in answer["evidence"]] == [6]
+    assert [source["title"] for source in answer["verification"]["memory"]] == ["LoRA"] and "items" not in answer["verification"]
+    assert "RECALL" not in str((question, answer))
