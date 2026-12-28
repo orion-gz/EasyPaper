@@ -51,12 +51,13 @@ def compare_key(doc_ids: Iterable[str]) -> str:
     return "cmp_" + hashlib.sha256(":".join(sorted(set(doc_ids))).encode()).hexdigest()[:20]
 
 
+def own_words(question: str) -> str:
+    """The question without the quoted passage or image that the panel puts above it."""
+    return _QUESTION_MARKER.split(question, maxsplit=1)[-1] if question.startswith("[인용된") else question
+
+
 def conversation_title(text: str) -> str:
-    text = text or ""
-    if text.startswith("[인용된"):
-        parts = _QUESTION_MARKER.split(text, maxsplit=1)
-        text = parts[-1]
-    text = " ".join(text.split())
+    text = " ".join(own_words(text or "").split())
     return text if len(text) <= 60 else text[:60] + "…"
 
 

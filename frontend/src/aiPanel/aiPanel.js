@@ -13,7 +13,7 @@ import { chatErrorCard } from './errorCard.js'
 import { createPanelState } from './panelState.js'
 import {
   attachEvidenceToBubble, bindEvidenceCardPositioning, buildQuotedImagePayload, buildQuotedTextPayload, escapeHtml, extractSelectionText, formatChatHtml,
-  formatUserChatHtml, parseQuotedTextChatPayload, renderVerificationBadge,
+  formatUserChatHtml, parseQuotedTextChatPayload, renderMemorySources, renderVerificationBadge,
 } from './chatFormat.js'
 import {
   DEFAULT_SKILLS, availableSkillsForTarget, buildSandboxBridgeContext, extractInlineSlashSkillTrigger, listSlashCommands, resolveSubmissionSkills,
@@ -42,6 +42,15 @@ function pageRanges(pages) {
     else runs.push([page, page])
   }
   return runs.map(([first, last]) => first === last ? `${first}` : `${first}–${last}`).join(', ')
+}
+
+/** What happens before the answer starts, for example "Searching memory: loss function · Reading p.4…". */
+function pendingLabel({ queued, recalling, reading }) {
+  if (queued) return t('chat:panel.waiting')
+  const steps = []
+  if (recalling != null) steps.push(recalling ? t('chat:panel.recalling', { words: recalling }) : t('chat:panel.recallingAny'))
+  if (reading) steps.push(t('chat:panel.reading', { pages: pageRanges(reading) }))
+  return steps.join(' · ') || t('common:legacy.ui.1046')
 }
 
 /**
@@ -484,6 +493,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       mountA2uiIntoBubble(bubble, target, record, message.ui)
     }
     renderVerificationBadge(node, message.verification || null)
+    renderMemorySources(node, message.verification?.memory)
     if (!message.content && !message.ui) return node
     const memoContext = parseQuotedTextChatPayload(record.messages[index - 1]?.content)
     if (memoContext?.pageNum && adapter.onMemo) {
@@ -599,9 +609,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const started = Boolean(pending.text.trim() || pending.ui || pending.uiBuilding)
     node.classList.toggle('temp-typing', !started)
     if (!started) {
-      const label = pending.queued ? t('chat:panel.waiting')
-        : pending.reading ? t('chat:panel.reading', { pages: pageRanges(pending.reading) }) : t('common:legacy.ui.1046')
-      updateBlocks(bubble, `<div class="typing-container" role="status" aria-live="polite">${SPINNER}<span class="typing-text">${escapeHtml(label)}</span></div>`)
+      updateBlocks(bubble, `<div class="typing-container" role="status" aria-live="polite">${SPINNER}<span class="typing-text">${escapeHtml(pendingLabel(pending))}</span></div>`)
       return
     }
     updateBlocks(bubble, pending.text.trim() ? formatChatHtml(pending.text, { totalPages: pending.totalPages }) : '')
@@ -846,6 +854,12 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
           toast(t('chat:page.excluded', { count: payload.count }), 'info')
         } else if (name === 'queued') {
           pending.queued = true
+          updatePending(record)
+        } else if (name === 'recalling') {
+          // The model looks something up in other chats and results. It has any pages it asked for earlier.
+          pending.queued = false
+          pending.recalling = payload?.words || ''
+          pending.reading = null
           updatePending(record)
         } else if (name === 'reading' && payload?.pages?.length) {
           // The model asked for more pages of the document before it answers.

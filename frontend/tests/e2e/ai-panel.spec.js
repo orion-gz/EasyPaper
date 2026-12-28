@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { mockBaseRoutes, gotoApp, SAMPLE_PDF_A, SAMPLE_PDF_B } from './helpers.js'
+import { controlChatStream, mockBaseRoutes, gotoApp, SAMPLE_PDF_A, SAMPLE_PDF_B } from './helpers.js'
 
 const docA = { id: 'doc-A', filename: 'DocA.pdf', total_pages: 1, metadata: { title: 'Document A', primer_shown: true }, translated_pages: [] }
 const docB = { id: 'doc-B', filename: 'DocB.pdf', total_pages: 1, metadata: { title: 'Document B', primer_shown: true }, translated_pages: [] }
@@ -481,22 +481,6 @@ test('a failed answer explains the cause, links to the model settings and can be
   await expect(assistant(page)).toHaveText(/Recovered/)
   await expect(card).toHaveCount(0)
 })
-
-// Answer the next document chat by hand: __pushChat(text) sends SSE text, __endChat() closes the stream.
-async function controlChatStream(page) {
-  await page.evaluate(() => {
-    const original = window.fetch
-    window.fetch = async (url, init) => {
-      if (!String(url).includes('/api/chat/stream')) return original(url, init)
-      const encoder = new TextEncoder()
-      let push
-      const body = new ReadableStream({ start(controller) { push = controller } })
-      window.__pushChat = text => push.enqueue(encoder.encode(text))
-      window.__endChat = () => push.close()
-      return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
-    }
-  })
-}
 
 test('queued event shows the waiting label until the answer starts', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })

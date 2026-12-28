@@ -1,7 +1,7 @@
 // The `paper2code` target: the code generated for one paper. Each question carries the
 // concept (or full example) on screen; a code quote goes out as `quoted_code`, never
 // inside the question text.
-import { streamEvents } from '../api.js'
+import { streamChat } from '../api.js'
 import { t } from '../i18n.js'
 import { buildQuotedTextPayload } from './chatFormat.js'
 
@@ -100,7 +100,7 @@ export function createPaper2CodeAdapter({ page, composerTools = null, modelSelec
     },
     stream({ target, conversationId, newConversation, regenerateId, messages, context, onToken, onDone, onError, onEvent }) {
       const question = messages.findLast(message => message.role === 'user')?.content || ''
-      return streamEvents(`/paper2code/${encodeURIComponent(target.id)}/chat/stream`, {
+      return streamChat(`/paper2code/${encodeURIComponent(target.id)}/chat/stream`, {
         ...buildCodeChatRequestPayload({
           question,
           targetType: context.targetType,

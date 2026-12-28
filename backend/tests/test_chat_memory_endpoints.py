@@ -1,0 +1,105 @@
+"""The chats look up what was made or discussed elsewhere, show it, and keep it with the answer."""
+import asyncio
+
+import pytest
+
+from tests.test_chat_page_reading import _ask, _claude_code, _model, _shown, paper  # noqa: F401  (fixture)
+from tests.test_memory_items import chat, ref, stored  # noqa: F401  (fixture)
+
+
+def _recall(title, words):
+    return lambda _pages: f"<<<RECALL: {ref(title)} | {words}>>>"
+
+
+def _messages(client, events):
+    conversation = dict(events)["conversation"]["id"]
+    return client.get(f"/api/conversations/{conversation}/messages").json()["messages"]
+
+
+def test_a_recall_is_shown_saved_and_not_verified_again(test_client, paper, stored, monkeypatch):
+    calls = _model(monkeypatch, _recall("LoRA", "loss"), lambda ev: f"LoRA keeps it at 0.07. The design starts here [E:{ev[3]}].")
+    events = _ask(test_client, "전에 만든 손실 함수랑 뭐가 달라?", use_memory=True, new_conversation=True)
+    names = [name for name, _ in events]
+    assert ("recalling", {"words": "loss"}) in events and names.index("recalling") < names.index("answer")
+    assert len(calls) == 2 and "temperature = 0.07" in calls[1]["header"]      # the uncited 0.07 starts no verification
+    assert _shown(events) == "LoRA keeps it at 0.07. The design starts here [p.3]."
+    verification = dict(events)["verification"]
+    source, = verification["memory"]
+    assert (source["id"], source["kind"], source["title"]) == ("lora", "paper", "LoRA") and "code" in source["found"]
+    assert verification["risks"] == [] and verification["semantic"]["status"] == "not_required"
+    messages = _messages(test_client, events)
+    assert len(messages) == 2 and messages[1]["verification"]["memory"] == [source] and "RECALL" not in str(messages)
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_a_resumed_conversation_gets_the_list_again_only_after_a_change(test_client, paper, stored, monkeypatch, legacy):
+    prompts = _claude_code(monkeypatch, ["One.", "Two.", "Three."])
+    events = _ask(test_client, "First?", use_memory=True, new_conversation=not legacy)
+    here = {} if legacy else {"conversation_id": dict(events)["conversation"]["id"]}
+    _ask(test_client, "Second?", use_memory=True, **here)
+    for doc_id in ("new", "grounded-doc"):                                     # "Newest" had only a Brief until now
+        chat("testuser", "document", doc_id, "Q Anything new?", "A Yes.")
+    _ask(test_client, "Third?", use_memory=True, **here)
+    first, second, third = prompts
+    assert "| Newest | Brief\n" in first and "| Paper |" not in first          # the open conversation itself is not listed
+    assert "Stored:" not in second and "reply only with <<<RECALL: ids" in second
+    assert "(This list replaces the earlier one.)" in third
+    assert "| Newest | Brief, questions\n" in third and "(open now) | Paper | questions\n" in third
+
+
+def test_without_use_memory_nothing_changes(test_client, paper, stored, monkeypatch):
+    given = []
+
+    async def fake_stream(_system_prompt, _messages, turn_header="", memory_prompt=None, memory_reminder="", **_kwargs):
+        given.append((memory_prompt, memory_reminder, "MEMORY" in turn_header))
+        yield "Done."
+    monkeypatch.setattr("routers.chat.stream_chat", fake_stream)
+    events = _ask(test_client, "전에 만든 손실 함수랑 뭐가 달라?")
+    assert given == [("", "", False)] and _shown(events) == "Done."
+    assert "memory" not in dict(events)["verification"]
+
+
+def test_asking_for_verification_still_verifies(test_client, paper, stored, monkeypatch):
+    calls = _model(monkeypatch, _recall("LoRA", "loss"), lambda ev: f"It starts here [E:{ev[3]}].", lambda _ev: '{"results": []}')
+    verification = dict(_ask(test_client, "손실 함수는?", use_memory=True, verify_evidence=True))["verification"]
+    assert len(calls) == 3 and verification["semantic"]["mode"] != "not_run" and verification["memory"]
+
+
+def test_answer_again_may_recall_again(test_client, paper, stored, monkeypatch):
+    _model(monkeypatch, _recall("LoRA", "loss"), lambda _ev: "From LoRA.", _recall("Variants", "cheaper"), lambda _ev: "From the board.")
+    events = _ask(test_client, "zebra?", use_memory=True, new_conversation=True)
+    again = _ask(test_client, "zebra?", use_memory=True, conversation_id=dict(events)["conversation"]["id"],
+                 regenerate_message_id=dict(events)["question"]["message_id"])
+    assert _shown(again) == "From the board."
+    question, answer = _messages(test_client, events)
+    assert (question["role"], answer["content"]) == ("user", "From the board.")
+    assert [source["title"] for source in answer["verification"]["memory"]] == ["Variants"]
+
+
+def test_stop_during_the_recall_saves_no_answer(test_client, paper, stored, monkeypatch):
+    from routers.chat import ChatRequest, chat_stream
+    calls = _model(monkeypatch, _recall("LoRA", "loss"), lambda _ev: "Never asked for.")
+
+    async def ask_and_stop():
+        stream = (await chat_stream(ChatRequest(
+            session_id="grounded-doc", messages=[{"role": "user", "content": "손실 함수는?"}], use_memory=True,
+            new_conversation=True), "testuser")).body_iterator
+        frames = []
+        async for frame in stream:
+            frames.append(frame)
+            if frame.startswith("event: recalling"):
+                break
+        await stream.aclose()
+        return frames
+    frames = asyncio.run(ask_and_stop())
+    assert frames[-1].startswith("event: recalling") and len(calls) == 1
+    conversation, = [c for c in test_client.get("/api/conversations").json()["conversations"] if c["target"] == "grounded-doc"]
+    messages = test_client.get(f"/api/conversations/{conversation['id']}/messages").json()["messages"]
+    assert [message["role"] for message in messages] == ["user"]
+
+
+@pytest.mark.parametrize("remark", ["", "I need my notes.\n"])
+def test_only_marker_lines_is_no_answer(test_client, paper, stored, monkeypatch, remark):
+    _model(monkeypatch, lambda ev: remark + _recall("LoRA", "loss")(ev), _recall("LoRA", "rank"))
+    events = _ask(test_client, "손실 함수는?", use_memory=True)
+    assert _shown(events) == "" and dict(events)["done"]["answer_message_id"] is None

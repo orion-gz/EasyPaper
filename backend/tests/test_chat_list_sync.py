@@ -1,9 +1,12 @@
 """AI Chats paper groups (name, pin, lock) and the papers of graph chats travel with the library sync."""
+import json
+
 import pytest
 
-from services import data_transfer as transfer, library_sync as sync
+from services import data_transfer as transfer, library_sync as sync, whiteboards
 from services.conversations import (add_conversation_docs, create_conversation, delete_conversation,
                                     list_conversations, set_pin_order, update_conversation, update_paper_group)
+from services.memory_items import Shelf
 from test_desktop_sync import TARGET
 from test_glossary_sync import desktop
 from test_user_data_transfer import dataset
@@ -166,6 +169,76 @@ def test_a_group_changed_during_the_exchange_is_noticed(lists):
     before = sync.raw_fingerprint('alice')
     lists.edit('alice', title='방금 바꿈')
     assert sync.raw_fingerprint('alice') != before
+
+
+def say(db, user, kind, question, answer, docs=()):
+    """A page or graph chat with one answer; returns the id of the answer."""
+    chat = create_conversation(user, kind, 'research' if kind == 'library' else kind, question)['id']
+    db.db_save_chat_message(chat, 'user', question, conversation_id=chat)
+    add_conversation_docs(chat, docs)
+    return db.db_save_chat_message(chat, 'assistant', answer, conversation_id=chat)
+
+
+def remembered(user):
+    """The answers that other chats of this user may look up."""
+    return sorted(item.text.split('A: ')[1] for item in Shelf(user).items() if item.kind == 'question')
+
+
+@pytest.mark.parametrize('policy, hidden', [('inherit', ['cited', 'graph']), ('local_only', ['cited', 'graph', 'meanwhile', 'other'])])
+def test_a_deleted_paper_keeps_its_chats_out_of_the_memory_of_both_devices(lists, policy, hidden):
+    db, paper = lists.db, lists.paper('alice')
+    db.db_update_processing_policy(paper, policy)
+    cited = say(db, 'alice', 'library', 'Which one?', 'cited')
+    db.db_save_chat_evidence(cited, '', [{'doc_id': paper, 'evidence_id': 'ev1', 'page_num': 1}], {})
+    say(db, 'alice', 'graph', 'What builds on it?', 'graph', docs=[paper])
+    say(db, 'alice', 'library', 'What is next?', 'other')
+    lists.sync()
+    # bob asks before he hears of the deletion, so his device could still use the paper.
+    say(db, 'bob', 'library', 'What is new?', 'meanwhile')
+    db.db_delete_document(paper)
+    lists.sync()
+    say(db, 'bob', 'library', 'And now?', 'after')
+    lists.sync()
+    kept = sorted({'after', 'cited', 'graph', 'meanwhile', 'other'} - set(hidden))
+    assert remembered('alice') == remembered('bob') == kept
+    lists.sync()
+    assert lists.applied == []
+
+
+def test_an_older_server_does_not_open_the_chats_of_a_deleted_paper_again(lists, monkeypatch):
+    def older(*args, merge=sync.merge_chat_lists):
+        merged = merge(*args)
+        return {**merged, 'conversation_docs': [link for link in merged['conversation_docs'] if link['doc_id'] != transfer.DELETED_PAPER]}
+    monkeypatch.setattr(sync, 'merge_chat_lists', older)
+    paper = lists.paper('bob', 'private-b')
+    say(lists.db, 'bob', 'library', 'What does it say?', 'secret')
+    lists.db.db_update_processing_policy(paper, 'local_only')
+    lists.db.db_delete_document(paper)
+    lists.set('alice', token='토큰')  # something to bring over
+    lists.sync()
+    assert 'bob' in lists.applied and 'secret' not in remembered('bob')
+
+
+def test_what_an_answer_looked_up_opens_on_the_other_device(lists):
+    board = whiteboards.create_whiteboard('alice', 'Variants', state={})['id']
+    answer = say(lists.db, 'alice', 'library', 'What did I find?', 'Both.')
+    lists.db.db_save_chat_verification(answer, {'risks': [], 'memory': [
+        {'id': lists.paper('alice'), 'kind': 'paper', 'title': 'A', 'found': ['brief']},
+        {'id': board, 'kind': 'board', 'title': 'Variants', 'found': ['whiteboard']}, {'id': '', 'kind': 'other'}]})
+    lists.sync()
+
+    def looked_up(user):
+        with lists.db.get_db() as conn:
+            row = conn.execute("""SELECT c.evidence_verification, b.id AS board FROM chats c JOIN conversations v ON v.id = c.conversation_id
+                                  JOIN research_whiteboards b ON b.username = v.username
+                                  WHERE v.username = ? AND c.role = 'assistant' AND v.kind = 'library'""", (user,)).fetchone()
+        return [source['id'] for source in json.loads(row['evidence_verification'])['memory']], row['board']
+    for user in ('alice', 'bob'):
+        ids, board = looked_up(user)
+        assert ids == [lists.paper(user), board, '']
+        assert 'Both.' in remembered(user)
+    lists.sync()
+    assert lists.applied == []
 
 
 @pytest.mark.parametrize('bad', [

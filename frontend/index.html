@@ -972,6 +972,7 @@
             <button class="tab-btn" id="settings-nav-translation" data-tab="tab-translation" data-i18n="settings:categoryTranslation" role="tab" aria-describedby="settings-group-ai" aria-controls="tab-translation" aria-selected="false" tabindex="-1">Translation</button>
             <button class="tab-btn" id="settings-nav-automation" data-tab="tab-automation" data-i18n="settings:categoryAutomation" role="tab" aria-describedby="settings-group-ai" aria-controls="tab-automation" aria-selected="false" tabindex="-1">Generation &amp; Automation</button>
             <button class="tab-btn" id="settings-nav-model" data-tab="tab-model" data-i18n="settings:categoryModel" role="tab" aria-describedby="settings-group-ai" aria-controls="tab-model" aria-selected="false" tabindex="-1">AI &amp; Models</button>
+            <button class="tab-btn" id="settings-nav-memory" data-tab="tab-memory" data-i18n="settings:categoryMemory" role="tab" aria-describedby="settings-group-ai" aria-controls="tab-memory" aria-selected="false" tabindex="-1">Memory</button>
           </div>
           <div class="settings-nav-group" role="presentation">
             <span class="settings-nav-group-label" id="settings-group-management" aria-hidden="true" data-i18n="settings:navGroupManagement">Management</span>
@@ -1390,6 +1391,25 @@
 
       <div id="tab-automation" class="tab-pane" role="tabpanel" aria-labelledby="settings-nav-automation">
         <div class="modal-form" data-settings-category-body="automation"></div>
+      </div>
+
+      <div id="tab-memory" class="tab-pane" role="tabpanel" aria-labelledby="settings-nav-memory">
+        <div class="modal-form">
+          <div class="form-group">
+            <div class="toggle-switch-group">
+              <label class="toggle-switch">
+                <input type="checkbox" id="setting-chat-memory" />
+                <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                <span class="toggle-switch-label"><span data-i18n="settings:memory.use">Use memory in AI chats</span></span>
+              </label>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="memory-counts" data-i18n="settings:memory.available">What the AI can look up</label>
+            <output id="memory-counts"></output>
+            <small data-i18n="settings:memory.availableNote">It reads the originals. When you delete one, it is gone from memory too.</small>
+          </div>
+        </div>
       </div>
 
       <!-- 모델 설정 탭 -->

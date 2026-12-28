@@ -94,6 +94,7 @@ class PageReader:
         self._whole = [f"{s.number} {s.title}".strip() for s in sections
                        if not any(s.start_page <= page <= s.end_page for page in self._omitted)]
         self._room = EXTRA_PAGES_CHARS
+        self.may_request = can_request  # whether the running call may still ask for pages
 
     def _header(self, may_request: bool) -> str:
         if not self._pages:
@@ -144,7 +145,7 @@ class PageReader:
         """Yield the tokens of the answer, and PagesRequested whenever the model goes on to read more.
 
         `ask(header, evidence, messages)` starts one model call; the last message is the question.
-        An AnswerRestart replaces the text so far."""
+        An AnswerRestart replaces the text so far. What is not text is passed on."""
         messages, received = list(messages), []
         may_request = self._can_request
         for left in range(MAX_REQUESTS, -1, -1):
@@ -155,9 +156,16 @@ class PageReader:
             if left < MAX_REQUESTS:
                 note = _REPEATED.format(pages=_join(received)) if received else _REPEATED_WITHOUT_PAGES
                 asked = messages[:-1] + [{**last, "content": note + last["content"]} for last in messages[-1:]]
+            self.may_request = may_request
             async with contextlib.aclosing(ask(self._header(may_request), self.evidence, asked)) as tokens:
                 async for token in tokens:
+                    if not isinstance(token, str):
+                        yield token
+                        continue
                     if isinstance(token, AnswerRestart):
+                        if shown and not token:  # nothing replaces the text so far, so nothing to wait for
+                            yield token
+                            shown = False
                         text, holding, restarted = "", True, shown
                     text += token
                     if holding and _may_be_request(text):
