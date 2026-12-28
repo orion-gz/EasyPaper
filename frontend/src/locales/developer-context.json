@@ -5654,6 +5654,27 @@
   "onboarding:key": {
     "description": "First-run translation setup. API key (optional)"
   },
+  "onboarding:apiKeyTitle": {
+    "description": "First-run setup. Heading of the step that asks for an API key. {{provider}} is a product name such as Google Gemini."
+  },
+  "onboarding:apiKey": {
+    "description": "First-run setup. Label of the API key field."
+  },
+  "onboarding:apiKeyHelp": {
+    "description": "First-run setup. Shown under a provider that needs an API key."
+  },
+  "onboarding:apiKeySaved": {
+    "description": "First-run setup. Shown under a provider whose API key is already stored."
+  },
+  "onboarding:apiKeyKeep": {
+    "description": "First-run setup. Hint under the API key field when a key is already stored."
+  },
+  "onboarding:apiKeyMissing": {
+    "description": "First-run setup. Error when the user continues with an empty API key field."
+  },
+  "onboarding:apiKeySave": {
+    "description": "First-run setup. Button that stores the API key and opens the model step."
+  },
   "onboarding:local": {
     "description": "First-run translation setup. Set up an engine here"
   },
@@ -5676,7 +5697,7 @@
     "description": "First-run translation setup. Details"
   },
   "onboarding:model": {
-    "description": "First-run translation setup. Which model should translate your documents?"
+    "description": "First-run translation setup. Which model would you like to use?"
   },
   "onboarding:next": {
     "description": "Next"
@@ -5704,6 +5725,12 @@
   },
   "onboarding:ready": {
     "description": "First-run translation setup. Ready for your first document"
+  },
+  "onboarding:readyShared": {
+    "description": "Last step of first-run setup, below the model name. The settings tab name must match settings:categoryModel."
+  },
+  "onboarding:readyChat": {
+    "description": "Last step of first-run setup when AI chat keeps another model. {{model}} is a model id. The settings tab name must match settings:categoryModel."
   },
   "onboarding:remote": {
     "description": "First-run translation setup. Connect a model server"
