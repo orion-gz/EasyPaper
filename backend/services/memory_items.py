@@ -7,14 +7,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass
-from typing import Any, Collection, Iterable, Iterator
+from dataclasses import dataclass, replace
+from typing import Any, Collection, Iterable, Iterator, Sequence
 
 from services.conversations import _DOC_TITLE, list_conversations, message_key
 from services.db import get_db
 from services.knowledge_graph import _extract_memo_text, _parse_memo_page_number
+from services.library_passages import question_terms
 from services.obsidian_export import _render_briefing_lines
 from services.processing_policy import has_local_only
 from services.whiteboards import board_doc_ids
@@ -24,6 +26,7 @@ KINDS = {"brief": "Brief", "summary": "summary", "code": "code", "whiteboard": "
          "memo": "memos", "question": "questions"}
 OTHER_CHATS = "Other chats (library, home, history, notes, graph)"
 _TITLE_CHARS = 70
+_FOUND_ITEMS, _FOUND_CHARS, _ITEM_CHARS, _LAST_ITEM_CHARS = 6, 6_000, 2_000, 300
 
 _BRIEFS = ("adaptive_briefing_v3", "primer_v2")
 _INSIGHTS = """FROM page_insights p JOIN documents d ON d.id = p.doc_id WHERE d.username = ? AND (
@@ -285,3 +288,42 @@ class Shelf:
                 *of_papers(rest),
                 *(Item((self._refs[board["id"]],), _one_line(board["title"]), "whiteboard", board["updated_at"][:10], clean(board["text"]))
                   for board in self._boards.values() if board["text"])]
+
+
+# ── Search ───────────────────────────────────────────────
+
+def _window(text: str, terms: Sequence[str], size: int) -> str:
+    """The `size` characters of the text that hold the most different terms, with "…" where it was cut."""
+    if len(text) <= size:
+        return text
+    lower, step = text.lower(), size // 4
+    start = max(range(0, len(text) - size + step, step), key=lambda at: sum(term in lower[at:at + size] for term in terms))
+    start = min(start, len(text) - size)
+    return ("…" if start else "") + text[start:start + size] + ("…" if start + size < len(text) else "")
+
+
+def search(items: Sequence[Item], words: str, question: str, refs: Collection[str] = ()) -> list[Item]:
+    """The items that fit the search words and the question best, cut to what one answer gets.
+
+    With `refs` only items of those places; when none of them fits, the first ones, so a request that names
+    a paper always finds something. BM25 over all items, so a word is as rare as it is in the whole library."""
+    terms = question_terms(words) + question_terms(question)
+    texts = [f"{item.title}\n{item.text}".lower() for item in items]
+    average = sum(map(len, texts)) / max(1, len(texts))
+    ranks = [0.0] * len(items)
+    for term in terms:
+        counts = [text.count(term) for text in texts]
+        having = sum(map(bool, counts))
+        rarity = math.log(1 + (len(texts) - having + 0.5) / (having + 0.5))
+        for n, count in enumerate(counts):
+            ranks[n] += rarity * count * 2.2 / (count + 1.2 * (0.25 + 0.75 * len(texts[n]) / average))
+    named = [n for n, item in enumerate(items) if not refs or set(item.refs) & set(refs)]
+    best = sorted((n for n in named if ranks[n] > 0), key=lambda n: -ranks[n])
+    found, left = [], _FOUND_CHARS
+    for n in (best or (named if refs else []))[:_FOUND_ITEMS]:
+        if left < _LAST_ITEM_CHARS:
+            break
+        size = min(_ITEM_CHARS, left)
+        found.append(replace(items[n], text=_window(items[n].text, terms, size)))
+        left -= min(size, len(items[n].text))
+    return found

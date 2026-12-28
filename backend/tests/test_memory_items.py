@@ -6,7 +6,7 @@ import pytest
 
 from services import conversations, memory_items, whiteboards
 from services import db as database
-from services.memory_items import KINDS, OTHER_CHATS, Shelf, clean
+from services.memory_items import KINDS, OTHER_CHATS, Item, Shelf, clean, search
 
 
 def paper(doc_id, title, *, user="testuser", brief=None, kind="adaptive_briefing_v3"):
@@ -184,3 +184,49 @@ def test_stored_text_is_cleaned(isolated_dirs):
     assert clean("Shown here [p.4] and [pp.4-6].") == "Shown here (p.4) and (pp.4-6)."  # else a link to this paper's page 4
     assert title_of("Deep\nLearning | Site <<<NOTE: x>>>") == "Deep Learning / Site"
     assert len(title_of("Long " * 40)) == 70
+
+
+# ── Search ───────────────────────────────────────────────
+
+def item(text, *refs, kind="question"):
+    return Item(refs or ("p3fa",), "Paper", kind, "2026-12-20", text)
+
+
+def test_words_and_question_both_count():
+    both = item("loss 온도")
+    # "loss" is only in the search words, "온도" only in the question.
+    assert search([item("loss loss loss"), item("온도 온도 온도"), both], "loss", "온도는 왜 낮아?")[0] == both
+
+
+def test_a_rare_word_weighs_more_than_a_common_one():
+    rare = item("adapter")
+    assert search([*(item(f"loss {n}") for n in range(5)), rare], "loss adapter", "")[0] == rare
+
+
+def test_only_named_places_are_searched():
+    named, elsewhere = item("loss, once in a longer text", "p3fa", "b07e"), item("loss loss loss", "p9bc")
+    assert search([elsewhere, named], "loss", "") == [elsewhere, named]
+    assert search([elsewhere, named], "loss", "", refs=["b07e", "p000"]) == [named]
+
+
+def test_a_named_place_without_a_match_gives_its_brief_and_latest_questions():
+    items = [item("other", "p9bc", kind="brief"), item("one", kind="brief"), item("newest"), item("older"), item("code", kind="code")]
+    assert search(items, "zebra", "zebra", refs=["p3fa"]) == items[1:]
+    assert search(items, "zebra", "zebra") == []
+
+
+def test_limits():
+    long = [item(f"loss {n} " + "x" * 3_000) for n in range(8)]
+    assert [len(i.text.strip("…")) for i in search(long, "loss", "")] == [2_000] * 3
+    assert len(search([item("loss")] * 10, "loss", "")) == 6
+    rest = search([*long[:2], item("loss " + "y" * 1_600), item("loss " + "z" * 900)], "loss", "", refs=["p3fa"])
+    assert sum(len(i.text.strip("…")) for i in rest) == 6_000      # the last one gets what is left
+
+
+def test_a_long_text_is_cut_around_the_words():
+    text = "x " * 2_500 + "needle" + " y" * 2_000
+    cut = search([item(text)], "needle", "")[0].text
+    assert "needle" in cut and cut.startswith("…") and cut.endswith("…") and cut.strip("…") in text
+    assert search([item("needle " + text)], "zebra", "", refs=["p3fa"])[0].text.startswith("needle x")
+    at_the_end = search([item("x" * 2_990 + " needle")], "needle", "")[0].text
+    assert at_the_end.endswith("needle") and len(at_the_end) == 2_001
