@@ -7924,11 +7924,39 @@ body .citation-tooltip :is(.citation-tooltip-result, .citation-tooltip-scholar-r
 .citation-tooltip-result-empty {
   color: color-mix(in srgb, var(--text-secondary) 55%, var(--text-primary));
 }
+/* One row of equal actions, each an icon over a short label. */
 .citation-tooltip-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 2px;
 }
+/* Directly under the citation text, its own bottom line already separates them. */
+.citation-tooltip-analysis:empty + .citation-tooltip-result,
+.citation-tooltip-analysis:empty + .citation-tooltip-result.hidden + .citation-tooltip-scholar-results {
+  padding-top: 0;
+  border-top: 0;
+}
+:is(.citation-tooltip-analysis:not(:empty), .citation-tooltip-result:not(.hidden), .citation-tooltip-scholar-results:not(.hidden)) ~ .citation-tooltip-actions {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.citation-tooltip-actions .citation-tooltip-action-btn {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 8px 2px 6px;
+  border-color: transparent;
+  background: transparent;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+}
+.citation-tooltip-actions .citation-tooltip-action-btn[hidden] { display: none; }
+.citation-tooltip-actions .citation-tooltip-action-btn svg { flex-shrink: 0; color: var(--text-secondary); }
+.citation-tooltip-actions .citation-tooltip-action-btn:hover:not(:disabled) { border-color: transparent; }
+.citation-tooltip-actions .citation-tooltip-action-btn:hover:not(:disabled) svg { color: var(--text-primary); }
+.citation-tooltip-actions .citation-tooltip-action-btn[aria-disabled="true"] { opacity: 0.6; cursor: wait; }
 .citation-tooltip-analysis:not(:empty) {
   margin-bottom: 6px;
 }

@@ -334,6 +334,7 @@
   "memoFormat.placeholderStrikethrough": "취소선",
   "memoFormat.placeholderCodeBlock": "코드 블록",
   "figurePreview.loadFailed": "미리보기를 불러올 수 없습니다.",
+  "citationTooltip.analyzeValue": "가치 분석",
   "citationTooltip.findSourceLink": "원문 링크 찾기",
   "citationTooltip.searchScholar": "Google Scholar 검색",
   "citationTooltip.searchScholarEach": "Google Scholar 개별 검색",

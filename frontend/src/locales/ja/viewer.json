@@ -334,6 +334,7 @@
   "memoFormat.placeholderStrikethrough": "取り消し線",
   "memoFormat.placeholderCodeBlock": "コードブロック",
   "figurePreview.loadFailed": "プレビューを読み込めませんでした。",
+  "citationTooltip.analyzeValue": "価値を分析",
   "citationTooltip.findSourceLink": "原文リンクを探す",
   "citationTooltip.searchScholar": "Google Scholarで検索",
   "citationTooltip.searchScholarEach": "それぞれGoogle Scholarで検索",

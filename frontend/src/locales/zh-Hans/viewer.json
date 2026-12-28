@@ -334,6 +334,7 @@
   "memoFormat.placeholderStrikethrough": "删除线文本",
   "memoFormat.placeholderCodeBlock": "代码块",
   "figurePreview.loadFailed": "无法加载预览。",
+  "citationTooltip.analyzeValue": "阅读价值",
   "citationTooltip.findSourceLink": "查找原文链接",
   "citationTooltip.searchScholar": "在 Google Scholar 搜索",
   "citationTooltip.searchScholarEach": "逐篇在 Google Scholar 搜索",
