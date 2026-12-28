@@ -336,7 +336,7 @@ LIVE_ANSWER = CLAUDE + """
 """
 
 
-def _ask_paper(client, chat, isolated_dirs):
+def _ask_paper(client, chat, isolated_dirs, **extra):
     from tests.test_grounded_screen_context import _chat_document
     _chat_document(isolated_dirs)
     if chat == "paper2code":
@@ -345,9 +345,9 @@ def _ask_paper(client, chat, isolated_dirs):
         db.db_replace_paper2code_concepts("grounded-doc", [{
             "id": "c1", "position": 0, "title": "Step", "summary": "s", "paper_page_num": 1, "original_code": "y = 1"}])
         return client.post("/api/paper2code/grounded-doc/chat/stream", json={
-            "question": "Explain", "target_type": "concept", "concept_id": "c1"})
+            "question": "Explain", "target_type": "concept", "concept_id": "c1", **extra})
     return client.post("/api/chat/stream", json={
-        "session_id": "grounded-doc", "messages": [{"role": "user", "content": "Explain the accuracy result"}]})
+        "session_id": "grounded-doc", "messages": [{"role": "user", "content": "Explain the accuracy result"}], **extra})
 
 
 def _ask_group(client, chat, isolated_dirs, **extra):

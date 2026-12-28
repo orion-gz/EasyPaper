@@ -3,10 +3,11 @@ import asyncio
 
 import pytest
 
+from services.library_passages import PASSAGE_RULE
 from services.memory_items import Shelf
 from tests.test_chat_page import _patch_resolver
 from tests.test_chat_page_reading import _ask, _claude_code, _events, _model, _shown, paper  # noqa: F401  (fixture)
-from tests.test_cli_live_output import _ask_group, _ask_page
+from tests.test_cli_live_output import _ask_group, _ask_page, _ask_paper
 from tests.test_library_passages import _doc
 from tests.test_memory_items import chat, ref, stored  # noqa: F401  (fixture)
 
@@ -126,18 +127,68 @@ def test_paper2code_recalls_and_reads_in_one_more_call(test_client, paper, store
     assert "RECALL" not in str((question, answer))
 
 
+# Every chat, and how its rules name what is on screen.
+CHATS = {
+    "document": "this document", "paper2code": "this document", "compare": "the compared papers",
+    "graph": "the selected papers", "whiteboard": "this board", "library": "the page on screen",
+    "dashboard": "the page on screen", "history": "the page on screen", "notes": "the page on screen"}
+
+
 @pytest.fixture()
 def ask_chat(test_client, stored, isolated_dirs, monkeypatch):
-    """Asks a chat about the screen, or about the papers "Sparse Attention Transformer" and "Vanilla Transformer"."""
+    """Asks a chat about the screen, a paper, the papers "Sparse Attention Transformer" and "Vanilla Transformer", or
+    those two on the board "Variants"."""
     from routers.chat import sessions
+    board = next(place.id for place in Shelf("testuser").places if place.title == "Variants")
     monkeypatch.setattr("config.get_chat_provider", lambda: "claude_code")
+    monkeypatch.setattr("routers.paper2code.get_chat_provider", lambda: "claude_code")
 
     def ask(kind, **extra):
-        send = _ask_group if kind in ("compare", "graph", "whiteboard") else _ask_page
-        return _events(send(test_client, kind, isolated_dirs, use_memory=True, **extra))
+        send = {"document": _ask_paper, "paper2code": _ask_paper,
+                "compare": _ask_group, "graph": _ask_group, "whiteboard": _ask_group}.get(kind, _ask_page)
+        here = {"board_id": board} if kind == "whiteboard" else {}
+        return _events(send(test_client, kind, isolated_dirs, **{"use_memory": True, "new_conversation": True, **here, **extra}))
     yield ask
-    for doc_id in ("rgchat-doc-1", "rgchat-doc-2"):
+    for doc_id in ("grounded-doc", "rgchat-doc-1", "rgchat-doc-2"):
         sessions.pop(doc_id, None)
+
+
+def _stream_of(kind):
+    return "routers.paper2code.stream_with_override" if kind == "paper2code" else "routers.chat.stream_chat"
+
+
+@pytest.mark.parametrize("kind", CHATS)
+def test_the_next_question_gets_only_the_reminder(ask_chat, monkeypatch, kind):
+    prompts = _claude_code(monkeypatch, ["Done."] * 8)
+    events = ask_chat(kind, enable_ui=False)   # "Compare them" would ask for a widget too
+    ask_chat(kind, enable_ui=False, new_conversation=False, conversation_id=dict(events)["conversation"]["id"])
+    first, second = [prompt for prompt in prompts if "User Question:" in prompt]   # a comparison also sorts its question
+    assert first.count("Stored:") == 1 and f"sets {CHATS[kind]} against" in first
+    assert ("(open now)" in first) is (kind in ("paper2code", "compare", "whiteboard"))
+    assert "Stored:" not in second and "reply only with <<<RECALL: ids" in second
+    assert ("verification" in dict(events)) is (kind in ("document", "paper2code"))   # nothing was looked up
+
+
+@pytest.mark.parametrize("kind", CHATS)
+def test_the_open_conversation_is_not_looked_up(ask_chat, monkeypatch, kind):
+    calls = _model(monkeypatch, lambda _ev: "The zebra count is twelve.", lambda _ev: "<<<RECALL: zebra>>>", lambda _ev: "Done.",
+                   target=_stream_of(kind))
+    events = ask_chat(kind, enable_ui=False)
+    ask_chat(kind, enable_ui=False, new_conversation=False, conversation_id=dict(events)["conversation"]["id"])
+    _, question, again = calls
+    assert "[FOUND IN MEMORY for zebra]" in again["header"] and "zebra count" not in again["header"]
+    assert "not a new question" in again["question"] and "not a new question" not in question["question"]
+
+
+@pytest.mark.parametrize("kind", CHATS)
+@pytest.mark.parametrize("why", ["switched off", "Ollama"])
+def test_no_memory_when(ask_chat, monkeypatch, kind, why):
+    if why == "Ollama":
+        monkeypatch.setattr("config.get_chat_provider", lambda: "ollama")
+        monkeypatch.setattr("routers.paper2code.get_chat_provider", lambda: "ollama")
+    calls = _model(monkeypatch, lambda _ev: "Done.", target=_stream_of(kind))
+    ask_chat(kind, enable_ui=False, use_memory=why == "Ollama")
+    assert not calls[0]["memory"] and "MEMORY" not in calls[0]["system"] + calls[0]["header"]
 
 
 @pytest.mark.parametrize("kind, extra", [
@@ -150,6 +201,7 @@ def test_the_other_chats_recall(ask_chat, test_client, monkeypatch, kind, extra)
     names = [name for name, _ in events]
     assert events.count(("recalling", {"words": "loss"})) == 1 and names[-2:] == ["verification", "done"]
     assert len(calls) == 2 and "temperature = 0.07" in calls[1]["header"]
+    assert PASSAGE_RULE not in calls[0]["header"]   # there are no excerpts to cite
     assert _shown(events) == "LoRA keeps it at 0.07." and "RECALL" not in str(events)
     question, answer = _messages(test_client, events)
     assert (question["role"], answer["content"]) == ("user", "LoRA keeps it at 0.07.")
@@ -188,7 +240,7 @@ def test_a_widget_after_the_answer_gets_no_memory(ask_chat, stored, monkeypatch,
 
 def test_the_open_board_comes_first(ask_chat, monkeypatch):
     calls = _model(monkeypatch, lambda _ev: "Done.")
-    ask_chat("whiteboard", board_id=next(place.id for place in Shelf("testuser").places if place.title == "Variants"))
+    ask_chat("whiteboard")
     assert f"Stored:\n{ref('Variants')} (open now) | Variants | whiteboard, questions\n" in calls[0]["memory"]
 
 
