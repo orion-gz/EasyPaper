@@ -22,7 +22,7 @@ from services.processing_policy import has_local_only
 from services.whiteboards import board_doc_ids
 
 # code used by the app: word shown to the model
-KINDS = {"brief": "Brief", "summary": "summary", "code": "code", "whiteboard": "whiteboard",
+KINDS = {"brief": "Brief", "summary": "summary", "code": "Paper2Code code", "whiteboard": "whiteboard",
          "memo": "memos", "question": "questions"}
 OTHER_CHATS = "Other chats (library, home, history, notes, graph)"
 _TITLE_CHARS = 70
@@ -306,9 +306,10 @@ def search(items: Sequence[Item], words: str, question: str, refs: Collection[st
     """The items that fit the search words and the question best, cut to what one answer gets.
 
     With `refs` only items of those places; when none of them fits, the first ones, so a request that names
-    a paper always finds something. BM25 over all items, so a word is as rare as it is in the whole library."""
+    a paper always finds something. BM25 over all items, so a word is as rare as it is in the whole library.
+    The name of the kind counts as text: "the Paper2Code one" names something that no stored text says."""
     terms = question_terms(words) + question_terms(question)
-    texts = [f"{item.title}\n{item.text}".lower() for item in items]
+    texts = [f"{item.title}\n{KINDS[item.kind]}\n{item.text}".lower() for item in items]
     average = sum(map(len, texts)) / max(1, len(texts))
     ranks = [0.0] * len(items)
     for term in terms:

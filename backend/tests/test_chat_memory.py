@@ -87,14 +87,14 @@ def test_what_was_found_stays_for_the_rest_of_the_question(stored):
     assert items[:2] == [Recalling("loss"), PagesRequested([6])]
     assert found[0] == "" and found[1] == found[2] and "temperature = 0.07" in found[1]
     assert found[1].startswith("[FOUND IN MEMORY for loss]\n--- LoRA | ")
-    assert re.search(r"\n--- LoRA \| code, \d{4}-\d\d-\d\d ---\nContrastive loss\n", found[1])
+    assert re.search(r"\n--- LoRA \| Paper2Code code, \d{4}-\d\d-\d\d ---\nContrastive loss\n", found[1])
     assert [q.count("You asked for memory for it") for q in questions] == [0, 1, 0]
     assert all(q.endswith(QUESTION) for q in questions)
 
 
 def test_the_list(stored):
     memory = open_(open_ids=["lora"])
-    assert re.search(r"\nStored:\np\w+ \(open now\) \| LoRA \| Brief, summary, code, memos, questions\nb\w+ \| Variants", memory.prompt)
+    assert re.search(r"\nStored:\np\w+ \(open now\) \| LoRA \| Brief, summary, Paper2Code code, memos, questions\nb\w+ \| Variants", memory.prompt)
     assert "never cite it as evidence of this document" in memory.prompt and "write both lines" in memory.prompt
     assert open_(question="another", open_ids=["lora"]).prompt == memory.prompt
     board = open_(subject="this board").prompt

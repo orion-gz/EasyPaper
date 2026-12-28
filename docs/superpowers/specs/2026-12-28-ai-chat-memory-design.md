@@ -75,7 +75,7 @@ About the reader:
 n4 | 수식보다 직관을 먼저 설명하면 좋겠다고 함
 Stored:
 p3fa (open now) | Attention Is All You Need | Brief, questions
-p91c | LoRA: Low-Rank Adaptation of Large Language Models | Brief, code, questions
+p91c | LoRA: Low-Rank Adaptation of Large Language Models | Brief, Paper2Code code, questions
 b07e | 어텐션 변형 비교 | whiteboard, questions
 c0 | Other chats (library, home, history, notes, graph) | questions
 12 more are not listed. A search without ids covers them too.
@@ -95,8 +95,9 @@ c0 | Other chats (library, home, history, notes, graph) | questions
 모델이 답변 대신 `<<<RECALL: 번호들 | 검색어 2~6개>>>` 한 줄만 쓰면 서버가 찾아서 같은 질문을 다시 보낸다.
 
 - 검색어는 모델이 사용자의 언어와 논문 용어 두 가지로 쓴다. 여기에 질문의 단어를 더해 찾는다.
-- 점수는 단어 검색(BM25)이다. 시험에서 앱의 지금 점수식(`_ranked_scan`)보다 잘 찾았다. 제목과 글을 합쳐 k1 = 1.2,
-  b = 0.75로 계산하고, 길이는 글자 수로, 단어는 부분 문자열로 센다. 단어를 나누는 일은 `library_passages.question_terms`를
+- 점수는 단어 검색(BM25)이다. 시험에서 앱의 지금 점수식(`_ranked_scan`)보다 잘 찾았다. 제목, 종류 이름, 글을 합쳐
+  k1 = 1.2, b = 0.75로 계산하고("전에 Paper2Code로 만든 것"의 Paper2Code는 저장된 글에 없다), 길이는 글자 수로,
+  단어는 부분 문자열로 센다. 단어를 나누는 일은 `library_passages.question_terms`를
   그대로 쓴다.
 - 번호가 있으면 그 논문과 보드 안에서만 찾는다. 그 안에서 맞는 단어가 하나도 없으면 Brief와 최근 대화부터 준다.
   번호가 없으면 전체에서 찾는다. 막대(`|`)가 없으면 번호를 뺀 나머지를 검색어로 본다.
@@ -373,7 +374,7 @@ When the reader states something lasting about themselves or about how they want
 
 ```
 [FOUND IN MEMORY for 손실 함수, loss function]
---- LoRA: Low-Rank Adaptation of Large Language Models | code, 2026-12-20 ---
+--- LoRA: Low-Rank Adaptation of Large Language Models | Paper2Code code, 2026-12-20 ---
 …
 
 (This is not a new question. You asked for memory for it, and what was found is included now. Answer it. If it does not hold the answer, say so briefly.)

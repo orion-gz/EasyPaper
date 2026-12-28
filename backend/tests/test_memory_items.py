@@ -86,7 +86,7 @@ def test_places_name_what_exists_and_who_wrote_it(stored):
     places = Shelf("testuser").places
     assert [(p.title, [KINDS[k] for k in p.kinds]) for p in places] == [
         ("Variants", ["whiteboard", "questions"]), ("Attention", ["Brief", "questions"]),
-        ("LoRA", ["Brief", "summary", "code", "memos", "questions"]), ("Newest", ["Brief"]),
+        ("LoRA", ["Brief", "summary", "Paper2Code code", "memos", "questions"]), ("Newest", ["Brief"]),
         (OTHER_CHATS, ["questions"])]
     assert places[-1].ref == "c0" and all(re.fullmatch(r"[pb][0-9a-f]{3,}", p.ref) for p in places[:-1])
 
@@ -201,6 +201,13 @@ def test_words_and_question_both_count():
 def test_a_rare_word_weighs_more_than_a_common_one():
     rare = item("adapter")
     assert search([*(item(f"loss {n}") for n in range(5)), rare], "loss adapter", "")[0] == rare
+
+
+def test_a_kind_is_found_by_its_name():
+    code, board = item("def loss(): ...", kind="code"), item("three variants", "b07e", kind="whiteboard")
+    items = [item("Which loss is used?"), code, board]
+    assert search(items, "Paper2Code", "") == [code]
+    assert search(items, "whiteboard", "") == [board]
 
 
 def test_only_named_places_are_searched():
