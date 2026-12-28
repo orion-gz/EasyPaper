@@ -811,3 +811,148 @@ test('automation tab separates document and AI answer sections and pre-generated
   await expect(figAutoGenToggle).not.toBeChecked()
   expect(await page.evaluate(() => localStorage.getItem('easypaper_figure_explanation_mode_research'))).toBe('manual')
 })
+
+test('manual AI explain button inside preview tooltip works when auto-explain is OFF and keeps hover tooltip open', async ({ page }) => {
+  const { reader, markers, requests } = await openFigureReader(page, {
+    autoExplain: false,
+    trigger: 'hover',
+    onExplainRoute: async (route, entry) => {
+      if (entry.method === 'GET') return route.fulfill({ json: { status: 'not_analyzed' } })
+      return route.fulfill({
+        json: {
+          status: 'complete',
+          label: entry.label,
+          kind: entry.label.startsWith('Table') ? 'Table' : 'Figure',
+          page: 2,
+          explanation: `Manual explanation for ${entry.label}.`,
+        },
+      })
+    },
+  })
+
+  // Hover Figure 1 -> tooltip shows manual button with zero network calls
+  await markers.nth(0).hover()
+  const preview = reader.locator('.figure-preview-tooltip:not(.hidden)')
+  await expect(preview).toBeVisible()
+  await expect(preview.locator('.figure-preview-ai')).toHaveCount(0)
+  const triggerBtn = preview.locator('.figure-preview-ai-trigger')
+  await expect(triggerBtn).toBeVisible()
+  await page.waitForTimeout(250)
+  expect(requests).toEqual([])
+
+  // Click manual button -> sends POST (force:false), stays open even after cursor leaves, and does not scroll away
+  await triggerBtn.click()
+  await page.mouse.move(0, 0)
+  const ai = preview.locator('.figure-preview-ai')
+  await expect(ai).toBeVisible()
+  await expect(ai).toContainText('Manual explanation for Figure 1.')
+  await expect(preview.locator('.figure-preview-ai-trigger')).toHaveCount(0)
+  expect(requests.filter(r => r.method === 'POST' && r.label === 'Figure 1' && r.force === false)).toHaveLength(1)
+  await expect(reader.locator('.pdf-page-wrapper[data-page="1"]')).toBeInViewport()
+})
+
+test('direct PDF Figure and Table hover buttons open full preview with AI explanation, preserve body clicks, and hide in crop mode', async ({ page }) => {
+  const doc = { id: 'direct-fig-doc', filename: 'DirectFigures.pdf', total_pages: 1, metadata: { title: 'Direct Figures' }, translated_pages: [] }
+  await mockBaseRoutes(page, { documents: [doc] })
+  await page.addInitScript(() => {
+    localStorage.setItem('easypaper_figure_overlay_trigger_research', 'click')
+    localStorage.setItem('easypaper_figure_auto_explain_research', 'false')
+  })
+
+  await page.route('**/api/library/direct-fig-doc/pdf', route => route.fulfill({
+    contentType: 'application/pdf',
+    body: multipagePdf(1, () => [
+      'BT /F1 14 Tf 60 660 Td (Figure 1 shows the architecture overview.) Tj ET',
+      'BT /F1 14 Tf 60 360 Td (Table 1 compares accuracy across models.) Tj ET',
+    ].join('\n')),
+  }))
+  await page.route('**/api/pdf-text/**', route => route.fulfill({ json: { recovery: null } }))
+  await page.route('**/api/library/direct-fig-doc/images?**', route => route.fulfill({
+    json: {
+      start: 1,
+      end: 1,
+      images: [
+        { page: 1, label: 'Figure 1', left: 10, top: 14, width: 78, height: 24, caption: 'Figure 1: System architecture.' },
+        { page: 1, label: 'Table 1', left: 10, top: 50, width: 78, height: 22, caption: 'Table 1: Benchmark results.' },
+        { page: 1, label: '', left: 10, top: 80, width: 30, height: 10, caption: null },
+      ],
+    },
+  }))
+
+  const requests = []
+  await page.route('**/api/library/direct-fig-doc/figures/explanation*', async route => {
+    const req = route.request()
+    const method = req.method()
+    const url = new URL(req.url())
+    const entry = method === 'GET'
+      ? { method, label: url.searchParams.get('label'), figure_page: Number(url.searchParams.get('figure_page')) }
+      : { method, ...req.postDataJSON() }
+    requests.push(entry)
+    if (method === 'GET') return route.fulfill({ json: { status: 'not_analyzed' } })
+    return route.fulfill({
+      json: {
+        status: 'complete',
+        label: entry.label,
+        kind: entry.label.startsWith('Table') ? 'Table' : 'Figure',
+        page: 1,
+        explanation: `Direct explanation for ${entry.label}.`,
+      },
+    })
+  })
+
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=direct-fig-doc' })
+  const reader = activeReader(page)
+  const regions = reader.locator('.pdf-page-wrapper[data-page="1"] .pdf-figure-region')
+  await expect(regions).toHaveCount(2, { timeout: 15000 })
+
+  // 1. Hover Figure 1 region -> button appears -> click opens full preview (image + caption + AI explanation)
+  const figRegion = reader.locator('.pdf-figure-region[data-fig-key="Figure 1#1"]')
+  const figBox = await figRegion.boundingBox()
+  await page.mouse.move(figBox.x + figBox.width / 2, figBox.y + figBox.height / 2)
+  await expect(figRegion).toHaveClass(/is-hovered/)
+  const figBtn = figRegion.locator('.pdf-figure-explain-btn')
+  await expect(figBtn).toHaveCSS('opacity', '1')
+  await figBtn.click()
+
+  const preview = reader.locator('.figure-preview-tooltip:not(.hidden)')
+  await expect(preview).toBeVisible()
+  await expect(preview.locator('.figure-preview-tooltip-img')).toBeVisible()
+  await expect(preview.locator('.figure-preview-tooltip-caption')).toContainText('System architecture.')
+  await expect(preview.locator('.figure-preview-ai')).toContainText('Direct explanation for Figure 1.')
+  expect(requests.some(r => r.method === 'POST' && r.label === 'Figure 1')).toBe(true)
+
+  // Verify viewport clamping in dark and light themes
+  for (const light of [false, true]) {
+    await page.evaluate(l => document.body.classList.toggle('light-theme', l), light)
+    const box = await preview.boundingBox()
+    const vp = page.viewportSize()
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.y + box.height).toBeLessThanOrEqual(vp.height)
+  }
+
+  // 2. Close tooltip, clicking inside Table 1 body does NOT open the tooltip
+  await preview.locator('.figure-preview-close').click()
+  const tableRegion = reader.locator('.pdf-figure-region[data-fig-key="Table 1#1"]')
+  const tableBox = await tableRegion.boundingBox()
+  await page.mouse.click(tableBox.x + tableBox.width / 2, tableBox.y + tableBox.height / 2)
+  await expect(preview).toHaveCount(0)
+
+  // 3. Hover Table 1 and click its explain button -> opens Table 1 preview + explanation
+  await page.mouse.move(tableBox.x + tableBox.width / 2, tableBox.y + tableBox.height / 2)
+  await expect(tableRegion).toHaveClass(/is-hovered/)
+  const tableBtn = tableRegion.locator('.pdf-figure-explain-btn')
+  await expect(tableBtn).toHaveCSS('opacity', '1')
+  await tableBtn.click()
+
+  await expect(preview).toBeVisible()
+  await expect(preview.locator('.figure-preview-tooltip-img')).toBeVisible()
+  await expect(preview.locator('.figure-preview-ai')).toContainText('Direct explanation for Table 1.')
+  expect(requests.some(r => r.method === 'POST' && r.label === 'Table 1')).toBe(true)
+
+  // 4. Entering crop-mode hides direct figure/table explain regions
+  await preview.locator('.figure-preview-close').click()
+  await reader.locator('#viewer-scroll-container').evaluate(el => el.classList.add('crop-mode'))
+  await expect(figRegion).toBeHidden()
+  await expect(tableRegion).toBeHidden()
+})

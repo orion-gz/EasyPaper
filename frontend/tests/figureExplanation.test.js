@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   isExplainableFigureTarget,
   isUnnumberedEquationTarget,
+  collectDirectFigureTargets,
   figureTargetKey,
   createFigureExplanationController,
   renderFigureExplanations,
@@ -224,6 +225,7 @@ function makeMiniElement(tag) {
     },
     dataset: {},
     attributes: {},
+    parentNode: null,
     children: [],
     textContent: '',
     disabled: false,
@@ -237,8 +239,24 @@ function makeMiniElement(tag) {
       }
     },
     getAttribute(name) { return this.attributes[name] ?? null },
-    append(...nodes) { this.children.push(...nodes) },
-    replaceChildren(...nodes) { this.children = [...nodes] },
+    append(...nodes) {
+      for (const node of nodes) {
+        if (node && typeof node === 'object') node.parentNode = this
+        this.children.push(node)
+      }
+    },
+    replaceChildren(...nodes) {
+      for (const prev of this.children) {
+        if (prev && typeof prev === 'object') prev.parentNode = null
+      }
+      this.children = []
+      this.append(...nodes)
+    },
+    remove() {
+      if (!this.parentNode) return
+      this.parentNode.children = this.parentNode.children.filter(child => child !== this)
+      this.parentNode = null
+    },
     addEventListener(type, fn) { listeners.set(type, fn) },
     click() { listeners.get('click')?.({ preventDefault() {}, stopPropagation() {} }) },
     querySelector(selector) { return this.querySelectorAll(selector)[0] || null },
@@ -672,6 +690,158 @@ test('cacheOnly mode displays cached explanations without triggering explain cal
     assert.equal(explainCalls.length, 1)
     assert.equal(explainCalls[0].force, true)
     assert.equal(latestItems[0].result.explanation, 'Regenerated Figure 1')
+    controller.close()
+  } finally {
+    globalThis.document = origDoc
+  }
+})
+
+test('collectDirectFigureTargets keeps valid labeled Figure and Table targets on the page and deduplicates them', () => {
+  const images = [
+    { page: 2, label: 'Figure 1', left: 10, top: 12, width: 80, height: 30, caption: 'Overview' },
+    { page: 2, label: 'Figure 1', left: 10, top: 12, width: 80, height: 30, caption: 'Duplicate' },
+    { page: 2, label: 'Table S2', left: 15, top: 50, width: 70, height: 22, caption: 'Metrics' },
+    { page: 2, label: 'Equation 3', left: 20, top: 80, width: 40, height: 5 },
+    { page: 2, label: '', left: 5, top: 5, width: 30, height: 20 },
+    { page: 2, label: 'Figure 2', left: 10, top: 20, width: 0.2, height: 10 },
+    { page: 3, label: 'Figure 3', left: 10, top: 20, width: 60, height: 25 },
+  ]
+  const page2 = collectDirectFigureTargets(images, 2)
+  assert.deepEqual(
+    page2.map(item => item.label),
+    ['Figure 1', 'Table S2'],
+  )
+  assert.equal(page2[0].caption, 'Overview')
+  assert.notEqual(page2[0], images[0])
+})
+
+test('manual mode makes zero requests on open and renders per-item explain button that runs on click', async () => {
+  const origDoc = globalThis.document
+  globalThis.document = {
+    createElement: tag => makeMiniElement(tag),
+    createTextNode: text => ({ nodeType: 3, textContent: String(text) }),
+  }
+  try {
+    const root = makeMiniElement('div')
+    const slotFig = makeMiniElement('div')
+    slotFig.className = 'figure-preview-ai-slot'
+    slotFig.setAttribute('data-figure-key', 'Figure 1#2')
+    const slotTab = makeMiniElement('div')
+    slotTab.className = 'figure-preview-ai-slot'
+    slotTab.setAttribute('data-figure-key', 'Table 1#3')
+    root.append(slotFig, slotTab)
+
+    const fetchCalls = []
+    const explainCalls = []
+    let repositioned = 0
+    const controller = createFigureExplanationController({
+      fetchResult: async (_, target) => {
+        fetchCalls.push(target.label)
+        return { status: 'not_analyzed' }
+      },
+      explain: async (_, target, force) => {
+        explainCalls.push({ label: target.label, force })
+        return { status: 'complete', explanation: `Explained ${target.label}` }
+      },
+      onChange: items => {
+        renderFigureExplanations(root, items, {
+          t: key => key,
+          run: (key, force) => controller.run(key, force),
+          reposition: () => { repositioned++ },
+        })
+      },
+    })
+
+    controller.open(
+      ctx,
+      [{ label: 'Figure 1', page: 2 }, { label: 'Table 1', page: 3 }],
+      { delay: 0, manual: true },
+    )
+    await flush()
+    controller.resumeAuto(0)
+    await new Promise(resolve => setTimeout(resolve, 15))
+
+    assert.equal(fetchCalls.length, 0)
+    assert.equal(explainCalls.length, 0)
+    assert.equal(slotFig.querySelectorAll('.figure-preview-ai').length, 0)
+    assert.equal(slotTab.querySelectorAll('.figure-preview-ai').length, 0)
+    assert.equal(slotFig.querySelectorAll('.figure-preview-ai-trigger').length, 1)
+    assert.equal(slotTab.querySelectorAll('.figure-preview-ai-trigger').length, 1)
+
+    // Clicking Table 1's manual button requests only Table 1 with force:false
+    slotTab.querySelector('.figure-preview-ai-trigger').click()
+    await flush()
+
+    assert.deepEqual(explainCalls, [{ label: 'Table 1', force: false }])
+    assert.equal(slotTab.querySelectorAll('.figure-preview-ai-trigger').length, 0)
+    assert.equal(slotTab.querySelectorAll('.figure-preview-ai').length, 1)
+    assert.equal(slotFig.querySelectorAll('.figure-preview-ai-trigger').length, 1)
+    assert.equal(slotFig.querySelectorAll('.figure-preview-ai').length, 0)
+    assert.ok(repositioned >= 2)
+    controller.close()
+  } finally {
+    globalThis.document = origDoc
+  }
+})
+
+test('cacheOnly mode shows manual trigger button for uncached targets and loads on click', async () => {
+  const origDoc = globalThis.document
+  globalThis.document = {
+    createElement: tag => makeMiniElement(tag),
+    createTextNode: text => ({ nodeType: 3, textContent: String(text) }),
+  }
+  try {
+    const root = makeMiniElement('div')
+    const slotCached = makeMiniElement('div')
+    slotCached.className = 'figure-preview-ai-slot'
+    slotCached.setAttribute('data-figure-key', 'Figure 1#2')
+    const slotMissing = makeMiniElement('div')
+    slotMissing.className = 'figure-preview-ai-slot'
+    slotMissing.setAttribute('data-figure-key', 'Table 1#3')
+    root.append(slotCached, slotMissing)
+
+    const explainCalls = []
+    const controller = createFigureExplanationController({
+      fetchResult: async (_, target) => (
+        target.label === 'Figure 1'
+          ? { status: 'complete', explanation: 'Cached fig 1' }
+          : { status: 'not_analyzed' }
+      ),
+      explain: async (_, target, force) => {
+        explainCalls.push({ label: target.label, force })
+        return { status: 'complete', explanation: `Manual ${target.label}` }
+      },
+      onChange: items => {
+        renderFigureExplanations(root, items, {
+          t: key => key,
+          run: (key, force) => controller.run(key, force),
+          reposition: () => {},
+        })
+      },
+    })
+
+    controller.open(
+      ctx,
+      [{ label: 'Figure 1', page: 2 }, { label: 'Table 1', page: 3 }],
+      { delay: 0, cacheOnly: true },
+    )
+    // While checking, render neither AI section nor trigger button
+    assert.equal(slotCached.querySelectorAll('.figure-preview-ai-trigger').length, 0)
+    assert.equal(slotMissing.querySelectorAll('.figure-preview-ai-trigger').length, 0)
+
+    await flush()
+    assert.equal(explainCalls.length, 0)
+    assert.equal(slotCached.querySelectorAll('.figure-preview-ai').length, 1)
+    assert.equal(slotCached.querySelectorAll('.figure-preview-ai-trigger').length, 0)
+    assert.equal(slotMissing.querySelectorAll('.figure-preview-ai').length, 0)
+    assert.equal(slotMissing.querySelectorAll('.figure-preview-ai-trigger').length, 1)
+
+    // Clicking uncached target's manual button triggers POST with force:false
+    slotMissing.querySelector('.figure-preview-ai-trigger').click()
+    await flush()
+    assert.deepEqual(explainCalls, [{ label: 'Table 1', force: false }])
+    assert.equal(slotMissing.querySelectorAll('.figure-preview-ai-trigger').length, 0)
+    assert.equal(slotMissing.querySelectorAll('.figure-preview-ai').length, 1)
     controller.close()
   } finally {
     globalThis.document = origDoc
