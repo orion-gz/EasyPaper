@@ -3,6 +3,7 @@ import { icon } from './icons.js'
 import { applyLanguageAttributes } from './i18n.js'
 
 const EXPLAINABLE_LABEL_RE = /^(Figure|Table|Equation)\s+\S/
+const DIRECT_FIGURE_TABLE_LABEL_RE = /^(Figure|Table)\s+\S/
 
 export function isUnnumberedEquationTarget(target) {
   if (!target || target.label !== 'Equation') return false
@@ -23,6 +24,30 @@ export function isExplainableFigureTarget(target) {
   return EXPLAINABLE_LABEL_RE.test(target.label.trim()) || isUnnumberedEquationTarget(target)
 }
 
+export function collectDirectFigureTargets(documentImages, pageNum) {
+  const results = []
+  const seen = new Set()
+  for (const img of (documentImages || [])) {
+    if (!img || img.page !== pageNum) continue
+    if (typeof img.label !== 'string' || !DIRECT_FIGURE_TABLE_LABEL_RE.test(img.label.trim())) continue
+    const left = Number(img.left)
+    const top = Number(img.top)
+    const width = Number(img.width)
+    const height = Number(img.height)
+    if (
+      !Number.isFinite(left) || left < 0 || left >= 100
+      || !Number.isFinite(top) || top < 0 || top >= 100
+      || !Number.isFinite(width) || width < 1 || width > 100
+      || !Number.isFinite(height) || height < 0.5 || height > 100
+    ) continue
+    const key = figureTargetKey(img)
+    if (seen.has(key)) continue
+    seen.add(key)
+    results.push({ ...img })
+  }
+  return results
+}
+
 export function figureTargetKey(target) {
   if (isUnnumberedEquationTarget(target)) {
     return `Equation@${target.page}:${Math.round(Number(target.left) * 2)}:${Math.round(Number(target.top) * 2)}:${Math.round(Number(target.width) * 2)}:${Math.round(Number(target.height) * 2)}`
@@ -40,6 +65,7 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
   let autoReady = false
   let autoRunning = false
   let isCacheOnly = false
+  let isManualOnly = false
   const current = token => token === generation
   const emit = () => onChange(items.map(item => ({ ...item })))
 
@@ -65,7 +91,7 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
   }
 
   async function pump(token) {
-    if (!current(token) || !autoReady || autoRunning || isCacheOnly) return
+    if (!current(token) || !autoReady || autoRunning || isCacheOnly || isManualOnly) return
     autoRunning = true
     try {
       while (current(token)) {
@@ -113,7 +139,7 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
   }
 
   function resumeAuto(minDelay = 0) {
-    if (!items.length || autoReady || timer || isCacheOnly) return
+    if (!items.length || autoReady || timer || isCacheOnly || isManualOnly) return
     const wait = Math.max(remainingDelay, Math.max(0, Number(minDelay) || 0))
     scheduleAuto(generation, wait)
   }
@@ -128,12 +154,14 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
     autoReady = false
     autoRunning = false
     isCacheOnly = false
+    isManualOnly = false
   }
 
-  function open(nextContext, targets, { delay = 500, cacheOnly = false } = {}) {
+  function open(nextContext, targets, { delay = 500, cacheOnly = false, manual = false } = {}) {
     close()
     context = nextContext
-    isCacheOnly = Boolean(cacheOnly)
+    isManualOnly = Boolean(manual)
+    isCacheOnly = !isManualOnly && Boolean(cacheOnly)
     const seenKeys = new Set()
     const eligible = (targets || []).filter(target => {
       if (!isExplainableFigureTarget(target)) return false
@@ -147,14 +175,15 @@ export function createFigureExplanationController({ fetchResult, explain, onChan
       label: target.label,
       page: target.page,
       target,
-      state: 'checking',
+      state: isManualOnly ? 'not_analyzed' : 'checking',
       cacheOnly: isCacheOnly,
+      manualOnly: isManualOnly,
       result: null,
       errorCode: null,
     }))
     const token = generation
     emit()
-    if (!items.length) return
+    if (!items.length || isManualOnly) return
 
     if (!isCacheOnly) scheduleAuto(token, delay)
 
@@ -435,13 +464,59 @@ export function renderFigureExplanations(rootEl, items, { t, run, reposition, ta
   for (const item of items) {
     const matchedSlots = slots.filter(node => node.getAttribute('data-figure-key') === item.key)
     for (const slot of matchedSlots) {
-      if (item.cacheOnly && (item.state === 'checking' || item.state === 'not_analyzed')) {
-        const existing = slot.querySelector('.figure-preview-ai')
-        if (existing) {
-          existing.remove()
+      if (item.cacheOnly && item.state === 'checking') {
+        const existingSection = slot.querySelector('.figure-preview-ai')
+        if (existingSection) {
+          existingSection.remove()
+          changed = true
+        }
+        const existingBar = slot.querySelector('.figure-preview-ai-trigger-bar')
+        if (existingBar) {
+          existingBar.remove()
           changed = true
         }
         continue
+      }
+      if ((item.cacheOnly || item.manualOnly) && item.state === 'not_analyzed') {
+        const existingSection = slot.querySelector('.figure-preview-ai')
+        if (existingSection) {
+          existingSection.remove()
+          changed = true
+        }
+        if (!slot.querySelector('.figure-preview-ai-trigger-bar')) {
+          const bar = document.createElement('div')
+          bar.className = 'figure-preview-ai-trigger-bar'
+          const trigger = document.createElement('button')
+          trigger.type = 'button'
+          trigger.className = 'figure-preview-ai-trigger'
+          const displayLabel = isUnnumberedEquationTarget(item.target)
+            ? t('viewer:figureExplanation.equationLabel')
+            : item.label
+          const ariaLabel = t('viewer:figureExplanation.explainTargetAria', { label: displayLabel })
+          trigger.setAttribute('aria-label', ariaLabel)
+          trigger.title = ariaLabel
+          const iconWrap = document.createElement('span')
+          iconWrap.className = 'figure-preview-ai-icon'
+          iconWrap.setAttribute('aria-hidden', 'true')
+          iconWrap.innerHTML = icon('sparkles', 12)
+          const labelSpan = document.createElement('span')
+          labelSpan.textContent = t('viewer:figureExplanation.explainManualBtn')
+          trigger.append(iconWrap, labelSpan)
+          trigger.addEventListener('click', event => {
+            event.preventDefault()
+            event.stopPropagation()
+            void run(item.key, false)
+          })
+          bar.append(trigger)
+          slot.append(bar)
+          changed = true
+        }
+        continue
+      }
+      const existingBar = slot.querySelector('.figure-preview-ai-trigger-bar')
+      if (existingBar) {
+        existingBar.remove()
+        changed = true
       }
       let section = slot.querySelector('.figure-preview-ai')
       if (!section) {

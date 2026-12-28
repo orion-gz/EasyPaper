@@ -8202,6 +8202,43 @@ body.light-theme .figure-preview-specimen {
 .figure-preview-tooltip-caption:lang(ko) {
   word-break: keep-all;
 }
+.figure-preview-ai-trigger-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 7px 14px 9px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-elevated) 34%, transparent);
+}
+body.light-theme .figure-preview-ai-trigger-bar {
+  background: color-mix(in srgb, var(--bg-elevated) 48%, transparent);
+}
+.figure-preview-ai-trigger {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--control-accent-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--dur-fast, 120ms) ease, border-color var(--dur-fast, 120ms) ease, color var(--dur-fast, 120ms) ease;
+}
+.figure-preview-ai-trigger:hover {
+  background: var(--bg-hover);
+  border-color: var(--control-accent);
+  color: var(--control-accent);
+}
+.figure-preview-ai-trigger:focus-visible {
+  outline: 2px solid var(--control-accent);
+  outline-offset: 1px;
+}
 .figure-preview-ai {
   margin-top: 0;
   padding: 11px 14px 13px;
@@ -8336,20 +8373,27 @@ body.light-theme .figure-preview-ai-body code {
   color: var(--text-primary);
 }
 
-/* ── PDF 페이지 수식 본체 직접 설명 트리거 ── */
-.pdf-equation-region {
+/* ── PDF 페이지 수식·그림·표 본체 직접 설명 트리거 ── */
+.pdf-equation-region,
+.pdf-figure-region {
   position: absolute;
   pointer-events: none;
   border-radius: var(--radius-xs);
   transition: background-color 0.15s ease, box-shadow 0.15s ease;
   z-index: 4;
 }
+.pdf-figure-region {
+  z-index: 3;
+}
 .pdf-equation-region.is-hovered,
-.pdf-equation-region:focus-within {
+.pdf-equation-region:focus-within,
+.pdf-figure-region.is-hovered,
+.pdf-figure-region:focus-within {
   background: color-mix(in srgb, var(--control-accent) 6%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--control-accent) 32%, transparent);
 }
-.pdf-equation-explain-btn {
+.pdf-equation-explain-btn,
+.pdf-figure-explain-btn {
   position: absolute;
   top: max(-26px, var(--visible-top, -26px));
   right: 0;
@@ -8374,35 +8418,49 @@ body.light-theme .figure-preview-ai-body code {
   transform: translateY(2px);
   transition: opacity 0.14s ease, transform 0.14s ease, border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
-.pdf-equation-region.is-near-top .pdf-equation-explain-btn {
+.pdf-equation-region.is-near-top .pdf-equation-explain-btn,
+.pdf-figure-region.is-near-top .pdf-figure-explain-btn {
   top: max(2px, var(--visible-top, 2px));
   right: 2px;
 }
 .pdf-equation-region.is-hovered .pdf-equation-explain-btn,
 .pdf-equation-region:focus-within .pdf-equation-explain-btn,
 .pdf-equation-explain-btn:hover,
-.pdf-equation-explain-btn:focus-visible {
+.pdf-equation-explain-btn:focus-visible,
+.pdf-equation-explain-btn[aria-expanded="true"],
+.pdf-figure-region.is-hovered .pdf-figure-explain-btn,
+.pdf-figure-region:focus-within .pdf-figure-explain-btn,
+.pdf-figure-explain-btn:hover,
+.pdf-figure-explain-btn:focus-visible,
+.pdf-figure-explain-btn[aria-expanded="true"] {
   opacity: 1;
   pointer-events: auto;
   transform: translateY(0);
 }
 .pdf-equation-explain-btn:hover,
-.pdf-equation-explain-btn:focus-visible {
+.pdf-equation-explain-btn:focus-visible,
+.pdf-figure-explain-btn:hover,
+.pdf-figure-explain-btn:focus-visible {
   border-color: var(--control-accent);
   color: var(--control-accent);
 }
-body.light-theme .pdf-equation-explain-btn {
+body.light-theme .pdf-equation-explain-btn,
+body.light-theme .pdf-figure-explain-btn {
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
 }
-#viewer-scroll-container.crop-mode .pdf-equation-region {
+#viewer-scroll-container.crop-mode .pdf-equation-region,
+#viewer-scroll-container.crop-mode .pdf-figure-region {
   display: none !important;
 }
-#viewer-scroll-container.selection-dragging .pdf-equation-explain-btn {
+#viewer-scroll-container.selection-dragging .pdf-equation-explain-btn,
+#viewer-scroll-container.selection-dragging .pdf-figure-explain-btn {
   opacity: 0 !important;
   pointer-events: none !important;
 }
 .focus-mode-active .pdf-equation-region.is-hovered,
-.focus-mode-active .pdf-equation-region:focus-within {
+.focus-mode-active .pdf-equation-region:focus-within,
+.focus-mode-active .pdf-figure-region.is-hovered,
+.focus-mode-active .pdf-figure-region:focus-within {
   background: transparent;
   box-shadow: none;
 }
