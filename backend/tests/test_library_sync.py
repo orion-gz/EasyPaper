@@ -169,8 +169,11 @@ def test_pending_commit_cleanup_never_rolls_back_committed_data(dataset, tmp_pat
 
 
 def test_account_rename_keeps_shared_ids_and_checkpoints(dataset, tmp_path):
+    from services.conversations import create_conversation
     db = dataset['db']
     db.create_user('alice', 'hash')
+    # A chat missing after the rename would look deleted and be deleted on the other device as well.
+    create_conversation('alice', 'document', 'paper-a', 'why?')
     initial = snapshot('alice', tmp_path / 'alice.zip')
     initial['sync']['revision'] = 'first-revision'
     with db.get_db() as conn:
