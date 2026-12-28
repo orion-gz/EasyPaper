@@ -67,6 +67,12 @@ REPLIES = {
     "a long draft before the line": ([[LONG, AnswerRestart(R)], "Done"], [LOOKS_UP], "Done"),
     "a remark, then only a line": (["I need my notes.\n" + R, R], [LOOKS_UP], ""),
     "an answer before the line": ([LONG + "\n" + R], [], LONG.strip()),
+    "follow-up questions after the line": ([R + "\n<<<SQ>>>\n" + LONG, "Done"], [LOOKS_UP], "Done"),
+    "other papers after the line": ([R + "\n<<<PAPERS>>>\n" + LONG, "Done"], [LOOKS_UP], "Done"),
+    "a widget after the line": ([R + f"\n<<<SKILL:a2ui|{'x' * 199}>>>", "Done"], [LOOKS_UP], "Done"),
+    "follow-up questions after both lines": (["<<<READ:6>>>\n" + R + "\n<<<SQ>>>\n" + LONG, "Done"], [LOOKS_UP, READS], "Done"),
+    "an answer and follow-up questions before the line": (
+        [LONG + "\n<<<SQ>>>\nSQ1: Why?\n" + R], [], LONG + "\n<<<SQ>>>\nSQ1: Why?"),
     "a second recall": ([R, R], [LOOKS_UP], ""),
     "only looks like a line": (["a < b, x <<< 3, <<<SQ>>>"], [], "a < b, x <<< 3, <<<SQ>>>"),
     "a line never closed": (["Answer.\n<<<NOTE: never closed"], [], "Answer."),

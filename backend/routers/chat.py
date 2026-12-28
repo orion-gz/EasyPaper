@@ -1710,6 +1710,8 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                     ui_surface = res.ui_surface
                     if answer_id is None:
                         answer_id = save_answer(assistant_content)
+                        for name, payload in _memory_events(memory, answer_id):
+                            yield _sse(name, payload)
                     if answer_id is not None:
                         ui_surface["surfaceId"] = f"graph_{answer_id}"
                         db_save_chat_ui(answer_id, ui_surface)
@@ -1992,6 +1994,8 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
                     ui_surface = res.ui_surface
                     if answer_chat_id is None:
                         answer_chat_id = save_answer(assistant_content)
+                        for name, payload in _memory_events(memory, answer_chat_id):
+                            yield _sse(name, payload)
                         if question_chat_id is not None and not synced_question:
                             from services.knowledge_graph import sync_question_for_graph
                             asyncio.create_task(

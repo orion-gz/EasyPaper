@@ -17,7 +17,7 @@ from services.conversations import own_words
 from services.library_passages import question_terms
 from services.llm_client import AnswerRestart
 from services.memory_items import KINDS, Item, Place, Shelf, search
-from services.page_reading import _REMARK_CHARS, strip_requests
+from services.page_reading import REMARK_CHARS, answer_chars
 
 logger = logging.getLogger(__name__)
 
@@ -159,7 +159,7 @@ class ChatMemory:
             request = None if self._found else _RECALL.search(raw)
             # Without a list the model may still ask, because a resumed conversation has one from an earlier
             # question. It is asked again only when it said nothing else.
-            if not request or len(strip_requests(_ANY.sub("", raw)).strip()) > (_REMARK_CHARS if self.prompt else 0):
+            if not request or answer_chars(_ANY.sub("", raw)) > (REMARK_CHARS if self.prompt else 0):
                 if rest := _ANY.sub("", held):
                     yield rest
                 return

@@ -238,6 +238,26 @@ def test_a_widget_after_the_answer_gets_no_memory(ask_chat, stored, monkeypatch,
     assert dict(events)["done"]["answer_message_id"]
 
 
+@pytest.mark.parametrize("kind", ["document", "compare", "graph"])
+def test_an_answer_that_is_only_a_widget_keeps_its_sources(ask_chat, test_client, monkeypatch, kind):
+    _model(monkeypatch, _recall("LoRA", "loss"), lambda _ev: "<<<SKILL:a2ui|the loss>>>",
+           lambda _ev: '<a2ui>root = Text(text="0.07")</a2ui>')
+    events = ask_chat(kind)
+    assert "a2ui" in dict(events) and [name for name, _ in events].count("verification") == 1
+    answer = _messages(test_client, events)[1]
+    assert answer["content"] == "" and [source["title"] for source in answer["verification"]["memory"]] == ["LoRA"]
+    assert dict(events)["verification"]["memory"] == answer["verification"]["memory"]
+
+
+def test_paper2code_asks_with_its_own_provider(ask_chat, monkeypatch):
+    calls = _model(monkeypatch, *[lambda _ev: "Done."] * 2, target=_stream_of("paper2code"))
+    ask_chat("paper2code", provider="ollama", model="small")
+    for name in ("config.get_chat_provider", "routers.paper2code.get_chat_provider"):
+        monkeypatch.setattr(name, lambda: "ollama")
+    ask_chat("paper2code", provider="codex", model="gpt-5.6-luna")
+    assert [bool(call["memory"]) for call in calls] == [False, True]
+
+
 def test_the_open_board_comes_first(ask_chat, monkeypatch):
     calls = _model(monkeypatch, lambda _ev: "Done.")
     ask_chat("whiteboard")
@@ -261,7 +281,7 @@ def test_the_outside_papers_note_still_follows_a_recall(ask_chat, test_client, m
     looked_up = []
     _patch_resolver(monkeypatch)
     monkeypatch.setattr("services.outside_papers._is_plausible_match", lambda title, _found: looked_up.append(title) or True)
-    _model(monkeypatch, lambda ev: _recall("LoRA", "loss")(ev) + "\n<<<PAPERS>>>\n- Too Early (2001)",
+    _model(monkeypatch, lambda ev: _recall("LoRA", "loss")(ev) + "\n<<<PAPERS>>>" + "\n- Too Early (2001)" * 15,
            lambda _ev: "LoRA keeps it at 0.07.\n<<<PAPERS>>>\n- Found Paper (2019)\n")
     events = ask_chat(kind)
     answer = _messages(test_client, events)[1]
