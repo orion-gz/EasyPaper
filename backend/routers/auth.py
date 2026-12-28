@@ -1803,8 +1803,16 @@ async def onboarding_translation_settings(data: TranslationSetup, user: str = De
         provider = 'openai' if target['engine'] == 'vllm' else 'ollama'
         if provider != data.provider or data.model not in target['models']:
             raise HTTPException(400, 'Choose a model available on this server.')
-    update_translation_settings(data.provider, data.model, data.server_id)
-    return {'saved': True}
+    # Features that used the same model as translation keep doing so. On a first install that is all of them;
+    # otherwise they would stay on the default Ollama model, which may not exist here. A model server serves
+    # translation only.
+    stored = _stored_model_settings()
+    def used(group):
+        return stored[f'{group}_provider'], stored[f'{group}_model']
+    same_model = [] if data.server_id else [
+        group for group in _FOLLOWED_MODEL_GROUP if group != 'trans' and used(group) == used('trans')]
+    update_translation_settings(data.provider, data.model, data.server_id, same_model)
+    return {'saved': True, 'chat_provider': get_chat_provider(), 'chat_model': get_chat_model()}
 
 
 class TranslationPreview(SetupModel):

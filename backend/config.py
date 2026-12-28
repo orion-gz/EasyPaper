@@ -583,10 +583,14 @@ def update_system_settings(
     _write_settings(settings)
 
 
-def update_translation_settings(provider: str, model: str, server_id: str):
-    global TRANS_PROVIDER, TRANS_MODEL, TRANS_SERVER_ID
-    _write_settings({"TRANS_PROVIDER": provider, "TRANS_MODEL": model, "TRANS_SERVER_ID": server_id})
-    TRANS_PROVIDER, TRANS_MODEL, TRANS_SERVER_ID = provider, model, server_id
+def update_translation_settings(provider: str, model: str, server_id: str, other_groups=()):
+    """Store the translation model. The features in other_groups (e.g. "chat") get the same model."""
+    settings = {"TRANS_SERVER_ID": server_id}
+    for group in ("trans", *other_groups):
+        settings[f"{group}_provider".upper()] = provider
+        settings[f"{group}_model".upper()] = model
+    _write_settings(settings)
+    globals().update(settings)
 
 
 def _write_settings(settings):

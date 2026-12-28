@@ -1197,10 +1197,8 @@ async function maybeShowOnboarding(force = false) {
   if (!onboardingController) {
     const { createOnboarding } = await import('./onboarding.js')
     onboardingController = createOnboarding({
-      openOverlayModal, closeOverlayModal, showToast, escapeHtml,
+      openOverlayModal, closeOverlayModal, refreshSystemSettings,
       providerConfig: PROVIDER_CONFIG,
-      viewerTransPicker, settingDefaultAiPicker, settingTransPicker,
-      chatSidebarPicker, settingChatPicker, settingAnalysisPicker, settingLibraryPicker,
       onWorkspaceSelected: async (mode) => {
         await patchWorkspaceSettingsAPI({ preferred_workspace_mode: mode })
         await workspaceModeController.setMode(mode, { persist: false })
@@ -5003,7 +5001,7 @@ const PROVIDER_CONFIG = [
     id: 'ollama', label: 'Ollama', icon: icon('hardDrive', 13),
     models: [
       { value: 'qwen3.5:9b', label: 'qwen3.5 9b' },
-      { value: 'llama3.1:8b', label: 'llamma 3.1' },
+      { value: 'llama3.1:8b', label: 'llama3.1 8b' },
       { value: 'gemma4:e4b', label: 'gemma4 e4b' },
       { value: 'gemma4:12b', label: 'gemma4 12b' },
       { value: 'qwen3.6:27b', label: 'qwen3.6 27b' },
