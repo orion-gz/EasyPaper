@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 from routers.upload import sessions, ensure_session, require_session_owner
 from services.ownership import require_owned_document, require_owned_documents
 from services.llm_client import AnswerRestart, claude_code_busy, ephemeral_session_id, live_tokens, resumed_evidence, stream_chat
-from services.chat_memory import Recalling, open_memory
+from services.chat_memory import ChatMemory, Recalling, open_memory
 from services.document_outline import document_outline, sections_in_question
 from services.page_reading import PageReader, PagesRequested, reading_prompt, strip_requests
 from services.outside_papers import PAPER_LIST_RULE, outside_papers_note, parse_paper_lines, until_marker
@@ -270,6 +270,7 @@ class CompareChatRequest(BaseModel):
     ui_action: Optional[UiActionPayload] = None
     requested_skills: List[str] = Field(default_factory=list, max_length=4)
     visual_format: VisualFormat = "auto"
+    use_memory: bool = False
 
 
 class GraphChatRequest(BaseModel):
@@ -292,6 +293,7 @@ class GraphChatRequest(BaseModel):
     ui_action: Optional[UiActionPayload] = None
     requested_skills: List[str] = Field(default_factory=list, max_length=4)
     visual_format: VisualFormat = "auto"
+    use_memory: bool = False
 
 
 class PageChatRequest(BaseModel):
@@ -576,6 +578,9 @@ async def _stream_live_turn_with_filters(
 
         splitter = new_splitter()
         async for token in token_stream:
+            if isinstance(token, Recalling):
+                yield _sse("recalling", {"words": token.words})
+                continue
             if isinstance(token, AnswerRestart):
                 splitter, marker_filter = new_splitter(), SkillMarkerStreamFilter(enabled_skills)
                 text_parts.clear()
@@ -602,6 +607,9 @@ async def _stream_live_turn_with_filters(
                     yield _sse("answer", {"delta": cleaned})
     else:
         async for token in token_stream:
+            if isinstance(token, Recalling):
+                yield _sse("recalling", {"words": token.words})
+                continue
             if isinstance(token, AnswerRestart):
                 marker_filter = SkillMarkerStreamFilter(enabled_skills)
                 text_parts.clear()
@@ -621,6 +629,16 @@ async def _stream_live_turn_with_filters(
     state["raw_ui"] = raw_ui
     state["emitted_invocations"] = emitted_invocations
     state["emitted_building"] = emitted_building
+
+
+def _memory_events(memory: ChatMemory, answer_id: Optional[int]) -> List[tuple]:
+    """For chats that do not check citations: keep what the answer looked up with it, and return the events that
+    show it. Call it right after the answer is saved, so stopping a widget later cannot lose it."""
+    if not answer_id or not memory.sources:
+        return []
+    verification = memory.annotate({})
+    db_save_chat_verification(answer_id, verification)
+    return [("verification", verification)]
 
 
 def _validated_selected_text(
@@ -1560,6 +1578,10 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
         system_prompt = f"{system_prompt}\n\n{skills_catalog}"
     _append_turn_skill_headers(header, data.ui_action, effective_requested_skills, enabled_skills)
 
+    memory = await open_memory(
+        current_user, latest_question, enabled=data.use_memory, provider=provider,
+        conversation_id=conversation["id"], excluded=excluded_set, subject="the selected papers")
+
     allowed_doc_set = set(active_doc_ids)
     default_doc = (
         primary_doc_id
@@ -1574,19 +1596,21 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
         yield _sse("question", {"message_id": question_id})
         try:
             stream_state: Dict[str, Any] = {}
-            token_stream = stream_chat(
+            token_stream = memory.answer(history_messages, lambda found, asked: live_tokens(stream_chat(
                 system_prompt,
-                history_messages,
+                asked,
                 session_id=conversation["session_key"],
                 usage_label=data.kind,
-                turn_header="\n\n".join(header),
+                turn_header="\n\n".join(filter(None, [*header, found])),
                 turn_evidence=meta_items + chunk_items,
                 context_key=context_key,
                 skills_catalog=skills_catalog,
                 skills_catalog_version=skills_catalog_version,
-            )
+                memory_prompt=memory.prompt,
+                memory_reminder=memory.reminder,
+            )))
             async for sse_frame in _stream_live_turn_with_filters(
-                live_tokens(token_stream),
+                token_stream,
                 enable_ui=data.enable_ui,
                 enabled_skills=enabled_skills,
                 surface_id=surface_id,
@@ -1621,6 +1645,8 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 if answer_id is not None and ui_surface:
                     ui_surface["surfaceId"] = f"graph_{answer_id}"
                     db_save_chat_ui(answer_id, ui_surface)
+            for name, payload in _memory_events(memory, answer_id):
+                yield _sse(name, payload)
 
             a2ui_trigger = (
                 _resolve_a2ui_trigger(enabled_skills, effective_requested_skills, emitted_invocations)
@@ -1813,7 +1839,6 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
 
     turn_header: List[str] = []
     _append_turn_skill_headers(turn_header, data.ui_action, effective_requested_skills, enabled_skills)
-    turn_header_str = "\n\n".join(turn_header)
 
     history_messages, bare_output_lang = _prepare_llm_history(
         data.messages,
@@ -1828,6 +1853,10 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
     question_chat_id, save_answer = _save_question(
         conversation, compare_id, scope, latest_question if data.messages else None, regenerate_id=data.regenerate_message_id)
 
+    memory = await open_memory(
+        current_user, latest_question, enabled=data.use_memory, provider=provider,
+        conversation_id=conversation["id"], open_ids=read_ids, excluded=excluded, subject="the compared papers")
+
     allowed_doc_set = set(read_ids)
     context_key = ",".join(sorted(excluded))
     surface_id = f"cmp_{uuid.uuid4().hex[:10]}"
@@ -1839,17 +1868,19 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
         yield _sse("question", {"message_id": question_chat_id})
         try:
             stream_state: Dict[str, Any] = {}
-            token_stream = stream_chat(
+            token_stream = memory.answer(history_messages, lambda found, asked: live_tokens(stream_chat(
                 system_prompt,
-                history_messages,
+                asked,
                 session_id=conversation["session_key"],
                 context_key=context_key,
-                turn_header=turn_header_str,
+                turn_header="\n\n".join(filter(None, [*turn_header, found])),
                 skills_catalog=skills_catalog,
                 skills_catalog_version=skills_catalog_version,
-            )
+                memory_prompt=memory.prompt,
+                memory_reminder=memory.reminder,
+            )))
             async for sse_frame in _stream_live_turn_with_filters(
-                live_tokens(token_stream),
+                token_stream,
                 enable_ui=data.enable_ui,
                 enabled_skills=enabled_skills,
                 surface_id=surface_id,
@@ -1891,6 +1922,8 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
                         sync_question_for_graph(question_chat_id, compare_id, latest_question)
                     )
                     synced_question = True
+            for name, payload in _memory_events(memory, answer_chat_id):
+                yield _sse(name, payload)
 
             a2ui_trigger = (
                 _resolve_a2ui_trigger(enabled_skills, effective_requested_skills, emitted_invocations)

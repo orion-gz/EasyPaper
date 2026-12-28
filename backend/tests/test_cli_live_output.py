@@ -350,18 +350,18 @@ def _ask_paper(client, chat, isolated_dirs):
         "session_id": "grounded-doc", "messages": [{"role": "user", "content": "Explain the accuracy result"}]})
 
 
-def _ask_group(client, chat, isolated_dirs):
+def _ask_group(client, chat, isolated_dirs, **extra):
     from tests.test_chat_graph import _two_papers
     _two_papers(isolated_dirs)
     ids = ["rgchat-doc-1", "rgchat-doc-2"]
     body = {"new_conversation": True, "messages": [{"role": "user", "content": "Compare them"}]}
     if chat == "compare":
-        return client.post("/api/chat/compare/stream", json={**body, "doc_ids": ids})
+        return client.post("/api/chat/compare/stream", json={**body, "doc_ids": ids, **extra})
     if chat == "whiteboard":
         from services.whiteboards import create_whiteboard
         body["board_id"] = create_whiteboard("testuser", "Board")["id"]
     return client.post("/api/chat/graph/stream", json={
-        **body, "kind": chat, "primary_doc_id": ids[0], "related_doc_ids": ids[1:]})
+        **body, "kind": chat, "primary_doc_id": ids[0], "related_doc_ids": ids[1:], **extra})
 
 
 def _ask_page(client, chat, isolated_dirs):
