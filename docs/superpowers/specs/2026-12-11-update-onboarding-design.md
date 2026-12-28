@@ -34,7 +34,7 @@ slides with a short text list and no video. Changes that are hard to explain sim
   - Every API call is mocked with sample data, so recording needs no account and no server. Streaming endpoints
     (whiteboard AI build, Paper2Code generation) are replayed event by event, so the UI builds up as it does live.
   - The sample papers are arXiv PDFs. They are downloaded to a temp folder at record time and are not committed.
-  - Output: `frontend/public/update-onboarding/<feature>-<ko|en>-<light|dark>.webm`, about 90 MB in total.
+  - Output: `frontend/public/update-onboarding/<feature>-<ko|en>-<light|dark>.webm`, about 100 MB in total.
     The dialog picks the clip that matches the current UI language and theme. Vite copies these to
     `dist/update-onboarding/`. The backend's SPA route serves them with Range support (Starlette 0.47.2, pinned
     in `backend/requirements.txt`).
@@ -46,15 +46,26 @@ slides with a short text list and no video. Changes that are hard to explain sim
   - Every slide has a `since` version. The automatic tour shows only slides newer than the version the user last
     saw, so someone who finished version 4 sees just the five new slides, and someone who upgrades from an older
     version (or never saw a tour) sees everything newer than what they saw.
-  - A new user is treated as having seen the previous version: the launch that shows the first-run onboarding
-    stores `CURRENT_UPDATE_ONBOARDING_VERSION - 1` when no tour version is stored yet, so the next launch shows
-    only the current version's slides.
-  - If the first-run onboarding appeared during this launch, skip the tour. The user sees it on the next launch.
+  - A new user is treated as having seen the current version: the launch that shows the first-run onboarding stores
+    `CURRENT_UPDATE_ONBOARDING_VERSION` when no tour version is stored yet. New users get the feature tour below
+    instead, because "faster zoom" says nothing to someone who never saw the old zoom.
+  - If the first-run onboarding appeared during this launch, nothing else opens by itself.
   - If the post-update "update complete" notice appears, open the tour after that notice closes. In every other
     case open the tour right after boot.
 - **Re-open.** Settings → Info has an `업데이트 온보딩` button to the right of the existing `온보딩` button. It
   shows the current version's slides only, whatever the user has already seen: its recordings, then its lists of
   smaller improvements. Slides of earlier versions appear only in the automatic tour after an upgrade.
+- **Feature tour for new users (2026-12-28).** The same dialog introduces the app after the first setup.
+  - The last step of setup offers it next to "open first document". Someone who skips setup, or opens a document
+    right away, gets it once on the next launch (`easypaper_feature_tour_pending`). Existing users never get it by
+    itself; Settings → Info → `온보딩` replays setup and the tour.
+  - Slides (`featureSlides`): sentence-aligned reader, AI chat, explanations, highlights and memos, library search.
+    Research mode adds briefings, related work and the writing assistant. The last slide lists further features and
+    its button opens the first document. General mode leaves the Research tools out, so no slide needs a note.
+  - Recordings are shared with the update tour. `viewer` and `annotate` are used by this tour only.
+  - Rejected: showing it before setup (it delays the first document, and nothing can be tried yet) and one list
+    without recordings (it does not show the real screens).
+  - When a release changes what the app is about, update these slides too, not only the update tour.
 - **Size.** The dialog is up to 960px wide and shrinks with the viewport height, so the 16:10 video and the text
   fit without scrolling on 720px-tall screens.
 - **Research-only note.** The whiteboard, research graph, Paper2Code, paper briefings, the writing assistant, related

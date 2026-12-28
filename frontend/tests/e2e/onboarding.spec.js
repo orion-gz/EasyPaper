@@ -108,8 +108,9 @@ test('Ollama가 설치되어 있으면 설치를 건너뛰고 첫 문서를 연�
   await expect(page.locator('#onboarding-feedback')).toHaveText('OK')
   await page.click('#onboarding-action')
   await expect(page.locator('#onboarding-fields p')).toHaveText(['local-model', /번역과 AI 채팅에 이 모델을 사용해요/])
+  await expect(page.locator('#onboarding-action')).toHaveText('기능 둘러보기')
   const chooser = page.waitForEvent('filechooser')
-  await page.click('#onboarding-action')
+  await page.click('#onboarding-open-btn')
   expect((await chooser).isMultiple()).toBeTruthy()
 })
 

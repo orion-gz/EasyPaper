@@ -828,7 +828,7 @@
           <h3 id="onboarding-purpose-heading" tabindex="-1" data-i18n="onboarding:purpose.heading">EasyPaper를 어떤 용도로 사용하시나요?</h3>
           <p class="onboarding-purpose-help" data-i18n="onboarding:purpose.help">기본 작업공간만 정하며 문서를 자동 분류하지 않습니다. 나중에 사이드바에서 언제든 변경할 수 있습니다.</p>
           <div class="onboarding-purpose-cards" role="radiogroup" aria-labelledby="onboarding-purpose-heading">
-            <button type="button" class="onboarding-card" data-purpose-mode="research" role="radio" aria-checked="false"><strong data-i18n="onboarding:purpose.research">연구 논문 중심</strong><span data-i18n="onboarding:purpose.researchHelp">논문 번역, 읽기 전 브리핑, 논문 비교, Research Graph</span></button>
+            <button type="button" class="onboarding-card" data-purpose-mode="research" role="radio" aria-checked="false"><strong data-i18n="onboarding:purpose.research">연구 논문 중심</strong><span data-i18n="onboarding:purpose.researchHelp">논문 번역과 브리핑, 관련 연구, 글쓰기 보조, 연구 그래프</span></button>
             <button type="button" class="onboarding-card" data-purpose-mode="general" role="radio" aria-checked="false" tabindex="-1"><strong data-i18n="onboarding:purpose.general">일반 문서 중심</strong><span data-i18n="onboarding:purpose.generalHelp">기술 문서, 책, 아티클, 보고서, 매뉴얼 번역과 문서 AI</span></button>
           </div>
           <p id="onboarding-purpose-error" role="alert"></p>
@@ -842,6 +842,7 @@
           <details id="onboarding-details" hidden><summary data-i18n="onboarding:logs">상세 로그</summary><pre></pre></details>
           <div class="onboarding-actions">
             <button id="onboarding-back-btn" class="btn btn-secondary" data-i18n="onboarding:back">← 뒤로</button>
+            <button type="button" id="onboarding-open-btn" class="btn btn-secondary" data-i18n="onboarding:open" hidden>첫 문서 열기</button>
             <button id="onboarding-action" class="btn btn-primary"></button>
           </div>
         </section>
@@ -856,11 +857,11 @@
   <div id="update-onboarding-modal" class="modal-overlay hidden" aria-labelledby="update-onboarding-title">
     <div class="modal-content">
       <div class="modal-header">
-        <h2 id="update-onboarding-title" data-i18n="onboarding:update.title">새로운 기능</h2>
+        <h2 id="update-onboarding-title"></h2>
         <button type="button" id="update-onboarding-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m3 3 10 10M13 3 3 13"/></svg></button>
       </div>
       <div class="update-onboarding-body">
-        <ol id="update-onboarding-stepper" class="guide-stepper" aria-label="New features" data-i18n-aria-label="onboarding:update.stepperAria"></ol>
+        <ol id="update-onboarding-stepper" class="guide-stepper"></ol>
         <video id="update-onboarding-screen" muted loop playsinline preload="auto"></video>
         <ul id="update-onboarding-list" hidden></ul>
         <h3 id="update-onboarding-heading"></h3>

@@ -58,12 +58,37 @@ const slides = () => [
   ] },
 ]
 
+// The feature tour of a first install: what the app does, not what changed. General mode leaves out the Research tools.
+const featureSlides = research => [
+  { kind: 'viewer', title: t('onboarding:features.viewerTitle'), text: t('onboarding:features.viewerText') },
+  { kind: 'a2ui', title: t('onboarding:features.chatTitle'), text: t('onboarding:features.chatText') },
+  { kind: 'explain', title: t('onboarding:update.explainTitle'), text: t('onboarding:update.explainText') },
+  { kind: 'annotate', title: t('onboarding:features.annotateTitle'), text: t('onboarding:features.annotateText') },
+  { kind: 'search', title: t('onboarding:update.searchTitle'), text: t('onboarding:update.searchText') },
+  ...research ? [
+    { kind: 'brief', title: t('onboarding:update.briefTitle'), text: t('onboarding:update.briefText') },
+    { kind: 'related', title: t('onboarding:update.relatedTitle'), text: t('onboarding:update.relatedText') },
+    { kind: 'writing', title: t('navigation:writing'), text: t('onboarding:update.writingText') },
+  ] : [],
+  { title: t('onboarding:features.moreTitle'), text: t('onboarding:features.moreText'), items: [
+    ...research ? [
+      [t('onboarding:features.moreMaps'), t('onboarding:features.moreMapsText')],
+      [t('navigation:paper2code'), t('onboarding:update.paper2codeText')],
+    ] : [[t('onboarding:update.moreSourceOnly'), t('onboarding:update.moreSourceOnlyText')]],
+    [t('onboarding:update.sandboxTitle'), t('onboarding:features.moreVisualsText')],
+    [t('onboarding:update.moreGlossary'), t('onboarding:update.moreGlossaryText')],
+    [t('onboarding:features.moreImport'), t('onboarding:features.moreImportText')],
+    [t('onboarding:update.zoteroTitle'), t('onboarding:features.moreZoteroText')],
+    [t('onboarding:features.moreBackup'), t('onboarding:features.moreBackupText')],
+  ] },
+]
+
 export function createUpdateOnboarding({ openOverlayModal, closeOverlayModal, getMode }) {
   const $ = id => document.getElementById(id)
   const modal = $('update-onboarding-modal'), video = $('update-onboarding-screen'), more = $('update-onboarding-list')
   const previous = $('update-onboarding-prev'), toggle = $('update-onboarding-toggle'), next = $('update-onboarding-next')
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-  let index = 0, paused = false, list = []
+  let index = 0, paused = false, getSlides = () => [], openDocument = null
 
   const open = () => modal.classList.contains('is-visible')
   function playback() {
@@ -76,7 +101,9 @@ export function createUpdateOnboarding({ openOverlayModal, closeOverlayModal, ge
     toggle.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paused ? '<path d="m8 5 11 7-11 7Z"/>' : '<path d="M9 5v14M15 5v14"/>'}</svg>`
   }
   function render() {
-    const slide = list[index]
+    const list = getSlides(), slide = list[index]
+    $('update-onboarding-title').textContent = openDocument ? t('onboarding:features.title') : t('onboarding:update.title')
+    $('update-onboarding-stepper').setAttribute('aria-label', openDocument ? t('onboarding:features.stepperAria') : t('onboarding:update.stepperAria'))
     renderGuideStepper($('update-onboarding-stepper'), list.map(item => item.title), index)
     $('update-onboarding-heading').textContent = slide.title
     $('update-onboarding-text').textContent = slide.text
@@ -97,7 +124,7 @@ export function createUpdateOnboarding({ openOverlayModal, closeOverlayModal, ge
       if (video.getAttribute('src') !== src) video.src = src
     }
     previous.disabled = index === 0
-    next.textContent = index === list.length - 1 ? t('onboarding:update.done') : t('onboarding:next')
+    next.textContent = index < list.length - 1 ? t('onboarding:next') : openDocument ? t('onboarding:open') : t('onboarding:update.done')
     updateToggle()
     playback()
   }
@@ -110,8 +137,8 @@ export function createUpdateOnboarding({ openOverlayModal, closeOverlayModal, ge
 
   previous.onclick = () => { index -= 1; render() }
   next.onclick = () => {
-    if (index === list.length - 1) close()
-    else { index += 1; render() }
+    if (index < getSlides().length - 1) { index += 1; render() }
+    else { close(); openDocument?.() }
   }
   toggle.onclick = () => { paused = !paused; updateToggle(); playback() }
   // Reduced motion starts paused on the finished screen; play stays one click away.
@@ -122,14 +149,19 @@ export function createUpdateOnboarding({ openOverlayModal, closeOverlayModal, ge
   })
   document.addEventListener('easypaper:locale-changed', () => { if (open()) render() })
 
+  function start(tour, onFinish = null) {
+    getSlides = tour
+    openDocument = onFinish
+    index = 0
+    paused = reducedMotion.matches
+    openOverlayModal(modal)
+    render()
+  }
+
   return {
     // seen: the tour version the user last saw; 0 shows every slide.
-    show(seen = 0) {
-      list = slides().filter(slide => slide.since > seen)
-      index = 0
-      paused = reducedMotion.matches
-      openOverlayModal(modal)
-      render()
-    },
+    show: (seen = 0) => start(() => slides().filter(slide => slide.since > seen)),
+    // The last button of the feature tour opens the first document.
+    showFeatures: onFinish => start(() => featureSlides(getMode() === 'research'), onFinish),
   }
 }

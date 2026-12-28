@@ -81,9 +81,12 @@ test('첫 온보딩을 띄운 실행에서는 새 기능 소개를 띄우지 않
   await expect(page.locator('#update-onboarding-modal')).toHaveClass(/hidden/)
 })
 
-test('신규 사용자는 다음 실행에 이번 버전의 새 기능만 본다', async ({ page }) => {
+// A first install has no tour version at all; mockBaseRoutes' seed only fills an empty value.
+async function freshInstall(page) {
   await mockBaseRoutes(page, { workspaceSettings: { onboarding_version: 0 } })
-  // A first install has no tour version at all; mockBaseRoutes' seed only fills an empty value.
+  await page.route('**/api/settings/system', route => route.fulfill({ json: {
+    read_only: true, available_models: [], trans_provider: 'ollama', trans_model: 'lab-model', chat_provider: 'ollama', chat_model: 'lab-model',
+  } }))
   await page.addInitScript(() => {
     if (sessionStorage.getItem('fresh-install')) return
     sessionStorage.setItem('fresh-install', '1')
@@ -91,13 +94,86 @@ test('신규 사용자는 다음 실행에 이번 버전의 새 기능만 본다
   })
   await page.goto('/index.html')
   await expect(page.locator('#onboarding-modal')).not.toHaveClass(/hidden/)
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('easypaper_update_onboarding_version'))).toBe('4')
+}
+// A server with an assigned model needs no setup, so this is the shortest way to the last step.
+async function finishSetup(page, purpose) {
+  await page.locator(`[data-purpose-mode="${purpose}"]`).click()
+  await page.click('#onboarding-purpose-next-btn')
+  await page.locator('#onboarding-fields .onboarding-card').first().click()
+  await expect(page.locator('#onboarding-question')).toHaveText('첫 문서를 열 준비가 됐어요')
+}
+const stored = (page, key) => page.evaluate(key => localStorage.getItem(key), key)
 
-  await page.evaluate(() => localStorage.setItem('easypaper_onboarding_seen', '1'))
-  await page.reload()
-  const modal = page.locator('#update-onboarding-modal')
+test('설정을 마친 신규 사용자에게 연구 기능을 둘러보게 하고 첫 문서를 연다', async ({ page }) => {
+  await freshInstall(page)
+  await finishSetup(page, 'research')
+  await page.click('#onboarding-action')
+  const modal = page.locator('#update-onboarding-modal'), heading = page.locator('#update-onboarding-heading')
   await expect(modal).not.toHaveClass(/hidden/)
-  await expect(modal.locator('.guide-step')).toHaveCount(5)
+  await expect(page.locator('#onboarding-modal')).toHaveClass(/hidden/)
+  await expect(page.locator('#update-onboarding-title')).toHaveText('EasyPaper 둘러보기')
+  await expect(modal.locator('.guide-step')).toHaveCount(9)
+  const video = page.locator('#update-onboarding-screen'), next = page.locator('#update-onboarding-next')
+  for (const [title, kind] of [
+    ['원문과 번역을 나란히', 'viewer'], ['문서 AI 채팅', 'a2ui'], ['그림·표·수식 AI 설명', 'explain'], ['하이라이트와 메모', 'annotate'],
+    ['본문 검색과 라이브러리 질문', 'search'], ['논문 한눈에 보기', 'brief'], ['관련 연구', 'related'], ['글쓰기 보조', 'writing'],
+  ]) {
+    await expect(heading).toHaveText(title)
+    await expect(video).toHaveAttribute('src', `/update-onboarding/${kind}-ko-dark.webm`)
+    // Every slide needs its recording: a missing file leaves the video without a picture.
+    await expect.poll(() => video.evaluate(v => v.videoWidth), { timeout: 8000 }).toBeGreaterThan(0)
+    await next.click()
+  }
+  await expect(page.locator('#update-onboarding-list li')).toHaveCount(7)
+  await page.setViewportSize({ width: 1024, height: 720 })
+  expect(await page.locator('.update-onboarding-body').evaluate(body => body.scrollHeight - body.clientHeight)).toBeLessThanOrEqual(0)
+  await expect(next).toHaveText('첫 문서 열기')
+  const chooser = page.waitForEvent('filechooser')
+  await next.click()
+  await chooser
+  await expect(modal).toHaveClass(/hidden/)
+
+  // Neither this tour nor the changes of the installed version come up again.
+  await page.reload()
+  await page.locator('#page-dashboard.active').waitFor({ state: 'visible' })
+  await page.waitForTimeout(500)
+  await expect(modal).toHaveClass(/hidden/)
+  expect(await stored(page, 'easypaper_update_onboarding_version')).toBe('5')
+})
+
+test('일반 문서 사용자에게는 연구 전용 기능을 빼고 보여준다', async ({ page }) => {
+  await freshInstall(page)
+  await finishSetup(page, 'general')
+  await page.click('#onboarding-action')
+  const heading = page.locator('#update-onboarding-heading'), titles = []
+  await expect(page.locator('#update-onboarding-modal .guide-step')).toHaveCount(6)
+  for (let step = 0; step < 6; step += 1) {
+    titles.push(await heading.textContent())
+    if (step < 5) await page.click('#update-onboarding-next')
+  }
+  expect(titles).toEqual(['원문과 번역을 나란히', '문서 AI 채팅', '그림·표·수식 AI 설명', '하이라이트와 메모', '본문 검색과 라이브러리 질문', '이런 것도 할 수 있어요'])
+  await expect(page.locator('#update-onboarding-list')).toContainText('원문만 읽기')
+  await expect(page.locator('#update-onboarding-list')).not.toContainText('Paper2Code')
+})
+
+test('설정을 건너뛴 신규 사용자는 다음 실행에 둘러보기를 한 번 보고, 그다음 버전부터 새 기능만 본다', async ({ page }) => {
+  await freshInstall(page)
+  await page.keyboard.press('Escape')
+  const modal = page.locator('#update-onboarding-modal'), title = page.locator('#update-onboarding-title')
+  await expect(page.locator('#onboarding-modal')).toHaveClass(/hidden/)
+  await expect(modal).toHaveClass(/hidden/)
+
+  await page.reload()
+  await expect(modal).not.toHaveClass(/hidden/)
+  await expect(title).toHaveText('EasyPaper 둘러보기')
+  await page.keyboard.press('Escape')
+  await expect(modal).toHaveClass(/hidden/)
+
+  // An update later on: the same dialog now shows changes and starts at the first slide.
+  await page.evaluate(() => localStorage.setItem('easypaper_update_onboarding_version', '4'))
+  await page.reload()
+  await expect(modal).not.toHaveClass(/hidden/)
+  await expect(title).toHaveText('새로운 기능')
   await expect(page.locator('#update-onboarding-heading')).toHaveText('/로 시각화 요청')
 })
 

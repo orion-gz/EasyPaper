@@ -3,7 +3,7 @@
 #update-onboarding-modal .modal-content {
   width: 100%;
   /* Wide enough to read the recorded app UI, but narrow enough that the 16:10 video fits the viewport height. */
-  max-width: min(960px, calc(100vw - 24px), max(480px, (100dvh - 360px) * 1.6 + 48px));
+  max-width: min(960px, calc(100vw - 24px), max(480px, (100dvh - 386px) * 1.6 + 48px));
   max-height: calc(100dvh - 24px);
   display: flex;
   flex-direction: column;
@@ -92,6 +92,7 @@
   #update-onboarding-list li { display: grid; grid-template-columns: 28% minmax(0, 1fr); column-gap: 16px; }
 }
 @media (min-width: 641px) and (max-height: 760px) {
+  #update-onboarding-list { gap: 6px; }
   #update-onboarding-list li { font-size: 13px; line-height: 1.5; }
 }
 

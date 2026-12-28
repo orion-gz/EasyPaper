@@ -41,7 +41,7 @@ const messages = {
   sample: () => t('onboarding:sample'),
   save: () => t('onboarding:save'),
   ready: () => t('onboarding:ready'),
-  open: () => t('onboarding:open'),
+  tour: () => t('onboarding:tour'),
   login: () => t('onboarding:login'),
   working: () => t('onboarding:working'),
   teamUrl: () => t('onboarding:teamUrl'),
@@ -67,11 +67,11 @@ const modelLabel = ({ label: name, group }) =>
   !group || name.startsWith(group) ? name : `${group} · ${name.split(' · ').at(-1)}`
 
 export function createOnboarding({ openOverlayModal, closeOverlayModal, providerConfig,
-  refreshSystemSettings, onWorkspaceSelected }) {
+  refreshSystemSettings, showFeatureTour, onWorkspaceSelected }) {
   const $ = id => document.getElementById(id)
   const modal = $('onboarding-modal'), guide = $('onboarding-guide'), purpose = $('onboarding-purpose')
   const fields = $('onboarding-fields'), feedback = $('onboarding-feedback'), action = $('onboarding-action')
-  const back = $('onboarding-back-btn'), details = $('onboarding-details')
+  const back = $('onboarding-back-btn'), openDocument = $('onboarding-open-btn'), details = $('onboarding-details')
   let step = '', selectedPurpose, provider = 'ollama', remoteEngine = 'ollama'
   let sys, available = {}, remoteModels = [], server, savedId, model, verified, busy = false
   let address = '', key = '', apiKey = '', chatModel = null, teamUrl = '', gpuModel = '', gpuModels = [], history = []
@@ -269,6 +269,7 @@ export function createOnboarding({ openOverlayModal, closeOverlayModal, provider
     details.hidden = true
     setAction('', null)
     back.hidden = !history.length || next === 'ready'
+    openDocument.hidden = next !== 'ready'
     const titles = { login: 'login', tools: 'tools', install: 'install', gpu: 'gpu', service: 'service', endpoint: 'endpoint',
       location: 'location', team: 'team', model: 'model', ready: 'ready' }
     const providerName = providerConfig.find(p => p.id === provider)?.label || provider
@@ -375,10 +376,11 @@ export function createOnboarding({ openOverlayModal, closeOverlayModal, provider
     } else if (next === 'ready') {
       fields.append(node('p', model || ''))
       if (chatModel) fields.append(node('p', chatModel.shared ? t('onboarding:readyShared') : t('onboarding:readyChat', { model: chatModel.name })))
-      setAction('open', () => { close(); $('file-input').click() })
+      setAction('tour', () => { close(); return showFeatureTour() })
     }
   }
   back.onclick = () => { verified = null; render(history.pop() || 'location') }
+  openDocument.onclick = () => { close(); $('file-input').click() }
   $('onboarding-close-btn').onclick = $('onboarding-skip-btn').onclick = close
   const purposeNext = $('onboarding-purpose-next-btn')
   const purposeRadios = Array.from(purpose.querySelectorAll('[data-purpose-mode]'))
