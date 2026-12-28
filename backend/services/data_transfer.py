@@ -29,6 +29,8 @@ USER_TABLES = (
 )
 CONVERSATION_MESSAGE_TABLES = ('chats', 'paper2code_chats')
 SCREEN_KINDS = ('graph', 'whiteboard', *PAGE_KINDS)
+# What the link of a chat to a paper that was deleted for good says outside its library.
+DELETED_PAPER = ''
 DOC_TABLES = (
     'translations', 'chats', 'page_insights', 'document_tasks', 'parsing_diagnostics',
     'reparse_previews', 'chat_evidence', 'paper_concepts', 'annotations', 'memos',
@@ -256,6 +258,21 @@ def _remap_insight_references(kind, content, document_ids):
     return json.dumps(value, ensure_ascii=False)
 
 
+def _remap_memory_sources(verification_json, document_ids, board_ids):
+    """Remap the papers and boards that an answer looked up. One that is not here keeps its id, which names nothing."""
+    if not isinstance(verification_json, str) or '"memory"' not in verification_json:
+        return verification_json
+    try:
+        value = json.loads(verification_json)
+    except ValueError:
+        return verification_json
+    sources = value.get('memory') if isinstance(value, dict) else None
+    for source in sources if isinstance(sources, list) else ():
+        if isinstance(source, dict) and isinstance(source.get('id'), str):
+            source['id'] = (board_ids if source.get('kind') == 'board' else document_ids).get(source['id'], source['id'])
+    return json.dumps(value, ensure_ascii=False)
+
+
 _WB_MD_DOC_REF_RE = re.compile(r'\[\[([A-Za-z0-9_-]+)(#p\d+)?(\|[^\]]*)?\]\]')
 
 
@@ -398,9 +415,9 @@ def _restore_chat_lists(conn, lists, username, documents, conversations):
             conn.execute('INSERT INTO chat_paper_groups (username, doc_id, title, pin_order, locked) VALUES (?, ?, ?, ?, ?)',
                          (username, documents[row['doc_id']], str(row['title']), pin, int(bool(row['locked']))))
     for row in lists.get('conversation_docs', []):
-        if row['conversation_id'] in conversations and row['doc_id'] in documents:
+        if row['conversation_id'] in conversations:
             conn.execute('INSERT OR IGNORE INTO conversation_docs (conversation_id, doc_id) VALUES (?, ?)',
-                         (conversations[row['conversation_id']], documents[row['doc_id']]))
+                         (conversations[row['conversation_id']], documents.get(row['doc_id'], DELETED_PAPER)))
 
 
 def import_archive(username, source, *, preserve_user_settings=False, sync_context=None):
@@ -565,6 +582,9 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                             total_pages_by_new_doc=total_pages_by_new_doc,
                             default_doc_id=chat_default_doc,
                         )
+                    if table in CONVERSATION_MESSAGE_TABLES:
+                        row['evidence_verification'] = _remap_memory_sources(
+                            row.get('evidence_verification'), live_document_ids, maps['research_whiteboards'])
                     if table == 'conversations':
                         if row.get('legacy'):
                             continue
@@ -616,7 +636,8 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         maps['chats'][old_id] = inserted
             if sync_context and 'chat_lists' in manifest:
                 conn.execute('DELETE FROM chat_paper_groups WHERE username = ?', (username,))
-                conn.executemany('DELETE FROM conversation_docs WHERE conversation_id = ?',
+                # Links to papers that are gone stay: a server of an older version leaves them out of its answer.
+                conn.executemany('DELETE FROM conversation_docs WHERE conversation_id = ? AND doc_id IN (SELECT id FROM documents)',
                                  [(conversation,) for conversation in sync_context.old_conversations])
             _restore_chat_lists(conn, manifest.get('chat_lists'), username, live_document_ids, maps['conversations'])
             if sync_context:

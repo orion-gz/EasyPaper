@@ -157,13 +157,12 @@ def _board_text(state: dict, visible: Collection[str]) -> str:
     return "\n".join(lines)
 
 
-def _exchanges(conn, chat: dict, columns: str = "role") -> list[tuple]:
-    """Every question of the chat that got an answer, with the answer."""
-    table = "paper2code_chats" if chat["kind"] == "paper2code" else "chats"
-    rows = conn.execute(f"SELECT {columns} FROM {table} WHERE doc_id = ? AND conversation_id IS ? ORDER BY id",
-                        message_key(chat)).fetchall()
-    return [(asked, answer) for asked, answer in zip(rows, rows[1:])
-            if (asked["role"], answer["role"]) == ("user", "assistant")]
+def _used(answer) -> set[str]:
+    """The papers and boards that an answer cites or looked up."""
+    verification = answer["evidence_verification"] or ""
+    sources = _parsed(verification).get("memory") if '"memory"' in verification else None
+    looked_up = [source.get("id") for source in sources if isinstance(source, dict)] if isinstance(sources, list) else []
+    return {*(answer["cited"] or "").split(","), *map(str, filter(None, looked_up))} - {""}
 
 
 # ── The shelf ────────────────────────────────────────────
@@ -185,18 +184,20 @@ class Shelf:
                 "SELECT id, title, state_json, created_at, updated_at FROM research_whiteboards WHERE username = ?", (username,))]
             # Hidden ones count too, so hiding a paper never changes the id of another.
             self._refs = _refs("p", [paper["id"] for paper in papers]) | _refs("b", [board["id"] for board in boards])
-            local_only = {paper["id"] for paper in papers if has_local_only([paper])}
+            allowed = {paper["id"] for paper in papers if not has_local_only([paper])}
             self._papers = {paper["id"]: paper for paper in papers
-                            if not paper["is_deleted"] and paper["id"] not in local_only and paper["id"] not in excluded}
+                            if not paper["is_deleted"] and paper["id"] in allowed and paper["id"] not in excluded}
             self._boards = {}
             for board in boards:
                 state = _parsed(board.pop("state_json"))
                 board["papers"] = {*board_doc_ids(state), *(
                     item["sourceDocId"] for item in _entries(state, "items").values() if item.get("sourceDocId"))}
-                if not board["papers"] & local_only:
+                # Not with a local-only paper, nor with one deleted for good, which may have been one.
+                if board["papers"] <= allowed:
                     self._boards[board["id"]] = {**board, "text": _board_text(state, self._papers)}
-            self._chats = [found for chat in chats
-                           if (found := self._placed(conn, chat, bool(local_only))) and _exchanges(conn, chat)]
+            self._chats = [(exchanges, *place) for chat in chats
+                           if (place := self._placed(conn, chat, len(allowed) < len(papers)))
+                           and (exchanges := self._exchanges(conn, chat))]
 
             kinds: dict[str, set[str]] = defaultdict(set)
             for doc_id, kind in conn.execute(f"SELECT DISTINCT p.doc_id, p.kind {_INSIGHTS}", (username,)):
@@ -221,26 +222,36 @@ class Shelf:
         if "c0" in kinds:
             self.places.append(Place("c0", "", OTHER_CHATS, ("question",)))
 
-    def _placed(self, conn, chat: dict, has_local_only_paper: bool) -> tuple[dict, tuple[str, ...], str] | None:
-        """(chat, its places, title), or None when the chat may not be looked up."""
+    def _placed(self, conn, chat: dict, has_local_only_paper: bool) -> tuple[tuple[str, ...], str] | None:
+        """(places, title) of the chat, or None when it may not be looked up."""
         board = self._boards.get(chat["target"]) if chat["kind"] == "whiteboard" else None
         if chat["kind"] in ("document", "paper2code", "compare"):
             papers = chat["target"].split(",")
         elif has_local_only_paper or (chat["kind"] == "whiteboard" and not board):
             return None  # which papers a page, graph or board chat was about is not fully recorded
-        elif board:
-            papers = board["papers"]
         else:
             papers = [row["doc_id"] for row in conn.execute(
                 "SELECT doc_id FROM conversation_docs WHERE conversation_id = ?", (chat["id"],))]
+            papers += board["papers"] if board else ()
         if any(paper not in self._papers for paper in papers):
             return None
         if board:
-            return chat, (self._refs[board["id"]],), _one_line(board["title"])
+            return (self._refs[board["id"]],), _one_line(board["title"])
         if papers:
-            return (chat, tuple(self._refs[paper] for paper in papers),
+            return (tuple(self._refs[paper] for paper in papers),
                     " · ".join(_one_line(self._papers[paper]["title"]) for paper in papers))
-        return chat, ("c0",), _one_line(chat["title"])
+        return ("c0",), _one_line(chat["title"])
+
+    def _exchanges(self, conn, chat: dict) -> list[tuple]:
+        """Every question of the chat that got an answer, with the answer. One that used a paper or a board
+        which may not be looked up is left out."""
+        table, cited = ("paper2code_chats", "NULL") if chat["kind"] == "paper2code" else (
+            "chats", "(SELECT group_concat(DISTINCT e.doc_id) FROM chat_evidence e WHERE e.answer_message_id = chats.id)")
+        rows = conn.execute(f"SELECT role, content, created_at, evidence_verification, {cited} AS cited FROM {table} "
+                            "WHERE doc_id = ? AND conversation_id IS ? ORDER BY id", message_key(chat)).fetchall()
+        usable = {*self._papers, *self._boards}
+        return [(asked, answer) for asked, answer in zip(rows, rows[1:])
+                if (asked["role"], answer["role"]) == ("user", "assistant") and _used(answer) <= usable]
 
     def _memos(self, conn) -> Iterator[tuple[str, str, str]]:
         """(document, date, text) of every memo that says something."""
@@ -274,9 +285,9 @@ class Shelf:
                     (self._username,)):
                 rest.append((doc_id, "code", updated_at, "\n".join(filter(None, (title, summary, changed or original)))))
             rest += [(doc_id, "memo", date, text) for doc_id, date, text in self._memos(conn)]
-            for chat, refs, title in self._chats:
-                for asked, answer in _exchanges(conn, chat, "role, content, created_at"):
-                    questions.append((answer["created_at"], refs, title, f"Q: {asked['content']}\nA: {answer['content']}"))
+        for exchanges, refs, title in self._chats:
+            for asked, answer in exchanges:
+                questions.append((answer["created_at"], refs, title, f"Q: {asked['content']}\nA: {answer['content']}"))
 
         def of_papers(found: Iterable[tuple]) -> list[Item]:
             return [Item((self._refs[doc_id],), _one_line(self._papers[doc_id]["title"]), kind, date[:10], text)

@@ -96,29 +96,70 @@ def test_the_list_promises_exactly_what_can_be_found(stored):
     assert {(p.ref, kind) for p in shelf.places for kind in p.kinds} == {(r, i.kind) for i in shelf.items() for r in i.refs}
 
 
-@pytest.mark.parametrize("hide", ["trash", "local_only", "excluded"])
+@pytest.mark.parametrize("hide", ["trash", "local_only", "excluded", "deleted", "local_only and deleted"])
 def test_a_hidden_paper_is_nowhere(stored, hide):
     before = {p.title: p.ref for p in Shelf("testuser").places}
     if hide == "trash":
         stored.db_soft_delete_document("lora")
-    if hide == "local_only":
+    if "local_only" in hide:
         stored.db_update_processing_policy("lora", "local_only")
+    if "deleted" in hide:
+        stored.db_delete_document("lora")
     after = Shelf("testuser", excluded=["lora"] if hide == "excluded" else ())
     everything = repr(after.places) + repr(after.items())
     assert "Attention is enough" in everything
     assert not any(word in everything for word in ("LoRA", "SECRET", "Theirs"))
     assert all(before[p.title] == p.ref for p in after.places)
-    # Which papers a page, graph or board chat was about is not fully recorded, so a local-only paper hides them all.
-    assert ("c0" in [p.ref for p in after.places]) is (hide != "local_only")
+    # Which papers a page, graph or board chat was about is not fully recorded, so a local-only paper hides them
+    # all. They stay hidden when it is deleted, a chat from after that is not.
+    assert ("c0" in [p.ref for p in after.places]) is ("local_only" not in hide)
+    chat("testuser", "library", "research", "Q What is new?", "A A fresh start.")
+    assert ("A fresh start." in repr(Shelf("testuser").items())) is (hide != "local_only")
 
 
-def test_a_board_with_a_local_only_paper_is_left_out(stored):
-    stored.db_update_processing_policy("lora", "local_only")
-    assert "Variants" not in [p.title for p in Shelf("testuser").places]
-    stored.db_update_processing_policy("lora", "inherit")
+def test_a_board_is_found_as_long_as_its_papers_may_be_known(stored):
     stored.db_soft_delete_document("lora")
     board, = (i for i in Shelf("testuser").items() if i.kind == "whiteboard")
     assert "Which one is cheaper?" in board.text and "shows" not in board.text
+    stored.db_restore_document("lora")
+    stored.db_update_processing_policy("lora", "local_only")
+    assert "Variants" not in [p.title for p in Shelf("testuser").places]
+    stored.db_delete_document("lora")  # nothing tells any more what it allowed
+    assert "Variants" not in [p.title for p in Shelf("testuser").places]
+
+
+@pytest.mark.parametrize("state", ["kept", "trashed", "restored", "deleted", "excluded"])
+def test_an_answer_that_used_a_paper_is_found_only_with_that_paper(stored, state):
+    def answer(conversation_id):
+        with stored.get_db() as conn:
+            return conn.execute("SELECT MIN(id) FROM chats WHERE conversation_id = ? AND role = 'assistant'", (conversation_id,)).fetchone()[0]
+
+    library = chat("testuser", "library", "research", "Q Which one is low-rank?", "A CITED here.", "Q Which is older?", "A The other.")
+    stored.db_save_chat_evidence(answer(library), "", [{"doc_id": "lora", "evidence_id": "ev1", "page_num": 3}], {})
+    document = chat("testuser", "document", "attn", "Q Does my code fit?", "A LOOKED UP there.", "Q How many heads?", "A Eight.")
+    stored.db_save_chat_verification(answer(document), {"memory": [{"id": "lora", "kind": "paper", "title": "LoRA", "found": ["code"]}]})
+    if state in ("trashed", "restored"):
+        stored.db_soft_delete_document("lora")
+    if state == "restored":
+        stored.db_restore_document("lora")
+    if state == "deleted":
+        stored.db_delete_document("lora")
+    everything = repr(Shelf("testuser", excluded=["lora"] if state == "excluded" else ()).items())
+    assert [text in everything for text in ("CITED", "LOOKED UP")] == [state in ("kept", "restored")] * 2
+    assert "Eight." in everything
+    # The evidence goes with the deleted paper, so nothing tells any more which of the library answers used it.
+    assert ("The other." in everything) is (state != "deleted")
+
+
+def test_an_answer_that_used_a_board_is_found_only_with_that_board(stored):
+    board, = (p.id for p in Shelf("testuser").places if p.title == "Variants")
+    chat("testuser", "document", "attn", "Q Same as on my board?", "A LOOKED UP there.")
+    with stored.get_db() as conn:
+        stored.db_save_chat_verification(conn.execute("SELECT MAX(id) FROM chats").fetchone()[0],
+                                         {"memory": [{"id": board, "kind": "board"}, {"id": "", "kind": "other"}]})
+    assert "LOOKED UP" in repr(Shelf("testuser").items())
+    whiteboards.delete_whiteboard(board, "testuser")
+    assert "LOOKED UP" not in repr(Shelf("testuser").items())
 
 
 def test_items_read_the_current_text(stored):

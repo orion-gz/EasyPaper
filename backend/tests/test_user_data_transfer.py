@@ -518,6 +518,35 @@ def test_roundtrip_keeps_paper_group_names_and_the_papers_of_graph_chats(dataset
     assert docs == [paper]
 
 
+def test_roundtrip_keeps_what_the_chats_remember_from_elsewhere(dataset):
+    """A chat about a paper that was deleted for good stays out of it, and what an answer looked up still opens."""
+    from services.conversations import add_conversation_docs, create_conversation
+    from services.memory_items import Shelf
+    from services.whiteboards import create_whiteboard
+    db = dataset['db']
+
+    def say(answer, paper):
+        graph = create_conversation('alice', 'graph', 'graph', 'Why?')['id']
+        db.db_save_chat_message(graph, 'user', 'Why?', conversation_id=graph)
+        add_conversation_docs(graph, [paper])
+        return db.db_save_chat_message(graph, 'assistant', answer, conversation_id=graph)
+
+    board = create_whiteboard('alice', 'Board', state={})['id']
+    looked_up = {'memory': [{'id': 'paper-a', 'kind': 'paper'}, {'id': board, 'kind': 'board'}]}
+    db.db_save_chat_verification(say('about a', 'paper-a'), looked_up)
+    db.db_save_paper2code_chat('paper-a', 'assistant', 'code', evidence_verification=looked_up)
+    say('about b', 'paper-b')
+    db.db_delete_document('paper-b')
+
+    ids = transfer.import_archive('carol', backup(dataset))['id_map']
+    assert [item.text for item in Shelf('carol').items() if 'about' in item.text] == ['Q: Why?\nA: about a']
+    with db.get_db() as conn:
+        for row in conn.execute("SELECT evidence_verification FROM chats WHERE content='about a' AND id > ? UNION ALL "
+                                "SELECT evidence_verification FROM paper2code_chats WHERE doc_id=?",
+                                (conn.execute("SELECT MIN(id) FROM chats WHERE content='about a'").fetchone()[0], ids['paper-a'])).fetchall():
+            assert [source['id'] for source in json.loads(row[0])['memory']] == [ids['paper-a'], ids[board]]
+
+
 def test_import_ignores_paper_groups_of_papers_that_are_not_in_the_backup(dataset):
     def foreign(manifest, _entries):
         manifest['chat_lists'] = {'chat_paper_groups': [{'doc_id': 'private-b', 'title': 'x', 'pin_order': None, 'locked': 0}],

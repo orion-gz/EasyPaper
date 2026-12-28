@@ -589,6 +589,7 @@ def init_db():
             except sqlite3.OperationalError:
                 pass
         # 그래프 대화가 근거로 쓴 논문. AI Chats의 '논문별' 묶음이 이걸로 그래프 대화를 논문에 붙인다.
+        # 영구 삭제된 논문을 썼던 화면·화이트보드 대화도 여기 남는다(db_delete_document 참고).
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS conversation_docs (
             conversation_id TEXT NOT NULL,
@@ -1362,6 +1363,18 @@ def db_delete_document(doc_id: str) -> bool:
         except sqlite3.OperationalError:
             pass
         cursor.execute("DELETE FROM translations WHERE doc_id = ?", (doc_id,))
+        # 화면·그래프·화이트보드 대화는 남고, 이 논문을 썼다는 연결(conversation_docs)도 남긴다.
+        # 논문이 사라지면 처리 정책을 알 수 없으므로 이 연결이 있는 대화는 다른 대화의 기억에서 빠진다.
+        # 로컬 전용 논문은 어느 대화에 쓰였는지 기록이 없어 지금 있는 대화 전부에 연결한다.
+        cursor.execute(
+            """INSERT OR IGNORE INTO conversation_docs (conversation_id, doc_id)
+               SELECT cv.id, d.id FROM documents d JOIN conversations cv ON cv.username = d.username
+               WHERE d.id = ? AND cv.kind NOT IN ('document', 'paper2code', 'compare') AND (
+                   d.processing_policy = 'local_only' OR cv.id IN (
+                       SELECT c.conversation_id FROM chats c JOIN chat_evidence e ON e.answer_message_id = c.id
+                       WHERE e.doc_id = d.id))""",
+            (doc_id,),
+        )
         cursor.execute("DELETE FROM chat_evidence WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM chats WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM paper2code_chats WHERE doc_id = ?", (doc_id,))
@@ -1372,7 +1385,6 @@ def db_delete_document(doc_id: str) -> bool:
         cursor.execute(
             "DELETE FROM conversations WHERE kind IN ('document', 'paper2code') AND target = ?", (doc_id,)
         )
-        cursor.execute("DELETE FROM conversation_docs WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM chat_paper_groups WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
         cursor.execute("DELETE FROM document_folders WHERE doc_id = ?", (doc_id,))

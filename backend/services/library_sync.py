@@ -148,8 +148,9 @@ REFERENCES = {
 }
 
 
-def merge_chat_lists(base, local, remote, docs, conversations):
-    """Three-way merge per setting of a paper group and per paper of a graph chat. It never stops for a decision."""
+def merge_chat_lists(base, local, remote, docs, conversations, closed=()):
+    """Three-way merge per setting of a paper group and per paper of a graph chat. It never stops for a decision.
+    `closed` are chats that no other chat may look up, because of a paper that was deleted."""
     sides = [side or {} for side in (base, local, remote)]
     old, mine, theirs = ({row['doc_id']: row for row in side.get('chat_paper_groups', [])} for side in sides)
     groups = []
@@ -158,10 +159,11 @@ def merge_chat_lists(base, local, remote, docs, conversations):
         if row != CHAT_SETTINGS:
             groups.append({'doc_id': doc, **row})
     old, mine, theirs = ({(row['conversation_id'], row['doc_id']) for row in side.get('conversation_docs', [])} for side in sides)
-    return {'chat_paper_groups': groups, 'conversation_docs': [
-        {'conversation_id': conversation, 'doc_id': doc}
-        for conversation, doc in sorted((mine & theirs) | (mine - old) | (theirs - old))
-        if conversation in conversations and doc in docs]}
+    links = {(conversation, doc if doc in docs else transfer.DELETED_PAPER)
+             for conversation, doc in (mine & theirs) | (mine - old) | (theirs - old) if conversation in conversations}
+    links |= {(conversation, transfer.DELETED_PAPER) for conversation in closed}
+    return {'chat_paper_groups': groups,
+            'conversation_docs': [{'conversation_id': conversation, 'doc_id': doc} for conversation, doc in sorted(links)]}
 
 
 def valid_chat_lists(lists):
@@ -318,6 +320,8 @@ class CanonicalExport:
             local: shared for (kind, local), shared in self.ids.items()
             if kind == 'documents' and local in live_local_ids
         }
+        known_papers, known_boards = ({local: shared for (kind, local), shared in self.ids.items() if kind == table}
+                                      for table in ('documents', 'research_whiteboards'))
         sync_pages_by_doc = {
             self.identity('documents', r['id']): int(r.get('total_pages') or 0)
             for r in manifest['tables'].get('documents', [])
@@ -360,6 +364,9 @@ class CanonicalExport:
                         total_pages_by_new_doc=sync_pages_by_doc,
                         default_doc_id=chat_default_doc,
                     )
+                if table in transfer.CONVERSATION_MESSAGE_TABLES:
+                    row['evidence_verification'] = transfer._remap_memory_sources(
+                        row.get('evidence_verification'), known_papers, known_boards)
                 if table == 'paper2code_chats':
                     row['code_ref_json'] = transfer._remap_paper2code_chat_code_ref(
                         row.get('code_ref_json'),
@@ -371,8 +378,8 @@ class CanonicalExport:
             'chat_paper_groups': [{**{key: row[key] for key in CHAT_SETTINGS}, 'doc_id': self.identity('documents', row['doc_id'])}
                                   for row in lists['chat_paper_groups']],
             'conversation_docs': [{'conversation_id': self.identity('conversations', row['conversation_id']),
-                                   'doc_id': self.identity('documents', row['doc_id'])}
-                                  for row in lists['conversation_docs'] if row['doc_id'] in live_local_ids],
+                                   'doc_id': doc_sync_map.get(row['doc_id'], transfer.DELETED_PAPER)}
+                                  for row in lists['conversation_docs']],
         }, None, live_sync_doc_ids, {row['id'] for row in manifest['tables']['conversations']})
         manifest.update(exported_at='', browser_data={}, system_settings={})
         manifest['sync'] = {'protocol': PROTOCOL, 'account': account_id(self.username)}
@@ -479,7 +486,13 @@ def merge_snapshots(base, local, remote):
     folders = {r['id'] for r in result['tables']['folders']}
     conversations = {r['id'] for r in result['tables']['conversations']}
     if 'chat_lists' in local and 'chat_lists' in remote:
-        result['chat_lists'] = merge_chat_lists(base.get('chat_lists'), local['chat_lists'], remote['chat_lists'], docs, conversations)
+        # When a device deletes a local-only paper, it closes its chats that may hold text of it. The other device
+        # may have asked about the paper in the meantime.
+        private = {row['id'] for side in (base, local, remote) for row in side['tables']['documents']
+                   if row.get('processing_policy') == 'local_only'}
+        closed = [] if private <= docs else [row['id'] for row in result['tables']['conversations'] if row['kind'] in transfer.SCREEN_KINDS]
+        result['chat_lists'] = merge_chat_lists(
+            base.get('chat_lists'), local['chat_lists'], remote['chat_lists'], docs, conversations, closed)
     else:
         result.pop('chat_lists', None)
     for table in transfer.DOC_TABLES:
