@@ -16,7 +16,7 @@ import { installMemoAlignment, releaseMemoAlignment } from './memoAlignment.js'
 import { createCaptureOverlayManager } from './captureOverlay.js'
 import { renderPinnedCapture } from './pdfViewer.js'
 import './styles/capture-overlay.css'
-import { createReferenceRankingController, ensureCitationTooltipCopyActions, renderReferenceCards, renderRelatedReferences } from './referenceRanking.js'
+import { createReferenceRankingController, ensureCitationTooltipCopyActions, renderReferenceCards, renderRelatedReferences, setCitationAction } from './referenceRanking.js'
 import { createOverleafActionGroup } from './citationCopy.js'
 import { putDocumentUserTags } from './bibliographyApi.js'
 import {
@@ -18219,8 +18219,9 @@ function getOrCreateCitationTooltip() {
     <div class="citation-tooltip-result hidden"></div>
     <div class="citation-tooltip-scholar-results hidden"></div>
     <div class="citation-tooltip-actions">
-      <button type="button" class="citation-tooltip-action-btn citation-tooltip-resolve-btn">${icon('search', 12, 'style="vertical-align:-2px;margin-right:4px"')}${escapeHtml(t('viewer:citationTooltip.findSourceLink'))}</button>
-      <button type="button" class="citation-tooltip-action-btn citation-tooltip-scholar-btn">${icon('externalLink', 12, 'style="vertical-align:-2px;margin-right:4px"')}${escapeHtml(t('viewer:citationTooltip.searchScholar'))}</button>
+      <button type="button" class="citation-tooltip-action-btn citation-tooltip-rank-btn" hidden></button>
+      <button type="button" class="citation-tooltip-action-btn citation-tooltip-resolve-btn"></button>
+      <button type="button" class="citation-tooltip-action-btn citation-tooltip-scholar-btn"></button>
     </div>
   `
   document.body.appendChild(el)
@@ -18247,6 +18248,7 @@ function getOrCreateCitationTooltip() {
     hideCitationTooltip()
     trigger?.focus()
   })
+  el.querySelector('.citation-tooltip-rank-btn').addEventListener('click', () => { void referenceRankingController.run() })
   el.querySelector('.citation-tooltip-resolve-btn').addEventListener('click', (e) => {
     e.stopPropagation()
     resolveCitationTooltip()
@@ -18313,7 +18315,8 @@ function renderCitationTooltipRanking() {
     referenceRankingController.getState(), {
       t,
       targetLang: referenceRankingLanguage || getTranslationOptions().targetLang,
-      onRun: referenceRankingController.run, onAnalyze: referenceRankingController.analyze, reposition: positionCitationTooltip,
+      runButton: citationTooltipEl.querySelector('.citation-tooltip-rank-btn'),
+      onAnalyze: referenceRankingController.analyze, reposition: positionCitationTooltip,
     })
 }
 
@@ -18346,10 +18349,10 @@ function showCitationTooltip(docId, refKeys, refMap, boxEl, { focus = false } = 
   scholarResultsEl.innerHTML = ''
   const resolveBtn = tooltip.querySelector('.citation-tooltip-resolve-btn')
   resolveBtn.disabled = false
-  resolveBtn.innerHTML = `${icon('search', 12, 'style="vertical-align:-2px;margin-right:4px"')}${escapeHtml(t('viewer:citationTooltip.findSourceLink'))}`
+  setCitationAction(resolveBtn, 'search', t('viewer:referenceRanking.resolve'), t('viewer:citationTooltip.findSourceLink'))
   const scholarBtn = tooltip.querySelector('.citation-tooltip-scholar-btn')
   const scholarLabel = refKeys.length > 1 ? t('viewer:citationTooltip.searchScholarEach') : t('viewer:citationTooltip.searchScholar')
-  scholarBtn.innerHTML = `${icon('externalLink', 12, 'style="vertical-align:-2px;margin-right:4px"')}${escapeHtml(scholarLabel)}`
+  setCitationAction(scholarBtn, 'graduationCap', 'Scholar', scholarLabel)
   const buildHoverRefEntries = () => {
     const rankedItems = referenceRankingController.getState().items || {}
     return citationTooltipReferences.map(ref => ({
@@ -18398,7 +18401,7 @@ async function resolveCitationTooltip() {
     citationTooltipReferences.map(ref => ref.key).join('\u0000') === requestedRefs.map(ref => ref.key).join('\u0000')
 
   resolveBtn.disabled = true
-  resolveBtn.innerHTML = `${icon('refreshCw', 12, 'style="vertical-align:-2px;margin-right:4px"')}찾는 중…`
+  setCitationAction(resolveBtn, 'refreshCw', t('viewer:referenceRanking.resolving'), t('viewer:citationTooltip.findSourceLink'), 'class="spin"')
 
   try {
     const results = await Promise.all(requestedRefs.map(async ref => {
@@ -18439,7 +18442,7 @@ async function resolveCitationTooltip() {
   } finally {
     if (!isCurrentRequest()) return
     resolveBtn.disabled = false
-    resolveBtn.innerHTML = `${icon('search', 12, 'style="vertical-align:-2px;margin-right:4px"')}다시 찾기`
+    setCitationAction(resolveBtn, 'search', t('viewer:referenceRanking.resolve'), t('viewer:citationTooltip.findSourceLink'))
     positionCitationTooltip()
   }
 }

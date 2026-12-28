@@ -338,6 +338,7 @@
   "memoFormat.placeholderStrikethrough": "strikethrough",
   "memoFormat.placeholderCodeBlock": "code block",
   "figurePreview.loadFailed": "Unable to load preview.",
+  "citationTooltip.analyzeValue": "Analyze",
   "citationTooltip.findSourceLink": "Find source link",
   "citationTooltip.searchScholar": "Search Google Scholar",
   "citationTooltip.searchScholarEach": "Search each on Google Scholar",

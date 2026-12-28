@@ -11478,6 +11478,9 @@
   "viewer:figurePreview.loadFailed": {
     "description": "Error message displayed inside the figure/table/equation preview tooltip when rendering fails."
   },
+  "viewer:citationTooltip.analyzeValue": {
+    "description": "Very short label under an icon in the citation hover tooltip's action bar (about 60px wide). Ranks how worthwhile the cited papers are to read; the full wording is referenceRanking.runFromPreview."
+  },
   "viewer:citationTooltip.findSourceLink": {
     "description": "Button label in the citation hover tooltip to look up the original source paper link."
   },

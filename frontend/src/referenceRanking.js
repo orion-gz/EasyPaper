@@ -1,6 +1,7 @@
 import { extractCitationTitle } from './citationSearch.js'
 import { setStatusState } from './statusState.js'
 import { applyLanguageAttributes } from './i18n.js'
+import { icon } from './icons.js'
 
 // The ranking of the open paper's references. The sidebar, the highlighted citations and the citation
 // preview all read this one state, so they always show the same relevance.
@@ -92,6 +93,15 @@ const actionButton = (label, run) => {
   return button
 }
 
+/** One entry of the citation preview's action bar: an icon over a short label, the full wording on hover. */
+export function setCitationAction(button, iconName, label, title, iconAttributes = '') {
+  button.innerHTML = icon(iconName, 16, `aria-hidden="true" ${iconAttributes}`)
+  const text = node('span', '', label)
+  text.dataset.copyLabel = ''
+  button.append(text)
+  button.title = title
+}
+
 export const relationLabel = (relation, t) => ({
   uses: t('viewer:referenceRanking.relation.uses'),
   extends: t('viewer:referenceRanking.relation.extends'),
@@ -117,8 +127,9 @@ function explanation(item, t, targetLang = null) {
   return [node('span', 'reference-relation', relationLabel(item.relation, t)), reason, concepts]
 }
 
-// The part of the citation preview that shows the ranking of the cited references.
-export function renderReferenceCards(container, keys, state, { t, targetLang = null, onRun, onAnalyze, reposition }) {
+// The part of the citation preview that shows the ranking of the cited references. `runButton` starts the
+// ranking from the action bar and is hidden once there is a result.
+export function renderReferenceCards(container, keys, state, { t, targetLang = null, runButton, onAnalyze, reposition }) {
   const ranked = keys.filter(key => state.items[key])
   // Unchanged cards stay in place so an update elsewhere does not take the keyboard focus.
   const signature = JSON.stringify([state.status, state.error, targetLang || '', keys.map(key =>
@@ -127,6 +138,7 @@ export function renderReferenceCards(container, keys, state, { t, targetLang = n
   container.dataset.signature = signature
   const focused = container.contains(document.activeElement)
     ? document.activeElement.closest('.reference-analysis-card')?.dataset.refKey : undefined
+  const runHadFocus = document.activeElement === runButton
   const card = (key, heading) => {
     const element = node('section', 'reference-analysis-card')
     element.dataset.refKey = key
@@ -140,6 +152,13 @@ export function renderReferenceCards(container, keys, state, { t, targetLang = n
     setStatusState(element, message, kind)
     parent.append(element)
   }
+
+  const busy = ['checking', 'loading'].includes(state.status)
+  runButton.hidden = Boolean(ranked.length) || ['idle', 'no_references'].includes(state.status)
+  // Still focusable while it works, so the keyboard position survives.
+  runButton.setAttribute('aria-disabled', String(busy))
+  setCitationAction(runButton, 'sparkles', state.status === 'error' ? t('viewer:referenceRanking.retry')
+    : t('viewer:citationTooltip.analyzeValue'), t('viewer:referenceRanking.runFromPreview'))
 
   container.replaceChildren()
   if (ranked.length) {
@@ -155,20 +174,14 @@ export function renderReferenceCards(container, keys, state, { t, targetLang = n
       }
     }
     container.append(node('small', 'reference-disclaimer', t('viewer:referenceRanking.disclaimer')))
-  } else if (!['idle', 'no_references'].includes(state.status)) {
-    const element = card('')
-    if (state.status === 'checking') status(element, t('viewer:referenceRanking.checking'), 'loading')
-    else if (state.status === 'loading') status(element, t('viewer:referenceRanking.loading'), 'loading')
-    else {
-      if (state.status === 'error') status(element, rankingError(state.error, t), 'error')
-      element.append(actionButton(state.status === 'error' ? t('viewer:referenceRanking.retry')
-        : t('viewer:referenceRanking.runFromPreview'), () => onRun()))
-    }
+  } else if (state.status === 'error') status(card(''), rankingError(state.error, t), 'error')
+  else if (busy) {
+    status(card(''), t(state.status === 'checking' ? 'viewer:referenceRanking.checking' : 'viewer:referenceRanking.loading'), 'loading')
   }
   if (focused !== undefined) {
     const target = [...container.children].find(element => element.dataset.refKey === focused) || container.firstElementChild
     ;(target?.querySelector('button') || target)?.focus()
-  }
+  } else if (runHadFocus && runButton.hidden) container.firstElementChild?.focus()
   reposition()
 }
 
@@ -188,24 +201,28 @@ export function citationSource(text, title) {
  */
 export function ensureCitationTooltipCopyActions(actionsContainer, { t, onCopyBibtex, onCopyCite }) {
   if (!actionsContainer) return
-  const ensureBtn = (className, label, handler) => {
+  const ensureBtn = (className, iconName, label, title, handler) => {
     let btn = actionsContainer.querySelector(`.${className}`)
     if (!btn) {
-      btn = node('button', `citation-tooltip-action-btn ${className}`, label)
+      btn = node('button', `citation-tooltip-action-btn ${className}`)
       btn.type = 'button'
       btn.addEventListener('click', event => {
         event.stopPropagation()
         btn._citationCopyHandler?.(btn)
       })
       actionsContainer.append(btn)
-    } else {
-      btn.textContent = label
     }
+    // A "Copied" label of the previous reference must not come back later.
+    clearTimeout(Number(btn.dataset.copyTimer || 0))
+    btn.classList.remove('is-copied')
+    setCitationAction(btn, iconName, label, title)
+    // Lies over the action's own icon and takes its place while the button is `is-copied`.
+    btn.querySelector('svg').insertAdjacentHTML('afterend', icon('check', 16, 'class="citation-action-check" aria-hidden="true"'))
     btn._citationCopyHandler = handler
     return btn
   }
-  if (onCopyBibtex) ensureBtn('citation-tooltip-copy-bibtex-btn', t('viewer:citation.copyBibtex'), onCopyBibtex)
-  if (onCopyCite) ensureBtn('citation-tooltip-copy-cite-btn', t('viewer:citation.copyCite'), onCopyCite)
+  if (onCopyBibtex) ensureBtn('citation-tooltip-copy-bibtex-btn', 'copy', 'BibTeX', t('viewer:citation.copyBibtex'), onCopyBibtex)
+  if (onCopyCite) ensureBtn('citation-tooltip-copy-cite-btn', 'code', '\\cite{}', t('viewer:citation.copyCite'), onCopyCite)
 }
 
 /**

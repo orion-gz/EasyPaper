@@ -146,7 +146,7 @@ test('turning the switch on ranks the open paper', async ({ page }) => {
 test('the citation preview ranks the paper on request and explains a lower reference', async ({ page }) => {
   const { reader, requests, marker, card } = await openRankedPaper(page, { failures: 1 })
   await marker('3').click()
-  const run = reader.locator('.citation-tooltip-analysis button')
+  const run = reader.locator('.citation-tooltip-rank-btn')
   await run.click()
   await expect(reader.locator('.citation-tooltip-analysis [role="alert"]')).toBeVisible()
   await run.click()
@@ -185,6 +185,45 @@ for (const light of [false, true]) {
     expect(await card('3').evaluate(node => getComputedStyle(node).borderTopWidth)).toBe('0px')
   })
 }
+
+test('the citation preview keeps its labelled actions in one row', async ({ page }) => {
+  const { reader, marker, card } = await openRankedPaper(page)
+  const actions = reader.locator('.citation-tooltip-actions button:visible')
+  const layout = () => actions.evaluateAll(buttons => ({
+    rows: new Set(buttons.map(button => Math.round(button.getBoundingClientRect().top))).size,
+    labelled: buttons.every(button => button.textContent.trim() && button.title && button.scrollWidth <= button.clientWidth),
+  }))
+  await marker('3').click()
+  await expect(actions).toHaveCount(5)
+  expect(await layout()).toEqual({ rows: 1, labelled: true })
+  await page.setViewportSize({ width: 340, height: 700 })
+  expect(await layout()).toEqual({ rows: 1, labelled: true })
+
+  // Started with the keyboard: the result takes over the focus of the action it replaces.
+  await page.setViewportSize({ width: 1280, height: 720 })
+  if (!await reader.locator('.citation-tooltip').isVisible()) await marker('3').click()
+  await reader.locator('.citation-tooltip-rank-btn').press('Enter')
+  await expect(card('3')).toBeFocused()
+  await expect(actions).toHaveCount(4)
+  expect(await layout()).toEqual({ rows: 1, labelled: true })
+})
+
+test('the Scholar links of a citation range line up with their numbers', async ({ page }) => {
+  const { reader } = await openRankedPaper(page)
+  await reader.locator('.pdf-page-wrapper[data-page="2"]').scrollIntoViewIfNeeded()
+  await reader.locator('.pdf-page-wrapper[data-page="2"] .citation-marker-box[data-ref-num="10,11,12"]').first().click()
+  await reader.locator('.citation-tooltip-scholar-btn').click()
+  const rows = reader.locator('.citation-tooltip-scholar-results .citation-tooltip-result-item')
+  await expect(rows).toHaveCount(3)
+  const offsets = await rows.evaluateAll(items => items.map(item => {
+    const middle = element => { const { top, height } = element.getBoundingClientRect(); return top + height / 2 }
+    // Without the padding of the key.
+    const text = document.createRange()
+    text.selectNodeContents(item.querySelector('.citation-tooltip-multi-key'))
+    return Math.abs(middle(text) - middle(item.querySelector('a > span')))
+  }))
+  expect(Math.max(...offsets)).toBeLessThanOrEqual(1)
+})
 
 async function openRelated(reader) {
   await reader.locator('#outline-toggle-btn').click()
@@ -322,7 +361,7 @@ test('the ten most related references are highlighted where they are cited', asy
   await expect(marker('12')).toBeVisible()
   await expect(reader.locator('.is-top-reference')).toHaveCount(0)
   await marker('3').click()
-  await reader.locator('.citation-tooltip-analysis button').click()
+  await reader.locator('.citation-tooltip-rank-btn').click()
   await expect(card('3')).toContainText('95%')
 
   await expect(highlighted(1)).toHaveCount(2)
