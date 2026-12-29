@@ -168,6 +168,13 @@ test('web translation keeps paragraph and list line breaks after polling', async
   expect(await content.evaluate(node => getComputedStyle(node).whiteSpace)).toBe('pre-wrap')
 })
 
+test('web translation draws fenced code as a block', async ({ page }) => {
+  const { reader } = await setup(page, { web: true })
+  const translation = 'Intro.\n\n```\nif a {\n    b()\n}\n```'
+  await page.route('**/api/jobs/easy-doc/page/1**', route => route.fulfill({ json: { translation } }))
+  await expect(reader.locator('#trans-content-1 pre.trans-code')).toHaveText('if a {\n    b()\n}', { useInnerText: true, timeout: 6000 })
+})
+
 test('web source highlights stay inside the original scroll pane', async ({ page }) => {
   const { reader } = await setup(page, { web: true })
   await reader.locator('[data-tab="easy-english"]').click()
