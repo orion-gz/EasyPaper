@@ -315,6 +315,13 @@ def test_every_chat_sends_noted_before_done(ask_chat, test_client, monkeypatch, 
     assert (shown["text"], shown["source"], shown["about"]) == (note["text"], "ai", label)
 
 
+def test_a_note_without_an_answer_is_saved_and_confirmed(ask_chat, test_client, monkeypatch):
+    _model(monkeypatch, lambda _ev: "<<<NOTE: Studies RL>>>")
+    events = ask_chat("document")
+    assert _shown(events) == "OK." == _messages(test_client, events)[1]["content"] and "error" not in dict(events)
+    assert dict(events)["noted"]["text"] == "Studies RL" and [note["text"] for note in list_notes("testuser")] == ["Studies RL"]
+
+
 @pytest.mark.parametrize("kind", CHATS)
 def test_a_failed_answer_notes_nothing(ask_chat, monkeypatch, kind):
     async def fails(*_args, **_kwargs):

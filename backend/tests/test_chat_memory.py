@@ -190,9 +190,10 @@ def test_a_paper_trashed_after_the_list_was_made_is_not_sent(stored):
     assert found[1] == "[FOUND IN MEMORY for loss]\nNothing was found." and memory.sources == []
 
 
-def test_the_recall_is_offered_once(stored):
+def test_the_reminder_names_both_lines_until_something_was_looked_up(stored):
     memory = open_()
-    assert "<<<RECALL:" in memory.reminder
+    assert "<<<RECALL:" in memory.reminder and "<<<NOTE:" in memory.reminder
+    assert "RECALL" not in open_("nobody").reminder and "<<<NOTE:" in open_("nobody").reminder
     run([R, "Done"], memory)
     assert memory.reminder == ""
 
@@ -202,8 +203,9 @@ def test_off_ollama_and_errors_answer_without_memory(stored, monkeypatch):
     monkeypatch.setattr(chat_memory, "Shelf", lambda *_args: 1 / 0)
     memories.append(open_())
     assert memories[0].prompt == "" and memories[3].prompt is None
+    assert "RECALL" not in memories[2].reminder  # nothing is stored for nobody
     for memory in memories:
-        assert memory.reminder == "" and "RECALL" not in (memory.prompt or "")
+        assert (memory.reminder == "" or memory is memories[2]) and "RECALL" not in (memory.prompt or "")
         items, found, _ = run([f"Answer.\n{R}"], memory)
         assert found == [""] and shown(items) == "Answer."
 
@@ -265,6 +267,8 @@ def notes():
     ("<<<FORGET: n1>>>", ("dropped", "Old note")), ("<<<FORGET n1>>>", ("dropped", "Old note")),
     ("<<<FORGET: n99>>>", None), ("<<<NOTE: Old note>>>", None), ("<<<NOTE n1:>>>", None),
     ("<<<NOTE: First>>>\n<<<NOTE: Second>>>", ("added", "Second")),
+    ("<<<NOTE: Studies RL>>", ("added", "Studies RL")), ("<<<NOTE n1: a > b>\n", ("changed", "a > b")),  # Codex miscounts
+    ("<<<FORGET: n1>>", ("dropped", "Old note")),
     ("<<<NOTE: Prefers intuition", None), ("The page says <<<NOTE: x>>>", None), ("<<<NOTE: x>>> is on the page", None),
     ("The page says:\n```\n<<<NOTE: x>>>\n```", None),
 ])
@@ -294,6 +298,16 @@ def test_the_last_line_of_the_question_counts(stored, replies, note):
     items, _, _ = run(replies, memory)
     done = memory.save_note(7)
     assert shown(items) == "Done" and (done and done["text"]) == note
+
+
+@pytest.mark.parametrize("replies, text", [
+    (["<<<NOTE: Studies RL>>>"], "OK."), (["\n<<<NOTE: Studies RL>>>\n<<<FORGET: n1>>>\n"], "OK."),
+    ([["Dra", AnswerRestart("<<<NOTE: Studies RL>>>")]], "OK."), ([R, "<<<NOTE: Studies RL>>>"], "OK."),
+    ([R + "\n<<<NOTE: Studies RL>>>", ""], ""), (["<<<NOTE: Studies RL"], ""), (["```\n<<<NOTE: x>>>\n```"], "```\n\n```"),
+], ids=["a note", "two lines", "a draft", "after a look-up", "no answer to a question", "not closed", "quoted"])
+def test_a_reply_that_is_only_a_note_is_confirmed(stored, replies, text):
+    """Codex answers "remember this" with the line alone. Without an answer nothing would be saved."""
+    assert shown(run(replies)[0]) == text
 
 
 def test_nothing_is_noted_without_an_answer_or_with_memory_off(stored):
@@ -334,7 +348,7 @@ def test_without_anything_stored_only_the_notes_and_their_rules_go(stored):
     add_note("nobody", "Studies RL")
     prompt = open_("nobody").prompt
     assert prompt.startswith("[MEMORY]\n") and "\nAbout the reader:\nn1 | Studies RL\n\n[NOTING]\n" in prompt
-    assert "Stored:" not in prompt and "RECALL" not in prompt and "list" not in prompt and open_("nobody").reminder == ""
+    assert "Stored:" not in prompt and "RECALL" not in prompt and "list" not in prompt
 
 
 def test_the_model_is_told_when_the_notes_are_full(stored):
