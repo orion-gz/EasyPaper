@@ -5,6 +5,7 @@ import pytest
 
 from services.library_passages import PASSAGE_RULE
 from services.memory_items import Shelf
+from services.memory_notes import add_note, list_notes
 from tests.test_chat_page import _patch_resolver
 from tests.test_chat_page_reading import _ask, _claude_code, _events, _model, _shown, paper  # noqa: F401  (fixture)
 from tests.test_cli_live_output import _ask_group, _ask_page, _ask_paper
@@ -187,8 +188,11 @@ def test_no_memory_when(ask_chat, monkeypatch, kind, why):
         monkeypatch.setattr("config.get_chat_provider", lambda: "ollama")
         monkeypatch.setattr("routers.paper2code.get_chat_provider", lambda: "ollama")
     calls = _model(monkeypatch, lambda _ev: "Done.", target=_stream_of(kind))
+    add_note("testuser", "Studies RL")
     ask_chat(kind, enable_ui=False, use_memory=why == "Ollama")
-    assert not calls[0]["memory"] and "MEMORY" not in calls[0]["system"] + calls[0]["header"]
+    assert not any(word in str(calls[0]) for word in ("MEMORY", "RECALL", "NOTING"))
+    assert ("- Studies RL\n" in calls[0]["memory"]) is (why == "Ollama") and ("Studies RL" in str(calls[0])) is (why == "Ollama")
+    assert [note["text"] for note in list_notes("testuser")] == ["Studies RL"]
 
 
 @pytest.mark.parametrize("kind, extra", [
@@ -223,27 +227,29 @@ def test_a_paper_taken_out_of_the_question_is_not_looked_up(ask_chat, monkeypatc
     assert ("(open now) | Sparse Attention Transformer |" in without["memory"]) is (kind == "compare")
 
 
-@pytest.mark.parametrize("kind", ["compare", "graph"])
+@pytest.mark.parametrize("kind", ["document", "compare", "graph"])
 def test_a_widget_after_the_answer_gets_no_memory(ask_chat, stored, monkeypatch, kind):
     saved = []
 
-    def widget(_ev):  # the reader may stop here, so the answer has to have its sources already
+    def widget(_ev):  # the reader may stop here, so the answer has to have its sources and its note already
         with stored.get_db() as conn:
             saved.extend(conn.execute("SELECT content, evidence_verification FROM chats ORDER BY id DESC LIMIT 1").fetchone())
+        saved.extend(note["text"] for note in list_notes("testuser"))
         return "No widget."
-    calls = _model(monkeypatch, _recall("LoRA", "loss"), lambda _ev: "LoRA keeps it at 0.07.", widget)
+    calls = _model(monkeypatch, _recall("LoRA", "loss"), lambda _ev: "LoRA keeps it at 0.07.\n<<<NOTE: Studies RL>>>", widget)
     events = ask_chat(kind, requested_skills=["a2ui"])
     assert [call["memory"] is None for call in calls] == [False, False, True] and "MEMORY" not in calls[2]["header"]
-    assert saved[0] == "LoRA keeps it at 0.07." and '"title": "LoRA"' in saved[1]
+    assert saved[0] == "LoRA keeps it at 0.07." and '"title": "LoRA"' in saved[1] and saved[2:] == ["Studies RL"]
     assert dict(events)["done"]["answer_message_id"]
 
 
 @pytest.mark.parametrize("kind", ["document", "compare", "graph"])
-def test_an_answer_that_is_only_a_widget_keeps_its_sources(ask_chat, test_client, monkeypatch, kind):
-    _model(monkeypatch, _recall("LoRA", "loss"), lambda _ev: "<<<SKILL:a2ui|the loss>>>",
+def test_an_answer_that_is_only_a_widget_keeps_its_sources_and_note(ask_chat, test_client, monkeypatch, kind):
+    _model(monkeypatch, _recall("LoRA", "loss"), lambda _ev: "<<<SKILL:a2ui|the loss>>>\n<<<NOTE: Studies RL>>>",
            lambda _ev: '<a2ui>root = Text(text="0.07")</a2ui>')
     events = ask_chat(kind)
     assert "a2ui" in dict(events) and [name for name, _ in events].count("verification") == 1
+    assert [payload["text"] for name, payload in events if name == "noted"] == ["Studies RL"]
     answer = _messages(test_client, events)[1]
     assert answer["content"] == "" and [source["title"] for source in answer["verification"]["memory"]] == ["LoRA"]
     assert dict(events)["verification"]["memory"] == answer["verification"]["memory"]
@@ -255,7 +261,7 @@ def test_paper2code_asks_with_its_own_provider(ask_chat, monkeypatch):
     for name in ("config.get_chat_provider", "routers.paper2code.get_chat_provider"):
         monkeypatch.setattr(name, lambda: "ollama")
     ask_chat("paper2code", provider="codex", model="gpt-5.6-luna")
-    assert [bool(call["memory"]) for call in calls] == [False, True]
+    assert ["Stored:" in call["memory"] for call in calls] == [False, True]
 
 
 def test_the_open_board_comes_first(ask_chat, monkeypatch):
@@ -288,3 +294,91 @@ def test_the_outside_papers_note_still_follows_a_recall(ask_chat, test_client, m
     assert answer["content"] == _shown(events).strip() and "<<<" not in str(events) and len(looked_up) == 1
     assert answer["content"].startswith("LoRA keeps it at 0.07.\n") and "[Found Paper](https://doi.org/10.1/x) (2019)" in answer["content"]
     assert [source["title"] for source in answer["verification"]["memory"]] == ["LoRA"]
+
+
+# ── Notes about the reader ───────────────────────────────
+
+NOTE = "Sure, intuition first.\n<<<NOTE: Prefers intuition first>>>"
+
+
+@pytest.mark.parametrize("kind", CHATS)
+def test_every_chat_sends_noted_before_done(ask_chat, test_client, monkeypatch, kind):
+    _model(monkeypatch, lambda _ev: NOTE, target=_stream_of(kind))
+    events = ask_chat(kind, enable_ui=False)
+    note = {"action": "added", "id": 1, "text": "Prefers intuition first"}
+    assert events[-2] == ("noted", note) and events[-1][0] == "done" and [name for name, _ in events].count("noted") == 1
+    answer = _messages(test_client, events)[1]
+    assert _shown(events).strip() == answer["content"] == "Sure, intuition first." and "<<<" not in str(events)
+    shown, = test_client.get("/api/memory").json()["notes"]
+    label = {"compare": "Sparse Attention Transformer · Vanilla Transformer", "whiteboard": "Variants",
+             "document": "Paper", "paper2code": "Paper"}.get(kind, "")
+    assert (shown["text"], shown["source"], shown["about"]) == (note["text"], "ai", label)
+
+
+@pytest.mark.parametrize("kind", CHATS)
+def test_a_failed_answer_notes_nothing(ask_chat, monkeypatch, kind):
+    async def fails(*_args, **_kwargs):
+        yield NOTE
+        raise RuntimeError("connection lost")
+    monkeypatch.setattr(_stream_of(kind), fails)
+    events = ask_chat(kind, enable_ui=False)
+    assert "error" in dict(events) and "noted" not in dict(events) and list_notes("testuser") == []
+
+
+def test_a_stopped_answer_notes_nothing(test_client, paper, stored, monkeypatch):
+    from routers.chat import ChatRequest, chat_stream
+    _model(monkeypatch, lambda ev: _recall("LoRA", "loss")(ev) + "\n<<<NOTE: Studies RL>>>", lambda _ev: NOTE + "\nand more")
+
+    async def ask_and_stop():
+        stream = (await chat_stream(ChatRequest(
+            session_id="grounded-doc", messages=[{"role": "user", "content": "손실 함수는?"}], use_memory=True,
+            new_conversation=True), "testuser")).body_iterator
+        async for frame in stream:
+            if frame.startswith("event: answer"):
+                break
+        await stream.aclose()
+        return frame
+    assert asyncio.run(ask_and_stop()).startswith("event: answer") and list_notes("testuser") == []
+
+
+def test_a_note_after_the_suggested_questions(test_client, paper, stored, monkeypatch):
+    _model(monkeypatch, lambda ev: f"The design starts here [E:{ev[3]}].\n\n<<<SQ>>>\nSQ1: Why there?\nSQ2: What ends it?\n<<<NOTE: Studies RL>>>")
+    events = _ask(test_client, "설계는? 나는 강화학습 전공이야.", use_memory=True)
+    assert _shown(events) == "The design starts here [p.3]." and dict(events)["noted"]["text"] == "Studies RL"
+    assert dict(events)["done"]["suggested_questions"] == ["Why there?", "What ends it?"]
+
+
+def test_a_note_after_the_other_papers(ask_chat, test_client, monkeypatch):
+    _patch_resolver(monkeypatch)
+    monkeypatch.setattr("services.outside_papers._is_plausible_match", lambda *_args: True)
+    _model(monkeypatch, lambda _ev: "Read this one.\n<<<PAPERS>>>\n- Found Paper (2019)\n<<<NOTE: Studies RL>>>")
+    events = ask_chat("library")
+    assert "[Found Paper](https://doi.org/10.1/x) (2019)" in _shown(events) and "NOTE" not in _shown(events)
+    assert dict(events)["noted"]["text"] == "Studies RL"
+
+
+def test_library_citations_a_source_and_a_note_go_together(ask_chat, isolated_dirs, monkeypatch):
+    _doc(isolated_dirs, "p1", "Sparse Models", ["Intro.", "Warmup hurts recall in sparse models."])
+    _model(monkeypatch, _recall("LoRA", "loss"), lambda ev: f"Warmup hurts it here [E:{ev[2]}].\n<<<NOTE: Studies RL>>>")
+    events = ask_chat("library", messages=[{"role": "user", "content": "Does warmup hurt recall?"}])
+    assert [name for name, _ in events][-4:] == ["evidence", "verification", "noted", "done"]
+
+
+def test_answer_again_does_not_note_twice(test_client, paper, stored, monkeypatch):
+    _model(monkeypatch, *[lambda _ev: NOTE] * 2)
+    events = _ask(test_client, "직관을 먼저 설명해줘", use_memory=True, new_conversation=True)
+    again = _ask(test_client, "직관을 먼저 설명해줘", use_memory=True, conversation_id=dict(events)["conversation"]["id"],
+                 regenerate_message_id=dict(events)["question"]["message_id"])
+    assert "noted" in dict(events) and "noted" not in dict(again) and _shown(again) == "Sure, intuition first."
+    assert [note["text"] for note in list_notes("testuser")] == ["Prefers intuition first"]
+
+
+def test_a_new_note_reaches_the_next_question_once(ask_chat, monkeypatch):
+    prompts = _claude_code(monkeypatch, [NOTE, "Two.", "Three."])
+    here = {"new_conversation": False, "conversation_id": dict(ask_chat("document"))["conversation"]["id"]}
+    for _ in range(2):
+        ask_chat("document", **here)
+    first, second, third = prompts
+    assert "About the reader" not in first and "[NOTING]" in first
+    assert "(This list replaces the earlier one.)" in second and "\nn1 | Prefers intuition first\n" in second
+    assert "Prefers intuition first" not in third and "[NOTING]" not in third
