@@ -8,6 +8,8 @@ gsap.registerPlugin(Flip)
 
 const autoAnimatedElements = new WeakMap()
 const slidingIndicators = new WeakMap()
+const revealAnimations = new WeakMap()
+const iconPopAnimations = new WeakMap()
 
 export function prefersReducedMotion() {
   return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
@@ -97,6 +99,130 @@ export function flipKeyedRebuild(container, renderFn, {
   return result
 }
 
+/**
+ * Measures target bounds relative to container using offsetParent accumulation so
+ * active CSS transforms (e.g. :active scale or mid-FLIP translate) do not skew sizing.
+ * Falls back to zoom-normalized getBoundingClientRect() when offsetParent misses container.
+ */
+export function measureBoundsInContainer(container, target) {
+  if (!container || !target) return null
+  let node = target
+  let x = 0
+  let y = 0
+  let hops = 0
+  while (node && node !== container && hops < 20) {
+    x += Number(node.offsetLeft) || 0
+    y += Number(node.offsetTop) || 0
+    node = node.offsetParent
+    hops += 1
+  }
+  if (node === container && target.offsetWidth > 0) {
+    return { x, y, w: target.offsetWidth, h: target.offsetHeight }
+  }
+  if (
+    typeof container.getBoundingClientRect !== 'function' ||
+    typeof target.getBoundingClientRect !== 'function'
+  ) {
+    return null
+  }
+  const hostRect = container.getBoundingClientRect()
+  const targetRect = target.getBoundingClientRect()
+  if (!hostRect.width || !targetRect.width) return null
+  const scale = Number(globalThis.document?.documentElement?.style?.zoom) || 1
+  return {
+    x: (targetRect.left - hostRect.left) / scale - (container.clientLeft || 0) + (container.scrollLeft || 0),
+    y: (targetRect.top - hostRect.top) / scale - (container.clientTop || 0) + (container.scrollTop || 0),
+    w: targetRect.width / scale,
+    h: targetRect.height / scale,
+  }
+}
+
+/**
+ * Plays a directional entrance reveal using WAAPI with fill: 'none', cancelling
+ * any prior in-flight reveal on the same element so rapid switches never pile up.
+ */
+export function animateDirectionalReveal(el, {
+  direction = 0,
+  axis = 'x',
+  distance = 16,
+  duration = 240,
+} = {}) {
+  if (!el || typeof el.animate !== 'function') return null
+  const prev = revealAnimations.get(el)
+  if (prev && typeof prev.cancel === 'function') prev.cancel()
+  const anim = prefersReducedMotion()
+    ? el.animate(
+        [{ opacity: 0.35 }, { opacity: 1 }],
+        { duration: 110, easing: 'ease-out', fill: 'none' }
+      )
+    : (() => {
+        const fromTransform = direction === 0
+          ? 'translate3d(0, 8px, 0)'
+          : axis === 'y'
+            ? `translate3d(0, ${direction * distance}px, 0)`
+            : `translate3d(${direction * distance}px, 0, 0)`
+        return el.animate(
+          [
+            { opacity: 0, transform: fromTransform },
+            { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+          ],
+          { duration, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'none' }
+        )
+      })()
+  if (anim) revealAnimations.set(el, anim)
+  return anim ?? null
+}
+
+/**
+ * FLIPs horizontally repositioned keyed children across a synchronous renderFn rebuild
+ * and optionally animates newly inserted children after initial mount.
+ */
+export function flipChildrenMove(container, renderFn, {
+  itemSelector = '[data-tab-id]',
+  keyAttr = 'data-tab-id',
+  enterNew = true,
+  duration = 220,
+} = {}) {
+  if (!container || prefersReducedMotion() || typeof container.querySelectorAll !== 'function') {
+    return renderFn()
+  }
+  const prevLefts = new Map()
+  for (const el of container.querySelectorAll(itemSelector)) {
+    const key = el.getAttribute?.(keyAttr)
+    if (key && el.offsetWidth > 0) prevLefts.set(key, el.getBoundingClientRect().left)
+  }
+  const result = renderFn()
+  if (!prevLefts.size) return result
+  const scale = Number(globalThis.document?.documentElement?.style?.zoom) || 1
+  const easing = 'cubic-bezier(0.16, 1, 0.3, 1)'
+  for (const el of container.querySelectorAll(itemSelector)) {
+    if (typeof el.animate !== 'function') continue
+    const key = el.getAttribute?.(keyAttr)
+    if (!key) continue
+    if (prevLefts.has(key)) {
+      const dx = (prevLefts.get(key) - el.getBoundingClientRect().left) / scale
+      if (Math.abs(dx) > 1) {
+        el.animate(
+          [
+            { transform: `translate3d(${dx}px, 0, 0)` },
+            { transform: 'translate3d(0, 0, 0)' },
+          ],
+          { duration, easing, fill: 'none' }
+        )
+      }
+    } else if (enterNew) {
+      el.animate(
+        [
+          { opacity: 0, transform: 'translate3d(0, 4px, 0) scale(0.94)' },
+          { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+        ],
+        { duration, easing, fill: 'none' }
+      )
+    }
+  }
+  return result
+}
+
 function findActiveControl(container, itemSelector, activePredicate) {
   const items = [...container.querySelectorAll(itemSelector)].filter(
     el => el instanceof HTMLElement && !el.hidden && !el.classList.contains('hidden') && el.offsetWidth > 0
@@ -115,6 +241,8 @@ export function bindSlidingIndicator(container, {
     el.classList.contains('active') ||
     el.getAttribute('aria-selected') === 'true' ||
     el.getAttribute('aria-pressed') === 'true',
+  duration = 0.26,
+  indicatorClass = '',
 } = {}) {
   if (!container || !(container instanceof HTMLElement)) return null
   if (slidingIndicators.has(container)) {
@@ -125,7 +253,7 @@ export function bindSlidingIndicator(container, {
 
   container.classList.add('ui-sliding-host')
   const indicator = document.createElement('span')
-  indicator.className = `ui-sliding-indicator ui-sliding-${variant}`
+  indicator.className = ['ui-sliding-indicator', `ui-sliding-${variant}`, indicatorClass].filter(Boolean).join(' ')
   indicator.setAttribute('aria-hidden', 'true')
   container.prepend(indicator)
 
@@ -155,18 +283,10 @@ export function bindSlidingIndicator(container, {
         lastBounds = null
         return
       }
-      const hostRect = container.getBoundingClientRect()
-      const targetRect = target.getBoundingClientRect()
-      if (!hostRect.width || !targetRect.width) {
+      const nextBounds = measureBoundsInContainer(container, target)
+      if (!nextBounds || !nextBounds.w) {
         indicator.style.opacity = '0'
         return
-      }
-      const scale = Number(document.documentElement.style.zoom) || 1
-      const nextBounds = {
-        x: (targetRect.left - hostRect.left + container.scrollLeft) / scale,
-        y: (targetRect.top - hostRect.top + container.scrollTop) / scale,
-        w: targetRect.width / scale,
-        h: targetRect.height / scale,
       }
 
       const moved = Boolean(
@@ -182,9 +302,12 @@ export function bindSlidingIndicator(container, {
         const flipState = Flip.getState(indicator)
         applyBounds(nextBounds)
         Flip.from(flipState, {
-          duration: 0.22,
-          ease: 'power3.out',
+          duration,
+          ease: 'expo.out',
           overwrite: true,
+          onStart: () => { indicator.style.willChange = 'transform' },
+          onComplete: () => { indicator.style.willChange = '' },
+          onInterrupt: () => { indicator.style.willChange = '' },
         })
       } else {
         applyBounds(nextBounds)
@@ -247,8 +370,8 @@ export async function openFloatingElement(referenceEl, floatingEl, {
   if (!prefersReducedMotion()) {
     animate(
       floatingEl,
-      { opacity: [0, 1], transform: ['scale(0.97) translateY(-3px)', 'scale(1) translateY(0)'] },
-      { duration: 0.15, easing: [0.16, 1, 0.3, 1] }
+      { opacity: [0, 1], transform: ['scale(0.965) translateY(-5px)', 'scale(1) translateY(0)'] },
+      { duration: 0.18, easing: [0.16, 1, 0.3, 1] }
     )
   }
 }
@@ -265,18 +388,59 @@ export function pulseActionFeedback(buttonEl) {
   )
 }
 
+/**
+ * Plays a 4-step spring pop scale pulse on icon toggles (e.g. bookmark, favorite).
+ */
+export function pulseIconPop(el) {
+  if (!el || prefersReducedMotion() || typeof el.animate !== 'function') return null
+  const prev = iconPopAnimations.get(el)
+  if (prev && typeof prev.cancel === 'function') prev.cancel()
+  const anim = el.animate(
+    [
+      { transform: 'scale(1)' },
+      { transform: 'scale(0.8)' },
+      { transform: 'scale(1.22)' },
+      { transform: 'scale(1)' },
+    ],
+    { duration: 300, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'none' }
+  )
+  if (anim) iconPopAnimations.set(el, anim)
+  return anim ?? null
+}
+
 const spotlightDocs = new WeakSet()
 export function installProximitySpotlight(doc = globalThis.document) {
   if (!doc || spotlightDocs.has(doc)) return
   spotlightDocs.add(doc)
-  doc.addEventListener('pointermove', event => {
-    if (prefersReducedMotion() || doc.body?.dataset.uiStyle === 'editorial') return
-    const card = event.target instanceof Element
-      ? event.target.closest('.doc-card, .dash-stat-card, .aic-card, .notes-paper-row')
+  let pendingEvent = null
+  let rafId = null
+
+  const applySpotlight = () => {
+    rafId = null
+    const event = pendingEvent
+    pendingEvent = null
+    if (!event || prefersReducedMotion() || doc.body?.dataset.uiStyle === 'editorial') return
+    const target = event.target
+    const isElement = typeof Element !== 'undefined'
+      ? target instanceof Element
+      : typeof target?.closest === 'function'
+    const card = isElement
+      ? target.closest('.doc-card, .dash-stat-card, .aic-card, .notes-paper-row')
       : null
     if (!card) return
     const rect = card.getBoundingClientRect()
     card.style.setProperty('--ui-mx', `${event.clientX - rect.left}px`)
     card.style.setProperty('--ui-my', `${event.clientY - rect.top}px`)
+  }
+
+  doc.addEventListener('pointermove', event => {
+    if (prefersReducedMotion() || doc.body?.dataset.uiStyle === 'editorial') return
+    pendingEvent = event
+    if (typeof requestAnimationFrame === 'function') {
+      if (rafId !== null) return
+      rafId = requestAnimationFrame(applySpotlight)
+    } else {
+      applySpotlight()
+    }
   }, { passive: true })
 }
