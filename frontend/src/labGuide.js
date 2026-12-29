@@ -2,6 +2,7 @@ import { renderGuideStepper } from './guideStepper.js'
 import { mountLabScene } from './labGuideScenes.js'
 import { t, getLocale } from './i18n.js'
 import { UI_LOCALES } from './locales/manifest.js'
+import { copyActionIconHtml, copyTextWithFeedback } from './citationCopy.js'
 import { icon } from './icons.js'
 import { sshLauncher } from './labSshLauncher.js'
 import { defaultGuideParameters, validGuideParameters, installationScenes, connectionScenes, cliInstallPrompt, parseConnectionCode } from './labGuideFlow.js'
@@ -415,14 +416,15 @@ export function initializeLabGuide() {
   const copyStatus = node('p')
   copyStatus.setAttribute('role', 'status')
   const copy = button('labCopyCommand', async () => {
-    try {
-      await navigator.clipboard.writeText(code.textContent)
-      copyStatus.textContent = t('settings:labCopiedCommand')
-    } catch { copyStatus.textContent = t('settings:labCopyFailed') }
+    await copyTextWithFeedback(code.textContent, {
+      button: copy,
+      onCopied: () => { copyStatus.textContent = t('settings:labCopiedCommand') },
+      onError: () => { copyStatus.textContent = t('settings:labCopyFailed') },
+    })
   })
   copy.className = 'icon-btn lab-guide-copy'
   copy.removeAttribute('data-i18n')
-  copy.innerHTML = icon('clipboard', 16, 'aria-hidden="true"')
+  copy.innerHTML = copyActionIconHtml('clipboard', 16)
   copy.dataset.i18nAriaLabel = 'settings:labCopyCommand'
   copy.dataset.i18nTitle = 'settings:labCopyCommand'
   copy.setAttribute('aria-label', t('settings:labCopyCommand'))
@@ -661,17 +663,24 @@ export function initializeLabGuide() {
   promptStatus.className = 'lab-cli-status'
   promptStatus.setAttribute('role', 'status')
   const copyPrompt = button('labCliCopyPrompt', async () => {
-    try {
-      await navigator.clipboard.writeText(promptText.value)
-      promptStatus.textContent = t('settings:labCopiedCommand')
-    } catch {
-      // Insecure origins have no Clipboard API; leave the prompt selected for manual copy.
-      promptStatus.textContent = t('settings:labCopyFailed')
-      promptDetails.open = true
-      promptText.select()
-    }
+    await copyTextWithFeedback(promptText.value, {
+      button: copyPrompt,
+      copiedLabel: t('viewer:citation.copied'),
+      onCopied: () => { promptStatus.textContent = t('settings:labCopiedCommand') },
+      onError: () => {
+        // Insecure origins have no Clipboard API; leave the prompt selected for manual copy.
+        promptStatus.textContent = t('settings:labCopyFailed')
+        promptDetails.open = true
+        promptText.select()
+      },
+    })
   })
   copyPrompt.className = 'btn btn-primary'
+  copyPrompt.removeAttribute('data-i18n')
+  copyPrompt.innerHTML = copyActionIconHtml('copy', 14)
+  const copyPromptLabel = node('span', 'labCliCopyPrompt')
+  copyPromptLabel.dataset.copyLabel = ''
+  copyPrompt.append(copyPromptLabel)
   const codeForm = node('form')
   codeForm.className = 'form-group lab-cli-code'
   const codeLabel = node('label', 'labCliCodeField')

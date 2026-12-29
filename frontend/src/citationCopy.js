@@ -199,6 +199,32 @@ export function buildFallbackReferenceCitation({ key = '', text = '', title = ''
 }
 
 /**
+ * Render an icon pair that morphs into a green check mark while its button has `.is-copied`.
+ */
+export function copyActionIconHtml(iconName = 'copy', size = 14) {
+  return `<span class="copy-action-icon" aria-hidden="true">${icon(iconName, size, 'aria-hidden="true"')}${icon('check', size, 'class="copy-action-check" aria-hidden="true"')}</span>`
+}
+
+/**
+ * Ensure a button that already renders an inline SVG icon has a layered check mark
+ * so `.is-copied` smoothly morphs between the original icon and a green check mark.
+ */
+export function ensureCopyActionIcon(button) {
+  if (!button || typeof button.querySelector !== 'function') return
+  if (button.querySelector('.copy-action-icon, .citation-action-check')) return
+  const svg = button.querySelector('svg')
+  if (!svg || !svg.parentNode || typeof document === 'undefined') return
+  const size = Number(svg.getAttribute('width')) || 14
+  const wrap = document.createElement('span')
+  wrap.className = 'copy-action-icon'
+  wrap.setAttribute('aria-hidden', 'true')
+  svg.parentNode.insertBefore(wrap, svg)
+  wrap.appendChild(svg)
+  wrap.insertAdjacentHTML('beforeend', icon('check', size, 'class="copy-action-check" aria-hidden="true"'))
+  if (button.dataset) button.dataset.copyIconInjected = '1'
+}
+
+/**
  * Copy text to clipboard with graceful fallback and optional button feedback.
  */
 export async function copyTextWithFeedback(text, { button = null, copiedLabel = '', onCopied, onError } = {}) {
@@ -235,18 +261,29 @@ export async function copyTextWithFeedback(text, { button = null, copiedLabel = 
   }
 
   if (ok) {
-    if (button && copiedLabel) {
-      const labelEl = button.querySelector('[data-copy-label]') || button
-      const original = button.dataset.originalLabel || labelEl.textContent
-      button.dataset.originalLabel = original
-      labelEl.textContent = copiedLabel
-      button.classList.add('is-copied')
-      clearTimeout(Number(button.dataset.copyTimer || 0))
-      const timer = setTimeout(() => {
-        labelEl.textContent = original
-        button.classList.remove('is-copied')
-      }, 1500)
-      button.dataset.copyTimer = String(timer)
+    if (button) {
+      ensureCopyActionIcon(button)
+      if (button.dataset?.copyIconInjected === '1') {
+        delete button.dataset.copyIconInjected
+        void button.offsetWidth
+      }
+      const labelEl = button.querySelector?.('[data-copy-label]') || button
+      const canSwapLabel = Boolean(copiedLabel) && !(labelEl === button && button.querySelector?.('svg'))
+      let original = null
+      if (canSwapLabel) {
+        original = button.dataset.originalLabel || labelEl.textContent
+        button.dataset.originalLabel = original
+        labelEl.textContent = copiedLabel
+      }
+      button.classList?.add('is-copied')
+      if (button.dataset) {
+        clearTimeout(Number(button.dataset.copyTimer || 0))
+        const timer = setTimeout(() => {
+          if (canSwapLabel && original !== null) labelEl.textContent = original
+          button.classList?.remove('is-copied')
+        }, 1500)
+        button.dataset.copyTimer = String(timer)
+      }
     }
     onCopied?.(value)
     return true
@@ -275,11 +312,11 @@ export function createOverleafActionGroup({ t, onCopyBibtex, onCopyCite, onDownl
   const group = document.createElement('div')
   group.className = compact ? 'overleaf-action-group is-compact' : 'overleaf-action-group'
 
-  const makeBtn = (cls, iconName, label, handler) => {
+  const makeBtn = (cls, iconName, label, handler, { copyFeedback = false } = {}) => {
     const btn = document.createElement('button')
     btn.type = 'button'
     btn.className = `overleaf-action-btn ${cls}`
-    btn.innerHTML = icon(iconName, 13, 'aria-hidden="true"')
+    btn.innerHTML = copyFeedback ? copyActionIconHtml(iconName, 13) : icon(iconName, 13, 'aria-hidden="true"')
     const span = document.createElement('span')
     span.dataset.copyLabel = ''
     span.textContent = label
@@ -292,10 +329,10 @@ export function createOverleafActionGroup({ t, onCopyBibtex, onCopyCite, onDownl
   }
 
   if (onCopyBibtex) {
-    group.appendChild(makeBtn('overleaf-copy-bibtex-btn', 'copy', t('library:citation.copyBibtex'), onCopyBibtex))
+    group.appendChild(makeBtn('overleaf-copy-bibtex-btn', 'copy', t('library:citation.copyBibtex'), onCopyBibtex, { copyFeedback: true }))
   }
   if (onCopyCite) {
-    group.appendChild(makeBtn('overleaf-copy-cite-btn', 'code', t('library:citation.copyCite'), onCopyCite))
+    group.appendChild(makeBtn('overleaf-copy-cite-btn', 'code', t('library:citation.copyCite'), onCopyCite, { copyFeedback: true }))
   }
   if (onDownloadBib) {
     group.appendChild(makeBtn('overleaf-download-bib-btn', 'download', t('library:citation.downloadBib'), onDownloadBib))

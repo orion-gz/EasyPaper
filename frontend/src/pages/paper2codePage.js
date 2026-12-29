@@ -8,6 +8,7 @@
  * and reused dual-grounded AI Assistant pane.
  */
 
+import { copyActionIconHtml, copyTextWithFeedback } from '../citationCopy.js'
 import { icon } from '../icons.js'
 import { skel, skeletonLabel } from '../statusState.js'
 import { t, getLocale, errorMessage } from '../i18n.js'
@@ -392,30 +393,6 @@ function formatStageLabel(stage, kind, sourceType, forceAiOnly) {
     default:
       return t('paper2code:progress.stage.queued')
   }
-}
-
-function copyText(text) {
-  if (typeof globalThis.navigator?.clipboard?.writeText === 'function') {
-    return globalThis.navigator.clipboard.writeText(text)
-  }
-  const doc = globalThis.document
-  if (doc?.createElement && doc?.body?.appendChild && typeof doc.execCommand === 'function') {
-    const area = doc.createElement('textarea')
-    area.value = text
-    area.style.position = 'fixed'
-    area.style.opacity = '0'
-    doc.body.appendChild(area)
-    area.select?.()
-    try {
-      const ok = doc.execCommand('copy')
-      doc.body.removeChild(area)
-      return ok ? Promise.resolve() : Promise.reject(new Error('copy_failed'))
-    } catch (err) {
-      doc.body.removeChild(area)
-      return Promise.reject(err)
-    }
-  }
-  return Promise.reject(new Error('clipboard_unavailable'))
 }
 
 function isFullExampleDirty(project) {
@@ -2074,16 +2051,19 @@ function mountPaper2CodePage(root, initialHost) {
     const copyBtn = doc.createElement('button')
     copyBtn.type = 'button'
     copyBtn.className = 'p2c-tool-btn'
-    copyBtn.innerHTML = icon('copy', 13)
+    copyBtn.innerHTML = copyActionIconHtml('copy', 13)
     const copyLbl = doc.createElement('span')
+    copyLbl.dataset.copyLabel = ''
     copyLbl.textContent = t('paper2code:center.copyBtn')
     copyBtn.append(copyLbl)
     copyBtn.addEventListener('click', () => {
       const code = editor ? editor.getCode() : target.code
-      copyText(code).then(
-        () => toast(t('paper2code:center.copiedToast'), 'success'),
-        () => toast(t('paper2code:center.copyFailedToast'), 'error'),
-      )
+      void copyTextWithFeedback(code, {
+        button: copyBtn,
+        copiedLabel: t('viewer:citation.copied'),
+        onCopied: () => toast(t('paper2code:center.copiedToast'), 'success'),
+        onError: () => toast(t('paper2code:center.copyFailedToast'), 'error'),
+      })
     })
 
     right.append(addCmtBtn, resetBtn, copyBtn)

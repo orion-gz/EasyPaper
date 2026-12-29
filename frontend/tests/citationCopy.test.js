@@ -6,6 +6,8 @@ import {
   extractCitekeyFromBibtex,
   extractCitekeysFromBibtex,
   buildFallbackReferenceCitation,
+  copyActionIconHtml,
+  copyTextWithFeedback,
 } from '../src/citationCopy.js'
 
 test('formatCiteCommand formats single key, multi-key comma-joined, deduplicates, and returns empty string on empty input', () => {
@@ -117,4 +119,100 @@ test('buildFallbackReferenceCitation creates deterministic citekey and BibTeX fr
   const minimal = buildFallbackReferenceCitation({ key: '12', text: 'Anonymous technical note' })
   assert.ok(minimal.citekey.length > 0)
   assert.match(minimal.bibtex, new RegExp(`@misc\\{${minimal.citekey},`))
+})
+
+test('copyActionIconHtml renders layered original and check icons for copy animation', () => {
+  const html = copyActionIconHtml('clipboard', 13)
+  assert.match(html, /^<span class="copy-action-icon" aria-hidden="true">/)
+  assert.match(html, /class="copy-action-check"/)
+  assert.match(html, /width="13"/)
+})
+
+test('copyTextWithFeedback toggles is-copied, swaps label safely, and reverts after 1500ms', async () => {
+  const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const origSetTimeout = globalThis.setTimeout
+  const origClearTimeout = globalThis.clearTimeout
+  const timers = []
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { clipboard: { writeText: async () => {} } },
+  })
+  globalThis.setTimeout = (fn, ms) => {
+    const id = timers.length + 1
+    timers.push({ id, fn, ms })
+    return id
+  }
+  globalThis.clearTimeout = () => {}
+
+  try {
+    const labelEl = { textContent: 'Copy' }
+    const classes = new Set()
+    const button = {
+      dataset: {},
+      classList: {
+        add: c => classes.add(c),
+        remove: c => classes.delete(c),
+        contains: c => classes.has(c),
+      },
+      querySelector: sel => (sel === '[data-copy-label]' ? labelEl : null),
+    }
+
+    const ok = await copyTextWithFeedback('hello', { button, copiedLabel: 'Copied' })
+    assert.equal(ok, true)
+    assert.equal(classes.has('is-copied'), true)
+    assert.equal(labelEl.textContent, 'Copied')
+    assert.equal(timers[0].ms, 1500)
+
+    timers[0].fn()
+    assert.equal(classes.has('is-copied'), false)
+    assert.equal(labelEl.textContent, 'Copy')
+  } finally {
+    if (origNav) Object.defineProperty(globalThis, 'navigator', origNav)
+    else delete globalThis.navigator
+    globalThis.setTimeout = origSetTimeout
+    globalThis.clearTimeout = origClearTimeout
+  }
+})
+
+test('copyTextWithFeedback toggles is-copied on icon-only buttons without overwriting content', async () => {
+  const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const origSetTimeout = globalThis.setTimeout
+  const origClearTimeout = globalThis.clearTimeout
+  const timers = []
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { clipboard: { writeText: async () => {} } },
+  })
+  globalThis.setTimeout = (fn, ms) => {
+    const id = timers.length + 1
+    timers.push({ id, fn, ms })
+    return id
+  }
+  globalThis.clearTimeout = () => {}
+
+  try {
+    const classes = new Set()
+    const svg = { tagName: 'svg' }
+    const button = {
+      dataset: {},
+      textContent: '',
+      classList: {
+        add: c => classes.add(c),
+        remove: c => classes.delete(c),
+      },
+      querySelector: sel => (sel === 'svg' ? svg : null),
+    }
+
+    const ok = await copyTextWithFeedback('ssh host', { button, copiedLabel: 'Copied' })
+    assert.equal(ok, true)
+    assert.equal(classes.has('is-copied'), true)
+    assert.equal(button.textContent, '')
+    timers[0].fn()
+    assert.equal(classes.has('is-copied'), false)
+  } finally {
+    if (origNav) Object.defineProperty(globalThis, 'navigator', origNav)
+    else delete globalThis.navigator
+    globalThis.setTimeout = origSetTimeout
+    globalThis.clearTimeout = origClearTimeout
+  }
 })
