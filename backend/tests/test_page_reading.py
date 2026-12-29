@@ -83,6 +83,11 @@ def test_a_short_remark_before_the_request_is_taken_back():
     assert _shown(items) == "Done" and len(calls) == 2
 
 
+def test_the_blocks_that_go_with_an_answer_are_no_answer():
+    items, calls, _ = _run([["<<<READ:6>>>\n<<<SQ>>>\n", "SQ1: What does page six add to the method, and why there? " * 5], ["Done"]])
+    assert _shown(items) == "Done" and len(calls) == 2
+
+
 def test_a_request_after_a_real_answer_is_not_followed():
     answer = "A complete explanation of the section. " * 12
     items, calls, _ = _run([[answer, "\n<<<READ:6>>>"]])

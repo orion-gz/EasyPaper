@@ -20,7 +20,9 @@ _MARKER = "<<<READ:"
 _REQUEST_RE = re.compile(r"<<<READ:([^>\n]*)(?:>{1,3}|$|(?=\n))", re.I)
 _REQUEST_LINE_RE = re.compile(r"^[ \t`*]*<<<READ:[^>\n]*(?:>{1,3})?[ \t`*]*(?:\n|\Z)", re.I | re.M)
 # "I need page 6 for this." before the line is a remark. More text than this is an answer.
-_REMARK_CHARS = 200
+REMARK_CHARS = 200
+# Follow-up questions, papers outside the library and a widget only go with an answer; they are none themselves.
+_AFTER_ANSWER_RE = re.compile(r"<<<(?:SQ|PAPERS|SKILL)\b.*", re.I | re.S)
 
 _RULE = """
 [READING MORE PAGES]
@@ -51,6 +53,11 @@ def reading_prompt(sections: Sequence[Section], total_pages: int) -> str:
 
 def strip_requests(text: str) -> str:
     return _REQUEST_RE.sub("", _REQUEST_LINE_RE.sub("", text))
+
+
+def answer_chars(text: str) -> int:
+    """How much a reply says besides its request, to tell a remark from an answer."""
+    return len(_AFTER_ANSWER_RE.sub("", strip_requests(text)).strip())
 
 
 def _numbers(text: str) -> list[int]:
@@ -177,7 +184,7 @@ class PageReader:
                         yield token
                     shown, restarted = True, False
             request = _REQUEST_RE.search(text) if may_request else None
-            if not request or len(strip_requests(text).strip()) > _REMARK_CHARS:
+            if not request or answer_chars(text) > REMARK_CHARS:
                 if holding and text:
                     yield AnswerRestart(text) if restarted else text
                 return

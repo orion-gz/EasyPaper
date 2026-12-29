@@ -40,9 +40,12 @@ _OUTSIDE_PAPERS_LOCALE_TEXT = {
 
 
 async def until_marker(tokens: AsyncIterator[str], tail: list) -> AsyncIterator[str]:
-    """Yield the answer before PAPERS_MARKER; everything after it goes to `tail`."""
+    """Yield the answer before PAPERS_MARKER; everything after it goes to `tail`. What is not text is passed on."""
     held, found = "", False
     async for token in tokens:
+        if not isinstance(token, str):
+            yield token
+            continue
         if isinstance(token, AnswerRestart):
             held, found = "", False
             tail.clear()

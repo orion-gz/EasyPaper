@@ -28,11 +28,12 @@ def _model(monkeypatch, *replies, target="routers.chat.stream_chat"):
     """Each reply gets {page: evidence id} of its call and returns the text."""
     calls = []
 
-    async def fake_stream(system_prompt, messages, turn_header="", turn_evidence=(), **_kwargs):
+    async def fake_stream(system_prompt, messages, turn_header="", turn_evidence=(), memory_prompt=None, **_kwargs):
         pages = {}
         for item in turn_evidence:
             pages.setdefault(item["page_num"], item["evidence_id"])
-        calls.append({"system": system_prompt, "header": turn_header, "pages": sorted(pages)})
+        calls.append({"system": system_prompt, "header": turn_header, "pages": sorted(pages), "memory": memory_prompt,
+                      "question": messages[-1]["content"]})
         text = replies[len(calls) - 1](pages)
         for start in range(0, len(text), 7):
             yield text[start:start + 7]

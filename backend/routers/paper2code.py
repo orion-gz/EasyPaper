@@ -18,6 +18,7 @@ from routers.chat import _live_answer
 from routers.upload import require_session_owner
 from services import db, document_workers, lab, paper2code
 from services.auth import get_current_user
+from services.chat_memory import Recalling, open_memory
 from services.context_retrieval import restore_evidence, retrieve_context, validate_evidence_citations
 from services.conversations import (
     conversation_title, create_conversation, drop_messages_after, message_key, require_conversation,
@@ -136,6 +137,7 @@ class CodeChatRequest(BaseModel):
     conversation_id: Optional[str] = Field(default=None, max_length=64)
     new_conversation: bool = False
     regenerate_message_id: Optional[int] = Field(default=None, ge=1)
+    use_memory: bool = False  # 다른 대화와 생성물을 찾아볼 수 있게 할지(services/chat_memory.py)
 
     @model_validator(mode="after")
     def _validate_fields(self) -> "CodeChatRequest":
@@ -1044,6 +1046,8 @@ async def stream_paper2code_chat(
 
     active_provider = effective_provider
     active_model = lab_model if lab_enabled else (req_model or (get_chat_model() if not req_provider else None))
+    memory = await open_memory(current_user, clean_question, enabled=req.use_memory, provider=active_provider,
+                               conversation_id=conversation["id"], open_ids=[doc_id])
 
     async def event_generator():
         if not req.conversation_id:
@@ -1068,23 +1072,28 @@ async def stream_paper2code_chat(
                 can_request=may_request_pages, sections=asked_sections)
 
             def ask(reading_header, turn_evidence, messages):
-                return live_tokens(stream_with_override(
+                return memory.answer(messages, lambda found, asked_messages: live_tokens(stream_with_override(
                     system_prompt,
-                    messages,
+                    asked_messages,
                     provider=req_provider,
                     model=req_model,
                     effort=req_effort,
                     session_id=session_key,
                     is_chat=True,
                     usage_label="paper2code_chat",
-                    turn_header="\n\n".join(filter(None, [code_ctx_block, reading_header])),
+                    turn_header="\n\n".join(filter(None, [code_ctx_block, reading_header, found])),
                     turn_evidence=turn_evidence,
-                ))
+                    memory_prompt=memory.prompt,
+                    memory_reminder=memory.reminder,
+                )), pages=reader.may_request)
 
             async for token in reader.answer(history_messages, ask):
                 if isinstance(token, PagesRequested):
                     evidence_pages.update({item["evidence_id"]: item["page_num"] for item in reader.evidence})
                     yield _sse("reading", {"pages": token.pages})
+                    continue
+                if isinstance(token, Recalling):
+                    yield _sse("recalling", {"words": token.words})
                     continue
                 if isinstance(token, AnswerRestart):
                     raw_output = shown = ""
@@ -1102,6 +1111,7 @@ async def stream_paper2code_chat(
                 get_sent_evidence(session_key, active_provider),
             )
             assistant_content, cited_evidence, verification = validate_evidence_citations(answer, evidence)
+            verification = memory.annotate(verification)
             for item in cited_evidence:
                 translated_page = db.db_get_translation(
                     doc_id,

@@ -346,6 +346,9 @@ class CitedAnswer:
     async def stream(self, tokens):
         pending = ""
         async for token in tokens:
+            if not isinstance(token, str):
+                yield token
+                continue
             if isinstance(token, AnswerRestart):
                 self._raw = pending = ""
                 yield AnswerRestart()
