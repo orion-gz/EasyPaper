@@ -117,7 +117,9 @@ def test_docc_page_renders_structured_json_instead_of_javascript_shell(monkeypat
     assert "<code>try</code>" in html
     assert 'href="https://docs.example/latest/documentation/book"' in html
     assert "<th" in html and "Errors propagate." in html
+    assert '<blockquote class="aside aside-note" data-block-id=' in html
     assert [unit["title"] for unit in manifest["units"]] == ["The Basics", "Error Handling"]
+    assert "```\nfunc f() throws {\n}\n```" in manifest["units"][1]["text"]
 
 
 def test_docc_full_document_concatenates_root_topics_in_order(monkeypatch, tmp_path):

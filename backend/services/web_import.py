@@ -298,8 +298,9 @@ def _render_docc(page: dict, base: str, shift: int = 0) -> str:
             elif kind == "termList":
                 out.append("<ul>" + "".join(f"<li><strong>{inline((item.get('term') or {}).get('inlineContent'))}</strong>{blocks((item.get('definition') or {}).get('content'))}</li>" for item in block.get("items") or []) + "</ul>")
             elif kind == "aside":
-                name = escape(block.get("name") or str(block.get("style") or "").title())
-                out.append(f"<blockquote><p><strong>{name}</strong></p>{blocks(block.get('content'))}</blockquote>")
+                style = re.sub(r"[^a-z]", "", str(block.get("style") or "note").lower())
+                name = escape(block.get("name") or style.title())
+                out.append(f'<blockquote class="aside aside-{style}"><p class="aside-name"><strong>{name}</strong></p>{blocks(block.get("content"))}</blockquote>')
             elif kind == "table":
                 header = block.get("header") or "none"
                 rows = []
@@ -423,8 +424,9 @@ def extract_article(result: FetchResult, article_dir: Path, full_document: bool 
     for child in soup.find_all(allowed):
         if child.find_parent(allowed):
             continue
-        text = child.get_text(" ", strip=True)
-        if not text and child.name != "img":
+        # Code keeps its line breaks and indentation; joining highlight spans with spaces would also corrupt it.
+        text = child.get_text().strip("\n") if child.name == "pre" else child.get_text(" ", strip=True)
+        if not text.strip() and child.name != "img":
             continue
         if current and (child.name.startswith("h") or sum(len(item["text"]) for item in current) + len(text) > 6000):
             units.append(current); current = []
@@ -452,7 +454,8 @@ def extract_article(result: FetchResult, article_dir: Path, full_document: bool 
         # Units split at every heading, so only the first block can be one; others continue the previous section.
         starts_section = unit[0]["type"] in {"h1", "h2", "h3", "h4", "h5", "h6"}
         heading = unit[0]["text"] if starts_section else heading or f"구간 {idx}"
-        text = "\n\n".join(b["text"] for b in unit if b["text"])
+        # Fenced so translation passes code through verbatim and the translation pane can draw it as a block.
+        text = "\n\n".join(f"```\n{b['text']}\n```" if b["type"] == "pre" else b["text"] for b in unit if b["text"])
         manifest_units.append({"index": idx, "id": f"section-{idx}", "title": heading, "block_ids": [b["id"] for b in unit], "text": text})
         pages.append({"page_num": idx, "text": text, "paragraphs": [{"text": text}], "section": heading, "parser_engine": "readability"})
         if starts_section or idx == 1:

@@ -54,6 +54,7 @@ RULES = {
     "Preserve paragraph breaks, URLs, DOIs, author names, email addresses, numbers, dates, units, code, commands, paths, and identifiers.": "문단 구분, URL, DOI, 저자명, 이메일 주소, 숫자, 날짜, 단위, 코드, 명령어, 경로와 식별자를 유지하세요.",
     "Return the result immediately, without a preface, commentary, notes, or a translation label.": "서문, 해설, 주석, 번역 표제 없이 결과만 출력하세요.",
     "Preserve every sentence marker such as [S0] or [S3:I] exactly once and in order. Never merge two source markers or invent a marker.": "[S0], [S3:I] 같은 문장 표시를 원래 순서대로 한 번씩만 사용하세요. 표시를 합치거나 새로 만들지 마세요.",
+    "Copy fenced code blocks (```...```) unchanged in place: never translate, reformat, or add markers inside them.": "코드 블록(```...```)은 번역하거나 형식을 바꾸거나 표시를 넣지 말고 제자리에 그대로 옮기세요.",
     "Preserve **bold spans** using the same Markdown delimiters. Do not add bold elsewhere.": "**굵은 글씨**는 같은 마크다운 구분자로 유지하세요. 다른 곳에는 강조를 추가하지 마세요.",
     "Omit mathematical expressions.": "수식을 생략하세요.",
     MATH_RULE: r'모든 수식을 LaTeX로 쓰세요. 첨자나 강세 기호가 붙은 변수 하나까지 포함해 본문 수식은 $...$, 별행 수식은 $$...$$로 감싸세요. PDF에서 추출한 텍스트는 수식 구조가 풀려 있으므로 저자가 쓴 표기로 복원하세요. 예를 들어 "θˆi,j"는 $\hat{\theta}_{i,j}$, "L = 1 N P i kxi − yik 2"는 $$L = \frac{1}{N} \sum_i \|x_i - y_i\|^2$$입니다. 풀린 수식을 일반 텍스트로 그대로 옮기지 마세요. 의미, 변수, 레이블과 수식 번호는 유지하세요. 수식 밖의 일반 숫자, 백분율, 단위, 통화와 인용은 일반 텍스트로 두세요.',
